@@ -1,7 +1,7 @@
 # Credits
 
-Work by others the game's code is written from. Nothing here is a game asset; the game's assets are converted on each
-player's own machine and are never part of the code (see `README.md`).
+Work by others the game's code is written from, and the pictures of others that ship with it. Nothing here is a game
+asset; the game's assets are converted on each player's own machine and are never part of the code (see `README.md`).
 
 ## The sky's air (`src/sky/air/`)
 
@@ -31,3 +31,10 @@ Both are offered under the MIT License:
 
 The physical constants of Earth's air the record starts from (Rayleigh, Mie and ozone coefficients, scale heights) are
 the ones Hillaire's paper publishes.
+
+## The high clouds' pictures (`public/clouds/high/`)
+
+The high clouds are drawn from seven pictures of ice. Four of them (the plain wisps, the dense knots, the packed wisps
+and the veil) are made from **"Sky" by Wolf**, and ship with the game with this credit. The other three (the fibres, the
+hooks and the ripples) are this project's own. The same credit stands beside the pictures, in
+`public/clouds/high/CREDITS.txt`.

@@ -25,7 +25,6 @@ import {
   keepsColumns,
   numberText,
   PLACEHOLDER_HINT,
-  plainArgs,
   pushHistory,
   readStore,
   searchScore,
@@ -267,20 +266,11 @@ const entry = (b: ViewBranch, key: string) => b.entries().find((e) => e.key === 
   ok(s.pinned.length === 2 && s.pinned[1].on === 'window', 'the pins too, the same call pinned twice read once, and a window knob kept as one');
   ok(s.last?.helper === 'wild' && s.last.args === '', 'and what was picked last, arguments that are not text read as none');
   ok(JSON.stringify(readStore(writeStore(s))) === JSON.stringify(s), 'what is written reads back as it was');
-  // What was done to the store once and never again is kept by name; a store with nothing done says nothing of it.
-  const marked = readStore(writeStore({ ...s, once: ['one change', 'another'] }));
-  ok(marked.once?.join() === 'one change,another' && !('once' in s) && !writeStore(s).includes('once') && readStore('{ "once": ["a", 7, null] }').once?.join() === 'a' && readStore('{ "once": "a" }').once === undefined, "a store keeps the names of the changes made to it once, and only names are read back");
+  // Anything else a store holds is passed over, whatever made it: the mark a build before this one left (`once`, of a change to the pins that is
+  // gone with what it was for), or a word of a newer build's.
+  ok(JSON.stringify(readStore(JSON.stringify({ ...s, once: ['cirrus page'], later: { a: 1 } }))) === JSON.stringify(s), 'and anything else in it, of an older build or a newer, is passed over');
   const long = readStore(JSON.stringify({ pinned: [{ helper: 'hud', args: 'x'.repeat(ARGS_MOST + 5) }] }));
   ok(long.pinned[0].args.length === ARGS_MOST, `a kept call's arguments run to ${ARGS_MOST} characters`);
-
-  // A kept call read as plain data, with nothing in it run.
-  ok(JSON.stringify(plainArgs("{ tune: { recipe: { erodeLow: -0.42, 'two words': [1, 2.5e-3, true, null] }, name: \"it's (so); done\" } }")) === JSON.stringify({ tune: { recipe: { erodeLow: -0.42, 'two words': [1, 0.0025, true, null] }, name: "it's (so); done" } }), 'plain arguments read as the object they write, words in quotes and all');
-  const g0 = globalThis as unknown as Record<string, unknown>;
-  g0.swgPlainRan = 0;
-  const more = ['{ a: swgPlainRan }', '{ a: (globalThis.swgPlainRan = 1) }', '{ a: __debug.reach() }', '{ a: `x` }', '{ a: 1 /* why */ }', '{ [swgPlainRan]: 1 }', '{ ...globalThis }', '{ get a() { return 1 } }', '7', '[1]', '', '{ a: 1 }, { b: 2 }', '{ a: '];
-  const read = more.filter((t) => plainArgs(t) !== null);
-  ok(read.length === 0 && g0.swgPlainRan === 0, `anything more than one plain object is not read, and nothing in it is run (${read.join(' | ')})`);
-  delete g0.swgPlainRan;
 
   let h = pushHistory([], { helper: 'perf', on: 'debug', args: '' }, 1);
   h = pushHistory(h, { helper: 'hud', on: 'debug', args: '{ boxes: true }' }, 2);

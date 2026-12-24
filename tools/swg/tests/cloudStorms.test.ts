@@ -438,9 +438,13 @@ const ASK = { light: 0.05, heavy: 0.1, storm: 0.2 } as const;
           const mine = (k: string): boolean => new RegExp(`^u\\.(off|off2|streak|poff|rch)\\[${i}\\]`).test(k);
           // Its stack slot: the build before's but a storm layer's top, which is its storm's (the deck's own its less its rise, exactly).
           const slot = Array.from({ length: V }, (_, k) => [rn.stackF[i * V + k], ro.stackF[i * V + k]]);
-          // (Part 3: and a storm layer's s6.w, its storm mark, minus one; and a high layer's s6.w, the profile's flag, one in the build
-          // before, nought as packed here.)
-          if (slot.some(([a, b], k) => !Object.is(a, b) && !(storm && k === 1) && !(storm && k === 27 && a === -1 && b === 0) && !(k === 27 && a === 0 && b === 1))) bad.push(`${where}: its stack slot`);
+          // (Part 3: and a storm layer's s6.w, its storm mark, minus one; and an alto layer's s6.w, the profile's flag, one in the build
+          // before, nought as packed here. A layer of high ice alone, flagged there too, is one here as well: the mark of the sheet that
+          // draws it, whose reach in the march is nought with no height of its own.)
+          const ice = rn.stackF[i * V + 27] > 0.5;
+          if (ice !== rn.layers[i].types.every((t: string) => /^cirr/.test(t))) bad.push(`${where}: the sheet's mark`);
+          if (slot.some(([a, b], k) => !Object.is(a, b) && !(storm && k === 1) && !(storm && k === 27 && a === -1 && b === 0) && !(k === 27 && a === 0 && b === 1 && !ice))) bad.push(`${where}: its stack slot`);
+          if (ice) for (const [k, v] of [['x', 0], ['z', 1e9], ['w', -1e9]] as const) ou.set(`u.rch[${i}].${k}`, v);
           if (storm) {
             stormLayers++;
             const top = ST.STORM_LAYERS[i * ST.STORM_LAYER_FLOATS + 3];

@@ -40,8 +40,32 @@ export const CLOUD_TYPES = [
 export type CloudTypeId = (typeof CLOUD_TYPES)[number];
 export const CLOUD_TYPE_COUNT = CLOUD_TYPES.length;
 
-// Every layer is drawn by the cut on our map (`cloudRecipe.ts`), each type on its own sheet and curve; cirrocumulus and cirrostratus take
-// cirrus's, the two alto types stratocumulus's (`cloudSheets.ts`' `SHEET_OF_TYPE`), in a layer alone or in a mix.
+// A layer made only of the high ice types is drawn as one lit sheet (`cirrusSheet.ts`; `sheetLayerOf`). Every other is walked by the march and
+// drawn by the cut on our map (`cloudRecipe.ts`), each low type on its own page and curve; the alto types take stratocumulus's, and so does
+// an ice type mixed into such a layer, a thin roll there (`cloudSheets.ts`' `SHEET_OF_TYPE`).
+
+/** The first of the high ice types (cirrus, cirrocumulus, cirrostratus: the last three of `CLOUD_TYPES`). */
+export const ICE_FIRST = CLOUD_TYPES.indexOf('cirrus');
+/** Whether a layer is made only of the high ice types. */
+export function iceOnly(types: readonly string[]): boolean {
+  for (let i = 0; i < types.length; i++) if (cloudTypeIndex(types[i]) < ICE_FIRST) return false;
+  return types.length > 0;
+}
+/**
+ * The layer the high clouds' sheet draws, its place in the stack, or -1 with none: the first that is on and made only of the ice types. One
+ * sheet, so a second such layer stays with the march as it was. Off the layers' records, never the weather: which it is moves only when the
+ * layers are edited.
+ */
+export function sheetLayerOf(layers: readonly { readonly on: boolean; readonly types: readonly string[] }[]): number {
+  for (let i = 0; i < layers.length && i < CLOUD_LAYER_MAX; i++) if (layers[i].on && iceOnly(layers[i].types)) return i;
+  return -1;
+}
+/** The same off a packed stack (its mark, `SHEET_MARK`): the frame's, handed and answering whole numbers alone. */
+export function sheetSlotOf(stack: Float32Array | null, count: number): number {
+  if (stack === null) return -1;
+  for (let i = 0; i < count; i++) if (stack[i * CLOUD_LAYER_VEC4 * 4 + STACK_MARK] > 0.5) return i;
+  return -1;
+}
 
 /** Each type's name in words (the debug menu's choices and the report). */
 export const CLOUD_TYPE_WORDS: Readonly<Record<CloudTypeId, string>> = {
@@ -73,7 +97,7 @@ export function cloudTypeIndex(id: string): number {
 export interface CloudTypeProfile {
   /** 0 to 1: how much of the layer is cells (one cloud each, `cellSize` apart) rather than continuous noise. */
   cells: number;
-  /** 1 round; more, the shape stretched along the layer's wind (cirrus streaks), as a factor on one axis. */
+  /** 1 round; more, the shape stretched along the layer's wind, as a factor on one axis. */
   stretch: number;
   /** A factor on the layer's own density: a type's typical optical thickness against a cumulus's. */
   density: number;
@@ -113,9 +137,9 @@ export const CLOUD_TYPE_TUNE: Record<CloudTypeId, CloudTypeProfile> = {
   altostratus: { cells: 0, stretch: 1.5, density: 0.5, wet: 0.05, base: 3500, thickness: 1500, cellSize: 2000 },
   // Small middle heaps in rows and patches: cells, small and many.
   altocumulus: { cells: 0.8, stretch: 1.4, density: 0.6, wet: 0, base: 3500, thickness: 600, cellSize: 700 },
-  // High wisps of ice streaked along the wind. The three high types' densities (0.02, 0.04, 0.015) are the march's maker's
-  // measure of 24 November: at the look's sigma of 0.06 a metre the first starts (0.25, 0.25, 0.15) drew every cirrus opaque,
-  // where a real one's optical depth is about one at most; these give a 1.5 km cirrus a depth near a half.
+  // High wisps of ice. The three high types' densities count only where one is mixed into a lower layer, which the march draws: at the look's
+  // sigma of 0.06 a metre they are thin there (a 1.5 km cirrus a depth near a half). A layer of high ice alone is the sheet, whose depth is the
+  // Cirrus page's.
   cirrus: { cells: 0, stretch: 4, density: 0.02, wet: 0, base: 8000, thickness: 1500, cellSize: 2000 },
   // High ripples of tiny cells.
   cirrocumulus: { cells: 0.7, stretch: 1.6, density: 0.04, wet: 0, base: 7500, thickness: 500, cellSize: 450 },
@@ -375,10 +399,9 @@ export function copyStack(layers: readonly CloudLayer[]): CloudLayer[] {
  *                                          the level the world-fixed weather field gives each place (`cloudMap.ts`' item 4);
  *                                          the march reads neither. Pass 3, W2b part D: the shift every place's cover takes so
  *                                          the deck's mean over the field is its cover now (`meanShiftInto`, `holdMean`); its
- *                                          last lane held `overGround` until the shape rebuild's step 2; since the one model, 1
- *                                          where every type was high (ours drew it), 0 where the cut did; since three
- *                                          layers: 0 for every layer as packed (ours is out), the storms' mark alone
- *                                          written over it (`cloudStorm.ts`' `STORM_MARK`, minus one, a storm layer)
+ *                                          last lane the layer's mark: 0 as packed, 1 the layer the high clouds' sheet draws
+ *                                          (`SHEET_MARK`: the march walks nothing of it), minus one a storm layer, written
+ *                                          over it each frame (`cloudStorm.ts`' `STORM_MARK`, the one the card reads)
  *  s7 = (cut0 at levels 0 to 3)            pass 3, W2b part D (part B's checker, item 3): the mix's cuts at each whole level
  *  s8 = (cut0 at 4, cut1 at 0 to 2)        (`levelMixInto`), so the map weighs the types at the level the weather field gives
  *  s9 = (cut1 at 3 and 4, lvLo, lvHi)      each place; and the levels the field reaches now (the level now less `reachDown`,
@@ -389,18 +412,30 @@ export const CLOUD_STACK_FLOATS = CLOUD_LAYER_MAX * CLOUD_LAYER_VEC4 * 4;
 /**
  * The lanes a reader on the CPU takes from a layer's slots by name (the clouds' consolidation, C1.7: no bare offsets), each a
  * float's offset from the layer's first (`layer * CLOUD_LAYER_VEC4 * 4`) as the layout above packs it: s0.x and s0.y the base and
- * top, s0.z the density, s1.x the first type (the second and third after it), s1.w the count, s7.x the mix's first cut at level 0
- * (levels 1 to 4 after it), s8.y the second cut at level 0 (levels 1 to 4 after it), s9.z and s9.w the levels the field reaches.
+ * top, s0.z the density, s1.x the first type (the second and third after it), s1.w the count, s2.x and s2.y the mix's two cuts now, s2.w the
+ * cover now, s3.z the wind now (x, its z after it), s6.w the layer's mark, s7.x the mix's first cut at level 0 (levels 1 to 4 after it),
+ * s8.y the second cut at level 0 (levels 1 to 4 after it), s9.z and s9.w the levels the field reaches.
  */
 export const STACK_BASE = 0;
 export const STACK_TOP = 1;
 export const STACK_DENSITY = 2;
 export const STACK_TYPE0 = 4;
 export const STACK_COUNT = 7;
+export const STACK_CUT0 = 8;
+export const STACK_CUT1 = 9;
+export const STACK_COVER = 11;
+export const STACK_WIND = 14;
+export const STACK_MARK = 27;
 export const STACK_CUT0_AT = 28;
 export const STACK_CUT1_AT = 33;
 export const STACK_LEVEL_LO = 38;
 export const STACK_LEVEL_HI = 39;
+
+/**
+ * The mark (s6.w) of the layer the high clouds' sheet draws (`sheetLayerOf`), written when the stack is packed. The map lays its cover and
+ * its mix as any layer's; the march's bands leave it out (`packBands`) and nothing of it rains (`cloudRain.ts`).
+ */
+export const SHEET_MARK = 1;
 
 /**
  * The types' uniform: `CLOUD_TYPE_VEC4` vec4 a type, in `CLOUD_TYPES` order.
@@ -728,6 +763,7 @@ export function packStack(layers: readonly CloudLayer[], f: CloudStackFrame, out
   // top over the ground, its band's top, its cells and its mix patches are the scale times the layer's own (a layer's numbers are
   // cloud space; the stack is the world's). At 1 every slot is what it was, to the bit.
   const sc = CLOUD_SCALE[0];
+  const sheet = sheetLayerOf(layers);
   for (let i = 0; i < n; i++) {
     const L = layers[i];
     const o = i * V;
@@ -752,13 +788,13 @@ export function packStack(layers: readonly CloudLayer[], f: CloudStackFrame, out
     const cov = Math.min(1, Math.max(0, ca + fr * (L.cover[hi] - ca) + swing));
     out[o + 11] = cov;
     // Pass 3, W2b part B: the covers by level and the swing now, for the weather field's level at each place. Part D: the
-    // shift that holds the deck's mean over the field (`meanShiftInto`). s6.w nought for every layer (the cut draws them all), the
-    // storms' mark written over it.
+    // shift that holds the deck's mean over the field (`meanShiftInto`). s6.w the mark of the sheet's layer, nought for every other (the
+    // storms' written over it).
     for (let c = 0; c < CLOUD_LEVELS; c++) out[o + 20 + c] = L.cover[c];
     out[o + 25] = swing;
     meanShiftInto(L.cover, 0, swing, f.level, f.reachUp, f.reachDown, f.wet, f.hold, f.holdEnds);
     out[o + 26] = MEAN_SHIFT[0];
-    out[o + 27] = 0;
+    out[o + STACK_MARK] = i === sheet ? SHEET_MARK : 0;
     // Part D (part B's checker, item 3): the cuts at every whole level (s7 to s9), and the levels the field reaches now.
     for (let c = 0; c < CLOUD_LEVELS; c++) {
       levelMixInto(L, c, mixAt, 0);
@@ -929,8 +965,9 @@ const bandHi = new Float64Array(CLOUD_LAYER_MAX);
 
 /**
  * The march's bands from a packed stack (`packStack`'s `out` and its count): the drawn layers' [baseY, top] (a layer of count
- * 0, or of no density, is left out; its top `tops`' where given, the packing's band tops, else its whole thickness), sorted
- * by base and merged where they overlap or touch, into `out` (`CLOUD_BAND_FLOATS`). Returns how many. Allocates nothing.
+ * 0, or of no density, is left out, and the one the high clouds' sheet draws, `SHEET_MARK`; its top `tops`' where given, the packing's
+ * band tops, else its whole thickness), sorted by base and merged where they overlap or touch, into `out` (`CLOUD_BAND_FLOATS`). Returns
+ * how many. Allocates nothing.
  * Pass 3, W2b part C: each band reaches `BAND_UNDER[0]` metres under its layer's base (the run writes the map's `baseSpread`
  * there: each heap stands on its own base, as much as that under the layer's), so the march walks down to the lowest base a
  * heap may have; nought (its start) is the bands as before. A kept record, not an argument: a fraction handed to a call the
@@ -944,7 +981,7 @@ export function packBands(stack: Float32Array, count: number, out: Float32Array,
   const below = BAND_UNDER[0] > 0 ? BAND_UNDER[0] : 0;
   for (let i = 0; i < count; i++) {
     const o = i * V;
-    if (!(stack[o + 7] > 0) || !(stack[o + 2] > 0)) continue;
+    if (!(stack[o + STACK_COUNT] > 0) || !(stack[o + STACK_DENSITY] > 0) || stack[o + STACK_MARK] > 0.5) continue;
     // Insertion by base, in place.
     let j = n;
     const lo = stack[o] - below;
@@ -1020,8 +1057,8 @@ type Tsl = any; // eslint-disable-line @typescript-eslint/no-explicit-any
  * check of it off in its fragment programs, so nothing refuses one and the suites' pins are the guard), so it may be called inside any loop.
  */
 export interface CloudMapFace {
-  // Every reader reads the map as the cut does, `cutPair` and `cutCover`. A layer is an int node, 0 to `CLOUD_LAYER_MAX − 1`, and a
-  // place is RELATIVE TO THE CAMERA, a vec3 node in metres whose y is not read.
+  // Every reader reads the map as the cut does, `cutPair` and `cutCover`, but for the high clouds' sheet, `farTap`. A layer is an int node, 0
+  // to `CLOUD_LAYER_MAX − 1`, and a place is RELATIVE TO THE CAMERA, a vec3 node in metres whose y is not read.
   /**
    * The role swap: a low layer's first slice (cover, mix, base, top) and third as stored (vec4(the local cover, the place's rank among
    * the heaps, its wetness, the towers' soft spot), `cloudMap.ts`' `cutPlaceOf`) at a place relative to the camera, in
@@ -1034,6 +1071,11 @@ export interface CloudMapFace {
    * ring nought): a light step's own cover and wetness, read where it stands since the calibrated cut is steep near a whole cover.
    */
   cutCover(layer: Tsl, rel: Tsl): Tsl;
+  /**
+   * The far ring alone, by one bilinear tap: a layer's first slice (0) or its third (2) at a place within that ring. The high clouds' sheet
+   * reads the map so (`cirrusSheetGpu.ts`): its cover is a mean over some kilometres, which the near ring's finer texels add nothing to.
+   */
+  farTap(layer: Tsl, rel: Tsl, slice: 0 | 2): Tsl;
   /**
    * Step 3's part 3: the storm slice at a place relative to the camera (`cloudStormSlice.ts`): vec4(the anvil's shape, the age of the
    * storm that gives it, its core weight k, k times how far its top stands under the layer's storm top), one bilinear tap of the far

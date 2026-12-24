@@ -385,7 +385,7 @@ SUN_U.cs1.set(0, 1, 0, 1);
   const TEXEL = plain(between(MARCH_TEXT, 'const texelOf = (per: number, wide = 1)', '\n  };\n'));
   const LIGHT = plain(between(MARCH_TEXT, 'const t = texelOf(BAKE_N * BAKE_L.depth, BAKE_LIGHT_WIDE);', '\n    });\n'));
   const LINES_MOST = BAKE_U.lines.length;
-  const LIGHT_NAMES = ['int', 'float', 'vec4', 'ivec3', 'min', 'select', 'If', 'exp', 'instanceIndex', 'LINES', 'B', 'CS1', 'L4', 'RT', 'storageTexture3D', 'BAKE_PICTURES', 'BAKE_N', 'BAKE_L', 'BAKE_LIGHT_WIDE', 'BAKE_LINES_MOST', 'BAKE_SOFT'];
+  const LIGHT_NAMES = ['int', 'float', 'vec4', 'ivec3', 'min', 'select', 'If', 'exp', 'instanceIndex', 'LINES', 'B', 'CS1', 'L4', 'RT', 'storageTexture3D', 'BAKE_PICTURES', 'BAKE_N', 'BAKE_L', 'BAKE_LIGHT_WIDE', 'BAKE_LINES_MOST', 'BAKE_SOFT', 'sheet'];
   const lightRun = new Function(...LIGHT_NAMES, `${TEXEL}\n${LIGHT}`) as (...a: unknown[]) => void;
   /** The two pictures the lines read and write, their floor's slice alone (all these reads stand under the floor). */
   const depths = new Float32Array(N * N * BAKE_R.depth * 4);
@@ -409,7 +409,7 @@ SUN_U.cs1.set(0, 1, 0, 1);
       const LINES = { element: (i: Nd) => new Nd([...(some[i.n[0]] ?? [0, 0]), 0, 0], single) };
       const B = { bk3: new Nd([some.length, 0, 0, 0], single) };
       for (let q = 0; q < some.length * wide; q++)
-        for (let a = 0; a < N; a++) lightRun(k.int, k.float, k.vec4, k.ivec3, k.min, k.select, k.If, k.exp, new Whole((q * BAKE_L.depth + slice) * N + a), LINES, B, cs1, l4, RT, store, { light: null }, N, BAKE_L, wide, LINES_MOST, o.soft ?? BAKE_SOFT);
+        for (let a = 0; a < N; a++) lightRun(k.int, k.float, k.vec4, k.ivec3, k.min, k.select, k.If, k.exp, new Whole((q * BAKE_L.depth + slice) * N + a), LINES, B, cs1, l4, RT, store, { light: null }, N, BAKE_L, wide, LINES_MOST, o.soft ?? BAKE_SOFT, null); // (A sky without the high clouds' sheet; with one, `cirrusSheetGpu.test.ts`.)
     }
   };
   const ROWS = (from: number, to: number): [number, number][] => Array.from({ length: to - from + 1 }, (_, i) => [0, (((from + i) % N) + N) % N]);

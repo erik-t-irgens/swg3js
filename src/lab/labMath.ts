@@ -6,7 +6,9 @@
 // These numbers only say where the camera stands, which hour the sky is held at, which layer is laid and which of the
 // march's dials move.
 
+import { SHEET_LOOK, SHEET_MOST, SHEET_SHAPES, type SheetLookKey } from '../sky/clouds/cirrusSheet.ts';
 import { recipeCoverOfCut } from '../sky/clouds/cloudRecipe.ts';
+import { SHEET_TYPES, SK, baseOf, clearSheetBase, setSheetBase } from '../sky/clouds/cloudSheets.ts';
 import { stepDecimals } from '../ui/dials.ts';
 
 /** A type laid alone, as the shape proof's eleven type views lay it (`tools/swg/bench/clouds/views.json`'s `type-*`). */
@@ -153,6 +155,53 @@ export function nearestCutClouds(rows: readonly { at: readonly number[]; score?:
 /** A preset by its id, or null. */
 export function labPresetOf(id: string): LabRecipePreset | null {
   return LAB_RECIPE_PRESETS.find((p) => p.id === id) ?? null;
+}
+
+/**
+ * The high clouds' looks as buttons: each of the seven pictures by itself, and the mixture the game draws. Each sets the Cirrus page's own
+ * sliders for which picture stands where (`LAB_ICE_KEYS`, its Base) and lays cirrus at a cover that shows it.
+ */
+export interface LabIcePreset {
+  id: string;
+  label: string;
+  note: string;
+  /** The sliders it moves; every other of `LAB_ICE_KEYS` goes back to its start. */
+  look: Readonly<Partial<Record<SheetLookKey, number>>>;
+  /** The layer's cover: a shape's is half the most its picture covers (`SHEET_MOST`), since from there on packed wisps begin to fill in between; -1 the type's own. */
+  cover: number;
+}
+
+/** The sliders the looks move: which picture stands where. The thickness, the size and the light stay as they are. */
+export const LAB_ICE_KEYS: readonly SheetLookKey[] = ['oftenPlain', 'oftenFibres', 'oftenHooks', 'oftenKnots', 'oftenRipples', 'fullSky', 'fullFrom', 'fullTo'];
+const NONE_OFTEN = { oftenPlain: 0, oftenFibres: 0, oftenHooks: 0, oftenKnots: 0, oftenRipples: 0 };
+const mostOf = (shape: (typeof SHEET_SHAPES)[number]): number => SHEET_MOST[SHEET_SHAPES.indexOf(shape)];
+const aloneAt = (shape: (typeof SHEET_SHAPES)[number]): number => mostOf(shape) / 2;
+
+export const LAB_ICE_PRESETS: readonly LabIcePreset[] = [
+  { id: 'mixture', label: 'Mixture', note: 'what the game draws: every shape as often as it starts, turning to the full sky\'s look as the cover grows; move Cover to see it change', look: {}, cover: -1 },
+  { id: 'plain', label: 'Plain wisps', note: 'soft single wisps alone, in a sky almost clear', look: { ...NONE_OFTEN, oftenPlain: 1 }, cover: aloneAt('plain') },
+  { id: 'fibres', label: 'Straight fibres', note: 'long straight threads alone', look: { ...NONE_OFTEN, oftenFibres: 1 }, cover: aloneAt('fibres') },
+  { id: 'hooks', label: 'Hooks', note: "threads with a hooked head (mare's tails) alone", look: { ...NONE_OFTEN, oftenHooks: 1 }, cover: aloneAt('hooks') },
+  { id: 'knots', label: 'Dense knots', note: 'thick soft patches alone', look: { ...NONE_OFTEN, oftenKnots: 1 }, cover: aloneAt('knots') },
+  { id: 'ripples', label: 'Ripples', note: 'rows of small ripples (a mackerel sky) alone', look: { ...NONE_OFTEN, oftenRipples: 1 }, cover: aloneAt('ripples') },
+  { id: 'packed', label: 'Packed wisps', note: 'a sky filled with wisps packed close, streaks all through: one end of "Full sky: packed wisps to veil"', look: { ...NONE_OFTEN, fullSky: 0 }, cover: mostOf('packed') },
+  { id: 'veil', label: 'Veil', note: 'one smooth veil over the whole sky: the other end of "Full sky: packed wisps to veil"', look: { fullSky: 1, fullFrom: 0, fullTo: 0 }, cover: 1 },
+];
+
+const ICE_PAGE = SHEET_TYPES.indexOf('cirrus');
+
+/** Set the Cirrus page's sliders to a look: its own moved, every other of them back at its start (cleared, so none is left marked as moved). */
+export function layIceLook(p: LabIcePreset): void {
+  for (const k of LAB_ICE_KEYS) {
+    const v = p.look[k] ?? SHEET_LOOK[k];
+    if (v === SHEET_LOOK[k]) clearSheetBase(ICE_PAGE, SK[k]);
+    else setSheetBase(ICE_PAGE, SK[k], v);
+  }
+}
+
+/** The look the Cirrus page's sliders stand at now, or '' where none does (its button stays lit while it stands). */
+export function iceLookNow(): string {
+  return LAB_ICE_PRESETS.find((p) => LAB_ICE_KEYS.every((k) => baseOf(ICE_PAGE, SK[k]) === (p.look[k] ?? SHEET_LOOK[k])))?.id ?? '';
 }
 
 /** What the lab lays over a type's own layer: its cover, base and thickness, and a preset's mix (its types, shares, patch size). */

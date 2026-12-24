@@ -6,10 +6,12 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import zlib from 'node:zlib';
 import {
-  HIGH_MIPS, HIGH_SIZE, ICE, SHEET_COUNT, SHEET_FRAME_FLOATS, SHEET_LOOK, SHEET_LOOK_RANGE, SHEET_NUM, SHEET_PATCH, SHEET_PEAK, SHEET_PLACE, SHEET_PLANET, SHEET_SEEN, SHEET_SHAPES, SHEET_TILE,
-  bc4BlockInto, highLevelBytes, highPictureBytes, icePhaseOf, newSheetPlan, readHighHead, sheetCoverOf, sheetDepthOfStored, sheetFootprintOf, sheetHitOf, sheetIceOf, sheetLightOf,
-  sheetPatchOf, sheetPlanOf, sheetShadeOf, sheetSideOf, sheetSlantOf, sheetSunOf, sheetUvOf, spreadHighBlocks, writeSheetFrame, type SheetLook, type SheetOps,
+  HIGH_MIPS, HIGH_SIZE, ICE, SHEET_COUNT, SHEET_FRAME_FLOATS, SHEET_LOOK, SHEET_LOOK_RANGE, SHEET_NUM, SHEET_PATCH, SHEET_PEAK, SHEET_PLACE, SHEET_PLANET, SHEET_ROUND, SHEET_SEEN, SHEET_SHAPES, SHEET_TILE,
+  bc4BlockInto, highLevelBytes, highPictureBytes, icePhaseOf, newSheetPlan, readHighHead, sheetBeamOf, sheetCoverOf, sheetCoverRoundOf, sheetDepthOfStored, sheetFootprintOf, sheetGainOf, sheetHitOf, sheetIceOf, sheetLightOf,
+  sheetPatchOf, sheetPlanOf, sheetSideOf, sheetSlantOf, sheetSunOf, sheetUvOf, sheetVeilsBehind, spreadHighBlocks, writeSheetFrame, type SheetLook, type SheetOps,
 } from '../../../src/sky/clouds/cirrusSheet.ts';
+import type * as SHEET_MODULE from '../../../src/sky/clouds/cirrusSheet.ts';
+import { withFault } from './atBase.ts';
 import { cloudStartFor } from '../../../src/sky/clouds/cloudClimate.ts';
 import { CLOUD_LAYER_MAX, CLOUD_MAP_RINGS, CLOUD_STACK_FLOATS, CLOUD_TYPE_FLOATS, cloudTypeIndex, mixDecodeInto, newStackFrame, packStack, packTypes } from '../../../src/sky/clouds/cloudLayers.ts';
 import { CLOUD_MAP_TUNE, CloudMapFrame, PLAN_FLOATS, TexelOut, baseScaleOf, cutTexelInto, evalTexel, lifeClockInto, planRings } from '../../../src/sky/clouds/cloudMap.ts';
@@ -243,18 +245,23 @@ const random = (): number => { rnd = (Math.imul(rnd, 1103515245) + 12345) >>> 0;
 {
   // Where two shapes meet, the packed wisps between them run from one side's strength to the other's: under both, a thin dark line would
   // run round every patch.
+  // (Two shapes at a time: with all five the borders are so wide that one gives way into the next, and few stand alone anywhere. And one of the
+  // two asked for more and more of, since at a cover each likes differently one would have the whole sky.)
   let borders = 0;
-  for (const c of [0.5, 0.6, 0.7, 0.8, 0.85]) {
+  const met = new Set<string>();
+  for (const c of [0.5, 0.6, 0.7, 0.8, 0.85]) for (let a = 0; a < 5; a++) for (let b = a + 1; b < 5; b++) for (let more = -5; more <= 5; more++) {
+    const often = (k: number): number => (k === a ? 4 ** more : k === b ? 1 : 0);
+    const two = { ...LOOK, oftenPlain: often(0), oftenFibres: often(1), oftenHooks: often(2), oftenKnots: often(3), oftenRipples: often(4) };
     let side = -1, sideW = 0, low = 9;
     for (let q = 0; q <= 1000; q++) {
-      sheetPlanOf(SHEET_NUM, LOOK, c, q / 1000, 0, 0, plan);
+      sheetPlanOf(SHEET_NUM, two, c, q / 1000, 0, 0, plan);
       const on = [0, 1, 2, 3, 4].filter((k) => plan.weight[k] > 1e-4), w = plan.weight[5];
       if (on.length !== 1) { low = Math.min(low, w); continue; }
-      if (side >= 0 && on[0] !== side) { borders++; ok(low >= 0.999 * Math.min(sideW, w), `at a cover of ${c}, ${SHEET_SHAPES[side]} into ${SHEET_SHAPES[on[0]]}: packed wisps ${sideW.toFixed(3)}, ${low.toFixed(3)} at the least, ${w.toFixed(3)}`); }
+      if (side >= 0 && on[0] !== side) { borders++; met.add(`${c} ${a} ${b}`); ok(low >= 0.999 * Math.min(sideW, w), `at a cover of ${c}, ${SHEET_SHAPES[side]} into ${SHEET_SHAPES[on[0]]}: packed wisps ${sideW.toFixed(3)}, ${low.toFixed(3)} at the least, ${w.toFixed(3)}`); }
       side = on[0]; sideW = w; low = 9;
     }
   }
-  ok(borders >= 5, 'borders were met');
+  ok(met.size === 50, `every shape was met against every other at every cover (${met.size} of 50, ${borders} borders)`);
   // And each picture comes in from nothing there: no hard edge along a border, nor along the lines of the map's cover, nor where a layer turns
   // to ripples. Walked in steps so short that only a jump could show, with ice a third as deep as each picture has it.
   const ONE = SHEET_PEAK.map((p) => p / 3);
@@ -272,6 +279,62 @@ const random = (): number => { rnd = (Math.imul(rnd, 1103515245) + 12345) >>> 0;
       was = d;
     }
     ok(jump < 0.001, `no hard edge ${name}: ${jump.toFixed(5)} deep at once`);
+  }
+  // Nor a line: the haze a picture has where next to nothing is asked of it comes in over a good way. Laid down within a few hundred metres it
+  // drew one clean curve over the sky near a low sun, where the cover passed the most a shape gives and the packed wisps began.
+  {
+    const first = sheetGainOf(SHEET_NUM, 5, 0);
+    let step = 0, edge = 0;
+    for (let r = 0; r <= 100; r++) for (let c = 0.02, was = -1; c < 0.5; c += 0.002) {
+      sheetPlanOf(SHEET_NUM, LOOK, c, r / 100, 0, 0, plan);
+      const w = Math.min(plan.weight[5] / first, 1);
+      if (was >= 0) step = Math.max(step, w - was);
+      was = w;
+    }
+    ok(step < 0.1, `the packed wisps' first haze comes in a little at a time as the sky fills (${step.toFixed(3)} of it over a five hundredth of the sky)`);
+    for (const c of [0.05, 0.1, 0.2, 0.35, 0.6]) {
+      const rows = Array.from({ length: 2001 }, (_, q) => (sheetPlanOf(SHEET_NUM, LOOK, c, q / 2000, 0, 0, plan), plan.weight.slice(0, 5)));
+      for (let q = 0; q + 16 <= 2000; q++) for (let k = 0; k < 5; k++) for (const [from, to] of [[q, q + 16], [q + 16, q]]) if (rows[from][k] === 0) edge = Math.max(edge, rows[to][k] / sheetGainOf(SHEET_NUM, k, 0));
+    }
+    ok(edge < 0.05, `and a shape's on a patch's border (${edge.toFixed(3)} of it a twentieth of the way in)`);
+  }
+  // And however wide the borders, each shape has the share of the patches its slider and the cover ask for: laid evenly between the ranks'
+  // two ends, a wide border ate the rare ones whole.
+  {
+    // Read off the rule's own working: its first five smooth steps are of the shapes' shares, its five roots of their parts of the place.
+    let steps: number[] = [], roots: number[] = [];
+    const told: SheetOps<number> = { ...SHEET_NUM, smoothstep: (a, b, x) => { steps.push(x); return SHEET_NUM.smoothstep(a, b, x); }, sqrt: (x) => { roots.push(x); return Math.sqrt(x); } };
+    let worst = 0, rare = 9;
+    for (const look of [LOOK, { ...LOOK, oftenPlain: 1, oftenKnots: 1, oftenRipples: 1 }]) for (const c of [0.03, 0.1, 0.2, 0.45, 0.7]) {
+      const part = [0, 0, 0, 0, 0], N = 2000;
+      for (let q = 0; q < N; q++) { steps = []; roots = []; sheetPlanOf(told, look, c, (q + 0.5) / N, 0, 0, plan); ok(roots.length === 5, 'a root a shape'); for (let k = 0; k < 5; k++) part[k] += roots[k] / N; }
+      near(steps.slice(0, 5).reduce((a, b) => a + b, 0), 1, 1e-6, 'the shares are the whole sky');
+      for (let k = 0; k < 5; k++) { worst = Math.max(worst, Math.abs(part[k] - steps[k])); if (steps[k] > 0.01) rare = Math.min(rare, part[k] / steps[k]); }
+    }
+    ok(worst < 0.01 && rare > 0.9, `each shape has its share of the patches (${worst.toFixed(4)} out at the most, the rarest ${rare.toFixed(2)} of its own)`);
+  }
+  // Nor a bundle of threads cut off together where the map's own cover ends: a gap in it, nothing within a kilometre and a half and a half of the
+  // sky three kilometres further out, as the map lays them, was an oval hole with a cut rim. The most of any shape's strength that comes in
+  // 250 m, over every patch: by the cover round each place and the borders as wide as they are. Either alone leaves the rim.
+  {
+    const gap = (x: number, z: number): number => 0.5 * Math.min(1, Math.max(0, (Math.sqrt(x * x + z * z) - 1500) / 3000));
+    const rim = (plans: typeof sheetPlanOf, round: boolean): number => {
+      let most = 0;
+      for (let q = 0; q <= 40; q++) {
+        const rows: number[][] = [];
+        for (let x = 0; x <= 16000; x += 125) { plans(SHEET_NUM, LOOK, round ? sheetCoverRoundOf(SHEET_NUM, SHEET_ROUND, (ex, ez) => gap(x + ex, ez)) : gap(x, 0), q / 40, 0, 0, plan); rows.push(plan.weight.slice(0, 5)); }
+        for (let k = 0; k < 5; k++) {
+          const top = Math.max(...rows.map((w) => w[k]));
+          if (top > sheetGainOf(SHEET_NUM, k, 0.02)) for (let i = 0; i + 2 < rows.length; i++) most = Math.max(most, Math.abs(rows[i + 2][k] - rows[i][k]) / top);
+        }
+      }
+      return most;
+    };
+    const now = rim(sheetPlanOf, true), spot = rim(sheetPlanOf, false);
+    const narrow = rim((await withFault<typeof SHEET_MODULE>('src/sky/clouds/cirrusSheet.ts', 'const PATCH_SOFT = 0.25;', 'const PATCH_SOFT = 0.08;')).sheetPlanOf, true);
+    ok(now < 0.3, `round a gap in the cover no shape gains a third of itself in 250 m (${now.toFixed(3)} at the most)`);
+    ok(spot > 0.9 && narrow > 0.4, `by the cover at the very spot (${spot.toFixed(3)}), or with narrow borders (${narrow.toFixed(3)}), one does`);
+    near(sheetCoverRoundOf(SHEET_NUM, SHEET_ROUND, (x, z) => 0.4 + x * 3e-5 - z * 2e-5), 0.4, 1e-12, 'a cover that rises evenly is read as it is');
   }
   // Every "how often" at nought: packed wisps and nothing else.
   for (const c of [0.03, 0.3, 0.9]) for (const r of [0, 0.5, 1]) {
@@ -309,18 +372,21 @@ const random = (): number => { rnd = (Math.imul(rnd, 1103515245) + 12345) >>> 0;
     lifeClockInto(1_795_988_000.5, T.groupLife, clk, 0); mf.groupI = clk[0]; mf.groupF = clk[1];
     mf.level = level; mf.worldSeed = 0x51a7; mf.aloftX = 0; mf.aloftZ = 0; mf.regionCount = 0; mf.groundY = 0; mf.baseScale = baseScaleOf(T, null);
     frame(0, 0, 0, 0, layer.seed, layer.turn);
-    const drift = new Float64Array(CLOUD_LAYER_MAX * 4), N = 200, S = 1e6 / N;
+    const drift = new Float64Array(CLOUD_LAYER_MAX * 4), N = 150, S = 1e6 / N;
     let asked = 0, got = 0, camX = Number.NaN, camZ = Number.NaN;
-    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
-      const x = (i + random() - N / 2) * S, z = (j + random() - N / 2) * S;
+    const read = (x: number, z: number): number => {
       if (!(Math.abs(x - camX) < 16000 && Math.abs(z - camZ) < 16000)) { camX = Math.round(x / 32000) * 32000; camZ = Math.round(z / 32000) * 32000; planRings(stack, n, { camX, camZ }, drift, T, plan2, undefined, mf); }
       evalTexel(stack, types, plan2, mf, T, 0, 0, (x - camX + plan2[0]) / TEXEL, (z - camZ + plan2[1]) / TEXEL, t);
       cutTexelInto(t, T);
+      return t.localCover;
+    };
+    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+      const x = (i + random() - N / 2) * S, z = (j + random() - N / 2) * S;
+      asked += read(x, z);
       mixDecodeInto(t.mix, w3);
       let ripple = 0, stratus = 0;
       layer.types.forEach((id, q) => { if (cloudTypeIndex(id) === cloudTypeIndex('cirrocumulus')) ripple += w3[q]; if (cloudTypeIndex(id) === cloudTypeIndex('cirrostratus')) stratus += w3[q]; });
-      asked += t.localCover;
-      if (iceAt(LOOK, x, z, t.localCover, ripple, stratus) > SHEET_SEEN) got++;
+      if (iceAt(LOOK, x, z, sheetCoverRoundOf(SHEET_NUM, SHEET_ROUND, (ex, ez) => read(x + ex, z + ez)), ripple, stratus) > SHEET_SEEN) got++;
     }
     asked /= N * N; got /= N * N;
     near(got, asked, 0.1 * asked + 3 * Math.sqrt((asked * (1 - asked)) / N / N), `${world} at level ${level}: the sheet covers what the weather asks`);
@@ -359,15 +425,27 @@ const random = (): number => { rnd = (Math.imul(rnd, 1103515245) + 12345) >>> 0;
   near(sum, 1, 0.002, 'the ice scatters what it takes, no more');
   ok(icePhaseOf(SHEET_NUM, LOOK, 1, 1) > 50 * icePhaseOf(SHEET_NUM, LOOK, 0.9, 1) && ICE.sharp > ICE.broad, 'a sharp glow round the sun');
   ok(icePhaseOf(SHEET_NUM, LOOK, 1, 2) < 0.2 * icePhaseOf(SHEET_NUM, LOOK, 1, 1), 'wider where the light was turned twice');
-  const out = { hides: 0, sun: 0, sky: 0 };
-  const lit = (ice: number, slant: number, sun: number, same = 0, along = -0.2) => ({ ...sheetLightOf(SHEET_NUM, LOOK, ice, slant, sun, same, along, 0.08, 1, out) });
+  const out = { sun: 0, sky: 0 };
+  const hides = (ice: number, slant: number, over = 0): number => sheetVeilsBehind(SHEET_NUM, LOOK, ice, slant, over);
+  const lit =(ice: number, slant: number, sun: number, same = 0, along = -0.2) => ({ ...sheetLightOf(SHEET_NUM, LOOK, ice, slant, sun, same, along, 0.08, 1, out) });
   near(lit(1e-4, 2, 0.6).sun / (2e-4 * icePhaseOf(SHEET_NUM, LOOK, -0.2, 1)), 1, 0.01, 'a thin wisp sends light bounced once and no more');
   near(lit(0.7, 2, 0.5 + 1e-9).sun / lit(0.7, 2, 0.5 - 1e-9).sun, 1, 1e-6, 'looking along the light\'s own slope is no edge');
-  ok(lit(0, 2, 0.6).hides === 0 && lit(0, 2, 0.6).sun === 0, 'no ice, nothing');
-  ok(lit(0.5, 2, 0.6).hides > lit(0.5, 1, 0.6).hides, 'a slanted look sees more of it');
+  ok(hides(0, 2) === 0 && lit(0, 2, 0.6).sun === 0 && lit(0, 2, 0.6).sky === 0, 'no ice, nothing');
+  ok(hides(0.5, 2) > hides(0.5, 1), 'a slanted look sees more of it');
   ok(lit(1, 1, 0.05).sun < lit(1, 1, 0.8).sun, 'a low sun reaches less of a thick one');
   ok(Number.isFinite(lit(3, 20, -0.4).sun) && Number.isFinite(lit(3, 20, 0).sun), 'a sun on or under the horizon is a number');
-  near(sheetShadeOf(SHEET_NUM, 0.3, 0.5), Math.exp(-0.6), 1e-12, 'its shade is the ice along the light\'s way');
+  near(sheetBeamOf(SHEET_NUM, LOOK, 0.3, 0.5), 0.6 * LOOK.iceEven, 1e-12, 'its shade is the ice along the light\'s way, by the share of the light sent every way (what is sent on forward still lands)');
+  near(hides(0.3, 2), 1 - Math.exp(-0.6), 1e-12, 'from under it, it hides what stands behind it by all its ice, so the sun\'s disc loses more than the land does');
+  near(hides(0.3, 2, 1), 1 - Math.exp(-sheetBeamOf(SHEET_NUM, LOOK, 0.3, 0.5)), 1e-12, 'from over it, the light of the land and the clouds comes up through it as the sun\'s goes down');
+  {
+    // From a ship at noon: over cloud as white as cloud gets (seven tenths of the light sent back, evenly), deep ice is near as white as the
+    // cloud, and never the dark streak it was; over dark sea it is the brighter.
+    const white = (0.7 * Math.sin(1)) / Math.PI;
+    const seen = (ice: number, slant: number, back: number): number => back * (1 - hides(ice, slant, 1)) + lit(ice, slant, Math.sin(1), 1, -0.5).sun;
+    const over = [0.1, 0.3, 1].map((ice) => seen(ice, 2, white) / white);
+    ok(over.every((v) => v > 0.8 && v < 1.35), `over white cloud a wisp is as white, within a few tenths (${over.map((v) => v.toFixed(2)).join(', ')} of the cloud's light)`);
+    ok([0.1, 0.3, 1].every((ice) => seen(ice, 2, white * 0.06) > white * 0.06), 'and over the sea it is the brighter of the two');
+  }
   // The two sides of the sheet: from the ground a sun up is behind it and a sun under its level on the eye's own side, from a ship the other
   // way round; and as the sun goes down through its level no step in the light, or dusk would draw a line over the sky.
   const side = (h: number, sun: number): number => sheetSideOf(SHEET_NUM, h, 9000, sun);
@@ -405,6 +483,9 @@ const random = (): number => { rnd = (Math.imul(rnd, 1103515245) + 12345) >>> 0;
   };
   const rad = Math.PI / 180;
   let worst = 1;
+  // (Its chance numbers begin here, so nothing above moves them. A low sun lights so few of the rays that it wants many more: with 20,000, one
+  // row came out from 0.79 to 1.48 by the seed alone, where a million give 1.14.)
+  rnd = 7919;
   // A sun two degrees up, its beam 29 times the sheet's depth long: held at a look's 20 it would light the ice half as bright again. (Only the
   // looks toward it: elsewhere so few rays meet light that the follower's own grain is as large.)
   for (const under of [true, false]) for (const tau of [0.2, 0.5, 1]) {
@@ -415,7 +496,7 @@ const random = (): number => { rnd = (Math.imul(rnd, 1103515245) + 12345) >>> 0;
   for (const up of [4, 15, 70]) for (const under of [true, false]) for (const [name, look, away] of [['toward the sun', 30, 0], ['up or down', 90, 0], ['away from it', 30, 180], ['three degrees from it', up + 3, 0]] as const) for (const tau of [0.05, 0.2, 0.5, 1, 2]) {
     if (look === up + 3 && (!under || up < 15)) continue;
     const sun = [0, Math.sin(up * rad), Math.cos(up * rad)], d = [Math.cos(look * rad) * Math.sin(away * rad), (under ? 1 : -1) * Math.sin(look * rad), Math.cos(look * rad) * Math.cos(away * rad)];
-    const ratio = lit(tau, sheetSlantOf(SHEET_NUM, Math.abs(d[1])), sun[1], side(under ? 2 : 20000, sun[1]), d[1] * sun[1] + d[2] * sun[2]).sun / follow(tau, sun, d, 20000);
+    const ratio = lit(tau, sheetSlantOf(SHEET_NUM, Math.abs(d[1])), sun[1], side(under ? 2 : 20000, sun[1]), d[1] * sun[1] + d[2] * sun[2]).sun / follow(tau, sun, d, up === 4 ? 300000 : 20000);
     if (Math.abs(Math.log(ratio)) > Math.abs(Math.log(worst))) worst = ratio;
     ok(ratio > 0.68 && ratio < 1.47, `${tau} deep, the sun ${up} degrees up, from ${under ? 'under' : 'over'}, ${name}: ${ratio.toFixed(2)} of the light there is`);
   }
@@ -444,13 +525,14 @@ const random = (): number => { rnd = (Math.imul(rnd, 1103515245) + 12345) >>> 0;
   sheetHitOf(WRAP, lift(2), lift(0.3), lift(9000), h);
   sheetPatchOf(WRAP, lift(0.3), lift(0.8));
   sheetFootprintOf(WRAP, h.t, h.sinE, lift(0.001), lift(0.4), lift(0.6), []);
-  const lw = { hides: lift(0), sun: lift(0), sky: lift(0) }, ld = { hides: 0, sun: 0, sky: 0 }, ls = { hides: 0, sun: 0, sky: 0 };
+  ok(sheetCoverRoundOf(WRAP, lift(SHEET_ROUND), (x, z) => lift(0.3 + x.n * z.n * 1e-8 + x.n * 1e-5)).n === sheetCoverRoundOf(SHEET_NUM, SHEET_ROUND, (x, z) => 0.3 + x * z * 1e-8 + x * 1e-5), 'the cover round a place too');
+  const lw = { sun: lift(0), sky: lift(0) }, ld = { sun: 0, sky: 0 }, ls = { sun: 0, sky: 0 };
   for (const ice of [0.01, 0.1, 0.6, 2]) for (const slant of [1, 3.3, 20]) for (const sun of [0.05, 0.303, 1, -0.2]) for (const h of [2, 20000]) for (const along of [-0.6, 0.4, 0.9995]) {
     const same = sheetSideOf(SHEET_NUM, h, 9000, sun);
     sheetLightOf(WRAP, look, lift(ice), lift(slant), lift(sun), sheetSideOf(WRAP, lift(h), lift(9000), lift(sun)), lift(along), lift(0.08), lift(1), lw);
     sheetLightOf(SHEET_NUM, LOOK, ice, slant, sun, same, along, 0.08, 1, ld);
     sheetLightOf(F32, LOOK, f(ice), slant, f(sun), same, f(along), f(0.08), 1, ls);
-    ok(lw.sun.n === ld.sun && lw.sky.n === ld.sky && lw.hides.n === ld.hides, 'the light over nodes is the light over numbers');
+    ok(lw.sun.n === ld.sun && lw.sky.n === ld.sky && sheetVeilsBehind(WRAP, look, lift(ice), lift(slant), lift(same)).n === sheetVeilsBehind(SHEET_NUM, LOOK, ice, slant, same), 'the light over nodes is the light over numbers');
     near(ls.sun, ld.sun, 4e-3 * ld.sun + 1e-6, `and in single precision (${ice} deep, slant ${slant}, sun ${sun}, ${along})`);
   }
   const text = fs.readFileSync(new URL('../../../src/sky/clouds/cirrusSheet.ts', import.meta.url), 'utf8');

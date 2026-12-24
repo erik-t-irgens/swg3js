@@ -5,7 +5,7 @@
 //
 //   - **where**: `sheetHitOf` meets a ray with a shell round the planet at the layer's height, from under it and from over it, in a
 //     form single precision holds at a planet's size;
-//   - **what**: `sheetPlanOf`, the FULLNESS LINE. The place's cover alone says which shapes stand there and how strongly each is read,
+//   - **what**: `sheetPlanOf`, the FULLNESS LINE. The cover round the place alone says which shapes stand there and how strongly each is read,
 //     in the order real high cloud thickens before weather: single wisps and straight fibres, hooks, dense knots, then the gaps between
 //     them filling with packed wisps, then an unbroken veil (cirrus, then cirrostratus, before the altostratus and the rain: the
 //     sequence in our study, `cirrus-study.md` 2.2 and 3.6 of the owner's design folder, from the National Weather Service's cloud
@@ -121,7 +121,7 @@ export const SHEET_LOOK = {
   oftenHooks: 1,
   /**
    * The knots are the fewest: broad slabs, soft all through, that read as blots out of focus among threads, and as wide as the patches
-   * themselves, so from 0.2 up a patch's straight side cuts one through, and shows as a ruled line across the sky.
+   * themselves, so turned well up, a patch's side can still be seen to end one.
    */
   oftenKnots: 0.05,
   /**
@@ -150,6 +150,12 @@ export const SHEET_LOOK = {
   bounce: 1.2,
   /** The sky's light on the ice, a factor. */
   skyLight: 1,
+  /**
+   * How deep the haze is that a ship flies through at the sheet, this many metres under it and over it: inside it part of the ice stands over
+   * the eye and the rest under it, so no plane is ever met. 300, since the ice it stands for is itself some hundreds of metres deep: a
+   * climbing ship is through in a few seconds.
+   */
+  passFade: 300,
 };
 export type SheetLookKey = keyof typeof SHEET_LOOK;
 
@@ -172,6 +178,7 @@ export const SHEET_LOOK_RANGE: Readonly<Record<SheetLookKey, readonly [number, n
   iceEven: [0, 1],
   bounce: [0, 4],
   skyLight: [0, 4],
+  passFade: [10, 2000],
 };
 
 /** The look as the functions read it: numbers, or a graph's uniforms. */
@@ -358,20 +365,66 @@ const LINE: readonly (readonly [number, number])[] = [
 ];
 
 /**
- * How far either side of a border, in the patches' rank, one shape gives way to its neighbour; so how much of the sky one border takes;
- * and the share of that by which the two that meet there cover too much, each being asked for the root of its part (`sheetPlanOf`): a
- * third for the two roots of a smooth step summed over it, less one, and a fifth, as measured on the pictures, for thin edges that lie
- * over each other and are seen together where neither is alone.
+ * How far round a place its cover is read: the mean of four places this many metres off it each way (`sheetCoverRoundOf`), 5 km across, half the
+ * length of the shortest wisps. The weather map lays this layer's cover as it lays the heaps', in cells of 16 km with the rises and lees of the
+ * land under it added, so at one place it can fall from a half to nothing in 3 km. The shapes are chosen by it, so a whole patch of threads
+ * ended there inside two hundred metres, all on one line, and a gap in the cover was an oval hole with a cut rim. A mean over a place leaves
+ * the cover of the sky what it was.
  */
-const PATCH_SOFT = 0.08;
-const PATCH_BORDER = (2 * PATCH_SOFT) / (1 + 2 * PATCH_SOFT);
-const PATCH_OVER = PATCH_BORDER * 0.52;
+export const SHEET_ROUND = 2250;
+/** The four places. */
+const ROUND: readonly (readonly [number, number])[] = [
+  [-1, -1],
+  [1, -1],
+  [-1, 1],
+  [1, 1],
+];
+/** The cover round a place: `at(x, z)` the map's own cover `x`, `z` metres off it, `reach` `SHEET_ROUND` at the clouds' one scale. */
+export function sheetCoverRoundOf<N>(o: SheetOps<N>, reach: N, at: (x: N, z: N) => N): N {
+  let sum = o.k(0);
+  for (const [x, z] of ROUND) sum = o.add(sum, at(o.mul(reach, o.k(x)), o.mul(reach, o.k(z))));
+  return o.mul(sum, o.k(1 / ROUND.length));
+}
+
 /**
- * The part of a place over which a picture comes in from nothing, on a patch's border or where the packed wisps begin. Asked for next to no
- * sky a picture still has a hundredth or more of its strength, which laid down at once is a hard edge along the border: a two hundredth of
- * ice deep, and plain to see round a low sun.
+ * How far either side of a border, in the patches' rank, one shape gives way to its neighbour: a quarter, so each thread runs out over some
+ * kilometres and not across a line (at a third of this, with the cover read round a place as well, the ends still stood in rows).
  */
-const PATCH_IN = 0.05;
+const PATCH_SOFT = 0.25;
+/**
+ * What the shapes cover together over what one alone would, each being asked for the root of its part (`sheetPlanOf`): so much for every shape
+ * beyond the first, in full from a share of `PATCH_WHOLE` up (a rarer one has less of a place anywhere, and lays less over the others). Measured
+ * on the pictures at one cover everywhere: the sheet covers what is asked within a twentieth or so from a hundredth of the sky to nine tenths.
+ */
+const PATCH_WHOLE = 0.2;
+const PATCH_OVER = 0.12;
+
+/**
+ * Where a border stands in the patches' rank for the shapes under it to have `part` of the patches between them, nought and all of them
+ * wholly so at every rank. Its two halves give and take alike, so between the ends it stands at that part. Nearer an end than half its own
+ * width some of it runs out past the last rank and is lost, so there it stands further in: with `u` of its width inside, a smooth step
+ * leaves u³ − u⁴/2 of that width, whose turning round is the root and the small power below (within six thousandths of the patches).
+ * Stretched evenly over the ranks instead, a shape asked for a twentieth of the patches has a five hundredth.
+ */
+function borderAt<N>(o: SheetOps<N>, part: N): N {
+  const one = o.k(1), wide = 2 * PATCH_SOFT;
+  const e = o.keep(o.max(o.min(part, o.sub(one, part)), o.k(0)));
+  const x = o.keep(o.mul(e, o.k(1 / wide)));
+  const u = o.mul(o.pow(x, o.k(1 / 3)), o.add(one, o.mul(o.k(0.394), o.pow(x, o.k(0.6)))));
+  const at = o.keep(o.pick(o.gt(x, o.k(0.5)), o.sub(o.mul(u, o.k(wide)), o.k(PATCH_SOFT)), e));
+  return o.pick(o.gt(part, o.k(0.5)), at, o.sub(one, at));
+}
+
+/**
+ * How a picture comes in from nothing. Asked for next to no sky it still has a hundredth or more of its strength (its formula holds what the
+ * eye counts as cloud, `SHEET_SEEN`, and that much ice covers next to nothing), so there lies a haze a hundredth of ice deep, which laid down
+ * within a few hundred metres is a clean line across the sky, plain to see round a low sun. So that haze comes in over a good way: a shape's
+ * over the first `PATCH_IN` of its part of a place, on a patch's border; the packed wisps' while the shapes fill, from `FILL_FROM` of the most
+ * those give, so it is all there where the wisps themselves begin; all of it over the first `THIN_IN` of the sky covered.
+ */
+const PATCH_IN = 0.4;
+const FILL_FROM = 0.5;
+const THIN_IN = 0.004;
 
 /**
  * What the patches are read off: one of the pictures themselves, the packed wisps, in a frame of its own twice the size
@@ -412,7 +465,7 @@ export function newSheetPlan(): SheetPlan<number> {
 }
 
 /**
- * The fullness line: at a place whose cover is `cover`, in the patch `patch` (0 to 1), in a layer that is `ripple` cirrocumulus and
+ * The fullness line: at a place whose cover is `cover` (`sheetCoverRoundOf`), in the patch `patch` (0 to 1), in a layer that is `ripple` cirrocumulus and
  * `stratus` cirrostratus there (the map's type weights, nought in a layer of plain cirrus), how strongly each picture is read.
  *
  * The shapes: each has its place on the line (`LINE`) and its slider, which together say what share of the patches it takes at this
@@ -436,23 +489,23 @@ export function sheetPlanOf<N>(o: SheetOps<N>, look: SheetLook<N>, cover: N, pat
     all = o.add(all, s);
   }
   all = o.keep(all);
-  // What the shapes would cover together, asked for the whole each: one, and what every border adds (less in a fuller sky, where the two
-  // that meet there lie over each other). The place asks all its pictures for that much less. (A shape whose share is not a border wide has
-  // less than one.)
+  // What the shapes would cover together, asked for the whole each: one, and what the borders add (`PATCH_OVER`; less in a fuller sky, where the
+  // two that meet there lie over each other). The place asks all its pictures for that much less.
   let over: N = o.k(-1);
-  for (let k = 0; k < SHEET_CORES; k++) over = o.add(over, o.smoothstep(o.k(0), o.k(PATCH_BORDER), o.div(share[k], all)));
+  for (let k = 0; k < SHEET_CORES; k++) over = o.add(over, o.smoothstep(o.k(0), o.k(PATCH_WHOLE), o.div(share[k], all)));
   over = o.add(one, o.mul(o.mul(o.max(over, o.k(0)), o.k(PATCH_OVER)), o.mul(o.sub(one, ripple), o.sub(one, c))));
   const ask = o.keep(o.div(c, over));
-  // A picture's strength is not nought where nothing is asked of it: its formula is in the logarithm of the cover. So all of them come in with
-  // the first two thousandth of the sky, and each comes in from nothing over the first of its part of a place (`PATCH_IN`).
-  const thin = o.keep(o.clamp01(o.mul(ask, o.k(2000))));
+  // (A picture's strength is not nought where nothing is asked of it: `PATCH_IN`.)
+  const thin = o.keep(o.clamp01(o.mul(ask, o.k(1 / THIN_IN))));
   let past: N = o.k(0);
   let on: N = one;
   let fill: N = o.k(0);
+  // How near the shapes here are to the most they give, one and over where they leave some of the place to the packed wisps.
+  let near: N = o.k(0);
   for (let k = 0; k < SHEET_CORES; k++) {
     past = o.keep(o.add(past, o.div(share[k], all)));
-    // The rank under which this shape and those before it stand, stretched so nought and one are wholly so at every rank.
-    const at = o.add(o.mul(past, o.k(1 + 2 * PATCH_SOFT)), o.k(-PATCH_SOFT));
+    // The rank under which this shape and those before it stand.
+    const at = o.keep(borderAt(o, past));
     const next = o.keep(o.smoothstep(o.sub(at, o.k(PATCH_SOFT)), o.add(at, o.k(PATCH_SOFT)), patch));
     let w = o.mul(o.sub(on, next), o.sub(one, ripple));
     if (k === 4) w = o.add(w, ripple);
@@ -467,11 +520,13 @@ export function sheetPlanOf<N>(o: SheetOps<N>, look: SheetLook<N>, cover: N, pat
     // What the shape would leave open with the place to itself, by its part of it: on a border the packed wisps run from one side's to the
     // other's, never under both.
     fill = o.add(fill, o.mul(w, o.div(o.sub(ask, held), o.sub(one, held))));
+    near = o.add(near, o.mul(w, o.mul(ask, o.k(1 / SHEET_MOST[k]))));
     on = next;
   }
   // What no shape takes, every slider at nought, is theirs whole.
-  out.fill = o.keep(o.clamp01(o.add(fill, o.mul(o.mul(on, o.sub(one, ripple)), ask))));
-  out.weight[PACKED] = o.keep(o.mul(o.mul(sheetGainOf(o, PACKED, o.min(out.fill, o.k(SHEET_MOST[PACKED]))), thin), o.smoothstep(o.k(0), o.k(PATCH_IN), o.div(out.fill, o.max(ask, o.k(1e-6))))));
+  const left = o.keep(o.mul(on, o.sub(one, ripple)));
+  out.fill = o.keep(o.clamp01(o.add(fill, o.mul(left, ask))));
+  out.weight[PACKED] = o.keep(o.mul(o.mul(sheetGainOf(o, PACKED, o.min(out.fill, o.k(SHEET_MOST[PACKED]))), thin), o.smoothstep(o.k(FILL_FROM), one, o.add(near, left))));
   // The last holes between packed wisps close with thin ice, at either end of the full sky's slider.
   const shut = o.keep(o.smoothstep(o.k(0.9), o.k(1), c));
   out.weight[VEIL] = o.keep(shut);
@@ -540,10 +595,13 @@ export const ICE = { sharp: 0.97, broad: 0.5 } as const;
 /** Light sent evenly every way, per steradian. */
 const EVEN = 1 / (4 * Math.PI);
 
+/** The share of a light, or of a look, that meets the ice on its way through `depth` of it. */
+function takenBy<N>(o: SheetOps<N>, depth: N): N {
+  return o.sub(o.k(1), o.exp(o.mul(depth, o.k(-1))));
+}
+
 /** What the sheet sends the eye (`sheetLightOf`), each to be multiplied by its own colour. */
 export interface SheetLight<N> {
-  /** The share of what lies behind that the sheet hides, 0 to 1. */
-  hides: N;
   /** The sun's (or moon's) light scattered to the eye, a factor on its light after the air at the sheet's height. */
   sun: N;
   /** The sky's light scattered to the eye, a factor on the sky's mean light at the sheet's height. */
@@ -578,7 +636,7 @@ const SLANT_APART = 0.02;
  *     middle there is next to no light left, and the lit side seen from a ship would be black;
  *   - **the depth the light falls by** is the ice's less the sharp lobe's share. Light turned by a degree or two is as good as not turned:
  *     it goes on down the beam and is scattered again, so the beam that feeds the sheet falls only by what the other lobes take
- *     (`sheetShadeOf` and `hides`, which are of the disc and of what lies behind, keep the whole depth). The glow round the sun is that
+ *     (what the sheet hides of the disc is of the whole depth, `sheetVeilsBehind`). The glow round the sun is that
  *     light: where the sharp lobe has met it m times on the mean, a share e^(−m) of it was never turned and is the disc's, and the rest
  *     was turned m / (1 − e^(−m)) times, so in deep ice the glow is wider and no brighter than the beam it came from;
  *   - **what it bounces more than once** is a share of the light the sheet takes out of the beam, (1 − e^(−b D)) / b on each square metre,
@@ -595,23 +653,39 @@ export function sheetLightOf<N>(o: SheetOps<N>, look: SheetLook<N>, ice: N, slan
   const beam = o.keep(sheetSlantOf(o, o.abs(sunSin), BEAM_SLANT_MOST));
   const wide = o.keep(o.max(o.sub(one, look.iceSharp), o.k(0.05)));
   const D = o.keep(o.mul(ice, wide));
-  out.hides = o.keep(o.sub(one, o.exp(o.mul(o.mul(ice, slant), o.k(-1)))));
+  const meets = o.keep(takenBy(o, o.mul(ice, slant)));
   // Both sums are s e^(−a D) (1 − e^(−r D)) / r: on one side a = 0 and r = b + s; through the sheet a is the lesser slant and r how far they
   // differ. (The two are mixed between the sides, not the light: one sum serves both, and it never steps.)
   const a = o.keep(o.mix(o.min(beam, slant), o.k(0), same));
   const m = o.keep(o.max(o.mul(o.mul(look.iceSharp, ice), a), o.k(1e-3)));
-  const phase = icePhaseOf(o, look, along, o.keep(o.div(m, o.sub(one, o.exp(o.mul(m, o.k(-1)))))));
+  const phase = icePhaseOf(o, look, along, o.keep(o.div(m, takenBy(o, m))));
   const r = o.keep(o.mix(o.max(o.abs(o.sub(beam, slant)), o.k(SLANT_APART)), o.add(beam, slant), same));
-  const once = o.div(o.mul(o.mul(slant, o.exp(o.mul(o.mul(a, D), o.k(-1)))), o.sub(one, o.exp(o.mul(o.mul(r, D), o.k(-1))))), o.mul(r, wide));
-  const taken = o.div(o.sub(one, o.exp(o.mul(o.mul(beam, D), o.k(-1)))), beam);
-  out.sun = o.add(o.mul(once, phase), o.mul(o.mul(out.hides, taken), o.mul(look.bounce, o.k(EVEN))));
-  out.sky = o.mul(o.mul(out.hides, look.skyLight), skyLightOf(o, o.mul(ice, o.k(0.5)), skyAbove, skyLeast));
+  const once = o.div(o.mul(o.mul(slant, o.exp(o.mul(o.mul(a, D), o.k(-1)))), takenBy(o, o.mul(r, D))), o.mul(r, wide));
+  const taken = o.div(takenBy(o, o.mul(beam, D)), beam);
+  out.sun = o.add(o.mul(once, phase), o.mul(o.mul(meets, taken), o.mul(look.bounce, o.k(EVEN))));
+  out.sky = o.mul(o.mul(meets, look.skyLight), skyLightOf(o, o.mul(ice, o.k(0.5)), skyAbove, skyLeast));
   return out;
 }
 
-/** The share of the light's own beam the sheet lets through to what stands under it, the light at the sine `sunSin` there: the clouds' own light way's (the bake's) to take. */
-export function sheetShadeOf<N>(o: SheetOps<N>, ice: N, sunSin: N): N {
-  return o.exp(o.mul(o.mul(ice, sheetSlantOf(o, o.abs(sunSin), BEAM_SLANT_MOST)), o.k(-1)));
+/**
+ * The share of what lies behind the sheet that it takes from the eye, `over` 1 where the eye stands over the sheet and 0 under it. From
+ * under it, all the ice counts: the sun's disc, the moon and the stars stand behind it, and the sky's own light is given back beside it
+ * (`sheetLightOf`). From over it what lies behind is land, sea and cloud, lit far and wide, and the light they send up through the ice is
+ * turned a little and comes out beside where it went in, so only the share sent every way is lost, as with the light going down
+ * (`sheetBeamOf`). Counting all of it there too would make the wisps under a ship dark streaks over white cloud.
+ */
+export function sheetVeilsBehind<N>(o: SheetOps<N>, look: SheetLook<N>, ice: N, slant: N, over: N): N {
+  return takenBy(o, o.mul(o.mul(ice, slant), o.mix(o.k(1), look.iceEven, over)));
+}
+
+/**
+ * The depth of ice that takes light from the ground and the clouds under the sheet, the light at the sine `sunSin` of its height there: what
+ * the light bake adds to the clouds' own depth. Of the ice the beam crosses only the share that sends its light every way: what the ice sends
+ * on forward, close round the sun or in the wide cone, still comes down on the land, a little way off, and the bake holds the light that
+ * lands and not the sun's disc. Real high cloud's shadow is hardly seen; the whole depth would draw coal-black wisps under a low sun.
+ */
+export function sheetBeamOf<N>(o: SheetOps<N>, look: SheetLook<N>, ice: N, sunSin: N): N {
+  return o.mul(o.mul(ice, look.iceEven), sheetSlantOf(o, o.abs(sunSin), BEAM_SLANT_MOST));
 }
 
 // ---------------------------------------------------------------- the packed file

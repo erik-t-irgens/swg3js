@@ -203,12 +203,14 @@ const O_RS = await load(OLD, 'sky/clouds/cloudResolve.ts');
     for (const k of ['x', 'z', 'w']) if (!Object.is(u.off2[i][k], o.off2[i][k])) off.push(`off2[${i}].${k}`);
     for (const k of ['x', 'y', 'z', 'w']) {
       if (!Object.is(u.streak[i][k], o.streak[i][k])) off.push(`streak[${i}].${k}`);
-      if (!Object.is(u.rch[i][k], o.rch[i][k])) off.push(`rch[${i}].${k}`);
+      // (The cirrus layer is drawn as a flat sheet of ice, so the march lets it go: its reach nought, no height of its own.)
+      const let1 = i === 1 ? { x: 0, y: o.rch[i].y, z: 1e9, w: -1e9 }[k] : o.rch[i][k];
+      if (!Object.is(u.rch[i][k], let1)) off.push(`rch[${i}].${k}`);
     }
   }
   octBack();
   MA.writeDials(MA.CLOUD_U);
-  ok(off.length === 0, `every lane of the march's uniforms a graph still reads is e5c4fc1's to the bit after the same frame (${off.length ? off.join(', ') : 'all of them'})`);
+  ok(off.length === 0, `every lane of the march's uniforms a graph still reads is e5c4fc1's to the bit after the same frame, the cirrus layer's reach alone let go (${off.length ? off.join(', ') : 'all of them'})`);
   ok(!('l0' in u) && !('l10' in u) && !('t3' in u) && !('t9' in u) && !('t4' in u) && !('t6' in u) && !('l14' in u) && !('t10' in u) && !('t7' in u) && !('t8' in u) && !('t12' in u) && !('t16' in u), "the vectors only the older model, the removed switches, the march's dropped patches and its replaced steps read are gone (l0, l10, t3, t9, t4, t6, l14, t10, t7, t8, t12, t16)");
   ok(['l1', 'l6', 't5', 't13', 'pl1', 'pl5', 'pn', 'pm', 'off', 'poff', 'ptypes'].every((k) => !(k in u)), "and those only the profile's density read (l1, l6, t5, t13, pl1, pl5, pn, pm, off, poff, ptypes)");
   // The resolve's dials: the far fill-in's vector went; his history writes his weights' dials in rd0 and rd2 (held by
@@ -231,15 +233,16 @@ const O_RS = await load(OLD, 'sky/clouds/cloudResolve.ts');
   for (let i = 60; i < 70; i++) if (tN[i] !== 0) freedT = false;
   ok(MP.MAP_TUNE_FLOATS === O_MP.MAP_TUNE_FLOATS && mo.length === 0 && tO[70] === 1 && tN[70] === 0 && freedT, `the map's tune is e5c4fc1's (with the profile drawn) in every lane read (${mo.length ? mo.join(', ') : 'all 60'}), ours' ten nought, its gate's lane (now the cut's groupsGather, nought to start) as before`);
   // The stack: every lane e5c4fc1's, s6.w included, which held a layer's `overGround` (0 in every world), then the layer's high flag,
-  // and is nought again as packed (the storms' mark alone written over it).
+  // and is nought again as packed (the storms' mark written over it) but for the layer the sheet of ice draws, whose mark is one.
   const sO = new Float32Array(O_LY.CLOUD_STACK_FLOATS);
   const fO2 = O_LY.newStackFrame();
   fO2.level = 1.5;
   fO2.groundY = 20;
   const cO = O_LY.packStack(layers.map((l: Any) => ({ ...l, overGround: 0 })), fO2, sO);
   let sameStack = cO === count;
-  for (let i = 0; i < CLOUD_STACK_FLOATS; i++) if (!Object.is(stack[i], sO[i])) sameStack = false;
-  ok(sameStack, "the packed stack is e5c4fc1's to the bit, s6.w nought as there (no layer is high)");
+  const markAt = LY.CLOUD_LAYER_VEC4 * 4 + LY.STACK_MARK;
+  for (let i = 0; i < CLOUD_STACK_FLOATS; i++) if (!Object.is(stack[i], i === markAt ? LY.SHEET_MARK : sO[i])) sameStack = false;
+  ok(sameStack && sO[markAt] === 0, "the packed stack is e5c4fc1's to the bit, s6.w nought as there but for the cirrus layer's mark");
   // The base channel's scale: e5c4fc1's with no layer over the ground, which no world ever set.
   const G = { on: 1, hRef: 120, hMin: -300, hMax: 900 };
   ok(MP.baseScaleOf(MP.CLOUD_MAP_TUNE, G) === O_MP.baseScaleOf(O_MP.CLOUD_MAP_TUNE, G, 0), "the base channel's scale is e5c4fc1's with no layer riding the ground");
@@ -323,10 +326,12 @@ const O_RS = await load(OLD, 'sky/clouds/cloudResolve.ts');
   ok(!!pg && !groups.some((g: Any) => g.title === 'The density (alto, cirro)') && !pg.dials.some((d: Any) => d.kind === 'choice' || d.key === 'tune.profile.model' || d.key === 'tune.profile.body'), "the menu's Clouds section has the light by depth's group, no density group of ours, no model switch and no body dial");
   const keys = Object.keys(PROFILE_LOOK) as string[];
   ok(!!pg && keys.every((k) => pg.dials.some((d: Any) => d.key === `tune.profile.${k}` && d.note.length > 30)), `a slider for every one of its ${keys.length} dials, each with its note`);
-  // Every type's curve is the cut's pair; the other cirro types take cirrus's, an alto type stratocumulus's, whose page holds it.
+  // Every type's curve is the cut's pair; an alto type takes stratocumulus's, whose page holds it, and so does a high ice type, which the cut
+  // meets only mixed into a lower layer (cirrus's own pair went with the high clouds' move to a flat sheet, which has no height to curve over).
   const own = CLOUD_TYPES.filter((t: string) => RC.RECIPE_CURVE_KEYS[t][0] === `${t}From`);
-  ok(!!cg && !cg.dials.some((d: Any) => d.key.startsWith('tune.profileTypes.')) && cg.dials.length === 2 * own.length && own.length === 7, `and the type curves are the cut's alone, two for each type with a page of its own (${cg?.dials.length} sliders)`);
-  ok(/One type alone: clouds\(\{ layers: \[\{ name: 'alone', types: \['cirrus'\]/.test(pg?.note ?? ''), "the group's note carries the how-to's line (a type alone)");
+  ok(!!cg && !cg.dials.some((d: Any) => d.key.startsWith('tune.profileTypes.')) && cg.dials.length === 2 * own.length && own.length === 6 && !own.some((t: string) => /^cirr/.test(t)), `and the type curves are the cut's alone, two for each low type with a page of its own (${cg?.dials.length} sliders)`);
+  // (A low type in the line: the high ice does not take this light, its own is on the Cirrus page.)
+  ok(/One type alone: clouds\(\{ layers: \[\{ name: 'alone', types: \['cumulus'\]/.test(pg?.note ?? '') && /every layer but the high ice/.test(pg?.note ?? ''), "the group's note carries the how-to's line (a type alone), and says the high ice does not take this light");
   ok(keys.every((k) => (PROFILE_LOOK as Any)[k] >= (PROFILE_LOOK_RANGE as Any)[k][0] && (PROFILE_LOOK as Any)[k] <= (PROFILE_LOOK_RANGE as Any)[k][1]), 'every dial starts in its range');
   const readme = src('README.md');
   ok(keys.every((k) => readme.includes(`\`${k}\``)), 'every light dial has its README row');

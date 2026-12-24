@@ -835,10 +835,11 @@ const report = () => menu.report() as { picked: string | null; args: string; bus
   ok(asked.handedBack === handedWas + 1 && asked.held.at(-1) === DEBUG_MENU_TUNE.escapeHoldMs, "and gives the mouse back, holding the game's keys aside a moment");
 }
 
-// --- a save from before cirrus had its own sliders -----------------------------------------------------------
+// --- a save of another build ---------------------------------------------------------------------------------
 //
-// The menu reads the browser's store as it is made: pins that moved the rolls are given the same for cirrus there and then, and the
-// store saved at once, so it happens on one load and no other (`cloudDialList.test.ts` holds what is copied).
+// The build before this one copied the rolls' moved sliders to cirrus's page once, as it read the store. That page's sliders are another
+// thing's now, so nothing is copied: a store is read as it stands, its pins to the letter, and nothing is written as the menu is made
+// (`cloudDialList.test.ts` holds what the clouds make of such pins).
 {
   const keptStore = store.get('swg3js.debugMenu')!;
   const made = () => new DebugMenu(new FakeNode('div') as unknown as HTMLElement, { keys: () => ['Backquote'], canOpen: () => true, freeMouse: () => {}, holdKeys: () => {}, dials: () => null });
@@ -850,18 +851,18 @@ const report = () => menu.report() as { picked: string | null; args: string; bus
   const cloudsWas = debug.clouds;
   debug.clouds = (o: unknown) => (handed.push(o), 'laid');
   try {
-    ok((JSON.parse(keptStore) as { once?: string[] }).once?.join() === 'cirrus page', 'a store begun by this build carries the mark from its first load');
-    store.set('swg3js.debugMenu', JSON.stringify({ history: [], pinned: [{ helper: 'clouds', on: 'debug', args: '{ tune: { sheets: { stratocumulus: { base: { density: 1.7 }, evening: { erodeHigh: 0.17 } } } } }', atStart: true }], last: null }));
-    const first = made();
-    const text1 = store.get('swg3js.debugMenu')!;
-    ok(text1.includes('cirrus') && said.length === 1 && /^debug menu: .*cirrus/.test(said[0]), `an old store is changed and saved as the menu is made, and says so (${said[0]})`);
-    await first.runAtStart(() => {});
-    ok(JSON.stringify(handed) === '[{"tune":{"sheets":{"stratocumulus":{"base":{"density":1.7},"evening":{"erodeHigh":0.17}},"cirrus":{"base":{"density":1.7},"evening":{"erodeHigh":0.17}}}}}]', 'and the pin run at start hands the clouds both pages alike, on that very load');
-    first.dispose();
-    store.set('swg3js.debugMenu', text1);
-    said.length = 0;
-    made().dispose();
-    ok(store.get('swg3js.debugMenu') === text1 && said.length === 0, 'the next load finds it done: the store is the same to the letter, and nothing is said');
+    ok(!keptStore.includes('once'), 'a store of this build carries no mark of a change to it');
+    const pinArgs = '{ tune: { sheets: { stratocumulus: { base: { density: 1.7 }, evening: { erodeHigh: 0.17 } } } } }';
+    for (const once of [undefined, ['cirrus page']]) {
+      handed.length = 0;
+      const text = JSON.stringify({ history: [], pinned: [{ helper: 'clouds', on: 'debug', args: pinArgs, atStart: true }], last: null, once });
+      store.set('swg3js.debugMenu', text);
+      const menu2 = made();
+      ok(store.get('swg3js.debugMenu') === text && said.length === 0, `a store ${once ? 'the build before had marked' : 'from before cirrus had a page'} is left to the letter as the menu is made, and nothing is said`);
+      await menu2.runAtStart(() => {});
+      ok(JSON.stringify(handed) === '[{"tune":{"sheets":{"stratocumulus":{"base":{"density":1.7},"evening":{"erodeHigh":0.17}}}}}]', "and its pin hands the clouds the rolls' numbers alone, as he pinned them");
+      menu2.dispose();
+    }
   } finally {
     console.info = info;
     debug.clouds = cloudsWas;

@@ -1,11 +1,12 @@
 // Each cloud type's own sliders, by situation (pass 3's shape rebuild, step 2, part B; the owner's word of 2 December, his tab "Cloud
 // sliders by situation"). Pure: no three, no DOM; the node tests read it as it stands.
 //
-// A SHEET is one page's copy of the cut's shape dials: the six low types (stratus, stratocumulus, cumulus, towering cumulus,
-// cumulonimbus, nimbostratus) and cirrus each have one. Cirrocumulus and cirrostratus read cirrus's, the two alto types stratocumulus's
-// (`SHEET_OF_TYPE`), as they read its curve. Which dials a page holds is the page's own list (`SHEET_PAGE_KEYS`) over the one store.
-// Its BASE is fair air, midday, a mature cloud, calm: every dial of it reads the cut's shared start (`RECIPE_TUNE`, the curve's own per
-// page) until he moves it for that page, so with every situation empty the clouds are the build before's. A SITUATION (Morning, Afternoon,
+// A SHEET is one page of sliders. The six low types (stratus, stratocumulus, cumulus, towering cumulus, cumulonimbus, nimbostratus)
+// each have a copy of the cut's shape dials; the two alto types read stratocumulus's (`SHEET_OF_TYPE`), as they read its curve. The high
+// clouds' page (cirrus, cirrocumulus, cirrostratus) holds none of the cut's: they are drawn as one flat sheet of ice, and the page is that
+// sheet's look (`CIRRUS_KEYS`), read from `CIRRUS_NOW`. Which dials a page holds is its own list (`SHEET_PAGE_KEYS`) over the one store.
+// Its BASE is fair air, midday, a mature cloud, calm: every dial of it reads its start (the cut's shared one, `RECIPE_TUNE`, the curve's
+// own per page; the high clouds' in `SHEET_LOOK`) until he moves it for that page. A SITUATION (Morning, Afternoon,
 // Evening; Humid, Dry, Windy, After rain; Raining, Growing, Dying) holds only the dials he moved, each a CHANGE from the base, added
 // like an animation's additive layer: value = base + the sum over situations of (strength x change). A windy evening is the base
 // plus Evening plus Windy, with nothing more to tune.
@@ -23,16 +24,52 @@
 //   - per LAYER, by the layer's mix at the level NOW: Flat base, Dense from, Wet thickens and Wet firms (no read's coordinate: a
 //     change moves no cloud sideways, and a deck turning to its rain type takes that type's);
 //   - the anvil's three (spread, depth, reach downwind) are cumulonimbus's alone (only a type past towering carries an anvil), so
-//     one value a frame for the sky.
+//     one value a frame for the sky;
+//   - the high clouds' look is one value a frame for the sky too (one sheet of ice), so Raining, Growing and Dying, which differ from
+//     place to place, change none of it; its size follows the slow strengths, as every size does.
 // Cover (whether a type shows and how much) is never in a sheet; nor Fluffy to billowy (baked once a world).
 // No sheet number is a history: each is a function of the sheets, the shared clock, the world's hour and the schedule, so two
 // players in one world see the same clouds whenever they came.
 //
 // Every frame's function writes kept typed arrays and reads kept records (a number handed across a call is a number made).
 
-import { layerTurnIn } from './cirrusSheet.ts';
+import { SHEET_LOOK, SHEET_LOOK_RANGE, layerTurnIn, type SheetLookKey } from './cirrusSheet.ts';
 import { RECIPE_RANGE, RECIPE_TUNE, type RecipeDial } from './cloudRecipe.ts';
-import { CLOUD_LAYER_MAX, CLOUD_LAYER_VEC4, CLOUD_TYPES } from './cloudLayers.ts';
+import { CLOUD_LAYER_MAX, CLOUD_LAYER_VEC4, CLOUD_TYPES, ICE_FIRST } from './cloudLayers.ts';
+
+// ------------------------------------------------------------------------------------------------ the high clouds' page
+
+/**
+ * The cirrus page's sliders, the drawn sheet's look (`cirrusSheet.ts`' `SHEET_LOOK`, every one of them), in the order the page shows them
+ * and `CIRRUS_NOW` holds them.
+ */
+export const CIRRUS_KEYS = [
+  'thickness',
+  'deepest',
+  'size',
+  'oftenPlain',
+  'oftenFibres',
+  'oftenHooks',
+  'oftenKnots',
+  'oftenRipples',
+  'fullSky',
+  'fullFrom',
+  'fullTo',
+  'veilDepth',
+  'iceSharp',
+  'iceBroad',
+  'iceEven',
+  'bounce',
+  'skyLight',
+  'passFade',
+] as const satisfies readonly SheetLookKey[];
+/** Each one's place in `CIRRUS_KEYS` and `CIRRUS_NOW`. */
+export const CIRRUS_AT: Readonly<Record<SheetLookKey, number>> = Object.freeze(Object.fromEntries(CIRRUS_KEYS.map((k, i) => [k, i])) as Record<SheetLookKey, number>);
+/**
+ * The page's numbers now, after the weather and the time of day, in `CIRRUS_KEYS`' order: what the drawn sheet reads. Filled in place once a
+ * frame (`valuesStep`), the starts until then. The size is by the slow strengths, as every size is.
+ */
+export const CIRRUS_NOW: Float64Array = Float64Array.from(CIRRUS_KEYS, (k) => SHEET_LOOK[k]);
 
 // ------------------------------------------------------------------------------------------------ the sheets' shape
 
@@ -41,17 +78,26 @@ export const SHEET_TYPES = ['stratus', 'stratocumulus', 'cumulus', 'towering', '
 export type SheetType = (typeof SHEET_TYPES)[number];
 export const SHEET_TYPE_COUNT = SHEET_TYPES.length;
 
-/** Each type's sheet (its index in `SHEET_TYPES`), by its index in `CLOUD_TYPES`: its own, or cirrus's for a cirro type and stratocumulus's for an alto type. */
-export const SHEET_OF_TYPE: Int32Array = new Int32Array(CLOUD_TYPES.map((t) => {
+/** The high clouds' page. */
+const CIRRUS_SHEET = SHEET_TYPES.indexOf('cirrus');
+/** The page whose sliders are a type's (its index in `SHEET_TYPES`), by its index in `CLOUD_TYPES`: what the lab and the menu open for it. */
+export const PAGE_OF_TYPE: Int32Array = new Int32Array(CLOUD_TYPES.map((t, i) => {
+  if (i >= ICE_FIRST) return CIRRUS_SHEET;
   const own = (SHEET_TYPES as readonly string[]).indexOf(t);
-  return own >= 0 ? own : SHEET_TYPES.indexOf(t.startsWith('cirro') ? 'cirrus' : 'stratocumulus');
+  return own >= 0 ? own : SHEET_TYPES.indexOf('stratocumulus');
 }));
+/**
+ * The sheet the CUT reads for a type, by its index in `CLOUD_TYPES`: its own page, and stratocumulus's for the alto types and for an ice type.
+ * The cut meets an ice type only where one is mixed by hand into a layer of lower cloud, a thin roll there; a layer of ice alone is the drawn
+ * sheet's, whose numbers are `CIRRUS_NOW`.
+ */
+export const SHEET_OF_TYPE: Int32Array = PAGE_OF_TYPE.map((s) => (s === CIRRUS_SHEET ? SHEET_TYPES.indexOf('stratocumulus') : s));
 
 /** The cumulonimbus sheet's index: the anvil's three are read from it alone. */
 export const SHEET_STORM = 4;
 
-/** Every dial a sheet's row keeps, in the row's order (appended to, never reordered); which of them a page shows is its own list, `SHEET_PAGE_KEYS`. */
-export const SHEET_KEYS = [
+/** The cut's dials, in the row's order (appended to, never reordered): cumulonimbus's page whole, since it alone carries an anvil. */
+const CUT_KEYS = [
   'shapeTile',
   'detailTile',
   'curlTile',
@@ -84,6 +130,13 @@ export const SHEET_KEYS = [
   'anvilErodeHigh',
   'anvilStreaks',
 ] as const;
+/** Every dial a sheet's row keeps: the cut's, then the high clouds'. Which of them a page shows and reads is its own list, `SHEET_PAGE_KEYS`. */
+export const SHEET_KEYS = [...CUT_KEYS, ...CIRRUS_KEYS] as const;
+/** Where the high clouds' dials begin in a row. */
+const LOOK_AT = CUT_KEYS.length;
+function isLookKey(k: string): k is SheetLookKey {
+  return k in SHEET_LOOK;
+}
 export type SheetKey = (typeof SHEET_KEYS)[number];
 export const SHEET_KEY_COUNT = SHEET_KEYS.length;
 /** Each dial's index in a sheet's row. */
@@ -94,16 +147,16 @@ const CUT_PAGE: readonly SheetKey[] = ['shapeTile', 'detailTile', 'curlTile', 'c
 
 /**
  * Each page's own list of sliders, in the order the lab and the menu draw them: what a page holds is this list alone, over the one store
- * (every page has a row of every key; a key off a page's list has no slider there). Cirrus's is the cut's, as the rolls' it was copied from.
+ * (every page has a row of every key; a key off a page's list has no slider there and nothing reads it).
  */
 export const SHEET_PAGE_KEYS: Readonly<Record<SheetType, readonly SheetKey[]>> = {
   stratus: CUT_PAGE,
   stratocumulus: CUT_PAGE,
   cumulus: CUT_PAGE,
   towering: CUT_PAGE,
-  cumulonimbus: SHEET_KEYS,
+  cumulonimbus: CUT_KEYS,
   nimbostratus: CUT_PAGE,
-  cirrus: CUT_PAGE,
+  cirrus: CIRRUS_KEYS,
 };
 
 /**
@@ -167,6 +220,8 @@ export const SIT_GROWING = 8;
 export const SIT_DYING = 9;
 /** The only dials a per-place situation may change (the brief: they are read once a sample, so a place may vary them). */
 export const PLACE_KEYS: readonly SheetKey[] = ['erodeLow', 'erodeHigh', 'density'];
+/** Why a per-place situation may change nothing of the high clouds' look. */
+export const PLACE_NO_LOOK = 'one sheet of ice stands over the whole sky, and this differs from place to place under it';
 
 /**
  * The dials no situation may change, and why. Updraft is a speed, and the noise's vertical offset is the updraft times the shared
@@ -185,12 +240,12 @@ export const SITUATION_REFUSED: Readonly<Partial<Record<SheetKey, string>>> = {
 /**
  * Why After rain may not move a slow dial (a size, the swirl or the lean): it starts the moment the schedule's rain ends, far faster
  * than a size may change without the far clouds sweeping sideways, and the slow strengths are the weather's level averaged in closed
- * form, which After rain is not. It moves every other dial freely.
+ * form, which After rain is not.
  */
 export const AFTER_RAIN_SLOW =
-  'After rain starts the moment the rain ends, faster than a size may change without the far clouds sweeping sideways, so it moves no size, swirl or lean (Carving, Wispy edges, Thickness, the curve and the wet and base dials it moves freely)';
+  'After rain starts the moment the rain ends, faster than a size may change without the far clouds sweeping sideways, so it moves no size, swirl or lean';
 
-/** The labels he sees (the cut's own, and the two new ones), with the sheet's curve named for its type. */
+/** The labels he sees, with the sheet's curve named for its type. */
 export const SHEET_KEY_WORDS: Readonly<Record<SheetKey, string>> = {
   shapeTile: 'Cloud size (m)',
   detailTile: 'Billow size (m)',
@@ -221,6 +276,24 @@ export const SHEET_KEY_WORDS: Readonly<Record<SheetKey, string>> = {
   anvilErodeLow: 'Anvil carving',
   anvilErodeHigh: 'Anvil wispy edges',
   anvilStreaks: 'Anvil streaks',
+  thickness: 'Thickness',
+  deepest: 'Thickest a wisp gets',
+  size: 'Size',
+  oftenPlain: 'How often: plain wisps',
+  oftenFibres: 'How often: straight fibres',
+  oftenHooks: 'How often: hooks',
+  oftenKnots: 'How often: dense knots',
+  oftenRipples: 'How often: ripples',
+  fullSky: 'Full sky: packed wisps to veil',
+  fullFrom: 'Full sky begins at (cover)',
+  fullTo: 'Full sky complete at (cover)',
+  veilDepth: 'Veil thickness',
+  iceSharp: 'Glow close round the sun',
+  iceBroad: 'Glow wide round the sun',
+  iceEven: 'Light sent every way',
+  bounce: 'Light bounced in the ice',
+  skyLight: 'Sky light on the ice',
+  passFade: 'Haze as you fly through (m)',
 };
 
 /** What a sheet dial does beyond its label, where the label cannot say it (the lab adds it to the slider's note). */
@@ -244,13 +317,34 @@ export const SHEET_KEY_NOTES: Readonly<Partial<Record<SheetKey, string>>> = {
   anvilErodeLow: "with Storms on: the anvil's own Carving, mixed in by the anvil's presence (at the tower's own value the anvil carves as the tower)",
   anvilErodeHigh: "with Storms on: the anvil's own Wispy edges, mixed in by the anvil's presence",
   anvilStreaks: "with Storms on: the billows drawn out along the storm's axis inside the anvil (1 none, 3 three times as long), the wispy channels kept",
+  thickness: 'how deep the ice is, wisps and veil alike: more is whiter and hides more of the blue, less is fainter, 0 is no high cloud to see (how much of the sky it covers is the weather\'s, never this)',
+  deepest: 'the most the ice of any one wisp comes to: less keeps every wisp pale and see-through, more makes solid white tails that turn grey with a bright edge under a low sun',
+  size: "how large every shape is drawn: 1, a wisp 10 to 60 km long, as real ones are; 0.5, half as large; a situation's change comes in slowly, as a size moves the far clouds sideways while it changes",
+  oftenPlain: 'soft single wisps, the faintest. The five "how often" are weighed against each other: one of them alone over 0 is that shape everywhere, and all at 0 leaves packed wisps. Which shape a place gets also follows how full its sky is: this one in the emptiest',
+  oftenFibres: 'long straight threads, most in a sky with little high cloud; weighed against the other four',
+  oftenHooks: "threads with a hooked head (mare's tails), most where about a fifth of the sky is covered; weighed against the other four",
+  oftenKnots: 'thick soft patches, most where half the sky is covered; weighed against the other four. Turned well up, the sides of its patches begin to show',
+  oftenRipples: 'rows of small ripples (a mackerel sky); weighed against the other four. A layer of cirrocumulus is ripples whatever this says',
+  fullSky: 'what the high cloud becomes where the sky fills: 0, wisps packed close, streaks all through; 1, one smooth veil. A layer of cirrostratus is a veil whatever this says',
+  fullFrom: 'the cover from which a place begins to turn to the full sky\'s look (0 clear, 1 overcast)',
+  fullTo: "the cover by which a place has wholly the full sky's look (0 clear, 1 overcast); at or under the one above, it turns at once",
+  veilDepth: 'how deep the ice of the smooth veil is: less, a thin milky sky; more, a white one that hides the blue',
+  iceSharp: 'the share of the sunlight the ice sends almost straight on: the bright ring of cloud close to the sun. It, the next and the one after are shares of one light, about 1 together; past that the ice sends out more than it is given',
+  iceBroad: 'the share sent forward in a wide cone: the bright side of the sky toward the sun',
+  iceEven: 'the share sent evenly every way: what lights the high cloud with the sun behind you, how much it shades the land and the lower clouds, and how much of them it hides seen from above',
+  bounce: 'light that has bounced more than once inside the ice, which fills in thick wisps: 0 none, 1.2 what a count of the bounces gives, more is whiter',
+  skyLight: 'how much of the blue sky\'s own light the ice takes: 0 none (its shaded side goes dark), 1 as the sky gives it, more is bluer and brighter',
+  passFade: 'how deep the haze is that a ship flies through at the high cloud, this many metres under it and over it: less, it is behind you in a moment; more, a longer climb with thin ice all round. From further off it only softens the edge where a storm\'s top meets the high cloud',
 };
 
-/** The cut's own key behind each sheet dial (the curve's is the type's own pair); null for the two new dials. */
+/**
+ * The cut's own key behind each sheet dial (the curve's is the type's own pair); null where a dial's start is its own (Lean, Stretch, the
+ * storm anvil's, the high clouds'), and for the cut's dials on the high clouds' page, which holds none.
+ */
 function recipeKeyOf(type: SheetType, k: SheetKey): RecipeDial | null {
+  if (type === 'cirrus' || k === 'lean' || k === 'stretch' || isStormAnvilKey(k) || isLookKey(k)) return null;
   if (k === 'from') return `${type}From` as RecipeDial;
   if (k === 'to') return `${type}To` as RecipeDial;
-  if (k === 'lean' || k === 'stretch' || isStormAnvilKey(k)) return null;
   return k as RecipeDial;
 }
 
@@ -259,6 +353,7 @@ export function sheetRangeOf(k: SheetKey): readonly [number, number] {
   if (k === 'lean') return LEAN_RANGE;
   if (k === 'stretch') return [0, 1];
   if (isStormAnvilKey(k)) return STORM_ANVIL_KEYS[k].range;
+  if (isLookKey(k)) return SHEET_LOOK_RANGE[k];
   if (k === 'from' || k === 'to') return [0, 1];
   return RECIPE_RANGE[k as RecipeDial];
 }
@@ -268,14 +363,15 @@ export function sheetRangeOf(k: SheetKey): readonly [number, number] {
  */
 export const LEAN_RANGE: readonly [number, number] = [0, 1.5];
 
-/** Each (type, dial)'s cut key, worked once (no string is made on the frame's path); null for the two new dials. */
+/** Each (type, dial)'s cut key, worked once (no string is made on the frame's path); null where its start is its own. */
 const SHARED_KEY: (RecipeDial | null)[] = [];
 for (let t = 0; t < SHEET_TYPES.length; t++) for (let k = 0; k < SHEET_KEYS.length; k++) SHARED_KEY.push(recipeKeyOf(SHEET_TYPES[t], SHEET_KEYS[k]));
-/** Step 3's parts 5 and 6: each key's own start where it has no shared one (the storm anvil's), else nought (Lean, Stretch). */
+/** Each key's own start where it has no shared one (the storm anvil's, the high clouds'), else nought (Lean, Stretch). */
 const OWN_START = new Float64Array(SHEET_KEYS.length);
 for (let k = 0; k < SHEET_KEYS.length; k++) {
   const key = SHEET_KEYS[k];
   if (isStormAnvilKey(key)) OWN_START[k] = STORM_ANVIL_KEYS[key].start;
+  else if (isLookKey(key)) OWN_START[k] = SHEET_LOOK[key];
 }
 /**
  * Each dial's range (the frame's clamps read these), filled at the first step: `cloudRecipe.ts` and this module import each other,
@@ -295,8 +391,8 @@ function rangesReady(): void {
 }
 
 /**
- * A sheet dial's shared start for a type: the cut's own dial (`RECIPE_TUNE`, today's value; the curve the type's own pair), or
- * nought for the two new dials (Lean with the wind, Stretch along the layer's axis: no change, today's look).
+ * A sheet dial's start for a type: the cut's shared one (`RECIPE_TUNE`; the curve the type's own pair), or its own (the storm anvil's, the
+ * high clouds' `SHEET_LOOK`), or nought (Lean with the wind, Stretch along the layer's axis).
  */
 export function sharedOf(t: number, k: number): number {
   const rk = SHARED_KEY[t * SHEET_KEYS.length + k];
@@ -340,12 +436,13 @@ export function changeHeld(t: number, s: number, k: number): boolean {
 }
 
 /**
- * Whether a dial may be in a situation at all: a per-place situation's are the three place dials; none holds Updraft or the stretch;
- * After rain holds no slow dial.
+ * Whether a dial may be in a situation at all (null where it may, else why not): a per-place situation's are the three place dials, and
+ * none of the high clouds'; none holds Updraft or the stretch; After rain holds no slow dial.
  */
 export function situationTakes(s: number, k: SheetKey): string | null {
   const why = SITUATION_REFUSED[k];
   if (why) return why;
+  if (isLookKey(k)) return s >= SIT_RAINING ? PLACE_NO_LOOK : s === SIT_AFTER_RAIN && k === 'size' ? AFTER_RAIN_SLOW : null;
   if (s >= SIT_RAINING && !PLACE_KEYS.includes(k)) return `${SITUATION_WORDS[SITUATIONS[s]]} varies from place to place, so it changes only Carving, Wispy edges and Thickness (a dial read once a sample; anything else would warp the noise or need more reads)`;
   if (s === SIT_AFTER_RAIN && SHEET_SLOW_KEYS.includes(k)) return AFTER_RAIN_SLOW;
   return null;
@@ -442,6 +539,9 @@ export function sheetsMoved(): Record<string, Record<string, Record<string, numb
  * The console's and the paste-back line's form (`clouds({ tune: { sheets: { cumulus: { base: { erodeLow: 0.35 }, evening: {
  * erodeLow: 0.2 } } } } })`): each named sheet's base and situations set (a situation's values are changes; null clears one). With
  * `replace` every sheet starts from its start first (a pasted line stands alone). Answers what was held or refused, in words.
+ *
+ * The cirrus page held the cut's dials for a while, before the high clouds were drawn as a sheet: a line kept from then still names them, and
+ * they are passed over without a word, moving nothing.
  */
 export function tuneSheets(o: Record<string, unknown>, replace = false): string[] {
   const said: string[] = [];
@@ -462,8 +562,9 @@ export function tuneSheets(o: Record<string, unknown>, replace = false): string[
       if (!dials || typeof dials !== 'object') continue;
       for (const [key, v] of Object.entries(dials as Record<string, unknown>)) {
         const k = (SHEET_KEYS as readonly string[]).indexOf(key);
-        if (k < 0) {
-          said.push(`${name} ${part}: ${key} is not a sheet dial (${SHEET_KEYS.join(', ')})`);
+        if (t === CIRRUS_SHEET && k >= 0 && k < LOOK_AT) continue;
+        if (k < 0 || (k >= LOOK_AT && t !== CIRRUS_SHEET)) {
+          said.push(`${name} ${part}: ${key} is not a dial of this sheet (${SHEET_PAGE_KEYS[SHEET_TYPES[t]].join(', ')})`);
           continue;
         }
         if (s < 0) {
@@ -715,7 +816,7 @@ export function lifeStrengthsInto(out: Float64Array): void {
 
 // ------------------------------------------------------------------------------------------------ the blend
 
-/** Each type's values now (`SHEET_TYPE_COUNT` x `SHEET_KEY_COUNT`): its base plus every situation's change by its strength, held to range. */
+/** Each page's values now (`SHEET_TYPE_COUNT` x `SHEET_KEY_COUNT`): its base plus every situation's change by its strength, held to range. */
 export const SHEET_VALUE = new Float64Array(SHEET_TYPE_COUNT * SHEET_KEY_COUNT);
 /** The same by the slow strengths (`SHEET_STRENGTH.slow`): what the slow dials (`SHEET_SLOW_KEYS`) read. */
 export const SHEET_SLOW = new Float64Array(SHEET_TYPE_COUNT * SHEET_KEY_COUNT);
@@ -789,10 +890,15 @@ export function strengthsStep(): void {
 /** Each type's base now (`SHEET_TYPE_COUNT` x `SHEET_KEY_COUNT`): its own where he moved it, else the shared start. */
 export const SHEET_BASE = new Float64Array(SHEET_TYPE_COUNT * SHEET_KEY_COUNT);
 
+/** Where the high clouds' own row of the look begins in `SHEET_VALUE`, and the size's place in it. */
+const CIRRUS_ROW = CIRRUS_SHEET * SHEET_KEY_COUNT + LOOK_AT;
+const CIRRUS_SIZE = CIRRUS_AT.size;
+
 /**
- * Each type's base and values now from its base and the strengths (`SHEET_BASE`, `SHEET_VALUE`, and by the slow strengths
- * `SHEET_SLOW`), every number read and written in place (the shared start read by its kept key, no call answering a number).
- * Allocates nothing.
+ * Each page's base and values now from its base and the strengths (`SHEET_BASE`, `SHEET_VALUE`, and by the slow strengths
+ * `SHEET_SLOW`), and the high clouds' look out of them (`CIRRUS_NOW`), every number read and written in place (the shared start read by its
+ * kept key, no call answering a number). A page's row is worked where its page can hold a dial: the cut's part for a low type, the look for
+ * the high clouds. Allocates nothing.
  */
 export function valuesStep(): void {
   rangesReady();
@@ -803,10 +909,12 @@ export function valuesStep(): void {
   const ch = SHEETS.change;
   const chSet = SHEETS.changeSet;
   for (let t = 0; t < SHEET_TYPE_COUNT; t++) {
-    for (let k = 0; k < SHEET_KEY_COUNT; k++) {
+    const from = t === CIRRUS_SHEET ? LOOK_AT : 0;
+    const to = t === CIRRUS_SHEET ? SHEET_KEY_COUNT : LOOK_AT;
+    for (let k = from; k < to; k++) {
       const i2 = t * SHEET_KEY_COUNT + k;
       const rk = SHARED_KEY[i2];
-      // (A key with no shared number starts at its own: the storm anvil's, step 3's parts 5 and 6; nought for Lean and Stretch.)
+      // (A key with no shared number starts at its own: the storm anvil's, the high clouds'; nought for Lean and Stretch.)
       SHEET_BASE[i2] = OWN_START[k];
       if (ownSet[i2] === 1) SHEET_BASE[i2] = own[i2];
       else if (rk !== null) SHEET_BASE[i2] = RECIPE_TUNE[rk];
@@ -828,6 +936,8 @@ export function valuesStep(): void {
       }
     }
   }
+  for (let j = 0; j < CIRRUS_KEYS.length; j++) CIRRUS_NOW[j] = SHEET_VALUE[CIRRUS_ROW + j];
+  CIRRUS_NOW[CIRRUS_SIZE] = SHEET_SLOW[CIRRUS_ROW + CIRRUS_SIZE];
 }
 
 /**
@@ -971,7 +1081,8 @@ export function stepSheets(feed: SheetFeed): void {
 
 /**
  * What real clouds do in each situation and the sliders to try (from his tab "Cloud sliders by situation, 2 December", one or two
- * lines a type and situation, in plain words); a situation the tab gives no row for says why.
+ * lines a type and situation, in plain words); a situation the tab gives no row for says why (Raining, Growing and Dying have none for the
+ * high clouds: the page says they may change nothing there).
  */
 export const SITUATION_NOTES: Readonly<Record<SheetType, Partial<Record<Situation | 'base', string>>>> = {
   cumulus: {
@@ -1053,17 +1164,14 @@ export const SITUATION_NOTES: Readonly<Record<SheetType, Partial<Record<Situatio
     dying: 'Not in the tab for nimbostratus.',
   },
   cirrus: {
-    base: "High ice cloud, drawn as thin rolls: these are the rolls' sliders on a page of the high clouds' own, so moving one moves no low roll. Cirrocumulus and cirrostratus read this page too. Today's look.",
-    morning: 'Not in the tab for cirrus.',
-    afternoon: 'Not in the tab for cirrus.',
-    evening: 'Not in the tab for cirrus.',
-    humid: 'Not in the tab for cirrus.',
-    dry: 'Not in the tab for cirrus.',
-    windy: 'Not in the tab for cirrus.',
-    afterRain: 'Not in the tab for cirrus.',
-    raining: 'Not in the tab for cirrus.',
-    growing: 'Not in the tab for cirrus.',
-    dying: 'Not in the tab for cirrus.',
+    base: 'High ice cloud, drawn as one flat sheet of ice from seven pictures: wisps, straight fibres, hooks, knots and ripples while the sky is part clear, then packed wisps or a smooth veil as it fills. How much of the sky it covers is the weather\'s. Cirrocumulus and cirrostratus read this page too, and moving it moves no lower cloud. In the lab, under Presets, one button shows each shape by itself.',
+    morning: 'No change for high cloud.',
+    afternoon: 'No change for high cloud.',
+    evening: 'No change for high cloud.',
+    humid: 'No change for high cloud.',
+    dry: 'No change for high cloud.',
+    windy: 'No change for high cloud.',
+    afterRain: 'No change for high cloud.',
   },
 };
 

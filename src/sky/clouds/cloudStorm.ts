@@ -307,7 +307,7 @@ export function stormLayersInto(stack: Float32Array, count: number, f: { readonl
     S[so + 3] = 0;
     if (!(i < count)) continue;
     // Every layer's own top back in the stack first (the packing's, `DECK_TOP`), then a storm layer's raised to its storm's. Part 3:
-    // and its storm mark taken back (s6.w, `STORM_MARK`: every layer's is nought as packed).
+    // and its storm mark taken back (s6.w, `STORM_MARK`: never under nought as packed).
     stack[o + 1] = DECK_TOP[i];
     if (stack[o + 27] < -0.5) stack[o + 27] = 0;
     S[so + 3] = stack[o + 1];
@@ -355,9 +355,9 @@ export function marchCountKept(stack: Float32Array, count: number): void {
 }
 
 /**
- * Part 3: a storm layer's mark in its stack slot's s6.w (nought for every layer as packed, the lane kept for this mark alone): minus
- * one, and the march, the map's compute and the twins read the storm layer flag in a lane they already read (no read more).
- * Written by `stormLayersInto`, taken back to nought at each frame's start.
+ * Part 3: a storm layer's mark in its stack slot's s6.w (nought as packed, or the high clouds' sheet's one, `cloudLayers.ts`'
+ * `SHEET_MARK`, which no storm layer is): minus one, and the march, the map's compute and the twins read the storm layer flag in a lane
+ * they already read (no read more). Written by `stormLayersInto`, taken back to nought at each frame's start.
  */
 export const STORM_MARK = -1;
 
