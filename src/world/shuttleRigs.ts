@@ -42,6 +42,7 @@ import { cleanTrimesh, Group, groups, RAPIER as R, TRIMESH_FLAGS, type Physics }
 import { OUTSIDE, type SoundSpace } from '../audio/distance.ts';
 import type { EffectHandle } from './particles.ts';
 import { inSight, poseRigAction, rampFootOf, type Pad } from './rigPath.ts';
+import { sharedImages, WornPictures } from './sharedImages.ts';
 import { surfaces } from './surfaces.ts';
 import { listShuttleMover, type ShadowMovers } from './shadowCadence.ts';
 import type { ShuttleJets } from './volumetrics/airEngines.ts';
@@ -700,6 +701,8 @@ interface RigAsset {
   /** Everything it owns, for when the world goes. */
   materials: Set<THREE.Material>;
   geometries: Set<THREE.BufferGeometry>;
+  /** What its pieces hold of the game's one list of pictures, given back with the rest. */
+  pictures: WornPictures;
 }
 
 interface Stood {
@@ -763,7 +766,7 @@ export class ShuttleRigs {
   private readonly holds = new Map<string, { count: number; state: HoldState }>();
   /** Whether `viewFrustum` is this update's camera's, so it is worked out once an update and only when a hold asks. */
   private frustumReady = false;
-  private readonly loader = surfaces.withPlugin(new GLTFLoader());
+  private readonly loader = surfaces.withPlugin(new GLTFLoader()).register((parser) => sharedImages.plugin(parser));
   /** Why the last rig that would not stand would not, for the console. */
   note = '';
   /** Moved on by every `clear`, so a stand begun for a world that has gone is dropped. */
@@ -858,21 +861,30 @@ export class ShuttleRigs {
 
   private async fetchRig(rig: TravelRig): Promise<RigAsset> {
     const base = this.deps.base;
-    const skeleton = await this.loader.loadAsync(base + rig.file);
     const parts: RigAsset['parts'] = [];
     const materials = new Set<THREE.Material>();
     const geometries = new Set<THREE.BufferGeometry>();
-    for (const p of rig.parts) {
-      const gltf = await this.loader.loadAsync(base + p.file);
-      gltf.scene.traverse((o) => {
-        const m = o as THREE.Mesh;
-        if (!m.isMesh) return;
-        geometries.add(m.geometry);
-        for (const mat of Array.isArray(m.material) ? m.material : [m.material]) materials.add(mat);
-      });
-      parts.push({ joint: p.joint, model: gltf.scene });
+    const pictures = new WornPictures();
+    try {
+      const skeleton = await this.loader.loadAsync(base + rig.file);
+      await pictures.land(skeleton, true);
+      for (const p of rig.parts) {
+        const gltf = await this.loader.loadAsync(base + p.file);
+        await pictures.land(gltf, true);
+        gltf.scene.traverse((o) => {
+          const m = o as THREE.Mesh;
+          if (!m.isMesh) return;
+          geometries.add(m.geometry);
+          for (const mat of Array.isArray(m.material) ? m.material : [m.material]) materials.add(mat);
+        });
+        parts.push({ joint: p.joint, model: gltf.scene });
+      }
+      return { joints: skeleton.scene, clips: new Map(skeleton.animations.map((a) => [a.name, a])), parts, materials, geometries, pictures };
+    } catch (err) {
+      // A rig with a piece that will not load never stands, and the pieces that did are let go.
+      pictures.give();
+      throw err;
     }
-    return { joints: skeleton.scene, clips: new Map(skeleton.animations.map((a) => [a.name, a])), parts, materials, geometries };
   }
 
   /**
@@ -1373,6 +1385,7 @@ export class ShuttleRigs {
         this.deps.forget(a.materials);
         for (const m of a.materials) m.dispose();
         for (const g of a.geometries) g.dispose();
+        a.pictures.give();
       });
     }
   }

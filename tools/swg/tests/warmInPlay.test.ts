@@ -38,6 +38,7 @@ type Mod = Record<string, unknown>;
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 const load = async (p: string): Promise<Mod> => (await import(pathToFileURL(join(SRC, p)).href)) as Mod;
 const THREE = (await import('three')) as typeof import('three');
+const { plainFile } = await import('./listedPictures.ts');
 
 // ---- 1. the ship's clear glass, prepared with the spawn -------------------------------------------------------------------
 {
@@ -194,7 +195,7 @@ const THREE = (await import('three')) as typeof import('three');
     chair: () => new THREE.Group().add(box('chair', [0.6, 1, 0.6], [0, 0.5, 0], std())),
     crate: () => new THREE.Group().add(box('crate', [1, 1, 1], [0, 0.5, 0], std())),
   };
-  const loadAsync = async (url: string): Promise<Any> => ({ scene: files[url.replace(/^.*\//, '')](), animations: [] });
+  const loadAsync = async (url: string): Promise<Any> => plainFile(files[url.replace(/^.*\//, '')]());
   const garage: Any = Reflect.construct(Garage, ['']);
   garage.loader = { loadAsync };
   const cells = [1, 2].map((index) => ({ index, name: index === 1 ? 'hall' : 'storage', bounds: { min: [0, 0, 0], max: [1, 1, 1] } }));

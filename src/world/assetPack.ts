@@ -1,9 +1,8 @@
 import * as THREE from 'three';
 import { isReflective, registerReflective } from './envmap.ts';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { surfaces } from './surfaces.ts';
-import { SharedImages } from './sharedImages.ts';
-import { texturesOf } from './mobiles/lookShare.ts';
+import { WornPictures, sharedImages, type PictureHold } from './sharedImages.ts';
 import { drawnLevels } from './lodLevels.ts';
 import { mergeFloraCollision, modelExtentOf, type FloraCollision } from './floraCollision.ts';
 import { DOORS_PACK_VERSION, type DoorsFile } from './doorMath.ts';
@@ -456,13 +455,14 @@ export class AssetPack {
   private readonly baseUrl: string;
   /** A folder of the owner's own imported models (`load`'s `dir`), not a converted pack: what the world lets go and reloads apart. */
   imported = false;
-  /** An imports folder's pictures: each distinct image its models embed decoded once and worn as one texture; null for a converted pack. */
-  images: SharedImages | null = null;
+  /** What its loaded models wear of the game's one list of pictures (`sharedImages.ts`), given back with the pack. */
+  private readonly worn = new WornPictures();
 
   // Written out, not as parameter properties: node's type stripping runs this file in the leaf cards' wiring test.
   private constructor(manifest: PackManifest, baseUrl: string) {
     this.manifest = manifest;
     this.baseUrl = baseUrl;
+    this.loader.register((parser) => sharedImages.plugin(parser));
   }
 
   /** The folder this pack is served from, which a pack standing behind another's needs to be named relative to. */
@@ -541,10 +541,6 @@ export class AssetPack {
         // An import's folder: its flora's own shapes, and the pack's one difference from a converted one (`imported`).
         pack.imported = true;
         pack.effectsLoad = Promise.resolve();
-        // Every copy of one picture its models embed decoded once for the folder and worn as one texture (`sharedImages.ts`).
-        const images = new SharedImages();
-        pack.images = images;
-        pack.loader.register((parser) => images.plugin(parser));
         if (manifest.categories.flora?.length) {
           try {
             const cr = await fetch(`${baseUrl}flora-collision.json`, { cache: 'no-store' });
@@ -678,10 +674,7 @@ export class AssetPack {
     if (!p) {
       const def = this.defFor(id);
       if (!def) return Promise.reject(new Error(`model ${id} is not in the ${this.manifest.planet} pack`));
-      const file = this.loader.loadAsync(this.baseUrl + def.file);
-      // An imports folder's: its textures put on the folder's shared ones before anything below reads or copies a material.
-      const images = this.images;
-      p = (images ? file.then((gltf) => images.land(gltf).then(() => gltf)) : file).then((gltf) => {
+      p = this.file(def.file).then((gltf) => {
         const primitives: Primitive[] = [];
         // An imported model's collider-only pieces and any light its file carried (Map-maker II's tenth wave): the import pass
         // leaves no light, and a file put in the folder by hand is held to it here, since a light added to the scene by a path
@@ -795,6 +788,26 @@ export class AssetPack {
     return p;
   }
 
+  /**
+   * One of the pack's model files, its textures put on the game's list and held there for the model, before anything reads or
+   * copies a material of it. One that lands after the pack was let go keeps nothing.
+   */
+  private async file(file: string): Promise<GLTF> {
+    const gltf = await this.loader.loadAsync(this.baseUrl + file);
+    await this.worn.land(gltf);
+    return gltf;
+  }
+
+  /** The textures its models wear, each once, and their size on the card with their mips, for the console. */
+  get pictures(): { worn: number; wornMB: number } {
+    return this.worn.tally;
+  }
+
+  /** What its models wear held once more, by whoever asks: a world loaded again while it stands keeps its pictures so. */
+  holdPictures(): PictureHold[] {
+    return this.worn.again();
+  }
+
   /** A model that has already finished loading, or null. */
   loaded(id: string): LoadedModel | null {
     return this.ready.get(id) ?? null;
@@ -853,30 +866,21 @@ export class AssetPack {
   }
 
   /**
-   * The pack let go: every model's geometry, materials and pictures, and a model still loading when it lands. A material's
-   * dispose frees no picture, and one only dropped waits on the card, and decoded in the page, for the garbage collector,
-   * which has the next world to make room for by then: an imports folder's go with the list that holds them, any other
-   * pack's here, off the card and their decoded copies closed.
+   * The pack let go: every model's geometry and materials, a model still loading when it lands, and at once its hold on every
+   * picture they wear, so what nothing else wears is off the card before another world's come. A material's dispose frees no
+   * picture, and one only dropped waits there, and decoded in the page, for the garbage collector.
    */
   dispose(): void {
-    const pictures = this.images ? null : new Set<THREE.Texture>();
+    this.worn.give();
     for (const p of this.cache.values()) {
       void p.then((m) => {
         for (const prim of [...m.primitives, ...lowerLevels(m).flatMap((lv) => lv.primitives), ...(m.colliderOnly ?? [])]) {
-          if (pictures) texturesOf(prim.material, pictures);
           prim.geometry.dispose();
           prim.material.dispose();
         }
-        if (!pictures) return;
-        for (const t of pictures) {
-          t.dispose();
-          (t.image as Partial<ImageBitmap> | null)?.close?.();
-        }
-        pictures.clear();
       }).catch(() => undefined);
     }
     this.cache.clear();
     this.ready.clear();
-    this.images?.dispose();
   }
 }

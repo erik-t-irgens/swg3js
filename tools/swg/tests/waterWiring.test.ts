@@ -38,7 +38,7 @@ const main = read('src/main.ts');
   ok(/if \(!planet\.space && planet\.pack === false\) \{\s*const lakes = await this\.waterReady\(\);/.test(world), 'only on a world with no pack at all (`pack: false`), as the permanent rows: a converted world whose pack is missing writes its lakes about its own centre');
   ok(/if \(!swg && this\.planet\?\.pack !== false\) \{[\s\S]{0,300}?return \[\];\s*\}/.test(world), 'and a landing there stands none either (`ourTablesOf`)');
   ok(/const loaded = await Promise\.race\(\[ask\.done, new Promise<'late'>\(\(r\) => setTimeout\(\(\) => r\('late'\), DRESSING_TUNE\.floraWaitMs\)\)\]\);/.test(world), 'the wait for the file is bounded (the dressing\'s own wait), and a file later than it is stood as it lands');
-  const unload = method(world, '  private unload(): void {');
+  const unload = method(world, '  private unload(same = false): void {');
   ok(/this\.ourLakeRows = \[\];\s*this\.ourTables = \[\];\s*this\.ourLakeBodies\.clear\(\);\s*this\.roofs\.clear\(\);/.test(unload), "the lakes, their tables, their bodies' records and the roofs go with the world");
 }
 

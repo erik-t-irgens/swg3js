@@ -7,6 +7,8 @@
 //     and off: every refresh three would answer, object by object and render by render, through a moved matrix, a flag
 //     turned on, an attribute disposed, a target changed and a bundle recorded again, comes out the same, and with the
 //     patch on three is asked far less;
+//     and `shadow` (`patchShadow.ts`), its third part: casters of two cascades drawn and replayed by three's own renderer
+//     through the one shadow material, each keeping its own cut whoever was drawn last, with no refresh more than three makes;
 //  2. `shadowCull` (`shadowCull.ts`): three's own drawing pipeline (imported from its source) walks a scene with the cull
 //     on and off: in a shadow pass exactly the things the shadow function draws are listed with it on, and with it off
 //     those and the rest; a main pass and the variance shadow type's receivers are untouched;
@@ -18,8 +20,14 @@ import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import NodeMaterialObserver from '../../../node_modules/three/src/materials/nodes/manager/NodeMaterialObserver.js';
 import StandardDrawingPipeline from '../../../node_modules/three/src/renderers/common/StandardDrawingPipeline.js';
+import Renderer from '../../../node_modules/three/src/renderers/common/Renderer.js';
+import NodeManager from '../../../node_modules/three/src/renderers/common/nodes/NodeManager.js';
+import NodeFrame from '../../../node_modules/three/src/nodes/core/NodeFrame.js';
+import NodeMaterial from '../../../node_modules/three/src/materials/nodes/NodeMaterial.js';
+import { materialReference } from '../../../node_modules/three/src/nodes/accessors/MaterialReferenceNode.js';
 import { DRAW_COST, DRAW_STATS, setDrawSwitch } from '../../../src/core/gpu/drawCost.ts';
 import { installReplayPatch } from '../../../src/core/gpu/patchReplay.ts';
+import { installShadowPatch } from '../../../src/core/gpu/patchShadow.ts';
 import { installShadowCull } from '../../../src/core/gpu/shadowCull.ts';
 import { completeCardFrames, installCounters, writeBufferBytes } from '../../../src/core/gpu/framePerf.ts';
 
@@ -381,6 +389,135 @@ if (process.argv.includes('--alloc')) {
       script.splice(0, script.length, ...quiet);
     }
   }
+}
+
+// ---------------------------------------------------------------- 1b. a caster refreshed by a replay keeps its own cut
+{
+  // Two cascades, each a bundle with a leafy caster and an opaque one, and a caster in no bundle drawn before them, all through
+  // three's own renderer, node manager, observer and the one shadow material the cascades share. What each leafy caster's program
+  // was last given is kept as three's bindings keep it: read off the nodes at a full refresh and at no other time.
+  const plain = new THREE.MeshStandardMaterial();
+  const leaf = new THREE.MeshStandardMaterial({ alphaTest: 0.5, alphaMap: new THREE.Texture() });
+  const loose = new THREE.MeshStandardMaterial({ alphaTest: 0.25 });
+  const cutNode: Any = materialReference('alphaTest', 'float');
+  const mapNode: Any = materialReference('alphaMap', 'texture');
+  type How = { patched: boolean; replay?: boolean; hasNode?: boolean };
+  const run = ({ patched, replay = false, hasNode = false }: How): { held: string[]; told: string[]; full: () => number } => {
+    const context = { width: 1024, height: 1024 };
+    const shadow = Object.assign(new NodeMaterial(), { isShadowPassMaterial: true, alphaMap: null });
+    const scene: Any = new THREE.Scene();
+    scene.overrideMaterial = shadow;
+    const camera = new THREE.OrthographicCamera();
+    const geometry = new THREE.BufferGeometry();
+    const lightsNode = { getBuiltinLights: () => [] };
+    const nodes: Any = Object.create(NodeManager.prototype);
+    const nodeFrame: Any = new NodeFrame();
+    nodeFrame.renderId = 0;
+    nodes.nodeFrame = nodeFrame;
+    const kept = new Map<object, Any>();
+    const ros = new Map<object, Any>();
+    // One program a kind, as three shares them, told it carries no node (or not).
+    const observer = (object: Any): Any => new NodeMaterialObserver({ material: hasNode ? { colorNode: { isNode: true } } : {}, context: {}, object } as Any);
+    const programs = new Map<object, Any>();
+    const r: Any = Object.create(Renderer.prototype);
+    Object.defineProperty(r, 'drawingPipeline', { value: {} });
+    Object.assign(r, {
+      _nodes: nodes,
+      _attributes: { disposeVersion: 0, has: () => true },
+      _currentSourceMaterial: null,
+      _currentRenderContext: context,
+      _currentRenderBundle: null,
+      _currentRenderObjectFunction: Renderer.prototype.renderObject,
+      _handleObjectFunction: Renderer.prototype._renderObjectDirect,
+      _cacheShadowNodes: new WeakMap(),
+      _renderTarget: { name: 'the cascade map' },
+      _outputRenderTarget: null,
+      _canvasTarget: null,
+      _mrt: null,
+      shadowMap: { type: THREE.PCFShadowMap },
+      opaque: true,
+      transparent: true,
+      info: {},
+      _bundles: { get: (group: object) => group },
+      backend: {
+        get: (o: object) => kept.get(o) ?? kept.set(o, { renderObjects: [] }).get(o),
+        beginBundle() {},
+        finishBundle: (_ctx: unknown, group: object) => void (kept.get(group).bundleGPU = {}),
+        addBundle() {},
+        draw() {},
+      },
+      _geometries: { updateForRender() {} },
+      _bindings: {
+        updateForRender: (ro: Any) => void (ro.held = [cutNode.node.value, mapNode.node.value]),
+        updateSharedForRender() {},
+      },
+      _pipelines: { updateForRender() {}, isReady: () => true },
+      _objects: {
+        get(object: Any, material: Any): Any {
+          let ro = ros.get(object);
+          if (ro) return ro;
+          const own = r._currentSourceMaterial;
+          if (!programs.has(own)) programs.set(own, observer(object));
+          const state = { updateNodes: [cutNode, mapNode], updateBeforeNodes: [], updateAfterNodes: [] };
+          ro = { object, material, geometry, scene, lightsNode, context, renderer: r, bundle: null, _sourceMaterial: own, _geometries: { attributes: r._attributes }, _monitor: programs.get(own), getMonitor() { return this._monitor; }, getNodeBuilderState: () => state, getVertexBuffers: () => [], getIndex: () => null, held: null };
+          ros.set(object, ro);
+          return ro;
+        },
+      },
+    });
+    if (patched) installShadowPatch(r);
+    if (replay) installReplayPatch(r);
+    let row = '';
+    const ask = nodes.needsRefresh;
+    nodes.needsRefresh = function (this: Any, ro: Any): number {
+      const v = ask.call(nodes, ro);
+      row += v;
+      return v;
+    };
+    const mesh = (m: THREE.Material) => new THREE.Mesh(geometry, m);
+    const item = (object: THREE.Mesh) => ({ object, geometry, material: object.material, group: null, clippingContext: null });
+    // A group stands for its own recorded bundle too, one a cascade.
+    const cascades = [[mesh(leaf), mesh(plain)], [mesh(plain), mesh(leaf)]].map((objects) => {
+      const group: Any = { static: true, version: 0 };
+      return { objects, group: Object.assign(group, { bundleGroup: group }) };
+    });
+    const person = mesh(loose);
+    const told: string[] = [];
+    const held: string[] = [];
+    const was = DRAW_COST.replay;
+    DRAW_COST.replay = true;
+    try {
+      // The person stands by from the third frame to the fifth; the one bundle is recorded again in the seventh, the other in the ninth,
+      // and the first again in the eleventh with its leafy caster moved.
+      for (let frame = 0; frame < 16; frame++) {
+        if (frame === 10) cascades[1].objects[1].matrixWorld.elements[12]++;
+        if (frame === 6 || frame === 10) cascades[1].group.version++;
+        if (frame === 8) cascades[0].group.version++;
+        row = '';
+        for (const c of cascades) {
+          nodeFrame.renderId++;
+          if (frame >= 2 && frame < 5) r.renderObject(person, scene, camera, geometry, loose, null, lightsNode);
+          if (r._bundleNeedsUpdate(c.group, r.backend.get(c.group))) kept.get(c.group).renderObjects.length = 0;
+          r._renderBundle({ bundleGroup: c.group, camera, renderList: { opaque: c.objects.map(item), transparent: [], transparentDoublePass: [] } }, scene, lightsNode);
+        }
+        told.push(row);
+        held.push(cascades.map((c) => c.objects.filter((o) => o.material === leaf).map((o) => `${ros.get(o).held[0]}${ros.get(o).held[1] === leaf.alphaMap ? '' : ' and no map'}`).join()).join('/'));
+      }
+    } finally {
+      DRAW_COST.replay = was;
+    }
+    return { held, told, full: () => told.slice(-3).join('').replace(/[^2]/g, '').length };
+  };
+  const mine = '0.5/0.5';
+  const alone = run({ patched: false });
+  ok(alone.held[0] === mine && alone.held.some((h) => h !== mine), `three alone gives a leafy caster its own cut as it records it and another's as it replays it, which is what the patch is for (${alone.held.join(' | ')})`);
+  const ours = run({ patched: true });
+  ok(ours.held.every((h) => h === mine), `patched, a leafy caster keeps its own cut and alpha map through every replay, a caster drawn beside the bundles, a bundle recorded again and a moved caster (${ours.held.join(' | ')})`);
+  ok(ours.told.join(' ') === alone.told.join(' ') && ours.full() === 0, `with not one refresh more than three makes, and none once nothing moves (${ours.told.join(' ')})`);
+  const asPlayed = run({ patched: true, replay: true });
+  ok(asPlayed.held.every((h) => h === mine) && asPlayed.told.join(' ') === ours.told.join(' '), `and so behind the replay patch, as the game installs them (${asPlayed.held.join(' | ')})`);
+  const noded = run({ patched: true, hasNode: true });
+  ok(noded.held.every((h) => h === mine) && noded.told.at(-1) === '2222', `and with every caster refreshed in full at every draw, as three does where the patch's switch is off (${noded.told.at(-1)})`);
 }
 
 // ---------------------------------------------------------------- 2. shadowCull

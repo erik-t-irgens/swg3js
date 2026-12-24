@@ -1097,7 +1097,10 @@ export class Npc implements Living, ErrandBody, NpcSubject {
         rig = null;
       }
     }
-    if (!rig || this.dead) return;
+    if (!rig || this.dead) {
+      rig?.letGo();
+      return;
+    }
     rig.root.scale.setScalar(rig.scale);
     // Hidden until its clothes are on and their shaders compiled, so the first sight of it is not a stall.
     rig.root.visible = false;
@@ -4070,6 +4073,7 @@ export class Npc implements Living, ErrandBody, NpcSubject {
     // world that has stood a thousand fighters would keep a thousand of them.
     this.physics.world.removeCharacterController(this.controller);
     scene.remove(this.group);
+    this.rig?.letGo();
     if (this.blade) {
       scene.remove(this.blade.group);
       this.blade.dispose();

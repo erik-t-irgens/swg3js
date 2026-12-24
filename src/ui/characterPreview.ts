@@ -13,6 +13,7 @@ import { PreviewDof, type PreviewEffects, type PreviewReport } from './previewDo
 import { PREVIEW_DOF, previewGate, previewLensOn, previewSpan, type PreviewSpan } from '../core/fx/dofMath.ts';
 import { specWrapTree } from '../world/specular.ts';
 import { EnvironmentSwap } from '../world/envmap.ts';
+import { sharedImages, type PictureHold } from '../world/sharedImages.ts';
 import { StudioChoice, studioEnvironment } from './previewStudio.ts';
 import { GPU } from '../core/gpuSwitch.ts';
 
@@ -185,13 +186,19 @@ export class CharacterPreview {
     // The clone inherits stale matrices, and a skinned mesh's bounds are read through them, so
     // without this the box comes out empty and the camera frames nothing.
     copy.updateMatrixWorld(true);
+    const materials = new Set<THREE.Material>();
     copy.traverse((o) => {
       const m = o as THREE.Mesh;
       if (!m.isMesh) return;
       m.castShadow = false;
       m.receiveShadow = false;
       m.frustumCulled = false;
+      for (const mat of Array.isArray(m.material) ? m.material : [m.material]) materials.add(mat);
     });
+    // Held before the last copy's are given back: the figure copied again may be one the world has let go of meanwhile.
+    const before = this.pictures;
+    this.pictures = sharedImages.hold(...materials);
+    before?.give();
     // The clone shares the character's materials, and on the select screen and the creator's dark stage the
     // world has never adopted them: they take the client's highlight here, before this context first compiles
     // them, or the figure would wear three's on a fresh session and the client's once it had been played.
@@ -235,6 +242,12 @@ export class CharacterPreview {
     });
     this.lastBuild = { meshes, size: [size.x, size.y, size.z].map((v) => Number(v.toFixed(2))), distance: Number(this.distance.toFixed(2)) };
   }
+
+  /**
+   * What the clone wears of the game's one list of pictures (`sharedImages.ts`), held for the doll itself: it may go on
+   * drawing a figure the character in the world has let go of (another species is on its way).
+   */
+  private pictures: PictureHold | null = null;
 
   private pairs: [THREE.Mesh, THREE.Mesh][] = [];
   private source: THREE.Object3D | null = null;
@@ -501,6 +514,8 @@ export class CharacterPreview {
   release(): void {
     this.stop();
     this.dispose();
+    this.pictures?.give();
+    this.pictures = null;
   }
 
   /** Drop the clone's own geometry; materials and textures belong to the character. */

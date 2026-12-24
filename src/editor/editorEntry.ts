@@ -4829,7 +4829,7 @@ export class Editor {
     const g = c.getContext('2d');
     if (!g) return null;
     const s = m as THREE.MeshStandardMaterial;
-    // An imported model's picture may have let its decoded copy go once it was on the card: its small copy then.
+    // A model's picture may have let its decoded copy go once it was on the card: its small copy then.
     const img = (s.map ? (smallPictureOf(s.map) ?? s.map.image) : undefined) as CanvasImageSource | undefined;
     let drawn = false;
     if (img) {

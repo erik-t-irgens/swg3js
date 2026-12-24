@@ -253,6 +253,7 @@ import { ROUTINE_TUNE } from './world/ambient/routines.ts';
 import { FILLER_TUNE, isSeat } from './world/ambient/fillers.ts';
 import { SEAT_SNAP_TUNE, SEAT_TUNE, isTableTemplate, planSeats, seatPermanentRow, seatPlanKey, seatTally, tuneSeats, type SeatPlan } from './world/seatProps.ts';
 import type { AssetPack } from './world/assetPack.ts';
+import { sharedImages, smallPictureOf } from './world/sharedImages.ts';
 import { DIFFICULTY, DIFFICULTY_RANGE, clampDifficulty, setDifficulty } from './world/difficulty.ts';
 import { HOUSE_TUNE } from './world/housePlace.ts';
 import { SHUTTLE_TUNE, fareText, isPortKind, landingOn, portAt, portPlacedAt, portsOf, ridesFrom, type FareTable, type Port, type Ride } from './world/shuttle.ts';
@@ -11176,13 +11177,13 @@ class App {
       /**
        * The model and pack cache: what is held, by whom, how many bytes, the referenced total against the
        * budget, loads in flight. `mobileAssets(true)` (or `{ trim: true }`) trims now. `shared` is what the
-       * people's looks share between them (src/world/mobiles/lookShare.ts): how many pieces of each kind
-       * (a part's texture, a colour render, a normal map, a geometry), their bytes each counted once, how
-       * many looks wear them, and how many looks are out, kept or being built; a look's own row then
-       * carries `bytes` (its alone), `shared` (what it wears of the shared pieces) and `alone` (of those,
-       * what no other look wears). `{ share: false }` builds every look from then on alone, as before the
-       * pieces were shared, and `{ share: true }` shares again; looks already built keep what they have,
-       * so compare on a fresh page.
+       * models and the people's looks share between them (src/world/mobiles/lookShare.ts): how many pieces
+       * of each kind (a picture of the game's list, a colour render, a normal map, a geometry), their bytes
+       * each counted once, how many models and looks wear them, and how many looks are out, kept or being
+       * built; a model's or look's own row then carries `bytes` (its alone), `shared` (what it wears of the
+       * shared pieces) and `alone` (of those, what no other wears). `{ share: false }` builds every look from
+       * then on alone but for its pictures, and `{ share: true }` shares again; looks already built keep what
+       * they have, so compare on a fresh page.
        */
       mobileAssets: (opts: boolean | { trim?: boolean; share?: boolean } = false) => {
         const o = typeof opts === 'boolean' ? { trim: opts } : opts;
@@ -11195,8 +11196,8 @@ class App {
         const mb = (n: number) => Number((n / 1e6).toFixed(1));
         const kinds: Record<string, { pieces: number; megabytes: number; worn: number }> = {};
         for (const [k, v] of Object.entries(s.shared.kinds)) kinds[k] = { pieces: v.n, megabytes: mb(v.bytes), worn: v.worn };
-        // The looks out: a look only kept in the cache (worn by nobody) is not what the budget holds.
-        const looks = s.models.filter((m) => m.shared !== undefined && m.refs > 0);
+        // What is out: a model or a look only kept in the cache (worn by nobody) is not what the budget holds.
+        const out = s.models.filter((m) => m.shared !== undefined && m.refs > 0);
         return {
           megabytes: mb(s.bytes),
           referencedMegabytes: mb(s.referenced),
@@ -11211,11 +11212,11 @@ class App {
             referencedMegabytes: mb(s.shared.referenced),
             kinds,
             looks: s.shared.looks,
-            // What the looks out would weigh built alone, against what they weigh sharing (the share's
-            // `referencedMegabytes` beside their own bytes).
-            lookCount: looks.length,
-            wholeMegabytes: mb(looks.reduce((n, m) => n + m.bytes + (m.shared ?? 0), 0)),
-            sharingMegabytes: mb(looks.reduce((n, m) => n + m.bytes, 0) + s.shared.referenced),
+            // What the models and looks out would weigh built alone, against what they weigh sharing (the
+            // share's `referencedMegabytes` beside their own bytes).
+            outCount: out.length,
+            wholeMegabytes: mb(out.reduce((n, m) => n + m.bytes + (m.shared ?? 0), 0)),
+            sharingMegabytes: mb(out.reduce((n, m) => n + m.bytes, 0) + s.shared.referenced),
             uniqueShare: s.shared.uniqueShare,
           },
           models: s.models,
@@ -14516,8 +14517,9 @@ class App {
    * Small fixes 1, item 5 (`__debug.albedo`): a picture's mean linear colour, each texel decoded from sRGB (where the picture is
    * sRGB) before the mean (`albedoMath.ts`): its bytes where it holds them, else drawn small (64 by 64, one texel a cell: the
    * canvas's smoothing off, since a smoothed downscale averages the encoded values before the decode, the very bias the mean
-   * of decoded texels avoids) into a canvas and read back. Null for a picture this cannot read (compressed, or not loaded).
-   * Kept by the texture's id. The console's, never a frame's.
+   * of decoded texels avoids) into a canvas and read back. One whose decoded copy has gone is read off the small copy the dev
+   * server keeps, which was smoothed as it was drawn. Null for a picture this cannot read (compressed, not loaded, or gone from
+   * the page with no small copy). Kept by the texture's id. The console's, never a frame's.
    */
   private albedoPictureMean(t: THREE.Texture): [number, number, number] | null {
     const kept = this.albedoPictures.get(t.uuid);
@@ -14525,7 +14527,7 @@ class App {
     let mean: [number, number, number] | null = null;
     const srgb = t.colorSpace === THREE.SRGBColorSpace;
     try {
-      const img = t.image as { data?: ArrayLike<number>; width?: number; height?: number } | null;
+      const img = (smallPictureOf(t) ?? t.image) as { data?: ArrayLike<number>; width?: number; height?: number } | null;
       if ((t as THREE.CompressedTexture).isCompressedTexture) mean = null;
       else if (img && img.data && img.width && img.height && img.data.length >= img.width * img.height * 4) {
         const step = Math.max(1, Math.floor((img.width * img.height) / 4096));
@@ -16959,8 +16961,11 @@ class App {
     const rig = await loadPlayerRig(import.meta.env.BASE_URL, id);
     this.player.unequip('right');
     this.player.unequip('left');
+    const old = this.player.rig;
     this.player.detachRig();
     this.player.attachRig(rig);
+    // Never worn again, its species come back to being loaded afresh; a window still drawing the figure holds its pictures.
+    old?.letGo();
     this.characterId = rig.character?.manifest.id ?? id;
     this.wireEmotes(rig.clipNames);
     this.appearanceUi.setSpecies(this.speciesList, this.characterId);
@@ -27877,8 +27882,8 @@ class App {
 
   /**
    * The props' two sets, as a change of keeper takes them down and stands them (`switchSets`). The server's are
-   * stood once the world is in, and this machine's -- never through `enterPlaced`, whose first act is to free
-   * the props pack every prop in the world is drawn from.
+   * stood once the world is in, and this machine's -- never through `enterPlaced`, which is an arrival's: it
+   * starts by leaving the store the world's props are standing out of.
    */
   private readonly propSets: KeptSets = {
     downServer: () => keptProps.takeDownAll(),
@@ -32225,11 +32230,11 @@ class App {
   }
 
   /**
-   * The world editor's **Reload imports** (Map-maker II's tenth wave), behind the editor's short curtain: every row of an
-   * imported model taken down, every tier filed again (`refilePlaced` with `force`, as Fold now does, so no folded copy still
-   * draws with what is let go), the imports' two packs let go and both folders read again (the file names carry their
-   * content's hash, so a model made again is fetched afresh), the pictures their records borrow in hand, the rows stood again
-   * and the world round the eye waited for, whatever that builds built behind the screen. Answers what it came to.
+   * The world editor's **Reload imports**, behind the editor's short curtain: every row of an imported model taken down, every tier filed again (`refilePlaced` with `force`, as Fold now does, so no folded copy still
+   * draws with what is let go) and the landmarks dropped (a far copy of an imported model draws with it too), the imports' two
+   * packs let go and both folders read again (the file names carry their content's hash, so a model made again is fetched
+   * afresh), the pictures their records borrow in hand, the rows and then the landmarks stood again and the world round the eye
+   * waited for, whatever that builds built behind the screen. Answers what it came to.
    */
   private async editorReloadImports(): Promise<string> {
     if (!import.meta.env.DEV) return "the editor is the dev server's";
@@ -32244,6 +32249,7 @@ class App {
     const r = await this.editorCurtain('reloading your own models', 'both imports folders read again', async () => {
       down = this.permanent.takeDownWhere(imported);
       this.world.refilePlaced(ls.filing, { force: true });
+      this.world.dropLandmarks();
       this.world.releaseImports();
       const packs = await this.world.importsPack();
       for (const p of [packs.shipped, packs.private]) if (p) models += (p.manifest.categories.layout?.length ?? 0) + (p.manifest.categories.flora?.length ?? 0);
@@ -32251,16 +32257,17 @@ class App {
       const builds = this.permanent.resync();
       ls.update(this.player.worldPos, this.world.cameraRoom.building);
       await this.dressingFiled(this.dressingWait(builds));
+      await this.world.standLandmarks();
       for (const s of this.permanent.standing) if (imported(s.row)) stood++;
     });
     return `imports reloaded: ${models} model${models === 1 ? '' : 's'} in the two folders, ${down} row${down === 1 ? '' : 's'} taken down and ${stood} stood again, ${r?.compiled ?? 0} programs built behind the screen, ${r?.ms ?? 0} ms`;
   }
 
   /**
-   * `__debug.imports()` (Map-maker II's tenth wave): the two folders and their models as the import command wrote them (each
-   * one's size, triangles drawn and collided and its notes), and which permanent row stands out of which. `{ reload: true }`
-   * is the world editor's Reload imports (the dev server's alone, the editor on); `{ rooms: '<model>' }` a house's rooms as
-   * the game reads them (the eleventh wave).
+   * `__debug.imports()`: the two folders and their models as the import command wrote them (each one's size, triangles drawn
+   * and collided and its notes), and which permanent row stands out of which; `pictures` is the whole game's one list of them,
+   * worlds, people and ships alike (`sharedImages.ts`). `{ reload: true }` is the world editor's Reload imports (the dev
+   * server's alone, the editor on); `{ rooms: '<model>' }` a house's rooms as the game reads them.
    */
   private async importsDebug(o: Record<string, unknown>): Promise<unknown> {
     if (o.reload) {
@@ -32305,7 +32312,7 @@ class App {
       return { id: s.row.id, model: s.row.model, layer: s.layer, from: p ? (p === packs?.shipped ? 'shipped' : 'private') : null };
     });
     const skipped = this.permanent.report().rows.filter((r) => !r.stood && [...(this.permanent.fileOf('story')?.rows ?? []), ...(this.permanent.fileOf('world')?.rows ?? [])].some((x) => x.id === r.id && x.pack === 'imported')).map((r) => ({ id: r.id, why: r.why }));
-    return { folders: { shipped: { dir: IMPORTS_SHIPPED, ...shipped, loaded: !!packs?.shipped, pictures: packs?.shipped?.images?.pictures ?? null }, private: { dir: IMPORTS_PRIVATE, ...priv, loaded: !!packs?.private, pictures: packs?.private?.images?.pictures ?? null } }, rows, ...(skipped.length ? { notStood: skipped } : {}) };
+    return { folders: { shipped: { dir: IMPORTS_SHIPPED, ...shipped, loaded: !!packs?.shipped, pictures: packs?.shipped?.pictures ?? null }, private: { dir: IMPORTS_PRIVATE, ...priv, loaded: !!packs?.private, pictures: packs?.private?.pictures ?? null } }, pictures: sharedImages.pictures, rows, ...(skipped.length ? { notStood: skipped } : {}) };
   }
 
   /**

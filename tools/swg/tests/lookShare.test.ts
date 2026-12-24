@@ -1,33 +1,38 @@
-// What the dressed people share between their looks (src/world/mobiles/lookShare.ts): a part's own
-// textures, the geometry of a body under the same clothes, and every colour render and normal map of
-// the same values, each kept once however many looks wear it and disposed when the last one goes.
+// What the dressed people share between their looks (src/world/mobiles/lookShare.ts): the geometry of a
+// body under the same clothes, and every colour render and normal map of the same values, each kept once
+// however many looks wear it and disposed when the last one goes; and the pictures their parts brought,
+// which are the game's one list's (src/world/sharedImages.ts) and are counted here.
 //
-// Seven things are pinned. The keys: two sets of values share a render exactly when every value the
+// Six things are pinned. The keys: two sets of values share a render exactly when every value the
 // recipe reads is the same, defaults and private scopes resolved as the render resolves them, on a
 // recipe shaped like a real body's (a public and a private palette on the shader, a texture choice, a
 // wrinkle map, a blueprint with a palette of its own), and checked against the renders themselves: an
-// equal key is an equal picture. A part texture's key: the same image in two files is one texture, and
-// drawn any other way it is not. The counting: a piece held by two looks is counted once, is referenced
+// equal key is an equal picture. The counting: a piece held by two looks is counted once, is referenced
 // while either is out, and goes only with the last of them. What putting several looks down gives back:
-// counted of the set, never added up look by look. The pictures: a render that comes out byte for byte
-// the same as one already kept under another key is that one. The customizer: two people of one colouring
-// draw one render between them and share one normal map, which is the same map drawn alone would be, two
-// recipes of one folder never take each other's render, and a value that moves while a render is made
-// does not end up in the render kept for the value before. And the finished look: its meshes and
-// textures are swapped onto the pieces another look already has, a body the outfit culls differently
-// keeps its own geometry, and whatever it took along the way and does not wear is let go.
+// counted of the set, never added up look by look. The renders' pixels: a render that comes out byte for
+// byte the same as one already kept under another key is that one. The customizer: two people of one
+// colouring draw one render between them and share one normal map, which is the same map drawn alone would
+// be, two recipes of one folder never take each other's render, and a value that moves while a render is
+// made does not end up in the render kept for the value before. And the finished look: its meshes are
+// swapped onto the geometry another look already has, its pictures are held on the list for as long as it
+// stands and counted once, a body the outfit culls differently keeps its own geometry, and whatever it
+// took along the way and does not wear is let go.
 //
 // Everything is the game's own code under node: three's objects need no renderer to be made, shared
 // and disposed, the customizer is fed its recipes and images through a stand-in for `fetch`, and the
-// part files through a stand-in for the parser's own three fields.
+// part files are handed over as the loader hands them (listedPictures.ts).
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { recipeNormalFiles, recipeValueKey, renderRecipe, type Img, type Recipe, type ShaderDef, type Stage, type Values } from '../../../src/player/texrender.ts';
 import { Customizer, renderKeys } from '../../../src/player/customizer.ts';
-import { FreeTally, LookShare, contentKey, hashBytes, indexKey, recordPartSources, shareLook, textureBytes, textureParams, geometryBytes, type LookSources, type PartFile, type PartSources } from '../../../src/world/mobiles/lookShare.ts';
+import { FreeTally, LookShare, contentKey, hashBytes, indexKey, shareLook, geometryBytes, type LookSources } from '../../../src/world/mobiles/lookShare.ts';
+import { WornPictures, sharedImages, textureBytes, textureParams } from '../../../src/world/sharedImages.ts';
+import { fileOf, listEmpty } from './listedPictures.ts';
 import { encodePng } from '../png.mjs';
 
 let passed = 0;
+/** Two byte counts that are the same sum taken in another order. */
+const same = (a: number, b: number): boolean => Math.abs(a - b) < 1e-3;
 function ok(cond: boolean, what: string): void {
   assert.ok(cond, what);
   passed++;
@@ -281,54 +286,6 @@ const bake = (values: Values): string => Buffer.from(renderRecipe(BODY, values, 
   ok(collided > 0, `and every pair of draws that met on one key baked one picture (${collided} met)`);
 }
 
-// ------------------------------------------------------------------ a part texture's key
-{
-  // Two part files carrying the very same picture, a third drawing it otherwise, a fourth naming its
-  // picture by address, and the parser's three fields as a stand-in for the loader's own.
-  const bytes = new Uint8Array([137, 80, 78, 71, 1, 2, 3, 4, 5, 6, 7, 8]).buffer;
-  const other = new Uint8Array([137, 80, 78, 71, 1, 2, 3, 4, 5, 6, 7, 9]).buffer;
-  const file = (views: (ArrayBuffer | null)[], textures: THREE.Texture[], fail = false): PartFile => ({
-    json: { textures: views.map((_, i) => ({ source: i })), images: views.map((v, i) => (v ? { bufferView: i } : {})) },
-    associations: new Map(textures.map((t, i) => [t, { textures: i }])),
-    getDependency: async (_type, index) => {
-      if (fail) throw new Error('gone');
-      return views[index];
-    },
-  });
-  const meshWith = (maps: Partial<THREE.MeshStandardMaterial>, name = 'shader/body.sht'): THREE.Mesh => new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshStandardMaterial({ name, ...maps }));
-  const into = (): PartSources => ({ meshes: new WeakMap(), textures: new WeakMap() });
-  const human = new THREE.Texture();
-  const zabrak = new THREE.Texture();
-  const mirrored = new THREE.Texture();
-  mirrored.wrapS = THREE.MirroredRepeatWrapping;
-  const second = new THREE.Texture();
-  second.channel = 1;
-  const changed = new THREE.Texture();
-  const addressed = new THREE.Texture();
-  const loose = new THREE.Texture();
-  const lost = new THREE.Texture();
-  const a = into();
-  const b = into();
-  const humanMesh = meshWith({ map: human });
-  const extra = meshWith({ map: loose }, 'shader/extra.sht');
-  await recordPartSources(file([bytes], [human]), 'human/body.glb', [humanMesh, extra], a);
-  await recordPartSources(file([bytes, bytes, bytes, other], [zabrak, mirrored, second, changed]), 'zabrak/body.glb', [meshWith({ map: zabrak, normalMap: mirrored, aoMap: second, roughnessMap: changed })], b);
-  const key = (s: PartSources, t: THREE.Texture) => s.textures.get(t);
-  ok(key(a, human) !== undefined && key(a, human) === key(b, zabrak), 'the same picture embedded in two part files is one key');
-  ok(key(a, human)!.startsWith('png|') && key(a, human)!.includes(textureParams(human)), 'kept by its bytes and how it is drawn');
-  ok(key(b, mirrored) !== key(b, zabrak), 'the same picture wrapped otherwise is another key');
-  ok(key(b, second) !== key(b, zabrak), 'and read through another coordinate set, another again');
-  ok(key(b, changed) !== key(b, zabrak), 'and one byte different, another picture');
-  ok(key(a, loose) === `human/body.glb#shader/extra.sht:map|${textureParams(loose)}`, 'a texture the parser never listed is kept by its file, its material and its slot');
-  const c = into();
-  await recordPartSources(file([null], [addressed]), 'wardrobe/hat.glb', [meshWith({ map: addressed })], c);
-  ok(key(c, addressed) === `wardrobe/hat.glb#0|${textureParams(addressed)}`, 'a picture named by address is kept by its file and its place in it');
-  const d = into();
-  await recordPartSources(file([bytes], [lost], true), 'wardrobe/lost.glb', [meshWith({ map: lost })], d);
-  ok(key(d, lost) === `wardrobe/lost.glb#0|${textureParams(lost)}`, 'and so is one whose bytes the parser cannot give back');
-  ok(a.meshes.get(humanMesh)?.index === 0 && a.meshes.get(extra)?.index === 1 && a.meshes.get(extra)?.file === 'human/body.glb', 'each mesh is kept as its file and its place among the file\'s meshes');
-}
-
 // ------------------------------------------------------------------ the counting
 function tex(w: number, h: number): THREE.Texture {
   const t = new THREE.Texture();
@@ -348,9 +305,9 @@ function disposals(o: THREE.EventDispatcher<{ dispose: object }>): { n: number }
   const t = tex(64, 64);
   const gone = disposals(t);
   const size = textureBytes(t);
-  ok(store.share(a, 't|body.glb#0', 'texture', t, size) === t, 'the first look to share a piece keeps its own');
+  ok(store.share(a, 'shirt|0', 'render', t, size) === t, 'the first look to share a piece keeps its own');
   const t2 = tex(64, 64);
-  ok(store.share(b, 't|body.glb#0', 'texture', t2, size) === t, 'the second is handed the first one\'s, not its copy');
+  ok(store.share(b, 'shirt|0', 'render', t2, size) === t, 'the second is handed the first one\'s, not its copy');
   ok(store.bytes() === size, 'and it is counted once');
   ok(store.referencedBytes() === 0, 'while neither look is out, none of it is referenced');
   const ownerA = { refs: 0 };
@@ -388,7 +345,7 @@ function disposals(o: THREE.EventDispatcher<{ dispose: object }>): { n: number }
   hD.owner = D;
   const piece = (bytes: number, ...holds: typeof hA[]) => {
     const t = tex(1, 1);
-    for (const h of holds) store.share(h, `t|${bytes}`, 'texture', t, bytes);
+    for (const h of holds) store.share(h, `t|${bytes}`, 'render', t, bytes);
   };
   piece(100, hA, hB);
   piece(50, hA, hB, hC);
@@ -635,23 +592,27 @@ interface Built {
   body: THREE.Mesh;
   shirt: THREE.Mesh;
   sources: LookSources;
+  /** What its parts brought, as its character holds it, and the shirt's own picture, which the render was put over. */
+  pictures: WornPictures;
+  painted: THREE.Texture;
 }
-/** A look as the character leaves it: a body and a shirt, each from its own file with its own textures, the shirt coloured by a render the customizer claimed. */
-function look(culled: boolean, render: THREE.Texture, textures = { body: tex(32, 32), normal: tex(32, 32), shirt: tex(16, 16) }): Built {
+const mapOf = (m: THREE.Mesh): THREE.Texture => (m.material as THREE.MeshStandardMaterial).map!;
+/** A look as the character leaves it: a body and a shirt, each from its own file with its own pictures, the shirt then coloured by a render the customizer claimed. */
+async function look(culled: boolean, render: THREE.Texture): Promise<Built> {
+  const pictures = new WornPictures();
+  let body!: THREE.Mesh;
+  let shirt!: THREE.Mesh;
+  await pictures.land(await fileOf([{ seed: 1, w: 32, h: 32 }, { seed: 2, w: 32, h: 32 }], ([map, normalMap]) => (body = new THREE.Mesh(bodyGeometry(culled), new THREE.MeshStandardMaterial({ name: 'shader/body.sht', map, normalMap })))), true);
+  await pictures.land(await fileOf([{ seed: 3, w: 16, h: 16 }], ([map]) => (shirt = new THREE.Mesh(bodyGeometry(false), new THREE.MeshStandardMaterial({ name: 'shader/shirt.sht', map })))), true);
+  const painted = mapOf(shirt);
+  (shirt.material as THREE.MeshStandardMaterial).map = render;
   const root = new THREE.Group();
-  const body = new THREE.Mesh(bodyGeometry(culled), new THREE.MeshStandardMaterial({ name: 'shader/body.sht', map: textures.body, normalMap: textures.normal }));
-  const shirt = new THREE.Mesh(bodyGeometry(false), new THREE.MeshStandardMaterial({ name: 'shader/shirt.sht', map: render }));
   root.add(body, shirt);
   const meshes = new Map<THREE.Mesh, { file: string; index: number }>([
     [body, { file: 'body.glb', index: 0 }],
     [shirt, { file: 'shirt.glb', index: 0 }],
   ]);
-  const texSrc = new Map<THREE.Texture, string>([
-    [textures.body, 'body.glb#0|0|srgb'],
-    [textures.normal, 'body.glb#1|0|'],
-    [textures.shirt, 'shirt.glb#0|0|srgb'],
-  ]);
-  return { root, body, shirt, sources: { root, skeleton: 'characters/human_male/', meshSource: (m) => meshes.get(m) ?? null, textureSource: (t) => texSrc.get(t) ?? null } };
+  return { root, body, shirt, sources: { root, skeleton: 'characters/human_male/', meshSource: (m) => meshes.get(m) ?? null }, pictures, painted };
 }
 {
   const store = new LookShare();
@@ -661,46 +622,67 @@ function look(culled: boolean, render: THREE.Texture, textures = { body: tex(32,
   // before a later value took its place.
   const stale = (await holdA.claim('9|0', 'render', async () => tex(16, 16)))!;
   const staleGone = disposals(stale);
-  const A = look(false, renderA);
+  const A = await look(false, renderA);
+  const paintedGone = disposals(A.painted);
+  const bodyGone = disposals(mapOf(A.body));
   shareLook(holdA, A.sources);
   ok(staleGone.n === 1 && !store.owns(stale), 'a render the finished look does not wear is let go (and, held by nobody else, disposed)');
-  ok(store.owns(A.body.geometry) && store.owns((A.body.material as THREE.MeshStandardMaterial).map) && store.owns((A.body.material as THREE.MeshStandardMaterial).normalMap), 'the first look\'s body geometry and part textures are kept as the shared ones');
+  const normalA = (A.body.material as THREE.MeshStandardMaterial).normalMap;
+  ok(store.owns(A.body.geometry) && store.owns(mapOf(A.body)) && store.owns(normalA) && !store.owns(A.painted), 'the first look\'s body geometry is kept as the shared one and the pictures it wears are counted, the one its render was put over not');
+  A.pictures.give();
+  ok(paintedGone.n === 1 && !sharedImages.owns(A.painted), 'the picture the render was put over goes as the character gives back what its parts brought');
+  ok(bodyGone.n === 0 && sharedImages.owns(mapOf(A.body)) && sharedImages.owns(normalA!) && sharedImages.pictures.wearers === 2, 'and the pictures the look wears stay on the list, held by the look');
+  A.pictures.give();
+  ok(sharedImages.pictures.wearers === 2 && bodyGone.n === 0, 'a character giving back a second time takes nothing from the look');
   const bodyGeoA = A.body.geometry;
   const holdB = store.hold('characters/human_male/');
   const renderB = (await holdB.claim('9|1', 'render', async () => tex(16, 16)))!;
   ok(renderB === renderA, 'the second look\'s shirt render is the first one\'s (same colours)');
-  const B = look(false, renderB);
+  const B = await look(false, renderB);
   const ownGeo = B.body.geometry;
-  const ownMap = (B.body.material as THREE.MeshStandardMaterial).map;
   shareLook(holdB, B.sources);
+  B.pictures.give();
   ok(B.body.geometry === bodyGeoA && B.body.geometry !== ownGeo, 'a second look of the same body under the same outfit wears the first one\'s geometry');
-  ok((B.body.material as THREE.MeshStandardMaterial).map === (A.body.material as THREE.MeshStandardMaterial).map && (B.body.material as THREE.MeshStandardMaterial).map !== ownMap, 'and its textures');
+  ok(mapOf(B.body) === mapOf(A.body) && (B.body.material as THREE.MeshStandardMaterial).normalMap === normalA, 'and its pictures, by the list');
   ok(B.body.material !== A.body.material, 'while its materials stay its own, where its own colours go');
   ok(B.shirt.geometry === A.shirt.geometry, 'the shirt, from one file, one geometry');
-  const C = look(true, renderA);
+  const C = await look(true, renderA);
   const holdC = store.hold('characters/human_male/');
   shareLook(holdC, C.sources);
+  C.pictures.give();
   ok(C.body.geometry !== bodyGeoA && store.owns(C.body.geometry) && indexKey(C.body.geometry) !== indexKey(bodyGeoA), 'a body the outfit culls otherwise keeps a geometry of its own, shared under its own triangles');
   const hat = tex(8, 8);
-  const D = look(false, renderA);
+  const D = await look(false, renderA);
   (D.shirt.material as THREE.MeshStandardMaterial).alphaMap = hat;
   const holdD = store.hold('characters/twilek_female/');
   shareLook(holdD, { ...D.sources, skeleton: 'characters/twilek_female/' });
+  D.pictures.give();
   ok(D.body.geometry !== bodyGeoA, 'the same file on another skeleton is another geometry (its joints are fitted to that skeleton)');
-  ok(!store.owns(hat) && (D.shirt.material as THREE.MeshStandardMaterial).alphaMap === hat, 'a texture no part file carried stays the look\'s own');
+  ok(!store.owns(hat) && !sharedImages.owns(hat) && (D.shirt.material as THREE.MeshStandardMaterial).alphaMap === hat, 'a texture no part file carried stays the look\'s own');
   const kinds = store.stats().kinds;
   const geoBytes = geometryBytes(bodyGeoA);
   // The human body whole and culled, the Twi'lek's body, and the shirt on each skeleton.
   ok(kinds.geometry.n === 5 && kinds.geometry.worn === 8, `five geometries kept for eight meshes (${kinds.geometry.n}, worn ${kinds.geometry.worn})`);
-  ok(kinds.texture.n === 2 && kinds.texture.worn === 8 && kinds.render.n === 1, 'two part textures and one render, worn by all four: a texture fits any skeleton');
+  ok(kinds.texture.n === 2 && kinds.texture.worn === 8 && kinds.render.n === 1, 'two pictures and one render, worn by all four: a picture fits any skeleton');
+  ok(sharedImages.pictures.worn === 2 && sharedImages.pictures.wearers === 8 && same(kinds.texture.bytes, textureBytes(mapOf(A.body)) + textureBytes(normalA!)), 'the list says the same: two on the card, held by each of the four');
   const geoGone = disposals(bodyGeoA);
   holdA.release();
-  ok(geoGone.n === 0 && store.owns(bodyGeoA), 'the first look disposed, the geometry the second wears stays');
+  ok(geoGone.n === 0 && store.owns(bodyGeoA) && bodyGone.n === 0, 'the first look disposed, the geometry and the pictures the second wears stay');
+  holdA.release();
+  ok(sharedImages.pictures.wearers === 6, 'and letting go twice gives its pictures back once');
   holdB.release();
-  ok(geoGone.n === 1 && !store.owns(bodyGeoA), 'the second disposed, it goes');
+  ok(geoGone.n === 1 && !store.owns(bodyGeoA) && bodyGone.n === 0 && store.owns(mapOf(D.body)), 'the second disposed, its geometry goes, and the pictures stay for the two that wear them on other bodies');
   holdC.release();
   holdD.release();
   ok(store.bytes() === 0 && store.stats().entries === 0 && geoBytes > 0, 'every look gone, nothing is left or counted');
+  ok(bodyGone.n === 1 && paintedGone.n === 1 && listEmpty(), 'and the last of them takes the pictures off the list, each disposed once');
+  // A hold let go before its look was finished: what it is then handed goes straight back.
+  const late = await look(false, renderA);
+  const holdE = store.hold('characters/human_male/');
+  holdE.release();
+  shareLook(holdE, late.sources);
+  late.pictures.give();
+  ok(listEmpty() && store.stats().entries === 0, 'a look finished after its hold was let go keeps no picture');
 }
 
 console.log(`\n${passed} checks passed`);

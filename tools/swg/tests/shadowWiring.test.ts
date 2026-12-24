@@ -156,7 +156,7 @@ const indexOf = (lines: string[], needle: string | RegExp): number => lines.find
     ok(b.some((l) => l.includes('this.applyShadowQuality()')), `${name} refits through applyShadowQuality, which marks every cascade dirty`);
   }
   for (const [name, decl] of [
-    ['unload', /^ {2}private unload\(\): void \{/],
+    ['unload', /^ {2}private unload\(same = false\): void \{/],
     ['jumpTo', /^ {2}jumpTo\(center/],
     ['setShadowsEnabled', /^ {2}setShadowsEnabled\(on/],
   ] as const) {

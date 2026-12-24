@@ -11,6 +11,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { cleanTrimesh, Group, groups, Physics, RAPIER, TRIMESH_FLAGS } from '../core/physics';
 import { markActor } from '../world/portalRender';
+import { sharedImages, type PictureHold } from '../world/sharedImages';
 import { surfaces } from '../world/surfaces';
 import { LIFT_CELL, liftStops, stopAt, type LiftStop } from '../world/lifts';
 import type { Vehicle } from './vehicle';
@@ -329,6 +330,9 @@ export class ShipInterior {
    */
   readonly ownMaterials: THREE.Material[] = [];
 
+  /** What such a model holds of the game's one list of pictures, given back as the rooms come down; null for the hull's own rooms. */
+  private pictures: PictureHold | null = null;
+
   /**
    * Load an interior model and hang it inside a hull, with its own physics world at the planet's gravity.
    *
@@ -338,9 +342,11 @@ export class ShipInterior {
    * its programs are built before any frame draws them.
    */
   static async load(vehicle: Vehicle, url: string, def: InteriorDef, gravity: number, opts: { hidden?: boolean; prepare?: (roots: THREE.Object3D[]) => Promise<void> } = {}): Promise<ShipInterior> {
-    const gltf = await surfaces.withPlugin(new GLTFLoader()).loadAsync(url);
+    const gltf = await surfaces.withPlugin(new GLTFLoader()).register((parser) => sharedImages.plugin(parser)).loadAsync(url);
+    // Its pictures are the game's one list's: another hull of the kind, flown by anybody, has its rooms wearing the same ones.
+    const pictures = await sharedImages.land(gltf, true);
     // Rooms are never rained on: every material is marked dry before the scan can meet it (each
-    // load parses its own file, so nothing outside these rooms shares them). The cabin wave: and each is
+    // load makes materials of its own, so nothing outside these rooms shares them). And each is
     // marked as the ship's inside (`markSeeInside`) before the preparation below builds its programs,
     // so the clouds carry none in front of these rooms while the camera is among them.
     const mine: THREE.Material[] = [];
@@ -362,14 +368,22 @@ export class ShipInterior {
     // Its materials join the world's schemes and its programs are built now, not on the frame it is
     // first drawn: a room shown in play must compile nothing. Its shadows first, which the programs are keyed by.
     shadeRooms(gltf.scene, true);
-    if (opts.prepare) await opts.prepare([gltf.scene]);
-    const meshes: THREE.Mesh[] = [];
-    gltf.scene.traverse((o) => {
-      if ((o as THREE.Mesh).isMesh) meshes.push(o as THREE.Mesh);
-    });
-    const interior = new ShipInterior(vehicle, gltf.scene, vehicle.group, meshes, def, gravity, true);
-    interior.ownMaterials.push(...mine);
-    return interior;
+    try {
+      if (opts.prepare) await opts.prepare([gltf.scene]);
+      const meshes: THREE.Mesh[] = [];
+      gltf.scene.traverse((o) => {
+        if ((o as THREE.Mesh).isMesh) meshes.push(o as THREE.Mesh);
+      });
+      const interior = new ShipInterior(vehicle, gltf.scene, vehicle.group, meshes, def, gravity, true);
+      interior.ownMaterials.push(...mine);
+      interior.pictures = pictures;
+      return interior;
+    } catch (err) {
+      // Nobody is handed these rooms, so nobody can take them down: they come off the hull here.
+      vehicle.group.remove(gltf.scene);
+      pictures.give();
+      throw err;
+    }
   }
 
   /**
@@ -572,6 +586,7 @@ export class ShipInterior {
         const m = o as THREE.Mesh;
         if (m.isMesh) m.geometry.dispose();
       });
+      this.pictures?.give();
     } else this.reveal(true);
     this.physics.world.free();
     this.colliders = [];
