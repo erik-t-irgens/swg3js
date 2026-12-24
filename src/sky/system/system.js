@@ -630,6 +630,14 @@ function cleanGround(raw) {
 }
 
 /**
+ * Ground worlds of the game that a saved file may list as a copy of a sky under another star, and the system of their own: Echo Base
+ * (`adventure2`) is Hoth's ice, under Hoth's blue-white sun (`src/sky/stars.ts`' WORLD_SYSTEM, which airBlue.test.ts holds this to;
+ * written here because this file imports nothing of the game's), and a file saved from an older draft may list it as a copy of
+ * Tatooine's sky. Such a copy is skipped as the file is read; the rule may go once no saved file holds one.
+ */
+export const OTHER_STAR = { adventure2: 'hoth' };
+
+/**
  * A version 2 system checked: its bodies (each parent one of them and no loop, the first star or pair
  * without one its sun), and its ground worlds, each standing on one of its planets, moons or giants
  * (a copied sky stands where the world it copies stands, and takes that world's day and time of
@@ -667,6 +675,8 @@ function cleanSystem2(raw) {
   for (const r of Array.isArray(raw.grounds) ? raw.grounds : []) {
     const g = cleanGround(r);
     if (!g || grounds.some((x) => x.world === g.world) || grounds.length >= 16) continue;
+    // a copy of a sky under a star that is not the world's own is no ground of this system
+    if (g.copy && Object.hasOwn(OTHER_STAR, g.world) && OTHER_STAR[g.world] !== raw.id) continue;
     grounds.push(g);
   }
   // a copy of a copy, or of a world not here, is no copy; a ground stands on a body it can stand on

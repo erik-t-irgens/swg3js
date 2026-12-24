@@ -12,9 +12,9 @@
 //     worker posts carries one transferable array a row.
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
-import { AIR_FIELD_COUNT, EARTH, F, KOSCHMIEDER, blendRecords, copyRecord, newAirRecord, recordMoved, setVisibility, visibilityOf, worldRecord } from '../../../src/sky/air/airParams.ts';
+import { AIR_BLUE_RANGE, AIR_FIELD_COUNT, EARTH, F, KOSCHMIEDER, blendRecords, copyRecord, newAirRecord, recordMoved, setVisibility, visibilityOf, worldRecord } from '../../../src/sky/air/airParams.ts';
 import { STAR_WHITE, casterOf, kelvinToLinear, starLinear } from '../../../src/sky/stars.ts';
-import { FOG_FAR_T, TINT_EXPONENT, OZONE_MAX, OZONE_MIN, fitGradients, fitOzone, fitReply, fitSkyOf, fitTint, fitWorld, holdNoonSun, noonSunLuminance, pictureSampler, rowFogDensity, visibilityShares, type FitRow } from '../../../src/sky/air/airFit.ts';
+import { FOG_FAR_T, OZONE_MAX, OZONE_MIN, fitGradients, fitOzone, fitReply, fitSkyOf, fitTint, fitWorld, holdNoonSun, noonSunLuminance, pictureSampler, rowFogDensity, visibilityShares, type FitRow } from '../../../src/sky/air/airFit.ts';
 import { AirLights, DEPTH_FLOATS, buildDepthTable, viewRadiance } from '../../../src/sky/air/airTwin.ts';
 // @ts-ignore a plain module of the converter's
 import { decodePng } from '../png.mjs';
@@ -99,7 +99,7 @@ const ok = (cond: boolean, msg: string): void => {
     setVisibility(p, 40);
     fitTint(p, new Float64Array(t), noonEl, tint);
     const [nr, nb] = exponentOf(p);
-    ok(p[F.rayR] < p[F.rayG] && p[F.rayG] < p[F.rayB] && Math.abs(nr - nb) < 1e-9 && nr >= TINT_EXPONENT.least - 1e-9 && nr <= TINT_EXPONENT.most + 1e-9, `${name}: the Rayleigh stays one power law, λ^-${nr.toFixed(2)} within ${TINT_EXPONENT.least} to ${TINT_EXPONENT.most} (the steer dial is for the rest)`);
+    ok(p[F.rayR] < p[F.rayG] && p[F.rayG] < p[F.rayB] && Math.abs(nr - nb) < 1e-9 && nr >= AIR_BLUE_RANGE[0] - 1e-9 && nr <= AIR_BLUE_RANGE[1] + 1e-9, `${name}: the Rayleigh stays one power law, λ^-${nr.toFixed(2)} within ${AIR_BLUE_RANGE[0]} to ${AIR_BLUE_RANGE[1]} (the steer dial is for the rest)`);
   }
   const grey = worldRecord('naboo');
   const g0 = grey[F.rayR];

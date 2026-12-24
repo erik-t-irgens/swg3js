@@ -385,7 +385,7 @@ const worldPair = (id: string, vis: number): [Any, Any] => {
   // (pass 2, wave 6: the glow from below dims through the haze's whole extinction too, `glowAt`: the second and only other)
   ok(hits('mieS.add(mieA)') === 2 && t.includes('const extinction = (d: Any): Any => rayS.mul(d.x).add(vec3(mieS.add(mieA).mul(d.y))).add(ozA.mul(d.z));'), "the card's extinction is the grey haze's alone (the smoke and ash's is its own, added after)");
   const run = readFileSync(join(NEW, 'sky', 'air', 'airRun.ts'), 'utf8');
-  ok(/hazeTint: \[this\.hazeSet\[0\], this\.hazeSet\[1\], this\.hazeSet\[2\]\]/.test(run) && /setHazeTint\(this\.base, dials\.hazeR, dials\.hazeG, dials\.hazeB\)/.test(run) && /else if \(ozMoved \|\| hazeMoved(?: \|\| smokeNow)?\) this\.ask\(\);/.test(run), "the run reads the world's haze dials at its start, hands them to the fit's worker and asks again when they move");
+  ok(/hazeTint: \[this\.hazeSet\[0\], this\.hazeSet\[1\], this\.hazeSet\[2\]\]/.test(run) && /setHazeTint\(this\.base, dials\.hazeR, dials\.hazeG, dials\.hazeB\)/.test(run) && /else if \(cleanMoved \|\| hazeMoved(?: \|\| smokeNow)?\) this\.ask\(\);/.test(run), "the run reads the world's haze dials at its start, hands them to the fit's worker and asks again when they move");
 }
 
 console.log(`\nairHazeTint: ${checks} checks passed`);

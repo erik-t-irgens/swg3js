@@ -18,6 +18,7 @@ import { nightPlaceOf } from '../sky/night/nightPlace.ts';
 import { AIR_FLARE_IN, airFlareDiscs, airFlareLights, openFlareSeen, type AirFlareDiscs } from '../sky/night/flareSources.ts';
 import type { CityRow } from '../story/cities.ts';
 // Pass 2, wave 1, the air itself (maker A): the world's rows, its twin and its tables (pure; the tables' WebGPU module is a dynamic import inside).
+import { blueIdOf } from '../sky/air/airDials.ts';
 import { AirRun } from '../sky/air/airRun.ts';
 // Pass 2, wave 4 (maker A): the space body viewer's Save to game, read again behind every loading screen (pure; no WebGPU build).
 import { applyFileAir, readBodiesFile } from '../sky/look/bodiesFile.ts';
@@ -4219,7 +4220,7 @@ export class World {
    */
   private async loadAir(sky: SwgSky, pack: AssetPack, token: number): Promise<void> {
     this.skyAir?.dispose();
-    const run = new AirRun(this.planet.id, sky.data, (file) => pack.url(file));
+    const run = new AirRun(this.planet.id, sky.data, (file) => pack.url(file), blueIdOf(this.planet.id, this.packId));
     this.skyAir = run;
     run.ask();
     if (this.camera) await run.attachTables(this.camera);
