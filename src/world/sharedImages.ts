@@ -10,7 +10,10 @@
 // Three's WebGPU renderer keeps its upload by the `Texture` object (`renderers/common/Textures.js`), never by the source, so
 // uses drawn alike are then put on one texture (`land`): after the load and not in the loader, which gives a texture its
 // colour space, coordinate set and offset only once it has been handed out. What a flip-book, a scroll or a detail layer
-// reads is left alone, since `surfaces.ts` swaps, moves or frees it. The folder's textures are let go with it (`dispose`).
+// reads is left alone, since `surfaces.ts` swaps, moves or frees it. A picture's decoded copy goes once the card holds every
+// texture of it (`close`), and is made again only for a later file that draws it another way (`open`): a lost graphics device
+// ends in a reload of the page (`src/ui/deviceLost.ts`), so nothing else needs it while the folder stands. The folder's
+// textures, and what is still decoded, are let go with it (`dispose`).
 //
 // A converted pack never registers this, and loads exactly as before.
 import * as THREE from 'three';
@@ -80,11 +83,54 @@ function leftAlone(handed: ReadonlyMap<number, THREE.Texture>, materials: Readon
   return out;
 }
 
+/** The small copy of a picture kept as its decoded copy goes, by its source: the world editor's swatches' (`smallPictureOf`). */
+const SMALL = new WeakMap<object, HTMLCanvasElement>();
+/** The swatches' own side (`editorEntry.ts`' `swatchOf`). */
+const SMALL_SIDE = 32;
+
+function keepSmall(source: object, image: CanvasImageSource): void {
+  if (SMALL.has(source)) return;
+  const c = document.createElement('canvas');
+  c.width = SMALL_SIDE;
+  c.height = SMALL_SIDE;
+  c.getContext('2d')?.drawImage(image, 0, 0, SMALL_SIDE, SMALL_SIDE);
+  SMALL.set(source, c);
+}
+
+/** The small copy of a texture's picture, where its decoded copy was let go and one was kept; else null. */
+export function smallPictureOf(t: THREE.Texture): HTMLCanvasElement | null {
+  return SMALL.get(t.source) ?? null;
+}
+
+/** One distinct picture of a folder: the source every texture of it reads, and what still needs its decoded copy. */
+class Picture {
+  readonly source: THREE.Texture['source'];
+  /** Textures of it handed to files that have not landed. */
+  loading = 0;
+  /** Its kept textures not on the card yet. */
+  readonly waiting = new Set<THREE.Texture>();
+  /** Something moves, plays or layers a texture of it. */
+  held = false;
+  /** Its decoded copy let go: the source holds its size alone. */
+  closed = false;
+  /** It is being decoded again. */
+  opening: Promise<void> | null = null;
+
+  constructor(source: THREE.Texture['source']) {
+    this.source = source;
+  }
+
+  /** Whether nothing needs the decoded copy any more. */
+  get spent(): boolean {
+    return !this.closed && !this.held && this.loading === 0 && this.waiting.size === 0;
+  }
+}
+
 /** The pack's one picture per distinct image, its one texture per picture drawn alike, and what that has saved (`pictures`). */
 export class SharedImages {
   private readonly byContent = new Map<string, Promise<THREE.Texture | null>>();
-  /** The sources handed out here: a texture on any other is not the folder's, and is never swapped or let go. */
-  private readonly sources = new WeakSet<object>();
+  /** The folder's pictures by their sources: a texture on any other source is not the folder's, and is never swapped or let go. */
+  private readonly sources = new Map<object, Picture>();
   /** What each file still loading was handed, by the texture's index in it. */
   private readonly handed = new WeakMap<GLTFParser, Map<number, THREE.Texture>>();
   /** The one texture kept for each picture and way of drawing it (`keyOf`). */
@@ -97,18 +143,29 @@ export class SharedImages {
   decoded = 0;
   askedBytes = 0;
   decodedBytes = 0;
-  /** Textures that gave way to one already kept. */
+  /** Textures that gave way to one already kept, and pictures decoded a second time for a way of drawing none had. */
   swapped = 0;
+  again = 0;
+  /** Whether a small copy of each picture is kept as its decoded copy goes: on the dev server alone, as the world editor is. */
+  small = import.meta.env?.DEV === true;
 
   /** The GLTFLoader plugin for one file's parser: `loader.register((parser) => images.plugin(parser))`. */
   plugin(parser: GLTFParser): GLTFLoaderPlugin {
     return new SharedImagePlugin(parser, this);
   }
 
-  /** What the sharing has done, for the console: `worn` and `wornMB` are the textures it holds and their size on the card with their mips. */
-  get pictures(): { asked: number; decoded: number; askedMB: number; decodedMB: number; worn: number; wornMB: number; swapped: number } {
+  /**
+   * What the sharing has done, for the console: `worn` and `wornMB` are the textures it holds and their size on the card with
+   * their mips, `openMB` the decoded copies still in the page's memory.
+   */
+  get pictures(): { asked: number; decoded: number; askedMB: number; decodedMB: number; worn: number; wornMB: number; swapped: number; openMB: number; again: number } {
     let bytes = 0;
     for (const t of this.worn) bytes += textureBytes(t);
+    let open = 0;
+    for (const p of this.sources.values()) {
+      const image = p.source.data as { width?: number; height?: number } | null;
+      if (!p.closed) open += (image?.width ?? 0) * (image?.height ?? 0) * 4;
+    }
     return {
       asked: this.asked,
       decoded: this.decoded,
@@ -117,6 +174,8 @@ export class SharedImages {
       worn: this.worn.size,
       wornMB: Math.round(bytes / 1048576),
       swapped: this.swapped,
+      openMB: Math.round(open / 1048576),
+      again: this.again,
     };
   }
 
@@ -133,7 +192,9 @@ export class SharedImages {
     }
     const shared = await base;
     if (!shared) return null;
-    this.sources.add(shared.source);
+    let picture = this.sources.get(shared.source);
+    if (!picture) this.sources.set(shared.source, (picture = new Picture(shared.source)));
+    picture.loading++;
     const image = shared.image as { width?: number; height?: number } | null;
     const size = (image?.width ?? 0) * (image?.height ?? 0) * 4;
     this.asked++;
@@ -166,9 +227,10 @@ export class SharedImages {
    * A file of the folder has loaded: each of its textures put on the one kept for the same picture drawn alike, on every
    * material of every scene of it (the lower levels' and the collider-only pieces' too). Called before anything else reads
    * the materials, so a room's copy of a material is made wearing the kept texture, and before anything is drawn, so a
-   * texture that gives way was never on the card. A model landing after its folder was let go keeps nothing here.
+   * texture that gives way was never on the card. A model landing after its folder was let go keeps nothing here. Answers at
+   * once but for a file that needs a picture whose decoded copy has gone: that one waits until it is decoded again.
    */
-  land(gltf: Pick<GLTF, 'scene' | 'scenes' | 'parser'>): void {
+  async land(gltf: Pick<GLTF, 'scene' | 'scenes' | 'parser'>): Promise<void> {
     const handed = this.handed.get(gltf.parser);
     if (this.gone || !handed) return;
     const materials = new Set<THREE.Material>();
@@ -180,18 +242,29 @@ export class SharedImages {
       });
     }
     const alone = leftAlone(handed, materials);
-    for (const t of alone) if (this.sources.has(t.source)) this.worn.add(t);
+    const needed = new Set<Picture>();
+    for (const t of alone) {
+      const p = this.sources.get(t.source);
+      if (!p) continue;
+      this.worn.add(t);
+      p.held = true;
+      needed.add(p);
+    }
     const gave = new Set<THREE.Texture>();
     for (const m of materials) {
       const slots = m as unknown as Record<string, unknown>;
       for (const slot of Object.keys(slots)) {
         const t = slots[slot] as THREE.Texture | null | undefined;
-        if (!t?.isTexture || alone.has(t) || !this.sources.has(t.source)) continue;
+        const p = t?.isTexture && !alone.has(t) ? this.sources.get(t.source) : undefined;
+        if (!t || !p) continue;
         const key = this.keyOf(t);
         const kept = this.kept.get(key);
         if (!kept) {
           this.kept.set(key, t);
           this.worn.add(t);
+          p.waiting.add(t);
+          t.onUpdate = this.sentUp;
+          needed.add(p);
         } else if (kept !== t) {
           slots[slot] = kept;
           gave.add(t);
@@ -199,6 +272,69 @@ export class SharedImages {
       }
     }
     this.swapped += gave.size;
+    // The file has landed: what it needs of a picture whose decoded copy has gone is asked for again, and it waits for every
+    // picture of its own being decoded again, whichever file asked, so nothing of it is ever drawn from an empty one.
+    const opening = new Set<Promise<void>>();
+    for (const [index, t] of handed) {
+      const p = this.sources.get(t.source)!;
+      p.loading--;
+      if (p.closed && needed.has(p)) p.opening ??= this.open(p, gltf.parser, index, t.name);
+      if (p.opening) opening.add(p.opening);
+      else this.closeWhenSpent(p);
+    }
+    this.handed.delete(gltf.parser);
+    if (opening.size) await Promise.all(opening);
+  }
+
+  /** Three's word that a kept texture is on the card with its smaller sizes made (`Texture.onUpdate`): an upload's, never a frame's. */
+  private readonly sentUp = (t: THREE.Texture): void => {
+    t.onUpdate = null;
+    const p = this.sources.get(t.source);
+    if (p?.waiting.delete(t)) this.closeWhenSpent(p);
+  };
+
+  /** A picture nothing needs decoded any more let go in a task of its own, off the frame that sent it up, if that still holds then. */
+  private closeWhenSpent(p: Picture): void {
+    if (!p.spent) return;
+    setTimeout(() => {
+      if (p.spent) this.close(p);
+    }, 0);
+  }
+
+  /**
+   * A picture's decoded copy let go: its size stays in its place, which the leaf cards read at every draw (`gpuCard.ts`'
+   * `mapSizeOf`), and nothing is sent up from it (`dataReady`) until it is decoded again.
+   */
+  private close(p: Picture): void {
+    const image = p.source.data as { width: number; height: number; close?(): void };
+    if (this.small && !this.gone) keepSmall(p.source, image as CanvasImageSource);
+    p.source.data = { width: image.width, height: image.height };
+    p.source.dataReady = false;
+    p.closed = true;
+    image.close?.();
+  }
+
+  /**
+   * A picture decoded again from a file's own copy of its bytes, into the source every texture of it reads. It has decoded
+   * once, so a refusal is the moment's (the browser short of memory) and it is asked for once more; refused twice it is said,
+   * and the model stands with that picture blank until the folder is read again.
+   */
+  private async open(p: Picture, parser: GLTFParser, textureIndex: number, name: string): Promise<void> {
+    const source = (parser.json as ParserJson).textures![textureIndex].source!;
+    for (let left = 1; p.closed && left >= 0; left--) {
+      try {
+        const fresh = (await parser.loadImageSource(source, parser.textureLoader)) as THREE.Texture;
+        p.source.data = fresh.source.data;
+        p.source.dataReady = true;
+        p.closed = false;
+        this.again++;
+      } catch (err) {
+        // Three keeps the refusal as this file's answer for the picture, so it is taken out before asking again.
+        delete (parser as unknown as { sourceCache: Record<number, unknown> }).sourceCache[source];
+        if (!left) console.warn(`shared images: the picture ${name ? `"${name}"` : `of no name, ${source} in its file,`} would not decode again, and a model wears it blank`, err);
+      }
+    }
+    p.opening = null;
   }
 
   /** Which picture a texture shows and everything about how it is drawn: two of one key are one texture. */
@@ -208,14 +344,16 @@ export class SharedImages {
 
   /**
    * The folder let go: every texture of its own, once, and never one it did not hand out (a row's copy of a material can wear
-   * another pack's picture). A model still loading keeps nothing when it lands.
+   * another pack's picture), and every picture still decoded. A model still loading keeps nothing when it lands.
    */
   dispose(): void {
     this.gone = true;
     for (const t of this.worn) t.dispose();
+    for (const p of this.sources.values()) if (!p.closed) this.close(p);
     this.worn.clear();
     this.kept.clear();
     this.byContent.clear();
+    this.sources.clear();
   }
 }
 

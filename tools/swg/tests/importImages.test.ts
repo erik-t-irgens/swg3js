@@ -10,7 +10,10 @@
 // Then a second folder of files that move, play, shift and layer their pictures, stand in rooms, carry lower levels and
 // collider-only pieces: what may share a texture shares it and what may not does not, the folder's textures leave the card with
 // it (told by three's own upkeep of textures, `Textures`, over a card stood in for), another pack's do not, and a folder read
-// again puts up its own set alone.
+// again puts up its own set alone. And a third: a picture's decoded copy goes once every texture of it is on the card, its size
+// staying for the leaf cards, and is decoded again for a later file that draws it another way (asked for twice where the decoder
+// refuses); never while a file that wears it is still loading, and never where something plays, moves or layers it. What is
+// still decoded goes with the folder.
 //   node tools/swg/tests/importImages.test.ts
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs';
@@ -21,6 +24,8 @@ import Textures from 'three/src/renderers/common/Textures.js';
 import { buildGlb } from '../sceneglb.mjs';
 import { AssetPack, lowerLevels, type LoadedModel } from '../../../src/world/assetPack.ts';
 import { texturesOf } from '../../../src/world/mobiles/lookShare.ts';
+import { cardPerObject } from '../../../src/core/gpu/gpuCard.ts';
+import { smallPictureOf } from '../../../src/world/sharedImages.ts';
 import { RowMaterials } from '../../../src/world/rowMaterials.ts';
 import { surfaces } from '../../../src/world/surfaces.ts';
 
@@ -42,6 +47,7 @@ const picture = (seed: number): Buffer => {
 const P1 = picture(1);
 const P2 = picture(2);
 const P3 = picture(3);
+const P4 = picture(4);
 
 /**
  * A file written here: the pictures it embeds, its texture entries (each a picture's number, those of `clamped` under a clamped
@@ -146,6 +152,8 @@ const folder = (dir: string, planet: string, files: Record<string, Buffer>): voi
 folder(join('site', 'imports-private'), 'imported', FILES);
 folder(join('site', 'assets-private', 'conv'), 'conv', FILES);
 folder(join('site', 'imports-made'), 'imported', MADE);
+// The third folder: the second's, and a file whose second picture the decoder can be held at.
+folder(join('site', 'imports-later'), 'imported', { ...MADE, 'held.glb': made({ pictures: [P1, P4], textures: [0, 1], materials: [wears('wall', 0), wears('sign', 1)], pieces: pieces(0, 1) }) });
 
 const SITE = 'http://import-images.test/';
 const realFetch = globalThis.fetch;
@@ -161,9 +169,38 @@ g.ProgressEvent ??= class extends Event {
     Object.assign(this, init);
   }
 };
-g.createImageBitmap = async () => {
+/** A decoded picture: which one it is, and nothing once closed, its size included (as the browser's own). */
+class Bitmap {
+  readonly of: number;
+  width = SIDE;
+  height = SIDE;
+  open = true;
+  constructor(of: number) {
+    this.of = of;
+  }
+  close(): void {
+    this.open = false;
+    this.width = 0;
+    this.height = 0;
+  }
+}
+/** The decoder is held at the fourth picture until this answers. */
+let gate: Promise<void> | null = null;
+/** How many of the next pictures the decoder refuses, and every picture it made. */
+let refuse = 0;
+const bitmaps: Bitmap[] = [];
+g.createImageBitmap = async (blob: Blob) => {
   decoded++;
-  return { width: SIDE, height: SIDE, close() {} };
+  const bytes = Buffer.from(await blob.arrayBuffer());
+  const of = [P1, P2, P3, P4].findIndex((p) => p.equals(bytes)) + 1;
+  if (of === 4) await gate;
+  if (refuse > 0) {
+    refuse--;
+    throw new Error('out of memory');
+  }
+  const b = new Bitmap(of);
+  bitmaps.push(b);
+  return b;
 };
 globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   const url = typeof input === 'string' ? input : input instanceof URL ? input.href : (input as Request).url;
@@ -180,19 +217,25 @@ const map = (m: LoadedModel, i = 0): THREE.Texture => mat(m, i).map!;
 
 /**
  * The graphics card, stood in for: three's own upkeep of textures (`Textures`, the WebGPU renderer's) over a backend that
- * writes down which textures stand on it and what was sent. `draw` is a first draw: every texture of every material brought up
- * to date, as the renderer's bindings do.
+ * writes down which textures stand on it, which picture each shows (nought for none) and what was sent. `draw` is a first
+ * draw: every texture of every material brought up to date, as the renderer's bindings do.
  */
 class Card {
-  readonly on = new Set<THREE.Texture>();
+  readonly on = new Map<THREE.Texture, number>();
   sent = 0;
+  /** Pictures sent up from a decoded copy already closed: the browser refuses those, and three goes on without a word. */
+  refused = 0;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   readonly textures: any;
   constructor() {
     const nothing = (): void => {};
     const backend = {
-      createTexture: (t: THREE.Texture) => this.on.add(t),
-      updateTexture: () => void this.sent++,
+      createTexture: (t: THREE.Texture) => this.on.set(t, 0),
+      updateTexture: (t: THREE.Texture, { image }: { image: Partial<Bitmap> }) => {
+        this.sent++;
+        if (image.open) this.on.set(t, image.of!);
+        else this.refused++;
+      },
       generateMipmaps: nothing,
       destroyTexture: (t: THREE.Texture) => this.on.delete(t),
     };
@@ -319,9 +362,9 @@ try {
   const n: LoadedModel[] = [];
   for (const id of MADE_IDS) n.push(await again!.model(id));
   card.sent = 0;
-  const before = new Set(card.on);
+  const before = new Set(card.on.keys());
   card.draw(n.flatMap(materialsOf));
-  const up = [...card.on].filter((t) => !before.has(t));
+  const up = [...card.on.keys()].filter((t) => !before.has(t));
   // With nothing playing, the one flip-book picture that no slot names is not among them.
   ok(looks.spares === 2 && card.sent === up.length && up.length === again!.images!.pictures.worn - 1, `read again, only the new load's textures are sent up (${card.sent} of its ${again!.images!.pictures.worn})`);
   ok(!card.on.has(wall) && !card.on.has(tinted.map!), "the kept spare of a row's look still names the old texture, and it is not on the card");
@@ -329,6 +372,145 @@ try {
   looks.clear();
   await settled();
   ok(card.on.size === 1, 'and that load goes as the first did');
+
+  // ---------------------------------------------------------------- 6. the decoded copy let go once the card has it
+  const doc = globalThis as unknown as { document?: unknown };
+  const hadDocument = doc.document;
+  const small: { drawn: Bitmap | null; whole: boolean }[] = [];
+  doc.document = {
+    createElement: () => {
+      const c = { drawn: null as Bitmap | null, whole: false, width: 0, height: 0, getContext: () => ({ drawImage: (i: Bitmap) => Object.assign(c, { drawn: i, whole: i.open }) }) };
+      small.push(c);
+      return c;
+    },
+  };
+  try {
+    const later = await AssetPack.load('imported', SITE, { dir: 'imports-later/' });
+    const images = later!.images!;
+    images.small = true;
+    const before = bitmaps.length;
+    /** The decoded copies of this part's folders still open. */
+    const open = () => bitmaps.slice(before).filter((b) => b.open).length;
+    const screen = new Card();
+    const draw = (...models: LoadedModel[]) => screen.draw(models.flatMap(materialsOf));
+    const shows = (t: THREE.Texture) => screen.on.get(t);
+    const bitmap = (t: THREE.Texture) => t.image as Partial<Bitmap>;
+    const sizeOf = (m: LoadedModel): string => {
+      const u = cardPerObject().mapSize as unknown as { value: THREE.Vector2; update(f: { material: THREE.Material }): void };
+      u.update({ material: mat(m) });
+      return `${u.value.x} x ${u.value.y}`;
+    };
+    const one = await later!.model('wall');
+    const two = await later!.model('wall_2');
+    const three = await later!.model('wall_3');
+    const t1 = map(one);
+    const first = bitmap(t1) as Bitmap;
+    const sizeBefore = sizeOf(one);
+    await settled();
+    ok(first.open && images.pictures.openMB === 12, 'a picture not on the card yet stays decoded');
+    draw(one, two);
+    ok(first.open, 'nor does the frame that sends it up let it go');
+    await settled();
+    ok(!first.open && !(bitmap(map(two)) instanceof Bitmap) && bitmap(map(three)).open === true && images.pictures.openMB === 4, `once on the card its decoded copy goes, and one not drawn yet stays (${images.pictures.openMB} MB of 12)`);
+    ok(shows(t1) === 1 && shows(map(two)) === 2, 'the card holding each its own picture');
+    ok(sizeBefore === `${SIDE} x ${SIDE}` && sizeOf(one) === sizeBefore, `the leaf cards read the size they read before (${sizeOf(one)})`);
+    ok(small.length === 2 && small.every((c) => c.whole && c.width === 32) && smallPictureOf(t1) === (small[0] as unknown) && small[0].drawn === first && smallPictureOf(map(three)) === null, 'a small copy was drawn of each before it went, and none of the one that stays');
+    draw(three);
+    await settled();
+    ok(images.pictures.openMB === 0, 'every picture up, no decoded copy is left');
+
+    // The same picture drawn the same way: nothing decoded, nothing sent. Drawn another way: decoded again, and right.
+    decoded = 0;
+    screen.sent = 0;
+    const house = await later!.model('house');
+    draw(house);
+    ok(map(house) === t1 && decoded === 0 && screen.sent === 0, 'a model wearing a picture already up decodes nothing and sends nothing');
+    const [shifted, flows] = await Promise.all([later!.model('shifted'), later!.model('flows_first')]);
+    ok(decoded === 1 && images.again === 1, `two files at once needing it another way decode it again, once (${decoded})`);
+    ok([0, 1, 3, 4].every((i) => bitmap(map(shifted, i)).open === true) && bitmap(map(flows, 0)).open === true, 'and neither stands before it is there');
+    draw(shifted, flows);
+    ok([0, 1, 3, 4, 5].every((i) => shows(map(shifted, i)) === 1) && shows(map(flows, 0)) === 1 && screen.sent === 5, `each new way of drawing it is sent up with the right picture, the old one not again (${screen.sent})`);
+    await settled();
+    ok(bitmap(map(flows, 0)).open === true && images.pictures.openMB === 4, 'a picture a flowing surface wears stays decoded from then on');
+    const flip = await later!.model('flip');
+    ok(images.again === 3 && bitmap(map(flip, 0)).open === true && bitmap(map(flip, 1)).open === true, "a flip-book's pictures, let go before it came, are decoded again and stay");
+    draw(flip);
+    surfaces.adopt(mat(flip, 0));
+    const played: number[] = [];
+    const wanted: number[] = [];
+    for (let i = 0; i < 12; i++) {
+      surfaces.update(200 + i * 0.05, { initTexture: (t: THREE.Texture) => screen.textures.updateTexture(t) } as unknown as THREE.WebGLRenderer);
+      screen.draw([mat(flip, 0)]);
+      played.push(shows(map(flip, 0))!);
+      wanted.push(surfaces.describe('plays').list.at(-1)!.frame + 1);
+    }
+    await settled();
+    ok(played.join() === wanted.join() && new Set(played).size === 3 && images.pictures.openMB === 12, `and it plays the right ones, all three decoded throughout (${played.join(' ')})`);
+    const wereOpen = open();
+    later!.dispose();
+    ok(wereOpen === 3 && open() === 0, `the folder let go, what was still decoded goes with it (${wereOpen} -> ${open()})`);
+
+    // A file still loading was handed a picture that is on the card meanwhile: it is not let go under it.
+    const other = await AssetPack.load('imported', SITE, { dir: 'imports-later/' });
+    let decode = (): void => {};
+    gate = new Promise((r) => (decode = r));
+    const wall1 = await other!.model('wall');
+    const loading = other!.model('held');
+    while (other!.images!.asked < 2) await settled();
+    screen.draw(materialsOf(wall1));
+    await settled();
+    ok(bitmap(map(wall1)).open === true, 'a picture handed to a file still loading waits for it');
+    decode();
+    gate = null;
+    const held = await loading;
+    ok(map(held) === map(wall1) && other!.images!.again === 0, 'which then wears the texture already there');
+    await settled();
+    ok(!(bitmap(map(wall1)) instanceof Bitmap) && bitmap(map(held, 1)).open === true, 'and only then does the decoded copy go');
+    // Drawn by something left over after the folder was let go: nothing is sent from a copy that has gone, one never drawn before
+    // the folder went and one whose going was asked for in the same breath among them.
+    draw(held);
+    const flip2 = await other!.model('flip');
+    other!.images!.small = true;
+    const wereSmall = small.length;
+    other!.dispose();
+    ok(open() === 0 && small.length === wereSmall, 'a folder let go as a picture of it goes, and with pictures never drawn, leaves none decoded and draws no small copy');
+    draw(wall1, held, flip2);
+    await settled();
+    ok(screen.refused === 0, 'and nothing was ever sent up from a decoded copy already closed');
+
+    // A picture that will not decode the second time is asked for once more; refused again it is said, and the model stands.
+    const short = await AssetPack.load('imported', SITE, { dir: 'imports-later/' });
+    draw(await short!.model('wall'));
+    await settled();
+    const said: string[] = [];
+    const [warn, error] = [console.warn, console.error];
+    console.warn = (...a: unknown[]) => void said.push(String(a[0]));
+    console.error = () => {};
+    try {
+      decoded = 0;
+      refuse = 1;
+      const turned = await short!.model('shifted');
+      draw(turned);
+      ok(decoded === 2 && short!.images!.again === 1 && said.length === 0 && [0, 1, 3, 4].every((i) => shows(map(turned, i)) === 1), 'a picture refused once as it is decoded again is asked for once more, and the model shows it');
+      await settled();
+      refuse = 2;
+      const blank = await short!.model('flows_first');
+      ok(refuse === 0 && said.length === 1 && said[0].includes('"picture_0"') && !(bitmap(map(blank, 0)) instanceof Bitmap), `refused twice, the model still stands and the console names the picture (${said[0]})`);
+      const next = await short!.model('still_first');
+      draw(next);
+      ok(said.length === 1 && shows(map(next, 1)) === 1, 'and a later file that needs it asks again');
+    } finally {
+      console.warn = warn;
+      console.error = error;
+    }
+    short!.dispose();
+    ok(open() === 0 && screen.refused === 0, 'that folder too leaves none decoded');
+  } finally {
+    doc.document = hadDocument;
+  }
+  // The world editor's swatch reads the small copy first.
+  const editor = readFileSync(new URL('../../../src/editor/editorEntry.ts', import.meta.url), 'utf8');
+  ok(editor.includes('const img = (s.map ? (smallPictureOf(s.map) ?? s.map.image) : undefined) as CanvasImageSource | undefined;'), "the world editor's swatch draws a picture's small copy where its decoded one has gone");
 } finally {
   globalThis.fetch = realFetch;
   g.createImageBitmap = realBitmap;

@@ -677,9 +677,10 @@ export class AssetPack {
     if (!p) {
       const def = this.defFor(id);
       if (!def) return Promise.reject(new Error(`model ${id} is not in the ${this.manifest.planet} pack`));
-      p = this.loader.loadAsync(this.baseUrl + def.file).then((gltf) => {
-        // An imports folder's: its textures put on the folder's shared ones before anything below reads or copies a material.
-        this.images?.land(gltf);
+      const file = this.loader.loadAsync(this.baseUrl + def.file);
+      // An imports folder's: its textures put on the folder's shared ones before anything below reads or copies a material.
+      const images = this.images;
+      p = (images ? file.then((gltf) => images.land(gltf).then(() => gltf)) : file).then((gltf) => {
         const primitives: Primitive[] = [];
         // An imported model's collider-only pieces and any light its file carried (Map-maker II's tenth wave): the import pass
         // leaves no light, and a file put in the folder by hand is held to it here, since a light added to the scene by a path

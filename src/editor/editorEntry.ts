@@ -91,6 +91,7 @@ import { EditorLooks } from './editorLooks.ts';
 import { attachAtHit, markRow, withAttachment } from './lookPick.ts';
 import { ATTACH_TUNE, rowMatrix, type RowAttachments } from '../world/rowAttach.ts';
 import { LOOK_TUNE } from '../world/rowMaterials.ts';
+import { smallPictureOf } from '../world/sharedImages.ts';
 import { attachOfEntry, isAttachEntry } from './libraryModel.ts';
 // Map-maker II's twelfth wave: the world's own taken away, moved and switched; the people; the no-spawn zones.
 import { isLightEntry, isPersonEntry, lightEntries, peopleEntries } from './libraryModel.ts';
@@ -4828,7 +4829,8 @@ export class Editor {
     const g = c.getContext('2d');
     if (!g) return null;
     const s = m as THREE.MeshStandardMaterial;
-    const img = s.map?.image as CanvasImageSource | undefined;
+    // An imported model's picture may have let its decoded copy go once it was on the card: its small copy then.
+    const img = (s.map ? (smallPictureOf(s.map) ?? s.map.image) : undefined) as CanvasImageSource | undefined;
     let drawn = false;
     if (img) {
       try {
