@@ -42,26 +42,30 @@ export function letGoDrawn(root: THREE.Object3D | null | undefined): number {
 }
 
 /**
- * A keeper for a kind of mesh the world takes down and makes again on one material (the fixer of pass 2, wave 5). Three
+ * A keeper for a kind of mesh the world takes down and makes again on one material. Three
  * releases a pipeline when the last render object drawn with it is let go (`Pipelines.delete`, at `usedTimes` 0), so where
- * every mesh of a kind can go at once -- a teleport on one planet drops every ground chunk together -- the next one made
+ * every mesh of a kind can go -- a teleport on one planet drops every ground chunk together -- the next one made
  * would build its pipeline by a draw in play, its material being one the world has long since compiled. The keeper is
  * three vertices laid out exactly as `like`'s geometry (each attribute's name, array kind, width and normalisation, and its
  * index's kind: what three's vertex layout key reads), on `like`'s material, casting and receiving as it does, never in the
- * scene and never culled. Compiled behind every loading screen with the world's other stand-ins and never let go, its render
- * objects hold the pipelines its kind is drawn with. Null where `like`'s geometry is interleaved (no ground is made so).
+ * scene and never culled. Built for every pass its kind is drawn in and kept for as long as one of the kind may come, its
+ * render objects hold the pipelines the kind is drawn with. The ground's stand for the session (`World.keepGround`), a held
+ * weapon's for its world (`MobileManager.weaponReady`: the last guard with a gun may leave and another come). `name` says
+ * whose it is. The mark tells the warm-up never to pass it over as the look-alike of what it stands for (`patchWarm.ts`):
+ * passed over, it would hold nothing. Null where `like`'s geometry is interleaved: no ground is made so, and none of the
+ * rack's models is (nor is any morphed, skinned or of several materials a mesh).
  */
-export function keeperLike(like: THREE.Mesh): THREE.Mesh | null {
+export function keeperLike(like: THREE.Mesh, name: string): THREE.Mesh | null {
   const src = like.geometry;
   const g = new THREE.BufferGeometry();
-  for (const name of Object.keys(src.attributes)) {
-    const a = src.attributes[name] as THREE.BufferAttribute;
+  for (const key of Object.keys(src.attributes)) {
+    const a = src.attributes[key] as THREE.BufferAttribute;
     if ((a as unknown as { isInterleavedBufferAttribute?: boolean }).isInterleavedBufferAttribute === true) {
       g.dispose();
       return null;
     }
     const Kind = a.array.constructor as unknown as new (n: number) => Float32Array;
-    g.setAttribute(name, new THREE.BufferAttribute(new Kind(3 * a.itemSize), a.itemSize, a.normalized));
+    g.setAttribute(key, new THREE.BufferAttribute(new Kind(3 * a.itemSize), a.itemSize, a.normalized));
   }
   if (src.index) {
     const Kind = src.index.array.constructor as unknown as new (n: number) => Uint32Array;
@@ -71,7 +75,8 @@ export function keeperLike(like: THREE.Mesh): THREE.Mesh | null {
     g.setIndex(new THREE.BufferAttribute(ix, 1));
   }
   const k = new THREE.Mesh(g, like.material);
-  k.name = 'ground keeper';
+  k.name = name;
+  k.userData.swgKeeper = true;
   k.castShadow = like.castShadow;
   k.receiveShadow = like.receiveShadow;
   k.frustumCulled = false;

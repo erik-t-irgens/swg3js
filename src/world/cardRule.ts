@@ -570,10 +570,13 @@ export function injectCard(shader: THREE.WebGLProgramParametersWithUniforms, mat
 /**
  * Wrap a card's compile hook so the rule follows whatever came before (the cascades', the wet look's, the detail
  * map's, the highlight's), keyed apart under `card`. Idempotent through `wrapCompile`, and wrapped again after the
- * cascades replace the hook.
+ * cascades replace the hook. The wrap is a function of its own, as the highlight's is and for its reason (`applySpec`).
  */
 export function applyCard(mat: THREE.MeshStandardMaterial): void {
-  if (!chainHas(mat.onBeforeCompile, CARD_HOOK)) wrapCompile(mat as unknown as Wrappable, CARD_HOOK, 'card', (shader) => injectCard(shader as unknown as THREE.WebGLProgramParametersWithUniforms, mat));
+  if (!chainHas(mat.onBeforeCompile, CARD_HOOK)) putCard(mat);
+}
+function putCard(mat: THREE.MeshStandardMaterial): void {
+  wrapCompile(mat as unknown as Wrappable, CARD_HOOK, 'card', (shader) => injectCard(shader as unknown as THREE.WebGLProgramParametersWithUniforms, mat));
 }
 
 /** The material scan's call (`World.adoptMaterials`), after the highlight's, in the same iteration: a material the rule marked as a card is wrapped. */

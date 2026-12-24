@@ -9,6 +9,7 @@ import { carveAsk, type CarveRect, type CourseCarve } from '../swg/terrain/cours
 import { PAINT_TILE, paintTileNumber, paintTileOf, type GroundPaint } from '../swg/terrain/groundPaint.ts';
 import { attachBitmap, attachRamp, bitmapFiles, ORIGIN_OFFSET, parseLayerFile, parseTerrainTemplate, rampNames, readColorRampFile, readColorReference, TerrainSampler, UPPER_PAD, waterTables, type ColorRamp, type ColorReference, type GroundProbe, type PoleBlock, type RadialPole, type TerrainTemplate } from '../swg/terrain/trn.ts';
 import { groundChunkAt, groundShift, type GroundShift } from './groundTiles.ts';
+import { NearLine } from './nearLine.ts';
 import { gameRibbon, terrainRibbons, type GameRibbon } from '../swg/terrain/ribbons.ts';
 import { FarGridIndex } from './farGridIndex.ts';
 import { inLakeCells, riversSurface, riverTableAt, type LakeCells, type RiverTable } from './ourWater.ts';
@@ -130,6 +131,18 @@ export class SwgTerrain {
   private nextId = 1;
   private readonly pending = new Map<number, Pending>();
   private readonly requested = new Set<string>();
+  /** The near ground's blocks, a few of them with the worker and the rest in line for it (`nearLine.ts`). */
+  private readonly nearLine = new NearLine({
+    post: (id) => {
+      const { startX, startZ, n, step } = this.pending.get(id)!;
+      this.worker?.postMessage({ type: 'generate', id, startX, startZ, n, step });
+    },
+    drop: (id) => {
+      this.requested.delete(this.pending.get(id)!.key);
+      this.pending.delete(id);
+    },
+    stands: (bx, bz) => this.sampler.hasBlock(bx, bz),
+  });
   private readonly farGrids = new Map<string, FarGrid>();
   /** The same grids by number (`farGridIndex.ts`), so a lookup on a frame's path builds no string key: filed and taken out beside `farGrids`. */
   private readonly farIndex = new FarGridIndex<FarGrid>();
@@ -1144,11 +1157,16 @@ export class SwgTerrain {
   evict(gx: number, gz: number, blockRadius: number): void {
     const bw = this.sampler.blockWidth;
     this.sampler.evict(Math.floor(this.toSwgX(gx) / bw), Math.floor(this.toSwgZ(gz) / bw), blockRadius);
+    // And those as far off still in line for the worker: whoever wants one again asks again.
+    this.nearLine.round(Math.floor(this.toSwgX(gx) / bw), Math.floor(this.toSwgZ(gz) / bw), blockRadius);
   }
 
   private request(key: string, startX: number, startZ: number, n: number, step: number, resolve: (block: PoleBlock) => void): void {
     const id = this.nextId++;
     this.pending.set(id, { key, resolve, startX, startZ, n, step });
+    // The near ground's own blocks (`prepareArea`) go through their line, each by the block its middle lies in.
+    const bw = this.sampler.blockWidth;
+    if (key.startsWith('c:')) return this.nearLine.add(id, Math.floor((startX + (n * step) / 2) / bw), Math.floor((startZ + (n * step) / 2) / bw));
     this.worker!.postMessage({ type: 'generate', id, startX, startZ, n, step });
   }
 
@@ -1184,6 +1202,7 @@ export class SwgTerrain {
       const p = this.pending.get(msg.id);
       if (p) {
         this.pending.delete(msg.id);
+        this.nearLine.back(msg.id);
         // Made before the paint over it moved (Map-maker II): asked for again as it was, never put.
         if (this.staleGrid(p, typeof msg.rev === 'number' ? msg.rev : 0)) {
           this.paintWork.stale++;
@@ -1201,6 +1220,8 @@ export class SwgTerrain {
       }
     } else if (msg.type === 'error') {
       console.warn('terrain worker:', msg.message);
+      // A grid it could not make gives up its place, and is not asked for again (`requested` keeps its key).
+      if (msg.id !== undefined && this.pending.delete(msg.id)) this.nearLine.back(msg.id);
     }
   }
 
@@ -1209,6 +1230,7 @@ export class SwgTerrain {
     this.worker = null;
     this.pending.clear();
     this.requested.clear();
+    this.nearLine.clear();
     this.farGrids.clear();
     this.farPlace.clear();
     this.farIndex.clear();

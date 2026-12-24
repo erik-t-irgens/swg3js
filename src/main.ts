@@ -9,7 +9,7 @@ import './core/threeHolds.ts';
 import { REVERSED_DEPTH, projectedBehind } from './core/depthMode.ts';
 // Which renderer the game draws with, read once at boot (the GPU port's step 3): WebGL unless asked otherwise. The WebGPU
 // side is one dynamic import (`./core/gpu/start.ts`) made by the boot only with the switch at WebGPU.
-import { GPU, readRendererSwitch } from './core/gpuSwitch.ts';
+import { GPU, readRendererSwitch, type DrawKind } from './core/gpuSwitch.ts';
 // Where load time goes (the GPU port's pass 1, wave 2): the page's start and each journey between worlds split by stage, for
 // `__debug.load()`. Nothing of three in it; both renderers.
 import { installLoadTimes, loadBegin, loadEnd, loadPhase, loadReport, type PipeRow } from './core/loadTimes.ts';
@@ -338,7 +338,7 @@ import { CLOUD_MARCH, type CloudsPass } from './core/fx/clouds';
 import { CLOUD_TUNE, cloudLook, loadCloudNoise, loadCloudPack, loadCloudVolumes, worthDrawing, type CloudPack } from './world/cloudLook.ts';
 import { UNDERWATER_TUNE, tuneUnderwater, unknownUnderwaterKeys, type UnderwaterTune } from './core/fx/underwaterMath.ts';
 import type { UnderwaterPass } from './core/fx/underwater';
-import { FIGURE_SPHERE, followDepth, measureLocalSphere, type FxMoverList, type LocalSphere, type VelocityProduct } from './core/fx/velocity';
+import { FIGURE_SPHERE, followDepth, FxMoverList, measureLocalSphere, type LocalSphere, type VelocityProduct } from './core/fx/velocity';
 import { MOTION_TUNING, MOVER_LIMITS, tuneMotion, type FollowView, type MotionChanges } from './core/fx/velocityMath.ts';
 import type { MotionBlurPass } from './core/fx/motionBlur';
 import { HeatSources, plumeNoiseFrequency } from './world/heatSources';
@@ -2543,7 +2543,7 @@ class App {
     // Step 6, placed objects loading to their own size and the two per-frame scans gone: each apart.
     registerPerfSwitch('placedTiers', { get: () => PLACED_TUNE.tierRule, set: (v) => (PLACED_TUNE.tierRule = v === 'snapshot' ? 'snapshot' : 'model'), values: ['snapshot', 'model'], note: "'model' files a placed object by its own model's size (1.7 km, 750 m or 320 m); 'snapshot' by the snapshot's radius, the old streamer exactly, which put almost everything at 1.7 km. A world is filed when it is read, so this takes effect at the next arrival or at once under a loading screen with `placed({ rule, reload: true })`: an in-session `ab` on it compares nothing, and the two are compared on fresh loads (`perf()` after each)" });
     registerPerfSwitch('sharedStencilRef', { get: () => PORTAL_REF.shared, set: (v) => this.portals.setSharedRef(!!v), values: [false, true], note: "every portal material reads one shared stencil reference through an accessor on three's Material prototype, where the renderer used to write it into each of them several times a frame; both sides keep every material in V8's fast mode, and `localStorage['swg.stencilAccessor'] = '0'` leaves the accessor out altogether from the next load" });
-    registerPerfSwitch('scanNew', { get: () => SCAN_TUNE.queued, set: (v) => (SCAN_TUNE.queued = !!v), values: [false, true], note: "the quarter-second material scan walks only what was added since, with the whole scene every two seconds behind it" });
+    registerPerfSwitch('scanNew', { get: () => SCAN_TUNE.queued, set: (v) => (SCAN_TUNE.queued = !!v), values: [false, true], note: "the quarter-second material scan walks only what was added since, a safety walk of the whole scene going round behind it a slice a frame; off, the whole scene at once every time" });
     // Step 7, the client's own detail levels (from a pack converted with them), and the flora drawn per region.
     registerPerfSwitch('lodLevels', { get: () => LOD_LEVEL_TUNE.on, set: (v) => this.world.setLodLevels(!!v), values: [false, true], note: "a placed thing out in the open and a plant drawn at the client's own detail level for its distance from the eye (the finest, the middle and the lowest the pack carries); off, every copy at its finest" });
     registerPerfSwitch('exactRooms', { get: () => FURNITURE_TUNE.exactRooms, set: (v) => (FURNITURE_TUNE.exactRooms = !!v), values: [false, true], note: "a room's furniture hosted by the building the snapshot names (a pack converted with them) rather than the one the rooms' boxes find, and seen from the room it names as well as every room the boxes find. Read when a world is read, so it takes effect at the next arrival: an in-session `ab` on it compares nothing" });
@@ -3670,7 +3670,7 @@ class App {
         if (!GPU.webgpu) return { renderer: 'WebGL (three WebGLRenderer)', ...how, refused: GPU.refused ?? undefined, note: GPU.refused ? 'WebGPU was asked for and could not start here' : 'WebGPU is not in use: nothing of it was loaded' };
         const rt = GPU.rt!;
         // The frame report on WebGPU (the performance step): a promise of the main thread's sections, the calls a frame and the card's time.
-        if (o?.perf) return rt.perf(o.perf === true ? {} : o.perf).then((r) => ({ ...r, view: { pos: this.player.worldPos.toArray().map((v) => Math.round(v)), cell: this.world.cellState?.cell ?? 0 } }));
+        if (o?.perf) return rt.perf(o.perf === true ? {} : o.perf, (out) => this.drawnKinds(out)).then((r) => ({ ...r, view: { pos: this.player.worldPos.toArray().map((v) => Math.round(v)), cell: this.world.cellState?.cell ?? 0 } }));
         const look = o?.look ? rt.look(o.look) : undefined;
         const tuned = o && (o.bundles !== undefined || o.patches || o.warm || o.dynamicHint !== undefined || o.bake !== undefined || o.standIns !== undefined || o.bones !== undefined || o.carries === true || o.inline !== undefined || o.draw || o.motion !== undefined || o.view !== undefined || o.taa) ? rt.tune({ ...o, scene: this.scene }) : undefined;
         // Pass 1, wave 5: the motion output moved live makes the effects chain again, its scene target with the output or without.
@@ -5830,14 +5830,15 @@ class App {
        * round the arrival; `stencil` is whether the portal materials read one shared stencil reference, whether
        * its accessor is installed (false with `localStorage['swg.stencilAccessor'] = '0'`, the old field at the
        * next load), how many there are and how many writes to one were refused; `scan` is whether the
-       * quarter-second material scan walks only what was added, how many roots it has walked, and what the
-       * whole-scene backstop found that the queue missed (`lastMissed` names them).
+       * quarter-second material scan walks only what was added, how many roots it has walked, how many rounds of
+       * the scene the safety walk behind it has finished (`wholeScans`, a slice a frame, one about every two
+       * seconds) and what it found that the queue missed (`lastMissed` names them).
        *
        * `{ rule }` is taken by the next world read (a travel); `{ rule, reload: true }` files this world again by
        * it at once, behind a loading screen, and puts the player back where they stood -- which is how to put the
        * two rules side by side on fresh loads in one session (`perf()` after each). `{ warm }` switches the
        * placed warm for the next loading screen; `{ stencil, scan }` flip as the frame report's
-       * `sharedStencilRef` and `scanNew` do; `{ backstopMs }` moves the backstop's clock.
+       * `sharedStencilRef` and `scanNew` do; `{ backstopMs }` moves how long a round of the safety walk takes.
        */
       /**
        * The client's own detail levels (step 7) and the ride bias (step 8): the tune, the eye's speed and the
@@ -25478,6 +25479,7 @@ class App {
     // play (a level group's copies, the flora batches) ever reached the GPU after its first frame.
     if (!GPU.webgpu) info.calls = 0;
     info.triangles = 0;
+    perf.begin(SEC.prepare);
     // Pass 2, wave 2's fixer: with a chain, the scene's pre-exposure rolled on the card once a drawn frame, before the scene is
     // stored into its target (`src/sky/exposure/preExpose.ts`).
     if (GPU.webgpu && this.postfx) GPU.rt!.eye.begin();
@@ -25497,6 +25499,7 @@ class App {
     // On WebGPU, where the edge smoothing draws, the camera nudged by a fraction of a pixel for the scene's passes (pass 1, wave 6).
     if (GPU.webgpu && postfx) GPU.rt!.taa.begin(cam, postfx);
     postfx?.begin();
+    perf.end(SEC.prepare);
     perf.begin(SEC.portals);
     this.portals.render(this.scene, cam, view, this.world.buildings);
     perf.end(SEC.portals);
@@ -25508,6 +25511,7 @@ class App {
       perf.passEnd(PASS.weather);
     }
     if (postfx) {
+      perf.begin(SEC.prepare);
       f.camera = cam;
       f.dt = this.lastDt;
       f.realDt = this.lastRawDt;
@@ -25599,6 +25603,7 @@ class App {
       const standingIn = this.player.aboard;
       if (standingIn) blades.up.set(0, 1, 0).transformDirection(roomFrame(standingIn));
       else blades.up.set(0, 1, 0);
+      perf.end(SEC.prepare);
       // Timed on the GPU only while the chain's own timer is not, since two timer queries can never be open at once.
       perf.passBegin(PASS.post, !postfx.timer.enabled);
       postfx.end(f);
@@ -25669,12 +25674,34 @@ class App {
   };
 
   /**
+   * What hangs where, for the count of draws by kind (`__debug.gpu({ perf })`, `core/gpu/drawKinds.ts`): the world's own roots,
+   * then everything the motion blur's list holds just now, each by its kind. Asked once as a count begins, never in a frame.
+   */
+  private drawnKinds(out: Map<object, DrawKind>): void {
+    this.world.drawnKinds(out);
+    const list = new FxMoverList();
+    this.collectMovers(list);
+    for (let i = 0; i < list.length; i++) {
+      const kind = list.kinds[i];
+      out.set(list.roots[i], kind === 'vehicle' || kind === 'ridden' || kind === 'remoteVehicle' ? 'ships and vehicles' : 'people');
+      // A ship's separate room model, which the blur leaves out of the hull's draws.
+      const rooms = list.skips[i];
+      if (rooms) out.set(rooms, 'ships and vehicles');
+    }
+    // The list calls a crate and a door's leaf vehicles, having no nearer word.
+    const props = loosePropsGroup();
+    if (props) out.set(props, 'buildings and props');
+    for (const leaf of this.world.doors.moved) out.set(leaf, 'buildings and props');
+  }
+
+  /**
    * This frame's fast movers for the sun's cascade holds (`shadowCadence.ts`): the world's vehicles (a shuttle that
    * carries somebody among them, its rig made a vehicle), the stood shuttles in flight, and every other player's ride and
    * figure, each written only while faster than `fastMover`, with the cached ground under each. After `stepAudio`, which
    * poses the shuttles, and before `updateShadows`. Allocates nothing.
    */
   private fillShadowMovers(dt: number): void {
+    perf.begin(SEC.shadowFit);
     const m = this.world.shadowMovers;
     m.dt[0] = dt;
     m.begin();
@@ -25682,6 +25709,7 @@ class App {
     this.shuttleRigs?.shadowMovers(m);
     this.remotes.shadowMovers(m);
     this.world.moverGround(m);
+    perf.end(SEC.shadowFit);
   }
 
   /**
@@ -37649,7 +37677,7 @@ class App {
       if (player.mounted?.riderHidden) player.group.visible = false;
       // After the physics step and the camera: the falling weather around this frame's camera.
       this.world.updateWeatherView(dt);
-      // The far ground's rings selected from this frame's camera (the horizon pass): nothing at the switch's 'tiles'.
+      // The far ground's rings for this frame's camera, chosen again only as it leaves the kept choice: nothing at the switch's 'tiles'.
       this.world.updateHorizon(this.cam.camera);
       // The moving air (`src/world/volumetrics/`), right after the weather's view half and with this frame's camera: its
       // window, its sources and its step. Whether the camera is in a building's view is last frame's draw's word.
@@ -37989,6 +38017,7 @@ class App {
       // screen begins to go): drawn every frame it was half of a screen's main thread, 22 s of a 44 s screen.
       // Pass 2, wave 2 (maker A): the eye's frame on WebGPU before the draw (`src/sky/exposure/eyeRun.ts`): its inputs into
       // the kept record, then three's exposure and, where the card does not adapt, the eye's buffer.
+      perf.begin(SEC.prepare);
       if (GPU.webgpu) {
         const e = EYE_IN;
         e.dt = rawDt;
@@ -38005,6 +38034,7 @@ class App {
         e.space = !!this.world.planet?.space;
         GPU.rt!.eye.frame();
       }
+      perf.end(SEC.prepare);
       const screenHides = LOADING_TUNE.screenDraws && this.loadingScreen.opaque;
       if (!screenHides || tFrame - this.screenDrawnAt >= LOADING_TUNE.drawEveryMs) {
         this.drawFrame();
