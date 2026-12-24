@@ -1,12 +1,12 @@
-// The see-through light (small fixes 1, item 1; the cloud-light handoff's doc 09, part B): the light the scene sends a
-// thing that is neither a surface nor a glow -- the weather's rain, snow and sandstorms (SWG's particle effects) and the
-// client's smoke, dust and steam (its alpha-blended batches) -- worked once a frame on the main thread, so nothing of theirs
-// shows white at night.
+// The see-through light (the cloud-light handoff's doc 09, part B): the light the scene sends a thing that is neither a
+// surface nor a glow -- the weather's rain, snow and sandstorms (SWG's particle effects) and the client's smoke, dust and
+// steam (its alpha-blended batches) -- worked once a frame on the main thread, so nothing of theirs shows white at night.
 //
-// The cause it mends (`src/core/gpu/gpuPrograms.ts`' `particlesNode`): the weather's variant draws its picture times its
+// Why it is needed (`src/core/gpu/gpuPrograms.ts`' `particlesNode`): the weather's program draws its picture times its
 // painted colour with no light at all and takes the eye's exposure, which opens some fifteen stops at night, so a painted
-// rain colour shows thirty thousand times brighter than at noon: white. The client's batches take the emissive rule (times
-// the eye's glow factor), so their smoke keeps its noon brightness on the screen against a night some four stops darker.
+// rain colour alone would show thirty thousand times brighter than at noon: white. The client's batches take the emissive
+// rule (times the eye's glow factor), so their smoke alone would keep its noon brightness on the screen against a night some
+// four stops darker.
 //
 // The light is the rain's own formula, worked by the rain's own function (`airParticleMath.ts`' `rainColourIn`), in the
 // scene's light units (`AIR_LIGHT`): the sky's light above, `L.ambient · L.ambientScale · AIR_LIGHT.ambient`, and the main
@@ -24,10 +24,10 @@
 //     shows it: the weather's at least `floor` over the eye's whole make-up, the alpha quads at least `floor` over the part of
 //     it their program keeps (at `glow` 1, none: at least `floor`).
 //
-// Off (`AIR_TUNE.seeThrough.lit` 0, the start) both answers are exactly one and the particles multiply by nothing: today's
-// picture to the bit. Quads inside a building's room or a hull's frame, a modulate batch, the client's batches that add (fire,
-// sparks, glows), its flat-colour batch and any effect whose shader is named as a glow (`SEE_THROUGH_GLOW`) keep today's (the
-// weather's quads take the light whatever their blend but modulate: its variant has no glow rule of its own).
+// With no lighting fields to read (a space zone, a sky with none) both answers are exactly one and the particles multiply by
+// nothing. Quads inside a building's room or a hull's frame, a modulate batch, the client's batches that add (fire, sparks,
+// glows), its flat-colour batch and any effect whose shader is named as a glow (`SEE_THROUGH_GLOW`) are drawn as painted (the
+// weather's quads take the light whatever their blend but modulate: its program has no glow rule of its own).
 //
 // Pure: no three, no DOM; the node test runs it. A frame allocates nothing (every number in kept records).
 import { LUMA_B as LB, LUMA_G as LG, LUMA_R as LR } from '../sky/air/airParams.ts';
@@ -47,8 +47,7 @@ export const SEE_THROUGH_REF_LUM = LR * SEE_THROUGH_REF[0] + LG * SEE_THROUGH_RE
 
 /** The frame's inputs, written by the world into the record's own fields (a number handed across a call is a number made). */
 export const SEE_THROUGH_IN = {
-  /** The owner's switch (`AIR_TUNE.seeThrough.lit`, 0 or 1) and floor (`AIR_TUNE.seeThrough.floor`, a share of the noon look). */
-  lit: 0.5,
+  /** The owner's floor (`AIR_TUNE.seeThrough.floor`, a share of the noon look). */
   floor: 0.5,
   /**
    * The sky's light above (unit luminance colour) and its scale, and the main light's, as the lighting fields hold them (plain
@@ -70,7 +69,7 @@ export const SEE_THROUGH_IN = {
 
 /** The frame's answers: the weather's and the alpha quads' factors (linear rgb), whether they act, and the eye's make-up. */
 export const SEE_THROUGH = {
-  /** Whether anything takes the light this frame (the switch on and lighting fields to read). */
+  /** Whether anything takes the light this frame (lighting fields to read). */
   on: false,
   weather: new Float64Array([1, 1, 1]),
   alpha: new Float64Array([1, 1, 1]),
@@ -97,15 +96,15 @@ const RAIN_IN: RainLight = {
 const RAIN_RGB: [number, number, number] = [0.5, 0.5, 0.5];
 
 /**
- * The frame's see-through light from `SEE_THROUGH_IN` into `SEE_THROUGH`. With the switch off, or nothing to read, both
- * answers are exactly one. Allocates nothing.
+ * The frame's see-through light from `SEE_THROUGH_IN` into `SEE_THROUGH`. With nothing to read both answers are exactly one.
+ * Allocates nothing.
  */
 export function seeThroughFrame(): void {
   const i = SEE_THROUGH_IN;
   const o = SEE_THROUGH;
   const w = o.weather;
   const a = o.alpha;
-  if (!(i.lit > 0.5) || i.none) {
+  if (i.none) {
     o.on = false;
     w[0] = w[1] = w[2] = 1;
     a[0] = a[1] = a[2] = 1;
@@ -162,7 +161,7 @@ const SHIPPED_NOT: readonly string[] = ['smok', 'dust', 'steam', 'mist', 'ash', 
 
 /**
  * The alpha effects meant to glow (the owner's yes of 17 December, question 12), by their shader's name: a quad whose
- * client shader (or picture) names one of `words` and none of `not` keeps today's glow rule. A glow word counts anywhere in
+ * client shader (or picture) names one of `words` and none of `not` keeps the glow rule. A glow word counts anywhere in
  * the name ("campfire" holds "fire"); a `not` word only at the start of one of the name's own words, its runs of letters ("ash"
  * is ash and ashes, never flash, splash or crash; "rain" is rain and raindrop, never terrain or drain). A guess from the names
  * alone (no pack is read here): `__debug.seeThrough()` lists the batches drawn with each one's name and choice, and

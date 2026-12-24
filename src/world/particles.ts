@@ -436,7 +436,7 @@ interface SwooshInstance {
   child: EffectHandle | null;
   /** Points `trail.points` wrote this frame, for the fill. */
   n: number;
-  /** Small fixes 1, item 1: whether its picture is named as a glow, and the lists' version that was read at (`glowKept`). */
+  /** Whether its picture is named as a glow, and the lists' version that was read at (`glowKept`). */
   seeGlow: boolean;
   seeGlowAt: number;
 }
@@ -517,21 +517,21 @@ function releaseParticle(p: Particle): void {
 }
 
 /**
- * Small fixes 1, item 1: what the see-through light (`seeThrough.ts`) does to a quad or a ribbon, one rule for `fill`, its
- * ribbons and the console: `SEE_WEATHER` the weather's answer, `SEE_ALPHA` the alpha one, and from `SEE_TODAY` on today's
- * colour, by why (`SEE_TAKES` names each). A batch that modulates, the flat-colour batch, the client's batches that add (the
- * glow rule), a quad or a ribbon in a building's room or a hull's frame, and a picture named as a glow keep today's; the
- * weather's take the light whatever their blend but modulate (their variant has no glow rule of its own).
+ * What the see-through light (`seeThrough.ts`) does to a quad or a ribbon, one rule for `fill`, its ribbons and the console:
+ * `SEE_WEATHER` the weather's answer, `SEE_ALPHA` the alpha one, and from `SEE_PAINTED` on the painted colour as it stands, by
+ * why (`SEE_TAKES` names each). A batch that modulates, the flat-colour batch, the client's batches that add (the glow rule), a
+ * quad or a ribbon in a building's room or a hull's frame, and a picture named as a glow are drawn as painted; the weather's
+ * take the light whatever their blend but modulate (their program has no glow rule of its own).
  */
 const SEE_WEATHER = 0;
 const SEE_ALPHA = 1;
-const SEE_TODAY = 2;
+const SEE_PAINTED = 2;
 const SEE_MODULATES = 2;
 const SEE_FLAT = 3;
 const SEE_ADDS = 4;
 const SEE_INDOORS = 5;
 const SEE_GLOW = 6;
-const SEE_TAKES = ['weather', 'alpha', 'today (modulates)', 'today (flat colour)', 'today (adds: the glow rule)', 'today (in a room or a hull)', 'today (named a glow)'] as const;
+const SEE_TAKES = ['weather', 'alpha', 'as painted (modulates)', 'as painted (flat colour)', 'as painted (adds: the glow rule)', 'as painted (in a room or a hull)', 'as painted (named a glow)'] as const;
 
 /** What keeps a picture's glow-name choice: an emitter, or a ribbon (`seeThroughGlows`, read again when the lists move). */
 interface SeeGlowKept {
@@ -664,8 +664,8 @@ class EmitterState {
   /** Part of a fountain's own water, whose quads are drawn at `FOUNTAIN_SPRAY_TUNE.alpha` of their alpha. */
   readonly spray: boolean;
   /**
-   * Small fixes 1, item 1: whether its quads keep today's glow under the see-through light (its shader or picture named as a
-   * glow, `seeThrough.ts`' `SEE_THROUGH_GLOW`), and the lists' version that choice was read at (-1: not yet read; `glowKept`).
+   * Whether its quads keep their glow under the see-through light (its shader or picture named as a glow, `seeThrough.ts`'
+   * `SEE_THROUGH_GLOW`), and the lists' version that choice was read at (-1: not yet read; `glowKept`).
    */
   seeGlow = false;
   seeGlowAt = -1;
@@ -1879,9 +1879,9 @@ export class ParticleEffects {
     const pos = b.positions;
     const col = b.colors;
     const uv = b.uvs;
-    // Small fixes 1, item 1: the see-through light (`seeThrough.ts`), on the main thread, so no program changes: each quad and
-    // ribbon by `seeTakeOf`, the weather's taking its `weather` answer and the client's alpha quads its `alpha` one (their program
-    // keeps the glow rule). Off, nothing here multiplies anything.
+    // The see-through light (`seeThrough.ts`), on the main thread, so no program has a hand in it: each quad and ribbon by
+    // `seeTakeOf`, the weather's taking its `weather` answer and the client's alpha quads its `alpha` one (their program keeps the
+    // glow rule). With no light to read (`on` false, a space zone) nothing here multiplies anything.
     const on = SEE_THROUGH.on;
     const weather = this.shader !== null;
     const kl = weather ? SEE_THROUGH.weather : SEE_THROUGH.alpha;
@@ -1896,7 +1896,7 @@ export class ParticleEffects {
       let alpha = wave(d.particle.alpha, t, p.r0);
       rampColor(d.particle.color, d.particle.color.sample === 1 ? p.r3 : t, tmpColor);
       // The painted colour lit, before its time-of-day share of the fog's colour (which is the scene's already).
-      if (on && seeTakeOf(weather, b.blend, e.solid, e.handle.contained || e.frame !== null, e, quad.texture) < SEE_TODAY) {
+      if (on && seeTakeOf(weather, b.blend, e.solid, e.handle.contained || e.frame !== null, e, quad.texture) < SEE_PAINTED) {
         tmpColor.r *= kl[0];
         tmpColor.g *= kl[1];
         tmpColor.b *= kl[2];
@@ -2011,8 +2011,8 @@ export class ParticleEffects {
       const size = tex.frameUVSize || 1;
       const c = def.color;
       const alpha = clamp01(c[3] ?? 1) * (s.handle.alphaScale ?? 1);
-      // Small fixes 1, item 1: a ribbon takes the see-through light by the quads' own rule (`seeTakeOf`).
-      const sl = on && seeTakeOf(weather, b.blend, false, s.handle.contained || s.handle.frame !== null, s, tex) < SEE_TODAY;
+      // A ribbon takes the see-through light by the quads' own rule (`seeTakeOf`).
+      const sl = on && seeTakeOf(weather, b.blend, false, s.handle.contained || s.handle.frame !== null, s, tex) < SEE_PAINTED;
       total += writeStrip(s.trail.drawn, s.n, camPos, def.width * SWOOSH_TUNE.width, sl ? (c[0] ?? 1) * kl[0] : (c[0] ?? 1), sl ? (c[1] ?? 1) * kl[1] : (c[1] ?? 1), sl ? (c[2] ?? 1) * kl[2] : (c[2] ?? 1), alpha, (frame % perColumn) * size, Math.floor(frame / perColumn) * size, size, pos, col, uv, total, left);
     }
     const g = b.mesh.geometry;
@@ -2035,9 +2035,8 @@ export class ParticleEffects {
   }
 
   /**
-   * Small fixes 1, item 1 (`__debug.seeThrough`): every playing emitter's quads and every drawn ribbon, and what the see-through
-   * light does to each, by `fill`'s own rule (`seeTakeOf`): `weather`, `alpha`, or today's and why. The console's: it makes its
-   * answer.
+   * `__debug.seeThrough`'s: every playing emitter's quads and every drawn ribbon, and what the see-through light does to each, by
+   * `fill`'s own rule (`seeTakeOf`): `weather`, `alpha`, or as painted and why. The console's: it makes its answer.
    */
   seeThroughBatches(): Record<string, unknown>[] {
     const out: Record<string, unknown>[] = [];

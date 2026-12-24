@@ -8,7 +8,7 @@
 // No three's WebGPU build here (only its core's vectors in the records): the world calls it on WebGPU under our sky.
 import type { FxSkyLight } from '../../core/fx/lensFlare.ts';
 import type { AirFrame } from '../air/airApi.ts';
-import { angularRadius, bodyDiscRadius, DISC_FILL, GLOW_FILL, MAX_FLARE_SOURCES } from '../../core/fx/flareMath.ts';
+import { angularRadius, DISC_FILL, GLOW_FILL, MAX_FLARE_SOURCES } from '../../core/fx/flareMath.ts';
 import { casterOf, secondOf } from '../stars.ts';
 import { FLARE_AIR } from './nightTune.ts';
 
@@ -116,27 +116,28 @@ function writeSlot(o: FxSkyLight, slot: number, f: AirFrame, d: AirFlareDiscs, b
   o.alpha = up && m > 1e-30 ? 1 : 0;
   // The light's luminance, the seen gate's numerator on every path.
   const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-  // The moon wave (M2): the night body's own disc and the way to its star, under an applied system (`litRadius`, `litWay`), whatever
-  // `FLARE_AIR.body` says of where the flare's disc and glow come from: the occlusion reads the clouds over its lit part and the seen
-  // gate reads its light after them. Nought on every other path (the suns, SWG's own moon), which reads as before.
-  const lw = o.litWay;
-  if (body === Body.Moon && f.nightSizeDeg > 0 && lw) {
-    o.litRadius = bodyDiscRadius(f.nightSizeDeg, f.nightDiscFill);
-    lw.x = f.nightLit.x;
-    lw.y = f.nightLit.y;
-    lw.z = f.nightLit.z;
-  } else o.litRadius = 0;
   // Each body's numbers on a path of its own: one choice of three records' fields feeding one store made a number a frame
   // (measured: 16 B, `nightAlloc.test.ts`), each store fed one field does not.
-  if (body === Body.Moon && FLARE_AIR.body > 0.5 && f.nightSizeDeg > 0) {
-    // Small fixes 1, item 2 (the cloud-light handoff's doc 08, step 1): the night slot from the brightest body itself, under
-    // an applied system. Its disc is the share of its square the system gives its disc (`nightDiscFill`, `skyMotion.ts`' item
+  if (body === Body.Moon && f.nightSizeDeg > 0) {
+    // Under an applied system the night slot is the brightest body itself (the cloud-light handoff's doc 08, step 1); a world with
+    // none has SWG's moon below. Its disc is the share of its square the system gives its disc (`nightDiscFill`, `skyMotion.ts`' item
     // `discFill`: a moon's or a giant's whole card, as the system's eclipses take it), never a sun sprite's share (`DISC_FILL`,
     // 0.2, which would read its surface some 25 times too bright). Its glow is the moon slot's, grown with its square against
     // SWG's moon's square (a glow sprite's size goes with its body's). Its light is its own part of the night's, so the seen gate
     // reads its own surface brightness; and a body whose disc is wider than `FLARE_AIR.maxDeg` across flares as a veil only.
+    // The disc is `bodyDiscRadius`' sum (`flareMath.ts`), worked here in place: in about one process in thirty the compiler leaves
+    // that call out of line, and then it makes its numbers anew every frame of the night (`nightAlloc.test.ts`).
     const square = Math.tan((f.nightSizeDeg * Math.PI) / 360);
-    const disc = bodyDiscRadius(f.nightSizeDeg, f.nightDiscFill);
+    const disc = Math.atan(square * f.nightDiscFill);
+    // The same disc and the way to its star for the occlusion, which reads the clouds over its lit part, and for the seen gate,
+    // which reads its light after them. Nought on every other path below (the suns, SWG's own moon).
+    const lw = o.litWay;
+    if (lw) {
+      o.litRadius = disc;
+      lw.x = f.nightLit.x;
+      lw.y = f.nightLit.y;
+      lw.z = f.nightLit.z;
+    } else o.litRadius = 0;
     o.discRadius = disc;
     o.glowRadius = (d.moonGlow * square * DISC_FILL) / Math.tan(d.moonRadius);
     o.weight = FLARE_AIR.moonWeight;
@@ -160,6 +161,7 @@ function writeSlot(o: FxSkyLight, slot: number, f: AirFrame, d: AirFlareDiscs, b
     o.glowRadius = d.sunGlow;
     o.weight = 1;
   }
+  o.litRadius = 0;
   o.veil = 0;
   o.star = false;
   o.skyDistance = AIR_FLARE_IN.skyDistance;

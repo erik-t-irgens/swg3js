@@ -5958,27 +5958,24 @@ export class World {
     const up = space ? 1 : this.day.sunDir.y > 0.02 ? this.day.daylight : 0;
     k.sunColour.value.copy(this.sun.color).multiplyScalar(up > 0 ? up : 0);
     const L = this.swgSky?.lighting;
-    if (L) k.ambient.value.copy(L.ambient);
-    // Small fixes 1, item 1: with the see-through light on, the sky's light and the sun's at their own scales, as the rain's
-    // colour takes them (`rainColourIn`): the ambient is a colour of luminance one and the sun's colour the main light's
-    // colour, each without its strength, so the dust came back at noon's light all night. Off, today's above.
-    if (L && AIR_TUNE.seeThrough.lit > 0.5) {
-      k.ambient.value.multiplyScalar(L.ambientScale);
+    // The ambient is a colour of luminance one and the sun's colour the main light's colour, neither with its strength: each
+    // takes its own scale here, as the rain's colour does (`rainColourIn`), so the dust darkens with the night. With no sky to
+    // read, the light the record is made with (`newKickLight`), never the last world's night.
+    if (L) {
+      k.ambient.value.copy(L.ambient).multiplyScalar(L.ambientScale);
       k.sunColour.value.multiplyScalar(L.mainScale);
-    }
+    } else k.ambient.value.setRGB(0.3, 0.3, 0.3);
   }
 
   /**
-   * Small fixes 1, item 1 (`src/world/seeThrough.ts`): the see-through light's inputs from the lighting fields just turned
-   * into lights, written into the kept record's own fields, and the frame's answer the particles read as they build their
-   * quads (a frame late for the world's own effects, which are built before the sky: the light moves slowly). `L` null (no
-   * lighting fields, a space zone) answers one. Allocates nothing.
+   * The see-through light's inputs (`src/world/seeThrough.ts`) from the lighting fields just turned into lights, written into
+   * the kept record's own fields, and the frame's answer the particles read as they build their quads (a frame late for the
+   * world's own effects, which are built before the sky: the light moves slowly). `L` null (no lighting fields, a space zone)
+   * answers one. Allocates nothing.
    */
   private writeSeeThrough(L: SkyLighting | null): void {
     const i = SEE_THROUGH_IN;
-    const T = AIR_TUNE.seeThrough;
-    i.lit = T.lit;
-    i.floor = T.floor;
+    i.floor = AIR_TUNE.seeThrough.floor;
     i.none = L === null || !!this.planet?.space;
     if (L !== null) {
       i.ambient[0] = L.ambient.r;
@@ -5997,8 +5994,8 @@ export class World {
   }
 
   /**
-   * Small fixes 1, item 1 (`__debug.seeThrough`): every particle set's playing emitters (the world's, the weather's, the ships'
-   * and the weapons') and what the see-through light does to each. The console's.
+   * `__debug.seeThrough`'s: every particle set's playing emitters (the world's, the weather's, the ships' and the weapons') and
+   * what the see-through light does to each. The console's.
    */
   seeThroughBatches(): Record<string, unknown>[] {
     const out: Record<string, unknown>[] = [];
@@ -6132,7 +6129,7 @@ export class World {
       }
       updateCardLight(L.card, this.day.lightDir, r);
     } else updateCardLight(L.card, this.day.lightDir, 0);
-    // Small fixes 1, item 1: the see-through light from these same fields.
+    // The see-through light from these same fields.
     this.writeSeeThrough(L);
   }
 
@@ -12717,7 +12714,7 @@ export class World {
       this.refreshEnvironment(dt);
     } else {
       this.applyLighting();
-      // Small fixes 1, item 1: no lighting fields (the procedural dome): the see-through light answers one.
+      // No lighting fields (the procedural dome): the see-through light answers one.
       this.writeSeeThrough(null);
     }
     perf.end(SEC.sky);

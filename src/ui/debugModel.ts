@@ -80,8 +80,8 @@ export const DEBUG_GROUPS: readonly { title: string; helpers: readonly string[] 
   { title: 'Volumetrics', helpers: ['volumetrics', 'air', 'wind'] },
   { title: 'Water and weather', helpers: ['water', 'waterFx', 'waterSurface', 'sea', 'afloat', 'lava', 'ripples', 'fountains', 'weather'] },
   // The sky and light fix round (the owner could not find the sky's helpers under "Other"): the air and its dials, the eye, the
-  // night sky, the moons and planets, the reflections of the sky, the colour grade and the lens flare, under one heading.
-  // (small fixes 1: the particles' see-through light and the textures' brightness measured beside the eye)
+  // night sky, the moons and planets, the reflections of the sky, the colour grade and the lens flare, under one heading,
+  // with the particles' see-through light and the textures' brightness.
   { title: 'Sky and light', helpers: ['sky', 'exposure', 'stars', 'skyBodies', 'deathStar', 'reflections', 'grade', 'flare', 'flareTune', 'seeThrough', 'albedo'] },
   { title: 'Frame cost', helpers: ['perf', 'bench', 'cull', 'skeletons', 'farTiles', 'horizon', 'landmarks', 'placed', 'passes', 'passLog', 'drawCalls', 'shaders', 'loading', 'links', 'skinnedLoad', 'gpu', 'shadowPass', 'personKeys', 'files', 'physics', 'props'] },
   { title: 'Sound', helpers: ['audio', 'sound', 'soundGain', 'ambience', 'audioSelfTest', 'footsteps', 'gunSounds', 'vehicleSounds', 'sabers', 'surface', 'band'] },

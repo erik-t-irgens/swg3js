@@ -349,7 +349,7 @@ import { vehiclePlumes } from './vehicles/enginePlumes';
 import { Notice } from './ui/notice';
 import { MESSAGES, MessageLine, plain, tuneMessages } from './ui/messages';
 import { COL, colourOf } from './core/palette';
-// Small fixes 1, items 1 and 5: the see-through light's console, and the textures' brightness measured.
+// The see-through light's console, and the textures' brightness measured.
 import { SEE_THROUGH, SEE_THROUGH_GLOW, tuneSeeThroughGlow } from './world/seeThrough.ts';
 import { ALBEDO_BANDS, albedoBand, albedoKindOf, albedoOf, albedoVerdict, baseColourInto, meanLinearInto } from './world/albedoMath.ts';
 import { applyTheme, themeById, THEMES } from './core/themes.ts';
@@ -8213,10 +8213,10 @@ class App {
         return { under: centre, view: { across, down, counts: Object.fromEntries(ALBEDO_BANDS.map((b, k) => [b.words, counts[k]])), notMeasured: unread, sky: misses }, note: 'albedo({ view: false }) takes it away' };
       },
       /**
-       * Small fixes 1, item 1 (`src/world/seeThrough.ts`): the see-through light this frame (the weather's and the alpha quads'
-       * factors, the light's share of the reference noon's, the eye's make-up), its dials, the glow names, and every playing
-       * emitter and ribbon of the world's, the weather's, the ships', the weapons' and the shuttles' sets with what the light
-       * does to each. `seeThrough({ glow: [...], not: [...] })` replaces a list of names, `'shipped'` puts one back.
+       * The see-through light this frame (`src/world/seeThrough.ts`: the weather's and the alpha quads' factors, the light's
+       * share of the reference noon's, the eye's make-up), its dial (`floor`), the glow names, and every playing emitter and
+       * ribbon of the world's, the weather's, the ships', the weapons' and the shuttles' sets with what the light does to each.
+       * `seeThrough({ glow: [...], not: [...] })` replaces a list of names, `'shipped'` puts one back.
        */
       seeThrough: (opts: { glow?: string[] | 'shipped'; not?: string[] | 'shipped' } = {}) => {
         const said = tuneSeeThroughGlow(opts);

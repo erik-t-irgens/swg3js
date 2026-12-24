@@ -376,12 +376,11 @@ const AIR_GROUPS: DialGroup[] = [
     ],
   },
   {
-    // Small fixes 1, item 1 (`src/world/seeThrough.ts`).
+    // `src/world/seeThrough.ts`.
     title: 'The weather and smoke by the scene\'s light',
-    note: "The weather's rain, snow and sandstorms and the client's smoke, dust and steam lit by the sky's light and the main light, one with a clear Tatooine noon, so at night they are dim rather than white. Fire, sparks, glows, a room's effects and the effects named as glows keep their light. Off is today's picture.",
+    note: "The weather's rain, snow and sandstorms and the client's smoke, dust and steam are lit by the sky's light and the main light, one with a clear Tatooine noon, so at night they are dim rather than white. Fire, sparks, glows, a room's effects and the effects named as glows keep their light.",
     dials: [
-      dial('seeThrough', 'lit', 'Lit by the scene', 0, 1, 1, '', '0 today (the weather unlit, taking the eye; smoke at its noon brightness all night); 1 lit by the scene\'s light, as a clear noon shows them, with the kick-up dust\'s light in the same scale.'),
-      dial('seeThrough', 'floor', 'Kept at night', 0, 0.05, 0.001, '× noon', 'The share of the noon look a particle keeps however dark it is, as the eye shows it (0: none, the light alone). Only with the first dial on.'),
+      dial('seeThrough', 'floor', 'Kept at night', 0, 0.05, 0.001, '× noon', 'The share of the noon look rain, snow, dust and smoke keep however dark it is, as the eye shows it (0: none, the light alone).'),
     ],
   },
   {

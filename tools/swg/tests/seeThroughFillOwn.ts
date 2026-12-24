@@ -1,9 +1,9 @@
-// The particles' own fill with the see-through light (small fixes 1, item 1: `src/world/particles.ts`' `fill` and `seeTakeOf`,
+// The particles' own fill with the see-through light (`src/world/particles.ts`' `fill` and `seeTakeOf`,
 // `src/world/seeThrough.ts`), run under node: effects of our own making played by the game's own `ParticleEffects`, once with
-// the light off and once with it on (its two answers set to powers of two, so a lit colour is the unlit one times them to the
-// bit), each batch's quad colours compared; then the bytes every batch's fill makes with the light on against off, after a
-// warm-up of both, in windows taken in turn, the cleanest of six each kept. Not a test itself: `seeThroughAlloc.test.ts` runs
-// it in fresh processes (`node --expose-gc --allow-natives-syntax`) and holds its answer.
+// no light to read, as in a space zone, and once with one (its two answers set to powers of two, so a lit colour is the unlit
+// one times them to the bit), each batch's quad colours compared; then the bytes every batch's fill makes with a light against
+// none, after a warm-up of both, in windows taken in turn, the cleanest of six each kept. Not a test itself:
+// `seeThroughAlloc.test.ts` runs it in fresh processes (`node --expose-gc --allow-natives-syntax`) and holds its answer.
 //
 // The particles' module carries parameter properties node's own type stripping refuses, so it is loaded through the
 // repository's own TypeScript (`airLoader.mjs`, as `effectSize.test.ts` loads it).
@@ -112,11 +112,11 @@ const effect = (file: string, blend: string, shader: string) => ({
  */
 const CASES = [
   { id: 'smoke', set: 'world', blend: 'alpha', shader: 'shader/pt_smoke_puff.sht', place: 'out', takes: 'alpha' },
-  { id: 'room', set: 'world', blend: 'alpha', shader: 'shader/pt_smoke_puff.sht', place: 'room', takes: 'today' },
-  { id: 'hull', set: 'world', blend: 'alpha', shader: 'shader/pt_smoke_puff.sht', place: 'hull', takes: 'today' },
-  { id: 'glow', set: 'world', blend: 'alpha', shader: 'shader/pt_glow_flash.sht', place: 'out', takes: 'today' },
-  { id: 'spark', set: 'world', blend: 'add', shader: 'shader/pt_spark.sht', place: 'out', takes: 'today' },
-  { id: 'mod', set: 'world', blend: 'modulate', shader: 'shader/pt_decal.sht', place: 'out', takes: 'today' },
+  { id: 'room', set: 'world', blend: 'alpha', shader: 'shader/pt_smoke_puff.sht', place: 'room', takes: 'painted' },
+  { id: 'hull', set: 'world', blend: 'alpha', shader: 'shader/pt_smoke_puff.sht', place: 'hull', takes: 'painted' },
+  { id: 'glow', set: 'world', blend: 'alpha', shader: 'shader/pt_glow_flash.sht', place: 'out', takes: 'painted' },
+  { id: 'spark', set: 'world', blend: 'add', shader: 'shader/pt_spark.sht', place: 'out', takes: 'painted' },
+  { id: 'mod', set: 'world', blend: 'modulate', shader: 'shader/pt_decal.sht', place: 'out', takes: 'painted' },
   { id: 'rain', set: 'weather', blend: 'alpha', shader: 'shader/pt_rain.sht', place: 'out', takes: 'weather' },
   { id: 'rainAdd', set: 'weather', blend: 'add', shader: 'shader/pt_rain_glint.sht', place: 'out', takes: 'weather' },
 ] as const;
@@ -217,7 +217,7 @@ const young = (): number => v8.getHeapSpaceStatistics().find((x) => x.space_name
 const tick = () => new Promise((r) => setImmediate(r));
 // The batches that add: their fill sorts nothing (an alpha batch's `q.sort` copies its queue into a work array every call, the
 // light on or off). The weather's takes the light by the very rule and the very multiplies the alpha batches take it by; the
-// world's keeps today's. The fill makes bytes of its own under node with the light off too (some hundreds a quad: numbers its
+// world's is drawn as painted. The fill makes bytes of its own under node with the light off too (some hundreds a quad: numbers its
 // per-quad helpers hand back), so the light's path is held to the same fill with the light off, in the same process.
 const fills: { fx: Any; b: Any }[] = [];
 for (const fx of [onSets.world, onSets.weather]) for (const b of (fx.batches as Map<string, Any>).values()) if (b.queue.length && b.blend === 'add') fills.push({ fx, b });

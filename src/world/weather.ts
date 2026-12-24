@@ -444,7 +444,7 @@ export class Weather {
   private hasWeatherData = false;
   private fxEffects: ParticleEffects | null = null;
 
-  /** Small fixes 1, item 1 (`__debug.seeThrough`): the weather's playing emitters and what the see-through light does to them. */
+  /** `__debug.seeThrough`'s: the weather's playing emitters and what the see-through light does to them. */
   seeThroughBatches(): Record<string, unknown>[] {
     return this.fxEffects ? this.fxEffects.seeThroughBatches() : [];
   }
