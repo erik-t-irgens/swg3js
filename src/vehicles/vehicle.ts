@@ -4,7 +4,7 @@
 // animal mounts) turn in place and stay on their feet, flyers (landspeeders as flying cars, gunships
 // and airspeeders as aircraft) climb and sink on Space and Ctrl and hold their height over the ground.
 import * as THREE from 'three';
-import { cleanTrimesh, Group, groups, HULL_SOLVER, RAPIER, TRIMESH_FLAGS, type Physics } from '../core/physics.ts';
+import { cleanTrimesh, FIXED_DT, Group, groups, HULL_SOLVER, RAPIER, TRIMESH_FLAGS, type Physics } from '../core/physics.ts';
 import { WING_RULE, WingSet, easeWing, wingTopFactor, wingWant } from './wings.ts';
 import { hardpointName, ownHardpoint, partOf, underPivot } from './shipAssembly.ts';
 import { partnerLoss } from '../space/shipDamage.ts';
@@ -14,7 +14,7 @@ import { letGoDrawn } from '../world/letGo.ts';
 import { RACE_TUNE } from './raceTune.ts';
 import { SHIP_CEILING } from './shipCeiling.ts';
 import { HULL_RULE } from './hullRule.ts';
-import { solidParts, type SolidPart } from './hullShapes.ts';
+import { shellOf, solidParts, type SolidPart } from './hullShapes.ts';
 
 /**
  * A vehicle's hull meets everything but the ground: the springs hold it off the terrain from
@@ -40,12 +40,28 @@ const SKIN_IS = Group.terrain | Group.exterior | Group.interior | Group.skin;
 const SKIN_OUTSIDE = groups(SKIN_IS, (Group.all & ~SKIN_IS) | Group.prop);
 const SKIN_INSIDE = groups(SKIN_IS, Group.all & ~SKIN_IS);
 /**
- * The outline: walls and other outlines; in a room the room's own. Standing still it is what a wall is to the outline of a hull
- * on the move, from both sides of a building's shell, and it meets nothing else: no wall, and no other hull that stands still.
+ * The outline: walls, other outlines and the shells of very big hulls; in a room the room's own walls. Standing still it is what
+ * a wall is to the outline of a hull on the move, from both sides of a building's walls, and it meets nothing else but a shell
+ * on the move: no wall, and no other hull that stands still.
  */
-const SOLID_OUTSIDE = groups(Group.solid, Group.exterior | Group.interior | Group.solid);
-const SOLID_INSIDE = groups(Group.solid, Group.interior | Group.solid);
-const SOLID_STILL = groups(Group.exterior | Group.interior, Group.solid);
+const SOLID_OUTSIDE = groups(Group.solid, Group.exterior | Group.interior | Group.solid | Group.shell);
+const SOLID_INSIDE = groups(Group.solid, Group.interior | Group.solid | Group.shell);
+const SOLID_STILL = groups(Group.exterior | Group.interior | Group.stood, Group.solid | Group.shell);
+/**
+ * A hull so big that smaller ships fly in its hollows has a shell besides (`shellOf`, hullShapes.ts): what a smaller ship's
+ * outline meets, on the move or standing, and nothing else does. Its plain parts, which fill some of those hollows, then have
+ * groups of their own, so they meet the same walls and the parts of another such hull, and nothing smaller.
+ */
+const SHELL_MOVING = groups(Group.shell, Group.solid | Group.stood);
+const SHELL_STILL = groups(Group.shell, Group.solid);
+const BULK_OUTSIDE = groups(Group.bulk, Group.exterior | Group.interior | Group.bulk);
+const BULK_INSIDE = groups(Group.bulk, Group.interior | Group.bulk);
+const BULK_STILL = groups(Group.exterior | Group.interior, Group.bulk);
+/**
+ * A shell is met from outside alone, and smoothly over the edges between its triangles, so a ship with its nose through is not
+ * held by the faces round its nose. One that is wholly inside is not always let out again, a long ship least of all.
+ */
+const SHELL_FLAGS = RAPIER.TriMeshFlags.ORIENTED | RAPIER.TriMeshFlags.FIX_INTERNAL_EDGES;
 /** What a floor ray may find: everything outside, and neither the terrain nor a building's shell inside. */
 const FLOOR_OUTSIDE = groups(Group.all, Group.all);
 const FLOOR_INSIDE = groups(Group.all, Group.all & ~(Group.terrain | Group.exterior));
@@ -406,6 +422,40 @@ const WEDGED_SLOW = 2;
 const bodyAt = { x: 0.5, y: 0.5, z: 0.5 };
 const bodyTurn = { x: 0.5, y: 0.5, z: 0.5, w: 0.5 };
 const bodyGo = { x: 0.5, y: 0.5, z: 0.5 };
+/** The hulls with a shell round them, which a ship on the move looks ahead for (`keepOffShells`), and what the engine answers it in. */
+const SHELLED: Vehicle[] = [];
+const shellGo = { x: 0.5, y: 0.5, z: 0.5 };
+const shellTurn = new THREE.Quaternion();
+const shellWay = new THREE.Vector3();
+const shellMid = new THREE.Vector3();
+const shellGone = new THREE.Vector3();
+const shellAsk = new THREE.Vector3();
+const shellPose = new THREE.Quaternion();
+const shellHit = new RAPIER.ColliderShapeCastHit(null as unknown as RAPIER.Collider, 0.5, { x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 });
+const shellRay = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 1 });
+const shellSaw = new RAPIER.RayIntersection(0.5, { x: 0, y: 0, z: 0 }, RAPIER.FeatureType.Unknown, 0);
+/**
+ * Whether a place is inside a shell: the first face met along `way` and the first one met the other way are both met from
+ * behind, which the engine tells by a face's number past the last of them. Two ways, for a shell has small folds, where one
+ * may be told wrong; `containsPoint` asks the nearest corner, and is wrong of about one place in a hundred beside the surface.
+ * (`way` is turned about.)
+ */
+function insideShell(shell: RAPIER.Collider, at: THREE.Vector3, way: THREE.Vector3, faces: number): boolean {
+  shellRay.origin = at;
+  shellRay.dir = way;
+  for (let ways = 0; ways < 2; ways++) {
+    const saw = shell.castRayAndGetNormal(shellRay, 1e5, true, shellSaw);
+    if (!saw || !(saw.featureId! >= faces)) return false;
+    way.negate();
+  }
+  return true;
+}
+/** A ship that goes less than this in a step (m) is stopped by its contacts alone, and one that would go into a shell is let go this much further than touching it (m), so that they have it. */
+const SHELL_AHEAD = 0.5;
+const SHELL_INTO = 0.05;
+/** How many times over what is left of its speed is asked about, and how much of it (m/s) is no matter. */
+const SHELL_TRIES = 10;
+const SHELL_SLACK = 0.1;
 
 /**
  * The vehicle a collider belongs to, or null: how the grapple's dart and mark tell a hull it struck from anything else
@@ -816,8 +866,10 @@ export class Vehicle {
 
   /** The outline's groups as the hull stands: ghosted, still, in a room or out. */
   private putOutline(): void {
-    const g = this.ghost ? 0 : this.still ? SOLID_STILL : this.inRoom ? SOLID_INSIDE : SOLID_OUTSIDE;
+    const big = this.shell !== null;
+    const g = this.ghost ? 0 : this.still ? (big ? BULK_STILL : SOLID_STILL) : this.inRoom ? (big ? BULK_INSIDE : SOLID_INSIDE) : big ? BULK_OUTSIDE : SOLID_OUTSIDE;
     for (let i = 0; i < this.solids.length; i++) this.solids[i].setCollisionGroups(g);
+    this.shell?.setCollisionGroups(this.ghost ? 0 : this.still ? SHELL_STILL : SHELL_MOVING);
   }
 
   /** Both shapes' groups as the hull stands. The old way's one shape is not touched here: `setInRoom` and `setGhost` write it. */
@@ -1112,6 +1164,12 @@ export class Vehicle {
    */
   private readonly skins: RAPIER.Collider[] = [];
   private readonly solids: RAPIER.Collider[] = [];
+  /** What smaller ships meet on a hull they can fly in the hollows of, in place of its outline; null for every other hull. */
+  private shell: RAPIER.Collider | null = null;
+  /** How many triangles the engine kept of it. */
+  private shellFaces = 0;
+  /** The hull whose shell took speed off this one ahead of the last step (`keepOffShells`): there may be no contact to say whom it met. */
+  private shellMet: Vehicle | null = null;
   /** Standing where it was left, with no walls round it: its outline meets the outlines of hulls on the move and nothing else (`stepStill`, `takeHold`). */
   private still = false;
   /** How long it has kept its place (s; standing still, how long since it was last put back over it), and the place and turn it is measured from. */
@@ -1128,11 +1186,12 @@ export class Vehicle {
     return this.still;
   }
   /** What the hull meets the world with, for the console and the tests: how many shapes of each kind, and what they are doing. */
-  shapeReport(): { way: 'old' | 'new'; full: number; outline: number; walls: 'none, it stands still' | 'none, it was wedged among them' | 'none, it is in a jump' | 'met'; shoved: boolean } {
+  shapeReport(): { way: 'old' | 'new'; full: number; outline: number; shell: boolean; walls: 'none, it stands still' | 'none, it was wedged among them' | 'none, it is in a jump' | 'met'; shoved: boolean } {
     return {
       way: this.solids.length ? 'new' : 'old',
       full: this.solids.length ? this.skins.length : this.ownHull.length,
       outline: this.solids.length,
+      shell: this.shell !== null,
       walls: this.ghost ? 'none, it is in a jump' : this.wedged ? 'none, it was wedged among them' : this.still ? 'none, it stands still' : 'met',
       shoved: this.loose,
     };
@@ -1220,6 +1279,7 @@ export class Vehicle {
     if (two) {
       for (let i = 0; i < this.body.numColliders(); i++) this.skins.push(this.body.collider(i));
       this.outlineColliders(outline, physics, mass);
+      this.shellCollider(model, physics);
     }
     // A vehicle raced as a pod or a bike: its race box beside the hull, built now and disabled until the race drive holds
     // the hull, so the hull is today's at every other moment and nothing is added to the body or taken off it at a
@@ -1252,6 +1312,10 @@ export class Vehicle {
     for (const h of this.colliderHandles) HULLS.set(h, this);
     // The outline's too: two ships that meet, meet by their outlines (`shipTouched`).
     for (const c of this.solids) HULLS.set(c.handle, this);
+    if (this.shell) {
+      HULLS.set(this.shell.handle, this);
+      SHELLED.push(this);
+    }
     this.pos.set(x, y, z);
     // Where the hull will rest on the ground: the game's own point under it (its own, never a part's),
     // read in the hull's frame once, since nothing on the hull moves it afterwards.
@@ -1762,9 +1826,9 @@ export class Vehicle {
   }
 
   /**
-   * The ship whose hull this one's touched in the last step (a contact with points between their colliders), or
-   * null: a station, an asteroid or anything else is not a ship, and a ghosted or disposed hull is left out. Asked
-   * only on a hit, so the closures it makes are not per frame.
+   * The ship whose hull this one's touched in the last step (a contact with points between their colliders, or a shell that
+   * stopped it just short of one), or null: a station, an asteroid or anything else is not a ship, and a ghosted or disposed
+   * hull is left out. Asked only on a hit, so the closures it makes are not per frame.
    */
   private shipTouched(world: RAPIER.World): Vehicle | null {
     const body = this.body;
@@ -1782,7 +1846,8 @@ export class Vehicle {
         if (touching) found = v;
       });
     }
-    return found;
+    const stoppedBy = this.shellMet;
+    return found ?? (stoppedBy && stoppedBy.spec.ship && !stoppedBy.ghost && !stoppedBy.disposed ? stoppedBy : null);
   }
 
   /**
@@ -2183,6 +2248,104 @@ export class Vehicle {
     at.set(mass.centre.x, mass.centre.y, mass.centre.z);
     turn.identity();
     add(this.boxDesc());
+  }
+
+  /** The shell of a hull that has one, laid on the body in the body's own frame. It weighs nothing: the outline has the weight. */
+  private shellCollider(model: THREE.Object3D, physics: Physics): void {
+    const shell = shellOf(model);
+    if (!shell) return;
+    const m = new THREE.Matrix4().copy(this.group.matrixWorld).invert().multiply(model.matrixWorld);
+    const at = new THREE.Vector3();
+    for (let i = 0; i < shell.points.length; i += 3) at.fromArray(shell.points, i).applyMatrix4(m).toArray(shell.points, i);
+    const desc = RAPIER.ColliderDesc.trimesh(shell.points, shell.tris, SHELL_FLAGS).setDensity(0).setFriction(0.4).setRestitution(0.1);
+    this.shell = physics.world.createCollider(desc, this.body);
+    this.shellFaces = this.shell.indices()!.length / 3;
+    physics.markOutline(this.shell, true);
+    this.putOutline();
+  }
+
+  /**
+   * Fast, a ship goes metres in one step, and a shell is a surface: what is through it by the next step may be too deep to be
+   * pushed back. So each part of the ship's outline is carried ahead by what the engine is about to move it, and where it
+   * would meet a shell, the speed straight into the shell is cut to what is left to it. The speed along the shell stays, so a
+   * ship slides on along a hull it grazes; the hit test reads what was cut as it reads any other loss, off `commanded`.
+   */
+  private keepOffShells(dt: number, physics: Physics): void {
+    const time = physics.stepsAhead(dt) * FIXED_DT;
+    // (A frame with no step in it moves nothing, and what the last step met stands.)
+    if (time <= 0) return;
+    this.shellMet = null;
+    if (!SHELLED.length || this.shell || this.ghost) return;
+    const go = this.body.linvel(bodyGo);
+    for (let i = 0; i < SHELLED.length; i++) {
+      const big = SHELLED[i];
+      const shell = big.shell!;
+      // (A hull of another world of shapes, a room's, is none of this one's.)
+      if (big.ghost || physics.world.getCollider(shell.handle) !== shell) continue;
+      const their = big.body.linvel(shellGo);
+      const rx = go.x - their.x;
+      const ry = go.y - their.y;
+      const rz = go.z - their.z;
+      const far = Math.sqrt(rx * rx + ry * ry + rz * rz) * time;
+      if (far < SHELL_AHEAD) continue;
+      // From the big one's middle to its farthest corner, and from this one's underside to its own.
+      big.body.rotation(shellTurn);
+      const reach = 1.5 * (this.radius + big.radius) + 2 * this.halfHeight + big.halfHeight + far;
+      if (shellWay.copy(big.centre).applyQuaternion(shellTurn).add(big.pos).distanceToSquared(this.pos) > reach * reach) continue;
+      // The engine moves a body's shapes after it at the next step: one put somewhere else since the last would ask from its old place.
+      physics.world.propagateModifiedBodyPositionsToColliders();
+      // A part is told of the first face it meets and of nothing past it, and what is left of its speed after a cut may meet the
+      // next one as fast. So it is asked with a speed of its own, which gives up at every face all that goes into it and leaves
+      // that face by a hair (the engine passes over a touch that is being left), until nothing is met; the ship's own speed
+      // gives up at each no more than keeps it from going through, and that is asked about last, for it is another way again.
+      const ask = shellAsk.set(go.x, go.y, go.z);
+      let own = false;
+      let met = false;
+      let seen = false;
+      asked: for (let tries = SHELL_TRIES; tries > 0; tries--) {
+        met = false;
+        const way = own ? go : ask;
+        for (let k = 0; k < this.solids.length; k++) {
+          if (!shell.castCollider(their, this.solids[k], way, 0, time, false, shellHit)) continue;
+          const n = shellWay.copy(shellHit.normal1 as THREE.Vector3).applyQuaternion(shellTurn);
+          const into = (their.x - way.x) * n.x + (their.y - way.y) * n.y + (their.z - way.z) * n.z;
+          if (!(into > 0)) continue;
+          // The cast tells no side of a face from the other, and from inside every face stands in the way out: a ship that got
+          // in is let out.
+          if (!seen) {
+            this.body.rotation(shellPose);
+            if (insideShell(shell, shellMid.copy(this.centre).applyQuaternion(shellPose).add(this.pos), shellGone.set(rx, ry, rz).normalize(), big.shellFaces)) break asked;
+          }
+          seen = true;
+          const soon = shellHit.time_of_impact;
+          const most = soon > 1e-6 ? (into * soon + SHELL_INTO) / time : -SHELL_SLACK;
+          const off = (their.x - go.x) * n.x + (their.y - go.y) * n.y + (their.z - go.z) * n.z - most;
+          if (off > SHELL_SLACK) {
+            this.shellMet = big;
+            go.x += n.x * off;
+            go.y += n.y * off;
+            go.z += n.z * off;
+          }
+          met ||= !own || off > SHELL_SLACK;
+          if (!own) ask.addScaledVector(n, into + SHELL_SLACK);
+        }
+        if (met) continue;
+        if (own || !seen) break;
+        own = true;
+      }
+      if (!met) continue;
+      // A corner with no way on: no further than its contacts can stop by themselves.
+      const dx = go.x - their.x;
+      const dy = go.y - their.y;
+      const dz = go.z - their.z;
+      const left = SHELL_AHEAD / (Math.sqrt(dx * dx + dy * dy + dz * dz) * time);
+      if (left >= 1) continue;
+      go.x = their.x + dx * left;
+      go.y = their.y + dy * left;
+      go.z = their.z + dz * left;
+      this.shellMet = big;
+    }
+    if (this.shellMet) this.body.setLinvel(go, true);
   }
 
   /** One box the size of the hull, for a hull with no shape of its own to give. */
@@ -3019,6 +3182,7 @@ export class Vehicle {
       this.commandedValid = true;
     }
     body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+    this.keepOffShells(dt, physics);
     this.groundedPoints = 0;
     this.onWater = false;
     this.meter = Math.min(1, this.meter + dt * 0.2);
@@ -3039,6 +3203,13 @@ export class Vehicle {
     for (const c of this.solids) {
       if (HULLS.get(c.handle) === this) HULLS.delete(c.handle);
       physics.markOutline(c, false);
+    }
+    if (this.shell) {
+      if (HULLS.get(this.shell.handle) === this) HULLS.delete(this.shell.handle);
+      physics.markOutline(this.shell, false);
+      const at = SHELLED.indexOf(this);
+      if (at >= 0) SHELLED.splice(at, 1);
+      this.shell = null;
     }
     const stood = STILL_HULLS.indexOf(this);
     if (stood >= 0) STILL_HULLS.splice(stood, 1);

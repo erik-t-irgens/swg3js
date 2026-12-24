@@ -5,9 +5,14 @@
 /** The converter's file, at the root of the converted content (it spans the ships', the gallery's and the travel packs). */
 export const HULL_SHAPES_FILE = 'hull-shapes.json';
 /** Bumped when the parts are made another way, so `status` asks for the file again. */
-export const HULL_SHAPES_FORMAT = 2;
+export const HULL_SHAPES_FORMAT = 3;
 /** The most corners one part has: what a contact costs grows with them. */
 export const PART_CORNERS = 40;
+/**
+ * A piece of a gun, or of what hangs on one, thinner than this share of the whole vehicle's longest side gets no part: a barrel
+ * with its mount is under a fifteenth, and the one turret that stands for its vehicle a quarter.
+ */
+export const GUN_THIN = 0.1;
 
 /** A convex wrap: its corners, its triangles (corner numbers, three each) and each triangle's plane (its way out, and how far along it). */
 export interface Wrap {
@@ -192,6 +197,38 @@ export function wrapOf(p: ArrayLike<number>, eps: number, most = PART_CORNERS): 
     planes.push(f.x, f.y, f.z, f.d);
   }
   return { corners: Float64Array.from(corners), tris, planes: Float64Array.from(planes) };
+}
+
+/** A very big hull's shell as the file keeps it: each corner in steps of `step` metres, and three corner numbers a triangle, whole numbers of two bytes each written as text. */
+export interface PackedShell {
+  step: number;
+  points: string;
+  tris: string;
+}
+/** A shell: the closed surface smaller ships meet on a very big hull, corners x, y, z in the hull file's own frame, each triangle's outside the way its corners turn leftward. */
+export interface Shell {
+  points: Float32Array;
+  tris: Uint32Array;
+}
+
+/** A shell written down. The steps are as fine as two bytes reach: four centimetres on a hull of half a mile. */
+export function packShell({ points, tris }: { points: ArrayLike<number>; tris: ArrayLike<number> }): PackedShell {
+  if (points.length / 3 > 65536) throw new Error(`a shell of ${points.length / 3} corners is more than two bytes can number`);
+  let most = 0;
+  for (let i = 0; i < points.length; i++) most = Math.max(most, Math.abs(points[i]));
+  const step = most / 32767;
+  const text = (words: Int16Array | Uint16Array): string => {
+    const bytes = new Uint8Array(words.buffer);
+    let s = '';
+    for (let i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i]);
+    return btoa(s);
+  };
+  return { step, points: text(Int16Array.from(points, (x) => Math.round(x / step))), tris: text(Uint16Array.from(tris)) };
+}
+/** A shell read back. */
+export function unpackShell({ step, points, tris }: PackedShell): Shell {
+  const bytes = (text: string): ArrayBuffer => Uint8Array.from(atob(text), (c) => c.charCodeAt(0)).buffer;
+  return { points: Float32Array.from(new Int16Array(bytes(points)), (x) => x * step), tris: Uint32Array.from(new Uint16Array(bytes(tris))) };
 }
 
 /** How much room a wrap shuts in, cubic metres. */

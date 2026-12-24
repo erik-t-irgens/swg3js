@@ -9331,9 +9331,10 @@ class App {
       },
       /**
        * What a ship or a speeder bumps into walls with (HULL_RULE in vehicles/hullRule.ts): `hullParts()` reports the rule and,
-       * for the nearest vehicle, whether it has let go of the walls; `hullParts({ parts: false })` puts the old way back for
-       * the next one stood; `stillAfter` (s), `stillRoom` (m), `wedgedAfter` (s), `wakeAhead` (s), `skidDrag` (m/s a second)
-       * and `skidEnd` (m/s) move on their own, at once. `shapes` says whether the converter's shapes file was found.
+       * for the nearest vehicle, whether it has let go of the walls and whether it has a shell (what smaller ships meet on a very
+       * big one); `hullParts({ parts: false })` puts the old way back for the next one stood; `stillAfter` (s), `stillRoom` (m),
+       * `wedgedAfter` (s), `wakeAhead` (s), `skidDrag` (m/s a second) and `skidEnd` (m/s) move on their own, at once. `shapes`
+       * says whether the converter's shapes file was found.
        */
       hullParts: (patch: Partial<typeof HULL_RULE> = {}) => {
         const words = tuneHull(patch);

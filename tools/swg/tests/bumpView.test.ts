@@ -38,6 +38,14 @@ ok(bumpKind(plating, physics) === 'hull' && bumpKind(outline, physics) === 'outl
 ok(bumpKind(capsule, physics) === null, '1: a person is left out');
 outline.setCollisionGroups(0);
 ok(bumpKind(outline, physics) === null, '1: an outline that meets nothing just now is not drawn');
+outline.setCollisionGroups(groups(Group.bulk, Group.exterior | Group.interior | Group.bulk));
+const flying = bumpKind(outline, physics);
+outline.setCollisionGroups(groups(Group.exterior | Group.interior, Group.bulk));
+ok(flying === null && bumpKind(outline, physics) === null, "1: nor are the plain parts inside a very big ship's shell, on the move or still: the shell is what is shown");
+outline.setCollisionGroups(groups(Group.exterior | Group.interior | Group.stood, Group.solid | Group.shell));
+ok(bumpKind(outline, physics) === 'outline', '1: a ship standing still shows its outline as before');
+outline.setCollisionGroups(groups(Group.shell, Group.solid | Group.stood));
+ok(bumpKind(outline, physics) === 'outline', '1: and a very big one its shell');
 outline.setCollisionGroups(groups(Group.solid, 0xffff));
 plating.setEnabled(false);
 ok(bumpKind(plating, physics) === null, '1: nor is a shape that is switched off');

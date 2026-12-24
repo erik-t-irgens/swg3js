@@ -5,9 +5,10 @@
 //
 // The new way: two shapes on one body. The **skin** is the same triangles, weighs nothing, and is what people, creatures, shots,
 // blades, the camera and the grapple meet. The **outline** is a few simple parts (`solidParts` in hullShapes.ts), carries the
-// weight, and is what walls and other hulls' outlines meet. And a hull nobody flies, standing where it was left, lets go of
-// the walls (`Vehicle.still`): its outline then meets the outlines of hulls on the move and nothing else, until something strong
-// moves it (`Vehicle.takeHold`).
+// weight, and is what walls and other hulls' outlines meet. A hull so big that smaller ships fly in its hollows has a **shell**
+// besides, one closed surface close round all of it (`shellOf` in hullShapes.ts): those ships meet that and not its outline. And
+// a hull nobody flies, standing where it was left, lets go of the walls (`Vehicle.still`): its outline then meets the outlines
+// and the shells of hulls on the move and nothing else, until something strong moves it (`Vehicle.takeHold`).
 //
 // The numbers are live through `__debug.hullParts({ ... })`. The last two are of feel, so they are the owner's, and have sliders
 // (`HULL_DIALS` in raceDials.ts); the rest are what the rule needs to be safe.

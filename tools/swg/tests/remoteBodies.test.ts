@@ -57,7 +57,7 @@ function peer(id: number, x: number, y: number, z: number, opts: { shown?: boole
   ok((Group.all & Group.peer) === Group.peer, "1: `all` still means all, so nothing that asked for everything has to be told about it");
   // The roof grid writes its own groups out as a number so it loads without the engine; the weather
   // test pins that against Group. This pins the shape that test reads, which the new bit sits inside.
-  ok(/export const Group = \{[^}]*\bpeer: 0x0008[^}]*\ball: 0xff3f\b/.test(src('../../../src/core/physics.ts')), '1: and it is written in the one line every other reader of Group parses');
+  ok(/export const Group = \{[^}]*\bpeer: 0x0008[^}]*\ball: 0xf83f\b/.test(src('../../../src/core/physics.ts')), '1: and it is written in the one line every other reader of Group parses');
 }
 
 // --- 2: the capsule and the middle are the player's own ---------------------------------------------

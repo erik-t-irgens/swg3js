@@ -15,10 +15,11 @@ import { fileURLToPath } from 'node:url';
 import * as THREE from 'three';
 import { DEFAULT_SOLVER, Group, HULL_SOLVER, ON_FOOT_SOLVER, PLAYER_SOLVER, Physics, RAPIER, STILL, TRIMESH_FLAGS, WALK_THROUGH_SOLVER, defaultGroups, groups } from '../../../src/core/physics.ts';
 import { partnerLoss } from '../../../src/space/shipDamage.ts';
+import { bumpKind } from '../../../src/vehicles/bumpView.ts';
 import { cellIndexOf } from '../../../src/vehicles/cells.ts';
 import { HULL_RULE } from '../../../src/vehicles/hullRule.ts';
-import { vehicleOfCollider, type Vehicle } from '../../../src/vehicles/vehicle.ts';
-import { DT, HAVE_SHIPS, PUSH, ROOT, Yard, building, dice, freighter, inside, meet, quiet, ramNose, realGarage, speeder, wallPairs, way } from './hullYard.ts';
+import { BODY_SPEED_CAP, vehicleOfCollider, type Vehicle } from '../../../src/vehicles/vehicle.ts';
+import { DT, HAVE_SHIPS, PUSH, ROOT, Yard, building, carrier, dice, fighter, freighter, inside, meet, quiet, ramNose, realGarage, speeder, spire, wallPairs, way } from './hullYard.ts';
 
 let checks = 0;
 const ok = (cond: boolean, what: string): void => {
@@ -59,7 +60,7 @@ await Physics.create();
   ok(!meet(outline, ground) && !meet(skin, ground), '1: the ground meets neither, as it never did: a ship stands on its springs or its gear');
   ok(meet(outline, inside(b).solids[0].collisionGroups()) && !meet(skin, inside(b).skins[0].collisionGroups()) && !meet(skin, outline), "1: two ships meet by their outlines, and an outline never meets a full model");
   ok(Object.values(movers).every((g) => Object.values(still).every((s) => meet(g, s))) && meet(groups(Group.exterior | Group.prop, Group.all), groups(Group.exterior | Group.prop, Group.all)), '1: people, creatures and crates meet everything that stands still, and crates one another, as before');
-  ok((Group.all & (Group.solid | Group.prop)) === 0 && !meet(groups(Group.all, Group.all), outline), "1: a lookup that names 'all' cannot see an outline");
+  ok((Group.all & (Group.solid | Group.prop | Group.bulk | Group.shell | Group.stood)) === 0 && !meet(groups(Group.all, Group.all), outline), "1: a lookup that names 'all' cannot see an outline");
   ok(!meet(groups(Group.all, Group.all & ~(Group.terrain | Group.exterior)), movers['a crate']), '1: and from inside a room a crate lying outside is still not found');
   ok(defaultGroups(undefined) === STILL.any && defaultGroups(fixed) === STILL.any && defaultGroups(moving) === groups(Group.all, Group.all), '1: a shape made with nothing said is a wall where it stands still, and never meets an outline where it moves');
   const push = (d: RAPIER.ColliderDesc): number => w.createCollider(d, moving).solverGroups();
@@ -93,7 +94,7 @@ await Physics.create();
     if (apart.includes(f)) continue;
     const text = src(`src/${f}`);
     // `Group.exterior` or `Group.interior` as what a shape IS, with `Group.all` as what it takes: a wall no outline meets.
-    for (const m of text.matchAll(/groups\(\s*Group\.(?:exterior|interior)[^,)]*,\s*(?:Group\.all|0xff3f)\s*\)/g)) if (!m[0].includes('Group.prop')) wrong.push(`${f}: ${m[0]}`);
+    for (const m of text.matchAll(/groups\(\s*Group\.(?:exterior|interior)[^,)]*,\s*(?:Group\.all|0xf83f)\s*\)/g)) if (!m[0].includes('Group.prop')) wrong.push(`${f}: ${m[0]}`);
   }
   ok(files.length > 200 && wrong.length === 0, `2: no still thing in the game's ${files.length} files is made with a filter that leaves outlines out ${wrong.join('; ')}`);
 }
@@ -783,11 +784,236 @@ ok(/capsuleDrop\(\), 0\)\.setSolverGroups\(ON_FOOT_SOLVER\), this\.body\)/.test(
   ok(y.physics.outlineCount() === 0 && handles.every((h) => vehicleOfCollider(h) === null), '11: a ship taken away leaves no outline filed');
 }
 
+// ---- 11a: a hull so big that smaller ships fly in its hollows ----------------------------------------------
+{
+  way('new');
+  const UP = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2);
+  /** A carrier held in the air with its keel at 200 m, turned as asked. */
+  const hung = (shell: boolean, turn = new THREE.Quaternion()): { y: Yard; big: Vehicle; at: (x: number, up: number, z: number) => THREE.Vector3 } => {
+    const y = new Yard();
+    const big = y.put(carrier(shell));
+    big.hold(null, new THREE.Vector3(0, 200, 0), turn);
+    y.run(0.2, null, null);
+    return { y, big, at: (x, up, z) => new THREE.Vector3(x, up, z).applyQuaternion(turn).add(big.pos) };
+  };
+  const dart = (y: Yard): Vehicle => {
+    const v = y.put(fighter(), 4000);
+    v.enginesOn();
+    v.liftOff();
+    return v;
+  };
+  const touches = (y: Yard, v: Vehicle, big: Vehicle): boolean => {
+    let met = false;
+    for (const mine of inside(v).solids) for (const c of [...inside(big).solids, ...(inside(big).shell ? [inside(big).shell!] : [])]) y.physics.world.contactPair(mine, c, (m) => { if (m.numContacts() > 0) met = true; });
+    return met;
+  };
+  const { y, big } = hung(true);
+  const small = dart(y);
+  const shell = inside(big).shell!;
+  const g = { shell: shell.collisionGroups(), bulk: inside(big).solids[0].collisionGroups(), small: inside(small).solids[0].collisionGroups() };
+  ok(meet(g.small, g.shell) && !meet(g.small, g.bulk), '11: a smaller ship meets the shell of a very big one, and not the two blocks inside it');
+  ok(meet(g.bulk, STILL.outside) && meet(g.bulk, STILL.room) && meet(g.bulk, g.bulk), '11: a building and a ship as big meet its blocks');
+  ok([STILL.outside, STILL.room, STILL.any, g.shell, g.bulk].every((other) => !meet(g.shell, other)), '11: and neither a building nor another such ship meets its shell');
+  // (Asked before another yard is made: a shape's number is its own world's, and whose it is is kept by the number.)
+  ok(!meet(groups(Group.all, Group.all), g.shell) && !meet(groups(Group.all, Group.all), g.bulk) && y.physics.isOutline(shell.handle) && vehicleOfCollider(shell.handle) === big && !big.colliderHandles.includes(shell.handle), '11: people, shots and lookups see neither: a shell is known for an outline, and for whose it is');
+  // A small one left standing, which lets go of the walls and is itself one to whatever moves.
+  const yard = new Yard();
+  const left = yard.put(fighter());
+  yard.run(3);
+  const stood = inside(left).solids[0].collisionGroups();
+  ok(left.hasLetGo && meet(stood, g.shell) && meet(stood, g.small) && [STILL.outside, STILL.room, g.bulk, stood].every((other) => !meet(stood, other)), '11: a small ship left standing is met by a shell on the move and by a small ship on the move, and by no wall, no block and no other that stands');
+  yard.free();
+  ok([shell, inside(small).solids[0]].every((c) => bumpKind(c, y.physics) === 'outline') && inside(big).solids.every((c) => bumpKind(c, y.physics) === null), '11: the picture of what things bump into shows the shell, and not the blocks');
+  // Two of them 20 cm apart at their sides and a wall as near a third side: their shells reach over that, and touch nothing.
+  {
+    const { y, big } = hung(true);
+    const beside = y.put(carrier(true), 9000);
+    beside.hold(null, new THREE.Vector3(120.2, 200, 0), new THREE.Quaternion());
+    const wall = y.physics.world.createCollider(RAPIER.ColliderDesc.cuboid(5, 40, 60).setTranslation(-65.1, 220, 0).setCollisionGroups(STILL.outside));
+    const met = (): string => {
+      const out = new Set<string>();
+      const look = (name: string, a: RAPIER.Collider, b: RAPIER.Collider): void => y.physics.world.contactPair(a, b, (m) => { if (m.numContacts() > 0) out.add(name); });
+      look('the shells', inside(big).shell!, inside(beside).shell!);
+      look('the wall', inside(big).shell!, wall);
+      return [...out].join(' and ');
+    };
+    y.run(0.1, null, null);
+    const now = met();
+    // The same with the shells in the groups a small ship's outline has: then they do.
+    for (const v of [big, beside]) inside(v).shell!.setCollisionGroups(g.small);
+    y.physics.stepOnce();
+    ok(now === '' && met() === 'the shells and the wall', `11: two very big ships side by side and a wall beside one: no shell touches a shell or a wall, though they reach one another (${met()} would, as a small ship's outline)`);
+    y.free();
+  }
+  ok(big.shapeReport().shell && !small.shapeReport().shell, '11: the console says which has one');
+  const bare = hung(false);
+  ok(!inside(bare.big).shell && Math.abs(bare.big.body.mass() - big.body.mass()) < 0.5 && ['x', 'y', 'z'].every((k) => Math.abs((bare.big.body.principalInertia() as never as Record<string, number>)[k] / (big.body.principalInertia() as never as Record<string, number>)[k] - 1) < 1e-4), '11: it weighs nothing: the ship weighs and turns as it did without');
+  big.setGhost(true);
+  ok(shell.collisionGroups() === 0 && inside(big).solids.every((c) => c.collisionGroups() === 0), '11: in a jump it meets nothing');
+  big.setGhost(false);
+  big.setInRoom(true);
+  ok(!meet(inside(big).solids[0].collisionGroups(), STILL.outside) && !meet(shell.collisionGroups(), STILL.outside) && meet(shell.collisionGroups(), g.small), '11: in a room it meets the room, and other ships still');
+  big.setInRoom(false);
+  ok(shell.collisionGroups() === g.shell && inside(big).solids[0].collisionGroups() === g.bulk, '11: and outside again what it did');
+
+  // Flown up into the hall and through under the bridge, with the shell and without one.
+  const flight = (withShell: boolean, from: [number, number, number], turn: THREE.Quaternion, speed: number, seconds: number): { met: boolean; went: number } => {
+    const { y, big, at } = hung(withShell);
+    const v = dart(y);
+    const start = at(...from);
+    v.teleport(start, turn, speed);
+    v.launch(speed);
+    let met = false;
+    y.run(seconds, { ...PUSH, throttle: 0 }, v, () => (met ||= touches(y, v, big)));
+    const out = { met, went: v.pos.distanceTo(start) };
+    y.free();
+    return out;
+  };
+  const into = [true, false].map((s) => flight(s, [0, -25, 20], UP, 20, 2));
+  ok(!into[0].met && into[0].went > 35 && into[1].met, `11: a small ship flies ${n2(into[0].went)} m up into the hall of a very big one and touches nothing, where the blocks alone stop it at the door`);
+  const under = [true, false].map((s) => flight(s, [30, 60, -110], new THREE.Quaternion(), 40, 2.4));
+  ok(!under[0].met && under[0].went > 80 && under[1].met, `11: and ${n2(under[0].went)} m through under its bridge, where they stop it too`);
+
+  // Flown into it hard, from everywhere, held level and held askew: nobody is inside it after, and nobody goes through.
+  const inShell = (v: Vehicle, them: Vehicle): number => {
+    const mid = v.middle(new THREE.Vector3());
+    const shell = inside(them).shell!;
+    // (Of a surface of triangles `projectPoint` always says "not inside". `containsPoint` tells it of a shell of a few big faces
+    // like these two; of a real ship's it is wrong here and there, and the game asks with rays, `insideShell`.)
+    if (!shell.containsPoint(mid)) return 0;
+    const { point } = shell.projectPoint(mid, false)!;
+    return mid.distanceTo(new THREE.Vector3(point.x, point.y, point.z));
+  };
+  {
+    const deck = (up: number): boolean => shell.containsPoint(new THREE.Vector3(40, up, 40).add(big.pos));
+    ok(deck(30) && !deck(60) && !shell.containsPoint(new THREE.Vector3(0, 10, 20).add(big.pos)), '11: a place in its slab is inside its shell, one over the deck and one in the hall are not');
+  }
+  const askew = new THREE.Quaternion(0.3, 0.5, -0.2, 0.75).normalize();
+  const rammed = (turn: THREE.Quaternion, ahead: boolean): { flown: number; met: number; deep: number } => {
+    const { y, big, at } = hung(true, turn);
+    const v = dart(y);
+    if (!ahead) inside(v).keepOffShells = () => {};
+    const roll = dice(11);
+    const out = { flown: 0, met: 0, deep: 0 };
+    for (const speed of [100, 300, BODY_SPEED_CAP]) {
+      for (let i = 0; i < 12; i++) {
+        // At a place on its deck, its flank or its belly, square on or slanting, from a tenth of a second and more away.
+        const [x, z] = [(roll() - 0.5) * 90, 20 + roll() * 80];
+        const [to, way] = i % 3 === 0 ? [at(x, 40, z), new THREE.Vector3(roll() - 0.5, -1, roll() - 0.5)] : i % 3 === 1 ? [at(60, 20, z), new THREE.Vector3(-1, roll() - 0.5, roll() - 0.5)] : [at(x, 0, 65 + roll() * 45), new THREE.Vector3(roll() - 0.5, 1, roll() - 0.5)];
+        way.normalize().applyQuaternion(turn);
+        const nose = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), way);
+        v.hp = v.maxHp;
+        v.teleport(to.clone().addScaledVector(way, -(20 + speed * 0.12)), nose, speed);
+        v.launch(speed);
+        out.flown++;
+        let met = false;
+        y.run(0.5, { ...PUSH, throttle: 0 }, v, () => {
+          met ||= touches(y, v, big);
+          v.hp = v.maxHp;
+          big.hp = big.maxHp;
+          out.deep = Math.max(out.deep, inShell(v, big));
+        });
+        if (met) out.met++;
+      }
+    }
+    y.free();
+    return out;
+  };
+  for (const [how, turn] of [['level', new THREE.Quaternion()], ['askew', askew]] as const) {
+    const r = rammed(turn, true);
+    ok(r.met > r.flown * 0.9 && r.deep < 1, `11: held ${how}, of ${r.flown} flown into it at 100, 300 and ${BODY_SPEED_CAP} m/s, the fastest anything goes, ${r.met} were stopped by it, and no middle was more than ${n2(r.deep)} m in`);
+  }
+  // The top of a tall one is as far from its nought as any of it, and is looked ahead for as the rest is.
+  {
+    const y = new Yard();
+    const tall = y.put(spire());
+    tall.hold(null, new THREE.Vector3(0, 200, 0), new THREE.Quaternion());
+    y.run(0.2, null, null);
+    const v = dart(y);
+    let deep = 0;
+    for (const up of [20, 200, 380]) {
+      v.teleport(new THREE.Vector3(0, 200 + up, -140), new THREE.Quaternion(), BODY_SPEED_CAP);
+      v.launch(BODY_SPEED_CAP);
+      y.run(0.5, { ...PUSH, throttle: 0 }, v, () => {
+        v.hp = v.maxHp;
+        deep = Math.max(deep, inShell(v, tall), v.pos.z > 0 ? 40 : 0);
+      });
+    }
+    ok(deep < 1, `11: a station 400 m tall stops one at ${BODY_SPEED_CAP} m/s at its foot, its middle and its top (${n2(deep)} m in at the most)`);
+    y.free();
+  }
+  const blind = rammed(new THREE.Quaternion(), false);
+  ok(blind.deep > 5, `11: which is the looking ahead: without it one is ${n2(blind.deep)} m in`);
+
+  // The blow is one between two ships, though the look ahead may have stopped it before anything touched: both are hurt.
+  {
+    const { y, big, at } = hung(true);
+    const hurts: { by: number; it: number; before: boolean }[] = [];
+    const v = dart(y);
+    for (let i = 0; i < 12; i++) {
+      const nose = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI / 2 - 0.1 * i);
+      v.teleport(at(20, 40, 60).addScaledVector(new THREE.Vector3(0, 0, 1).applyQuaternion(nose), -60 - i), nose, 200);
+      v.launch(200);
+      v.hp = big.hp = 1e6;
+      let touched = false;
+      let before = false;
+      y.run(0.6, { ...PUSH, throttle: 0 }, v, () => {
+        if (v.justHit > 0 && !touched) before = true;
+        touched ||= touches(y, v, big);
+      });
+      hurts.push({ by: 1e6 - v.hp, it: 1e6 - big.hp, before });
+    }
+    ok(hurts.every((h) => h.by > 0 && h.it > 0), `11: of 12 flown at its deck at 200 m/s each is hurt and hurts it, though ${hurts.filter((h) => h.before).length} were stopped before they touched`);
+    y.free();
+  }
+  // Put down beside it from somewhere else, a ship flies on from where it is, not from where it was.
+  {
+    const { y, big, at } = hung(true);
+    const v = dart(y);
+    v.teleport(at(0, 41, 60), new THREE.Quaternion(), 0);
+    y.run(0.2, { ...PUSH, throttle: 0 }, v);
+    v.teleport(at(0, 300, 0), new THREE.Quaternion(), 300);
+    v.launch(300);
+    let hit = 0;
+    y.run(0.2, { ...PUSH, throttle: 0 }, v, () => (hit = Math.max(hit, v.justHit)));
+    ok(hit === 0 && v.pos.z > big.pos.z + 50, `11: one moved from its deck to the open above flies straight on (${n2(v.pos.z - big.pos.z)} m in a fifth of a second) and has hit nothing`);
+    y.free();
+  }
+
+  // What is put down inside all the same touches no face of it and is not pushed out, but it is not held: it flies out.
+  small.teleport(new THREE.Vector3(30, 210, 60), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI / 2), 60);
+  small.launch(60);
+  const was = inShell(small, big);
+  let slowed = 0;
+  y.run(0.5, { ...PUSH, throttle: 0 }, small, () => (slowed = Math.max(slowed, small.justHit)));
+  ok(was > 5 && inShell(small, big) === 0 && small.pos.y < 190 && slowed === 0, `11: one put down ${n2(was)} m inside it flies out through its belly and loses nothing by it`);
+
+  // Left standing, it is still met by a ship on the move and by nothing that stands.
+  big.hold(null, big.pos.clone(), new THREE.Quaternion());
+  y.run(2);
+  ok(big.hasLetGo && meet(shell.collisionGroups(), g.small) && !meet(shell.collisionGroups(), stood) && !meet(shell.collisionGroups(), g.shell) && !meet(inside(big).solids[0].collisionGroups(), STILL.outside) && meet(inside(big).solids[0].collisionGroups(), g.bulk), '11: standing still, its shell meets a ship on the move, and its blocks one as big on the move, and nothing else');
+
+  // And gone, it is gone: a ship flown through where it stood at 300 m/s loses nothing.
+  const handle = shell.handle;
+  y.vehicles.splice(y.vehicles.indexOf(big), 1);
+  big.dispose(y.physics, y.scene);
+  const clear = (): number => {
+    small.teleport(new THREE.Vector3(0, 230, -200), new THREE.Quaternion(), 300);
+    small.launch(300);
+    y.run(0.4, { ...PUSH, throttle: 0 }, small);
+    return small.pos.z + 200;
+  };
+  const far = clear();
+  ok(vehicleOfCollider(handle) === null && y.physics.outlineCount() === inside(small).solids.length && far > 90, `11: taken away it leaves nothing: a ship flies ${n2(far)} m on through the place`);
+  bare.y.free();
+  y.free();
+}
+
 // ---- 11b: what an update makes ------------------------------------------------------------------------------
 {
   // Twelve processes of their own, two at a time (what the compiler builds in changes from run to run): `hullAllocOwn.ts`.
   const file = fileURLToPath(new URL('./hullAllocOwn.ts', import.meta.url));
-  const one = (): Promise<Record<'down' | 'left' | 'flying', { old: number; now: number }>> =>
+  const one = (): Promise<Record<'down' | 'left' | 'flying' | 'past' | 'onto', { old: number; now: number }>> =>
     new Promise((resolve, reject) => {
       execFile(process.execPath, ['--expose-gc', '--allow-natives-syntax', '--min-semi-space-size=64', '--max-semi-space-size=64', file], { encoding: 'utf8', timeout: 300_000 }, (err, out) => {
         if (err) reject(err);
@@ -804,6 +1030,14 @@ ok(/capsuleDrop\(\), 0\)\.setSolverGroups\(ON_FOOT_SOLVER\), this\.body\)/.test(
     const old = sorted(all.map((a) => a[how].old));
     const now = sorted(all.map((a) => a[how].now));
     ok(now[0] - old[0] < 8, `11: the update of a ship ${what} makes no more than the old way's: ${now[0].toFixed(0)} bytes and ${old[0].toFixed(0)} (the least of twelve processes; the middle ${now[6].toFixed(0)} and ${old[6].toFixed(0)}, the most ${now[11].toFixed(0)} and ${old[11].toFixed(0)})`);
+  }
+  // The look ahead for a shell, alone. What it makes is the engine's own answers (a speed read, a face met and its three places),
+  // so it is a number and not nothing, and it is made only within reach of a very big ship. One quaternion made and thrown away
+  // at each look that meets the shell is 152 bytes more, which is what the two bounds are set to tell.
+  for (const [how, what, most] of [['past', 'along a very big ship and clear of it', 400], ['onto', 'down onto one, cut at every look,', 1900]] as const) {
+    const without = sorted(all.map((a) => a[how].old));
+    const now = sorted(all.map((a) => a[how].now));
+    ok(without[0] < 100 && now[0] < most, `11: the look ahead of a ship flying ${what} makes ${now[0].toFixed(0)} bytes, ${without[0].toFixed(0)} by the same ship with no shell (the least of twelve processes; the most ${now[11].toFixed(0)} and ${without[11].toFixed(0)}), ${most} at most`);
   }
 }
 

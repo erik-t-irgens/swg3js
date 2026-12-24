@@ -8,11 +8,12 @@ import { join } from 'node:path';
 import * as THREE from 'three';
 import { Physics, RAPIER } from '../../../src/core/physics.ts';
 import { strikeSweep, type Striker } from '../../../src/combat/sweep.ts';
-import { FITTINGS, hullShapesNote, markShapes, setHullShapes, solidParts, type HullShape, type SolidPart } from '../../../src/vehicles/hullShapes.ts';
-import { HULL_SHAPES_FILE, HULL_SHAPES_FORMAT, PART_CORNERS, depthIn, wrapOf, type Wrap } from '../../../src/vehicles/hullWrap.ts';
+import { FITTINGS, hullShapesNote, markShapes, setHullShapes, shellOf, solidParts, type HullShape, type SolidPart } from '../../../src/vehicles/hullShapes.ts';
+import { HULL_SHAPES_FILE, HULL_SHAPES_FORMAT, PART_CORNERS, depthIn, packShell, unpackShell, wrapOf, type Wrap } from '../../../src/vehicles/hullWrap.ts';
 import { buildHybrid } from '../../../src/vehicles/podHybrid.ts';
 import { hangAttachments } from '../../../src/vehicles/shipAssembly.ts';
-import { FIT, SIMPLER, fitOf, hullFiles, hullShapesWant, joinedTo, leftOpen, makeHullShapes, offBy, outlineOf, platingOf, pointsOver, roomUnder, shipSide, simplerOf } from '../hullshapes.mjs';
+import { GAP, fewerTris, gapsIn, placesRound, shellRound } from '../hullgaps.mjs';
+import { FIT, SIMPLER, fitOf, flownRound, hullFiles, hullShapesWant, joinedTo, makeHullShapes, offBy, outlineOf, platingOf, pointsOver, shipSide, simplerOf } from '../hullshapes.mjs';
 import { TRIM, trimOf } from '../hulltrim.mjs';
 import { madeUpPod } from './podFixtures.ts';
 
@@ -85,19 +86,7 @@ const sides = (p: ArrayLike<number>): number[] => [0, 1, 2].map((k) => {
   const pair = joinedTo(pieces, 2) as Wrap[];
   ok(pair.length === 2 && inAny(pair, 0, 19, 50) && !inAny(pair, 20, 12, 50) && [...slices, tower].flat().every((_, i, all) => i % 3 !== 0 || pair.some((w) => depthIn(w, all[i], all[i + 1], all[i + 2]) > -1e-4)), '2a: a wedge with a tower held to two is the wedge and the tower, every corner of both inside');
 
-  const hall = { min: [-2, -Infinity, -3], max: [2, 1, 3] };
-  const block = wrapOf(box(0, 0, 0, 12, 10, 14), 0)!;
-  const beside = wrapOf(box(0, 0, 40, 12, 10, 14), 0)!;
-  const round = leftOpen([block, beside], hall) as Wrap[];
-  ok(round.length === 6 && round.includes(beside), '2a: a wrap with a hall left open in its belly is the five pieces round it, and one the hall does not reach is as it was');
-  ok(!inAny(round, 0, -3, 0) && !inAny(round, 1.9, 0.9, -2.9) && [[0, 1.1, 0], [2.1, 0, 0], [-2.1, 0, 0], [0, 0, 3.1], [0, 0, -3.1]].every(([x, y, z]) => inAny(round, x, y, z)), '2a: nothing stands in the hall, and its walls and its roof do');
-  ok(over(round.slice(0, 5)).every((s, k) => Math.abs(s - [12, 10, 14][k]) < 1e-6), '2a: and the wrap is as big as it was');
-  // A hangar's own plating: a roof, four walls, a crane hung in the middle.
-  const hangar = [...box(0, 5, 0, 20, 1, 30), ...box(-9.5, 0, 0, 1, 10, 30), ...box(9.5, 0, 0, 1, 10, 30), ...box(0, 0, -14.5, 20, 10, 1), ...box(0, 0, 14.5, 20, 10, 1), ...box(0, 3.5, 0, 0.6, 2, 0.6)];
-  const room = roomUnder(RAPIER, hangar);
-  ok([room.min[0] + 9, room.max[0] - 9, room.min[2] + 14, room.max[2] - 14, room.max[1] - 4.5].every((e) => Math.abs(e) < 0.01) && room.min[1] === -Infinity, `2a: a hangar's room is found from its own walls and roof, past what hangs in it (${[...room.min, ...room.max].map((x) => x.toFixed(1)).join(' ')})`);
-
-  ok(simplerOf('ships/tie_fighter.glb').simpler === 1 && simplerOf('ships/kse_firespray_body.glb').simpler === 'whole' && simplerOf('ships/ywing_body.glb').simpler === undefined && !!simplerOf('ships/star_destroyer_2005e3.glb').open && !simplerOf('ships/tie_fighter.glb').open, "2a: the table is asked by a model's name, and a model it does not name keeps its fit");
+  ok(simplerOf('ships/tie_fighter.glb') === 1 && simplerOf('ships/kse_firespray_body.glb') === 'whole' && simplerOf('ships/ywing_body.glb') === undefined, "2a: the table is asked by a model's name, and a model it does not name keeps its fit");
   // What each line is worth, from flying a vehicle that wears the models at walls: runs stuck and runs that met one with the parts
   // the fit asks, and the same as the table has it. (Of a part made in two builds one was flown.) A new line is flown first.
   const FLOWN: Record<string, readonly [number, number, number, number]> = {
@@ -115,10 +104,7 @@ const sides = (p: ArrayLike<number>): number[] => [0, 1, 2].map((k) => {
     'ships/twing_engine_01 ships/twing_engine_02': [87, 409, 42, 410],
     'ships/naboo_engine_s01 ships/naboo_engine_s02': [25, 398, 12, 398],
     'ships/probe_droid_pod': [151, 420, 30, 420],
-    'ships/blacksun_transport': [64, 362, 39, 361],
-    'ships/blacksun_transport_player': [66, 361, 34, 365],
     'ships/hutt_transport': [35, 386, 18, 386],
-    'ships/sorosuub_space_yacht': [50, 346, 28, 358],
     'ships/ykl37r ships/ykl37r_engine_s01 ships/ykl37r_engine_s02': [41, 356, 24, 359],
     'ships/ykl37r_npc': [40, 351, 24, 362],
     'ships/vt49': [51, 372, 30, 387],
@@ -129,13 +115,11 @@ const sides = (p: ArrayLike<number>): number[] => [0, 1, 2].map((k) => {
     'gallery/pv_ma3_mark_2_vehicle': [194, 404, 169, 405],
     'ships/kse_firespray_body': [131, 383, 51, 387],
     'ships/z95_body': [49, 385, 26, 391],
-    'ships/lambda_shuttle_body': [139, 365, 94, 386],
     'ships/hutt_fighter_heavy_body_s01': [51, 378, 22, 378],
     'ships/hutt_fighter_heavy_body_s03': [47, 369, 27, 374],
     'ships/black_sun_fighter_light_body_s02': [48, 389, 27, 399],
     'ships/black_sun_fighter_heavy_body_s01': [26, 384, 13, 386],
     'ships/black_sun_fighter_heavy_body_s02': [47, 388, 24, 390],
-    'ships/cargo_freighter': [80, 375, 60, 378],
     'ships/kessel_mine_turret_main_s01': [87, 396, 14, 402],
   };
   /** Freed in five more of a hundred runs, or in three where that is a third of all that stuck, to a tenth of a run. */
@@ -144,13 +128,90 @@ const sides = (p: ArrayLike<number>): number[] => [0, 1, 2].map((k) => {
     const freed = Math.round(10 * (was - (100 * stuckNow) / metNow)) / 10;
     return freed >= 5 || (freed >= 3 && freed >= was / 3);
   };
-  ok(!worthIt([39, 379, 30, 381]) && !worthIt([20, 397, 10, 397]), "2a: by the rule for a line the YT-2400 and Grievous's starship keep the parts their fit asks");
+  // The YT-2400, Grievous's starship, and, with the fewest parts that shut no gap, the yacht and the two Black Sun transports.
+  const short = [[39, 379, 30, 381], [20, 397, 10, 397], [50, 346, 38, 358], [64, 362, 46, 361], [66, 361, 57, 362]];
+  ok(!short.some(worthIt), `2a: by the rule for a line ${short.length} that came near it keep the parts their fit asks`);
   const flown = new Map(Object.entries(FLOWN).flatMap(([names, runs]) => names.split(' ').map((n) => [`${n}.glb`, runs] as const)));
   const named = SIMPLER.flatMap((g: { files: object }) => Object.keys(g.files)) as string[];
-  // The Star Destroyer is there for its look, whatever it frees.
-  const idle = named.filter((n) => n !== 'ships/star_destroyer_2005e3.glb' && !worthIt(flown.get(n) ?? [0, 1, 0, 1]));
+  const idle = named.filter((n) => !worthIt(flown.get(n) ?? [0, 1, 0, 1]));
   ok(idle.length === 0, `2a: each of the table's ${named.length} models freed a vehicle more often than chance does${idle.length ? `, but for ${idle.join(', ')}` : ''}`);
   ok(new Set(named).size === named.length && SIMPLER.every((g: { why: string; files: object }) => g.why.length > 20 && Object.values(g.files).every((n) => n === 'whole' || (Number.isInteger(n) && n >= 1))), '2a: and is there once, with a reason');
+}
+
+// ---- 2a2: no part fills a gap a fighter flies into ---------------------------------------------------
+{
+  const inAny = (wraps: Wrap[], x: number, y: number, z: number): boolean => wraps.some((w) => depthIn(w, x, y, z) > 1e-6);
+  /** How deep a fighter can still get into some wraps of a hull, metres, by the converter's own rule. */
+  const fills = (tris: ArrayLike<number>, wraps: Wrap[], near: number): number => {
+    const plating = platingOf(RAPIER, Float32Array.from(tris));
+    const all = wrapOf(tris, 0)!;
+    const b = [0, 1, 2].map((k) => Array.from(tris).filter((_, i) => i % 3 === k));
+    const deep = gapsIn(plating, { min: b.map((c) => Math.min(...c)), max: b.map((c) => Math.max(...c)) }, all, near * FIT.empty).deepest(wraps);
+    plating.free();
+    return deep;
+  };
+  // A shuttle: a body, and under it two wings standing down, fourteen metres apart.
+  const shuttle = Float32Array.from([...box(0, 0, 0, 5, 4, 18), ...box(0, -1, 0, 14, 0.6, 9), ...box(-7, -8, 0, 0.6, 14, 9), ...box(7, -8, 0, 0.6, 14, 9)]);
+  const near = 18 * FIT.share;
+  const asked = outlineOf(RAPIER, shuttle, near, FIT.parts, 1)!;
+  const was = joinedTo(asked.wraps, 1) as Wrap[];
+  ok(fills(shuttle, was, near) > 4 && inAny(was, 0, -9, 0), `2a: one wrap round a shuttle fills the room between its two lower wings (a fighter ${fills(shuttle, was, near).toFixed(1)} m deep in it)`);
+  ok(asked.fills === 0 && flownRound(asked) && fills(shuttle, asked.wraps, near) === 0 && !inAny(asked.wraps, 0, -9, 0) && inAny(asked.wraps, 7, -8, 0) && inAny(asked.wraps, 0, 0, 0), `2a: so, held to one, it still gets the ${asked.wraps.length} that keep it open, wings and body solid`);
+  ok(asked.wraps.length > 1 && Array.from({ length: asked.wraps.length - 2 }, (_, i) => i + 2).every((n) => !flownRound({ fit: [0, 0, 0, 0], fills: fills(shuttle, joinedTo(outlineOf(RAPIER, shuttle, near)!.wraps, n), near) })), '2a: and no fewer would');
+  ok((outlineOf(RAPIER, shuttle, near, FIT.parts, 1, true)!.wraps as Wrap[]).length === 1, '2a: hung on a hull, where the hull itself may stand between, the same model is not asked about gaps');
+  // The same shuttle a third the size: nothing flies between wings four metres apart, and one part does.
+  const small = shuttle.map((x) => x / 3);
+  ok(outlineOf(RAPIER, small, near / 3, FIT.parts, 1)!.wraps.length === 1, '2a: a gap too narrow for a fighter is no gap');
+
+  // Where the ball can get: not into a hall with no door, nor by a door narrower than it is; by a wide one it can.
+  const reached = (door: number): boolean => {
+    const walls = [...box(0, 15, 0, 32, 1, 32), ...box(0, -15, 0, 32, 1, 32), ...box(-15.5, 0, 0, 1, 30, 32), ...box(15.5, 0, 0, 1, 30, 32), ...box(0, 0, -15.5, 32, 30, 1)];
+    const side = (32 - door) / 2;
+    if (door) walls.push(...box(-(door + side) / 2, 0, 15.5, side, 30, 1), ...box((door + side) / 2, 0, 15.5, side, 30, 1));
+    else walls.push(...box(0, 0, 15.5, 32, 30, 1));
+    const plating = platingOf(RAPIER, Float32Array.from(walls));
+    const { open, n, at } = placesRound(plating, { min: [-16, -15.5, -16], max: [16, 15.5, 16] });
+    plating.free();
+    const near = (k: number): number => Array.from({ length: n[k] }, (_, i) => i).reduce((best, i) => (Math.abs(at(i, k)) < Math.abs(at(best, k)) ? i : best), 0);
+    return open[(near(0) * n[1] + near(1)) * n[2] + near(2)] === 2;
+  };
+  ok(!reached(0) && !reached(2 * GAP.ball - 1) && reached(2 * GAP.ball + 3), '2a: a hall with no door, or one narrower than a fighter, is no place a fighter gets to; one with a wide door is');
+}
+
+// ---- 2a3: the shell of a hull no number of parts keeps open ---------------------------------------------
+{
+  // A station: a round hall two hundred metres wide with one open end. Few flat parts cannot follow its wall.
+  const station = Float32Array.from(new THREE.LatheGeometry([[0, -100], [130, -100], [130, 100], [100, 100], [100, -70], [0, -70]].map(([x, y]) => new THREE.Vector2(x, y)), 48).toNonIndexed().getAttribute('position').array);
+  const b = { min: [-130, -100, -130], max: [130, 100, 130] };
+  const plating = platingOf(RAPIER, station);
+  const gaps = gapsIn(plating, b, wrapOf(station, 0)!, 2);
+  ok(gaps.deepest([wrapOf(station, 0)!]) > 90, "2a: one wrap round a station fills its docking hall");
+  const shell = shellRound(plating, b);
+  const edges = new Map<string, number>();
+  let room = 0;
+  for (let t = 0; t < shell.tris.length; t += 3) {
+    const c = [0, 1, 2].map((k) => shell.tris[t + k]);
+    for (let e = 0; e < 3; e++) edges.set(`${c[e]} ${c[(e + 1) % 3]}`, (edges.get(`${c[e]} ${c[(e + 1) % 3]}`) ?? 0) + 1);
+    const [p, q, r] = c.map((v) => new THREE.Vector3().fromArray(shell.points, v * 3));
+    room += p.dot(q.cross(r)) / 6;
+  }
+  const closed = (e: Map<string, number>): boolean => [...e].every(([k, n]) => n === 1 && e.get(k.split(' ').reverse().join(' ')) === 1);
+  const real = Math.PI * (130 * 130 * 200 - 100 * 100 * 170);
+  ok(closed(edges) && Math.abs(room / real - 1) < 0.05, `2a: its shell is one closed surface, outward side out, that shuts in what the station does and not its hall (${shell.tris.length / 3} triangles)`);
+  const corners = shell.tris.flatMap((c: number) => [shell.points[c * 3], shell.points[c * 3 + 1], shell.points[c * 3 + 2]]);
+  const face = pointsOver(corners, 3000);
+  const off: number[] = [];
+  for (let i = 0; i < face.length; i += 3) off.push(plating.away(face[i], face[i + 1], face[i + 2]));
+  off.sort((x, y) => x - y);
+  ok(off[Math.floor(off.length * 0.9)] < FIT.close[0] && off[off.length - 1] < FIT.close[1], `2a: and it stands close by the plating (nine in ten of it within ${off[Math.floor(off.length * 0.9)].toFixed(2)} m, the worst ${off[off.length - 1].toFixed(2)})`);
+  const back = unpackShell(packShell(shell));
+  ok(back.tris.length === shell.tris.length && back.tris.every((c, i) => c === shell.tris[i]) && back.points.every((x, i) => Math.abs(x - shell.points[i]) < 130 / 32767), '2a: written down and read back it is the same, to the step it is written in');
+  // Thinned harder it is of fewer triangles still, and no less closed.
+  const fewer = fewerTris(shell.points, Int32Array.from(shell.tris), 4);
+  const e2 = new Map<string, number>();
+  for (let t = 0; t < fewer.tris.length; t += 3) for (let e = 0; e < 3; e++) { const k = `${fewer.tris[t + e]} ${fewer.tris[t + ((e + 1) % 3)]}`; e2.set(k, (e2.get(k) ?? 0) + 1); }
+  ok(fewer.tris.length < shell.tris.length && closed(e2), `2a: drawn with fewer triangles (${fewer.tris.length / 3}) it stays closed`);
+  plating.free();
 }
 
 // ---- 2b: what is too small for an outline ---------------------------------------------------------
@@ -297,8 +358,8 @@ const placed = (p: SolidPart, model: THREE.Object3D): number[] => {
   ok(solidParts(radar).length === 3 && sides(solidParts(radar).flatMap((p) => placed(p, radar)))[1] < 2.01, '3: a small dish on an arm gets no part, though it stands higher than all the rest');
 
   // A hull the file calls whole: what hangs on it is shut in one wrap with it, and what rides the wing in the wing's.
-  const shut = (simpler?: 'whole'): Record<string, HullShape> => ({ 'ships/hull.glb': { ...entry(corners(3, 2, 5, 0, 0, 2.5), corners(3, 2, 5, 0, 0, -2.5)), simpler }, 'ships/wing.glb': entry(corners(2.5, 0.2, 3, 1.25), corners(2.5, 0.2, 3, 3.75)), 'ships/engine.glb': entry(corners(1, 1, 2, -2, 0, -5)), 'ships/lamp.glb': entry(corners(0.2, 0.2, 0.2, 0, 0.905, 0)) });
-  const both = (['whole', undefined] as const).map((s) => {
+  const shut = (whole?: boolean): Record<string, HullShape> => ({ 'ships/hull.glb': { ...entry(corners(3, 2, 5, 0, 0, 2.5), corners(3, 2, 5, 0, 0, -2.5)), whole }, 'ships/wing.glb': entry(corners(2.5, 0.2, 3, 1.25), corners(2.5, 0.2, 3, 3.75)), 'ships/engine.glb': entry(corners(1, 1, 2, -2, 0, -5)), 'ships/lamp.glb': entry(corners(0.2, 0.2, 0.2, 0, 0.905, 0)) });
+  const both = [true, undefined].map((s) => {
     setHullShapes({ format: HULL_SHAPES_FORMAT, shapes: shut(s) });
     const it = ship();
     return { it, parts: solidParts(it) };
@@ -309,9 +370,21 @@ const placed = (p: SolidPart, model: THREE.Object3D): number[] => {
   const still = both[0].parts.find((p) => !p.moving)!;
   ok(depthIn(wrapOf(placed(still, both[0].it), 0)!, -2, 0, -3.5) > 0, '3: and the notch between the hull and its engine is shut');
   const engineSaysSo = shut();
-  engineSaysSo['ships/engine.glb'].simpler = 'whole';
+  engineSaysSo['ships/engine.glb'].whole = true;
   setHullShapes({ format: HULL_SHAPES_FORMAT, shapes: engineSaysSo });
   ok(solidParts(ship()).length === 5, "3: it is the hull's own file that says so, never one of a thing hung on it");
+
+  // A shell is in the hull's own entry, and stands beside its few parts, not in place of them.
+  const cube = { points: [-1, -1, -1, 1, -1, -1, 1, 1, -1, -1, 1, -1, -1, -1, 1, 1, -1, 1, 1, 1, 1, -1, 1, 1], tris: [0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7, 0, 1, 5, 0, 5, 4, 1, 2, 6, 1, 6, 5, 2, 3, 7, 2, 7, 6, 3, 0, 4, 3, 4, 7] };
+  const shelled = shut();
+  shelled['ships/hull.glb'].shell = packShell(cube);
+  setHullShapes({ format: HULL_SHAPES_FORMAT, shapes: shelled });
+  const read = shellOf(ship());
+  ok(!!read && read.tris.length === 36 && read.points.every((x, i) => Math.abs(x - cube.points[i]) < 1e-4) && solidParts(ship()).length === 5, "3: a hull's shell is read out of its entry, and its parts are what they were");
+  shelled['ships/engine.glb'].shell = shelled['ships/hull.glb'].shell;
+  delete shelled['ships/hull.glb'].shell;
+  setHullShapes({ format: HULL_SHAPES_FORMAT, shapes: shelled });
+  ok(shellOf(ship()) === null, '3: no other model has one, nor a hull one of what hangs on it');
 
   // An engine's glow is light: nothing stands there.
   const glowing = ship();
@@ -393,33 +466,73 @@ function glb(tris: number[], spots: Spot[] = []): Buffer {
     const c = await makeHullShapes(dir, { only: 'gun', log: quiet });
     ok(c.files === 1 && Object.keys(JSON.parse(readFileSync(join(dir, HULL_SHAPES_FILE), 'utf8')).shapes).length === 2, '4: --only leaves the rest of the file as it was');
 
-    // A model the table names, and a wedge with a tower and a hangar in its belly: the command itself makes them simpler.
-    const wedge = [-60, 0, 100, 60, 0, 100, 0, 0, -200, -60, 40, 100, 60, 40, 100, 0, 40, -200];
-    const wedgeTris = [0, 1, 2, 3, 5, 4, 0, 3, 4, 0, 4, 1, 1, 4, 5, 1, 5, 2, 2, 5, 3, 2, 3, 0].flatMap((i) => wedge.slice(i * 3, i * 3 + 3));
-    writeFileSync(join(dir, 'ships/manifest.json'), JSON.stringify({ ships: [{ id: 'panels', file: 'tie_fighter.glb' }, { id: 'wedge', file: 'star_destroyer_2005e3.glb', attachments: [{ file: 'star_destroyer_hangar.glb', hardpoint: 'Belly', parent: null }] }] }));
+    // A model the table names, one it names that a fighter flies between the wings of, and one it does not name, a wedge with a
+    // tower on it, a bridge across the tower and a hangar in its belly: the command itself makes the first simpler, gives the
+    // second the parts it needs, and the third a shell.
+    const wedge = [[-60, 100], [60, 100], [0, -200]];
+    const hole = [[-14, 0], [14, 0], [14, 40], [-14, 40]];
+    // The belly is cut round the hangar's mouth.
+    const plate = new THREE.ShapeGeometry(new THREE.Shape(wedge.map(([x, z]) => new THREE.Vector2(x, z))));
+    const cut = new THREE.Shape(wedge.map(([x, z]) => new THREE.Vector2(x, z)));
+    cut.holes.push(new THREE.Path(hole.map(([x, z]) => new THREE.Vector2(x, z))));
+    const flat = (g: THREE.BufferGeometry, y: number): number[] => {
+      const p = g.toNonIndexed().getAttribute('position').array;
+      return Array.from({ length: p.length }, (_, i) => (i % 3 === 0 ? p[i] : i % 3 === 1 ? y : p[i - 1]));
+    };
+    const sidesOf = wedge.flatMap(([x, z], i) => {
+      const [u, w] = wedge[(i + 1) % 3];
+      return [x, 0, z, u, 0, w, u, 40, w, x, 0, z, u, 40, w, x, 40, z];
+    });
+    const hull = [...flat(new THREE.ShapeGeometry(cut), 0), ...flat(plate, 40), ...sidesOf, ...box(0, 55, 60, 12, 30, 16), ...box(0, 77, 60, 70, 14, 20)];
+    const hall = (...more: number[]): Buffer => glb([...box(0, 12.5, 0, 30, 1, 42), ...box(-14.5, 5, 0, 1, 16, 42), ...box(14.5, 5, 0, 1, 16, 42), ...box(0, 5, -20.5, 30, 16, 1), ...box(0, 5, 20.5, 30, 16, 1), ...more]);
+    writeFileSync(join(dir, 'ships/manifest.json'), JSON.stringify({ ships: [{ id: 'panels', file: 'tie_fighter.glb' }, { id: 'winged', file: 'ykl37r.glb' }, { id: 'wedge', file: 'wedge.glb', attachments: [{ file: 'wedge_hall.glb', hardpoint: 'Belly', parent: null }] }] }));
     writeFileSync(join(dir, 'ships/tie_fighter.glb'), glb([...box(0, 0, 0, 2, 2, 2), ...box(-3, 0, 0, 0.2, 6, 5), ...box(3, 0, 0, 0.2, 6, 5), ...box(0, 0, 0, 6, 0.4, 0.4)]));
-    writeFileSync(join(dir, 'ships/star_destroyer_2005e3.glb'), glb([...wedgeTris, ...box(0, 60, 60, 20, 40, 20)], [{ name: 'hp:belly', translation: [0, 5, 20], rotation: [0, 0, 0, 1] }]));
-    writeFileSync(join(dir, 'ships/star_destroyer_hangar.glb'), glb([...box(0, 9.5, 0, 20, 1, 30), ...box(-9.5, 0, 0, 1, 20, 30), ...box(9.5, 0, 0, 1, 20, 30), ...box(0, 0, -14.5, 20, 20, 1), ...box(0, 0, 14.5, 20, 20, 1)]));
+    writeFileSync(join(dir, 'ships/ykl37r.glb'), glb([...box(0, 0, 0, 5, 4, 18), ...box(0, -1, 0, 14, 0.6, 9), ...box(-7, -8, 0, 0.6, 14, 9), ...box(7, -8, 0, 0.6, 14, 9)]));
+    writeFileSync(join(dir, 'ships/wedge.glb'), glb(hull, [{ name: 'hp:belly', translation: [0, 0, 20], rotation: [0, 0, 0, 1] }]));
+    writeFileSync(join(dir, 'ships/wedge_hall.glb'), hall());
     const d = await makeHullShapes(dir, { log: quiet });
     const made = JSON.parse(readFileSync(join(dir, HULL_SHAPES_FILE), 'utf8'));
-    const wraps = (made.shapes['ships/star_destroyer_2005e3.glb'].parts as number[][]).map((p) => wrapOf(p, 0)!);
-    const at = (x: number, y: number, z: number): number => wraps.filter((w) => depthIn(w, x, y, z) > 0.01).length;
     ok(d.simpler === 2 && made.shapes['ships/tie_fighter.glb'].parts.length === 1 && made.shapes['ships/tie_fighter.glb'].simpler === 1, '4: a model the table names gets the few parts it is held to, and the file says so');
-    ok(wraps.length === 6 && at(0, 5, 20) === 0 && at(0, -1, 20) === 0 && at(0, 20, 20) > 0 && at(30, 20, 60) > 0 && at(0, 70, 60) > 0, "4: the wedge is one with its tower, but for the hangar's room in its belly, which stays open to fly into");
+    ok(simplerOf('ships/ykl37r.glb') === 1 && made.shapes['ships/ykl37r.glb'].parts.length > 1 && made.shapes['ships/ykl37r.glb'].fills === undefined && !made.shapes['ships/ykl37r.glb'].shell, `4: one whose line would fill the gap between its wings gets more (${made.shapes['ships/ykl37r.glb'].parts.length}), and needs no shell`);
+    // What a fighter meets at a place on the wedge: its shell where it has one, else its parts.
+    const big = made.shapes['ships/wedge.glb'] as HullShape;
+    const few = big.parts.map((p) => wrapOf(p, 0)!);
+    const world = new RAPIER.World({ x: 0, y: 0, z: 0 });
+    const { points, tris } = unpackShell(big.shell!);
+    const shell = world.createCollider(RAPIER.ColliderDesc.trimesh(points, tris, RAPIER.TriMeshFlags.ORIENTED | RAPIER.TriMeshFlags.FIX_INTERNAL_EDGES));
+    const ball = new RAPIER.Ball(GAP.ball);
+    const meets = (x: number, y: number, z: number): boolean => shell.intersectsShape(ball, { x, y, z }, { x: 0, y: 0, z: 0, w: 1 });
+    ok(few.length > 1 && few.length <= FIT.shelledParts && d.shells === 1 && big.fills! > 2, `4: the wedge is ${few.length} plain parts to a wall, which stand ${big.fills} m deep over a place a fighter gets to`);
+    ok(!meets(0, 6, 20) && !meets(0, -5, 20) && !meets(15, 60, 60) && !meets(-15, 60, 60), '4: and has a shell, by which a fighter goes up into the hangar and through under the bridge');
+    ok([[0, 14, 20], [16, 6, 20], [0, 55, 48], [25, 66, 60], [25, 44, 60], [0, 40, 0], [30, 0, 80]].every(([x, y, z]) => meets(x, y, z)), "4: and is stopped at the hangar's roof and wall, the tower, the bridge, the deck and the belly");
+    world.free();
     ok(hullShapesWant(dir) === null, '4: and status is content');
     made.shapes['ships/tie_fighter.glb'].simpler = 3;
     writeFileSync(join(dir, HULL_SHAPES_FILE), JSON.stringify(made));
     ok(/^1 ship or speeder models/.test(hullShapesWant(dir) ?? '') && (await makeHullShapes(dir, { log: quiet })).made === 1 && hullShapesWant(dir) === null, '4: one held to another number than the table says today is asked for, and made again');
-    // What was left open is in the entry too: a hangar converted again, or one the table says nothing of any more, is not passed over.
-    writeFileSync(join(dir, 'ships/star_destroyer_hangar.glb'), glb([...box(0, 9.5, 0, 20, 1, 30), ...box(-9.5, 0, 0, 1, 20, 30), ...box(9.5, 0, 0, 1, 20, 30), ...box(0, 0, -14.5, 20, 20, 1), ...box(0, 0, 14.5, 20, 20, 1), ...box(0, 3, 0, 1, 1, 1)]));
+    // What hangs on a hull is in its shell, so one converted again asks for the shell too.
+    writeFileSync(join(dir, 'ships/wedge_hall.glb'), hall(...box(0, 8, 0, 1, 1, 1)));
     const asked = hullShapesWant(dir) ?? '';
     const again = await makeHullShapes(dir, { log: quiet });
     // Two are made: the wedge, and the hangar, which has an outline of its own.
-    ok(/^2 ship or speeder models/.test(asked) && again.made === 2 && hullShapesWant(dir) === null, '4: so is a hull left open at a hangar that was converted again');
-    const shapes = JSON.parse(readFileSync(join(dir, HULL_SHAPES_FILE), 'utf8'));
-    shapes.shapes['ships/tie_fighter.glb'].open = 'star_destroyer_hangar.glb 1';
-    writeFileSync(join(dir, HULL_SHAPES_FILE), JSON.stringify(shapes));
-    ok(/^1 ship or speeder models/.test(hullShapesWant(dir) ?? ''), '4: and one left open where the table says nothing of it');
+    ok(/^2 ship or speeder models/.test(asked) && again.made === 2 && hullShapesWant(dir) === null, '4: so is a hull whose shell was made round a hangar that was converted again');
+
+    // Four hulls the table calls `whole`, one wrap round all that hangs still on them: with engines close by, and with thin guns
+    // held out wide, which the game leaves out, they get it; with engines that a fighter flies between, or guns as thick as that,
+    // the one wrap would shut the gap, and they keep their parts.
+    const pair = (file: string, at: number, down: number, slot: string): object[] => [-at, at].map((x) => ({ file, slot, kind: 'component', parent: null, hardpoint: null, place: [x, down, 0] }));
+    const bodies = ['kse_firespray_body', 'z95_body', 'hutt_fighter_heavy_body_s01', 'hutt_fighter_heavy_body_s03'];
+    const hung = [pair('engine_close.glb', 3.6, 0, 'engine'), pair('engine_wide.glb', 7, -8, 'engine'), pair('gun_thin.glb', 7, -13, 'weapon_0'), pair('gun_thick.glb', 7, -8, 'weapon_0')];
+    writeFileSync(join(dir, 'ships/manifest.json'), JSON.stringify({ ships: bodies.map((b, i) => ({ id: b, file: `${b}.glb`, attachments: hung[i] })) }));
+    for (const b of bodies) writeFileSync(join(dir, `ships/${b}.glb`), glb(box(0, 0, 0, 5, 4, 18)));
+    for (const [file, size] of [['engine_close', [2, 2, 6]], ['engine_wide', [0.6, 14, 9]], ['gun_thin', [0.6, 0.6, 9]], ['gun_thick', [2, 14, 9]]] as const) writeFileSync(join(dir, `ships/${file}.glb`), glb(box(0, 0, 0, size[0], size[1], size[2])));
+    await makeHullShapes(dir, { log: quiet });
+    const all = JSON.parse(readFileSync(join(dir, HULL_SHAPES_FILE), 'utf8')).shapes as Record<string, HullShape>;
+    const said = bodies.map((b) => all[`ships/${b}.glb`].whole === true);
+    ok(bodies.every((b) => simplerOf(`ships/${b}.glb`) === 'whole') && said[0] && !said[1], '4: a hull the table calls whole is called so in the file with its engines close by it, and is not with two that a fighter flies between');
+    ok(said[2] && !said[3], '4: nor with two guns as thick as the game gives a part, and is with thin ones, which the game leaves out');
+    writeFileSync(join(dir, HULL_SHAPES_FILE), JSON.stringify({ ...JSON.parse(readFileSync(join(dir, HULL_SHAPES_FILE), 'utf8')), format: HULL_SHAPES_FORMAT - 1 }));
+    ok(/older converter/.test(hullShapesWant(dir) ?? ''), '4: and a file of the format before is asked for whole');
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

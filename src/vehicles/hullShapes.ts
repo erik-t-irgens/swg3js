@@ -7,11 +7,14 @@
 // over where it stands, those on a wing with the wing they ride. So any fit a ship wears has the outline of the parts it wears.
 //
 // A model with no entry stands in with one wrap round it, its hollows filled, and a gun with none gets nothing; with no shapes
-// file at all, a vehicle is one wrap and one for each wing. A pod put together from two has no file of its own and gets one round each engine and one round its
-// cockpit, told apart by the joints they ride.
+// file at all, a vehicle is one wrap and one for each wing. A pod put together from two has no file of its own and gets one round
+// each engine and one round its cockpit, told apart by the joints they ride.
+//
+// A hull so big that smaller ships fly in its hollows has a shell in its entry besides (`shellOf`): one closed surface close
+// round all of it, which is what those ships meet, while its plain parts are for walls and for ships as big.
 import * as THREE from 'three';
 import { cellIndexOf } from './cells.ts';
-import { HULL_SHAPES_FILE, HULL_SHAPES_FORMAT, depthIn, roomIn, wrapOf, type Wrap } from './hullWrap.ts';
+import { GUN_THIN, HULL_SHAPES_FILE, HULL_SHAPES_FORMAT, depthIn, roomIn, unpackShell, wrapOf, type PackedShell, type Shell, type Wrap } from './hullWrap.ts';
 import { heaviestJoint } from './podHybrid.ts';
 import { POD_COCKPIT_JOINT } from './podSeat.ts';
 import { partOf, underPivot } from './shipAssembly.ts';
@@ -27,13 +30,15 @@ export interface SolidPart {
 }
 
 /**
- * What the game reads of one model file's entry: each part's corners, and `simpler` where the model is held to fewer parts than
- * its fit asks, `whole` being a hull whose vehicle is shut in one wrap (`shutIn`). `bytes` is the file's size, which `status` reads.
+ * What the game reads of one model file's entry: each part's corners, `whole` for a hull whose vehicle is shut in one wrap
+ * (`shutIn`), and the shell of a hull that has one, made round the whole ship and kept in the hull file's own frame. `bytes` is
+ * the file's size, which `status` reads.
  */
 export interface HullShape {
   bytes: number;
   parts: number[][];
-  simpler?: number | 'whole';
+  whole?: boolean;
+  shell?: PackedShell;
 }
 export interface HullShapesJson {
   format: number;
@@ -42,11 +47,8 @@ export interface HullShapesJson {
 
 /** What `solidParts` leaves out, of the things hung on a hull (never of the hull itself). */
 export const FITTINGS = {
-  /**
-   * A piece of a gun, or of what hangs on one, thinner than this share of the whole vehicle's longest side gets no part: a barrel
-   * with its mount is under a fifteenth, and the one turret that stands for its vehicle a quarter.
-   */
-  gun: 0.1,
+  /** A piece of a gun, or of what hangs on one, thinner than this share of the whole vehicle's longest side gets no part. */
+  gun: GUN_THIN,
   /** Any other thing hung on the hull, all of it together, shorter than this share of that side gets no part (a dish, a lamp, a turret's foot)... */
   small: 0.12,
   /** ...or than this one, for a wing, an engine or a booster: those belong to the ship's shape. */
@@ -69,6 +71,8 @@ export const FITTINGS = {
 const shapes = new Map<string, Float32Array[]>();
 /** The hulls whose vehicles are shut in one wrap: the converter's table says which, and why (`SIMPLER`, tools/swg/hullshapes.mjs). */
 const wholes = new Set<string>();
+/** The hulls with a shell, as the file has it: read out only when one is spawned. */
+const shells = new Map<string, PackedShell>();
 /** What the reading came to, for the console (`__debug.hullParts()`): how many models have parts, or why none has. */
 export const hullShapesNote = { models: 0, why: 'not read yet' };
 
@@ -76,6 +80,7 @@ export const hullShapesNote = { models: 0, why: 'not read yet' };
 export function setHullShapes(file: HullShapesJson | null): void {
   shapes.clear();
   wholes.clear();
+  shells.clear();
   hullShapesNote.models = 0;
   if (!file || file.format !== HULL_SHAPES_FORMAT || !file.shapes) {
     hullShapesNote.why = file ? `its format is ${file.format}, this game reads ${HULL_SHAPES_FORMAT}` : 'no file';
@@ -83,7 +88,8 @@ export function setHullShapes(file: HullShapesJson | null): void {
   }
   for (const [name, s] of Object.entries(file.shapes)) {
     shapes.set(name, s.parts.map((p) => Float32Array.from(p)));
-    if (s.simpler === 'whole') wholes.add(name);
+    if (s.whole) wholes.add(name);
+    if (s.shell) shells.set(name, s.shell);
   }
   hullShapesNote.models = shapes.size;
   hullShapesNote.why = '';
@@ -103,6 +109,12 @@ export async function loadHullShapes(baseUrl: string): Promise<void> {
     hullShapesNote.why = `it did not read (${err instanceof Error ? err.message : String(err)})`;
   }
   if (!hullShapesNote.models) console.info(`hull shapes: ${hullShapesNote.why}, so every ship and speeder meets walls with one simple wrap; make them with: npm run swg -- shapes assets-private`);
+}
+
+/** The shell of a vehicle whose hull has one, in the model's own frame; null for any other. */
+export function shellOf(model: THREE.Object3D): Shell | null {
+  const packed = shells.get(model.userData.shapeFile as string);
+  return packed ? unpackShell(packed) : null;
 }
 
 /** Write on a loaded model which file it is, so every copy of it can be known for that file's in an assembled vehicle. */

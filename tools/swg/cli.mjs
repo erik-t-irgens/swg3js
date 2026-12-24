@@ -109,9 +109,10 @@
 //                                                                  manifests in place, so stop the dev server first. A second run changes nothing
 //   node tools/swg/cli.mjs shapes <out-dir> [--only=<text>]
 //                                                                  the simple outlines ships, speeders and pods meet walls and one another with:
-//                                                                  a few convex parts for each of their models, into hull-shapes.json at the top
-//                                                                  of the folder (hullshapes.mjs). It reads no archive and converts no model; a
-//                                                                  second run works out only the models that have changed
+//                                                                  a few convex parts for each of their models, and a shell for a hull so big that
+//                                                                  others fly in its hollows, into hull-shapes.json at the top of the folder
+//                                                                  (hullshapes.mjs). It reads no archive and converts no model; a second run
+//                                                                  works out only the models that have changed
 //   node tools/swg/cli.mjs navgrid <planet>|all <out-dir> [--cell=2] [--slope=47] [--skip-existing]
 //                                                                  bake a world's outdoor walkability grid (nav.json, nav.bin) from the pack
 //                                                                  it already has: the terrain, the placements and the models' own triangles.
@@ -9843,10 +9844,10 @@ switch (cmd) {
     if (!pos[1]) usage();
     if (flags.has('--retail-only')) console.log('shapes: reads no archive, so --retail-only changes nothing');
     const t0 = performance.now();
-    console.log(`shapes: each model gets the fewest parts that bring nine in ten of its surface within ${FIT.share * 100}% of its vehicle's length (${FIT.most} m at the most) of the outline`);
+    console.log(`shapes: each model gets the fewest parts that bring nine in ten of its surface within ${FIT.share * 100}% of its vehicle's length (${FIT.most} m at the most) of the outline and fill no gap a fighter flies into; a hull too big for that has a shell as well`);
     const r = await makeHullShapes(pos[1], { only: options.only ? String(options.only) : null });
     if (!r.files) console.log(options.only ? `shapes: no ship's or speeder's model has "${options.only}" in its path, so nothing was made` : 'shapes: no ships and no speeders are converted yet, so there is nothing to outline (run ships and gallery first)');
-    else console.log(`shapes: ${r.parts} parts over ${r.files} models (${r.made} made now, ${r.files - r.made} as they were), ${r.trimmed} wires, masts and gun barrels left out, ${r.simpler} held to fewer parts by name, ${r.short} not brought that close, ${r.empty} with no body to outline; ${((performance.now() - t0) / 1000).toFixed(0)} s, ${r.to}`);
+    else console.log(`shapes: ${r.parts} parts over ${r.files} models (${r.made} made now, ${r.files - r.made} as they were), ${r.trimmed} wires, masts and gun barrels left out, ${r.simpler} held to fewer parts by name, ${r.shells} with a shell for smaller ships to fly round, ${r.filled ? `${r.filled} with a gap a fighter fits in still filled, ` : ''}${r.short} not brought that close, ${r.empty} with no body to outline; ${((performance.now() - t0) / 1000).toFixed(0)} s, ${r.to}`);
     break;
   }
 

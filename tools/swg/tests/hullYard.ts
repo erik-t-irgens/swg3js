@@ -9,8 +9,10 @@ import * as THREE from 'three';
 import { Physics, RAPIER, STILL, TRIMESH_FLAGS, cleanTrimesh } from '../../../src/core/physics.ts';
 import { HULL_RULE } from '../../../src/vehicles/hullRule.ts';
 import { markShapes, setHullShapes } from '../../../src/vehicles/hullShapes.ts';
-import { HULL_SHAPES_FORMAT } from '../../../src/vehicles/hullWrap.ts';
+import { HULL_SHAPES_FORMAT, packShell, wrapOf, type PackedShell } from '../../../src/vehicles/hullWrap.ts';
 import { Vehicle, specFor, type DriveInput, type VehicleKind } from '../../../src/vehicles/vehicle.ts';
+import { shellRound } from '../hullgaps.mjs';
+import { platingOf } from '../hullshapes.mjs';
 
 export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 export const DT = 1 / 60;
@@ -19,6 +21,11 @@ export const DT = 1 / 60;
 export interface Inside {
   skins: RAPIER.Collider[];
   solids: RAPIER.Collider[];
+  shell: RAPIER.Collider | null;
+  /** The look ahead for shells, which a test may take away to see what it is for. */
+  keepOffShells: (dt: number, physics: Physics) => void;
+  /** The very big ship whose shell the last look ahead stopped it short of. */
+  shellMet: Vehicle | null;
   ownHull: RAPIER.Collider[];
   colliderHandles: number[];
   loose: boolean;
@@ -92,6 +99,40 @@ export function ramNose(gap = 0): Made {
   markShapes(model, 'made/ram.glb');
   return { model, bounds: { min: [-3, 0, -6], max: [3, 3, 8 + gap] } };
 }
+
+/** A fighter of our own, shorter than a ship goes in one step at the fastest there is (`BODY_SPEED_CAP`): one block. */
+export function fighter(): Made {
+  const model = new THREE.Group();
+  model.add(new THREE.Mesh(box(5, 2, 6, 0, 1, 0)));
+  return { model, bounds: { min: [-2.5, 0, -3], max: [2.5, 2, 3] } };
+}
+
+type Box = [w: number, h: number, l: number, x: number, y: number, z: number];
+/** The shells made so far, by the ship's name: one takes seconds. */
+const shellsMade = new Map<string, PackedShell>();
+/** A hull of some lots of boxes, an outline part round each lot, and the shell the converter makes round them all unless `shell` is false. */
+function bigShip(name: string, lots: Box[][], bounds: Made['bounds'], shell: boolean): Made {
+  if (shell && !shellsMade.has(name)) {
+    const plating = platingOf(RAPIER, Float32Array.from(lots.flat().flatMap((b) => [...box(...b, 1 / 40).toNonIndexed().getAttribute('position').array])));
+    shellsMade.set(name, packShell(shellRound(plating, bounds)));
+    plating.free();
+  }
+  const parts = lots.map((list) => [...wrapOf(list.flatMap((b) => [...box(...b, 1 / 400).getAttribute('position').array]), 0)!.corners]);
+  setHullShapes({ format: HULL_SHAPES_FORMAT, shapes: { [name]: { bytes: 1, parts, shell: shell ? shellsMade.get(name) : undefined } } });
+  const model = new THREE.Group();
+  for (const b of lots.flat()) model.add(new THREE.Mesh(box(...b, 1 / 40)));
+  markShapes(model, name);
+  return { model, bounds };
+}
+/**
+ * A ship so big that others fly in its hollows: a slab 240 m long with a hall in its belly, 30 m wide and 80 long and open below
+ * (x -15 to 15, y 0 to 20, z -20 to 60), and a tower with a bridge across it that stands out 45 m either side, 40 m over the
+ * deck. Its outline is two blocks, which fill both.
+ */
+export const carrier = (shell = true): Made =>
+  bigShip('made/carrier.glb', [[[120, 20, 240, 0, 30, 0], [45, 20, 240, -37.5, 10, 0], [45, 20, 240, 37.5, 10, 0], [30, 20, 60, 0, 10, 90], [30, 20, 100, 0, 10, -70]], [[20, 40, 30, 0, 60, -60], [110, 16, 30, 0, 88, -60]]], { min: [-60, 0, -120], max: [60, 96, 120] }, shell);
+/** A station that is all height, as some are: 400 m of it on a foot of 40, its nought at the bottom. */
+export const spire = (): Made => bigShip('made/spire.glb', [[[40, 400, 40, 0, 200, 0]]], { min: [-20, 0, -20], max: [20, 400, 20] }, true);
 
 /** One world with a flat floor at nought (`floor` gives another), and the vehicles in it. */
 export class Yard {

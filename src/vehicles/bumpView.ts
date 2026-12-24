@@ -18,7 +18,7 @@ export type BumpKind = 'outline' | 'hull' | 'still' | 'ground' | 'pass';
 
 /** The key: each kind's colour in the interface's own palette, its name, and who meets it. */
 export const BUMP_KEY: readonly { kind: BumpKind; colour: PaletteName; name: string; who: string }[] = [
-  { kind: 'outline', colour: 'hot', name: 'Simple outline', who: 'What a ship or a speeder hits walls and other ships with. One left standing lets walls be until something moves it, so it may stand in a wall. You walk and shoot straight through it.' },
+  { kind: 'outline', colour: 'hot', name: 'Simple outline', who: 'What a ship or a speeder hits walls and other ships with. One left standing lets walls be until something moves it, so it may stand in a wall. You walk and shoot straight through it. A very big ship shows the closer one that smaller ships hit; walls and ships as big hit plainer parts, which are not shown.' },
   { kind: 'hull', colour: 'accent', name: 'Full hull', who: 'What people, shots, blades and the grapple meet on a ship or a speeder. Walls do not feel it.' },
   { kind: 'still', colour: 'good', name: 'Buildings and things', who: 'Solid for everybody: people, ships and shots.' },
   { kind: 'ground', colour: 'muted', name: 'Ground', who: 'Solid for people and shots. Ships and speeders are held up above it.' },
@@ -47,7 +47,8 @@ export function bumpKind(c: R.Collider, physics: Physics): BumpKind | null {
   const g = c.collisionGroups();
   const member = g >>> 16;
   if (!(g & 0xffff)) return null;
-  if (physics.isOutline(c.handle)) return 'outline';
+  // (The plain parts inside a very big hull's shell are met by walls and hulls as big alone, and would hide the shell's lines.)
+  if (physics.isOutline(c.handle)) return member === Group.bulk || (g & 0xffff) === Group.bulk ? null : 'outline';
   // A person is a member of every group (`defaultGroups`), a hull's skin never of the player's.
   if ((member & (Group.skin | Group.player)) === Group.skin) return 'hull';
   const type = c.shapeType();
