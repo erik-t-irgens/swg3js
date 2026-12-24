@@ -37,6 +37,7 @@ import { AIR } from '../air/airApi.ts';
 import { airTerms } from '../air/airHaze.ts';
 import { seeTextureOf, seeWorldTextureOf } from '../air/airSee.ts';
 import { PRE_FIXED } from '../exposure/preExpose.ts';
+import { layerTurnIn } from './cirrusSheet.ts';
 import { BAND_REACH, CLOUD_LAYER_MAX, CLOUD_LAYER_VEC4, CLOUD_MAP_RINGS, CLOUD_TYPES, CLOUD_TYPE_TUNE, STACK_BASE, STACK_COUNT, STACK_CUT0_AT, STACK_CUT1_AT, STACK_DENSITY, STACK_LEVEL_HI, STACK_LEVEL_LO, STACK_TOP, STACK_TYPE0, type CloudMapFace, type CloudTypeId } from './cloudLayers.ts';
 import { CLOUD_LOOK, NIGHT_EASE, type ShapeOps } from './cloudShape.ts';
 import { DROPLET_FIT, FAR_LIGHT, LIGHT_STEPS, ambientShareOf, deckSkyOf, deepLightOf, depthLightOf, dropletFitInto, farDiffuseOf, farLightInto, octaveFallsOf, octavesWith, rayPhasesOf, skyLightOf, stepLightOf, sunLightsClouds, type LightOps } from './cloudLight.ts';
@@ -675,8 +676,10 @@ export function streakInto(types: readonly string[], shares: readonly number[], 
     s += p.stretch * k;
     w += k;
   }
+  out[at] = seed;
+  out[at + 1] = turnDeg;
+  layerTurnIn(out, at);
   out[at] = w > 0 ? s / w : 1;
-  out[at + 1] = ((seed % 3600) / 3600) * Math.PI + (turnDeg * Math.PI) / 180;
 }
 
 /**

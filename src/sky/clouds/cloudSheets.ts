@@ -30,6 +30,7 @@
 //
 // Every frame's function writes kept typed arrays and reads kept records (a number handed across a call is a number made).
 
+import { layerTurnIn } from './cirrusSheet.ts';
 import { RECIPE_RANGE, RECIPE_TUNE, type RecipeDial } from './cloudRecipe.ts';
 import { CLOUD_LAYER_MAX, CLOUD_LAYER_VEC4, CLOUD_TYPES } from './cloudLayers.ts';
 
@@ -918,9 +919,14 @@ export function layersStep(feed: SheetFeed): void {
     // The stretch's axis: the layer's own fixed angle (`cloudMarch.ts`' `streakInto`'s: its seed and its turn), never the wind's.
     // (Each choice written by a plain branch into a typed slot: the lesson on a whole number met by a fraction.)
     AXIS[0] = 0;
-    if (on) AXIS[0] = ((layers[i].seed % 3600) / 3600) * Math.PI + (layers[i].turn * Math.PI) / 180;
-    SHEET_LAYER[o + 14] = Math.cos(AXIS[0]);
-    SHEET_LAYER[o + 15] = Math.sin(AXIS[0]);
+    AXIS[1] = 0;
+    if (on) {
+      AXIS[0] = layers[i].seed;
+      AXIS[1] = layers[i].turn;
+    }
+    layerTurnIn(AXIS, 0);
+    SHEET_LAYER[o + 14] = Math.cos(AXIS[1]);
+    SHEET_LAYER[o + 15] = Math.sin(AXIS[1]);
     // The lean's direction: the layer's wind now (the stack's s3.zw), or its drift's heading where the wind is under half a metre a
     // second (blended, as the anvil's lean is), nought where neither has one.
     AXIS[1] = 0;
