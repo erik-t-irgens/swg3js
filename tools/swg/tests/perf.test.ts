@@ -13,6 +13,7 @@
 //
 // Everything here is synthetic: numbers chosen for this test, nothing read from the game's files.
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import v8 from 'node:v8';
 import { PerformanceObserver } from 'node:perf_hooks';
 import * as THREE from 'three';
@@ -246,6 +247,67 @@ const pausedFrame = (ms: number, calls = 999, body?: () => void) => {
   const text = formatReport(r);
   ok(/frame cpu/.test(text) && /interiors/.test(text) && /skeletons: /.test(text) && /casters per cascade 3 \/ 2 \/ 1/.test(text), 'the table prints the frame, the sections, the passes and the groups');
   ok(text.split('\n').every((line) => line.length <= 110), 'no line of the table is wider than a console');
+  // On WebGPU nobody hands the report its draws (the portal renderer has no hook there and says so): the pass rows keep their
+  // times and what they hold of the draws is absent, never a table of noughts; the note says where they are counted.
+  PERF.drawsCounted = false;
+  try {
+    const g = perf.report();
+    const row = g.passes.find((p) => p.name === 'world');
+    ok(g.passes.length === r.passes.length && !!row && row.ms === world?.ms && row.calls === 1 && row.triangles === 1000, 'with the draws uncounted the pass rows still stand, with their times');
+    ok(g.passes.every((p) => p.draws === null && p.skinned === null && p.instanced === null && p.instances === null) && g.shadow === null, 'and say they hold no draws, no casters and no strays');
+    const said = formatReport(g);
+    ok(!/draws +skinned|casters per cascade/.test(said) && /pass \(per frame\).* n +tris/.test(said) && /note: what each pass drew is not counted on WebGPU here.*gpu\(\{ perf: true \}\)/.test(said), 'the table leaves those columns out and names the report that counts them');
+  } finally {
+    PERF.drawsCounted = true;
+  }
+  const portals = readFileSync(new URL('../../../src/world/portalRender.ts', import.meta.url), 'utf8');
+  ok(/if \(!GPU\.webgpu\) this\.hookDraws\(\);[^;]*\n\s*PERF\.drawsCounted = !GPU\.webgpu;/.test(portals), 'the portal renderer says whether it hands the draws over where it hangs the hook');
+}
+
+// ---------------------------------------------------------------------------------------------
+// The parts that had no name: each is opened and shut in the same stretch of the frame, no other of its own
+// name inside it and no way out between, so its milliseconds are its own and no section is left open.
+{
+  const src = (p: string): string => readFileSync(new URL(`../../../src/${p}`, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  const main = src('main.ts');
+  const world = src('world/world.ts');
+  /** Every stretch of code between a section's opening and its shutting, in order; a second opening before the shutting is a fault. */
+  const inside = (text: string, name: string): string[] => {
+    const out: string[] = [];
+    let at = 0;
+    for (;;) {
+      const from = text.indexOf(`perf.begin(SEC.${name});`, at);
+      if (from < 0) break;
+      const to = text.indexOf(`perf.end(SEC.${name});`, from);
+      assert.ok(to > from, `${name} is shut after it is opened`);
+      out.push(text.slice(from + `perf.begin(SEC.${name});`.length, to));
+      at = to;
+    }
+    assert.equal(text.split(`perf.end(SEC.${name});`).length - 1, out.length, `${name} is shut as often as it is opened`);
+    return out;
+  };
+  const prepare = inside(main, 'prepare');
+  const fit = [...inside(main, 'shadowFit'), ...inside(world, 'shadowFit')];
+  const compiles = inside(world, 'compiles');
+  ok(prepare.length === 3 && fit.length === 2 && compiles.length === 1, `the three new names stand where the work is (${prepare.length}, ${fit.length}, ${compiles.length} stretches)`);
+  ok([...prepare, ...fit, ...compiles].every((s) => !/\breturn\b|\bawait\b|perf\.(begin|end|passBegin|passEnd)\(/.test(s.replace(/\/\/[^\n]*/g, ''))), 'none of them holds another section or a way out');
+  ok(['eye.begin()', 'beginWaterFrame(', 'feedClouds()', 'airFrame(cam)', 'taa.begin(cam, postfx)', 'postfx?.begin()'].every((s) => prepare[0].includes(s)) && prepare[1].includes('collectBlades(') && prepare[2].includes('eye.frame()'), "`prepare` is the eye's exposure, the water, the clouds' feed, the air and the smoothing's start, and what the effects are told");
+  ok(fit[0].includes('vehicleMovers(m)') && fit[1].includes('csm.update()') && fit[1].includes('gpuSun.sync(') && compiles[0].trim() === 'this.drainCompiles();', "`shadowFit` is the movers' list and the cascades' fit, `compiles` the program queue's share");
+  const r = ((): { name: string; depth: number }[] => {
+    PERF.on = true;
+    for (let i = 0; i < PERF_TUNE.frames; i++)
+      frame(5, 1, () => {
+        for (const [a, b] of [[SEC.shadowFit, -1], [SEC.compiles, -1], [SEC.draw, SEC.prepare]]) {
+          perf.begin(a);
+          if (b >= 0) perf.begin(b);
+          spend(1);
+          if (b >= 0) perf.end(b);
+          perf.end(a);
+        }
+      });
+    return perf.report().sections;
+  })();
+  ok(r.map((s) => `${s.name} ${s.depth}`).join() === 'shadowFit 0,compiles 0,draw 0,prepare 1', `the report prints them in the frame's order, each under its parent (${r.map((s) => `${s.name} ${s.depth}`).join()})`);
 }
 
 // ---------------------------------------------------------------------------------------------

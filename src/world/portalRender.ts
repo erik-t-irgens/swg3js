@@ -424,6 +424,8 @@ export class PortalRenderer {
     // On WebGPU there is no `renderBufferDirect` to hook (the GPU port's step 3): a pass that throws is still caught, and
     // named by the pass rather than the object.
     if (!GPU.webgpu) this.hookDraws();
+    // And nobody hands the frame report its draws there, so its pass rows say so rather than nought.
+    PERF.drawsCounted = !GPU.webgpu;
     // A skeleton is worked out once a frame inside `render`, not once a pass (commit 3b, `skeletonOnce.ts`).
     installSkeletonOnce();
     this.portalMat = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false, depthTest: true, side: THREE.DoubleSide });

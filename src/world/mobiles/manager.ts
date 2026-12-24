@@ -12,6 +12,8 @@
 // casting (at 2 Hz, by size, screen and the cascades' light boxes), and `frustumCulled` (the switch,
 // off while the body lies off its feet: dead, a ragdoll, knocked down, or in an idle lying at full length).
 import * as THREE from 'three';
+import { GPU } from '../../core/gpuSwitch.ts';
+import { keeperLike, letGoDrawn } from '../letGo.ts';
 import { Group, groups, RAPIER, type Physics } from '../../core/physics';
 import type { Terrain } from '../terrain';
 import type { Bolts } from '../../combat/bolts';
@@ -222,6 +224,12 @@ export interface MobileManagerDeps {
    */
   groundIfCached?(x: number, z: number): number | null;
   groundSolid?(x: number, z: number): boolean;
+  /**
+   * Whether the ground itself has come under a point (`World.groundHolds`), which `groundSolid` answers by distance alone:
+   * a body out of doors within reach over ground still to be made is held where it stands (`airless.ts`). None wired, held
+   * by nothing.
+   */
+  groundHolds?(at: { readonly x: number; readonly z: number }): boolean;
   /**
    * How the portal renderer's last frame saw the rooms of the body under this root (its group): 0 unseen,
    * 1 seen, 2 one room past a seen one, -1 left to the frustum (the switch off, nothing drawn since, a body
@@ -942,6 +950,35 @@ export class MobileManager {
 
   /** Weapon models already prepared (or being), by file: the rack's copies share their materials, so one preparation serves them all. */
   private readonly preparedWeapons = new Map<string, Promise<void>>();
+  /**
+   * On WebGPU, one keeper a material of every weapon prepared (`keeperLike`, a group a file), never in the scene: what makes
+   * the line above true. Three lets a pipeline go with the last body that holds the weapon (`Mobile.dispose`), and the next one
+   * to take it up then built it again inside a frame, 12 to 17 ms. They go with this world (`dispose`).
+   */
+  readonly weaponKeepers = new THREE.Group();
+
+  /** A weapon's model made ready to be held, once a file and for good: its first copy prepared, and what keeps it ready with it. */
+  private weaponReady(file: string, model: THREE.Object3D): Promise<void> {
+    const known = this.preparedWeapons.get(file);
+    if (known) return known;
+    const label = `weapon:${file}`;
+    let ready = this.deps.assets.prepareRoot(model, label);
+    if (GPU.webgpu && !this.disposed) {
+      const keepers = new THREE.Group();
+      const kept = new Set<unknown>();
+      model.traverse((o) => {
+        const mesh = o as THREE.Mesh;
+        if (!mesh.isMesh || kept.has(mesh.material)) return;
+        kept.add(mesh.material);
+        const k = keeperLike(mesh, 'weapon keeper');
+        if (k) keepers.add(k);
+      });
+      this.weaponKeepers.add(keepers);
+      ready = Promise.all([ready, this.deps.assets.prepareRoot(keepers, label)]).then(() => undefined);
+    }
+    this.preparedWeapons.set(file, ready);
+    return ready;
+  }
 
   /**
    * What a person holds and plays with (arms.ts): a gun off the rack with its weapon's own carry
@@ -1013,14 +1050,7 @@ export class MobileManager {
     const model = await rack.model(def);
     // A thing with no model of its own (a dancer's prop that is a particle effect) has nothing to
     // prepare: the group is empty, and preparing an empty group would key the cache on null.
-    if (def.file) {
-      let ready = this.preparedWeapons.get(def.file);
-      if (!ready) {
-        ready = this.deps.assets.prepareRoot(model, `weapon:${def.file}`);
-        this.preparedWeapons.set(def.file, ready);
-      }
-      await ready;
-    }
+    if (def.file) await this.weaponReady(def.file, model);
     const b = def.bounds;
     const saber = decided.hold === 'saber';
     const color = saber ? (/sith|dark|inquisitor/.test(entry.id) ? DARK_BLADE : LIGHT_BLADES[Math.floor(rand() * LIGHT_BLADES.length)]) : 0xffffff;
@@ -1272,8 +1302,9 @@ export class MobileManager {
       // Whether that room has collision under it this instant, asked every frame and not on the
       // follow's quarter-second, as the fighters ask it: it is two lookups, and a quarter of a second
       // of falling through a floor that has gone is half a metre nobody asked for. A perched body is
-      // held the same way, and this line writes the hold every frame, so the perch is part of it.
-      m.setAirless(m.perched || (held.cell !== null && !(this.deps.cellSolid?.(held.cell) ?? true)));
+      // held the same way, and this line writes the hold every frame, so the perch is part of it; and so is
+      // one out of doors over ground that has not come yet (`groundWaits`).
+      m.setAirless(m.perched || (held.cell !== null && !(this.deps.cellSolid?.(held.cell) ?? true)) || (held.cell === null && this.groundWaits(m)));
       const tier = this.tierOf(m, camera, ctx.playerPos, shadows, tune, held);
       // The whole cull: a group that is not visible is in no pass at all, and the scene's matrix walk steps over it
       // (`BodyGroup.culled`); the walk after it comes back works its whole body out again.
@@ -1570,6 +1601,15 @@ export class MobileManager {
   /** The world's far ground readers, handed to every body as the same two closures (commit 4b). */
   private readonly groundCached =(x: number, z: number): number | null => this.deps.groundIfCached?.(x, z) ?? null;
   private readonly groundSolid = (x: number, z: number): boolean => this.deps.groundSolid?.(x, z) ?? true;
+
+  /**
+   * Whether a body out of doors stands over ground within the physics' reach that has not come yet. Past that reach no
+   * ground is ever solid, and what is there is put back on it four times a second as it always was (`liftToGround`).
+   */
+  private groundWaits(m: Mobile): boolean {
+    const d = this.deps;
+    return d.groundHolds !== undefined && !d.groundHolds(m.pos) && this.groundSolid(m.pos.x, m.pos.z);
+  }
 
   /**
    * The physics a person's cover search casts through, made once and handed to every body, as the
@@ -1909,5 +1949,11 @@ export class MobileManager {
     this.held.clear();
     this.pending.clear();
     this.version++;
+    // The weapons' keepers let go too, once whatever is still being prepared is done: one built after it was let go would stand.
+    void Promise.all(this.preparedWeapons.values()).then(() => {
+      letGoDrawn(this.weaponKeepers);
+      this.weaponKeepers.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
+      this.weaponKeepers.clear();
+    });
   }
 }

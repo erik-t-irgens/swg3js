@@ -954,7 +954,7 @@ function memory(own: Record<string, number>, sharers: string[] = [], piece = 0) 
   const manager = src('world/mobiles/manager.ts');
   const worldSrc = src('world/world.ts');
   // A body perched on something raised outdoors is held by the same line (`perch.ts`), which is written every frame.
-  ok(/m\.setAirless\(m\.perched \|\| \(held\.cell !== null && !\(this\.deps\.cellSolid\?\.\(held\.cell\) \?\? true\)\)\);/.test(manager), "the manager asks every frame whether a body's room has collision under it, or it is held perched");
+  ok(/m\.setAirless\(m\.perched \|\| \(held\.cell !== null && !\(this\.deps\.cellSolid\?\.\(held\.cell\) \?\? true\)\) \|\| \(held\.cell === null && this\.groundWaits\(m\)\)\);/.test(manager), "the manager asks every frame whether a body's room has collision under it, or it is held perched, or out of doors its ground is still to come");
   // The mobiles' deps are the ones whose room falls back on nothing; the fighters' still fall back on
   // the player's, since a fighter is stood beside the player.
   ok(/cellAt: \(p, room\) => \(room !== undefined \? this\.layoutStream\?\.buildingWithRoom\(p, room\) : null\) \?\? this\.layoutStream\?\.buildingAt\(p\) \?\? null,[\s\S]{0,700}cellSolid: \(state\) => this\.layoutStream\?\.cellsSolid\(state\) \?\? true,/.test(worldSrc), "the world answers it from the streamer's own colliders, a body stood with the data's own room takes that room, and one stood where no room holds it is in no room, never in the player's");

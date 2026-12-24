@@ -598,8 +598,8 @@ export async function startWebGPU(canvas: HTMLCanvasElement, opts: { reversedDep
     forced(name: string, why: string) {
       if (!forcedOff.has(name)) forcedOff.set(name, why);
     },
-    perf(o) {
-      return gpuFramePerf(renderer, { ended: () => frame.ended, cascadeNodes: () => ((sunNow?.node as Any)?._shadowNodes ?? []) as Any[], switches: drawSwitchesNow, timer }, o);
+    perf(o, kinds) {
+      return gpuFramePerf(renderer, { ended: () => frame.ended, cascadeNodes: () => ((sunNow?.node as Any)?._shadowNodes ?? []) as Any[], switches: drawSwitchesNow, timer, kinds }, o);
     },
     keys(o) {
       // Pass 1, wave 5: the pipelines made for a draw into a motion target, the see-through ones named.

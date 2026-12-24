@@ -266,7 +266,10 @@ function swayFormOf(m: THREE.Material): boolean {
 /** The material scan's call (`World.adoptMaterials`), after the card rule's, in the same iteration: a material of a swaying model is wrapped. */
 export function swayWrap(m: THREE.Material): void {
   if (!SWAY_ON || typeof m.userData.swgSway !== 'string' || !(m as THREE.MeshStandardMaterial).isMeshStandardMaterial) return;
-  if (chainHas(m.onBeforeCompile, SWAY_HOOK)) return;
+  if (!chainHas(m.onBeforeCompile, SWAY_HOOK)) putSway(m);
+}
+/** The wrap itself, in a function of its own as the highlight's is and for its reason (`applySpec`). */
+function putSway(m: THREE.Material): void {
   // The trees' gust form, where the arrival chose it: the chunk's output rewritten after it is put in, under a key of its own.
   const form = swayFormOf(m);
   wrapCompile(m as unknown as Wrappable, SWAY_HOOK, form ? 'sway-wind7' : 'sway', (shader) => {
@@ -297,23 +300,22 @@ const depthOf = new WeakMap<THREE.Material, THREE.MeshDepthMaterial>();
 
 /** The depth material a swaying material's shadow is drawn with: made once, carrying its model's mark, let go of with its source. */
 export function swayDepthFor(source: THREE.Material): THREE.MeshDepthMaterial {
-  let d = depthOf.get(source);
-  if (!d) {
-    d = new THREE.MeshDepthMaterial();
-    d.name = `sway depth (${source.name})`;
-    d.userData.swgSway = source.userData.swgSway;
-    // The source's own form (the trees' gust form where the arrival that wrapped it chose it).
-    const form = swayFormOf(source);
-    d.onBeforeCompile = (form ? swayDepthFormHook : swayDepthHook) as unknown as THREE.MeshDepthMaterial['onBeforeCompile'];
-    d.customProgramCacheKey = form ? swayDepthFormKey : swayDepthKey;
-    depthOf.set(source, d);
-    SWAY_STATS.depthMaterials++;
-    const depth = d;
-    source.addEventListener('dispose', () => {
-      depth.dispose();
-      depthOf.delete(source);
-    });
-  }
+  return depthOf.get(source) ?? makeSwayDepth(source);
+}
+function makeSwayDepth(source: THREE.Material): THREE.MeshDepthMaterial {
+  const d = new THREE.MeshDepthMaterial();
+  d.name = `sway depth (${source.name})`;
+  d.userData.swgSway = source.userData.swgSway;
+  // The source's own form (the trees' gust form where the arrival that wrapped it chose it).
+  const form = swayFormOf(source);
+  d.onBeforeCompile = (form ? swayDepthFormHook : swayDepthHook) as unknown as THREE.MeshDepthMaterial['onBeforeCompile'];
+  d.customProgramCacheKey = form ? swayDepthFormKey : swayDepthKey;
+  depthOf.set(source, d);
+  SWAY_STATS.depthMaterials++;
+  source.addEventListener('dispose', () => {
+    d.dispose();
+    depthOf.delete(source);
+  });
   return d;
 }
 
