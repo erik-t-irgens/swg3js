@@ -94,7 +94,7 @@ function holdsMaterial(what: string, g: ChainGraph): void {
   ok(g.mesh.material === m && g.mesh.geometry === GPU_FX_TRIANGLE && g.mesh.frustumCulled === false, `${what}: drawn on the chain's triangle, never culled`);
   ok(Object.keys(g.parts.textures).length === g.textures, `${what}: it binds ${g.textures} picture${g.textures === 1 ? '' : 's'} (rule 4), each a slot of its own`);
   const bases = new Set(Object.values(g.parts.textures).map((t: Any) => t.fallback));
-  ok(bases.size === g.textures, `${what}: no two slots share a fallback picture (two nodes holding one texture would be one binding)`);
+  ok(bases.size === g.textures, `${what}: no two slots share a fallback picture`);
 }
 
 // ---------------------------------------------------------------- the triangle
