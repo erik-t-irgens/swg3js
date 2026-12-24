@@ -36,20 +36,28 @@ export const LIFE_DAY_TO = [0, 5] as const;
  * `weatherStability` of 50 to 90 per world, which it turns into chances of each level, and a duration of an hour before a
  * new level is chosen), and nothing here reads them: these weights are the game's own choice and stay so until somebody
  * decides otherwise. Keys are pack ids; a key matches a pack id equal to it or starting with it and an underscore.
+ *
+ * How often it rains, a rule the owner chose: halfway between a guess of our own (30 to 65% of the time, whose numbers
+ * `weather.test.ts` keeps) and what observers report at the nearest real place (4 to 18%: the University of Washington's cloud atlas,
+ * daytime land stations 1971 to 1996). The levels whose rows rain hold the guess's numbers, so their proportions to one another; the
+ * dry levels' are the guess's raised together until it rains that often. Each line says how much of the time it rains there, and the
+ * real place with its own share. Rain falls from level 1 on Dantooine, Dathomir and Talus, from level 2 on the others; Tatooine and Lok
+ * (dust) and Mustafar (smoke) have none, and the rule leaves them alone.
  */
 export const CLIMATES: Readonly<Record<string, readonly number[]>> = {
   tatooine: [60, 20, 12, 6, 2],
   lok: [55, 20, 13, 8, 4],
-  naboo: [40, 22, 18, 13, 7],
-  corellia: [45, 22, 17, 11, 5],
-  dantooine: [45, 20, 17, 12, 6],
-  dathomir: [35, 22, 20, 15, 8],
-  endor: [35, 22, 20, 15, 8],
-  rori: [30, 22, 22, 17, 9],
-  talus: [40, 22, 18, 13, 7],
-  yavin4: [35, 20, 20, 16, 9],
+  naboo: [77, 42, 18, 13, 7], // rains 24%; northern Italy 10%
+  corellia: [65, 32, 17, 11, 5], // rains 25%; the British Isles 18%
+  dantooine: [128, 20, 17, 12, 6], // rains 30%; the East African savanna 5%
+  dathomir: [118, 22, 20, 15, 8], // rains 36%; the Andes' cloud forest 6%
+  endor: [66, 42, 20, 15, 8], // rains 28%; northern California and the Pacific Northwest 14%
+  rori: [73, 54, 22, 17, 9], // rains 27%; the US Gulf coast 7%
+  talus: [109, 22, 18, 13, 7], // rains 36%; southern Chile's coast 11%
+  yavin4: [88, 50, 20, 16, 9], // rains 25%; Guatemala 4%
   mustafar: [60, 25, 15],
-  kashyyyk: [35, 22, 20, 15, 8],
+  kashyyyk: [79, 50, 20, 15, 8], // rains 25%; the coast of Phuket and Malaya 7%
+  taanab: [86, 34, 15, 10, 5], // rains 20%; the Great Plains 10%
 };
 export const DEFAULT_CLIMATE: readonly number[] = [50, 20, 15, 10, 5];
 
