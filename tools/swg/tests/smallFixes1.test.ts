@@ -1,12 +1,13 @@
 // Small fixes 1 (A:\swg3js\port\pass3-design\small-fixes\FIXES-1.md), the game's own code under node, each item at its dials'
-// starts held to today's picture and at their other values to what the brief asks:
-//   1. the see-through light (`src/world/seeThrough.ts`): its reference rebuilt by the air's twin, one at the reference noon
-//      to the bit, darker at night by the light's own ratio, the eye's make-up by its own curve and the eye's glow dial, the
-//      floor, the switch off exactly one; the glow names; the particles' and the kick-up's lines; the particles' program's code
-//      untouched (the particles' own fill run with the light is `seeThroughAlloc.test.ts`');
-//   2. the night flare's numbers from the brightest body (`flareSources.ts`, `skyMotion.ts`): off, today's numbers to a hash of
-//      the code before the change; on, the disc the sky draws and the moon slot's glow grown with the body, a wide one a veil;
-//      the flare pass's veil in both its programs' texts;
+// starts and at their other values held to what the brief asks:
+//   1. the see-through light (`src/world/seeThrough.ts`): at the start one at noon, darker at dusk and darker still at midnight;
+//      its reference rebuilt by the air's twin, one at the reference noon to the bit, darker at night by the light's own ratio,
+//      the eye's make-up by its own curve and the eye's glow dial, the floor, exactly one with no light to read; the glow names;
+//      the particles' and the kick-up's lines; the particles' program's code untouched (the particles' own fill run with the
+//      light is `seeThroughAlloc.test.ts`');
+//   2. the night flare's numbers from the brightest body (`flareSources.ts`, `skyMotion.ts`): the disc the sky draws and the
+//      moon slot's glow grown with the body, a wide one a veil; with no applied system SWG's moon, to a hash of the code that
+//      knew no other; the flare pass's veil in both its programs' texts;
 //   3. the town glow's dome (`cityGlow.ts`, `nightGpu.ts`): off, today's numbers to a hash of the code before; its shape at
 //      0.5, 2 and 10 km; the overhead share; the card's selects;
 //   4. the haze's test dials (`hazeTest.ts`, `airTables.ts`): their starts are today's constants to the bit, held to their
@@ -18,14 +19,18 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as THREE from 'three';
+import ts from 'typescript';
 import { F, LUMA_B, LUMA_G, LUMA_R, setVisibility, worldRecord } from '../../../src/sky/air/airParams.ts';
 import { AIR_LIGHT, AirTwin, DEPTH_FLOATS, MOON_SHARE, PSI_FLOATS, TATOOINE_NOON_ELEVATION, buildDepthTable, buildPsiTable, sceneUnits, writeTwinLighting } from '../../../src/sky/air/airTwin.ts';
 import { AIR_SIZES, HAZE_SUB, makeAirFrame } from '../../../src/sky/air/airApi.ts';
 import { EYE_TUNE, OFF_MEAN, targetStops } from '../../../src/sky/exposure/eyeMath.ts';
 import { SEE_THROUGH, SEE_THROUGH_GLOW, SEE_THROUGH_IN, SEE_THROUGH_REF, SEE_THROUGH_REF_LUM, seeThroughFrame, seeThroughGlows, tuneSeeThroughGlow } from '../../../src/world/seeThrough.ts';
-import { AIR_TUNE } from '../../../src/world/volumetrics/airTune.ts';
+import { AIR_TUNE, tuneAir } from '../../../src/world/volumetrics/airTune.ts';
+import { evaluateArgs } from '../../../src/ui/debugModel.ts';
 import { AIR_DIALS } from '../../../src/world/volumetrics/airDials.ts';
+import { newKickLight } from '../../../src/world/volumetrics/airParticles.ts';
 import { AIR_FLARE_IN, FLARE_SEEN, airFlareDiscs, airFlareLights } from '../../../src/sky/night/flareSources.ts';
+import { bodyDiscRadius } from '../../../src/core/fx/flareMath.ts';
 import { FLARE_AIR, NIGHT_TUNE, NIGHT_TUNE_RANGE, nightDialSet } from '../../../src/sky/night/nightTune.ts';
 import { CityGlow, GLOW_OVERHEAD, glowToward } from '../../../src/sky/night/cityGlow.ts';
 import { HAZE_GRIDS, HAZE_TEST, HAZE_TEST_STATE, hazeTestAtStart, hazeTestInto, hazeTestWords, tuneHazeTest } from '../../../src/sky/air/hazeTest.ts';
@@ -89,9 +94,8 @@ function twinLighting(sunDeg: number, moonDeg: number, night: boolean): ReturnTy
   return L;
 }
 /** The see-through light's inputs from lighting fields, as `world.ts`' `writeSeeThrough` writes them. */
-function inputs(L: ReturnType<typeof blank>, lightY: number, overcast: number, lit: number, floor: number): void {
+function inputs(L: ReturnType<typeof blank>, lightY: number, overcast: number, floor: number): void {
   const i = SEE_THROUGH_IN;
-  i.lit = lit;
   i.floor = floor;
   i.none = false;
   i.ambient[0] = L.ambient.r;
@@ -115,16 +119,27 @@ function inputs(L: ReturnType<typeof blank>, lightY: number, overcast: number, l
   const want = [noon.ambient.r * ka + noon.main.r * km, noon.ambient.g * ka + noon.main.g * km, noon.ambient.b * ka + noon.main.b * km];
   ok(want.every((v, k) => rel(v, SEE_THROUGH_REF[k]) < 1e-9), `the reference is the twin's own clear Tatooine noon in the scene's light units, the sky's light above and the sun's (${want.map((v) => v.toFixed(5)).join(', ')})`);
   ok(Math.abs(lum(km * noon.main.r, km * noon.main.g, km * noon.main.b) - 1.903) < 0.02, `its sun is today's noon key light (${lum(km * noon.main.r, km * noon.main.g, km * noon.main.b).toFixed(4)} against 1.903, the twin's own 1%)`);
-  ok(AIR_TUNE.seeThrough.lit === 0 && AIR_TUNE.seeThrough.floor === 0, 'both dials start at today\'s picture: the switch off, no floor');
+  ok(Object.keys(AIR_TUNE.seeThrough).join() === 'floor' && AIR_TUNE.seeThrough.floor === 0, 'the light has no switch: its one number is the floor, none to start');
 
-  // Off: exactly one, whatever the light.
-  inputs(twinLighting(-30, 45, true), -0.5, 0.7, 0, 0.03);
-  seeThroughFrame();
-  ok(!SEE_THROUGH.on && [...SEE_THROUGH.weather, ...SEE_THROUGH.alpha].every((v) => Object.is(v, 1)) && SEE_THROUGH.share === 1 && SEE_THROUGH.eye === 1, 'off: both answers are exactly one at night under a floor, so the particles multiply by nothing (today\'s picture to the bit)');
-  SEE_THROUGH_IN.lit = 1;
+  // The game's own start (nothing moved) at noon, at dusk and at midnight, on the very function the frame runs: the light acts at
+  // each, noon as painted, then darker and darker, never white and never gone.
+  const shown = (L: ReturnType<typeof blank>, lightY: number): { weather: number; alpha: number; on: boolean } => {
+    inputs(L, lightY, 0, AIR_TUNE.seeThrough.floor);
+    seeThroughFrame();
+    // As the eye shows them: the weather's quads take the eye's make-up besides (`eye`), the alpha quads carry it already.
+    return { weather: lum(SEE_THROUGH.weather[0], SEE_THROUGH.weather[1], SEE_THROUGH.weather[2]) * SEE_THROUGH.eye, alpha: lum(SEE_THROUGH.alpha[0], SEE_THROUGH.alpha[1], SEE_THROUGH.alpha[2]), on: SEE_THROUGH.on };
+  };
+  const atNoon = shown(noon, Math.sin(TATOOINE_NOON_ELEVATION));
+  const atDusk = shown(twinLighting(3, -3, false), Math.sin(3 * DEG));
+  const atMidnight = shown(twinLighting(-60, 60, true), Math.sin(60 * DEG));
+  ok(atNoon.on && atDusk.on && atMidnight.on && Math.abs(atNoon.weather - 1) < 1e-9 && Math.abs(atNoon.alpha - 1) < 1e-9, 'at the start the light acts by day and by night, and a clear noon shows rain, dust and smoke exactly as painted');
+  ok([atDusk, atMidnight].every((v) => v.weather < 1 && v.alpha < 1 && v.weather > 1e-3 && Math.abs(v.weather - v.alpha) < 1e-9) && atMidnight.weather < atDusk.weather, `as the eye shows them, of their noon look: dusk ${(atDusk.weather * 100).toFixed(1)}%, a moonlit midnight ${(atMidnight.weather * 100).toFixed(1)}%, rain and smoke alike: dim, not white and not gone`);
+
+  // Nothing to read: exactly one, whatever the light and the floor.
+  inputs(twinLighting(-30, 45, true), -0.5, 0.7, 0.03);
   SEE_THROUGH_IN.none = true;
   seeThroughFrame();
-  ok(!SEE_THROUGH.on && [...SEE_THROUGH.weather, ...SEE_THROUGH.alpha].every((v) => v === 1), 'on with no lighting fields (a space zone, the procedural dome): one');
+  ok(!SEE_THROUGH.on && [...SEE_THROUGH.weather, ...SEE_THROUGH.alpha].every((v) => Object.is(v, 1)) && SEE_THROUGH.share === 1 && SEE_THROUGH.eye === 1, 'with no lighting fields (a space zone, the procedural dome) both answers are exactly one, under a floor too, so the particles multiply by nothing');
 
   // Exactly one at the reference light: the sky's light alone, its unit taken out, standing at the reference.
   SEE_THROUGH_IN.none = false;
@@ -134,20 +149,20 @@ function inputs(L: ReturnType<typeof blank>, lightY: number, overcast: number, l
   SEE_THROUGH_IN.floor = 0;
   ok((1 / AIR_LIGHT.ambient) * AIR_LIGHT.ambient === 1, 'the test\'s own light lands on the reference exactly (its unit\'s inverse times it is one)');
   seeThroughFrame();
-  ok(SEE_THROUGH.on && [...SEE_THROUGH.weather, ...SEE_THROUGH.alpha].every((v) => v === 1) && SEE_THROUGH.eye === 1 && SEE_THROUGH.share === 1, 'on, at the reference light: both answers exactly one, the eye\'s make-up exactly one (the noon look kept by construction)');
+  ok(SEE_THROUGH.on && [...SEE_THROUGH.weather, ...SEE_THROUGH.alpha].every((v) => v === 1) && SEE_THROUGH.eye === 1 && SEE_THROUGH.share === 1, 'at the reference light: both answers exactly one, the eye\'s make-up exactly one (the noon look kept by construction)');
 
   // The twin's own noon: one to the double's last bits.
-  inputs(noon, Math.sin(TATOOINE_NOON_ELEVATION), 0, 1, 0);
+  inputs(noon, Math.sin(TATOOINE_NOON_ELEVATION), 0, 0);
   seeThroughFrame();
-  ok([...SEE_THROUGH.weather, ...SEE_THROUGH.alpha].every((v) => Math.abs(v - 1) < 1e-12), `on, at the twin's clear Tatooine noon: one (${[...SEE_THROUGH.weather].map((v) => v.toFixed(15)).join(', ')})`);
+  ok([...SEE_THROUGH.weather, ...SEE_THROUGH.alpha].every((v) => Math.abs(v - 1) < 1e-12), `at the twin's clear Tatooine noon: one (${[...SEE_THROUGH.weather].map((v) => v.toFixed(15)).join(', ')})`);
   // The floor does not bind at noon.
-  inputs(noon, Math.sin(TATOOINE_NOON_ELEVATION), 0, 1, 0.05);
+  inputs(noon, Math.sin(TATOOINE_NOON_ELEVATION), 0, 0.05);
   seeThroughFrame();
   ok([...SEE_THROUGH.weather, ...SEE_THROUGH.alpha].every((v) => Math.abs(v - 1) < 1e-12), 'the floor at its highest changes nothing at noon');
 
   // A moonlit night: darker by the light's own ratio, channel by channel.
   const night = twinLighting(-30, 45, true);
-  inputs(night, Math.sin(45 * DEG), 0, 1, 0);
+  inputs(night, Math.sin(45 * DEG), 0, 0);
   seeThroughFrame();
   const t = Math.min(1, Math.sin(45 * DEG) / AIR_TUNE.rain.sunUpTo);
   const up = t * t * (3 - 2 * t);
@@ -165,21 +180,21 @@ function inputs(L: ReturnType<typeof blank>, lightY: number, overcast: number, l
   // make-up is only that share, and they show at the lit surface's ratio to noon still.
   EYE_TUNE.glow = 0.5;
   const kept = Math.sqrt(eye); // the half of the eye's make-up their program keeps
-  inputs(night, Math.sin(45 * DEG), 0, 1, 0);
+  inputs(night, Math.sin(45 * DEG), 0, 0);
   seeThroughFrame();
   const alphaHalf = [...SEE_THROUGH.alpha];
   const shownHalf = alphaHalf.map((v, k) => (v * kept) / (ratio[k] * eye));
-  inputs(night, Math.sin(45 * DEG), 0, 1, 0.02);
+  inputs(night, Math.sin(45 * DEG), 0, 0.02);
   seeThroughFrame();
   const floored = [...SEE_THROUGH.alpha];
   EYE_TUNE.glow = 1;
   ok(shownHalf.every((v) => Math.abs(v - 1) < 1e-9) && floored.every((v, k) => rel(v, Math.max(alphaHalf[k], 0.02 / kept)) < 1e-9), `at the eye's glow 0.5 the alpha quads take half the make-up (their program keeps the other half), so they show at the night's ratio to noon as a lit surface does (${shownHalf.map((v) => v.toFixed(9)).join(', ')}), and the floor stands over the half they keep`);
   // The floor, as the eye shows it.
-  inputs(night, Math.sin(45 * DEG), 0, 1, 0.02);
+  inputs(night, Math.sin(45 * DEG), 0, 0.02);
   seeThroughFrame();
   ok(SEE_THROUGH.alpha.every((v) => v >= 0.02 - 1e-15) && SEE_THROUGH.weather.every((v) => v >= 0.02 / SEE_THROUGH.eye - 1e-18), `the floor keeps 0.02 of the noon look as the eye shows it: the alpha quads at least 0.02, the weather's at least 0.02 over the eye's make-up`);
   // The overcast takes the main light out, as the rain's own colour does.
-  inputs(noon, Math.sin(TATOOINE_NOON_ELEVATION), 1, 1, 0);
+  inputs(noon, Math.sin(TATOOINE_NOON_ELEVATION), 1, 0);
   seeThroughFrame();
   const amb = [noon.ambient.r * ka, noon.ambient.g * ka, noon.ambient.b * ka];
   ok(SEE_THROUGH.weather.every((v, k) => rel(v, amb[k] / SEE_THROUGH_REF[k]) < 1e-12), `under a full overcast at noon the sky's light alone (${(lum(amb[0], amb[1], amb[2]) / SEE_THROUGH_REF_LUM).toFixed(3)} of noon's)`);
@@ -198,29 +213,43 @@ function inputs(L: ReturnType<typeof blank>, lightY: number, overcast: number, l
   // The particles' and the world's lines (what only the game hands over, pinned as text; the rule itself is run through the
   // particles' own fill by `seeThroughAlloc.test.ts`).
   const P = text('src/world/particles.ts');
-  const fill = P.indexOf('if (on && seeTakeOf(weather, b.blend, e.solid, e.handle.contained || e.frame !== null, e, quad.texture) < SEE_TODAY) {');
+  const fill = P.indexOf('if (on && seeTakeOf(weather, b.blend, e.solid, e.handle.contained || e.frame !== null, e, quad.texture) < SEE_PAINTED) {');
   const lerp = P.indexOf('if (d.timeOfDayColor > 0) tmpColor.lerp(this.fogColor, d.timeOfDayColor);');
   const ramp = P.indexOf('rampColor(d.particle.color, d.particle.color.sample === 1 ? p.r3 : t, tmpColor);');
-  ok(ramp > 0 && fill > ramp && lerp > fill && P.slice(fill, lerp).includes('tmpColor.r *= kl[0];') && P.includes('const kl = weather ? SEE_THROUGH.weather : SEE_THROUGH.alpha;'), "particles.ts: each quad by the one rule (`seeTakeOf`), its painted colour lit before its time-of-day share of the fog's colour; off (`on` false) nothing is");
-  ok(P.includes('const sl = on && seeTakeOf(weather, b.blend, false, s.handle.contained || s.handle.frame !== null, s, tex) < SEE_TODAY;') && (P.match(/SEE_TAKES\[seeTakeOf\(/g) ?? []).length === 2, "particles.ts: a ribbon by the same rule, and the console's list (quads and ribbons) asks that rule too");
+  ok(ramp > 0 && fill > ramp && lerp > fill && P.slice(fill, lerp).includes('tmpColor.r *= kl[0];') && P.includes('const kl = weather ? SEE_THROUGH.weather : SEE_THROUGH.alpha;'), "particles.ts: each quad by the one rule (`seeTakeOf`), its painted colour lit before its time-of-day share of the fog's colour; with no light to read (`on` false) nothing is");
+  ok(P.includes('const sl = on && seeTakeOf(weather, b.blend, false, s.handle.contained || s.handle.frame !== null, s, tex) < SEE_PAINTED;') && (P.match(/SEE_TAKES\[seeTakeOf\(/g) ?? []).length === 2, "particles.ts: a ribbon by the same rule, and the console's list (quads and ribbons) asks that rule too");
   const W = text('src/world/world.ts');
-  ok(/if \(L && AIR_TUNE\.seeThrough\.lit > 0\.5\) \{\n\s+k\.ambient\.value\.multiplyScalar\(L\.ambientScale\);\n\s+k\.sunColour\.value\.multiplyScalar\(L\.mainScale\);/.test(W), "world.ts: the kick-up dust's ambient and sun take the lighting fields' own scales, as the rain's colour does, with the switch on (its lines of today stand before, off)");
+  ok(/if \(L\) \{\n\s+k\.ambient\.value\.copy\(L\.ambient\)\.multiplyScalar\(L\.ambientScale\);\n\s+k\.sunColour\.value\.multiplyScalar\(L\.mainScale\);/.test(W), "world.ts: the kick-up dust's ambient and sun take the lighting fields' own scales, as the rain's colour does");
+  // The same method run, a night and then a world with no sky to read: the light a new record has, not the night left in it.
+  const method = /^ {2}private (writeKickLight\([\s\S]*?\n {2}\}\n)/m.exec(W)![1];
+  const Kicked = new Function(`return ${ts.transpileModule(`(class { ${method} })`, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText}`)() as new () => Any;
+  const kick = newKickLight();
+  const kicked = (L: ReturnType<typeof blank> | null, up: number): number => {
+    const w = Object.assign(new Kicked(), { sun: { position: new THREE.Vector3(0, 1, 0), target: { position: new THREE.Vector3() }, color: new THREE.Color(1, 1, 1) }, planet: { space: false }, day: { sunDir: { y: up }, daylight: up > 0 ? 1 : 0 }, swgSky: L ? { lighting: L } : null });
+    w.writeKickLight({ kickLight: kick });
+    return lum(kick.ambient.value.r, kick.ambient.value.g, kick.ambient.value.b);
+  };
+  const byNight = kicked(night, -0.5);
+  const noSky = kicked(null, 0.9);
+  ok(byNight < 1e-3 && kick.ambient.value.equals(newKickLight().ambient.value) && kick.sunColour.value.r === 1, `world.ts: the kick-up dust is dark by night (${byNight.toExponential(1)}), and a world with no sky after it has the light a new record has (${noSky.toFixed(2)})`);
   ok(/updateCardLight\(L\.card, this\.day\.lightDir, 0\);\n(?:\s*\/\/[^\n]*\n)*\s+this\.writeSeeThrough\(L\);\n {2}\}/.test(W) && W.includes('this.writeSeeThrough(null);'), "world.ts: the light is worked from the very fields the lights are made from, once a frame, and answers one with none");
   // The particles' programs (gpuPrograms.ts): a comment changed, no code.
   ok((await textHash(codeOf(text('src/core/gpu/gpuPrograms.ts')))) === BASE.gpuProgramsCode, "gpuPrograms.ts: its code (comments out) is the code before the change's to the byte: no particle program changes");
-  const set = AIR_DIALS.groups.find((g) => g.dials.some((d) => d.key === 'tune.seeThrough.lit'))!;
-  const lit = set.dials.find((d) => d.key === 'tune.seeThrough.lit') as Any;
+  const set = AIR_DIALS.groups.find((g) => g.dials.some((d) => d.key === 'tune.seeThrough.floor'))!;
   const floor = set.dials.find((d) => d.key === 'tune.seeThrough.floor') as Any;
-  ok(!!lit && !!floor && lit.get() === 0 && floor.get() === 0 && lit.min === 0 && lit.max === 1 && floor.max === 0.05 && AIR_DIALS.shipped.get('tune.seeThrough.lit') === 0 && AIR_DIALS.shipped.get('tune.seeThrough.floor') === 0, `the two dials stand in the air's set ("${set.title}"), at today's picture, the floor to 0.05 of noon`);
+  ok(set.dials.length === 1 && floor.get() === 0 && floor.max === 0.05 && AIR_DIALS.shipped.get('tune.seeThrough.floor') === 0, `the floor is the group's one dial in the air's set ("${set.title}"), none to start, to 0.05 of noon`);
+  // The owner's pinned line for the light, from before it was on for everyone: a word, nothing thrown, nothing moved.
+  const pin = evaluateArgs('{ tune: { seeThrough: { lit: 1 } } }');
+  const word = tuneAir(((pin.ok ? pin.args[0] : {}) as { tune: Any }).tune).notes;
+  ok(pin.ok && word.join() === 'air: no number "seeThrough.lit"' && Object.keys(AIR_TUNE.seeThrough).join() === 'floor', `a pinned line naming the switch is answered with a word (${word.join('; ')})`);
 }
 
 // ---------------------------------------------------------------- 2. the night flare's numbers
 {
   const m = { airFlareLights, airFlareDiscs, AIR_FLARE_IN, FLARE_SEEN, makeAirFrame };
-  ok(FLARE_AIR.body === 0 && FLARE_AIR.maxDeg === 6 && NIGHT_TUNE_RANGE.flare.body[1] === 1, 'the dial starts at today\'s numbers (body 0); the veil threshold at the handoff\'s 6 degrees');
-  ok((await numbersHash(flareNumbers(m, THREE))) === BASE.flare, 'off: every number of both slots and the seen gate over a day and a night on three worlds is the code before the change\'s, to a hash of it');
-  FLARE_AIR.body = 1;
-  // With no applied system the world has no night body of its own (`nightSizeDeg` 0): today's numbers with the dial on too.
+  ok(Object.keys(FLARE_AIR).join() === 'moonWeight,seenFrom,seenTo,maxDeg' && Object.keys(NIGHT_TUNE_RANGE.flare).join() === Object.keys(FLARE_AIR).join() && FLARE_AIR.maxDeg === 6, 'the flare has no switch between the body and SWG\'s moon; the veil threshold at the handoff\'s 6 degrees');
+  // With no applied system the world has no night body of its own (`nightSizeDeg` 0): SWG's moon.
+  ok((await numbersHash(flareNumbers(m, THREE))) === BASE.flare, 'with no applied system every number of both slots and the seen gate over a day and a night on three worlds is what the code gave when it knew SWG\'s moon alone, to a hash of it');
   const f = makeAirFrame();
   const out = [0, 1].map(() => ({ dir: new THREE.Vector3(0, 1, 0), color: new THREE.Color(1, 1, 1), alpha: 0, discRadius: 0, glowRadius: 0, weight: 0, star: false, skyDistance: Infinity, veil: 0 }));
   const d = airFlareDiscs('tatooine', { size: 0.6, glowSize: 1.2 }, { size: 0.4, glowSize: 0 });
@@ -236,7 +265,7 @@ function inputs(L: ReturnType<typeof blank>, lightY: number, overcast: number, l
   f.nightSizeDeg = 0;
   airFlareLights(out, f, d);
   const today = { disc: out[0].discRadius, glow: out[0].glowRadius, seen: FLARE_SEEN.radiance[0] };
-  ok(today.disc === d.moonRadius && today.glow === d.moonGlow && out[0].veil === 0, "on, with no applied system (no body of its own): SWG's moon slot, as today");
+  ok(today.disc === d.moonRadius && today.glow === d.moonGlow && out[0].veil === 0, "with no applied system (no body of its own): SWG's moon slot, no veil");
   // The disc the system gives a moon or a giant of a square `deg` across: its whole square (`skyMotion.ts`' item `discFill`, 1),
   // handed to the frame as `nightDiscFill`.
   f.nightDiscFill = 1;
@@ -248,7 +277,7 @@ function inputs(L: ReturnType<typeof blank>, lightY: number, overcast: number, l
   f.nightShare = 1;
   airFlareLights(out, f, d);
   const moon = { disc: out[0].discRadius, glow: out[0].glowRadius, seen: FLARE_SEEN.radiance[0], veil: out[0].veil };
-  ok(rel(moon.disc, drawn(moonSquare)) < 1e-12 && rel(moon.glow, today.glow) < 1e-12 && rel(moon.seen, (today.seen * today.disc * today.disc) / (moon.disc * moon.disc)) < 1e-12 && moon.veil === 1, `on, a body the size of SWG's moon (${moonSquare.toFixed(2)} degrees) with all the light: its own disc (${((2 * moon.disc) / DEG).toFixed(2)} degrees across, not a sun sprite's ${((2 * today.disc) / DEG).toFixed(2)}), the moon slot's glow, its seen light ${(today.seen / moon.seen).toFixed(1)} times fainter than today's slot reads it, and wider than 6 degrees: a veil`);
+  ok(rel(moon.disc, drawn(moonSquare)) < 1e-12 && rel(moon.glow, today.glow) < 1e-12 && rel(moon.seen, (today.seen * today.disc * today.disc) / (moon.disc * moon.disc)) < 1e-12 && moon.veil === 1, `a body the size of SWG's moon (${moonSquare.toFixed(2)} degrees) with all the light: its own disc (${((2 * moon.disc) / DEG).toFixed(2)} degrees across, not a sun sprite's ${((2 * today.disc) / DEG).toFixed(2)}), the moon slot's glow, its seen light ${(today.seen / moon.seen).toFixed(1)} times fainter than SWG's slot reads it, and wider than 6 degrees: a veil`);
   // Its own share of the light: the seen light by it.
   f.nightShare = 0.25;
   airFlareLights(out, f, d);
@@ -259,7 +288,10 @@ function inputs(L: ReturnType<typeof blank>, lightY: number, overcast: number, l
   airFlareLights(out, f, d);
   const atHalf = out[0].discRadius;
   f.nightDiscFill = 1;
-  ok(rel(atHalf, Math.atan(Math.tan((moonSquare * DEG) / 2) * 0.5)) < 1e-12, "the disc is the share of the square the frame hands in (`nightDiscFill`, the system's own for the body)");
+  f.nightSizeDeg = 4.1;
+  airFlareLights(out, f, d);
+  const small41 = out[0].discRadius;
+  ok(rel(atHalf, Math.atan(Math.tan((moonSquare * DEG) / 2) * 0.5)) < 1e-12 && atHalf === bodyDiscRadius(moonSquare, 0.5) && small41 === bodyDiscRadius(4.1, 1), "the disc is the share of the square the frame hands in (`nightDiscFill`, the system's own for the body), to the bit the rule the clouds' lit part takes (`bodyDiscRadius`)");
   const SM0 = text('src/sky/system/skyMotion.ts');
   ok(SM0.includes('this.nightDiscFill = best >= 0 ? this.items[best].discFill : 1;') && SM0.includes('discFill: star ? DISC_FILL : 1,') && text('src/sky/air/airRun.ts').includes('f.nightDiscFill = mo.nightDiscFill;'), "skyMotion.ts: the brightest body's disc share is its item's (a star's sprite share, a moon's or a giant's whole card), carried by the air's frame");
   // A small moon (Endor's second, 4.1 degrees) flares whole; a giant (74.4) as a veil only, its disc its own.
@@ -285,8 +317,7 @@ function inputs(L: ReturnType<typeof blank>, lightY: number, overcast: number, l
   f.lightDir.copy(f.sunDir);
   f.moonDir.set(0, -0.8, 0.6);
   airFlareLights(out, f, d);
-  ok(out[0].discRadius === d.sunRadius && out[0].veil === 0, "by day the sun's slot is the sun's, the dial or no");
-  FLARE_AIR.body = 0;
+  ok(out[0].discRadius === d.sunRadius && out[0].veil === 0, "by day the sun's slot is the sun's, whatever body is lit");
   // The night body's own numbers in the sky's motion and the air's frame.
   const SM = text('src/sky/system/skyMotion.ts');
   ok(SM.includes('this.nightShare = bestOwn;') && SM.includes('this.nightSizeDeg = best >= 0 ? this.sizeNow[best] : 0;') && /bestL = seen;\n\s+best = j;\n\s+bestOwn = l;/.test(SM), "skyMotion.ts: the brightest body's own light (not times its height) and its drawn size now, beside the sum");
@@ -358,7 +389,7 @@ function inputs(L: ReturnType<typeof blank>, lightY: number, overcast: number, l
   const NG = text('src/sky/night/nightGpu.ts');
   ok(NG.includes('const height = select(s.z.greaterThan(0.5), s.x, glow.w.add(t.w.sub(CITY_GLOW.width).mul(0.5)));') && NG.includes('const up = select(s.y.greaterThan(0).and(e.greaterThan(0)), overhead, up0);') && (NG.match(/townsGlow\(d, towns, shapes, G\)/g) ?? []).length === 2, "nightGpu.ts: the band's and the stars' graphs read each town's dome, and at the dials' starts choose today's height and fall by a select");
   const dials = nightDialSet().groups.flatMap((x) => x.dials).filter((x) => x.key === 'tune.glowHeightM' || x.key === 'tune.glowOverhead' || x.key === 'flare.body' || x.key === 'flare.maxDeg') as Any[];
-  ok(dials.length === 4 && dials.every((x) => x.get() === (x.key === 'flare.maxDeg' ? 6 : 0)), "the stars' set has the four dials, each at today's (the veil's threshold inert at 6 until the flare's dial is on)");
+  ok(dials.map((x) => `${x.key} ${x.get()}`).join() === 'tune.glowHeightM 0,tune.glowOverhead 0,flare.maxDeg 6', "the stars' set has the dome's two dials and the veil's threshold, each at its start, and none for where the night's flare comes from");
 }
 
 // ---------------------------------------------------------------- 4. the haze's test dials

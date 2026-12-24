@@ -7,14 +7,20 @@
 // cut asks for one upload range from the front over every quad kept and never grows the list, and a copy of
 // the card's buffer kept the way three uploads it holds the right quads at every draw; what it costs: every
 // tile of the default reach cut from scratch, against one tile cut in place; and step 4's wiring in the world
-// (the chunks noted, the plants adopted, compiled, and forgotten with the world), read as text.
+// (the chunks noted, the plants adopted, compiled, and forgotten with the world), read as text; and the near
+// ground itself, made a chunk a frame (`groundWait.ts`): the world's own `stream` flown over a stand-in world.
 //
 // Everything here is synthetic: the tile and chunk sizes are the world's own (64 m chunks, 512 m tiles of
 // 32 by 32 quads, six tiles each way), nothing read from the game's files.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
-import { chunkInTile, coverChunk, coverFrom, keptFromScratch, makeFarTileCut, writeKept, type FarTileCut } from '../../../src/world/farTile.ts';
+import { stripTypeScriptTypes } from 'node:module';
+import { chunkInTile, coverChunk, coverFrom, FAR_TILE_TUNE, keptFromScratch, makeFarTileCut, writeKept, type FarTileCut } from '../../../src/world/farTile.ts';
+import { crossingMost } from '../../../src/world/groundWait.ts';
+import { HORIZON_TUNE, RingHole, ringHoleMoved } from '../../../src/world/horizon/horizonMath.ts';
+import { CHUNK_SIZE, familyKeepFor } from '../../../src/world/terrain.ts';
+import { stoodAt, withFault } from './atBase.ts';
 
 let checks = 0;
 const ok = (cond: boolean, what: string) => {
@@ -273,6 +279,240 @@ function sameAsScratch(cut: FarTileCut, g: THREE.BufferGeometry, full: ArrayLike
   ok(/this\.floraWarm = FLORA_WARM\.on \? this\.flora\.standIns\(\) : \[\];\s*for \(const o of this\.floraWarm\) this\.adoptMaterials\(o\);/.test(worldSrc), 'the stand-ins are adopted when the planet is read');
   ok(/for \(const o of this\.floraWarm\) \{\s*this\.adoptMaterials\(o\);\s*objects\.push\(o\);\s*\}/.test(worldSrc), "and compiled by the loading screen's sweep");
   ok(/if \(FLORA_WARM\.on\) \{\s*const fresh = this\.adoptMaterials\(group\);\s*if \(fresh\.length\) this\.compileObjects\(fresh\);\s*\}\s*this\.chunkRoot\.add\(group\);/.test(worldSrc), 'and a chunk is adopted before it goes into the scene');
+}
+
+// ---------------------------------------------------------------------------------------------
+// The near ground made a chunk a frame (`groundWait.ts`): the world's own `stream`, its lines lifted out of `world.ts`, over a
+// stand-in world whose worker answers in turn, flown over at 300 m/s; beside the lines as they stood before it, out of git.
+{
+  type Any = any;
+  type WaitModule = typeof import('../../../src/world/groundWait.ts');
+  const WAIT = 'src/world/groundWait.ts';
+  const worldSrc = readFileSync(new URL('../../../src/world/world.ts', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  const HEAD = '  private stream(center: THREE.Vector3, budget: number): void {';
+  const numberOf = (name: string): number => Number(new RegExp(`const ${name} = (\\d+);`).exec(worldSrc)![1]);
+  const BUDGET = numberOf('STREAM_BUDGET');
+  const R = numberOf('VIEW_RADIUS');
+  const PHYSICS = numberOf('PHYSICS_RADIUS');
+  const named = new Proxy({}, { get: (_t, k) => k });
+  /** `stream` as a function of its own, out of a `world.ts`, with one line of it written otherwise where a fault is planted. */
+  const lift = (src: string, from?: string, to = ''): ((this: Any, center: Any, budget: number) => void) => {
+    const at = src.indexOf(HEAD);
+    let text = src.slice(at + HEAD.length, src.indexOf('\n  }\n', at));
+    assert.ok(at > 0 && text.length > 1000, 'the stream stands where the test reads it');
+    if (from !== undefined) {
+      assert.equal(text.split(from).length, 2, `the fault's place stands once in the stream: ${from}`);
+      text = text.replace(from, to);
+    }
+    const free = { CHUNK_SIZE, PHYSICS_RADIUS: PHYSICS, HORIZON_TUNE, ringHoleMoved, familyKeepFor, FAR_TILE_TUNE, CNT: named, SEC: named, perf: { gauge() {}, count() {}, begin() {}, end() {} } };
+    return new Function(...Object.keys(free), `${stripTypeScriptTypes(`function stream(center: any, budget: number): void {${text}\n}`)}\nreturn stream;`)(...Object.values(free));
+  };
+  const now = lift(worldSrc);
+  const before = stoodAt('src/world/world.ts', '98e5f0e');
+
+  /** A world of nothing but its chunks, and a worker that makes one chunk's heights after another, `WORK` ms each. */
+  const WORK = 4;
+  const worldOf = (stream: typeof now, mod: WaitModule): Any => {
+    const w: Any = {
+      planet: {}, ringHole: new RingHole(), viewRadius: R, horizonField: null, ringCardTiles: new Map(), farCards: null, lastCx: NaN, lastCz: NaN, changedN: 0,
+      chunks: new Map<string, { cx: number; cz: number; physics: boolean }>(),
+      groundWait: new mod.GroundWait(),
+      ms: 0, free: 0, ready: new Map<string, number>(), asked: new Map<string, number>(), looked: 0, made: [] as { cx: number; cz: number }[], grassBuilt: 0,
+      chunkLoaded: (cx: number, cz: number) => (w.looked++, w.chunks.has(key(cx, cz))),
+      terrain: {
+        prepareChunk(cx: number, cz: number, sync: boolean): boolean {
+          const k = key(cx, cz);
+          if (sync) return w.ready.set(k, -1), true;
+          if (!w.ready.has(k)) {
+            w.free = Math.max(w.free, w.ms) + WORK;
+            w.ready.set(k, w.free);
+            w.asked.set(k, w.ms);
+          }
+          return w.ready.get(k) <= w.ms;
+        },
+        evict() {},
+      },
+      createChunk: (cx: number, cz: number) => (w.made.push({ cx, cz }), w.chunks.set(key(cx, cz), { cx, cz, physics: false })),
+      noteChunk: () => w.changedN++,
+      disposeChunk() {},
+      addChunkPhysics: (c: Any) => (c.physics = true),
+      removeChunkPhysics: (c: Any) => (c.physics = false),
+      cutChangedTiles: () => 0,
+      refreshAllFarTiles: () => 0,
+      grass: { update: () => w.grassBuilt++ },
+      stream,
+    };
+    return w;
+  };
+  const missingAt = (w: Any, x: number, z: number): { cx: number; cz: number; d: number }[] => {
+    const px = Math.floor(x / CHUNK_SIZE);
+    const pz = Math.floor(z / CHUNK_SIZE);
+    const out: { cx: number; cz: number; d: number }[] = [];
+    for (let dz = -w.viewRadius; dz <= w.viewRadius; dz++) for (let dx = -w.viewRadius; dx <= w.viewRadius; dx++) if (!w.chunks.has(key(px + dx, pz + dz))) out.push({ cx: px + dx, cz: pz + dz, d: dx * dx + dz * dz });
+    return out;
+  };
+
+  interface Flight { frames: number; crowded: number; late: number; order: number; idle: number; most: number; near: number; lookedStill: number; whole: number; asked: Map<string, number>; stands: string; threes: number }
+  const SHORT = crossingMost(R);
+  /** Twenty seconds at 300 m/s, then three seconds standing. */
+  const fly = (stream: typeof now, mod: WaitModule, fps: number, ux: number, uz: number): Flight => {
+    const w = worldOf(stream, mod);
+    const at = { x: 20, y: 0, z: 37 };
+    w.stream(at, Infinity);
+    const f: Flight = { frames: 0, crowded: 0, late: 0, order: 0, idle: 0, most: 0, near: 99, lookedStill: 0, whole: 0, asked: w.asked, stands: '', threes: 0 };
+    let square = '';
+    for (let i = 1; i <= 23 * fps; i++) {
+      w.ms = (i * 1000) / fps;
+      const t = Math.min(i / fps, 20);
+      at.x = 20 + ux * 300 * t;
+      at.z = 37 + uz * 300 * t;
+      const waiting = missingAt(w, at.x, at.z);
+      w.made.length = 0;
+      w.looked = 0;
+      w.stream(at, BUDGET);
+      const made = w.made as { cx: number; cz: number }[];
+      f.frames++;
+      f.most = Math.max(f.most, waiting.length);
+      if (waiting.length <= SHORT && made.length > 1) f.crowded++;
+      if (made.length > BUDGET) f.late++;
+      if (made.length === BUDGET) f.threes++;
+      const ready = waiting.filter((c) => w.ready.get(key(c.cx, c.cz)) <= w.ms);
+      if (ready.length && !made.length) f.idle++;
+      // Nearest first: nothing ready was left standing nearer than the furthest one made.
+      const madeKeys = new Set(made.map((c) => key(c.cx, c.cz)));
+      const furthest = Math.max(-1, ...waiting.filter((c) => madeKeys.has(key(c.cx, c.cz))).map((c) => c.d));
+      if (ready.some((c) => !madeKeys.has(key(c.cx, c.cz)) && c.d < furthest)) f.order++;
+      const px = Math.floor(at.x / CHUNK_SIZE);
+      const pz = Math.floor(at.z / CHUNK_SIZE);
+      for (const c of missingAt(w, at.x, at.z)) f.near = Math.min(f.near, Math.max(Math.abs(c.cx - px), Math.abs(c.cz - pz)));
+      if (square === key(px, pz)) f.lookedStill += w.looked;
+      square = key(px, pz);
+      if (!missingAt(w, at.x, at.z).length) f.whole++;
+    }
+    // What stands in the last square (the one row kept past it is whatever the flight left there).
+    const px = Math.floor(at.x / CHUNK_SIZE);
+    const pz = Math.floor(at.z / CHUNK_SIZE);
+    f.stands = [...w.chunks.values()].filter((c: Any) => Math.max(Math.abs(c.cx - px), Math.abs(c.cz - pz)) <= R).map((c: Any) => key(c.cx, c.cz)).sort().join(' ');
+    return f;
+  };
+  const S = Math.SQRT1_2;
+  const ways: [string, number, number][] = [['straight', 1, 0], ['slantwise', S, S], ['off the square', 0.8, -0.6]];
+  const flights: [number, string, number, number][] = [];
+  for (const fps of [144, 60, 30]) for (const [name, ux, uz] of ways) flights.push([fps, name, ux, uz]);
+  /** What a flight may never do: more than one while the wait is short, more than the budget, out of order, idle with ground ready, a list made again standing still, outrun by more than two crossings, a hole within the physics' reach, or not whole in the end. */
+  const faultsOf = (f: Flight): string[] => {
+    const out: string[] = [];
+    if (f.crowded) out.push('crowded');
+    if (f.late) out.push('over');
+    if (f.order) out.push('order');
+    if (f.idle) out.push('idle');
+    if (f.lookedStill) out.push('listed');
+    if (f.most > 2 * SHORT) out.push('outrun');
+    if (f.near <= PHYSICS) out.push('hole');
+    if (f.stands.split(' ').length !== (2 * R + 1) ** 2) out.push('unwhole');
+    return out;
+  };
+  const wait = await import('../../../src/world/groundWait.ts');
+  const today = flights.map(([fps, , ux, uz]) => fly(now, wait, fps, ux, uz));
+  flights.forEach(([fps, name], i) => {
+    const f = today[i];
+    console.log(`     300 m/s ${name} at ${fps} frames: the most waiting ${f.most}, whole in ${((100 * f.whole) / f.frames).toFixed(0)}% of frames, three at once in ${f.threes}, the nearest hole ${f.near === 99 ? 'none' : `${f.near} chunks off`}`);
+  });
+  ok(SHORT === 25 && BUDGET === 3, `a crossing asks for ${SHORT} chunks at the most at the default radius, and only a longer wait is met with ${BUDGET} a frame`);
+  ok(today.every((f) => faultsOf(f).length === 0), `over ${flights.length} flights: never more than one a frame while the wait is short, nearest first, never idle with ground ready, never outrun for good, no hole within the physics' reach (${today.map((f) => faultsOf(f).join('+')).filter(Boolean).join(', ') || 'none seen'})`);
+  ok(today[0].threes === 0 && today.some((f) => f.threes > 0), 'at 144 frames straight no frame makes three; a slow computer outruns it and catches up at three');
+  if (before) {
+    const old = lift(before);
+    const then = flights.map(([fps, , ux, uz]) => fly(old, wait, fps, ux, uz));
+    console.log(`     before, in the same order: whole in ${then.map((f) => `${((100 * f.whole) / f.frames).toFixed(0)}%`).join(', ')} of frames, the nearest hole ${then.map((f) => (f.near === 99 ? 'none' : f.near)).join(', ')} chunks off`);
+    ok(then[0].crowded > 50, `before, the same flight made more than one in ${then[0].crowded} frames with the wait short`);
+    ok(today.every((f, i) => f.stands === then[i].stands), 'and each flight ends over the very same chunks');
+    let later = 0;
+    let both = 0;
+    today.forEach((f, i) => f.asked.forEach((ms, k) => { const o = then[i].asked.get(k); if (o !== undefined) { both++; if (ms > o) later++; } }));
+    ok(both > 3000 && later === 0, `none of ${both} chunks is asked of the worker later than it was`);
+    ok(today.every((f, i) => f.near >= Math.min(then[i].near, PHYSICS + 1)), 'and the ground underfoot waits no longer');
+  } else console.log('     (git cannot answer for the stream as it was: the two are not compared)');
+
+  // Each rule taken out, in the code as it stands: the flights see it.
+  const SHARE = 'return most === Infinity || this.chunks.length > crossingMost(this.radius) ? most : Math.min(1, most);';
+  const seen = (stream: typeof now, mod: WaitModule): string => [...new Set(flights.flatMap(([fps, , ux, uz]) => faultsOf(fly(stream, mod, fps, ux, uz))))].join('+');
+  const waitFaults: [string, string, string, string][] = [
+    ['three a frame whatever waits', SHARE, 'return most;', 'crowded'],
+    ['one a frame however much waits', SHARE, 'return most === Infinity ? most : Math.min(1, most);', 'outrun'],
+    ['the list not sorted', 'out.sort((a, b) => a.d - b.d);', '', 'order'],
+  ];
+  for (const [what, from, to, sign] of waitFaults) {
+    const got = seen(now, await withFault<WaitModule>(WAIT, from, to));
+    ok(got.split('+').includes(sign), `${what}: the flights see it (${got || 'nothing'})`);
+  }
+  const relisted = seen(lift(worldSrc, 'wait.standing = this.chunks.size;'), wait);
+  ok(relisted.split('+').includes('listed'), `the chunks made not told to the list: the flights see it listed again standing still (${relisted || 'nothing'})`);
+
+  // The rest of the list asked for on the frame it is listed, though one is ready and made at once.
+  {
+    const asks = (stream: typeof now): number => {
+      const w = worldOf(stream, wait);
+      w.stream({ x: 20, y: 0, z: 37 }, Infinity);
+      // The nearest of the next column already in the worker's hands: a jump back over ground still kept.
+      w.ready.set(key(R + 1, 0), -1);
+      w.stream({ x: 20 + CHUNK_SIZE, y: 0, z: 37 }, BUDGET);
+      return w.asked.size;
+    };
+    ok(asks(now) === 2 * R && asks(lift(worldSrc, 'if (made >= share && !listed) break;', 'if (made >= share) break;')) === 0, `a row with one chunk ready asks the worker for the other ${2 * R} in the same frame (and not with the rule taken out)`);
+  }
+
+  // What is not a flight: an arrival, a jump in place, a world let go in the same square, and the radius moved.
+  {
+    const here = { x: 20, y: 0, z: 37 };
+    const all = (2 * R + 1) ** 2;
+    const arrived = (stream: typeof now, mod: WaitModule = wait): { first: number; grass: number; again: number; gone: number } => {
+      const w = worldOf(stream, mod);
+      w.stream(here, Infinity);
+      const first = w.chunks.size;
+      w.stream(here, Infinity);
+      const grass = w.grassBuilt;
+      // Every chunk let go where the player stands, as `rebuildGround` and a new pack do.
+      w.chunks.clear();
+      w.lastCx = NaN;
+      w.stream(here, Infinity);
+      const again = w.chunks.size;
+      // The same half way through a wait, with the play going on.
+      w.stream({ x: here.x + CHUNK_SIZE, y: 0, z: here.z }, BUDGET);
+      w.chunks.clear();
+      for (let i = 0; i < all; i++) {
+        w.ms += 10;
+        w.stream({ x: here.x + CHUNK_SIZE, y: 0, z: here.z }, BUDGET);
+      }
+      return { first, grass, again, gone: w.chunks.size };
+    };
+    const a = arrived(now);
+    ok(a.first === all && a.grass === 2, `behind a loading screen all ${all} chunks come at once, and the grass is built again though the ground already stands`);
+    ok(a.again === all && a.gone === all, 'chunks let go where the player stands are all made again, behind a screen or in play');
+    ok(arrived(lift(worldSrc, 'if (!listed && !made && !sync) return;', 'if (!listed && !made) return;')).grass === 1, 'a jump in place that stopped at the ground would leave the grass (seen with the rule taken out)');
+    ok(arrived(now, await withFault<WaitModule>(WAIT, ' && standing === this.standing', '')).gone < all, 'chunks let go in play and not noticed would never come back (seen with the rule taken out)');
+
+    const w = worldOf(now, wait);
+    w.stream(here, Infinity);
+    w.viewRadius = R + 2;
+    w.lastCx = NaN;
+    const per: number[] = [];
+    for (let i = 0; i < 200; i++) {
+      w.ms += 1000;
+      w.made.length = 0;
+      w.stream(here, BUDGET);
+      if (w.made.length) per.push(w.made.length);
+    }
+    const wide = (2 * R + 5) ** 2;
+    const short = crossingMost(R + 2);
+    ok(w.chunks.size === wide && per.filter((n) => n === 1).length >= short - BUDGET && per.filter((n) => n > 1).reduce((s, n) => s + n, 0) >= wide - all - short, `the radius turned up: ${wide - all} more, three a frame until ${short} wait and then one`);
+    w.viewRadius = R - 2;
+    w.lastCx = NaN;
+    w.stream(here, BUDGET);
+    ok(w.chunks.size === (2 * (R - 2) + 3) ** 2, 'and turned down, what is past it and one more goes in one frame');
+    ok([...w.chunks.values()].every((c: Any) => c.physics === Math.max(Math.abs(c.cx), Math.abs(c.cz)) <= PHYSICS), 'the solid ground is the chunks within the physics\' reach and no others');
+  }
+  ok(/this\.stream\(playerPos, STREAM_BUDGET\);/.test(worldSrc) && /private readonly groundWait = new GroundWait\(\);/.test(worldSrc), 'the world streams at that budget every update, with one list of its own');
 }
 
 console.log(`\n${checks} checks passed`);

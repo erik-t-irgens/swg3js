@@ -728,7 +728,7 @@ export class LookBodies {
    */
   static async make(renderer: Any, plans: readonly LookBodyPlan[], tierAsked: number, putOff: string[] = []): Promise<LookBodies> {
     const s = new LookBodies(renderer);
-    // a custom set of settings (`tierIndexOf`'s −1) takes High's, as the bodies' air and the night sky do (`lookTierOf`)
+    // a custom set of settings (`tierIndexOf`'s −1) takes High's, as the bodies' air does (`lookTierOf`)
     const tier = lookTierOf(tierAsked);
     s.tier = tier;
     CURRENT.add(s);

@@ -86,7 +86,7 @@ export interface TaaInputs {
  */
 export const TAA_MOTION_IN = { value: null as THREE.Texture | null, frame: -1 };
 
-/** A linear half-float texel of its own (each slot its own, or two slots holding one texture would be one binding). */
+/** A linear half-float texel, a slot's picture until the pass binds one. */
 function halfFallback(): THREE.DataTexture {
   const t = new THREE.DataTexture(new Uint16Array(4), 1, 1, THREE.RGBAFormat, THREE.HalfFloatType);
   t.minFilter = t.magFilter = THREE.LinearFilter;

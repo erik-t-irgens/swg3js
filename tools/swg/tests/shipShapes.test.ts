@@ -13,7 +13,7 @@ import { execFile } from 'node:child_process';
 import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import * as THREE from 'three';
-import { DEFAULT_SOLVER, Group, Physics, RAPIER, STILL, TRIMESH_FLAGS, defaultGroups, groups } from '../../../src/core/physics.ts';
+import { DEFAULT_SOLVER, Group, HULL_SOLVER, ON_FOOT_SOLVER, PLAYER_SOLVER, Physics, RAPIER, STILL, TRIMESH_FLAGS, WALK_THROUGH_SOLVER, defaultGroups, groups } from '../../../src/core/physics.ts';
 import { partnerLoss } from '../../../src/space/shipDamage.ts';
 import { cellIndexOf } from '../../../src/vehicles/cells.ts';
 import { HULL_RULE } from '../../../src/vehicles/hullRule.ts';
@@ -62,7 +62,13 @@ await Physics.create();
   ok((Group.all & (Group.solid | Group.prop)) === 0 && !meet(groups(Group.all, Group.all), outline), "1: a lookup that names 'all' cannot see an outline");
   ok(!meet(groups(Group.all, Group.all & ~(Group.terrain | Group.exterior)), movers['a crate']), '1: and from inside a room a crate lying outside is still not found');
   ok(defaultGroups(undefined) === STILL.any && defaultGroups(fixed) === STILL.any && defaultGroups(moving) === groups(Group.all, Group.all), '1: a shape made with nothing said is a wall where it stands still, and never meets an outline where it moves');
-  ok(inside(a).skins[0].solverGroups() === DEFAULT_SOLVER, "1: the solver's own default is what it was");
+  const push = (d: RAPIER.ColliderDesc): number => w.createCollider(d, moving).solverGroups();
+  ok(inside(a).skins.every((c) => c.solverGroups() === HULL_SOLVER) && !meet(HULL_SOLVER, ON_FOOT_SOLVER) && meet(ON_FOOT_SOLVER, DEFAULT_SOLVER), '1: nobody on foot pushes a ship, and pushes everything else as before');
+  ok(push(ball()) === DEFAULT_SOLVER && [DEFAULT_SOLVER, PLAYER_SOLVER, WALK_THROUGH_SOLVER].every((g) => meet(HULL_SOLVER, g)), '1: a creature, a crate, a corpse and the player still push one');
+  y.physics.markWalkThrough(inside(a).skins[0], true);
+  const ridden = inside(a).skins[0].solverGroups();
+  y.physics.markWalkThrough(inside(a).skins[0], false);
+  ok(!meet(ridden, PLAYER_SOLVER) && !meet(ridden, ON_FOOT_SOLVER) && inside(a).skins[0].solverGroups() === HULL_SOLVER, '1: a ship a rope has ridden is still one nobody on foot pushes');
   // The weight: all of it on the outline, and the same as the old way's to the gram, so nothing flies or rides differently.
   way('old');
   const old = y.put(freighter(), 120);
@@ -740,6 +746,31 @@ function sameDeck(label: string, a: { physics: Physics; v: Vehicle; scene: THREE
   ok(v.hasLetGo && v.landed, '10: and it stands still under them');
   y.free();
 }
+// A townsperson walks through whatever is not a wall, their body written along a frame at a time: one crossing a ship that
+// hangs on its springs carried it off at walking pace, by either way of shaping a hull.
+for (const now of ['new', 'old'] as const) {
+  way(now);
+  const crossed = (made: ReturnType<typeof freighter>, solver: number): number => {
+    const y = new Yard();
+    const v = y.put(made);
+    y.run(4);
+    const from = v.body.translation();
+    const b = y.physics.world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(-14, 0.9, 0));
+    y.physics.world.createCollider(RAPIER.ColliderDesc.capsule(0.5, 0.3).setSolverGroups(solver), b);
+    let x = -14;
+    y.run(14, null, null, () => b.setNextKinematicTranslation({ x: (x += 2 * DT), y: 0.9, z: 0 }));
+    const at = v.body.translation();
+    y.free();
+    return Math.hypot(at.x - from.x, at.z - from.z);
+  };
+  for (const [what, made] of [['freighter', freighter], ['speeder', speeder]] as const) {
+    const was = crossed(made(), DEFAULT_SOLVER);
+    const is = crossed(made(), ON_FOOT_SOLVER);
+    ok(was > 5 && is < 0.01, `10: a ${what} with somebody walking through it stays where it was left, the ${now} way (${n2(is)} m, where any other such body carries it ${n2(was)} m)`);
+  }
+}
+way('new');
+ok(/capsuleDrop\(\), 0\)\.setSolverGroups\(ON_FOOT_SOLVER\), this\.body\)/.test(src('src/world/npcs.ts')), "10: and the game's people on foot are such bodies");
 
 // ---- 11: nothing kept of a ship that is gone ----------------------------------------------------------------
 {

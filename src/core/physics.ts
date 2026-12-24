@@ -26,7 +26,8 @@ import { markEnd, markStart, ST_COLLIDERS } from './loadTimes.ts';
  * leaves `solid` out, so a lookup that names `all` cannot see an outline, and a lookup that names no group must ask
  * `isOutline` by handle: another player's body is found only by such a lookup, so a group there would hide them. `prop` is a
  * loose prop's second bit (it is a member of `exterior` too), so a skin can meet a crate and not the wall behind it;
- * `all` leaves it out as well, or a crate lying outside would be found from inside a room.
+ * `all` leaves it out as well, or a crate lying outside would be found from inside a room. `skin` is in the solver groups too
+ * (`HULL_SOLVER`, `ON_FOOT_SOLVER`): people walk through a hull, and must not push it along as they do.
  */
 export const Group = { terrain: 0x0001, exterior: 0x0002, interior: 0x0004, peer: 0x0008, player: 0x0010, skin: 0x0020, solid: 0x0040, prop: 0x0080, all: 0xff3f } as const;
 
@@ -65,10 +66,18 @@ export const LOOK_OUTSIDE = groups(Group.all, Group.all);
 
 /** The player's capsule's solver groups: a member of `player` alone, taking every other's contacts. */
 export const PLAYER_SOLVER = groups(Group.player, Group.all);
-/** A body the player walks through: a member of everything, taking every contact but the player capsule's. */
-export const WALK_THROUGH_SOLVER = groups(Group.all, Group.all & ~Group.player);
-/** Rapier's own default, which every collider not touched by the two above keeps. */
+/** Rapier's own default, which every collider not touched by the others here keeps. */
 export const DEFAULT_SOLVER = groups(0xffff, 0xffff);
+/** A body the player walks through: a member of everything, taking every contact but the player capsule's. */
+export const WALK_THROUGH_SOLVER = groups(0xffff, 0xffff & ~Group.player);
+/**
+ * A hull's shapes that people meet, and the capsule of anybody on foot who is not the player. Such a body stops only at what
+ * stands still (`Physics.stillOrWall`), so it walks into a ship, and as its place is written rather than pushed nothing could
+ * hold it: it carried a parked freighter off at walking pace. The two still touch, so a shot and a blade find both, and no
+ * force passes between them.
+ */
+export const HULL_SOLVER = groups(Group.skin, 0xffff);
+export const ON_FOOT_SOLVER = groups(0xffff, 0xffff & ~Group.skin);
 
 /**
  * A mesh's triangles made safe for a trimesh collider: indices past the vertices, triangles with
@@ -486,15 +495,18 @@ export class Physics {
    * peer's body has: the player's own character controller asks this set and walks past what is in it, and
    * the collider leaves the player's capsule out of its solver groups (`WALK_THROUGH_SOLVER`), or the
    * capsule driven through it would shove it aside at walking pace. A follower still stops a bolt, a blade
-   * and everybody else, and still meets everything else in the solver.
+   * and everybody else, and still meets everything else in the solver. Only the player's bit is taken out and put
+   * back: a hull ridden by a rope and a person on foot have solver groups of their own to come back to.
    */
   private readonly walkThrough = new Set<number>();
 
   markWalkThrough(c: RAPIER.Collider, on: boolean): void {
     if (on) this.walkThrough.add(c.handle);
     else this.walkThrough.delete(c.handle);
-    // A collider whose body has already gone keeps its handle but nothing else, and must not be written to.
-    if (c.isValid()) c.setSolverGroups(on ? WALK_THROUGH_SOLVER : DEFAULT_SOLVER);
+    // A collider whose body has already gone keeps its handle but nothing else, and must not be asked or written to.
+    if (!c.isValid()) return;
+    const g = c.solverGroups();
+    c.setSolverGroups((on ? g & ~Group.player : g | Group.player) >>> 0);
   }
 
   /** Whether the player walks through a collider (one of a follower's). */

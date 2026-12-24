@@ -455,7 +455,7 @@ export class AssetPack {
   private readonly baseUrl: string;
   /** A folder of the owner's own imported models (`load`'s `dir`), not a converted pack: what the world lets go and reloads apart. */
   imported = false;
-  /** An imports folder's pictures, one decoded and uploaded per distinct image its models embed; null for a converted pack. */
+  /** An imports folder's pictures: each distinct image its models embed decoded once and worn as one texture; null for a converted pack. */
   images: SharedImages | null = null;
 
   // Written out, not as parameter properties: node's type stripping runs this file in the leaf cards' wiring test.
@@ -540,7 +540,7 @@ export class AssetPack {
         // An import's folder: its flora's own shapes, and the pack's one difference from a converted one (`imported`).
         pack.imported = true;
         pack.effectsLoad = Promise.resolve();
-        // Every copy of one picture its models embed decoded and uploaded once for the folder (`sharedImages.ts`).
+        // Every copy of one picture its models embed decoded once for the folder and worn as one texture (`sharedImages.ts`).
         const images = new SharedImages();
         pack.images = images;
         pack.loader.register((parser) => images.plugin(parser));
@@ -677,7 +677,10 @@ export class AssetPack {
     if (!p) {
       const def = this.defFor(id);
       if (!def) return Promise.reject(new Error(`model ${id} is not in the ${this.manifest.planet} pack`));
-      p = this.loader.loadAsync(this.baseUrl + def.file).then((gltf) => {
+      const file = this.loader.loadAsync(this.baseUrl + def.file);
+      // An imports folder's: its textures put on the folder's shared ones before anything below reads or copies a material.
+      const images = this.images;
+      p = (images ? file.then((gltf) => images.land(gltf).then(() => gltf)) : file).then((gltf) => {
         const primitives: Primitive[] = [];
         // An imported model's collider-only pieces and any light its file carried (Map-maker II's tenth wave): the import pass
         // leaves no light, and a file put in the folder by hand is held to it here, since a light added to the scene by a path
@@ -870,5 +873,7 @@ export class AssetPack {
     }
     this.cache.clear();
     this.ready.clear();
+    // A material's dispose frees no texture: an imports folder's are let go by the list that holds them.
+    this.images?.dispose();
   }
 }

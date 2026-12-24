@@ -10,7 +10,9 @@
 //   - **the counts**: every WebGPU call that issues or switches anything (`setPipeline`, `setBindGroup`, the buffers, the
 //     draws, the bundles, the writes with their bytes, the passes, the submits) counted on the API's own prototypes, and
 //     three's own steps a render object takes (its lookup and its refresh, by kind), each wrapper put in for the window
-//     alone and taken out after: a count is a count, so what a wrapper costs never reaches the timing window;
+//     alone and taken out after: a count is a count, so what a wrapper costs never reaches the timing window; the draws,
+//     the things looked over and the refreshes are counted by pass and by kind of thing too (`byPass`,
+//     `drawKinds.ts`): far ground, near ground, plants, buildings and props, people, ships and vehicles, sky and water, the rest;
 //   - **the card** (`gpu: true`): three's own timestamp queries over the render passes and the compute passes, each whole
 //     frame's render passes summed from the pool's per-pass timestamps (`completeCardFrames`: three's own answer is a set's
 //     last frame, often cut short), the passes begun and timed counted beside them, each answer raced against a timeout (a
@@ -26,7 +28,9 @@
 
 import { perf, PASS, PERF, PERF_TUNE } from '../perf.ts';
 import { COMPUTE_MARKS, computeName } from './bindingCensus.ts';
+import { COUNT_BUNDLED, COUNT_DRAWS, COUNT_FULL, COUNT_LOOKED, COUNT_SHARED, KindCounts } from './drawKinds.ts';
 import { frameOfUid, isComputeUid, type GpuPassTimer } from './gpuTimer.ts';
+import type { DrawKind } from '../gpuSwitch.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -56,6 +60,18 @@ export interface FramePerfDeps {
   switches(): Record<string, unknown>;
   /** The card's clock (`gpuTimer.ts`, pass 1's adapter over three's timestamp queries). */
   timer: GpuPassTimer;
+  /** Writes what hangs where into the map, a root and its kind, for the count by kind; without it only marks and names say. */
+  kinds?(out: Map<object, DrawKind>): void;
+}
+
+/** The sun's cascades named by the camera each is drawn through, for `sectionOfPass`. */
+function cascadeNames(deps: FramePerfDeps): Map<unknown, string> {
+  const out = new Map<unknown, string>();
+  deps.cascadeNodes().forEach((n, i) => {
+    const cam = n?.shadow?.camera;
+    if (cam) out.set(cam, `cascade ${i}`);
+  });
+  return out;
 }
 
 /**
@@ -197,11 +213,18 @@ interface Counts {
   refresh: [number, number, number];
   bundleReplays: number;
   renderScenes: number;
+  /** The draws three counted (`info.update`), and the same things parted by pass and by kind (`drawKinds.ts`). */
+  draws: number;
+  kinds: KindCounts;
 }
 
-/** Each wrapper put on the API's prototypes and on three's instance for the counting window, and how to take it out. */
-export function installCounters(renderer: Any): { counts: Counts; remove(): void } {
-  const counts: Counts = { calls: new Map(), bufferBytes: 0, bundleBufferBytes: 0, textureBytes: 0, bundlesExecuted: 0, objects: 0, refresh: [0, 0, 0], bundleReplays: 0, renderScenes: 0 };
+/**
+ * Each wrapper put on the API's prototypes and on three's instance for the counting window, and how to take it out. `cascades` names
+ * the sun's cameras and `roots` says what hangs where, for the count by pass and kind.
+ */
+export function installCounters(renderer: Any, cascades: Map<unknown, string> = new Map(), roots: ReadonlyMap<object, DrawKind> = new Map()): { counts: Counts; remove(): void } {
+  const kinds = new KindCounts(roots);
+  const counts: Counts = { calls: new Map(), bufferBytes: 0, bundleBufferBytes: 0, textureBytes: 0, bundlesExecuted: 0, objects: 0, refresh: [0, 0, 0], bundleReplays: 0, renderScenes: 0, draws: 0, kinds };
   const undo: (() => void)[] = [];
   const g = globalThis as Any;
   for (const [cls, names] of API) {
@@ -241,18 +264,42 @@ export function installCounters(renderer: Any): { counts: Counts; remove(): void
       else delete obj[name];
     });
   };
+  // Whether the next question about a refresh is a draw's own (three asks it straight after the lookup) or a bundle's played back.
+  let drawing = false;
   own(renderer, '_renderObjectDirect', (orig) =>
     function (this: Any) {
       counts.objects++;
+      drawing = true;
       // eslint-disable-next-line prefer-rest-params
       return orig.apply(this, arguments as unknown as unknown[]);
     },
   );
   own(renderer._nodes, 'needsRefresh', (orig) =>
     function (this: Any, ro: Any) {
+      if (!drawing) kinds.add(ro?.object, COUNT_BUNDLED);
+      drawing = false;
       const r = orig.call(this, ro);
       if (r === 0 || r === 1 || r === 2) counts.refresh[r]++;
+      if (r === 1) kinds.add(ro?.object, COUNT_SHARED);
+      else if (r === 2) kinds.add(ro?.object, COUNT_FULL);
       return r;
+    },
+  );
+  // Every draw three issues, a recording bundle's among them, and every thing its walks go into (`project` calls itself).
+  own(renderer.info, 'update', (orig) =>
+    function (this: Any, object: Any) {
+      counts.draws++;
+      kinds.add(object, COUNT_DRAWS);
+      // eslint-disable-next-line prefer-rest-params
+      return orig.apply(this, arguments as unknown as unknown[]);
+    },
+  );
+  own(renderer.drawingPipeline, 'project', (orig) =>
+    function (this: Any, object: Any) {
+      if (object?.visible === false) kinds.hidden++;
+      else kinds.add(object, COUNT_LOOKED);
+      // eslint-disable-next-line prefer-rest-params
+      return orig.apply(this, arguments as unknown as unknown[]);
     },
   );
   own(renderer, '_renderBundle', (orig) =>
@@ -263,10 +310,15 @@ export function installCounters(renderer: Any): { counts: Counts; remove(): void
     },
   );
   own(renderer, '_renderScene', (orig) =>
-    function (this: Any) {
+    function (this: Any, scene: Any, camera: Any) {
       counts.renderScenes++;
-      // eslint-disable-next-line prefer-rest-params
-      return orig.apply(this, arguments as unknown as unknown[]);
+      kinds.enter(sectionOfPass(camera, scene, cascades, PERF.pass));
+      try {
+        // eslint-disable-next-line prefer-rest-params
+        return orig.apply(this, arguments as unknown as unknown[]);
+      } finally {
+        kinds.leave();
+      }
     },
   );
   return {
@@ -369,6 +421,14 @@ export async function gpuFramePerf(renderer: Any, deps: FramePerfDeps, o: FrameP
     const m = (name: string) => sec(name)?.mean ?? 0;
     const p95 = (name: string) => sec(name)?.p95 ?? 0;
     const sunMs = shadowMs / endedTimed;
+    // What of the frame, and of its drawing, stands under no name: the whole less the rows straight under it.
+    const drawAt = rep.sections.findIndex((s) => s.name === 'draw');
+    let named = 0;
+    let drawNamed = 0;
+    rep.sections.forEach((s, i) => {
+      if (s.depth === 0) named += s.mean;
+      else if (s.depth === 1 && drawAt >= 0 && i > drawAt && !rep.sections.slice(drawAt + 1, i).some((x) => x.depth === 0)) drawNamed += s.mean;
+    });
     out.mainThread = {
       framesTimed: got,
       frame: rep.frame,
@@ -384,11 +444,14 @@ export async function gpuFramePerf(renderer: Any, deps: FramePerfDeps, o: FrameP
       post: m('post'),
       notDrawing: r2(Math.max(0, rep.frame.mean - m('draw')), 3),
       cascadesDrawn: r2(shadowDraws / endedTimed, 2),
+      unnamed: { frame: r2(rep.frame.mean - named, 3), draw: r2(m('draw') - drawNamed, 3) },
       sections: rep.sections.filter((s) => s.mean >= 0.05).map((s) => `${'  '.repeat(s.depth)}${s.name} ${s.mean}/${s.p95}`),
     };
     // 2. The counts.
     if (!o.noCount) {
-      const c = installCounters(renderer);
+      const roots = new Map<object, DrawKind>();
+      deps.kinds?.(roots);
+      const c = installCounters(renderer, cascadeNames(deps), roots);
       const before = { draws: renderer.info.render.drawCalls, calls: renderer.info.render.calls, ended: deps.ended() };
       try {
         await playFrames(frames);
@@ -426,6 +489,12 @@ export async function gpuFramePerf(renderer: Any, deps: FramePerfDeps, o: FrameP
         made: { bindGroups: call('GPUDevice.createBindGroup'), buffers: call('GPUDevice.createBuffer'), textures: call('GPUDevice.createTexture'), pipelines: r2(((k.calls.get('GPUDevice.createRenderPipeline') ?? 0) + (k.calls.get('GPUDevice.createRenderPipelineAsync') ?? 0)) / n, 2) },
         stencilReferences: call('GPURenderPassEncoder.setStencilReference'),
       };
+      // The same draws and refreshes by pass and by kind. `apart` is what the kinds miss of the renderer's own
+      // whole: nought, or a draw goes by a way nobody counts.
+      out.byPass = {
+        ...k.kinds.report(n),
+        apart: { draws: r2((renderer.info.render.drawCalls - before.draws - k.kinds.sum(COUNT_DRAWS)) / n, 1), shared: r2((k.refresh[1] - k.kinds.sum(COUNT_SHARED)) / n, 1), full: r2((k.refresh[2] - k.kinds.sum(COUNT_FULL)) / n, 1) },
+      };
     }
     // 3. The card: every render pass of a whole frame summed from three's own per-pass timestamps (`completeCardFrames`),
     // never three's answer, which is the last frame of a set and often a frame's first few passes; and the passes begun a
@@ -435,11 +504,7 @@ export async function gpuFramePerf(renderer: Any, deps: FramePerfDeps, o: FrameP
       const timer = deps.timer;
       timer.start();
       PERF.on = true;
-      const cascades = new Map<unknown, string>();
-      deps.cascadeNodes().forEach((n, i) => {
-        const cam = n?.shadow?.camera;
-        if (cam) cascades.set(cam, `cascade ${i}`);
-      });
+      const cascades = cascadeNames(deps);
       const names = new Map<string, string>();
       const sceneStack: Any[] = [];
       const ownScene = Object.prototype.hasOwnProperty.call(renderer, '_renderScene');

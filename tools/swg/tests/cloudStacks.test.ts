@@ -14,6 +14,7 @@ import { CLOUD_CLIMATES, CLOUD_DECKS, DECK_NAMES, blankLayer, climateKey, climat
 import { CLOUDS_FILE_VERSION, readCloudsFile, stackFromFile } from '../../../src/sky/clouds/cloudsFile.ts';
 import { editLayer, keepLine, type StackHost } from '../../../src/sky/clouds/cloudEdit.ts';
 import { CloudDrift, KEPT_STEPS } from '../../../src/sky/clouds/cloudMap.ts';
+import { STORM_IN, stormLayerRowsInto } from '../../../src/sky/clouds/cloudStormTable.ts';
 import { climateFor, seedOf, STEP_SECONDS } from '../../../src/world/weatherSchedule.ts';
 
 let checks = 0;
@@ -56,9 +57,28 @@ const ok = (cond: boolean, what: string) => {
   const deck = (w: string, i = 0): CloudLayer => cloudStartFor(w, w).layers[i];
   const shareAt = (l: CloudLayer, t: string, lv: number): number => sharesAtLevel(l, lv, [])[l.types.indexOf(t as never)] / sharesAtLevel(l, lv, []).reduce((a, b) => a + b, 0);
   ok(deck('naboo').types.includes('nimbostratus') && deck('dantooine').types.includes('cumulonimbus') && deck('yavin4').types.includes('cumulonimbus'), "rain gives nimbostratus or cumulonimbus in the low deck by a world's character");
-  ok(shareAt(deck('naboo'), 'nimbostratus', 0) === 0 && shareAt(deck('naboo'), 'nimbostratus', 4) > 0.8, "Naboo's rain deck takes no share on a fair day and most of the low deck in the storm");
+  // (0.8 in the storm: the flat rolls have 0.15 there and the heaps the rest.)
+  ok(shareAt(deck('naboo'), 'nimbostratus', 0) === 0 && shareAt(deck('naboo'), 'nimbostratus', 1) === 0 && Math.abs(shareAt(deck('naboo'), 'nimbostratus', 4) - 0.8) < 1e-9, "Naboo's rain deck takes no share on a fair day and four fifths of the low deck in the storm");
   ok(shareAt(deck('dantooine'), 'cumulonimbus', 0) === 0 && shareAt(deck('dantooine'), 'cumulonimbus', 4) >= 0.5, "Dantooine's plains storms rise from its low deck as the level climbs");
-  ok(deck('dathomir').types.includes('stratus'), "Dathomir's fog in every row gives a low stratus in its low deck");
+  ok(deck('dathomir').types.includes('stratus'), "Dathomir's wet low deck holds a low stratus");
+  // Flat rolls among the heaps on Naboo, Taanab and Dantooine, the study's rows as written there
+  // (`A:\swg3js\port\pass3-design\sky-why\mixtures\mixtures.md`, section 4): each deck's covers those of the same deck without rolls, its
+  // cell size written out at the heaps', and Dantooine's storm shares the numbers its storms are born by.
+  {
+    const rows: Record<string, { shares: number[][]; cover: number[]; base: number; third: string }> = {
+      naboo: { shares: [[0.85, 0.75, 0.5, 0.2, 0.05], [0.15, 0.25, 0.3, 0.25, 0.15], [0, 0, 0.2, 0.55, 0.8]], cover: [0.16, 0.28, 0.41, 0.75, 0.95], base: 1100, third: 'nimbostratus' },
+      taanab: { shares: [[0.7, 0.55, 0.4, 0.2, 0.05], [0.3, 0.45, 0.4, 0.25, 0.15], [0, 0, 0.2, 0.55, 0.8]], cover: [0.12, 0.24, 0.36, 0.75, 0.9], base: 1400, third: 'nimbostratus' },
+      dantooine: { shares: [[0.85, 0.7, 0.55, 0.4, 0.3], [0.15, 0.2, 0.2, 0.2, 0.2], [0, 0.1, 0.25, 0.4, 0.5]], cover: [0.12, 0.24, 0.28, 0.32, 0.35], base: 1300, third: 'cumulonimbus' },
+    };
+    for (const [w, r] of Object.entries(rows)) {
+      const l = deck(w);
+      ok(l.types.join() === `cumulus,stratocumulus,${r.third}` && JSON.stringify(l.levelShares) === JSON.stringify(r.shares) && l.cover.join() === r.cover.join() && l.base === r.base && l.cellSize === CLOUD_TYPE_TUNE.cumulus.cellSize, `${w}: heaps, flat rolls and ${r.third} in the study's shares, its covers and cells as they were`);
+      ok([0, 1, 2, 3, 4].every((k) => Math.abs(r.shares[0][k] + r.shares[1][k] + r.shares[2][k] - 1) < 1e-9) && r.shares[0][0] > r.shares[1][0] && r.shares[0][1] > r.shares[1][1], `${w}: the shares fill the deck at every level, heaps leading on a fair day`);
+    }
+    // What the storm table is handed (each level's cumulonimbus share): the two-type deck's numbers of before.
+    stormLayerRowsInto(deck('dantooine'), 0);
+    ok([0, 0.1, 0.25, 0.4, 0.5].every((v, k) => Math.abs(STORM_IN[8 + k] - v) < 1e-12), "Dantooine's storms are born by the shares they were born by (0, 0.1, 0.25, 0.4 and 0.5 by level), the rolls taken from its heaps alone");
+  }
   ok(deck('hoth').types.includes('nimbostratus') && deck('hoth').types.includes('stratus'), "Hoth's snow gives nimbostratus over its low stratus");
   const tat = cloudStartFor('tatooine', 'tatooine').layers;
   ok(tat[0].types.join() === 'cumulus' && tat[0].cover[0] < 0.2 && tat[0].base >= 2500, 'Tatooine: rare fair cumulus on a high base (dry)');
@@ -115,12 +135,12 @@ const ok = (cond: boolean, what: string) => {
   const line = keepLine(host.layers);
   const back = JSON.parse(line.slice('__debug.clouds('.length, -1)).layers[0];
   ok(back.shares[0] === 1 && back.shares[1].join() === '0,0,0.1,0.4,0.6' && cleanLayer(back, null).levelShares![1].join() === '0,0,0.1,0.4,0.6', 'the copied line writes the rows as shares of five and reads back to them');
-  // The file reads the same form.
-  const f = readCloudsFile({ version: 1, worlds: { naboo: { layers: [{ name: 'Low deck', shares: [1, [0, 0, 0.5, 1, 1]] }] } } });
+  // The file reads the same form (a share a type: Naboo's low deck has three).
+  const f = readCloudsFile({ version: 1, worlds: { naboo: { layers: [{ name: 'Low deck', shares: [1, 0.5, [0, 0, 0.5, 1, 1]] }] } } });
   const got = stackFromFile(f, ['naboo'], cloudStartFor('naboo', 'naboo').layers);
-  ok(f.notes.length === 0 && got.layers[0].levelShares![1].join() === '0,0,0.5,1,1' && got.layers[0].types.join() === 'cumulus,nimbostratus', "the file's shares by level are read in the same form, the rest from the start of the same name");
+  ok(f.notes.length === 0 && got.layers[0].levelShares![2].join() === '0,0,0.5,1,1' && got.layers[0].levelShares![1].join() === '0.5,0.5,0.5,0.5,0.5' && got.layers[0].types.join() === 'cumulus,stratocumulus,nimbostratus', "the file's shares by level are read in the same form, the rest from the start of the same name");
   const kept = stackFromFile(readCloudsFile({ version: 1, worlds: { naboo: { layers: [{ name: 'Low deck', base: 1500 }] } } }), ['naboo'], cloudStartFor('naboo', 'naboo').layers);
-  ok(kept.layers[0].base === 1500 && kept.layers[0].levelShares![1].join() === '0,0,0.3,0.7,0.9', "a saved deck that sets no shares keeps its start's rows");
+  ok(kept.layers[0].base === 1500 && kept.layers[0].levelShares![2].join() === '0,0,0.2,0.55,0.8', "a saved deck that sets no shares keeps its start's rows");
 }
 
 // ---------------------------------------------------------------------------------------------- the clouds file

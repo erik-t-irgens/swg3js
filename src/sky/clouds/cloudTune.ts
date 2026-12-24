@@ -590,18 +590,18 @@ export const CLOUD_DRAW = {
   drewFrame: -1,
   /** Turned on or off how many times this session (the pipeline counter's proof). */
   switched: 0,
-  /** The march's own view over the picture: 0 the clouds, 1 their mean distance (white at the reach), 2 what gets through them. */
+  /** The march's own view over the picture: 0 the clouds, 1 their mean distance (white at the reach), 2 what gets through them, 3 what the high clouds' sheet hides. */
   view: 0,
 };
 
 /** The march's views by name (the console's `{ view: 'distance' }`; the map's own views are the map's maker's). */
-export const MARCH_VIEWS = { off: 0, distance: 1, transmittance: 2 } as const;
+export const MARCH_VIEWS = { off: 0, distance: 1, transmittance: 2, ice: 3 } as const;
 
 /** Set the march's view (null or 'off' the clouds as drawn): answers what it now shows, in words. Builds nothing (a uniform). */
 export function setMarchView(name: string | null): string {
   const v = name && name in MARCH_VIEWS ? MARCH_VIEWS[name as keyof typeof MARCH_VIEWS] : 0;
   CLOUD_DRAW.view = v;
-  return v === 1 ? "the march's mean cloud distance over the picture (black at the lens, white at the reach)" : v === 2 ? 'what gets through the clouds over the picture (white clear, black opaque)' : 'the clouds as drawn';
+  return v === 1 ? "the march's mean cloud distance over the picture (black at the lens, white at the reach)" : v === 2 ? 'what gets through the clouds over the picture (white clear, black opaque)' : v === 3 ? 'what the high ice clouds hide (black nothing, white all of it; the clouds as drawn where the sky has none)' : 'the clouds as drawn';
 }
 
 /**

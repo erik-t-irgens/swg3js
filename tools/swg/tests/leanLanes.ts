@@ -49,9 +49,16 @@
 // `writeDials` from the same `farLightInto`, free in the older commits (at its first value): left out of both by name, held to its dial
 // and the light's way by `cloudFar.test.ts`.
 //
+// The high clouds are drawn as one flat sheet of ice now, so the march lets a layer of ice types alone go. The older
+// commits' numbers are read as they are with that layer let go, never left out (`iceLetGo`): its mark in s6.w, one, the bands packed anew by
+// the tree's own `packBands` from the older commit's own stack and tops, and its reach, nought, with no height of its own in the march's
+// `rch`. Every other lane of the layer (its heights, its cover, its mix, its drift) is still the older commit's to the bit.
+//
 // Not a test of its own: `cloudScale.test.ts`, `cloudGroundScale.test.ts`, `cloudStorms.test.ts`, `cloudStormAnchor.test.ts`,
 // `cloudStormLife.test.ts`, `cloudStormSlice.test.ts`, `cloudWay.test.ts`, `cloudJump.test.ts`, `shapeProof.test.ts` and
 // `cloudFar.test.ts` import it.
+
+import { BAND_UNDER, CLOUD_BAND_FLOATS, CLOUD_STACK_FLOATS, packBands } from '../../../src/sky/clouds/cloudLayers.ts';
 
 const GONE_WHOLE = /^u\.(t4|t6|l14|t10|t15|t7|t8|t12|t16)\./;
 const NOT_WRITTEN: ReadonlySet<string> = new Set(['u.t11.y', 'u.t11.z','u.pl4.z', 'u.pl5.x', 'u.t0.y', 'u.t0.z', 'u.t0.w', 'u.t1.x', 'u.t1.w', 'u.t2.x', 'u.t2.w', 'u.t13.x', 'u.t13.y', 'u.t14.y', 'u.t14.z', 'u.t14.w', 'u.t0.x']);
@@ -111,9 +118,53 @@ const STACK_FLOAT = /(^|\.)stack\[(\d+)\]$/;
 const LAYER_FLOATS = 40;
 const S6W = 27;
 
+/** A march's reach of a layer by its lane (`u.rch[i].x`). */
+const REACH_X = /^(.*rch\[\d+\]\.)x$/;
+/**
+ * An older commit's list as it is with the layer this tree's sheet of ice draws let go of the march, that layer found by this tree's own
+ * numbers (its mark in the stack, its reach of nought in the march's uniforms). Each number is what the older commit's own would be, so a lane
+ * wrong in this tree still differs.
+ */
+function iceLetGo(now: readonly [string, number][], base: [string, number][]): [string, number][] {
+  let at: Map<string, number> | null = null;
+  const set = (k: string, v: number): void => {
+    at ??= new Map(base.map(([name], i) => [name, i]));
+    const i = at.get(k);
+    if (i !== undefined) base[i] = [k, v];
+  };
+  for (const [k, v] of now) {
+    const r = v === 0 ? REACH_X.exec(k) : null;
+    if (r) {
+      set(k, 0);
+      set(`${r[1]}z`, 1e9);
+      set(`${r[1]}w`, -1e9);
+      continue;
+    }
+    const m = v === 1 ? STACK_FLOAT.exec(k) : null;
+    if (!m || Number(m[2]) % LAYER_FLOATS !== S6W) continue;
+    set(k, 1);
+    const pre = k.slice(0, k.length - `stack[${m[2]}]`.length);
+    const of = new Map(base);
+    const count = of.get(`${pre}count`);
+    if (count === undefined || !of.has(`${pre}bands[0]`)) continue;
+    const stack = new Float32Array(CLOUD_STACK_FLOATS).map((_, i) => of.get(`${pre}stack[${i}]`)!);
+    const tops = Float64Array.from({ length: count }, (_, i) => of.get(`${pre}bandTop[${i}]`)!);
+    const bands = new Float32Array(CLOUD_BAND_FLOATS);
+    const underWas = BAND_UNDER[0];
+    BAND_UNDER[0] = of.get('feed.under') ?? 0;
+    const n = packBands(stack, count, bands, tops);
+    BAND_UNDER[0] = underWas;
+    bands.forEach((b, i) => set(`${pre}bands[${i}]`, b));
+    set(`${pre}nBands`, n);
+    set(`${pre}frame[1]`, n);
+  }
+  return base;
+}
+
 /**
  * The two lists of the march's numbers (this tree's and an older commit's, each `[name, value]` in order) with the dropped lanes above
- * taken out of both, so the rest compare in order, and the base's high flag of a layer (s6.w at one) read as the nought this tree packs.
+ * taken out of both, so the rest compare in order, the base's high flag of a layer (s6.w at one) read as the nought this tree packs, and the
+ * layer this tree's sheet of ice draws let go of the base's march too (`iceLetGo`).
  * A name the older list has and this one lacks that is not a dropped lane is kept, so the comparison still says it. The steps the march
  * reads (st.xy) are left out too unless `way` says this tree's frame ran `writeWayInto`, their one writer now.
  */
@@ -123,5 +174,5 @@ export function leanAligned(now: [string, number][], base: [string, number][], {
     const m = v === 1 ? STACK_FLOAT.exec(k) : null;
     return m && Number(m[2]) % LAYER_FLOATS === S6W ? [k, 0] : [k, v];
   });
-  return [now.filter(([k]) => !out(k)), b];
+  return [now.filter(([k]) => !out(k)), iceLetGo(now, b)];
 }

@@ -1,7 +1,7 @@
 // The shadow pass's dials (src/ui/dials.ts): the numbers of the cascades' holds that change what the owner sees, on
 // sliders in the debug menu when `shadowPass` is picked. Each is set through `tuneShadowPass`, exactly as
 // `__debug.shadowPass({ tune })` sets it, so the clamps and the words are the console's own, and the line the menu copies
-// out is that helper's own argument (`shadowPass({ tune: { maxAgeMs: { 2: 100 } } })`). The ages and the fast mover are
+// out is that helper's own argument (`shadowPass({ tune: { maxAgeMs: { 2: 100 } } })`). The ages and `fastMover` are
 // how far a moving thing's shadow may trail it in the middle and far maps, and `coverDeep` how far a held far map's depth
 // may fall short while the view turns (0 since the far map reaches its whole band, Q8; it shows only with the old depth
 // put back): the owner's to judge by eye (CLAUDE.md, "Feel is the owner's"); a slider's range
@@ -15,7 +15,7 @@ import { SHADOW_PASS_TUNE, tuneShadowPass } from './shadowCadence.ts';
 import { SHADOW_SPLIT_TUNE, softShare, tuneShadowSplits } from './shadowSplits.ts';
 
 /** Where a map ends or how soft it is, set through `tuneShadowSplits` as the console's line writes it (`{ splits: { nearReach: 16 } }`). */
-function splitDial(k: 'nearReach' | 'midReach', label: string, min: number, max: number, step: number, note: string, text?: (v: number) => string): NumberDial {
+function splitDial(k: 'nearReach' | 'nearReachRiding' | 'midReach', label: string, min: number, max: number, step: number, note: string, text?: (v: number) => string): NumberDial {
   return { kind: 'number', key: `splits.${k}`, label, note, min, max, step, unit: 'm', get: () => SHADOW_SPLIT_TUNE[k], set: (v) => tuneShadowSplits({ [k]: v }), text };
 }
 
@@ -52,9 +52,10 @@ function dial(k: 'fastMover' | 'coverDeep', label: string, min: number, max: num
 const SHADOW_GROUPS: DialGroup[] = [
   {
     title: 'How far each shadow map reaches, and how soft',
-    note: 'Three maps of the same size share the shadow distance: the nearer a map ends, the sharper its shadows. The near map ends at its own reach whatever the Shadow distance on the Graphics page, so near shadows stay sharp at any range; the middle map ends where the near reach and the distance meet on a log scale unless you give it a reach; the far map takes the rest. The page\'s Shadow softness is multiplied by each map\'s share.',
+    note: 'Three maps of the same size share the shadow distance: the nearer a map ends, the sharper its shadows. The near map ends at its own reach whatever the Shadow distance on the Graphics page (held to half of it), so near shadows stay sharp at any range; the middle map ends where the near reach and the distance meet on a log scale unless you give it a reach; the far map takes the rest. The page\'s Shadow softness is multiplied by each map\'s share.',
     dials: [
       splitDial('nearReach', 'Near map ends at', 2, 60, 1, 'Metres from your eye. 16 m is about 2 cm a texel at 2048: crisp. Larger keeps more ground sharp and each texel coarser.'),
+      splitDial('nearReachRiding', 'Near map ends at, riding', 2, 60, 1, 'The same while you ride a ship or a speeder; it changes as you get in and as you leave, never with the zoom. 30 m holds a whole X-wing seen from behind, so its wings shade each other sharply; the ground\'s shadows beside it are then about half as sharp as on foot, and those further off (other ships too) about a third softer. 16 is as on foot.'),
       splitDial('midReach', 'Middle map ends at', 0, 400, 5, 'Metres; 0 is the near reach and the distance met halfway on a log scale (about 72 m at the default 320 m, 113 m at 800).', (v) => (v > 0 ? `${v} m` : 'automatic')),
       softDial(0, 'Near softness share', 'Times the page\'s softness, in the near map\'s own fine texels.'),
       softDial(1, 'Middle softness share', 'Times the page\'s softness, in the middle map\'s texels.'),
@@ -66,13 +67,13 @@ const SHADOW_GROUPS: DialGroup[] = [
     note: 'The near map is drawn every frame. The middle and far maps are drawn again once this old: what stands still looks the same, and a moving thing\'s shadow there may trail it by up to this long, a frame longer when both come due on one frame (the older is drawn first, the other the frame after). 0 is every frame, as before.',
     dials: [
       ageDial(1, 'Middle map, at most', 'The middle map is drawn again once its picture is this old. 13 ms is every second frame at 144 Hz: a walker\'s shadow trails 8 cm.'),
-      ageDial(2, 'Far map, at most', 'The far map is drawn again once its picture is this old. 41 ms is every sixth frame at 144 Hz: a walker\'s shadow trails 25 cm, under one of its 40 cm texels.'),
+      ageDial(2, 'Far map, at most', 'The far map is drawn again once its picture is this old. 41 ms is every sixth frame at 144 Hz: a walker\'s shadow trails 25 cm, under one of its texels (47 cm on High, 29 on Ultra).'),
     ],
   },
   {
-    title: 'What draws them every frame',
+    title: 'What has them drawn sooner',
     dials: [
-      dial('fastMover', 'Faster than', 0, 200, 1, 'm/s', 'A vehicle, a shuttle in flight or another player moving faster than this draws every far map its shadow could fall in, every frame, so its shadow never trails it. The one you ride casts into the near map only.', (v) => `${Math.round(v * 3.6)} km/h`),
+      dial('fastMover', 'Faster than', 0, 200, 1, 'm/s', 'A vehicle, a shuttle in flight or another player going faster than this has a far map drawn again as it moves, wherever its shadow falls in what you see through that map, so its shadow never trails it; one whose shadow falls elsewhere costs nothing. The shade a ship throws on itself keeps up at any speed.', (v) => `${Math.round(v * 3.6)} km/h`),
       dial('coverDeep', 'Far cut-off may step', 0, 60, 1, 'm', 'How far a held far map\'s depth may fall short of a fresh one\'s while the view turns. 0, exact: the far map now reaches all of its own ground (the Q8 fix), so 0 costs little. With the old depth put back (`shadowPass({ farDepth: \'slice\' })`) the far shadows end short of their ground looking across the sun, and above 0 that edge steps by up to this while the view turns, where 0 draws the far map on about half the frames turning.'),
     ],
   },

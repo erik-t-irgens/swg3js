@@ -27,6 +27,8 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as THREE from 'three';
 import { CLOUD_TYPES, CLOUD_TYPE_TUNE, MIX_SCALE_START, cleanLayer } from '../../../src/sky/clouds/cloudLayers.ts';
+import { SHEET_LOOK, SHEET_NUM, SHEET_SHAPES, newSheetPlan, sheetPlanOf } from '../../../src/sky/clouds/cirrusSheet.ts';
+import { SHEET_TYPES, SK, baseOf, clearSheets, setSheetBase, sheetsMoved } from '../../../src/sky/clouds/cloudSheets.ts';
 import { CLOUDS_TUNE_HOOK } from '../../../src/sky/clouds/cloudDials.ts';
 import { DYN_CLOCK, DYN_END, DYN_IN, DYN_STATE, DYN_TUNE, dynReset, dynStep, tuneDyn } from '../../../src/sky/clouds/cloudDyn.ts';
 import { CLOUD_TUNE, CLOUD_TUNE_RANGE, setCloudTier, tuneMarch } from '../../../src/sky/clouds/cloudTune.ts';
@@ -41,6 +43,9 @@ import {
   LAB_LIGHTS,
   LAB_QUALITIES,
   LAB_RECIPE_PRESETS,
+  LAB_ICE_KEYS,
+  LAB_ICE_PRESETS,
+  iceLookNow,
   cutGridOf,
   nearestCutClouds,
   LAB_TYPES,
@@ -983,11 +988,11 @@ const ok = (what: string) => {
 // ---- 6. the options' rows (none since the one model) and the cut's presets
 {
   // The density model's row went with the second model (the owner chose one, 2 December); the Shape row (Guerrilla's body or his
-  // recipe) went with its F flip when his recipe became the low clouds' one model (3 December). No row stands; the section shows
-  // for the presets.
+  // recipe) went with its F flip when his recipe became the low clouds' one model (3 December). No row stands; the section holds
+  // the presets, his recipe's and the high clouds', so nothing hides it any more.
   assert.deepEqual(LAB_OPTIONS.map((o) => o.id), [], 'no option row stands (the Shape row went with its switch)');
   const lab = read('src/lab/cloudLab.ts');
-  assert.ok(/if \(this\.optionsSec\) this\.optionsSec\.hidden = LAB_OPTIONS\.length === 0 && LAB_RECIPE_PRESETS\.length === 0;/.test(lab), "the options' section hides only while it holds no row and no preset");
+  assert.ok(!/optionsSec/.test(lab) && LAB_RECIPE_PRESETS.length > 0 && LAB_ICE_PRESETS.length > 0, "the presets' section always shows: it has two rows of buttons");
   assert.ok(!/flipPair|k === 'f'/.test(lab), 'the F flip went with the Shape row');
   const { recipeCutRowInto, recipeCutOf, RECIPE_CUT_N } = await import('../../../src/sky/clouds/cloudRecipe.ts');
   const { HIS_SKY_COVER } = await import('../../../src/lab/labMath.ts');
@@ -1070,11 +1075,59 @@ const ok = (what: string) => {
     L2.state.cover = -1;
     L2.state.mix = '';
     assert.equal(L2.layerOver(), undefined, 'a type laid alone again at its own layer');
-    // An alto or cirro type alone: the cut draws it too, on stratocumulus's curve, whose page holds it, so it has no page of its own.
-    L2.state.type = 'cirrus';
-    assert.ok((L2.dialGroups()[0].group.dials as Dial[]).length === 0, "cirrus has no curves page of its own (ours' profile's are out; the cut reads stratocumulus's)");
+    // A high type alone is a flat sheet of ice with no height curve; an alto type reads stratocumulus's page and has none of its own.
+    const curvesOf = (type: string): string[] => {
+      L2.state.type = type;
+      return (L2.dialGroups()[0].group.dials as Dial[]).map((d) => d.key);
+    };
+    for (const t of ['cirrus', 'cirrocumulus', 'cirrostratus', 'altocumulus', 'altostratus']) assert.deepEqual(curvesOf(t), [], `${t} has no curves page of its own`);
   }
   Object.assign(RECIPE_TUNE, RECIPE_START);
+  assert.ok(lab.includes('this.sheetPick = SHEET_TYPES[PAGE_OF_TYPE[cloudTypeIndex(this.state.type)]] ?? this.sheetPick;'), "the lab opens the Type sheets tab on the page of the laid type's sliders (a cirrostratus layer on Cirrus)");
+
+  // The high clouds' looks: each of the seven pictures by itself, and the mixture the game draws. Pressed as his mouse presses it, each lays
+  // cirrus at its cover, moves the sliders of which picture stands where (and no other), lights its own button, and is one step back.
+  assert.deepEqual(LAB_ICE_PRESETS.map((p) => p.id), ['mixture', ...SHEET_SHAPES], 'the mixture, and each of the seven pictures');
+  {
+    clearSheets();
+    calls.length = 0;
+    const lab3 = new CloudLab({ camera: () => new THREE.PerspectiveCamera(), playerAt: () => [0, 0, 0], cloudDials: () => cloudDialSet(), heightAt: () => 0, swgToWorld: (x, z) => [x, z], planetId: () => 'tatooine', inWorld: () => true });
+    const L3 = lab3 as unknown as Record<string, Any>;
+    L3.open = true;
+    L3.standCamera = async () => {};
+    const page = SHEET_TYPES.indexOf('cirrus');
+    // Sliders he had moved of his own before: the thickness stays through every look, and one of the looks' own comes back with undo.
+    setSheetBase(page, SK.thickness, 1.6);
+    setSheetBase(page, SK.oftenKnots, 0.11);
+    const his = JSON.stringify(sheetsMoved());
+    const lookNow = (): Record<string, number> => Object.fromEntries(Object.keys(SHEET_LOOK).map((k) => [k, baseOf(page, SK[k as keyof typeof SK])]));
+    assert.equal(iceLookNow(), '', 'with a look of his own no button is lit');
+    for (const p of LAB_ICE_PRESETS) {
+      L3.state.type = 'cumulus';
+      calls.length = 0;
+      await L3.applyIcePreset(p.id);
+      assert.equal(iceLookNow(), p.id, `${p.id}: its button is lit while it stands`);
+      const laid = calls.find((c) => (c as Any)?.layers) as Any;
+      const cover = p.cover >= 0 ? p.cover : labTypeOf('cirrus').cover;
+      assert.ok(laid?.layers?.length === 1 && laid.layers[0].types.join() === 'cirrus' && laid.layers[0].cover.every((c: number) => c === cover), `${p.id}: cirrus laid alone at its cover (${cover})`);
+      assert.equal(L3.sheetPick, 'cirrus', `${p.id}: the Type sheets tab stands on Cirrus`);
+      const now = lookNow();
+      assert.ok(now.thickness === 1.6 && Object.entries(SHEET_LOOK).every(([k, v]) => k === 'thickness' || (LAB_ICE_KEYS as readonly string[]).includes(k) || now[k] === v), `${p.id}: no slider moves but the looks' own (his thickness stays)`);
+      // What the game's own rule draws at that look and cover: the one picture and nothing else; the mixture, more than one.
+      const plan = sheetPlanOf(SHEET_NUM, now as never, cover, 0.5, 0, 0, newSheetPlan());
+      const drawn = plan.veil >= 1 ? ['veil'] : SHEET_SHAPES.filter((s, k) => s !== 'veil' && plan.weight[k] > 1e-6);
+      if (p.id === 'mixture') assert.ok(drawn.length > 1 && !drawn.includes('veil'), `the mixture draws more than one picture (${drawn.join(', ')})`);
+      else assert.deepEqual(drawn, [p.id], `${p.id}: the sheet draws that picture alone at its cover`);
+      // One step back puts every slider the button moved as he had it, together; one forward, the look again.
+      const looked = JSON.stringify(sheetsMoved());
+      L3.undoRedo(false);
+      assert.equal(JSON.stringify(sheetsMoved()), his, `${p.id}: undone in one step, his own look back`);
+      L3.undoRedo(true);
+      assert.equal(JSON.stringify(sheetsMoved()), looked, `${p.id}: and done again`);
+      L3.undoRedo(false);
+    }
+    clearSheets();
+  }
   assert.ok(lab.includes("this.state.base = -1;\n      this.state.thickness = -1;\n      this.state.mix = '';"), "a type button puts the type's own base, thickness and layer back");
   delete g.window;
   delete g.document;

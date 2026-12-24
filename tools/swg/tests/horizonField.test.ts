@@ -229,8 +229,57 @@ const loadWith = async (m: Mode, h = header(), waitMs = 60000) => {
   ok(Math.abs(a.over - 300) < 1e-3 && b.over === 0 && Math.abs(c.over - 500) < 1e-3 && Math.abs(d.over - 3000) < 1e-3 && e.over === 0, `the eye's height over the bake: the fine's ground inside its extent (${a.over.toFixed(2)} m), nought under the ground, the coarse's past it (${c.over.toFixed(2)} m), nought past both`);
   ok([a, b, c, d, e].every((q) => Math.abs(q.most - q.cornerMost) < 1e-6), `the bake's farthest coarse corner from the eye (${a.most.toFixed(0)} m from the fine's place, ${e.most.toFixed(0)} m from past both)`);
   ok(Math.abs(a.grown - 3200) < 1e-2 && b.grown === 2000 && Math.abs(c.grown - 4000) < 1e-2 && Math.abs(d.grown - d.most) < 1e-6 && d.most < 14000 && e.grown === 2000, `and the reach grows with them: 4 m a metre over the ground (${a.grown.toFixed(0)}, ${c.grown.toFixed(0)} m), none under it or past the bake, never past its farthest corner (${d.grown.toFixed(0)} m)`);
+
+  // The pieces kept over frames, through the same frame: nothing walked and nothing sent while the choice holds, the
+  // uniforms following the live eye all the same (the vertex stage moves the kept pieces to the level their distance wants).
+  const sent = (session as unknown as { patchAttr: THREE.InstancedBufferAttribute }).patchAttr;
+  const eyeAt = session.uniforms.uHorizonEye.value;
+  const cam = testCamera();
+  cam.position.set(100, 335, 200);
+  testHole(hole, 1, 3, 6);
+  /** One frame: whether it chose, whether it sent. */
+  const frame = (): string => {
+    cam.updateMatrixWorld();
+    const n = session.choice.made;
+    const v = sent.version;
+    f.update(session, cam, cam.position, 6, 1, 3, hole, true);
+    return `${session.choice.made - n} ${sent.version - v}`;
+  };
+  const steps: string[] = [frame(), frame()];
+  cam.position.x = 102;
+  cam.rotation.y = 0.03;
+  steps.push(frame());
+  const follows = eyeAt.x === 102 && f.ask.ex === 102 && f.eyeRaw[0] === centre.x - 102;
+  cam.position.x = 104.5;
+  steps.push(frame(), frame());
+  const count = session.selector.patchCount;
+  ok(count > 100 && steps.join(', ') === '1 1, 0 0, 0 0, 1 1, 0 0' && follows, `a frame that changes nothing chooses nothing and sends nothing, one a step and a look away keeps the same ${count} pieces with the eye's uniforms its own, and one past the slack chooses and sends once (chosen and sent by frame: ${steps.join(', ')})`);
+  // The console's bench runs the walk into the very arrays the pieces are drawn from.
+  f.benchSelect(session, hole, 3);
+  const after = [frame(), frame()];
+  hole.set(1, 3, false);
+  after.push(frame(), frame());
+  f.pyramid.moved++;
+  after.push(frame(), frame());
+  ok(after.join(', ') === '1 1, 0 0, 1 1, 0 0, 1 1, 0 0', `the console's bench, a chunk gone and a height edited are each followed by one new choice (${after.join(', ')})`);
+  // Another session's arrays were never filled.
+  const other = new RingSession(null);
+  f.update(other, cam, cam.position, 6, 1, 3, hole, true);
+  ok(other.choice.made === 1 && other.selector.patchCount === session.selector.patchCount, 'and a session of its own chooses for itself');
   Object.assign(HORIZON_TUNE, held);
+  // The session outlives the world: once a world's far ground is let go, nothing of the session's holds its heights, and
+  // the choice made over them is none for whatever comes next.
+  const heights = f.pyramid;
+  const reaches = (root: object, seen = new Set<object>()): boolean => {
+    if (root === heights) return true;
+    if (seen.has(root) || ArrayBuffer.isView(root)) return false;
+    seen.add(root);
+    return Object.values(root).some((v) => typeof v === 'object' && v !== null && reaches(v, seen));
+  };
+  const heldBefore = reaches(session);
+  const numbers = { ...f.ask };
   f.dispose(session);
+  ok(heldBefore && !reaches(session) && !session.choice.holds(cam, numbers, heights, hole), "the world let go, its kept choice goes too: the session holds none of its heights");
 }
 
 // ---------------------------------------------------------------- the frustum, three's planes written out

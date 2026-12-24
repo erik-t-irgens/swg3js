@@ -514,12 +514,13 @@ const cutAt = (x: number, row: Float64Array = ROW): number => recipeCutOf(SHAPE_
   };
   const deck = (types: string[], cover: number): Record<string, unknown> => ({ name: types.join('+'), types, cover: [cover, cover, cover, cover, cover] });
   const t = new TexelOut();
-  // (The cut draws every layer, and s6.w is nought as packed for each, the storms' mark alone written over it.)
+  // (The cut has one model for every layer it draws, and s6.w is nought as packed for each: the storms' mark is written over it, and the one
+  // layer the sheet of ice draws carries that mark's other sign, which no program tests for, since the march is never handed the layer.)
   {
     const st = new Float32Array(CLOUD_STACK_FLOATS);
     packStack([newCloudLayer('cumulus'), newCloudLayer('cirrus'), newCloudLayer('stratus')], newStackFrame(), st);
     const V = CLOUD_LAYER_VEC4 * 4;
-    ok(st[27] === 0 && st[V + 27] === 0 && st[2 * V + 27] === 0 && !('cloudLayerHigh' in (await import('../../../src/sky/clouds/cloudLayers.ts'))), "no layer is high: s6.w is nought as packed for cumulus, cirrus and stratus alike, and the flag's function is gone");
+    ok(st[27] === 0 && st[V + 27] === 1 && st[2 * V + 27] === 0 && !('cloudLayerHigh' in (await import('../../../src/sky/clouds/cloudLayers.ts'))), "no layer the cut draws is high: s6.w is nought as packed for cumulus and stratus, one for the sheet's cirrus, and the flag's function is gone");
   }
   // The mean cloud share over a 256 km patch (the far ring's window), a fair cumulus deck at 0.3 and a stratocumulus deck at 0.5.
   const N = CLOUD_MAP_RINGS.far.size;
@@ -1141,7 +1142,8 @@ const cutAt = (x: number, row: Float64Array = ROW): number => recipeCutOf(SHAPE_
   // (Row 24a's item 7: and each march's calm twin, made from a timer outside the frame.)
   // (After C3, 8 December: node stands for a device held to WebGPU's default textures, which now draws the light bake too, so
   // the bake's march with the jump and without, and their calm twins, are built beside today's.)
-  ok(M.CLOUD_MARCH_STATS.built === built0 + 9, `the pass builds its graphs once (the march with the empty-air jump and without, the same two with the light bake, the four's calm twins, and the composite, ${M.CLOUD_MARCH_STATS.built - built0}; the stat counts each)`);
+  // (The high clouds' sheet: the composite's twin that draws it, built beside it so that ice coming or going builds nothing.)
+  ok(M.CLOUD_MARCH_STATS.built === built0 + 10, `the pass builds its graphs once (the march with the empty-air jump and without, the same two with the light bake, the four's calm twins, and the composite with the high clouds' sheet and without, ${M.CLOUD_MARCH_STATS.built - built0}; the stat counts each)`);
   // A moved dilation with no curtain (none in node): nothing drawn until the shape volume is whole again, a slab a frame.
   tuneRecipe({ dilate: 0.45 });
   ok(RECIPE_ASK.ask, 'moving the dilation asks for the bake again');

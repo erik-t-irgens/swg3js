@@ -137,7 +137,7 @@ export const NOT_PORTED: Readonly<Record<string, string>> = {
   wetness: 'the wet look of every surface: a remake (an onBeforeCompile wrap no node copy runs)',
   sway: 'the flora sway and its depth materials: a remake (nothing sways; a swaying mesh casts through three\'s own depth)',
   grass: 'the radial tufts, the far tiles\' tree cards and the horizon\'s card field: the remake of the plant sprites (not drawn, and since 23 December not read or planted either)',
-  force: "Force lightning and every Force power's own effects: the owner's overhaul (no beam is drawn for Lightning or Drain, whose old one was taken away; whatever a power places through the client's particles draws as it falls out)",
+  force: "Force lightning and every other Force power's effects: the owner's to design (no power draws anything of its own until then; each keeps its sounds, its hurt and its lit cell on the bar)",
   vehicleDust: 'the vehicles\' dust (`vehicles/dust.ts`): not drawn, and none thrown',
   roomAir: "the rooms' motes and the daylight beams: not drawn, and not worked out",
   previewDof: "the previews' depth of field: not drawn",

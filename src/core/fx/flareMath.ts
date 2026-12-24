@@ -64,8 +64,9 @@ export function angularRadius(size: number, fill: number): number {
 
 /**
  * The angular radius (radians) of a star system's body's disc: `sizeDeg` the angle its drawn square spans across, `discFill` the share
- * of that square its disc fills (the air's `nightSizeDeg` and `nightDiscFill`); nought with no size. The one rule the flare's body path
- * and lit read and the clouds' lit part (`cloudLitPhase.ts`) all take, so they spread over the same disc.
+ * of that square its disc fills (the air's `nightSizeDeg` and `nightDiscFill`); nought with no size. The one rule for the clouds' lit
+ * part (`cloudLitPhase.ts`) and the flare's night body, so they spread over the same disc: the flare's own frame works the same sum in
+ * place (`flareSources.ts`' `writeSlot`), held to this to the bit by `smallFixes1.test.ts`.
  */
 export function bodyDiscRadius(sizeDeg: number, discFill: number): number {
   return sizeDeg > 0 ? Math.atan(Math.tan((sizeDeg * Math.PI) / 360) * discFill) : 0;

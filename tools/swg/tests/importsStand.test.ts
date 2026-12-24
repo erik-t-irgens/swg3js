@@ -14,7 +14,9 @@
 //   4. Reload imports' own halves run: `PermanentLayer.takeDownWhere` and `resync` take down and stand again the imported
 //      rows alone, and `LayoutStreamer.forgetPack` leaves no list of the streamer's looking in the pack let go; a piece of an
 //      imported model names no look's donor;
-//   5. the dev server's imports middlewares open only a file inside their folder (`servedFile`); and the hand-overs only the
+//   5. Reload imports and the far landmarks, the world's and the game's own lines run with a frame at every wait: none is drawn
+//      out of a pack let go and all stand again at the end, seen to fail without either line;
+//   6. the dev server's imports middlewares open only a file inside their folder (`servedFile`); and the hand-overs only the
 //      game makes, as text.
 //
 // Run: node tools/swg/tests/importsStand.test.ts
@@ -22,6 +24,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync, existsSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
+import ts from 'typescript';
 import { boxGeo, loadedOf, makeStreamer, THREE } from './streamHarness.ts';
 import { loadOld, REPO } from './oldModules.ts';
 import { servedFile } from '../../dev/servedFile.mjs';
@@ -275,6 +278,129 @@ for (const way of ['folded', 'in play'] as const) {
   ok(layer.takeDownWhere(() => true) === 0 && layer.resync().length === 0, 'reload: and for a world that has gone, nothing comes down and nothing stands');
 }
 
+// ---- 5. Reload imports and the landmarks: the game's own lines, a frame drawn at every wait of theirs. ----
+// The far landmarks draw with the imports' own pictures, so they go before the packs do and are stood again once the rows are:
+// `World.releaseImports`, `dropLandmarks` and `standLandmarks` and `App.editorReloadImports` read out of the source as text and
+// run over stand-ins, a frame drawn wherever they wait. A landmark drawn out of a pack let go is its picture made again blank
+// (what this mends); one not there at the end is a hill or a tower gone from the far view till the next arrival.
+{
+  const linesOf = (f: string, start: RegExp): string => {
+    const t = readFileSync(join(REPO, f), 'utf8').split(/\r?\n/);
+    const at = t.findIndex((l) => start.test(l));
+    let end = at + 1;
+    while (end < t.length && t[end] !== '  }') end++;
+    if (at < 0 || end >= t.length) throw new Error(`${f} has no ${start}`);
+    return t.slice(at, end + 1).join('\n');
+  };
+  const WORLD = ['  releaseImports\\(', '  standLandmarks\\(', '  dropLandmarks\\('].map((s) => linesOf('src/world/world.ts', new RegExp(`^${s}`))).join('\n');
+  const APP = linesOf('src/main.ts', /^ {2}private async editorReloadImports\(/).replaceAll('import.meta.env.DEV', 'true');
+  const DROP = '    this.dropLandmarks();\n    this.importsAsk = null;';
+  const STAND = '      await this.world.standLandmarks();\n';
+  interface Pack { name: string; gone: boolean; manifest: { categories: Record<string, { id: string }[]> } }
+  interface Stood { row: { id: string; pack: string }; pack: Pack }
+  /** One Reload imports run on the given lines: the far pictures drawn out of a pack let go, and what the landmarks are at the end. */
+  const reload = async (worldLines: string, appLines: string): Promise<{ before: number; blank: number; after: string; answer: string }> => {
+    const pack = (name: string): Pack => ({ name, gone: false, manifest: { categories: { layout: [{ id: name }] } } });
+    const own = pack('own');
+    let stood: Stood[] = [];
+    let blank = 0;
+    let shown: { host: unknown; groups: Stood[] } | null = null;
+    /** A frame of the far view: every landmark standing is drawn, with its pack's pictures. */
+    const frame = () => {
+      for (const g of shown?.groups ?? []) if (g.pack.gone) blank++;
+    };
+    const wait = async () => {
+      await new Promise((r) => setImmediate(r));
+      frame();
+    };
+    class Index {
+      groups: Stood[] = [];
+      dead = false;
+      host: unknown;
+      constructor(host: unknown) {
+        this.host = host;
+      }
+      async build(): Promise<void> {
+        await wait();
+        if (this.dead) return;
+        this.groups = [...stood];
+        shown = this;
+        await wait();
+      }
+      dispose(): void {
+        this.dead = true;
+        if (shown === this) shown = null;
+      }
+    }
+    const js = (body: string) => ts.transpileModule(body, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
+    const [WorldLines, AppLines] = new Function('LandmarkIndex', 'forgetImportCards', `${js(`class WorldLines {\n${worldLines}\n}\nclass AppLines {\n${appLines}\n}`)}\nreturn [WorldLines, AppLines];`)(Index, () => undefined) as (new () => Record<string, any>)[]; // eslint-disable-line @typescript-eslint/no-explicit-any
+    const rows = [{ id: 'tower', pack: 'imported' }, { id: 'hill', pack: 'own' }];
+    const streamer = { forgetPack: () => undefined, filing: {}, update: () => undefined };
+    const world = Object.assign(new WorldLines(), {
+      landmarks: null,
+      layoutStream: streamer,
+      streamer,
+      sceneOnly: false,
+      planet: { id: 'tatooine', space: false, instances: false },
+      importsReady: { shipped: null, private: pack('mine') } as { shipped: Pack | null; private: Pack | null } | null,
+      cameraRoom: { building: null },
+      releaseGuest: (p: Pack) => void (p.gone = true),
+      refilePlaced: () => undefined,
+      importsPack: async () => {
+        await wait();
+        return (world.importsReady = { shipped: null, private: pack('mine again') });
+      },
+    });
+    const standAll = () => void (stood = rows.map((row) => ({ row, pack: row.pack === 'imported' ? world.importsReady.private : own })));
+    standAll();
+    await world.standLandmarks();
+    const before = (shown as { groups: Stood[] } | null)?.groups.length ?? 0;
+    const app = Object.assign(new AppLines(), {
+      editor: { on: true },
+      inWorld: true,
+      traveling: false,
+      world,
+      player: { worldPos: {} },
+      permanent: {
+        takeDownWhere: (f: (r: { pack: string }) => boolean) => {
+          const n = stood.length;
+          stood = stood.filter((s) => !f(s.row));
+          return n - stood.length;
+        },
+        fileOf: () => ({ rows }),
+        resync: () => (standAll(), []),
+        get standing() {
+          return stood;
+        },
+      },
+      editorCurtain: async (_a: string, _b: string, run: () => Promise<void>) => {
+        await run();
+        return { compiled: 0, ms: 0 };
+      },
+      dressingPacks: wait,
+      dressingWait: () => ({}),
+      dressingFiled: wait,
+    });
+    const answer = (await app.editorReloadImports()) as string;
+    frame();
+    const last = shown as { groups: Stood[] } | null;
+    const after = last ? last.groups.map((g) => `${g.row.id} of ${g.pack.name}`).join(', ') : 'none';
+    // A world on its way out has let its landmarks go before the packs: letting the imports go is nothing more to them.
+    world.dropLandmarks();
+    world.releaseImports();
+    world.releaseImports();
+    if (world.landmarks !== null || world.importsReady !== null) throw new Error('a world let go keeps something');
+    return { before, blank, after, answer };
+  };
+  ok(WORLD.includes(DROP) && APP.includes(STAND), 'reload: the landmarks go as the first thing `releaseImports` does, and are stood again by the reload');
+  const both = await reload(WORLD, APP);
+  ok(both.before === 2 && both.blank === 0 && both.after === 'tower of mine again, hill of own' && /1 row taken down and 1 stood again/.test(both.answer), `reload: no far landmark is drawn out of a pack let go, and both stand again at the end, the owner's own out of the folder read afresh (${both.after})`);
+  const noDrop = await reload(WORLD.replace(DROP, '    this.importsAsk = null;'), APP);
+  ok(noDrop.blank > 0, `reload: seen to fail without the first line: ${noDrop.blank} far pictures drawn out of the pack let go`);
+  const noStand = await reload(WORLD, APP.replace(STAND, ''));
+  ok(noStand.blank === 0 && noStand.after === 'none', 'reload: and without the second: every landmark gone at the end');
+}
+
 // ---- The dev server's imports folders answer only files inside them (`servedFile`, which vite.config.ts's middlewares use). ----
 {
   const dir = resolve(REPO, 'imports-private');
@@ -299,8 +425,8 @@ for (const way of ['folded', 'in play'] as const) {
   ok(follows('src/main.ts', ["if (row.pack === 'imported') {", 'const pack = this.world.importPackOf(s.model);', 'return pack ? this.world.standPlacement(s, pack) : null;', '}']), 'and an imported row stands out of the pack `importPackOf` names, the shipped folder first, or not at all');
   const reload = main.slice(main.findIndex((l) => l.includes('private async editorReloadImports')));
   const at = (s: string) => reload.findIndex((l) => l.includes(s));
-  const order = ['this.permanent.takeDownWhere(imported)', 'this.world.refilePlaced(ls.filing, { force: true })', 'this.world.releaseImports()', 'await this.world.importsPack()', 'await this.dressingPacks(', 'this.permanent.resync()'].map(at);
-  ok(order.every((i, k) => i > 0 && (k === 0 || i > order[k - 1])) && order[order.length - 1] < 25, `Reload imports takes the rows down, files the tiers again, lets the packs go, reads both folders, then stands the rows again, in that order (${order.join(', ')})`);
+  const order = ['this.permanent.takeDownWhere(imported)', 'this.world.refilePlaced(ls.filing, { force: true })', 'this.world.releaseImports()', 'await this.world.importsPack()', 'await this.dressingPacks(', 'this.permanent.resync()', 'await this.dressingFiled(', 'await this.world.standLandmarks()'].map(at);
+  ok(order.every((i, k) => i > 0 && (k === 0 || i > order[k - 1])) && order[order.length - 1] < 25, `Reload imports takes the rows down, files the tiers again, lets the packs go, reads both folders, stands the rows again, then the landmarks, in that order (${order.join(', ')})`);
   ok(has('src/world/world.ts', 'this.releaseImports();') && has('src/world/world.ts', 'return importPackFor(this.importsReady, model);'), "the world lets the imports go with it, and asks `importPackFor` for a row's pack");
   ok(follows('src/world/world.ts', ['const asked = (this.importsAsk = {});', 'const ask = importsAsks(import.meta.env.DEV);']) && has('src/world/world.ts', 'this.imports = Promise.all([load(IMPORTS_SHIPPED, ask.shipped), load(IMPORTS_PRIVATE, ask.private)]).then(([shipped, priv]) => {') && follows('src/world/world.ts', ['if (this.importsAsk !== asked) {', 'this.releaseGuest(shipped);', 'this.releaseGuest(priv);', 'return { shipped: null, private: null };']), "the world asks the folders `importsAsks` names (the private one on the dev server alone), and lets go imports that land for a world gone or a reload since");
   ok(follows('src/world/world.ts', ['forgetImportCards(Object.values(p.manifest.categories).flatMap((list) => (Array.isArray(list) ? list.map((d) => d.id) : [])));', 'this.layoutStream?.forgetPack(p);', 'this.releaseGuest(p);']), "letting the imports go forgets their models' leaves by name, and the streamer the pack, before the pack is let go");

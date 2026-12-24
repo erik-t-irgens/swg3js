@@ -109,6 +109,12 @@ const RUN_SPEED = 5.5;
 const CAPSULE_RADIUS = 0.35;
 const STAND_HALF_HEIGHT = 0.45;
 const CROUCH_HALF_HEIGHT = 0.15;
+/**
+ * Where the ground has not come (`heldByTerrain`): the gap the controller keeps between the body and what it stands on, so the
+ * body stands where the ground will hold it, and how far down a walking one is held to it, the controller's own snap.
+ */
+const GROUND_GAP = 0.04;
+const GROUND_SNAP = 0.35;
 const WALK_SPEED = 2.0;
 const JUMP_HEIGHT = 1.4;
 /** Depth at which the head is under and looking down dives. */
@@ -1956,6 +1962,21 @@ export class Player {
   }
 
   /**
+   * The floor of a body out of doors where the chunk it is over is still to be made (`World.groundHolds`), as it is for whoever
+   * flew faster than the ground comes and lets go: the terrain's own height, from which the heightfield will be made, so the
+   * ground arrives under the feet and not over the head. Taken after the move, like the controller's own word: a body under
+   * it is put on it, and one walking down it is held to it within the controller's own snap, unless something solid holds it
+   * higher already or it is rising or swimming. Answers whether it holds the body.
+   */
+  private heldByTerrain(terrain: World['terrain'], wasGrounded: boolean): boolean {
+    const floor = terrain.heightAt(this.pos.x, this.pos.z) + GROUND_GAP;
+    const walks = wasGrounded && !this.grounded && !this.swimming && this.vel.y <= 0.5;
+    if (this.pos.y >= floor && !(walks && this.pos.y - floor <= GROUND_SNAP)) return false;
+    this.pos.y = floor;
+    return true;
+  }
+
+  /**
    * The world editor's flight (`src/editor/flyCam.ts`, the dev server's alone), or null: while it is set the body is the
    * free camera's eye -- the world's anchor, flown and hidden -- and nothing else of the body runs in `update`. Set and
    * cleared by `setEditorFlight`, never directly.
@@ -3650,6 +3671,8 @@ export class Player {
     slopeAt.filter = filter;
     this.grounded = this.slope.judge(this.physics.world, this.grounded, !this.swimming && !this.grapple.attached && !this.grapple.released, this.body, this.walkPast);
     if (this.slope.sliding) this.jka.holdApex(this.slope.slide(this.vel, this.pos.y, this.moveProfile === 'jka' ? this.jka.gravity : g));
+    // Out of doors over ground that has not come yet, the terrain's own height is the floor (`heldByTerrain`).
+    if (!this.inside && !this.aboard && !world.groundHolds(this.pos) && this.heldByTerrain(terrain, wasGrounded)) this.grounded = true;
     // A slide is no step off a ledge (no hop) and its air is the falling loop (`BodyAnim.slide`).
     this.anim.slide = this.slope.sliding;
     if (this.grounded && this.vel.y < 0) this.vel.y = 0;

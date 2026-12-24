@@ -334,8 +334,8 @@ const SABER = 0x66c8ff;
   ok(node.includes('(CarriedPointLight as Any).registerNode(CarriedPointLightNode);') && node.includes('(CarriedSpotLight as Any).registerNode(CarriedSpotLightNode);'), "each carried light's node is registered as its module loads, before any material is built");
   const run = readFileSync(join(SRC, 'sky', 'air', 'airRun.ts'), 'utf8');
   // (pass 2, wave 6: the ask carries the smoke and ash after the glow; pass 3's colour wave the noon hold's floor and the
-  // star's white share after them)
-  ok(/glow: this\.glowSet(?:, smoke: \{ \.\.\.this\.smokeSet \})?(?:, rayleighFloor: this\.floorSet, starWhite: this\.whiteSet)? \};/.test(run) && run.includes('setHazeGlow(this.base, dials.glow);') && run.includes('|| dials.glow !== this.glowSet;'), "the run sets the world's glow at its start, hands it to the fit's worker and asks again when it moves");
+  // star's white share after them; then the world's own clear day and the blue chosen for it)
+  ok(/glow: this\.glowSet(?:, smoke: \{ \.\.\.this\.smokeSet \})?(?:, rayleighFloor: this\.floorSet, starWhite: this\.whiteSet)?(?:, clearDayKm: this\.clearSet, blue: this\.blueSet)? \};/.test(run) && run.includes('setHazeGlow(this.base, dials.glow);') && run.includes('|| dials.glow !== this.glowSet;'), "the run sets the world's glow at its start, hands it to the fit's worker and asks again when it moves");
 }
 
 // ---------------------------------------------------------------- 6b. what the pools make in play is told

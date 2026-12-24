@@ -917,8 +917,8 @@ export class PlaceView {
         U.horizon.value.copy(G.fog);
         U.glowAmt.value = 0;
         // this stage's star field is no part of the game's sky: none while the game's air draws; (wave 5) the game's own night
-        // is (its stars at their physical light, the Milky Way, the towns' glow: `src/sky/night/`), and the ground is hazed as
-        // the game's haze pass hazes a solid (`gameAir.ts`' `groundMaterial`)
+        // is (its stars, the Milky Way, the towns' glow: `src/sky/night/`), and the ground is hazed as the game's haze pass
+        // hazes a solid (`gameAir.ts`' `groundMaterial`)
         this.S.stars.visible = false;
         night = G.nightFor(this.zone);
         ground = G.groundMaterial();

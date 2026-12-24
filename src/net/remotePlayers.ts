@@ -1875,10 +1875,9 @@ export class RemotePlayers {
   }
 
   /**
-   * The peers as fast movers for the sun's cascade holds (`shadowCadence.ts`), shaped like `collectMovers`: each shown
-   * peer's ride, by the velocity its game sent while its picture is reckoned and else the relay's, and their figure by the
-   * relay's (so a friend swinging on a rope at 35 m/s counts), each written only while faster than `fastMover`; the ride's
-   * radius its picture's own, a figure's a metre. `forEach` with a kept callback, so not even an iterator is made.
+   * The peers as movers for the sun's cascade holds (`shadowCadence.ts`), shaped like `collectMovers`: each shown peer's
+   * figure (so a friend swinging on a rope at 35 m/s counts) and the picture of their ride, by where they are drawn.
+   * `forEach` with a kept callback, so not even an iterator is made.
    */
   shadowMovers(out: ShadowMovers): void {
     this.moverOut = out;

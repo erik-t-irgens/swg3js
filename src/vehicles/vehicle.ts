@@ -4,7 +4,7 @@
 // animal mounts) turn in place and stay on their feet, flyers (landspeeders as flying cars, gunships
 // and airspeeders as aircraft) climb and sink on Space and Ctrl and hold their height over the ground.
 import * as THREE from 'three';
-import { cleanTrimesh, Group, groups, RAPIER, TRIMESH_FLAGS, type Physics } from '../core/physics.ts';
+import { cleanTrimesh, Group, groups, HULL_SOLVER, RAPIER, TRIMESH_FLAGS, type Physics } from '../core/physics.ts';
 import { WING_RULE, WingSet, easeWing, wingTopFactor, wingWant } from './wings.ts';
 import { hardpointName, ownHardpoint, partOf, underPivot } from './shipAssembly.ts';
 import { partnerLoss } from '../space/shipDamage.ts';
@@ -1209,7 +1209,8 @@ export class Vehicle {
         .setTranslation(cx, cy, cz)
         .setFriction(0.4)
         .setRestitution(0.1)
-        .setCollisionGroups(two ? SKIN_OUTSIDE : HULL_GROUPS);
+        .setCollisionGroups(two ? SKIN_OUTSIDE : HULL_GROUPS)
+        .setSolverGroups(HULL_SOLVER);
       // The mass properties are in the collider's own frame, so the centre of mass is its centre.
       if (two) desc.setDensity(0);
       else desc.setMassProperties(m, { x: 0, y: 0, z: 0 }, { x: this.inertia.x, y: this.inertia.y, z: this.inertia.z }, { x: 0, y: 0, z: 0, w: 1 });
@@ -1240,6 +1241,7 @@ export class Vehicle {
           .setFrictionCombineRule(RAPIER.CoefficientCombineRule.Min)
           .setRestitution(0.1)
           .setCollisionGroups(HULL_GROUPS)
+          .setSolverGroups(HULL_SOLVER)
           .setEnabled(false),
         this.body,
       );
@@ -2128,7 +2130,7 @@ export class Vehicle {
           vertices[i + 2] *= sc.z;
         }
       }
-      const desc = RAPIER.ColliderDesc.trimesh(vertices, indices, TRIMESH_FLAGS).setTranslation(p.x, p.y, p.z).setRotation({ x: q.x, y: q.y, z: q.z, w: q.w }).setFriction(0.4).setRestitution(0.1).setCollisionGroups(mass ? HULL_GROUPS : SKIN_OUTSIDE);
+      const desc = RAPIER.ColliderDesc.trimesh(vertices, indices, TRIMESH_FLAGS).setTranslation(p.x, p.y, p.z).setRotation({ x: q.x, y: q.y, z: q.z, w: q.w }).setFriction(0.4).setRestitution(0.1).setCollisionGroups(mass ? HULL_GROUPS : SKIN_OUTSIDE).setSolverGroups(HULL_SOLVER);
       // Only a hull made of nothing but wings would put the weight on a piece that moves.
       if (mass && pieces === 0) weigh(desc, mass, p, q);
       else desc.setDensity(0);

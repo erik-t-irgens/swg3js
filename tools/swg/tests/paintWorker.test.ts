@@ -9,7 +9,9 @@
 //      in force is put; a block made again for the paint replaces the cached block as it lands, the world told; a block
 //      made again far from every painted tile is never stale; a far grid cached and painted under is asked of the worker
 //      over its own place and lands as the far grid a terrain of its own makes with the paint, the world told; and a
-//      block's height edit is laid on it as it lands.
+//      block's height edit is laid on it as it lands;
+//   3. the near ground's blocks wait in a line of the terrain's own while the worker holds enough of them: nearest first
+//      where the near ground stands now, those left behind struck off and asked for afresh, a far grid behind none of them.
 //
 // Run: node tools/swg/tests/paintWorker.test.ts
 import assert from 'node:assert/strict';
@@ -219,6 +221,85 @@ if (world) {
   const k = ((70 - swg.sampler.blockStart(1, 1).z) / 2) * swg.sampler.numberOfPoles + (100 - swg.sampler.blockStart(1, 1).x) / 2;
   ok(Math.abs(edited.heights[k] - raw.heights[k] - heights.bilinear(100, 70)) < 1e-6 && heights.bilinear(100, 70) > 0, `a block the worker made enters the cache with its height edit laid on (${raw.heights[k]} raw, ${edited.heights[k]} landed)`);
   swg.dispose();
+}
+
+// ---------------------------------------------------------------- 3. the near ground's line
+// The worker makes what it is handed in turn and forgets none of it, so the near ground's blocks wait in a line of the
+// terrain's own (`nearLine.ts`): the one nearest where the near ground stands first, those it has left behind struck off.
+
+{
+  const buf = paintTerrainBytes().slice().buffer;
+  const swg = await SwgTerrain.create(buf, [], 0, 0, async () => null);
+  type Ask = { type: string; id: number; startX: number; startZ: number; n: number; step: number };
+  const posted: Ask[] = [];
+  swg.useWorkerForTest({ postMessage: (m) => posted.push(m as Ask), terminate: () => {} });
+  const core = new TerrainWorkerCore();
+  core.handle({ type: 'init', trn: buf.slice(0), layers: [], bitmaps: [], ramps: [] });
+  const w = swg.sampler.blockWidth;
+  /** A block's name from the corner its ask starts at, or null for a grid that is no block. */
+  const blockOf = (m: Ask): string | null => {
+    if (m.n !== swg.sampler.numberOfPoles) return null;
+    const pad = swg.sampler.blockStart(0, 0);
+    return `${Math.round((m.startX - pad.x) / w)},${Math.round((m.startZ - pad.z) / w)}`;
+  };
+  const askFor = (bx: number, bz: number): boolean => swg.prepareArea(swg.toGameX((bx + 0.5) * w) - 0.5, swg.toGameZ((bz + 0.5) * w) - 0.5, 1, false);
+  const answer = (): string | null => {
+    const m = posted.shift()!;
+    swg.handleReply(core.handle(m as never).message as TerrainReply);
+    return blockOf(m);
+  };
+  const round = (bx: number, bz: number, keep: number): void => swg.evict(swg.toGameX((bx + 0.5) * w), swg.toGameZ((bz + 0.5) * w), keep);
+
+  // Whoever stands at block 0 flies along a row of forty, every one of them asked for as it is passed.
+  round(0, 0, 4);
+  for (let bx = 1; bx <= 40; bx++) askFor(bx, 0);
+  const AT = posted.length;
+  ok(AT > 0 && AT < 20 && posted.every((m, i) => blockOf(m) === `${i + 1},0`), `of forty blocks asked for the worker is handed ${AT}, the first asked first; the rest wait in line`);
+  for (let bx = 1; bx <= 40; bx++) askFor(bx, 0);
+  ok(posted.length === AT, 'asked for again, none is handed over twice');
+  // Now at block 40, where the ground is wanted.
+  round(40, 0, 4);
+  const came: (string | null)[] = [];
+  while (posted.length) came.push(answer());
+  const behind = came.slice(0, AT);
+  const then = came.slice(AT);
+  ok(behind.every((k, i) => k === `${i + 1},0`) && then.join(' ') === '40,0 39,0 38,0 37,0 36,0', `the ${AT} it holds are made, and next the one underfoot and outward from it (${then.join(' ')}); those left behind are never made`);
+  ok(swg.sampler.hasBlock(40, 0) && !swg.sampler.hasBlock(20, 0), 'and the ground underfoot stands');
+  ok(!askFor(20, 0) && posted.length === 1 && blockOf(posted[0]) === '20,0', 'one struck off is asked for again when it is wanted again');
+  posted.length = 0;
+
+  // A far grid never waits behind the near ground, nor the near ground's count for it.
+  const swg2 = await SwgTerrain.create(buf.slice(0), [], 0, 0, async () => null);
+  swg2.useWorkerForTest({ postMessage: (m) => posted.push(m as Ask), terminate: () => {} });
+  swg2.evict(swg2.toGameX(w / 2), swg2.toGameZ(w / 2), 60);
+  for (let bx = 1; bx <= 30; bx++) swg2.prepareArea(swg2.toGameX((bx + 0.5) * w) - 0.5, swg2.toGameZ(w / 2) - 0.5, 1, false);
+  swg2.farGrid(-1024, 0, 64, 4, false);
+  ok(posted.length === AT + 1 && blockOf(posted[AT]) === null, 'a far grid asked for goes to the worker at once, behind no line');
+  // A block made on the main thread meanwhile (a body over it asked its height) is not made twice.
+  swg2.sampler.generateBlock(AT + 1, 0);
+  const made: (string | null)[] = [];
+  const back = (m: Ask, reply: TerrainReply): void => {
+    made.push(blockOf(m));
+    swg2.handleReply(reply);
+  };
+  // The first cannot be made: the worker says which, its place goes to the next, and it is not asked for again.
+  const bad = posted.shift()!;
+  const sour = new TerrainWorkerCore().handle(bad as never).message as TerrainReply;
+  const warn = console.warn;
+  console.warn = () => {};
+  back(bad, sour);
+  console.warn = warn;
+  ok(sour.type === 'error' && sour.id === bad.id && posted.length === AT + 1 && blockOf(posted[AT]) === `${AT + 2},0`, "a block that cannot be made gives its place to the next, past the one made here meanwhile");
+  const count = posted.length;
+  swg2.prepareArea(swg2.toGameX(1.5 * w) - 0.5, swg2.toGameZ(w / 2) - 0.5, 1, false);
+  ok(posted.length === count, 'and is not asked for again');
+  while (posted.length) {
+    const m = posted.shift()!;
+    back(m, core.handle(m as never).message as TerrainReply);
+  }
+  ok(made.filter((k) => k !== null).length === 29 && !made.includes(`${AT + 1},0`), 'every other block asked for is made once, the line run out');
+  swg.dispose();
+  swg2.dispose();
 }
 
 console.log(`\npaintWorker: ${checks} checks passed`);

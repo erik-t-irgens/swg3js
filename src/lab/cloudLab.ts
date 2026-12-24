@@ -26,9 +26,10 @@ import { DIAL_HISTORY_TUNE, DialHistory, type HistoryChange, type HistoryState }
 import { CLOUD_ADVANCED } from '../sky/clouds/cloudDials.ts';
 import { keptSkyArgs, type KeptSky } from '../sky/clouds/cloudKeep.ts';
 import { PLANETS } from '../data/planets.ts';
-// Step 2's part B: each low type's sheet by situation (pure: its sliders are the one list's, `cloudDials.ts`' `sheetDialGroup`; the lab
-// previews the strengths and puts a sheet back to its start).
+// Each type's sheet by situation (pure: its sliders are the one list's, `cloudDials.ts`' `sheetDialGroup`; the lab previews the
+// strengths and puts a sheet back to its start).
 import {
+  PAGE_OF_TYPE,
   SHEET_STRENGTH,
   SHEET_TYPES,
   SITUATIONS,
@@ -43,7 +44,7 @@ import {
 } from '../sky/clouds/cloudSheets.ts';
 // Step 3's part 2: the storm stood here (its age held, `clouds({ storm })`).
 import { STORM_STAND } from '../sky/clouds/cloudStormTable.ts';
-import { CLOUD_TYPE_WORDS } from '../sky/clouds/cloudLayers.ts';
+import { CLOUD_TYPE_WORDS, cloudTypeIndex } from '../sky/clouds/cloudLayers.ts';
 // The map editor's own free camera (pure: no three, no DOM), so the lab flies as the editor does.
 import { FlyCam, stepSpeed } from '../editor/flyCam.ts';
 import { EDITOR_TUNE } from '../editor/editorTune.ts';
@@ -55,6 +56,8 @@ import {
   LAB_CUT_STEP,
   LAB_CUT_WIDTH,
   LAB_DEFAULTS,
+  LAB_ICE_KEYS,
+  LAB_ICE_PRESETS,
   LAB_LIGHTS,
   LAB_QUALITIES,
   LAB_QUIET,
@@ -70,12 +73,14 @@ import {
   clearestTurn,
   cutGridOf,
   frameCamera,
+  iceLookNow,
   labLayer,
   labLightOf,
   labNumber,
   labPresetOf,
   labTyped,
   labTypeOf,
+  layIceLook,
   lookOf,
   nearestCutClouds,
   pitchTo,
@@ -254,8 +259,6 @@ export class CloudLab {
   private out: HTMLTextAreaElement | null = null;
   private dialsBox: HTMLDivElement | null = null;
   private optionsBox: HTMLDivElement | null = null;
-  /** The options' section, hidden while no wave has a row in it. */
-  private optionsSec: HTMLElement | null = null;
   private photoIndex: PhotoIndex | null = null;
   private photoWhy = '';
   private dropped: string | null = null;
@@ -435,11 +438,11 @@ export class CloudLab {
     // Each opening's history starts clean (the panel's, in memory).
     this.history.clear();
     this.placeWorld = this.state.place === 'place' ? this.state.world : this.host.planetId();
-    // Step 2's part B: the lab opens at the sheets' Base (every situation's strength nought, Live off: the base sheets, the look as it
-    // was), the Type sheets tab on the laid type's sheet where it has one.
+    // The lab opens at the sheets' Base (every situation's strength nought, Live off: the base sheets, the look as it
+    // was), the Type sheets tab on the page of the laid type's sliders.
     setSituationPreview({}, false);
     this.situationPick = 'base';
-    if ((SHEET_TYPES as readonly string[]).includes(this.state.type)) this.sheetPick = this.state.type as SheetType;
+    this.sheetPick = SHEET_TYPES[PAGE_OF_TYPE[cloudTypeIndex(this.state.type)]] ?? this.sheetPick;
     this.lastFrame = 0;
     this.build();
     window.addEventListener('keydown', this.keys, true);
@@ -748,6 +751,36 @@ export class CloudLab {
     await this.findSubject();
     await this.standCamera();
     this.say(`${p.label}: ${said}`);
+  }
+
+  /** A look of the high clouds: its sliders on the Cirrus page (one step of the history), and cirrus alone laid at its cover where it does not stand so. */
+  private async applyIcePreset(id: string): Promise<void> {
+    const p = LAB_ICE_PRESETS.find((x) => x.id === id);
+    if (!p) return;
+    const keys = LAB_ICE_KEYS.map((k) => `tune.sheets.cirrus.base.${k}`);
+    const before = keys.map((k) => this.stateOfKey(k));
+    layIceLook(p);
+    const changes = keys.flatMap((key, i): HistoryChange[] => {
+      const from = before[i];
+      const to = this.stateOfKey(key);
+      return from && to ? [{ key, from, to }] : [];
+    });
+    this.history.changedTogether(changes, performance.now());
+    this.sheetPick = 'cirrus';
+    const s = this.state;
+    if (s.type !== 'cirrus' || s.mix || s.cover !== p.cover || s.base >= 0 || s.thickness >= 0) {
+      s.type = 'cirrus';
+      s.mix = '';
+      s.cover = p.cover;
+      s.base = -1;
+      s.thickness = -1;
+      s.heap = 0;
+      this.save();
+      await this.layType();
+      await this.findSubject();
+      await this.standCamera();
+    }
+    this.say(`the high clouds: ${p.label.toLowerCase()} (their sliders: Dials, Type sheets, Cirrus)`);
   }
 
   /** Whether a type is laid as separate heaps (its cells), so "one cloud" can frame a heap's own middle. */
@@ -1347,8 +1380,7 @@ export class CloudLab {
     ph.appendChild(this.slider('Photo size', "a share of the screen's width", 15, 70, 1, () => knob('lab.photoSize').get(), (v) => knob('lab.photoSize').set(v), { key: 'lab.photoSize', unit: '%' }));
 
     // The presets (and any wave's rows to compare)
-    const op = this.section(root, 'Presets', 'Each lays its cloud and sets every dial of his recipe to its start and then its own. A button stays lit while its preset stands.');
-    this.optionsSec = op;
+    const op = this.section(root, 'Presets', 'The first row lays its cloud and sets every dial of his recipe to its start and then its own; High clouds shows each picture of the ice by itself, or the mixture. A button stays lit while its preset stands.');
     this.optionsBox = el('div');
     op.appendChild(this.optionsBox);
     this.renderOptions();
@@ -1452,8 +1484,6 @@ export class CloudLab {
     const box = this.optionsBox;
     if (!box) return;
     box.textContent = '';
-    // The section hides whole while no row and no preset stands (as it did between the density model's row and the Shape row).
-    if (this.optionsSec) this.optionsSec.hidden = LAB_OPTIONS.length === 0 && LAB_RECIPE_PRESETS.length === 0;
     for (const o of LAB_OPTIONS) {
       const r = el('div', 'clab-opt');
       r.appendChild(el('div', 'clab-label', o.label));
@@ -1466,6 +1496,13 @@ export class CloudLab {
     pr.title = "every dial of the cut at its start and then the preset's own, its layer at its cover, the field framed: His sky is his own (the heaps ignored, every column the whole layer); Single clouds and Towers are ours";
     pr.appendChild(this.buttons(LAB_RECIPE_PRESETS.map((p) => ({ id: p.id, label: p.label, note: p.note })), this.presetNow(), (v) => void this.run(`laying ${labPresetOf(v)?.label ?? v}`, () => this.applyRecipePreset(v))));
     box.appendChild(pr);
+    // The high clouds' looks: lit while the Cirrus page's sliders stand at one and cirrus is what is laid.
+    const ice = el('div', 'clab-opt');
+    ice.appendChild(el('div', 'clab-label', 'High clouds'));
+    ice.title = "each picture of the high clouds by itself, or the mixture the game draws: cirrus laid at a cover that shows it, and the sliders of the Cirrus page (Dials, Type sheets) set to it, one step Ctrl+Z takes back";
+    const on = this.state.type === 'cirrus' && !this.state.mix ? iceLookNow() : '';
+    ice.appendChild(this.buttons(LAB_ICE_PRESETS.map((p) => ({ id: p.id, label: p.label, note: p.note })), on, (v) => void this.run('laying the high clouds', () => this.applyIcePreset(v))));
+    box.appendChild(ice);
   }
 
   /**
@@ -1503,7 +1540,7 @@ export class CloudLab {
     const live = SHEET_STRENGTH.live[0] > 0.5;
     const [fSheet, fSit] = g.facets ?? [];
     if (!fSheet || !fSit) return;
-    box.appendChild(el('div', 'clab-note', "Sheet: the low type whose own sliders these are (Towers' mix holds three). Situation: Base, or one of the ten put at full to tune its change; each slider shows the result and keeps the change from the base (• where held; ↺ clears it)."));
+    box.appendChild(el('div', 'clab-note', "Sheet: the type whose own sliders these are (Towers' mix holds three; Cirrus is every high cloud's). Situation: Base, or one of the ten put at full to tune its change; each slider shows the result and keeps the change from the base (• where held; ↺ clears it)."));
     box.appendChild(this.buttons(fSheet.choices.map((c) => ({ id: c.id, label: `${c.label}${this.pageHeld(g, [c.id]) ? ' •' : ''}`, note: c.note ?? '' })), this.sheetPick, (v) => {
       this.sheetPick = v as SheetType;
       this.renderDials();
@@ -1519,7 +1556,7 @@ export class CloudLab {
     for (const d of g.dials) if (onPage(d, page)) box.appendChild(this.dialRow(d));
     const row = el('div', 'clab-row');
     const def = el('button', 'clab-b', `Defaults of ${CLOUD_TYPE_WORDS[this.sheetPick]}`);
-    def.title = "this sheet's base back to the shared start (His recipe's) and every one of its situations empty (one step Ctrl+Z takes back)";
+    def.title = "this sheet's base back to its start (His recipe's, or the high clouds' own) and every one of its situations empty (one step Ctrl+Z takes back)";
     def.onclick = () => {
       const set = this.host.cloudDials();
       const mine = g.dials.filter((d) => d.page?.[0] === this.sheetPick);
@@ -1528,6 +1565,7 @@ export class CloudLab {
       if (set) this.history.changedTogether(before.map(({ d, from }) => ({ key: d.key, from, to: dialState(set, d) })), performance.now());
       this.say(`${CLOUD_TYPE_WORDS[this.sheetPick]}'s sheet back to its start`);
       this.renderDials();
+      this.renderOptions();
     };
     row.appendChild(def);
     box.appendChild(row);
@@ -1640,8 +1678,11 @@ export class CloudLab {
     return this.slider(`${held ? '• ' : ''}${d.label}`, d.note, d.min, d.max, d.step, () => d.get(), (v) => {
       const w = d.set(v);
       if (w.length) this.say(`${d.label}: ${w.join('; ')}`);
-      // A sheet's moved mark and its page's are drawn again with the slider's own result.
-      if (d.hold) this.renderDials();
+      // A sheet's moved mark and its page's are drawn again with the slider's own result, and which preset is lit with them.
+      if (d.hold) {
+        this.renderDials();
+        this.renderOptions();
+      }
     }, { key: d.key, num: (v) => dialNumber(d, v), unit: (v) => dialUnit(d, v) });
   }
 
@@ -1731,6 +1772,7 @@ export class CloudLab {
     const words: string[] = [];
     for (const c of forward ? changes : [...changes].reverse()) words.push(...this.putKeyState(c.key, forward ? c.to : c.from));
     this.renderDials();
+    this.renderOptions();
     this.renderPanelLight();
     const one = changes.length === 1 ? (this.dialOf(changes[0].key)?.label ?? changes[0].key.replace(/^lab\./, '')) : `${changes.length} sliders`;
     this.say(`${what} ${one}${words.length ? ` (${words.join('; ')})` : ''}`);
@@ -2022,7 +2064,10 @@ export class CloudLab {
       if (key.startsWith('lab.')) {
         show();
         reset.disabled = this.atStartKey(key);
-      } else this.renderDials();
+      } else {
+        this.renderDials();
+        this.renderOptions();
+      }
       this.drawUndoState();
     };
     // Dimmed while it stands at its start, as the planet viewer's ↺ is.

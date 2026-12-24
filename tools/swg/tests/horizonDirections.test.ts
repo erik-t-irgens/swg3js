@@ -101,14 +101,23 @@ function under(sel: TODAY.RingSelector, x: number, z: number): number {
   return n;
 }
 
-/** One selection of a view along a direction, the hole the view radius stands round the eye. */
+/**
+ * One selection of a view along a direction, the hole the view radius stands round the eye: as the field makes it, a choice
+ * a little wider than the picture (`RingChoice`), and 8a7de51's off the frame's own view, which is all it had.
+ */
 function selectView(m: M, sel: TODAY.RingSelector, v: View, dx: number, dz: number, side: number, bakeStep: number): { three: THREE.Frustum; ask: TODAY.RingAsk } {
   const { cam, three } = cameraFor(v, dx, dz);
   const ask = askFor(m, cam.position, side, bakeStep, v.radius ?? RADIUS);
   testHole(hole, Math.floor(EYE.x / CHUNK), Math.floor(EYE.z / CHUNK), v.radius ?? RADIUS);
-  const f = new THREE.Frustum();
-  m.cameraFrustum(cam, new THREE.Matrix4(), f);
-  sel.select(f, ask, pyr, hole);
+  if (m.RingChoice) {
+    const choice = new m.RingChoice();
+    choice.take(cam, ask, pyr, hole);
+    sel.select(choice.frustum, choice.ask, pyr, hole);
+  } else {
+    const f = new THREE.Frustum();
+    m.cameraFrustum(cam, new THREE.Matrix4(), f);
+    sel.select(f, ask, pyr, hole);
+  }
   return { three, ask };
 }
 
@@ -242,7 +251,11 @@ function smallRoom(m: M): { first: number[]; firstByView: Record<string, number[
 /** Every patch the offered settings and the horizon dials' ends select from any view (a frustum that passes all), against the room the game makes. */
 function fullCircle(m: M): { most: number; cap: number; overflow: number; mostAt: string } {
   const sel = new m.RingSelector();
-  const all = { intersectsBox: () => true } as unknown as THREE.Frustum;
+  const everything = new THREE.Plane(new THREE.Vector3(0, 0, 0), 1);
+  const all = new THREE.Frustum(everything, everything, everything, everything, everything, everything);
+  // The ask a kept choice walks, its ranges and its reach longer than the frame's own (none at 8a7de51).
+  const choice = m.RingChoice ? new m.RingChoice() : null;
+  const { cam } = cameraFor({ fov: 60, aspect: 16 / 9, up: 0, pitch: 0 }, 0, 1);
   let most = 0;
   let mostAt = '';
   let overflow = 0;
@@ -251,7 +264,8 @@ function fullCircle(m: M): { most: number; cap: number; overflow: number; mostAt
     const eye = new THREE.Vector3(EYE.x, up, EYE.z);
     const ask = askFor(m, eye, side, bakeStep, radius);
     testHole(hole, Math.floor(EYE.x / CHUNK), Math.floor(EYE.z / CHUNK), radius);
-    sel.select(all, ask, pyr, hole);
+    choice?.take(cam, ask, pyr, hole);
+    sel.select(all, choice ? choice.ask : ask, pyr, hole);
     const n = sel.patchCount + sel.overflow;
     if (n > most) {
       most = n;

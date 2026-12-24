@@ -20,8 +20,10 @@
 // sun's veil over all of it, their log mean between the eye's own percentiles), through the eye's own curve (`kneeInto`, the
 // card's rule) and eased at its own rates, gives the stops a real eye would stand at; the stars and the band are drawn that
 // many stops over the steady exposure (`gain`), and only those a dark-adapted eye sees against that light (Schaefer's limit,
-// `limitingMag`, plus the night's `seeing`). Looking away from everything lit, the eye opens as on the darkest night and the
-// sky is the ground's darkest; the sun on the screen, or a lit planet filling half of it, shuts it, as a real eye's is shut.
+// `limitingMag`, plus the night's `seeing`). How much of the lit light the eye takes in is the owner's dial (`dazzle`), and it
+// starts at none: the eye stays as open as on the darkest night whatever is in view, so the stars are all there beside a sunlit
+// planet. At 1 it is a real eye's: open while it looks away from everything lit, shut by the sun on the screen or a lit planet
+// filling half of it.
 //
 // Pure: no three, no DOM. `spaceStarsRun` reads kept fields and writes kept fields: what a frame calls, allocating nothing.
 import { systemOf } from '../../data/galaxy.ts';
@@ -35,14 +37,14 @@ import { LIMIT_K } from './starCatalogue.ts';
 
 /**
  * The owner's dials (a start each, with its reason; his to move, on the `stars` sliders and `__debug.stars({ space })`):
- *   - `ours` 1: the zone's own system's stars and band drawn, SWG's star field not (0: SWG's star field, today's zone exactly);
- *   - `nebula` 1: SWG's nebula skybox's strength under them, 1 today's look (his word: it stays, drawn with them), 0 none;
- *   - `dazzle` 1: the lit light the eye takes in, over a real eye's: 1 a real eye's (the sun on the screen, or a lit planet
- *     filling half of it, hides every star, as it does from a real eye and in every picture taken in orbit), 0 never dazzled
- *     (the darkest night's sky whatever is in view). Its effect is by orders of light, so the useful range is small: 0.001
- *     keeps a thousandth.
+ *   - `ours` 1: the zone's own system's stars and band drawn, SWG's star field not (0: SWG's star field);
+ *   - `nebula` 1: SWG's nebula skybox's strength under them, 1 as SWG paints it (it stays, drawn with them), 0 none;
+ *   - `dazzle` 0: the lit light the eye takes in, over a real eye's: 0 never dazzled (the darkest night's sky whatever is in
+ *     view; the owner's word: the stars disappear too easily at anything else), 1 a real eye's (the sun on the screen, or a lit
+ *     planet filling half of it, hides every star, as in every picture taken in orbit). Its effect is by orders of light, so
+ *     the useful range is small: 0.001 keeps a thousandth.
  */
-export const SPACE_STARS = { ours: 1, nebula: 1, dazzle: 1 };
+export const SPACE_STARS = { ours: 1, nebula: 1, dazzle: 0 };
 
 /** The ranges every number of `tuneSpaceStars` is held to (the sliders' and the console's alike). */
 export const SPACE_STARS_RANGE = { ours: [0, 1], nebula: [0, 4], dazzle: [0, 1] } as const;
@@ -329,11 +331,11 @@ export function spaceStarsGroup(): DialGroup {
   };
   return {
     title: 'The stars in space',
-    note: "A space zone's sky on WebGPU under our sky: its system's own stars and band at their physical light, no air, shown as far as the eye's own adaptation to what is lit in the view lets them be seen.",
+    note: "A space zone's sky on WebGPU under our sky: its system's own stars and band, as bright as the Star brightness and Milky Way brightness dials set them, with no air. Dazzle says how much a sunlit view hides them.",
     dials: [
       ours,
-      num('dazzle', 'Dazzle', 0.001, '×', "How much a sunlit view hides them: the lit light the eye takes in over a real eye's. 1 a real eye's (the sun on the screen, or a lit planet filling half of it, hides every star, as from a real eye and in every picture taken in orbit), 0 never; by orders of light, so 0.001 keeps a thousandth."),
-      num('nebula', "SWG's nebula", 0.05, '×', "The strength of SWG's own nebula picture drawn with them: 1 today's look, 0 none."),
+      num('dazzle', 'Dazzle', 0.001, '×', "How much a sunlit view hides them: the lit light the eye takes in over a real eye's. 0 never. 1 a real eye's (the sun on the screen, or a lit planet filling half of it, hides every star, as in every picture taken in orbit). By orders of light, so 0.001 keeps a thousandth."),
+      num('nebula', "SWG's nebula", 0.05, '×', "The strength of SWG's own nebula picture drawn with them: 1 as SWG paints it, 0 none."),
     ],
   };
 }

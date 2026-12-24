@@ -164,7 +164,28 @@ settle();
   eye.set(16, 41, 16);
   settle();
   ok(drawn('still').some((o) => o.geometry.getAttribute('position').count === 24 && Math.abs(new THREE.Vector3().setFromMatrixPosition(o.matrixWorld).y - 40) < 0.1), "3: aboard a ship its rooms' shapes are drawn where the ship is");
+  // The ship put away with somebody's crate in its rooms, all between two looks. A body that is gone panics the engine when it is
+  // asked where it stands, and the panic takes every world of shapes with it: the game had to load again.
+  const loose = rooms.world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(1, 0.7, 1));
+  rooms.world.createCollider(RAPIER.ColliderDesc.cuboid(0.5, 0.5, 0.5).setCollisionGroups(groups(Group.interior | Group.prop, Group.all)), loose);
+  rooms.stepOnce();
+  settle();
+  const aboard = drawn('still').length;
   places.pop();
+  rooms.world.free();
+  view.update(0.001, eye);
+  ok(drawn('still').length === aboard - 1, '3: a ship whose rooms are let go of takes the lines of what lay loose in them');
+}
+eye.set(16, 9, 16);
+settle();
+{
+  const had = drawn('hull').length === 1 && drawn('outline').length === 1;
+  physics.removeBody(hull);
+  view.update(0.001, eye);
+  ok(had && drawn('hull').length === 0 && drawn('outline').length === 0 && drawn('ground').length === 1, "3: a ship put away takes its lines with it at once, and nothing else's");
+  physics.stepOnce();
+  settle();
+  ok(view.counts.hull === 0 && view.counts.still >= 2, '3: and the engine goes on');
 }
 view.show(false);
 const before = asked;

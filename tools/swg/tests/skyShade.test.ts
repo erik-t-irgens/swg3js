@@ -414,7 +414,9 @@ if (!ALLOC) {
   type Answer = { on: number | string; off: number | string; air: number | string };
   const one = (): Promise<Answer | string> =>
     new Promise((res) => {
-      const ch = spawn(process.execPath, ['--expose-gc', '--allow-natives-syntax', me, '--alloc'], { stdio: ['ignore', 'pipe', 'pipe'] });
+      // The motion's own 48 bytes a frame come to nearly 3 MB over a window, which the young space a process starts with holds or
+      // does not as the machine is busy or not: too small, every window is collected and there is no answer at all.
+      const ch = spawn(process.execPath, ['--expose-gc', '--allow-natives-syntax', '--min-semi-space-size=64', '--max-semi-space-size=64', me, '--alloc'], { stdio: ['ignore', 'pipe', 'pipe'] });
       let out = '';
       let err = '';
       ch.stdout.on('data', (b) => (out += b));

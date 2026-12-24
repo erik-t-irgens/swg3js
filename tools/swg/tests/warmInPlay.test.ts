@@ -15,6 +15,9 @@
 //     `receiveShadow` is in a WebGPU pipeline's key: every room mesh was prepared as one that takes no shadow and drawn as one that
 //     does, so each boarding of a freshly spawned ship with rooms built two to eight pipelines by its draws. Now they have them
 //     before anything is prepared (`shadeRooms`). Run here on the game's own garage and rooms, for the three ways rooms are made.
+//  4. A machine takes the sun's shade, said on the loaded model before any copy of it is prepared (`Garage.model`): a hull and all
+//     that hangs on it, its paint, its clear panes, a refit's new part, another player's picture, a pod put together from two. The
+//     cockpit's frame takes none, and a mount and its saddle are as they were. Run here on the garage's own spawns.
 // None of it shows that a draw then finds its pipeline made: that is the browser's (`__debug.gpu().warmUp.pipelinesMade`).
 // The weather names some neighbours without an extension, so this suite registers the off-proof's loader over today's tree.
 import assert from 'node:assert/strict';
@@ -229,8 +232,8 @@ const THREE = (await import('three')) as typeof import('three');
     });
     return out;
   };
-  // As the rooms have always been drawn: every wall, the glass among them, casts and receives; an opening casts nothing; a seat keeps what the garage gave it.
-  const WANT: Record<string, string> = { 'cell:1:hall:floor': 'casts, receives', 'cell:1:hall:wall': 'casts, receives', 'cell:2:storage:floor': 'casts, receives', 'cell:2:storage:wall': 'casts, receives', 'glass wall': 'casts, receives', 'window opening': 'casts nothing, receives', crate: 'casts, receives', chair: 'casts, receives nothing' };
+  // As the rooms have always been drawn: every wall, the glass among them, casts and receives; an opening casts nothing; a seat keeps what the garage gave it (`shadeRooms` passes it by), which is now a machine's: it takes the shade too.
+  const WANT: Record<string, string> = { 'cell:1:hall:floor': 'casts, receives', 'cell:1:hall:wall': 'casts, receives', 'cell:2:storage:floor': 'casts, receives', 'cell:2:storage:wall': 'casts, receives', 'glass wall': 'casts, receives', 'window opening': 'casts nothing, receives', crate: 'casts, receives', chair: 'casts, receives' };
   const sorted = (r: Record<string, string>): string => JSON.stringify(Object.entries(r).sort());
 
   // A ship of the player's own: the spawn, then its rooms, then somebody aboard.
@@ -275,6 +278,90 @@ const THREE = (await import('three')) as typeof import('three');
     const s = strays(host.group, prepared);
     ok(s.drawn === 2 && s.stray.length === 0, `and so are rooms loaded as a model of their own (${s.drawn} drawn; ${s.stray.join('; ') || 'none otherwise'})`);
     ok(sorted(look(host.group)) === sorted({ floor: 'casts, receives', wall: 'casts, receives', opening: 'casts nothing, receives' }), 'casting and receiving alike');
+  }
+
+  // ---- 4. a machine takes the sun's shade, said before anything of it is prepared ------------------------------------------
+  {
+    const point = (name: string, at: [number, number, number]): Any => {
+      const o = new THREE.Object3D();
+      o.name = `hp${name}`;
+      o.userData.name = `hp:${name}`;
+      o.position.set(...at);
+      return o;
+    };
+    // A ship of boxes: three plates wearing the shader its paint colours, a glass canopy, a wing, one of two engines by its fit, a cockpit's frame.
+    files.flyer = () => {
+      const paint = Object.assign(std(), { name: 'plating' });
+      return new THREE.Group().add(box('plate', [2, 1, 9], [0, 1, 0], paint), box('belly', [2, 0.3, 7], [0, 0.4, 0], paint), box('nose', [1, 0.6, 2], [0, 1, 5], paint), box('canopy', [0.8, 0.5, 1.5], [0, 1.7, 1], std({ transparent: true, opacity: 0.5 }, { glass: true })), point('engine1', [0, 1, -4.5]));
+    };
+    files.wing = () => new THREE.Group().add(box('wing', [5, 0.1, 2], [3, 1, -2], std()));
+    for (const e of ['engine_a', 'engine_b']) files[e] = () => new THREE.Group().add(box(e, [0.8, 0.8, 2], [0, 0, 0], std()));
+    files.frame = () => new THREE.Group().add(box('dashboard', [0.7, 0.1, 0.3], [0, 1.4, 1.6], std()), box('cushion', [0.6, 0.1, 0.6], [0, 0.8, 0.9], std()), point('camera', [0, 1.6, 0.9]));
+    garage.components.push(...['a', 'b'].map((k) => ({ name: `eng_${k}`, type: 'engine', compat: 'eng', label: k, template: '' })));
+    garage.components.forEach((c: Any, i: number) => garage.componentByName.set(c.name, i));
+    const flyer: Any = {
+      id: 'flyer', label: 'a ship of boxes', kind: 'ship', inferred: false, source: 'ship', file: 'flyer', interior: null, cockpit: { file: 'frame' }, thrusters: [],
+      attachments: [{ kind: 'wing', file: 'wing', parent: null, hardpoint: null, turn: { angle: 20, time: 1 } }],
+      fit: { chassis: 'boxes', droid: 'computer', slots: [{ slot: 'engine', compat: ['eng'], stock: 'eng_a', looks: ['a', 'b'].map((k, i) => ({ parts: [{ file: `engine_${k}`, hardpoint: 'engine1', template: '' }], components: [i] })) }], paint: { shaders: ['plating'], variables: [{ name: 'index_color_1', kind: 'palette', size: 8, default: 0 }] } },
+    };
+    /** What a drawing finds its pipeline by that a hull's flags and paint move: each material it wears, and whether it takes shade. */
+    const keysOf = (m: Any): string[] => (Array.isArray(m.material) ? m.material : [m.material]).map((x: Any) => `${x.uuid} ${m.receiveShadow ? 'shaded' : 'lit'}`);
+    const made = new Set<string>();
+    const prepare = async (roots: Any[]): Promise<void> => {
+      for (const r of roots) r.traverse((o: Any) => o.isMesh && keysOf(o).forEach((k) => made.add(k)));
+    };
+    const solid = (o: Any): boolean => !!o.isMesh && o.material.isMeshStandardMaterial === true;
+    /** Each solid mesh under a root by its word (`shaded` or `lit`), and those not prepared as they stand now. */
+    const read = (root: Any): { shaded: string[]; lit: string[]; unmade: string[] } => {
+      const r = { shaded: [] as string[], lit: [] as string[], unmade: [] as string[] };
+      root.traverse((o: Any) => {
+        if (!solid(o)) return;
+        (o.receiveShadow ? r.shaded : r.lit).push(o.name);
+        if (!keysOf(o).every((k) => made.has(k))) r.unmade.push(o.name);
+      });
+      return r;
+    };
+    const painted = garage.resolve(flyer, { components: {}, paint: { index_color_1: 3 } });
+    ok(painted.painted && painted.components.engine === 'eng_a', 'the fit is a painted one, on its stock engine');
+
+    const v = await quiet(() => garage.spawn(flyer, physics, new THREE.Scene(), 0, 0, 0, 0, 'ship', undefined, { fit: painted, prepare }));
+    const own = read(v.group);
+    ok(['plate', 'belly', 'nose', 'canopy', 'wing', 'engine_a'].every((n) => own.shaded.includes(n)), `a ship's hull, its glass, its wing and its engine all take the sun's shade (${own.shaded.join(', ')})`);
+    ok(!!v.cockpitFrame && own.lit.join() === 'dashboard,cushion', `its cockpit's own frame takes none, and nothing else of the ship is without (${own.lit.join(', ')})`);
+    ok(v.paint.custom && v.group.getObjectByName('plate').material !== (await garage.model(flyer)).scene.getObjectByName('plate').material && own.unmade.length === 0, `painted, it wears copies of its own, and every one was prepared taking the shade it is drawn with (${own.unmade.join(', ') || 'none otherwise'})`);
+    v.setGlassClear(true);
+    const boarded = read(v.group);
+    ok(v.panes.length === 1 && v.group.getObjectByName('canopy').material === v.panes[0].clear && boarded.unmade.length === 0, `boarded, its canopy turns clear, prepared as it is drawn (${boarded.unmade.join(', ') || 'none otherwise'})`);
+    v.setGlassClear(false);
+    await quiet(() => garage.refit(v, garage.resolve(flyer, { components: { engine: 'eng_b' }, paint: { index_color_1: 5 } }), prepare));
+    const refitted = read(v.group);
+    ok(refitted.shaded.includes('engine_b') && !refitted.shaded.includes('engine_a') && refitted.unmade.length === 0, `refitted, its new engine takes the shade, prepared so before it was hung (${refitted.unmade.join(', ') || 'none otherwise'})`);
+
+    const theirs = await quiet(() => garage.visualParts(flyer, { fit: painted, prepare }));
+    const seen = read(theirs.holder);
+    ok(seen.shaded.length === 6 && seen.lit.length === 0 && theirs.paint.custom && seen.unmade.length === 0, `another player's ship, painted, takes it whole, prepared so (${seen.shaded.join(', ')})`);
+
+    // A pod put together from two: the engines' meshes are made again, on the cockpit's skeleton.
+    const { madeUpPod } = (await import('./podFixtures.ts')) as Any;
+    const { POD_COCKPIT_JOINT: C } = (await load('vehicles/podSeat.ts')) as Any;
+    const tri = (joint: string, x: number, z: number): Any => ({ joints: [joint, joint, joint], corners: [[x, 1, z], [x + 1, 1, z], [x, 2, z + 0.5]] });
+    const pods = ['pod_a', 'pod_b'].map((id) => ({ id, label: id, kind: 'podracer', inferred: false, source: 'gallery', skeletal: true, file: id }));
+    for (const p of pods) files[p.id] = () => madeUpPod({ triangles: [tri(C, 0, -8), tri('lft_engine', 3, 2), tri('rght_engine', -3, 2)], points: [], materials: [std()] }).scene;
+    garage.vehicles.push(...pods);
+    const pod = await quiet(() => garage.visualParts(garage.hybrid('pod_a', 'pod_b', true), { prepare }));
+    const both = read(pod.holder);
+    ok(both.shaded.length === 2 && both.lit.length === 0 && both.unmade.length === 0, `a pod with another's engines takes it on both halves (${both.shaded.join(', ')})`);
+
+    // A mount: its body and its saddle as they were, taking none here (the saddle is hung after, and the world shades and prepares it: `prepareActor`).
+    files.beast = () => new THREE.Group().add(box('beast', [1, 1.5, 3], [0, 0.75, 0], std()));
+    files.saddle = () => new THREE.Group().add(box('saddle', [0.5, 0.2, 0.6], [0, 0, 0], std()));
+    const mount = await quiet(() => garage.spawn({ id: 'beast', label: 'a mount', kind: 'ground', inferred: true, source: 'creature', file: 'beast', bounds: { min: [-0.5, 0, -1.5], max: [0.5, 1.5, 1.5] }, saddle: { file: 'saddle', joint: null, player: null } }, physics, new THREE.Scene(), 0, 0, 0, 0, 'ground', undefined, { prepare }));
+    const ridden = read(mount.group);
+    ok(!!mount.saddle && ridden.shaded.length === 0 && ridden.lit.join() === 'beast,saddle' && !ridden.unmade.includes('beast'), `a mount and its saddle are made as they were, taking none (${ridden.lit.join(', ')})`);
+
+    const { placeholderBike } = (await load('vehicles/speeder.ts')) as Any;
+    const bike = read(placeholderBike().model);
+    ok(bike.lit.length === 0 && bike.shaded.length === 8, 'and the stand-in bike takes it as a machine does');
   }
   page.document = hadDocument;
 }

@@ -3,10 +3,9 @@
 // on any machine, from its own checkout, with nobody watching. It serves the checkout with its own Vite, opens one visible Chrome,
 // and at each of the bench's cost views (the standard five, the stormy worlds, the far storms on foot and from a ship in flight,
 // `costViews.mjs`) times the frame and the clouds' own passes at each quality tier, the clouds as they ship and with them off, and
-// at one tier (High) the clouds giving way under load as well. Each tier is a fresh page (one move of the quality slider a page: a
-// second move to Ultra in one page once left the shadows refusing frames). Every view stands at its
-// own held moment, so every setting sees the same sky. Then `npm run test:par`. One folder of results outside the repo: results.json,
-// a page anyone opens from disk, and a short summary to paste back.
+// at one tier (High) the clouds giving way under load as well. Each tier is a fresh page, one move of the quality slider a page.
+// Every view stands at its own held moment, so every setting sees the same sky. Then `npm run test:par`. One folder of results
+// outside the repo: results.json, a page anyone opens from disk, and a short summary to paste back.
 //
 //   npm run bench:here [-- options]       (or node tools/swg/bench/clouds/here.mjs [options])
 //     --out <folder>          the results' folder (default <home>/swg3js-bench/<date>-<time>-<machine>)

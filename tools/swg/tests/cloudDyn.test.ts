@@ -736,7 +736,9 @@ const ok = (cond: boolean, what: string) => {
       OST.STORM_LAYERS[2 * OST.STORM_LAYER_FLOATS] = storm;
       const top = now(0);
       numbers = top.size;
-      const d = differ(top, was());
+      // (The second layer is high cirrus alone: the high clouds' sheet, which nothing walks, so it has no reach and no band here.)
+      const d = differ(top, was()).filter((k) => !/^rch\[1\]\.[xzw]$/.test(k));
+      if (top.get('rch[1].x') !== 0 || top.get('rch[1].z') !== 1e9 || top.get('rch[1].w') !== -1e9) d.push("the sheet's layer is walked");
       if (d.length) wrong.push(`${tier}${storm ? ' storm' : ''}: ${d.join(' ')}`);
       const seen = movedBy();
       if (seen.length) moves.push(`${tier}${storm ? ' storm' : ''}: ${seen.join(' ')}`);
@@ -745,7 +747,7 @@ const ok = (cond: boolean, what: string) => {
     if (differ(now(0, 0), was(0)).length) wrong.push(`${tier}, a clear sky`);
   }
   ST.STORM_LAYERS[2 * ST.STORM_LAYER_FLOATS] = 0;
-  ok(wrong.length === 0 && numbers > 200, `at the ladder's top every number of the march's uniforms (${numbers}) is ${LADDER_BASE}'s to the bit at every tier, with a storm standing, with none and in a clear sky${wrong.length ? `: ${wrong.join('; ')}` : ''}`);
+  ok(wrong.length === 0 && numbers > 200, `at the ladder's top every number of the march's uniforms (${numbers}) is ${LADDER_BASE}'s to the bit at every tier, with a storm standing, with none and in a clear sky, but the high cirrus's reach and band, nought and none since it is a sheet${wrong.length ? `: ${wrong.join('; ')}` : ''}`);
   ok(moves.length === 0, `and no rung moves any of them: the steps, the far steps and every reach are the dials' own down the whole ladder${moves.length ? `: ${moves.join('; ')}` : ''}`);
   const shorter = movedBy(await withFault<typeof MARCH>('src/sky/clouds/cloudMarch.ts', 'const reach = storm ? T.stormReach : T.reach;', 'const reach = storm && DYN_STATE.level < 1 ? T.stormReach : T.reach;'));
   const fewer = movedBy(await withFault<typeof MARCH>('src/sky/clouds/cloudMarch.ts', 'u.t1.x = T.farSteps;', 'u.t1.x = DYN_STATE.level < 1 ? T.farSteps : 64;'));

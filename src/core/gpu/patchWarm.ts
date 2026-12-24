@@ -30,7 +30,8 @@
 // a slice of its own: nothing drawn waits for the thread there, and a pause would only let one more loading frame in.
 //
 // **What is skipped as a look-alike, and where.** Behind a loading screen an item whose program the same burst has built is
-// skipped (one material on many objects) and its own buffers and bindings are made at its first draw, behind the screen.
+// skipped (one material on many objects) and its own buffers and bindings are made at its first draw, behind the screen: all
+// but a keeper, which is there to hold that program (`keeperLike`, `src/world/letGo.ts`).
 // In play nothing is: a skipped object's buffers would be made inside the frame that first draws it.
 //
 // Each call answers once its own items are built and their pipelines have landed (or `WARM_TUNE.landMs` has gone by,
@@ -479,8 +480,9 @@ export function installWarm(renderer: Any, nativeCompileAsync: (scene: Any, came
   /** One item handled: built, its pipelines asked for (behind a screen, unless this burst built its program already). */
   const handle = (it: Item): void => {
     // In play every object has its own buffers and bindings made here: skipped, they were made inside the frame that first
-    // drew it, and a line that stays full would skip a whole street's.
-    if (deps.loading()) {
+    // drew it, and a line that stays full would skip a whole street's. A keeper (`keeperLike`, `letGo.ts`) is built always: it
+    // is the look-alike of what it stands for, and only its own render object holds the pipeline once that has gone.
+    if (deps.loading() && it.a[0]?.userData?.swgKeeper !== true) {
       const key = keyOf(it);
       if (seen.has(key)) {
         WARM_STATS.same++;

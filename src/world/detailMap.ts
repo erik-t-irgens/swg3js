@@ -30,7 +30,7 @@
 //
 // Nothing here is invented: the multiply, the coordinate set and which texture are all the client's.
 import * as THREE from 'three';
-import { wrapCompile, type Wrappable } from './compileHooks.ts';
+import { chainHas, wrapCompile, type Wrappable } from './compileHooks.ts';
 import { surfaces } from './surfaces.ts';
 
 /** Marks our own compile hook, so a material is never wrapped twice. */
@@ -107,6 +107,10 @@ export function applyDetail(mat: THREE.Material, texture: THREE.Texture): void {
   // here would allocate an object a scan for nothing and would be a change three never notices.
   const defines = (mat.defines ?? {}) as Record<string, string>;
   if (defines.USE_UV1 === undefined) mat.defines = { ...defines, USE_UV1: '' };
+  // And the injection's closure made only where it is wanted, in a function of its own, as the highlight's is (`applySpec`).
+  if (!chainHas(mat.onBeforeCompile, DETAIL_HOOK)) putDetail(mat, texture);
+}
+function putDetail(mat: THREE.Material, texture: THREE.Texture): void {
   wrapCompile(mat as unknown as Wrappable, DETAIL_HOOK, 'detail', (shader) => injectDetail(shader as unknown as THREE.WebGLProgramParametersWithUniforms, texture));
 }
 
