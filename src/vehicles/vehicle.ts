@@ -3124,10 +3124,11 @@ export class Vehicle {
     this.putGroups();
   }
 
-  /** Whether any part of the outline is in something it would meet, where the hull is now. */
+  /** Whether any part of the outline is in something it would meet, where the hull is now, or may be: a thing by it is still to be made solid. */
   private standsIn(): boolean {
     const world = this.stepPhysics?.world;
     if (!world) return false;
+    if (this.stepPhysics!.solidsWait?.(this.pos.x, this.pos.z, this.radius)) return true;
     // The engine moves a body's shapes after it at the next step: one put somewhere else since the last would ask from its old place.
     world.propagateModifiedBodyPositionsToColliders();
     return this.outlineIn(world, 0, RAPIER.QueryFilterFlags.EXCLUDE_SENSORS, this.inRoom ? SOLID_INSIDE : SOLID_OUTSIDE);

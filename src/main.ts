@@ -349,6 +349,7 @@ import { MOTION_TUNING, MOVER_LIMITS, tuneMotion, type FollowView, type MotionCh
 import type { MotionBlurPass } from './core/fx/motionBlur';
 import { HeatSources, plumeNoiseFrequency } from './world/heatSources';
 import { MobileAssets, screenLoads } from './world/mobiles/assets';
+import { movesInWorld } from './core/moveTurns.ts';
 import { LOOK_SHARE } from './world/mobiles/lookShare.ts';
 import type { Mobile } from './world/mobiles/mobile';
 import { Notice } from './ui/notice';
@@ -4263,8 +4264,8 @@ class App {
         // that tier. Worth saying apart, or it reads exactly like a building that has no rooms.
         const rooms = (pack.find(model)?.cells?.length ?? 0) > 1;
         const stood = out.building ? 'placed, with rooms' : rooms ? 'placed; its rooms come with its size tier' : 'placed, no rooms';
-        // Where it stands in the streamer as it stands now: the collider sweep makes it solid on the next
-        // update (and a query sees that after the next step), so `colliders` here is usually still 0.
+        // Where it stands in the streamer as it stands now: it is wanted solid at the next update and made in
+        // its turn (and a query sees that after the next step), so `colliders` here is usually still 0.
         return { ...out, building: out.ok ? stood : null, state: this.world.placedState(key), tune: { ...HOUSE_TUNE } };
       },
       /**
@@ -4512,7 +4513,7 @@ class App {
           return { dropped: !!was?.ok && this.propPlacing !== was, inHand: !!this.propPlacing, keeper: this.propsKeeper, asked: !!was?.ok && this.propPlacing !== was && this.propsKeeper === 'server', why: refused ?? was?.why ?? placedProps.note ?? null, mineHere: placedProps.all.length };
         }
         const p = this.propPlacing;
-        // `solid`: how many colliders it has this instant (0 until its tier has loaded and the sweep has run).
+        // `solid`: how many colliders it has this instant (0 until its tier has loaded and it has been made solid whole).
         const mine = placedProps.all.map((r) => ({ thing: r.thing, id: r.id, at: [Math.round(r.x), Number(r.y.toFixed(1)), Math.round(r.z)], inside: !!r.inside, solid: this.world.placedState(`prop:${r.thing}`)?.colliders ?? -1 }));
         // Who keeps the player's props now, and what a server keeps on this world: every player's rows, and the player's own.
         const at0 = this.player.worldPos;
@@ -14211,6 +14212,8 @@ class App {
     // (with no server, nothing refuses it). The hull it held is given back before the world takes it.
     this.player.god = false;
     this.godHold.letGo();
+    // From here nobody walks whom a file of moves read in one piece could stop, and Play waits for the figure's.
+    movesInWorld(false);
     this.inWorld = false;
     // On WebGPU play ends: every body baked is handed its live morphs back, so the select screen and the creator morph live.
     if (GPU.webgpu) GPU.rt!.morphBake.play(false);
@@ -19594,6 +19597,7 @@ class App {
     const ship = planet.space ? await this.arriveInSpace(c.pos ? new THREE.Vector3(c.pos[0], c.pos[1], c.pos[2]) : undefined) : null;
     this.inWorld = true;
     this.started = true;
+    movesInWorld(true);
     await this.settle();
     if (ship) this.shipIn(ship);
     // A character saved in the air on a shuttle trip to a port with no pad was kept at that port's place

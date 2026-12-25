@@ -235,7 +235,7 @@ export interface LoadedModel {
   /**
    * An imported model's collider-only pieces (Map-maker II's tenth wave, `extras.swgColliderOnly`: a `-colonly` stand-in):
    * never drawn, so kept out of `primitives`, which everything that draws reads, and built as colliders beside them
-   * (`LayoutStreamer.addColliders`). Absent on every converted model.
+   * (`primitiveAt` in `layoutStream.ts`). Absent on every converted model.
    */
   colliderOnly?: Primitive[];
 }

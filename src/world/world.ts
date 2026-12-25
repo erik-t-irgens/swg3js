@@ -7118,7 +7118,7 @@ export class World {
       warmed: (id) => warmed.has(id),
       warmedWhole: (m) => this.warmedWhole(m, false),
     });
-    return { ids: [...indoor.keys()], indoor, ...counts, settled: this.settled(grid), pending: this.programs.pending, hullToGrid: Math.hypot(hull.x - grid.x, hull.z - grid.z) };
+    return { ids: [...indoor.keys()], indoor, ...counts, settled: this.settled(grid, COLLIDER_RANGE), pending: this.programs.pending, hullToGrid: Math.hypot(hull.x - grid.x, hull.z - grid.z) };
   }
 
   /**
@@ -10852,7 +10852,7 @@ export class World {
     let roomTurn: number | null = null;
     const place = airborne || space
       ? (b: VehicleSpec['bounds']) => {
-        const spot = airborne ? at : clearAir({ world: this.physics.world, vehicles: this.vehicles }, b, at, heading);
+        const spot = airborne ? at : clearAir({ world: this.physics.world, vehicles: this.vehicles, waits: this.physics.solidsWait }, b, at, heading);
         if ('clear' in spot && !spot.clear) this.onNote?.(noClearAir(def.label));
         return [spot.x, spot.y + b.min[1], spot.z] as [number, number, number];
       }
@@ -10983,7 +10983,7 @@ export class World {
    * (`clearGround.ts`, which looks). Nowhere clear is said, and the box stands ahead all the same.
    */
   private clearGround(bounds: VehicleSpec['bounds'], at: THREE.Vector3, heading: number, label: string, ship: boolean, animal = false): [number, number, number] {
-    const spot = clearSpot({ world: this.physics.world, vehicles: this.vehicles, terrain: this.terrain, solidReach: COLLIDER_RANGE }, { bounds, x: at.x, z: at.z, heading, animal, ship });
+    const spot = clearSpot({ world: this.physics.world, vehicles: this.vehicles, terrain: this.terrain, solidReach: COLLIDER_RANGE, waits: this.physics.solidsWait }, { bounds, x: at.x, z: at.z, heading, animal, ship });
     if (!spot.clear) this.onNote?.(noClearGround(label));
     return [spot.x, spot.y, spot.z];
   }
@@ -11049,7 +11049,7 @@ export class World {
       for (let k = Math.ceil((z0 + keep - wz) / step); wz + k * step <= z1 - keep; k++) places.push({ x: wx + i * step, z: wz + k * step, off: i * i + k * k });
     }
     places.sort((a, c) => a.off - c.off);
-    const here = { world: this.physics.world, vehicles: this.vehicles };
+    const here = { world: this.physics.world, vehicles: this.vehicles, waits: this.physics.solidsWait };
     for (const p of places) {
       tmpV.set(p.x, wy, p.z).applyMatrix4(state.building.matrix);
       // The floor they are standing on, under that spot: the highest of the room's own surfaces at or
@@ -12256,21 +12256,23 @@ export class World {
   /**
    * Whether the world around a point is in: the pack loaded, the ground chunks around it made
    * (with the terrain's grids from the worker), and the placed objects within working range
-   * loaded. A loading screen holds the player until this says so.
+   * loaded and solid. A loading screen holds the player until this says so.
+   *
+   * Behind a screen everything wanted is waited for, since it is made there with no limit. `solidWithin` is for one who asks in play,
+   * where the solids come a few a frame: only what stands that near the point counts, or a cave 680 m off would hold them up.
    */
-  settled(pos: THREE.Vector3): boolean {
+  settled(pos: THREE.Vector3, solidWithin = Infinity): boolean {
     if (this.packStatus === 'loading') return false;
     const pcx = Math.floor(pos.x / CHUNK_SIZE);
     const pcz = Math.floor(pos.z / CHUNK_SIZE);
     if (!this.planet.space) for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) if (!this.chunks.has(`${pcx + dx},${pcz + dz}`)) return false;
-    // In space, every tier within its own range (not 220 m round the point); anywhere, a huge object's collider pieces.
-    if (this.layoutStream && !this.layoutStream.settled(pos.x, pos.z, this.planet.space ? Infinity : undefined)) return false;
-    if (this.layoutStream && this.layoutStream.collidersPending > 0) {
-      // Hidden, no frame runs `update`, which is what builds the pieces: the loading screen's poll builds them instead.
-      if (document.hidden) this.layoutStream.buildHuge();
-      return false;
-    }
-    return true;
+    const ls = this.layoutStream;
+    if (!ls) return true;
+    // In space, every tier within its own range (not 220 m round the point).
+    if (!ls.settled(pos.x, pos.z, this.planet.space ? Infinity : undefined)) return false;
+    // Hidden, no frame runs `update`, which is what makes them: the loading screen's poll makes them instead.
+    if (ls.collidersPending > 0 && document.hidden) ls.finishSolids();
+    return solidWithin < Infinity ? !ls.solidsWait(pos.x, pos.z, solidWithin) : ls.collidersPending === 0;
   }
 
   /** Move the streamed world to a far-away point at once (teleporting), forgetting any building state. */
@@ -12291,7 +12293,7 @@ export class World {
 
   /**
    * Resolve when the world around a point is ready to be seen: every region tier within its load range
-   * loaded, the huge objects' collider pieces built, the materials that came with them adopted
+   * loaded, everything wanted there solid, the materials that came with them adopted
    * (cascades before compile), every queued or fresh object's programs made and linked
    * (compileReady, a mesh at a time), and every one of those tiers shown, which each is once its own
    * programs are built: on WebGPU they wait in the warm-up, where nothing here hurries them. Polls once a
@@ -12334,8 +12336,8 @@ export class World {
       // Hidden, no frame comes and `update` (which streams) does not run: poll on a timer rather than spin on
       // messages to itself (throttled timers only make this slower, and it runs in the tunnel or under a loading screen).
       if (document.hidden) {
-        // Nor are a huge object's collider pieces built by `update` there: build them here.
-        ls?.buildHuge();
+        // Nor does `update` make anything solid there: made here.
+        ls?.finishSolids();
         await new Promise<void>((r) => setTimeout(r, 50));
       } else await this.nextFrame();
     }
@@ -12821,7 +12823,8 @@ export class World {
       // few dozen milliseconds, and a tier built at that speed would be a collider and a program on
       // a live frame for something already kilometres behind. Whatever holds it frees it again, and
       // waits for what stands round where it stopped before the ship is handed back.
-      if (!this.streamHold) this.layoutStream.update(playerPos, this.cellState?.building ?? null);
+      // Behind a screen or a jump's tunnel the solids are made with no limit of time; in play they have a share of the frame's.
+      if (!this.streamHold) this.layoutStream.update(playerPos, this.cellState?.building ?? null, this.playerWaiting() ? Infinity : dt);
       this.packStatus = `${this.packBase}; ${this.layoutStream.status}${this.particles ? `; ${this.particles.status}` : ''}`;
       // A tier's shadow batch filled for at most `buildSliceMs` of this frame; nothing to do once every one is whole.
       this.shadowBatches.build();
