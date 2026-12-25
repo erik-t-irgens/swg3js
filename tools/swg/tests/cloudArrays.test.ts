@@ -73,7 +73,10 @@ const LIM = await import('../../../src/core/gpu/gpuLimits.ts');
 {
   const now = src('src/sky/clouds/cloudMarch.ts');
   const was = old('src/sky/clouds/cloudMarch.ts');
-  ok(/const ARR = uniformArray\(marchArrayList0\(\), 'vec4'\)\.setGroup\(renderGroup\);/.test(now), 'the march reads one uniform array, in the shared render group');
+  // (A hero storm's program reads the same list with the hero's vectors after it, `marchArrayListHero`: one array still.)
+  ok(/const ARR = uniformArray\(withHero \? marchArrayListHero\(\) : marchArrayList0\(\), 'vec4'\)\.setGroup\(renderGroup\);/.test(now) && /const withHero = v\.hero === true;/.test(now), 'the march reads one uniform array, in the shared render group');
+  const withHero = MA.marchArrayListHero();
+  ok(withHero.length > MA.marchArrayList0().length && MA.marchArrayList0().every((x, i) => x === withHero[i]) && MA.marchArrayListHero() === withHero, "a hero storm's vectors stand after all the others, so every place the march reads by is where it was");
   ok(/const view = \(base: number, _vs: THREE\.Vector4\[\]\): Any => \(\{ element: \(i: Any\): Any => ARR\.element\(int\(i\)\.add\(int\(base\)\)\) \}\);/.test(now), "a view reads its array's base plus the index it read before (the six arrays' build, the probe's alone, out)");
   ok(/const OFF = uniformArray\(u\.off, 'vec4'\)\.setGroup\(renderGroup\);/.test(was) && !/view\(A\.(off|poff|ptypes)\b/.test(now) && /const OFF2 = view\(A\.off2, u\.off2\);/.test(now) && /const STREAK = view\(A\.streak, u\.streak\);/.test(now), "the noise frames' arrays left are the one array's views, each of the vectors its own uniform array was made of (the shape's frame and the profile's two out)");
   // Every read of the arrays is the build before's: the declarations aside, the march's text reads them by the same calls.
@@ -83,7 +86,10 @@ const LIM = await import('../../../src/core/gpu/gpuLimits.ts');
   const bakeAt = now.indexOf("// ---------------------------------------------------------------- row 24a's item 3: the light bake");
   const bakeEnd = now.indexOf("// ---------------------------------------------------------------- the march's graph");
   ok(bakeAt > 0 && bakeEnd > bakeAt, "the light bake's section stands before the march's graph");
-  const rn = reads(now.slice(0, bakeAt) + now.slice(bakeEnd));
+  // (A hero storm's own read of its vectors, past all of these, is written into its own programs alone: one line, set aside.)
+  const heroRead = 'const heroVec = (Q: RecipeReads, k: number): Any => vec4(Q.rq.element(int(RQ_BASE + RQ_AT.size + k)));';
+  ok(now.split(heroRead).length === 2, "a hero storm's vectors are read after the cut's own, by one line");
+  const rn = reads((now.slice(0, bakeAt) + now.slice(bakeEnd)).replace(heroRead, ''));
   // (The reads of the patches since taken out, the empty-air jump's first walk's reach and `before`'s band reach worked a pixel, are
   // gone; every other is held, the jump's walk's read among them.)
   const GONE = ['const rl = vec4(RCH.element(l));'];

@@ -44,6 +44,10 @@ const RECORDED: Record<string, string> = {
   // graph is built asynchronously; the walk is still synchronous (the warm-up lists in it) and the context still takes the
   // renderer's own depth and stencil (`withTargetDepth`).
   'three.webgpu.js Renderer.compileAsync': 'e45c181e86891d2e',
+  // What the warm-up's listing of a cascade one render deep stands on, and one render id shared by its builds between two pauses.
+  'three.webgpu.js Renderer._beginPreCompile': '221dc657e8eb5bd1',
+  'three.webgpu.js NodeManager.getCacheKey': '91ea386d18bb5eaa',
+  'three.webgpu.js NodeManager.updateGroup': '35424f3a58f5846f',
   'three.webgpu.js Renderer._renderObjectDirect': '2bab3bbbcd3d47e5',
   'three.webgpu.js Renderer._renderBundle': '6ab91c51b478c478',
   'three.webgpu.js NodeManager._createNodeBuilderState': '7be8e0829a48ce6e',

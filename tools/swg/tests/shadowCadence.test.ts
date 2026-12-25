@@ -606,7 +606,7 @@ const groundSamples = (zn: number, zf: number, out: THREE.Vector3[]): number => 
   const { SHADOW_SPLIT_TUNE } = await import('../../../src/world/shadowSplits.ts');
   const SPLITS0 = JSON.stringify(SHADOW_SPLIT_TUNE);
   const keys = allDials(SHADOW_DIALS).map((d) => d.key);
-  ok(keys.join() === 'splits.nearReach,splits.nearReachRiding,splits.midReach,splits.soft.0,splits.soft.1,splits.soft.2,tune.maxAgeMs.1,tune.maxAgeMs.2,tune.fastMover,tune.coverDeep', `the sliders are the numbers of the owner's eye and nothing else (${keys.join(', ')})`);
+  ok(keys.join() === 'splits.nearReach,splits.nearReachRiding,splits.nearReachSeat,splits.midReach,splits.soft.0,splits.soft.1,splits.soft.2,tune.maxAgeMs.1,tune.maxAgeMs.2,tune.fastMover,tune.coverDeep', `the sliders are the numbers of the owner's eye and nothing else (${keys.join(', ')})`);
   // Both tables, flattened to one record of their own numbers, so a slider is caught moving a number of the other.
   const both = (): Record<string, string> => {
     const out: Record<string, string> = {};

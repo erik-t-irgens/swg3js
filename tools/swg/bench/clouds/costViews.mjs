@@ -30,6 +30,12 @@ export const COSTS_STOOD = [
   { id: 'storm 40 km', world: 'tatooine', at: { swg: [3351, -5001] }, stack: 'towers', level: 0, hour: 'noon', lowDeg: 3, storm: { at: [0, 40000], age: 0.35 }, camera: { face: 'away', up: 3, fov: 60, raise: 2 } },
   { id: 'storm overhead', world: 'tatooine', at: { swg: [3351, -5001] }, stack: 'towers', level: 0, hour: 'noon', lowDeg: 3, storm: { at: [0, 0], age: 0.35 }, camera: { face: 'away', up: 45, fov: 60, raise: 2 } },
 ];
+// A storm in a made shape beside our own in the same place (`--costs hero`): the two stood views and one from a ship 6 km up in the storm's side, 5 km short of its
+// middle, each in our shape and then in the large storm's (its file in the player's private folder; `stand.js` waits for it and says whether it was drawn).
+export const COSTS_HERO = [
+  ...COSTS_STOOD,
+  { id: 'storm flown through', world: 'tatooine', at: { swg: [3351, -5001] }, stack: 'towers', level: 0, hour: 'noon', lowDeg: 3, ship: true, mode: 'flight', storm: { at: [0, 5000], age: 0.35 }, camera: { face: 'away', up: 3, fov: 60, raise: 6000 } },
+].flatMap((c) => [c, { ...c, id: `${c.id}, the large storm`, storm: { ...c.storm, shape: 'large-storm' } }]);
 // The empty-air jump (3 December): far storms, one stood by the stand's `storm` key 45 and 65 km ahead (the view faces away from the sun,
 // north at the bench's clock on both worlds), mature, from 4 km over Kashyyyk at level 3 (inside its low deck's band, where the march's
 // 64 and 128 steps ended before them) and from 120 m over Dantooine's arrival at level 3 (`--costs far`); `--costs jump` the standard
@@ -126,6 +132,7 @@ export function costsFor(name) {
     // ground and in flight over its sea (`--costs water`).
     : name === 'water' ? [...COSTS_STANDARD, ...COSTS_FAIR]
       : name === 'stood' ? COSTS_STOOD
+      : name === 'hero' ? COSTS_HERO
         : name === 'both' ? [...COSTS_STANDARD, ...COSTS_STORMS]
         : name === 'flight' ? COSTS_FLIGHT
           : name === 'far' || name === 'reach' ? COSTS_FAR

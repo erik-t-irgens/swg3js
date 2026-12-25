@@ -18,8 +18,8 @@
 export const GPU_LIMIT_DEFAULTS = { maxSampledTexturesPerShaderStage: 16, maxStorageBuffersPerShaderStage: 8, maxSamplersPerShaderStage: 16 } as const;
 
 /**
- * What the game asks for, at most: sampled textures a stage (asked past the default 16, which the light bake's march fills with none to
- * spare, `MARCH_BINDINGS`; every lit program that takes the clouds' shadow one more) and storage buffers a stage (the march reads three).
+ * What the game asks for, at most: sampled textures a stage (asked past the default 16, which the light bake's march fills but for two,
+ * `MARCH_BINDINGS`; every lit program that takes the clouds' shadow one more) and storage buffers a stage (the march reads three).
  * Samplers a stage are not asked (the game needs no more than WebGPU's 16), only kept from the device and counted against
  * (`keepGrantedLimits`). Not a look number: what the device may hold.
  */

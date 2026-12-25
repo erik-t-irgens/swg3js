@@ -285,8 +285,9 @@ const tanOf = (c: THREE.PerspectiveCamera): number[] => {
   writeReach(CLOUD_U, stack, n);
   ok(CLOUD_U.rch[0].x === CLOUD_TUNE.stormReach && STORM_TYPES.length === 2, 'a deck whose storm towers have a share now reaches the storm reach');
   const march = src('sky/clouds/cloudMarch.ts');
-  // (The one model: the layer's band is one condition, the cut taking every layer, each fading by it.)
-  ok(march.includes('const inBand = s1.w.greaterThan(0.5).and(y.greaterThan(s0.x.sub(R.t11.x))).and(y.lessThan(s0.y)).and(far.lessThan(rc.x));') && march.includes('If(inBand, () => {') && !march.includes('hiL.greaterThan(0.5)') && march.includes('const fadeK = float(1).sub(smoothstep(rc.y, rc.x, far)).toVar(`swgCloud${t}FadeK`);'), 'the density reads a layer only within its reach and fades it out over the last of it (the cut, every layer)');
+  // (The one model: the layer's band is one condition, the cut taking every layer, each fading by it. Its heights are the layer's own, opened to a hero storm's in
+  // the hero's own layer and program alone.)
+  ok(march.includes('const inBand = s1.w.greaterThan(0.5).and(y.greaterThan(span.lo)).and(y.lessThan(span.top)).and(far.lessThan(rc.x));') && march.includes('const span = layerSpanOf(Q, heroIn(R, Q, hiL, li), s0, R.t11.x);') && march.includes('const lo = s0.x.sub(under);\n  if (on === null) return { lo, top: s0.y };') &&march.includes('If(inBand, () => {') && !march.includes('hiL.greaterThan(0.5)') && march.includes('const fadeK = float(1).sub(smoothstep(rc.y, rc.x, far)).toVar(`swgCloud${t}FadeK`);'), 'the density reads a layer only within its reach and fades it out over the last of it (the cut, every layer)');
   ok(march.includes('const a1 = min(max(ta, tb), rb);') && march.includes('const steps = int(mix(ST.y, ST.x, clamp(abs(dir.y).mul(2), 0, 1)));'), "a band reaches only as far as its farthest layer, and a ray's steps go from the horizon's to the overhead's as it looks up");
   setCloudTier('high');
 }
@@ -483,7 +484,34 @@ ok(items.length === 13 && ['fx.gpu.clouds.motionSheet', 'fx.gpu.clouds.composite
   frame();
   ok(CLOUD_RU.ru.x === 1 && CLOUD_RU.ru.z === 1, 'turned back on, the fill-in starts again from nothing');
   ok(TAA_MOTION_IN.frame !== ctx.frame, 'with no edge smoothing drawing, the clouds lay no motion for it');
-  setCloudsOn(false);
+  // The pass of a new chain (Effects on again), the noises whole since the first: its warm-up's list is short of what it compiles, and it says
+  // itself when it can draw.
+  {
+    const held: { mesh: Any; done: () => void }[] = [];
+    const atOnce = r.compileAsync;
+    r.compileAsync = (mesh: Any) => new Promise<void>((done) => held.push({ mesh, done }));
+    const next = new GpuCloudPass(r, target);
+    const listed = new Set(next.materials().map((x) => x.object));
+    let ready = false;
+    const wait = next.readyToDraw().then(() => (ready = true));
+    const turn = (): Promise<unknown> => new Promise((res) => setTimeout(res, 5));
+    await turn();
+    const rest = held.filter((h) => !listed.has(h.mesh));
+    for (const h of held) if (listed.has(h.mesh)) h.done();
+    await turn();
+    ok(listed.size === 5 && rest.length >= 4 && !ready && !next.enabled(ctx), `with all its warm-up lists landed a new pass can not draw yet, and says so (${rest.length} compiles of it more, the calm twins' among them)`);
+    for (const h of rest) h.done();
+    await wait;
+    ctx.frame++;
+    ok(next.enabled(ctx), 'and once it says it is ready, it draws in the very next frame');
+    r.compileAsync = atOnce;
+    next.dispose();
+    setCloudsOn(false);
+    const off = new GpuCloudPass(r, target);
+    await off.readyToDraw();
+    ok(!off.built, 'with the clouds off nothing is made and nothing waited for');
+    off.dispose();
+  }
   pass.dispose();
   AIR.tables = keepTables;
   CLOUD_FEED.stack = null;

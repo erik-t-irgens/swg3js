@@ -199,6 +199,9 @@ export class WeaponCatalogue {
           const m = o as THREE.Mesh;
           if (m.isMesh) {
             m.castShadow = true;
+            // In the hand's own shade, as the hand is (`character.ts`): without this a hilt shone in the dark. Said here, before
+            // anybody prepares it: it is in a WebGPU pipeline's key.
+            m.receiveShadow = true;
             m.frustumCulled = false;
             // What is held is never wet (CLAUDE.md), whoever prepares it first: a mobile's weapon is prepared
             // before it is hung on a bone, where the wet wrap's own test (under a bone) could not yet see it,

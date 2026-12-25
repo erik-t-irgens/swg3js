@@ -10,7 +10,12 @@
 //  4. callers interleaved all end, one let go half way (a world left) included;
 //  5. behind a loading screen nothing is slower than it was and the look-alikes are skipped as they were;
 //  6. an object let go between its listing and its build, or taken down as it waits, throws nothing and its caller is answered;
-//  7. the scene is walked for its lights once a slice, the lights and their order three's own walk's.
+//  7. the scene is walked for its lights once a slice, the lights and their order three's own walk's;
+//  8. what the game hands it, and where the sweep in play stands in the game's own switch;
+//  9. a sweep in play that replaces what stands: what is in sight made whole, of the rest each new program once, what three
+//     finds standing stepped over, the sun's cascades only where they have moved (and then until every caster has been made
+//     ready for them) and one render deep, its answer once every program has landed, and what it left made behind everything
+//     else, let go by a world left or a newer sweep.
 // Each is shown to catch a fault planted in today's file.
 //
 // Run: node tools/swg/tests/gpuWarmTurns.test.ts
@@ -42,10 +47,12 @@ const SLICE = today.WARM_TUNE.sliceInPlayMs + BUILD + WALK + 0.02;
 
 const camera = new THREE.PerspectiveCamera();
 let screen = false;
+/** The sun's cascades as they stand (section 9's; none elsewhere). */
+let cascades: Any[] = [];
 /** A fresh warm-up of a module's over the stand-in, everything it was told to time forgotten. */
 const warmOf = (mod: Any): Any => {
   mod.WARM_PATCH.applied = true;
-  return mod.installWarm(stand.renderer, stand.native, { shadowNodes: () => [], loading: () => screen });
+  return mod.installWarm(stand.renderer, stand.native, { shadowNodes: () => cascades, loading: () => screen });
 };
 type Line = 'now' | 'rooms' | 'street';
 /** A set handed over as `World.gpuReady` does: whole today, a call an object in the code before. */
@@ -59,6 +66,14 @@ const hand = (warm: Any, objects: THREE.Object3D[], scene: THREE.Object3D, line:
   for (const o of objects) list(o);
   return warm.since(mark);
 };
+/** How a sweep lists its objects, some at a time (`World.compileFor`), under whatever target `at` answers. */
+const listIn =
+  (warm: Any, scene: THREE.Object3D, at: () => unknown = () => null) =>
+  (objects: readonly THREE.Object3D[]): void => {
+    stand.renderer.setRenderTarget(at());
+    void warm.compile(rootOf(objects.slice()), camera, scene);
+    stand.renderer.setRenderTarget(null);
+  };
 /** The programs of a street's materials built beforehand, as where a street like it was met before. */
 const met = async (warm: Any, objects: THREE.Object3D[], scene: THREE.Object3D): Promise<void> => {
   await stand.task(() => void hand(warm, objects, scene, 'now'));
@@ -104,7 +119,7 @@ if (before) {
   const ownClock = await faulty('else if (waited || !deps.loading()) return;', '');
   const bad = await streetInPlay(ownClock, 'a caller each', true);
   ok(bad.longest > 2 * SLICE, `the check catches a clock each caller sets back (${bad.longest.toFixed(1)} ms)`);
-  const skips = await faulty('    if (deps.loading() && it.a[0]?.userData?.swgKeeper !== true) {\n      const key = keyOf(it);', '    if (it) {\n      const key = keyOf(it);');
+  const skips = await faulty('const met = it.a[0]?.userData?.swgKeeper === true ? null : deps.loading() ? seen : (of?.programs ?? null);', 'const met = seen;');
   const skipped = await streetInPlay(skips, 'whole', true);
   ok(skipped.built < 200, `and a skip that comes on in play while the queue is full (${skipped.built} of 200 built)`);
 }
@@ -156,59 +171,101 @@ async function byTurns(mod: Any): Promise<{ now: number; rooms: number }> {
   const both = await byTurns(today);
   ok(both.now === 4 && both.rooms === 4, `a ship and a building's rooms go by turns, each piece longer than a slice: ${both.now} and ${both.rooms} of the first eight`);
 
-  const last = await faulty('return (roomsHad ? rooms[0] : wanted) ?? street[0];', 'return wanted ?? street[0] ?? rooms[0];');
+  const last = await faulty('return (roomsHad ? rooms[0] : wanted) ?? street[0] ?? sweep[0] ?? behind[0];', 'return wanted ?? street[0] ?? rooms[0] ?? sweep[0] ?? behind[0];');
   ok((await doorAfterStreet(last)) > 10, 'the check catches the rooms left behind the street');
   const starved = await faulty('roomsHad = rooms.length > 0 && !(roomsHad && wanted !== undefined);', 'roomsHad = rooms.length > 0 && wanted === undefined;');
   ok((await byTurns(starved)).rooms === 0, "and the rooms left to wait out all that is wanted now");
 }
 {
-  // The Effects switch's sweep in play lists the whole scene by outright compiles; a ship handed over after goes before what waits.
-  const shipInSweep = async (mod: Any): Promise<{ slices: number; built: number }> => {
+  // The Effects switch's sweep in play hands over everything in sight; a ship handed over after goes before what of it waits.
+  const shipInSweep = async (mod: Any): Promise<{ first: number; built: number }> => {
     screen = false;
     const warm = warmOf(mod);
     const scene = new THREE.Scene();
     const all = street(scene, 800, 12);
     const ship = street(scene, 6, 6, 'ship');
     stand.reset();
-    await stand.task(() => {
-      for (let i = 0; i < all.length; i += 8) void warm.compile(rootOf(all.slice(i, i + 8)), camera, scene);
-    });
+    await stand.task(() => void warm.sweep(all, [], listIn(warm, scene)));
     await stand.task(() => void hand(warm, ship, scene, 'now'));
-    const handed = stand.turns.length;
+    const handed = stand.built.length;
     await stand.run();
-    const lastOf = Math.max(...stand.built.filter((b) => ship.includes(b.object as THREE.Mesh)).map((b) => b.turn));
-    return { slices: slicesTo(handed, lastOf), built: stand.built.length };
+    // What of the sweep was built between the ship's hand-over and the last of the ship: nothing but what its programs left room for.
+    const lastOf = stand.built.findLastIndex((b) => ship.includes(b.object as THREE.Mesh));
+    return { first: lastOf + 1 - handed - ship.length, built: stand.built.length };
   };
   const swept = await shipInSweep(today);
-  ok(swept.slices === 1 && swept.built === 806, "a ship handed over during the Effects switch's sweep is built in the next slice, before the rest of it, and the sweep is finished");
-  const behind = await shipInSweep(await faulty('const wanted = now[0] ?? outright[0];', 'const wanted = outright[0] ?? now[0];'));
-  ok(behind.slices > 10, `the check catches a ship left behind the sweep (${behind.slices} slices)`);
-}
-{
-  // Pipelines slow to land, each of its own program: the browser's own process is never handed more than so many at once.
-  const mostOut = async (mod: Any): Promise<number> => {
+  ok(swept.first === 0 && swept.built === 806, "a ship handed over during the Effects switch's sweep is built before any more of it, and the sweep is finished");
+  const behind = await shipInSweep(await faulty('const wanted = now[0] ?? outright[0];', 'const wanted = sweep[0] ?? now[0] ?? outright[0];'));
+  ok(behind.first > 100, `the check catches a ship left behind the sweep (${behind.first} of it first)`);
+
+  // New ground met while a sweep waits minutes on a driver that has never seen its programs: it does not wait for the sweep's end.
+  const groundInSweep = async (mod: Any): Promise<{ ground: number; sweep: number }> => {
     screen = false;
     const warm = warmOf(mod);
     const scene = new THREE.Scene();
+    const known = street(scene, 40, 4, 'ground');
+    await met(warm, known.slice(0, 4), scene);
+    const all = street(scene, 60, 60);
+    stand.costs.land = mod.WARM_TUNE.newMs + 500;
+    const at = { ground: 0, sweep: 0 };
+    try {
+      const from = stand.now();
+      await stand.task(() => {
+        void warm.sweep(all, [], listIn(warm, scene)).then(() => (at.sweep = stand.now() - from));
+        void hand(warm, known.slice(4), scene, 'street').then(() => (at.ground = stand.now() - from));
+      });
+      await stand.run();
+    } finally {
+      stand.costs.land = 5;
+    }
+    return at;
+  };
+  const meanwhile = await groundInSweep(today);
+  ok(meanwhile.ground > 0 && meanwhile.ground < 2000 && meanwhile.sweep > 20000, `new ground whose programs stand is ready ${(meanwhile.ground / 1000).toFixed(1)} s after it was handed over, once one of the sweep's has landed, with a sweep of ${(meanwhile.sweep / 1000).toFixed(0)} s going on`);
+  const held = await groundInSweep(await faulty('?? street[0] ?? sweep[0] ??', '?? sweep[0] ?? street[0] ??'));
+  ok(held.ground > 10000, `the check catches it held till the sweep is over (${(held.ground / 1000).toFixed(0)} s)`);
+}
+{
+  // Pipelines slow to land, each of its own program: the browser's own process is never handed more than so many at once. Told
+  // as they come, the most out at once before the first has landed and after it.
+  const mostOut = async (mod: Any, land: number, behind = false): Promise<{ first: number; after: number }> => {
+    screen = behind;
+    const warm = warmOf(mod);
+    const scene = new THREE.Scene();
     const all = street(scene, 120, 120);
-    let most = 0;
+    const most = { first: 0, after: 0 };
     stand.reset();
-    stand.costs.land = 60;
-    stand.onBuild = () => (most = Math.max(most, warm.inFlightNow()));
+    stand.costs.land = land;
+    const from = stand.now();
+    // What the first burst had out is all landed by then, and one asked for since.
+    stand.onBuild = () => {
+      const out = warm.inFlightNow() + 1;
+      const at = stand.now() - from;
+      if (at < land) most.first = Math.max(most.first, out);
+      else if (at > land * 2.5) most.after = Math.max(most.after, out);
+    };
     try {
       await stand.task(() => void hand(warm, all, scene, 'street'));
       await stand.run();
     } finally {
       stand.costs.land = 5;
       stand.onBuild = null;
+      screen = false;
     }
     assert.equal(stand.built.length, 120, 'every one is built all the same');
-    return most + 1;
+    return most;
   };
-  const most = await mostOut(today);
-  ok(most === today.WARM_TUNE.inFlight, `${most} pipelines are in flight at most, and every object is built as they land`);
-  const flood = await mostOut(await faulty('if (inFlight >= WARM_TUNE.inFlight || spent()) {', 'if (spent()) {'));
-  ok(flood > today.WARM_TUNE.inFlight, `the check catches a cap not held (${flood})`);
+  const { inFlight, inFlightInPlay, inFlightNew, newMs } = today.WARM_TUNE;
+  const kept = await mostOut(today, 60);
+  ok(kept.first === inFlightInPlay && kept.after === inFlightInPlay, `in play ${kept.first} pipelines are in flight at most where they land soon, and every object is built as they land`);
+  const fresh = await mostOut(today, newMs + 500);
+  ok(fresh.first === inFlightInPlay && fresh.after === inFlightNew, `and ${fresh.after} once one has taken the driver longer than a second: no frame then stands behind a queue of them`);
+  const screened = await mostOut(today, 60, true);
+  ok(screened.first === inFlight && screened.after <= inFlight, `behind a loading screen, where nothing drawn waits, ${screened.first}`);
+  const flood = await mostOut(await faulty('if (full() || spent()) {', 'if (spent()) {'), 60);
+  ok(flood.first > inFlightInPlay, `the check catches a cap not held (${flood.first})`);
+  const same = await mostOut(await faulty('newToDriver = performance.now() - askedAt > WARM_TUNE.newMs;', 'newToDriver = false;'), newMs + 500);
+  ok(same.after === inFlightInPlay, `and one that stays as it was where the driver is slow (${same.after})`);
 }
 
 // ---------------------------------------------------------------- 4. three callers, one let go half way
@@ -242,7 +299,7 @@ async function worldLeft(mod: Any): Promise<{ ship: boolean; streetA: boolean; d
   ok(left.ship && left.streetA && left.door && left.next && left.idle, 'three callers by turns, a world left half way and another begun: every caller is answered and the warm-up comes to rest');
   ok(left.builtAfter === 0 && left.told > 0, `nothing of the world that was left is built after it (${left.told} of its rooms' owners told so)`);
   ok(left.shipBuilt === 40 && left.most <= SLICE, 'the ship is built whole, and no turn is longer than the slice');
-  const silent = await faulty('        h.job.left -= items;\n        done(h.job);', '        h.job.left -= items;');
+  const silent = await faulty('      h.job.left -= items;\n      done(h.job);', '      h.job.left -= items;');
   ok(!(await worldLeft(silent)).streetA, 'the check catches a caller let go and never answered');
 }
 
@@ -327,7 +384,7 @@ async function letGoInQueue(mod: Any): Promise<{ answered: boolean; built: numbe
   const g = await letGoInQueue(today);
   ok(g.answered && g.ends && g.errors === 1 && g.built === 37, 'an object that three throws on at its build: nothing thrown on, the rest built and the caller answered');
   ok(g.gone === 0 && g.told.length === 2, 'and two taken down as they waited are not built (three would keep their buffers for good), their owner told');
-  const leaks = await letGoInQueue(await faulty("if (h.line === 'now' || h.line === 'outright' || o.parent !== null || h.loose?.has(o)) return false;", 'if (o !== null) return false;'));
+  const leaks = await letGoInQueue(await faulty('if (h.loose === null || inScene(o) || h.loose.has(o)) return false;','if (o !== null) return false;'));
   ok(leaks.gone === 2, 'the check catches what was taken down being built');
   // What never stood in anything (a stand-in made for the warm-up alone) is built like any other.
   const warm = warmOf(today);
@@ -407,6 +464,267 @@ async function letGoInQueue(mod: Any): Promise<{ answered: boolean; built: numbe
   ok(world.includes("if (GPU.webgpu) return this.gpuReady(objects, own, urgent ? 'now' : rooms ? 'rooms' : 'street');"), 'what is urgent, the rooms and the scenery each in their own line');
   ok(stream.includes('void this.prepare(made, true).catch(') && /private prepareDoors\(objects: THREE\.Object3D\[\]\): Promise<void> \{\s*if \(SHADER_PACING\) return this\.prepareStreamed\(objects, true\);/.test(world), "a building's rooms and its doors say what they are");
   ok(/this\.programs\.clear\(\);\s*if \(GPU\.webgpu\) GPU\.rt!\.letGoWaiting\(\);/.test(world), "and a world unloading lets go of what waits, as it does of the queue's");
+
+  /** A method's own text, from its first line to its closing brace. */
+  const method = (src: string, head: string): string => {
+    const at = src.indexOf(head);
+    assert.ok(at > 0, `the method stands: ${head.trim()}`);
+    return src.slice(at, src.indexOf('\n  }\n', at));
+  };
+  const sweeps = method(world, '  private async sweepInPlay(');
+  ok(/last\.settled = !near\.length && !others\.length;\s*if \(last\.settled\) break;/.test(sweeps) && (sweeps.match(/await /g) ?? []).length === 1 && sweeps.indexOf('await GPU.rt!.sweep(near, others, list);') > sweeps.indexOf('if (last.settled) break;'), "the world's sweep in play walks the scene until a walk finds nothing, and waits on nothing after that walk");
+  ok(/if \(sw === null\) this\.sweepBehind\(whole\);/.test(sweeps) && /const n = this\.sweepNo;\s*void this\.nextFrame\(\)\.then\(\(\) => \{[\s\S]*if \(n !== this\.sweepNo/.test(method(world, '  private sweepBehind(')), 'what it leaves goes behind the new picture a frame later, and not where a newer sweep has begun');
+  const everything = method(world, '  private async compileEverything(');
+  const leaves = everything.indexOf('await this.sweepInPlay(r, camera, target, objects, onProgress);\n      if (airCovered) this.airBuilt(target);\n      return 0;');
+  ok(leaves > 0, 'and is the last thing a sweep in play does before the caller changes over');
+  const main = text('src/main.ts');
+  const reconcile = method(main, '  private async reconcileEffects(): Promise<void> {');
+  const compiled = reconcile.indexOf('await this.world.compileAllAsync(');
+  const changed = reconcile.indexOf('this.postfx = next;', compiled);
+  ok(compiled > 0 && changed > compiled && !/await /.test(reconcile.slice(compiled + 6, changed)) && reconcile.indexOf('if (GPU.webgpu) this.gpuChangedOver();') > changed && /this\.world\.gpuSwitchOver\(\);\s*$/.test(method(main, '  private gpuChangedOver(): void {')),'the Effects switch changes over in the task that walk ended in, and hands over the rest after it');
+}
+
+// ---------------------------------------------------------------- 9. a sweep in play that replaces what stands
+{
+  screen = false;
+  /** The target the pictures of this section are drawn into, and the three cascades of its sun. */
+  const chain = { name: 'chain' };
+  const sun = (): Any[] => Array.from({ length: 3 }, (_, i) => ({ shadowMap: { name: `map ${i}` }, shadow: { camera: new THREE.OrthographicCamera() }, getShadowMaterial: () => sunMaterials[i] }));
+  const sunMaterials = Array.from({ length: 3 }, () => new THREE.MeshBasicMaterial());
+  /** Forty houses in sight of eight materials, and two hundred elsewhere of the same eight and four of their own. */
+  const town = (): { scene: THREE.Scene; near: THREE.Mesh[]; far: THREE.Mesh[] } => {
+    const scene = new THREE.Scene();
+    const near = street(scene, 40, 8, 'near');
+    const far = street(scene, 200, 12, 'far');
+    far.forEach((o, i) => {
+      if (i % 12 < 8) o.material = near[i % 12].material;
+      o.castShadow = true;
+    });
+    for (const o of near) o.castShadow = true;
+    return { scene, near, far };
+  };
+  const swept = async (mod: Any, warm: Any, t: ReturnType<typeof town>, near: THREE.Object3D[], far: THREE.Object3D[], at: () => unknown = () => null): Promise<void> => {
+    stand.reset();
+    let over = false;
+    await stand.task(() => void warm.sweep(near, far, listIn(warm, t.scene, at)).then(() => (over = true)));
+    await stand.run(() => over);
+  };
+  /** What a sweep left, handed over as the world does once the picture has changed over; nothing where it left nothing. */
+  const leave = async (warm: Any, t: ReturnType<typeof town>, far: THREE.Object3D[], at: () => unknown = () => null, until?: () => boolean): Promise<void> => {
+    await stand.task(() => void warm.sweepRest(far, listIn(warm, t.scene, at)));
+    await stand.run(until);
+  };
+  const builtOf = (objects: readonly THREE.Object3D[]): number => stand.built.filter((b) => objects.includes(b.object)).length;
+
+  // In sight whole, the rest a program each; then the same again, all of it standing.
+  const twice = async (mod: Any): Promise<{ near: number; far: number; again: number; longest: number }> => {
+    const warm = warmOf(mod);
+    const t = town();
+    await swept(mod, warm, t, t.near, t.far);
+    const first = { near: builtOf(t.near), far: builtOf(t.far), longest: stand.longest() };
+    await swept(mod, warm, t, t.near, []);
+    return { ...first, again: stand.built.length };
+  };
+  const once = await twice(today);
+  ok(once.near === 40 && once.far === 4, `a sweep makes each of the 40 in sight whole and, of 200 elsewhere, one of each of the 4 programs nothing in sight has (${once.near} and ${once.far})`);
+  ok(once.longest <= today.WARM_TUNE.sliceSweepMs + BUILD + WALK + 0.02, `in turns no longer than its slice (${once.longest.toFixed(2)} ms at most)`);
+  ok(once.again === 0, 'and a sweep over what stands builds nothing');
+  const all = await twice(await faulty('if (met.has(key) && (met === seen || of!.oncePerProgram)) {', 'if (met.has(key) && met === seen) {'));
+  ok(all.far === 200, `the check catches the rest made whole before the picture changes over (${all.far})`);
+  const anew = await twice(await faulty('if (r._pipelines.get(ro).pipeline !== undefined) WARM_STATS.stood++;', 'if (ro === null) WARM_STATS.stood++;'));
+  ok(anew.again === 40, `and what stands built again (${anew.again})`);
+
+  // The sun: its cascades listed with the picture where they are not the ones last swept for, one render deep, and not else.
+  const suns = async (mod: Any): Promise<{ first: number; other: number; moved: number; screened: number; depth: boolean }> => {
+    cascades = sun();
+    stand.renderer.shadowMap.enabled = true;
+    stand.renderer._callDepth = -1;
+    try {
+      const warm = warmOf(mod);
+      const t = town();
+      const maps = (): Set<unknown> => new Set(cascades.map((c) => c.shadowMap));
+      const cast = (): number => stand.built.filter((b) => maps().has(b.target)).length;
+      await swept(mod, warm, t, t.near, []);
+      const first = cast();
+      const pictures = stand.built.filter((b) => !maps().has(b.target));
+      const depth = pictures.length === 40 && pictures.every((b) => b.depth === 0) && stand.built.filter((b) => maps().has(b.target)).every((b) => b.depth === 1);
+      await leave(warm, t, []);
+      await swept(mod, warm, t, t.near, [], () => chain);
+      const other = cast();
+      cascades[1].shadowMap = { name: 'another' };
+      await swept(mod, warm, t, t.near, [], () => chain);
+      const moved = cast();
+      // A loading screen's own sweep has just listed every caster for the sun as it is now.
+      cascades[2].shadowMap = { name: 'and another' };
+      warm.sunSwept();
+      await swept(mod, warm, t, t.near, []);
+      return { first, other, moved, screened: cast(), depth };
+    } finally {
+      cascades = [];
+      stand.renderer.shadowMap.enabled = false;
+      stand.renderer._callDepth = -1;
+    }
+  };
+  const lit = await suns(today);
+  ok(lit.first === 120 && lit.other === 0, `a first sweep lists the casters for the three cascades (${lit.first}); one into another target lists none (${lit.other})`);
+  ok(lit.moved === 40, `where one cascade's map is another, its casters are listed again and the other two stand (${lit.moved})`);
+  ok(lit.screened === 0, 'and none after a loading screen has swept the whole scene for the sun as it is');
+  ok(lit.depth, "each caster's buffers are made one render deep, where three draws the map, and the picture's at its own");
+  const always = await suns(await faulty('(of === null || of.sun)', '(of === null || of.job !== null)'));
+  ok(always.other === 0 && always.screened > 0, `the check catches cascades listed whatever moved (${always.screened})`);
+  const shallow = await suns(await faulty('if (shadow) r._callDepth++;', 'if (shadow) r._callDepth += 0;'));
+  ok(!shallow.depth, "and a caster listed at the picture's own depth");
+
+  // A sweep comes in rounds, each of what the ones before it have not met, and what it left after them: a sun found moved is moved
+  // for all of it, until every caster has been made ready for it. Answers the casters with no shadow draw of their own made.
+  const moves = async (mod: Any): Promise<{ late: number; rest: number; next: number; begun: number; undone: number }> => {
+    cascades = sun();
+    stand.renderer.shadowMap.enabled = true;
+    try {
+      const warm = warmOf(mod);
+      const t = town();
+      const late = street(t.scene, 10, 5, 'late');
+      for (const o of late) o.castShadow = true;
+      const made = new Map<unknown, Set<THREE.Object3D>>();
+      const noted = (): void => {
+        for (const c of cascades) if (!made.has(c.shadowMap)) made.set(c.shadowMap, new Set());
+        for (const b of stand.built) made.get(b.target)?.add(b.object);
+        stand.reset();
+      };
+      const without = (objects: readonly THREE.Object3D[]): number => objects.filter((o) => cascades.some((c) => !made.get(c.shadowMap)?.has(o))).length;
+      await swept(mod, warm, t, t.near, t.far);
+      noted();
+      await swept(mod, warm, t, late, []);
+      noted();
+      const lateLeft = without(late);
+      await leave(warm, t, t.far);
+      noted();
+      const rest = without(t.far);
+      await swept(mod, warm, t, t.near, [], () => chain);
+      const next = stand.built.filter((b) => cascades.some((c) => c.shadowMap === b.target)).length;
+      noted();
+      // One cascade's map another again, and what the sweep left let go part way by a newer one.
+      cascades[0].shadowMap = { name: 'another' };
+      await swept(mod, warm, t, t.near, [], () => chain);
+      noted();
+      await leave(warm, t, t.far, () => chain, () => builtOf(t.far) >= 20);
+      noted();
+      const begun = without(t.far);
+      await swept(mod, warm, t, t.near, []);
+      // Until what the rest had out has landed too, and it has been answered.
+      await stand.run();
+      noted();
+      await leave(warm, t, t.far);
+      noted();
+      return { late: lateLeft, rest, next, begun, undone: without(t.far) };
+    } finally {
+      cascades = [];
+      stand.renderer.shadowMap.enabled = false;
+    }
+  };
+  const moved = await moves(today);
+  ok(moved.late === 0 && moved.rest === 0, 'what a second round finds and what the sweep left are made ready for a moved sun as its first round is');
+  ok(moved.next === 0, 'and the next sweep lists no caster for it again');
+  ok(moved.begun > 0 && moved.undone === 0, `a rest let go part way (${moved.begun} casters to go) is no rest done: the next sweep still finds the sun moved, and all of them are made`);
+  const forgot = await moves(await faulty('      sweeps--;\n    });', '      sweeps--;\n      sunOf = sunNow();\n    });'));
+  ok(forgot.late === 10 && forgot.rest > 100, `the check catches a sun forgotten once the first round is over (${forgot.rest} casters of the rest left without)`);
+  ok((await moves(await faulty('      if (at === restsLetGo) sunOf = sun;', '      sunOf = sun;'))).undone > 0, 'and a rest let go taken for one done');
+
+  // A pipeline another caller asked for, not landed yet: the second is answered when it lands, not before.
+  const shared = async (mod: Any): Promise<number> => {
+    const warm = warmOf(mod);
+    const scene = new THREE.Scene();
+    const [a, b] = street(scene, 2, 1);
+    stand.reset();
+    stand.costs.land = 60;
+    const from = stand.now();
+    let at = 0;
+    try {
+      await stand.task(() => {
+        void hand(warm, [a], scene, 'now');
+        void hand(warm, [b], scene, 'now').then(() => (at = stand.now()));
+      });
+      await stand.run();
+    } finally {
+      stand.costs.land = 5;
+    }
+    return at - from;
+  };
+  ok((await shared(today)) >= 60, 'an object whose pipeline another caller has asked for waits for it to land');
+  ok((await shared(await faulty('if (out !== undefined) {', 'if (out === null) {'))) < 60, 'the check catches its caller answered before anything of it could be drawn');
+
+  // A driver that has never seen the program and takes many times `landMs` over it: in play it is waited for, its place in flight
+  // its own till it lands; behind a loading screen, which has to open, it is counted lost.
+  const slow = async (mod: Any, behind: boolean): Promise<{ early: boolean; out: number; end: boolean }> => {
+    const was = mod.WARM_TUNE.landMs;
+    mod.WARM_TUNE.landMs = 15;
+    stand.costs.land = 5000;
+    screen = behind;
+    try {
+      const warm = warmOf(mod);
+      const scene = new THREE.Scene();
+      const [a] = street(scene, 1, 1);
+      let answered = false;
+      stand.reset();
+      await stand.task(() => void hand(warm, [a], scene, 'now').then(() => (answered = true)));
+      await stand.run(() => stand.built.length > 0);
+      await new Promise((r) => setTimeout(r, 80));
+      const early = answered;
+      const out = warm.pending().inFlight;
+      await stand.run();
+      return { early, out, end: answered };
+    } finally {
+      mod.WARM_TUNE.landMs = was;
+      stand.costs.land = 5;
+      screen = false;
+    }
+  };
+  const waits = await slow(today, false);
+  ok(!waits.early && waits.out === 1 && waits.end, 'in play a pipeline is waited for until it has landed, however long the driver takes, and holds its place in flight till then');
+  const screened = await slow(today, true);
+  ok(screened.early && screened.out === 0, 'behind a loading screen no longer than its bound: the screen has to open');
+  const givesUp = await slow(await faulty('if (deps.loading()) finish(true);', 'if (over === false) finish(true);'), false);
+  ok(givesUp.early && givesUp.out === 0, 'the check catches one given up in play: its owner told that it can be drawn, and its place handed on');
+
+  // What a sweep leaves: after everything else that waits, on the shorter slice, and let go with what it belongs to.
+  const left = async (mod: Any): Promise<{ houseNext: boolean; built: number; gone: number; after: number; longest: number; idle: boolean }> => {
+    const warm = warmOf(mod);
+    const t = town();
+    const block = new THREE.Group();
+    const inBlock = t.far.slice(150);
+    for (const o of inBlock) block.add(o);
+    t.scene.add(block);
+    await swept(mod, warm, t, t.near, t.far);
+    stand.reset();
+    await stand.task(() => void warm.sweepRest([...inBlock, ...t.far.slice(0, 150)], listIn(warm, t.scene)));
+    const begun = stand.built.length;
+    const house = street(t.scene, 1, 1, 'house')[0];
+    await stand.task(() => void hand(warm, [house], t.scene, 'street'));
+    await stand.run(() => stand.built.length > begun);
+    const houseNext = begun > 0 && stand.built[begun].object === house;
+    // A whole block taken down part way: its houses still have the group over them and stand in no scene.
+    const blockAt = builtOf(inBlock);
+    await stand.task(() => t.scene.remove(block));
+    await stand.run(() => builtOf(t.far) >= 60);
+    const longest = stand.longest();
+    const built = builtOf(t.far);
+    // A newer sweep says anew what is left: the rest of the old one is let go.
+    let over = false;
+    await stand.task(() => void warm.sweep(t.near, [], listIn(warm, t.scene, () => chain)).then(() => (over = true)));
+    const from = builtOf(t.far);
+    await stand.run(() => over);
+    await stand.run();
+    let idle = false;
+    await stand.task(() => void warm.compiled().then(() => (idle = true)));
+    return { houseNext, built, gone: builtOf(inBlock) - blockAt, after: builtOf(t.far) - from, longest, idle };
+  };
+  const rest = await left(today);
+  ok(rest.built >= 60 && rest.houseNext, 'what a sweep left is made behind everything else: a house handed over after it is the next thing built');
+  ok(rest.longest <= SLICE, `on the slice of any other work in play (${rest.longest.toFixed(2)} ms at most)`);
+  ok(rest.gone === 0, 'nothing of a block taken down whole is made after it');
+  ok(rest.after === 0 && rest.idle, 'and a newer sweep lets go what the last one left, and the warm-up comes to rest');
+  ok((await left(await faulty('    letRestGo();\n    const how = {', '    const how = {'))).after > 0, 'the check catches the old sweep going on behind the new one');
+  ok((await left(await faulty('return (top as Any).isScene === true;', 'return o.parent !== null;'))).gone > 0, 'and a house of the block made after it has gone');
 }
 
 console.log(`gpuWarmTurns: ${checks} checks passed`);

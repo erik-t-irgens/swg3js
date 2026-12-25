@@ -259,6 +259,14 @@ export function cloudSunHold(): void {
   S[0] = 1;
 }
 
+/**
+ * The picture has changed over to one with no clouds' pass (the Effects switch, `App.reconcileEffects`): what the old one wrote is not
+ * this picture's, so the next frame's `cloudSunHold` stands every reader down, in its first frame and not in its second.
+ */
+export function cloudSunDown(): void {
+  SUN_STATE[0] = 1;
+}
+
 /** Back to the start (a test's): nothing held, every reader stood down. */
 export function cloudSunReset(): void {
   SUN_STATE.fill(0);

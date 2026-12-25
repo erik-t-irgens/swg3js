@@ -2,6 +2,7 @@
 // joints, and the hovering cockpit's heading target, on synthetic numbers.
 import assert from 'node:assert/strict';
 import {
+  COCKPIT_FRAME_AT,
   COCKPIT_LEAD,
   COCKPIT_OFFSET_SHARE,
   EYE_OVER_PELVIS,
@@ -15,6 +16,7 @@ import {
   chainPoint,
   clipLinks,
   cockpitYawStep,
+  frameAt,
   frameFileName,
   isEyeHardpoint,
   isGunHardpoint,
@@ -199,6 +201,10 @@ ok(nearV(SEATED_EYE_FALLBACK.map((n, i) => n - SEATED_PELVIS_FALLBACK[i]), EYE_O
 ok(offsetShare('assets-private/ships/bwing_cockpit_cockpit.glb') === 0.5 && offsetShare('xwing_cockpit_cockpit.glb') === 1 && offsetShare(null) === 1, "the B-wing's frame takes half its 1OFF, any other frame all of it");
 ok(Object.values(COCKPIT_OFFSET_SHARE).every((s) => s >= 0 && s <= 1), 'every listed share is within 0..1');
 ok(nearV(viewEye([1, 2, 3], mirroredOffset([0, 0.14, 0.1]), 0.5), [1, 2.07, 3.05], 1e-12), "the B-wing's view eye is the camera point plus half of 1OFF");
+
+// Where a frame hangs: the N-1's 0.3 m back, under its painted window; every other as its file has it.
+ok(nearV(frameAt('assets-private/ships/naboo_starfighter_cockpit_cockpit.glb'), [0, 0, -0.3], 1e-12) && nearV(frameAt('xwing_cockpit_cockpit.glb'), [0, 0, 0]) && nearV(frameAt(null), [0, 0, 0]), "the Naboo N-1's frame hangs 0.3 m back of where its file has it, any other where its own has it");
+ok(Object.values(COCKPIT_FRAME_AT).every((p) => p.length === 3 && p.every((n) => Math.abs(n) <= 0.5)), 'no frame is moved more than half a metre: past that it is another hull it was made for');
 
 // The seat rule: the eyes on the eye leave no cushion to place the body by; the cushion rule keeps the measured one.
 ok(seatDropUsed(0.7, 'eyes') === null && seatDropUsed(0.7, 'cushion') === 0.7 && seatDropUsed(null, 'cushion') === null, "the 'eyes' rule places by no cushion, the 'cushion' rule by the one measured");

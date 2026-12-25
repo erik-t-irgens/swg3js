@@ -476,7 +476,7 @@ export const CLOUD_DRIFT_WRAP = 65536;
  *  `baseScaleOf`, `cloudMap.ts`' `baseEncOf`; until part C the wetness, which moved to the second slice's r as the rain rate), a = the
  *  cell's top 0 to 1 (a cellular cloud's own height as a share of the layer's thickness; 1 where the layer is continuous). The second slice
  *  (W2b part B: rain rate, core, tower, level / 4) is the twin's alone, which the rain at the camera reads (`cloudMap.ts`' `evalTexel`); no
- *  picture of the card has held it since the shape rebuild's step 2. The third (`near3` and `far3`) is the cut's (the local cover, the
+ *  picture of the card has held it since the shape rebuild's step 2. The third (its pages after the first's, `CUT_PAGE0`) is the cut's (the local cover, the
  *  place's rank among the heaps, its wetness, the towers' soft spot: `cloudMap.ts`' `cutTexelInto`), read beside the first (`cutPair`).
  */
 export const CLOUD_MAP_RINGS = {
@@ -975,6 +975,8 @@ const bandHi = new Float64Array(CLOUD_LAYER_MAX);
  * too, by `baseTerrain`.
  */
 export const BAND_UNDER = new Float64Array(1);
+/** The hero storm's own layer (its place in the stack, -1 none), its foot and its top (world y, `cloudHero.ts`' `HERO_REACH`): that layer's band holds it whole. */
+export const BAND_HERO = Float64Array.of(-1, 0, 0);
 export function packBands(stack: Float32Array, count: number, out: Float32Array, tops?: Float64Array | null): number {
   const V = CLOUD_LAYER_VEC4 * 4;
   let n = 0;
@@ -984,8 +986,12 @@ export function packBands(stack: Float32Array, count: number, out: Float32Array,
     if (!(stack[o + STACK_COUNT] > 0) || !(stack[o + STACK_DENSITY] > 0) || stack[o + STACK_MARK] > 0.5) continue;
     // Insertion by base, in place.
     let j = n;
-    const lo = stack[o] - below;
-    const hi = tops ? tops[i] : stack[o + 1];
+    let lo = stack[o] - below;
+    let hi = tops ? tops[i] : stack[o + 1];
+    if (i === BAND_HERO[0]) {
+      if (BAND_HERO[1] < lo) lo = BAND_HERO[1];
+      if (BAND_HERO[2] > hi) hi = BAND_HERO[2];
+    }
     while (j > 0 && bandLo[j - 1] > lo) {
       bandLo[j] = bandLo[j - 1];
       bandHi[j] = bandHi[j - 1];

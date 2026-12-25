@@ -97,8 +97,9 @@ const near = (a: number, b: number, tol: number): boolean => Math.abs(a - b) <= 
   // (The fine walk's edge search, the lens's metre steps and the glow's shorter steps are out with the growing steps they shortened,
   // his even steps in their place, `cloud2016.test.ts`.)
   ok(!/halvings|glowK|T7\b|T8\b/.test(m.replace(/\/\/.*$/gm, '')) && !('edgeSearch' in CLOUD_TUNE) && !('lensStep' in CLOUD_TUNE) && !('glowStep' in CLOUD_TUNE), 'no edge search, no lens steps, no glow steps');
-  // (The shape proof: the far rim the step once widened is gone; the cut reads his noise at level 0.)
-  ok(!/T9|\brw\b/.test(m) && /const d = vec4\(dens\(p, y\)\)\.toVar\('swgCloudDen'\);/.test(m), "the far rim widened by the step went with the older model, and the sample hands its density no width");
+  // (The shape proof: the far rim the step once widened is gone; the cut reads his noise at level 0. A hero storm's program alone hands it the step, by which
+  // the hero's own shape is read from a coarser copy; no other program has one.)
+  ok(!/T9|\brw\b/.test(m) && /const stepH = R\.hero === undefined \? null : /.test(m) && /const d = vec4\(stepH === null \? dens\(p, y\) : dens\(p, y, stepH\)\)\.toVar\('swgCloudDen'\);/.test(m),"the far rim widened by the step went with the older model, and the sample hands its density no width");
 }
 
 // ---------------------------------------------------------------- 5. the history: the young mean, the cuts, the fetch

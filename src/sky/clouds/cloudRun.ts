@@ -10,7 +10,7 @@ import { CLOUD_DRAW, CLOUD_FEED, CLOUD_READS, setCloudsOn, tuneMarch } from './c
 // Pass 3, wave 1 (maker V): the march's own views ({ view: 'distance' }, 'transmittance').
 import { setMarchView } from './cloudTune.ts';
 import { CLOUDS_TUNE_HOOK, CLOUD_ADVANCED, MAP_WORDS, SHIP_CEILING_WORDS, cloudDialGroups } from './cloudDials.ts';
-import { CLOUD_FACE, MARCH_ASK, cloudBandsProbe, cloudMarchReport, cloudPassNow, cloudProgramsProbe, recipeAsk } from './cloudMarch.ts';
+import { CLOUD_FACE, CLOUD_U, MARCH_ASK, cloudBandsProbe, cloudMarchReport, cloudPassNow, cloudProgramsProbe, recipeAsk } from './cloudMarch.ts';
 // Row 24a's item 8: the clouds' shadow's dials, report and check.
 import { CLOUD_SHADOW_TUNE, cloudSunReport, sunCheckBytes, sunCheckStats, tuneShadow } from './cloudSun.ts';
 import { tuneDyn } from './cloudDyn.ts';
@@ -108,6 +108,9 @@ import { CB_TYPE, MARCH_COUNT, STORM_ANVIL, STORM_BAND, STORM_BAND_IN, STORM_COU
 import { READ_AGE, READ_IN, READ_LIFE, READ_OUT, READ_TWO, STORM_SLICE_MOVED, STORM_SLICE_TEXEL, STORM_SLICE_U, stormReadKept, stormSliceFrameInto, stormSliceTwin, stormSlotsPerTexel } from './cloudStormSlice.ts';
 // Step 3 (storms), part 2: the storm table.
 import { LIST_REACH, STORM_ALIVE, STORM_FRAME_IN, STORM_IN, STORM_IN_FLOATS, STORM_STAND, STORM_STATE, STORM_TABLE, stormLayerRowsInto, stormLayersFrameInto, stormTableReport, stormTableStep } from './cloudStormTable.ts';
+// A hero storm: which storm wears a made shape, its loading, and the frame's hero.
+import { HERO_SHAPES, HERO_RUN, heroAsk, heroReport, heroRunStep, heroShapeAsk, heroShapeOf } from './cloudHeroRun.ts';
+import { tuneHero } from './cloudHero.ts';
 import { CLOUD_TUNE } from './cloudTune.ts';
 import { recipeStormColumnOf } from './cloudRecipe.ts';
 
@@ -822,8 +825,12 @@ export class CloudRun {
     // Step 3's part 5: cumulonimbus's sheet's overshoot now (its situations' too), which the storm layers' top and the slice's dome read.
     STORM_ANVIL[0] = SHEET_VALUE[SHEET_STORM * SHEET_KEY_COUNT + SK.overshoot];
     STORM_ANVIL[1] = SHEET_VALUE[SHEET_STORM * SHEET_KEY_COUNT + SK.overshootWidth];
+    // (Which made shape is drawn this frame, if any: the table answers with the nearest storm that wears it.)
+    heroAsk();
     stormTableStep(this.drift.sched, this.drift);
     stormLayersInto(this.stackF, this.count, sf, STORM_ALIVE);
+    // The hero storm's numbers for the card, its place in the bands before they are packed, and the light bake's room for one.
+    heroRunStep(this.stackF, this.count);
     // Step 3's part 3: the storm slice's numbers (each storm layer's window, the reach, the spot, the life's shares), and the slice
     // written whole where a layer became or stopped being a storm layer or the table was worked afresh (a page new to a layer is stale).
     stormSliceFrameInto(this.stackF, this.count);
@@ -1288,6 +1295,8 @@ function tuneClouds(o: Record<string, unknown>): string[] {
   if (o.mixSoft !== undefined) setMixSoft(Number(o.mixSoft));
   // Step 3: the Storms tab's dials (`{ storms: { on: 0 } }`, `{ storms: { ceiling: 12 } }` this world's ceiling in km); numbers only.
   if (o.storms && typeof o.storms === 'object') words.push(...tuneStorms(o.storms as Record<string, unknown>));
+  // The hero storm's dials (`{ hero: { carving: 0.3, base: 'our own' } }`): numbers only, read each frame.
+  if (o.hero && typeof o.hero === 'object') words.push(...tuneHero(o.hero as Record<string, unknown>));
   if (o.march && typeof o.march === 'object') words.push(...tuneMarch(o.march as Record<string, unknown>));
   // Row 24a's item 8: the clouds' shadow on the ground and everything lit (`{ shadow: { strength: 1.5 } }`).
   if (o.shadow && typeof o.shadow === 'object') words.push(...tuneShadow(o.shadow as Record<string, unknown>));
@@ -1339,24 +1348,44 @@ function stormSliceReport(): Record<string, unknown> {
 }
 
 /**
- * Step 3's part 2: one storm stood by hand (`clouds({ storm: { at: 'here' | [x, z], age, layer } })`, the lab's Storm here and Storm
- * age): slot 0 of the cell holding the place (world metres; 'here' the camera's), in the first layer holding cumulonimbus unless one is
+ * Step 3's part 2: one storm stood by hand (`clouds({ storm: { at: 'here' | [x, z], age, layer } })`, the lab's Shape, Stand it and
+ * Storm age): slot 0 of the cell holding the place (world metres; 'here' the camera's), in the first layer holding cumulonimbus unless one is
  * named, born, of strength one and held at the age (a share of its life, 0.35 a mature storm), its anvil's axis the layer's wind now;
  * its place kept in the layer's frame, so it drifts with its clouds. Local, never shared; `null` lets it go, and so do a reset and the
  * lab's close. Words for anything refused.
+ *
+ * `at: 'there'` keeps the place and the layer of the storm that stands already (another shape in the same place).
+ * `km` stands it that far from the place, on the `bearing` (degrees, 0 toward +z and 90 toward +x, as the report's; without one, the way the camera looks).
+ * `shape` dresses it in a made shape (`HERO_SHAPES`: 'large-storm'), fetched and its programs made the first time it is asked for, our own storm standing
+ * meanwhile and wherever it cannot be had.
  */
 function standStorm(r: CloudRun, spec: unknown): string[] {
   if (spec === null || spec === false) {
     STORM_STAND[0] = 0;
+    STORM_STAND[7] = 0;
     return ['the storm stood by hand let go'];
   }
   if (!spec || typeof spec !== 'object') return ['storm: give { at: "here" | [x, z], age } (age a share of its life, 0 born, 1 gone), or null'];
-  const o = spec as { at?: unknown; age?: unknown; layer?: unknown };
-  let layer = typeof o.layer === 'number' ? Math.floor(o.layer) : -1;
+  const o = spec as { at?: unknown; age?: unknown; layer?: unknown; shape?: unknown; km?: unknown; bearing?: unknown };
+  const shape = heroShapeOf(o.shape);
+  if (shape < 0) return [`storm: no shape called ${JSON.stringify(o.shape)} (${HERO_SHAPES.map((s) => `'${s.id}'`).join(', ')}, or none for our own)`];
+  const stays = o.at === 'there';
+  if (stays && !(STORM_STAND[0] > 0.5)) return ["storm: none stands by hand, so there is no 'there' to stand one at"];
+  let layer = typeof o.layer === 'number' ? Math.floor(o.layer) : stays ? STORM_STAND[1] : -1;
   if (layer < 0) for (let i = 0; i < r.count && layer < 0; i++) if (STORM_IN[i * STORM_IN_FLOATS] > 0.5) layer = i;
   if (layer < 0 || layer >= r.count || !(STORM_IN[layer * STORM_IN_FLOATS] > 0.5)) return ['storm: no layer holding cumulonimbus to stand it in (a storm is a deck\'s cumulonimbus: lay one, or a world whose storms these are)'];
-  const at = o.at === undefined || o.at === 'here' ? [CLOUD_IN.camX, CLOUD_IN.camZ] : Array.isArray(o.at) && o.at.length >= 2 ? [Number(o.at[0]), Number(o.at[1])] : null;
-  if (!at || !Number.isFinite(at[0]) || !Number.isFinite(at[1])) return [`storm: at ${JSON.stringify(o.at)} is no place ('here', or [x, z] world metres)`];
+  const at = stays ? [STORM_STAND[2] + r.fullDrift[STORM_STAND[1] * 4], STORM_STAND[3] + r.fullDrift[STORM_STAND[1] * 4 + 1]] : o.at === undefined || o.at === 'here' ? [CLOUD_IN.camX, CLOUD_IN.camZ] : Array.isArray(o.at) && o.at.length >= 2 ? [Number(o.at[0]), Number(o.at[1])] : null;
+  if (!at || !Number.isFinite(at[0]) || !Number.isFinite(at[1])) return [`storm: at ${JSON.stringify(o.at)} is no place ('here', 'there' where one stands already, or [x, z] world metres)`];
+  if (o.km !== undefined || o.bearing !== undefined) {
+    const km = o.km === undefined ? 0 : Number(o.km);
+    if (!Number.isFinite(km) || km < 0) return [`storm: km ${JSON.stringify(o.km)} is no distance`];
+    // (Straight ahead: the third column of the camera's turn, looked along the other way.)
+    const e = CLOUD_U.turn.elements;
+    const b = o.bearing === undefined ? Math.atan2(-e[6], -e[8]) : (Number(o.bearing) * Math.PI) / 180;
+    if (!Number.isFinite(b)) return [`storm: bearing ${JSON.stringify(o.bearing)} is no bearing (degrees, 0 toward +z, 90 toward +x)`];
+    at[0] += km * 1000 * Math.sin(b);
+    at[1] += km * 1000 * Math.cos(b);
+  }
   const age = Math.min(0.999, Math.max(0, Number.isFinite(Number(o.age)) ? Number(o.age) : 0.35));
   // The layer's wind now, turned by its turn (the axis, frozen as it is stood).
   const io = layer * STORM_IN_FLOATS;
@@ -1372,7 +1401,14 @@ function standStorm(r: CloudRun, spec: unknown): string[] {
   STORM_STAND[4] = age;
   STORM_STAND[5] = ax;
   STORM_STAND[6] = az;
-  return [`a storm stood in ${r.layers[layer]?.name ?? `layer ${layer}`} at (${Math.round(at[0])}, ${Math.round(at[1])}), held at ${age.toFixed(2)} of its life`];
+  STORM_STAND[7] = shape;
+  const out = [`a storm stood in ${r.layers[layer]?.name ?? `layer ${layer}`} at (${Math.round(at[0])}, ${Math.round(at[1])}), held at ${age.toFixed(2)} of its life`];
+  if (shape > 0) {
+    void heroShapeAsk(shape);
+    const words = HERO_SHAPES[shape - 1].words;
+    out.push(HERO_RUN.landed === shape ? `wearing ${words}` : HERO_RUN.refused ? HERO_RUN.why : `to wear ${words} once it is here: ${HERO_RUN.why}`);
+  }
+  return out;
 }
 
 /** The report (`__debug.clouds()`): the switch, the world, the stack, the level, the drift, the map and the march, and the line that keeps the stack. */
@@ -1417,6 +1453,8 @@ export function cloudsReport(r: CloudRun): Record<string, unknown> {
       table: stormTableReport(),
       // Step 3's part 3: the storm slice (what each texel reads, the stand-in, the dispatches that wrote it).
       slice: stormSliceReport(),
+      // A storm in a made shape: which is loaded, whether it is drawn now, or why it is not.
+      hero: heroReport(),
       note: "clouds({ tune: { storms: { on: 0 } } }) is step 2's sky exactly; clouds({ tune: { storms: { ceiling: 12 } } }) this world's ceiling in km; README, \"Storms\"",
     },
     layers: r.layers.map((l, i) => {
@@ -1555,8 +1593,9 @@ export function cloudsDebug(o: unknown): unknown {
     said.push(...r.setLayers(stackFromFile(r.file, [r.planetId, r.packId], r.start, r.fileNotes).layers));
     // Step 3's part 2: a storm stood by hand goes with a reset.
     STORM_STAND[0] = 0;
+    STORM_STAND[7] = 0;
   }
-  // Step 3's part 2: one storm stood by hand (`{ storm: { at: 'here' | [x, z], age, layer } }`), or let go (`{ storm: null }`).
+  // Step 3's part 2: one storm stood by hand (`{ storm: { at: 'here' | [x, z], age, layer, km, bearing, shape } }`), or let go (`{ storm: null }`).
   if ('storm' in a) said.push(...standStorm(r, a.storm));
   if (Array.isArray(a.layers)) {
     const words: string[] = [];

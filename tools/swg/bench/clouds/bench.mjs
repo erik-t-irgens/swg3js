@@ -14,7 +14,7 @@
 //                     turn and again in the turned order, two readings each, then the view as it stands again: step 6's cost split;
 //                     row 24a: a set's `clouds` asks the clouds' debugging switches, `{ "clouds": { "ceiling": true } }`, put back after,
 //                     the stand waiting for the programs a switch or a moved `lightCone` builds to land)
-//        [--costs standard|storms|fair|both|far|jump|reach|flip|split|storms2|step6b|water|consolidation|flight|gate|stood|ideas|probe|
+//        [--costs standard|storms|fair|both|far|jump|reach|flip|split|storms2|step6b|water|consolidation|flight|gate|stood|hero|ideas|probe|
 //                 layers|layers-low|layers-cirrus]   (with --time: which cost views (`water`, row 16e's: the standard five and Naboo's
 //                     fair day; `split`, step 6's ten; `consolidation`, the clouds' consolidation's four: street, open dusk, flight
 //                     1795988000, Kashyyyk's storm from the ground; `storms2`, step 6b's storms at 20 and 70 km each beside its ground
@@ -24,7 +24,8 @@
 //                     ship (`flip`, the flight
 //                     flip of 4 December: a build with flight mode draws them in it); `flight`, the views in a ship; the two test skies'
 //                     `layers` (`both` and the four three-layer views' twins in `six`), `layers-low` (those fifteen with every alto and
-//                     cirro layer off) and `layers-cirrus` (those fifteen with the cirro layers off alone))
+//                     cirro layer off) and `layers-cirrus` (those fifteen with the cirro layers off alone); `hero`, one storm 40 km off,
+//                     overhead and flown through, each in our own shape and then in the large storm's)
 //        [--off-on both|base|tree]   (with --time: the side a cost view's `off`, the layers it switches off once stood, is taken on;
 //                     both by default, the view as it stands on the other)
 //        [--wave <commit>]   (the wave side out of git too, in the tree's place: a snapshot handed to a checker)
@@ -473,9 +474,14 @@ async function runCosts(cdp, build, built) {
       await cdp.ev(`__bench.travel(${J(c.world)})`);
       const clock = c.clock ?? CLOCK;
       if (built.pinned !== clock) { await cdp.ev(`__bench.pin(${clock})`); built.pinned = clock; }
+      let storm;
       if (c.camera.look) {
         await cdp.ev(`(async () => { await __bench.unstand(); await __bench.stand(${J({ ...c, clock, camera: { raise: 2 } })}); await __bench.unhold(); __bench.look(${c.camera.look[0]}, ${c.camera.look[1]}); return 'looked'; })()`);
-      } else await cdp.ev(`__bench.stand(${J({ ...c, clock })})`);
+      } else {
+        // (A storm asked for in a made shape and not drawn in it is our own storm's cost under the other's name: said, and kept with the numbers.)
+        storm = (await cdp.ev(`__bench.stand(${J({ ...c, clock })})`))?.storm;
+        if (c.storm?.shape && storm?.drawn !== true) log(`${build}: cost ${c.id}: NOT the shape asked for, our own storm stands (${storm?.why ?? 'this build knows none'})`);
+      }
       const settle = await settlePixels(cdp);
       const rows = [];
       for (let i = 0; i < 3; i++) rows.push(await cdp.ev(`__bench.cost(${TIME_FRAMES})`, 300000));
@@ -523,7 +529,7 @@ async function runCosts(cdp, build, built) {
       const check = A.check ? await cdp.ev('__bench.check()', 300000) : undefined;
       // `--probe`: the skip against the march without it at this view, each of the sixteen place shares held in turn (stand.js).
       const probe = A.probe ? await cdp.ev('__bench.probe()', 900000) : undefined;
-      results.costs[build].views[c.id] = { settle, rows, ...(rowsDials ? { rowsDials, dials: DIALS } : {}), ...(sets ? { sets, rowsEnd } : {}), report: await cdp.ev('__bench.report()'), ...(check ? { check } : {}), ...(probe ? { probe } : {}), ...(Array.isArray(c.off) ? { off: c.off } : {}) };
+      results.costs[build].views[c.id] = { settle, rows, ...(rowsDials ? { rowsDials, dials: DIALS } : {}), ...(sets ? { sets, rowsEnd } : {}), report: await cdp.ev('__bench.report()'), ...(check ? { check } : {}), ...(probe ? { probe } : {}), ...(Array.isArray(c.off) ? { off: c.off } : {}), ...(c.storm?.shape ? { storm: storm ?? null } : {}) };
       const probeSaid = !probe ? '' : probe.none ? `; the skip's probe: ${probe.none}` : `; ${probe.said}`;
       log(`${build}: cost ${c.id} ${rows.map((r) => `${r.whole}${r.wholeP95 !== null ? `/${r.wholeP95}` : ''}`).join(' ')} ms (p50/p95); map whole ${rows.map((r) => r.mapFull).join(' ')} ms${rowsDials ? `; with the dials ${rowsDials.map((r) => r.whole).join(' ')} ms` : ''}${check ? `; the map against its twin: worst ${check.worst255}/255` : ''}${probeSaid}`);
       await lock.renew(30 * 60000);

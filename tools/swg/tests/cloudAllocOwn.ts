@@ -14,6 +14,10 @@ import { climateFor } from '../../../src/world/weatherSchedule.ts';
 import { BAND_REACH, cleanLayer } from '../../../src/sky/clouds/cloudLayers.ts';
 import { CLOUD_GROUND, setGround } from '../../../src/sky/clouds/cloudGround.ts';
 import { RAIN_ROWS } from '../../../src/world/rainHere.ts';
+import type { HeroHead } from '../../../src/sky/clouds/cloudHero.ts';
+import { heroTableInto } from '../../../src/sky/clouds/cloudHeroGpu.ts';
+import { HERO_NOW, HERO_RUN } from '../../../src/sky/clouds/cloudHeroRun.ts';
+import { madeStorm } from './heroShapeMade.ts';
 
 let scavenges = 0;
 const watch = new PerformanceObserver((list) => {
@@ -87,6 +91,19 @@ const st = new Float64Array(2);
 // and let go between the windows below.
 run.frame();
 cloudsDebug({ storm: { at: 'here', age: 0.35, layer: 3 } });
+// With the word `hero` (`cloudHeroAlloc.test.ts`'s): that storm wears a made shape and is drawn in it (the shape here, its programs landed), so the table's answer,
+// the hero's numbers, its band, the slot our own storm steps aside in and the skip's bound of it are written every frame, the storm coming and going past the reach.
+const HERO = process.argv.includes('hero');
+if (HERO) {
+  const { packHero } = (await import('../../clouds/heroPack.mjs')) as unknown as { packHero: (name: string, s: unknown) => { head: HeroHead } };
+  const { head } = packHero('A made-up storm', madeStorm());
+  HERO_RUN.shape = { head, picture: null as never };
+  HERO_RUN.number = 1;
+  HERO_RUN.landed = 1;
+  heroTableInto(head);
+  cloudsDebug({ storm: { at: 'here', age: 0.35, layer: 3, shape: 'large-storm' } });
+}
+const drew = new Float64Array(1);
 
 /** One frame: the clock a second on, the camera along, the day on, the weather's own level now and then, the run, the upload. */
 function frame(): void {
@@ -102,6 +119,7 @@ function frame(): void {
   run.frame();
   // The upload and the dispatch's choice (pass 3, wave 2, maker B: `dispatch` writes the map's numbers, as `map.write` did here).
   run.dispatch();
+  drew[0] += HERO_NOW[0];
 }
 function frames(n: number): void {
   for (let i = 0; i < n; i++) frame();
@@ -115,7 +133,9 @@ const N = 60_000;
 async function measure(warm: number): Promise<{ made: number; scavenges: number }> {
   frames(warm);
   let best = { made: Infinity, scavenges: Infinity };
-  for (let attempt = 0; attempt < 3; attempt++) {
+  // (The least of three clean windows. One that ends with less in the young space than it began with held a full collection, which would hide a number made: it
+  // is no window, and another is taken, seven at the most.)
+  for (let attempt = 0; attempt < 7; attempt++) {
     frames(2000);
     for (let i = 0; i < 10; i++) await tick();
     (globalThis as unknown as { gc: (o?: { type: string }) => void }).gc({ type: 'minor' });
@@ -127,12 +147,16 @@ async function measure(warm: number): Promise<{ made: number; scavenges: number 
     frames(N);
     const made = young() - before;
     await tick();
-    if (scavenges < best.scavenges || (scavenges === best.scavenges && made < best.made)) best = { made, scavenges };
-    if (best.scavenges === 0 && best.made <= 0) break;
+    if (made >= 0 && (scavenges < best.scavenges || (scavenges === best.scavenges && made < best.made))) best = { made, scavenges };
+    if (best.scavenges === 0 && (best.made === 0 || attempt > 1)) break;
   }
   return best;
 }
 const best = await measure(20_000);
+if (HERO) {
+  console.log(JSON.stringify({ frames: N, made: best.made, scavenges: best.scavenges, drew: drew[0] }));
+  process.exit(0);
+}
 // A level held on this machine and let go between the windows, as the console does; measured again.
 run.holdLevel(3);
 const held = await measure(5_000);

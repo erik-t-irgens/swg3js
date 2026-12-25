@@ -41,7 +41,7 @@ import { groundSelfTestGpu, horizonSelfTestGpu, type HorizonSelfTestInput } from
 import { chainRuntime } from './gpuChainPasses.ts';
 import { INLINE, inlineReport, installInline } from './inlineOutput.ts';
 import { gpuFramePerf } from './framePerf.ts';
-import { DRAW_COST, drawCostReport, drawSwitchesNow, isDrawSwitch, readDrawSwitches, registerDrawPerfSwitches, setDrawSwitch } from './drawCost.ts';
+import { drawCostReport, drawSwitchesNow, isDrawSwitch, readDrawSwitches, registerDrawPerfSwitches, setDrawSwitch } from './drawCost.ts';
 import { installShadowCull } from './shadowCull.ts';
 import { registerPerfSwitch } from '../perf.ts';
 import { installLedger, landingReport, LEDGER, ledgerFrame } from './pipeLedger.ts';
@@ -481,6 +481,9 @@ export async function startWebGPU(canvas: HTMLCanvasElement, opts: { reversedDep
     compileMark: () => warm.mark(),
     compiledSince: (mark: number) => warm.since(mark),
     handOver: (objects, line, list, dropped) => warm.handOver(objects, line, list, dropped),
+    sweep: (whole, others, list) => warm.sweep(whole, others, list),
+    sweepRest: (objects, list) => warm.sweepRest(objects, list),
+    sunSwept: () => warm.sunSwept(),
     letGoWaiting: () => warm.letGo(),
     compileNow(fn: () => void) {
       const t0 = performance.now();
@@ -570,10 +573,6 @@ export async function startWebGPU(canvas: HTMLCanvasElement, opts: { reversedDep
       // What the node copies carry of the materials the scene holds now (step 4, item 5): checked, never rebuilt.
       if (o.carries === true) out.carries = carriesReport(renderer, (o.scene as THREE.Object3D | undefined) ?? null);
       return out;
-    },
-    sweepPaceMs() {
-      // The performance step's `sweepPace`: the warm-up's own in-play slice of listing a frame, else nought (step 6's frame a batch).
-      return DRAW_COST.sweepPace ? WARM_TUNE.sliceInPlayMs : 0;
     },
     makeSun(scene: THREE.Scene, camera: THREE.PerspectiveCamera, o: GpuSunOptions) {
       worldScene = scene;

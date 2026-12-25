@@ -292,6 +292,13 @@ export class TierBundles implements GpuBundles {
     if (this.root.visible !== seesWorld) this.root.visible = seesWorld;
   }
 
+  eachMesh(each: (m: THREE.Object3D) => void): void {
+    for (const rec of this.recs) {
+      if (!rec.taken) continue;
+      for (const m of rec.meshes) if (m.visible && m.parent === rec.group) each(m);
+    }
+  }
+
   report(): Record<string, unknown> {
     let taken = 0;
     let meshes = 0;

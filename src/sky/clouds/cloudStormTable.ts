@@ -77,6 +77,8 @@ const C_AX = 11;
 const C_AZ = 12;
 const C_DRAW = 13;
 const C_FORCED = 14;
+/** Which shape the storm wears: 0 our own storm's, 1 on a made shape's number in the list (`cloudHeroRun.ts`' `HERO_SHAPES`). A born storm's is nought until the storms themselves choose one. */
+const C_SHAPE = 15;
 const STORM_CPU = new Float64Array(CLOUD_LAYER_MAX * STORM_CELLS_MOST * STORM_CELLS_MOST * STORM_SLOTS * CPU_FLOATS).fill(Number.NaN);
 
 /**
@@ -125,17 +127,32 @@ export interface HeadingAt {
 }
 
 /**
- * One storm stood by hand (`clouds({ storm: { at, age } })`, the lab's Storm here and Storm age): its layer, its place in the layer's
+ * One storm stood by hand (`clouds({ storm: { at, age } })`, the lab's Shape, Stand it and Storm age): its layer, its place in the layer's
  * frame, the age it is held at, its axis (frozen when it was stood). Local, never shared; cleared by `clouds({ storm: null })`, a reset
- * and the lab's close. [0] on, [1] layer, [2] x, [3] z (the layer's frame), [4] age (a share), [5] axis x, [6] axis z.
+ * and the lab's close. [0] on, [1] layer, [2] x, [3] z (the layer's frame), [4] age (a share), [5] axis x, [6] axis z, [7] the shape it wears
+ * (0 our own storm's, else a made shape's number: `clouds({ storm: { shape } })`).
  */
-export const STORM_STAND = new Float64Array([0, 0, 0, 0, 0.3, 1, 0]);
+export const STORM_STAND = new Float64Array([0, 0, 0, 0, 0.3, 1, 0, 0]);
+
+/**
+ * A storm that wears a made shape (a hero storm, `cloudHero.ts`). The run says which shape is drawn this frame before the table's step
+ * (`STORM_HERO_IN`: [0] its number, 0 none; [1] the circle round its core that holds all of it, metres), and the table answers with the nearest
+ * storm that wears it (`STORM_HERO`): [0] its layer, or -1 where none stands; [1] its core x and [2] z, metres from the camera; [3] its age; [4] its
+ * strength; [5] its axis x, [6] z; [7] its own seed, nought to one, the same for all its life; [8] its slot in its layer's page; [9] how far off its core
+ * is; [10] its row in the storm list, or -1 past the list's reach. In that slot our own tower, anvil and base step aside (`cloudStormSlice.ts`); a farther
+ * storm of the same shape is drawn as our own storms are.
+ */
+export const STORM_HERO_IN = new Float64Array(2);
+export const STORM_HERO = new Float64Array([-1, 0, 0, 0, 1, 1, 0, 0, 0, 0, -1]);
+/** How many storms living in the tables' windows wear a made shape, whichever, drawn or not: with none, no program of one is made again (`cloudMarch.ts`' `followHero`). */
+export const STORM_WORN = new Float64Array(1);
 
 /**
  * The storm list for later passes (lightning, the outflow, the far shadow) and the report: each living storm within the storm reach of
  * the camera, `STORM_LIST_FLOATS` numbers each, camera-relative: [0] layer, [1] x, [2] z, [3] age, [4] stage (1 growing, 2 mature, 3
  * raining out, 4 lingering), [5] strength, [6] top (world y), [7] its anvil's half-width across the wind, [8] downwind half-length,
  * [9] upwind half-length (nought before the ceiling moment and for a failed storm), [10] axis x, [11] axis z. How many: `STORM_LIST_N[0]`.
+ * A storm drawn in a made shape tells that shape's own top and lengths ([6] to [9], `cloudHeroRun.ts`' `heroListInto`).
  * Its most is room for every storm "Storms at most" allows within 135 km in six storm layers: none is ever dropped at the storm reach.
  */
 export const STORM_LIST_FLOATS = 12;
@@ -300,6 +317,8 @@ export function stormTableStep(levels: StepLevels, heading: HeadingAt): void {
   const K = S.key;
   S.worked = 0;
   STORM_LIST_N[0] = 0;
+  STORM_HERO[0] = -1;
+  STORM_WORN[0] = 0;
   STORM_ALIVE.fill(0);
   // The check of step 3: each layer's storms near and its band's top from its own (the run's `STORM_BAND_IN`), raised by `writeSlot`.
   STORM_NEAR.fill(0);
@@ -307,7 +326,7 @@ export function stormTableStep(levels: StepLevels, heading: HeadingAt): void {
   lifeParts();
   // A change in anything the presences are worked from re-works every slot in the window (a moved dial's cost, never a steady frame's).
   let fresh = 0;
-  if (K[0] !== T.most || K[1] !== T.differ || K[2] !== T.life || K[3] !== T.grow || K[4] !== T.rise || K[5] !== T.rainOut || K[6] !== T.linger || K[7] !== STORM_WORLD[0] || K[8] !== CLOUD_SCALE[0] || K[9] !== F.version || K[10] !== F.levelFrom || K[11] !== STORM_STAND[0] || K[12] !== STORM_STAND[1] || K[13] !== STORM_STAND[2] || K[14] !== STORM_STAND[3] || K[15] !== F.worldSeed || K[16] !== T.on) fresh = 1;
+  if (K[0] !== T.most || K[1] !== T.differ || K[2] !== T.life || K[3] !== T.grow || K[4] !== T.rise || K[5] !== T.rainOut || K[6] !== T.linger || K[7] !== STORM_WORLD[0] || K[8] !== CLOUD_SCALE[0] || K[9] !== F.version || K[10] !== F.levelFrom || K[11] !== STORM_STAND[0] || K[12] !== STORM_STAND[1] || K[13] !== STORM_STAND[2] || K[14] !== STORM_STAND[3] || K[15] !== F.worldSeed || K[16] !== T.on || K[18] !== STORM_STAND[7]) fresh = 1;
   // A level held or forced on this machine that jumps (a hold reached at once, the bench's) is read at once; one easing at the
   // weather's rate is read by the walk as it goes.
   if (F.levelFrom > 0.5 && !(Math.abs(K[17] - F.levelNow) < 0.05)) fresh = 1;
@@ -328,6 +347,7 @@ export function stormTableStep(levels: StepLevels, heading: HeadingAt): void {
   K[14] = STORM_STAND[3];
   K[15] = F.worldSeed;
   K[16] = T.on;
+  K[18] = STORM_STAND[7];
   if (fresh > 0.5 || F.levelFrom > 0.5) K[17] = F.levelNow;
   if (fresh > 0.5) S.version++;
   const sc = CLOUD_SCALE[0];
@@ -353,6 +373,22 @@ export function stormTableStep(levels: StepLevels, heading: HeadingAt): void {
     W[W_FRESH] = fresh;
     stormLayerStep(l, io, levels, heading);
   }
+  if (STORM_HERO[0] >= 0) heroBandInto();
+}
+
+/**
+ * The storm that wears a made shape near enough to be seen (its circle within the storm reach, by less over the ease past it, as `writeSlot`'s own
+ * storms) makes its layer a storm layer at any age, and raises its band toward the ceiling and its overshoot, where that shape's top stands.
+ */
+function heroBandInto(): void {
+  const H = STORM_HERO;
+  const l = H[0] | 0;
+  const w = Math.min(1, Math.max(0, (LIST_REACH[0] + STORM_HERO_IN[1] + STORM_BAND_EASE - H[9]) / STORM_BAND_EASE));
+  if (!(w > 0)) return;
+  STORM_NEAR[l] = Math.max(STORM_NEAR[l], 1);
+  const top = W[W_CEILY] + CLOUD_SCALE[0] * STORM_ANVIL[0] * H[4];
+  const b = STORM_BAND_IN[l] + w * (top - STORM_BAND_IN[l]);
+  if (b > STORM_BAND[l]) STORM_BAND[l] = b;
 }
 
 /** One layer's step (`stormTableStep`'s). */
@@ -471,13 +507,15 @@ function presenceInto(l: number, io: number, c: number, s: number, levels: StepL
   pcgU();
   STORM_CPU[c + C_DRAW] = (HU[0] >>> 8) / 16777216;
   STORM_CPU[c + C_FORCED] = 0;
-  // The stood storm: slot 0 of its cell, born, strength one, its place and age the stand's.
+  STORM_CPU[c + C_SHAPE] = 0;
+  // The stood storm: slot 0 of its cell, born, strength one, its place, age and shape the stand's.
   const stood = STORM_STAND[0] > 0.5 && STORM_STAND[1] === l && s === 0 && Math.floor(STORM_STAND[2] / side) === cx && Math.floor(STORM_STAND[3] / side) === cz;
   if (stood) {
     STORM_CPU[c + C_FX] = STORM_STAND[2] / side - cx;
     STORM_CPU[c + C_FZ] = STORM_STAND[3] / side - cz;
     STORM_CPU[c + C_STRENGTH] = 1;
     STORM_CPU[c + C_FORCED] = 1;
+    STORM_CPU[c + C_SHAPE] = STORM_STAND[7];
     STORM_CPU[c + C_BORN] = 1;
     STORM_CPU[c + C_POTENTIAL] = 1;
     STORM_CPU[c + C_LEVEL] = F.levelNow;
@@ -616,6 +654,29 @@ function writeSlot(l: number, io: number, k: number, c: number): void {
   STORM_TABLE[g + 6] = STORM_CPU[c + C_AZ];
   STORM_TABLE[g + 7] = EGG[1];
   STORM_ALIVE[l] += 1;
+  // A storm that wears the made shape drawn now: the nearest of them kept for the run, by its slot in the layer's page.
+  let hero = false;
+  if (STORM_CPU[c + C_SHAPE] > 0.5) STORM_WORN[0] += 1;
+  if (STORM_HERO_IN[0] > 0.5 && STORM_CPU[c + C_SHAPE] === STORM_HERO_IN[0]) {
+    const H = STORM_HERO;
+    W[W_DIST] = Math.sqrt(x * x + z * z);
+    if (!(H[0] >= 0) || W[W_DIST] < H[9]) {
+      hero = true;
+      H[10] = -1;
+      H[0] = l;
+      H[1] = x;
+      H[2] = z;
+      H[3] = W[W_AGE];
+      H[4] = STORM_CPU[c + C_STRENGTH];
+      H[5] = STORM_CPU[c + C_AX];
+      H[6] = STORM_CPU[c + C_AZ];
+      // Its seed from its place in its cell, which is its own from birth to its end (and a stood storm's while it stands).
+      const own = STORM_CPU[c + C_FX] * 97 + STORM_CPU[c + C_FZ] * 89;
+      H[7] = own - Math.floor(own);
+      H[8] = k - l * STORM_CELLS_MOST * STORM_CELLS_MOST * STORM_SLOTS;
+      H[9] = W[W_DIST];
+    }
+  }
   // The check of step 3: a storm that can be drawn (short of the end of its raining out, so its core weight is over nought somewhere)
   // near enough to be seen makes its layer a storm layer (`STORM_NEAR`), and raises the layer's band toward its top by how far inside it
   // stands: whole within the storm reach and its spot's radius, by less over the ease past them (`STORM_BAND`, `cloudStorm.ts`).
@@ -665,6 +726,7 @@ function writeSlot(l: number, io: number, k: number, c: number): void {
   STORM_LIST[o + 10] = STORM_CPU[c + C_AX];
   STORM_LIST[o + 11] = STORM_CPU[c + C_AZ];
   STORM_LIST_N[0] = n + 1;
+  if (hero) STORM_HERO[10] = n;
 }
 /** How far from the camera a storm is listed, metres (the run writes the march's storm reach here). */
 export const LIST_REACH = new Float64Array([80000]);
@@ -689,6 +751,7 @@ export function stormSlotRecord(layer: number, cx: number, cz: number, slot: num
     ceilShare: STORM_CPU[c + C_CEIL],
     draw: STORM_CPU[c + C_DRAW],
     forced: STORM_CPU[c + C_FORCED],
+    shape: STORM_CPU[c + C_SHAPE],
     age: STORM_TABLE[g + 2],
     relX: STORM_TABLE[g],
     relZ: STORM_TABLE[g + 1],
@@ -752,14 +815,14 @@ export function stormTableReport(): Record<string, unknown> {
   }
   return {
     reads: F.levelFrom > 0.5 ? `the frame's level as it stands (${Math.round(F.levelNow * 100) / 100}: held or forced on this machine, so storms come and go here alone)` : "the shared schedule's level at each storm's birth step (every player the same storms)",
-    stood: STORM_STAND[0] > 0.5 ? { layer: STORM_STAND[1], age: STORM_STAND[4] } : null,
+    stood: STORM_STAND[0] > 0.5 ? { layer: STORM_STAND[1], age: STORM_STAND[4], shape: STORM_STAND[7] } : null,
     tables: layers,
     reachKm: Math.round(S.reachM / 100) / 10,
     reachCells: S.reachCells,
     bytes: STORM_TABLE_BYTES,
     inReach: n,
     nearest: storms,
-    note: 'clouds({ storm: { at: "here" | [x, z], age } }) stands one storm (the lab\'s Storm here and Storm age); clouds({ storm: null }) clears it',
+    note: 'clouds({ storm: { at: "here" | [x, z], age } }) stands one storm (the lab\'s Stand it and Storm age); clouds({ storm: null }) clears it',
   };
 }
 

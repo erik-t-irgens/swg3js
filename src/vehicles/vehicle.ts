@@ -890,7 +890,13 @@ export class Vehicle {
    * so the background compile has their shaders ready before the first boarding.
    */
   readonly panes: { mesh: THREE.Mesh; index: number; solid: THREE.Material; clear: THREE.Material }[] = [];
+  /** The windows painted on the hull's skin where it has no glass: the skin's own part, and the clear pane drawn in its place, casting nothing, whenever the glass is clear. */
+  readonly paintedWindows: { skin: THREE.Mesh; pane: THREE.Mesh }[] = [];
+  /** The inside of the metal round such a window (`makeLinings`, garage.ts): shown while the window is clear, to whoever looks in. */
+  readonly linings: THREE.Mesh[] = [];
   private glassClear = false;
+  /** Whether the picture is taken from the seat behind the glass: its pilot looks out through the metal, as always. */
+  private fromSeat = false;
   /** Let go: no springs, no righting, no gravity; the body keeps whatever motion it was given (for testing the room inside). */
   drift = false;
   /** The jump holds the hull where it is: no motion, no flight. */
@@ -3194,7 +3200,7 @@ export class Vehicle {
     return out.set(this.cockpit[0] + this.cockpitOffset[0] * k, this.cockpit[1] + this.cockpitOffset[1] * k, this.cockpit[2] + this.cockpitOffset[2] * k);
   }
 
-  /** Swap the hull's glass between the game's solid pane and the clear copy (a material swap, nothing to compile). */
+  /** Swap the hull's glass between the game's solid pane and the clear copy (a material swap, nothing to compile), and a window painted on the skin between that skin and its pane. */
   setGlassClear(on: boolean): void {
     if (on === this.glassClear) return;
     this.glassClear = on;
@@ -3203,6 +3209,22 @@ export class Vehicle {
       if (Array.isArray(p.mesh.material)) p.mesh.material[p.index] = want;
       else p.mesh.material = want;
     }
+    for (const w of this.paintedWindows) {
+      w.skin.visible = !on;
+      w.pane.visible = on;
+    }
+    this.showLinings();
+  }
+
+  /** Told every frame by the view, for the vehicle ridden: whether it is seen from its own pilot's eye. */
+  setFromSeat(on: boolean): void {
+    if (on === this.fromSeat) return;
+    this.fromSeat = on;
+    this.showLinings();
+  }
+
+  private showLinings(): void {
+    for (const m of this.linings) m.visible = this.glassClear && !this.fromSeat;
   }
 
   quaternion(out: THREE.Quaternion): THREE.Quaternion {

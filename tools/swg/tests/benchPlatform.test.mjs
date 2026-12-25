@@ -223,6 +223,11 @@ Pages purgeable:                          10000.
   ok(six.length === 4 && six.every((c) => c.id.endsWith(' six') && layers.some((d) => d.id === c.id.slice(0, -4) && d.stack === 'three')) && costsFor(undefined) === COSTS_STANDARD, `and each has its twin in the six-layer sky under \`--costs layers\` (${six.map((c) => c.id).join(', ')}); no set named gives the standard five`);
   const low = costsFor('layers-low');
   ok(low.filter((c) => c.stack === 'start').every((c) => c.off.join() === 'High deck'), "a set that switches layers off names only decks a world's start still lays (no Middle deck: three layers took it out of every start)");
+  // A made storm beside our own (`--costs hero`): each view twice, all of it the same but the storm's shape, and a shape that was not drawn said by the run.
+  const hero = costsFor('hero');
+  const pair = (i) => { const { id, storm, ...rest } = hero[i]; const { id: id2, storm: { shape, ...made }, ...rest2 } = hero[i + 1]; return storm.shape === undefined && shape === 'large-storm' && id2.startsWith(id) && JSON.stringify([storm, rest]) === JSON.stringify([made, rest2]); };
+  const run = readFileSync(path.join(BENCH, 'bench.mjs'), 'utf8');
+  ok(hero.length === 6 && [0, 2, 4].every(pair) && /if \(c\.storm\?\.shape && storm\?\.drawn !== true\) log\(/.test(run) && /c\.storm\?\.shape \? \{ storm: storm \?\? null \} : \{\}/.test(run), `a storm in a made shape is timed beside our own in the same place (${hero.map((c) => c.id).join('; ')}), and a run in which it was not drawn says so`);
 }
 
 // ---- 8. the skip's probe, run: `stand.js` evaluated as the page evaluates it, its one module import pointed at stand-ins (a march

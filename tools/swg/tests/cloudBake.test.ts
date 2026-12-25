@@ -325,7 +325,7 @@ const frameAt = (dt: number, x: number, z: number, o: { reset?: boolean; floor?:
     light.set(0.6, 0.64, 0.48, light.w);
     const step = (MA.GpuCloudPass.prototype as Any).bakeStep as (ctx: Any) => boolean;
     // (The stand-in's computes run the cadence as the bake's own frame does, CloudBake.frame, and answer the grids' valid flag.)
-    const fake: Any = { bakeC: { landed: true, sheet() {}, frame: () => (B.bakeFrame(), O[1] > 0.5) }, bakeFrameNo: -10, bakeVersion: 0, bakeClockAt: 0.5, stoodAt: -10, renderer: {} };
+    const fake: Any = { bakeC: { landed: true, sheet() {}, hero() {}, frame: () => (B.bakeFrame(), O[1] > 0.5) }, bakeFrameNo: -10, bakeVersion: 0, bakeClockAt: 0.5, stoodAt: -10, renderer: {} };
     const ctx: Any = { camera: { position: { x: 1000.5, y: 40, z: 2000.5 } }, frame: 0, cameraCut: true, cutJump: true, dt: 1 / 60, realDt: 1 / 60, time: 0.5, realTime: 0.5 };
     const tick = (o: { cut?: boolean; jump?: boolean; skip?: number; stood?: boolean } = {}): boolean => {
       const skip = o.skip ?? 0;
@@ -456,9 +456,9 @@ const frameAt = (dt: number, x: number, z: number, o: { reset?: boolean; floor?:
   const T = TU.CLOUD_TUNE as Any;
   const keep = { ...T };
   LIM.GPU_LIMITS.maxSampledTexturesPerShaderStage = 16;
-  ok(MA.bakeWantOf() === 3 && MA.bakeFits(), "a device held to WebGPU's default 16 sampled textures a stage draws the bake (the owner's word of 8 December: the bake's program, 16 textures by its code, the march's 14 and the bake's depths and light, fits)");
+  ok(MA.bakeWantOf() === 3 && MA.bakeFits(), "a device held to WebGPU's default 16 sampled textures a stage draws the bake (the owner's word of 8 December: the bake's program, 14 textures by its code, the march's 12 and the bake's depths and light, fits)");
   // (The march's start is its count, so a stage of the start's textures is the one with no room.)
-  LIM.GPU_LIMITS.maxSampledTexturesPerShaderStage = 14;
+  LIM.GPU_LIMITS.maxSampledTexturesPerShaderStage = 12;
   ok(MA.bakeWantOf() === 0 && !MA.bakeFits(), "a stage with no room for the bake's pictures beside the march's draws today's light march whatever the switch says");
   LIM.GPU_LIMITS.maxSampledTexturesPerShaderStage = 32;
   ok(T.lightBake === 1 && T.liveSteps === 3 && T.longShadows === 1 && MA.bakeWantOf() === 3, "with room, the bake on with three live steps (his choice of 7 December, having compared it with today's), \"On lower clouds\" at its full 1 to start (wave 7, his answer: every new dial lands on; the light's height is taken in the frame's lane, never in the dial)");
@@ -566,11 +566,11 @@ const frameAt = (dt: number, x: number, z: number, o: { reset?: boolean; floor?:
   }
   const follow = now.slice(now.indexOf('  private followReads()'), now.indexOf('  readsReady(): Promise<void>'));
   ok(/bakeWantOf\(\) === this\.bakeKey\)\) return;/.test(follow) && /setTimeout\(this\.startReadsLater, 0\);/.test(follow) && /const bakeSame = /.test(follow) && /jobs\.push\(this\.bakeComputesReady\(\)\);/.test(follow), "a moved bake switch or live steps builds its pair (and the computes) from a timer off the frame, today's pair kept as it is");
-  ok(/const baking = this\.bakeValid && this\.bakeG !== null;/.test(now), "the bake's program is drawn only while its grids are whole, today's meanwhile");
+  ok(/const baking = this\.bakeValid && \(hero !== null \? hero\.bon : this\.bakeG\) !== null;/.test(now),"the bake's program is drawn only while its grids are whole, today's meanwhile");
   // Row 24a's close: the quick first sweep's wiring, the app's frame saying whether the screen stands, the bake's frame baking whole on
   // the cadence's word, and the settle waiting for it within its bound, drawing a frame each time it looks.
   const app = src('src/main.ts').replace(/\r\n/g, '\n');
-  ok(/BAKE_QUICK\.screen = this\.loadingScreen\.opaque \? 1 : 0;/.test(app) && /I\[15\] = BAKE_QUICK\.screen;/.test(now) && /if \(BAKE_OUT\[7\] > 0\.5\) \{\n {6}this\.wholeNow\(renderer\);/.test(gpu.replace(/\r\n/g, '\n')) && /BAKE_QUICK\.settled = \(\) => cloudPassNow\(\)\?\.bakeSettled\(\) \?\? true;/.test(now), "behind an opaque screen the app's frame asks the bake whole, the bake's frame bakes both grids whole on the cadence's word");
+  ok(/BAKE_QUICK\.screen = this\.loadingScreen\.opaque \|\| this\.newChainFrames > 0 \? 1 : 0;\n {4}if \(this\.newChainFrames > 0\) this\.newChainFrames--;/.test(app) &&/I\[15\] = BAKE_QUICK\.screen;/.test(now) && /if \(BAKE_OUT\[7\] > 0\.5\) \{\n {6}this\.wholeNow\(renderer\);/.test(gpu.replace(/\r\n/g, '\n')) && /BAKE_QUICK\.settled = \(\) => cloudPassNow\(\)\?\.bakeSettled\(\) \?\? true;/.test(now), "behind an opaque screen and in a new chain's first frames the app's frame asks the bake whole, the bake's frame bakes both grids whole on the cadence's word");
   ok(/while \(!BAKE_QUICK\.settled\(\) && performance\.now\(\) - tBake < LOADING_TUNE\.bakeWaitMs\) \{\n {8}await new Promise\(\(r\) => setTimeout\(r, 20\)\);\n {8}this\.drawFrame\(\);/.test(app), 'the settle waits for the grids whole within `bakeWaitMs`, a frame drawn each time it looks (no frame waits on a program: the bake\'s computes are landed before it is asked)');
   // The row's check: a slice's height is its cell's times the upward stretch (`bk3.w`) wherever a height is made a slice or a slice a
   // height, in the computes and the march's reads alike, so one stretch moves every one of them together (at 1, each the build before's
@@ -781,7 +781,7 @@ const frameAt = (dt: number, x: number, z: number, o: { reset?: boolean; floor?:
   const fly = (M: Any, o: { vx?: number; vz?: number; ground?: boolean } = {}) => {
     M.CLOUD_U.light.set(0.6, 0.64, 0.48, M.CLOUD_U.light.w);
     const step = M.GpuCloudPass.prototype.bakeStep as (ctx: Any) => boolean;
-    const fake: Any = { bakeC: { landed: true, sheet() {}, frame: () => (B.bakeFrame(), O[1] > 0.5) }, bakeFrameNo: -10, bakeVersion: 0, bakeClockAt: 0.5, stoodAt: -10, renderer: {} };
+    const fake: Any = { bakeC: { landed: true, sheet() {}, hero() {}, frame: () => (B.bakeFrame(), O[1] > 0.5) }, bakeFrameNo: -10, bakeVersion: 0, bakeClockAt: 0.5, stoodAt: -10, renderer: {} };
     const pos = { x: 1234.567, y: 40, z: -2345.678 };
     const ctx: Any = { camera: { position: pos }, frame: 0, cameraCut: true, cutJump: true, dt: 1 / 60, realDt: 1 / 60, time: 0.5, realTime: 0.5 };
     const px = GRIDS.map(() => new Float64Array(N * N));

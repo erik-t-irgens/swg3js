@@ -163,8 +163,8 @@ export function dialNumber(d: NumberDial, v: number): string {
 
 /** What stands after a number dial's box: its unit, and the value said another way where it has one. */
 export function dialUnit(d: NumberDial, v: number): string {
-  if (!d.text) return d.unit;
-  return d.unit ? `${d.unit} · ${d.text(v)}` : d.text(v);
+  const said = d.text ? d.text(v) : '';
+  return d.unit && said ? `${d.unit} · ${said}` : said || d.unit;
 }
 
 /** A dial's value now as one line: `20 m/s²`, `45 m/s · 162 km/h`, `loose`. */

@@ -347,8 +347,18 @@
     if (knowsStorms) {
       if (v.storm) {
         const at = Array.isArray(v.storm.at) ? [B.home.x + v.storm.at[0], B.home.z + v.storm.at[1]] : [B.home.x, B.home.z];
-        const r = D.clouds({ storm: { at, age: typeof v.storm.age === 'number' ? v.storm.age : 0.35 } });
-        out.storm = { at: at.map(r4), age: v.storm.age ?? 0.35, said: r?.said ?? [] };
+        const shape = typeof v.storm.shape === 'string' ? { shape: v.storm.shape } : {};
+        const r = D.clouds({ storm: { at, age: typeof v.storm.age === 'number' ? v.storm.age : 0.35, ...shape } });
+        out.storm = { at: at.map(r4), age: v.storm.age ?? 0.35, said: r?.said ?? [], ...shape };
+        // A made shape (`shape: 'large-storm'`) is fetched and its programs made away from the frames, our own storm standing meanwhile: waited for here (20 s at the
+        // most), and the answer says whether it was drawn, so no reading of one is taken for the other's.
+        if (v.storm.shape) {
+          const hero = () => { try { return D.clouds().storms?.hero ?? null; } catch { return null; } };
+          const t0 = performance.now();
+          while (hero()?.drawn !== true && performance.now() - t0 < 20000) await frames(4);
+          out.storm.drawn = hero()?.drawn === true;
+          if (!out.storm.drawn) out.storm.why = hero()?.why ?? 'this build knows no made shape';
+        }
       } else D.clouds({ storm: null });
     }
     const d = await dirOf(cam);
@@ -539,7 +549,8 @@
     let mapFull = null;
     try { const m = await D.clouds({ time: { frames: n, full: true } }); mapFull = r4(m?.map?.medianMs ?? null); } catch {}
     const num = (x) => (typeof x === 'number' ? x : 0);
-    const parts = { march: v('chain: clouds.march'), resolve: v('chain: clouds.resolve'), motion: v('chain: clouds.motion'), composite: v('chain: clouds.composite') };
+    // (The march by the program drawn: a hero storm's is named its own.)
+    const parts = { march: v('chain: clouds.march') ?? v('chain: clouds.march-hero'), resolve: v('chain: clouds.resolve'), motion: v('chain: clouds.motion'), composite: v('chain: clouds.composite') };
     const sum = g.gpu?.sums?.clouds ?? null;
     const r = D.clouds().march?.pass?.reuse ?? {};
     // Where the give-way stood after the reading (held off by the boot; a dial set may turn it on): its rung and the share of the display it draws the picture at.
