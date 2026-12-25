@@ -351,7 +351,6 @@ import { HeatSources, plumeNoiseFrequency } from './world/heatSources';
 import { MobileAssets, screenLoads } from './world/mobiles/assets';
 import { LOOK_SHARE } from './world/mobiles/lookShare.ts';
 import type { Mobile } from './world/mobiles/mobile';
-import { vehiclePlumes } from './vehicles/enginePlumes';
 import { Notice } from './ui/notice';
 import { MESSAGES, MessageLine, plain, tuneMessages } from './ui/messages';
 import { COL, colourOf } from './core/palette';
@@ -511,6 +510,7 @@ import { shipDialsFor } from './space/tierDials.ts';
 import { ENGINE_TUNE, damagePart, mendEngines, tuneEngines, type EngineTune } from './vehicles/drivetrain.ts';
 import { hardpointName } from './vehicles/shipAssembly.ts';
 import { EngineFx } from './vehicles/engineFx.ts';
+import { ENGINE_LOOK, tuneEngineLook } from './vehicles/engineTune.ts';
 import { raceNote, raceRoute } from './vehicles/vehicleKinds.ts';
 import { RACE_BLOCK_MARGIN, easeFovOut, frameRaceView, newRaceView, newRaceViewOut, raceBlocked, raceEyeOf, raceTurnOf, releaseRaceView, steerRaceView, widenRaceView, type RaceViewInput } from './vehicles/raceView.ts';
 import type { RaceLevels } from './vehicles/raceMath.ts';
@@ -2258,12 +2258,12 @@ class App {
     // The lava tables World loads go to the heat haze from here on.
     this.world.heat = this.heat;
     // Plumes the heat haze draws, asked for once a frame from inside the effects chain (after the
-    // world is assigned, which the first provider reads): every running engine, and a flame thrower
-    // held this frame.
-    this.heat.addProvider((sink) => vehiclePlumes(this.world.vehicles, sink));
+    // world is assigned, which the second provider reads): a flame thrower held this frame, before
+    // the engines, which can fill every place there is; and every engine drawn.
     this.heat.addProvider((sink) => {
       if (this.kit?.id === 'bounty_hunter') this.hunterKit().heatPlumes(sink, performance.now());
     });
+    this.heat.addProvider((sink) => this.world.engineLook.shimmer(sink));
     // Before any planet loads: every water body needs an environment of one size from the moment
     // it exists, or the first real sky map to arrive recompiles its shader mid-play.
     this.world.waterBodies.attach(this.renderer);
@@ -9440,11 +9440,6 @@ class App {
         if (switches.kinds !== undefined || opts.tune?.kinds !== undefined || switches.on !== undefined || opts.tune?.on !== undefined) {
           const g = this.garage ?? this.world.garage;
           if (g) words.push(`${g.reclassify()} of the gallery's vehicles changed kind (a vehicle standing keeps its own)`);
-          // Off, the glows the pass moved onto a pod's or bike's own engine points go back to where they always stood, at the next spawn.
-          if (g && !RACE_TUNE.on) {
-            const n = g.clearRaceThrusters();
-            if (n) words.push(`${n} vehicles' glows go back to their old places at the next spawn`);
-          }
         }
         const me = this.player.worldPos;
         const mounted = this.player.mounted;
@@ -9519,9 +9514,28 @@ class App {
         };
       },
       /**
+       * How every machine's engines look, whoever's it is (`src/vehicles/engineTune.ts`): `engineLook()` says how many nozzles are
+       * lit this frame of how many in sight, what the ridden, else the nearest, machine's are and how hard they burn, and the
+       * numbers; `engineLook({ plume: 1.5, families: { pod: { hue: 20 } } })` moves any of them live, as its sliders do.
+       */
+      engineLook: (o: Record<string, unknown> = {}) => {
+        const words = tuneEngineLook(o);
+        const me = this.player.worldPos;
+        const v = this.player.mounted ?? [...this.world.vehicles].filter((x) => x.engineShow).sort((a, b) => a.pos.distanceTo(me) - b.pos.distanceTo(me))[0];
+        const show = v?.engineShow;
+        const T = show?.thrust;
+        return {
+          ...(words.length ? { words } : {}),
+          lit: this.world.engineLook.count,
+          inSight: this.world.engineLook.wanted,
+          nearest: v && show && T ? { id: v.spec.id, family: show.family, nozzles: show.nozzles.length, light: +T.level.toFixed(3), boost: +T.boost.toFixed(3), cooling: +T.hot.toFixed(3), ill: +T.ill.toFixed(3), plumeWidths: +T.long.toFixed(2) } : null,
+          look: structuredClone(ENGINE_LOOK),
+        };
+      },
+      /**
        * The engines of the ridden, else the nearest, pod or bike (src/vehicles/drivetrain.ts): `engines()` reports each
        * part (damage, burning, out), the heat, the pull, the top's share and the limp, whether the boost may run, the
-       * repair, each engine's thrust and damage band, the glows' points (the def's race thrusters or the rear spots) and
+       * repair, each engine's thrust and damage band, its nozzles (what each hangs on and how wide) and
        * the damage effects standing at them. `engines({ hit: 'left', amount: 0.5 })` lays a scrape's damage on a side
        * (one random part of it), `engines({ damage: { right: 0.8 } })` sets every part of a side to a damage,
        * `engines({ burn: 3 })` sets part 3 on fire (counting from the left engine's top as 1), `engines({ heat: 0 })`
@@ -9572,8 +9586,6 @@ class App {
           mendEngines(e);
           words.push('every part whole again');
         }
-        // The glows: where they stand and why there.
-        const glows = v.engines.map((g) => hardpointName(g.object.parent ?? g.object) ?? (g.object.parent?.userData.glowSpot ? 'a rear spot' : g.object.parent?.name || 'unnamed'));
         const def = v.def ?? null;
         return {
           id: v.spec.id,
@@ -9583,7 +9595,8 @@ class App {
           heat: Number(race.heat.toFixed(1)),
           overheated: race.locked,
           ...race.enginesReport(),
-          glows: { points: glows, from: def?.raceThrusters?.length ? "the def's race thrusters" : def?.thrusters?.length ? "the def's thrusters" : glows.length && v.engines.every((g) => g.object.parent?.userData.glowSpot) ? 'the rear spots' : 'its own hardpoints', raceThrusters: def?.raceThrusters ?? null },
+          // Each nozzle: what carries it, half its width and height, and which side's engine it is.
+          nozzles: (v.engineShow?.nozzles ?? []).map((n) => ({ on: (n.object.parent && hardpointName(n.object.parent)) ?? 'the hull', a: Number(n.a.toFixed(2)), b: Number(n.b.toFixed(2)), side: n.side, booster: n.booster })),
           effects: this.engineFx.report(v),
           words,
           tune: { ...ENGINE_TUNE },
@@ -9996,7 +10009,7 @@ class App {
         return {
           halves: g.halves().map((d) => ({ id: d.id, label: d.label, clips: Object.keys(d.clipSpeeds ?? {}) })),
           chosen: this.vehiclesUi.enginesChosen(),
-          hybrids: g.hybridDefs().map((d) => ({ id: d.id, label: d.label, wire: wireVehicleId(d), thrusters: d.raceThrusters ?? null, build: g.hybridBuilds.get(d.id) ?? null })),
+          hybrids: g.hybridDefs().map((d) => ({ id: d.id, label: d.label, wire: wireVehicleId(d), build: g.hybridBuilds.get(d.id) ?? null })),
           // Other players' hybrids as drawn here: whose, the id their ride came on, and the picture's meshes.
           pictures: this.remotes.podPictures(),
         };
@@ -11961,7 +11974,7 @@ class App {
     // A peer's weapons come off the same rack, and anything of theirs is compiled before it shows.
     this.remotes.weapons = () => this.weapons;
     this.remotes.prepare = (root) => this.prepareRoot(root);
-    // A peer's ride is compiled before it shows, parts, glows and all (this.world was assigned in the constructor, long before).
+    // A peer's ride is compiled before it shows, parts and all (this.world was assigned in the constructor, long before).
     this.remotes.prepareVehicle = (roots) => this.world.vehiclePrepare(roots);
     // A peer's painted ship owns copies of its materials: out of the world's sets when they go (read at call time).
     this.remotes.forget = (m) => this.world.forgetMaterials(m);
@@ -11976,6 +11989,7 @@ class App {
     this.world.airPeerRides = (out) => {
       this.remotes.nearRidesKept(out);
     };
+    this.world.peerEngines = this.remotes.engineShows;
     this.world.airShuttleJets = (out) => {
       this.shuttleRigs?.jetsInto(out);
     };
@@ -23012,9 +23026,9 @@ class App {
   private runDef: VehicleDef | null = null;
   private runPlacing = false;
   /**
-   * The wrecked hull's own materials (its glows, trails and panes), held back from their disposal until the put-back's
-   * hull is prepared: disposed at the wreck, they released programs nothing else used, and the same vehicle spawned
-   * again 2.5 s later built them on a live frame (the smoke check's put-back, two sprite programs).
+   * The wrecked hull's own materials (its panes, and its parts' where it is painted), held back from their disposal until the
+   * put-back's hull is prepared: disposed at the wreck, they release programs nothing else uses, and the same vehicle spawned
+   * again 2.5 s later builds them on a live frame.
    */
   private readonly runKept: THREE.Material[] = [];
   /** The split the block shows and until when on the run's clock, the note under it, and what the block last said it from. */
@@ -34812,7 +34826,7 @@ class App {
   /**
    * Run a refit or repaint of a ship and count the programs made by its swap over the two frames after it.
    * `compiledOnSwap` counts only the new programs that belong to what the ship draws (its model, parts,
-   * glows and trails): a change of gun also warms the new bolt's fire and hit effects far below the world
+   * paint): a change of gun also warms the new bolt's fire and hit effects far below the world
    * (`World.warmShipFx`), which compile on those same frames and are the warm-up doing its work, not the
    * swap; they are in `programsAfter - programsBefore` and `warmed` says a warm-up was started.
    */
@@ -34823,7 +34837,7 @@ class App {
     const known = new Set(r.info.programs ?? []);
     const frames = await this.waitFrames(2);
     const programsAfter = r.info.programs?.length ?? 0;
-    // The ship's materials now (the swap's parts, the paint's copies, the glows and the trails' ribbons).
+    // The ship's materials now (the swap's parts, the paint's copies).
     const mats = new Set<THREE.Material>();
     const collect = (o: THREE.Object3D) => {
       const m = (o as THREE.Mesh).material;
@@ -34831,7 +34845,6 @@ class App {
       for (const x of Array.isArray(m) ? m : [m]) mats.add(x);
     };
     v.group.traverse(collect);
-    for (const t of v.trails) t.mesh.traverse(collect);
     const made = new Set<unknown>();
     for (const m of mats) {
       if (!r.properties.has(m)) continue;

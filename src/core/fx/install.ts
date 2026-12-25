@@ -10,7 +10,6 @@ import { ColorGradePass, GrainVignettePass } from './grade';
 import { BladeGlowPass } from './bladeGlow';
 import { installWaterReflections, type WaterFxSource } from './water';
 import { SsaoPass, ssaoHostFor } from './ssao';
-import { installHeatHaze } from './heat';
 import type { HeatSources } from '../../world/heatSources';
 import { LensFlarePass } from './lensFlare';
 import { LightShaftsPass } from './lightShafts';
@@ -26,7 +25,7 @@ import { GPU } from '../gpuSwitch.ts';
 export interface FxInstallDeps {
   /** The water bodies whose mask and reflections the effects draw (`World.waterBodies`). */
   water?: WaterFxSource;
-  /** The lava tables and plume providers the heat haze draws. */
+  /** The lava tables and plume providers the heat haze draws (WebGPU's: `src/core/gpu/gpuHeat.ts`). */
   heat?: HeatSources;
   /** What adds light at a shot and writes no depth (bolts, flashes, bursts, blade cores), for the depth of field's glow depth. */
   collectDofGlows?: DofGlowCollector;
@@ -68,8 +67,6 @@ export function installEffects(postfx: PostFX, deps: FxInstallDeps = {}): void {
   postfx.registerPass(new LensFlarePass(postfx.ctx.renderer));
   // The water mask and the reflections, when the game has water bodies to give them.
   if (deps.water) installWaterReflections(postfx, deps.water);
-  // The heat haze, when the game hands over what gives off heat.
-  if (deps.heat) installHeatHaze(postfx, deps.heat);
   // The room's air needs nothing from the game here: it reads RoomAir's frame through the frame context.
   postfx.registerPass(new LightShaftsPass());
   // The clouds. Registered always and drawing never, until the game hands over the noise volumes

@@ -1,6 +1,6 @@
 // What hangs on a ship, and how: the converter writes every part as a tree (the part it hangs on,
 // the hardpoint there, where it stands), and this hangs each one under the node it names, a wing
-// under a pivot group turned about its own Z, so whatever rides a wing (engines, guns, glows,
+// under a pivot group turned about its own Z, so whatever rides a wing (engines, guns,
 // nested foils) follows it with nothing copied. Also the box a ship is framed on, how far its open
 // wings reach below it, which muzzles are its guns, and where a ship's own furniture stands. Plain
 // three, ./wings.ts and ../world/rowSolid.ts, no Rapier or DOM, so the node tests can load it.
@@ -25,7 +25,7 @@ export interface AttachmentDef {
   place?: number[] | null;
   /** A wing: the angle it turns by about its own Z when opening (degrees) and the seconds it takes. */
   turn?: { angle: number; time: number } | null;
-  /** An ONOF appearance: shown while the drive runs, or only while boosting. */
+  /** An ONOF appearance, which the game shows while the drive runs, or only while boosting: here the outline of a nozzle's light, never drawn (`markOn`). */
   on?: 'engine' | 'booster';
   /** A stock part's chassis slot (weapon_0, engine, booster). */
   slot?: string;
@@ -52,6 +52,16 @@ export function hardpointName(o: THREE.Object3D): string | null {
   const name = ((o.userData as { name?: string }).name ?? o.name) || '';
   const m = /^hp[:_]?(.+)$/i.exec(name);
   return m ? m[1] : null;
+}
+
+/**
+ * A part that is the game's own flat picture of a running engine or booster (`AttachmentDef.on`), marked so and put out from the start,
+ * wherever it is hung: its outline is read as the nozzle's (`nozzles.ts`), and the light drawn there is ours.
+ */
+export function markOn(part: THREE.Object3D, on: AttachmentDef['on']): void {
+  if (!on) return;
+  part.userData.on = on;
+  part.visible = false;
 }
 
 /** The node of a model's hardpoint by name (any case), or null: the first met in traverse order. */
@@ -292,7 +302,7 @@ export async function hangAttachments(model: THREE.Object3D, defs: readonly Atta
     u.attachment = def.kind;
     u.attachmentIndex = i;
     u.hangsOn = def.hardpoint ?? null;
-    if (def.on) u.on = def.on;
+    markOn(part, def.on);
     if (def.slot) u.slot = def.slot;
     if (def.sharedWith?.length) u.sharedWith = [...def.sharedWith];
     if (anchor !== model && hardpointName(anchor) !== null) anchor.userData.mountUsed = true;

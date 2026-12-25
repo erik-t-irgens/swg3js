@@ -18,7 +18,6 @@ import * as THREE from 'three';
 import { HYBRID_SEP, PodHalfRefused, VEHICLE_ID_MOST, buildHybrid, cloneSkinned, cockpitVertices, disposePodHybrid, framedExtents, framingClip, hybridDefOf, hybridSeatCockpit, posedExtents, hybridId, isHalf, keepTriangles, parseHybridId, pickHalves, repointJoints, splitTriangles, wireVehicleId, type HalfDef, type HybridReport } from '../../../src/vehicles/podHybrid.ts';
 import { POD_COCKPIT_JOINT, POD_SEAT, boneOver, isPod, podSeatRule, seatPod, type PodSeatRule, type Vec3 } from '../../../src/vehicles/podSeat.ts';
 import { findHardpoint, frameExtents, hardpointName } from '../../../src/vehicles/shipAssembly.ts';
-import { noteRaceThrusters, type EnginePoint } from '../../../src/vehicles/raceSpots.ts';
 import { VEHICLE_KINDS } from '../../../src/vehicles/vehicleKinds.ts';
 import { cleanVehicle } from '../../../server/vehicleWire.mjs';
 import { loadSkinnedGlb, madeUpPod, type MadeUpTriangle } from './podFixtures.ts';
@@ -44,7 +43,7 @@ interface Stand {
   seatRule: PodSeatRule | null;
 }
 /** A def as the hybrid tests write one: a half's fields and what a spawn may write on it. */
-type TestDef = HalfDef & { raceThrusters?: string[]; thrusters?: string[]; hybrid?: { cockpit: string; engines: string }; soundFrom?: { id: string; template?: string } };
+type TestDef = HalfDef & { thrusters?: string[]; hybrid?: { cockpit: string; engines: string }; soundFrom?: { id: string; template?: string } };
 
 // ---------------------------------------------------------------------------------------------
 // A made-up pair: a cockpit pod and an engine pod on the pods' joint names, at places of ours.
@@ -399,10 +398,10 @@ const worldOf = (o: THREE.Object3D) => {
 }
 
 // ---------------------------------------------------------------------------------------------
-// 6. The def: a new object, made of the cockpit pod's and naming the engine pod to sound by, and a spawn's writes of it
-// (its race thrusters) going onto it and into neither pod's.
+// 6. The def: a new object, made of the cockpit pod's and naming the engine pod to sound by, with neither
+// pod's own def touched.
 {
-  const cockpit: TestDef = { id: 'pod_racer_one', label: 'pod racer one', kind: 'podracer', inferred: true, source: 'gallery', file: 'assets-private/gallery/c.glb', template: 'object/mobile/vehicle/shared_pod_racer_one.iff', model: 'c', bounds: { min: [-1, 0, -2], max: [1, 1, 2] }, riderPose: 'vehicle_podracer_01', clipSpeeds: { run: 15.6, idle: 0 }, skeletal: true, raceThrusters: ['engine_1', 'engine_2'], thrusters: ['engine_1', 'engine_2'] };
+  const cockpit: TestDef = { id: 'pod_racer_one', label: 'pod racer one', kind: 'podracer', inferred: true, source: 'gallery', file: 'assets-private/gallery/c.glb', template: 'object/mobile/vehicle/shared_pod_racer_one.iff', model: 'c', bounds: { min: [-1, 0, -2], max: [1, 1, 2] }, riderPose: 'vehicle_podracer_01', clipSpeeds: { run: 15.6, idle: 0 }, skeletal: true, thrusters: ['engine_1', 'engine_2'] };
   const engines: TestDef = { id: 'podracer_anakin', label: 'podracer anakin', kind: 'podracer', inferred: true, source: 'gallery', file: 'assets-private/gallery/e.glb', template: 'object/mobile/vehicle/shared_podracer_anakin.iff', model: 'e', bounds: { min: [-2, 0, -3], max: [2, 1, 3] }, riderPose: 'vehicle_anakin_podracer', skeletal: true };
   const keys = (d: object) => Object.keys(d);
   const snap = (d: Record<string, unknown>) => keys(d).map((k) => [k, d[k]] as const);
@@ -412,12 +411,8 @@ const worldOf = (o: THREE.Object3D) => {
   ok(h !== (cockpit as unknown) && h.id === `pod_racer_one${HYBRID_SEP}podracer_anakin` && h.kind === 'podracer' && h.source === 'gallery' && h.riderPose === 'vehicle_podracer_01', `a def of its own, ${h.id}, a pod from the gallery seated as the cockpit pod's rider`);
   ok(h.hybrid.cockpit === 'pod_racer_one' && h.hybrid.engines === 'podracer_anakin' && h.soundFrom.id === 'podracer_anakin' && h.soundFrom.template === engines.template, 'naming both halves, and sounding by the engine pod (its id and template)');
   ok(h.clipSpeeds !== cockpit.clipSpeeds && h.clipSpeeds?.run === 15.6, "the cockpit's clips' speeds copied, not shared");
-  ok(h.raceThrusters === undefined && h.thrusters === undefined && h.bounds === undefined, "none of the cockpit pod's race thrusters, thrusters or bounds (its own are worked out when it is built)");
+  ok(h.thrusters === undefined && h.bounds === undefined, "none of the cockpit pod's thrusters or bounds (its own are worked out when it is built)");
   ok(isHalf(h) && isPod(h), 'and itself a skinned pod (the seat and clips follow it as a pod)');
-  // The spawn's write: the race thrusters, from the hybrid's own engine points.
-  const points: EnginePoint[] = [{ name: 'engine_1', x: 2, z: -6 }, { name: 'engine_2', x: -2, z: -6 }, { name: 'engine_3', x: 2, z: 1 }, { name: 'engine_4', x: -2, z: 1 }];
-  ok(noteRaceThrusters(h, () => points, true) && h.raceThrusters?.join() === 'engine_1,engine_2' && h.thrusters === h.raceThrusters, `the spawn names the hybrid's race thrusters on its own def (${h.raceThrusters?.join(' ')})`);
-  ok(!noteRaceThrusters(h, () => [], true), 'once, as on every def');
   const after = [snap(cockpit as unknown as Record<string, unknown>), snap(engines as unknown as Record<string, unknown>)];
   const same = before.every((list, k) => list.length === after[k].length && list.every(([key, v], i) => after[k][i][0] === key && Object.is(after[k][i][1], v)));
   ok(same && JSON.stringify([cockpit, engines]) === deep, "and both pods' defs are untouched, every field the same object or value (by Object.is) and every nested value the same");

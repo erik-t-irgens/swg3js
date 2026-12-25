@@ -305,7 +305,7 @@ setEnvironment(sky, 1);
   ok(/remoteInteriors\(\)\.bind\(\{[\s\S]*?prepare: \(roots\) => this\.vehiclePrepare\(roots\),/.test(world), "another player's hull's rooms are handed it");
   const garage = text('src/vehicles/garage.ts');
   ok(/new ShipPaint\([^\n]*\{ prepare: opts\.prepare \?\? noPrepare,/.test(garage), "a ship's paint copies are prepared through the hook its spawn was handed");
-  ok(/this\.stage\(def, v\.build, was, next, v\.paint, prepare,/.test(bodyOf(garage, 'async refit(v: Vehicle, next: ResolvedFit, prepare:')) && /stageRefit\([\s\S]*?prepare,/.test(bodyOf(garage, 'private async stage(')), "and a refit's new parts through the hook the refit was handed");
+  ok(/this\.restage\(def, v\.build, was, next, v\.paint, prepare,/.test(bodyOf(garage, 'async refit(v: Vehicle, next: ResolvedFit, prepare:')) && /stageRefit\([\s\S]*?prepare,/.test(bodyOf(garage, 'async restage(')), "and a refit's new parts through the hook the refit was handed");
   const main = text('src/main.ts');
   ok(/this\.world\.vehiclePrepare = async \(roots\) => \{\s*await this\.world\.prepareVehicle\(roots\);/.test(main), "and the game's widening of it still prepares the vehicle first");
   ok(/private async prepareRoot\(root: THREE\.Object3D\): Promise<void> \{[\s\S]{0,120}?await this\.world\.prepareActor\(root\);/.test(main), "what the backpack puts on and the hands take up, and another player's look, go through the world's prepareActor");

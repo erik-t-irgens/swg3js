@@ -18,6 +18,7 @@ import { GPU_LOOK } from './gpuLook.ts';
 import { groundFamiliesNode, groundTilesNode, ringNode } from './gpuGround.ts';
 import { bladeNode, lavaNode, marksNode, particlesNode, tunnelNode } from './gpuPrograms.ts';
 import { nebulaBoltNode, nebulaHazeNode, nebulaSheetNode } from './gpuNebulae.ts';
+import { engineNozzleNode, enginePlumeNode } from './gpuEngines.ts';
 import { LOOKS_AT_LOAD } from './looks.ts';
 import { HeldLightingModel } from './gpuLightHold.ts';
 import { markMotion, withMotionOutput } from './motion.ts';
@@ -118,6 +119,9 @@ export function makeStandIns(): GpuStandIns {
     nebula(kind) {
       // Pass 2, wave 3 (maker B): a space zone's nebulae (`gpuNebulae.ts`), which nothing drew on WebGPU before.
       return kind === 'sheets' ? nebulaSheetNode() : kind === 'haze' ? nebulaHazeNode() : nebulaBoltNode();
+    },
+    engines(plume) {
+      return plume ? enginePlumeNode() : engineNozzleNode();
     },
     depthReset(reversed) {
       // The doorway's depth reset: a full-screen triangle standing inside the clip range whose fragments write the far

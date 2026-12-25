@@ -5,9 +5,10 @@
 import assert from 'node:assert/strict';
 import { HEAT_NOISE_SIZE, heatNoiseData, mulberry32 } from '../../../src/world/heatNoiseData.ts';
 import { decodeRamp, FALLBACK_LAVA_STYLE, groupLava, LAVA_TEXTURE_FACTOR, lavaFarValues, lavaStyleFor, noiseFits, readLavaInfo, standInRamp, type LavaStyle } from '../../../src/world/lavaStyle.ts';
-import { HeatSources, PLUME_MIN_RADIUS, PlumeBuffer, plumeNoiseFrequency, polygonDistance2 } from '../../../src/world/heatSources.ts';
-import { advanceEnginePhase, engineHeatOf, enginePlume, vehiclePlumes, type PlumeShape } from '../../../src/vehicles/enginePlumes.ts';
-import type { Vehicle, VehicleKind } from '../../../src/vehicles/vehicle.ts';
+import * as THREE from 'three';
+import { HeatFrame, HeatProduct } from '../../../src/core/fx/heat.ts';
+import { HeatSources, PLUME_FLOATS, PLUME_MIN_RADIUS, PlumeBuffer, plumeNoiseFrequency, polygonDistance2 } from '../../../src/world/heatSources.ts';
+import { engineHeatOf } from '../../../src/vehicles/engineThrust.ts';
 
 let passed = 0;
 const ok = (cond: boolean, msg: string) => { assert.ok(cond, msg); passed++; console.log(`ok   ${msg}`); };
@@ -193,7 +194,7 @@ ok(noiseFits(64, [4, 4, 4]) && !noiseFits(63, [4, 4, 4]) && !noiseFits(64, [4, 1
       heat.addProvider(() => ran.push('d'));
     }
   });
-  const sink = { push: () => true };
+  const sink = new PlumeBuffer(1);
   heat.runProviders(sink);
   ok(ran.join() === 'a,b,c,d', `a provider that removes itself does not skip the next, and one added during a run runs in it (${ran.join()})`);
   ran.length = 0;
@@ -204,13 +205,14 @@ ok(noiseFits(64, [4, 4, 4]) && !noiseFits(63, [4, 4, 4]) && !noiseFits(64, [4, 1
   ok(heat.lavaVersion === v + 1 && heat.lava.length === 0, 'setting the lava bumps its version');
 }
 {
+  const O = { x: 0, y: 0, z: 0 };
   const buf = new PlumeBuffer(2);
-  buf.reset(0, 0, 0);
+  buf.reset(O);
   ok(buf.push(0, 0, -5, 0, 0, -1, 2, 0.1, 0.5, 1, 0) && buf.push(0, 0, -6, 0, 0, -1, 2, 0.1, 0.5, 1, 0) && buf.count === 2, 'two plumes fit a buffer of two');
   ok(!buf.push(0, 0, -7, 0, 0, -1, 2, 0.1, 0.5, 1, 0) && buf.count === 2 && buf.pushed === 3, 'a third says the buffer is full');
 
   const b = new PlumeBuffer(8);
-  b.reset(0, 0, 0);
+  b.reset(O);
   const degenerate: [string, number[]][] = [
     ['length 0', [0, 0, -5, 0, 0, -1, 0, 0.1, 0.5, 1, 0]],
     ['intensity 0', [0, 0, -5, 0, 0, -1, 2, 0.1, 0.5, 0, 0]],
@@ -225,33 +227,66 @@ ok(noiseFits(64, [4, 4, 4]) && !noiseFits(63, [4, 4, 4]) && !noiseFits(64, [4, 1
     ok(kept && b.count === 0, `a plume with ${what} is dropped and the buffer is not full`);
   }
   b.push(1, 2, 3, 0, 0, -3, 2, 0, 0.001, 1, 2.25);
-  ok(b.count === 1 && b.shape[0] === f32(PLUME_MIN_RADIUS) && b.shape[1] === f32(PLUME_MIN_RADIUS), 'radii of 0 and 0.001 are raised to 0.02');
-  ok(near(Math.hypot(b.dir[0], b.dir[1], b.dir[2]), 1, 1e-6) && b.dir[2] === -1, 'the direction is written unit length');
-  ok(b.shape[3] === 0.25, 'the phase 2.25 is written as 0.25');
-  ok(b.shape[2] === f32(plumeNoiseFrequency(PLUME_MIN_RADIUS)), 'the noise frequency is the end radius\'s');
-  b.push(0, 0, -5, 0, 0, -1, 2, 0.1, 0.5, 9, 0);
-  ok(b.dir[4 + 3] === 2, 'an intensity past 2 is held to 2');
+  const d = b.data;
+  ok(b.count === 1 && d[0] === 1 && d[1] === 2 && d[2] === 3 && d[3] === 2 && d[8] === f32(PLUME_MIN_RADIUS) && d[9] === f32(PLUME_MIN_RADIUS), 'radii of 0 and 0.001 are raised to 0.02');
+  ok(near(Math.hypot(d[4], d[5], d[6]), 1, 1e-6) && d[6] === -1, 'the direction is written unit length');
+  ok(d[11] === 0.25, 'the phase 2.25 is written as 0.25');
+  ok(d[10] === f32(plumeNoiseFrequency(PLUME_MIN_RADIUS)), 'the noise frequency is the end radius\'s');
+  b.push(0, 0, -5, 0, 0, -1, 2, 0.1, 0.5, 90, 0);
+  ok(d[PLUME_FLOATS + 7] === 8, 'an intensity past 8 is held to 8');
+
+  // Where it stands is told from the eye, so a plume a planet's width from the middle of the world is as fine as one beside it.
+  const away = new PlumeBuffer(4);
+  away.reset({ x: 7000.125, y: 40, z: -6000 });
+  away.push(7001.375, 41, -6005, 0, 0, -1, 2, 0.1, 0.5, 1, 0);
+  ok(away.data[0] === 1.25 && away.data[1] === 1 && away.data[2] === -5, 'its place is told from the eye');
+
+  // Flat and round: the long way square to the way it leaves, whatever way that is.
+  for (const [x, y, z] of [[0, 0, -1], [0, 1, 0], [0.6, -0.8, 0], [0.1, -0.99, 0.1]]) {
+    const r = new PlumeBuffer(1);
+    r.reset(O);
+    r.push(0, 0, -9, x, y, z, 1, 0.3, 0.6, 1, 0);
+    const [wx, wy, wz, , , , , , sx, sy, sz, wide] = r.data.subarray(4);
+    ok(near(Math.hypot(sx, sy, sz), 1, 1e-6) && near(sx * wx + sy * wy + sz * wz, 0, 1e-6) && wide === 0, `a round plume leaving along ${x}, ${y}, ${z} is given a long way square to it`);
+  }
+  const flat = new PlumeBuffer(2);
+  flat.reset(O);
+  Object.assign(flat.next, { x: 0, y: 0, z: -9, dx: 0, dy: 0, dz: 1, length: 3, r0: 0.3, r1: 0.6, sx: 1, sy: 0, sz: 0, wide: 4, heat: 1, phase: 0.5 });
+  ok(flat.put() && flat.data[15] === 4 && flat.data[12] === 1, 'a flat one carries its own');
+
+  // It goes out before it is let go of, and one the eye stands in is only a trace.
+  const range = (z: number, wide = 0, x = 0) => {
+    const r = new PlumeBuffer(1);
+    r.range = 100;
+    r.reset(O);
+    Object.assign(r.next, { x, y: 0, z, dx: 0, dy: 0, dz: -1, length: 2, r0: 0.5, r1: 0.5, sx: 1, sy: 0, sz: 0, wide, heat: 1, phase: 0 });
+    r.put();
+    return r.count ? r.data[7] : 0;
+  };
+  ok(range(-40) === 1 && near(range(-79), 0.5, 0.01) && range(-98) < 0.02, `a plume fades to nothing toward the end of its range (${range(-79).toFixed(2)} at 80 m of 100)`);
+  ok(near(range(1), 0.3, 1e-6) && range(1, 0, 1) === 1 && near(range(1, 1, 1), 0.3, 1e-6), 'the eye in a plume sees a trace of it, a metre beside it all of it, and in the middle of a flat one a trace again');
 
   const far = new PlumeBuffer(4);
   far.range = 50;
-  far.reset(0, 0, 0);
+  far.reset(O);
   far.push(0, 0, -300, 0, 0, -1, 2, 0.1, 0.5, 1, 0);
   ok(far.count === 0, 'a plume 300 m off is past a 50 m range');
 
   const small = new PlumeBuffer(4);
   small.focalPixels = 100;
   small.minPixels = 2;
-  small.reset(0, 0, 0);
+  small.reset(O);
   small.push(0, 0, -100, 0, 0, -1, 1, 0.5, 0.5, 1, 0);
   ok(small.count === 0 && small.tooSmall === 1, 'a half-metre plume at 100 m is under two heat texels and skipped');
   small.push(0, 0, -100, 0, 0, -1, 1, 5, 5, 1, 0);
   ok(small.count === 1 && small.tooSmall === 1, 'a five-metre plume there is kept');
 
   const culled = new PlumeBuffer(4);
-  culled.cull = () => false;
-  culled.reset(0, 0, 0);
+  const balls: number[][] = [];
+  culled.cull = (ball) => (balls.push([ball.x, ball.y, ball.z, ball.r]), false);
+  culled.reset({ x: 0, y: 1, z: 0 });
   culled.push(0, 0, -5, 0, 0, -1, 2, 0.1, 0.5, 1, 0);
-  ok(culled.count === 0, 'a plume the cull turns down is skipped');
+  ok(culled.count === 0 && balls.join() === '0,0,-6,1.5', 'a plume the cull turns down is skipped, asked about by the ball round it in the world');
 }
 ok(plumeNoiseFrequency(0.01) === 1.5 && plumeNoiseFrequency(1) === 0.25, 'small plumes get finer noise, large ones the base');
 {
@@ -263,7 +298,7 @@ ok(plumeNoiseFrequency(0.01) === 1.5 && plumeNoiseFrequency(1) === 0.25, 'small 
   ok(inRange && plumeNoiseFrequency(Number.NaN) === 1.5, 'the frequency never leaves 0.25..1.5');
 }
 
-// --- the engines (src/vehicles/enginePlumes.ts) -------------------------------------------------
+// --- how hard the engines blow, for the moving air (src/vehicles/engineThrust.ts) ------------------------------------------------
 
 {
   ok(engineHeatOf(false, 1, 1, true, false) === 0, 'an engine that is not running gives no heat');
@@ -280,85 +315,81 @@ ok(plumeNoiseFrequency(0.01) === 1.5 && plumeNoiseFrequency(1) === 0.25, 'small 
   ok(rising, 'the heat never falls as the speed rises');
   ok(engineHeatOf(true, 5, -3, false, false) === engineHeatOf(true, 1, 0, false, false), 'a share or throttle out of range is held to 0..1');
 }
+
+// --- the product (src/core/fx/heat.ts) with made-up sources: what a frame asks of the renderer ----------------------------------
+
 {
-  const out: PlumeShape = { length: 0, r0: 0, r1: 0, intensity: 0, flow: 0 };
-  const kinds: [VehicleKind, boolean, number, number][] = [
-    ['ship', true, 1.6, 12],
-    ['podracer', false, 1.2, 10],
-    ['speederbike', false, 0.6, 6],
-    ['flyer', false, 0.9, 6],
-    ['ground', false, 1.4, 6],
-  ];
-  for (const [kind, ship, size, cap] of kinds) {
-    let grows = true;
-    let prevLength = -1;
-    let prevIntensity = -1;
-    let under = true;
-    let radii = true;
-    for (let h = 0; h <= 1.6001; h += 0.05) {
-      for (const sz of [0.1, size, 7]) {
-        enginePlume(kind, ship, sz, h, out);
-        if (out.length > cap + 1e-9) under = false;
-        if (!(out.r1 > out.r0 && out.r0 > 0)) radii = false;
-      }
-      enginePlume(kind, ship, size, h, out);
-      if (out.length < prevLength - 1e-12 || out.intensity < prevIntensity - 1e-12) grows = false;
-      prevLength = out.length;
-      prevIntensity = out.intensity;
-    }
-    ok(grows, `${kind}: the plume's length and heat do not fall as the engine runs harder`);
-    ok(under, `${kind}: the plume is never longer than ${cap} m`);
-    ok(radii, `${kind}: the plume widens from a real nozzle (r1 > r0 > 0)`);
-  }
-  enginePlume('ship', true, 100, 1, out);
-  ok(out.r0 <= 6 && out.r1 <= 6, 'no radius passes 6 m, whatever the size');
-  enginePlume('speederbike', false, Number.NaN, Number.NaN, out);
-  ok([out.length, out.r0, out.r1, out.intensity, out.flow].every(Number.isFinite), 'a size or heat that is not a number gives a plume of numbers');
-}
-{
-  const stub = { spec: { kind: 'speederbike' as VehicleKind }, engineHeat: 1, enginePhase: 0.9 } as unknown as Vehicle;
-  const shape: PlumeShape = { length: 0, r0: 0, r1: 0, intensity: 0, flow: 0 };
-  enginePlume('speederbike', false, 0.4, 1, shape);
-  const dt = 0.016;
-  const expected = (0.9 + dt * shape.flow * plumeNoiseFrequency(shape.r1)) % 1;
-  advanceEnginePhase(stub, 0.4, dt);
-  ok(stub.enginePhase >= 0 && stub.enginePhase < 1 && near(stub.enginePhase, expected, 1e-12), `the exhaust phase moves by dt × flow × frequency, wrapped (${stub.enginePhase.toFixed(4)})`);
-  for (let i = 0; i < 1000; i++) advanceEnginePhase(stub, 0.4, 0.05);
-  ok(stub.enginePhase >= 0 && stub.enginePhase < 1, 'it stays in 0..1 however long it runs');
-  const before = stub.enginePhase;
-  advanceEnginePhase(stub, 0.4, Number.NaN);
-  ok(stub.enginePhase === before, 'a step that is not a number leaves it where it was');
-}
-{
-  // Stub vehicles: a group turned a quarter about Y (its -Z pointing along -X), glows at known places.
-  // Column-major, as three keeps it: +X goes to -Z and +Z to +X.
-  const quarter = [0, 0, -1, 0, 0, 1, 0, 0, 1, 0, 0, 0, 10, 0, 20, 1];
-  const at = (x: number, y: number, z: number) => ({ matrixWorld: { elements: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, x, y, z, 1] } });
-  const bike = (heat: number, visible = true) =>
-    ({
-      spec: { kind: 'speederbike', ship: false },
-      engineHeat: heat,
-      enginePhase: 0.25,
-      group: { visible, matrixWorld: { elements: quarter } },
-      engines: [
-        { object: at(9, 1, 19), size: 0.5, seed: 0 },
-        { object: at(9, 1, 21), size: 0.5, seed: 0.618034 },
-      ],
-    }) as unknown as Vehicle;
-  const buf = new PlumeBuffer(8);
-  buf.reset(0, 0, 0);
-  vehiclePlumes([bike(1), bike(0.01), bike(1, false)], buf);
-  ok(buf.count === 2 && buf.pushed === 2, `only the running, visible vehicle's two engines give plumes (${buf.count})`);
-  ok(buf.origin[0] === 9 && buf.origin[1] === 1 && buf.origin[2] === 19, 'a plume leaves from its glow');
-  ok(near(buf.dir[0], -1, 1e-6) && near(buf.dir[1], 0, 1e-6) && near(buf.dir[2], 0, 1e-6), 'along the group\'s -Z, turned with it');
-  const shape: PlumeShape = { length: 0, r0: 0, r1: 0, intensity: 0, flow: 0 };
-  enginePlume('speederbike', false, 0.5, 1, shape);
-  ok(near(buf.origin[3], shape.length, 1e-6) && near(buf.shape[0], shape.r0, 1e-6) && near(buf.shape[1], shape.r1, 1e-6), 'with the shape its kind and heat give');
-  ok(near(buf.shape[4 + 3], (0.25 + 0.618034) % 1, 1e-6), 'each engine\'s phase is the vehicle\'s plus its own seed');
-  const full = new PlumeBuffer(1);
-  full.reset(0, 0, 0);
-  vehiclePlumes([bike(1), bike(1)], full);
-  ok(full.count === 1 && full.pushed === 2, 'a full buffer stops the walk at once');
+  const heat = new HeatSources();
+  const frame = new HeatFrame();
+  const lava = new THREE.MeshBasicMaterial();
+  const plume = new THREE.MeshBasicMaterial();
+  const product = new HeatProduct(heat, frame, lava, plume, true);
+  product.setSize(1921, 1081, {} as never);
+  const camera = new THREE.PerspectiveCamera(60, 16 / 9, 0.1, 9000);
+  camera.position.set(0, 3, 0);
+  camera.updateMatrixWorld(true);
+  const calls: string[] = [];
+  let shown: string[] = [];
+  let through: THREE.Camera | null = null;
+  const renderer = {
+    setRenderTarget: () => calls.push('target'),
+    getClearColor: (c: THREE.Color) => c.set(0x112233),
+    getClearAlpha: () => 0.5,
+    setClearColor: (c: THREE.Color, a: number) => calls.push(`clear ${c.getHexString()} ${a}`),
+    clear: () => calls.push('wipe'),
+    render: (g: THREE.Object3D, c: THREE.Camera) => {
+      calls.push('draw');
+      through = c;
+      shown = g.children.filter((m) => m.visible).map((m) => m.name);
+    },
+  };
+  const ctx = {
+    frame: 1,
+    time: 12.25,
+    renderer,
+    camera,
+    cameraPos: camera.position,
+    viewProj: new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse),
+    tanHalfFov: { x: 1, y: Math.tan(Math.PI / 6) },
+    width: 1921,
+    height: 1081,
+    products: { linearDepthHalf: new THREE.Texture() },
+  };
+  const draw = () => {
+    ctx.frame++;
+    calls.length = 0;
+    shown = [];
+    product.render(ctx as never);
+    return shown.join();
+  };
+  ok(draw() === '' && !calls.includes('draw') && calls.includes('wipe'), 'with nothing hot in sight the picture is wiped and nothing is drawn');
+  ok(!product.gather({ ...ctx, frame: 90 } as never) && product.stats.lavaNear === 0 && product.stats.plumesDrawn === 0, 'and the bend is told so, and does not run');
+  // A pool ahead, one behind the eye and one too far, each with more in its geometry than its corners.
+  const pool = (name: string, x: number, z: number) => {
+    const g = new THREE.PlaneGeometry(20, 20).rotateX(-Math.PI / 2).translate(x, 0, z);
+    return { name, geometry: g, height: 0, minX: x - 10, maxX: x + 10, minZ: z - 10, maxZ: z + 10, points: new Float32Array([x - 10, z - 10, x + 10, z - 10, x + 10, z + 10, x - 10, z + 10]) };
+  };
+  const pools = [pool('ahead', 0, -30), pool('behind', 0, 40), pool('far', 0, -120)];
+  heat.setLava(pools);
+  ok(draw() === 'fx.heat.lava:ahead' && product.stats.lavaNear === 2, 'of three pools the one ahead is drawn: one lies behind the eye, one past the fade');
+  ok(calls.join() === 'target,clear 000000 0,wipe,clear 112233 0.5,draw', `wiped to nothing and drawn once, the clear colour put back (${calls.join()})`);
+  ok(through !== null && (through as THREE.Camera).matrixWorldInverse.equals(camera.matrixWorldInverse) && (through as THREE.Camera).projectionMatrix.equals(camera.projectionMatrix) && !(through as THREE.Camera).layers.test(camera.layers), "through a camera of its own that stands where the game's does and sees the heat alone");
+  const mesh = (product as unknown as { lavaMeshes: THREE.Mesh[] }).lavaMeshes[0];
+  ok(Object.keys(mesh.geometry.attributes).join() === 'position' && mesh.geometry !== pools[0].geometry && mesh.matrixWorld.elements[13] === 2, "a pool's heat is drawn from a copy of its corners, two metres over it");
+  ok(near(frame.turns.y, (12.25 * 0.5) % 1, 1e-12) && near(frame.fade.x, 70.7 * 70.7, 1e-6), 'and what the graph reads is written for the frame');
+  camera.position.y = -1;
+  camera.updateMatrixWorld(true);
+  ok(draw() === '', 'from under the lava none of its heat is drawn');
+  camera.position.y = 3;
+  camera.updateMatrixWorld(true);
+  heat.setLava([]);
+  heat.addProvider((sink) => sink.push(0, 3, -20, 0, 0, -1, 4, 0.3, 0.6, 1, 0.5));
+  heat.addProvider((sink) => sink.push(0, 3, 20, 0, 0, 1, 4, 0.3, 0.6, 1, 0.5));
+  ok(draw() === 'fx.heat.plumes' && product.stats.plumesPushed === 2 && product.stats.plumesDrawn === 1, 'a plume ahead is drawn, one behind the eye is not');
+  const warm = product.materials();
+  ok(warm.length === 2 && warm[0].material === lava && warm[1].material === plume && warm.every((w) => w.where === 'target' && w.into === (product as unknown as { target: THREE.WebGLRenderTarget }).target && w.camera === through && w.object!.visible), 'both programs are asked for at the warm-up, for the very target and camera they are drawn with');
+  ok((product as unknown as { target: THREE.WebGLRenderTarget }).target.width === 961, "its picture is half the scene's, rounded up, as the half distances are");
+  product.dispose();
 }
 
 console.log(`${passed} checks passed`);

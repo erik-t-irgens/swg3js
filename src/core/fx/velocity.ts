@@ -137,7 +137,7 @@ function glowSprite(o: THREE.Object3D): o is THREE.Sprite {
 
 /**
  * A glow's stand-in quad (three's sprite quad, -0.5..0.5) written into `out`: at the sprite's place and size, facing the
- * camera as three's sprite program stands it (centre and rotation at their defaults, as every engine glow has them).
+ * camera as three's sprite program stands it (centre and rotation at their defaults, as every glow has them).
  */
 function placeGlow(sprite: THREE.Sprite, out: THREE.Matrix4, camera: THREE.Camera): void {
   const s = sprite.matrixWorld.elements;
