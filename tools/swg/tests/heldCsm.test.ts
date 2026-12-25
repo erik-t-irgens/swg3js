@@ -8,7 +8,7 @@
 //     `updateShadow` wrapped once, for good; the holds bound to the node's own cascade lights; before they are handed over
 //     the node is three's own;
 //  2. decided once a game frame: however many renders light with the sun (and the warm-up's precompiles among them),
-//     `decide` runs once a frame and the ages and the stagger advance once (at 144 Hz the far map every sixth frame and the
+//     `decide` runs once a frame and the ages and the stagger advance once (at 144 Hz the far map every twelfth frame and the
 //     middle every second, four renders a frame drawing exactly what one does), and no light moves after the first;
 //  3. held lights put back for the port's readers: a held cascade's light, target and world matrix stand where its map was
 //     drawn, its `shadow.matrix` is the one its map was drawn with, and the occlusion's cascades (`fillFx`) read that;
@@ -333,7 +333,7 @@ if (ALLOC) {
 {
   const once = (renders: (f: number) => number): { decisions: number; renders: number; precompiles: number; draws: number[]; both: number; moved: number; frames: number; decidedEach: boolean; countedEach: boolean } => {
     resetTune();
-    ages(0, 13, 41);
+    ages(0, 13, 83);
     const s = stage();
     pose(s.camera, 40, -10, 0);
     const N = 1440;
@@ -372,7 +372,7 @@ if (ALLOC) {
   ok(one.decidedEach && many.decidedEach && one.decisions === one.frames && many.decisions === many.frames, `decide runs once a game frame however many renders light with the sun (${many.decisions} decisions over ${many.frames} frames of 1 to 4 renders, ${many.renders} renders and ${many.precompiles} precompiles reaching the node)`);
   ok(many.renders === 2.5 * many.frames && many.precompiles === 0.75 * many.frames, 'every render reached the node and every precompile changed nothing');
   ok(many.moved === 0, `no cascade light moves after the frame's first render, the precompiles' included (${many.moved})`);
-  ok(one.draws[0] === one.frames && Math.abs(one.draws[2] - one.frames / 6) <= one.frames / 60 && one.draws[1] >= one.frames / 3 && one.draws[1] <= one.frames / 2 + 1, `at 144 Hz standing, the near map every frame, the far every sixth (${one.draws[2]} of ${one.frames}) and the middle every second (${one.draws[1]}), as WebGL's`);
+  ok(one.draws[0] === one.frames && Math.abs(one.draws[2] - one.frames / 12) <= one.frames / 60 && one.draws[1] >= one.frames / 3 && one.draws[1] <= one.frames / 2 + 1, `at 144 Hz standing, the near map every frame, the far every twelfth (${one.draws[2]} of ${one.frames}) and the middle every second (${one.draws[1]}), as WebGL's`);
   ok(many.draws.join() === one.draws.join(), `four renders a frame draw exactly what one does (${many.draws.join(', ')} against ${one.draws.join(', ')}): the ages and the stagger count once a frame`);
   ok(one.both === 0 && many.both === 0, 'and the middle and far maps are never both drawn by age on one frame (the stagger)');
   ok(one.countedEach && many.countedEach, "every decision is counted for the frame report (the world's two counters)");

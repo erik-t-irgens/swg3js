@@ -344,6 +344,8 @@ for (const way of ['folded', 'in play'] as const) {
       planet: { id: 'tatooine', space: false, instances: false },
       importsReady: { shipped: null, private: pack('mine') } as { shipped: Pack | null; private: Pack | null } | null,
       cameraRoom: { building: null },
+      // (The land's long shadows read the same landmarks beside the index, off the page's thread: nothing of theirs is drawn.)
+      readTowers: async () => undefined,
       releaseGuest: (p: Pack) => void (p.gone = true),
       refilePlaced: () => undefined,
       importsPack: async () => {

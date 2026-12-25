@@ -89,6 +89,7 @@ import { CLOUD_CLOCK, CLOUD_IN, CLOUD_RUN, cloudClockStep, cloudDialsFor, clouds
 // The sky and light fix round (maker L): the lights the player carries, their nodes registered with three as this module
 // loads, before any material is built (`carriedLights.ts`).
 import { CARRIED_LIGHTS } from './carriedLights.ts';
+import { LandShadowCard } from './landShadowGpu.ts';
 // Pass 2, wave 6 (maker K): a lost device said on the screen.
 import { showDeviceLost } from '../../ui/deviceLost.ts';
 // Row 24a, item 1: the limits asked of the adapter.
@@ -264,6 +265,7 @@ export async function startWebGPU(canvas: HTMLCanvasElement, opts: { reversedDep
   let lastError = '';
   /** The last sun made (a world's cascades on WebGPU), for the report. */
   let sunNow: GpuSun | null = null;
+  let landNow: LandShadowCard | null = null;
   const onError = renderer.onError?.bind(renderer);
   renderer.onError = (info: Any) => {
     errors++;
@@ -408,6 +410,8 @@ export async function startWebGPU(canvas: HTMLCanvasElement, opts: { reversedDep
     },
     // The sky and light fix round (maker L): the effects' pool light and the flashlight, drawn times the eye's compensation.
     carried: CARRIED_LIGHTS,
+    // The land's own long shadows (`landShadowGpu.ts`): one a session, whose one picture every lit program is bound to.
+    land: () => (landNow ??= new LandShadowCard(renderer, () => bundles.relight())),
     // Pass 2, wave 4a (maker B): the moons and planets (`src/sky/bodies/skyBody.ts`), one set a sky, made behind its screen.
     skyBodies: {
       make: (cards) => SkyBodies.make(cards),

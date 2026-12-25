@@ -13,6 +13,8 @@ import { ACTOR_LAYER, INTERIOR_LAYER, crossing } from './portalRender.ts';
 import { INTERIOR_LEAD, PORTAL_RANGE, interiorBuildRange, interiorBuildRangeMax, isQuarantined, markNarrowRoot } from './portalVis.ts';
 import { FURNITURE_ROLE, FURNITURE_TUNE, FurnitureIndex, HOST_FLAG, furnitureDraw, furnitureHosts, furnitureOn, markFurniture, splitCopies, type FurnitureDraw, type FurnitureGroup, type HostAnswer } from './furnitureHost.ts';
 import { mirroredTransform, type EffectHandle, type ParticleEffects } from './particles.ts';
+import { LANDMARK_MIN_SIZE_FLOOR, isLandmark } from './landmarkMath.ts';
+import type { StandingModel } from './landShadow/stampBlockers.ts';
 import { castsShadow, drawsAfterWater, isBasinWater, isDecal } from './surfaces.ts';
 import { placedCasts } from './shadowCasters.ts';
 import { marks } from './marks.ts';
@@ -3700,6 +3702,37 @@ export class LayoutStreamer {
       const size = modelSize(this.scaledBoxOf(o));
       visit(o, Number.isFinite(size) ? size : 0);
     }
+  }
+
+  /**
+   * The same landmarks as the land's own shadow reads them (`landShadow/stampBlockers.ts`): one entry a model, with its file's whole
+   * address, and where each copy stands. What casts from afar has nothing to do with what is drawn from afar, so the landmark index's
+   * own switch and its reach are not asked. An event's work.
+   */
+  standingModels(): StandingModel[] {
+    const at = new Map<string, { file: string; def: PackModelDef; of: PlacedObject[] }>();
+    this.landmarkCandidates((o, size) => {
+      if (!isLandmark(size, !!o.landmark, o.drawDistance ?? 0, true, LANDMARK_MIN_SIZE_FLOOR)) return;
+      const pack = [o.pack, this.pack, ...this.guests].find((p) => p?.find(o.model));
+      const def = pack?.find(o.model);
+      if (!pack || !def) return;
+      const file = new URL(pack.url(def.file), document.baseURI).href;
+      const held = at.get(file);
+      if (held) held.of.push(o);
+      else at.set(file, { file, def, of: [o] });
+    });
+    const m = new THREE.Matrix4();
+    const v = new THREE.Vector3();
+    const one = new THREE.Vector3(1, 1, 1);
+    return [...at.values()].map(({ file, def, of }) => {
+      const mats = new Float32Array(of.length * 16);
+      const feet = new Float32Array(of.length);
+      of.forEach((o, i) => {
+        m.compose(v.set(o.x, o.y, o.z), o.q, o.scale ?? one).toArray(mats, i * 16);
+        feet[i] = o.y;
+      });
+      return { file, lods: def.lods?.map(({ level, near, prims }) => ({ level, near, prims })), rooms: !!def.cells?.length, mats, feet };
+    });
   }
 
   /**

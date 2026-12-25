@@ -427,13 +427,19 @@ export function gtaoGraph(u: SsaoUniforms, full: boolean, reversed: boolean, dep
     });
 
     // skyLight
-    const skyIndirect = mix(hemi.y, hemi.x, nw.y.mul(0.5).add(0.5)).add(fill.w.mul(max(dot(nw, fill.xyz), 0))).toVar('swgAoSkyI');
+    const skyIndirect = mix(hemi.y, hemi.x, nw.y.mul(0.5).add(0.5)).toVar('swgAoSkyI');
+    // The fill is a world's second sun where it has one, and then the land may stand in its way (`sunReach.ts`); where it is only a
+    // fill it comes whole. (The place is made anew at each ask: a node two branches read is assigned inside the first.)
+    const nfl = dot(nw, fill.xyz);
+    If(fill.w.greaterThan(0).and(nfl.greaterThan(0)), () => {
+      skyIndirect.addAssign(fill.w.mul(nfl).mul(sunReach({ offset: camToWorld.mul(vec4(P, 0)).xyz, height: pw.y }, null, 2).solid));
+    });
     const skyDirect = float(0).toVar('swgAoSkyD');
     const ndl = dot(nw, sun.xyz);
-    // How much of the sun reaches the pixel past what is solid, by the one sun answer (`sunReach.ts`), the near maps as this pass
-    // reads them handed to it. The cloud's part is not taken: under a cloud the sunlit share is counted as in the open, so the
-    // corners darken there a little less than the light on them would have it.
-    const reach = sunReach({ offset: camToWorld.mul(vec4(P, 0)).xyz, height: pw.y }, shadowed);
+    // How much of the sun reaches the pixel past what is solid, by the same answer, the near maps as this pass reads them handed to
+    // it. The cloud's part is not taken: under a cloud the sunlit share is counted as in the open, so the corners darken there a little
+    // less than the light on them would have it.
+    const reach = sunReach({ offset: camToWorld.mul(vec4(P, 0)).xyz, height: pw.y, depth: P.z.negate() }, shadowed);
     If(sun.w.greaterThan(0).and(ndl.greaterThan(0)), () => {
       skyDirect.assign(sun.w.mul(ndl).mul(reach.solid));
     });

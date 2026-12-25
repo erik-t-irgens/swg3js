@@ -124,6 +124,8 @@ import type { GroundRules } from './demShader';
 import { COLLIDER_RANGE, LayoutStreamer, arrivalSlope, nearTierRange, openGroundAt, type Building, type CellState, type FloorUnder, type PlacedObject, type RoomAnswer, type WaterSurfaceHandle } from './layoutStream';
 import { clearSpot, noClearGround } from './clearGround.ts';
 import { LandmarkIndex } from './landmarks.ts';
+import { LandFrame, LandShadow } from './landShadow/landShadow.ts';
+import { FINE_CELLS, FINE_CELLS_LOW } from './landShadow/landRules.ts';
 import { blockedBy, blockerName, clearRadius, groundVerdict, patchMiddle, patchOfBounds, patchProbes, spotAhead } from './housePlace.ts';
 import { DRESSING_TUNE, type DressingKeep, type DressingStand, type StandAnswer } from './permanent.ts';
 import { PLACEMENT_KEY_PREFIX } from '../story/placements.ts';
@@ -195,7 +197,7 @@ import { heldPictureOf, heldPlanOf, type HeldPlan } from '../sky/bodies/heldBodi
 import { PLUME_TUNE, groundDistantOf, installPlumeDebug, plumeReach, setPlumesCurrent } from '../sky/bodies/groundDistant.ts';
 import { SKY_BODIES } from '../sky/look/bodiesFile.ts';
 import { SKY_MOTION, skyMotionFor, systemWorldOf, type SkyMotion, type SystemsRecord } from '../sky/system/skyMotion.ts';
-import { pairDialsFrom } from '../sky/stars.ts';
+import { pairDialsFrom, secondOf } from '../sky/stars.ts';
 // (the sky round's maker L, H) the sun's colour, brightness and size from the applied system, set before anything reads a sun
 import { clearSystemSuns, useSystemSuns } from '../sky/system/systemSuns.ts';
 import { groundPlacesMix } from '../sky/look/groundPlaces.ts';
@@ -469,6 +471,8 @@ const SHADOW_BIAS_TEXELS = 0.5;
  */
 const LIGHT_MARGIN = 150;
 const LIGHT_NEAR = 1;
+/** How long the big placed things must have lain still in play before the land's shade reads them again, milliseconds: a tower being moved by hand moves them at every step. */
+const TOWERS_REST = 1000;
 /** The cascades' lights before there are any (a world with shadows off from the start): handed to the holds, never written. */
 const NO_CASCADE_LIGHTS: THREE.DirectionalLight[] = [];
 /** How dark a shadow goes, 0..1. The ambient decides what light still reaches it. */
@@ -1016,6 +1020,11 @@ export class World {
   weatherRidden: Vehicle | null = null;
   /** How far the weather has faded the cascades' shadows: 1 none, 0 a storm row that turns them off. */
   private weatherShadowScale = 1;
+  /** How dark a shadow is drawn now, the setting times that: a kept field for the near maps and the land's own, worked wherever either moves. */
+  private shadowStrength: number = SHADOW_INTENSITY;
+  private weighShadows(): void {
+    this.shadowStrength = this.shadowIntensity * this.weatherShadowScale;
+  }
   private readonly groundAtCached = (x: number, z: number): number | null => this.terrain.heightIfCached(x, z, FAR_TILE, FAR_RES);
   /**
    * The ground's height where the world already holds it (a built block, or a far grid), or null: never
@@ -4730,7 +4739,8 @@ export class World {
     this.weather.detach();
     // No sky, no storm: the shadows come back whole.
     this.weatherShadowScale = 1;
-    for (const l of this.csm?.lights ?? []) l.shadow.intensity = this.shadowIntensity;
+    this.weighShadows();
+    for (const l of this.csm?.lights ?? []) l.shadow.intensity = this.shadowStrength;
     if (this.portals) this.portals.shadowsWanted = true;
     setEnvironment(null);
   }
@@ -6084,11 +6094,12 @@ export class World {
     // A storm row that turns shadows off fades them through the cascades' intensity (never a light,
     // castShadow or shadowMap.enabled, all of which recompile), and the shadow pass is skipped at zero.
     this.weatherShadowScale = this.weather.shadowFactor(L);
+    this.weighShadows();
     if (this.csm) {
       for (const l of this.csm.lights) {
         l.color.copy(this.sun.color);
         l.intensity = this.sun.intensity;
-        l.shadow.intensity = this.shadowIntensity * this.weatherShadowScale;
+        l.shadow.intensity = this.shadowStrength;
       }
     }
     if (this.portals) this.portals.shadowsWanted = this.weatherShadowScale > 0.001;
@@ -6106,7 +6117,8 @@ export class World {
     const d = this.day.lightDir;
     const h = Math.hypot(d.x, d.z) || 1;
     // Pass 2, wave 1: under our sky on a world of two suns (Tatooine) the fill is the second sun, from its own direction
-    // (`src/sky/stars.ts`'s pair rule, `AIR.frame.sun2Dir`), unshadowed, while it is over the horizon; else where it always sat.
+    // (`src/sky/stars.ts`'s pair rule, `AIR.frame.sun2Dir`) while it is over the horizon; else where it always sat. No map is drawn
+    // from it: the land's own long shadows are all that stands in its way (`stepLandShadow`).
     const f2 = AIR.frame;
     if (GPU.webgpu && f2.on && f2.sun2 && f2.sun2Dir.y > 0) this.fill.position.set(playerPos.x + f2.sun2Dir.x * 200, playerPos.y + f2.sun2Dir.y * 200, playerPos.z + f2.sun2Dir.z * 200);
     else this.fill.position.set(playerPos.x - (d.x / h) * 140, playerPos.y + 140, playerPos.z - (d.z / h) * 140);
@@ -6941,7 +6953,7 @@ export class World {
       this.landmarks?.dispose();
       this.landmarks = new LandmarkIndex<PlacedObject>(ls);
     }
-    return this.landmarks.build();
+    return Promise.all([this.landmarks.build(), this.readTowers()]).then(() => {});
   }
 
   /** The landmarks let go (a world going, the streamer made again): their meshes out of the scene, nothing of the pack's touched. */
@@ -7951,7 +7963,7 @@ export class World {
     // copying from them every frame (`updateShadows`).
     if (GPU.webgpu) {
       for (const l of this.csm.lights) l.visible = false;
-      this.gpuSun = GPU.rt!.makeSun(this.scene, camera, { maxFar: this.shadowDistance, mapSize: this.shadowMapSize, lightMargin: LIGHT_MARGIN, splits: (amount, near, far, target) => splitBreaks(amount, near, far, SHADOW_SPLIT_TUNE, target) });
+      this.gpuSun = GPU.rt!.makeSun(this.scene, camera, { maxFar: this.shadowDistance, mapSize: this.shadowMapSize, lightMargin: LIGHT_MARGIN, splits: (amount, near, far, target) => splitBreaks(amount, near, far, SHADOW_SPLIT_TUNE, target), second: this.fill });
       // Pass 1, wave 3: the world's holds handed to three's own cascades (`heldCsm.ts`), with the frame's movers and the
       // frame report's two counts; every `dirtyAll` of the world's, the console's and the debug menu's reaches them so.
       this.gpuSun.hold(this.shadowHold, this.shadowMovers, (drawn, refused) => {
@@ -7984,6 +7996,7 @@ export class World {
         // The cascade boxes just changed size, so the texel-relative biases have to follow.
         this.applyShadowQuality();
       }
+      this.ringsNearMaps(false);
     }
     if (minRadius !== undefined && Number.isFinite(minRadius) && minRadius >= 0 && minRadius !== SHADOW_CASTER_TUNE.placedMinRadius) {
       SHADOW_CASTER_TUNE.placedMinRadius = minRadius;
@@ -8058,7 +8071,7 @@ export class World {
       // larger, so the same share already blurs them more, and the owner sets how much more.
       l.shadow.radius = this.shadowRadius * softShare(this.csm?.lights.indexOf(l) ?? 0);
       // A retune keeps the weather's fade.
-      l.shadow.intensity = this.shadowIntensity * this.weatherShadowScale;
+      l.shadow.intensity = this.shadowStrength;
       if (l.shadow.mapSize.width !== size) {
         l.shadow.mapSize.set(size, size);
         // The render target is sized on creation, so drop it and let three make a new one.
@@ -8096,6 +8109,7 @@ export class World {
   setShadowLook(radius?: number, intensity?: number, mapSize?: number): { radius: number; intensity: number; mapSize: number; cascades: { range: string; boxMetres: string; metresPerTexel: string; normalBiasCm: string; depthBiasCm: string }[] } {
     if (radius !== undefined) this.shadowRadius = radius;
     if (intensity !== undefined) this.shadowIntensity = intensity;
+    this.weighShadows();
     if (mapSize !== undefined) this.shadowMapSize = mapSize;
     this.applyShadowQuality();
     const csm = this.csm;
@@ -10382,6 +10396,73 @@ export class World {
    */
   private readonly cascadeBoxes: THREE.Frustum[] = [];
 
+  // ---- The land's own long shadows (`landShadow/landShadow.ts`), on WebGPU alone -------------------------------------------------
+
+  /** Every ridge's and tower's shade over this world, stood with its far ground; null until the first world that has one. */
+  landShadow: LandShadow | null = null;
+  private landFrame: LandFrame | null = null;
+  /** The walk's program for the land that stands, being built. */
+  private landBuilt: Promise<void> | null = null;
+  /** The landmarks as last asked for (the streamer they stand in, the reading and the streamer's count), and the count and the moment something big last moved among them. */
+  private towersOf: LayoutStreamer | null = null;
+  private towersRead: Promise<void> | null = null;
+  private towersAt = -1;
+  private towersSeen = -1;
+  private towersMoved = 0.5;
+
+  /** This world's land taken for its shade behind its loading screen, over the far ground's own heights, edits and all; laid out once its landmarks are read. */
+  private standLandShadow(field: HorizonField): void {
+    const land = field.latticeHeights;
+    if (!GPU.webgpu || !land) return;
+    const ls = (this.landShadow ??= new LandShadow(GPU.rt!.land()));
+    this.landFrame ??= new LandFrame(this.day.lightDir, AIR.frame.sun2Dir);
+    this.towersOf = null;
+    field.onHeights = (x0, z0, x1, z1) => ls.landMoved(x0, z0, x1, z1);
+    // The cells go with the shadow maps' own size: where those are drawn small the land's are twice as wide.
+    // Its program is waited for with the landmarks (`readTowers`), so the rest of this screen's work goes on beside it.
+    this.landBuilt = ls.stand(land, secondOf(this.planet.id) ? 2 : 1, this.shadowMapSize < SHADOW_MAP_SIZE ? FINE_CELLS_LOW : FINE_CELLS).catch((err) => console.warn('land shadow: its program was not built, the land shades nothing', err));
+  }
+
+  /** The landmarks read again where the streamer's have moved since, and behind a screen the whole answer worked for the light as it stands. */
+  private async readTowers(): Promise<void> {
+    const ls = this.landShadow;
+    const s = this.layoutStream;
+    if (!ls?.standing || !s) return;
+    if (this.towersOf !== s || this.towersAt !== s.memberEpoch) {
+      this.towersOf = s;
+      this.towersAt = s.memberEpoch;
+      this.towersRead = ls.landmarks(s.standingModels());
+    }
+    await this.towersRead;
+    await this.landBuilt;
+    if (this.landFrame && this.behindScreen && this.layoutStream === s) ls.whole(this.landFrame);
+  }
+
+  /** A frame of the land's shade: how dark a shadow is drawn now, where the near maps end, and the second sun, into the kept record. */
+  private stepLandShadow(now: number): void {
+    const ls = this.landShadow;
+    const f = this.landFrame;
+    const csm = this.csm;
+    if (ls === null || f === null || csm === null || this.camera === null || !ls.standing) return;
+    f.eye = this.camera.position;
+    f.now = now;
+    f.strength = this.renderer !== null && this.renderer.shadowMap.enabled ? this.shadowStrength : 0;
+    f.nearReach = csm.maxFar;
+    f.behindScreen = this.behindScreen;
+    const a = AIR.frame;
+    f.secondUp = a.on && a.sun2 && a.sun2Dir.y > 0;
+    ls.frame(f);
+    // Something big put down or taken up in play (the world editor's hand), or a world whose things came in only after its screen had
+    // stopped waiting for them: read once it has lain still.
+    const s = this.layoutStream;
+    if (s !== null && (this.towersOf !== s || s.memberEpoch !== this.towersAt)) {
+      if (s.memberEpoch !== this.towersSeen) {
+        this.towersSeen = s.memberEpoch;
+        this.towersMoved = now;
+      } else if (now - this.towersMoved > TOWERS_REST && !this.behindScreen) void this.readTowers();
+    }
+  }
+
   /** Call once per frame after the camera has moved. */
   updateShadows(now: number): void {
     perf.begin(SEC.shadowFit);
@@ -10421,6 +10502,7 @@ export class World {
     // since pass 1's third wave): the sun of three's `CSMShadowNode` copies their fit, colour and shadow look, once they
     // have moved this frame.
     if (csm && this.gpuSun && this.camera) this.gpuSun.sync(csm, this.camera, this.renderer?.shadowMap.enabled === true);
+    this.stepLandShadow(now);
     perf.end(SEC.shadowFit);
     perf.begin(SEC.scan);
     this.scanMaterials(now);
@@ -11878,6 +11960,7 @@ export class World {
     this.farRadius = Math.round(far);
     this.lastCx = Number.NaN;
     this.lastTx = Number.NaN;
+    this.ringsNearMaps(false);
   }
 
   /**
@@ -14011,6 +14094,7 @@ export class World {
     this.applyHorizonGround();
     const mb = field.megabytes();
     console.info(`horizon: the far ground's bake for ${packId} (${field.header!.fine.step} m, ${mb.card.toFixed(1)} MB on the card), decoded in ${field.decodeWallMs.toFixed(0)} ms in its worker`);
+    this.standLandShadow(field);
     // What only the generator lays exactly made again (§2.3): the paint, a dropped building's ground, Life Day's layer in
     // season, waited for behind the screen within `regenWaitMs`; what comes later lands in play, a rectangle at a time.
     const asks = await this.horizonRegenAsks(field, packId);
@@ -14137,6 +14221,7 @@ export class World {
     this.applyHorizonGround();
     const mb = field.megabytes();
     console.info(`horizon: this world's rings made in the browser (${field.header!.source.inputs}, ${field.header!.fine.step} m, ${mb.card.toFixed(1)} MB on the card) in ${field.decodeWallMs.toFixed(0)} ms in their worker`);
+    this.standLandShadow(field);
     const asks = await this.horizonRegenAsks(field, packId);
     if (this.horizonField !== field || !asks.length) return;
     const done = field.regenerate(asks, this.madePoleGen, this.madeStores);
@@ -14249,6 +14334,8 @@ export class World {
     const s = this.horizonSession;
     // The far tree cards' field goes with the bake it stands on (the fifth wave).
     this.dropCardField();
+    // The land's own shade is laid over its heights.
+    this.landShadow?.drop();
     this.horizonField?.dispose(s);
     this.horizonField = null;
     // And a bake begun early that nothing took (cut 2): its worker and what it holds.
@@ -14392,6 +14479,7 @@ export class World {
     const ready = this.horizonDrawn;
     const rings = ready && (HORIZON_TUNE.ground === 'rings' || HORIZON_TUNE.drawn === 'rings');
     if (s) s.patch.visible = s.skirt.visible = rings;
+    this.ringsNearMaps(this.behindScreen);
     // `heightIfCached` past the blocks reads the bake while it is drawn (W2, §2.9), and nothing of it otherwise.
     if (this.terrain?.swg) this.terrain.swg.horizon = ready ? this.horizonField : null;
     // The rings' own far grids and cards stand only at 'rings'; the far tiles' own stand otherwise.
@@ -14414,6 +14502,32 @@ export class World {
       this.lastTx = Number.NaN;
       this.lastTz = Number.NaN;
     }
+  }
+
+  /**
+   * On WebGPU alone: whether the far rings look up the near shadow maps. They begin where the ground's chunks end, and the land's own
+   * long shadows lie on them whatever they look up, so with the maps' reach ending first the three maps would only be bound for
+   * nothing. Behind a screen (`atOnce`) the word is taken as it falls; in play (the two settings moved, the far ground's own switch) the
+   * rings' other program is built first and taken once it has landed, so no frame waits on it.
+   */
+  private ringsNearMaps(atOnce: boolean): void {
+    const s = this.horizonSession;
+    if (!GPU.webgpu || !s) return;
+    const want = this.viewRadius * CHUNK_SIZE < this.shadowDistance;
+    if (s.patch.receiveShadow === want) return;
+    const take = (): void => {
+      if (want === this.viewRadius * CHUNK_SIZE < this.shadowDistance) s.patch.receiveShadow = s.skirt.receiveShadow = want;
+    };
+    if (atOnce || !s.patch.visible) return take();
+    const twins = [s.patch, s.skirt].map((m) => {
+      const t = new THREE.Mesh(m.geometry, m.material);
+      t.frustumCulled = false;
+      t.receiveShadow = want;
+      return t;
+    });
+    const mark = GPU.rt!.compileMark();
+    this.gpuMadeNow(twins);
+    void GPU.rt!.compiledSince(mark).then(take);
   }
 
   /** The chunks standing, as the rings' hole reads them: made again from the chunks whenever the radius or the count moved. */

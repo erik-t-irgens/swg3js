@@ -73,6 +73,7 @@ import type { AirField } from './world/volumetrics/airField.ts';
 import { SHADOW_PASS_TUNE, tuneShadowPass } from './world/shadowCadence.ts';
 import { SHADOW_BATCH_HATCH } from './world/shadowBatches.ts';
 import { SHADOW_SPLIT_TUNE, nearReachNow, rideShadows, splitEnds, tuneShadowSplits } from './world/shadowSplits.ts';
+import { tuneLandShadow } from './world/landShadow/landRules.ts';
 import type { AbReport } from './core/perfMath.ts';
 import { FAR_TILE_TUNE } from './world/farTile.ts';
 import { FAR_PROBE, FAR_PROBE_STATS } from './world/mobiles/groundProbe.ts';
@@ -11303,17 +11304,20 @@ class App {
        * scheme } }` moves where each map ends and how soft each is (`src/world/shadowSplits.ts`: the near map at a reach of its
        * own, `nearReachRiding` while you ride a ship or a speeder (the answer's `nearNow` says which is in force), whatever the
        * shadow distance, so near shadows stay sharp at any range; `scheme: 'practical'` is three's old split, to compare),
-       * refitting the cascades on the next frame; the answer's `splits` says each map's reach in metres. None of it is saved.
+       * refitting the cascades on the next frame; the answer's `splits` says each map's reach in metres. `{ land: { on, soft,
+       * landmarks, least } }` moves the land's own long shadows (`src/world/landShadow/`): drawn or not, how soft, whether
+       * towers throw them and how high the least of those stands; the answer's `land` says what stands and what it is about.
+       * None of it is saved.
        */
-      shadowPass: (opts?: { tune?: Record<string, unknown>; splits?: Record<string, unknown>; redraw?: boolean; farDepth?: 'slice' | 'whole'; groundShadows?: 'on' | 'off'; compare?: 'hold' | 'batches' }) => {
-        const words = [...(opts?.tune ? tuneShadowPass(opts.tune) : []), ...(opts?.splits ? tuneShadowSplits(opts.splits) : [])];
+      shadowPass: (opts?: { tune?: Record<string, unknown>; splits?: Record<string, unknown>; land?: Record<string, unknown>; redraw?: boolean; farDepth?: 'slice' | 'whole'; groundShadows?: 'on' | 'off'; compare?: 'hold' | 'batches' }) => {
+        const words = [...(opts?.tune ? tuneShadowPass(opts.tune) : []), ...(opts?.splits ? tuneShadowSplits(opts.splits) : []), ...(opts?.land ? tuneLandShadow(opts.land) : [])];
         if (opts?.tune) this.world.shadowHold.dirtyAll();
         if (opts?.redraw) this.world.shadowHold.dirtyAll();
         if (opts?.farDepth || opts?.groundShadows) this.world.setShadowSwitches({ farDepth: opts.farDepth, groundShadows: opts.groundShadows });
         const compared = opts?.compare ? this.shadowCompare(opts.compare) : null;
         const reach = this.settings.shadowDistance;
         const splits = { ...SHADOW_SPLIT_TUNE, soft: [...SHADOW_SPLIT_TUNE.soft], nearNow: nearReachNow(), endsMetres: splitEnds(3, this.cam.camera.near, reach).map((m) => Math.round(m * 10) / 10), distance: reach };
-        return { ...(words.length ? { words } : {}), ...(compared ? { compared } : {}), splits, ...this.shadowPassReport() };
+        return { ...(words.length ? { words } : {}), ...(compared ? { compared } : {}), splits, land: this.world.landShadow?.report() ?? null, ...this.shadowPassReport() };
       },
       /** The volumetrics pass's moving air (`src/world/volumetrics/`): see the README's Debugging rows. */
       air: (opts?: AirDebugOptions) => (opts?.budget ? this.airBudget(opts.budget === true ? {} : opts.budget) : this.airDebug(opts ?? {})),
@@ -20195,7 +20199,8 @@ class App {
     await personWarm;
     // The landmarks' models and programs (wave 5b), bounded by `LANDMARK_TUNE.waitMs`: what is still loading after it is
     // shown once built through the queue. Nothing to wait for with none collected.
-    if (this.world.landmarks?.busy) {
+    // The land's own shade is read with them and waited for here too.
+    if (this.world.landmarks?.busy || this.world.landShadow?.waiting) {
       this.loadingScreen.setWhat('the landmarks');
       await Promise.race([landmarksBuilt, new Promise((r) => setTimeout(r, Math.max(0, Math.min(LANDMARK_TUNE.waitMs, timeoutMs - (performance.now() - t0)))))]);
     }

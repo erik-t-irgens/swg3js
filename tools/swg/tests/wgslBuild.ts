@@ -23,7 +23,7 @@ function builderHost(): Any {
 /** The renderer the text is built by, for what is made with it or put on it (the game's sun, its looks on three's node copies). */
 export const textRenderer = builderHost;
 
-/** What a mesh is drawn under: its scene, its camera, three's node of the lights that reach it, and its material when that is not the mesh's own (three's node copy of a classic one). */
+/** What a mesh is drawn under: its scene, its camera, three's node of the lights that reach it, and the node material its own classic one is built as (three's node copy of it, or the game's stand-in). */
 export interface DrawnUnder {
   scene?: THREE.Scene;
   camera?: THREE.Camera;
@@ -31,17 +31,28 @@ export interface DrawnUnder {
   material?: Any;
 }
 
-/** The fragment stage of the program built over `mesh` (with nothing said, a chain graph's: no lights, no fog) as its slots stand now. */
+/**
+ * The fragment stage of the program built over `mesh` (with nothing said, a chain graph's: no lights, no fog) as its slots stand now.
+ * As in the game, the builder names the mesh's own material whatever node material it is built as: a graph that asks the builder for
+ * something of its node material finds nothing here either.
+ */
 export function fragmentOf(mesh: THREE.Mesh, under: DrawnUnder = {}): string {
   const r = builderHost();
-  const material = under.material ?? (mesh.material as Any);
   const b = r.backend.createNodeBuilder(mesh, r);
   b.scene = under.scene ?? new THREE.Scene();
   b.camera = under.camera ?? new THREE.PerspectiveCamera();
-  b.material = b.context.material = material;
+  b.material = b.context.material = mesh.material;
   b.geometry = mesh.geometry;
   if (under.lights) b.lightsNode = under.lights;
-  b.build();
+  const lib = r.library;
+  const own = Object.getOwnPropertyDescriptor(lib, 'fromMaterial');
+  if (under.material) lib.fromMaterial = () => under.material;
+  try {
+    b.build();
+  } finally {
+    if (own) Object.defineProperty(lib, 'fromMaterial', own);
+    else if (under.material) delete lib.fromMaterial;
+  }
   return b.fragmentShader as string;
 }
 
