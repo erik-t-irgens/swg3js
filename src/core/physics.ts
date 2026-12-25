@@ -630,6 +630,14 @@ export class Physics {
   steps = 0;
 
   /**
+   * Whether anything whose edge is within `r` metres of a point over the ground is still to be made solid, or is so new that no
+   * question sees it yet: said by the streamer that stands this world's things (`LayoutStreamer.solidsWait`), null with none. A
+   * question that finds nothing there has no answer yet, so whoever is about to put something down, or to make a ship solid where
+   * it is, asks this first and takes a yes for "not yet". What asks every frame need not: a moment later it asks again.
+   */
+  solidsWait: ((x: number, z: number, r: number) => boolean) | null = null;
+
+  /**
    * How many fixed steps the next `step(dt)` will take, 0 to 4, worked out from the accumulator exactly as `step`
    * will spend it, and changing nothing: what a race-driven hull plans its height over (`raceDrive.ts`), since the
    * bodies move only on these whole sixtieths of a second and a frame at 144 fps moves none on most frames.

@@ -40,7 +40,7 @@ async function place(ground: Ground, water = -1000, solidReach = 170): Promise<P
   for (let i = 0; i <= n; i++) for (let j = 0; j <= n; j++) heights[i * (n + 1) + j] = ground(-size / 2 + (i * size) / n, -size / 2 + (j * size) / n);
   physics.createHeightfield(-size / 2, -size / 2, size, n, heights);
   physics.world.step();
-  return { physics, world: physics.world, vehicles: [], terrain: { heightAt: ground, waterHeightAt: () => water }, solidReach };
+  return { physics, world: physics.world, vehicles: [], terrain: { heightAt: ground, waterHeightAt: () => water }, solidReach, waits: null };
 }
 const boxOf = (w: number, h: number, l: number): SpotAsk['bounds'] => ({ min: [-w / 2, 0, -l / 2], max: [w / 2, h, l / 2] });
 /** The YT-1300's size, and a speeder bike's. */
@@ -329,7 +329,7 @@ const closest = (spots: ClearSpot[]): number => {
 }
 
 // ---------------------------------------------------------------- out in space, called up from a ship
-type Around = { world: RAPIER.World; vehicles: { pos: { x: number; y: number; z: number }; radius: number }[] };
+type Around = { world: RAPIER.World; vehicles: { pos: { x: number; y: number; z: number }; radius: number }[]; waits: SpotWorld['waits'] };
 /** What a box of these bounds, its nought at `s`, meets. */
 const boxMeets = (world: RAPIER.World, s: { x: number; y: number; z: number }, b: SpotAsk['bounds'], heading: number): boolean => {
   const turn = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), heading);
@@ -341,7 +341,7 @@ const boxMeets = (world: RAPIER.World, s: { x: number; y: number; z: number }, b
   /** Four of one hull called up by somebody who sits in a ship of `mine` and does not move. */
   const fleet = async (search: Air, b: SpotAsk['bounds'], mine: number): Promise<{ met: number; clear: boolean; far: number }> => {
     const physics = await Physics.create();
-    const at: Around = { world: physics.world, vehicles: [] };
+    const at: Around = { world: physics.world, vehicles: [], waits: null };
     const from = { x: 500, y: 40, z: -900 };
     const heading = 0.6;
     const add = (x: number, y: number, z: number, size: SpotAsk['bounds']): void => {
@@ -380,7 +380,7 @@ const boxMeets = (world: RAPIER.World, s: { x: number; y: number; z: number }, b
     });
     const shell = standShell(physics, { points: Float32Array.from(corners.flat()), tris: Uint32Array.from(tris) }, { x: 0, y: 0, z: 0 }, new THREE.Quaternion());
     physics.world.step();
-    const s = search({ world: physics.world, vehicles: [] }, YT, { x: 0, y: 0, z: -198 }, 0);
+    const s = search({ world: physics.world, vehicles: [], waits: null }, YT, { x: 0, y: 0, z: -198 }, 0);
     forgetShell(physics, shell);
     return Math.max(Math.abs(s.x), Math.abs(s.y), Math.abs(s.z)) < 200;
   };
@@ -389,14 +389,14 @@ const boxMeets = (world: RAPIER.World, s: { x: number; y: number; z: number }, b
   const physics = await Physics.create();
   for (let i = -6; i <= 6; i++) for (let j = -6; j <= 6; j++) for (let k = -6; k <= 6; k++) physics.world.createCollider(RAPIER.ColliderDesc.ball(8).setTranslation(i * 18, j * 18, k * 18));
   physics.world.step();
-  const nowhere = clearAir({ world: physics.world, vehicles: [] }, YT, { x: 0, y: 0, z: 0 }, 0);
+  const nowhere = clearAir({ world: physics.world, vehicles: [], waits: null }, YT, { x: 0, y: 0, z: 0 }, 0);
   ok(!nowhere.clear && nowhere.z > 20 && noClearAir('YT-1300').includes('YT-1300'), `with nowhere clear it stands ahead, and that is said: "${noClearAir('YT-1300')}"`);
 }
 
 // ---------------------------------------------------------------- on a room's floor
 {
   const physics = await Physics.create();
-  const at: Around = { world: physics.world, vehicles: [] };
+  const at: Around = { world: physics.world, vehicles: [], waits: null };
   const part = (hx: number, hy: number, hz: number, x: number, y: number, z: number, g = STILL.room): void => void physics.world.createCollider(RAPIER.ColliderDesc.cuboid(hx, hy, hz).setTranslation(x, y, z).setCollisionGroups(g));
   // A hangar 80 m by 60, its floor at 10; a wall across a corner of it; crates; and the building's own outer wall, poking through the room.
   part(40, 0.5, 30, 0, 9.5, 0);
@@ -416,12 +416,34 @@ const boxMeets = (world: RAPIER.World, s: { x: number; y: number; z: number }, b
   ok(stands(0, 0), '(one on the floor above is in nobody\'s way)');
 }
 
+// ---------------------------------------------------------------- where something is still to be made solid
+{
+  type Looks = Pick<typeof import('../../../src/world/clearGround.ts'), 'clearSpot' | 'clearAir' | 'clearInRoom'>;
+  // A house 24 m across that is wanted and not made yet, 24 m ahead: to the physics everywhere is open (`LayoutStreamer.solidsWait` is
+  // the game's own answer, run in placedColliders.test.ts).
+  const waits: SpotWorld['waits'] = (x, z, r) => Math.hypot(x, z - 24) - 12 <= r;
+  const field = await place(() => 0);
+  const air = { world: field.world, vehicles: [], waits };
+  const FIGHTER = boxOf(11, 4, 13);
+  /** How far a place is from the house, from the hull's own edge. */
+  const clear = (s: { x: number; z: number }, b = YT): number => Math.hypot(s.x, s.z - 24) - 12 - halfOf(b);
+  const looks = (by: Looks): number[] => [
+    clear(by.clearSpot({ ...field, waits }, { bounds: YT, x: 0, z: 0, heading: 0, ship: true })),
+    clear(by.clearAir(air, YT, { x: 0, y: 300, z: 0 }, 0)),
+    by.clearInRoom(air, FIGHTER, 0, { x: 0, y: 40, z: 0 }, { x: 0, y: 40, z: 15 }) ? -1 : 1,
+  ];
+  const now = looks({ clearSpot, clearAir, clearInRoom });
+  ok(now.every((m) => m > 0) && clearInRoom(air, FIGHTER, 0, { x: 0, y: 40, z: 0 }, { x: 0, y: 40, z: -15 }), `nothing is stood where a house is still to be made solid: on the ground a ship stands ${now[0].toFixed(1)} m clear of it and in the air ${now[1].toFixed(1)}, and in a room such a place is not clear`);
+  for (const [i, line] of ['    if (at.waits?.(x, z, half)) return null;\n', ' && !at.waits?.(middle.x, middle.z, half)', '  if (at.waits?.(spot.x, spot.z, Math.max(w, l) / 2)) return false;\n'].entries())
+    ok(looks(await withFault<Looks>('src/world/clearGround.ts', line, ''))[i] < 0, `(and the check catches one of the three looks that does not ask: ${['on the ground', 'in the air', 'in a room'][i]})`);
+}
+
 // ---------------------------------------------------------------- how the world asks
 {
   const src = readFileSync(resolve(ROOT, 'src/world/world.ts'), 'utf8').replace(/\r\n/g, '\n');
   ok(src.includes("return this.clearGround(b, at, heading, def.label, (kind ?? def.kind) === 'ship', def.source === 'creature');"), 'the garage stands a vehicle through it, saying what is a ship and what swims');
-  ok(src.includes('terrain: this.terrain, solidReach: COLLIDER_RANGE }') && src.includes('if (!spot.clear) this.onNote?.(noClearGround(label));'), "the world hands it its own reach of solid shapes, and says in the message line where nowhere was clear");
-  ok(src.includes('const spot = airborne ? at : clearAir({ world: this.physics.world, vehicles: this.vehicles }, b, at, heading);') && src.includes("this.onNote?.(noClearAir(def.label));"), 'one called up in space asks for room there, and an arrival or a course is left where it was put');
+  ok(src.includes('terrain: this.terrain, solidReach: COLLIDER_RANGE, waits: this.physics.solidsWait }') && src.includes('const here = { world: this.physics.world, vehicles: this.vehicles, waits: this.physics.solidsWait };') && src.includes('if (!spot.clear) this.onNote?.(noClearGround(label));'), "the world hands it its own reach of solid shapes and what of them is still to be made, and says in the message line where nowhere was clear");
+  ok(src.includes('const spot = airborne ? at : clearAir({ world: this.physics.world, vehicles: this.vehicles, waits: this.physics.solidsWait }, b, at, heading);') && src.includes("this.onNote?.(noClearAir(def.label));"), 'one called up in space asks for room there, and an arrival or a course is left where it was put');
   ok(src.includes('if (clearInRoom(here, b, heading, at, tmpV)) return [tmpV.x, tmpV.y, tmpV.z];'), "one called up in a building's room asks for room on its floor");
   const main = readFileSync(resolve(ROOT, 'src/main.ts'), 'utf8').replace(/\r\n/g, '\n');
   const arrive = main.slice(main.indexOf('  private async arriveInShip('), main.indexOf('  private shipIn('));
