@@ -110,6 +110,14 @@ export const PATCH_TABLE: readonly PatchEntry[] = [
       { cls: 'Renderer', method: 'renderObject', file: 'three.webgpu.js' },
       { cls: 'Renderer', method: '_renderObjectDirect', file: 'three.webgpu.js' },
       { cls: 'Pipelines', method: 'getForRender', file: 'three.webgpu.js' },
+      // A render object handed back where nothing of it is out of date (its item is stepped over), the render context kept for
+      // each depth of nested renders (a cascade is listed one deep, as it is drawn), and the environment's key worked out once a
+      // render id (the warm-up's builds between two pauses share one).
+      { cls: 'RenderObjects', method: 'get', file: 'three.webgpu.js' },
+      { cls: 'RenderContexts', method: 'get', file: 'three.webgpu.js' },
+      { cls: 'Renderer', method: '_beginPreCompile', file: 'three.webgpu.js' },
+      { cls: 'NodeManager', method: 'getCacheKey', file: 'three.webgpu.js' },
+      { cls: 'NodeManager', method: 'updateGroup', file: 'three.webgpu.js' },
       // The clouds' consolidation, C1.1: what the warm-up built is counted and a failure read where three leaves it (`bindingCensus.ts`):
       // a refused render or compute pipeline's `error` set by its maker, its draws and dispatches stepped over, each stage's text and name.
       { cls: 'WebGPUPipelineUtils', method: 'createRenderPipeline', file: 'three.webgpu.js' },
@@ -229,7 +237,7 @@ export const PATCH_TABLE: readonly PatchEntry[] = [
 export const PATCH_NEEDS: Readonly<Record<PatchEntry['name'], readonly string[]>> = {
   shadow: ['_getShadowNodes', '_nodes._createNodeBuilderState', '_nodes.updateForRender'],
   still: ['_nodes._createNodeBuilderState'],
-  warm: ['_createObjectPipeline', '_objects.get', '_geometries.updateForRender', '_nodes.updateForRender', '_bindings.updateForRender', '_pipelines.getForRender', 'backend.createRenderPipeline'],
+  warm: ['_createObjectPipeline', '_callDepth', '_objects.get', '_geometries.updateForRender', '_nodes.updateForRender', '_bindings.updateForRender', '_pipelines.get', '_pipelines.getForRender', 'backend.createRenderPipeline'],
   stencil: ['backend.beginBundle', 'backend.finishBundle', 'backend.addBundle', 'backend.finishRender', 'backend.get', '_renderTransparents'],
   replay: ['_renderBundle', '_bundleNeedsUpdate', '_bundles.get', 'backend.get', '_nodes.needsRefresh', 'getRenderTarget', 'getOutputRenderTarget', 'getCanvasTarget', 'getMRT'],
   bones: ['_nodes.getForRenderCacheKey', '_nodes._createNodeBuilderState', '_nodes.needsRefresh', 'library.fromMaterial', 'backend.get', 'backend.device.queue.writeBuffer'],
@@ -238,7 +246,7 @@ export const PATCH_NEEDS: Readonly<Record<PatchEntry['name'], readonly string[]>
 
 /**
  * Whether a patch may be applied to this renderer: three's revision is the one it was written against and every private
- * method it reaches is there. Answers null when it may, or why not in words.
+ * method and count it reaches is there. Answers null when it may, or why not in words.
  */
 export function patchApplies(name: PatchEntry['name'], revision: string, renderer: Record<string, unknown>): string | null {
   const own = PATCH_REVISIONS[name];
@@ -246,7 +254,7 @@ export function patchApplies(name: PatchEntry['name'], revision: string, rendere
   for (const path of PATCH_NEEDS[name]) {
     let o: unknown = renderer;
     for (const k of path.split('.')) o = o === null || o === undefined ? undefined : (o as Record<string, unknown>)[k];
-    if (typeof o !== 'function') return `three has no ${path}`;
+    if (typeof o !== 'function' && typeof o !== 'number') return `three has no ${path}`;
   }
   return null;
 }

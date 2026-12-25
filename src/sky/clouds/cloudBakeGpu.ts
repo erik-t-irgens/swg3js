@@ -143,7 +143,7 @@ export class CloudBake {
   /**
    * Debugging's (the proofs' read-back): the grids held as they stand, no row baked again, the march still reading them; and the whole
    * of both grids baked at once (`wholeNow`), so a read-back holds densities and the depths and light worked from those very densities.
-   * The quick first sweep behind the loading screen is the same whole bake (`frame`, `BAKE_QUICK`).
+   * The quick first sweep is the same whole bake (`frame`, `BAKE_QUICK`).
    */
   held = false;
   wholeNow(renderer: Any): void {
@@ -183,7 +183,7 @@ export class CloudBake {
     }
     bakeFrame();
     BAKE_STATS.frames++;
-    // Row 24a's close: the quick first sweep behind the loading screen (`BAKE_QUICK`), both grids whole this frame (no line besides).
+    // The quick first sweep (`BAKE_QUICK`): both grids whole this frame, no line besides.
     if (BAKE_OUT[7] > 0.5) {
       this.wholeNow(renderer);
       BAKE_STATS.quick++;

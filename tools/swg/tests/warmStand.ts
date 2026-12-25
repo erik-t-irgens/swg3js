@@ -35,6 +35,9 @@ export interface Built {
   scene: THREE.Object3D;
   /** The turn it was built in, by its number. */
   turn: number;
+  /** The target it was listed under, and how many renders deep (three keeps a render context for each depth). */
+  target: unknown;
+  depth: number;
 }
 
 /** The stand-in page and renderer. One a suite: it takes the globals `performance.now` and `MessageChannel` over. */
@@ -95,10 +98,17 @@ export function standIn(costs: Partial<StandCosts> = {}): Stand {
     walkVisible.call(this, cb);
   };
 
-  const ctxs = new Map<unknown, Any>();
-  const ctxOf = (target: unknown): Any => ctxs.get(target) ?? ctxs.set(target, { id: ctxs.size + 1, textures: null, depthTexture: null }).get(target);
+  // One a target and depth of nested renders, as three keeps them.
+  const ctxs = new Map<string, Any>();
+  const ctxOf = (target: unknown, depth: number): Any => {
+    const key = `${idOf(target as object | null)}:${depth}`;
+    return ctxs.get(key) ?? ctxs.set(key, { id: ctxs.size + 1, target, depth, textures: null, depthTexture: null }).get(key);
+  };
   const objects = new Map<string, Any>();
-  const pipelines = new Set<string>();
+  const pipelines = new Map<string, object>();
+  /** What three keeps of each render object: its pipeline, once it has been asked for. */
+  const kept = new WeakMap<object, { pipeline?: object }>();
+  const keptOf = (ro: object): { pipeline?: object } => kept.get(ro) ?? kept.set(ro, {}).get(ro)!;
   const ids = new WeakMap<object, number>();
   let made = 0;
   const idOf = (o: object | null): number => (o === null ? 0 : (ids.get(o) ?? ids.set(o, ++made).get(o)!));
@@ -108,6 +118,7 @@ export function standIn(costs: Partial<StandCosts> = {}): Stand {
     _currentSourceMaterial: null,
     depth: true,
     stencil: true,
+    _callDepth: -1,
     shadowMap: { enabled: false },
     getRenderTarget: () => renderer._renderTarget,
     setRenderTarget: (t: unknown) => {
@@ -119,24 +130,30 @@ export function standIn(costs: Partial<StandCosts> = {}): Stand {
     _objects: {
       get: (object: THREE.Object3D, material: THREE.Material, scene: THREE.Object3D, _camera: unknown, _lights: unknown, context: Any) => {
         const key = `${idOf(object)}:${idOf(material)}:${idOf(scene)}:${context?.id}`;
-        return objects.get(key) ?? objects.set(key, { object, material, scene, context, getNodeBuilderState() {}, getCacheKey: () => 1, drawRange: null, group: null }).get(key);
+        return objects.get(key) ?? objects.set(key, { object, material, scene, context, initialCacheKey: 1, getNodeBuilderState() {}, getCacheKey: () => 1, drawRange: null, group: null }).get(key);
       },
     },
     _geometries: { updateForRender() {} },
     _nodes: { updateForRender() {} },
-    _bindings: { updateForRender() {} },
-    _pipelines: {
-      getForRender: (ro: Any, promises: Promise<unknown>[]) => {
+    // A render object's own buffers and bindings, the last thing made before its pipeline is asked for: a build is counted and paid for here.
+    _bindings: {
+      updateForRender: (ro: Any) => {
         stand.onBuild?.(ro.object);
         clock += stand.costs.build;
-        const b: Built = { object: ro.object, material: ro.material, scene: ro.scene, turn: stand.turns.length };
-        stand.built.push(b);
+        stand.built.push({ object: ro.object, material: ro.material, scene: ro.scene, turn: stand.turns.length, target: ro.context.target, depth: ro.context.depth });
         now.built.push(ro.object);
-        // One pipeline a material, scene and context, as three keeps them: asked for once, found after.
+      },
+    },
+    _pipelines: {
+      get: keptOf,
+      getForRender: (ro: Any, promises: Promise<unknown>[]) => {
+        // One pipeline a material, scene and context, as three keeps them: asked for once, found after, landed or not.
         const key = `${idOf(ro.material)}:${idOf(ro.scene)}:${ro.context?.id}`;
-        if (pipelines.has(key)) return;
-        pipelines.add(key);
-        promises.push(new Promise<void>((res) => landing.push({ at: clock + stand.costs.land, res })));
+        if (!pipelines.has(key)) {
+          pipelines.set(key, {});
+          promises.push(new Promise<void>((res) => landing.push({ at: clock + stand.costs.land, res })));
+        }
+        return (keptOf(ro).pipeline = pipelines.get(key));
       },
     },
     backend: { createRenderPipeline: () => undefined },
@@ -147,7 +164,8 @@ export function standIn(costs: Partial<StandCosts> = {}): Stand {
     costs: { sceneWalk: 0.05, build: 0.1, message: 0.01, land: 5, frame: 0, every: 0, ...costs },
     renderer,
     native: (root, camera, scene) => {
-      renderer._currentRenderContext = ctxOf(renderer._renderTarget);
+      // One render deeper than whatever it is called from, as three's own compile and its renders are.
+      renderer._currentRenderContext = ctxOf(renderer._renderTarget, renderer._callDepth + 1);
       const listed: Any[] = [];
       // Three's own walk: what is shown and in a layer the camera sees.
       const walk = (o: Any): void => {
@@ -162,7 +180,7 @@ export function standIn(costs: Partial<StandCosts> = {}): Stand {
           if (o.isLight && o.layers.test(camera.layers)) stand.lights.push(o);
         });
       }
-      for (const o of listed) renderer._createObjectPipeline.call(renderer, o, o.material, scene ?? root, camera, { id: 1 }, null, null, undefined);
+      for (const o of listed) renderer._createObjectPipeline.call(renderer, o, (scene as Any)?.overrideMaterial ?? o.material, scene ?? root, camera, { id: 1 }, null, null, undefined);
       return Promise.resolve();
     },
     now: () => clock,

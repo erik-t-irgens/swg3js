@@ -3,9 +3,9 @@
 // allocates nothing (a number handed across a call is a number made, so everything goes through the kept records).
 //
 //   - **adapting** (WebGPU, our sky, a world whose air draws, a chain drawing its eye pass, the Eye adaptation row on): the
-//     card measures and eases (`eyeGpu.ts`); the main thread writes only the frame's time and whether a loading screen stands;
-//   - **following the sun** (the row off, no chain: Effects off, or a chain not drawing its eye pass: an Effects switch being
-//     prepared, the computes not landed): the exposure the sun's height and the moon's give (`offStops`: the light on a level
+//     card measures and eases (`eyeGpu.ts`); the main thread writes only the frame's time and whether the answer is taken at once;
+//   - **following the sun** (the row off, no chain: Effects off, or a chain not drawing its eye pass: the computes not
+//     landed): the exposure the sun's height and the moon's give (`offStops`: the light on a level
 //     surface the air's twin works out, taken as a scene's brightness by `OFF_MEAN`, through the eye's own curve), written
 //     into the card's buffer by the main thread when it moves, so every reader of the buffer reads the same answer;
 //   - **today's** (WebGL, SWG's sky, a world with no air): an exposure of 1 and no glow compensation, the picture of
@@ -26,16 +26,15 @@ export const EYE_IN = {
   /** An effects chain draws this frame (its output multiplies by the eye's buffer). */
   chain: false,
   /**
-   * The wave's fixer: that chain draws its eye pass this frame (the pass wanted by the chain's own rule and the eye's computes
-   * landed). False while an Effects switch is prepared, when the chain draws on with its setting already off: the main thread
-   * then answers into the buffer, so the exposure never stands frozen.
+   * That chain draws its eye pass this frame (the pass wanted by the chain's own rule and the eye's computes landed). False
+   * wherever it does not: the main thread then answers into the buffer, so the exposure never stands frozen.
    */
   eye: false,
   /** The Eye adaptation row (1 on, 0 the sun's height). */
   adapt: 1,
   /** The player's Exposure, stops (-2 to 2). */
   stops: 0.5,
-  /** A loading screen stands (the eye is taken at once). */
+  /** A loading screen stands, or the picture has just changed over to a new chain (the eye is taken at once). */
   loading: true,
   /** The light on a level surface this frame, scene units (the air's twin: each body's light times its height, and the sky's). */
   level: 1.5,

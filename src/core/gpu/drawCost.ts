@@ -7,12 +7,7 @@
 //                 refreshes in full on every draw), once the bundle's last full replay found none in need and nothing it
 //                 depends on has moved since;
 //   shadowCull    `shadowCull.ts`: in a shadow pass a thing that casts no shadow is culled before its frustum test, where
-//                 three tested it, listed it, sorted it and stepped over it at its draw;
-//   sweepPace     not a draw but the Effects switch's sweep in play (`World.sweepBatches`, `sweepYieldPaced`): a batch there
-//                 only lists its objects for the warm-up, which builds them on its own clock, so the sweep waits a frame
-//                 once its listing has spent the warm-up's in-play slice (`WARM_TUNE.sliceInPlayMs`), where step 6 waited
-//                 a frame after every batch of eight (at Mos Eisley's street 13.5 s, some 960 frames, for 0.8 s of work).
-//                 Nothing drawn changes: the old picture is drawn meanwhile and the change-over is the same.
+//                 three tested it, listed it, sorted it and stepped over it at its draw.
 //
 // Tried and taken back out, because it measured as nothing: telling every plain caster's shadow program (no picture, no
 // node but three's constant colour) that it carries no node, so three refreshes it by comparison rather than in full in
@@ -24,12 +19,12 @@
 // `__debug.gpu({ draw: { <name>: false } })`; each is also a switch of the frame report's A/B (`__debug.perf({ ab: { key:
 // 'gpu.<name>' } })`), its old draw first.
 
-export type DrawSwitch = 'replay' | 'shadowCull' | 'sweepPace';
+export type DrawSwitch = 'replay' | 'shadowCull';
 
-export const DRAW_SWITCHES: readonly DrawSwitch[] = ['replay', 'shadowCull', 'sweepPace'];
+export const DRAW_SWITCHES: readonly DrawSwitch[] = ['replay', 'shadowCull'];
 
 /** The switches, each true unless left off at load or moved by the console. */
-export const DRAW_COST: Record<DrawSwitch, boolean> = { replay: true, shadowCull: true, sweepPace: true };
+export const DRAW_COST: Record<DrawSwitch, boolean> = { replay: true, shadowCull: true };
 
 /** What each did since load, for the console. */
 export const DRAW_STATS = {
@@ -46,8 +41,6 @@ export const DRAW_STATS = {
 export const DRAW_APPLIED: Record<DrawSwitch, { applied: boolean; why: string }> = {
   replay: { applied: false, why: 'not installed' },
   shadowCull: { applied: false, why: 'not installed' },
-  // The game's own sweep reads it through the runtime (`GpuRuntime.sweepPaceMs`): nothing of three's to apply to.
-  sweepPace: { applied: true, why: '' },
 };
 
 /** The switches as left at load (`localStorage['swg.gpu.draw.<name>']`, '0' off). */

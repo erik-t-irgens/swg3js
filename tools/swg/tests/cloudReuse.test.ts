@@ -484,7 +484,34 @@ ok(items.length === 13 && ['fx.gpu.clouds.motionSheet', 'fx.gpu.clouds.composite
   frame();
   ok(CLOUD_RU.ru.x === 1 && CLOUD_RU.ru.z === 1, 'turned back on, the fill-in starts again from nothing');
   ok(TAA_MOTION_IN.frame !== ctx.frame, 'with no edge smoothing drawing, the clouds lay no motion for it');
-  setCloudsOn(false);
+  // The pass of a new chain (Effects on again), the noises whole since the first: its warm-up's list is short of what it compiles, and it says
+  // itself when it can draw.
+  {
+    const held: { mesh: Any; done: () => void }[] = [];
+    const atOnce = r.compileAsync;
+    r.compileAsync = (mesh: Any) => new Promise<void>((done) => held.push({ mesh, done }));
+    const next = new GpuCloudPass(r, target);
+    const listed = new Set(next.materials().map((x) => x.object));
+    let ready = false;
+    const wait = next.readyToDraw().then(() => (ready = true));
+    const turn = (): Promise<unknown> => new Promise((res) => setTimeout(res, 5));
+    await turn();
+    const rest = held.filter((h) => !listed.has(h.mesh));
+    for (const h of held) if (listed.has(h.mesh)) h.done();
+    await turn();
+    ok(listed.size === 5 && rest.length >= 4 && !ready && !next.enabled(ctx), `with all its warm-up lists landed a new pass can not draw yet, and says so (${rest.length} compiles of it more, the calm twins' among them)`);
+    for (const h of rest) h.done();
+    await wait;
+    ctx.frame++;
+    ok(next.enabled(ctx), 'and once it says it is ready, it draws in the very next frame');
+    r.compileAsync = atOnce;
+    next.dispose();
+    setCloudsOn(false);
+    const off = new GpuCloudPass(r, target);
+    await off.readyToDraw();
+    ok(!off.built, 'with the clouds off nothing is made and nothing waited for');
+    off.dispose();
+  }
   pass.dispose();
   AIR.tables = keepTables;
   CLOUD_FEED.stack = null;

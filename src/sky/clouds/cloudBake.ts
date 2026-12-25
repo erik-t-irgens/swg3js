@@ -171,7 +171,7 @@ BAKE_STATE[0] = 2;
  * [5] the floor (world m, `bakeFloorFrame`'s), [6] the reach (m),
  * [7..9] the light's way (x, y, z), [10] the period (s), [11] the long shadows' cap (m), [12] the map's base spread (m, `t11.x`),
  * [13] the sky's openness's strength, [14] the grids' upward stretch (`bakeFloorFrame`'s: 1, or more where the stack's top stands
- * over the grids' 13 km; nought read as 1), [15] a whole bake allowed this frame (`BAKE_QUICK`'s: 1 behind an opaque loading screen),
+ * over the grids' 13 km; nought read as 1), [15] a whole bake allowed this frame (`BAKE_QUICK.screen`),
  * [16] the frame's real interval (s, uncapped; the clouds' consolidation's C1.4), [17] the bake on the wall clock (1: the share of rows
  * from [16], at most `BAKE_REAL_CAP` of the period a frame; else from [0], today's), [18] the share's multiplier while the grids are not
  * valid (C1.6(b)'s `bakeFirstSweeps`: nought or 1, today's), [19] the lowest drawn layer's slot in the stack (`bakeFloorFrame`'s), whose
@@ -185,12 +185,12 @@ export const BAKE_IN = new Float64Array(20);
  */
 export const BAKE_OUT = new Float64Array(8);
 /**
- * Row 24a's close, the quick first sweep: `screen` 1 while the loading screen stands opaque (`main.ts`' `drawFrame` writes it each
- * draw). A frame of the cadence that finds the grids not valid then bakes both whole at once (every density, then every depth, then
- * their light: a cell's march reads its neighbours' densities, all of them new, so one whole bake stands for the two sweeps) and they
- * are valid that frame, so the screen lifts on the clouds' own shadow and their light bake, never on the first two sweeps' 4 s of the
- * client's tile and the old light march. In play the two sweeps' cadence stands as before: a whole bake in one frame is tens of
- * milliseconds of card.
+ * The quick first sweep: `screen` 1 while the loading screen stands opaque, and in the first frames of a chain the Effects switch
+ * has just put in place (`main.ts`' `drawFrame` writes it each draw). A frame of the cadence that finds the grids not valid then
+ * bakes both whole at once (every density, then every depth, then their light: a cell's march reads its neighbours' densities, all
+ * of them new, so one whole bake stands for the two sweeps) and they are valid that frame, so the screen lifts, or the new picture
+ * comes, on the clouds' own shadow and their light bake, never on the first two sweeps' 4 s of the client's tile and the old light
+ * march. Everywhere else in play the two sweeps' cadence stands: a whole bake in one frame is tens of milliseconds of card.
  */
 export const BAKE_QUICK: { screen: number; settled: (() => boolean) | null; waitMs: number; waitFrames: number; waits: number } = {
   screen: 0,
@@ -333,7 +333,7 @@ export function bakeFrame(): void {
     S[3] = n * BAKE_SWEEPS_VALID;
     S[4] = 1;
   }
-  // The quick first sweep (`BAKE_QUICK`): not valid behind the loading screen, both grids baked whole this frame in place of its lines.
+  // The quick first sweep (`BAKE_QUICK`): not valid where a whole bake is allowed, both grids baked so this frame in place of its lines.
   O[7] = 0;
   if (S[4] < 0.5 && I[15] > 0.5) {
     S[3] = n * BAKE_SWEEPS_VALID;

@@ -3457,7 +3457,7 @@ export class GpuCloudPass implements FxPass {
     I[10] = T.bakePeriod;
     I[11] = I[4] * T.longReach;
     I[13] = T.openness;
-    // (Row 24a's close: behind the loading screen a frame that finds the grids not valid bakes them whole.)
+    // (Behind the loading screen, and in a new chain's first frames, a frame that finds the grids not valid bakes them whole.)
     I[15] = BAKE_QUICK.screen;
     // (The light with the high clouds' sheet in it, only while one stands.)
     c.sheet(SHEET_NOW.on);
@@ -3917,6 +3917,18 @@ export class GpuCloudPass implements FxPass {
     if (this.rn) await this.rn.bakeAll();
     // (C1.1: the noises' computes landed too: counted, and a failed one stands the clouds down.)
     censusNow(this.renderer);
+  }
+
+  /**
+   * All that a new pass draws its first frame with, made and landed: its programs, the baked light's and the calm twins among them, which its
+   * warm-up list (`materials`) cannot name yet, its computes and the noises. The Effects switch changes the picture over only after it: a chain
+   * shown sooner has no clouds and no shade under them, and its eye takes its first answer from a sky without any. Nothing where none are wanted.
+   */
+  async readyToDraw(): Promise<void> {
+    if (!CLOUD_DRAW.want) return;
+    this.build();
+    if (this.building) await this.building;
+    if ((this.noise && !this.noise.baked) || (this.rn && !this.rn.baked)) await this.bakeBehindScreen();
   }
 
   /**
