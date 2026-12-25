@@ -215,7 +215,11 @@ for (const set of sets) {
   ok(families.every((f) => pages.includes(f)) && pages.length === families.length, `every family of engines has a page of its own (${pages.join(', ')})`);
   ok(FAMILIES.every((f) => families.includes(f[1])), 'and every ship is of a family that has one');
   const first = group.dials.filter((d) => onPage(d, firstPage(group)));
-  ok(first.length === Object.keys(ENGINE_LOOK.families.rebel).length && first.every((d) => d.key.startsWith('families.rebel.')), 'a page holds its own family\'s sliders, one for every number the family has');
+  ok(first.length === Object.keys(ENGINE_LOOK.families.xwing).length && first.every((d) => d.key.startsWith('families.xwing.')), 'a page holds its own family\'s sliders, one for every number the family has');
+  ok(group.facets[0].choices.every((c) => /, after (the|its) |guess|from no picture/.test(c.note ?? '')), 'and says which picture its colour is from, or that it is from none');
+
+  const own = allDials(ENGINE_LOOK_DIALS).find((d) => d.key === 'surface');
+  ok(own?.label === 'Light on the engine itself' && ENGINE_LOOK_DIALS.groups[0].dials.includes(own), 'the light on the nozzle has a slider of its own, among the first');
 
   const by = (got: readonly number[], want: readonly number[]) => got.every((v, i) => Math.abs(v - want[i]) < 1e-9);
   const set = (key: string, v: number) => {
@@ -224,7 +228,8 @@ for (const set of sets) {
     d.set(v);
   };
   const colours = FAMILY_COLOURS.pod;
-  const was = [...colours.plume, ...colours.edge, ...colours.core];
+  const all = () => [...colours.plume, ...colours.edge, ...colours.core, ...colours.pushed];
+  const was = all();
   set('families.pod.hue', 120);
   set('families.pod.depth', 0.75);
   set('families.pod.rim', 0.5);
@@ -232,13 +237,26 @@ for (const set of sets) {
   set('families.pod.middleHue', 240);
   set('families.pod.middleDepth', 0);
   ok(by(colours.core, [1, 1, 1]), 'a middle with no depth is white whatever its colour');
+  set('families.pod.middle', 0.5);
+  ok(by(colours.pushed, colours.plume), 'the plume keeps the flame\'s colour on boost wherever that is moved, unless its family says otherwise');
+  set('families.pod.pushed', 120);
+  ok(by(colours.core, [0.5, 0.5, 0.5]) && by(colours.pushed, [0.25, 0.25, 1]) && by(colours.plume, [0.25, 1, 0.25]), "a middle's own light dims it alone, and a boost turns the plume so far round from the flame, as deep as it");
+  set('families.pod.paler', 0.25);
+  ok(by(colours.pushed, [0.5, 0.5, 1]) && by(colours.plume, [0.25, 1, 0.25]), 'and as much paler as its row says, with the flame left as it is');
+  set('families.pod.hue', 5);
+  set('families.pod.pushed', -10);
+  set('families.pod.paler', 0);
+  ok(by(colours.pushed, [1, 0.25, 0.25 + 0.75 / 12]), 'back past red it goes on into pink');
+  set('families.pod.hue', 0);
+  set('families.pod.pushed', -90);
+  ok(by(colours.pushed, [0.625, 0.25, 1]), 'as far as the slider goes');
   set('families.pod.hue', 0);
   const red = [...colours.plume];
   set('families.pod.hue', 360);
   ok(by(colours.plume, red) && by(red, [1, 0.25, 0.25]), 'the wheel meets itself: 360 is 0');
   resetDials(ENGINE_LOOK_DIALS);
-  ok(by([...colours.plume, ...colours.edge, ...colours.core], was), 'Reset all brings the colours back with the numbers');
-  ok(Object.values(FAMILY_COLOURS).every((c) => [c.core, c.edge, c.plume].every((rgb) => Math.max(...rgb) === 1 && Math.min(...rgb) >= 0)), 'and every colour has its strongest channel at one: how bright it is is the brightness\'s');
+  ok(by(all(), was), 'Reset all brings the colours back with the numbers');
+  ok(Object.entries(FAMILY_COLOURS).every(([f, c]) => [c.edge, c.plume, c.pushed, c.core].every((rgb, i) => Math.max(...rgb) === (i === 3 ? ENGINE_LOOK.families[f as keyof typeof FAMILY_COLOURS].middle : 1) && Math.min(...rgb) >= 0)), 'and every colour has its strongest channel at one, the middle\'s at its share: how bright it is is the brightness\'s');
 
   set('plume', 1.5);
   set('bright.core', 9);

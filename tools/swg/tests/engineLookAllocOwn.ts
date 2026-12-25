@@ -40,7 +40,7 @@ for (let i = 0; i < 30; i++) {
     nozzles.push({ object, a: 0.31, b: 0.29, band: k === 3, ends: 0.4, bow: 0.1, spike: k ? [0, 0, 0] : [0.12, 0.7, 0.9], booster: k > 3, seed: (k * 0.618) % 1, side: k < 3 ? 0 : 1 } as Nozzle);
   }
   scene.add(group);
-  const show = showOf(group, { nozzles, family: 'rebel', long: i === 0 ? 150.5 : 11.5 } as unknown as MachineNozzles)!;
+  const show = showOf(group, { nozzles, family: 'corvette', long: i === 0 ? 150.5 : 11.5 } as unknown as MachineNozzles)!;
   if (i < 24) ours.push({ engineShow: show });
   else others.push(show);
 }

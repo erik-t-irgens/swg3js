@@ -103,6 +103,11 @@ const machine = (skin: number[], points: NozzlePoint[], pieces: NozzlePiece[] = 
   ok(!!b && near(b.a, 0.15, 0.01) && b.by === 5, `a booster's piece is a booster's row, lit on boost alone (${say(b)})`);
   const apart: NozzlePiece = { tris: [...tris(new THREE.CircleGeometry(0.3, 24), 1.5, 0, -6, [0, Math.PI, 0]), ...tris(new THREE.CircleGeometry(0.3, 24), -1.5, 0, -6, [0, Math.PI, 0])], booster: false, by: 0 };
   ok(nozzleRows(machine(hull, [], [apart])).length === 2, 'one piece with two discs in it is two nozzles');
+  // A great ship's helpers: far smaller than its engines, they burn on boost alone; one that is merely smaller is an engine like the rest.
+  const engines = (r: number): NozzlePiece => ({ tris: [...tris(new THREE.CircleGeometry(0.9, 32), 1, 0, -6, [0, Math.PI, 0]), ...tris(new THREE.CircleGeometry(r, 24), -1, 0, -6, [0, Math.PI, 0])], booster: false, by: 0 });
+  const [helped, plain] = [0.15, 0.24].map((r) => nozzleRows(machine(hull, [], [engines(r)])));
+  ok(helped.length === 2 && helped.find((n) => n.a > 0.5)!.booster === false && helped.find((n) => n.a < 0.5)!.booster, 'an engine a sixth as wide as its neighbour is lit on boost alone');
+  ok(plain.length === 2 && plain.every((n) => !n.booster), 'and one a quarter as wide is not');
 }
 
 // --- 4: faces, strays and nothing --------------------------------------------------------------------------------------------
@@ -239,7 +244,11 @@ const machine = (skin: number[], points: NozzlePoint[], pieces: NozzlePiece[] = 
 }
 
 // --- 7: colours ------------------------------------------------------------------------------------------------------------------
-ok(familyOf('xwing', 'ship') === 'rebel' && familyOf('tiefighter', 'ship') === 'imperial' && familyOf('yt1300', 'ship') === 'falcon' && familyOf('naboo_n1', 'ship') === 'republic', 'the four the films show each burn in their own colour');
+{
+  // The seven there are pictures of, and those that burn beside one of them.
+  const want = { xwing: 'xwing advanced_xwing z95 basic_z95 twing bwing', ywing: 'ywing ywing_longprobe', awing: 'awing', corvette: 'corellian_corvette npc_eow_nebulon_frigate gunship_rebel npc_rebel_gunboat npc_rebel_shuttle npc_eow_rebel_transport snow_speeder_s01', republic: 'naboo_n1 arc170 vwing jedi_starfighter', destroyer: 'star_destroyer lambda npc_lambdashuttle gunship_imperial npc_imperial_gunboat', falcon: 'yt1300 yt1300_decorated_01 yt2400 npc_ykl37r firespray', imperial: 'tiefighter tieadvanced decimator', amber: 'blacksun_light_s01 hutt_heavy_s01 npc_freighterheavy' };
+  for (const [family, ids] of Object.entries(want)) ok(ids.split(' ').every((id) => familyOf(id, 'ship') === family), `${ids} burn${ids.includes(' ') ? '' : 's'} as ${family}`);
+}
 ok(familyOf('anything', 'pod') === 'pod' && familyOf('anything', 'speeder') === 'speeder' && sortOf({ id: 'at_st', kind: 'ground', source: 'gallery' }) === 'none', 'pods burn as pods, speeders as speeders, and a walker has no engine');
 
 console.log(`\nnozzles: ${checks} checks passed`);

@@ -1,10 +1,13 @@
 // The engines' light on the card: the glow in a nozzle and the plume behind it, a graph each, both reading one row a nozzle
-// (`src/vehicles/engineLook.ts` writes it) and the numbers of `src/vehicles/engineTune.ts` live. Added over the picture, hazed at
-// their own distance and lifted by the eye as every glow of the game's is.
+// (`src/vehicles/engineLook.ts` writes it) and the numbers of `src/vehicles/engineTune.ts` live. Hazed at their own distance and
+// lifted by the eye as every glow of the game's is; the plume added over the picture, the nozzle laid over it.
 //
-// **The nozzle** lies in the bell: a white middle, the family's colour round it, a fire that turns slowly, fine ribs across a long
-// band, the lip a little darker, and a dull red a while after the engine is off. It is seen from behind only. Far off it is
-// widened to a few pixels and dimmed for it, since a light smaller than a pixel comes and goes as the ship moves.
+// **The nozzle** lies in the bell: a middle so bright that it shows white, a ring of the family's colour round it, a fire that turns
+// slowly, fine ribs across a long band with a brighter cell here and there between them, the lip a little darker, and a dull red a
+// while after the engine is off. The ring's light stops short of where the picture's film curve would show its colour as white,
+// however bright the middle burns. It hides the metal it lies on as it lights up, so a sunlit bell does not wash its colour out by
+// day. It is seen from behind only. Far off it is widened to a few pixels and dimmed for it, since a
+// light smaller than a pixel comes and goes as the ship moves.
 //
 // **The plume** is a soft body of light and not a picture: each pixel looks along its own line through a box round it and adds up
 // what is there, so there is no edge from any side and a long band's plume is one sheet. The picture's own depth cannot be read
@@ -50,6 +53,7 @@ const {
   sin,
   smoothstep,
   sqrt,
+  step,
   uniform,
   varying,
   vec2,
@@ -65,13 +69,16 @@ const dial = (read: () => number): Any => uniform(read()).setGroup(renderGroup).
 /** How the light climbs with how hard the engine burns, the nozzle's and the plume's alike. */
 const burns = (light: Any): Any => pow(max(light, 0), dial(() => T.climbs));
 
-/** The light as it comes through the air in front of it: our sky's haze, or the fog of SWG's own sky, which takes from a glow and adds nothing to it. */
-function aired(rgb: Any): Any {
-  const hazed = hazeOwnNode(rgb, float(1));
-  if (hazed) return hazed;
+/**
+ * The light as it comes through the air in front of it, and how much of what is behind it stays hidden: our sky's haze (which adds its own light in
+ * front of what is hidden), or the fog of SWG's own sky, which takes from both and adds nothing.
+ */
+function aired(rgb: Any, hides: Any): Any {
+  const hazed = hazeOwnNode(rgb, float(1).sub(hides));
+  if (hazed) return vec4(hazed, hides);
   const thick = uniform(0).setGroup(renderGroup).onRenderUpdate((f: Any) => (f.scene?.fog?.isFogExp2 === true ? (f.scene.fog.density as number) : 0));
   const deep = length(positionView).mul(thick);
-  return rgb.mul(exp(deep.mul(deep).negate()));
+  return vec4(rgb, hides).mul(exp(deep.mul(deep).negate()));
 }
 
 /**
@@ -180,18 +187,26 @@ export function engineNozzleNode(): NodeMaterial {
     // The ribs across a band, gone where they are finer than a pixel.
     const each = q.x.div(dial(() => T.ribEvery));
     const rib = dial(() => T.rib).mul(band).mul(float(1).sub(smoothstep(0.2, 0.5, fwidth(each))));
-    const ribs = float(1).sub(rib.mul(smoothstep(0.3, 0.5, abs(fract(each).sub(0.5)))));
-    // The harder it burns, the wider the white.
-    const white = smoothstep(dial(() => T.coreFrom), dial(() => T.coreTo), deep.add(light.sub(1).mul(0.25)).mul(burning));
-    const lip = mix(dial(() => T.lip), float(1), smoothstep(0.02, 0.2, within));
-    const hue = mix(edge.rgb.mul(dial(() => T.bright.edge * T.glow)), core.rgb.mul(mix(dial(() => T.bright.core * T.glow), dial(() => T.bright.band * T.glow), band)), white);
-    const flame = hue.mul(burns(light)).mul(burning).mul(ribs).mul(lip);
-    // (What is not red in it goes first as it cools.)
+    const cell = step(0.75, hash(vec3(floor(each), core.w.mul(97), 3))).mul(dial(() => T.cells)).mul(band).mul(float(1).sub(smoothstep(0.2, 0.5, fwidth(each))));
+    const ribs = float(1).sub(rib.mul(smoothstep(0.3, 0.5, abs(fract(each).sub(0.5))))).mul(cell.add(1));
+    // The harder it burns, the wider the white; its edge is round, but for a little of the fire.
+    const white = smoothstep(dial(() => T.coreFrom), dial(() => T.coreTo), deep.add(light.sub(1).mul(0.25)).mul(mix(float(1), burning, dial(() => T.ragged))));
+    const lip = mix(dial(() => T.lip), float(1), smoothstep(0, 0.45, deep));
+    const heat = burns(light).mul(burning).mul(ribs);
+    const asked = heat.mul(dial(() => T.bright.edge * T.glow * T.surface));
+    const held = asked.div(asked.div(dial(() => T.ringMost)).add(1));
+    const middle = heat.mul(mix(dial(() => T.bright.core * T.glow * T.surface), dial(() => T.bright.band * T.glow * T.surface), band));
+    const flame = mix(edge.rgb.mul(held), core.rgb.mul(middle), white).mul(lip);
+    // A lit engine's light hides the metal under it; as it goes out, or is turned down to nothing, the metal is seen again; and one that has
+    // just gone out glows, never one that runs. (What is not red in it goes first as it cools.)
+    const alight = min(light.mul(4), 1);
+    const covers = min(light.mul(dial(() => 4 * Math.min(1, T.glow * T.surface))), 1);
     const hot = edge.w;
-    const ember = vec3(1, hot.mul(dial(() => COOLING_COLOUR[1])), hot.mul(dial(() => COOLING_COLOUR[2]))).mul(hot.mul(hot)).mul(dial(() => T.bright.ember * T.glow)).mul(max(float(1).sub(light.mul(4)), 0));
-    return vec4(flame.add(ember).mul(inside).mul(seen), 1);
+    const ember = vec3(1, hot.mul(dial(() => COOLING_COLOUR[1])), hot.mul(dial(() => COOLING_COLOUR[2]))).mul(hot.mul(hot)).mul(dial(() => T.bright.ember * T.glow)).mul(float(1).sub(alight));
+    return vec4(flame.add(ember), covers).mul(inside).mul(seen);
   })();
-  finish(m, vec4(aired(withGlow(lit).rgb), 1), null);
+  const glowing = withGlow(lit);
+  finish(m, aired(glowing.rgb, glowing.a), null);
   return m as NodeMaterial;
 }
 
@@ -215,7 +230,7 @@ export function enginePlumeNode(): NodeMaterial {
   const from = varying(vec3(dot(r.e, across), dot(r.e, up), dot(r.e, r.dir)), 'vPlumeFrom');
   const size = varying(vec4(a, b, long, bow), 'vPlumeSize');
   const hue = varying(vec4(r.plume.rgb, burns(r.at.w).mul(r.b.div(b)).mul(r.more.z)), 'vPlumeHue');
-  const core = varying(r.core, 'vPlumeCore');
+  const seed = varying(r.core.w, 'vPlumeSeed');
   const tear = varying(r.more.x, 'vPlumeTear');
   const spike = varying(r.spike, 'vPlumeSpike');
 
@@ -274,10 +289,9 @@ export function enginePlumeNode(): NodeMaterial {
   m.depthNode = clip.z.div(clip.w);
 
   const lit = Fn(() => {
-    const step = until.sub(enter).div(LOOKS).toVar();
-    const t = enter.add(step.mul(0.5)).toVar();
+    const pace = until.sub(enter).div(LOOKS).toVar();
+    const t = enter.add(pace.mul(0.5)).toVar();
     const sum = float(0).toVar();
-    const inner = float(0).toVar();
     const flow = dial(() => ENGINE_CLOCK.at * wholeTurns(T.rush));
     const round = dial(() => wholeTurns(T.rush));
     const nearFrom = dial(() => T.nearFrom);
@@ -295,24 +309,24 @@ export function enginePlumeNode(): NodeMaterial {
       const foot = smoothstep(0, 0.4, s.mul(size.z).div(size.y).add(float(1).sub(dot(off, off).mul(spill.add(1)).mul(spill.add(1))).mul(0.5)));
       const w = g.mul(g).mul(h).mul(h).mul(select(s.lessThan(0), 0, 1)).mul(foot).toVar();
       w.mulAssign(smoothstep(nearFrom, nearTo, t.mul(length3)));
+      // What leaves round a cone leaves the middle dark: nothing hangs over the metal.
+      w.mulAssign(smoothstep(0, max(spike.z, 1e-4), length(off).mul(spill.add(1))));
       sum.addAssign(w);
-      inner.addAssign(w.mul(g).mul(h));
-      t.addAssign(step);
+      t.addAssign(pace);
     });
     // Licks: holes that eat into it the more the farther back and the farther out, read once a line where it comes nearest the middle, so they are not
     // averaged away through its depth; they stream away from the nozzle.
     const at = from.add(d.mul(nearest)).toVar();
     const back = clamp(at.z.add(size.w).div(size.z), 0, 1);
-    const cell = (many: number, along: number): Any => noise(vec3(at.xy.div(size.y).mul(many).add(core.w.mul(61)), at.z.div(size.y).mul(along).sub(flow)), round);
+    const cell = (many: number, along: number): Any => noise(vec3(at.xy.div(size.y).mul(many).add(seed.mul(61)), at.z.div(size.y).mul(along).sub(flow)), round);
     const lick = cell(1.3, 0.45).mul(0.6).add(cell(2.9, 1).mul(0.4));
     const hole = back.mul(0.55).add(dot(beside, beside).div(size.y.mul(size.y)).mul(0.5)).add(0.1);
     const torn = mix(float(1), smoothstep(hole, hole.add(0.22), lick).mul(1.3), tear);
     // How much light the line met, in half heights of the nozzle; it comes toward full and never past it.
-    const much = sum.mul(step).mul(length3).div(size.y);
+    const much = sum.mul(pace).mul(length3).div(size.y);
     const some = float(1).sub(exp(much.mul(-1.2))).mul(torn).mul(mix(float(1), dial(() => T.endOn), straight.mul(straight)));
-    const colour = mix(hue.rgb, core.rgb, clamp(inner.div(max(sum, 1e-5)), 0, 1).mul(dial(() => T.pale)));
-    return vec4(colour.mul(some).mul(hue.w).mul(dial(() => T.bright.plume * T.glow)), 1);
+    return vec4(hue.rgb.mul(some).mul(hue.w).mul(dial(() => T.bright.plume * T.glow)), 1);
   })();
-  finish(m, vec4(aired(withGlow(lit).rgb), 1), null);
+  finish(m, vec4(aired(withGlow(lit).rgb, float(0)).rgb, 1), null);
   return m as NodeMaterial;
 }

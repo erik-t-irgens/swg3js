@@ -27,7 +27,7 @@ import { racerThrusters } from './raceSpots.ts';
 import { poseWing, type Wing } from './wings.ts';
 
 /** The colours an engine burns in (`ENGINE_LOOK.families` in `engineTune.ts` holds them): which machine is in which is `FAMILIES`. */
-export type EngineFamily = 'rebel' | 'imperial' | 'falcon' | 'republic' | 'amber' | 'pod' | 'speeder';
+export type EngineFamily = 'xwing' | 'ywing' | 'awing' | 'corvette' | 'republic' | 'destroyer' | 'falcon' | 'imperial' | 'amber' | 'pod' | 'speeder';
 
 /** One nozzle as the rule reads it, in the machine's own frame (the nose +z, +x the pilot's left): metres throughout. */
 export interface NozzleRow {
@@ -93,6 +93,8 @@ const RULE = {
   reachShare: 0.1,
   reachLeast: 0.5,
   reachMost: 14,
+  /** An engine under this share of the machine's widest is one of its helpers and burns on boost alone (the great wedge's four small ones beside its three great, and the two under a YT-1300's band). */
+  helper: 0.2,
   /** The depths a wall is first looked for at, metres either way along the axis, the nearest first: points stand from half a metre behind a bell to three inside it. */
   depths: [0, 0.03, 0.07, 0.14, 0.25, 0.4, 0.6, 0.8, 1.1, 1.6, 2.4],
   /** How many times farther than its neighbours a ray may go and still be meeting the same wall. */
@@ -909,8 +911,10 @@ export function nozzleRows(s: NozzleSource): NozzleRow[] {
     rows.push(...mine);
   }
   if (!rows.length && s.sort !== 'ship') rows.push(...rearRows(s));
-  return together(rows)
-    .map((r) => ({ ...r, spike: spikeOf(s.skin, r, len) }))
+  const all = together(rows);
+  const widest = Math.max(...all.map((r) => (r.booster ? 0 : r.a)));
+  return all
+    .map((r) => ({ ...r, booster: r.booster || r.a < widest * RULE.helper, spike: spikeOf(s.skin, r, len) }))
     .sort((p, q) => Number(p.booster) - Number(q.booster) || q.at[1] - p.at[1] || q.at[0] - p.at[0]);
 }
 
@@ -1042,14 +1046,16 @@ export const BY_HAND: readonly { of: RegExp; why: string; at?: readonly (readonl
 
 // ---- whose colours -------------------------------------------------------------------------------------------------------------
 
-/** Which family a machine's engines burn in, by its id: the first line that fits. Starts, after the films where the machine is in one. */
+/** Which family a machine's engines burn in, by its id: the first line that fits. The X, Y and A-wing, the corvette, the N-1, the great wedge and the Falcon by their pictures; the rest beside the one they are nearest. */
 export const FAMILIES: readonly [RegExp, EngineFamily][] = [
-  // The great wedge and the shuttle burn white-blue in the films; the small Imperial craft red-white.
-  [/star_destroyer|lambda|imperial_gunboat|gunship_imperial|eow_imperial/, 'falcon'],
+  [/star_destroyer|lambda|imperial_gunboat|gunship_imperial|eow_imperial/, 'destroyer'],
   [/tie|decimator|imperial/, 'imperial'],
   [/yt1300|yt2400|ykl37r|firespray/, 'falcon'],
   [/naboo|n1$|arc170|vwing|jedi_starfighter|havoc|sorosuub|republic|droid_fighter|grievous/, 'republic'],
-  [/xwing|ywing|awing|bwing|z95|twing|snow_?speeder|rebel|corellian_corvette|nebulon/, 'rebel'],
+  [/xwing|bwing|z95|twing/, 'xwing'],
+  [/ywing/, 'ywing'],
+  [/awing/, 'awing'],
+  [/snow_?speeder|rebel|corellian_corvette|nebulon/, 'corvette'],
 ];
 
 export function familyOf(id: string, sort: NozzleSource['sort']): EngineFamily {

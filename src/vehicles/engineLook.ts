@@ -3,8 +3,9 @@
 // from the eye, its shape, its colours and how hard it burns. What the two look like is `src/core/gpu/gpuEngines.ts`, the numbers
 // `engineTune.ts`, the nozzles `nozzles.ts` and how hard they burn `engineThrust.ts`.
 //
-// Both are drawn as the game's own glows are (`src/world/particles.ts`): added over the picture, in the air's haze and behind the
-// clouds, in a room only through its door. Both stand in the scene from the start, so every loading screen makes their programs,
+// Both are drawn as the game's own glows are (`src/world/particles.ts`): in the air's haze and behind the clouds, in a room only
+// through its door; the plume added over the picture, the nozzle laid over it (one stands exactly where the other does, so the
+// nozzle, made first, is drawn first). Both stand in the scene from the start, so every loading screen makes their programs,
 // and a ship that appears, lights up or boosts builds nothing. A frame makes nothing here either: a machine's record is written
 // once, and numbers go straight from fields into the buffer.
 import * as THREE from 'three';
@@ -57,6 +58,7 @@ export class EngineLook {
   private mesh(name: string, shape: THREE.InstancedBufferGeometry, side: THREE.Side): THREE.Mesh {
     NAMES.forEach((n, i) => shape.setAttribute(n, new THREE.InterleavedBufferAttribute(this.buffer, 4, i * 4)));
     shape.instanceCount = 0;
+    const plume = side === THREE.BackSide;
     const material = new THREE.ShaderMaterial({
       name,
       // Drawn by a graph of its own; the text only tells the two apart.
@@ -64,14 +66,16 @@ export class EngineLook {
       transparent: true,
       depthWrite: false,
       side,
-      blending: THREE.AdditiveBlending,
+      blending: plume ? THREE.AdditiveBlending : THREE.CustomBlending,
+      // The nozzle's light whole, and as much of what is behind it kept as it does not hide.
+      blendSrc: THREE.OneFactor,
+      blendDst: THREE.OneMinusSrcAlphaFactor,
     });
     // In a room's pass only where its door shows it, as every glow of the game's.
     if (GPU.webgpu) {
       Object.assign(material, { stencilWrite: true, stencilFunc: THREE.EqualStencilFunc, stencilFuncMask: 0xff, stencilFail: THREE.KeepStencilOp, stencilZFail: THREE.KeepStencilOp, stencilZPass: THREE.KeepStencilOp });
       shareRef(material);
     }
-    const plume = side === THREE.BackSide;
     material.userData.gpuStandIn = () => GPU.rt!.standIns.engines(plume);
     material.userData.unlit = true;
     material.userData.dry = true;
@@ -196,9 +200,9 @@ export class EngineLook {
       d[k + 13] = C.edge[1];
       d[k + 14] = C.edge[2];
       d[k + 15] = hot;
-      d[k + 16] = C.plume[0];
-      d[k + 17] = C.plume[1];
-      d[k + 18] = C.plume[2];
+      d[k + 16] = C.plume[0] + (C.pushed[0] - C.plume[0]) * thrust.boost;
+      d[k + 17] = C.plume[1] + (C.pushed[1] - C.plume[1]) * thrust.boost;
+      d[k + 18] = C.plume[2] + (C.pushed[2] - C.plume[2]) * thrust.boost;
       d[k + 19] = long * T.plume * (0.5 + 0.5 * flicker);
       d[k + 20] = C.core[0];
       d[k + 21] = C.core[1];

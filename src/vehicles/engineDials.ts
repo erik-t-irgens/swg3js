@@ -27,24 +27,32 @@ const HUES: readonly [number, string][] = [[8, 'red'], [20, 'red-orange'], [40, 
 const named = (v: number): string => HUES.find(([to]) => v < to)?.[1] ?? 'red';
 const deep = (v: number): string => (v < 0.15 ? 'nearly white' : v < 0.5 ? 'pale' : v < 0.85 ? 'full' : 'deep');
 
+/** Each family's page, and where its colour is from: a picture the owner gathered, or a guess. */
 const FAMILY_NAMES: readonly { id: EngineFamily; label: string; note: string }[] = [
-  { id: 'rebel', label: 'Rebel', note: 'The X, Y, A and B-wing, the Z-95 and the T-wing, the snowspeeder, the corvettes.' },
-  { id: 'imperial', label: 'Imperial', note: 'The TIEs and the decimator.' },
-  { id: 'falcon', label: "Falcon's kin", note: 'The big light freighters, the firespray, the Star Destroyer, the Lambda and the Imperial gunships.' },
-  { id: 'republic', label: 'Naboo and Republic', note: 'The N-1, the ARC-170, the V-wing, the Jedi starfighters and the ships of their time.' },
-  { id: 'amber', label: 'Everyone else', note: 'Black Sun, the Hutts, the civil freighters: every ship no other family names.' },
-  { id: 'pod', label: 'Podracers', note: 'A torn orange fire.' },
-  { id: 'speeder', label: 'Speeders', note: 'Every speeder, swoop and hover car: a short stub of light.' },
+  { id: 'xwing', label: 'X-wing', note: 'Hot pink round a white middle, after the X-wings of the 1977 film, Rogue One and Battlefront 2. The Z-95, the T-wing and the B-wing burn in it too, and that is a guess: there is no picture of them.' },
+  { id: 'ywing', label: 'Y-wing', note: 'Red round a small white middle, after the pictures of the Y-wing.' },
+  { id: 'awing', label: 'A-wing', note: 'Gold, its middle pale gold and not white, after the pictures of the A-wing.' },
+  { id: 'corvette', label: 'Rebel ships', note: 'Deep amber round a warm white middle, after the Tantive IV: the corvette. Its plume turns coral red on boost, as the Hammerhead\'s does. The nebulon, the Rebel gunships and shuttles and the snowspeeder burn in it too, and that is a guess.' },
+  { id: 'republic', label: 'Naboo and Republic', note: 'Deep blue round a thin white-blue ring, after the N-1 in The Mandalorian. The ARC-170, the V-wing, the Jedi starfighters and the other ships of their time burn in it too, and so do the Havoc and the SoroSuub yacht; that is a guess.' },
+  { id: 'destroyer', label: 'Star Destroyer', note: 'Blue, its middle pale blue and not white, after the pictures of the Star Destroyer. The Lambda shuttle and the Imperial gunships burn in it too, and that is a guess.' },
+  { id: 'falcon', label: "Falcon's kin", note: 'Cyan round a white middle, after the pictures of the Millennium Falcon: the YT-1300. The other light freighters and the firespray burn in it too, and that is a guess.' },
+  { id: 'imperial', label: 'Imperial', note: 'The TIEs and the decimator, a small hard red round a pale middle: a start of ours, from no picture.' },
+  { id: 'amber', label: 'Everyone else', note: 'Black Sun, the Hutts, the civil freighters, every ship no other family names: amber, a start of ours, from no picture.' },
+  { id: 'pod', label: 'Podracers', note: 'A torn orange fire: a start of ours, from no picture.' },
+  { id: 'speeder', label: 'Speeders', note: 'Every speeder, swoop and hover car, a short stub of blue-white light: a start of ours, from no picture.' },
 ];
 
 function family(id: EngineFamily): NumberDial[] {
   const at = (k: string, ...rest: [string, number, number, number, string, string, ((v: number) => string)?]) => ({ ...look(`families.${id}.${k}`, ...rest), page: [id] });
   return [
-    at('hue', 'Flame colour', 0, 360, 1, '°', 'The colour of the plume and of the edge of the nozzle, round the colour wheel: 0 red, 30 orange, 60 yellow, 210 blue.', named),
+    at('hue', 'Flame colour', 0, 360, 1, '°', 'The colour of the plume and of the ring round the nozzle\'s middle, round the colour wheel: 0 red, 30 orange, 60 yellow, 210 blue. It is the light\'s own; as bright as an engine is, the screen shows an orange a little yellower and a blue a little greener.', named),
     at('depth', 'Flame depth', 0, 1, 0.01, '', 'How deep that colour is: 0 is white, 1 has no white in it.', deep),
-    at('rim', 'Rim deeper by', 0, 1, 0.01, '', 'How much deeper the edge of the nozzle is coloured than the plume behind it.'),
-    at('middleHue', 'Middle colour', 0, 360, 1, '°', 'The tint of the hot middle of the nozzle, round the same wheel.', named),
-    at('middleDepth', 'Middle depth', 0, 1, 0.01, '', 'How much of that tint the hot middle has: 0 is a white middle.', deep),
+    at('rim', 'Ring deeper by', 0, 1, 0.01, '', 'How much deeper the ring round the nozzle\'s middle is coloured than the plume behind it.'),
+    at('pushed', 'Boost turns the plume by', -90, 90, 1, '°', 'How far round the wheel the plume\'s colour goes from the flame\'s while the engine is boosting: less than 0 is toward red from orange, 0 leaves it.'),
+    at('paler', 'Boost pales the plume by', 0, 1, 0.01, '', 'How much less deep the plume\'s colour is while the engine is boosting: 0 leaves it.'),
+    at('middleHue', 'Middle colour', 0, 360, 1, '°', 'The colour of the hot middle of the nozzle, round the same wheel. The middle is so bright that it shows as white with a breath of this; its glow keeps the colour.', named),
+    at('middleDepth', 'Middle depth', 0, 1, 0.01, '', 'How deep the middle\'s own colour is: 0 is a white with nothing in it.', deep),
+    at('middle', 'Middle\'s light', 0, 2, 0.01, '×', 'How bright the middle is against the others\': less, and its colour is seen in it instead of white.'),
     at('long', 'Plume against the others', 0, 4, 0.05, '×', 'How long this family burns against the rest, on top of the length for everybody.'),
     at('tear', 'Torn into licks', 0, 1, 0.01, '', 'How torn the plume is: 0 a smooth cone of light, 1 licks of fire.'),
   ];
@@ -59,6 +67,7 @@ const GROUPS: DialGroup[] = [
       look('spill', 'Plume width', 0, 3, 0.05, '', 'How far the plume\'s soft edge reaches past the nozzle, in half heights of the nozzle: 0 keeps it as wide as the nozzle.'),
       look('boosted', 'Boost adds', 0, 3, 0.05, '×', 'How much longer the plume burns while boosting: 0.25 is a quarter more.'),
       look('leap', 'Boost leap', 0, 4, 0.05, '×', 'How much longer still at the moment the boost is lit; it settles in a second or two.'),
+      look('surface', 'Light on the engine itself', 0, 6, 0.1, '×', 'How bright the nozzle is, its middle and the ring of colour round it together; the plume behind it stays as it is. The ring keeps its colour as this rises: the middle and the glow round the engine take most of it.'),
       look('glow', 'Brightness', 0, 4, 0.05, '×', 'All the light of the engines together, the nozzle and the plume.'),
       look('flicker', 'Flicker', 0, 0.5, 0.01, '', 'How much a healthy engine\'s light wavers: 0 burns still. A damaged or overheated one gasps on top of it.'),
       look('up', 'Run-up', 0.05, 3, 0.05, 's', 'How long the light takes to come up when the throttle opens.'),
@@ -94,7 +103,14 @@ const GROUPS: DialGroup[] = [
       look('endOn', 'Seen from straight behind', 0, 1, 0.05, '', 'How much of the plume\'s light is left when you look straight up it: more hides the nozzle.'),
       look('bright.core', 'Nozzle\'s middle', 0, 30, 0.1, '×', 'How bright the hot middle of a round nozzle is, against white paper in sunlight.'),
       look('bright.band', 'Long band\'s middle', 0, 30, 0.1, '×', 'The same for a wide engine lit as one long band.'),
-      look('bright.edge', 'Nozzle\'s edge', 0, 15, 0.1, '×', 'How bright the coloured edge round the middle is.'),
+      look('bright.edge', 'Ring of colour', 0, 15, 0.1, '×', 'How bright the ring of colour round the middle is, as far as the next slider lets it.'),
+      look('ringMost', 'Ring\'s most light', 0.5, 10, 0.1, '×', 'What that ring\'s light comes toward and never passes, however bright the rest is: much above this the screen shows any colour as white.'),
+      look('coreFrom', 'Middle begins', 0, 1, 0.01, '', 'Where the ring starts to turn into the bright middle, from the edge of the nozzle (0) to its centre (1): more, and the ring is wider.'),
+      look('coreTo', 'Middle whole', 0, 2, 0.01, '', 'Where the bright middle has taken over, on the same scale: more, and the white is smaller and softer.'),
+      look('fire', 'Fire in the nozzle', 0, 0.5, 0.01, '', 'How deep the slow fire that turns in the nozzle is, brighter here and darker there: 0 is an even light.'),
+      look('ragged', 'Ragged middle', 0, 1, 0.05, '', 'How much the fire tears the edge of the bright middle: 0 is a round middle, 1 as torn as the fire in it.'),
+      look('lip', 'Edge of the nozzle', 0, 1, 0.05, '', 'How much of the light is left at the very edge, where the ring is darkest: 1 is as bright as further in.'),
+      look('cells', 'Brighter cells', 0, 3, 0.05, '×', 'How much brighter one cell in four of a long band burns than the rest, as the Falcon\'s do: 0 is all alike.'),
       look('bright.plume', 'Plume\'s light', 0, 8, 0.05, '×', 'How bright the plume is, apart from the nozzle.'),
       look('bright.ember', 'Cooling metal', 0, 5, 0.05, '×', 'How bright the dull red of a cooling nozzle is.'),
       look('cooling.hue', 'Cooling metal\'s colour', 0, 360, 1, '°', 'Its colour just after the engine is off, round the colour wheel; as it cools only the red in it is left.', named),
