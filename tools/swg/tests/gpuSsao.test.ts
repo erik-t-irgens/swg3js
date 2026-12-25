@@ -127,6 +127,8 @@ function holdsMaterial(what: string, g: ChainGraph): void {
   ok(Object.keys(g.parts.textures).length === g.textures, `${what}: it binds ${g.textures} picture${g.textures === 1 ? '' : 's'} (rule 4)`);
   const bases = Object.values(g.parts.textures).map((t: Any) => t.fallback);
   ok(new Set(bases).size === bases.length, `${what}: no two slots share a fallback picture`);
+  const starts = Object.values(g.parts.textures).map((t: Any) => t.getUniformHash({}));
+  ok(new Set(starts).size === starts.length, `${what}: no two slots are made over one picture (three would make them one binding)`);
 }
 
 // ---------------------------------------------------------------- 1, 3, 4, 5: the GTAO
@@ -143,6 +145,17 @@ function holdsMaterial(what: string, g: ChainGraph): void {
     const t = g.parts.textures as Any;
     ok(t.tDepth.fallback.isDepthTexture === true && t.tDepth.fallback.type === DEPTH && t.tDepth.fallback.format === THREE.DepthStencilFormat, `gtao (${label}): the depth slot's fallback is a depth texture of the scene depth's own kind`);
     for (const s of ['tShadow0', 'tShadow1', 'tShadow2']) ok(t[s].fallback.isDepthTexture === true && t[s].fallback.compareFunction !== null && !!t[s].fallback.renderTarget && t[s].fallback.renderTarget.samples === 0, `gtao (${label}): ${s}'s fallback is a comparison depth texture held by a target of one sample`);
+    // The WebGL pass keeps one stand-in in its three shadow uniforms until there are cascades: three slots all the same (what the
+    // built program binds is `liveSlots.test.ts`').
+    const maps = [t.tShadow0, t.tShadow1, t.tShadow2];
+    const held = [U.gU.tShadow0, U.gU.tShadow1, U.gU.tShadow2];
+    ok(held[0].value === held[1].value && held[1].value === held[2].value, `gtao (${label}): the WebGL pass holds one stand-in in all three shadow uniforms with no cascades (what the graph must stand)`);
+    const were = held.map((u: Any) => u.value);
+    const real = held.map(() => new THREE.DepthTexture(4, 4));
+    held.forEach((u: Any, i: number) => (u.value = real[i]));
+    ok(maps.every((n: Any, i: number) => valueAfterUpdate(n) === real[i]), `gtao (${label}): with cascades each slot holds its own cascade's map`);
+    held.forEach((u: Any, i: number) => (u.value = were[i]));
+    for (const n of maps) valueAfterUpdate(n);
     ok(t.tLinear.fallback.type === THREE.FloatType && t.tLinear.fallback.format === THREE.RedFormat && t.tLinear.fallback.minFilter === THREE.NearestFilter, `gtao (${label}): the half distance's fallback is a 32-bit float red picture, nearest, as the product is`);
     const points = Object.keys(g.parts.uniforms).filter((n) => n.startsWith('uPointPos{')).length;
     ok(points === SSAO_GPU_POINTS, `gtao (${label}): every one of the ${SSAO_GPU_POINTS} points the WebGL arrays hold is read`);

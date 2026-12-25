@@ -357,6 +357,14 @@ export interface AirDialRow {
   visibilityKm: number;
   steer: number;
   /**
+   * The blue of the clear sky: the power of the wavelength the world's clean air scatters by (`AIR_BLUE_RANGE`), on its main clear
+   * row (`airFit.ts`'s `mainClearRow`), in place of the one the fit read off SWG's painted noon (`fitTint`); the sky's other areas
+   * keep the distance their paintings put between them and the main row. **Nought to start: the painting's own.** It is the fit's
+   * own answer set by hand, so everything after it (the ozone, the noon hold, the haze) is worked on it as on the painting's. A
+   * world split into zones has one a zone, each a painting of its own (`airDials.ts`'s `blueIdOf`). Feel is the owner's.
+   */
+  blue: number;
+  /**
    * Pass 2, wave 2 (the owner's answer 3 of 21 November, "I'd rather I be able to set the limit higher and lower myself"):
    * this world's own limits on the fit's ozone, as a share of Earth's; nought takes the all-worlds limits (`AIR_OZONE`).
    */
@@ -438,7 +446,7 @@ export function smokeStartOf(planetId: string): SmokeDials {
 }
 
 /** Every row's start but the glow, whose start is each world's own (`glowStartOf`), and the smoke and ash (`smokeStartOf`). */
-export const AIR_DIAL_START: AirDialRow = { visibilityKm: 40, steer: 0, ozoneMin: 0, ozoneMax: 0, rayleighFloor: 0, hazeR: 1, hazeG: 1, hazeB: 1, glow: EARTH.mieG, ...SMOKE_DIAL_START };
+export const AIR_DIAL_START: AirDialRow = { visibilityKm: 40, steer: 0, blue: 0, ozoneMin: 0, ozoneMax: 0, rayleighFloor: 0, hazeR: 1, hazeG: 1, hazeB: 1, glow: EARTH.mieG, ...SMOKE_DIAL_START };
 
 /** A world's glow round the sun to start (the sky and light fix round): its own haze's g (`AIR_WORLDS`, else the default world's). */
 export function glowStartOf(planetId: string): number {
@@ -478,6 +486,49 @@ export const AIR_RAYLEIGH_RANGE = { all: [0.05, 1] as const, own: [0, 1] as cons
 /** The colour wave: the star's white share's range (`STAR_WHITE.share`, `stars.ts`: 0 the plain black body, 1 a G star white). */
 export const STAR_WHITE_RANGE = [0, 1] as const;
 
+/**
+ * How far the clean air's power law may stand from Earth's fourth power of the wavelength, either way: what the fit may read off a
+ * painted noon (`airFit.ts`'s `fitTint`) and what the owner's slider may be set to, one range. The hue turns only along the power
+ * law, never channel by channel: channel by channel, Tatooine's noon picture cut the Rayleigh's red to a third and raised its green
+ * by a third, a spectrum no gas scatters, and with the ozone fitted away its dusk sky came out dark green. Along a power law the red
+ * is always scattered least and transmitted most, so a low sun reddens and the twilight's hue is the ozone's. 2 is the whiter sky of
+ * larger particles, 4 real clean air, 6 a deeper blue than any air of ours.
+ */
+export const AIR_BLUE_RANGE = [2, 6] as const;
+/** Earth's own power, real clean air's: what a row whose painting has no hue keeps. */
+export const EARTH_POWER = 4;
+
+/**
+ * Where SWG's painted noon put each sky's main clear row, as the power the fit read off it at the world's own clear day
+ * (`FitReply.painted`, written as the fit's answer lands), by the id its blue is kept under (`airDials.ts`'s `blueIdOf`): what the
+ * slider shows while nothing is chosen, and says beside a number that is. A sky not stood under since the page loaded is not here:
+ * its painting has not been read yet.
+ */
+export const AIR_PAINTED_BLUE: Record<string, number> = {};
+
+/** Each world's own clear day, km, where its saved air names one (`setClearDay`); absent, the dials' start. */
+const AIR_CLEAR_DAY: Record<string, number> = {};
+
+/**
+ * A world's own clear-day visibility, km: the saved air's (the owner's Save to game, `bodiesFile.ts`'s `applyFileAir`), else the
+ * dials' start. The haze its clean air is fitted under: the painting's hue is read off once, under the world as it starts, so the
+ * live visibility slider moves the haze alone and never the blue of the clean air.
+ */
+export function clearDayOf(planetId: string): number {
+  return AIR_CLEAR_DAY[planetId] ?? AIR_DIAL_START.visibilityKm;
+}
+
+/**
+ * A world's own clear day set from its saved air (null: none of its own, the dials' start). Behind a loading screen; the dials'
+ * count steps where it moved, so an air already standing (the viewer's "draw as the game does") is fitted again under it.
+ */
+export function setClearDay(planetId: string, km: number | null): void {
+  const was = clearDayOf(planetId);
+  if (km === null || !(km > 0)) delete AIR_CLEAR_DAY[planetId];
+  else AIR_CLEAR_DAY[planetId] = km;
+  if (clearDayOf(planetId) !== was) AIR_DIAL_STATE.version++;
+}
+
 /** A world's floor on the hold's thinning in force: its own where set, else the all-worlds one. */
 export function rayleighFloorOf(planetId: string): number {
   const d = airDialsOf(planetId);
@@ -502,17 +553,17 @@ export function airDialsOf(planetId: string): AirDialRow {
   let d = AIR_DIALS[planetId];
   if (!d) {
     const s = AIR_DIAL_START;
-    d = { visibilityKm: s.visibilityKm, steer: s.steer, ozoneMin: s.ozoneMin, ozoneMax: s.ozoneMax, rayleighFloor: s.rayleighFloor, hazeR: s.hazeR, hazeG: s.hazeG, hazeB: s.hazeB, glow: glowStartOf(planetId), ...smokeStartOf(planetId) };
+    d = { visibilityKm: s.visibilityKm, steer: s.steer, blue: s.blue, ozoneMin: s.ozoneMin, ozoneMax: s.ozoneMax, rayleighFloor: s.rayleighFloor, hazeR: s.hazeR, hazeG: s.hazeG, hazeB: s.hazeB, glow: glowStartOf(planetId), ...smokeStartOf(planetId) };
     AIR_DIALS[planetId] = d;
   }
   return d;
 }
 
 /** The dials' ranges (the sliders'), and what a value outside is held to. */
-export const AIR_DIAL_RANGE = { visibilityKm: [0.2, 300] as const, steer: [0, 1] as const, rayleighFloor: AIR_RAYLEIGH_RANGE.own, hazeR: [0, 1] as const, hazeG: [0, 1] as const, hazeB: [0, 1] as const, glow: [0, 0.95] as const, ...SMOKE_DIAL_RANGE };
+export const AIR_DIAL_RANGE = { visibilityKm: [0.2, 300] as const, steer: [0, 1] as const, blue: AIR_BLUE_RANGE, rayleighFloor: AIR_RAYLEIGH_RANGE.own, hazeR: [0, 1] as const, hazeG: [0, 1] as const, hazeB: [0, 1] as const, glow: [0, 0.95] as const, ...SMOKE_DIAL_RANGE };
 
 /** The dials a world's row holds, as `tuneAirDials` takes them. */
-const ROW_DIALS = ['visibilityKm', 'steer', 'ozoneMin', 'ozoneMax', 'rayleighFloor', 'hazeR', 'hazeG', 'hazeB', 'glow', ...SMOKE_DIAL_NAMES] as const;
+const ROW_DIALS = ['visibilityKm', 'steer', 'blue', 'ozoneMin', 'ozoneMax', 'rayleighFloor', 'hazeR', 'hazeG', 'hazeB', 'glow', ...SMOKE_DIAL_NAMES] as const;
 
 /** The colour wave: the all-worlds row's dials (`{ all: { ... } }`). */
 const ALL_DIALS = ['ozoneMin', 'ozoneMax', 'rayleighFloor', 'starWhite'] as const;
@@ -583,7 +634,8 @@ export function tuneAirDials(o: Record<string, unknown>): string[] {
         continue;
       }
       const [lo, hi] = key === 'ozoneMin' || key === 'ozoneMax' ? AIR_OZONE_RANGE.own : AIR_DIAL_RANGE[key as keyof typeof AIR_DIAL_RANGE];
-      const held = n < lo ? lo : n > hi ? hi : n;
+      // (the blue of the clear sky) nought is "SWG's painting's own", outside the range it is otherwise held to
+      const held = key === 'blue' && n === 0 ? 0 : n < lo ? lo : n > hi ? hi : n;
       if (held !== n) words.push(`${id}.${key} held to ${held}`);
       row[key] = held;
     }

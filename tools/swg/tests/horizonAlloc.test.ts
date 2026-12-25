@@ -1,7 +1,7 @@
 // The far ground's selection a frame makes nothing (the horizon pass's first wave, DESIGN.md §3): `horizonAllocOwn.ts`, a
 // walk, a turn and a climb to 2 km with the fog's cap moving, run in twelve processes at once, each asserted under 0.05
 // bytes a frame with no collection; and (the third wave) the frame of a field keeping its composition window round the eye,
-// which works out where the window would stand and asks nothing.
+// which works out where the window would stand and asks nothing; and the frame that keeps the pieces chosen before it.
 //
 // Run: node tools/swg/tests/horizonAlloc.test.ts
 import assert from 'node:assert/strict';
@@ -21,6 +21,7 @@ interface Answer {
   scavenges: number;
   patches: number;
   window: { made: number; scavenges: number; asks: number };
+  kept: { made: number; scavenges: number; chosen: number };
   shape: { made: number; scavenges: number; finePatches: number; fourPatches: number; overflow: number; side: number; moves: number; cached: number; uploads: number; blocks: number; wholes: number };
 }
 const run = (env: Record<string, string> = {}) =>
@@ -50,6 +51,9 @@ for (let i = 0; i < all.length; i++) {
   ok(a.patches > 100 && a.scavenges === 0 && a.made < 0.05 * a.frames, `process ${i + 1} of 12: a selection a frame (${a.patches.toFixed(0)} patches on average) makes ${Math.max(0, a.made)} bytes over ${a.frames} frames (${(Math.max(0, a.made) / a.frames).toFixed(3)} a frame)`);
   const w = a.window;
   ok(w.asks === 0 && w.scavenges === 0 && w.made < 0.05 * a.frames, `process ${i + 1} of 12: with the composition window kept round the eye, a frame that asks for none (${w.asks} asked) makes ${Math.max(0, w.made)} bytes over ${a.frames} frames (${(Math.max(0, w.made) / a.frames).toFixed(3)} a frame)`);
+  // The frames that keep their pieces, which are most frames of play: the measures round this one choose at every frame.
+  const k = a.kept;
+  ok(k.chosen < a.frames / 100 && k.scavenges === 0 && k.made < 0.05 * a.frames, `process ${i + 1} of 12: a frame that keeps its pieces (${k.chosen} chosen meanwhile) makes ${Math.max(0, k.made)} bytes over ${a.frames} frames (${(Math.max(0, k.made) / a.frames).toFixed(3)} a frame)`);
   // Wave 3b: the finer levels selected and the shape window moved over block edges, its blocks taken from the cache in the frame.
   const s = a.shape;
   // Its review: the probes through the sampler's own copy (by block number), and the card's uploads (blocks and whole windows

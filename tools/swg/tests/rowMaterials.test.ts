@@ -3,7 +3,8 @@
 // strength, a borrowed picture put on the copy's own clone, a borrowed material cloned whole under the source's own name
 // with what is keyed to its own model stripped; every refusal in words; a copy no one holds kept for the world as a spare
 // (worn again as the very copy), and one past the spares' bound or at the world's going forgotten by the world before it is
-// disposed, never a texture; and every copy carrying its source's wraps, so the world puts it on its source's key.
+// disposed, no texture disposed with it (what it holds of the list of pictures is `importImages.test.ts`'); and every copy
+// carrying its source's wraps, so the world puts it on its source's key.
 //
 // Run: node tools/swg/tests/rowMaterials.test.ts
 import assert from 'node:assert/strict';

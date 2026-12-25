@@ -11,7 +11,7 @@
 // debug menu's Reset all, which gives the world's sky back and takes its pin off (one step: Ctrl+Z pins it again); pinned, it is laid
 // again once the first world is up after a reload.
 
-import { sameCall, setAtStart, type CallRecord } from '../../ui/debugModel.ts';
+import { ARGS_MOST, sameCall, setAtStart, type CallRecord } from '../../ui/debugModel.ts';
 import type { HistoryChange, HistoryState } from '../../ui/dialHistory.ts';
 
 /** What a kept sky is: the lab's layers (in `__debug.clouds({ layers })`'s form) and its dials (in `clouds({ tune })`'s). */
@@ -19,9 +19,6 @@ export interface KeptSky {
   layers: Record<string, unknown>[];
   tune: Record<string, unknown>;
 }
-
-/** The most a pin's arguments may run to: the debug menu's store keeps no more of a call (`debugModel.ts`' `recordOf`). */
-export const KEPT_ARGS_MOST = 4000;
 
 /**
  * A kept sky as the inside of the clouds helper's call: `{ keep: { layers: [...], tune: {...} } }`, plain JavaScript the debug
@@ -56,7 +53,7 @@ export function pinKeptSky(pinned: readonly CallRecord[], args: string | null): 
   const had = rest.length !== pinned.length;
   if (args === null) return { list: rest, words: had ? 'the kept sky is no longer pinned' : 'no kept sky was pinned' };
   const text = args.trim();
-  if (text.length > KEPT_ARGS_MOST) return { list: pinned.slice(), words: `the kept sky is ${text.length} characters, past the ${KEPT_ARGS_MOST} a pin keeps: not pinned (fewer moved dials or sheets would fit)` };
+  if (text.length > ARGS_MOST) return { list: pinned.slice(), words: `the kept sky is ${text.length} characters, past the ${ARGS_MOST} a pin keeps: not pinned (fewer moved dials or sheets would fit)` };
   const rec: CallRecord = { helper: 'clouds', on: 'debug', args: text };
   const list = setAtStart([...rest.filter((p) => !sameCall(p, rec)), rec], rec, true);
   return { list, words: had ? 'the kept sky pinned in place of the one pinned before: it is laid again once the first world is up after a reload' : 'the kept sky pinned: it is laid again once the first world is up after a reload' };

@@ -1,9 +1,9 @@
 // The night sky on WebGPU under our sky (the GPU port's pass 2, wave 3; the design's 2.7): the Milky Way baked for the
 // system behind the loading screen and drawn over the air's sky, each system's stars as soft cards, and the towns' glow, all
-// in the scene's units at their physical light, so the eye (`src/sky/exposure/`) makes them what a real eye would see: none
-// by day, the stars and a faint band on a moonlit night, the band brighter on a darker one. Everything is made once a sky
-// and hung in the sky's camera-following group before it is built (`World.loadNight`, then `gpuSkyReady`), so no pipeline is
-// built in play; a frame writes kept numbers alone.
+// in the scene's units, their physical light times the owner's dials (`NIGHT_TUNE`: `stars` and `milkyWay` at 1 with `seeing` at
+// 0 is what a real eye would see), read through the eye (`src/sky/exposure/`): none by day, the stars and the band by night,
+// more of them the darker it is. Everything is made once a sky and hung in the sky's camera-following group before it is built
+// (`World.loadNight`, then `gpuSkyReady`), so no pipeline is built in play; a frame writes kept numbers alone.
 //
 //   - **The band** (`bandGraph`, the bake): a 2048 by 1024 picture of two half floats (8 MB) in the galaxy map's frame,
 //     longitude across and latitude down (`bandDirOf`), each texel the galaxy's one density (`galaxyDensity.ts`, the map
@@ -14,15 +14,16 @@
 //     the galaxy's frame by the sky's turn (`skyTurn.ts`), the picture's light coloured between a cool and a warm star light
 //     by its warm share, times the air's transmittance to space toward it (so it fades into the horizon's haze), plus the
 //     towns' glow (`cityGlow.ts`), all added.
-//   - **The stars** (`starsMaterial`): one card a star of the system's catalogue (`starCatalogue.ts`), the brightest the
-//     tier draws, each placed at its direction turned by the sky's turn and sized in pixels (2 to 3 across), its light the
-//     physical star's spread over the card (so a card's size never moves its light), twinkling toward the horizon, faded by
-//     the air's transmittance, and shown only as far as a dark-adapted eye would see it against the sky behind it (the air's
-//     sky view and the towns' glow there, Schaefer's limit), so none shows by day and few beside a town.
+//   - **The stars** (`starsMaterial`): one card a star of the system's catalogue (`starCatalogue.ts`), the brightest
+//     `NIGHT_TUNE.count` (all of them to start, the same on every quality setting), each placed at its direction turned by the
+//     sky's turn and sized in pixels (2 to 3 across), its light the physical star's spread over the card (so a card's size
+//     never moves its light), twinkling toward the horizon, faded by the air's transmittance, and shown only as far as the eye
+//     reaches against the sky behind it (the air's sky view and the towns' glow there: Schaefer's limit for a dark-adapted eye,
+//     and `NIGHT_TUNE.seeing` over it), so none shows by day and fewer beside a town.
 //
 // Pass 3, row 23c: a space zone draws its system's night too (`NightMake.space`, `spaceStars.ts`): the same catalogue and bake,
-// the band and the cards with no air, in the space frame (the system's frame), lit as far as the eye's own adaptation to the view
-// lets them be seen, and drawn behind everything else of the zone.
+// the band and the cards with no air, in the space frame (the system's frame), a lit view hiding them as far as the owner's dial
+// says (`SPACE_STARS.dazzle`; at its start of 0, not at all), and drawn behind everything else of the zone.
 //
 // Nothing here is loaded on the WebGL path; the runtime hands it to the world (`GpuRuntime.night`).
 
@@ -36,15 +37,13 @@ import { FX_CAMERA } from '../../core/fx/pass.ts';
 import { BAND_RAY, BAND_SIZE, MILKY_STATE, SUN_LUX, bandUnit, densityOf, numberParams, type DensityOps, type DensityOut, type DensityParams } from './galaxyDensity.ts';
 import { catalogueOf, STAR_MOST, LIMIT_K, type StarCatalogue } from './starCatalogue.ts';
 import { CityGlow, CITY_MOST, GLOW_OVERHEAD } from './cityGlow.ts';
-import { CITY_GLOW, NIGHT_STATE, NIGHT_TUNE, countOfTier, tiltOf } from './nightTune.ts';
+import { CITY_GLOW, NIGHT_STATE, NIGHT_TUNE, tiltOf } from './nightTune.ts';
 import { celestialFrameInto, nightFrameInto, tiltFrameInto } from './skyTurn.ts';
 import { SKY_MOTION } from '../system/skyMotion.ts';
 // (the sky round's maker P, J)
 import { BeltBand } from './beltBand.ts';
 import { kelvinToLinear, starLinear } from '../stars.ts';
 import { GALAXY_TUNE } from '../../data/galaxy.ts';
-import { tierIndexOf } from './nightTier.ts';
-import { liveSettings } from '../../core/settings.ts';
 import type { CityRow } from '../../story/cities.ts';
 // Pass 3, row 23c: a space zone's night (no air; the eye's own adaptation, `spaceStars.ts`)
 import { SPACE_STARS, SPACE_STARS_OUT } from './spaceStars.ts';
@@ -59,10 +58,9 @@ const { Fn, Loop, If, asin, atan, attribute, cameraProjectionMatrix, cameraViewM
  *     the band are not drawn at all: the sun some ten degrees up, where the eye's limit is already brighter than any star
  *     (a cost cut that shows nothing: the cards' own `seen` is nought long before);
  *   - `cool` and `warm` 9000 K and 4200 K: the band's two star lights, the arms' young blue and the bulge's old orange;
- *   - `spread` 2.5: a card's half-width in its Gaussian's own spreads (its light past that is under 5%);
- *   - `tierEvery` 30: frames between two reads of the settings' tier (a read compares the tier table; never a frame's work).
+ *   - `spread` 2.5: a card's half-width in its Gaussian's own spreads (its light past that is under 5%).
  */
-export const NIGHT_FIXED = { hideAbove: 0.05, cool: 9000, warm: 4200, spread: 2.5, tierEvery: 30 } as const;
+export const NIGHT_FIXED = { hideAbove: 0.05, cool: 9000, warm: 4200, spread: 2.5 } as const;
 
 /** Where the world's sky's group stands its sphere: inside the dome (`SKY_RADIUS` 3500 × 1.6) and well inside any far plane. */
 const BAND_SPHERE = 4800;
@@ -474,7 +472,7 @@ function spaceStarsMaterial(u: NightUniforms): MeshBasicNodeMaterial {
   return m;
 }
 
-/** The quad every card is drawn on, with the catalogue's three attributes as instance data, the tier's count drawn. */
+/** The quad every card is drawn on, with the catalogue's three attributes as instance data; how many are drawn is written each frame. */
 function starsGeometry(cat: StarCatalogue): THREE.InstancedBufferGeometry {
   const g = new THREE.InstancedBufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3));
@@ -558,9 +556,6 @@ export class NightSky {
   private baked = false;
   private bakeReady = false;
   private dialSeen = -1;
-  /** The tier read at the last night frame (`tierIndexOf`: 0 Low to 3 Ultra, −1 a custom set), −9 before the first. */
-  private tierAt = -9;
-  private tierCount = 8000;
   private unit = 0;
   /** The prover's switch (`__debug.stars({ off: true })`): the night not drawn, for an A/B on one screen; nothing else moves. */
   off = false;
@@ -707,7 +702,7 @@ export class NightSky {
 
   /**
    * Once a game frame after the air's frame (`AirRun.frame`): the sky's turn from the air's sun, the look's numbers, the towns'
-   * glows from the camera (`NIGHT_IN`), the tier's count, and by day nothing drawn. Reads fields and writes kept numbers:
+   * glows from the camera (`NIGHT_IN`), the stars drawn, and by day nothing drawn. Reads fields and writes kept numbers:
    * allocates nothing (but on the frame a dial or the map's numbers moved).
    */
   frame(): void {
@@ -765,19 +760,14 @@ export class NightSky {
       s.z = sh[i * 4 + 2];
       s.w = sh[i * 4 + 3];
     }
-    // The tier's count, read every few frames (a read compares the tier table).
-    if (this.frames % NIGHT_FIXED.tierEvery === 1) {
-      this.tierAt = tierIndexOf(liveSettings());
-      this.tierCount = countOfTier(this.tierAt);
-    }
     const g = this.stars.geometry;
-    if (g.instanceCount !== this.tierCount) g.instanceCount = this.tierCount;
+    if (g.instanceCount !== T.count) g.instanceCount = T.count;
   }
 
   /**
    * Pass 3, row 23c: a space zone's frame, after the eye's (`spaceStarsRun`, which the world runs first): drawn while the zone's
    * own stars are asked for (`SPACE_STARS.ours`) and the band is baked; the frame stays the space frame (the identity written at
-   * the making); the look's numbers, the eye's gain and its limit written into the kept vectors' own fields; the tier's count.
+   * the making); the look's numbers, the eye's gain and its limit written into the kept vectors' own fields; the stars drawn.
    * Allocates nothing (but on the frame a dial or the map's numbers moved).
    */
   private spaceFrame(): void {
@@ -799,12 +789,8 @@ export class NightSky {
     const eye = this.u.eye;
     eye.x = O.gain;
     eye.y = O.limit + T.seeing;
-    if (this.frames % NIGHT_FIXED.tierEvery === 1) {
-      this.tierAt = tierIndexOf(liveSettings());
-      this.tierCount = countOfTier(this.tierAt);
-    }
     const g = this.stars.geometry;
-    if (g.instanceCount !== this.tierCount) g.instanceCount = this.tierCount;
+    if (g.instanceCount !== T.count) g.instanceCount = T.count;
   }
 
   /** What `__debug.stars()` says of this sky. */
@@ -829,7 +815,6 @@ export class NightSky {
       drawn: this.group.visible,
       why: this.group.visible ? null : this.off ? "off by the prover's switch (stars({ off: false }) puts it back)" : !this.baked ? 'the band is not baked yet' : this.space ? spaceWhy : `day: the light on a level surface (${n3(AIR.frame.level)}) is over ${NIGHT_FIXED.hideAbove}, where no star is seen`,
       stars: {
-        tier: this.tierAt === -9 ? 'not read yet (it is read on the night\'s frames)' : (['low', 'medium', 'high', 'ultra'][this.tierAt] ?? "custom (High's count)"),
         drawn: this.stars.geometry.instanceCount,
         of: this.cat.count,
         brightest: n3(this.cat.brightest),

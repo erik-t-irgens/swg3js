@@ -78,7 +78,7 @@ export const ref = (u: { value: unknown }): Any => uniform(u.value as never).set
 export const liveVec2 = (u: { value: unknown }): Any => uniform(new THREE.Vector2()).setGroup(renderGroup).onRenderUpdate(() => u.value as THREE.Vector2);
 export const liveVec3 = (read: () => THREE.Vector3): Any => uniform(new THREE.Vector3()).setGroup(renderGroup).onRenderUpdate(read);
 
-/** A linear-filtered half-float texel of its own, a slot's picture until the runner binds one (each slot its own: one texture held by two slots of a graph is one binding). */
+/** A linear-filtered half-float texel, a slot's picture until the runner binds one. */
 function fallback(): THREE.DataTexture {
   const t = new THREE.DataTexture(new Uint16Array(4), 1, 1, THREE.RGBAFormat, THREE.HalfFloatType);
   t.minFilter = t.magFilter = THREE.LinearFilter;

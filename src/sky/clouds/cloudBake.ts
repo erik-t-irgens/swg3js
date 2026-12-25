@@ -34,7 +34,8 @@
 //
 // Every number lives in kept arrays (no number is handed to a frame's call, nothing is made). Nothing of three here.
 
-import { CLOUD_LAYER_MAX, CLOUD_LAYER_VEC4 } from './cloudLayers.ts';
+import { CLOUD_LAYER_MAX, CLOUD_LAYER_VEC4, STACK_BASE, STACK_COUNT, STACK_MARK, STACK_TOP } from './cloudLayers.ts';
+import { CLOUD_SCALE } from './cloudScale.ts';
 import type { JumpOps } from './cloudJump.ts';
 
 /** The grids' cells a side (both grids). */
@@ -368,6 +369,11 @@ export function bakeReset(): void {
  * there was in no cell): 1 wherever the highest drawn layer's top stands within the grids' 13 km over the floor (every slice where it
  * was, to the bit), else the slices the top needs on the far lattice over the far grid's 26, so both grids' slices stand taller by that
  * share and reach it. On the lattice, so a top that moves a little moves nothing (a moved stretch makes the grids invalid).
+ *
+ * The high clouds' sheet (`cirrusSheet.ts`) stands in no cell: its shade goes into the light where a cell's line toward the light crosses
+ * it, so it asks for no floor and no height. Alone in the sky it gives the grids its wind, and they stand on the ground: with the sheet's
+ * own base for a floor, 8 km up, a place under it is followed up the light to there, which under a sun below some 8 degrees is past the
+ * grids' edge, and the sheet's shade ended on a straight line across the land.
  */
 export function bakeFloorFrame(stack: Float32Array | Float64Array | null, count: number): void {
   const I = BAKE_IN;
@@ -378,17 +384,27 @@ export function bakeFloorFrame(stack: Float32Array | Float64Array | null, count:
   const V = CLOUD_LAYER_VEC4 * 4;
   let lo = Number.POSITIVE_INFINITY;
   let hi = Number.NEGATIVE_INFINITY;
+  let sheet = -1;
   for (let i = 0; i < count && i < CLOUD_LAYER_MAX; i++) {
     const o = i * V;
-    if (!(stack[o + 7] > 0.5)) continue;
-    const b = stack[o] - I[12];
+    if (!(stack[o + STACK_COUNT] > 0.5)) continue;
+    if (stack[o + STACK_MARK] > 0.5) {
+      sheet = i;
+      continue;
+    }
+    const b = stack[o + STACK_BASE] - I[12];
     if (b < lo) {
       lo = b;
       I[19] = i;
     }
-    if (stack[o + 1] > hi) hi = stack[o + 1];
+    if (stack[o + STACK_TOP] > hi) hi = stack[o + STACK_TOP];
   }
-  if (lo === Number.POSITIVE_INFINITY) return;
+  if (lo === Number.POSITIVE_INFINITY) {
+    if (sheet < 0) return;
+    I[19] = sheet;
+    lo = CLOUD_SCALE[1];
+    hi = lo;
+  }
   const cellF = BAKE_GRIDS.far.cell * (I[4] > 0 ? I[4] : 1);
   I[5] = Math.floor(lo / cellF) * cellF;
   const need = Math.ceil((hi - I[5]) / cellF);

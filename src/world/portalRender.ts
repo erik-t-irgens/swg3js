@@ -424,6 +424,8 @@ export class PortalRenderer {
     // On WebGPU there is no `renderBufferDirect` to hook (the GPU port's step 3): a pass that throws is still caught, and
     // named by the pass rather than the object.
     if (!GPU.webgpu) this.hookDraws();
+    // And nobody hands the frame report its draws there, so its pass rows say so rather than nought.
+    PERF.drawsCounted = !GPU.webgpu;
     // A skeleton is worked out once a frame inside `render`, not once a pass (commit 3b, `skeletonOnce.ts`).
     installSkeletonOnce();
     this.portalMat = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false, depthTest: true, side: THREE.DoubleSide });
@@ -832,8 +834,10 @@ export class PortalRenderer {
    * building the camera is in), so every pass shares the same lighting.
    */
   private renderShadows(scene: THREE.Scene, view: Building | null): void {
-    // On WebGPU (the GPU port's step 3) three draws the sun's cascades itself, once a frame, in the first pass of the frame
-    // that lights with the sun (the world pass's, whose layers its shadow camera takes); no probe pass, no hold, no batches.
+    // On WebGPU (the GPU port's step 3) three draws the sun's cascades itself, in the first pass of the frame that lights with
+    // the sun (the world pass's, whose layers its shadow camera takes): the near one every frame, the middle and far ones held
+    // by age as WebGL's are (`heldCsm.ts`, armed once a frame by `World.updateShadows` through `sun.ts`; at a revision of three
+    // it was not read against, every one every frame). So there is nothing to draw here: no probe pass, no batches.
     if (GPU.webgpu) {
       SHADOW_STRAYS.seen = 0;
       return;

@@ -92,6 +92,9 @@ const pyrAll = pyramidOf(hdr, laid, coarse, centre, shift);
 let pBad = 0;
 for (let L = 0; L < pyr.levels; L++) for (let k = 0; k < pyr.lo[L].length; k++) if (!Object.is(pyr.lo[L][k], pyrAll.lo[L][k]) || !Object.is(pyr.hi[L][k], pyrAll.hi[L][k])) pBad++;
 ok(pBad === 0, "the pyramid made again over the laid tiles' leaves and every level above is pyramidOf's of the laid heights, to the bit");
+// Edited in place, the object the same: its number is what tells the kept pieces to be chosen again (`RingChoice`).
+pyramidRelay(pyr, hdr, laid, coarse, centre, 9e6, 9e6, 9e6 + 100, 9e6 + 100);
+ok(pyr.moved === rects.length && pyrAll.moved === 0, `and its number went up once for each of the ${rects.length} tiles laid, and not for a rectangle off its ground`);
 // A late file: another store laid over the first, the same as it laid from scratch; emptied, the bake again.
 const late = new HeightEdits();
 const dl = new Float32Array(1024).fill(3.5);

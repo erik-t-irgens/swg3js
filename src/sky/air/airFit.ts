@@ -8,14 +8,16 @@
 //     wavelength alone, never in strength, until the physical sky beside the noon sun has the hue of the row's clear colour
 //     at noon as near as such a law can (a purple or a green no clear air makes is left to the steer dial);
 //   - **the dusk colour becomes the ozone tint.** A clear row's ozone is scaled until the zenith with the sun just set has
-//     the blue-to-red balance of the row's clear colour at dusk, never under half of Earth's (`OZONE_MIN`), which keeps a
-//     clear twilight's zenith blue.
+//     the blue-to-red balance of the row's clear colour at dusk, never under three quarters of Earth's (`OZONE_MIN`), which
+//     keeps a clear twilight's zenith blue.
+// Both are read off under the haze of the world's own clear day (`airParams.ts`'s `clearDayOf`), never the live visibility
+// slider's, which moves the haze alone. The sky tint's power is the owner's to set by hand (`airParams.ts`'s `AirDialRow.blue`).
 // A weather row takes its family's clear row's tint and ozone, and differs from it by its haze alone: weather blends
 // numbers, never colours. The world's column densities and each distinct record's multiple-scattering table (`airTwin.ts`)
 // are made here too, for the twin.
 //
 // Pure: plain numbers, so the worker and the node tests run this very code.
-import { F, LUMA_B, LUMA_G, LUMA_R, EARTH, copyRecord, setAirFileFields, setHazeGlow, setHazeTint, setSmoke, setVisibility, smokeOn, worldRecord, type AirFileFields, type AirRecord } from './airParams.ts';
+import { AIR_BLUE_RANGE, F, LUMA_B, LUMA_G, LUMA_R, EARTH, EARTH_POWER, copyRecord, setAirFileFields, setHazeGlow, setHazeTint, setSmoke, setVisibility, smokeOn, worldRecord, type AirFileFields, type AirRecord } from './airParams.ts';
 import type { SmokeDials } from '../look/airProfile.js';
 import { STAR_WHITE } from '../stars.ts';
 
@@ -57,6 +59,8 @@ export interface FitAnswer {
   visShare: number;
   tint: [number, number, number];
   ozone: number;
+  /** The power of the wavelength its clean air scatters by (the painting's, or with the slider set the family's by it). */
+  power: number;
   /** Which distinct record this row is (rows of one record share their tables). */
   distinct: number;
 }
@@ -64,6 +68,8 @@ export interface FitAnswer {
 export interface FitResult {
   planet: string;
   visibilityKm: number;
+  /** The power SWG's painted noon put the world's main clear row at (`mainClearRow`), whatever the slider asks. */
+  painted: number;
   rows: FitAnswer[];
   /** The world's column densities (one table: every row shares its heights). */
   depth: Float32Array;
@@ -218,15 +224,6 @@ function logRatios(c: Float64Array, out: Float64Array): void {
 }
 
 /**
- * How far the tint may move the Rayleigh's power law from Earth's fourth power of the wavelength, either way: the tint turns
- * the sky's hue only along `Î»^-n` (`fitTint`), never channel by channel. Channel by channel, Tatooine's noon picture cut the
- * Rayleigh's red to a third and raised its green by a third, a spectrum no gas scatters, and with the ozone fitted away its
- * dusk sky came out dark green (the wave's review); along a power law the red is always scattered least and transmitted
- * most, so a low sun reddens and the twilight's hue is the ozone's. Two to six spans a whiter sky of larger particles to a
- * deeper blue than any air of ours.
- */
-export const TINT_EXPONENT = { least: 2, most: 6 } as const;
-/**
  * How far ozone may be scaled from Earth's (this to `OZONE_MAX`): ozone's absorption of the orange is what keeps a clear
  * twilight's zenith blue (Hulburt's), and fitted to nought (Tatooine's dusk picture asked 2.4% of Earth's) the zenith turned
  * green over blue. At half of Earth's a reddish world's (Dathomir's forests, the floor binding there) came out grey, blue
@@ -246,11 +243,11 @@ export const OZONE_MAX = 1;
  */
 export const RAYLEIGH_FLOOR = 0.6;
 
-/** Each channel's log of its Rayleigh over the green's per power of the wavelength: Earth's coefficients are `Î»^-4`'s (680, 550, 440 nm). */
+/** Each channel's log of its Rayleigh over the green's per power of the wavelength: Earth's coefficients are `λ^-4`'s (680, 550, 440 nm). */
 const RAY_LOG_R = Math.log(EARTH.rayleigh[0] / EARTH.rayleigh[1]) / 4;
 const RAY_LOG_B = Math.log(EARTH.rayleigh[2] / EARTH.rayleigh[1]) / 4;
 
-/** The record's Rayleigh set to the power law `Î»^-n` about the green, its luminance-weighted strength at Earth's. */
+/** The record's Rayleigh set to the power law `λ^-n` about the green, its luminance-weighted strength at Earth's. */
 function rayleighPower(rec: AirRecord, n: number): void {
   const r = Math.exp(RAY_LOG_R * n);
   const b = Math.exp(RAY_LOG_B * n);
@@ -272,12 +269,13 @@ function hasHue(c: Float64Array): boolean {
 
 /**
  * The Rayleigh turned in hue toward a target sky colour beside the noon sun (45 degrees up, a quarter turn from the sun)
- * along its power law alone (`Î»^-n`, n within `TINT_EXPONENT`, by a golden-section search on the hue's two log ratios), its
- * luminance-weighted strength held at Earth's. Answers the channels' factors over Earth's.
+ * along its power law alone (`λ^-n`, n within `AIR_BLUE_RANGE`, by a golden-section search on the hue's two log ratios), its
+ * luminance-weighted strength held at Earth's. Writes the channels' factors over Earth's into `out` and answers n
+ * (`EARTH_POWER` for a target with no hue, the record's Rayleigh left as it was).
  */
-export function fitTint(rec: AirRecord, target: Float64Array, noonEl: number, out: [number, number, number]): void {
+export function fitTint(rec: AirRecord, target: Float64Array, noonEl: number, out: [number, number, number]): number {
   out[0] = out[1] = out[2] = 1;
-  if (!hasHue(target)) return;
+  if (!hasHue(target)) return EARTH_POWER;
   const want = new Float64Array(2);
   logRatios(target, want);
   const got = new Float64Array(2);
@@ -291,8 +289,8 @@ export function fitTint(rec: AirRecord, target: Float64Array, noonEl: number, ou
     return dr * dr + db * db;
   };
   const phi = (Math.sqrt(5) - 1) / 2;
-  let a: number = TINT_EXPONENT.least;
-  let b: number = TINT_EXPONENT.most;
+  let a: number = AIR_BLUE_RANGE[0];
+  let b: number = AIR_BLUE_RANGE[1];
   let c = b - phi * (b - a);
   let d = a + phi * (b - a);
   let fc = cost(c);
@@ -312,11 +310,16 @@ export function fitTint(rec: AirRecord, target: Float64Array, noonEl: number, ou
       fd = cost(d);
     }
   }
-  rayleighPower(rec, (a + b) / 2);
+  const n = (a + b) / 2;
+  rayleighPower(rec, n);
   out[0] = rec[F.rayR] / EARTH.rayleigh[0];
   out[1] = rec[F.rayG] / EARTH.rayleigh[1];
   out[2] = rec[F.rayB] / EARTH.rayleigh[2];
+  return n;
 }
+
+/** A power held to what the clean air may have (`AIR_BLUE_RANGE`). */
+const heldPower = (n: number): number => (n < AIR_BLUE_RANGE[0] ? AIR_BLUE_RANGE[0] : n > AIR_BLUE_RANGE[1] ? AIR_BLUE_RANGE[1] : n);
 
 const noonDepth = new Float64Array(3);
 
@@ -417,35 +420,83 @@ export function fitOzone(rec: AirRecord, target: Float64Array, least: number = O
 
 // ---------------------------------------------------------------- the whole world
 
+/** The sun's height at SWG's noon, degrees, where a sky names none (every converted ground sky's own is this). */
+const NOON_DEG = 67.5;
+
+/** SWG's own names for the area a world wears wherever no other is painted: most worlds' `global`, Naboo's and Dantooine's `main_base`. */
+const MAIN_AREAS: readonly string[] = ['global', 'main_base'];
+
 /**
- * Every row of a world fitted (the worker's one job, and the node tests'): `visibilityKm` the owner's clear-day dial for
- * this world. Rows whose records come out the same share their tables.
+ * A world's main clear row, the one the blue of the clear sky is set on: the clear row of the area SWG names as the world's own
+ * (`MAIN_AREAS`), else the first clear row, or -1 for a sky with none. Read off the ground's own rules, the row it picks covers the
+ * most ground, or has the very hue of the one that does, on every world of the game. (Never simply the first: Naboo's table opens
+ * with a swamp of 5% of its ground, painted almost white, where nearly every other area is one blue.)
  */
-export function fitWorld(sky: FitSky, visibilityKm: number, gradient: GradientSampler | null = null, ozoneLeast: number = OZONE_MIN, ozoneMost: number = OZONE_MAX, hazeTint: readonly [number, number, number] = GREY_HAZE, glow: number | null = null, smoke: SmokeDials | null = null, rayleighFloor: number = RAYLEIGH_FLOOR): FitResult {
+export function mainClearRow(rows: readonly FitRow[]): number {
+  for (const name of MAIN_AREAS) {
+    const i = rows.findIndex((r) => r.weatherIndex === 0 && r.name.toLowerCase() === name);
+    if (i >= 0) return i;
+  }
+  return rows.findIndex((r) => r.weatherIndex === 0);
+}
+
+/**
+ * A record's clean air at a chosen power of the wavelength, with nothing painted to read: the law laid and the noon sun's light
+ * held, as the fit lays a world's main clear row. For a world seen from elsewhere (`bodyAir.ts`), whose rows are not fitted there.
+ * The record stands at the world's own clear day (`clearDayOf`) as it is handed; the caller lays the live haze after.
+ */
+export function layBlue(rec: AirRecord, power: number, floor: number): void {
+  const noonEl = (NOON_DEG * Math.PI) / 180;
+  const before = noonSunLuminance(rec, noonEl);
+  rayleighPower(rec, heldPower(power));
+  holdNoonSun(rec, before, noonEl, floor);
+}
+
+/**
+ * Every row of a world fitted (the worker's one job, and the node tests'): `visibilityKm` the owner's visibility dial for this
+ * world, `clearDayKm` the world's own clear day, which the clean air is fitted under (the dial's where absent), `blue` the power
+ * the owner chose for its main clear row (nought: the painting's own). Rows whose records come out the same share their tables.
+ */
+export function fitWorld(sky: FitSky, visibilityKm: number, gradient: GradientSampler | null = null, ozoneLeast: number = OZONE_MIN, ozoneMost: number = OZONE_MAX, hazeTint: readonly [number, number, number] = GREY_HAZE, glow: number | null = null, smoke: SmokeDials | null = null, rayleighFloor: number = RAYLEIGH_FLOOR, clearDayKm: number = visibilityKm, blue = 0): FitResult {
   const t0 = typeof performance !== 'undefined' ? performance.now() : 0;
   const rows = sky.blocks;
   const shares = visibilityShares(rows);
-  const noonEl = ((Number.isFinite(sky.sunElevationDegrees) && sky.sunElevationDegrees > 0 ? sky.sunElevationDegrees : 67.5) * Math.PI) / 180;
+  const noonEl = ((Number.isFinite(sky.sunElevationDegrees) && sky.sunElevationDegrees > 0 ? sky.sunElevationDegrees : NOON_DEG) * Math.PI) / 180;
   // Each family's clear row's fit, then every row from its family's (else the world's global's, else the world's base).
   const base = worldRecord(sky.planet);
-  const fitted = new Map<string, { tint: [number, number, number]; ozone: number; rec: AirRecord }>();
+  const fitted = new Map<string, { tint: [number, number, number]; ozone: number; power: number; rec: AirRecord }>();
+  // The painting's power on the main clear row, fitted before any other family, and how far the slider moves every family from
+  // its own painting's.
+  const main = rows[mainClearRow(rows)] as FitRow | undefined;
+  let painted = EARTH_POWER;
+  let move = 0;
   const colour = new Float64Array(3);
-  for (const row of rows) {
+  for (const row of main ? [main, ...rows] : rows) {
     if (row.weatherIndex !== 0) continue;
     const key = row.name.toLowerCase();
     if (fitted.has(key)) continue;
     const rec = new Float64Array(base.length);
     copyRecord(base, rec);
-    setVisibility(rec, visibilityKm);
+    setVisibility(rec, clearDayKm);
     const bytes = rampBytes(row);
     const tint: [number, number, number] = [1, 1, 1];
     let ozone = 1;
+    let power = EARTH_POWER;
     // What SWG's dome shows: the row's gradient picture where it has one (the ramp's clear colour is its haze, not its
     // sky), else the clear colour the dome draws without one.
     const file = row.gradientSky ?? null;
     const fromPicture = (u: number, v: number): boolean => !!file && !!gradient && gradient(file, u, v, colour);
     const noonBefore = noonSunLuminance(rec, noonEl);
-    if (fromPicture(NOON_U, NOON_V) || (!file && bytes && row.ramp && rampLinear(bytes, row.ramp.rows, CLEAR_ROW, NOON_COLUMN, colour))) fitTint(rec, colour, noonEl, tint);
+    if (fromPicture(NOON_U, NOON_V) || (!file && bytes && row.ramp && rampLinear(bytes, row.ramp.rows, CLEAR_ROW, NOON_COLUMN, colour))) power = fitTint(rec, colour, noonEl, tint);
+    if (row === main) {
+      painted = power;
+      if (blue > 0) move = heldPower(blue) - painted;
+    }
+    // The owner's number in place of the painting's, every family moved as one and held to the range; not moved, nothing is laid.
+    if (move !== 0) {
+      power = heldPower(power + move);
+      rayleighPower(rec, power);
+    }
     if (fromPicture(DUSK_U, DUSK_V) || (!file && bytes && row.ramp && rampLinear(bytes, row.ramp.rows, CLEAR_ROW, DUSK_COLUMN, colour))) ozone = fitOzone(rec, colour, ozoneLeast, ozoneMost);
     // The hue fitted, the day's strength put back: the noon sun as bright through this row's air as through the world's own,
     // the Rayleigh never thinned under the world's floor (the colour wave).
@@ -453,7 +504,7 @@ export function fitWorld(sky: FitSky, visibilityKm: number, gradient: GradientSa
     tint[0] = rec[F.rayR] / EARTH.rayleigh[0];
     tint[1] = rec[F.rayG] / EARTH.rayleigh[1];
     tint[2] = rec[F.rayB] / EARTH.rayleigh[2];
-    fitted.set(key, { tint, ozone, rec });
+    fitted.set(key, { tint, ozone, power, rec });
   }
   const globalFit = fitted.get('global') ?? null;
   const answers: FitAnswer[] = [];
@@ -502,10 +553,10 @@ export function fitWorld(sky: FitSky, visibilityKm: number, gradient: GradientSa
       t = { psi, index: tables.size };
       tables.set(key, t);
     }
-    answers.push({ record: rec, psi: t.psi, visShare: shares[i], tint: fam ? fam.tint : [1, 1, 1], ozone: fam ? fam.ozone : 1, distinct: t.index });
+    answers.push({ record: rec, psi: t.psi, visShare: shares[i], tint: fam ? fam.tint : [1, 1, 1], ozone: fam ? fam.ozone : 1, power: fam ? fam.power : EARTH_POWER, distinct: t.index });
   }
   const t1 = typeof performance !== 'undefined' ? performance.now() : 0;
-  return { planet: sky.planet, visibilityKm, rows: answers, depth, distinct: tables.size, ms: t1 - t0 };
+  return { planet: sky.planet, visibilityKm, painted, rows: answers, depth, distinct: tables.size, ms: t1 - t0 };
 }
 
 // ---------------------------------------------------------------- the worker's messages
@@ -515,6 +566,10 @@ export interface FitAsk {
   id: number;
   sky: FitSky;
   visibilityKm: number;
+  /** The world's own clear day, km (`airParams.ts`'s `clearDayOf`), the haze its clean air is fitted under; absent, `visibilityKm`. */
+  clearDayKm?: number;
+  /** The blue of the clear sky, the power chosen for the main clear row (its dial, `airParams.ts`'s `blue`); absent or nought, the painting's own. */
+  blue?: number;
   /** Each gradient picture the rows name, by file, at the address the worker fetches it from. */
   gradients: Record<string, string>;
   /** Pass 2, wave 2: the ozone's limits for this world (the owner's dials, `airParams.ts`'s `ozoneOf`); absent, `OZONE_MIN` and `OZONE_MAX`. */
@@ -557,7 +612,9 @@ export interface FitReply {
   psis: Float32Array[];
   distinct: number;
   ms: number;
-  words: { visShare: number; tint: [number, number, number]; ozone: number }[];
+  /** The power SWG's painted noon put the main clear row at (`FitResult.painted`), for the slider's words. */
+  painted: number;
+  words: { visShare: number; tint: [number, number, number]; ozone: number; power: number }[];
   error?: string;
 }
 
@@ -567,7 +624,7 @@ export function fitReply(ask: FitAsk, gradient: GradientSampler | null = null): 
     if (ask.fileFields !== undefined) setAirFileFields(ask.sky.planet, ask.fileFields);
     if (typeof ask.starWhite === 'number' && Number.isFinite(ask.starWhite)) STAR_WHITE.share = ask.starWhite;
     const floor = typeof ask.rayleighFloor === 'number' && Number.isFinite(ask.rayleighFloor) ? ask.rayleighFloor : RAYLEIGH_FLOOR;
-    const r = fitWorld(ask.sky, ask.visibilityKm, gradient, ask.ozoneMin ?? OZONE_MIN, ask.ozoneMax ?? OZONE_MAX, ask.hazeTint ?? GREY_HAZE, typeof ask.glow === 'number' && Number.isFinite(ask.glow) ? ask.glow : null, ask.smoke ?? null, floor);
+    const r = fitWorld(ask.sky, ask.visibilityKm, gradient, ask.ozoneMin ?? OZONE_MIN, ask.ozoneMax ?? OZONE_MAX, ask.hazeTint ?? GREY_HAZE, typeof ask.glow === 'number' && Number.isFinite(ask.glow) ? ask.glow : null, ask.smoke ?? null, floor, ask.clearDayKm ?? ask.visibilityKm, ask.blue ?? 0);
     return {
       id: ask.id,
       planet: r.planet,
@@ -577,10 +634,11 @@ export function fitReply(ask: FitAsk, gradient: GradientSampler | null = null): 
       psis: r.rows.map((a) => a.psi.slice()),
       distinct: r.distinct,
       ms: r.ms,
-      words: r.rows.map((a) => ({ visShare: a.visShare, tint: a.tint, ozone: a.ozone })),
+      painted: r.painted,
+      words: r.rows.map((a) => ({ visShare: a.visShare, tint: a.tint, ozone: a.ozone, power: a.power })),
     };
   } catch (e) {
-    return { id: ask.id, planet: ask.sky.planet, visibilityKm: ask.visibilityKm, depth: new Float32Array(0), records: [], psis: [], distinct: 0, ms: 0, words: [], error: String((e as Error)?.message ?? e) };
+    return { id: ask.id, planet: ask.sky.planet, visibilityKm: ask.visibilityKm, depth: new Float32Array(0), records: [], psis: [], distinct: 0, ms: 0, painted: EARTH_POWER, words: [], error: String((e as Error)?.message ?? e) };
   }
 }
 

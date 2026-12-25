@@ -835,6 +835,41 @@ const report = () => menu.report() as { picked: string | null; args: string; bus
   ok(asked.handedBack === handedWas + 1 && asked.held.at(-1) === DEBUG_MENU_TUNE.escapeHoldMs, "and gives the mouse back, holding the game's keys aside a moment");
 }
 
+// --- a save of another build ---------------------------------------------------------------------------------
+//
+// The build before this one copied the rolls' moved sliders to cirrus's page once, as it read the store. That page's sliders are another
+// thing's now, so nothing is copied: a store is read as it stands, its pins to the letter, and nothing is written as the menu is made
+// (`cloudDialList.test.ts` holds what the clouds make of such pins).
+{
+  const keptStore = store.get('swg3js.debugMenu')!;
+  const made = () => new DebugMenu(new FakeNode('div') as unknown as HTMLElement, { keys: () => ['Backquote'], canOpen: () => true, freeMouse: () => {}, holdKeys: () => {}, dials: () => null });
+  const said: string[] = [];
+  const info = console.info;
+  console.info = (...a: unknown[]) => void said.push(a.join(' '));
+  const handed: unknown[] = [];
+  const debug = win.__debug as Record<string, unknown>;
+  const cloudsWas = debug.clouds;
+  debug.clouds = (o: unknown) => (handed.push(o), 'laid');
+  try {
+    ok(!keptStore.includes('once'), 'a store of this build carries no mark of a change to it');
+    const pinArgs = '{ tune: { sheets: { stratocumulus: { base: { density: 1.7 }, evening: { erodeHigh: 0.17 } } } } }';
+    for (const once of [undefined, ['cirrus page']]) {
+      handed.length = 0;
+      const text = JSON.stringify({ history: [], pinned: [{ helper: 'clouds', on: 'debug', args: pinArgs, atStart: true }], last: null, once });
+      store.set('swg3js.debugMenu', text);
+      const menu2 = made();
+      ok(store.get('swg3js.debugMenu') === text && said.length === 0, `a store ${once ? 'the build before had marked' : 'from before cirrus had a page'} is left to the letter as the menu is made, and nothing is said`);
+      await menu2.runAtStart(() => {});
+      ok(JSON.stringify(handed) === '[{"tune":{"sheets":{"stratocumulus":{"base":{"density":1.7},"evening":{"erodeHigh":0.17}}}}}]', "and its pin hands the clouds the rolls' numbers alone, as he pinned them");
+      menu2.dispose();
+    }
+  } finally {
+    console.info = info;
+    debug.clouds = cloudsWas;
+    store.set('swg3js.debugMenu', keptStore);
+  }
+}
+
 // --- where the mouse goes, in main.ts ------------------------------------------------------------------------
 //
 // Node cannot load main.ts, so what it hands the window is read. The window may be opened over a tab

@@ -200,7 +200,7 @@ export class PropCatalogue {
    */
   async model(def: PropDef): Promise<THREE.Group> {
     // Through the getter, never the field: the field is null until something asks, and `release`
-    // empties it on every arrival. Read directly it threw "the props pack has not loaded" for every
+    // empties it as every world is left. Read directly it threw "the props pack has not loaded" for every
     // prop in a panel that was plainly full of them, since nothing had happened to mint one yet.
     const pack = this.pack;
     if (!pack) throw new Error(this.note || 'the props pack has not loaded');

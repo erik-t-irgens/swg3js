@@ -12,6 +12,7 @@
 // Run with --allow-natives-syntax (as `test:perf` does) to check that the stencil accessor leaves every
 // material in V8's fast mode; without it that one check is skipped and says so.
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -21,6 +22,123 @@ import { isShared, legacyCount, PORTAL_REF, setPortalRef, setSharedRef, shareRef
 import { MaterialScan, SCAN_TUNE, SceneAdds, under, type ScanHost } from '../../../src/world/sceneAdds.ts';
 import { HOST_FLAG, furnitureHosts, type HostDef } from '../../../src/world/furnitureHost.ts';
 import { interiorBuildRangeMax, INTERIOR_LEAD, PORTAL_CULL, PORTAL_RANGE } from '../../../src/world/portalVis.ts';
+
+type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
+
+// ---------------------------------------------------------------- the scan's frame, in a process of its own: what it makes
+// The world's own four methods (`scanMaterials`, `adoptMaterials`, `adoptOne`, `adoptMaterial`), cut out of `world.ts` whole, over a scene of
+// every kind of material the wraps know, with the wraps themselves. What only a material's first sight reaches is a stand-in.
+if (process.argv.includes('--alloc')) {
+  const v8 = await import('node:v8');
+  const { PerformanceObserver } = await import('node:perf_hooks');
+  const ts = (await import('typescript')).default;
+  const { wetWrap, WET_WRAP } = await import('../../../src/world/wetness.ts');
+  const { detailWrap, applyDetail } = await import('../../../src/world/detailMap.ts');
+  const { specWrap } = await import('../../../src/world/specular.ts');
+  const { cardWrap, isCard } = await import('../../../src/world/cardRule.ts');
+  const { CARD_LIGHT_TUNE, cardReceives } = await import('../../../src/world/cardLight.ts');
+  const { hangSwayDepth, swayWrap } = await import('../../../src/world/floraSway.ts');
+  const { isPersonMaterial, normalisePerson, takesNormalScale } = await import('../../../src/world/personKeys.ts');
+  const text = readFileSync(new URL('../../../src/world/world.ts', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  const file = ts.createSourceFile('world.ts', text, ts.ScriptTarget.ES2022, true);
+  const taken: string[] = [];
+  const take = (n: import('typescript').Node): void => {
+    if (ts.isMethodDeclaration(n) && ['scanMaterials', 'adoptOne', 'adoptMaterial', 'adoptMaterials'].includes(n.name.getText(file))) taken.push(n.getText(file));
+    ts.forEachChild(n, take);
+  };
+  take(file);
+  assert.equal(taken.length, 4, 'the four methods of the world are where they were');
+  const code = ts.transpileModule(`class Cut { ${taken.join('\n')} }`, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText.replace(/^export \{\};?\s*$/m, '');
+  const none = (): void => {};
+  const names: Record<string, unknown> = {
+    THREE, GPU: { webgpu: false }, WET_WRAP, wetWrap, detailWrap, specWrap, cardWrap, isCard, CARD_LIGHT_TUNE, cardReceives, hangSwayDepth, swayWrap, isPersonMaterial, normalisePerson, takesNormalScale,
+    normalYOf: () => 1, surfaces: { adopt: none }, joinModelReflections: none, markSeePerson: none, cardOfTree: () => true, perf: { count: none }, CNT: { scanRoots: 0, scanWhole: 1, scanMissed: 2 },
+  };
+  const Cut = new Function(...Object.keys(names), `${code}\nreturn Cut;`)(...Object.values(names)) as new () => Any;
+  const adds = new SceneAdds();
+  const scene = new THREE.Scene();
+  const world = new Cut();
+  const mats = new Set<THREE.Material>();
+  const joined = new WeakSet<THREE.Material>();
+  Object.assign(world, {
+    csm: { setupMaterial: (m: THREE.Material) => (m.onBeforeCompile = none) },
+    portals: { registerMaterial: (m: THREE.Material) => void mats.add(m) },
+    compiledMaterials: new WeakSet(),
+    csmMaterials: joined,
+    normalScale: new THREE.Vector2(1, 1),
+    scan: new MaterialScan(adds),
+  });
+  let queued = 0;
+  world.scanHost = { scene, adopt: (r: THREE.Object3D) => world.adoptMaterials(r), adoptOne: (o: THREE.Object3D) => world.adoptOne(o), compile: (fresh: THREE.Object3D[]) => void (queued += fresh.length), behindScreen: false } satisfies ScanHost;
+  const geo = new THREE.BoxGeometry();
+  const kinds: ((i: number) => THREE.Object3D)[] = [
+    () => new THREE.Mesh(geo, new THREE.MeshStandardMaterial()),
+    () => {
+      const m = new THREE.MeshStandardMaterial();
+      m.userData.swgSpec = { mode: 'phong', color: [1, 1, 1], power: 20, mask: 'unmasked' };
+      return new THREE.Mesh(geo, m);
+    },
+    () => {
+      const m = new THREE.MeshStandardMaterial();
+      m.userData.swgSpec = { mode: 'none', color: [0, 0, 0], power: 0, mask: 'unmasked' };
+      m.userData.swgCardBlend = false;
+      m.userData.swgSway = 'test:nobody';
+      return new THREE.Mesh(geo, m);
+    },
+    () => {
+      const m = new THREE.MeshStandardMaterial();
+      applyDetail(m, new THREE.Texture());
+      return new THREE.Mesh(geo, m);
+    },
+    () => new THREE.Mesh(geo, [new THREE.MeshStandardMaterial(), new THREE.MeshBasicMaterial()]),
+    () => new THREE.Sprite(new THREE.SpriteMaterial()),
+    () => new THREE.Group(),
+  ];
+  let at: THREE.Object3D = scene;
+  for (let i = 0; i < 4200; i++) {
+    const o = kinds[i % kinds.length](i);
+    if (i % 60 === 0) scene.add((at = new THREE.Group()));
+    at.add(o);
+    if (i % 9 === 0) at = o;
+  }
+  // The clock's numbers made beforehand, and handed on as the game's own frame hands its one: a list that holds objects too, so
+  // reading one out of it makes nothing.
+  const clock: Any[] = [{}];
+  for (let i = 1; i <= 6000; i++) clock.push(i * 16.683);
+  let k = 0;
+  let past = 0;
+  const frame = (): void => {
+    if (++k > 6000) {
+      k = 1;
+      past++;
+      world.scan.roundAt -= 6000 * 16.683;
+      world.scan.slicedAt -= 6000 * 16.683;
+      world.scan.ranAt -= 6000 * 16.683;
+    }
+    world.scanMaterials(clock[k]);
+  };
+  const gc = (globalThis as Any).gc as (o?: unknown) => void;
+  let collections = 0;
+  new PerformanceObserver((l) => (collections += l.getEntries().length)).observe({ entryTypes: ['gc'] });
+  const young = (): number => v8.getHeapSpaceStatistics().find((s) => s.space_name === 'new_space')!.space_used_size;
+  const turn = () => new Promise((r) => setImmediate(r));
+  let best = Number.POSITIVE_INFINITY;
+  for (let w = 0; w < 6; w++) {
+    for (let i = 0; i < 3000; i++) frame();
+    gc({ type: 'minor' });
+    await turn();
+    await turn();
+    const c0 = collections;
+    const b = young();
+    for (let i = 0; i < 3000; i++) frame();
+    const a = young();
+    await turn();
+    await turn();
+    if (collections === c0) best = Math.min(best, (a - b) / 3000);
+  }
+  console.log(JSON.stringify({ bytes: best, rounds: world.scan.stats.whole, queued, materials: mats.size, past }));
+  process.exit(0);
+}
 
 let checks = 0;
 const ok = (cond: boolean, what: string) => {
@@ -388,88 +506,262 @@ for (const planet of ['tatooine', 'naboo', 'corellia']) {
   scene.add(new THREE.Group());
   adds.clear();
   ok(adds.pending === 0 && adds.drain(scene, () => assert.fail('nothing to walk')) === 0, 'a cleared queue walks nothing');
-  ok(SCAN_TUNE.queued && SCAN_TUNE.backstopMs >= 8 * SCAN_TUNE.everyMs, 'the scan walks what was added, and the whole scene only every eight scans or more');
+  ok(SCAN_TUNE.queued && SCAN_TUNE.backstopMs >= 8 * SCAN_TUNE.everyMs, 'the scan walks what was added, and its safety walk goes round the whole scene once in eight scans or more');
 }
 
 {
-  // The scan itself (`MaterialScan`), driven over a real scene with an adopt that does what the world's does
-  // to the one thing that matters here: says which drawables' materials it has not seen before.
+  // The scan itself (`MaterialScan`), run a frame at a time over a real scene the size of a town, with an adopt that does what
+  // the world's does to the one thing that matters here: says which drawables' materials it has not seen before.
   const scene = new THREE.Scene();
   const adds = new SceneAdds();
   adds.watch(scene);
   const known = new Set<THREE.Material>();
   const compiled: THREE.Object3D[] = [];
+  /** What the safety walk has looked at since this was last emptied, and how often. */
+  const looked = new Map<THREE.Object3D, number>();
+  let looks = 0;
   let screen = false;
+  const isNew = (o: THREE.Object3D): boolean => {
+    const m = (o as THREE.Mesh).material as THREE.Material | undefined;
+    if (!(o as THREE.Mesh).isMesh || !m || known.has(m)) return false;
+    known.add(m);
+    return true;
+  };
   const host: ScanHost = {
     scene,
     adopt: (root) => {
       const fresh: THREE.Object3D[] = [];
       root.traverse((o) => {
-        const m = (o as THREE.Mesh).material as THREE.Material | undefined;
-        if (!(o as THREE.Mesh).isMesh || !m || known.has(m)) return;
-        known.add(m);
-        fresh.push(o);
+        if (isNew(o)) fresh.push(o);
       });
       return fresh;
+    },
+    adoptOne: (o) => {
+      looks++;
+      looked.set(o, (looked.get(o) ?? 0) + 1);
+      return isNew(o);
     },
     compile: (fresh) => compiled.push(...fresh),
     get behindScreen() {
       return screen;
     },
   };
+  const boxGeometry = new THREE.BoxGeometry();
+  const mesh = (): THREE.Mesh => new THREE.Mesh(boxGeometry, new THREE.MeshBasicMaterial());
+  const plain = new THREE.MeshBasicMaterial();
+  /** A street: a hundred things under one group, one of them five deep. */
+  const street = (): THREE.Group => {
+    const g = new THREE.Group();
+    for (let i = 0; i < 94; i++) g.add(new THREE.Mesh(boxGeometry, plain));
+    let at: THREE.Object3D = g;
+    for (let i = 0; i < 5; i++) at.add((at = new THREE.Group()));
+    return g;
+  };
+  const town = new THREE.Group();
+  for (let i = 0; i < 60; i++) town.add(street());
+  scene.add(town);
+  const everything = (): THREE.Object3D[] => {
+    const out: THREE.Object3D[] = [];
+    scene.traverse((o) => out.push(o));
+    return out;
+  };
   const scan = new MaterialScan(adds);
   const tune = { queued: true, everyMs: 250, backstopMs: 2000 };
-  scan.run(0, host, tune);
-  ok(scan.last.whole && scan.stats.whole === 1, 'the first scan walks the whole scene');
+  let at = 0;
+  let most = 0;
+  const frame = (step = 1000 / 60, t = tune): void => {
+    at += step;
+    const before = looks;
+    scan.run(at, host, t);
+    most = Math.max(most, looks - before);
+  };
+  const frames = (ms: number, step = 1000 / 60, t = tune): { roots: number; whole: number; missed: number } => {
+    const sum = { roots: 0, whole: 0, missed: 0 };
+    for (const end = at + ms - 0.01; at < end; ) {
+      frame(step, t);
+      sum.roots += scan.last.roots;
+      if (scan.last.whole) sum.whole++;
+      sum.missed += scan.last.missed;
+    }
+    return sum;
+  };
+  const onceEach = (): boolean => everything().every((o) => looked.get(o) === 1) && looked.size === everything().length;
+  const size = everything().length;
+  frame();
+  ok(scan.last.roots === 1 && !scan.last.whole && looks < 60, `the first frame walks what was added, and looks at ${looks} of the scene's ${size} objects besides`);
+  while (!scan.last.whole && at < 10000) frame();
+  ok(onceEach() && at < 2500, `the first round, the scene's size not known yet, takes ${(at / 1000).toFixed(1)} s and looks at everything once`);
+  looked.clear();
+  most = 0;
+  const rounds = frames(20000);
+  ok((rounds.whole === 10 || rounds.whole === 9) && [...looked.values()].every((n) => n >= 9 && n <= 11) && looked.size === size, `twenty seconds are ${rounds.whole} rounds, each looking at everything once`);
+  ok(most <= Math.ceil((size * 1000) / 60 / 2000) + 1, `and no frame of a sixtieth looks at more than its share (${most} at the most, of ${size})`);
+  most = 0;
+  frames(4000, 1000);
+  ok(most <= Math.ceil(size / 8), `nor a frame that comes a second late at more than an eighth of the scene (${most})`);
+  // Frames slow all the time: the round takes its two seconds all the same.
+  for (const fps of [30, 15, 8, 5]) {
+    while (!scan.last.whole) frame(1000 / fps);
+    const slow = frames(20000, 1000 / fps);
+    ok(slow.whole >= 9 && slow.whole <= 10, `at ${fps} frames a second twenty seconds are ${slow.whole} rounds as well`);
+  }
+
+  // What the ordinary scan hears of, as it was.
   const container = new THREE.Group();
   scene.add(container);
-  const tierMesh = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial());
+  const tierMesh = mesh();
   scene.add(tierMesh);
-  scan.run(250, host, tune);
-  ok(scan.last.roots === 2 && !scan.last.whole && compiled.includes(tierMesh) && known.has(tierMesh.material as THREE.Material), 'a mesh added to the scene is walked from the queue at the next scan, adopted and queued to compile, with no whole-scene walk');
-  // Something hung deeper, under a container already standing that nobody watches: the queue does not hear it.
-  const deep = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial());
-  container.add(deep);
-  scan.run(500, host, tune);
-  ok(scan.last.roots === 0 && !known.has(deep.material as THREE.Material), 'a mesh hung under a container nobody watches is not found by the queued scan');
-  scan.run(1750, host, tune);
-  ok(!scan.last.whole && scan.stats.missed === 0, 'nor before the backstop is due');
-  scan.run(2000, host, tune);
-  ok(scan.last.whole && scan.last.missed === 1 && scan.stats.missed === 1 && scan.stats.missedInPlay === 1 && compiled.includes(deep), 'the backstop finds it two seconds after the last whole walk, adopts and compiles it, and counts it missed in play');
+  const heard = frames(300);
+  ok(heard.roots === 2 && heard.missed === 0 && compiled.includes(tierMesh) && known.has(tierMesh.material as THREE.Material), 'a mesh added to the scene is walked from the queue at the next scan, adopted and queued to compile, and is no miss');
+
+  // Hung deeper, under containers already standing that nobody watches: the queue does not hear of it, wherever it hangs and
+  // however far round the walk is.
+  const deepest = (g: THREE.Object3D): THREE.Object3D => (g.children.length ? deepest(g.children[g.children.length - 1]) : g);
+  const places = [container, town, town.children[0], town.children[59], deepest(town.children[30])];
+  let longest = 0;
+  let found = 0;
+  for (const place of places) {
+    for (const into of [0, 400, 900, 1700]) {
+      frames(2000 + into);
+      const o = mesh();
+      place.add(o);
+      const from = at;
+      let roots = 0;
+      while (!known.has(o.material as THREE.Material) && at - from < 6000) {
+        frame();
+        roots += scan.last.roots;
+      }
+      longest = Math.max(longest, at - from);
+      if (roots === 0 && scan.last.missed === 1 && compiled[compiled.length - 1] === o) found++;
+    }
+  }
+  ok(found === 20 && scan.stats.missed === 20 && scan.stats.missedInPlay === 20, 'the safety walk finds a mesh hung where nobody watches, adopts and compiles it, and counts it missed in play, once');
+  ok(longest <= 2100, `within one round of its arrival, wherever it hangs and however far round the walk was (${Math.round(longest)} ms at the longest)`);
+  container.add(mesh());
+  frames(2100);
   ok(/Mesh under Group under Scene/.test(scan.stats.lastMissed[scan.stats.lastMissed.length - 1]), `and names where it hung: "${scan.stats.lastMissed[scan.stats.lastMissed.length - 1]}"`);
-  const deep2 = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial());
-  container.add(deep2);
+
+  // A branch taken out of the scene while the walk is in the middle of it.
+  const leaving = town.children[20] as THREE.Group;
+  const inside: THREE.Object3D[] = [];
+  leaving.traverse((o) => inside.push(o));
+  while (!scan.last.whole) frame();
+  looked.clear();
+  while (inside.filter((o) => looked.has(o)).length < 20) frame();
+  const before = inside.filter((o) => looked.has(o)).length;
+  ok(before < inside.length, `(${before} of a branch's ${inside.length} objects are looked at when it goes)`);
+  const held = scan as unknown as { ahead: (THREE.Object3D | null)[]; n: number };
+  ok(held.ahead.some((o) => o !== null && inside.includes(o)), '(and the rest of it waits)');
+  town.remove(leaving);
+  leaving.add(mesh());
+  while (!scan.last.whole) frame();
+  ok(inside.filter((o) => looked.has(o)).length === before && !known.has((leaving.children[leaving.children.length - 1] as THREE.Mesh).material as THREE.Material), 'a branch taken out in the middle of a round is looked at no further, and nothing hung on it is adopted');
+  ok(everything().every((o) => looked.get(o) === 1), 'everything still standing is looked at once all the same');
+  ok(held.n === 0 && held.ahead.every((o) => o === null), 'and nothing is held once the round is done');
+  town.add(leaving);
+  ok(frames(4200).missed === 1 && inside.every((o) => looked.has(o)), 'put back, it is found with what was hung on it meanwhile');
+
+  // A world let go in the middle of a round: nothing of it kept, and the walk goes on over what stands next.
+  while (held.n < 20) frame();
+  scan.clear();
+  ok(held.n === 0 && held.ahead.every((o) => o === null), 'a world let go in the middle of a round leaves nothing held');
+  looked.clear();
+  while (!scan.last.whole) frame();
+  ok(onceEach(), 'and the next round looks at everything once');
+  // An arrival: a scene of almost nothing gone round for a while, then a world's worth of things at once behind the screen, its
+  // size told (`sized`, from `World.setupShadowMaterials`). Not told, the first round goes at the empty scene's pace.
+  const cut = /\n  private setupShadowMaterials\(\): void (\{\n[\s\S]*?\n  \})\n/.exec(readFileSync(new URL('../../../src/world/world.ts', import.meta.url), 'utf8').replace(/\r\n/g, '\n'));
+  assert.ok(cut, 'the method an arrival hands its materials over by is where it was');
+  const tell = new Function('return function () ' + cut[1])() as (this: Any) => void;
+  const arrives = (told: boolean): number => {
+    const bare = new THREE.Scene();
+    bare.add(new THREE.Group());
+    const own = new MaterialScan(new SceneAdds());
+    const its: ScanHost = { ...host, scene: bare, behindScreen: false };
+    let t = 0;
+    const step = (): void => own.run((t += 1000 / 30), its, tune);
+    while (own.stats.whole < 3) step();
+    for (let i = 0; i < 60; i++) bare.children[0].add(street());
+    // By the world's own method, cut out whole: it walks what stands in the scene and hands the count on.
+    if (told) tell.call({ scene: bare, scan: own, adoptMaterials: () => [] });
+    const from = t;
+    const rounds = own.stats.whole;
+    while (own.stats.whole === rounds) step();
+    return t - from;
+  };
+  const [told, untold] = [arrives(true), arrives(false)];
+  ok(told <= 4100 && untold > told + 300, `a world just arrived is gone round in its two seconds, after the wait for the round's turn (${Math.round(told)} ms told its size, ${Math.round(untold)} not)`);
+
+  // Behind a loading screen, and hidden while it is dressed (a fighter's rig): found, but nothing could have drawn it.
+  let [missed, inPlay] = [scan.stats.missed, scan.stats.missedInPlay];
+  container.add(mesh());
   screen = true;
-  scan.run(4000, host, tune);
-  ok(scan.stats.missed === 2 && scan.stats.missedInPlay === 1 && /behind a screen/.test(scan.stats.lastMissed[scan.stats.lastMissed.length - 1]), 'one found behind a loading screen is counted missed but not in play, since nothing drew it');
+  frames(2100);
+  ok(scan.stats.missed === missed + 1 && scan.stats.missedInPlay === inPlay && /behind a screen/.test(scan.stats.lastMissed[scan.stats.lastMissed.length - 1]), 'one found behind a loading screen is counted missed but not in play, since nothing drew it');
   screen = false;
-  // Hung under a group kept hidden while it is dressed (a fighter's rig): found, but nothing could have drawn it.
   const rig = new THREE.Group();
   rig.visible = false;
   container.add(rig);
-  rig.add(new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial()));
-  scan.run(6000, host, tune);
-  ok(scan.stats.missed === 3 && scan.stats.missedInPlay === 1 && /\(hidden\)/.test(scan.stats.lastMissed[scan.stats.lastMissed.length - 1]), 'one found under a group still hidden is counted missed but not in play: nothing drew it before its own path adopts it');
-  // Watched, the same container's adds are heard.
+  rig.add(mesh());
+  frames(2100);
+  ok(scan.stats.missed === missed + 2 && scan.stats.missedInPlay === inPlay && /\(hidden\)/.test(scan.stats.lastMissed[scan.stats.lastMissed.length - 1]), 'one found under a group still hidden is counted missed but not in play: nothing drew it before its own path adopts it');
+  // Watched, the same container's adds are heard, and are no miss whichever comes to them first.
   adds.watch(container);
-  const deep3 = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial());
-  container.add(deep3);
-  scan.run(6250, host, tune);
-  ok(scan.last.roots === 1 && known.has(deep3.material as THREE.Material) && scan.stats.missed === 3, 'watched, a container\'s adds are walked from the queue and never reach the backstop');
+  [missed, inPlay] = [scan.stats.missed, scan.stats.missedInPlay];
+  let either = 0;
+  for (let i = 0; i < 40; i++) {
+    const o = mesh();
+    container.add(o);
+    const roots = frames(270).roots;
+    if (roots === 1 && known.has(o.material as THREE.Material)) either++;
+  }
+  ok(either === 40 && scan.stats.missed === missed, 'watched, a container\'s adds are walked from the queue, and are no miss');
+  {
+    const small = new THREE.Scene();
+    const own = new SceneAdds();
+    own.watch(small);
+    const quick = new MaterialScan(own);
+    const soon = { queued: true, everyMs: 250, backstopMs: 20 };
+    const its: ScanHost = { ...host, scene: small, behindScreen: false };
+    quick.run(0, its, soon);
+    const o = new THREE.Group();
+    const m = mesh();
+    o.add(m);
+    small.add(o);
+    quick.run(30, its, soon);
+    ok(known.has(m.material as THREE.Material) && compiled[compiled.length - 1] === m && own.pending === 1 && quick.stats.missed === 0, 'one the walk comes to before the scan that would have is adopted there and then, and is no miss: the queue had heard of it');
+    quick.run(260, its, soon);
+    ok(quick.last.roots === 1 && own.pending === 0 && quick.stats.missed === 0, 'and the scan has nothing left to do for it');
+    looks = 0;
+    for (let t = 300; t < 10300; t += 10) quick.run(t, its, tune);
+    ok(looks === 5 * 3 && quick.last.missed === 0, `a scene of three objects is gone round once in two seconds too, and not on every frame (${looks} looks in ten seconds)`);
+  }
   // A root added and removed again before the scan is skipped, and never adopted.
-  const brief = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial());
+  const brief = mesh();
   scene.add(brief);
   scene.remove(brief);
-  scan.run(6500, host, tune);
+  frames(2100);
   ok(!known.has(brief.material as THREE.Material), 'a mesh taken away again before the scan is not adopted, so nothing it had joins a set it has left');
-  // The old way: the whole scene every scan, and nothing counted missed.
+  // The old way, which the frame report's `scanNew` switch still puts beside the new: the whole scene every scan, nothing
+  // counted missed, and no slice between.
   const old = { queued: false, everyMs: 250, backstopMs: 2000 };
-  const deep4 = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial());
-  container.add(deep4);
-  const wholeBefore = scan.stats.whole;
-  scan.run(6750, host, old);
-  scan.run(7000, host, old);
-  ok(scan.stats.whole === wholeBefore + 2 && known.has(deep4.material as THREE.Material) && scan.stats.missed === 3 && adds.pending === 0, 'switched off it walks the whole scene every time, finds what is new, counts nothing missed and keeps no queue');
+  while (held.n < 20) frame();
+  const deep4 = mesh();
+  town.add(deep4);
+  scene.add(mesh());
+  missed = scan.stats.missed;
+  looks = 0;
+  const wholes = frames(1000, 1000 / 60, old);
+  ok(wholes.whole >= 3 && wholes.whole <= 4 && known.has(deep4.material as THREE.Material) && scan.stats.missed === missed && adds.pending === 0 && looks === 0 && held.n === 0, 'switched off it walks the whole scene at every scan, finds what is new, counts nothing missed, keeps no queue and holds nothing');
+
+  // And a frame of it makes nothing, through the world's own four methods and the materials' own wraps (the child above).
+  for (let i = 0; i < 3; i++) {
+    const child = spawnSync(process.execPath, ['--expose-gc', fileURLToPath(import.meta.url), '--alloc'], { encoding: 'utf8' });
+    const said = child.stdout.trim().split('\n').pop() ?? '';
+    assert.ok(said.startsWith('{'), `the child answered: ${said} ${child.stderr.slice(-600)}`);
+    const a = JSON.parse(said) as { bytes: number; rounds: number; materials: number };
+    ok(a.bytes < 4 && a.rounds > 100 && a.materials > 4000, `a frame of the scan makes nothing, over ${a.materials} materials adopted already (${a.bytes.toFixed(1)} B a frame, which is the heap reading's own; ${a.rounds} rounds)`);
+  }
 }
 
 {
@@ -504,7 +796,8 @@ for (const planet of ['tatooine', 'naboo', 'corellia']) {
   ok(/for \(const c of this\.creatures\) c\.setModel\(m\);\s*this\.onModel\?\.\(this\.group\);/.test(creatures), 'the creatures say when their model is hung');
   ok(/async compileReady\(objects: THREE\.Object3D\[\](, label\?: string)?(, opts\?: \{ roomsLater\?: RoomJob \})?\): Promise<void> \{[\s\S]{0,1200}for \(const o of objects\) this\.adoptMaterials\(o\);\s*const meshes: THREE\.Object3D\[\] = \[\];/.test(world), 'every compile path adopts before it builds a program: a fighter dressed at run time among them');
   ok(/this\.ghost\.hold\(shown\);\s*this\.hangGhost\(\);/.test(main) && /this\.ghost\.hold\(model\);\s*this\.hangGhost\(\);/.test(main) && /this\.world\.watchAdds\(this\.ghost\.group\);[\s\S]{0,40}\}\s*this\.world\.adoptNow\(this\.ghost\.group\);/.test(main), "the placement ghost's see-through copies are adopted the moment it takes a model, and its group is listened to");
-  ok(/if \(now - this\.csmScanAt > SCAN_TUNE\.everyMs\) \{\s*this\.csmScanAt = now;\s*perf\.begin\(SEC\.scan\);\s*this\.scanMaterials\(now\);\s*perf\.end\(SEC\.scan\);/.test(world) && /this\.scan\.run\(now, this\.scanHost\);/.test(world), "the quarter-second scan is `MaterialScan`, timed in the frame report's `scan` section");
+  ok(/\n    perf\.begin\(SEC\.scan\);\s*this\.scanMaterials\(now\);\s*perf\.end\(SEC\.scan\);\s*perf\.begin\(SEC\.compiles\);\s*this\.drainCompiles\(\);\s*perf\.end\(SEC\.compiles\);\s*\}/.test(world) && /this\.scan\.run\(now, this\.scanHost\);/.test(world), "the scan is `MaterialScan`, run every frame and timed in the frame report's `scan` section");
+  ok(/adopt: \(root: THREE\.Object3D\) => world\.adoptMaterials\(root\),\s*adoptOne: \(o: THREE\.Object3D\) => world\.adoptOne\(o\),/.test(world) && /this\.sceneAdds\.clear\(\);\s*this\.scan\.clear\(\);/.test(world), "its safety walk adopts through the very method the whole-scene one does, and a world let go is let go of by it");
   ok(/if \(this\.pack\) this\.forgetMaterials\(this\.pack\.loadedMaterials\(\)\);[\s\S]{0,60}this\.pack\?\.dispose\(\);/.test(world), "a world let go takes its placed objects' materials out of the portal set and the cascades before its pack disposes them");
   ok(/const placed = this\.behindScreen && !inPlay \? this\.placedStandIns\(\) : \[\];/.test(world) && /this\.world\.warmPlaced\(this\.player\.worldPos\);/.test(main) && /this\.warmPlaced\(spawn\);/.test(world), "the old rule's models round an arrival are loaded behind the screen and their programs built from stand-ins in the screen's own sweep");
   ok(/if \(PLACED_TUNE\.warmWaitMs > 0\) \{[\s\S]{0,120}await this\.world\.placedWarmSettled\(PLACED_TUNE\.warmWaitMs\);\s*\}\s*const tCompile = performance\.now\(\);/.test(main) && /if \(!indoor && this\.compiledMaterials\.has\(prim\.material\)\) continue;/.test(world), 'the screen waits for them only as long as the knob says, before its sweep, and an indoor piece is always warmed for the rooms\' pass');

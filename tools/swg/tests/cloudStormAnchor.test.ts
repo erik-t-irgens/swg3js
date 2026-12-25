@@ -61,9 +61,13 @@ const tree = async (base: string): Promise<Any> => ({
   RH: await load(base, 'world/rainHere.ts'),
   WS: await load(base, 'world/weatherSchedule.ts'),
   LM: await load(base, 'lab/labMath.ts'),
+  CL: await load(base, 'sky/clouds/cloudClimate.ts'),
 });
 const N = await tree(NEW);
 const O = await tree(OLD);
+// What is held here is the code, never the worlds' rows (`cloudStacks.test.ts` pins those), so the base's own low rows are laid on both
+// builds for the two worlds read below, and every number is held to the bit.
+for (const w of ['naboo', 'dantooine']) N.CL.CLOUD_CLIMATES[w].low = O.CL.CLOUD_CLIMATES[w].low;
 // (The look's starts the droplets' light moved, held at the base's for the whole suite, which reads them only to compare: `leanLanes.ts`.)
 leanStartsHeld((await load(NEW, 'sky/clouds/cloudShape.ts')).CLOUD_LOOK, (await load(OLD, 'sky/clouds/cloudShape.ts')).CLOUD_LOOK);
 const ST = await load(NEW, 'sky/clouds/cloudStorm.ts');

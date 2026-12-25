@@ -51,6 +51,7 @@ interface Deck {
   base: number;
   thickness?: number;
   density?: number;
+  /** The heaps' cell, metres: its first type's own where it is left out, so putting another type first would move every clear and cloudy region. */
   cellSize?: number;
   drift?: number;
   turn?: number;
@@ -127,15 +128,16 @@ export const CLOUD_CLIMATES: Readonly<Record<string, WorldStart>> = {
     middle: mid(['altocumulus'], [0.01, 0.01, 0, 0, 0], 5000),
     high: high(['cirrus', 'cirrostratus'], [0.15, 0.21, 0.27, 0.4, 0.55], 9000, { shares: [[1, 1, 0.7, 0.4, 0.3], [0, 0.25, 0.5, 0.8, 1]] }),
   },
-  // Mild and green: fair cumulus building through the afternoon, the rain deck coming in at the stormier levels; middle and high cloud.
+  // Mild and green: fair cumulus building through the afternoon with flat rolls of stratocumulus among it, the rain deck coming in at
+  // the stormier levels; high cloud. The heaps lead on a fair day, here, on Taanab and on Dantooine.
   naboo: {
     scale: 1,
     moist: 0.2,
     ceiling: 11000,
     // SWG's rows thunder here: light thunder at level 2, heavy at 3, the big lightning storm at 4.
     thunder: [0, 0, 0.05, 0.1, 0.2],
-    why: 'Mild green world of plains, swamps and lakes (lore); rain at its stormier levels: a low deck near 1.1 km of fair cumulus building through the afternoon, giving way to nimbostratus as the rain comes; cirrus.',
-    low: { types: ['cumulus', 'nimbostratus'], shares: [[1, 1, 0.7, 0.3, 0.1], [0, 0, 0.3, 0.7, 0.9]], cover: [0.16, 0.28, 0.41, 0.75, 0.95], base: 1100, diurnal: 0.2 },
+    why: 'Mild green world of plains, swamps and lakes (lore); rain at its stormier levels: a low deck near 1.1 km of fair cumulus building through the afternoon with flat rolls of stratocumulus among it, giving way to nimbostratus as the rain comes; cirrus.',
+    low: { types: ['cumulus', 'stratocumulus', 'nimbostratus'], shares: [[0.85, 0.75, 0.5, 0.2, 0.05], [0.15, 0.25, 0.3, 0.25, 0.15], [0, 0, 0.2, 0.55, 0.8]], cover: [0.16, 0.28, 0.41, 0.75, 0.95], base: 1100, cellSize: 1600, diurnal: 0.2 },
     middle: mid(['altocumulus', 'altostratus'], [0, 0.13, 0.29, 0.5, 0.5], 3800, { shares: [[1, 0.8, 0.6, 0.3, 0.2], [0, 0.2, 0.4, 0.7, 0.8]] }),
     high: high(['cirrus'], [0.15, 0.21, 0.29, 0.22, 0.16], 8500),
   },
@@ -163,15 +165,16 @@ export const CLOUD_CLIMATES: Readonly<Record<string, WorldStart>> = {
     middle: mid(['altostratus'], [0, 0.1, 0.28, 0.45, 0.45], 3500),
     high: high(['cirrostratus'], [0.1, 0.21, 0.35, 0.36, 0.28], 8000),
   },
-  // Rolling grassland: fair cumulus over the plains by day, plains storms rising from them when it rains, altocumulus, cirrus.
+  // Rolling grassland: fair cumulus over the plains by day, a few rolls where the heaps spread out, plains storms rising from them when it
+  // rains, cirrus. The storm type's shares are how many storms are born, so the rolls take theirs from the heaps alone.
   dantooine: {
     scale: 1,
     moist: -0.2,
     ceiling: 12000,
     // SWG's rows thunder here: light thunder at level 2, heavy at 3, the big lightning storm at 4 (its own storm share is larger at each).
     thunder: [0, 0, 0.05, 0.1, 0.2],
-    why: 'Grassland and plains world (lore: savannas, steppes); rain from its first level: a low deck near 1.3 km of fair cumulus building by day over the plains, cumulonimbus rising from it as a plains storm when it rains; cirrus.',
-    low: { types: ['cumulus', 'cumulonimbus'], shares: [[1, 0.9, 0.75, 0.6, 0.5], [0, 0.1, 0.25, 0.4, 0.5]], cover: [0.12, 0.24, 0.28, 0.32, 0.35], base: 1300, thickness: TOWER_TOP - 1300, diurnal: 0.25 },
+    why: 'Grassland and plains world (lore: savannas, steppes); rain from its first level: a low deck near 1.3 km of fair cumulus building by day over the plains and spreading here and there into flat stratocumulus, cumulonimbus rising from it as a plains storm when it rains; cirrus.',
+    low: { types: ['cumulus', 'stratocumulus', 'cumulonimbus'], shares: [[0.85, 0.7, 0.55, 0.4, 0.3], [0.15, 0.2, 0.2, 0.2, 0.2], [0, 0.1, 0.25, 0.4, 0.5]], cover: [0.12, 0.24, 0.28, 0.32, 0.35], base: 1300, thickness: TOWER_TOP - 1300, cellSize: 1600, diurnal: 0.25 },
     middle: mid(['altocumulus'], [0.03, 0.1, 0.18, 0.17, 0.14], 4000),
     high: high(['cirrus'], [0.1, 0.15, 0.28, 0.35, 0.35], 9000),
   },
@@ -209,14 +212,15 @@ export const CLOUD_CLIMATES: Readonly<Record<string, WorldStart>> = {
     middle: mid(['altocumulus'], [0.01, 0.04, 0.06, 0.09, 0.09], 4000),
     high: high(['cirrus', 'cirrostratus'], [0.1, 0.21, 0.35, 0.41, 0.49], 9500, { shares: [[1, 1, 0.8, 0.6, 0.5], [0, 0, 0.2, 0.4, 0.5]] }),
   },
-  // Twisted forest, swamp and mountain, fog in every row, storms in its sheets: low stratus, dark heaps, storm towers, a lid.
+  // Twisted forest, swamp and mountain, a fog effect hung at every level in 2 of its 23 areas, rain from the first level: low stratus, dark
+  // rolls, storm towers.
   dathomir: {
     scale: 1,
     moist: 0.6,
     ceiling: 11000,
     // SWG's rows thunder here: light thunder at level 1, heavy at 2 and 3, the big lightning storm at 4 (its own storm share is larger at each).
     thunder: [0, 0.05, 0.1, 0.1, 0.2],
-    why: 'World of twisted forest, swamp and mountain (lore); its rows hang fog at every level and rain from the first, its sheets show storm: a wet low deck near 0.4 km of stratus for the fog and dark stratocumulus, cumulonimbus rising from it as it rains; high cloud it hardly shows.',
+    why: 'World of twisted forest, swamp and mountain (lore); its rows rain from the first level and hang fog in two of its areas, its sheets show storm: a wet low deck near 0.4 km of stratus and dark stratocumulus, cumulonimbus rising from it as it rains; high cloud it hardly shows.',
     low: { types: ['stratus', 'stratocumulus', 'cumulonimbus'], shares: [[0.4, 0.35, 0.3, 0.25, 0.2], [0.6, 0.5, 0.45, 0.35, 0.3], [0, 0.15, 0.25, 0.4, 0.5]], cover: [0.31, 0.42, 0.51, 0.66, 0.7], base: 400, thickness: TOWER_TOP - 400, density: 1.2 },
     middle: mid(['altostratus'], [0, 0.14, 0.35, 0.56, 0.63], 4000),
     high: high(['cirrus'], [0.02, 0.04, 0, 0.01, 0.01], 8500),
@@ -257,13 +261,14 @@ export const CLOUD_CLIMATES: Readonly<Record<string, WorldStart>> = {
     middle: mid(['altostratus'], [0.42, 0.63, 0.85, 0.84, 0.84], 3000, { density: 1.3 }),
     high: high(['cirrostratus'], [0.21, 0.28, 0.35, 0.35, 0.35], 9000),
   },
-  // A farming world of meadows: fair weather heaps over the fields, the rain deck at the stormier levels, altocumulus, cirrus.
+  // A farming world of meadows: fair weather heaps and flat rolls over the fields, the rain deck at the stormier levels, cirrus. Its base
+  // stands as over dry inland plains, where summer heaps' bases lie about 1.5 km up.
   taanab: {
     scale: 1,
     moist: 0,
     ceiling: 11000,
-    why: 'Farming world of reddish-brown meadows and fields (lore); rain at its stormier levels: a low deck near 1.2 km of fair cumulus over the fields by day, giving way to nimbostratus as the rain comes; cirrus.',
-    low: { types: ['cumulus', 'nimbostratus'], shares: [[1, 1, 0.7, 0.3, 0.1], [0, 0, 0.3, 0.7, 0.9]], cover: [0.12, 0.24, 0.36, 0.75, 0.9], base: 1200, diurnal: 0.2 },
+    why: 'Farming world of reddish-brown meadows and fields (lore); rain at its stormier levels: a low deck near 1.4 km of fair cumulus and flat rolls of stratocumulus over the fields by day, giving way to nimbostratus as the rain comes; cirrus.',
+    low: { types: ['cumulus', 'stratocumulus', 'nimbostratus'], shares: [[0.7, 0.55, 0.4, 0.2, 0.05], [0.3, 0.45, 0.4, 0.25, 0.15], [0, 0, 0.2, 0.55, 0.8]], cover: [0.12, 0.24, 0.36, 0.75, 0.9], base: 1400, cellSize: 1600, diurnal: 0.2 },
     middle: mid(['altocumulus'], [0.03, 0.09, 0.22, 0.22, 0.18], 3800),
     high: high(['cirrus'], [0.1, 0.15, 0.21, 0.22, 0.16], 8500),
   },
@@ -350,14 +355,18 @@ export const STORM_DECK_NAME = 'Storm deck';
  * stormy level these worlds' skies are their own decks' as before. Raising its covers by hand lays it as any deck of cumulonimbus is laid
  * (towering cumulus between its storms, part 3's stand-in).
  *
- * Why nothing is taken from the low deck, and why a second layer rather than a fourth type in it (the brief's three-type limit, measured
- * in step 3's part 1 report): a deck's noise is read in a frame its streak divides (`streakInto`, its types' stretch weighed by their
- * plain shares, the means of their rows by level), about the camera less a drift summed since 2026 (some 10^8 m), so a thousandth moved
- * in any row's mean reads the deck's noise somewhere else entirely, at every level, a fair one too; a cover moved at a thundering level
- * moves the mean the field holds the deck to (`meanShiftInto`) at the levels the field reaches from it, levels 0 and 1 among them; and
- * a deck that took cumulonimbus in would stand as thick as cumulonimbus's column, so the towers "Towers raise" holds under its top would
- * stand taller on a fair day (Naboo's fair cumulus towers 3.0 km to 3.75, Kashyyyk's towering 4.5 km to 9). A storm deck beside it moves
- * none of that. Fresh records.
+ * Why nothing is taken from the low deck, and why a second layer rather than a fourth type in it (the brief's three-type limit): a cover
+ * moved at a thundering level moves the mean the field holds the deck to (`meanShiftInto`) at the levels the field reaches from it, levels
+ * 0 and 1 among them; and a deck that took cumulonimbus in would stand as thick as cumulonimbus's column, so the towers "Towers raise"
+ * holds under its top would stand taller on a fair day (Naboo's fair cumulus towers 3.0 km to 3.75, Kashyyyk's towering 4.5 km to 9). A
+ * storm deck beside it moves none of that. Fresh records.
+ *
+ * What a share moved in a low deck does: the clouds' noise (while the types' sheets give it one size and stretch, as at the starts) and
+ * the map of where cloud stands keep their places. What moves, at every level, is the outlines: the bend of the map's read
+ * (`CLOUD_LOOK.warp`, up to 400 m either way) is read in a frame the deck's streak divides (`streakInto`, its types' stretch weighed by
+ * the means of their rows by level), about the camera less a drift summed since 2026 (some 10^8 m), so a thousandth moved in a mean
+ * reads that bend somewhere else. And with it the kind at a place, and at the wetter levels a little of the local cover (the deck's mean
+ * held). A first type changed moves the regions too, unless `cellSize` is written out.
  */
 export function thunderDecks(start: WorldStart, low: CloudLayer): CloudLayer[] {
   const th = start.thunder;

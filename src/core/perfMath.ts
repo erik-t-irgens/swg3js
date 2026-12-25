@@ -88,10 +88,11 @@ export interface PassRow {
   gpuMs: number | null;
   /** How many passes of this kind a frame made (the interiors are one per building drawn). */
   calls: number;
-  draws: number;
-  skinned: number;
-  instanced: number;
-  instances: number;
+  /** What was drawn, by WebGL's own draw hook; null on WebGPU, which has none (`__debug.gpu({ perf })` counts there). */
+  draws: number | null;
+  skinned: number | null;
+  instanced: number | null;
+  instances: number | null;
   triangles: number;
 }
 
@@ -112,7 +113,8 @@ export interface PerfReport {
   calls: number;
   sections: SectionRow[];
   passes: PassRow[];
-  shadow: { casters: number[]; strays: number };
+  /** The shadow casters each cascade drew; null where the draws are not counted (WebGPU), as the pass rows' draws are. */
+  shadow: { casters: number[]; strays: number } | null;
   /** Counters by group ('skeletons', 'streaming', and whatever later steps add), each a mean per frame or the last value of a gauge. */
   groups: Record<string, Record<string, number>>;
   /** The switches registered, with the value each holds now. */
@@ -145,12 +147,15 @@ export function formatReport(r: PerfReport): string {
   }
   if (r.passes.length) {
     const gpu = r.passes.some((p) => p.gpuMs !== null);
+    // The draws' columns only where they are counted: on WebGPU they would be a table of noughts that says nothing was drawn.
+    const counted = r.passes.some((p) => p.draws !== null);
+    const n = (v: number | null, w: number): string => lpad(Math.round(v ?? 0).toString(), w);
     L.push('');
-    L.push(`${pad('pass (per frame)', 14)}${lpad('ms', 7)}${gpu ? lpad('gpu', 7) : ''}${lpad('n', 5)}${lpad('draws', 8)}${lpad('skinned', 9)}${lpad('inst', 7)}${lpad('instances', 11)}${lpad('tris', 10)}`);
+    L.push(`${pad('pass (per frame)', 14)}${lpad('ms', 7)}${gpu ? lpad('gpu', 7) : ''}${lpad('n', 5)}${counted ? `${lpad('draws', 8)}${lpad('skinned', 9)}${lpad('inst', 7)}${lpad('instances', 11)}` : ''}${lpad('tris', 10)}`);
     for (const p of r.passes) {
-      L.push(`${pad(p.name, 14)}${lpad(fmt(p.ms), 7)}${gpu ? lpad(p.gpuMs === null ? '-' : fmt(p.gpuMs), 7) : ''}${lpad(fmt(p.calls), 5)}${lpad(Math.round(p.draws).toString(), 8)}${lpad(Math.round(p.skinned).toString(), 9)}${lpad(Math.round(p.instanced).toString(), 7)}${lpad(Math.round(p.instances).toString(), 11)}${lpad(Math.round(p.triangles).toString(), 10)}`);
+      L.push(`${pad(p.name, 14)}${lpad(fmt(p.ms), 7)}${gpu ? lpad(p.gpuMs === null ? '-' : fmt(p.gpuMs), 7) : ''}${lpad(fmt(p.calls), 5)}${counted ? `${n(p.draws, 8)}${n(p.skinned, 9)}${n(p.instanced, 7)}${n(p.instances, 11)}` : ''}${n(p.triangles, 10)}`);
     }
-    L.push(`shadow casters per cascade ${r.shadow.casters.map((c) => Math.round(c)).join(' / ') || '-'}   strays ${Math.round(r.shadow.strays)}`);
+    if (r.shadow) L.push(`shadow casters per cascade ${r.shadow.casters.map((c) => Math.round(c)).join(' / ') || '-'}   strays ${Math.round(r.shadow.strays)}`);
   }
   const groups = Object.keys(r.groups);
   if (groups.length) L.push('');

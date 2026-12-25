@@ -223,10 +223,15 @@ function glslFloat(v: number): string {
 const N_SRC = MAX_FLARE_SOURCES;
 const N_CLOUD = MAX_CLOUD_LAYERS;
 
-/** Stands in for a missing cloud layer; its opacity uniform is 0, so it is never read. Shared by every pass instance, never disposed. */
+/**
+ * Stands in for a missing cloud layer; its opacity uniform is 0, so it is never read. Shared by every pass instance, never
+ * disposed. Filtered linearly as the sheets are: the WebGPU program is built over it, and one filtered nearest both ways has
+ * every sheet after it fetched texel by texel and held at its edge, though the sheets tile.
+ */
 const EMPTY_CLOUD = (() => {
   const t = new THREE.DataTexture(new Uint8Array([0, 0, 0, 0]), 1, 1);
   t.name = 'fx.flare.noCloud';
+  t.minFilter = t.magFilter = THREE.LinearFilter;
   t.needsUpdate = true;
   return t;
 })();

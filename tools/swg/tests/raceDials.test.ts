@@ -11,7 +11,8 @@ import { readFileSync } from 'node:fs';
 import { evaluateArgs } from '../../../src/ui/debugModel.ts';
 import { allDials, dialMoved, dialText, movedArgs, movedLine, readDials, resetDials, snapDial, stepDecimals, type Dial, type DialSet } from '../../../src/ui/dials.ts';
 import { ENGINE_TUNE, tuneEngines } from '../../../src/vehicles/drivetrain.ts';
-import { ENGINE_DIALS, RACE_DIALS, vehicleDialsFor } from '../../../src/vehicles/raceDials.ts';
+import { HULL_RULE } from '../../../src/vehicles/hullRule.ts';
+import { ENGINE_DIALS, HULL_DIALS, RACE_DIALS, vehicleDialsFor } from '../../../src/vehicles/raceDials.ts';
 import { RACE_BASE, RACE_GEN, RACE_TUNE, tuneBase, tuneRace } from '../../../src/vehicles/raceTune.ts';
 import { TRACK_DIALS } from '../../../src/race/trackDials.ts';
 import { TRACK_TUNE, tuneTrack } from '../../../src/race/trackTune.ts';
@@ -71,12 +72,13 @@ table.c = 0.5;
 
 // --- 2. every racing dial moves the number its helper moves -------------------------------------------------------
 
-const sets = [RACE_DIALS, ENGINE_DIALS, TRACK_DIALS];
-ok(vehicleDialsFor('race') === RACE_DIALS && vehicleDialsFor('engines') === ENGINE_DIALS && vehicleDialsFor('track') === TRACK_DIALS && vehicleDialsFor('perf') === null, 'race, engines and track have dials, and nothing else does');
+const sets = [RACE_DIALS, ENGINE_DIALS, TRACK_DIALS, HULL_DIALS];
+ok(vehicleDialsFor('race') === RACE_DIALS && vehicleDialsFor('engines') === ENGINE_DIALS && vehicleDialsFor('track') === TRACK_DIALS && vehicleDialsFor('hullParts') === HULL_DIALS && vehicleDialsFor('perf') === null, 'race, engines, track and a shoved ship have dials, and nothing else does');
 
 /** The field a dial's key names, read straight off the table its helper writes, never through the dial. */
 function fieldOf(set: DialSet, key: string): unknown {
   const p = key.split('.');
+  if (set === HULL_DIALS) return (HULL_RULE as unknown as Record<string, unknown>)[key];
   if (set === ENGINE_DIALS) {
     assert.equal(p[0], 'tune');
     return (ENGINE_TUNE as unknown as Record<string, unknown>)[p[1]];

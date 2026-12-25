@@ -364,8 +364,9 @@ class LoosePropPool {
         .setRestitution(PROPS.restitution)
         .setFriction(PROPS.friction);
       const collider = physics.world.createCollider(desc, body);
-      // Outdoors, and found by everything: a query that passes a group meets it as it meets a wall.
-      collider.setCollisionGroups(groups(Group.exterior, Group.all));
+      // Outdoors, and found by everything: a query that passes a group meets it as it meets a wall. Its second bit says it
+      // is loose, so a hull's skin, which meets no wall, still shoves it; and it meets no hull's outline (`Group.solid`).
+      collider.setCollisionGroups(groups(Group.exterior | Group.prop, Group.all));
       const prop = new LooseProp(mesh, body, collider, half, crate ? 'crate' : 'ball');
       prop.pos.set(x, y, z);
       prop.stand.set(x, y, z);

@@ -931,8 +931,8 @@ export const burning = new BurningBodies();
 /**
  * Make the fire's own effect ready before anything can be set alight: its batch built hidden in the
  * scene and its textures uploaded, so the loading screen's warm-up compiles it and no fire builds a
- * program on the frame it is first lit. The world's load calls it beside the Force's own, and a
- * second call over the same file prepares nothing again.
+ * program on the frame it is first lit. The world's load calls it, and a second call over the same
+ * file prepares nothing again.
  */
 export async function prepareFireEffect(fx: FirePreparer | null | undefined, renderer: unknown, file: string | null): Promise<boolean> {
   if (!fx || !file) return false;
@@ -967,10 +967,10 @@ export interface FireLookTaken {
  * manager, and make that file ready before anybody can be set alight.
  *
  * **It is called twice on purpose**, and the second call is not a belt. The rack is fetched once at
- * boot and the first world's load races it -- `jedi.ts` re-runs `prepareForceEffects` when the rack
- * lands for the same reason. A load that reached this with no rack in hand would otherwise stand at "no fire" for
- * the whole session on that planet and draw nothing for every burn, with the console line blaming a
- * pack that is perfectly good. So it is called at the world's load **and** where the rack lands.
+ * boot and the first world's load races it. A load that reached this with no rack in hand would
+ * otherwise stand at "no fire" for the whole session on that planet and draw nothing for every burn,
+ * with the console line blaming a pack that is perfectly good. So it is called at the world's load
+ * **and** where the rack lands.
  *
  * With no rack in hand it draws nothing and waits, and asks nobody to say anything about it: which
  * of the two answers a session got is the rack's own line, said once, the first time it is asked.

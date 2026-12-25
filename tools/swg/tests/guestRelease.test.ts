@@ -35,9 +35,8 @@ function body(src: string, signature: string): string {
 
 {
   const release = body(world, '  releaseGuest(pack: AssetPack | null | undefined): void {');
-  const forget = release.indexOf('this.forgetMaterials(pack.loadedMaterials())');
-  const dispose = release.indexOf('pack.dispose()');
-  ok(forget > 0 && dispose > forget, 'releaseGuest forgets every material the pack loaded, then disposes it');
+  const at = ['const materials = pack.loadedMaterials();', 'this.forgetMaterials(materials);', 'this.rowLooks.dropSpares(materials);', 'pack.dispose();'].map((s) => release.indexOf(s));
+  ok(at.every((n, i) => n > (i ? at[i - 1] : 0)), "releaseGuest forgets every material the pack loaded, lets the rows' spare copies of them go, then disposes it");
   ok(/if \(!pack \|\| pack === this\.pack\) return;/.test(release), 'and never touches the world\'s own pack, which unload lets go itself');
 }
 
@@ -50,8 +49,20 @@ function body(src: string, signature: string): string {
   const release = body(catalogue, '  release(releaseGuest: (pack: AssetPack) => void): void {');
   ok(release.includes('if (this.assets) releaseGuest(this.assets);'), 'the props catalogue hands its world copy to the hand it is given');
   ok(!release.includes('.dispose()'), 'and disposes nothing itself');
-  ok(main.includes('this.props.release((p) => this.world.releaseGuest(p));'), 'and the game hands it the world\'s releaseGuest');
-  ok(!/this\.props\.release\(\)/.test(main), 'with no call left that would dispose it alone');
+  ok(main.includes('this.world.releaseProps = () => this.props.release((p) => this.world.releaseGuest(p));'), 'and the game hands it the world\'s releaseGuest');
+  ok(main.split('this.props.release(').length === 2, 'in one place alone');
+}
+
+// One order for every world left, whichever way (a travel, a jump, the select screen, a captured place): `load` and `leave`
+// both unload first, and the unload lets go of every pack that stood in the world, the props catalogue's among them, before the
+// next world's is asked for.
+{
+  const load = body(world, '  load(planet: PlanetDef, packId = packIdOf(planet)): void {');
+  ok(load.split('\n')[1].trim() === 'this.unload(packId === this.packId);', 'a world loaded lets the one before go first of all');
+  ok(body(world, '  leave(): void {').includes('this.unload();'), 'and so does the way back to the select screen');
+  const unload = body(world, '  private unload(same = false): void {');
+  const at = ['this.rowLooks.clear();', 'this.doors.unload();', 'this.pack?.dispose();', 'this.housePack?.then((p) => this.releaseGuest(p))', 'this.releaseGuest(g);', 'this.releaseGuest(this.furniturePack);', 'this.releaseImports();', 'this.releaseProps?.();', 'surfaces.sweep();'].map((s) => unload.indexOf(s));
+  ok(at.every((n, i) => n > (i ? at[i - 1] : 0)), "the unload lets go of the rows' looks, the doors, the world's own pack and every guest, the props pack among them, and sweeps what no material joined last");
 }
 
 console.log(`\n${checks} checks passed`);

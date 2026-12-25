@@ -147,9 +147,8 @@ const stackOf = (ly: Any): { stack: Float32Array; count: number } => {
   const mine = stackOf(LY);
   const old = stackOf(OLY);
   const prev = stackOf(PLY);
-  // (The cirrus layer's s6.w, the profile's high flag, one in the builds before, is packed nought here.)
-  const unflag = (s: Float32Array): number[] => Array.from(s).map((v, i) => (i % 40 === 27 && v === 1 ? 0 : v));
-  ok(differN(Array.from(mine.stack), unflag(old.stack)) === 0 && differN(Array.from(mine.stack), unflag(prev.stack)) === 0 && mine.count === old.count, `the three builds pack the same stack (${mine.count} layers) but ours' high flag, so their frames are written from one`);
+  // (The cirrus layer's s6.w is one in all three: the profile's high flag in the builds before, the mark of the sheet that draws it here.)
+  ok(differN(Array.from(mine.stack), Array.from(old.stack)) === 0 && differN(Array.from(mine.stack), Array.from(prev.stack)) === 0 && mine.count === old.count && mine.stack[40 + 27] === 1, `the three builds pack the same stack (${mine.count} layers), so their frames are written from one`);
   /** A build's march's uniforms as its frame writes them (its dials, its reach and, in the tree, its way). */
   const tree = (): [string, number][] => {
     MA.writeDials(U);

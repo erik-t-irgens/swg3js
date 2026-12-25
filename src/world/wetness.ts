@@ -6,7 +6,7 @@
 // compiled into each program once, when the material first joins, and skipped by a branch
 // while everything is dry.
 import * as THREE from 'three';
-import { wrapCompile, type Wrappable } from './compileHooks.ts';
+import { chainHas, wrapCompile, type Wrappable } from './compileHooks.ts';
 
 /** Stands for "no surface known here" in the roof map (the same value as the roof grid's ROOF_OPEN). */
 const OPEN = -1e9;
@@ -335,7 +335,8 @@ export const WET_HOOK = Symbol('wetObject');
  * its chain and is wrapped afresh, which is what it needs.
  */
 export function applyWetness(mat: THREE.MeshStandardMaterial): void {
-  wrapCompile(mat as unknown as Wrappable, WET_HOOK, 'wet-object', (shader) => injectWetness(shader as unknown as THREE.WebGLProgramParametersWithUniforms, 'object'));
+  // Asked before the injection's closure is made, as the highlight's is (`applySpec`): the scan comes by on every frame.
+  if (!chainHas(mat.onBeforeCompile, WET_HOOK)) wrapCompile(mat as unknown as Wrappable, WET_HOOK, 'wet-object', (shader) => injectWetness(shader as unknown as THREE.WebGLProgramParametersWithUniforms, 'object'));
 }
 
 /** What the scan decided for each material, by the first mesh it was met on. */

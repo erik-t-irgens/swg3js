@@ -6,10 +6,11 @@
 // of muscle, and the skin underneath is hidden only while something actually covers it.
 
 import * as THREE from 'three';
-import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { Customizer, isRecipeMesh, recipeMeshOf, type RecipeRender, type RenderShare } from './customizer.ts';
 import { characterRender } from './recipeWorker.ts';
-import { recordPartSources, type LookSources, type PartFile, type PartSources } from '../world/mobiles/lookShare.ts';
+import type { LookSources } from '../world/mobiles/lookShare.ts';
+import { WornPictures, sharedImages } from '../world/sharedImages.ts';
 import { markActor } from '../world/portalRender.ts';
 import { HeadSplitView, SHADOW_ONLY_MASK, countSet, cullIndex, headBoneFlags, headRule, headTriangleFlags, partitionHead, splitsMesh, type HeadRule, type HeadStatusRow } from './headHide.ts';
 import { fitFor, garmentMeshesOf, isHairKey, packPartOf, type ItemFit } from '../core/inventory.ts';
@@ -151,8 +152,8 @@ export interface CharacterOptions {
   skipRig?: boolean;
   /**
    * Built once to be shared with other characters of the same body (a look the mobiles stand, never a
-   * player): its renders go through this share, and where each mesh and texture came from is kept so
-   * the finished look can be put on the shared pieces (`lookSources`, src/world/mobiles/lookShare.ts).
+   * player): its renders go through this share, and where each mesh came from is kept so the finished
+   * look can be put on the shared pieces (`lookSources`, src/world/mobiles/lookShare.ts).
    */
   share?: RenderShare;
   /**
@@ -321,6 +322,9 @@ export class Character {
   customizer: Customizer | null = null;
   private pendingCustomizer: Customizer | null = null;
 
+  /** What its parts wear of the game's one list of pictures (`sharedImages.ts`), a piece taken off among them: it stays loaded. */
+  private readonly pictures = new WornPictures();
+
   /** The normal maps' scale for the live recipes' maps, set from the settings before a character loads. */
   static readonly normalScale = new THREE.Vector2(1, 1);
 
@@ -362,13 +366,18 @@ export class Character {
     }
     const character = new Character(manifest, clipList);
     character.dir = dir;
-    if (opts.share) character.sources = { meshes: new WeakMap(), textures: new WeakMap() };
+    if (opts.share) character.sources = new WeakMap();
     const dress = new Set(wear ?? manifest.defaultWear ?? []);
     // Every mesh of the appearance itself, whatever its layer (partsShown.ts).
     const wanted = partsToLoad(manifest.parts, dress);
     if (!wanted.length) throw new Error(`${id}: the parts pack has nothing to show`);
-    for (const def of wanted) await character.addPart(def.name, [def], true);
-    if (!character.skeleton) throw new Error(`${id}: no part carried a skeleton`);
+    try {
+      for (const def of wanted) await character.addPart(def.name, [def], true);
+      if (!character.skeleton) throw new Error(`${id}: no part carried a skeleton`);
+    } catch (err) {
+      character.letGo();
+      throw err;
+    }
     character.applyOcclusion();
     // A look built to share renders through its share, never the customizer's private branch (`renderOff` stays null
     // for it, or it would hold textures of its own); the share's renders are made in the characters' worker all the
@@ -385,6 +394,15 @@ export class Character {
     if (await customizer.addSource(dir)) character.customizer = customizer;
     else character.pendingCustomizer = customizer;
     return character;
+  }
+
+  /**
+   * The character is leaving for good: the pictures its parts brought given back to the list, where they go with their last
+   * wearer. Whoever drops a character calls it, a window still drawing the figure holding them for itself. Nothing else of it
+   * is freed, a piece that lands afterwards keeps nothing, and a second time does nothing.
+   */
+  letGo(): void {
+    this.pictures.give();
   }
 
   /**
@@ -497,7 +515,9 @@ export class Character {
     for (const def of defs) {
       const url = (def.dir ?? this.dir) + def.file;
       // Float32 joints and the morph ladder at load (`skinnedLoad.ts`), before anything draws the piece.
-      const gltf = await new GLTFLoader().register(skinnedPlugin).loadAsync(url);
+      const gltf = await new GLTFLoader().register(skinnedPlugin).register((p) => sharedImages.plugin(p)).loadAsync(url);
+      // A window with a renderer of its own may show any piece (the wardrobe's, the select screen's, the dresser's).
+      await this.pictures.land(gltf, true);
       scenes.push(gltf.scene);
       const own: THREE.SkinnedMesh[] = [];
       gltf.scene.traverse((o) => {
@@ -505,7 +525,7 @@ export class Character {
         if (s.isSkinnedMesh) own.push(s);
       });
       meshes.push(...own);
-      if (this.sources) await this.recordSources(gltf, url, own);
+      own.forEach((s, index) => this.sources?.set(s, { file: url, index }));
     }
     const first = !this.skeleton;
     if (first) {
@@ -615,31 +635,18 @@ export class Character {
   private readonly bareSkin = new Set<THREE.SkinnedMesh>();
 
   /**
-   * Where each mesh and each part texture came from, kept only for a character built to share
-   * (`CharacterOptions.share`), as `recordPartSources` (src/world/mobiles/lookShare.ts) keys them. Null
-   * for everyone else, who pays nothing for it.
+   * Where each mesh came from, its part file and its place among that file's meshes, kept only for a
+   * character built to share (`CharacterOptions.share`). Null for everyone else.
    */
-  private sources: PartSources | null = null;
-
-  /** One part file's meshes and textures into `sources`, read from what the parser already holds. */
-  private recordSources(gltf: GLTF, file: string, meshes: THREE.SkinnedMesh[]): Promise<void> {
-    return recordPartSources(gltf.parser as unknown as PartFile, file, meshes, this.sources!);
-  }
+  private sources: WeakMap<THREE.Mesh, { file: string; index: number }> | null = null;
 
   /**
-   * What a character built to share is made of and where each piece came from, for putting it on the
-   * shared pieces once it is finished (`shareLook`); null for a character not built that way. The
-   * skeleton is named by the folder it came from: every part is fitted to that folder's first part.
+   * What a character is made of and, for one built to share, where each mesh came from, for putting it on
+   * the shared pieces once it is finished (`shareLook`). The skeleton is named by the folder it came from:
+   * every part is fitted to that folder's first part.
    */
-  lookSources(): LookSources | null {
-    const src = this.sources;
-    if (!src) return null;
-    return {
-      root: this.group,
-      skeleton: this.dir,
-      meshSource: (m) => src.meshes.get(m) ?? null,
-      textureSource: (t) => src.textures.get(t) ?? null,
-    };
+  lookSources(): LookSources {
+    return { root: this.group, skeleton: this.dir, meshSource: (m) => this.sources?.get(m) ?? null };
   }
 
   /**

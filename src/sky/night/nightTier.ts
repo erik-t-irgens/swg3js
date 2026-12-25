@@ -1,8 +1,8 @@
-// Which quality tier the settings hold (the GPU port's pass 2, wave 3): the stars a tier draws (`nightTune.ts`'s counts) follow
-// the Graphics page's quality slider. `qualityTiers.ts`'s `tierOf` answers it by building each tier's values as a record, so
-// the night sky asks this instead, which walks the same table (`TIER_TABLE`, `TIER_KEYS`) and the same rule (the render scale
-// held to the screen's own, numbers alike to a millionth) and builds nothing; the node test holds it to `tierOf` over every
-// tier and a custom set.
+// Which quality tier the settings hold, for what follows the Graphics page's quality slider and asks as it draws: the sky's moons
+// and planets, their airs in space and the nebulae's volumes (never the stars, which are the same on every setting).
+// `qualityTiers.ts`'s `tierOf` answers it by building each tier's values as a record, so they ask this instead, which walks the
+// same table (`TIER_TABLE`, `TIER_KEYS`) and the same rule (the render scale held to the screen's own, numbers alike to a
+// millionth) and builds nothing; the node test holds it to `tierOf` over every tier and a custom set.
 //
 // Pure: no three, no DOM.
 import type { Settings } from '../../core/settings.ts';

@@ -986,7 +986,7 @@ export function pyramidOf(header: HorizonHeader, fine: Float32Array, coarse: Flo
     hi.push(ph);
     m = p;
   }
-  return { x0, z0, n, levels: LEVELS_MOST + 1, lo, hi };
+  return { x0, z0, n, levels: LEVELS_MOST + 1, lo, hi, moved: 0 };
 }
 
 /**
@@ -1005,6 +1005,8 @@ export function pyramidRelay(p: MinMaxPyramid, header: HorizonHeader, fine: Floa
   const cj0 = Math.max(0, Math.floor((gz0 - reach - p.z0) / LEAF));
   const cj1 = Math.min(n - 1, Math.floor((gz1 + reach - p.z0) / LEAF));
   if (ci0 > ci1 || cj0 > cj1) return;
+  // The heights change in place, so the far ground kept from the last choice is chosen again (`RingChoice`).
+  p.moved++;
   const lo0 = p.lo[0];
   const hi0 = p.hi[0];
   for (let cj = cj0; cj <= cj1; cj++) {

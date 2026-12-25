@@ -27,6 +27,9 @@ import type { DialSet } from '../ui/dials.ts';
 export type RendererChoice = 'webgl' | 'webgpu';
 export type SwitchSource = 'address' | 'storage' | 'default';
 
+/** The kinds of thing a frame's draws are counted by (`gpu/drawKinds.ts`; `World.drawnKinds` says what hangs where). */
+export type DrawKind = 'far ground' | 'near ground' | 'plants' | 'buildings and props' | 'people' | 'ships and vehicles' | 'sky and water' | 'the rest';
+
 /** A colour kept by a site of the WebGL path that a stand-in reads live (the dome's, a water look's): only its numbers. */
 export interface LiveColour {
   r: number;
@@ -657,8 +660,9 @@ export interface GpuRuntime {
   /**
    * The frame report on WebGPU (the performance step, `gpu/framePerf.ts`): the main thread's sections with the sun's cascades
    * timed apart, the WebGPU calls a frame and three's own steps by kind, and the card's time where asked (`{ gpu: true }`).
+   * `kinds` writes what hangs where, for the draws by pass and kind (`gpu/drawKinds.ts`): asked once, as the count begins.
    */
-  perf(o: { frames?: number; gpu?: boolean; gpuFrames?: number; noCount?: boolean }): Promise<Record<string, unknown>>;
+  perf(o: { frames?: number; gpu?: boolean; gpuFrames?: number; noCount?: boolean }, kinds?: (out: Map<object, DrawKind>) => void): Promise<Record<string, unknown>>;
   /** The console's helpers that reach under three's WebGL renderer, made to answer in words (`consoleWords.ts`); once, at boot. */
   wrapConsole(debug: Record<string, unknown>): void;
   /** A thing forced off on WebGPU, named for the report (once each). */
@@ -712,14 +716,14 @@ export interface GpuSun {
   readonly holds: boolean;
   readonly notHeld: string | null;
   /**
-   * The world's holds handed to the node, bound to its own cascade lights, with the frame's fast movers and who counts
+   * The world's holds handed to the node, bound to its own cascade lights, with the frame's movers and who counts
    * each decision's cascades drawn and holds refused; answers whether it holds. Once, as the sun is made.
    */
   hold(hold: ShadowHold, movers: ShadowMovers, counted: ((drawn: number, refused: number) => void) | null): boolean;
   /** Once a game frame, where WebGL's `updateShadows` decides: the next render that lights with the sun decides, once. */
   arm(now: number): void;
   /** Every frame after the classic cascades' `update`: direction, colour, intensity, shadow intensity, bias, softness, reach. */
-  sync(cascades: { lightDirection: THREE.Vector3; lights: THREE.DirectionalLight[]; maxFar: number }, camera: THREE.PerspectiveCamera, castShadow: boolean): void;
+  sync(cascades: { lightDirection: THREE.Vector3; lights: THREE.DirectionalLight[]; maxFar: number }, camera: THREE.PerspectiveCamera): void;
   /** The camera's projection or the splits moved: the cascades refitted. */
   frustums(): void;
   /** What the console says of it (`__debug.gpu()`): the light, the breaks and each cascade's box, depth, bias and map. */

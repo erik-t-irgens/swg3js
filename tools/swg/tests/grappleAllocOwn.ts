@@ -267,6 +267,7 @@ if (process.argv.includes('hull')) {
     isEnabled: () => true,
     parent: (): unknown => hullBody,
     collisionGroups: () => (Group.exterior << 16) | Group.all,
+    solverGroups: () => 0xffffffff,
     setSolverGroups: (_g: number) => {},
     contactShape: (_s: unknown, _p: unknown, _r: unknown, _o: number, _out: unknown): typeof contact | null => {
       done.contactTests++;

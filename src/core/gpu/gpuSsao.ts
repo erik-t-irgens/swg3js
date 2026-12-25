@@ -128,7 +128,7 @@ export function singleSampled(d: THREE.DepthTexture): void {
   new THREE.RenderTarget(1, 1, { depthBuffer: true, stencilBuffer: d.format === THREE.DepthStencilFormat, samples: 0, depthTexture: d });
 }
 
-/** A fallback of a slot's own kind (each its own: two nodes holding one texture would be one binding). */
+/** A fallback of a slot's own kind. */
 function fallbackOf(kind: 'linear' | 'rgba8' | 'rg8' | 'half' | 'depth' | 'shadow', depthType: THREE.TextureDataType = THREE.FloatType): THREE.Texture {
   if (kind === 'depth' || kind === 'shadow') {
     const d = new THREE.DepthTexture(1, 1, kind === 'shadow' ? THREE.UnsignedIntType : depthType);

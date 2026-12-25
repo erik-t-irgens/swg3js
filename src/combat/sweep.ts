@@ -151,6 +151,8 @@ const onTouch = (collider: RAPIER.Collider): boolean => {
   const who = castWho;
   const already = castLedger;
   if (!who || !already) return true;
+  // A blade cuts a hull's plating, never the simple outline round it, which stands in the air beside the hull's hollows.
+  if (who.physics.isOutline(collider.handle)) return true;
   const c = who.hittableAt(collider.handle);
   // Aboard, the hull around the rooms is not a target: a fight inside must not cut the ship down.
   if (c && !already.has(c) && c !== who.spare) {

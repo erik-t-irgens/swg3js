@@ -325,7 +325,7 @@ const frameAt = (dt: number, x: number, z: number, o: { reset?: boolean; floor?:
     light.set(0.6, 0.64, 0.48, light.w);
     const step = (MA.GpuCloudPass.prototype as Any).bakeStep as (ctx: Any) => boolean;
     // (The stand-in's computes run the cadence as the bake's own frame does, CloudBake.frame, and answer the grids' valid flag.)
-    const fake: Any = { bakeC: { landed: true, frame: () => (B.bakeFrame(), O[1] > 0.5) }, bakeFrameNo: -10, bakeVersion: 0, bakeClockAt: 0.5, stoodAt: -10, renderer: {} };
+    const fake: Any = { bakeC: { landed: true, sheet() {}, frame: () => (B.bakeFrame(), O[1] > 0.5) }, bakeFrameNo: -10, bakeVersion: 0, bakeClockAt: 0.5, stoodAt: -10, renderer: {} };
     const ctx: Any = { camera: { position: { x: 1000.5, y: 40, z: 2000.5 } }, frame: 0, cameraCut: true, cutJump: true, dt: 1 / 60, realDt: 1 / 60, time: 0.5, realTime: 0.5 };
     const tick = (o: { cut?: boolean; jump?: boolean; skip?: number; stood?: boolean } = {}): boolean => {
       const skip = o.skip ?? 0;
@@ -388,6 +388,24 @@ const frameAt = (dt: number, x: number, z: number, o: { reset?: boolean; floor?:
   const fl = B.bakeFloorOf(stack, n, 250, 1);
   ok(fl === Math.floor(lo / 500) * 500 && fl <= lo && lo - fl < 500, `the floor is the lowest band's bottom (base less the base spread) down to the far cell's lattice (${fl} m under ${lo.toFixed(0)})`);
   ok(Number.isNaN(B.bakeFloorOf(null, 0, 250, 1)) && B.bakeFloorOf(stack, n, 250, 2) % 1000 === 0, 'no stack, no floor; at scale 2 on the scaled far lattice');
+  // The high clouds' sheet stands in no cell, so the grids neither start at it nor reach for it; alone it gives them its wind, on the ground.
+  {
+    const { CLOUD_SCALE } = await import('../../../src/sky/clouds/cloudScale.ts');
+    const both = [B.bakeFloorOf(stack, n, 250, 1), B.BAKE_IN[14], B.BAKE_IN[19]].join();
+    const far = new Float32Array(stack);
+    far[V + 1] = 40_000;
+    const reach = [B.bakeFloorOf(far, n, 250, 1), B.BAKE_IN[14], B.BAKE_IN[19]].join();
+    const high = [newCloudLayer('cirrus')];
+    const one = new Float32Array(CLOUD_STACK_FLOATS);
+    const m = packStack(high, newStackFrame(), one);
+    const ground = CLOUD_SCALE[1];
+    CLOUD_SCALE[1] = 730;
+    const alone = [B.bakeFloorOf(one, m, 250, 1), B.BAKE_IN[14], B.BAKE_IN[19]].join();
+    CLOUD_SCALE[1] = ground;
+    one[27] = 0;
+    const walked = B.bakeFloorOf(one, m, 250, 1);
+    ok(stack[V + 27] > 0.5 && both === reach && both.endsWith(',1,0') && alone === '500,1,0' && walked > 5000, `the high clouds' sheet asks the grids for no floor and no height (${both} with it at its height and 40 km up), and alone in the sky leaves them on the ground (${alone}; walked as a volume, on its own base ${walked} m up)`);
+  }
   // The row's check: a top over the grids' 13 km (Yavin 4's 14 km storm ceiling with its dome) was clamped to the last slice. The grids
   // now stand taller by the share the top needs on the far lattice, and stay as they were (1, every slice where it was) under it.
   {
@@ -763,7 +781,7 @@ const frameAt = (dt: number, x: number, z: number, o: { reset?: boolean; floor?:
   const fly = (M: Any, o: { vx?: number; vz?: number; ground?: boolean } = {}) => {
     M.CLOUD_U.light.set(0.6, 0.64, 0.48, M.CLOUD_U.light.w);
     const step = M.GpuCloudPass.prototype.bakeStep as (ctx: Any) => boolean;
-    const fake: Any = { bakeC: { landed: true, frame: () => (B.bakeFrame(), O[1] > 0.5) }, bakeFrameNo: -10, bakeVersion: 0, bakeClockAt: 0.5, stoodAt: -10, renderer: {} };
+    const fake: Any = { bakeC: { landed: true, sheet() {}, frame: () => (B.bakeFrame(), O[1] > 0.5) }, bakeFrameNo: -10, bakeVersion: 0, bakeClockAt: 0.5, stoodAt: -10, renderer: {} };
     const pos = { x: 1234.567, y: 40, z: -2345.678 };
     const ctx: Any = { camera: { position: pos }, frame: 0, cameraCut: true, cutJump: true, dt: 1 / 60, realDt: 1 / 60, time: 0.5, realTime: 0.5 };
     const px = GRIDS.map(() => new Float64Array(N * N));

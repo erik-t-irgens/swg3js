@@ -10,6 +10,8 @@ import { glowShare, noteRaceThrusters, type EnginePoint } from './raceSpots.ts';
 import { PodHalfRefused, buildHybrid, cloneSkinned, disposePodHybrid, framedExtents, hybridDefOf, hybridId, hybridSeatCockpit, isHalf, parseHybridId, pickHalves, type HybridReport } from './podHybrid.ts';
 import type { Physics } from '../core/physics';
 import { ACTOR_LAYER } from '../world/portalRender';
+import { sharedImages } from '../world/sharedImages';
+import { rideTakesShade } from '../world/shadowCadence.ts';
 import { surfaces } from '../world/surfaces';
 import { cellIndexOf, ownCellIndex, shadeRooms } from './interior';
 import { COCKPIT_BODY_NUDGE, EYE_OVER_PELVIS, bodyLift, frameFileName, isEyeHardpoint, isSeatHardpoint, mirroredOffset, offsetShare, pelvisOnSeat, seatDropBelow, seatDropUsed, viewEye, type Vec3 } from './cockpitSeat';
@@ -27,6 +29,7 @@ import { RIG_HULL_TUNE, RigHull, assembleRigModel, hullJointOf, pieceVolumes } f
 import { POD_COCKPIT_JOINT, POD_SEAT, isPod, podGait, seatPod, type PodGait } from './podSeat.ts';
 import type { TravelRig } from '../world/travelTerminal.ts';
 import { markSeeInside } from '../sky/air/airHazeMath.ts';
+import { loadHullShapes, markShapes } from './hullShapes.ts';
 
 // Moved to shipAssembly.ts (node-testable); every existing import from here keeps working.
 export { hardpointName } from './shipAssembly';
@@ -212,7 +215,7 @@ export class Garage {
    * were in the mount), or undefined for a pack it did not read: what `__debug.late()` reports of the garage.
    */
   readonly late: { gallery?: unknown; creatures?: unknown; ships?: unknown } = {};
-  private readonly loader = surfaces.withPlugin(new GLTFLoader());
+  private readonly loader = surfaces.withPlugin(new GLTFLoader()).register((parser) => sharedImages.plugin(parser));
   private readonly models = new Map<string, Promise<{ scene: THREE.Group; animations: THREE.AnimationClip[] }>>();
 
   private constructor(private readonly baseUrl: string) {}
@@ -319,6 +322,8 @@ export class Garage {
     } catch (err) {
       console.warn('garage: no projectile table', err);
     }
+    // The simple outlines the ships and speeders meet walls with (never throws: without them each gets one wrap, said once).
+    await loadHullShapes(baseUrl);
     g.vehicles.sort((a, b) => a.kind.localeCompare(b.kind) || a.id.localeCompare(b.id));
     // What this build carries, for the one report that can say whether the client's list of what a
     // flow cannot hurt joins to anything here. Templates only: a creature has none and is never on
@@ -789,7 +794,12 @@ export class Garage {
   private model(def: VehicleDef): Promise<{ scene: THREE.Group; animations: THREE.AnimationClip[] }> {
     let p = this.models.get(def.file);
     if (!p) {
-      p = this.loader.loadAsync(`${this.baseUrl}${def.file}`).then((gltf) => {
+      p = this.loader.loadAsync(`${this.baseUrl}${def.file}`).then(async (gltf) => {
+        // Before a room's copy of a material is made. A model stands loaded for the page's life and its pictures with it, held here
+        // for every craft made of it; the ship window and the garage's own draw it too, so they stay decoded.
+        await sharedImages.land(gltf, true);
+        // Which file it is, for its outline: every copy carries the name.
+        markShapes(gltf.scene, def.file);
         // A hull's rooms (cells past the shell) get their own copies of the materials they share
         // with the shell, marked dry: rain never reaches a room, and marking the shared material
         // would dry the hull too. Made once per model, before any instance reaches the scene; a
@@ -811,6 +821,13 @@ export class Garage {
           const m = o as THREE.Mesh;
           if (m.isMesh) {
             m.castShadow = true;
+            // A machine takes the sun's shade (a house's, another ship's, its own wing's); a mount and its saddle, which come
+            // through here too, are loaded taking none, and the saddle you ride is given it before it is prepared
+            // (`World.prepareActor`). Said here, on the loaded model, since the shadow maps a mesh reads are in the key its WebGPU
+            // pipeline is found by: every copy (a part, a refit, a pod's half, another player's picture) is made ready as it is
+            // drawn. Never set or cleared on anything prepared already: its next draw would build a pipeline. By the file's first
+            // caller, as the model is kept: no file is a mount's and a machine's both.
+            m.receiveShadow = rideTakesShade(def.source === 'creature');
             m.frustumCulled = false;
             m.userData.shared = true;
             if (cellIndexOf(o) > 0) m.material = Array.isArray(m.material) ? m.material.map(roomCopy) : roomCopy(m.material);
@@ -841,12 +858,12 @@ export class Garage {
 
   /**
    * A copy of a mount's saddle model (loaded once per file, sharing its geometry and materials,
-   * on the actor layer and casting shadows; not a ship's, so rain wets the leather), or null when
-   * it does not load. Never throws.
+   * on the actor layer and casting shadows; not a ship's, so rain wets the leather, and a creature's,
+   * so it is loaded taking no shade, as the body is), or null when it does not load. Never throws.
    */
   private async saddleModel(file: string): Promise<THREE.Object3D | null> {
     try {
-      return (await this.model({ file } as VehicleDef)).scene.clone();
+      return (await this.model({ file, source: 'creature' } as VehicleDef)).scene.clone();
     } catch (err) {
       if (!this.saddleFailed.has(file)) {
         this.saddleFailed.add(file);
@@ -889,10 +906,9 @@ export class Garage {
    * A shuttle's hull out of its travel rig (`rigHull.ts`): the skeleton and each piece through this
    * garage's own session cache, the pieces hung on the joints, the hull joint pinned at the model's
    * origin, posed on the ground and framed on its box as every machine is (`RigHull.frame`). Every
-   * mesh receives shadows and is culled on its own box, as the clock rig's are (`receiveShadow` is in
-   * a program's key), and its glass casts none (`model` saw to that), so the two draw with the same
-   * programs. A pack that gives its pieces no bounds has its hull joint worked out again from the
-   * pieces themselves.
+   * mesh is culled on its own box, and takes the sun's shade as the clock rig's do, its glass casting
+   * none (`model` saw to both), so the two draw with the same programs. A pack that gives its pieces
+   * no bounds has its hull joint worked out again from the pieces themselves.
    */
   private async rigModel(def: VehicleDef): Promise<{ model: THREE.Group; hull: RigHull; bounds: VehicleSpec['bounds'] }> {
     const r = def.rig;
@@ -906,9 +922,7 @@ export class Garage {
     const assembled = assembleRigModel({ scene: skeleton.scene.clone(true), animations: skeleton.animations }, pieces, hullJoint, clips);
     assembled.model.traverse((o) => {
       const m = o as THREE.Mesh;
-      if (!m.isMesh) return;
-      m.receiveShadow = true;
-      m.frustumCulled = true;
+      if (m.isMesh) m.frustumCulled = true;
     });
     // Every branch of the rig beside its own, so it can land with another's clip (a hull out of Theed lands as the calm one).
     const hull = new RigHull(assembled, clips, r.rig.moods);
@@ -1323,6 +1337,9 @@ export class Garage {
           const m = o as THREE.Mesh;
           if (!m.isMesh) return;
           m.castShadow = false;
+          // Nor does it take any: a hull's windows are drawn solid, so the whole frame would sit in the dark of its own hull.
+          // Said before the preparation below, as the flag in `model` is.
+          m.receiveShadow = false;
           // The cabin wave: the frame is the ship's inside (`markSeeInside`; on a clone this marks the loaded frame's shared
           // materials, which no other model draws), so no cloud is drawn in front of it while the camera is at its eye. Marked
           // before the preparation below, which builds its programs.
@@ -1718,6 +1735,8 @@ function makePanes(model: THREE.Object3D, id: string): Pane[] {
       standIn.visible = false;
       standIn.castShadow = false;
       standIn.layers.enable(ACTOR_LAYER);
+      // As the pane it stands in for: the shade it takes is in the pipeline's key, and the clear copy is drawn on the pane.
+      standIn.receiveShadow = m.receiveShadow;
       // It shares the cached hull's geometry, which Vehicle.dispose must leave alone.
       standIn.userData.shared = true;
       out.push({ mesh: m, index: i, solid: mat, clear, standIn });

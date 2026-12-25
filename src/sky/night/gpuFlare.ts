@@ -31,13 +31,16 @@ import { singleSampled } from '../../core/gpu/gpuSsao.ts';
 import { eyeExposureNode } from '../exposure/eyeBuffer.ts';
 import { FLARE_SEEN } from './flareSources.ts';
 import { FLARE_AIR } from './nightTune.ts';
-import { CLOUD_TRACE, LIT_NODE } from '../clouds/cloudMarch.ts';
+import { withTargetDepth } from '../../core/gpu/warmDepth.ts';
+import { AIR } from '../air/airApi.ts';
+import { CLOUD_FACE, CLOUD_TRACE, LIT_NODE, sheetSourceOf } from '../clouds/cloudMarch.ts';
+import { SHEET_NOW, sheetHides, type SheetSource } from '../clouds/cirrusSheetGpu.ts';
 import { litWeightOf } from '../clouds/cloudLitPhase.ts';
 import { CLOUD_DRAW } from '../clouds/cloudTune.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
-const { Fn, If, Loop, abs, atan, attribute, clamp, cos, dot, exp, float, floor, fract, int, inverseSqrt, ivec2, length, max, min, mix, mod, positionGeometry, pow, renderGroup, select, sin, smoothstep, sqrt, step, uniform, uv, varyingProperty, vec2, vec3, vec4 } = TSL as Any;
+const { Fn, If, Loop, abs, atan, attribute, clamp, cos, dot, exp, float, floor, fract, int, inverseSqrt, ivec2, length, max, min, mix, mod, normalize, positionGeometry, pow, renderGroup, select, sin, smoothstep, sqrt, step, uniform, uv, varyingProperty, vec2, vec3, vec4 } = TSL as Any;
 
 /** The flare's numbers on WebGPU that are not `flareMath.ts`'s: the design's 16 taps, and the WebGL Vogel disc's golden angle. */
 export const GPU_FLARE = { taps: 16, golden: 2.3999632 } as const;
@@ -83,10 +86,14 @@ const COMPONENT = ['x', 'y', 'z', 'w'] as const;
  * The occlusion's graph (`lensFlare.ts`'s FLARE_OCCLUSION with 16 taps): a texel a source, its taps over the disc read from
  * the scene's depth (a WebGPU depth texture's first row is the top, so a tap at the WebGL pass's pixel y reads row H − 1 − y),
  * the cloud sheets along its line, the source's seen share, smoothed toward the raw value at the rise or fall rate.
+ *
+ * With `sheet` it is the twin a sky with the high ice clouds' sheet is drawn by: that cloud is in no trace, so what it hides along each
+ * source's line, over the width of its disc, is taken here (`sheetHides`).
  */
-export function occlusionGraph(u: Record<string, { value: Any }>, reversed: boolean): ChainGraph {
+export function occlusionGraph(u: Record<string, { value: Any }>, reversed: boolean, sheet: SheetSource | null = null): ChainGraph {
   GPU_FLARE_STATS.built++;
   const m = chainMaterial('fx.gpu.flare.occlusion');
+  if (sheet !== null) m.name = 'fx.gpu.flare.occlusionSheet';
   const depth = liveTexture(u.tDepth as { value: THREE.Texture | null }, depthFallback(reversed));
   const prev = tex(u.tPrev);
   const clouds = [u.tCloud0, u.tCloud1, u.tCloud2, u.tCloud3].map((c) => liveTexture(c as { value: THREE.Texture | null }, cloudFallback()));
@@ -179,6 +186,8 @@ export function occlusionGraph(u: Record<string, { value: Any }>, reversed: bool
       If(litOn.and(litW.greaterThan(1e-3)), () => {
         clear.assign(litT.div(litW));
       });
+      // (The disc's width by its radius in pixels, `s.z`.)
+      if (sheet !== null) clear.mulAssign(float(1).sub(sheetHides(sheet, normalize(sd.xyz), s.z.mul(4).mul(tanHalf.y).div(viewport.y), float(1e9)).hides));
     });
     // How bright the source looks on the screen: its light a steradian times the eye's exposure and the player's (`band.z`); with the
     // body's disc handed in (the moon wave, M2), its light after the cloud (times what gets through over its lit part), else as it was.
@@ -391,6 +400,13 @@ function draw(r: Any, g: ChainGraph, into: THREE.RenderTarget | null): void {
 /** The flare pass on WebGPU: the WebGL pass's `enabled`, `prepare`, report and look; its three draws on the graphs above. */
 export class GpuLensFlarePass extends LensFlarePass {
   private readonly occG: ChainGraph;
+  /**
+   * The occlusion's twin with the high clouds' sheet, made once the clouds' map and the air's tables exist (behind the loading screen, by
+   * `materials`; else from a timer, off the frame) and drawn in its place, once landed, while a sheet stands.
+   */
+  private occSheetG: ChainGraph | null = null;
+  private occSheetLanded = false;
+  private occSheetAsked = false;
   private readonly elG: ChainGraph;
   private readonly compG: ChainGraph;
 
@@ -402,10 +418,35 @@ export class GpuLensFlarePass extends LensFlarePass {
     this.compG = compositeGraph(self.compositeMaterial.uniforms);
   }
 
+  private readonly sheetTwin = (): void => {
+    const face = CLOUD_FACE.face;
+    if (this.occSheetG !== null || face === null || !AIR.tables) return;
+    const self = this as Any;
+    const r = self.renderer as Any;
+    const g = occlusionGraph(self.occMaterial.uniforms, r.reversedDepthBuffer === true, sheetSourceOf(face));
+    this.occSheetG = g;
+    const prev = r.getRenderTarget();
+    try {
+      r.setRenderTarget(self.occWrite);
+      void Promise.resolve(withTargetDepth(r, () => r.compileAsync(g.mesh, FX_CAMERA)))
+        .catch(() => {})
+        .then(() => {
+          this.occSheetLanded = true;
+        });
+    } finally {
+      r.setRenderTarget(prev);
+    }
+  };
+
   /** The WebGL pass's draws, each on its graph, with the seen band and each source's light written first. */
   render(ctx: FxFrameContext, input: THREE.WebGLRenderTarget, output: THREE.WebGLRenderTarget | null): boolean {
     const r = ctx.renderer as Any;
     const self = this as Any;
+    const sheet = SHEET_NOW.on && CLOUD_DRAW.drew;
+    if (sheet && !this.occSheetAsked) {
+      this.occSheetAsked = true;
+      setTimeout(this.sheetTwin, 0);
+    }
     const rad = SEEN.radiance;
     rad.x = FLARE_SEEN.radiance[0];
     rad.y = MAX_FLARE_SOURCES > 1 ? FLARE_SEEN.radiance[1] : 0;
@@ -414,7 +455,7 @@ export class GpuLensFlarePass extends LensFlarePass {
     band.y = FLARE_AIR.seenTo;
     band.z = r.toneMappingExposure;
     // 1. How much of each source shows, smoothed.
-    draw(r, this.occG, self.occWrite);
+    draw(r, sheet && this.occSheetLanded && this.occSheetG !== null ? this.occSheetG : this.occG, self.occWrite);
     // 2. The elements at half size, faded by it.
     self.elementsMaterial.uniforms.tVis.value = self.occWrite.texture;
     r.setRenderTarget(self.flareTarget);
@@ -463,7 +504,10 @@ export class GpuLensFlarePass extends LensFlarePass {
   /** Each graph against the very target it draws into: the occlusion's own, the flare's half-size one, a chain buffer. */
   materials(): FxWarmItem[] {
     const self = this as Any;
+    this.sheetTwin();
+    const twin: FxWarmItem[] = this.occSheetG ? [{ material: this.occSheetG.material, object: this.occSheetG.mesh, where: 'target', into: self.occWrite }] : [];
     return [
+      ...twin,
       { material: this.occG.material, object: this.occG.mesh, where: 'target', into: self.occWrite },
       { material: this.elG.material, object: this.elG.mesh, where: 'target', into: self.flareTarget },
       { material: this.compG.material, object: this.compG.mesh, where: 'target' },
@@ -472,6 +516,7 @@ export class GpuLensFlarePass extends LensFlarePass {
 
   dispose(): void {
     this.occG.material.dispose();
+    this.occSheetG?.material.dispose();
     this.elG.material.dispose();
     this.compG.material.dispose();
     super.dispose();

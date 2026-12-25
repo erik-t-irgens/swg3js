@@ -119,7 +119,7 @@ if (before) {
   const ownClock = await faulty('else if (waited || !deps.loading()) return;', '');
   const bad = await streetInPlay(ownClock, 'a caller each', true);
   ok(bad.longest > 2 * SLICE, `the check catches a clock each caller sets back (${bad.longest.toFixed(1)} ms)`);
-  const skips = await faulty('const met = deps.loading() ? seen : (of?.programs ?? null);', 'const met = seen;');
+  const skips = await faulty('const met = it.a[0]?.userData?.swgKeeper === true ? null : deps.loading() ? seen : (of?.programs ?? null);', 'const met = seen;');
   const skipped = await streetInPlay(skips, 'whole', true);
   ok(skipped.built < 200, `and a skip that comes on in play while the queue is full (${skipped.built} of 200 built)`);
 }

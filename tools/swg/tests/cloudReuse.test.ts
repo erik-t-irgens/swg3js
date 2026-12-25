@@ -255,7 +255,7 @@ const tanOf = (c: THREE.PerspectiveCamera): number[] => {
   // (a level the field spans now) does whatever its share now.
   tuneMarch({ towerReach: 0 });
   writeReach(CLOUD_U, stack, n);
-  const partB = CLOUD_U.rch[1].x === CLOUD_TUNE.stormReach && CLOUD_U.rch[0].x === CLOUD_TUNE.reach && CLOUD_U.rch[2].x === CLOUD_TUNE.reach;
+  const partB = CLOUD_U.rch[1].x === CLOUD_TUNE.stormReach && CLOUD_U.rch[0].x === CLOUD_TUNE.reach && CLOUD_U.rch[2].x === 0 && CLOUD_U.rch[2].z === 1e9 && CLOUD_U.rch[2].w === -1e9;
   const fr = newStackFrame();
   fr.level = 0;
   fr.groundY = 0;
@@ -275,8 +275,8 @@ const tanOf = (c: THREE.PerspectiveCamera): number[] => {
   const noField = CLOUD_U.rch[0].x === CLOUD_TUNE.reach;
   tuneMarch({ towerReach: 1 });
   const most = writeReach(CLOUD_U, stack, n);
-  ok(partB && fieldStorm && noField, `with towerReach 0, a cumulonimbus layer reaches the storm reach (${CLOUD_TUNE.stormReach} m), a cumulus deck whose towers have no share now and a cirrus the reach (${CLOUD_TUNE.reach} m), and a deck whose storm type has a share only at levels the weather field reaches does too (and not with no field)`);
-  ok(CLOUD_U.rch[0].x === CLOUD_TUNE.stormReach && CLOUD_U.rch[2].x === CLOUD_TUNE.reach && CLOUD_TUNE.towerReach === 1, 'at its start (towerReach 1) a heap deck whose towers the map\'s tower factor raises reaches the storm reach, a cirrus the reach');
+  ok(partB && fieldStorm && noField, `with towerReach 0, a cumulonimbus layer reaches the storm reach (${CLOUD_TUNE.stormReach} m), a cumulus deck whose towers have no share now the reach (${CLOUD_TUNE.reach} m), a layer of high cirrus alone none and no band (it is its sheet, which nothing walks), and a deck whose storm type has a share only at levels the weather field reaches does too (and not with no field)`);
+  ok(CLOUD_U.rch[0].x === CLOUD_TUNE.stormReach && CLOUD_U.rch[2].x === 0 && CLOUD_TUNE.towerReach === 1, 'at its start (towerReach 1) a heap deck whose towers the map\'s tower factor raises reaches the storm reach, the high cirrus none');
   ok(most === CLOUD_TUNE.stormReach, 'the ray runs to the farthest a drawn layer reaches');
   ok(near(CLOUD_U.rch[1].y, CLOUD_TUNE.stormReach * (1 - CLOUD_TUNE.fade) - 1, 1e-6), "each layer's fade begins the fade's share before its reach");
   ok(CLOUD_U.rch[1].z === stack[CLOUD_LAYER_VEC4 * 4] && CLOUD_U.rch[1].w === stack[CLOUD_LAYER_VEC4 * 4 + 1] && CLOUD_U.rch[5].z > CLOUD_U.rch[5].w, "each drawn layer's band is handed beside its reach (a slot not drawn stands its low past its high)");
@@ -368,7 +368,8 @@ const tanOf = (c: THREE.PerspectiveCamera): number[] => {
   // The shape rebuild's step 2: one march (the profile on Guerrilla's body), against both targets; the second program went.
   // (The empty-air jump, 3 December: the march built twice, with the jump written in and without it, each against both targets.)
 // (Row 24a's item 7: and each with its calm twin, the program without the storm anvil's code drawn while no storm layer stands.)
-ok(items.length === 11 && items.filter((x) => x.material.name === 'fx.gpu.clouds.march').length === 8 && new Set(items.filter((x) => x.material.name === 'fx.gpu.clouds.march').map((x) => x.material)).size === 4 && items.some((x) => x.material.name === 'fx.gpu.clouds.resolve' && x.into) && items.some((x) => x.material.name === 'fx.gpu.clouds.motion'), "the warm-up is handed the march (with the empty-air jump and without, each with its calm twin) against both its targets, the resolve against a history and the motion and composite against a chain buffer");
+// (And the motion's and the composite's twins for a sky with the high clouds' sheet, built with the rest and drawn only while one stands.)
+ok(items.length === 13 && ['fx.gpu.clouds.motionSheet', 'fx.gpu.clouds.compositeSheet'].every((name) => items.filter((x) => x.material.name === name && x.where === 'target').length === 1) && items.filter((x) => x.material.name === 'fx.gpu.clouds.march').length === 8 && new Set(items.filter((x) => x.material.name === 'fx.gpu.clouds.march').map((x) => x.material)).size === 4 && items.some((x) => x.material.name === 'fx.gpu.clouds.resolve' && x.into) && items.some((x) => x.material.name === 'fx.gpu.clouds.motion'), "the warm-up is handed the march (with the empty-air jump and without, each with its calm twin) against both its targets, the resolve against a history and the motion and composite, each with its twin for the high clouds' sheet, against a chain buffer");
   log.length = 0;
   frame();
   ok(log[0] === 'fx.gpu.clouds.march into fx.gpu.clouds.quarter.0' && /^fx\.gpu\.clouds\.resolve into fx\.gpu\.clouds\.history[01]\.0$/.test(log[1]) && log[2] === 'fx.gpu.clouds.composite into out', `under the fill-in a quarter is marched, resolved into a history, then laid on the picture (${log.join('; ')})`);

@@ -287,8 +287,8 @@ export interface JumpGlobal<N> {
  * heap base by "Bases from the map", at the least base code) to its column's top: the types' column (the most of the three types' shares
  * the mix code range allows) raised by a tower (at the most soft spot) over the deck from the most base, a metre at least, plus the
  * cumulonimbus rise, and where a storm's core stands the storm's own top (the layer's storm top less the least of how far under it the
- * storms stand), never past the layer's top. Every layer is such a layer: the cut draws them all, an alto or cirro type taking
- * stratocumulus's curve (`RECIPE_CURVE_KEYS`) through the same column rules.
+ * storms stand), never past the layer's top. Every layer is such a layer: the cut draws them all, each type by its page's curve
+ * (`RECIPE_CURVE_KEYS`) through the same column rules.
  *
  * The cross-fade (the check of 4 December): from 28.8 to 32 km the face blends the near ring's channels with the far's before the
  * column is worked out, and the march takes the union of the two cells' bounds there (`jumpZoneOf` reads both). That holds the blend

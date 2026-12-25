@@ -1,9 +1,9 @@
 // The far ground's frame makes nothing (the horizon pass's first wave, DESIGN.md §3 Guards): the camera walks, turns and
 // climbs to 2 km while the fog thickens and thins (the reach in force moving with it), and each frame the world's own
 // calls are made -- the sky's dome copied into the ring's uniforms (`copyDome`), the fog's density into the field's
-// record and the real `HorizonField.update` over a real `RingSession` (the reach rules, the camera's frustum, the
-// selection, the uniforms, the uploads, the detail window's ask) -- over a window of frames with no collection, the
-// cleanest of three kept. The camera's poses are cameras made before the window (each frame hands the field another,
+// record and the real `HorizonField.update` over a real `RingSession` (the reach rules, the choice asked whether it holds
+// and made again, the selection, the uniforms, the uploads, the detail window's ask) -- over a window of frames with no
+// collection, the cleanest of three kept. The camera's poses are cameras made before the window (each frame hands the field another,
 // its matrices current), so what is measured is the field's frame and nothing of the harness's. Not a test itself:
 // `horizonAlloc.test.ts` runs it in twelve processes at once (`node --expose-gc --allow-natives-syntax`).
 import v8 from 'node:v8';
@@ -160,6 +160,49 @@ for (let attempt = 0; attempt < 3; attempt++) {
   if (bestStill.scavenges === 0 && bestStill.made <= 0) break;
 }
 const meanPatches = st[1] / (st[0] || 1);
+// The frames that keep their choice (most frames of play): every measure above jumps from one far view to the next, so each of
+// its frames chooses. Here the eye sways a metre and the look a degree about one place, inside the choice's margin, the fog
+// moving a little with it: the frame asks whether the choice holds, writes the uniforms and does no more.
+const sway: THREE.PerspectiveCamera[] = [];
+for (let p = 0; p < POSES; p++) {
+  const cam = testCamera();
+  cam.position.set(cams[0].position.x + Math.sin(p * 0.3), cams[0].position.y + Math.sin(p * 0.17) * 0.5, cams[0].position.z + Math.cos(p * 0.21));
+  cam.rotation.set(-0.05 + Math.sin(p * 0.11) * 0.01, 0.4 + Math.sin(p * 0.07) * 0.02, 0, 'YXZ');
+  cam.updateMatrixWorld();
+  sway.push(cam);
+}
+const st7 = new Float64Array(1);
+function keptFrame(): void {
+  st7[0] += 1;
+  const cam = sway[(st7[0] | 0) & (POSES - 1)];
+  copyDome(session.uniforms, dome);
+  field.rules.fogDensity = 0.0004 + Math.sin(st7[0] * 0.05) * 0.000004;
+  field.update(session, cam, cam.position, 6, 0, 0, hole, true);
+}
+function keptFrames(n: number): void {
+  for (let i = 0; i < n; i++) keptFrame();
+}
+try {
+  new Function('f', '%NeverOptimizeFunction(f)')(keptFrames);
+} catch {
+  // Without the flag the loop is left to the compiler.
+}
+keptFrames(4000);
+let bestKept = { made: Infinity, scavenges: Infinity };
+const chosenBefore = session.choice.made;
+for (let attempt = 0; attempt < 3; attempt++) {
+  keptFrames(1000);
+  (globalThis as unknown as { gc: (o?: { type: string }) => void }).gc({ type: 'minor' });
+  await settle();
+  scavenges = 0;
+  const before = young();
+  keptFrames(N);
+  const made = young() - before;
+  await settle();
+  if (scavenges < bestKept.scavenges || (scavenges === bestKept.scavenges && made < bestKept.made)) bestKept = { made, scavenges };
+  if (bestKept.scavenges === 0 && bestKept.made <= 0) break;
+}
+const chosen = session.choice.made - chosenBefore;
 // Wave 3b: the rings' shape up close, its finer levels selected and its shape window kept round the eye. The field holds a
 // window whose blocks the near ground's cache answers through the game's own source (`shapeSourceOf`) and the sampler's own
 // `copyInnerHeights` (run on a stand-in of the sampler's own shape: its two maps, its block sizes), so as the camera walks
@@ -256,4 +299,4 @@ for (let attempt = 0; attempt < 3; attempt++) {
   if (bestShape.scavenges === 0 && bestShape.made <= 0) break;
 }
 watch.disconnect();
-console.log(JSON.stringify({ frames: N, made: best.made, scavenges: best.scavenges, patches: meanPatches, window: { made: bestStill.made, scavenges: bestStill.scavenges, asks }, shape: { made: bestShape.made, scavenges: bestShape.scavenges, finePatches, fourPatches: fourMean, overflow: session.selector.overflow, side: SIDE6, moves: shapeField.shape.counts.moves, cached: shapeField.shape.counts.cached, uploads, blocks: shapeField.shapeWork.blocks, wholes: shapeField.shapeWork.wholes } }));
+console.log(JSON.stringify({ frames: N, made: best.made, scavenges: best.scavenges, patches: meanPatches, window: { made: bestStill.made, scavenges: bestStill.scavenges, asks }, kept: { made: bestKept.made, scavenges: bestKept.scavenges, chosen }, shape: { made: bestShape.made, scavenges: bestShape.scavenges, finePatches, fourPatches: fourMean, overflow: session.selector.overflow, side: SIDE6, moves: shapeField.shape.counts.moves, cached: shapeField.shape.counts.cached, uploads, blocks: shapeField.shapeWork.blocks, wholes: shapeField.shapeWork.wholes } }));

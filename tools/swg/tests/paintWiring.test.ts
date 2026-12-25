@@ -88,7 +88,7 @@ ok(/if \(typeof Worker !== 'undefined' && !tableOnly\) \{/.test(swg), 'a table-o
 
 // The world row applied and put back.
 ok(/this\.applyPaintWorld\(loaded\?\.world \?\? \{ id: 'world' \}, false\);/.test(world), 'the world row is applied as the paint is taken at an arrival');
-ok(/this\.demGroundPending = null;\s*this\.restorePaintSwitches\(\);/.test(body(world, '  private unload(): void {')), 'and the switches it moved are put back at the unload');
+ok(/this\.demGroundPending = null;\s*this\.restorePaintSwitches\(\);/.test(body(world, '  private unload(same = false): void {')), 'and the switches it moved are put back at the unload');
 ok(/const sw = worldRowSwitches\(GROUND_DRAW_TUNE, row, this\.paintSwitchesKept, live \? prev : null\);\s*const childrenMoved = sw\.children;\s*if \(sw\.moved\) writeGroundDraw\(groundTileUniforms\(\)\);/.test(body(world, '  applyPaintWorld(row: PaintWorldRow, live: boolean): void {')), "the row's switches go through `worldRowSwitches` (only what the row sets written, the row before it asked live), the uniforms written only when one moved");
 ok(/const sw = worldRowSwitches\(GROUND_DRAW_TUNE, null, this\.paintSwitchesKept\);\s*if \(sw\.moved\) writeGroundDraw\(groundTileUniforms\(\)\);/.test(body(world, '  private restorePaintSwitches(): void {')), 'and the unload lets go of exactly what it moved through the same function');
 ok(/tiler\.setWeights\(this\.paintWeighted\);/.test(body(world, '  applyPaintWeights(rebuild: boolean): void {')), "the world row's weights are handed to the tiler");

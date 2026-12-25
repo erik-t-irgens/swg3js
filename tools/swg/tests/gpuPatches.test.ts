@@ -51,6 +51,8 @@ const RECORDED: Record<string, string> = {
   'three.webgpu.js Renderer._renderObjectDirect': '2bab3bbbcd3d47e5',
   'three.webgpu.js Renderer._renderBundle': '6ab91c51b478c478',
   'three.webgpu.js NodeManager._createNodeBuilderState': '7be8e0829a48ce6e',
+  // The shadow patch's third part wraps it: the one moment a caster's values are read off the shared shadow material.
+  'three.webgpu.js NodeManager.updateForRender': '494493f522b63838',
   'three.webgpu.js Pipelines.getForRender': '3d91da7d74eb7fa4',
   'three.webgpu.js WebGPUBackend.createRenderPipeline': '1e54baaa352940a3',
   'three.webgpu.js WebGPUBackend.beginBundle': '5193858a7922ff11',

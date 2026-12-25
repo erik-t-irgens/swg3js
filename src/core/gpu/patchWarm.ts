@@ -40,8 +40,9 @@
 //
 // **What is skipped as a look-alike, and where.** Behind a loading screen an item whose program the same burst has built is
 // skipped (one material on many objects) and its own buffers and bindings are made at its first draw, behind the screen; so
-// is one of a sweep's rest while the sweep is on. Otherwise nothing is in play: a skipped object's buffers would be made
-// inside the frame that first draws it.
+// is one of a sweep's rest while the sweep is on. Never a keeper, which is there to hold that program (`keeperLike`,
+// `src/world/letGo.ts`). Otherwise nothing is in play: a skipped object's buffers would be made inside the frame that first
+// draws it.
 //
 // Each call answers once its own items are built and their pipelines have landed, whoever asked for them; `compiled()`
 // answers once everything handed over so far has. Behind a loading screen, which has to open, a pipeline is waited for no
@@ -574,9 +575,11 @@ export function installWarm(renderer: Any, nativeCompileAsync: (scene: Any, came
    * One item handled: built, its pipeline asked for. Not where its program has been met already and its own buffers can wait:
    * behind a screen in this burst (`seen`), and in play among what a sweep makes ready once a program (`Handover.programs`).
    * Everywhere else in play every object has its own made here: skipped, they were made inside the frame that first drew it.
+   * A keeper (`keeperLike`, `letGo.ts`) is built always: it is the look-alike of what it stands for, and only its own render
+   * object holds the pipeline once that has gone.
    */
   const handle = (it: Item, of: Handover | null): void => {
-    const met = deps.loading() ? seen : (of?.programs ?? null);
+    const met = it.a[0]?.userData?.swgKeeper === true ? null : deps.loading() ? seen : (of?.programs ?? null);
     if (met !== null) {
       const key = keyOf(it);
       if (met.has(key) && (met === seen || of!.oncePerProgram)) {

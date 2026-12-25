@@ -390,8 +390,10 @@ function privateAssets(): Plugin {
     configureServer(server) {
       server.middlewares.use('/assets-private', (req, res, next) => {
         const rel = decodeURIComponent((req.url ?? '/').split('?')[0]);
-        const file = path.join(PRIVATE_DIR, rel);
-        if (!file.startsWith(PRIVATE_DIR) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) {
+        // Hull shapes made somewhere else, to try before they are the player's own (`SWG3JS_HULL_SHAPES=<file>`).
+        const tried = rel === '/hull-shapes.json' ? process.env.SWG3JS_HULL_SHAPES : undefined;
+        const file = tried || path.join(PRIVATE_DIR, rel);
+        if ((!tried && !file.startsWith(PRIVATE_DIR)) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) {
           res.statusCode = 404;
           res.setHeader('Content-Type', 'text/plain');
           res.end('not found');

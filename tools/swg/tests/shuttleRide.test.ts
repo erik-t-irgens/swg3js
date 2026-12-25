@@ -58,6 +58,7 @@ import { readFileSync } from 'node:fs';
 import v8 from 'node:v8';
 import * as THREE from 'three';
 import { FLYING, flyingRig } from './rigFixtures.ts';
+import { plainFile } from './listedPictures.ts';
 import { Physics } from '../../../src/core/physics.ts';
 import { RigHull, assembleRigModel } from '../../../src/vehicles/rigHull.ts';
 import type { DriveInput } from '../../../src/vehicles/vehicle';
@@ -1123,9 +1124,9 @@ function limbTravel(role: RigPose['role'], from: number, to: number): number {
   const real = new ShuttleRigs({ scene, physics, base: '', prepare: async () => {}, forget: () => {} });
   (real as unknown as { loader: { loadAsync(url: string): Promise<unknown> } }).loader = {
     loadAsync: async (url: string) => {
-      if (url === fly.block.file) return { scene: fly.skeleton.scene.clone(true), animations: fly.skeleton.animations };
+      if (url === fly.block.file) return plainFile(fly.skeleton.scene.clone(true) as THREE.Group, fly.skeleton.animations);
       const part = fly.block.parts.find((p) => p.file === url)!;
-      return { scene: fly.pieces.find((p) => p.joint === part.joint)!.model.clone(true), animations: [] };
+      return plainFile(fly.pieces.find((p) => p.joint === part.joint)!.model.clone(true) as THREE.Group);
     },
   };
   const hull = new FakeHull();

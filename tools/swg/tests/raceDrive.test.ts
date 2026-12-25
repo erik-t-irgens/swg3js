@@ -14,7 +14,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import * as THREE from 'three';
-import { FIXED_DT, Group, Physics, RAPIER, groups } from '../../../src/core/physics.ts';
+import { FIXED_DT, Physics, RAPIER, STILL } from '../../../src/core/physics.ts';
 import { BODY_SPEED_CAP, Vehicle, specFor, type DriveInput, type VehicleSpec } from '../../../src/vehicles/vehicle.ts';
 import { RACE_CLOCK, RaceDrive, attachRace, holdsLiving, raceFling, type RaceGround } from '../../../src/vehicles/raceDrive.ts';
 import { boostFor, boostOf, fallDisplacement, speedOf, thrustA, thrustCapOf, thrustFor } from '../../../src/vehicles/raceMath.ts';
@@ -194,7 +194,7 @@ function wall(physics: Physics, x: number, base: number, z: number, angle: numbe
     RAPIER.ColliderDesc.cuboid(thick / 2, height / 2, length / 2)
       .setTranslation(x, base + height / 2, z)
       .setRotation({ x: 0, y: Math.sin(angle / 2), z: 0, w: Math.cos(angle / 2) })
-      .setCollisionGroups(groups(Group.exterior, Group.all)),
+      .setCollisionGroups(STILL.outside),
   );
 }
 
@@ -662,10 +662,10 @@ await section(9, 'the far ray', async () => {
       for (let i = 0; i < 20; i++) {
         for (const x of [-12, 0, 12]) {
           if (x === 0 && i < 6) continue;
-          ph.world.createCollider(RAPIER.ColliderDesc.cylinder(10, 0.25).setTranslation(x, 10, 300 + i * 20).setCollisionGroups(groups(Group.exterior, Group.all)));
+          ph.world.createCollider(RAPIER.ColliderDesc.cylinder(10, 0.25).setTranslation(x, 10, 300 + i * 20).setCollisionGroups(STILL.outside));
         }
       }
-      ph.world.createCollider(RAPIER.ColliderDesc.cuboid(30, 0.5, 6).setTranslation(0, 12, 260).setCollisionGroups(groups(Group.exterior, Group.all)));
+      ph.world.createCollider(RAPIER.ColliderDesc.cuboid(30, 0.5, 6).setTranslation(0, 12, 260).setCollisionGroups(STILL.outside));
     },
   });
   launch(r, 125, 60);
@@ -680,7 +680,7 @@ await section(9, 'the far ray', async () => {
   const ramp = await setup({
     kind: 'pod',
     z: 0,
-    world: (ph) => ph.world.createCollider(RAPIER.ColliderDesc.cuboid(20, 1, 30).setTranslation(0, 1, 200).setCollisionGroups(groups(Group.exterior, Group.all))),
+    world: (ph) => ph.world.createCollider(RAPIER.ColliderDesc.cuboid(20, 1, 30).setTranslation(0, 1, 200).setCollisionGroups(STILL.outside)),
   });
   launch(ramp, 125, 60);
   let took = false;
@@ -1003,7 +1003,7 @@ await section(17, 'off a course', async () => {
   tuneRace({ hold: 'loose' });
   for (const rule of ['crash', 'stop'] as const) {
     tuneRace({ offCourse: rule });
-    const r = await setup({ kind: 'pod', z: 0, world: (ph) => ph.world.createCollider(RAPIER.ColliderDesc.cuboid(10, 10, 10).setTranslation(0, 10, 300).setCollisionGroups(groups(Group.exterior, Group.all))) });
+    const r = await setup({ kind: 'pod', z: 0, world: (ph) => ph.world.createCollider(RAPIER.ColliderDesc.cuboid(10, 10, 10).setTranslation(0, 10, 300).setCollisionGroups(STILL.outside)) });
     launch(r, 166, 60);
     drive(r, 60, 2);
     ok(r.v.destroyed, `17: a box stood on the way is a crash with offCourse '${rule}'`);

@@ -3,7 +3,8 @@
 // shadows round the player blurred. Run with three's real `CSM` in node at the game's camera: under the near rule the near
 // map's box, and so its texel, is the same at every shadow distance the Graphics page offers, where under three's split it
 // grows with the distance; the old split is still there to compare, to the bit; the tune refuses and holds what it must and
-// moves its version only on a change; and the game builds its cascades with the rule, refits them when the tune moves and
+// moves its version only on a change; riding a ship or a speeder puts the near map's end at a reach of its own, once as you get
+// in and once as you leave; and the game builds its cascades with the rule, refits them when the tune moves and
 // gives each map its own share of the softness (read as text, since the world does not load under node).
 //
 // Synthetic: the game's camera and cascade numbers, nothing read from the game's files.
@@ -11,7 +12,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
 import { CSM } from 'three/examples/jsm/csm/CSM.js';
-import { SHADOW_SPLIT_TUNE, shadowSplitsVersion, softShare, splitBreaks, splitEnds, tuneShadowSplits, type ShadowSplitTune } from '../../../src/world/shadowSplits.ts';
+import { SHADOW_SPLIT_TUNE, nearReachNow, rideShadows, shadowSplitsVersion, softShare, splitBreaks, splitEnds, tuneShadowSplits, type ShadowSplitTune } from '../../../src/world/shadowSplits.ts';
 
 let checks = 0;
 const ok = (cond: boolean, what: string): void => {
@@ -21,7 +22,7 @@ const ok = (cond: boolean, what: string): void => {
 };
 
 const TUNE0 = JSON.stringify(SHADOW_SPLIT_TUNE);
-const near: ShadowSplitTune = { scheme: 'near', nearReach: 16, midReach: 0, soft: [1, 1, 1] };
+const near: ShadowSplitTune = { scheme: 'near', nearReach: 16, nearReachRiding: 30, midReach: 0, soft: [1, 1, 1] };
 const practical: ShadowSplitTune = { ...near, scheme: 'practical' };
 
 /** Three's real cascades at the game's camera (60 degrees, 1600x900, near 0.05) for a shadow distance, under a split. */
@@ -66,7 +67,7 @@ function cascades(distance: number, tune: ShadowSplitTune | 'three'): { breaks: 
   ok(Math.abs(mid[1] - 100) < 1e-9, 'a middle reach given is where the middle map ends');
 }
 
-// ---- 3. the breaks stay in order whatever the knobs say, and a short distance keeps three's split ----
+// ---- 3. the breaks stay in order whatever the knobs say, and a longer reach never ends the near map nearer ----
 {
   const bad: string[] = [];
   for (const d of [80, 120, 320, 800, 2000]) {
@@ -80,11 +81,17 @@ function cascades(distance: number, tune: ShadowSplitTune | 'three'): { breaks: 
     }
   }
   ok(bad.length === 0, `every break is in order, above nought and short of the far end, over 125 knob settings (${bad.slice(0, 3).join('; ') || 'all'})`);
-  const short: number[] = [];
-  const three: number[] = [];
-  splitBreaks(3, 0.05, 30, near, short);
-  splitBreaks(3, 0.05, 30, practical, three);
-  ok(short.join() === three.join(), 'a shadow distance under twice the near reach keeps three\'s split, which is sharp enough there');
+  // The slider's whole range at the page's least distance and at each quality's.
+  const back: string[] = [];
+  for (const d of [80, 120, 200, 320, 400]) {
+    let last = 0;
+    for (let r = 2; r <= 60; r++) {
+      const end = splitEnds(3, 0.05, d, { ...near, nearReach: r })[0];
+      if (Math.abs(end - Math.min(r, d / 2)) > 1e-9 || end < last) back.push(`${d}/${r}: ${end.toFixed(1)}`);
+      last = end;
+    }
+  }
+  ok(back.length === 0, `and the near map ends at its reach, or at half the shadow distance where the reach is longer, so no higher number of the slider ends it nearer (${back.slice(0, 3).join('; ') || 'at 80, 120, 200, 320 and 400 m'})`);
 }
 
 // ---- 4. the tune: refusals, holds, the version moved only by a change ----
@@ -103,7 +110,29 @@ function cascades(distance: number, tune: ShadowSplitTune | 'three'): { breaks: 
   Object.assign(SHADOW_SPLIT_TUNE, JSON.parse(TUNE0));
 }
 
-// ---- 5. the game's wiring (text: the world does not load under node) ----
+// ---- 5. riding: the near map at its own reach, moved as you get in and as you leave and by nothing between ----
+{
+  const at = (d: number) => cascades(d, SHADOW_SPLIT_TUNE);
+  const afoot = at(320);
+  const v0 = shadowSplitsVersion();
+  rideShadows(false);
+  ok(shadowSplitsVersion() === v0 && nearReachNow() === 16, 'on foot, told so again every frame, nothing moves');
+  rideShadows(true);
+  const v1 = shadowSplitsVersion();
+  for (let i = 0; i < 100; i++) rideShadows(true);
+  ok(v1 === v0 + 1 && shadowSplitsVersion() === v1 && nearReachNow() === 30, 'getting in moves the version once (one refit), and the frames of the ride never again');
+  const riding = at(320);
+  const ultra = splitEnds(3, 0.05, 400);
+  ok(Math.abs(riding.breaks[0] * 320 - 30) < 1e-9 && Math.abs(riding.breaks[1] * 320 - Math.sqrt(30 * 320)) < 1e-9 && riding.breaks[2] === 1, `the near map ends at 30 m and the middle at ${(riding.breaks[1] * 320).toFixed(0)} m at 320 (${ultra.map((m) => m.toFixed(0)).join(', ')} m at 400)`);
+  ok(riding.texelCm[0] < afoot.texelCm[0] * 2 && riding.texelCm[1] < afoot.texelCm[1] * 1.5, `the price: the near map's texel ${afoot.texelCm[0].toFixed(1)} to ${riding.texelCm[0].toFixed(1)} cm, the middle's ${afoot.texelCm[1].toFixed(1)} to ${riding.texelCm[1].toFixed(1)}`);
+  ok(tuneShadowSplits({ nearReachRiding: 45 }).length === 0 && nearReachNow() === 45 && shadowSplitsVersion() === v1 + 1, 'the slider moves it under you');
+  ok(tuneShadowSplits({ nearReachRiding: 0 }).length === 1 && SHADOW_SPLIT_TUNE.nearReachRiding === 2 && SHADOW_SPLIT_TUNE.nearReach === 16, 'held to at least 2 m, in words, and the reach on foot is left alone');
+  Object.assign(SHADOW_SPLIT_TUNE, JSON.parse(TUNE0));
+  rideShadows(false);
+  ok(at(320).breaks.join() === afoot.breaks.join() && shadowSplitsVersion() > v1, 'and getting out puts the maps back where they were');
+}
+
+// ---- 6. the game's wiring (text: the world does not load under node) ----
 {
   const world = readFileSync(new URL('../../../src/world/world.ts', import.meta.url), 'utf8');
   ok(/mode: 'custom', customSplitsCallback: \(amount: number, near: number, far: number, target: number\[\]\) => splitBreaks\(amount, near, far, SHADOW_SPLIT_TUNE, target\)/.test(world), "the game's cascades are built with the split rule and the live tune");
@@ -113,6 +142,7 @@ function cascades(distance: number, tune: ShadowSplitTune | 'three'): { breaks: 
   ok(/l\.shadow\.radius = this\.shadowRadius \* softShare\(/.test(world), "each map's blur is the page's softness times its own share");
   const main = readFileSync(new URL('../../../src/main.ts', import.meta.url), 'utf8');
   ok(/opts\?\.splits \? tuneShadowSplits\(opts\.splits\)/.test(main), "`__debug.shadowPass({ splits })` moves the tune through the one setter");
+  ok(/const ridden = player\.mounted \?\? player\.piloting;\s*rideShadows\(ridden !== null && !ridden\.spec\.animal\);\s*this\.world\.updateShadows\(performance\.now\(\)\);/.test(main), 'the frame says whether you ride a machine (never a mount) just before the shadows are decided');
 }
 
 console.log(`\n${checks} checks passed`);
