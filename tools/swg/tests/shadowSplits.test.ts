@@ -22,7 +22,7 @@ const ok = (cond: boolean, what: string): void => {
 };
 
 const TUNE0 = JSON.stringify(SHADOW_SPLIT_TUNE);
-const near: ShadowSplitTune = { scheme: 'near', nearReach: 16, nearReachRiding: 30, midReach: 0, soft: [1, 1, 1] };
+const near: ShadowSplitTune = { scheme: 'near', nearReach: 16, nearReachRiding: 30, nearReachSeat: 8, midReach: 0, soft: [1, 1, 1] };
 const practical: ShadowSplitTune = { ...near, scheme: 'practical' };
 
 /** Three's real cascades at the game's camera (60 degrees, 1600x900, near 0.05) for a shadow distance, under a split. */
@@ -132,6 +132,27 @@ function cascades(distance: number, tune: ShadowSplitTune | 'three'): { breaks: 
   ok(at(320).breaks.join() === afoot.breaks.join() && shadowSplitsVersion() > v1, 'and getting out puts the maps back where they were');
 }
 
+// ---- 5b. from the pilot's seat: nearer than on foot, moved as the view goes in and as it comes out ----
+{
+  const at = () => cascades(320, SHADOW_SPLIT_TUNE);
+  rideShadows(true);
+  const behind = at();
+  const v0 = shadowSplitsVersion();
+  rideShadows(true, true);
+  const v1 = shadowSplitsVersion();
+  for (let i = 0; i < 100; i++) rideShadows(true, true);
+  ok(v1 === v0 + 1 && shadowSplitsVersion() === v1 && nearReachNow() === 8, 'the view going into the seat moves the version once (one refit), and the frames spent there never again');
+  const seat = at();
+  ok(Math.abs(seat.breaks[0] * 320 - 8) < 1e-9 && Math.abs(seat.breaks[1] * 320 - Math.sqrt(8 * 320)) < 1e-9 && seat.texelCm[0] < behind.texelCm[0] / 3, `the near map ends at 8 m and the middle at ${(seat.breaks[1] * 320).toFixed(0)}, so a dashboard is drawn at ${seat.texelCm[0].toFixed(1)} cm a texel where the ride's is ${behind.texelCm[0].toFixed(1)}`);
+  ok(tuneShadowSplits({ nearReachSeat: 12 }).length === 0 && nearReachNow() === 12 && SHADOW_SPLIT_TUNE.nearReachRiding === 30 && SHADOW_SPLIT_TUNE.nearReach === 16, 'its slider moves it there and leaves the other two alone');
+  Object.assign(SHADOW_SPLIT_TUNE, JSON.parse(TUNE0));
+  rideShadows(true, false);
+  ok(nearReachNow() === 30 && at().breaks.join() === behind.breaks.join(), "back behind the ship the ride's reach is in force again");
+  rideShadows(false, true);
+  rideShadows(false);
+  ok(nearReachNow() === 16, 'and out of the ship the one on foot');
+}
+
 // ---- 6. the game's wiring (text: the world does not load under node) ----
 {
   const world = readFileSync(new URL('../../../src/world/world.ts', import.meta.url), 'utf8');
@@ -142,7 +163,7 @@ function cascades(distance: number, tune: ShadowSplitTune | 'three'): { breaks: 
   ok(/l\.shadow\.radius = this\.shadowRadius \* softShare\(/.test(world), "each map's blur is the page's softness times its own share");
   const main = readFileSync(new URL('../../../src/main.ts', import.meta.url), 'utf8');
   ok(/opts\?\.splits \? tuneShadowSplits\(opts\.splits\)/.test(main), "`__debug.shadowPass({ splits })` moves the tune through the one setter");
-  ok(/const ridden = player\.mounted \?\? player\.piloting;\s*rideShadows\(ridden !== null && !ridden\.spec\.animal\);\s*this\.world\.updateShadows\(performance\.now\(\)\);/.test(main), 'the frame says whether you ride a machine (never a mount) just before the shadows are decided');
+  ok(/const ridden = player\.mounted \?\? player\.piloting;\s*(?:\/\/[^\n]*\n\s*)*rideShadows\(ridden !== null && !ridden\.spec\.animal, this\.cockpitLookedOutOf\(\) !== null\);\s*this\.world\.updateShadows\(performance\.now\(\)\);/.test(main), 'the frame says whether you ride a machine (never a mount) and whether you look out of its cockpit, just before the shadows are decided');
 }
 
 console.log(`\n${checks} checks passed`);

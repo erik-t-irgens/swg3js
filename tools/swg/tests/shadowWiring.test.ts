@@ -202,8 +202,12 @@ const indexOf = (lines: string[], needle: string | RegExp): number => lines.find
   ok(frameLoop > 0 && physicsStep > frameLoop && fillAt > physicsStep, 'and in the frame loop the hulls step, then the physics, then the movers are listed');
   const casting = body(world, /^ {2}private readonly castingGround = /, 'castingGround').join('\n');
   ok(world.some((l) => l.includes('readonly shadowMovers = new ShadowMovers(this.castingGround);')) && ['this.planet.space', '!this.chunkRoot.visible', '(this.terrain.dem && this.terrain.swg)'].every((s) => casting.includes(s)) && casting.includes('return far <= this.viewRadius ? this.groundAtCached(x, z) : null;'), "the movers' shade ends on the world's cached ground, and on none where the ground is not drawn, another is drawn in its place, or it stands past the chunks, which alone cast");
-  const cadence = read('src/world/shadowCadence.ts');
-  ok(read('src/vehicles/garage.ts').some((l) => l.includes("m.receiveShadow = rideTakesShade(def.source === 'creature');")) && ["listMoved(out, v.group, 'vehicle', rideTakesShade(v.spec.animal), !v.holding);", "listMoved(out, ride, 'ride', rideTakesShade(r.vehicle!.mount), false);"].every((s) => cadence.some((l) => l.includes(s))), 'which rides take the shade is said once (`rideTakesShade`): the garage loads them by it and the movers are listed by it');
+  // A cockpit's frame casts, and it comes and goes with the pilot: the player gets in or out, the hull's own update shows or
+  // hides the frame, and who rides is told, which refits the cascades and so has every map drawn, all on one frame.
+  const boards = main.findIndex((l, i) => i > frameLoop - 60 && i < frameLoop && l.includes('player.update(dt, input, this.cam, this.world);'));
+  const told = main.findIndex((l, i) => i > fillAt && l.includes('rideShadows(ridden !== null && !ridden.spec.animal, '));
+  const refit = world.findIndex((l) => l.includes('if (this.splitsApplied !== shadowSplitsVersion()) {'));
+  ok(boards > 0 && told > fillAt && told < shadows && refit > 0 && world.slice(refit + 1, refit + 5).some((l) => l.includes('this.applyShadowQuality();')) && read('src/vehicles/garage.ts').some((l) => l.includes('if (self.cockpitFrame) self.cockpitFrame.visible = piloted;')), "getting in or out of a ship shows or hides its cockpit's frame and has every shadow map drawn again on that same frame");
   const terrain = read('src/world/swgTerrain.ts');
   const cached = body(terrain, /^ {2}heightIfCached\(gx: number/, 'heightIfCached');
   ok(cached.some((l) => l.includes('this.farGridAt(gx0, gz0, farSize, farRes)')) && !cached.some((l) => l.includes('farKey(')), 'and the cached ground finds a far grid by number, building no key');

@@ -15,7 +15,7 @@ import { SHADOW_PASS_TUNE, tuneShadowPass } from './shadowCadence.ts';
 import { SHADOW_SPLIT_TUNE, softShare, tuneShadowSplits } from './shadowSplits.ts';
 
 /** Where a map ends or how soft it is, set through `tuneShadowSplits` as the console's line writes it (`{ splits: { nearReach: 16 } }`). */
-function splitDial(k: 'nearReach' | 'nearReachRiding' | 'midReach', label: string, min: number, max: number, step: number, note: string, text?: (v: number) => string): NumberDial {
+function splitDial(k: 'nearReach' | 'nearReachRiding' | 'nearReachSeat' | 'midReach', label: string, min: number, max: number, step: number, note: string, text?: (v: number) => string): NumberDial {
   return { kind: 'number', key: `splits.${k}`, label, note, min, max, step, unit: 'm', get: () => SHADOW_SPLIT_TUNE[k], set: (v) => tuneShadowSplits({ [k]: v }), text };
 }
 
@@ -56,6 +56,7 @@ const SHADOW_GROUPS: DialGroup[] = [
     dials: [
       splitDial('nearReach', 'Near map ends at', 2, 60, 1, 'Metres from your eye. 16 m is about 2 cm a texel at 2048: crisp. Larger keeps more ground sharp and each texel coarser.'),
       splitDial('nearReachRiding', 'Near map ends at, riding', 2, 60, 1, 'The same while you ride a ship or a speeder; it changes as you get in and as you leave, never with the zoom. 30 m holds a whole X-wing seen from behind, so its wings shade each other sharply; the ground\'s shadows beside it are then about half as sharp as on foot, and those further off (other ships too) about a third softer. 16 is as on foot.'),
+      splitDial('nearReachSeat', 'Near map ends at, in the cockpit', 2, 60, 1, 'The same while you look out from a pilot\'s seat; it changes as the view goes into the seat and out of it. 8 m keeps the edges of the sun clean on a dashboard half a metre from your eye; larger smears them. The ground outside past it is a little softer than from behind the ship.'),
       splitDial('midReach', 'Middle map ends at', 0, 400, 5, 'Metres; 0 is the near reach and the distance met halfway on a log scale (about 72 m at the default 320 m, 113 m at 800).', (v) => (v > 0 ? `${v} m` : 'automatic')),
       softDial(0, 'Near softness share', 'Times the page\'s softness, in the near map\'s own fine texels.'),
       softDial(1, 'Middle softness share', 'Times the page\'s softness, in the middle map\'s texels.'),
@@ -73,7 +74,7 @@ const SHADOW_GROUPS: DialGroup[] = [
   {
     title: 'What has them drawn sooner',
     dials: [
-      dial('fastMover', 'Faster than', 0, 200, 1, 'm/s', 'A vehicle, a shuttle in flight or another player going faster than this has a far map drawn again as it moves, wherever its shadow falls in what you see through that map, so its shadow never trails it; one whose shadow falls elsewhere costs nothing. The shade a ship throws on itself keeps up at any speed.', (v) => `${Math.round(v * 3.6)} km/h`),
+      dial('fastMover', 'Faster than', 0, 200, 1, 'm/s', 'A vehicle, a shuttle in flight or another player going faster than this has a far map drawn again as it moves, wherever its shadow falls in what you see through that map, so its shadow never trails it; one whose shadow falls elsewhere costs nothing. The shade that whatever is ridden throws on itself keeps up at any speed.', (v) => `${Math.round(v * 3.6)} km/h`),
       dial('coverDeep', 'Far cut-off may step', 0, 60, 1, 'm', 'How far a held far map\'s depth may fall short of a fresh one\'s while the view turns. 0, exact: the far map now reaches all of its own ground (the Q8 fix), so 0 costs little. With the old depth put back (`shadowPass({ farDepth: \'slice\' })`) the far shadows end short of their ground looking across the sun, and above 0 that edge steps by up to this while the view turns, where 0 draws the far map on about half the frames turning.'),
     ],
   },

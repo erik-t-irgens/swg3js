@@ -13,7 +13,10 @@
 // **While you ride a ship or a speeder the near map ends further off** (`nearReachRiding`). Hulls take the sun's shade, and
 // the camera that follows a ship stands further from it than the near reach: an X-wing spans some 14 to 28 m from the eye,
 // so at 16 m most of it was shaded by the middle map, whose texels are four times as coarse. The game says who rides
-// (`rideShadows`, a frame's one word: the reach moves as you get in and as you leave, and the camera's zoom never moves it).
+// (`rideShadows`, a frame's one word: the reach moves as you get in and as you leave, and the camera's zoom moves it only as
+// the view goes into the pilot's seat or comes out of it).
+// **From the pilot's own seat it ends nearer than on foot** (`nearReachSeat`): what is looked at there is a dashboard half a
+// metre off, and the reach that holds a whole ship from behind smears the edge of the sun on it over some 40 cm.
 //
 // **A near reach is held to half the shadow distance**, which leaves the two maps past it room: so a longer reach never
 // ends the near map nearer, at any distance.
@@ -36,6 +39,13 @@ export interface ShadowSplitTune {
    * middle map then runs further (98 m in place of 72 at 320 m), about a third softer.
    */
   nearReachRiding: number;
+  /**
+   * The same from the pilot's seat, with the cockpit round the eye. 8 m to start, chosen by looking at an X-wing's at noon at
+   * 30, 16, 8 and 4: at 30 the sun's edge on the dashboard was a smear and light leaked in at its far corner, at 16 a round
+   * knob still showed grain, at 8 the edges were clean, and 4 was hardly better. It holds the cockpit, the nose and the wings
+   * near you; the ground past it is in the middle map, which then ends at 51 m in place of 98 at 320 m.
+   */
+  nearReachSeat: number;
   /** Metres the middle map ends at; 0 is the geometric mean of the near reach in force and the shadow distance. */
   midReach: number;
   /** Each map's blur as a share of the page's softness (in that map's own texels), near to far. */
@@ -46,6 +56,7 @@ export const SHADOW_SPLIT_TUNE: ShadowSplitTune = {
   scheme: 'near',
   nearReach: 16,
   nearReachRiding: 30,
+  nearReachSeat: 8,
   midReach: 0,
   soft: [1, 1, 1],
 };
@@ -66,19 +77,21 @@ export function shadowSplitsVersion(): number {
   return version;
 }
 
-/** Whether you ride a ship or a speeder now, as the game last said. */
+/** Whether you ride a ship or a speeder now, and whether you look out from its pilot's seat, as the game last said. */
 let riding = false;
+let seated = false;
 
 /** Told every frame; only a change moves anything, and then the cascades are refitted once, as for a slider. */
-export function rideShadows(on: boolean): void {
-  if (on === riding) return;
+export function rideShadows(on: boolean, seat = false): void {
+  if (on === riding && seat === seated) return;
   riding = on;
+  seated = seat;
   version++;
 }
 
-/** The near reach in force now, metres: `nearReachRiding` while you ride, else `nearReach`. */
+/** The near reach in force now, metres: `nearReachSeat` from the pilot's seat, `nearReachRiding` while you ride, else `nearReach`. */
 export function nearReachNow(tune: ShadowSplitTune = SHADOW_SPLIT_TUNE): number {
-  return riding ? tune.nearReachRiding : tune.nearReach;
+  return seated ? tune.nearReachSeat : riding ? tune.nearReachRiding : tune.nearReach;
 }
 
 /**
@@ -129,7 +142,7 @@ export function softShare(i: number, tune: ShadowSplitTune = SHADOW_SPLIT_TUNE):
 
 /**
  * Move the split tune in memory (never saved), as `__debug.shadowPass({ splits })` and the sliders do: `scheme`,
- * `nearReach`, `nearReachRiding`, `midReach` and `soft` (an array near to far, or an object by index). Answers words for
+ * `nearReach`, `nearReachRiding`, `nearReachSeat`, `midReach` and `soft` (an array near to far, or an object by index). Answers words for
  * anything refused or held, and moves the version only when something really changed.
  */
 export function tuneShadowSplits(patch: Record<string, unknown>): string[] {
@@ -144,7 +157,7 @@ export function tuneShadowSplits(patch: Record<string, unknown>): string[] {
       } else words.push("scheme is 'near' (the near map at a reach of its own) or 'practical' (three's split, as before)");
       continue;
     }
-    if (k === 'nearReach' || k === 'nearReachRiding' || k === 'midReach') {
+    if (k === 'nearReach' || k === 'nearReachRiding' || k === 'nearReachSeat' || k === 'midReach') {
       if (typeof v !== 'number' || !Number.isFinite(v)) {
         words.push(`${k} must be a number of metres`);
         continue;
@@ -179,7 +192,7 @@ export function tuneShadowSplits(patch: Record<string, unknown>): string[] {
       }
       continue;
     }
-    words.push(`splits has no ${k} (scheme, nearReach, nearReachRiding, midReach, soft)`);
+    words.push(`splits has no ${k} (scheme, nearReach, nearReachRiding, nearReachSeat, midReach, soft)`);
   }
   if (moved) version++;
   return words;
