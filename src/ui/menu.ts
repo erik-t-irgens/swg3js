@@ -294,6 +294,7 @@ const GRAPHICS: { title: string; knobs: readonly Knob[] }[] = [
   {
     title: 'Distance and detail',
     knobs: [
+      { key: 'pictureSharpness', label: 'Model picture sharpness', hint: "How sharp the pictures on buildings and objects are. Half leaves out each picture's largest size and takes about a quarter of the graphics card's memory for them; Quarter leaves out the two largest and takes about a sixteenth.", kind: 'select', options: [{ value: 0, label: 'Full' }, { value: 1, label: 'Half' }, { value: 2, label: 'Quarter' }] },
       { key: 'objectReach', label: 'Object reach', hint: 'How far buildings and props load, over the game\'s own ranges. Less loads less and streams faster.', kind: 'range', min: 0.4, max: 1.6, step: 0.05, format: (v) => `${v.toFixed(2)}×` },
       { key: 'terrainRadius', label: 'Ground detail radius', hint: 'Detailed ground chunks each way around you. The coarse far ground continues past them.', kind: 'range', min: 3, max: 9, step: 1, format: (v) => `${v} chunks` },
       { key: 'farRadius', label: 'Far ground radius', hint: 'Coarse far tiles each way: the horizon.', kind: 'range', min: 3, max: 9, step: 1, format: (v) => `${v} tiles` },

@@ -12,6 +12,7 @@ import { existsSync, readFileSync, readdirSync, renameSync, statSync, writeFileS
 import { join } from 'node:path';
 import { HULL_SHAPES_FILE, HULL_SHAPES_FORMAT, PART_CORNERS, depthIn, wrapOf } from '../../src/vehicles/hullWrap.ts';
 import { mulMatrix, nodeMatrix, nodeStands, readGlbTriangles } from './navgrid.mjs';
+import { readPictures, sizeBefore } from './pictureRecord.mjs';
 
 /** What "close enough" is, and what the search may spend on it. */
 export const FIT = {
@@ -89,6 +90,17 @@ export function hullFiles(dir) {
   const travel = join(dir, 'travel');
   if (existsSync(travel)) for (const f of readdirSync(travel)) if (/\.glb$/i.test(f) && !/^rig_/i.test(f)) add(`travel/${f}`);
   return out;
+}
+
+/** How big each model file (`<pack>/<file>`) was as it was converted, which an outline is kept by: packing its pictures (`pack-pictures`) changes its size and no plate of it. */
+function sizesIn(dir) {
+  const records = new Map();
+  return (name) => {
+    const cut = name.indexOf('/');
+    const pack = name.slice(0, cut);
+    if (!records.has(pack)) records.set(pack, readPictures(join(dir, pack)));
+    return sizeBefore(records.get(pack), name.slice(cut + 1), statSync(join(dir, name)).size);
+  };
 }
 
 const UNMOVED = nodeMatrix({});
@@ -390,6 +402,7 @@ export async function makeHullShapes(dir, { to = join(dir, HULL_SHAPES_FILE), on
   const wanted = (name) => !only || (typeof only === 'string' ? name.includes(only) : only.test(name));
   const tally = { files: 0, made: 0, parts: 0, short: 0, empty: 0, missing: 0 };
   const sides = new Map();
+  const sizeOf = sizesIn(dir);
   const files = [...hullFiles(dir)].filter(([name]) => wanted(name)).sort((a, b) => (a[0] < b[0] ? -1 : 1));
   for (const [name, ships] of files) {
     const file = join(dir, name);
@@ -401,7 +414,7 @@ export async function makeHullShapes(dir, { to = join(dir, HULL_SHAPES_FILE), on
     // How big the smallest ship that wears it is, with everything hung on it; a speeder or a pod is one file, its own size.
     for (const s of ships) if (!sides.has(s)) sides.set(s, shipSide(dir, s));
     const side = mm(ships.length ? Math.min(...ships.map((s) => sides.get(s))) : 0);
-    const bytes = statSync(file).size;
+    const bytes = sizeOf(name);
     const had = kept[name];
     if (had?.bytes === bytes && had.side === side) {
       shapes[name] = had;
@@ -434,9 +447,7 @@ export function hullShapesWant(dir) {
   if (!file) return 'ships and speeders have no simple outlines yet, so each meets walls as one plain wrap';
   if (file.format !== HULL_SHAPES_FORMAT) return 'the outlines ships and speeders meet walls with were made by an older converter';
   let stale = 0;
-  for (const name of files.keys()) {
-    const path = join(dir, name);
-    if (existsSync(path) && file.shapes?.[name]?.bytes !== statSync(path).size) stale++;
-  }
+  const sizeOf = sizesIn(dir);
+  for (const name of files.keys()) if (existsSync(join(dir, name)) && file.shapes?.[name]?.bytes !== sizeOf(name)) stale++;
   return stale ? `${stale} ship or speeder models are newer than their simple outlines` : null;
 }

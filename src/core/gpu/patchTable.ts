@@ -26,6 +26,9 @@
 // And a seventh, pass 1's wave 5 (`patchMotion.ts`, its switch `GPU_MOTION.on`):
 //   motion  the renderer's multi-output node following the target set (the motion output's node on a scene target that carries
 //           it, none on any other), and a see-through material's motion output blended to keep what is behind it.
+// And an eighth, the packed pictures' (`patchNormals.ts`):
+//   normals a material's program keyed on whether its normal map holds two channels, which three writes another way and leaves
+//           out of the key.
 
 /** One method of three's: its class, its name, and the build file its class ships in. */
 export interface ThreeMethod {
@@ -39,7 +42,7 @@ export interface ThreeMethod {
 
 export interface PatchEntry {
   /** The patch's name: the console's word for it and the key of its switch. */
-  name: 'shadow' | 'still' | 'warm' | 'stencil' | 'replay' | 'bones' | 'motion';
+  name: 'shadow' | 'still' | 'warm' | 'stencil' | 'replay' | 'bones' | 'motion' | 'normals';
   /** The file under `src/core/gpu/` that holds it. */
   file: string;
   /** What it does, in a line, for the console. */
@@ -68,6 +71,8 @@ export const PATCH_REVISIONS: Readonly<Record<PatchEntry['name'], string>> = {
   bones: '188dev',
   // Pass 1, wave 5: read against the development commit 577fb27 alone.
   motion: '188dev',
+  // Read against the development commit 577fb27 alone.
+  normals: '188dev',
 };
 
 export const PATCH_TABLE: readonly PatchEntry[] = [
@@ -223,6 +228,20 @@ export const PATCH_TABLE: readonly PatchEntry[] = [
       { cls: 'Renderer', method: '_renderObjectDirect', file: 'three.webgpu.js' },
     ],
   },
+  {
+    name: 'normals',
+    file: 'patchNormals.ts',
+    does: "a material's program keyed on whether its normal map holds two channels (a packed one) or three, so the two never share the program three writes for one of them",
+    // Wrapped on the live node manager and called whole.
+    replaces: [{ cls: 'NodeManager', method: 'getCustomProgramCacheKey', file: 'three.webgpu.js' }],
+    relies: [
+      // The key it goes into, which takes a texture by how it is mapped and filtered and never by its format.
+      { cls: 'RenderObject', method: 'getMaterialCacheKey', file: 'three.webgpu.js' },
+      // Where three reads the format, and what it writes for each of the two.
+      { cls: 'MaterialNode', method: 'setup', file: 'three.tsl.js' },
+      { cls: 'NormalMapNode', method: 'setup', file: 'three.tsl.js' },
+    ],
+  },
 ];
 
 /** The private fields and methods each patch reaches on a live renderer, checked before it is applied (`patchApplies`). */
@@ -234,6 +253,7 @@ export const PATCH_NEEDS: Readonly<Record<PatchEntry['name'], readonly string[]>
   replay: ['_renderBundle', '_bundleNeedsUpdate', '_bundles.get', 'backend.get', '_nodes.needsRefresh', 'getRenderTarget', 'getOutputRenderTarget', 'getCanvasTarget', 'getMRT'],
   bones: ['_nodes.getForRenderCacheKey', '_nodes._createNodeBuilderState', '_nodes.needsRefresh', 'library.fromMaterial', 'backend.get', 'backend.device.queue.writeBuffer'],
   motion: ['setRenderTarget', 'getRenderTarget', 'setMRT', 'getMRT', 'backend.pipelineUtils.createRenderPipeline'],
+  normals: ['_nodes.getCustomProgramCacheKey'],
 };
 
 /**

@@ -2,7 +2,7 @@
 // stand near enough to a model's plating, the file beside the packs and what `status` says of it, the parts of a vehicle put
 // together, and the lookups that must pass over an outline they can find. Everything here is boxes of our own.
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import * as THREE from 'three';
@@ -12,6 +12,7 @@ import { FITTINGS, hullShapesNote, markShapes, setHullShapes, solidParts, type S
 import { HULL_SHAPES_FILE, HULL_SHAPES_FORMAT, PART_CORNERS, depthIn, wrapOf } from '../../../src/vehicles/hullWrap.ts';
 import { hangAttachments } from '../../../src/vehicles/shipAssembly.ts';
 import { FIT, fitOf, hullFiles, hullShapesWant, makeHullShapes, offBy, outlineOf, platingOf, pointsOver, shipSide } from '../hullshapes.mjs';
+import { writePictures } from '../pictureRecord.mjs';
 
 let checks = 0;
 const ok = (cond: boolean, what: string): void => {
@@ -188,6 +189,14 @@ function glb(tris: number[], spots: Spot[] = []): Buffer {
     ok(b.files === 2 && b.made === 1, '4: and only that one is worked out again');
     const c = await makeHullShapes(dir, { only: 'gun', log: quiet });
     ok(c.files === 1 && Object.keys(JSON.parse(readFileSync(join(dir, HULL_SHAPES_FILE), 'utf8')).shapes).length === 2, '4: --only leaves the rest of the file as it was');
+    // Its pictures packed (`pack-pictures`): another size on the disk, and the same plates.
+    const path = join(dir, 'ships/gun.glb');
+    const was = statSync(path).size;
+    writeFileSync(path, Buffer.concat([readFileSync(path), Buffer.alloc(64)]));
+    ok(hullShapesWant(dir) !== null, '4: a model of another size is asked for');
+    writePictures(join(dir, 'ships'), { files: { 'gun.glb': { was, now: was + 64, left: 0, pictures: [] } } });
+    const d = await makeHullShapes(dir, { log: quiet });
+    ok(hullShapesWant(dir) === null && d.files === 2 && d.made === 0, '4: but not one whose pictures were packed, which keeps the outline it has');
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

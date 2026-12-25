@@ -22,8 +22,13 @@
 // draws it another way (`open`): a lost graphics device ends in a reload of the page (`src/ui/deviceLost.ts`), so nothing else
 // needs it. A window that draws with a renderer of its own (the wardrobe's, the ship window's) sends it up for itself, whenever it
 // is opened, so a picture one of those may show stays decoded (`land`'s `windows`).
+//
+// A picture the converter packed for the card (`packedPictures.ts`) is one of the list's like any other. It is told apart by the
+// digest its file names it by, so nothing of it is read to know it. Its decoded copy is its blocks, a list of sizes that every
+// texture of it shares, and that list's bytes are what goes and comes back.
 import * as THREE from 'three';
 import type { GLTF, GLTFLoaderPlugin, GLTFParser } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { PACKED_PICTURE, packedBytes, packedPictures, packedSmall, sizesOf, type PackedImageDef } from './packedPictures.ts';
 import { surfaces } from './surfaces.ts';
 
 /** glTF's sampler numbers, as GLTFLoader reads them (WEBGL_FILTERS, WEBGL_WRAPPINGS). */
@@ -38,7 +43,7 @@ const FILTERS: Record<number, THREE.MagnificationTextureFilter | THREE.Minificat
 const WRAPS: Record<number, THREE.Wrapping> = { 33071: THREE.ClampToEdgeWrapping, 33648: THREE.MirroredRepeatWrapping, 10497: THREE.RepeatWrapping };
 
 type TextureDef = { source?: number; sampler?: number; name?: string; extensions?: Record<string, unknown> };
-type ImageDef = { bufferView?: number; uri?: string; mimeType?: string; name?: string };
+type ImageDef = PackedImageDef & { uri?: string; name?: string };
 type SamplerDef = { magFilter?: number; minFilter?: number; wrapS?: number; wrapT?: number };
 type ParserJson = { textures?: TextureDef[]; images?: ImageDef[]; samplers?: SamplerDef[] };
 
@@ -105,10 +110,13 @@ export function textureParams(t: THREE.Texture): string {
 
 /** Bytes of a texture on the card, with its mips. */
 export function textureBytes(t: THREE.Texture): number {
+  return packedBytes(t) ?? pointBytes(t) * 1.34;
+}
+
+/** Bytes of a texture's picture as points, without its mips. */
+function pointBytes(t: THREE.Texture): number {
   const img = t.image as { width?: number; height?: number } | null;
-  const w = img?.width ?? 0;
-  const h = img?.height ?? 0;
-  return w * h * 4 * 1.34;
+  return (img?.width ?? 0) * (img?.height ?? 0) * 4;
 }
 
 /** Which picture a texture shows and everything about how it is drawn: two of one key are one texture. */
@@ -148,8 +156,26 @@ function keepSmall(source: object, image: CanvasImageSource): void {
   SMALL.set(source, c);
 }
 
-/** The small copy of a texture's picture, where its decoded copy was let go and one was kept; else null. */
+/** A packed picture's own smaller size on a canvas, which is what can be drawn of it; null for any other, or once its bytes are gone. */
+function drawable(t: THREE.Texture): HTMLCanvasElement | null {
+  const s = packedSmall(t, SMALL_SIDE);
+  if (!s) return null;
+  const c = document.createElement('canvas');
+  c.width = s.width;
+  c.height = s.height;
+  c.getContext('2d')?.putImageData(new ImageData(new Uint8ClampedArray(s.rgba.buffer), s.width, s.height), 0, 0);
+  return c;
+}
+
+/**
+ * The small copy of a texture's picture, where its decoded copy was let go and one was kept; else null, and what the texture holds
+ * is drawn as it is. A packed picture holds nothing a canvas can draw, so its small copy is made here where it is still open.
+ */
 export function smallPictureOf(t: THREE.Texture): HTMLCanvasElement | null {
+  const kept = SMALL.get(t.source);
+  if (kept) return kept;
+  const open = drawable(t);
+  if (open) keepSmall(t.source, open);
   return SMALL.get(t.source) ?? null;
 }
 
@@ -160,6 +186,10 @@ class Picture {
   readonly first: Promise<THREE.Texture | null>;
   /** Null until that is in. */
   source: THREE.Texture['source'] | null = null;
+  /** The texture it came as, where it is packed: its sizes are the very ones every texture of it holds. */
+  packed: THREE.Texture | null = null;
+  /** How many of a packed one's largest sizes were left out as it was read, and are when it is read again. */
+  readonly leaveOut: number;
   /** Textures of it asked for by files that have not landed. */
   loading = 0;
   /** Its textures on the list, and those of them not on the card yet. */
@@ -172,9 +202,10 @@ class Picture {
   /** It is being decoded again. */
   opening: Promise<void> | null = null;
 
-  constructor(key: string, first: Promise<THREE.Texture | null>) {
+  constructor(key: string, first: Promise<THREE.Texture | null>, leaveOut: number) {
     this.key = key;
     this.first = first;
+    this.leaveOut = leaveOut;
   }
 
   /** Whether nothing needs the decoded copy any more. */
@@ -251,7 +282,7 @@ export class SharedImages {
   private readonly listed = new Map<THREE.Texture, Listed>();
   private readonly byKey = new Map<string, Listed>();
   private readonly handed = new WeakMap<GLTFParser, Handed>();
-  /** Textures files asked for, pictures decoded for them, and the decoded bytes each kind came to (RGBA, no mips). */
+  /** Textures files asked for, pictures decoded for them, and the decoded bytes each kind came to (RGBA, no mips; a packed one's blocks). */
   asked = 0;
   decoded = 0;
   askedBytes = 0;
@@ -284,8 +315,9 @@ export class SharedImages {
   /**
    * What the sharing has done, for the console: `worn` and `wornMB` are the textures on the list and their size on the card with
    * their mips, `cardMB` those of them the card has by now, `wearers` how many times they are held, `savedMB` what the card would
-   * hold besides if each wearer had a copy of its own, `openMB` the decoded copies still in the page's memory, and `biggest` the
-   * ten kinds that weigh the most, a kind being the slot a texture is worn on and its size.
+   * hold besides if each wearer had a copy of its own, `openMB` the decoded copies still in the page's memory, `packed` and
+   * `packedMB` those of the textures that came packed for the card, and `biggest` the ten kinds that weigh the most, a kind being
+   * the slot a texture is worn on, its size and whether it came packed.
    */
   get pictures(): {
     asked: number;
@@ -298,11 +330,15 @@ export class SharedImages {
     wearers: number;
     savedMB: number;
     openMB: number;
+    packed: number;
+    packedMB: number;
     again: number;
     biggest: { kind: string; worn: number; wearers: number; MB: number }[];
   } {
     let bytes = 0;
     let card = 0;
+    let packed = 0;
+    let packedOf = 0;
     let wearers = 0;
     let saved = 0;
     const kinds = new Map<string, { kind: string; worn: number; wearers: number; bytes: number }>();
@@ -312,8 +348,12 @@ export class SharedImages {
       if (!e.picture.waiting.has(e.texture)) card += n;
       wearers += e.wearers;
       saved += (e.wearers - 1) * n;
+      if (e.picture.packed) {
+        packed++;
+        packedOf += n;
+      }
       const size = e.texture.image as { width?: number; height?: number } | null;
-      const kind = `${e.slot}, ${size?.width ?? 0} x ${size?.height ?? 0}`;
+      const kind = `${e.slot}, ${size?.width ?? 0} x ${size?.height ?? 0}${e.picture.packed ? ', packed' : ''}`;
       let k = kinds.get(kind);
       if (!k) kinds.set(kind, (k = { kind, worn: 0, wearers: 0, bytes: 0 }));
       k.worn++;
@@ -323,7 +363,7 @@ export class SharedImages {
     let open = 0;
     for (const p of this.bySource.values()) {
       const image = p.source!.data as { width?: number; height?: number } | null;
-      if (!p.closed) open += (image?.width ?? 0) * (image?.height ?? 0) * 4;
+      if (!p.closed) open += p.packed ? packedBytes(p.packed)! : (image?.width ?? 0) * (image?.height ?? 0) * 4;
     }
     const mb = (n: number): number => Math.round(n / 1048576);
     return {
@@ -337,6 +377,8 @@ export class SharedImages {
       wearers,
       savedMB: mb(saved),
       openMB: mb(open),
+      packed,
+      packedMB: mb(packedOf),
       again: this.again,
       biggest: [...kinds.values()]
         .sort((a, b) => b.bytes - a.bytes)
@@ -348,12 +390,16 @@ export class SharedImages {
   /** One file's texture: the one decoded picture of its image's bytes, cloned with this file's own sampler and name. */
   async texture(parser: GLTFParser, textureIndex: number, def: TextureDef, src: ImageDef): Promise<THREE.Texture | null> {
     const json = parser.json as ParserJson;
-    const bytes = (await parser.getDependency('bufferView', src.bufferView!)) as ArrayBuffer;
-    const key = `${src.mimeType ?? ''}:${await pictureKey(bytes)}`;
+    // A packed picture by the digest its file names it by, or by its bytes where a file names none, and by how sharp it is read.
+    const packed = src.mimeType === PACKED_PICTURE;
+    const name = packed ? src.extras?.swgPicture?.name : null;
+    const { leaveOut } = packedPictures;
+    const content = typeof name === 'string' ? name : await pictureKey((await parser.getDependency('bufferView', src.bufferView!)) as ArrayBuffer);
+    const key = `${src.mimeType ?? ''}:${content}${packed ? `:${leaveOut}` : ''}`;
     let p = this.byContent.get(key);
     const first = !p;
     if (!p) {
-      p = new Picture(key, parser.loadTextureImage(textureIndex, def.source!, parser.textureLoader) as Promise<THREE.Texture | null>);
+      p = new Picture(key, parser.loadTextureImage(textureIndex, def.source!, packedPictures.loaderFor(parser, def.source!, leaveOut) ?? parser.textureLoader) as Promise<THREE.Texture | null>, leaveOut);
       this.byContent.set(key, p);
     }
     p.loading++;
@@ -361,6 +407,7 @@ export class SharedImages {
     if (shared && !p.source) {
       p.source = shared.source;
       this.bySource.set(shared.source, p);
+      if (packedBytes(shared) !== null) p.packed = shared;
     }
     const handed = this.handedTo(parser);
     if (!shared || handed.over) {
@@ -368,8 +415,7 @@ export class SharedImages {
       this.settle(p);
       return null;
     }
-    const image = shared.image as { width?: number; height?: number } | null;
-    const size = (image?.width ?? 0) * (image?.height ?? 0) * 4;
+    const size = packedBytes(shared) ?? pointBytes(shared);
     this.asked++;
     this.askedBytes += size;
     if (first) {
@@ -388,7 +434,8 @@ export class SharedImages {
     own.minFilter = FILTERS[s.minFilter ?? -1] ?? THREE.LinearMipmapLinearFilter;
     own.wrapS = WRAPS[s.wrapS ?? -1] ?? THREE.RepeatWrapping;
     own.wrapT = WRAPS[s.wrapT ?? -1] ?? THREE.RepeatWrapping;
-    own.generateMipmaps = own.minFilter !== THREE.NearestFilter && own.minFilter !== THREE.LinearFilter;
+    // A packed picture brings its smaller sizes.
+    own.generateMipmaps = !p.packed && own.minFilter !== THREE.NearestFilter && own.minFilter !== THREE.LinearFilter;
     parser.associations.set(own, { textures: textureIndex });
     handed.textures.set(textureIndex, own);
     return own;
@@ -544,7 +591,11 @@ export class SharedImages {
   private close(p: Picture): void {
     const source = p.source!;
     const image = source.data as { width: number; height: number; close?(): void };
-    if (this.small && p.listed) keepSmall(source, image as CanvasImageSource);
+    if (this.small && p.listed) {
+      if (p.packed) smallPictureOf(p.packed);
+      else keepSmall(source, image as CanvasImageSource);
+    }
+    if (p.packed) for (const size of sizesOf(p.packed)) size.data = null;
     source.data = { width: image.width, height: image.height };
     source.dataReady = false;
     p.closed = true;
@@ -560,7 +611,8 @@ export class SharedImages {
     const source = (parser.json as ParserJson).textures![textureIndex].source!;
     for (let left = 1; p.closed && left >= 0; left--) {
       try {
-        const fresh = (await parser.loadImageSource(source, parser.textureLoader)) as THREE.Texture;
+        const fresh = (await parser.loadImageSource(source, packedPictures.loaderFor(parser, source, p.leaveOut) ?? parser.textureLoader)) as THREE.Texture;
+        if (p.packed) sizesOf(p.packed).forEach((size, i) => (size.data = sizesOf(fresh)[i].data));
         p.source!.data = fresh.source.data;
         p.source!.dataReady = true;
         p.closed = false;

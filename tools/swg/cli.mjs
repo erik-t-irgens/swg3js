@@ -101,6 +101,10 @@
 //                                                                  effects name), into doors.json beside each pack's manifest, and the door
 //                                                                  models once into <out-dir>/doors (doors.mjs). It converts no building, so it
 //                                                                  runs after snapshot and gallery and takes seconds
+//   node tools/swg/cli.mjs pack-pictures <swg-dir> <out-dir> --world=<world>[,...] [--cores=<n>] [--retail-only]
+//                                                                  the pictures of a finished world's models (its own, and the furniture and
+//                                                                  doors it wears) made ready for the graphics card, in place (packpictures.mjs).
+//                                                                  The last step over a world; it may be stopped and run again
 //   node tools/swg/cli.mjs lods <out-dir> [--only=<pack>,...] [--dry-run]
 //                                                                  lower levels of detail for every placed model and plant the client gave
 //                                                                  none, made by meshoptimizer at about a half, a quarter and an eighth of the
@@ -227,7 +231,7 @@
 //        --core3=<dir> (travel, fittings, deeds, spawns, snapshot, mobiles, conversations: read SWGEmu's MMOCoreORB/bin/scripts
 //                       live instead of the Core3 reference in tools/swg/core3ref/; --core3=none reads neither)
 //        --no-flip (keep left-handed coordinates)  --no-textures (skip DDS decoding)
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 // basename by the Windows rules, which split on both slashes on every machine: an archive's paths name their folders
 // with a backslash, which node's own basename keeps on a Mac (see particle.mjs).
 import { dirname, join, relative, resolve, sep, win32 } from 'node:path';
@@ -235,7 +239,8 @@ const { basename } = win32;
 import { fileURLToPath } from 'node:url';
 import { detailLevels, exteriorAppearance, resolveParts } from './appearance.mjs';
 import { LOD_FORMAT, lodMeshesFor as lodMeshesForDeps } from './lodlevels.mjs';
-import { madeLodsAsk } from './madelods.mjs';
+import { madeLodsAsk, readGlbHead } from './madelods.mjs';
+import { picturesStatus } from './pictureRecord.mjs';
 import { decodeDds } from './dds.mjs';
 import { FLOOR_PACK_VERSION, floorBlock, floorSize, parseFloor } from './flr.mjs';
 import { GOAL_SNAP, NAV_BAKE_RULES, NAV_GRID_VERSION, SLOPE_CLIMB_DEGREES, buildNavGrid, gridCopies, gridEditsOf, walkThroughTemplates, writeNavGrid } from './navgrid.mjs';
@@ -2911,18 +2916,10 @@ const MATERIAL_WHY = `converted before material format ${MATERIAL_FORMAT}: their
 
 /** A GLB file's JSON chunk, read without the rest of the file (no buffer, no image); null when it is not a GLB. */
 function glbJsonOnly(file) {
-  let fd;
   try {
-    fd = openSync(file, 'r');
-    const head = Buffer.alloc(20);
-    if (readSync(fd, head, 0, 20, 0) < 20 || head.toString('latin1', 0, 4) !== 'glTF' || head.toString('latin1', 16, 20) !== 'JSON') return null;
-    const body = Buffer.alloc(head.readUInt32LE(12));
-    if (readSync(fd, body, 0, body.length, 20) < body.length) return null;
-    return JSON.parse(body.toString('utf8'));
+    return readGlbHead(file).json;
   } catch {
     return null;
-  } finally {
-    if (fd !== undefined) closeSync(fd);
   }
 }
 
@@ -3374,6 +3371,13 @@ function packStatus(dir) {
     // own, gathered into one run over every pack below.
     const madeLodsWhy = placed ? madeLodsAsk(packDir, manifest, planet) : null;
     if (madeLodsWhy) wantMadeLods.push(madeLodsWhy);
+    // Its models' pictures packed for the card (`pack-pictures`): asked for only where that was begun, since a pack of plain
+    // pictures is whole as it is.
+    const pictures = picturesStatus(dir, planet);
+    if (pictures.begun) {
+      console.log(`    pictures packed for the graphics card in ${pictures.packed} of the ${pictures.files} models it wears${pictures.left ? `; ${pictures.left} pictures in them stay as they were, being none the step can pack` : ''}`);
+      if (pictures.packed < pictures.files) need(`pack-pictures <swg-dir> ${dir} --world=${planet} --retail-only`, `${pictures.files - pictures.packed} of the ${pictures.files} models ${planet} wears still carry plain pictures: the packing was stopped or refused them, or they were converted again since`);
+    }
   }
   // The copies of yours (the race drawer's fourth wave): each one's own walk grid, baked from its source's pack under its own
   // key (`gridCopies`), asked for while it has none or one its source's layout or its own edit files have moved past. A
@@ -9795,6 +9799,7 @@ switch (cmd) {
     const out = buildLibrary({ root: pos[1], log: (line) => console.log(line), placements: placementsFolder() });
     const mb = (n) => `${(n / 1048576).toFixed(1)} MB`;
     console.log(`library: ${out.index.entries.length} entries (${Object.entries(out.bySource).map(([k, v]) => `${k} ${v}`).join(', ')}); ${out.drawn} pictures drawn, ${out.kept} kept from the last run, ${out.none} models drew nothing, ${out.swept} old pictures swept; ${out.pictures} library pictures, ${mb(out.bytes)}, in ${(out.ms / 1000).toFixed(1)}s`);
+    if (out.unread.length) console.log(`library: ${out.unread.length} models were drawn without a picture of theirs, which would not read: ${out.unread.slice(0, 6).join(', ')}${out.unread.length > 6 ? ', ...' : ''}`);
     break;
   }
   case 'import': {
@@ -9830,7 +9835,7 @@ switch (cmd) {
     const started = Date.now();
     const out = bakeScenes({ root: pos[1], spots: sceneSpots(), creatorKeys: CREATOR_KEYS, only, tune, log: (line) => console.log(line) });
     const mb = (n) => `${(n / 1048576).toFixed(1)} MB`;
-    console.log(`scenes: ${out.manifest.places.length} places, ${out.manifest.models} models, ${mb(out.bytesBefore)} of pack read down to ${mb(out.bytesAfter)} (${out.shrunk} textures shrunk) in ${((Date.now() - started) / 1000).toFixed(0)}s`);
+    console.log(`scenes: ${out.manifest.places.length} places, ${out.manifest.models} models, ${mb(out.bytesBefore)} of pack read down to ${mb(out.bytesAfter)} (${out.shrunk} textures shrunk${out.unread ? `, ${out.unread} that would not read left as they are` : ''}) in ${((Date.now() - started) / 1000).toFixed(0)}s`);
     if (out.missingPacks.length) console.log(`scenes: not converted yet, so left out: ${out.missingPacks.join(', ')}`);
     for (const f of out.failed.slice(0, 10)) console.log(`scenes: ${f.key} failed — ${f.why}`);
     if (out.failed.length > 10) console.log(`scenes: and ${out.failed.length - 10} more`);
@@ -9895,6 +9900,39 @@ switch (cmd) {
       console.log(`  ${pack}: ${c.made} models given ${c.levels} levels${c.already ? `, ${c.already} already` : ''}${c.restored ? `, ${c.restored} made again` : ''}, ${c.own} with the client's own, ${c.none + c.refused} given none${whys ? ` (${whys})` : ''}; ${c.trisBefore} triangles of those looked at come to ${c.trisAfter} at their lowest; ${(c.ms / 1000).toFixed(1)}s`);
     }
     console.log(`lods: ${total.packs} packs, ${total.made} models given ${total.levels} levels${total.already ? `, ${total.already} already had theirs` : ''}, ${total.own} with the client's own, ${total.none + total.refused} given none; ${total.before} triangles looked at come to ${total.after} at their lowest${dry ? ' (a dry run: nothing written)' : ''}`);
+    break;
+  }
+  case 'pack-pictures': {
+    // <swg-dir> <out-dir> --world=<world>[,...] [--cores=<n>]: the pictures of a finished world's models made ready for the
+    // graphics card, in place (`tools/swg/packpictures.mjs`): the world's own pack, and the furniture and doors it wears. The
+    // last step over a world, after `lods`. It may be stopped and run again.
+    if (!pos[2]) usage();
+    const root = pos[2];
+    const worlds = String(options.world ?? '').split(',').map((s) => s.trim()).filter(Boolean);
+    const missing = worlds.filter((w) => !existsSync(join(root, w, 'manifest.json')));
+    if (!worlds.length || missing.length) {
+      console.log(missing.length ? `pack-pictures: ${missing.join(', ')}: no such pack under ${root}` : 'pack-pictures: say which world, --world=naboo');
+      process.exitCode = 1;
+      break;
+    }
+    const { packPictures } = await import('./packpictures.mjs');
+    const vfs = mount(pos[1]);
+    try {
+      const c = await packPictures(root, worlds, vfs, { cores: options.cores ? Number(options.cores) : undefined, log: (line) => console.log(`pack-pictures: ${line}`) });
+      const mb = (n) => `${(n / 1048576).toFixed(1)} MB`;
+      for (const [k, n] of Object.entries(c.kinds).sort()) console.log(`  ${k}: ${n.pictures} pictures, ${(n.points / 1e6).toFixed(1)} million points, ${mb(n.png)} as PNG, ${mb(n.bytes)} packed`);
+      for (const [k, n] of Object.entries(c.left)) console.log(`  ${n} pictures left as they are: ${k}`);
+      for (const [k, n] of Object.entries(c.why)) console.log(`  ${n} models left as they are: ${k}`);
+      if (c.inward.length) console.log(`  ${c.inward.length} normal maps with points that face into the surface, laid along it: ${c.inward.map((p) => `${p.from} ${p.points} of ${p.of}`).join(', ')}`);
+      if (c.made) console.log(`  ${c.made} pictures written (${c.passed} in the client's own blocks), ${c.again} worn again; on the card ${mb(c.card)}, which unpacked is ${mb((c.plain * 4) / 3)}`);
+      console.log(`pack-pictures: ${c.packed} models packed, ${c.already} already${c.refused ? `, ${c.refused} refused` : ''}; ${mb(c.was)} of models is ${mb(c.now)}; ${(c.ms / 1000).toFixed(0)} s${c.cores ? ` on ${c.cores} cores, ${(c.cpuMs / 1000).toFixed(0)} s of their time` : ''}`);
+      if (c.refused) process.exitCode = 1;
+    } catch (err) {
+      console.log(`pack-pictures: stopped (${err.message})${err.code === 'EPERM' || err.code === 'EBUSY' ? ': a file is held open; stop the dev server and run it again' : ''}`);
+      process.exitCode = 1;
+    } finally {
+      vfs.close();
+    }
     break;
   }
   case 'navgrid': {

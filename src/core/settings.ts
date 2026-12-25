@@ -86,6 +86,8 @@ export interface Settings extends FxSettings {
    */
   exposureStops: number;
   eyeAdapt: number;
+  /** How many of the largest sizes of the models' pictures are left out as they are read: 0 full, 1 half and 2 a quarter as sharp. Only of those packed for the card, which bring their smaller sizes (`src/world/packedPictures.ts`). */
+  pictureSharpness: number;
   /** How far placed objects (buildings, props) load, as a scale of the game's ranges. */
   objectReach: number;
   /** Detailed ground chunks around the player, in chunks each way. */
@@ -459,6 +461,8 @@ export const DEFAULT_SETTINGS: Settings = {
   exposure: 1,
   exposureStops: 0,
   eyeAdapt: 1,
+  // Full for everyone, whatever the card: the owner's word.
+  pictureSharpness: 0,
   objectReach: 1,
   terrainRadius: 6,
   farRadius: 6,

@@ -257,6 +257,7 @@ import { ROUTINE_TUNE } from './world/ambient/routines.ts';
 import { FILLER_TUNE, isSeat } from './world/ambient/fillers.ts';
 import { SEAT_SNAP_TUNE, SEAT_TUNE, isTableTemplate, planSeats, seatPermanentRow, seatPlanKey, seatTally, tuneSeats, type SeatPlan } from './world/seatProps.ts';
 import type { AssetPack } from './world/assetPack.ts';
+import { packedPictures } from './world/packedPictures.ts';
 import { sharedImages, smallPictureOf } from './world/sharedImages.ts';
 import { DIFFICULTY, DIFFICULTY_RANGE, clampDifficulty, setDifficulty } from './world/difficulty.ts';
 import { HOUSE_TUNE } from './world/housePlace.ts';
@@ -2156,10 +2157,13 @@ class App {
     }
     // Asked for WebGPU and given WebGL (the boot could not start it): said once, on the message line.
     if (GPU.refused) this.messages.say('system', `WebGPU could not start here (${GPU.refused}); the game draws on WebGL.`);
+    // A card that takes no packed pictures: said once, at the first one read.
+    packedPictures.tell = (words) => this.messages.say('system', words);
     // ?lowfx=1 is the cheap preset for this session; otherwise the settings kept in this browser.
     const lowfx = new URLSearchParams(location.search).get('lowfx') === '1';
     if (lowfx) Object.assign(this.settings, { renderScale: 0.5, shadows: false, effects: false });
     const S = this.settings;
+    packedPictures.leaveOut = S.pictureSharpness;
     // The mixer first, so everything built after it can ask for a sound. Its context is made
     // suspended: the browser lets nothing sound until the first press, which the unlock below
     // catches. Until then the beds keep their own clocks and come in where they have reached.
@@ -8158,7 +8162,7 @@ class App {
           if (!mat || !c || !!mat.colorNode || typeof mat.userData.gpuStandIn === 'function') return { what: 'mesh', name, metres, measured: false as const, why: 'its own program draws its colour: not measured' };
           const colour = [c.r, c.g, c.b];
           const picture = mat.map ? this.albedoPictureMean(mat.map) : null;
-          if (mat.map && !picture) return { what: 'mesh', name, metres, measured: false as const, materialColour: colour.map(n3), why: 'a picture this cannot read (compressed or not loaded): not measured' };
+          if (mat.map && !picture) return { what: 'mesh', name, metres, measured: false as const, materialColour: colour.map(n3), why: 'a picture this cannot read (not loaded, or gone from the page): not measured' };
           const base = baseColourInto(colour, picture, [0, 0, 0]);
           const a = albedoOf(base);
           const kind = albedoKindOf(name) ?? albedoKindOf(o.name);
@@ -14371,6 +14375,10 @@ class App {
           if (said) this.messages.note(said);
         });
         break;
+      case 'pictureSharpness':
+        // For the pictures read from now on: those on the card stay as they are until their models are loaded again.
+        packedPictures.leaveOut = S.pictureSharpness;
+        break;
       case 'objectReach':
       case 'terrainRadius':
       case 'terrainDistance':
@@ -14543,8 +14551,8 @@ class App {
    * sRGB) before the mean (`albedoMath.ts`): its bytes where it holds them, else drawn small (64 by 64, one texel a cell: the
    * canvas's smoothing off, since a smoothed downscale averages the encoded values before the decode, the very bias the mean
    * of decoded texels avoids) into a canvas and read back. One whose decoded copy has gone is read off the small copy the dev
-   * server keeps, which was smoothed as it was drawn. Null for a picture this cannot read (compressed, not loaded, or gone from
-   * the page with no small copy). Kept by the texture's id. The console's, never a frame's.
+   * server keeps, which was smoothed as it was drawn, and one packed for the card off its own smaller size. Null for a picture
+   * this cannot read (not loaded, or gone from the page with no small copy). Kept by the texture's id. The console's, never a frame's.
    */
   private albedoPictureMean(t: THREE.Texture): [number, number, number] | null {
     const kept = this.albedoPictures.get(t.uuid);
@@ -14553,8 +14561,7 @@ class App {
     const srgb = t.colorSpace === THREE.SRGBColorSpace;
     try {
       const img = (smallPictureOf(t) ?? t.image) as { data?: ArrayLike<number>; width?: number; height?: number } | null;
-      if ((t as THREE.CompressedTexture).isCompressedTexture) mean = null;
-      else if (img && img.data && img.width && img.height && img.data.length >= img.width * img.height * 4) {
+      if (img && img.data && img.width && img.height && img.data.length >= img.width * img.height * 4) {
         const step = Math.max(1, Math.floor((img.width * img.height) / 4096));
         mean = meanLinearInto(img.data, 0, img.width * img.height * 4, step, srgb, [0, 0, 0]);
       } else if (img && img.width && img.height) {
@@ -15553,6 +15560,8 @@ class App {
     if (GPU.webgpu && key === 'farRings' && GPU.rt!.look({}).rings !== true) return { off: 'left out at load on WebGPU (swg.gpu.rings)' };
     // The far tiles' radius while the rings stand in their place (the horizon pass): their reach is the Terrain distance.
     if (key === 'farRadius' && this.settings.farRings) return { off: 'the rings stand in place of the far tiles: their reach is the Terrain distance' };
+    // The models' pictures: only packed ones have their smaller sizes to give, and one on the card stays as it was read.
+    if (key === 'pictureSharpness') return { note: packedPictures.read ? 'from the next arrival' : 'no packed picture read yet (npm run swg -- pack-pictures makes them)' };
     // Without reversed depth the rings stop at today's 4.9 km whatever the slider says (the fifth wave's guard), and the page says why.
     if (key === 'terrainDistance' && this.settings.farRings && !this.cam.camera.reversedDepth) return { note: 'held to 4.9 km: this browser draws without reversed depth' };
     if (key === 'farCardsHorizon' && this.settings.farCardsHorizon && this.inWorld && this.world.horizonDrawn && this.world.cardFieldNote) return { note: this.world.cardFieldNote };

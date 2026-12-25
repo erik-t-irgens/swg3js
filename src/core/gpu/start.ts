@@ -91,6 +91,7 @@ import { CLOUD_CLOCK, CLOUD_IN, CLOUD_RUN, cloudClockStep, cloudDialsFor, clouds
 import { CARRIED_LIGHTS } from './carriedLights.ts';
 // Pass 2, wave 6 (maker K): a lost device said on the screen.
 import { showDeviceLost } from '../../ui/deviceLost.ts';
+import { packedPictures } from '../../world/packedPictures.ts';
 // Row 24a, item 1: the limits asked of the adapter.
 import { GPU_LIMITS, keepGrantedLimits, keepWouldBeLimits, limitsHeldByAddress, limitsToAsk } from './gpuLimits.ts';
 import { BINDING_CENSUS, CLOUD_GUARD, MARCH_BINDINGS, censusNow, deviceLimitsOf } from './bindingCensus.ts';
@@ -215,6 +216,14 @@ export async function startWebGPU(canvas: HTMLCanvasElement, opts: { reversedDep
   } else keepGrantedLimits(device);
   GPU_LIMITS.asked = Object.keys(requiredLimits).length > 0;
   const granted: string[] = device ? [...device.features].map(String).sort() : [];
+  // Whether the card takes the models' packed pictures as they lie; else they are unpacked for it. `localStorage['swg.pictures.blocks']
+  // = '0'` and a reload draws as such a card does.
+  packedPictures.blocks = granted.includes('texture-compression-bc');
+  try {
+    if (localStorage.getItem('swg.pictures.blocks') === '0') packedPictures.blocks = false;
+  } catch {
+    // Storage refused: what the card says stands.
+  }
   shim(renderer);
   /** The canvas's drawing buffer size into `out`: the scene's size while no effects chain stands (pass 1, wave 6's fixer). Made once. */
   const canvasSize = (out: THREE.Vector2): THREE.Vector2 => renderer.getDrawingBufferSize(out);

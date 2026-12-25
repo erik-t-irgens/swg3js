@@ -49,7 +49,7 @@ import { PLAYER_KEY, type Hittable, type Living } from '../combat/kit.ts';
 import type { PlacedPiece } from './mobiles/lairs.ts';
 import { npcNow, type NpcEnd, type NpcRow, type NpcSubject } from '../net/npcNet.ts';
 import { rescaleBody, scaledByDifficulty } from './difficulty.ts';
-import { sharedImages, type PictureHold } from './sharedImages.ts';
+import { sharedImages, textureBytes, type PictureHold } from './sharedImages.ts';
 import { castsShadow, drawsAfterWater, surfaces } from './surfaces.ts';
 
 /** The world's particle effects, as a nest or a camp uses them. Files are the spawns pack's own. */
@@ -122,7 +122,7 @@ interface HeldModel {
   dropped: boolean;
 }
 
-/** What a model weighs on the GPU, near enough: each texture's pixels at four bytes with its mips, and each buffer. */
+/** What a model weighs on the GPU, near enough: each texture as the list of pictures weighs it (`textureBytes`), and each buffer. */
 export function modelBytes(root: THREE.Object3D): number {
   let n = 0;
   const textures = new Set<THREE.Texture>();
@@ -140,10 +140,7 @@ export function modelBytes(root: THREE.Object3D): number {
     }
   });
   for (const b of buffers) n += b.byteLength;
-  for (const t of textures) {
-    const img = t.image as { width?: number; height?: number } | null;
-    if (img && img.width && img.height) n += img.width * img.height * 4 * (t.generateMipmaps ? 4 / 3 : 1);
-  }
+  for (const t of textures) n += textureBytes(t);
   return Math.round(n);
 }
 

@@ -62,6 +62,7 @@ const WORDS = {
   loading: 'Loading pictures',
   lods: 'Simpler models for far away',
   shapes: 'What ships and speeders bump into walls with',
+  'pack-pictures': 'Pictures made ready for the graphics card',
 };
 
 /** The page's words for a step. */

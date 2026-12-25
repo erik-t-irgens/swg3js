@@ -112,6 +112,11 @@ const RECORDED: Record<string, string> = {
   'three.webgpu.js WebGPUBackend.clear': '85337798cf1cf924',
   'three.tsl.js NodeMaterialObserver.containsNode': '965633bf8555f1bb',
   'three.tsl.js ShadowNode.updateShadow': 'b3f7a0d581580332',
+  // The packed pictures' normals (`patchNormals.ts`), read against the development commit 577fb27: the key it adds to, the one
+  // that goes into, and the two places three reads a normal map's format and writes the program by it.
+  'three.webgpu.js NodeManager.getCustomProgramCacheKey': 'a05e0b94edbc8243',
+  'three.tsl.js MaterialNode.setup': '3963a86a36b7c97a',
+  'three.tsl.js NormalMapNode.setup': 'abdf19f658f584dd',
 };
 
 const files = new Map<string, string[]>();
