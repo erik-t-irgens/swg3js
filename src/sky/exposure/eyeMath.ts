@@ -21,7 +21,7 @@
 //     under the `knee` only `share` of each further stop made up; the exposure is `key / 2^adapted`, so a scene at the key's
 //     brightness shows at the key (mid grey) on the screen;
 //   - **the ease**: toward the target in stops, `1 − exp(−dt · rate)` of the way a frame, faster into light (`intoLight`
-//     2.6/s) than into the dark (`intoDark` 1.1/s); at a loading screen it is taken at once (`snap`);
+//     2.6/s) than into the dark (`intoDark` 1.1/s); at a loading screen and in a new chain's first frames it is taken at once (`snap`);
 //   - **what it hands out**: the exposure `2^stops` (the output, the bloom's Karis weights and the grade read it) and the
 //     glow factor `2^(-glow · stops)` the emissive things (sabers, lamps, bolts, city lights, every unlit surface) are drawn
 //     with, so at `glow` 1 they look as they did at an exposure of 1 whatever the eye does.
@@ -352,7 +352,7 @@ export function tuneEye(o: Record<string, unknown>): string[] {
 export const EYE_FRAME = {
   /** The frame's time in whole microseconds (held to a quarter second). */
   dtUs: 16667,
-  /** 1 while a loading screen stands (the eye taken at once), else 0. */
+  /** 1 while the eye is taken at once (`EYE_IN.loading`), else 0. */
   snap: 1,
   /** 1 while the card measures and adapts this frame, else 0 (the CPU's answer stands in the buffer). */
   adapting: 0,

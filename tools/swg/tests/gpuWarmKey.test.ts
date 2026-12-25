@@ -46,6 +46,8 @@ const r: Any = {
   _nodes: { updateForRender() {} },
   _bindings: { updateForRender() {} },
   _pipelines: {
+    // Every render object is a new one here (`_objects.get`): none has its pipeline yet.
+    get: () => ({}),
     getForRender: (ro: Any, promises: Promise<unknown>[]) => {
       built.push({ object: ro.object, material: ro.material, rt: r._renderTarget, tex: ro.context.textures });
       promises.push(holdPipelines ? new Promise<void>((res) => held.push(res)) : Promise.resolve());
@@ -193,7 +195,8 @@ const breath = (): Promise<void> => new Promise((res) => setTimeout(res, 0));
 {
   // Three keeps a render object's environment key one a scene and lights per render id, and between frames the id stands at
   // nought for good (a render puts back the id it found): a build read the key first worked out there, for the scene as it
-  // stood then. Each build takes an id of its own, below nought, and the renderer's is put back after it.
+  // stood then. The builds take an id of the warm-up's own, below nought, one for all of them between two pauses, in which
+  // nothing but the warm-up runs, and another after a pause or for another caller; the renderer's is put back after each.
   const seenIds: number[] = [];
   r._nodes.nodeFrame = { renderId: 0 };
   const getForRender = r._pipelines.getForRender;
@@ -201,11 +204,20 @@ const breath = (): Promise<void> => new Promise((res) => setTimeout(res, 0));
     seenIds.push(r._nodes.nodeFrame.renderId);
     return getForRender(ro, promises);
   };
-  const root = new THREE.Group();
-  root.add(new THREE.Mesh(tri(), new THREE.MeshBasicMaterial()), new THREE.Mesh(tri(), new THREE.MeshLambertMaterial()));
-  await warm.compile(root, camera, null);
-  ok(seenIds.length === 2 && seenIds.every((x) => x < 0) && new Set(seenIds).size === 2, `each build is made under a render id of its own, below nought (${seenIds.join(', ')})`);
-  ok(r._nodes.nodeFrame.renderId === 0, "and the renderer's render id is put back after it");
+  const pair = (): THREE.Group => {
+    const root = new THREE.Group();
+    root.add(new THREE.Mesh(tri(), new THREE.MeshBasicMaterial()), new THREE.Mesh(tri(), new THREE.MeshLambertMaterial()));
+    return root;
+  };
+  // One in flight at a time (as this suite sets it): the clock pauses between the two.
+  await warm.compile(pair(), camera, null);
+  ok(seenIds.length === 2 && seenIds.every((x) => x < 0) && seenIds[0] !== seenIds[1], `a build after a pause is made under another render id than the one before it, each below nought (${seenIds.join(', ')})`);
+  WARM_TUNE.inFlight = 32;
+  await Promise.all([warm.compile(pair(), camera, null), warm.compile(pair(), camera, null)]);
+  WARM_TUNE.inFlight = 1;
+  const [, , a, b, c] = seenIds;
+  ok(seenIds.length === 6 && a === b && c !== b && c < 0, `two builds with nothing run between them share one, and another caller's have their own (${seenIds.slice(2).join(', ')})`);
+  ok(r._nodes.nodeFrame.renderId === 0, "and the renderer's render id is put back after them");
   r._pipelines.getForRender = getForRender;
   delete r._nodes.nodeFrame;
 }

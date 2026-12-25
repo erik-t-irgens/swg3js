@@ -374,14 +374,15 @@ const CODE = /\.(ts|tsx|mts|js|mjs)$/;
     ok(l[at[0] + 1] === gl, `${f}: the line ce6b94c had there follows the WebGPU line: ${gl}`);
   }
   /**
-   * What step 6's fixer adds to the Effects switch in play (`World.gpuSwitch`, `gpuSwitchCatchUp`): a WebGPU line that adds
-   * and has no WebGL branch, there exactly once, with the line `8d0c759` had there right after it.
+   * What the Effects switch in play has on WebGPU alone (`World.gpuSwitch`, `App.gpuChangedOver`), and the sweep behind a screen
+   * (`GpuRuntime.sunSwept`): a WebGPU line that adds and has no WebGL branch, there exactly once, with the line `8d0c759` had
+   * there right after it.
    */
   const switchAdded: [string, string, string][] = [
-    ['src/main.ts', 'if (GPU.webgpu) this.world.gpuSwitch = { target: next ? next.compileTarget : null, listed: new WeakSet() };', "const label = want ? 'Effects on' : 'Effects off';"],
-    ['src/main.ts', 'if (GPU.webgpu) await this.world.gpuSwitchCatchUp((n) => this.notice.set(`${label}: shaders for ${n} more objects`));', 'if (this.settings.effects !== want) {'],
+    ['src/main.ts', 'if (GPU.webgpu) this.world.gpuSwitch = { target: next ? next.compileTarget : null, whole: new WeakSet() };', "const label = want ? 'Effects on' : 'Effects off';"],
+    ['src/main.ts', 'if (GPU.webgpu) this.gpuChangedOver();', '} while (this.fxAgain || this.settings.effects !== !!this.postfx);'],
     ['src/main.ts', 'if (GPU.webgpu) this.world.gpuSwitch = null;', 'this.fxBusy = false;'],
-    ['src/world/world.ts', 'if (GPU.webgpu && this.gpuSwitch && this.gpuSwitch.target === target) for (const o of objects) this.gpuSwitch.listed.add(o);', 'const before = r.info.programs?.length ?? 0;'],
+    ['src/world/world.ts', 'if (GPU.webgpu) GPU.rt!.sunSwept();', 'if (people.length) noteWarmed(this.programsOf);'],
   ];
   for (const [f, gpu, gl] of switchAdded) {
     const l = lines(f);
@@ -598,14 +599,15 @@ const CODE = /\.(ts|tsx|mts|js|mjs)$/;
     walkAll(SRC);
     const outside = all.filter((f) => !inGpuDir(f)).flatMap((f) => readFileSync(f, 'utf8').split(/\r?\n/).filter((x) => /\b(import|from)\b/.test(x) && /(framePerf|drawCost|patchReplay|shadowCull)(\.ts)?['"]/.test(x)).map((x) => `${rel(f)}: ${x.trim()}`));
     ok(outside.length === 0, `nothing outside src/core/gpu/ imports the performance step's modules: ${outside.join('; ')}`);
-    // The performance step's `sweepPace` (maker B): the sweep's WebGPU guard reads the pace through the runtime alone, and
-    // the WebGL path's own line follows the guarded block exactly as e6d1e1f had it after the batch's `continue`.
+    // A sweep in play goes on the warm-up's clock on WebGPU alone (`World.sweepInPlay`): decided once, behind GPU.webgpu, and
+    // left by its own return before the WebGL path's batches, whose wait in play is the line e6d1e1f had.
     const w = lines('src/world/world.ts');
-    const g = w.flatMap((x, i) => (x === 'if (GPU.webgpu && !behind && GPU.rt!.sweepPaceMs() > 0) {' ? [i] : []));
-    ok(g.length === 1, `world.ts: the sweep's pace is asked behind GPU.webgpu once (${g.length})`);
-    ok(w[g[0] + 1] === 'if (sweepYieldPaced(built, t1 - sliceFrom, behind, LOADING_TUNE.sliceMs, GPU.rt!.sweepPaceMs())) {' && w[g[0] + 2] === 'await this.nextFrame();' && w[g[0] + 3] === 'sliceFrom = performance.now();' && w[g[0] + 4] === '}' && w[g[0] + 5] === 'continue;' && w[g[0] + 6] === '}', 'world.ts: the guarded block paces the batch and goes on to the next');
-    ok(w[g[0] + 7] === 'if (sweepYield(built, t1 - sliceFrom, behind, LOADING_TUNE.sliceMs)) {' && w[g[0] + 8] === 'await this.nextFrame();' && w.filter((x) => x === 'if (sweepYield(built, t1 - sliceFrom, behind, LOADING_TUNE.sliceMs)) {').length === 1, "world.ts: the WebGL path's own sweepYield line follows the WebGPU block, there once, as it was");
-    ok(startText.includes('return DRAW_COST.sweepPace ? WARM_TUNE.sliceInPlayMs : 0;'), 'start.ts: the runtime answers the pace from the switch and the warm-up\'s in-play slice');
+    const decided = w.flatMap((x, i) => (x.startsWith('const inPlay = ') ? [i] : []));
+    ok(decided.length === 1 && w[decided[0]].startsWith('const inPlay = GPU.webgpu && ('), 'world.ts: whether a sweep goes on the warm-up\'s clock is decided once, behind GPU.webgpu');
+    const taken = w.indexOf('if (inPlay) {');
+    const over = w.indexOf('await this.sweepInPlay(r, camera, target, objects, onProgress);');
+    ok(taken > decided[0] && over > taken && w[over + 1] === 'if (airCovered) this.airBuilt(target);' && w[over + 2] === 'return 0;' && w[over + 3] === '}' && w[over + 4] === 'const before = r.info.programs?.length ?? 0;', "world.ts: and leaves before the batches, which stand as the WebGL path had them, its target marked as having the moving air's variants");
+    ok(w.filter((x) => x === 'if (sweepYield(built, t1 - sliceFrom, behind, LOADING_TUNE.sliceMs)) {').length === 1, "world.ts: the WebGL path's own sweepYield line is there once, as it was");
   }
   // Pass 1, wave 1 (items 1, 2, 4 and 5): the pipeline ledger, the key census, the landing log and the card's clock are
   // modules under src/core/gpu/ reached only through start.ts (section 2 holds that the WebGL graph loads none of them); the

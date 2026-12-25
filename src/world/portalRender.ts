@@ -732,6 +732,27 @@ export class PortalRenderer {
   }
 
   /**
+   * What of the rooms can be drawn from where the camera stands, told to `each` a mesh at a time: the whole building it stands
+   * in, or of each near one the rooms the last frame saw through its doors and those one room beyond. Between frames every one
+   * of them is hidden (`showInterior`), so nothing on the meshes themselves says it.
+   */
+  eachRoomSeen(each: (o: THREE.Object3D) => void): void {
+    const view = this.camCell.building;
+    if (view) this.tellRooms(view, null, each);
+    else for (const b of this.near) if (b !== null && this.vis.anySeen(b)) this.tellRooms(b, this.vis.seenOf(b), each);
+  }
+
+  /** One building's rooms told to `eachRoomSeen`'s caller, doors and routed furniture with them: all of them, or those `seen` marks. */
+  private tellRooms(b: Building, seen: Uint8Array | null, each: (o: THREE.Object3D) => void): void {
+    const near = (c: number): boolean => seen === null || c < 0 || c >= seen.length || seen[c] !== 0;
+    const cells = b.interiorCell;
+    for (let i = 0; i < b.interior.length; i++) if (!cells || i >= cells.length || near(cells[i])) each(b.interior[i]);
+    const d = b.doors;
+    if (d && d.ready) for (let i = 0; i < d.inner.length; i++) if (near(d.innerCells[i * 2]) || near(d.innerCells[i * 2 + 1])) each(d.inner[i]);
+    for (const g of b.furniture ?? []) if (g.routed && g.ready && (seen === null || maskSeen(g.lo, g.hi, g.any, seen))) each(g.mesh);
+  }
+
+  /**
    * The building's exit portals (doors and windows onto the world) that could be on screen: within
    * their range of the camera (`doorRangeOf`, the old fixed 120 m while the door range is off) and with
    * their sphere in the frustum. Fills the kept `exitList` and answers how many.

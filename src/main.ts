@@ -476,6 +476,8 @@ import { SEE_HULL } from './sky/air/airHazeMath.ts';
 // Pass 3, wave 1 (maker V): the clouds' switch, pure (SWG's sheets stand down on WebGPU while the march is on).
 import { CLOUD_READS, CLOUD_TIER, cloudsMarching, setCloudTier } from './sky/clouds/cloudTune.ts';
 import { BAKE_QUICK } from './sky/clouds/cloudBake.ts';
+import type { GpuCloudPass } from './sky/clouds/cloudMarch.ts';
+import { cloudSunDown } from './sky/clouds/cloudSun.ts';
 import { RECIPE_CURTAIN } from './sky/clouds/cloudRecipe.ts';
 import { deleteCharacter, knownToServer, loadCharacters, markKnownToServer, mendPlace, newCharacterId, upsertCharacter, type Appearance, type SavedCharacter } from './core/characters';
 import { FRAME_NUDGE, Garage, type VehicleDef } from './vehicles/garage';
@@ -1216,6 +1218,11 @@ const VOL_HATCH_OFF = ((): boolean => {
 const VOL_WARM_NOTICE = 'Volumetrics on: preparing shaders';
 /** How long a loading screen waits for the kick-up's pictures (`World.airPictures`), ms; one landing after is handed over then. Ours. */
 const AIR_PICTURE_WAIT_MS = 3000;
+/**
+ * The frames an effects chain counts as new after the picture has changed over to it: the first draws the clouds and bakes their
+ * light, the second has their shade on the ground for the eye to measure, and one more for a frame the clouds are not drawn in yet.
+ */
+const CHAIN_NEW_FOR = 3;
 
 /**
  * The world editor as the game sees it (`src/editor/editorEntry.ts`, the dev server's alone). Declared here, the shipped
@@ -1943,6 +1950,11 @@ class App {
   private fxAgain = false;
   /** On WebGPU the motion output was moved live (pass 1, wave 5): the next reconcile makes the chain again whatever Effects says. */
   private fxRemake = false;
+  /**
+   * On WebGPU, how many of the next frames the effects chain is still new for (`CHAIN_NEW_FOR` at a change-over, else nought): the
+   * clouds bake their light whole in them and the eye takes its answer at once, as both do behind a loading screen.
+   */
+  private newChainFrames = 0;
   /** The quality tiers' changes taken one after another behind their notice (pass 1, wave 6, `applyQualityTier`). */
   private tierQueue: Promise<void> = Promise.resolve();
   /** The ship last flown, spawned again on arriving in space (or back from it). */
@@ -3651,7 +3663,8 @@ class App {
        * look live, and `{ look: { spec, env, detail, card } }` switches the models' own looks (step 4: the client's highlight,
        * our sky's reflections, the detail map, the leaf cards; each true by default, a uniform, `localStorage['swg.gpu.<part>'] = '0'` leaves one out
        * at load); `{ bundles: false }` draws the tiers' still meshes one by one again; `{ patches: { shadow, still, warm,
-       * stencil } }` switches a patch (each true by default); `{ warm: { sliceMs, sliceInPlayMs, inFlight } }` the warm-up's pace;
+       * stencil } }` switches a patch (each true by default); `{ warm: { sliceMs, sliceInPlayMs, sliceSweepMs, inFlight,
+       * inFlightInPlay, inFlightNew, newMs, landMs, sweepWalk } }` the warm-up's pace (`WARM_TUNE`);
        * `{ dynamicHint: true }` keeps the game's dynamic-draw hint on what the scene holds (dropped on WebGPU by default);
        * `{ carries: true }` checks what three's node copies carry of the scene's materials (step 4: the person keys, the
        * emissive splits, unlit, decals, flip-books and scrolls, the stencil reference), and `stays` says what is step 3's still.
@@ -3678,7 +3691,7 @@ class App {
         // Pass 1, wave 1: the key census and the landing log, the WebGPU runtime's own.
         if (o?.keys) return { ...rt.keys(o.keys === true ? {} : o.keys), view: { planet: this.world.planet?.id, pos: this.player.worldPos.toArray().map((v) => Math.round(v)), cell: this.world.cellState?.cell ?? 0 } };
         if (o?.landing) return rt.landing(o.landing === true ? {} : o.landing);
-        return { renderer: 'WebGPU', ...how, ...rt.report({ shadowsOn: this.renderer.shadowMap.enabled }), effectsSwitch: { ...this.world.gpuSwitchLast, does: "an Effects switch in play lists for the new target what is made ready while it is under way, then walks the scene for what stood after its sweep until a walk finds nothing (step 6's fixer)" }, ...(look ? { look } : {}), ...(tuned ? { tuned } : {}) };
+        return { renderer: 'WebGPU', ...how, ...rt.report({ shadowsOn: this.renderer.shadowMap.enabled }), effectsSwitch: { ...this.world.gpuSwitchLast, does: "a sweep in play (the Effects switch, a quality tier) makes ready whole what can be drawn from here and every program of the rest, walking the scene again until a walk finds nothing, and the rest behind the new picture" }, ...(look ? { look } : {}), ...(tuned ? { tuned } : {}) };
       },
       /**
        * Every window's box, its minimum, what storage holds for it, whether it is wholly on the screen and
@@ -24956,8 +24969,10 @@ class App {
   private drawFrame(): void {
     const cam = this.cam.camera;
     cam.updateMatrixWorld();
-    // Row 24a's close: behind an opaque loading screen the clouds' light bake is made whole in one frame (`BAKE_QUICK`).
-    BAKE_QUICK.screen = this.loadingScreen.opaque ? 1 : 0;
+    // The clouds' light bake is made whole in one frame (`BAKE_QUICK`) behind an opaque loading screen, and in the first frames of a
+    // chain just changed over to (`reconcileEffects`); a bake already whole is not made again.
+    BAKE_QUICK.screen = this.loadingScreen.opaque || this.newChainFrames > 0 ? 1 : 0;
+    if (this.newChainFrames > 0) this.newChainFrames--;
     // The eye in the world: aboard a ship's rooms `pos` is in the hull's frame, and the building the
     // camera is in must be walked from where the figure really stands. Kept in a field, so nothing is
     // cloned per frame.
@@ -25841,8 +25856,9 @@ class App {
   /**
    * A tier's settings applied behind the Effects switch's curtain: the notice put up and painted first, every setting moved applied
    * as its own row applies it (the effects keys go to the chain on a microtask, which is waited out, a switch it starts with it),
-   * and then, in a world, the switch's own sweep over every material in the scene for the target drawn now, so whatever the tier
-   * stands or shows (the trees further, more people, the occlusion, another size) is made ready before the notice goes.
+   * and then, in a world, the switch's own sweep over the scene for the target drawn now, so whatever the tier stands or shows
+   * (the trees further, more people, the occlusion, another size) has its programs before the notice goes; on WebGPU what is out of
+   * sight is given its own buffers after it (`World.sweepBehind`).
    */
   private async tierCurtain(label: string, moved: readonly (keyof Settings)[]): Promise<void> {
     const words = `Quality: ${label}`;
@@ -25904,7 +25920,9 @@ class App {
       do {
         this.fxAgain = false;
         const S = this.settings;
-        this.postfx?.configure(S);
+        // A chain on its way out keeps the settings it was drawing with, or its haze, clouds, smoothing and exposure (each on
+        // with Effects itself) would go at the click and not with the picture.
+        if (S.effects) this.postfx?.configure(S);
         this.syncPreviewEffects();
         // On WebGPU a chain with Effects on is made again where the motion output moved live (pass 1, wave 5).
         const remake = GPU.webgpu && this.fxRemake && S.effects && !!this.postfx;
@@ -25922,8 +25940,8 @@ class App {
         }
         const want = S.effects;
         const next = want ? this.makePostFX() : null;
-        // On WebGPU (step 6's fixer) the world lists what is made ready meanwhile for this switch's target too (`World.gpuSwitch`).
-        if (GPU.webgpu) this.world.gpuSwitch = { target: next ? next.compileTarget : null, listed: new WeakSet() };
+        // On WebGPU what is made ready meanwhile is made ready for this switch's target too (`World.gpuSwitch`).
+        if (GPU.webgpu) this.world.gpuSwitch = { target: next ? next.compileTarget : null, whole: new WeakSet() };
         const label = want ? 'Effects on' : 'Effects off';
         this.notice.set(`${label}: preparing shaders`);
         // The notice has to be on the screen before the compiling starts: the chain's own shaders
@@ -25941,13 +25959,13 @@ class App {
         // The volumetrics' clouds on the new chain (the master on) are given their noise behind this notice, never on a
         // frame: the session's once uploaded, but an arrival made with Effects off had no pass to put it on the card with.
         if (next && VOL_TUNE.on && !VOL_HATCH_OFF) await this.warmCloudNoise(next.pass<AirCloudsPass>('airClouds') ?? null);
+        // Our sky's clouds make more than their warm-up lists (WebGPU's alone): shown before it is all there, the new picture has none.
+        await next?.pass<GpuCloudPass>('clouds')?.readyToDraw();
         // The aside is the loading screen's, in the same words: nothing at all on a machine that
         // builds a program in a millisecond, and what it really costs on one that does not, since
         // this notice is the only thing on the screen while the switch takes its seconds.
+        // On WebGPU its last walk of the scene finds nothing, and the change-over below follows in the same task.
         await this.world.compileAllAsync((done, total) => this.notice.set(`${label}: shaders for ${done} of ${total} objects${machineAside(compilerVerdict())}`), { target: next ? next.compileTarget : null, keepQueue: true });
-        // On WebGPU (step 6's fixer) what stood after the sweep walked the scene is listed for the new target too, until a
-        // walk finds nothing, which the change-over below follows in the same task.
-        if (GPU.webgpu) await this.world.gpuSwitchCatchUp((n) => this.notice.set(`${label}: shaders for ${n} more objects`));
         if (this.settings.effects !== want) {
           // It moved again while we compiled: throw this one away and look at the settings afresh.
           next?.dispose();
@@ -25958,6 +25976,7 @@ class App {
         next?.setSize();
         next?.reset();
         old?.dispose();
+        if (GPU.webgpu) this.gpuChangedOver();
       } while (this.fxAgain || this.settings.effects !== !!this.postfx);
     } finally {
       if (GPU.webgpu) this.world.gpuSwitch = null;
@@ -25967,6 +25986,18 @@ class App {
       this.notice.set(this.volWarming || this.wispWarming.size > 0 ? VOL_WARM_NOTICE : null);
       this.lastPrograms = this.renderer.info.programs?.length ?? 0;
     }
+  }
+
+  /**
+   * On WebGPU, once the picture has changed over (`reconcileEffects`, in the same task): the clouds' shade on what is lit changes
+   * over with it, gone with a chain that is not replaced, and a new chain's baked whole at once, where its two sweeps would leave the
+   * ground sunlit under its clouds for four seconds, and its eye with it, which would ease for a second or two out of the light it
+   * never saw; and the world makes what the sweep left, behind the new picture.
+   */
+  private gpuChangedOver(): void {
+    if (this.postfx) this.newChainFrames = CHAIN_NEW_FOR;
+    else cloudSunDown();
+    this.world.gpuSwitchOver();
   }
 
   /**
@@ -37994,12 +38025,12 @@ class App {
         e.dt = rawDt;
         e.air = SKY_AT_LOAD.ours && AIR.frame.on && !this.world.planet.space;
         e.chain = this.postfx !== null;
-        // The wave's fixer: the chain draws its eye pass this frame (wanted by its own rule, which an Effects switch under way
-        // already reads as off, and its computes landed); where it does not, the main thread answers into the buffer.
+        // The chain draws its eye pass this frame (wanted by its own rule, which a chain on its way out keeps to its last frame, and
+        // its computes landed); where it does not, the main thread answers into the buffer.
         e.eye = this.postfx !== null && this.postfx.passWanted('exposure') && GPU.rt!.eye.ready();
         e.adapt = this.settings.eyeAdapt;
         e.stops = this.settings.exposureStops;
-        e.loading = this.traveling || this.loadingScreen.opaque;
+        e.loading = this.traveling || this.loadingScreen.opaque || this.newChainFrames > 0;
         e.level = AIR.frame.level;
         // Pass 2, wave 6 (maker A): in a space zone the exposure is its own steady dial's (`SPACE_EYE`, `eyeRun.ts`).
         e.space = !!this.world.planet?.space;

@@ -99,6 +99,8 @@ export interface GpuBundles {
   frame(camera: THREE.Camera): void;
   /** A pass begins: the bundles drawn only where its camera sees the world's layer. */
   pass(seesWorld: boolean): void;
+  /** Every shown mesh the bundles hold told to `each`, whether or not the last view or the last pass drew its bundle. */
+  eachMesh(each: (m: THREE.Object3D) => void): void;
 }
 
 /**
@@ -506,6 +508,9 @@ export interface GpuSpaceRimIn {
  */
 export type WarmLine = 'now' | 'rooms' | 'street';
 
+/** One listing of a sweep's (`GpuRuntime.sweep`): these objects compiled for every pass that draws them, in one call. */
+export type SweepList = (objects: readonly THREE.Object3D[]) => void;
+
 /** What the WebGPU side hands the game (`src/core/gpu/start.ts`). Only ever set with the switch at WebGPU. */
 export interface GpuRuntime {
   /**
@@ -582,7 +587,17 @@ export interface GpuRuntime {
    * when all of them are built and landed; `dropped` is told of each let go unbuilt.
    */
   handOver(objects: readonly THREE.Object3D[], line: WarmLine, list: (o: THREE.Object3D) => void, dropped?: ((o: THREE.Object3D) => void) | null): Promise<void>;
-  /** A world going: the rooms and the scenery still waiting are let go unbuilt and their callers answered. */
+  /**
+   * A sweep in play that replaces what stands (`World.sweepInPlay`), on the warm-up's clock: `whole` made ready each with its own
+   * buffers, and of `others` every program that differs, built once however many of them share it. The sun's maps are listed only
+   * where they or their materials are not the ones the last whole sweep was made for. Answers when all of it has landed.
+   */
+  sweep(whole: readonly THREE.Object3D[], others: readonly THREE.Object3D[], list: SweepList): Promise<void>;
+  /** What the last sweep left without buffers of its own, made ready behind everything else that waits; a later sweep lets it go. */
+  sweepRest(objects: readonly THREE.Object3D[], list: SweepList): void;
+  /** A loading screen's sweep of the whole scene is over: the casters stand for the sun's maps as they are now (`sweep`). */
+  sunSwept(): void;
+  /** A world going: the rooms, the scenery and the last sweep's rest still waiting are let go unbuilt and their callers answered. */
   letGoWaiting(): void;
   /**
    * `fn` run with the warm-up building each compile's items there and then, in this task, each pipeline still asked for
@@ -592,12 +607,6 @@ export interface GpuRuntime {
   compileNow(fn: () => void): void;
   /** The console's switches (`__debug.gpu({ bundles, patches, warm })`): answers what they came to. */
   tune(o: Record<string, unknown>): Record<string, unknown>;
-  /**
-   * The performance step's `sweepPace` (`gpu/drawCost.ts`): the milliseconds of listing a sweep in play (the Effects switch's)
-   * spends before it waits a frame, the warm-up's own in-play slice; nought with the switch off, where it waits after every
-   * batch as step 6's did (`World.sweepBatches`, `sweepYieldPaced`).
-   */
-  sweepPaceMs(): number;
   /** three's `WebGPURenderer`, initialised, on the WebGPU backend; typed as the classic renderer the game is written to. */
   readonly renderer: THREE.WebGLRenderer;
   readonly standIns: GpuStandIns;

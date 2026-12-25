@@ -178,7 +178,7 @@ import { PERSON_KEYS_STATS, PERSON_KEYS_TUNE, PERSON_KEYS_WARM, allWarmed, isPer
 import { PASS_STATES } from './passScenes.ts';
 import { PACE_TUNE, QueueWatch, framesFor } from '../core/programPace.ts';
 import { noteProgramTime, pacingHard, shaderBudget } from '../core/shaderWatch.ts';
-import { LOADING_TUNE, courseCounts, loadBounded, sweepYield, sweepYieldPaced } from './loadingTune.ts';
+import { LOADING_TUNE, courseCounts, loadBounded, sweepYield } from './loadingTune.ts';
 import { cascadesUsable, fillCascades, luminanceOf, resetFxLights, setDirectional, type FxLights } from '../core/fx/lights';
 import { fillRoomLightFx } from './roomLightFx.ts';
 import { ParticleEffects, type EffectHandle, type EffectSounds } from './particles';
@@ -9101,63 +9101,116 @@ export class World {
   compileTarget: () => THREE.WebGLRenderTarget | null = () => null;
 
   /**
-   * On WebGPU alone (the GPU port's step 6, its fixer): an Effects switch under way in play, the target it changes over to
-   * (null: the canvas) and every drawable listed for that target since it began; null while none is. Set and cleared by the
-   * game's switch (`App.reconcileEffects`). WebGPU keys a pipeline on the render context, and a person's material on its
-   * bones' count, so nothing made ready for the target drawn now serves the other, and the person keys' stand-ins, which
+   * On WebGPU alone: an Effects switch under way in play, the target it changes over to (null: the canvas) and every drawable
+   * made whole for that target since it began, its own buffers with its programs; null while none is. Set and
+   * cleared by the game's switch (`App.reconcileEffects`). WebGPU keys a pipeline on the render context, and a person's material
+   * on its bones' count, so nothing made ready for the target drawn now serves the other, and the person keys' stand-ins, which
    * cover WebGL's people for the other target, cover no WebGPU body: everything made ready while the switch is under way is
-   * listed for both targets (`listPasses`), and whatever stood in the scene after the switch's sweep listed it (a clone of a
-   * look made ready before the switch, a tier shown) is listed by its catch-up (`gpuSwitchCatchUp`) before it changes over.
+   * made for both targets (`listPasses`), and everything that stands is the sweep's (`sweepInPlay`).
    */
-  gpuSwitch: { target: THREE.WebGLRenderTarget | null; listed: WeakSet<THREE.Object3D> } | null = null;
+  gpuSwitch: { target: THREE.WebGLRenderTarget | null; whole: WeakSet<THREE.Object3D> } | null = null;
 
   /**
-   * On WebGPU alone (step 6's fixer): before an Effects switch changes over, every drawable in the scene its sweep did not
-   * list for the new target listed for it now, waited for, and the scene walked again, until a walk finds nothing new (at
-   * most `rounds`): the last walk finds nothing and the switch changes over in the same task, so no frame stands anything
-   * between them. Answers how many drawables it listed.
+   * Every drawable of the scene told to `each`, with whether a frame drawn from where the camera stands can draw it, whichever
+   * way it looks: everything it hangs under shown, or one of those a frame shows for its own passes alone and hides again: a
+   * mesh of a room that can be seen from here (`PortalRenderer.eachRoomSeen`), and one in a region tier's bundle, which is
+   * shown only while the view meets it (`GpuBundles.eachMesh`).
    */
-  async gpuSwitchCatchUp(onFound?: (listed: number) => void, rounds = 6): Promise<number> {
-    const sw = this.gpuSwitch;
-    const r = this.renderer;
-    const camera = this.camera;
-    if (!GPU.webgpu || !sw || !r || !camera) return 0;
-    const t0 = performance.now();
-    const last = this.gpuSwitchLast;
-    last.listed = 0;
-    last.rounds = 0;
-    last.settled = false;
-    try {
-      for (let round = 0; round < rounds; round++) {
-        last.rounds = round + 1;
-        const fresh: THREE.Object3D[] = [];
-        this.scene.traverse((o) => {
-          const m = o as THREE.Mesh;
-          if (!(m.isMesh || (o as THREE.Line).isLine || (o as THREE.Points).isPoints || (o as THREE.Sprite).isSprite) || !m.material || sw.listed.has(o)) return;
-          sw.listed.add(o);
-          fresh.push(o);
-        });
-        if (!fresh.length) {
-          last.settled = true;
-          return last.listed;
-        }
-        last.listed += fresh.length;
-        onFound?.(last.listed);
-        const mark = GPU.rt!.compileMark();
-        this.compileFor(r, camera, fresh, sw.target, false);
-        await GPU.rt!.compiledSince(mark);
-      }
-      return last.listed;
-    } finally {
-      last.ms = Math.round(performance.now() - t0);
-    }
+  private eachDrawable(each: (o: THREE.Object3D, inSight: boolean) => void): void {
+    const inPasses = new Set<THREE.Object3D>();
+    this.portals?.eachRoomSeen((o) => inPasses.add(o));
+    GPU.rt!.bundles.eachMesh((o) => inPasses.add(o));
+    const walk = (o: THREE.Object3D, above: boolean): void => {
+      const shown = above && o.visible;
+      if (((o as THREE.Mesh).isMesh || (o as THREE.Line).isLine || (o as THREE.Points).isPoints || (o as THREE.Sprite).isSprite) && (o as THREE.Mesh).material) each(o, shown || inPasses.has(o));
+      for (const c of o.children) walk(c, shown);
+    };
+    walk(this.scene, true);
   }
 
   /**
-   * What the last Effects switch's catch-up did on WebGPU (`__debug.gpu().effectsSwitch`): the drawables it listed, its
-   * walks, whether its last walk found nothing (else the switch changed over after `rounds` with some still listing), its time.
+   * On WebGPU alone, the sweep in play that replaces what stands (`compileEverything`): the Effects switch, a chain made again
+   * and a quality tier, each with the picture going on behind its notice. All of it goes on the warm-up's one clock
+   * (`GpuRuntime.sweep`): what can be drawn from here is made ready whole, and of the rest, `standIns` with it, every program
+   * that differs. Then the scene is walked again, until a walk finds nothing that came in meanwhile (at most `rounds`): the last
+   * walk finds nothing and the caller changes over in the same task, so no frame stands anything between them. What has no
+   * buffers of its own by then is made ready behind the new picture (`sweepBehind`), at once or, for a switch, once it has
+   * changed over.
    */
-  readonly gpuSwitchLast = { listed: 0, rounds: 0, settled: false, ms: 0 };
+  private async sweepInPlay(r: THREE.WebGLRenderer, camera: THREE.Camera, target: THREE.WebGLRenderTarget | null, standIns: readonly THREE.Object3D[], onProgress: (done: number, total: number, made: number) => void, rounds = 6): Promise<void> {
+    const t0 = performance.now();
+    const sw = this.gpuSwitch !== null && this.gpuSwitch.target === target ? this.gpuSwitch : null;
+    const whole = sw ? sw.whole : new WeakSet<THREE.Object3D>();
+    const met = new WeakSet<THREE.Object3D>();
+    const last = this.gpuSwitchLast;
+    this.sweepNo++;
+    last.whole = last.others = last.rounds = last.behind = 0;
+    last.settled = false;
+    let listed = 0;
+    const list = (objects: readonly THREE.Object3D[]): void => {
+      this.compileFor(r, camera, objects, target, false);
+      onProgress((listed += objects.length), last.whole + last.others, 0);
+    };
+    while (last.rounds < rounds) {
+      const near: THREE.Object3D[] = [];
+      const others = last.rounds === 0 ? standIns.slice() : [];
+      this.eachDrawable((o, inSight) => {
+        if (whole.has(o) || (!inSight && met.has(o))) return;
+        (inSight ? whole : met).add(o);
+        (inSight ? near : others).push(o);
+      });
+      last.rounds++;
+      last.settled = !near.length && !others.length;
+      if (last.settled) break;
+      last.whole += near.length;
+      last.others += others.length;
+      await GPU.rt!.sweep(near, others, list);
+    }
+    last.ms = Math.round(performance.now() - t0);
+    if (sw === null) this.sweepBehind(whole);
+  }
+
+  /** The sweeps in play so far (`sweepBehind`). */
+  private sweepNo = 0;
+
+  /**
+   * On WebGPU alone: whatever the scene holds that has no buffers of its own after a sweep in play made ready behind everything
+   * else, the nearest first, as what comes into sight does. A frame after the change-over, whose own frame has the whole new
+   * picture to draw; not at all where another sweep has begun, which says anew what is left.
+   */
+  private sweepBehind(whole: WeakSet<THREE.Object3D>): void {
+    const n = this.sweepNo;
+    void this.nextFrame().then(() => {
+      const r = this.renderer;
+      const camera = this.camera;
+      if (n !== this.sweepNo || !r || !camera) return;
+      const rest: { o: THREE.Object3D; d: number }[] = [];
+      const eye = camera.position;
+      this.eachDrawable((o) => {
+        if (whole.has(o)) return;
+        const e = o.matrixWorld.elements;
+        const dx = e[12] - eye.x;
+        const dy = e[13] - eye.y;
+        const dz = e[14] - eye.z;
+        rest.push({ o, d: dx * dx + dy * dy + dz * dz });
+      });
+      rest.sort((a, b) => a.d - b.d);
+      this.gpuSwitchLast.behind = rest.length;
+      GPU.rt!.sweepRest(rest.map((x) => x.o), (objects) => this.compileFor(r, camera, objects, this.compileTarget(), false));
+    });
+  }
+
+  /** On WebGPU alone: the Effects switch has changed over, and what its sweep left is made ready behind the new picture. */
+  gpuSwitchOver(): void {
+    if (this.gpuSwitch) this.sweepBehind(this.gpuSwitch.whole);
+  }
+
+  /**
+   * What the last sweep in play did on WebGPU (`__debug.gpu().effectsSwitch`): the drawables it made ready whole and those it
+   * looked for new programs in, its walks, whether its last walk found nothing (else it ended after its rounds with some still
+   * coming in), its time, and how many were then made ready behind the new picture.
+   */
+  readonly gpuSwitchLast = { whole: 0, others: 0, rounds: 0, settled: false, ms: 0, behind: 0 };
 
   private withTarget<T>(r: THREE.WebGLRenderer, target: THREE.WebGLRenderTarget | null, fn: () => T): T {
     const prev = r.getRenderTarget();
@@ -9180,7 +9233,7 @@ export class World {
    * on `KHR_parallel_shader_compile`, which is advertised and broken on the machines this matters
    * for; `async` now means only "let the driver start on the rest of the batch first".
    */
-  private compileFor(r: THREE.WebGLRenderer, camera: THREE.Camera, objects: THREE.Object3D[], target: THREE.WebGLRenderTarget | null = this.compileTarget(), resolve = true): void {
+  private compileFor(r: THREE.WebGLRenderer, camera: THREE.Camera, objects: readonly THREE.Object3D[], target: THREE.WebGLRenderTarget | null = this.compileTarget(), resolve = true): void {
     const byPass = new Map<number, THREE.Object3D[]>();
     for (const o of objects) for (const p of World.passesOf(o)) (byPass.get(p) ?? byPass.set(p, []).get(p)!).push(o);
     for (const [layer, list] of byPass) {
@@ -9446,8 +9499,9 @@ export class World {
       }
     };
     turns();
-    // An Effects switch under way (step 6's fixer, `gpuSwitch`): listed for the target it changes over to as well, each turn
-    // reading the target through `compileTarget` as it always does, so it is pointed there for the second walk.
+    // An Effects switch under way (`gpuSwitch`): listed for the target it changes over to as well, each turn reading the target
+    // through `compileTarget` as it always does, so it is pointed there for the second walk. What is handed over is shown once
+    // both are made, so the switch's sweep need not take it again.
     const sw = this.gpuSwitch;
     if (!sw || sw.target === this.compileTarget()) return;
     const drawn = this.compileTarget;
@@ -9457,7 +9511,7 @@ export class World {
     } finally {
       this.compileTarget = drawn;
     }
-    sw.listed.add(o);
+    sw.whole.add(o);
   }
 
   /**
@@ -9824,6 +9878,8 @@ export class World {
    * Compile every material in the scene, seen or not, in batches with a frame between them so
    * a loading screen can show the count going up; the stall is spent behind the screen rather
    * than on the first shot or the first look at a building. Returns how many programs were made.
+   * In play on WebGPU (the Effects switch, a quality tier) it goes on the warm-up's own clock instead
+   * (`sweepInPlay`), and answers 0: that renderer keeps no such count.
    */
   async compileAllAsync(
     /** Objects done and in all, and the programs this sweep has made so far. */
@@ -9855,19 +9911,18 @@ export class World {
    * timed (its wall time, the wait for a frame left out) into the session's milliseconds a program
    * (`noteProgramTime`), which the loading screen's words and the pacing read.
    *
-   * When it waits a frame is `sweepYield`'s: in play (the Effects switch's sweep, drawing the old picture
-   * meanwhile) after every batch, as it always was; behind a screen only after a batch that built a program or
-   * once `LOADING_TUNE.sliceMs` of work has gone by. A frame per eight objects whatever they built was 28 of a
-   * 44-second screen at Mos Eisley, the sweep's own work 0.45 s of it. A hidden tab's frame is a message to itself
-   * (`nextFrame`), untouched.
+   * When it waits a frame is `sweepYield`'s: in play, which is WebGL alone (on WebGPU that is `sweepInPlay`'s), after every
+   * batch, the old picture drawn meanwhile; behind a screen only after a batch that built a program or once
+   * `LOADING_TUNE.sliceMs` of work has gone by. A frame per eight objects whatever they built was 28 of a 44-second screen at
+   * Mos Eisley, the sweep's own work 0.45 s of it. A hidden tab's frame is a message to itself (`nextFrame`), untouched.
    */
   private async sweepBatches(r: THREE.WebGLRenderer, camera: THREE.Camera, objects: THREE.Object3D[], target: THREE.WebGLRenderTarget | null, onBatch: (i: number, built: number) => void): Promise<void> {
     const behind = this.behindScreen;
     // In `parallel` mode a screen's sweep issues its batches with no resolve and polls them between frames, up to
     // `sweepInFlight` programs in flight, resolving each object the moment its programs report ready; 54 programs that
-    // blocked 16.6 s one after another behind a Direct3D 11 screen take about 3 s polled. Only behind a screen: the
-    // Effects switch's sweep in play keeps to the old batch a frame. Read again at every batch, so a tab that hides
-    // part way resolves everything in flight at once and goes on the old way.
+    // blocked 16.6 s one after another behind a Direct3D 11 screen take about 3 s polled. Only behind a screen: a
+    // sweep in play, WebGL's alone, keeps to a batch a frame. Read again at every batch, so a tab that hides part way resolves
+    // everything in flight at once and goes on the old way.
     const parallel = (): boolean => behind && linkMode(document.hidden) === 'parallel';
     const flight = new LinkFlight();
     const pending: ReadyProgram[] = [];
@@ -9906,17 +9961,6 @@ export class World {
           land(!parallel());
         }
         sliceFrom = performance.now();
-        continue;
-      }
-      // On WebGPU in play (the GPU port's performance step, `sweepPace`): a batch only lists its objects for the warm-up,
-      // which builds them on its own clock, so the Effects switch's sweep waits a frame once its listing has spent the
-      // warm-up's own in-play slice rather than after every batch of eight (at Mos Eisley's street some 960 frames, 13.5 s,
-      // for 0.8 s of the warm-up's work). Off, and on WebGL, `sweepYield` below as before.
-      if (GPU.webgpu && !behind && GPU.rt!.sweepPaceMs() > 0) {
-        if (sweepYieldPaced(built, t1 - sliceFrom, behind, LOADING_TUNE.sliceMs, GPU.rt!.sweepPaceMs())) {
-          await this.nextFrame();
-          sliceFrom = performance.now();
-        }
         continue;
       }
       if (sweepYield(built, t1 - sliceFrom, behind, LOADING_TUNE.sliceMs)) {
@@ -9963,11 +10007,16 @@ export class World {
     // in the scene, so the scan's list is redundant, while a tier still waiting to be shown must
     // keep its promise -- it will cost nothing when it runs, its materials being built here.
     if (!opts.keepQueue) this.programs.clearLoose();
+    // On WebGPU with no screen up, in a hidden tab too, and for an Effects switch whatever is up (a trip may begin and end under
+    // it): `sweepInPlay` walks the scene itself, and only the stand-ins are gathered here.
+    const inPlay = GPU.webgpu && (!this.playerWaiting() || (this.gpuSwitch !== null && this.gpuSwitch.target === target));
     const objects: THREE.Object3D[] = [];
-    this.scene.traverse((o) => {
-      const m = o as THREE.Mesh;
-      if ((m.isMesh || (o as THREE.Line).isLine || (o as THREE.Points).isPoints || (o as THREE.Sprite).isSprite) && m.material) objects.push(o);
-    });
+    if (!inPlay) {
+      this.scene.traverse((o) => {
+        const m = o as THREE.Mesh;
+        if ((m.isMesh || (o as THREE.Line).isLine || (o as THREE.Points).isPoints || (o as THREE.Sprite).isSprite) && m.material) objects.push(o);
+      });
+    }
     // Every plant the planet can grow, as its chunks draw it, whether or not any stands near yet (commit 4c).
     for (const o of this.floraWarm) {
       this.adoptMaterials(o);
@@ -10015,14 +10064,21 @@ export class World {
     // Every placed model the old rule would have loaded around the arrival, whose tier the model rule loads
     // later (step 6, `warmPlaced`): a stand-in each, compiled here and let go of after. Only a sweep behind a
     // screen takes them; the Effects switch's in play leaves them for the next one.
-    const placed = this.behindScreen ? this.placedStandIns() : [];
+    const placed = this.behindScreen && !inPlay ? this.placedStandIns() : [];
     for (const o of placed) {
       this.adoptMaterials(o);
       objects.push(o);
     }
-    // On WebGPU, the Effects switch's own sweep (step 6's fixer): what it lists for the target it changes over to, so its
-    // catch-up lists only what stood after this walk.
-    if (GPU.webgpu && this.gpuSwitch && this.gpuSwitch.target === target) for (const o of objects) this.gpuSwitch.listed.add(o);
+    if (inPlay) {
+      // What draws outside the scene first and waited for with it, so that the sweep's last walk is the last thing before the
+      // caller changes over. No shadow depth programs: the warm-up lists the casters for the sun's maps where those have moved.
+      const mark = GPU.rt!.compileMark();
+      this.compileOutside(r, camera, target);
+      await GPU.rt!.compiledSince(mark);
+      await this.sweepInPlay(r, camera, target, objects, onProgress);
+      if (airCovered) this.airBuilt(target);
+      return 0;
+    }
     const before = r.info.programs?.length ?? 0;
     const placedFrom = objects.length - placed.length;
     let placedPrograms = 0;
@@ -10030,6 +10086,8 @@ export class World {
       if (i + SWEEP_BATCH > placedFrom) placedPrograms += built;
       onProgress(Math.min(objects.length, i + SWEEP_BATCH), objects.length, (r.info.programs?.length ?? 0) - before);
     });
+    // On WebGPU every caster was listed for the sun's maps as they stand: a sweep in play lists them again only once they move.
+    if (GPU.webgpu) GPU.rt!.sunSwept();
     if (people.length) noteWarmed(this.programsOf);
     // A lake's lit program built for the frames' own target (Map-maker II's fifth wave): a lake of ours put on in play from
     // now on finds its programs built (`lakeWantsCurtain`).
@@ -10048,6 +10106,16 @@ export class World {
       // Their programs are held by the pack's own materials, which outlive them: only the stand-ins go.
       for (const s of placed) s.dispose();
     }
+    this.compileOutside(r, camera, target);
+    // The moving air's own materials, with the volumetrics master on: each compiled for the target it draws into, its
+    // link finished (`AirField.warm`). Their keys carry no light, fog or tone curve, so the sweep for either effects
+    // target finds them built after the first.
+    if (this.air && VOL_TUNE.on) await this.air.warm();
+    return (r.info.programs?.length ?? 0) - before;
+  }
+
+  /** What a frame draws into this target that is in no scene a sweep walks, compiled for it (`compileEverything`). */
+  private compileOutside(r: THREE.WebGLRenderer, camera: THREE.Camera, target: THREE.WebGLRenderTarget | null): void {
     // The weather's falling effects draw in their own scene, with no lights and no fog: compiled
     // against that scene (never this one, whose lights and fog are in the program key), for the
     // same target, so the first rain compiles nothing. Its links are finished here too.
@@ -10062,11 +10130,6 @@ export class World {
       this.withTarget(r, target, () => r.compile(o, camera));
       this.programs.countLinks(resolveLinks(r, o));
     }
-    // The moving air's own materials, with the volumetrics master on: each compiled for the target it draws into, its
-    // link finished (`AirField.warm`). Their keys carry no light, fog or tone curve, so the sweep for either effects
-    // target finds them built after the first.
-    if (this.air && VOL_TUNE.on) await this.air.warm();
-    return (r.info.programs?.length ?? 0) - before;
   }
 
   /** A target to bind while the depth programs are warmed when the frames have none (`compileShadowDepth`): a shadow draw always has one. */
