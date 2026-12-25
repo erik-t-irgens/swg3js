@@ -20,17 +20,78 @@ function builderHost(): Any {
   return renderer;
 }
 
-/** The fragment stage of the program built over `mesh` (a chain graph's: no lights, no fog) as its slots stand now. */
-export function fragmentOf(mesh: THREE.Mesh): string {
+/** The renderer the text is built by, for what is made with it or put on it (the game's sun, its looks on three's node copies). */
+export const textRenderer = builderHost;
+
+/** What a mesh is drawn under: its scene, its camera, three's node of the lights that reach it, and its material when that is not the mesh's own (three's node copy of a classic one). */
+export interface DrawnUnder {
+  scene?: THREE.Scene;
+  camera?: THREE.Camera;
+  lights?: Any;
+  material?: Any;
+}
+
+/** The fragment stage of the program built over `mesh` (with nothing said, a chain graph's: no lights, no fog) as its slots stand now. */
+export function fragmentOf(mesh: THREE.Mesh, under: DrawnUnder = {}): string {
   const r = builderHost();
-  const material = mesh.material as Any;
+  const material = under.material ?? (mesh.material as Any);
   const b = r.backend.createNodeBuilder(mesh, r);
-  b.scene = new THREE.Scene();
-  b.camera = new THREE.PerspectiveCamera();
+  b.scene = under.scene ?? new THREE.Scene();
+  b.camera = under.camera ?? new THREE.PerspectiveCamera();
   b.material = b.context.material = material;
   b.geometry = mesh.geometry;
+  if (under.lights) b.lightsNode = under.lights;
   b.build();
   return b.fragmentShader as string;
+}
+
+/** The text of a compute. */
+export function computeOf(node: Any): string {
+  const r = builderHost();
+  const b = r.backend.createNodeBuilder(null, r);
+  b.compute = node;
+  b.build();
+  return b.computeShader as string;
+}
+
+/**
+ * Where a program's entry function asks for `what`: how often it stands in the text, how often on the road through the branches that
+ * meets it most (an `if` and its `else` never both run), and for each the heads of the blocks it stands in, the outermost first.
+ */
+export function roadsOf(wgsl: string, what: RegExp): { all: number; most: number; under: string[][] } {
+  const text = wgsl.slice(wgsl.search(/@(?:fragment|compute)\b/));
+  const re = new RegExp(what.source, 'g');
+  const under: string[][] = [];
+  let i = text.indexOf('{') + 1;
+  const block = (heads: string[]): number => {
+    let most = 0;
+    let said = '';
+    // The most of the `if` this block's last `else` belongs to: a chain counts once, by its longest arm.
+    let arm = 0;
+    const count = (): void => {
+      for (let n = [...said.matchAll(re)].length; n > 0; n--, most++) under.push(heads);
+      said = '';
+    };
+    for (; i < text.length; i++) {
+      const c = text[i];
+      if (c === '}') break;
+      if (c !== '{') {
+        said += c;
+        continue;
+      }
+      const head = said.slice(Math.max(said.lastIndexOf(';'), said.lastIndexOf('}')) + 1).replace(/\s+/g, ' ').trim();
+      count();
+      i++;
+      const n = block([...heads, head]);
+      const before = head.startsWith('else') ? arm : 0;
+      most += Math.max(0, n - before);
+      arm = Math.max(before, n);
+    }
+    count();
+    return most;
+  };
+  const most = block([]);
+  return { all: under.length, most, under };
 }
 
 /** One picture a program binds: its name in the text, its type, whether it has a sampler, and how often it is fetched and sampled. */

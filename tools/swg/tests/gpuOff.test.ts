@@ -75,7 +75,7 @@ GPU_SIDE_FILES.add('src/sky/clouds/cloudBakeGpu.ts');
 // flare; its rules over numbers (`cirrusSheet.ts`) and its pictures' unpacking (`cirrusUnpack.ts`, `cirrusWorker.ts`) are pure.
 GPU_SIDE_FILES.add('src/sky/clouds/cirrusSheetGpu.ts');
 // Row 24a, item 8 and its close: the clouds' shadow's readers' nodes over the light bake's light, reached only through the march
-// (`cloudMarch.ts`), the sun's light (`cloudSunLight.ts`), the ground and the haze; its dial, frame, twin and check's numbers
+// (`cloudMarch.ts`), the one sun answer (`sunReach.ts`) and the ground; its dial, frame, twin and check's numbers
 // (`cloudSun.ts`) are pure.
 GPU_SIDE_FILES.add('src/sky/clouds/cloudSunGpu.ts');
 // The Death Star wave: the bought model's drawing (`modelBody.ts`), reached only through the runtime (`GPU.rt.modelBodies`);

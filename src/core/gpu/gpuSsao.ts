@@ -32,6 +32,7 @@ import { NodeMaterial } from 'three/webgpu';
 import * as TSL from 'three/tsl';
 import { chainMaterial, graph, live, ref, storedOf, type ChainGraph } from './gpuChain.ts';
 import { asShownFB, liveTexture } from './gpuGround.ts';
+import { sunReach } from './sunReach.ts';
 import { FX_MAX_FLASH_LIGHTS, FX_MAX_ROOM_CAST, FX_MAX_ROOM_LIGHTS, FX_MAX_ROOM_SPOTS } from '../fx/lights.ts';
 import {
   SSAO_ALBEDO_CEILING,
@@ -429,8 +430,12 @@ export function gtaoGraph(u: SsaoUniforms, full: boolean, reversed: boolean, dep
     const skyIndirect = mix(hemi.y, hemi.x, nw.y.mul(0.5).add(0.5)).add(fill.w.mul(max(dot(nw, fill.xyz), 0))).toVar('swgAoSkyI');
     const skyDirect = float(0).toVar('swgAoSkyD');
     const ndl = dot(nw, sun.xyz);
+    // How much of the sun reaches the pixel past what is solid, by the one sun answer (`sunReach.ts`), the near maps as this pass
+    // reads them handed to it. The cloud's part is not taken: under a cloud the sunlit share is counted as in the open, so the
+    // corners darken there a little less than the light on them would have it.
+    const reach = sunReach({ offset: camToWorld.mul(vec4(P, 0)).xyz, height: pw.y }, shadowed);
     If(sun.w.greaterThan(0).and(ndl.greaterThan(0)), () => {
-      skyDirect.assign(sun.w.mul(ndl).mul(shadowed));
+      skyDirect.assign(sun.w.mul(ndl).mul(reach.solid));
     });
     // The points: the flash pool's (both sets) and the rooms' lamps, one pass over the arrays.
     const flashDirect = float(0).toVar('swgAoFlash');

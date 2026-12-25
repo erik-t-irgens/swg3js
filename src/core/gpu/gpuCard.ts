@@ -93,6 +93,7 @@ import { CROWN_DIR_FLOOR } from '../../world/leafShadow.ts';
 import { chainHas } from '../../world/compileHooks.ts';
 import { ClientLightingModel, clientSpecularNode, filmNode } from './gpuSpec.ts';
 import { GPU_LOOKS, LOOKS_AT_LOAD, type LookPart } from './looks.ts';
+import { SUN_AT_FRAGMENT, sunReach } from './sunReach.ts';
 import { eyeExposureNode } from '../../sky/exposure/eyeBuffer.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -461,11 +462,12 @@ function cardLighting(model: Any, builder: Any): Any {
     } else CARD_GPU_STATS.noSun++;
     this.ambientOcclusion(bld);
   };
-  // The sun's shadow, the cascades' own factor (with the leaf's share of it), and the skip's lookup place.
+  // The sun's shadow, the solid part of the one sun answer (`sunReach.ts`), and the skip's lookup place. The cascades' own factor is
+  // handed in with the leaf's share of it: the share is of its own tree's shade, and of nothing else that stands in the way.
   const getShadow = (lightNode: Any) => {
     if (!isGpuSun(lightNode?.light) || !lightNode.shadowNode) return lightNode.shadowColorNode;
     const s = vec4(lightNode.shadowNode).x;
-    sunShadow.assign(mix(float(1), s, select(leafOn, k.leafShare, float(1))));
+    sunShadow.assign(sunReach(SUN_AT_FRAGMENT, mix(float(1), s, select(leafOn, k.leafShare, float(1)))).solid);
     return vec3(lightNode.baseColorNode).mul(sunShadow);
   };
   const skip = crownSkipNode(b.leafPos, b.leafSun, b.leafScale, o.boxMin, o.boxMax);

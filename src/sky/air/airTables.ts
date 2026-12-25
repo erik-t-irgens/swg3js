@@ -21,9 +21,9 @@ import { AIR_FIELD_COUNT, F, copyRecord, newAirRecord, recordMoved, recordWords,
 // (the sky round, maker L, F) an eclipse's shadow at each sample of the air (`skyShade.ts`' card record, `gpu`)
 import { SKY_MOTION } from '../system/skyMotion.ts';
 import { SHADE_AIR } from '../system/skyShade.ts';
-// Row 24a's item 8: the clouds' shadow on the haze's single-scattered light.
+// How much of the sun reaches a sample of the haze (`sunReach`, the one answer everything lit takes), and the clouds' frame it is asked in.
 import { SUN_IN, SUN_U } from '../clouds/cloudSun.ts';
-import { cloudSunNode } from '../clouds/cloudSunGpu.ts';
+import { sunReach } from '../../core/gpu/sunReach.ts';
 // Small fixes 1, item 4: the haze volume's test dials.
 import { HAZE_TEST_STATE, hazeTestAtStart, hazeTestInto, hazeTestWords } from './hazeTest.ts';
 import { HeldNodes, rebindTextures, type RebindWords } from '../../core/gpu/swapTexture.ts';
@@ -1111,11 +1111,11 @@ function makeGraphs(t: Tables): { transmittance: NodeMaterial; multiScatter: Nod
           let sum: Any = float(0);
           for (const [ox, oy] of TAPS) {
             const off = right.mul(fx.mul(ox)).add(upv.mul(fy.mul(oy)));
-            sum = sum.add(float(cloudSunNode(at.add(off), atY.add(off.y))));
+            sum = sum.add(float(sunReach({ offset: at.add(off), height: atY.add(off.y) }).cloud));
           }
           cs.assign(sum.mul(0.25));
         }).Else(() => {
-          cs.assign(float(cloudSunNode(cloudCam.xyz.add(d.mul(hm)), cloudCam.w.add(d.y.mul(hm)))));
+          cs.assign(float(sunReach({ offset: cloudCam.xyz.add(d.mul(hm)), height: cloudCam.w.add(d.y.mul(hm)) }).cloud));
         });
         const csSun = select(sunDir.dot(cloudLight).greaterThan(CLOUD_LIGHT_SAME), cs, float(1));
         const csMoon = select(moonDir.dot(cloudLight).greaterThan(CLOUD_LIGHT_SAME), cs, float(1));
