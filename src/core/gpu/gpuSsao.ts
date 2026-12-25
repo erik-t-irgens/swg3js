@@ -213,7 +213,7 @@ function element(u: { value: unknown }, i: number, n: 2 | 3 | 4): Any {
 // ---------------------------------------------------------------- shared pieces (glsl.ts's)
 
 /** `fxViewZ` on WebGPU: under reversed depth WebGL's own (both clip to 0..1); else WebGPU's ordinary 0..1 depth. */
-const viewZOf = (d: Any, near: Any, far: Any, reversed: boolean): Any => (reversed ? near.mul(far).div(near.add(d.mul(far.sub(near)))) : near.mul(far).div(far.sub(d.mul(far.sub(near)))));
+export const viewZOf = (d: Any, near: Any, far: Any, reversed: boolean): Any => (reversed ? near.mul(far).div(near.add(d.mul(far.sub(near)))) : near.mul(far).div(far.sub(d.mul(far.sub(near)))));
 /** `skyTest`: where nothing was drawn (a cleared depth is 0 reversed, 1 ordinarily). */
 const skyOf = (d: Any, reversed: boolean): Any => (reversed ? d.lessThanEqual(0) : d.greaterThanEqual(1));
 /** `fxViewPos`. */
@@ -827,7 +827,7 @@ export function probeGraph(u: SsaoUniforms, reversed: boolean, depthType: THREE.
  * Added, one and one: the region target is red and green alone (no alpha), and WebGPU refuses a blend that reads an alpha
  * the target has not got (three's additive blending is the source's alpha and one).
  */
-function addOne(m: NodeMaterial): void {
+export function addOne(m: NodeMaterial): void {
   m.blending = THREE.CustomBlending;
   m.blendSrc = THREE.OneFactor;
   m.blendDst = THREE.OneFactor;
@@ -924,7 +924,8 @@ export function normalsHalfGraph(u: Record<string, { value: Any }>): ChainGraph 
 
 /**
  * The debug view's modes 0 (the scene's raw colour), 1 (a distance in grey), 2 (colour times a scale), 3 (one channel times
- * a scale) and 6 (the scene's depth in grey); any other mode shows the scene's raw colour (the views of passes not ported).
+ * a scale), 6 (the scene's depth in grey) and 8 (the heat: how strong in red, 2 whole, its noise in green and blue); any other
+ * mode shows the scene's raw colour (the views of passes not ported).
  * Drawn onto the canvas as WebGL draws it there (no tone mapping, no colour space: `swgRawOut`), its numbers as they are.
  */
 export function debugViewGraph(u: Record<string, { value: Any }>, reversed: boolean, depthType: THREE.TextureDataType): ChainGraph {
@@ -960,6 +961,9 @@ export function debugViewGraph(u: Record<string, { value: Any }>, reversed: bool
       })
       .ElseIf(mode.equal(6), () => {
         c.assign(vec3(grey(viewZOf(d, nearFar.x, nearFar.y, reversed))));
+      })
+      .ElseIf(mode.equal(8), () => {
+        c.assign(select(s.r.greaterThan(0.001), vec3(min(s.r, 2).div(2), s.g.div(max(s.r, 1e-4)), s.b.div(max(s.r, 1e-4))), vec3(0)));
       });
     // WebGL writes the view onto the canvas as it is: carried back only where three's own output pass tone-maps after it.
     return asShownFB(vec4(c, 1));

@@ -53,7 +53,7 @@ export const DEBUG_MENU_TUNE = {
  * when" as the pass's design files it, whose First Brigade is sliders: `src/world/restussDials.ts`), since the menu
  * asks every helper picked for its dials.
  */
-export const TUNING_HELPERS: readonly string[] = ['race', 'engines', 'track', 'npcShips', 'reach', 'lod', 'flora', 'grass', 'farCards', 'floraShadows', 'god', 'difficulty', 'time', 'day', 'fog', 'bladeGlow', 'torch', 'hover', 'nebulae', 'arm', 'seats', 'placeHold'];
+export const TUNING_HELPERS: readonly string[] = ['race', 'engines', 'engineLook', 'track', 'npcShips', 'reach', 'lod', 'flora', 'grass', 'farCards', 'floraShadows', 'god', 'difficulty', 'time', 'day', 'fog', 'bladeGlow', 'torch', 'hover', 'nebulae', 'arm', 'seats', 'placeHold'];
 
 /**
  * Where each helper is listed. A helper named in no group is listed under "Other", so one added to

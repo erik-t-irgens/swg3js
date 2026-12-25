@@ -133,7 +133,7 @@ for (const def of FX_PRODUCTS) ok(def.targets === undefined || (Number.isInteger
   ok(FX_PRODUCTS.findIndex((d) => d.id === 'heat') > FX_PRODUCTS.findIndex((d) => d.id === 'linearDepthHalf'), 'the heat comes after the half-resolution depth it tests against');
   ok(heat.owner === 'heatHaze' && heat.budgetMs === 0.08 && !heat.typical && heat.live, 'the heat belongs to the haze, costs 0.08 ms at most and is not in the typical frame');
   const row = fxPassDef('heatHaze');
-  ok(row.needs.length === 2 && row.needs.includes('heat') && row.needs.includes('linearDepthHalf') && row.budgetMs === 0.16 && !row.canBeLast && row.live, 'the heat haze reads the heat and the half-resolution depth, 0.16 ms at most, never last');
+  ok(row.needs.join() === 'heat' && row.budgetMs === 0.16 && !row.canBeLast && row.live, 'the heat haze reads the heat, 0.16 ms at most, never last');
   ok(FX_LAYERS.heat === 30, 'the heat draws on layer 30');
 }
 

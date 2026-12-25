@@ -476,7 +476,7 @@ let walkOnce: (() => void) | null = null;
 {
   const def = fxPassDef('taa');
   const at = FX_PASSES.indexOf(def);
-  ok(FX_PASSES[at - 1].id === 'underwater' && FX_PASSES[at + 1].id === 'depthOfField' && at > FX_PASSES.findIndex((p) => p.id === 'ssao') && at < FX_PASSES.findIndex((p) => p.id === 'bloom'), 'the smoothing stands last of the scene\'s passes, after the occlusion and before the lens and the bloom');
+  ok(FX_PASSES[at - 1].id === 'underwater' && FX_PASSES[at + 1].id === 'heatHaze' && FX_PASSES[at + 2].id === 'depthOfField' && at > FX_PASSES.findIndex((p) => p.id === 'ssao') && at < FX_PASSES.findIndex((p) => p.id === 'bloom'), 'the smoothing stands last of what settles the scene, after the occlusion and before the hot air that bends it, the lens and the bloom');
   ok(def.toggles.length === 1 && def.toggles[0] === 'effects' && !def.typical && !def.canBeLast, "on with the chain (its mode, Off among them, the Smoothing row's, which the pass reads); not typical (WebGPU's alone); never last");
   const knob = FX_KNOBS.find((k) => k.key === 'smoothing')!;
   ok(knob.kind === 'select' && knob.pass === 'taa' && knob.options!.map((o) => o.label).join() === 'Off,Full,Upscaled' && knob.requires.includes('effects'), 'the Graphics page\'s Smoothing row: Off, Full, Upscaled, with Effects');

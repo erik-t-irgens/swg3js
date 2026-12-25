@@ -8,9 +8,12 @@
 // own clamps accept, so a slider can never show a value the game would not hold.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { evaluateArgs } from '../../../src/ui/debugModel.ts';
-import { allDials, dialMoved, dialText, movedArgs, movedLine, readDials, resetDials, snapDial, stepDecimals, type Dial, type DialSet } from '../../../src/ui/dials.ts';
+import { evaluateArgs, TUNING_HELPERS } from '../../../src/ui/debugModel.ts';
+import { allDials, dialMoved, dialText, firstPage, movedArgs, movedLine, onPage, readDials, resetDials, snapDial, stepDecimals, type Dial, type DialSet } from '../../../src/ui/dials.ts';
 import { ENGINE_TUNE, tuneEngines } from '../../../src/vehicles/drivetrain.ts';
+import { ENGINE_LOOK_DIALS } from '../../../src/vehicles/engineDials.ts';
+import { ENGINE_LOOK, FAMILY_COLOURS, MOST_PLACES, tuneEngineLook } from '../../../src/vehicles/engineTune.ts';
+import { FAMILIES } from '../../../src/vehicles/nozzles.ts';
 import { HULL_RULE } from '../../../src/vehicles/hullRule.ts';
 import { ENGINE_DIALS, HULL_DIALS, RACE_DIALS, vehicleDialsFor } from '../../../src/vehicles/raceDials.ts';
 import { RACE_BASE, RACE_GEN, RACE_TUNE, tuneBase, tuneRace } from '../../../src/vehicles/raceTune.ts';
@@ -72,12 +75,13 @@ table.c = 0.5;
 
 // --- 2. every racing dial moves the number its helper moves -------------------------------------------------------
 
-const sets = [RACE_DIALS, ENGINE_DIALS, TRACK_DIALS, HULL_DIALS];
-ok(vehicleDialsFor('race') === RACE_DIALS && vehicleDialsFor('engines') === ENGINE_DIALS && vehicleDialsFor('track') === TRACK_DIALS && vehicleDialsFor('hullParts') === HULL_DIALS && vehicleDialsFor('perf') === null, 'race, engines, track and a shoved ship have dials, and nothing else does');
+const sets = [RACE_DIALS, ENGINE_DIALS, TRACK_DIALS, HULL_DIALS, ENGINE_LOOK_DIALS];
+ok(vehicleDialsFor('race') === RACE_DIALS && vehicleDialsFor('engines') === ENGINE_DIALS && vehicleDialsFor('track') === TRACK_DIALS && vehicleDialsFor('hullParts') === HULL_DIALS && vehicleDialsFor('engineLook') === ENGINE_LOOK_DIALS && vehicleDialsFor('perf') === null, 'race, engines, how engines look, track and a shoved ship have dials, and nothing else does');
 
 /** The field a dial's key names, read straight off the table its helper writes, never through the dial. */
 function fieldOf(set: DialSet, key: string): unknown {
   const p = key.split('.');
+  if (set === ENGINE_LOOK_DIALS) return p.reduce<unknown>((at, k) => (at as Record<string, unknown>)[k], ENGINE_LOOK);
   if (set === HULL_DIALS) return (HULL_RULE as unknown as Record<string, unknown>)[key];
   if (set === ENGINE_DIALS) {
     assert.equal(p[0], 'tune');
@@ -199,6 +203,63 @@ for (const set of sets) {
   turn.set(70);
   ok(RACE_BASE.speederbike.maxTurn === 70, 'the racing bike is made from the pod again, so a pod dial moves it too, as the group says');
   resetDials(RACE_DIALS);
+}
+
+// --- 6. how engines look: every family's colours, and what the console may set ------------------------------------------
+
+{
+  const group = ENGINE_LOOK_DIALS.groups.find((g) => g.facets);
+  assert.ok(group?.facets);
+  const families = Object.keys(ENGINE_LOOK.families);
+  const pages = group.facets[0].choices.map((c) => c.id);
+  ok(families.every((f) => pages.includes(f)) && pages.length === families.length, `every family of engines has a page of its own (${pages.join(', ')})`);
+  ok(FAMILIES.every((f) => families.includes(f[1])), 'and every ship is of a family that has one');
+  const first = group.dials.filter((d) => onPage(d, firstPage(group)));
+  ok(first.length === Object.keys(ENGINE_LOOK.families.rebel).length && first.every((d) => d.key.startsWith('families.rebel.')), 'a page holds its own family\'s sliders, one for every number the family has');
+
+  const by = (got: readonly number[], want: readonly number[]) => got.every((v, i) => Math.abs(v - want[i]) < 1e-9);
+  const set = (key: string, v: number) => {
+    const d = allDials(ENGINE_LOOK_DIALS).find((x) => x.key === key);
+    assert.ok(d && d.kind === 'number', key);
+    d.set(v);
+  };
+  const colours = FAMILY_COLOURS.pod;
+  const was = [...colours.plume, ...colours.edge, ...colours.core];
+  set('families.pod.hue', 120);
+  set('families.pod.depth', 0.75);
+  set('families.pod.rim', 0.5);
+  ok(by(colours.plume, [0.25, 1, 0.25]) && by(colours.edge, [0, 1, 0]), 'a flame at 120 degrees and three quarters deep is green over a quarter of white, and its rim, deeper, green alone');
+  set('families.pod.middleHue', 240);
+  set('families.pod.middleDepth', 0);
+  ok(by(colours.core, [1, 1, 1]), 'a middle with no depth is white whatever its colour');
+  set('families.pod.hue', 0);
+  const red = [...colours.plume];
+  set('families.pod.hue', 360);
+  ok(by(colours.plume, red) && by(red, [1, 0.25, 0.25]), 'the wheel meets itself: 360 is 0');
+  resetDials(ENGINE_LOOK_DIALS);
+  ok(by([...colours.plume, ...colours.edge, ...colours.core], was), 'Reset all brings the colours back with the numbers');
+  ok(Object.values(FAMILY_COLOURS).every((c) => [c.core, c.edge, c.plume].every((rgb) => Math.max(...rgb) === 1 && Math.min(...rgb) >= 0)), 'and every colour has its strongest channel at one: how bright it is is the brightness\'s');
+
+  set('plume', 1.5);
+  set('bright.core', 9);
+  set('families.pod.hue', 30);
+  const line = movedArgs(ENGINE_LOOK_DIALS);
+  resetDials(ENGINE_LOOK_DIALS);
+  const read = evaluateArgs(line);
+  assert.ok(read.ok);
+  ok(tuneEngineLook(read.args[0] as Record<string, unknown>).length === 0 && ENGINE_LOOK.plume === 1.5 && ENGINE_LOOK.bright.core === 9 && ENGINE_LOOK.families.pod.hue === 30, `the line the menu copies sets them again (${line})`);
+  resetDials(ENGINE_LOOK_DIALS);
+
+  const before = JSON.stringify(ENGINE_LOOK);
+  const words = tuneEngineLook({ plum: 2, families: { pod: { hew: 3, hue: 'red' }, gungan: { hue: 3 } }, bright: 4, toString: 1, up: Number.NaN });
+  ok(words.length === 7 && JSON.stringify(ENGINE_LOOK) === before, `a name it does not know, a word for a number and a number for a set of them are refused in words (${words.join('; ')})`);
+  ok(tuneEngineLook({ up: 0, places: 9999 }).length === 2 && ENGINE_LOOK.up > 0 && ENGINE_LOOK.places === MOST_PLACES, 'a time is never nought, and there are never more places than there is room for');
+  resetDials(ENGINE_LOOK_DIALS);
+  ok(JSON.stringify(ENGINE_LOOK) === before, 'and Reset all undoes that too');
+
+  const main = readFileSync(new URL('../../../src/main.ts', import.meta.url), 'utf8');
+  ok(/engineLook: \(o: Record<string, unknown> = \{\}\) => \{\s*const words = tuneEngineLook\(o\);/.test(main), '__debug.engineLook takes the numbers as the line is written');
+  ok(TUNING_HELPERS.includes('engineLook'), 'and it is listed among the knobs');
 }
 
 console.log(`\nraceDials: ${checks} checks passed`);

@@ -40,6 +40,7 @@ import { GPU } from '../../../src/core/gpuSwitch.ts';
 import { GRAPPLE_MATERIAL, RopeRibbon } from '../../../src/player/grappleDraw.ts';
 import { CHAIN_ROPE_MATERIAL, ChainRibbon } from '../../../src/player/ropeChainDraw.ts';
 import { RopeCurve } from '../../../src/player/ropeCurve.ts';
+import { EngineLook } from '../../../src/vehicles/engineLook.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -142,6 +143,7 @@ resetMotionForTests();
 const standIns = makeStandIns();
 
 /** The sky's original as `sky.ts` makes its dome, a stand-in registered on it, and the stand-in's marks adopted (`fallback.ts`). */
+const ENGINES = new EngineLook(new THREE.Scene());
 const skyOriginal = new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, fog: false });
 const skyStandIn = standIns.sky(new THREE.Color(0.5, 0.6, 0.7), new THREE.Color(0.2, 0.3, 0.6));
 adoptMotion(skyOriginal, skyStandIn);
@@ -169,7 +171,8 @@ const KINDS: { kind: string; site: string; material: THREE.Material; pooled?: bo
   { kind: 'particles, blended', site: "the client's particles", material: new THREE.ShaderMaterial({ transparent: true, blending: THREE.NormalBlending, depthWrite: false }) },
   { kind: 'particles, modulate', site: "the client's particles (WebGPU: custom, nought and the source colour)", material: new THREE.ShaderMaterial({ transparent: true, blending: THREE.CustomBlending, blendSrc: THREE.ZeroFactor, blendDst: THREE.SrcColorFactor, depthWrite: false }) },
   { kind: 'marks and decals', site: 'marks.ts, decals (blended, no depth write)', material: new THREE.ShaderMaterial({ transparent: true, depthWrite: false, polygonOffset: true }) },
-  { kind: "an engine's glow", site: 'a glow sprite (additive)', material: new THREE.SpriteMaterial({ transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }) },
+  { kind: "an engine's glow", site: "engineLook.ts's nozzles (additive)", material: ENGINES.nozzles.material as THREE.Material },
+  { kind: "an engine's plume", site: "engineLook.ts's plumes (additive)", material: ENGINES.plumes.material as THREE.Material },
   { kind: "the doorways' depth reset", site: 'portalRender.ts (no colour write)', material: new THREE.ShaderMaterial({ colorWrite: false }) },
   // The wave's fixer: the bolt's core beside its glow, and the ropes laid on the CPU (the game's own materials).
   { kind: "a blaster bolt's core", site: 'bolts.ts (opaque, unlit, inside its glow)', material: new THREE.MeshBasicMaterial({ toneMapped: false }) },
@@ -196,7 +199,7 @@ const KINDS: { kind: string; site: string; material: THREE.Material; pooled?: bo
   ok(plan('the far rings').writes === 'own' && plan('the far rings').previous === 'handed', "the far rings write their own motion from last frame's place they hand in");
   for (const k of ['water (lakes, the sea, rivers)', 'glass', 'particles, blended', 'marks and decals', 'particles, modulate']) ok(plan(k).writes === 'behind' && plan(k).reactive === 'alpha' && plan(k).blend === 'keep, larger reactive', `${k} keeps the motion behind it and marks itself reactive by its alpha`);
   for (const k of ["the grapple's rope", 'a rope hanging as a chain']) ok(plan(k).writes === 'own' && plan(k).previous === 'laid' && plan(k).blend === 'none', `${k} writes its own motion from each vertex's change laid on the CPU (its matrix never moves)`);
-  for (const k of ["a blaster bolt's glow", 'a lit lightsaber blade', 'particles, additive', "an engine's glow"]) ok(plan(k).writes === 'behind' && plan(k).reactive === 'additive' && plan(k).blend === 'keep, larger reactive', `${k} keeps the motion behind it and marks itself reactive by its brightest channel times its alpha`);
+  for (const k of ["a blaster bolt's glow", 'a lit lightsaber blade', 'particles, additive', "an engine's glow", "an engine's plume"]) ok(plan(k).writes === 'behind' && plan(k).reactive === 'additive' && plan(k).blend === 'keep, larger reactive', `${k} keeps the motion behind it and marks itself reactive by its brightest channel times its alpha`);
   ok(plan("the doorways' depth reset").writes === 'none', "the doorways' depth reset writes nothing at all (no colour write)");
   // The kinds as their sites make them: the fields above read off the sites' own text.
   ok(/blending: THREE\.AdditiveBlending, depthWrite: false/.test(text('src/combat/bolts.ts')) && /transparent: true, opacity: 0\.55, blending: THREE\.AdditiveBlending/.test(text('src/combat/bolts.ts')), "bolts.ts: a bolt's glow is additive and transparent, as listed");

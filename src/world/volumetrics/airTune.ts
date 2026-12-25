@@ -910,7 +910,7 @@ export const AIR_TUNE = {
     pod: 45,
     flyer: 35,
     ship: 60,
-    /** How hard a ride is reckoned to run: `idle` at rest [code: the glows' own floor for a running drive, `engineHeatOf`'s 0.3], all of it from `fullAt` m/s [ours: about a speeder's cruise]. */
+    /** How hard a ride is reckoned to run: `idle` at rest [code: what `engineHeatOf` gives a running drive at the least], all of it from `fullAt` m/s [ours: about a speeder's cruise]. */
     idle: 0.3,
     fullAt: 20,
     /** Under this speed a ride is taken for parked and its engines for off, m/s [code: the speeder's own `running` test, `speeder.ts`]. */

@@ -9,6 +9,7 @@
 import type { ChoiceDial, DialGroup, DialSet, NumberDial } from '../ui/dials.ts';
 import { readDials } from '../ui/dials.ts';
 import { ENGINE_TUNE, tuneEngines, type EngineTune } from './drivetrain.ts';
+import { ENGINE_LOOK_DIALS } from './engineDials.ts';
 import { HULL_RULE, tuneHull } from './hullRule.ts';
 import type { RaceNumber } from './raceMath.ts';
 import { CEILING_LEAST, CEILING_MOST, RACE_BASE, RACE_TUNE, tuneBase, tuneRace, type RaceTune } from './raceTune.ts';
@@ -166,8 +167,9 @@ export const HULL_DIALS: DialSet = { helper: 'hullParts', groups: HULL_GROUPS, s
 
 /**
  * The dials a helper of `__debug` has, or null: what the debug menu asks as a helper is picked (a run's and the track
- * editor's are `src/race/trackDials.ts`, the motion blur's race view and follow rule `src/core/fx/motionDials.ts`).
+ * editor's are `src/race/trackDials.ts`, the motion blur's race view and follow rule `src/core/fx/motionDials.ts`, how
+ * every engine looks `engineDials.ts`).
  */
 export function vehicleDialsFor(helper: string): DialSet | null {
-  return helper === 'race' ? RACE_DIALS : helper === 'engines' ? ENGINE_DIALS : helper === 'hullParts' ? HULL_DIALS : helper === 'track' ? TRACK_DIALS : helper === 'motionTune' ? MOTION_DIALS : null;
+  return helper === 'race' ? RACE_DIALS : helper === 'engines' ? ENGINE_DIALS : helper === 'engineLook' ? ENGINE_LOOK_DIALS : helper === 'hullParts' ? HULL_DIALS : helper === 'track' ? TRACK_DIALS : helper === 'motionTune' ? MOTION_DIALS : null;
 }

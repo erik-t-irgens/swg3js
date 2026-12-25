@@ -60,14 +60,12 @@ const standsStill = (c: RAPIER.Collider): boolean => {
 
 export type VehicleKind = 'podracer' | 'speederbike' | 'ground' | 'flyer' | 'ship';
 
-/** One engine's glow, for the effects that follow the exhaust (the heat haze). */
+/** One engine's nozzle, for what follows the exhaust (the moving air, the smoke at a damaged engine). */
 export interface EngineSpot {
-  /** The glow, a child of the vehicle's group at the nozzle: its world matrix is where the exhaust leaves. */
+  /** Stands at the nozzle, under whatever carries it: its world matrix is where the exhaust leaves. */
   readonly object: THREE.Object3D;
-  /** The glow's base size in metres, the one its sprite is scaled from. */
-  readonly size: number;
-  /** A fixed 0..1 offset of this engine's noise phase, so side-by-side engines do not shimmer alike. */
-  readonly seed: number;
+  /** The game's own point there, turned as the game turned it, which its own effects blow by; null where it has none, and the vehicle's own turn does. */
+  readonly point: THREE.Object3D | null;
 }
 
 export interface DriveInput {
@@ -569,7 +567,7 @@ export class Vehicle {
   readonly radius: number;
   /** The game's hardpoint names the model carries (hp:<name> nodes), for finding seats and engines. */
   hardpoints: string[] = [];
-  /** Something to move with the vehicle (an animal's mixer, an engine glow). */
+  /** Something to move with the vehicle (an animal's mixer, a pod's own clips). */
   onUpdate: ((dt: number, v: Vehicle, drive: DriveInput | null) => void) | null = null;
   /** A ship's interior, a room of its own inside the hull, once loaded. */
   interior: import('./interior').ShipInterior | null = null;
@@ -595,16 +593,12 @@ export class Vehicle {
   riderHidden = false;
   /** A correction of the body under the eye, in the hull's frame: the frame's COCKPIT_BODY_NUDGE, then __debug.seat's. The eye stays put. Lost when the hull is spawned again (travel, respawn). */
   readonly bodyNudge: [number, number, number] = [0, 0, 0];
-  /** Appearances shown only while the drive runs (the game's "engine on" attachments). */
-  engineParts: THREE.Object3D[] = [];
-  /** The exhaust ribbons behind a ship in flight, in the world. */
-  trails: import('./trail').EngineTrail[] = [];
-  /** The engines' glow spots (empty for an animal), for the heat haze. The exhaust leaves along the group's -Z, the nose being +Z. */
+  /** The engines as they are drawn (`engineLook.ts`), their thrust stepped by the vehicle's update; null for what shows none. */
+  engineShow: import('./engineThrust').EngineShow | null = null;
+  /** The engines' nozzles (empty for an animal), for the moving air. The exhaust leaves along the group's -Z, the nose being +Z. */
   readonly engines: EngineSpot[] = [];
-  /** How hard the engines run this step: 0 off, 1 flat out, up to 1.6 boosting; halved while overheated. Set by the glow's update. */
+  /** How hard the engines blow this step, for the moving air: 0 off, 1 flat out, up to 1.6 boosting; halved while overheated. Set by `runEngines`. */
   engineHeat = 0;
-  /** The exhaust noise's flow phase, advanced with the plume's own flow (0..1). */
-  enginePhase = Math.random();
   /** A ship's guns: each one's muzzle node (read live by `muzzle`), and where it fired from and the way it pointed at spawn, in the vehicle's frame. */
   guns: ShipGun[] = [];
   /** Seconds until the guns can fire again, and which gun fires next. */
@@ -664,8 +658,6 @@ export class Vehicle {
   get wingBelow(): number {
     return this.wingDrop * this.wings.reach;
   }
-  /** Appearances shown only while boosting (a booster's ONOF). */
-  boosterParts: THREE.Object3D[] = [];
   /** What the garage could not hang, for the console. */
   unhung: string[] = [];
   /** A ship's fitted components, droid and paint, resolved against its chassis; null for anything else (and a pack without fits). */
@@ -674,11 +666,6 @@ export class Vehicle {
   build: import('./shipMounts').ShipBuild | null = null;
   /** The ship's paint (its own copies of the paint materials once it is given custom paint), or null. */
   paint: import('./shipPaint').ShipPaint | null = null;
-  /** The engine glow sprites (a refit re-hangs them; the ones past the live spots are parked, hidden, under the group), their shared material, base size and colour. */
-  glows: THREE.Sprite[] = [];
-  glowMaterial: THREE.SpriteMaterial | null = null;
-  glowSize = 1;
-  glowColor = 0x9fd8ff;
   /** Hull colliders under a wing's pivot, moved with it. Must stay a field initialiser: hullColliders fills it from the constructor. */
   private readonly movingPieces: { collider: RAPIER.Collider; mesh: THREE.Object3D }[] = [];
   /** The model the constructor was given (the hull, with its parts hung on it), for the wings' report. */
@@ -2251,10 +2238,9 @@ export class Vehicle {
     this.ghost = on;
     // The new way's two shapes are written by what the hull is doing now: it may have come into a room, or stopped, meanwhile.
     this.putGroups();
-    for (const t of this.trails) t.muted = on;
   }
 
-  /** Put the hull somewhere else at once, facing `quaternion`, flying at `speed` along its nose; trails and hit memory cleared. Nothing allocated. */
+  /** Put the hull somewhere else at once, facing `quaternion`, flying at `speed` along its nose; hit memory cleared. Nothing allocated. */
   teleport(pos: THREE.Vector3, quaternion: THREE.Quaternion, speed: number): void {
     // Moved somewhere else: whatever held it on the ground lets go, or the hold would put it back.
     if (this.landed || this.settleLeft > 0) this.liftOff();
@@ -2281,7 +2267,6 @@ export class Vehicle {
     body.setLinvel({ x: fwd.x, y: fwd.y, z: fwd.z }, true);
     this.cruise = speed;
     this.speed = speed;
-    for (const t of this.trails) t.clear();
   }
 
   /** Back from a pause (`held`): flight goes on at the cruise it had, and the first step is not taken for a collision. */
@@ -3070,14 +3055,6 @@ export class Vehicle {
     this.interior = null;
     // A shuttle's rig lets go of its mixer; its pieces' geometry and materials are the garage's and stay.
     this.rig?.dispose();
-    // A parked glow's trail (a refit left it spare) is disposed with the live ones.
-    for (const g of this.glows) {
-      const t = g.userData.trail as import('./trail').EngineTrail | undefined;
-      if (t && !this.trails.includes(t)) t.dispose(scene);
-    }
-    for (const t of this.trails) t.dispose(scene);
-    this.trails = [];
-    this.glows = [];
     // The paint's own copies leave the world's material sets (its `forget`) and are disposed; the GLB's materials stay.
     this.paint?.dispose();
     this.paint = null;

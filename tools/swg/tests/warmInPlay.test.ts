@@ -171,10 +171,6 @@ const { plainFile } = await import('./listedPictures.ts');
     back();
     return r;
   };
-  // The engines' glow is painted on a canvas, which node has none of: one that takes every call.
-  const page = globalThis as Any;
-  const hadDocument = page.document;
-  page.document = { createElement: () => ({ width: 0, height: 0, getContext: () => ({ createRadialGradient: () => ({ addColorStop() {} }), fillRect() {} }) }) };
   const box = (name: string, size: [number, number, number], at: [number, number, number], material: Any): Any => {
     const m = new THREE.Mesh(new THREE.BoxGeometry(...size), material);
     m.name = name;
@@ -480,10 +476,9 @@ const { plainFile } = await import('./listedPictures.ts');
     ok(theirMount.lit.length === 0 && theirMount.shaded.join() === 'beast,saddle' && theirMount.unmade.length === 0, `and another player's, body and saddle both prepared so (${theirMount.lit.join(', ') || 'none'} left lit)`);
 
     const { placeholderBike } = (await load('vehicles/speeder.ts')) as Any;
-    const bike = read(placeholderBike().model);
+    const bike = read(placeholderBike());
     ok(bike.lit.length === 0 && bike.shaded.length === 8, 'and the stand-in bike takes it as a machine does');
   }
-  page.document = hadDocument;
 }
 
 console.log(`\nwarmInPlay: ${checks} checks passed`);
