@@ -60,6 +60,7 @@ const { HERO_TUNE, HERO_AGE } = await load(NEW, 'sky/clouds/cloudHero.ts');
 const HB = await load(NEW, 'sky/clouds/cloudHeroBorn.ts');
 const { BIG_WORLD } = await load(NEW, 'sky/clouds/cloudHeroWeather.ts');
 const { cloudStartFor } = await load(NEW, 'sky/clouds/cloudClimate.ts');
+const AIR = await load(NEW, 'sky/air/airParams.ts');
 const H = 3600;
 const NOW = Date.UTC(2026, 11, 24, 12) / 1000 + 0.5;
 const CAM = [100.5, 2000, -300.25];
@@ -67,7 +68,7 @@ const later = (ms = 5): Promise<void> => new Promise((done) => setTimeout(done, 
 
 const ruleOf = (id: string, chance?: number): Any => {
   const s = cloudStartFor(id, id);
-  return { seed: N.WS.seedOf(id), weights: N.WS.climateFor(id, 5), stormy: HB.stormyLevels(s.thunder, 5), chance: chance ?? s.bigStorms };
+  return { seed: N.WS.seedOf(id), weights: N.WS.climateFor(id, 5), stormy: HB.stormyLevels(s.thunder, 5), chance: chance ?? s.bigStorms, far: HB.bigStormFar(AIR.clearDayOf(id)) };
 };
 /** A world come to at a moment, the weather on its schedule. */
 const attach = (T: Any, id: string, tau: number): void => {
@@ -302,6 +303,20 @@ const DANT = HB.bigStormsBetween(ruleOf('dantooine'), NOW, NOW + 900 * H) as Any
   const went = Math.hypot(b[2] - a[2], b[3] - a[3]);
   const down = ((b[2] - a[2]) * ax + (b[3] - a[3]) * az) / went;
   ok(went > 200 && went < 1500 && down > 0.99, `and it drifts with its clouds, ${(went / 120).toFixed(1)} m/s then, the way its anvil streams (${down.toFixed(3)})`);
+  // How far off: by the world's saved clear day, or its sky's lender's where it has none; never by a player's slider.
+  const far = (id: string, skyId: string | null = null): number => {
+    N.RUN.CLOUD_RUN.detach();
+    N.RUN.CLOUD_RUN.attach({ planetId: id, packId: id, borrowId: 'dantooine', skyId, weights: N.WS.climateFor('dantooine', 5), groundY: 12.5, renderer: null });
+    return N.RUN.CLOUD_RUN.big.rule.far / 1000;
+  };
+  AIR.setClearDay('dantooine', 240);
+  AIR.setClearDay('endor', 20);
+  AIR.tuneAirDials({ endor: { visibilityKm: 200 }, dantooine: { visibilityKm: 5 } });
+  const told = [far('dantooine'), far('endor'), far('nowhere'), far('nowhere', 'dantooine'), far('nowhere', 'endor')];
+  AIR.setClearDay('dantooine', null);
+  AIR.setClearDay('endor', null);
+  AIR.tuneAirDials({ endor: { visibilityKm: 40 }, dantooine: { visibilityKm: 40 } });
+  ok(told.join() === '60,30,30,60,30', `a world whose saved clear day reaches 240 km has its storms within ${told[0]} km, one that reaches 20 within ${told[1]}, one that says nothing ${told[2]}, and a world of the owner's own as its sky's lender has them (${told[3]} and ${told[4]}), wherever a player's own visibility slider stands`);
 }
 
 // ------------------------------------------------------------------------------------------------ 4

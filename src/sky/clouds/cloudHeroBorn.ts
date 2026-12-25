@@ -4,7 +4,8 @@
 //   - A stormy spell is a stretch of the schedule at the levels the world thunders at, its clearest level left out. One that lasts `BIG_GROWS` or longer, so that a
 //     storm born in it is grown before it ends, gets one draw against the chance; a higher chance holds every spell a lower one does.
 //   - The spell's own hash gives the moment of its birth, early enough to be grown while the spell lasts, and the place it stands at once grown: anywhere within
-//     `BIG_FAR` of the world's middle, so seldom near it and now and then right over it. (From there it drifts with its layer, which is its keeper's work.)
+//     60 km of the world's middle, and nearer where the world's own haze would hide it (`bigStormFar`), so seldom near the middle and now and then right over it.
+//     (From there it drifts with its layer, which is its keeper's work.)
 //   - One at a time: a storm whose life would begin within another's gives way. That is judged by the draws alone, never by whether the other gave way itself, so the
 //     answer hangs on a few hours of the schedule and not on where somebody began to look.
 //
@@ -17,8 +18,16 @@ import { HERO_START } from './cloudHero.ts';
 /** A big storm's whole life, seconds, and how long after its birth it counts as grown: its top at the ceiling and its anvil all but spread, at every world's ceiling. */
 export const BIG_LIFE = HERO_START.life * 60;
 export const BIG_GROWS = 50 * 60;
-/** The farthest from the world's middle it stands at that moment, metres. */
-export const BIG_FAR = 60_000;
+/**
+ * The farthest from the world's middle it stands at that moment, metres: `most` in clear air; on a hazy world 600 m for each km its clear day reaches (seen in the
+ * game: from 40 km Naboo's haze, 50 km on a clear day, left only a scrap of the flat top), and never less than `least`, as wide as the storm itself: nearer, it
+ * would always stand overhead and its shape never be seen.
+ */
+export const BIG_FAR = { most: 60_000, least: 30_000, perClearKm: 600 };
+/** That distance on a world whose clear day reaches `clearKm` (`airParams.ts`' `clearDayOf`: the saved one, the same for everybody, never the live slider). */
+export function bigStormFar(clearKm: number): number {
+  return Math.min(BIG_FAR.most, Math.max(BIG_FAR.least, BIG_FAR.perClearKm * clearKm));
+}
 /** The longest spell the rule looks along, in the schedule's steps (two days): one without an end has no beginning anybody could find, and brings none. */
 export const BIG_SPELL_MOST = 576;
 /** The shape it wears, a number of `cloudHeroRun.ts`' list. */
@@ -30,12 +39,13 @@ const WHEN = 8702;
 const HOW_FAR = 8703;
 const WHICH_WAY = 8704;
 
-/** What a world hands the rule: its schedule's seed and weights, whether each level is one of its storm levels, and the chance. */
+/** What a world hands the rule: its schedule's seed and weights, whether each level is one of its storm levels, the chance, and how far off one may stand, metres. */
 export interface BigStormRule {
   seed: number;
   weights: readonly number[];
   stormy: readonly boolean[];
   chance: number;
+  far: number;
 }
 /** One big storm: its spell's first step, its draw, the moments (shared seconds) it is born, grown and gone, the world place it stands at when grown, and its shape. */
 export interface BigStorm {
@@ -79,7 +89,7 @@ export function bigStormSpells(r: BigStormRule, from: number, to: number): BigSt
     if (lasts < grows) continue;
     const born = (first + rand3(r.seed, first, WHEN) * (lasts - grows)) * STEP_SECONDS;
     if (born < from || !(born < to)) continue;
-    const far = BIG_FAR * Math.sqrt(rand3(r.seed, first, HOW_FAR));
+    const far = r.far * Math.sqrt(rand3(r.seed, first, HOW_FAR));
     const way = rand3(r.seed, first, WHICH_WAY) * 2 * Math.PI;
     out.push({ spell: first, draw: rand3(r.seed, first, DRAW), born, grown: born + BIG_GROWS, gone: born + BIG_LIFE, x: far * Math.sin(way), z: far * Math.cos(way), shape: BIG_SHAPE });
   }

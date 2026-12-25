@@ -1,7 +1,8 @@
 // Which big storms the weather brings (`cloudHeroBorn.ts`): the rule alone, over the game's own schedules.
 //   1. Two fresh processes that come to a world at different hours find the same storms to the bit, over 500 hours of every world that has them.
 //   2. How often: the hours the slider says, against those counted over 2,000 hours that follow; none on a world that never thunders.
-//   3. Each storm is born in a stormy spell and grown before it ends; within 60 km of the world's middle, seldom near it; never two alive at once.
+//   3. Each storm is born in a stormy spell and grown before it ends; within 60 km of the world's middle, seldom near it; never two alive at once. Where the world's
+//      clear day is hazy it is the same storm at the same hour and on the same side, up to half as far off, and never nearer than that.
 //   4. A higher chance keeps every storm a lower one brought, but where another now stands in its way.
 //   5. A spell without an end brings none, wherever it is looked at from.
 //
@@ -10,16 +11,16 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { climateFor, levelAtStep, seedOf, STEP_SECONDS } from '../../../src/world/weatherSchedule.ts';
-import { BIG_FAR, BIG_GROWS, BIG_LIFE, BIG_SPELL_MOST, bigStormAfter, bigStormBefore, bigStormHours, bigStormsBetween, stormyLevels, type BigStormRule } from '../../../src/sky/clouds/cloudHeroBorn.ts';
+import { BIG_FAR, BIG_GROWS, BIG_LIFE, BIG_SPELL_MOST, bigStormAfter, bigStormBefore, bigStormFar, bigStormHours, bigStormsBetween, stormyLevels, type BigStormRule } from '../../../src/sky/clouds/cloudHeroBorn.ts';
 import { CLOUD_CLIMATES, cloudStartFor } from '../../../src/sky/clouds/cloudClimate.ts';
 import { HERO_TUNE } from '../../../src/sky/clouds/cloudHero.ts';
 
 const H = 3600;
 const NOW = Date.UTC(2026, 11, 24, 12) / 1000;
 const WORLDS = Object.keys(CLOUD_CLIMATES);
-const ruleOf = (id: string, chance?: number): BigStormRule => {
+const ruleOf = (id: string, chance?: number, clearKm = 240): BigStormRule => {
   const s = cloudStartFor(id, id);
-  return { seed: seedOf(id), weights: climateFor(id, 5), stormy: stormyLevels(s.thunder, 5), chance: chance ?? s.bigStorms };
+  return { seed: seedOf(id), weights: climateFor(id, 5), stormy: stormyLevels(s.thunder, 5), chance: chance ?? s.bigStorms, far: bigStormFar(clearKm) };
 };
 /** A list of storms as the bits of its numbers. */
 const bits = (list: readonly object[]): string[] => list.map((s) => Object.values(s).map((v) => Buffer.from(new Float64Array([v as number]).buffer).toString('hex')).join(' '));
@@ -135,7 +136,24 @@ const ok = (cond: boolean, what: string): void => {
     });
   }
   ok(storms > 3000 && out === 0 && twice === 0, `each of ${storms} storms is born in a stormy spell that lasts until it is grown, 50 minutes on, lives its 180 minutes, and no two of a world's are alive at once (${twice})`);
-  ok(farthest <= BIG_FAR && farthest > 0.99 * BIG_FAR && near / storms > 0.015 && near / storms < 0.045, `grown, each stands within 60 km of its world's middle (the farthest ${(farthest / 1000).toFixed(1)}), and one in ${(storms / near).toFixed(0)} within 10 km of it`);
+  ok(farthest <= 60_000 && farthest > 0.99 * 60_000 && near / storms > 0.015 && near / storms < 0.045, `grown, each stands within 60 km of its world's middle (the farthest ${(farthest / 1000).toFixed(1)}), and one in ${(storms / near).toFixed(0)} within 10 km of it`);
+  // Under haze: by the clear day alone, evenly between the two ends, and nothing of the storm but its distance.
+  const far = [1, 20, 40, 50, 75, 100, 240, 1000].map((km) => bigStormFar(km) / 1000);
+  let moved = 0;
+  let over = 0;
+  let count = 0;
+  for (const id of ['naboo', 'corellia', 'talus', 'rori', 'endor']) {
+    const clear = bigStormsBetween(ruleOf(id, 1), NOW, NOW + 4000 * H);
+    const hazy = bigStormsBetween(ruleOf(id, 1, 40), NOW, NOW + 4000 * H);
+    if (clear.length !== hazy.length) moved++;
+    hazy.forEach((s, i) => {
+      const c = clear[i];
+      count++;
+      if (Math.hypot(s.x, s.z) < 10_000) over++;
+      if (s.born !== c.born || s.draw !== c.draw || s.gone !== c.gone || Math.hypot(c.x - 2 * s.x, c.z - 2 * s.z) > 1e-6) moved++;
+    });
+  }
+  ok(far.join() === '30,30,30,30,45,60,60,60' && BIG_FAR.most === 60_000 && moved === 0 && over / count > 0.08 && over / count < 0.14, `under a clear day of 50 km or less it stands within 30 km, of 100 km or more within 60, and between them evenly (75 km: 45); ${count} storms of five hazy worlds are the same ones at the same hours, half as far off on the same side, one in ${(count / over).toFixed(0)} within 10 km of the middle`);
 }
 
 // ------------------------------------------------------------------------------------------------ 4
@@ -161,10 +179,10 @@ const ok = (cond: boolean, what: string): void => {
 
 // ------------------------------------------------------------------------------------------------ 5
 {
-  const always: BigStormRule = { seed: seedOf('dantooine'), weights: [0, 0, 0, 0, 1], stormy: [false, false, true, true, true], chance: 1 };
+  const always: BigStormRule = { seed: seedOf('dantooine'), weights: [0, 0, 0, 0, 1], stormy: [false, false, true, true, true], chance: 1, far: BIG_FAR.most };
   ok(bigStormsBetween(always, NOW, NOW + 200 * H).length === 0 && bigStormHours(always) === 0, 'a world whose storm never ends has no spell to draw for, and brings none');
   // A world that storms nearly all the time: spells longer than the rule looks along, and shorter ones, asked for from inside and from outside of them.
-  const often: BigStormRule = { seed: 7, weights: [1, 1, 30, 30, 30], stormy: [false, true, true, true, true], chance: 1 };
+  const often: BigStormRule = { seed: 7, weights: [1, 1, 30, 30, 30], stormy: [false, true, true, true, true], chance: 1, far: BIG_FAR.most };
   let longest = 0;
   let run = 0;
   for (let step = Math.floor(NOW / STEP_SECONDS); step < Math.floor(NOW / STEP_SECONDS) + 48_000; step++) {

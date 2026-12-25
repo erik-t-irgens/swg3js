@@ -113,6 +113,7 @@ import { HERO_SHAPES, HERO_RUN, HERO_WANT, heroAsk, heroReport, heroRoomLeft, he
 import { HERO_AGE, tuneHero } from './cloudHero.ts';
 // The big storms the weather brings.
 import { BIG_WORLD, BigStorms } from './cloudHeroWeather.ts';
+import { clearDayOf } from '../air/airParams.ts';
 import { CLOUD_TUNE } from './cloudTune.ts';
 import { recipeStormColumnOf } from './cloudRecipe.ts';
 
@@ -299,8 +300,9 @@ export class CloudRun {
   /**
    * A world arrived (behind its loading screen): its start, the file's layers for it, its ground, the schedule's seed and
    * weights and the wind's aloft speeds (`wind.ts` attached by the weather first). The drift is summed from its epoch here.
+   * `skyId`: the world whose sky it stands under, whose saved clear day says how far off its big storms stand where it has none of its own.
    */
-  attach(o: { planetId: string; packId: string; borrowId?: string | null; seed?: number; weights: readonly number[]; groundY: number; renderer: Any }): void {
+  attach(o: { planetId: string; packId: string; borrowId?: string | null; skyId?: string | null; seed?: number; weights: readonly number[]; groundY: number; renderer: Any }): void {
     this.planetId = o.planetId;
     this.packId = o.packId;
     this.borrowId = o.borrowId ?? null;
@@ -343,7 +345,7 @@ export class CloudRun {
     const now = CLOUD_IN.tau;
     this.drift.tau = this.big.earliest(now);
     this.drift.at();
-    this.big.attach({ seed: this.seed, weights: this.weights, thunder: s.thunder, chance: s.bigStorms }, now, this.drift, this.speeds, WIND_TUNE.heading.wanderPeriod);
+    this.big.attach({ seed: this.seed, weights: this.weights, thunder: s.thunder, chance: s.bigStorms, clearKm: clearDayOf(o.planetId, o.skyId) }, now, this.drift, this.speeds, WIND_TUNE.heading.wanderPeriod);
     this.drift.tau = now;
     this.drift.at();
     this.attached = true;

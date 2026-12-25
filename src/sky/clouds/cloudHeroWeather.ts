@@ -12,7 +12,7 @@
 // A frame reads kept arrays and makes nothing; the lists are made at an arrival, in a timer, and where a slider moves.
 import { levelAtStep, STEP_SECONDS } from '../../world/weatherSchedule.ts';
 import { HERO_AGE, HERO_TUNE } from './cloudHero.ts';
-import { BIG_SHAPE, bigStormAfter, bigStormBefore, bigStormHours, bigStormsOf, bigStormSpells, stormyLevels, type BigStorm, type BigStormRule } from './cloudHeroBorn.ts';
+import { BIG_SHAPE, bigStormAfter, bigStormBefore, bigStormFar, bigStormHours, bigStormsOf, bigStormSpells, stormyLevels, type BigStorm, type BigStormRule } from './cloudHeroBorn.ts';
 import { HERO_SHAPES, HERO_WANT, heroStandAge } from './cloudHeroRun.ts';
 import { CLOUD_LAYER_MAX, type CloudLayer } from './cloudLayers.ts';
 import { CloudDrift } from './cloudMap.ts';
@@ -53,12 +53,13 @@ export interface BigLook {
   storm: BigStorm;
   level: number;
 }
-/** What the keeper is told of a world as it arrives. The seed and the weights are the schedule's own, and the wind's drift is the clouds'. */
+/** What the keeper is told of a world as it arrives. The seed and the weights are the schedule's own, the wind's drift is the clouds', and `clearKm` the world's own clear day. */
 export interface BigWorld {
   seed: number;
   weights: readonly number[];
   thunder: readonly number[] | null;
   chance: number;
+  clearKm: number;
 }
 
 export class BigStorms {
@@ -94,7 +95,7 @@ export class BigStorms {
     this.detach();
     BIG_WORLD[0] = w.chance;
     BIG_WORLD[1] = w.chance;
-    this.rule = { seed: w.seed, weights: w.weights.slice(), stormy: stormyLevels(w.thunder, w.weights.length), chance: w.chance };
+    this.rule = { seed: w.seed, weights: w.weights.slice(), stormy: stormyLevels(w.thunder, w.weights.length), chance: w.chance, far: bigStormFar(w.clearKm) };
     this.thunders = this.rule.stormy.includes(true);
     this.drift.setWorld(w.seed, w.weights, speeds, period);
     this.drift.standAs(clouds);
@@ -347,6 +348,7 @@ export class BigStorms {
       chance: BIG_WORLD[0],
       worldsOwn: BIG_WORLD[1],
       oneInHours: tenth(this.hours(BIG_WORLD[0])),
+      withinKm: r === null ? null : tenth(r.far / 1000),
       ...(why ? { noneBecause: why } : B[0] === STOOD_BY_HAND ? { noneBecause: "one stands by hand, and stands in the weather's place until it is let go (clouds({ storm: null }))" } : {}),
       now: mine ? { ...place(B[2] + STORM_IN[B[1] * STORM_IN_FLOATS + 1], B[3] + STORM_IN[B[1] * STORM_IN_FLOATS + 2]), minutesOld: Math.round(HERO_AGE[4]), livesMinutes: HERO_TUNE.life, shape: HERO_SHAPES[B[7] - 1]?.id ?? 'our own' } : null,
       last: last && { bornHoursAgo: tenth((F.tau - last.born) / 3600), grown: place(last.x, last.z) },

@@ -512,10 +512,11 @@ const AIR_CLEAR_DAY: Record<string, number> = {};
 /**
  * A world's own clear-day visibility, km: the saved air's (the owner's Save to game, `bodiesFile.ts`'s `applyFileAir`), else the
  * dials' start. The haze its clean air is fitted under: the painting's hue is read off once, under the world as it starts, so the
- * live visibility slider moves the haze alone and never the blue of the clean air.
+ * live visibility slider moves the haze alone and never the blue of the clean air. `lender`: the world whose sky it borrows, read
+ * where it has none of its own (under SWG's sky a lender's air is not laid on it, and what every player shares must still agree).
  */
-export function clearDayOf(planetId: string): number {
-  return AIR_CLEAR_DAY[planetId] ?? AIR_DIAL_START.visibilityKm;
+export function clearDayOf(planetId: string, lender: string | null = null): number {
+  return AIR_CLEAR_DAY[planetId] ?? (lender === null ? undefined : AIR_CLEAR_DAY[lender]) ?? AIR_DIAL_START.visibilityKm;
 }
 
 /**
