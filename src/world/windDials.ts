@@ -163,10 +163,10 @@ function groups(): DialGroup[] {
   const out: DialGroup[] = [];
   out.push({
     title: 'Hold the wind',
-    note: "One wind for every reader at once, the water, the trees and grass, the rain's lean and the sky's clouds, whether the Volumetrics master is on or off. −1 is the weather's own. A held wind is this browser's alone.",
+    note: "One wind for the water, the trees and grass and the rain's lean at once, whether the Volumetrics master is on or off. −1 is the weather's own. A held wind is this browser's alone, and the clouds keep their own drift under it, the same for everyone.",
     dials: [
       holdChoice(),
-      holdDial('speed', 'Speed', 25, 0.5, 'm/s', 'The wind held at this speed. Nought stands the sky\'s clouds still.'),
+      holdDial('speed', 'Speed', 25, 0.5, 'm/s', 'Higher bends the trees and grass further and drives the water and the rain harder. At 0 they stand still, and the clouds drift on.'),
       holdDial('heading', 'Heading', 359, 1, '°', 'The way the wind blows toward, degrees: 0 is +Z, turning toward +X.'),
       holdDial('gust', 'Gusts', 3, 0.05, '', '0 a steady wind, 1 as the weather says, 2 twice as gusty.'),
     ],
@@ -206,13 +206,15 @@ function groups(): DialGroup[] {
   }
   out.push({
     title: 'Wind aloft',
-    note: "The sky's clouds drift at the ground's wind times these (the lower sheet at 1,500 m, the upper at 2,300 m turned a little), with the unified wind on or a speed held; with neither they drift as they always did.",
+    note: "The first three are the painted cloud pictures' alone, seen while the volumetric clouds are off. The last holds for the volumetric clouds too.",
     dials: [
-      tuneDial('aloft', 'bottom', 'Lower clouds\' wind', 0, 8, 0.1, '×', 'The lower sheet drifts at the wind times this.'),
-      tuneDial('aloft', 'top', 'Upper clouds\' wind', 0, 8, 0.1, '×', 'The upper sheet drifts at the wind times this.'),
-      tuneDial('aloft', 'veerTop', 'Upper clouds turn', -90, 90, 1, '°', 'How far the upper sheet\'s wind turns from the ground\'s, so the sky shears.'),
-      tuneDial('aloft', 'floor', 'Clouds never slower than', 0, 20, 0.5, 'm/s', 'With the unified wind on the clouds never drift slower than this (never under a hold).'),
-      // The low deck's share (`aloft.low`) is the next wave's, read by nothing yet, so it has no slider until its deck draws.
+      tuneDial('aloft', 'bottom', 'Lower clouds\' wind', 0, 8, 0.1, '×', 'Higher drifts the lower painted clouds faster.'),
+      tuneDial('aloft', 'top', 'Upper clouds\' wind', 0, 8, 0.1, '×', 'Higher drifts the upper painted clouds faster.'),
+      tuneDial('aloft', 'veerTop', 'Upper clouds turn', -90, 90, 1, '°', 'Turns the upper painted clouds\' drift away from the lower ones\', so the two slide across each other.'),
+      tuneDial('aloft', 'floor', 'Clouds never slower than', 0, 20, 0.5, 'm/s', 'Higher keeps the clouds moving faster on a calm day. Moved, your clouds stand elsewhere than other players see them.'),
+      // The volumetric clouds drift at the ground's wind times `aloft.low` (`cloudRun.ts`'s `makeSpeeds`), which has no slider: every
+      // browser sums the same drift from the same start, so a number of one's own there parts one's sky from everyone else's on every day,
+      // where the least above does it on calm ones alone.
     ],
   });
   out.push({

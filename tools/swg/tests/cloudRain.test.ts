@@ -63,8 +63,9 @@ import { STORM_TUNE } from '../../../src/sky/clouds/cloudStorm.ts';
 import { READ_IN, READ_LIFE, stormReadKept } from '../../../src/sky/clouds/cloudStormSlice.ts';
 import { SHAPE_NUM } from '../../../src/sky/clouds/cloudShape.ts';
 import { withFault } from './atBase.ts';
+import { curveOf } from './typeCurve.ts';
 import { climateFor } from '../../../src/world/weatherSchedule.ts';
-import { NOISE_KIT_NUM, RECIPE_CURVE_KEYS, RECIPE_CUT_N, RECIPE_TUNE, RECIPE_TYPE_VALUE, newRecipeFrame, newRecipeLow, recipeAt, recipeBandOf, recipeCutRowInto, recipeNumbers, shapeTexelInto, shapeTexelOf } from '../../../src/sky/clouds/cloudRecipe.ts';
+import { NOISE_KIT_NUM, RECIPE_CUT_N, RECIPE_TUNE, RECIPE_TYPE_VALUE, newRecipeFrame, newRecipeLow, recipeAt, recipeBandOf, recipeCutRowInto, recipeNumbers, shapeTexelInto, shapeTexelOf } from '../../../src/sky/clouds/cloudRecipe.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 let checks = 0;
@@ -580,7 +581,7 @@ const deck = (types: string[], cover: number, extra: Record<string, unknown> = {
   recipeCutRowInto(R.dilate, row);
   const fr = newRecipeFrame();
   const lo = newRecipeLow();
-  const [fromKey, toKey] = RECIPE_CURVE_KEYS.cumulonimbus;
+  const [full, end] = curveOf('cumulonimbus');
   const typeV = RECIPE_TYPE_VALUE.cumulonimbus;
   const x0 = I.camX;
   const z0 = I.camZ;
@@ -621,7 +622,7 @@ const deck = (types: string[], cover: number, extra: Record<string, unknown> = {
         const v = (y - up) / st0;
         const w = (I.camZ - dz) / st0;
         shapeTexelOf(NOISE_KIT_NUM, u - Math.floor(u), v - Math.floor(v), w - Math.floor(w), R.dilate, px);
-        const s = { y, layerBase: lb, layerTop: lt, heapBase: Math.min(lb + t.base, lt - 1), reach: t.reach, tower: t.towerCut, cover: t.localCover, rank: t.rankMix, band, wet: t.wetPlace, gs: R[fromKey], ge: R[toKey], typeV, shape: [px[0], px[1], px[2], px[3]], detail: null };
+        const s = { y, layerBase: lb, layerTop: lt, heapBase: Math.min(lb + t.base, lt - 1), reach: t.reach, tower: t.towerCut, cover: t.localCover, rank: t.rankMix, band, wet: t.wetPlace, gs: full, ge: end, typeV, shape: [px[0], px[1], px[2], px[3]], detail: null };
         most = Math.max(most, recipeAt(s, d, row, fr, lo));
       }
       const clear = !(most > 0.02);

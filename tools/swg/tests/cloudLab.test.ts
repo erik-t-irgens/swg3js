@@ -30,11 +30,12 @@ import { CLOUD_TYPES, CLOUD_TYPE_TUNE, MIX_SCALE_START, cleanLayer } from '../..
 import { SHEET_LOOK, SHEET_NUM, SHEET_SHAPES, newSheetPlan, sheetPlanOf } from '../../../src/sky/clouds/cirrusSheet.ts';
 import { SHEET_TYPES, SK, baseOf, clearSheets, setSheetBase, sheetsMoved } from '../../../src/sky/clouds/cloudSheets.ts';
 import { CLOUDS_TUNE_HOOK } from '../../../src/sky/clouds/cloudDials.ts';
-import { DYN_CLOCK, DYN_END, DYN_IN, DYN_STATE, DYN_TUNE, dynReset, dynStep, tuneDyn } from '../../../src/sky/clouds/cloudDyn.ts';
-import { CLOUD_TUNE, CLOUD_TUNE_RANGE, setCloudTier, tuneMarch } from '../../../src/sky/clouds/cloudTune.ts';
+import { DYN_CLOCK, DYN_END, DYN_IN, DYN_STATE, DYN_TUNE, GIVE_STARTS, dynReset, dynStep, tuneDyn } from '../../../src/sky/clouds/cloudDyn.ts';
+import { CLOUD_STARTS, CLOUD_TUNE, CLOUD_TUNE_RANGE, tuneMarch } from '../../../src/sky/clouds/cloudTune.ts';
+import { standAtQuality } from '../../../src/ui/qualityStarts.ts';
 import { CLOUD_MAP_TUNE } from '../../../src/sky/clouds/cloudMap.ts';
 import { RECIPE_START, RECIPE_TUNE } from '../../../src/sky/clouds/cloudRecipe.ts';
-import { dialNumber, type Dial, type NumberDial } from '../../../src/ui/dials.ts';
+import { dialNumber, dialStart, type Dial, type NumberDial } from '../../../src/ui/dials.ts';
 import {
   APPROACH,
   LAB_BEST,
@@ -67,7 +68,8 @@ import {
   yawOf,
   type LabSubject,
 } from '../../../src/lab/labMath.ts';
-import { CloudLab, LAB_DIAL_GROUPS, LAB_OPTIONS } from '../../../src/lab/cloudLab.ts';
+import { CloudLab, LAB_OPTIONS, labGroupsOf } from '../../../src/lab/cloudLab.ts';
+import type { ShelfPart } from '../../../src/ui/dialShelves.ts';
 // The test hands the lab the dial set as the app does (the runtime's `clouds.dials`); the lab itself never imports the run.
 import { cloudDialSet } from '../../../src/sky/clouds/cloudRun.ts';
 import { EDITOR_TUNE } from '../../../src/editor/editorTune.ts';
@@ -340,8 +342,8 @@ const ok = (what: string) => {
   const vb = benchView({ id: 'x', world: 'tatooine', pose: { x: 0, y: 0, z: 0, yaw: 0, up: 0 }, fov: 60, layer: labLayer(t), hour: 'noon', lowDeg: 3, title: 'x', quality: 'best' }) as Record<string, Any>;
   assert.deepEqual(vb.labDials, { march: { ...LAB_BEST.march } }, "best possible's march dials carried for the bench");
   // The cut's moved dials go to the bench's dials file beside best possible's.
-  const vr = benchView({ id: 'x', world: 'tatooine', pose: { x: 0, y: 0, z: 0, yaw: 0, up: 0 }, fov: 60, layer: labLayer(t, { base: 1500, thickness: 3500 }), hour: 'noon', lowDeg: 3, title: 'x', quality: 'best', recipe: { heapsDraw: 0.5, anvil: 0.4 } }) as Record<string, Any>;
-  assert.deepEqual(vr.labDials, { march: { ...LAB_BEST.march }, recipe: { heapsDraw: 0.5, anvil: 0.4 } }, "his recipe's dials carried for the bench beside best possible's");
+  const vr = benchView({ id: 'x', world: 'tatooine', pose: { x: 0, y: 0, z: 0, yaw: 0, up: 0 }, fov: 60, layer: labLayer(t, { base: 1500, thickness: 3500 }), hour: 'noon', lowDeg: 3, title: 'x', quality: 'best', recipe: { heapsDraw: 0.5, dilate: 0.4 } }) as Record<string, Any>;
+  assert.deepEqual(vr.labDials, { march: { ...LAB_BEST.march }, recipe: { heapsDraw: 0.5, dilate: 0.4 } }, "his recipe's dials carried for the bench beside best possible's");
   assert.deepEqual([vr.stack[0].base, vr.stack[0].thickness], [1500, 3500], "the layer's own base and thickness carried");
   for (const k of ['v.ship', "v.mode === 'flight'"]) assert.ok(stand.includes(k), `the stand reads ${k}`);
   ok('stand');
@@ -374,7 +376,9 @@ const ok = (what: string) => {
     L.state.quality = 'foot';
     assert.ok(L.dialLine().includes('trace: 0.5'), 'on the game\'s drawing every moved dial is in the line');
   } finally {
-    tuneMarch(was);
+    tuneMarch({ fadeElev: was.fadeElev });
+    CLOUD_STARTS.free('trace');
+    assert.equal(CLOUD_TUNE.trace, was.trace, "let go, the trace is the quality's again");
   }
   // Under load, the lab's own two buttons and the clouds' own console setter: frames of 40 ms with the main thread free take the game's
   // drawing to the ladder's end at once, and best possible to nothing (its first frame is back at the top); leaving it, by the other button
@@ -399,7 +403,7 @@ const ok = (what: string) => {
     const top = (trace: number) => [0, trace];
     DYN_CLOCK.trusted = false;
     for (const tier of ['high', 'low']) {
-      setCloudTier(tier);
+      standAtQuality(tier);
       const own = CLOUD_TUNE.trace;
       dynReset(DYN_STATE);
       assert.deepEqual(slow(400), [DYN_END, DYN_TUNE.traceLeast], `${tier}: the game's drawing at the ladder's end`);
@@ -408,6 +412,7 @@ const ok = (what: string) => {
       assert.deepEqual(slow(2000), top(1), `${tier}: and after 80 s of 40 ms frames`);
       await press('foot');
       assert.ok(DYN_TUNE.on === 1 && CLOUD_TUNE.trace === own && CLOUD_TUNE.reuse === marchWas.reuse, `${tier}: the game's drawing: the switch on again and the tier's own size back`);
+      assert.ok(!CLOUD_STARTS.holds('trace') && !GIVE_STARTS.holds('on'), `${tier}: and neither is held: they move with the quality again`);
       assert.equal(slow(400)[0], DYN_END, `${tier}: and it gives way as before`);
     }
     // His own switch off before best possible: off after it, and pressed twice it keeps what stood first.
@@ -415,21 +420,18 @@ const ok = (what: string) => {
     await press('best');
     await press('best');
     await press('foot');
-    assert.equal(DYN_TUNE.on, 0, 'a switch he had off comes back off');
-    tuneDyn({ on: 1 });
-    // The close's own way back.
-    const back = /if \(this\.bestBack\) d\.clouds\(\{ tune: this\.bestBack \}\);\n    this\.bestBack = null;/;
-    assert.ok(back.test(read('src/lab/cloudLab.ts')), 'and the close hands both tables back');
+    assert.ok(DYN_TUNE.on === 0 && GIVE_STARTS.holds('on'), 'a switch they had off comes back off, held as they had it');
+    GIVE_STARTS.free('on');
     // The copied line leaves the switch out.
-    setCloudTier('high');
+    standAtQuality('high');
     await press('best');
     assert.equal(L.dialLine(), '', "the switch best possible turned off is not his, so it is not in the line he copies");
     assert.deepEqual([...A.bestKeys()].filter((k: string) => !k.startsWith('tune.march.')), ['tune.give.on'], 'the one key of the give-way it holds');
     await press('foot');
   } finally {
     Object.assign(CLOUD_TUNE, marchWas);
-    setCloudTier('high');
-    tuneDyn({ on: 1 });
+    standAtQuality('high');
+    GIVE_STARTS.free('on');
     dynReset(DYN_STATE);
     delete g.window;
     delete g.requestAnimationFrame;
@@ -476,7 +478,10 @@ const ok = (what: string) => {
     dayHeld.length = 0;
     calls.length = 0;
     L.before = { god: false, lowDeg: 3, cloudsOn: false, at: [10, 20, 30], planet: 'naboo', eyeHeld: eyeHeldBefore, dayHeld: heldBefore !== null, dayTime: heldBefore };
-    L.bestBack = { march: { trace: 0.5 }, give: { on: 1 } };
+    // Best possible stood: a trace they had set by hand and a switch they had not touched before it.
+    tuneMarch({ trace: 1 });
+    tuneDyn({ on: 0 });
+    L.bestBack = new Map([['tune.march.trace', { v: 0.5, on: true }], ['tune.give.on', { v: 'on', on: false }]]);
     L.eyeByLab = true;
     L.skyTimer = setInterval(() => {}, 100000);
     MATCH_HOLD.on = true;
@@ -486,7 +491,8 @@ const ok = (what: string) => {
     assert.equal(SKY_HOURS.lowDeg, 3, "the dusk sun's height as it was");
     assert.equal(L.skyTimer, null, "the hour's timer stopped");
     assert.deepEqual(dayHeld, [false], 'the day runs again');
-    assert.ok(calls.includes('clouds({"tune":{"march":{"trace":0.5},"give":{"on":1}}})'), `best possible's march dials and the give-way's switch put back: ${calls.join(' ')}`);
+    assert.ok(CLOUD_TUNE.trace === 0.5 && CLOUD_STARTS.holds('trace') && DYN_TUNE.on === 1 && !GIVE_STARTS.holds('on') && L.bestBack === null, "best possible's march dials and the give-way's switch put back as each stood: the trace held where they had set it, the switch the quality's");
+    CLOUD_STARTS.free('trace');
     assert.ok(calls.includes('sky({"match":null})'), 'the hour let go');
     // The fixer's of 3 December: the match's let-go releases the day, which then walked home from the lab's hour for minutes in view;
     // the host now takes the world's own time outright (null), or writes back the hour he held by hand before the lab opened.
@@ -576,18 +582,27 @@ const ok = (what: string) => {
   L.open = true;
   const box = PAGE.body.appendChild(new FakeEl('div'));
   L.dialsBox = box;
-  L.dialGroup = 'His recipe';
+  // The cut's labels ("more = more of its label"), the erosions' keys beside their names, over every tab of the lab; cumulonimbus's page
+  // among them, whose own the anvils are (the older one, which reads only with Storms off, says so).
+  const seen = new Set<string>();
+  for (const type of ['cumulus', 'cumulonimbus']) {
+    L.sheetPick = type;
+    for (const t of L.dialTabs() as { id: string }[]) {
+      L.dialGroup = t.id;
+      L.renderDials();
+      for (const e of byClass(box, 'clab-label')) seen.add(e.textContent);
+    }
+  }
+  L.sheetPick = 'cumulus';
+  L.dialGroup = 'artistic/shape';
   L.renderDials();
-  // The cut's labels as the brief's section 6 writes them ("more = more of its label"), the erosions' keys beside their names.
-  // (Step 3's parts 5 and 6: today's anvil reads only with Storms off and says so, the storm anvil's own depth taking "Anvil depth (m)" on
-  // cumulonimbus's sheet, and the lean, now the storm anvil's too, is named for what it does.)
   const labels = byClass(box, 'clab-label').map((e) => e.textContent);
-  const SECTION6 = ['Fluffy to billowy', 'Cloud size (m)', 'Billow size (m)', 'Swirl size (m)', 'Swirl strength (m)', 'Carving (low erode)', 'Wispy edges (high erode)', 'Thickness', 'Heaps draw the edge', 'Groups gather the cover', 'Towers raise', 'Bases from the map', 'Flat base (m)', 'Dense from (m)', 'Wet thickens', 'Wet firms', 'Storms off: anvil spread', 'Storms off: anvil depth (m)', 'Anvil lean downwind (m)', 'Drift with the wind', 'Updraft (m/s)', 'Swirl drift', 'Shape drift', 'Shape rise', 'Billow drift', 'Billow rise', 'Outline flow', 'Outline flow size', 'Outline flow drift', 'Detail in shading'];
-  for (const w of SECTION6) assert.ok(labels.includes(w), `the lab shows "${w}" (it shows: ${labels.join(' | ')})`);
+  const SECTION6 = ['Fluffy to billowy', 'Cloud size (m)', 'Billow size (m)', 'Swirl size (m)', 'Swirl strength (m)', 'Carving (low erode)', 'Wispy edges (high erode)', 'Solidity', 'Heaps draw the edge', 'Groups gather the cover', 'Towers raise', 'Bases from the map', 'Soft base (m)', 'Thin below (m)', 'Wet thickens', 'Wet firms', 'Storms off: anvil spread', 'Storms off: anvil depth (m)', 'Anvil lean downwind (m)', 'Drift with the wind', 'Updraft (m/s)', 'Swirl drift', 'Shape drift', 'Shape rise', 'Billow drift', 'Billow rise', 'Outline flow', 'Outline flow size', 'Outline flow drift', 'Detail in shading'];
+  for (const w of SECTION6) assert.ok(seen.has(w), `the lab shows "${w}" (it shows: ${[...seen].join(' | ')})`);
   assert.ok(labels.indexOf('Carving (low erode)') < labels.indexOf('Wispy edges (high erode)'), 'Carving before Wispy edges, as the brief orders them');
   // Every slider of the tab has its field, and every field its slider.
   const rows = byClass(box, 'clab-slider');
-  assert.ok(rows.length >= SECTION6.length && rows.every((r) => r.children.some((c) => c.type === 'range') && r.children.some((c) => c.classList.contains('clab-num'))), 'a number field beside every slider');
+  assert.ok(rows.length >= 17 && rows.every((r) => r.children.some((c) => c.type === 'range') && r.children.some((c) => c.classList.contains('clab-num'))), 'a number field beside every slider');
   const key = 'tune.recipe.erodeLow';
   const d = cloudDialSet().groups.find((x) => x.title === 'His recipe')!.dials.find((x: Dial) => x.key === key) as NumberDial;
   const fieldOf = () => L.fields.get(key) as FakeEl;
@@ -682,21 +697,15 @@ const ok = (what: string) => {
   const lab = new CloudLab({ camera: () => new THREE.PerspectiveCamera(), playerAt: () => [0, 0, 0], cloudDials: () => set, heightAt: () => 0, swgToWorld: (x, z) => [x, z], planetId: () => 'tatooine', inWorld: () => true });
   const L = lab as unknown as Record<string, Any>;
   L.open = true;
-  const start = (d: Dial) => {
-    const m = /^tune\.recipe\.(\w+)$/.exec(d.key);
-    return m ? RECIPE_START[m[1] as keyof typeof RECIPE_START] : set.shipped.get(d.key);
-  };
-  const labDials = set.groups.filter((x) => LAB_DIAL_GROUPS.includes(x.title)).flatMap((x) => x.dials);
-  // (Step 2's part A: the clouds' one scale is a tab of its own, "Cloud scale".)
-  // (Step 6b: the clouds giving way under load, a group of the one list's, before the march.)
-  // (Row 24a's close: the clouds' shadows, a group of the one list's after the march, beside the light bake's switch, its last dials.)
-  assert.deepEqual([...LAB_DIAL_GROUPS], ['The type curves', 'Type sheets', 'The scale', 'The situations', 'Storms', 'The hero storm', 'The light by depth', 'His recipe', 'The look', 'The clouds give way', 'A stuck frame', 'The march', 'Cloud shadows'], "the lab's tabs, in order: the type curves, each type's sheets (a tab of the one list since the lab-and-menu build), the scale, the situations' strengths, the storms (step 3), the hero storm, the light by depth (the profile's density out), his recipe, the look, the clouds giving way (step 6b), the guard against a stuck frame, the march, the clouds' shadows (row 24a's close)");
+  const start = (d: Dial) => dialStart(set, d);
+  const labDials = labGroupsOf(set).flatMap((x) => x.dials);
+  assert.deepEqual(labGroupsOf(set).map((x) => x.title), ['Type sheets', 'The scale', 'The situations', 'Storms', 'The hero storm', 'The light by depth', 'His recipe', 'The look', 'The clouds give way', 'A stuck frame', 'The march', 'Cloud shadows'], "the groups of the one list the lab shows, in the list's order (which tab each slider stands on is its own mark)");
   const mapWas = CLOUD_MAP_TUNE.towerStorm;
   const traceShipped = set.shipped.get('tune.march.trace') as number;
   try {
-    // Two dials of each tab moved through their own setters (the first and the last: the dilation, every type's last curve, ...),
+    // Two dials of each group moved through their own setters (the first and the last: the dilation, ...),
     // and one the lab does not show (the map's tune, the menu's).
-    for (const grp of set.groups.filter((x) => LAB_DIAL_GROUPS.includes(x.title))) {
+    for (const grp of labGroupsOf(set)) {
       for (const d of [grp.dials[0], grp.dials[grp.dials.length - 1]]) {
         if (d.kind !== 'number' || d.key === 'tune.march.trace') continue;
         const v = d.min + 0.37 * (d.max - d.min);
@@ -710,7 +719,7 @@ const ok = (what: string) => {
     L.state.quality = 'best';
     tuneMarch({ trace: 1 });
     tuneDyn({ on: 0 });
-    L.bestBack = { march: { trace: 0.5 }, give: { on: 0 } };
+    L.bestBack = new Map([['tune.march.trace', { v: 0.5, on: true }], ['tune.give.on', { v: 'off', on: true }]]);
     L.state = { ...L.state, light: 'back', lowDeg: 12, rot: 33, zoom: 1.7, fov: 47, camera: 'above', cover: 0.22, type: 'towering' };
     const stateWas = JSON.stringify(L.state);
     // A value typed and not set.
@@ -729,7 +738,7 @@ const ok = (what: string) => {
       assert.equal(d.get(), start(d), `${d.key} back to its start`);
     }
     assert.ok(CLOUD_TUNE.trace === 1 && DYN_TUNE.on === 0, "best possible's own dials still stand while it does (the quality untouched)");
-    assert.ok(L.bestBack.march.trace === traceShipped && L.bestBack.give.on === 1, 'and leaving it gives back their starts, the switch on');
+    assert.deepEqual([L.bestBack.get('tune.march.trace'), L.bestBack.get('tune.give.on')], [{ v: traceShipped, on: false }, { v: 'on', on: false }], 'and leaving it gives back their starts, the switch on');
     assert.notEqual(CLOUD_MAP_TUNE.towerStorm, mapWas, "the map's tune is the debug menu's, untouched");
     assert.equal(JSON.stringify(L.state), stateWas, 'the cloud, its cover, the camera, the sun and the quality as they stood');
     assert.equal(L.drafts.size, 0, 'what was typed and not set is dropped');
@@ -741,8 +750,8 @@ const ok = (what: string) => {
     await settled(L);
     assert.ok(/every dial stood at its start/.test(L.statusLine.textContent), `pressed again: ${L.statusLine.textContent}`);
   } finally {
-    tuneMarch({ trace: traceShipped });
-    tuneDyn({ on: 1 });
+    CLOUD_STARTS.free('trace');
+    GIVE_STARTS.free('on');
     CLOUD_MAP_TUNE.towerStorm = mapWas;
     for (const d of labDials) {
       const s = start(d);
@@ -787,7 +796,7 @@ const ok = (what: string) => {
   L.before = { god: false, lowDeg: 3, cloudsOn: true, at: [10, 20, 30], planet: 'naboo', eyeHeld: false };
   const box = PAGE.body.appendChild(new FakeEl('div'));
   L.dialsBox = box;
-  L.dialGroup = 'His recipe';
+  L.dialGroup = 'artistic/shape';
   L.renderDials();
   const key = 'tune.recipe.erodeHigh';
   const d = set.groups.find((x) => x.title === 'His recipe')!.dials.find((x: Dial) => x.key === key) as NumberDial;
@@ -835,7 +844,6 @@ const ok = (what: string) => {
     L.onKey(typedZ);
     assert.equal(stopped, 0, "Ctrl+Z in a number field being typed in is the field's own");
     // A sheet's situation: its ↺ is the clear, and the history steps through the change it keeps.
-    L.dialGroup = 'Type sheets';
     L.sheetPick = 'cumulus';
     L.situationPick = 'evening';
     L.renderDials();
@@ -882,7 +890,7 @@ const ok = (what: string) => {
     L.state.thickness = 1500;
     L.state.mix = '';
     L.state.quality = 'best';
-    L.bestBack = { march: { trace: 0.5 }, give: { on: 1 } };
+    L.bestBack = new Map([['tune.march.trace', { v: 0.5, on: true }], ['tune.give.on', { v: 'on', on: false }]]);
     tuneMarch({ trace: 1 });
     tuneDyn({ on: 0 });
     RECIPE_TUNE.erodeLow = 0.44;
@@ -892,13 +900,13 @@ const ok = (what: string) => {
     assert.ok(kept && kept.keep.layers[0].name === 'lab' && kept.keep.layers[0].cover[0] === 0.15 && kept.keep.layers[0].types[0] === 'cumulus', `Keep lays the lab's layer for play: ${JSON.stringify(kept?.keep?.layers?.[0])}`);
     assert.ok(kept.keep.tune.recipe?.erodeLow === 0.44 && !kept.keep.tune.march?.trace && !kept.keep.tune.give, "its dials kept, best possible's own left out (never a sky kept with the give-way off)");
     assert.ok(!('level' in kept.keep) && !('weather' in kept.keep) && !('hour' in kept.keep) && !('camera' in kept.keep), 'never the held clock, the hour, the camera');
-    assert.ok(asked.some((o) => JSON.stringify(o) === '{"tune":{"march":{"trace":0.5},"give":{"on":1}}}'), "best possible's march dials and the give-way's switch given back to the game's");
+    assert.ok(CLOUD_TUNE.trace === 0.5 && DYN_TUNE.on === 1 && !GIVE_STARTS.holds('on'), "best possible's march dials and the give-way's switch given back to the game's");
     assert.ok(pinned.length === 1 && /^\{ keep: /.test(String(pinned[0])) && said.includes('kept for play') && said.includes('the kept sky pinned'), `pinned through the menu's store: ${said}`);
     assert.ok(debugCalls.includes('teleport(10, 30)'), 'and back where he stood');
     ok('lab undo, reset, place picker, keep');
   } finally {
-    tuneMarch({ trace: set.shipped.get('tune.march.trace') as number });
-    tuneDyn({ on: 1 });
+    CLOUD_STARTS.free('trace');
+    GIVE_STARTS.free('on');
     Object.assign(RECIPE_TUNE, RECIPE_START);
     const { clearSheets: clear } = await import('../../../src/sky/clouds/cloudSheets.ts');
     clear();
@@ -929,7 +937,7 @@ const ok = (what: string) => {
   L.before = { god: false, lowDeg: 3, cloudsOn: true, at: [10, 20, 30], planet: 'naboo', eyeHeld: false };
   const box = PAGE.body.appendChild(new FakeEl('div'));
   L.dialsBox = box;
-  L.dialGroup = 'Storms';
+  L.dialGroup = 'artistic/storms';
   L.renderDials();
   try {
     // The words after each part's number (the minutes at the lifetime now), read off the drawn rows.
@@ -950,7 +958,7 @@ const ok = (what: string) => {
     grow.onchange!();
     const lingerNow = unitOf('tune.storms.linger');
     assert.equal(lingerNow, `${Math.round((20 * STORM_TUNE.linger) / (STORM_TUNE.grow + STORM_TUNE.rainOut + STORM_TUNE.linger))} min at 20`, `moving one part moves the others' minutes (${lingerNow})`);
-    // A storm stood by hand: the same buttons on the Storms tab and the hero storm's. Shape picks whose it is, Stand it where; nothing is stood by a pick alone.
+    // A storm stood by hand, its buttons on the Storms tab over the hero storm's sliders. Shape picks whose it is, Stand it where; nothing is stood by a pick alone.
     const press = (label: string): void => {
       const b = box.all().find((e) => e.tagName === 'BUTTON' && e.textContent === label);
       assert.ok(b, `a button "${label}" on ${L.dialGroup}`);
@@ -961,15 +969,15 @@ const ok = (what: string) => {
     // (The stage of the Storm type here, which holds a storm layer of its own; a sky with none, after.)
     const typeWas = L.state.type as string;
     L.state.type = 'cumulonimbus';
-    for (const tab of ['Storms', 'The hero storm']) {
+    {
       STORM_STAND.fill(0);
       L.stormShape = 0;
-      L.dialGroup = tab;
+      L.dialGroup = 'artistic/storms';
       L.renderDials();
-      assert.deepEqual([rowOf('Our own'), rowOf('Large'), rowOf('ahead'), rowOf('Overhead'), rowOf('Let it go')], [['Our own'], ['Large storm'], ['20 km ahead', '40 km ahead', '80 km ahead'], ['Overhead'], ['Let it go']], `${tab}: Shape, Stand it and Let it go`);
+      assert.deepEqual([rowOf('Our own'), rowOf('Large'), rowOf('ahead'), rowOf('Overhead'), rowOf('Let it go')], [['Our own'], ['Large storm'], ['20 km ahead', '40 km ahead', '80 km ahead'], ['Overhead'], ['Let it go']], 'the Storms tab: Shape, Stand it and Let it go');
       assert.equal(L.stormLine.textContent, 'No storm stands by hand.');
       const words = box.all().map((e) => e.textContent);
-      if (tab === 'The hero storm') assert.ok(words.indexOf('Shape') < words.indexOf('Whose tower') && words.indexOf('Whose tower') > 0, "the hero storm's sliders show nothing until one stands, so its buttons come first");
+      assert.ok(words.indexOf('Shape') < words.indexOf('Whose tower') && words.indexOf('Whose tower') > 0, "the hero storm's sliders show nothing until one stands, so its buttons come first");
       asked.length = 0;
       press('Large storm');
       assert.ok(asked.length === 0 && lit().includes('Large storm'), 'a shape picked with none standing stands none');
@@ -1158,9 +1166,9 @@ const ok = (what: string) => {
     const v = L2.viewNow() as Record<string, Any>;
     assert.deepEqual([v.stack[0].types, v.stack[0].shares, v.stack[0].mixScale, v.stack[0].base], [[...p.layer.types], p.layer.shares ? [...p.layer.shares] : undefined, p.layer.mixScale, p.layer.base], `${p.id}: the view written carries the layer laid`);
     assert.ok(String(v.id).startsWith(`lab-${mixed ? p.id : p.layer.types[0]}-`), `${p.id}: the view named for it (${v.id})`);
-    // The curves tab: a low type's are the cut's (it draws them), each type of a mix.
-    const curveKeys = (L2.dialGroups()[0].group.dials as Dial[]).map((d) => d.key);
-    assert.deepEqual(curveKeys, p.layer.types.flatMap((t) => [`tune.recipe.${t}From`, `tune.recipe.${t}To`]), `${p.id}: the curves tab shows the cut's curves of the types laid`);
+    // Each type of a mix has a page of its own under Shape, its curve on it, and the first tab shows a page at a time.
+    const shape = (L2.dialTabs() as { id: string; part: ShelfPart }[]).find((t) => t.id === 'artistic/shape')!.part.sections.flatMap((x) => x.dials);
+    for (const t of p.layer.types) for (const k of ['from', 'to']) assert.ok(shape.some((d) => d.key === `tune.sheets.${t}.base.${k}` && d.page?.[0] === t && d.page[1] === 'base'), `${p.id}: ${t}'s curve is on its own page under Shape (${k})`);
     assert.equal(L2.layerOver().base, p.layer.base);
     L2.state.base = -1;
     L2.state.thickness = -1;
@@ -1168,14 +1176,11 @@ const ok = (what: string) => {
     L2.state.mix = '';
     assert.equal(L2.layerOver(), undefined, 'a type laid alone again at its own layer');
     // A high type alone is a flat sheet of ice with no height curve; an alto type reads stratocumulus's page and has none of its own.
-    const curvesOf = (type: string): string[] => {
-      L2.state.type = type;
-      return (L2.dialGroups()[0].group.dials as Dial[]).map((d) => d.key);
-    };
-    for (const t of ['cirrus', 'cirrocumulus', 'cirrostratus', 'altocumulus', 'altostratus']) assert.deepEqual(curvesOf(t), [], `${t} has no curves page of its own`);
+    const every = cloudDialSet().groups.flatMap((g) => g.dials.map((d) => d.key));
+    for (const t of ['cirrus', 'cirrocumulus', 'cirrostratus', 'altocumulus', 'altostratus']) assert.ok(!every.some((k) => k === `tune.sheets.${t}.base.from` || k.startsWith(`tune.recipe.${t}`)), `${t} has no curve of its own`);
   }
   Object.assign(RECIPE_TUNE, RECIPE_START);
-  assert.ok(lab.includes('this.sheetPick = SHEET_TYPES[PAGE_OF_TYPE[cloudTypeIndex(this.state.type)]] ?? this.sheetPick;'), "the lab opens the Type sheets tab on the page of the laid type's sliders (a cirrostratus layer on Cirrus)");
+  assert.ok(lab.includes('this.sheetPick = SHEET_TYPES[PAGE_OF_TYPE[cloudTypeIndex(this.state.type)]] ?? this.sheetPick;'), "the lab opens the types' own pages on the page of the laid type's sliders (a cirrostratus layer on Cirrus)");
 
   // The high clouds' looks: each of the seven pictures by itself, and the mixture the game draws. Pressed as his mouse presses it, each lays
   // cirrus at its cover, moves the sliders of which picture stands where (and no other), lights its own button, and is one step back.
@@ -1202,7 +1207,7 @@ const ok = (what: string) => {
       const laid = calls.find((c) => (c as Any)?.layers) as Any;
       const cover = p.cover >= 0 ? p.cover : labTypeOf('cirrus').cover;
       assert.ok(laid?.layers?.length === 1 && laid.layers[0].types.join() === 'cirrus' && laid.layers[0].cover.every((c: number) => c === cover), `${p.id}: cirrus laid alone at its cover (${cover})`);
-      assert.equal(L3.sheetPick, 'cirrus', `${p.id}: the Type sheets tab stands on Cirrus`);
+      assert.equal(L3.dialGroup, 'artistic/high', `${p.id}: the High clouds tab stands open`);
       const now = lookNow();
       assert.ok(now.thickness === 1.6 && Object.entries(SHEET_LOOK).every(([k, v]) => k === 'thickness' || (LAB_ICE_KEYS as readonly string[]).includes(k) || now[k] === v), `${p.id}: no slider moves but the looks' own (his thickness stays)`);
       // What the game's own rule draws at that look and cover: the one picture and nothing else; the mixture, more than one.

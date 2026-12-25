@@ -847,7 +847,8 @@ export const AIR_TUNE = {
    * The weather's rain, snow and sandstorms and the client's smoke and dust, lit by the scene's light (`src/world/seeThrough.ts`),
    * so a night's rain is dim rather than white.
    *   - `floor` 0: the share of the noon look a particle keeps however dark the light, as the eye shows it: 0 is the light
-   *     alone, more keeps rain a little visible at night for play. The owner's to move by eye.
+   *     alone, more keeps rain easier to see at night for play. The darkest night's own light leaves about 0.11 (Naboo's and
+   *     Tatooine's), so a floor under that changes nothing; its slider goes to 0.5. The owner's to move by eye.
    */
   seeThrough: {
     floor: 0,

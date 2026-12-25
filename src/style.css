@@ -781,6 +781,16 @@ b { color: var(--accent); font-weight: 600; }
 .knob-control .switch span::before { content: ''; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: var(--muted); transition: transform 0.15s, background 0.15s; }
 .knob-control .switch input:checked + span { background: color-mix(in srgb, var(--pool) 50%, transparent); border-color: var(--accent); }
 .knob-control .switch input:checked + span::before { transform: translateX(20px); background: var(--accent); }
+/* Beside a row that follows the Quality slider (ownRows.ts): its numbers a press away, and the press back to the quality's. */
+.knob-control .knob-quick, .knob-control .knob-own { flex: none; padding: 3px 8px; font-size: 11px; background: color-mix(in srgb, var(--pool) 20%, transparent); color: var(--text); border: 1px solid var(--panel-border); border-radius: 4px; cursor: pointer; }
+.knob-control .knob-quick:hover, .knob-control .knob-own:hover:not(:disabled) { border-color: var(--accent); }
+.knob-control .knob-quick.on { border-color: var(--accent); color: var(--accent); }
+.knob-control .knob-own { width: 124px; margin-left: auto; }
+/* In a narrow window what stands beside the slider goes under it, never past the page's edge. */
+.knob-control.own { flex-wrap: wrap; row-gap: 6px; }
+.knob-quicks { flex: none; display: flex; gap: 10px; }
+.knob-control.own input[type=range] { flex: 1 1 130px; }
+.knob-control .knob-own:disabled { background: transparent; border-color: transparent; color: var(--muted); cursor: default; }
 /* A knob whose switch is off: still usable, so a strength can be set before its toggle. */
 .knob.disabled { opacity: 0.45; }
 /* The Graphics page's sub-tabs, its find box and its folding sections (graphicsPage.ts): what is not shown carries

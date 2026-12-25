@@ -82,7 +82,7 @@ const src = (p: string): string => readFileSync(new URL(p, root), 'utf8');
   ok(Math.abs(depthLightOf(LIGHT_NUM, L, 0.4, 6, 1) - 1.4) < 1e-4 && depthLightOf(LIGHT_NUM, L, 0.4, 0, 1) === 1, 'with the light ahead, the deep heart glows by the glow while the thin edge keeps its own (the phase\'s silver lining)');
   ok(skyLightOf(LIGHT_NUM, 0, 1, 0.08) === 1 && skyLightOf(LIGHT_NUM, 5, 0, 0.08) === 1, 'no cloud above, or the dial at nought, leaves the sky\'s light whole (wave 2\'s)');
   ok(Math.abs(skyLightOf(LIGHT_NUM, 200, 1, 0.08) - 0.08) < 1e-9 && skyLightOf(LIGHT_NUM, 1, 1, 0.08) < 0.45, 'under a storm\'s column the sky\'s light falls to its least: a dark base');
-  ok(CLOUD_LOOK.skyAbove > 0 && CLOUD_LOOK.rim > 0 && CLOUD_LOOK.glow > 0 && CLOUD_LOOK.skyBorrow > 0, 'the round\'s light starts on (every strength a dial of his)');
+  ok(CLOUD_LOOK.skyAbove > 0 && CLOUD_LOOK.rim > 0 && CLOUD_LOOK.innerGlow > 0 && CLOUD_LOOK.skyBorrow > 0, 'the round\'s light starts on (every strength a dial of his)');
 }
 // ---------------------------------------------------------------------------------------------- 3. dusk from below
 {
@@ -225,7 +225,7 @@ function stackOf(layers: CloudLayer[]): { stack: Float32Array; n: number } {
   // `sky` is `sky0` itself.)
   ok(/const sky0 = skyLightOf\(LIGHT_NODE, openO !== null \? d\.z\.add\(BK\.bk3\.z\.mul\(openO\)\) : d\.z, L8\.x, L8\.z\);/.test(m) && /const sky = openO === null \? sky0 : select\(/.test(m) && /ambUp\.add\(ambSun\.mul\(exp\(tau\.mul\(L8\.w\)\.negate\(\)\)\)\)\.mul\(sky\)/.test(m), "the ambient is the sky's light through the cloud above, its sunward third taken by the light march's depth");
   // (The cut's light steps add each of the first steps' depth as they walk them, `inDepth`.)
-  ok(/const dl = depthLightOf\(LIGHT_NODE, look, L7\.z\.mul\(PL4\.w\), tauN, cL\);/.test(m) && /inDepth\(k, run, \(\) => tauN\.addAssign\(e\)\);/.test(m) && !/atDepthLast/.test(m.replace(/\/\/[^\n]*/g, '')) &&/if \(run === null\) \{\s*if \(k < DEPTH_STEPS\) then\(\);\s*\} else if \(run\.under >= run\.n\) then\(\);\s*else if \(run\.under > 0\) If\(run\.i\.lessThan\(int\(run\.under\)\), then\);/.test(m), "the rims and the glow read the light march's first steps' depth");
+  ok(/const dl = depthLightOf\(LIGHT_NODE, look, L7\.z, tauN, cL\);/.test(m) && /inDepth\(k, run, \(\) => tauN\.addAssign\(e\)\);/.test(m) && !/atDepthLast/.test(m.replace(/\/\/[^\n]*/g, '')) &&/if \(run === null\) \{\s*if \(k < DEPTH_STEPS\) then\(\);\s*\} else if \(run\.under >= run\.n\) then\(\);\s*else if \(run\.under > 0\) If\(run\.i\.lessThan\(int\(run\.under\)\), then\);/.test(m), "the rims and the glow read the light march's first steps' depth");
   // (The phases are worked once a ray and carried.)
   ok(/const phS = phaseRay\(n\.sunDir, 'S'\);/.test(m) && /octavesWith\(LIGHT_NODE, falls, ph\)/.test(m), 'the phases once a ray and the octaves once a sample, for every body');
   ok(/const ld = this\.lightWay\(\);/.test(m), "the light march's way is the clouds' own (the sun while it lights them)");

@@ -23,7 +23,7 @@ import { CB_TYPE, STORM_LAYERS, STORM_TUNE, TOWERING_TYPE } from './cloudStorm.t
 import { CLOUD_TYPE_TUNE } from './cloudLayers.ts';
 // Each type's sheet by situation (the per-layer and per-type lanes, the curves, the anvil).
 import { LAYER_FLOATS, SHEETS, SHEET_KEY_COUNT, SHEET_LAYER, SHEET_OF_TYPE, SHEET_STORM, SHEET_STRENGTH, SHEET_TUNE, SHEET_VALUE, SIT_DYING, SIT_GROWING, SIT_RAINING, SITUATION_COUNT, SK } from './cloudSheets.ts';
-import { RECIPE_CUT_N, RECIPE_FRAME_FLOATS, RECIPE_LAYER_FLOATS, RECIPE_SIZES, RECIPE_SPEC, RECIPE_TUNE, RECIPE_TYPE_VALUE, curlTexelOf, detailTexelOf, gradientOf, recipeCurvesInto, recipeCutRowInto, recipeFrameInto, shapeTexelOf, worleyF1Of, type NoiseKit, type NoiseOps } from './cloudRecipe.ts';
+import { RECIPE_CUT_N, RECIPE_FRAME_FLOATS, RECIPE_LAYER_FLOATS, RECIPE_SIZES, RECIPE_SPEC, RECIPE_TUNE, RECIPE_TYPE_VALUE, TYPE_VALUE_BY_INDEX, curlTexelOf, detailTexelOf, gradientOf, recipeCutRowInto, recipeFrameInto, shapeTexelOf, worleyF1Of, type NoiseKit, type NoiseOps } from './cloudRecipe.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -383,7 +383,7 @@ export interface RecipeUniforms {
    *               the billows' tile): what `rt` holds for every layer, now each layer's own (equal to it at the base sheets);
    *   lw[layer] = (flatBase at the scale, denseFrom at the scale, wetThickens, wetFirms): the layer's, by its mix now;
    *   lx[layer] = (the lean's x and z, metres downwind a metre up; the stretch's axis times the root of its share, x and z);
-   *   tp[type]  = the type's own Carving, Wispy edges and Thickness now less the shared ones (`re`'s), and Raining's floor;
+   *   tp[type]  = the type's own Carving, Wispy edges and Solidity now less the shared ones (`re`'s), and Raining's floor;
    *   tr[type]  = Raining's change of those three, and one over Raining's span (nought where the strengths are the lab's preview).
    * At the base sheets every difference is nought and every per-layer number the shared one's, so the card reads today's numbers.
    */
@@ -397,7 +397,7 @@ export interface RecipeUniforms {
    * its type's row, curve and sheet stand packed with towering's (the stand-in, with Storms on):
    *   cb[0] = its curve and value (from, to, his type value, 1);
    *   cb[1] = (how cellular, its density, "Storm core fill", 0);
-   *   cb[2] = its own Carving, Wispy edges and Thickness less the shared ones (`tp`'s form), cb[3] Raining's change of them (`tr`'s).
+   *   cb[2] = its own Carving, Wispy edges and Solidity less the shared ones (`tp`'s form), cb[3] Raining's change of them (`tr`'s).
    * Part 4 (the storm's life), appended after them:
    *   cb[4] = Growing's change of those three in cumulonimbus's sheet, cb[5] Dying's (nought where the strengths are the lab's preview, as
    *           Raining's: the preview lays them on the sheet itself), each by the storm's own strengths times k from the slice's life page.
@@ -473,10 +473,9 @@ export const RECIPE_U: RecipeUniforms = newRecipeUniforms();
 
 /** The frame's numbers as `recipeFrameInto` writes them, before they are copied into the vectors. */
 const FRAME = new Float64Array(RECIPE_FRAME_FLOATS);
-/** The cut's row at the dilation it was last written at (NaN: not yet), and the types' curves. */
+/** The cut's row at the dilation it was last written at (NaN: not yet). */
 const CUT_ROW = new Float64Array(RECIPE_CUT_N);
 const CUT_AT = new Float64Array([Number.NaN]);
-const CURVES = new Float64Array(CLOUD_TYPE_COUNT * 3);
 
 /**
  * The cut's numbers for this frame (the march's `prepare`): the offsets from the camera and the feed (`recipeFrameInto`, in
@@ -536,7 +535,7 @@ export function writeRecipeFrame(cam: { readonly x: number; readonly y: number; 
   rk.z = T.wetThickens;
   rk.w = T.wetFirms;
   // Step 2's part B: each layer's own numbers (`cloudSheets.ts`' `SHEET_LAYER`, blended by `recipeFrameInto`'s step above): its tiles,
-  // its flat base, dense from and wetness dials, its lean and stretch; each type's own place dials less the shared, and Raining's.
+  // its soft base, thin below and wetness dials, its lean and stretch; each type's own place dials less the shared, and Raining's.
   const L = SHEET_LAYER;
   for (let i = 0; i < CLOUD_LAYER_MAX; i++) {
     const lo = i * LAYER_FLOATS;
@@ -558,7 +557,7 @@ export function writeRecipeFrame(cam: { readonly x: number; readonly y: number; 
     x.w = L[lo + 15] * rf;
     // The quiet re-timing: the layer's lanes flag (`rl.w`), so the card reads the layer's three vectors and leans and stretches its
     // shape's read only where they differ from what it reads in their place: 0.5 where they are the shared numbers to the bit (every
-    // layer at the base sheets: nothing read, as the build before the sheets), 1 where the layer's tiles, flat base, dense from or
+    // layer at the base sheets: nothing read, as the build before the sheets), 1 where the layer's tiles, soft base, thin below or
     // wetness dials are its own, 2 where it also leans or stretches. (By plain branches into the kept slot: the lesson on a choice.)
     const c = U.rl[i];
     c.w = 0.5;
@@ -633,7 +632,7 @@ export function writeRecipeFrame(cam: { readonly x: number; readonly y: number; 
     cr.z = tr.z;
     cr.w = tr.w;
   }
-  // The flag the card's place reads before it blends the place's own Carving, Wispy edges and Thickness (`rl.z`): 1 where one of
+  // The flag the card's place reads before it blends the place's own Carving, Wispy edges and Solidity (`rl.z`): 1 where one of
   // the layer's types holds a sheet of its own (its own less the shared, or Raining's change, anything but nought), else 0.5, the
   // lane's value before, so the base sheets write today's numbers and the card blends nothing.
   const sk = CLOUD_FEED.stack;
@@ -663,14 +662,13 @@ export function writeRecipeFrame(cam: { readonly x: number; readonly y: number; 
   rm.y = M.edgeMin;
   rm.z = M.edgeSpan;
   rm.w = T.baseFromMap;
-  recipeCurvesInto(CURVES);
   for (let t = 0; t < CLOUD_TYPE_COUNT; t++) {
     const v = U.rc[t];
-    // Step 2's part B: each type's curve its sheet's now (its own base and the situations' changes; the shared curve at its base).
+    // Step 2's part B: each type's curve its sheet's now (its own base and the situations' changes), and its value.
     const s = SHEET_OF_TYPE[t] * SHEET_KEY_COUNT;
     v.x = SHEET_VALUE[s + SK.from];
     v.y = SHEET_VALUE[s + SK.to];
-    v.z = CURVES[t * 3 + 2];
+    v.z = TYPE_VALUE_BY_INDEX[t];
     // Step 3's part 1: the last lane marks the storm type (1 cumulonimbus, nought every other; the lane stood unwritten and unread),
     // so the place's blend of these vectors by the map's weights hands the cut the place's cumulonimbus weight in its w, read by
     // nothing but the storm's column (`recipePlaceWiredOf`). (By a plain branch: a choice between a whole nought and one.)

@@ -16,9 +16,10 @@
 //
 // Run: node tools/swg/tests/cloudSize.test.ts [the parts' numbers, all of them without: 37 runs the third and the seventh]
 import assert from 'node:assert/strict';
-import { CLOUD_TUNE, quarterOf, setCloudTier, traceSizeAt, traceSizeOf, tuneMarch } from '../../../src/sky/clouds/cloudTune.ts';
+import { CLOUD_STARTS, CLOUD_TUNE, quarterOf, traceSizeAt, traceSizeOf, tuneMarch } from '../../../src/sky/clouds/cloudTune.ts';
+import { standAtQuality } from '../../../src/ui/qualityStarts.ts';
 import { CLOUD_REUSE_STATS, CLOUD_RU } from '../../../src/sky/clouds/cloudResolve.ts';
-import { DYN_CLOCK, DYN_END, DYN_IN, DYN_STATE, DYN_TUNE, dynReset } from '../../../src/sky/clouds/cloudDyn.ts';
+import { DYN_CLOCK, DYN_END, DYN_IN, DYN_STATE, DYN_TUNE, dynReset, tuneDyn } from '../../../src/sky/clouds/cloudDyn.ts';
 import * as MARCH from '../../../src/sky/clouds/cloudMarch.ts';
 import { atBase, stoodAt, withFault } from './atBase.ts';
 import { Rig } from './cloudSizeRig.ts';
@@ -37,8 +38,15 @@ const MARCH_FILE = 'src/sky/clouds/cloudMarch.ts';
 const TIERS = ['high', 'medium', 'low'] as const;
 /** The build before the ladder drew sizes. */
 const BASE = '0bde8a8';
+/**
+ * What that march asks of today's files and today's no longer have: the most of a period one frame's real interval counted, and the
+ * quality's name for its report.
+ */
+const BASE_GONE = { BAKE_REAL_CAP: 1 / 8, CLOUD_TIER: 0 };
 /** The ladder's rungs, each drawing a size of its own. */
 const SIZES = Array.from({ length: DYN_END + 1 }, (_, l) => l);
+/** (The loads below are written against an aim of 60 frames a second, set as a slider sets it.) */
+tuneDyn({ fps: 60 });
 const START = { ...DYN_TUNE };
 const TUNE0 = { ...CLOUD_TUNE };
 /** The resolve's text with one fault planted in it. */
@@ -141,7 +149,7 @@ if (part(1)) {
     let rungs = 0;
     const seen = new Set<string>();
     for (const tier of TIERS) {
-      setCloudTier(tier);
+      standAtQuality(tier);
       for (const [w, h] of shows) {
         rig.resize(w, h);
         rig.rung(0);
@@ -175,7 +183,7 @@ if (part(1)) {
         }
       }
     }
-    setCloudTier('high');
+    standAtQuality('high');
     rig.dispose();
     return { bad, made, rungs, seen };
   };
@@ -188,7 +196,7 @@ if (part(1)) {
 
 // ------------------------------------------------------------------------------------------------ 2. the ladder's top
 if (part(2)) {
-  const base = await atBase<Any>(MARCH_FILE, BASE, ['src/sky/clouds/cloudDyn.ts']);
+  const base = await atBase<Any>(MARCH_FILE, BASE, ['src/sky/clouds/cloudDyn.ts'], BASE_GONE);
   const baseResolve = stoodAt('src/sky/clouds/cloudResolve.ts', BASE);
   if (base && baseResolve) {
     /** Twelve frames, a turn and a move in each, a cut in the eighth: what was drawn, what was handed over, and the pictures. */
@@ -243,7 +251,7 @@ if (part(3)) {
   let made = 0;
   const sizes: string[] = [];
   for (const tier of TIERS) {
-    setCloudTier(tier);
+    standAtQuality(tier);
     leanOff();
     for (const a of SIZES)
       for (const b of SIZES) {
@@ -258,7 +266,7 @@ if (part(3)) {
         if (a === 0) sizes.push(rig.size.join(' by '));
       }
   }
-  setCloudTier('high');
+  standAtQuality('high');
   leanOff();
   ok(n === 36 && worst.shift < 0.02, `a still picture carried once through each of ${n} changes of size (each way among a tier's four: its own and ${sizes.join(', ')}) shifts by ${worst.shift.toFixed(4)} of a texel at the most (${at})`);
   // (Round the post: a cockpit's frame, whose light is nought with the whole sky behind it: a cloud laid on it, or its emptiness left in the
@@ -429,7 +437,7 @@ if (part(6)) {
     const marks: number[] = [];
     const after: number[] = [];
     let post = 0;
-    const moves: (() => void)[] = [() => rig.resize(53, 31), () => setCloudTier('medium'), () => tuneMarch({ trace: 0.6 }), () => setCloudTier('high')];
+    const moves: (() => void)[] = [() => rig.resize(53, 31), () => standAtQuality('medium'), () => tuneMarch({ trace: 0.6 }), () => (CLOUD_STARTS.free('trace'), standAtQuality('high'))];
     for (const move of moves) {
       rig.stand(0);
       move();
@@ -450,7 +458,7 @@ if (part(6)) {
   const late = await remade(await withFault<Any>(MARCH_FILE, 'R.ru.z = 1;\n        this.fresh = true;', 'this.fresh = true;'));
   ok(mine.marks.join() === '1,1,1,1' && mine.after.join() === '0,0,0,0' && mine.post < 0.3, `a window made another size, a tier, the dial and a tier back: the history is begun again on the very frame its targets are made, and only then (a post 1.5 m away off by ${f3(mine.post)} at the most, the new rays' own)`);
   ok(late.marks.join() === '0,0,0,0' && late.post > 0.9, `(planted: the mark left to the next frame's asking, which never comes, this frame's resolve having taken it for done: the emptied history is taken by that post, off by ${f3(late.post)}, black where it lets all through)`);
-  const base = await atBase<Any>(MARCH_FILE, BASE, ['src/sky/clouds/cloudDyn.ts']);
+  const base = await atBase<Any>(MARCH_FILE, BASE, ['src/sky/clouds/cloudDyn.ts'], BASE_GONE);
   const baseResolve = stoodAt('src/sky/clouds/cloudResolve.ts', BASE);
   if (base && baseResolve) {
     const his = await remade(base, baseResolve);
@@ -465,7 +473,7 @@ if (part(7)) {
     let bad = '';
     const sizes: string[] = [];
     for (const tier of tiers) {
-      setCloudTier(tier);
+      standAtQuality(tier);
       for (const l of [1, 2, 3]) {
         rig.stand(l);
         rig.marched.length = 0;
@@ -478,7 +486,7 @@ if (part(7)) {
         sizes.push(`${w} by ${h}`);
       }
     }
-    setCloudTier('high');
+    standAtQuality('high');
     rig.dispose();
     return { bad, sizes };
   };

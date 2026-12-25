@@ -135,10 +135,11 @@ export const CLOUD_LOOK = {
   rimLow: 0,
   /**
    * The inner glow with the sun ahead: the deep heart's light raised by this share as the depth toward the light fills in
-   * (Guerrilla's 2023 talk's "inner glow", its relaxed curve): 0.4, a glow that shows inside a cloud before the sun without washing out its dark
-   * heart. 0 none. (The density's own glow by depth beside it takes this at `PROFILE_LOOK.todayGlow` of itself.)
+   * (Guerrilla's 2023 talk's "inner glow", its relaxed curve): 0.2, a glow that shows inside a cloud before the sun without washing out its
+   * dark heart, taken at half of what it would be alone, for the glow by depth (`PROFILE_LOOK.glow`) brightens the same hearts beside it.
+   * 0 none. (Both add to the octaves' light, so deep in, where "Deep light" gives more, neither reaches the picture.)
    */
-  glow: 0.4,
+  innerGlow: 0.2,
   /**
    * How strongly the cloud above a sample takes the sky's light away (the 2023 talk's sky light = (1 − profile) ×
    * e^(−density above), the profile being `belly`; the (1 − profile) by depth is the 2022 talk's, which the profile model's
@@ -270,7 +271,8 @@ export const CLOUD_LOOK_RANGE: Readonly<Record<keyof typeof CLOUD_LOOK, readonly
   rim: [0, 0.9],
   rimSharp: [0, 0.98],
   rimLow: [0, 0.9],
-  glow: [0, 4],
+  // (To 8: the most the two old dials' product came to, `OLD_GLOW_MOST`, so every old line still draws what it drew.)
+  innerGlow: [0, 8],
   skyAbove: [0, 4],
   skyFill: [0, 1],
   skyLeast: [0, 1],
@@ -296,12 +298,35 @@ export const CLOUD_LOOK_RANGE: Readonly<Record<keyof typeof CLOUD_LOOK, readonly
  */
 const LOOK_GONE: ReadonlySet<string> = new Set(['forward', 'back', 'forwardShare']);
 
+/**
+ * The two dials the inner glow is made of in an old line (a pin, a kept sky, a pasted console line): `look.glow` and its share
+ * `profile.todayGlow`, whose product `innerGlow` is. An old line that names one is read into the one there is, the other taken as an
+ * old line last left it or at the start it had; the glow set by its own name puts both back so that their product is what was set.
+ */
+const OLD_GLOW = { glow: 0.4, share: 0.5 };
+const OLD_GLOW_MOST = { glow: 4, share: 2 };
+const OLD_GLOW_NAME = { glow: 'look.glow', share: 'profile.todayGlow' };
+
+/** One of the two old numbers into the inner glow: answers what it did, in words. */
+export function oldGlowInto(which: keyof typeof OLD_GLOW, v: unknown): string {
+  const name = OLD_GLOW_NAME[which];
+  if (typeof v !== 'number' || !Number.isFinite(v)) return `${name} wants a number`;
+  const most = OLD_GLOW_MOST[which];
+  OLD_GLOW[which] = v < 0 ? 0 : v > most ? most : v;
+  CLOUD_LOOK.innerGlow = OLD_GLOW.glow * OLD_GLOW.share;
+  return `${name} is read into look.innerGlow, the one inner glow there is: ${Number(CLOUD_LOOK.innerGlow.toFixed(4))}`;
+}
+
 /** Set the look's dials from the console (each held to its range): answers what was held or refused, in words. */
 export function tuneLook(o: Record<string, unknown>): string[] {
   const said: string[] = [];
   for (const [k, v] of Object.entries(o)) {
     if (LOOK_GONE.has(k)) {
       said.push(`${k} is gone with the two lobes (the light scattered once is the droplets' now: droplet, spikeMost): ignored`);
+      continue;
+    }
+    if (k === 'glow') {
+      said.push(oldGlowInto('glow', v));
       continue;
     }
     if (!(k in CLOUD_LOOK)) {
@@ -316,6 +341,10 @@ export function tuneLook(o: Record<string, unknown>): string[] {
     const c = v < lo ? lo : v > hi ? hi : v;
     if (c !== v) said.push(`${k} held to ${c} (its range ${lo} to ${hi})`);
     (CLOUD_LOOK as Record<string, number>)[k] = c;
+    if (k === 'innerGlow') {
+      OLD_GLOW.share = 0.5;
+      OLD_GLOW.glow = c / OLD_GLOW.share;
+    }
   }
   return said;
 }

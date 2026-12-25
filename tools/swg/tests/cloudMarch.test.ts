@@ -197,7 +197,8 @@ const freshFit = (): DropletFit => ({ spikeG: 0.5, draineG: 0.5, draineAlpha: 0.
   const main = src('main.ts');
   ok(main.includes('if (GPU.webgpu) GPU.rt!.clouds.run.setOn(S.skyClouds && SKY_AT_LOAD.ours, false);'), 'the game sets the switch from it at the start, under our sky alone, building nothing (the first arrival warms the clouds behind its screen)');
   ok(main.includes('if (GPU.webgpu) GPU.rt!.clouds.run.setOn(S.skyClouds && SKY_AT_LOAD.ours, this.inWorld);'), 'a move of the row sets the switch, building in play off the frame as the console does');
-  ok(main.includes("if (key === 'skyClouds') return !GPU.webgpu ? { hide: true } : SKY_AT_LOAD.ours ? null :"), "the row is left off the page on WebGL and greyed under SWG's sky");
+  const { CLOUD_ROWS } = await import('../../../src/ui/ownRows.ts');
+  ok(CLOUD_ROWS.has('skyClouds') && main.includes('if (CLOUD_ROWS.has(key)) return !GPU.webgpu ? { hide: true } : SKY_AT_LOAD.ours ? null :'), "the row, and the players' four with it, is left off the page on WebGL and greyed under SWG's sky");
   const run = src('sky/clouds/cloudRun.ts');
   ok(/setOn\(on: boolean, build: boolean\): boolean \{\n\s*setCloudsOn\(on\);\n\s*if \(on && build\) this\.ensureMap\(\);/.test(run), "the run's setOn is the console's switch, the map built only when asked");
   // The September clouds never draw beside them on WebGPU: the volumetrics' master, which carries them, is held off there.

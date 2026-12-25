@@ -14,6 +14,7 @@
 // owner's Save to game names it (`uses`), else the viewer's own start (`DEFAULT_VOLUMES`: the Maw's place wears the Maelstrom,
 // as the viewer's lore entry adds it). A place the lore added (`new:<zone>:<name>`) stands where its lore entry starts it
 // (`missing.js`'s `placement.start`: yaw, pitch, size across, distance); a place of SWG's zone where its planet hangs.
+import { START_TIER, TIER_NAMES, tierStart } from '../ui/qualityTiers.ts';
 import { loreStart, skyDirection } from './loreStarts.js';
 import { spacePlaceIds } from './spaceAir.ts';
 
@@ -32,12 +33,12 @@ export function nebulaFormOf(setting: number, tierIndex: number): NebulaForm {
   if (setting === 0) return 'off';
   if (setting === 1) return 'sheets';
   if (setting === 2) return 'volumes';
-  return tierIndex === 0 || tierIndex === 1 ? 'sheets' : 'volumes';
+  return tierStart('nebula.form', TIER_NAMES[tierIndex] ?? START_TIER);
 }
 
 /** The volume tier of the viewer's a form draws at a quality tier: its Medium (40 baked steps) from High, its Low (16) below. */
 export function volumeTierOf(tierIndex: number): 'medium' | 'low' {
-  return tierIndex === 0 || tierIndex === 1 ? 'low' : 'medium';
+  return tierStart('nebula.steps', TIER_NAMES[tierIndex] ?? START_TIER);
 }
 
 /** The viewer's own starts: the places a lore entry adds with a volume ready for it (the viewer's `LORE_LOOKS`), by preset. */

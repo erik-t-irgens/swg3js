@@ -8,7 +8,8 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { HORIZON_TUNE } from '../../../src/world/horizon/horizonMath.ts';
+import { ConsoleReach, REACH_RANGE, tuneHorizon } from '../../../src/world/horizon/horizonDials.ts';
+import { HORIZON_STARTS, HORIZON_TUNE } from '../../../src/world/horizon/horizonMath.ts';
 import { packHolds } from '../../../src/world/packFiles.ts';
 
 let checks = 0;
@@ -153,7 +154,35 @@ pin(w, "    const t = GROUND_DRAW_TUNE;\n    // The knobs the far ground's table
 pin(w, "    if (tableKnobs() !== tablesWere) this.horizonField?.retune();\n    if (!textures || !this.terrain.swg) return null;", "world.ts: a ground knob's move composes the far ground's albedo and window again, only when a knob the tables read moved (the review round)");
 ok(!/\n\s*this\.horizonField\?\.retune\(\);/.test(w), 'world.ts: no retune asked unconditionally');
 pin(w, 'if (sw.moved || childrenMoved || weightsMoved) this.horizonField?.retune();', "world.ts: so does the world row's switches moving");
-pin(m, "if (r.horizon !== this.horizonReachApplied) {\n      this.horizonReachApplied = r.horizon;\n      tuneHorizon({ reach: r.horizon });", "main.ts: the Terrain distance (or the console's hold) reaches the rings through tuneHorizon, only when it moved");
+pin(m, "this.consoleReach.follow(this.reachHold.horizon);\n    HORIZON_STARTS.lay();", "main.ts: the console's hold reaches the rings through `ConsoleReach`; the Terrain distance or the quality's own is laid wherever nothing holds it");
+// The console's hold over the land's reach, by the class the game follows it with.
+{
+  const start = HORIZON_STARTS.start('reach') as number;
+  const console_ = new ConsoleReach();
+  console_.follow(5000);
+  ok(HORIZON_TUNE.reach === 5000 && HORIZON_STARTS.holds('reach'), "reach({ horizon }) holds the land's reach");
+  console_.follow(null);
+  ok(HORIZON_TUNE.reach === start && !HORIZON_STARTS.holds('reach'), "let go, with nothing under it, the reach is the quality's again");
+  tuneHorizon({ reach: 9500 });
+  console_.follow(12_000);
+  console_.follow(13_000);
+  ok(HORIZON_TUNE.reach === 13_000, 'the console may ask again while it holds');
+  console_.follow(null);
+  ok(HORIZON_TUNE.reach === 9500 && HORIZON_STARTS.holds('reach'), "a reach held by hand before the console's stands again, and is held still");
+  console_.follow(99_000);
+  ok(HORIZON_TUNE.reach === REACH_RANGE[1], "an ask past the range comes to the range's end");
+  console_.follow(null);
+  ok(HORIZON_TUNE.reach === 9500, 'and is let go all the same');
+  console_.follow(12_000);
+  tuneHorizon({ reach: 7000 });
+  console_.follow(null);
+  ok(HORIZON_TUNE.reach === 7000, 'a reach moved by hand while the console held it is left where it is');
+  console_.follow(12_000);
+  HORIZON_STARTS.free('reach');
+  console_.follow(null);
+  ok(HORIZON_TUNE.reach === start && !HORIZON_STARTS.holds('reach'), 'and one put back by hand meanwhile stays back');
+}
+pin(m, "    standAtQuality(tierNearest(S, screenScale()), S);\n", 'main.ts: the quality is taken before any world is asked for');
 pin(m, "if (key === 'farRadius' && this.settings.farRings) return { off:", "main.ts: the far tiles' radius greys while the rings stand in their place");
 
 console.log(`\nhorizonWiring: ${checks} checks passed`);

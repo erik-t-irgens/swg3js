@@ -44,14 +44,15 @@ import { BAND_REACH, CLOUD_LAYER_MAX, CLOUD_LAYER_VEC4, CLOUD_MAP_RINGS, CLOUD_T
 import { CLOUD_LOOK, NIGHT_EASE, type ShapeOps } from './cloudShape.ts';
 import { DROPLET_FIT, FAR_LIGHT, LIGHT_STEPS, ambientShareOf, deckSkyOf, deepLightOf, depthLightOf, dropletFitInto, farDiffuseOf, farLightInto, octaveFallsOf, octavesWith, rayPhasesOf, skyLightOf, stepLightOf, sunLightsClouds, type LightOps } from './cloudLight.ts';
 import { LIT_IN, LIT_LANES, litPhasesInto, writeLitFrame, type LitOps } from './cloudLitPhase.ts';
-import { BAYER_SHARE, CLOUD_DRAW, CLOUD_FEED, CLOUD_STEPS_MOST, FAR_STEPS_MOST, CLOUD_READS, CLOUD_TIER, CLOUD_TUNE, LIGHT_READS_ALL, bayerPlaceInto, cloudsWhyNot, fadeSineOf, farStepOf, handedOnOf, historyPointOf, horizonFadeOf, cloudsWouldDraw, lightPicksOf, lightReadsOf, nearCutOf, pastShareOf, quarterOf, seeFrontOf, steadyShareOf, tileShareOf, traceSizeAt, traceSizeOf } from './cloudTune.ts';
+import { BAYER_SHARE, CLOUD_DRAW, CLOUD_FEED, CLOUD_STEPS_MOST, FAR_STEPS_MOST, CLOUD_READS, CLOUD_TUNE, LIGHT_READS_ALL, REACH_READ, bayerPlaceInto, cloudsWhyNot, fadeSineOf, farStepOf, handedOnOf, historyPointOf, horizonFadeOf, cloudsWouldDraw, lightPicksOf, lightReadsOf, nearCutOf, pastShareOf, quarterOf, seeFrontOf, steadyShareOf, tileShareOf, traceSizeAt, traceSizeOf } from './cloudTune.ts';
 import { CLOUD_GUARD, MARCH_BINDINGS, censusNow, cloudFailures, countMarch, deviceLimitsOf, dropCloudCheck, heroFailures, markCloudComputes, rowSaying, rowWords, type CensusRow } from '../../core/gpu/bindingCensus.ts';
 import { DYN_STATE, dynBands, dynCard, dynReport, dynStep } from './cloudDyn.ts';
+import { QUALITY_NOW } from '../../ui/qualityStarts.ts';
 import * as WEBGPU from 'three/webgpu';
 import { timerMs } from '../../core/gpu/gpuTimer.ts';
 import { MARCH_ARRAYS, marchArrayVectors, type MarchArraySources } from './cloudArrays.ts';
 // Row 24a's item 3: the light bake (its grids' layout and cadence, its pictures and dispatches).
-import { BAKE_D, BAKE_FROM, BAKE_GRIDS, BAKE_IN, BAKE_KIND, BAKE_L, BAKE_LINES_MOST, BAKE_N, BAKE_OUT, BAKE_PICKS, BAKE_QUICK, BAKE_R, BAKE_READS, BAKE_REAL_CAP, BAKE_SOFT, bakeFloorFrame, bakePartOf, liveStepsOf } from './cloudBake.ts';
+import { BAKE_D, BAKE_FROM, BAKE_GRIDS, BAKE_IN, BAKE_KIND, BAKE_L, BAKE_LINES_MOST, BAKE_N, BAKE_OUT, BAKE_PICKS, BAKE_QUICK, BAKE_R, BAKE_READS, BAKE_SOFT, bakeFloorFrame, bakePartOf, liveStepsOf } from './cloudBake.ts';
 import { BAKE_LIGHT_WIDE, BAKE_PICTURES, BAKE_STATS, BAKE_U, CloudBake, writeBakeFrame } from './cloudBakeGpu.ts';
 import { GPU_LIMITS } from '../../core/gpu/gpuLimits.ts';
 // Row 24a's item 8: the clouds' shadow (the bake's, its frame, its check).
@@ -305,7 +306,7 @@ export interface CloudMarchUniforms {
   t14: THREE.Vector4;
   /**
    * The shape proof: `PROFILE_LOOK`'s dials, (sigma, free, free, free), (free, ambient by depth, its power, its least), (glow, its power,
-   * its base, relaxed away), (relaxed toward, free, free, the light's inner glow's share).
+   * its base, relaxed away), (relaxed toward, free, free, free).
    */
   pl0: THREE.Vector4;
   pl2: THREE.Vector4;
@@ -382,8 +383,7 @@ export function writeProfileDials(u: CloudMarchUniforms): void {
   d.w = P.relaxAway;
   const e = u.pl4;
   e.x = P.relaxToward;
-  // (e.y and e.z are free and written by nothing.)
-  e.w = P.todayGlow;
+  // (e.y, e.z and e.w are free and written by nothing.)
 }
 
 /**
@@ -546,7 +546,7 @@ export function writeDials(u: CloudMarchUniforms): void {
   // The look wave, round 1 (the rim's share now is `writeRimNow`'s, from the sun).
   const l7 = u.l7;
   l7.y = L.rimSharp;
-  l7.z = L.glow;
+  l7.z = L.innerGlow;
   const l8 = u.l8;
   l8.x = L.skyAbove;
   l8.y = L.skyFill;
@@ -615,6 +615,8 @@ export function writeReachInto(u: CloudMarchUniforms, stack: Float32Array | null
   u.st.z = T.lightExtra;
   const V = CLOUD_LAYER_VEC4 * 4;
   let most = 0;
+  let plain = false;
+  let storms = false;
   for (let i = 0; i < CLOUD_LAYER_MAX; i++) {
     const r = u.rch[i];
     const o = i * V;
@@ -644,6 +646,8 @@ export function writeReachInto(u: CloudMarchUniforms, stack: Float32Array | null
     // is the storm's already (the ceiling here), so every gate of it by its top takes that.
     if (drawn && STORM_LAYERS[i * STORM_LAYER_FLOATS] > 0.5) storm = true;
     const reach = storm ? T.stormReach : T.reach;
+    if (drawn && storm) storms = true;
+    else if (drawn) plain = true;
     r.x = sheet ? 0 : reach;
     r.y = reach * (1 - T.fade) - 1;
     r.z = drawn ? stack[o + STACK_BASE] : 1e9;
@@ -658,6 +662,11 @@ export function writeReachInto(u: CloudMarchUniforms, stack: Float32Array | null
     if (drawn && reach > most) most = reach;
   }
   u.t1.y = most > 0 ? most : T.reach;
+  // (Whether any cloud of this sky goes by each of the two distances: their sliders say so where none does.)
+  if (stack !== null) {
+    REACH_READ.plain = plain;
+    REACH_READ.storm = storms;
+  }
 }
 
 /**
@@ -903,8 +912,8 @@ interface RecipeReads {
 
 /**
  * A type's own page by situation (`cloudSheets.ts`; no high ice cloud comes here): the cut's lanes for one layer and one place, as the wirings
- * read them, from the shared ones: Carving, Wispy edges and Thickness the place's own (`sheet`, worked in `cutPlaceNodes` by the
- * place's type weights), the flat base, dense from and the wetness dials the layer's (`lw`), the tiles the layer's (`lz` in `rt`'s
+ * read them, from the shared ones: Carving, Wispy edges and Solidity the place's own (`sheet`, worked in `cutPlaceNodes` by the
+ * place's type weights), the soft base, thin below and the wetness dials the layer's (`lw`), the tiles the layer's (`lz` in `rt`'s
  * place) and its lean and stretch (`lx`). At the base sheets every lane is the shared one's number, so the wirings read today's.
  */
 function sheetLanesOf(Q: RecipeReads, t: string, li: Any, sheet: Any, own: Any): RecipeReads {
@@ -1033,7 +1042,7 @@ function cutPlaceNodes(R: Reads, Q: RecipeReads, t: string, li: Any, p: Any, y: 
   // Step 3's part 1: the layer's storm rise (`cloudStorm.ts`' `STORM_LAYERS`, written into the warp's offset vector's free lane by
   // `writeOffsets`, read here with it: no read more), by the place's cumulonimbus weight (`cur.w`) in the column.
   const place = recipePlaceWiredOf(SHAPE_NODE, keep, s0, g3, cur, b0, reach, q1.x, q2.x, kit.o2W.y, Q, rims, (v: Any) => floor(v), pairAt, {} as RecipePlace<Any>);
-  // The place's own Carving, Wispy edges and Thickness: each type's own less the shared (`tp`) blended by the place's
+  // The place's own Carving, Wispy edges and Solidity: each type's own less the shared (`tp`) blended by the place's
   // weights (the first type's plus each other's difference by its weight, so types that agree give their number to the bit), and
   // Raining's change (`tr`) by the place's own wetness (`g3.z`, the rain's: from `tp.w` over one over `tr.w`, nought where the lab
   // previews), added to the shared, never under nought. Base sheets: the shared to the bit.
@@ -1054,7 +1063,7 @@ function cutPlaceNodes(R: Reads, Q: RecipeReads, t: string, li: Any, p: Any, y: 
   // read already) the storm slice's one bilinear tap beside the pair, at the same place (`face.stormAt`: the anvil's shape, the age, the
   // core weight k, and k times how far the storm's top stands under the layer's storm top), and where k is over nought the place moved
   // by the storm's core (`recipeStormAdjustOf`, the composition the twins and the tests run: its column toward the storm's, its type
-  // numbers toward cumulonimbus's own from the cut's array's storm block, `RQ_AT.cb`) and its own Carving, Wispy edges and Thickness
+  // numbers toward cumulonimbus's own from the cut's array's storm block, `RQ_AT.cb`) and its own Carving, Wispy edges and Solidity
   // toward cumulonimbus's own sheet (where the writer's flag says a sheet stands), each a (1 - k) + b k. The allowance ("Storm core fill"
   // times k at least) is in the map's cover `g3.x` already (its rings write it), so the light steps take it with their own covers and
   // their code is the build before's: a least handed to every light step cost the open view at dusk 0.46 ms on the bench. Every other
@@ -1232,7 +1241,7 @@ function cutFrameNodes(Q: RecipeReads, t: string, y: Any, place: RecipePlace<Any
 /**
  * Where the threshold lets anything through: the shape volume at the world place (its own offset, our slow warp of the outlines,
  * our anvil's lean), his low cloud, his detail (the full form wherever the low cloud stands; the light steps' only where `det` says
- * the view ray still lets enough through), then by `recipeDensityWiredOf` his rise against the column, "Thickness" and the core's
+ * the view ray still lets enough through), then by `recipeDensityWiredOf` his rise against the column, "Solidity" and the core's
  * weight (the types' density and the wetness by the cloud's depth inside, `recipeCoreOf`), times our sigma, the layer's own density
  * and the reach's fade. Built inside the caller's branch.
  */
@@ -1253,7 +1262,7 @@ function cutValueNodes(R: Reads, Q: RecipeReads, t: string, full: boolean, li: A
     const wq2 = vec4(Q.curl.sample(p.xz.mul(Q.rv.y).add(rl.xy)).level(0)).xy.mul(2).sub(1);
     sOff.assign(vec3(wq2.x, 0, wq2.y).mul(Q.rv.x));
   });
-  // Lean with the wind and Stretch along the wind (the layer's, `lx`): the shape's read moved upwind by the lean
+  // Lean with the wind and Stretch along the layer's axis (`lx`): the shape's read moved upwind by the lean
   // times the height over the layer's base (so the cloud's upper part stands downwind), then its along-axis taken in by the stretch
   // (b the layer's axis times the root of the stretch's share: p - b (b . p), the main thread's offsets taken in alike). Each at
   // nought, the place itself to the bit. The quiet re-timing: worked only where the layer leans or stretches (its lanes flag over 1.5,
@@ -1288,7 +1297,7 @@ function cutValueNodes(R: Reads, Q: RecipeReads, t: string, full: boolean, li: A
     val.assign(recipeDetailOf(SHAPE_NODE, l3, dt.x, dt.y, dt.z, f.col.alt, eH, anv ? f.an.A.mul(cb8.z) : undefined));
   });
   // Faded out over the last of the layer's reach (ours, as the march's end is no line). Our extinction (the layer's density and
-  // our sigma) times his rise, "Thickness" and the core's weight (`recipeDensityWiredOf`): the types' extra density and our
+  // our sigma) times his rise, "Solidity" and the core's weight (`recipeDensityWiredOf`): the types' extra density and our
   // wetness laid on the cloud by its depth inside (`l3`, nought at the skin), never on the whole cloud evenly.
   const fadeK = float(1).sub(smoothstep(rc.y, rc.x, far)).toVar(`swgCloud${t}FadeK`);
   const ext = s0.z.mul(P.pl0.x).toVar(`swgCloud${t}Ext`);
@@ -1313,8 +1322,8 @@ function cutLayerOf(R: Reads, Q0: RecipeReads, tag: string, at: CutAt, sum: CutS
   const { li, p, y, far, s0, s1, rc, hi } = at;
   const t = `${tag}C`;
   const { place, sheet, own, skin } = cutPlaceNodes(R, Q0, t, li, p, y, s0, s1, hi);
-  // The cut's lanes for this layer and place (the place's own Carving, Wispy edges and Thickness, the layer's tiles,
-  // flat base, dense from, wetness dials, lean and stretch; read only where the layer holds its own, `own`).
+  // The cut's lanes for this layer and place (the place's own Carving, Wispy edges and Solidity, the layer's tiles,
+  // soft base, thin below, wetness dials, lean and stretch; read only where the layer holds its own, `own`).
   const Q = sheetLanesOf(Q0, t, li, sheet, own);
   const hero = heroNodes(R, Q, t, heroIn(R, Q, hi, li), p, y, at.stepH);
   const f = cutFrameNodes(Q, t, y, place, hero);
@@ -1330,7 +1339,7 @@ function cutLayerOf(R: Reads, Q0: RecipeReads, tag: string, at: CutAt, sum: CutS
     if (sum.dimW) {
       sum.dimW.addAssign(v.pd.mul(v.l3));
       // The cloud over the point for the sky's light: the allowance counted as cloud at our extinction up the type's column (to its
-      // curve's end), and our rain belly in a tall column's lowest third. A column's estimate, not a point's: it takes "Thickness"
+      // curve's end), and our rain belly in a tall column's lowest third. A column's estimate, not a point's: it takes "Solidity"
       // and the core's weight whole (`recipeCoreOf` at a value of one, the types' density and the wetness as the build before took
       // them), since a column's depth over a point is mostly its clouds' cores.
       const colM = max(place.ge.mul(col.height), 1);
@@ -1380,7 +1389,7 @@ function cutLightFn(R: Reads, Q0: RecipeReads): Any {
       // Step 3's part 5: the lit sample's storm anvil's egg (`pk.x`) and part 6's stretch (`pk.yz`), handed with the place (none in
       // row 24a's calm program).
       if (R.anvil !== false) place.egg = pk.x;
-      // The lit sample's place's own Carving, Wispy edges and Thickness (`ps.xyz`), the layer's own lanes (its three
+      // The lit sample's place's own Carving, Wispy edges and Solidity (`ps.xyz`), the layer's own lanes (its three
       // vectors read once at the lit sample and handed in, `lz`, `lw`, `lx`). The quiet re-timing: the layer's lanes flag rides in
       // `ps.w` (the lean and the stretch worked only where it says so).
       const Q = sheetLanesWith(Q0, ps, lz, lw, lx, ps.w);
@@ -2127,8 +2136,7 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
   const BKL = v.bake > 0 ? texture3D(s.bake!.light) : null;
   const BK = v.bake > 0 ? bakeUniformNodes(g) : (null as unknown as BakeNodes);
   // The extinction and the light by depth's dials (the shape proof's).
-  const PL4 = g(u.pl4);
-  const prof = { pl0: g(u.pl0), pl2: g(u.pl2), pl3: g(u.pl3), pl4: PL4 };
+  const prof = { pl0: g(u.pl0), pl2: g(u.pl2), pl3: g(u.pl3), pl4: g(u.pl4) };
   const face = s.face;
   const R: Reads = { face, curl, off2: OFF2, streak: STREAK, l5: L5, rch: RCH, l8: L8, l9: L9, l11: L11, t11: T11, prof, anvil: v.calm !== true, hero: withHero ? texture3D(s.hero!) : undefined };
   // The cut's reads, and the density (the cut on our map, every layer).
@@ -2623,7 +2631,7 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
               const pl = pc.place;
               const pa = vec4(pl.base, pl.height, pl.W, pl.wet).toVar('swgCloudPCA');
               const pb = vec4(pl.gs, pl.ge, pl.typeV, pl.density).toVar('swgCloudPCB');
-              // The place's own Carving, Wispy edges and Thickness, handed to its light steps with the rest; the quiet
+              // The place's own Carving, Wispy edges and Solidity, handed to its light steps with the rest; the quiet
               // re-timing: and the layer's lanes flag in w, the layer's three vectors read here only where it holds lanes of its own.
               const ps = vec4(pc.sheet, pc.own).toVar('swgCloudPCS');
               const lsv = layerSheetVecs(Q, 'PCL', lc, pc.own);
@@ -2729,8 +2737,8 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
           // The look wave, round 1: dark rims with the light behind and the inner glow with it ahead, by the depth toward the
           // light over the light march's first three steps (wave 1's powder by the sample's own density darkened every thin
           // part alike; its switch, `rimsByDepth`, and `powderDepth` went in the shape rebuild's step 2). The light's inner glow
-          // is taken at `todayGlow` (PL4.w) of itself, beside the density's glow by depth.
-          const dl = depthLightOf(LIGHT_NODE, look, L7.z.mul(PL4.w), tauN, cL);
+          // (`innerGlow`) stands beside the density's glow by depth.
+          const dl = depthLightOf(LIGHT_NODE, look, L7.z, tauN, cL);
           // Pass 3, wave 2 (maker B, the night): along the night light's way, as at the camera.
           const ms = dot(vec3(tables.multiScatterAt(hKm, Ldir.y)), vec3(1 / 3));
           // The look wave, round 1: the sky's light taken by the cloud above (`skyAbove`, never under `skyLeast`), and its sunward
@@ -3400,9 +3408,6 @@ export class GpuCloudPass implements FxPass {
    * handed over). Allocates nothing.
    */
   private bakeFrameNo = -10;
-  /** C1.6(a): the bake's clock at its last frame (the game's, or the wall's on `bakeRealClock`; begun as a fraction), and the last frame the clouds stood down. */
-  private bakeClockAt = 0.5;
-  private stoodAt = -10;
   private bakeStep(ctx: FxFrameContext): boolean {
     const c = this.bakeC;
     if (c === null || !c.landed) return false;
@@ -3412,28 +3417,11 @@ export class GpuCloudPass implements FxPass {
     const I = BAKE_IN;
     const cam = ctx.camera.position;
     const missed = ctx.frame !== this.bakeFrameNo + 1;
-    // C1.6(a), on its switch: a resize alone keeps the grids (they stand on the clouds, not the screen), and so does a gap of frames the
-    // bake did not run on, shorter than its period by the bake's own clock, the clouds never stood down in it: the gap is one frame of the
-    // cadence's (at most an eighth of the period; its edges handed over). Every other reset stands.
-    const keep = T.bakeKeep > 0.5;
-    const clock = T.bakeRealClock > 0.5 ? ctx.realTime : ctx.time;
-    const span = clock - this.bakeClockAt;
-    const gapKept = missed && keep && this.bakeFrameNo >= 0 && this.stoodAt <= this.bakeFrameNo && span >= 0 && span < T.bakePeriod;
-    const cut = ctx.cameraCut === true && !(keep && ctx.cutJump !== true);
     this.bakeFrameNo = ctx.frame;
-    this.bakeClockAt = clock;
-    const reset = (missed && !gapKept) || F.version !== this.bakeVersion || cut;
+    const reset = missed || F.version !== this.bakeVersion || ctx.cameraCut === true;
     this.bakeVersion = F.version;
     I[0] = ctx.dt > 0 ? ctx.dt : 0;
-    // (C1.4: the frame's real interval beside it, and whether the bake keeps its period by the wall clock, off to start.)
-    I[16] = ctx.realDt > 0 ? ctx.realDt : 0;
-    I[17] = T.bakeRealClock;
-    if (gapKept) {
-      const most = T.bakePeriod * BAKE_REAL_CAP;
-      I[0] = span < most ? span : most;
-      I[16] = I[0];
-    }
-    // (C1.6(b): the first two sweeps' pace, 1 to start.)
+    // (The first two sweeps' pace, 1 to start.)
     I[18] = T.bakeFirstSweeps;
     I[1] = cam.x;
     I[2] = cam.z;
@@ -3692,7 +3680,7 @@ export class GpuCloudPass implements FxPass {
     const R = HERO_RUN;
     const next = this.heroNext;
     // (The first of them waits for the bake's grids too: they start again as a shape is loaded where they must stand taller for it, and the storm would show in
-    // the plainer light until they are whole. Its own cloud comes into them over the sweep after, two seconds, as any cloud's does that is put down whole.)
+    // the plainer light until they are whole. Its own cloud comes into them over the sweep after (`bakePeriod`), as any cloud's does that is put down whole.)
     if (next !== null && next.landed && (this.heroSet !== null || this.bakeSettled())) {
       const was = this.heroSet;
       this.heroSet = next;
@@ -3955,7 +3943,6 @@ export class GpuCloudPass implements FxPass {
       // (C1.1: stood down, a program of theirs failed on the card.)
       this.drewLast = false;
       CLOUD_DRAW.drew = false;
-      this.stoodAt = ctx.frame;
       return false;
     }
     // Under water it draws as in the air (small fixes 2, item 4): the composite is told the camera is below the surface
@@ -3965,8 +3952,6 @@ export class GpuCloudPass implements FxPass {
       // Why, in words, only when the console asks (`reason`): a word made each frame is a string made each frame.
       this.drewLast = false;
       CLOUD_DRAW.drew = false;
-      // (C1.6(a): a gap the clouds stood down in is never kept by the bake.)
-      this.stoodAt = ctx.frame;
       if (CLOUD_DRAW.want) CLOUD_MARCH_STATS.skipped++;
     }
     return draws;
@@ -4676,7 +4661,7 @@ export class GpuCloudPass implements FxPass {
         mode: this.wholeNow ? 'every pixel each frame (the fill-in off)' : 'the fill-in: one pixel in sixteen a frame',
         quarter: [this.quarter.viewport.z, this.quarter.viewport.w],
         whole: [this.whole.viewport.z, this.whole.viewport.w],
-        tier: CLOUD_TIER.name,
+        tier: QUALITY_NOW.name,
         // Step 6b: the march's bands a frame (each its own submission) at this tier, drawn only while the frame runs long (`give.bands`).
         bands: bandsOf(CLOUD_TUNE.marchBands),
         bandFrames: CLOUD_MARCH_STATS.bandFrames,

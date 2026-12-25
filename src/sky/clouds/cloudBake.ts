@@ -26,7 +26,7 @@
 //     in 3), the light `BAKE_L` (laid out as the depths are, the clouds' own where O stands). About 75 MB on the card together.
 //   - **The cadence** (`bakeFrame`, stage 0's scheduler with two grids): whole every `bakePeriod` seconds by the clock, a frame's
 //     share of rows from the frame's own interval with the fraction carried (staleness never follows the frame rate over 20 frames a
-//     second, where the game's capped step is the real one; under it only with `bakeRealClock` on, C1.4), the rows and
+//     second, where the game's capped step is the real one; under it the sweep takes longer than its period), the rows and
 //     columns that came in (the camera's move against the wind's) handed over first, on top of the share. A valid flag as the jump's: an
 //     arrival, a jump, the reach or the scale moved, the floor moved, another layer the lowest drawn or the light handed over clears it,
 //     and two whole sweeps after (a cell's march reads its neighbours' densities, so one sweep may read a neighbour from before) set it;
@@ -172,9 +172,7 @@ BAKE_STATE[0] = 2;
  * [7..9] the light's way (x, y, z), [10] the period (s), [11] the long shadows' cap (m), [12] the map's base spread (m, `t11.x`),
  * [13] the sky's openness's strength, [14] the grids' upward stretch (`bakeFloorFrame`'s: 1, or more where the stack's top stands
  * over the grids' 13 km; nought read as 1), [15] a whole bake allowed this frame (`BAKE_QUICK.screen`),
- * [16] the frame's real interval (s, uncapped; the clouds' consolidation's C1.4), [17] the bake on the wall clock (1: the share of rows
- * from [16], at most `BAKE_REAL_CAP` of the period a frame; else from [0], today's), [18] the share's multiplier while the grids are not
- * valid (C1.6(b)'s `bakeFirstSweeps`: nought or 1, today's), [19] the lowest drawn layer's slot in the stack (`bakeFloorFrame`'s), whose
+ * [16] and [17] free, [18] the share's multiplier while the grids are not valid (`bakeFirstSweeps`: nought or 1, the share alone), [19] the lowest drawn layer's slot in the stack (`bakeFloorFrame`'s), whose
  * wind the grids ride.
  */
 export const BAKE_IN = new Float64Array(20);
@@ -208,12 +206,6 @@ export const BAKE_QUICK: { screen: number; settled: (() => boolean) | null; wait
 export const BAKE_LINES_FRAME = 256;
 /** The frame's lines: (axis, index) pairs, axis 0 a row (every column of it), 1 a column; index the stored one (0 to 255). */
 export const BAKE_LINES = new Float64Array(2 * BAKE_LINES_FRAME);
-
-/**
- * C1.4: with the bake on the wall clock, the most of the period one frame's real interval counts, a share: an eighth (0.25 s of today's
- * 2 s), so a hitch or the first frame after a stall bakes at most an eighth of a sweep (32 rows). A guard on a frame's cost, not a look.
- */
-export const BAKE_REAL_CAP = 1 / 8;
 
 /** The light's way moved more than this cosine's angle in one frame: handed over (the sun to the moon at dusk), the grids made invalid. */
 const LIGHT_JUMP_COS = Math.cos((2 * Math.PI) / 180);
@@ -302,15 +294,10 @@ export function bakeFrame(): void {
     S[4] = 0;
     O[3] += 1;
   } else O[4] += lines;
-  // The frame's share of rows, its fraction carried: the grids whole every period whatever the frame rate. (C1.4: on the game's step by
-  // default, which the app caps at 50 ms, so under 20 frames a second slower than that; with the wall clock switched on, the frame's real
-  // interval, at most an eighth of the period.)
+  // The frame's share of rows, its fraction carried: the grids whole every period whatever the frame rate. (On the game's
+  // step, which the app caps at 50 ms, so under 20 frames a second slower than that.)
   let dt = I[0] > 0 ? I[0] : 0;
-  if (I[17] > 0.5) {
-    const most = S[0] * BAKE_REAL_CAP;
-    dt = I[16] > 0 ? (I[16] < most ? I[16] : most) : 0;
-  }
-  // (C1.6(b): through the two sweeps after a reset, the share times `BAKE_IN[18]`; at 1, today's to the bit.)
+  // (Through the two sweeps after a reset, that share times `BAKE_IN[18]`, so the grids come whole sooner; at 1 it is left as it is.)
   if (S[4] < 0.5 && I[18] > 1) dt *= I[18];
   const share = (n * dt) / S[0] + S[1];
   let count = Math.floor(share);

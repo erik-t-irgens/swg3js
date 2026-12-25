@@ -3,6 +3,14 @@
 import * as THREE from 'three';
 import { HoleGrid, LEAF, LEVELS_MOST, newReachRules, reachRules, type MinMaxPyramid, type RingAsk } from '../../../src/world/horizon/horizonMath.ts';
 import { HORIZON_TUNE } from '../../../src/world/horizon/horizonMath.ts';
+import { tierStart } from '../../../src/ui/qualityTiers.ts';
+
+// The rings as Low and Medium start them, for every test that takes its view from here: a test that wants High's says so. Only
+// `horizonSelect.test.ts` walks High's and Ultra's farther land as well, which is what a new player gets: what holds at these numbers in
+// the other suites is not read at those.
+HORIZON_TUNE.reach = tierStart('horizon.reach', 'low');
+HORIZON_TUNE.lod0 = tierStart('horizon.lod0', 'low');
+HORIZON_TUNE.fogCap = tierStart('horizon.fogCap', 'low');
 
 /** Rolling ground in metres at a game place. */
 export const rolling = (x: number, z: number): number => 40 * Math.sin(x * 0.0011) * Math.cos(z * 0.0009) + 12 * Math.sin(x * 0.007 + z * 0.005);

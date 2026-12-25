@@ -33,7 +33,6 @@ import {
   NOISE_NUM,
   RECIPE_ASK,
   RECIPE_CURTAIN,
-  RECIPE_CURVE_KEYS,
   RECIPE_CUT_DILATES,
   RECIPE_CUT_N,
   RECIPE_CUT_SAMPLES,
@@ -97,7 +96,9 @@ import { SHIPPED_CUTS, SHIPPED_CUT_SAMPLES } from '../../../src/sky/clouds/cloud
 import { SHAPE_NUM } from '../../../src/sky/clouds/cloudShape.ts';
 import { STORM_TUNE } from '../../../src/sky/clouds/cloudStorm.ts';
 import { CLOUD_LAYER_MAX, CLOUD_LAYER_VEC4, CLOUD_STACK_FLOATS, CLOUD_TYPES, cleanLayer, newCloudLayer, newStackFrame, packStack } from '../../../src/sky/clouds/cloudLayers.ts';
+import { SHEET_STORM, SHEET_TYPES, SK, baseOf, clearSheets, sheetsAtStart, sheetsMoved } from '../../../src/sky/clouds/cloudSheets.ts';
 import { loadOld } from './oldModules.ts';
+import { curveOf } from './typeCurve.ts';
 
 let checks = 0;
 const ok = (cond: boolean, what: string) => {
@@ -372,12 +373,8 @@ const cutAt = (x: number, row: Float64Array = ROW): number => recipeCutOf(SHAPE_
     OLD.typeGradientOf(SHAPE_NUM, t, f);
     return [f.gs, f.ge];
   };
-  const T = RECIPE_START;
-  const cur = (k: string): number[] => {
-    const [a, b] = RECIPE_CURVE_KEYS[k as keyof typeof RECIPE_CURVE_KEYS];
-    return [T[a], T[b]];
-  };
-  ok(near(g(0)[0], cur('stratocumulus')[0], 1e-12) && near(g(0)[1], cur('stratocumulus')[1], 1e-12) && near(g(0.5)[0], cur('cumulus')[0], 1e-12) && near(g(0.5)[1], cur('cumulus')[1], 1e-12) && near(g(0.75)[0], cur('towering')[0], 1e-12) && near(g(0.75)[1], cur('towering')[1], 1e-12) && near(g(1)[0], cur('cumulonimbus')[0], 1e-12) && near(g(1)[1], cur('cumulonimbus')[1], 1e-12), "the curves start at his: stratocumulus his type 0's (0.1, 0.3), cumulus his 0.5's (0.2, 1), towering his blend at 0.75 (0.475, 1), cumulonimbus his 1's (0.75, 1)");
+  const cur = (k: string): number[] => curveOf(k as never);
+  ok(sheetsAtStart() && near(g(0)[0], cur('stratocumulus')[0], 1e-12) && near(g(0)[1], cur('stratocumulus')[1], 1e-12) && near(g(0.5)[0], cur('cumulus')[0], 1e-12) && near(g(0.5)[1], cur('cumulus')[1], 1e-12) && near(g(0.75)[0], cur('towering')[0], 1e-12) && near(g(0.75)[1], cur('towering')[1], 1e-12) && near(g(1)[0], cur('cumulonimbus')[0], 1e-12) && near(g(1)[1], cur('cumulonimbus')[1], 1e-12), "the curves start at his: stratocumulus his type 0's (0.1, 0.3), cumulus his 0.5's (0.2, 1), towering his blend at 0.75 (0.475, 1), cumulonimbus his 1's (0.75, 1)");
   ok(CLOUD_TYPES.every((t) => t in RECIPE_TYPE_VALUE) && RECIPE_TYPE_VALUE.cumulus === 0.5 && RECIPE_TYPE_VALUE.towering === 0.75 && RECIPE_TYPE_VALUE.cumulonimbus === 1, "his type values stand for the anvil's weight (cumulus 0.5, towering 0.75, cumulonimbus 1)");
   // The march builds the cut from these very functions (the card's graph is them over nodes).
   const march = src('sky/clouds/cloudMarch.ts');
@@ -749,7 +746,8 @@ const cutAt = (x: number, row: Float64Array = ROW): number => recipeCutOf(SHAPE_
         evalRing(run.stackF, run.typesF, run.planF, run.mf, T, 0, 0, o1, undefined, o3);
         const s0 = new THREE.Vector4(run.stackF[0], run.stackF[1], run.stackF[2], run.stackF[3]);
         const cur = U.rc[CLOUD_TYPES.indexOf(type)];
-        const [fromKey, toKey] = RECIPE_CURVE_KEYS[type];
+        // (The line above names the curves and the anvil by their older keys, which are read into the types' own pages.)
+        const [full, end] = curveOf(type);
         const dens = CLOUD_TYPE_TUNE[type].density;
         const sheetBand = T.edgeMin + T.edgeSpan * run.stackF[3];
         // A types' reach under one (as a cumulus's in a layer it shares with taller types), so a tower's spot raises the column.
@@ -775,12 +773,12 @@ const cutAt = (x: number, row: Float64Array = ROW): number => recipeCutOf(SHAPE_
           if (col.height > reach * (run.stackF[1] - col.base) + 1) raised++;
           // His type value as the anvil reads it: its part over towering only where the column reaches the layer's top.
           const typeA = recipeAnvilTypeOf(SHAPE_NUM, RECIPE_TYPE_VALUE[type], recipeCeilingOf(SHAPE_NUM, col, run.stackF[1], d.anvilDepth));
-          const placeSame = Object.is(placeW.x, x) && Object.is(placeW.W, W) && Object.is(placeW.base, col.base) && Object.is(placeW.height, col.height) && Object.is(placeW.wet, wet) && Object.is(placeW.gs, R[fromKey]) && Object.is(placeW.ge, R[toKey]) && Object.is(placeW.typeV, typeA) && Object.is(placeW.density, dens);
+          const placeSame = Object.is(placeW.x, x) && Object.is(placeW.W, W) && Object.is(placeW.base, col.base) && Object.is(placeW.height, col.height) && Object.is(placeW.wet, wet) && Object.is(placeW.gs, full) && Object.is(placeW.ge, end) && Object.is(placeW.typeV, typeA) && Object.is(placeW.density, dens);
           for (let h = 0; h < 20; h++) {
             const y = run.stackF[0] - 300 + ((run.stackF[1] - run.stackF[0] + 600) * (h + 0.5)) / 20;
             recipeCutWiredOf(SHAPE_NUM, (_name, v) => v, y, placeW, U, wired);
             recipeColumnAt(SHAPE_NUM, y, col);
-            recipeCutFrameOf(SHAPE_NUM, col, W, R[fromKey], R[toKey], typeA, wet, d, fr);
+            recipeCutFrameOf(SHAPE_NUM, col, W, full, end, typeA, wet, d, fr);
             const v = rnd();
             const l3 = rnd();
             const dw = recipeDensityWiredOf(SHAPE_NUM, v, l3, wired.col, placeW, U);
@@ -800,6 +798,7 @@ const cutAt = (x: number, row: Float64Array = ROW): number => recipeCutOf(SHAPE_
       }
     }
     Object.assign(RECIPE_TUNE, saved);
+    clearSheets();
     STORM_TUNE.on = 1;
     G.writeRecipeFrame({ x: 0.5, y: 0.5, z: 0.5 });
     ok(differ === 0 && inCloud > 5000 && anvils > 200 && wets > 300 && raised > 100, `the card's wiring of the cut (\`recipePlaceWiredOf\`, \`recipeCutWiredOf\`, \`recipeDensityWiredOf\`), run with the vectors \`writeRecipeFrame\`, the twin's slices and \`packStack\` write, is the composition by name to the bit, every dial at a number of its own, the heaps' rims drawn and not (${points} points over a cumulus deck and a cumulonimbus deck at level 3.5, ${inCloud} where the cut lets cloud through, ${anvils} in an anvil, ${wets} wet places, ${raised} places a tower's spot raises; differing: ${said.join(', ')})`);
@@ -843,7 +842,7 @@ const cutAt = (x: number, row: Float64Array = ROW): number => recipeCutOf(SHAPE_
         }
         return out;
       };
-      const [fromKey, toKey] = RECIPE_CURVE_KEYS[type];
+      const [full, end] = curveOf(type);
       for (const [c0, c1] of steps) {
         const A = at(c0);
         const B = at(c1);
@@ -859,7 +858,7 @@ const cutAt = (x: number, row: Float64Array = ROW): number => recipeCutOf(SHAPE_
             const detail = [noise[nz + 4], noise[nz + 5], noise[nz + 6]];
             const val = (S: Float64Array, det: readonly number[] | null): number => {
               const o = k * 7;
-              const s: RecipeIn = { y, layerBase: lb, layerTop: lt, heapBase: S[o + 5], reach, tower: S[o + 4], cover: S[o], rank: S[o + 1], band: S[o + 2], wet: S[o + 3], gs: RECIPE_TUNE[fromKey], ge: RECIPE_TUNE[toKey], typeV, shape, detail: det };
+              const s: RecipeIn = { y, layerBase: lb, layerTop: lt, heapBase: S[o + 5], reach, tower: S[o + 4], cover: S[o], rank: S[o + 1], band: S[o + 2], wet: S[o + 3], gs: full, ge: end, typeV, shape, detail: det };
               const v = recipeAt(s, d, ROW, frA, lowAt);
               if (frA.anvilW > 0) anvilPts++;
               return v * recipeCoreOf(SHAPE_NUM, lowAt.l3, CTT[type].density, RECIPE_TUNE.wetThickens, S[o + 3]);
@@ -1211,24 +1210,27 @@ const cutAt = (x: number, row: Float64Array = ROW): number => recipeCutOf(SHAPE_
 {
   const D = await import('../../../src/sky/clouds/cloudDials.ts');
   const T = RECIPE_TUNE;
-  const flat = D.RECIPE_DIAL_ORDER.flatMap((p: { keys: readonly string[] }) => p.keys);
-  ok(flat.length === Object.keys(T).length && new Set(flat).size === flat.length && Object.keys(T).every((k) => flat.includes(k as never)), `every dial of the cut stands once in the menu's order (${flat.length})`);
   const grp = D.recipeDialGroups()[0];
-  // The lab-and-menu build: each type's curve is the type curves' group's slider (one list, each key once), His recipe holds the rest.
-  const curves = D.typeCurveGroup().dials.filter((d: { key: string }) => d.key.startsWith('tune.recipe.'));
-  const notCurve = flat.filter((k: string) => !D.RECIPE_CURVE_KEYS.has(k));
-  ok(JSON.stringify(grp.dials.map((d: { key: string }) => d.key)) === JSON.stringify(notCurve.map((k: string) => `tune.recipe.${k}`)) && grp.dials.every((d: Any) => typeof d.note === 'string' && d.note.length > 40 && typeof d.label === 'string' && d.label.length > 3), 'His recipe lists the rest in that order, each with its label he reads and its note (what he sees at each end, its start and its reason)');
-  ok(curves.length === D.RECIPE_CURVE_KEYS.size && curves.every((d: Any) => D.RECIPE_CURVE_KEYS.has(d.key.slice('tune.recipe.'.length)) && d.note.length > 40 && /full to|top at/.test(d.label)), "each low type's curve a slider of the type curves' group, with its label and its note");
-  const lab = Object.fromEntries([...grp.dials, ...curves].map((d: Any) => [d.key.slice('tune.recipe.'.length), d]));
+  const held = grp.dials.map((d: { key: string }) => d.key.slice('tune.recipe.'.length));
+  ok(held.length === Object.keys(T).length && new Set(held).size === held.length && Object.keys(T).every((k) => held.includes(k)) && grp.dials.every((d: Any) => d.note.length > 20 && d.label.length > 3), `every dial of the cut has its slider, once, each with a label and a note (${held.length})`);
+  // Each type's curve and the older anvil's three are its own page's sliders and no other's.
+  const pages = D.sheetDialGroup().dials;
+  const own = ['stratus', 'stratocumulus', 'cumulus', 'towering', 'cumulonimbus', 'nimbostratus'].flatMap((t) => [`${t}.base.from`, `${t}.base.to`]).concat(['anvil', 'anvilDepth', 'anvilLean'].map((k) => `cumulonimbus.base.${k}`));
+  ok(own.every((k) => pages.some((d: Any) => d.key === `tune.sheets.${k}`)) && !held.some((k: string) => k.startsWith('anvil') || own.some((o) => `${o.split('.')[0]}From` === k || `${o.split('.')[0]}To` === k)), "each low type's curve is on its own page, and the older anvil's three on cumulonimbus's");
+  const lab = Object.fromEntries(grp.dials.map((d: Any) => [d.key.slice('tune.recipe.'.length), d]));
   ok(lab.erodeLow.label === 'Carving (low erode)' && lab.erodeHigh.label === 'Wispy edges (high erode)' && lab.dilate.label === 'Fluffy to billowy' && lab.heapsDraw.label === 'Heaps draw the edge' && lab.groupsGather.label === 'Groups gather the cover' && lab.towersRaise.label === 'Towers raise' && lab.baseFromMap.label === 'Bases from the map' && lab.flatBase.unit === 'm' && lab.rise.unit === 'm/s' && lab.shadeDetail.label === 'Detail in shading', 'the labels he asked for: Carving (low erode), Wispy edges (high erode), Fluffy to billowy, Heaps draw the edge, Groups gather the cover, Towers raise (the role swap: in place of Height from heaps), Bases from the map; sizes and heights in metres');
   ok(Object.keys(T).every((k) => RECIPE_RANGE[k as keyof typeof T][0] <= RECIPE_START[k as keyof typeof T] && RECIPE_START[k as keyof typeof T] <= RECIPE_RANGE[k as keyof typeof T][1]), "every start stands inside its own range");
-  ok(T.dilate === 0.3 && T.shapeTile === 16667 && T.detailTile === 2778 && T.curlTile === 1667 && T.curlReach === 69.4 && T.erodeLow === 0.3 && T.erodeHigh === 0.25 && T.density === 1 && T.towersRaise === 1 && T.groupsGather === 0 && T.baseFromMap === 1 && T.flatBase === 350 && T.denseFrom === 1750 && T.wetThickens === 0.5 && T.wetFirms === 0.3 && T.anvil === 0.9 && T.anvilDepth === 1050 && T.anvilLean === 2000 && T.slide === 1 && T.rise === 3.5 && T.curlSlide === 0 && T.shadeDetail === 0.7 && T.heapsDraw === 0, "the starts: his where his exist (0.3, 16,667, 2,778, 1,667, 69.4, 0.3, 0.25, 3.5, Detail in shading 0.7, flat base 350 m and dense from 1,750 m), ours with reasons (the role swap's Heaps draw the edge 0 and Groups gather the cover 0, Towers raise 1, Bases from the map 1, wet 0.5 and 0.3, anvil 0.9 over 1,050 m and 2,000 m downwind)");
+  ok(T.dilate === 0.3 && T.shapeTile === 16667 && T.detailTile === 2778 && T.curlTile === 1667 && T.curlReach === 69.4 && T.erodeLow === 0.3 && T.erodeHigh === 0.25 && T.density === 1 && T.towersRaise === 1 && T.groupsGather === 0 && T.baseFromMap === 1 && T.flatBase === 350 && T.denseFrom === 1750 && T.wetThickens === 0.5 && T.wetFirms === 0.3 && baseOf(SHEET_STORM, SK.anvil) === 0.9 && baseOf(SHEET_STORM, SK.anvilDepth) === 1050 && baseOf(SHEET_STORM, SK.anvilLean) === 2000 && T.slide === 1 && T.rise === 3.5 && T.curlSlide === 0 && T.shadeDetail === 0.7 && T.heapsDraw === 0, "the starts: his where his exist (0.3, 16,667, 2,778, 1,667, 69.4, 0.3, 0.25, 3.5, Detail in shading 0.7, flat base 350 m and dense from 1,750 m), ours with reasons (the role swap's Heaps draw the edge 0 and Groups gather the cover 0, Towers raise 1, Bases from the map 1, wet 0.5 and 0.3, anvil 0.9 over 1,050 m and 2,000 m downwind)");
   RECIPE_ASK.ask = false;
   const w = tuneRecipe({ heapsDraw: 1.7, nope: 1, flatBase: 'x' });
   ok(T.heapsDraw === 1 && !RECIPE_ASK.ask && w.some((s) => s.includes('nope')) && w.some((s) => s.includes('wants a number')) && w.some((s) => s.includes('held to 1')), 'the console holds a dial to its range, refuses one that is none or no number, in words, and asks for no bake but for a moved dilation');
   tuneRecipe({ heapsDraw: RECIPE_START.heapsDraw });
+  // A line that names a curve or the older anvil by the key it had here is read into the type's own page, in words, and the cut keeps none.
+  const old = tuneRecipe({ stratusFrom: 0.5, anvil: 0.4, anvilLean: 'x' });
+  ok(JSON.stringify(sheetsMoved()) === JSON.stringify({ stratus: { base: { from: 0.5 } }, cumulonimbus: { base: { anvil: 0.4 } } }) && old.some((s) => s.startsWith(`stratusFrom is read into tune.sheets.${SHEET_TYPES[0]}.base.from: 0.5`)) && old.some((s) => s.includes('anvilLean') && s.includes('wants a number')) && !('anvil' in T) && !('stratusFrom' in T), `an older key is read into the type's own page and says so (${old.join('; ')})`);
+  clearSheets();
   const run = src('sky/clouds/cloudRun.ts');
-  ok(run.includes('const [label, note] = MAP_WORDS[k] ?? [k, \'\'];') && D.MAP_WORDS.regionCells[0] === D.MAP_CELL_LABELS.regionCells && D.MAP_CELL_LABELS.regionCells.includes('72 km') && D.MAP_CELL_LABELS.heapCells.includes('1.9 km'), "the map's dials counted in cells are labelled in km at a cumulus (their values and keys still cells)");
+  ok(run.includes("const [label, note, where] = MAP_WORDS[k] ?? [k, '', 'mapWorkings'];") && D.MAP_WORDS.regionCells[0] === D.MAP_CELL_LABELS.regionCells && D.MAP_CELL_LABELS.regionCells.includes('72 km') && D.MAP_CELL_LABELS.heapCells.includes('1.9 km'), "the map's dials counted in cells are labelled in km at a cumulus (their values and keys still cells)");
 }
 
 console.log(`\ncloudRecipe: ${checks} checks passed`);

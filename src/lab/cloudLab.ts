@@ -13,15 +13,14 @@ import type * as THREE from 'three';
 import { MATCH_HOLD } from '../sky/skyMatch.ts';
 import { SKY_HOURS } from '../sky/skyHours.ts';
 import { AIR } from '../sky/air/airApi.ts';
-import { DYN_TUNE } from '../sky/clouds/cloudDyn.ts';
-import { CLOUD_TUNE } from '../sky/clouds/cloudTune.ts';
 import { CLOUD_TYPE_TUNE, type CloudTypeId } from '../sky/clouds/cloudLayers.ts';
 import { CLOUD_MAP_TUNE } from '../sky/clouds/cloudMap.ts';
 // The cut's dials (pure: their starts are read here, every change goes through the clouds helper or the dials' own setters).
 import { RECIPE_START, RECIPE_TUNE } from '../sky/clouds/cloudRecipe.ts';
-import { dialMoved, dialNumber, dialState, dialUnit, movedLine, movedTree, onPage, putDialState, type Dial, type DialGroup, type DialSet } from '../ui/dials.ts';
-// The lab-and-menu build of 3 December: every slider's undo and reset (the planet viewer's way), one list of dials with the menu, the
-// place picked, and the sky kept for play.
+import { allDials, dialMoved, dialNumber, dialStart, dialState, dialUnit, movedLine, movedTree, onPage, putDialState, resetDial, type Dial, type DialGroup, type DialSet } from '../ui/dials.ts';
+// The shelves the menu shows them on, the same here.
+import { choiceShown, findDials, idleWords, noteWords, pageHeld, shelvesOf, whereWords, type FoundDial, type Shelf, type ShelfPart, type ShelfSection } from '../ui/dialShelves.ts';
+// Every slider's undo and reset (the planet viewer's way), one list of dials with the menu, the place picked, and the sky kept for play.
 import { DIAL_HISTORY_TUNE, DialHistory, type HistoryChange, type HistoryState } from '../ui/dialHistory.ts';
 import { CLOUD_ADVANCED, HERO_GROUP } from '../sky/clouds/cloudDials.ts';
 import { keptSkyArgs, type KeptSky } from '../sky/clouds/cloudKeep.ts';
@@ -193,23 +192,35 @@ async function recipeDrawn(): Promise<string> {
 export const LAB_OPTIONS: LabOption[] = [];
 
 /**
- * The dial set's groups the lab shows as its tabs, in their order: the one list the debug menu shows too (`cloudDials.ts`'
- * `cloudDialGroups`), every group of the set but the menu's Advanced (the stack and its layers, the map's tune, the ships' ceiling).
- * What Defaults puts back and what Copy line writes. `cloudDialList.test.ts` holds it to the set.
+ * The lab's groups from the set, in the set's order: every group of the one list the debug menu shows too (`cloudDials.ts`'
+ * `cloudDialGroups`) but the menu's Advanced (the stack and its layers, the map's tune, the ships' ceiling). What Defaults puts back and
+ * what Copy line writes.
  */
-export const LAB_DIAL_GROUPS: readonly string[] = ['The type curves', 'Type sheets', 'The scale', 'The situations', 'Storms', HERO_GROUP, 'The light by depth', 'His recipe', 'The look', 'The clouds give way', 'A stuck frame', 'The march', 'Cloud shadows'];
-
-/** The lab's tabs from the set: every group but the menu's Advanced, in the set's order (the one list). */
 export function labGroupsOf(set: DialSet): DialGroup[] {
   return set.groups.filter((g) => g.title !== CLOUD_ADVANCED);
 }
 
-/** Where a dial's start is read: the cut's from `RECIPE_START` (its code's own), every other from the set's shipped value. */
-function dialStart(set: DialSet, d: Dial): number | string | undefined {
-  const m = /^tune\.recipe\.(\w+)$/.exec(d.key);
-  if (m && m[1] in RECIPE_START) return RECIPE_START[m[1] as keyof typeof RECIPE_START];
-  return set.shipped.get(d.key);
+/** The lab's groups on the clouds' own shelves (`cloudShelves.ts`), as the menu shows them: each part of a shelf is a tab. Arranged once a set. */
+const LAB_SHELVES = new WeakMap<DialSet, Shelf[]>();
+export function labShelvesOf(set: DialSet): Shelf[] {
+  let s = LAB_SHELVES.get(set);
+  if (!s) {
+    s = shelvesOf({ ...set, groups: labGroupsOf(set) });
+    LAB_SHELVES.set(set, s);
+  }
+  return s;
 }
+
+/** A tab's id: its shelf and its part. The lab opens on the types' own pages, on the high clouds' where one of them is laid. */
+const tabId = (s: Shelf, p: ShelfPart): string => `${s.id}/${p.id}`;
+const SHAPE_TAB = 'artistic/shape';
+const HIGH_TAB = 'artistic/high';
+/** The dials best possible moves (`LAB_BEST`), by their keys. */
+const BEST_KEYS: readonly string[] = Object.entries(LAB_BEST).flatMap(([table, moved]) => Object.keys(moved).map((k) => `tune.${table}.${k}`));
+/** The most sliders a search draws. */
+const FOUND_MOST = 40;
+/** The find box's key among the panel's fields (it keeps its focus through a redraw as they do). */
+const FIND_KEY = 'lab.find';
 
 /**
  * The lab's flight: the map editor's camera numbers (its Shift, Alt, ease and wheel step), but a start of 150 m/s and a reach to
@@ -276,8 +287,11 @@ export class CloudLab {
   /** The turn the camera stands at (the asked one, or the clearest near it in "one cloud"), and the cover left on its line. */
   private turnNow = 90;
   private blockedNow = 0;
-  /** What best possible moved (`LAB_BEST`), as it stood before: put back when he leaves it or the lab closes; null while the game's drawing stands. */
-  private bestBack: Record<'march' | 'give', Record<string, number>> | null = null;
+  /**
+   * The dials best possible moved (`LAB_BEST`), each as it stood before (one that followed the quality follows it again): put back when it is
+   * left or the lab closes; null while the game's drawing stands.
+   */
+  private bestBack: Map<string, HistoryState> | null = null;
   private busy = false;
   /**
    * Counted up at every close; a step records it as it starts (`stepGen`) and stops at its next check (`live`) once a close has
@@ -292,10 +306,17 @@ export class CloudLab {
   private nextLine = 0;
   private lastFrame = 0;
   private frameMs = 16.7;
-  private dialGroup = 'type';
-  /** Step 2's part B: the Type sheets tab's sheet and situation (Base or one of the ten). */
+  private dialGroup = SHAPE_TAB;
+  /** The page the types' own sliders stand on: which type, and Base or one of the ten hours and weathers. */
   private sheetPick: SheetType = 'cumulus';
   private situationPick = 'base';
+  /** The heading whose hours and weathers were all asked for ("+ add for an hour or a weather"); '' for none. */
+  private asked = '';
+  /** What is typed in the find box, whether only the moved sliders are shown, and whether a shelf that starts shut was opened. */
+  private findText = '';
+  private onlyMoved = false;
+  private shutOpen = false;
+  private onlyButton: HTMLButtonElement | null = null;
   /**
    * The sliders' number fields: what is typed and not yet applied, by the slider's key (kept across every redraw of the panel, so a
    * step finishing while he types never takes it), the key of the field he is typing in, and the field each key has now.
@@ -440,11 +461,11 @@ export class CloudLab {
     // Each opening's history starts clean (the panel's, in memory).
     this.history.clear();
     this.placeWorld = this.state.place === 'place' ? this.state.world : this.host.planetId();
-    // The lab opens at the sheets' Base (every situation's strength nought, Live off: the base sheets, the look as it
-    // was), the Type sheets tab on the page of the laid type's sliders.
+    // The lab opens at the sheets' Base (every situation's strength nought, Live off), on the page of the laid type's sliders.
     setSituationPreview({}, false);
     this.situationPick = 'base';
     this.sheetPick = SHEET_TYPES[PAGE_OF_TYPE[cloudTypeIndex(this.state.type)]] ?? this.sheetPick;
+    this.dialGroup = this.sheetPick === 'cirrus' ? HIGH_TAB : SHAPE_TAB;
     this.lastFrame = 0;
     this.build();
     window.addEventListener('keydown', this.keys, true);
@@ -530,8 +551,7 @@ export class CloudLab {
     window.removeEventListener('dragover', this.dropOver);
     window.removeEventListener('drop', this.drop);
     const d = D();
-    if (this.bestBack) d.clouds({ tune: this.bestBack });
-    this.bestBack = null;
+    this.leaveBest();
     // A storm stood by hand is the lab's own, whether by its buttons or from the console while it was open: let go as the lab closes, never carried
     // by Keep this sky.
     if (STORM_STAND[0] > 0.5) d.clouds({ storm: null });
@@ -775,7 +795,7 @@ export class CloudLab {
       return from && to ? [{ key, from, to }] : [];
     });
     this.history.changedTogether(changes, performance.now());
-    this.sheetPick = 'cirrus';
+    this.dialGroup = HIGH_TAB;
     const s = this.state;
     if (s.type !== 'cirrus' || s.mix || s.cover !== p.cover || s.base >= 0 || s.thickness >= 0) {
       s.type = 'cirrus';
@@ -789,7 +809,7 @@ export class CloudLab {
       await this.findSubject();
       await this.standCamera();
     }
-    this.say(`the high clouds: ${p.label.toLowerCase()} (their sliders: Dials, Type sheets, Cirrus)`);
+    this.say(`the high clouds: ${p.label.toLowerCase()} (their sliders: Dials, Artistic, High clouds)`);
   }
 
   /** Whether a type is laid as separate heaps (its cells), so "one cloud" can frame a heap's own middle. */
@@ -1036,20 +1056,24 @@ export class CloudLab {
   private async applyQuality(): Promise<void> {
     // Once closed the dials are the game's: nothing moved again.
     if (!this.open) return;
-    const q = this.state.quality;
-    const d = D();
-    if (q === 'best') {
+    if (this.state.quality === 'best') {
       if (!this.bestBack) {
-        const as = (moved: Readonly<Record<string, number>>, now: Record<string, number>) => Object.fromEntries(Object.keys(moved).map((k) => [k, now[k]]));
-        this.bestBack = { march: as(LAB_BEST.march, CLOUD_TUNE), give: as(LAB_BEST.give, DYN_TUNE) };
+        this.bestBack = new Map();
+        for (const key of BEST_KEYS) {
+          const s = this.stateOfKey(key);
+          if (s) this.bestBack.set(key, s);
+        }
       }
-      d.clouds({ tune: LAB_BEST });
-    } else if (this.bestBack) {
-      d.clouds({ tune: this.bestBack });
-      this.bestBack = null;
-    }
+      D().clouds({ tune: LAB_BEST });
+    } else this.leaveBest();
     await frames(2);
     this.live();
+  }
+
+  /** Best possible's dials back as each stood before it. */
+  private leaveBest(): void {
+    for (const [key, s] of this.bestBack ?? []) this.putKeyState(key, s);
+    this.bestBack = null;
   }
 
   // ------------------------------------------------------------------------------------------------------------- the photos
@@ -1397,6 +1421,7 @@ export class CloudLab {
 
     // The dials
     const di = this.section(root, 'Dials', "The clouds' own sliders. Type a number in a box and press Enter (or click away) to set it exactly; Defaults, at the top, puts every one back. Copy line gives the line to paste back to me.");
+    di.appendChild(this.findRow());
     this.dialsBox = el('div');
     di.appendChild(this.dialsBox);
     this.renderDials();
@@ -1509,71 +1534,133 @@ export class CloudLab {
     // The high clouds' looks: lit while the Cirrus page's sliders stand at one and cirrus is what is laid.
     const ice = el('div', 'clab-opt');
     ice.appendChild(el('div', 'clab-label', 'High clouds'));
-    ice.title = "each picture of the high clouds by itself, or the mixture the game draws: cirrus laid at a cover that shows it, and the sliders of the Cirrus page (Dials, Type sheets) set to it, one step Ctrl+Z takes back";
+    ice.title = "each picture of the high clouds by itself, or the mixture the game draws: cirrus laid at a cover that shows it, and their sliders (Dials, High clouds) set to it, one step Ctrl+Z takes back";
     const on = this.state.type === 'cirrus' && !this.state.mix ? iceLookNow() : '';
     ice.appendChild(this.buttons(LAB_ICE_PRESETS.map((p) => ({ id: p.id, label: p.label, note: p.note })), on, (v) => void this.run('laying the high clouds', () => this.applyIcePreset(v))));
     box.appendChild(ice);
   }
 
-  /**
-   * The lab's tabs: the one list of the clouds' dial groups the debug menu shows too (`labGroupsOf`: every group of the set but the
-   * menu's Advanced), in its order. The type curves' tab shows the pages of the types laid (a preset's mix, each of its types); the
-   * Type sheets tab picks its page (a sheet, a situation) with the group's own facets. Labels, notes and ranges are the list's own.
-   */
-  private dialGroups(): { id: string; title: string; group: DialGroup }[] {
-    const set = this.host.cloudDials();
-    if (!set) return [];
-    const mix = this.state.mix ? labPresetOf(this.state.mix) : null;
-    const types = mix ? mix.layer.types : [this.state.type];
-    const name = mix ? mix.label : labTypeOf(this.state.type).label;
-    return labGroupsOf(set).map((g) => {
-      if (g.title === 'The type curves') return { id: g.title, title: `The type curves (${name})`, group: { ...g, dials: g.dials.filter((d) => types.includes(d.page?.[0] ?? '')) } };
-      return { id: g.title, title: g.title, group: g };
-    });
+  /** The box that finds a slider by any word of its name or its note, and the button that shows the moved ones alone. */
+  private findRow(): HTMLElement {
+    const row = el('div', 'clab-find');
+    const q = el('input', 'clab-q');
+    q.type = 'search';
+    q.placeholder = 'find a slider by any word';
+    q.spellcheck = false;
+    q.value = this.findText;
+    q.oninput = () => {
+      this.findText = q.value;
+      this.renderDials();
+    };
+    q.onkeydown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      q.value = '';
+      this.findText = '';
+      this.renderDials();
+    };
+    q.onfocus = () => {
+      this.typing = FIND_KEY;
+    };
+    q.onblur = () => {
+      if (this.rendering > 0 || !q.isConnected || this.fields.get(FIND_KEY) !== q) return;
+      if (this.typing === FIND_KEY) this.typing = null;
+    };
+    this.fields.set(FIND_KEY, q);
+    this.onlyButton = el('button', 'clab-b', 'Changed only');
+    this.onlyButton.title = 'only the sliders that stand away from their start, from every tab';
+    this.onlyButton.onclick = () => {
+      this.onlyMoved = !this.onlyMoved;
+      this.renderDials();
+    };
+    row.append(q, this.onlyButton);
+    return row;
   }
 
-  /** Whether any dial on a page of a group stands off its start (the page's button's mark). */
-  private pageHeld(g: DialGroup, page: readonly string[]): boolean {
-    const set = this.host.cloudDials();
-    return !!set && g.dials.some((d) => onPage(d, page) && dialMoved(set, d));
+  /** A slider found, shown where it lives: its tab, and its page where it stands on one. */
+  private showDial(f: FoundDial): void {
+    this.findText = '';
+    this.onlyMoved = false;
+    this.dialGroup = tabId(f.shelf, f.part);
+    if (f.dial.page) {
+      this.sheetPick = f.dial.page[0] as SheetType;
+      if (f.dial.page[1]) this.situationPick = f.dial.page[1];
+    }
+    // (Drawn whole: the find box is emptied with it.)
+    this.renderPanel();
+  }
+
+  /** The sliders found, or the moved ones, each under where it lives (pressed, its tab is shown). */
+  private drawFound(box: HTMLElement, set: DialSet): void {
+    const found = findDials(set, labShelvesOf(set), this.findText, this.onlyMoved);
+    if (!found.length) box.appendChild(el('div', 'clab-note', this.onlyMoved ? 'No slider with those words stands away from its start.' : 'No slider here has all of those words.'));
+    let where = '';
+    for (const f of found.slice(0, FOUND_MOST)) {
+      const w = whereWords(f);
+      if (w !== where) {
+        where = w;
+        const b = el('button', 'clab-x clab-where', w);
+        b.title = 'show it on its tab';
+        b.onclick = () => this.showDial(f);
+        box.appendChild(b);
+      }
+      box.appendChild(this.dialRow(f.dial));
+    }
+    if (found.length > FOUND_MOST) box.appendChild(el('div', 'clab-note', `And ${found.length - FOUND_MOST} more: type another word.`));
   }
 
   /**
-   * The Type sheets tab (step 2's part B, from the one list since the lab-and-menu build): the sheet and the situation as the group's
-   * own facets (picking a situation puts it at full and every other at nought, unless Live), the page's notes (what real clouds do and
-   * the sliders to try, from his tab; what the situation may not hold and why), the page's sliders (a situation's showing the RESULT
-   * and keeping the change, marked • where held, its ↺ the clear), the sheet's own Defaults, and a strength slider for each situation
-   * to preview blends, or with Live the game's own strengths as numbers.
+   * A heading whose sliders stand a page at a time: the type and the hour or weather as rows of buttons (picking one puts it at full and
+   * every other at nought, unless Live; those that hold nothing wait behind the add button), the page's notes (what real clouds do and the
+   * sliders to try; what the situation may not hold and why), the page's sliders (a situation's showing the RESULT and keeping the
+   * change, marked • where held, its ↺ the clear), and under a type's own pages the type's Defaults and a strength slider for each
+   * situation to preview blends, or with Live the game's own strengths as numbers.
    */
-  private drawSheets(box: HTMLElement, g: DialGroup): void {
-    const t = SHEET_TYPES.indexOf(this.sheetPick);
+  private drawSheets(box: HTMLElement, set: DialSet, x: ShelfSection): void {
     const live = SHEET_STRENGTH.live[0] > 0.5;
-    const [fSheet, fSit] = g.facets ?? [];
+    const [fSheet, fSit] = x.pages;
     if (!fSheet || !fSit) return;
-    box.appendChild(el('div', 'clab-note', "Sheet: the type whose own sliders these are (Towers' mix holds three; Cirrus is every high cloud's). Situation: Base, or one of the ten put at full to tune its change; each slider shows the result and keeps the change from the base (• where held; ↺ clears it)."));
-    box.appendChild(this.buttons(fSheet.choices.map((c) => ({ id: c.id, label: `${c.label}${this.pageHeld(g, [c.id]) ? ' •' : ''}`, note: c.note ?? '' })), this.sheetPick, (v) => {
-      this.sheetPick = v as SheetType;
-      this.renderDials();
-    }));
-    box.appendChild(this.buttons(fSit.choices.map((c) => ({ id: c.id, label: `${c.label}${c.id !== 'base' && this.pageHeld(g, [this.sheetPick, c.id]) ? ' •' : ''}`, note: (SITUATION_NOTES[this.sheetPick] as Record<string, string | undefined>)[c.id] ?? c.note ?? '' })), this.situationPick, (v) => {
+    // (The pick is one for every tab: a heading that has no page for it stands on its own first.)
+    const sheet = (fSheet.choices.some((c) => c.id === this.sheetPick) ? this.sheetPick : x.first[0]) as SheetType;
+    const t = SHEET_TYPES.indexOf(sheet);
+    const page = [sheet, fSit.choices.some((c) => c.id === this.situationPick) ? this.situationPick : 'base'];
+    if (fSheet.choices.length > 1) {
+      box.appendChild(this.buttons(fSheet.choices.map((c) => ({ id: c.id, label: `${c.label}${pageHeld(set, x, fSheet, page, c.id) ? ' •' : ''}`, note: c.note ?? '' })), sheet, (v) => {
+        this.sheetPick = v as SheetType;
+        this.asked = '';
+        this.renderDials();
+      }));
+    }
+    const shown = fSit.choices.filter((c) => this.asked === x.id || choiceShown(set, x, fSit, page, c.id));
+    const sits = this.buttons(shown.map((c) => ({ id: c.id, label: `${c.label}${c.id !== 'base' && pageHeld(set, x, fSit, page, c.id) ? ' •' : ''}`, note: (SITUATION_NOTES[sheet] as Record<string, string | undefined>)[c.id] ?? c.note ?? '' })), page[1], (v) => {
       this.situationPick = v;
+      this.asked = '';
       if (!(SHEET_STRENGTH.live[0] > 0.5)) setSituationPreview(v === 'base' ? {} : { [v]: 1 }, false);
-      this.say(v === 'base' ? `${CLOUD_TYPE_WORDS[this.sheetPick]}: its base` : `${SITUATION_WORDS[v as keyof typeof SITUATION_WORDS]}${live ? " (Live: the game's own strengths stand)" : ' at full, every other at nought'}`);
+      this.say(v === 'base' ? `${CLOUD_TYPE_WORDS[sheet]}: its base` : `${SITUATION_WORDS[v as keyof typeof SITUATION_WORDS]}${live ? " (Live: the game's own strengths stand)" : ' at full, every other at nought'}`);
       this.renderDials();
-    }));
-    const page = [this.sheetPick, this.situationPick];
-    for (const line of g.pageNotes?.(page) ?? []) box.appendChild(el('div', 'clab-note', line));
-    for (const d of g.dials) if (onPage(d, page)) box.appendChild(this.dialRow(d));
+    });
+    if (shown.length < fSit.choices.length) {
+      const add = el('button', 'clab-b clab-add', `+ ${fSit.add}`);
+      add.title = 'an hour or a weather this type is to change in';
+      add.onclick = () => {
+        this.asked = x.id;
+        this.renderDials();
+      };
+      sits.appendChild(add);
+    }
+    box.appendChild(sits);
+    for (const line of x.pageNotes?.(page) ?? []) box.appendChild(el('div', 'clab-note', line));
+    for (const d of x.dials) if (onPage(d, page)) box.appendChild(this.dialRow(d));
+    if (x.id !== 'types' && x.id !== 'high') return;
     const row = el('div', 'clab-row');
-    const def = el('button', 'clab-b', `Defaults of ${CLOUD_TYPE_WORDS[this.sheetPick]}`);
-    def.title = "this sheet's base back to its start (His recipe's, or the high clouds' own) and every one of its situations empty (one step Ctrl+Z takes back)";
+    const def = el('button', 'clab-b', `Defaults of ${CLOUD_TYPE_WORDS[sheet]}`);
+    def.title = 'every slider of this type back to its start, its hours and weathers empty (one step Ctrl+Z takes back)';
     def.onclick = () => {
-      const set = this.host.cloudDials();
-      const mine = g.dials.filter((d) => d.page?.[0] === this.sheetPick);
-      const before = set ? mine.map((d) => ({ d, from: dialState(set, d) })) : [];
+      const mine = allDials(set).filter((d) => d.key.startsWith(`tune.sheets.${sheet}.`));
+      const before = mine.map((d) => ({ d, from: dialState(set, d) }));
       clearSheet(t);
-      if (set) this.history.changedTogether(before.map(({ d, from }) => ({ key: d.key, from, to: dialState(set, d) })), performance.now());
-      this.say(`${CLOUD_TYPE_WORDS[this.sheetPick]}'s sheet back to its start`);
+      this.history.changedTogether(before.map(({ d, from }) => ({ key: d.key, from, to: dialState(set, d) })), performance.now());
+      this.say(`${CLOUD_TYPE_WORDS[sheet]}'s sheet back to its start`);
       this.renderDials();
       this.renderOptions();
     };
@@ -1619,27 +1706,68 @@ export class CloudLab {
 
   private drawDials(box: HTMLElement): void {
     box.textContent = '';
-    const groups = this.dialGroups();
-    box.appendChild(this.buttons(groups.map((g) => ({ id: g.id, label: g.title, note: g.group.note ?? '' })), this.dialGroup, (v) => {
-      this.dialGroup = v;
-      this.renderDials();
-    }));
-    const g = groups.find((x) => x.id === this.dialGroup) ?? groups[0];
-    if (!g) return;
-    if (g.group.facets?.length && g.id === 'Type sheets') {
-      this.drawSheets(box, g.group);
+    const set = this.host.cloudDials();
+    if (!set) return;
+    const moved = labGroupsOf(set).reduce((n, g) => n + g.dials.filter((d) => dialMoved(set, d)).length, 0);
+    if (this.onlyButton) {
+      this.onlyButton.textContent = moved ? `Changed only (${moved})` : 'Changed only';
+      this.onlyButton.classList.toggle('clab-on', this.onlyMoved);
+    }
+    if (this.findText.trim() || this.onlyMoved) {
+      this.drawFound(box, set);
       return;
     }
-    if (g.group.note) box.appendChild(el('div', 'clab-note', g.group.note));
-    const best = this.bestKeys();
-    if (g.group.dials.some((d) => best.has(d.key))) box.appendChild(el('div', 'clab-note', 'Best possible has moved some of these; they go back when you leave it, and Copy line leaves them out.'));
-    // (The hero storm's sliders show nothing until one is stood, so its buttons come first there; the Storms tab's sliders are every storm's, the one by hand after them.)
-    if (g.id === HERO_GROUP) {
-      this.drawStormHere(box);
-      box.appendChild(el('h3', '', 'Its sliders'));
+    // A row of tabs a shelf, one a part; a shelf that starts shut (Debugging) shows its tabs once it is opened.
+    const tabs = this.dialTabs();
+    const now = tabs.find((t) => t.id === this.dialGroup) ?? tabs.find((t) => t.id === SHAPE_TAB) ?? tabs[0];
+    if (!now) return;
+    for (const s of labShelvesOf(set)) {
+      const open = !s.shut || this.shutOpen || now.shelf === s;
+      const row = el('div', 'clab-row');
+      const name = el(s.shut ? 'button' : 'span', s.shut ? 'clab-x clab-shelf' : 'clab-shelf', s.shut ? `${open ? '▾' : '▸'} ${s.title}` : s.title);
+      name.title = s.note;
+      if (s.shut) {
+        name.onclick = () => {
+          this.shutOpen = !open;
+          if (open && now.shelf === s) this.dialGroup = SHAPE_TAB;
+          this.renderDials();
+        };
+      }
+      row.appendChild(name);
+      for (const p of open ? s.parts : []) {
+        const id = tabId(s, p);
+        const b = el('button', id === now.id ? 'clab-b clab-on' : 'clab-b', p.title);
+        b.title = p.note;
+        b.onclick = () => {
+          this.dialGroup = id;
+          this.renderDials();
+        };
+        row.appendChild(b);
+      }
+      box.appendChild(row);
     }
-    for (const d of g.group.dials) box.appendChild(this.dialRow(d));
-    if (g.id === 'Storms') this.drawStormHere(box);
+    const p = now.part;
+    box.appendChild(el('h3', 'clab-part', p.title));
+    if (p.note) box.appendChild(el('div', 'clab-note', p.note));
+    const best = this.bestKeys();
+    if (p.sections.some((x) => x.dials.some((d) => best.has(d.key)))) box.appendChild(el('div', 'clab-note', 'Best possible has moved some of these; they go back when you leave it, and Copy line leaves them out.'));
+    for (const x of p.sections) {
+      if (x.title) box.appendChild(el('h3', '', x.title));
+      if (x.note) box.appendChild(el('div', 'clab-note', x.note));
+      // (The storm by hand has sliders that show nothing until one is stood, so its buttons come before them.)
+      if (x.id === 'byHand') {
+        this.drawStormHere(box);
+        box.appendChild(el('h3', '', 'Its sliders'));
+      }
+      if (x.pages.length) this.drawSheets(box, set, x);
+      else for (const d of x.dials) box.appendChild(this.dialRow(d));
+    }
+  }
+
+  /** The lab's tabs, shelf by shelf: each part of a shelf, with what it holds. */
+  private dialTabs(): { id: string; shelf: Shelf; part: ShelfPart }[] {
+    const set = this.host.cloudDials();
+    return set ? labShelvesOf(set).flatMap((shelf) => shelf.parts.map((part) => ({ id: tabId(shelf, part), shelf, part }))) : [];
   }
 
   /** A storm stood by hand in the lab (`clouds({ storm })`): the shape picked (0 our own, else its number in `HERO_SHAPES`), where it was stood, its age. The lab's own, let go as the lab closes. */
@@ -1716,11 +1844,34 @@ export class CloudLab {
     return r.drawn ? `${shape.words[0].toUpperCase()}${shape.words.slice(1)} stands, ${String(r.km)} km off.` : `Our own storm stands: ${String(r.why)}.`;
   }
 
+  /** A dial's row, and under it why it does nothing now, where it does nothing (written again whenever another slider moves). */
   private dialRow(d: Dial): HTMLElement {
+    const r = this.dialRowOf(d);
+    if (!d.idle) return r;
+    const why = el('div', 'clab-idle');
+    const write = () => {
+      const w = idleWords(d);
+      why.textContent = w;
+      why.classList.toggle('clab-none', !w);
+      r.classList.toggle('clab-off', !!w);
+    };
+    write();
+    r.appendChild(why);
+    const unit = this.units.get(d.key);
+    this.units.set(d.key, () => {
+      if (d.kind === 'number') unit?.();
+      if (why.isConnected) write();
+    });
+    return r;
+  }
+
+  private dialRowOf(d: Dial): HTMLElement {
+    const set = this.host.cloudDials();
+    const note = set ? noteWords(set, d) : d.note;
     if (d.kind === 'choice') {
       const r = el('div', 'clab-opt');
       r.appendChild(el('div', 'clab-label', d.label));
-      r.title = d.note;
+      r.title = note;
       r.appendChild(this.buttons(d.choices.map((c) => ({ id: c, label: c, note: d.note })), d.get(), (v) => {
         const set = this.host.cloudDials();
         const from = dialState(set, d);
@@ -1734,7 +1885,7 @@ export class CloudLab {
     }
     // A held dial (a sheet's) is marked where it holds a number of its own (a situation's change, a type's own base).
     const held = !!d.hold && d.hold.moved();
-    return this.slider(`${held ? '• ' : ''}${d.label}`, d.note, d.min, d.max, d.step, () => d.get(), (v) => {
+    return this.slider(`${held ? '• ' : ''}${d.label}`, note, d.min, d.max, d.step, () => d.get(), (v) => {
       const w = d.set(v);
       if (w.length) this.say(`${d.label}: ${w.join('; ')}`);
       // A sheet's moved mark and its page's are drawn again with the slider's own result, and which preset is lit with them.
@@ -1777,11 +1928,7 @@ export class CloudLab {
     const set = this.host.cloudDials();
     const d = this.dialOf(key);
     if (d && set) {
-      if (d.kind === 'number' && d.hold) return d.hold.clear();
-      const start = dialStart(set, d);
-      if (d.kind === 'number' && typeof start === 'number') return d.set(start);
-      if (d.kind === 'choice' && typeof start === 'string') return d.set(start);
-      return [];
+      return resetDial(set, d);
     }
     const k = this.knobs.get(key);
     if (k) k.set(k.start());
@@ -1921,8 +2068,7 @@ export class CloudLab {
 
   /** The dials best possible holds while it stands (their keys: the march's and the give-way's switch), none on the game's drawing. */
   private bestKeys(): Set<string> {
-    if (this.state.quality !== 'best') return new Set();
-    return new Set([...Object.keys(LAB_BEST.march).map((k) => `tune.march.${k}`), ...Object.keys(LAB_BEST.give).map((k) => `tune.give.${k}`)]);
+    return new Set(this.state.quality === 'best' ? BEST_KEYS : []);
   }
 
   /**
@@ -1938,9 +2084,8 @@ export class CloudLab {
   }
 
   /**
-   * Defaults: every dial of every tab (the one list, `labGroupsOf`, each type's sheets among them) back to its start through its own
-   * setter, the cut's from `RECIPE_START`, a sheet's cleared, every
-   * other from the set's shipped value: one step of the history, which Ctrl+Z takes back whole. The view, the sun and the quality stay:
+   * Defaults: every dial of every tab (the one list, `labGroupsOf`, each type's sheets among them) back to its start (`dialStart`)
+   * through its own setter, a sheet's cleared: one step of the history, which Ctrl+Z takes back whole. The view, the sun and the quality stay:
    * best possible's own dials keep standing while it does, and what leaving it gives back becomes their starts. What is typed
    * and not applied is dropped. Where the dilation moved, the noise bakes again behind the loading screen and this waits for it, as a
    * preset does.
@@ -1958,28 +2103,17 @@ export class CloudLab {
     let moved = 0;
     for (const g of labGroupsOf(set)) {
       for (const d of g.dials) {
-        if (d.kind === 'number' && d.hold) {
-          // A sheet's dial: cleared (a type's own base, a situation's change).
-          if (!d.hold.moved()) continue;
-          const from = dialState(set, d);
-          moved++;
-          words.push(...d.hold.clear());
-          changes.push({ key: d.key, from, to: dialState(set, d) });
-          continue;
-        }
         const start = dialStart(set, d);
-        if (start === undefined) continue;
         if (best.has(d.key)) {
-          // Held by best possible: what leaving it puts back is the start (a switch's by its place among its two words, off and on).
-          const [, table, k] = d.key.split('.');
-          if (this.bestBack) this.bestBack[table as 'march' | 'give'][k] = d.kind === 'choice' ? d.choices.indexOf(String(start)) : Number(start);
+          // Held by best possible: what leaving it puts back is the start.
+          if (start !== undefined) this.bestBack?.set(d.key, { v: start, on: false });
           continue;
         }
-        if (d.get() === start) continue;
+        // One that holds a number of its own (a sheet's, one that follows the quality) says itself whether it has moved, and is let go.
+        if (d.hold ? !d.hold.moved() : start === undefined || d.get() === start) continue;
         const from = dialState(set, d);
         moved++;
-        if (d.kind === 'number' && typeof start === 'number') words.push(...d.set(start));
-        else if (d.kind === 'choice' && typeof start === 'string') words.push(...d.set(start));
+        words.push(...resetDial(set, d));
         changes.push({ key: d.key, from, to: dialState(set, d) });
       }
     }
@@ -2298,6 +2432,16 @@ function ensureStyle(): void {
   font: inherit; cursor: pointer; }
 .clab-b:hover, .clab-x:hover { border-color: var(--accent); }
 .clab-b.clab-on { background: color-mix(in srgb, var(--accent) 30%, var(--void)); border-color: var(--accent); }
+.clab-find { display: flex; gap: 4px; margin: 4px 0; }
+.clab-q { flex: 1 1 auto; min-width: 0; background: var(--void); color: var(--ink); border: 1px solid var(--edge); border-radius: 5px; padding: 3px 6px; font: inherit; }
+.clab-q:focus { outline: none; border-color: var(--accent); }
+.clab-shelf { min-width: 76px; align-self: center; color: var(--accent); font-size: 12px; font-weight: 600; text-align: left; }
+.clab-sec h3.clab-part { margin-top: 10px; font-size: 14px; }
+.clab-add { color: var(--muted); border-style: dashed; }
+.clab-where { display: block; margin: 8px 0 2px; padding: 0 6px; color: var(--shield); font-size: 12px; text-align: left; }
+.clab-idle { grid-column: 1 / -1; color: var(--warn); font-size: 11px; }
+.clab-none { display: none; }
+.clab-off > .clab-label { color: var(--muted); }
 .clab-slider { display: grid; grid-template-columns: 100px minmax(50px, 1fr) 58px 28px 20px 20px; gap: 4px; align-items: center; margin: 3px 0; }
 .clab-back, .clab-reset { padding: 0 2px !important; font-size: 12px; line-height: 18px; }
 .clab-x:disabled, .clab-b:disabled { opacity: 0.35; cursor: default; border-color: var(--rule); }

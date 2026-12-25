@@ -31,8 +31,6 @@ export interface FxWeather {
 export interface FxFrameInput {
   camera: THREE.PerspectiveCamera;
   dt: number;
-  /** The frame's real interval, s, uncapped (`dt` is the game's step, capped at 50 ms). Only the clouds' bake reads it, on its switch (C1.4). */
-  realDt: number;
   sun: SunInfo | null;
   /** The camera is inside a portal building: the world shows only through its exits, at stencil 2. */
   portalView: boolean;
@@ -168,8 +166,6 @@ export interface FxFrameContext {
   readonly settings: FxSettings;
   camera: THREE.PerspectiveCamera;
   dt: number;
-  /** The frame's real interval, s, uncapped (`FxFrameInput.realDt`). */
-  realDt: number;
   /** Seconds of effects time, for anything that moves on its own. */
   time: number;
   frame: number;
@@ -197,13 +193,6 @@ export interface FxFrameContext {
   readonly tanHalfFov: THREE.Vector2;
   /** No history this frame: a reset, a resize, the effects switched in, or the first frame. */
   cameraCut: boolean;
-  /**
-   * This frame's cut is more than a resize: a reset (a teleport, a new world, the effects switched in) or the first frame. The clouds'
-   * light bake keeps its grids through a resize alone on its switch (C1.6). Cleared with `cameraCut`.
-   */
-  cutJump: boolean;
-  /** Seconds of real time (the sum of `realDt`), for what keeps a clock of its own across frames it did not run on. */
-  realTime: number;
   /** The scene target's colour, for the sanitize pass only. */
   readonly sceneColor: THREE.Texture;
   /** The scene target's depth and stencil. Sample it only while drawing into something else. */
@@ -291,7 +280,6 @@ export function createContext(renderer: THREE.WebGLRenderer, settings: FxSetting
     settings,
     camera: new THREE.PerspectiveCamera(),
     dt: 1 / 60,
-    realDt: 1 / 60,
     time: 0,
     frame: 0,
     width: sceneTarget.width,
@@ -311,9 +299,6 @@ export function createContext(renderer: THREE.WebGLRenderer, settings: FxSetting
     cameraPos: new THREE.Vector3(),
     tanHalfFov: new THREE.Vector2(1, 1),
     cameraCut: true,
-    cutJump: true,
-    // Begun as a fraction (a field begun as a whole number boxes every fraction written after it).
-    realTime: 0.5,
     sceneColor: sceneTarget.texture,
     // The scene target is always built with one (postfx.ts), and a resize keeps it.
     depth: sceneTarget.depthTexture as THREE.DepthTexture,
@@ -389,8 +374,6 @@ export function updateContext(ctx: FxFrameContext, input: FxFrameInput, size: TH
   const cam = input.camera;
   ctx.camera = cam;
   ctx.dt = input.dt;
-  ctx.realDt = input.realDt;
-  ctx.realTime += input.realDt > 0 ? input.realDt : 0;
   ctx.time += input.dt;
   ctx.width = size.x;
   ctx.height = size.y;

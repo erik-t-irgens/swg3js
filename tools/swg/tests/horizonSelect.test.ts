@@ -14,6 +14,7 @@ import * as TODAY from '../../../src/world/horizon/horizonMath.ts';
 import { HORIZON_TUNE, HoleGrid, LEAF, RingSelector, cameraFrustum, ringEdgeLevel, type MinMaxPyramid, type RingAsk } from '../../../src/world/horizon/horizonMath.ts';
 import { atBase, withFault } from './atBase.ts';
 import { newAsk, rolling, testAsk, testCamera, testHole, testPyramid } from './horizonFixtures.ts';
+import { tierStart } from '../../../src/ui/qualityTiers.ts';
 
 let checks = 0;
 const ok = (cond: boolean, what: string) => {
@@ -451,14 +452,17 @@ function worst(mod: M, poses: number): { wanted: number; left: number; seen: num
 
 {
   const say = (r: ReturnType<typeof worst>) => `${r.wanted} pieces wanted in ${r.views} views, ${r.left} not kept, ${r.seen} of those could be seen`;
-  for (const reach of [8000, 16000]) {
+  // Low's and Medium's, the same twice as far, and High's and Ultra's.
+  for (const [reach, lod0] of [[8000, 1400], [16000, 1400], [tierStart('horizon.reach', 'high'), tierStart('horizon.lod0', 'high')]]) {
     HORIZON_TUNE.reach = reach;
+    HORIZON_TUNE.lod0 = lod0;
     const r = worst(TODAY, 60);
     // (A view whose taller reach asks for a level more is chosen again and not looked at: a handful.)
-    ok(r.seen === 0 && r.let < r.views / 50 && r.wanted > 500_000, `at its worst, the eye moved the whole slack and the look turned the whole allowance at once, the kept choice leaves out nothing that could be seen at ${reach / 1000} km (${say(r)}; ${(r.kept / 60).toFixed(0)} kept against ${(r.fresh / r.views).toFixed(0)} a frame's own)`);
+    ok(r.seen === 0 && r.let < r.views / 50 && r.wanted > 500_000, `at its worst, the eye moved the whole slack and the look turned the whole allowance at once, the kept choice leaves out nothing that could be seen at ${reach / 1000} km with level 0 to ${lod0} m (${say(r)}; ${(r.kept / 60).toFixed(0)} kept against ${(r.fresh / r.views).toFixed(0)} a frame's own)`);
   }
   // Each part of the margin taken out: the same test sees ground missing, so it can.
   HORIZON_TUNE.reach = 8000;
+  HORIZON_TUNE.lod0 = 1400;
   const FILE = 'src/world/horizon/horizonMath.ts';
   for (const [what, was, to] of [
     ['the sides are not moved out by the slack', 'plane.constant = KEEP_SLACK - (', 'plane.constant = 0 - ('],

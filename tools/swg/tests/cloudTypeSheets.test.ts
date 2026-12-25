@@ -11,7 +11,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { CLOUD_LAYER_MAX, CLOUD_TYPES, CLOUD_TYPE_COUNT, CLOUD_LAYER_VEC4, cleanLayer, packStack, newStackFrame, CLOUD_STACK_FLOATS } from '../../../src/sky/clouds/cloudLayers.ts';
-import { RECIPE_START, RECIPE_TUNE, RECIPE_RANGE, RECIPE_CURVE_KEYS, recipeFrameInto, recipeShapeAtInto, RECIPE_FRAME_FLOATS, RECIPE_LAYER_FLOATS } from '../../../src/sky/clouds/cloudRecipe.ts';
+import { RECIPE_START, RECIPE_TUNE, RECIPE_RANGE, recipeFrameInto, recipeShapeAtInto, RECIPE_FRAME_FLOATS, RECIPE_LAYER_FLOATS } from '../../../src/sky/clouds/cloudRecipe.ts';
 import { RECIPE_U, writeRecipeFrame } from '../../../src/sky/clouds/cloudRecipeGpu.ts';
 import { SHEET_LOOK, SHEET_LOOK_RANGE } from '../../../src/sky/clouds/cirrusSheet.ts';
 import { CLOUD_FEED } from '../../../src/sky/clouds/cloudTune.ts';
@@ -21,6 +21,7 @@ import { CLOUD_IN, CLOUD_RUN, CloudRun } from '../../../src/sky/clouds/cloudRun.
 import { climateFor, STEP_SECONDS } from '../../../src/world/weatherSchedule.ts';
 import * as S from '../../../src/sky/clouds/cloudSheets.ts';
 import { STORM_TUNE } from '../../../src/sky/clouds/cloudStorm.ts';
+import { curveOf } from './typeCurve.ts';
 
 let checks = 0;
 const ok = (cond: boolean, what: string): void => {
@@ -28,6 +29,10 @@ const ok = (cond: boolean, what: string): void => {
   checks++;
 };
 const T0 = { ...RECIPE_TUNE };
+/** Each low type's curve at its start: the share of its height it is full to, and the share its top is at. */
+const CURVES: Record<string, readonly [number, number]> = { stratus: [0.8, 1], stratocumulus: [0.1, 0.3], cumulus: [0.2, 1], towering: [0.475, 1], cumulonimbus: [0.75, 1], nimbostratus: [0.6, 1] };
+/** The older anvil's three at their starts. */
+const OLDER: Record<string, number> = { anvil: 0.9, anvilDepth: 1050, anvilLean: 2000 };
 const reset = (): void => {
   S.clearSheets();
   S.setSituationPreview({}, true);
@@ -53,8 +58,8 @@ const stepAt = (hour: number, tau: number): void => {
   const alto = ['altocumulus', 'altostratus'];
   ok(CLOUD_TYPES.every((t) => reads[t] === (ice.includes(t) || alto.includes(t) ? 'stratocumulus' : t)), `the cut reads each low type's own sheet, and stratocumulus's for the alto types and for an ice type mixed into a lower layer (${JSON.stringify(reads)})`);
   ok(CLOUD_TYPES.every((t) => pages[t] === (ice.includes(t) ? 'cirrus' : reads[t])), `and each type's sliders are on its own page, every ice type's on cirrus's (${JSON.stringify(pages)})`);
-  ok(CLOUD_TYPES.every((t) => RECIPE_CURVE_KEYS[t].join() === `${reads[t]}From,${reads[t]}To`), "each type's height curve is its sheet's own pair");
-  ok(!Object.keys(RECIPE_START).some((k) => k.startsWith('cirrus')), 'the cut has no curve of the high clouds left');
+  ok(CLOUD_TYPES.every((t) => curveOf(t).join() === CURVES[reads[t]].join()), "each type's height curve is its sheet's own pair, at its start");
+  ok(!Object.keys(RECIPE_START).some((k) => k in OLDER || S.SHEET_TYPES.some((t) => k === `${t}From` || k === `${t}To`)), "the shared recipe holds no type's curve and no anvil: each is on its type's own page");
   const cutKeys = S.SHEET_KEYS.filter((k) => !(k in SHEET_LOOK));
   ok(S.SHEET_TYPES.every((t) => t === 'cirrus' || (t === 'cumulonimbus' ? S.SHEET_PAGE_KEYS[t].join() === cutKeys.join() && cutKeys.length === 29 : S.SHEET_PAGE_KEYS[t].join() === S.SHEET_PAGE_KEYS.stratocumulus.join() && !S.SHEET_PAGE_KEYS[t].includes('anvil') && S.SHEET_PAGE_KEYS[t].length === 16)), "each low page has its own list of the cut's sliders: cumulonimbus's all twenty nine, every other page's the sixteen with no anvil");
   ok(S.SHEET_PAGE_KEYS.cirrus.join() === S.CIRRUS_KEYS.join() && [...S.CIRRUS_KEYS].sort().join() === Object.keys(SHEET_LOOK).sort().join() && S.CIRRUS_KEYS.every((k, i) => S.CIRRUS_AT[k] === i && S.SK[k] === cutKeys.length + i), `cirrus's page is the drawn sheet's look, every number of it once and nothing of the cut's (${S.CIRRUS_KEYS.length})`);
@@ -64,7 +69,7 @@ const stepAt = (hour: number, tau: number): void => {
       const k = S.SK[key];
       // (Step 3's parts 5 and 6: the storm anvil's keys, which have no shared number, start at their own, `STORM_ANVIL_KEYS`.)
       const anvil = (S.STORM_ANVIL_KEYS as Record<string, { start: number }>)[key];
-      const want = key in SHEET_LOOK ? SHEET_LOOK[key as keyof typeof SHEET_LOOK] : anvil ? anvil.start : key === 'from' ? RECIPE_START[RECIPE_CURVE_KEYS[S.SHEET_TYPES[t]][0]] : key === 'to' ? RECIPE_START[RECIPE_CURVE_KEYS[S.SHEET_TYPES[t]][1]] : key === 'lean' || key === 'stretch' ? 0 : RECIPE_START[key as keyof typeof RECIPE_START];
+      const want = key in SHEET_LOOK ? SHEET_LOOK[key as keyof typeof SHEET_LOOK] : anvil ? anvil.start : key === 'from' ? CURVES[S.SHEET_TYPES[t]][0] : key === 'to' ? CURVES[S.SHEET_TYPES[t]][1] : key in OLDER ? OLDER[key] : key === 'lean' || key === 'stretch' ? 0 : RECIPE_START[key as keyof typeof RECIPE_START];
       if (!Object.is(S.baseOf(t, k), want)) bad++;
     }
   }
@@ -97,12 +102,12 @@ const stepAt = (hour: number, tau: number): void => {
   }
   for (let c = 0; c < CLOUD_TYPE_COUNT; c++) {
     if (!(U.tp[c].x === 0 && U.tp[c].y === 0 && U.tp[c].z === 0 && U.tr[c].x === 0 && U.tr[c].y === 0 && U.tr[c].z === 0)) lbad++;
-    const [a, b] = RECIPE_CURVE_KEYS[CLOUD_TYPES[c]];
+    const [a, b] = CURVES[S.SHEET_TYPES[S.SHEET_OF_TYPE[c]]];
     // (Step 3's part 3: with Storms on cumulonimbus's place lanes are the stand-in's, towering's, and its own curve rides in the storm block.)
     const own = CLOUD_TYPES[c] === 'cumulonimbus' && STORM_TUNE.on > 0.5 ? U.cb[0] : U.rc[c];
-    if (!(Object.is(own.x, RECIPE_START[a]) && Object.is(own.y, RECIPE_START[b]))) lbad++;
+    if (!(Object.is(own.x, a) && Object.is(own.y, b))) lbad++;
   }
-  ok(lbad === 0 && U.rk.x === RECIPE_START.anvil && U.rk.y === RECIPE_START.anvilDepth, `at the base sheets every lane the card reads of them is today's: each layer's tiles rt's, its flat base, dense from and wet dials rh's and rk's, no lean or stretch, no type's own Carving, Wispy edges or Thickness apart, no Raining change, every curve the cut's, the anvil cumulonimbus's = the shared (${lbad} differ)`);
+  ok(lbad === 0 && U.rk.x === OLDER.anvil && U.rk.y === OLDER.anvilDepth, `at the base sheets every lane the card reads of them is today's: each layer's tiles rt's, its soft base, thin below and wet dials rh's and rk's, no lean or stretch, no type's own Carving, Wispy edges or Solidity apart, no Raining change, every curve and the anvil at their starts (${lbad} differ)`);
   // The quiet re-timing: so the layers' lanes flag stands at 0.5 for every layer (the card reads none of the three vectors and works
   // no lean or stretch: what it reads in their place is the shared lanes just held equal to them).
   ok(U.rl.every((c) => c.w === 0.5), `at the base sheets every layer's lanes flag (rl.w) is 0.5, so the card reads none of its three vectors (${U.rl.map((c) => c.w).join(', ')})`);
@@ -159,8 +164,8 @@ const stepAt = (hour: number, tau: number): void => {
   ok([...bySheet.stratocumulus].sort().join() === 'altocumulus,altostratus,cirrocumulus,cirrostratus,cirrus,stratocumulus', `the rolls' sliders move the rolls, the two alto types and an ice type where the cut meets one (${bySheet.stratocumulus.join(', ')})`);
   ok(['stratus', 'cumulus', 'nimbostratus', 'towering'].every((t) => bySheet[t].join() === t), 'and every other low page moves its own type alone');
   ok(iceMoved.length === 0, `no low page moves a number of the high clouds' sheet (${iceMoved.join(', ')})`);
-  // The shared curve sliders, the same split.
-  const curved = handed(() => void (RECIPE_TUNE.stratocumulusTo = 0.44));
+  // The curve by the key it had in the shared recipe, the same split.
+  const curved = handed(() => void S.oldRecipeInto('stratocumulusTo', 0.44));
   ok(shown.filter((t) => curved.get(t) !== still.get(t)).sort().join() === 'altocumulus,altostratus,cirrocumulus,cirrostratus,cirrus,stratocumulus', "the rolls' curve moves the same types");
   // The high clouds' page the other way: every slider of it moved, and one by the evening: not one number the cut reads changes, for any
   // type, and the sheet's own are exactly what was asked.
@@ -369,7 +374,7 @@ const stepAt = (hour: number, tau: number): void => {
   for (const k of S.SHEET_SLOW_KEYS) if (S.setSheetChange(cu, ar, S.SK[k], 0.1).length === 0) arSlow++;
   const arOther = S.setSheetChange(cu, ar, S.SK.erodeHigh, -0.1).length + S.setSheetChange(cu, ar, S.SK.flatBase, -50).length;
   const others = S.setSheetChange(cu, S.SITUATIONS.indexOf('morning'), S.SK.shapeTile, -1000).length + S.setSheetChange(cu, S.SITUATIONS.indexOf('windy'), S.SK.lean, 0.3).length + S.setSheetChange(cu, S.SITUATIONS.indexOf('humid'), S.SK.detailTile, 200).length;
-  ok(arSlow === 0 && arOther === 0 && others === 0, 'After rain refuses every slow dial and takes Wispy edges and Flat base; Morning, Windy and Humid take a size or the lean');
+  ok(arSlow === 0 && arOther === 0 && others === 0, 'After rain refuses every slow dial and takes Wispy edges and Soft base; Morning, Windy and Humid take a size or the lean');
   reset();
 }
 

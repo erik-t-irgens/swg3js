@@ -12,7 +12,8 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as THREE from 'three';
 import { CLOUD_LAYER_MAX, CLOUD_STACK_FLOATS, CLOUD_LAYER_VEC4, newCloudLayer, newStackFrame, packStack } from '../../../src/sky/clouds/cloudLayers.ts';
-import { BAYER_ORDER, CLOUD_FEED, CLOUD_TIER, CLOUD_TUNE, CLOUD_TUNE_RANGE, setCloudTier, setCloudsOn, traceSizeOf, tuneMarch } from '../../../src/sky/clouds/cloudTune.ts';
+import { BAYER_ORDER, CLOUD_FEED, CLOUD_TUNE, CLOUD_TUNE_RANGE, setCloudsOn, traceSizeOf, tuneMarch } from '../../../src/sky/clouds/cloudTune.ts';
+import { QUALITY_NOW, standAtQuality } from '../../../src/ui/qualityStarts.ts';
 import { CLOUD_REUSE_STATS, CLOUD_RU, DIST_UNIT, RIDING_SLAB_K, followsSurfaceOf, historyPlaceOf, historyUvInto, nearFogMarkOf, nearFogShareOf, newReuseUniforms, resolveGraph, turnTermOf, writeReuseDials } from '../../../src/sky/clouds/cloudResolve.ts';
 import { JUMP_NUM } from '../../../src/sky/clouds/cloudJump.ts';
 import { CLOUD_FACE, CLOUD_U, GpuCloudPass, JUMP_NODE, STORM_TYPES, writeReach } from '../../../src/sky/clouds/cloudMarch.ts';
@@ -235,13 +236,13 @@ const tanOf = (c: THREE.PerspectiveCamera): number[] => {
 // ------------------------------------------------------------------------------------------------ the tiers and the storm reach
 
 {
-  setCloudTier('ultra');
-  ok(CLOUD_TUNE.raisedSteps === 256 && CLOUD_TUNE.lightExtra === 1 && CLOUD_TIER.name === 'ultra', 'Ultra: the most steps and eight light steps (the design\'s 2.6)');
-  setCloudTier('medium');
+  standAtQuality('ultra');
+  ok(CLOUD_TUNE.raisedSteps === 256 && CLOUD_TUNE.lightExtra === 1 && QUALITY_NOW.name === 'ultra', 'Ultra: the most steps and eight light steps (the design\'s 2.6)');
+  standAtQuality('medium');
   // Step 6 (the clouds cost less): Medium and Low take their own numbers (`cloudStep6.test.ts` holds every row).
   ok(CLOUD_TUNE.raisedSteps < 256 && CLOUD_TUNE.raisedStepsHorizon < 256 && CLOUD_TUNE.lightExtra === 0, 'Medium marches fewer steps than High (step 6: its own numbers)');
-  setCloudTier('nonsense');
-  ok(CLOUD_TIER.name === 'high' && CLOUD_TUNE.raisedSteps === 256, 'an unknown tier takes High');
+  standAtQuality('nonsense');
+  ok(QUALITY_NOW.name === 'high' && CLOUD_TUNE.raisedSteps === 256, 'an unknown tier takes High');
   const layers = [newCloudLayer('cumulus'), newCloudLayer('cumulonimbus'), newCloudLayer('cirrus')];
   layers[0].types = ['cumulus', 'cumulonimbus'];
   layers[0].shares = [1, 0];
@@ -289,7 +290,7 @@ const tanOf = (c: THREE.PerspectiveCamera): number[] => {
   // the hero's own layer and program alone.)
   ok(march.includes('const inBand = s1.w.greaterThan(0.5).and(y.greaterThan(span.lo)).and(y.lessThan(span.top)).and(far.lessThan(rc.x));') && march.includes('const span = layerSpanOf(Q, heroIn(R, Q, hiL, li), s0, R.t11.x);') && march.includes('const lo = s0.x.sub(under);\n  if (on === null) return { lo, top: s0.y };') &&march.includes('If(inBand, () => {') && !march.includes('hiL.greaterThan(0.5)') && march.includes('const fadeK = float(1).sub(smoothstep(rc.y, rc.x, far)).toVar(`swgCloud${t}FadeK`);'), 'the density reads a layer only within its reach and fades it out over the last of it (the cut, every layer)');
   ok(march.includes('const a1 = min(max(ta, tb), rb);') && march.includes('const steps = int(mix(ST.y, ST.x, clamp(abs(dir.y).mul(2), 0, 1)));'), "a band reaches only as far as its farthest layer, and a ray's steps go from the horizon's to the overhead's as it looks up");
-  setCloudTier('high');
+  standAtQuality('high');
 }
 
 // ------------------------------------------------------------------------------------------------ the pass over a stand-in renderer

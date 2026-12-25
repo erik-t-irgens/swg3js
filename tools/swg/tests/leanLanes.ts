@@ -54,6 +54,9 @@
 // the tree's own `packBands` from the older commit's own stack and tops, and its reach, nought, with no height of its own in the march's
 // `rch`. Every other lane of the layer (its heights, its cover, its mix, its drift) is still the older commit's to the bit.
 //
+// The inner glow with the sun ahead is one dial now, `innerGlow`, in the lane its strength had (l7.z); the older commits' share of it stood
+// in pl4.w, written no longer. Their two are read as the product their shader made of them (`glowOfTwo`), never left out.
+//
 // Not a test of its own: `cloudScale.test.ts`, `cloudGroundScale.test.ts`, `cloudStorms.test.ts`, `cloudStormAnchor.test.ts`,
 // `cloudStormLife.test.ts`, `cloudStormSlice.test.ts`, `cloudWay.test.ts`, `cloudJump.test.ts`, `shapeProof.test.ts` and
 // `cloudFar.test.ts` import it.
@@ -61,7 +64,7 @@
 import { BAND_UNDER, CLOUD_BAND_FLOATS, CLOUD_STACK_FLOATS, packBands } from '../../../src/sky/clouds/cloudLayers.ts';
 
 const GONE_WHOLE = /^u\.(t4|t6|l14|t10|t15|t7|t8|t12|t16)\./;
-const NOT_WRITTEN: ReadonlySet<string> = new Set(['u.t11.y', 'u.t11.z','u.pl4.z', 'u.pl5.x', 'u.t0.y', 'u.t0.z', 'u.t0.w', 'u.t1.x', 'u.t1.w', 'u.t2.x', 'u.t2.w', 'u.t13.x', 'u.t13.y', 'u.t14.y', 'u.t14.z', 'u.t14.w', 'u.t0.x']);
+const NOT_WRITTEN: ReadonlySet<string> = new Set(['u.t11.y', 'u.t11.z', 'u.pl4.z', 'u.pl4.w','u.pl5.x', 'u.t0.y', 'u.t0.z', 'u.t0.w', 'u.t1.x', 'u.t1.w', 'u.t2.x', 'u.t2.w', 'u.t13.x', 'u.t13.y', 'u.t14.y', 'u.t14.z', 'u.t14.w', 'u.t0.x']);
 /**
  * The lanes each frame works from its own count (the far steps' phase) or its own place (the cabin wave's inside reach, t11.w, from the
  * frame's `insideReach`: nought outside every hull and building), never compared between two frames.
@@ -161,6 +164,12 @@ function iceLetGo(now: readonly [string, number][], base: [string, number][]): [
   return base;
 }
 
+/** An older commit's list with its inner glow's strength (l7.z) times its share (pl4.w), as its shader took the two; a list with no share is itself. */
+export function glowOfTwo(base: [string, number][]): [string, number][] {
+  const share = base.find(([k]) => k === 'u.pl4.w');
+  return share ? base.map(([k, v]): [string, number] => (k === 'u.l7.z' ? [k, v * share[1]] : [k, v])) : base;
+}
+
 /**
  * The two lists of the march's numbers (this tree's and an older commit's, each `[name, value]` in order) with the dropped lanes above
  * taken out of both, so the rest compare in order, the base's high flag of a layer (s6.w at one) read as the nought this tree packs, and the
@@ -170,7 +179,7 @@ function iceLetGo(now: readonly [string, number][], base: [string, number][]): [
  */
 export function leanAligned(now: [string, number][], base: [string, number][], { way = false }: { way?: boolean } = {}): [[string, number][], [string, number][]] {
   const out = (k: string): boolean => leanDropped(k) || (!way && WAY_LANES.has(k));
-  const b = base.filter(([k]) => !out(k)).map(([k, v]): [string, number] => {
+  const b = glowOfTwo(base).filter(([k]) => !out(k)).map(([k, v]): [string, number] => {
     const m = v === 1 ? STACK_FLOAT.exec(k) : null;
     return m && Number(m[2]) % LAYER_FLOATS === S6W ? [k, 0] : [k, v];
   });

@@ -9,6 +9,8 @@
 import * as THREE from 'three';
 import { SHAPE_BLOCK, SHAPE_SIDE, shapeReachMostOf } from './shapeWindow.ts';
 import { SKY_SHARE as FLARE_SKY_SHARE } from '../../core/fx/flareMath.ts';
+import { START_TIER, startRowsOf, tierStart } from '../../ui/qualityTiers.ts';
+import { QualityStarts } from '../../ui/qualityStarts.ts';
 
 export type HorizonGround = 'tiles' | 'both' | 'rings';
 
@@ -24,15 +26,15 @@ export const HORIZON_TUNE = {
   ground: 'tiles' as HorizonGround,
   /** In 'both', which of the two is drawn (the frame report's A/B, `perf({ ab: { key: 'horizon' } })`). */
   drawn: 'rings' as 'rings' | 'tiles',
-  /** How far the rings go, metres (the Graphics page's Terrain distance from W5). */
-  reach: 8000,
-  /** The reach in force stops where the planet's fog leaves less than `fogCapAt` of the ground (§12 Q12). */
-  fogCap: true,
+  /** How far the rings go, metres: the quality's, or the Graphics page's Terrain distance once it is moved (`HORIZON_STARTS`). */
+  reach: tierStart('horizon.reach', START_TIER),
+  /** The reach in force stops where the planet's fog leaves less than `fogCapAt` of the ground (§12 Q12): below High alone. */
+  fogCap: tierStart('horizon.fogCap', START_TIER),
   fogCapAt: 1 / 255,
   /** Past this fog factor a fragment is the fog's colour with no taps (the critique's M1). */
   fogCheap: 0.996,
   /** Level 0's range, before the floors of §2.4 (the standing chunks' farthest corner over 1 - morph). */
-  lod0: 1400,
+  lod0: tierStart('horizon.lod0', START_TIER),
   /** The share of each range, and of each edge band, the morph runs over. */
   morph: 0.3,
   /** The first band of the edge's level, doubling outward (the critique's M7). */
@@ -133,6 +135,8 @@ export const HORIZON_TUNE = {
   albedoThreads: 4,
 };
 export type HorizonTune = typeof HORIZON_TUNE;
+/** The three that start from the quality, the reach from the player's own Terrain distance once moved; one set by hand stands over both. */
+export const HORIZON_STARTS = new QualityStarts(HORIZON_TUNE, startRowsOf('horizon'));
 /** The most threads the bake's albedo is composed over (cut 2: the decode worker and three helpers) [ours]. */
 export const ALBEDO_THREADS_MOST = 4;
 
@@ -140,7 +144,7 @@ export const HORIZON_VIEWS = ['shaded', 'lod', 'albedo', 'normals', 'edge', 'det
 
 /** The reach without reversed depth: today's slider top (ordinary depth's 24 bits were already living there). */
 export const REACH_NO_REVZ = 4900;
-/** The Graphics page's Terrain distance top (`menu.ts`'s 16 km), which the height's growth is held under (§1b Q10). */
+/** The Graphics page's Terrain distance top (`qualityStarts.ts`' `OWN_SETTINGS`), which the height's growth is held under (§1b Q10). */
 export const REACH_SLIDER_TOP = 16000;
 /**
  * Today's numbers, each what every reader holds with the rings not drawn (`'tiles'`, no bake, a space zone), by `Object.is`:

@@ -5,7 +5,8 @@
 // Pure: the tune table and the dials' shapes, nothing of the page.
 import type { DialGroup, DialSet, NumberDial, ChoiceDial } from '../../ui/dials.ts';
 import { readDials } from '../../ui/dials.ts';
-import { ALBEDO_THREADS_MOST, HORIZON_TUNE, HORIZON_VIEWS, shapeReachMost } from './horizonMath.ts';
+import { joinChoice, joinNumber } from '../../ui/qualityStarts.ts';
+import { ALBEDO_THREADS_MOST, HORIZON_STARTS, HORIZON_TUNE, HORIZON_VIEWS, shapeReachMost } from './horizonMath.ts';
 import { SHAPE_CHOICE, SHAPE_SIDES } from './shapeWindow.ts';
 import { GROUND_DETAIL_TUNE, groundTileUniforms, tuneGroundDetail, writeGroundDetail } from '../terrainTextures.ts';
 import { CARD_FIELD_TUNE, tuneCardField } from './cardField.ts';
@@ -56,6 +57,7 @@ export function tuneHorizon(o: Record<string, unknown>): string[] {
       continue;
     }
     const was = t[k];
+    const before = said.length;
     if (typeof was === 'number') {
       if (typeof v !== 'number' || !Number.isFinite(v)) said.push(`${k} takes a number`);
       else if (k === 'reach') t[k] = Math.min(REACH_RANGE[1], Math.max(REACH_RANGE[0], v));
@@ -92,14 +94,44 @@ export function tuneHorizon(o: Record<string, unknown>): string[] {
       if (!CHOICES[k].includes(v as string)) said.push(`${k} takes ${CHOICES[k].join(', ')}`);
       else t[k] = v;
     }
+    // One that starts from the quality, taken by hand, stands until it is let go.
+    if (said.length === before) HORIZON_STARTS.hold(k);
   }
   if (HORIZON_TUNE.morph >= 1) HORIZON_TUNE.morph = 0.99;
   return said;
 }
 
+/**
+ * The console's hold on the reach (`__debug.reach({ horizon })`), over whatever stood before it: a reach already held by hand (a pin's, the
+ * slider's) is kept aside as the console takes it and stands again as the console lets go, and one moved by hand since is left where it is.
+ */
+export class ConsoleReach {
+  /** What the console asked for, and what that came to (`tuneHorizon` keeps it in its range). */
+  private held: number | null = null;
+  private at = 0;
+  /** What was held by hand under it; null where the quality or the Graphics page had it. */
+  private under: number | null = null;
+
+  /** What the console asks for now (null for nothing): acts only as that changes. */
+  follow(v: number | null): void {
+    if (v === this.held) return;
+    const byHand = HORIZON_STARTS.holds('reach');
+    const mine = this.held !== null && byHand && HORIZON_TUNE.reach === this.at;
+    if (!mine) this.under = byHand ? HORIZON_TUNE.reach : null;
+    this.held = v;
+    if (v !== null) {
+      tuneHorizon({ reach: v });
+      this.at = HORIZON_TUNE.reach;
+    } else if (mine) {
+      if (this.under === null) HORIZON_STARTS.free('reach');
+      else tuneHorizon({ reach: this.under });
+    }
+  }
+}
+
 function num(k: keyof typeof HORIZON_TUNE, label: string, min: number, max: number, step: number, unit: string, note: string): NumberDial {
   const t = HORIZON_TUNE as unknown as Record<string, number>;
-  return { kind: 'number', key: `tune.${k}`, label, note, min, max, step, unit, get: () => t[k], set: (v) => tuneHorizon({ [k]: v }) };
+  return joinNumber({ kind: 'number', key: `tune.${k}`, label, note, min, max, step, unit, get: () => t[k], set: (v) => tuneHorizon({ [k]: v }) }, HORIZON_STARTS, k);
 }
 function cardNum(k: 'cells' | 'grow' | 'levelsMost', label: string, min: number, max: number, step: number, unit: string, note: string): NumberDial {
   return { kind: 'number', key: `cardField.${k}`, label, note, min, max, step, unit, get: () => CARD_FIELD_TUNE[k], set: (v) => [tuneCardField({ [k]: v })] };
@@ -107,7 +139,7 @@ function cardNum(k: 'cells' | 'grow' | 'levelsMost', label: string, min: number,
 function choice(k: keyof typeof HORIZON_TUNE, label: string, note: string): ChoiceDial {
   const t = HORIZON_TUNE as unknown as Record<string, string | boolean>;
   const words = typeof t[k] === 'boolean' ? ['on', 'off'] : CHOICES[k];
-  return {
+  const d: ChoiceDial = {
     kind: 'choice',
     key: `tune.${k}`,
     label,
@@ -115,7 +147,8 @@ function choice(k: keyof typeof HORIZON_TUNE, label: string, note: string): Choi
     choices: [...words],
     get: () => (typeof t[k] === 'boolean' ? (t[k] ? 'on' : 'off') : (t[k] as string)),
     set: (v) => tuneHorizon({ [k]: v }),
-  } as ChoiceDial;
+  };
+  return joinChoice(d, HORIZON_STARTS, k, ['off', 'on']);
 }
 
 const HORIZON_GROUPS: DialGroup[] = [
@@ -123,7 +156,7 @@ const HORIZON_GROUPS: DialGroup[] = [
     title: 'How far',
     note: "The reach of the rings, and where the planet's fog takes it over (the reach in force). The ground switch is the console's.",
     dials: [
-      num('reach', 'Reach', 1000, 16000, 100, 'm', 'How far the rings go (the Graphics page\'s Terrain distance, which a reload puts back).'),
+      num('reach', 'Reach', 1000, 16000, 100, 'm', 'How far the land is drawn: the far hills. The same as Terrain distance on the Graphics page, and it wins over it until you put it back.'),
       num('heightReach', 'Reach a metre of height buys', 0, 20, 0.5, 'm', 'A ship high up sees further: the reach grows by this many metres for each metre the eye stands over the ground, held under the slider\'s top (16 km) and the bake. Nought is the reach at any height.'),
       choice('fogCap', 'Stop where the fog hides it', 'The rings stop where the fog leaves less than one level in 255 of the ground.'),
       num('lod0', 'Level 0 range', 400, 4000, 50, 'm', "The finest level's range, before the floor the standing chunks set."),

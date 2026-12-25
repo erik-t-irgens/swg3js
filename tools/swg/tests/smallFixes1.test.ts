@@ -237,7 +237,12 @@ function inputs(L: ReturnType<typeof blank>, lightY: number, overcast: number, f
   ok((await textHash(codeOf(text('src/core/gpu/gpuPrograms.ts')))) === BASE.gpuProgramsCode, "gpuPrograms.ts: its code (comments out) is the code before the change's to the byte: no particle program changes");
   const set = AIR_DIALS.groups.find((g) => g.dials.some((d) => d.key === 'tune.seeThrough.floor'))!;
   const floor = set.dials.find((d) => d.key === 'tune.seeThrough.floor') as Any;
-  ok(set.dials.length === 1 && floor.get() === 0 && floor.max === 0.05 && AIR_DIALS.shipped.get('tune.seeThrough.floor') === 0, `the floor is the group's one dial in the air's set ("${set.title}"), none to start, to 0.05 of noon`);
+  ok(set.dials.length === 1 && floor.get() === 0 && AIR_DIALS.shipped.get('tune.seeThrough.floor') === 0, `the floor is the group's one dial in the air's set ("${set.title}"), none to start`);
+  // Read in the game on Naboo's clouded midnight, the light alone leaves the rain 0.11 of its painted look: the slider goes well past it.
+  const READ_AT_NIGHT = 0.11;
+  inputs(night, Math.sin(45 * DEG), 0, floor.max);
+  seeThroughFrame();
+  ok(floor.max >= 4 * READ_AT_NIGHT && SEE_THROUGH.alpha.every((v) => Math.abs(v - floor.max) < 1e-12), `and its top (${floor.max} of noon) lifts a night's rain and dust well above the ${READ_AT_NIGHT} they show with none`);
   // The owner's pinned line for the light, from before it was on for everyone: a word, nothing thrown, nothing moved.
   const pin = evaluateArgs('{ tune: { seeThrough: { lit: 1 } } }');
   const word = tuneAir(((pin.ok ? pin.args[0] : {}) as { tune: Any }).tune).notes;

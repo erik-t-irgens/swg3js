@@ -5,8 +5,7 @@
 //   - the light by the body's depth, on top of the clouds' light (`cloudLight.ts`): the ambient falling with depth into the cloud
 //     (creases and a heart go dark in shade), and a glow of multiple scattering weighted by that depth, its extinction relaxed
 //     toward the sun and deeper in; the depth is the cut's own (its low cloud's value, `cutLayerOf`), packed into the density's
-//     answer beside the height share (`packDimHwOf`);
-//   - the light's inner glow's share beside it (`todayGlow`).
+//     answer beside the height share (`packDimHwOf`).
 // From the published method ("Nubis, Evolved", 2022, and "Nubis Cubed", 2023, for the light, as two readers took them from their
 // pictures: `A:\swg3js\port\pass3-design\nubis-close\`), in our own words.
 //
@@ -18,7 +17,7 @@
 // (Some reasons below compare this model's numbers with "today's", the older model measured beside it until step 2: they are
 // the record of why a start is where it is, kept as measured.)
 
-import type { ShapeOps } from './cloudShape.ts';
+import { oldGlowInto, type ShapeOps } from './cloudShape.ts';
 
 // ------------------------------------------------------------------------------------------------ the look's dials
 
@@ -66,12 +65,6 @@ export const PROFILE_LOOK = {
    */
   relaxAway: 0.25,
   relaxToward: 0.05,
-  /**
-   * Today's inner glow (`CLOUD_LOOK.glow`) as a share in this model, beside the glow by depth (`glow`): both brighten a heart
-   * toward the sun, so it starts at a half (WIRING section 4) and he judges both. 1 is today's whole. (Since wave 7c both add to the
-   * octaves' light, so deep in, where "Deep light" gives more, neither reaches the picture.)
-   */
-  todayGlow: 0.5,
 };
 
 /** The dials' ranges (the console's clamps and a menu's sliders). */
@@ -85,13 +78,16 @@ export const PROFILE_LOOK_RANGE: Readonly<Record<keyof typeof PROFILE_LOOK, read
   glowBase: [0, 1],
   relaxAway: [0.01, 1],
   relaxToward: [0.005, 1],
-  todayGlow: [0, 2],
 };
 
 /** Set the dials from the console (each held to its range): answers what was held or refused, in words. */
 export function tuneProfile(o: Record<string, unknown>): string[] {
   const said: string[] = [];
   for (const [k, v] of Object.entries(o)) {
+    if (k === 'todayGlow') {
+      said.push(oldGlowInto('share', v));
+      continue;
+    }
     if (!(k in PROFILE_LOOK)) {
       said.push(`${k} is not a profile dial (${Object.keys(PROFILE_LOOK).join(', ')})`);
       continue;

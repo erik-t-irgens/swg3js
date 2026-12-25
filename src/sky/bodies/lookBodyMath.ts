@@ -2,6 +2,7 @@
 // dials, each body's picture's size, its card's reach, and the air's form by the tier. Node runs it with type stripping for the
 // tests: no three, nothing that touches the page at load.
 
+import { TIER_NAMES, tierStart } from '../../ui/qualityTiers.ts';
 import { LOOK_BAKE_TUNE } from '../look/lookPictures.ts';
 
 /**
@@ -28,12 +29,12 @@ import { LOOK_BAKE_TUNE } from '../look/lookPictures.ts';
  *   - **least: 64.** The smallest picture (a moon of a pixel or two still drawn whole).
  *   - **extraReach: 3500.** Where an extra body's card hangs (scene units from the eye): where SWG's own cards hang (the sky's
  *     reach, its dome beyond), so the land in front takes its pixels by depth as it takes a moon's.
- *   - **lowShare: 0.25, mediumShare: 0.5** (the fixer of wave 5). The share of the use's most a body's picture may take on
- *     the Low and the Medium tier (High and Ultra take it whole): the design's rule that bodies give way first. At Low a planet
- *     filling the screen from orbit is drawn at 512 and a sky body at 128 (a sixteenth of the pixels at 2048, where the checker
- *     read 0.5 ms more on the card at Low than the base's planet), at Medium at 1024 and 256; at least `least` either way.
- *   - **lowEvery: 4, mediumEvery: 2** (the fixer of wave 5). A moving look on the Low tier is drawn every fourth frame (clouds
- *     creeping and lightning flickering at 15 a second at 60), on Medium every other; High and Ultra take `everyFrames`.
+ *   - **lowShare, mediumShare.** The share of the use's most a body's picture may take on the Low and the Medium tier: the design's
+ *     rule that bodies give way first (a sixteenth of the pixels at 2048 took 0.5 ms off the card at Low). At least `least` either way.
+ *   - **lowEvery, mediumEvery.** Every how many frames a moving look is drawn again on those two tiers: its clouds creep and its
+ *     lightning flickers at that share of the frame rate. These four are the console's own copies of the quality's one table
+ *     (`qualityTiers.ts`, its `looks.` rows), where they start; High's and Ultra's are read from the table as they are asked, since
+ *     `everyFrames` and the two mosts already move those.
  *   - **kitWaitMs: 60000** (the owner's word of 23 November, pass 2 wave 6's late addition 3: "one loading screen for
  *     everything, unless it is very, very long"; the fixer of wave 5 had it at 2000). The most a loading screen waits, in all,
  *     for the bake kits of the looks the arrival shows (a generated look's surface, relief and clouds, compiled once a session
@@ -66,10 +67,10 @@ export const LOOK_BODY_TUNE = {
   spaceMost: 2048,
   least: 64,
   extraReach: 3500,
-  lowShare: 0.25,
-  mediumShare: 0.5,
-  lowEvery: 4,
-  mediumEvery: 2,
+  lowShare: tierStart('looks.share', 'low'),
+  mediumShare: tierStart('looks.share', 'medium'),
+  lowEvery: tierStart('looks.every', 'low'),
+  mediumEvery: tierStart('looks.every', 'medium'),
   kitWaitMs: 60000,
   kitsAfterScreen: 2,
   bakeScreenH: 1440,
@@ -181,14 +182,14 @@ export function lookTierOf(tier: number): number {
 export function tierMost(where: 'sky' | 'space', tier: number): number {
   const most = where === 'space' ? LOOK_BODY_TUNE.spaceMost : LOOK_BODY_TUNE.skyMost;
   const t = lookTierOf(tier);
-  const share = t === 0 ? LOOK_BODY_TUNE.lowShare : t === 1 ? LOOK_BODY_TUNE.mediumShare : 1;
+  const share = t === 0 ? LOOK_BODY_TUNE.lowShare : t === 1 ? LOOK_BODY_TUNE.mediumShare : tierStart('looks.share', TIER_NAMES[t]);
   return most * share;
 }
 
 /** Every how many frames a moving look is drawn at a tier (0 Low to 3 Ultra): never more often than `everyFrames`. */
 export function everyFor(tier: number): number {
   const t = lookTierOf(tier);
-  const own = t === 0 ? LOOK_BODY_TUNE.lowEvery : t === 1 ? LOOK_BODY_TUNE.mediumEvery : 1;
+  const own = t === 0 ? LOOK_BODY_TUNE.lowEvery : t === 1 ? LOOK_BODY_TUNE.mediumEvery : tierStart('looks.every', TIER_NAMES[t]);
   const all = LOOK_BODY_TUNE.everyFrames >= 1 ? LOOK_BODY_TUNE.everyFrames : 1;
   return own > all ? own : all;
 }
@@ -266,15 +267,13 @@ export function skyBakeNeedPx(halfRad: number, fovDeg: number): number {
 }
 
 /**
- * The air's form for the looks built at a screen, by the tier (`tierIndexOf`: 0 Low to 3 Ultra; the design's 2.6): Low draws
- * every body Painted (its painted rim or halo, no march), the rest each look's own form (Scattered where the owner set it,
- * else Painted, as the viewer draws it), the march's steps the tier's: Medium 8, High 12, Ultra 16 (the viewer's qualities
- * low, medium and high).
+ * The air's form for the looks built at a screen, by the tier (`tierIndexOf`: 0 Low to 3 Ultra; `qualityTiers.ts`' `looks.air`
+ * and `looks.airSteps`): 'painted' draws every body with its painted rim or halo and no march, 'own' each look's own form
+ * (Scattered where the owner set it, else Painted, as the viewer draws it), the march's steps one of the viewer's qualities.
  */
 export function lookAirChoiceFor(tier: number): { all: 'own' | 'painted'; quality: 'low' | 'medium' | 'high' } {
-  const t = lookTierOf(tier);
-  if (t === 0) return { all: 'painted', quality: 'low' };
-  return { all: 'own', quality: t === 1 ? 'low' : t === 2 ? 'medium' : 'high' };
+  const t = TIER_NAMES[lookTierOf(tier)];
+  return { all: tierStart('looks.air', t), quality: tierStart('looks.airSteps', t) };
 }
 
 /**

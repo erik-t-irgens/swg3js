@@ -59,10 +59,17 @@ tuneShadow({ strength: 1 });
   const list = cloudDialGroups();
   const at = list.findIndex((g) => g.title === CLOUD_SHADOWS_GROUP);
   const before = list[at - 1];
-  ok(at === list.length - 1 && before.title === 'The march' && before.dials.slice(-6).map((d) => d.key).join() === 'tune.march.lightBake,tune.march.liveSteps,tune.march.bakePeriod,tune.march.bakeRealClock,tune.march.bakeKeep,tune.march.bakeFirstSweeps', "the one list holds it last, right after the march's light bake switch, its live steps, its period, its clock (C1.4), its keeping and its pace after a cut (C1.6)");
-  // Each note says in a line what it shades and what it needs, and no note counts from the camera.
-  for (const d of shadows.dials) ok(/light bake/.test(d.note) && !/camera|round you|around you|near you|from you|the eye/i.test(d.note) && !/\n/.test(d.note), `"${d.label}" says what it needs and names no camera: ${d.note}`);
-  ok(!/camera/i.test(shadows.note), "the group's note names no camera");
+  ok(at === list.length - 1 && before.title === 'The march' && before.dials.slice(-4).map((d) => d.key).join() === 'tune.march.lightBake,tune.march.liveSteps,tune.march.bakePeriod,tune.march.bakeFirstSweeps', "the one list holds it last, right after the march's light bake switch, its live steps, its period and its pace after a cut");
+  // Each note says in a line what it shades, and no note counts from the camera. What it needs, its row says while it is missing.
+  const bakeWas = CLOUD_TUNE.lightBake;
+  for (const d of shadows.dials) {
+    CLOUD_TUNE.lightBake = 1;
+    const on = d.idle?.() ?? null;
+    CLOUD_TUNE.lightBake = 0;
+    const off = d.idle?.() ?? null;
+    ok(on === null && off === 'needs Light bake on' && !/camera|round you|around you|near you|from you|the eye/i.test(d.note) && !/\n/.test(d.note), `"${d.label}" says what it needs while that is off, and names no camera: ${d.note}`);
+  }
+  CLOUD_TUNE.lightBake = bakeWas;
   const strength = shadows.dials[0] as { kind: string; get(): number; set(v: number): string[]; unit: string };
   strength.set(2);
   ok(strength.kind === 'number' && strength.unit === '×' && CLOUD_SHADOW_TUNE.strength === 2 && strength.get() === 2, 'the strength is a slider, more is darker');
