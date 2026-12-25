@@ -884,8 +884,10 @@ export class Garage {
         hull.scene.traverse((o) => {
           if ((o as THREE.Mesh).isMesh && o.castShadow) solid.push(o as THREE.Mesh);
         });
+        // The converter marks the ones it cut out of the skin (`windowcut.mjs`); the rest are known by their shape.
+        const cut = solid.map((m) => !Array.isArray(m.material) && m.material.userData.window === true);
         const painted = paintedWindows(solid.map((m) => trianglesUnder(hull.scene, (o) => o === m)), trianglesUnder(frame, (m) => m.castShadow), at);
-        const windows = new Set(solid.filter((_, i) => painted[i]).map((m) => m.geometry));
+        const windows = new Set(solid.filter((_, i) => cut[i] || painted[i]).map((m) => m.geometry));
         const shell = outermostShell(trianglesUnder(frame), trianglesUnder(hull.scene, (m) => m.castShadow && !windows.has(m.geometry)), at);
         let first = 0;
         frame.traverse((o) => {
