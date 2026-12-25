@@ -394,7 +394,7 @@ const kindOf = (k: Kit): string => (k.single ? 'f32' : 'f64');
   // paint's copies of a marked material; each before the preparation that builds its programs.
   const garage = src('vehicles/garage.ts');
   ok(/c = markSeeInside\(mat\.clone\(\)\);\n\s*c\.userData\.dry = true;/.test(garage) && /if \(cellIndexOf\(o\) > 0\) m\.material = Array\.isArray\(m\.material\) \? m\.material\.map\(roomCopy\) : roomCopy\(m\.material\);/.test(garage), "a hull's rooms (its cells past the shell) wear their own marked copies, made once a model before any spawn (the shell's own materials stay unmarked)");
-  const frameAt = garage.indexOf('({ frame, windows } = await this.cockpitOf(def, def.cockpit.file));');
+  const frameAt = garage.indexOf('({ frame, windows, skin } = await this.cockpitOf(def, def.cockpit.file));');
   const markAt = garage.indexOf('for (const mat of Array.isArray(m.material) ? m.material : [m.material]) markSeeInside(mat);', frameAt);
   const prepAt = garage.indexOf('await opts.prepare([model, ...(glow?.trails.map((t) => t.mesh) ?? [])]);', frameAt);
   ok(frameAt > 0 && markAt > frameAt && prepAt > markAt, "the cockpit frame's materials are marked as it is hung, before the assembly is prepared");

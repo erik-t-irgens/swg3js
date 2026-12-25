@@ -37848,6 +37848,8 @@ class App {
       // From the pilot's seat, the cockpit round the eye, it draws in instead (`nearReachSeat`).
       const ridden = player.mounted ?? player.piloting;
       rideShadows(ridden !== null && !ridden.spec.animal, this.cockpitLookedOutOf() !== null);
+      // The inside of a hull whose window was paint is for whoever looks in, never for the pilot looking out.
+      ridden?.setFromSeat(this.cockpitLookedOutOf() === ridden);
       this.world.updateShadows(performance.now());
 
       // The short bar of things you can press. Its state is gathered a few times a second into one

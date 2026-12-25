@@ -429,8 +429,19 @@ const { plainFile } = await import('./listedPictures.ts');
       w.setGlassClear(true);
       ok(!skin.visible && pane.visible && !pane.castShadow && pane.receiveShadow && read(w.group).unmade.length === 0, `flown, the pane is drawn in the skin's place and nothing there casts, all prepared as it is drawn (${read(w.group).unmade.join(', ') || 'none otherwise'})`);
       ok(['plate', 'belly', 'nose'].every((n) => w.group.getObjectByName(n).visible && w.group.getObjectByName(n).castShadow), 'its metal stays, and casts');
+      // What one sees past the cockpit's edge: the metal from inside, dark, for whoever looks in and never for the pilot.
+      const inside = w.linings as Any[];
+      const metal = ['plate', 'belly', 'nose'].map((n) => w.group.getObjectByName(n));
+      const lined = (): boolean[] => inside.map((q: Any) => q.visible);
+      ok(inside.length > 0 && inside.every((q: Any) => metal.some((m) => q.geometry === m.geometry && q.parent === m.parent && q.position.equals(m.position)) && q.geometry !== skin.geometry && q.material.side === THREE.BackSide && !q.castShadow && q.userData.noCollider && q.userData.shared), `the metal round it has its inside drawn, dark, casting nothing and nothing to walk into (${inside.length} parts)`);
+      ok(lined().every(Boolean), 'flown and seen from outside, it shows');
+      w.setFromSeat(true);
+      ok(!lined().some(Boolean) && pane.visible, "from the pilot's own seat it does not: they look out over the hull as before");
+      w.setFromSeat(false);
+      ok(lined().every(Boolean) && read(w.group).unmade.length === 0, 'and shows again from outside, prepared as it is drawn');
       w.setGlassClear(false);
-      ok(drawn() === empty, 'left, it stands as it did');
+      ok(drawn() === empty && !lined().some(Boolean), 'left, it stands as it did');
+      ok(v.linings.length === 0, 'a hull with glass of its own has no such inside made');
       // Called up in its stock colours and painted from the seat, and put back to stock from there.
       const plain = await quiet(() => garage.spawn(shut, physics, new THREE.Scene(), 0, 0, 0, 0, 'ship', undefined, { fit: fitted(0), prepare }));
       const stock = plain.paintedWindows[0].pane.material;

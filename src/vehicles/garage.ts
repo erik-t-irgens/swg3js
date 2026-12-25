@@ -853,7 +853,7 @@ export class Garage {
   }
 
   /** Each hull's cockpit (`cockpitOf`), by the two files' names: worked out once a pair and kept as the models are. */
-  private readonly cockpits = new Map<string, Promise<{ frame: THREE.Group; windows: Set<THREE.BufferGeometry> }>>();
+  private readonly cockpits = new Map<string, Promise<{ frame: THREE.Group; windows: Set<THREE.BufferGeometry>; skin: Set<THREE.BufferGeometry> }>>();
 
   /**
    * What a hull and its cockpit's frame are to each other (`cockpitShell.ts`), by the hull as well as the frame, since one
@@ -863,12 +863,13 @@ export class Garage {
    * and the shadow maps go without the shell alike.
    *
    * `windows`: the hull's own parts that are windows painted solid, known by their geometry, which every copy of the hull
-   * shares: `makePanes` gives each a clear pane as it does the hull's glass.
+   * shares: `makePanes` gives each a clear pane as it does the hull's glass. `skin`: the rest of that hull, where it has such a
+   * window: `makeLinings` draws its inside behind the pane.
    *
    * Both ask where the pilot's eye is, so a frame with no camera point (none of the game's lacks one) is hung whole, and its
    * hull's windows are left as they are.
    */
-  private async cockpitOf(def: VehicleDef, file: string): Promise<{ frame: THREE.Group; windows: Set<THREE.BufferGeometry> }> {
+  private async cockpitOf(def: VehicleDef, file: string): Promise<{ frame: THREE.Group; windows: Set<THREE.BufferGeometry>; skin: Set<THREE.BufferGeometry> }> {
     const key = `${def.file}|${file}`;
     let made = this.cockpits.get(key);
     if (!made) {
@@ -878,7 +879,7 @@ export class Garage {
         frame.position.fromArray(frameAt(file));
         frame.updateMatrixWorld(true);
         const at = findHardpoint(frame, 'camera')?.getWorldPosition(new THREE.Vector3()).toArray();
-        if (!at) return { frame, windows: new Set<THREE.BufferGeometry>() };
+        if (!at) return { frame, windows: new Set<THREE.BufferGeometry>(), skin: new Set<THREE.BufferGeometry>() };
         // The hull's skin is what of it is drawn solid: `model` left its glass and its openings casting nothing.
         const solid: THREE.Mesh[] = [];
         hull.scene.traverse((o) => {
@@ -888,6 +889,7 @@ export class Garage {
         const cut = solid.map((m) => !Array.isArray(m.material) && m.material.userData.window === true);
         const painted = paintedWindows(solid.map((m) => trianglesUnder(hull.scene, (o) => o === m)), trianglesUnder(frame, (m) => m.castShadow), at);
         const windows = new Set(solid.filter((_, i) => cut[i] || painted[i]).map((m) => m.geometry));
+        const skin = new Set(windows.size ? solid.filter((m) => !windows.has(m.geometry) && oneSided(m.material)).map((m) => m.geometry) : []);
         const shell = outermostShell(trianglesUnder(frame), trianglesUnder(hull.scene, (m) => m.castShadow && !windows.has(m.geometry)), at);
         let first = 0;
         frame.traverse((o) => {
@@ -897,12 +899,12 @@ export class Garage {
           m.geometry = withoutTriangles(whole, shell, first);
           first += Math.floor((whole.getIndex()?.count ?? whole.getAttribute('position').count) / 3);
         });
-        return { frame, windows };
+        return { frame, windows, skin };
       });
       this.cockpits.set(key, made);
     }
-    const { frame, windows } = await made;
-    return { frame: frame.clone(), windows };
+    const { frame, windows, skin } = await made;
+    return { frame: frame.clone(), windows, skin };
   }
 
   /** Saddle files that failed to load, so each is warned of once. */
@@ -1382,9 +1384,10 @@ export class Garage {
     // frame's own triangles. A ship flown from its rooms has a bridge, not a frame.
     let frame: THREE.Object3D | null = null;
     let windows: ReadonlySet<THREE.BufferGeometry> | null = null;
+    let skin: ReadonlySet<THREE.BufferGeometry> | null = null;
     if (shipPack && def.cockpit && !(def.cells ?? []).some((c) => c.index > 0)) {
       try {
-        ({ frame, windows } = await this.cockpitOf(def, def.cockpit.file));
+        ({ frame, windows, skin } = await this.cockpitOf(def, def.cockpit.file));
         frame.traverse((o) => {
           o.userData.cockpit = true;
           const m = o as THREE.Mesh;
@@ -1444,7 +1447,7 @@ export class Garage {
         }
       } catch (err) {
         console.warn(`garage: ${def.id}: its cockpit frame did not load`, err);
-        frame = windows = null;
+        frame = windows = skin = null;
         eye = null;
         eyeFrom = 'hull';
         seatDrop = null;
@@ -1455,6 +1458,7 @@ export class Garage {
     // On a pod's or bike's own engine points the width's glow is shared among them (`glowShare`).
     const glow = def.source !== 'creature' ? makeEngineGlow(spec, model, engines, def.raceThrusters?.length ? glowShare(engines.length) : 1) : null;
     let panes: Pane[] = [];
+    let linings: THREE.Mesh[] = [];
     try {
       // The whole assembly (parts, cockpit frame, glows, trails) joins the world's material schemes and is compiled
       // before the vehicle exists, so nothing compiles once it is shown.
@@ -1475,6 +1479,8 @@ export class Garage {
         panes = makePanes(model, def.id, windows);
         for (const p of panes) if (p.painted) paint?.track(p.standIn);
         if (panes.length && opts.prepare) await opts.prepare(panes.map((p) => p.standIn));
+        linings = makeLinings(model, skin);
+        if (linings.length && opts.prepare) await opts.prepare(linings);
       }
       // A custom paint: the copies made, prepared and rendered (in the paint worker) before the ship is shown, 3 s at most.
       if (paint && fit?.painted) await paint.apply(fit.paint, opts.paintWait ?? 3000);
@@ -1572,6 +1578,7 @@ export class Garage {
       }
     }
     adoptPanes(v, panes);
+    v.linings.push(...linings);
     if (def.source === 'creature' && !animations.length) seatRider(def, v, model, hardpoints, saddle);
     // A pod plays its own clips and seats its pilot by rules of its own (src/vehicles/podSeat.ts), decided by what
     // it is rather than the kind it is tried as: a walker tried as a pod keeps its walk and its seat.
@@ -1725,6 +1732,18 @@ const CLEAR_PANE = 0.45;
 /** A "glass" covering more of the hull's triangles than this is its skin under a glassy name, not a window. */
 const PANE_SHARE = 0.35;
 
+/**
+ * A hull's metal seen from inside, through a window cut in it: unlit and all but black, as the room behind a seat is. One for
+ * every hull, and never disposed. Set back a little, so that a plate modelled as two faces back to back hides it.
+ */
+const HULL_INSIDE = new THREE.MeshBasicMaterial({ name: 'hull inside', color: 0x060606, side: THREE.BackSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 4 });
+HULL_INSIDE.userData.dry = true;
+
+/** Whether a part of a hull is plain metal, drawn from outside alone: no cut-out, nothing seen through, no back of its own. */
+function oneSided(material: THREE.Material | THREE.Material[]): boolean {
+  return !Array.isArray(material) && material.side === THREE.FrontSide && !material.transparent && !(material.alphaTest > 0) && !material.userData.invisible;
+}
+
 /** One window pane of a hull: its mesh and material slot, its solid material, its clear copy and the copy's hidden stand-in; and whether it is a window painted on the skin. */
 interface Pane {
   mesh: THREE.Mesh;
@@ -1785,6 +1804,35 @@ function makePanes(model: THREE.Object3D, id: string, windows: ReadonlySet<THREE
       standIn.userData.shared = true;
       out.push({ mesh: m, index: i, solid: mat, clear, standIn, painted });
     });
+  }
+  return out;
+}
+
+/**
+ * The inside of a hull whose window was paint (`skin`: `Garage.cockpitOf`). The game's hulls have an outside only, and a painted
+ * window is not cut to the cockpit's shape: the N-1's runs on behind the seat's back, and through the gap one looked out at the
+ * ground under the ship. Each hangs beside the skin it is the inside of, hidden until `Vehicle.setGlassClear` shows it.
+ */
+function makeLinings(model: THREE.Object3D, skin: ReadonlySet<THREE.BufferGeometry> | null): THREE.Mesh[] {
+  const out: THREE.Mesh[] = [];
+  if (!skin?.size) return out;
+  const metal: THREE.Mesh[] = [];
+  model.traverse((o) => {
+    const m = o as THREE.Mesh;
+    if (m.isMesh && !m.userData.cockpit && skin.has(m.geometry)) metal.push(m);
+  });
+  for (const m of metal) {
+    const inside = new THREE.Mesh(m.geometry, HULL_INSIDE);
+    inside.visible = false;
+    inside.castShadow = inside.receiveShadow = false;
+    inside.layers.mask = m.layers.mask;
+    // The hull's own shape, which stays the hull's: neither disposed with this nor counted twice in what it is hit by.
+    inside.userData.shared = inside.userData.noCollider = true;
+    inside.position.copy(m.position);
+    inside.quaternion.copy(m.quaternion);
+    inside.scale.copy(m.scale);
+    m.parent?.add(inside);
+    out.push(inside);
   }
   return out;
 }
