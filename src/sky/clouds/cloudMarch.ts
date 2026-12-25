@@ -1559,9 +1559,10 @@ export interface BakeSources {
 /**
  * The light form's density for a compute (the bake's and the clouds' shadow's check's): the march's own reads and uniforms made
  * as nodes of its own (a compute reads the very `CLOUD_U` vectors the march does) and `bakeDensityFn` over them; `g` the render group's
- * uniform maker.
+ * uniform maker. `cellOf` makes the function, and is called inside the compute that uses it, so each build of it has its own
+ * (`marchGraph`'s `out` says why).
  */
-function lightFormOf(u: CloudMarchUniforms, s: BakeSources): { g: (v: unknown) => Any; cellD: Any } {
+function lightFormOf(u: CloudMarchUniforms, s: BakeSources): { g: (v: unknown) => Any; cellOf: () => Any } {
   const g = (v: unknown): Any => uniform(v as never).setGroup(renderGroup);
   const A = MARCH_ARRAYS;
   const ARR = uniformArray(s.hero ? marchArrayListHero() : marchArrayList0(), 'vec4').setGroup(renderGroup);
@@ -1571,7 +1572,7 @@ function lightFormOf(u: CloudMarchUniforms, s: BakeSources): { g: (v: unknown) =
   const RCH = view(A.rch);
   const R: Reads = { face: s.face, curl, off2: view(A.off2), streak: view(A.streak), l5: g(u.l5), rch: RCH, l8: g(u.l8), l9: g(u.l9), l11: g(u.l11), t11: g(u.t11), prof, hero: s.hero ? texture3D(s.hero) : undefined };
   const Q = recipeReadsOf(s.recipe, g, RCH);
-  return { g, cellD: bakeDensityFn(R, Q, cutLightFn(R, Q)) };
+  return { g, cellOf: () => bakeDensityFn(R, Q, cutLightFn(R, Q)) };
 }
 
 /**
@@ -1600,7 +1601,7 @@ export function sunCheckPictureOf(): WEBGPU.Storage3DTexture {
 }
 /** With `sheet` the truth holds the high clouds' sheet too, as the bake's light then does. */
 export function sunCheckCompute(u: CloudMarchUniforms, s: BakeSources, sheet: SheetSource | null = null): Any {
-  const { g, cellD } = lightFormOf(u, s);
+  const { g, cellOf } = lightFormOf(u, s);
   const S = cloudSunUniformNodes();
   const P0 = g(u.p0);
   const C = g(SUN_CHECK_U.ck0);
@@ -1608,6 +1609,7 @@ export function sunCheckCompute(u: CloudMarchUniforms, s: BakeSources, sheet: Sh
   const n = SUN_CHECK_N;
   const MOST = 1024;
   return Fn(() => {
+    const cellD = cellOf();
     const idx = int(instanceIndex).toVar('swgSkIdx');
     const j = idx.div(int(n)).toVar('swgSkJ');
     const i = idx.sub(j.mul(int(n))).toVar('swgSkI');
@@ -1698,7 +1700,7 @@ async function sunTwinAgainst(v: Float32Array, spacing: number, y: number, kept:
  * The march's reads and their uniforms are its own nodes (a compute reads the very `CLOUD_U` vectors the march does).
  */
 export function bakeComputes(u: CloudMarchUniforms, s: BakeSources): { dens: Any; depth: Any; light: Any; lightSheet: Any } {
-  const { g, cellD } = lightFormOf(u, s);
+  const { g, cellOf } = lightFormOf(u, s);
   const B = bakeUniformNodes(g);
   const LINES = uniformArray(BAKE_U.lines, 'vec4').setGroup(renderGroup);
   const P0 = g(u.p0);
@@ -1731,6 +1733,7 @@ export function bakeComputes(u: CloudMarchUniforms, s: BakeSources): { dens: Any
 
   // ---- the densities
   const dens = Fn(() => {
+    const cellD = cellOf();
     const t = texelOf(BAKE_N * BAKE_D.depth);
     If(t.ok, () => {
       const pnx = B.bk0.x.add(relOf(t.i, B.bk0.z).mul(B.bk2.y)).toVar('swgBakePnx');
@@ -2130,8 +2133,6 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
   const R: Reads = { face, curl, off2: OFF2, streak: STREAK, l5: L5, rch: RCH, l8: L8, l9: L9, l11: L11, t11: T11, prof, anvil: v.calm !== true, hero: withHero ? texture3D(s.hero!) : undefined };
   // The cut's reads, and the density (the cut on our map, every layer).
   const Q = recipeReadsOf(s.recipe, g, RCH);
-  const dens = densityFn(R, Q);
-  const cutL = cutLightFn(R, Q);
   // The light terms by depth read the look's dials (`ambientDepthOf`, `depthGlowOf`).
   const plookL = profileLookNodes(prof);
   const n = tables.nodes;
@@ -2149,9 +2150,9 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
   // from its cell's bound (`jumpFreeOf`, `jumpZoneOf`, `jumpCellOf`, `jumpLayerOf`), at most `JUMP_CELLS_MOST` cells: vec4(how far the air
   // is proven empty, where a test that failed could next pass, 0, 0). Built only in the program with the jump.
   const jump = v.jump === true;
-  const jumpWalkFn = !jump
+  const jumpWalkOf = !jump
     ? null
-    : Fn((args: Any[]) => {
+    : (): Any => Fn((args: Any[]) => {
         const [t0, tLim, dirJ, dyJ] = [...args];
         const camY = P0.z;
         const tA = float(t0).toVar('swgJumpTA');
@@ -2232,6 +2233,12 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
         ],
       });
   const out = Fn(() => {
+    // The program's own functions are made here, once for each build of it. Three keeps a function's text by the node it was made as,
+    // with the first program's names for its uniforms in it; a program built again over the same nodes (the Shadows switch changes every
+    // program's key) numbers its uniforms anew, so a function made outside would name what the second program does not hold.
+    const dens = densityFn(R, Q);
+    const cutL = cutLightFn(R, Q);
+    const jumpWalkFn = jumpWalkOf === null ? null : jumpWalkOf();
     // His part 8: which trace pixel this one marches. Under the fill-in (`RU.x` 1) each texel of the quarter target is a four by four
     // of the trace and marches the frame's place in it (`QS.zw`, the same in every tile, walked in the Bayer order: `BAYER_ORDER`);
     // else each texel is its own trace pixel.

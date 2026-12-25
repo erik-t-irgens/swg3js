@@ -17,12 +17,23 @@ function builderHost(): Any {
   renderer._bindings = { getSharedBindGroup: (g: Any) => g };
   renderer.backend.renderer = renderer;
   renderer.backend.hasFeature = renderer.backend.hasCompatibility = () => true;
+  renderer.backend.device = { limits: { maxUniformBufferBindingSize: 65536, maxStorageBufferBindingSize: 1 << 30 }, features: new Set() };
   return renderer;
 }
 
-/** The fragment stage of the program built over `mesh` (a chain graph's: no lights, no fog) as its slots stand now. */
-export function fragmentOf(mesh: THREE.Mesh): string {
+/** The text of a compute's program. */
+export function computeOf(node: Any): string {
   const r = builderHost();
+  const b = r.backend.createNodeBuilder(null, r);
+  b.compute = node;
+  b.build();
+  return b.computeShader as string;
+}
+
+/** The fragment stage of the program built over `mesh` (a chain graph's: no lights, no fog) as its slots stand now, drawn into `into`. */
+export function fragmentOf(mesh: THREE.Mesh, into: THREE.RenderTarget | null = null): string {
+  const r = builderHost();
+  r.setRenderTarget(into);
   const material = mesh.material as Any;
   const b = r.backend.createNodeBuilder(mesh, r);
   b.scene = new THREE.Scene();
