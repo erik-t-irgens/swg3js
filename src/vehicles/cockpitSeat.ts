@@ -42,6 +42,21 @@ export const COCKPIT_LEAD = 0.6;
  */
 export const COCKPIT_BODY_NUDGE: Readonly<Record<string, Vec3>> = {};
 /**
+ * Where a frame hangs in its hull, metres right, up and forward of where its file has it, by the same key; a frame not listed
+ * hangs as it is authored. The client drew a frame only from the seat, never with the hull round it, so nobody saw that the
+ * Naboo N-1's stands 0.3 m too far forward: its front end lay out on the nose, ahead of the window. The painted window runs
+ * from 1.15 to 2.64 m ahead of the hull's middle, the frame from 1.45 to 2.96: 0.3 back, each end of it lies under the
+ * window's own, and nothing of it comes out (the owner's word: the front of the cockpit under the front of the black). The
+ * eye and the pilot go with it. `__debug.cockpitFrame(right, up, forward)` moves the one you sit in, to find another's.
+ */
+export const COCKPIT_FRAME_AT: Readonly<Record<string, Vec3>> = { 'naboo_starfighter_cockpit_cockpit.glb': [0, 0, -0.3] };
+
+/** Where a frame hangs in its hull (COCKPIT_FRAME_AT, else as it is authored). */
+export function frameAt(file: string | null | undefined): Readonly<Vec3> {
+  return COCKPIT_FRAME_AT[frameFileName(file)] ?? [0, 0, 0];
+}
+
+/**
  * How a ship's seated pilot is placed under the eye. `eyes`: the seated clip's eyes exactly on the first-person eye (the
  * owner's call: the head lines up with the view, which also looks right from outside), whatever cushion is under it.
  * `cushion`: the older rule, the body moved up or down onto the cushion the frame's triangles give (bodyLift). Mutable so
@@ -72,7 +87,7 @@ export function seatDropUsed(cushion: number | null, place: 'eyes' | 'cushion' =
   return place === 'eyes' ? null : cushion;
 }
 
-/** A cockpit frame's file name without its folder ('tie_fighter_cockpit_cockpit.glb'), the key of COCKPIT_BODY_NUDGE and COCKPIT_OFFSET_SHARE. */
+/** A cockpit frame's file name without its folder ('tie_fighter_cockpit_cockpit.glb'), the key of COCKPIT_BODY_NUDGE, COCKPIT_FRAME_AT and COCKPIT_OFFSET_SHARE. */
 export function frameFileName(file: string | null | undefined): string {
   return (file ?? '').replace(/^.*[\\/]/, '');
 }

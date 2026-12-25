@@ -13,7 +13,7 @@ import { ACTOR_LAYER } from '../world/portalRender';
 import { sharedImages } from '../world/sharedImages';
 import { surfaces } from '../world/surfaces';
 import { cellIndexOf, ownCellIndex, shadeRooms } from './interior';
-import { COCKPIT_BODY_NUDGE, EYE_OVER_PELVIS, bodyLift, frameFileName, isEyeHardpoint, isSeatHardpoint, mirroredOffset, offsetShare, pelvisOnSeat, seatDropBelow, seatDropUsed, viewEye, type Vec3 } from './cockpitSeat';
+import { COCKPIT_BODY_NUDGE, EYE_OVER_PELVIS, bodyLift, frameAt, frameFileName, isEyeHardpoint, isSeatHardpoint, mirroredOffset, offsetShare, pelvisOnSeat, seatDropBelow, seatDropUsed, viewEye, type Vec3 } from './cockpitSeat';
 import { outermostShell, paintedWindows, trianglesUnder, withoutTriangles } from './cockpitShell.ts';
 import { EngineTrail } from './trail';
 import { advanceEnginePhase, engineHeatOf } from './enginePlumes';
@@ -874,6 +874,8 @@ export class Garage {
     if (!made) {
       made = Promise.all([this.model({ file } as VehicleDef), this.model(def)]).then(([inside, hull]) => {
         const frame = inside.scene.clone();
+        // Where it hangs, before anything is asked of how it lies to the hull.
+        frame.position.fromArray(frameAt(file));
         frame.updateMatrixWorld(true);
         const at = findHardpoint(frame, 'camera')?.getWorldPosition(new THREE.Vector3()).toArray();
         if (!at) return { frame, windows: new Set<THREE.BufferGeometry>() };
@@ -1392,7 +1394,7 @@ export class Garage {
         });
         // The instruments inside the canopy never weather.
         markDry(frame);
-        frame.position.copy(FRAME_NUDGE);
+        frame.position.add(FRAME_NUDGE);
         frame.visible = false;
         model.add(frame);
         model.updateMatrixWorld(true);
