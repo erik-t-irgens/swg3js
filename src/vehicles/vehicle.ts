@@ -692,6 +692,8 @@ export class Vehicle {
    * so the background compile has their shaders ready before the first boarding.
    */
   readonly panes: { mesh: THREE.Mesh; index: number; solid: THREE.Material; clear: THREE.Material }[] = [];
+  /** The windows painted on the hull's skin where it has no glass: the skin's own part, and the clear pane drawn in its place, casting nothing, whenever the glass is clear. */
+  readonly paintedWindows: { skin: THREE.Mesh; pane: THREE.Mesh }[] = [];
   private glassClear = false;
   /** Let go: no springs, no righting, no gravity; the body keeps whatever motion it was given (for testing the room inside). */
   drift = false;
@@ -2295,7 +2297,7 @@ export class Vehicle {
     return out.set(this.cockpit[0] + this.cockpitOffset[0] * k, this.cockpit[1] + this.cockpitOffset[1] * k, this.cockpit[2] + this.cockpitOffset[2] * k);
   }
 
-  /** Swap the hull's glass between the game's solid pane and the clear copy (a material swap, nothing to compile). */
+  /** Swap the hull's glass between the game's solid pane and the clear copy (a material swap, nothing to compile), and a window painted on the skin between that skin and its pane. */
   setGlassClear(on: boolean): void {
     if (on === this.glassClear) return;
     this.glassClear = on;
@@ -2303,6 +2305,10 @@ export class Vehicle {
       const want = on ? p.clear : p.solid;
       if (Array.isArray(p.mesh.material)) p.mesh.material[p.index] = want;
       else p.mesh.material = want;
+    }
+    for (const w of this.paintedWindows) {
+      w.skin.visible = !on;
+      w.pane.visible = on;
     }
   }
 

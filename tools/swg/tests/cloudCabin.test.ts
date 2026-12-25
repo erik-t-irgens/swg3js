@@ -310,6 +310,10 @@ const kindOf = (k: Kit): string => (k.single ? 'f32' : 'f64');
   const reachAt = main.indexOf('  private writeInsideReach(f: FxFrameInput, view: Building | null): void {');
   const reachLines = main.slice(main.indexOf('{', reachAt) + 1, main.indexOf('\n  }\n', reachAt)).replace(/ as import\('[^']*'\)\.\w+/g, '');
   const reachRun = new Function('f', 'view', 'isSurfaceRoom', 'boxReachOf', 'SEE_HULL', reachLines) as Run;
+  // The one question it asks of the app itself: whose cockpit the camera looks out of.
+  const outOf = '  private cockpitLookedOutOf(): Vehicle | null {';
+  const outOfAt = main.indexOf(outOf);
+  const cockpitLookedOutOf = new Function(main.slice(outOfAt + outOf.length, main.indexOf('\n  }\n', outOfAt))) as () => object | null;
   const box = { min: { x: 0, y: 0, z: 0 }, max: { x: 3, y: 4, z: 12 } };
   const one = { x: 1, y: 1, z: 1 };
   const yacht = { bounds: box, vehicle: { group: { scale: one } } };
@@ -321,7 +325,7 @@ const kindOf = (k: Kit): string => (k.single ? 'f32' : 'f64');
    */
   const frameOf = (at: { view?: object | null; room?: boolean; aboard?: object; inHull?: boolean; mounted?: object; first?: boolean }): number => {
     const f = { cameraInHull: at.inHull === true, insideReach: 0.5 };
-    reachRun.call({ player: { aboard: at.aboard ?? null, mounted: at.mounted ?? null }, cam: { firstPerson: at.first === true }, world: { inside: at.room ?? !!at.view } }, f, at.view ?? null, (r: unknown) => r === surface, boxReachOf, SEE_HULL);
+    reachRun.call({ player: { aboard: at.aboard ?? null, mounted: at.mounted ?? null }, cam: { firstPerson: at.first === true }, world: { inside: at.room ?? !!at.view }, cockpitLookedOutOf }, f, at.view ?? null, (r: unknown) => r === surface, boxReachOf, SEE_HULL);
     return f.insideReach;
   };
   const signs = solidSignRunner(src('sky/air/airSee.ts'));
@@ -390,7 +394,7 @@ const kindOf = (k: Kit): string => (k.single ? 'f32' : 'f64');
   // paint's copies of a marked material; each before the preparation that builds its programs.
   const garage = src('vehicles/garage.ts');
   ok(/c = markSeeInside\(mat\.clone\(\)\);\n\s*c\.userData\.dry = true;/.test(garage) && /if \(cellIndexOf\(o\) > 0\) m\.material = Array\.isArray\(m\.material\) \? m\.material\.map\(roomCopy\) : roomCopy\(m\.material\);/.test(garage), "a hull's rooms (its cells past the shell) wear their own marked copies, made once a model before any spawn (the shell's own materials stay unmarked)");
-  const frameAt = garage.indexOf("frame = (await this.model({ file: def.cockpit.file } as VehicleDef)).scene.clone();");
+  const frameAt = garage.indexOf('({ frame, windows } = await this.cockpitOf(def, def.cockpit.file));');
   const markAt = garage.indexOf('for (const mat of Array.isArray(m.material) ? m.material : [m.material]) markSeeInside(mat);', frameAt);
   const prepAt = garage.indexOf('await opts.prepare([model, ...(glow?.trails.map((t) => t.mesh) ?? [])]);', frameAt);
   ok(frameAt > 0 && markAt > frameAt && prepAt > markAt, "the cockpit frame's materials are marked as it is hung, before the assembly is prepared");

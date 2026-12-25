@@ -11300,9 +11300,9 @@ class App {
        * `SHADOW_PASS_TUNE` (in memory, never saved; the debug menu has the numbers of the eye as sliders), `{ redraw: true }`
        * marks every cascade dirty, `{ farDepth: 'slice' }` puts the far map's old depth back to compare with 'whole' (which
        * ships, Q8), `{ groundShadows }` sets the switch that measures, and `{ compare: 'hold' }` / `{ compare: 'batches' }`
-       * are the picture tests on the effects' scene target. `{ splits: { nearReach, nearReachRiding, midReach, soft,
-       * scheme } }` moves where each map ends and how soft each is (`src/world/shadowSplits.ts`: the near map at a reach of its
-       * own, `nearReachRiding` while you ride a ship or a speeder (the answer's `nearNow` says which is in force), whatever the
+       * are the picture tests on the effects' scene target. `{ splits: { nearReach, nearReachRiding, nearReachSeat, midReach,
+       * soft, scheme } }` moves where each map ends and how soft each is (`src/world/shadowSplits.ts`: the near map at a reach of its
+       * own, `nearReachRiding` while you ride a ship or a speeder and `nearReachSeat` from the pilot's seat (the answer's `nearNow` says which is in force), whatever the
        * shadow distance, so near shadows stay sharp at any range; `scheme: 'practical'` is three's old split, to compare),
        * refitting the cascades on the next frame; the answer's `splits` says each map's reach in metres. None of it is saved.
        */
@@ -22284,12 +22284,18 @@ class App {
     return room.contains(this.hullLocal.copy(this.cam.camera.position).applyMatrix4(this.hullInverse));
   }
 
+  /** The ship whose cockpit the camera looks out of: first person, seated by the eye, the cockpit's own frame shown round it; null anywhere else. */
+  private cockpitLookedOutOf(): Vehicle | null {
+    const v = this.player.mounted;
+    return v && v.eyeSeat && v.cockpitFrame !== null && v.cockpitFrame.visible && this.cam.firstPerson ? v : null;
+  }
+
   /**
    * The cabin wave: how far from the camera a surface signed inside (`markSeeInside`: a ship's rooms and its cockpit frame; a
    * building's rooms by the rooms pass's own sign; a person by the word below) may stand and still be the inside the camera is in,
    * metres, into the frame's input (`FxFrameInput.insideReach`): the building's width while the camera is in one (`view`), the rooms'
    * box's diagonal while it is among the ship's rooms (`f.cameraInHull`, worked just before), the hull's box's diagonal at a cockpit's
-   * eye (first person, seated by the eye in a ship whose cockpit frame is shown); the largest that holds, nought where none does. The
+   * eye (`cockpitLookedOutOf`); the largest that holds, nought where none does. The
    * clouds carry no cloud in front of a marked surface within it, and none of it anywhere else: from outside a hull, or past its own
    * size (another ship's cockpit seen through the canopy), the cloud is marched as before. The reach is a distance, not one hull's: any
    * marked surface within it is cleared, whoever's it is (a boarded ship's rooms seen out of a building's door within twice its radius,
@@ -22309,8 +22315,8 @@ class App {
       if (d > reach) reach = d;
       hull = true;
     }
-    const seat = this.player.mounted;
-    if (seat && seat.eyeSeat && seat.cockpitFrame !== null && seat.cockpitFrame.visible && this.cam.firstPerson) {
+    const seat = this.cockpitLookedOutOf();
+    if (seat) {
       const b = seat.spec.bounds;
       const d = boxReachOf(b.max[0] - b.min[0], b.max[1] - b.min[1], b.max[2] - b.min[2], seat.group.scale);
       if (d > reach) reach = d;
@@ -37808,8 +37814,9 @@ class App {
       // above, which poses the shuttles, and before the cascades are decided.
       this.fillShadowMovers(dt);
       // The near map reaches further while you ride a machine (`nearReachRiding`), so its own hull is shaded sharply; not on a mount.
+      // From the pilot's seat, the cockpit round the eye, it draws in instead (`nearReachSeat`).
       const ridden = player.mounted ?? player.piloting;
-      rideShadows(ridden !== null && !ridden.spec.animal);
+      rideShadows(ridden !== null && !ridden.spec.animal, this.cockpitLookedOutOf() !== null);
       this.world.updateShadows(performance.now());
 
       // The short bar of things you can press. Its state is gathered a few times a second into one

@@ -349,8 +349,9 @@ function sunMovedIn(heldDir: THREE.Vector3, nowDir: THREE.Vector3, tune: ShadowP
 // A held map is older than the picture it shades, so a thing that has moved since the map was drawn has its shade in it
 // where the thing was. It has the map drawn again for one of two reasons and no other. It **gives** shade in this frame's
 // picture: it goes faster than `fastMover`, and its shade (the tube its ball leaves along the sun's light) crosses the
-// piece of the world the camera sees through the map's band. Or it **takes** shade: a machine is shaded by its own wings,
-// so where it stands in that piece the map must not be older than half a texel of the machine's own move. Both are asked
+// piece of the world the camera sees through the map's band. Or it **takes** shade: whatever is ridden is shaded by itself (a
+// ship by its wings, a mount by its neck and its rider), so where it stands in that piece the map must not be older than half
+// a texel of its own move. Both are asked
 // of the ball as wide as everywhere it has been since that map was drawn, so no shade is left standing where a hull was.
 // What has not moved since a map was drawn is in it exactly, and is no mover to it: a ship parked or let go, and a flying
 // one on a frame that took no step of the physics.
@@ -377,7 +378,7 @@ export class ShadowMovers {
   readonly speed = new Float64Array(MOVERS_MOST);
   /** Metres: the furthest any point of it can have gone since each cascade's map was last drawn, `CASCADES_MOST` to a mover. */
   readonly gone = new Float64Array(MOVERS_MOST * CASCADES_MOST);
-  /** Whether its own shade on itself is kept up with: a ride's that takes the sun's (`rideTakesShade`). A person's is left to the maps' ages. */
+  /** Whether its own shade on itself is kept up with: a ride's is, machine and mount alike. A person's is left to the maps' ages. */
   readonly shaded = new Uint8Array(MOVERS_MOST);
   readonly reached = new Uint8Array(MOVERS_MOST);
   /** What each slot is, for the console: a vehicle, a shuttle, a ride or a figure. */
@@ -430,7 +431,7 @@ const outRate = new Float64Array(SIDES);
  * anywhere in this frame's picture. `v` holds the band and the numbers that go with it, `world` the camera's matrix.
  *
  * The ball is put to the band's own box as the camera sees it, its near and far ends and the view's four sides, each side
- * pushed out by the ball's radius. Inside it, a fast mover and a machine gone more than half a texel both draw the map.
+ * pushed out by the ball's radius. Inside it, a fast mover and a ride gone more than half a texel both draw the map.
  * Outside it, a fast mover does where its middle, moved along the light, comes inside: the box ends that walk by itself, at
  * its own lowest corner at the furthest, so nothing need be guessed where the game holds no ground. Where it holds some, a
  * ball wholly under it where it would first come into the box shades nothing in the box: all that light met the ground on
@@ -619,27 +620,19 @@ function listMoved(out: ShadowMovers, o: THREE.Object3D, kind: string, shaded: b
   for (let i = 0; i < CASCADES_MOST; i++) out.gone[j * CASCADES_MOST + i] = at[AT_GONE + i];
 }
 
-/**
- * Whether what a player rides takes the sun's shade: every machine does and no mount. The one place it is said: the garage
- * loads a ride's meshes by it (`Garage.model`), and the lists below keep the maps up with whatever takes it.
- */
-export function rideTakesShade(mount: boolean): boolean {
-  return !mount;
-}
-
 // The three sources a frame's movers are listed from, each a pure walk over records of the shapes the game keeps, so a
 // node test runs the very rules the world, the shuttles and the peers run (`shadowMovers.test.ts`).
 
-/** A vehicle as the movers' list reads it: the group it is drawn by, its model's box in that group's frame, and whether it is a mount. */
+/** A vehicle as the movers' list reads it: the group it is drawn by, and its model's box in that group's frame. */
 export interface VehicleMoverSource {
   readonly group: THREE.Object3D;
-  readonly spec: { readonly bounds: { readonly min: readonly number[]; readonly max: readonly number[] }; readonly animal: boolean };
+  readonly spec: { readonly bounds: { readonly min: readonly number[]; readonly max: readonly number[] } };
   readonly disposed: boolean;
   /** Something writes its pose every frame (a landing, a dock, a carrier, a jump: `Vehicle.hold`), so it moves on frames rather than on the physics' steps. */
   readonly holding: boolean;
 }
 
-/** The world's vehicles, each in the ball round its model's own box. */
+/** The world's vehicles, machines and mounts, each in the ball round its model's own box. Every one takes the sun's shade (`Garage.model`), so the maps are kept up with its own shade on itself. */
 export function listVehicleMovers(out: ShadowMovers, list: readonly VehicleMoverSource[]): void {
   const b = out.ball;
   for (let i = 0; i < list.length; i++) {
@@ -658,7 +651,7 @@ export function listVehicleMovers(out: ShadowMovers, list: readonly VehicleMover
     b[1] = lo[1] + h;
     b[2] = lo[2] + l;
     b[3] = Math.sqrt(w * w + h * h + l * l);
-    listMoved(out, v.group, 'vehicle', rideTakesShade(v.spec.animal), !v.holding);
+    listMoved(out, v.group, 'vehicle', true, !v.holding);
   }
 }
 
@@ -687,7 +680,7 @@ export function listShuttleMover(out: ShadowMovers, s: ShuttleMoverSource): void
 /** Another player as the movers' list reads them (`RemotePlayers`' record): their figure and the picture of their ride. */
 export interface PeerMoverSource {
   readonly group: THREE.Object3D;
-  readonly vehicle: { readonly obj: THREE.Object3D | null; readonly mount: boolean; readonly box: { readonly half: readonly number[]; readonly mid: readonly number[] } | null } | null;
+  readonly vehicle: { readonly obj: THREE.Object3D | null; readonly box: { readonly half: readonly number[]; readonly mid: readonly number[] } | null } | null;
 }
 
 /** A shown peer: their figure (a friend swinging on a rope at 35 m/s counts), and their ride in the ball round its picture's own box. */
@@ -713,7 +706,7 @@ export function listPeerMover(out: ShadowMovers, r: PeerMoverSource): void {
     b[2] = box.mid[2];
     b[3] = Math.sqrt(h[0] * h[0] + h[1] * h[1] + h[2] * h[2]);
   } else b[3] = 2;
-  listMoved(out, ride, 'ride', rideTakesShade(r.vehicle!.mount), false);
+  listMoved(out, ride, 'ride', true, false);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
