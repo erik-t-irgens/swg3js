@@ -4,16 +4,14 @@
 //
 // **The Air form** (the design's 2.6, the owner's option of 20 November): each body is drawn with its air Scattered (the
 // body path, `src/sky/look/airProfile.js`: the march through the body's own shell, its limb's glow and the haze over its
-// disc, lit by the star), Painted (the look's own painted layer: SWG's glow picture where it has one) or None. By the quality
-// slider's tier (the design's own table):
-//   - **Low**: Painted.
-//   - **Medium**: Scattered on bodies under a quarter of the screen (`shareMost`), Painted on bigger ones.
-//   - **High**: Scattered (12 steps through the shell).
-//   - **Ultra**: Scattered, 16 steps.
+// disc, lit by the star), Painted (the look's own painted layer: SWG's glow picture where it has one) or None. Which, the march's
+// steps, and the share of the screen past which a scattered body is painted, are by quality (`qualityTiers.ts`, its `bodies.` rows).
 // A body may name its own form (a look's, the console's), which wins over the tier. **The ground path never reads any of
 // this** (the owner's condition): the air's tables, its haze and the far ground take their settings from the tier table
 // and the air's own sizes alone (`bodySky.test.ts`, its part 2, holds each tier's ground settings the same with bodies
 // Scattered, Painted or None, and no ground file reading this module).
+
+import { TIER_NAMES, tierStart } from '../../ui/qualityTiers.ts';
 
 /** The three forms of a body's air. */
 export type BodyAirForm = 'scattered' | 'painted' | 'none';
@@ -27,16 +25,10 @@ export interface BodyTierRule {
 }
 
 /**
- * The tiers' rules, Low to Ultra (`qualityTiers.ts`' `TIER_NAMES`' order), the design's table: Medium marches 8 steps (the
- * viewer's Low quality, within 15% of the direct sum on the limb), High 12 (the viewer's Medium, its default), Ultra 16 (the
- * viewer's High). A custom set of settings takes High's (the tier a new player starts on).
+ * The tiers' rules, Low to Ultra, made once from the quality's table (`qualityTiers.ts`): the viewer's own qualities march 8 steps (within
+ * 15% of the direct sum on the limb), 12 (its default) and 16. A custom set of settings takes High's (the tier a new player starts on).
  */
-export const BODY_TIERS: readonly BodyTierRule[] = [
-  { form: 'painted', steps: 8, shareMost: Infinity },
-  { form: 'scattered', steps: 8, shareMost: 0.25 },
-  { form: 'scattered', steps: 12, shareMost: Infinity },
-  { form: 'scattered', steps: 16, shareMost: Infinity },
-];
+export const BODY_TIERS: readonly BodyTierRule[] = TIER_NAMES.map((t) => ({ form: tierStart('bodies.air', t), steps: tierStart('bodies.airSteps', t), shareMost: tierStart('bodies.airShareMost', t) }));
 
 /**
  * The power the march lays its steps by (pass 2, wave 4b; `airProfile.js`'s `marchAir` and `airShader` take it, the viewer's

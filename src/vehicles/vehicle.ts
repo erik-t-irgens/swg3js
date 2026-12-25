@@ -4,7 +4,7 @@
 // animal mounts) turn in place and stay on their feet, flyers (landspeeders as flying cars, gunships
 // and airspeeders as aircraft) climb and sink on Space and Ctrl and hold their height over the ground.
 import * as THREE from 'three';
-import { cleanTrimesh, Group, groups, HULL_SOLVER, RAPIER, TRIMESH_FLAGS, type Physics } from '../core/physics.ts';
+import { cleanTrimesh, FIXED_DT, Group, groups, HULL_SOLVER, RAPIER, TRIMESH_FLAGS, type Physics } from '../core/physics.ts';
 import { WING_RULE, WingSet, easeWing, wingTopFactor, wingWant } from './wings.ts';
 import { hardpointName, ownHardpoint, partOf, underPivot } from './shipAssembly.ts';
 import { partnerLoss } from '../space/shipDamage.ts';
@@ -13,8 +13,11 @@ import { cellIndexOf } from './cells.ts';
 import { letGoDrawn } from '../world/letGo.ts';
 import { RACE_TUNE } from './raceTune.ts';
 import { SHIP_CEILING } from './shipCeiling.ts';
-import { HULL_RULE } from './hullRule.ts';
-import { solidParts, type SolidPart } from './hullShapes.ts';
+import { HULL_RULE, strikeOf } from './hullRule.ts';
+import { HIT_CRASH, HIT_SCRAPE } from './raceMath.ts';
+import { shellOf, solidParts, type SolidPart } from './hullShapes.ts';
+import { forgetShell, insideShell, SHELL_FLAGS, SHELL_STILL, SHELLED, shellOn, shutIn, shutInBy, type Shelled } from './shells.ts';
+import { WAY_ROW, WayIn } from './wayIn.ts';
 
 /**
  * A vehicle's hull meets everything but the ground: the springs hold it off the terrain from
@@ -40,12 +43,22 @@ const SKIN_IS = Group.terrain | Group.exterior | Group.interior | Group.skin;
 const SKIN_OUTSIDE = groups(SKIN_IS, (Group.all & ~SKIN_IS) | Group.prop);
 const SKIN_INSIDE = groups(SKIN_IS, Group.all & ~SKIN_IS);
 /**
- * The outline: walls and other outlines; in a room the room's own. Standing still it is what a wall is to the outline of a hull
- * on the move, from both sides of a building's shell, and it meets nothing else: no wall, and no other hull that stands still.
+ * The outline: walls, other outlines and the shells of very big hulls; in a room the room's own walls. Standing still it is what
+ * a wall is to the outline of a hull on the move, from both sides of a building's walls, and it meets nothing else but a shell
+ * on the move: no wall, and no other hull that stands still.
  */
-const SOLID_OUTSIDE = groups(Group.solid, Group.exterior | Group.interior | Group.solid);
-const SOLID_INSIDE = groups(Group.solid, Group.interior | Group.solid);
-const SOLID_STILL = groups(Group.exterior | Group.interior, Group.solid);
+const SOLID_OUTSIDE = groups(Group.solid, Group.exterior | Group.interior | Group.solid | Group.shell);
+const SOLID_INSIDE = groups(Group.solid, Group.interior | Group.solid | Group.shell);
+const SOLID_STILL = groups(Group.exterior | Group.interior | Group.stood, Group.solid | Group.shell);
+/**
+ * A hull so big that smaller ships fly in its hollows has a shell besides (`shellOf`, hullShapes.ts): what a smaller ship's
+ * outline meets, on the move or standing, and nothing else does. Its plain parts, which fill some of those hollows, then have
+ * groups of their own, so they meet the same walls and the parts of another such hull, and nothing smaller.
+ */
+const SHELL_MOVING = groups(Group.shell, Group.solid | Group.stood);
+const BULK_OUTSIDE = groups(Group.bulk, Group.exterior | Group.interior | Group.bulk);
+const BULK_INSIDE = groups(Group.bulk, Group.interior | Group.bulk);
+const BULK_STILL = groups(Group.exterior | Group.interior, Group.bulk);
 /** What a floor ray may find: everything outside, and neither the terrain nor a building's shell inside. */
 const FLOOR_OUTSIDE = groups(Group.all, Group.all);
 const FLOOR_INSIDE = groups(Group.all, Group.all & ~(Group.terrain | Group.exterior));
@@ -60,14 +73,12 @@ const standsStill = (c: RAPIER.Collider): boolean => {
 
 export type VehicleKind = 'podracer' | 'speederbike' | 'ground' | 'flyer' | 'ship';
 
-/** One engine's glow, for the effects that follow the exhaust (the heat haze). */
+/** One engine's nozzle, for what follows the exhaust (the moving air, the smoke at a damaged engine). */
 export interface EngineSpot {
-  /** The glow, a child of the vehicle's group at the nozzle: its world matrix is where the exhaust leaves. */
+  /** Stands at the nozzle, under whatever carries it: its world matrix is where the exhaust leaves. */
   readonly object: THREE.Object3D;
-  /** The glow's base size in metres, the one its sprite is scaled from. */
-  readonly size: number;
-  /** A fixed 0..1 offset of this engine's noise phase, so side-by-side engines do not shimmer alike. */
-  readonly seed: number;
+  /** The game's own point there, turned as the game turned it, which its own effects blow by; null where it has none, and the vehicle's own turn does. */
+  readonly point: THREE.Object3D | null;
 }
 
 export interface DriveInput {
@@ -319,14 +330,49 @@ const spaceFrom = new THREE.Vector3();
 const spaceHit = new THREE.Vector3();
 const spaceNormal = new THREE.Vector3();
 const ONE_SCALE = new THREE.Vector3(1, 1, 1);
-/** Velocity lost in one step past which a vehicle has hit something (m/s), and the hull taken per m/s beyond it. */
+/**
+ * Velocity lost in one step past which a vehicle on its springs has hit something (m/s); what is lost beyond it is what hurts
+ * (`HULL_RULE`). A little over a flying ship's (`SHIP_HIT_LOSS`), whose speed is told it: a brake, a slope and its own springs take
+ * some off this one in a step as well.
+ */
 const HIT_THRESHOLD = 6;
-const HIT_DAMAGE = 4;
-/** Speed (m/s) a step may take off a flying hull before it counts as having hit something, and how long the contacts then have it. */
+/**
+ * How long (s) a scrape keeps a flying hull's command off the wall it touched, so that it slides along it and is not driven into
+ * it at every step, and the most a scrape is shown as (m/s, for the sparks). As in a race, by numbers of their own: the race's are
+ * `RACE_TUNE.scrapeHold` and the 20 its drive shows a scrape at (raceDrive.ts).
+ */
+const SCRAPE_HOLD = 0.2;
+const SCRAPE_SHOWN = 20;
+/**
+ * In that moment (`alongScrape`): how fast a hull is eased out of a wall it was driven into (m/s; or as fast as it went in, where
+ * that was faster); in the last seconds of it, how fast it leans on the wall to feel whether that is still there; and how much of
+ * that lean the wall must take off it to be felt (m/s: a quarter, for a wall gives way a little).
+ */
+const SCRAPE_OUT = 5;
+const SCRAPE_FEEL = 0.06;
+const SCRAPE_LEAN = 2;
+const SCRAPE_FELT = SCRAPE_LEAN / 4;
+/** What the air takes of a body's speed (a share a second; the engine's linear damping). */
+const AIR_DRAG = 0.12;
+/**
+ * What a wall must take off a flying hull for it to be at one at all (m/s), over what the air takes of its speed in a step (a
+ * share). Pressed at less than this into a wall it sinks into it, for the engine gives way a little at every step; and what no
+ * crash would count (`SHIP_HIT_LOSS`) is a scrape already.
+ */
+const SCRAPE_LEAST = 1;
+const AIR_TAKES = AIR_DRAG * FIXED_DT;
+/**
+ * A ship is held short (`heldShort`) when it went less than this share of what it was told to in a step (it meets the thing somewhere
+ * along that step, and by the next has none of it left), and its turn waits so many steps before it is turned for one again: the
+ * touch comes with the first after it, or, on a corner, with the second.
+ */
+const SHORT_OF = 0.4;
+const SHORT_WAITS = 2;
 /** A hover machine in the air: the share of its weight the repulsor still carries, the fall (m/s) it settles to, and how high over the ground it still does so. */
 const GLIDE_LIFT = 0.5;
 const GLIDE_FALL = 5;
 const GLIDE_CEILING = 30;
+/** Speed (m/s) a step may take off a flying hull before it counts as having hit something. */
 const SHIP_HIT_LOSS = 5;
 /**
  * The fastest the physics engine moves a body: Rapier cuts every linear velocity to 400 m/s (times its
@@ -334,7 +380,14 @@ const SHIP_HIT_LOSS = 5;
  * reads as a crash. 399 keeps an invented metre a second under it.
  */
 export const BODY_SPEED_CAP = 399;
+/** How long (s) the contacts, and not the pilot, have a flying hull after a crash. */
 const SHIP_HIT_FREE = 0.4;
+/**
+ * How fast (m/s) the engine may put a ship out of a wall it came at slower than that (`notThrown`): as fast as the ends of a ship
+ * of 30 m swing when it turns, or it would sink on into it; and what a step may add to that (m/s), which a falling ship gains.
+ */
+const PUT_OUT = 12;
+const PUT_MORE = 0.2;
 /**
  * Two ships' outlines are several parts each, which meet one after another, a wing first and the body behind it (`restOfBlow`):
  * the least a later step must take off the hull to be more of the blow, and the least that is charged at once (m/s: over what
@@ -406,6 +459,125 @@ const WEDGED_SLOW = 2;
 const bodyAt = { x: 0.5, y: 0.5, z: 0.5 };
 const bodyTurn = { x: 0.5, y: 0.5, z: 0.5, w: 0.5 };
 const bodyGo = { x: 0.5, y: 0.5, z: 0.5 };
+/** What a step took off a hull that hit something, the way it took it (into what was met), and how it and another came together: written on a hit. */
+const hitLost = new THREE.Vector3();
+const hitBy = new THREE.Vector3();
+const hitWay = new THREE.Vector3();
+/**
+ * What a hull that hit something met (`Vehicle.strike`): the way straight into it, how deep in it the hull is (m, under nought: how
+ * far off), the ship it is, or the body it belongs to, how fast the two came together that way, what the other ship lost (m/s),
+ * whether it was only a seam of the wall the hull went along, and whether it met nothing at all and was shoved (a Force power). `on`
+ * is the shape it touched and `points` counts the places of the touch, which are in `hitPoints` (x, y, z each, on that shape); the
+ * wall is told by `wall` and `wallWay` as `way` and `deep` tell of the touch, and by a place on its face.
+ */
+const met = {
+  way: new THREE.Vector3(),
+  deep: 0.5,
+  points: 0,
+  on: null as RAPIER.Collider | null,
+  ship: null as Vehicle | null,
+  body: null as RAPIER.RigidBody | null,
+  into: 0.5,
+  theirs: 0.5,
+  seam: false,
+  shoved: false,
+  wall: 0.5,
+  wallWay: new THREE.Vector3(),
+  wallAt: new THREE.Vector3(),
+};
+const hitPoints = new Float64Array(24);
+const hitPoint = new THREE.Vector3();
+const hitTurn = new THREE.Quaternion();
+const seamRay = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 1 });
+/** The least a touch must face the way the speed was taken to be what took it (a cosine: 45 degrees; any friction leans it a little). */
+const MET_ALIKE = 0.7;
+/** Two walls face one another across a hull when the ways into them are this far apart (a cosine: 102 degrees; a seam's is square to its wall's). */
+const CLOSED_IN = -0.2;
+/**
+ * A hull is at a wall from this far off it (m), about what it keeps as it slides. What stops it and stands no further out of the
+ * wall's face than `SEAM_FLAT` (m) is a seam of the wall, and the hull is eased as far off it, or it would only meet the same one again;
+ * a ledge stands out further. The tip of a nose touches the wall round a corner no further out than that either, so there is a look
+ * for whatever stands `SEAM_LOOK` (m) out of it besides. Where the engine has lost the touch and none of that can be asked, what
+ * stops it twice within `SEAM_PLACE` (m) is a post: less than the walls' triangles are wide, more than it bounces off in a step.
+ */
+const WALL_NEAR = 0.05;
+const SEAM_FLAT = 0.1;
+const SEAM_LOOK = 0.3;
+const SEAM_PLACE = 0.5;
+/** Two touches whose ways are no further apart than this (a cosine: 8 degrees) are on one face. */
+const SAME_FACE = 0.99;
+
+/** The place of the touch `m`'s point `k` on `other`'s own surface (world): kept, so it is read before the next is asked. */
+function placeOn(m: RAPIER.TempContactManifold, flipped: boolean, k: number, other: RAPIER.Collider): THREE.Vector3 {
+  if (flipped) m.localContactPoint1(k, hitPoint);
+  else m.localContactPoint2(k, hitPoint);
+  return hitPoint.applyQuaternion(other.rotation(hitTurn) as THREE.Quaternion).add(other.translation(bodyAt) as THREE.Vector3);
+}
+
+/**
+ * Whether what stopped the hull (`hitPoints`) lies in the face of the wall it goes along (`met.wallAt`, `met.wallWay`) and nothing stands
+ * out of that face there: a look along the wall, `SEAM_LOOK` out from it, past each place of the touch. Asked only on a hit.
+ */
+function inFace(): boolean {
+  const along = hitBy.copy(met.way).addScaledVector(met.wallWay, -met.way.dot(met.wallWay));
+  const slips = along.length() > 0.05;
+  along.normalize();
+  for (let k = 0; k < met.points; k++) {
+    if (Math.abs(hitPoint.fromArray(hitPoints, 3 * k).sub(met.wallAt).dot(met.wallWay)) > SEAM_FLAT) return false;
+    if (!slips || !met.on) continue;
+    seamRay.origin = hitPoint.add(met.wallAt).addScaledVector(met.wallWay, -SEAM_LOOK).addScaledVector(along, -SEAM_LOOK);
+    seamRay.dir = along;
+    if (met.on.intersectsRay(seamRay, 2 * SEAM_LOOK)) return false;
+  }
+  return true;
+}
+
+/** What the engine answers a ship that looks ahead for shells in (`keepOffShells`). */
+const shellGo = { x: 0.5, y: 0.5, z: 0.5 };
+const shellTurn = new THREE.Quaternion();
+const shellWay = new THREE.Vector3();
+const shellMid = new THREE.Vector3();
+const shellGone = new THREE.Vector3();
+const shellAsk = new THREE.Vector3();
+const shellPose = new THREE.Quaternion();
+const shellHit = new RAPIER.ColliderShapeCastHit(null as unknown as RAPIER.Collider, 0.5, { x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 });
+/**
+ * How often a hull near a shell is asked whether it is inside (s): a ship held by one for less is not seen to be. And how often one
+ * let go in the air among things is asked whether it is out of them (`setGhost`).
+ */
+const INSIDE_EVERY = 0.1;
+/**
+ * A hull on its springs is held at a wall when for `PRESS_AFTER` (s: longer than any takes to get under way) its engine has pushed it
+ * and it goes that way slower than `PRESS_SLOW` (m/s), or it has been steered to turn faster than `PRESS_TURN` (rad/s) and turns at
+ * under a third of what is asked. The wall is asked for every `PRESS_EVERY` (s) then, and `PRESS_LEAN` is the share of the push that
+ * still goes into it: a tenth, which the weakest steering turns against.
+ */
+const PRESS_AFTER = 0.25;
+const PRESS_SLOW = 0.5;
+const PRESS_TURN = 0.2;
+const PRESS_EVERY = 0.1;
+const PRESS_LEAN = 0.1;
+/**
+ * A hull that has gone no further than `OUT_GONE` (m) nor turned past `OUT_TURNED` (the squared cosine of half of it: 11 degrees) has
+ * got nowhere (`stepOut`); one that flies asks to be let out with its stick over past `OUT_STICK` (a share of all of it: half, where
+ * a hand that only holds a course does not have it). Let out, it is at a place of its way in from `OUT_NEAR` (m) off, passes over one
+ * it has not come to `OUT_LATE` (s) after it should have, and is asked every `OUT_EVERY` (s) whether it is free, once it has gone
+ * `OUT_LEAST` (m).
+ */
+const OUT_GONE = 0.5;
+const OUT_TURNED = 0.99;
+const OUT_STICK = 0.5;
+const OUT_NEAR = 0.1;
+const OUT_LATE = 0.5;
+const OUT_EVERY = 0.1;
+const OUT_LEAST = 1;
+const UPRIGHT = { x: 0, y: 0, z: 0, w: 1 };
+/** A ship that goes less than this in a step (m) is stopped by its contacts alone, and one that would go into a shell is let go this much further than touching it (m), so that they have it. */
+const SHELL_AHEAD = 0.5;
+const SHELL_INTO = 0.05;
+/** How many times over what is left of its speed is asked about, and how much of it (m/s) is no matter. */
+const SHELL_TRIES = 10;
+const SHELL_SLACK = 0.1;
 
 /**
  * The vehicle a collider belongs to, or null: how the grapple's dart and mark tell a hull it struck from anything else
@@ -528,19 +700,43 @@ export class Vehicle {
   rig: import('./rigHull').RigHull | null = null;
   /** The speed lost in a hard hit this step (m/s), read once by the game for the sparks and the damage shown; 0 otherwise. */
   justHit = 0;
+  /** Whether that hit was a scrape: sparks, a little off the hull, and nobody aboard is jolted by it. */
+  scraped = false;
   /** In flight, the velocity the last step was told to fly at; what the step took off it is a hit. */
   private readonly commanded = new THREE.Vector3();
   private commandedValid = false;
-  /** Seconds left in which the contacts, not the throttle, have the hull after a hit. */
+  /** Seconds left in which the contacts, not the throttle, have the hull after a crash. */
   private hitCooldown = 0;
+  /** How fast (m/s) this ship's last update left it, or Infinity where that says nothing: held, struck, pulled or put somewhere else (`notThrown`). */
+  private leftWith = Infinity;
+  /**
+   * A scrape: the seconds left in which the flight's command is kept off what it touched (under nought, how long since), the way
+   * into that, how deep in it the hull still is (m), and the speed this touch has been charged for, nought with none going on
+   * (`stepScrape`). A pilot who presses on into a wall slides along it in one long touch, charged once.
+   */
+  private scrapeFor = 0;
+  private readonly scrapeWay = new THREE.Vector3();
+  private scrapeDeep = 0;
+  private scrapeTaken = 0;
+  /** Where the hull was when, in this same touch, it was last stopped by what was taken for a seam of the wall it goes along (`strike`). */
+  private readonly seamAt = new THREE.Vector3().setScalar(Infinity);
   /** The ship its last blow was with, while that blow may still be going on: the speed it has been charged for, and what it flew at a step ago (`restOfBlow`). */
   private blowWith: Vehicle | null = null;
   private blowTaken = 0;
   private readonly blowSeen = new THREE.Vector3();
   /** A collision another ship found first and worked out for this one (m/s lost), shown as this hull's `justHit` on its next step when it had not stepped yet this frame. */
   private keptHit = 0;
+  private keptScrape = false;
   /** `Physics.steps` when this vehicle last stepped: whether it has stepped in the frame another ship's collision is found. */
   private steppedAt = -1;
+  /** How many steps the engine has made since this vehicle's own last one (told as one on a frame with none, `idle`), and how far one of them moved it (m). */
+  private ran = 1;
+  private idle = false;
+  private readonly went = new THREE.Vector3();
+  /** How many steps running the engine has held it short of where it was told to go and told it of nothing; the last turn it got on with; and whether, along a wall, it is kept to that (`turnBy`). */
+  private short = 0;
+  private readonly freeTurn = new THREE.Quaternion();
+  private pinned = false;
   /** At no hull left: the game blows it up and takes the rider off. */
   get destroyed(): boolean {
     return this.hp <= 0;
@@ -569,7 +765,7 @@ export class Vehicle {
   readonly radius: number;
   /** The game's hardpoint names the model carries (hp:<name> nodes), for finding seats and engines. */
   hardpoints: string[] = [];
-  /** Something to move with the vehicle (an animal's mixer, an engine glow). */
+  /** Something to move with the vehicle (an animal's mixer, a pod's own clips). */
   onUpdate: ((dt: number, v: Vehicle, drive: DriveInput | null) => void) | null = null;
   /** A ship's interior, a room of its own inside the hull, once loaded. */
   interior: import('./interior').ShipInterior | null = null;
@@ -595,16 +791,12 @@ export class Vehicle {
   riderHidden = false;
   /** A correction of the body under the eye, in the hull's frame: the frame's COCKPIT_BODY_NUDGE, then __debug.seat's. The eye stays put. Lost when the hull is spawned again (travel, respawn). */
   readonly bodyNudge: [number, number, number] = [0, 0, 0];
-  /** Appearances shown only while the drive runs (the game's "engine on" attachments). */
-  engineParts: THREE.Object3D[] = [];
-  /** The exhaust ribbons behind a ship in flight, in the world. */
-  trails: import('./trail').EngineTrail[] = [];
-  /** The engines' glow spots (empty for an animal), for the heat haze. The exhaust leaves along the group's -Z, the nose being +Z. */
+  /** The engines as they are drawn (`engineLook.ts`), their thrust stepped by the vehicle's update; null for what shows none. */
+  engineShow: import('./engineThrust').EngineShow | null = null;
+  /** The engines' nozzles (empty for an animal), for the moving air. The exhaust leaves along the group's -Z, the nose being +Z. */
   readonly engines: EngineSpot[] = [];
-  /** How hard the engines run this step: 0 off, 1 flat out, up to 1.6 boosting; halved while overheated. Set by the glow's update. */
+  /** How hard the engines blow this step, for the moving air: 0 off, 1 flat out, up to 1.6 boosting; halved while overheated. Set by `runEngines`. */
   engineHeat = 0;
-  /** The exhaust noise's flow phase, advanced with the plume's own flow (0..1). */
-  enginePhase = Math.random();
   /** A ship's guns: each one's muzzle node (read live by `muzzle`), and where it fired from and the way it pointed at spawn, in the vehicle's frame. */
   guns: ShipGun[] = [];
   /** Seconds until the guns can fire again, and which gun fires next. */
@@ -664,8 +856,6 @@ export class Vehicle {
   get wingBelow(): number {
     return this.wingDrop * this.wings.reach;
   }
-  /** Appearances shown only while boosting (a booster's ONOF). */
-  boosterParts: THREE.Object3D[] = [];
   /** What the garage could not hang, for the console. */
   unhung: string[] = [];
   /** A ship's fitted components, droid and paint, resolved against its chassis; null for anything else (and a pack without fits). */
@@ -674,11 +864,6 @@ export class Vehicle {
   build: import('./shipMounts').ShipBuild | null = null;
   /** The ship's paint (its own copies of the paint materials once it is given custom paint), or null. */
   paint: import('./shipPaint').ShipPaint | null = null;
-  /** The engine glow sprites (a refit re-hangs them; the ones past the live spots are parked, hidden, under the group), their shared material, base size and colour. */
-  glows: THREE.Sprite[] = [];
-  glowMaterial: THREE.SpriteMaterial | null = null;
-  glowSize = 1;
-  glowColor = 0x9fd8ff;
   /** Hull colliders under a wing's pivot, moved with it. Must stay a field initialiser: hullColliders fills it from the constructor. */
   private readonly movingPieces: { collider: RAPIER.Collider; mesh: THREE.Object3D }[] = [];
   /** The model the constructor was given (the hull, with its parts hung on it), for the wings' report. */
@@ -692,7 +877,13 @@ export class Vehicle {
    * so the background compile has their shaders ready before the first boarding.
    */
   readonly panes: { mesh: THREE.Mesh; index: number; solid: THREE.Material; clear: THREE.Material }[] = [];
+  /** The windows painted on the hull's skin where it has no glass: the skin's own part, and the clear pane drawn in its place, casting nothing, whenever the glass is clear. */
+  readonly paintedWindows: { skin: THREE.Mesh; pane: THREE.Mesh }[] = [];
+  /** The inside of the metal round such a window (`makeLinings`, garage.ts): shown while the window is clear, to whoever looks in. */
+  readonly linings: THREE.Mesh[] = [];
   private glassClear = false;
+  /** Whether the picture is taken from the seat behind the glass: its pilot looks out through the metal, as always. */
+  private fromSeat = false;
   /** Let go: no springs, no righting, no gravity; the body keeps whatever motion it was given (for testing the room inside). */
   drift = false;
   /** The jump holds the hull where it is: no motion, no flight. */
@@ -731,7 +922,7 @@ export class Vehicle {
   private readonly landedTurn = new THREE.Quaternion();
   /** In a building's rooms: the floor is a ray among what stands still, and the hull ignores the shells. */
   inRoom = false;
-  /** The physics and the terrain of the step now running, so a floor ray can be cast from the ground functions. */
+  /** The physics the hull is in and the terrain of the step now running, so a floor ray can be cast from the ground functions. */
   private stepPhysics: Physics | null = null;
   private stepGround: ((x: number, z: number) => number) | null = null;
   /**
@@ -816,8 +1007,11 @@ export class Vehicle {
 
   /** The outline's groups as the hull stands: ghosted, still, in a room or out. */
   private putOutline(): void {
-    const g = this.ghost ? 0 : this.still ? SOLID_STILL : this.inRoom ? SOLID_INSIDE : SOLID_OUTSIDE;
+    const big = this.shell !== null;
+    let g = this.ghost ? 0 : this.still ? (big ? BULK_STILL : SOLID_STILL) : this.inRoom ? (big ? BULK_INSIDE : SOLID_INSIDE) : big ? BULK_OUTSIDE : SOLID_OUTSIDE;
+    if (this.insideOf) g = (g & ~Group.shell) >>> 0;
     for (let i = 0; i < this.solids.length; i++) this.solids[i].setCollisionGroups(g);
+    this.shell?.setCollisionGroups(this.ghost ? 0 : this.still ? SHELL_STILL : SHELL_MOVING);
   }
 
   /** Both shapes' groups as the hull stands. The old way's one shape is not touched here: `setInRoom` and `setGhost` write it. */
@@ -922,15 +1116,54 @@ export class Vehicle {
     this.body.setGravityScale(0, true);
   }
 
-  /** Whether a wall touches the outline, and nothing that moves of itself (a lift) does. Asked once in `HULL_RULE.wedgedAfter` at most, so the closures it makes are not per frame. */
-  private wallTouched(world: RAPIER.World): boolean {
+  /**
+   * What stands still gives nobody speed. A ship is turned by hand, whatever is in its way (`flyShip`), and the engine puts one that
+   * was turned into a wall out of it as fast as it likes, hundreds of metres a second, and with nothing rubbing nothing holds it. So a
+   * ship that a wall touches, and nothing that moves, went no faster in the last steps than it was left with, or than `PUT_OUT`:
+   * if it did, it is put back on the way it went to where that would have brought it, and goes on no faster. (Faster than the
+   * engine moves anything, it was put where it is by hand.)
+   */
+  private notThrown(world: RAPIER.World): void {
+    const go = this.body.linvel(bodyGo);
+    const speed = Math.sqrt(go.x * go.x + go.y * go.y + go.z * go.z);
+    const step = Math.sqrt(this.went.x * this.went.x + this.went.y * this.went.y + this.went.z * this.went.z) / FIXED_DT;
+    const most = Math.max(this.leftWith, PUT_OUT) + PUT_MORE * this.ran;
+    if ((speed <= most && step <= most) || step > BODY_SPEED_CAP + 1 || !(this.wallTouched(world, true) || this.wasInWall(world))) return;
+    if (step > most) {
+      this.went.multiplyScalar(most / step);
+      this.body.setTranslation(tmp.copy(this.pos).addScaledVector(this.went, this.ran), true);
+    }
+    if (speed > most) this.body.setLinvel(tmp.set(go.x, go.y, go.z).multiplyScalar(most / speed), true);
+  }
+
+  /** Whether the outline was in a wall where the last update left it: a slow frame is several steps, of which the first may have put it out and the last touched nothing. */
+  private wasInWall(world: RAPIER.World): boolean {
+    return this.outlineIn(world, -this.ran, RAPIER.QueryFilterFlags.ONLY_FIXED | RAPIER.QueryFilterFlags.EXCLUDE_SENSORS);
+  }
+
+  /** Whether any part of the outline is in something, `steps` steps along its way from where the hull is: something it meets now, or would with the groups `meets`. */
+  private outlineIn(world: RAPIER.World, steps: number, flags: RAPIER.QueryFilterFlags, meets?: number): boolean {
+    for (let i = 0; i < this.solids.length; i++) {
+      const c = this.solids[i];
+      const at = tmp.copy(c.translation() as THREE.Vector3).addScaledVector(this.went, steps);
+      if (world.intersectionWithShape(at, c.rotation(), c.shape, flags, meets ?? c.collisionGroups(), undefined, this.body)) return true;
+    }
+    return false;
+  }
+
+  /**
+   * Whether a wall touches the outline, and nothing that moves of itself (a lift) does; with `alone`, nor another vehicle. Asked ten
+   * times a second at most, and only of a hull that gets nowhere (`stepWedged`, `stepOut`) or is thrown (`notThrown`), so the
+   * closures it makes are not per frame.
+   */
+  private wallTouched(world: RAPIER.World, alone = false): boolean {
     let wall = false;
     let carried = false;
     for (let i = 0; i < this.solids.length; i++) {
       const mine = this.solids[i];
       world.contactPairsWith(mine, (other) => {
         const on = other.parent();
-        if (on?.isDynamic()) return;
+        if (!alone && on?.isDynamic()) return;
         world.contactPair(mine, other, (m) => {
           if (m.numContacts() === 0) return;
           if (!on || on.isFixed()) wall = true;
@@ -977,6 +1210,7 @@ export class Vehicle {
   /** The velocity it was last told to fly at no longer says anything of what it hit: held, set down, struck by another, or put somewhere else. */
   private forgetFlight(): void {
     this.commandedValid = false;
+    this.leftWith = Infinity;
     this.blowWith = null;
   }
 
@@ -1079,11 +1313,14 @@ export class Vehicle {
   }
   /** The cruise a jump commands (m/s), over the throttle; null when no jump is flying the hull. */
   jumpCruise: number | null = null;
-  /** The hull's colliders are in no group while a jump flies it (`setGhost`). */
+  /** The hull's colliders are in no group: a jump flies it, a dock or a trip has it, or it has arrived and the place is still loading (`setGhost`). */
   private ghost = false;
+  /** Let go in the air where something stands: a ghost until it is out of it, and how long until that is asked again (s; `setGhost`). */
+  private outFirst = false;
+  private outFirstAsk = 0;
   /** Each collider's groups as they were when the hull was ghosted, restored exactly. */
   private readonly groupsBeforeGhost: number[] = [];
-  /** Ghosted by a jump: not there for bolts, targets or the hit test. */
+  /** Ghosted: not there for bolts, targets or the hit test. */
   get ghosted(): boolean {
     return this.ghost;
   }
@@ -1105,6 +1342,10 @@ export class Vehicle {
   raceBoxCollider: RAPIER.Collider | null = null;
   /** The hull's own colliders, as the constructor built them: what the race box takes over from while it races. */
   private readonly ownHull: RAPIER.Collider[] = [];
+  /** What `putRub` last wrote on them of `HULL_RULE.wallHold`, whether a race's own is on them, and whether it lies or stands where it is: a ship with its engines cut, or a hull that nobody flies or drives. */
+  private rubNow = NaN;
+  private raceRub = false;
+  private lies = false;
   /**
    * The new way's two shapes (`HULL_RULE.parts`): the skin, which is the hull's own triangles or, for a skinned pod or walker,
    * its box; and the outline, whose handles are never in `colliderHandles`, since nothing that asks "whose hull did I strike"
@@ -1112,6 +1353,38 @@ export class Vehicle {
    */
   private readonly skins: RAPIER.Collider[] = [];
   private readonly solids: RAPIER.Collider[] = [];
+  /** What smaller ships meet on a hull they can fly in the hollows of, in place of its outline; null for every other hull. */
+  private shell: RAPIER.Collider | null = null;
+  /** The shell that took speed off this hull ahead of the last step (`keepOffShells`): there may be no contact to say whom it met. */
+  private shellMet: Shelled | null = null;
+  /** The shell this hull's middle is inside, which it then does not meet, and how long until that is asked again (s; `stepInside`). */
+  private insideOf: Shelled | null = null;
+  private insideAsk = 0;
+  /**
+   * How long (s) its engine has pushed it and it has not gone or not turned as it was steered (`turnHeld`), whether it is held at a
+   * wall so and the way into that wall, and how long until the engine is asked again (`offWall`).
+   */
+  private pressFor = 0;
+  private turnHeld = false;
+  private pressOn = false;
+  private pressAsk = 0;
+  private readonly pressWay = new THREE.Vector3();
+  /**
+   * The way it came; how long it has got nowhere with its pilot at the keys (s), and from where; and, while it is let out, which place
+   * of that way it is going back to (under nought: it is not), how long that may take it, and how long until it is asked whether
+   * it is free (`stepOut`).
+   */
+  private readonly wayIn = new WayIn();
+  private nowhereFor = 0;
+  private readonly nowhereAt = new THREE.Vector3();
+  private readonly nowhereTurn = new THREE.Quaternion();
+  private outTo = -1;
+  private outFor = 0;
+  private outAsk = 0;
+  /** Just let out, with its pilot looking back over it, or, in the air, with the stick still held over: its engine waits till it has come round. */
+  private outTurn = false;
+  /** The round it sweeps as it turns, made the first time it is let out (`roomToTurn`). */
+  private outRoom: RAPIER.Cylinder | null = null;
   /** Standing where it was left, with no walls round it: its outline meets the outlines of hulls on the move and nothing else (`stepStill`, `takeHold`). */
   private still = false;
   /** How long it has kept its place (s; standing still, how long since it was last put back over it), and the place and turn it is measured from. */
@@ -1128,12 +1401,13 @@ export class Vehicle {
     return this.still;
   }
   /** What the hull meets the world with, for the console and the tests: how many shapes of each kind, and what they are doing. */
-  shapeReport(): { way: 'old' | 'new'; full: number; outline: number; walls: 'none, it stands still' | 'none, it was wedged among them' | 'none, it is in a jump' | 'met'; shoved: boolean } {
+  shapeReport(): { way: 'old' | 'new'; full: number; outline: number; shell: boolean; walls: 'none, it stands still' | 'none, it was wedged among them' | 'none, it is in a jump, docked or arriving' | 'none, it is flying out of what it was let go in' | 'met'; shoved: boolean } {
     return {
       way: this.solids.length ? 'new' : 'old',
       full: this.solids.length ? this.skins.length : this.ownHull.length,
       outline: this.solids.length,
-      walls: this.ghost ? 'none, it is in a jump' : this.wedged ? 'none, it was wedged among them' : this.still ? 'none, it stands still' : 'met',
+      shell: this.shell !== null,
+      walls: this.outFirst ? 'none, it is flying out of what it was let go in' : this.ghost ? 'none, it is in a jump, docked or arriving' : this.wedged ? 'none, it was wedged among them' : this.still ? 'none, it stands still' : 'met',
       shoved: this.loose,
     };
   }
@@ -1148,6 +1422,7 @@ export class Vehicle {
   constructor(spec: VehicleSpec, model: THREE.Object3D, physics: Physics, scene: THREE.Scene, x: number, y: number, z: number, heading: number) {
     this.spec = spec;
     this.hull = model;
+    this.stepPhysics = physics;
     this.group.add(model);
     // Whether it weathers is not marked here: the spawn kind can differ from the model's (the
     // garage's "as…"), and the material scan judges a shared material once for every copy, so the
@@ -1177,7 +1452,7 @@ export class Vehicle {
       RAPIER.RigidBodyDesc.dynamic()
         .setTranslation(x, y, z)
         .setRotation({ x: 0, y: Math.sin(heading / 2), z: 0, w: Math.cos(heading / 2) })
-        .setLinearDamping(0.12)
+        .setLinearDamping(AIR_DRAG)
         .setAngularDamping(1.5)
         .setCcdEnabled(true),
     );
@@ -1207,7 +1482,6 @@ export class Vehicle {
     if (!pieces) {
       const desc = this.boxDesc()
         .setTranslation(cx, cy, cz)
-        .setFriction(0.4)
         .setRestitution(0.1)
         .setCollisionGroups(two ? SKIN_OUTSIDE : HULL_GROUPS)
         .setSolverGroups(HULL_SOLVER);
@@ -1220,6 +1494,7 @@ export class Vehicle {
     if (two) {
       for (let i = 0; i < this.body.numColliders(); i++) this.skins.push(this.body.collider(i));
       this.outlineColliders(outline, physics, mass);
+      this.shellCollider(model, physics);
     }
     // A vehicle raced as a pod or a bike: its race box beside the hull, built now and disabled until the race drive holds
     // the hull, so the hull is today's at every other moment and nothing is added to the body or taken off it at a
@@ -1230,6 +1505,7 @@ export class Vehicle {
     // step, so the body's mass is worked out again from what is enabled the moment the box is on it: otherwise the
     // springs' first update (at a spawn, before any step) read the body at twice its mass.
     for (let i = 0; i < this.body.numColliders(); i++) this.ownHull.push(this.body.collider(i));
+    this.putRub();
     if (spec.hull === 'box' && spec.raceBox) {
       const [bw, bh, bl] = spec.raceBox;
       const by = b.min[1] + bh / 2;
@@ -1250,8 +1526,12 @@ export class Vehicle {
       this.colliderHandles.push(raceBox.handle);
     }
     for (const h of this.colliderHandles) HULLS.set(h, this);
-    // The outline's too: two ships that meet, meet by their outlines (`shipTouched`).
+    // The outline's too: two ships that meet, meet by their outlines (`touched`).
     for (const c of this.solids) HULLS.set(c.handle, this);
+    if (this.shell) {
+      HULLS.set(this.shell.handle, this);
+      shellOn(this, this.shell, 1.5 * this.radius + this.halfHeight);
+    }
     this.pos.set(x, y, z);
     // Where the hull will rest on the ground: the game's own point under it (its own, never a part's),
     // read in the hull's frame once, since nothing on the hull moves it afterwards.
@@ -1349,7 +1629,8 @@ export class Vehicle {
     if (impact > LANDING.hard) {
       this.crashed = this.invulnerable ? 0 : Math.max(this.crashed, impact);
       this.justHit = Math.max(this.justHit, impact);
-      this.hurtHull((impact - LANDING.hard) * HIT_DAMAGE);
+      this.scraped = false;
+      this.hurtHull((impact - LANDING.hard) * HULL_RULE.crashHull);
       this.landNote = 'a hard landing';
     }
     return true;
@@ -1762,27 +2043,277 @@ export class Vehicle {
   }
 
   /**
-   * The ship whose hull this one's touched in the last step (a contact with points between their colliders), or
-   * null: a station, an asteroid or anything else is not a ship, and a ghosted or disposed hull is left out. Asked
-   * only on a hit, so the closures it makes are not per frame.
+   * The ship whose hull this one's touched in the last step (a contact with points between their colliders, or a shell that
+   * stopped it just short of one), or null: a station, an asteroid or anything else is not a ship, and a ghosted or disposed
+   * hull is left out. Asked only on a hit, so the closures it makes are not per frame.
+   *
+   * `met` is written besides, for a hull that went as `going` says and had `hitLost` taken off it: the touch, that ship's or
+   * anything's, that pushed it the way the speed was taken; and the wall it was going along, if there is one.
    */
-  private shipTouched(world: RAPIER.World): Vehicle | null {
+  private touched(world: RAPIER.World, going: THREE.Vector3): Vehicle | null {
     const body = this.body;
+    const speed = going.length();
+    const lost = hitLost.length();
     let found: Vehicle | null = null;
-    for (let i = 0, n = body.numColliders(); i < n && !found; i++) {
+    let best = MET_ALIKE;
+    met.way.copy(hitLost).divideScalar(Math.max(1e-6, lost));
+    met.deep = 0;
+    met.points = 0;
+    met.on = null;
+    met.body = null;
+    met.wall = -Infinity;
+    for (let i = 0, n = body.numColliders(); i < n; i++) {
       const mine = body.collider(i);
       world.contactPairsWith(mine, (other) => {
-        if (found) return;
+        const their = other.parent();
         const v = HULLS.get(other.handle);
-        if (!v || v === this || !v.spec.ship || v.ghost || v.disposed || !v.body.isValid() || other.parent()?.handle !== v.body.handle) return;
-        let touching = false;
-        world.contactPair(mine, other, (m) => {
-          if (m.numContacts() > 0) touching = true;
+        const ship = v && v !== this && v.spec.ship && !v.ghost && !v.disposed && v.body.isValid() && their?.handle === v.body.handle ? v : null;
+        if (found && ship !== found) return;
+        world.contactPair(mine, other, (m, flipped) => {
+          const points = m.numContacts();
+          if (!points) return;
+          let deep = -m.contactDist(0);
+          let deepest = 0;
+          for (let k = 1; k < points; k++) {
+            if (-m.contactDist(k) <= deep) continue;
+            deep = -m.contactDist(k);
+            deepest = k;
+          }
+          const way = hitWay.copy(m.normal() as THREE.Vector3).multiplyScalar(flipped ? -1 : 1);
+          if (ship && !found) {
+            found = ship;
+            best = MET_ALIKE;
+          }
+          const alike = way.dot(hitLost) / lost;
+          if (alike > best) {
+            best = alike;
+            met.way.copy(way);
+            met.deep = deep;
+            met.body = ship ? null : their;
+            met.on = other;
+            // (The engine tells of places it is still metres off besides those that touch.)
+            met.points = 0;
+            for (let k = 0; k < points && met.points < 8; k++) if (-m.contactDist(k) >= deep - WALL_NEAR) placeOn(m, flipped, k, other).toArray(hitPoints, 3 * met.points++);
+          }
+          if (!ship && deep > Math.max(-WALL_NEAR, met.wall) && !their?.isDynamic() && strikeOf(Math.abs(going.dot(way)), speed) === HIT_SCRAPE) {
+            met.wall = deep;
+            met.wallWay.copy(way);
+            met.wallAt.copy(placeOn(m, flipped, deepest, other));
+          }
         });
-        if (touching) found = v;
       });
     }
-    return found;
+    const stoppedBy = this.shellMet?.hull;
+    return found ?? (stoppedBy && stoppedBy.spec.ship && !stoppedBy.ghost && !stoppedBy.disposed ? stoppedBy : null);
+  }
+
+  /**
+   * A crash or a scrape (`strikeOf`), for a hull that went as `going` says when a step took `lost` m/s (`hitLost`) off it; `met` is
+   * written with whom or what it met, the way straight into it and how fast the two came together along that.
+   *
+   * A wall is many triangles, and a hull that goes along it meets the edge of each next one as if it stood out of the wall:
+   * nothing is there, but the engine stops it for one step, as hard as a post would, or throws it aside. What stands out of the
+   * wall's face is what tells the two apart: a seam is in it, and is a scrape on that wall whatever it did (`met.seam`).
+   */
+  private strike(going: THREE.Vector3, lost: number, world: RAPIER.World): number {
+    const other = (met.ship = this.touched(world, going));
+    met.theirs = other ? partnerLoss(lost, this.body.mass(), other.body.mass()) : 0;
+    // The wall it scraped a moment ago is there when it touches nothing of it but a seam, or nothing at all: it is kept a hair off
+    // it, and a slow frame is several steps of the engine, of which one after the hit may have carried it off again.
+    if (!other && met.wall === -Infinity && this.scrapeTaken > 0 && strikeOf(Math.abs(going.dot(this.scrapeWay)), going.length()) === HIT_SCRAPE) {
+      met.wall = 0;
+      met.wallWay.copy(this.scrapeWay);
+      met.wallAt.fromArray(hitPoints);
+    }
+    met.seam = !other && met.wall > -Infinity && met.points > 0 && met.way.dot(met.wallWay) < SAME_FACE && inFace();
+    const by = this.cameAt(going, other, met.theirs / lost);
+    met.into = Math.max(0, by.dot(met.way));
+    // It touches nothing, and lost more than anything it flew into could take off it and throw it back with: it was shoved.
+    met.shoved = !other && met.points === 0 && met.wall === -Infinity && lost > 2 * met.into;
+    if (met.shoved) return HIT_CRASH;
+    if (!met.seam) {
+      // Kept off one wall and against another on its other side: what closes in on it stops it, however flat it lies to each.
+      if (this.scrapeFor > SCRAPE_FEEL && met.way.dot(this.scrapeWay) < CLOSED_IN) return HIT_CRASH;
+      if (this.straight(going, by, other)) {
+        if (other || met.wall === -Infinity || met.points > 0) return HIT_CRASH;
+        if (this.pos.distanceToSquared(this.seamAt) < SEAM_PLACE * SEAM_PLACE) {
+          this.seamAt.setScalar(Infinity);
+          return HIT_CRASH;
+        }
+        this.seamAt.copy(this.pos);
+        met.seam = true;
+      }
+    }
+    // The wall is what it is deepest in: what pushed it may have been a seam, which pushes any way at all.
+    if (!other && met.wall > -Infinity) {
+      met.way.copy(met.wallWay);
+      met.deep = met.wall;
+      met.into = Math.max(0, by.dot(met.way));
+    }
+    // (What the engine tells of a touch is how it stood before the step, and the step carried the hull on.)
+    met.deep += this.went.dot(met.way);
+    if (met.seam) met.deep = Math.max(met.deep, SEAM_FLAT);
+    if (other) {
+      const their = other.body.linvel(bodyGo);
+      met.deep -= (their.x * met.way.x + their.y * met.way.y + their.z * met.way.z) * FIXED_DT;
+    }
+    return HIT_SCRAPE;
+  }
+
+  /**
+   * Whether a hull that went as `going` says, and came at what it met as `by` says, went straight into it (`strikeOf`). Of two ships
+   * that move, one of them must have flown straight at the other besides: two side by side that drift together close in on one
+   * another and nothing else, which is straight by that alone, and only brush.
+   */
+  private straight(going: THREE.Vector3, by: THREE.Vector3, other: Vehicle | null): boolean {
+    if (strikeOf(met.into, by.length()) !== HIT_CRASH) return false;
+    if (!other || strikeOf(Math.abs(going.dot(met.way)), going.length()) === HIT_CRASH) return true;
+    const theirs = hitWay.copy(going).sub(by);
+    return strikeOf(Math.abs(theirs.dot(met.way)), theirs.length()) === HIT_CRASH;
+  }
+
+  /**
+   * A step took `lost` m/s (`hitLost`, the way it took it) off the velocity a ship in flight was told to fly at: a building, an
+   * asteroid, a station, another ship.
+   *
+   * At a slant it is a scrape: the ship is hurt a little, its command is kept off the wall for a moment and its speed along the
+   * wall and its controls stay. Straight into it, it is a crash: most of the speed is gone, the hull is hurt by what it lost, and
+   * for a moment nothing is commanded, so the contacts can push it clear rather than the throttle driving it deeper in, which
+   * wedged it there.
+   *
+   * With another ship it is how the two came together that says which, so both come to the same answer. The other is hurt by its
+   * own part of it, which the momentum the contact moved gives from this hull's loss (times this mass over that one's), whether or
+   * not it can measure its own (held by a pause, in its own hit's moment, hovering on its springs). Anything else (a station, an
+   * asteroid, the Star Destroyer) hurts only this hull, uncapped. A collision between two ships is capped by each ship's own stats.
+   */
+  private hitInFlight(lost: number, physics: Physics): void {
+    const verdict = this.strike(this.commanded, lost, physics.world);
+    const other = met.ship;
+    if (verdict === HIT_SCRAPE) {
+      const mass = this.body.mass();
+      const mine = other ? other.body.mass() / (mass + other.body.mass()) : 1;
+      const into = met.into;
+      this.scrape(into * mine, SHIP_HIT_LOSS, 1, other, physics.steps);
+      this.blowWith = null;
+      other?.rammed(this, into * (1 - mine), physics.steps, true);
+      return;
+    }
+    if (lost <= SHIP_HIT_LOSS) return;
+    // What stands still takes no more off a hull than it came with, and its bounce: what is over that is the engine putting out one
+    // that was turned into a wall (`notThrown`). It is let out by the contacts as after any crash, but it is no blow.
+    if (!other && !(met.shoved && !this.wasInWall(physics.world))) lost = Math.min(lost, hitBy.length() * 1.1);
+    this.endScrape();
+    if (lost > SHIP_HIT_LOSS) {
+      this.justHit = lost;
+      this.scraped = false;
+      this.hurtHull((lost - SHIP_HIT_LOSS) * HULL_RULE.crashHull, other);
+    }
+    this.cruise = Math.min(this.cruise, Math.max(4, this.cruise * 0.3));
+    this.hitCooldown = SHIP_HIT_FREE;
+    this.blowWith = this.solids.length ? other : null;
+    this.blowTaken = lost;
+    this.blowSeen.copy(this.commanded).sub(hitLost);
+    other?.rammed(this, met.theirs, physics.steps, false);
+  }
+
+  /** Whether a ship told to fly at `told` m/s went where that would have brought it in the last step, or was held short of it (`turnBy`). */
+  private heldShort(told: number): void {
+    if (this.idle) return;
+    const went = this.went;
+    const far = told * SHORT_OF * FIXED_DT;
+    if (told > SHIP_HIT_LOSS && went.x * went.x + went.y * went.y + went.z * went.z < far * far) this.short++;
+    else {
+      this.short = 0;
+      this.freeTurn.copy(this.attitude);
+    }
+  }
+
+  /**
+   * A ship is turned by hand, whatever stands in its way, to `a`, with its nose along `nose`; and the engine, which carries a fast
+   * body only to a hair before what it would go through and tells of nothing, then has it off what it was about to touch, or in the
+   * wall it goes along, at every step, and carries it nowhere: it hung there for as long as its pilot turned. So a turn that has it
+   * held short is held back.
+   *
+   * It keeps the turn it has while the touch may yet come (`SHORT_WAITS`): that, and the crash or the scrape that comes of it, is the
+   * next step's. And along a wall it has scraped, once it was held so and until that scrape is over, its nose goes no further into the
+   * wall than when it last got on: what of the turn would take it there is left out, and the pilot has all the rest of it.
+   */
+  private turnBy(a: THREE.Quaternion, nose: THREE.Vector3): void {
+    const held = this.short > 0;
+    this.pinned = this.scrapeFor > 0 && (this.pinned || held);
+    if (held && this.short % (SHORT_WAITS + 1) !== 0) nose.set(0, 0, 1).applyQuaternion(a.copy(this.body.rotation(bodyTurn) as THREE.Quaternion));
+    if (!this.pinned) return;
+    const over = nose.dot(this.scrapeWay) - tmp2.set(0, 0, 1).applyQuaternion(this.freeTurn).dot(this.scrapeWay);
+    if (over > 0) a.premultiply(qTmp.setFromUnitVectors(nose, tmp2.copy(nose).addScaledVector(this.scrapeWay, -over).normalize())).normalize();
+  }
+
+  /**
+   * How a hull that went as `going` says came at what it met, by what each was doing before that. Another ship: what it was told
+   * to fly at, or, on its springs or in a hit's moment, what it does now less what this one has just given it (`share` of
+   * `hitLost`); one that something holds, or that was left standing, stands still. Something carried along its own way, a lift or
+   * another player's ship: how it goes. Anything else that moves, a speeder or a crate: what it does now less what it was given.
+   */
+  private cameAt(going: THREE.Vector3, other: Vehicle | null, share: number): THREE.Vector3 {
+    const by = hitBy.copy(going);
+    if (!other) {
+      if (met.body && !met.body.isFixed()) by.sub(met.body.linvel(bodyGo) as THREE.Vector3);
+      if (met.body?.isDynamic()) by.addScaledVector(hitLost, this.body.mass() / met.body.mass());
+    } else if (other.commandedValid) by.sub(other.commanded);
+    else if (!other.holdOn && !other.held && !other.still) by.sub(other.body.linvel(bodyGo) as THREE.Vector3).addScaledVector(hitLost, share);
+    return by;
+  }
+
+  /**
+   * A scrape in which `into` m/s of this hull's speed went into what it touched: it is hurt by what of it is past `least`, once
+   * for as long as one touch lasts and by the hardest of it, and is slowed as far as a wall holds it (`HULL_RULE.wallHold`; a hull
+   * on its springs is slowed by the contact itself). A ship is kept off it for a moment besides (`alongScrape`): that lies along
+   * `met.way`, or, for the other of two ships (`side` -1), against it.
+   */
+  private scrape(into: number, least: number, side: 1 | -1, other: Vehicle | null, steps: number): void {
+    if (into > this.scrapeTaken) {
+      this.hurtHull((into - Math.max(least, this.scrapeTaken)) * HULL_RULE.scrapeHull, other);
+      this.scrapeTaken = into;
+    }
+    if (this.airborne) this.cruise = Math.max(0, this.cruise - into * HULL_RULE.wallHold);
+    this.scrapeWay.copy(met.way).multiplyScalar(side);
+    this.scrapeDeep = Math.max(0, met.deep) * (other ? 0.5 : 1);
+    this.scrapeFor = SCRAPE_HOLD;
+    this.shown(Math.min(SCRAPE_SHOWN, into), steps, true);
+  }
+
+  /**
+   * The moment a scrape keeps the command off the wall runs out here, and then the ship flies at it again as its pilot has it. If
+   * it touches again within as long after that, it is the same touch going on; if not, the touch is over and the next is a new one.
+   */
+  private stepScrape(dt: number): void {
+    this.scrapeFor -= dt;
+    // (And a frame more, or on a slow one the touch would be over before it could be felt.)
+    if (this.scrapeFor < -SCRAPE_HOLD - dt) this.endScrape();
+  }
+
+  /** The touch is over: what comes next is a new one, and may be charged and stopped at this same place again. */
+  private endScrape(): void {
+    this.scrapeFor = 0;
+    this.scrapeTaken = 0;
+    this.seamAt.setScalar(Infinity);
+  }
+
+  /**
+   * A ship's command in a scrape's moment, `time` seconds of steps ahead: what of the course goes into the wall is left out, and
+   * the speed along it is flown. First the hull is eased out of the wall as far as it was driven in, for in it every seam stops
+   * it (`strike`); at the end of the moment it leans on the wall, ever so little, and is told so by what the step takes off it if
+   * the wall is still there: then the scrape goes on. A pilot who has turned straighter into the wall than a scrape is let fly
+   * into it.
+   */
+  private alongScrape(go: THREE.Vector3, time: number): void {
+    const into = go.dot(this.scrapeWay);
+    if (into <= 0) return;
+    let lean = 0;
+    if (this.scrapeDeep > 0) {
+      lean = -Math.min(Math.max(SCRAPE_OUT, this.scrapeTaken), this.scrapeDeep / time);
+      this.scrapeDeep += lean * time;
+    } else if (this.scrapeFor < SCRAPE_FEEL && strikeOf(into, go.length()) === HIT_SCRAPE) lean = Math.min(into, SCRAPE_LEAN);
+    go.addScaledVector(this.scrapeWay, lean - into);
   }
 
   /**
@@ -1806,16 +2337,13 @@ export class Vehicle {
     const sz = lv.z - seen.z;
     seen.set(lv.x, lv.y, lv.z);
     const step = Math.sqrt(sx * sx + sy * sy + sz * sz);
-    if (step < SHIP_BLOW_LEAST || this.shipTouched(physics.world) !== other) {
+    const lost = hitLost.copy(this.commanded).sub(lv as THREE.Vector3).length();
+    if (step < SHIP_BLOW_LEAST || this.touched(physics.world, this.commanded) !== other) {
       this.commanded.x += sx;
       this.commanded.y += sy;
       this.commanded.z += sz;
       return;
     }
-    const dx = this.commanded.x - lv.x;
-    const dy = this.commanded.y - lv.y;
-    const dz = this.commanded.z - lv.z;
-    const lost = Math.sqrt(dx * dx + dy * dy + dz * dz);
     const more = lost - this.blowTaken;
     if (more < SHIP_BLOW_LEAST) return;
     const mine = this.body.mass();
@@ -1824,35 +2352,46 @@ export class Vehicle {
     const now = partnerLoss(lost, mine, theirs);
     // Whoever is aboard is jolted by what a hit takes past the threshold, which they have had taken off them once already.
     this.justHit = more + Math.min(this.blowTaken, HIT_THRESHOLD);
+    this.scraped = false;
     this.blowTaken = lost;
-    this.hurtHull(more * HIT_DAMAGE, other);
-    if (was <= SHIP_HIT_LOSS) other.rammed(this, now, physics.steps, dx, dz);
+    this.hurtHull(more * HULL_RULE.crashHull, other);
+    if (was <= SHIP_HIT_LOSS) other.rammed(this, now, physics.steps, false);
     else if (!other.ghost && !other.destroyed) {
-      other.hurtHull((now - was) * HIT_DAMAGE, this);
-      other.shown(now - was + Math.min(was, HIT_THRESHOLD), physics.steps);
+      other.hurtHull((now - was) * HULL_RULE.crashHull, this);
+      other.shown(now - was + Math.min(was, HIT_THRESHOLD), physics.steps, false);
     }
   }
 
-  /** A blow another ship worked out for this one: shown at once by a hull that has stepped this frame, else on its step. */
-  private shown(lost: number, steps: number): void {
-    if (this.steppedAt === steps) this.justHit = Math.max(this.justHit, lost);
-    else this.keptHit = Math.max(this.keptHit, lost);
+  /** A hit to show, this hull's own or one another ship worked out for it: at once by a hull that has stepped this frame, else on its step. With a crash and a scrape in one step it is a crash. */
+  private shown(lost: number, steps: number, scraped: boolean): void {
+    if (this.steppedAt === steps) {
+      this.scraped = scraped && (this.justHit <= 0 || this.scraped);
+      this.justHit = Math.max(this.justHit, lost);
+    } else {
+      this.keptScrape = scraped && (this.keptHit <= 0 || this.keptScrape);
+      this.keptHit = Math.max(this.keptHit, lost);
+    }
   }
 
   /**
-   * A collision another ship found first, in which this hull lost `lost` m/s (worked out by the one that found it):
-   * hurt as by its own hit test, given the contacts' moment, and not measured again by its own test this frame.
+   * A collision another ship found first, in which this hull lost `lost` m/s along `hitLost` (worked out by the one that found
+   * it): hurt as by its own hit test, by a crash given the contacts' moment, and not measured again by its own test this frame.
    * `steps` is `Physics.steps` now: a hull that has stepped this frame shows the hit at once, one that has not on its
-   * step. A ghosted, disposed or destroyed hull takes nothing. `wayX` and `wayZ` are the way it was struck, along the ground.
+   * step. A ghosted, disposed or destroyed hull takes nothing.
    */
-  private rammed(by: Vehicle, lost: number, steps: number, wayX: number, wayZ: number): void {
+  private rammed(by: Vehicle, lost: number, steps: number, scraped: boolean): void {
     if (this.invulnerable || lost <= SHIP_HIT_LOSS || this.ghost || this.disposed || this.destroyed) return;
+    if (scraped) this.scrape(lost, SHIP_HIT_LOSS, -1, by, steps);
     // What it loses from here on is the other's to work out, not its own hit test's nor the rest of a blow of its own.
     this.forgetFlight();
-    this.hitCooldown = SHIP_HIT_FREE;
-    if (this.airborne) this.cruise = Math.min(this.cruise, Math.max(4, this.cruise * 0.3));
-    this.hurtHull((lost - SHIP_HIT_LOSS) * HIT_DAMAGE, by);
-    this.shown(lost, steps);
+    if (!scraped) {
+      this.hitCooldown = SHIP_HIT_FREE;
+      if (this.airborne) this.cruise = Math.min(this.cruise, Math.max(4, this.cruise * 0.3));
+      this.hurtHull((lost - SHIP_HIT_LOSS) * HULL_RULE.crashHull, by);
+      this.shown(lost, steps, false);
+    }
+    const wayX = hitLost.x;
+    const wayZ = hitLost.z;
     // A ship standing where it was left is moved by a ram. One down on its gear is held to its place, which may already have
     // taken off it the speed the collision gave it, so it is given that speed again as it comes loose: along the ground, the
     // way it was struck.
@@ -1875,6 +2414,7 @@ export class Vehicle {
     const body = this.body;
     if (!body.isValid()) return;
     this.takeHold();
+    this.leftWith = Infinity;
     body.applyImpulseAtPoint(j, at, true);
     const m = body.mass();
     if (!(m > 0)) return;
@@ -1908,9 +2448,27 @@ export class Vehicle {
       for (const c of this.ownHull) c.setEnabled(!on);
       return;
     }
-    for (const c of this.ownHull) {
-      c.setFriction(on ? RACE_TUNE.wallFriction : 0.4);
-      c.setFrictionCombineRule(on ? RAPIER.CoefficientCombineRule.Min : RAPIER.CoefficientCombineRule.Average);
+    this.raceRub = on;
+    this.putRub();
+  }
+
+  /**
+   * How hard the hull's own shapes are held by what they slide along. The outline, which meets walls and other hulls:
+   * `HULL_RULE.wallHold`, or in a race the race's, and under the Min rule either way, since by the engine's default half a wall's
+   * own would be left; so has the one box of a machine that has no outline (a jetpack). The Min rule is stronger than the
+   * default's, so whoever flies slides on whatever it brushes, by its own shapes alone. Everything else has a grip of 0.4: the full
+   * model, which people and loose things meet, an animal and a hull made the old way; what `lies`, or it would slide off anything
+   * that slopes; and the shell, for it is a deck to whatever lies on it, and under the Min rule nothing would lie there, still or
+   * not.
+   */
+  private putRub(): void {
+    this.rubNow = HULL_RULE.wallHold;
+    const box = HULL_RULE.parts && !this.solids.length && !this.spec.animal;
+    for (let i = 0; i < this.ownHull.length; i++) {
+      const c = this.ownHull[i];
+      const slides = this.raceRub || (!this.lies && (box || this.solids.includes(c)));
+      c.setFriction(this.raceRub ? RACE_TUNE.wallFriction : slides ? this.rubNow : 0.4);
+      c.setFrictionCombineRule(slides ? RAPIER.CoefficientCombineRule.Min : RAPIER.CoefficientCombineRule.Average);
     }
   }
 
@@ -1922,7 +2480,7 @@ export class Vehicle {
   handBack(): void {
     if (!this.body.isValid()) return;
     this.body.setGravityScale(1, true);
-    this.body.setLinearDamping(0.12);
+    this.body.setLinearDamping(AIR_DRAG);
     this.setRaceHull(false);
     this.skipHitCheck = true;
     this.prevVelValid = false;
@@ -2130,7 +2688,7 @@ export class Vehicle {
           vertices[i + 2] *= sc.z;
         }
       }
-      const desc = RAPIER.ColliderDesc.trimesh(vertices, indices, TRIMESH_FLAGS).setTranslation(p.x, p.y, p.z).setRotation({ x: q.x, y: q.y, z: q.z, w: q.w }).setFriction(0.4).setRestitution(0.1).setCollisionGroups(mass ? HULL_GROUPS : SKIN_OUTSIDE).setSolverGroups(HULL_SOLVER);
+      const desc = RAPIER.ColliderDesc.trimesh(vertices, indices, TRIMESH_FLAGS).setTranslation(p.x, p.y, p.z).setRotation({ x: q.x, y: q.y, z: q.z, w: q.w }).setRestitution(0.1).setCollisionGroups(mass ? HULL_GROUPS : SKIN_OUTSIDE).setSolverGroups(HULL_SOLVER);
       // Only a hull made of nothing but wings would put the weight on a piece that moves.
       if (mass && pieces === 0) weigh(desc, mass, p, q);
       else desc.setDensity(0);
@@ -2159,7 +2717,7 @@ export class Vehicle {
     const add = (desc: RAPIER.ColliderDesc): RAPIER.Collider => {
       if (this.solids.length === 0) weigh(desc, mass, at, turn);
       else desc.setDensity(0);
-      desc.setTranslation(at.x, at.y, at.z).setRotation({ x: turn.x, y: turn.y, z: turn.z, w: turn.w }).setFriction(0.4).setRestitution(0.1).setCollisionGroups(SOLID_OUTSIDE);
+      desc.setTranslation(at.x, at.y, at.z).setRotation({ x: turn.x, y: turn.y, z: turn.z, w: turn.w }).setRestitution(0.1).setCollisionGroups(SOLID_OUTSIDE);
       const c = physics.world.createCollider(desc, this.body);
       physics.markOutline(c, true);
       this.solids.push(c);
@@ -2183,6 +2741,315 @@ export class Vehicle {
     at.set(mass.centre.x, mass.centre.y, mass.centre.z);
     turn.identity();
     add(this.boxDesc());
+  }
+
+  /** The shell of a hull that has one, laid on the body in the body's own frame. It weighs nothing: the outline has the weight. */
+  private shellCollider(model: THREE.Object3D, physics: Physics): void {
+    const shell = shellOf(model);
+    if (!shell) return;
+    const m = new THREE.Matrix4().copy(this.group.matrixWorld).invert().multiply(model.matrixWorld);
+    const at = new THREE.Vector3();
+    for (let i = 0; i < shell.points.length; i += 3) at.fromArray(shell.points, i).applyMatrix4(m).toArray(shell.points, i);
+    const desc = RAPIER.ColliderDesc.trimesh(shell.points, shell.tris, SHELL_FLAGS).setDensity(0).setRestitution(0.1);
+    this.shell = physics.world.createCollider(desc, this.body);
+    physics.markOutline(this.shell, true);
+    this.putOutline();
+  }
+
+  /**
+   * Fast, a ship goes metres in one step, and a shell is a surface: what is through it by the next step may be too deep to be
+   * pushed back. So each part of the ship's outline is carried ahead by what the engine is about to move it, and where it
+   * would meet a shell, the speed straight into the shell is cut to what is left to it. The speed along the shell stays, so a
+   * ship slides on along a hull it grazes; the hit test reads what was cut as it reads any other loss, off `commanded`.
+   */
+  private keepOffShells(dt: number, physics: Physics): void {
+    const time = physics.stepsAhead(dt) * FIXED_DT;
+    // (A frame with no step in it moves nothing, and what the last step met stands.)
+    if (time <= 0) return;
+    this.shellMet = null;
+    if (!SHELLED.length || this.shell || this.ghost) return;
+    const go = this.body.linvel(bodyGo);
+    for (let i = 0; i < SHELLED.length; i++) {
+      const big = SHELLED[i];
+      const { shell, hull } = big;
+      // (A hull of another world of shapes, a room's, is none of this one's.)
+      if (hull?.ghost || big === this.insideOf || physics.world.getCollider(shell.handle) !== shell) continue;
+      const their = hull ? hull.body.linvel(shellGo) : STILL;
+      const rx = go.x - their.x;
+      const ry = go.y - their.y;
+      const rz = go.z - their.z;
+      const far = Math.sqrt(rx * rx + ry * ry + rz * rz) * time;
+      if (far < SHELL_AHEAD) continue;
+      // From the big one's middle to its farthest corner, and from this one's underside to its own.
+      const reach = big.reach + 1.5 * this.radius + 2 * this.halfHeight + far;
+      if (hull) {
+        hull.body.rotation(shellTurn);
+        shellWay.copy(hull.centre).applyQuaternion(shellTurn).add(hull.pos);
+      } else {
+        shellTurn.copy(big.turn);
+        shellWay.copy(big.middle);
+      }
+      if (shellWay.distanceToSquared(this.pos) > reach * reach) continue;
+      // The engine moves a body's shapes after it at the next step: one put somewhere else since the last would ask from its old place.
+      physics.world.propagateModifiedBodyPositionsToColliders();
+      // A part is told of the first face it meets and of nothing past it, and what is left of its speed after a cut may meet the
+      // next one as fast. So it is asked with a speed of its own, which gives up at every face all that goes into it and leaves
+      // that face by a hair (the engine passes over a touch that is being left), until nothing is met; the ship's own speed
+      // gives up at each no more than keeps it from going through, and that is asked about last, for it is another way again.
+      const ask = shellAsk.set(go.x, go.y, go.z);
+      let own = false;
+      let met = false;
+      let seen = false;
+      asked: for (let tries = SHELL_TRIES; tries > 0; tries--) {
+        met = false;
+        const way = own ? go : ask;
+        for (let k = 0; k < this.solids.length; k++) {
+          if (!shell.castCollider(their, this.solids[k], way, 0, time, false, shellHit)) continue;
+          const n = shellWay.copy(shellHit.normal1 as THREE.Vector3).applyQuaternion(shellTurn);
+          const into = (their.x - way.x) * n.x + (their.y - way.y) * n.y + (their.z - way.z) * n.z;
+          if (!(into > 0)) continue;
+          // The cast tells no side of a face from the other, and from inside every face stands in the way out: a ship that got
+          // in is let out.
+          if (!seen) {
+            this.body.rotation(shellPose);
+            if (insideShell(shell, shellMid.copy(this.centre).applyQuaternion(shellPose).add(this.pos), shellGone.set(rx, ry, rz).normalize(), big.faces)) break asked;
+          }
+          seen = true;
+          const soon = shellHit.time_of_impact;
+          const most = soon > 1e-6 ? (into * soon + SHELL_INTO) / time : -SHELL_SLACK;
+          const off = (their.x - go.x) * n.x + (their.y - go.y) * n.y + (their.z - go.z) * n.z - most;
+          if (off > SHELL_SLACK) {
+            this.shellMet = big;
+            go.x += n.x * off;
+            go.y += n.y * off;
+            go.z += n.z * off;
+          }
+          met ||= !own || off > SHELL_SLACK;
+          if (!own) ask.addScaledVector(n, into + SHELL_SLACK);
+        }
+        if (met) continue;
+        if (own || !seen) break;
+        own = true;
+      }
+      if (!met) continue;
+      // A corner with no way on: no further than its contacts can stop by themselves.
+      const dx = go.x - their.x;
+      const dy = go.y - their.y;
+      const dz = go.z - their.z;
+      const left = SHELL_AHEAD / (Math.sqrt(dx * dx + dy * dy + dz * dz) * time);
+      if (left >= 1) continue;
+      go.x = their.x + dx * left;
+      go.y = their.y + dy * left;
+      go.z = their.z + dz * left;
+      this.shellMet = big;
+    }
+    if (this.shellMet) this.body.setLinvel(go, true);
+  }
+
+  /**
+   * A hull whose middle is inside a very big ship: called up in it, run over by it, turned onto by it. Its shell would hold the
+   * hull there, so the hull meets no shell until no part of it is in that one any more, and flies out as it likes. Nothing gets
+   * in by flying (`keepOffShells`). Asked ten times a second, and only while such a ship stands anywhere: `update` asks that
+   * itself, since called at every update this would be built into it, and other calls there would then have their numbers made.
+   */
+  private stepInside(world: RAPIER.World): void {
+    this.insideAsk = INSIDE_EVERY;
+    if (this.shell || !this.solids.length) return;
+    const middle = shellMid.copy(this.centre).applyQuaternion(shellPose.copy(this.body.rotation(bodyTurn) as THREE.Quaternion)).add(this.body.translation(bodyAt) as THREE.Vector3);
+    const was = this.insideOf;
+    if (was && !was.hull?.ghost && SHELLED.includes(was)) {
+      if (shutIn(was.shell, middle, was.faces)) return;
+      for (let i = 0; i < this.solids.length; i++) if (was.shell.contactCollider(this.solids[i], 0)) return;
+    }
+    this.insideOf = shutInBy(world, middle);
+    if (this.insideOf !== was) this.putOutline();
+  }
+
+  /**
+   * The engine's `push` on a hull on its springs, at a wall. It acts along the nose wherever the pilot looks, and against a wall it
+   * holds the hull flat there harder than the steering can turn it: held so, with the throttle down, it never came round. So once a
+   * push has got the hull nowhere, or it has not turned as it is steered, for `PRESS_AFTER`, the part of the push that goes into the
+   * wall is left out until the hull is off that wall, but for a lean (`PRESS_LEAN`) that keeps it there while the pilot does mean
+   * the wall. The engine is asked for the wall only while the hull is held.
+   */
+  private offWall(push: THREE.Vector3, lv: THREE.Vector3, dt: number, world: RAPIER.World): void {
+    if (!HULL_RULE.parts || this.spec.animal) {
+      this.pressOn = false;
+      return;
+    }
+    // (An engine that asks no more of it, at its reversing speed, holds it nowhere.)
+    if (!this.pressOn && !this.turnHeld && lv.dot(push) >= PRESS_SLOW * push.length()) {
+      this.pressFor = 0;
+      return;
+    }
+    this.pressFor += dt;
+    if (this.pressFor < PRESS_AFTER) return;
+    this.pressAsk -= dt;
+    if (this.pressAsk <= 0) {
+      this.pressAsk = PRESS_EVERY;
+      this.pressWay.set(0, 0, 0);
+      let most = 0;
+      for (let i = 0, n = this.body.numColliders(); i < n; i++) {
+        const mine = this.body.collider(i);
+        world.contactPairsWith(mine, (other) => {
+          world.contactPair(mine, other, (m, flipped) => {
+            let deep = -Infinity;
+            for (let k = 0; k < m.numContacts(); k++) deep = Math.max(deep, -m.contactDist(k));
+            if (deep < -WALL_NEAR) return;
+            const way = hitWay.copy(m.normal() as THREE.Vector3).multiplyScalar(flipped ? -1 : 1);
+            const into = way.dot(push);
+            if (into <= most) return;
+            most = into;
+            this.pressWay.copy(way);
+          });
+        });
+      }
+      this.pressOn = most > 0;
+      if (!this.pressOn) this.pressFor = 0;
+    }
+    this.easeOff(push);
+  }
+
+  /** Leave out what of `push` goes into the wall this hull is held at, but for the lean (`offWall`). */
+  private easeOff(push: THREE.Vector3): void {
+    const into = push.dot(this.pressWay);
+    if (into > 0) push.addScaledVector(this.pressWay, -into * (1 - PRESS_LEAN));
+  }
+
+  /**
+   * A hull that walls hold while its pilot asks it away from them. Between two posts, or two walls that close in on it, there is no
+   * room to turn in, and a ship in the air cannot fly backwards; but there was room the way it came. So once it has got nowhere for
+   * `HULL_RULE.outAfter`, it goes back along that way, turned as it was turned, at `HULL_RULE.outSpeed`, until nothing touches it
+   * any more and there is room for it to turn (one that its engine drives backwards needs none): given back sooner, a pilot who
+   * looks away and holds the throttle drives straight in again. Its walls are as hard as ever all the while, so it goes through
+   * none, and it is never faster than that. A pilot who lets go of the keys, or asks for the wall again, has it back at once.
+   *
+   * Returns whether it is being let out now, and so is flown by nothing else this step. The engine is asked what touches it once in
+   * `outAfter`, and ten times a second as it goes, so the closures that makes are not per frame.
+   */
+  private stepOut(dt: number, drive: DriveInput | null, physics: Physics): boolean {
+    if (!drive || !this.solids.length || this.ghost) {
+      this.nowhereFor = 0;
+      return this.outTo < 0 ? false : this.endOut();
+    }
+    const body = this.body;
+    const t = body.translation(bodyAt);
+    const r = body.rotation(bodyTurn);
+    const way = this.wayIn;
+    if (this.outTo < 0) {
+      way.note(t, r, this.went, this.ran);
+      const at = this.nowhereAt;
+      const turn = this.nowhereTurn;
+      const x = t.x - at.x;
+      const y = t.y - at.y;
+      const z = t.z - at.z;
+      const same = r.x * turn.x + r.y * turn.y + r.z * turn.z + r.w * turn.w;
+      // (A ship in the air is turned by hand, whatever is in its way: that it turned says nothing of getting anywhere.)
+      if (x * x + y * y + z * z > OUT_GONE * OUT_GONE || (same * same < OUT_TURNED && !this.airborne)) {
+        at.set(t.x, t.y, t.z);
+        turn.copy(r as THREE.Quaternion);
+        this.nowhereFor = 0;
+        return false;
+      }
+      this.nowhereFor += dt;
+      if (this.nowhereFor < HULL_RULE.outAfter || HULL_RULE.outSpeed <= 0) return false;
+      this.nowhereFor = 0;
+      if (way.n < 2 || !this.asksOut(drive, way.n - 1) || !this.wallTouched(physics.world)) return false;
+      this.outTo = way.n - 1;
+      this.outFor = OUT_LATE + OUT_LEAST / HULL_RULE.outSpeed;
+      this.outAsk = 0;
+    }
+    if (!this.asksOut(drive, this.outTo)) return this.endOut();
+    this.outAsk -= dt;
+    if (this.outAsk <= 0) {
+      this.outAsk = OUT_EVERY;
+      const gone = tmp.set(t.x, t.y, t.z).distanceTo(this.nowhereAt);
+      if (gone >= OUT_LEAST && !this.wallTouched(physics.world) && ((drive.throttle < 0 && !this.airborne) || this.roomToTurn(physics.world))) return this.endOut();
+    }
+    this.outFor -= dt;
+    const a = way.at;
+    const speed = HULL_RULE.outSpeed;
+    let left = 0;
+    let next = false;
+    for (;;) {
+      const i = this.outTo * WAY_ROW;
+      tmp.set(a[i] - t.x, a[i + 1] - t.y, a[i + 2] - t.z);
+      qTmp.set(a[i + 3], a[i + 4], a[i + 5], a[i + 6]).multiply(qInv.set(-r.x, -r.y, -r.z, r.w));
+      tmp2.set(qTmp.x, qTmp.y, qTmp.z).multiplyScalar(qTmp.w < 0 ? -2 : 2);
+      // How far it has yet to go, or its ends have to swing.
+      left = Math.max(tmp.length(), tmp2.length() * this.radius);
+      if (next) this.outFor = OUT_LATE + left / speed;
+      if (left > OUT_NEAR && this.outFor > 0) break;
+      way.n = this.outTo + 1;
+      if (--this.outTo < 0) return this.endOut();
+      next = true;
+    }
+    const share = 1 / Math.max(left / speed, physics.stepsAhead(dt) * FIXED_DT, FIXED_DT);
+    body.setLinvel(tmp.multiplyScalar(share), true);
+    body.setAngvel(tmp2.multiplyScalar(share), true);
+    this.pos.set(t.x, t.y, t.z);
+    q.copy(r as THREE.Quaternion);
+    this.speed = tmp.dot(fwd.set(0, 0, 1).applyQuaternion(q));
+    this.cruise = 0;
+    this.endScrape();
+    this.pressFor = 0;
+    this.pressOn = false;
+    this.group.position.copy(this.pos);
+    this.group.quaternion.copy(q);
+    return true;
+  }
+
+  /** Whether it could turn right round where it is: nothing its outline meets is in the round it would sweep, but for what is close over or under it. */
+  private roomToTurn(world: RAPIER.World): boolean {
+    this.outRoom ??= new RAPIER.Cylinder(this.halfHeight * 0.8, this.radius);
+    return !world.intersectionWithShape(this.middle(tmp), UPRIGHT, this.outRoom, RAPIER.QueryFilterFlags.EXCLUDE_SENSORS, this.solids[0].collisionGroups(), undefined, this.body);
+  }
+
+  /** The pilot has it back, and no hit is read of what the way out did. */
+  private endOut(): boolean {
+    this.outTo = -1;
+    this.outTurn = !this.spec.ship || this.airborne;
+    this.nowhereFor = 0;
+    const t = this.body.translation(bodyAt);
+    this.nowhereAt.set(t.x, t.y, t.z);
+    this.quaternion(this.nowhereTurn);
+    this.attitude.copy(this.nowhereTurn);
+    this.stick.set(0, 0);
+    this.spin.set(0, 0, 0);
+    this.body.setAngvel(STILL, true);
+    this.forgetFlight();
+    this.skipHitCheck = true;
+    return false;
+  }
+
+  /**
+   * Whether what the pilot asks for goes back the way the hull came: backwards, on the way it is steered to look, or up or down.
+   * Read against the place of that way a metre and more back from `from`; while it is let out the way may bend, so then only
+   * asking for the wall again is a no.
+   */
+  private asksOut(drive: DriveInput, from: number): boolean {
+    if (this.turnsRound(drive)) return true;
+    const t = this.body.translation(bodyAt);
+    const asked = tmp.set(0, 0, 0);
+    if (drive.throttle > 0 && drive.heading !== undefined && drive.heading !== null && !this.spec.ship) asked.set(Math.sin(drive.heading), 0, Math.cos(drive.heading));
+    else if (drive.throttle !== 0) asked.set(0, 0, drive.throttle > 0 ? 1 : -1).applyQuaternion(qTmp.copy(this.body.rotation(bodyTurn) as THREE.Quaternion));
+    if (drive.up) asked.y += 1;
+    if (drive.down) asked.y -= 1;
+    if (asked.lengthSq() < 0.25) return false;
+    const a = this.wayIn.at;
+    for (let k = from; k >= 0; k--) {
+      tmp2.set(a[k * WAY_ROW] - t.x, a[k * WAY_ROW + 1] - t.y, a[k * WAY_ROW + 2] - t.z);
+      if (tmp2.lengthSq() >= OUT_LEAST * OUT_LEAST) break;
+    }
+    return asked.dot(tmp2) > (this.outTo < 0 ? 0 : -0.5 * tmp2.length());
+  }
+
+  /** Whether the pilot of a ship in the air is turning it away with the throttle open: it has no key for "back", and so asks for the way out with its stick held over, whichever way (`OUT_STICK`). */
+  private turnsRound(drive: DriveInput): boolean {
+    if (!this.airborne || !(drive.throttle > 0)) return false;
+    const x = drive.stickX ?? 0;
+    const y = drive.stickY ?? 0;
+    return x * x + y * y > OUT_STICK * OUT_STICK;
   }
 
   /** One box the size of the hull, for a hull with no shape of its own to give. */
@@ -2219,14 +3086,24 @@ export class Vehicle {
    * The hull's colliders in no group (the jump flies through what is ahead, as the client's did), or
    * back in exactly the groups each had before (parts hung on the hull keep their own). Trails muted
    * meanwhile. A collider added while ghosted keeps whatever groups it was made with.
+   *
+   * A ship in the air is solid again only where it has room. Its jump, its dock, its stand or its arrival may leave it in
+   * something, and walls closed round it there would hold it or throw it: it flies on out of what it is in first, a ghost still,
+   * asked ten times a second (`update`). One that is held, or is down, or is so big that others are inside it, is solid at once.
    */
   setGhost(on: boolean): void {
+    this.outFirst = false;
     if (on === this.ghost) return;
     const body = this.body;
     if (!body.isValid()) {
       // The body was removed (the hull disposed): its colliders are gone, and asking for them throws.
       this.ghost = on;
       this.groupsBeforeGhost.length = 0;
+      return;
+    }
+    if (!on && this.airborne && !this.holdOn && !this.shell && this.standsIn()) {
+      this.outFirst = true;
+      this.outFirstAsk = INSIDE_EVERY;
       return;
     }
     const n = body.numColliders();
@@ -2245,10 +3122,19 @@ export class Vehicle {
     this.ghost = on;
     // The new way's two shapes are written by what the hull is doing now: it may have come into a room, or stopped, meanwhile.
     this.putGroups();
-    for (const t of this.trails) t.muted = on;
   }
 
-  /** Put the hull somewhere else at once, facing `quaternion`, flying at `speed` along its nose; trails and hit memory cleared. Nothing allocated. */
+  /** Whether any part of the outline is in something it would meet, where the hull is now, or may be: a thing by it is still to be made solid. */
+  private standsIn(): boolean {
+    const world = this.stepPhysics?.world;
+    if (!world) return false;
+    if (this.stepPhysics!.solidsWait?.(this.pos.x, this.pos.z, this.radius)) return true;
+    // The engine moves a body's shapes after it at the next step: one put somewhere else since the last would ask from its old place.
+    world.propagateModifiedBodyPositionsToColliders();
+    return this.outlineIn(world, 0, RAPIER.QueryFilterFlags.EXCLUDE_SENSORS, this.inRoom ? SOLID_INSIDE : SOLID_OUTSIDE);
+  }
+
+  /** Put the hull somewhere else at once, facing `quaternion`, flying at `speed` along its nose; hit memory cleared. Nothing allocated. */
   teleport(pos: THREE.Vector3, quaternion: THREE.Quaternion, speed: number): void {
     // Moved somewhere else: whatever held it on the ground lets go, or the hold would put it back.
     if (this.landed || this.settleLeft > 0) this.liftOff();
@@ -2270,12 +3156,17 @@ export class Vehicle {
     this.forgetFlight();
     this.skipHitCheck = true;
     this.hitCooldown = 0;
+    this.endScrape();
+    this.insideAsk = 0;
+    if (this.insideOf) {
+      this.insideOf = null;
+      this.putOutline();
+    }
     this.prevVelValid = false;
     fwd.set(0, 0, 1).applyQuaternion(quaternion).multiplyScalar(speed);
     body.setLinvel({ x: fwd.x, y: fwd.y, z: fwd.z }, true);
     this.cruise = speed;
     this.speed = speed;
-    for (const t of this.trails) t.clear();
   }
 
   /** Back from a pause (`held`): flight goes on at the cruise it had, and the first step is not taken for a collision. */
@@ -2295,7 +3186,7 @@ export class Vehicle {
     return out.set(this.cockpit[0] + this.cockpitOffset[0] * k, this.cockpit[1] + this.cockpitOffset[1] * k, this.cockpit[2] + this.cockpitOffset[2] * k);
   }
 
-  /** Swap the hull's glass between the game's solid pane and the clear copy (a material swap, nothing to compile). */
+  /** Swap the hull's glass between the game's solid pane and the clear copy (a material swap, nothing to compile), and a window painted on the skin between that skin and its pane. */
   setGlassClear(on: boolean): void {
     if (on === this.glassClear) return;
     this.glassClear = on;
@@ -2304,6 +3195,22 @@ export class Vehicle {
       if (Array.isArray(p.mesh.material)) p.mesh.material[p.index] = want;
       else p.mesh.material = want;
     }
+    for (const w of this.paintedWindows) {
+      w.skin.visible = !on;
+      w.pane.visible = on;
+    }
+    this.showLinings();
+  }
+
+  /** Told every frame by the view, for the vehicle ridden: whether it is seen from its own pilot's eye. */
+  setFromSeat(on: boolean): void {
+    if (on === this.fromSeat) return;
+    this.fromSeat = on;
+    this.showLinings();
+  }
+
+  private showLinings(): void {
+    for (const m of this.linings) m.visible = this.glassClear && !this.fromSeat;
   }
 
   quaternion(out: THREE.Quaternion): THREE.Quaternion {
@@ -2369,8 +3276,23 @@ export class Vehicle {
     body.resetTorques(true);
     // A collision another ship found before this one stepped is shown as this step's hit.
     const kept = this.keptHit;
+    const keptScrape = this.keptScrape;
+    this.scraped = keptScrape;
     this.keptHit = 0;
+    this.keptScrape = false;
+    this.idle = physics.steps === this.steppedAt;
+    this.ran = Math.max(1, physics.steps - this.steppedAt);
+    const now = body.translation(bodyAt);
+    this.went.copy(now as THREE.Vector3).sub(this.pos).divideScalar(this.ran);
     this.steppedAt = physics.steps;
+    if (this.scrapeTaken > 0 || this.scrapeFor > 0) this.stepScrape(dt);
+    // The owner's slider reaches a hull that stands already; and one with its engines cut lies on its gear, as one that nobody
+    // flies stands where it was left.
+    const lies = (!!s.ship && !this.powered && SHIP_GROUND.rule === 'landing') || (!drive && !this.airborne);
+    if (lies !== this.lies || this.rubNow !== HULL_RULE.wallHold) {
+      this.lies = lies;
+      this.putRub();
+    }
     // The floor this step: the terrain outside, the room's own surfaces while the vehicle stands in a
     // building (a room overhangs its shell, so the terrain under it is not its floor, and the terrain's
     // own reset must not fire there). The room's is a bound field, so no closure is made per step.
@@ -2385,6 +3307,8 @@ export class Vehicle {
     // outright, since a reader that takes only x and z is assignable to one that also takes a ground.
     const sea: ((x: number, z: number, groundY?: number) => number) | undefined = this.inRoom ? undefined : (seaAt ?? waterAt);
     // Whether it may stand without walls round it, before anything below moves it; and the still hulls on its own way.
+    if (this.outFirst && (this.outFirstAsk -= dt) <= 0) this.setGhost(false);
+    if ((SHELLED.length || this.insideOf) && (this.insideAsk -= dt) <= 0) this.stepInside(physics.world);
     this.stepStill(dt, drive);
     this.wakeNear();
     // A ship that is down, or coming down, is the landing rule's before anything else reads the hull;
@@ -2453,8 +3377,14 @@ export class Vehicle {
       this.onUpdate?.(dt, this, drive);
       return;
     }
+    if (this.leftWith < Infinity && this.solids.length && !this.ghost) this.notThrown(physics.world);
+    if (!cutOut && this.stepOut(dt, drive, physics)) {
+      this.justHit = kept;
+      this.onUpdate?.(dt, this, drive);
+      return;
+    }
     if (s.ship && !cutOut && this.flyShip(dt, drive, physics, ground, water)) {
-      if (kept > this.justHit) this.justHit = kept;
+      if (kept > 0) this.shown(kept, this.steppedAt, keptScrape);
       this.group.position.copy(this.pos);
       this.group.quaternion.copy(q);
       this.onUpdate?.(dt, this, drive);
@@ -2489,14 +3419,30 @@ export class Vehicle {
     const m = body.mass();
     const g = -physics.world.gravity.y;
     // A hard hit: the velocity lost since the last step beyond what braking or a slope can take
-    // off in one, read as damage by the speed lost. A step that started an impulse of its own
-    // (a hop, the first after a spawn) is let by.
+    // off in one, read as damage by the speed lost: a crash, or a scrape at a slant, by the rule a ship in
+    // flight goes by (`strike`). Nothing holds this one to a course, so its walls turn it along them by
+    // themselves. A step that started an impulse of its own (a hop, the first after a spawn) is let by.
     this.justHit = kept;
     if (this.prevVelValid && !this.skipHitCheck && !s.ship) {
-      const lost = this.prevVel.distanceTo(lv);
-      if (lost > HIT_THRESHOLD) {
-        this.justHit = lost;
-        this.hurtHull((lost - HIT_THRESHOLD) * HIT_DAMAGE);
+      const lost = hitLost.copy(this.prevVel).sub(lv).length();
+      const came = this.prevVel.length();
+      // (Going slower than the threshold, it may be stopped dead and lose no more.)
+      if (lost > Math.min(HIT_THRESHOLD, Math.max(1, came / 2))) {
+        const crash = this.strike(this.prevVel, lost, physics.world) === HIT_CRASH;
+        if (met.seam) {
+          // Nothing was there: what it lost is given back, but for what went into the wall.
+          lv.copy(this.prevVel).addScaledVector(met.way, -met.into);
+          av.set(0, 0, 0);
+          body.setLinvel(lv, true);
+          body.setAngvel(av, true);
+        }
+        if (lost <= HIT_THRESHOLD) {
+          // No faster than a wall may stop it unhurt.
+        } else if (crash) {
+          this.justHit = lost;
+          this.scraped = false;
+          this.hurtHull((lost - HIT_THRESHOLD) * HULL_RULE.crashHull);
+        } else this.scrape(met.into, HIT_THRESHOLD, 1, null, this.steppedAt);
       }
     }
     this.skipHitCheck = false;
@@ -2595,7 +3541,8 @@ export class Vehicle {
           const fall = told !== 0 ? lv.y + told : lv.y;
           if (fall < -HIT_THRESHOLD) {
             this.justHit = Math.max(this.justHit, -fall);
-            this.hurtHull((-fall - HIT_THRESHOLD) * HIT_DAMAGE);
+            this.scraped = false;
+            this.hurtHull((-fall - HIT_THRESHOLD) * HULL_RULE.crashHull);
           }
           if (lv.y < 0) {
             lv.y = 0;
@@ -2637,6 +3584,7 @@ export class Vehicle {
     const grounded = this.groundedPoints >= 2;
     this.prevVel.copy(lv);
     this.prevVelValid = true;
+    if (s.ship) this.leftWith = Math.sqrt(lv.x * lv.x + lv.y * lv.y + lv.z * lv.z);
     // On its back (a machine, not a mount) for more than a moment: the rider comes off, and E
     // on it turns it back over rather than climbing on.
     this.overFor = up.y < -0.2 && !s.animal ? this.overFor + dt : 0;
@@ -2733,16 +3681,25 @@ export class Vehicle {
     const power = (this.overheated > 0 ? 0.35 : 1) * (condition < 0.34 ? 0.55 : condition < 0.67 ? 0.8 : 1);
 
     if (drive) {
-      if (drive.throttle > 0) {
+      if (this.outTurn) this.outTurn = drive.throttle > 0 && drive.heading !== undefined && drive.heading !== null && Math.cos(drive.heading - this.heading) < 0;
+      if (this.outTurn) {
+        // Let out of a tight place and looking away from it: it comes round first, or it would drive straight in again.
+      } else if (drive.throttle > 0) {
         tmp.copy(fwd).multiplyScalar(m * s.accel * power * drive.throttle * (this.boosting ? 1.7 : 1) * (grounded ? 1 : 0.5));
+        this.offWall(tmp, lv, dt, physics.world);
         body.addForce({ x: tmp.x, y: tmp.y, z: tmp.z }, true);
       } else if (drive.throttle < 0) {
         // Brake while rolling forward; reverse, slowly, once stopped.
         const wantsReverse = speedFwd < 1;
         const push = wantsReverse ? -s.accel * 0.4 * (Math.abs(speedFwd) < s.reverseSpeed ? 1 : 0) : -s.brake;
         tmp.copy(fwd).multiplyScalar(m * push);
+        this.offWall(tmp, lv, dt, physics.world);
         body.addForce({ x: tmp.x, y: tmp.y, z: tmp.z }, true);
+      } else {
+        this.pressFor = 0;
+        this.pressOn = false;
       }
+      this.turnHeld = false;
       if (steer !== 0) {
         // Steer toward a yaw rate: the spec's turn rate, with less authority below the speed the
         // control surfaces bite at, and a wider turn again once boosting past the top speed.
@@ -2750,6 +3707,7 @@ export class Vehicle {
         const wide = 1 - 0.3 * THREE.MathUtils.clamp((Math.abs(speedFwd) - s.maxSpeed) / Math.max(1, s.boostSpeed - s.maxSpeed), 0, 1);
         const sign = speedFwd < -0.5 ? -1 : 1;
         const want = -steer * s.turnRate * (podYaw ? 1.9 : authority) * wide * sign;
+        this.turnHeld = Math.abs(want) > PRESS_TURN && av.y / want < 0.3;
         alpha.y = (want - av.y) * (podYaw ? 12 : 8);
       }
       // A hovering ship slides sideways on its keys, as a VTOL does, at a share of its thrust.
@@ -2777,7 +3735,13 @@ export class Vehicle {
     // drifts wide, a bike bites, a walker does not slide at all; in the air there is little to grip.
     lat.copy(lv).addScaledVector(fwd, -speedFwd).setY(0);
     const gripRate = Math.min(1 / dt, grounded ? s.grip * (podYaw ? 0.3 : 1) : s.grip * 0.15);
-    tmp.copy(lat).multiplyScalar(-m * gripRate).addScaledVector(fwd, lat.length() * m * gripRate * 0.85 * Math.sign(speedFwd || 1));
+    tmp.copy(lat).multiplyScalar(-m * gripRate);
+    // Along a wall the slide never ends, and what it gave back would drive the hull on by itself: none is given at a wall it is
+    // held at, nor past the speed it reverses at.
+    const driven = HULL_RULE.parts && (this.pressOn || ((drive?.throttle ?? 0) < 0 && -speedFwd >= s.reverseSpeed));
+    if (!driven) tmp.addScaledVector(fwd, lat.length() * m * gripRate * 0.85 * Math.sign(speedFwd || 1));
+    // (And what turns its speed toward its nose turns it into that wall.)
+    if (this.pressOn) this.easeOff(tmp);
     body.addForce({ x: tmp.x, y: tmp.y, z: tmp.z }, true);
 
     const hSpeed = Math.hypot(lv.x, lv.z);
@@ -2785,7 +3749,7 @@ export class Vehicle {
     // Drag when coasting. Over the top speed it is the cap's to bring the hull down, and the two are
     // not added: at a pod's boosted speed the coast's drag alone takes about 6 m/s off in a twentieth
     // of a second, which is the hit test's whole allowance.
-    if ((!drive || drive.throttle === 0) && !(HOVER_TUNE.easeCap && hSpeed > maxSpeed)) {
+    if ((!drive || drive.throttle === 0 || this.outTurn) && !(HOVER_TUNE.easeCap && hSpeed > maxSpeed)) {
       tmp.copy(fwd).multiplyScalar(-speedFwd * m * (grounded ? 0.9 : 0.15));
       body.addForce({ x: tmp.x, y: tmp.y, z: tmp.z }, true);
     }
@@ -2827,32 +3791,26 @@ export class Vehicle {
     this.aboveGround = h;
     const hw = h - this.wingBelow;
     const throttle = drive?.throttle ?? 0;
-    // Something solid was hit: the step took speed off the hull that the last frame commanded
-    // (a building, an asteroid, a station). The hull bounces off with most of its speed gone
-    // and is hurt by what it lost, and for a moment nothing is commanded, so the contacts can
-    // push it clear rather than the throttle driving it deeper in, which wedged it there.
+    // Something solid was hit: the step took speed off the hull that the last frame commanded (`hitInFlight`).
     this.justHit = 0;
     this.hitCooldown = Math.max(0, this.hitCooldown - dt);
     // A hull in a jump (ghosted) is not tested: at jump speed a slow frame's damping alone reads as a crash.
     if (this.airborne && this.commandedValid && this.hitCooldown <= 0 && !this.ghost) {
-      const lv = body.linvel();
-      const lost = Math.hypot(this.commanded.x - lv.x, this.commanded.y - lv.y, this.commanded.z - lv.z);
-      if (lost > SHIP_HIT_LOSS) {
-        this.justHit = lost;
-        // Another ship's hull, if that is what it met: that one is hurt too, by what it lost, which the momentum the
-        // contact moved gives from this hull's loss (times this mass over that one's), whether or not it can measure
-        // its own (held by a pause, in its own hit's moment, hovering on its springs). Anything else (a station, an
-        // asteroid, the Star Destroyer) hurts only this hull, uncapped. A collision between two ships is capped by each ship's own stats.
-        const other = this.shipTouched(physics.world);
-        this.hurtHull((lost - SHIP_HIT_LOSS) * HIT_DAMAGE, other);
-        this.cruise = Math.min(this.cruise, Math.max(4, this.cruise * 0.3));
-        this.hitCooldown = SHIP_HIT_FREE;
-        if (other) other.rammed(this, partnerLoss(lost, body.mass(), other.body.mass()), physics.steps, this.commanded.x - lv.x, this.commanded.z - lv.z);
-        this.blowWith = this.solids.length ? other : null;
-        this.blowTaken = lost;
-        this.blowSeen.set(lv.x, lv.y, lv.z);
+      const lost = hitLost.copy(this.commanded).sub(body.linvel(bodyGo) as THREE.Vector3).length();
+      const told = this.commanded.length();
+      this.heldShort(told);
+      if (lost > SCRAPE_LEAST + AIR_TAKES * told * this.ran) this.hitInFlight(lost, physics);
+      else if (this.scrapeFor > 0 && hitLost.dot(this.scrapeWay) > SCRAPE_FELT) {
+        // It leaned on what it scraped, which is still there.
+        met.way.copy(this.scrapeWay);
+        met.deep = this.went.dot(this.scrapeWay);
+        this.scrape(this.scrapeTaken, SHIP_HIT_LOSS, 1, null, physics.steps);
       }
-    } else if (this.blowWith) this.restOfBlow(physics);
+    } else {
+      this.short = 0;
+      this.freeTurn.copy(this.attitude);
+      if (this.blowWith) this.restOfBlow(physics);
+    }
     this.commandedValid = false;
     // Space has the room for twice the speed the ground shows.
     // With the wings open, a chassis with a wing_open_speed_factor pays it off the top (eased in as they open).
@@ -2882,6 +3840,12 @@ export class Vehicle {
     else if (throttle === 0 && drive && drive.cruise === undefined && lowered) this.cruise = Math.max(top, this.cruise - s.brake * dt);
     // Down to the top: nothing left to ease.
     if (this.cruise <= top) this.easeFrom = 0;
+    if (this.outTurn) {
+      // Let out of a tight place with the stick still over: it comes a quarter round first, or it would fly straight in again.
+      const same = this.attitude.dot(this.nowhereTurn);
+      this.outTurn = !!drive && this.turnsRound(drive) && same * same > 0.5;
+      if (this.outTurn) this.cruise = 0;
+    }
     // A jump's cruise over all of that: not clamped to the ship's top speed, not bled by the idle brake.
     if (this.jumpCruise !== null) this.cruise = this.jumpCruise;
     this.speed = this.cruise;
@@ -3004,21 +3968,31 @@ export class Vehicle {
     // out, and under the older springs rule, it sinks as it always did.
     const vtol = SHIP_GROUND.rule === 'landing' && this.powered ? (drive?.down ? -1.5 : drive?.up ? 1.5 : 0) : -1.5;
     if (this.cruise < 8 && !this.space) tmp.y += this.cruise < 2 ? vtol : THREE.MathUtils.clamp((minH - hw) * 1.5, -2, 4);
-    if (!this.groundByPilot && !this.space && h < s.fly!.floor + 0.5 && tmp.y < 0) tmp.y = 0;
+    const noLower = !this.groundByPilot && !this.space && h < s.fly!.floor + 0.5;
+    if (noLower && tmp.y < 0) tmp.y = 0;
     // Never ask the engine for more than it will move a body (a boost in space asks 440): the cut would read as a hit.
     if (tmp.lengthSq() > BODY_SPEED_CAP * BODY_SPEED_CAP) tmp.setLength(BODY_SPEED_CAP);
+    if (this.scrapeFor > 0) {
+      this.alongScrape(tmp, physics.stepsAhead(dt) * FIXED_DT);
+      if (noLower && tmp.y < 0) tmp.y = 0;
+    }
     if (this.hitCooldown > 0) {
       // Just hit: the contacts have the hull for a moment; the attitude follows where they leave it.
       this.quaternion(q);
       a.copy(q);
+      const go = body.linvel(bodyGo);
+      this.leftWith = Math.sqrt(go.x * go.x + go.y * go.y + go.z * go.z);
     } else {
+      this.turnBy(a, fwd);
       body.setRotation({ x: a.x, y: a.y, z: a.z, w: a.w }, true);
       q.copy(a);
       body.setLinvel({ x: tmp.x, y: tmp.y, z: tmp.z }, true);
       this.commanded.copy(tmp);
       this.commandedValid = true;
+      this.leftWith = Math.sqrt(tmp.x * tmp.x + tmp.y * tmp.y + tmp.z * tmp.z);
     }
     body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+    this.keepOffShells(dt, physics);
     this.groundedPoints = 0;
     this.onWater = false;
     this.meter = Math.min(1, this.meter + dt * 0.2);
@@ -3040,6 +4014,11 @@ export class Vehicle {
       if (HULLS.get(c.handle) === this) HULLS.delete(c.handle);
       physics.markOutline(c, false);
     }
+    if (this.shell) {
+      if (HULLS.get(this.shell.handle) === this) HULLS.delete(this.shell.handle);
+      forgetShell(physics, this.shell);
+      this.shell = null;
+    }
     const stood = STILL_HULLS.indexOf(this);
     if (stood >= 0) STILL_HULLS.splice(stood, 1);
     this.combat?.dispose();
@@ -3048,14 +4027,6 @@ export class Vehicle {
     this.interior = null;
     // A shuttle's rig lets go of its mixer; its pieces' geometry and materials are the garage's and stay.
     this.rig?.dispose();
-    // A parked glow's trail (a refit left it spare) is disposed with the live ones.
-    for (const g of this.glows) {
-      const t = g.userData.trail as import('./trail').EngineTrail | undefined;
-      if (t && !this.trails.includes(t)) t.dispose(scene);
-    }
-    for (const t of this.trails) t.dispose(scene);
-    this.trails = [];
-    this.glows = [];
     // The paint's own copies leave the world's material sets (its `forget`) and are disposed; the GLB's materials stay.
     this.paint?.dispose();
     this.paint = null;

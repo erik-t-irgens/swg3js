@@ -9,7 +9,7 @@
 // cockpit pod's skeleton by joint name. The engine pod's points that hang off its engines (every point whose nearest
 // joint is not `body`: the engine, beam, damage and ground effect points) are hung under the cockpit pod's joints of the
 // same names, and the cockpit pod's own such points are taken off; the points on `body` (the pilot's `player`) stay. So
-// the seat, the clips and the rider pose are the cockpit pod's, and the glows, the engine parts, the smoke and fire and
+// the seat, the clips and the rider pose are the cockpit pod's, and the nozzles, the engine parts, the smoke and fire and
 // the engine sound are the engine pod's.
 //
 // Nothing the garage's cached pods share is ever written: the cockpit pod is cloned with a skeleton of its own, the

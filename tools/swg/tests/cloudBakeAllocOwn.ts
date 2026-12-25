@@ -8,7 +8,7 @@
 // `cloudBakeAlloc.test.ts` runs it in twelve processes (`node --expose-gc --allow-natives-syntax`).
 import { GPU_LIMITS } from '../../../src/core/gpu/gpuLimits.ts';
 import { BAKE_STATS } from '../../../src/sky/clouds/cloudBakeGpu.ts';
-import { tuneSheets } from '../../../src/sky/clouds/cloudSheets.ts';
+import { SHEETS, SHEET_KEY_COUNT, SHEET_TYPES, SK, tuneSheets } from '../../../src/sky/clouds/cloudSheets.ts';
 import v8 from 'node:v8';
 import { PerformanceObserver, constants as perfConstants } from 'node:perf_hooks';
 import * as THREE from 'three';
@@ -61,7 +61,7 @@ camera.matrixWorld.elements[2] = 0.5;
 camera.matrixWorld.elements[8] = 0.5;
 camera.matrixWorld.elements[10] = 0.5;
 camera.position.set(1_234_567.5, 40.5, -2_345_678.5);
-const ctx: Any = { renderer: r, near: 0.05, far: 9000.5, space: false, cameraUnderwater: false, cameraSubmerged: false, frame: 0, tanHalfFov: new THREE.Vector2(1.1, 0.6), camera, dt: 0.0166, realDt: 0.0333, cameraCut: false, cutJump: false, time: 0.5, realTime: 0.5 };
+const ctx: Any = { renderer: r, near: 0.05, far: 9000.5, space: false, cameraUnderwater: false, cameraSubmerged: false, frame: 0, tanHalfFov: new THREE.Vector2(1.1, 0.6), camera, dt: 0.0166, cameraCut: false, time: 0.5 };
 const taa = new GpuTaaPass(r, target, { smoothing: 1 } as Any);
 const input: Any = { width: 64, height: 36, texture: new THREE.Texture() };
 const output: Any = { width: 64, height: 36, texture: new THREE.Texture() };
@@ -73,7 +73,9 @@ CLOUD_SCALE[0] = 0.73;
 // the air's), so the frame's blend, the slow strengths and the rain's per-place Carving run their moved branches with the strengths
 // live (its fix: the stretch a base's alone, a windy size and lean through the slow strengths).
 // Step 3's part 4: and cumulonimbus's Growing and Dying (the storm block's two life vectors written with their moved branches).
-tuneSheets({ cumulus: { base: { erodeLow: 0.33, stretch: 0.4 }, evening: { erodeLow: 0.2, erodeHigh: 0.15, shapeTile: -2000 }, afternoon: { to: -0.1 }, windy: { lean: 0.3, shapeTile: -1500 }, raining: { density: 0.3 } }, stratocumulus: { humid: { density: 0.2, detailTile: 300 }, afterRain: { erodeHigh: -0.1 }, morning: { curlReach: 20 } }, cumulonimbus: { growing: { erodeLow: 0.1 }, dying: { erodeLow: 0.05, erodeHigh: 0.3, density: -0.3 } } });
+/** Cumulus's curve on its own page (its place in the pages' numbers), moved with the cut's dials below. */
+const CUMULUS_FROM = SHEET_TYPES.indexOf('cumulus') * SHEET_KEY_COUNT + SK.from;
+tuneSheets({ cumulus: { base: { erodeLow: 0.33, stretch: 0.4, from: 0.35 }, evening: { erodeLow: 0.2, erodeHigh: 0.15, shapeTile: -2000 }, afternoon: { to: -0.1 }, windy: { lean: 0.3, shapeTile: -1500 }, raining: { density: 0.3 } }, stratocumulus: { humid: { density: 0.2, detailTile: 300 }, afterRain: { erodeHigh: -0.1 }, morning: { curlReach: 20 } }, cumulonimbus: { growing: { erodeLow: 0.1 }, dying: { erodeLow: 0.05, erodeHigh: 0.3, density: -0.3 } } });
 CLOUD_SCALE[1] = 12.5;
 const layers = [newCloudLayer('cumulus'), newCloudLayer('cirrus'), newCloudLayer('stratocumulus')];
 layers[2].types = ['stratocumulus', 'cumulus'];
@@ -114,19 +116,14 @@ function frame(): void {
   drift[9] -= 0.625;
   st[1] += 0.0166;
   CLOUD_FEED.seconds = 31_536_000.375 + st[1];
-  // C1.6: a gap of 20 frames the bake did not run on every 1,300 (kept or not by its switch, on and off every 900), its clocks moving.
+  // A gap of 20 frames the bake did not run on every 1,300, its clocks moving, and the pace after it moved every 1,100.
   ctx.frame = st[0] + Math.floor(st[0] / 1300) * 20;
   ctx.time += st[0] % 1300 === 0 ? 0.35 : 0.0166;
-  ctx.realTime += st[0] % 1300 === 0 ? 0.7 : 0.0333;
-  CLOUD_TUNE.bakeKeep = st[0] % 1800 < 900 ? 0 : 1;
   CLOUD_TUNE.bakeFirstSweeps = st[0] % 2200 < 1100 ? 1 : 2.5;
   // (The ship's camera in the band, every 300 frames, is drawn as on foot: there is no flight mode.)
   const k = st[0] % 600;
   camera.position.y = k < 300 ? inBand : 40.5;
   ctx.cameraCut = st[0] % 500 === 0;
-  ctx.cutJump = ctx.cameraCut && st[0] % 1000 === 0;
-  // C1.4: the bake on the wall clock switched on and off every 700 frames (its real interval twice the step's), both ways a frame.
-  CLOUD_TUNE.bakeRealClock = st[0] % 1400 < 700 ? 0 : 1;
   // The cut's dials moved every thousand frames, between two sets of constants.
   if (st[0] % 1000 === 0) {
     if (st[0] % 2000 === 0) {
@@ -135,15 +132,16 @@ function frame(): void {
       RECIPE_TUNE.towersRaise = 0.5;
       RECIPE_TUNE.baseFromMap = 0.25;
       RECIPE_TUNE.wetThickens = 1.25;
-      RECIPE_TUNE.cumulusFrom = 0.35;
+      SHEETS.own[CUMULUS_FROM] = 0.35;
     } else {
       RECIPE_TUNE.heapsDraw = 0;
       RECIPE_TUNE.groupsGather = 0;
       RECIPE_TUNE.towersRaise = 1;
       RECIPE_TUNE.baseFromMap = 1;
       RECIPE_TUNE.wetThickens = 0.5;
-      RECIPE_TUNE.cumulusFrom = 0.2;
+      SHEETS.own[CUMULUS_FROM] = 0.2;
     }
+    SHEETS.version[0]++;
   }
   if (SHEET) {
     // Up through the sheet's depth and down again over two thousand frames, between a kilometre under it and a kilometre over.

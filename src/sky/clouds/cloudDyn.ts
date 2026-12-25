@@ -1,7 +1,7 @@
 // The clouds give way under load (his answer of 4 December: "I'd like clouds to disappear more or get worse rather than everything"), and
 // what gives way is their picture's size alone, three sizes down one ladder: never the march's steps, whose fewer, longer steps made near
 // clouds pulse (`pass3-design/clouds-rebuild/GIVEWAY-BRIEF.md`), nor its far steps or any layer's reach. The controller watches the whole
-// frame against its target (60 a second, a dial) and, while the frame stands over it, the main thread is not what holds it back and the
+// frame against its target (by quality, `qualityTiers.ts`, and a setting of the player's too) and, while the frame stands over it, the main thread is not what holds it back and the
 // clouds take enough of it to matter, goes down one rung at a time; after a long calm it comes back up one; at a run of frames past twice
 // the target it goes to the ladder's end at once (the panic). A rung is one number the frame reads (`DYN_LADDER`, `dynRungInto`): nothing
 // is built, reallocated or reset. Nothing else in the game is made worse.
@@ -16,6 +16,8 @@
 // Pure and allocation-free (kept records; the tests run it in node). Off, or at the ladder's top, the picture's size is its dial's own, to
 // the bit.
 import { CLOUD_TUNE } from './cloudTune.ts';
+import { START_TIER, startRowsOf, tierStart } from '../../ui/qualityTiers.ts';
+import { QualityStarts } from '../../ui/qualityStarts.ts';
 
 /** How many frames each median is taken over: about sixteen (the verdict's). */
 export const DYN_WINDOW = 16;
@@ -47,17 +49,18 @@ export const DYN_LADDER: readonly DynRung[] = [
 export const DYN_END = DYN_LADDER.length - 1;
 
 /**
- * The controller's dials (the debugging shelf's "The clouds give way", the last three its "A stuck frame"), each with its start and its
- * reason. The look under load is his (answer 2); these numbers only say how soon and how far.
+ * The controller's dials (`cloudDials.ts`' groups "The clouds give way" and "A stuck frame"; on the shelves the switch and the frame aimed
+ * at stand under Players, the smallest picture under Front, the rest under Debugging's Giving way), each with its start and its reason. The look under load is his (answer 2); these numbers only say how soon and how far.
  */
 export const DYN_TUNE = {
   /** The switch: 1 on (his answer 2, the clouds first to give way), 0 off (the picture's size is its dial's own, to the bit). */
-  on: 1,
+  on: tierStart('give.on', START_TIER),
   /**
-   * The frame the game aims at, frames a second: 60 on every machine (his of 19 December; "if not possible on lower-end, goal is 30", the
-   * number a tier's own starts are judged by, never a second aim here).
+   * The frame the game aims at, frames a second, by quality (`qualityTiers.ts`): low, so the clouds stay sharp until the game is truly
+   * behind. A player who would have the clouds go soft sooner aims higher, up to their display's own, on the Graphics page
+   * (`qualityStarts.ts`).
    */
-  fps: 60,
+  fps: tierStart('give.fps', START_TIER),
   /** The smallest the clouds' picture may give way to, a share of the display each way (`trace` its own share): 0.35 (his, 4 December). */
   traceLeast: 0.35,
   /**
@@ -128,6 +131,8 @@ export const DYN_TUNE = {
   /** Seconds of bands before the first trial (and the wait a passed trial starts again from): 4, the give's own calm; doubled by each failed trial, to sixteen times it. */
   bandRetry: 4,
 };
+/** The two a quality and a player's own setting start (`QualityStarts`): one set by hand, here or by a pin, stands over both. */
+export const GIVE_STARTS = new QualityStarts(DYN_TUNE, startRowsOf('give'));
 export const DYN_TUNE_RANGE: Readonly<Record<keyof typeof DYN_TUNE, readonly [number, number]>> = {
   on: [0, 1],
   fps: [20, 240],
@@ -563,6 +568,7 @@ export function tuneDyn(o: Partial<Record<keyof typeof DYN_TUNE, number>>): stri
     let x = v < lo ? lo : v > hi ? hi : v;
     if (k === 'on' || k === 'panic' || k === 'cardEvery') x = Math.round(x);
     DYN_TUNE[k] = x;
+    GIVE_STARTS.hold(k);
     said.push(`give way: ${k} ${x}`);
   }
   return said;

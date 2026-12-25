@@ -12,7 +12,8 @@ import * as THREE from 'three';
 import { Group, groups, Physics, RAPIER, STILL } from '../../../src/core/physics.ts';
 import { LANDING } from '../../../src/vehicles/landing.ts';
 import { Vehicle, specFor } from '../../../src/vehicles/vehicle.ts';
-import { clearSpot, noClearGround, type ClearSpot, type SpotAsk, type SpotWorld } from '../../../src/world/clearGround.ts';
+import { forgetShell, standShell } from '../../../src/vehicles/shells.ts';
+import { clearAir, clearInRoom, clearSpot, noClearAir, noClearGround, type ClearSpot, type SpotAsk, type SpotWorld } from '../../../src/world/clearGround.ts';
 import { stoodAt, withFault } from './atBase.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -39,7 +40,7 @@ async function place(ground: Ground, water = -1000, solidReach = 170): Promise<P
   for (let i = 0; i <= n; i++) for (let j = 0; j <= n; j++) heights[i * (n + 1) + j] = ground(-size / 2 + (i * size) / n, -size / 2 + (j * size) / n);
   physics.createHeightfield(-size / 2, -size / 2, size, n, heights);
   physics.world.step();
-  return { physics, world: physics.world, vehicles: [], terrain: { heightAt: ground, waterHeightAt: () => water }, solidReach };
+  return { physics, world: physics.world, vehicles: [], terrain: { heightAt: ground, waterHeightAt: () => water }, solidReach, waits: null };
 }
 const boxOf = (w: number, h: number, l: number): SpotAsk['bounds'] => ({ min: [-w / 2, 0, -l / 2], max: [w / 2, h, l / 2] });
 /** The YT-1300's size, and a speeder bike's. */
@@ -327,9 +328,128 @@ const closest = (spots: ClearSpot[]): number => {
   ok(worst <= 170 + 1e-9, `and none of it lies further than things have solid shapes (${worst.toFixed(0)} m of 170)`);
 }
 
+// ---------------------------------------------------------------- out in space, called up from a ship
+type Around = { world: RAPIER.World; vehicles: { pos: { x: number; y: number; z: number }; radius: number }[]; waits: SpotWorld['waits'] };
+/** What a box of these bounds, its nought at `s`, meets. */
+const boxMeets = (world: RAPIER.World, s: { x: number; y: number; z: number }, b: SpotAsk['bounds'], heading: number): boolean => {
+  const turn = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), heading);
+  const mid = new THREE.Vector3(0, 1, 2).fromArray(b.min).add(new THREE.Vector3().fromArray(b.max)).multiplyScalar(0.5).applyQuaternion(turn).add(new THREE.Vector3(s.x, s.y, s.z));
+  return world.intersectionWithShape(mid, turn, new RAPIER.Cuboid((b.max[0] - b.min[0]) / 2, (b.max[1] - b.min[1]) / 2, (b.max[2] - b.min[2]) / 2), undefined, groups(Group.all, Group.all)) !== null;
+};
+{
+  type Air = typeof clearAir;
+  /** Four of one hull called up by somebody who sits in a ship of `mine` and does not move. */
+  const fleet = async (search: Air, b: SpotAsk['bounds'], mine: number): Promise<{ met: number; clear: boolean; far: number }> => {
+    const physics = await Physics.create();
+    const at: Around = { world: physics.world, vehicles: [], waits: null };
+    const from = { x: 500, y: 40, z: -900 };
+    const heading = 0.6;
+    const add = (x: number, y: number, z: number, size: SpotAsk['bounds']): void => {
+      const body = physics.world.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(x, y, z).setRotation({ x: 0, y: Math.sin(heading / 2), z: 0, w: Math.cos(heading / 2) }));
+      const [w, h, l] = [0, 1, 2].map((k) => size.max[k] - size.min[k]);
+      physics.world.createCollider(RAPIER.ColliderDesc.cuboid(w / 2, h / 2, l / 2).setTranslation(0, (size.min[1] + size.max[1]) / 2, 0), body);
+      at.vehicles.push({ pos: { x, y, z }, radius: Math.max(w, l) / 2 });
+      physics.world.step();
+    };
+    add(from.x, from.y, from.z, boxOf(mine * 0.7, mine * 0.3, mine));
+    const out = { met: 0, clear: true, far: 0 };
+    for (let i = 0; i < 4; i++) {
+      const s = search(at, b, from, heading);
+      if (boxMeets(physics.world, s, b, heading)) out.met++;
+      out.clear &&= s.clear;
+      out.far = Math.max(out.far, Math.hypot(s.x - from.x, s.y - from.y, s.z - from.z));
+      add(s.x, s.y, s.z, b);
+    }
+    return out;
+  };
+  for (const [what, b, mine] of [['a freighter called up from a fighter', YT, 12], ['a fighter from a freighter', boxOf(11, 4, 13), 42], ['a freighter from a cruiser of 150 m', YT, 150]] as const) {
+    const r = await fleet(clearAir, b, mine);
+    ok(r.clear && r.met === 0, `in space, four times ${what}: each stands clear of that ship and of the others, the farthest ${r.far.toFixed(0)} m off`);
+  }
+  const asked = await fleet((_at, _b, from) => ({ ...from, clear: true }), YT, 12);
+  ok(asked.met === 4, 'and the check catches one stood where whoever called it sits');
+  // Close before the flank of something very big: a box well inside it meets none of its shell.
+  const beside = async (search: Air): Promise<boolean> => {
+    const physics = await Physics.create();
+    const g = new THREE.BoxGeometry(400, 400, 400).toNonIndexed().getAttribute('position').array;
+    const corners: number[][] = [];
+    const tris = Array.from({ length: g.length / 3 }, (_, i) => {
+      const p = [g[i * 3], g[i * 3 + 1], g[i * 3 + 2]];
+      const k = corners.findIndex((c) => c.every((v, j) => v === p[j]));
+      return k < 0 ? corners.push(p) - 1 : k;
+    });
+    const shell = standShell(physics, { points: Float32Array.from(corners.flat()), tris: Uint32Array.from(tris) }, { x: 0, y: 0, z: 0 }, new THREE.Quaternion());
+    physics.world.step();
+    const s = search({ world: physics.world, vehicles: [], waits: null }, YT, { x: 0, y: 0, z: -198 }, 0);
+    forgetShell(physics, shell);
+    return Math.max(Math.abs(s.x), Math.abs(s.y), Math.abs(s.z)) < 200;
+  };
+  const into = (await withFault<{ clearAir: Air }>('src/world/clearGround.ts', ' && !shutInBy(at.world, middle)', '')).clearAir;
+  ok(!(await beside(clearAir)) && (await beside(into)), 'nor inside something very big, whose hollow meets nothing: the one ahead would be');
+  const physics = await Physics.create();
+  for (let i = -6; i <= 6; i++) for (let j = -6; j <= 6; j++) for (let k = -6; k <= 6; k++) physics.world.createCollider(RAPIER.ColliderDesc.ball(8).setTranslation(i * 18, j * 18, k * 18));
+  physics.world.step();
+  const nowhere = clearAir({ world: physics.world, vehicles: [], waits: null }, YT, { x: 0, y: 0, z: 0 }, 0);
+  ok(!nowhere.clear && nowhere.z > 20 && noClearAir('YT-1300').includes('YT-1300'), `with nowhere clear it stands ahead, and that is said: "${noClearAir('YT-1300')}"`);
+}
+
+// ---------------------------------------------------------------- on a room's floor
+{
+  const physics = await Physics.create();
+  const at: Around = { world: physics.world, vehicles: [], waits: null };
+  const part = (hx: number, hy: number, hz: number, x: number, y: number, z: number, g = STILL.room): void => void physics.world.createCollider(RAPIER.ColliderDesc.cuboid(hx, hy, hz).setTranslation(x, y, z).setCollisionGroups(g));
+  // A hangar 80 m by 60, its floor at 10; a wall across a corner of it; crates; and the building's own outer wall, poking through the room.
+  part(40, 0.5, 30, 0, 9.5, 0);
+  part(0.5, 10, 10, 20, 20, 20);
+  part(1, 1, 1, -20, 11, -15);
+  part(40, 20, 0.2, 0, 20, 2, STILL.outside);
+  const FIGHTER = boxOf(11, 4, 13);
+  const from = { x: 0, y: 10, z: -10 };
+  const stands = (x: number, z: number): boolean => clearInRoom(at, FIGHTER, 0, from, { x, y: 10, z });
+  physics.world.step();
+  ok(stands(0, 0) && stands(10, -15), "in a room: a ship stands on open floor, whatever of the building's outside pokes through it");
+  ok(!stands(-20, -15) && !stands(20, 14), 'and neither on a crate nor in a wall');
+  ok(!stands(30, 22) && stands(30, -15), 'nor on the far side of a wall from whoever called it, though the floor there is as clear');
+  at.vehicles.push({ pos: { x: 0, y: 11, z: 0 }, radius: 6.5 });
+  ok(!stands(0, 0) && !stands(8, 0) && stands(15, 0), 'nor on another ship, one stood this same moment among them');
+  at.vehicles[0].pos.y = 40;
+  ok(stands(0, 0), '(one on the floor above is in nobody\'s way)');
+}
+
+// ---------------------------------------------------------------- where something is still to be made solid
+{
+  type Looks = Pick<typeof import('../../../src/world/clearGround.ts'), 'clearSpot' | 'clearAir' | 'clearInRoom'>;
+  // A house 24 m across that is wanted and not made yet, 24 m ahead: to the physics everywhere is open (`LayoutStreamer.solidsWait` is
+  // the game's own answer, run in placedColliders.test.ts).
+  const waits: SpotWorld['waits'] = (x, z, r) => Math.hypot(x, z - 24) - 12 <= r;
+  const field = await place(() => 0);
+  const air = { world: field.world, vehicles: [], waits };
+  const FIGHTER = boxOf(11, 4, 13);
+  /** How far a place is from the house, from the hull's own edge. */
+  const clear = (s: { x: number; z: number }, b = YT): number => Math.hypot(s.x, s.z - 24) - 12 - halfOf(b);
+  const looks = (by: Looks): number[] => [
+    clear(by.clearSpot({ ...field, waits }, { bounds: YT, x: 0, z: 0, heading: 0, ship: true })),
+    clear(by.clearAir(air, YT, { x: 0, y: 300, z: 0 }, 0)),
+    by.clearInRoom(air, FIGHTER, 0, { x: 0, y: 40, z: 0 }, { x: 0, y: 40, z: 15 }) ? -1 : 1,
+  ];
+  const now = looks({ clearSpot, clearAir, clearInRoom });
+  ok(now.every((m) => m > 0) && clearInRoom(air, FIGHTER, 0, { x: 0, y: 40, z: 0 }, { x: 0, y: 40, z: -15 }), `nothing is stood where a house is still to be made solid: on the ground a ship stands ${now[0].toFixed(1)} m clear of it and in the air ${now[1].toFixed(1)}, and in a room such a place is not clear`);
+  for (const [i, line] of ['    if (at.waits?.(x, z, half)) return null;\n', ' && !at.waits?.(middle.x, middle.z, half)', '  if (at.waits?.(spot.x, spot.z, Math.max(w, l) / 2)) return false;\n'].entries())
+    ok(looks(await withFault<Looks>('src/world/clearGround.ts', line, ''))[i] < 0, `(and the check catches one of the three looks that does not ask: ${['on the ground', 'in the air', 'in a room'][i]})`);
+}
+
 // ---------------------------------------------------------------- how the world asks
 {
   const src = readFileSync(resolve(ROOT, 'src/world/world.ts'), 'utf8').replace(/\r\n/g, '\n');
   ok(src.includes("return this.clearGround(b, at, heading, def.label, (kind ?? def.kind) === 'ship', def.source === 'creature');"), 'the garage stands a vehicle through it, saying what is a ship and what swims');
-  ok(src.includes('terrain: this.terrain, solidReach: COLLIDER_RANGE }') && src.includes('if (!spot.clear) this.onNote?.(noClearGround(label));'), "the world hands it its own reach of solid shapes, and says in the message line where nowhere was clear");}
+  ok(src.includes('terrain: this.terrain, solidReach: COLLIDER_RANGE, waits: this.physics.solidsWait }') && src.includes('const here = { world: this.physics.world, vehicles: this.vehicles, waits: this.physics.solidsWait };') && src.includes('if (!spot.clear) this.onNote?.(noClearGround(label));'), "the world hands it its own reach of solid shapes and what of them is still to be made, and says in the message line where nowhere was clear");
+  ok(src.includes('const spot = airborne ? at : clearAir({ world: this.physics.world, vehicles: this.vehicles, waits: this.physics.solidsWait }, b, at, heading);') && src.includes("this.onNote?.(noClearAir(def.label));"), 'one called up in space asks for room there, and an arrival or a course is left where it was put');
+  ok(src.includes('if (clearInRoom(here, b, heading, at, tmpV)) return [tmpV.x, tmpV.y, tmpV.z];'), "one called up in a building's room asks for room on its floor");
+  const main = readFileSync(resolve(ROOT, 'src/main.ts'), 'utf8').replace(/\r\n/g, '\n');
+  const arrive = main.slice(main.indexOf('  private async arriveInShip('), main.indexOf('  private shipIn('));
+  ok(/v\.launch\(speed\);\n[^\n]*\n    v\.setGhost\(true\);/.test(arrive), 'a ship arriving is a ghost while its world comes in behind the screen');
+  ok(/await this\.settle\(\);\n    if \(arrived && !passenger\) this\.shipIn\(arrived\);/.test(main) && /await this\.settle\(\);\n    if \(ship\) this\.shipIn\(ship\);/.test(main) && /private shipIn\(ship: Vehicle\): void \{\n    this\.physics\.stepOnce\(\);\n    ship\.setGhost\(false\);/.test(main), 'and is let go once it is in, by both ways into a world, asked over shapes the engine has stepped');
+  const npc = readFileSync(resolve(ROOT, 'src/space/npcShips.ts'), 'utf8').replace(/\r\n/g, '\n');
+  ok(/v\.launch\([^\n]*\n      v\.setGhost\(false\);/.test(npc), "and an NPC's ship is let go in flight, so it too flies out of what it was stood in");
+}
 console.log(`clearGround: ${checks} checks passed`);

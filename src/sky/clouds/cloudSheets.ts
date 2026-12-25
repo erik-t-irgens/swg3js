@@ -14,14 +14,14 @@
 // What follows what (the brief's cost rule, B4):
 //   - the time of day and the air are one set of strengths a frame (`timeStrengthsInto`, `airStrengthsInto`), blended here into kept
 //     records and handed to the card as numbers: free on the card;
-//   - per PLACE, on the card, by the place's own type weights: Carving, Wispy edges and Thickness (the only dials Raining, Growing
+//   - per PLACE, on the card, by the place's own type weights: Carving, Wispy edges and Solidity (the only dials Raining, Growing
 //     and Dying change; Raining's strength is the place's wetness, `rainingStrengthOf`) and each type's curve (Full to, Top at);
 //   - per LAYER, by the layer's MEAN mix on the CPU (its shares over the levels, so the weather level never moves them): the sizes
 //     (Cloud size, Billow size, Swirl size, Swirl strength), Lean with the wind and Stretch along the layer's axis, each following
 //     the SLOW strengths (`slowStrengthsInto`: the time of day's bells, and the air's read from the schedule's level averaged over
 //     the last `sizeEase` game minutes in closed form), so a size comes in slowly and every player has the same at the same moment;
 //     and Updraft (base sheets only: see `SITUATION_REFUSED`);
-//   - per LAYER, by the layer's mix at the level NOW: Flat base, Dense from, Wet thickens and Wet firms (no read's coordinate: a
+//   - per LAYER, by the layer's mix at the level NOW: Soft base, Thin below, Wet thickens and Wet firms (no read's coordinate: a
 //     change moves no cloud sideways, and a deck turning to its rain type takes that type's);
 //   - the anvil's three (spread, depth, reach downwind) are cumulonimbus's alone (only a type past towering carries an anvil), so
 //     one value a frame for the sky;
@@ -162,7 +162,7 @@ export const SHEET_PAGE_KEYS: Readonly<Record<SheetType, readonly SheetKey[]>> =
 /**
  * Step 3's parts 5 and 6: the storm anvil's keys, cumulonimbus's sheet's alone (no shared start in His recipe: no other type has an anvil),
  * each with its start, its reason and its range (feel is the owner's: these are starts). Read only with Storms on (`cloudRecipeGpu.ts`'
- * storm block); with Storms off today's anvil reads "Storms off: anvil spread" and "Storms off: anvil depth (m)".
+ * storm block); with Storms off the older anvil reads its own (`OLD_ANVIL_KEYS`).
  */
 export const STORM_ANVIL_KEYS = {
   /** Anvil fill: the share of the shape's red the anvil lets through where it stands whole (its calibrated cut, `recipeCutOf`); 0.9, the brief's (study 6.3: a thick, nearly solid sheet). */
@@ -187,9 +187,49 @@ export const STORM_ANVIL_KEYS = {
   anvilStreaks: { start: 3, range: [1, 8] },
 } as const satisfies Record<string, { start: number; range: readonly [number, number] }>;
 type StormAnvilKey = keyof typeof STORM_ANVIL_KEYS;
-function isStormAnvilKey(k: string): k is StormAnvilKey {
+export function isStormAnvilKey(k: string): k is StormAnvilKey {
   return k in STORM_ANVIL_KEYS;
 }
+
+/**
+ * The older anvil's keys, cumulonimbus's sheet's alone too, each with its start and range: `anvil` and `anvilDepth` are read only with Storms
+ * off, `anvilLean` by both anvils.
+ */
+export const OLD_ANVIL_KEYS = {
+  /**
+   * The share of the room the cut leaves (1 less the place's own cut) taken off the threshold near a column's top as its type passes
+   * towering (at 1 the top is cut at the place's own cut, a flat head as wide as the cloud under it): 0.9. A share of the room, so a clear
+   * place stays clear and more cover is more anvil.
+   */
+  anvil: { start: 0.9, range: [0, 1] },
+  /** Metres under a column's top from which the spread rises, and how near the layer's top a column must come to spread one: 1,050, 0.3 of the recipe's 3.5 km layer. */
+  anvilDepth: { start: 1_050, range: [0, 9_000] },
+  /** Metres the anvil's read leans downwind at its top, growing with the height's square so the base stays put: 2,000, where the billows seen from above are clearly drawn out along the wind. */
+  anvilLean: { start: 2_000, range: [0, 20_000] },
+} as const satisfies Record<string, { start: number; range: readonly [number, number] }>;
+type OldAnvilKey = keyof typeof OLD_ANVIL_KEYS;
+function isOldAnvilKey(k: string): k is OldAnvilKey {
+  return k in OLD_ANVIL_KEYS;
+}
+
+/**
+ * Each type's height curve's start (`from`, `to`): the share of its column it stands whole to before its top thins, and the share by which
+ * its top is gone. "His" is the plugin's own number.
+ */
+const CURVE_START: Readonly<Record<Exclude<SheetType, 'cirrus'>, readonly [number, number]>> = {
+  /** Ours: a sheet fills its layer and only its top fifth feathers out. */
+  stratus: [0.8, 1],
+  /** His, shares of his 3.5 km slab: in a 700 m layer a roll some 200 m thick (a deck that fills its layer wants `to` near 1). The alto types read them too. */
+  stratocumulus: [0.1, 0.3],
+  /** His: a dome. */
+  cumulus: [0.2, 1],
+  /** His blend at his type 0.75, between his cumulus and his cumulonimbus. */
+  towering: [0.475, 1],
+  /** His: a straight tower up to the anvil. */
+  cumulonimbus: [0.75, 1],
+  /** Ours: a deep rain deck fills its layer, its top two fifths uneven. */
+  nimbostratus: [0.6, 1],
+};
 /**
  * The dials read per layer that follow the SLOW strengths (a read's scale or shape: a change scales the noise's read about the world's
  * middle, so it must come in slowly or the far clouds sweep sideways; `slowStrengthsInto`), blended by the layer's mean mix.
@@ -233,8 +273,8 @@ export const PLACE_NO_LOOK = 'one sheet of ice stands over the whole sky, and th
  * Each is a sheet's base (blended per layer by the layer's mean shares over the levels, so it never moves with the weather).
  */
 export const SITUATION_REFUSED: Readonly<Partial<Record<SheetKey, string>>> = {
-  rise: "Updraft is a speed: the noise's rise is it times the shared seconds since the epoch (some 10^9 s), so any change in time would throw every cloud's read across the sky at once. It is the type's base alone (step 3's storm life may sum it through time, as the drift is summed)",
-  stretch: "the stretch takes in the noise along the layer's axis while the drift since the epoch is read along it unstretched, so a stretch that changed with a situation would make the clouds race along the axis (three times the wind at 1) for as long as it held. It is the type's base alone, where the clouds ride the wind (a later step may sum the drift in stretched units)",
+  rise: 'an updraft that changed with the weather would throw every cloud across the sky at once, so it is set in Base alone',
+  stretch: 'a stretch that changed with the weather would make the clouds race along their line, so it is set in Base alone',
 };
 
 /**
@@ -242,8 +282,7 @@ export const SITUATION_REFUSED: Readonly<Partial<Record<SheetKey, string>>> = {
  * than a size may change without the far clouds sweeping sideways, and the slow strengths are the weather's level averaged in closed
  * form, which After rain is not.
  */
-export const AFTER_RAIN_SLOW =
-  'After rain starts the moment the rain ends, faster than a size may change without the far clouds sweeping sideways, so it moves no size, swirl or lean';
+export const AFTER_RAIN_SLOW = 'it starts the moment the rain ends, and a size, swirl or lean that changed so fast would sweep the far clouds sideways';
 
 /** The labels he sees, with the sheet's curve named for its type. */
 export const SHEET_KEY_WORDS: Readonly<Record<SheetKey, string>> = {
@@ -253,9 +292,9 @@ export const SHEET_KEY_WORDS: Readonly<Record<SheetKey, string>> = {
   curlReach: 'Swirl strength (m)',
   erodeLow: 'Carving (low erode)',
   erodeHigh: 'Wispy edges (high erode)',
-  density: 'Thickness',
-  flatBase: 'Flat base (m)',
-  denseFrom: 'Dense from (m)',
+  density: 'Solidity',
+  flatBase: 'Soft base (m)',
+  denseFrom: 'Thin below (m)',
   from: 'Full to (share)',
   to: 'Top at (share)',
   wetThickens: 'Wet thickens',
@@ -296,55 +335,54 @@ export const SHEET_KEY_WORDS: Readonly<Record<SheetKey, string>> = {
   passFade: 'Haze as you fly through (m)',
 };
 
-/** What a sheet dial does beyond its label, where the label cannot say it (the lab adds it to the slider's note). */
+/**
+ * What one sees when each of the sheets' own dials goes up, in one to three short sentences (the start is added where the note is shown).
+ * The dials the sheets share with the cut say what the cut's own rows say (`cloudDials.ts`' `RECIPE_WORDS`), so they have none here.
+ */
 export const SHEET_KEY_NOTES: Readonly<Partial<Record<SheetKey, string>>> = {
-  shapeTile: "a situation's change comes in slowly (the weather averaged over sizeEase game minutes), since a size is read about the world's middle and moves the far clouds sideways while it changes",
-  detailTile: "a situation's change comes in slowly, as Cloud size's does",
-  curlTile: "a situation's change comes in slowly, as Cloud size's does",
-  curlReach: "a situation's change comes in slowly, as Cloud size's does",
-  lean: "metres downwind a metre up (0 upright, 1 at 45 degrees), along the layer's wind now; a situation's change comes in slowly, as a size's does",
-  stretch:
-    "rolls and streets: the noise drawn out along the layer's own fixed axis (its seed, turned by the layer's turn; 0 round as today, 1 three times as long), never along the wind's heading, which wanders and would sweep the whole field round. A type's base alone: no situation may change it (the clouds would race along the axis)",
-  anvil: 'read only with Storms off (the anvil before the storms); with Storms on each storm grows its own anvil from its own life',
-  anvilDepth: 'read only with Storms off; with Storms on the anvil hangs from the ceiling by Anvil depth',
-  anvilFill: "with Storms on: the share of the shape the anvil keeps where it stands whole (0 none, 1 solid); a point's threshold is the lower of the tower's and the anvil's",
-  stormAnvilDepth: "with Storms on: the anvil's band runs from this far under the storm's ceiling up to it (its neck)",
-  anvilFlare: 'with Storms on: 1 a straight cone from the neck to the lid, more the widening kept for the top (a narrow neck under a broad top)',
-  anvilFlareSoft: "with Storms on: the share of the band the flare's edge is eased over (more a softer underside)",
-  anvilLid: 'with Storms on: the anvil closes over this many metres under its lid (more a softer top)',
-  overshoot: "with Storms on: a mature core's dome over the ceiling, times its strength; the storm layer's top rises by it times one plus Storms differ",
-  overshootWidth: "with Storms on: the dome's width over the core",
-  anvilErodeLow: "with Storms on: the anvil's own Carving, mixed in by the anvil's presence (at the tower's own value the anvil carves as the tower)",
-  anvilErodeHigh: "with Storms on: the anvil's own Wispy edges, mixed in by the anvil's presence",
-  anvilStreaks: "with Storms on: the billows drawn out along the storm's axis inside the anvil (1 none, 3 three times as long), the wispy channels kept",
-  thickness: 'how deep the ice is, wisps and veil alike: more is whiter and hides more of the blue, less is fainter, 0 is no high cloud to see (how much of the sky it covers is the weather\'s, never this)',
-  deepest: 'the most the ice of any one wisp comes to: less keeps every wisp pale and see-through, more makes solid white tails that turn grey with a bright edge under a low sun',
-  size: "how large every shape is drawn: 1, a wisp 10 to 60 km long, as real ones are; 0.5, half as large; a situation's change comes in slowly, as a size moves the far clouds sideways while it changes",
-  oftenPlain: 'soft single wisps, the faintest. The five "how often" are weighed against each other: one of them alone over 0 is that shape everywhere, and all at 0 leaves packed wisps. Which shape a place gets also follows how full its sky is: this one in the emptiest',
-  oftenFibres: 'long straight threads, most in a sky with little high cloud; weighed against the other four',
-  oftenHooks: "threads with a hooked head (mare's tails), most where about a fifth of the sky is covered; weighed against the other four",
-  oftenKnots: 'thick soft patches, most where half the sky is covered; weighed against the other four. Turned well up, the sides of its patches begin to show',
-  oftenRipples: 'rows of small ripples (a mackerel sky); weighed against the other four. A layer of cirrocumulus is ripples whatever this says',
-  fullSky: 'what the high cloud becomes where the sky fills: 0, wisps packed close, streaks all through; 1, one smooth veil. A layer of cirrostratus is a veil whatever this says',
-  fullFrom: 'the cover from which a place begins to turn to the full sky\'s look (0 clear, 1 overcast)',
-  fullTo: "the cover by which a place has wholly the full sky's look (0 clear, 1 overcast); at or under the one above, it turns at once",
-  veilDepth: 'how deep the ice of the smooth veil is: less, a thin milky sky; more, a white one that hides the blue',
-  iceSharp: 'the share of the sunlight the ice sends almost straight on: the bright ring of cloud close to the sun. It, the next and the one after are shares of one light, about 1 together; past that the ice sends out more than it is given',
-  iceBroad: 'the share sent forward in a wide cone: the bright side of the sky toward the sun',
-  iceEven: 'the share sent evenly every way: what lights the high cloud with the sun behind you, how much it shades the land and the lower clouds, and how much of them it hides seen from above',
-  bounce: 'light that has bounced more than once inside the ice, which fills in thick wisps: 0 none, 1.2 what a count of the bounces gives, more is whiter',
-  skyLight: 'how much of the blue sky\'s own light the ice takes: 0 none (its shaded side goes dark), 1 as the sky gives it, more is bluer and brighter',
-  passFade: 'how deep the haze is that a ship flies through at the high cloud, this many metres under it and over it: less, it is behind you in a moment; more, a longer climb with thin ice all round. From further off it only softens the edge where a storm\'s top meets the high cloud',
+  from: 'How high up the cloud stays full before its top narrows. Higher gives straight, full sides; lower gives a dome.',
+  to: 'How high up the top of the cloud ends. Higher is a taller cloud.',
+  lean: 'How far the cloud leans downwind as it rises. 0 stands upright; 1 leans at 45 degrees.',
+  stretch: 'Draws the clouds out into long rolls. 0 is round; 1 is three times as long as wide.',
+  anvil: 'How far a storm\'s flat top spreads while Storms is off. 0 is no flat top; 1 is one as wide as the cloud under it.',
+  anvilDepth: 'How deep a storm\'s flat top is while Storms is off. Higher also spreads the tops of towers that stop a little short of the ceiling.',
+  anvilLean: "How far a storm's flat top is blown downwind. Higher draws it out into long smears; 0 leaves it upright.",
+  anvilFill: "How solid a storm's anvil is. Higher is a thick sheet with few gaps; 0 is no anvil.",
+  stormAnvilDepth: "How far below a storm's top the anvil begins. Higher is a deeper anvil.",
+  anvilFlare: 'Where the anvil widens. 1 is an even cone; higher keeps a narrow neck and spreads only near the top.',
+  anvilFlareSoft: "How soft the anvil's underside is. Higher is a blurrier edge.",
+  anvilLid: "How soft the anvil's flat top is. Higher fades out gently; 0 is cut off flat.",
+  overshoot: "How high the dome of a strong storm stands over its anvil. 0 is no dome.",
+  overshootWidth: 'How wide the dome over the anvil is.',
+  anvilErodeLow: 'How deeply hollows are cut into the anvil. Higher is lumpier; 0 is a smooth sheet.',
+  anvilErodeHigh: "How ragged the anvil's edges are. Higher is wispier.",
+  anvilStreaks: "How far the anvil's lumps are drawn out along the wind. 1 is round; higher is longer streaks.",
+  thickness: 'How deep the ice is. Higher is whiter and hides more of the blue; 0 is no high cloud to see.',
+  deepest: 'The thickest any one wisp gets. Higher makes solid white tails that go grey under a low sun; lower keeps every wisp see-through.',
+  size: 'How large the wisps are drawn. At 1 a wisp is 10 to 60 km long, as real ones are.',
+  oftenPlain: 'How often soft single wisps turn up, mostly in a nearly clear sky. Higher makes the other four shapes rarer.',
+  oftenFibres: 'How often long straight threads turn up, mostly where there is little high cloud. Higher makes the other four shapes rarer.',
+  oftenHooks: 'How often threads with a hooked head turn up, mostly where a fifth of the sky is covered. Higher makes the other four shapes rarer.',
+  oftenKnots: 'How often thick soft patches turn up, mostly where half the sky is covered. Higher makes the other four shapes rarer.',
+  oftenRipples: 'How often rows of small ripples turn up. Higher makes the other four shapes rarer. Cirrocumulus is always ripples.',
+  fullSky: 'What high cloud turns into where the sky fills up. 0 is packed wisps, streaks all through; 1 is one smooth veil.',
+  fullFrom: 'How covered the sky is when high cloud begins to fill up into that look. Higher keeps single wisps for longer.',
+  fullTo: 'How covered the sky is when high cloud has filled up into that look whole. Higher makes the change slower.',
+  veilDepth: 'How thick the smooth veil is. Higher is a whiter sky that hides the blue; lower is thin and milky.',
+  iceSharp: 'How bright the ring of high cloud close to the sun is.',
+  iceBroad: 'How bright high cloud is on the whole side of the sky toward the sun.',
+  iceEven: 'How bright high cloud is with the sun behind you. Higher also shades the land and the lower clouds more.',
+  bounce: 'How white thick wisps are inside. 0 leaves them darker.',
+  skyLight: "How much of the blue sky's light high cloud takes. Higher is bluer and brighter; 0 lets its shaded side go dark.",
+  passFade: 'How deep the thin haze is as you fly up through high cloud. Higher is a longer climb inside it.',
 };
 
 /**
- * The cut's own key behind each sheet dial (the curve's is the type's own pair); null where a dial's start is its own (Lean, Stretch, the
- * storm anvil's, the high clouds'), and for the cut's dials on the high clouds' page, which holds none.
+ * The cut's own key behind each sheet dial; null where a dial's start is the sheets' own (the curve, Lean, Stretch, both anvils', the high
+ * clouds'), and for the cut's dials on the high clouds' page, which holds none.
  */
 function recipeKeyOf(type: SheetType, k: SheetKey): RecipeDial | null {
-  if (type === 'cirrus' || k === 'lean' || k === 'stretch' || isStormAnvilKey(k) || isLookKey(k)) return null;
-  if (k === 'from') return `${type}From` as RecipeDial;
-  if (k === 'to') return `${type}To` as RecipeDial;
+  if (type === 'cirrus' || k === 'from' || k === 'to' || k === 'lean' || k === 'stretch' || isStormAnvilKey(k) || isOldAnvilKey(k) || isLookKey(k)) return null;
   return k as RecipeDial;
 }
 
@@ -353,6 +391,7 @@ export function sheetRangeOf(k: SheetKey): readonly [number, number] {
   if (k === 'lean') return LEAN_RANGE;
   if (k === 'stretch') return [0, 1];
   if (isStormAnvilKey(k)) return STORM_ANVIL_KEYS[k].range;
+  if (isOldAnvilKey(k)) return OLD_ANVIL_KEYS[k].range;
   if (isLookKey(k)) return SHEET_LOOK_RANGE[k];
   if (k === 'from' || k === 'to') return [0, 1];
   return RECIPE_RANGE[k as RecipeDial];
@@ -366,12 +405,22 @@ export const LEAN_RANGE: readonly [number, number] = [0, 1.5];
 /** Each (type, dial)'s cut key, worked once (no string is made on the frame's path); null where its start is its own. */
 const SHARED_KEY: (RecipeDial | null)[] = [];
 for (let t = 0; t < SHEET_TYPES.length; t++) for (let k = 0; k < SHEET_KEYS.length; k++) SHARED_KEY.push(recipeKeyOf(SHEET_TYPES[t], SHEET_KEYS[k]));
-/** Each key's own start where it has no shared one (the storm anvil's, the high clouds'), else nought (Lean, Stretch). */
-const OWN_START = new Float64Array(SHEET_KEYS.length);
-for (let k = 0; k < SHEET_KEYS.length; k++) {
-  const key = SHEET_KEYS[k];
-  if (isStormAnvilKey(key)) OWN_START[k] = STORM_ANVIL_KEYS[key].start;
-  else if (isLookKey(key)) OWN_START[k] = SHEET_LOOK[key];
+/**
+ * Each (type, dial)'s own start where it has no shared one: the type's curve, both anvils', the high clouds'; else nought (Lean, Stretch; the
+ * curve and the anvils on the high clouds' row, which nothing reads).
+ */
+const OWN_START = new Float64Array(SHEET_TYPES.length * SHEET_KEYS.length);
+for (let t = 0; t < SHEET_TYPES.length; t++) {
+  const type = SHEET_TYPES[t];
+  for (let k = 0; k < SHEET_KEYS.length; k++) {
+    const key = SHEET_KEYS[k];
+    const i = t * SHEET_KEYS.length + k;
+    if (isLookKey(key)) OWN_START[i] = SHEET_LOOK[key];
+    else if (isStormAnvilKey(key)) OWN_START[i] = STORM_ANVIL_KEYS[key].start;
+    else if (type !== 'cirrus' && isOldAnvilKey(key)) OWN_START[i] = OLD_ANVIL_KEYS[key].start;
+    else if (type !== 'cirrus' && key === 'from') OWN_START[i] = CURVE_START[type][0];
+    else if (type !== 'cirrus' && key === 'to') OWN_START[i] = CURVE_START[type][1];
+  }
 }
 /**
  * Each dial's range (the frame's clamps read these), filled at the first step: `cloudRecipe.ts` and this module import each other,
@@ -391,12 +440,13 @@ function rangesReady(): void {
 }
 
 /**
- * A sheet dial's start for a type: the cut's shared one (`RECIPE_TUNE`; the curve the type's own pair), or its own (the storm anvil's, the
- * high clouds' `SHEET_LOOK`), or nought (Lean with the wind, Stretch along the layer's axis).
+ * A sheet dial's start for a type: the cut's shared one as it stands now (`RECIPE_TUNE`), or its own (`OWN_START`: the type's curve, the
+ * anvils', the high clouds' `SHEET_LOOK`, nought for Lean and Stretch).
  */
 export function sharedOf(t: number, k: number): number {
-  const rk = SHARED_KEY[t * SHEET_KEYS.length + k];
-  return rk === null ? OWN_START[k] : RECIPE_TUNE[rk];
+  const i = t * SHEET_KEYS.length + k;
+  const rk = SHARED_KEY[i];
+  return rk === null ? OWN_START[i] : RECIPE_TUNE[rk];
 }
 
 // ------------------------------------------------------------------------------------------------ the sheets' store
@@ -443,7 +493,7 @@ export function situationTakes(s: number, k: SheetKey): string | null {
   const why = SITUATION_REFUSED[k];
   if (why) return why;
   if (isLookKey(k)) return s >= SIT_RAINING ? PLACE_NO_LOOK : s === SIT_AFTER_RAIN && k === 'size' ? AFTER_RAIN_SLOW : null;
-  if (s >= SIT_RAINING && !PLACE_KEYS.includes(k)) return `${SITUATION_WORDS[SITUATIONS[s]]} varies from place to place, so it changes only Carving, Wispy edges and Thickness (a dial read once a sample; anything else would warp the noise or need more reads)`;
+  if (s >= SIT_RAINING && !PLACE_KEYS.includes(k)) return `${SITUATION_WORDS[SITUATIONS[s]]} varies from place to place, so it changes only Carving, Wispy edges and Solidity`;
   if (s === SIT_AFTER_RAIN && SHEET_SLOW_KEYS.includes(k)) return AFTER_RAIN_SLOW;
   return null;
 }
@@ -458,15 +508,48 @@ export function setSheetBase(t: number, k: number, v: number): string[] {
   const h = held(k, v);
   SHEETS.own[at2(t, k)] = h;
   SHEETS.ownSet[at2(t, k)] = 1;
+  FROM_OLD_LINE[at2(t, k)] = 0;
   SHEETS.version[0]++;
   return h !== v ? [`${SHEET_TYPES[t]} ${SHEET_KEYS[k]} held to ${h}`] : [];
 }
 
-/** A type's base dial back to the shared start. */
+/** A type's base dial back to its start. */
 export function clearSheetBase(t: number, k: number): void {
   SHEETS.ownSet[at2(t, k)] = 0;
   SHEETS.own[at2(t, k)] = 0;
+  FROM_OLD_LINE[at2(t, k)] = 0;
   SHEETS.version[0]++;
+}
+
+/**
+ * The cut's dials that are a type's own page's now, each type's curve and the older anvil's three, which a pin or a pasted line may still
+ * name (`tune.recipe.stratusFrom`, `tune.recipe.anvil`): the page each stands on and its dial there.
+ */
+const OLD_RECIPE: ReadonlyMap<string, readonly [number, SheetKey]> = new Map<string, readonly [number, SheetKey]>([
+  ...SHEET_TYPES.flatMap((type, t): [string, readonly [number, SheetKey]][] => (type === 'cirrus' ? [] : [[`${type}From`, [t, 'from']], [`${type}To`, [t, 'to']]])),
+  ...(Object.keys(OLD_ANVIL_KEYS) as OldAnvilKey[]).map((k): [string, readonly [number, SheetKey]] => [k, [SHEET_STORM, k]]),
+]);
+/** Whether a page's own number came from such an old line (1), so a later old line may move it and the page's own setting never is. */
+const FROM_OLD_LINE = new Uint8Array(SHEET_TYPE_COUNT * SHEET_KEY_COUNT);
+
+/**
+ * An old dial of the cut's (`OLD_RECIPE`) into its type's own page: answers what it did, in words, or null where `name` is not one of them.
+ * The number the page was given by its own name stands, whichever line came first, as it stood over the shared number the old dial was.
+ */
+export function oldRecipeInto(name: string, v: unknown): string | null {
+  const at = OLD_RECIPE.get(name);
+  if (!at) return null;
+  const [t, key] = at;
+  const k = SK[key];
+  const to = `tune.sheets.${SHEET_TYPES[t]}.base.${key}`;
+  if (typeof v !== 'number' || !Number.isFinite(v)) return `${name} wants a number`;
+  if (SHEETS.ownSet[at2(t, k)] === 1 && FROM_OLD_LINE[at2(t, k)] === 0) return `${name} is ${to} now, which has a number of its own: nothing moved`;
+  if (held(k, v) === sharedOf(t, k)) clearSheetBase(t, k);
+  else {
+    setSheetBase(t, k, v);
+    FROM_OLD_LINE[at2(t, k)] = 1;
+  }
+  return `${name} is read into ${to}: ${baseOf(t, k)}`;
 }
 
 /** Set a situation's change of a dial for a type (`refused` words where the situation may not hold the dial). */
@@ -491,6 +574,7 @@ export function clearSheet(t: number): void {
   for (let k = 0; k < SHEET_KEY_COUNT; k++) {
     SHEETS.ownSet[at2(t, k)] = 0;
     SHEETS.own[at2(t, k)] = 0;
+    FROM_OLD_LINE[at2(t, k)] = 0;
     for (let s = 0; s < SITUATION_COUNT; s++) {
       SHEETS.changeSet[at3(t, s, k)] = 0;
       SHEETS.change[at3(t, s, k)] = 0;
@@ -827,7 +911,7 @@ export const SHEET_SLOW = new Float64Array(SHEET_TYPE_COUNT * SHEET_KEY_COUNT);
  *   0 to 3: the shape's, the billows' and the swirl's tiles and the swirl's reach now (the slow values, by the mean mix);
  *   4 to 6: the three tiles at the layer's base sheets (its mean shares over the levels): the reference the drift and the rise are
  *           read over, so a size changing in time never moves the read under the drift (see `recipeFrameInto`);
- *   7: the updraft (base sheets alone); 8 to 11: flat base, dense from, wet thickens, wet firms (by the mix now);
+ *   7: the updraft (base sheets alone); 8 to 11: the soft base, thin below, wet thickens, wet firms (by the mix now);
  *   12: the lean (slow, by the mean mix); 13: the stretch's share f = 1 - 1 / (1 + 2 stretch) (0 round; a base's alone, so f is 18's);
  *   14, 15: the stretch's axis (cos, sin: the layer's own fixed axis, its seed and turn, never the wandering wind's heading);
  *   16, 17: the lean's direction (the layer's wind now, or its drift's heading where calm);
@@ -914,8 +998,8 @@ export function valuesStep(): void {
     for (let k = from; k < to; k++) {
       const i2 = t * SHEET_KEY_COUNT + k;
       const rk = SHARED_KEY[i2];
-      // (A key with no shared number starts at its own: the storm anvil's, the high clouds'; nought for Lean and Stretch.)
-      SHEET_BASE[i2] = OWN_START[k];
+      // (A key with no shared number starts at its own: the type's curve, the anvils', the high clouds'; nought for Lean and Stretch.)
+      SHEET_BASE[i2] = OWN_START[i2];
       if (ownSet[i2] === 1) SHEET_BASE[i2] = own[i2];
       else if (rk !== null) SHEET_BASE[i2] = RECIPE_TUNE[rk];
       // The changes summed only where a situation holds the dial (so an empty sheet is its base to the bit).
@@ -1080,98 +1164,57 @@ export function stepSheets(feed: SheetFeed): void {
 // ------------------------------------------------------------------------------------------------ the notes
 
 /**
- * What real clouds do in each situation and the sliders to try (from his tab "Cloud sliders by situation, 2 December", one or two
- * lines a type and situation, in plain words); a situation the tab gives no row for says why (Raining, Growing and Dying have none for the
- * high clouds: the page says they may change nothing there).
+ * What real clouds of a type do on its Base and in an hour or a weather, and the sliders of that page to try, by their names on it. An hour
+ * or a weather that leaves a type's shape alone has no line: its page says only what its sliders show and what it may not hold.
  */
 export const SITUATION_NOTES: Readonly<Record<SheetType, Partial<Record<Situation | 'base', string>>>> = {
   cumulus: {
-    base: 'Midday, fair: flat grey bases at one height, bright domed tops with cauliflower turrets, about as tall as wide. Today\'s look.',
-    morning: 'First clouds as the ground warms, capped low: small, flat, wider than tall, crisp. Try Top at lower, Cloud size smaller (Column height and Base height are the types\' own, not in a sheet yet).',
-    afternoon: 'Peak heating: the tallest, most turreted, hard bright tops. Try Carving more (Column height and Base height higher are the types\' own; Updraft is base-only).',
-    evening: 'Thermals die; tops sink and flatten, edges fray and soften. Try Top at lower, Wispy edges more, Carving less, Thickness less.',
-    humid: 'Moist air holds more water: taller, harder tops, darker undersides. Try Thickness more.',
-    dry: 'Dry air eats the clouds as they form: small ragged clouds. Try Wispy edges more, Thickness less.',
-    windy: "Torn ragged pieces leaning downwind, rows along the wind. Try Lean with the wind, Wispy edges more, Cloud size smaller (rows: Stretch along the layer's axis, set in the Base; no situation may change it).",
-    afterRain: 'Behind a cold front: very crisp bright heaps with sharp outlines. Try Wispy edges less, Carving more.',
-    raining: 'Not in the tab for cumulus (a raining heap is a storm cloud\'s row).',
-    growing: 'A fresh thermal pushing up: a hard, bright, sharply outlined top. Try Wispy edges less (preview only: in play only a storm has an age, and a storm is cumulonimbus).',
-    dying: 'The thermal gone, dry air eats the edges: soft, fibrous, see-through, holes. Try Wispy edges more, Thickness less (preview only: in play only a storm has an age).',
+    base: 'Fair at midday: flat grey bases at one height, bright domed tops like cauliflower, about as tall as wide.',
+    morning: 'The first clouds as the ground warms: small, flat, wider than tall and crisp. Try Top at lower and Cloud size smaller.',
+    afternoon: 'The warmest hours: the tallest clouds, with the most lumps and hard bright tops. Try Carving more.',
+    evening: 'The warm air dies down: tops sink and flatten, edges fray and soften. Try Top at lower, Wispy edges more, Carving less and Solidity less.',
+    humid: 'Damp air holds more water: taller, harder tops and darker undersides. Try Solidity more.',
+    dry: 'Dry air eats the clouds as they form: small and ragged. Try Wispy edges more and Solidity less.',
+    windy: "Torn, ragged pieces leaning downwind, in rows along the wind. Try Lean with the wind more, Wispy edges more and Cloud size smaller. The rows are Stretch along the layer's axis, on Base.",
+    afterRain: 'Behind a cold front: very crisp, bright heaps with sharp outlines. Try Wispy edges less and Carving more.',
+    growing: 'Fresh warm air pushing up: a hard, bright, sharply outlined top. Try Wispy edges less.',
+    dying: 'The warm air is gone and dry air eats the edges: soft, see-through and full of holes. Try Wispy edges more and Solidity less.',
   },
   towering: {
-    base: 'A building tower: two to three times taller than wide, stacked turrets, hard bright sides, a dark flat base. Today\'s look.',
-    morning: 'Not in the tab: the time of day decides whether towers appear (Cover), not their shape.',
-    afternoon: 'Not in the tab: the time of day decides whether towers appear (Cover), not their shape.',
-    evening: 'Not in the tab: the time of day decides whether towers appear (Cover), not their shape.',
-    humid: 'Not in the tab for towering cumulus.',
-    dry: 'Not in the tab for towering cumulus.',
-    windy: 'Wind stronger aloft tilts the tower: crisp upwind side, ragged downwind side, a sheared top. Try Lean with the wind, Wispy edges more.',
-    afterRain: 'Not in the tab for towering cumulus.',
-    raining: 'Not in the tab for towering cumulus.',
-    growing: 'Turrets still rising fast: narrow, hard-edged, bulging, bright sunlit sides. Try Wispy edges less, Carving more (preview only: in play only a storm has an age, and a storm is cumulonimbus).',
-    dying: 'The tower collapses into flattened lumps, its top softening and fibrous. Try Wispy edges more, Thickness less (preview only: in play only a storm has an age).',
+    base: 'A tower going up: two to three times taller than wide, lump on lump, with hard bright sides and a dark flat base.',
+    windy: 'A stronger wind up high tilts the tower: crisp on the upwind side, ragged downwind. Try Lean with the wind more and Wispy edges more.',
+    growing: 'Its lumps still rising fast: narrow and bulging, with hard edges and bright sunlit sides. Try Wispy edges less and Carving more.',
+    dying: 'The tower sinks into flattened lumps, its top soft and stringy. Try Wispy edges more and Solidity less.',
   },
   cumulonimbus: {
-    base: 'Mature, with anvil: a huge tower, dark flat base, the anvil flat and smooth on top with fibrous edges. Today\'s look.',
-    morning: 'Not in the tab: a storm\'s life drives its look more than the clock.',
-    afternoon: 'Not in the tab: a storm\'s life drives its look more than the clock.',
-    evening: 'Not in the tab: a storm\'s life drives its look more than the clock.',
-    humid: 'Not in the tab for cumulonimbus.',
-    dry: 'Not in the tab for cumulonimbus.',
-    windy: 'A long anvil streaming one way, a leaning tower, a crisp upwind face. Try Anvil reach downwind more, Lean with the wind.',
-    afterRain: 'Not in the tab for cumulonimbus.',
-    raining: 'Rain from the core: a dark heavy core, a lowered ragged base. Try Thickness more (Wet thickens already darkens a raining core).',
-    growing: "Still rising, its top still water: a rounded hard cauliflower top, no anvil yet. Try Wispy edges less, Carving more (in play each storm's own: strongest at birth, gone as its top meets the ceiling, times its core; in the lab tick Live to see it on a storm).",
-    dying: "The updraft fails: a soft, ragged, shrinking body. Try Wispy edges more, Thickness less (in play each storm's own: rising as it rains out, times its core, which fades over the same time, so at most about a fifth of the change shows; in the lab tick Live to see it on a storm).",
+    base: 'A grown storm: a huge tower on a dark flat base, its anvil flat and smooth on top with stringy edges.',
+    windy: 'A long anvil streaming one way, a leaning tower, a crisp upwind face. Try Anvil lean downwind more and Lean with the wind more.',
+    raining: 'Rain from the core: dark and heavy, its base lower and ragged. Try Solidity more. Wet thickens, on Base, already darkens a raining core.',
+    growing: "Still rising: a rounded, hard top like cauliflower and no anvil yet. Try Wispy edges less and Carving more. In play it is each storm's own, strongest at its birth. In the lab, tick Live to see it on a storm.",
+    dying: "The storm fails: a soft, ragged, shrinking body. Try Wispy edges more and Solidity less. In play it is each storm's own, and at most about a fifth of the change shows. In the lab, tick Live to see it on a storm.",
   },
   stratocumulus: {
-    base: 'A lumpy deck: grey lumps with darker centres and brighter edges, flattish tops. Today\'s look.',
-    morning: 'Tops cool through the night, so the deck thickens and closes by dawn. Try Thickness more, Carving less (Base height lower is the type\'s own).',
-    afternoon: 'The sun stirs the deck: it thins and breaks into cells. Try Carving more, Thickness less.',
-    evening: 'Fair cumulus spread out under the lid into a deck: flattened, soft-topped lumps merging. Try Top at lower, Wispy edges more.',
-    humid: 'Not in the tab for stratocumulus.',
-    dry: 'Not in the tab for stratocumulus.',
-    windy: "Steady wind lines the cells up into long parallel rolls. Try Stretch along the layer's axis in the Base (no situation may change it: the rolls would race along the axis); here, Wispy edges or Carving.",
-    afterRain: 'Not in the tab for stratocumulus.',
-    raining: 'Drizzle from a thick deck: darker, thicker, a smoother base. Try Thickness more.',
-    growing: 'Not in the tab for stratocumulus.',
-    dying: 'Not in the tab for stratocumulus.',
+    base: 'A lumpy layer: grey lumps with darker middles, brighter edges and flattish tops.',
+    morning: 'The tops cool through the night, so the layer thickens and closes by dawn. Try Solidity more and Carving less.',
+    afternoon: 'The sun stirs the layer: it thins and breaks into lumps. Try Carving more and Solidity less.',
+    evening: 'Fair-weather heaps spread out into a layer: flattened, soft-topped lumps running together. Try Top at lower and Wispy edges more.',
+    windy: "A steady wind lines the lumps up into long rolls. The rolls are Stretch along the layer's axis, on Base. Here, try Wispy edges or Carving.",
+    raining: 'Drizzle from a thick layer: darker and thicker, its base smoother. Try Solidity more.',
   },
   stratus: {
-    base: 'A low grey sheet, often lifted fog: one even sheet, the sun a pale disc through thin parts. Today\'s look.',
-    morning: 'Fog lifts off the warming ground into a soft, featureless, very low sheet. Try Flat base more, Carving less (Base height lower is the type\'s own).',
-    afternoon: 'Warming thins the sheet until it breaks into lumps. Try Thickness less, Carving more.',
-    evening: 'Not in the tab for stratus.',
-    humid: 'Not in the tab for stratus.',
-    dry: 'Not in the tab for stratus.',
-    windy: "Wind tears the sheet into ragged grey shreds. Try Wispy edges more (shreds drawn out: Stretch along the layer's axis, in the Base).",
-    afterRain: 'Not in the tab for stratus.',
-    raining: 'A thick sheet drizzles: thicker, darker, very even. Try Thickness more.',
-    growing: 'Not in the tab for stratus.',
-    dying: 'Not in the tab for stratus.',
+    base: 'A low, even grey sheet, often lifted fog, with the sun a pale disc through its thin parts.',
+    morning: 'Fog lifts off the warming ground into a soft, plain, very low sheet. Try Soft base more and Carving less.',
+    afternoon: 'Warmth thins the sheet until it breaks into lumps. Try Solidity less and Carving more.',
+    windy: "The wind tears the sheet into ragged grey shreds. Try Wispy edges more. To draw the shreds out, use Stretch along the layer's axis, on Base.",
+    raining: 'A thick sheet drizzles: thicker, darker and very even. Try Solidity more.',
   },
   nimbostratus: {
-    base: 'Steady rain: a thick dark grey layer over everything, its base blurred by falling rain. Today\'s look.',
-    morning: 'Not in the tab: rain and the front drive it, not the clock.',
-    afternoon: 'Not in the tab: rain and the front drive it, not the clock.',
-    evening: 'Not in the tab: rain and the front drive it, not the clock.',
-    humid: 'Not in the tab for nimbostratus.',
-    dry: 'Not in the tab for nimbostratus.',
-    windy: 'Not in the tab for nimbostratus.',
-    afterRain: 'The front moves on: a thinner deck, its base lifting and sharpening. Try Thickness less, Flat base less (Base height higher is the type\'s own).',
-    raining: 'Raining hard: lower, darker, more ragged base, more scud. Try Thickness more, Wispy edges more.',
-    growing: 'Not in the tab for nimbostratus.',
-    dying: 'Not in the tab for nimbostratus.',
+    base: 'Steady rain: a thick dark grey layer over everything, its base blurred by the falling rain.',
+    afterRain: 'The rain moves on: a thinner layer, its base lifting and sharpening. Try Solidity less and Soft base less.',
+    raining: 'Raining hard: a lower, darker, more ragged base. Try Solidity more and Wispy edges more.',
   },
   cirrus: {
-    base: 'High ice cloud, drawn as one flat sheet of ice from seven pictures: wisps, straight fibres, hooks, knots and ripples while the sky is part clear, then packed wisps or a smooth veil as it fills. How much of the sky it covers is the weather\'s. Cirrocumulus and cirrostratus read this page too, and moving it moves no lower cloud. In the lab, under Presets, one button shows each shape by itself.',
-    morning: 'No change for high cloud.',
-    afternoon: 'No change for high cloud.',
-    evening: 'No change for high cloud.',
-    humid: 'No change for high cloud.',
-    dry: 'No change for high cloud.',
-    windy: 'No change for high cloud.',
-    afterRain: 'No change for high cloud.',
+    base: 'High ice cloud, one flat sheet of wisps, straight fibres, hooks, knots and ripples, which fills to packed wisps or a smooth veil. How much of the sky it covers is the weather\'s. Cirrocumulus and cirrostratus read this page too, and moving it moves no lower cloud. In the lab, under Presets, one button shows each shape by itself.',
   },
 };
 

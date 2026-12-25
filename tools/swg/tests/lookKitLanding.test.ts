@@ -88,6 +88,7 @@ const r: Any = {
   _nodes: { updateForRender() {} },
   _bindings: { updateForRender() {} },
   _pipelines: {
+    get: () => ({}),
     getForRender: (ro: Any, promises: Promise<unknown>[]) => {
       if (cached.has(ro.material)) return;
       cached.add(ro.material);

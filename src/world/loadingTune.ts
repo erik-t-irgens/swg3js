@@ -58,6 +58,12 @@ export const LOADING_TUNE = {
    */
   bakeWaitMs: 3000,
   /**
+   * How long a screen waits after its sweep for a big storm's programs, ms, on a world whose weather may bring one: they are begun with the clouds' others, long
+   * before, so it is what is left of them; and the longest the notice of a quality change or of the Effects switch waits for them. A technical bound: past it the
+   * screen lifts, they come in play, and our own storm stands in the big one's place till then.
+   */
+  stormWaitMs: 15000,
+  /**
    * A screen whose words and bar have not moved for this long, ms, says so: its line reads "<what>, waiting N s" and the
    * console says what it waits for, at this interval for as long as it waits (the owner's Mac's screen of 23 November stood
    * at 62% saying nothing). A technical bound: past every still step's ordinary length here (13 s), short of giving up.
@@ -97,6 +103,7 @@ const RANGES: Partial<Record<keyof LoadingTune, [number, number]>> = {
   gridSettleMs: [0, 60000],
   driverWaitMs: [0, 10000],
   bakeWaitMs: [0, 30000],
+  stormWaitMs: [0, 60000],
   stallSayMs: [1000, 600000],
   stepGiveUpMs: [1000, 3600000],
 };
@@ -131,24 +138,13 @@ export function tuneLoading(patch: Partial<Record<keyof LoadingTune, unknown>> |
 }
 
 /**
- * Whether the sweep that compiles the scene waits a frame after a batch. In play (the Effects switch's sweep, which
- * goes on drawing the old picture meanwhile) every batch does, as it always has. Behind a screen only a batch that
- * built a program, which the bar then shows, or once `sliceMs` of work has gone by since the last wait.
+ * Whether the sweep that compiles the scene waits a frame after a batch. In play every batch does, the old picture drawn
+ * meanwhile: WebGL alone, as WebGPU's sweep in play goes on the warm-up's clock (`World.sweepInPlay`). Behind a screen only
+ * a batch that built a program, which the bar then shows, or once `sliceMs` of work has gone by since the last wait.
  */
 export function sweepYield(built: number, elapsedMs: number, behindScreen: boolean, sliceMs: number): boolean {
   if (!behindScreen) return true;
   return built > 0 || elapsedMs >= sliceMs;
-}
-
-/**
- * The GPU port's performance step (`sweepPace`, on WebGPU alone): a batch of the sweep builds nothing on the main thread
- * there, it only lists its objects for the warm-up, which builds them on its own clock (`patchWarm.ts`), so in play the
- * sweep waits a frame once `paceMs` of listing has gone by since its last wait, never after every batch. With `paceMs`
- * nought (WebGL, and the switch off) and behind a screen it is `sweepYield` itself.
- */
-export function sweepYieldPaced(built: number, elapsedMs: number, behindScreen: boolean, sliceMs: number, paceMs: number): boolean {
-  if (paceMs > 0 && !behindScreen) return elapsedMs >= paceMs;
-  return sweepYield(built, elapsedMs, behindScreen, sliceMs);
 }
 
 /** What a race start must do before its countdown: nothing, or a course curtain, with the first reason that holds. */

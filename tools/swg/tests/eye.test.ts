@@ -189,9 +189,8 @@ ok(near(OFF_MEAN * OFF_LEVEL_REF, 0.39, 1e-12) && near(offStops(OFF_LEVEL_REF), 
   i.air = true;
   eyeFrameRun();
   ok(EYE_OUT.mode === 2 && EYE_FRAME.adapting === 1 && EYE_OUT.write === false && EYE_OUT.renderer === 1, 'our sky with a chain: the card adapts, the main thread writes nothing, three\'s exposure is the compensation alone');
-  // The wave's fixer: a chain drawing on without its eye pass (an Effects switch being prepared: the setting already off, the
-  // old chain still drawing; or the computes not landed) is no adapting card: the main thread answers into the buffer the
-  // chain's output reads, and three's exposure stays the compensation (the review's frozen exposure).
+  // A chain that draws without its eye pass (its computes not landed, say) is no adapting card: the main thread answers into the
+  // buffer the chain's output reads, or the exposure would stand frozen, and three's stays the compensation.
   i.eye = false;
   i.level = OFF_LEVEL_REF / 2;
   eyeFrameRun();
@@ -351,7 +350,7 @@ ok(near(OFF_MEAN * OFF_LEVEL_REF, 0.39, 1e-12) && near(offStops(OFF_LEVEL_REF), 
   const main = text('src/main.ts');
   ok((main.match(/if \(!GPU\.webgpu\) this\.renderer\.toneMappingExposure = S\.exposure;/g) ?? []).length === 2, "WebGL's exposure is its own row's, at boot and when the row moves, as before");
   ok(/GPU\.rt!\.eye\.frame\(\);\r?\n      \}\r?\n      perf\.end\(SEC\.prepare\);\r?\n      const screenHides = LOADING_TUNE\.screenDraws && this\.loadingScreen\.opaque;\r?\n      if \(!screenHides/.test(main), "the eye's frame runs on WebGPU just before the frame's draw");
-  ok(/e\.eye = this\.postfx !== null && this\.postfx\.passWanted\('exposure'\) && GPU\.rt!\.eye\.ready\(\);/.test(main), "the main thread knows whether the chain draws its eye pass this frame (the review's frozen exposure during an Effects switch)");
+  ok(/e\.eye = this\.postfx !== null && this\.postfx\.passWanted\('exposure'\) && GPU\.rt!\.eye\.ready\(\);/.test(main), "the main thread knows whether the chain draws its eye pass this frame");
   ok(/info\.triangles = 0;\r?\n    perf\.begin\(SEC\.prepare\);\r?\n(    \/\/.*\r?\n)+    if \(GPU\.webgpu && this\.postfx\) GPU\.rt!\.eye\.begin\(\);\r?\n(    \/\/.*\r?\n)+    this\.world\.beginWaterFrame\(/.test(main) && (main.match(/GPU\.rt!\.eye\.begin\(\)/g) ?? []).length === 1, "the pre-exposure is rolled once a drawn frame with a chain, before the scene is stored, a WebGPU guard with no WebGL line");
   ok(/if \('exposure' in changed && !\('exposureStops' in changed\)\) changed\.exposureStops = s\.exposureStops;/.test(text('src/core/settings.ts')), "an old brightness saved for WebGL takes WebGPU's stops beside it, so the migration runs once");
   ok(/exposureStops: 0,\r?\n  eyeAdapt: 1,/.test(text('src/core/settings.ts')), 'WebGPU\'s rows start at the eye\'s own exposure, adapting');

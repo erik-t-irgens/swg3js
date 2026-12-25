@@ -15,9 +15,14 @@
 //     `receiveShadow` is in a WebGPU pipeline's key: every room mesh was prepared as one that takes no shadow and drawn as one that
 //     does, so each boarding of a freshly spawned ship with rooms built two to eight pipelines by its draws. Now they have them
 //     before anything is prepared (`shadeRooms`). Run here on the game's own garage and rooms, for the three ways rooms are made.
-//  4. A machine takes the sun's shade, said on the loaded model before any copy of it is prepared (`Garage.model`): a hull and all
-//     that hangs on it, its paint, its clear panes, a refit's new part, another player's picture, a pod put together from two. The
-//     cockpit's frame takes none, and a mount and its saddle are as they were. Run here on the garage's own spawns.
+//  4. Whatever is ridden takes the sun's shade, said on the loaded model before any copy of it is prepared (`Garage.model`): a hull
+//     and all that hangs on it, its cockpit's own frame, its paint, its clear panes, a refit's new part, another player's picture, a
+//     pod put together from two, a mount and its saddle. Run here on the garage's own spawns.
+//  5. A cockpit's frame is hung without its outermost shell, the faces just under the hull's own skin that face its way, and with
+//     everything else it has (`cockpitShell.ts`): the garage's own spawn, over boxes.
+//  6. A hull with no glass, its window a part of its painted skin: that part gives way to a clear pane, in the picture and in the
+//     shadow maps alike, while somebody flies, and comes back as it was; metal never does. The pane takes the ship's paint with
+//     the skin, whenever it is put on or taken off.
 // None of it shows that a draw then finds its pipeline made: that is the browser's (`__debug.gpu().warmUp.pipelinesMade`).
 // The weather names some neighbours without an extension, so this suite registers the off-proof's loader over today's tree.
 import assert from 'node:assert/strict';
@@ -48,15 +53,16 @@ const { plainFile } = await import('./listedPictures.ts');
   const g = src('vehicles/garage.ts');
   const spawnAt = g.indexOf('private async finishSpawn(');
   const body = spawnAt >= 0 ? g.slice(spawnAt, g.indexOf('\n  }\n', g.indexOf('const v = new Vehicle(spec, model, physics, scene', spawnAt))) : '';
-  const made = body.indexOf('panes = makePanes(model, def.id);');
+  const made = body.indexOf('panes = makePanes(model, def.id, windows);');
   const prepared = body.indexOf('if (panes.length && opts.prepare) await opts.prepare(panes.map((p) => p.standIn));');
   const painted = body.indexOf('if (paint && fit?.painted) await paint.apply(fit.paint, opts.paintWait ?? 3000);');
   const alive = body.indexOf('if (opts.alive && !opts.alive()) throw new SpawnCancelled(def.id);');
   const vehicle = body.indexOf('const v = new Vehicle(spec, model, physics, scene');
   const adopted = body.indexOf('adoptPanes(v, panes);');
   ok(spawnAt >= 0 && made > 0 && prepared > made && vehicle > prepared && adopted > vehicle, 'the spawn makes the clear panes from the hull and hands their stand-ins to its own preparation before the vehicle exists, and gives them to the vehicle after');
-  ok(painted > 0 && painted < made && prepared < alive, "the panes are copied from the glass as it stands after the paint (as they were), and the world's leaving is asked after their preparation");
-  ok(!g.includes('collectPanes(') && /function makePanes\(model: THREE\.Object3D, id: string\): Pane\[\] \{[\s\S]*?model\.traverse\(/.test(g), 'the panes are found under the hull itself, the one place left that makes them');
+  const noted = body.indexOf('for (const p of panes) if (p.painted) paint?.track(p.standIn);');
+  ok(noted > made && prepared > noted && painted > prepared && painted < alive, "a window painted on the skin is noted by the ship's paint while it wears its stock, before it is prepared and before the paint goes on, and the world's leaving is asked after them all");
+  ok(!g.includes('collectPanes(') && /function makePanes\(model: THREE\.Object3D, id: string, windows: ReadonlySet<THREE\.BufferGeometry> \| null\): Pane\[\] \{[\s\S]*?model\.traverse\(/.test(g), 'the panes are found under the hull itself, the one place left that makes them');
   const catchAt = body.indexOf('} catch (err) {', prepared);
   ok(catchAt > prepared && /\} catch \(err\) \{\s*\/\/[^\n]*\n\s*if \(panes\.length\) \{\s*const clears = panes\.map\(\(p\) => p\.clear\);\s*opts\.forget\?\.\(clears\);\s*for \(const m of clears\) m\.dispose\(\);/.test(body.slice(catchAt - 2)), 'a spawn given up after the panes were made forgets and disposes their clear copies');
   ok(/function adoptPanes\(v: Vehicle, panes: readonly Pane\[\]\): void \{[\s\S]*?v\.ownedMaterials\.push\(p\.clear\);[\s\S]*?v\.panes\.push\(\{ mesh: p\.mesh, index: p\.index, solid: p\.solid, clear: p\.clear \}\);[\s\S]*?v\.group\.add\(p\.standIn\);/.test(g), "the vehicle owns each clear copy (disposed with it), swaps it in by its pane, and carries its stand-in as before");
@@ -165,10 +171,6 @@ const { plainFile } = await import('./listedPictures.ts');
     back();
     return r;
   };
-  // The engines' glow is painted on a canvas, which node has none of: one that takes every call.
-  const page = globalThis as Any;
-  const hadDocument = page.document;
-  page.document = { createElement: () => ({ width: 0, height: 0, getContext: () => ({ createRadialGradient: () => ({ addColorStop() {} }), fillRect() {} }) }) };
   const box = (name: string, size: [number, number, number], at: [number, number, number], material: Any): Any => {
     const m = new THREE.Mesh(new THREE.BoxGeometry(...size), material);
     m.name = name;
@@ -297,7 +299,8 @@ const { plainFile } = await import('./listedPictures.ts');
     };
     files.wing = () => new THREE.Group().add(box('wing', [5, 0.1, 2], [3, 1, -2], std()));
     for (const e of ['engine_a', 'engine_b']) files[e] = () => new THREE.Group().add(box(e, [0.8, 0.8, 2], [0, 0, 0], std()));
-    files.frame = () => new THREE.Group().add(box('dashboard', [0.7, 0.1, 0.3], [0, 1.4, 1.6], std()), box('cushion', [0.6, 0.1, 0.6], [0, 0.8, 0.9], std()), point('camera', [0, 1.6, 0.9]));
+    // (The dashboard stands under the glass canopy, out of the plating; the hood is a box 3 cm inside the plating's own.)
+    files.frame = () => new THREE.Group().add(box('dashboard', [0.7, 0.1, 0.3], [0, 1.65, 1.6], std()), box('cushion', [0.6, 0.1, 0.6], [0, 0.8, 0.9], std()), box('hood', [1.94, 0.94, 2], [0, 1, -2], std()), point('camera', [0, 1.6, 0.9]));
     garage.components.push(...['a', 'b'].map((k) => ({ name: `eng_${k}`, type: 'engine', compat: 'eng', label: k, template: '' })));
     garage.components.forEach((c: Any, i: number) => garage.componentByName.set(c.name, i));
     const flyer: Any = {
@@ -328,8 +331,63 @@ const { plainFile } = await import('./listedPictures.ts');
     const v = await quiet(() => garage.spawn(flyer, physics, new THREE.Scene(), 0, 0, 0, 0, 'ship', undefined, { fit: painted, prepare }));
     const own = read(v.group);
     ok(['plate', 'belly', 'nose', 'canopy', 'wing', 'engine_a'].every((n) => own.shaded.includes(n)), `a ship's hull, its glass, its wing and its engine all take the sun's shade (${own.shaded.join(', ')})`);
-    ok(!!v.cockpitFrame && own.lit.join() === 'dashboard,cushion', `its cockpit's own frame takes none, and nothing else of the ship is without (${own.lit.join(', ')})`);
+    const inside: Any[] = [];
+    v.cockpitFrame?.traverse((o: Any) => o.isMesh && inside.push(o));
+    ok(own.lit.length === 0 && inside.map((o) => o.name).join() === 'dashboard,cushion,hood' && inside.every((o) => o.castShadow && o.receiveShadow), `and so does its cockpit's own frame, which casts too, so nothing of the ship is without (${own.lit.join(', ') || 'none'} left lit)`);
     ok(v.paint.custom && v.group.getObjectByName('plate').material !== (await garage.model(flyer)).scene.getObjectByName('plate').material && own.unmade.length === 0, `painted, it wears copies of its own, and every one was prepared taking the shade it is drawn with (${own.unmade.join(', ') || 'none otherwise'})`);
+    // ---- 5. the frame without its outermost shell ------------------------------------------------------------------------
+    // The hood lies 3 cm in from the plating on four of its sides, open toward the nose and the tail. Of its twelve triangles the
+    // six of its belly and its flanks go; its two ends stay, since no skin lies over them, and so does its top, however near the
+    // skin, since the pilot looks down on it. What stays is drawn over the very points the loaded frame has.
+    {
+      const whole = (await garage.model({ file: 'frame' })).scene;
+      const tris = (o: Any): number => o.geometry.getIndex().count / 3;
+      const [dash, cushion, hood] = inside;
+      const loaded = whole.getObjectByName('hood');
+      ok(tris(loaded) === 12 && tris(hood) === 6 && hood.geometry.getAttribute('position') === loaded.geometry.getAttribute('position'), `the faces of the frame that lie just under the hull's skin and face its way are left out, by a second index over the same points (${tris(loaded)} triangles, ${tris(hood)} hung)`);
+      const n = hood.geometry.getAttribute('normal');
+      const kept = [...Array(18).keys()].map((i) => hood.geometry.getIndex().getX(i));
+      ok(kept.every((i) => Math.abs(n.getZ(i)) === 1 || n.getY(i) === 1) && kept.some((i) => n.getY(i) === 1), 'and what is left of it is the two ends no skin lies over and the top the pilot looks down on');
+      ok(dash.geometry === whole.getObjectByName('dashboard').geometry && cushion.geometry === whole.getObjectByName('cushion').geometry, "everything else of the frame is as it was loaded, whether the pilot sees it or not: under the glass is under no skin");
+      // One face at a time, put to the rule itself: a wall of skin a metre to the pilot's side, facing away from them (`WALL`),
+      // or a part of it, and a face of the frame that looks the same way.
+      const { outermostShell, paintedWindows } = (await load('vehicles/cockpitShell.ts')) as Any;
+      const EYE = [0, 1, 1];
+      /** Two triangles at `x` that face away from the pilot, over the heights `y` and the lengths `z`. */
+      const wall = (x: number, [y0, y1]: number[], [z0, z1]: number[]): number[] => [x, y0, z0, x, y1, z0, x, y1, z1, x, y0, z0, x, y1, z1, x, y0, z1];
+      const WALL = wall(1, [0, 2], [0, 2]);
+      const says = (f: number[], skin = WALL): number => outermostShell(f, skin, EYE)[0];
+      const flat = (x: number): number[] => [x, 0.2, 0.2, x, 1.8, 0.2, x, 1, 1.8];
+      /** A long panel whose one end stands at `tip`, the rest of it `deep` within the skin. */
+      const panel = (tip: number, deep = 0.3): number[] => [1 - deep, 0.2, 0.2, 1 - deep, 1.8, 0.2, tip, 1, 1.8];
+      const backwards = (f: number[]): number[] => [3, 4, 5, 0, 1, 2, 6, 7, 8].map((k) => f[k]);
+      ok(says(flat(0.97)) === 1 && says(flat(0.97), wall(1, [0, 1.2], [0, 2])) === 1 && says(flat(0.93)) === 0, 'a face 3 cm under the skin is of the shell, one that reaches past the edge of it too; a shelf 7 cm under it is seen through a window, and stays');
+      ok(says(panel(1.03)) === 1 && says(panel(1.03, 0.5)) === 1 && says(panel(0.9)) === 0, 'a side panel under the hull for most of its length goes where one end of it comes out through the skin, however deep the rest lies; drawn wholly in, it stays');
+      const strip = wall(1, [0.25, 0.55], [0, 2]);
+      ok(says(flat(1.01), strip) === 1 && says(flat(0.99), strip) === 0, 'so does one that comes out of a strip of skin while its corners hang over the windows beside it');
+      const patch = wall(1, [0.7, 1.3], [1.5, 2]);
+      ok(says(panel(1.03), patch) === 0, 'a shelf that hangs free but for the one corner that touches a piece of skin stays');
+      ok(says(backwards(panel(1.03))) === 0 && says(backwards(flat(0.97))) === 0, 'and whatever is turned to the pilot stays, under the skin or out through it');
+      ok(says(flat(1.12)) === 1 && says(flat(1.2)) === 0, "what stands 12 cm out of the hull has come through it, as the shelf behind a V-wing's seat does; 20 cm out it is no part of that skin");
+      // The skin over a face must face its way: turned 60 degrees from it, or looking back at it, it is another part of the ship.
+      const small = (x: number): number[] => [x, 0.99, 0.9, x, 1.01, 0.9, x, 1, 1.1];
+      const aslope = wall(1, [0.9, 1.1], [0, 2]).map((v, i, all) => (i % 3 ? v : 1 + (all[i + 1] - 1) * Math.tan(Math.PI / 3)));
+      ok(says(small(0.97)) === 1 && says(small(1.03)) === 1 && says(small(0.97), aslope) === 0 && says(small(1.03), aslope) === 0, 'skin that leans 60 degrees from a face is no shell over it, whether the face lies under it or out of it');
+      const inward = wall(1, [2, 0], [0, 2]);
+      ok(says(flat(0.97), inward) === 0 && says(flat(1.03), inward) === 0, 'nor is skin that looks back at the pilot');
+
+      // Which part of a hull with no glass is its window, put to that rule itself: a cockpit open above, its floor under the eye.
+      const level = (y: number, r: number, up: boolean): number[] => {
+        const f = [-r, y, 1 - r, -r, y, 1 + r, r, y, 1 + r, -r, y, 1 - r, r, y, 1 + r, r, y, 1 - r];
+        return up ? f : [...backwards(f.slice(0, 9)), ...backwards(f.slice(9))];
+      };
+      const floor = level(0.3, 1, true);
+      const roof = level(1.5, 0.5, true);
+      const belly = level(0.1, 0.5, false);
+      const windowsOf = (...parts: number[][]): string => paintedWindows(parts, floor, EYE).join();
+      ok(windowsOf(roof, belly) === 'true,false', "a part of the hull whose every face the pilot's eye meets through the frame's openings is a window; the plate behind the cockpit's floor is metal");
+      ok(windowsOf([...roof, ...belly]) === 'false' && windowsOf(level(1.5, 0.5, false)) === 'false' && windowsOf(roof, level(1.2, 0.8, true)) === 'false,true', 'one part that holds both is left as it is, and so are one that looks at the pilot and one behind another');
+    }
     v.setGlassClear(true);
     const boarded = read(v.group);
     ok(v.panes.length === 1 && v.group.getObjectByName('canopy').material === v.panes[0].clear && boarded.unmade.length === 0, `boarded, its canopy turns clear, prepared as it is drawn (${boarded.unmade.join(', ') || 'none otherwise'})`);
@@ -337,6 +395,60 @@ const { plainFile } = await import('./listedPictures.ts');
     await quiet(() => garage.refit(v, garage.resolve(flyer, { components: { engine: 'eng_b' }, paint: { index_color_1: 5 } }), prepare));
     const refitted = read(v.group);
     ok(refitted.shaded.includes('engine_b') && !refitted.shaded.includes('engine_a') && refitted.unmade.length === 0, `refitted, its new engine takes the shade, prepared so before it was hung (${refitted.unmade.join(', ') || 'none otherwise'})`);
+
+    // ---- 6. a window painted on the hull ----------------------------------------------------------------------------------
+    // The same ship with no glass: its canopy is a part of the skin with a shader of its own, which the pilot's paint colours
+    // too, open below as such a part is.
+    {
+      files.shut = () => {
+        const hull = files.flyer();
+        const bubble = box('canopy', [0.8, 0.6, 1.5], [0, 1.7, 0.9], Object.assign(std(), { name: 'bubble' }));
+        const ix = [...bubble.geometry.getIndex().array];
+        bubble.geometry.setIndex([...ix.slice(0, 18), ...ix.slice(24)]);
+        hull.getObjectByName('canopy').removeFromParent();
+        return hull.add(bubble);
+      };
+      const shut: Any = { ...flyer, id: 'shut', file: 'shut', fit: { ...flyer.fit, paint: { ...flyer.fit.paint, shaders: ['plating', 'bubble'] } } };
+      const fitted = (n: number): Any => garage.resolve(shut, { components: {}, paint: { index_color_1: n } });
+      const w = await quiet(() => garage.spawn(shut, physics, new THREE.Scene(), 0, 0, 0, 0, 'ship', undefined, { fit: fitted(3), prepare }));
+      const skin = w.group.getObjectByName('canopy');
+      const drawn = (): string => JSON.stringify([skin.visible, skin.castShadow, skin.material.uuid, w.paintedWindows.map((q: Any) => q.pane.visible)]);
+      const empty = drawn();
+      ok(w.paintedWindows.length === 1 && w.paintedWindows[0].skin === skin && w.panes.length === 0 && skin.visible && skin.castShadow && !w.paintedWindows[0].pane.visible, 'a hull with no glass has the one part of its skin that closes the cockpit for its window, and stands with it solid and casting while nobody flies');
+      const pane = w.paintedWindows[0].pane;
+      /** Whether the skin and its pane both wear copies the ship's paint draws its picture on, the pane's still clear. */
+      const alike = (ship: Any): boolean => {
+        const drawnOn = ship.paint.customizer?.materialsFor('bubble') ?? [];
+        const q = ship.paintedWindows[0];
+        return ship.paint.custom && q.pane.material !== q.skin.material && q.pane.material.transparent && !q.pane.material.depthWrite && drawnOn.includes(q.skin.material) && drawnOn.includes(q.pane.material);
+      };
+      ok(alike(w) && pane.parent === skin.parent && pane.position.equals(skin.position), "its pane stands where the skin is and wears a clear copy the ship's paint colours, as the skin does");
+      w.setGlassClear(true);
+      ok(!skin.visible && pane.visible && !pane.castShadow && pane.receiveShadow && read(w.group).unmade.length === 0, `flown, the pane is drawn in the skin's place and nothing there casts, all prepared as it is drawn (${read(w.group).unmade.join(', ') || 'none otherwise'})`);
+      ok(['plate', 'belly', 'nose'].every((n) => w.group.getObjectByName(n).visible && w.group.getObjectByName(n).castShadow), 'its metal stays, and casts');
+      // What one sees past the cockpit's edge: the metal from inside, dark, for whoever looks in and never for the pilot.
+      const inside = w.linings as Any[];
+      const metal = ['plate', 'belly', 'nose'].map((n) => w.group.getObjectByName(n));
+      const lined = (): boolean[] => inside.map((q: Any) => q.visible);
+      ok(inside.length > 0 && inside.every((q: Any) => metal.some((m) => q.geometry === m.geometry && q.parent === m.parent && q.position.equals(m.position)) && q.geometry !== skin.geometry && q.material.side === THREE.BackSide && !q.castShadow && q.userData.noCollider && q.userData.shared), `the metal round it has its inside drawn, dark, casting nothing and nothing to walk into (${inside.length} parts)`);
+      ok(lined().every(Boolean), 'flown and seen from outside, it shows');
+      w.setFromSeat(true);
+      ok(!lined().some(Boolean) && pane.visible, "from the pilot's own seat it does not: they look out over the hull as before");
+      w.setFromSeat(false);
+      ok(lined().every(Boolean) && read(w.group).unmade.length === 0, 'and shows again from outside, prepared as it is drawn');
+      w.setGlassClear(false);
+      ok(drawn() === empty && !lined().some(Boolean), 'left, it stands as it did');
+      ok(v.linings.length === 0, 'a hull with glass of its own has no such inside made');
+      // Called up in its stock colours and painted from the seat, and put back to stock from there.
+      const plain = await quiet(() => garage.spawn(shut, physics, new THREE.Scene(), 0, 0, 0, 0, 'ship', undefined, { fit: fitted(0), prepare }));
+      const stock = plain.paintedWindows[0].pane.material;
+      ok(!plain.paint.custom && plain.ownedMaterials.includes(stock) && stock.transparent, "in its stock colours its pane is a clear copy of the skin's own, the ship's to dispose");
+      plain.setGlassClear(true);
+      await quiet(() => garage.refit(plain, fitted(5), prepare));
+      ok(alike(plain) && read(plain.group).unmade.length === 0, `painted from the seat, the pane takes the paint with the skin, prepared as it is drawn (${read(plain.group).unmade.join(', ') || 'none otherwise'})`);
+      await quiet(() => garage.refit(plain, fitted(0), prepare));
+      ok(!plain.paint.custom && plain.paintedWindows[0].pane.material === stock && read(plain.group).unmade.length === 0, `put back to stock, it wears its own again (${read(plain.group).unmade.join(', ') || 'none otherwise'})`);
+    }
 
     const theirs = await quiet(() => garage.visualParts(flyer, { fit: painted, prepare }));
     const seen = read(theirs.holder);
@@ -353,18 +465,21 @@ const { plainFile } = await import('./listedPictures.ts');
     const both = read(pod.holder);
     ok(both.shaded.length === 2 && both.lit.length === 0 && both.unmade.length === 0, `a pod with another's engines takes it on both halves (${both.shaded.join(', ')})`);
 
-    // A mount: its body and its saddle as they were, taking none here (the saddle is hung after, and the world shades and prepares it: `prepareActor`).
+    // A mount: its body and its saddle, yours and another player's (your own saddle is hung after, and the world prepares it: `prepareActor`).
     files.beast = () => new THREE.Group().add(box('beast', [1, 1.5, 3], [0, 0.75, 0], std()));
     files.saddle = () => new THREE.Group().add(box('saddle', [0.5, 0.2, 0.6], [0, 0, 0], std()));
-    const mount = await quiet(() => garage.spawn({ id: 'beast', label: 'a mount', kind: 'ground', inferred: true, source: 'creature', file: 'beast', bounds: { min: [-0.5, 0, -1.5], max: [0.5, 1.5, 1.5] }, saddle: { file: 'saddle', joint: null, player: null } }, physics, new THREE.Scene(), 0, 0, 0, 0, 'ground', undefined, { prepare }));
+    const beast: Any = { id: 'beast', label: 'a mount', kind: 'ground', inferred: true, source: 'creature', file: 'beast', bounds: { min: [-0.5, 0, -1.5], max: [0.5, 1.5, 1.5] }, saddle: { file: 'saddle', joint: null, player: null } };
+    const mount = await quiet(() => garage.spawn(beast, physics, new THREE.Scene(), 0, 0, 0, 0, 'ground', undefined, { prepare }));
     const ridden = read(mount.group);
-    ok(!!mount.saddle && ridden.shaded.length === 0 && ridden.lit.join() === 'beast,saddle' && !ridden.unmade.includes('beast'), `a mount and its saddle are made as they were, taking none (${ridden.lit.join(', ')})`);
+    ok(!!mount.saddle && ridden.lit.length === 0 && ridden.shaded.join() === 'beast,saddle' && !ridden.unmade.includes('beast'), `a mount's body takes it as its saddle does, prepared so (${ridden.lit.join(', ') || 'none'} left lit)`);
+    const peers = await quiet(() => garage.visualParts(beast, { prepare }));
+    const theirMount = read(peers.holder);
+    ok(theirMount.lit.length === 0 && theirMount.shaded.join() === 'beast,saddle' && theirMount.unmade.length === 0, `and another player's, body and saddle both prepared so (${theirMount.lit.join(', ') || 'none'} left lit)`);
 
     const { placeholderBike } = (await load('vehicles/speeder.ts')) as Any;
-    const bike = read(placeholderBike().model);
+    const bike = read(placeholderBike());
     ok(bike.lit.length === 0 && bike.shaded.length === 8, 'and the stand-in bike takes it as a machine does');
   }
-  page.document = hadDocument;
 }
 
 console.log(`\nwarmInPlay: ${checks} checks passed`);

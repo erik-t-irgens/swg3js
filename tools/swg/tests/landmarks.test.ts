@@ -474,7 +474,7 @@ async function frame(h: Harness, lm: LandmarkIndex<never>, x: number, z: number,
   const dropped = world.match(/this\.dropLandmarks\(\);\n(\s*\/\/[^\n]*\n)?\s*this\.rowAttach\.clear\(\);\n\s*this\.layoutStream\?\.dispose\(\);/g)?.length ?? 0;
   ok(disposes === 3 && dropped === 3, `the landmarks are let go before each of the streamer's ${disposes} disposals (${dropped})`);
   ok(/if \(!ls \|\| this\.sceneOnly \|\| this\.planet\?\.space \|\| this\.planet\?\.id === 'gallery' \|\| this\.planet\?\.instances\)/.test(world), 'built on a ground world only (not space, the gallery or the copies)');
-  ok(/this\.landmarks = new LandmarkIndex<PlacedObject>\(ls\);\n\s*\}\n\s*return this\.landmarks\.build\(\);/.test(world), "the world's collection (an arrival's, a curtain's) takes the size rule as it stands (`build()`, never `build(false)`)");
+  ok(/this\.landmarks = new LandmarkIndex<PlacedObject>\(ls\);\n\s*\}\n\s*return Promise\.all\(\[this\.landmarks\.build\(\), this\.readTowers\(\)\]\)\.then\(\(\) => \{\}\);/.test(world), "the world's collection (an arrival's, a curtain's) takes the size rule as it stands (`build()`, never `build(false)`), and the land's long shadows read the same landmarks beside it");
   const iBuilt = main.indexOf('const landmarksBuilt = this.world.standLandmarks();');
   const iDress = main.indexOf('await Promise.race([this.dressingBuilt,');
   const iWait = main.indexOf("this.loadingScreen.setWhat('the landmarks');");

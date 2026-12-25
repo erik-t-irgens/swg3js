@@ -17,7 +17,7 @@ import { RECIPE_CUT_N, RECIPE_TUNE, recipeCutRowInto, shapeTexelInto } from './c
 import { CLOUD_SCALE } from './cloudScale.ts';
 import { CB_TYPE, STORM_LAYERS, STORM_LAYER_FLOATS, STORM_TUNE, TOWERING_TYPE } from './cloudStorm.ts';
 // Step 3's part 3: the storm slice's twin, read at the gate's place as the card's tap reads it.
-import { READ_IN, READ_LIFE, READ_OUT, READ_TWO, stormReadKept } from './cloudStormSlice.ts';
+import { READ_IN, READ_LIFE, READ_OUT, READ_TWO, STORM_WHOLE, stormReadKept } from './cloudStormSlice.ts';
 // Step 2's part B: each layer's sheets (the gate reads the shape as the card does) and each place's own Carving.
 import { LAYER_FLOATS, SHEETS, SHEET_KEY_COUNT, SHEET_LAYER, SHEET_OF_TYPE, SHEET_STRENGTH, SHEET_TUNE, SHEET_VALUE, SIT_DYING, SIT_GROWING, SIT_RAINING, SITUATION_COUNT, SK } from './cloudSheets.ts';
 
@@ -441,9 +441,13 @@ function placeOf(out: RainPlace): void {
  * The rain at the camera, as the card's sampler reads its near ring there: each raining layer's four texels about the camera
  * (whole texels, their middles), weighed by the camera's place between them, summed over the stack. `st.fu`/`st.fv` are the
  * read's scratch. The frame's `plan` and `frame` must be this frame's (`planRings`, the regions relative to the camera).
+ *
+ * A storm that wears a made shape rains by the same rule as our own (its tower steps aside in the picture alone), and down the wind from it ("Rain falls downwind"):
+ * every storm is read whole here and on the ring (`STORM_WHOLE`).
  */
 export function rainAtCamera(stack: Float32Array, types: Float32Array, plan: Float64Array, frame: CloudMapFrame, T: CloudMapTune, count: number, st: RainState, out: RainPlace): void {
   st.plan = plan;
+  STORM_WHOLE[0] = 1;
   SUM[0] = 0;
   SUM[1] = 0;
   SUM[2] = 0;
@@ -474,6 +478,7 @@ export function rainAtCamera(stack: Float32Array, types: Float32Array, plan: Flo
     cutGate(stack, T, l, st);
     layerAdd();
   }
+  STORM_WHOLE[0] = 0;
   placeOf(out);
 }
 
@@ -483,6 +488,7 @@ export function rainAtCamera(stack: Float32Array, types: Float32Array, plan: Flo
  */
 function rainOnRing(stack: Float32Array, types: Float32Array, plan: Float64Array, frame: CloudMapFrame, T: CloudMapTune, count: number, k: number, st: RainState, out: RainPlace): void {
   st.plan = plan;
+  STORM_WHOLE[0] = 1;
   SUM[0] = 0;
   SUM[1] = 0;
   SUM[2] = 0;
@@ -504,6 +510,7 @@ function rainOnRing(stack: Float32Array, types: Float32Array, plan: Float64Array
     cutGate(stack, T, l, st);
     layerAdd();
   }
+  STORM_WHOLE[0] = 0;
   placeOf(out);
 }
 

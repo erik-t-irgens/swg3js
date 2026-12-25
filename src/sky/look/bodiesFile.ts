@@ -43,7 +43,7 @@
 // nothing that touches the page at load.
 
 import { fetchPublic } from '../../world/packFiles.ts';
-import { AIR_DIAL_RANGE, AIR_FILE_FIELD_NAMES, airDialsOf, setAirFileFields, setClearDay, tuneAirDials, type AirFileFields } from '../air/airParams.ts';
+import { AIR_DIAL_RANGE, AIR_FILE_FIELD_NAMES, AIR_SAVED, airDialsOf, setAirFileFields, setClearDay, tuneAirDials, type AirFileFields } from '../air/airParams.ts';
 import { SMOKE_DIAL_NAMES } from './airProfile.js';
 import { HELD_DISTANCE_KM } from '../bodies/heldBodies.ts';
 
@@ -659,6 +659,7 @@ export function applyFileAir(file: BodiesFile | null = SKY_BODIES.file, lends: R
     const back: Record<string, number> = {};
     for (const [k, v] of Object.entries(was.to)) if (now[k] === v) back[k] = (was.before as Record<string, number>)[k];
     if (Object.keys(back).length) tuneAirDials({ [world]: back });
+    delete AIR_SAVED[world];
     setAirFileFields(world, null);
     setClearDay(world, null);
   }
@@ -674,6 +675,8 @@ export function applyFileAir(file: BodiesFile | null = SKY_BODIES.file, lends: R
     const after = airDialsOf(world) as unknown as Record<string, number>;
     for (const k of Object.keys(g.dials)) to[k] = after[k];
     FILE_AIR.set[world] = { before: before as FileAirDials, to: to as FileAirDials };
+    // (where those sliders start while this file stands: `airStartOf`)
+    AIR_SAVED[world] = to as FileAirDials;
     setAirFileFields(world, g.fields);
     // The saved visibility is the world's own clear day: what its clean air's blue is read off the painting under, wherever the
     // live slider goes after (`airParams.ts`' `clearDayOf`).

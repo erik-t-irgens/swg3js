@@ -1,8 +1,8 @@
 // The cloud map on the card (pass 3, wave 1, maker M): both rings of `cloudMap.ts`'s function on compute, rewritten each
 // frame, one slice a layer of an RGBA8 array picture (the near ring 512² over ±32 km, the far 256² over ±128 km, two samples
 // a texel), and the face the march, the shadow map and the bakes read it through (`CloudMapFace`, `cloudLayers.ts`). Since
-// the shape proof's preparation a third slice a layer in pictures of their own (`near3`, `far3`: the graded cover and the
-// per-cloud density scale), written beside the first and read by the density. (W2b part B's second slice, the rain rate, the
+// the shape proof's preparation a third slice a layer (the graded cover and the per-cloud density scale), written beside the first and
+// read by the density: on pages of the same two pictures after every layer's first (`CUT_PAGE0`). (W2b part B's second slice, the rain rate, the
 // core, the tower and the level, was written into pictures of its own too, which no graph read: the rain at the camera reads
 // the twin's; the shape rebuild's step 2 stopped writing it.)
 //
@@ -17,6 +17,7 @@ import { StorageArrayTexture, StorageBufferAttribute } from 'three/webgpu';
 import { timerMs } from '../../core/gpu/gpuTimer.ts';
 import * as TSL from 'three/tsl';
 import {
+  BAND_HERO,
   BAND_REACH,
   CLOUD_BAND_FLOATS,
   CLOUD_LAYER_MAX,
@@ -57,7 +58,11 @@ import {
   type JumpGather,
   jumpGatherBefore,
   jumpBoundOf,
+  JUMP_HERO,
+  JUMP_HERO_IN,
   jumpCurveOpen,
+  jumpHeroKept,
+  jumpHeroOf,
   jumpStormOf,
   jumpTexelOf,
   type JumpChannels,
@@ -71,6 +76,10 @@ import { RECIPE_TUNE } from './cloudRecipe.ts';
 import { CLOUD_MAP_TUNE } from './cloudMap.ts';
 import { STORM_LAYERS, STORM_LAYER_FLOATS } from './cloudStorm.ts';
 import { RECIPE_U } from './cloudRecipeGpu.ts';
+// A hero storm stands where the map may hold no cloud: the empty-air jump's bound takes its circle and its heights.
+import { HERO_REACH } from './cloudHero.ts';
+import { HERO_U } from './cloudHeroGpu.ts';
+import { CLOUD_LOOK } from './cloudShape.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -177,6 +186,11 @@ const HALF_N = CLOUD_MAP_RINGS.near.size / 2;
 const HALF_F = CLOUD_MAP_RINGS.far.size / 2;
 const TEXEL_N = CLOUD_MAP_RINGS.near.span / CLOUD_MAP_RINGS.near.size;
 const TEXEL_F = CLOUD_MAP_RINGS.far.span / CLOUD_MAP_RINGS.far.size;
+/**
+ * The page of either ring's picture the layers' third slices (the cut's) begin on: after every layer's first. In pictures of their own, of the
+ * same size and kind, they would cost every program that reads the cloud two bindings more.
+ */
+export const CUT_PAGE0 = CLOUD_LAYER_MAX;
 /** Pass 3, W2b part D: the tables' arrays of 65 vec4 (two tables a vec4): three for the five tables. */
 const TABLE_HALVES = Math.ceil(LUT_COUNT / 2);
 
@@ -216,17 +230,16 @@ function groundEdgeN(u: Any, v: Any, last: Any): Any {
  * the face. Made once a session (`cloudMapGpu()`), dispatched each frame while the clouds are on.
  */
 export class CloudMapGpu {
+  /**
+   * The rings' two pictures, two pages a layer each: every layer's first slice, then from `CUT_PAGE0` on every layer's third, the cut's (the
+   * local cover, the place's rank among the heaps, its wetness, the towers' soft spot), read by the cut (`face.cutPair`, `cutCover`). Both
+   * pages of a texel are written by the one compute through the one binding of the picture, as the storm slice's pages are. 1.25 MiB a
+   * layer a page, 15 MiB at six layers. (The third slice's name keeps the twin's slices' numbering: the second, the rain rate, the core, the
+   * tower factor and the level, is worked by the twin alone, which the rain at the camera reads; the card wrote it into pictures of its own
+   * that no graph read until the shape rebuild's step 2.)
+   */
   readonly near: StorageArrayTexture;
   readonly far: StorageArrayTexture;
-  /**
-   * Each ring's third slice a layer, the cut's (the local cover, the place's rank among the heaps, its wetness, the towers' soft spot),
-   * in pictures of their own (a writable storage binding may not alias another of one picture), read by the cut (`face.cutPair`,
-   * `cutCover`). 1.25 MiB a layer more, 7.5 MiB at six. (Its name keeps the twin's slices' numbering: the second slice, the rain rate,
-   * the core, the tower factor and the level, is worked by the twin alone, which the rain at the camera reads; the card wrote it into
-   * pictures of its own that no graph read until the shape rebuild's step 2.)
-   */
-  readonly near3: StorageArrayTexture;
-  readonly far3: StorageArrayTexture;
   /**
    * Step 3's part 3: the storm slice (`cloudStormSlice.ts`), a 16-bit float array picture on the far ring's texels, two pages a layer
    * and part 4's life page of each after them (8 B a texel, 9 MiB at six layers), written by its own compute from the storm table
@@ -245,7 +258,7 @@ export class CloudMapGpu {
    * computes write their texels, each slot reset just before its rows are written again, so it holds what they hold now), the bound
    * the march reads (each layer's cells: the lowest and highest height its shape can stand at for reads in the cell, worked each frame
    * from the slots by `jumpBoundOf`), the frame's numbers the bound reads (`jumpV`: each layer's storm rise and cumulonimbus mark, then
-   * the dials), and the computes: the rings' and the slice's with the gathering (the same graphs with it written in), the slots' reset
+   * the dials, then a hero storm's circle and heights), and the computes: the rings' and the slice's with the gathering (the same graphs with it written in), the slots' reset
    * (a part's, or the whole), the bound. The map dispatches these always: they are its computes.
    */
   readonly jumpAcc: StorageBufferAttribute;
@@ -298,10 +311,8 @@ export class CloudMapGpu {
 
   constructor() {
     const L = CLOUD_LAYER_MAX;
-    this.near = this.array(CLOUD_MAP_RINGS.near.size, 'clouds.near');
-    this.far = this.array(CLOUD_MAP_RINGS.far.size, 'clouds.far');
-    this.near3 = this.array(CLOUD_MAP_RINGS.near.size, 'clouds.near3');
-    this.far3 = this.array(CLOUD_MAP_RINGS.far.size, 'clouds.far3');
+    this.near = this.array(CLOUD_MAP_RINGS.near.size, 'clouds.near', L * 2);
+    this.far = this.array(CLOUD_MAP_RINGS.far.size, 'clouds.far', L * 2);
     // Step 3's part 3: the storm slice (half floats, two pages a layer, part 4's life pages after them) and the table's buffer (vec4s: two a slot).
     this.storm = this.array(CLOUD_MAP_RINGS.far.size, 'clouds.storm', STORM_SLICE_PAGES, THREE.HalfFloatType);
     for (let i = 0; i < STORM_SLICE_VEC4; i++) this.stormV.push(new THREE.Vector4());
@@ -316,7 +327,8 @@ export class CloudMapGpu {
     this.jumpAcc.name = 'clouds.jump gather';
     this.jumpBound = new StorageBufferAttribute(new Float32Array(CLOUD_LAYER_MAX * JUMP_LAYER_CELLS * 4), 4);
     this.jumpBound.name = 'clouds.jump bound';
-    for (let i = 0; i < CLOUD_LAYER_MAX + 1; i++) this.jumpV.push(new THREE.Vector4());
+    // (After the dials' vector, a hero storm's two.)
+    for (let i = 0; i < CLOUD_LAYER_MAX + 3; i++) this.jumpV.push(new THREE.Vector4());
     for (let i = 0; i < L * CLOUD_LAYER_VEC4; i++) this.stackV.push(new THREE.Vector4());
     for (let i = 0; i < CLOUD_TYPE_COUNT * CLOUD_TYPE_VEC4; i++) this.typesV.push(new THREE.Vector4());
     for (let i = 0; i < L * 2 * RING_VEC4; i++) this.planV.push(new THREE.Vector4());
@@ -357,8 +369,6 @@ export class CloudMapGpu {
     const texelN = this.texelGraph(stack, types, plan, tune, regions, extra, tables, groundT, off, stormS, sU);
     const near = this.near;
     const far = this.far;
-    const near3 = this.near3;
-    const far3 = this.far3;
     const NN = CLOUD_MAP_RINGS.near.size;
     const NF = CLOUD_MAP_RINGS.far.size;
     const layersN = int(extra.z);
@@ -435,7 +445,6 @@ export class CloudMapGpu {
     const ringNode = (ring: 0 | 1, parts: number): Any => {
       const N = ring === 0 ? NN : NF;
       const target = ring === 0 ? near : far;
-      const target3 = ring === 0 ? near3 : far3;
       return Fn(() => {
         const idx = instanceIndex;
         const i = int(idx.mod(uint(N)));
@@ -470,8 +479,8 @@ export class CloudMapGpu {
             const st = storageTexture(target, ivec2(i, j), v).depth(l);
             st.toWriteOnly();
             st.toStack();
-            // The shape proof's preparation: the third slice (the graded cover, the per-cloud scale), in its own picture.
-            const st3 = storageTexture(target3, ivec2(i, j), v3).depth(l);
+            // The shape proof's preparation: the third slice (the graded cover, the per-cloud scale), on the layer's second page.
+            const st3 = storageTexture(target, ivec2(i, j), v3).depth(l.add(CUT_PAGE0));
             st3.toWriteOnly();
             st3.toStack();
             // The empty-air jump: the texel as stored gathered into its cells (`jumpTexelOf`: the third slice's cover and towers' spot,
@@ -538,7 +547,8 @@ export class CloudMapGpu {
             // Part 5 and his notes of 4 December: page two (kb, kbd, the stretch), and the anvil's best and next egg with the best's stretch.
             const two = vec4(0, 0, 0, 0).toVar('swgStormTwo');
             const eg = vec4(0, 0, 0, 0).toVar('swgStormEgg');
-            const lb = sU.element(int(STORM_SLICE_C0).add(sl)).x;
+            const cl = sU.element(int(STORM_SLICE_C0).add(sl));
+            const lb = cl.x;
             const page = sl.mul(NS * NS);
             Loop({ start: loz, end: hiz, type: 'int', condition: '<=', name: 'scz' }, ({ scz }: Any) => {
               const sz = int(b.y).add(scz).add(NS).mod(NS);
@@ -553,23 +563,28 @@ export class CloudMapGpu {
                     const dz = e0.y.sub(pz).toVar('swgStormDz');
                     const s = stormSlotOf(MAP_NODE, dx, dz, e0.z, e1.w, b.w, g0.y, g0.z, g0.w, g1.x, {} as StormSlot<Any>);
                     const an = stormAnvilOf(MAP_NODE, dx, dz, e0.z, e1.x, e0.w, e1.y, e1.z, g0.w, g1.x, anvC, {} as StormAnvil<Any>);
-                    const k = float(s.k).toVar('swgStormK');
+                    // Our own tower, anvil and base stand here, but where a made shape draws this storm (its slot in the layer's page, one on, in
+                    // `c.y`) only a piece taken back does; its ring of heaps and its wetness stay: the twin's `oursT`, `oursA` and `oursB`.
+                    const ours = select(float(sz.mul(NS).add(sx).mul(STORM_SLOTS).add(sls).add(1)).equal(cl.y), vec3(cl.z, cl.w, g6.w), vec3(1, 1, 1)).toVar('swgStormOurs');
+                    const kT = float(s.k).toVar('swgStormKT');
+                    const k = kT.mul(ours.x).toVar('swgStormK');
                     const kd = k.mul(max(b.w.sub(e1.w).sub(an.lift), 0)).toVar('swgStormKd');
                     const score = select(k.greaterThan(0), k, float(-1).sub(s.r));
                     If(score.greaterThan(best), () => {
                       best.assign(score);
                       out.assign(vec4(out.x, out.y, k, kd));
                     });
-                    const egg = float(an.egg).toVar('swgStormE');
+                    const egg = float(an.egg).mul(ours.y).toVar('swgStormE');
                     If(egg.greaterThan(eg.x), () => {
                       eg.assign(vec4(egg, eg.x, an.sx, an.sz));
                     }).ElseIf(egg.greaterThan(eg.y), () => {
                       eg.y.assign(egg);
                     });
-                    two.y.assign(max(two.y, an.under));
+                    two.y.assign(max(two.y, float(an.under).mul(ours.y)));
                     // The broad base (the twin's rule in line): its weight in page one's y, its depth in page two's x.
                     const dist = pow(dx.mul(dx).add(dz.mul(dz)), 0.5).toVar('swgStormDist');
-                    const kb = smoothstep(0, 1, float(2).mul(float(1).sub(dist.mul(g4.w)))).mul(s.life).toVar('swgStormKb');
+                    const kbT = smoothstep(0, 1, float(2).mul(float(1).sub(dist.mul(g4.w)))).mul(s.life).toVar('swgStormKbT');
+                    const kb = kbT.mul(ours.z).toVar('swgStormKb');
                     If(kb.greaterThan(out.y), () => {
                       out.y.assign(kb);
                       two.x.assign(kb.mul(max(b.w.sub(lb.add(g5.x.mul(e1.w.sub(lb)))), 0)));
@@ -596,9 +611,9 @@ export class CloudMapGpu {
                       });
                     });
                     const kc = max(k, max(kb, kr)).toVar('swgStormKc');
-                    If(kc.greaterThan(0), () => {
+                    If(max(kT, max(kbT, kr)).greaterThan(0), () => {
                       const lf = stormLifeOf(MAP_NODE, e0.z, e1.x, g0.w, g1.x, g2.x, {} as StormLife<Any>);
-                      life.assign(max(life, vec4(k.mul(lf.grow), k.mul(lf.dying), max(k.mul(lf.rain), g6.x.mul(lf.rain).mul(max(kb, kr))), g1.w.mul(kc))));
+                      life.assign(max(life, vec4(k.mul(lf.grow), k.mul(lf.dying), max(kT.mul(lf.rain), g6.x.mul(lf.rain).mul(max(kbT, kr))), g1.w.mul(kc))));
                     });
                   });
                 });
@@ -696,6 +711,20 @@ export class CloudMapGpu {
       const L: JumpLayerIn<Any> = { s0x: s0.x, s0y: s0.y, count: select(l.lessThan(layersN), s1.w, float(0)), rise: lv.x, cbMark: lv.y, rA: pA.w.sub(pA.z).div(tall), rB: pB.w.sub(pB.z).div(tall), rC: pC.w.sub(pC.z).div(tall), open: lv.z };
       const Gl: JumpGlobal<Any> = { bfm: g0.x, towersRaise: g0.y, towerGain: g0.z, scale: g0.w };
       const b = jumpBoundOf(JUMP_MAP, C, L, Gl, { lo: null, hi: null } as Any);
+      // And a hero storm's heights wherever its circle comes over the cell: the cell's middle from the camera, by the ring's own offset (the face's).
+      const hA = jv.element(int(CLOUD_LAYER_MAX + 1));
+      const hB = jv.element(int(CLOUD_LAYER_MAX + 2));
+      const cells = select(farCell, int(JUMP_GRID.far.cells), int(JUMP_GRID.near.cells));
+      const row = cell.div(cells);
+      const span = select(farCell, float(CLOUD_MAP_RINGS.far.span), float(CLOUD_MAP_RINGS.near.span));
+      const side = span.div(float(cells));
+      const o4 = off.element(l);
+      // (And half a texel: a cell holds the reads from its first texel's middle to the next cell's first's, `jumpCellOf`'s coordinate.)
+      const halfTexel = select(farCell, float(CLOUD_MAP_RINGS.far.span / JUMP_GRID.far.size / 2), float(CLOUD_MAP_RINGS.near.span / JUMP_GRID.near.size / 2));
+      const middle = (n: Any, at: Any): Any => float(n).add(0.5).mul(side).sub(span.mul(0.5)).add(halfTexel).sub(at);
+      const mx = middle(cell.sub(row.mul(cells)), select(farCell, o4.z, o4.x));
+      const mz = middle(row, select(farCell, o4.w, o4.y));
+      jumpHeroOf(JUMP_MAP, select(float(l).equal(hB.z), float(1), float(0)), { x: hA.x, z: hA.y, reach: hA.z, foot: hB.x, top: hB.y }, mx, mz, side, span, b);
       boundW.element(idx).assign(vec4(b.lo, b.hi, 0, 0));
     })().compute(CLOUD_LAYER_MAX * JUMP_LAYER_CELLS, [64]);
     const stormCompute = stormNodeOf(1);
@@ -713,23 +742,22 @@ export class CloudMapGpu {
     const fade0 = halfN * 0.9;
     const nearT = texture(near);
     const farT = texture(far);
-    // The cut's third slice's pictures (`cutPair`, `cutCover`).
-    const near3T = texture(near3);
-    const far3T = texture(far3);
     // Step 3's part 3: the storm slice's picture, read by the march's one tap (`stormAt`).
     const stormT2 = texture(this.storm);
     // The empty-air jump: the bound as the march reads it (a storage buffer read only: the march's sampled pictures and uniform buffers
     // are at the card's every binding).
     const boundR = storage(this.jumpBound, 'vec4', CLOUD_LAYER_MAX * JUMP_LAYER_CELLS).toReadOnly();
-    const readN = (l: Any, rel: Any, pic: Any = nearT): Any => {
+    // A slice of a layer at a place: its first (0) or its third, the cut's (2), each on its own page of the ring's picture (`CUT_PAGE0`).
+    const pageOf = (l: Any, slice: 0 | 2): Any => (slice === 2 ? l.add(CUT_PAGE0) : l);
+    const readN = (l: Any, rel: Any, slice: 0 | 2): Any => {
       const o = off.element(l);
       const uvN = rel.xz.add(o.xy).div(CLOUD_MAP_RINGS.near.span).add(0.5);
-      return pic.sample(uvN).depth(l).level(0);
+      return nearT.sample(uvN).depth(pageOf(l, slice)).level(0);
     };
-    // The far ring's one bilinear tap of a picture at a layer (the cut's reads there: `cutPair`, `cutCover`).
-    const tap1Of = (l: Any, rel: Any, pic: Any): Any => {
+    // The far ring's one bilinear tap of a slice at a layer (the cut's reads there: `cutPair`, `cutCover`).
+    const tap1Of = (l: Any, rel: Any, slice: 0 | 2): Any => {
       const o = off.element(l);
-      return pic.sample(rel.xz.add(o.zw).div(CLOUD_MAP_RINGS.far.span).add(0.5)).depth(l).level(0);
+      return farT.sample(rel.xz.add(o.zw).div(CLOUD_MAP_RINGS.far.span).add(0.5)).depth(pageOf(l, slice)).level(0);
     };
     const now: CloudMapFace = {
       // The role swap: a low layer's two slices at a place as the cut reads them, the first (the mix and the base) and the third (the
@@ -742,12 +770,12 @@ export class CloudMapGpu {
         const d = max(abs(rel.x), abs(rel.z));
         const [m, g] = out;
         If(d.lessThan(halfN), () => {
-          m.assign(readN(l, rel));
-          g.assign(readN(l, rel, near3T));
+          m.assign(readN(l, rel, 0));
+          g.assign(readN(l, rel, 2));
         });
         If(d.greaterThanEqual(fade0).and(d.lessThan(halfF)), () => {
-          const fm = vec4(tap1Of(l, rel, farT)).toVar();
-          const fg = vec4(tap1Of(l, rel, far3T)).toVar();
+          const fm = vec4(tap1Of(l, rel, 0)).toVar();
+          const fg = vec4(tap1Of(l, rel, 2)).toVar();
           If(d.lessThan(halfN), () => {
             const k = smoothstep(fade0, halfN, d);
             m.assign(mix(m, fm, k));
@@ -765,10 +793,10 @@ export class CloudMapGpu {
         const d = max(abs(rel.x), abs(rel.z));
         const g = vec4(0, 0, 0, 0).toVar();
         If(d.lessThan(halfN), () => {
-          g.assign(readN(l, rel, near3T));
+          g.assign(readN(l, rel, 2));
         });
         If(d.greaterThanEqual(fade0).and(d.lessThan(halfF)), () => {
-          const fg = vec4(tap1Of(l, rel, far3T)).toVar();
+          const fg = vec4(tap1Of(l, rel, 2)).toVar();
           If(d.lessThan(halfN), () => {
             g.assign(mix(g, fg, smoothstep(fade0, halfN, d)));
           }).Else(() => {
@@ -798,7 +826,7 @@ export class CloudMapGpu {
         return stormT2.sample(rel.xz.add(o.zw).div(CLOUD_MAP_RINGS.far.span).add(0.5)).depth(l.mul(2).add(1)).level(0);
       },
       // The high clouds' sheet's reads: the far ring's one tap of either slice.
-      farTap: (layer: Any, rel: Any, slice: 0 | 2): Any => vec4(tap1Of(int(layer), rel, slice === 2 ? far3T : farT)),
+      farTap: (layer: Any, rel: Any, slice: 0 | 2): Any => vec4(tap1Of(int(layer), rel, slice)),
       // Pass 3, W2b part D (part B's checker, item 3): the mix channel is the weights' type coordinate at the place's own cuts.
       weights: (_layer: Any, mixV: Any): Any => mixDecodeN(mixV),
       slot: (layer: Any, k: number): Any => stack.element(int(layer).mul(CLOUD_LAYER_VEC4).add(k)),
@@ -1356,6 +1384,29 @@ export class CloudMapGpu {
     g0.y = RECIPE_TUNE.towersRaise;
     g0.z = CLOUD_MAP_TUNE.towerGain;
     g0.w = CLOUD_FEED.baseScale;
+    // A hero storm's two: the circle that holds every read made from inside it, and its heights with the layer it stands in (none: -1).
+    const hA = this.jumpV[CLOUD_LAYER_MAX + 1];
+    const hB = this.jumpV[CLOUD_LAYER_MAX + 2];
+    hB.z = BAND_HERO[0];
+    if (BAND_HERO[0] >= 0) {
+      const s = (BAND_HERO[0] | 0) * V;
+      const I = JUMP_HERO_IN;
+      I[0] = HERO_U.h[0].x;
+      I[1] = HERO_U.h[0].y;
+      I[2] = HERO_REACH[0];
+      I[3] = HERO_REACH[1];
+      I[4] = HERO_REACH[2];
+      I[5] = stack[s];
+      I[6] = stack[s + 14];
+      I[7] = stack[s + 15];
+      I[8] = CLOUD_LOOK.lean;
+      jumpHeroKept();
+      hA.x = JUMP_HERO[0];
+      hA.y = JUMP_HERO[1];
+      hA.z = JUMP_HERO[2];
+      hB.x = JUMP_HERO[3];
+      hB.y = JUMP_HERO[4];
+    }
   }
 
   /**
@@ -1474,10 +1525,11 @@ export class CloudMapGpu {
    * preparation: the graded cover and the per-cloud scale; the twin's numbering: no picture holds the second).
    */
   async readBack(renderer: Any, layer: number, ring: 0 | 1, slice: 0 | 2 = 0): Promise<Uint8Array> {
-    const t = slice === 2 ? (ring === 0 ? this.near3 : this.far3) : ring === 0 ? this.near : this.far;
+    const t = ring === 0 ? this.near : this.far;
+    const page = slice === 2 ? CUT_PAGE0 + layer : layer;
     const N = ring === 0 ? CLOUD_MAP_RINGS.near.size : CLOUD_MAP_RINGS.far.size;
     // Raced against ten seconds: a lost device never answers, and the console must not wait for ever.
-    const raw = await Promise.race([renderer.backend.copyTextureToBuffer(t, 0, 0, N, N, layer), new Promise<never>((_, no) => setTimeout(() => no(new Error('the read-back did not answer in 10 s')), 10000))]);
+    const raw = await Promise.race([renderer.backend.copyTextureToBuffer(t, 0, 0, N, N, page), new Promise<never>((_, no) => setTimeout(() => no(new Error('the read-back did not answer in 10 s')), 10000))]);
     return new Uint8Array(raw.buffer, raw.byteOffset, N * N * 4).slice();
   }
 
@@ -1499,8 +1551,6 @@ export class CloudMapGpu {
   dispose(): void {
     this.near.dispose();
     this.far.dispose();
-    this.near3.dispose();
-    this.far3.dispose();
     this.storm.dispose();
   }
 }

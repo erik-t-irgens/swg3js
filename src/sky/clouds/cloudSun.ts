@@ -27,11 +27,11 @@
 //
 // This half is pure (the dials, the frame, the twin, the check's numbers: the WebGL boot loads it through the dials); the card's half,
 // the readers' nodes, is `cloudSunGpu.ts`. Every lit program binds the bake's light picture for good (made once a session and never
-// made again) and reads whether it is drawn from the uniforms below alone, in the sun light's colour node
-// (`src/core/gpu/cloudSunLight.ts`): a picture swapped under one binding reached only the render objects three refreshed in full after
-// the swap, never a still or bundled one (`webgpu.md`). The haze volume's compute reads it on its single-scattered sunlight alone
-// (`airTables.ts`), so air under a gap glows. Pass 4 moves the colour node's call into its one sun-visibility function (the darkest of
-// the solid terms times this) and the cloud leaves the node in that change.
+// made again) and reads whether it is drawn from the uniforms below alone, as the cloud's part of the one
+// answer to how much of the sun reaches a place (`src/core/gpu/sunReach.ts`, asked in the sun light's colour node, `cloudSunLight.ts`):
+// a picture swapped under one binding reached only the render objects three refreshed in full after
+// the swap, never a still or bundled one (`webgpu.md`). The haze volume's compute asks the same place for it, on its single-scattered
+// sunlight alone (`airTables.ts`), so air under a gap glows.
 //
 // The uniforms are camera-relative and the clouds' pass writes them after the scene is drawn, so the sun's own frame, before anything
 // is drawn, moves them onto this frame's camera (`cloudSunHold`, the camera in `SUN_CAM`): a lit fragment reads the grids where they
@@ -55,7 +55,7 @@ export const CLOUD_SHADOW_TUNE = {
    * How dark the clouds' shadow is on the ground and everything lit: the cloud's depth toward the light times this before it is taken
    * as what gets through. 1 to start, the clouds' own depth, whole at every sun (the clouds take the part of it past the light march's
    * reach by the light's height, `farLightInto`); more is darker, 0 none. It goes into each cell as the light bake works it, so a move of
-   * it comes over the ground with the bake's next sweep (`bakePeriod`, 2 seconds).
+   * it comes over the ground with the bake's next sweep (`bakePeriod`).
    */
   strength: 1,
 };
@@ -257,6 +257,14 @@ export function cloudSunHold(): void {
     }
   }
   S[0] = 1;
+}
+
+/**
+ * The picture has changed over to one with no clouds' pass (the Effects switch, `App.reconcileEffects`): what the old one wrote is not
+ * this picture's, so the next frame's `cloudSunHold` stands every reader down, in its first frame and not in its second.
+ */
+export function cloudSunDown(): void {
+  SUN_STATE[0] = 1;
 }
 
 /** Back to the start (a test's): nothing held, every reader stood down. */

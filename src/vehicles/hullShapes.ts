@@ -6,10 +6,18 @@
 // was put together from (`markShapes` wrote each one's name on it, and every copy carries it), and each one's parts are handed
 // over where it stands, those on a wing with the wing they ride. So any fit a ship wears has the outline of the parts it wears.
 //
-// A model with no entry (no file yet, a pod put together from two) gets one wrap round it: whole, but every hollow filled.
+// A model with no entry stands in with one wrap round it, its hollows filled, and a gun with none gets nothing; with no shapes
+// file at all, a vehicle is one wrap and one for each wing. A pod put together from two has no file of its own and gets one round
+// each engine and one round its cockpit, told apart by the joints they ride.
+//
+// A hull so big that smaller ships fly in its hollows has a shell in its entry besides (`shellOf`): one closed surface close
+// round all of it, which is what those ships meet, while its plain parts are for walls and for ships as big. A thing as big that
+// a space zone stands for good has a shell and no parts (`shellOfFile`): it goes nowhere, and what else meets it meets its plating.
 import * as THREE from 'three';
 import { cellIndexOf } from './cells.ts';
-import { HULL_SHAPES_FILE, HULL_SHAPES_FORMAT, depthIn, wrapOf, type Wrap } from './hullWrap.ts';
+import { HULL_SHAPES_FILE, HULL_SHAPES_FORMAT, depthIn, roomIn, unpackShell, wrapOf, type PackedShell, type Shell, type Wrap } from './hullWrap.ts';
+import { heaviestJoint } from './podHybrid.ts';
+import { POD_COCKPIT_JOINT } from './podSeat.ts';
 import { partOf, underPivot } from './shipAssembly.ts';
 
 /** One simple part of a hull: its corners, in the frame of `frame`. */
@@ -22,10 +30,14 @@ export interface SolidPart {
   moving: boolean;
 }
 
-/** What the game reads of one model file's entry: its size in bytes (`status` compares it), and each part's corners. */
+/**
+ * What the game reads of one model file's entry: each part's corners, and the shell of a hull that has one, made round the whole
+ * ship and kept in the hull file's own frame. `bytes` is the file's size, which `status` reads.
+ */
 export interface HullShape {
   bytes: number;
   parts: number[][];
+  shell?: PackedShell;
 }
 export interface HullShapesJson {
   format: number;
@@ -34,42 +46,64 @@ export interface HullShapesJson {
 
 /** What `solidParts` leaves out, of the things hung on a hull (never of the hull itself). */
 export const FITTINGS = {
-  /** A thing hung on the hull, all its parts together, shorter than this share of the whole vehicle's longest side gets no part of its own... */
+  /**
+   * A piece of a gun, or of what hangs on one, thinner than this share of the whole vehicle's longest side gets no part: a barrel
+   * with its mount is under a fifteenth, and the one turret that stands for its vehicle a quarter.
+   */
+  gun: 0.1,
+  /** Any other thing hung on the hull, all of it together, shorter than this share of that side gets no part (a dish, a lamp, a turret's foot)... */
   small: 0.12,
-  /** ...or than this one, for a wing, an engine or a booster: those belong to the ship's shape... */
+  /** ...or than this one, for a wing, an engine or a booster: those belong to the ship's shape. */
   smallEngine: 0.04,
-  /** ...unless it reaches past the rest, at either end, by this share of the vehicle's length, width or height: those stay the vehicle's within a hundredth. */
-  reach: 0.004,
-  /** A part whose every corner lies within this share of the longest side of being inside another is left out: it adds nothing. */
+  /** A part whose every corner lies within this share of the longest side of being inside another adds nothing, and is left out... */
   buried: 0.01,
+  /** ...unless it reaches past the rest, at either end, by this share of the vehicle's length, width or height, which so stay true. */
+  reach: 0.004,
+  /**
+   * In a pod put together from two, an engine's joint whose plating wraps to less than this share of the greatest wrap's room
+   * carries a cable or a clamp: those come to under a hundredth, where an engine is the greatest or its like. The cockpit is
+   * known by its own joint, since a small one on great engines comes to two hundredths.
+   */
+  cable: 0.05,
 };
 
 // ---- the file ---------------------------------------------------------------------------------
 
 /** Each model file's parts, by its path under the converted content; empty until `loadHullShapes` has read the file. */
 const shapes = new Map<string, Float32Array[]>();
+/** The hulls with a shell, as the file has it: read out only when one is spawned. */
+const shells = new Map<string, PackedShell>();
 /** What the reading came to, for the console (`__debug.hullParts()`): how many models have parts, or why none has. */
 export const hullShapesNote = { models: 0, why: 'not read yet' };
 
 /** Take a file's shapes in, replacing what was there. */
 export function setHullShapes(file: HullShapesJson | null): void {
   shapes.clear();
+  shells.clear();
   hullShapesNote.models = 0;
   if (!file || file.format !== HULL_SHAPES_FORMAT || !file.shapes) {
     hullShapesNote.why = file ? `its format is ${file.format}, this game reads ${HULL_SHAPES_FORMAT}` : 'no file';
     return;
   }
-  for (const [name, s] of Object.entries(file.shapes)) shapes.set(name, s.parts.map((p) => Float32Array.from(p)));
+  for (const [name, s] of Object.entries(file.shapes)) {
+    shapes.set(name, s.parts.map((p) => Float32Array.from(p)));
+    if (s.shell) shells.set(name, s.shell);
+  }
   hullShapesNote.models = shapes.size;
   hullShapesNote.why = '';
 }
 
+let reading: Promise<void> | null = null;
 /**
- * Read the converter's shapes, once, with the garage's other files. Never throws: without them every hull gets one wrap,
- * which is said once with the command that makes them. (A dev server started with `SWG3JS_HULL_SHAPES=<file>` serves that
- * file in its place, for trying shapes before they are a player's own.)
+ * Read the converter's shapes, once, whoever asks first: the garage with its other files, or a space zone before what it
+ * stands is solid. Never throws: without them every hull gets one wrap, which is said once with the command that makes them.
+ * (A dev server started with `SWG3JS_HULL_SHAPES=<file>` serves that file in its place, for trying shapes before they are a
+ * player's own.)
  */
-export async function loadHullShapes(baseUrl: string): Promise<void> {
+export function loadHullShapes(baseUrl: string): Promise<void> {
+  return (reading ??= readHullShapes(baseUrl));
+}
+async function readHullShapes(baseUrl: string): Promise<void> {
   try {
     const res = await fetch(`${baseUrl}assets-private/${HULL_SHAPES_FILE}`);
     setHullShapes(res.ok && (res.headers.get('content-type') ?? '').includes('json') ? ((await res.json()) as HullShapesJson) : null);
@@ -79,6 +113,14 @@ export async function loadHullShapes(baseUrl: string): Promise<void> {
   }
   if (!hullShapesNote.models) console.info(`hull shapes: ${hullShapesNote.why}, so every ship and speeder meets walls with one simple wrap; make them with: npm run swg -- shapes assets-private`);
 }
+
+/** The shell of a model file that has one, by its path under the converted content, in the file's own frame; null for any other. */
+export function shellOfFile(file: string): Shell | null {
+  const packed = shells.get(file);
+  return packed ? unpackShell(packed) : null;
+}
+/** The shell of a vehicle whose hull has one. */
+export const shellOf = (model: THREE.Object3D): Shell | null => shellOfFile(model.userData.shapeFile as string);
 
 /** Write on a loaded model which file it is, so every copy of it can be known for that file's in an assembled vehicle. */
 export function markShapes(scene: THREE.Object3D, file: string): void {
@@ -124,6 +166,36 @@ function wrapRound(meshes: readonly THREE.Mesh[], frame: THREE.Object3D): Float3
   return w ? Float32Array.from(w.corners) : null;
 }
 
+/**
+ * The parts of a pod put together from two (`buildHybrid`), in `frame`'s own frame, posed as it stands: a wrap round what each
+ * joint carries, which is an engine or the cockpit. The plating between two joints is the cables, and is left out with the
+ * joints that carry nothing else (`FITTINGS.cable`), so nothing stands between the engines and the cockpit.
+ */
+function podParts(meshes: readonly THREE.Mesh[], frame: THREE.Object3D): Float32Array[] {
+  const inverse = new THREE.Matrix4().copy(frame.matrixWorld).invert();
+  const points = new Map<string, number[]>();
+  for (const m of meshes) {
+    const { skinIndex, skinWeight, position } = m.geometry.attributes;
+    const bones = (m as THREE.SkinnedMesh).skeleton?.bones;
+    const index = m.geometry.index;
+    const jointOf = (i: number): string => (bones && skinIndex && skinWeight ? (bones[heaviestJoint(skinIndex, skinWeight, i)]?.name ?? '') : '');
+    rel.multiplyMatrices(inverse, m.matrixWorld);
+    for (let i = 0; i + 2 < (index ? index.count : position.count); i += 3) {
+      const at = [0, 1, 2].map((k) => (index ? index.getX(i + k) : i + k));
+      const joint = jointOf(at[0]);
+      if (jointOf(at[1]) !== joint || jointOf(at[2]) !== joint) continue;
+      const list = points.get(joint) ?? points.set(joint, []).get(joint)!;
+      for (const c of at) {
+        m.getVertexPosition(c, v).applyMatrix4(rel);
+        list.push(v.x, v.y, v.z);
+      }
+    }
+  }
+  const wraps = [...points].map(([joint, p]) => ({ joint, wrap: wrapOf(p, 0.01) })).filter((w): w is { joint: string; wrap: Wrap } => w.wrap !== null);
+  const most = Math.max(...wraps.map((w) => roomIn(w.wrap)));
+  return wraps.filter((w) => w.joint === POD_COCKPIT_JOINT || roomIn(w.wrap) >= most * FITTINGS.cable).map((w) => Float32Array.from(w.wrap.corners));
+}
+
 /** The nearest thing above a node that came from a file of its own (the node itself first), up to the model; null for none. */
 function fileRootOf(o: THREE.Object3D, model: THREE.Object3D): THREE.Object3D | null {
   for (let n: THREE.Object3D | null = o; n; n = n.parent) {
@@ -133,10 +205,17 @@ function fileRootOf(o: THREE.Object3D, model: THREE.Object3D): THREE.Object3D | 
   return null;
 }
 
+/** What a node of the vehicle rides: the nearest wing pivot above it (or itself), or the model. */
+function rideOf(o: THREE.Object3D, model: THREE.Object3D): THREE.Object3D {
+  for (let n: THREE.Object3D | null = o; n && n !== model; n = n.parent) if (n.userData.wingPivot === true) return n;
+  return model;
+}
+
 /** A part with what the leaving-out asks of it: its corners, its wrap and its box in the model's frame, and how small a thing it may be of. */
 interface Candidate {
   part: SolidPart;
   own: boolean;
+  gun: boolean;
   small: number;
   at: Float64Array;
   wrap: Wrap | null;
@@ -144,19 +223,27 @@ interface Candidate {
   max: number[];
 }
 
+/** Whether a node is a gun's, or of something that hangs on one: the ship's own data says so by the slot it fills. */
+function ofGun(o: THREE.Object3D, model: THREE.Object3D): boolean {
+  for (let n: THREE.Object3D | null = o; n && n !== model; n = n.parent) if (/^weapon/.test((n.userData.slot as string | undefined) ?? '')) return true;
+  return false;
+}
+
 /**
- * Every simple part of an assembled vehicle, wings shut and matrices up to date. A file with an entry gives its own parts; one
- * without, and a pod put together from two (`cockpitAlone`), one wrap round what stands still together. Then the small fittings
- * are left out, and what lies inside another part (`FITTINGS`). Empty only for a model with no plating at all, or one the file
- * says has no body: that vehicle keeps the one box it always had. (An animal is never asked.)
+ * Every simple part of an assembled vehicle, wings shut and matrices up to date. A file with an entry gives its own parts, and
+ * one without gives one wrap; a pod put together from two (`cockpitAlone`) gives its engines and its cockpit (`podParts`).
+ * Then the guns, the small fittings and what lies inside another part are left out (`FITTINGS`), and a vehicle none of whose files
+ * has an entry is shut in one wrap (`shutIn`). Empty only for a model with no plating at all, or one the file says has no body:
+ * that vehicle keeps its one box. (An animal is never asked.)
  */
 export function solidParts(model: THREE.Object3D): SolidPart[] {
   model.updateMatrixWorld(true);
-  const hybrid = model.userData.cockpitAlone !== undefined;
   const byRoot = new Map<THREE.Object3D, THREE.Mesh[]>();
   model.traverse((o) => {
     if (!isPlating(o)) return;
-    const root = (hybrid ? null : fileRootOf(o, model)) ?? model;
+    const root = fileRootOf(o, model) ?? model;
+    // An engine's glow is light, and stands for no plating.
+    if (root.userData.on) return;
     const list = byRoot.get(root);
     if (list) list.push(o);
     else byRoot.set(root, [o]);
@@ -173,50 +260,58 @@ export function solidParts(model: THREE.Object3D): SolidPart[] {
     }
     const hung = partOf(frame, model)?.userData;
     const small = hung?.attachment === 'wing' || /^(engine|booster)/.test(hung?.slot ?? '') ? FITTINGS.smallEngine : FITTINGS.small;
-    all.push({ part: { points, frame, moving: underPivot(frame, model) }, own, small, at, wrap: null, min, max });
+    all.push({ part: { points, frame, moving: underPivot(frame, model) }, own, gun: ofGun(frame, model), small, at, wrap: null, min, max });
   };
-  // With no shapes read at all, one wrap for the whole hull and one for each wing: few, and nothing is left out of them.
-  const none = !hybrid && ![...byRoot.keys()].some((r) => shapes.has(r.userData.shapeFile as string));
-  if (hybrid || none) {
-    const still = new Map<THREE.Object3D, THREE.Mesh[]>();
-    for (const list of byRoot.values()) {
-      for (const m of list) {
-        let ride: THREE.Object3D = model;
-        for (let n: THREE.Object3D | null = m; n && n !== model; n = n.parent) {
-          if (n.userData.wingPivot !== true) continue;
-          ride = n;
-          break;
-        }
-        const g = still.get(ride);
-        if (g) g.push(m);
-        else still.set(ride, [m]);
-      }
-    }
-    for (const [frame, meshes] of still) {
-      const w = wrapRound(meshes, frame);
-      if (w) add(w, frame, true);
-    }
+  if (model.userData.cockpitAlone !== undefined) {
+    for (const p of podParts([...byRoot.values()].flat(), model)) add(p, model, true);
     return all.map((c) => c.part);
   }
+  let known = false;
   for (const [root, meshes] of byRoot) {
     const parts = shapes.get(root.userData.shapeFile as string);
-    if (parts) for (const p of parts) add(p, root, root === model);
-    else {
+    if (parts) {
+      known = true;
+      for (const p of parts) add(p, root, root === model);
+    } else if (!ofGun(root, model)) {
+      // (One wrap round a gun's barrels and the air between them says nothing of how thick they are: it gets no part.)
       const w = wrapRound(meshes, root);
       if (w) add(w, root, root === model);
     }
   }
-  return leaveOut(all);
+  const kept = leaveOut(all);
+  return known ? kept.map((c) => c.part) : shutIn(kept, model);
 }
 
-/** The parts without the small fittings and without those lying inside another (`FITTINGS`): the hull's own always stay, and the biggest are judged first. */
-function leaveOut(all: readonly Candidate[]): SolidPart[] {
-  if (!all.length) return [];
+/**
+ * One wrap round all that stands still, and one round what rides each wing: what a vehicle with no shapes meets walls with.
+ * A part alone is a wrap already and stays as it is: wrapped again it loses the points lying flat on its faces, and the engine
+ * answers the same solid another way.
+ */
+function shutIn(kept: readonly Candidate[], model: THREE.Object3D): SolidPart[] {
+  const rides = new Map<THREE.Object3D, Candidate[]>();
+  for (const c of kept) {
+    const ride = rideOf(c.part.frame, model);
+    const list = rides.get(ride);
+    if (list) list.push(c);
+    else rides.set(ride, [c]);
+  }
+  return [...rides].flatMap(([frame, list]) => {
+    if (list.length === 1) return [list[0].part];
+    rel.copy(frame.matrixWorld).invert().multiply(model.matrixWorld);
+    const w = wrapOf(list.flatMap((c) => [...carried(c.at, rel)]), 0);
+    return w ? [{ points: Float32Array.from(w.corners), frame, moving: frame !== model }] : [];
+  });
+}
+
+/** The parts without the guns, the small fittings and those lying inside another (`FITTINGS`): the hull's own always stay, and the biggest are judged first. */
+function leaveOut(found: readonly Candidate[]): Candidate[] {
+  if (!found.length) return [];
   const sizeOf = (c: { min: number[]; max: number[] }): number => Math.max(c.max[0] - c.min[0], c.max[1] - c.min[1], c.max[2] - c.min[2]);
+  const thinOf = (c: Candidate): number => Math.min(c.max[0] - c.min[0], c.max[1] - c.min[1], c.max[2] - c.min[2]);
   const boxOf = (list: readonly Candidate[]) => ({ min: [0, 1, 2].map((k) => Math.min(...list.map((c) => c.min[k]))), max: [0, 1, 2].map((k) => Math.max(...list.map((c) => c.max[k]))) });
-  const whole = boxOf(all);
-  const { min, max } = whole;
-  const long = sizeOf(whole);
+  const long = sizeOf(boxOf(found));
+  const all = found.filter((c) => !c.gun || thinOf(c) >= long * FITTINGS.gun);
+  const { min, max } = boxOf(all);
   const things = new Map<THREE.Object3D, number>();
   for (const { part } of all) if (!things.has(part.frame)) things.set(part.frame, sizeOf(boxOf(all.filter((c) => c.part.frame === part.frame))));
   const order = [...all].sort((a, b) => Number(b.own) - Number(a.own) || sizeOf(b) - sizeOf(a));
@@ -224,15 +319,16 @@ function leaveOut(all: readonly Candidate[]): SolidPart[] {
   const boxMin = [Infinity, Infinity, Infinity];
   const boxMax = [-Infinity, -Infinity, -Infinity];
   for (const c of order) {
+    if (!c.own && things.get(c.part.frame)! < long * c.small) continue;
     const reaches = [0, 1, 2].some((k) => boxMin[k] - c.min[k] > (max[k] - min[k]) * FITTINGS.reach || c.max[k] - boxMax[k] > (max[k] - min[k]) * FITTINGS.reach);
-    if (!c.own && !reaches && (things.get(c.part.frame)! < long * c.small || inside(c, kept, long * FITTINGS.buried))) continue;
+    if (!c.own && !reaches && inside(c, kept, long * FITTINGS.buried)) continue;
     kept.push(c);
     for (let k = 0; k < 3; k++) {
       boxMin[k] = Math.min(boxMin[k], c.min[k]);
       boxMax[k] = Math.max(boxMax[k], c.max[k]);
     }
   }
-  return kept.map((c) => c.part);
+  return kept;
 }
 
 /** Whether every corner of a part lies in one or another of the kept parts it moves with, or within `slack` of it. */

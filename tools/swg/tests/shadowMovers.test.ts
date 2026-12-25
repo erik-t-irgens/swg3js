@@ -73,22 +73,21 @@ const said = (): string => Array.from({ length: out.n }, (_, j) => `${out.kind[j
   const fast = hull([2, 1, 3], [0, 1, 0.5]);
   const slow = hull([2, 1, 3]);
   const parked = hull([2, 1, 3], [0, 0, 0], { says: 80 });
-  const walking = hull([1, 1, 2], [0, 0, 0], { animal: true });
-  const galloping = hull([1, 1, 2], [0, 0, 0], { animal: true });
   const hidden = hull([2, 1, 3]);
   const gone = hull([2, 1, 3]);
   hidden.group.visible = false;
   gone.disposed = true;
-  const list = [fast, slow, parked, walking, galloping, hidden, gone];
+  const walking = hull([1, 1, 2], [0, 0, 0], { animal: true });
+  const list = [fast, slow, parked, walking, hidden, gone];
   at60(list);
   ok(out.n === 0, 'the first time anything is seen it has gone nowhere: nothing listed');
-  for (const [v, d] of [[fast, 40], [slow, 5], [walking, 5], [galloping, 30], [hidden, 60], [gone, 60]] as const) v.group.position.x += d / 60;
+  for (const [v, d] of [[fast, 40], [slow, 5], [walking, 3], [hidden, 60], [gone, 60]] as const) v.group.position.x += d / 60;
   at60(list);
-  ok(out.n === 3 && Math.abs(out.speed[0] - 40) < 1e-9 && out.shaded[0] === 1 && Math.abs(out.speed[1] - 5) < 1e-9 && out.shaded[1] === 1 && Math.abs(out.speed[2] - 30) < 1e-9 && out.shaded[2] === 0,`a machine is listed at any speed, since its own shade falls on it, and a mount only past ${SHADOW_PASS_TUNE.fastMover} m/s, since it takes none; the hidden, the gone and the one standing still are not (${said()})`);
+  ok(out.n === 3 && Math.abs(out.speed[0] - 40) < 1e-9 && out.shaded[0] === 1 && Math.abs(out.speed[1] - 5) < 1e-9 && out.shaded[1] === 1 && Math.abs(out.speed[2] - 3) < 1e-9 && out.shaded[2] === 1, `whatever is ridden, a machine or a mount at a walk, is listed at any speed, since its own shade falls on it; the hidden, the gone and the one standing still are not (${said()})`);
   ok(Math.abs(out.x[0] - 40 / 60) < 1e-12 && out.y[0] === 1 && out.z[0] === 0.5 && Math.abs(out.r[0] - Math.sqrt(14)) < 1e-12, "its ball stands at the middle of its model's box and reaches the box's corners");
   // Nothing drawn since, so what it has gone is still counted; then the middle map is drawn, and only that one starts again.
   at60(list);
-  ok(out.n === 2 && out.speed[0] === 0 && Math.abs(out.gone[1] - 40 / 60) < 1e-12, 'standing a step later, no map drawn between, a machine is still in the maps where it was, so it is listed until they are drawn, though it goes no speed now');
+  ok(out.n === 3 && out.speed[0] === 0 && Math.abs(out.gone[1] - 40 / 60) < 1e-12, 'standing a step later, no map drawn between, a ride is still in the maps where it was, so it is listed until they are drawn, though it goes no speed now');
   out.draws[1]++;
   at60(list);
   ok(out.gone[1] === 0 && Math.abs(out.gone[2] - 40 / 60) < 1e-12, 'the middle map drawn, it has gone nowhere since that one, and as far as before since the far one');
@@ -185,7 +184,7 @@ const said = (): string => Array.from({ length: out.n }, (_, j) => `${out.kind[j
   };
   const now = timed(RULE);
   ok(now.exact, `a hull the physics moves, and one posed every frame, read their own speed exactly on every frame at every frame rate (${now.words})`);
-  const wrong = timed(await withFault<Rule>(FILE, 'rideTakesShade(v.spec.animal), !v.holding);', 'rideTakesShade(v.spec.animal), true);'));
+  const wrong = timed(await withFault<Rule>(FILE, "listMoved(out, v.group, 'vehicle', true, !v.holding);", "listMoved(out, v.group, 'vehicle', true, true);"));
   ok(!wrong.exact, `and with the one posed every frame timed in the physics' steps the same check fails (${wrong.words})`);
 }
 
@@ -220,7 +219,7 @@ const said = (): string => Array.from({ length: out.n }, (_, j) => `${out.kind[j
 {
   const group = new THREE.Group();
   const obj = new THREE.Group();
-  const peer = { group, vehicle: { obj, mount: false, box: { half: [3, 1, 4] as Triple, mid: [0, 1, 0] as Triple } as { half: Triple; mid: Triple } | null } as { obj: THREE.Object3D | null; mount: boolean; box: { half: Triple; mid: Triple } | null } | null };
+  const peer = { group, vehicle: { obj, mount: false, box: { half: [3, 1, 4] as Triple, mid: [0, 1, 0] as Triple } } as { obj: THREE.Object3D | null; mount: boolean; box: { half: Triple; mid: Triple } | null } | null };
   const step = (figure: number, ride: number): void => {
     group.position.x += figure / 60;
     obj.position.x += ride / 60;
@@ -238,8 +237,8 @@ const said = (): string => Array.from({ length: out.n }, (_, j) => `${out.kind[j
   step(0, 0);
   ok(out.n === 0, 'and standing: nothing');
   peer.vehicle!.mount = true;
-  step(0, 5);
-  ok(out.n === 0, 'a creature they ride at a walk: nothing, since it takes no shade');
+  step(0, 3);
+  ok(out.n === 1 && out.kind[0] === 'ride' && out.shaded[0] === 1, 'and a creature they ride at a walk the same, since it takes its own shade too');
   group.visible = false;
   step(50, 50);
   ok(out.n === 0, 'a peer not shown: nothing');

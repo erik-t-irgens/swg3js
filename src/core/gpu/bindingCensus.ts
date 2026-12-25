@@ -155,7 +155,7 @@ export function runCensus(renderer: Any, limits: StageLimits, log: (s: string) =
     if (r.failed) {
       const words = rowWords(r, limits);
       C.failed.push(words);
-      // (The clouds' own say theirs in one line as they stand down, CLOUD_GUARD.)
+      // (The clouds' own, and a hero storm's among them, say theirs in one line as they stand down, CLOUD_GUARD.)
       if (!r.program.startsWith(CLOUD_PROGRAM) && !C.said.has(`failed ${words}`)) {
         C.said.add(`failed ${words}`);
         log(`[gpu] a program failed on the card: ${words}`);
@@ -265,12 +265,26 @@ export function censusNow(renderer: Any): CensusRow[] {
 }
 
 /**
- * The clouds' failed programs among `rows`: a program's own name (its fragment's or its compute's) is the clouds' (`fx.gpu.clouds…`).
- * Never a vertex stage's name alone: one shared by text with another program carries the first material's, so another's failure would
- * read as theirs.
+ * What the names of a hero storm's own programs end in, among the clouds' (`fx.gpu.clouds.march-hero`, its densities' mark `bake-hero`): the clouds draw without
+ * them, our own storm in the hero's place, so one of them refused sets the hero alone down (`heroFailures`) and never the clouds.
+ */
+export const HERO_END = '-hero';
+
+/**
+ * The clouds' failed programs among `rows`: a program's own name (its fragment's or its compute's) is the clouds' (`fx.gpu.clouds…`), a hero
+ * storm's own left out (`heroFailures`). Never a vertex stage's name alone: one shared by text with another program carries the first
+ * material's, so another's failure would read as theirs.
  */
 export function cloudFailures(rows: readonly CensusRow[]): CensusRow[] {
-  return rows.filter((r) => r.failed && r.program.startsWith(CLOUD_PROGRAM));
+  return rows.filter((r) => r.failed && r.program.startsWith(CLOUD_PROGRAM) && !r.program.endsWith(HERO_END));
+}
+/** A hero storm's failed programs among `rows`, by the same rule. */
+export function heroFailures(rows: readonly CensusRow[]): CensusRow[] {
+  return rows.filter((r) => r.failed && r.program.startsWith(CLOUD_PROGRAM) && r.program.endsWith(HERO_END));
+}
+/** The row that says why a set of failed programs failed: a stage at or over a limit first, else a fragment's or a compute's (a refused pipeline marks both its stages). */
+export function rowSaying(bad: readonly CensusRow[]): CensusRow {
+  return bad.find((r) => r.at.length > 0) ?? bad.find((r) => r.stage !== 'vertex') ?? bad[0];
 }
 
 /** Clears the clouds' check where it is still `check` (a pass let go hands back its own, never a later pass's). */
@@ -281,14 +295,14 @@ export function dropCloudCheck(check: (rows: CensusRow[]) => void): void {
 /**
  * The march's own bindings, the bake's program's start (`bakeFits`): its fragment stage as last counted, and what the bake's program
  * adds to it (its two pictures, the depths and the light, and their samplers). The start is the count of the programs' own text as three
- * writes it (22 December, `__debug.gpu().bindings.march`'s once they land): 14 textures and 11 samplers, a bake program 16 and 13. It
- * decides `bakeFits` only before the first census, and the start and the count both fit every WebGPU device's least of 16 of each, the
- * textures with none to spare: the march's next picture is one too many there, and `bakeFits` then leaves such a device the light march
- * without the bake. Counted again from the march's text once its programs land (`countMarch`): the least of the march's fragment stages is
- * a program without the bake, which the march always builds beside any bake program, so the first build asks for the bake by what the
- * census then finds.
+ * writes it (`__debug.gpu().bindings.march`'s once they land): 12 textures and 9 samplers, a bake program 14 and 11, the map's two slices
+ * standing on pages of the same two pictures (`cloudMapGpu.ts`' `CUT_PAGE0`). It decides `bakeFits` only before the first census, and the
+ * start and the count both fit every WebGPU device's least of 16 of each, with two pictures to spare: past those `bakeFits` leaves such a
+ * device the light march without the bake. Counted again from the march's text once its programs land (`countMarch`): the least of the
+ * march's fragment stages is a program without the bake, which the march always builds beside any bake program, so the first build asks for
+ * the bake by what the census then finds.
  */
-export const MARCH_BINDINGS = { tex: 14, smp: 11, bakeTex: 2, bakeSmp: 2, counted: false };
+export const MARCH_BINDINGS = { tex: 12, smp: 9, bakeTex: 2, bakeSmp: 2, counted: false };
 
 /** The march's count from a census's rows: the least march fragment stage, and the most past it as the bake's own where one is there. */
 export function countMarch(rows: readonly CensusRow[]): void {

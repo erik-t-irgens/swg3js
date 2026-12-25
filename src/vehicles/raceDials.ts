@@ -1,14 +1,15 @@
 // The race drive's dials (src/ui/dials.ts): the numbers of how a pod and a racing bike feel, on sliders in the debug
 // menu when `race` is picked, and the engines' when `engines` is. Each is set through `tuneRace`, `tuneBase` or
 // `tuneEngines`, exactly as `__debug.race({ tune })`, `race({ base })` and `engines({ tune })` set it, so the clamps,
-// the words and the drives building their handling again are the console's own; so are a shoved ship's two, under
-// `hullParts`, through `tuneHull`. A slider's range is ours, chosen
-// wide enough to try anything sensible; a number typed into its box may go past it, as far as the helper allows.
+// the words and the drives building their handling again are the console's own; so are those of what a hull does at a
+// wall and of a shoved ship, under `hullParts`, through `tuneHull`. A slider's range is ours, chosen wide enough to try
+// anything sensible; a number typed into its box may go past it, as far as the helper allows.
 //
 // Pure: it imports the tune tables and nothing of the page, so a node test moves every dial through the real tables.
 import type { ChoiceDial, DialGroup, DialSet, NumberDial } from '../ui/dials.ts';
 import { readDials } from '../ui/dials.ts';
 import { ENGINE_TUNE, tuneEngines, type EngineTune } from './drivetrain.ts';
+import { ENGINE_LOOK_DIALS } from './engineDials.ts';
 import { HULL_RULE, tuneHull } from './hullRule.ts';
 import type { RaceNumber } from './raceMath.ts';
 import { CEILING_LEAST, CEILING_MOST, RACE_BASE, RACE_TUNE, tuneBase, tuneRace, type RaceTune } from './raceTune.ts';
@@ -146,11 +147,22 @@ export const RACE_DIALS: DialSet = { helper: 'race', groups: RACE_GROUPS, shippe
 export const ENGINE_DIALS: DialSet = { helper: 'engines', groups: ENGINE_GROUPS, shipped: readDials(ENGINE_GROUPS) };
 
 /** A number of `HULL_RULE`, set through `tuneHull`. */
-function hull(k: 'skidDrag' | 'skidEnd', label: string, min: number, max: number, step: number, unit: string, note: string): NumberDial {
+function hull(k: 'wallHold' | 'crashAngle' | 'scrapeHull' | 'crashHull' | 'outSpeed' | 'skidDrag' | 'skidEnd', label: string, min: number, max: number, step: number, unit: string, note: string): NumberDial {
   return { kind: 'number', key: k, label, note, min, max, step, unit, get: () => HULL_RULE[k], set: (v) => tuneHull({ [k]: v }) };
 }
 
 const HULL_GROUPS: DialGroup[] = [
+  {
+    title: 'Walls, scrapes and crashes',
+    note: 'For ships, speeders and pods outside a race: a race keeps its own. They work at once, on what already stands.',
+    dials: [
+      hull('wallHold', 'How much walls hold a ship', 0, 1, 0.05, '', 'At 0 it slides along a wall, a station or another ship and keeps its speed, like a pod in a race. Higher slows it as it rubs, and catches it more easily between two walls.'),
+      hull('crashAngle', 'A crash from', 0, 90, 1, '°', 'How straight into a wall a hit must be to be a crash; anything flatter is a scrape. 90 is head on. At 0 every hit is a crash, at 90 none is.'),
+      hull('scrapeHull', 'A scrape costs', 0, 4, 0.1, '', 'How much hull a scrape takes for each m/s that went into the wall, once each time it touches. A race\'s is 0.3.'),
+      hull('crashHull', 'A crash costs', 0, 10, 0.5, '', 'How much hull a crash takes for each m/s lost. A fall and a hard landing cost the same.'),
+      hull('outSpeed', 'Let out of a tight place at', 0, 10, 0.5, 'm/s', 'When walls hold it and you steer or back away from them for a second, it goes back the way it came, this fast, until it is free. At 0 it stays where it is.'),
+    ],
+  },
   {
     title: 'A parked ship shoved along the ground',
     note: 'By another ship flown into it, or by the Force. It slides on its landing gear and is down again where it stops.',
@@ -161,13 +173,14 @@ const HULL_GROUPS: DialGroup[] = [
   },
 ];
 
-/** The dials of a parked ship shoved. */
+/** The dials of what a hull does at a wall, and of a parked ship shoved. */
 export const HULL_DIALS: DialSet = { helper: 'hullParts', groups: HULL_GROUPS, shipped: readDials(HULL_GROUPS) };
 
 /**
  * The dials a helper of `__debug` has, or null: what the debug menu asks as a helper is picked (a run's and the track
- * editor's are `src/race/trackDials.ts`, the motion blur's race view and follow rule `src/core/fx/motionDials.ts`).
+ * editor's are `src/race/trackDials.ts`, the motion blur's race view and follow rule `src/core/fx/motionDials.ts`, how
+ * every engine looks `engineDials.ts`).
  */
 export function vehicleDialsFor(helper: string): DialSet | null {
-  return helper === 'race' ? RACE_DIALS : helper === 'engines' ? ENGINE_DIALS : helper === 'hullParts' ? HULL_DIALS : helper === 'track' ? TRACK_DIALS : helper === 'motionTune' ? MOTION_DIALS : null;
+  return helper === 'race' ? RACE_DIALS : helper === 'engines' ? ENGINE_DIALS : helper === 'engineLook' ? ENGINE_LOOK_DIALS : helper === 'hullParts' ? HULL_DIALS : helper === 'track' ? TRACK_DIALS : helper === 'motionTune' ? MOTION_DIALS : null;
 }

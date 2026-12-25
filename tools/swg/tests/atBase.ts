@@ -28,14 +28,20 @@ export function stoodAt(rel: string, rev: string): string | null {
  * `rel` (from the repository's root) as it stood at `rev` (by default `PASS_BASE`), imported; null where git cannot answer.
  * Its relative imports and its imports of three are pointed at today's tree, so a module that imports three shares the
  * very instance the test does (a scratch folder has no `node_modules` to find it in). `beside` names the files (from the
- * root too) it imports that must be the old ones as well, where today's no longer hold what it asks of them.
+ * root too) it imports that must be the old ones as well, where today's no longer hold what it asks of them. `gone` holds the numbers
+ * it imports by name from a file whose own state the test shares, so that must stay today's, and which no longer has them.
  */
-export async function atBase<T>(rel: string, rev: string = PASS_BASE, beside: readonly string[] = []): Promise<T | null> {
+export async function atBase<T>(rel: string, rev: string = PASS_BASE, beside: readonly string[] = [], gone: Readonly<Record<string, number>> = {}): Promise<T | null> {
   const texts = new Map<string, string>();
   for (const r of [rel, ...beside]) {
     const text = stoodAt(r, rev);
     if (text === null) return null;
     texts.set(r, text);
+  }
+  for (const [name, value] of Object.entries(gone)) {
+    const parts = texts.get(rel)!.split(` ${name}, `);
+    if (parts.length !== 2) throw new Error(`${name} is asked for ${parts.length - 1} times in ${rel} at ${rev}, not once`);
+    texts.set(rel, `${parts.join(' ')}\nconst ${name} = ${value};\n`);
   }
   return await importTexts<T>(rel, texts);
 }

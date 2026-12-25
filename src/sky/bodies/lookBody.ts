@@ -47,6 +47,7 @@ import { bakeDrew, kitWithin, warmKit } from '../look/lookBake.ts';
 import { landingOf } from '../../core/gpu/patchWarm.ts';
 import { askPlanetStore, bakeWidthOf, labelPlanet, planetKept, planetStoreHook, planetStoreOn, readPlanet, setPlanetStoreCard, writePlanet, type PlanetLayers } from '../look/planetStore.ts';
 import { setVolumeQuality } from '../look/volume.js';
+import { TIER_NAMES, tierStart } from '../../ui/qualityTiers.ts';
 import { AIR } from '../air/airApi.ts';
 import { eyeExposureNode } from '../exposure/eyeBuffer.ts';
 import { markMotion } from '../../core/gpu/motion.ts';
@@ -741,9 +742,8 @@ export class LookBodies {
     setPictureSource(gamePictureSource((import.meta as unknown as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? '/'));
     const choice = lookAirChoiceFor(tier);
     setAirChoice(choice);
-    // a look's gas marched at the viewer's baked tiers alone, as the zone's volumes are (its live High, 13 to 47 ms in the
-    // viewer, is never the game's): Medium from the Medium tier up, Low below
-    setVolumeQuality(tier <= 1 ? 'low' : 'medium');
+    // a look's gas marched at the viewer's baked tiers alone, as the zone's volumes are (its live High is never the game's)
+    setVolumeQuality(tierStart('looks.gas', TIER_NAMES[tier]));
     // (the planet wave) each body's programs asked as it is made and waited on after the last is made, so the planets' programs
     // compile side by side while the next one's kit lands and bakes; every wait bounded by the screen's one deadline
     const asked: { b: LookBody; drew: Promise<boolean>; rec: Record<string, unknown> }[] = [];

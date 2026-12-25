@@ -209,9 +209,11 @@ export function buildGlb(meshes, { flipX = true, textures = new Map(), skin = nu
   const round4 = (v) => Math.round(v * 1e4) / 1e4;
 
   // `plain`: the shader's material with no detail map (a lower level's primitive with no second set under a
-  // detailed shader). The same name, so every rule the game keys on a shader's name still finds it.
-  const materialFor = (shader, plain = false) => {
-    const key = plain && detailed.has(shader) ? `${shader}\u0000plain` : shader;
+  // detailed shader). `window`: a window painted on a hull's skin, cut out of it (windowcut.mjs), marked for the
+  // game. The same name both, so every rule the game keys on a shader's name still finds it.
+  const materialFor = (shader, plain = false, window = false) => {
+    const own = plain && detailed.has(shader) ? `${shader}\u0000plain` : shader;
+    const key = window ? `${own}\u0000window` : own;
     if (!materialIndex.has(key)) {
       const mat = { name: shader, pbrMetallicRoughness: { baseColorFactor: [1, 1, 1, 1], metallicFactor: 0, roughnessFactor: 0.9 }, doubleSided: false };
       const tex = textures.get(shader);
@@ -233,7 +235,7 @@ export function buildGlb(meshes, { flipX = true, textures = new Map(), skin = nu
         if (embedded.mr) mat.pbrMetallicRoughness.metallicRoughnessTexture = { index: imageFor(embedded.mr) };
         // On the second coordinate set where the shader reads it there and this primitive carries it
         // (GLTFLoader makes that the texture's channel 1: a setting known at load, never on a live frame).
-        if (embedded.normal) mat.normalTexture = { index: imageFor(embedded.normal), ...(tex.normal.set === 1 && key === shader && detailed.has(shader) ? { texCoord: 1 } : {}) };
+        if (embedded.normal) mat.normalTexture = { index: imageFor(embedded.normal), ...(tex.normal.set === 1 && own === shader && detailed.has(shader) ? { texCoord: 1 } : {}) };
         // The highlight the client drew and whether the shader reflects, read off its own program and MATL,
         // for the runtime: under keys of their own and never under `swg`, since a transparent material with
         // `userData.swg` is drawn after the water and the surfaces plugin walks every material of a model
@@ -275,6 +277,7 @@ export function buildGlb(meshes, { flipX = true, textures = new Map(), skin = nu
         // Glass by name is marked for the runtime: it casts no shadow and clears while someone is aboard.
         if (tex.glass) mat.extras = { ...(mat.extras ?? {}), glass: true };
         if (tex.noShadow) mat.extras = { ...(mat.extras ?? {}), noShadow: true };
+        if (window) mat.extras = { ...(mat.extras ?? {}), window: true };
         // What the game animates or sets up per material (src/world/surfaces.ts reads it).
         const swg = {};
         if (tex.anim?.frames?.length > 1) {
@@ -289,7 +292,7 @@ export function buildGlb(meshes, { flipX = true, textures = new Map(), skin = nu
         // The detail map, which the game multiplies the base colour by at the second coordinate
         // set. It rides in `swg` rather than in a glTF slot of its own because glTF has no such
         // slot: three's aoMap is the only channel-1 texture it knows and that is not this.
-        if (tex.detail && detailed.has(shader) && key === shader) swg.detail = textureOf(tex.detail);
+        if (tex.detail && detailed.has(shader) && own === shader) swg.detail = textureOf(tex.detail);
         if (tex.scroll) swg.scroll = { map: tex.scroll.map.map(round4), alpha: tex.scroll.alpha ? tex.scroll.alpha.map(round4) : null };
         if (tex.alphaImage) swg.alphaMap = textureOf(tex.alphaImage, !!tex.scroll?.alpha);
         if (tex.alphaTest) swg.alphaTest = round4(tex.alphaTest);
@@ -350,7 +353,7 @@ export function buildGlb(meshes, { flipX = true, textures = new Map(), skin = nu
         const prim = {
           attributes,
           indices: pushAccessor(idx, 'SCALAR', idx instanceof Uint16Array ? 5123 : 5125, 34963),
-          material: materialFor(g.shader, plain),
+          material: materialFor(g.shader, plain, g.window),
           mode: 4,
         };
         // Morph targets: the character creator's shape sliders. A target's POSITION accessor

@@ -6,7 +6,8 @@
 // Pure: the tune table and the dials' shapes, nothing of the page.
 import type { ChoiceDial, DialGroup, DialSet, NumberDial } from '../ui/dials.ts';
 import { readDials } from '../ui/dials.ts';
-import { LANDMARK_MIN_SIZE_FLOOR, LANDMARK_TUNE, tuneLandmarks } from './landmarkMath.ts';
+import { joinChoice } from '../ui/qualityStarts.ts';
+import { LANDMARK_MIN_SIZE_FLOOR, LANDMARK_STARTS, LANDMARK_TUNE, tuneLandmarks } from './landmarkMath.ts';
 
 /** What the least half-span's slider says as it moves: it is written, and taken only behind a screen or a curtain. */
 export const MIN_SIZE_TAKEN = 'taken behind a short curtain by __debug.landmarks({ apply: true }), or at the next arrival';
@@ -20,12 +21,12 @@ function num(k: 'k' | 'minSize' | 'hysteresis' | 'sweepMetres', label: string, m
 /**
  * The size rule's switch as a dial (the owner, 2026-11-09: "I turned it on in the sliders ... Jabba's palace disappears no
  * matter what I do": the dials had no switch, only Drawn). main.ts hands it the app's own `setLandmarks` (collected behind
- * a short curtain in a world, at the next arrival elsewhere, and remembered in this browser); with none handed (a test) it
- * only writes the rule.
+ * a short curtain in a world, at the next arrival elsewhere, and remembered in this browser) and the same for its ↺ (`free`: the
+ * quality's own word again, and nothing remembered); with none handed (a test) they only write the rule.
  */
-export const LANDMARK_SWITCH: { set: ((on: boolean) => void) | null } = { set: null };
+export const LANDMARK_SWITCH: { set: ((on: boolean) => void) | null; free: (() => void) | null } = { set: null, free: null };
 
-const rule: ChoiceDial = {
+const plainRule: ChoiceDial = {
   kind: 'choice',
   key: 'on',
   label: 'Big things by size',
@@ -39,9 +40,15 @@ const rule: ChoiceDial = {
       return [on ? 'collecting the landmarks behind a short loading screen' : 'landmarks by size off'];
     }
     LANDMARK_TUNE.on = on;
+    LANDMARK_STARTS.hold('on');
     return ['taken at the next arrival'];
   },
 };
+const rule = joinChoice(plainRule, LANDMARK_STARTS, 'on', ['off', 'on'], () => {
+  if (LANDMARK_SWITCH.free) LANDMARK_SWITCH.free();
+  else LANDMARK_STARTS.free('on');
+  return [];
+});
 
 const drawn: ChoiceDial = {
   kind: 'choice',

@@ -29,14 +29,18 @@
 // handed in by the game through `DebugMenuDeps.dials`), and picked it shows them as sliders in place of the
 // arguments box, with Console beside them for the box. A slider sets its number through the helper's own
 // setter as it moves; nothing it sets is kept by itself, as with every knob, so the bar above them shows the
-// console line that sets every dial moved again, copies it, and pins it to run at start.
+// console line that sets every dial moved again, copies it, and pins it to run at start. A set may say its own
+// shelves (`dialShelves.ts`: the clouds'), which fold, and a folded part makes no row until it is opened; the
+// box under the bar finds a slider by any word of its name or its note, whatever shelf it stands on, and
+// "Changed only" lists the ones that stand away from their start.
 //
 // A helper may have a list as well (`DebugMenuDeps.list`: the track editor's gates, a row each with its buttons, on
 // the dev server alone), shown as a third mode beside the sliders and the box and drawn by the game's own code; the
 // window only gives it a place, a status line and a way to be drawn again.
 
-import { allDials, dialMoved, dialNumber, dialState, dialText, dialUnit, firstPage, movedArgs, movedLine, onPage, putDialState, resetDial, snapDial, type Dial, type DialGroup, type DialSet } from './dials.ts';
-// The lab-and-menu build of 3 December: every slider's undo (its own ↶, and Ctrl+Z and Ctrl+Y over all of them), as the planet viewer's.
+import { allDials, dialMoved, dialNumber, dialState, dialText, dialUnit, movedArgs, movedLine, onPage, putDialState, resetDial, snapDial, type Dial, type DialSet } from './dials.ts';
+import { choiceShown, findDials, idleWords, noteWords, pageHeld, placedDials, shelvesOf, whereWords, type FoundDial, type Shelf, type ShelfPart, type ShelfSection } from './dialShelves.ts';
+// Every slider's undo (its own ↶, and Ctrl+Z and Ctrl+Y over all of them), as the planet viewer's.
 import { DIAL_HISTORY_TUNE, DialHistory, type HistoryState } from './dialHistory.ts';
 // A sky kept from the cloud lab is a pin of this menu's own store: one at a time, the lab's Pin and the list here the same thing.
 import { KEPT_PIN_KEY, keptPinOf, pinKeptSky, putKeptPinState, unpinOnResetAll } from '../sky/clouds/cloudKeep.ts';
@@ -101,7 +105,14 @@ interface DialRow {
   reset: HTMLButtonElement;
   /** Its ↶: this slider back through its own earlier values. */
   back: HTMLButtonElement;
+  /** Why it does nothing now, under its note; hidden while it does something. */
+  why: HTMLElement;
 }
+
+/** The most sliders a search draws: past it, another word. */
+const FOUND_MOST = 60;
+const foldKey = (set: DialSet, s: Shelf, p?: ShelfPart): string => `${set.helper}:${s.id}${p ? `/${p.id}` : ''}`;
+const pageKey = (set: DialSet, x: ShelfSection): string => `${set.helper}:${x.id}`;
 
 /** One helper the list shows: where it hangs, and what the README says of it (undefined: nothing). */
 interface Helper extends HelperEntry {
@@ -293,7 +304,25 @@ const DEBUG_MENU_CSS = `
 .dbg-dialbar { display: flex; align-items: center; gap: 5px; flex: none; flex-wrap: wrap; }
 .dbg-dcount { color: var(--muted); font-size: 11px; white-space: nowrap; }
 .dbg-panel input.dbg-dline { flex: 1 1 220px; min-width: 120px; color: var(--shield); }
+.dbg-dialtools { display: flex; align-items: center; gap: 5px; flex: none; }
+.dbg-panel input.dbg-dfind { flex: 1 1 auto; min-width: 120px; font-family: system-ui, sans-serif; }
+.dbg-panel button.dbg-donly.on { color: var(--component); border-color: var(--component); }
 .dbg-dials { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding-right: 4px; }
+.dbg-shelf { margin: 0 0 8px; }
+.dbg-shelf > summary { cursor: pointer; list-style: none; padding: 3px 0; border-bottom: 1px solid var(--rule); font-size: 13px; font-weight: 700; letter-spacing: 0.06em; color: var(--accent); }
+.dbg-shelf > summary::-webkit-details-marker { display: none; }
+.dbg-shelf > summary::before { content: '▸ '; }
+.dbg-shelf[open] > summary::before { content: '▾ '; }
+.dbg-shelf > summary span { margin-left: 8px; font-size: 11px; font-weight: 400; letter-spacing: 0; color: var(--muted); }
+.dbg-shelf > .dbg-group { margin-left: 8px; }
+.dbg-shelf > .dbg-group > summary { font-size: 12px; color: var(--ink); text-transform: none; letter-spacing: 0; }
+.dbg-sect { margin: 10px 0 2px 12px; font-size: 11px; font-weight: 600; letter-spacing: 0.04em; color: var(--shield); }
+.dbg-panel button.dbg-where { display: block; margin: 8px 0 1px; padding: 0 6px; font-size: 11px; color: var(--shield); background: transparent; border-color: transparent; text-align: left; }
+.dbg-panel button.dbg-where:hover { border-color: var(--rule); }
+.dbg-panel button.dbg-add { color: var(--muted); border-style: dashed; }
+.dbg-dp { margin-left: 6px; padding: 0 4px; border: 1px solid var(--edge); border-radius: 3px; font-size: 10px; color: var(--muted); }
+.dbg-dial.idle .dbg-dl, .dbg-dial.idle .dbg-dv { color: var(--muted); }
+.dbg-di { grid-column: 1 / -1; color: var(--warn); font-size: 11px; line-height: 1.3; margin: -2px 0 9px; }
 .dbg-gnote { color: var(--muted); font-size: 11px; margin: 0 0 4px 12px; }
 .dbg-dial { display: grid; grid-template-columns: minmax(96px, 26%) minmax(80px, 1fr) 64px minmax(36px, 128px) 22px 22px; align-items: center; gap: 2px 6px; padding: 1px 0 1px 12px; }
 .dbg-facet { display: flex; flex-wrap: wrap; align-items: center; gap: 3px; margin: 2px 0 4px 12px; }
@@ -302,7 +331,7 @@ const DEBUG_MENU_CSS = `
 .dbg-panel button.dbg-page.on { color: var(--accent); border-color: var(--accent); }
 .dbg-panel button.dbg-page.held { color: var(--component); }
 .dbg-pnote { color: var(--muted); font-size: 11px; margin: 0 0 4px 12px; }
-.dbg-dl { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dbg-dl { overflow-wrap: anywhere; line-height: 1.25; }
 .dbg-dial.moved .dbg-dl { color: var(--component); }
 .dbg-panel input.dbg-range { width: 100%; margin: 0; padding: 0; border: none; background: transparent; accent-color: var(--accent); }
 .dbg-panel input.dbg-dv { width: 100%; padding: 1px 4px; text-align: right; }
@@ -362,8 +391,21 @@ export class DebugMenu {
   private readonly histories = new Map<string, DialHistory>();
   /** The timer that makes a change still moving a step once it stands still; 0 when none is out. */
   private settleTimer = 0;
-  /** The page each group shown a page at a time stands on, by helper and group title. */
+  /** Under the bar: the box that finds a slider, and the button that shows the moved ones alone. */
+  private readonly dialTools: HTMLElement;
+  private readonly dialFind: HTMLInputElement;
+  private readonly dialOnly: HTMLButtonElement;
+  private onlyMoved = false;
+  /** How many sliders the box or "Changed only" found last; null while the shelves are shown. */
+  private found: number | null = null;
+  /** Each set's sliders on their shelves, arranged once. */
+  private readonly shelved = new WeakMap<DialSet, Shelf[]>();
+  /** Which headings stand open, by helper, shelf and part, where one was folded or opened by hand. */
+  private readonly folds = new Map<string, boolean>();
+  /** The page each heading shown a page at a time stands on, by helper and heading. */
   private readonly pages = new Map<string, string[]>();
+  /** The row of page buttons whose every choice was asked for ("+ add for an hour or a weather"); '' for none. */
+  private asked = '';
   /** The picked helper's dials, or null when it has none. */
   private dialSet: DialSet | null = null;
   /** The picked helper's list, or null when it has none. */
@@ -376,8 +418,6 @@ export class DebugMenu {
    */
   private viewMode: ViewMode = 'sliders';
   private readonly dialRows = new Map<string, DialRow>();
-  /** The groups of dials folded shut, by title, kept while the window is drawn again. */
-  private readonly dialShut = new Set<string>();
   /** The README's table, once it has been read; null until the first opening has fetched it. */
   private rows: DebugRow[] | null = null;
   private docs: Map<string, DebugDoc> = new Map();
@@ -498,9 +538,19 @@ export class DebugMenu {
     this.dialRedo.title = 'the last change taken back done again (Ctrl+Y or Ctrl+Shift+Z)';
     for (const b of [this.dialResetAll, this.dialCopy, this.dialPin, this.dialUndo, this.dialRedo]) b.type = 'button';
     this.dialBar.append(this.dialCount, this.dialLine, this.dialUndo, this.dialRedo, this.dialResetAll, this.dialCopy, this.dialPin);
+    // Under the bar, a box that finds a slider by any word of its name or its note, and the ones moved alone.
+    this.dialTools = el('div', 'dbg-dialtools hidden');
+    this.dialFind = el('input', 'dbg-dfind');
+    this.dialFind.type = 'search';
+    this.dialFind.placeholder = 'find a slider by any word of its name or what it does';
+    this.dialFind.spellcheck = false;
+    this.dialOnly = el('button', 'dbg-donly', 'Changed only');
+    this.dialOnly.type = 'button';
+    this.dialOnly.title = 'only the sliders that stand away from their start, from every shelf';
+    this.dialTools.append(this.dialFind, this.dialOnly);
     this.dialsEl = el('div', 'dbg-dials hidden');
     this.listView = el('div', 'dbg-listview hidden');
-    main.append(this.titleEl, this.docEl, this.exEl, this.callRow, this.dialBar, this.statusEl, this.outEl, this.dialsEl, this.listView, this.linesHead, this.linesEl);
+    main.append(this.titleEl, this.docEl, this.exEl, this.callRow, this.dialBar, this.dialTools, this.statusEl, this.outEl, this.dialsEl, this.listView, this.linesHead, this.linesEl);
     body.append(side, main);
     this.panel.append(body);
 
@@ -516,6 +566,11 @@ export class DebugMenu {
     this.dialPin.addEventListener('click', () => this.pinDials());
     this.dialUndo.addEventListener('click', () => this.undoDials(false));
     this.dialRedo.addEventListener('click', () => this.undoDials(true));
+    this.dialFind.addEventListener('input', () => this.drawDials());
+    this.dialOnly.addEventListener('click', () => {
+      this.onlyMoved = !this.onlyMoved;
+      this.drawDials();
+    });
 
     // Keys pressed inside the window are the window's: Escape shuts it, the menu's own key shuts it
     // (from a typed line only when it types nothing), and nothing else is let through to the game's
@@ -706,8 +761,12 @@ export class DebugMenu {
     return b;
   }
 
-  /** Pick a helper: its words, its examples, and the box filled from the first of them. */
-  private pick(h: Helper, focus: boolean, args?: string): void {
+  /** Pick a helper: its words, its examples, and the box filled from the first of them. `finding`: with the words in the find box kept. */
+  private pick(h: Helper, focus: boolean, args?: string, finding = false): void {
+    if (!finding && h !== this.selected) {
+      this.dialFind.value = '';
+      this.onlyMoved = false;
+    }
     this.selected = h;
     this.store.last = { helper: h.name, on: h.on, args: '' };
     saveStore(this.store);
@@ -818,6 +877,7 @@ export class DebugMenu {
     for (const e of [this.docEl, this.exEl, this.outEl]) e.classList.toggle('hidden', own);
     if (this.selected) this.callRow.classList.toggle('hidden', own);
     this.dialBar.classList.toggle('hidden', !dials);
+    this.dialTools.classList.toggle('hidden', !dials);
     this.dialsEl.classList.toggle('hidden', !dials);
     this.listView.classList.toggle('hidden', !list);
     const lines = !own && this.written > 0;
@@ -878,62 +938,199 @@ export class DebugMenu {
     });
   }
 
-  /** Every dial's row, made afresh: on a pick, on a change of mode, and on a group's page picked. */
+  /**
+   * The sliders on their shelves (`dialShelves.ts`), or the ones found where something is typed in the find box or "Changed only" is on:
+   * drawn on a pick, on a change of mode, on a page picked and on a letter typed. A part folded shut makes no row until it is opened.
+   */
   private drawDials(): void {
     const set = this.dialSet;
     this.dialRows.clear();
+    this.found = null;
     this.keepFocus(() => {
       this.dialsEl.replaceChildren();
       if (!set) return;
-      for (const g of set.groups) {
-        const d = el('details', 'dbg-group');
-        d.open = !this.dialShut.has(g.title);
-        d.append(el('summary', '', g.title));
-        d.addEventListener('toggle', () => {
-          if (d.open) this.dialShut.delete(g.title);
-          else this.dialShut.add(g.title);
-        });
-        if (g.note) d.append(el('div', 'dbg-gnote', g.note));
-        // A group shown a page at a time (a cloud type's sheets: which type, which situation): a row of buttons a facet, the page's
-        // own notes, then its dials. Every dial stays the group's: moved, reset, copied and undone wherever its page stands.
-        const page = g.facets?.length ? this.pageOf(set, g) : null;
-        if (g.facets?.length && page) {
-          g.facets.forEach((f, i) => {
-            const row = el('div', 'dbg-facet');
-            row.append(el('span', '', f.label));
-            for (const c of f.choices) {
-              const want = page.slice();
-              want[i] = c.id;
-              const held = g.dials.some((x) => onPage(x, want.slice(0, i + 1)) && dialMoved(set, x));
-              const b = el('button', `dbg-page${page[i] === c.id ? ' on' : ''}${held ? ' held' : ''}`, c.label);
-              b.type = 'button';
-              b.title = `${c.note ?? c.label}${held ? ' (something here stands off its start)' : ''}`;
-              b.addEventListener('click', () => {
-                this.pages.set(`${set.helper}:${g.title}`, want);
-                this.drawDials();
-              });
-              row.append(b);
-            }
-            d.append(row);
-          });
-          for (const line of g.pageNotes?.(page) ?? []) d.append(el('div', 'dbg-pnote', line));
-        }
-        for (const dial of g.dials) if (onPage(dial, page)) d.append(this.dialRow(dial));
-        this.dialsEl.append(d);
+      const shelves = this.shelvesOf(set);
+      if (this.dialFind.value.trim() || this.onlyMoved) {
+        this.drawFound(set, shelves);
+        return;
+      }
+      for (const s of shelves) {
+        const parts = (into: HTMLElement): void => {
+          for (const p of s.parts) {
+            into.append(
+              this.fold('dbg-group', p.title, '', foldKey(set, s, p), p.shut, (box) => {
+                if (p.note) box.append(el('div', 'dbg-gnote', p.note));
+                for (const x of p.sections) this.drawSection(set, x, box);
+              }),
+            );
+          }
+        };
+        // (A set with no shelves of its own is one with no name: its groups stand by themselves.)
+        if (s.title) this.dialsEl.append(this.fold('dbg-shelf', s.title, s.note, foldKey(set, s), s.shut, parts));
+        else parts(this.dialsEl);
       }
     });
     this.drawDialBar();
   }
 
-  /** The page a group stands on (its first until another is picked). */
-  private pageOf(set: DialSet, g: DialGroup): string[] {
-    const k = `${set.helper}:${g.title}`;
+  private shelvesOf(set: DialSet): Shelf[] {
+    let s = this.shelved.get(set);
+    if (!s) {
+      s = shelvesOf(set);
+      this.shelved.set(set, s);
+    }
+    return s;
+  }
+
+  /** A heading that folds, what it holds made when it is first open, and whether it is open kept while the window is drawn again. */
+  private fold(cls: string, title: string, note: string, key: string, shut: boolean, fill: (into: HTMLElement) => void): HTMLElement {
+    const d = el('details', cls);
+    d.open = this.folds.get(key) ?? !shut;
+    const s = el('summary', '', title);
+    if (note) s.append(el('span', '', note));
+    d.append(s);
+    let filled = false;
+    const show = (): void => {
+      if (filled || !d.open) return;
+      filled = true;
+      fill(d);
+    };
+    show();
+    d.addEventListener('toggle', () => {
+      this.folds.set(key, d.open);
+      show();
+    });
+    return d;
+  }
+
+  /**
+   * One heading's sliders. Where they are shown a page at a time (a cloud type's: which type, which hour or weather) a row of buttons for
+   * each choice stands over them, then the page's own notes. A row of one choice says nothing and is not drawn, and one whose first choice
+   * stands alone shows the others only where they hold a change, with a button that brings them all up.
+   */
+  private drawSection(set: DialSet, x: ShelfSection, into: HTMLElement): void {
+    if (x.title) into.append(el('h5', 'dbg-sect', x.title));
+    if (x.note) into.append(el('div', 'dbg-gnote', x.note));
+    const page = x.pages.length ? this.pageOf(set, x) : null;
+    if (page) {
+      for (const f of x.pages) {
+        if (f.choices.length < 2) continue;
+        const row = el('div', 'dbg-facet');
+        row.append(el('span', '', f.label));
+        const asked = `${pageKey(set, x)}:${f.at}`;
+        let hidden = 0;
+        for (const c of f.choices) {
+          if (this.asked !== asked && !choiceShown(set, x, f, page, c.id)) {
+            hidden++;
+            continue;
+          }
+          const held = pageHeld(set, x, f, page, c.id);
+          const b = el('button', `dbg-page${page[f.at] === c.id ? ' on' : ''}${held ? ' held' : ''}`, c.label);
+          b.type = 'button';
+          b.title = `${c.note ?? c.label}${held ? ' (something here stands off its start)' : ''}`;
+          b.addEventListener('click', () => {
+            const want = page.slice();
+            want[f.at] = c.id;
+            this.asked = '';
+            this.pages.set(pageKey(set, x), want);
+            this.drawDials();
+          });
+          row.append(b);
+        }
+        if (hidden) {
+          const b = el('button', 'dbg-page dbg-add', `+ ${f.add}`);
+          b.type = 'button';
+          b.addEventListener('click', () => {
+            this.asked = asked;
+            this.drawDials();
+          });
+          row.append(b);
+        }
+        into.append(row);
+      }
+      for (const line of x.pageNotes?.(page) ?? []) into.append(el('div', 'dbg-pnote', line));
+    }
+    for (const dial of x.dials) if (onPage(dial, page)) into.append(this.dialRow(dial));
+  }
+
+  /** The page a heading's sliders stand on (its first until another is picked). */
+  private pageOf(set: DialSet, x: ShelfSection): string[] {
+    const k = pageKey(set, x);
     let p = this.pages.get(k);
-    if (!p || p.length !== (g.facets?.length ?? 0)) {
-      p = firstPage(g);
+    if (!p || p.length !== x.pages.length || x.pages.some((f, i) => !f.choices.some((c) => c.id === p![i]))) {
+      p = x.first.slice();
       this.pages.set(k, p);
     }
     return p;
+  }
+
+  /**
+   * The sliders found, each under where it lives (pressed, that shelf is opened at it), and under them the other helpers whose sliders
+   * answer the same words, since what one looks for may be another tool's (the sun's own shadows are `shadowPass`').
+   */
+  private drawFound(set: DialSet, shelves: readonly Shelf[]): void {
+    const typed = this.dialFind.value;
+    const found = findDials(set, shelves, typed, this.onlyMoved);
+    this.found = found.length;
+    const none = this.onlyMoved ? (typed.trim() ? 'nothing with those words stands away from its start' : 'nothing stands away from its start') : 'no slider here has all of those words';
+    if (!found.length) this.dialsEl.append(el('div', 'dbg-none', none));
+    let where = '';
+    for (const f of found.slice(0, FOUND_MOST)) {
+      const w = whereWords(f);
+      if (w !== where) {
+        where = w;
+        const b = el('button', 'dbg-where', w);
+        b.type = 'button';
+        b.title = 'show it on its shelf';
+        b.addEventListener('click', () => this.showDial(set, f));
+        this.dialsEl.append(b);
+      }
+      this.dialsEl.append(this.dialRow(f.dial));
+    }
+    if (found.length > FOUND_MOST) this.dialsEl.append(el('div', 'dbg-none', `and ${found.length - FOUND_MOST} more: type another word`));
+    for (const h of this.helpers) {
+      if (h.on !== 'debug' || h.name === set.helper) continue;
+      const other = this.deps.dials?.(h.name) ?? null;
+      const n = other ? findDials(other, this.shelvesOf(other), typed, this.onlyMoved).length : 0;
+      if (!n) continue;
+      const b = el('button', 'dbg-where', `also in ${h.name}: ${n} slider${n === 1 ? '' : 's'}`);
+      b.type = 'button';
+      b.addEventListener('click', () => this.pick(h, false, undefined, true));
+      this.dialsEl.append(b);
+    }
+  }
+
+  /** A slider found, shown where it lives: its shelf and its part opened, its page turned to, and its row in view. */
+  private showDial(set: DialSet, f: FoundDial): void {
+    this.dialFind.value = '';
+    this.onlyMoved = false;
+    this.folds.set(foldKey(set, f.shelf), true);
+    this.folds.set(foldKey(set, f.shelf, f.part), true);
+    if (f.dial.page && f.section.pages.length) this.pages.set(pageKey(set, f.section), [...f.dial.page]);
+    this.drawDials();
+    this.dialRows.get(f.dial.key)?.row.scrollIntoView?.({ block: 'center' });
+  }
+
+  /**
+   * Turned to a page by a heading's id, or by the title of the group its sliders are kept in (every heading that has sliders of that group on
+   * that page), and the first of them opened. False where there is none.
+   */
+  private turnTo(set: DialSet, name: string, page: readonly string[]): boolean {
+    const g = set.groups.find((x) => x.title === name && x.facets?.length);
+    let any = false;
+    for (const s of this.shelvesOf(set)) {
+      for (const p of s.parts) {
+        for (const x of p.sections) {
+          if (!x.pages.length || !(x.id === name || (g && x.dials.some((d) => d.page && g.dials.includes(d) && onPage(d, page))))) continue;
+          this.pages.set(pageKey(set, x), x.first.map((v, i) => page[i] ?? v));
+          if (any) continue;
+          any = true;
+          this.folds.set(foldKey(set, s), true);
+          this.folds.set(foldKey(set, s, p), true);
+        }
+      }
+    }
+    return any;
   }
 
   /** The picked helper's undo history (each helper its own; the window's, in memory). */
@@ -1022,16 +1219,23 @@ export class DebugMenu {
   }
 
   private dialRow(d: Dial): HTMLElement {
+    const set = this.dialSet;
     const row = el('div', 'dbg-dial');
     const label = el('span', 'dbg-dl', d.label);
-    label.title = d.note;
+    label.title = d.key;
+    if (d.players) {
+      const p = el('span', 'dbg-dp', 'players');
+      p.title = `a setting for anyone who plays, too: ${d.players} on the Graphics page`;
+      label.append(p);
+    }
     const reset = el('button', 'dbg-x dbg-dreset', '↺');
     reset.type = 'button';
-    reset.title = d.kind === 'number' && d.hold ? 'back to its start (a situation: its change cleared, back to the base)' : 'back where the game shipped it';
+    reset.title = 'back to its start';
     const back = el('button', 'dbg-x dbg-dback', '↶');
     back.type = 'button';
     back.title = 'this slider back through its own earlier values (Ctrl+Z steps back through every slider in the order moved)';
-    const r: DialRow = { dial: d, row, range: null, box: null, unit: null, choices: [], reset, back };
+    const why = el('div', 'dbg-di hidden');
+    const r: DialRow = { dial: d, row, range: null, box: null, unit: null, choices: [], reset, back, why };
     if (d.kind === 'number') {
       const range = el('input', 'dbg-range');
       range.type = 'range';
@@ -1044,10 +1248,10 @@ export class DebugMenu {
       box.spellcheck = false;
       box.title = 'type a number and press Enter: it may go past the slider, as far as the helper allows';
       const unit = el('span', 'dbg-du');
-      range.addEventListener('input', () => this.setDial(r, snapDial(Number(range.value), d.min, d.max, d.step)));
+      range.addEventListener('input', () => this.setDial(d, snapDial(Number(range.value), d.min, d.max, d.step)));
       box.addEventListener('change', () => {
         const v = Number(box.value.trim());
-        if (box.value.trim() && Number.isFinite(v)) this.setDial(r, v);
+        if (box.value.trim() && Number.isFinite(v)) this.setDial(d, v);
         else this.drawDialRow(r);
       });
       Object.assign(r, { range, box, unit });
@@ -1058,36 +1262,49 @@ export class DebugMenu {
         const b = el('button', 'dbg-choice', c);
         b.type = 'button';
         b.title = d.note;
-        b.addEventListener('click', () => this.setDial(r, c));
+        b.addEventListener('click', () => this.setDial(d, c));
         r.choices.push(b);
         wrap.append(b);
       }
       row.append(label, wrap, back, reset);
     }
-    reset.addEventListener('click', () => this.resetRow(r));
+    reset.addEventListener('click', () => this.resetRow(d));
     back.addEventListener('click', () => this.backDial(d.key));
-    row.append(el('div', 'dbg-dn', d.note));
+    row.append(el('div', 'dbg-dn', set ? noteWords(set, d) : d.note), why);
     this.dialRows.set(d.key, r);
     this.drawDialRow(r);
     return r.row;
   }
 
-  /** A row's ↺: back where it shipped (a held dial to its own start: a situation's change cleared), a step of its own at once. */
-  private resetRow(r: DialRow): void {
+  /** A slider's ↺: back to its start (a held dial to its own: a situation's change cleared), a step of its own at once. */
+  private resetRow(d: Dial): void {
     const set = this.dialSet;
     if (!set) return;
-    const d = r.dial;
     const from = dialState(set, d);
     const words = resetDial(set, d);
     this.history()?.changedNow(d.key, from, dialState(set, d), performance.now());
-    this.drawDialRow(r);
-    this.drawDialBar();
+    this.drawAfter(d);
     this.status(words.length ? `${d.label}: ${words.join('; ')}` : `${d.label}: back at its start, ${dialText(d)}`, words.length ? 'warn' : 'ok');
   }
 
-  /** One dial set through its helper's own setter, its row and the bar written again, and what the helper said. */
-  private setDial(r: DialRow, v: number | string): void {
-    const d = r.dial;
+  /** What a slider moved changes on the page: its own row where it is drawn, why others do nothing now, and the bar. */
+  private drawAfter(d: Dial): void {
+    const r = this.dialRows.get(d.key);
+    if (r) this.drawDialRow(r);
+    for (const x of this.dialRows.values()) if (x.dial.idle) this.drawIdle(x);
+    this.drawDialBar();
+  }
+
+  /** Why a slider does nothing now, under its note ("needs Storms on"): it stays in its row and says so. */
+  private drawIdle(r: DialRow): void {
+    const why = idleWords(r.dial);
+    r.why.textContent = why;
+    r.why.classList.toggle('hidden', !why);
+    r.row.classList.toggle('idle', !!why);
+  }
+
+  /** One dial set through its helper's own setter, its row (where it is drawn) and the bar written again, and what the helper said. */
+  private setDial(d: Dial, v: number | string): void {
     const set = this.dialSet;
     const from = dialState(set, d);
     let words: string[];
@@ -1096,8 +1313,7 @@ export class DebugMenu {
     // A step of the history a moment after it stops moving (a drag's every input is one change).
     this.history()?.changed(d.key, from, dialState(set, d), performance.now());
     this.settleSoon();
-    this.drawDialRow(r);
-    this.drawDialBar();
+    this.drawAfter(d);
     this.status(words.length ? `${d.label}: ${words.join('; ')}` : `${d.label}: ${dialText(d)}`, words.length ? 'warn' : 'ok');
   }
 
@@ -1118,11 +1334,16 @@ export class DebugMenu {
     r.row.classList.toggle('moved', moved);
     r.reset.classList.toggle('off', !moved);
     r.back.classList.toggle('off', !this.history()?.canBack(d.key));
+    this.drawIdle(r);
   }
 
-  /** Every row read again (the console, or the bar's Reset all, may have moved any of them). */
+  /** Every row read again (the console, or the bar's Reset all, may have moved any of them), and "Changed only" listed afresh. */
   private refreshDials(): void {
     if (!this.showingDials) return;
+    if (this.onlyMoved) {
+      this.drawDials();
+      return;
+    }
     for (const r of this.dialRows.values()) this.drawDialRow(r);
     this.drawDialBar();
   }
@@ -1132,6 +1353,8 @@ export class DebugMenu {
     const set = this.dialSet;
     const moved = set ? allDials(set).filter((d) => dialMoved(set, d)).length : 0;
     this.dialCount.textContent = moved ? `${moved} moved` : 'as shipped';
+    this.dialOnly.textContent = moved ? `Changed only (${moved})` : 'Changed only';
+    this.dialOnly.classList.toggle('on', this.onlyMoved);
     this.dialLine.value = set ? movedLine(set) : '';
     this.dialLine.placeholder = 'move a slider: the line that sets it again is written here';
     // The clouds' Reset all also takes a kept sky's pin off, so it stands ready while one is pinned, even with nothing moved.
@@ -1630,7 +1853,7 @@ export class DebugMenu {
    * the call in the box (or unpins it with false), `atStart` ticks that pin to run at start (or clears
    * the tick), and `start` runs every ticked pin now, as a reload would once its first world is up.
    */
-  async drive(o: { open?: boolean; pick?: string; args?: string; run?: boolean; pin?: boolean; atStart?: boolean; start?: boolean; mode?: 'sliders' | 'console' | 'list'; dial?: { key: string; value: number | string }; resetDials?: boolean; pinDials?: boolean; page?: { group: string; page: string[] }; undo?: boolean; redo?: boolean; back?: string; reset?: string } = {}, say: (line: string) => void = () => {}): Promise<void> {
+  async drive(o: { open?: boolean; pick?: string; args?: string; run?: boolean; pin?: boolean; atStart?: boolean; start?: boolean; mode?: 'sliders' | 'console' | 'list'; dial?: { key: string; value: number | string }; resetDials?: boolean; pinDials?: boolean; page?: { group: string; page: string[] }; undo?: boolean; redo?: boolean; back?: string; reset?: string; find?: string; changed?: boolean; show?: string } = {}, say: (line: string) => void = () => {}): Promise<void> {
     // The list and the README as they stand, so the report that follows is the whole of it.
     this.readHelpers();
     await this.loadDocs();
@@ -1661,25 +1884,35 @@ export class DebugMenu {
       this.viewMode = o.mode;
       if (this.selected) this.drawSelected();
     }
-    // A dial moved as its slider or its box would move it, through the row the window holds for it.
+    // Something typed in the find box, and "Changed only" pressed or let go.
+    if (typeof o.find === 'string' || typeof o.changed === 'boolean') {
+      if (typeof o.find === 'string') this.dialFind.value = o.find;
+      if (typeof o.changed === 'boolean') this.onlyMoved = o.changed;
+      if (this.showingDials) this.drawDials();
+    }
+    // A slider shown on its shelf, as pressing where a found one lives does.
+    if (o.show && this.dialSet && this.showingDials) {
+      const f = placedDials(this.shelvesOf(this.dialSet)).find((x) => x.dial.key === o.show);
+      if (f) this.showDial(this.dialSet, f);
+      else this.status(`no slider called ${o.show} here`, 'bad');
+    }
+    // A dial moved as its slider or its box would move it, whichever shelf and page it stands on.
     if (o.dial) {
-      const r = this.dialRows.get(o.dial.key);
-      if (r) this.setDial(r, r.dial.kind === 'number' ? snapDial(Number(o.dial.value), r.dial.min, r.dial.max, r.dial.step) : String(o.dial.value));
+      const d = this.showingDials ? this.dialByKey(o.dial.key) : null;
+      if (d) this.setDial(d, d.kind === 'number' ? snapDial(Number(o.dial.value), d.min, d.max, d.step) : String(o.dial.value));
       else this.status(this.showingDials ? `no dial called ${o.dial.key} here` : 'pick a helper with dials, with its sliders shown, first', 'bad');
     }
-    // A group's page picked as its buttons would pick it; a slider's ↶ and ↺; Ctrl+Z and Ctrl+Y.
+    // A page picked as its buttons would pick it; a slider's ↶ and ↺; Ctrl+Z and Ctrl+Y.
     if (o.page && this.dialSet) {
-      const g = this.dialSet.groups.find((x) => x.title === o.page!.group);
-      if (g?.facets?.length) {
-        this.pages.set(`${this.dialSet.helper}:${g.title}`, o.page.page.slice(0, g.facets.length));
+      if (this.turnTo(this.dialSet, o.page.group, o.page.page)) {
         if (this.showingDials) this.drawDials();
-      } else this.status(`no group called ${o.page.group} shown a page at a time`, 'bad');
+      } else this.status(`nothing called ${o.page.group} shown a page at a time`, 'bad');
     }
     if (o.back) this.backDial(o.back);
     if (o.reset) {
-      const r = this.dialRows.get(o.reset);
-      if (r) this.resetRow(r);
-      else this.status(`no slider called ${o.reset} drawn here`, 'bad');
+      const d = this.showingDials ? this.dialByKey(o.reset) : null;
+      if (d) this.resetRow(d);
+      else this.status(`no slider called ${o.reset} here`, 'bad');
     }
     if (o.undo) this.undoDials(false);
     if (o.redo) this.undoDials(true);
@@ -1725,7 +1958,10 @@ export class DebugMenu {
             // The history of these sliders (the window's, in memory): steps to undo and to redo.
             undo: this.histories.get(ds.helper)?.undone.length ?? 0,
             redo: this.histories.get(ds.helper)?.redone.length ?? 0,
-            pages: Object.fromEntries(ds.groups.filter((g) => g.facets?.length).map((g) => [g.title, this.pageOf(ds, g)])),
+            pages: Object.fromEntries(this.shelvesOf(ds).flatMap((s) => s.parts.flatMap((p) => p.sections.filter((x) => x.pages.some((f) => f.choices.length > 1)).map((x) => [x.id, this.pageOf(ds, x)])))),
+            // The keys drawn now, and how many the find box or "Changed only" found (null: the shelves are shown).
+            drawn: [...this.dialRows.keys()],
+            found: this.found,
           }
         : null,
       keptSky: this.keptSkyPin() !== null,

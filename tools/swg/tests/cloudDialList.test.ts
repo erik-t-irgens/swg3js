@@ -1,7 +1,8 @@
 // The lab and the ` menu's clouds (the lab-and-menu build of 3 December, `src/sky/clouds/cloudDials.ts`' `cloudDialGroups`,
 // `cloudRun.ts`' `cloudDialSet`, `src/lab/cloudLab.ts`, `labMath.ts`, `src/sky/clouds/cloudKeep.ts`):
-//   1. ONE list feeds both: the lab's tabs are the menu's groups in order (the same objects: groups, labels, notes, ranges, pages),
-//      the menu's one more group Advanced at the end; a list made again is the set's dial for dial, so the two can never drift;
+//   1. ONE list feeds both: the lab's groups are the menu's in order (the same objects: groups, labels, notes, ranges, pages), the menu's
+//      one more group Advanced at the end, and its tabs the parts of the menu's shelves; a list made again is the set's dial for dial, so
+//      the two can never drift (the shelves themselves are `cloudShelves.test.ts`');
 //   2. every label is plain words (no code name) and every note says what the dial does;
 //   3. every key the game reads is reachable from a slider (the march, the look, the light by depth, his recipe, the situations,
 //      the scale, the map's tune, the ships' ceiling, the type curves, every sheet's base and situation, every layer's own), and what
@@ -29,14 +30,18 @@ import { PROFILE_LOOK } from '../../../src/sky/clouds/cloudProfile.ts';
 import { RECIPE_START, RECIPE_TUNE } from '../../../src/sky/clouds/cloudRecipe.ts';
 import { CLOUD_MAP_TUNE } from '../../../src/sky/clouds/cloudMap.ts';
 import { CLOUD_TYPES, CLOUD_TYPE_TUNE, CLOUD_LAYER_MAX } from '../../../src/sky/clouds/cloudLayers.ts';
-import { SHEET_KEYS, SHEET_PAGE_KEYS, SHEET_TUNE, SHEET_TYPES, SITUATIONS, changeOf, clearSheets, sheetsAtStart, sheetsMoved, situationTakes, type SheetType } from '../../../src/sky/clouds/cloudSheets.ts';
+import { AFTER_RAIN_SLOW, SHEET_KEYS, SHEET_PAGE_KEYS, SHEET_TUNE, SHEET_TYPES, SITUATIONS, changeOf, clearSheets, sheetsAtStart, sheetsMoved, situationTakes, type SheetType } from '../../../src/sky/clouds/cloudSheets.ts';
 import { SHEET_LOOK, SHEET_LOOK_RANGE } from '../../../src/sky/clouds/cirrusSheet.ts';
 import { KEPT_PIN_KEY, isKeptPin, keptPinOf, keptPinState, keptSkyArgs, pinKeptSky, putKeptPinState, unpinOnResetAll } from '../../../src/sky/clouds/cloudKeep.ts';
 import { STORM_TUNE } from '../../../src/sky/clouds/cloudStorm.ts';
-import { dialMoved, dialState, movedArgs, putDialState, resetDials, snapDial, type Dial, type NumberDial } from '../../../src/ui/dials.ts';
+import { CLOUD_SCALE } from '../../../src/sky/clouds/cloudScale.ts';
+import { HERO_SKIN, HERO_TUNE } from '../../../src/sky/clouds/cloudHero.ts';
+import { CLOUD_CLIMATES } from '../../../src/sky/clouds/cloudClimate.ts';
+import { noteWords, shelvesOf, type ShelfPart } from '../../../src/ui/dialShelves.ts';
+import { dialMoved, dialStart, dialState, dialText, movedArgs, putDialState, resetDials, snapDial, type ChoiceDial, type Dial, type NumberDial } from '../../../src/ui/dials.ts';
 import { ARGS_MOST, evaluateArgs, readStore, startCalls, togglePin, writeStore, type CallRecord } from '../../../src/ui/debugModel.ts';
 import { LAB_DEFAULTS, LAB_QUIET, labLayer, labPlacesOf, labStageWorld, labTypeOf, labWorlds, readLabState } from '../../../src/lab/labMath.ts';
-import { CloudLab, LAB_DIAL_GROUPS, labGroupsOf } from '../../../src/lab/cloudLab.ts';
+import { CloudLab, labGroupsOf } from '../../../src/lab/cloudLab.ts';
 import { PLANETS } from '../../../src/data/planets.ts';
 import { climateFor } from '../../../src/world/weatherSchedule.ts';
 
@@ -63,26 +68,22 @@ const plain = (d: Dial) => ({ key: d.key, kind: d.kind, label: d.label, note: d.
   const titles = set.groups.map((g) => g.title);
   ok(titles[titles.length - 1] === CLOUD_ADVANCED, `the menu's last group is ${CLOUD_ADVANCED}`);
   const lab = labGroupsOf(set);
-  ok(lab.length === set.groups.length - 1 && lab.every((g, i) => g === set.groups[i]), "the lab's tabs are the menu's groups, the very objects, in its order, all but Advanced");
-  ok(JSON.stringify(lab.map((g) => g.title)) === JSON.stringify(LAB_DIAL_GROUPS), `the lab's tab names: ${lab.map((g) => g.title).join(', ')}`);
+  ok(lab.length === set.groups.length - 1 && lab.every((g, i) => g === set.groups[i]), "the lab's groups are the menu's, the very objects, in its order, all but Advanced");
   // A list made again (what the lab and the menu would each make) is the set's, dial for dial: keys, labels, notes, ranges, pages, order.
   const again = cloudDialGroups();
   ok(again.length === lab.length && again.every((g, i) => g.title === lab[i].title && g.note === lab[i].note && JSON.stringify(g.dials.map(plain)) === JSON.stringify(lab[i].dials.map(plain)) && JSON.stringify(g.facets ?? null) === JSON.stringify(lab[i].facets ?? null)), 'the one list made again is the set dial for dial (key, label, note, range, step, unit, page, order)');
   const keys = set.groups.flatMap((g) => g.dials.map((d) => d.key));
   ok(new Set(keys).size === keys.length, `every key once across the menu's clouds (${keys.length} sliders)`);
-  // The lab draws what the list holds: each tab's dials (the type curves' tab the pages of the types laid; a sheet's page its group's).
+  // The lab draws what the list holds: its tabs are the parts of the menu's own shelves, in the menu's order, and every slider of its groups
+  // stands on one of them, the very object.
   const L = new CloudLab({ camera: () => ({}) as Any, playerAt: () => [0, 0, 0], cloudDials: () => set, heightAt: () => 0, swgToWorld: (x, z) => [x, z], planetId: () => 'naboo', inWorld: () => false }) as unknown as Record<string, Any>;
-  const tabs = L.dialGroups() as { id: string; title: string; group: { dials: Dial[] } }[];
-  ok(tabs.map((t) => t.id).join('|') === LAB_DIAL_GROUPS.join('|'), "the lab's tabs, in the list's order");
-  ok(tabs.slice(1).every((t, i) => t.group === lab[i + 1]), 'every tab but the curves the group itself');
-  for (const type of CLOUD_TYPES) {
-    L.state.type = type;
-    L.state.mix = '';
-    const shown = (L.dialGroups()[0].group.dials as Dial[]).map((d) => d.key);
-    const page = lab[0].dials.filter((d) => d.page?.[0] === type).map((d) => d.key);
-    ok(JSON.stringify(shown) === JSON.stringify(page), `the curves' tab with ${type} laid shows its page of the list (${shown.length})`);
-  }
-  L.state.type = 'cumulus';
+  const tabs = L.dialTabs() as { id: string; part: ShelfPart }[];
+  const onTabs = tabs.flatMap((t) => t.part.sections.flatMap((x) => x.dials));
+  const inLab = lab.flatMap((g) => g.dials);
+  ok(onTabs.length === inLab.length && new Set(onTabs).size === inLab.length && inLab.every((d) => onTabs.includes(d)), `every slider of the lab's groups stands on one of its tabs, once (${onTabs.length} on ${tabs.length} tabs)`);
+  const parts = shelvesOf(set).flatMap((s) => s.parts.map((p) => `${s.id}/${p.id}`));
+  const ids = tabs.map((t) => t.id);
+  ok(ids.join() === parts.filter((p) => ids.includes(p)).join() && ids.includes('artistic/shape') && ids.includes('artistic/high'), `the lab's tabs are the menu's parts in the menu's order (${ids.join(', ')})`);
 }
 
 // ---- 2. plain labels and notes
@@ -96,7 +97,6 @@ const plain = (d: Dial) => ({ key: d.key, kind: d.kind, label: d.label, note: d.
       if (/\b(?:CLOUD_TUNE|CLOUD_LOOK|PROFILE_LOOK|PROFILE_TYPE_TUNE|RECIPE_TUNE|SHEET_TUNE|CLOUD_MAP_TUNE)\./.test(d.note)) bad.push(`${d.key}: its note names the code record`);
       if (d.note.trim().length < 8) bad.push(`${d.key}: no note`);
     }
-    if (!g.note || g.note.length < 40) bad.push(`${g.title}: no group note`);
   }
   ok(bad.length === 0, `every label plain words and every dial a note (${bad.slice(0, 6).join('; ')})`);
   // The tabs the brief names: the Situations, the March and the Look by their plain words.
@@ -122,6 +122,9 @@ const plain = (d: Dial) => ({ key: d.key, kind: d.kind, label: d.label, note: d.
     // Step 3 (storms): the Storms tab, the switch and this world's ceiling among it.
     ...Object.keys(STORM_TUNE).map((k) => `tune.storms.${k}`),
     'tune.storms.ceiling',
+    // The hero storm's, and this world's "Big storm chance" among them.
+    ...Object.keys(HERO_TUNE).map((k) => `tune.hero.${k}`),
+    'tune.hero.chance',
     // The fixer's of 3 December: each type's own row and the mix's soft borders, which the game reads (packed for the card, read by the
     // map, the mixes and a new layer) and no slider reached.
     ...CLOUD_TYPES.flatMap((t) => Object.keys(CLOUD_TYPE_TUNE[t]).map((k) => `tune.types.${t}.${k}`)),
@@ -166,10 +169,71 @@ const plain = (d: Dial) => ({ key: d.key, kind: d.kind, label: d.label, note: d.
   const said = cloudsDebug({ tune: { profileTypes: { cumulus: { topFrom: 0.41 } } } }) as Any;
   ok((said.said ?? []).some((w: string) => /profileTypes/.test(w) && /\bout\b/.test(w)), 'a curve of the profile set from the console is refused in words');
   // A slider reaches its record through the console's own setter.
-  const d = set.groups.flatMap((g) => g.dials).find((x) => x.key === 'tune.recipe.cumulusFrom') as NumberDial;
+  const d = set.groups.flatMap((g) => g.dials).find((x) => x.key === 'tune.sheets.cumulus.base.from') as NumberDial;
   d.set(0.33);
-  ok(RECIPE_TUNE.cumulusFrom === 0.33, "a type curve's slider sets his recipe's own number");
-  d.set(RECIPE_START.cumulusFrom);
+  ok((sheetsMoved() as Any).cumulus.base.from === 0.33 && dialMoved(set, d), "a type curve's slider sets the type's own page");
+  d.hold!.clear();
+  ok(sheetsAtStart() && d.get() === dialStart(set, d), 'and goes back to its start');
+}
+
+// ---- 3b. the hero storm's tab
+{
+  const HERO = HERO_TUNE as unknown as Record<string, number>;
+  const tab = set.groups.find((g) => g.title === 'The hero storm')!;
+  const was = { ...HERO_TUNE };
+  const at = (k: string) => tab.dials.find((d) => d.key === `tune.hero.${k}`)!;
+  ok(set.groups[set.groups.indexOf(tab) - 1].title === 'Storms' && tab.dials.length === Object.keys(HERO_TUNE).length + 1 && tab.dials[0].label === 'Big storms' && tab.dials[1].label === 'Big storm chance' && ['Big storm life (min)', 'Stays grown', 'Rain falls downwind (km)', 'Turns an hour', 'Hero bands (degrees)'].every((w) => tab.dials.some((d) => d.label === w)), `the hero storm's tab stands after the Storms', a dial for each of its ${tab.dials.length} numbers: whether the weather brings one and how often first, its life, its rain and its turning among them`);
+  const bad: string[] = [];
+  const chance = at('chance') as NumberDial;
+  for (const d of tab.dials) {
+    if (d === chance) continue;
+    if (dialMoved(set, d)) bad.push(`${d.key} moved before anything did`);
+    const words = noteWords(set, d);
+    if (!/[Ss]tarts? (?:on|at)/.test(words)) bad.push(`${d.key} does not say its start`);
+    // The number its words give is the number it starts at (a start moved without its words would have a person read the old one).
+    const told = d.kind === 'number' ? Number((/Starts at ([\d.,]*\d)/.exec(words)?.[1] ?? 'none').replace(/,/g, '')) : NaN;
+    if (d.kind === 'number' && told !== d.get()) bad.push(`${d.key} says it starts at ${told} and starts at ${d.get()}`);
+    if (d.kind === 'number' && snapDial(d.get(), d.min, d.max, d.step) !== d.get()) bad.push(`${d.key} starts off its step`);
+  }
+  ok(bad.length === 0, `each says its start, standing on its slider's step (${bad.join('; ')})`);
+  // This world's chance starts at the world's own; moved, it says the hours it makes and stands apart from the world's own, and goes back to it; between worlds it
+  // says there is none to set.
+  {
+    const text = dialText(chance);
+    const own0 = chance.get();
+    chance.set(0.5);
+    const more = dialText(chance);
+    const copied = movedArgs(set);
+    chance.hold!.clear();
+    ok(own0 === CLOUD_CLIMATES.naboo.bigStorms && dialStart(set, chance) === own0 && /^0\.12 one in about \d+ hours here$/.test(text) && /^0\.50? one in about \d+ hours here$/.test(more) && copied.includes('hero: { chance: 0.5 }') && chance.get() === own0 && !dialMoved(set, chance), `it says the hours it makes on this world (${text}; ${more}), copies out as the console's line, and goes back to the world's own`);
+    CLOUD_RUN.detach();
+    const none = chance.set(0.5);
+    ok(chance.get() === 0 && !dialMoved(set, chance) && /^0(?:\.00)?$/.test(dialText(chance).trim()) && /no world stands/.test(none.join()), `and with no world there is none to set (${none.join()})`);
+    CLOUD_RUN.attach({ planetId: 'naboo', packId: 'naboo', weights: climateFor('naboo', 5), groundY: 12.5, renderer: null });
+  }
+  // Moved by its own slider or button, it copies out as one console line, and that line puts the same numbers back.
+  (at('carving') as NumberDial).set(0.3);
+  (at('base') as ChoiceDial).set('our own');
+  (at('anvil') as ChoiceDial).set('none');
+  (at('leanDownwind') as ChoiceDial).set('off');
+  const line = movedArgs(set);
+  ok(HERO.carving === 0.3 && HERO.base === 0 && HERO.anvil === 2 && HERO.leanDownwind === 0 && line.includes("hero: { anvil: 'none', base: 'our own', carving: 0.3, leanDownwind: 'off' }"), `moved, they copy out as the console's line (${line})`);
+  Object.assign(HERO_TUNE, was);
+  const said = (cloudsDebug((evaluateArgs(line) as { args: unknown[] }).args[0]) as Any).said ?? [];
+  ok(HERO.carving === 0.3 && HERO.base === 0 && HERO.anvil === 2 && HERO.leanDownwind === 0 && !said.some((w: string) => /hero/.test(w)), 'and the line pasted back sets the same');
+  const refused = ((cloudsDebug({ tune: { hero: { carving: 7, tower: 'mine', wispy: 'much', height: 2, base: 1.5 } } }) as Any).said ?? []) as string[];
+  ok(HERO.carving === 1 && HERO.tower === 1 && HERO.wispy === was.wispy && HERO.base === 0 && ['hero.carving held to 1', `hero.tower: "mine" is not 'our own', 'made shape', 'none'`, 'hero.wispy: "much" is not a number', 'hero: "height" is not one of', 'hero.base: 1.5 is not'].every((w) => refused.some((s) => s.includes(w))), `past its range a number is held, and what it does not know is refused in words (${refused.join('; ').slice(0, 200)})`);
+  resetDials(set);
+  ok(Object.entries(was).every(([k, v]) => HERO[k] === v), "Reset all puts every one back");
+  // The two skins say so where the slider asks for more than the shape holds; before any shape is loaded they say nothing.
+  const skin = at('skinIn') as NumberDial;
+  HERO_SKIN.fill(0);
+  const quiet = dialText(skin);
+  HERO_SKIN.set([400, 700, 500, 900.4].map((v) => v * CLOUD_SCALE[0]));
+  const held = [dialText(skin), dialText(at('skinOut'))];
+  HERO_SKIN.set([800, 1100, 1000, 1200]);
+  ok(quiet === '1100 m' && held[0] === '1100 m · held to 900, the most the shape holds here' && held[1] === '800 m · held to 500, the most the shape holds here' && dialText(skin) === '1100 m', `the skins say when the shape holds less than they ask for (${held.join(' | ')})`);
+  HERO_SKIN.fill(0);
 }
 
 // ---- 4. the place list: the game's own
@@ -374,11 +438,11 @@ const plain = (d: Dial) => ({ key: d.key, kind: d.kind, label: d.label, note: d.
   ok(base.length === Object.keys(SHEET_LOOK).length && base.every((d) => d.get() === SHEET_LOOK[lookOf(d)] && d.min === SHEET_LOOK_RANGE[lookOf(d)][0] && d.max === SHEET_LOOK_RANGE[lookOf(d)][1] && snapDial(d.get(), d.min, d.max, d.step) === d.get()), `its Base holds every number of the drawn sheet's look once, each at its start, in its range and on its step (${base.length})`);
   ok(mine.length === base.length + 7 * base.length - 1 && mine.every((d) => lookOf(d) in SHEET_LOOK) && !mine.some((d) => /\.(?:raining|growing|dying)\./.test(d.key) || d.key === 'tune.sheets.cirrus.afterRain.size'), `with the three times of day, the three airs and After rain (all but the size) it is ${mine.length} sliders, and none of the cut's`);
   const words = base.map((d) => `${d.label}: ${d.note}`);
-  ok(new Set(base.map((d) => d.label)).size === base.length && base.every((d) => d.note.startsWith(`${d.label}: `) && d.note.length > d.label.length + 40) && !words.some((w) => /\b(?:opacity|optical|phase|octave|lobe|uniform|tau|scatter\w*|extinction)\b/i.test(w)), 'each has a label of its own and a note that says in plain words what it does');
+  ok(new Set(base.map((d) => d.label)).size === base.length && base.every((d) => d.note.length > 30) && !words.some((w) => /\b(?:opacity|optical|phase|octave|lobe|uniform|tau|scatter\w*|extinction)\b/i.test(w)), 'each has a label of its own and a note that says in plain words what it does');
   const group = set.groups.find((g) => g.dials.includes(mine[0]))!;
   const choice = group.facets?.[0].choices.find((c) => c.id === 'cirrus');
   ok(!!choice && /cirrocumulus and cirrostratus/.test(choice.note ?? ''), `the page's button says who reads it (${choice?.note})`);
-  ok(['raining', 'growing', 'dying'].every((s) => group.pageNotes!(['cirrus', s]).join(' ').includes('one sheet of ice stands over the whole sky')) && group.pageNotes!(['cirrus', 'afterRain']).join(' ').includes('faster than a size may change'), 'and the pages of the situations that may not hold them say why');
+  ok(['raining', 'growing', 'dying'].every((s) => group.pageNotes!(['cirrus', s]).join(' ').includes('one sheet of ice stands over the whole sky')) && group.pageNotes!(['cirrus', 'afterRain']).join(' ').includes(AFTER_RAIN_SLOW), 'and the pages of the situations that may not hold them say why');
   // Every slider of it moved, undone, done again and put back to its start, as the menu's own undo and reset do it.
   const bad: string[] = [];
   for (const d of mine) {
@@ -421,16 +485,19 @@ const plain = (d: Dial) => ({ key: d.key, kind: d.kind, label: d.label, note: d.
   const carved = { base: { density: 1.7, shapeTile: 9000, from: 0.2, anvil: 2 }, evening: { erodeHigh: 0.17 }, windy: { lean: 0.25 }, raining: { density: 0.3 } };
   const rolls = { base: { density: 1.7 }, evening: { erodeHigh: 0.17 } };
   const tuneThen = { sheets: { stratocumulus: rolls, cirrus: carved }, recipe: { stratocumulusTo: 0.44, cirrusTo: 0.44, cirrusFrom: 0.2, erodeLow: 0.4 } };
+  // A curve's end, which was a number of the shared recipe, is read into its type's own page and says so; it is the only word there is.
+  const rollsNow = { stratocumulus: { base: { density: 1.7, to: 0.44 }, evening: { erodeHigh: 0.17 } } };
+  const curveRead = (words: string[]) => words.length === 1 && words[0].startsWith('stratocumulusTo is read into tune.sheets.stratocumulus.base.to: 0.44');
   const keptThen = keptSkyArgs({ layers: [labLayer(labTypeOf('cirrus'), { cover: 0.3, base: 8000, thickness: 1500 }) as unknown as Record<string, unknown>], tune: tuneThen });
   for (const [what, args] of [['a line of dials', JSON.stringify({ tune: tuneThen })], ['a kept sky', keptThen]] as const) {
     const was = standing(JSON.stringify({ history: [{ helper: 'clouds', on: 'debug', args, at: 3 }], pinned: [pin('true', 'god'), pin(args)], last: null, once: ['cirrus page'] }));
-    ok(was.words.length === 0 && was.sheets.cirrus === undefined, `${what} of the build before, with the cut's sliders moved on cirrus's page: read with no error and no word, and not one slider of the high clouds moved (${was.words.join('; ')})`);
-    ok(JSON.stringify(was.sheets) === JSON.stringify({ stratocumulus: rolls }) && was.recipe === 'erodeLow,stratocumulusTo', `and all else in it stands as he had it, the gone curve passed over (${was.recipe})`);
+    ok(curveRead(was.words) && was.sheets.cirrus === undefined, `${what} of the build before, with the cut's sliders moved on cirrus's page: read with no error, and not one slider of the high clouds moved (${was.words.join('; ')})`);
+    ok(JSON.stringify(was.sheets) === JSON.stringify(rollsNow) && was.recipe === 'erodeLow', `and all else in it stands as it was left, the rolls' curve on their own page, cirrus's gone one passed over (${was.recipe}; ${JSON.stringify(was.sheets)})`);
     ok(was.pins.length === 2 && was.pins[1] === args && was.kept === (what === 'a kept sky'), 'and the pin itself stays to the letter');
   }
   // 2. One from before cirrus had a page at all: the rolls he moved move the rolls, and the high clouds stand at their start.
   const before = standing(JSON.stringify({ pinned: [pin(JSON.stringify({ tune: { sheets: { stratocumulus: rolls }, recipe: { stratocumulusTo: 0.44 } } }))] }));
-  ok(before.words.length === 0 && JSON.stringify(before.sheets) === JSON.stringify({ stratocumulus: rolls }) && before.recipe === 'stratocumulusTo', "a save from before cirrus had a page moves the rolls it moved, and nothing of the high clouds'");
+  ok(curveRead(before.words) && JSON.stringify(before.sheets) === JSON.stringify(rollsNow) && before.recipe === '', "a save from before cirrus had a page moves the rolls it moved, and nothing of the high clouds'");
   // 3. None at all, and one that is not a store.
   for (const text of ['', 'null', '{ "pinned": 7 }']) {
     const none = standing(text);

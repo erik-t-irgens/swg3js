@@ -30,7 +30,7 @@ import { recordHarmKind } from './player/harmRule.ts';
 import { CLIMBING_WORDS, GRAPPLE_TUNE, NO_RIG_WORDS, grappleStatBase, resetGrappleTune, tuneGrapple } from './player/grapple.ts';
 import { underWater } from './player/grappleMath.ts';
 import { HeldNotes } from './ui/heldNotes.ts';
-import { MENU_REACH_TOP, REACH_FLOOR, askReach, emptyHold, heldAxisNote, holding, reachInForce, reachWarnings, type ReachAsk } from './world/reachHold.ts';
+import { MENU_REACH_TOP, REACH_FLOOR, askReach, emptyHold, heldAxisNote, holding, horizonAsked, reachInForce, reachWarnings, type ReachAsk } from './world/reachHold.ts';
 import { findRackWeapon, forcedArmsRefusal } from './world/mobiles/arms.ts';
 import { Effects } from './combat/effects';
 import { JediKit } from './combat/jedi';
@@ -73,6 +73,7 @@ import type { AirField } from './world/volumetrics/airField.ts';
 import { SHADOW_PASS_TUNE, tuneShadowPass } from './world/shadowCadence.ts';
 import { SHADOW_BATCH_HATCH } from './world/shadowBatches.ts';
 import { SHADOW_SPLIT_TUNE, nearReachNow, rideShadows, splitEnds, tuneShadowSplits } from './world/shadowSplits.ts';
+import { tuneLandShadow } from './world/landShadow/landRules.ts';
 import type { AbReport } from './core/perfMath.ts';
 import { FAR_TILE_TUNE } from './world/farTile.ts';
 import { FAR_PROBE, FAR_PROBE_STATS } from './world/mobiles/groundProbe.ts';
@@ -349,9 +350,9 @@ import { MOTION_TUNING, MOVER_LIMITS, tuneMotion, type FollowView, type MotionCh
 import type { MotionBlurPass } from './core/fx/motionBlur';
 import { HeatSources, plumeNoiseFrequency } from './world/heatSources';
 import { MobileAssets, screenLoads } from './world/mobiles/assets';
+import { movesInWorld } from './core/moveTurns.ts';
 import { LOOK_SHARE } from './world/mobiles/lookShare.ts';
 import type { Mobile } from './world/mobiles/mobile';
-import { vehiclePlumes } from './vehicles/enginePlumes';
 import { Notice } from './ui/notice';
 import { MESSAGES, MessageLine, plain, tuneMessages } from './ui/messages';
 import { COL, colourOf } from './core/palette';
@@ -445,6 +446,9 @@ import { PEER_ROPE_DEFAULTS, PEER_ROPE_TUNE, tunePeerRope } from './net/peerRope
 import { danceOf, defaultEmotes, emoteChoices, FLOURISHES, isDanceClip, isFlourishClip, isMusicLoop, loadEmotes, loopsEmote, performOf, saveEmotes } from './core/emotes';
 import { DEFAULT_SETTINGS, HUD_BLOCK_ALIGNS, HUD_DPR_RANGE, HUD_FORCE_EDGES, HUD_FORCE_LOOKS, HUD_LINES_RANGE, HUD_MINIMAP_RANGE, HUD_SCALE_RANGE, HUD_SLOT_LINES, loadSettings, saveSettings, settingsSaved, type Settings } from './core/settings';
 import { TIER_KEYS, TIER_LABELS, TIER_NAMES, isNewPlayer, lowerTierInto, screenScale, startOnTier, tierNearest, tierValues, type TierName } from './ui/qualityTiers.ts';
+import { QUALITY_NOW, layStarts, standAtQuality } from './ui/qualityStarts.ts';
+import { CLOUD_ROWS } from './ui/ownRows.ts';
+import { displayFrame } from './core/displayRate.ts';
 import { LOST_LOWER } from './ui/deviceLost.ts';
 import { DYN_IN, dynWatchPage } from './sky/clouds/cloudDyn.ts';
 import { readSkyMode, skyRowState, SKY_AT_LOAD } from './sky/skyMode.ts';
@@ -480,8 +484,10 @@ import { PAIR_TUNE } from './sky/stars.ts';
 import { AIR } from './sky/air/airApi.ts';
 import { SEE_HULL } from './sky/air/airHazeMath.ts';
 // Pass 3, wave 1 (maker V): the clouds' switch, pure (SWG's sheets stand down on WebGPU while the march is on).
-import { CLOUD_READS, CLOUD_TIER, cloudsMarching, setCloudTier } from './sky/clouds/cloudTune.ts';
+import { CLOUD_READS, cloudsMarching } from './sky/clouds/cloudTune.ts';
 import { BAKE_QUICK } from './sky/clouds/cloudBake.ts';
+import type { GpuCloudPass } from './sky/clouds/cloudMarch.ts';
+import { cloudSunDown } from './sky/clouds/cloudSun.ts';
 import { RECIPE_CURTAIN } from './sky/clouds/cloudRecipe.ts';
 import { deleteCharacter, knownToServer, loadCharacters, markKnownToServer, mendPlace, newCharacterId, upsertCharacter, type Appearance, type SavedCharacter } from './core/characters';
 import { FRAME_NUDGE, Garage, type VehicleDef } from './vehicles/garage';
@@ -495,10 +501,10 @@ import { wireVehicleId } from './vehicles/podHybrid.ts';
 import { BIKE_SCALE, CEILING_MOST, RACE_BASE, RACE_TUNE, RACE_UPGRADES, readRaceHatch, tuneBase, tuneRace, tuneUpgrades, type RaceTune } from './vehicles/raceTune.ts';
 import { RACE_CLOCK, enginePartName, holdsLiving, raceFling, type RaceDrive, type RaceMode } from './vehicles/raceDrive.ts';
 import { vehicleDialsFor } from './vehicles/raceDials.ts';
-import { FAR_BASE, HORIZON_TUNE, HORIZON_VIEWS, type HorizonGround } from './world/horizon/horizonMath.ts';
+import { FAR_BASE, HORIZON_STARTS, HORIZON_TUNE, HORIZON_VIEWS, type HorizonGround } from './world/horizon/horizonMath.ts';
 import { SHAPE_CHOICE, heldShapeDetailKm, shapeSideOf } from './world/horizon/shapeWindow.ts';
-import { horizonDialsFor, shapeReachTop, tuneHorizon } from './world/horizon/horizonDials.ts';
-import { LANDMARK_TUNE, tuneLandmarks } from './world/landmarkMath.ts';
+import { ConsoleReach, horizonDialsFor, shapeReachTop, tuneHorizon } from './world/horizon/horizonDials.ts';
+import { LANDMARK_KEEP, LANDMARK_STARTS, LANDMARK_TUNE, landmarksKept, tuneLandmarks } from './world/landmarkMath.ts';
 import { LANDMARK_SWITCH, landmarkDialsFor } from './world/landmarkDials.ts';
 import { lodDialsFor } from './world/lodDials.ts';
 import { CARD_FIELD_TUNE, tuneCardField } from './world/horizon/cardField.ts';
@@ -506,6 +512,7 @@ import { shipDialsFor } from './space/tierDials.ts';
 import { ENGINE_TUNE, damagePart, mendEngines, tuneEngines, type EngineTune } from './vehicles/drivetrain.ts';
 import { hardpointName } from './vehicles/shipAssembly.ts';
 import { EngineFx } from './vehicles/engineFx.ts';
+import { ENGINE_LOOK, tuneEngineLook } from './vehicles/engineTune.ts';
 import { raceNote, raceRoute } from './vehicles/vehicleKinds.ts';
 import { RACE_BLOCK_MARGIN, easeFovOut, frameRaceView, newRaceView, newRaceViewOut, raceBlocked, raceEyeOf, raceTurnOf, releaseRaceView, steerRaceView, widenRaceView, type RaceViewInput } from './vehicles/raceView.ts';
 import type { RaceLevels } from './vehicles/raceMath.ts';
@@ -700,12 +707,12 @@ import { censusOf, CNT, PASS, PERF, perf, PERF_SWITCHES, PERF_TUNE, PERF_WAIT_MS
 // The race drive's hatch, read before anything spawns or the garage sorts a vehicle: `localStorage['swg.race'] = '0'`
 // starts the session with the pass switched off, so nothing is built differently (src/vehicles/raceTune.ts).
 readRaceHatch(() => (typeof localStorage === 'undefined' ? null : localStorage.getItem('swg.race')));
-// The landmarks' size rule at load (the horizon pass's wave 5b): `localStorage['swg.landmarks'] = '1'` starts it on, read once,
-// before any world is collected; off is its start and the world of before.
+// The landmarks' size rule at load: what this browser remembers of its switch (`landmarksKept`: on or off, as it was last set by hand),
+// read once, before any world is collected; with nothing remembered it is the quality's.
 try {
-  if (typeof localStorage !== 'undefined' && localStorage.getItem('swg.landmarks') === '1') LANDMARK_TUNE.on = true;
+  if (typeof localStorage !== 'undefined') landmarksKept(localStorage.getItem(LANDMARK_KEEP));
 } catch {
-  // A page that refuses storage keeps the rule off.
+  // A page that refuses storage keeps the quality's.
 }
 
 /** A race-driven hull's engine part as the flight display's condition block reads one (`ShipPartState`), written in place. */
@@ -1222,6 +1229,11 @@ const VOL_HATCH_OFF = ((): boolean => {
 const VOL_WARM_NOTICE = 'Volumetrics on: preparing shaders';
 /** How long a loading screen waits for the kick-up's pictures (`World.airPictures`), ms; one landing after is handed over then. Ours. */
 const AIR_PICTURE_WAIT_MS = 3000;
+/**
+ * The frames an effects chain counts as new after the picture has changed over to it: the first draws the clouds and bakes their
+ * light, the second has their shade on the ground for the eye to measure, and one more for a frame the clouds are not drawn in yet.
+ */
+const CHAIN_NEW_FOR = 3;
 
 /**
  * The world editor as the game sees it (`src/editor/editorEntry.ts`, the dev server's alone). Declared here, the shipped
@@ -1763,7 +1775,7 @@ class App {
   /** What the blades' light ceiling reads, kept and refilled each frame; the world and the pool are set in the constructor. */
   private readonly litSources: LitSources = { world: null!, effects: null!, torch: null };
   /** What the effects are told about each frame, refilled in drawFrame rather than made again. */
-  private readonly fxInput: FxFrameInput = { camera: null as unknown as THREE.PerspectiveCamera, dt: 1 / 60, realDt: 1 / 60, sun: null, portalView: false, cameraInHull: false, insideReach: 0.5, inside: false, aboard: false, space: false, fog: null, daylight: 1, dayIndex: 0, lighting: null, planetId: '', groundSky: 0.5, aiming: false, aimAmount: 0, vignetteKick: 0, firstPerson: false, orbitDistance: 0, skyLights: createSkyLights(MAX_FLARE_SOURCES), skyLightCount: 0, clouds: createCloudLayers(MAX_CLOUD_LAYERS), cloudCount: 0, cameraUnderwater: false, cameraSubmerged: false, underwaterDepth: 0, underwaterColor: new THREE.Color(0x2e7fbb), underwaterOpacity: 0.75, underwaterReach: 0, exitWater: false, exitDepth: 0, exitColor: new THREE.Color(0x2e7fbb), exitOpacity: 0.75, waterInView: false, blades: this.fxBlades, lights: this.fxLights, room: null, followFar: 0, followView: 'other', weather: null };
+  private readonly fxInput: FxFrameInput = { camera: null as unknown as THREE.PerspectiveCamera, dt: 1 / 60, sun: null, portalView: false, cameraInHull: false, insideReach: 0.5, inside: false, aboard: false, space: false, fog: null, daylight: 1, dayIndex: 0, lighting: null, planetId: '', groundSky: 0.5, aiming: false, aimAmount: 0, vignetteKick: 0, firstPerson: false, orbitDistance: 0, skyLights: createSkyLights(MAX_FLARE_SOURCES), skyLightCount: 0, clouds: createCloudLayers(MAX_CLOUD_LAYERS), cloudCount: 0, cameraUnderwater: false, cameraSubmerged: false, underwaterDepth: 0, underwaterColor: new THREE.Color(0x2e7fbb), underwaterOpacity: 0.75, underwaterReach: 0, exitWater: false, exitDepth: 0, exitColor: new THREE.Color(0x2e7fbb), exitOpacity: 0.75, waterInView: false, blades: this.fxBlades, lights: this.fxLights, room: null, followFar: 0, followView: 'other', weather: null };
   private readonly fxSun: SunInfo = { dir: new THREE.Vector3(), color: new THREE.Color(), intensity: 0 };
   /**
    * The frame's word to the underwater pass's exits variant (`World.exitWaterOf`, Map-maker II's fifth wave), kept: `look`
@@ -1949,6 +1961,11 @@ class App {
   private fxAgain = false;
   /** On WebGPU the motion output was moved live (pass 1, wave 5): the next reconcile makes the chain again whatever Effects says. */
   private fxRemake = false;
+  /**
+   * On WebGPU, how many of the next frames the effects chain is still new for (`CHAIN_NEW_FOR` at a change-over, else nought): the
+   * clouds bake their light whole in them and the eye takes its answer at once, as both do behind a loading screen.
+   */
+  private newChainFrames = 0;
   /** The quality tiers' changes taken one after another behind their notice (pass 1, wave 6, `applyQualityTier`). */
   private tierQueue: Promise<void> = Promise.resolve();
   /** The ship last flown, spawned again on arriving in space (or back from it). */
@@ -2059,8 +2076,6 @@ class App {
   private dying = false;
   /** The last frame's length, for the effects that smear by how far the camera moved in it. */
   private lastDt = 1 / 60;
-  /** The frame's real interval, s, uncapped (the clouds' bake on the wall clock reads it through the effects' frame, C1.4). Begun as a fraction. */
-  private lastRawDt = 1 / 60;
   private spawn = new THREE.Vector3();
   /**
    * The world's own named places, read once when a world loads off the very list the map reads, so
@@ -2248,12 +2263,12 @@ class App {
     // The lava tables World loads go to the heat haze from here on.
     this.world.heat = this.heat;
     // Plumes the heat haze draws, asked for once a frame from inside the effects chain (after the
-    // world is assigned, which the first provider reads): every running engine, and a flame thrower
-    // held this frame.
-    this.heat.addProvider((sink) => vehiclePlumes(this.world.vehicles, sink));
+    // world is assigned, which the second provider reads): a flame thrower held this frame, before
+    // the engines, which can fill every place there is; and every engine drawn.
     this.heat.addProvider((sink) => {
       if (this.kit?.id === 'bounty_hunter') this.hunterKit().heatPlumes(sink, performance.now());
     });
+    this.heat.addProvider((sink) => this.world.engineLook.shimmer(sink));
     // Before any planet loads: every water body needs an environment of one size from the moment
     // it exists, or the first real sky map to arrive recompiles its shader mid-play.
     this.world.waterBodies.attach(this.renderer);
@@ -2294,6 +2309,9 @@ class App {
     this.world.setShadows(S.shadowDistance, S.shadowCasterRadius);
     // The flora's settings into their tunes before any world or camera, so the first world is planted, cast and drawn by them.
     this.applyFlora();
+    // Every number that starts from the quality, at the one the settings stand nearest and with the player's own in their place, before
+    // any world: the clouds', the give-way's, the land's reach and the landmarks (`qualityStarts.ts`).
+    standAtQuality(tierNearest(S, screenScale()), S);
     // The far ground's switch from the Graphics page before any world, so the first arrival loads the bake when it is on.
     if (GPU.webgpu) HORIZON_TUNE.ground = S.farRings && GPU.rt!.look({}).rings === true ? 'rings' : 'tiles';
     else HORIZON_TUNE.ground = S.farRings ? 'rings' : 'tiles';
@@ -3660,7 +3678,8 @@ class App {
        * look live, and `{ look: { spec, env, detail, card } }` switches the models' own looks (step 4: the client's highlight,
        * our sky's reflections, the detail map, the leaf cards; each true by default, a uniform, `localStorage['swg.gpu.<part>'] = '0'` leaves one out
        * at load); `{ bundles: false }` draws the tiers' still meshes one by one again; `{ patches: { shadow, still, warm,
-       * stencil } }` switches a patch (each true by default); `{ warm: { sliceMs, sliceInPlayMs, inFlight } }` the warm-up's pace;
+       * stencil } }` switches a patch (each true by default); `{ warm: { sliceMs, sliceInPlayMs, sliceSweepMs, inFlight,
+       * inFlightInPlay, inFlightNew, newMs, landMs, sweepWalk } }` the warm-up's pace (`WARM_TUNE`);
        * `{ dynamicHint: true }` keeps the game's dynamic-draw hint on what the scene holds (dropped on WebGPU by default);
        * `{ carries: true }` checks what three's node copies carry of the scene's materials (step 4: the person keys, the
        * emissive splits, unlit, decals, flip-books and scrolls, the stencil reference), and `stays` says what is step 3's still.
@@ -3687,7 +3706,7 @@ class App {
         // Pass 1, wave 1: the key census and the landing log, the WebGPU runtime's own.
         if (o?.keys) return { ...rt.keys(o.keys === true ? {} : o.keys), view: { planet: this.world.planet?.id, pos: this.player.worldPos.toArray().map((v) => Math.round(v)), cell: this.world.cellState?.cell ?? 0 } };
         if (o?.landing) return rt.landing(o.landing === true ? {} : o.landing);
-        return { renderer: 'WebGPU', ...how, ...rt.report({ shadowsOn: this.renderer.shadowMap.enabled }), effectsSwitch: { ...this.world.gpuSwitchLast, does: "an Effects switch in play lists for the new target what is made ready while it is under way, then walks the scene for what stood after its sweep until a walk finds nothing (step 6's fixer)" }, ...(look ? { look } : {}), ...(tuned ? { tuned } : {}) };
+        return { renderer: 'WebGPU', ...how, ...rt.report({ shadowsOn: this.renderer.shadowMap.enabled }), effectsSwitch: { ...this.world.gpuSwitchLast, does: "a sweep in play (the Effects switch, a quality tier) makes ready whole what can be drawn from here and every program of the rest, walking the scene again until a walk finds nothing, and the rest behind the new picture" }, ...(look ? { look } : {}), ...(tuned ? { tuned } : {}) };
       },
       /**
        * Every window's box, its minimum, what storage holds for it, whether it is wholly on the screen and
@@ -4249,8 +4268,8 @@ class App {
         // that tier. Worth saying apart, or it reads exactly like a building that has no rooms.
         const rooms = (pack.find(model)?.cells?.length ?? 0) > 1;
         const stood = out.building ? 'placed, with rooms' : rooms ? 'placed; its rooms come with its size tier' : 'placed, no rooms';
-        // Where it stands in the streamer as it stands now: the collider sweep makes it solid on the next
-        // update (and a query sees that after the next step), so `colliders` here is usually still 0.
+        // Where it stands in the streamer as it stands now: it is wanted solid at the next update and made in
+        // its turn (and a query sees that after the next step), so `colliders` here is usually still 0.
         return { ...out, building: out.ok ? stood : null, state: this.world.placedState(key), tune: { ...HOUSE_TUNE } };
       },
       /**
@@ -4498,7 +4517,7 @@ class App {
           return { dropped: !!was?.ok && this.propPlacing !== was, inHand: !!this.propPlacing, keeper: this.propsKeeper, asked: !!was?.ok && this.propPlacing !== was && this.propsKeeper === 'server', why: refused ?? was?.why ?? placedProps.note ?? null, mineHere: placedProps.all.length };
         }
         const p = this.propPlacing;
-        // `solid`: how many colliders it has this instant (0 until its tier has loaded and the sweep has run).
+        // `solid`: how many colliders it has this instant (0 until its tier has loaded and it has been made solid whole).
         const mine = placedProps.all.map((r) => ({ thing: r.thing, id: r.id, at: [Math.round(r.x), Number(r.y.toFixed(1)), Math.round(r.z)], inside: !!r.inside, solid: this.world.placedState(`prop:${r.thing}`)?.colliders ?? -1 }));
         // Who keeps the player's props now, and what a server keeps on this world: every player's rows, and the player's own.
         const at0 = this.player.worldPos;
@@ -5806,18 +5825,18 @@ class App {
        * The landmarks (the horizon pass's wave 5b): every big placed thing kept at its lowest level of detail past its tier's
        * own range, out to `k` of its half-spans and never past the far ground's reach in force, hidden wherever the streamer
        * holds it finer. Reports what was collected and built and what the last sweep drew. `{ on }` is the size rule's switch
-       * (off by default; a row's own `landmark` or `drawDistance` works either way): on in a world, the index is built behind a
-       * short curtain; off, only the rows' own stay. `{ tune }` any `LANDMARK_TUNE` number (`k`, `minSize`, `hysteresis`,
+       * (the quality's until it is set here or by its slider; a row's own `landmark` or `drawDistance` works either way): on in a
+       * world, the index is built behind a short curtain; off, only the rows' own stay. `{ tune }` any `LANDMARK_TUNE` number (`k`, `minSize`, `hysteresis`,
        * `sweepMetres`, `drawn`...); a moved `minSize` (which brings in models no tier has drawn) is taken behind the same
-       * curtain in a world, and so is one the dial moved with `{ apply: true }`, never by a frame. `localStorage['swg.landmarks']
-       * = '1'` turns the size rule on at load. Await it when it changes `on` or `minSize`.
+       * curtain in a world, and so is one the dial moved with `{ apply: true }`, never by a frame. The switch is remembered in this
+       * browser either way it is set, until its ↺. Await it when it changes `on` or `minSize`.
        */
       landmarks: async (o?: { on?: boolean | 'on' | 'off'; apply?: boolean; tune?: Record<string, unknown> }) => {
         const said: string[] = [];
         if (o?.tune) said.push(...tuneLandmarks(o.tune));
         // The dial's own line writes 'on' or 'off' (`LANDMARK_DIALS`' key `on`); a boolean as ever.
         const on = o?.on === 'on' ? true : o?.on === 'off' ? false : o?.on;
-        if (typeof on === 'boolean' && on !== LANDMARK_TUNE.on) said.push(await this.setLandmarks(on));
+        if (typeof on === 'boolean' && (on !== LANDMARK_TUNE.on || !LANDMARK_STARTS.holds('on'))) said.push(await this.setLandmarks(on));
         else if ((o?.apply === true || (o?.tune !== undefined && 'minSize' in o.tune)) && this.world.landmarks?.pending) said.push(await this.applyLandmarks());
         this.world.landmarks?.refresh();
         return { ...(this.world.landmarks?.report() ?? { index: 'none here: a ground world builds one at its arrival (not space, the gallery or the copies)', on: LANDMARK_TUNE.on, k: LANDMARK_TUNE.k }), said: said.filter(Boolean) };
@@ -5892,7 +5911,7 @@ class App {
         const w = this.world;
         return {
           held: { ...this.reachHold },
-          settings: { objects: S.objectReach, terrain: S.terrainRadius, far: S.farRadius, horizon: S.terrainDistance * 1000 },
+          settings: { objects: S.objectReach, terrain: S.terrainRadius, far: S.farRadius, horizon: horizonAsked(S) },
           inForce: { objects: w.objectReach, terrain: w.viewRadius, far: w.farRadius, horizon: HORIZON_TUNE.reach },
           ...(w.sceneOnly ? { waiting: 'a captured place keeps the small reach it was built at; the hold takes over when it closes' } : {}),
           ...(refused.length ? { refused } : {}),
@@ -9336,9 +9355,11 @@ class App {
       },
       /**
        * What a ship or a speeder bumps into walls with (HULL_RULE in vehicles/hullRule.ts): `hullParts()` reports the rule and,
-       * for the nearest vehicle, whether it has let go of the walls; `hullParts({ parts: false })` puts the old way back for
-       * the next one stood; `stillAfter` (s), `stillRoom` (m), `wedgedAfter` (s), `wakeAhead` (s), `skidDrag` (m/s a second)
-       * and `skidEnd` (m/s) move on their own, at once. `shapes` says whether the converter's shapes file was found.
+       * for the nearest vehicle, whether it has let go of the walls and whether it has a shell (what smaller ships meet on a very
+       * big one); `hullParts({ parts: false })` puts the old way back for the next one stood; `wallHold` (0 to 1), `crashAngle`
+       * (degrees), `scrapeHull` and `crashHull` (hull for each m/s), `outSpeed` (m/s), `outAfter` (s), `stillAfter` (s),
+       * `stillRoom` (m), `wedgedAfter` (s), `wakeAhead` (s), `skidDrag` (m/s a second) and `skidEnd` (m/s) move on their own,
+       * at once. `shapes` says whether the converter's shapes file was found.
        */
       hullParts: (patch: Partial<typeof HULL_RULE> = {}) => {
         const words = tuneHull(patch);
@@ -9424,11 +9445,6 @@ class App {
         if (switches.kinds !== undefined || opts.tune?.kinds !== undefined || switches.on !== undefined || opts.tune?.on !== undefined) {
           const g = this.garage ?? this.world.garage;
           if (g) words.push(`${g.reclassify()} of the gallery's vehicles changed kind (a vehicle standing keeps its own)`);
-          // Off, the glows the pass moved onto a pod's or bike's own engine points go back to where they always stood, at the next spawn.
-          if (g && !RACE_TUNE.on) {
-            const n = g.clearRaceThrusters();
-            if (n) words.push(`${n} vehicles' glows go back to their old places at the next spawn`);
-          }
         }
         const me = this.player.worldPos;
         const mounted = this.player.mounted;
@@ -9503,9 +9519,28 @@ class App {
         };
       },
       /**
+       * How every machine's engines look, whoever's it is (`src/vehicles/engineTune.ts`): `engineLook()` says how many nozzles are
+       * lit this frame of how many in sight, what the ridden, else the nearest, machine's are and how hard they burn, and the
+       * numbers; `engineLook({ plume: 1.5, families: { pod: { hue: 20 } } })` moves any of them live, as its sliders do.
+       */
+      engineLook: (o: Record<string, unknown> = {}) => {
+        const words = tuneEngineLook(o);
+        const me = this.player.worldPos;
+        const v = this.player.mounted ?? [...this.world.vehicles].filter((x) => x.engineShow).sort((a, b) => a.pos.distanceTo(me) - b.pos.distanceTo(me))[0];
+        const show = v?.engineShow;
+        const T = show?.thrust;
+        return {
+          ...(words.length ? { words } : {}),
+          lit: this.world.engineLook.count,
+          inSight: this.world.engineLook.wanted,
+          nearest: v && show && T ? { id: v.spec.id, family: show.family, nozzles: show.nozzles.length, light: +T.level.toFixed(3), boost: +T.boost.toFixed(3), cooling: +T.hot.toFixed(3), ill: +T.ill.toFixed(3), plumeWidths: +T.long.toFixed(2) } : null,
+          look: structuredClone(ENGINE_LOOK),
+        };
+      },
+      /**
        * The engines of the ridden, else the nearest, pod or bike (src/vehicles/drivetrain.ts): `engines()` reports each
        * part (damage, burning, out), the heat, the pull, the top's share and the limp, whether the boost may run, the
-       * repair, each engine's thrust and damage band, the glows' points (the def's race thrusters or the rear spots) and
+       * repair, each engine's thrust and damage band, its nozzles (what each hangs on and how wide) and
        * the damage effects standing at them. `engines({ hit: 'left', amount: 0.5 })` lays a scrape's damage on a side
        * (one random part of it), `engines({ damage: { right: 0.8 } })` sets every part of a side to a damage,
        * `engines({ burn: 3 })` sets part 3 on fire (counting from the left engine's top as 1), `engines({ heat: 0 })`
@@ -9556,8 +9591,6 @@ class App {
           mendEngines(e);
           words.push('every part whole again');
         }
-        // The glows: where they stand and why there.
-        const glows = v.engines.map((g) => hardpointName(g.object.parent ?? g.object) ?? (g.object.parent?.userData.glowSpot ? 'a rear spot' : g.object.parent?.name || 'unnamed'));
         const def = v.def ?? null;
         return {
           id: v.spec.id,
@@ -9567,7 +9600,8 @@ class App {
           heat: Number(race.heat.toFixed(1)),
           overheated: race.locked,
           ...race.enginesReport(),
-          glows: { points: glows, from: def?.raceThrusters?.length ? "the def's race thrusters" : def?.thrusters?.length ? "the def's thrusters" : glows.length && v.engines.every((g) => g.object.parent?.userData.glowSpot) ? 'the rear spots' : 'its own hardpoints', raceThrusters: def?.raceThrusters ?? null },
+          // Each nozzle: what carries it, half its width and height, and which side's engine it is.
+          nozzles: (v.engineShow?.nozzles ?? []).map((n) => ({ on: (n.object.parent && hardpointName(n.object.parent)) ?? 'the hull', a: Number(n.a.toFixed(2)), b: Number(n.b.toFixed(2)), side: n.side, booster: n.booster })),
           effects: this.engineFx.report(v),
           words,
           tune: { ...ENGINE_TUNE },
@@ -9980,7 +10014,7 @@ class App {
         return {
           halves: g.halves().map((d) => ({ id: d.id, label: d.label, clips: Object.keys(d.clipSpeeds ?? {}) })),
           chosen: this.vehiclesUi.enginesChosen(),
-          hybrids: g.hybridDefs().map((d) => ({ id: d.id, label: d.label, wire: wireVehicleId(d), thrusters: d.raceThrusters ?? null, build: g.hybridBuilds.get(d.id) ?? null })),
+          hybrids: g.hybridDefs().map((d) => ({ id: d.id, label: d.label, wire: wireVehicleId(d), build: g.hybridBuilds.get(d.id) ?? null })),
           // Other players' hybrids as drawn here: whose, the id their ride came on, and the picture's meshes.
           pictures: this.remotes.podPictures(),
         };
@@ -11304,21 +11338,24 @@ class App {
        * `SHADOW_PASS_TUNE` (in memory, never saved; the debug menu has the numbers of the eye as sliders), `{ redraw: true }`
        * marks every cascade dirty, `{ farDepth: 'slice' }` puts the far map's old depth back to compare with 'whole' (which
        * ships, Q8), `{ groundShadows }` sets the switch that measures, and `{ compare: 'hold' }` / `{ compare: 'batches' }`
-       * are the picture tests on the effects' scene target. `{ splits: { nearReach, nearReachRiding, midReach, soft,
-       * scheme } }` moves where each map ends and how soft each is (`src/world/shadowSplits.ts`: the near map at a reach of its
-       * own, `nearReachRiding` while you ride a ship or a speeder (the answer's `nearNow` says which is in force), whatever the
+       * are the picture tests on the effects' scene target. `{ splits: { nearReach, nearReachRiding, nearReachSeat, midReach,
+       * soft, scheme } }` moves where each map ends and how soft each is (`src/world/shadowSplits.ts`: the near map at a reach of its
+       * own, `nearReachRiding` while you ride a ship or a speeder and `nearReachSeat` from the pilot's seat (the answer's `nearNow` says which is in force), whatever the
        * shadow distance, so near shadows stay sharp at any range; `scheme: 'practical'` is three's old split, to compare),
-       * refitting the cascades on the next frame; the answer's `splits` says each map's reach in metres. None of it is saved.
+       * refitting the cascades on the next frame; the answer's `splits` says each map's reach in metres. `{ land: { on, soft,
+       * landmarks, least } }` moves the land's own long shadows (`src/world/landShadow/`): drawn or not, how soft, whether
+       * towers throw them and how high the least of those stands; the answer's `land` says what stands and what it is about.
+       * None of it is saved.
        */
-      shadowPass: (opts?: { tune?: Record<string, unknown>; splits?: Record<string, unknown>; redraw?: boolean; farDepth?: 'slice' | 'whole'; groundShadows?: 'on' | 'off'; compare?: 'hold' | 'batches' }) => {
-        const words = [...(opts?.tune ? tuneShadowPass(opts.tune) : []), ...(opts?.splits ? tuneShadowSplits(opts.splits) : [])];
+      shadowPass: (opts?: { tune?: Record<string, unknown>; splits?: Record<string, unknown>; land?: Record<string, unknown>; redraw?: boolean; farDepth?: 'slice' | 'whole'; groundShadows?: 'on' | 'off'; compare?: 'hold' | 'batches' }) => {
+        const words = [...(opts?.tune ? tuneShadowPass(opts.tune) : []), ...(opts?.splits ? tuneShadowSplits(opts.splits) : []), ...(opts?.land ? tuneLandShadow(opts.land) : [])];
         if (opts?.tune) this.world.shadowHold.dirtyAll();
         if (opts?.redraw) this.world.shadowHold.dirtyAll();
         if (opts?.farDepth || opts?.groundShadows) this.world.setShadowSwitches({ farDepth: opts.farDepth, groundShadows: opts.groundShadows });
         const compared = opts?.compare ? this.shadowCompare(opts.compare) : null;
         const reach = this.settings.shadowDistance;
         const splits = { ...SHADOW_SPLIT_TUNE, soft: [...SHADOW_SPLIT_TUNE.soft], nearNow: nearReachNow(), endsMetres: splitEnds(3, this.cam.camera.near, reach).map((m) => Math.round(m * 10) / 10), distance: reach };
-        return { ...(words.length ? { words } : {}), ...(compared ? { compared } : {}), splits, ...this.shadowPassReport() };
+        return { ...(words.length ? { words } : {}), ...(compared ? { compared } : {}), splits, land: this.world.landShadow?.report() ?? null, ...this.shadowPassReport() };
       },
       /** The volumetrics pass's moving air (`src/world/volumetrics/`): see the README's Debugging rows. */
       air: (opts?: AirDebugOptions) => (opts?.budget ? this.airBudget(opts.budget === true ? {} : opts.budget) : this.airDebug(opts ?? {})),
@@ -11942,7 +11979,7 @@ class App {
     // A peer's weapons come off the same rack, and anything of theirs is compiled before it shows.
     this.remotes.weapons = () => this.weapons;
     this.remotes.prepare = (root) => this.prepareRoot(root);
-    // A peer's ride is compiled before it shows, parts, glows and all (this.world was assigned in the constructor, long before).
+    // A peer's ride is compiled before it shows, parts and all (this.world was assigned in the constructor, long before).
     this.remotes.prepareVehicle = (roots) => this.world.vehiclePrepare(roots);
     // A peer's painted ship owns copies of its materials: out of the world's sets when they go (read at call time).
     this.remotes.forget = (m) => this.world.forgetMaterials(m);
@@ -11957,6 +11994,7 @@ class App {
     this.world.airPeerRides = (out) => {
       this.remotes.nearRidesKept(out);
     };
+    this.world.peerEngines = this.remotes.engineShows;
     this.world.airShuttleJets = (out) => {
       this.shuttleRigs?.jetsInto(out);
     };
@@ -13090,6 +13128,7 @@ class App {
     });
     draggable(this.debugMenu.root, '.dbg-panel', '.dbg-head', 'debug');
     LANDMARK_SWITCH.set = (on) => void this.setLandmarks(on).then((said) => console.info(`landmarks: ${said}`));
+    LANDMARK_SWITCH.free = () => void this.freeLandmarks().then((said) => console.info(`landmarks: ${said}`));
     // The display's dials (`hud`): a size moved is taken up as `__debug.hud({ sizes })` takes it, by the settings applied again.
     HUD_DIALS_HOST.apply = () => this.applyHudSettings();
     if (debugRoot) {
@@ -13535,8 +13574,6 @@ class App {
     this.menu.onSetting = (key) => this.applySetting(key);
     // The quality slider's tier, written and applied behind the Effects switch's notice (pass 1, wave 6): WebGPU's, whose row it is.
     if (GPU.webgpu) this.menu.onTier = (tier) => this.applyQualityTier(tier);
-    // Pass 3, wave 2 (maker T): the clouds' steps start at the tier the settings stand nearest (2.6: Ultra's, else High's).
-    if (GPU.webgpu) setCloudTier(tierNearest(this.settings, screenScale()));
     // Step 6b: a lost device's way back at the tier under this one, worked out again at the loss itself (`LOST_LOWER.refresh`).
     if (GPU.webgpu) {
       LOST_LOWER.refresh = () => this.keepLostLower();
@@ -14179,6 +14216,8 @@ class App {
     // (with no server, nothing refuses it). The hull it held is given back before the world takes it.
     this.player.god = false;
     this.godHold.letGo();
+    // From here nobody walks whom a file of moves read in one piece could stop, and Play waits for the figure's.
+    movesInWorld(false);
     this.inWorld = false;
     // On WebGPU play ends: every body baked is handed its live morphs back, so the select screen and the creator morph live.
     if (GPU.webgpu) GPU.rt!.morphBake.play(false);
@@ -14287,6 +14326,14 @@ class App {
         // Pass 3's clouds, the menu's row (under our sky on WebGPU alone): in play the map and the march build off the frame and
         // draw once ready, as `__debug.clouds({ on: true })` always did; out of a world the next arrival warms them.
         if (GPU.webgpu) GPU.rt!.clouds.run.setOn(S.skyClouds && SKY_AT_LOAD.ours, this.inWorld);
+        break;
+      case 'cloudFps':
+      case 'cloudGiveWay':
+      case 'cloudSharpness':
+      case 'cloudReach':
+        // The player's own number in the quality's place, or the quality's again; one the debug menu holds stays where it is (the
+        // page says so beside the row). The clouds read it at their next frame, as they do a slider's.
+        layStarts();
         break;
       case 'waterRibbons':
         // The terrain's ribbons (the volumetrics' fifth wave's survey: Mustafar's lava falls), drawn or let go.
@@ -15535,7 +15582,7 @@ class App {
     // detail, WebGPU's and our sky's alone.
     if (key === 'skyAir') return skyRowState(GPU.webgpu, this.settings.skyAir);
     // Pass 3's clouds (the owner's ask, 30 November: on from the start): WebGPU's and our sky's alone.
-    if (key === 'skyClouds') return !GPU.webgpu ? { hide: true } : SKY_AT_LOAD.ours ? null : { off: "SWG's sky keeps its own cloud pictures: these clouds are our sky's" };
+    if (CLOUD_ROWS.has(key)) return !GPU.webgpu ? { hide: true } : SKY_AT_LOAD.ours ? null : { off: "SWG's sky keeps its own cloud pictures: these clouds are our sky's" };
     // Pass 2, wave 2: the eye's two rows are WebGPU's (the Exposure in stops, the Eye adaptation), the old Exposure WebGL's.
     if (key === 'exposure' && GPU.webgpu) return { hide: true };
     if ((key === 'exposureStops' || key === 'eyeAdapt') && !GPU.webgpu) return { hide: true };
@@ -15877,14 +15924,12 @@ class App {
     if (this.world.sceneOnly) return;
     const r = reachInForce(this.reachHold, this.settings);
     this.world.setReach(r.objects, r.terrain, r.far);
-    // The rings' reach (the Terrain distance, or the console's hold: the horizon pass's second wave), written only when it
-    // moved, so a reach `horizon({ reach })` set stands until the setting or the hold moves again.
-    if (r.horizon !== this.horizonReachApplied) {
-      this.horizonReachApplied = r.horizon;
-      tuneHorizon({ reach: r.horizon });
-    }
+    // The rings' reach: the console's hold over a pin's or the slider's, which stands again as the console lets go; with neither, the
+    // Terrain distance's or the quality's (`HORIZON_STARTS`).
+    this.consoleReach.follow(this.reachHold.horizon);
+    HORIZON_STARTS.lay();
   }
-  private horizonReachApplied = Number.NaN;
+  private readonly consoleReach = new ConsoleReach();
 
   /**
    * The old corner's quiet line, the weather's and the day's notes with god mode's and a held reach's, joined only when
@@ -19558,10 +19603,12 @@ class App {
       this.cam.yaw = c.heading + Math.PI;
     }
     // Space is never stood in: a character who was last there comes back flying a ship, where it was.
-    if (planet.space) await this.arriveInSpace(c.pos ? new THREE.Vector3(c.pos[0], c.pos[1], c.pos[2]) : undefined);
+    const ship = planet.space ? await this.arriveInSpace(c.pos ? new THREE.Vector3(c.pos[0], c.pos[1], c.pos[2]) : undefined) : null;
     this.inWorld = true;
     this.started = true;
+    movesInWorld(true);
     await this.settle();
+    if (ship) this.shipIn(ship);
     // A character saved in the air on a shuttle trip to a port with no pad was kept at that port's place
     // with the ground's height (`ShuttleRide.keepPlace`), and at Theed Starport that ground is under the
     // royal hangar's deck: back at a port's own place, it is stood in as an arrival there is.
@@ -20211,7 +20258,8 @@ class App {
     await personWarm;
     // The landmarks' models and programs (wave 5b), bounded by `LANDMARK_TUNE.waitMs`: what is still loading after it is
     // shown once built through the queue. Nothing to wait for with none collected.
-    if (this.world.landmarks?.busy) {
+    // The land's own shade is read with them and waited for here too.
+    if (this.world.landmarks?.busy || this.world.landShadow?.waiting) {
       this.loadingScreen.setWhat('the landmarks');
       await Promise.race([landmarksBuilt, new Promise((r) => setTimeout(r, Math.max(0, Math.min(LANDMARK_TUNE.waitMs, timeoutMs - (performance.now() - t0)))))]);
     }
@@ -20251,6 +20299,18 @@ class App {
       }
       BAKE_QUICK.waitMs = performance.now() - tBake;
       BAKE_QUICK.waits++;
+    }
+    // And a big storm's programs, where this world's weather may bring one: begun with the clouds' others in the effects' warm-up above, so
+    // this waits out only what is left of them, a frame drawn each time it looks (the frame takes them up), and none is ever made in play.
+    CLOUD_READS.stormMs = 0;
+    if (CLOUD_READS.storm && !CLOUD_READS.storm()) {
+      this.loadingScreen.setWhat("a big storm's clouds");
+      const tStorm = performance.now();
+      while (!CLOUD_READS.storm() && performance.now() - tStorm < LOADING_TUNE.stormWaitMs) {
+        await new Promise((r) => setTimeout(r, 20));
+        this.drawFrame();
+      }
+      CLOUD_READS.stormMs = performance.now() - tStorm;
     }
     // The driver check, on frames of its own after this one (`checkDriver`): whether the graphics driver is to blame
     // for a slow program, decided once a session, and nothing about the pacing. One screen a session, the first whose
@@ -21056,6 +21116,7 @@ class App {
       }
     }
     await this.settle();
+    if (arrived && !passenger) this.shipIn(arrived);
     // Into a dungeon copy, stood in its arrival room now that its building is in, with its crew stood
     // and compiled behind this same screen; following the group into one, or come back to a copy some
     // other way, only the room is found. A spot of the caller's on foot (a way back out of a copy) is
@@ -21184,8 +21245,16 @@ class App {
     // A shuttle carried across is nobody's ship to be put at the controls of on the next trip.
     if (def.source !== 'rig') this.lastShipDef = def;
     v.launch(speed);
+    // A ghost until the world round it is in (`shipIn`): what stands here comes in behind the screen, and may come in round it.
+    v.setGhost(true);
     this.physics.stepOnce();
     return v;
+  }
+
+  /** The world round a ship just arrived in is in: solid now, or once it has flown out of whatever it came out in (`Vehicle.setGhost`). */
+  private shipIn(ship: Vehicle): void {
+    this.physics.stepOnce();
+    ship.setGhost(false);
   }
 
   /**
@@ -22293,12 +22362,18 @@ class App {
     return room.contains(this.hullLocal.copy(this.cam.camera.position).applyMatrix4(this.hullInverse));
   }
 
+  /** The ship whose cockpit the camera looks out of: first person, seated by the eye, the cockpit's own frame shown round it; null anywhere else. */
+  private cockpitLookedOutOf(): Vehicle | null {
+    const v = this.player.mounted;
+    return v && v.eyeSeat && v.cockpitFrame !== null && v.cockpitFrame.visible && this.cam.firstPerson ? v : null;
+  }
+
   /**
    * The cabin wave: how far from the camera a surface signed inside (`markSeeInside`: a ship's rooms and its cockpit frame; a
    * building's rooms by the rooms pass's own sign; a person by the word below) may stand and still be the inside the camera is in,
    * metres, into the frame's input (`FxFrameInput.insideReach`): the building's width while the camera is in one (`view`), the rooms'
    * box's diagonal while it is among the ship's rooms (`f.cameraInHull`, worked just before), the hull's box's diagonal at a cockpit's
-   * eye (first person, seated by the eye in a ship whose cockpit frame is shown); the largest that holds, nought where none does. The
+   * eye (`cockpitLookedOutOf`); the largest that holds, nought where none does. The
    * clouds carry no cloud in front of a marked surface within it, and none of it anywhere else: from outside a hull, or past its own
    * size (another ship's cockpit seen through the canopy), the cloud is marched as before. The reach is a distance, not one hull's: any
    * marked surface within it is cleared, whoever's it is (a boarded ship's rooms seen out of a building's door within twice its radius,
@@ -22318,8 +22393,8 @@ class App {
       if (d > reach) reach = d;
       hull = true;
     }
-    const seat = this.player.mounted;
-    if (seat && seat.eyeSeat && seat.cockpitFrame !== null && seat.cockpitFrame.visible && this.cam.firstPerson) {
+    const seat = this.cockpitLookedOutOf();
+    if (seat) {
       const b = seat.spec.bounds;
       const d = boxReachOf(b.max[0] - b.min[0], b.max[1] - b.min[1], b.max[2] - b.min[2], seat.group.scale);
       if (d > reach) reach = d;
@@ -22555,9 +22630,9 @@ class App {
       if (v.justHit > 0) {
         this.effects.burst(v.pos, 0xffc070, 0.4 + Math.min(2, v.justHit * 0.08), 0.2);
         this.effects.flash(v.pos, 0xffa050, 6 + v.justHit, 5, 0.12);
-        // A race-driven hull's scrape never jolts its rider (its hull takes it, down to its floor), and its crash is the
-        // destroyed path below and nothing else.
-        if (v === rider && !v.invulnerable && !v.raceDriven) {
+        // A scrape never jolts whoever rides the hull (the hull takes it), in a race or out of one, and a race's crash is
+        // the destroyed path below and nothing else.
+        if (v === rider && !v.invulnerable && !v.raceDriven && !v.scraped) {
           // A jolt through the hull under you: the hull keeps no record of what it ran into, so
           // there is no direction to point at and the flash is the whole of it. A crash is the
           // surroundings' harm, as a fall is.
@@ -22739,7 +22814,8 @@ class App {
     if (!pilot.guns.length) return;
     pilot.gunCooldown = Math.max(0, pilot.gunCooldown - dt);
     const combat = pilot.combat;
-    if (!(input.held('attack') && input.locked && (combat || pilot.gunCooldown <= 0))) return;
+    // A ghost is out of the fight both ways: nobody can hit it, in a jump or while it flies out of what it was let go in.
+    if (pilot.ghosted || !(input.held('attack') && input.locked && (combat || pilot.gunCooldown <= 0))) return;
     // A ship with a fight fires on its combat's turn and refire (its capacitor's, its live guns'); else the old interval.
     let gi: number;
     if (combat) {
@@ -22963,9 +23039,9 @@ class App {
   private runDef: VehicleDef | null = null;
   private runPlacing = false;
   /**
-   * The wrecked hull's own materials (its glows, trails and panes), held back from their disposal until the put-back's
-   * hull is prepared: disposed at the wreck, they released programs nothing else used, and the same vehicle spawned
-   * again 2.5 s later built them on a live frame (the smoke check's put-back, two sprite programs).
+   * The wrecked hull's own materials (its panes, and its parts' where it is painted), held back from their disposal until the
+   * put-back's hull is prepared: disposed at the wreck, they release programs nothing else uses, and the same vehicle spawned
+   * again 2.5 s later builds them on a live frame.
    */
   private readonly runKept: THREE.Material[] = [];
   /** The split the block shows and until when on the run's clock, the note under it, and what the block last said it from. */
@@ -25080,8 +25156,10 @@ class App {
   private drawFrame(): void {
     const cam = this.cam.camera;
     cam.updateMatrixWorld();
-    // Row 24a's close: behind an opaque loading screen the clouds' light bake is made whole in one frame (`BAKE_QUICK`).
-    BAKE_QUICK.screen = this.loadingScreen.opaque ? 1 : 0;
+    // The clouds' light bake is made whole in one frame (`BAKE_QUICK`) behind an opaque loading screen, and in the first frames of a
+    // chain just changed over to (`reconcileEffects`); a bake already whole is not made again.
+    BAKE_QUICK.screen = this.loadingScreen.opaque || this.newChainFrames > 0 ? 1 : 0;
+    if (this.newChainFrames > 0) this.newChainFrames--;
     // The eye in the world: aboard a ship's rooms `pos` is in the hull's frame, and the building the
     // camera is in must be walked from where the figure really stands. Kept in a field, so nothing is
     // cloned per frame.
@@ -25637,7 +25715,6 @@ class App {
       perf.begin(SEC.prepare);
       f.camera = cam;
       f.dt = this.lastDt;
-      f.realDt = this.lastRawDt;
       f.sun = this.world.sunInfo(this.fxSun);
       f.portalView = view !== null;
       f.inside = this.world.inside;
@@ -25952,11 +26029,11 @@ class App {
    */
   private applyQualityTier(tier: TierName): void {
     if (!GPU.webgpu) return;
-    // Pass 3, wave 2 (maker T): the clouds' march takes the tier's steps (the design's 2.6). Step 6's fixes: only when the clouds'
-    // tier is another, so march dials moved by hand outlive a slider move that leaves the clouds where they stand (Custom to the
-    // tier the clouds already took), and a move of the clouds alone still goes behind the curtain, which lands their light reads.
-    const clouds = CLOUD_TIER.name !== tier;
-    if (clouds) setCloudTier(tier);
+    // Every number that starts from the quality (the clouds', the land's reach, the landmarks), but those set by hand; a move of these
+    // alone still goes behind the curtain, which lands the clouds' light reads and stands or lets go of the landmarks.
+    const other = QUALITY_NOW.name !== tier;
+    const landmarks = LANDMARK_TUNE.on;
+    if (other) standAtQuality(tier);
     const values = tierValues(tier, screenScale()) as Record<string, unknown>;
     const moved: (keyof Settings)[] = [];
     for (const k of TIER_KEYS) {
@@ -25964,9 +26041,10 @@ class App {
       (this.settings as unknown as Record<string, unknown>)[k] = values[k];
       moved.push(k);
     }
-    if (!moved.length && !clouds) return;
+    if (!moved.length && !other) return;
     if (moved.length) saveSettings(this.settings);
-    this.tierQueue = this.tierQueue.then(() => this.tierCurtain(TIER_LABELS[tier], moved)).catch((err) => console.warn('quality tier', err));
+    const stand = LANDMARK_TUNE.on !== landmarks;
+    this.tierQueue = this.tierQueue.then(() => this.tierCurtain(TIER_LABELS[tier], moved, stand)).catch((err) => console.warn('quality tier', err));
   }
 
   /**
@@ -25991,10 +26069,11 @@ class App {
   /**
    * A tier's settings applied behind the Effects switch's curtain: the notice put up and painted first, every setting moved applied
    * as its own row applies it (the effects keys go to the chain on a microtask, which is waited out, a switch it starts with it),
-   * and then, in a world, the switch's own sweep over every material in the scene for the target drawn now, so whatever the tier
-   * stands or shows (the trees further, more people, the occlusion, another size) is made ready before the notice goes.
+   * and then, in a world, the switch's own sweep over the scene for the target drawn now, so whatever the tier stands or shows
+   * (the trees further, more people, the occlusion, another size) has its programs before the notice goes; on WebGPU what is out of
+   * sight is given its own buffers after it (`World.sweepBehind`).
    */
-  private async tierCurtain(label: string, moved: readonly (keyof Settings)[]): Promise<void> {
+  private async tierCurtain(label: string, moved: readonly (keyof Settings)[], landmarks: boolean): Promise<void> {
     const words = `Quality: ${label}`;
     this.notice.set(`${words}: preparing shaders`);
     // The notice on the screen before anything starts, as the Effects switch waits (two frames, or a timer in a hidden tab).
@@ -26009,6 +26088,8 @@ class App {
     // The effects chain's reconcile runs on the next microtask; whatever it does (a resize, a switch under way) is waited for.
     await Promise.resolve();
     while (this.fxQueued || this.fxBusy) await new Promise<void>((done) => setTimeout(done, 50));
+    // The landmarks turned on or off with the quality: their models loaded behind the far ground's own short screen, or let go.
+    if (landmarks) await this.standLandmarks();
     if (this.inWorld && !this.traveling) {
       this.notice.set(`${words}: preparing shaders`);
       await this.world.compileAllAsync((done, total) => this.notice.set(`${words}: shaders for ${done} of ${total} objects${machineAside(compilerVerdict())}`), { target: this.postfx ? this.postfx.compileTarget : null, keepQueue: true });
@@ -26054,7 +26135,9 @@ class App {
       do {
         this.fxAgain = false;
         const S = this.settings;
-        this.postfx?.configure(S);
+        // A chain on its way out keeps the settings it was drawing with, or its haze, clouds, smoothing and exposure (each on
+        // with Effects itself) would go at the click and not with the picture.
+        if (S.effects) this.postfx?.configure(S);
         this.syncPreviewEffects();
         // On WebGPU a chain with Effects on is made again where the motion output moved live (pass 1, wave 5).
         const remake = GPU.webgpu && this.fxRemake && S.effects && !!this.postfx;
@@ -26072,8 +26155,8 @@ class App {
         }
         const want = S.effects;
         const next = want ? this.makePostFX() : null;
-        // On WebGPU (step 6's fixer) the world lists what is made ready meanwhile for this switch's target too (`World.gpuSwitch`).
-        if (GPU.webgpu) this.world.gpuSwitch = { target: next ? next.compileTarget : null, listed: new WeakSet() };
+        // On WebGPU what is made ready meanwhile is made ready for this switch's target too (`World.gpuSwitch`).
+        if (GPU.webgpu) this.world.gpuSwitch = { target: next ? next.compileTarget : null, whole: new WeakSet() };
         const label = want ? 'Effects on' : 'Effects off';
         this.notice.set(`${label}: preparing shaders`);
         // The notice has to be on the screen before the compiling starts: the chain's own shaders
@@ -26091,13 +26174,13 @@ class App {
         // The volumetrics' clouds on the new chain (the master on) are given their noise behind this notice, never on a
         // frame: the session's once uploaded, but an arrival made with Effects off had no pass to put it on the card with.
         if (next && VOL_TUNE.on && !VOL_HATCH_OFF) await this.warmCloudNoise(next.pass<AirCloudsPass>('airClouds') ?? null);
+        // Our sky's clouds make more than their warm-up lists (WebGPU's alone): shown before it is all there, the new picture has none.
+        await next?.pass<GpuCloudPass>('clouds')?.readyToDraw();
         // The aside is the loading screen's, in the same words: nothing at all on a machine that
         // builds a program in a millisecond, and what it really costs on one that does not, since
         // this notice is the only thing on the screen while the switch takes its seconds.
+        // On WebGPU its last walk of the scene finds nothing, and the change-over below follows in the same task.
         await this.world.compileAllAsync((done, total) => this.notice.set(`${label}: shaders for ${done} of ${total} objects${machineAside(compilerVerdict())}`), { target: next ? next.compileTarget : null, keepQueue: true });
-        // On WebGPU (step 6's fixer) what stood after the sweep walked the scene is listed for the new target too, until a
-        // walk finds nothing, which the change-over below follows in the same task.
-        if (GPU.webgpu) await this.world.gpuSwitchCatchUp((n) => this.notice.set(`${label}: shaders for ${n} more objects`));
         if (this.settings.effects !== want) {
           // It moved again while we compiled: throw this one away and look at the settings afresh.
           next?.dispose();
@@ -26108,6 +26191,7 @@ class App {
         next?.setSize();
         next?.reset();
         old?.dispose();
+        if (GPU.webgpu) this.gpuChangedOver();
       } while (this.fxAgain || this.settings.effects !== !!this.postfx);
     } finally {
       if (GPU.webgpu) this.world.gpuSwitch = null;
@@ -26117,6 +26201,18 @@ class App {
       this.notice.set(this.volWarming || this.wispWarming.size > 0 ? VOL_WARM_NOTICE : null);
       this.lastPrograms = this.renderer.info.programs?.length ?? 0;
     }
+  }
+
+  /**
+   * On WebGPU, once the picture has changed over (`reconcileEffects`, in the same task): the clouds' shade on what is lit changes
+   * over with it, gone with a chain that is not replaced, and a new chain's baked whole at once, where its two sweeps would leave the
+   * ground sunlit under its clouds for four seconds, and its eye with it, which would ease for a second or two out of the light it
+   * never saw; and the world makes what the sweep left, behind the new picture.
+   */
+  private gpuChangedOver(): void {
+    if (this.postfx) this.newChainFrames = CHAIN_NEW_FOR;
+    else cloudSunDown();
+    this.world.gpuSwitchOver();
   }
 
   /**
@@ -33193,14 +33289,31 @@ class App {
    */
   private async setLandmarks(on: boolean): Promise<string> {
     LANDMARK_TUNE.on = on;
-    // Remembered in this browser (the owner: once, then travel round): read back at load as `swg.landmarks`.
+    LANDMARK_STARTS.hold('on');
+    // Remembered in this browser, off as well as on: read back at load (`landmarksKept`), so neither is undone by the quality.
     try {
-      if (on) localStorage.setItem('swg.landmarks', '1');
-      else localStorage.removeItem('swg.landmarks');
+      localStorage.setItem(LANDMARK_KEEP, on ? '1' : '0');
     } catch {
       /* a page that refuses storage keeps the rule for this session alone */
     }
-    if (!on) {
+    return this.standLandmarks();
+  }
+
+  /** The size rule's switch let go: the quality's own word again, and nothing remembered. */
+  private async freeLandmarks(): Promise<string> {
+    const was = LANDMARK_TUNE.on;
+    LANDMARK_STARTS.free('on');
+    try {
+      localStorage.removeItem(LANDMARK_KEEP);
+    } catch {
+      /* nothing was kept */
+    }
+    return LANDMARK_TUNE.on === was ? `landmarks by size: the quality's again (${was ? 'on' : 'off'})` : this.standLandmarks();
+  }
+
+  /** The size rule as it now stands, taken up in the world: collected behind the short curtain, or what went taken down. */
+  private async standLandmarks(): Promise<string> {
+    if (!LANDMARK_TUNE.on) {
       await this.world.standLandmarks();
       return 'landmarks by size off: only the rows carrying landmark or drawDistance are kept far';
     }
@@ -34477,7 +34590,7 @@ class App {
     // The fit the edit page kept in the last few hundred milliseconds is written before it is read.
     this.flushFits();
     try {
-      const v = await this.world.spawnVehicle(def, this.player.pos, this.player.heading, kind, false, this.fitFor(def));
+      const v = await this.world.spawnVehicle(def, this.player.worldPos, this.player.heading, kind, false, this.fitFor(def));
       // The upgrade levels kept with the character for this garage id (`race_*` in its fit), resolved against the base of
       // the kind it was spawned as: a pod's levels raced as a bike are a bike's upgrades at the same levels.
       if (v.race) {
@@ -34726,7 +34839,7 @@ class App {
   /**
    * Run a refit or repaint of a ship and count the programs made by its swap over the two frames after it.
    * `compiledOnSwap` counts only the new programs that belong to what the ship draws (its model, parts,
-   * glows and trails): a change of gun also warms the new bolt's fire and hit effects far below the world
+   * paint): a change of gun also warms the new bolt's fire and hit effects far below the world
    * (`World.warmShipFx`), which compile on those same frames and are the warm-up doing its work, not the
    * swap; they are in `programsAfter - programsBefore` and `warmed` says a warm-up was started.
    */
@@ -34737,7 +34850,7 @@ class App {
     const known = new Set(r.info.programs ?? []);
     const frames = await this.waitFrames(2);
     const programsAfter = r.info.programs?.length ?? 0;
-    // The ship's materials now (the swap's parts, the paint's copies, the glows and the trails' ribbons).
+    // The ship's materials now (the swap's parts, the paint's copies).
     const mats = new Set<THREE.Material>();
     const collect = (o: THREE.Object3D) => {
       const m = (o as THREE.Mesh).material;
@@ -34745,7 +34858,6 @@ class App {
       for (const x of Array.isArray(m) ? m : [m]) mats.add(x);
     };
     v.group.traverse(collect);
-    for (const t of v.trails) t.mesh.traverse(collect);
     const made = new Set<unknown>();
     for (const m of mats) {
       if (!r.properties.has(m)) continue;
@@ -37362,8 +37474,10 @@ class App {
     // The clouds' consolidation, C1.2: the page's visibility watched once, so the first frame back from a hidden tab (its interval the
     // whole hidden span) is read by neither the clouds' bands nor their give-way (`cloudDyn.ts`); every other reader keeps `rawDt`.
     dynWatchPage(typeof document === 'undefined' ? null : document);
-    const frame = () => {
+    const frame = (stamp = 0) => {
       requestAnimationFrame(frame);
+      // The display's own rate, read off the stamps: the top of the player's "Frame rate to aim for", taken up where it is first known.
+      if (displayFrame(stamp)) layStarts();
       // The backdrop shoot drives its own frames and must be the only thing doing so. It yields to
       // the browser between them on purpose -- several effects answer only after control has gone
       // back, the water's occlusion query among them -- and the game's own step ran in those gaps:
@@ -37397,7 +37511,6 @@ class App {
       const rawDt = this.timer.getDelta();
       const dt = Math.min(0.05, rawDt);
       this.lastDt = dt;
-      this.lastRawDt = rawDt;
       // Step 6b: the frame's interval and the main thread's last frame, for the clouds giving way under load (`cloudDyn.ts`).
       DYN_IN.interval = rawDt * 1000;
       DYN_IN.main = stats.frameMs;
@@ -37817,8 +37930,11 @@ class App {
       // above, which poses the shuttles, and before the cascades are decided.
       this.fillShadowMovers(dt);
       // The near map reaches further while you ride a machine (`nearReachRiding`), so its own hull is shaded sharply; not on a mount.
+      // From the pilot's seat, the cockpit round the eye, it draws in instead (`nearReachSeat`).
       const ridden = player.mounted ?? player.piloting;
-      rideShadows(ridden !== null && !ridden.spec.animal);
+      rideShadows(ridden !== null && !ridden.spec.animal, this.cockpitLookedOutOf() !== null);
+      // The inside of a hull whose window was paint is for whoever looks in, never for the pilot looking out.
+      ridden?.setFromSeat(this.cockpitLookedOutOf() === ridden);
       this.world.updateShadows(performance.now());
 
       // The short bar of things you can press. Its state is gathered a few times a second into one
@@ -38150,12 +38266,12 @@ class App {
         e.dt = rawDt;
         e.air = SKY_AT_LOAD.ours && AIR.frame.on && !this.world.planet.space;
         e.chain = this.postfx !== null;
-        // The wave's fixer: the chain draws its eye pass this frame (wanted by its own rule, which an Effects switch under way
-        // already reads as off, and its computes landed); where it does not, the main thread answers into the buffer.
+        // The chain draws its eye pass this frame (wanted by its own rule, which a chain on its way out keeps to its last frame, and
+        // its computes landed); where it does not, the main thread answers into the buffer.
         e.eye = this.postfx !== null && this.postfx.passWanted('exposure') && GPU.rt!.eye.ready();
         e.adapt = this.settings.eyeAdapt;
         e.stops = this.settings.exposureStops;
-        e.loading = this.traveling || this.loadingScreen.opaque;
+        e.loading = this.traveling || this.loadingScreen.opaque || this.newChainFrames > 0;
         e.level = AIR.frame.level;
         // Pass 2, wave 6 (maker A): in a space zone the exposure is its own steady dial's (`SPACE_EYE`, `eyeRun.ts`).
         e.space = !!this.world.planet?.space;

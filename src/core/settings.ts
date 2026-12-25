@@ -75,6 +75,15 @@ export interface Settings extends FxSettings {
    * older clouds (`volClouds`), which WebGPU never draws. WebGL and SWG's sky never read it.
    */
   skyClouds: boolean;
+  /**
+   * The player's own over the quality's for those clouds (`src/ui/qualityStarts.ts`, `OWN_SETTINGS`), each −1 while the quality decides:
+   * the frames a second the clouds make room for; whether they give way at all (1 on, 0 off); the size of their picture, a share of the
+   * display each way; how far the flat and high ones are drawn, kilometres.
+   */
+  cloudFps: number;
+  cloudGiveWay: number;
+  cloudSharpness: number;
+  cloudReach: number;
   /** How strongly the normal maps bend the lighting, 0 flat to 2 doubled. */
   normalStrength: number;
   /** Tone mapping exposure (WebGL's row; WebGPU's is `exposureStops`). */
@@ -100,7 +109,7 @@ export interface Settings extends FxSettings {
    * ship for everyone"); a world with no bake on disk draws the far tiles as before.
    */
   farRings: boolean;
-  /** How far the rings reach, kilometres (the horizon pass's reach; the fog and reversed depth hold it shorter). */
+  /** How far the rings reach, kilometres, −1 while the quality decides (`qualityStarts.ts`; the fog and reversed depth hold it shorter). */
   terrainDistance: number;
   /** The far tree cards on past their own distance as far as the rings reach (the horizon's fifth wave, §1b Q11); off until its cost is known. */
   farCardsHorizon: boolean;
@@ -457,6 +466,11 @@ export const DEFAULT_SETTINGS: Settings = {
   skyAir: 1,
   // On: the owner's ask (30 November), the new clouds there from the start under our sky.
   skyClouds: true,
+  // By the quality, all four, until a player moves one (`qualityTiers.ts`' table holds the numbers).
+  cloudFps: -1,
+  cloudGiveWay: -1,
+  cloudSharpness: -1,
+  cloudReach: -1,
   normalStrength: 1,
   exposure: 1,
   exposureStops: 0,
@@ -467,7 +481,7 @@ export const DEFAULT_SETTINGS: Settings = {
   terrainRadius: 6,
   farRadius: 6,
   farRings: true,
-  terrainDistance: 8,
+  terrainDistance: -1,
   farCardsHorizon: false,
   groundDetailDistance: 2.5,
   terrainShapeDetail: 0.7,

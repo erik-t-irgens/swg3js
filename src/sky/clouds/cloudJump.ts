@@ -288,7 +288,7 @@ export interface JumpGlobal<N> {
  * the mix code range allows) raised by a tower (at the most soft spot) over the deck from the most base, a metre at least, plus the
  * cumulonimbus rise, and where a storm's core stands the storm's own top (the layer's storm top less the least of how far under it the
  * storms stand), never past the layer's top. Every layer is such a layer: the cut draws them all, each type by its page's curve
- * (`RECIPE_CURVE_KEYS`) through the same column rules.
+ * (its sheet's `from` and `to`) through the same column rules.
  *
  * The cross-fade (the check of 4 December): from 28.8 to 32 km the face blends the near ring's channels with the far's before the
  * column is worked out, and the march takes the union of the two cells' bounds there (`jumpZoneOf` reads both). That holds the blend
@@ -339,6 +339,58 @@ export function jumpBoundOf<N>(o: JumpOps<N>, C: JumpChannels<N>, L: JumpLayerIn
  */
 export function jumpCurveOpen(from: number, to: number): boolean {
   return from >= 1 - 1e-4 || to > 1;
+}
+
+/**
+ * A hero storm (`cloudHero.ts`) in the bound: it can stand where the map has no cloud at all, so nothing gathered above says where it is. The
+ * numbers a frame hands in (`JUMP_HERO_IN`): its core x and z (metres from the camera), its circle, its foot and its top (world y), its layer's base,
+ * the layer's wind x and z as the stack holds them, and the look's lean; and what is made of them (`JUMP_HERO`): the middle and the reach of the circle that
+ * holds every read of the map made from inside the storm, x, z and metres, then the heights, foot and top. A read of the map stands off its point by
+ * the lean, downwind by the height over the layer's base (`cloudMarch.ts`' walk: the lean times a tenth of the wind, two at the most), so the storm's
+ * circle is swept from its foot's lean to its top's; the reach is widened by the most the warp may move a read (`JUMP_WARP_MOST`), and the heights by
+ * `JUMP_PAD`. Kept records: nothing is made.
+ */
+export const JUMP_HERO_IN = new Float64Array(9);
+export const JUMP_HERO = new Float64Array(5);
+export function jumpHeroKept(): void {
+  const I = JUMP_HERO_IN;
+  const wl = Math.sqrt(I[6] * I[6] + I[7] * I[7]);
+  // The lean in metres for a metre up, over the wind's own length (so the wind as it stands lays it downwind).
+  const lean = (I[8] * Math.min(wl * 0.1, 2)) / Math.max(wl, 1e-3);
+  const mid = 0.5 * (I[3] + I[4]) - I[5];
+  JUMP_HERO[0] = I[0] - I[6] * lean * mid;
+  JUMP_HERO[1] = I[1] - I[7] * lean * mid;
+  JUMP_HERO[2] = I[2] + JUMP_WARP_MOST + 0.5 * Math.abs(wl * lean) * (I[4] - I[3]);
+  JUMP_HERO[3] = I[3] - JUMP_PAD;
+  JUMP_HERO[4] = I[4] + JUMP_PAD;
+}
+
+/** A hero storm as the bound takes it: `JUMP_HERO`'s five. */
+export interface JumpHero<N> {
+  x: N;
+  z: N;
+  reach: N;
+  foot: N;
+  top: N;
+}
+
+/**
+ * A cell's bound opened to the hero's heights where the hero's circle comes over the cell: `mx`, `mz` the cell's middle, metres from the camera,
+ * whichever of its wrapped places (`span`, the ring's: the nearest of them to the storm is taken), `cell` its side. `on` 1 in the hero's own layer while one
+ * stands, else 0, where the bound is left to the bit. Worked in the map's compute, so the march pays nothing for it. Into `b`.
+ */
+export function jumpHeroOf<N>(o: JumpOps<N>, on: N, H: JumpHero<N>, mx: N, mz: N, cell: N, span: N, b: { lo: N; hi: N }): { lo: N; hi: N } {
+  const off = (h: N, m: N): N => {
+    const d = o.keep(o.sub(h, m));
+    const near = o.sub(d, o.mul(span, o.floor(o.add(o.div(d, span), o.k(0.5)))));
+    return o.keep(o.max(o.sub(o.abs(near), o.mul(cell, o.k(0.5))), o.k(0)));
+  };
+  const ax = off(H.x, mx);
+  const az = off(H.z, mz);
+  const over = o.keep(o.mul(on, o.gt(o.mul(H.reach, H.reach), o.add(o.mul(ax, ax), o.mul(az, az)))));
+  b.lo = o.pick(over, b.lo, o.min(b.lo, H.foot));
+  b.hi = o.pick(over, b.hi, o.max(b.hi, H.top));
+  return b;
 }
 
 // ------------------------------------------------------------------------------------------------ the march's side

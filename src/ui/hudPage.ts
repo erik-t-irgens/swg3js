@@ -44,6 +44,10 @@ export interface Knob {
   maxOf?: (s: Settings) => number;
   /** A select whose change draws the page again, because another knob's bounds read it (`maxOf`). */
   redraws?: boolean;
+  /** The setting follows the quality until it is moved, says so, and goes back with one press (`qualityStarts.ts`, `ownRows.ts`). */
+  own?: true;
+  /** Numbers a press away, as buttons beside such a row's slider. */
+  quick?: readonly number[];
 }
 
 /**

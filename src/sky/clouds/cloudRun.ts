@@ -9,8 +9,9 @@
 import { CLOUD_DRAW, CLOUD_FEED, CLOUD_READS, setCloudsOn, tuneMarch } from './cloudTune.ts';
 // Pass 3, wave 1 (maker V): the march's own views ({ view: 'distance' }, 'transmittance').
 import { setMarchView } from './cloudTune.ts';
-import { CLOUDS_TUNE_HOOK, CLOUD_ADVANCED, MAP_WORDS, SHIP_CEILING_WORDS, cloudDialGroups } from './cloudDials.ts';
-import { CLOUD_FACE, MARCH_ASK, cloudBandsProbe, cloudMarchReport, cloudPassNow, cloudProgramsProbe, recipeAsk } from './cloudMarch.ts';
+import { CLOUDS_TUNE_HOOK, CLOUD_ADVANCED, MAP_WORDS, SHIP_CEILING_WORDS, cloudDialGroups, dialMarks, needsStorms, needsWarp } from './cloudDials.ts';
+import { CLOUD_SHELVES, type CloudPlace } from './cloudShelves.ts';
+import { CLOUD_FACE, CLOUD_U, MARCH_ASK, cloudBandsProbe, cloudMarchReport, cloudPassNow, cloudProgramsProbe, recipeAsk } from './cloudMarch.ts';
 // Row 24a's item 8: the clouds' shadow's dials, report and check.
 import { CLOUD_SHADOW_TUNE, cloudSunReport, sunCheckBytes, sunCheckStats, tuneShadow } from './cloudSun.ts';
 import { tuneDyn } from './cloudDyn.ts';
@@ -107,7 +108,13 @@ import { CB_TYPE, MARCH_COUNT, STORM_ANVIL, STORM_BAND, STORM_BAND_IN, STORM_COU
 // Step 3's part 3: the storm slice's numbers, its twin's read (the console's framing).
 import { READ_AGE, READ_IN, READ_LIFE, READ_OUT, READ_TWO, STORM_SLICE_MOVED, STORM_SLICE_TEXEL, STORM_SLICE_U, stormReadKept, stormSliceFrameInto, stormSliceTwin, stormSlotsPerTexel } from './cloudStormSlice.ts';
 // Step 3 (storms), part 2: the storm table.
-import { LIST_REACH, STORM_ALIVE, STORM_FRAME_IN, STORM_IN, STORM_IN_FLOATS, STORM_STAND, STORM_STATE, STORM_TABLE, stormLayerRowsInto, stormLayersFrameInto, stormTableReport, stormTableStep } from './cloudStormTable.ts';
+import { LIST_REACH, STOOD_BY_HAND, STORM_ALIVE, STORM_FRAME_IN, STORM_IN, STORM_IN_FLOATS, STORM_STAND, STORM_STATE, STORM_TABLE, stormLayerRowsInto, stormLayersFrameInto, stormLetGo, stormTableReport, stormTableStep } from './cloudStormTable.ts';
+// A hero storm: which storm wears a made shape, its loading, and the frame's hero.
+import { HERO_SHAPES, HERO_RUN, HERO_WANT, heroAsk, heroReport, heroRoomLeft, heroRunStep, heroShapeAsk, heroShapeOf, heroStandAge } from './cloudHeroRun.ts';
+import { HERO_AGE, tuneHero } from './cloudHero.ts';
+// The big storms the weather brings.
+import { BIG_WORLD, BigStorms } from './cloudHeroWeather.ts';
+import { clearDayOf } from '../air/airParams.ts';
 import { CLOUD_TUNE } from './cloudTune.ts';
 import { recipeStormColumnOf } from './cloudRecipe.ts';
 
@@ -222,6 +229,10 @@ export class CloudRun {
   private weights: number[] = [1];
   /** Each layer's anchor (`ANCHOR_W` numbers). */
   private readonly anchors = new Float64Array(CLOUD_LAYER_MAX * ANCHOR_W);
+  /** The big storms this world's weather brings (`cloudHeroWeather.ts`). */
+  readonly big = new BigStorms(this.anchors);
+  /** Moves the weather's own clock on by so many minutes, set by the world that holds it (`world.ts`' `loadClouds`); null where there is none (the lab, a test). */
+  clockOn: ((minutes: number) => void) | null = null;
   /** The level: held on this machine (`hold`, from `holdFrom` at `holdAt`), or let go at `freeAt` from `freeFrom`. */
   hold: number | null = null;
   private holdFrom = 0.5;
@@ -290,8 +301,9 @@ export class CloudRun {
   /**
    * A world arrived (behind its loading screen): its start, the file's layers for it, its ground, the schedule's seed and
    * weights and the wind's aloft speeds (`wind.ts` attached by the weather first). The drift is summed from its epoch here.
+   * `skyId`: the world whose sky it stands under, whose saved clear day says how far off its big storms stand where it has none of its own.
    */
-  attach(o: { planetId: string; packId: string; borrowId?: string | null; seed?: number; weights: readonly number[]; groundY: number; renderer: Any }): void {
+  attach(o: { planetId: string; packId: string; borrowId?: string | null; skyId?: string | null; seed?: number; weights: readonly number[]; groundY: number; renderer: Any }): void {
     this.planetId = o.planetId;
     this.packId = o.packId;
     this.borrowId = o.borrowId ?? null;
@@ -329,8 +341,13 @@ export class CloudRun {
     this.setLayers(got.layers, true);
     this.hold = null;
     this.freeAt = -1e12;
-    // The drift summed from its epoch now, behind the screen (tens of milliseconds), not at the first frame.
-    this.drift.tau = CLOUD_IN.tau;
+    // The drift summed from its epoch now, behind the screen (tens of milliseconds), not at the first frame: as far as the big storms' keeper begins, which
+    // takes it from there, then to this moment.
+    const now = CLOUD_IN.tau;
+    this.drift.tau = this.big.earliest(now);
+    this.drift.at();
+    this.big.attach({ seed: this.seed, weights: this.weights, thunder: s.thunder, chance: s.bigStorms, clearKm: clearDayOf(o.planetId, o.skyId) }, now, this.drift, this.speeds, WIND_TUNE.heading.wanderPeriod);
+    this.drift.tau = now;
     this.drift.at();
     this.attached = true;
     // Pass 3, W2b part C: the rain read at once at the first frame and its share snapped (no shower eased in over a world just come to).
@@ -342,6 +359,17 @@ export class CloudRun {
     this.regionsMoved();
     this.publish();
     this.highPictures(true);
+  }
+
+  /**
+   * Whether this world's weather may bring a big storm, told to who makes a made shape's programs (`HERO_WANT`), and its shape asked for where the clouds are wanted:
+   * at an arrival, behind its loading screen (`warmBehindScreen` waits for it), else in play off the frame, for the clouds or "Big storms" switched on, or a chance
+   * raised from nought. Asked again only where `again` says so (an arrival, the switch): a file that could not be had is not fetched anew at every slider's move.
+   */
+  bigStormsWanted(again = false): Promise<void> | null {
+    const had = HERO_WANT[0] > 0.5;
+    if (!this.attached || !this.big.want(this.layers) || !this.renderer || !CLOUD_DRAW.want) return null;
+    return had && !again ? null : heroShapeAsk(HERO_WANT[0]);
   }
 
   /** The high clouds' pictures' let-go, under way since the last world that had them. */
@@ -424,12 +452,17 @@ export class CloudRun {
     setCloudsOn(on);
     if (on && build) this.ensureMap();
     if (on) this.highPictures(false);
+    if (on) void this.bigStormsWanted(true);
     return CLOUD_DRAW.want;
   }
 
   /** Between worlds: nothing drawn, nothing packed. */
   detach(): void {
     this.attached = false;
+    // (A storm stood by hand goes with its world: its place is that world's, and it would stand in the next one's weather's place.)
+    stormLetGo();
+    this.big.detach();
+    heroRoomLeft();
     this.regionsN = 0;
     CLOUD_FEED.stack = null;
     CLOUD_FEED.count = 0;
@@ -495,6 +528,8 @@ export class CloudRun {
       }
     }
     this.drift.setWorld(this.seed, this.weights, this.speeds, WIND_TUNE.heading.wanderPeriod);
+    // (An arrival hands the big storms' keeper its world after this; here the wind's own dial moved in play.)
+    if (this.attached) this.big.windMoved(this.speeds, WIND_TUNE.heading.wanderPeriod);
     // Step 2's part B fix: the slow level's kept step levels are this schedule's no more.
     this.slowStep.fill(Number.NaN);
   }
@@ -611,6 +646,7 @@ export class CloudRun {
     CLOUD_FEED.version = this.version;
     CLOUD_FEED.bandTop = this.sf.bandTop;
     this.highPictures(false);
+    void this.bigStormsWanted();
   }
 
   // ---------------------------------------------------------------- the level
@@ -822,8 +858,14 @@ export class CloudRun {
     // Step 3's part 5: cumulonimbus's sheet's overshoot now (its situations' too), which the storm layers' top and the slice's dome read.
     STORM_ANVIL[0] = SHEET_VALUE[SHEET_STORM * SHEET_KEY_COUNT + SK.overshoot];
     STORM_ANVIL[1] = SHEET_VALUE[SHEET_STORM * SHEET_KEY_COUNT + SK.overshootWidth];
+    // The weather's big storm, where one lives now, into the stand (a storm stood by hand wins). Then which made shape is drawn this frame, if any: the table answers
+    // with the nearest storm that wears it.
+    this.big.step();
+    heroAsk();
     stormTableStep(this.drift.sched, this.drift);
     stormLayersInto(this.stackF, this.count, sf, STORM_ALIVE);
+    // The hero storm's numbers for the card, its place in the bands before they are packed, and the light bake's room for one.
+    heroRunStep(this.stackF, this.count);
     // Step 3's part 3: the storm slice's numbers (each storm layer's window, the reach, the spot, the life's shares), and the slice
     // written whole where a layer became or stopped being a storm layer or the table was worked afresh (a page new to a layer is stale).
     stormSliceFrameInto(this.stackF, this.count);
@@ -1146,8 +1188,11 @@ export class CloudRun {
   async warmBehindScreen(): Promise<void> {
     if (!CLOUD_DRAW.want) return;
     this.ensureMap();
+    // (A big storm's shape beside them, on a world whose weather may bring one: its programs are made with the clouds' others, `cloudMarch.ts`.)
+    const shape = this.bigStormsWanted(true);
     if (this.warming) await this.warming;
     await sheetPicturesSettled();
+    if (shape) await shape;
   }
 }
 
@@ -1288,6 +1333,14 @@ function tuneClouds(o: Record<string, unknown>): string[] {
   if (o.mixSoft !== undefined) setMixSoft(Number(o.mixSoft));
   // Step 3: the Storms tab's dials (`{ storms: { on: 0 } }`, `{ storms: { ceiling: 12 } }` this world's ceiling in km); numbers only.
   if (o.storms && typeof o.storms === 'object') words.push(...tuneStorms(o.storms as Record<string, unknown>));
+  // The hero storm's dials (`{ hero: { carving: 0.3, base: 'our own' } }`): numbers only, read each frame. `chance` among them is this world's "Big storm chance".
+  if (o.hero && typeof o.hero === 'object') {
+    const { chance, ...dials } = o.hero as Record<string, unknown>;
+    if (chance !== undefined) words.push(...bigStormChance(chance));
+    words.push(...tuneHero(dials));
+  }
+  // (Storms, Big storms or the chance may have been switched on: the shape is then asked for now.)
+  if (o.hero || o.storms) void CLOUD_RUN.bigStormsWanted();
   if (o.march && typeof o.march === 'object') words.push(...tuneMarch(o.march as Record<string, unknown>));
   // Row 24a's item 8: the clouds' shadow on the ground and everything lit (`{ shadow: { strength: 1.5 } }`).
   if (o.shadow && typeof o.shadow === 'object') words.push(...tuneShadow(o.shadow as Record<string, unknown>));
@@ -1319,6 +1372,42 @@ function tuneClouds(o: Record<string, unknown>): string[] {
   return words;
 }
 
+/** This world's "Big storm chance" set (`{ hero: { chance: 0.25 } }`), held to nought to one; words for anything held or refused, and how often one now comes. */
+function bigStormChance(v: unknown): string[] {
+  const n = typeof v === 'number' ? v : Number.NaN;
+  if (!Number.isFinite(n)) return [`hero.chance: ${JSON.stringify(v) ?? String(v)} is not a number`];
+  const big = CLOUD_RUN.big;
+  if (big.rule === null) return ['hero.chance: each world has its own, and no world stands now'];
+  big.setChance(n);
+  const words = big.hoursWords(BIG_WORLD[0]);
+  return [`Big storm chance ${BIG_WORLD[0]}${BIG_WORLD[0] !== n ? ' (its range is 0 to 1)' : ''}: ${words}`];
+}
+
+/** From this level on most worlds' low clouds are rain clouds over most of the sky (`cloudClimate.ts`): a storm behind them may not be seen. */
+const LOOK_HIDES = 3;
+/**
+ * The weather moved on to a big storm for a look (`clouds({ storm: 'next' })`): this machine's weather clock put where the one that lives now, or else the next one,
+ * stands grown under the clearest sky of its hours; says what it did, where to look, whether that sky may still hide it, and the line that puts the clock back.
+ * Nothing of it reaches another player.
+ */
+function lookAtBigStorm(r: CloudRun): string[] {
+  const none = r.big.whyNone();
+  if (none) return [`storm: ${none}`];
+  if (STORM_STAND[0] === STOOD_BY_HAND) return ["storm: one stands by hand, in the weather's place; let it go first: clouds({ storm: null })"];
+  if (CLOUD_TUNE.clockSpeed > 1) return ['storm: "Cloud clock speed" runs the clouds on a clock of their own; set it to 1 first'];
+  const move = r.clockOn;
+  const to = r.big.look();
+  if (!move || !to) return [move ? 'storm: none is due in 4,000 hours' : "storm: no weather clock to move here (the lab holds its own; stand one with { storm: { shape: 'large-storm', km: 40 } })"];
+  // (Whole minutes, and never short of the moment, or the same storm would be the next again.)
+  const minutes = Math.ceil((to.tau - CLOUD_IN.tau) / 60);
+  move(minutes);
+  // (The clouds' own reading of that clock is the next frame's: put there now, so this answer is already of the sky it moves to.)
+  CLOUD_IN.tau += minutes * 60;
+  r.big.lay(CLOUD_IN.tau, true);
+  const hidden = to.level >= LOOK_HIDES ? '; the sky never clears while it stands, so rain clouds may be in front of it' : '';
+  return [`this PC's weather clock is ${minutes} minutes on (${(minutes / 60).toFixed(1)} hours), where a big storm stands grown: storms.bigStorms.now says how far off and which way${hidden}. __debug.weather({ skip: ${-minutes} }) puts it back`];
+}
+
 /**
  * Step 3's part 3: the storm slice in words (the console's): the reach each texel reads (the longest egg the dials allow, held to six
  * cells each side), the slots a texel reads at it (by where the texel stands in its cell), the stand-in, and the dispatches that wrote it.
@@ -1339,24 +1428,46 @@ function stormSliceReport(): Record<string, unknown> {
 }
 
 /**
- * Step 3's part 2: one storm stood by hand (`clouds({ storm: { at: 'here' | [x, z], age, layer } })`, the lab's Storm here and Storm
- * age): slot 0 of the cell holding the place (world metres; 'here' the camera's), in the first layer holding cumulonimbus unless one is
+ * Step 3's part 2: one storm stood by hand (`clouds({ storm: { at: 'here' | [x, z], age, layer } })`, the lab's Shape, Stand it and
+ * Storm age): slot 0 of the cell holding the place (world metres; 'here' the camera's), in the first layer holding cumulonimbus unless one is
  * named, born, of strength one and held at the age (a share of its life, 0.35 a mature storm), its anvil's axis the layer's wind now;
  * its place kept in the layer's frame, so it drifts with its clouds. Local, never shared; `null` lets it go, and so do a reset and the
  * lab's close. Words for anything refused.
+ *
+ * `at: 'there'` keeps the place and the layer of the storm that stands already (another shape in the same place).
+ * `km` stands it that far from the place, on the `bearing` (degrees, 0 toward +z and 90 toward +x, as the report's; without one, the way the camera looks).
+ * `shape` dresses it in a made shape (`HERO_SHAPES`: 'large-storm'), fetched and its programs made the first time it is asked for, our own storm standing
+ * meanwhile and wherever it cannot be had. `minutes` holds such a storm at that many minutes since its birth, of the "Big storm life" it lives by, in place of `age`.
+ * `'next'` stands none: it moves the weather on to its own next big storm (`lookAtBigStorm`).
  */
 function standStorm(r: CloudRun, spec: unknown): string[] {
+  if (spec === 'next') return lookAtBigStorm(r);
   if (spec === null || spec === false) {
-    STORM_STAND[0] = 0;
-    return ['the storm stood by hand let go'];
+    const hand = STORM_STAND[0] === STOOD_BY_HAND;
+    if (hand) stormLetGo();
+    return [hand || STORM_STAND[0] < 0.5 ? 'the storm stood by hand let go' : 'no storm stands by hand; the one there is the weather\'s own (clouds({ tune: { hero: { weather: \'off\' } } }) for none)'];
   }
   if (!spec || typeof spec !== 'object') return ['storm: give { at: "here" | [x, z], age } (age a share of its life, 0 born, 1 gone), or null'];
-  const o = spec as { at?: unknown; age?: unknown; layer?: unknown };
-  let layer = typeof o.layer === 'number' ? Math.floor(o.layer) : -1;
+  const o = spec as { at?: unknown; age?: unknown; minutes?: unknown; layer?: unknown; shape?: unknown; km?: unknown; bearing?: unknown };
+  const shape = heroShapeOf(o.shape);
+  if (shape < 0) return [`storm: no shape called ${JSON.stringify(o.shape)} (${HERO_SHAPES.map((s) => `'${s.id}'`).join(', ')}, or none for our own)`];
+  const stays = o.at === 'there';
+  if (stays && !(STORM_STAND[0] > 0.5)) return ["storm: none stands, so there is no 'there' to stand one at"];
+  let layer = typeof o.layer === 'number' ? Math.floor(o.layer) : stays ? STORM_STAND[1] : -1;
   if (layer < 0) for (let i = 0; i < r.count && layer < 0; i++) if (STORM_IN[i * STORM_IN_FLOATS] > 0.5) layer = i;
   if (layer < 0 || layer >= r.count || !(STORM_IN[layer * STORM_IN_FLOATS] > 0.5)) return ['storm: no layer holding cumulonimbus to stand it in (a storm is a deck\'s cumulonimbus: lay one, or a world whose storms these are)'];
-  const at = o.at === undefined || o.at === 'here' ? [CLOUD_IN.camX, CLOUD_IN.camZ] : Array.isArray(o.at) && o.at.length >= 2 ? [Number(o.at[0]), Number(o.at[1])] : null;
-  if (!at || !Number.isFinite(at[0]) || !Number.isFinite(at[1])) return [`storm: at ${JSON.stringify(o.at)} is no place ('here', or [x, z] world metres)`];
+  const at = stays ? [STORM_STAND[2] + r.fullDrift[STORM_STAND[1] * 4], STORM_STAND[3] + r.fullDrift[STORM_STAND[1] * 4 + 1]] : o.at === undefined || o.at === 'here' ? [CLOUD_IN.camX, CLOUD_IN.camZ] : Array.isArray(o.at) && o.at.length >= 2 ? [Number(o.at[0]), Number(o.at[1])] : null;
+  if (!at || !Number.isFinite(at[0]) || !Number.isFinite(at[1])) return [`storm: at ${JSON.stringify(o.at)} is no place ('here', 'there' where one stands already, or [x, z] world metres)`];
+  if (o.km !== undefined || o.bearing !== undefined) {
+    const km = o.km === undefined ? 0 : Number(o.km);
+    if (!Number.isFinite(km) || km < 0) return [`storm: km ${JSON.stringify(o.km)} is no distance`];
+    // (Straight ahead: the third column of the camera's turn, looked along the other way.)
+    const e = CLOUD_U.turn.elements;
+    const b = o.bearing === undefined ? Math.atan2(-e[6], -e[8]) : (Number(o.bearing) * Math.PI) / 180;
+    if (!Number.isFinite(b)) return [`storm: bearing ${JSON.stringify(o.bearing)} is no bearing (degrees, 0 toward +z, 90 toward +x)`];
+    at[0] += km * 1000 * Math.sin(b);
+    at[1] += km * 1000 * Math.cos(b);
+  }
   const age = Math.min(0.999, Math.max(0, Number.isFinite(Number(o.age)) ? Number(o.age) : 0.35));
   // The layer's wind now, turned by its turn (the axis, frozen as it is stood).
   const io = layer * STORM_IN_FLOATS;
@@ -1365,14 +1476,27 @@ function standStorm(r: CloudRun, spec: unknown): string[] {
   const m = STORM_IN[io + 5] < 0 ? -1 : 1;
   const ax = (m * (D.vx * STORM_IN[io + 3] + D.vz * STORM_IN[io + 4])) / sp;
   const az = (m * (D.vz * STORM_IN[io + 3] - D.vx * STORM_IN[io + 4])) / sp;
-  STORM_STAND[0] = 1;
+  STORM_STAND[0] = STOOD_BY_HAND;
   STORM_STAND[1] = layer;
   STORM_STAND[2] = at[0] - r.fullDrift[layer * 4];
   STORM_STAND[3] = at[1] - r.fullDrift[layer * 4 + 1];
   STORM_STAND[4] = age;
   STORM_STAND[5] = ax;
   STORM_STAND[6] = az;
-  return [`a storm stood in ${r.layers[layer]?.name ?? `layer ${layer}`} at (${Math.round(at[0])}, ${Math.round(at[1])}), held at ${age.toFixed(2)} of its life`];
+  STORM_STAND[7] = shape;
+  // A made storm asked for by its minutes: they stand as the share its own clock makes of them.
+  if (shape > 0 && Number(o.minutes) >= 0) {
+    HERO_AGE[4] = Number(o.minutes);
+    heroStandAge();
+    STORM_STAND[4] = Math.min(0.999, STORM_STAND[4]);
+  }
+  const out = [`a storm stood in ${r.layers[layer]?.name ?? `layer ${layer}`} at (${Math.round(at[0])}, ${Math.round(at[1])}), held at ${STORM_STAND[4].toFixed(2)} of its life`];
+  if (shape > 0) {
+    void heroShapeAsk(shape);
+    const words = HERO_SHAPES[shape - 1].words;
+    out.push(HERO_RUN.landed === shape ? `wearing ${words}` : HERO_RUN.refused ? HERO_RUN.why : `to wear ${words} once it is here: ${HERO_RUN.why}`);
+  }
+  return out;
 }
 
 /** The report (`__debug.clouds()`): the switch, the world, the stack, the level, the drift, the map and the march, and the line that keeps the stack. */
@@ -1417,6 +1541,10 @@ export function cloudsReport(r: CloudRun): Record<string, unknown> {
       table: stormTableReport(),
       // Step 3's part 3: the storm slice (what each texel reads, the stand-in, the dispatches that wrote it).
       slice: stormSliceReport(),
+      // A storm in a made shape: which is loaded, whether it is drawn now, or why it is not.
+      hero: heroReport(),
+      // The big storms the weather brings here: the one now, the last and the next, and how often.
+      bigStorms: r.big.report(),
       note: "clouds({ tune: { storms: { on: 0 } } }) is step 2's sky exactly; clouds({ tune: { storms: { ceiling: 12 } } }) this world's ceiling in km; README, \"Storms\"",
     },
     layers: r.layers.map((l, i) => {
@@ -1550,13 +1678,14 @@ export function cloudsDebug(o: unknown): unknown {
   if (typeof a.on === 'boolean') {
     setCloudsOn(a.on);
     if (a.on) r.ensureMap();
+    if (a.on) void r.bigStormsWanted(true);
   }
   if (a.reset === true) {
     said.push(...r.setLayers(stackFromFile(r.file, [r.planetId, r.packId], r.start, r.fileNotes).layers));
-    // Step 3's part 2: a storm stood by hand goes with a reset.
-    STORM_STAND[0] = 0;
+    // Step 3's part 2: a storm stood by hand goes with a reset. (The weather's own is written again by the next frame.)
+    stormLetGo();
   }
-  // Step 3's part 2: one storm stood by hand (`{ storm: { at: 'here' | [x, z], age, layer } }`), or let go (`{ storm: null }`).
+  // Step 3's part 2: one storm stood by hand (`{ storm: { at: 'here' | [x, z], age, layer, km, bearing, shape } }`), or let go (`{ storm: null }`).
   if ('storm' in a) said.push(...standStorm(r, a.storm));
   if (Array.isArray(a.layers)) {
     const words: string[] = [];
@@ -2088,38 +2217,40 @@ function setView(r: CloudRun, view: string | null, a: Record<string, unknown>): 
 // ------------------------------------------------------------------------------------------------ the debug menu's dials
 
 /**
- * Each type's own row (`CLOUD_TYPE_TUNE`) as Advanced's sliders, the fixer's of 3 December: label, note, least, most, step, unit. The
- * ranges hold every start (a high type's density 0.015 among them) on its step; the console's setter takes a number typed past them
- * up to its own clamps (heights 20 km, cells 64 km, the stretch 16, the density 8, the rest 1).
+ * Each type's own row (`CLOUD_TYPE_TUNE`) as Advanced's sliders: label, note, least, most, step, unit. The ranges hold every start (a high
+ * type's density 0.015 among them) on its step; the console's setter takes a number typed past them up to its own clamps (heights 20 km,
+ * cells 64 km, the stretch 16, the density 8, the rest 1).
  */
 const TYPE_SLOT_WORDS: Readonly<Record<keyof (typeof CLOUD_TYPE_TUNE)[CloudTypeId], readonly [string, string, number, number, number, string]>> = {
-  cells: ['Cells', 'How much of a layer of it is cells, one cloud each a cell size apart, rather than continuous noise.', 0, 1, 0.01, ''],
-  stretch: ['Stretch along the wind', "One round; more, its shape stretched along its layer's wind, a factor on one axis.", 0.25, 16, 0.05, '×'],
-  density: ['Density', "A factor on its layer's own density: its typical optical thickness against a cumulus's.", 0, 4, 0.005, '×'],
-  wet: ['Wetness', "How readily it rains (the map's wetness channel, which the rain and the weather read).", 0, 1, 0.01, ''],
-  base: ["A new layer's base", "Where a layer added of this type starts, over the world's ground (a layer's own base is its Layer page's).", 0, 12000, 50, 'm'],
-  thickness: ['Thickness (its column in a mix)', "A layer added of it starts this thick; in a layer of several types each type's clouds stand this tall within the tallest type's share.", 50, 12000, 50, 'm'],
-  cellSize: ["A new layer's cell size", 'How far apart the cells of a layer added of this type start.', 100, 8000, 50, 'm'],
+  cells: ['Cells', 'How much a layer of this type breaks up into separate clouds. 0 is one sheet with holes; 1 is single clouds.', 0, 1, 0.01, ''],
+  stretch: ['Outline bends drawn out', "How far the bends in this type's outlines are drawn out along the layer's own line. 1 is even all round.", 0.25, 16, 0.05, '×'],
+  density: ['Density', 'How solid clouds of this type are beside the others. Higher is darker and harder to see through.', 0, 4, 0.005, '×'],
+  wet: ['Wetness', 'How readily clouds of this type rain. 0 never do.', 0, 1, 0.01, ''],
+  base: ["A new layer's base", 'How high over the ground a layer you add of this type starts.', 0, 12000, 50, 'm'],
+  thickness: ['Thickness (its column in a mix)', 'How tall clouds of this type stand in a layer that mixes types. A layer you add of it starts this tall.', 50, 12000, 50, 'm'],
+  cellSize: ["A new layer's layout spread", 'The Layout spread a layer you add of this type starts with.', 100, 8000, 50, 'm'],
 };
 
 const DIAL_FIELDS: { k: string; label: string; min: number; max: number; step: number; unit: string; note: string }[] = [
-  { k: 'base', label: 'Base', min: 0, max: 20000, step: 50, unit: 'm', note: "Its base over the world's ground (its median height): any type at any height." },
-  { k: 'thickness', label: 'Thickness', min: 50, max: 20000, step: 50, unit: 'm', note: "From its base to its top. (A layer of high ice alone is one flat sheet and has none.)" },
-  { k: 'cover0', label: 'Cover, level 0', min: 0, max: 1, step: 0.01, unit: '', note: 'Its cover at the clearest weather level.' },
-  { k: 'cover1', label: 'Cover, level 1', min: 0, max: 1, step: 0.01, unit: '', note: 'At level 1.' },
-  { k: 'cover2', label: 'Cover, level 2', min: 0, max: 1, step: 0.01, unit: '', note: 'At level 2.' },
-  { k: 'cover3', label: 'Cover, level 3', min: 0, max: 1, step: 0.01, unit: '', note: 'At level 3.' },
-  { k: 'cover4', label: 'Cover, level 4', min: 0, max: 1, step: 0.01, unit: '', note: 'At the stormiest level.' },
-  { k: 'share0', label: "First type's share", min: 0, max: 4, step: 0.05, unit: '×', note: "The first type's share of the layer's area against the others' (a share that moves with the weather level is scaled whole, its mean the slider's; set it level by level with __debug.clouds({ layer: { name, share0: [five numbers] } }))." },
-  { k: 'share1', label: "Second type's share", min: 0, max: 4, step: 0.05, unit: '×', note: "The second type's share (moving with the level as the first's does)." },
-  { k: 'share2', label: "Third type's share", min: 0, max: 4, step: 0.05, unit: '×', note: "The third type's share." },
-  { k: 'mixScale', label: 'Mix patches', min: 500, max: 64000, step: 100, unit: 'm', note: "How large each type's patches are where the layer mixes types." },
-  { k: 'density', label: 'Density', min: 0, max: 4, step: 0.05, unit: '×', note: "A factor on its types' own densities." },
-  { k: 'cellSize', label: 'Cell size', min: 100, max: 8000, step: 50, unit: 'm', note: 'How far apart its cells (one heap each) stand.' },
-  { k: 'drift', label: 'Drift', min: -4, max: 4, step: 0.05, unit: '×', note: 'A factor on the one wind aloft.' },
-  { k: 'turn', label: 'Turn', min: -180, max: 180, step: 1, unit: '°', note: "How far its drift turns from the wind's heading." },
-  { k: 'diurnal', label: 'Diurnal swing', min: -1, max: 1, step: 0.01, unit: '', note: 'Cover added at mid-afternoon and taken at 03:00.' },
-  { k: 'edge', label: 'Edge softness', min: 0, max: 1, step: 0.01, unit: '', note: 'How soft the edge between its cover and clear sky.' },
+  { k: 'base', label: 'Base', min: 0, max: 20000, step: 50, unit: 'm', note: "How high over the ground this layer's undersides stand." },
+  { k: 'thickness', label: 'Thickness', min: 50, max: 20000, step: 50, unit: 'm', note: 'How tall this layer is, from its underside to its top.' },
+  { k: 'cover0', label: 'Cover, level 0', min: 0, max: 1, step: 0.01, unit: '', note: 'How much of the sky it fills on the clearest days.' },
+  { k: 'cover1', label: 'Cover, level 1', min: 0, max: 1, step: 0.01, unit: '', note: 'How much of the sky it fills in fair weather.' },
+  { k: 'cover2', label: 'Cover, level 2', min: 0, max: 1, step: 0.01, unit: '', note: 'How much of the sky it fills in unsettled weather.' },
+  { k: 'cover3', label: 'Cover, level 3', min: 0, max: 1, step: 0.01, unit: '', note: 'How much of the sky it fills in bad weather.' },
+  { k: 'cover4', label: 'Cover, level 4', min: 0, max: 1, step: 0.01, unit: '', note: 'How much of the sky it fills in the worst weather.' },
+  { k: 'share0', label: "First type's share", min: 0, max: 4, step: 0.05, unit: '×', note: 'How much of this layer is its first type. Higher takes room from the others. In a layer of storm cloud alone it is how readily storms come.' },
+  { k: 'share1', label: "Second type's share", min: 0, max: 4, step: 0.05, unit: '×', note: 'How much of this layer is its second type. Higher takes room from the others.' },
+  { k: 'share2', label: "Third type's share", min: 0, max: 4, step: 0.05, unit: '×', note: 'How much of this layer is its third type. Higher takes room from the others.' },
+  { k: 'mixScale', label: 'Mix patches', min: 500, max: 64000, step: 100, unit: 'm', note: "How large each type's patches are where this layer mixes types." },
+  { k: 'density', label: 'Density', min: 0, max: 4, step: 0.05, unit: '×', note: 'How solid this layer is. Higher is darker and harder to see through.' },
+  // (The map's lattices, its regions, fields, groups and tower spots, are counted in the layer's cells: this moves them all together, and no
+  // cloud's own size, which is `shapeTile`'s.)
+  { k: 'cellSize', label: 'Layout spread', min: 100, max: 8000, step: 50, unit: 'm', note: "How far apart this layer's groups, gaps and towers are laid. Higher spreads them all wider; the clouds themselves stay as big." },
+  { k: 'drift', label: 'Drift', min: -4, max: 4, step: 0.05, unit: '×', note: 'How fast this layer moves with the wind. 0 stands still; below 0 goes against it.' },
+  { k: 'turn', label: 'Turn', min: -180, max: 180, step: 1, unit: '°', note: 'How far this layer drifts off to the side of the wind.' },
+  { k: 'diurnal', label: 'Diurnal swing', min: -1, max: 1, step: 0.01, unit: '', note: 'How much more of it there is in mid-afternoon, and how much less before dawn. Below 0 is the other way round.' },
+  { k: 'edge', label: 'Edge softness', min: 0, max: 1, step: 0.01, unit: '', note: 'How soft the edge is where its heaps meet clear sky.' },
 ];
 
 function layerGroup(i: number): DialGroup {
@@ -2129,21 +2260,37 @@ function layerGroup(i: number): DialGroup {
   // one gone, is the stack's own change (The sky, on the stack's page).
   const S = (): CloudLayer | undefined => CLOUD_RUN.worldStart()[i];
   const set = (ch: Record<string, unknown>): string[] => (CLOUD_RUN.layers[i] ? editLayer(CLOUD_RUN, { ...ch, index: i }) : [`no layer ${i}: add one with __debug.clouds({ layer: { add: 'cumulus' } })`]);
+  /** Why a slider of it moves nothing just now: no such layer here, one not drawn, or one that lacks what the slider is about. */
+  const idle = (k: string) => (): string | null => {
+    const l = L();
+    if (!l) return `this world has no layer ${i}`;
+    if (k === 'on') return null;
+    if (l.on === false) return 'needs Drawn on';
+    // (A layer of storm cloud alone has no other type to give room to: its share by level is how much of that weather is storm.)
+    if (k === 'share0' && l.types.length === 1 && l.types[0] === 'cumulonimbus' && l.levelShares) return needsStorms();
+    if ((k.startsWith('share') || k === 'mixScale') && l.types.length < 2) return 'needs a second type in this layer';
+    if (k === 'share2' && l.types.length < 3) return 'needs a third type in this layer';
+    if (k === 'thickness' && iceOnly(l.types)) return 'a layer of high ice alone is one flat sheet';
+    return k === 'edge' && !(RECIPE_TUNE.heapsDraw > 0) ? 'needs Heaps draw the edge above 0' : null;
+  };
   const choice = (k: string, label: string, list: readonly string[], of: (l: CloudLayer | undefined) => string, note: string, as: (v: string) => unknown = (v) => v): Dial => ({
     kind: 'choice',
     key: `set.${i}.${k}`,
     label,
     note,
+    place: 'layer' satisfies CloudPlace,
+    idle: idle(k),
+    start: () => (S() ? of(S()) : undefined),
     choices: list,
     get: () => of(L()),
     set: (v) => set({ [k]: as(v) }),
     hold: { moved: () => !!L() && (!S() || of(L()) !== of(S())), clear: () => (L() && S() ? set({ [k]: as(of(S())) }) : []) },
   });
   const dials: Dial[] = [
-    choice('on', 'Drawn', ['on', 'off'], (l) => (l?.on === false ? 'off' : 'on'), 'Off, the layer is kept and costs nothing.', (v) => v === 'on'),
-    choice('type0', 'Type', CLOUD_TYPES, (l) => l?.types[0] ?? 'cumulus', 'Its type, or the first of its mix: a vertical profile and an erosion of the shape, at whatever height it stands.'),
-    choice('type1', 'Second type', ['none', ...CLOUD_TYPES], (l) => l?.types[1] ?? 'none', 'A second type laid in patches with the first.'),
-    choice('type2', 'Third type', ['none', ...CLOUD_TYPES], (l) => l?.types[2] ?? 'none', 'A third type laid in patches with the first two.'),
+    choice('on', 'Drawn', ['on', 'off'], (l) => (l?.on === false ? 'off' : 'on'), 'Shows this layer. Off hides it, and it costs nothing.', (v) => v === 'on'),
+    choice('type0', 'Type', CLOUD_TYPES, (l) => l?.types[0] ?? 'cumulus', 'What kind of cloud this layer is, at whatever height it stands.'),
+    choice('type1', 'Second type', ['none', ...CLOUD_TYPES], (l) => l?.types[1] ?? 'none', 'A second kind of cloud in patches among the first.'),
+    choice('type2', 'Third type', ['none', ...CLOUD_TYPES], (l) => l?.types[2] ?? 'none', 'A third kind of cloud in patches among the first two.'),
   ];
   for (const f of DIAL_FIELDS) {
     const of = (l: CloudLayer | undefined): number => {
@@ -2152,30 +2299,49 @@ function layerGroup(i: number): DialGroup {
       if (f.k.startsWith('share')) return l.shares[Number(f.k[5])] ?? 0;
       return (l as unknown as Record<string, number>)[f.k];
     };
+    const share = f.k.startsWith('share') ? Number(f.k[5]) : -1;
     const put = (v: number): string[] => {
-      // A share that moves with the weather level keeps its shape by level: its row scaled so its mean is the slider's.
-      const row = f.k.startsWith('share') ? L()?.levelShares?.[Number(f.k[5])] : null;
+      // A share that moves with the weather level keeps its shape by level: its row scaled so its mean is the slider's. A row brought to
+      // nought has no shape left to scale, so it takes the world's own again.
+      const own = L()?.levelShares?.[share];
+      const row = own && !own.some((x) => x > 0) ? S()?.levelShares?.[share] : own;
       if (row) {
         const mean = row.reduce((s, x) => s + x, 0) / row.length;
         if (mean > 0) return set({ [f.k]: row.map((x) => (x * v) / mean) });
       }
       return set({ [f.k]: v });
     };
+    // (A share goes back to the world's own row by level, never to its mean alone.)
+    const back = (s: CloudLayer): string[] => (share >= 0 && s.levelShares?.[share] ? set({ [f.k]: [...s.levelShares[share]] }) : put(of(s)));
     dials.push({
       kind: 'number',
       key: `set.${i}.${f.k}`,
       label: f.label,
       note: f.note,
+      place: (f.k === 'edge' ? 'olderEdges' : 'layer') satisfies CloudPlace,
+      idle: idle(f.k),
+      start: () => (S() ? of(S()) : undefined),
       min: f.min,
       max: f.max,
       step: f.step,
       unit: f.unit,
       get: () => of(L()),
       set: put,
-      hold: { value: () => of(L()), put, moved: () => !!L() && (!S() || Math.abs(of(L()) - of(S())) > 1e-9), clear: () => (L() && S() ? put(of(S())) : []) },
+      hold: { value: () => of(L()), put, moved: () => !!L() && (!S() || Math.abs(of(L()) - of(S())) > 1e-9), clear: () => (L() && S() ? back(S()!) : []) },
     });
   }
-  return { title: `Layer ${i}`, note: `The stack's layer ${i} (its name and types in __debug.clouds()). Moving a slider changes this world's layer live; the copied line keeps it.`, dials };
+  return { title: `Layer ${i}`, dials };
+}
+
+/** What a page of Advanced's says over its sliders: which cloud a layer is here, and what the high types' numbers do not do. */
+function advancedNotes(page: string): string[] {
+  const layer = /^layer(\d+)$/.exec(page);
+  if (layer) {
+    const l = CLOUD_RUN.layers[Number(layer[1])];
+    return [l ? `${l.name}: ${l.types.map((t) => CLOUD_TYPE_WORDS[t].toLowerCase()).join(', ')}.` : `This world has no layer ${layer[1]}. Add a layer, above, makes one.`];
+  }
+  const type = page.startsWith('type-') ? (page.slice(5) as CloudTypeId) : null;
+  return type && iceOnly([type]) ? ['A layer of high ice alone is one flat sheet: of these it reads only Cells, and the three a new layer starts with. Its look is under High clouds.'] : [];
 }
 
 /**
@@ -2217,6 +2383,7 @@ function stackChanged(): boolean {
 let DIALS: DialSet | null = null;
 // The cut's sliders reach the console's own setter (so a moved dilation asks for its bake behind the loading screen).
 CLOUDS_TUNE_HOOK.tune = (o) => tuneClouds(o);
+CLOUDS_TUNE_HOOK.bigHours = (chance) => CLOUD_RUN.big.hoursWords(chance);
 
 /**
  * A sky kept from the cloud lab (the lab-and-menu build of 3 December: its Keep this sky, or the pin of it run at start): `{ layers,
@@ -2245,72 +2412,77 @@ function keepSky(r: CloudRun, o: unknown): string[] {
 }
 
 /**
- * The debug menu's Advanced group, after the one list the lab shares (`cloudDialGroups`): what the game reads and the lab does not
- * show, a page each. The stack (whether the sky is a kept one, a layer added, the world's start put back), each layer's own sliders,
- * the map's tune and the ships' ceiling. Every dial with its plain label; the keys the console's (`set.0.base`, `tune.map.regionK`).
+ * The debug menu's Advanced group, after the one list the lab shares (`cloudDialGroups`): what the game reads and the lab does not show, a
+ * page each. The stack (whether the sky is a kept one, a layer added, the world's start put back), each layer's own sliders, the map's tune,
+ * the ships' ceiling and each type's own row. The keys are the console's (`set.0.base`, `tune.map.regionK`).
  */
 function advancedGroup(): DialGroup {
   const dials: Dial[] = [];
   const stack = ['stack'] as const;
+  const place: CloudPlace = 'stack';
+  const none = (): undefined => undefined;
   dials.push(
+    // (A mark, never in the copied line: the world's puts this world's own layers back whole, as Reset all does, and Undo after either lays
+    // the kept or changed stack again, on the world it stood on.)
     {
       kind: 'choice',
       key: 'keep',
       label: 'The sky',
-      note: "Whether the stack drawn is the world's own, a sky kept from the cloud lab (its Keep this sky), or a stack changed here (a layer added or taken out): the world's puts this world's own layers back whole, and so does Reset all, and Undo after either lays the kept or changed stack again, on the world it stood on. A kept sky is made in the lab, never here; this is a mark, not written into the copied line.",
+      note: "Whose layers these are: this world's own, a sky kept from the cloud lab, or one changed here. Choosing the world's puts its own back.",
+      place,
+      start: none,
       choices: ["the world's", 'kept from the lab', 'changed here'],
       get: () => (CLOUD_RUN.kept ? 'kept from the lab' : stackChanged() ? 'changed here' : "the world's"),
       set: (v: string) => (v === "the world's" ? (CLOUD_RUN.kept || stackChanged() ? keepSky(CLOUD_RUN, null) : []) : ["a kept sky is made in the cloud lab (Keep this sky: __debug.lab()), a changed stack by Add a layer or a layer's own sliders"]),
-      // The fixer's of 3 December: the undo history keeps the stack itself, not the mark's word (which `set` refuses, so Ctrl+Z after
-      // Reset all brought the kept sky's dials back over the world's decks): the whole stack, whether it was kept, and its world.
+      // The undo history keeps the stack itself, not the mark's word (which `set` refuses, so Ctrl+Z after Reset all would bring the kept
+      // sky's dials back over the world's decks): the whole stack, whether it was kept, and its world.
       hold: { moved: () => CLOUD_RUN.kept || stackChanged(), clear: () => keepSky(CLOUD_RUN, null), value: stackNow, put: stackAgain },
       page: stack,
       line: false,
     },
-    // The stack itself (the fixer's, pass 3 wave 1): a layer added from one of this world's decks at its real height and types, a
-    // blank one, or a type at its starts; and the world's start put back.
-    { kind: 'choice', key: 'layer.add', label: 'Add a layer', note: "Low, Middle or High deck: a copy of this world's deck; blank: no cover until you give it some; a type: that type at its starts. It goes last; its sliders are the next Layer page.", choices: ['—', ...ADD_STARTS, ...CLOUD_TYPES], get: () => '—', set: (v: string) => (v === '—' ? [] : editLayer(CLOUD_RUN, { add: v })), page: stack },
-    { kind: 'choice', key: 'reset', label: "This world's start", note: "Back to this world's starting decks (and the clouds file's layers where it names this world).", choices: ['—', 'put back'], get: () => '—', set: (v: string) => (v === 'put back' ? CLOUD_RUN.setLayers(stackFromFile(CLOUD_RUN.file, [CLOUD_RUN.planetId, CLOUD_RUN.packId], CLOUD_RUN.start, CLOUD_RUN.fileNotes).layers) : []), page: stack },
+    // The stack itself: a layer added from one of this world's decks at its real height and types, a blank one, or a type at its starts; and
+    // the world's start put back.
+    { kind: 'choice', key: 'layer.add', label: 'Add a layer', note: "Adds a layer of cloud after the others: a copy of one of this world's decks, a blank one with no cloud yet, or one type. Its sliders are its own Layer page.", place, start: none, choices: ['—', ...ADD_STARTS, ...CLOUD_TYPES], get: () => '—', set: (v: string) => (v === '—' ? [] : editLayer(CLOUD_RUN, { add: v })), page: stack },
+    { kind: 'choice', key: 'reset', label: "This world's start", note: "Puts this world's own layers back.", place, start: none, choices: ['—', 'put back'], get: () => '—', set: (v: string) => (v === 'put back' ? CLOUD_RUN.setLayers(stackFromFile(CLOUD_RUN.file, [CLOUD_RUN.planetId, CLOUD_RUN.packId], CLOUD_RUN.start, CLOUD_RUN.fileNotes).layers) : []), page: stack },
   );
   for (let i = 0; i < CLOUD_LAYER_MAX; i++) for (const d of layerGroup(i).dials) dials.push({ ...d, page: [`layer${i}`] });
   for (const k of Object.keys(CLOUD_MAP_TUNE) as (keyof CloudMapTune)[]) {
     const [min, max] = CLOUD_MAP_TUNE_RANGE[k];
-    const [label, note] = MAP_WORDS[k] ?? [k, ''];
-    dials.push({ kind: 'number', key: `tune.map.${k}`, label, note, min, max, step: max - min > 100 ? 10 : max - min > 10 ? 0.5 : 0.01, unit: '', page: ['map'], get: () => CLOUD_MAP_TUNE[k], set: (v: number) => tuneClouds({ map: { [k]: v } }) });
+    const [label, note, where] = MAP_WORDS[k] ?? [k, '', 'mapWorkings'];
+    dials.push({ kind: 'number', key: `tune.map.${k}`, label, note, ...dialMarks(`tune.map.${k}`, where), min, max, step: max - min > 100 ? 10 : max - min > 10 ? 0.5 : 0.01, unit: '', page: ['map'], get: () => CLOUD_MAP_TUNE[k], set: (v: number) => tuneClouds({ map: { [k]: v } }) });
   }
-  // Pass 3, wave 2 (maker B): the ships' ceiling over the low deck (`src/vehicles/shipCeiling.ts`), his to set.
+  // The ships' ceiling over the low deck (`src/vehicles/shipCeiling.ts`).
   for (const k of ['above', 'least'] as const) {
     const [min, max] = SHIP_CEILING_RANGE[k];
-    dials.push({ kind: 'number', key: `ship.${k}`, label: SHIP_CEILING_WORDS[k][0], note: SHIP_CEILING_WORDS[k][1], min, max, step: 50, unit: 'm', page: ['ship'], get: () => SHIP_CEILING[k], set: (v: number) => tuneShipCeiling({ [k]: v }) });
+    dials.push({ kind: 'number', key: `ship.${k}`, label: SHIP_CEILING_WORDS[k][0], note: SHIP_CEILING_WORDS[k][1], ...dialMarks(`ship.${k}`, 'ships'), min, max, step: 50, unit: 'm', page: ['ship'], get: () => SHIP_CEILING[k], set: (v: number) => tuneShipCeiling({ [k]: v }) });
   }
-  // The fixer's of 3 December: what the game reads of each type's own row (`tune.types.<type>.<slot>`, packed for the card and read by
-  // the map, the mixes and a new layer) and the mix's soft borders (`tune.mixSoft`), which no slider reached; a page each type, through
-  // the console's own setter, so the copied line is the console's.
-  dials.push({ kind: 'number', key: 'tune.mixSoft', label: 'Soft borders between types', note: "In a layer of several types, how wide the band where one type's patches give way to the next, a share of the mix (its cuts' half width): 0.08 gives borders about a sixth of a patch wide, so two types meet in a band rather than a line.", min: 0.01, max: 0.5, step: 0.01, unit: '', page: stack, get: () => CLOUD_MIX_SOFT, set: (v: number) => tuneClouds({ mixSoft: v }) });
+  // What the game reads of each type's own row (`tune.types.<type>.<slot>`, packed for the card and read by the map, the mixes and a new
+  // layer) and the mix's soft borders (`tune.mixSoft`); a page each type, through the console's own setter, so the copied line is the
+  // console's.
+  dials.push({ kind: 'number', key: 'tune.mixSoft', label: 'Soft borders between types', note: 'How softly one type gives way to the next in a layer that mixes them. Higher is a wide blend; lower is a line.', place, min: 0.01, max: 0.5, step: 0.01, unit: '', page: stack, get: () => CLOUD_MIX_SOFT, set: (v: number) => tuneClouds({ mixSoft: v }) });
   for (const t of CLOUD_TYPES) {
     for (const k of Object.keys(TYPE_SLOT_WORDS) as (keyof typeof TYPE_SLOT_WORDS)[]) {
       const [label, note, min, max, step, unit] = TYPE_SLOT_WORDS[k];
-      dials.push({ kind: 'number', key: `tune.types.${t}.${k}`, label, note, min, max, step, unit, page: [`type-${t}`], get: () => CLOUD_TYPE_TUNE[t][k], set: (v: number) => tuneClouds({ types: { [t]: { [k]: v } } }) });
+      dials.push({ kind: 'number', key: `tune.types.${t}.${k}`, label, note, ...dialMarks(`tune.types.${t}.${k}`, 'kinds'), ...(k === 'stretch' ? { idle: needsWarp } : {}), min, max, step, unit, page: [`type-${t}`], get: () => CLOUD_TYPE_TUNE[t][k], set: (v: number) => tuneClouds({ types: { [t]: { [k]: v } } }) });
     }
   }
   return {
     title: CLOUD_ADVANCED,
-    note: "What the game reads and the lab does not show, a page each: the stack (whether the sky is a kept one, a layer added, this world's start put back, and how soft the borders between a layer's types) and each layer's own sliders (changing this world's layers live), how the map lays the sky for every world (its regions, fields, groups, heaps, towers, bases, the weather field, the rain and the ground's say: its reaches and the height that counts as high are cloud metres, the clouds' scale times them), how high a ship may climb (the low deck's fair-weather top plus Ships climb over the low deck, never under the Least ceiling; speeders keep their own), and each type's own row (its cells, stretch, density and wetness for every layer of it, its column in a mix, and a new layer's starts).",
-    facets: [{ label: 'Part', choices: [{ id: 'stack', label: 'The stack' }, ...Array.from({ length: CLOUD_LAYER_MAX }, (_, i) => ({ id: `layer${i}`, label: `Layer ${i}`, note: `the stack's layer ${i} (its name and types in __debug.clouds())` })), { id: 'map', label: 'The map' }, { id: 'ship', label: "Ships' ceiling" }, ...CLOUD_TYPES.map((t) => ({ id: `type-${t}`, label: CLOUD_TYPE_WORDS[t], note: `${CLOUD_TYPE_WORDS[t]}'s own row: its cells, stretch, density, wetness, its column in a mix and a new layer's starts${iceOnly([t]) ? ". A layer of high ice alone is one flat sheet and reads of these only Cells, by which the map lays it, and a new layer's starts: its own sliders are the Cirrus page of Type sheets" : ''}` }))] }],
+    facets: [{ label: 'Which', choices: [{ id: 'stack', label: 'The stack' }, ...Array.from({ length: CLOUD_LAYER_MAX }, (_, i) => ({ id: `layer${i}`, label: `Layer ${i}` })), { id: 'map', label: 'The map' }, { id: 'ship', label: "Ships' ceiling" }, ...CLOUD_TYPES.map((t) => ({ id: `type-${t}`, label: CLOUD_TYPE_WORDS[t] }))] }],
+    pageNotes: (page) => advancedNotes(page[0] ?? ''),
     dials,
   };
 }
 
 /**
- * The clouds' dials: THE one list the lab shares (`cloudDialGroups`: the type curves, each type's page, the scale, the
- * situations, the storms, the light by depth, his recipe, the look, the clouds giving way, the stuck frame's guard, the march and the
- * clouds' shadows) and the menu's Advanced after it. Made once a page, the first time anything asks or anything is changed through the
- * console, so what each dial shipped at is read before it moves.
+ * The clouds' dials: THE one list the lab shares (`cloudDialGroups`) and the menu's Advanced after it, with the shelves they are shown on
+ * (`cloudShelves.ts`). Made once a page, the first time anything asks or anything is changed through the console, so what each dial shipped
+ * at is read before it moves.
  */
 export function cloudDialSet(): DialSet {
   if (!DIALS) {
     const groups: DialGroup[] = [...cloudDialGroups(), advancedGroup()];
-    DIALS = { helper: 'clouds', groups, shipped: readDials(groups) };
+    DIALS = { helper: 'clouds', groups, shipped: readDials(groups), shelves: CLOUD_SHELVES };
   }
   return DIALS;
 }

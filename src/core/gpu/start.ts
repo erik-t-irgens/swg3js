@@ -41,7 +41,7 @@ import { groundSelfTestGpu, horizonSelfTestGpu, type HorizonSelfTestInput } from
 import { chainRuntime } from './gpuChainPasses.ts';
 import { INLINE, inlineReport, installInline } from './inlineOutput.ts';
 import { gpuFramePerf } from './framePerf.ts';
-import { DRAW_COST, drawCostReport, drawSwitchesNow, isDrawSwitch, readDrawSwitches, registerDrawPerfSwitches, setDrawSwitch } from './drawCost.ts';
+import { drawCostReport, drawSwitchesNow, isDrawSwitch, readDrawSwitches, registerDrawPerfSwitches, setDrawSwitch } from './drawCost.ts';
 import { installShadowCull } from './shadowCull.ts';
 import { registerPerfSwitch } from '../perf.ts';
 import { installLedger, landingReport, LEDGER, ledgerFrame } from './pipeLedger.ts';
@@ -89,6 +89,7 @@ import { CLOUD_CLOCK, CLOUD_IN, CLOUD_RUN, cloudClockStep, cloudDialsFor, clouds
 // The sky and light fix round (maker L): the lights the player carries, their nodes registered with three as this module
 // loads, before any material is built (`carriedLights.ts`).
 import { CARRIED_LIGHTS } from './carriedLights.ts';
+import { LandShadowCard } from './landShadowGpu.ts';
 // Pass 2, wave 6 (maker K): a lost device said on the screen.
 import { showDeviceLost } from '../../ui/deviceLost.ts';
 import { packedPictures } from '../../world/packedPictures.ts';
@@ -273,6 +274,7 @@ export async function startWebGPU(canvas: HTMLCanvasElement, opts: { reversedDep
   let lastError = '';
   /** The last sun made (a world's cascades on WebGPU), for the report. */
   let sunNow: GpuSun | null = null;
+  let landNow: LandShadowCard | null = null;
   const onError = renderer.onError?.bind(renderer);
   renderer.onError = (info: Any) => {
     errors++;
@@ -417,6 +419,8 @@ export async function startWebGPU(canvas: HTMLCanvasElement, opts: { reversedDep
     },
     // The sky and light fix round (maker L): the effects' pool light and the flashlight, drawn times the eye's compensation.
     carried: CARRIED_LIGHTS,
+    // The land's own long shadows (`landShadowGpu.ts`): one a session, whose one picture every lit program is bound to.
+    land: () => (landNow ??= new LandShadowCard(renderer, () => bundles.relight())),
     // Pass 2, wave 4a (maker B): the moons and planets (`src/sky/bodies/skyBody.ts`), one set a sky, made behind its screen.
     skyBodies: {
       make: (cards) => SkyBodies.make(cards),
@@ -490,6 +494,9 @@ export async function startWebGPU(canvas: HTMLCanvasElement, opts: { reversedDep
     compileMark: () => warm.mark(),
     compiledSince: (mark: number) => warm.since(mark),
     handOver: (objects, line, list, dropped) => warm.handOver(objects, line, list, dropped),
+    sweep: (whole, others, list) => warm.sweep(whole, others, list),
+    sweepRest: (objects, list) => warm.sweepRest(objects, list),
+    sunSwept: () => warm.sunSwept(),
     letGoWaiting: () => warm.letGo(),
     compileNow(fn: () => void) {
       const t0 = performance.now();
@@ -579,10 +586,6 @@ export async function startWebGPU(canvas: HTMLCanvasElement, opts: { reversedDep
       // What the node copies carry of the materials the scene holds now (step 4, item 5): checked, never rebuilt.
       if (o.carries === true) out.carries = carriesReport(renderer, (o.scene as THREE.Object3D | undefined) ?? null);
       return out;
-    },
-    sweepPaceMs() {
-      // The performance step's `sweepPace`: the warm-up's own in-play slice of listing a frame, else nought (step 6's frame a batch).
-      return DRAW_COST.sweepPace ? WARM_TUNE.sliceInPlayMs : 0;
     },
     makeSun(scene: THREE.Scene, camera: THREE.PerspectiveCamera, o: GpuSunOptions) {
       worldScene = scene;

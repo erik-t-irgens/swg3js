@@ -221,9 +221,11 @@ export interface LabLayer {
   base: number;
   thickness: number;
   cover: number[];
-  /** Where it mixes types: each one's share, and the mix noise's patch size (metres). */
-  shares?: number[];
+  /** Where it mixes types: each one's share (one number, or five by level), and the mix noise's patch size (metres). */
+  shares?: (number | number[])[];
   mixScale?: number;
+  /** Its swing by the hour, where it is not its type's own. */
+  diurnal?: number;
 }
 
 /** The layer the lab lays for a type, or for a preset's mix over it (`over.types`). */
@@ -233,6 +235,17 @@ export function labLayer(t: LabType, over?: LabLayerOver): LabLayer {
   if (over?.shares) out.shares = [...over.shares];
   if (over?.mixScale !== undefined) out.mixScale = over.mixScale;
   return out;
+}
+
+/**
+ * The sky the lab lays: its layer, and, while a storm is stood by hand over one holding no cumulonimbus, a storm layer of the lab's own after it:
+ * cumulonimbus at the Storm type's heights with no cloud of its own and no storm born at any level, as a world's storm deck is between its storms
+ * (`cloudClimate.ts`' `thunderDecks`), so the sky looked at stays as it was and the storm stood is all that is added.
+ */
+export function labSky(layer: LabLayer, storm: boolean): LabLayer[] {
+  if (!storm || layer.types.includes('cumulonimbus')) return [layer];
+  const cb = labTypeOf('cumulonimbus');
+  return [layer, { name: 'lab storm', types: ['cumulonimbus'], base: cb.base, thickness: cb.thickness, cover: [0, 0, 0, 0, 0], shares: [[0, 0, 0, 0, 0]], diurnal: 0 }];
 }
 
 // ------------------------------------------------------------------------------------------------------- typed numbers

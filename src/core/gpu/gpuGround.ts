@@ -1117,9 +1117,13 @@ export function ringNode(u: RingUniforms, ground: GroundTileUniforms, opts: { tr
   m.setupLightingModel = function (this: Any) {
     return new GroundLightingModel(flat, back);
   };
+  // How far under its own ground the ring stands here, handed down to whatever lights it: the land's long shadows are asked from the
+  // ground itself (`landShadowGpu.ts`), or a gentle sunlit slope would be told of its own shade. A node of its own at each ask, for one
+  // worked under one branch is nothing under another.
+  const landUnder = (): Any => ringDropN(v.edge, r.drop.x, r.drop.y, r.drop.z);
   const ownLighting = m.setupLighting;
   m.setupLighting = function (this: Any, builder: Any) {
-    const lit = ownLighting.call(this, builder);
+    const lit = ownLighting.call(this, builder).context({ landUnder });
     // (Row 24a's item 8: giving way to our clouds' own shadow by its share at the fragment, as the near ground's does.)
     return select(g.cloud.x.greaterThan(0.5), lit.mul(mix(groundCloudShade(g, lit, v.uv), 1, cloudSunGiveAtViewNode(positionView))), lit);
   };

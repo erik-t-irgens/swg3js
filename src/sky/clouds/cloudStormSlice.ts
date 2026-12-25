@@ -48,12 +48,13 @@
 // worked from the dials (`stormSliceFrameInto`), so moving a dial builds no program.
 //
 // Pure: no three, no DOM. The frame's path (`stormSliceFrameInto`, the twin's read) allocates nothing.
+import { HERO_TUNE, PIECE_OURS } from './cloudHero.ts';
 import { CLOUD_LAYER_MAX, CLOUD_LAYER_VEC4, CLOUD_MAP_RINGS } from './cloudLayers.ts';
 import { RING_FLOATS } from './cloudMap.ts';
 import { CLOUD_SCALE } from './cloudScale.ts';
 import type { ShapeOps } from './cloudShape.ts';
 import { STORM_ANVIL, STORM_LAYERS, STORM_LAYER_FLOATS, STORM_ONLY, STORM_SPEED_LIFE, STORM_STRETCH_KM, STORM_TUNE } from './cloudStorm.ts';
-import { STORM_CELLS_MOST, STORM_FRAME_IN, STORM_IN, STORM_IN_FLOATS, STORM_REACH_CELLS, STORM_SLOTS, STORM_SLOT_FLOATS, STORM_STATE, STORM_TABLE } from './cloudStormTable.ts';
+import { STORM_CELLS_MOST, STORM_FRAME_IN, STORM_HERO, STORM_IN, STORM_IN_FLOATS, STORM_REACH_CELLS, STORM_SLOTS, STORM_SLOT_FLOATS, STORM_STATE, STORM_TABLE, STORM_WORN } from './cloudStormTable.ts';
 
 /**
  * The slice's pages: two a layer (page 2l the storm's numbers above, 2l + 1 part 6's), then part 4's life page of each layer after them
@@ -83,9 +84,12 @@ export const STORM_SLICE_TEXEL = CLOUD_MAP_RINGS.far.span / CLOUD_MAP_RINGS.far.
  *           over the broad base's radius ("Base width" times half "Storm width"));
  *   g5   = his notes of 4 December: ("Base height", "Cumulus round a storm" (a whole number), the ring's distance from the core (m), one
  *           over a feeder's radius);
- *   g6   = ("Rain under the base and ring", the cosine and sine of a turn between two feeders, free);
- *   c[l] = (the layer's base, world y: the base's top is worked from it; free, free, free).
- * (g6.w and c[l]'s y, z and w are written by nothing.)
+ *   g6   = ("Rain under the base and ring", the cosine and sine of a turn between two feeders, 1 where our own broad base stands in the slot a
+ *           made shape draws);
+ *   c[l] = (the layer's base, world y: the base's top is worked from it; the slot of the layer's page whose storm a made shape draws now, plus
+ *           one, or nought where none does (`STORM_HERO`): in that slot our own tower, anvil and broad base step aside but for a piece taken back
+ *           (`HERO_TUNE`'s three), and the ring of small heaps and the wetness stay ours; 1 where our own tower stands in it, 1 where our own
+ *           anvil does).
  */
 export const STORM_SLICE_VEC4 = 3 * CLOUD_LAYER_MAX + 7;
 export const STORM_SLICE_U = new Float64Array(STORM_SLICE_VEC4 * 4);
@@ -111,11 +115,24 @@ export { STORM_STRETCH_KM };
 
 /** Each layer's storm-layer flag last frame (the run asks the whole slice written where it moved: a page new to a layer is stale). */
 export const STORM_SLICE_WAS = new Float64Array(CLOUD_LAYER_MAX);
+/**
+ * One while the twin is read for the rain at the camera: a storm in a made shape rains by our own rain's rule, so that read takes every storm whole, the one whose
+ * tower steps aside with the rest, and moves that storm's rain down the wind (`RAIN_SLOT`). Nought otherwise: the twin is then what the card's compute writes.
+ */
+export const STORM_WHOLE = new Float64Array(1);
+/**
+ * "Rain falls downwind" in that same read, for the nearest storm that wears a made shape: how far down its axis its rain comes down, metres at the scale, and the share
+ * of the light rain under its broad base that is left there: none once the rain stands a core's radius off, so the base under the tower is dry. The card's own wetness,
+ * which darkens the cloud over the rain, stays under the tower: a dark, flat, dry base. And that storm's slot in each layer's page, one on (nought: not in that layer),
+ * by the shape it wears and not by what draws it, so the rain falls in one place whether the shape is there or our own storm stands for it (`STORM_WORN`).
+ */
+const RAIN_ASIDE = new Float64Array([0, 1]);
+const RAIN_SLOT = new Float64Array(CLOUD_LAYER_MAX);
 
 /**
  * The slice's numbers for this frame from the storm table's state (`STORM_STATE`: each layer's window and cell, the reach), the frame's
- * camera, part 1's storm layers and the packed stack, into `STORM_SLICE_U`. Answers through `STORM_SLICE_MOVED[0]` 1 where a layer's flag
- * moved since the last frame (the run then writes the slice whole). Allocates nothing.
+ * camera, part 1's storm layers and the packed stack, into `STORM_SLICE_U`. Answers through `STORM_SLICE_MOVED[0]` 1 where a layer's flag, or
+ * the slot a made shape draws, moved since the last frame (the run then writes the slice whole). Allocates nothing.
  */
 export const STORM_SLICE_MOVED = new Float64Array(1);
 export function stormSliceFrameInto(stack: Float32Array, count: number): void {
@@ -126,6 +143,8 @@ export function stormSliceFrameInto(stack: Float32Array, count: number): void {
   const N = STORM_CELLS_MOST;
   const V = CLOUD_LAYER_VEC4 * 4;
   STORM_SLICE_MOVED[0] = 0;
+  // (Each frame begins with the twin as the card has it, whatever became of the last frame's read of the rain: one that threw on its way never took this back.)
+  STORM_WHOLE[0] = 0;
   // The cell's side (every layer's: the table's one lattice), the reach in cells held, the spot's radius.
   let side = 1;
   for (let l = 0; l < CLOUD_LAYER_MAX; l++) if (S.side[l] > 0) side = S.side[l];
@@ -168,6 +187,31 @@ export function stormSliceFrameInto(stack: Float32Array, count: number): void {
   U[G6 + 1] = Math.cos(turn);
   U[G6 + 2] = Math.sin(turn);
   for (let l = 0; l < CLOUD_LAYER_MAX; l++) U[C0 + l * 4] = l < count ? stack[l * V] : 0;
+  // The slot whose storm a made shape draws now (the table's answer this frame), one on, and which of our own pieces stand in it all the same; nought
+  // where none does.
+  let ownBase = 0;
+  for (let l = 0; l < CLOUD_LAYER_MAX; l++) {
+    const h = C0 + l * 4 + 1;
+    const was = U[h];
+    const tower = U[h + 1];
+    const anvil = U[h + 2];
+    U[h] = 0;
+    U[h + 1] = 0;
+    U[h + 2] = 0;
+    if (STORM_HERO[0] === l) {
+      U[h] = STORM_HERO[8] + 1;
+      if (HERO_TUNE.tower === PIECE_OURS) U[h + 1] = 1;
+      if (HERO_TUNE.anvil === PIECE_OURS) U[h + 2] = 1;
+      if (HERO_TUNE.base === PIECE_OURS) ownBase = 1;
+    }
+    if (U[h] !== was || U[h + 1] !== tower || U[h + 2] !== anvil) STORM_SLICE_MOVED[0] = 1;
+    RAIN_SLOT[l] = 0;
+    if (STORM_WORN[0] > 0.5 && STORM_WORN[1] === l) RAIN_SLOT[l] = STORM_WORN[2];
+  }
+  if (U[G6 + 3] !== ownBase) STORM_SLICE_MOVED[0] = 1;
+  U[G6 + 3] = ownBase;
+  RAIN_ASIDE[0] = 1000 * HERO_TUNE.rainAside * sc;
+  RAIN_ASIDE[1] = Math.max(0, 1 - RAIN_ASIDE[0] * U[G0 + 1]);
   for (let l = 0; l < CLOUD_LAYER_MAX; l++) {
     const a = l * STORM_SLICE_LAYER_FLOATS;
     const io = l * STORM_IN_FLOATS;
@@ -517,6 +561,10 @@ export function stormTexelKept(): void {
   SLOT_IN[8] = U[G1];
   let best = -1e30;
   const page = l * N * N;
+  // The slot a made shape draws, one on (nought: none; none either in the rain's read, which takes our own storms whole).
+  const held = U[C0 + l * 4 + 1] * (1 - STORM_WHOLE[0]);
+  // (And in the rain's read alone the slot whose rain comes down beside it.)
+  const rained = RAIN_SLOT[l] * STORM_WHOLE[0];
   for (let cz = loz; cz <= hiz; cz++) {
     const sz = (mzN + cz + N) % N;
     for (let cx = lox; cx <= hix; cx++) {
@@ -545,7 +593,18 @@ export function stormTexelKept(): void {
         ANV_IN[7] = U[G0 + 3];
         ANV_IN[8] = U[G1];
         stormAnvilNum();
-        const k = SLOT_OUT[0];
+        // Our own tower, anvil and base stand here, but where a made shape draws this storm only a piece taken back does; its ring of heaps
+        // and its wetness stay.
+        let oursT = 1;
+        let oursA = 1;
+        let oursB = 1;
+        if (held === (sz * N + sx) * STORM_SLOTS + s + 1) {
+          oursT = U[C0 + l * 4 + 2];
+          oursA = U[C0 + l * 4 + 3];
+          oursB = U[G6 + 3];
+        }
+        const kT = SLOT_OUT[0];
+        const k = kT * oursT;
         const kd = k * Math.max(U[a + 7] - top - ANV_OUT[1], 0);
         const score = k > 0 ? k : -1 - SLOT_OUT[2];
         if (score > best) {
@@ -555,20 +614,21 @@ export function stormTexelKept(): void {
           TEXEL_OUT[3] = kd;
         }
         // The anvil's egg and the body under it, the largest of each; the stretch the best egg's, its margin over the next.
-        const egg = ANV_OUT[0];
+        const egg = ANV_OUT[0] * oursA;
         if (egg > TX[0]) {
           TX[1] = TX[0];
           TX[0] = egg;
           TX[2] = ANV_OUT[3];
           TX[3] = ANV_OUT[4];
         } else if (egg > TX[1]) TX[1] = egg;
-        TEXEL_TWO[1] = Math.max(TEXEL_TWO[1], ANV_OUT[2]);
+        TEXEL_TWO[1] = Math.max(TEXEL_TWO[1], ANV_OUT[2] * oursA);
         // His notes of 4 December: the broad base (a soft spot of "Base width" times the storm's radius, living as the core lives, its top a
         // share "Base height" of the storm's height over the layer's base), the largest kb giving page two's pair.
         const dist = Math.pow(dx * dx + dz * dz, 0.5);
         let tb = 2 * (1 - dist * U[G4 + 3]);
         tb = tb < 0 ? 0 : tb > 1 ? 1 : tb;
-        const kb = tb * tb * (3 - 2 * tb) * SLOT_OUT[3];
+        const kbT = tb * tb * (3 - 2 * tb) * SLOT_OUT[3];
+        const kb = kbT * oursB;
         if (kb > TEXEL_OUT[1]) {
           const lb = U[C0 + l * 4];
           TEXEL_OUT[1] = kb;
@@ -613,8 +673,21 @@ export function stormTexelKept(): void {
         // rain phase (each storm's own life by its own ceiling share: the map's compute's, line for line), the ring's and the base's lighter
         // rain beside it, and the least allowance ("Storm core fill" times the largest of k, kb and the ring's weight). The largest of each,
         // never the giving storm's alone: where two storms' cores meet the winner changes, and its strengths would jump there.
+        // (Where a made shape draws the storm its wetness is still laid by its own core and base, `kT` and `kbT`; the allowance is the ring's and
+        // any piece's taken back.)
         const kc = Math.max(k, Math.max(kb, kr));
-        if (kc > 0) {
+        // "Rain falls downwind": in the rain's read the made storm's hard rain is its core's own spot, moved down its axis, and its base's light rain gives way.
+        let wT = kT;
+        let wB = kbT;
+        if (rained === (sz * N + sx) * STORM_SLOTS + s + 1) {
+          const rx = dx + RAIN_ASIDE[0] * STORM_TABLE[g + 5];
+          const rz = dz + RAIN_ASIDE[0] * STORM_TABLE[g + 6];
+          let tw = 2 * (1 - Math.pow(rx * rx + rz * rz, 0.5) * U[G0 + 1]);
+          tw = tw < 0 ? 0 : tw > 1 ? 1 : tw;
+          wT = tw * tw * (3 - 2 * tw) * SLOT_OUT[3];
+          wB = kbT * RAIN_ASIDE[1];
+        }
+        if (Math.max(wT, Math.max(kT, Math.max(kbT, kr))) > 0) {
           LIFE_IN[0] = age;
           LIFE_IN[1] = STORM_TABLE[g + 4];
           LIFE_IN[2] = U[G0 + 3];
@@ -623,7 +696,7 @@ export function stormTexelKept(): void {
           stormLifeNum();
           TEXEL_LIFE[0] = Math.max(TEXEL_LIFE[0], k * LIFE_OUT[0]);
           TEXEL_LIFE[1] = Math.max(TEXEL_LIFE[1], k * LIFE_OUT[1]);
-          TEXEL_LIFE[2] = Math.max(TEXEL_LIFE[2], Math.max(k * LIFE_OUT[2], U[G6] * LIFE_OUT[2] * Math.max(kb, kr)));
+          TEXEL_LIFE[2] = Math.max(TEXEL_LIFE[2], Math.max(wT * LIFE_OUT[2], U[G6] * LIFE_OUT[2] * Math.max(wB, kr)));
           TEXEL_LIFE[3] = Math.max(TEXEL_LIFE[3], U[G1 + 3] * kc);
         }
       }

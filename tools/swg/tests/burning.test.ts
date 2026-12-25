@@ -13,7 +13,7 @@
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { adoptFireLook, BurningBodies, FIRE_MAX, FIRE_TUNE, fireCap, isBurning, prepareFireEffect, resetFireTune, tuneFire, type BurningBody, type FireEffects, type FireHandle, type FireHost } from '../../../src/world/burning.ts';
-import type { HeatPlumeSink } from '../../../src/world/heatSources.ts';
+import { HeatPlume, type HeatPlumeSink } from '../../../src/world/heatSources.ts';
 
 let passed = 0;
 const ok = (cond: boolean, msg: string) => {
@@ -142,6 +142,11 @@ class FakeHost {
 class FakeSink implements HeatPlumeSink {
   readonly rows: number[][] = [];
   max = 99;
+  readonly next = new HeatPlume();
+  put(): boolean {
+    const p = this.next;
+    return this.push(p.x, p.y, p.z, p.dx, p.dy, p.dz, p.length, p.r0, p.r1, p.heat, p.phase);
+  }
   push(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, length: number, r0: number, r1: number, intensity: number, phase: number): boolean {
     if (this.rows.length >= this.max) return false;
     this.rows.push([ox, oy, oz, dx, dy, dz, length, r0, r1, intensity, phase]);

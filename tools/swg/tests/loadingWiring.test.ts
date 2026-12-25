@@ -128,7 +128,14 @@ function method(text: string, signature: string): string {
   ok(/const queue = ids\.filter\(\(id\) => !ls\.loadedModel\(id\) && !ls\.hasFailed\(id\)\);/.test(load), 'never asking again for a model known not to load');
   const need = method(world, '  courseNeed(points:');
   ok(/const counts = courseCounts\(indoor, \{[\s\S]*failed: \(id\) => !!ls\?\.hasFailed\(id\),[\s\S]*warmed: \(id\) => warmed\.has\(id\),[\s\S]*warmedWhole: \(m\) => this\.warmedWhole\(m, false\),/.test(need), "the need test's counts are `courseCounts`, with the streamer's failures, the session's memo and the materials alone (the indoor rule is the counts' own)");
-  ok(/settled: this\.settled\(grid\)/.test(need) && /pending: this\.programs\.pending/.test(need), 'and the grid really asked whether it is settled, and the queue what it still holds');
+  ok(/settled: this\.settled\(grid, COLLIDER_RANGE\)/.test(need) && /pending: this\.programs\.pending/.test(need), 'and the grid really asked whether it is settled, by what is solid within the reach of it, and the queue what it still holds');
+  // The solids, which are made a few a frame in play (`placedColliders.test.ts` runs the maker): nobody who waits is let go before them.
+  const settled = method(world, '  settled(pos: THREE.Vector3');
+  ok(/if \(ls\.collidersPending > 0 && document\.hidden\) ls\.finishSolids\(\);\s*return solidWithin < Infinity \? !ls\.solidsWait\(pos\.x, pos\.z, solidWithin\) : ls\.collidersPending === 0;/.test(settled), 'a screen is held until nothing is left to be made solid, and one who asks in play until nothing near is; in a hidden tab they are made by the asking');
+  const ready = method(world, '  private async waitReadyAround(');
+  ok(/ls\.loadedAround\(pos\.x, pos\.z\) && ls\.collidersPending === 0/.test(ready) && /if \(document\.hidden\) \{\s*\/\/[^\n]*\n\s*ls\?\.finishSolids\(\);/.test(ready), "and so is a jump's tunnel");
+  ok(/this\.layoutStream\.update\(playerPos, this\.cellState\?\.building \?\? null, this\.playerWaiting\(\) \? Infinity : dt\);/.test(world) && /this\.world\.playerWaiting = \(\) => this\.loadingScreen\.open \|\| this\.hyperspace\.covered;/.test(main), 'they are made with no limit of time behind a loading screen and in a tunnel, and with a share of the frame in play');
+  ok(/this\.streamFar\(center, Infinity\);\s*this\.layoutStream\?\.update\(center\);/.test(method(world, '  jumpTo(center: THREE.Vector3)')) && /this\.layoutStream\.update\(spawn\);/.test(world), 'and with none where the world is moved under the player, or loaded');
   const compile = method(world, '  async compileCourse(');
   ok(/for \(const id of done\) warmed\.add\(id\);/.test(compile) && /const warmed = this\.courseWarmedIds\(\);/.test(compile), 'what a course curtain compiled is kept as warmed for the session, so the next start needs no curtain');
   ok(/this\.layoutStream = null;\s*\/\/[^\n]*\n(\s*\/\/[^\n]*\n)*\s*this\.courseWarmed = \{ ls: null, ids: new Set\(\) \};/.test(world), 'and the memo goes with the streamer it was kept for when the world unloads');
@@ -167,10 +174,8 @@ function method(text: string, signature: string): string {
   // Read in code twice since the performance pass's second wave: the frame rule, and whether the sweep issues its
   // batches in parallel (only behind a screen); the comments say "behind a screen" too, so they are left out.
   const code = batches.replace(/\/\/.*$/gm, '');
-  // And twice more since the GPU port's performance step (`sweepPace`, on WebGPU alone): in play its guarded block waits once
-  // the listing has spent the warm-up's slice (gpuOff.test.ts holds the guard and the WebGL line after it).
-  const paced = (code.match(/if \(GPU\.webgpu && !behind && GPU\.rt!\.sweepPaceMs\(\) > 0\) \{/g) ?? []).length === 1 && (code.match(/sweepYieldPaced\(built, t1 - sliceFrom, behind, LOADING_TUNE\.sliceMs, GPU\.rt!\.sweepPaceMs\(\)\)/g) ?? []).length === 1;
-  ok(/\{\n\s*const behind = this\.behindScreen;\n/.test(batches) && (code.match(/\bbehind\b/g) ?? []).length === 5 && paced && /const parallel = \(\): boolean => behind && linkMode\(document\.hidden\) === 'parallel';/.test(code) && !/\bbehind = /.test(code.replace('const behind = this.behindScreen;', '')), "whether a screen is up is the world's own word, read once as the sweep begins: in play (the Effects switch) every batch still waits a frame on WebGL (on WebGPU the performance step's sweepPace waits once a pace of listing), and only behind a screen are batches issued in parallel");
+  // (On WebGPU a sweep in play never comes here: it goes on the warm-up's clock, `sweepInPlay`, which gpuOff.test.ts holds.)
+  ok(/\{\n\s*const behind = this\.behindScreen;\n/.test(batches) && (code.match(/\bbehind\b/g) ?? []).length === 3 && /const parallel = \(\): boolean => behind && linkMode\(document\.hidden\) === 'parallel';/.test(code) && !/\bbehind = /.test(code.replace('const behind = this.behindScreen;', '')), "whether a screen is up is the world's own word, read once as the sweep begins: in play (the Effects switch) every batch still waits a frame on WebGL, and only behind a screen are batches issued in parallel");
   ok(/if \(built > 0\) noteProgramTime\(t1 - t0 \+ \(issue \? landMs : 0\), built\);/.test(batches), 'and times every batch that built into the milliseconds a program (issued in parallel, the issue and the resolves, never the wait)');
   const everything = method(world, '  private async compileEverything(');
   ok(/await this\.sweepBatches\(r, camera, objects, target,/.test(everything) && !/await this\.nextFrame\(\);/.test(everything), 'compileEverything sweeps through it and waits on no frame of its own');

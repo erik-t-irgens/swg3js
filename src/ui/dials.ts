@@ -10,8 +10,25 @@
 //
 // Pure: no DOM and nothing of the game's, so a node test runs every piece of it as the menu does.
 
+/** What any dial may carry beside its name, note and range. */
+interface DialMarks {
+  /** Where it stands on its set's shelves: a section's id (`DialSet.shelves`, arranged by `dialShelves.ts`). */
+  place?: string;
+  /** Also a setting for players: its name on the Graphics page (`qualityStarts.ts` says it as the slider joins; no slider's row does). */
+  players?: string;
+  /**
+   * Its start now, where that is no constant of the set's (a cloud type's reads a start all types share, a world's layer its world's own):
+   * in place of the set's shipped value (`dialStart`). Undefined where it has none to say.
+   */
+  start?(): number | string | undefined;
+  /** Where that start comes from, said after it ("by the Quality setting, High now"); absent where it is the game's own. */
+  startFrom?(): string;
+  /** Why it moves nothing just now, in a few words ("needs Storms on"), or null while it does something. */
+  idle?(): string | null;
+}
+
 /** A number moved by a slider. */
-export interface NumberDial {
+export interface NumberDial extends DialMarks {
   kind: 'number';
   /**
    * Where it is written in the helper's own argument, as a path: `tune.looseFall` is
@@ -58,7 +75,7 @@ export interface DialHold {
 }
 
 /** One of a few words, chosen from a row of buttons. */
-export interface ChoiceDial {
+export interface ChoiceDial extends DialMarks {
   kind: 'choice';
   key: string;
   label: string;
@@ -95,6 +112,11 @@ export type Dial = NumberDial | ChoiceDial;
 export interface DialFacet {
   label: string;
   choices: readonly { id: string; label: string; note?: string }[];
+  /**
+   * Its first choice stands alone (a cloud type's Base): the others are shown only while they hold a change, and the rest are brought up
+   * by a button with these words ("add for an hour or a weather").
+   */
+  add?: string;
 }
 
 export interface DialGroup {
@@ -115,11 +137,6 @@ export function onPage(d: Dial, page: readonly string[] | null): boolean {
   return true;
 }
 
-/** A group's first page: the first choice of each facet. */
-export function firstPage(g: DialGroup): string[] {
-  return (g.facets ?? []).map((f) => f.choices[0]?.id ?? '');
-}
-
 /** Every dial of one helper, in its groups, with the shipped value of each (what Reset puts back). */
 export interface DialSet {
   /** The helper they belong to (`race`), on `__debug`. */
@@ -127,6 +144,40 @@ export interface DialSet {
   groups: DialGroup[];
   /** The value each dial had when the game started, by key: what a reset puts back and what "moved" is measured from. */
   shipped: ReadonlyMap<string, number | string>;
+  /**
+   * The shelves its dials are shown on, in the order they are read (`dialShelves.ts` arranges the dials by each one's `place`). The groups
+   * above stay the set's own: every key, reset, line and undo goes by them. Absent, the groups are shown as they are.
+   */
+  shelves?: readonly DialShelf[];
+}
+
+/** One heading's sliders on a shelf's part: the dials whose `place` is its id. */
+export interface DialSection {
+  id: string;
+  /** Its heading, where the part has more than one. */
+  title?: string;
+  note?: string;
+  /** The keys that stand first, in the order a person tunes them; the rest follow in the set's own order. */
+  order?: readonly string[];
+}
+
+/** A part of a shelf: a heading that folds, or a tab. */
+export interface DialPart {
+  id: string;
+  title: string;
+  note?: string;
+  /** Folded shut until it is opened. */
+  shut?: true;
+  sections: readonly DialSection[];
+}
+
+/** A shelf: how near at hand its sliders stand. */
+export interface DialShelf {
+  id: string;
+  title: string;
+  note: string;
+  shut?: true;
+  parts: readonly DialPart[];
 }
 
 /** The decimals a step is shown and kept to: 0.05 has two, 5 has none. */
@@ -163,8 +214,8 @@ export function dialNumber(d: NumberDial, v: number): string {
 
 /** What stands after a number dial's box: its unit, and the value said another way where it has one. */
 export function dialUnit(d: NumberDial, v: number): string {
-  if (!d.text) return d.unit;
-  return d.unit ? `${d.unit} · ${d.text(v)}` : d.text(v);
+  const said = d.text ? d.text(v) : '';
+  return d.unit && said ? `${d.unit} · ${said}` : said || d.unit;
 }
 
 /** A dial's value now as one line: `20 m/s²`, `45 m/s · 162 km/h`, `loose`. */
@@ -180,11 +231,17 @@ export function allDials(set: DialSet): Dial[] {
   return set.groups.flatMap((g) => g.dials);
 }
 
-/** Whether a dial stands somewhere other than where the game shipped it (to the step's own decimals; a held dial says itself). */
+/** Where a dial starts: its own say where its start is no constant, else what the set shipped. Every reader of a start asks here. */
+export function dialStart(set: DialSet, d: Dial): number | string | undefined {
+  return d.start ? d.start() : set.shipped.get(d.key);
+}
+
+/** Whether a dial stands somewhere other than where it starts (to the step's own decimals; a held dial says itself). */
 export function dialMoved(set: DialSet, d: Dial): boolean {
   if (d.hold) return d.hold.moved();
-  const was = set.shipped.get(d.key);
-  if (d.kind === 'choice') return was !== d.get();
+  const was = dialStart(set, d);
+  // (A button that only does something, as "Add a layer", has no start to stand away from.)
+  if (d.kind === 'choice') return was !== undefined && was !== d.get();
   if (typeof was !== 'number') return false;
   const k = 10 ** (stepDecimals(d.step) + 2);
   return Math.round(was * k) !== Math.round(d.get() * k);
@@ -197,10 +254,10 @@ export function readDials(groups: readonly DialGroup[]): Map<string, number | st
   return out;
 }
 
-/** One dial back where the game shipped it (a held dial to its own start); words for anything its helper said. */
+/** One dial back where it starts (a held dial clears itself); words for anything its helper said. */
 export function resetDial(set: DialSet, d: Dial): string[] {
   if (d.hold) return d.hold.clear();
-  const was = set.shipped.get(d.key);
+  const was = dialStart(set, d);
   if (d.kind === 'choice' && typeof was === 'string') return d.set(was);
   if (d.kind === 'number' && typeof was === 'number') return d.set(was);
   return [];

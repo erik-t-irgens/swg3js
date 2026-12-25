@@ -253,9 +253,10 @@ export const STEP_FACTS = {
   // both, and holds every pack and the doors folder while it writes into them.
   doors: { order: 44, lock: 'pack', locks: ['doors'], needs: ['snapshot', 'gallery'], seconds: 10, bytes: 0.45 * GB, measured: 'seventeen packs, 2,034 doors and 80 door models: 3.5 s, 348 MB' },
   // The simple outlines ships, speeders and pods meet walls with: one file at the top of the folder, out of the ships pack's,
-  // the gallery's and the shuttles' own models. It opens no archive and writes nothing else. The made levels are written into
-  // the gallery's models in place, and an outline is told stale by its model's size, so it stands after them.
-  shapes: { order: 44.5, lock: 'shapes', needs: ['ships', 'gallery', 'travel', 'lods'], seconds: 750, bytes: 0.9 * GB, measured: 'every ship, speeder, pod and shuttle, 527 models, with other work running beside it: 741.2 s, 732 MB' },
+  // the gallery's and the shuttles' own models, and out of a space zone's what is bigger than any ship. It opens no archive and
+  // writes nothing else. The made levels are written into the gallery's models in place, and an outline is told stale by its
+  // model's size, so it stands after them.
+  shapes: { order: 44.5, lock: 'shapes', needs: ['ships', 'gallery', 'travel', 'lods', 'space'], seconds: 1440, bytes: 0.9 * GB, measured: 'every ship, speeder, pod and shuttle and the Star Destroyer in space, 528 models, on a busy PC below normal priority: 24 min; 527 of them with less beside it: 741.2 s, 732 MB' },
   // What the game's own people say: the server's conversations for the people `spawns` stood, and the
   // client's string tables they are in. It reads every world's `spawns.json` and the fleet manifest, so it
   // waits for `spawns`, and writes only its own folder, so it holds that and nothing else.

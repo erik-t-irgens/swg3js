@@ -104,7 +104,7 @@ import { GROUND_DRAW_TUNE, NO_SHIFT, groundChunkAt, groundChunkOrigin, groundShi
 import { PICTURES_NOT_LOADED, appendLending, arrivalAsks, baseFamilyId, familyOfKey, groundPacksOf, lendInto, lentAnswer, lentPackDir, lentPacksOf, lentPicturesOf, loadLentTable, notGroundPack, planLending, shadersTiled, undrawnLent, type LendPlan, type LentFetch, type LentTable } from './lentGround.ts';
 import { AssetPack, lowerLevels, normalYOf, type Layout, type LoadedModel, type PackModelDef } from './assetPack';
 import { OUTPOSTS } from '../data/outposts';
-import { Group, groups, RAPIER as R, STILL } from '../core/physics';
+import { LOOK_INSIDE, LOOK_OUTSIDE, RAPIER as R, STILL } from '../core/physics';
 import { CHUNK_SIZE, chunkHeightfield, familyKeepFor, FAR_TILE_DROP, Terrain } from './terrain';
 import { HORIZON_TUNE, HoleGrid, RingHole, SKY_BASE, ringCardSurface, ringHoleMoved } from './horizon/horizonMath.ts';
 import { FarSea, HorizonFollow, applyFollow } from './horizon/horizonSea.ts';
@@ -123,8 +123,10 @@ import { PaintFloraSource, appearancesNamed, recipeClassesMoved, recipesLead } f
 import { Wash } from './demWash.ts';
 import type { GroundRules } from './demShader';
 import { COLLIDER_RANGE, LayoutStreamer, arrivalSlope, nearTierRange, openGroundAt, type Building, type CellState, type FloorUnder, type PlacedObject, type RoomAnswer, type WaterSurfaceHandle } from './layoutStream';
-import { clearSpot, noClearGround } from './clearGround.ts';
+import { clearAir, clearInRoom, clearSpot, noClearAir, noClearGround } from './clearGround.ts';
 import { LandmarkIndex } from './landmarks.ts';
+import { LandFrame, LandShadow } from './landShadow/landShadow.ts';
+import { FINE_CELLS, FINE_CELLS_LOW } from './landShadow/landRules.ts';
 import { blockedBy, blockerName, clearRadius, groundVerdict, patchMiddle, patchOfBounds, patchProbes, spotAhead } from './housePlace.ts';
 import { DRESSING_TUNE, type DressingKeep, type DressingStand, type StandAnswer } from './permanent.ts';
 import { PLACEMENT_KEY_PREFIX } from '../story/placements.ts';
@@ -180,10 +182,12 @@ import { PERSON_KEYS_STATS, PERSON_KEYS_TUNE, PERSON_KEYS_WARM, allWarmed, isPer
 import { PASS_STATES } from './passScenes.ts';
 import { PACE_TUNE, QueueWatch, framesFor } from '../core/programPace.ts';
 import { noteProgramTime, pacingHard, shaderBudget } from '../core/shaderWatch.ts';
-import { LOADING_TUNE, courseCounts, loadBounded, sweepYield, sweepYieldPaced } from './loadingTune.ts';
+import { LOADING_TUNE, courseCounts, loadBounded, sweepYield } from './loadingTune.ts';
 import { cascadesUsable, fillCascades, luminanceOf, resetFxLights, setDirectional, type FxLights } from '../core/fx/lights';
 import { fillRoomLightFx } from './roomLightFx.ts';
 import { ParticleEffects, type EffectHandle, type EffectSounds } from './particles';
+import { EngineLook } from '../vehicles/engineLook.ts';
+import type { EngineShow } from '../vehicles/engineThrust.ts';
 import { Ambience, type AmbienceContext, type BedRow, type RoomRow } from '../audio/ambience.ts';
 import { OUTSIDE, type SoundSpace } from '../audio/distance.ts';
 import { FOOT_TUNE, type FootGround } from '../audio/footsteps.ts';
@@ -196,7 +200,7 @@ import { heldPictureOf, heldPlanOf, type HeldPlan } from '../sky/bodies/heldBodi
 import { PLUME_TUNE, groundDistantOf, installPlumeDebug, plumeReach, setPlumesCurrent } from '../sky/bodies/groundDistant.ts';
 import { SKY_BODIES } from '../sky/look/bodiesFile.ts';
 import { SKY_MOTION, skyMotionFor, systemWorldOf, type SkyMotion, type SystemsRecord } from '../sky/system/skyMotion.ts';
-import { pairDialsFrom } from '../sky/stars.ts';
+import { pairDialsFrom, secondOf } from '../sky/stars.ts';
 // (the sky round's maker L, H) the sun's colour, brightness and size from the applied system, set before anything reads a sun
 import { clearSystemSuns, useSystemSuns } from '../sky/system/systemSuns.ts';
 import { groundPlacesMix } from '../sky/look/groundPlaces.ts';
@@ -246,6 +250,7 @@ import { cloudsFeed, cloudsFeedMade } from './volumetrics/airCloudsFeed.ts';
 import { newNearRides, type NearRides } from '../net/nearRides.ts';
 import { ribbonAt, ribbonTriangles, soeRiverRows, type GameRibbon, type RibbonPoint } from '../swg/terrain/ribbons.ts';
 import { Garage, SpawnCancelled, type RefitReport, type VehicleDef } from '../vehicles/garage';
+import { loadHullShapes } from '../vehicles/hullShapes';
 import { fitKey, type ResolvedFit } from '../vehicles/shipFit';
 import { inTurn } from '../vehicles/shipMounts';
 import { Vehicle, type VehicleKind, type VehicleSpec } from '../vehicles/vehicle';
@@ -470,6 +475,8 @@ const SHADOW_BIAS_TEXELS = 0.5;
  */
 const LIGHT_MARGIN = 150;
 const LIGHT_NEAR = 1;
+/** How long the big placed things must have lain still in play before the land's shade reads them again, milliseconds: a tower being moved by hand moves them at every step. */
+const TOWERS_REST = 1000;
 /** The cascades' lights before there are any (a world with shadows off from the start): handed to the holds, never written. */
 const NO_CASCADE_LIGHTS: THREE.DirectionalLight[] = [];
 /** How dark a shadow goes, 0..1. The ambient decides what light still reaches it. */
@@ -1022,6 +1029,11 @@ export class World {
   weatherRidden: Vehicle | null = null;
   /** How far the weather has faded the cascades' shadows: 1 none, 0 a storm row that turns them off. */
   private weatherShadowScale = 1;
+  /** How dark a shadow is drawn now, the setting times that: a kept field for the near maps and the land's own, worked wherever either moves. */
+  private shadowStrength: number = SHADOW_INTENSITY;
+  private weighShadows(): void {
+    this.shadowStrength = this.shadowIntensity * this.weatherShadowScale;
+  }
   private readonly groundAtCached = (x: number, z: number): number | null => this.terrain.heightIfCached(x, z, FAR_TILE, FAR_RES);
   /**
    * The ground's height where the world already holds it (a built block, or a far grid), or null: never
@@ -1397,6 +1409,9 @@ export class World {
   readonly shipFx: ParticleEffects;
   /** The weapons pack's particle effects: the guns' own bolts, muzzle flashes, hits and beams. */
   readonly weaponFx: ParticleEffects;
+  /** The light in every engine's nozzle and the plume behind it (`src/vehicles/engineLook.ts`): our vehicles' and, handed in once by the App, the other players' (`RemotePlayers.engineShows`). */
+  readonly engineLook: EngineLook;
+  peerEngines: readonly EngineShow[] = [];
   private readonly warmedFx = new Set<string>();
 
   /**
@@ -1458,6 +1473,8 @@ export class World {
     if (GPU.webgpu) this.bolts.onMade = (meshes) => void this.gpuMadeNow(meshes);
     this.shipFx = new ParticleEffects(scene, `${import.meta.env.BASE_URL}assets-private/ships/`);
     this.weaponFx = new ParticleEffects(scene, `${import.meta.env.BASE_URL}assets-private/weapons/`);
+    // Every engine's light: in the scene from the start, so each loading screen makes its two programs.
+    this.engineLook = new EngineLook(scene);
     this.bolts.weaponVisuals = this.weaponFx;
     this.bolts.visuals = this.shipFx;
     // The ships that fight: here, since shipFx and bolts are made just above. npcDeps is a field initialiser (so
@@ -1980,8 +1997,7 @@ export class World {
     objectTemplate: (x: number, y: number, z: number, inside: boolean): string | null => {
       const stream = this.layoutStream;
       if (!stream) return null;
-      const filter = inside ? groups(Group.all, Group.all & ~(Group.terrain | Group.exterior)) : undefined;
-      const hit = this.physics.topHit(x, z, y + FOOT_TUNE.probe, FOOT_TUNE.reach, filter, World.staticOnly);
+      const hit = this.physics.topHit(x, z, y + FOOT_TUNE.probe, FOOT_TUNE.reach, inside ? LOOK_INSIDE : LOOK_OUTSIDE, World.staticOnly);
       return hit ? stream.templateOfCollider(hit.handle) : null;
     },
     /**
@@ -2018,8 +2034,7 @@ export class World {
       if (stream) {
         // The same ray, filter and predicate `objectTemplate` above casts, so what a print is laid
         // on and what it sounds like can never name two different things.
-        const filter = inside ? groups(Group.all, Group.all & ~(Group.terrain | Group.exterior)) : undefined;
-        const hit = this.physics.topHit(x, z, y + FOOT_TUNE.probe, FOOT_TUNE.reach, filter, World.staticOnly);
+        const hit = this.physics.topHit(x, z, y + FOOT_TUNE.probe, FOOT_TUNE.reach, inside ? LOOK_INSIDE : LOOK_OUTSIDE, World.staticOnly);
         if (hit) out.owner = hit.handle;
       }
       return true;
@@ -2699,6 +2714,11 @@ export class World {
     // moment at most (four seconds, ours, as the heralds' file is), since a world with no file is the world as it was.
     if (layout && this.solidFileReady) {
       await Promise.race([this.solidFileReady, new Promise<void>((r) => setTimeout(r, 4000))]);
+      if (token !== this.loadToken) return null;
+    }
+    // Nor does a space zone make its giants solid before it knows which have a shell (the file the garage reads, read once).
+    if (planet.space) {
+      await loadHullShapes(import.meta.env.BASE_URL);
       if (token !== this.loadToken) return null;
     }
 
@@ -4320,7 +4340,9 @@ export class World {
     // A world of his own takes the decks of the world whose ground rules it borrows, else whose sky (the fixer's: Granyon's
     // ground is Lok's, Rainier's sky Dantooine's); a world of the game's is found by its own id or pack first.
     const borrowId = this.planet.ground?.pack ?? this.planet.borrowSky ?? null;
-    cl.run.attach({ planetId: this.planet.id, packId: this.packId, borrowId, weights: this.weather.climateNow().weights, groundY: ground, renderer: this.renderer });
+    // (The console's look at the next big storm moves the weather's own clock, `clouds({ storm: 'next' })`: the clouds read it, and the rain with them.)
+    cl.run.clockOn = (minutes) => this.weather.setClock({ skipMinutes: minutes });
+    cl.run.attach({ planetId: this.planet.id, packId: this.packId, borrowId, skyId: worldOfPack(this.skyLookSky)?.id ?? this.skyLookSky, weights: this.weather.climateNow().weights, groundY: ground, renderer: this.renderer });
     await cl.run.warmBehindScreen();
   }
 
@@ -4753,7 +4775,8 @@ export class World {
     this.weather.detach();
     // No sky, no storm: the shadows come back whole.
     this.weatherShadowScale = 1;
-    for (const l of this.csm?.lights ?? []) l.shadow.intensity = this.shadowIntensity;
+    this.weighShadows();
+    for (const l of this.csm?.lights ?? []) l.shadow.intensity = this.shadowStrength;
     if (this.portals) this.portals.shadowsWanted = true;
     setEnvironment(null);
   }
@@ -6107,11 +6130,12 @@ export class World {
     // A storm row that turns shadows off fades them through the cascades' intensity (never a light,
     // castShadow or shadowMap.enabled, all of which recompile), and the shadow pass is skipped at zero.
     this.weatherShadowScale = this.weather.shadowFactor(L);
+    this.weighShadows();
     if (this.csm) {
       for (const l of this.csm.lights) {
         l.color.copy(this.sun.color);
         l.intensity = this.sun.intensity;
-        l.shadow.intensity = this.shadowIntensity * this.weatherShadowScale;
+        l.shadow.intensity = this.shadowStrength;
       }
     }
     if (this.portals) this.portals.shadowsWanted = this.weatherShadowScale > 0.001;
@@ -6129,7 +6153,8 @@ export class World {
     const d = this.day.lightDir;
     const h = Math.hypot(d.x, d.z) || 1;
     // Pass 2, wave 1: under our sky on a world of two suns (Tatooine) the fill is the second sun, from its own direction
-    // (`src/sky/stars.ts`'s pair rule, `AIR.frame.sun2Dir`), unshadowed, while it is over the horizon; else where it always sat.
+    // (`src/sky/stars.ts`'s pair rule, `AIR.frame.sun2Dir`) while it is over the horizon; else where it always sat. No map is drawn
+    // from it: the land's own long shadows are all that stands in its way (`stepLandShadow`).
     const f2 = AIR.frame;
     if (GPU.webgpu && f2.on && f2.sun2 && f2.sun2Dir.y > 0) this.fill.position.set(playerPos.x + f2.sun2Dir.x * 200, playerPos.y + f2.sun2Dir.y * 200, playerPos.z + f2.sun2Dir.z * 200);
     else this.fill.position.set(playerPos.x - (d.x / h) * 140, playerPos.y + 140, playerPos.z - (d.z / h) * 140);
@@ -6964,7 +6989,7 @@ export class World {
       this.landmarks?.dispose();
       this.landmarks = new LandmarkIndex<PlacedObject>(ls);
     }
-    return this.landmarks.build();
+    return Promise.all([this.landmarks.build(), this.readTowers()]).then(() => {});
   }
 
   /** The landmarks let go (a world going, the streamer made again): their meshes out of the scene, nothing of the pack's touched. */
@@ -7093,7 +7118,7 @@ export class World {
       warmed: (id) => warmed.has(id),
       warmedWhole: (m) => this.warmedWhole(m, false),
     });
-    return { ids: [...indoor.keys()], indoor, ...counts, settled: this.settled(grid), pending: this.programs.pending, hullToGrid: Math.hypot(hull.x - grid.x, hull.z - grid.z) };
+    return { ids: [...indoor.keys()], indoor, ...counts, settled: this.settled(grid, COLLIDER_RANGE), pending: this.programs.pending, hullToGrid: Math.hypot(hull.x - grid.x, hull.z - grid.z) };
   }
 
   /**
@@ -7974,7 +7999,7 @@ export class World {
     // copying from them every frame (`updateShadows`).
     if (GPU.webgpu) {
       for (const l of this.csm.lights) l.visible = false;
-      this.gpuSun = GPU.rt!.makeSun(this.scene, camera, { maxFar: this.shadowDistance, mapSize: this.shadowMapSize, lightMargin: LIGHT_MARGIN, splits: (amount, near, far, target) => splitBreaks(amount, near, far, SHADOW_SPLIT_TUNE, target) });
+      this.gpuSun = GPU.rt!.makeSun(this.scene, camera, { maxFar: this.shadowDistance, mapSize: this.shadowMapSize, lightMargin: LIGHT_MARGIN, splits: (amount, near, far, target) => splitBreaks(amount, near, far, SHADOW_SPLIT_TUNE, target), second: this.fill });
       // Pass 1, wave 3: the world's holds handed to three's own cascades (`heldCsm.ts`), with the frame's movers and the
       // frame report's two counts; every `dirtyAll` of the world's, the console's and the debug menu's reaches them so.
       this.gpuSun.hold(this.shadowHold, this.shadowMovers, (drawn, refused) => {
@@ -8007,6 +8032,7 @@ export class World {
         // The cascade boxes just changed size, so the texel-relative biases have to follow.
         this.applyShadowQuality();
       }
+      this.ringsNearMaps(false);
     }
     if (minRadius !== undefined && Number.isFinite(minRadius) && minRadius >= 0 && minRadius !== SHADOW_CASTER_TUNE.placedMinRadius) {
       SHADOW_CASTER_TUNE.placedMinRadius = minRadius;
@@ -8081,7 +8107,7 @@ export class World {
       // larger, so the same share already blurs them more, and the owner sets how much more.
       l.shadow.radius = this.shadowRadius * softShare(this.csm?.lights.indexOf(l) ?? 0);
       // A retune keeps the weather's fade.
-      l.shadow.intensity = this.shadowIntensity * this.weatherShadowScale;
+      l.shadow.intensity = this.shadowStrength;
       if (l.shadow.mapSize.width !== size) {
         l.shadow.mapSize.set(size, size);
         // The render target is sized on creation, so drop it and let three make a new one.
@@ -8119,6 +8145,7 @@ export class World {
   setShadowLook(radius?: number, intensity?: number, mapSize?: number): { radius: number; intensity: number; mapSize: number; cascades: { range: string; boxMetres: string; metresPerTexel: string; normalBiasCm: string; depthBiasCm: string }[] } {
     if (radius !== undefined) this.shadowRadius = radius;
     if (intensity !== undefined) this.shadowIntensity = intensity;
+    this.weighShadows();
     if (mapSize !== undefined) this.shadowMapSize = mapSize;
     this.applyShadowQuality();
     const csm = this.csm;
@@ -9005,14 +9032,13 @@ export class World {
   /**
    * Make a vehicle ready to be shown without a stall (the garage calls it through `vehiclePrepare` before the vehicle
    * exists): its materials join the portal stencil scheme and the shadow cascades, its textures are uploaded, and its
-   * programs are compiled a drawable at a time (the model with its parts and cockpit frame, the engine glows, the
-   * trails). Unlike `prepareActor` it leaves `castShadow`, `receiveShadow` and `frustumCulled` as the garage set them
-   * (a vehicle's glass casts no shadow, invisible panes stay hidden, the Star Destroyer's parts are culled), and it does
-   * not mark a root flagged `userData.worldPass` (a trail, which sets its own layers).
+   * programs are compiled a drawable at a time (the model with its parts and cockpit frame; its engines' light is the
+   * world's own, `engineLook`). Unlike `prepareActor` it leaves `castShadow`, `receiveShadow` and `frustumCulled` as the
+   * garage set them (a vehicle's glass casts no shadow, invisible panes stay hidden, the Star Destroyer's parts are culled).
    */
   async prepareVehicle(roots: THREE.Object3D[]): Promise<void> {
     for (const root of roots) {
-      if (!root.userData.worldPass) markActor(root);
+      markActor(root);
       this.adoptMaterials(root);
     }
     await this.uploadTextures(roots);
@@ -9191,63 +9217,116 @@ export class World {
   compileTarget: () => THREE.WebGLRenderTarget | null = () => null;
 
   /**
-   * On WebGPU alone (the GPU port's step 6, its fixer): an Effects switch under way in play, the target it changes over to
-   * (null: the canvas) and every drawable listed for that target since it began; null while none is. Set and cleared by the
-   * game's switch (`App.reconcileEffects`). WebGPU keys a pipeline on the render context, and a person's material on its
-   * bones' count, so nothing made ready for the target drawn now serves the other, and the person keys' stand-ins, which
+   * On WebGPU alone: an Effects switch under way in play, the target it changes over to (null: the canvas) and every drawable
+   * made whole for that target since it began, its own buffers with its programs; null while none is. Set and
+   * cleared by the game's switch (`App.reconcileEffects`). WebGPU keys a pipeline on the render context, and a person's material
+   * on its bones' count, so nothing made ready for the target drawn now serves the other, and the person keys' stand-ins, which
    * cover WebGL's people for the other target, cover no WebGPU body: everything made ready while the switch is under way is
-   * listed for both targets (`listPasses`), and whatever stood in the scene after the switch's sweep listed it (a clone of a
-   * look made ready before the switch, a tier shown) is listed by its catch-up (`gpuSwitchCatchUp`) before it changes over.
+   * made for both targets (`listPasses`), and everything that stands is the sweep's (`sweepInPlay`).
    */
-  gpuSwitch: { target: THREE.WebGLRenderTarget | null; listed: WeakSet<THREE.Object3D> } | null = null;
+  gpuSwitch: { target: THREE.WebGLRenderTarget | null; whole: WeakSet<THREE.Object3D> } | null = null;
 
   /**
-   * On WebGPU alone (step 6's fixer): before an Effects switch changes over, every drawable in the scene its sweep did not
-   * list for the new target listed for it now, waited for, and the scene walked again, until a walk finds nothing new (at
-   * most `rounds`): the last walk finds nothing and the switch changes over in the same task, so no frame stands anything
-   * between them. Answers how many drawables it listed.
+   * Every drawable of the scene told to `each`, with whether a frame drawn from where the camera stands can draw it, whichever
+   * way it looks: everything it hangs under shown, or one of those a frame shows for its own passes alone and hides again: a
+   * mesh of a room that can be seen from here (`PortalRenderer.eachRoomSeen`), and one in a region tier's bundle, which is
+   * shown only while the view meets it (`GpuBundles.eachMesh`).
    */
-  async gpuSwitchCatchUp(onFound?: (listed: number) => void, rounds = 6): Promise<number> {
-    const sw = this.gpuSwitch;
-    const r = this.renderer;
-    const camera = this.camera;
-    if (!GPU.webgpu || !sw || !r || !camera) return 0;
-    const t0 = performance.now();
-    const last = this.gpuSwitchLast;
-    last.listed = 0;
-    last.rounds = 0;
-    last.settled = false;
-    try {
-      for (let round = 0; round < rounds; round++) {
-        last.rounds = round + 1;
-        const fresh: THREE.Object3D[] = [];
-        this.scene.traverse((o) => {
-          const m = o as THREE.Mesh;
-          if (!(m.isMesh || (o as THREE.Line).isLine || (o as THREE.Points).isPoints || (o as THREE.Sprite).isSprite) || !m.material || sw.listed.has(o)) return;
-          sw.listed.add(o);
-          fresh.push(o);
-        });
-        if (!fresh.length) {
-          last.settled = true;
-          return last.listed;
-        }
-        last.listed += fresh.length;
-        onFound?.(last.listed);
-        const mark = GPU.rt!.compileMark();
-        this.compileFor(r, camera, fresh, sw.target, false);
-        await GPU.rt!.compiledSince(mark);
-      }
-      return last.listed;
-    } finally {
-      last.ms = Math.round(performance.now() - t0);
-    }
+  private eachDrawable(each: (o: THREE.Object3D, inSight: boolean) => void): void {
+    const inPasses = new Set<THREE.Object3D>();
+    this.portals?.eachRoomSeen((o) => inPasses.add(o));
+    GPU.rt!.bundles.eachMesh((o) => inPasses.add(o));
+    const walk = (o: THREE.Object3D, above: boolean): void => {
+      const shown = above && o.visible;
+      if (((o as THREE.Mesh).isMesh || (o as THREE.Line).isLine || (o as THREE.Points).isPoints || (o as THREE.Sprite).isSprite) && (o as THREE.Mesh).material) each(o, shown || inPasses.has(o));
+      for (const c of o.children) walk(c, shown);
+    };
+    walk(this.scene, true);
   }
 
   /**
-   * What the last Effects switch's catch-up did on WebGPU (`__debug.gpu().effectsSwitch`): the drawables it listed, its
-   * walks, whether its last walk found nothing (else the switch changed over after `rounds` with some still listing), its time.
+   * On WebGPU alone, the sweep in play that replaces what stands (`compileEverything`): the Effects switch, a chain made again
+   * and a quality tier, each with the picture going on behind its notice. All of it goes on the warm-up's one clock
+   * (`GpuRuntime.sweep`): what can be drawn from here is made ready whole, and of the rest, `standIns` with it, every program
+   * that differs. Then the scene is walked again, until a walk finds nothing that came in meanwhile (at most `rounds`): the last
+   * walk finds nothing and the caller changes over in the same task, so no frame stands anything between them. What has no
+   * buffers of its own by then is made ready behind the new picture (`sweepBehind`), at once or, for a switch, once it has
+   * changed over.
    */
-  readonly gpuSwitchLast = { listed: 0, rounds: 0, settled: false, ms: 0 };
+  private async sweepInPlay(r: THREE.WebGLRenderer, camera: THREE.Camera, target: THREE.WebGLRenderTarget | null, standIns: readonly THREE.Object3D[], onProgress: (done: number, total: number, made: number) => void, rounds = 6): Promise<void> {
+    const t0 = performance.now();
+    const sw = this.gpuSwitch !== null && this.gpuSwitch.target === target ? this.gpuSwitch : null;
+    const whole = sw ? sw.whole : new WeakSet<THREE.Object3D>();
+    const met = new WeakSet<THREE.Object3D>();
+    const last = this.gpuSwitchLast;
+    this.sweepNo++;
+    last.whole = last.others = last.rounds = last.behind = 0;
+    last.settled = false;
+    let listed = 0;
+    const list = (objects: readonly THREE.Object3D[]): void => {
+      this.compileFor(r, camera, objects, target, false);
+      onProgress((listed += objects.length), last.whole + last.others, 0);
+    };
+    while (last.rounds < rounds) {
+      const near: THREE.Object3D[] = [];
+      const others = last.rounds === 0 ? standIns.slice() : [];
+      this.eachDrawable((o, inSight) => {
+        if (whole.has(o) || (!inSight && met.has(o))) return;
+        (inSight ? whole : met).add(o);
+        (inSight ? near : others).push(o);
+      });
+      last.rounds++;
+      last.settled = !near.length && !others.length;
+      if (last.settled) break;
+      last.whole += near.length;
+      last.others += others.length;
+      await GPU.rt!.sweep(near, others, list);
+    }
+    last.ms = Math.round(performance.now() - t0);
+    if (sw === null) this.sweepBehind(whole);
+  }
+
+  /** The sweeps in play so far (`sweepBehind`). */
+  private sweepNo = 0;
+
+  /**
+   * On WebGPU alone: whatever the scene holds that has no buffers of its own after a sweep in play made ready behind everything
+   * else, the nearest first, as what comes into sight does. A frame after the change-over, whose own frame has the whole new
+   * picture to draw; not at all where another sweep has begun, which says anew what is left.
+   */
+  private sweepBehind(whole: WeakSet<THREE.Object3D>): void {
+    const n = this.sweepNo;
+    void this.nextFrame().then(() => {
+      const r = this.renderer;
+      const camera = this.camera;
+      if (n !== this.sweepNo || !r || !camera) return;
+      const rest: { o: THREE.Object3D; d: number }[] = [];
+      const eye = camera.position;
+      this.eachDrawable((o) => {
+        if (whole.has(o)) return;
+        const e = o.matrixWorld.elements;
+        const dx = e[12] - eye.x;
+        const dy = e[13] - eye.y;
+        const dz = e[14] - eye.z;
+        rest.push({ o, d: dx * dx + dy * dy + dz * dz });
+      });
+      rest.sort((a, b) => a.d - b.d);
+      this.gpuSwitchLast.behind = rest.length;
+      GPU.rt!.sweepRest(rest.map((x) => x.o), (objects) => this.compileFor(r, camera, objects, this.compileTarget(), false));
+    });
+  }
+
+  /** On WebGPU alone: the Effects switch has changed over, and what its sweep left is made ready behind the new picture. */
+  gpuSwitchOver(): void {
+    if (this.gpuSwitch) this.sweepBehind(this.gpuSwitch.whole);
+  }
+
+  /**
+   * What the last sweep in play did on WebGPU (`__debug.gpu().effectsSwitch`): the drawables it made ready whole and those it
+   * looked for new programs in, its walks, whether its last walk found nothing (else it ended after its rounds with some still
+   * coming in), its time, and how many were then made ready behind the new picture.
+   */
+  readonly gpuSwitchLast = { whole: 0, others: 0, rounds: 0, settled: false, ms: 0, behind: 0 };
 
   private withTarget<T>(r: THREE.WebGLRenderer, target: THREE.WebGLRenderTarget | null, fn: () => T): T {
     const prev = r.getRenderTarget();
@@ -9270,7 +9349,7 @@ export class World {
    * on `KHR_parallel_shader_compile`, which is advertised and broken on the machines this matters
    * for; `async` now means only "let the driver start on the rest of the batch first".
    */
-  private compileFor(r: THREE.WebGLRenderer, camera: THREE.Camera, objects: THREE.Object3D[], target: THREE.WebGLRenderTarget | null = this.compileTarget(), resolve = true): void {
+  private compileFor(r: THREE.WebGLRenderer, camera: THREE.Camera, objects: readonly THREE.Object3D[], target: THREE.WebGLRenderTarget | null = this.compileTarget(), resolve = true): void {
     const byPass = new Map<number, THREE.Object3D[]>();
     for (const o of objects) for (const p of World.passesOf(o)) (byPass.get(p) ?? byPass.set(p, []).get(p)!).push(o);
     for (const [layer, list] of byPass) {
@@ -9394,7 +9473,7 @@ export class World {
   /**
    * Compile some objects' shaders for every pass that draws them, one drawable at a time with a
    * breath between, and resolve when they are ready to draw (a fighter dressed at run time, a
-   * vehicle with its glows and trails). Making a program is work on the main thread even when its
+   * vehicle with its parts). Making a program is work on the main thread even when its
    * linking is left to the driver: a whole outfit at once was a four-second frame, a mesh at a
    * time a few short ones. Every drawable with a material counts (meshes, sprites, points,
    * lines), as `compileAllAsync` walks them.
@@ -9536,8 +9615,9 @@ export class World {
       }
     };
     turns();
-    // An Effects switch under way (step 6's fixer, `gpuSwitch`): listed for the target it changes over to as well, each turn
-    // reading the target through `compileTarget` as it always does, so it is pointed there for the second walk.
+    // An Effects switch under way (`gpuSwitch`): listed for the target it changes over to as well, each turn reading the target
+    // through `compileTarget` as it always does, so it is pointed there for the second walk. What is handed over is shown once
+    // both are made, so the switch's sweep need not take it again.
     const sw = this.gpuSwitch;
     if (!sw || sw.target === this.compileTarget()) return;
     const drawn = this.compileTarget;
@@ -9547,7 +9627,7 @@ export class World {
     } finally {
       this.compileTarget = drawn;
     }
-    sw.listed.add(o);
+    sw.whole.add(o);
   }
 
   /**
@@ -9914,6 +9994,8 @@ export class World {
    * Compile every material in the scene, seen or not, in batches with a frame between them so
    * a loading screen can show the count going up; the stall is spent behind the screen rather
    * than on the first shot or the first look at a building. Returns how many programs were made.
+   * In play on WebGPU (the Effects switch, a quality tier) it goes on the warm-up's own clock instead
+   * (`sweepInPlay`), and answers 0: that renderer keeps no such count.
    */
   async compileAllAsync(
     /** Objects done and in all, and the programs this sweep has made so far. */
@@ -9945,19 +10027,18 @@ export class World {
    * timed (its wall time, the wait for a frame left out) into the session's milliseconds a program
    * (`noteProgramTime`), which the loading screen's words and the pacing read.
    *
-   * When it waits a frame is `sweepYield`'s: in play (the Effects switch's sweep, drawing the old picture
-   * meanwhile) after every batch, as it always was; behind a screen only after a batch that built a program or
-   * once `LOADING_TUNE.sliceMs` of work has gone by. A frame per eight objects whatever they built was 28 of a
-   * 44-second screen at Mos Eisley, the sweep's own work 0.45 s of it. A hidden tab's frame is a message to itself
-   * (`nextFrame`), untouched.
+   * When it waits a frame is `sweepYield`'s: in play, which is WebGL alone (on WebGPU that is `sweepInPlay`'s), after every
+   * batch, the old picture drawn meanwhile; behind a screen only after a batch that built a program or once
+   * `LOADING_TUNE.sliceMs` of work has gone by. A frame per eight objects whatever they built was 28 of a 44-second screen at
+   * Mos Eisley, the sweep's own work 0.45 s of it. A hidden tab's frame is a message to itself (`nextFrame`), untouched.
    */
   private async sweepBatches(r: THREE.WebGLRenderer, camera: THREE.Camera, objects: THREE.Object3D[], target: THREE.WebGLRenderTarget | null, onBatch: (i: number, built: number) => void): Promise<void> {
     const behind = this.behindScreen;
     // In `parallel` mode a screen's sweep issues its batches with no resolve and polls them between frames, up to
     // `sweepInFlight` programs in flight, resolving each object the moment its programs report ready; 54 programs that
-    // blocked 16.6 s one after another behind a Direct3D 11 screen take about 3 s polled. Only behind a screen: the
-    // Effects switch's sweep in play keeps to the old batch a frame. Read again at every batch, so a tab that hides
-    // part way resolves everything in flight at once and goes on the old way.
+    // blocked 16.6 s one after another behind a Direct3D 11 screen take about 3 s polled. Only behind a screen: a
+    // sweep in play, WebGL's alone, keeps to a batch a frame. Read again at every batch, so a tab that hides part way resolves
+    // everything in flight at once and goes on the old way.
     const parallel = (): boolean => behind && linkMode(document.hidden) === 'parallel';
     const flight = new LinkFlight();
     const pending: ReadyProgram[] = [];
@@ -9996,17 +10077,6 @@ export class World {
           land(!parallel());
         }
         sliceFrom = performance.now();
-        continue;
-      }
-      // On WebGPU in play (the GPU port's performance step, `sweepPace`): a batch only lists its objects for the warm-up,
-      // which builds them on its own clock, so the Effects switch's sweep waits a frame once its listing has spent the
-      // warm-up's own in-play slice rather than after every batch of eight (at Mos Eisley's street some 960 frames, 13.5 s,
-      // for 0.8 s of the warm-up's work). Off, and on WebGL, `sweepYield` below as before.
-      if (GPU.webgpu && !behind && GPU.rt!.sweepPaceMs() > 0) {
-        if (sweepYieldPaced(built, t1 - sliceFrom, behind, LOADING_TUNE.sliceMs, GPU.rt!.sweepPaceMs())) {
-          await this.nextFrame();
-          sliceFrom = performance.now();
-        }
         continue;
       }
       if (sweepYield(built, t1 - sliceFrom, behind, LOADING_TUNE.sliceMs)) {
@@ -10053,11 +10123,16 @@ export class World {
     // in the scene, so the scan's list is redundant, while a tier still waiting to be shown must
     // keep its promise -- it will cost nothing when it runs, its materials being built here.
     if (!opts.keepQueue) this.programs.clearLoose();
+    // On WebGPU with no screen up, in a hidden tab too, and for an Effects switch whatever is up (a trip may begin and end under
+    // it): `sweepInPlay` walks the scene itself, and only the stand-ins are gathered here.
+    const inPlay = GPU.webgpu && (!this.playerWaiting() || (this.gpuSwitch !== null && this.gpuSwitch.target === target));
     const objects: THREE.Object3D[] = [];
-    this.scene.traverse((o) => {
-      const m = o as THREE.Mesh;
-      if ((m.isMesh || (o as THREE.Line).isLine || (o as THREE.Points).isPoints || (o as THREE.Sprite).isSprite) && m.material) objects.push(o);
-    });
+    if (!inPlay) {
+      this.scene.traverse((o) => {
+        const m = o as THREE.Mesh;
+        if ((m.isMesh || (o as THREE.Line).isLine || (o as THREE.Points).isPoints || (o as THREE.Sprite).isSprite) && m.material) objects.push(o);
+      });
+    }
     // Every plant the planet can grow, as its chunks draw it, whether or not any stands near yet (commit 4c).
     for (const o of this.floraWarm) {
       this.adoptMaterials(o);
@@ -10110,14 +10185,21 @@ export class World {
     // Every placed model the old rule would have loaded around the arrival, whose tier the model rule loads
     // later (step 6, `warmPlaced`): a stand-in each, compiled here and let go of after. Only a sweep behind a
     // screen takes them; the Effects switch's in play leaves them for the next one.
-    const placed = this.behindScreen ? this.placedStandIns() : [];
+    const placed = this.behindScreen && !inPlay ? this.placedStandIns() : [];
     for (const o of placed) {
       this.adoptMaterials(o);
       objects.push(o);
     }
-    // On WebGPU, the Effects switch's own sweep (step 6's fixer): what it lists for the target it changes over to, so its
-    // catch-up lists only what stood after this walk.
-    if (GPU.webgpu && this.gpuSwitch && this.gpuSwitch.target === target) for (const o of objects) this.gpuSwitch.listed.add(o);
+    if (inPlay) {
+      // What draws outside the scene first and waited for with it, so that the sweep's last walk is the last thing before the
+      // caller changes over. No shadow depth programs: the warm-up lists the casters for the sun's maps where those have moved.
+      const mark = GPU.rt!.compileMark();
+      this.compileOutside(r, camera, target);
+      await GPU.rt!.compiledSince(mark);
+      await this.sweepInPlay(r, camera, target, objects, onProgress);
+      if (airCovered) this.airBuilt(target);
+      return 0;
+    }
     const before = r.info.programs?.length ?? 0;
     const placedFrom = objects.length - placed.length;
     let placedPrograms = 0;
@@ -10125,6 +10207,8 @@ export class World {
       if (i + SWEEP_BATCH > placedFrom) placedPrograms += built;
       onProgress(Math.min(objects.length, i + SWEEP_BATCH), objects.length, (r.info.programs?.length ?? 0) - before);
     });
+    // On WebGPU every caster was listed for the sun's maps as they stand: a sweep in play lists them again only once they move.
+    if (GPU.webgpu) GPU.rt!.sunSwept();
     if (people.length) noteWarmed(this.programsOf);
     // A lake's lit program built for the frames' own target (Map-maker II's fifth wave): a lake of ours put on in play from
     // now on finds its programs built (`lakeWantsCurtain`).
@@ -10143,6 +10227,16 @@ export class World {
       // Their programs are held by the pack's own materials, which outlive them: only the stand-ins go.
       for (const s of placed) s.dispose();
     }
+    this.compileOutside(r, camera, target);
+    // The moving air's own materials, with the volumetrics master on: each compiled for the target it draws into, its
+    // link finished (`AirField.warm`). Their keys carry no light, fog or tone curve, so the sweep for either effects
+    // target finds them built after the first.
+    if (this.air && VOL_TUNE.on) await this.air.warm();
+    return (r.info.programs?.length ?? 0) - before;
+  }
+
+  /** What a frame draws into this target that is in no scene a sweep walks, compiled for it (`compileEverything`). */
+  private compileOutside(r: THREE.WebGLRenderer, camera: THREE.Camera, target: THREE.WebGLRenderTarget | null): void {
     // The weather's falling effects draw in their own scene, with no lights and no fog: compiled
     // against that scene (never this one, whose lights and fog are in the program key), for the
     // same target, so the first rain compiles nothing. Its links are finished here too.
@@ -10157,11 +10251,6 @@ export class World {
       this.withTarget(r, target, () => r.compile(o, camera));
       this.programs.countLinks(resolveLinks(r, o));
     }
-    // The moving air's own materials, with the volumetrics master on: each compiled for the target it draws into, its
-    // link finished (`AirField.warm`). Their keys carry no light, fog or tone curve, so the sweep for either effects
-    // target finds them built after the first.
-    if (this.air && VOL_TUNE.on) await this.air.warm();
-    return (r.info.programs?.length ?? 0) - before;
   }
 
   /** A target to bind while the depth programs are warmed when the frames have none (`compileShadowDepth`): a shadow draw always has one. */
@@ -10407,6 +10496,73 @@ export class World {
    */
   private readonly cascadeBoxes: THREE.Frustum[] = [];
 
+  // ---- The land's own long shadows (`landShadow/landShadow.ts`), on WebGPU alone -------------------------------------------------
+
+  /** Every ridge's and tower's shade over this world, stood with its far ground; null until the first world that has one. */
+  landShadow: LandShadow | null = null;
+  private landFrame: LandFrame | null = null;
+  /** The walk's program for the land that stands, being built. */
+  private landBuilt: Promise<void> | null = null;
+  /** The landmarks as last asked for (the streamer they stand in, the reading and the streamer's count), and the count and the moment something big last moved among them. */
+  private towersOf: LayoutStreamer | null = null;
+  private towersRead: Promise<void> | null = null;
+  private towersAt = -1;
+  private towersSeen = -1;
+  private towersMoved = 0.5;
+
+  /** This world's land taken for its shade behind its loading screen, over the far ground's own heights, edits and all; laid out once its landmarks are read. */
+  private standLandShadow(field: HorizonField): void {
+    const land = field.latticeHeights;
+    if (!GPU.webgpu || !land) return;
+    const ls = (this.landShadow ??= new LandShadow(GPU.rt!.land()));
+    this.landFrame ??= new LandFrame(this.day.lightDir, AIR.frame.sun2Dir);
+    this.towersOf = null;
+    field.onHeights = (x0, z0, x1, z1) => ls.landMoved(x0, z0, x1, z1);
+    // The cells go with the shadow maps' own size: where those are drawn small the land's are twice as wide.
+    // Its program is waited for with the landmarks (`readTowers`), so the rest of this screen's work goes on beside it.
+    this.landBuilt = ls.stand(land, secondOf(this.planet.id) ? 2 : 1, this.shadowMapSize < SHADOW_MAP_SIZE ? FINE_CELLS_LOW : FINE_CELLS).catch((err) => console.warn('land shadow: its program was not built, the land shades nothing', err));
+  }
+
+  /** The landmarks read again where the streamer's have moved since, and behind a screen the whole answer worked for the light as it stands. */
+  private async readTowers(): Promise<void> {
+    const ls = this.landShadow;
+    const s = this.layoutStream;
+    if (!ls?.standing || !s) return;
+    if (this.towersOf !== s || this.towersAt !== s.memberEpoch) {
+      this.towersOf = s;
+      this.towersAt = s.memberEpoch;
+      this.towersRead = ls.landmarks(s.standingModels());
+    }
+    await this.towersRead;
+    await this.landBuilt;
+    if (this.landFrame && this.behindScreen && this.layoutStream === s) ls.whole(this.landFrame);
+  }
+
+  /** A frame of the land's shade: how dark a shadow is drawn now, where the near maps end, and the second sun, into the kept record. */
+  private stepLandShadow(now: number): void {
+    const ls = this.landShadow;
+    const f = this.landFrame;
+    const csm = this.csm;
+    if (ls === null || f === null || csm === null || this.camera === null || !ls.standing) return;
+    f.eye = this.camera.position;
+    f.now = now;
+    f.strength = this.renderer !== null && this.renderer.shadowMap.enabled ? this.shadowStrength : 0;
+    f.nearReach = csm.maxFar;
+    f.behindScreen = this.behindScreen;
+    const a = AIR.frame;
+    f.secondUp = a.on && a.sun2 && a.sun2Dir.y > 0;
+    ls.frame(f);
+    // Something big put down or taken up in play (the world editor's hand), or a world whose things came in only after its screen had
+    // stopped waiting for them: read once it has lain still.
+    const s = this.layoutStream;
+    if (s !== null && (this.towersOf !== s || s.memberEpoch !== this.towersAt)) {
+      if (s.memberEpoch !== this.towersSeen) {
+        this.towersSeen = s.memberEpoch;
+        this.towersMoved = now;
+      } else if (now - this.towersMoved > TOWERS_REST && !this.behindScreen) void this.readTowers();
+    }
+  }
+
   /** Call once per frame after the camera has moved. */
   updateShadows(now: number): void {
     perf.begin(SEC.shadowFit);
@@ -10446,6 +10602,7 @@ export class World {
     // since pass 1's third wave): the sun of three's `CSMShadowNode` copies their fit, colour and shadow look, once they
     // have moved this frame.
     if (csm && this.gpuSun && this.camera) this.gpuSun.sync(csm, this.camera);
+    this.stepLandShadow(now);
     perf.end(SEC.shadowFit);
     perf.begin(SEC.scan);
     this.scanMaterials(now);
@@ -10677,7 +10834,8 @@ export class World {
     const gen = this.loadGeneration;
     const terrain = this.terrain;
     this.garage ??= await Garage.load(import.meta.env.BASE_URL);
-    // In space, or arriving in the air, the vehicle stands exactly where it is asked to.
+    // Arriving in the air, or put back on a course, the vehicle stands exactly where it is asked to: an arrival has the room it
+    // needs or waits for it (`Vehicle.setGhost`). Called up in space, it is stood clear of the ship it was called from.
     const space = !!this.planet.space;
     // Standing in a building's room: a ship flown from a cockpit is stood on that room's floor, turned
     // along it. A ship with rooms of its own is stood outside for now, since boarding one inside a
@@ -10693,7 +10851,11 @@ export class World {
     let placedInRoom = false;
     let roomTurn: number | null = null;
     const place = airborne || space
-      ? (b: VehicleSpec['bounds']) => [at.x, at.y + b.min[1], at.z] as [number, number, number]
+      ? (b: VehicleSpec['bounds']) => {
+        const spot = airborne ? at : clearAir({ world: this.physics.world, vehicles: this.vehicles, waits: this.physics.solidsWait }, b, at, heading);
+        if ('clear' in spot && !spot.clear) this.onNote?.(noClearAir(def.label));
+        return [spot.x, spot.y + b.min[1], spot.z] as [number, number, number];
+      }
       : (b: VehicleSpec['bounds']) => {
         const turn = inRoom ? this.roomHeading(inRoom, heading) : heading;
         const spot = inRoom ? this.roomSpot(inRoom, b, at, turn) : null;
@@ -10702,7 +10864,7 @@ export class World {
           roomTurn = turn;
           return spot;
         }
-        if (inRoom) console.info(`garage: ${def.id} does not fit in this room with room to spare: it is stood on the ground instead`);
+        if (inRoom) console.info(`garage: this room has no clear floor with room to spare for ${def.id}: it is stood on the ground instead`);
         return this.clearGround(b, at, heading, def.label, (kind ?? def.kind) === 'ship', def.source === 'creature');
       };
     let v: Vehicle;
@@ -10778,7 +10940,6 @@ export class World {
     v.space = !!this.planet.space;
     markActor(v.group);
     v.group.visible = false;
-    for (const t of v.trails) t.mesh.visible = false;
     v.held = true;
     // Not in the list, nothing steps it: until it is shown its body must neither fall nor be met (its colliders
     // in no group, as a jump's hull), or it drops through the frames its extras take to compile.
@@ -10822,7 +10983,7 @@ export class World {
    * (`clearGround.ts`, which looks). Nowhere clear is said, and the box stands ahead all the same.
    */
   private clearGround(bounds: VehicleSpec['bounds'], at: THREE.Vector3, heading: number, label: string, ship: boolean, animal = false): [number, number, number] {
-    const spot = clearSpot({ world: this.physics.world, vehicles: this.vehicles, terrain: this.terrain, solidReach: COLLIDER_RANGE }, { bounds, x: at.x, z: at.z, heading, animal, ship });
+    const spot = clearSpot({ world: this.physics.world, vehicles: this.vehicles, terrain: this.terrain, solidReach: COLLIDER_RANGE, waits: this.physics.solidsWait }, { bounds, x: at.x, z: at.z, heading, animal, ship });
     if (!spot.clear) this.onNote?.(noClearGround(label));
     return [spot.x, spot.y, spot.z];
   }
@@ -10852,8 +11013,9 @@ export class World {
 
   /**
    * A spot on a room's floor for a ship to stand: ahead of the player by the ship's own length, kept
-   * inside the room's box with `SHIP_ROOM.spare` all round, on the floor they are standing on. Null
-   * when the room does not hold the ship's box with that much to spare, so the caller stands it outside.
+   * inside the room's box with `SHIP_ROOM.spare` all round, on the floor they are standing on; or the
+   * nearest to that where nothing stands (`clearInRoom`), half the ship's length apart. Null when the room does
+   * not hold the ship's box with that much to spare, or has no such place, so the caller stands it outside.
    */
   private roomSpot(state: CellState, b: VehicleSpec['bounds'], at: THREE.Vector3, heading: number): [number, number, number] | null {
     const cell = this.cellOf(state);
@@ -10875,19 +11037,32 @@ export class World {
     // clear of where they are standing however long it is.
     const ahead = l / 2 + 3;
     tmpV.set(at.x + Math.sin(heading) * ahead, at.y, at.z + Math.cos(heading) * ahead).applyMatrix4(state.building.inverse);
-    tmpV.x = THREE.MathUtils.clamp(tmpV.x, x0 + across / 2 + SHIP_ROOM.spare, x1 - across / 2 - SHIP_ROOM.spare);
-    tmpV.z = THREE.MathUtils.clamp(tmpV.z, z0 + across / 2 + SHIP_ROOM.spare, z1 - across / 2 - SHIP_ROOM.spare);
+    const keep = across / 2 + SHIP_ROOM.spare;
+    const wx = THREE.MathUtils.clamp(tmpV.x, x0 + keep, x1 - keep);
+    const wz = THREE.MathUtils.clamp(tmpV.z, z0 + keep, z1 - keep);
     // The player's own level, kept inside the room: the spot was taken from their feet, so this is
     // still their height, not the middle of a box that may run through several decks.
-    tmpV.y = THREE.MathUtils.clamp(tmpV.y, y0, y1);
-    tmpV.applyMatrix4(state.building.matrix);
-    // The floor they are standing on, under that spot: the highest of the room's own surfaces at or
-    // just over their feet (a step's worth, 0.5 m, invented), never the terrain under the building and
-    // never a deck further down, which a room whose box runs through several of them would give.
-    // `floorsAt` answers highest first, so the first of them is the one wanted.
-    const floors = this.physics.floorsAt(tmpV.x, tmpV.z, tmpV.y + 0.5, tmpV.y - Math.abs(y1 - y0) - 0.5);
-    const y = floors.length ? floors[0] : tmpV.y;
-    return [tmpV.x, y, tmpV.z];
+    const wy = THREE.MathUtils.clamp(tmpV.y, y0, y1);
+    const places: { x: number; z: number; off: number }[] = [];
+    const step = across / 2;
+    for (let i = Math.ceil((x0 + keep - wx) / step); wx + i * step <= x1 - keep; i++) {
+      for (let k = Math.ceil((z0 + keep - wz) / step); wz + k * step <= z1 - keep; k++) places.push({ x: wx + i * step, z: wz + k * step, off: i * i + k * k });
+    }
+    places.sort((a, c) => a.off - c.off);
+    const here = { world: this.physics.world, vehicles: this.vehicles, waits: this.physics.solidsWait };
+    for (const p of places) {
+      tmpV.set(p.x, wy, p.z).applyMatrix4(state.building.matrix);
+      // The floor they are standing on, under that spot: the highest of the room's own surfaces at or
+      // just over their feet (a step's worth, 0.5 m, invented), never the terrain under the building,
+      // never a deck further down, which a room whose box runs through several of them would give, and
+      // never the top of a ship standing there. `floorsAt` answers highest first, so the first is the one wanted. The room's box
+      // is wider than the room, and where it has no floor at all there is nothing to stand on.
+      const floors = this.physics.floorsAt(tmpV.x, tmpV.z, tmpV.y + 0.5, tmpV.y - Math.abs(y1 - y0) - 0.5, true);
+      if (!floors.length) continue;
+      tmpV.y = floors[0];
+      if (clearInRoom(here, b, heading, at, tmpV)) return [tmpV.x, tmpV.y, tmpV.z];
+    }
+    return null;
   }
 
   /**
@@ -10913,9 +11088,9 @@ export class World {
   }
 
   /**
-   * Take a vehicle out of the world: its body, its model, its trails and its paint's own copies (out of the material
-   * sets, through the paint's `forget`), and the materials made for it alone (`ownedMaterials`: its glow sprite's,
-   * each trail's, each clear pane's) forgotten by the portal renderer and the cascades, then disposed. Every way a
+   * Take a vehicle out of the world: its body, its model and its paint's own copies (out of the material
+   * sets, through the paint's `forget`), and the materials made for it alone (`ownedMaterials`:
+   * each clear pane's) forgotten by the portal renderer and the cascades, then disposed. Every way a
    * vehicle goes comes here. A hull still being prepared (an NPC ship, not yet in the list) is disposed all the same.
    */
   disposeVehicle(v: Vehicle, keep?: THREE.Material[]): void {
@@ -10929,7 +11104,6 @@ export class World {
         for (const m of v.ownedMaterials) keep.push(m);
       } else {
         this.forgetMaterials(v.ownedMaterials);
-        // A trail's material is disposed twice (with its trail too): harmless.
         for (const m of v.ownedMaterials) m.dispose();
       }
       v.ownedMaterials.length = 0;
@@ -10960,18 +11134,7 @@ export class World {
       if (!this.garage) throw new Error('garage: not loaded');
       if (!this.vehicles.includes(v)) throw new Error(`garage: ${v.spec.id} is not in the world`);
       if (v.fit && fitKey(v.fit) === fitKey(next)) return { slots: [], parts: 0, waiting: [], repainted: false, weaponsChanged: false, ms: 0 };
-      let report: RefitReport;
-      try {
-        report = await this.garage.refit(v, next, (r) => this.vehiclePrepare(r));
-      } finally {
-        // The ship went while its parts were staged: the spare trails' materials were put on its list after
-        // disposeVehicle had emptied it, and were adopted by the preparation, so they leave the sets here.
-        if (v.disposed && v.ownedMaterials.length) {
-          this.forgetMaterials(v.ownedMaterials);
-          for (const m of v.ownedMaterials) m.dispose();
-          v.ownedMaterials.length = 0;
-        }
-      }
+      const report = await this.garage.refit(v, next, (r) => this.vehiclePrepare(r));
       if (report.weaponsChanged && this.vehicles.includes(v)) this.warmShipFx(v);
       // Its combat's stats from the new fit (the condition keeps its shares).
       if (this.vehicles.includes(v)) this.ships.refit(v);
@@ -11903,6 +12066,7 @@ export class World {
     this.farRadius = Math.round(far);
     this.lastCx = Number.NaN;
     this.lastTx = Number.NaN;
+    this.ringsNearMaps(false);
   }
 
   /**
@@ -12092,21 +12256,23 @@ export class World {
   /**
    * Whether the world around a point is in: the pack loaded, the ground chunks around it made
    * (with the terrain's grids from the worker), and the placed objects within working range
-   * loaded. A loading screen holds the player until this says so.
+   * loaded and solid. A loading screen holds the player until this says so.
+   *
+   * Behind a screen everything wanted is waited for, since it is made there with no limit. `solidWithin` is for one who asks in play,
+   * where the solids come a few a frame: only what stands that near the point counts, or a cave 680 m off would hold them up.
    */
-  settled(pos: THREE.Vector3): boolean {
+  settled(pos: THREE.Vector3, solidWithin = Infinity): boolean {
     if (this.packStatus === 'loading') return false;
     const pcx = Math.floor(pos.x / CHUNK_SIZE);
     const pcz = Math.floor(pos.z / CHUNK_SIZE);
     if (!this.planet.space) for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) if (!this.chunks.has(`${pcx + dx},${pcz + dz}`)) return false;
-    // In space, every tier within its own range (not 220 m round the point); anywhere, a huge object's collider pieces.
-    if (this.layoutStream && !this.layoutStream.settled(pos.x, pos.z, this.planet.space ? Infinity : undefined)) return false;
-    if (this.layoutStream && this.layoutStream.collidersPending > 0) {
-      // Hidden, no frame runs `update`, which is what builds the pieces: the loading screen's poll builds them instead.
-      if (document.hidden) this.layoutStream.buildHuge();
-      return false;
-    }
-    return true;
+    const ls = this.layoutStream;
+    if (!ls) return true;
+    // In space, every tier within its own range (not 220 m round the point).
+    if (!ls.settled(pos.x, pos.z, this.planet.space ? Infinity : undefined)) return false;
+    // Hidden, no frame runs `update`, which is what makes them: the loading screen's poll makes them instead.
+    if (ls.collidersPending > 0 && document.hidden) ls.finishSolids();
+    return solidWithin < Infinity ? !ls.solidsWait(pos.x, pos.z, solidWithin) : ls.collidersPending === 0;
   }
 
   /** Move the streamed world to a far-away point at once (teleporting), forgetting any building state. */
@@ -12127,7 +12293,7 @@ export class World {
 
   /**
    * Resolve when the world around a point is ready to be seen: every region tier within its load range
-   * loaded, the huge objects' collider pieces built, the materials that came with them adopted
+   * loaded, everything wanted there solid, the materials that came with them adopted
    * (cascades before compile), every queued or fresh object's programs made and linked
    * (compileReady, a mesh at a time), and every one of those tiers shown, which each is once its own
    * programs are built: on WebGPU they wait in the warm-up, where nothing here hurries them. Polls once a
@@ -12170,8 +12336,8 @@ export class World {
       // Hidden, no frame comes and `update` (which streams) does not run: poll on a timer rather than spin on
       // messages to itself (throttled timers only make this slower, and it runs in the tunnel or under a loading screen).
       if (document.hidden) {
-        // Nor are a huge object's collider pieces built by `update` there: build them here.
-        ls?.buildHuge();
+        // Nor does `update` make anything solid there: made here.
+        ls?.finishSolids();
         await new Promise<void>((r) => setTimeout(r, 50));
       } else await this.nextFrame();
     }
@@ -12657,7 +12823,8 @@ export class World {
       // few dozen milliseconds, and a tier built at that speed would be a collider and a program on
       // a live frame for something already kilometres behind. Whatever holds it frees it again, and
       // waits for what stands round where it stopped before the ship is handed back.
-      if (!this.streamHold) this.layoutStream.update(playerPos, this.cellState?.building ?? null);
+      // Behind a screen or a jump's tunnel the solids are made with no limit of time; in play they have a share of the frame's.
+      if (!this.streamHold) this.layoutStream.update(playerPos, this.cellState?.building ?? null, this.playerWaiting() ? Infinity : dt);
       this.packStatus = `${this.packBase}; ${this.layoutStream.status}${this.particles ? `; ${this.particles.status}` : ''}`;
       // A tier's shadow batch filled for at most `buildSliceMs` of this frame; nothing to do once every one is whole.
       this.shadowBatches.build();
@@ -12679,6 +12846,7 @@ export class World {
       const fog = this.scene.fog instanceof THREE.FogExp2 ? this.scene.fog : null;
       this.shipFx.update(dt, this.camera, fog);
       this.weaponFx.update(dt, this.camera, fog);
+      this.engineLook.update(dt, this.camera, this.vehicles, this.peerEngines);
     }
     perf.end(SEC.particles);
     this.updateInterior(playerPos);
@@ -13341,10 +13509,9 @@ export class World {
    */
   groundAt(x: number, y: number, z: number, inside: boolean): number | null {
     if (!inside) return this.terrain.heightAt(x, z);
-    const filter = groups(Group.all, Group.all & ~(Group.terrain | Group.exterior));
     // What stands still only: a ray from inside a body (the player's capsule, a fighter's, a
     // creature's) would otherwise find that body and call its middle the floor.
-    return this.physics.topSurface(x, z, y + 0.2, 40, filter, World.staticOnly);
+    return this.physics.topSurface(x, z, y + 0.2, 40, LOOK_INSIDE, World.staticOnly);
   }
 
   /**
@@ -13359,7 +13526,7 @@ export class World {
     return this.physics.pointInSolid(x, y, z);
   }
 
-  /** A collider that is part of the world rather than of something that moves (so never a hull's simple outline, which rides the hull's body, though the outdoor rays through this name no group). */
+  /** A collider that is part of the world rather than of something that moves. A ray that asks by this names its groups besides, or it would find the shell of what a space zone stands. */
   private static readonly staticOnly = (c: R.Collider): boolean => {
     const body = c.parent();
     return !body || body.isFixed();
@@ -13376,7 +13543,7 @@ export class World {
     const x = from.x + forward.x * distance;
     const z = from.z + forward.z * distance;
     const top = from.y + 3;
-    const filter = groups(Group.all, inside ? Group.all & ~(Group.terrain | Group.exterior) : Group.all);
+    const filter = inside ? LOOK_INSIDE : LOOK_OUTSIDE;
     const ray = new R.Ray({ x, y: top, z }, { x: 0, y: -1, z: 0 });
     const hit = this.physics.world.castRay(ray, 30, true, undefined, filter, undefined, undefined, (c) => {
       const body = c.parent();
@@ -14036,6 +14203,7 @@ export class World {
     this.applyHorizonGround();
     const mb = field.megabytes();
     console.info(`horizon: the far ground's bake for ${packId} (${field.header!.fine.step} m, ${mb.card.toFixed(1)} MB on the card), decoded in ${field.decodeWallMs.toFixed(0)} ms in its worker`);
+    this.standLandShadow(field);
     // What only the generator lays exactly made again (§2.3): the paint, a dropped building's ground, Life Day's layer in
     // season, waited for behind the screen within `regenWaitMs`; what comes later lands in play, a rectangle at a time.
     const asks = await this.horizonRegenAsks(field, packId);
@@ -14162,6 +14330,7 @@ export class World {
     this.applyHorizonGround();
     const mb = field.megabytes();
     console.info(`horizon: this world's rings made in the browser (${field.header!.source.inputs}, ${field.header!.fine.step} m, ${mb.card.toFixed(1)} MB on the card) in ${field.decodeWallMs.toFixed(0)} ms in their worker`);
+    this.standLandShadow(field);
     const asks = await this.horizonRegenAsks(field, packId);
     if (this.horizonField !== field || !asks.length) return;
     const done = field.regenerate(asks, this.madePoleGen, this.madeStores);
@@ -14274,6 +14443,8 @@ export class World {
     const s = this.horizonSession;
     // The far tree cards' field goes with the bake it stands on (the fifth wave).
     this.dropCardField();
+    // The land's own shade is laid over its heights.
+    this.landShadow?.drop();
     this.horizonField?.dispose(s);
     this.horizonField = null;
     // And a bake begun early that nothing took (cut 2): its worker and what it holds.
@@ -14417,6 +14588,7 @@ export class World {
     const ready = this.horizonDrawn;
     const rings = ready && (HORIZON_TUNE.ground === 'rings' || HORIZON_TUNE.drawn === 'rings');
     if (s) s.patch.visible = s.skirt.visible = rings;
+    this.ringsNearMaps(this.behindScreen);
     // `heightIfCached` past the blocks reads the bake while it is drawn (W2, §2.9), and nothing of it otherwise.
     if (this.terrain?.swg) this.terrain.swg.horizon = ready ? this.horizonField : null;
     // The rings' own far grids and cards stand only at 'rings'; the far tiles' own stand otherwise.
@@ -14439,6 +14611,32 @@ export class World {
       this.lastTx = Number.NaN;
       this.lastTz = Number.NaN;
     }
+  }
+
+  /**
+   * On WebGPU alone: whether the far rings look up the near shadow maps. They begin where the ground's chunks end, and the land's own
+   * long shadows lie on them whatever they look up, so with the maps' reach ending first the three maps would only be bound for
+   * nothing. Behind a screen (`atOnce`) the word is taken as it falls; in play (the two settings moved, the far ground's own switch) the
+   * rings' other program is built first and taken once it has landed, so no frame waits on it.
+   */
+  private ringsNearMaps(atOnce: boolean): void {
+    const s = this.horizonSession;
+    if (!GPU.webgpu || !s) return;
+    const want = this.viewRadius * CHUNK_SIZE < this.shadowDistance;
+    if (s.patch.receiveShadow === want) return;
+    const take = (): void => {
+      if (want === this.viewRadius * CHUNK_SIZE < this.shadowDistance) s.patch.receiveShadow = s.skirt.receiveShadow = want;
+    };
+    if (atOnce || !s.patch.visible) return take();
+    const twins = [s.patch, s.skirt].map((m) => {
+      const t = new THREE.Mesh(m.geometry, m.material);
+      t.frustumCulled = false;
+      t.receiveShadow = want;
+      return t;
+    });
+    const mark = GPU.rt!.compileMark();
+    this.gpuMadeNow(twins);
+    void GPU.rt!.compiledSince(mark).then(take);
   }
 
   /** The chunks standing, as the rings' hole reads them: made again from the chunks whenever the radius or the count moved. */

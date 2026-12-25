@@ -233,9 +233,24 @@ const NOWORLD = B.cleanBodiesFile({ version: 1, made: 'x', credits: 'c', looks: 
   const file = B.cleanBodiesFile({ version: 1, looks: {}, uses: {}, air: { naboo: { mode: 'scattered', visibilityKm: 12, hazeColour: '#ffd8a8', hazeHeightKm: 3, groundAlbedo: 0.25, hazeG: 0.6 } } }).file;
   const v0 = NP.AIR_DIAL_STATE.version;
   const glowOwn = NP.glowStartOf('naboo');
+  // The sky's sliders as the debug menu holds them, asked for before the file is laid, as the menu may.
+  const AD = await load(NEW, 'sky/air/airDials.ts');
+  const UI = await load(NEW, 'ui/dials.ts');
+  AD.registerAirDials();
+  const SKY = (await load(NEW, 'sky/skyDials.ts')).skyDialSet();
+  const saved = ['air.naboo.visibilityKm', 'air.naboo.hazeR', 'air.naboo.hazeG', 'air.naboo.hazeB', 'air.naboo.glow'].map((k) => UI.allDials(SKY).find((x: Any) => x.key === k));
+  const movedNow = (): string => UI.allDials(SKY).filter((x: Any) => UI.dialMoved(SKY, x)).map((x: Any) => x.key).join();
+  ok(movedNow() === '' && saved.every(Boolean), "before the file is laid none of the sky's sliders stands moved");
   B.SKY_BODIES.file = file;
   const r = B.applyFileAir();
   const d = NP.airDialsOf('naboo');
+  {
+    const stands = [movedNow(), UI.movedLine(SKY), UI.dialStart(SKY, saved[0]), UI.dialStart(SKY, saved[4])];
+    saved[0].set(30);
+    const byHand = [movedNow(), UI.movedLine(SKY)];
+    UI.resetDials(SKY);
+    ok(stands.join('|') === '||12|0.6' && byHand.join('|') === 'air.naboo.visibilityKm|__debug.sky({ air: { naboo: { visibilityKm: 30 } } })' && d.visibilityKm === 12 && d.hazeB < 1, `nor after it: a saved number is where its slider starts, one moved by hand is marked and copied alone, and "Reset all" gives the saved air back and never takes it off (${stands.join('|')}; ${byHand.join('|')})`);
+  }
   ok(d.visibilityKm === 12 && sameBits([d.hazeR, d.hazeG, d.hazeB], V.hazeTintFromHex('#ffd8a8', [0, 0, 0])) && NP.AIR_DIAL_STATE.version > v0, "a file naming Naboo sets Naboo's visibility and haze colour as the live dials set them (their count stepped, so a run in being follows)");
   // The two lines met here: the saved forward glow and the fix round's Glow round the sun are one number, the dial.
   ok(glowOwn === 0.8 && d.glow === 0.6 && NP.AIR_FILE_FIELDS.naboo?.hazeG === undefined, "and its forward glow sets Naboo's Glow round the sun dial (0.8, its own, to 0.6), no record field beside it");
@@ -275,6 +290,7 @@ const NOWORLD = B.cleanBodiesFile({ version: 1, made: 'x', credits: 'c', looks: 
   B.applyFileAir();
   const back = NP.airDialsOf('naboo');
   ok(back.visibilityKm === 25 && back.hazeR === 1 && back.hazeG === 1 && back.hazeB === 1 && back.glow === 0.7 && !NP.AIR_FILE_FIELDS.naboo, 'a later file that no longer names Naboo puts back what it set (the haze colour to grey, the glow to where he had moved it before that screen, the fields off) and keeps what he moved since (the visibility)');
+  ok(movedNow() === 'air.naboo.visibilityKm,air.naboo.glow' && UI.dialStart(SKY, saved[0]) === 40, `and the sliders start at the world's own again, those two marked as moved (${movedNow()})`);
   NP.tuneAirDials({ naboo: { visibilityKm: 40, glow: glowOwn } });
   sameAsBase('after a file named Naboo and the next did not');
 }

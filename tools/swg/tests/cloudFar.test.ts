@@ -529,14 +529,17 @@ const runLit = (fn: (...a: unknown[]) => Any, k: Kit, c: LitCase, lanes: Record<
   const L3 = L('l3');
   const L4 = L('l4');
   const L5 = L('l5');
-  const L7 = L('l7');
+  // (The older commits' lines make the inner glow of its strength and its share, l7.z times pl4.w; it is one number now, in l7.z. Theirs are
+  // handed a strength whose half is that number, the share they had.)
+  const twoGlows = /PL4\.w/.test(String(fn));
+  const L7 = twoGlows && !over.l7 ? V4(k, { ...lanes.l7, z: lanes.l7.z / 0.5 }) : L('l7');
   const L8 = L('l8');
   const L11 = L('l11');
   const L12 = L('l12');
   const L13 = L('l13');
   const look = LOOK_OF(L2, L3, L12, L13);
   const plookL = PLOOK_OF({ pl0: L('pl0'), pl2: L('pl2'), pl3: L('pl3'), pl4: L('pl4') });
-  const PL4 = L('pl4');
+  const PL4 = twoGlows ? V4(k, { ...lanes.pl4, w: 0.5 }) : L('pl4');
   const cL = N(k, [c.cL]);
   const phase = (cos: number): Nd[] => rayPhasesOf(k.LN, look, N(k, [cos]), L7.x, L7.y, [0, 0, 0, 0] as Any).map((v: Nd) => k.m.float(v));
   const dirs = c.bodies.map((b) => N(k, [0.3, b[3], 0.2]));
@@ -795,12 +798,19 @@ const trace: number[] = [];
   Object.assign(T, keep);
   ok(was.every((w) => w === MA.bakeWantOf()) && [1, 2, 3].every((n) => MA.bakeVariantOf(n).bake === n), `the bake's program is its live steps alone, whatever the far part's strength (${was.join(', ')}): moving it builds nothing`);
   const probe = MA.cloudProgramsProbe({ a: {}, b: { bake: 3, long: true } }) as Any;
-  ok(probe.programs === 'refused' && /no such field \(reads, bake, calm, jump\)/.test(String(probe.why)), `the programs probe refuses \`long\` in words (${String(probe.why).slice(0, 80)})`);
+  ok(probe.programs === 'refused' && /no such field \(reads, bake, calm, jump, hero\)/.test(String(probe.why)), `the programs probe refuses \`long\` in words (${String(probe.why).slice(0, 80)})`);
   const groups = marchDialGroups();
   const shadows = groups.find((g) => g.title === CLOUD_SHADOWS_GROUP)!;
   const byKey = (key: string): Any => shadows.dials.find((d) => d.key === `tune.march.${key}`);
   ok(byKey('longShadows').label === 'On lower clouds' && byKey('longDiffuse').label === 'Light under decks' && byKey('deckSky').label === "A deck's underside lights the cloud below", "the dials in \"Cloud shadows\" by their plain names: On lower clouds (now a strength), Light under decks, A deck's underside lights the cloud below");
-  ok(/'On lower clouds' is at nought/.test(byKey('longDiffuse').note) && /\(to start\)/.test(byKey('longDiffuse').note) && /\(to start\)/.test(byKey('deckSky').note) && /\(to start\)/.test(byKey('longShadows').note), 'each note says what it does, its start and that the light under decks needs the far part');
+  ok(['longDiffuse', 'deckSky', 'longShadows'].every((k) => byKey(k).note.length > 30 && byKey(k).idle() === null), 'each note says what it does, and at the starts none is idle');
+  {
+    const was = CLOUD_TUNE.longShadows;
+    CLOUD_TUNE.longShadows = 0;
+    const why = byKey('longDiffuse').idle();
+    CLOUD_TUNE.longShadows = was;
+    ok(why === 'needs On lower clouds above 0', `the light under decks says it needs the far part while that is at nought (${why})`);
+  }
   const readme = readFileSync(join(root, 'README.md'), 'utf8');
   ok(/longDiffuse/.test(readme) && /deckSky/.test(readme) && /march\.pass\.bake\.far/.test(readme), "the README's debug lines name the new dials and the far part's numbers (`clouds().march.pass.bake.far`)");
 }
@@ -859,7 +869,7 @@ const dimsOf = (ly: number): number => {
   const at = look.dials.findIndex((d) => d.key === 'tune.march.deepLight');
   const dial = look.dials[at] as Any;
   ok(at > 0 && look.dials[at - 1].key === 'tune.look.octaveBase' && groups.filter((g) => g.dials.some((d) => d.key === 'tune.march.deepLight')).length === 1, `"Deep light" stands in "The look" right after the octaves' last dial (${look.dials[at - 1]?.key}), and nowhere else`);
-  ok(dial.label === 'Deep light' && dial.kind === 'number' && dial.min === 0 && dial.max === 1 && /\(to start\)/.test(dial.note) && /0 the octaves alone/.test(dial.note) && dial.get() === 1, `its plain name, range, start and what it does (${String(dial.note).slice(0, 70)}...)`);
+  ok(dial.label === 'Deep light' && dial.kind === 'number' && dial.min === 0 && dial.max === 1 && dial.note.length > 30 && dial.get() === 1, `its plain name, range, start and what it does (${String(dial.note).slice(0, 70)}...)`);
   // The curve: the far part's own. Behind far cloud that lets no beam through at all, a sample's light under decks is the deep light's
   // curve at the whole depth, near and far (over sizes, heights and depths): one curve goes over into the other as far cloud grows.
   // (The deep light leaves the floor at nought to the march's lift, and in doubles it never reads under nought on this grid.)

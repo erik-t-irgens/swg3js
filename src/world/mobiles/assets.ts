@@ -18,6 +18,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 // The value imports carry their extensions so the node tests can drive the cache itself (lookBudget.test.ts).
 import { surfaces } from '../surfaces.ts';
 import { sharedImages, textureBytes } from '../sharedImages.ts';
+import { movesCovered, movesPlugin } from '../../core/moveTurns.ts';
 import { LOOK_LABEL } from '../../core/programQueue.ts';
 import { cloneShared } from './cloneShared.ts';
 import type { AnimPack, MobileEntry, Vec3 } from './types';
@@ -55,11 +56,13 @@ function loadSlots(): number {
 /**
  * The game says a loading screen came up (true) or has begun to go (false): the slots follow at once. Coming up, every
  * cache's waiting loads take the slots that opened; going, no load starts until those under way are fewer than
- * `concurrency` (a load is never stopped part way).
+ * `concurrency` (a load is never stopped part way). A file's moves are read in one go behind it too, whoever's file it
+ * is (`moveTurns.ts`).
  */
 export function screenLoads(up: boolean): void {
   if (behindScreen === up) return;
   behindScreen = up;
+  movesCovered(up);
   if (up) wakeLoads();
 }
 
@@ -239,6 +242,7 @@ export class MobileAssets {
   private constructor(baseUrl: string) {
     this.baseUrl = baseUrl;
     this.loader.register((parser) => sharedImages.plugin(parser));
+    this.loader.register(movesPlugin);
   }
 
   private url(path: string): string {

@@ -73,18 +73,18 @@ function schedule(hz: number, frames: number, ages: number[], stagger = true): {
 {
   const N = 1440;
   for (const hz of [30, 60, 120, 144]) {
-    const s = schedule(hz, N, [0, 13, 41]);
+    const s = schedule(hz, N, [0, 13, 83]);
     const dt = 1000 / hz;
     ok(s.draws[0] === N, `${hz} Hz: the near map drawn every frame`);
-    ok(s.worstShown[1] <= 13 + dt + 1e-9 && s.worstShown[2] <= 41 + dt + 1e-9, `${hz} Hz: no map ever shown older than its age plus one frame (middle ${s.worstShown[1].toFixed(1)} ms, far ${s.worstShown[2].toFixed(1)} ms)`);
+    ok(s.worstShown[1] <= 13 + dt + 1e-9 && s.worstShown[2] <= 83 + dt + 1e-9, `${hz} Hz: no map ever shown older than its age plus one frame (middle ${s.worstShown[1].toFixed(1)} ms, far ${s.worstShown[2].toFixed(1)} ms)`);
     ok(s.bothFar === 0, `${hz} Hz: the middle and far maps are never drawn on one frame (the stagger)`);
   }
-  const s144 = schedule(144, N, [0, 13, 41]);
-  ok(Math.abs(s144.draws[2] - N / 6) <= N / 60 && s144.draws[1] >= N / 3 && s144.draws[1] <= N / 2 + 1, `144 Hz at [0, 13, 41]: the far map every sixth frame (${s144.draws[2]} of ${N}) and the middle every second, a frame later where the two meet (${s144.draws[1]})`);
-  const free144 = schedule(144, N, [0, 13, 41], false);
-  ok(Math.abs(free144.draws[1] - N / 2) <= 1 && Math.abs(free144.draws[2] - N / 6) <= 1, `144 Hz without the stagger: the middle exactly every second frame (${free144.draws[1]}) and the far every sixth (${free144.draws[2]})`);
-  const s60 = schedule(60, N, [0, 13, 41], false);
-  ok(s60.draws[1] === N && Math.abs(s60.draws[2] - N / 3) <= 1, `60 Hz without the stagger: the middle every frame (${s60.draws[1]}), the far every third (${s60.draws[2]})`);
+  const s144 = schedule(144, N, [0, 13, 83]);
+  ok(Math.abs(s144.draws[2] - N / 12) <= N / 60 && s144.draws[1] >= N / 3 && s144.draws[1] <= N / 2 + 1, `144 Hz at [0, 13, 83]: the far map every twelfth frame (${s144.draws[2]} of ${N}) and the middle every second, a frame later where the two meet (${s144.draws[1]})`);
+  const free144 = schedule(144, N, [0, 13, 83], false);
+  ok(Math.abs(free144.draws[1] - N / 2) <= 1 && Math.abs(free144.draws[2] - N / 12) <= 1, `144 Hz without the stagger: the middle exactly every second frame (${free144.draws[1]}) and the far every twelfth (${free144.draws[2]})`);
+  const s60 = schedule(60, N, [0, 13, 83], false);
+  ok(s60.draws[1] === N && Math.abs(s60.draws[2] - N / 5) <= 1, `60 Hz without the stagger: the middle every frame (${s60.draws[1]}), the far every fifth (${s60.draws[2]})`);
   const today = schedule(144, 300, [0, 0, 0]);
   ok(today.draws.every((d) => d === 300) && today.due.slice(1).every((r) => r.every((x) => x === 'age')), '[0, 0, 0]: every cascade drawn every frame, never staggered (today exactly)');
   // The stagger alone: both far cascades due by age on one frame, the older map first and the other a frame later.
@@ -94,9 +94,9 @@ function schedule(hz: number, frames: number, ages: number[], stagger = true): {
   c.hasMap.fill(1);
   c.drawnAt[0] = 990;
   c.drawnAt[1] = 980;
-  c.drawnAt[2] = 940;
+  c.drawnAt[2] = 900;
   const out: ShadowReason[] = ['first', 'first', 'first'];
-  const tune = { ...SHADOW_PASS_TUNE, maxAgeMs: [0, 13, 41], cadence: true, stagger: true };
+  const tune = { ...SHADOW_PASS_TUNE, maxAgeMs: [0, 13, 83], cadence: true, stagger: true };
   dueCascades(c, 1000, tune, out);
   ok(out[0] === 'age' && out[1] === 'held' && out[2] === 'age', `both due by age: the far map (older) drawn, the middle held a frame (${out.join(' ')})`);
   c.guard[1] = 'cover';
@@ -605,27 +605,30 @@ const groundSamples = (zn: number, zf: number, out: THREE.Vector3[]): number => 
   ok(shadowDialsFor('shadowPass') === SHADOW_DIALS && shadowDialsFor('crowd') === null, 'the debug menu finds the shadow pass\'s sliders under `shadowPass` and nowhere else');
   const { SHADOW_SPLIT_TUNE } = await import('../../../src/world/shadowSplits.ts');
   const SPLITS0 = JSON.stringify(SHADOW_SPLIT_TUNE);
+  const { LAND_SHADOW_TUNE } = await import('../../../src/world/landShadow/landRules.ts');
+  const LAND0 = JSON.stringify(LAND_SHADOW_TUNE);
   const keys = allDials(SHADOW_DIALS).map((d) => d.key);
-  ok(keys.join() === 'splits.nearReach,splits.nearReachRiding,splits.midReach,splits.soft.0,splits.soft.1,splits.soft.2,tune.maxAgeMs.1,tune.maxAgeMs.2,tune.fastMover,tune.coverDeep', `the sliders are the numbers of the owner's eye and nothing else (${keys.join(', ')})`);
-  // Both tables, flattened to one record of their own numbers, so a slider is caught moving a number of the other.
+  ok(keys.join() === 'land.on,land.soft,land.landmarks,land.least,splits.nearReach,splits.nearReachRiding,splits.nearReachSeat,splits.midReach,splits.soft.0,splits.soft.1,splits.soft.2,tune.maxAgeMs.1,tune.maxAgeMs.2,tune.fastMover,tune.coverDeep', `the sliders are the numbers of the owner's eye and nothing else (${keys.join(', ')})`);
+  // The three tables, flattened to one record of their own numbers, so a dial is caught moving a number of another.
   const both = (): Record<string, string> => {
     const out: Record<string, string> = {};
     for (const [k, v] of Object.entries(SHADOW_PASS_TUNE)) out[`tune.${k}`] = JSON.stringify(v);
     for (const [k, v] of Object.entries(SHADOW_SPLIT_TUNE)) out[`splits.${k}`] = JSON.stringify(v);
+    for (const [k, v] of Object.entries(LAND_SHADOW_TUNE)) out[`land.${k}`] = JSON.stringify(v);
     return out;
   };
   const strays: string[] = [];
   for (const d of allDials(SHADOW_DIALS)) {
-    if (d.kind !== 'number') continue;
     resetDials(SHADOW_DIALS);
     const was = both();
-    const v = d.get() === d.max ? d.min : d.max;
-    d.set(v);
+    let v: number | string;
+    if (d.kind === 'number') d.set((v = d.get() === d.max ? d.min : d.max));
+    else d.set((v = d.choices.find((c) => c !== d.get())!));
     const after = both();
     const moved = Object.keys(after).filter((k) => after[k] !== was[k]);
     if (d.get() !== v || moved.length !== 1 || !d.key.startsWith(moved[0]) || !dialMoved(SHADOW_DIALS, d)) strays.push(`${d.key} (${moved.join(', ')})`);
   }
-  ok(strays.length === 0, `each slider moves its own number and no other (${strays.join('; ') || 'all'})`);
+  ok(strays.length === 0, `each dial moves its own number and no other (${strays.join('; ') || 'all'})`);
   resetDials(SHADOW_DIALS);
   allDials(SHADOW_DIALS).find((d) => d.key === 'tune.maxAgeMs.2')!.set(100);
   const line = movedLine(SHADOW_DIALS);
@@ -635,7 +638,12 @@ const groundSamples = (zn: number, zf: number, out: THREE.Vector3[]): number => 
   const splitLine = movedLine(SHADOW_DIALS);
   ok(splitLine === '__debug.shadowPass({ splits: { nearReach: 24 } })', `and a split's line is the console's own too (${splitLine})`);
   resetDials(SHADOW_DIALS);
-  ok(JSON.stringify(SHADOW_PASS_TUNE.maxAgeMs) === JSON.stringify(TUNE0.maxAgeMs) && SHADOW_PASS_TUNE.fastMover === TUNE0.fastMover && SHADOW_PASS_TUNE.coverDeep === TUNE0.coverDeep && JSON.stringify(SHADOW_SPLIT_TUNE) === SPLITS0, 'Reset all puts every number back where it shipped, the splits included');
+  allDials(SHADOW_DIALS).find((d) => d.key === 'land.on')!.set('off' as never);
+  allDials(SHADOW_DIALS).find((d) => d.key === 'land.soft')!.set(1.5 as never);
+  const landLine = movedLine(SHADOW_DIALS);
+  ok(landLine === "__debug.shadowPass({ land: { on: 'off', soft: 1.5 } })", `and the land's shadows' (${landLine})`);
+  resetDials(SHADOW_DIALS);
+  ok(JSON.stringify(SHADOW_PASS_TUNE.maxAgeMs) === JSON.stringify(TUNE0.maxAgeMs) && SHADOW_PASS_TUNE.fastMover === TUNE0.fastMover && SHADOW_PASS_TUNE.coverDeep === TUNE0.coverDeep && JSON.stringify(SHADOW_SPLIT_TUNE) === SPLITS0 && JSON.stringify(LAND_SHADOW_TUNE) === LAND0, 'Reset all puts every number back where it shipped, the splits and the land\'s shadows included');
   // The line, pasted back, sets exactly that.
   tuneShadowPass({ maxAgeMs: { 2: 100 } });
   ok(SHADOW_PASS_TUNE.maxAgeMs.join() === '0,13,100', 'and the line pasted back sets exactly that');

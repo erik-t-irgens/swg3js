@@ -8,6 +8,11 @@
 import { CLOUD_LAYER_VEC4 } from './cloudLayers.ts';
 import { SHAPE_NUM, type ShapeOps } from './cloudShape.ts';
 import type { JumpOps } from './cloudJump.ts';
+import { START_TIER, startRowsOf, tierStart, type StartKey } from '../../ui/qualityTiers.ts';
+import { QualityStarts } from '../../ui/qualityStarts.ts';
+
+/** A number that starts from the quality, as it stands before one is taken: the start tier's (`CLOUD_STARTS`). */
+const byQuality = (key: StartKey): number => tierStart(key, START_TIER) as number;
 
 /**
  * The march's numbers: `CLOUD_TUNE` (the design's "ray budget, trace, update share, steps, reach 50 km, history, resets";
@@ -15,11 +20,11 @@ import type { JumpOps } from './cloudJump.ts';
  */
 export const CLOUD_TUNE = {
   /**
-   * The trace's share of the display each way: 1 (his picture is the display's own size, one pixel of each four by four marched a
-   * frame, so a sixteenth of the display's pixels are rays, what the half-size trace's quarter marched before). The targets are made at
+   * The trace's share of the display each way: 1 from High (his picture is the display's own size, one pixel of each four by four marched
+   * a frame, so a sixteenth of the display's pixels are rays, what the half-size trace's quarter marched before). The targets are made at
    * it, so moving it makes them again and begins the history again; the give-way's smaller pictures (`cloudDyn.ts`) are parts of them.
    */
-  trace: 1,
+  trace: byQuality('clouds.trace'),
   /**
    * The most rays marched a frame (the rays, a sixteenth of the trace's pixels under the fill-in, never the trace's pixels):
    * 1,100,000, so no display short of some 4,000 by 4,000 CSS pixels is held down; with the fill-in off every trace pixel is a ray.
@@ -29,9 +34,9 @@ export const CLOUD_TUNE = {
    * One more light step in the cone toward the light (1) or not (0): the design's Ultra takes eight light steps, High its six
    * and the far one. Set by the tier; a dial so either look can be seen on any tier.
    */
-  lightExtra: 0,
-  /** The march's reach, metres (the design's 50 km): past it the sky stays clear. */
-  reach: 50_000,
+  lightExtra: byQuality('clouds.lightExtra'),
+  /** The march's reach, metres (the design's 50 km from High): past it the sky stays clear. */
+  reach: byQuality('clouds.reach'),
   /** The light march's reach toward the light, metres (its six cone steps within the first 38%, the far one to the whole): 1800. */
   lightReach: 1800,
   /**
@@ -267,7 +272,7 @@ export const CLOUD_TUNE = {
    * The reach of a layer holding storm towers (towering cumulus or cumulonimbus at the level now), metres: 80 km, the owner's
    * start (24 November), since storms are mostly seen from far away; every other layer reaches `reach`.
    */
-  stormReach: 80_000,
+  stormReach: byQuality('clouds.stormReach'),
   /**
    * Pass 3, W2b part D (part B's checker, item 4): whether a layer of heaps the map's tower factor raises into towers (a plain
    * cumulus deck's few towers, `towerGain` and `towerShare`) reaches `stormReach` too: 1, so a tower 60 km off stands where a real
@@ -294,9 +299,9 @@ export const CLOUD_TUNE = {
    * skip crossing what the map proves empty within them; the march's loop is built to `CLOUD_STEPS_MOST`, so it builds nothing. The steps
    * never give way under load (`cloudDyn.ts`): fewer, longer ones made near clouds pulse.
    */
-  raisedSteps: 256,
+  raisedSteps: byQuality('clouds.raisedSteps'),
   /** And along the horizon, where rays are longest: 256, the same measured option. */
-  raisedStepsHorizon: 256,
+  raisedStepsHorizon: byQuality('clouds.raisedStepsHorizon'),
   /**
    * The clouds' own clock run faster than real time (4 December, his go: "the cloud clock speed slider"), so he can watch the clouds
    * drift, the weather change and storms be born, grow, rain and die in play: 1, real time, the shared clock itself to the bit. Past 1
@@ -308,21 +313,21 @@ export const CLOUD_TUNE = {
   /**
    * Step 6 (the clouds cost less, 4 December, his "frames are pretty rough on my mac"): the light march's cone reads at each lit sample,
    * 3 to 6: 6, every one, today's (Nubis's six and the far one). Fewer, the cone's own span is read in fewer, longer steps (`lightPicksOf`)
-   * and the far step is as it was. The quality tiers' "light reads" (`CLOUD_TIER_STEPS`).
+   * and the far step is as it was. Fewer below High (`qualityTiers.ts`).
    * Each count is a program of its own (`lightReadsOf`; a count chosen in the program cost High a seventh of the clouds with all six
    * read), built behind the tier's curtain when it moves and drawn once it has landed, the program before drawn until then.
    */
-  lightCone: 6,
+  lightCone: byQuality('clouds.lightCone'),
   /**
    * Step 6b (his Mac at Ultra, 4 December: Metal's watchdog ended a frame's work that ran too long, "Impacting Interactivity", and the
    * device was lost with it): the march drawn in this many bands of rows, each its own submission to the card (`GpuCloudPass.render`,
    * each band scissored, the target cleared once), so no single submission holds the whole march; 1, the march in one, as it was. The
-   * picture is the same to the bit at any count (each pixel's ray is its own). The quality tiers' (`CLOUD_TIER_STEPS`): 4 at Ultra, the
-   * one tier the Mac lost the device at, where the PC's march was 2.3 to 3.9 ms of a 2 device-pixel frame; 1 elsewhere, since every band
-   * past the first costs a pass's own setting up. Drawn only while a frame is stuck past the guard's mark (`DYN_TUNE.bandFrom`, 150 ms
-   * since the clouds' consolidation's C1.3), so Ultra's four are the guard's ceiling and the Mac draws the march whole in play.
+   * picture is the same to the bit at any count (each pixel's ray is its own). By quality (`qualityTiers.ts`): several at the
+   * quality the Mac lost the device at, where the PC's march was 2.3 to 3.9 ms of a 2 device-pixel frame, and one elsewhere, since every
+   * band past the first costs a pass's own setting up. Drawn only while a frame is stuck past the guard's mark (`DYN_TUNE.bandFrom`), so
+   * the count is the guard's ceiling and the Mac draws the march whole in play.
    */
-  marchBands: 1,
+  marchBands: byQuality('clouds.marchBands'),
   /**
    * Row 24a's item 3 (the light bake, `cloudBake.ts`): 1, on, the light march's steps past the third (180 m of its 1.8 km reach) read
    * from two grids baked on the card a little at a time, one read for every layer at once; 0, off, today's light march to the byte. On
@@ -339,40 +344,21 @@ export const CLOUD_TUNE = {
   lightBake: 1,
   /**
    * Row 24a's item 4: with the bake, the light steps each lit sample takes live before its one read, 1 to 3 (the cone's first three,
-   * to 180 m: the rims' and the glow's depth). 3 to start, High's (his answer: High three); the quality tier sets it (Medium 2, Low 1:
-   * the cone reads those tiers take today below the third's end). A program each.
+   * to 180 m: the rims' and the glow's depth). By quality (`qualityTiers.ts`): all three where the cone reads every step (his answer for
+   * High), below it the reads that quality's own cone takes up to the third's end. A program each.
    */
-  liveSteps: 3,
+  liveSteps: byQuality('clouds.liveSteps'),
   /**
    * Row 24a's item 3: the bake whole every this many seconds by the clock, a frame's share of it from the frame's own interval (so its
-   * staleness never follows the frame rate): 2 to start, the brief's. The grids ride the lowest drawn deck's wind, so what a longer period
-   * leaves behind is the sun's own move, the clouds' own change and a higher deck's wind past that one (the high deck's start: 29 m in
-   * 2 s at 10 m/s aloft).
+   * staleness never follows the frame rate). By quality (`qualityTiers.ts`): the later, the longer a cloud's shade is seen to lag behind
+   * it, and the less the bake costs. The grids ride the lowest drawn deck's wind, so what a longer period leaves behind is the sun's own
+   * move, the clouds' own change and a higher deck's wind past that one (the high deck's start: 29 m in 2 s at 10 m/s aloft).
    */
-  bakePeriod: 2,
+  bakePeriod: byQuality('clouds.bakePeriod'),
   /**
-   * The clouds' consolidation, C1.4 (his choice B's third part, B(c)): 1, the bake's share of rows a frame from the frame's real interval
-   * (`BAKE_IN[16]`), so it stays whole every `bakePeriod` of the wall clock whatever the frame rate, as the cadence promises; 0, the game's
-   * step, which the app caps at 50 ms a frame (today's: under 20 frames a second the bake runs slower than its period, 4 s at 10 a
-   * second). Off to start (the skeptic's correction 1: on, it changes the Mac's steady picture, not only the seconds after a cut). On, a
-   * frame's real interval counts at most an eighth of the period (`BAKE_REAL_CAP`), so a hitch or a stall bakes at most an eighth of a
-   * sweep. Not a program: a number the bake's cadence reads.
-   */
-  bakeRealClock: 0,
-  /**
-   * C1.6(a), his choice B: 1, the bake keeps its grids through a resize alone (a cut that is not a reset, `FxFrameContext.cutJump`) and
-   * through a gap of frames it did not run on shorter than its period (the gap one frame of the bake's, at most an eighth of the period,
-   * its edges handed over by the cadence), unless the clouds stood down on a frame of it; every reset the grids' data needs stays (the
-   * layers changed, another the lowest drawn, a true cut, the light handed over, the floor, the scale, a jump). 0, today's: any cut or
-   * missed frame starts the grids again, and the far ground's cloud shadow drops to the client's tile until two sweeps are whole (about
-   * 4 s, the dial's note: 3.98 s read on the PC after a resize in C1; 85b8ff2's check saw the far hills' shadow gone about 3.5 s of it).
-   * Off to start. Not a program.
-   */
-  bakeKeep: 0,
-  /**
-   * C1.6(b), his choice B: the bake's share of rows a frame while its grids are not yet whole (the two sweeps after any reset), times
-   * this: 1 to start (today's); 2 halves the seconds to the bake's light and shadow after a cut, at twice the bake's rows a frame for
-   * them. The two sweeps and the eight lines a dispatch stay. Not a program.
+   * The bake's share of rows a frame while its grids are not yet whole (the two sweeps after any reset), times this: 1 to start, the
+   * pace it keeps in play; 2 halves the seconds to the bake's light and shadow after a cut, at twice the bake's rows a frame for them.
+   * The two sweeps and the eight lines a dispatch stay. Not a program.
    */
   bakeFirstSweeps: 1,
   /**
@@ -480,8 +466,6 @@ export const CLOUD_TUNE_RANGE: Readonly<Record<keyof typeof CLOUD_TUNE, readonly
   lightBake: [0, 1],
   liveSteps: [1, 3],
   bakePeriod: [0.5, 10],
-  bakeRealClock: [0, 1],
-  bakeKeep: [0, 1],
   bakeFirstSweeps: [1, 8],
   longShadows: [0, 1],
   longReach: [1800, 150_000],
@@ -492,11 +476,20 @@ export const CLOUD_TUNE_RANGE: Readonly<Record<keyof typeof CLOUD_TUNE, readonly
 };
 
 /**
- * The march's switches' words: the light bake's (row 24a's `lightBake`, C1.4's `bakeRealClock`, C1.6's `bakeKeep`) and the history's
- * (the ghost wave's `ownSurface`, `nextRay`, the ghost dots' `gapRays`): the console takes the number or the word.
+ * The march's switches' words: the light bake's (`lightBake`) and the history's (`ownSurface`, `nextRay`, `gapRays`): the console takes
+ * the number or the word.
  */
 export const ON_OFF = ['off', 'on'] as const;
-const SWITCH_KEYS: ReadonlySet<string> = new Set(['lightBake', 'bakeRealClock', 'bakeKeep', 'ownSurface', 'nextRay', 'gapRays']);
+export const SWITCH_KEYS: ReadonlySet<string> = new Set(['lightBake', 'ownSurface', 'nextRay', 'gapRays']);
+
+/**
+ * March dials that are gone, which a pin or a pasted line may still name, and what the clouds do now in their place: such a key moves
+ * nothing, says so, and the keys after it are set as ever.
+ */
+const MARCH_GONE: Readonly<Record<string, string>> = {
+  bakeRealClock: "the light bake keeps the game's own clock",
+  bakeKeep: 'the light bake starts again after a resize or a gap',
+};
 
 /** Step 6: every cone read (the build before's program). */
 export const LIGHT_READS_ALL = 6;
@@ -516,8 +509,10 @@ export function lightPicksOf(reads: number): readonly number[] {
 /**
  * Step 6: the march's programs at the light reads the dials now ask for, built and landed (`GpuCloudPass.readsReady`, handed in by the
  * march's module): what the quality tier's curtain waits out after its own compiles. Null with no clouds' pass.
+ * `storm`: whether a big storm's programs leave the loading screen nothing to wait for (`GpuCloudPass.heroSettled`): made and in the picture, or none wanted on
+ * this world. `stormMs`: how long the last screen that waited for them held for it, ms (nought where none did).
  */
-export const CLOUD_READS: { ready: (() => Promise<void>) | null } = { ready: null };
+export const CLOUD_READS: { ready: (() => Promise<void>) | null; storm: (() => boolean) | null; stormMs: number } = { ready: null, storm: null, stormMs: 0 };
 
 /** Step 6: the cone reads a program is built with for a `lightCone` of `v`: whole, 3 to 6 (6 for anything not a number). */
 export function lightReadsOf(v: number): number {
@@ -535,43 +530,25 @@ export const CLOUD_STEPS_MOST = 256;
  */
 export const FAR_STEPS_MOST = 128;
 
-/** The march's numbers a quality tier sets (`CLOUD_TIER_STEPS`' rows), every one a dial of `CLOUD_TUNE`. */
-export const CLOUD_TIER_KEYS = ['lightExtra', 'trace', 'raisedSteps', 'raisedStepsHorizon', 'reach', 'stormReach', 'lightCone', 'marchBands', 'liveSteps'] as const;
-export type CloudTierRow = Record<(typeof CLOUD_TIER_KEYS)[number], number>;
-
-/** High's row: every dial at its start, to the bit (row 24a's bake its three live steps). */
-const TIER_HIGH: CloudTierRow = { lightExtra: 0, trace: 1, raisedSteps: 256, raisedStepsHorizon: 256, reach: 50_000, stormReach: 80_000, lightCone: 6, marchBands: 1, liveSteps: 3 };
+/** The march's numbers that start from the quality: the table's own `clouds.` rows (`qualityTiers.ts`), every one a dial of `CLOUD_TUNE`. */
+const MARCH_ROWS = startRowsOf('clouds');
+export const CLOUD_TIER_KEYS = Object.keys(MARCH_ROWS) as (keyof typeof MARCH_ROWS)[];
 
 /**
- * The tiers' march (the design's 2.6, "within Volumetric"; step 6 of the shape rebuild, 4 December: "the tiers really cut cost"): Ultra
- * and High march the most steps, 256 (256 toward the horizon), Ultra with eight light steps, High with six and the far one. Medium and
- * Low, which marched as High until step 6 (so a Mac at Medium paid High's clouds), take their own numbers: a smaller trace (fewer rays, on
- * foot and in flight), fewer steps (his look of 22 December: no pulsing near clouds at either), a shorter reach (the far fade sooner,
- * storms included) and fewer light reads (the cone's, a program each: `lightReadsOf`). Under load every tier gives way down the one ladder
- * (`cloudDyn.ts`), from its own trace, never its steps or its reaches. Their pictures are his to judge beside High's
- * (`A:\swg3js\port\scratch\step6\`). Written into `CLOUD_TUNE` by `setCloudTier` when the quality tier is applied, so the dials then move
- * from the tier's start.
+ * Those numbers, laid into `CLOUD_TUNE` as a quality is taken but for any set by hand (`QualityStarts`). Below High the clouds take a
+ * smaller trace (fewer rays, on foot and in flight), fewer steps (no fewer than keep a near cloud from pulsing), a shorter reach (the far
+ * fade sooner, storms included) and fewer light reads (the cone's, a program each: `lightReadsOf`; with the light bake, the live steps the
+ * cone's own reads take up to the third's end, `lightPicksOf`); above it, one more light step.
+ * Under load every quality gives way down the one ladder (`cloudDyn.ts`), from its own trace, never its steps or its reaches.
  */
-export const CLOUD_TIER_STEPS: Record<'low' | 'medium' | 'high' | 'ultra', CloudTierRow> = {
-  // (Row 24a's item 4: with the bake, Low takes one live light step and Medium two, the cone's steps each takes today below the third's
-  // end, `lightPicksOf`; their strips beside High's are his to judge on the bake's page.) Each tier's trace is the display's share,
-  // a sixteenth of it marched a frame.
-  low: { lightExtra: 0, trace: 0.72, raisedSteps: 112, raisedStepsHorizon: 128, reach: 30_000, stormReach: 50_000, lightCone: 3, marchBands: 1, liveSteps: 1 },
-  medium: { lightExtra: 0, trace: 0.84, raisedSteps: 160, raisedStepsHorizon: 192, reach: 40_000, stormReach: 64_000, lightCone: 4, marchBands: 1, liveSteps: 2 },
-  high: TIER_HIGH,
-  ultra: { ...TIER_HIGH, lightExtra: 1, marchBands: 4 },
-};
+export const CLOUD_STARTS = new QualityStarts(CLOUD_TUNE, MARCH_ROWS);
 
-/** The tier the steps were last set for (the report's word). */
-export const CLOUD_TIER = { name: 'high' as string };
-
-/** The quality tier's march into the march's dials (`App.applyQualityTier` and the boot): answers the tier taken. */
-export function setCloudTier(name: string): string {
-  const row = (CLOUD_TIER_STEPS as Record<string, CloudTierRow>)[name] ?? CLOUD_TIER_STEPS.high;
-  CLOUD_TIER.name = name in CLOUD_TIER_STEPS ? name : 'high';
-  for (const k of CLOUD_TIER_KEYS) CLOUD_TUNE[k] = row[k];
-  return CLOUD_TIER.name;
-}
+/**
+ * Whether any layer of the sky drawn now ends at the plain `reach`, and any at the storms' (`writeReachInto` says so each frame): on most
+ * worlds every low deck holds heaps or storms and the high ice cloud has no end of its own, so nothing goes by the plain one, and its
+ * slider and its row on the Graphics page say so. Both true until a sky has been drawn, so neither says it does nothing before one has.
+ */
+export const REACH_READ = { plain: true, storm: true };
 
 /**
  * The switch's draw side: whether the clouds are wanted (the console's `on`), whether everything they need has landed
@@ -698,10 +675,17 @@ export function stormFadeOf(overcast: number, dust: number, fog: number, marchin
   return dust > fog ? dust : fog;
 }
 
-/** Set the march's dials from the console (each held to its range): answers what was held or refused, in words. */
+/**
+ * Set the march's dials by hand, from the console, a slider or a pin (each held to its range): answers what was held or refused, in words.
+ * One that starts from the quality then stands whatever the quality or the player's own setting says (`CLOUD_STARTS`).
+ */
 export function tuneMarch(o: Record<string, unknown>): string[] {
   const said: string[] = [];
   for (const [k, v] of Object.entries(o)) {
+    if (Object.hasOwn(MARCH_GONE, k)) {
+      said.push(`${k} is gone, nothing moved: ${MARCH_GONE[k]}`);
+      continue;
+    }
     if (!(k in CLOUD_TUNE)) {
       said.push(`${k} is not a march dial (${Object.keys(CLOUD_TUNE).join(', ')})`);
       continue;
@@ -724,6 +708,7 @@ export function tuneMarch(o: Record<string, unknown>): string[] {
     const c = v < lo ? lo : v > hi ? hi : v;
     if (c !== v) said.push(`${k} held to ${c} (its range ${lo} to ${hi})`);
     (CLOUD_TUNE as Record<string, number>)[k] = c;
+    CLOUD_STARTS.hold(k);
   }
   return said;
 }

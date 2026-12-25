@@ -154,7 +154,8 @@ const EXTRA = `(() => {
     return {
       card: gp.renderMs?.p50 ?? null, cardP95: gp.renderMs?.p95 ?? null, cardFrames: gp.renderMs?.n ?? 0,
       clouds: sum ? sum.p50 : own.length ? own.reduce((a, [, v]) => a + v, 0) : null, cloudsP95: sum?.p95 ?? null,
-      parts: { march: s['chain: clouds.march'] ?? null, resolve: s['chain: clouds.resolve'] ?? null, motion: s['chain: clouds.motion'] ?? null, composite: s['chain: clouds.composite'] ?? null },
+      // (The march by the program drawn: a hero storm's is named its own.)
+      parts: { march: s['chain: clouds.march'] ?? s['chain: clouds.march-hero'] ?? null, resolve: s['chain: clouds.resolve'] ?? null, motion: s['chain: clouds.motion'] ?? null, composite: s['chain: clouds.composite'] ?? null },
       map, bake, sections: s,
       interval: { p50, p95: q(iv, 0.95), n: iv.length }, fps: p50 > 0 ? Math.round(10000 / p50) / 10 : null,
       main: { p50: mt.frame?.p50 ?? null, p95: mt.frame?.p95 ?? null },

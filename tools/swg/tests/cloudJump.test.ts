@@ -35,7 +35,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import * as THREE from 'three';
 import { REPO } from './airTrees.ts';
 import { JUMP_BASE } from './cloudJumpBase.ts';
-import { DEEP_LANES, DROPLET_LANES, FAR_LANES, MOON_LANES, leanStartsHeld } from './leanLanes.ts';
+import { DEEP_LANES, DROPLET_LANES, FAR_LANES, MOON_LANES, glowOfTwo, leanStartsHeld } from './leanLanes.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 let checks = 0;
@@ -839,7 +839,7 @@ function cloudAt(W: World, camY: number, dir: number[], t: number, wq: number[])
   /** The recorded frame, with the map read's warp at its border or past it (its own lanes the warped ones). */
   const theirs = (warped: boolean): [string, number][] => {
     const moved = new Map(warped ? JUMP_BASE.warpedApart : []);
-    return JUMP_BASE.start.map(([k, v]): [string, number] => [k, moved.has(k) ? moved.get(k)! : fromWord(v)]);
+    return glowOfTwo(JUMP_BASE.start.map(([k, v]): [string, number] => [k, moved.has(k) ? moved.get(k)! : fromWord(v)]));
   };
   // (t0.x carries the tile's turn of its start shares, `tileShift`, held below to the dial; the recorded build wrote its steps there,
   // which no program read. t11.z carries the steady samples' reach, `steadyNear` times the scale, held below to it; the recorded build
@@ -850,8 +850,9 @@ function cloudAt(W: World, camY: number, dir: number[], t: number, wq: number[])
   // (`writeDials`), held below to the reach times the scale. And the moon wave's seven records of the night body's lit part (`u.lp`,
   // `leanLanes.ts`' `MOON_LANES`), a writer the recorded build did not have, held by `cloudLitPhase.test.ts`; wave 7's far part's
   // seven lanes (`leanLanes.ts`' `FAR_LANES`, free in the recorded build), and wave 7c's deep light's gain in l13.z (`DEEP_LANES`, free
-  // there too), held by `cloudFar.test.ts`.
-  const live = (a: [string, number][]): [string, number][] => a.filter(([k]) => k !== 'u.t0.x' && k !== 'u.t11.z' && k !== 'u.t14.x' && !DROPLET_LANES.has(k) && !FAR_LANES.has(k) && !DEEP_LANES.has(k) && !MOON_LANES.test(k));
+  // there too), held by `cloudFar.test.ts`. The inner glow's share stood in pl4.w, written by nothing now that the glow is one dial: the
+  // recorded two are read as their product (`glowOfTwo`).
+  const live = (a: [string, number][]): [string, number][] => a.filter(([k]) => k !== 'u.t0.x' && k !== 'u.t11.z' && k !== 'u.t14.x' && k !== 'u.pl4.w' && !DROPLET_LANES.has(k) && !FAR_LANES.has(k) && !DEEP_LANES.has(k) && !MOON_LANES.test(k));
   const numbersOf = (u: Any): [string, number][] => {
     const out: [string, number][] = [];
     for (const k of Object.keys(u).sort()) {
@@ -930,14 +931,14 @@ function cloudAt(W: World, camY: number, dir: number[], t: number, wq: number[])
   ok(/jumpWalkFn!\(t, min\(bandEnd, maxT\)\.sub\(1\), dir, dy\)/.test(block) && /jumpAt!\.assign\(jr\.y\)/.test(block) && !/dens\(|\bsig\b|\bL\.addAssign|\bT\.assign/.test(block), "the jump moves the ray by its dry steps alone (no density read, no light, nothing let through), the walk's limit a metre short of the band's end and the ray's");
   // The program without the jump: nothing of the jump is built where the variant does not ask for it, and its loop reads the loop's own
   // index.
-  ok(/const jump = v\.jump === true;/.test(m) && /const jumpWalkFn = !jump\s*\? null/.test(m) && /const jumpAt = jump \? float\(0\)\.toVar\('swgCloudJumpAt'\) : null;/.test(m) && /const skipped = jump \? int\(0\)\.toVar\('swgCloudSkipped'\) : null;/.test(m) && /const cs = jump \? int\(csL\.add\(skipped\)\)\.toVar\('swgCloudCs'\) : csL;/.test(m), "the program without the jump builds none of its nodes and reads the loop's own index (the PC half's program-text gate holds it to the byte)");
-  const walk = m.slice(m.indexOf('const jumpWalkFn = !jump'), m.indexOf('const out = Fn(() => {'));
+  ok(/const jump = v\.jump === true;/.test(m) && /const jumpWalkOf = !jump\s*\? null/.test(m) && /const jumpWalkFn = jumpWalkOf === null \? null : jumpWalkOf\(\);/.test(m) && /const jumpAt = jump \? float\(0\)\.toVar\('swgCloudJumpAt'\) : null;/.test(m) && /const skipped = jump \? int\(0\)\.toVar\('swgCloudSkipped'\) : null;/.test(m) && /const cs = jump \? int\(csL\.add\(skipped\)\)\.toVar\('swgCloudCs'\) : csL;/.test(m), "the program without the jump builds none of its nodes and reads the loop's own index (the PC half's program-text gate holds it to the byte)");
+  const walk = m.slice(m.indexOf('const jumpWalkOf = !jump'), m.indexOf('const out = Fn(() => {'));
   const order = ['jumpFreeOf(JUMP_NODE', 'jumpZoneOf(JUMP_NODE', 'jumpCellOf(JUMP_NODE', 'jumpLayerOf(JUMP_NODE'].map((s) => walk.indexOf(s));
   ok(order.every((v, i) => v > 0 && (i === 0 || v > order[i - 1])) && /end: int\(JUMP_CELLS_MOST\)/.test(walk) && /end: int\(face\.frame\.x\)/.test(walk) && /e\.assign\(min\(e, tLim\)\)/.test(walk) && /const lk = L9\.x\.mul\(min\(wl\.mul\(0\.1\), 2\)\)/.test(walk), "the march's walk is this test's: each layer free, its zone, its cells and its stretch, cell after cell to the limit, its lean the density's");
   // (The clouds' consolidation, C1.5 with C1.7(a): the skip's bounds named by `WAY_SKIP`, the same 0.5 and 1.5; the rule is the slots
   // and the warp alone, on foot and in flight alike.)
   ok(/u\.l12\.x = JUMP_STATE\.valid && CLOUD_SCALE\[0\] \* CLOUD_LOOK\.warp <= JUMP_WARP_MOST \? 2 : 0\.5;/.test(m) && !('WAY_SKIP' in TU), "the jump's lane is on, on foot and in flight, where the map's slots are valid and the warp within the borders");
-  ok(/const jumping = CLOUD_U\.l12\.x > 1\.5 && this\.marchJump !== null;/.test(m) && /const marchJ = jumping \? \(calm \? \(baking \? this\.bakeCalmJump : this\.calmJump\) : baking \? this\.bakeJump : this\.marchJump\) : null;/.test(m), "the frame draws each program's twin with the jump only while the lane is on");
+  ok(/const jumping = CLOUD_U\.l12\.x > 1\.5 && this\.marchJump !== null;/.test(m) && /const marchJ = !jumping \? null : hero !== null \? \(baking \? hero\.bjon : hero\.jon\) : calm \? \(baking \? this\.bakeCalmJump : this\.calmJump\) : baking \? this\.bakeJump : this\.marchJump;/.test(m), "the frame draws each program's twin with the jump only while the lane is on");
   const g = src('src/sky/clouds/cloudMapGpu.ts');
   // The cross-fade's premise (part 3's last check; `jumpBoundOf`'s note): the march takes the union of the near and far cells' bounds where
   // the face blends the rings' channels, which holds the blend only while both rings are written from one field by one texel function. A
@@ -958,7 +959,7 @@ function cloudAt(W: World, camY: number, dir: number[], t: number, wq: number[])
     const got = rows.map(([f, nx]) => { const s = fnOf(f, nx); return [count(s, /readN\(/g), count(s, /readF\(/g), count(s, /tap1Of\(/g)]; });
     ok(rows.every(([, , n, f, t], i) => got[i][0] === n && got[i][1] === f && got[i][2] === t), `the clouds' consolidation, C2.1: each ring's read written once in the game's face (near, B-spline far, far tap: ${got.map((x, i) => `${rows[i][0]} ${x.join('/')}`).join(', ')})`);
   }
-  ok(/if \(ring === 0\) \[v, , v3\] = texelN\(l, 0, tx, tz\);/.test(g) && /const \[a, , a3\] = texelN\(l, 1, tx\.add\(sd\), tz\.sub\(sd\)\);/.test(g) && (g.match(/texelN\(/g) ?? []).length === 2 && cutP.length > 0 && /m\.assign\(readN\(l, rel\)\);/.test(cutP) && /g\.assign\(readN\(l, rel, near3T\)\);/.test(cutP) && /const fm = vec4\(tap1Of\(l, rel, farT\)\)\.toVar\(\);/.test(cutP) && /const fg = vec4\(tap1Of\(l, rel, far3T\)\)\.toVar\(\);/.test(cutP) && /m\.assign\(mix\(m, fm, k\)\);/.test(cutP) && /g\.assign\(mix\(g, fg, k\)\);/.test(cutP), "both rings are written by the one texel function and the cross-fade blends their channels: the premise the union of the two cells' bounds rests on");
+  ok(/if \(ring === 0\) \[v, , v3\] = texelN\(l, 0, tx, tz\);/.test(g) && /const \[a, , a3\] = texelN\(l, 1, tx\.add\(sd\), tz\.sub\(sd\)\);/.test(g) && (g.match(/texelN\(/g) ?? []).length === 2 && cutP.length > 0 && /m\.assign\(readN\(l, rel, 0\)\);/.test(cutP) && /g\.assign\(readN\(l, rel, 2\)\);/.test(cutP) && /const fm = vec4\(tap1Of\(l, rel, 0\)\)\.toVar\(\);/.test(cutP) && /const fg = vec4\(tap1Of\(l, rel, 2\)\)\.toVar\(\);/.test(cutP) && /m\.assign\(mix\(m, fm, k\)\);/.test(cutP) && /g\.assign\(mix\(g, fg, k\)\);/.test(cutP), "both rings are written by the one texel function and the cross-fade blends their channels: the premise the union of the two cells' bounds rests on");
   ok(/lo\.assign\(min\(lo, b\.x\)\);/.test(m) && /hi\.assign\(max\(hi, b\.y\)\);/.test(m), "the march takes the union of the cells' bounds where both rings are read (this test's walk, part 3)");
   // (The texel gathered as the cut reads it, its third slice's cover and towers' spot.)
   ok(/const jt = jumpTexelOf\(JUMP_MAP, v\.y, v\.z, v3\.x, v3\.w/.test(g) && /gather\(l, ring, i, j, \[jt\.cover, jt\.mixLo, jt\.mixHi, jt\.baseLo, jt\.baseHi, jt\.top, null, null\]\)/.test(g), "the rings' computes gather each texel they write by this test's rule");
@@ -969,7 +970,7 @@ function cloudAt(W: World, camY: number, dir: number[], t: number, wq: number[])
   const stormSrc = code(g.slice(g.indexOf('const stormNodeOf = (parts: number): Any =>'), g.indexOf("// ------------------------------------------------------------------ the empty-air jump: the slots' reset and the bound")));
   const stores = (s: string): string => JSON.stringify(s.match(/storageTexture\([^;]*;/g) ?? []);
   const words = (s: string): number => (s.match(/\bjump\b/g) ?? []).length;
-  ok(ringSrc.length > 0 && stores(ringSrc) === JSON.stringify(['storageTexture(target, ivec2(i, j), v).depth(l);', 'storageTexture(target3, ivec2(i, j), v3).depth(l);']) && ringSrc.indexOf('gather(l, ring, i, j,') > ringSrc.indexOf('st3.toStack();') && words(ringSrc) === 0, `the rings' computes store the texel function's own two answers, gathering after both stores, no switch of the jump in the graph (stores ${stores(ringSrc)}, the jump named ${words(ringSrc)} times)`);
+  ok(ringSrc.length > 0 && stores(ringSrc) === JSON.stringify(['storageTexture(target, ivec2(i, j), v).depth(l);', 'storageTexture(target, ivec2(i, j), v3).depth(l.add(CUT_PAGE0));']) && ringSrc.indexOf('gather(l, ring, i, j,') > ringSrc.indexOf('st3.toStack();') && words(ringSrc) === 0, `the rings' computes store the texel function's own two answers, gathering after both stores, no switch of the jump in the graph (stores ${stores(ringSrc)}, the jump named ${words(ringSrc)} times)`);
   ok(stormSrc.length > 0 && stores(stormSrc) === JSON.stringify(['storageTexture(stormT, ivec2(i, j), out).depth(sl.mul(2));', 'storageTexture(stormT, ivec2(i, j), two).depth(sl.mul(2).add(1));', 'storageTexture(stormT, ivec2(i, j), life).depth(sl.add(STORM_LIFE_PAGE0));']) && stormSrc.indexOf('gather(sl, 1, i, j,') > stormSrc.indexOf('sl2.toStack();') && words(stormSrc) === 0, `the storm slice's compute stores its three pages, gathering after the stores (stores ${stores(stormSrc)}, the jump named ${words(stormSrc)} times)`);
   // (Step 3's part 5 and his notes of 4 December: the broad base by its own pair as a core's, and an anvil's egg as cover with the whole
   // storm top; the ring's towers are in the cut cover the rings' own texels gather, the life page's allowance.)

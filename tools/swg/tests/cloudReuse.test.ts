@@ -12,7 +12,8 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as THREE from 'three';
 import { CLOUD_LAYER_MAX, CLOUD_STACK_FLOATS, CLOUD_LAYER_VEC4, newCloudLayer, newStackFrame, packStack } from '../../../src/sky/clouds/cloudLayers.ts';
-import { BAYER_ORDER, CLOUD_FEED, CLOUD_TIER, CLOUD_TUNE, CLOUD_TUNE_RANGE, setCloudTier, setCloudsOn, traceSizeOf, tuneMarch } from '../../../src/sky/clouds/cloudTune.ts';
+import { BAYER_ORDER, CLOUD_FEED, CLOUD_TUNE, CLOUD_TUNE_RANGE, setCloudsOn, traceSizeOf, tuneMarch } from '../../../src/sky/clouds/cloudTune.ts';
+import { QUALITY_NOW, standAtQuality } from '../../../src/ui/qualityStarts.ts';
 import { CLOUD_REUSE_STATS, CLOUD_RU, DIST_UNIT, RIDING_SLAB_K, followsSurfaceOf, historyPlaceOf, historyUvInto, nearFogMarkOf, nearFogShareOf, newReuseUniforms, resolveGraph, turnTermOf, writeReuseDials } from '../../../src/sky/clouds/cloudResolve.ts';
 import { JUMP_NUM } from '../../../src/sky/clouds/cloudJump.ts';
 import { CLOUD_FACE, CLOUD_U, GpuCloudPass, JUMP_NODE, STORM_TYPES, writeReach } from '../../../src/sky/clouds/cloudMarch.ts';
@@ -235,13 +236,13 @@ const tanOf = (c: THREE.PerspectiveCamera): number[] => {
 // ------------------------------------------------------------------------------------------------ the tiers and the storm reach
 
 {
-  setCloudTier('ultra');
-  ok(CLOUD_TUNE.raisedSteps === 256 && CLOUD_TUNE.lightExtra === 1 && CLOUD_TIER.name === 'ultra', 'Ultra: the most steps and eight light steps (the design\'s 2.6)');
-  setCloudTier('medium');
+  standAtQuality('ultra');
+  ok(CLOUD_TUNE.raisedSteps === 256 && CLOUD_TUNE.lightExtra === 1 && QUALITY_NOW.name === 'ultra', 'Ultra: the most steps and eight light steps (the design\'s 2.6)');
+  standAtQuality('medium');
   // Step 6 (the clouds cost less): Medium and Low take their own numbers (`cloudStep6.test.ts` holds every row).
   ok(CLOUD_TUNE.raisedSteps < 256 && CLOUD_TUNE.raisedStepsHorizon < 256 && CLOUD_TUNE.lightExtra === 0, 'Medium marches fewer steps than High (step 6: its own numbers)');
-  setCloudTier('nonsense');
-  ok(CLOUD_TIER.name === 'high' && CLOUD_TUNE.raisedSteps === 256, 'an unknown tier takes High');
+  standAtQuality('nonsense');
+  ok(QUALITY_NOW.name === 'high' && CLOUD_TUNE.raisedSteps === 256, 'an unknown tier takes High');
   const layers = [newCloudLayer('cumulus'), newCloudLayer('cumulonimbus'), newCloudLayer('cirrus')];
   layers[0].types = ['cumulus', 'cumulonimbus'];
   layers[0].shares = [1, 0];
@@ -285,10 +286,11 @@ const tanOf = (c: THREE.PerspectiveCamera): number[] => {
   writeReach(CLOUD_U, stack, n);
   ok(CLOUD_U.rch[0].x === CLOUD_TUNE.stormReach && STORM_TYPES.length === 2, 'a deck whose storm towers have a share now reaches the storm reach');
   const march = src('sky/clouds/cloudMarch.ts');
-  // (The one model: the layer's band is one condition, the cut taking every layer, each fading by it.)
-  ok(march.includes('const inBand = s1.w.greaterThan(0.5).and(y.greaterThan(s0.x.sub(R.t11.x))).and(y.lessThan(s0.y)).and(far.lessThan(rc.x));') && march.includes('If(inBand, () => {') && !march.includes('hiL.greaterThan(0.5)') && march.includes('const fadeK = float(1).sub(smoothstep(rc.y, rc.x, far)).toVar(`swgCloud${t}FadeK`);'), 'the density reads a layer only within its reach and fades it out over the last of it (the cut, every layer)');
+  // (The one model: the layer's band is one condition, the cut taking every layer, each fading by it. Its heights are the layer's own, opened to a hero storm's in
+  // the hero's own layer and program alone.)
+  ok(march.includes('const inBand = s1.w.greaterThan(0.5).and(y.greaterThan(span.lo)).and(y.lessThan(span.top)).and(far.lessThan(rc.x));') && march.includes('const span = layerSpanOf(Q, heroIn(R, Q, hiL, li), s0, R.t11.x);') && march.includes('const lo = s0.x.sub(under);\n  if (on === null) return { lo, top: s0.y };') &&march.includes('If(inBand, () => {') && !march.includes('hiL.greaterThan(0.5)') && march.includes('const fadeK = float(1).sub(smoothstep(rc.y, rc.x, far)).toVar(`swgCloud${t}FadeK`);'), 'the density reads a layer only within its reach and fades it out over the last of it (the cut, every layer)');
   ok(march.includes('const a1 = min(max(ta, tb), rb);') && march.includes('const steps = int(mix(ST.y, ST.x, clamp(abs(dir.y).mul(2), 0, 1)));'), "a band reaches only as far as its farthest layer, and a ray's steps go from the horizon's to the overhead's as it looks up");
-  setCloudTier('high');
+  standAtQuality('high');
 }
 
 // ------------------------------------------------------------------------------------------------ the pass over a stand-in renderer
@@ -365,11 +367,11 @@ const tanOf = (c: THREE.PerspectiveCamera): number[] => {
     ok(rg.textures === 6 && rg.parts.textures.motion.value === target.textures[1] && bare.textures === 5 && !('motion' in bare.parts.textures), "the resolve reads the scene's motion where the scene carries it (six pictures), and five with no motion buffer");
   }
   const items = pass.materials();
-  // The shape rebuild's step 2: one march (the profile on Guerrilla's body), against both targets; the second program went.
-  // (The empty-air jump, 3 December: the march built twice, with the jump written in and without it, each against both targets.)
+  // The shape rebuild's step 2: one march (the profile on Guerrilla's body); the second program went.
+  // (The empty-air jump, 3 December: the march built twice, with the jump written in and without it.)
 // (Row 24a's item 7: and each with its calm twin, the program without the storm anvil's code drawn while no storm layer stands.)
 // (And the motion's and the composite's twins for a sky with the high clouds' sheet, built with the rest and drawn only while one stands.)
-ok(items.length === 13 && ['fx.gpu.clouds.motionSheet', 'fx.gpu.clouds.compositeSheet'].every((name) => items.filter((x) => x.material.name === name && x.where === 'target').length === 1) && items.filter((x) => x.material.name === 'fx.gpu.clouds.march').length === 8 && new Set(items.filter((x) => x.material.name === 'fx.gpu.clouds.march').map((x) => x.material)).size === 4 && items.some((x) => x.material.name === 'fx.gpu.clouds.resolve' && x.into) && items.some((x) => x.material.name === 'fx.gpu.clouds.motion'), "the warm-up is handed the march (with the empty-air jump and without, each with its calm twin) against both its targets, the resolve against a history and the motion and composite, each with its twin for the high clouds' sheet, against a chain buffer");
+ok(items.length === 9 && ['fx.gpu.clouds.motionSheet', 'fx.gpu.clouds.compositeSheet'].every((name) => items.filter((x) => x.material.name === name && x.where === 'target').length === 1) && items.filter((x) => x.material.name === 'fx.gpu.clouds.march' && x.into?.textures.length === 2).length === 4 && new Set(items.filter((x) => x.material.name === 'fx.gpu.clouds.march').map((x) => x.material)).size === 4 && items.some((x) => x.material.name === 'fx.gpu.clouds.resolve' && x.into?.textures.length === 2) && items.some((x) => x.material.name === 'fx.gpu.clouds.motion'), "the warm-up is handed the march (with the empty-air jump and without, each with its calm twin) and the resolve against the kind of the pictures they are drawn into, and the motion and composite, each with its twin for the high clouds' sheet, against a chain buffer");
   log.length = 0;
   frame();
   ok(log[0] === 'fx.gpu.clouds.march into fx.gpu.clouds.quarter.0' && /^fx\.gpu\.clouds\.resolve into fx\.gpu\.clouds\.history[01]\.0$/.test(log[1]) && log[2] === 'fx.gpu.clouds.composite into out', `under the fill-in a quarter is marched, resolved into a history, then laid on the picture (${log.join('; ')})`);
@@ -483,7 +485,34 @@ ok(items.length === 13 && ['fx.gpu.clouds.motionSheet', 'fx.gpu.clouds.composite
   frame();
   ok(CLOUD_RU.ru.x === 1 && CLOUD_RU.ru.z === 1, 'turned back on, the fill-in starts again from nothing');
   ok(TAA_MOTION_IN.frame !== ctx.frame, 'with no edge smoothing drawing, the clouds lay no motion for it');
-  setCloudsOn(false);
+  // The pass of a new chain (Effects on again), the noises whole since the first: its warm-up's list is short of what it compiles, and it says
+  // itself when it can draw.
+  {
+    const held: { mesh: Any; done: () => void }[] = [];
+    const atOnce = r.compileAsync;
+    r.compileAsync = (mesh: Any) => new Promise<void>((done) => held.push({ mesh, done }));
+    const next = new GpuCloudPass(r, target);
+    const listed = new Set(next.materials().map((x) => x.object));
+    let ready = false;
+    const wait = next.readyToDraw().then(() => (ready = true));
+    const turn = (): Promise<unknown> => new Promise((res) => setTimeout(res, 5));
+    await turn();
+    const rest = held.filter((h) => !listed.has(h.mesh));
+    for (const h of held) if (listed.has(h.mesh)) h.done();
+    await turn();
+    ok(listed.size === 5 && rest.length >= 4 && !ready && !next.enabled(ctx), `with all its warm-up lists landed a new pass can not draw yet, and says so (${rest.length} compiles of it more, the calm twins' among them)`);
+    for (const h of rest) h.done();
+    await wait;
+    ctx.frame++;
+    ok(next.enabled(ctx), 'and once it says it is ready, it draws in the very next frame');
+    r.compileAsync = atOnce;
+    next.dispose();
+    setCloudsOn(false);
+    const off = new GpuCloudPass(r, target);
+    await off.readyToDraw();
+    ok(!off.built, 'with the clouds off nothing is made and nothing waited for');
+    off.dispose();
+  }
   pass.dispose();
   AIR.tables = keepTables;
   CLOUD_FEED.stack = null;

@@ -23,7 +23,7 @@ import { presetLook } from '../sky/look/generate.js';
 import { withGlow } from '../sky/exposure/eyeBuffer.ts';
 import { markMotion } from '../core/gpu/motion.ts';
 import { turnSkyBody } from '../world/skyBodies.ts';
-import { VOLUME_FIXED, nebulaFormOf, stageDistance, volumeHang, volumePlacesOf, type NebulaForm, type VolumePlace, type ZonePlanet } from './nebulaForm.ts';
+import { VOLUME_FIXED, nebulaFormOf, stageDistance, volumeHang, volumePlacesOf, volumeTierOf, type NebulaForm, type VolumePlace, type ZonePlanet } from './nebulaForm.ts';
 import { skyDirection } from './loreStarts.js';
 import { SKY_BODIES } from '../sky/look/bodiesFile.ts';
 import { tierIndexOf } from '../sky/night/nightTier.ts';
@@ -215,7 +215,7 @@ export class SpaceVolumes {
   frame(camPos: THREE.Vector3, tierIndex: number): void {
     if (!this.hung.length) return;
     this.group.position.copy(camPos);
-    const want = tierIndex === 0 || tierIndex === 1 ? 'low' : 'medium';
+    const want = volumeTierOf(tierIndex);
     if (want !== this.tier) {
       this.tier = want;
       setVolumeQuality(want);

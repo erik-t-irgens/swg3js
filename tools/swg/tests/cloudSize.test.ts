@@ -11,14 +11,17 @@
 //   6. the controller itself walked down and up: no reset, no target made, no size a frame late; a window made another size: begun again
 //      on that very frame;
 //   7. every pixel of a part has its own ray once in sixteen frames, whatever its size over four;
-//   8. a draw that throws, the march in bands, the fill-in off, and the readers after the resolve, on every rung.
+//   8. a draw that throws, the march in bands, the fill-in off, and the readers after the resolve, on every rung;
+//   9. the pictures made another size while programs are being made for them (two quick moves of Quality): none is made for a picture gone.
 // Each way it could fail is planted, and the same check shown failing.
 //
 // Run: node tools/swg/tests/cloudSize.test.ts [the parts' numbers, all of them without: 37 runs the third and the seventh]
 import assert from 'node:assert/strict';
-import { CLOUD_TUNE, quarterOf, setCloudTier, traceSizeAt, traceSizeOf, tuneMarch } from '../../../src/sky/clouds/cloudTune.ts';
+import * as THREE from 'three';
+import { CLOUD_STARTS, CLOUD_TUNE, quarterOf, traceSizeAt, traceSizeOf, tuneMarch } from '../../../src/sky/clouds/cloudTune.ts';
+import { standAtQuality } from '../../../src/ui/qualityStarts.ts';
 import { CLOUD_REUSE_STATS, CLOUD_RU } from '../../../src/sky/clouds/cloudResolve.ts';
-import { DYN_CLOCK, DYN_END, DYN_IN, DYN_STATE, DYN_TUNE, dynReset } from '../../../src/sky/clouds/cloudDyn.ts';
+import { DYN_CLOCK, DYN_END, DYN_IN, DYN_STATE, DYN_TUNE, dynReset, tuneDyn } from '../../../src/sky/clouds/cloudDyn.ts';
 import * as MARCH from '../../../src/sky/clouds/cloudMarch.ts';
 import { atBase, stoodAt, withFault } from './atBase.ts';
 import { Rig } from './cloudSizeRig.ts';
@@ -37,8 +40,15 @@ const MARCH_FILE = 'src/sky/clouds/cloudMarch.ts';
 const TIERS = ['high', 'medium', 'low'] as const;
 /** The build before the ladder drew sizes. */
 const BASE = '0bde8a8';
+/**
+ * What that march asks of today's files and today's no longer have: the most of a period one frame's real interval counted, and the
+ * quality's name for its report.
+ */
+const BASE_GONE = { BAKE_REAL_CAP: 1 / 8, CLOUD_TIER: 0 };
 /** The ladder's rungs, each drawing a size of its own. */
 const SIZES = Array.from({ length: DYN_END + 1 }, (_, l) => l);
+/** (The loads below are written against an aim of 60 frames a second, set as a slider sets it.) */
+tuneDyn({ fps: 60 });
 const START = { ...DYN_TUNE };
 const TUNE0 = { ...CLOUD_TUNE };
 /** The resolve's text with one fault planted in it. */
@@ -141,7 +151,7 @@ if (part(1)) {
     let rungs = 0;
     const seen = new Set<string>();
     for (const tier of TIERS) {
-      setCloudTier(tier);
+      standAtQuality(tier);
       for (const [w, h] of shows) {
         rig.resize(w, h);
         rig.rung(0);
@@ -175,7 +185,7 @@ if (part(1)) {
         }
       }
     }
-    setCloudTier('high');
+    standAtQuality('high');
     rig.dispose();
     return { bad, made, rungs, seen };
   };
@@ -188,7 +198,7 @@ if (part(1)) {
 
 // ------------------------------------------------------------------------------------------------ 2. the ladder's top
 if (part(2)) {
-  const base = await atBase<Any>(MARCH_FILE, BASE, ['src/sky/clouds/cloudDyn.ts']);
+  const base = await atBase<Any>(MARCH_FILE, BASE, ['src/sky/clouds/cloudDyn.ts'], BASE_GONE);
   const baseResolve = stoodAt('src/sky/clouds/cloudResolve.ts', BASE);
   if (base && baseResolve) {
     /** Twelve frames, a turn and a move in each, a cut in the eighth: what was drawn, what was handed over, and the pictures. */
@@ -243,7 +253,7 @@ if (part(3)) {
   let made = 0;
   const sizes: string[] = [];
   for (const tier of TIERS) {
-    setCloudTier(tier);
+    standAtQuality(tier);
     leanOff();
     for (const a of SIZES)
       for (const b of SIZES) {
@@ -258,7 +268,7 @@ if (part(3)) {
         if (a === 0) sizes.push(rig.size.join(' by '));
       }
   }
-  setCloudTier('high');
+  standAtQuality('high');
   leanOff();
   ok(n === 36 && worst.shift < 0.02, `a still picture carried once through each of ${n} changes of size (each way among a tier's four: its own and ${sizes.join(', ')}) shifts by ${worst.shift.toFixed(4)} of a texel at the most (${at})`);
   // (Round the post: a cockpit's frame, whose light is nought with the whole sky behind it: a cloud laid on it, or its emptiness left in the
@@ -429,7 +439,7 @@ if (part(6)) {
     const marks: number[] = [];
     const after: number[] = [];
     let post = 0;
-    const moves: (() => void)[] = [() => rig.resize(53, 31), () => setCloudTier('medium'), () => tuneMarch({ trace: 0.6 }), () => setCloudTier('high')];
+    const moves: (() => void)[] = [() => rig.resize(53, 31), () => standAtQuality('medium'), () => tuneMarch({ trace: 0.6 }), () => (CLOUD_STARTS.free('trace'), standAtQuality('high'))];
     for (const move of moves) {
       rig.stand(0);
       move();
@@ -450,7 +460,7 @@ if (part(6)) {
   const late = await remade(await withFault<Any>(MARCH_FILE, 'R.ru.z = 1;\n        this.fresh = true;', 'this.fresh = true;'));
   ok(mine.marks.join() === '1,1,1,1' && mine.after.join() === '0,0,0,0' && mine.post < 0.3, `a window made another size, a tier, the dial and a tier back: the history is begun again on the very frame its targets are made, and only then (a post 1.5 m away off by ${f3(mine.post)} at the most, the new rays' own)`);
   ok(late.marks.join() === '0,0,0,0' && late.post > 0.9, `(planted: the mark left to the next frame's asking, which never comes, this frame's resolve having taken it for done: the emptied history is taken by that post, off by ${f3(late.post)}, black where it lets all through)`);
-  const base = await atBase<Any>(MARCH_FILE, BASE, ['src/sky/clouds/cloudDyn.ts']);
+  const base = await atBase<Any>(MARCH_FILE, BASE, ['src/sky/clouds/cloudDyn.ts'], BASE_GONE);
   const baseResolve = stoodAt('src/sky/clouds/cloudResolve.ts', BASE);
   if (base && baseResolve) {
     const his = await remade(base, baseResolve);
@@ -465,7 +475,7 @@ if (part(7)) {
     let bad = '';
     const sizes: string[] = [];
     for (const tier of tiers) {
-      setCloudTier(tier);
+      standAtQuality(tier);
       for (const l of [1, 2, 3]) {
         rig.stand(l);
         rig.marched.length = 0;
@@ -478,7 +488,7 @@ if (part(7)) {
         sizes.push(`${w} by ${h}`);
       }
     }
-    setCloudTier('high');
+    standAtQuality('high');
     rig.dispose();
     return { bad, sizes };
   };
@@ -606,6 +616,48 @@ if (part(8)) {
   for (const [u, v] of places) if (!nearPost(u, v)) wrong = Math.max(wrong, Math.abs(flareAt(line[1].replace('.mul(part.xy)', ''), u, v) - rig.truth(...inside(u, v))[3]));
   ok(wrong > 0.2, `(planted: the flare's place not brought into the part: off by ${f3(wrong)})`);
   rig.dispose();
+}
+// ------------------------------------------------------------------------------------------------ 9. two quick moves of Quality
+if (part(9)) {
+  /**
+   * The march's programs asked for again (another count of light reads), and the pictures made another size before three has come to making them. three reads the
+   * format from the target it was asked against as it makes a program, and a target made another size has none until it is drawn into again
+   * (`WebGPUPipelineUtils.createRenderPipeline`, `Textures`' own dispose): what was asked, against what kind, and how many found their picture gone.
+   */
+  const moves = async (M: Any): Promise<{ asked: number; gone: number; kinds: string }> => {
+    const rig = await new Rig(M, 130, 71).ready();
+    const kindOf = (t: THREE.RenderTarget): string => `${t.textures.length} of ${t.texture.format}, ${t.texture.type}, depth ${t.depthBuffer}, stencil ${t.stencilBuffer}, samples ${t.samples}`;
+    const asked: { into: THREE.RenderTarget; gone: boolean }[] = [];
+    let make = (): void => {};
+    const turn = new Promise<void>((done) => (make = done));
+    rig.r.compileAsync = (): Promise<void> => {
+      const a = { into: rig.r.getRenderTarget() as THREE.RenderTarget, gone: false };
+      a.into.addEventListener('dispose', () => (a.gone = true));
+      asked.push(a);
+      return turn;
+    };
+    tuneMarch({ lightCone: 4 });
+    rig.frame();
+    await new Promise((res) => setTimeout(res, 5));
+    tuneMarch({ trace: TUNE0.trace * 0.5 });
+    const made = rig.made;
+    rig.frame();
+    assert.ok(rig.made > made, 'the pictures were made another size meanwhile');
+    make();
+    await new Promise((res) => setTimeout(res, 5));
+    // (And what the warm-up is handed, by the same rule: nothing a frame makes another size.)
+    const own = [rig.pass.quarter, rig.pass.whole, ...rig.pass.hist] as THREE.RenderTarget[];
+    const warm = (rig.pass.materials() as { into?: THREE.RenderTarget }[]).filter((i) => i.into !== undefined && own.includes(i.into)).length;
+    const wants = new Set(own.map(kindOf));
+    const out = { asked: asked.length, gone: asked.filter((a) => a.gone).length + warm, kinds: [...new Set(asked.map((a) => kindOf(a.into)))].filter((k) => !wants.has(k)).join('; ') };
+    tuneMarch({ lightCone: TUNE0.lightCone, trace: TUNE0.trace });
+    rig.dispose();
+    return out;
+  };
+  const now = await moves(MARCH);
+  ok(now.asked >= 4 && now.gone === 0 && now.kinds === '', `the pictures made another size while ${now.asked} programs are being made for them: each is made against a picture that stands, of the very kind it is drawn into${now.kinds === '' ? '' : ` (not ${now.kinds})`}`);
+  const trace = await moves(await withFault<Any>(MARCH_FILE, 'const prev = r.getRenderTarget();\n    r.setRenderTarget(into);', 'const prev = r.getRenderTarget();\n    r.setRenderTarget(into === WARM_TRACE ? this.whole : into);'));
+  ok(trace.gone >= 4, `(planted: compiled against the trace itself, as it was: ${trace.gone} of ${trace.asked} made for a picture that is gone, which the card refuses)`);
 }
 Object.assign(DYN_TUNE, START);
 console.log(`\ncloudSize: ${checks} checks passed`);

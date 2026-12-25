@@ -17,20 +17,95 @@ function builderHost(): Any {
   renderer._bindings = { getSharedBindGroup: (g: Any) => g };
   renderer.backend.renderer = renderer;
   renderer.backend.hasFeature = renderer.backend.hasCompatibility = () => true;
+  renderer.backend.device = { limits: { maxUniformBufferBindingSize: 65536, maxStorageBufferBindingSize: 1 << 30 }, features: new Set() };
   return renderer;
 }
 
-/** The fragment stage of the program built over `mesh` (a chain graph's: no lights, no fog) as its slots stand now. */
-export function fragmentOf(mesh: THREE.Mesh): string {
+/** The renderer the text is built by, for what is made with it or put on it (the game's sun, its looks on three's node copies). */
+export const textRenderer = builderHost;
+
+/** What a mesh is drawn under: its scene, its camera, three's node of the lights that reach it, the node material its own classic one is built as (three's node copy of it, or the game's stand-in), and what it is drawn into. */
+export interface DrawnUnder {
+  scene?: THREE.Scene;
+  camera?: THREE.Camera;
+  lights?: Any;
+  material?: Any;
+  into?: THREE.RenderTarget | null;
+}
+
+/**
+ * The fragment stage of the program built over `mesh` (with nothing said, a chain graph's: no lights, no fog) as its slots stand now.
+ * As in the game, the builder names the mesh's own material whatever node material it is built as: a graph that asks the builder for
+ * something of its node material finds nothing here either.
+ */
+export function fragmentOf(mesh: THREE.Mesh, under: DrawnUnder = {}): string {
   const r = builderHost();
-  const material = mesh.material as Any;
+  r.setRenderTarget(under.into ?? null);
   const b = r.backend.createNodeBuilder(mesh, r);
-  b.scene = new THREE.Scene();
-  b.camera = new THREE.PerspectiveCamera();
-  b.material = b.context.material = material;
+  b.scene = under.scene ?? new THREE.Scene();
+  b.camera = under.camera ?? new THREE.PerspectiveCamera();
+  b.material = b.context.material = mesh.material;
   b.geometry = mesh.geometry;
-  b.build();
+  if (under.lights) b.lightsNode = under.lights;
+  const lib = r.library;
+  const own = Object.getOwnPropertyDescriptor(lib, 'fromMaterial');
+  if (under.material) lib.fromMaterial = () => under.material;
+  try {
+    b.build();
+  } finally {
+    if (own) Object.defineProperty(lib, 'fromMaterial', own);
+    else if (under.material) delete lib.fromMaterial;
+  }
   return b.fragmentShader as string;
+}
+
+/** The text of a compute. */
+export function computeOf(node: Any): string {
+  const r = builderHost();
+  const b = r.backend.createNodeBuilder(null, r);
+  b.compute = node;
+  b.build();
+  return b.computeShader as string;
+}
+
+/**
+ * Where a program's entry function asks for `what`: how often it stands in the text, how often on the road through the branches that
+ * meets it most (an `if` and its `else` never both run), and for each the heads of the blocks it stands in, the outermost first.
+ */
+export function roadsOf(wgsl: string, what: RegExp): { all: number; most: number; under: string[][] } {
+  const text = wgsl.slice(wgsl.search(/@(?:fragment|compute)\b/));
+  const re = new RegExp(what.source, 'g');
+  const under: string[][] = [];
+  let i = text.indexOf('{') + 1;
+  const block = (heads: string[]): number => {
+    let most = 0;
+    let said = '';
+    // The most of the `if` this block's last `else` belongs to: a chain counts once, by its longest arm.
+    let arm = 0;
+    const count = (): void => {
+      for (let n = [...said.matchAll(re)].length; n > 0; n--, most++) under.push(heads);
+      said = '';
+    };
+    for (; i < text.length; i++) {
+      const c = text[i];
+      if (c === '}') break;
+      if (c !== '{') {
+        said += c;
+        continue;
+      }
+      const head = said.slice(Math.max(said.lastIndexOf(';'), said.lastIndexOf('}')) + 1).replace(/\s+/g, ' ').trim();
+      count();
+      i++;
+      const n = block([...heads, head]);
+      const before = head.startsWith('else') ? arm : 0;
+      most += Math.max(0, n - before);
+      arm = Math.max(before, n);
+    }
+    count();
+    return most;
+  };
+  const most = block([]);
+  return { all: under.length, most, under };
 }
 
 /** One picture a program binds: its name in the text, its type, whether it has a sampler, and how often it is fetched and sampled. */

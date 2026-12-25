@@ -197,7 +197,8 @@ const freshFit = (): DropletFit => ({ spikeG: 0.5, draineG: 0.5, draineAlpha: 0.
   const main = src('main.ts');
   ok(main.includes('if (GPU.webgpu) GPU.rt!.clouds.run.setOn(S.skyClouds && SKY_AT_LOAD.ours, false);'), 'the game sets the switch from it at the start, under our sky alone, building nothing (the first arrival warms the clouds behind its screen)');
   ok(main.includes('if (GPU.webgpu) GPU.rt!.clouds.run.setOn(S.skyClouds && SKY_AT_LOAD.ours, this.inWorld);'), 'a move of the row sets the switch, building in play off the frame as the console does');
-  ok(main.includes("if (key === 'skyClouds') return !GPU.webgpu ? { hide: true } : SKY_AT_LOAD.ours ? null :"), "the row is left off the page on WebGL and greyed under SWG's sky");
+  const { CLOUD_ROWS } = await import('../../../src/ui/ownRows.ts');
+  ok(CLOUD_ROWS.has('skyClouds') && main.includes('if (CLOUD_ROWS.has(key)) return !GPU.webgpu ? { hide: true } : SKY_AT_LOAD.ours ? null :'), "the row, and the players' four with it, is left off the page on WebGL and greyed under SWG's sky");
   const run = src('sky/clouds/cloudRun.ts');
   ok(/setOn\(on: boolean, build: boolean\): boolean \{\n\s*setCloudsOn\(on\);\n\s*if \(on && build\) this\.ensureMap\(\);/.test(run), "the run's setOn is the console's switch, the map built only when asked");
   // The September clouds never draw beside them on WebGPU: the volumetrics' master, which carries them, is held off there.
@@ -414,7 +415,7 @@ AIR.tables = keepTables;
   // (Now none: the density's body walks the layers and hands each to the cut, whose reads, the map read's warp among them, stand after
   // it and are held by the widened scan below and by `cloudRecipe.test.ts`.)
   ok(body.length > 0 && reads === samples.length && samples.length === 0 && body.includes('cutLayerOf(R, Q, tag,'), `every picture the density reads inside the march's loops is read at a named level (${samples.length} of ${reads}, the map's face apart: the density reads none itself, the cut's reads below)`);
-  ok(src('sky/clouds/cloudMapGpu.ts').includes('.depth(l).level(0)'), "and so is the map's face, which it calls there (the map's maker's)");
+  ok(src('sky/clouds/cloudMapGpu.ts').includes('.depth(pageOf(l, slice)).level(0)'), "and so is the map's face, which it calls there (the map's maker's)");
   // C1.7(d): the scan widened to everything the march's programs and the resolve call inside their loops and branches: the cut, the
   // bake's reads, its density and its computes, the light steps and the cut's light, the sun's check, the march graph's own walk (the
   // jump's walk among it, through the map's face), the map's face itself and the resolve. Every `.sample(` names its level; a picture is
@@ -436,7 +437,7 @@ AIR.tables = keepTables;
   // ones.)
   ok(march.includes('Loop({ start: int(0), end: int(CLOUD_STEPS_MOST + FAR_STEPS_MOST)') && march.includes('If(cs.greaterThanEqual(steps.add(farN)).or(T.lessThan(T1.w)), () => {'), "the march's loop is built to its most and walks the dial's steps and the far ones (a change of steps builds nothing; no walk adds to them)");
   // (The density is the cut's, `cutLayerOf`, for every layer.)
-  ok(march.includes('cutLayerOf(R, Q, tag, { li, p, y, far, s0, s1, rc, hi: hiL }, { sigma, hw, upTau, most, mostL, dimW });') && !/profileAt\(/.test(march.replace(/\/\/[^\n]*/g, '')) && !march.includes('shapeOf('), "the march's density is the cut's for every layer (ours' `profileAt` out)");
+  ok(march.includes('cutLayerOf(R, Q, tag, { li, p, y, far, s0, s1, rc, hi: hiL, stepH }, { sigma, hw, upTau, most, mostL, dimW });') && !/profileAt\(/.test(march.replace(/\/\/[^\n]*/g, '')) && !march.includes('shapeOf('), "the march's density is the cut's for every layer (ours' `profileAt` out)");
 }
 
 // ------------------------------------------------------------------------------------------------ the clouds' consolidation, C2.3
@@ -535,7 +536,9 @@ AIR.tables = keepTables;
   // (The wave's check: its compile's failure is swallowed as every compile of the build's is, so a refused compute still lets the march
   // land and the census then stands the clouds down with C1.1's one line, never a landing that fails with nothing to catch it.)
   const pushed = build.split('\n').filter((l) => /jobs\.push\(Promise\.resolve\(/.test(l));
-  ok(pushed.length >= 2 && pushed.every((l) => /\.catch\(\(\) => \{\}\)\);\s*$/.test(l)), `every compile the build adds to the landing swallows its failure (${pushed.length} lines)`);
+  // (The programs' own by the one way they are all asked for, `compiled`.)
+  const asked = march.slice(march.indexOf('  private compiled('), march.indexOf('\n  }\n', march.indexOf('  private compiled(')));
+  ok(pushed.length >= 1 && pushed.every((l) => /\.catch\(\(\) => \{\}\)\);\s*$/.test(l)) && /return Promise\.resolve\(withTargetDepth\(r, \(\) => r\.compileAsync\(g\.mesh, FX_CAMERA\)\)\)\.catch\(\(\) => \{\}\);/.test(asked) && (march.match(/compileAsync\(/g) ?? []).length === 1, 'every compile the build adds to the landing swallows its failure, and every program of the clouds is asked for in one place');
   const frame = march.indexOf('if (this.lightC !== null) r.compute(this.lightC, LIGHT_DISPATCH);');
   const sun = march.indexOf('    this.sunStep(ctx);\n');
   const firstDraw = march.indexOf('let readL: THREE.Texture;');
