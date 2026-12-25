@@ -2596,6 +2596,13 @@ export class CloudDrift {
     this.pk = Number.NaN;
   }
 
+  /** Begins where another drift of the same world stands in its sum (`setWorld` first, with the other's own numbers), so a second one of a world sums nothing over again. */
+  standAs(o: CloudDrift): void {
+    this.k = o.k;
+    this.kx = o.kx;
+    this.kz = o.kz;
+  }
+
   /** The wind at `t` (the step `pk`'s levels and the knot's values in force), into `wx`, `wz`. */
   private wind(): void {
     const t = this.t;

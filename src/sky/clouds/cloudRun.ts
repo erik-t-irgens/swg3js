@@ -107,10 +107,12 @@ import { CB_TYPE, MARCH_COUNT, STORM_ANVIL, STORM_BAND, STORM_BAND_IN, STORM_COU
 // Step 3's part 3: the storm slice's numbers, its twin's read (the console's framing).
 import { READ_AGE, READ_IN, READ_LIFE, READ_OUT, READ_TWO, STORM_SLICE_MOVED, STORM_SLICE_TEXEL, STORM_SLICE_U, stormReadKept, stormSliceFrameInto, stormSliceTwin, stormSlotsPerTexel } from './cloudStormSlice.ts';
 // Step 3 (storms), part 2: the storm table.
-import { LIST_REACH, STORM_ALIVE, STORM_FRAME_IN, STORM_IN, STORM_IN_FLOATS, STORM_STAND, STORM_STATE, STORM_TABLE, stormLayerRowsInto, stormLayersFrameInto, stormTableReport, stormTableStep } from './cloudStormTable.ts';
+import { LIST_REACH, STOOD_BY_HAND, STORM_ALIVE, STORM_FRAME_IN, STORM_IN, STORM_IN_FLOATS, STORM_STAND, STORM_STATE, STORM_TABLE, stormLayerRowsInto, stormLayersFrameInto, stormLetGo, stormTableReport, stormTableStep } from './cloudStormTable.ts';
 // A hero storm: which storm wears a made shape, its loading, and the frame's hero.
-import { HERO_SHAPES, HERO_RUN, heroAsk, heroReport, heroRunStep, heroShapeAsk, heroShapeOf } from './cloudHeroRun.ts';
-import { tuneHero } from './cloudHero.ts';
+import { HERO_SHAPES, HERO_RUN, HERO_WANT, heroAsk, heroReport, heroRoomLeft, heroRunStep, heroShapeAsk, heroShapeOf, heroStandAge } from './cloudHeroRun.ts';
+import { HERO_AGE, tuneHero } from './cloudHero.ts';
+// The big storms the weather brings.
+import { BIG_WORLD, BigStorms } from './cloudHeroWeather.ts';
 import { CLOUD_TUNE } from './cloudTune.ts';
 import { recipeStormColumnOf } from './cloudRecipe.ts';
 
@@ -225,6 +227,10 @@ export class CloudRun {
   private weights: number[] = [1];
   /** Each layer's anchor (`ANCHOR_W` numbers). */
   private readonly anchors = new Float64Array(CLOUD_LAYER_MAX * ANCHOR_W);
+  /** The big storms this world's weather brings (`cloudHeroWeather.ts`). */
+  readonly big = new BigStorms(this.anchors);
+  /** Moves the weather's own clock on by so many minutes, set by the world that holds it (`world.ts`' `loadClouds`); null where there is none (the lab, a test). */
+  clockOn: ((minutes: number) => void) | null = null;
   /** The level: held on this machine (`hold`, from `holdFrom` at `holdAt`), or let go at `freeAt` from `freeFrom`. */
   hold: number | null = null;
   private holdFrom = 0.5;
@@ -332,8 +338,13 @@ export class CloudRun {
     this.setLayers(got.layers, true);
     this.hold = null;
     this.freeAt = -1e12;
-    // The drift summed from its epoch now, behind the screen (tens of milliseconds), not at the first frame.
-    this.drift.tau = CLOUD_IN.tau;
+    // The drift summed from its epoch now, behind the screen (tens of milliseconds), not at the first frame: as far as the big storms' keeper begins, which
+    // takes it from there, then to this moment.
+    const now = CLOUD_IN.tau;
+    this.drift.tau = this.big.earliest(now);
+    this.drift.at();
+    this.big.attach({ seed: this.seed, weights: this.weights, thunder: s.thunder, chance: s.bigStorms }, now, this.drift, this.speeds, WIND_TUNE.heading.wanderPeriod);
+    this.drift.tau = now;
     this.drift.at();
     this.attached = true;
     // Pass 3, W2b part C: the rain read at once at the first frame and its share snapped (no shower eased in over a world just come to).
@@ -345,6 +356,17 @@ export class CloudRun {
     this.regionsMoved();
     this.publish();
     this.highPictures(true);
+  }
+
+  /**
+   * Whether this world's weather may bring a big storm, told to who makes a made shape's programs (`HERO_WANT`), and its shape asked for where the clouds are wanted:
+   * at an arrival, behind its loading screen (`warmBehindScreen` waits for it), else in play off the frame, for the clouds or "Big storms" switched on, or a chance
+   * raised from nought. Asked again only where `again` says so (an arrival, the switch): a file that could not be had is not fetched anew at every slider's move.
+   */
+  bigStormsWanted(again = false): Promise<void> | null {
+    const had = HERO_WANT[0] > 0.5;
+    if (!this.attached || !this.big.want(this.layers) || !this.renderer || !CLOUD_DRAW.want) return null;
+    return had && !again ? null : heroShapeAsk(HERO_WANT[0]);
   }
 
   /** The high clouds' pictures' let-go, under way since the last world that had them. */
@@ -427,12 +449,17 @@ export class CloudRun {
     setCloudsOn(on);
     if (on && build) this.ensureMap();
     if (on) this.highPictures(false);
+    if (on) void this.bigStormsWanted(true);
     return CLOUD_DRAW.want;
   }
 
   /** Between worlds: nothing drawn, nothing packed. */
   detach(): void {
     this.attached = false;
+    // (A storm stood by hand goes with its world: its place is that world's, and it would stand in the next one's weather's place.)
+    stormLetGo();
+    this.big.detach();
+    heroRoomLeft();
     this.regionsN = 0;
     CLOUD_FEED.stack = null;
     CLOUD_FEED.count = 0;
@@ -498,6 +525,8 @@ export class CloudRun {
       }
     }
     this.drift.setWorld(this.seed, this.weights, this.speeds, WIND_TUNE.heading.wanderPeriod);
+    // (An arrival hands the big storms' keeper its world after this; here the wind's own dial moved in play.)
+    if (this.attached) this.big.windMoved(this.speeds, WIND_TUNE.heading.wanderPeriod);
     // Step 2's part B fix: the slow level's kept step levels are this schedule's no more.
     this.slowStep.fill(Number.NaN);
   }
@@ -614,6 +643,7 @@ export class CloudRun {
     CLOUD_FEED.version = this.version;
     CLOUD_FEED.bandTop = this.sf.bandTop;
     this.highPictures(false);
+    void this.bigStormsWanted();
   }
 
   // ---------------------------------------------------------------- the level
@@ -825,7 +855,9 @@ export class CloudRun {
     // Step 3's part 5: cumulonimbus's sheet's overshoot now (its situations' too), which the storm layers' top and the slice's dome read.
     STORM_ANVIL[0] = SHEET_VALUE[SHEET_STORM * SHEET_KEY_COUNT + SK.overshoot];
     STORM_ANVIL[1] = SHEET_VALUE[SHEET_STORM * SHEET_KEY_COUNT + SK.overshootWidth];
-    // (Which made shape is drawn this frame, if any: the table answers with the nearest storm that wears it.)
+    // The weather's big storm, where one lives now, into the stand (a storm stood by hand wins). Then which made shape is drawn this frame, if any: the table answers
+    // with the nearest storm that wears it.
+    this.big.step();
     heroAsk();
     stormTableStep(this.drift.sched, this.drift);
     stormLayersInto(this.stackF, this.count, sf, STORM_ALIVE);
@@ -1153,8 +1185,11 @@ export class CloudRun {
   async warmBehindScreen(): Promise<void> {
     if (!CLOUD_DRAW.want) return;
     this.ensureMap();
+    // (A big storm's shape beside them, on a world whose weather may bring one: its programs are made with the clouds' others, `cloudMarch.ts`.)
+    const shape = this.bigStormsWanted(true);
     if (this.warming) await this.warming;
     await sheetPicturesSettled();
+    if (shape) await shape;
   }
 }
 
@@ -1295,8 +1330,14 @@ function tuneClouds(o: Record<string, unknown>): string[] {
   if (o.mixSoft !== undefined) setMixSoft(Number(o.mixSoft));
   // Step 3: the Storms tab's dials (`{ storms: { on: 0 } }`, `{ storms: { ceiling: 12 } }` this world's ceiling in km); numbers only.
   if (o.storms && typeof o.storms === 'object') words.push(...tuneStorms(o.storms as Record<string, unknown>));
-  // The hero storm's dials (`{ hero: { carving: 0.3, base: 'our own' } }`): numbers only, read each frame.
-  if (o.hero && typeof o.hero === 'object') words.push(...tuneHero(o.hero as Record<string, unknown>));
+  // The hero storm's dials (`{ hero: { carving: 0.3, base: 'our own' } }`): numbers only, read each frame. `chance` among them is this world's "Big storm chance".
+  if (o.hero && typeof o.hero === 'object') {
+    const { chance, ...dials } = o.hero as Record<string, unknown>;
+    if (chance !== undefined) words.push(...bigStormChance(chance));
+    words.push(...tuneHero(dials));
+  }
+  // (Storms, Big storms or the chance may have been switched on: the shape is then asked for now.)
+  if (o.hero || o.storms) void CLOUD_RUN.bigStormsWanted();
   if (o.march && typeof o.march === 'object') words.push(...tuneMarch(o.march as Record<string, unknown>));
   // Row 24a's item 8: the clouds' shadow on the ground and everything lit (`{ shadow: { strength: 1.5 } }`).
   if (o.shadow && typeof o.shadow === 'object') words.push(...tuneShadow(o.shadow as Record<string, unknown>));
@@ -1328,6 +1369,42 @@ function tuneClouds(o: Record<string, unknown>): string[] {
   return words;
 }
 
+/** This world's "Big storm chance" set (`{ hero: { chance: 0.25 } }`), held to nought to one; words for anything held or refused, and how often one now comes. */
+function bigStormChance(v: unknown): string[] {
+  const n = typeof v === 'number' ? v : Number.NaN;
+  if (!Number.isFinite(n)) return [`hero.chance: ${JSON.stringify(v) ?? String(v)} is not a number`];
+  const big = CLOUD_RUN.big;
+  if (big.rule === null) return ['hero.chance: each world has its own, and no world stands now'];
+  big.setChance(n);
+  const words = big.hoursWords(BIG_WORLD[0]);
+  return [`Big storm chance ${BIG_WORLD[0]}${BIG_WORLD[0] !== n ? ' (its range is 0 to 1)' : ''}: ${words}`];
+}
+
+/** From this level on most worlds' low clouds are rain clouds over most of the sky (`cloudClimate.ts`): a storm behind them may not be seen. */
+const LOOK_HIDES = 3;
+/**
+ * The weather moved on to a big storm for a look (`clouds({ storm: 'next' })`): this machine's weather clock put where the one that lives now, or else the next one,
+ * stands grown under the clearest sky of its hours; says what it did, where to look, whether that sky may still hide it, and the line that puts the clock back.
+ * Nothing of it reaches another player.
+ */
+function lookAtBigStorm(r: CloudRun): string[] {
+  const none = r.big.whyNone();
+  if (none) return [`storm: ${none}`];
+  if (STORM_STAND[0] === STOOD_BY_HAND) return ["storm: one stands by hand, in the weather's place; let it go first: clouds({ storm: null })"];
+  if (CLOUD_TUNE.clockSpeed > 1) return ['storm: "Cloud clock speed" runs the clouds on a clock of their own; set it to 1 first'];
+  const move = r.clockOn;
+  const to = r.big.look();
+  if (!move || !to) return [move ? 'storm: none is due in 4,000 hours' : "storm: no weather clock to move here (the lab holds its own; stand one with { storm: { shape: 'large-storm', km: 40 } })"];
+  // (Whole minutes, and never short of the moment, or the same storm would be the next again.)
+  const minutes = Math.ceil((to.tau - CLOUD_IN.tau) / 60);
+  move(minutes);
+  // (The clouds' own reading of that clock is the next frame's: put there now, so this answer is already of the sky it moves to.)
+  CLOUD_IN.tau += minutes * 60;
+  r.big.lay(CLOUD_IN.tau, true);
+  const hidden = to.level >= LOOK_HIDES ? '; the sky never clears while it stands, so rain clouds may be in front of it' : '';
+  return [`this PC's weather clock is ${minutes} minutes on (${(minutes / 60).toFixed(1)} hours), where a big storm stands grown: storms.bigStorms.now says how far off and which way${hidden}. __debug.weather({ skip: ${-minutes} }) puts it back`];
+}
+
 /**
  * Step 3's part 3: the storm slice in words (the console's): the reach each texel reads (the longest egg the dials allow, held to six
  * cells each side), the slots a texel reads at it (by where the texel stands in its cell), the stand-in, and the dispatches that wrote it.
@@ -1357,20 +1434,22 @@ function stormSliceReport(): Record<string, unknown> {
  * `at: 'there'` keeps the place and the layer of the storm that stands already (another shape in the same place).
  * `km` stands it that far from the place, on the `bearing` (degrees, 0 toward +z and 90 toward +x, as the report's; without one, the way the camera looks).
  * `shape` dresses it in a made shape (`HERO_SHAPES`: 'large-storm'), fetched and its programs made the first time it is asked for, our own storm standing
- * meanwhile and wherever it cannot be had.
+ * meanwhile and wherever it cannot be had. `minutes` holds such a storm at that many minutes since its birth, of the "Big storm life" it lives by, in place of `age`.
+ * `'next'` stands none: it moves the weather on to its own next big storm (`lookAtBigStorm`).
  */
 function standStorm(r: CloudRun, spec: unknown): string[] {
+  if (spec === 'next') return lookAtBigStorm(r);
   if (spec === null || spec === false) {
-    STORM_STAND[0] = 0;
-    STORM_STAND[7] = 0;
-    return ['the storm stood by hand let go'];
+    const hand = STORM_STAND[0] === STOOD_BY_HAND;
+    if (hand) stormLetGo();
+    return [hand || STORM_STAND[0] < 0.5 ? 'the storm stood by hand let go' : 'no storm stands by hand; the one there is the weather\'s own (clouds({ tune: { hero: { weather: \'off\' } } }) for none)'];
   }
   if (!spec || typeof spec !== 'object') return ['storm: give { at: "here" | [x, z], age } (age a share of its life, 0 born, 1 gone), or null'];
-  const o = spec as { at?: unknown; age?: unknown; layer?: unknown; shape?: unknown; km?: unknown; bearing?: unknown };
+  const o = spec as { at?: unknown; age?: unknown; minutes?: unknown; layer?: unknown; shape?: unknown; km?: unknown; bearing?: unknown };
   const shape = heroShapeOf(o.shape);
   if (shape < 0) return [`storm: no shape called ${JSON.stringify(o.shape)} (${HERO_SHAPES.map((s) => `'${s.id}'`).join(', ')}, or none for our own)`];
   const stays = o.at === 'there';
-  if (stays && !(STORM_STAND[0] > 0.5)) return ["storm: none stands by hand, so there is no 'there' to stand one at"];
+  if (stays && !(STORM_STAND[0] > 0.5)) return ["storm: none stands, so there is no 'there' to stand one at"];
   let layer = typeof o.layer === 'number' ? Math.floor(o.layer) : stays ? STORM_STAND[1] : -1;
   if (layer < 0) for (let i = 0; i < r.count && layer < 0; i++) if (STORM_IN[i * STORM_IN_FLOATS] > 0.5) layer = i;
   if (layer < 0 || layer >= r.count || !(STORM_IN[layer * STORM_IN_FLOATS] > 0.5)) return ['storm: no layer holding cumulonimbus to stand it in (a storm is a deck\'s cumulonimbus: lay one, or a world whose storms these are)'];
@@ -1394,7 +1473,7 @@ function standStorm(r: CloudRun, spec: unknown): string[] {
   const m = STORM_IN[io + 5] < 0 ? -1 : 1;
   const ax = (m * (D.vx * STORM_IN[io + 3] + D.vz * STORM_IN[io + 4])) / sp;
   const az = (m * (D.vz * STORM_IN[io + 3] - D.vx * STORM_IN[io + 4])) / sp;
-  STORM_STAND[0] = 1;
+  STORM_STAND[0] = STOOD_BY_HAND;
   STORM_STAND[1] = layer;
   STORM_STAND[2] = at[0] - r.fullDrift[layer * 4];
   STORM_STAND[3] = at[1] - r.fullDrift[layer * 4 + 1];
@@ -1402,7 +1481,13 @@ function standStorm(r: CloudRun, spec: unknown): string[] {
   STORM_STAND[5] = ax;
   STORM_STAND[6] = az;
   STORM_STAND[7] = shape;
-  const out = [`a storm stood in ${r.layers[layer]?.name ?? `layer ${layer}`} at (${Math.round(at[0])}, ${Math.round(at[1])}), held at ${age.toFixed(2)} of its life`];
+  // A made storm asked for by its minutes: they stand as the share its own clock makes of them.
+  if (shape > 0 && Number(o.minutes) >= 0) {
+    HERO_AGE[4] = Number(o.minutes);
+    heroStandAge();
+    STORM_STAND[4] = Math.min(0.999, STORM_STAND[4]);
+  }
+  const out = [`a storm stood in ${r.layers[layer]?.name ?? `layer ${layer}`} at (${Math.round(at[0])}, ${Math.round(at[1])}), held at ${STORM_STAND[4].toFixed(2)} of its life`];
   if (shape > 0) {
     void heroShapeAsk(shape);
     const words = HERO_SHAPES[shape - 1].words;
@@ -1455,6 +1540,8 @@ export function cloudsReport(r: CloudRun): Record<string, unknown> {
       slice: stormSliceReport(),
       // A storm in a made shape: which is loaded, whether it is drawn now, or why it is not.
       hero: heroReport(),
+      // The big storms the weather brings here: the one now, the last and the next, and how often.
+      bigStorms: r.big.report(),
       note: "clouds({ tune: { storms: { on: 0 } } }) is step 2's sky exactly; clouds({ tune: { storms: { ceiling: 12 } } }) this world's ceiling in km; README, \"Storms\"",
     },
     layers: r.layers.map((l, i) => {
@@ -1588,12 +1675,12 @@ export function cloudsDebug(o: unknown): unknown {
   if (typeof a.on === 'boolean') {
     setCloudsOn(a.on);
     if (a.on) r.ensureMap();
+    if (a.on) void r.bigStormsWanted(true);
   }
   if (a.reset === true) {
     said.push(...r.setLayers(stackFromFile(r.file, [r.planetId, r.packId], r.start, r.fileNotes).layers));
-    // Step 3's part 2: a storm stood by hand goes with a reset.
-    STORM_STAND[0] = 0;
-    STORM_STAND[7] = 0;
+    // Step 3's part 2: a storm stood by hand goes with a reset. (The weather's own is written again by the next frame.)
+    stormLetGo();
   }
   // Step 3's part 2: one storm stood by hand (`{ storm: { at: 'here' | [x, z], age, layer, km, bearing, shape } }`), or let go (`{ storm: null }`).
   if ('storm' in a) said.push(...standStorm(r, a.storm));
@@ -2256,6 +2343,7 @@ function stackChanged(): boolean {
 let DIALS: DialSet | null = null;
 // The cut's sliders reach the console's own setter (so a moved dilation asks for its bake behind the loading screen).
 CLOUDS_TUNE_HOOK.tune = (o) => tuneClouds(o);
+CLOUDS_TUNE_HOOK.bigHours = (chance) => CLOUD_RUN.big.hoursWords(chance);
 
 /**
  * A sky kept from the cloud lab (the lab-and-menu build of 3 December: its Keep this sky, or the pin of it run at start): `{ layers,

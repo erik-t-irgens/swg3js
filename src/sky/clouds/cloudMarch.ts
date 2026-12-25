@@ -77,9 +77,11 @@ import { RECIPE_U, RQ_AT, recipeNoise, recipeNoiseNow, writeRecipeFrame, type Re
 // `prepareReuse`): nothing on the card reads it.
 import { CLOUD_SCALE } from './cloudScale.ts';
 // A hero storm (`cloudHero.ts`), laid in its own storm layer alone (`heroIn`).
-import { HERO_LAYER_AT, HERO_ROWS, HERO_VECS, heroGivenInto, heroPointOf, heroStepOf, type HeroCut, type HeroOps, type HeroPoint } from './cloudHero.ts';
+import { HERO_LAYER_AT, HERO_ROWS, HERO_VECS, heroGivenInto, heroLeadsOf, heroPointOf, heroStepOf, type HeroCut, type HeroOps, type HeroPoint } from './cloudHero.ts';
 import { HERO_U, type HeroShape } from './cloudHeroGpu.ts';
-import { HERO_NOW, HERO_RUN, heroRefused, heroWorn } from './cloudHeroRun.ts';
+import { HERO_NOW, HERO_RUN, heroRefused, heroWanted } from './cloudHeroRun.ts';
+// The longest a screen or a curtain waits for a hero storm's programs.
+import { LOADING_TUNE } from '../../world/loadingTune.ts';
 // The far steps' fraction past the even part: the blue-noise mask's value, moved on by the far phase each march; and each four by
 // four tile's turn of its even steps' shares, from the mask's value at the tile (`tileShareOf`).
 import { BLUE_SIZE, blueNoiseRanks } from './blueNoise.ts';
@@ -1192,6 +1194,8 @@ function heroNodes(R: Reads, Q: RecipeReads, t: string, on: Any, p: Any, y: Any,
   const out = {} as HeroCut<Any>;
   out.H = float(0).toVar(`swgHero${t}On`);
   out.above = float(0).toVar(`swgHero${t}Over`);
+  out.turnX = float(0).toVar(`swgHero${t}TurnX`);
+  out.turnZ = float(0).toVar(`swgHero${t}TurnZ`);
   heroGivenInto(h, out);
   If(on, () => {
     const rows = Array.from({ length: HERO_ROWS }, (_, k) => heroVec(Q, HERO_VECS + k));
@@ -1207,8 +1211,17 @@ function heroNodes(R: Reads, Q: RecipeReads, t: string, on: Any, p: Any, y: Any,
     const at = heroPointOf(HERO_NODE, keep, p.x, y, p.z, step, h, rows, read, {} as HeroPoint<Any>);
     out.H.assign(at.H);
     out.above.assign(at.above);
+    out.turnX.assign(at.turnX);
+    out.turnZ.assign(at.turnZ);
   });
   return out;
+}
+
+/** The place the noise is read at for a point `p`: its own, but where a hero's cloud is what stands (`heroLeadsOf`, by the threshold met) the place its turn and its bands ask for. */
+function noisePlaceOf(t: string, p: Any, thr: Any, hero?: HeroCut<Any>): Any {
+  if (hero === undefined) return p;
+  const leads = heroLeadsOf(SHAPE_NODE, hero, thr);
+  return p.add(vec3(hero.turnX.mul(leads), 0, hero.turnZ.mul(leads))).toVar(`swgHero${t}At`);
 }
 
 /** The cut at a point of a place's column before any noise is read (`recipeCutWiredOf`): its column, its frame, the threshold, the anvil's lean. */
@@ -1323,7 +1336,7 @@ function cutLayerOf(R: Reads, Q0: RecipeReads, tag: string, at: CutAt, sum: CutS
   // over clear map it stopped is out.)
   const cv = recipeCoverOf(SHAPE_NODE, f.thr, place.x, {} as RecipeCover<Any>);
   If(f.thr.lessThan(0.9999), () => {
-    const v = cutValueNodes(R, Q, t, true, li, p, y, null, far, s0, rc, place, f, skin);
+    const v = cutValueNodes(R, Q, t, true, li, noisePlaceOf(t, p, f.thr, hero), y, null, far, s0, rc, place, f, skin);
     const col = f.col;
     sum.sigma.addAssign(v.pd);
     sum.hw.addAssign(v.pd.mul(col.alt));
@@ -1384,9 +1397,10 @@ function cutLightFn(R: Reads, Q0: RecipeReads): Any {
       // vectors read once at the lit sample and handed in, `lz`, `lw`, `lx`). The quiet re-timing: the layer's lanes flag rides in
       // `ps.w` (the lean and the stretch worked only where it says so).
       const Q = sheetLanesWith(Q0, ps, lz, lw, lx, ps.w);
-      const f = cutFrameNodes(Q, 'LC', y, place, heroNodes(R, Q, 'LC', onH, p, y, pk.w.sub(1)));
+      const hero = heroNodes(R, Q, 'LC', onH, p, y, pk.w.sub(1));
+      const f = cutFrameNodes(Q, 'LC', y, place, hero);
       If(f.thr.lessThan(0.9999), () => {
-        out.assign(cutValueNodes(R, Q, 'LC', false, li, p, y, det, far, s0, rc, place, f, pk.yz).pd);
+        out.assign(cutValueNodes(R, Q, 'LC', false, li, noisePlaceOf('LC', p, f.thr, hero), y, det, far, s0, rc, place, f, pk.yz).pd);
       });
     });
     return out;
@@ -3060,12 +3074,10 @@ interface HeroSet {
 }
 /**
  * The milliseconds between two of a hero storm's programs being laid out: some frames, so that no two of their long pieces of work meet in one frame or in two
- * frames running. (One program's own, its WGSL written by three's builder, is a single piece of 65 to 90 ms and cannot be cut: a storm the weather itself stands
- * must have its programs made behind the loading screen.)
+ * frames running. (One program's own, its WGSL written by three's builder, is a single piece of 65 to 90 ms and cannot be cut: so where the weather may stand a
+ * storm they are made behind the loading screen, `materials`, and in play only for one stood by hand elsewhere or a slider that lets the first one come.)
  */
 const HERO_TURN_MS = 60;
-/** The longest a curtain waits for a hero storm's programs (ms): past it the picture is shown all the same, the set before drawing until they land. */
-const HERO_WAIT_MS = 15000;
 
 /** Every pass made and not yet let go of, newest last: the console's word on what draws. */
 const LIVE: GpuCloudPass[] = [];
@@ -3073,6 +3085,8 @@ const LIVE: GpuCloudPass[] = [];
 CLOUD_READS.ready = () => cloudPassNow()?.readsReady() ?? Promise.resolve();
 // Row 24a's close: the loading screen's wait for the light bake's grids whole (`BAKE_QUICK`).
 BAKE_QUICK.settled = () => cloudPassNow()?.bakeSettled() ?? true;
+// And for a big storm's programs, on a world whose weather may bring one.
+CLOUD_READS.storm = () => cloudPassNow()?.heroSettled() ?? true;
 export function cloudPassNow(): GpuCloudPass | null {
   return LIVE.length > 0 ? LIVE[LIVE.length - 1] : null;
 }
@@ -3685,11 +3699,17 @@ export class GpuCloudPass implements FxPass {
   /**
    * The hero storm's programs kept at what stands (the shape loaded, the light reads, the bake), each frame before the march draws: a set for anything else is made
    * and compiled away from the frame (a timer: `followReads`' rule), the one before it drawn until it has landed (another shape's never: our own storm stands
-   * then), and none is made again while no storm wears a shape. Says to the run which shape can be drawn from the next frame on (`HERO_RUN.landed`), so our own
-   * storm steps aside for it and no sooner. Allocates nothing while nothing moves.
+   * then), and none is made while none is wanted (`heroWanted`: no storm wears a shape and the weather here brings none). Says to the run which shape can be drawn
+   * from the next frame on (`HERO_RUN.landed`), so our own storm steps aside for it and no sooner. Allocates nothing while nothing moves.
    */
   private followHero(): void {
-    const R = HERO_RUN;
+    this.takeHero();
+    if (!this.heroDue()) return;
+    this.heroQueued = true;
+    setTimeout(this.startHeroLater, 0);
+  }
+  /** A set that has landed drawn from now on in place of the one before, and the run told which shape that is. */
+  private takeHero(): void {
     const next = this.heroNext;
     // (The first of them waits for the bake's grids too: they start again as a shape is loaded where they must stand taller for it, and the storm would show in
     // the plainer light until they are whole. Its own cloud comes into them over the sweep after, two seconds, as any cloud's does that is put down whole.)
@@ -3697,18 +3717,45 @@ export class GpuCloudPass implements FxPass {
       const was = this.heroSet;
       this.heroSet = next;
       this.heroNext = null;
+      this.heroSince = 0;
       if (was !== null) this.dropHero(was, was.shape !== next.shape);
     }
-    const s = this.heroSet;
-    R.landed = s !== null ? s.number : 0;
-    if (R.number === 0 || this.heroNext !== null || this.heroQueued || this.readsNext !== null || !this.landed) return;
-    if (this.heroStands() || (s !== null && !heroWorn())) return;
-    if (!heroFits()) {
-      R.why = 'this card has no room for its picture beside the clouds\' others, so our own storm stands in its place';
-      return;
-    }
-    this.heroQueued = true;
-    setTimeout(this.startHeroLater, 0);
+    HERO_RUN.landed = this.heroSet !== null ? this.heroSet.number : 0;
+  }
+  /** Whether a set is to be begun now: one is wanted for the shape loaded, the light reads and the bake as they stand, none stands for them and none is on its way. */
+  private heroDue(): boolean {
+    if (HERO_RUN.number === 0 || this.heroNext !== null || this.heroQueued || this.readsNext !== null || !this.landed) return false;
+    if (this.heroStands() || !heroWanted()) return false;
+    if (heroFits()) return true;
+    HERO_RUN.why = 'this card has no room for its picture beside the clouds\' others, so our own storm stands in its place';
+    return false;
+  }
+  /** Frames drawn since the set that stands was taken, two at the most: the run stands the storm in it a frame after, and the frame after that has it in the picture. */
+  private heroSince = 2;
+  /** A set made with the clouds' other programs, behind the screen or the curtain they are made behind, on a world whose weather may bring a storm that wears it. */
+  private async heroBehindScreen(): Promise<void> {
+    if (this.building) await this.building;
+    if (this.heroDue()) this.startHero();
+  }
+  /** Whether a set is asked for at all, made or not: the clouds wanted, a shape here, a storm in it wanted (`heroWanted`), and room for it on this card. */
+  private heroAsked(): boolean {
+    return CLOUD_DRAW.want && HERO_RUN.number > 0 && heroWanted() && heroFits();
+  }
+  /** A curtain's wait for a set, until it is `there` or as long as the loading screen itself waits for one (`stormWaitMs`): past it the picture is shown all the same, the set before drawing until this one lands. */
+  private async heroWaited(there: () => boolean): Promise<void> {
+    const t0 = performance.now();
+    while (!there() && performance.now() - t0 < LOADING_TUNE.stormWaitMs) await new Promise<void>((done) => setTimeout(done, 30));
+  }
+  /**
+   * Whether a big storm's programs leave the loading screen nothing to wait for (`CLOUD_READS.storm`): none asked for, or made, taken up by a drawn frame, and a
+   * storm that stands already in the picture and in its baked light. Where no frame draws the clouds (under water), made is enough.
+   */
+  heroSettled(): boolean {
+    if (!this.heroAsked()) return true;
+    if (!this.landed) return this.building === null;
+    if (this.heroNext !== null && !this.heroNext.landed) return false;
+    if (!this.drewLast) return true;
+    return this.heroStands() && this.heroSince > 1 && this.bakeSettled();
   }
   private heroQueued = false;
   private readonly startHeroLater = (): void => {
@@ -3736,6 +3783,7 @@ export class GpuCloudPass implements FxPass {
     const s = { ...cut, depth: this.sceneTarget.depthTexture as THREE.Texture, see: this.see!, reversed: r.reversedDepthBuffer === true };
     const made: HeroSet = { number: HERO_RUN.number, shape, reads, bake, on: null, jon: null, bon: null, bjon: null, dens: null, landed: false };
     this.heroNext = made;
+    const t0 = performance.now();
     const jobs: Promise<unknown>[] = [];
     const program = (v: MarchVariant): ChainGraph => {
       const g = marchGraph(CLOUD_U, v.bake > 0 ? { ...s, bake: BAKE_PICTURES } : s, reads, heroOf(v));
@@ -3769,6 +3817,7 @@ export class GpuCloudPass implements FxPass {
           if (this.heroNext !== made) return;
           made.landed = true;
           censusNow(this.renderer);
+          HERO_RUN.programsMs = performance.now() - t0;
         });
         return;
       }
@@ -3778,8 +3827,10 @@ export class GpuCloudPass implements FxPass {
         this.heroDown(err instanceof Error ? err.message : String(err));
         return;
       }
-      // (Twice the wait: the first timer comes late, behind the program's own long work, and the second leaves the frames.)
-      setTimeout(() => setTimeout(turn, HERO_TURN_MS), HERO_TURN_MS);
+      // (Twice the wait: the first timer comes late, behind the program's own long work, and the second leaves the frames. None behind the loading screen, where
+      // no frame is seen.)
+      const rest = BAKE_QUICK.screen > 0.5 ? 0 : HERO_TURN_MS;
+      setTimeout(() => setTimeout(turn, rest), rest);
     };
     turn();
   }
@@ -3826,13 +3877,12 @@ export class GpuCloudPass implements FxPass {
     return (this.startReads() ?? Promise.resolve()).then(() => this.heroReady());
   }
   /**
-   * A hero storm's programs at the march's own light and bake, landed and swapped in by a frame, while a storm wears a shape already loaded (nothing to wait for
-   * else, nor where no frame draws the clouds): waited for behind the same curtain, or the storm would stand at the quality before for some seconds after it.
+   * A hero storm's programs at the march's own light and bake, landed and swapped in by a frame, where they are asked for (nothing to wait for else, nor where no
+   * frame draws the clouds): waited for behind the same curtain, or the storm would stand at the quality before for some seconds after it, and its programs would be
+   * made in play.
    */
-  private async heroReady(): Promise<void> {
-    const t0 = performance.now();
-    const waits = (): boolean => HERO_RUN.number > 0 && heroFits() && this.drewLast && this.heroSet !== null && heroWorn() && (this.readsNext !== null || !this.heroStands());
-    while (waits() && performance.now() - t0 < HERO_WAIT_MS) await new Promise<void>((done) => setTimeout(done, 30));
+  private heroReady(): Promise<void> {
+    return this.heroWaited(() => !this.heroAsked() || !this.drewLast || (this.readsNext === null && this.heroStands()));
   }
 
   /**
@@ -3921,14 +3971,19 @@ export class GpuCloudPass implements FxPass {
 
   /**
    * All that a new pass draws its first frame with, made and landed: its programs, the baked light's and the calm twins among them, which its
-   * warm-up list (`materials`) cannot name yet, its computes and the noises. The Effects switch changes the picture over only after it: a chain
-   * shown sooner has no clouds and no shade under them, and its eye takes its first answer from a sky without any. Nothing where none are wanted.
+   * warm-up list (`materials`) cannot name yet, its computes and the noises, and a big storm's where one is wanted. The Effects switch changes the picture over
+   * only after it: a chain shown sooner has no clouds and no shade under them, and its eye takes its first answer from a sky without any. Nothing where none are
+   * wanted.
    */
   async readyToDraw(): Promise<void> {
     if (!CLOUD_DRAW.want) return;
     this.build();
     if (this.building) await this.building;
     if ((this.noise && !this.noise.baked) || (this.rn && !this.rn.baked)) await this.bakeBehindScreen();
+    await this.heroBehindScreen();
+    await this.heroWaited(() => this.heroNext === null || this.heroNext.landed);
+    // (Taken here: this pass has drawn no frame to take it up in, and its first has the storm already.)
+    this.takeHero();
   }
 
   /**
@@ -4437,6 +4492,9 @@ export class GpuCloudPass implements FxPass {
     if (HERO_RUN.number > 0) this.followHero();
     // (A hero storm is drawn by its own programs, landed, while the run has stood one near enough, in the frame our own storm steps aside.)
     const hero = this.heroSet !== null && HERO_NOW[0] > 0.5 ? this.heroSet : null;
+    if (this.heroSince < 2) this.heroSince++;
+    // (Behind the loading screen, and in a new chain's first frames, the first frame that draws it has the light bake's grids made whole again, its cloud in them.)
+    if (hero !== null && !this.heroLast && BAKE_QUICK.screen > 0.5) this.bakeVersion = -1;
     this.heroLast = hero !== null;
     if (output === null || !this.marchG || !this.compG || !this.resolveG || !this.motionG) return false;
     const r = ctx.renderer as Any;
@@ -4641,6 +4699,8 @@ export class GpuCloudPass implements FxPass {
     this.build();
     // The noise baked whole while the warm-up's screen is up (its computes compiled first, off the frame), ours' and his.
     if ((this.noise && !this.noise.baked) || (this.rn && !this.rn.baked)) void this.bakeBehindScreen();
+    // (And a big storm's own programs where this world's weather may bring one, its shape here since the world loaded: the screen waits for them, `heroSettled`.)
+    void this.heroBehindScreen();
     const out: FxWarmItem[] = [];
     if (this.marchG) out.push({ material: this.marchG.material, object: this.marchG.mesh, where: 'target', into: this.quarter });
     if (this.marchG) out.push({ material: this.marchG.material, object: this.marchG.mesh, where: 'target', into: this.whole });
@@ -4690,7 +4750,7 @@ export class GpuCloudPass implements FxPass {
       // Row 24a's item 7: the calm twins (no storm anvil's code): built, asked, and whether the last frame drew one.
       calm: { built: this.calmG !== null, asked: MARCH_ASK.calm, drawing: this.calmLast, stormLayers: STORM_COUNT[0] },
       // A hero storm's programs: whether the last frame drew one, and whether they were made with the light bake's.
-      hero: { fits: heroFits(), built: this.heroSet !== null, compiling: this.heroNext !== null, drawing: this.heroLast, bake: this.heroSet !== null ? this.heroSet.bake : null },
+      hero: { fits: heroFits(), built: this.heroSet !== null, compiling: this.heroNext !== null, drawing: this.heroLast, bake: this.heroSet !== null ? this.heroSet.bake : null, settled: this.heroSettled(), screenMs: Math.round(CLOUD_READS.stormMs) },
       // The high clouds' sheet: whether one stands, where, and its pictures' load.
       sheet: sheetReport(CLOUD_DRAW.drew),
       // Row 24a's item 3: the light bake: what the dials ask, what is built and drawn, its cadence and its card memory.
@@ -4740,11 +4800,11 @@ export class GpuCloudPass implements FxPass {
       if (w && w !== g) w.material.dispose();
     }
     this.bakeC?.dispose();
-    // (A hero storm's programs, and none to draw until a pass has made its own; its picture stays with the shape loaded.)
+    // (A hero storm's programs; its picture stays with the shape loaded. What can be drawn from here on is another pass's, where the Effects switch has made one in
+    // this one's place, or none.)
     for (const s of [this.heroSet, this.heroNext]) if (s !== null) this.dropHero(s, s.shape !== HERO_RUN.shape);
     this.heroSet = null;
     this.heroNext = null;
-    HERO_RUN.landed = 0;
     this.lightC?.dispose?.();
     this.compG?.material.dispose();
     this.resolveG?.material.dispose();
@@ -4758,6 +4818,7 @@ export class GpuCloudPass implements FxPass {
     this.motionRT.dispose();
     const at = LIVE.indexOf(this);
     if (at >= 0) LIVE.splice(at, 1);
+    HERO_RUN.landed = cloudPassNow()?.heroSet?.number ?? 0;
     // (C1.1: a pass let go is no longer reached by later censuses, nor kept by them.)
     dropCloudCheck(this.guardCheck);
   }

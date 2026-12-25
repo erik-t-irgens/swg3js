@@ -4,11 +4,13 @@
 //      programs have landed: until then a storm that asks for it is our own to the bit.
 //   3. The console: a storm at a distance and a bearing, straight ahead without one, in a named shape; an unknown one refused in words.
 //   4. Drawn: the storm that wears it is found with its own place, age, strength, axis and seed; its numbers and its layer's band are written; past the storm
-//      reach and its own circle it is not drawn.
+//      reach and its own circle it is not drawn. It lives by the age the stand holds, or by the minutes since its birth.
 //   5. In that slot our own tower, anvil and base step aside, but for a piece taken back, and the ring of small heaps and the wetness stay; the rain at the
-//      camera is our own storm's.
-//   6. The skip: over a map cleared of all cloud, no point a ray jumps holds any of the storm, whichever way the wind leans the reads and however the rings
-//      stand; and without the storm's own term in the bound the same rays do jump through it.
+//      camera is our own storm's, or falls down the wind of it by "Rain falls downwind".
+//   5b. The light bake's room stands still through a whole life and the next birth, so the storm's light never starts over.
+//   5c. Full grown, its turn, its bands and its rain's way at nought, it is the storm that stood before it had a life, to the bit.
+//   6. The skip, at ten ages of its life: over a map cleared of all cloud, no point a ray jumps holds any of the storm, whichever way the wind leans the reads
+//      and however the rings stand; and without the storm's own term in the bound the same rays do jump through it.
 //   7. The wiring as text where only the card holds it.
 //
 // Run: node tools/swg/tests/cloudHeroRun.test.ts
@@ -155,6 +157,9 @@ const HERE = [CAM[0] + 9000, CAM[2] - 4000];
     asked.push(f);
     return answer();
   };
+  // (Straight under the tower, as our own storm's rain falls. Down the wind it falls there with a file or without one: `cloudHeroWeather.test.ts` 5.)
+  const aside = HE.HERO_TUNE.rainAside;
+  HE.HERO_TUNE.rainAside = 0;
   stand(N, { at: HERE, age: 0.35 });
   N.RUN.CLOUD_RUN.frame();
   N.RUN.CLOUD_RUN.frame();
@@ -170,7 +175,7 @@ const HERE = [CAM[0] + 9000, CAM[2] - 4000];
   const why2 = HR.heroReport().why as string;
   await HR.heroShapeAsk(1);
   ok(asked[0] === 'assets-private/clouds/large-storm.hero' && /once it is here/.test(words1[1]) && /^no file of the large storm .*404/.test(why1) && /our own storm stands/.test(why1) && /the file of the large storm is damaged .*not a hero storm file/.test(why2) && said.length === 2 && said.every((s) => s.startsWith('[clouds] ')), `no file, or a page in its place: our own storm stands and the report says which of the two it is ("${why1}"; "${why2}"), one line on the console for each however often it is asked for`);
-  ok(differ(ours, none) === 0 && HR.HERO_NOW[0] === 0, 'and every number of the frame is the one with our own storm stood there, to the bit');
+  ok(differ(ours, none) === 0 && HR.HERO_NOW[0] === 0, 'and every number of the frame is the one with our own storm stood there, to the bit, its rain at the same way down the wind');
   // A file damaged in any way: refused in its own words before anything of it is put in place, our own storm left standing, and the next good one taken.
   {
     const damaged = (change: (h: Any) => void): Uint8Array => {
@@ -216,6 +221,7 @@ const HERE = [CAM[0] + 9000, CAM[2] - 4000];
   ok(asked.length === before + 1 && HR.HERO_RUN.number === 1 && HR.HERO_RUN.shape.picture.image.width === PACKED.head.block[0] && HR.HERO_RUN.why.includes('being made') && HE.HERO_REACH[0] > 5000, 'a good file is fetched once however many ask, opened, its picture made and its reach known before any frame draws it');
   for (let f = 0; f < 3; f++) N.RUN.CLOUD_RUN.frame();
   ok(differ(ours, framed(N, HERE)) === 0 && HR.HERO_NOW[0] === 0 && N.LY.BAND_HERO[0] === -1, 'until its programs have landed the storm is our own to the bit');
+  HE.HERO_TUNE.rainAside = aside;
 }
 
 // ------------------------------------------------------------------------------------------------ 3
@@ -240,6 +246,9 @@ const HERE = [CAM[0] + 9000, CAM[2] - 4000];
   // (At a level that bears no storm of its own, the weather field still, so every storm read is the stood one's.)
   const amp = N.MP.CLOUD_MAP_TUNE.weatherAmp;
   N.MP.CLOUD_MAP_TUNE.weatherAmp = 0;
+  // (Its rain straight under it, as our own storm's falls, but where "Rain falls downwind" is tested.)
+  const aside6 = HE.HERO_TUNE.rainAside;
+  HE.HERO_TUNE.rainAside = 0;
   N.RUN.CLOUD_RUN.holdLevel(0);
   N.RUN.CLOUD_RUN.holdNow();
   stand(N, { at: HERE, age: 0.35 });
@@ -384,7 +393,39 @@ const HERE = [CAM[0] + 9000, CAM[2] - 4000];
     };
     const a = under(undefined);
     const b = under('large-storm');
-    ok(HR.HERO_NOW[0] === 1 && a[0] > 0.05 && differ(a, b) === 0, `and under its core it rains as our own does there (rate ${a[0].toFixed(3)})`);
+    ok(HR.HERO_NOW[0] === 1 && a[0] > 0.05 && differ(a, b) === 0, `and under its core it rains as our own does there (rate ${a[0].toFixed(3)}), "Rain falls downwind" at nought`);
+    // "Rain falls downwind": the storm's own rain, along its axis from its core, in the read the rain takes; and what the card's twin reads, which it never moves.
+    HE.HERO_TUNE.rainAside = aside6;
+    const S = N.SL;
+    const [ax, az] = [N.TB.STORM_STAND[5], N.TB.STORM_STAND[6]];
+    const along = (whole: number): number[] => {
+      N.RUN.CLOUD_RUN.frame();
+      return [-6, -3, 0, 3, 6, 9, 12].map((km) => {
+        S.STORM_WHOLE[0] = whole;
+        S.READ_IN[0] = l0;
+        S.READ_IN[1] = km * 1000 * ax;
+        S.READ_IN[2] = km * 1000 * az;
+        S.stormReadKept(N.RUN.CLOUD_RUN.planF);
+        S.STORM_WHOLE[0] = 0;
+        return S.READ_LIFE[2] as number;
+      });
+    };
+    const beside = along(1);
+    const card = along(0);
+    HE.HERO_TUNE.rainAside = 0;
+    const straight = along(1);
+    const cardWas = along(0);
+    const most = Math.max(...straight);
+    ok(aside6 === 6 && straight[2] === most && beside[2] < 0.02 && beside[0] < 0.02 && beside[4] > 0.95 * most && beside[3] > 0.3 * most && beside[5] > 0.3 * most && differ(card, cardWas) === 0, `"Rain falls downwind" at ${aside6} km: under the tower none of the storm's rain, and its hardest ${aside6} km down the wind (from 6 km up the wind to 12 down it: ${beside.map((v) => v.toFixed(2)).join(', ')}; at nought ${straight.map((v) => v.toFixed(2)).join(', ')}); the wetness the card lays, which darkens the cloud, is not moved`);
+    HE.HERO_TUNE.rainAside = aside6;
+    const dry = under('large-storm');
+    stand(N, { at: [CAM[0] - aside6 * 1000 * ax, CAM[2] - aside6 * 1000 * az], age: 0.35, shape: 'large-storm' });
+    N.RUN.CLOUD_RUN.frame();
+    N.RUN.CLOUD_RUN.frame();
+    const hard = rained(N);
+    const own = under(undefined);
+    ok(HR.HERO_NOW[0] === 0 && differ(own, a) === 0 && dry[0] < 0.5 * hard[0] && hard[0] > 0.05, `so a walker under the tower has the sky's own rain alone (rate ${dry[0].toFixed(3)}) and one ${aside6} km down the wind the storm's (${hard[0].toFixed(3)}); one of our own storms rains where it did`);
+    HE.HERO_TUNE.rainAside = 0;
     N.RUN.CLOUD_RUN.holdLevel(0);
     N.RUN.CLOUD_RUN.holdNow();
   }
@@ -401,14 +442,38 @@ const HERE = [CAM[0] + 9000, CAM[2] - 4000];
   const flag = N.ST.STORM_LAYERS[l0 * 4];
   const past = drawnAt(reach + R + 500);
   ok(near === 1 && flag > 0.5 && past === 0 && N.LY.BAND_HERO[0] === -1, `it is drawn while its circle comes within the storm layer's reach (to ${((reach + R) / 1000).toFixed(1)} km off) and not past it, no band held open for it there`);
-  // Young or dying it is the hero still, full grown, its layer a storm layer whatever our own storm would make of that age.
-  const ages = [0.001, 0.9].map((age) => {
-    stand(N, { at: HERE, age, shape: 'large-storm' });
-    N.RUN.CLOUD_RUN.frame();
-    N.RUN.CLOUD_RUN.frame();
-    return HR.HERO_NOW[0] === 1 && N.ST.STORM_LAYERS[l0 * 4] > 0.5;
-  });
-  ok(ages.every(Boolean), 'it stands full grown at every age');
+  // Its life, from the age the stand holds: its lid, its anvil's spread, its floor and its stage in words; its layer a storm layer at every one of them, whatever our own
+  // storm would make of that age, and its band growing with it.
+  {
+    const h8 = HG.HERO_U.h;
+    const seen = [0.001, 0.05, 0.1, 0.2, 0.35, 0.45, 0.6, 0.9].map((age) => {
+      stand(N, { at: HERE, age, shape: 'large-storm' });
+      for (let f = 0; f < 3; f++) N.RUN.CLOUD_RUN.frame();
+      const said = HR.heroReport();
+      return { age, live: HR.HERO_NOW[0] === 1 && N.ST.STORM_LAYERS[l0 * 4] > 0.5 && N.LY.BAND_HERO[0] === l0, lid: h8[6].x + h8[6].y, reach: HE.HERO_REACH[0] as number, top: HE.HERO_REACH[2] as number, band: N.LY.BAND_HERO[2] as number, open: (N.ST.STORM_BAND[l0] - N.ST.STORM_BAND_IN[l0]) as number, minutes: said.minutes as number, stage: said.stage as string };
+    });
+    const rising = seen.slice(0, 4);
+    ok(seen.every((s) => s.live) && rising.every((s, i) => i === 0 || (s.lid > rising[i - 1].lid && s.reach >= rising[i - 1].reach && s.top > rising[i - 1].top)) && seen.every((s, i) => i === 0 || s.minutes >= seen[i - 1].minutes) && seen.map((s) => s.stage).join() === 'growing,growing,growing,its anvil spreading,full grown,raining out,raining out,its anvil lingering', `it lives by its storm's age, drawn at every one: ${seen.map((s) => `${s.age} is minute ${s.minutes}, ${s.stage}, ${(s.top / 1000).toFixed(1)} km tall`).join('; ')}`);
+    // (Two bands: the march's, which holds all of it, and the one the storm table walks toward the ceiling, which the climb of our own storm in that slot raises too,
+    // from a stand-in's top on: never the ceiling's for a newborn.)
+    const low = seen.map((s) => N.ST.STORM_BAND_IN[l0] + s.open);
+    ok(seen.every((s) => s.band >= s.top - 1e-6) && seen[0].band < 6000 && low[0] < 6000 && low[0] < low[1] && low[1] < low[2] && low[2] < low[3], `and its layer's band is held open to its top at each and grows with it: walked to ${low.slice(0, 4).map((v) => (v / 1000).toFixed(1)).join(', ')} km as it climbs to ${seen.slice(0, 4).map((s) => (s.top / 1000).toFixed(1)).join(', ')}`);
+    // By its minutes on the console, and by the call a storm of the weather's is aged with: one clock.
+    stand(N, { at: HERE, minutes: 90, shape: 'large-storm' });
+    const held = N.TB.STORM_STAND[4];
+    for (let f = 0; f < 2; f++) N.RUN.CLOUD_RUN.frame();
+    const said = HR.heroReport().minutes;
+    HE.HERO_AGE[4] = 90;
+    HR.heroStandAge();
+    const same90 = Object.is(N.TB.STORM_STAND[4], held);
+    HE.HERO_AGE[4] = 181;
+    HR.heroStandAge();
+    const over = N.TB.STORM_STAND[4];
+    HE.HERO_AGE[4] = 0;
+    HR.heroStandAge();
+    ok(said === 90 && same90 && over >= 1 && N.TB.STORM_STAND[4] === 0, `held at 90 of its 180 minutes it stands at ${held.toFixed(3)} of a life; at its birth the stand is told nought, and once its life is done one or over`);
+    N.TB.STORM_STAND[4] = 0.35;
+  }
   stand(N, null);
   N.RUN.CLOUD_RUN.frame();
   ok(HR.HERO_NOW[0] === 0 && N.LY.BAND_HERO[0] === -1 && H[0] === -1 && N.SL.STORM_SLICE_U.slice(N.SL.STORM_SLICE_C0 * 4).every((v: number, i: number) => i % 4 !== 1 || v === 0) && S[7] === 0, 'and let go, nothing of it is left');
@@ -447,6 +512,7 @@ const HERE = [CAM[0] + 9000, CAM[2] - 4000];
   N.RUN.CLOUD_RUN.frame();
   ok(farOff.drawn === false && /farther off than the storm layer reaches/.test(farOff.why) && off.drawn === false && /Storms is off/.test(off.why) && HR.heroReport().why === undefined, 'a storm asked for in a made shape and not drawn in it is said why: too far off, or Storms off; with none asked for there is no reason to give');
   N.MP.CLOUD_MAP_TUNE.weatherAmp = amp;
+  HE.HERO_TUNE.rainAside = aside6;
 }
 
 // ------------------------------------------------------------------------------------------------ 5b. the light bake's room
@@ -509,6 +575,115 @@ const HERE = [CAM[0] + 9000, CAM[2] - 4000];
   r.frame();
   ok(same === 3, 'with no shape loaded the light bake\'s grids stand where the stack alone puts them, at any ceiling');
   ok(moves === 0 && holds === 3, `with one loaded they stand still while a storm in it comes, stands near, stands far off, gives way to our own and is let go (${moves} moves), and it stands whole in them (${seen.join('; ')})`);
+  // A whole life at speed, half a minute a frame, and born again: what the light is baked by (its grids' floor and stretch, and every number of the stack) never moves, so
+  // the bake never starts over; and the storm stands whole in the grids at every one of them.
+  {
+    const st = N.TB.STORM_STAND;
+    stand(N, { at: HERE, age: 0, shape: 'large-storm' });
+    const told = (): number[] => {
+      r.frame();
+      BK.bakeFloorOf(r.stackF, r.count, 180, N.SC.CLOUD_SCALE[0]);
+      return [I[5], I[14], I[19], ...BK.BAKE_ROOM, ...r.stackF.subarray(0, r.count * N.LY.CLOUD_LAYER_VEC4 * 4)];
+    };
+    const first = told();
+    const cell = BK.BAKE_GRIDS.far.cell * N.SC.CLOUD_SCALE[0];
+    let over = 0;
+    let out = 0;
+    let frames = 0;
+    let least = Infinity;
+    let most = 0;
+    let born = 0;
+    for (; frames < 420; frames++) {
+      const was = st[4];
+      HR.heroStoodOn(0.5);
+      if (st[4] < was) born++;
+      if (told().some((v, i) => !Object.is(v, first[i]))) over++;
+      if (!(HE.HERO_REACH[1] >= I[5]) || !(HE.HERO_REACH[2] <= I[5] + cell * BK.BAKE_GRIDS.far.slices * I[14])) out++;
+      least = Math.min(least, HE.HERO_REACH[2]);
+      most = Math.max(most, HE.HERO_REACH[2]);
+    }
+    ok(over === 0 && out === 0 && born === 1 && most > 11_000 && least < 3000, `nor does its life start the light over: in ${frames} frames of half a minute each, a whole life and its next birth, the grids' floor and stretch and the stack they are worked from moved ${over} times, and it stood whole in them at every one (its top from ${(least / 1000).toFixed(1)} to ${(most / 1000).toFixed(1)} km)`);
+    stand(N, null);
+    r.frame();
+    r.frame();
+  }
+}
+
+// ------------------------------------------------------------------------------------------------ 5c. the storm that stood before it had a life
+{
+  // Full grown, the turn, the bands and the rain's way at nought, the storm is to the bit the one drawn before it lived and turned (cc13660, where it stood full grown at every age).
+  const A_SRC = extractOldSrc('cc13660');
+  process.on('exit', () => rmSync(dirname(A_SRC), { recursive: true, force: true }));
+  register(pathToFileURL(join(REPO, 'tools', 'swg', 'tests', 'airLoader.mjs')).href, import.meta.url, { data: { roots: [A_SRC], packageBase: join(REPO, 'package.json') } });
+  const A = await tree(A_SRC);
+  const HRA = await load(A_SRC, 'sky/clouds/cloudHeroRun.ts');
+  const HEA = await load(A_SRC, 'sky/clouds/cloudHero.ts');
+  const HGA = await load(A_SRC, 'sky/clouds/cloudHeroGpu.ts');
+  attach(A);
+  HRA.HERO_IO.bytes = async (): Promise<Uint8Array> => FILE;
+  await HRA.heroShapeAsk(1);
+  HRA.HERO_RUN.landed = 1;
+  N.RUN.CLOUD_RUN.holdLevel(2);
+  N.RUN.CLOUD_RUN.holdNow();
+  const T = HE.HERO_TUNE;
+  const { turns, banding, rainAside } = T;
+  T.turns = 0;
+  T.banding = 0;
+  T.rainAside = 0;
+  const amp = N.MP.CLOUD_MAP_TUNE.weatherAmp;
+  A.MP.CLOUD_MAP_TUNE.weatherAmp = amp;
+  let frames = 0;
+  let numbers = 0;
+  let points = 0;
+  let cloud = 0;
+  let off = 0;
+  const words: string[] = [];
+  const keep = (_n: string, v: number): number => v;
+  const rowsOf = (M: Any): Any => M.heroLanesOf(M.heroRowsOf(PACKED.head));
+  const readOf = (M: Any): Any => M.heroReadNum(PACKED.block, PACKED.head.block);
+  const [rowsN, readN, rowsA, readA] = [rowsOf(HE), readOf(HE), rowsOf(HEA), readOf(HEA)];
+  const [pN, pA] = [HE.newHeroPoint(), HEA.newHeroPoint()];
+  const said = Object.keys(pA);
+  for (const [at, age, tau] of [[HERE, 0.3, 0], [[CAM[0], CAM[2]], 0.35, 40], [[30_100.5, -300.25], 0.28, 90], [[-20_000, 40_000], 0.38, 400]] as [number[], number, number][]) {
+    for (const M of [N, A]) {
+      M.RUN.CLOUD_IN.tau = 1_796_000_000.5 + tau;
+      M.RUN.CLOUD_RUN.frame();
+      const told = stand(M, { at, age, shape: 'large-storm' });
+      for (let f = 0; f < 3; f++) M.RUN.CLOUD_RUN.frame();
+      if ((M === N ? HR : HRA).HERO_NOW[0] !== 1) words.push(`${M === N ? 'now' : 'before'} not drawn at ${age}: ${told.join(' ')}`);
+    }
+    const mine = [...framed(N, at), ...HE.HERO_REACH, ...HE.HERO_SKIN, ...HE.HERO_LENGTHS, ...N.LY.BAND_HERO];
+    const theirs = [...framed(A, at), ...HEA.HERO_REACH, ...HEA.HERO_SKIN, ...HEA.HERO_LENGTHS, ...A.LY.BAND_HERO];
+    const d = differ(mine, theirs);
+    if (d !== 0) words.push(`${d} numbers of the frame at ${age}`);
+    numbers += mine.length;
+    frames++;
+    // And the rule itself, by the numbers each hands the card, at places all through the storm and at every step of a ray.
+    const [hN, hA] = [HG.HERO_U.h, HGA.HERO_U.h];
+    const [R, foot, top] = HE.HERO_REACH;
+    for (let i = 0; i < 30_000; i++) {
+      const a = rnd() * 2 * Math.PI;
+      const q = R * 1.05 * Math.sqrt(rnd());
+      const [x, y, z, step] = [hN[0].x + q * Math.cos(a), foot - 200 + rnd() * (top - foot + 400), hN[0].y + q * Math.sin(a), [0, 60, 300, 1200][i % 4]];
+      HE.heroPointOf(HE.HERO_NUM, keep, x, y, z, step, hN, rowsN, readN, pN);
+      HEA.heroPointOf(HEA.HERO_NUM, keep, x, y, z, step, hA, rowsA, readA, pA);
+      for (const k of said) if (!Object.is(pN[k], pA[k])) {
+        if (off++ < 3) words.push(`${k} ${pN[k]} for ${pA[k]} at (${x.toFixed(0)}, ${y.toFixed(0)}, ${z.toFixed(0)})`);
+      }
+      if (pN.turnX !== 0 || pN.turnZ !== 0) off++;
+      if (pN.H > 0) cloud++;
+      points++;
+    }
+  }
+  ok(words.length === 0 && off === 0 && frames === 4 && cloud > 10_000, `full grown, its turn, its bands and its rain's way at nought, it is the storm of before it lived, to the bit: ${numbers} numbers of ${frames} frames (what the card and the rain are handed, its reach, its lengths and its band) and ${said.length} answers of the rule at ${points} places, ${cloud} of them in its cloud${words.length ? ` (${words.slice(0, 5).join('; ')})` : ''}`);
+  T.turns = turns;
+  T.rainAside = rainAside;
+  T.banding = banding;
+  N.RUN.CLOUD_IN.tau = 1_796_000_000.5;
+  N.RUN.CLOUD_RUN.holdLevel(0);
+  N.RUN.CLOUD_RUN.holdNow();
+  stand(N, null);
+  N.RUN.CLOUD_RUN.frame();
 }
 
 // ------------------------------------------------------------------------------------------------ 6
@@ -528,15 +703,24 @@ const HERE = [CAM[0] + 9000, CAM[2] - 4000];
   let through = 0;
   let opened = 0;
   let cells = 0;
-  for (let w = 0; w < 24; w++) {
+  // Ten ages of its life, from a newborn to the last of its anvil: the bound is each one's own, so it is held to what stands then and by nothing larger.
+  const AGES = [0.35, 0.015, 0.04, 0.08, 0.12, 0.17, 0.42, 0.48, 0.6, 0.85];
+  const life = { ...HE.HERO_GROWN };
+  const byAge = AGES.map(() => ({ through: 0, opened: 0, reach: 0 }));
+  for (let w = 0; w < 40; w++) {
     const off = [(rnd() - 0.5) * RINGS.near.span, (rnd() - 0.5) * RINGS.near.span, (rnd() - 0.5) * RINGS.far.span, (rnd() - 0.5) * RINGS.far.span];
     const wind = [(rnd() - 0.5) * 60, (rnd() - 0.5) * 60];
     const lookLean = rnd() * 1.5;
     const base = 700 + rnd() * 900;
-    const far = rnd() * 60_000;
+    // (Each age stood from near to 60 km off.)
+    const far = (Math.floor(w / AGES.length) + rnd()) * 15_000;
     const way = rnd() * 2 * Math.PI;
     const st = { layer: 0, x: far * Math.sin(way), z: far * Math.cos(way), base, ceiling: 10_000 + rnd() * 3000, over: 800, ax: Math.cos(w), az: Math.sin(w), seed: rnd(), cut: 0.4, scale: 0.6 + rnd() * 0.5 };
-    HE.writeHero(st, HE.HERO_GROWN, PACKED.head, numbers);
+    HE.HERO_AGE.set([AGES[w % AGES.length], 0.12, 0.385, 0.154]);
+    HE.heroLifeInto(st, PACKED.head, life);
+    HE.writeHero(st, life, PACKED.head, numbers);
+    const its = byAge[w % AGES.length];
+    its.reach = HE.HERO_REACH[0] / st.scale;
     const h = HE.heroLanesOf(numbers);
     const top = Math.max(st.ceiling + 800, HE.HERO_REACH[2]);
     const lo0 = Math.min(base - 300, HE.HERO_REACH[1]);
@@ -562,7 +746,10 @@ const HERE = [CAM[0] + 9000, CAM[2] - 4000];
       bound[c * 2] = b.lo;
       bound[c * 2 + 1] = b.hi;
       cells++;
-      if (b.lo < b.hi) opened++;
+      if (b.lo < b.hi) {
+        opened++;
+        its.opened++;
+      }
     }
     const wl = Math.hypot(wind[0], wind[1]);
     const wd = [wind[0] / Math.max(wl, 1e-3), wind[1] / Math.max(wl, 1e-3)];
@@ -632,9 +819,13 @@ const HERE = [CAM[0] + 9000, CAM[2] - 4000];
         if (n === 0) without = cloudIn(0, walk(clear, camY, dir, 0, end));
         t = Math.max(e, t) + 400;
       }
-      if (without) through++;
+      if (without) {
+        through++;
+        its.through++;
+      }
     }
   }
+  ok(byAge.every((a) => a.through > 5) && byAge[1].opened < byAge[0].opened / 2 && byAge[1].reach < byAge[0].reach / 3, `at each of ten ages of its life its own term stops rays (${byAge.map((a, i) => `${AGES[i]}: ${a.through}`).join(', ')}), and a newborn opens the cells a newborn needs (${byAge[1].opened} for the grown one's ${byAge[0].opened}, its circle ${(byAge[1].reach / 1000).toFixed(1)} km for ${(byAge[0].reach / 1000).toFixed(1)})`);
   ok(bad === 0 && skipped > 1000 && opened > 100 && opened < cells * 0.6, `over a map with no cloud at all, no point of any jump holds any of the storm (${rays} rays aimed into it, ${skipped} jumps over ${(crossed / 1000).toFixed(0)} km, ${points} points; the storm opens ${((100 * opened) / cells).toFixed(1)}% of the cells); its base, wind, lean, scale and the rings' places all moved`);
   ok(through > 300, `and with the cells left as the map has them ${through} of those rays would have jumped into it: the storm's own term is what stops them`);
   // No hero: the bound to the bit.
@@ -658,8 +849,8 @@ const HERE = [CAM[0] + 9000, CAM[2] - 4000];
   ok(order.every((v, i) => v > 0 && (i === 0 || v > order[i - 1])), "a frame asks which shape is drawn before the table's step, and writes the hero before the slice's numbers and the bands");
   const follow = march.slice(march.indexOf('  private followHero(): void {'), march.indexOf('  private dropHero('));
   ok(/setTimeout\(this\.startHeroLater, 0\);/.test(follow) && !/marchGraph\(/.test(follow.slice(0, follow.indexOf('  private startHero(): void {'))) && /jobs\.push\(\.\.\.this\.compileBoth\(g\)\)/.test(follow) && /markCloudComputes\(\[made\.dens\], 'bake-hero'\);\n\s*jobs\.push\(Promise\.resolve\(r\.compileComputeAsync\(\[made\.dens\]\)\)/.test(follow) && /r\.initTexture\?\.\(shape\.picture\);/.test(follow) && /void Promise\.all\(jobs\)\.then\(\(\) => \{\n\s*if \(this\.heroNext !== made\) return;\n\s*made\.landed = true;\n\s*censusNow\(this\.renderer\);/.test(follow), "a hero's programs are made off the frame (a timer), compiled against both of the march's targets with the bake's densities, its picture on the card, and drawn once every one has landed and none was refused");
-  ok((follow.match(/program\((?:MARCH_PLAIN|jumpOf\(MARCH_PLAIN\)|bakeVariantOf\(bake\)|jumpOf\(bakeVariantOf\(bake\)\))\)\)/g) ?? []).length === 4 && /const make = turns\.shift\(\);/.test(follow) && /make\(\);\n\s*\} catch \(err\) \{\n\s*this\.heroDown\(/.test(follow) && /setTimeout\(\(\) => setTimeout\(turn, HERO_TURN_MS\), HERO_TURN_MS\);/.test(follow), 'one of its programs a turn, some frames between two, and one that cannot be made sets the hero alone down');
-  ok(/if \(!heroFits\(\)\) \{/.test(follow), 'and only where the card has room for its picture');
+  ok((follow.match(/program\((?:MARCH_PLAIN|jumpOf\(MARCH_PLAIN\)|bakeVariantOf\(bake\)|jumpOf\(bakeVariantOf\(bake\)\))\)\)/g) ?? []).length === 4 && /const make = turns\.shift\(\);/.test(follow) && /make\(\);\n\s*\} catch \(err\) \{\n\s*this\.heroDown\(/.test(follow) && /const rest = BAKE_QUICK\.screen > 0\.5 \? 0 : HERO_TURN_MS;\n\s*setTimeout\(\(\) => setTimeout\(turn, rest\), rest\);/.test(follow), 'one of its programs a turn, some frames between two in play and none behind the loading screen, and one that cannot be made sets the hero alone down');
+  ok(/if \(heroFits\(\)\) return true;/.test(follow), 'and only where the card has room for its picture');
   const render = march.slice(march.indexOf('  render(ctx: FxFrameContext'));
   ok(render.indexOf('this.heroLast = hero !== null;') > 0 && render.indexOf('this.heroLast = hero !== null;') < render.indexOf('this.bakeStep(ctx)') && /\n {4}c\.hero\(this\.heroLast && this\.heroSet !== null \? this\.heroSet\.dens : null\);/.test(march) && /this\.dens = dens !== null \? dens : this\.plainDens;/.test(bake), "the bake's lines are worked with the hero in them from the frame that draws it");
   ok(/if \(BAND_HERO\[0\] >= 0\) \{/.test(map) && /jumpHeroOf\(JUMP_MAP, select\(float\(l\)\.equal\(hB\.z\), float\(1\), float\(0\)\)/.test(map) && /const halfTexel = select\(farCell, float\(CLOUD_MAP_RINGS\.far\.span \/ JUMP_GRID\.far\.size \/ 2\)/.test(map), "and the map's bound is opened by this test's rule in the hero's own layer");
@@ -685,6 +876,11 @@ const HERE = [CAM[0] + 9000, CAM[2] - 4000];
   const pass: Any = Object.create(MA.GpuCloudPass.prototype);
   Object.assign(pass, { renderer: { backend: { device: { limits: {} } } }, heroSet: null, heroNext: null, heroQueued: false, heroLast: false, readsNext: null, landed: true, reads: 6, bakeKey: 3, drewLast: true, bakeSettled: () => settled, startHeroLater: () => { pass.heroQueued = false; started++; } });
   const later = (ms = 5): Promise<void> => new Promise((done) => setTimeout(done, ms));
+  // (The clouds wanted, as they are wherever a frame draws them; and a world whose weather brings no big storm: where one may come they are made ahead of any,
+  // `cloudHeroWeather.test.ts`.)
+  T.CLOUD_DRAW.want = true;
+  HE.HERO_TUNE.weather = 0;
+  void N.RUN.CLOUD_RUN.bigStormsWanted();
   R.landed = 0;
   stand(N, { at: HERE, age: 0.35, shape: 'large-storm' });
   N.RUN.CLOUD_RUN.frame();

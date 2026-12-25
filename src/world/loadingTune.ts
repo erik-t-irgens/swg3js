@@ -58,6 +58,12 @@ export const LOADING_TUNE = {
    */
   bakeWaitMs: 3000,
   /**
+   * How long a screen waits after its sweep for a big storm's programs, ms, on a world whose weather may bring one: they are begun with the clouds' others, long
+   * before, so it is what is left of them; and the longest the notice of a quality change or of the Effects switch waits for them. A technical bound: past it the
+   * screen lifts, they come in play, and our own storm stands in the big one's place till then.
+   */
+  stormWaitMs: 15000,
+  /**
    * A screen whose words and bar have not moved for this long, ms, says so: its line reads "<what>, waiting N s" and the
    * console says what it waits for, at this interval for as long as it waits (the owner's Mac's screen of 23 November stood
    * at 62% saying nothing). A technical bound: past every still step's ordinary length here (13 s), short of giving up.
@@ -97,6 +103,7 @@ const RANGES: Partial<Record<keyof LoadingTune, [number, number]>> = {
   gridSettleMs: [0, 60000],
   driverWaitMs: [0, 10000],
   bakeWaitMs: [0, 30000],
+  stormWaitMs: [0, 60000],
   stallSayMs: [1000, 600000],
   stepGiveUpMs: [1000, 3600000],
 };

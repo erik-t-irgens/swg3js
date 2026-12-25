@@ -14,9 +14,11 @@ import { climateFor } from '../../../src/world/weatherSchedule.ts';
 import { BAND_REACH, cleanLayer } from '../../../src/sky/clouds/cloudLayers.ts';
 import { CLOUD_GROUND, setGround } from '../../../src/sky/clouds/cloudGround.ts';
 import { RAIN_ROWS } from '../../../src/world/rainHere.ts';
-import type { HeroHead } from '../../../src/sky/clouds/cloudHero.ts';
+import { HERO_AGE, HERO_TUNE, type HeroHead } from '../../../src/sky/clouds/cloudHero.ts';
 import { heroTableInto } from '../../../src/sky/clouds/cloudHeroGpu.ts';
-import { HERO_NOW, HERO_RUN } from '../../../src/sky/clouds/cloudHeroRun.ts';
+import { HERO_NOW, HERO_RUN, heroStandAge } from '../../../src/sky/clouds/cloudHeroRun.ts';
+import { STORM_STAND } from '../../../src/sky/clouds/cloudStormTable.ts';
+import { bigStormAfter } from '../../../src/sky/clouds/cloudHeroBorn.ts';
 import { madeStorm } from './heroShapeMade.ts';
 
 let scavenges = 0;
@@ -92,7 +94,8 @@ const st = new Float64Array(2);
 run.frame();
 cloudsDebug({ storm: { at: 'here', age: 0.35, layer: 3 } });
 // With the word `hero` (`cloudHeroAlloc.test.ts`'s): that storm wears a made shape and is drawn in it (the shape here, its programs landed), so the table's answer,
-// the hero's numbers, its band, the slot our own storm steps aside in and the skip's bound of it are written every frame, the storm coming and going past the reach.
+// the hero's numbers, its band, the slot our own storm steps aside in and the skip's bound of it are written every frame, the storm living life after life (one in 6000
+// frames, its age told by its minutes) and coming and going past the reach.
 const HERO = process.argv.includes('hero');
 if (HERO) {
   const { packHero } = (await import('../../clouds/heroPack.mjs')) as unknown as { packHero: (name: string, s: unknown) => { head: HeroHead } };
@@ -103,19 +106,38 @@ if (HERO) {
   heroTableInto(head);
   cloudsDebug({ storm: { at: 'here', age: 0.35, layer: 3, shape: 'large-storm' } });
 }
+// With the word `weather`: it is the weather's own storm instead, none stood by hand, at a quarter of a second a frame: born in the frames before the first window and
+// alive through all of that one, gone in the second (the clock put half an hour before its birth, its life made six hours long).
+const WEATHER = process.argv.includes('weather');
+const TICK = new Float64Array([WEATHER ? 0.25 : 1]);
+// (Without it the weather's big storms are out: at a second a frame each window is seventeen hours of the clock, and their keeper lays its spells ahead again once in
+// eighteen, in a timer of its own, which would be the one thing a window made.)
+if (!WEATHER) run.big.detach();
 const drew = new Float64Array(1);
+/** The hero's minutes since its birth. */
+const old = new Float64Array(1);
 
 /** One frame: the clock a second on, the camera along, the day on, the weather's own level now and then, the run, the upload. */
 function frame(): void {
   st[0] += 1;
-  K[0] += 1;
-  K[1] += 1;
+  K[0] += TICK[0];
+  K[1] += TICK[0];
   cloudClockStep();
   I.dayTime = (I.dayTime + 0.00013) % 1;
-  I.camX += 1.7;
-  I.camZ -= 0.9;
+  I.camX += 1.7 * TICK[0];
+  I.camZ -= 0.9 * TICK[0];
   I.wLevel = 1.5 + Math.sin(st[0] * 0.001);
   I.wFollow = (st[0] & 1023) < 900 ? 1 : 0;
+  if (WEATHER) I.wFollow = 1;
+  else if (HERO) {
+    old[0] += 0.0301;
+    HERO_AGE[4] = old[0];
+    heroStandAge();
+    if (!(STORM_STAND[4] < 1)) {
+      old[0] = 0;
+      STORM_STAND[4] = 0;
+    }
+  }
   run.frame();
   // The upload and the dispatch's choice (pass 3, wave 2, maker B: `dispatch` writes the map's numbers, as `map.write` did here).
   run.dispatch();
@@ -130,27 +152,68 @@ try {
   // Without the flag the loop is left to the compiler.
 }
 const N = 60_000;
-async function measure(warm: number): Promise<{ made: number; scavenges: number }> {
+interface Window {
+  made: number;
+  scavenges: number;
+}
+/** What one window of `N` frames makes, taken after the young space has been emptied. */
+async function windowOf(): Promise<Window> {
+  for (let i = 0; i < 10; i++) await tick();
+  (globalThis as unknown as { gc: (o?: { type: string }) => void }).gc({ type: 'minor' });
+  await tick();
+  await tick();
+  await tick();
+  scavenges = 0;
+  const before = young();
+  frames(N);
+  const made = young() - before;
+  await tick();
+  return { made, scavenges };
+}
+const better = (a: Window, b: Window): boolean => a.made >= 0 && (a.scavenges < b.scavenges || (a.scavenges === b.scavenges && a.made < b.made));
+async function measure(warm: number): Promise<Window> {
   frames(warm);
   let best = { made: Infinity, scavenges: Infinity };
   // (The least of three clean windows. One that ends with less in the young space than it began with held a full collection, which would hide a number made: it
   // is no window, and another is taken, seven at the most.)
   for (let attempt = 0; attempt < 7; attempt++) {
     frames(2000);
-    for (let i = 0; i < 10; i++) await tick();
-    (globalThis as unknown as { gc: (o?: { type: string }) => void }).gc({ type: 'minor' });
-    await tick();
-    await tick();
-    await tick();
-    scavenges = 0;
-    const before = young();
-    frames(N);
-    const made = young() - before;
-    await tick();
-    if (made >= 0 && (scavenges < best.scavenges || (scavenges === best.scavenges && made < best.made))) best = { made, scavenges };
+    const got = await windowOf();
+    if (better(got, best)) best = got;
     if (best.scavenges === 0 && (best.made === 0 || attempt > 1)) break;
   }
   return best;
+}
+if (WEATHER) {
+  // The two windows again from the same birth, four times at the most, the least of each kept: the world come to anew each time, half an hour before it.
+  HERO_TUNE.life = 360;
+  let alive: Window = { made: Infinity, scavenges: Infinity };
+  let end = alive;
+  let lived = 0;
+  let after = 0;
+  const clean = (w: Window): boolean => w.scavenges === 0 && w.made < 0.05 * N;
+  for (let attempt = 0; attempt < 4 && !(clean(alive) && clean(end)); attempt++) {
+    const next = bigStormAfter(run.big.rule!, 1_796_000_000)!;
+    K[0] = next.born - 1800;
+    cloudClockStep();
+    I.camX = next.x;
+    I.camZ = next.z;
+    run.attach({ planetId: 'naboo', packId: 'naboo', weights: climateFor('naboo', 5), groundY: 12.5, renderer: { compute(_list: unknown): void {} } });
+    run.setLayers(six.map((l) => cleanLayer(l, null)));
+    cloudsDebug({ storm: null });
+    HERO_RUN.landed = 1;
+    frames(20_000);
+    drew[0] = 0;
+    const a = await windowOf();
+    lived = drew[0];
+    if (better(a, alive)) alive = a;
+    frames(2000);
+    const b = await windowOf();
+    after = drew[0] - lived;
+    if (better(b, end)) end = b;
+  }
+  console.log(JSON.stringify({ frames: N, made: alive.made, scavenges: alive.scavenges, drew: lived, endMade: end.made, endScavenges: end.scavenges, endDrew: after, stands: STORM_STAND[0] }));
+  process.exit(0);
 }
 const best = await measure(20_000);
 if (HERO) {

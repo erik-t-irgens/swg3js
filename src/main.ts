@@ -20256,6 +20256,18 @@ class App {
       BAKE_QUICK.waitMs = performance.now() - tBake;
       BAKE_QUICK.waits++;
     }
+    // And a big storm's programs, where this world's weather may bring one: begun with the clouds' others in the effects' warm-up above, so
+    // this waits out only what is left of them, a frame drawn each time it looks (the frame takes them up), and none is ever made in play.
+    CLOUD_READS.stormMs = 0;
+    if (CLOUD_READS.storm && !CLOUD_READS.storm()) {
+      this.loadingScreen.setWhat("a big storm's clouds");
+      const tStorm = performance.now();
+      while (!CLOUD_READS.storm() && performance.now() - tStorm < LOADING_TUNE.stormWaitMs) {
+        await new Promise((r) => setTimeout(r, 20));
+        this.drawFrame();
+      }
+      CLOUD_READS.stormMs = performance.now() - tStorm;
+    }
     // The driver check, on frames of its own after this one (`checkDriver`): whether the graphics driver is to blame
     // for a slow program, decided once a session, and nothing about the pacing. One screen a session, the first whose
     // check is not done, waits up to `driverWaitMs` for its tries (said under the title, so `__debug.loading()` shows

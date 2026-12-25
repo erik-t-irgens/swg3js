@@ -30,7 +30,7 @@
 
 import { CLOUD_LAYER_MAX, CLOUD_LAYER_VEC4, CLOUD_TYPES, type CloudTypeId } from './cloudLayers.ts';
 import { SHAPE_NUM, type ShapeOps } from './cloudShape.ts';
-import type { HeroCut } from './cloudHero.ts';
+import { heroThresholdOf, type HeroCut } from './cloudHero.ts';
 import { SHIPPED_CUTS } from './cloudRecipeTables.ts';
 // Step 2's part A: the clouds' one scale, folded into the frame's offsets (`recipeFrameInto`).
 import { CLOUD_SCALE } from './cloudScale.ts';
@@ -1559,7 +1559,7 @@ export function recipeCutWiredOf<N>(o: ShapeOps<N>, keep: (name: string, v: N) =
     f.anvilW = o.max(f.anvilW, an.A);
   }
   // The hero's threshold, from one toward the calibrated cut of "Hero fill" by H, as the anvil's: the lower of the two stands.
-  if (hero) out.frame.threshold = o.min(out.frame.threshold, o.add(o.sub(o.k(1), hero.H), o.mul(hero.cut, hero.H)));
+  if (hero) out.frame.threshold = o.min(out.frame.threshold, heroThresholdOf(o, hero));
   return out;
 }
 

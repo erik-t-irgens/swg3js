@@ -2,23 +2,24 @@
 // shape it wears (`cloudStormTable.ts`' own record of it: nought is our own storm, else a number of the list below), so nothing here or after it holds that there
 // is one storm or one shape.
 //
-//   - The shape is a packed file in the player's private folder. It is fetched, opened and handed to the card the first time a storm that wears it is stood, away
-//     from the frame; with no file, a damaged one, or a card without the room, our own storm stands in its place and the console says why.
+//   - The shape is a packed file in the player's private folder. It is fetched, opened and handed to the card as a world whose weather may bring one loads, else the
+//     first time a storm that wears it is stood, away from the frame; with no file, a damaged one, or a card without the room, our own storm stands in its place and
+//     the console says why.
 //   - Its programs are made then too, away from the frame, by the clouds' pass (`cloudMarch.ts`' `followHero`), which says here once they have landed
 //     (`HERO_RUN.landed`). Only from the next frame on does our own storm step aside in that storm's slot, so nothing is ever drawn by neither. A card that
 //     refuses one of them sets the hero alone down, for good (`heroRefused`): the clouds and our own storm go on.
-//   - Each frame: `heroAsk` before the storm table's step (which shape is drawn, how wide), the table answers with the nearest storm that wears it, and
-//     `heroRunStep` writes that storm's numbers for the card before the bands are packed.
+//   - Each frame: `heroAsk` before the storm table's step (which shape is drawn, how wide), the table answers with the nearest storm that wears it and its age, and
+//     `heroRunStep` works its life at that age and writes its numbers for the card before the bands are packed.
 //
 // A frame allocates nothing here: kept records, typed arrays.
 import { BAKE_ROOM } from './cloudBake.ts';
-import { HERO_GROWN, HERO_LENGTHS, HERO_REACH, HERO_SPAN, HERO_TUNE, heroSpan, type HeroStand } from './cloudHero.ts';
+import { HERO_AGE, HERO_GROWN, HERO_LENGTHS, HERO_REACH, HERO_SPAN, HERO_TUNE, heroLifeInto, heroMinutesInto, heroShareInto, heroSpan, type HeroLife, type HeroStand } from './cloudHero.ts';
 import { heroFrame, heroNone, heroTableInto, openHero, type HeroShape } from './cloudHeroGpu.ts';
 import { CLOUD_LAYER_MAX, CLOUD_LAYER_VEC4 } from './cloudLayers.ts';
 import { RECIPE_CUT_N, RECIPE_TUNE, recipeCutRowInto } from './cloudRecipe.ts';
 import { CLOUD_SCALE } from './cloudScale.ts';
 import { STORM_ANVIL, STORM_LAYERS, STORM_LAYER_FLOATS, STORM_TUNE, STORM_WORLD } from './cloudStorm.ts';
-import { LIST_REACH, STORM_FRAME_IN, STORM_HERO, STORM_HERO_IN, STORM_IN, STORM_IN_FLOATS, STORM_LIST, STORM_LIST_FLOATS, STORM_STAND, STORM_WORN } from './cloudStormTable.ts';
+import { LIST_REACH, STOOD_BY_HAND, STORM_FRAME_IN, STORM_HERO, STORM_HERO_IN, STORM_IN, STORM_IN_FLOATS, STORM_LIST, STORM_LIST_FLOATS, STORM_MOMENTS, STORM_STAND, STORM_WORN, stormStoodMoments } from './cloudStormTable.ts';
 
 /** A made shape: its name on the console, in words, and its file under the game's own address (private: converted or kept on the player's machine, never in the repository). */
 export interface HeroEntry {
@@ -40,6 +41,9 @@ export const HERO_RUN = {
   landed: 0,
   refused: false,
   why: '',
+  /** What the last shape took to be fetched and opened, and its last set of programs to be made, ms (each while other work went on). */
+  shapeMs: 0,
+  programsMs: 0,
 };
 /** The file's bytes (the tests put their own here). */
 export const HERO_IO = {
@@ -58,6 +62,8 @@ const CUT_AT = new Float64Array([-1.5]);
 /** The stand handed to the card's writer, and the one the light bake's room is worked for: kept records, written in place (each number started as a fraction, so none is ever made). */
 const STAND: HeroStand = { layer: 0.5, x: 0.5, z: 0.5, base: 0.5, ceiling: 0.5, over: 0.5, ax: 0.5, az: 0.5, seed: 0.5, cut: 0.5, scale: 0.5 };
 const ROOM: HeroStand = { layer: 0.5, x: 0.5, z: 0.5, base: 0.5, ceiling: 0.5, over: 0.5, ax: 0.5, az: 0.5, seed: 0.5, cut: 0.5, scale: 0.5 };
+/** The storm's life of the frame, written in place the same way. */
+const LIFE: HeroLife = { lid: 0.5, round: 0.5, under: 0.5, wear: 0.5, reveal: 0.5, anvil: 0.5, base: 0.5, down: 0.5, up: 0.5, hours: 0.5 };
 
 /** The calibrated cut of "Hero fill" (`recipeCutOf` over the row, in line, as our own anvil's is worked), into the stand. */
 function cutInto(): void {
@@ -95,6 +101,7 @@ export function heroShapeAsk(number: number): Promise<void> {
   R.loading = number;
   R.why = `${e.words} is being fetched; our own storm stands meanwhile`;
   job = (async () => {
+    const t0 = performance.now();
     let bytes: Uint8Array<ArrayBuffer> | null = null;
     try {
       bytes = await HERO_IO.bytes(e.file);
@@ -108,6 +115,7 @@ export function heroShapeAsk(number: number): Promise<void> {
       reachNow(shape);
       R.shape = shape;
       R.number = number;
+      R.shapeMs = performance.now() - t0;
       R.why = 'its programs are being made; our own storm stands meanwhile';
     } catch (err) {
       if (R.loading !== number) return;
@@ -137,22 +145,33 @@ export function heroRefused(why: string): void {
   sayWhy(`a made shape's program cannot be drawn on this card (${why}), so our own storm stands in its place until a reload; the other clouds go on`);
 }
 
-/** Whether a storm wears a made shape now, one of the table's or the one stood by hand wherever it stands (nothing of a frame's: asked as programs are made). */
+/** Whether a storm wears a made shape now, one of the table's or the one that stands wherever it is told to (nothing of a frame's: asked as programs are made). */
 export function heroWorn(): boolean {
   return STORM_WORN[0] > 0.5 || (STORM_STAND[0] > 0.5 && STORM_STAND[7] > 0.5);
 }
+/**
+ * What the weather of the world that stands may bring (`cloudHeroWeather.ts` writes it). [0] The shape its storms come in, by its number (nought: no big storms here):
+ * its file is fetched and its programs made as the world loads, with the clouds' others, and again behind the curtain of any change that makes the clouds anew, though
+ * no storm stands, so none of it is ever made in play. [1] One while such a storm lives or is to be born within some hours: the light bake then keeps room for it.
+ */
+export const HERO_WANT = new Float64Array(2);
+/** Whether a made shape's programs are wanted: a storm wears one, or the weather here may bring one that does. */
+export function heroWanted(): boolean {
+  return HERO_WANT[0] > 0.5 || heroWorn();
+}
 
-/** Before the storm table's step: which shape is drawn this frame, and the circle that holds it (the last frame's own, which only its dials and the scale move). */
+/** Before the storm table's step: which shape is drawn this frame, and the circle that holds it and its top (the last frame's own: a storm grows a few metres in one). */
 export function heroAsk(): void {
   STORM_HERO_IN[0] = 0;
   if (HERO_RUN.landed > 0 && HERO_RUN.landed === HERO_RUN.number) STORM_HERO_IN[0] = HERO_RUN.landed;
   STORM_HERO_IN[1] = HERO_REACH[0];
+  STORM_HERO_IN[2] = HERO_REACH[2];
 }
 
 /**
  * The run's step of a frame, after the storm layers are known: the nearest storm that wears the shape written for the card (`writeHero`), and whether it is near
- * enough to draw (its circle within the storm layer's reach, that layer a storm layer now). Its age, strength, axis and seed are the storm's own; it stands full
- * grown at every age (`HERO_GROWN`). And the light bake's room for one that may come.
+ * enough to draw (its circle within the storm layer's reach, that layer a storm layer now). Its age, strength, axis and seed are the storm's own, and its life is
+ * worked from that age (`heroLifeInto`). And the light bake's room for one that may come.
  */
 export function heroRunStep(stack: Float32Array, count: number): void {
   const H = STORM_HERO;
@@ -177,20 +196,69 @@ export function heroRunStep(stack: Float32Array, count: number): void {
   STAND.scale = sc;
   cutInto();
   if (H[9] < LIST_REACH[0] + STORM_HERO_IN[1] && STORM_LAYERS[l * STORM_LAYER_FLOATS] > 0.5) HERO_NOW[0] = 1;
-  heroFrame(STAND, HERO_GROWN, shape.head, HERO_NOW[0] > 0.5);
+  heroAgeInto();
+  heroLifeInto(STAND, shape.head, LIFE);
+  heroFrame(STAND, LIFE, shape.head, HERO_NOW[0] > 0.5);
   if (HERO_NOW[0] > 0.5) heroListInto();
+}
+/** The drawn storm's age and the moments it is read by, from the table's answer into its clock's record (`HERO_AGE`). */
+function heroAgeInto(): void {
+  const H = STORM_HERO;
+  HERO_AGE[0] = H[3];
+  HERO_AGE[1] = H[11];
+  HERO_AGE[2] = H[12];
+  HERO_AGE[3] = H[13];
+}
+
+/** The moments a storm stood where the stand says has, into the clock's record. */
+function stoodMomentsInto(): void {
+  stormStoodMoments();
+  HERO_AGE[1] = STORM_MOMENTS[0];
+  HERO_AGE[2] = STORM_MOMENTS[1];
+  HERO_AGE[3] = STORM_MOMENTS[2];
+}
+/**
+ * The age the stand is told (`STORM_STAND[4]`) from the minutes since that storm's birth, given in `HERO_AGE[4]`: a storm that lives by "Big storm life" stands where
+ * the stand says, its layer and place written already. One, or over, once its life is done. (By kept records: no number crosses the call.)
+ */
+export function heroStandAge(): void {
+  stoodMomentsInto();
+  heroShareInto();
+  STORM_STAND[4] = HERO_AGE[0];
+}
+/**
+ * The storm stood by hand moved on in its life by `minutes` of its own (the lab's "Let its life run"): a made storm's by its own clock, our own's by "Storm lifetime";
+ * past its end it is born again in the same place. Local, as the stand is.
+ */
+export function heroStoodOn(minutes: number): void {
+  if (STORM_STAND[0] !== STOOD_BY_HAND) return;
+  if (STORM_STAND[7] > 0.5) {
+    HERO_AGE[0] = STORM_STAND[4];
+    stoodMomentsInto();
+    heroMinutesInto();
+    HERO_AGE[4] += minutes;
+    heroStandAge();
+  } else STORM_STAND[4] += minutes / Math.max(STORM_TUNE.life, 1);
+  if (!(STORM_STAND[4] < 1)) STORM_STAND[4] = 0;
 }
 
 /**
- * The room the light bake's grids keep while a shape is loaded (`BAKE_ROOM`): from the lowest foot to the highest top a storm in it could stand with, the strongest
- * one in any layer that can hold storms. Worked whether or not one stands, so a storm that comes, goes or is let go moves nothing of the grids: a moved floor or
- * stretch would start the whole bake again, and the storm would stand four seconds in the plainer light each time. It moves once, as the shape is loaded.
+ * The room the light bake's grids keep for a storm in the shape loaded (`BAKE_ROOM`): from the lowest foot to the highest top it could stand with, the strongest one in
+ * any layer that can hold storms. A moved floor or stretch starts the whole bake again, four seconds of the plainer light, so it moves once and is kept (`ROOM_KEPT`)
+ * till the world is left: from the arrival where one lives or is due within hours, else hours before one is born, with none standing in the light that starts again. So
+ * its birth, its life and its end move nothing; and a sky with none near in time has the grids it had without any of this, to the bit.
  */
+const ROOM_KEPT = new Float64Array(1);
+/** A world is left (`cloudRun.ts`' `detach`): the next one's grids keep no room but for storms of its own. */
+export function heroRoomLeft(): void {
+  ROOM_KEPT[0] = 0;
+}
 function heroRoomInto(stack: Float32Array, count: number): void {
   const B = BAKE_ROOM;
   const shape = HERO_RUN.shape;
   B[0] = 0;
-  if (shape === null || STORM_TUNE.on < 0.5) return;
+  if (HERO_WANT[1] > 0.5 || heroWorn()) ROOM_KEPT[0] = 1;
+  if (shape === null || STORM_TUNE.on < 0.5 || ROOM_KEPT[0] < 0.5) return;
   const sc = CLOUD_SCALE[0];
   ROOM.scale = sc;
   ROOM.ceiling = STORM_FRAME_IN.groundY + sc * STORM_WORLD[0];
@@ -233,6 +301,12 @@ function whyNot(): string {
   if (!(STORM_IN[STORM_STAND[1] * STORM_IN_FLOATS] > 0.5)) return 'no layer here holds storms, so none stands';
   return 'it stands farther off than the storm layer reaches';
 }
+/** The part of its life the drawn storm is in, in words (`LIFE`, the frame's). */
+function heroStage(): string {
+  if (!(LIFE.reveal > 0)) return 'growing';
+  if (LIFE.under <= HERO_GROWN.under) return LIFE.reveal < HERO_GROWN.reveal ? 'its anvil spreading' : 'full grown';
+  return LIFE.base > 0 || LIFE.wear < 1 ? 'raining out' : 'its anvil lingering';
+}
 /** The hero in words (the console's). */
 export function heroReport(): Record<string, unknown> {
   const R = HERO_RUN;
@@ -243,10 +317,11 @@ export function heroReport(): Record<string, unknown> {
     asked: wears > 0 ? HERO_SHAPES[wears - 1].id : null,
     loaded: R.number > 0 ? { shape: HERO_SHAPES[R.number - 1].id, credit: R.shape?.head.credit } : null,
     programs: R.refused ? 'refused by this card' : R.landed > 0 ? 'landed' : R.number > 0 ? 'being made' : 'not made',
+    tookMs: { shape: Math.round(R.shapeMs), programs: Math.round(R.programsMs) },
     drawn: HERO_NOW[0] > 0.5,
     ...(wears > 0 && !(HERO_NOW[0] > 0.5) ? { why: whyNot() } : {}),
-    ...(H[0] >= 0 ? { layer: H[0], km: Math.round(H[9] / 100) / 10, slot: H[8], reachKm: Math.round(HERO_REACH[0] / 100) / 10, footM: Math.round(HERO_REACH[1]), topM: Math.round(HERO_REACH[2]) } : {}),
+    ...(H[0] >= 0 ? { layer: H[0], km: Math.round(H[9] / 100) / 10, slot: H[8], minutes: Math.round(HERO_AGE[4]), stage: heroStage(), reachKm: Math.round(HERO_REACH[0] / 100) / 10, footM: Math.round(HERO_REACH[1]), topM: Math.round(HERO_REACH[2]) } : {}),
     tune: { ...HERO_TUNE },
-    note: "clouds({ storm: { shape: 'large-storm', km: 40, bearing: 90, age: 0.35 } }) stands one (bearing in degrees, 0 toward +z and 90 toward +x; without it, straight ahead); clouds({ storm: null }) lets it go; clouds({ tune: { hero: { carving: 0.3, base: 'our own' } } }) moves its dials",
+    note: "clouds({ storm: { shape: 'large-storm', km: 40, bearing: 90, age: 0.35 } }) stands one (bearing in degrees, 0 toward +z and 90 toward +x; without it, straight ahead; age the share of its life it is held at, `minutes` that age by its own clock); clouds({ storm: null }) lets it go; clouds({ tune: { hero: { carving: 0.3, base: 'our own' } } }) moves its dials",
   };
 }

@@ -39,8 +39,8 @@ all.forEach((a, i) => {
   const per = a.made / a.frames;
   ok(a.scavenges === 0 && a.made >= 0 && per < 0.05 && a.said, `process ${i + 1} of 12: a hero storm's numbers make ${a.made} bytes over ${a.frames} frames (${per.toFixed(3)} a frame), its life and its wind moving`);
 });
-// And the clouds' whole frame with one standing in it (`cloudAllocOwn.ts` with its word `hero`): the table's answer, the slot our own storm steps aside in, the
-// band, the map's upload with the skip's bound of it, the storm near and then past the reach.
+// And the clouds' whole frame with one living in it (`cloudAllocOwn.ts` with its word `hero`): its age from its minutes, the table's answer, the slot our own storm
+// steps aside in, the band, the map's upload with the skip's bound of it, the storm near and then past the reach.
 interface Whole {
   frames: number;
   made: number;
@@ -53,5 +53,18 @@ while (frames.length < 3) frames.push(...((await Promise.all(Array.from({ length
 frames.forEach((a, i) => {
   const per = a.made / a.frames;
   ok(a.scavenges === 0 && a.made >= 0 && per < 0.05 && a.drew > 20_000, `process ${i + 1} of 3: the clouds' whole frame with a hero storm in it makes ${a.made} bytes over ${a.frames} frames (${per.toFixed(3)} a frame), the storm drawn in ${a.drew} of all its frames`);
+});
+// And with one the weather brings (its word `weather` besides): born, alive through one window, gone in the next, by the keeper that puts it in the stand
+// (`cloudHeroWeather.ts`) and the ring the common storms leave clear round it.
+interface Brought extends Whole {
+  endMade: number;
+  endScavenges: number;
+  stands: number;
+}
+const brought: Brought[] = [];
+while (brought.length < 3) brought.push(...((await Promise.all(Array.from({ length: Math.min(AT_ONCE, 3 - brought.length) }, () => run(whole, 'hero', 'weather')))) as unknown as Brought[]));
+brought.forEach((a, i) => {
+  const [per, end] = [a.made / a.frames, a.endMade / a.frames];
+  ok(a.scavenges === 0 && a.endScavenges === 0 && a.made >= 0 && a.endMade >= 0 && per < 0.05 && end < 0.05 && a.drew === a.frames && a.stands === 0, `process ${i + 1} of 3: with one of the weather's own alive in every frame it makes ${a.made} bytes over ${a.frames} (${per.toFixed(3)} a frame), and through the frames it ends in ${a.endMade} (${end.toFixed(3)})`);
 });
 console.log(`\ncloudHeroAlloc: ${checks} checks passed`);

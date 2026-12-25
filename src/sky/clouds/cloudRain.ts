@@ -442,8 +442,8 @@ function placeOf(out: RainPlace): void {
  * (whole texels, their middles), weighed by the camera's place between them, summed over the stack. `st.fu`/`st.fv` are the
  * read's scratch. The frame's `plan` and `frame` must be this frame's (`planRings`, the regions relative to the camera).
  *
- * A storm drawn in a made shape rains as our own storm in its place does (its tower stepped aside in the picture alone): every storm is read whole here and
- * on the ring (`STORM_WHOLE`).
+ * A storm that wears a made shape rains by the same rule as our own (its tower steps aside in the picture alone), and down the wind from it ("Rain falls downwind"):
+ * every storm is read whole here and on the ring (`STORM_WHOLE`).
  */
 export function rainAtCamera(stack: Float32Array, types: Float32Array, plan: Float64Array, frame: CloudMapFrame, T: CloudMapTune, count: number, st: RainState, out: RainPlace): void {
   st.plan = plan;

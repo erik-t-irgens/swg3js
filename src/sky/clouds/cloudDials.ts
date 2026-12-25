@@ -50,6 +50,7 @@ import { CLOUD_SCALE, CLOUD_SCALE_RANGE } from './cloudScale.ts';
 // Step 3: the Storms tab's dials.
 import { STORM_CEILING_RANGE, STORM_RANGE, STORM_TUNE, STORM_WORLD, stormPartMinutes, type StormDial } from './cloudStorm.ts';
 import { HERO_RANGE, HERO_SKIN, HERO_TUNE, PIECE_WORDS, type HeroDial } from './cloudHero.ts';
+import { BIG_WORLD } from './cloudHeroWeather.ts';
 
 /** A slider's step from its range: whole numbers over a hundred, halves over ten, hundredths below, thousandths under one. */
 function stepOf(min: number, max: number): number {
@@ -648,13 +649,20 @@ export function stormDialGroup(): DialGroup {
 
 /** The hero storm's tab (the lab's and the debug menu's), named here because the lab stands a storm from it and leaves its dials out of a kept sky. */
 export const HERO_GROUP = 'The hero storm';
-/** The numbers on the tab, in its order. (The lid's roundness, the erosion, the banding and the slow turn hold still at their starts and have no slider: no storm grows, dies or turns in a made shape yet.) */
-const HERO_DIAL_ORDER = ['size', 'anvilWidth', 'baseWidth', 'skinOut', 'skinIn', 'fill', 'carving', 'wispy', 'density', 'turn', 'fullShape'] as const;
+/** The numbers on the tab, in its order: the storm's life, its rain and its turning first, then its shape and its cloud. */
+const HERO_DIAL_ORDER = ['life', 'grown', 'rainAside', 'turns', 'banding', 'size', 'anvilWidth', 'baseWidth', 'skinOut', 'skinIn', 'fill', 'carving', 'wispy', 'density', 'turn', 'fullShape'] as const;
 /** Each dial's label, what it does with its start and why, and its unit. The console's keys are `clouds({ tune: { hero: { carving: 0.3 } } })`. */
-const HERO_WORDS: Record<'tower' | 'anvil' | 'base' | 'leanDownwind' | (typeof HERO_DIAL_ORDER)[number], readonly [label: string, note: string, unit?: string]> = {
+const HERO_WORDS: Record<'weather' | 'chance' | 'tower' | 'anvil' | 'base' | 'leanDownwind' | (typeof HERO_DIAL_ORDER)[number], readonly [label: string, note: string, unit?: string]> = {
+  weather: ['Big storms', "Whether the weather brings a big storm by itself now and then, on the worlds that can have one. It grows out of a stormy spell, stands for some two hours, rains itself out and wears away, and no small storm is born close to it. Off, the weather is just what it was without them. Starts on. Moving it builds nothing on a world that loaded with it on; turned on later, the storm's drawing is made in play that once."],
+  chance: ['Big storm chance', "This world's own: how many of its stormy spells bring one, and beside it about how many hours lie between two here, counted over the coming year of its own weather, so it moves a little with the day. More, oftener (at 1 every spell long enough); 0, never. Starts by world: Dantooine 0.25, Naboo, Corellia, Talus and Endor 0.12, Yavin 4, Dathomir, Rori and Kashyyyk 0.05, the rest none. Moved here it is this PC's alone."],
+  rainAside: ['Rain falls downwind (km)', "How far down the wind from the tower the big storm's rain comes down, for whoever stands under it. More, farther off, and the flat base under the tower dry; 0, it rains straight under the tower. Starts at 6: a great storm's rain falls beside its rising air, not through it. Where the whole sky rains, it rains there too.", 'km'],
   tower: ['Whose tower', "The storm's tower: the made shape's, our own storm's in the same place, or none (left out, so the anvil and the base can be looked at alone). It starts on the made shape. Moving it builds nothing."],
   anvil: ['Whose anvil', "The storm's anvil: the made shape's, our own storm's, or none. It starts on the made shape. Moving it builds nothing."],
   base: ['Whose base', "The low, broad skirt under the tower: the made shape's, our own storm's, or none. It starts on the made shape. Moving it builds nothing."],
+  life: ['Big storm life (min)', "How long a big storm lives, from its first heap to the last of its anvil. More, a longer life with every part of it slower. Starts at 180, three hours: real storms of this kind live for two to four, and our own small ones for 130 minutes.", 'min'],
+  grown: ['Stays grown', "How much of its life a big storm stands with its anvil out. More, a longer stand and a quicker growing and dying; less, more of its life spent coming and going. The rest is shared between them as in our own storms. Starts at 0.6, 108 minutes of 180."],
+  turns: ['Turns an hour', "How many times an hour the tower's heads and folds go round it, as a great storm slowly turns. The shape and the anvil stand still, so nothing swings like a toy. More, quicker; 0, it does not turn. Starts at 1.5, a turn in 40 minutes, about twenty metres a second at the tower's rim: half a real one's pace, since the slower turn looks the heavier.", 'an hour'],
+  banding: ['Hero bands (degrees)', "How far each kilometre of the tower is wound past the one under it, so its folds lean round it like the stripes on a barber's pole. More, more slanted, and from 10 the heads are drawn out into streaks; 0, none. Starts at 5, where the folds lean and the heads are still round.", '°'],
   size: ['Hero size', "How wide the whole storm is, times the shape as it was made. More, a wider storm; its height stays the world's (from the deck's base to the storm ceiling). Starts at 1, as it was made.", '×'],
   anvilWidth: ['Hero anvil width', 'How wide the anvil is, times the shape as it was made. More, a broader anvil on the same tower. Starts at 1, as it was made.', '×'],
   baseWidth: ['Hero base width', 'How wide the low skirt under the tower is, times the shape as it was made. More, a wider foot. Starts at 0.65: at 1 the skirt is as wide as the anvil, and from 40 km the storm stands like a mushroom.', '×'],
@@ -669,7 +677,7 @@ const HERO_WORDS: Record<'tower' | 'anvil' | 'base' | 'leanDownwind' | (typeof H
   fullShape: ['Hero full shape', 'How far off the shape is still read in full before a coarser copy takes over. More, the small heads stay from farther off, at a higher cost. Starts at 2: the tower goes to its half copy about 25 km off, and at 1 its heads were gone by there.', '×'],
 };
 const heroSet = (k: HeroDial, v: number | string): string[] => CLOUDS_TUNE_HOOK.tune({ hero: { [k]: v } });
-function heroChoice(k: 'tower' | 'anvil' | 'base' | 'leanDownwind', choices: readonly string[], get: () => string): Dial {
+function heroChoice(k: 'weather' | 'tower' | 'anvil' | 'base' | 'leanDownwind', choices: readonly string[], get: () => string): Dial {
   const [label, note] = HERO_WORDS[k];
   return { kind: 'choice', key: `tune.hero.${k}`, label, note, choices, get, set: (v: string) => heroSet(k, v) };
 }
@@ -679,7 +687,26 @@ function skinWords(v: number, most: number): string {
   const holds = HERO_SKIN[most] / CLOUD_SCALE[0];
   return holds > 0 && v > holds + 0.5 ? `held to ${Math.round(holds)}, the most the shape holds here` : '';
 }
-/** The hero storm's tab: whose each piece is, then its numbers. A storm that wears a made shape is stood by the lab's Shape and Stand it, or on the console (`clouds({ storm: { shape: 'large-storm', km: 40 } })`). */
+/** This world's "Big storm chance", kept as its storm ceiling is: moved from the world's own (never another world's, after a travel), and back to it; the hours it makes here said beside it. */
+function chanceDial(): NumberDial {
+  const [label, note] = HERO_WORDS.chance;
+  const set = (v: number): string[] => CLOUDS_TUNE_HOOK.tune({ hero: { chance: v } });
+  return {
+    kind: 'number',
+    key: 'tune.hero.chance',
+    label,
+    note,
+    min: 0,
+    max: 1,
+    step: 0.01,
+    unit: '',
+    get: () => BIG_WORLD[0],
+    set,
+    text: (v: number) => CLOUDS_TUNE_HOOK.bigHours(v),
+    hold: { value: () => BIG_WORLD[0], put: set, moved: () => BIG_WORLD[0] !== BIG_WORLD[1], clear: () => set(BIG_WORLD[1]) },
+  };
+}
+/** The hero storm's tab: whether the weather brings one and how often, whose each piece is, then its numbers. A storm that wears a made shape is stood by the lab's Shape and Stand it, or on the console (`clouds({ storm: { shape: 'large-storm', km: 40 } })`). */
 export function heroDialGroup(): DialGroup {
   const numbers = HERO_DIAL_ORDER.map((k): NumberDial => {
     const [label, note, unit] = HERO_WORDS[k];
@@ -688,10 +715,11 @@ export function heroDialGroup(): DialGroup {
     return { kind: 'number', key: `tune.hero.${k}`, label, note, min, max, step, unit: unit ?? '', get: () => HERO_TUNE[k], set: (v: number) => heroSet(k, v), ...(text ? { text } : {}) };
   });
   const lean = heroChoice('leanDownwind', ['on', 'off'], () => (HERO_TUNE.leanDownwind > 0.5 ? 'on' : 'off'));
+  const weather = heroChoice('weather', ['on', 'off'], () => (HERO_TUNE.weather > 0.5 ? 'on' : 'off'));
   return {
     title: HERO_GROUP,
-    note: "A storm drawn by a shape made outside the game, in our own light, haze, shadow and wind. Nothing here shows until one is stood: the lab's Shape and Stand it, or the console. More is more. No slider here builds anything.",
-    dials: [pieceDial('tower'), pieceDial('anvil'), pieceDial('base'), ...numbers, lean],
+    note: "A great storm drawn by a shape made outside the game, in our own light, haze, shadow and wind. The weather brings one now and then; to see one now, clouds({ storm: 'next' }) on the console moves this PC's weather on to its next, at the clearest of its grown hours, and the lab's Shape and Stand it stands one by hand. The rest shows only while one stands. More is more.",
+    dials: [weather, chanceDial(), pieceDial('tower'), pieceDial('anvil'), pieceDial('base'), ...numbers, lean],
   };
 }
 
@@ -868,9 +896,9 @@ export function situationDialGroups(): DialGroup[] {
 
 /**
  * How a recipe slider reaches the clouds' own setter (`cloudRun.ts`' `tuneClouds`, which also asks for the preparation behind the
- * loading screen): handed in by the run as it loads, so this file stays free of the run.
+ * loading screen): handed in by the run as it loads, so this file stays free of the run. `bigHours`: what a "Big storm chance" makes on this world, in words, handed in the same way.
  */
-export const CLOUDS_TUNE_HOOK: { tune: (o: Record<string, unknown>) => string[] } = { tune: () => ['the clouds are not loaded'] };
+export const CLOUDS_TUNE_HOOK: { tune: (o: Record<string, unknown>) => string[]; bigHours: (chance: number) => string } = { tune: () => ['the clouds are not loaded'], bigHours: () => '' };
 
 /** The march's dials in words (the keys stay the console's: `clouds({ tune: { march: { trace } } })`), and their units. */
 const MARCH_LABELS: Record<keyof typeof CLOUD_TUNE, string> = {

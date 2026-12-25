@@ -93,6 +93,12 @@ interface WorldStart {
    * where SWG's rows never thunder (Tatooine, Lok, Taanab, Hoth).
    */
   thunder?: Levels;
+  /**
+   * The world's "Big storm chance": how many of its stormy spells long enough to grow one bring a big storm (`cloudHeroBorn.ts`). Dantooine's plains, the real home
+   * of them, a quarter: one in some 44 hours of world time. The mild worlds half as many of theirs, the jungles and the swamps few. Absent, none: where SWG's
+   * rows never thunder, and on Mustafar, whose fire storms are its own. The owner's to move ("Big storm chance").
+   */
+  bigStorms?: number;
   why: string;
   low: Deck;
   middle: Deck;
@@ -136,6 +142,7 @@ export const CLOUD_CLIMATES: Readonly<Record<string, WorldStart>> = {
     ceiling: 11000,
     // SWG's rows thunder here: light thunder at level 2, heavy at 3, the big lightning storm at 4.
     thunder: [0, 0, 0.05, 0.1, 0.2],
+    bigStorms: 0.12,
     why: 'Mild green world of plains, swamps and lakes (lore); rain at its stormier levels: a low deck near 1.1 km of fair cumulus building through the afternoon with flat rolls of stratocumulus among it, giving way to nimbostratus as the rain comes; cirrus.',
     low: { types: ['cumulus', 'stratocumulus', 'nimbostratus'], shares: [[0.85, 0.75, 0.5, 0.2, 0.05], [0.15, 0.25, 0.3, 0.25, 0.15], [0, 0, 0.2, 0.55, 0.8]], cover: [0.16, 0.28, 0.41, 0.75, 0.95], base: 1100, cellSize: 1600, diurnal: 0.2 },
     middle: mid(['altocumulus', 'altostratus'], [0, 0.13, 0.29, 0.5, 0.5], 3800, { shares: [[1, 0.8, 0.6, 0.3, 0.2], [0, 0.2, 0.4, 0.7, 0.8]] }),
@@ -148,6 +155,7 @@ export const CLOUD_CLIMATES: Readonly<Record<string, WorldStart>> = {
     ceiling: 11000,
     // SWG's rows thunder here: light thunder at level 2, heavy at 3 and 4.
     thunder: [0, 0, 0.05, 0.1, 0.1],
+    bigStorms: 0.12,
     why: 'Temperate coastal Core world (lore: Coronet on the coast); rain at its stormier levels: a low deck near 0.9 km part stratocumulus, part cumulus off the sea, nimbostratus as the rain comes; cirrus (its spiral sheets are no real sky and are left out).',
     low: { types: ['stratocumulus', 'cumulus', 'nimbostratus'], shares: [[0.55, 0.55, 0.5, 0.3, 0.1], [0.45, 0.45, 0.3, 0.1, 0], [0, 0, 0.2, 0.6, 0.9]], cover: [0.18, 0.33, 0.5, 0.81, 0.95], base: 900, diurnal: 0.1 },
     middle: mid(['altostratus'], [0, 0, 0.28, 0.5, 0.45], 3800),
@@ -160,6 +168,7 @@ export const CLOUD_CLIMATES: Readonly<Record<string, WorldStart>> = {
     ceiling: 11000,
     // SWG's rows thunder here: light thunder at level 2, heavy at 3, the big lightning storm at 4.
     thunder: [0, 0, 0.05, 0.1, 0.2],
+    bigStorms: 0.12,
     why: 'Temperate world of the Corellian system (lore); its rows rain from the first level up: a low deck near 0.9 km of stratocumulus most days with cumulus in it, nimbostratus soon after; a high cirrostratus veil.',
     low: { types: ['stratocumulus', 'cumulus', 'nimbostratus'], shares: [[0.7, 0.6, 0.4, 0.2, 0.1], [0.3, 0.2, 0.1, 0, 0], [0, 0.2, 0.5, 0.8, 0.9]], cover: [0.23, 0.47, 0.67, 0.87, 0.95], base: 900 },
     middle: mid(['altostratus'], [0, 0.1, 0.28, 0.45, 0.45], 3500),
@@ -173,6 +182,7 @@ export const CLOUD_CLIMATES: Readonly<Record<string, WorldStart>> = {
     ceiling: 12000,
     // SWG's rows thunder here: light thunder at level 2, heavy at 3, the big lightning storm at 4 (its own storm share is larger at each).
     thunder: [0, 0, 0.05, 0.1, 0.2],
+    bigStorms: 0.25,
     why: 'Grassland and plains world (lore: savannas, steppes); rain from its first level: a low deck near 1.3 km of fair cumulus building by day over the plains and spreading here and there into flat stratocumulus, cumulonimbus rising from it as a plains storm when it rains; cirrus.',
     low: { types: ['cumulus', 'stratocumulus', 'cumulonimbus'], shares: [[0.85, 0.7, 0.55, 0.4, 0.3], [0.15, 0.2, 0.2, 0.2, 0.2], [0, 0.1, 0.25, 0.4, 0.5]], cover: [0.12, 0.24, 0.28, 0.32, 0.35], base: 1300, thickness: TOWER_TOP - 1300, cellSize: 1600, diurnal: 0.25 },
     middle: mid(['altocumulus'], [0.03, 0.1, 0.18, 0.17, 0.14], 4000),
@@ -195,6 +205,7 @@ export const CLOUD_CLIMATES: Readonly<Record<string, WorldStart>> = {
     ceiling: 11000,
     // SWG's rows thunder here: light thunder at level 2, heavy at 3 and 4.
     thunder: [0, 0, 0.05, 0.1, 0.1],
+    bigStorms: 0.12,
     why: 'Forest moon of towering forest, savanna and mountains (lore); rain at its stormier levels: a low deck near 1 km of cumulus over the canopy by day, stratocumulus thickening into nimbostratus as it rains; cirrus.',
     low: { types: ['cumulus', 'stratocumulus', 'nimbostratus'], shares: [[0.8, 0.6, 0.4, 0.15, 0.05], [0.2, 0.4, 0.4, 0.35, 0.15], [0, 0, 0.2, 0.5, 0.8]], cover: [0.17, 0.31, 0.44, 0.76, 0.9], base: 1000, diurnal: 0.2 },
     middle: mid(['altocumulus'], [0, 0.06, 0.13, 0.18, 0.14], 3800),
@@ -207,6 +218,7 @@ export const CLOUD_CLIMATES: Readonly<Record<string, WorldStart>> = {
     ceiling: 14000,
     // SWG's rows thunder here: light thunder at level 2, heavy at 3 and 4 (its own storm share is larger at each).
     thunder: [0, 0, 0.05, 0.1, 0.1],
+    bigStorms: 0.05,
     why: 'Hot jungle moon of marsh and fast rivers (lore); rain at its stormier levels: a low deck near 0.9 km of cumulus building hard through the afternoon, towering cumulus in it, cumulonimbus rising to 10 km as a tropical storm; high cirrus off the anvils thickening to a veil.',
     low: { types: ['cumulus', 'towering', 'cumulonimbus'], shares: [[0.8, 0.6, 0.4, 0.25, 0.15], [0.2, 0.35, 0.35, 0.3, 0.25], [0, 0.05, 0.25, 0.45, 0.6]], cover: [0.16, 0.28, 0.32, 0.4, 0.43], base: 900, thickness: TOWER_TOP - 900, diurnal: 0.3 },
     middle: mid(['altocumulus'], [0.01, 0.04, 0.06, 0.09, 0.09], 4000),
@@ -220,6 +232,7 @@ export const CLOUD_CLIMATES: Readonly<Record<string, WorldStart>> = {
     ceiling: 11000,
     // SWG's rows thunder here: light thunder at level 1, heavy at 2 and 3, the big lightning storm at 4 (its own storm share is larger at each).
     thunder: [0, 0.05, 0.1, 0.1, 0.2],
+    bigStorms: 0.05,
     why: 'World of twisted forest, swamp and mountain (lore); its rows rain from the first level and hang fog in two of its areas, its sheets show storm: a wet low deck near 0.4 km of stratus and dark stratocumulus, cumulonimbus rising from it as it rains; high cloud it hardly shows.',
     low: { types: ['stratus', 'stratocumulus', 'cumulonimbus'], shares: [[0.4, 0.35, 0.3, 0.25, 0.2], [0.6, 0.5, 0.45, 0.35, 0.3], [0, 0.15, 0.25, 0.4, 0.5]], cover: [0.31, 0.42, 0.51, 0.66, 0.7], base: 400, thickness: TOWER_TOP - 400, density: 1.2 },
     middle: mid(['altostratus'], [0, 0.14, 0.35, 0.56, 0.63], 4000),
@@ -232,6 +245,7 @@ export const CLOUD_CLIMATES: Readonly<Record<string, WorldStart>> = {
     ceiling: 13000,
     // SWG's rows thunder here: light thunder at level 2, heavy at 3 and 4.
     thunder: [0, 0, 0.05, 0.1, 0.1],
+    bigStorms: 0.05,
     why: "Naboo's moon, wetter and swampier than Naboo with rain more often (lore); rain at its stormier levels: a low deck near 0.8 km part stratocumulus, part cumulus, giving way to nimbostratus sooner than Naboo's; a little cirrus.",
     low: { types: ['stratocumulus', 'cumulus', 'nimbostratus'], shares: [[0.6, 0.5, 0.35, 0.15, 0.05], [0.4, 0.4, 0.25, 0.1, 0], [0, 0.1, 0.4, 0.75, 0.95]], cover: [0.23, 0.38, 0.58, 0.85, 0.95], base: 800, diurnal: 0.15 },
     middle: mid(['altostratus'], [0, 0.15, 0.35, 0.5, 0.5], 3500),
@@ -244,6 +258,7 @@ export const CLOUD_CLIMATES: Readonly<Record<string, WorldStart>> = {
     ceiling: 13000,
     // SWG's rows thunder here: light thunder at level 2, heavy at 3 and 4.
     thunder: [0, 0, 0.05, 0.1, 0.1],
+    bigStorms: 0.05,
     why: 'Wookiee world of immense forest, ocean and swamp (lore); rain at its stormier levels: a low deck near 0.9 km of humid cumulus building by day with towering cumulus among it, nimbostratus as the rain comes; cirrus.',
     low: { types: ['cumulus', 'towering', 'nimbostratus'], shares: [[0.8, 0.7, 0.45, 0.2, 0.1], [0.2, 0.3, 0.3, 0.2, 0.1], [0, 0, 0.25, 0.6, 0.8]], cover: [0.16, 0.28, 0.4, 0.75, 0.9], base: 900, diurnal: 0.25 },
     middle: mid(['altocumulus'], [0.01, 0.01, 0.1, 0.14, 0.1], 4000),
@@ -454,7 +469,7 @@ function keyOf(planetId: string | null | undefined, packId?: string | null, borr
  * pack's (a copy of a world, a sub-pack), then the world whose ground rules or sky it borrows (a world of his own: Granyon's
  * ground is Lok's, Rainier borrows Dantooine's sky), else the temperate default. Fresh records each call.
  */
-export function cloudStartFor(planetId: string | null | undefined, packId?: string | null, borrowId?: string | null): { key: string | null; why: string; layers: CloudLayer[]; scale: number; moist: number; ceiling: number } {
+export function cloudStartFor(planetId: string | null | undefined, packId?: string | null, borrowId?: string | null): { key: string | null; why: string; layers: CloudLayer[]; scale: number; moist: number; ceiling: number; thunder: readonly number[] | null; bigStorms: number } {
   const key = keyOf(planetId, packId, borrowId);
   const start = key ? CLOUD_CLIMATES[key] : DEFAULT_START;
   // Step 3's part 1: SWG's thunder laid in the low deck (or its storm deck, after the low and the high decks, so every deck before
@@ -463,7 +478,7 @@ export function cloudStartFor(planetId: string | null | undefined, packId?: stri
   // No world starts with its Middle deck (his word of 14 December, Mustafar and Hoth too); a world that wants a middle layer adds it
   // (`cloudDeckFor`, `add: 'middle'`, drawn by his recipe).
   const layers = [low, layerOf(start.high, DECK_NAMES.high), ...storm];
-  return { key, why: start.why, layers: copyStack(layers), scale: start.scale, moist: start.moist, ceiling: start.ceiling };
+  return { key, why: start.why, layers: copyStack(layers), scale: start.scale, moist: start.moist, ceiling: start.ceiling, thunder: start.thunder ?? null, bigStorms: start.bigStorms ?? 0 };
 }
 
 /**

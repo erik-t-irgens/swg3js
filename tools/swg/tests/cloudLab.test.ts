@@ -988,6 +988,46 @@ const ok = (what: string) => {
       assert.deepEqual(asked.pop(), { storm: { km: 0, age: 0.35 } });
       L.knobs.get('lab.storm.age').set(0.6);
       assert.equal(STORM_STAND[4], 0.6, 'Storm age moves the storm that stands');
+      // Let its life run: held to start; on, the storm lives on from where it was held, its slider and its number with it, and past its end it is born again; our own by
+      // Storm lifetime (20 here), a made one by its own clock.
+      const row = (L.fields.get('lab.storm.age') as FakeEl).parent!;
+      L.stormStep(1);
+      assert.ok(STORM_STAND[4] === 0.6 && L.knobs.get('lab.storm.run').get() === 0, 'held to start');
+      L.knobs.get('lab.storm.run').set(2);
+      L.stormStep(0.5);
+      assert.ok(Math.abs(STORM_STAND[4] - 0.65) < 1e-9 && L.stormAge === STORM_STAND[4], `two minutes a second for half a second is a twentieth of a life of 20 (${STORM_STAND[4]})`);
+      for (let i = 0; i < 8; i++) L.stormStep(0.5);
+      assert.ok(STORM_STAND[4] < 0.11 && STORM_STAND[0] === 1, `and past its end it is born again (${STORM_STAND[4].toFixed(3)})`);
+      STORM_STAND[7] = 1;
+      STORM_STAND[4] = 0.35;
+      const { HERO_AGE } = await import('../../../src/sky/clouds/cloudHero.ts');
+      L.stormStep(0.5);
+      const m = HERO_AGE[4];
+      L.stormStep(0.5);
+      assert.ok(Math.abs(HERO_AGE[4] - m - 1) < 1e-9 && STORM_STAND[4] > 0.35 && STORM_STAND[4] < 0.36, `a made storm's minute is its own clock's (${m.toFixed(2)} to ${HERO_AGE[4].toFixed(2)}, ${STORM_STAND[4].toFixed(4)} of its life)`);
+      L.stormShow();
+      const [shown, slid] = [(L.fields.get('lab.storm.age') as FakeEl).value, row.children.find((c) => c.type === 'range')!.value];
+      assert.ok(Math.abs(Number(shown) - STORM_STAND[4]) < 1e-3 && Number(slid) === STORM_STAND[4], `its number and its slider go with it (${shown}, ${slid})`);
+      {
+        // By the lab's own loop: a frame's own length, a tab come back to no more than a quarter of a second.
+        const [raf, opened] = [(globalThis as Any).requestAnimationFrame, L.open];
+        let next: (t: number) => void = () => {};
+        (globalThis as Any).requestAnimationFrame = (f: (t: number) => void): number => ((next = f), 0);
+        L.open = true;
+        L.lastFrame = 0;
+        L.loop();
+        const at = HERO_AGE[4];
+        next(5000);
+        const still = HERO_AGE[4];
+        next(5100);
+        const one = HERO_AGE[4];
+        next(65_100);
+        assert.ok(still === at && Math.abs(one - at - 0.2) < 1e-9 && Math.abs(HERO_AGE[4] - one - 0.5) < 1e-9, `each frame of the lab carries it on by its own length (${(one - at).toFixed(3)} minutes in a tenth of a second at two a second), and a minute away by no more than a quarter of a second`);
+        [L.open, L.lastFrame, L.lastStep] = [opened, 0, 0];
+        (globalThis as Any).requestAnimationFrame = raf;
+      }
+      STORM_STAND[7] = 0;
+      L.knobs.get('lab.storm.run').set(0);
       L.knobs.get('lab.storm.age').set(0.35);
       press('Let it go');
       assert.deepEqual(asked.pop(), { storm: null });

@@ -347,10 +347,10 @@ export function bakeFrame(): void {
 }
 
 /**
- * The room the grids keep for a hero storm (`cloudHeroRun.ts`' `heroRoomInto` writes it each frame): [0] 1 while a made shape is loaded on a world that can hold
- * storms, [1] the lowest foot and [2] the highest top such a storm could stand with (world y). Kept from the loading on, whether or not one stands, so the grids'
- * floor and stretch move once and never as a storm comes or goes: each move starts them again, four seconds of the plainer light. Nought with no shape loaded:
- * the grids are then as they are without any of this.
+ * The room the grids keep for a hero storm (`cloudHeroRun.ts`' `heroRoomInto` writes it each frame): [0] 1 where one stands or is due within hours, [1] the lowest
+ * foot and [2] the highest top such a storm could stand with (world y). Once kept it stays till the world is left, so the grids' floor and stretch move once and never
+ * as a storm comes or goes: each move starts them again, four seconds of the plainer light. Nought where none is near in time: the grids are then as they are without
+ * any of this.
  */
 export const BAKE_ROOM = new Float64Array(3);
 

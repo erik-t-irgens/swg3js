@@ -1,19 +1,20 @@
 // What a hero storm's numbers make a frame (`cloudHero.ts`' `writeHero`, the only part of it that runs on the main thread each frame; the rule itself runs on
 // the card): the storm written each frame with everything about it moving, its place, its wind, its ceiling, its life and the dials, as fractions. Over a
 // window with no collection, the least of three clean windows kept. Not a test itself: `cloudHeroAlloc.test.ts` runs it in twelve processes.
-// And the run's own two calls a frame (`cloudHeroRun.ts`' `heroAsk` and `heroRunStep`: the storm the table answers with, its stand, its band, its vectors, its row in
-// the storm list, the light bake's room for one), and the skip's numbers of it (`jumpHeroKept`).
+// And the run's own two calls a frame (`cloudHeroRun.ts`' `heroAsk` and `heroRunStep`: the storm the table answers with, its stand, its life from its age, its band, its
+// vectors, its row in the storm list, the light bake's room for one), that storm living life after life; the age a storm of the weather's is told (`heroStandAge`); and
+// the skip's numbers of it (`jumpHeroKept`).
 import v8 from 'node:v8';
 import { PerformanceObserver, constants as perfConstants } from 'node:perf_hooks';
 import { packHero } from '../../clouds/heroPack.mjs';
-import { HERO_GROWN, HERO_REACH, HERO_TUNE, HERO_VECS, writeHero, type HeroHead, type HeroLife, type HeroStand } from '../../../src/sky/clouds/cloudHero.ts';
+import { HERO_AGE, HERO_GROWN, HERO_REACH, HERO_TUNE, HERO_VECS, writeHero, type HeroHead, type HeroLife, type HeroStand } from '../../../src/sky/clouds/cloudHero.ts';
 import { BAKE_ROOM } from '../../../src/sky/clouds/cloudBake.ts';
-import { HERO_NOW, HERO_RUN, heroAsk, heroRunStep } from '../../../src/sky/clouds/cloudHeroRun.ts';
+import { HERO_NOW, HERO_RUN, HERO_WANT, heroAsk, heroRunStep, heroStandAge } from '../../../src/sky/clouds/cloudHeroRun.ts';
 import { heroTableInto } from '../../../src/sky/clouds/cloudHeroGpu.ts';
 import { JUMP_HERO, JUMP_HERO_IN, jumpHeroKept } from '../../../src/sky/clouds/cloudJump.ts';
 import { CLOUD_LAYER_VEC4, CLOUD_STACK_FLOATS } from '../../../src/sky/clouds/cloudLayers.ts';
 import { STORM_LAYERS, STORM_LAYER_FLOATS } from '../../../src/sky/clouds/cloudStorm.ts';
-import { STORM_HERO, STORM_IN, STORM_IN_FLOATS, STORM_LIST } from '../../../src/sky/clouds/cloudStormTable.ts';
+import { STORM_HERO, STORM_IN, STORM_IN_FLOATS, STORM_LIST, STORM_STAND } from '../../../src/sky/clouds/cloudStormTable.ts';
 import { madeStorm } from './heroShapeMade.ts';
 
 let scavenges = 0;
@@ -27,17 +28,20 @@ const tick = () => new Promise((r) => setImmediate(r));
 const { head } = packHero('A ball between two slabs', madeStorm()) as { head: HeroHead };
 // Kept records, every field that will hold a fraction started as one.
 const stand: HeroStand = { x: 1200.5, z: -800.25, base: 900.5, ceiling: 11000.5, over: 799.5, ax: 0.8, az: 0.6, seed: 0.31, cut: 0.42, scale: 0.95, layer: 2 };
-const life: HeroLife = { ...HERO_GROWN, lid: 11000.5, under: -900.5, wear: 0.01, reveal: 1.5, anvil: 0.99, base: 0.98, down: 1.81, up: 0.99, hours: 0.01 };
+const life: HeroLife = { ...HERO_GROWN, lid: 11000.5, round: 4500.5, under:-900.5, wear: 0.01, reveal: 1.5, anvil: 0.99, base: 0.98, down: 1.81, up: 0.99, hours: 0.01 };
 const T = HERO_TUNE;
 T.turns = 1.5;
 T.banding = 4.5;
 const out = new Float32Array(HERO_VECS * 4);
-const st = new Float64Array(2);
+/** [0] seconds, [1] a sum of what is worked, [2] the storm's minutes since its birth: a whole life in 6000 frames. */
+const st = new Float64Array(3);
 const STACK = new Float32Array(CLOUD_STACK_FLOATS);
 const AT = CLOUD_LAYER_VEC4 * 4;
 HERO_RUN.shape = { head, picture: null as never };
 HERO_RUN.number = 1;
 HERO_RUN.landed = 1;
+// (On a world whose weather brings one soon, so the light bake's room for it is worked every frame.)
+HERO_WANT.fill(1);
 heroTableInto(head);
 STORM_LAYERS[STORM_LAYER_FLOATS] = 1;
 STORM_IN[STORM_IN_FLOATS] = 1;
@@ -54,6 +58,7 @@ function frame(): void {
   life.wear = 0.5 + 0.5 * Math.sin(t * 0.03);
   life.reveal = 1 + 0.75 * Math.sin(t * 0.04);
   life.down = 1.5 + 0.31 * Math.sin(t * 0.05);
+  life.round = 3000.5 + 1500.5 * Math.sin(t * 0.06);
   life.hours = t / 3600;
   T.leanDownwind = (st[0] & 64) === 0 ? 1 : 0;
   writeHero(stand, life, head, out);
@@ -63,7 +68,15 @@ function frame(): void {
   H[0] = (st[0] & 32) === 0 ? 1 : -1;
   H[1] = stand.x;
   H[2] = stand.z;
-  H[3] = 0.35 + 0.1 * Math.sin(t * 0.01);
+  // (Its age by the call a storm of the weather's is aged with, from its minutes; its moments the table's, moving.)
+  st[2] += 0.0301;
+  HERO_AGE[4] = st[2];
+  heroStandAge();
+  if (!(STORM_STAND[4] < 1)) st[2] = 0;
+  H[3] = STORM_STAND[4];
+  H[11] = 0.12 + 0.02 * Math.sin(t * 0.01);
+  H[12] = 0.385;
+  H[13] = 0.154;
   H[4] = 1.05 + 0.1 * Math.sin(t * 0.02);
   H[5] = stand.ax;
   H[6] = stand.az;

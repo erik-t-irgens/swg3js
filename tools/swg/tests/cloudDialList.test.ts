@@ -35,6 +35,7 @@ import { KEPT_PIN_KEY, isKeptPin, keptPinOf, keptPinState, keptSkyArgs, pinKeptS
 import { STORM_TUNE } from '../../../src/sky/clouds/cloudStorm.ts';
 import { CLOUD_SCALE } from '../../../src/sky/clouds/cloudScale.ts';
 import { HERO_SKIN, HERO_TUNE } from '../../../src/sky/clouds/cloudHero.ts';
+import { CLOUD_CLIMATES, cloudStartFor } from '../../../src/sky/clouds/cloudClimate.ts';
 import { dialMoved, dialState, dialText, movedArgs, putDialState, resetDials, snapDial, type ChoiceDial, type Dial, type NumberDial } from '../../../src/ui/dials.ts';
 import { ARGS_MOST, evaluateArgs, readStore, startCalls, togglePin, writeStore, type CallRecord } from '../../../src/ui/debugModel.ts';
 import { LAB_DEFAULTS, LAB_QUIET, labLayer, labPlacesOf, labStageWorld, labTypeOf, labWorlds, readLabState } from '../../../src/lab/labMath.ts';
@@ -110,8 +111,6 @@ const plain = (d: Dial) => ({ key: d.key, kind: d.kind, label: d.label, note: d.
 }
 
 // ---- 3. every key the game reads reachable; what was taken out is read by nothing
-/** The hero storm's four that hold still at their starts, no storm growing, dying or turning in a made shape: in the rule, off the page. */
-const HERO_STILL = ['lidRound', 'erodes', 'banding', 'turns'];
 {
   const keys = new Set(set.groups.flatMap((g) => g.dials.map((d) => d.key)));
   const want: string[] = [
@@ -126,8 +125,9 @@ const HERO_STILL = ['lidRound', 'erodes', 'banding', 'turns'];
     // Step 3 (storms): the Storms tab, the switch and this world's ceiling among it.
     ...Object.keys(STORM_TUNE).map((k) => `tune.storms.${k}`),
     'tune.storms.ceiling',
-    // The hero storm's, but the four that hold still.
-    ...Object.keys(HERO_TUNE).filter((k) => !HERO_STILL.includes(k)).map((k) => `tune.hero.${k}`),
+    // The hero storm's, and this world's "Big storm chance" among them.
+    ...Object.keys(HERO_TUNE).map((k) => `tune.hero.${k}`),
+    'tune.hero.chance',
     // The fixer's of 3 December: each type's own row and the mix's soft borders, which the game reads (packed for the card, read by the
     // map, the mixes and a new layer) and no slider reached.
     ...CLOUD_TYPES.flatMap((t) => Object.keys(CLOUD_TYPE_TUNE[t]).map((k) => `tune.types.${t}.${k}`)),
@@ -184,9 +184,11 @@ const HERO_STILL = ['lidRound', 'erodes', 'banding', 'turns'];
   const tab = set.groups.find((g) => g.title === 'The hero storm')!;
   const was = { ...HERO_TUNE };
   const at = (k: string) => tab.dials.find((d) => d.key === `tune.hero.${k}`)!;
-  ok(set.groups[set.groups.indexOf(tab) - 1].title === 'Storms' && tab.dials.length === Object.keys(HERO_TUNE).length - HERO_STILL.length && HERO_STILL.every((k) => !tab.dials.some((d) => d.key === `tune.hero.${k}`)), `the hero storm's tab stands after the Storms', ${tab.dials.length} dials: the four that hold still are not among them`);
+  ok(set.groups[set.groups.indexOf(tab) - 1].title === 'Storms' && tab.dials.length === Object.keys(HERO_TUNE).length + 1 && tab.dials[0].label === 'Big storms' && tab.dials[1].label === 'Big storm chance' && ['Big storm life (min)', 'Stays grown', 'Rain falls downwind (km)', 'Turns an hour', 'Hero bands (degrees)'].every((w) => tab.dials.some((d) => d.label === w)), `the hero storm's tab stands after the Storms', a dial for each of its ${tab.dials.length} numbers: whether the weather brings one and how often first, its life, its rain and its turning among them`);
   const bad: string[] = [];
+  const chance = at('chance') as NumberDial;
   for (const d of tab.dials) {
+    if (d === chance) continue;
     if (dialMoved(set, d)) bad.push(`${d.key} moved before anything did`);
     if (!/[Ss]tarts? (?:on|at)/.test(d.note)) bad.push(`${d.key} does not say its start`);
     // The number its words give is the number it starts at (a start moved without its words would have him read the old one).
@@ -195,6 +197,25 @@ const HERO_STILL = ['lidRound', 'erodes', 'banding', 'turns'];
     if (d.kind === 'number' && (!/More, /.test(d.note) || snapDial(d.get(), d.min, d.max, d.step) !== d.get())) bad.push(`${d.key} does not say what more does, or starts off its step`);
   }
   ok(bad.length === 0, `each says its start, and each number what more of it does, standing on its slider's step (${bad.join('; ')})`);
+  // This world's chance: the worlds' own are the words' numbers; moved, it says the hours it makes and stands apart from the world's own, and goes back to it; between
+  // worlds it says there is none to set.
+  {
+    const told = new Map<string, number>();
+    for (const m of chance.note.slice(chance.note.indexOf('Starts by world:')).matchAll(/([A-Z][A-Za-z4, ]*?(?: and [A-Z][a-z]+)?) (0\.\d+)/g)) for (const w of m[1].split(/, | and /)) told.set(w.toLowerCase().replace('yavin 4', 'yavin4').trim(), Number(m[2]));
+    const own = new Map(Object.keys(CLOUD_CLIMATES).map((id) => [id, cloudStartFor(id, id).bigStorms] as const).filter(([, c]) => c > 0));
+    ok(told.size === own.size && [...own].every(([id, c]) => told.get(id) === c), `"Big storm chance" says every world's own (${[...own].map(([id, c]) => `${id} ${c}`).join(', ')})`);
+    const text = dialText(chance);
+    const own0 = chance.get();
+    chance.set(0.5);
+    const more = dialText(chance);
+    const copied = movedArgs(set);
+    chance.hold!.clear();
+    ok(own0 === CLOUD_CLIMATES.naboo.bigStorms && /^0\.12 one in about \d+ hours here$/.test(text) && /^0\.50? one in about \d+ hours here$/.test(more) && copied.includes('hero: { chance: 0.5 }') && chance.get() === own0 && !dialMoved(set, chance) && /More, /.test(chance.note), `it says the hours it makes on this world (${text}; ${more}), copies out as the console's line, and goes back to the world's own`);
+    CLOUD_RUN.detach();
+    const none = chance.set(0.5);
+    ok(chance.get() === 0 && !dialMoved(set, chance) && /^0(?:\.00)?$/.test(dialText(chance).trim()) && /no world stands/.test(none.join()), `and with no world there is none to set (${none.join()})`);
+    CLOUD_RUN.attach({ planetId: 'naboo', packId: 'naboo', weights: climateFor('naboo', 5), groundY: 12.5, renderer: null });
+  }
   // Moved by its own slider or button, it copies out as one console line, and that line puts the same numbers back.
   (at('carving') as NumberDial).set(0.3);
   (at('base') as ChoiceDial).set('our own');

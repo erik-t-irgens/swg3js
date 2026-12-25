@@ -9,17 +9,19 @@
 //   6. Its reach: past the circle, under the foot and over the top it says, H is nought, whatever the copy, the sky, the size, the skins and the life.
 //   7. The skins: never past what the bytes hold: the heart whole and the far air clear at any slider, sky and size.
 //   8. The clouds' scale: at half of it the whole storm is the same storm half the size.
-//   9. The numbers of a storm's life, held still at the full-grown one: their dials change nothing now, to the bit; each does its work when it is moved. And each
-//      piece can be our own or none.
+//   9. The numbers of a storm's life, held at the full-grown one: its dials change nothing, to the bit; each number does its work when it is moved. The turn and the
+//      bands move the place our noise is read at and nothing of the shape, and at nought not even that, to the bit. And each piece can be our own or none.
 //  10. One text for the card and node: the rule over things that are not numbers answers the same to the bit.
 //  11. Its starts are our own storms' where they say so, and every dial has its slider; its heights come from one rule and its lengths are its anvil's own.
-//  12. The march's lines: the hero is worked in the storm's own layer alone, and the bands hold it whole.
+//  12. The march's lines: the hero is worked in the storm's own layer alone, its noise read where the turn says, and the bands hold it whole.
+//  13. Its life from its age: nothing there at birth and at the end, its parts met, no pop at any half minute, the grown storm to the bit in between; its reach holds
+//      it at every age and is near; and its clock, whose minutes and whose shares are one another's.
 //
 // Run: node tools/swg/tests/cloudHero.test.ts
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { packHero } from '../../clouds/heroPack.mjs';
-import { HERO_GROWN, HERO_LAYER_AT, HERO_LENGTHS, HERO_NUM, HERO_RANGE, HERO_REACH, HERO_ROWS, HERO_SKIN, HERO_SPAN, HERO_TUNE, HERO_VECS, PIECE_NONE, PIECE_OURS, heroLanesOf, heroPointOf, heroReadNum, heroRowsOf, heroSpan, heroStepOf, newHeroPoint, writeHero, type HeroHead, type HeroLife, type HeroOps, type HeroPoint, type HeroRead, type HeroStand } from '../../../src/sky/clouds/cloudHero.ts';
+import { HERO_AGE, HERO_GROWN, HERO_LAYER_AT, HERO_LENGTHS, HERO_NUM, HERO_RANGE, HERO_REACH, HERO_ROWS, HERO_SKIN, HERO_SPAN, HERO_TUNE, HERO_VECS, PIECE_NONE, PIECE_OURS, heroLanesOf, heroLeadsOf, heroLifeInto, heroMinutesInto, heroPointOf, heroReadNum, heroRowsOf, heroShareInto, heroSpan, heroStepOf, heroThresholdOf, newHeroPoint, writeHero, type HeroHead, type HeroLife, type HeroOps, type HeroPoint, type HeroRead, type HeroStand } from '../../../src/sky/clouds/cloudHero.ts';
 import { BALL, LEAN, ballFar, madeStorm } from './heroShapeMade.ts';
 import { SHAPE_NUM } from '../../../src/sky/clouds/cloudShape.ts';
 import * as RC from '../../../src/sky/clouds/cloudRecipe.ts';
@@ -44,7 +46,7 @@ const between = (a: number, b: number): number => a + (b - a) * rnd();
 const keep = (_n: string, v: number): number => v;
 /** The game's own starts, for the owner's eye; and the dials the made-up shape is held to, given outright so that no check hangs on where a slider starts. */
 const STARTS = { ...HERO_TUNE };
-const START = { ...STARTS, skinIn: 400, skinOut: 200, baseWidth: 1, carving: 0, wispy: 0, fullShape: 2 };
+const START = { ...STARTS, skinIn: 400, skinOut: 200, baseWidth: 1, carving: 0, wispy: 0, fullShape: 2, turns: 0, banding: 0 };
 const made = madeStorm();
 const { head, block } = packHero('A ball between two slabs', made) as { head: HeroHead; block: Uint8Array };
 const rows = heroLanesOf(heroRowsOf(head));
@@ -403,9 +405,9 @@ const SKIES: [string, Partial<HeroStand>][] = [['Naboo\'s 11 km sky', {}], ['a l
 // ------------------------------------------------------------------------------------------------ 8
 {
   let worst = 0;
-  for (const [life, small] of [[{}, {}], [{ lid: 7000, wear: 0.3 }, { lid: 3500, wear: 0.3 }], [{ under: 4000, reveal: 0.6 }, { under: 2000, reveal: 0.6 }]] as Partial<HeroLife>[][]) {
-    const a = stood({}, life, { lidRound: 3000 });
-    const b = stood({ scale: 0.5, base: 450, ceiling: 5500, over: 400 }, small, { lidRound: 3000 });
+  for (const [life, small] of [[{}, {}], [{ lid: 7000, round: 3000, wear: 0.3, reveal: 0 }, { lid: 3500, round: 1500, wear: 0.3, reveal: 0 }], [{ under: 4000, reveal: 0.6 }, { under: 2000, reveal: 0.6 }]] as Partial<HeroLife>[][]) {
+    const a = stood({}, life);
+    const b = stood({ scale: 0.5, base: 450, ceiling: 5500, over: 400 }, small);
     ok(b.reach.every((v, i) => Math.abs(v * 2 - a.reach[i]) < 0.01), `at half the clouds' scale it reaches half as far, ${b.reach.map((v) => v.toFixed(0)).join(', ')} m for ${a.reach.map((v) => v.toFixed(0)).join(', ')}`);
     for (let i = 0; i < 10_000; i++) {
       const [x, y, z, step] = [between(-9000, 9000), between(0, 13000), between(-9000, 9000), between(0, 3000)];
@@ -420,11 +422,11 @@ const SKIES: [string, Partial<HeroStand>][] = [['Naboo\'s 11 km sky', {}], ['a l
 // ------------------------------------------------------------------------------------------------ 9
 {
   const a = stood();
-  const b = stood({}, { hours: 0 }, { lidRound: 900, erodes: 50 });
+  const b = stood({}, { hours: 0 }, { life: 60, grown: 0.3, turns: 1.5 });
   const pts = Array.from({ length: 20_000 }, () => [between(-9000, 9000), between(500, 12500), between(-9000, 9000)] as const);
-  const all = (s: Stood): { H: number; tower: number; anvil: number; base: number; above: number }[] => pts.map((p) => ({ ...s.at(...p) }));
+  const all = (s: Stood): HeroPoint<number>[] => pts.map((p) => ({ ...s.at(...p) }));
   const A = all(a);
-  ok(all(b).every((p, i) => same(p, A[i])), 'held at the full-grown storm, the dials of its life change no number, to the bit');
+  ok(all(b).every((p, i) => Object.entries(p).every(([k, v]) => v === A[i][k as 'H'])), 'held at the full-grown storm, its hours at nought, the dials of its life and its turn change no number');
   // The rule with those numbers taken out of it, written plainly: the tower's distance alone, the anvil whole.
   const plain = pts.every((p, i) => {
     const g = stoodRead(p);
@@ -444,7 +446,7 @@ const SKIES: [string, Partial<HeroStand>][] = [['Naboo\'s 11 km sky', {}], ['a l
   ok(plain, 'and the tower is its distance alone, to the bit: the lid, the floor and the wear stand clear of it');
   const sum = (s: Stood, f: (p: HeroPoint<number>, q: readonly [number, number, number]) => number): number => pts.reduce((t, p) => t + f(s.at(...p), p), 0);
   const thin = { skinIn: 400, skinOut: 200 };
-  const low = stood({}, { lid: 6000 }, thin);
+  const low = stood({}, { lid: 6000, round: 6000 }, thin);
   ok(sum(low, (p, q) => (q[1] > 6300 ? p.tower : 0)) === 0 && sum(low, (p, q) => (q[1] > 3000 && q[1] < 5000 && Math.hypot(q[0], q[2]) < 1000 ? Math.abs(p.tower - 1) : 0)) === 0, 'the rising lid: at 6 km no tower stands over it, and what is well under it stands whole');
   let [mid, side] = [0, 0];
   for (let y = 1500; y < 7000; y += 10) {
@@ -452,6 +454,17 @@ const SKIES: [string, Partial<HeroStand>][] = [['Naboo\'s 11 km sky', {}], ['a l
     if (low.at(1800 * 0.8, y, 1800 * 0.6).tower > 0.5) side = y;
   }
   ok(mid - side > 150, `its top is a dome, ${mid - side} m lower 1.8 km from its middle`);
+  {
+    // The column under it, by its formula: a round body of the dome's radius, a seventh of a metre wider for each metre down.
+    const slim = stood({}, { lid: 7000, round: 1500, reveal: 0, base: 0 }, thin);
+    const wide = (y: number): number => {
+      let r = 0;
+      for (let d = 0; d < 4000; d += 10) if (slim.at(d * 0.6, y, -d * 0.8).tower > 0.5) r = d;
+      return r;
+    };
+    const at = [5500, 3500].map(wide);
+    ok(Math.abs(at[0] - 1500) < 130 && Math.abs(at[1] - at[0] - 0.15 * 2000) < 30, `and under it stands a round column of the dome's own radius, wider toward its foot: ${at[0]} m at 5.5 km, ${at[1]} at 3.5`);
+  }
   ok(sum(stood({}, { under: 6000 }, thin), (p, q) => (q[1] < 5700 ? p.tower : 0)) === 0, 'the rising floor: a dying tower is gone from under 6 km');
   const T0 = sum(a, (p) => p.tower);
   const worn = sum(stood({}, { wear: 0.5 }), (p) => p.tower);
@@ -459,9 +472,40 @@ const SKIES: [string, Partial<HeroStand>][] = [['Naboo\'s 11 km sky', {}], ['a l
   const A0 = sum(a, (p) => p.anvil);
   const half = sum(stood({}, { reveal: 0.5 }), (p) => p.anvil);
   ok(half < A0 * 0.6 && half > A0 * 0.1 && sum(stood({}, { anvil: 0 }), (p) => p.anvil) === 0 && sum(stood({}, { base: 0 }), (p) => p.base) === 0, `the anvil spreads: half out, ${((100 * half) / A0).toFixed(0)}% of it stands; and the anvil and the base each go alone`);
-  const turned = stood({}, { hours: 0.25 }, { turns: 1 });
-  const quarter = stood({}, {}, { turn: 90 });
-  ok(all(turned).every((p, i) => same(p, { ...quarter.at(...pts[i]) })), 'the slow turn: a quarter of an hour at one turn an hour is Hero turn at 90 degrees, to the bit');
+  // The slow turn and the bands: the place our noise is read at goes round the storm's middle, and no number of the shape moves.
+  {
+    const shape = ['H', 'tower', 'anvil', 'base', 'above', 'lid', 'cut', 'carve', 'wispy', 'density'] as const;
+    /** How far, at worst, the noise's place is from its own carried back round the middle by `angle` (radians, from x toward z), over the points the tower or the base has; how many those are; and how many of the shape's numbers moved, or the noise moved where the anvil is the larger. */
+    const wound = (s: Stood, angle: (y: number) => number): [number, number, number] => {
+      const bad: [number, number, number] = [0, 0, 0];
+      pts.forEach(([x, y, z], i) => {
+        const p = s.at(x, y, z);
+        if (shape.some((k) => !Object.is(p[k], A[i][k]))) bad[2]++;
+        if (p.anvil > Math.max(p.tower, p.base)) {
+          if (p.turnX !== 0 || p.turnZ !== 0) bad[2]++;
+          return;
+        }
+        const [c, n] = [Math.cos(angle(y)), Math.sin(angle(y))];
+        bad[0] = Math.max(bad[0], Math.hypot(x + p.turnX - (x * c + z * n), z + p.turnZ - (z * c - x * n)));
+        if (p.H > 0) bad[1]++;
+      });
+      return bad;
+    };
+    const quarter = wound(stood({}, { hours: 0.25 }, { turns: 1 }), () => Math.PI / 2);
+    ok(quarter[0] < 0.01 && quarter[1] > 1000 && quarter[2] === 0, `the slow turn: a quarter of an hour at one turn an hour has our noise a quarter round, from x toward z (at worst ${quarter[0].toFixed(4)} m off, at ${quarter[1]} places of the tower and the base), and the shape as it stood, to the bit; the anvil's noise stands`);
+    const lots = [0.499999, 0.500001, 0.999999, 1.25, 7.8].map((t) => wound(stood({}, { hours: t }, { turns: 1 }), () => t * 2 * Math.PI));
+    ok(lots.every((w) => w[0] < 0.05 && w[2] === 0), `at any age the same, past a half turn and past whole ones (at worst ${Math.max(...lots.map((w) => w[0])).toFixed(3)} m off): nothing steps where the angle comes round`);
+    const vs = 6000 / 10900;
+    const bands = wound(stood({}, {}, { banding: 20 }), (y) => ((20 * Math.PI) / 180) * ((2000 + (y - 900) * vs) / 1000));
+    ok(bands[0] < 0.05 && bands[2] === 0, `the bands: 20 degrees for every km up the shape, at every height its own angle and at one height one, so nothing winds up with time (at worst ${bands[0].toFixed(3)} m off)`);
+    ok(A.every((p) => p.turnX === 0 && p.turnZ === 0) && a.h[HERO_LAYER_AT].w === 0 && a.h[1].w === 0, 'and with both at nought the noise is read at its own place, to the bit');
+    // Whose noise stands at a point: the storm's where its threshold is the one the cut went by, the map's own beside it.
+    const cut = (own: number, H: number): number => {
+      const p = { ...newHeroPoint(), H, cut: 0.4 };
+      return heroLeadsOf(HERO_NUM, p, Math.min(own, heroThresholdOf(HERO_NUM, p)));
+    };
+    ok(heroThresholdOf(HERO_NUM, { H: 0.5, cut: 0.4 }) === 0.7 && cut(1, 0.5) === 1 && cut(0.3, 0.5) === 0 && cut(0.3, 1) === 0 && cut(1, 1) === 1 && cut(1, 0) === 1, "it moves only where the storm's threshold is the lower: a heap of the map's own beside it reads its noise where it always did");
+  }
   // Whose each piece is: one that is not the made shape's is nowhere, and the others stand to the bit.
   for (const piece of ['tower', 'anvil', 'base'] as const) {
     let bad = 0;
@@ -479,8 +523,6 @@ const SKIES: [string, Partial<HeroStand>][] = [['Naboo\'s 11 km sky', {}], ['a l
     }
     ok(bad === 0 && gone > 500, `the ${piece} our own or left out: no part of the made one is anywhere (it was at ${gone / 2} places), the other two to the bit`);
   }
-  const band = stood({}, {}, { banding: 20 });
-  ok(sum(band, (p, q) => Math.abs(p.tower - a.at(...q).tower)) > 50 && sum(band, (p, q) => Math.abs(p.anvil - a.at(...q).anvil)) === 0, 'the banding twists the tower and leaves the anvil');
 }
 
 // ------------------------------------------------------------------------------------------------ 10
@@ -493,7 +535,7 @@ const SKIES: [string, Partial<HeroStand>][] = [['Naboo\'s 11 km sky', {}], ['a l
     return box((HERO_NUM[k] as (...n: number[]) => number)(...a.map((x) => x.v)));
   }])) as unknown as HeroOps<Box>;
   const boxed = (l: { x: number; y: number; z: number; w: number }[]) => l.map((q) => ({ x: box(q.x), y: box(q.y), z: box(q.z), w: box(q.w) }));
-  const s = stood({}, { lid: 9000, wear: 0.1, reveal: 0.8 }, { banding: 5, carving: 0.2, baseWidth: 0.7 });
+  const s = stood({}, { lid: 9000, round: 3000, wear: 0.1, reveal: 0.8, hours: 0.3 }, { turns: 1.5, banding: 5, carving: 0.2, baseWidth: 0.7 });
   const named = new Set<string>();
   const R: HeroRead<Box> = (u, v, w, want, none) => box(read(u.v, v.v, w.v, want.v, none.v));
   let off = 0;
@@ -504,7 +546,7 @@ const SKIES: [string, Partial<HeroStand>][] = [['Naboo\'s 11 km sky', {}], ['a l
     const b = heroPointOf(O, (n, v) => { named.add(n); return v; }, box(STAND.x + x), box(y), box(STAND.z + z), heroStepOf(O, box(step), box(dither)), boxed(s.h), boxed(rows), R, {} as HeroPoint<Box>);
     if (!Object.entries(a).every(([k, v]) => Object.is(v, b[k as keyof HeroPoint<Box>].v))) off++;
   }
-  ok(off === 0 && named.size === 7, 'one text: over boxed numbers, as over the card\'s nodes, every answer is the same to the bit');
+  ok(off === 0 && named.size === 10, 'one text: over boxed numbers, as over the card\'s nodes, every answer is the same to the bit');
   ok(rows.length === HERO_ROWS && s.h.length === HERO_VECS && srcText('cloudRecipe.ts').includes('hero?: HeroCut<N>'), `the storm rides in ${HERO_VECS} vectors, its shape in ${HERO_ROWS}`);
 }
 
@@ -513,7 +555,7 @@ const SKIES: [string, Partial<HeroStand>][] = [['Naboo\'s 11 km sky', {}], ['a l
   const types = (CL as unknown as { CLOUD_TYPE_TABLE?: Record<string, { density: number }> } & Record<string, unknown>);
   const table = Object.values(types).find((v): v is Record<string, { density: number }> => typeof v === 'object' && v !== null && typeof (v as Record<string, { density?: unknown }>).cumulonimbus?.density === 'number');
   ok(table !== undefined && STARTS.density === table.cumulonimbus.density, `Hero density starts at our own storms', ${STARTS.density}`);
-  ok(STARTS.turns === 0 && STARTS.banding === 0 && STARTS.turn === 0 && STARTS.carving === 0.15 && STARTS.wispy === 0.125 && STARTS.fullShape === 2, "the turn and the bands start at nought, Hero carving and Hero wispy edges at half our own storms', and the coarser copies are read twice as late as their points are apart");
+  ok(STARTS.turns === 1.5 && STARTS.banding === 5 && STARTS.life === 180 && STARTS.grown === 0.6 && STARTS.turn === 0 && STARTS.carving === 0.15 && STARTS.wispy === 0.125 && STARTS.fullShape === 2, "the storm turns one and a half times an hour, its bands wound five degrees a km, lives three hours and stands grown for six tenths of them; Hero turn starts at nought, Hero carving and Hero wispy edges at half our own storms', and the coarser copies are read twice as late as their points are apart");
   ok(Object.keys(STARTS).every((k) => { const [a, b, s] = HERO_RANGE[k as keyof typeof STARTS]; const v = STARTS[k as keyof typeof STARTS]; return a <= v && v <= b && s > 0 && s <= b - a; }) && Object.keys(HERO_RANGE).length === Object.keys(STARTS).length, 'every dial has a slider, and starts on it');
   const first = stood({}, {}, STARTS);
   ok(first.skin[0] === STARTS.skinOut && first.skin[1] === STARTS.skinIn && first.at(0, 6000, 0).tower === 1 && first.at(60000, 6000, 0).H === 0, `at its starts, on Naboo's sky, the file holds both skins whole (${first.skin.map((v) => v.toFixed(0)).join(' out, ')} in): the heart is whole and the air 60 km off is clear`);
@@ -551,6 +593,9 @@ const SKIES: [string, Partial<HeroStand>][] = [['Naboo\'s 11 km sky', {}], ['a l
   ok(t.includes('hi.lessThan(-0.5).and(int(heroVec(Q, HERO_LAYER_AT).x.add(0.5)).equal(li))') && SL_MARK === -1 && stood().h[HERO_LAYER_AT].x === STAND.layer, 'that layer by the storm\'s mark our own anvil\'s egg is read by, and by the number the storm was stood with');
   ok([...t.matchAll(/heroMarkOf\(onH, /g)].length === 2 && t.includes('return on === null ? 0 : select(on, step.add(1), float(0));'), 'and the mark handed to the light steps, by the lit sample and by the bake, is nought in every other layer');
   ok(/\n {2}If\(on, \(\) => \{\n[\s\S]{0,900}heroPointOf\(HERO_NODE/.test(t), 'a layer without it works nothing of the hero and reads nothing: the rule stands inside the branch');
+  // Its noise is read where its turn says, by the view and by the light alike, and nothing else of the cut goes by that place.
+  const reads = [...t.matchAll(/cutValueNodes\(R, Q, (.*?), y, /g)].map((m) => m[1]);
+  ok(reads.length === 2 && reads[0] === 't, true, li, noisePlaceOf(t, p, f.thr, hero)' && reads[1] === "'LC', false, li, noisePlaceOf('LC', p, f.thr, hero)" && /function noisePlaceOf\(t: string, p: Any, thr: Any, hero\?: HeroCut<Any>\): Any \{\n {2}if \(hero === undefined\) return p;\n {2}const leads = heroLeadsOf\(SHAPE_NODE, hero, thr\);\n {2}return p\.add\(vec3\(hero\.turnX\.mul\(leads\), 0, hero\.turnZ\.mul\(leads\)\)\)/.test(t), "the noise is read where the storm's turn says, by the view and by the light alike; a program with no hero reads it at the point itself");
   // Its program is counted apart by its name, and asks for the room of one picture and one sampler more than the bake's own.
   const fits = /export function heroFits\(\): boolean \{\n([\s\S]*?)\n\}/.exec(t)?.[1] ?? 'return true;';
   const heroFits = (pictures: number, samplers: number): boolean => new Function('MARCH_BINDINGS', 'GPU_LIMITS', fits)(MARCH_BINDINGS, { maxSampledTexturesPerShaderStage: pictures, maxSamplersPerShaderStage: samplers });
@@ -572,5 +617,160 @@ const SKIES: [string, Partial<HeroStand>][] = [['Naboo\'s 11 km sky', {}], ['a l
   const within = bands();
   L.BAND_HERO.set([-1, 0, 0]);
   ok(now === '1: 1100 12040 0 0' && within === now && held === '1: 700 12600 0 0' && other === held, `the march's bands: with none stood the layers' own (${now}); with one, its own layer's from its foot to its top (${held})`);
+}
+
+// ------------------------------------------------------------------------------------------------ 13
+{
+  // Our own storms' moments under a sky of 11 km: the ceiling met at 0.12 of a life, raining out from 0.385 for 0.154 of it.
+  const MOMENTS = [0.1197, 0.3846, 0.1538];
+  const clock = (moments = MOMENTS): void => HERO_AGE.set(moments, 1);
+  /** A storm at an age of its own (a share, as the table counts it), at the game's own starts but for the skins. */
+  const aged = (share: number, st: Partial<HeroStand> = {}, dials: Partial<typeof HERO_TUNE> = {}): { life: HeroLife; storm: Stood } => {
+    Object.assign(HERO_TUNE, START, dials);
+    clock();
+    HERO_AGE[0] = share;
+    const life = { ...HERO_GROWN };
+    heroLifeInto({ ...STAND, ...st }, head, life);
+    return { life, storm: stood(st, life, dials) };
+  };
+  const at = (minutes: number): number => {
+    Object.assign(HERO_TUNE, START);
+    clock();
+    HERO_AGE[4] = minutes;
+    heroShareInto();
+    return HERO_AGE[0];
+  };
+  const pts = Array.from({ length: 12_000 }, () => [between(-9000, 9000), between(500, 12500), between(-9000, 9000)] as const);
+  const H = (share: number, dials: Partial<typeof HERO_TUNE> = {}): Float64Array => Float64Array.from(pts, ((s) => (p) => s.at(...p).H)(aged(share, {}, dials).storm));
+  const full = H(0.35);
+  const stoodFull = stood();
+  const amount = (a: Float64Array): number => a.reduce((t, v) => t + v, 0);
+  // Its clock.
+  {
+    const said = [0, 0.05, 0.1197, 0.2, 0.3846, 0.45, 0.6, 0.999].map((share) => {
+      clock();
+      HERO_AGE[0] = share;
+      heroMinutesInto();
+      const m = HERO_AGE[4];
+      heroShareInto();
+      return [m, Math.abs(HERO_AGE[0] - share)];
+    });
+    ok(said.every((v, i) => v[1] < 1e-12 && (i === 0 ? v[0] === 0 : v[0] > said[i - 1][0])) && Math.abs(said[4][0] - said[2][0] - 108) < 1e-9 && Math.abs(said[7][0] - 180) < 0.2, `its clock: of 180 minutes it climbs for ${said[2][0].toFixed(1)}, stands grown for 108 (six tenths), rains out and lingers for the rest, and a minute and its share are one another's`);
+    const grow = said[2][0];
+    const rest = 180 - said[4][0];
+    ok(Math.abs(grow / rest - MOMENTS[0] / (1 - MOMENTS[1])) < 1e-9, 'growing against raining out and lingering as in a storm of ours');
+    // A storm of ours that would never meet its ceiling, or is born at it: a made one climbs all the same.
+    const odd = [2, 0].map((cs) => {
+      clock([cs, MOMENTS[1], MOMENTS[2]]);
+      HERO_AGE[0] = MOMENTS[1];
+      heroMinutesInto();
+      const end = HERO_AGE[4];
+      HERO_AGE[0] = 0.02;
+      const life = { ...HERO_GROWN };
+      heroLifeInto(STAND, head, life);
+      return [end - 108, life.lid];
+    });
+    ok(odd.every(([climb, lid]) => climb > 3 && climb < 40 && lid < 6000), `where a storm of ours would never meet the ceiling, or is born at it, a made one still climbs (${odd.map((v) => v[0].toFixed(0)).join(' and ')} minutes) and meets it`);
+  }
+  // Its ends, and where its parts meet.
+  {
+    ok(amount(H(0)) === 0 && amount(H(1)) === 0 && amount(H(0.004)) < amount(full) * 0.001 && amount(H(0.996)) < amount(full) * 0.01, 'nothing of it is there at its birth or at its end, and next to nothing a minute on either side');
+    const [cs, g, r] = MOMENTS;
+    const spread = cs + 0.4 * (g - cs);
+    let worst = 0;
+    const sizes: Partial<typeof HERO_TUNE>[] = [{}, { size: 0.5 }, { size: 2 }, { baseWidth: 1.5 }];
+    for (const dials of sizes) for (const m of [cs * 0.4, cs, spread, g, g + r * 0.5, g + r * 1.5]) {
+      const [p, q] = [H(m - 1e-7, dials), H(m + 1e-7, dials)];
+      for (let i = 0; i < p.length; i++) worst = Math.max(worst, Math.abs(p[i] - q[i]));
+    }
+    ok(worst < 1e-3, `its parts meet, at half and at twice its size and on a skirt half as wide again: a ten-millionth of a life either side of each of its six moments no place changes by more than ${worst.toExponential(1)}`);
+    // Its column, over the climb and the spreading: the same share of the storm at every size, and it never narrows.
+    const rounds = sizes.map((dials) => Array.from({ length: 200 }, (_, i) => aged((spread * i) / 200, {}, dials).life.round));
+    const climb = Math.floor((200 * cs) / spread);
+    ok(rounds.every((a) => a.every((v, i) => i === 0 || v >= a[i - 1])) && [0.5, 2].every((k, j) => rounds[j + 1].slice(0, climb).every((v, i) => Math.abs(v / (k * rounds[0][i]) - 1) < 1e-12)), `its column only widens, whatever its size, and is as large a share of a small storm as of a great one (${rounds.map((a) => (a[climb - 1] / 1000).toFixed(1)).join(', ')} km as its top nears the ceiling)`);
+    // Its low skirt is the grown storm's own from the first, shown as far out as the column lets it, never drawn in: the same heaps in the same places.
+    let apart = 0;
+    let near = 0;
+    let beyond = 0;
+    for (const share of [cs * 0.5, cs * 0.8, cs + 1e-6]) {
+      const young = aged(share);
+      const R = young.life.round;
+      for (const [x, y, z] of pts) {
+        const d = Math.hypot(x, z);
+        const now = young.storm.at(x, y, z).base;
+        const grown = d < 1.15 * R || d > 2 * R ? stoodFull.at(x, y, z).base : 0;
+        if (d < 1.15 * R && !Object.is(now, grown)) apart++;
+        if (d < 1.15 * R && grown > 0) near++;
+        if (d > 2 * R && now !== 0) apart++;
+        if (d > 2 * R && grown > 0) beyond++;
+      }
+    }
+    ok(apart === 0 && near > 200 && beyond > 200, `its low skirt while it climbs is the grown storm's own to the bit about its foot (${near} places), and none of it stands past twice the column's radius (where the grown one has it at ${beyond})`);
+    const out = new Float32Array(HERO_VECS * 4);
+    const grown = new Float32Array(HERO_VECS * 4);
+    writeHero(STAND, HERO_GROWN, head, grown);
+    const reach = [...HERO_REACH, ...HERO_LENGTHS];
+    const same13 = [spread + 1e-9, 0.3, g].every((share) => {
+      writeHero(STAND, aged(share).life, head, out);
+      return out.every((v, i) => Object.is(v, grown[i])) && [...HERO_REACH, ...HERO_LENGTHS].every((v, i) => Object.is(v, reach[i]));
+    });
+    ok(same13, 'and between them, once its anvil has spread and until it rains out, every number written of it is the full-grown storm\'s, to the bit');
+  }
+  // No pop: every half minute of its life beside the one before, with the skins the game starts at.
+  {
+    const skins = { skinIn: STARTS.skinIn, skinOut: STARTS.skinOut };
+    let was = H(0, skins);
+    let most = 0;
+    let when = 0;
+    let one = 0;
+    let climbs = 0;
+    let falls = 0;
+    const whole = amount(H(0.35, skins));
+    for (let m = 0.5; m <= 180; m += 0.5) {
+      const now = H(at(m), skins);
+      let d = 0;
+      for (let i = 0; i < now.length; i++) {
+        const v = Math.abs(now[i] - was[i]);
+        d += v;
+        one = Math.max(one, v);
+      }
+      if (d > most) [most, when] = [d, m];
+      if (m < 11 && amount(now) < amount(was)) falls++;
+      if (m > 135 && amount(now) > amount(was)) climbs++;
+      was = now;
+    }
+    ok(most < whole * 0.08 && one < 0.75 && falls === 0 && climbs === 0, `no pop in it: of 360 half minutes the largest step is ${((100 * most) / whole).toFixed(1)}% of the grown storm (minute ${when}), no place goes by more than ${one.toFixed(2)} in one, it only grows while it climbs and only thins while it lingers`);
+  }
+  // Its reach, at every age: nothing of the storm past it, and it near the storm; and what the storm list is told.
+  {
+    let past = 0;
+    let tried = 0;
+    const slack = [0, 0, 0];
+    const where = ['', '', ''];
+    const said: string[] = [];
+    for (const share of [0.02, 0.06, 0.1, 0.13, 0.17, 0.3, 0.4, 0.45, 0.5, 0.58, 0.7, 0.95]) for (const [name, st] of SKIES) {
+      const { life, storm: s } = aged(share, st);
+      const [r, foot, top] = s.reach;
+      let [low, high, far] = [Infinity, -Infinity, 0];
+      for (let i = 0; i < 6000; i++) {
+        const t = between(0, 2 * Math.PI);
+        const [d, w] = [r * Math.sqrt(rnd()), r * between(1, 4)];
+        tried += 3;
+        if (s.at(d * Math.cos(t), foot - between(0, 1500), d * Math.sin(t)).H !== 0 || s.at(d * Math.cos(t), top + between(0, 1500), d * Math.sin(t)).H !== 0) past++;
+        const y = between(foot, top);
+        if (s.at(w * Math.cos(t), y, w * Math.sin(t)).H !== 0) past++;
+        if (s.at(d * Math.cos(t), y, d * Math.sin(t)).H > 0) [low, high, far] = [Math.min(low, y), Math.max(high, y), Math.max(far, d)];
+      }
+      [low - foot, top - high, r - far].forEach((v, k) => {
+        if (v > slack[k]) [slack[k], where[k]] = [v, `${v.toFixed(0)} m ${['under', 'over', 'round'][k]} it (${name}, ${share})`];
+      });
+      if (st.base === undefined) said.push(`${share}: ${(r / 1000).toFixed(1)}`);
+      // (The list is told the anvil no farther out than it has spread, and none before there is one.)
+      const [lid, across] = HERO_LENGTHS;
+      if (!(lid <= STAND.ceiling + STAND.over) || (life.reveal === 0) !== (across === 0)) past++;
+    }
+    ok(past === 0, `at twelve ages under three skies nothing of it is past the circle, under the foot or over the top it says (${tried} places), and it grows with the storm (km round its core by the share of its life: ${said.join(', ')})`);
+    ok(slack[0] < 1500 && slack[1] < 1500 && slack[2] < 3000, `and those are near it, at most ${where.join(', ')}`);
+  }
 }
 console.log(`\ncloudHero: ${checks} checks passed`);
