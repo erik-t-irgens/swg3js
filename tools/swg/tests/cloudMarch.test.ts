@@ -536,7 +536,9 @@ AIR.tables = keepTables;
   // (The wave's check: its compile's failure is swallowed as every compile of the build's is, so a refused compute still lets the march
   // land and the census then stands the clouds down with C1.1's one line, never a landing that fails with nothing to catch it.)
   const pushed = build.split('\n').filter((l) => /jobs\.push\(Promise\.resolve\(/.test(l));
-  ok(pushed.length >= 2 && pushed.every((l) => /\.catch\(\(\) => \{\}\)\);\s*$/.test(l)), `every compile the build adds to the landing swallows its failure (${pushed.length} lines)`);
+  // (The programs' own by the one way they are all asked for, `compiled`.)
+  const asked = march.slice(march.indexOf('  private compiled('), march.indexOf('\n  }\n', march.indexOf('  private compiled(')));
+  ok(pushed.length >= 1 && pushed.every((l) => /\.catch\(\(\) => \{\}\)\);\s*$/.test(l)) && /return Promise\.resolve\(withTargetDepth\(r, \(\) => r\.compileAsync\(g\.mesh, FX_CAMERA\)\)\)\.catch\(\(\) => \{\}\);/.test(asked) && (march.match(/compileAsync\(/g) ?? []).length === 1, 'every compile the build adds to the landing swallows its failure, and every program of the clouds is asked for in one place');
   const frame = march.indexOf('if (this.lightC !== null) r.compute(this.lightC, LIGHT_DISPATCH);');
   const sun = march.indexOf('    this.sunStep(ctx);\n');
   const firstDraw = march.indexOf('let readL: THREE.Texture;');

@@ -1881,8 +1881,7 @@ ok(graphAt > 0 && loopAt > 0 && loop.length > 1000 && beforeLoop.length > 100 &&
   ok(!/stormGateAt|R\.gate|ungated|MARCH_BEFORE|MARCH_CEILING|LIGHT_PROBES/.test(bare('sky/clouds/cloudMarch.ts')), 'the storm light gate and the debugging builds stay gone');
   ok(!('holdFrom' in PROFILE_LOOK), "the walked jitter's distance stays gone");
   ok(/const march = \(hero !== null \? \(baking \? hero\.bon! : hero\.on!\) : calm \? \(baking \? this\.bakeCalmG! : this\.calmG!\) : baking \? this\.bakeG! : this\.marchG\)\.mesh;/.test(march) && !/marchOff|bakeOff|calmOff|bakeCalmOff/.test(march), 'four programs drawn: the live light and the bake, each with its calm twin (and a hero storm\'s own two while one stands)');
-  const compileBoth = march.slice(march.indexOf('private compileBoth('), march.indexOf('private compileBoth(') + 600);
-  ok(/for \(const into of \[this\.quarter, this\.whole\]\)/.test(compileBoth), 'each compiled against its two targets: eight compiles');
+  ok(/for \(const g of \[this\.marchG, this\.marchJump, this\.resolveG, this\.bakeG, this\.bakeJump\]\) if \(g\) jobs\.push\(this\.compiled\(WARM_TRACE, g\)\);/.test(march) && /for \(const g of \[on, bon, jon, bjon\]\) if \(g\) jobs\.push\(this\.compiled\(WARM_TRACE, g\)\);/.test(march), 'each compiled once, against the one kind both of its pictures are');
   // (The skip, at the most steps, his 256, always on, on foot and in flight: no way and no menu of ways.)
   ok(!('MARCH_WAYS' in TUNE_MOD) && !('WAY_SKIP' in TUNE_MOD) && !('WAY_RAISED' in TUNE_MOD) && !('jumpGathers' in TUNE_MOD) && !('footWay' in CLOUD_TUNE) && CLOUD_TUNE.raisedSteps === 256, 'the march at the most steps, his 256, the skip always on: no way to choose');
   const said = tuneMarch({ footWay: 2 });

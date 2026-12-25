@@ -1127,8 +1127,8 @@ const cutAt = (x: number, row: Float64Array = ROW): number => recipeCutOf(SHAPE_
   setCloudsOn(true);
   const built0 = M.CLOUD_MARCH_STATS.built;
   const items = pass.materials();
-  // (The empty-air jump, 3 December: the march with the jump written in and without it, each against both targets.)
-  ok(items.length === 7 && G.recipeNoiseNow() !== null && G.RECIPE_NOISE_STATS.made === 1, "the warm-up behind the loading screen is handed the march (with the empty-air jump and without: no second density model) against both its targets, the resolve, the motion and the composite, his noise made with the graphs and its bake begun there");
+  // (The empty-air jump, 3 December: the march with the jump written in and without it.)
+  ok(items.length === 5 && G.recipeNoiseNow() !== null && G.RECIPE_NOISE_STATS.made === 1, "the warm-up behind the loading screen is handed the march (with the empty-air jump and without: no second density model), the resolve, the motion and the composite, his noise made with the graphs and its bake begun there");
   await frames(2);
   await frames(40);
   // (Row 24a's item 7: the calm twins made from a timer, so frames with a timer's turn between them until it draws.)

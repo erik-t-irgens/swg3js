@@ -3122,6 +3122,13 @@ export const CLOUD_TRACE: { value: THREE.Texture | null; readonly part: THREE.Ve
 
 /** A target of a chain buffer's own kind (half floats, no depth, no stencil): the composite is compiled against it in play. */
 const WARM_BUFFER = new THREE.RenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false, stencilBuffer: false, samples: 0 });
+/**
+ * The same for the kind of the quarter, the whole trace and the two histories (two half floats): what is drawn into any of them is compiled against this, which
+ * nothing draws into and nobody resizes. three reads the format from the target's pictures as it makes a program, some frames after it was asked for it: asked
+ * against the trace itself, a second move of Quality had resized that by then, its pictures had no format, the program failed, and the clouds took that for a card
+ * that cannot run them and stood down until a reload (`guardRows`).
+ */
+const WARM_TRACE = new THREE.RenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false, stencilBuffer: false, samples: 0, count: 2 });
 
 /** Pass 3, wave 2 (maker T): the motion's stand-in where the scene carries no motion buffer (the motion is then never drawn). */
 const MOTION_STAND_IN = (() => {
@@ -3294,9 +3301,8 @@ export class GpuCloudPass implements FxPass {
   }
 
   /**
-   * The graphs made and compiled, once the switch is on and the air's tables and the map's face exist: off the frame, each
-   * `compileAsync` asked with its own target set and the renderer's depth and stencil flags that target's (`withTargetDepth`),
-   * the old target put back at once; the noise's computes beside them.
+   * The graphs made and compiled (`compiled`), once the switch is on and the air's tables and the map's face exist: off the frame, the
+   * noise's computes beside them.
    */
   private build(): void {
     if (this.building || !this.see || !AIR.tables || !CLOUD_FACE.face) return;
@@ -3319,8 +3325,8 @@ export class GpuCloudPass implements FxPass {
       this.bakeJump = marchGraph(CLOUD_U, bs, this.reads, jumpOf(bakeVariantOf(this.bakeKey)));
     }
     this.compG = compositeGraph(CLOUD_U, { input: this.input, trace: this.traceIn, depth, see: this.see, world: this.seeWorld ?? WORLD_NONE, reversed });
-    // Pass 3, wave 2 (maker T): the resolve against a history target, the motion against a chain buffer's kind (one half-float
-    // output, no depth), the march against both of its targets (one kind: switching the fill-in off builds nothing).
+    // Pass 3, wave 2 (maker T): the march and the resolve against the kind of the pictures they are drawn into (one kind: switching the
+    // fill-in off builds nothing), the motion and the composite against a chain buffer's.
     const mn: MarchNodes = this.marchNodes();
     this.resolveG = resolveGraph(mn, CLOUD_RU, { quarter: this.marchIn, history: this.histIn, depth, motion: this.sceneMotion, reversed }, JUMP_NODE);
     this.motionG = motionGraph(mn, CLOUD_RU, { motion: this.sceneMotion ?? MOTION_STAND_IN, depth, light: this.traceIn.light, dist: this.traceIn.dist, reversed });
@@ -3331,29 +3337,12 @@ export class GpuCloudPass implements FxPass {
     this.lightC = lightValuesCompute(CLOUD_U);
     markCloudComputes([this.lightC], 'light');
     jobs.push(Promise.resolve(r.compileComputeAsync([this.lightC])).catch(() => {}));
-    const prev = r.getRenderTarget();
-    try {
-      for (const [into, g] of [
-        [this.quarter, this.marchG],
-        [this.whole, this.marchG],
-        [this.quarter, this.marchJump],
-        [this.whole, this.marchJump],
-        [this.hist[0], this.resolveG],
-        [WARM_BUFFER, this.motionG],
-        [WARM_BUFFER, this.compG],
-      ] as const) {
-        r.setRenderTarget(into);
-        jobs.push(Promise.resolve(withTargetDepth(r, () => r.compileAsync(g.mesh, FX_CAMERA))).catch(() => {}));
-      }
-      if (this.bakeG) jobs.push(...this.compileBoth(this.bakeG));
-      if (this.bakeJump) jobs.push(...this.compileBoth(this.bakeJump));
-    } finally {
-      r.setRenderTarget(prev);
-    }
+    for (const g of [this.marchG, this.marchJump, this.resolveG, this.bakeG, this.bakeJump]) if (g) jobs.push(this.compiled(WARM_TRACE, g));
+    for (const g of [this.motionG, this.compG]) jobs.push(this.compiled(WARM_BUFFER, g));
     if (this.bakeKey > 0) jobs.push(this.bakeComputesReady());
     // Row 24a's item 7: each program's calm twin, made from a timer, outside the frame's own calls (graphs made inside them left the
-    // frame's hot functions making numbers ever after: the allocation suite's lesson, and `followReads`' rule), and compiled against both
-    // targets; the march lands once they have too, so a storm coming or going builds nothing.
+    // frame's hot functions making numbers ever after: the allocation suite's lesson, and `followReads`' rule), and compiled as they
+    // are; the march lands once they have too, so a storm coming or going builds nothing.
     const key = this.bakeKey;
     jobs.push(
       new Promise<void>((done) => {
@@ -3378,9 +3367,8 @@ export class GpuCloudPass implements FxPass {
 
   /**
    * Step 6: the march's programs kept at the light reads the dials ask for (`lightReadsOf(CLOUD_TUNE.lightCone)`, the tier's), each frame
-   * before the march draws: a set for another count is built and compiled off the frame (`compileAsync` against both targets, as `build`
-   * does, started from a timer: `startReads`), the set before drawn until it has landed, then swapped in and the one before disposed.
-   * The tier's curtain waits the work out (`readsReady`). Allocates nothing while nothing moves.
+   * before the march draws: a set for another count is built and compiled off the frame (as `build` does,
+   * started from a timer: `startReads`), the set before drawn until it has landed, then swapped in and the one before disposed. The tier's curtain waits the work out (`readsReady`). Allocates nothing while nothing moves.
    */
   private followReads(): void {
     const next = this.readsNext;
@@ -3490,15 +3478,19 @@ export class GpuCloudPass implements FxPass {
     return c !== null && c.landed && this.bakeKey > 0 ? c.time(frames) : null;
   }
 
-  /** Row 24a's item 3: a march program (the bake's, item 7's calm twins) compiled against both targets, as every march program is (the caller sets the target back). */
-  private compileBoth(g: ChainGraph): Promise<unknown>[] {
+  /**
+   * One of the clouds' programs compiled off the frame against `into`, a target of the kind it is drawn into and never one that is resized (`WARM_TRACE`,
+   * `WARM_BUFFER`): the renderer's depth and stencil flags that target's while it is asked (`withTargetDepth`), and its own target put back at once.
+   */
+  private compiled(into: THREE.RenderTarget, g: ChainGraph): Promise<unknown> {
     const r = this.renderer;
-    const jobs: Promise<unknown>[] = [];
-    for (const into of [this.quarter, this.whole]) {
-      r.setRenderTarget(into);
-      jobs.push(Promise.resolve(withTargetDepth(r, () => r.compileAsync(g.mesh, FX_CAMERA))).catch(() => {}));
+    const prev = r.getRenderTarget();
+    r.setRenderTarget(into);
+    try {
+      return Promise.resolve(withTargetDepth(r, () => r.compileAsync(g.mesh, FX_CAMERA))).catch(() => {});
+    } finally {
+      r.setRenderTarget(prev);
     }
-    return jobs;
   }
 
   /** Row 24a's item 3: the bake's computes made once (from the march's own functions) and compiled off the frame; answers their landing. */
@@ -3622,16 +3614,11 @@ export class GpuCloudPass implements FxPass {
       bjon = marchGraph(CLOUD_U, bs, want, jumpOf(bakeVariantOf(wantBake)));
       jobs.push(this.bakeComputesReady());
     }
-    const prev = r.getRenderTarget();
-    try {
-      if (!plainSame) jobs.push(...this.compileBoth(on));
-      if (!bakeSame && bon) jobs.push(...this.compileBoth(bon));
-      // (The empty-air jump: and each one's twin with the jump.)
-      if (!plainSame) jobs.push(...this.compileBoth(jon));
-      if (!bakeSame && bjon) jobs.push(...this.compileBoth(bjon));
-    } finally {
-      r.setRenderTarget(prev);
-    }
+    if (!plainSame) jobs.push(this.compiled(WARM_TRACE, on));
+    if (!bakeSame && bon) jobs.push(this.compiled(WARM_TRACE, bon));
+    // (The empty-air jump: and each one's twin with the jump.)
+    if (!plainSame) jobs.push(this.compiled(WARM_TRACE, jon));
+    if (!bakeSame && bjon) jobs.push(this.compiled(WARM_TRACE, bjon));
     // Row 24a's item 7: the calm twins made again with either program, here outside the frame already.
     const twinsSame = plainSame && bakeSame && this.calmG !== null && this.calmJump !== null;
     let con: ChainGraph | null = twinsSame ? this.calmG : null;
@@ -3658,7 +3645,7 @@ export class GpuCloudPass implements FxPass {
 
   /**
    * Row 24a's item 7: the calm twins (`MarchVariant.calm`) of today's program at `reads`, and of the bake's where `bake` names one, made
-   * and their compiles asked against both targets (the target put back). Called outside the frame alone (a timer).
+   * and their compiles asked. Called outside the frame alone (a timer).
    */
   private calmTwinsOf(reads: number, bake: number): { on: ChainGraph; bon: ChainGraph | null; jon: ChainGraph; bjon: ChainGraph | null; jobs: Promise<unknown>[] } {
     const r = this.renderer;
@@ -3670,17 +3657,8 @@ export class GpuCloudPass implements FxPass {
     // (The empty-air jump: each calm twin's own twin with the jump.)
     const jon = marchGraph(CLOUD_U, s, reads, jumpOf(calmOf(MARCH_PLAIN)));
     const bjon = bake > 0 ? marchGraph(CLOUD_U, { ...s, bake: BAKE_PICTURES }, reads, jumpOf(calmOf(bakeVariantOf(bake)))) : null;
-    const prev = r.getRenderTarget();
     const jobs: Promise<unknown>[] = [];
-    try {
-      jobs.push(...this.compileBoth(on));
-      if (bon) jobs.push(...this.compileBoth(bon));
-      // (The empty-air jump: and each twin's with the jump.)
-      jobs.push(...this.compileBoth(jon));
-      if (bjon) jobs.push(...this.compileBoth(bjon));
-    } finally {
-      r.setRenderTarget(prev);
-    }
+    for (const g of [on, bon, jon, bjon]) if (g) jobs.push(this.compiled(WARM_TRACE, g));
     return { on, bon, jon, bjon, jobs };
   }
 
@@ -3775,12 +3753,7 @@ export class GpuCloudPass implements FxPass {
     const jobs: Promise<unknown>[] = [];
     const program = (v: MarchVariant): ChainGraph => {
       const g = marchGraph(CLOUD_U, v.bake > 0 ? { ...s, bake: BAKE_PICTURES } : s, reads, heroOf(v));
-      const prev = r.getRenderTarget();
-      try {
-        jobs.push(...this.compileBoth(g));
-      } finally {
-        r.setRenderTarget(prev);
-      }
+      jobs.push(this.compiled(WARM_TRACE, g));
       return g;
     };
     const turns: (() => void)[] = [() => void (made.on = program(MARCH_PLAIN)), () => void (made.jon = program(jumpOf(MARCH_PLAIN)))];
@@ -3844,17 +3817,7 @@ export class GpuCloudPass implements FxPass {
     const sheet = sheetSourceOf(CLOUD_FACE.face!);
     this.compSheetG = compositeGraph(CLOUD_U, { input: this.input, trace: this.traceIn, depth, see: this.see!, world: this.seeWorld ?? WORLD_NONE, reversed, sheet });
     this.motionSheetG = motionGraph(this.marchNodes(), CLOUD_RU, { motion: this.sceneMotion ?? MOTION_STAND_IN, depth, light: this.traceIn.light, dist: this.traceIn.dist, reversed, sheet });
-    const prev = r.getRenderTarget();
-    const jobs: Promise<unknown>[] = [];
-    try {
-      for (const g of [this.motionSheetG, this.compSheetG]) {
-        r.setRenderTarget(WARM_BUFFER);
-        jobs.push(Promise.resolve(withTargetDepth(r, () => r.compileAsync(g.mesh, FX_CAMERA))).catch(() => {}));
-      }
-    } finally {
-      r.setRenderTarget(prev);
-    }
-    return jobs;
+    return [this.compiled(WARM_BUFFER, this.motionSheetG), this.compiled(WARM_BUFFER, this.compSheetG)];
   }
 
   /**
@@ -4334,8 +4297,8 @@ export class GpuCloudPass implements FxPass {
 
   /**
    * Row 24a's program probe (`__debug.clouds({ programs: { a, b } })`, debugging's alone): two march programs, each a count of light
-   * reads and a variant (`MarchVariant`), built and compiled off the frame against both targets when asked (the only programs
-   * it builds, never in a frame the player did not ask for), then on the next frame each drawn into both the quarter and the whole
+   * reads and a variant (`MarchVariant`), built and compiled off the frame when asked (the only programs it builds, never in a frame the
+   * player did not ask for), then on the next frame each drawn into both the quarter and the whole
    * trace at that frame's numbers and read back, every byte compared; the frame then draws its own program over them as ever.
    */
   private pprobe: { a: ChainGraph; b: ChainGraph; ready: boolean; keep: boolean; done: (out: Record<string, unknown>) => void; spec: { a: MarchProgramSpec; b: MarchProgramSpec } } | null = null;
@@ -4347,16 +4310,7 @@ export class GpuCloudPass implements FxPass {
     const make = (p: MarchProgramSpec): ChainGraph => marchGraph(CLOUD_U, { depth, see: this.see!, reversed, noise: this.noise!, face: CLOUD_FACE.face!, recipe: this.rn!, bake: p.variant.bake > 0 ? BAKE_PICTURES : undefined, hero: p.variant.hero === true ? HERO_RUN.shape!.picture : undefined }, p.reads, p.variant);
     const ga = make(a);
     const gb = make(b);
-    const jobs: Promise<unknown>[] = [];
-    const prev = r.getRenderTarget();
-    try {
-      for (const [into, g] of [[this.quarter, ga], [this.whole, ga], [this.quarter, gb], [this.whole, gb]] as const) {
-        r.setRenderTarget(into);
-        jobs.push(Promise.resolve(withTargetDepth(r, () => r.compileAsync(g.mesh, FX_CAMERA))).catch(() => {}));
-      }
-    } finally {
-      r.setRenderTarget(prev);
-    }
+    const jobs = [this.compiled(WARM_TRACE, ga), this.compiled(WARM_TRACE, gb)];
     return new Promise((done) => {
       const p = { a: ga, b: gb, ready: false, keep, done, spec: { a, b } };
       this.pprobe = p;
@@ -4676,8 +4630,8 @@ export class GpuCloudPass implements FxPass {
   setSize(_width: number, _height: number, _settings: FxSettings): void {}
 
   /**
-   * Off: nothing (the base's pipelines exactly); on: the march against both its targets (one kind), the resolve against a
-   * history target, the composite and the motion against a chain buffer's kind.
+   * Off: nothing (the base's pipelines exactly); on: the march and the resolve against the kind of the pictures they are drawn into (`WARM_TRACE`), the
+   * composite and the motion against a chain buffer's kind.
    */
   materials(): FxWarmItem[] {
     if (!CLOUD_DRAW.want) return [];
@@ -4687,18 +4641,9 @@ export class GpuCloudPass implements FxPass {
     // (And a big storm's own programs where this world's weather may bring one, its shape here since the world loaded: the screen waits for them, `heroSettled`.)
     void this.heroBehindScreen();
     const out: FxWarmItem[] = [];
-    if (this.marchG) out.push({ material: this.marchG.material, object: this.marchG.mesh, where: 'target', into: this.quarter });
-    if (this.marchG) out.push({ material: this.marchG.material, object: this.marchG.mesh, where: 'target', into: this.whole });
-    // Row 24a's item 7: its calm twin (a storm coming or going builds nothing).
-    const calmG = this.calmG;
-    if (calmG) out.push({ material: calmG.material, object: calmG.mesh, where: 'target', into: this.quarter });
-    if (calmG) out.push({ material: calmG.material, object: calmG.mesh, where: 'target', into: this.whole });
-    // The empty-air jump: each twin with the jump (its lane coming on builds nothing).
-    for (const g of [this.marchJump, this.calmJump]) {
-      if (g) out.push({ material: g.material, object: g.mesh, where: 'target', into: this.quarter });
-      if (g) out.push({ material: g.material, object: g.mesh, where: 'target', into: this.whole });
-    }
-    if (this.resolveG) out.push({ material: this.resolveG.material, object: this.resolveG.mesh, where: 'target', into: this.hist[0] });
+    // (Row 24a's item 7: the march's calm twin, so a storm coming or going builds nothing; the empty-air jump: each with the jump, so its lane coming on builds
+    // nothing.)
+    for (const g of [this.marchG, this.calmG, this.marchJump, this.calmJump, this.resolveG]) if (g) out.push({ material: g.material, object: g.mesh, where: 'target', into: WARM_TRACE });
     if (this.motionG) out.push({ material: this.motionG.material, object: this.motionG.mesh, where: 'target' });
     if (this.compG) out.push({ material: this.compG.material, object: this.compG.mesh, where: 'target' });
     // (And the sheet's twins of those two: high ice coming or going builds nothing.)

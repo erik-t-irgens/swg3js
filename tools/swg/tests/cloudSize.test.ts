@@ -11,11 +11,13 @@
 //   6. the controller itself walked down and up: no reset, no target made, no size a frame late; a window made another size: begun again
 //      on that very frame;
 //   7. every pixel of a part has its own ray once in sixteen frames, whatever its size over four;
-//   8. a draw that throws, the march in bands, the fill-in off, and the readers after the resolve, on every rung.
+//   8. a draw that throws, the march in bands, the fill-in off, and the readers after the resolve, on every rung;
+//   9. the pictures made another size while programs are being made for them (two quick moves of Quality): none is made for a picture gone.
 // Each way it could fail is planted, and the same check shown failing.
 //
 // Run: node tools/swg/tests/cloudSize.test.ts [the parts' numbers, all of them without: 37 runs the third and the seventh]
 import assert from 'node:assert/strict';
+import * as THREE from 'three';
 import { CLOUD_STARTS, CLOUD_TUNE, quarterOf, traceSizeAt, traceSizeOf, tuneMarch } from '../../../src/sky/clouds/cloudTune.ts';
 import { standAtQuality } from '../../../src/ui/qualityStarts.ts';
 import { CLOUD_REUSE_STATS, CLOUD_RU } from '../../../src/sky/clouds/cloudResolve.ts';
@@ -614,6 +616,48 @@ if (part(8)) {
   for (const [u, v] of places) if (!nearPost(u, v)) wrong = Math.max(wrong, Math.abs(flareAt(line[1].replace('.mul(part.xy)', ''), u, v) - rig.truth(...inside(u, v))[3]));
   ok(wrong > 0.2, `(planted: the flare's place not brought into the part: off by ${f3(wrong)})`);
   rig.dispose();
+}
+// ------------------------------------------------------------------------------------------------ 9. two quick moves of Quality
+if (part(9)) {
+  /**
+   * The march's programs asked for again (another count of light reads), and the pictures made another size before three has come to making them. three reads the
+   * format from the target it was asked against as it makes a program, and a target made another size has none until it is drawn into again
+   * (`WebGPUPipelineUtils.createRenderPipeline`, `Textures`' own dispose): what was asked, against what kind, and how many found their picture gone.
+   */
+  const moves = async (M: Any): Promise<{ asked: number; gone: number; kinds: string }> => {
+    const rig = await new Rig(M, 130, 71).ready();
+    const kindOf = (t: THREE.RenderTarget): string => `${t.textures.length} of ${t.texture.format}, ${t.texture.type}, depth ${t.depthBuffer}, stencil ${t.stencilBuffer}, samples ${t.samples}`;
+    const asked: { into: THREE.RenderTarget; gone: boolean }[] = [];
+    let make = (): void => {};
+    const turn = new Promise<void>((done) => (make = done));
+    rig.r.compileAsync = (): Promise<void> => {
+      const a = { into: rig.r.getRenderTarget() as THREE.RenderTarget, gone: false };
+      a.into.addEventListener('dispose', () => (a.gone = true));
+      asked.push(a);
+      return turn;
+    };
+    tuneMarch({ lightCone: 4 });
+    rig.frame();
+    await new Promise((res) => setTimeout(res, 5));
+    tuneMarch({ trace: TUNE0.trace * 0.5 });
+    const made = rig.made;
+    rig.frame();
+    assert.ok(rig.made > made, 'the pictures were made another size meanwhile');
+    make();
+    await new Promise((res) => setTimeout(res, 5));
+    // (And what the warm-up is handed, by the same rule: nothing a frame makes another size.)
+    const own = [rig.pass.quarter, rig.pass.whole, ...rig.pass.hist] as THREE.RenderTarget[];
+    const warm = (rig.pass.materials() as { into?: THREE.RenderTarget }[]).filter((i) => i.into !== undefined && own.includes(i.into)).length;
+    const wants = new Set(own.map(kindOf));
+    const out = { asked: asked.length, gone: asked.filter((a) => a.gone).length + warm, kinds: [...new Set(asked.map((a) => kindOf(a.into)))].filter((k) => !wants.has(k)).join('; ') };
+    tuneMarch({ lightCone: TUNE0.lightCone, trace: TUNE0.trace });
+    rig.dispose();
+    return out;
+  };
+  const now = await moves(MARCH);
+  ok(now.asked >= 4 && now.gone === 0 && now.kinds === '', `the pictures made another size while ${now.asked} programs are being made for them: each is made against a picture that stands, of the very kind it is drawn into${now.kinds === '' ? '' : ` (not ${now.kinds})`}`);
+  const trace = await moves(await withFault<Any>(MARCH_FILE, 'const prev = r.getRenderTarget();\n    r.setRenderTarget(into);', 'const prev = r.getRenderTarget();\n    r.setRenderTarget(into === WARM_TRACE ? this.whole : into);'));
+  ok(trace.gone >= 4, `(planted: compiled against the trace itself, as it was: ${trace.gone} of ${trace.asked} made for a picture that is gone, which the card refuses)`);
 }
 Object.assign(DYN_TUNE, START);
 console.log(`\ncloudSize: ${checks} checks passed`);

@@ -6,7 +6,7 @@
 //      in fewer, longer steps (always ending at the third's end and the sixth's), the far step as before and Ultra's eighth not written;
 //      the count is the program's, never a lane a lit sample reads;
 //   2. the pass: it builds its pair at the tier's count, follows a moved count each frame off the frame (compiled with `compileAsync`
-//      against both targets, the pair before drawn until the new one has landed, then swapped in and the old disposed), and the tier's
+//      (as the first build compiles its own), the pair before drawn until the new one has landed, then swapped in and the old disposed), and the tier's
 //      curtain waits the new pair out (`CLOUD_READS`), and a tier move writes the clouds' row only when their tier is another, behind
 //      the curtain even when no other setting moved;
 //   3. the tiers (`qualityTiers.ts`' one table): High's row is every dial's start (today's march), Ultra's High's but its eighth light step,
@@ -84,7 +84,7 @@ const START = { ...T };
   ok(/if \(next && next\.landed\) \{[\s\S]*?this\.marchG\?\.material\.dispose\(\);[\s\S]*?this\.marchG = next\.on;[\s\S]*?this\.reads = next\.reads;/.test(follow) && /if \(next\.jon !== this\.marchJump\) this\.marchJump\?\.material\.dispose\(\);[\s\S]*?this\.marchJump = next\.jon;/.test(follow) && !/marchOff/.test(follow), 'a pair built for another count (the program and its twin with the empty-air jump) is swapped in only once it has landed, the pair before disposed');
   const perFrame = follow.slice(0, follow.indexOf('  private readsQueued'));
   ok(!/marchGraph\(/.test(perFrame) && /setTimeout\(this\.startReadsLater, 0\);/.test(perFrame), "the frame only queues a new pair; it is built from a timer, outside the frame's calls (built inside them, the frame was left making 48 bytes ever after)");
-  ok(/r\.compileAsync\(g\.mesh, FX_CAMERA\)/.test(follow) && /for \(const into of \[this\.quarter, this\.whole\]\) \{/.test(follow) && /if \(!plainSame\) jobs\.push\(\.\.\.this\.compileBoth\(on\)\);/.test(follow) && /made\.landed = true;/.test(follow), 'the new program is compiled off the frame against both targets, as the first build does');
+  ok(/r\.compileAsync\(g\.mesh, FX_CAMERA\)/.test(follow) && /if \(!plainSame\) jobs\.push\(this\.compiled\(WARM_TRACE, on\)\);/.test(follow) && /made\.landed = true;/.test(follow), 'the new program is compiled off the frame, as the first build does');
   const render = now.slice(now.indexOf('  render(ctx: FxFrameContext'), now.indexOf('  render(ctx: FxFrameContext') + 1000);
   // (And after it a hero storm's own programs, kept at the same count: only while a made shape is loaded.)
   ok(/this\.followReads\(\);\n {4}if \(HERO_RUN\.number > 0\) this\.followHero\(\);\n[^{}]*if \(output === null/.test(render), 'each frame follows the count before the march draws');
