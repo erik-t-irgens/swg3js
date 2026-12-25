@@ -27,9 +27,9 @@ const SHELL_RULE = {
   turn: Math.SQRT1_2,
   /** How many of a face's four places (its middle, and one toward each corner) must lie so: half of it, since the hull's triangles are cut otherwise than the frame's. */
   places: 2,
-  /** Metres a place on a face may stand out through the skin and have come through it: from what tells it from one that lies on the skin, to as far as the shells were seen to reach (a TIE advanced's at the root of its wing). */
+  /** Metres a place on a face may stand out through the skin and have come through it: from what tells it from one that lies on the skin, to as far as the shells were seen to reach (the shelf behind a V-wing's seat, 12 cm; a TIE advanced's at the root of its wing, 8). */
   outLeast: 0.002,
-  outMost: 0.08,
+  outMost: 0.13,
   /** A face that comes out at one place alone is the shell's where at least this share of it lies under such skin, up to `deep` metres down: a side panel that runs on under the hull, and not a shelf hanging free with one corner through the skin. */
   share: 0.25,
   deep: 0.6,

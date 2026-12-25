@@ -372,6 +372,7 @@ const { plainFile } = await import('./listedPictures.ts');
       const patch = wall(1, [0.7, 1.3], [1.5, 2]);
       ok(says(panel(1.03), patch) === 0, 'a shelf that hangs free but for the one corner that touches a piece of skin stays');
       ok(says(backwards(panel(1.03))) === 0 && says(backwards(flat(0.97))) === 0, 'and whatever is turned to the pilot stays, under the skin or out through it');
+      ok(says(flat(1.12)) === 1 && says(flat(1.2)) === 0, "what stands 12 cm out of the hull has come through it, as the shelf behind a V-wing's seat does; 20 cm out it is no part of that skin");
       // The skin over a face must face its way: turned 60 degrees from it, or looking back at it, it is another part of the ship.
       const small = (x: number): number[] => [x, 0.99, 0.9, x, 1.01, 0.9, x, 1, 1.1];
       const aslope = wall(1, [0.9, 1.1], [0, 2]).map((v, i, all) => (i % 3 ? v : 1 + (all[i + 1] - 1) * Math.tan(Math.PI / 3)));
