@@ -1,5 +1,5 @@
 // A hero storm in the running clouds (`cloudHeroRun.ts`, the storm table, the storm slice, the skip): on a made-up shape, no private file needed.
-//   1. With no hero stood, every number a frame hands the card and the rain is the build before's to the bit (the commit this was cut from, a415024).
+//   1. With no hero stood, every number a frame hands the card and the rain is the build before's to the bit (the main build it was joined with, 8a5c6fd).
 //   2. The file: none, or a page in its place, leaves our own storm standing and says so once; a good one is opened, and nothing is drawn by it until its
 //      programs have landed: until then a storm that asks for it is our own to the bit.
 //   3. The console: a storm at a distance and a bearing, straight ahead without one, in a named shape; an unknown one refused in words.
@@ -31,7 +31,7 @@ const ok = (cond: boolean, what: string): void => {
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const src = (p: string): string => readFileSync(root + p, 'utf8').replace(/\r\n/g, '\n');
 
-const BASE = 'a415024';
+const BASE = '8a5c6fd';
 const OLD = extractOldSrc(BASE);
 const NEW = join(REPO, 'src');
 process.on('exit', () => {
