@@ -27,11 +27,11 @@
 //
 // This half is pure (the dials, the frame, the twin, the check's numbers: the WebGL boot loads it through the dials); the card's half,
 // the readers' nodes, is `cloudSunGpu.ts`. Every lit program binds the bake's light picture for good (made once a session and never
-// made again) and reads whether it is drawn from the uniforms below alone, in the sun light's colour node
-// (`src/core/gpu/cloudSunLight.ts`): a picture swapped under one binding reached only the render objects three refreshed in full after
-// the swap, never a still or bundled one (`webgpu.md`). The haze volume's compute reads it on its single-scattered sunlight alone
-// (`airTables.ts`), so air under a gap glows. Pass 4 moves the colour node's call into its one sun-visibility function (the darkest of
-// the solid terms times this) and the cloud leaves the node in that change.
+// made again) and reads whether it is drawn from the uniforms below alone, as the cloud's part of the one
+// answer to how much of the sun reaches a place (`src/core/gpu/sunReach.ts`, asked in the sun light's colour node, `cloudSunLight.ts`):
+// a picture swapped under one binding reached only the render objects three refreshed in full after
+// the swap, never a still or bundled one (`webgpu.md`). The haze volume's compute asks the same place for it, on its single-scattered
+// sunlight alone (`airTables.ts`), so air under a gap glows.
 //
 // The uniforms are camera-relative and the clouds' pass writes them after the scene is drawn, so the sun's own frame, before anything
 // is drawn, moves them onto this frame's camera (`cloudSunHold`, the camera in `SUN_CAM`): a lit fragment reads the grids where they

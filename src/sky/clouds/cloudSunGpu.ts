@@ -1,8 +1,8 @@
 // Row 24a's item 8, the card's half of the clouds' shadow (`cloudSun.ts` is the pure half: the dial, the frame, the twin, the check's
-// numbers): the readers' one fixed texture binding and the one function every lit program and compute reads (`cloudSunNode`,
-// `cloudSunAtViewNode`), the give-way the ground and the rings read at each point (`cloudSunGiveAtViewNode`), and the bake's light as
-// nodes. Reached only through the march (`cloudMarch.ts`), the sun's light (`src/core/gpu/cloudSunLight.ts`), the ground
-// (`gpuGround.ts`) and the haze (`airTables.ts`), all on the WebGPU side.
+// numbers): the readers' one fixed texture binding and the cloud's part of the one answer to how much of the sun reaches a place
+// (`cloudSunNode`, `cloudSunAtViewNode`: `src/core/gpu/sunReach.ts` asks them, for every lit program and compute), the give-way the
+// ground and the rings read at each point (`cloudSunGiveAtViewNode`), and the bake's light as nodes. Reached only through the march
+// (`cloudMarch.ts`), that answer and the ground (`gpuGround.ts`), all on the WebGPU side.
 
 import * as TSL from 'three/tsl';
 import { BAKE_GRIDS, BAKE_L, BAKE_N } from './cloudBake.ts';

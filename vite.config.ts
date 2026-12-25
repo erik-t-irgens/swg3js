@@ -8,6 +8,7 @@ import { editFileOf, editFileRel } from './src/story/placementPath.ts';
 import { trackFileOf } from './src/race/trackPath.ts';
 import { shippedPublic } from './tools/dev/shippedPublic.mjs';
 import { servedFile } from './tools/dev/servedFile.mjs';
+import { sendBytes } from './tools/dev/sendBytes.mjs';
 import { skyPrivateMiddleware } from './tools/dev/skyPrivate.mjs';
 import { labPhotosMiddleware } from './tools/dev/labPhotos.mjs';
 import { PREBUNDLED } from './tools/dev/prebundled.mjs';
@@ -116,7 +117,7 @@ function privateImports(): Plugin {
           return;
         }
         res.setHeader('Content-Type', file.endsWith('.json') ? 'application/json' : file.endsWith('.glb') ? 'model/gltf-binary' : file.endsWith('.png') ? 'image/png' : 'application/octet-stream');
-        fs.createReadStream(file).pipe(res);
+        sendBytes(req, res, file);
       });
       // And the shipped folder (public/imports/) answered from the disk too, as the placements' files are: Vite's own list of
       // the public folder learns of a file `--ship` wrote while it runs only once its watcher has told it.
@@ -400,7 +401,7 @@ function privateAssets(): Plugin {
           return;
         }
         res.setHeader('Content-Type', file.endsWith('.json') ? 'application/json' : file.endsWith('.glb') ? 'model/gltf-binary' : 'application/octet-stream');
-        fs.createReadStream(file).pipe(res);
+        sendBytes(req, res, file);
         void next;
       });
     },

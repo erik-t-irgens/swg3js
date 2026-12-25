@@ -73,6 +73,7 @@ import type { AirField } from './world/volumetrics/airField.ts';
 import { SHADOW_PASS_TUNE, tuneShadowPass } from './world/shadowCadence.ts';
 import { SHADOW_BATCH_HATCH } from './world/shadowBatches.ts';
 import { SHADOW_SPLIT_TUNE, nearReachNow, rideShadows, splitEnds, tuneShadowSplits } from './world/shadowSplits.ts';
+import { tuneLandShadow } from './world/landShadow/landRules.ts';
 import type { AbReport } from './core/perfMath.ts';
 import { FAR_TILE_TUNE } from './world/farTile.ts';
 import { FAR_PROBE, FAR_PROBE_STATS } from './world/mobiles/groundProbe.ts';
@@ -9345,9 +9346,11 @@ class App {
       },
       /**
        * What a ship or a speeder bumps into walls with (HULL_RULE in vehicles/hullRule.ts): `hullParts()` reports the rule and,
-       * for the nearest vehicle, whether it has let go of the walls; `hullParts({ parts: false })` puts the old way back for
-       * the next one stood; `stillAfter` (s), `stillRoom` (m), `wedgedAfter` (s), `wakeAhead` (s), `skidDrag` (m/s a second)
-       * and `skidEnd` (m/s) move on their own, at once. `shapes` says whether the converter's shapes file was found.
+       * for the nearest vehicle, whether it has let go of the walls and whether it has a shell (what smaller ships meet on a very
+       * big one); `hullParts({ parts: false })` puts the old way back for the next one stood; `wallHold` (0 to 1), `crashAngle`
+       * (degrees), `scrapeHull` and `crashHull` (hull for each m/s), `outSpeed` (m/s), `outAfter` (s), `stillAfter` (s),
+       * `stillRoom` (m), `wedgedAfter` (s), `wakeAhead` (s), `skidDrag` (m/s a second) and `skidEnd` (m/s) move on their own,
+       * at once. `shapes` says whether the converter's shapes file was found.
        */
       hullParts: (patch: Partial<typeof HULL_RULE> = {}) => {
         const words = tuneHull(patch);
@@ -11313,21 +11316,24 @@ class App {
        * `SHADOW_PASS_TUNE` (in memory, never saved; the debug menu has the numbers of the eye as sliders), `{ redraw: true }`
        * marks every cascade dirty, `{ farDepth: 'slice' }` puts the far map's old depth back to compare with 'whole' (which
        * ships, Q8), `{ groundShadows }` sets the switch that measures, and `{ compare: 'hold' }` / `{ compare: 'batches' }`
-       * are the picture tests on the effects' scene target. `{ splits: { nearReach, nearReachRiding, midReach, soft,
-       * scheme } }` moves where each map ends and how soft each is (`src/world/shadowSplits.ts`: the near map at a reach of its
-       * own, `nearReachRiding` while you ride a ship or a speeder (the answer's `nearNow` says which is in force), whatever the
+       * are the picture tests on the effects' scene target. `{ splits: { nearReach, nearReachRiding, nearReachSeat, midReach,
+       * soft, scheme } }` moves where each map ends and how soft each is (`src/world/shadowSplits.ts`: the near map at a reach of its
+       * own, `nearReachRiding` while you ride a ship or a speeder and `nearReachSeat` from the pilot's seat (the answer's `nearNow` says which is in force), whatever the
        * shadow distance, so near shadows stay sharp at any range; `scheme: 'practical'` is three's old split, to compare),
-       * refitting the cascades on the next frame; the answer's `splits` says each map's reach in metres. None of it is saved.
+       * refitting the cascades on the next frame; the answer's `splits` says each map's reach in metres. `{ land: { on, soft,
+       * landmarks, least } }` moves the land's own long shadows (`src/world/landShadow/`): drawn or not, how soft, whether
+       * towers throw them and how high the least of those stands; the answer's `land` says what stands and what it is about.
+       * None of it is saved.
        */
-      shadowPass: (opts?: { tune?: Record<string, unknown>; splits?: Record<string, unknown>; redraw?: boolean; farDepth?: 'slice' | 'whole'; groundShadows?: 'on' | 'off'; compare?: 'hold' | 'batches' }) => {
-        const words = [...(opts?.tune ? tuneShadowPass(opts.tune) : []), ...(opts?.splits ? tuneShadowSplits(opts.splits) : [])];
+      shadowPass: (opts?: { tune?: Record<string, unknown>; splits?: Record<string, unknown>; land?: Record<string, unknown>; redraw?: boolean; farDepth?: 'slice' | 'whole'; groundShadows?: 'on' | 'off'; compare?: 'hold' | 'batches' }) => {
+        const words = [...(opts?.tune ? tuneShadowPass(opts.tune) : []), ...(opts?.splits ? tuneShadowSplits(opts.splits) : []), ...(opts?.land ? tuneLandShadow(opts.land) : [])];
         if (opts?.tune) this.world.shadowHold.dirtyAll();
         if (opts?.redraw) this.world.shadowHold.dirtyAll();
         if (opts?.farDepth || opts?.groundShadows) this.world.setShadowSwitches({ farDepth: opts.farDepth, groundShadows: opts.groundShadows });
         const compared = opts?.compare ? this.shadowCompare(opts.compare) : null;
         const reach = this.settings.shadowDistance;
         const splits = { ...SHADOW_SPLIT_TUNE, soft: [...SHADOW_SPLIT_TUNE.soft], nearNow: nearReachNow(), endsMetres: splitEnds(3, this.cam.camera.near, reach).map((m) => Math.round(m * 10) / 10), distance: reach };
-        return { ...(words.length ? { words } : {}), ...(compared ? { compared } : {}), splits, ...this.shadowPassReport() };
+        return { ...(words.length ? { words } : {}), ...(compared ? { compared } : {}), splits, land: this.world.landShadow?.report() ?? null, ...this.shadowPassReport() };
       },
       /** The volumetrics pass's moving air (`src/world/volumetrics/`): see the README's Debugging rows. */
       air: (opts?: AirDebugOptions) => (opts?.budget ? this.airBudget(opts.budget === true ? {} : opts.budget) : this.airDebug(opts ?? {})),
@@ -19562,10 +19568,11 @@ class App {
       this.cam.yaw = c.heading + Math.PI;
     }
     // Space is never stood in: a character who was last there comes back flying a ship, where it was.
-    if (planet.space) await this.arriveInSpace(c.pos ? new THREE.Vector3(c.pos[0], c.pos[1], c.pos[2]) : undefined);
+    const ship = planet.space ? await this.arriveInSpace(c.pos ? new THREE.Vector3(c.pos[0], c.pos[1], c.pos[2]) : undefined) : null;
     this.inWorld = true;
     this.started = true;
     await this.settle();
+    if (ship) this.shipIn(ship);
     // A character saved in the air on a shuttle trip to a port with no pad was kept at that port's place
     // with the ground's height (`ShuttleRide.keepPlace`), and at Theed Starport that ground is under the
     // royal hangar's deck: back at a port's own place, it is stood in as an arrival there is.
@@ -20215,7 +20222,8 @@ class App {
     await personWarm;
     // The landmarks' models and programs (wave 5b), bounded by `LANDMARK_TUNE.waitMs`: what is still loading after it is
     // shown once built through the queue. Nothing to wait for with none collected.
-    if (this.world.landmarks?.busy) {
+    // The land's own shade is read with them and waited for here too.
+    if (this.world.landmarks?.busy || this.world.landShadow?.waiting) {
       this.loadingScreen.setWhat('the landmarks');
       await Promise.race([landmarksBuilt, new Promise((r) => setTimeout(r, Math.max(0, Math.min(LANDMARK_TUNE.waitMs, timeoutMs - (performance.now() - t0)))))]);
     }
@@ -21072,6 +21080,7 @@ class App {
       }
     }
     await this.settle();
+    if (arrived && !passenger) this.shipIn(arrived);
     // Into a dungeon copy, stood in its arrival room now that its building is in, with its crew stood
     // and compiled behind this same screen; following the group into one, or come back to a copy some
     // other way, only the room is found. A spot of the caller's on foot (a way back out of a copy) is
@@ -21200,8 +21209,16 @@ class App {
     // A shuttle carried across is nobody's ship to be put at the controls of on the next trip.
     if (def.source !== 'rig') this.lastShipDef = def;
     v.launch(speed);
+    // A ghost until the world round it is in (`shipIn`): what stands here comes in behind the screen, and may come in round it.
+    v.setGhost(true);
     this.physics.stepOnce();
     return v;
+  }
+
+  /** The world round a ship just arrived in is in: solid now, or once it has flown out of whatever it came out in (`Vehicle.setGhost`). */
+  private shipIn(ship: Vehicle): void {
+    this.physics.stepOnce();
+    ship.setGhost(false);
   }
 
   /**
@@ -22309,12 +22326,18 @@ class App {
     return room.contains(this.hullLocal.copy(this.cam.camera.position).applyMatrix4(this.hullInverse));
   }
 
+  /** The ship whose cockpit the camera looks out of: first person, seated by the eye, the cockpit's own frame shown round it; null anywhere else. */
+  private cockpitLookedOutOf(): Vehicle | null {
+    const v = this.player.mounted;
+    return v && v.eyeSeat && v.cockpitFrame !== null && v.cockpitFrame.visible && this.cam.firstPerson ? v : null;
+  }
+
   /**
    * The cabin wave: how far from the camera a surface signed inside (`markSeeInside`: a ship's rooms and its cockpit frame; a
    * building's rooms by the rooms pass's own sign; a person by the word below) may stand and still be the inside the camera is in,
    * metres, into the frame's input (`FxFrameInput.insideReach`): the building's width while the camera is in one (`view`), the rooms'
    * box's diagonal while it is among the ship's rooms (`f.cameraInHull`, worked just before), the hull's box's diagonal at a cockpit's
-   * eye (first person, seated by the eye in a ship whose cockpit frame is shown); the largest that holds, nought where none does. The
+   * eye (`cockpitLookedOutOf`); the largest that holds, nought where none does. The
    * clouds carry no cloud in front of a marked surface within it, and none of it anywhere else: from outside a hull, or past its own
    * size (another ship's cockpit seen through the canopy), the cloud is marched as before. The reach is a distance, not one hull's: any
    * marked surface within it is cleared, whoever's it is (a boarded ship's rooms seen out of a building's door within twice its radius,
@@ -22334,8 +22357,8 @@ class App {
       if (d > reach) reach = d;
       hull = true;
     }
-    const seat = this.player.mounted;
-    if (seat && seat.eyeSeat && seat.cockpitFrame !== null && seat.cockpitFrame.visible && this.cam.firstPerson) {
+    const seat = this.cockpitLookedOutOf();
+    if (seat) {
       const b = seat.spec.bounds;
       const d = boxReachOf(b.max[0] - b.min[0], b.max[1] - b.min[1], b.max[2] - b.min[2], seat.group.scale);
       if (d > reach) reach = d;
@@ -22571,9 +22594,9 @@ class App {
       if (v.justHit > 0) {
         this.effects.burst(v.pos, 0xffc070, 0.4 + Math.min(2, v.justHit * 0.08), 0.2);
         this.effects.flash(v.pos, 0xffa050, 6 + v.justHit, 5, 0.12);
-        // A race-driven hull's scrape never jolts its rider (its hull takes it, down to its floor), and its crash is the
-        // destroyed path below and nothing else.
-        if (v === rider && !v.invulnerable && !v.raceDriven) {
+        // A scrape never jolts whoever rides the hull (the hull takes it), in a race or out of one, and a race's crash is
+        // the destroyed path below and nothing else.
+        if (v === rider && !v.invulnerable && !v.raceDriven && !v.scraped) {
           // A jolt through the hull under you: the hull keeps no record of what it ran into, so
           // there is no direction to point at and the flash is the whole of it. A crash is the
           // surroundings' harm, as a fall is.
@@ -22755,7 +22778,8 @@ class App {
     if (!pilot.guns.length) return;
     pilot.gunCooldown = Math.max(0, pilot.gunCooldown - dt);
     const combat = pilot.combat;
-    if (!(input.held('attack') && input.locked && (combat || pilot.gunCooldown <= 0))) return;
+    // A ghost is out of the fight both ways: nobody can hit it, in a jump or while it flies out of what it was let go in.
+    if (pilot.ghosted || !(input.held('attack') && input.locked && (combat || pilot.gunCooldown <= 0))) return;
     // A ship with a fight fires on its combat's turn and refire (its capacitor's, its live guns'); else the old interval.
     let gi: number;
     if (combat) {
@@ -34511,7 +34535,7 @@ class App {
     // The fit the edit page kept in the last few hundred milliseconds is written before it is read.
     this.flushFits();
     try {
-      const v = await this.world.spawnVehicle(def, this.player.pos, this.player.heading, kind, false, this.fitFor(def));
+      const v = await this.world.spawnVehicle(def, this.player.worldPos, this.player.heading, kind, false, this.fitFor(def));
       // The upgrade levels kept with the character for this garage id (`race_*` in its fit), resolved against the base of
       // the kind it was spawned as: a pod's levels raced as a bike are a bike's upgrades at the same levels.
       if (v.race) {
@@ -37851,8 +37875,11 @@ class App {
       // above, which poses the shuttles, and before the cascades are decided.
       this.fillShadowMovers(dt);
       // The near map reaches further while you ride a machine (`nearReachRiding`), so its own hull is shaded sharply; not on a mount.
+      // From the pilot's seat, the cockpit round the eye, it draws in instead (`nearReachSeat`).
       const ridden = player.mounted ?? player.piloting;
-      rideShadows(ridden !== null && !ridden.spec.animal);
+      rideShadows(ridden !== null && !ridden.spec.animal, this.cockpitLookedOutOf() !== null);
+      // The inside of a hull whose window was paint is for whoever looks in, never for the pilot looking out.
+      ridden?.setFromSeat(this.cockpitLookedOutOf() === ridden);
       this.world.updateShadows(performance.now());
 
       // The short bar of things you can press. Its state is gathered a few times a second into one

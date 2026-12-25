@@ -480,15 +480,15 @@ export class NpcShipManager {
       // the stand-ins since small fixes 2, `makePanes` in the garage, as a player's ship's are.)
       const combat = this.deps.ships.adopt(v, { faction: type.faction as ShipFaction, type });
       const contact = combat.contact;
-      // Solid again (spawnHull ghosts a hull while it is prepared), its full attitude, then into flight at a share of
-      // its (now its stats') top speed.
-      v.setGhost(false);
+      // Its full attitude, then into flight at a share of its (now its stats') top speed, and solid again (spawnHull ghosts
+      // a hull while it is prepared) in flight, so one stood in something flies out of it first (`Vehicle.setGhost`).
       v.body.setRotation({ x: q.x, y: q.y, z: q.z, w: q.w }, true);
       v.group.quaternion.copy(q);
       // Its pilot's hand on the wings before the launch snaps them, so a patrol arrives with them shut (the brain, made
       // just after, opens them when it takes a target); under the 'flight' rule the flight rule has them, as before.
       v.wings.brain = WING_AUTO.npc === 'target' ? false : null;
       v.launch(LAUNCH_SHARE * v.spec.maxSpeed * (this.deps.space ? 2 : 1));
+      v.setGhost(false);
       const ship: NpcShip = { vehicle: v, contact, brain: null as unknown as NpcBrain, type, group, slot: group.members.length, ready: true, paused: !this.simulating };
       ship.brain = new NpcBrain(ship, rng);
       v.autopilot = ship.brain;

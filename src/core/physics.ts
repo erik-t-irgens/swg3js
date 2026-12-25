@@ -28,8 +28,15 @@ import { markEnd, markStart, ST_COLLIDERS } from './loadTimes.ts';
  * loose prop's second bit (it is a member of `exterior` too), so a skin can meet a crate and not the wall behind it;
  * `all` leaves it out as well, or a crate lying outside would be found from inside a room. `skin` is in the solver groups too
  * (`HULL_SOLVER`, `ON_FOOT_SOLVER`): people walk through a hull, and must not push it along as they do.
+ *
+ * A hull so big that smaller ships fly in its hollows is two things to what it bumps into. `bulk` is its plain parts, which
+ * fill some of those hollows: the still world and another hull as big meet them, and nothing smaller does. `shell` is the
+ * closed surface round it, of triangles: the outlines of smaller ships meet that, and no wall and no other shell does, since
+ * two surfaces of triangles do not meet well. `stood` is a second bit of an outline that stands still: it is in the still
+ * world's groups then, and a shell on the move has to meet it and not the houses round it. `all` leaves the three out as it
+ * leaves `solid` out.
  */
-export const Group = { terrain: 0x0001, exterior: 0x0002, interior: 0x0004, peer: 0x0008, player: 0x0010, skin: 0x0020, solid: 0x0040, prop: 0x0080, all: 0xff3f } as const;
+export const Group = { terrain: 0x0001, exterior: 0x0002, interior: 0x0004, peer: 0x0008, player: 0x0010, skin: 0x0020, solid: 0x0040, prop: 0x0080, bulk: 0x0100, shell: 0x0200, stood: 0x0400, all: 0xf83f } as const;
 
 /** Rapier interaction groups: membership in the high half, filter in the low half. */
 export const groups = (membership: number, filter: number): number => ((membership << 16) | filter) >>> 0;
@@ -1040,7 +1047,7 @@ export class Physics {
     p.z = z;
     let hit = false;
     this.world.intersectionsWithPoint(p, (c) => {
-      if (this.peers.has(c.handle) || this.ragdolls.has(c.handle)) return true;
+      if (!this.notPeerOrCorpse(c)) return true;
       const body = c.parent();
       if (body && !body.isFixed()) return true;
       hit = true;

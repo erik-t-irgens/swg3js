@@ -73,7 +73,14 @@ table.c = 0.5;
 // --- 2. every racing dial moves the number its helper moves -------------------------------------------------------
 
 const sets = [RACE_DIALS, ENGINE_DIALS, TRACK_DIALS, HULL_DIALS];
-ok(vehicleDialsFor('race') === RACE_DIALS && vehicleDialsFor('engines') === ENGINE_DIALS && vehicleDialsFor('track') === TRACK_DIALS && vehicleDialsFor('hullParts') === HULL_DIALS && vehicleDialsFor('perf') === null, 'race, engines, track and a shoved ship have dials, and nothing else does');
+ok(vehicleDialsFor('race') === RACE_DIALS && vehicleDialsFor('engines') === ENGINE_DIALS && vehicleDialsFor('track') === TRACK_DIALS && vehicleDialsFor('hullParts') === HULL_DIALS && vehicleDialsFor('perf') === null, 'race, engines, track and a hull at a wall have dials, and nothing else does');
+{
+  // Walls, scrapes and crashes: the start each has is the reason written beside it.
+  const at = (key: string) => HULL_DIALS.shipped.get(key);
+  ok(at('wallHold') === RACE_TUNE.wallFriction && at('scrapeHull') === RACE_TUNE.scrapeHull, `a hull starts at the race's own two: a wall that holds nothing back and what a scrape costs (${at('wallHold')}, ${at('scrapeHull')})`);
+  ok(at('crashAngle') === 35 && at('crashHull') === 4, 'and at a crash from 35 degrees, which costs what a hit always did');
+  ok(at('outSpeed') === 3, 'and one that walls hold is let out at 3 m/s');
+}
 
 /** The field a dial's key names, read straight off the table its helper writes, never through the dial. */
 function fieldOf(set: DialSet, key: string): unknown {

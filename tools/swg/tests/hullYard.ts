@@ -9,8 +9,11 @@ import * as THREE from 'three';
 import { Physics, RAPIER, STILL, TRIMESH_FLAGS, cleanTrimesh } from '../../../src/core/physics.ts';
 import { HULL_RULE } from '../../../src/vehicles/hullRule.ts';
 import { markShapes, setHullShapes } from '../../../src/vehicles/hullShapes.ts';
-import { HULL_SHAPES_FORMAT } from '../../../src/vehicles/hullWrap.ts';
+import { HULL_SHAPES_FORMAT, packShell, wrapOf, type PackedShell } from '../../../src/vehicles/hullWrap.ts';
+import type { Shelled } from '../../../src/vehicles/shells.ts';
 import { Vehicle, specFor, type DriveInput, type VehicleKind } from '../../../src/vehicles/vehicle.ts';
+import { shellRound } from '../hullgaps.mjs';
+import { platingOf } from '../hullshapes.mjs';
 
 export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 export const DT = 1 / 60;
@@ -19,16 +22,30 @@ export const DT = 1 / 60;
 export interface Inside {
   skins: RAPIER.Collider[];
   solids: RAPIER.Collider[];
+  shell: RAPIER.Collider | null;
+  /** The look ahead for shells, which a test may take away to see what it is for. */
+  keepOffShells: (dt: number, physics: Physics) => void;
+  /** The very big ship whose shell the last look ahead stopped it short of. */
+  shellMet: Shelled | null;
   ownHull: RAPIER.Collider[];
   colliderHandles: number[];
   loose: boolean;
   landedOn: RAPIER.RigidBody | null;
   /** The velocity a ship in flight was last told to fly at; and of the last blow, with whom, what it was charged for and what it flew at then. */
   commanded: THREE.Vector3;
+  commandedValid: boolean;
   hitCooldown: number;
   blowWith: Vehicle | null;
   blowTaken: number;
   blowSeen: THREE.Vector3;
+  /** The very big ship whose shell it is inside, and so does not meet. */
+  insideOf: Shelled | null;
+  /** Whether it is in something now, asked as it is let go in the air. */
+  standsIn: () => boolean;
+  /** Where a seam of the wall it slides along last stopped it. */
+  seamAt: THREE.Vector3;
+  /** Let out of where walls held it: which place of its way in it is going back to (under nought: it is not). */
+  outTo: number;
 }
 export const inside = (v: Vehicle): Inside => v as unknown as Inside;
 
@@ -93,6 +110,50 @@ export function ramNose(gap = 0): Made {
   return { model, bounds: { min: [-3, 0, -6], max: [3, 3, 8 + gap] } };
 }
 
+/** A fighter of our own, shorter than a ship goes in one step at the fastest there is (`BODY_SPEED_CAP`): one block. */
+export function fighter(): Made {
+  const model = new THREE.Group();
+  model.add(new THREE.Mesh(box(5, 2, 6, 0, 1, 0)));
+  return { model, bounds: { min: [-2.5, 0, -3], max: [2.5, 2, 3] } };
+}
+
+type Box = [w: number, h: number, l: number, x: number, y: number, z: number];
+/** The shells made so far, by the ship's name: one takes seconds. */
+const shellsMade = new Map<string, PackedShell>();
+/** A hull of some lots of boxes, an outline part round each lot, and the shell the converter makes round them all unless `shell` is false. */
+function bigShip(name: string, lots: Box[][], bounds: Made['bounds'], shell: boolean): Made {
+  if (shell && !shellsMade.has(name)) {
+    const plating = platingOf(RAPIER, Float32Array.from(lots.flat().flatMap((b) => [...box(...b, 1 / 40).toNonIndexed().getAttribute('position').array])));
+    shellsMade.set(name, packShell(shellRound(plating, bounds)));
+    plating.free();
+  }
+  const parts = lots.map((list) => [...wrapOf(list.flatMap((b) => [...box(...b, 1 / 400).getAttribute('position').array]), 0)!.corners]);
+  setHullShapes({ format: HULL_SHAPES_FORMAT, shapes: { [name]: { bytes: 1, parts, shell: shell ? shellsMade.get(name) : undefined } } });
+  const model = new THREE.Group();
+  for (const b of lots.flat()) model.add(new THREE.Mesh(box(...b, 1 / 40)));
+  markShapes(model, name);
+  return { model, bounds };
+}
+/**
+ * A ship so big that others fly in its hollows: a slab 240 m long with a hall in its belly, 30 m wide and 80 long and open below
+ * (x -15 to 15, y 0 to 20, z -20 to 60), and a tower with a bridge across it that stands out 45 m either side, 40 m over the
+ * deck. Its outline is two blocks, which fill both.
+ */
+export const carrier = (shell = true): Made =>
+  bigShip('made/carrier.glb', [[[120, 20, 240, 0, 30, 0], [45, 20, 240, -37.5, 10, 0], [45, 20, 240, 37.5, 10, 0], [30, 20, 60, 0, 10, 90], [30, 20, 100, 0, 10, -70]], [[20, 40, 30, 0, 60, -60], [110, 16, 30, 0, 88, -60]]], { min: [-60, 0, -120], max: [60, 96, 120] }, shell);
+/**
+ * The carrier as a space zone would stand it: its plating as one mesh, and the file name `named` given what the converter files
+ * for such a thing, a shell and no parts, or with `shell` false nothing.
+ */
+export function placedCarrier(named: string, shell = true): { geometry: THREE.BufferGeometry; bounds: Made['bounds'] } {
+  const { model, bounds } = carrier(true);
+  const at = model.children.flatMap((m) => [...(m as THREE.Mesh).geometry.toNonIndexed().getAttribute('position').array]);
+  setHullShapes({ format: HULL_SHAPES_FORMAT, shapes: shell ? { [named]: { bytes: 1, parts: [], shell: shellsMade.get('made/carrier.glb') } } : {} });
+  return { geometry: new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(Float32Array.from(at), 3)), bounds };
+}
+/** A station that is all height, as some are: 400 m of it on a foot of 40, its nought at the bottom. */
+export const spire = (): Made => bigShip('made/spire.glb', [[[40, 400, 40, 0, 200, 0]]], { min: [-20, 0, -20], max: [20, 400, 20] }, true);
+
 /** One world with a flat floor at nought (`floor` gives another), and the vehicles in it. */
 export class Yard {
   readonly physics: Physics;
@@ -130,6 +191,11 @@ export class Yard {
     return this.walls([box(0.4, 60, 60, -7, 20, 0, 0.25), box(0.4, 60, 60, 7, 20, 0, 0.25), box(60, 60, 0.4, 0, 20, -6, 0.25), box(60, 60, 0.4, 0, 20, 12, 0.25)]);
   }
 
+  /** A gap between two walls from z = 0 on, `wide` at its mouth and `by` narrower for every metre in: what flies into it is stopped from both sides, with no room to turn. */
+  closing(wide: number, by: number): RAPIER.Collider {
+    return this.walls([-1, 1].map((side) => box(10, 60, 20, side * 5, 20, 10, 0.25).rotateY(-side * Math.atan(by / 2)).translate((side * wide) / 2, 0, 0) as THREE.BoxGeometry));
+  }
+
   private walls(boxes: readonly THREE.BoxGeometry[]): RAPIER.Collider {
     const verts: number[] = [];
     const idx: number[] = [];
@@ -149,6 +215,18 @@ export class Yard {
         .setTranslation((x0 + x1) / 2, top - 1, (z0 + z1) / 2)
         .setCollisionGroups(STILL.outside),
     );
+  }
+
+  /** A deck with its top at nought that goes along at `speed` (m/s): returns how to move it on by one step, and tells how far it has gone. */
+  lift(speed: number): () => number {
+    const body = this.physics.world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(0, -1, 0));
+    this.physics.world.createCollider(RAPIER.ColliderDesc.cuboid(60, 1, 60).setCollisionGroups(STILL.outside), body);
+    let gone = 0;
+    return () => {
+      gone += speed * DT;
+      body.setNextKinematicTranslation({ x: 0, y: -1, z: gone });
+      return gone;
+    };
   }
 
   /** One frame's worth: every vehicle's update, then the engine's step, as the game orders them. */

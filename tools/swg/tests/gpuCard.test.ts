@@ -242,7 +242,7 @@ function card(blend = false): THREE.MeshStandardMaterial {
   ok(isGpuSun(sunLight) && !isGpuSun(new THREE.DirectionalLight()) && !isGpuSun(null), 'the sun is the one light sun.ts marks');
   const src = read('src/core/gpu/gpuCard.ts');
   ok(/if \(!isGpuSun\(lightNode\?\.light\) \|\| !lightNode\.shadowNode\) return lightNode\.shadowColorNode;/.test(src), "a light that is not the sun keeps three's own shadowed colour");
-  ok(/sunShadow\.assign\(mix\(float\(1\), s, select\(leafOn, k\.leafShare, float\(1\)\)\)\);\s*return vec3\(lightNode\.baseColorNode\)\.mul\(sunShadow\);/.test(src), "the sun's is its unshadowed colour times the cascades' own factor, mixed toward one by the leaf's share (1 − k(1 − s), which is the WebGL lookups' intensity × share through the fade, exactly)");
+  ok(/sunShadow\.assign\(sunReach\(SUN_AT_FRAGMENT, mix\(float\(1\), s, select\(leafOn, k\.leafShare, float\(1\)\)\)\)\.solid\);\s*return vec3\(lightNode\.baseColorNode\)\.mul\(sunShadow\);/.test(src), "the sun's is its unshadowed colour times the solid part of the one sun answer, handed the cascades' own factor mixed toward one by the leaf's share (1 − k(1 − s), which is the WebGL lookups' intensity × share through the fade, exactly)");
   ok(/const shadowPositionWorld = positionWorld\.add\(k\.leafSun\.mul\(select\(leafOn, skip\.mul\(k\.leafSelf\), float\(0\)\)\)\);/.test(src), "the skip moves the lookup's place toward the sun by its metres (an orthographic cascade's depth lowered by those metres over its own range, the WebGL bias's skip)");
   const sun = read('src/core/gpu/sun.ts');
   ok(/light\.userData\.swgSun = true;/.test(sun), 'sun.ts marks the light of the cascades as the sun');

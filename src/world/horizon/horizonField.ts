@@ -22,6 +22,7 @@ import { PAINT_TILE, paintTileOf } from '../../swg/terrain/groundPaint.ts';
 import { makeRingUniforms, patchGeometry, ringMaterial, ringMesh, ringMipOffset, skirtGeometry, widenWindowTex, type RingUniforms } from './horizonRings.ts';
 import { GPU } from '../../core/gpuSwitch.ts';
 import { SHAPE_BLOCK, SHAPE_EMPTY, SHAPE_SIDE, ShapeWindow, type ShapeSource } from './shapeWindow.ts';
+import type { LandSource } from '../landShadow/landHeights.ts';
 import { keepUploadRange, type UploadRange } from '../uploadRange.ts';
 
 let standIns: RingUniforms | null = null;
@@ -978,6 +979,7 @@ export class HorizonField {
       const c = this.centre;
       pyramidRelay(this.pyramid, h, fine, this.coarseH!, c, c.x - (L.x0 + r.i1 * L.step), L.z0 + r.j0 * L.step - c.z, c.x - (L.x0 + r.i0 * L.step), L.z0 + r.j1 * L.step - c.z);
     }
+    this.onHeights?.(L.x0 + r.i0 * L.step, L.z0 + r.j0 * L.step, L.x0 + r.i1 * L.step, L.z0 + r.j1 * L.step);
   }
 
   /**
@@ -1147,6 +1149,16 @@ export class HorizonField {
     if (cx >= 0 && cz >= 0 && cx <= C.nx - 1 && cz <= C.nz - 1) return lerpIn(c, C.nx, cx, cz, C.nz);
     return Number.NaN;
   }
+
+  /** Both lattices' heights as they stand, for the land's own shadow to lay out again (`landShadow/landHeights.ts`): the arrays themselves. */
+  get latticeHeights(): LandSource | null {
+    const h = this.header;
+    if (!h || !this.fineH || !this.coarseH) return null;
+    return { fine: h.fine, coarse: h.coarse, centre: this.centre, fineH: this.fineH, coarseH: this.coarseH };
+  }
+
+  /** Told where the fine heights were laid again, corner to corner in the raw frame: an edit's, a late file's, an arrival's own. */
+  onHeights: ((x0: number, z0: number, x1: number, z1: number) => void) | null = null;
 
   /**
    * W5 (§1b Q10): the eye's height over the bake's ground under it (`heightRaw`'s arithmetic written out, nought where the

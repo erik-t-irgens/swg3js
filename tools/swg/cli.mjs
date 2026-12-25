@@ -109,9 +109,11 @@
 //                                                                  manifests in place, so stop the dev server first. A second run changes nothing
 //   node tools/swg/cli.mjs shapes <out-dir> [--only=<text>]
 //                                                                  the simple outlines ships, speeders and pods meet walls and one another with:
-//                                                                  a few convex parts for each of their models, into hull-shapes.json at the top
-//                                                                  of the folder (hullshapes.mjs). It reads no archive and converts no model; a
-//                                                                  second run works out only the models that have changed
+//                                                                  a few convex parts for each of their models, and a shell for a hull so big that
+//                                                                  others fly in its hollows, a space zone's own Star Destroyer with them,
+//                                                                  into hull-shapes.json at the top of the folder (hullshapes.mjs). It reads
+//                                                                  no archive and converts no model; a second run works out only the models
+//                                                                  that have changed
 //   node tools/swg/cli.mjs navgrid <planet>|all <out-dir> [--cell=2] [--slope=47] [--skip-existing]
 //                                                                  bake a world's outdoor walkability grid (nav.json, nav.bin) from the pack
 //                                                                  it already has: the terrain, the placements and the models' own triangles.
@@ -234,12 +236,13 @@ import { dirname, join, relative, resolve, sep, win32 } from 'node:path';
 const { basename } = win32;
 import { fileURLToPath } from 'node:url';
 import { detailLevels, exteriorAppearance, resolveParts } from './appearance.mjs';
+import { PAINTED_WINDOWS, cutPaintedWindows } from './windowcut.mjs';
 import { LOD_FORMAT, lodMeshesFor as lodMeshesForDeps } from './lodlevels.mjs';
 import { madeLodsAsk } from './madelods.mjs';
 import { decodeDds } from './dds.mjs';
 import { FLOOR_PACK_VERSION, floorBlock, floorSize, parseFloor } from './flr.mjs';
 import { GOAL_SNAP, NAV_BAKE_RULES, NAV_GRID_VERSION, SLOPE_CLIMB_DEGREES, buildNavGrid, gridCopies, gridEditsOf, walkThroughTemplates, writeNavGrid } from './navgrid.mjs';
-import { buildGlb, glbAlphaMode, glbSpecStamped } from './glb.mjs';
+import { buildGlb, glbAlphaMode, glbImages, glbSpecStamped } from './glb.mjs';
 import { dump, find, isForm, parseIff, readCString } from './iff.mjs';
 import { classifyDirectory, isRetailByName } from './manifest.mjs';
 import { parseMesh } from './msh.mjs';
@@ -253,7 +256,7 @@ import { exportSwoosh, swooshStatus } from './swoosh.mjs';
 import { defaultJkaClips, importJkaClips } from './jka.mjs';
 import { extractClips, readGlb, replaceClips, skinJoints } from './glbclips.mjs';
 import { packClips, retargetClips, unpackClips } from './clipbundle.mjs';
-import { encodePng } from './png.mjs';
+import { decodePng, encodePng } from './png.mjs';
 import { arrangementSlots, columnSpecies, describeItem, itemPackStatus, newItemCaches, parseSlotDescriptor, readAppearanceTable, speciesColumn, wardrobeChoice, wardrobeFit, PLAYER_SLOTS } from './items.mjs';
 import { oursAsk, oursPassedOver, oursRows, oursStamp, oursTable, oursWardrobePlan } from './oursEntries.mjs';
 import { iconMeshes, renderThumbnail, thumbTexture } from './thumbnail.mjs';
@@ -1008,7 +1011,13 @@ function lodMeshesFor(vfs, source, finestGroups) {
  * appearance to take them from (the snapshot converts a one-mesh model from its `.msh`, whose chain is
  * the template's appearance). Only the packs the streamer instances ask for them: the placed objects,
  * the flora and the gallery.
+ * `opts.windows`: a row of PAINTED_WINDOWS (windowcut.mjs), the window painted on this hull's skin to be cut out of it.
  */
+/** A texture entry's base picture as texels, or null: read back out of the very image the model embeds. */
+const baseTexels = (tex) => {
+  const base = glbImages(tex)?.base;
+  return base ? decodePng(base.png) : null;
+};
 function convertOne(vfs, appearancePath, outFile, opts = {}) {
   const { mesh, meshPath, partCount, cells, portalGeometry, effects } = loadAppearanceMesh(vfs, appearancePath);
   const textures = new Map();
@@ -1018,6 +1027,7 @@ function convertOne(vfs, appearancePath, outFile, opts = {}) {
     if (t && surfaceUse) surfaceUse.add(t);
   }
   const flipX = !flags.has('--no-flip');
+  if (opts.windows && !cells) mesh.groups = cutPaintedWindows(mesh.groups, opts.windows, (shader) => baseTexels(textures.get(shader)), { flipX });
   const baseName = basename(meshPath).replace(/\.[^.]+$/, '');
   // One GLB node per portal cell ("cell:<index>:<name>"), or a single node for plain appearances.
   const meshes = cells ? cells.map((c) => ({ name: `cell:${c.index}:${c.name}`, groups: c.groups, hardpoints: c.hardpoints, bounds: c.bounds })) : [{ name: baseName, ...mesh }];
@@ -1043,7 +1053,9 @@ function convertOne(vfs, appearancePath, outFile, opts = {}) {
   const glb = buildGlb(meshes, { flipX, textures, lods: lodInfo?.meshes ?? [] });
   mkdirSync(dirname(outFile), { recursive: true });
   writeFileSync(outFile, glb);
-  const tris = mesh.groups.reduce((n, g) => n + g.primitives.reduce((m, p) => m + p.indices.length / 3, 0), 0);
+  const trisOf = (groups) => groups.reduce((n, g) => n + g.primitives.reduce((m, p) => m + p.indices.length / 3, 0), 0);
+  const tris = trisOf(mesh.groups);
+  const windows = trisOf(mesh.groups.filter((g) => g.window));
   const shaders = [...new Set(mesh.groups.map((g) => g.shader))];
   const flipBounds = (b) => (flipX && b ? { min: [-b.max[0], b.min[1], b.min[2]], max: [-b.min[0], b.max[1], b.max[2]] } : b);
   const flipVec = (v) => (flipX ? [-v[0], v[1], v[2]] : v);
@@ -1061,7 +1073,7 @@ function convertOne(vfs, appearancePath, outFile, opts = {}) {
   // The cells' walkable floors, into the pack's floors.json rather than the manifest: the manifests
   // are written indented, and a floor is thousands of plain numbers.
   if (cells) noteFloors(vfs, dirname(outFile), basename(outFile).replace(/\.glb$/i, ''), cells, flipX);
-  return { meshPath, mesh, flipX, tris, shaders, textured, warnings: mesh.warnings, partCount, cells: cellInfo, portals, effects, lods: lodInfo?.lods ?? null, textures };
+  return { meshPath, mesh, flipX, tris, windows, shaders, textured, warnings: mesh.warnings, partCount, cells: cellInfo, portals, effects, lods: lodInfo?.lods ?? null, textures };
 }
 
 // The floors a portal building's cells walk on, gathered per pack and written beside the manifest
@@ -3823,7 +3835,8 @@ function packStatus(dir) {
     if (doorModels && (doorModels.materialFormat ?? 1) < MATERIAL_FORMAT) need(`doors <swg-dir> ${dir} --retail-only`, `the door models were ${MATERIAL_WHY}`);
     else if (stale.length) need(`doors <swg-dir> ${dir} --retail-only`, `the buildings on ${stale.length} pack${stale.length === 1 ? '' : 's'} have no doors in their doorways, or were converted again after their doors were written (${stale.slice(0, 3).join(', ')}${stale.length > 3 ? ', ...' : ''})`);
   }
-  // The simple outlines ships and speeders meet walls with (`shapes`), over the ships and the gallery's own vehicles.
+  // The simple outlines ships and speeders meet walls with (`shapes`), over the ships, the gallery's own vehicles and what is as
+  // big in a space zone.
   {
     const why = hullShapesWant(dir);
     if (why) need(`shapes ${dir}`, why);
@@ -6105,7 +6118,8 @@ switch (cmd) {
       if (!models.has(id)) {
         try {
           // Paint shaders are baked at their defaults (every pass), as the client draws a ship nobody painted.
-          const conv = convertOne(vfs, single ? r.parts[0].mesh : r.appearance, join(outDir, `${id}.glb`), { paint: true });
+          const conv = convertOne(vfs, single ? r.parts[0].mesh : r.appearance, join(outDir, `${id}.glb`), { paint: true, windows: PAINTED_WINDOWS[id] });
+          if (PAINTED_WINDOWS[id]) console.log(`  ${id}: ${conv.windows ? `the window painted on its skin cut out, ${conv.windows} triangles` : 'NO painted window found where one is listed (windowcut.mjs)'}`);
           modelShaders.set(`${id}.glb`, conv.shaders);
           const b = conv.mesh.bounds ?? { min: [0, 0, 0], max: [0, 0, 0] };
           const bounds = conv.flipX ? { min: [-b.max[0], b.min[1], b.min[2]], max: [-b.min[0], b.max[1], b.max[2]] } : b;
@@ -9838,15 +9852,16 @@ switch (cmd) {
   }
   case 'shapes': {
     // <out-dir> [--only=<text>]: the simple outline of every ship, speeder and pod model the packs hold (`tools/swg/hullshapes.mjs`),
-    // in one file at the top of the folder. It opens no archive, so it takes no <swg-dir> and `--retail-only` changes nothing. A
-    // model that has not changed keeps the outline it has; `--only` makes those whose file's name holds the text and keeps the rest.
+    // and the shell of what a space zone stands that is bigger than any of them, in one file at the top of the folder. It opens
+    // no archive, so it takes no <swg-dir> and `--retail-only` changes nothing. A model that has not changed keeps the outline it
+    // has; `--only` makes those whose file's name holds the text and keeps the rest.
     if (!pos[1]) usage();
     if (flags.has('--retail-only')) console.log('shapes: reads no archive, so --retail-only changes nothing');
     const t0 = performance.now();
-    console.log(`shapes: each model gets the fewest parts that bring nine in ten of its surface within ${FIT.share * 100}% of its vehicle's length (${FIT.most} m at the most) of the outline`);
+    console.log(`shapes: each model gets the fewest parts that bring nine in ten of its surface within ${FIT.share * 100}% of its vehicle's length (${FIT.most} m at the most) of the outline and fill no gap a fighter flies into; a hull too big for that has a shell as well`);
     const r = await makeHullShapes(pos[1], { only: options.only ? String(options.only) : null });
     if (!r.files) console.log(options.only ? `shapes: no ship's or speeder's model has "${options.only}" in its path, so nothing was made` : 'shapes: no ships and no speeders are converted yet, so there is nothing to outline (run ships and gallery first)');
-    else console.log(`shapes: ${r.parts} parts over ${r.files} models (${r.made} made now, ${r.files - r.made} as they were), ${r.short} not brought that close, ${r.empty} with no body to outline; ${((performance.now() - t0) / 1000).toFixed(0)} s, ${r.to}`);
+    else console.log(`shapes: ${r.parts} parts over ${r.files} models (${r.made} made now, ${r.files - r.made} as they were), ${r.trimmed} wires, masts and gun barrels left out, ${r.simpler} held to fewer parts by name, ${r.shells} with a shell for smaller ships to fly round, ${r.filled ? `${r.filled} with a gap a fighter fits in still filled, ` : ''}${r.short} not brought that close, ${r.empty} with no body to outline; ${((performance.now() - t0) / 1000).toFixed(0)} s, ${r.to}`);
     break;
   }
 

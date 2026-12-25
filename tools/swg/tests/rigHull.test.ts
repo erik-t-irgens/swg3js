@@ -300,7 +300,10 @@ const clips = madeUpRigBlock.moods[''];
   const fly = bodyOf(/\n {2}private flyShip\([^\n]*\{\n/);
   ok(/if \(!this\.groundByPilot\) \{\n\s*let toGround/.test(fly), "flyShip's ease off the ground and the ceiling stands aside for a hull whose pilot keeps its own line");
   ok(/if \(!this\.groundByPilot && \(inGround \|\|/.test(fly), 'and so does its crash into the ground');
-  ok(/if \(!this\.groundByPilot && !this\.space && h < s\.fly!\.floor \+ 0\.5 && tmp\.y < 0\) tmp\.y = 0;/.test(fly), 'and the floor it will not let a sinking hull through');
+  ok(
+    /const noLower = !this\.groundByPilot && !this\.space && h < s\.fly!\.floor \+ 0\.5;\n/.test(fly) && (fly.match(/if \(noLower && tmp\.y < 0\) tmp\.y = 0;/g) ?? []).length === 2,
+    'and the floor it will not let a sinking hull through, along a wall or clear of one',
+  );
 }
 
 // ---------------------------------------------------------------- the garage's framing, read as text
