@@ -163,7 +163,7 @@ function cascades(distance: number, tune: ShadowSplitTune | 'three'): { breaks: 
   ok(/l\.shadow\.radius = this\.shadowRadius \* softShare\(/.test(world), "each map's blur is the page's softness times its own share");
   const main = readFileSync(new URL('../../../src/main.ts', import.meta.url), 'utf8');
   ok(/opts\?\.splits \? tuneShadowSplits\(opts\.splits\)/.test(main), "`__debug.shadowPass({ splits })` moves the tune through the one setter");
-  ok(/const ridden = player\.mounted \?\? player\.piloting;\s*(?:\/\/[^\n]*\n\s*)*rideShadows\(ridden !== null && !ridden\.spec\.animal, this\.cockpitLookedOutOf\(\) !== null\);\s*this\.world\.updateShadows\(performance\.now\(\)\);/.test(main), 'the frame says whether you ride a machine (never a mount) and whether you look out of its cockpit, just before the shadows are decided');
+  ok(/const ridden = player\.mounted \?\? player\.piloting;\s*(?:\/\/[^\n]*\n\s*)*rideShadows\(ridden !== null && !ridden\.spec\.animal, this\.cockpitLookedOutOf\(\) !== null\);\s*(?:\/\/[^\n]*\n\s*)*ridden\?\.setFromSeat\(this\.cockpitLookedOutOf\(\) === ridden\);\s*this\.world\.updateShadows\(performance\.now\(\)\);/.test(main), 'the frame says whether you ride a machine (never a mount) and whether you look out of its cockpit, to the shadows and to the ship itself, just before the shadows are decided');
 }
 
 console.log(`\n${checks} checks passed`);
