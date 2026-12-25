@@ -457,9 +457,9 @@ function invariance(T: Any, places: number): Any {
   ok(G.on === 1 && G.smoothedAt === 0.75 * MT.groundSmooth, `the run's \`makeGround\` smooths at the scale standing (${G.smoothedAt} m at 0.75)`);
   r.detach();
   SCALE[0] = 1;
-  // The words: the note of "Cloud scale" and the README's row say the ground's say follows.
+  // The words: the note of "Cloud scale" says what one sees of it, and the README's row that the ground's say follows.
   const note = (await load(NEW, 'sky/clouds/cloudDials.ts')).SCALE_NOTE as string;
-  ok(/ground's say/.test(note) && /ground's say on the clouds/.test(src('README.md')), "the note of Cloud scale and the README's row say the ground's say on the clouds follows the scale");
+  ok(/smaller hills already gather cloud/.test(note) && /ground's say on the clouds/.test(src('README.md')), "the note of Cloud scale and the README's row say the ground's say on the clouds follows the scale");
 }
 
 console.log(`\n${checks} checks passed`);

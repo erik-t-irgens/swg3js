@@ -9,6 +9,12 @@
 // stay under both budgets (`TIER_BUDGET`) at p95: the owner's answer to the design's question 3. WebGPU's alone: the slider has no
 // row on WebGL, where the game is the base commit's.
 //
+// **Everything that differs by quality stands in this one table and is read by the one function** (`tierStart`). Its first rows
+// (`TIER_KEYS`) are settings of the Graphics page: they are written into the settings, and the slider's reading is worked out from them.
+// The rest (`StartRows`) are where a slider of the debug menu, a player's own setting or a drawing's rule starts at each quality: nothing
+// of them is written into the settings, and moving one never makes the quality read Custom. What a helper does with its rows, and what
+// stands when a person has moved one by hand, is `qualityStarts.ts`.
+//
 // Pure: no three and no page, so a node test reads the very table the menu and the game read.
 
 import type { Settings } from '../core/settings.ts';
@@ -37,10 +43,42 @@ export type TierKey = (typeof TIER_KEYS)[number];
 /** One row: a value for each tier, Low to Ultra; `null` where a tier leaves the setting as it stands. */
 type Row<T> = readonly [T | null, T | null, T | null, T | null];
 
+/** What the rows past the settings' hold, by row: the helper it belongs to, then the number's own name there. */
+export interface StartRows {
+  'clouds.trace': number;
+  'clouds.reach': number;
+  'clouds.stormReach': number;
+  'clouds.bakePeriod': number;
+  'clouds.raisedSteps': number;
+  'clouds.raisedStepsHorizon': number;
+  'clouds.lightCone': number;
+  'clouds.lightExtra': number;
+  'clouds.liveSteps': number;
+  'clouds.marchBands': number;
+  'give.on': number;
+  'give.fps': number;
+  'horizon.reach': number;
+  'horizon.lod0': number;
+  'horizon.fogCap': boolean;
+  'landmarks.on': boolean;
+  'bodies.air': 'scattered' | 'painted';
+  'bodies.airSteps': number;
+  'bodies.airShareMost': number;
+  'looks.share': number;
+  'looks.every': number;
+  'looks.air': 'own' | 'painted';
+  'looks.airSteps': 'low' | 'medium' | 'high';
+  'looks.gas': 'low' | 'medium';
+  'nebula.form': 'sheets' | 'volumes';
+  'nebula.steps': 'low' | 'medium';
+}
+export type StartKey = keyof StartRows;
+
 /**
- * The table, a setting a row, Low, Medium, High and Ultra across (the design's starting values; the owner's to change).
+ * The table, a row a thing that differs by quality, Low, Medium, High and Ultra across (the design's starting values; the owner's to
+ * change).
  */
-export const TIER_TABLE: { readonly [K in TierKey]: Row<Settings[K]> } = {
+export const TIER_TABLE: { readonly [K in TierKey]: Row<Settings[K]> } & { readonly [K in StartKey]: readonly [StartRows[K], StartRows[K], StartRows[K], StartRows[K]] } = {
   // The resolution over the screen's, the biggest lever there is: never above the screen's own (`renderScaleFor`), so on a screen
   // of one pixel a point every tier draws at 1 and the tiers differ by the rest; 2 is the M2 Max's today.
   renderScale: [1, 1, 1.5, 2],
@@ -68,7 +106,72 @@ export const TIER_TABLE: { readonly [K in TierKey]: Row<Settings[K]> } = {
   // Our sky's haze (the GPU port's pass 2, wave 1, `src/sky/air/airHaze.ts`): its terms at half size for Low, a pixel from Medium
   // (the design's 2.2). WebGPU's alone, as the smoothing is.
   hazeResolution: [0.5, 1, 1, 1],
+
+  // ---- The clouds (`cloudTune.ts`' `CLOUD_TUNE`, by the same names): fewer rays, fewer steps and a shorter reach below High.
+  // The clouds' picture as a share of the display each way, a sixteenth of it drawn a frame.
+  'clouds.trace': [0.72, 0.84, 1, 1],
+  // How far the flat and high clouds are drawn, metres, and how far the storms are: the far fade comes sooner below High.
+  'clouds.reach': [30_000, 40_000, 50_000, 50_000],
+  'clouds.stormReach': [50_000, 64_000, 80_000, 80_000],
+  // The light inside the clouds is worked out whole every this many seconds: the later the longer a shade lags behind its cloud.
+  'clouds.bakePeriod': [2, 2, 1, 0.5],
+  // The most steps along a ray, overhead and toward the horizon: no fewer than keep a near cloud from pulsing.
+  'clouds.raisedSteps': [112, 160, 256, 256],
+  'clouds.raisedStepsHorizon': [128, 192, 256, 256],
+  // The light's reads at a lit sample (a program each count), Ultra's one more, and the steps still taken live beside the baked light.
+  'clouds.lightCone': [3, 4, 6, 6],
+  'clouds.lightExtra': [0, 0, 0, 1],
+  'clouds.liveSteps': [1, 2, 3, 3],
+  // The pieces a very slow frame's clouds are drawn in, so that the card does not give up: Ultra's alone.
+  'clouds.marchBands': [1, 1, 1, 4],
+
+  // ---- The clouds giving way (`cloudDyn.ts`' `DYN_TUNE`): on everywhere, 1 on and 0 off; and the frames a second they make room for,
+  // 30 for everyone, so the clouds stay sharp until the game is truly behind. 60 is one press away on the Graphics page.
+  'give.on': [1, 1, 1, 1],
+  'give.fps': [30, 30, 30, 30],
+
+  // ---- The land to the horizon (`horizonMath.ts`' `HORIZON_TUNE`): twice as far from High, with a wider finest ring, and not stopped
+  // where the planet's fog would hide it, so far hills stay in a thin haze.
+  'horizon.reach': [8000, 8000, 16_000, 16_000],
+  'horizon.lod0': [1400, 1400, 4000, 4000],
+  'horizon.fogCap': [true, true, false, false],
+
+  // ---- Big buildings kept far off by their size (`landmarkMath.ts`): off everywhere, since over Naboo they hold 250 to 1,080 MB more of
+  // the card's memory and half a gigabyte was the most to spend: whether they are worth that is the owner's word. `true` in the third
+  // and the fourth place turns them on at High and at Ultra, and nothing else has to change.
+  'landmarks.on': [false, false, false, false],
+
+  // ---- The moons and planets in the sky (`bodyTier.ts`): the form their air is drawn in, the steps through it, and the largest share of
+  // the screen a body's air is still marched at (past it, painted).
+  'bodies.air': ['painted', 'scattered', 'scattered', 'scattered'],
+  'bodies.airSteps': [8, 8, 12, 16],
+  'bodies.airShareMost': [Infinity, 0.25, Infinity, Infinity],
+  // Those wearing a look of ours (`lookBodyMath.ts`): the share of the largest picture they may take, how often a moving one is drawn
+  // again (every so many frames), whether its own air or a painted one is drawn, that air's steps, and the steps through a look's gas (never
+  // over Medium: at High its steps take 13 to 47 ms of a frame).
+  'looks.share': [0.25, 0.5, 1, 1],
+  'looks.every': [4, 2, 1, 1],
+  'looks.air': ['painted', 'own', 'own', 'own'],
+  'looks.airSteps': ['low', 'low', 'medium', 'high'],
+  'looks.gas': ['low', 'low', 'medium', 'medium'],
+  // The nebulae (`nebulaForm.ts`), where the Nebulae row says "by quality": flat sheets, or true volumes, and a volume's steps.
+  'nebula.form': ['sheets', 'sheets', 'volumes', 'volumes'],
+  'nebula.steps': ['low', 'low', 'medium', 'medium'],
 };
+
+/** What the table holds at a tier: the one way it is read. Null where a tier leaves a setting as it stands. */
+export function tierStart<K extends StartKey>(key: K, tier: TierName): StartRows[K];
+export function tierStart<K extends TierKey>(key: K, tier: TierName): Settings[K] | null;
+export function tierStart(key: StartKey | TierKey, tier: TierName): unknown {
+  return TIER_TABLE[key][TIER_NAMES.indexOf(tier)];
+}
+
+/** One helper's rows of the table, by the helper's own name for each number: what it stands beside its record (`QualityStarts`). */
+export type StartRowsOf<H extends string> = { readonly [K in StartKey as K extends `${H}.${infer N}` ? N : never]: K };
+export function startRowsOf<H extends string>(helper: H): StartRowsOf<H> {
+  const at = `${helper}.`;
+  return Object.fromEntries(Object.keys(TIER_TABLE).filter((k) => k.startsWith(at)).map((k) => [k.slice(at.length), k])) as StartRowsOf<H>;
+}
 
 /** The screen's own device pixels a CSS pixel, as the render scale's default reads it (1 in node). */
 export function screenScale(): number {
@@ -78,16 +181,14 @@ export function screenScale(): number {
 
 /** A tier's render scale on a screen of `dpr` device pixels a CSS pixel: the tier's, never above the screen's own. */
 export function renderScaleFor(tier: TierName, dpr: number): number {
-  const want = TIER_TABLE.renderScale[TIER_NAMES.indexOf(tier)] as number;
-  return Math.min(want, dpr > 0 ? dpr : 1);
+  return Math.min(tierStart('renderScale', tier) as number, dpr > 0 ? dpr : 1);
 }
 
 /** Every setting a tier sets, on this screen: the render scale held to the screen's own; a setting the tier leaves out is absent. */
 export function tierValues(tier: TierName, dpr: number): Partial<Pick<Settings, TierKey>> {
-  const at = TIER_NAMES.indexOf(tier);
   const out: Record<string, unknown> = {};
   for (const k of TIER_KEYS) {
-    const v = TIER_TABLE[k][at];
+    const v = tierStart(k, tier);
     if (v === null) continue;
     out[k] = k === 'renderScale' ? renderScaleFor(tier, dpr) : v;
   }
@@ -210,7 +311,7 @@ export function lowerTierInto(s: Pick<Settings, TierKey>, lower: TierName, dpr: 
 export const QUALITY_KNOB: Knob = {
   key: 'smoothing',
   label: 'Quality',
-  hint: 'Sets the dearest settings together: the render scale (never above your screen\'s own), the smoothing, the shadow resolution and distance, the ambient occlusion, how many creatures and people are out, and how far grass and trees are drawn. Low for a weaker machine, Ultra for a strong one; a new player starts on High. Move any of those settings on its own and this reads Custom. A change is prepared behind a short notice before it is drawn.',
+  hint: 'How fine the picture is and how much of the world is drawn, for a weaker machine at Low up to a strong one at Ultra. The clouds and the far land follow it until you set them yourself. Move one of the settings it sets (the render scale, the smoothing, the shadows, the ambient occlusion, the creatures, the grass and the trees) and this reads Custom.',
   kind: 'preset',
   slider: true,
   presets: TIER_NAMES.map((name) => ({

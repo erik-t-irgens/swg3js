@@ -97,7 +97,7 @@ export function cloudTypeIndex(id: string): number {
 export interface CloudTypeProfile {
   /** 0 to 1: how much of the layer is cells (one cloud each, `cellSize` apart) rather than continuous noise. */
   cells: number;
-  /** 1 round; more, the shape stretched along the layer's wind, as a factor on one axis. */
+  /** 1 round; more, the bends of the map's read (`CLOUD_LOOK.warp`) drawn out along the layer's own fixed axis, as a factor on it. */
   stretch: number;
   /** A factor on the layer's own density: a type's typical optical thickness against a cumulus's. */
   density: number;

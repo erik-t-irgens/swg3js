@@ -12,9 +12,10 @@ import * as THREE from 'three';
 import { AIR } from '../../../src/sky/air/airApi.ts';
 import { markSeeTarget } from '../../../src/sky/air/airSee.ts';
 import { markMotionTarget } from '../../../src/core/gpu/motion.ts';
-import { DYN_CLOCK, DYN_IN, DYN_STATE, DYN_TUNE } from '../../../src/sky/clouds/cloudDyn.ts';
+import { DYN_CLOCK, DYN_IN, DYN_STATE, DYN_TUNE, tuneDyn } from '../../../src/sky/clouds/cloudDyn.ts';
 import { withFault } from './atBase.ts';
-import { CLOUD_FEED, cloudsMarching, setCloudTier, setCloudsOn, stormFadeOf } from '../../../src/sky/clouds/cloudTune.ts';
+import { CLOUD_FEED, cloudsMarching, setCloudsOn, stormFadeOf } from '../../../src/sky/clouds/cloudTune.ts';
+import { standAtQuality } from '../../../src/ui/qualityStarts.ts';
 import { GpuTaaPass } from '../../../src/core/gpu/taa/taaPass.ts';
 import { CLOUD_REUSE_STATS, CLOUD_RU } from '../../../src/sky/clouds/cloudResolve.ts';
 import { CLOUD_LAYER_MAX, CLOUD_STACK_FLOATS, newCloudLayer, newStackFrame, packStack } from '../../../src/sky/clouds/cloudLayers.ts';
@@ -95,8 +96,9 @@ CLOUD_FEED.seconds = 31_536_000.375;
 /**
  * The give-way's own load, for its window: the frame's interval and the main thread's time over sixteen stretches of 256 frames, a calm (the
  * clouds come back up), a stretch over the target (down a rung at a time), a panic, the main thread's own; none while `load` is off, the
- * frame's numbers then their starts, under the target.
+ * frame's numbers then their starts, under the target. Written against an aim of 60 frames a second, set as a slider sets it.
  */
+tuneDyn({ fps: 60 });
 const IV = new Float64Array([10.5, 25.5, 25.5, 10.5, 10.5, 10.5, 10.5, 40.5, 10.5, 10.5, 25.5, 10.5, 10.5, 25.5, 10.5, 10.5]);
 const MN = new Float64Array([3.5, 3.5, 3.5, 3.5, 3.5, 3.5, 3.5, 3.5, 3.5, 3.5, 22.5, 3.5, 3.5, 3.5, 3.5, 3.5]);
 let load = false;
@@ -202,7 +204,7 @@ const drew = pass.drewLast;
 const on = await measure(20_000);
 // Step 6 (the clouds cost less): Low's row (a smaller trace, fewer steps, a shorter reach, three light reads: the pass's pair for them
 // built once its first is in), then High's back: the frame's writers make nothing at either.
-setCloudTier('low');
+standAtQuality('low');
 // The pair for Low's three light reads built (started from its timer, outside the frame) and its stand-in compiles answered, then
 // swapped in, as the first build is above. (Built inside the frame's own calls it left the frame making 48 bytes ever after.)
 for (let i = 0; i < 400 && (pass as unknown as { reads: number }).reads !== 3; i++) {
@@ -223,6 +225,6 @@ for (const t of [pass.quarter, pass.whole, ...pass.hist]) t.addEventListener('di
 const rung = await measure(20_000);
 load = false;
 const rungs = { sized, lowered: DYN_STATE.lowered, raised: DYN_STATE.raised, panics: DYN_STATE.panics, made, begun, moves: Math.round(((DYN_STATE.lowered + DYN_STATE.raised + DYN_STATE.panics) * N) / (st[0] - from)) };
-setCloudTier('high');
+standAtQuality('high');
 console.log(JSON.stringify({ frames: N, offMade: off.made, offScavenges: off.scavenges, onMade: on.made, onScavenges: on.scavenges, lowMade: low.made, lowScavenges: low.scavenges, rungMade: rung.made, rungScavenges: rung.scavenges, rungs, lowReads, drew, kept: fade.kept, reuse: { ...CLOUD_REUSE_STATS }, drawn: CLOUD_MARCH_STATS.drawn }));
 process.exit(0);

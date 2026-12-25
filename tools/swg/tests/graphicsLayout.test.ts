@@ -231,8 +231,14 @@ else {
   const nb = all.findIndex((c) => c.id === NEBULA[0]);
   ok(nb >= 0 && nb === all.findIndex((c) => c.id === 'input:nebulaOpacity') + 1, `the Nebulae row stands in the Space section after the Nebula opacity (${nb})`);
   ok(/ nebulaForm=-1 /.test(` ${reset?.act ?? ''} `), "the page's reset puts the nebulae back on the tier's rule, the default");
+  // The slider wave added the clouds' four settings for players under the Quality slider, the first of the page; held apart as the Sky row
+  // is, and the page's reset puts each, and the Terrain distance, back on the quality's own number.
+  const OWN = ['input:cloudFps', 'input:cloudGiveWay', 'input:cloudSharpness', 'input:cloudReach'];
+  const own = OWN.map((id) => all.findIndex((c) => c.id === id));
+  ok(own.join() === '0,1,2,3', `the clouds' four settings stand first on the page, under the Quality slider (${own.join(', ')})`);
+  ok(/^cloudFps=-1 cloudGiveWay=-1 cloudSharpness=-1 cloudReach=-1 /.test(reset?.act ?? '') && / terrainDistance=-1 /.test(reset?.act ?? ''), "the page's reset puts them back on the quality's number, the Terrain distance too");
   // The reset's act, less the ones it now writes as well, is the reset of before.
-  const nc = all.filter((c) => !ADDED.includes(c.id) && !HORIZON.includes(c.id) && !SKY.includes(c.id) && !EYE.includes(c.id) && !NEBULA.includes(c.id) && !CLOUDS.includes(c.id)).map((c) => (c.id === 'button:reset-gfx' ? { ...c, act: c.act.replace(' roomLightSpots=0 roomLightShadows=0', '').replace(' farRings=true terrainDistance=8 groundDetailDistance=2.5 terrainShapeWindow=1024 terrainShapeDetail=0.7', '').replace(' skyAir=1', '').replace(' skyClouds=true', '').replace(/ exposureStops=[^ ]+/, '').replace(/ eyeAdapt=[^ ]+/, '').replace(/ nebulaForm=[^ ]+/, '') } : c));
+  const nc = all.filter((c) => !OWN.includes(c.id) && !ADDED.includes(c.id) && !HORIZON.includes(c.id) && !SKY.includes(c.id) && !EYE.includes(c.id) && !NEBULA.includes(c.id) && !CLOUDS.includes(c.id)).map((c) => (c.id === 'button:reset-gfx' ? { ...c, act: c.act.replace(' roomLightSpots=0 roomLightShadows=0', '').replace('cloudFps=-1 cloudGiveWay=-1 cloudSharpness=-1 cloudReach=-1 ', '').replace(' farRings=true terrainDistance=-1 groundDetailDistance=2.5 terrainShapeWindow=1024 terrainShapeDetail=0.7', '').replace(' skyAir=1', '').replace(' skyClouds=true', '').replace(/ exposureStops=[^ ]+/, '').replace(/ eyeAdapt=[^ ]+/, '').replace(/ nebulaForm=[^ ]+/, '') } : c));
   // (The rings on for everyone since 2026-11-09: the page's reset puts them on, as the defaults now stand.)
   ok(/ farRings=true /.test(reset?.act ?? ''), "the page's reset puts the far rings on, everyone's default since the owner's word");
   const added = all.filter((c) => ADDED.includes(c.id));

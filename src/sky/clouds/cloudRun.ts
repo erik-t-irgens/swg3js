@@ -9,7 +9,8 @@
 import { CLOUD_DRAW, CLOUD_FEED, CLOUD_READS, setCloudsOn, tuneMarch } from './cloudTune.ts';
 // Pass 3, wave 1 (maker V): the march's own views ({ view: 'distance' }, 'transmittance').
 import { setMarchView } from './cloudTune.ts';
-import { CLOUDS_TUNE_HOOK, CLOUD_ADVANCED, MAP_WORDS, SHIP_CEILING_WORDS, cloudDialGroups } from './cloudDials.ts';
+import { CLOUDS_TUNE_HOOK, CLOUD_ADVANCED, MAP_WORDS, SHIP_CEILING_WORDS, cloudDialGroups, dialMarks, needsStorms, needsWarp } from './cloudDials.ts';
+import { CLOUD_SHELVES, type CloudPlace } from './cloudShelves.ts';
 import { CLOUD_FACE, CLOUD_U, MARCH_ASK, cloudBandsProbe, cloudMarchReport, cloudPassNow, cloudProgramsProbe, recipeAsk } from './cloudMarch.ts';
 // Row 24a's item 8: the clouds' shadow's dials, report and check.
 import { CLOUD_SHADOW_TUNE, cloudSunReport, sunCheckBytes, sunCheckStats, tuneShadow } from './cloudSun.ts';
@@ -2216,38 +2217,40 @@ function setView(r: CloudRun, view: string | null, a: Record<string, unknown>): 
 // ------------------------------------------------------------------------------------------------ the debug menu's dials
 
 /**
- * Each type's own row (`CLOUD_TYPE_TUNE`) as Advanced's sliders, the fixer's of 3 December: label, note, least, most, step, unit. The
- * ranges hold every start (a high type's density 0.015 among them) on its step; the console's setter takes a number typed past them
- * up to its own clamps (heights 20 km, cells 64 km, the stretch 16, the density 8, the rest 1).
+ * Each type's own row (`CLOUD_TYPE_TUNE`) as Advanced's sliders: label, note, least, most, step, unit. The ranges hold every start (a high
+ * type's density 0.015 among them) on its step; the console's setter takes a number typed past them up to its own clamps (heights 20 km,
+ * cells 64 km, the stretch 16, the density 8, the rest 1).
  */
 const TYPE_SLOT_WORDS: Readonly<Record<keyof (typeof CLOUD_TYPE_TUNE)[CloudTypeId], readonly [string, string, number, number, number, string]>> = {
-  cells: ['Cells', 'How much of a layer of it is cells, one cloud each a cell size apart, rather than continuous noise.', 0, 1, 0.01, ''],
-  stretch: ['Stretch along the wind', "One round; more, its shape stretched along its layer's wind, a factor on one axis.", 0.25, 16, 0.05, '×'],
-  density: ['Density', "A factor on its layer's own density: its typical optical thickness against a cumulus's.", 0, 4, 0.005, '×'],
-  wet: ['Wetness', "How readily it rains (the map's wetness channel, which the rain and the weather read).", 0, 1, 0.01, ''],
-  base: ["A new layer's base", "Where a layer added of this type starts, over the world's ground (a layer's own base is its Layer page's).", 0, 12000, 50, 'm'],
-  thickness: ['Thickness (its column in a mix)', "A layer added of it starts this thick; in a layer of several types each type's clouds stand this tall within the tallest type's share.", 50, 12000, 50, 'm'],
-  cellSize: ["A new layer's cell size", 'How far apart the cells of a layer added of this type start.', 100, 8000, 50, 'm'],
+  cells: ['Cells', 'How much a layer of this type breaks up into separate clouds. 0 is one sheet with holes; 1 is single clouds.', 0, 1, 0.01, ''],
+  stretch: ['Outline bends drawn out', "How far the bends in this type's outlines are drawn out along the layer's own line. 1 is even all round.", 0.25, 16, 0.05, '×'],
+  density: ['Density', 'How solid clouds of this type are beside the others. Higher is darker and harder to see through.', 0, 4, 0.005, '×'],
+  wet: ['Wetness', 'How readily clouds of this type rain. 0 never do.', 0, 1, 0.01, ''],
+  base: ["A new layer's base", 'How high over the ground a layer you add of this type starts.', 0, 12000, 50, 'm'],
+  thickness: ['Thickness (its column in a mix)', 'How tall clouds of this type stand in a layer that mixes types. A layer you add of it starts this tall.', 50, 12000, 50, 'm'],
+  cellSize: ["A new layer's layout spread", 'The Layout spread a layer you add of this type starts with.', 100, 8000, 50, 'm'],
 };
 
 const DIAL_FIELDS: { k: string; label: string; min: number; max: number; step: number; unit: string; note: string }[] = [
-  { k: 'base', label: 'Base', min: 0, max: 20000, step: 50, unit: 'm', note: "Its base over the world's ground (its median height): any type at any height." },
-  { k: 'thickness', label: 'Thickness', min: 50, max: 20000, step: 50, unit: 'm', note: "From its base to its top. (A layer of high ice alone is one flat sheet and has none.)" },
-  { k: 'cover0', label: 'Cover, level 0', min: 0, max: 1, step: 0.01, unit: '', note: 'Its cover at the clearest weather level.' },
-  { k: 'cover1', label: 'Cover, level 1', min: 0, max: 1, step: 0.01, unit: '', note: 'At level 1.' },
-  { k: 'cover2', label: 'Cover, level 2', min: 0, max: 1, step: 0.01, unit: '', note: 'At level 2.' },
-  { k: 'cover3', label: 'Cover, level 3', min: 0, max: 1, step: 0.01, unit: '', note: 'At level 3.' },
-  { k: 'cover4', label: 'Cover, level 4', min: 0, max: 1, step: 0.01, unit: '', note: 'At the stormiest level.' },
-  { k: 'share0', label: "First type's share", min: 0, max: 4, step: 0.05, unit: '×', note: "The first type's share of the layer's area against the others' (a share that moves with the weather level is scaled whole, its mean the slider's; set it level by level with __debug.clouds({ layer: { name, share0: [five numbers] } }))." },
-  { k: 'share1', label: "Second type's share", min: 0, max: 4, step: 0.05, unit: '×', note: "The second type's share (moving with the level as the first's does)." },
-  { k: 'share2', label: "Third type's share", min: 0, max: 4, step: 0.05, unit: '×', note: "The third type's share." },
-  { k: 'mixScale', label: 'Mix patches', min: 500, max: 64000, step: 100, unit: 'm', note: "How large each type's patches are where the layer mixes types." },
-  { k: 'density', label: 'Density', min: 0, max: 4, step: 0.05, unit: '×', note: "A factor on its types' own densities." },
-  { k: 'cellSize', label: 'Cell size', min: 100, max: 8000, step: 50, unit: 'm', note: 'How far apart its cells (one heap each) stand.' },
-  { k: 'drift', label: 'Drift', min: -4, max: 4, step: 0.05, unit: '×', note: 'A factor on the one wind aloft.' },
-  { k: 'turn', label: 'Turn', min: -180, max: 180, step: 1, unit: '°', note: "How far its drift turns from the wind's heading." },
-  { k: 'diurnal', label: 'Diurnal swing', min: -1, max: 1, step: 0.01, unit: '', note: 'Cover added at mid-afternoon and taken at 03:00.' },
-  { k: 'edge', label: 'Edge softness', min: 0, max: 1, step: 0.01, unit: '', note: 'How soft the edge between its cover and clear sky.' },
+  { k: 'base', label: 'Base', min: 0, max: 20000, step: 50, unit: 'm', note: "How high over the ground this layer's undersides stand." },
+  { k: 'thickness', label: 'Thickness', min: 50, max: 20000, step: 50, unit: 'm', note: 'How tall this layer is, from its underside to its top.' },
+  { k: 'cover0', label: 'Cover, level 0', min: 0, max: 1, step: 0.01, unit: '', note: 'How much of the sky it fills on the clearest days.' },
+  { k: 'cover1', label: 'Cover, level 1', min: 0, max: 1, step: 0.01, unit: '', note: 'How much of the sky it fills in fair weather.' },
+  { k: 'cover2', label: 'Cover, level 2', min: 0, max: 1, step: 0.01, unit: '', note: 'How much of the sky it fills in unsettled weather.' },
+  { k: 'cover3', label: 'Cover, level 3', min: 0, max: 1, step: 0.01, unit: '', note: 'How much of the sky it fills in bad weather.' },
+  { k: 'cover4', label: 'Cover, level 4', min: 0, max: 1, step: 0.01, unit: '', note: 'How much of the sky it fills in the worst weather.' },
+  { k: 'share0', label: "First type's share", min: 0, max: 4, step: 0.05, unit: '×', note: 'How much of this layer is its first type. Higher takes room from the others. In a layer of storm cloud alone it is how readily storms come.' },
+  { k: 'share1', label: "Second type's share", min: 0, max: 4, step: 0.05, unit: '×', note: 'How much of this layer is its second type. Higher takes room from the others.' },
+  { k: 'share2', label: "Third type's share", min: 0, max: 4, step: 0.05, unit: '×', note: 'How much of this layer is its third type. Higher takes room from the others.' },
+  { k: 'mixScale', label: 'Mix patches', min: 500, max: 64000, step: 100, unit: 'm', note: "How large each type's patches are where this layer mixes types." },
+  { k: 'density', label: 'Density', min: 0, max: 4, step: 0.05, unit: '×', note: 'How solid this layer is. Higher is darker and harder to see through.' },
+  // (The map's lattices, its regions, fields, groups and tower spots, are counted in the layer's cells: this moves them all together, and no
+  // cloud's own size, which is `shapeTile`'s.)
+  { k: 'cellSize', label: 'Layout spread', min: 100, max: 8000, step: 50, unit: 'm', note: "How far apart this layer's groups, gaps and towers are laid. Higher spreads them all wider; the clouds themselves stay as big." },
+  { k: 'drift', label: 'Drift', min: -4, max: 4, step: 0.05, unit: '×', note: 'How fast this layer moves with the wind. 0 stands still; below 0 goes against it.' },
+  { k: 'turn', label: 'Turn', min: -180, max: 180, step: 1, unit: '°', note: 'How far this layer drifts off to the side of the wind.' },
+  { k: 'diurnal', label: 'Diurnal swing', min: -1, max: 1, step: 0.01, unit: '', note: 'How much more of it there is in mid-afternoon, and how much less before dawn. Below 0 is the other way round.' },
+  { k: 'edge', label: 'Edge softness', min: 0, max: 1, step: 0.01, unit: '', note: 'How soft the edge is where its heaps meet clear sky.' },
 ];
 
 function layerGroup(i: number): DialGroup {
@@ -2257,21 +2260,37 @@ function layerGroup(i: number): DialGroup {
   // one gone, is the stack's own change (The sky, on the stack's page).
   const S = (): CloudLayer | undefined => CLOUD_RUN.worldStart()[i];
   const set = (ch: Record<string, unknown>): string[] => (CLOUD_RUN.layers[i] ? editLayer(CLOUD_RUN, { ...ch, index: i }) : [`no layer ${i}: add one with __debug.clouds({ layer: { add: 'cumulus' } })`]);
+  /** Why a slider of it moves nothing just now: no such layer here, one not drawn, or one that lacks what the slider is about. */
+  const idle = (k: string) => (): string | null => {
+    const l = L();
+    if (!l) return `this world has no layer ${i}`;
+    if (k === 'on') return null;
+    if (l.on === false) return 'needs Drawn on';
+    // (A layer of storm cloud alone has no other type to give room to: its share by level is how much of that weather is storm.)
+    if (k === 'share0' && l.types.length === 1 && l.types[0] === 'cumulonimbus' && l.levelShares) return needsStorms();
+    if ((k.startsWith('share') || k === 'mixScale') && l.types.length < 2) return 'needs a second type in this layer';
+    if (k === 'share2' && l.types.length < 3) return 'needs a third type in this layer';
+    if (k === 'thickness' && iceOnly(l.types)) return 'a layer of high ice alone is one flat sheet';
+    return k === 'edge' && !(RECIPE_TUNE.heapsDraw > 0) ? 'needs Heaps draw the edge above 0' : null;
+  };
   const choice = (k: string, label: string, list: readonly string[], of: (l: CloudLayer | undefined) => string, note: string, as: (v: string) => unknown = (v) => v): Dial => ({
     kind: 'choice',
     key: `set.${i}.${k}`,
     label,
     note,
+    place: 'layer' satisfies CloudPlace,
+    idle: idle(k),
+    start: () => (S() ? of(S()) : undefined),
     choices: list,
     get: () => of(L()),
     set: (v) => set({ [k]: as(v) }),
     hold: { moved: () => !!L() && (!S() || of(L()) !== of(S())), clear: () => (L() && S() ? set({ [k]: as(of(S())) }) : []) },
   });
   const dials: Dial[] = [
-    choice('on', 'Drawn', ['on', 'off'], (l) => (l?.on === false ? 'off' : 'on'), 'Off, the layer is kept and costs nothing.', (v) => v === 'on'),
-    choice('type0', 'Type', CLOUD_TYPES, (l) => l?.types[0] ?? 'cumulus', 'Its type, or the first of its mix: a vertical profile and an erosion of the shape, at whatever height it stands.'),
-    choice('type1', 'Second type', ['none', ...CLOUD_TYPES], (l) => l?.types[1] ?? 'none', 'A second type laid in patches with the first.'),
-    choice('type2', 'Third type', ['none', ...CLOUD_TYPES], (l) => l?.types[2] ?? 'none', 'A third type laid in patches with the first two.'),
+    choice('on', 'Drawn', ['on', 'off'], (l) => (l?.on === false ? 'off' : 'on'), 'Shows this layer. Off hides it, and it costs nothing.', (v) => v === 'on'),
+    choice('type0', 'Type', CLOUD_TYPES, (l) => l?.types[0] ?? 'cumulus', 'What kind of cloud this layer is, at whatever height it stands.'),
+    choice('type1', 'Second type', ['none', ...CLOUD_TYPES], (l) => l?.types[1] ?? 'none', 'A second kind of cloud in patches among the first.'),
+    choice('type2', 'Third type', ['none', ...CLOUD_TYPES], (l) => l?.types[2] ?? 'none', 'A third kind of cloud in patches among the first two.'),
   ];
   for (const f of DIAL_FIELDS) {
     const of = (l: CloudLayer | undefined): number => {
@@ -2280,30 +2299,49 @@ function layerGroup(i: number): DialGroup {
       if (f.k.startsWith('share')) return l.shares[Number(f.k[5])] ?? 0;
       return (l as unknown as Record<string, number>)[f.k];
     };
+    const share = f.k.startsWith('share') ? Number(f.k[5]) : -1;
     const put = (v: number): string[] => {
-      // A share that moves with the weather level keeps its shape by level: its row scaled so its mean is the slider's.
-      const row = f.k.startsWith('share') ? L()?.levelShares?.[Number(f.k[5])] : null;
+      // A share that moves with the weather level keeps its shape by level: its row scaled so its mean is the slider's. A row brought to
+      // nought has no shape left to scale, so it takes the world's own again.
+      const own = L()?.levelShares?.[share];
+      const row = own && !own.some((x) => x > 0) ? S()?.levelShares?.[share] : own;
       if (row) {
         const mean = row.reduce((s, x) => s + x, 0) / row.length;
         if (mean > 0) return set({ [f.k]: row.map((x) => (x * v) / mean) });
       }
       return set({ [f.k]: v });
     };
+    // (A share goes back to the world's own row by level, never to its mean alone.)
+    const back = (s: CloudLayer): string[] => (share >= 0 && s.levelShares?.[share] ? set({ [f.k]: [...s.levelShares[share]] }) : put(of(s)));
     dials.push({
       kind: 'number',
       key: `set.${i}.${f.k}`,
       label: f.label,
       note: f.note,
+      place: (f.k === 'edge' ? 'olderEdges' : 'layer') satisfies CloudPlace,
+      idle: idle(f.k),
+      start: () => (S() ? of(S()) : undefined),
       min: f.min,
       max: f.max,
       step: f.step,
       unit: f.unit,
       get: () => of(L()),
       set: put,
-      hold: { value: () => of(L()), put, moved: () => !!L() && (!S() || Math.abs(of(L()) - of(S())) > 1e-9), clear: () => (L() && S() ? put(of(S())) : []) },
+      hold: { value: () => of(L()), put, moved: () => !!L() && (!S() || Math.abs(of(L()) - of(S())) > 1e-9), clear: () => (L() && S() ? back(S()!) : []) },
     });
   }
-  return { title: `Layer ${i}`, note: `The stack's layer ${i} (its name and types in __debug.clouds()). Moving a slider changes this world's layer live; the copied line keeps it.`, dials };
+  return { title: `Layer ${i}`, dials };
+}
+
+/** What a page of Advanced's says over its sliders: which cloud a layer is here, and what the high types' numbers do not do. */
+function advancedNotes(page: string): string[] {
+  const layer = /^layer(\d+)$/.exec(page);
+  if (layer) {
+    const l = CLOUD_RUN.layers[Number(layer[1])];
+    return [l ? `${l.name}: ${l.types.map((t) => CLOUD_TYPE_WORDS[t].toLowerCase()).join(', ')}.` : `This world has no layer ${layer[1]}. Add a layer, above, makes one.`];
+  }
+  const type = page.startsWith('type-') ? (page.slice(5) as CloudTypeId) : null;
+  return type && iceOnly([type]) ? ['A layer of high ice alone is one flat sheet: of these it reads only Cells, and the three a new layer starts with. Its look is under High clouds.'] : [];
 }
 
 /**
@@ -2374,72 +2412,77 @@ function keepSky(r: CloudRun, o: unknown): string[] {
 }
 
 /**
- * The debug menu's Advanced group, after the one list the lab shares (`cloudDialGroups`): what the game reads and the lab does not
- * show, a page each. The stack (whether the sky is a kept one, a layer added, the world's start put back), each layer's own sliders,
- * the map's tune and the ships' ceiling. Every dial with its plain label; the keys the console's (`set.0.base`, `tune.map.regionK`).
+ * The debug menu's Advanced group, after the one list the lab shares (`cloudDialGroups`): what the game reads and the lab does not show, a
+ * page each. The stack (whether the sky is a kept one, a layer added, the world's start put back), each layer's own sliders, the map's tune,
+ * the ships' ceiling and each type's own row. The keys are the console's (`set.0.base`, `tune.map.regionK`).
  */
 function advancedGroup(): DialGroup {
   const dials: Dial[] = [];
   const stack = ['stack'] as const;
+  const place: CloudPlace = 'stack';
+  const none = (): undefined => undefined;
   dials.push(
+    // (A mark, never in the copied line: the world's puts this world's own layers back whole, as Reset all does, and Undo after either lays
+    // the kept or changed stack again, on the world it stood on.)
     {
       kind: 'choice',
       key: 'keep',
       label: 'The sky',
-      note: "Whether the stack drawn is the world's own, a sky kept from the cloud lab (its Keep this sky), or a stack changed here (a layer added or taken out): the world's puts this world's own layers back whole, and so does Reset all, and Undo after either lays the kept or changed stack again, on the world it stood on. A kept sky is made in the lab, never here; this is a mark, not written into the copied line.",
+      note: "Whose layers these are: this world's own, a sky kept from the cloud lab, or one changed here. Choosing the world's puts its own back.",
+      place,
+      start: none,
       choices: ["the world's", 'kept from the lab', 'changed here'],
       get: () => (CLOUD_RUN.kept ? 'kept from the lab' : stackChanged() ? 'changed here' : "the world's"),
       set: (v: string) => (v === "the world's" ? (CLOUD_RUN.kept || stackChanged() ? keepSky(CLOUD_RUN, null) : []) : ["a kept sky is made in the cloud lab (Keep this sky: __debug.lab()), a changed stack by Add a layer or a layer's own sliders"]),
-      // The fixer's of 3 December: the undo history keeps the stack itself, not the mark's word (which `set` refuses, so Ctrl+Z after
-      // Reset all brought the kept sky's dials back over the world's decks): the whole stack, whether it was kept, and its world.
+      // The undo history keeps the stack itself, not the mark's word (which `set` refuses, so Ctrl+Z after Reset all would bring the kept
+      // sky's dials back over the world's decks): the whole stack, whether it was kept, and its world.
       hold: { moved: () => CLOUD_RUN.kept || stackChanged(), clear: () => keepSky(CLOUD_RUN, null), value: stackNow, put: stackAgain },
       page: stack,
       line: false,
     },
-    // The stack itself (the fixer's, pass 3 wave 1): a layer added from one of this world's decks at its real height and types, a
-    // blank one, or a type at its starts; and the world's start put back.
-    { kind: 'choice', key: 'layer.add', label: 'Add a layer', note: "Low, Middle or High deck: a copy of this world's deck; blank: no cover until you give it some; a type: that type at its starts. It goes last; its sliders are the next Layer page.", choices: ['—', ...ADD_STARTS, ...CLOUD_TYPES], get: () => '—', set: (v: string) => (v === '—' ? [] : editLayer(CLOUD_RUN, { add: v })), page: stack },
-    { kind: 'choice', key: 'reset', label: "This world's start", note: "Back to this world's starting decks (and the clouds file's layers where it names this world).", choices: ['—', 'put back'], get: () => '—', set: (v: string) => (v === 'put back' ? CLOUD_RUN.setLayers(stackFromFile(CLOUD_RUN.file, [CLOUD_RUN.planetId, CLOUD_RUN.packId], CLOUD_RUN.start, CLOUD_RUN.fileNotes).layers) : []), page: stack },
+    // The stack itself: a layer added from one of this world's decks at its real height and types, a blank one, or a type at its starts; and
+    // the world's start put back.
+    { kind: 'choice', key: 'layer.add', label: 'Add a layer', note: "Adds a layer of cloud after the others: a copy of one of this world's decks, a blank one with no cloud yet, or one type. Its sliders are its own Layer page.", place, start: none, choices: ['—', ...ADD_STARTS, ...CLOUD_TYPES], get: () => '—', set: (v: string) => (v === '—' ? [] : editLayer(CLOUD_RUN, { add: v })), page: stack },
+    { kind: 'choice', key: 'reset', label: "This world's start", note: "Puts this world's own layers back.", place, start: none, choices: ['—', 'put back'], get: () => '—', set: (v: string) => (v === 'put back' ? CLOUD_RUN.setLayers(stackFromFile(CLOUD_RUN.file, [CLOUD_RUN.planetId, CLOUD_RUN.packId], CLOUD_RUN.start, CLOUD_RUN.fileNotes).layers) : []), page: stack },
   );
   for (let i = 0; i < CLOUD_LAYER_MAX; i++) for (const d of layerGroup(i).dials) dials.push({ ...d, page: [`layer${i}`] });
   for (const k of Object.keys(CLOUD_MAP_TUNE) as (keyof CloudMapTune)[]) {
     const [min, max] = CLOUD_MAP_TUNE_RANGE[k];
-    const [label, note] = MAP_WORDS[k] ?? [k, ''];
-    dials.push({ kind: 'number', key: `tune.map.${k}`, label, note, min, max, step: max - min > 100 ? 10 : max - min > 10 ? 0.5 : 0.01, unit: '', page: ['map'], get: () => CLOUD_MAP_TUNE[k], set: (v: number) => tuneClouds({ map: { [k]: v } }) });
+    const [label, note, where] = MAP_WORDS[k] ?? [k, '', 'mapWorkings'];
+    dials.push({ kind: 'number', key: `tune.map.${k}`, label, note, ...dialMarks(`tune.map.${k}`, where), min, max, step: max - min > 100 ? 10 : max - min > 10 ? 0.5 : 0.01, unit: '', page: ['map'], get: () => CLOUD_MAP_TUNE[k], set: (v: number) => tuneClouds({ map: { [k]: v } }) });
   }
-  // Pass 3, wave 2 (maker B): the ships' ceiling over the low deck (`src/vehicles/shipCeiling.ts`), his to set.
+  // The ships' ceiling over the low deck (`src/vehicles/shipCeiling.ts`).
   for (const k of ['above', 'least'] as const) {
     const [min, max] = SHIP_CEILING_RANGE[k];
-    dials.push({ kind: 'number', key: `ship.${k}`, label: SHIP_CEILING_WORDS[k][0], note: SHIP_CEILING_WORDS[k][1], min, max, step: 50, unit: 'm', page: ['ship'], get: () => SHIP_CEILING[k], set: (v: number) => tuneShipCeiling({ [k]: v }) });
+    dials.push({ kind: 'number', key: `ship.${k}`, label: SHIP_CEILING_WORDS[k][0], note: SHIP_CEILING_WORDS[k][1], ...dialMarks(`ship.${k}`, 'ships'), min, max, step: 50, unit: 'm', page: ['ship'], get: () => SHIP_CEILING[k], set: (v: number) => tuneShipCeiling({ [k]: v }) });
   }
-  // The fixer's of 3 December: what the game reads of each type's own row (`tune.types.<type>.<slot>`, packed for the card and read by
-  // the map, the mixes and a new layer) and the mix's soft borders (`tune.mixSoft`), which no slider reached; a page each type, through
-  // the console's own setter, so the copied line is the console's.
-  dials.push({ kind: 'number', key: 'tune.mixSoft', label: 'Soft borders between types', note: "In a layer of several types, how wide the band where one type's patches give way to the next, a share of the mix (its cuts' half width): 0.08 gives borders about a sixth of a patch wide, so two types meet in a band rather than a line.", min: 0.01, max: 0.5, step: 0.01, unit: '', page: stack, get: () => CLOUD_MIX_SOFT, set: (v: number) => tuneClouds({ mixSoft: v }) });
+  // What the game reads of each type's own row (`tune.types.<type>.<slot>`, packed for the card and read by the map, the mixes and a new
+  // layer) and the mix's soft borders (`tune.mixSoft`); a page each type, through the console's own setter, so the copied line is the
+  // console's.
+  dials.push({ kind: 'number', key: 'tune.mixSoft', label: 'Soft borders between types', note: 'How softly one type gives way to the next in a layer that mixes them. Higher is a wide blend; lower is a line.', place, min: 0.01, max: 0.5, step: 0.01, unit: '', page: stack, get: () => CLOUD_MIX_SOFT, set: (v: number) => tuneClouds({ mixSoft: v }) });
   for (const t of CLOUD_TYPES) {
     for (const k of Object.keys(TYPE_SLOT_WORDS) as (keyof typeof TYPE_SLOT_WORDS)[]) {
       const [label, note, min, max, step, unit] = TYPE_SLOT_WORDS[k];
-      dials.push({ kind: 'number', key: `tune.types.${t}.${k}`, label, note, min, max, step, unit, page: [`type-${t}`], get: () => CLOUD_TYPE_TUNE[t][k], set: (v: number) => tuneClouds({ types: { [t]: { [k]: v } } }) });
+      dials.push({ kind: 'number', key: `tune.types.${t}.${k}`, label, note, ...dialMarks(`tune.types.${t}.${k}`, 'kinds'), ...(k === 'stretch' ? { idle: needsWarp } : {}), min, max, step, unit, page: [`type-${t}`], get: () => CLOUD_TYPE_TUNE[t][k], set: (v: number) => tuneClouds({ types: { [t]: { [k]: v } } }) });
     }
   }
   return {
     title: CLOUD_ADVANCED,
-    note: "What the game reads and the lab does not show, a page each: the stack (whether the sky is a kept one, a layer added, this world's start put back, and how soft the borders between a layer's types) and each layer's own sliders (changing this world's layers live), how the map lays the sky for every world (its regions, fields, groups, heaps, towers, bases, the weather field, the rain and the ground's say: its reaches and the height that counts as high are cloud metres, the clouds' scale times them), how high a ship may climb (the low deck's fair-weather top plus Ships climb over the low deck, never under the Least ceiling; speeders keep their own), and each type's own row (its cells, stretch, density and wetness for every layer of it, its column in a mix, and a new layer's starts).",
-    facets: [{ label: 'Part', choices: [{ id: 'stack', label: 'The stack' }, ...Array.from({ length: CLOUD_LAYER_MAX }, (_, i) => ({ id: `layer${i}`, label: `Layer ${i}`, note: `the stack's layer ${i} (its name and types in __debug.clouds())` })), { id: 'map', label: 'The map' }, { id: 'ship', label: "Ships' ceiling" }, ...CLOUD_TYPES.map((t) => ({ id: `type-${t}`, label: CLOUD_TYPE_WORDS[t], note: `${CLOUD_TYPE_WORDS[t]}'s own row: its cells, stretch, density, wetness, its column in a mix and a new layer's starts${iceOnly([t]) ? ". A layer of high ice alone is one flat sheet and reads of these only Cells, by which the map lays it, and a new layer's starts: its own sliders are the Cirrus page of Type sheets" : ''}` }))] }],
+    facets: [{ label: 'Which', choices: [{ id: 'stack', label: 'The stack' }, ...Array.from({ length: CLOUD_LAYER_MAX }, (_, i) => ({ id: `layer${i}`, label: `Layer ${i}` })), { id: 'map', label: 'The map' }, { id: 'ship', label: "Ships' ceiling" }, ...CLOUD_TYPES.map((t) => ({ id: `type-${t}`, label: CLOUD_TYPE_WORDS[t] }))] }],
+    pageNotes: (page) => advancedNotes(page[0] ?? ''),
     dials,
   };
 }
 
 /**
- * The clouds' dials: THE one list the lab shares (`cloudDialGroups`: the type curves, each type's page, the scale, the
- * situations, the storms, the light by depth, his recipe, the look, the clouds giving way, the stuck frame's guard, the march and the
- * clouds' shadows) and the menu's Advanced after it. Made once a page, the first time anything asks or anything is changed through the
- * console, so what each dial shipped at is read before it moves.
+ * The clouds' dials: THE one list the lab shares (`cloudDialGroups`) and the menu's Advanced after it, with the shelves they are shown on
+ * (`cloudShelves.ts`). Made once a page, the first time anything asks or anything is changed through the console, so what each dial shipped
+ * at is read before it moves.
  */
 export function cloudDialSet(): DialSet {
   if (!DIALS) {
     const groups: DialGroup[] = [...cloudDialGroups(), advancedGroup()];
-    DIALS = { helper: 'clouds', groups, shipped: readDials(groups) };
+    DIALS = { helper: 'clouds', groups, shipped: readDials(groups), shelves: CLOUD_SHELVES };
   }
   return DIALS;
 }

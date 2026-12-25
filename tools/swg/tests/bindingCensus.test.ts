@@ -176,9 +176,9 @@ const rendererOf = (ps: Any[], limits: Record<string, number> = { maxSampledText
   ok(overLines.length === 1 && overOnly && notYetWhy === null, `a stage over a limit not yet marked failed is said as over it, never as one binding short, and stands nothing down until three marks it (${overLines[0]})`);
   ok(BC.CLOUD_GUARD.why !== null && /fx\.gpu\.clouds\.march fragment: 17 of 16 textures/.test(BC.CLOUD_GUARD.why) && errors.length === 1 && /^error \[clouds\] stood down, .*nothing is retried/.test(errors[0]) && !said.some((s) => /warn \[gpu\] a program failed.*clouds/.test(s)), `a program of the clouds' the card refused stands them down with one console line saying which and why, however often counted (${errors[0]})`);
   const ctx: Any = { frame: 41, space: false, cameraSubmerged: false };
-  const pass: Any = { progress: () => 1, drewLast: true, stoodAt: -10 };
+  const pass: Any = { progress: () => 1, drewLast: true };
   const drew = (MA.GpuCloudPass.prototype as Any).enabled.call(pass, ctx);
-  ok(drew === false && pass.drewLast === false && pass.stoodAt === 41, 'stood down, the clouds draw nothing from then on (and the bake never keeps a gap across it)');
+  ok(drew === false && pass.drewLast === false, 'stood down, the clouds draw nothing from then on');
   const guardSrc = src('src/core/gpu/bindingCensus.ts') + src('src/sky/clouds/cloudMarch.ts').slice(src('src/sky/clouds/cloudMarch.ts').indexOf('private guardRows('), src('src/sky/clouds/cloudMarch.ts').indexOf('enabled(ctx: FxFrameContext)'));
   ok(!/landMs|setTimeout|WARM_TUNE|retry\(|\.build\(/.test(guardSrc), "the verdict is three's pipeline state alone: never the warm-up's 30 s timer, and nothing rebuilds");
   // A pass let go hands its check back, and never a later pass's.

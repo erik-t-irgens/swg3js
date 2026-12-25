@@ -13,6 +13,7 @@
 // Pure: no three and nothing that touches the page, so a node test runs it as the game does.
 
 import { PLACED_TIERS } from './placedTiers.ts';
+import { ownNow, type OwnNumbers } from '../ui/qualityStarts.ts';
 
 /**
  * One reach: placed objects as a multiple of the tiers' ranges, ground chunks and far tiles each way, and how far the far
@@ -34,12 +35,17 @@ export interface ReachHold {
   horizon: number | null;
 }
 
-/** The settings' numbers, as they are named there (the Terrain distance in kilometres). */
+/** The settings' numbers, as they are named there (the Terrain distance in kilometres, the quality's own while a player has not moved it). */
 export interface ReachSettings {
   objectReach: number;
   terrainRadius: number;
   farRadius: number;
   terrainDistance: number;
+}
+
+/** The far ground's reach the settings ask for, metres. */
+export function horizonAsked(s: Pick<ReachSettings, 'terrainDistance'>): number {
+  return ownNow(s as OwnNumbers, 'terrainDistance') * 1000;
 }
 
 /**
@@ -67,7 +73,7 @@ export function holding(h: ReachHold): boolean {
 
 /** The reach in force: each held axis, else the setting's (the Terrain distance's kilometres as metres). */
 export function reachInForce(h: ReachHold, s: ReachSettings): Reach {
-  return { objects: h.objects ?? s.objectReach, terrain: h.terrain ?? s.terrainRadius, far: h.far ?? s.farRadius, horizon: h.horizon ?? s.terrainDistance * 1000 };
+  return { objects: h.objects ?? s.objectReach, terrain: h.terrain ?? s.terrainRadius, far: h.far ?? s.farRadius, horizon: h.horizon ?? horizonAsked(s) };
 }
 
 /** What the console may pass for one axis: a number to hold, null to hand it back, anything else left alone. */

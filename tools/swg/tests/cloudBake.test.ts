@@ -194,12 +194,11 @@ const frameAt = (dt: number, x: number, z: number, o: { reset?: boolean; floor?:
   frameAt(1 / 60, 1000, 2000);
   const inPlay = O[7] < 0.5 && O[1] < 0.5;
   ok(quickWhole && quickOnce && quickAgain && inPlay, 'behind the loading screen the grids not valid are baked whole in one frame and valid at once, once (a reset there bakes them whole again); in play the sweep is the cadence\'s');
-  // The clouds' consolidation, C1.4: the bake on the wall clock, a switch (`bakeRealClock`, off). The app hands the game's step capped at
-  // 50 ms (`BAKE_IN[0]`) and the real interval beside it (`[16]`); the switch (`[17]`) says which the share reads. Run against the
-  // cadence as it stood at 85b8ff2, loaded out of git, fed the same capped step, with the clock pinned (each frame the same interval).
+  // The share a frame bakes follows the game's step, capped at 50 ms (`BAKE_IN[0]`). Run against the cadence as it stood at 85b8ff2, loaded
+  // out of git, fed the same step.
   {
     const OLD = await atBase('src/sky/clouds/cloudBake.ts', C1_BASE);
-    const seqOf = (M: typeof B, fps: number, seconds: number, wall: number, real: number): string => {
+    const seqOf = (M: typeof B, fps: number, seconds: number): string => {
       M.bakeReset();
       const II = M.BAKE_IN;
       const parts: number[] = [];
@@ -217,10 +216,6 @@ const frameAt = (dt: number, x: number, z: number, o: { reset?: boolean; floor?:
         II[9] = 0.48;
         II[10] = 2;
         II[15] = 0;
-        if (II.length > 16) {
-          II[16] = real > 0 ? real : 1 / fps;
-          II[17] = wall;
-        }
         // (C1.6(b)'s pace after a cut at its start, 1, and every reset of 85b8ff2's on the way: a reach moved every 3 s.)
         if (II.length > 18) II[18] = TU.CLOUD_TUNE.bakeFirstSweeps;
         if (f > 0 && f % Math.round(fps * 3) === 0) II[6] = II[6] === 1800 ? 2400 : 1800;
@@ -232,72 +227,18 @@ const frameAt = (dt: number, x: number, z: number, o: { reset?: boolean; floor?:
     };
     let same = 0;
     const fpsList = [60, 30, 20, 10, 5];
-    for (const fps of fpsList) if (seqOf(B, fps, 12, 0, 0) === seqOf(OLD as typeof B, fps, 12, 0, 0)) same++;
-    ok(TU.CLOUD_TUNE.bakeRealClock === 0 && TU.CLOUD_TUNE.bakeFirstSweeps === 1 && same === fpsList.length, `switched off and the pace after a cut at 1 (their starts), every frame's lines and valid flag are 85b8ff2's byte for byte over 12 s at ${fpsList.join(', ')} frames a second, a reach moved every 3 s (${same} of ${fpsList.length})`);
-    // Switched on, at 10 a second: whole two sweeps after a reset in 4 s of real time; off, 8 s.
-    const validAfter = (wall: number, fps: number): number => {
-      B.bakeReset();
-      for (let f = 0; f < fps * 20; f++) {
-        I[0] = Math.min(0.05, 1 / fps);
-        I[16] = 1 / fps;
-        I[17] = wall;
-        I[3] = f === 0 ? 1 : 0;
-        I[15] = 0;
-        I[10] = 2;
-        B.bakeFrame();
-        if (O[1] > 0.5) return (f + 1) / fps;
-      }
-      return -1;
-    };
-    const on10 = validAfter(1, 10);
-    const off10 = validAfter(0, 10);
-    const on5 = validAfter(1, 5);
-    ok(Math.abs(on10 - 4) <= 0.1 && Math.abs(off10 - 8) <= 0.1 && Math.abs(on5 - 4) <= 0.2, `switched on, the grids are whole 4 s of real time after a reset at 10 frames a second (${on10} s; ${on5} s at 5), where off they take ${off10} s`);
-    // The rows a frame at 10 a second, both ways (the sweep's share alone: no edge comes in standing still).
-    const rowsAt = (wall: number): number => {
-      B.bakeReset();
-      let rows = 0;
-      for (let f = 0; f < 100; f++) {
-        I[0] = 0.05;
-        I[16] = 0.1;
-        I[17] = wall;
-        I[3] = 0;
-        B.bakeFrame();
-        if (f >= 50) rows += O[0];
-      }
-      return rows / 50;
-    };
-    const rowsOff = rowsAt(0);
-    const rowsOn = rowsAt(1);
-    ok(Math.abs(rowsOff - 6.4) < 0.05 && Math.abs(rowsOn - 12.8) < 0.05, `at 10 frames a second a frame bakes ${rowsOff} rows off and ${rowsOn} on (twice: the cost the switch asks there)`);
-    // The cap: one 30 s frame (a stall, the first frame back from a hidden page) bakes an eighth of a sweep, on; the share's fraction kept.
-    B.bakeReset();
-    for (let f = 0; f < 10; f++) {
-      I[0] = 1 / 60;
-      I[16] = 1 / 60;
-      I[17] = 1;
-      I[3] = 0;
-      B.bakeFrame();
-    }
-    I[0] = 0.05;
-    I[16] = 30;
-    I[17] = 1;
-    B.bakeFrame();
-    const capRows = O[0];
-    I[16] = 1 / 60;
-    I[17] = 0;
-    ok(B.BAKE_REAL_CAP === 1 / 8 && capRows >= 32 && capRows <= 33, `on, a 30 s frame bakes ${capRows} rows, an eighth of a sweep (the cap: ${B.BAKE_REAL_CAP} of the period a frame)`);
+    for (const fps of fpsList) if (seqOf(B, fps, 12) === seqOf(OLD as typeof B, fps, 12)) same++;
+    ok(TU.CLOUD_TUNE.bakeFirstSweeps === 1 && same === fpsList.length, `the pace after a cut at 1 (its start), every frame's lines and valid flag are 85b8ff2's byte for byte over 12 s at ${fpsList.join(', ')} frames a second, a reach moved every 3 s (${same} of ${fpsList.length})`);
     B.bakeReset();
   }
-  // C1.6, his choice B: (b) the pace through the two sweeps after a reset, and (a) the grids kept through a resize or a short gap, run
-  // through the march's own frame of the bake (`bakeStep`, on a stand-in pass whose computes are landed), both off at their starts.
+  // The pace through the two sweeps after a reset (`bakeFirstSweeps`, 1 to start), and what starts the grids again, run through the march's own
+  // frame of the bake (`bakeStep`, on a stand-in pass whose computes are landed).
   {
     const validIn = (pace: number): number => {
       B.bakeReset();
       for (let f = 0; f < 600; f++) {
         I[0] = 1 / 60;
         I[3] = f === 0 ? 1 : 0;
-        I[17] = 0;
         I[18] = pace;
         B.bakeFrame();
         if (O[1] > 0.5) return (f + 1) / 60;
@@ -325,48 +266,34 @@ const frameAt = (dt: number, x: number, z: number, o: { reset?: boolean; floor?:
     light.set(0.6, 0.64, 0.48, light.w);
     const step = (MA.GpuCloudPass.prototype as Any).bakeStep as (ctx: Any) => boolean;
     // (The stand-in's computes run the cadence as the bake's own frame does, CloudBake.frame, and answer the grids' valid flag.)
-    const fake: Any = { bakeC: { landed: true, sheet() {}, hero() {}, frame: () => (B.bakeFrame(), O[1] > 0.5) }, bakeFrameNo: -10, bakeVersion: 0, bakeClockAt: 0.5, stoodAt: -10, renderer: {} };
-    const ctx: Any = { camera: { position: { x: 1000.5, y: 40, z: 2000.5 } }, frame: 0, cameraCut: true, cutJump: true, dt: 1 / 60, realDt: 1 / 60, time: 0.5, realTime: 0.5 };
-    const tick = (o: { cut?: boolean; jump?: boolean; skip?: number; stood?: boolean } = {}): boolean => {
+    const fake: Any = { bakeC: { landed: true, sheet() {}, hero() {}, frame: () => (B.bakeFrame(), O[1] > 0.5) }, bakeFrameNo: -10, bakeVersion: 0, renderer: {} };
+    const ctx: Any = { camera: { position: { x: 1000.5, y: 40, z: 2000.5 } }, frame: 0, cameraCut: true, dt: 1 / 60, time: 0.5 };
+    const tick = (o: { cut?: boolean; skip?: number } = {}): boolean => {
       const skip = o.skip ?? 0;
-      if (o.stood) fake.stoodAt = ctx.frame + 1;
       ctx.frame += 1 + skip;
       ctx.time += (1 + skip) / 60;
-      ctx.realTime += (1 + skip) / 60;
       ctx.cameraCut = o.cut === true;
-      ctx.cutJump = o.jump === true;
       return step.call(fake, ctx);
     };
-    const run = (keep: number, o: Parameters<typeof tick>[0]): { valid: boolean; resets: number; rows: number } => {
-      TU.CLOUD_TUNE.bakeKeep = keep;
+    const whole = (): number => {
       B.bakeReset();
       fake.bakeFrameNo = -10;
       ctx.frame = 0;
-      for (let f = 0; f < 300; f++) tick(f === 0 ? { cut: true, jump: true } : {});
-      const r0 = O[3];
-      const valid = tick(o);
-      return { valid, resets: O[3] - r0, rows: O[0] };
+      for (let f = 0; f < 300; f++) tick(f === 0 ? { cut: true } : {});
+      return O[3];
     };
-    const offResize = run(0, { cut: true });
-    const onResize = run(1, { cut: true });
-    const onJump = run(1, { cut: true, jump: true });
-    const offGap = run(0, { skip: 30 });
-    const onGap = run(1, { skip: 30 });
-    const onLong = run(1, { skip: 180 });
-    const onStood = run(1, { skip: 30, stood: true });
-    TU.CLOUD_TUNE.bakeKeep = 1;
-    B.bakeReset();
-    fake.bakeFrameNo = -10;
-    ctx.frame = 0;
-    for (let f = 0; f < 300; f++) tick(f === 0 ? { cut: true, jump: true } : {});
+    const after = (o: Parameters<typeof tick>[0]): { valid: boolean; resets: number } => {
+      const r0 = whole();
+      const valid = tick(o);
+      return { valid, resets: O[3] - r0 };
+    };
+    const still = after({});
+    const cut = after({ cut: true });
+    const gap = after({ skip: 30 });
+    const r0 = whole();
     FEED.version = 8;
-    const r0 = O[3];
-    const onLayers = { valid: tick(), resets: O[3] - r0 };
-    TU.CLOUD_TUNE.bakeKeep = 0;
-    ok(offResize.resets === 1 && !offResize.valid && offGap.resets === 1 && !offGap.valid, 'off (its start): a resize and a gap of half a second each start the grids again, as before');
-    ok(onResize.resets === 0 && onResize.valid && onJump.resets === 1 && !onJump.valid, 'on: a resize alone keeps the grids whole; a true cut (a teleport, a new world) still starts them again');
-    ok(onGap.resets === 0 && onGap.valid && onGap.rows >= 15 && onGap.rows <= 32, `on: a gap of half a second the bake did not run on is one frame of its cadence (${onGap.rows} rows, at most an eighth of a sweep), the grids still whole`);
-    ok(onLong.resets === 1 && onStood.resets === 1 && onLayers.resets === 1 && !onLayers.valid, 'on: a gap of three seconds (past the period), a gap the clouds stood down in, and a change of the layers each still start the grids again');
+    const layers = { valid: tick(), resets: O[3] - r0 };
+    ok(still.resets === 0 && still.valid && [cut, gap, layers].every((r) => r.resets === 1 && !r.valid), 'a cut (a resize is one), a gap of half a second and a change of the layers each start the grids again, and an ordinary frame does not');
     FEED.stack = was.stack;
     FEED.count = was.count;
     FEED.version = was.version;
@@ -476,10 +403,18 @@ const frameAt = (dt: number, x: number, z: number, o: { reset?: boolean; floor?:
   const said = TU.tuneMarch({ lightBake: 'sometimes' });
   ok(said.length === 1 && T.lightBake === 0, 'a switch takes 0, 1, off or on, and says so otherwise');
   Object.assign(T, keep);
-  for (const t of ['low', 'medium', 'high', 'ultra']) TU.setCloudTier(t);
-  const R = TU.CLOUD_TIER_STEPS as Any;
-  ok(R.low.liveSteps === 1 && R.medium.liveSteps === 2 && R.high.liveSteps === 3 && R.ultra.liveSteps === 3, 'the tiers set the live steps: Low 1, Medium 2, High and Ultra 3');
-  TU.setCloudTier('high');
+  const { standAtQuality } = await import('../../../src/ui/qualityStarts.ts');
+  // (The live steps set by hand stand through every quality until they are let go.)
+  TU.tuneMarch({ liveSteps: 2 });
+  standAtQuality('low');
+  ok(T.liveSteps === 2, 'live steps set by hand stand at another quality');
+  TU.CLOUD_STARTS.free('liveSteps');
+  const tiers = ['low', 'medium', 'high', 'ultra'] as const;
+  const set = tiers.map((t) => (standAtQuality(t), [T.liveSteps, T.bakePeriod]));
+  // (What each quality starts at is the table's, held by `qualityStarts.test.ts`; here, that the march goes by it.)
+  const { tierStart } = await import('../../../src/ui/qualityTiers.ts');
+  ok(set.every((x, i) => x[0] === tierStart('clouds.liveSteps', tiers[i]) && x[1] === tierStart('clouds.bakePeriod', tiers[i])), `the quality sets the live steps and how often the light is worked out whole (${set.map((x) => x.join(' and ')).join(', ')} s)`);
+  standAtQuality('high');
   Object.assign(T, keep);
   // (Row 24a's close: the long shadows, their reach and the openness stand in the clouds' shadows' group beside the switch, the march
   // keeping the switch, the live steps and the period; wave 7's light under decks and a deck's underside stand there too.)
@@ -491,7 +426,7 @@ const frameAt = (dt: number, x: number, z: number, o: { reset?: boolean; floor?:
   const ls = byKey('liveSteps');
   ok(sw.kind === 'choice' && sw.choices.join() === 'off,on' && sw.get() === 'on' && byKey('longShadows').kind === 'number' && byKey('longShadows').get() === 1 && byKey('longShadows').min === 0 && byKey('longShadows').max === 1 && ls.step === 1 && ls.min === 1 && ls.max === 3 && byKey('bakePeriod').unit === 's' && byKey('openness').min === 0 && byKey('longReach').unit === 'm', 'on the shelf (the menu and the lab read one list): the switch as off and on, the far part\'s strength a slider 0 to 1 at 1 (wave 7), the live steps whole 1 to 3, the period in seconds, the openness from nought, the reach in metres');
   ok(['lightBake', 'liveSteps', 'bakePeriod', 'longShadows', 'longReach', 'openness', 'longDiffuse', 'deckSky'].every((k) => typeof byKey(k).note === 'string' && byKey(k).note.length > 40), 'each says what it does');
-  ok(byKey('openness').label === 'Sky light under higher clouds' && /more is more shade/.test(byKey('openness').note), 'the openness reads more = more on the shelf: "Sky light under higher clouds" (the check read "Sky openness" backwards: more of it, less open)');
+  ok(byKey('openness').label === 'Sky light under higher clouds' && /how much high clouds darken/i.test(byKey('openness').note), 'the openness reads more = more on the shelf: "Sky light under higher clouds" (the check read "Sky openness" backwards: more of it, less open)');
 }
 
 // ------------------------------------------------------------------------------------------------ 4. the wiring
@@ -781,8 +716,9 @@ const frameAt = (dt: number, x: number, z: number, o: { reset?: boolean; floor?:
   const fly = (M: Any, o: { vx?: number; vz?: number; ground?: boolean } = {}) => {
     M.CLOUD_U.light.set(0.6, 0.64, 0.48, M.CLOUD_U.light.w);
     const step = M.GpuCloudPass.prototype.bakeStep as (ctx: Any) => boolean;
-    const fake: Any = { bakeC: { landed: true, sheet() {}, hero() {}, frame: () => (B.bakeFrame(), O[1] > 0.5) }, bakeFrameNo: -10, bakeVersion: 0, bakeClockAt: 0.5, stoodAt: -10, renderer: {} };
+    const fake: Any = { bakeC: { landed: true, sheet() {}, hero() {}, frame: () => (B.bakeFrame(), O[1] > 0.5) }, bakeFrameNo: -10, bakeVersion: 0, renderer: {} };
     const pos = { x: 1234.567, y: 40, z: -2345.678 };
+    // (`cutJump`, `realDt` and `realTime` are for the older bake flown beside today's below, which still reads them: today's does not.)
     const ctx: Any = { camera: { position: pos }, frame: 0, cameraCut: true, cutJump: true, dt: 1 / 60, realDt: 1 / 60, time: 0.5, realTime: 0.5 };
     const px = GRIDS.map(() => new Float64Array(N * N));
     const pz = GRIDS.map(() => new Float64Array(N * N));
@@ -852,14 +788,17 @@ const frameAt = (dt: number, x: number, z: number, o: { reset?: boolean; floor?:
   };
   const m = (w: number[]): string => R.layers.map((l, i) => `${l.name} ${w[i] < 0.001 ? 'under a millimetre' : `${w[i].toFixed(1)} m`}`).join(', ');
   // (With the shadow's readers of its day: the march's shadow check asks them for the bake's depth, which today's have none of. And its own
-  // give-way: today's holds none of the names it gave its steps away by.)
-  const OLD = await atBase<Any>('src/sky/clouds/cloudMarch.ts', WIND_BASE, ['src/sky/clouds/cloudSunGpu.ts', 'src/sky/clouds/cloudDyn.ts']);
+  // give-way: today's holds none of the names it gave its steps away by. And the most of a period one frame's real interval counted, which
+  // today's cadence, shared here for its lines and its flag, no longer has; and the quality's name, for its report.)
+  const OLD = await atBase<Any>('src/sky/clouds/cloudMarch.ts', WIND_BASE, ['src/sky/clouds/cloudSunGpu.ts', 'src/sky/clouds/cloudDyn.ts'], { BAKE_REAL_CAP: 1 / 8, CLOUD_TIER: 0 });
   const OLD_BAKE = await atBase<typeof B>('src/sky/clouds/cloudBake.ts', WIND_BASE);
   assert.ok(OLD && OLD_BAKE, "git hands over the base's march and cadence");
   // (The wind aloft at 10 m/s: with no wind's world attached the drift's speeds are the wind's floor, so the drift summed from its epoch
   // stands some thousands of kilometres out, as in the game.)
   const aloft = { low: WIND_TUNE.aloft.low, floor: WIND_TUNE.aloft.floor };
   WIND_TUNE.aloft.floor = 10;
+  // (The distances below are read at a sweep of two seconds, Low's and Medium's; a shorter one leaves less of each.)
+  TU.tuneMarch({ bakePeriod: 2 });
 
   land('naboo');
   for (const [vx, vz] of [[0, 0], [60, -35], [-400, 250]]) {

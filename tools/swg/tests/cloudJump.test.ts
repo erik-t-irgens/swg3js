@@ -35,7 +35,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import * as THREE from 'three';
 import { REPO } from './airTrees.ts';
 import { JUMP_BASE } from './cloudJumpBase.ts';
-import { DEEP_LANES, DROPLET_LANES, FAR_LANES, MOON_LANES, leanStartsHeld } from './leanLanes.ts';
+import { DEEP_LANES, DROPLET_LANES, FAR_LANES, MOON_LANES, glowOfTwo, leanStartsHeld } from './leanLanes.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 let checks = 0;
@@ -839,7 +839,7 @@ function cloudAt(W: World, camY: number, dir: number[], t: number, wq: number[])
   /** The recorded frame, with the map read's warp at its border or past it (its own lanes the warped ones). */
   const theirs = (warped: boolean): [string, number][] => {
     const moved = new Map(warped ? JUMP_BASE.warpedApart : []);
-    return JUMP_BASE.start.map(([k, v]): [string, number] => [k, moved.has(k) ? moved.get(k)! : fromWord(v)]);
+    return glowOfTwo(JUMP_BASE.start.map(([k, v]): [string, number] => [k, moved.has(k) ? moved.get(k)! : fromWord(v)]));
   };
   // (t0.x carries the tile's turn of its start shares, `tileShift`, held below to the dial; the recorded build wrote its steps there,
   // which no program read. t11.z carries the steady samples' reach, `steadyNear` times the scale, held below to it; the recorded build
@@ -850,8 +850,9 @@ function cloudAt(W: World, camY: number, dir: number[], t: number, wq: number[])
   // (`writeDials`), held below to the reach times the scale. And the moon wave's seven records of the night body's lit part (`u.lp`,
   // `leanLanes.ts`' `MOON_LANES`), a writer the recorded build did not have, held by `cloudLitPhase.test.ts`; wave 7's far part's
   // seven lanes (`leanLanes.ts`' `FAR_LANES`, free in the recorded build), and wave 7c's deep light's gain in l13.z (`DEEP_LANES`, free
-  // there too), held by `cloudFar.test.ts`.
-  const live = (a: [string, number][]): [string, number][] => a.filter(([k]) => k !== 'u.t0.x' && k !== 'u.t11.z' && k !== 'u.t14.x' && !DROPLET_LANES.has(k) && !FAR_LANES.has(k) && !DEEP_LANES.has(k) && !MOON_LANES.test(k));
+  // there too), held by `cloudFar.test.ts`. The inner glow's share stood in pl4.w, written by nothing now that the glow is one dial: the
+  // recorded two are read as their product (`glowOfTwo`).
+  const live = (a: [string, number][]): [string, number][] => a.filter(([k]) => k !== 'u.t0.x' && k !== 'u.t11.z' && k !== 'u.t14.x' && k !== 'u.pl4.w' && !DROPLET_LANES.has(k) && !FAR_LANES.has(k) && !DEEP_LANES.has(k) && !MOON_LANES.test(k));
   const numbersOf = (u: Any): [string, number][] => {
     const out: [string, number][] = [];
     for (const k of Object.keys(u).sort()) {

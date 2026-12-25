@@ -58,7 +58,6 @@ const MP = await load(NEW, 'sky/clouds/cloudMap.ts');
 const RS = await load(NEW, 'sky/clouds/cloudResolve.ts');
 const RUN = await load(NEW, 'sky/clouds/cloudRun.ts');
 const WS = await load(NEW, 'world/weatherSchedule.ts');
-const RC = await load(NEW, 'sky/clouds/cloudRecipe.ts');
 const { CLOUD_LAYER_MAX, CLOUD_STACK_FLOATS, CLOUD_TYPES, CLOUD_TYPE_FLOATS, CLOUD_TYPE_TUNE, cleanLayer, newCloudLayer, newStackFrame, packStack, packTypes } = LY;
 const { PROFILE_DIM_STEPS, PROFILE_LOOK, PROFILE_LOOK_RANGE, packDimHwOf } = PR;
 const { SHAPE_NUM } = SH;
@@ -135,7 +134,7 @@ const O_RS = await load(OLD, 'sky/clouds/cloudResolve.ts');
   }
   ok(worstF < 1e-12 && worstR < 1e-12, `at e5c4fc1's dials its shipped falls within a rounding (relative ${worstF.toExponential(1)}), and the rim added on top of the body phase as it added it (${worstR.toExponential(1)})`);
   // The depth light: e5c4fc1 took `mix(sig · powderDepth, tauN, rimsByDepth)` at 1, the tree the light march's depth itself.
-  ok(/const dl = depthLightOf\(LIGHT_NODE, look, L7\.z\.mul\(PL4\.w\), tauN, cL\);/.test(march) && /const depthIn = mix\(sig\.mul\(L4\.x\), tauN, L7\.w\);/.test(oldMarch), "the dark rims and the inner glow read the light march's depth toward the light, the side e5c4fc1 shipped");
+  ok(/const dl = depthLightOf\(LIGHT_NODE, look, L7\.z, tauN, cL\);/.test(march) && /const depthIn = mix\(sig\.mul\(L4\.x\), tauN, L7\.w\);/.test(oldMarch), "the dark rims and the inner glow read the light march's depth toward the light, the side e5c4fc1 shipped");
 
   // The types' table: every lane still packed is e5c4fc1's to the bit; the lanes freed (the older models' vertical profile and taper,
   // and the anvil, billows and erosion only the profile's density read) are nought.
@@ -195,10 +194,12 @@ const O_RS = await load(OLD, 'sky/clouds/cloudResolve.ts');
     // density's lanes are out with it, the curl's turn l1, the anvil's window l6, the anvil's reach l9.y, the composite's clock t5, the
     // mips t13, its own dials pl0.yzw, pl1, pl2.x, pl4.y and pl5, its composite's tile and means pn and pm, the shape's and the
     // composite's frames off and poff, and its types' curves ptypes.)
-    ['l7', 'yz'], ['l8', 'xyzw'], ['l9', 'xz'], ['l11', 'xyzw'], ['l12', 'w'], ['l13', 'yw'],
-    ['pl0', 'x'], ['pl2', 'yzw'], ['pl3', 'xyzw'], ['pl4', 'xw'], ['st', 'z'],
+    // (The inner glow, l7.z, is one dial now, held below to the product e5c4fc1's shader made of its two, and its share's lane pl4.w is free.)
+    ['l7', 'y'], ['l8', 'xyzw'], ['l9', 'xz'], ['l11', 'xyzw'], ['l12', 'w'], ['l13', 'yw'],
+    ['pl0', 'x'], ['pl2', 'yzw'], ['pl3', 'xyzw'], ['pl4', 'x'], ['st', 'z'],
   ];
   const off: string[] = [];
+  if (!Object.is((u as Any).l7.z, (o as Any).l7.z * (o as Any).pl4.w)) off.push('l7.z');
   for (const [v, ks] of kept) for (const k of ks) if (!Object.is((u as Any)[v][k], (o as Any)[v][k])) off.push(`${v}.${k}`);
   for (let i = 0; i < CLOUD_LAYER_MAX; i++) {
     for (const k of ['x', 'z', 'w']) if (!Object.is(u.off2[i][k], o.off2[i][k])) off.push(`off2[${i}].${k}`);
@@ -278,7 +279,7 @@ const O_RS = await load(OLD, 'sky/clouds/cloudResolve.ts');
   const lit = march.slice(march.indexOf("const dY = fract(d.y).toVar('swgCloudHwP');"), march.indexOf('const S = LsF.mul(dl)'));
   ok(/const glowP = float\(depthGlowOf\(SHAPE_NODE, plookL, dimP, dY, tau, cL\)\)\.toVar\('swgCloudGlowP'\);/.test(lit) && /octavesWith\(LIGHT_NODE, falls, ph\)\.add\(glowP\.mul\(ph\[1\]\)\)/.test(lit), "the glow of multiple scattering by the depth (the light march's optical depth and the ray's cosine to the light) is added to each body's octaves at its first multiple-scattering octave's phase");
   ok(/const amb = amb0\.mul\(ambientDepthOf\(SHAPE_NODE, plookL, dimP\)\);/.test(lit), "the ambient falls with the depth into the cloud, on top of the light's own terms");
-  ok(PROFILE_LOOK.todayGlow === 0.5, "the look's inner glow is taken at `todayGlow` (a half to start)");
+  ok(SH.CLOUD_LOOK.innerGlow === 0.2 && !('todayGlow' in PROFILE_LOOK) && !('glow' in SH.CLOUD_LOOK), "the look's inner glow is one dial, 0.2 to start (its older strength 0.4 times its share, a half)");
   ok(!/\.sample\(/.test(lit), 'the light terms are arithmetic on numbers the sample has: no read');
 }
 
@@ -309,7 +310,7 @@ const O_RS = await load(OLD, 'sky/clouds/cloudResolve.ts');
   PROFILE_LOOK.glow = 1.25;
   writeProfileDials(CLOUD_U);
   const u = CLOUD_U;
-  ok(u.pl0.x === PROFILE_LOOK.sigma && u.pl2.y === PROFILE_LOOK.ambientDepth && u.pl3.x === 1.25 && u.pl4.x === PROFILE_LOOK.relaxToward && u.pl4.w === PROFILE_LOOK.todayGlow, "the extinction's and the light by depth's dials reach the card's vectors, each in its slot (ours' own out with it)");
+  ok(u.pl0.x === PROFILE_LOOK.sigma && u.pl2.y === PROFILE_LOOK.ambientDepth && u.pl3.x === 1.25 && u.pl4.x === PROFILE_LOOK.relaxToward, "the extinction's and the light by depth's dials reach the card's vectors, each in its slot (ours' own out with it)");
   PROFILE_LOOK.glow = was;
   // The console.
   CLOUD_IN.tau = 1_795_988_000.5;
@@ -320,19 +321,17 @@ const O_RS = await load(OLD, 'sky/clouds/cloudResolve.ts');
   const a = cloudsDebug({ tune: { profile: { glow: 1.25, sharpen: 0.4 }, profileTypes: { cumulus: { topFrom: 0.42 } } } }) as Any;
   ok(PROFILE_LOOK.glow === 1.25 && a.march.profile.glow === 1.25 && !('model' in a.march.profile) && !('sharpen' in a.march.profile) && !('profileTypes' in a.march) && (a.said ?? []).some((w: string) => /sharpen is not/.test(w)) && (a.said ?? []).some((w: string) => /profileTypes/.test(w)), "`clouds({ tune: { profile } })` moves a light dial and the report says so; the profile's density's own dials and its types' curves, `profileTypes`, are refused in words");
   PROFILE_LOOK.glow = was;
-  // The menu: every light dial a slider with its note; the type curves the cut's alone; no switch.
+  // The menu: every light dial a slider with its note; each type's curve on its own page; no switch.
   const groups = cloudDialSet().groups;
   const pg = groups.find((g: Any) => g.title === 'The light by depth');
-  const cg = groups.find((g: Any) => g.title === 'The type curves');
+  const curves = groups.flatMap((g: Any) => g.dials).filter((d: Any) => /^tune\.sheets\.\w+\.base\.(from|to)$/.test(d.key));
   ok(!!pg && !groups.some((g: Any) => g.title === 'The density (alto, cirro)') && !pg.dials.some((d: Any) => d.kind === 'choice' || d.key === 'tune.profile.model' || d.key === 'tune.profile.body'), "the menu's Clouds section has the light by depth's group, no density group of ours, no model switch and no body dial");
   const keys = Object.keys(PROFILE_LOOK) as string[];
   ok(!!pg && keys.every((k) => pg.dials.some((d: Any) => d.key === `tune.profile.${k}` && d.note.length > 30)), `a slider for every one of its ${keys.length} dials, each with its note`);
   // Every type's curve is the cut's pair; an alto type takes stratocumulus's, whose page holds it, and so does a high ice type, which the cut
   // meets only mixed into a lower layer (cirrus's own pair went with the high clouds' move to a flat sheet, which has no height to curve over).
-  const own = CLOUD_TYPES.filter((t: string) => RC.RECIPE_CURVE_KEYS[t][0] === `${t}From`);
-  ok(!!cg && !cg.dials.some((d: Any) => d.key.startsWith('tune.profileTypes.')) && cg.dials.length === 2 * own.length && own.length === 6 && !own.some((t: string) => /^cirr/.test(t)), `and the type curves are the cut's alone, two for each low type with a page of its own (${cg?.dials.length} sliders)`);
-  // (A low type in the line: the high ice does not take this light, its own is on the Cirrus page.)
-  ok(/One type alone: clouds\(\{ layers: \[\{ name: 'alone', types: \['cumulus'\]/.test(pg?.note ?? '') && /every layer but the high ice/.test(pg?.note ?? ''), "the group's note carries the how-to's line (a type alone), and says the high ice does not take this light");
+  const own = CLOUD_TYPES.filter((t: string) => curves.some((d: Any) => d.key === `tune.sheets.${t}.base.from`));
+  ok(!groups.some((g: Any) => g.dials.some((d: Any) => d.key.startsWith('tune.profileTypes.') || /^tune\.recipe\.\w+(From|To)$/.test(d.key.replace('denseFrom', '')))) && curves.length === 2 * own.length && own.length === 6 && !own.some((t: string) => /^cirr/.test(t)), `and each low type's curve is on its own page and nowhere else, two sliders each (${curves.length})`);
   ok(keys.every((k) => (PROFILE_LOOK as Any)[k] >= (PROFILE_LOOK_RANGE as Any)[k][0] && (PROFILE_LOOK as Any)[k] <= (PROFILE_LOOK_RANGE as Any)[k][1]), 'every dial starts in its range');
   const readme = src('README.md');
   ok(keys.every((k) => readme.includes(`\`${k}\``)), 'every light dial has its README row');

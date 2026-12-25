@@ -14,6 +14,8 @@
 //
 // Every number here is ours.
 import { PLACED_TIERS } from './placedTiers.ts';
+import { START_TIER, startRowsOf, tierStart } from '../ui/qualityTiers.ts';
+import { QualityStarts } from '../ui/qualityStarts.ts';
 
 /**
  * The least `minSize` means anything (the review round): the index asks the size rule only of a thing the streamer files in
@@ -55,7 +57,7 @@ export interface LandmarkTune {
 }
 
 export const LANDMARK_DEFAULTS: Readonly<LandmarkTune> = Object.freeze({
-  on: false,
+  on: tierStart('landmarks.on', START_TIER),
   k: 400,
   minSize: 12,
   hysteresis: 0.05,
@@ -69,6 +71,19 @@ export const LANDMARK_DEFAULTS: Readonly<LandmarkTune> = Object.freeze({
 });
 
 export const LANDMARK_TUNE: LandmarkTune = { ...LANDMARK_DEFAULTS };
+
+/** The size rule's switch starts from the quality; turned on or off by hand, it stands so, in this browser too (`landmarksKept`). */
+export const LANDMARK_STARTS = new QualityStarts(LANDMARK_TUNE, startRowsOf('landmarks'));
+
+/** Where a browser keeps the switch as it was last set by hand: '1' on, '0' off; nothing while it follows the quality. */
+export const LANDMARK_KEEP = 'swg.landmarks';
+
+/** What the browser kept, read before any world is collected: the switch as it was left, held; nothing kept leaves it the quality's. */
+export function landmarksKept(kept: string | null): void {
+  if (kept !== '1' && kept !== '0') return;
+  LANDMARK_TUNE.on = kept === '1';
+  LANDMARK_STARTS.hold('on');
+}
 
 /** What makes a placed thing a landmark: the size rule (with the switch on), its row's `landmark`, or its row's `drawDistance`. */
 export function isLandmark(size: number, flagged: boolean, drawDistance: number, on: boolean, minSize: number): boolean {

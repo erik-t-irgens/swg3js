@@ -380,7 +380,8 @@ const AIR_GROUPS: DialGroup[] = [
     title: 'The weather and smoke by the scene\'s light',
     note: "The weather's rain, snow and sandstorms and the client's smoke, dust and steam are lit by the sky's light and the main light, one with a clear Tatooine noon, so at night they are dim rather than white. Fire, sparks, glows, a room's effects and the effects named as glows keep their light.",
     dials: [
-      dial('seeThrough', 'floor', 'Kept at night', 0, 0.05, 0.001, '× noon', 'The share of the noon look rain, snow, dust and smoke keep however dark it is, as the eye shows it (0: none, the light alone).'),
+      // To half of noon: a dark, clouded night leaves rain and dust about 0.11 of it by its own light, so the slider acts from there up.
+      dial('seeThrough', 'floor', 'Kept at night', 0, 0.5, 0.01, '× noon', 'How much of their daytime brightness rain, snow, dust and smoke keep in the dark. Higher makes rain easier to see at night. The darkest night leaves them about 0.11 by itself, so it starts to show above that.'),
     ],
   },
   {

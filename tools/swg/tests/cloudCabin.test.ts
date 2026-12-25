@@ -418,7 +418,7 @@ const kindOf = (k: Kit): string => (k.single ? 'f32' : 'f64');
   const sceneTarget = { width: 4, height: 4, texture: new THREE.Texture(), depthTexture: new THREE.DepthTexture(4, 4) } as unknown as THREE.WebGLRenderTarget;
   const ctx = createContext({} as THREE.WebGLRenderer, {} as never, sceneTarget);
   ok(ctx.insideReach === 0, 'the context starts outside (begun as a fraction, then nought)');
-  const input = { camera: new THREE.PerspectiveCamera(), dt: 1 / 60, realDt: 1 / 60, sun: null, portalView: false, cameraInHull: false, inside: false, aboard: false, space: false, fog: null, daylight: 1, dayIndex: 0, lighting: null, planetId: '', followFar: 0, underwaterColor: new THREE.Color() } as unknown as FxFrameInput;
+  const input = { camera: new THREE.PerspectiveCamera(), dt: 1 / 60, sun: null, portalView: false, cameraInHull: false, inside: false, aboard: false, space: false, fog: null, daylight: 1, dayIndex: 0, lighting: null, planetId: '', followFar: 0, underwaterColor: new THREE.Color() } as unknown as FxFrameInput;
   const size = new THREE.Vector2(4, 4);
   updateContext(ctx, input, size);
   const absent = ctx.insideReach;

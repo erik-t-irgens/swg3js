@@ -8,7 +8,9 @@ import { keyLabel } from './hud.ts';
 import { GAMEPLAY } from './gameplayPage.ts';
 import { FLORA } from './floraPage.ts';
 import { VOLUMETRICS } from './volPage.ts';
-import { QUALITY_KNOB, TIER_NAMES, screenScale, tierNearest, tierValues, type TierName } from './qualityTiers.ts';
+import { QUALITY_KNOB, TIER_NAMES, screenScale, tierNearest, tierOf, tierValues, type TierName } from './qualityTiers.ts';
+import { FROM_QUALITY, OWN_SETTINGS, ownNow, type OwnKey } from './qualityStarts.ts';
+import { CLOUD_KNOBS, ownControls, ownHeldNote, ownIdleNote, ownWords } from './ownRows.ts';
 import { GraphicsLayout, graphicsMarkup, wireGraphics } from './graphicsPage.ts';
 import { multiplayerMarkup, type CharacterCopy } from './multiplayerPage.ts';
 import { resetWindows } from './drag.ts';
@@ -216,6 +218,8 @@ const GRAPHICS: { title: string; knobs: readonly Knob[] }[] = [
     knobs: [
       // The quality tiers' slider (the GPU port's pass 1, wave 6, `qualityTiers.ts`): WebGPU's, left off the page on WebGL.
       QUALITY_KNOB,
+      // The clouds' own, which follow it until they are moved (`ownRows.ts`): WebGPU's and our sky's.
+      ...CLOUD_KNOBS,
       { key: 'renderScale', label: 'Render scale', hint: 'Resolution over the screen\'s. Below 1 is the biggest saving there is; above 1 sharpens at a steep cost.', kind: 'range', min: 0.5, max: 2, step: 0.05, format: (v) => `${v.toFixed(2)}×` },
       { key: 'fov', label: 'Field of view', hint: 'Degrees, upright. Aiming a blaster narrows it by the same amount as before.', kind: 'range', min: 45, max: 100, step: 1, format: (v) => `${v}°` },
       { key: 'exposure', label: 'Exposure', hint: 'How bright the picture comes out of tone mapping.', kind: 'range', min: 0.5, max: 2, step: 0.05, format: (v) => v.toFixed(2) },
@@ -298,7 +302,7 @@ const GRAPHICS: { title: string; knobs: readonly Knob[] }[] = [
       { key: 'terrainRadius', label: 'Ground detail radius', hint: 'Detailed ground chunks each way around you. The coarse far ground continues past them.', kind: 'range', min: 3, max: 9, step: 1, format: (v) => `${v} chunks` },
       { key: 'farRadius', label: 'Far ground radius', hint: 'Coarse far tiles each way: the horizon.', kind: 'range', min: 3, max: 9, step: 1, format: (v) => `${v} tiles` },
       { key: 'farRings', label: 'Far ground: rings to the horizon', hint: "On, the far ground is drawn from the world's bake as rings out to the Terrain distance (npm run swg -- horizon assets-private --only=<world> makes a world's bake); off, as tiles out to the Far ground radius. Changed in play behind a short loading screen.", kind: 'toggle' },
-      { key: 'terrainDistance', label: 'Terrain distance', hint: "How far the rings reach. The planet's fog takes it over where it is thicker, and without reversed depth it stops at 4.9 km.", kind: 'range', min: 1, max: 16, step: 0.5, format: (v) => `${v.toFixed(1)} km`, requires: ['farRings'] },
+      { key: 'terrainDistance', own: true, label: OWN_SETTINGS.terrainDistance.label, hint: "How far the rings reach. At Low and Medium the planet's fog takes it over where it is thicker, and without reversed depth it stops at 4.9 km.", kind: 'range', min: OWN_SETTINGS.terrainDistance.min, max: OWN_SETTINGS.terrainDistance.max, step: 0.5, format: (v) => `${v.toFixed(1)} km`, requires: ['farRings'] },
       { key: 'groundDetailDistance', label: 'Ground detail distance', hint: "How far the rings draw the ground exactly as the near ground draws it (its pictures, their alternates, the masks between them, the colour map's tint, the bumps and the gloss); past it they fade, over the last half of it, into each 4 m tile's average colour. Further costs more of the card's memory (about 7 MB at 1.2 km, 21 MB at 2.5 km, 71 MB at 5 km) and of its time.", kind: 'range', min: 0.5, max: 6, step: 0.1, format: (v) => `${v.toFixed(1)} km`, requires: ['farRings'] },
       { key: 'terrainShapeWindow', label: 'Terrain shape window', hint: "How much of the near ground's own 2 m heights the rings keep round you: 1,024 samples a side (2 km, the Terrain shape detail to 0.7 km) or 2,048 (4 km, to 1.55 km), at about 18 MB more on the card, about 28 MB more of the computer's memory and four times the terrain worker's time to fill it as you move; going back to 1,024 holds the Terrain shape detail at 0.7 km. Changed in play behind a short loading screen.", kind: 'select', options: [{ value: 1024, label: '1,024 (2 km)' }, { value: 2048, label: '2,048 (4 km)' }], redraws: true, requires: ['farRings'] },
       { key: 'terrainShapeDetail', label: 'Terrain shape detail', hint: "How far the rings keep the near ground's own 2 m shape past the detailed ground, from the very heights the near ground stands on; past it they give way to 4 m and then 8 m, never coarser than they were without it. 0 is the rings' shape of before. Further costs more triangles; 0.7 km is as far as the heights kept round you reach with the Terrain shape window at 1,024, 1.55 km at 2,048. Where the world is baked at 4 m (npm run swg -- horizon assets-private --only=<world> --step=4) the rings take 4 m to twice this and 8 m to twice that.", kind: 'range', min: 0, max: 0.7, maxOf: (s) => shapeDetailTopKm(s.terrainShapeWindow), step: 0.05, format: (v) => (v > 0 ? `${v.toFixed(2)} km` : 'off'), requires: ['farRings'] },
@@ -651,6 +655,9 @@ export class Menu {
       body.querySelector('.reset-gfx')!.addEventListener('click', () => {
         // The quality slider is a reading of other rows and has no setting of its own: the rows it reads are reset as rows.
         for (const g of GRAPHICS) for (const k of g.knobs) if (!k.slider) this.setValue(k.key, DEFAULT_SETTINGS[k.key]);
+        // Where they now stand at one quality whole, what follows the quality goes with them.
+        const tier = tierOf(this.settings, screenScale());
+        if (tier !== 'custom') this.onTier?.(tier);
         this.showPage('graphics');
       });
     }
@@ -670,7 +677,8 @@ export class Menu {
   private knobRows(knobs: readonly Knob[]): string {
     return knobs
       .map((k) => {
-        const v = this.settings[k.key];
+        // A row that follows the quality shows the quality's number until it is moved (`ownRows.ts`).
+        const v = k.own ? ownNow(this.settings, k.key as OwnKey) : this.settings[k.key];
         let control: string;
         if (k.kind === 'preset' && k.slider) {
           // A slider of the sets in order (the quality tiers): its thumb at the set the settings hold, or under Custom at the one
@@ -703,6 +711,7 @@ export class Menu {
           control = `<select data-key="${k.key}">${rows}</select>`;
         }
         else control = `<input type="range" data-key="${k.key}" min="${k.min}" max="${k.maxOf ? k.maxOf(this.settings) : k.max}" step="${k.step}" value="${v}" /><span class="value">${k.format ? k.format(v as number) : String(v)}</span>`;
+        if (k.own) control += ownControls(k, this.settings);
         // What this knob waits on: it is greyed, and says so, while any of them is off.
         const off = k.requires?.filter((key) => !this.settings[key]) ?? [];
         const labels = off.map((key) => this.labelOf(key));
@@ -711,10 +720,11 @@ export class Menu {
         // A slider of sets asks the game only whether its row stands (the quality tiers' on WebGL, which it does not).
         const state = k.kind === 'preset' ? (k.slider && this.knobState(k.key)?.hide ? { hide: true } : null) : this.knobState(k.key);
         if (state?.hide) return '';
+        for (const note of k.own ? [ownIdleNote(k), ownHeldNote(k)] : []) if (note) hint = `${hint} <b>${note}</b>`;
         if (state?.note) hint = `${hint} <b>${state.note}</b>`;
         if (state?.off) hint = `${hint} (${state.off})`;
         const grey = labels.length > 0 || !!state?.off;
-        return `<div class="knob${grey ? ' disabled' : ''}"><div class="knob-label">${k.label}<small>${hint}</small></div><div class="knob-control">${control}</div></div>`;
+        return `<div class="knob${grey ? ' disabled' : ''}"><div class="knob-label">${k.label}<small>${hint}</small></div><div class="knob-control${k.own ? ' own' : ''}">${control}</div></div>`;
       })
       .join('');
   }
@@ -731,23 +741,36 @@ export class Menu {
       // A row's own knob, never a preset sharing its key (the quality slider stands on the Smoothing row's key).
       const knob = all.find((k) => k.key === el.dataset.key && k.kind !== 'preset')!;
       const on = () => {
-        const value = knob.kind === 'toggle' ? (el as HTMLInputElement).checked : knob.kind === 'choice' ? el.value : Number(el.value);
+        const checked = knob.kind === 'toggle' && (el as HTMLInputElement).checked;
+        // A switch that follows the quality is a number, since it has a third state: 1 on, 0 off, and the quality's.
+        const value = knob.kind === 'toggle' ? (knob.own ? Number(checked) : checked) : knob.kind === 'choice' ? el.value : Number(el.value);
         this.setValue(knob.key, value);
-        const out = el.parentElement?.querySelector<HTMLElement>('.value');
+        const out = el.closest('.knob-control')?.querySelector<HTMLElement>('.value');
         if (out && typeof value === 'number') out.textContent = knob.format ? knob.format(value) : String(value);
+        // One that followed the quality is the player's from here, and its button gives it back.
+        const back = knob.own ? el.closest('.knob-control')?.querySelector<HTMLButtonElement>('.knob-own') : null;
+        if (back) {
+          back.disabled = false;
+          back.textContent = ownWords(knob, this.settings);
+          for (const q of el.closest('.knob-control')!.querySelectorAll<HTMLButtonElement>('.knob-quick')) q.classList.toggle('on', Number(q.dataset.to) === value);
+        }
         // A switch other knobs wait on: draw the page again so they grey or come back. Ranges
         // never do this, so a drag is never interrupted.
-        if ((knob.kind === 'toggle' && all.some((k) => k.requires?.includes(knob.key))) || knob.redraws) {
-          const scroll = body.scrollTop;
-          this.showPage(this.page);
-          const again = this.root.querySelector<HTMLElement>('.menu-body');
-          if (again) again.scrollTop = scroll;
-        }
+        if ((knob.kind === 'toggle' && all.some((k) => k.requires?.includes(knob.key))) || knob.redraws) this.redrawAt(body);
       };
       el.addEventListener(knob.kind === 'range' ? 'input' : 'change', on);
       // A slider's own tick, from the game's own table. It is on `change`, not `input`: `input`
       // fires for every pixel of a drag, and the row is the one the game used for a single step.
       if (knob.kind === 'range') el.addEventListener('change', () => this.onUiSound('increment'));
+    }
+    // Beside a row that follows the quality: a number a press away, and the press that gives the quality's back.
+    for (const b of body.querySelectorAll<HTMLButtonElement>('button[data-quick], button[data-own]')) {
+      b.addEventListener('click', () => {
+        const key = (b.dataset.quick ?? b.dataset.own) as OwnKey;
+        this.setValue(key, b.dataset.quick ? Number(b.dataset.to) : FROM_QUALITY);
+        this.onUiSound('select');
+        this.redrawAt(body);
+      });
     }
     // A preset row: each value of the set chosen goes through the page's own setter, as if every knob were moved by
     // hand, and the page is drawn again so every knob and the row's own reading show what now stands.
@@ -761,10 +784,7 @@ export class Menu {
           if (value !== undefined && this.settings[key as keyof Settings] !== value) this.setValue(key as keyof Settings, value);
         }
         this.onUiSound('select');
-        const scroll = body.scrollTop;
-        this.showPage(this.page);
-        const again = this.root.querySelector<HTMLElement>('.menu-body');
-        if (again) again.scrollTop = scroll;
+        this.redrawAt(body);
       });
     }
     // The quality slider (the GPU port's pass 1, wave 6): the tier under the thumb handed to the game whole, which writes and
@@ -783,10 +803,7 @@ export class Menu {
           }
         }
         this.onUiSound('select');
-        const scroll = body.scrollTop;
-        this.showPage(this.page);
-        const again = this.root.querySelector<HTMLElement>('.menu-body');
-        if (again) again.scrollTop = scroll;
+        this.redrawAt(body);
       };
       // Its readout follows the thumb while it is dragged; the tier is taken where it is let go.
       el.addEventListener('input', () => {
@@ -797,6 +814,14 @@ export class Menu {
       el.addEventListener('change', take);
       el.addEventListener('click', take);
     }
+  }
+
+  /** The page drawn again where it was scrolled to, so every row shows what now stands. */
+  private redrawAt(body: HTMLElement): void {
+    const scroll = body.scrollTop;
+    this.showPage(this.page);
+    const again = this.root.querySelector<HTMLElement>('.menu-body');
+    if (again) again.scrollTop = scroll;
   }
 
   private setValue(key: keyof Settings, value: number | boolean | string): void {

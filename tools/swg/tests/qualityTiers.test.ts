@@ -56,7 +56,7 @@ const SCREENS = [1, 1.25, 1.5, 1.75, 2, 2.5, 3];
   ok(TIER_NAMES.join() === 'low,medium,high,ultra' && TIER_NAMES.every((t) => TIER_LABELS[t].length > 0) && TIER_LABELS.custom === 'Custom', 'four tiers, cheapest first, each with its words, and Custom for none of them');
   ok(START_TIER === 'high', 'a new player starts on High (the owner\'s answer to question 3)');
   ok(TIER_BUDGET.fps === 60 && TIER_BUDGET.percentile === 95 && Math.abs(TIER_BUDGET.mainMs - 16.6667) < 1e-3 && TIER_BUDGET.cardMs === TIER_BUDGET.mainMs, 'every tier holds 60 frames a second at p95 on the main thread and the card alike (16.7 ms each)');
-  ok(Object.keys(TIER_TABLE).join() === TIER_KEYS.join(), `the table's rows are the tier keys, in order (${TIER_KEYS.join(', ')})`);
+  ok(Object.keys(TIER_TABLE).slice(0, TIER_KEYS.length).join() === TIER_KEYS.join() && Object.keys(TIER_TABLE).slice(TIER_KEYS.length).every((k) => /^[a-z]+\.[A-Za-z0-9]+$/.test(k)), `the table's first rows are the settings the tiers write, in order (${TIER_KEYS.join(', ')}); every row after them names its helper and its number (${Object.keys(TIER_TABLE).length - TIER_KEYS.length}, \`qualityStarts.test.ts\`)`);
   for (const k of TIER_KEYS) {
     const row = TIER_TABLE[k] as readonly unknown[];
     ok(k in DEFAULT_SETTINGS, `${k} is an existing setting`);
@@ -365,7 +365,8 @@ interface MenuLike {
     const c = build(structuredClone(DEFAULT_SETTINGS), calls, []);
     page.click(c.body.querySelector('.reset-gfx')!);
     const smooth = calls.filter((x) => x.startsWith('smoothing='));
-    ok(smooth.length === 1 && calls[0].startsWith('renderScale='), `the page's reset writes nothing for the slider: the Smoothing row's own once, Render scale first (${smooth.length})`);
+    // (The clouds' four settings for players stand under the slider, and are given back to the quality first.)
+    ok(smooth.length === 1 && calls.slice(0, 4).every((x) => /^cloud\w+=-1$/.test(x)) && calls[4].startsWith('renderScale='), `the page's reset writes nothing for the slider: the Smoothing row's own once, the clouds' four back on the quality's, then Render scale (${smooth.length})`);
   }
   ok(QUALITY_KNOB.kind === 'preset' && QUALITY_KNOB.slider === true && QUALITY_KNOB.key === 'smoothing' && (QUALITY_KNOB.presets ?? []).map((p) => p.name).join() === TIER_NAMES.join(), "the slider's row: a preset of the four tiers drawn as a slider, on the Smoothing row's key");
   ok(!/biggest saving/.test(QUALITY_KNOB.hint), "its words do not take the Render scale row's own (the page's find test reads them)");
@@ -386,12 +387,12 @@ interface MenuLike {
   ok(apply > 0 && main[apply + 1] === 'if (!GPU.webgpu) return;', 'main.ts: applyQualityTier does nothing on WebGL');
   // The method's own lines, to the curtain's (step 6's fixes gave it a longer comment and the clouds' own move).
   const body = main.slice(apply, main.findIndex((x, i) => i > apply && x.startsWith('private async tierCurtain('))).join('\n');
-  ok(/tierValues\(tier, screenScale\(\)\)/.test(body) && /saveSettings\(this\.settings\);/.test(body) && /this\.tierQueue = this\.tierQueue\.then\(\(\) => this\.tierCurtain\(TIER_LABELS\[tier\], moved\)\)/.test(body), 'main.ts: the tier written for this screen, saved, and queued behind its curtain');
-  const cur = main.indexOf('private async tierCurtain(label: string, moved: readonly (keyof Settings)[]): Promise<void> {');
-  const c = main.slice(cur, cur + 30);
+  ok(/tierValues\(tier, screenScale\(\)\)/.test(body) && /saveSettings\(this\.settings\);/.test(body) && /this\.tierQueue = this\.tierQueue\.then\(\(\) => this\.tierCurtain\(TIER_LABELS\[tier\], moved, stand\)\)/.test(body), 'main.ts: the tier written for this screen, saved, and queued behind its curtain');
+  const cur = main.indexOf('private async tierCurtain(label: string, moved: readonly (keyof Settings)[], landmarks: boolean): Promise<void> {');
+  const c = main.slice(cur, cur + 32);
   const at = (s: string) => c.findIndex((x) => x.includes(s));
-  const order = [at('this.notice.set(`${words}: preparing shaders`);'), at('requestAnimationFrame(() => requestAnimationFrame(() => {'), at('for (const k of moved) this.applySetting(k);'), at('while (this.fxQueued || this.fxBusy)'), at('await this.world.compileAllAsync('), at('this.notice.set(this.volWarming || this.wispWarming.size > 0 ? VOL_WARM_NOTICE : null);')];
-  ok(cur > 0 && order.every((i, k) => i >= 0 && (k === 0 || i > order[k - 1])), `main.ts: the curtain puts its notice up and paints it, applies each setting moved, waits out the chain, sweeps the scene and takes the notice down, in that order (${order.join(', ')})`);
+  const order = [at('this.notice.set(`${words}: preparing shaders`);'), at('requestAnimationFrame(() => requestAnimationFrame(() => {'), at('for (const k of moved) this.applySetting(k);'), at('while (this.fxQueued || this.fxBusy)'), at('if (landmarks) await this.standLandmarks();'), at('await this.world.compileAllAsync('), at('this.notice.set(this.volWarming || this.wispWarming.size > 0 ? VOL_WARM_NOTICE : null);')];
+  ok(cur > 0 && order.every((i, k) => i >= 0 && (k === 0 || i > order[k - 1])), `main.ts: the curtain puts its notice up and paints it, applies each setting moved, waits out the chain, stands the landmarks or lets them go where their word moved, sweeps the scene and takes the notice down, in that order (${order.join(', ')})`);
   ok(c.some((x) => x.includes('{ target: this.postfx ? this.postfx.compileTarget : null, keepQueue: true });')), "main.ts: the sweep is made for the target drawn now, the queue kept, as the Effects switch's");
   const start = readFileSync(join(REPO, 'src/core/gpu/start.ts'), 'utf8');
   ok(/setShare\(share: number\) \{\n\s*if \(Number\.isFinite\(share\)\) tuneTaa\(\{ share \}\);/.test(start.replace(/\r\n/g, '\n')), "start.ts: setShare goes through the dial's own setter");

@@ -245,8 +245,8 @@ function runNumbers(r: Any, feed: Any, rain: Any, bandUnder: Float64Array): [str
         numbersOf(RG.RECIPE_U, 'r', nr);
         numbersOf(O_RG.RECIPE_U, 'r', orr);
         // Step 2's part B appended its lanes after the cut's row (`RQ_AT`'s lz, lw, lx, tp, tr): every lane 87642ea had is held by its
-        // name, and each new one to what it stands for at the base sheets (each layer's tiles `rt`'s, its flat base, dense from and wet
-        // dials `rh.zw` and `rk.zw`, no lean or stretch, no type's own Carving, Wispy edges or Thickness apart from the shared ones, no
+        // name, and each new one to what it stands for at the base sheets (each layer's tiles `rt`'s, its soft base, thin below and wet
+        // dials `rh.zw` and `rk.zw`, no lean or stretch, no type's own Carving, Wispy edges or Solidity apart from the shared ones, no
         // Raining change).
         // Step 3: each type's curve vector's last lane, unwritten (0.5) before, marks the storm type (1 cumulonimbus, nought every other).
         for (let ti = 0; ti < RG.RECIPE_U.rc.length; ti++) {
@@ -552,8 +552,8 @@ function runNumbers(r: Any, feed: Any, rain: Any, bandUnder: Float64Array): [str
           if (/^r\.(rq|ro|ro2|rl)\b/.test(k2)) continue;
           const vb = f1.rq.get(k2) as number;
           let want = vb;
-          // (Step 2's part B: each layer's tiles `lz` fold as `rt`, its flat base and dense from `lw.xy` as `rh.zw`; its wet dials,
-          // lean and stretch, and each type's own Carving, Wispy edges, Thickness and Raining's change are shares, as they are.)
+          // (Step 2's part B: each layer's tiles `lz` fold as `rt`, its soft base and thin below `lw.xy` as `rh.zw`; its wet dials,
+          // lean and stretch, and each type's own Carving, Wispy edges, Solidity and Raining's change are shares, as they are.)
           if (['r.rt.x', 'r.rt.y', 'r.rt.z', 'r.rv.y'].includes(k2) || /^r\.lz\[\d+\]\.[xyz]$/.test(k2)) want = vb / s;
           else if (['r.rh.z', 'r.rh.w', 'r.rk.y'].includes(k2) || /^r\.lw\[\d+\]\.[xy]$/.test(k2)) want = s * vb;
           // (Step 3's parts 5 and 6, the storm block's anvil lanes: the ceiling `cb[6].x` a world height through the door, the anvil's
@@ -654,7 +654,7 @@ function runNumbers(r: Any, feed: Any, rain: Any, bandUnder: Float64Array): [str
   const g = set.groups.find((x: Any) => x.title === 'The scale');
   const d = g?.dials?.[0];
   d?.set(0.75);
-  ok(!!d && d.key === 'tune.scale' && d.label === 'Cloud scale' && d.min === 0.25 && d.max === 2 && d.get() === 0.75 && CLOUD_SCALE[0] === 0.75 && /More is bigger clouds/.test(d.note), 'the dial "Cloud scale" (0.25 to 2, more is bigger clouds) sets it through the console\'s own setter');
+  ok(!!d && d.key === 'tune.scale' && d.label === 'Cloud scale' && d.min === 0.25 && d.max === 2 && d.get() === 0.75 && CLOUD_SCALE[0] === 0.75 && /At 0\.5 every cloud is half as wide, half as tall/.test(d.note), 'the dial "Cloud scale" (0.25 to 2, more is bigger clouds) sets it through the console\'s own setter');
   d?.set(1);
   r.detach();
   CLOUD_SCALE[0] = 1;

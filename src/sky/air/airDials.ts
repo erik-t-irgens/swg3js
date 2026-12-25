@@ -10,7 +10,7 @@
 import { PLANETS } from '../../data/planets.ts';
 import type { DialGroup, NumberDial } from '../../ui/dials.ts';
 import { SKY_DIAL_GROUPS } from '../skyDials.ts';
-import { AIR_BLUE_RANGE, AIR_DIAL_RANGE, AIR_OZONE, AIR_OZONE_RANGE, AIR_PAINTED_BLUE, AIR_RAYLEIGH, AIR_RAYLEIGH_RANGE, EARTH_POWER, STAR_WHITE_RANGE, airDialsOf, glowStartOf, smokeStartOf, tuneAirDials } from './airParams.ts';
+import { AIR_BLUE_RANGE, AIR_DIAL_RANGE, AIR_OZONE, AIR_OZONE_RANGE, AIR_PAINTED_BLUE, AIR_RAYLEIGH, AIR_RAYLEIGH_RANGE, EARTH_POWER, STAR_WHITE_RANGE, airDialsOf, airStartOf, glowStartOf, smokeStartOf, tuneAirDials } from './airParams.ts';
 import { STAR_WHITE } from '../stars.ts';
 import type { SmokeDials } from '../look/airProfile.js';
 import { HAZE_GRIDS, HAZE_TEST, HAZE_TEST_RANGE, tuneHazeTest } from './hazeTest.ts';
@@ -46,6 +46,7 @@ function dial(id: string, key: 'visibilityKm' | 'steer' | 'hazeR' | 'hazeG' | 'h
     unit,
     get: () => airDialsOf(id)[key],
     set: (v) => tuneAirDials({ [id]: { [key]: v } }),
+    start: () => airStartOf(id, key),
   };
 }
 

@@ -264,9 +264,10 @@ const OFF = { webgpu: false };
 {
   const FS = await load('world/floraSettings.ts');
   const { FLORA } = await load('ui/floraPage.ts');
+  const { CLOUD_ROWS } = await load('ui/ownRows.ts');
   const gpu = (webgpu: boolean): Any => ({ webgpu, rt: { chain: { knobPorted: () => true, knobWhy: () => null }, look: () => ({ rings: true }) } });
   const say = (webgpu: boolean, key: string): Any => {
-    const names = { GPU: gpu(webgpu), GRASS_ROWS: FS.GRASS_ROWS, isFxSettingKey: () => false, SKY_AT_LOAD: { ours: true }, VOL_TUNE: { on: false } };
+    const names = { GPU: gpu(webgpu), GRASS_ROWS: FS.GRASS_ROWS, CLOUD_ROWS, isFxSettingKey: () => false, SKY_AT_LOAD: { ours: true }, VOL_TUNE: { on: false } };
     return methodOf(MAIN, 'volKnobState')(scopeOf(names, [])).call({ settings: { farRings: false }, inWorld: false, world: { air: null }, cam: { camera: { reversedDepth: true } }, postfx: null }, key);
   };
   const rows = FLORA.knobs.map((k: Any) => k.key as string);

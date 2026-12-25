@@ -359,6 +359,8 @@ win.__debug = {
   marked: () => ({ ...markTable }),
   // A stand-in for the clouds' sliders: its Reset all takes a kept sky's pin off too.
   clouds: () => ({ ...cloudTable }),
+  // One whose sliders stand on shelves.
+  shelved: () => ({ ...shelfTable }),
 };
 
 const { DebugMenu } = await import('../../../src/ui/debugMenu.ts');
@@ -449,6 +451,29 @@ const cloudGroups = [
 ];
 const cloudSet = { helper: 'clouds', groups: cloudGroups, shipped: readDials(cloudGroups) };
 
+/** A helper whose sliders say their own places on shelves: one at hand, a typed page behind a folded part, one that needs another on. */
+const shelfTable: Record<string, number> = { sharp: 1, fine: 2, base: 3, evening: 3, odd: 0, on: 1 };
+const shelfNumber = (k: string, label: string, note: string, place: string, more: object = {}) => ({ kind: 'number' as const, key: `tune.${k}`, label, note, min: 0, max: 10, step: 1, unit: '', place, get: () => shelfTable[k], set: (v: number) => ((shelfTable[k] = v), []), ...more });
+const shelfGroups = [
+  { title: 'first made', dials: [shelfNumber('odd', 'Odd grain', 'How rough the workings are.', 'workings'), shelfNumber('fine', 'Fine steps', 'More is finer.', 'sharp', { idle: () => (shelfTable.on > 0 ? null : 'needs Whole thing above 0') }), shelfNumber('sharp', 'Sharpness', 'Lower is softer and cheaper.', 'sharp', { players: true })] },
+  {
+    title: 'pages',
+    facets: [{ label: 'When', add: 'add for a situation', choices: [{ id: 'base', label: 'Base' }, { id: 'evening', label: 'Evening' }] }],
+    dials: [shelfNumber('base', 'Thinness', 'Lower is thinner.', 'look', { page: ['base'] }), shelfNumber('evening', 'Thinness', 'Lower is thinner.', 'look', { page: ['evening'] })],
+  },
+  { title: 'last made', dials: [shelfNumber('on', 'Whole thing', 'At 0 there is nothing.', 'sharp')] },
+];
+const shelfSet = {
+  helper: 'shelved',
+  groups: shelfGroups,
+  shipped: readDials(shelfGroups as never),
+  shelves: [
+    { id: 'front', title: 'Front', note: 'every day', parts: [{ id: 'sharp', title: 'How sharp', sections: [{ id: 'sharp', order: ['tune.sharp'] }] }] },
+    { id: 'artistic', title: 'Artistic', note: 'what one sees', parts: [{ id: 'shape', title: 'Shape', shut: true, sections: [{ id: 'look', title: 'Each type' }] }] },
+    { id: 'debugging', title: 'Debugging', note: 'the workings', shut: true, parts: [{ id: 'workings', title: 'Grain', sections: [{ id: 'workings' }] }] },
+  ],
+};
+
 const asked = { freed: 0, handedBack: 0, held: [] as number[] };
 const parent = new FakeNode('div');
 doc.body.append(parent);
@@ -460,7 +485,7 @@ const menu = new DebugMenu(parent as unknown as HTMLElement, {
     else asked.handedBack++;
   },
   holdKeys: (ms) => void asked.held.push(ms),
-  dials: (helper) => (helper === 'tuned' ? tunedSet : helper === 'paged' ? (pagedSet as never) : helper === 'marked' ? (markedSet as never) : helper === 'clouds' ? (cloudSet as never) : null),
+  dials: (helper) => (helper === 'tuned' ? tunedSet : helper === 'paged' ? (pagedSet as never) : helper === 'marked' ? (markedSet as never) : helper === 'clouds' ? (cloudSet as never) : helper === 'shelved' ? (shelfSet as never) : null),
 });
 const root = menu.root as unknown as FakeNode;
 const panel = root.querySelector('.dbg-panel')!;
@@ -823,6 +848,74 @@ const report = () => menu.report() as { picked: string | null; args: string; bus
   await menu.drive({ undo: true });
   cloudTable.a = 1;
   menu.pinKeptSky(null);
+}
+
+// --- shelves, the find box, "Changed only", and a slider that does nothing now -------------------------------
+//
+// A set that says its shelves is drawn by them, whatever order its groups were made in; a part folded shut makes no row until it is
+// opened; the find box and "Changed only" look through every shelf, folded or not, and say where each slider lives; and a slider that
+// needs another one says so under its own row, which stays where it was.
+{
+  const fire = (n: FakeNode, type: string) => n.deliver({ type, target: n, stopped: false, stoppedNow: false, preventDefault() {}, stopPropagation() {}, stopImmediatePropagation() {} } as FakeEvent);
+  const q = (cls: string) => panel.querySelector(`.${cls}`)!;
+  const drawn = () => panel.querySelectorAll('dbg-dial').map((r) => r.querySelector('.dbg-dl')!.textContent);
+  const rep = () => (menu.report() as { dials: { drawn: string[]; found: number | null; moved: string[] } }).dials;
+  const fold = (title: string) => [...panel.querySelectorAll('dbg-shelf'), ...panel.querySelectorAll('dbg-group')].find((d) => d.kids[0]?.textContent.startsWith(title))!;
+  const find = (words: string) => {
+    q('dbg-dfind').value = words;
+    fire(q('dbg-dfind'), 'input');
+  };
+  if (!menu.open) menu.show();
+  await menu.drive({ pick: 'shelved', mode: 'sliders' });
+  ok(panel.querySelectorAll('dbg-shelf').map((d) => d.kids[0].textContent).join('|') === 'Frontevery day|Artisticwhat one sees|Debuggingthe workings', 'the shelves in the order the set says, each with its line');
+  ok(rep().drawn.join() === 'tune.sharp,tune.fine,tune.on', `at first sight the front shelf's sliders alone, in the shelf's order and not the groups' (${rep().drawn.join(', ')})`);
+  ok(drawn()[0] === 'Sharpnessplayers' && !drawn()[1].includes('players'), 'one that players have too is marked');
+  ok(!fold('Shape').open && !fold('Debugging').open && fold('Shape').querySelectorAll('dbg-dial').length === 0, 'a part folded shut has made no row');
+  fold('Shape').open = true;
+  fire(fold('Shape'), 'toggle');
+  ok(rep().drawn.join() === 'tune.sharp,tune.fine,tune.on,tune.base' && panel.querySelectorAll('dbg-page').map((b) => b.textContent).join() === 'Base,+ add for a situation', 'opened, it draws its first page alone, the other behind a button');
+  click(q('dbg-add'));
+  ok(panel.querySelectorAll('dbg-page').map((b) => b.textContent).join() === 'Base,Evening' && fold('Shape').open, 'the button brings the others up, and what was opened stays open');
+  click(panel.querySelectorAll('dbg-page')[1]);
+  ok(rep().drawn.at(-1) === 'tune.evening', 'and one pressed draws its own');
+  // Its start is said after its note, from where the reset reads it.
+  ok(panel.querySelectorAll('dbg-dn')[0].textContent === 'Lower is softer and cheaper. Starts at 1.', `a note says what one sees and the start (${panel.querySelectorAll('dbg-dn')[0].textContent})`);
+  // A slider that needs another: its row stays, and says why.
+  const why = () => panel.querySelectorAll('dbg-di')[1];
+  ok(why().classList.contains('hidden'), 'while a slider does something nothing is said under it');
+  await menu.drive({ dial: { key: 'tune.on', value: 0 } });
+  ok(!why().classList.contains('hidden') && why().textContent === 'Does nothing now: needs Whole thing above 0.' && rep().drawn[1] === 'tune.fine', `the one it needs moved, it says why at once, its row where it was (${why().textContent})`);
+  await menu.drive({ dial: { key: 'tune.on', value: 1 } });
+  ok(why().classList.contains('hidden'), 'and stops when it does something again');
+  pass(400);
+  // Found by a word of the note, on a shelf that is folded shut.
+  find('rough');
+  ok(rep().drawn.join() === 'tune.odd' && rep().found === 1 && q('dbg-where').textContent === 'Debugging, Grain', `a word of a note finds a slider on a folded shelf, and says where it lives (${q('dbg-where').textContent})`);
+  const range = q('dbg-range');
+  range.value = '4';
+  fire(range, 'input');
+  pass(400);
+  ok(shelfTable.odd === 4 && q('dbg-dcount').textContent === '1 moved' && q('dbg-donly').textContent === 'Changed only (1)', 'moved where it is found, it is the one slider there is');
+  click(q('dbg-where'));
+  ok(fold('Debugging').open && fold('Grain').open && rep().drawn.includes('tune.odd') && q('dbg-dfind').value === '' && rep().found === null, 'where it lives pressed, its shelf is opened at it');
+  find('number');
+  ok(rep().found === 0 && q('dbg-none').textContent === 'no slider here has all of those words' && panel.querySelectorAll('dbg-where').some((b) => b.textContent === 'also in tuned: 1 slider'), 'what is another tool\'s is said to be there');
+  find('');
+  // Changed only: every slider away from its start, from every shelf and page, and Reset all empties it in one step.
+  await menu.drive({ dial: { key: 'tune.evening', value: 8 } });
+  await menu.drive({ dial: { key: 'tune.sharp', value: 5 } });
+  pass(400);
+  click(q('dbg-donly'));
+  ok(rep().drawn.join() === 'tune.sharp,tune.evening,tune.odd' && q('dbg-donly').textContent === 'Changed only (3)' && q('dbg-donly').classList.contains('on'), `"Changed only" shows the three that moved, from every shelf (${rep().drawn.join(', ')})`);
+  ok(panel.querySelectorAll('dbg-where').map((b) => b.textContent).slice(0, 3).join('|') === 'Front, How sharp|Artistic, Shape, Each type: Evening|Debugging, Grain', 'each under where it lives, its page named');
+  click(q('dbg-dresetall'));
+  ok(shelfTable.sharp === 1 && shelfTable.evening === 3 && shelfTable.odd === 0 && q('dbg-dcount').textContent === 'as shipped', 'Reset all puts all three back');
+  await menu.drive({ changed: true });
+  ok(rep().found === 0 && q('dbg-none').textContent === 'nothing stands away from its start', 'and then nothing is listed');
+  await menu.drive({ undo: true });
+  ok(shelfTable.sharp === 5 && shelfTable.evening === 8 && shelfTable.odd === 4, 'one Undo takes the whole press back');
+  await menu.drive({ redo: true, changed: false });
+  ok(shelfTable.sharp === 1 && rep().found === null, 'and the shelves are shown again');
 }
 
 // --- shutting it -------------------------------------------------------------------------------------------

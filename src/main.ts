@@ -30,7 +30,7 @@ import { recordHarmKind } from './player/harmRule.ts';
 import { CLIMBING_WORDS, GRAPPLE_TUNE, NO_RIG_WORDS, grappleStatBase, resetGrappleTune, tuneGrapple } from './player/grapple.ts';
 import { underWater } from './player/grappleMath.ts';
 import { HeldNotes } from './ui/heldNotes.ts';
-import { MENU_REACH_TOP, REACH_FLOOR, askReach, emptyHold, heldAxisNote, holding, reachInForce, reachWarnings, type ReachAsk } from './world/reachHold.ts';
+import { MENU_REACH_TOP, REACH_FLOOR, askReach, emptyHold, heldAxisNote, holding, horizonAsked, reachInForce, reachWarnings, type ReachAsk } from './world/reachHold.ts';
 import { findRackWeapon, forcedArmsRefusal } from './world/mobiles/arms.ts';
 import { Effects } from './combat/effects';
 import { JediKit } from './combat/jedi';
@@ -445,6 +445,9 @@ import { PEER_ROPE_DEFAULTS, PEER_ROPE_TUNE, tunePeerRope } from './net/peerRope
 import { danceOf, defaultEmotes, emoteChoices, FLOURISHES, isDanceClip, isFlourishClip, isMusicLoop, loadEmotes, loopsEmote, performOf, saveEmotes } from './core/emotes';
 import { DEFAULT_SETTINGS, HUD_BLOCK_ALIGNS, HUD_DPR_RANGE, HUD_FORCE_EDGES, HUD_FORCE_LOOKS, HUD_LINES_RANGE, HUD_MINIMAP_RANGE, HUD_SCALE_RANGE, HUD_SLOT_LINES, loadSettings, saveSettings, settingsSaved, type Settings } from './core/settings';
 import { TIER_KEYS, TIER_LABELS, TIER_NAMES, isNewPlayer, lowerTierInto, screenScale, startOnTier, tierNearest, tierValues, type TierName } from './ui/qualityTiers.ts';
+import { QUALITY_NOW, layStarts, standAtQuality } from './ui/qualityStarts.ts';
+import { CLOUD_ROWS } from './ui/ownRows.ts';
+import { displayFrame } from './core/displayRate.ts';
 import { LOST_LOWER } from './ui/deviceLost.ts';
 import { DYN_IN, dynWatchPage } from './sky/clouds/cloudDyn.ts';
 import { readSkyMode, skyRowState, SKY_AT_LOAD } from './sky/skyMode.ts';
@@ -480,7 +483,7 @@ import { PAIR_TUNE } from './sky/stars.ts';
 import { AIR } from './sky/air/airApi.ts';
 import { SEE_HULL } from './sky/air/airHazeMath.ts';
 // Pass 3, wave 1 (maker V): the clouds' switch, pure (SWG's sheets stand down on WebGPU while the march is on).
-import { CLOUD_READS, CLOUD_TIER, cloudsMarching, setCloudTier } from './sky/clouds/cloudTune.ts';
+import { CLOUD_READS, cloudsMarching } from './sky/clouds/cloudTune.ts';
 import { BAKE_QUICK } from './sky/clouds/cloudBake.ts';
 import type { GpuCloudPass } from './sky/clouds/cloudMarch.ts';
 import { cloudSunDown } from './sky/clouds/cloudSun.ts';
@@ -497,10 +500,10 @@ import { wireVehicleId } from './vehicles/podHybrid.ts';
 import { BIKE_SCALE, CEILING_MOST, RACE_BASE, RACE_TUNE, RACE_UPGRADES, readRaceHatch, tuneBase, tuneRace, tuneUpgrades, type RaceTune } from './vehicles/raceTune.ts';
 import { RACE_CLOCK, enginePartName, holdsLiving, raceFling, type RaceDrive, type RaceMode } from './vehicles/raceDrive.ts';
 import { vehicleDialsFor } from './vehicles/raceDials.ts';
-import { FAR_BASE, HORIZON_TUNE, HORIZON_VIEWS, type HorizonGround } from './world/horizon/horizonMath.ts';
+import { FAR_BASE, HORIZON_STARTS, HORIZON_TUNE, HORIZON_VIEWS, type HorizonGround } from './world/horizon/horizonMath.ts';
 import { SHAPE_CHOICE, heldShapeDetailKm, shapeSideOf } from './world/horizon/shapeWindow.ts';
-import { horizonDialsFor, shapeReachTop, tuneHorizon } from './world/horizon/horizonDials.ts';
-import { LANDMARK_TUNE, tuneLandmarks } from './world/landmarkMath.ts';
+import { ConsoleReach, horizonDialsFor, shapeReachTop, tuneHorizon } from './world/horizon/horizonDials.ts';
+import { LANDMARK_KEEP, LANDMARK_STARTS, LANDMARK_TUNE, landmarksKept, tuneLandmarks } from './world/landmarkMath.ts';
 import { LANDMARK_SWITCH, landmarkDialsFor } from './world/landmarkDials.ts';
 import { lodDialsFor } from './world/lodDials.ts';
 import { CARD_FIELD_TUNE, tuneCardField } from './world/horizon/cardField.ts';
@@ -702,12 +705,12 @@ import { censusOf, CNT, PASS, PERF, perf, PERF_SWITCHES, PERF_TUNE, PERF_WAIT_MS
 // The race drive's hatch, read before anything spawns or the garage sorts a vehicle: `localStorage['swg.race'] = '0'`
 // starts the session with the pass switched off, so nothing is built differently (src/vehicles/raceTune.ts).
 readRaceHatch(() => (typeof localStorage === 'undefined' ? null : localStorage.getItem('swg.race')));
-// The landmarks' size rule at load (the horizon pass's wave 5b): `localStorage['swg.landmarks'] = '1'` starts it on, read once,
-// before any world is collected; off is its start and the world of before.
+// The landmarks' size rule at load: what this browser remembers of its switch (`landmarksKept`: on or off, as it was last set by hand),
+// read once, before any world is collected; with nothing remembered it is the quality's.
 try {
-  if (typeof localStorage !== 'undefined' && localStorage.getItem('swg.landmarks') === '1') LANDMARK_TUNE.on = true;
+  if (typeof localStorage !== 'undefined') landmarksKept(localStorage.getItem(LANDMARK_KEEP));
 } catch {
-  // A page that refuses storage keeps the rule off.
+  // A page that refuses storage keeps the quality's.
 }
 
 /** A race-driven hull's engine part as the flight display's condition block reads one (`ShipPartState`), written in place. */
@@ -1770,7 +1773,7 @@ class App {
   /** What the blades' light ceiling reads, kept and refilled each frame; the world and the pool are set in the constructor. */
   private readonly litSources: LitSources = { world: null!, effects: null!, torch: null };
   /** What the effects are told about each frame, refilled in drawFrame rather than made again. */
-  private readonly fxInput: FxFrameInput = { camera: null as unknown as THREE.PerspectiveCamera, dt: 1 / 60, realDt: 1 / 60, sun: null, portalView: false, cameraInHull: false, insideReach: 0.5, inside: false, aboard: false, space: false, fog: null, daylight: 1, dayIndex: 0, lighting: null, planetId: '', groundSky: 0.5, aiming: false, aimAmount: 0, vignetteKick: 0, firstPerson: false, orbitDistance: 0, skyLights: createSkyLights(MAX_FLARE_SOURCES), skyLightCount: 0, clouds: createCloudLayers(MAX_CLOUD_LAYERS), cloudCount: 0, cameraUnderwater: false, cameraSubmerged: false, underwaterDepth: 0, underwaterColor: new THREE.Color(0x2e7fbb), underwaterOpacity: 0.75, underwaterReach: 0, exitWater: false, exitDepth: 0, exitColor: new THREE.Color(0x2e7fbb), exitOpacity: 0.75, waterInView: false, blades: this.fxBlades, lights: this.fxLights, room: null, followFar: 0, followView: 'other', weather: null };
+  private readonly fxInput: FxFrameInput = { camera: null as unknown as THREE.PerspectiveCamera, dt: 1 / 60, sun: null, portalView: false, cameraInHull: false, insideReach: 0.5, inside: false, aboard: false, space: false, fog: null, daylight: 1, dayIndex: 0, lighting: null, planetId: '', groundSky: 0.5, aiming: false, aimAmount: 0, vignetteKick: 0, firstPerson: false, orbitDistance: 0, skyLights: createSkyLights(MAX_FLARE_SOURCES), skyLightCount: 0, clouds: createCloudLayers(MAX_CLOUD_LAYERS), cloudCount: 0, cameraUnderwater: false, cameraSubmerged: false, underwaterDepth: 0, underwaterColor: new THREE.Color(0x2e7fbb), underwaterOpacity: 0.75, underwaterReach: 0, exitWater: false, exitDepth: 0, exitColor: new THREE.Color(0x2e7fbb), exitOpacity: 0.75, waterInView: false, blades: this.fxBlades, lights: this.fxLights, room: null, followFar: 0, followView: 'other', weather: null };
   private readonly fxSun: SunInfo = { dir: new THREE.Vector3(), color: new THREE.Color(), intensity: 0 };
   /**
    * The frame's word to the underwater pass's exits variant (`World.exitWaterOf`, Map-maker II's fifth wave), kept: `look`
@@ -2071,8 +2074,6 @@ class App {
   private dying = false;
   /** The last frame's length, for the effects that smear by how far the camera moved in it. */
   private lastDt = 1 / 60;
-  /** The frame's real interval, s, uncapped (the clouds' bake on the wall clock reads it through the effects' frame, C1.4). Begun as a fraction. */
-  private lastRawDt = 1 / 60;
   private spawn = new THREE.Vector3();
   /**
    * The world's own named places, read once when a world loads off the very list the map reads, so
@@ -2303,6 +2304,9 @@ class App {
     this.world.setShadows(S.shadowDistance, S.shadowCasterRadius);
     // The flora's settings into their tunes before any world or camera, so the first world is planted, cast and drawn by them.
     this.applyFlora();
+    // Every number that starts from the quality, at the one the settings stand nearest and with the player's own in their place, before
+    // any world: the clouds', the give-way's, the land's reach and the landmarks (`qualityStarts.ts`).
+    standAtQuality(tierNearest(S, screenScale()), S);
     // The far ground's switch from the Graphics page before any world, so the first arrival loads the bake when it is on.
     if (GPU.webgpu) HORIZON_TUNE.ground = S.farRings && GPU.rt!.look({}).rings === true ? 'rings' : 'tiles';
     else HORIZON_TUNE.ground = S.farRings ? 'rings' : 'tiles';
@@ -5816,18 +5820,18 @@ class App {
        * The landmarks (the horizon pass's wave 5b): every big placed thing kept at its lowest level of detail past its tier's
        * own range, out to `k` of its half-spans and never past the far ground's reach in force, hidden wherever the streamer
        * holds it finer. Reports what was collected and built and what the last sweep drew. `{ on }` is the size rule's switch
-       * (off by default; a row's own `landmark` or `drawDistance` works either way): on in a world, the index is built behind a
-       * short curtain; off, only the rows' own stay. `{ tune }` any `LANDMARK_TUNE` number (`k`, `minSize`, `hysteresis`,
+       * (the quality's until it is set here or by its slider; a row's own `landmark` or `drawDistance` works either way): on in a
+       * world, the index is built behind a short curtain; off, only the rows' own stay. `{ tune }` any `LANDMARK_TUNE` number (`k`, `minSize`, `hysteresis`,
        * `sweepMetres`, `drawn`...); a moved `minSize` (which brings in models no tier has drawn) is taken behind the same
-       * curtain in a world, and so is one the dial moved with `{ apply: true }`, never by a frame. `localStorage['swg.landmarks']
-       * = '1'` turns the size rule on at load. Await it when it changes `on` or `minSize`.
+       * curtain in a world, and so is one the dial moved with `{ apply: true }`, never by a frame. The switch is remembered in this
+       * browser either way it is set, until its ↺. Await it when it changes `on` or `minSize`.
        */
       landmarks: async (o?: { on?: boolean | 'on' | 'off'; apply?: boolean; tune?: Record<string, unknown> }) => {
         const said: string[] = [];
         if (o?.tune) said.push(...tuneLandmarks(o.tune));
         // The dial's own line writes 'on' or 'off' (`LANDMARK_DIALS`' key `on`); a boolean as ever.
         const on = o?.on === 'on' ? true : o?.on === 'off' ? false : o?.on;
-        if (typeof on === 'boolean' && on !== LANDMARK_TUNE.on) said.push(await this.setLandmarks(on));
+        if (typeof on === 'boolean' && (on !== LANDMARK_TUNE.on || !LANDMARK_STARTS.holds('on'))) said.push(await this.setLandmarks(on));
         else if ((o?.apply === true || (o?.tune !== undefined && 'minSize' in o.tune)) && this.world.landmarks?.pending) said.push(await this.applyLandmarks());
         this.world.landmarks?.refresh();
         return { ...(this.world.landmarks?.report() ?? { index: 'none here: a ground world builds one at its arrival (not space, the gallery or the copies)', on: LANDMARK_TUNE.on, k: LANDMARK_TUNE.k }), said: said.filter(Boolean) };
@@ -5902,7 +5906,7 @@ class App {
         const w = this.world;
         return {
           held: { ...this.reachHold },
-          settings: { objects: S.objectReach, terrain: S.terrainRadius, far: S.farRadius, horizon: S.terrainDistance * 1000 },
+          settings: { objects: S.objectReach, terrain: S.terrainRadius, far: S.farRadius, horizon: horizonAsked(S) },
           inForce: { objects: w.objectReach, terrain: w.viewRadius, far: w.farRadius, horizon: HORIZON_TUNE.reach },
           ...(w.sceneOnly ? { waiting: 'a captured place keeps the small reach it was built at; the hold takes over when it closes' } : {}),
           ...(refused.length ? { refused } : {}),
@@ -13105,6 +13109,7 @@ class App {
     });
     draggable(this.debugMenu.root, '.dbg-panel', '.dbg-head', 'debug');
     LANDMARK_SWITCH.set = (on) => void this.setLandmarks(on).then((said) => console.info(`landmarks: ${said}`));
+    LANDMARK_SWITCH.free = () => void this.freeLandmarks().then((said) => console.info(`landmarks: ${said}`));
     // The display's dials (`hud`): a size moved is taken up as `__debug.hud({ sizes })` takes it, by the settings applied again.
     HUD_DIALS_HOST.apply = () => this.applyHudSettings();
     if (debugRoot) {
@@ -13550,8 +13555,6 @@ class App {
     this.menu.onSetting = (key) => this.applySetting(key);
     // The quality slider's tier, written and applied behind the Effects switch's notice (pass 1, wave 6): WebGPU's, whose row it is.
     if (GPU.webgpu) this.menu.onTier = (tier) => this.applyQualityTier(tier);
-    // Pass 3, wave 2 (maker T): the clouds' steps start at the tier the settings stand nearest (2.6: Ultra's, else High's).
-    if (GPU.webgpu) setCloudTier(tierNearest(this.settings, screenScale()));
     // Step 6b: a lost device's way back at the tier under this one, worked out again at the loss itself (`LOST_LOWER.refresh`).
     if (GPU.webgpu) {
       LOST_LOWER.refresh = () => this.keepLostLower();
@@ -14302,6 +14305,14 @@ class App {
         // Pass 3's clouds, the menu's row (under our sky on WebGPU alone): in play the map and the march build off the frame and
         // draw once ready, as `__debug.clouds({ on: true })` always did; out of a world the next arrival warms them.
         if (GPU.webgpu) GPU.rt!.clouds.run.setOn(S.skyClouds && SKY_AT_LOAD.ours, this.inWorld);
+        break;
+      case 'cloudFps':
+      case 'cloudGiveWay':
+      case 'cloudSharpness':
+      case 'cloudReach':
+        // The player's own number in the quality's place, or the quality's again; one the debug menu holds stays where it is (the
+        // page says so beside the row). The clouds read it at their next frame, as they do a slider's.
+        layStarts();
         break;
       case 'waterRibbons':
         // The terrain's ribbons (the volumetrics' fifth wave's survey: Mustafar's lava falls), drawn or let go.
@@ -15547,7 +15558,7 @@ class App {
     // detail, WebGPU's and our sky's alone.
     if (key === 'skyAir') return skyRowState(GPU.webgpu, this.settings.skyAir);
     // Pass 3's clouds (the owner's ask, 30 November: on from the start): WebGPU's and our sky's alone.
-    if (key === 'skyClouds') return !GPU.webgpu ? { hide: true } : SKY_AT_LOAD.ours ? null : { off: "SWG's sky keeps its own cloud pictures: these clouds are our sky's" };
+    if (CLOUD_ROWS.has(key)) return !GPU.webgpu ? { hide: true } : SKY_AT_LOAD.ours ? null : { off: "SWG's sky keeps its own cloud pictures: these clouds are our sky's" };
     // Pass 2, wave 2: the eye's two rows are WebGPU's (the Exposure in stops, the Eye adaptation), the old Exposure WebGL's.
     if (key === 'exposure' && GPU.webgpu) return { hide: true };
     if ((key === 'exposureStops' || key === 'eyeAdapt') && !GPU.webgpu) return { hide: true };
@@ -15887,14 +15898,12 @@ class App {
     if (this.world.sceneOnly) return;
     const r = reachInForce(this.reachHold, this.settings);
     this.world.setReach(r.objects, r.terrain, r.far);
-    // The rings' reach (the Terrain distance, or the console's hold: the horizon pass's second wave), written only when it
-    // moved, so a reach `horizon({ reach })` set stands until the setting or the hold moves again.
-    if (r.horizon !== this.horizonReachApplied) {
-      this.horizonReachApplied = r.horizon;
-      tuneHorizon({ reach: r.horizon });
-    }
+    // The rings' reach: the console's hold over a pin's or the slider's, which stands again as the console lets go; with neither, the
+    // Terrain distance's or the quality's (`HORIZON_STARTS`).
+    this.consoleReach.follow(this.reachHold.horizon);
+    HORIZON_STARTS.lay();
   }
-  private horizonReachApplied = Number.NaN;
+  private readonly consoleReach = new ConsoleReach();
 
   /**
    * The old corner's quiet line, the weather's and the day's notes with god mode's and a held reach's, joined only when
@@ -25679,7 +25688,6 @@ class App {
       perf.begin(SEC.prepare);
       f.camera = cam;
       f.dt = this.lastDt;
-      f.realDt = this.lastRawDt;
       f.sun = this.world.sunInfo(this.fxSun);
       f.portalView = view !== null;
       f.inside = this.world.inside;
@@ -25994,11 +26002,11 @@ class App {
    */
   private applyQualityTier(tier: TierName): void {
     if (!GPU.webgpu) return;
-    // Pass 3, wave 2 (maker T): the clouds' march takes the tier's steps (the design's 2.6). Step 6's fixes: only when the clouds'
-    // tier is another, so march dials moved by hand outlive a slider move that leaves the clouds where they stand (Custom to the
-    // tier the clouds already took), and a move of the clouds alone still goes behind the curtain, which lands their light reads.
-    const clouds = CLOUD_TIER.name !== tier;
-    if (clouds) setCloudTier(tier);
+    // Every number that starts from the quality (the clouds', the land's reach, the landmarks), but those set by hand; a move of these
+    // alone still goes behind the curtain, which lands the clouds' light reads and stands or lets go of the landmarks.
+    const other = QUALITY_NOW.name !== tier;
+    const landmarks = LANDMARK_TUNE.on;
+    if (other) standAtQuality(tier);
     const values = tierValues(tier, screenScale()) as Record<string, unknown>;
     const moved: (keyof Settings)[] = [];
     for (const k of TIER_KEYS) {
@@ -26006,9 +26014,10 @@ class App {
       (this.settings as unknown as Record<string, unknown>)[k] = values[k];
       moved.push(k);
     }
-    if (!moved.length && !clouds) return;
+    if (!moved.length && !other) return;
     if (moved.length) saveSettings(this.settings);
-    this.tierQueue = this.tierQueue.then(() => this.tierCurtain(TIER_LABELS[tier], moved)).catch((err) => console.warn('quality tier', err));
+    const stand = LANDMARK_TUNE.on !== landmarks;
+    this.tierQueue = this.tierQueue.then(() => this.tierCurtain(TIER_LABELS[tier], moved, stand)).catch((err) => console.warn('quality tier', err));
   }
 
   /**
@@ -26037,7 +26046,7 @@ class App {
    * (the trees further, more people, the occlusion, another size) has its programs before the notice goes; on WebGPU what is out of
    * sight is given its own buffers after it (`World.sweepBehind`).
    */
-  private async tierCurtain(label: string, moved: readonly (keyof Settings)[]): Promise<void> {
+  private async tierCurtain(label: string, moved: readonly (keyof Settings)[], landmarks: boolean): Promise<void> {
     const words = `Quality: ${label}`;
     this.notice.set(`${words}: preparing shaders`);
     // The notice on the screen before anything starts, as the Effects switch waits (two frames, or a timer in a hidden tab).
@@ -26052,6 +26061,8 @@ class App {
     // The effects chain's reconcile runs on the next microtask; whatever it does (a resize, a switch under way) is waited for.
     await Promise.resolve();
     while (this.fxQueued || this.fxBusy) await new Promise<void>((done) => setTimeout(done, 50));
+    // The landmarks turned on or off with the quality: their models loaded behind the far ground's own short screen, or let go.
+    if (landmarks) await this.standLandmarks();
     if (this.inWorld && !this.traveling) {
       this.notice.set(`${words}: preparing shaders`);
       await this.world.compileAllAsync((done, total) => this.notice.set(`${words}: shaders for ${done} of ${total} objects${machineAside(compilerVerdict())}`), { target: this.postfx ? this.postfx.compileTarget : null, keepQueue: true });
@@ -33251,14 +33262,31 @@ class App {
    */
   private async setLandmarks(on: boolean): Promise<string> {
     LANDMARK_TUNE.on = on;
-    // Remembered in this browser (the owner: once, then travel round): read back at load as `swg.landmarks`.
+    LANDMARK_STARTS.hold('on');
+    // Remembered in this browser, off as well as on: read back at load (`landmarksKept`), so neither is undone by the quality.
     try {
-      if (on) localStorage.setItem('swg.landmarks', '1');
-      else localStorage.removeItem('swg.landmarks');
+      localStorage.setItem(LANDMARK_KEEP, on ? '1' : '0');
     } catch {
       /* a page that refuses storage keeps the rule for this session alone */
     }
-    if (!on) {
+    return this.standLandmarks();
+  }
+
+  /** The size rule's switch let go: the quality's own word again, and nothing remembered. */
+  private async freeLandmarks(): Promise<string> {
+    const was = LANDMARK_TUNE.on;
+    LANDMARK_STARTS.free('on');
+    try {
+      localStorage.removeItem(LANDMARK_KEEP);
+    } catch {
+      /* nothing was kept */
+    }
+    return LANDMARK_TUNE.on === was ? `landmarks by size: the quality's again (${was ? 'on' : 'off'})` : this.standLandmarks();
+  }
+
+  /** The size rule as it now stands, taken up in the world: collected behind the short curtain, or what went taken down. */
+  private async standLandmarks(): Promise<string> {
+    if (!LANDMARK_TUNE.on) {
       await this.world.standLandmarks();
       return 'landmarks by size off: only the rows carrying landmark or drawDistance are kept far';
     }
@@ -37420,8 +37448,10 @@ class App {
     // The clouds' consolidation, C1.2: the page's visibility watched once, so the first frame back from a hidden tab (its interval the
     // whole hidden span) is read by neither the clouds' bands nor their give-way (`cloudDyn.ts`); every other reader keeps `rawDt`.
     dynWatchPage(typeof document === 'undefined' ? null : document);
-    const frame = () => {
+    const frame = (stamp = 0) => {
       requestAnimationFrame(frame);
+      // The display's own rate, read off the stamps: the top of the player's "Frame rate to aim for", taken up where it is first known.
+      if (displayFrame(stamp)) layStarts();
       // The backdrop shoot drives its own frames and must be the only thing doing so. It yields to
       // the browser between them on purpose -- several effects answer only after control has gone
       // back, the water's occlusion query among them -- and the game's own step ran in those gaps:
@@ -37455,7 +37485,6 @@ class App {
       const rawDt = this.timer.getDelta();
       const dt = Math.min(0.05, rawDt);
       this.lastDt = dt;
-      this.lastRawDt = rawDt;
       // Step 6b: the frame's interval and the main thread's last frame, for the clouds giving way under load (`cloudDyn.ts`).
       DYN_IN.interval = rawDt * 1000;
       DYN_IN.main = stats.frameMs;

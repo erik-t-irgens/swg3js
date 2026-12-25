@@ -10,7 +10,7 @@
 // `cloudSunAlloc.test.ts` runs it in twelve processes (`node --expose-gc --allow-natives-syntax`).
 import { GPU_LIMITS } from '../../../src/core/gpu/gpuLimits.ts';
 import { BAKE_STATS } from '../../../src/sky/clouds/cloudBakeGpu.ts';
-import { tuneSheets } from '../../../src/sky/clouds/cloudSheets.ts';
+import { SHEETS, SHEET_KEY_COUNT, SHEET_TYPES, SK, tuneSheets } from '../../../src/sky/clouds/cloudSheets.ts';
 import v8 from 'node:v8';
 import { PerformanceObserver, constants as perfConstants } from 'node:perf_hooks';
 import * as THREE from 'three';
@@ -71,7 +71,9 @@ CLOUD_SCALE[0] = 0.73;
 // the air's), so the frame's blend, the slow strengths and the rain's per-place Carving run their moved branches with the strengths
 // live (its fix: the stretch a base's alone, a windy size and lean through the slow strengths).
 // Step 3's part 4: and cumulonimbus's Growing and Dying (the storm block's two life vectors written with their moved branches).
-tuneSheets({ cumulus: { base: { erodeLow: 0.33, stretch: 0.4 }, evening: { erodeLow: 0.2, erodeHigh: 0.15, shapeTile: -2000 }, afternoon: { to: -0.1 }, windy: { lean: 0.3, shapeTile: -1500 }, raining: { density: 0.3 } }, stratocumulus: { humid: { density: 0.2, detailTile: 300 }, afterRain: { erodeHigh: -0.1 }, morning: { curlReach: 20 } }, cumulonimbus: { growing: { erodeLow: 0.1 }, dying: { erodeLow: 0.05, erodeHigh: 0.3, density: -0.3 } } });
+/** Cumulus's curve on its own page (its place in the pages' numbers), moved with the cut's dials below. */
+const CUMULUS_FROM = SHEET_TYPES.indexOf('cumulus') * SHEET_KEY_COUNT + SK.from;
+tuneSheets({ cumulus: { base: { erodeLow: 0.33, stretch: 0.4, from: 0.35 }, evening: { erodeLow: 0.2, erodeHigh: 0.15, shapeTile: -2000 }, afternoon: { to: -0.1 }, windy: { lean: 0.3, shapeTile: -1500 }, raining: { density: 0.3 } }, stratocumulus: { humid: { density: 0.2, detailTile: 300 }, afterRain: { erodeHigh: -0.1 }, morning: { curlReach: 20 } }, cumulonimbus: { growing: { erodeLow: 0.1 }, dying: { erodeLow: 0.05, erodeHigh: 0.3, density: -0.3 } } });
 CLOUD_SCALE[1] = 12.5;
 const layers = [newCloudLayer('cumulus'), newCloudLayer('cirrus'), newCloudLayer('stratocumulus')];
 layers[2].types = ['stratocumulus', 'cumulus'];
@@ -120,15 +122,16 @@ function frame(): void {
       RECIPE_TUNE.towersRaise = 0.5;
       RECIPE_TUNE.baseFromMap = 0.25;
       RECIPE_TUNE.wetThickens = 1.25;
-      RECIPE_TUNE.cumulusFrom = 0.35;
+      SHEETS.own[CUMULUS_FROM] = 0.35;
     } else {
       RECIPE_TUNE.heapsDraw = 0;
       RECIPE_TUNE.groupsGather = 0;
       RECIPE_TUNE.towersRaise = 1;
       RECIPE_TUNE.baseFromMap = 1;
       RECIPE_TUNE.wetThickens = 0.5;
-      RECIPE_TUNE.cumulusFrom = 0.2;
+      SHEETS.own[CUMULUS_FROM] = 0.2;
     }
+    SHEETS.version[0]++;
   }
   // (Behind a loading screen the first ten thousand of every fifty thousand: each cut's grids baked whole at once.)
   BAKE_QUICK.screen = st[0] % 50_000 < 10_000 ? 1 : 0;

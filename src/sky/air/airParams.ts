@@ -549,15 +549,26 @@ export function ozoneOf(planetId: string, out: [number, number]): [number, numbe
 /** The dials as they stand, by world id; a world never moved reads the start. */
 export const AIR_DIALS: Record<string, AirDialRow> = {};
 
+/** A world's dials as they start with no saved air: every world's, its own haze's glow and its own smoke and ash over them. */
+function rowStartOf(planetId: string): AirDialRow {
+  return { ...AIR_DIAL_START, glow: glowStartOf(planetId), ...smokeStartOf(planetId) };
+}
+
 /** A world's dials (made at the start on first ask, so the menu's rows always have something to read). */
 export function airDialsOf(planetId: string): AirDialRow {
-  let d = AIR_DIALS[planetId];
-  if (!d) {
-    const s = AIR_DIAL_START;
-    d = { visibilityKm: s.visibilityKm, steer: s.steer, blue: s.blue, ozoneMin: s.ozoneMin, ozoneMax: s.ozoneMax, rayleighFloor: s.rayleighFloor, hazeR: s.hazeR, hazeG: s.hazeG, hazeB: s.hazeB, glow: glowStartOf(planetId), ...smokeStartOf(planetId) };
-    AIR_DIALS[planetId] = d;
-  }
-  return d;
+  return (AIR_DIALS[planetId] ??= rowStartOf(planetId));
+}
+
+/** What each world's saved air last put its dials at (`bodiesFile.ts`'s `applyFileAir`, behind a loading screen), the dials it names alone. */
+export const AIR_SAVED: Record<string, Readonly<Partial<AirDialRow>>> = {};
+
+/**
+ * Where a world's dial starts: where its saved air puts it, else the world's own start. Asked each time and never kept, since the saved
+ * air is laid at a loading screen, after whatever asked first: a start kept from before it would call every saved number moved, and its
+ * reset would take the saved air off.
+ */
+export function airStartOf(planetId: string, key: keyof AirDialRow): number {
+  return AIR_SAVED[planetId]?.[key] ?? rowStartOf(planetId)[key];
 }
 
 /** The dials' ranges (the sliders'), and what a value outside is held to. */
