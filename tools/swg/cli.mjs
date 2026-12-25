@@ -110,9 +110,10 @@
 //   node tools/swg/cli.mjs shapes <out-dir> [--only=<text>]
 //                                                                  the simple outlines ships, speeders and pods meet walls and one another with:
 //                                                                  a few convex parts for each of their models, and a shell for a hull so big that
-//                                                                  others fly in its hollows, into hull-shapes.json at the top of the folder
-//                                                                  (hullshapes.mjs). It reads no archive and converts no model; a second run
-//                                                                  works out only the models that have changed
+//                                                                  others fly in its hollows, a space zone's own Star Destroyer with them,
+//                                                                  into hull-shapes.json at the top of the folder (hullshapes.mjs). It reads
+//                                                                  no archive and converts no model; a second run works out only the models
+//                                                                  that have changed
 //   node tools/swg/cli.mjs navgrid <planet>|all <out-dir> [--cell=2] [--slope=47] [--skip-existing]
 //                                                                  bake a world's outdoor walkability grid (nav.json, nav.bin) from the pack
 //                                                                  it already has: the terrain, the placements and the models' own triangles.
@@ -3824,7 +3825,8 @@ function packStatus(dir) {
     if (doorModels && (doorModels.materialFormat ?? 1) < MATERIAL_FORMAT) need(`doors <swg-dir> ${dir} --retail-only`, `the door models were ${MATERIAL_WHY}`);
     else if (stale.length) need(`doors <swg-dir> ${dir} --retail-only`, `the buildings on ${stale.length} pack${stale.length === 1 ? '' : 's'} have no doors in their doorways, or were converted again after their doors were written (${stale.slice(0, 3).join(', ')}${stale.length > 3 ? ', ...' : ''})`);
   }
-  // The simple outlines ships and speeders meet walls with (`shapes`), over the ships and the gallery's own vehicles.
+  // The simple outlines ships and speeders meet walls with (`shapes`), over the ships, the gallery's own vehicles and what is as
+  // big in a space zone.
   {
     const why = hullShapesWant(dir);
     if (why) need(`shapes ${dir}`, why);
@@ -9839,8 +9841,9 @@ switch (cmd) {
   }
   case 'shapes': {
     // <out-dir> [--only=<text>]: the simple outline of every ship, speeder and pod model the packs hold (`tools/swg/hullshapes.mjs`),
-    // in one file at the top of the folder. It opens no archive, so it takes no <swg-dir> and `--retail-only` changes nothing. A
-    // model that has not changed keeps the outline it has; `--only` makes those whose file's name holds the text and keeps the rest.
+    // and the shell of what a space zone stands that is bigger than any of them, in one file at the top of the folder. It opens
+    // no archive, so it takes no <swg-dir> and `--retail-only` changes nothing. A model that has not changed keeps the outline it
+    // has; `--only` makes those whose file's name holds the text and keeps the rest.
     if (!pos[1]) usage();
     if (flags.has('--retail-only')) console.log('shapes: reads no archive, so --retail-only changes nothing');
     const t0 = performance.now();

@@ -212,8 +212,8 @@ function ropeDepth(b: TestBody, v: Vehicle, s: Size): number {
 // beside it, and holds both to a hash of that class's own trace written out here, so a later change anywhere in the
 // stepping fails it even where git cannot hand the old file over. Test 4's control is another thing: the class with
 // only the hard floor's telling taken back out (`untoldFloorVehicle`), since the class at the wave's start has no pull
-// to tell at all. The wave's two changes to the stepping, as they stand in the class, and the hard floor as it stood
-// before them (copied from the class at 6518480):
+// to tell at all. The wave's two changes to the stepping, as they stand in the class, and the hard floor as the class at
+// 6518480 has it, but for what a hit costs and what kind it was, which are the class's own of today:
 const PRE_WAVE = '651848074c2ea06b4ac6220089a3eb30080bcada';
 const REPO = resolve(HERE, '../../..');
 const WAVE_TOLD = `    // What a grappling rope's pull put downward on the hull and the hull still falls with, for the hard floor below:
@@ -230,12 +230,14 @@ const WAVE_FLOOR = `          // A fall onto the ground, less what a grappling r
           const fall = told !== 0 ? lv.y + told : lv.y;
           if (fall < -HIT_THRESHOLD) {
             this.justHit = Math.max(this.justHit, -fall);
-            this.hurtHull((-fall - HIT_THRESHOLD) * HIT_DAMAGE);
+            this.scraped = false;
+            this.hurtHull((-fall - HIT_THRESHOLD) * HULL_RULE.crashHull);
           }
 `;
 const PRE_WAVE_FLOOR = `          if (lv.y < -HIT_THRESHOLD) {
             this.justHit = Math.max(this.justHit, -lv.y);
-            this.hurtHull((-lv.y - HIT_THRESHOLD) * HIT_DAMAGE);
+            this.scraped = false;
+            this.hurtHull((-lv.y - HIT_THRESHOLD) * HULL_RULE.crashHull);
           }
 `;
 /** A text of `vehicle.ts` loaded as a module from a scratch folder, its own imports pointed at the tree's (the physics, three), so it shares every module with the test. */

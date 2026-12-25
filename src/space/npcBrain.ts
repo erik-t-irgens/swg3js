@@ -523,7 +523,8 @@ export class NpcBrain {
   /** Within range and inside the gun cone of the aim: the next gun fires, scattered by the skill. */
   private fire(target: Living, dist: number, v: NpcShip['vehicle'], ctx: BrainContext): void {
     const combat = this.ship.contact.combat;
-    if (!combat || !v.guns.length) return;
+    // (A ghost is out of the fight both ways: nobody can hit it.)
+    if (!combat || !v.guns.length || v.ghosted) return;
     const w = combat.weaponOfGun(combat.nextGun % v.guns.length);
     // In reach from the part of each hull standing out past a fitted hull's sphere toward the other (nought for every
     // typed hull, so the gun's own range from the middles): a hull longer than its guns reach otherwise never fired, nor

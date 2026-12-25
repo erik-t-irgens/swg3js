@@ -1047,7 +1047,7 @@ export class Physics {
     p.z = z;
     let hit = false;
     this.world.intersectionsWithPoint(p, (c) => {
-      if (this.peers.has(c.handle) || this.ragdolls.has(c.handle)) return true;
+      if (!this.notPeerOrCorpse(c)) return true;
       const body = c.parent();
       if (body && !body.isFixed()) return true;
       hit = true;

@@ -5,14 +5,14 @@
 /** The converter's file, at the root of the converted content (it spans the ships', the gallery's and the travel packs). */
 export const HULL_SHAPES_FILE = 'hull-shapes.json';
 /** Bumped when the parts are made another way, so `status` asks for the file again. */
-export const HULL_SHAPES_FORMAT = 3;
+export const HULL_SHAPES_FORMAT = 4;
+/**
+ * A thing a space zone stands that reaches further than this from its own middle point (m) is solid as a whole for as long as
+ * its place is loaded, wherever the player is (`LayoutStreamer`), and the converter makes a shell for it.
+ */
+export const HUGE_RADIUS = 600;
 /** The most corners one part has: what a contact costs grows with them. */
 export const PART_CORNERS = 40;
-/**
- * A piece of a gun, or of what hangs on one, thinner than this share of the whole vehicle's longest side gets no part: a barrel
- * with its mount is under a fifteenth, and the one turret that stands for its vehicle a quarter.
- */
-export const GUN_THIN = 0.1;
 
 /** A convex wrap: its corners, its triangles (corner numbers, three each) and each triangle's plane (its way out, and how far along it). */
 export interface Wrap {

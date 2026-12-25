@@ -9333,9 +9333,10 @@ class App {
       /**
        * What a ship or a speeder bumps into walls with (HULL_RULE in vehicles/hullRule.ts): `hullParts()` reports the rule and,
        * for the nearest vehicle, whether it has let go of the walls and whether it has a shell (what smaller ships meet on a very
-       * big one); `hullParts({ parts: false })` puts the old way back for the next one stood; `stillAfter` (s), `stillRoom` (m),
-       * `wedgedAfter` (s), `wakeAhead` (s), `skidDrag` (m/s a second) and `skidEnd` (m/s) move on their own, at once. `shapes`
-       * says whether the converter's shapes file was found.
+       * big one); `hullParts({ parts: false })` puts the old way back for the next one stood; `wallHold` (0 to 1), `crashAngle`
+       * (degrees), `scrapeHull` and `crashHull` (hull for each m/s), `outSpeed` (m/s), `outAfter` (s), `stillAfter` (s),
+       * `stillRoom` (m), `wedgedAfter` (s), `wakeAhead` (s), `skidDrag` (m/s a second) and `skidEnd` (m/s) move on their own,
+       * at once. `shapes` says whether the converter's shapes file was found.
        */
       hullParts: (patch: Partial<typeof HULL_RULE> = {}) => {
         const words = tuneHull(patch);
@@ -19550,10 +19551,11 @@ class App {
       this.cam.yaw = c.heading + Math.PI;
     }
     // Space is never stood in: a character who was last there comes back flying a ship, where it was.
-    if (planet.space) await this.arriveInSpace(c.pos ? new THREE.Vector3(c.pos[0], c.pos[1], c.pos[2]) : undefined);
+    const ship = planet.space ? await this.arriveInSpace(c.pos ? new THREE.Vector3(c.pos[0], c.pos[1], c.pos[2]) : undefined) : null;
     this.inWorld = true;
     this.started = true;
     await this.settle();
+    if (ship) this.shipIn(ship);
     // A character saved in the air on a shuttle trip to a port with no pad was kept at that port's place
     // with the ground's height (`ShuttleRide.keepPlace`), and at Theed Starport that ground is under the
     // royal hangar's deck: back at a port's own place, it is stood in as an arrival there is.
@@ -21048,6 +21050,7 @@ class App {
       }
     }
     await this.settle();
+    if (arrived && !passenger) this.shipIn(arrived);
     // Into a dungeon copy, stood in its arrival room now that its building is in, with its crew stood
     // and compiled behind this same screen; following the group into one, or come back to a copy some
     // other way, only the room is found. A spot of the caller's on foot (a way back out of a copy) is
@@ -21176,8 +21179,16 @@ class App {
     // A shuttle carried across is nobody's ship to be put at the controls of on the next trip.
     if (def.source !== 'rig') this.lastShipDef = def;
     v.launch(speed);
+    // A ghost until the world round it is in (`shipIn`): what stands here comes in behind the screen, and may come in round it.
+    v.setGhost(true);
     this.physics.stepOnce();
     return v;
+  }
+
+  /** The world round a ship just arrived in is in: solid now, or once it has flown out of whatever it came out in (`Vehicle.setGhost`). */
+  private shipIn(ship: Vehicle): void {
+    this.physics.stepOnce();
+    ship.setGhost(false);
   }
 
   /**
@@ -22547,9 +22558,9 @@ class App {
       if (v.justHit > 0) {
         this.effects.burst(v.pos, 0xffc070, 0.4 + Math.min(2, v.justHit * 0.08), 0.2);
         this.effects.flash(v.pos, 0xffa050, 6 + v.justHit, 5, 0.12);
-        // A race-driven hull's scrape never jolts its rider (its hull takes it, down to its floor), and its crash is the
-        // destroyed path below and nothing else.
-        if (v === rider && !v.invulnerable && !v.raceDriven) {
+        // A scrape never jolts whoever rides the hull (the hull takes it), in a race or out of one, and a race's crash is
+        // the destroyed path below and nothing else.
+        if (v === rider && !v.invulnerable && !v.raceDriven && !v.scraped) {
           // A jolt through the hull under you: the hull keeps no record of what it ran into, so
           // there is no direction to point at and the flash is the whole of it. A crash is the
           // surroundings' harm, as a fall is.
@@ -22731,7 +22742,8 @@ class App {
     if (!pilot.guns.length) return;
     pilot.gunCooldown = Math.max(0, pilot.gunCooldown - dt);
     const combat = pilot.combat;
-    if (!(input.held('attack') && input.locked && (combat || pilot.gunCooldown <= 0))) return;
+    // A ghost is out of the fight both ways: nobody can hit it, in a jump or while it flies out of what it was let go in.
+    if (pilot.ghosted || !(input.held('attack') && input.locked && (combat || pilot.gunCooldown <= 0))) return;
     // A ship with a fight fires on its combat's turn and refire (its capacitor's, its live guns'); else the old interval.
     let gi: number;
     if (combat) {
@@ -34469,7 +34481,7 @@ class App {
     // The fit the edit page kept in the last few hundred milliseconds is written before it is read.
     this.flushFits();
     try {
-      const v = await this.world.spawnVehicle(def, this.player.pos, this.player.heading, kind, false, this.fitFor(def));
+      const v = await this.world.spawnVehicle(def, this.player.worldPos, this.player.heading, kind, false, this.fitFor(def));
       // The upgrade levels kept with the character for this garage id (`race_*` in its fit), resolved against the base of
       // the kind it was spawned as: a pod's levels raced as a bike are a bike's upgrades at the same levels.
       if (v.race) {

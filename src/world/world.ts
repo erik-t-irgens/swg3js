@@ -104,7 +104,7 @@ import { GROUND_DRAW_TUNE, NO_SHIFT, groundChunkAt, groundChunkOrigin, groundShi
 import { PICTURES_NOT_LOADED, appendLending, arrivalAsks, baseFamilyId, familyOfKey, groundPacksOf, lendInto, lentAnswer, lentPackDir, lentPacksOf, lentPicturesOf, loadLentTable, notGroundPack, planLending, shadersTiled, undrawnLent, type LendPlan, type LentFetch, type LentTable } from './lentGround.ts';
 import { AssetPack, lowerLevels, normalYOf, type Layout, type LoadedModel, type PackModelDef } from './assetPack';
 import { OUTPOSTS } from '../data/outposts';
-import { Group, groups, RAPIER as R, STILL } from '../core/physics';
+import { LOOK_INSIDE, LOOK_OUTSIDE, RAPIER as R, STILL } from '../core/physics';
 import { CHUNK_SIZE, chunkHeightfield, familyKeepFor, FAR_TILE_DROP, Terrain } from './terrain';
 import { HORIZON_TUNE, HoleGrid, RingHole, SKY_BASE, ringCardSurface, ringHoleMoved } from './horizon/horizonMath.ts';
 import { FarSea, HorizonFollow, applyFollow } from './horizon/horizonSea.ts';
@@ -123,7 +123,7 @@ import { PaintFloraSource, appearancesNamed, recipeClassesMoved, recipesLead } f
 import { Wash } from './demWash.ts';
 import type { GroundRules } from './demShader';
 import { COLLIDER_RANGE, LayoutStreamer, arrivalSlope, nearTierRange, openGroundAt, type Building, type CellState, type FloorUnder, type PlacedObject, type RoomAnswer, type WaterSurfaceHandle } from './layoutStream';
-import { clearSpot, noClearGround } from './clearGround.ts';
+import { clearAir, clearInRoom, clearSpot, noClearAir, noClearGround } from './clearGround.ts';
 import { LandmarkIndex } from './landmarks.ts';
 import { blockedBy, blockerName, clearRadius, groundVerdict, patchMiddle, patchOfBounds, patchProbes, spotAhead } from './housePlace.ts';
 import { DRESSING_TUNE, type DressingKeep, type DressingStand, type StandAnswer } from './permanent.ts';
@@ -246,6 +246,7 @@ import { cloudsFeed, cloudsFeedMade } from './volumetrics/airCloudsFeed.ts';
 import { newNearRides, type NearRides } from '../net/nearRides.ts';
 import { ribbonAt, ribbonTriangles, soeRiverRows, type GameRibbon, type RibbonPoint } from '../swg/terrain/ribbons.ts';
 import { Garage, SpawnCancelled, type RefitReport, type VehicleDef } from '../vehicles/garage';
+import { loadHullShapes } from '../vehicles/hullShapes';
 import { fitKey, type ResolvedFit } from '../vehicles/shipFit';
 import { inTurn } from '../vehicles/shipMounts';
 import { Vehicle, type VehicleKind, type VehicleSpec } from '../vehicles/vehicle';
@@ -1980,8 +1981,7 @@ export class World {
     objectTemplate: (x: number, y: number, z: number, inside: boolean): string | null => {
       const stream = this.layoutStream;
       if (!stream) return null;
-      const filter = inside ? groups(Group.all, Group.all & ~(Group.terrain | Group.exterior)) : undefined;
-      const hit = this.physics.topHit(x, z, y + FOOT_TUNE.probe, FOOT_TUNE.reach, filter, World.staticOnly);
+      const hit = this.physics.topHit(x, z, y + FOOT_TUNE.probe, FOOT_TUNE.reach, inside ? LOOK_INSIDE : LOOK_OUTSIDE, World.staticOnly);
       return hit ? stream.templateOfCollider(hit.handle) : null;
     },
     /**
@@ -2018,8 +2018,7 @@ export class World {
       if (stream) {
         // The same ray, filter and predicate `objectTemplate` above casts, so what a print is laid
         // on and what it sounds like can never name two different things.
-        const filter = inside ? groups(Group.all, Group.all & ~(Group.terrain | Group.exterior)) : undefined;
-        const hit = this.physics.topHit(x, z, y + FOOT_TUNE.probe, FOOT_TUNE.reach, filter, World.staticOnly);
+        const hit = this.physics.topHit(x, z, y + FOOT_TUNE.probe, FOOT_TUNE.reach, inside ? LOOK_INSIDE : LOOK_OUTSIDE, World.staticOnly);
         if (hit) out.owner = hit.handle;
       }
       return true;
@@ -2699,6 +2698,11 @@ export class World {
     // moment at most (four seconds, ours, as the heralds' file is), since a world with no file is the world as it was.
     if (layout && this.solidFileReady) {
       await Promise.race([this.solidFileReady, new Promise<void>((r) => setTimeout(r, 4000))]);
+      if (token !== this.loadToken) return null;
+    }
+    // Nor does a space zone make its giants solid before it knows which have a shell (the file the garage reads, read once).
+    if (planet.space) {
+      await loadHullShapes(import.meta.env.BASE_URL);
       if (token !== this.loadToken) return null;
     }
 
@@ -10677,7 +10681,8 @@ export class World {
     const gen = this.loadGeneration;
     const terrain = this.terrain;
     this.garage ??= await Garage.load(import.meta.env.BASE_URL);
-    // In space, or arriving in the air, the vehicle stands exactly where it is asked to.
+    // Arriving in the air, or put back on a course, the vehicle stands exactly where it is asked to: an arrival has the room it
+    // needs or waits for it (`Vehicle.setGhost`). Called up in space, it is stood clear of the ship it was called from.
     const space = !!this.planet.space;
     // Standing in a building's room: a ship flown from a cockpit is stood on that room's floor, turned
     // along it. A ship with rooms of its own is stood outside for now, since boarding one inside a
@@ -10693,7 +10698,11 @@ export class World {
     let placedInRoom = false;
     let roomTurn: number | null = null;
     const place = airborne || space
-      ? (b: VehicleSpec['bounds']) => [at.x, at.y + b.min[1], at.z] as [number, number, number]
+      ? (b: VehicleSpec['bounds']) => {
+        const spot = airborne ? at : clearAir({ world: this.physics.world, vehicles: this.vehicles }, b, at, heading);
+        if ('clear' in spot && !spot.clear) this.onNote?.(noClearAir(def.label));
+        return [spot.x, spot.y + b.min[1], spot.z] as [number, number, number];
+      }
       : (b: VehicleSpec['bounds']) => {
         const turn = inRoom ? this.roomHeading(inRoom, heading) : heading;
         const spot = inRoom ? this.roomSpot(inRoom, b, at, turn) : null;
@@ -10702,7 +10711,7 @@ export class World {
           roomTurn = turn;
           return spot;
         }
-        if (inRoom) console.info(`garage: ${def.id} does not fit in this room with room to spare: it is stood on the ground instead`);
+        if (inRoom) console.info(`garage: this room has no clear floor with room to spare for ${def.id}: it is stood on the ground instead`);
         return this.clearGround(b, at, heading, def.label, (kind ?? def.kind) === 'ship', def.source === 'creature');
       };
     let v: Vehicle;
@@ -10852,8 +10861,9 @@ export class World {
 
   /**
    * A spot on a room's floor for a ship to stand: ahead of the player by the ship's own length, kept
-   * inside the room's box with `SHIP_ROOM.spare` all round, on the floor they are standing on. Null
-   * when the room does not hold the ship's box with that much to spare, so the caller stands it outside.
+   * inside the room's box with `SHIP_ROOM.spare` all round, on the floor they are standing on; or the
+   * nearest to that where nothing stands (`clearInRoom`), half the ship's length apart. Null when the room does
+   * not hold the ship's box with that much to spare, or has no such place, so the caller stands it outside.
    */
   private roomSpot(state: CellState, b: VehicleSpec['bounds'], at: THREE.Vector3, heading: number): [number, number, number] | null {
     const cell = this.cellOf(state);
@@ -10875,19 +10885,32 @@ export class World {
     // clear of where they are standing however long it is.
     const ahead = l / 2 + 3;
     tmpV.set(at.x + Math.sin(heading) * ahead, at.y, at.z + Math.cos(heading) * ahead).applyMatrix4(state.building.inverse);
-    tmpV.x = THREE.MathUtils.clamp(tmpV.x, x0 + across / 2 + SHIP_ROOM.spare, x1 - across / 2 - SHIP_ROOM.spare);
-    tmpV.z = THREE.MathUtils.clamp(tmpV.z, z0 + across / 2 + SHIP_ROOM.spare, z1 - across / 2 - SHIP_ROOM.spare);
+    const keep = across / 2 + SHIP_ROOM.spare;
+    const wx = THREE.MathUtils.clamp(tmpV.x, x0 + keep, x1 - keep);
+    const wz = THREE.MathUtils.clamp(tmpV.z, z0 + keep, z1 - keep);
     // The player's own level, kept inside the room: the spot was taken from their feet, so this is
     // still their height, not the middle of a box that may run through several decks.
-    tmpV.y = THREE.MathUtils.clamp(tmpV.y, y0, y1);
-    tmpV.applyMatrix4(state.building.matrix);
-    // The floor they are standing on, under that spot: the highest of the room's own surfaces at or
-    // just over their feet (a step's worth, 0.5 m, invented), never the terrain under the building and
-    // never a deck further down, which a room whose box runs through several of them would give.
-    // `floorsAt` answers highest first, so the first of them is the one wanted.
-    const floors = this.physics.floorsAt(tmpV.x, tmpV.z, tmpV.y + 0.5, tmpV.y - Math.abs(y1 - y0) - 0.5);
-    const y = floors.length ? floors[0] : tmpV.y;
-    return [tmpV.x, y, tmpV.z];
+    const wy = THREE.MathUtils.clamp(tmpV.y, y0, y1);
+    const places: { x: number; z: number; off: number }[] = [];
+    const step = across / 2;
+    for (let i = Math.ceil((x0 + keep - wx) / step); wx + i * step <= x1 - keep; i++) {
+      for (let k = Math.ceil((z0 + keep - wz) / step); wz + k * step <= z1 - keep; k++) places.push({ x: wx + i * step, z: wz + k * step, off: i * i + k * k });
+    }
+    places.sort((a, c) => a.off - c.off);
+    const here = { world: this.physics.world, vehicles: this.vehicles };
+    for (const p of places) {
+      tmpV.set(p.x, wy, p.z).applyMatrix4(state.building.matrix);
+      // The floor they are standing on, under that spot: the highest of the room's own surfaces at or
+      // just over their feet (a step's worth, 0.5 m, invented), never the terrain under the building,
+      // never a deck further down, which a room whose box runs through several of them would give, and
+      // never the top of a ship standing there. `floorsAt` answers highest first, so the first is the one wanted. The room's box
+      // is wider than the room, and where it has no floor at all there is nothing to stand on.
+      const floors = this.physics.floorsAt(tmpV.x, tmpV.z, tmpV.y + 0.5, tmpV.y - Math.abs(y1 - y0) - 0.5, true);
+      if (!floors.length) continue;
+      tmpV.y = floors[0];
+      if (clearInRoom(here, b, heading, at, tmpV)) return [tmpV.x, tmpV.y, tmpV.z];
+    }
+    return null;
   }
 
   /**
@@ -13341,10 +13364,9 @@ export class World {
    */
   groundAt(x: number, y: number, z: number, inside: boolean): number | null {
     if (!inside) return this.terrain.heightAt(x, z);
-    const filter = groups(Group.all, Group.all & ~(Group.terrain | Group.exterior));
     // What stands still only: a ray from inside a body (the player's capsule, a fighter's, a
     // creature's) would otherwise find that body and call its middle the floor.
-    return this.physics.topSurface(x, z, y + 0.2, 40, filter, World.staticOnly);
+    return this.physics.topSurface(x, z, y + 0.2, 40, LOOK_INSIDE, World.staticOnly);
   }
 
   /**
@@ -13359,7 +13381,7 @@ export class World {
     return this.physics.pointInSolid(x, y, z);
   }
 
-  /** A collider that is part of the world rather than of something that moves (so never a hull's simple outline, which rides the hull's body, though the outdoor rays through this name no group). */
+  /** A collider that is part of the world rather than of something that moves. A ray that asks by this names its groups besides, or it would find the shell of what a space zone stands. */
   private static readonly staticOnly = (c: R.Collider): boolean => {
     const body = c.parent();
     return !body || body.isFixed();
@@ -13376,7 +13398,7 @@ export class World {
     const x = from.x + forward.x * distance;
     const z = from.z + forward.z * distance;
     const top = from.y + 3;
-    const filter = groups(Group.all, inside ? Group.all & ~(Group.terrain | Group.exterior) : Group.all);
+    const filter = inside ? LOOK_INSIDE : LOOK_OUTSIDE;
     const ray = new R.Ray({ x, y: top, z }, { x: 0, y: -1, z: 0 });
     const hit = this.physics.world.castRay(ray, 30, true, undefined, filter, undefined, undefined, (c) => {
       const body = c.parent();

@@ -6,6 +6,9 @@ import * as THREE from 'three';
 import { packIdOfRoot, relativeRoot } from './packPath.ts';
 import { cleanTrimesh, RAPIER as R, STILL, TRIMESH_FLAGS, type Physics } from '../core/physics.ts';
 import { splitTrimesh } from './trimeshPieces.ts';
+import { shellOfFile } from '../vehicles/hullShapes.ts';
+import { HUGE_RADIUS, type Shell } from '../vehicles/hullWrap.ts';
+import { forgetShell, leftToShell, standShell } from '../vehicles/shells.ts';
 import type { AssetPack, Layout, LoadedModel, PackEffect, PackModelDef, Primitive } from './assetPack';
 import { CHUNK_SIZE } from './terrain.ts';
 import type { Exclusion } from './props';
@@ -192,9 +195,9 @@ export function isToolOnly(template: string): boolean {
 /**
  * The widest radius the collider sweep reaches for. An object wider than this (the Star Destroyer,
  * whose radius counts from a model origin that is not its middle) is "huge": its collision is built
- * with its tier, whatever the player's distance, a piece at a time.
+ * with its tier, whatever the player's distance, a piece at a time. The converter makes shells by the same number.
  */
-const COLLIDER_RADIUS_CAP = 600;
+const COLLIDER_RADIUS_CAP = HUGE_RADIUS;
 /**
  * What one mesh of a permanent row drawn on its own costs a frame, milliseconds: research3's measured rate on the owner's
  * card (Direct3D 11, a real nine-piece tree as rows about 11 draw calls and 20 to 24 µs a frame with shadows, so about
@@ -206,9 +209,10 @@ const HUGE_PIECE_TRIANGLES = 4000;
 /** Milliseconds of huge-object pieces built per update (at least one piece a call). */
 const HUGE_BUILD_MS = 3;
 
-/** A huge object's collision being built: which primitive, its pieces once split, and the next piece. */
+/** A huge object's collision being built: its shell (undefined until that is looked up, null for none), which primitive, its pieces once split, and the next piece. */
 interface HugeJob {
   o: PlacedObject;
+  shell: Shell | null | undefined;
   prim: number;
   pieces: { vertices: Float32Array; indices: Uint32Array }[] | null;
   next: number;
@@ -3515,7 +3519,7 @@ export class LayoutStreamer {
   private queueHuge(o: PlacedObject): void {
     this.colliders.set(o, []);
     this.noteBlocker(o);
-    this.hugeQueue.push({ o, prim: 0, pieces: null, next: 0 });
+    this.hugeQueue.push({ o, shell: undefined, prim: 0, pieces: null, next: 0 });
   }
 
   /**
@@ -3524,6 +3528,10 @@ export class LayoutStreamer {
    * where the object stands, in the exterior group as `addColliders` does. An object whose model is
    * no longer loaded, or whose tier went (its colliders removed), is dropped from the queue. Called from
    * `update`; the world also calls it while it waits in a hidden tab, where no frame runs `update`.
+   *
+   * One whose model has a shell in the converter's shapes gets that first, whole (it is one closed surface, some tens of
+   * milliseconds to read and as many to make, so one update does the one and the next the other): smaller ships meet it in
+   * place of the pieces, as they do a flown hull's, and everything else meets the pieces.
    */
   buildHuge(): void {
     const queue = this.hugeQueue;
@@ -3539,6 +3547,16 @@ export class LayoutStreamer {
       const total = model ? model.primitives.length + (model.colliderOnly?.length ?? 0) : 0;
       if (!model || !cols || job.prim >= total) {
         queue.shift();
+        continue;
+      }
+      if (job.shell === undefined) {
+        job.shell = shellOfFile(`${packIdOfRoot((o.pack ?? this.pack).root)}/${model.def.file}`);
+        built++;
+        continue;
+      }
+      if (job.shell && !cols.length) {
+        cols.push(standShell(this.physics, job.shell, o, o.q));
+        built++;
         continue;
       }
       const prim = job.prim < model.primitives.length ? model.primitives[job.prim] : model.colliderOnly![job.prim - model.primitives.length];
@@ -3573,7 +3591,8 @@ export class LayoutStreamer {
           .setTranslation(o.x, o.y, o.z)
           .setRotation({ x: o.q.x, y: o.q.y, z: o.q.z, w: o.q.w })
           .setFriction(0.8);
-        desc.setCollisionGroups(prim.cell === 0 ? STILL.outside : prim.cell > 0 ? STILL.room : STILL.any);
+        const groups = prim.cell === 0 ? STILL.outside : prim.cell > 0 ? STILL.room : STILL.any;
+        desc.setCollisionGroups(job.shell ? leftToShell(groups) : groups);
         const col = this.physics.world.createCollider(desc);
         cols.push(col);
         if (prim.material.userData.invisible) this.physics.markPane(col.handle, true);
@@ -4904,6 +4923,8 @@ export class LayoutStreamer {
   private removeColliders(o: PlacedObject): void {
     const cols = this.colliders.get(o);
     if (!cols) return;
+    // (A huge object's shell is the first of them.)
+    if (cols.length && this.huge.has(o)) forgetShell(this.physics, cols[0]);
     for (const c of cols) {
       this.colliderTemplate.delete(c.handle);
       this.physics.markPane(c.handle, false);

@@ -14,10 +14,14 @@
 // Never further than where the world's things have solid shapes, which stand near the player only: beyond that a spot in the
 // middle of a house reads as open.
 //
+// Off the ground the same question is asked of a place on a room's floor (`clearInRoom`) and out in space (`clearAir`). A ship let
+// go in flight is not moved: it asks for itself, and is solid once it has the room (`Vehicle.setGhost`).
+//
 // Asked once a spawn, never on a frame.
 import * as THREE from 'three';
-import { Group, groups, RAPIER } from '../core/physics.ts';
+import { Group, groups, LOOK_INSIDE, RAPIER } from '../core/physics.ts';
 import { LANDING, fitFloor, landingFoot, planeY, restPose, type FloorPlane, type HullBounds } from '../vehicles/landing.ts';
+import { SHELLED, shutInBy } from '../vehicles/shells.ts';
 
 /** What the search reads of the world. */
 export interface SpotWorld {
@@ -69,6 +73,84 @@ const SOLID = groups(Group.all, Group.all);
 /** What the game says where nowhere is clear. */
 export const noClearGround = (label: string): string => `no clear ground near you for the ${label}: it stands ahead of you, in whatever is there`;
 
+/** Whether anything solid is in a shape held at a place. */
+function filled(world: RAPIER.World, middle: THREE.Vector3, turn: RAPIER.Rotation, shape: RAPIER.Shape, solid = SOLID): boolean {
+  return world.intersectionWithShape(middle, turn, shape, undefined, solid) !== null;
+}
+
+/** What the looks off the ground read of the world. */
+export interface RoomyWorld {
+  readonly world: RAPIER.World;
+  readonly vehicles: readonly { readonly pos: Place; readonly radius: number }[];
+}
+interface Place {
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+}
+
+/**
+ * Whether a hull stood on a room's floor at `spot`, turned by `heading`, stands clear: nothing in a box of its size half a metre
+ * off that floor, no other vehicle by it, and no wall of the room between it and `from`, whoever called it up. Neither the ground
+ * under the building is asked nor its outer walls, which a room often pokes through (`LOOK_INSIDE`).
+ */
+export function clearInRoom(at: RoomyWorld, b: HullBounds, heading: number, from: Place, spot: Place): boolean {
+  const w = b.max[0] - b.min[0];
+  const h = b.max[1] - b.min[1];
+  const l = b.max[2] - b.min[2];
+  if (at.vehicles.some((v) => Math.hypot(v.pos.x - spot.x, v.pos.y - spot.y, v.pos.z - spot.z) < v.radius + Math.max(w, l) / 2 + 0.5)) return false;
+  const middle = new THREE.Vector3(spot.x, spot.y + h / 2 + 0.5, spot.z);
+  const box = new RAPIER.Cuboid((w + 0.6) / 2, h / 2, (l + 0.6) / 2);
+  if (filled(at.world, middle, { x: 0, y: Math.sin(heading / 2), z: 0, w: Math.cos(heading / 2) }, box, LOOK_INSIDE)) return false;
+  const eyes = new THREE.Vector3(from.x, from.y + 1, from.z);
+  const way = middle.sub(eyes);
+  const far = way.length();
+  return at.world.castRay(new RAPIER.Ray(eyes, way.divideScalar(far)), far, true, RAPIER.QueryFilterFlags.EXCLUDE_DYNAMIC | RAPIER.QueryFilterFlags.EXCLUDE_KINEMATIC, LOOK_INSIDE) === null;
+}
+
+/** The ways a ship called up in space is looked for a place, best first: how far right, up and ahead of whoever called. */
+const WAYS = [[0, 0, 1], [1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [1, 0, 1], [-1, 0, 1], [0, 1, 1], [0, -1, 1], [1, 1, 0], [-1, 1, 0], [1, -1, 0], [-1, -1, 0], [0, 0, -1], [1, 0, -1], [-1, 0, -1]].map(
+  ([x, y, z]) => new THREE.Vector3(x, y, z).normalize(),
+);
+
+/** What the game says where nowhere in the air is clear. */
+export const noClearAir = (label: string): string => `no room near you for the ${label}: it stands ahead of you, in whatever is there`;
+
+/**
+ * Where a ship called up out in space stands, level and turned by `heading`: its own nought. Whoever calls is in a ship themselves,
+ * so it is ahead of them first, then to either side, above, below and behind, and further out by turns, where a box of its size
+ * meets nothing solid, no other vehicle is by it, and it is not shut inside something very big. As far out as it and the largest
+ * hull near by need to stand clear of each other.
+ */
+export function clearAir(at: RoomyWorld, b: HullBounds, from: Place, heading: number): Place & { readonly clear: boolean } {
+  const w = b.max[0] - b.min[0];
+  const h = b.max[1] - b.min[1];
+  const l = b.max[2] - b.min[2];
+  const half = Math.max(w, h, l) / 2;
+  // (Tall enough for what it hovers over the place it is given: a metre and a half at most.)
+  const shape = new RAPIER.Cuboid(w / 2 + 0.3, h / 2 + 1.5, l / 2 + 0.3);
+  const turn = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), heading);
+  const nought = new THREE.Vector3((b.min[0] + b.max[0]) / 2, (b.min[1] + b.max[1]) / 2, (b.min[2] + b.max[2]) / 2).applyQuaternion(turn).negate();
+  const middle = new THREE.Vector3();
+  const near = (v: RoomyWorld['vehicles'][number], p: Place): number => Math.hypot(v.pos.x - p.x, v.pos.y - p.y, v.pos.z - p.z) - v.radius;
+  // A vehicle spawned this same frame is not in the physics queries yet, so those are checked by distance; but for one with a
+  // shell, which has room for a ship well inside its own reach.
+  const others = at.vehicles.filter((v) => !SHELLED.some((s) => s.hull === v));
+  const spot = (clear: boolean): Place & { clear: boolean } => ({ x: middle.x + nought.x, y: middle.y + nought.y, z: middle.z + nought.z, clear });
+  let largest = 0;
+  for (const v of at.vehicles) if (near(v, from) < 2 * half + NEAR) largest = Math.max(largest, v.radius);
+  const first = half + 3;
+  const far = first + 2 * (half + largest);
+  for (let r = first; r <= far; r += Math.max(STEP, half / 2)) {
+    for (const way of WAYS) {
+      middle.copy(way).applyQuaternion(turn).multiplyScalar(r).add(from as THREE.Vector3);
+      if (!others.some((v) => near(v, middle) < half + 0.5) && !filled(at.world, middle, turn, shape) && !shutInBy(at.world, middle)) return spot(true);
+    }
+  }
+  middle.copy(WAYS[0]).applyQuaternion(turn).multiplyScalar(first).add(from as THREE.Vector3);
+  return spot(false);
+}
+
 export function clearSpot(at: SpotWorld, ask: SpotAsk): ClearSpot {
   const { bounds: b, heading } = ask;
   const w = b.max[0] - b.min[0];
@@ -119,12 +201,7 @@ export function clearSpot(at: SpotWorld, ask: SpotAsk): ClearSpot {
       middle.set(0, b.min[1] + h / 2, 0).applyQuaternion(lean).add(lies);
       middle.set(middle.x + x, middle.y + 0.5, middle.z + z);
     }
-    let blocked = false;
-    at.world.intersectionsWithShape(middle, turn, shape, () => {
-      blocked = true;
-      return false;
-    }, undefined, SOLID);
-    if (blocked) return null;
+    if (filled(at.world, middle, turn, shape)) return null;
     if (beyond && at.world.castRay(new RAPIER.Ray(middle, { x: 0, y: 1, z: 0 }), SKY, true, undefined, SOLID)) return null;
     return { x, y, z, clear: true };
   };

@@ -11,10 +11,11 @@
 // each engine and one round its cockpit, told apart by the joints they ride.
 //
 // A hull so big that smaller ships fly in its hollows has a shell in its entry besides (`shellOf`): one closed surface close
-// round all of it, which is what those ships meet, while its plain parts are for walls and for ships as big.
+// round all of it, which is what those ships meet, while its plain parts are for walls and for ships as big. A thing as big that
+// a space zone stands for good has a shell and no parts (`shellOfFile`): it goes nowhere, and what else meets it meets its plating.
 import * as THREE from 'three';
 import { cellIndexOf } from './cells.ts';
-import { GUN_THIN, HULL_SHAPES_FILE, HULL_SHAPES_FORMAT, depthIn, roomIn, unpackShell, wrapOf, type PackedShell, type Shell, type Wrap } from './hullWrap.ts';
+import { HULL_SHAPES_FILE, HULL_SHAPES_FORMAT, depthIn, roomIn, unpackShell, wrapOf, type PackedShell, type Shell, type Wrap } from './hullWrap.ts';
 import { heaviestJoint } from './podHybrid.ts';
 import { POD_COCKPIT_JOINT } from './podSeat.ts';
 import { partOf, underPivot } from './shipAssembly.ts';
@@ -30,14 +31,12 @@ export interface SolidPart {
 }
 
 /**
- * What the game reads of one model file's entry: each part's corners, `whole` for a hull whose vehicle is shut in one wrap
- * (`shutIn`), and the shell of a hull that has one, made round the whole ship and kept in the hull file's own frame. `bytes` is
- * the file's size, which `status` reads.
+ * What the game reads of one model file's entry: each part's corners, and the shell of a hull that has one, made round the whole
+ * ship and kept in the hull file's own frame. `bytes` is the file's size, which `status` reads.
  */
 export interface HullShape {
   bytes: number;
   parts: number[][];
-  whole?: boolean;
   shell?: PackedShell;
 }
 export interface HullShapesJson {
@@ -47,8 +46,11 @@ export interface HullShapesJson {
 
 /** What `solidParts` leaves out, of the things hung on a hull (never of the hull itself). */
 export const FITTINGS = {
-  /** A piece of a gun, or of what hangs on one, thinner than this share of the whole vehicle's longest side gets no part. */
-  gun: GUN_THIN,
+  /**
+   * A piece of a gun, or of what hangs on one, thinner than this share of the whole vehicle's longest side gets no part: a barrel
+   * with its mount is under a fifteenth, and the one turret that stands for its vehicle a quarter.
+   */
+  gun: 0.1,
   /** Any other thing hung on the hull, all of it together, shorter than this share of that side gets no part (a dish, a lamp, a turret's foot)... */
   small: 0.12,
   /** ...or than this one, for a wing, an engine or a booster: those belong to the ship's shape. */
@@ -69,8 +71,6 @@ export const FITTINGS = {
 
 /** Each model file's parts, by its path under the converted content; empty until `loadHullShapes` has read the file. */
 const shapes = new Map<string, Float32Array[]>();
-/** The hulls whose vehicles are shut in one wrap: the converter's table says which, and why (`SIMPLER`, tools/swg/hullshapes.mjs). */
-const wholes = new Set<string>();
 /** The hulls with a shell, as the file has it: read out only when one is spawned. */
 const shells = new Map<string, PackedShell>();
 /** What the reading came to, for the console (`__debug.hullParts()`): how many models have parts, or why none has. */
@@ -79,7 +79,6 @@ export const hullShapesNote = { models: 0, why: 'not read yet' };
 /** Take a file's shapes in, replacing what was there. */
 export function setHullShapes(file: HullShapesJson | null): void {
   shapes.clear();
-  wholes.clear();
   shells.clear();
   hullShapesNote.models = 0;
   if (!file || file.format !== HULL_SHAPES_FORMAT || !file.shapes) {
@@ -88,19 +87,23 @@ export function setHullShapes(file: HullShapesJson | null): void {
   }
   for (const [name, s] of Object.entries(file.shapes)) {
     shapes.set(name, s.parts.map((p) => Float32Array.from(p)));
-    if (s.whole) wholes.add(name);
     if (s.shell) shells.set(name, s.shell);
   }
   hullShapesNote.models = shapes.size;
   hullShapesNote.why = '';
 }
 
+let reading: Promise<void> | null = null;
 /**
- * Read the converter's shapes, once, with the garage's other files. Never throws: without them every hull gets one wrap,
- * which is said once with the command that makes them. (A dev server started with `SWG3JS_HULL_SHAPES=<file>` serves that
- * file in its place, for trying shapes before they are a player's own.)
+ * Read the converter's shapes, once, whoever asks first: the garage with its other files, or a space zone before what it
+ * stands is solid. Never throws: without them every hull gets one wrap, which is said once with the command that makes them.
+ * (A dev server started with `SWG3JS_HULL_SHAPES=<file>` serves that file in its place, for trying shapes before they are a
+ * player's own.)
  */
-export async function loadHullShapes(baseUrl: string): Promise<void> {
+export function loadHullShapes(baseUrl: string): Promise<void> {
+  return (reading ??= readHullShapes(baseUrl));
+}
+async function readHullShapes(baseUrl: string): Promise<void> {
   try {
     const res = await fetch(`${baseUrl}assets-private/${HULL_SHAPES_FILE}`);
     setHullShapes(res.ok && (res.headers.get('content-type') ?? '').includes('json') ? ((await res.json()) as HullShapesJson) : null);
@@ -111,11 +114,13 @@ export async function loadHullShapes(baseUrl: string): Promise<void> {
   if (!hullShapesNote.models) console.info(`hull shapes: ${hullShapesNote.why}, so every ship and speeder meets walls with one simple wrap; make them with: npm run swg -- shapes assets-private`);
 }
 
-/** The shell of a vehicle whose hull has one, in the model's own frame; null for any other. */
-export function shellOf(model: THREE.Object3D): Shell | null {
-  const packed = shells.get(model.userData.shapeFile as string);
+/** The shell of a model file that has one, by its path under the converted content, in the file's own frame; null for any other. */
+export function shellOfFile(file: string): Shell | null {
+  const packed = shells.get(file);
   return packed ? unpackShell(packed) : null;
 }
+/** The shell of a vehicle whose hull has one. */
+export const shellOf = (model: THREE.Object3D): Shell | null => shellOfFile(model.userData.shapeFile as string);
 
 /** Write on a loaded model which file it is, so every copy of it can be known for that file's in an assembled vehicle. */
 export function markShapes(scene: THREE.Object3D, file: string): void {
@@ -227,9 +232,9 @@ function ofGun(o: THREE.Object3D, model: THREE.Object3D): boolean {
 /**
  * Every simple part of an assembled vehicle, wings shut and matrices up to date. A file with an entry gives its own parts, and
  * one without gives one wrap; a pod put together from two (`cockpitAlone`) gives its engines and its cockpit (`podParts`).
- * Then the guns, the small fittings and what lies inside another part are left out (`FITTINGS`), and a vehicle whose hull the
- * file calls `whole`, or none of whose files has an entry, is shut in one wrap (`shutIn`). Empty only for a model with no
- * plating at all, or one the file says has no body: that vehicle keeps its one box. (An animal is never asked.)
+ * Then the guns, the small fittings and what lies inside another part are left out (`FITTINGS`), and a vehicle none of whose files
+ * has an entry is shut in one wrap (`shutIn`). Empty only for a model with no plating at all, or one the file says has no body:
+ * that vehicle keeps its one box. (An animal is never asked.)
  */
 export function solidParts(model: THREE.Object3D): SolidPart[] {
   model.updateMatrixWorld(true);
@@ -274,11 +279,11 @@ export function solidParts(model: THREE.Object3D): SolidPart[] {
     }
   }
   const kept = leaveOut(all);
-  return !known || wholes.has(model.userData.shapeFile as string) ? shutIn(kept, model) : kept.map((c) => c.part);
+  return known ? kept.map((c) => c.part) : shutIn(kept, model);
 }
 
 /**
- * One wrap round all that stands still, and one round what rides each wing: no notch is left between a hull and what hangs on it.
+ * One wrap round all that stands still, and one round what rides each wing: what a vehicle with no shapes meets walls with.
  * A part alone is a wrap already and stays as it is: wrapped again it loses the points lying flat on its faces, and the engine
  * answers the same solid another way.
  */

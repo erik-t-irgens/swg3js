@@ -2,13 +2,13 @@
 // thousand updates run between two collections, with each and without. Down on its gear, left on its springs and flying past one
 // that was left, whole updates of hulls made the old way and the new (`HULL_RULE.parts`): an update makes some of its own either
 // way (the springs' rays and their answers), so the new way is held to the old one's. Past a very big ship's deck and down onto
-// it, the look ahead alone, with a shell on that ship and with none. Run by `shipShapes.test.ts` in processes of its own; prints
-// one line of JSON.
+// it, the look ahead alone, with a shell on that ship and with none. Along a wall, clear of it and scraping, the update and the
+// engine's step. Run by `shipShapes.test.ts` in processes of its own; prints one line of JSON.
 import assert from 'node:assert/strict';
 import v8 from 'node:v8';
 import { PerformanceObserver } from 'node:perf_hooks';
 import * as THREE from 'three';
-import { Physics } from '../../../src/core/physics.ts';
+import { Physics, RAPIER, STILL } from '../../../src/core/physics.ts';
 import type { DriveInput, Vehicle } from '../../../src/vehicles/vehicle.ts';
 import { DT, Yard, carrier, fighter, freighter, inside, way } from './hullYard.ts';
 
@@ -103,8 +103,40 @@ async function ahead(shell: boolean, how: 'past' | 'onto'): Promise<number> {
   return made;
 }
 
+const at = { x: 0, y: 0, z: 0 };
+const told = { scrapes: 0, crashes: 0 };
+/** One update and the engine's own step, for what a wall does to a ship is the step's to say; near the wall's end it is put back where it began. */
+function go(): void {
+  const v = st.v!;
+  v.hp = 1e6;
+  if (v.body.translation(at).x > 900) v.body.setTranslation(st.go, true);
+  v.update(DT, st.physics!, st.drive, flat, dry);
+  if (v.justHit > 0) v.scraped ? told.scrapes++ : told.crashes++;
+  st.physics!.stepOnce();
+}
+
+/** A freighter at 60 m/s along a wall, 40 m off it and level with it, or held against it at 8 degrees, so that it scrapes along all the way. */
+async function along(scraping: boolean): Promise<number> {
+  way('new');
+  const y = new Yard();
+  y.physics.world.createCollider(RAPIER.ColliderDesc.cuboid(1200, 100, 2).setTranslation(0, 40, 2).setCollisionGroups(STILL.outside));
+  const v = y.put(freighter(), 0, -100);
+  st.v = v;
+  st.physics = y.physics;
+  st.drive = { throttle: 0, steer: 0, heading: null, boost: false, hop: false, up: false, down: false };
+  st.go = { x: -900.5, y: 60.5, z: scraping ? -20.5 : -40.5 };
+  v.teleport(new THREE.Vector3(st.go.x, st.go.y, st.go.z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI / 2 - (scraping ? THREE.MathUtils.degToRad(8) : 0)), 60);
+  v.launch(60);
+  told.scrapes = told.crashes = 0;
+  const made = await madeBy(go);
+  assert.ok(told.crashes === 0 && (scraping ? told.scrapes > 100 : told.scrapes === 0), `${told.scrapes} scrapes and ${told.crashes} crashes of a ship ${scraping ? 'against' : 'clear of'} a wall`);
+  y.free();
+  return made;
+}
+
 const out: Record<string, { old: number; now: number }> = {};
 for (const how of ['down', 'left', 'flying'] as const) out[how] = { old: await measure('old', how), now: await measure('new', how) };
 for (const how of ['past', 'onto'] as const) out[how] = { old: await ahead(false, how), now: await ahead(true, how) };
+out.scraping = { old: await along(false), now: await along(true) };
 console.log(JSON.stringify(out));
 process.exit(0);
