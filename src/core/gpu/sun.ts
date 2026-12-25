@@ -27,8 +27,8 @@ import { LOOKS_AT_LOAD } from './looks.ts';
 import { rebindTextures, type RebindWords } from './swapTexture.ts';
 import { fillCascades, luminanceOf } from '../fx/lights.ts';
 import type { GpuSun, GpuSunOptions } from '../gpuSwitch.ts';
-// Row 24a's item 8: the sun lit through the clouds (its node registered as the module loads) and the clouds' shadow's own frame.
-import { CloudSunLight } from './cloudSunLight.ts';
+// The sun as it reaches what it lights (its node registered as the module loads) and the clouds' shadow's own frame.
+import { CloudSunLight, throughLand } from './cloudSunLight.ts';
 import { SUN_CAM, cloudSunHold } from '../../sky/clouds/cloudSun.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -70,7 +70,9 @@ export function makeSun(renderer: Any, scene: THREE.Scene, camera: THREE.Perspec
   const node: Any = notHeld === null ? new HeldCsmShadowNode(light, data) : new CSMShadowNode(light, data);
   // The cascades fade into each other, as the classic cascades do (`csm.fade = true` in the world).
   node.fade = true;
+  // The near maps, which the light's own node puts together with everything else that is solid (`cloudSunLight.ts`).
   (light.shadow as Any).shadowNode = node;
+  if (opts.second) throughLand(opts.second);
   scene.add(light, light.target);
   // The node reads the camera's projection as reversed when the renderer draws reversed, and three turns a camera reversed
   // only at its first draw: fitted before that, every cascade's box came out of a projection read the wrong way round

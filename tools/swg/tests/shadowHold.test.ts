@@ -142,6 +142,6 @@ ok(!lights[1].position.equals(freshPositions[1]) || !lights[2].position.equals(f
   ok(hold.reason.slice(0, 3).every((r) => r === 'dirty'), 'a frame with no shadow pass draws every cascade whole on the next');
 }
 
-SHADOW_PASS_TUNE.maxAgeMs.splice(0, SHADOW_PASS_TUNE.maxAgeMs.length, 0, 13, 41);
+SHADOW_PASS_TUNE.maxAgeMs.splice(0, SHADOW_PASS_TUNE.maxAgeMs.length, 0, 13, 83);
 void scene;
 console.log(`\n${checks} checks passed`);

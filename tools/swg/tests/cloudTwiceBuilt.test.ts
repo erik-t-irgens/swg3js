@@ -78,8 +78,8 @@ const loose = (text: string): number => {
   ];
   for (const [name, v] of rows) {
     const g = M.marchGraph(M.CLOUD_U, sources, M.LIGHT_READS_ALL, v);
-    const one = fragmentOf(g.mesh, target);
-    const two = fragmentOf(g.mesh, target);
+    const one = fragmentOf(g.mesh, { into: target });
+    const two = fragmentOf(g.mesh, { into: target });
     ok(one.length > 100_000 && one.includes('fn swgCloudDensity') && one.includes('fn swgCloudJumpWalk') === (v.jump === true) && two === one && loose(one) === 0, `the march, ${name}: built twice over one graph, the same text (${one.length} letters), every uniform it names its own`);
   }
 }

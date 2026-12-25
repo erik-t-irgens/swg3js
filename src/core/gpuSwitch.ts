@@ -21,6 +21,7 @@ import type { PostFX } from './postfx.ts';
 import type { FxSettings } from './fxRegistry.ts';
 import type { FxInstallDeps } from './fx/install.ts';
 import type { ShadowHold, ShadowMovers } from '../world/shadowCadence.ts';
+import type { LandCard } from '../world/landShadow/landShadow.ts';
 import type { DialSet } from '../ui/dials.ts';
 
 /** How the switch was read. */
@@ -525,6 +526,8 @@ export interface GpuRuntime {
     spot(color: number, intensity: number, distance: number, angle: number, penumbra: number, decay: number): THREE.SpotLight;
     report(): Record<string, unknown>;
   };
+  /** The card's half of the land's own long shadows (`gpu/landShadowGpu.ts`), one a session. */
+  land(): LandCard;
   /** The moons and planets under our sky (pass 2, wave 4a, maker B). */
   readonly skyBodies: GpuSkyBodies;
   /** His looks' bakes (pass 2, wave 4b, maker A). */
@@ -705,6 +708,8 @@ export interface GpuSunOptions {
    * tiers' bundles) is recorded again. The runtime sets it.
    */
   resized?: () => void;
+  /** The world's fill light, which is a world's second sun where it has one: lit through the land's long shadows as the sun is. */
+  second?: THREE.DirectionalLight;
 }
 
 export interface GpuSun {

@@ -5,12 +5,14 @@
 // how far a moving thing's shadow may trail it in the middle and far maps, and `coverDeep` how far a held far map's depth
 // may fall short while the view turns (0 since the far map reaches its whole band, Q8; it shows only with the old depth
 // put back): the owner's to judge by eye (CLAUDE.md, "Feel is the owner's"); a slider's range
-// is ours, wide enough to try anything sensible. Every other number of the table is technical and has no slider.
+// is ours, wide enough to try anything sensible. Every other number of the table is technical and has no slider. The land's own long
+// shadows (`landShadow/landRules.ts`) stand first: whether they are drawn, how soft, and what stands on the land that throws them.
 //
 // Pure: it imports the tune table and the dials' own types and nothing of the page, so a node test moves every dial
 // through the real table.
-import type { DialGroup, DialSet, NumberDial } from '../ui/dials.ts';
+import type { ChoiceDial, DialGroup, DialSet, NumberDial } from '../ui/dials.ts';
 import { readDials } from '../ui/dials.ts';
+import { LAND_SHADOW_RANGES, LAND_SHADOW_TUNE, tuneLandShadow } from './landShadow/landRules.ts';
 import { SHADOW_PASS_TUNE, tuneShadowPass } from './shadowCadence.ts';
 import { SHADOW_SPLIT_TUNE, softShare, tuneShadowSplits } from './shadowSplits.ts';
 
@@ -49,7 +51,28 @@ function dial(k: 'fastMover' | 'coverDeep', label: string, min: number, max: num
   return { kind: 'number', key: `tune.${k}`, label, note, min, max, step, unit, get: () => SHADOW_PASS_TUNE[k], set: (v) => tuneShadowPass({ [k]: v }), text };
 }
 
+/** One of the land's own long shadows' numbers, set through `tuneLandShadow` as the console's line writes it (`{ land: { soft: 1.5 } }`). */
+function landDial(k: 'soft' | 'least', label: string, note: string, step: number, unit: string, text?: (v: number) => string): NumberDial {
+  const [min, max] = LAND_SHADOW_RANGES[k];
+  return { kind: 'number', key: `land.${k}`, label, note, min, max, step, unit, get: () => LAND_SHADOW_TUNE[k], set: (v) => tuneLandShadow({ [k]: v }), text };
+}
+
+/** And one of its switches. */
+function landSwitch(k: 'on' | 'landmarks', label: string, note: string): ChoiceDial {
+  return { kind: 'choice', key: `land.${k}`, label, note, choices: ['on', 'off'], get: () => (LAND_SHADOW_TUNE[k] ? 'on' : 'off'), set: (v) => tuneLandShadow({ [k]: v }) };
+}
+
 const SHADOW_GROUPS: DialGroup[] = [
+  {
+    title: 'The land\'s long shadows',
+    note: 'Hills, ridges and towers shade the land, the towns and the ships behind them, out to the horizon, wherever the shadow maps below do not reach.',
+    dials: [
+      landSwitch('on', 'Land shadows', 'Off, nothing past the shadow distance is shaded.'),
+      landDial('soft', 'How soft', 'The width of a long shadow\'s edge. 1 is the real sun\'s: about a metre wide for every hundred to what throws it.', 0.05, '×'),
+      landSwitch('landmarks', 'Towers cast', 'The big buildings and rocks throw long shadows too, as well as the land.'),
+      landDial('least', 'Least height that casts', 'A building or rock lower than this above its foot throws no long shadow. 20 m is about five floors.', 5, 'm'),
+    ],
+  },
   {
     title: 'How far each shadow map reaches, and how soft',
     note: 'Three maps of the same size share the shadow distance: the nearer a map ends, the sharper its shadows. The near map ends at its own reach whatever the Shadow distance on the Graphics page (held to half of it), so near shadows stay sharp at any range; the middle map ends where the near reach and the distance meet on a log scale unless you give it a reach; the far map takes the rest. The page\'s Shadow softness is multiplied by each map\'s share.',
@@ -68,7 +91,7 @@ const SHADOW_GROUPS: DialGroup[] = [
     note: 'The near map is drawn every frame. The middle and far maps are drawn again once this old: what stands still looks the same, and a moving thing\'s shadow there may trail it by up to this long, a frame longer when both come due on one frame (the older is drawn first, the other the frame after). 0 is every frame, as before.',
     dials: [
       ageDial(1, 'Middle map, at most', 'The middle map is drawn again once its picture is this old. 13 ms is every second frame at 144 Hz: a walker\'s shadow trails 8 cm.'),
-      ageDial(2, 'Far map, at most', 'The far map is drawn again once its picture is this old. 41 ms is every sixth frame at 144 Hz: a walker\'s shadow trails 25 cm, under one of its texels (47 cm on High, 29 on Ultra).'),
+      ageDial(2, 'Far map, at most', 'The far map is drawn again once its picture is this old. 83 ms is every twelfth frame at 144 Hz: a walker\'s shadow trails 50 cm, about one of its texels on High (47 cm) and nearly two on Ultra (29 cm). 41 is twice as often.'),
     ],
   },
   {

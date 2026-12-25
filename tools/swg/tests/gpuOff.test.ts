@@ -75,7 +75,7 @@ GPU_SIDE_FILES.add('src/sky/clouds/cloudBakeGpu.ts');
 // flare; its rules over numbers (`cirrusSheet.ts`) and its pictures' unpacking (`cirrusUnpack.ts`, `cirrusWorker.ts`) are pure.
 GPU_SIDE_FILES.add('src/sky/clouds/cirrusSheetGpu.ts');
 // Row 24a, item 8 and its close: the clouds' shadow's readers' nodes over the light bake's light, reached only through the march
-// (`cloudMarch.ts`), the sun's light (`cloudSunLight.ts`), the ground and the haze; its dial, frame, twin and check's numbers
+// (`cloudMarch.ts`), the one sun answer (`sunReach.ts`) and the ground; its dial, frame, twin and check's numbers
 // (`cloudSun.ts`) are pure.
 GPU_SIDE_FILES.add('src/sky/clouds/cloudSunGpu.ts');
 // The Death Star wave: the bought model's drawing (`modelBody.ts`), reached only through the runtime (`GPU.rt.modelBodies`);
@@ -783,7 +783,13 @@ const CODE = /\.(ts|tsx|mts|js|mjs)$/;
     // Pass 2, wave 3 (maker B): a ninth, the nebulae built as they hang (a jump's swap hangs them with no screen over them).
     // Pass 2, wave 4b (maker C, guarded by its fixer): a tenth, the zone's volumes of gas built as they hang, the same way.
     // The sky round (maker P, J): an eleventh, the belts' band compiled behind its night's screen whatever the hour, guarded.
-    ok(calls.length === 11 && calls.includes('if (GPU.webgpu && belts) this.gpuMadeNow([belts.mesh]);') && calls.includes('if (GPU.webgpu) this.gpuMadeNow([built.group]);') && calls.includes('if (GPU.webgpu) this.gpuMadeNow([set.group]);') &&calls.every((x) => x.includes('GPU.webgpu') || x === 'this.gpuMadeNow([sky.group, sky.cloudGroup]);' || x === 'this.gpuSkyReady(sky);') && calls.filter((x) => x === 'this.gpuSkyReady(sky);').length === 1, `world.ts: the swap's builds, a turret's, the warm-up bolts' and the nebulae's are reached from WebGPU guards alone (and the sky's from within its own, our sky's from within airSky's): ${calls.join('; ')}`);
+    // And a twelfth, the far rings' twins without the near shadow maps (or with them), in a method that leaves at once on WebGL.
+    const rings = w.indexOf('private ringsNearMaps(atOnce: boolean): void {');
+    ok(rings > 0 && w[rings + 2] === 'if (!GPU.webgpu || !s) return;' && calls.includes('this.gpuMadeNow(twins);'), 'world.ts: the far rings change what they look up on WebGPU alone');
+    ok(w[rings + 3] === 'const want = this.viewRadius * CHUNK_SIZE < this.shadowDistance;' && w[rings + 4] === 'if (s.patch.receiveShadow === want) return;', "world.ts: they look the near maps up only where those reach past the ground's own chunks");
+    const taken = w.indexOf('this.ringsNearMaps(this.behindScreen);');
+    ok(taken > 0 && w.filter((x) => /this\.ringsNearMaps\(/.test(x)).every((x) => x === 'this.ringsNearMaps(this.behindScreen);' || x === 'this.ringsNearMaps(false);'), "world.ts: the word is taken as it falls behind a loading screen alone; in play the rings' other program is built first");
+    ok(calls.length === 12 && calls.includes('if (GPU.webgpu && belts) this.gpuMadeNow([belts.mesh]);') && calls.includes('if (GPU.webgpu) this.gpuMadeNow([built.group]);') && calls.includes('if (GPU.webgpu) this.gpuMadeNow([set.group]);') &&calls.every((x) => x.includes('GPU.webgpu') || x === 'this.gpuMadeNow([sky.group, sky.cloudGroup]);' || x === 'this.gpuSkyReady(sky);' || x === 'this.gpuMadeNow(twins);') && calls.filter((x) => x === 'this.gpuSkyReady(sky);').length === 1, `world.ts: the swap's builds, a turret's, the warm-up bolts' and the nebulae's are reached from WebGPU guards alone (and the sky's from within its own, our sky's from within airSky's): ${calls.join('; ')}`);
     // The two hooks are the turret manager's and the bolts' own, unset unless the world sets them, each called only where set.
     const tu = lines('src/combat/turrets.ts');
     const bo = lines('src/combat/bolts.ts');

@@ -49,14 +49,16 @@ export const SHADOW_PASS_TUNE = {
   cadence: true,
   /**
    * A cascade is drawn on any frame where its map would otherwise be shown this old or older, in ms: the near map
-   * every frame; the middle and the far (where each ends is `shadowSplits.ts`') at 144 Hz every 2nd and every 6th frame. It
-   * is how far a moving thing's shadow may trail it there: a walker at 6 m/s 8 and 25 cm, under a texel of either map on
-   * High (10 and 47 cm). Counted in time, so the trail is the same at every frame rate. [0, 0, 0] is every map every frame.
+   * every frame; the middle and the far (where each ends is `shadowSplits.ts`') at 144 Hz every 2nd and every 12th frame. It
+   * is how far a moving thing's shadow may trail it there: a walker at 6 m/s 8 and 50 cm, about a texel of either map on
+   * High (10 and 47 cm) and nearly two of the far map's on Ultra (29). Counted in time, so the trail is the same at every frame
+   * rate, and on every world, whether or not its land shades it. [0, 0, 0] is every map every frame.
+   * What stands still there is shaded by the land's own long shadows as well (`landShadow/`), which no map's age moves.
    * The owner's eye.
    * But for `stagger`: when the middle and far come due on one frame the older map is drawn and the other is shown one
    * frame more, past this age by up to a frame (by a slow frame's length after a hitch).
    */
-  maxAgeMs: [0, 13, 41] as number[],
+  maxAgeMs: [0, 13, 83] as number[],
   /** Never two far cascades due by age alone on one frame: the older map first, the other a frame later. Technical: a far draw never stacks into a spike. */
   stagger: true,
   /** Metres across the light every corner of the band the shader samples a held cascade over must stay inside its box (or as much as the fresh box gives that corner). Technical. */
