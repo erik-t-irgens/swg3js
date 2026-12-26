@@ -6,9 +6,10 @@
 // test naming it. Imports nothing, so node loads it.
 //
 // The four, from the spike (`A:\swg3js\webgpu\tree`, commit 52106df):
-//   shadow  `main.ts`'s shadowfix: an opaque caster's shadow program is made without its colour map, and a still caster's
-//           shadow program is told it carries no node, so three stops refreshing it in every cascade on every frame; and, no
-//           part of the spike's, a caster refreshed by a bundle's replay is refreshed with its own cut and alpha map;
+//   shadow  `main.ts`'s shadowfix: an opaque caster's shadow program is made without its colour map; and two parts that are none of
+//           the spike's: the program of a caster that brings no node of its own is told it carries none, so three refreshes it in a
+//           cascade when something of the caster's own changed and not at every draw, and a caster refreshed by a bundle's replay
+//           is refreshed with its own cut and alpha map;
 //   still   `main.ts`'s stillfix: the same tell for a still thing's program in the scene's own passes;
 //   warm    `q2Materials.ts`'s warm-up: what a pass would draw is listed by three's own walk (`compileAsync`'s synchronous
 //           half, with `_createObjectPipeline` swapped for a list for one turn), each shadow pass with its override's
@@ -79,19 +80,23 @@ export const PATCH_TABLE: readonly PatchEntry[] = [
   {
     name: 'shadow',
     file: 'patchShadow.ts',
-    does: "an opaque caster's shadow program made without its colour map, and a still caster's told it carries no node (not refreshed in every cascade on every frame); a caster a bundle's replay refreshes is refreshed with its own cut and alpha map, not the last drawn one's",
+    does: "an opaque caster's shadow program made without its colour map; a caster that brings no node of its own refreshed in a cascade only when something of its own changed (its place, its shape, its body, its own material where its shadow reads it), not at every draw; a caster a bundle's replay refreshes is refreshed with its own cut and alpha map, not the last drawn one's",
     replaces: [
       { cls: 'Renderer', method: '_getShadowNodes', file: 'three.webgpu.js' },
-      { cls: 'NodeManager', method: '_createNodeBuilderState', file: 'three.webgpu.js' },
+      { cls: 'NodeManager', method: 'needsRefresh', file: 'three.webgpu.js' },
       { cls: 'NodeManager', method: 'updateForRender', file: 'three.webgpu.js' },
     ],
     relies: [
       { cls: 'Renderer', method: 'renderObject', file: 'three.webgpu.js' },
+      // The program's observer, handed over (and the program made, where it is not yet) before the caster's own material stands
+      // in the shared one's place for three's comparison; what that calls a node, and what it compares of a material.
+      { cls: 'RenderObject', method: 'getMonitor', file: 'three.webgpu.js' },
       { cls: 'NodeMaterialObserver', method: 'needsRefresh', file: 'three.tsl.js' },
-      // The replay that refreshes a caster without putting its own on the shared material, and the comparison of that material
-      // from pass to pass.
-      { cls: 'Renderer', method: '_renderBundle', file: 'three.webgpu.js' },
+      { cls: 'NodeMaterialObserver', method: 'containsNode', file: 'three.tsl.js' },
+      { cls: 'NodeMaterialObserver', method: 'getMaterialData', file: 'three.tsl.js' },
       { cls: 'NodeMaterialObserver', method: 'equals', file: 'three.tsl.js' },
+      // The replay that refreshes a caster without putting its own on the shared material.
+      { cls: 'Renderer', method: '_renderBundle', file: 'three.webgpu.js' },
     ],
   },
   {
@@ -254,7 +259,7 @@ export const PATCH_TABLE: readonly PatchEntry[] = [
 
 /** The private fields and methods each patch reaches on a live renderer, checked before it is applied (`patchApplies`). */
 export const PATCH_NEEDS: Readonly<Record<PatchEntry['name'], readonly string[]>> = {
-  shadow: ['_getShadowNodes', '_nodes._createNodeBuilderState', '_nodes.updateForRender'],
+  shadow: ['_getShadowNodes', '_nodes.needsRefresh', '_nodes.updateForRender'],
   still: ['_nodes._createNodeBuilderState'],
   warm: ['_createObjectPipeline', '_callDepth', '_objects.get', '_geometries.updateForRender', '_nodes.updateForRender', '_bindings.updateForRender', '_pipelines.get', '_pipelines.getForRender', 'backend.createRenderPipeline'],
   stencil: ['backend.beginBundle', 'backend.finishBundle', 'backend.addBundle', 'backend.finishRender', 'backend.get', '_renderTransparents'],

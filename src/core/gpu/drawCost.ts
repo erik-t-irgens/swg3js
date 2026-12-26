@@ -9,12 +9,6 @@
 //   shadowCull    `shadowCull.ts`: in a shadow pass a thing that casts no shadow is culled before its frustum test, where
 //                 three tested it, listed it, sorted it and stepped over it at its draw.
 //
-// Tried and taken back out, because it measured as nothing: telling every plain caster's shadow program (no picture, no
-// node but three's constant colour) that it carries no node, so three refreshes it by comparison rather than in full in
-// every cascade. The full refreshes fell from about 450 a frame to 120 at Mos Eisley's street, and the comparison three then
-// makes in `needsRefresh` cost what the refreshes had (profiled: `updateForRender` down by 0.06 to 0.07 ms a frame in the
-// cascades, `needsRefresh` up by 0.12 to 0.13).
-//
 // Each is read at load from `localStorage['swg.gpu.draw.<name>']` ('0' leaves it off) and moved live by
 // `__debug.gpu({ draw: { <name>: false } })`; each is also a switch of the frame report's A/B (`__debug.perf({ ab: { key:
 // 'gpu.<name>' } })`), its old draw first.

@@ -8,7 +8,7 @@
 // with its rooms), opaque (a bundle runs at its pass's head, `patchStencilBundles.ts`), of one material with no flip-book
 // or scroll (a picture swapped in play must reach the GPU, which a recorded bundle's bindings would not follow), no
 // furniture (its own rules show it room by room), nothing hidden for good. Marked still before their programs are built
-// (`stillMark.ts`, which the shadow and still patches read), and taken once the tier is shown.
+// (`stillMark.ts`, which the still patch reads), and taken once the tier is shown.
 //
 // Recorded again only when the tier's contents change: a level group repacked or its shadows moved, a caster switch moved,
 // a folded row hidden or shown in place (its slot's matrix rewritten), all found by a signature of what each mesh draws
