@@ -39,7 +39,8 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { readGlb } from './sceneglb.mjs';
-import { decodePng, encodePng } from './png.mjs';
+import { readPicture } from './pictureRead.mjs';
+import { encodePng } from './png.mjs';
 import { renderThumbnail, thumbTexture } from './thumbnail.mjs';
 import { lookHash, readLooksFile } from '../../src/world/editFiles/looksFile.ts';
 
@@ -97,23 +98,25 @@ function accessor(g, i) {
   return arr;
 }
 
-/** A texture of a GLB decoded and reduced to at most 128 px (`thumbTexture`), or null; once a texture. */
-function imageOf(g, texIndex, cache) {
+/**
+ * A texture of a GLB decoded, from a PNG or from packed blocks (`readPicture`), and reduced to at most 128 px (`thumbTexture`), or
+ * null; once a texture. One whose picture would not read is put in `unread` by its name, where the caller hands one.
+ */
+function imageOf(g, texIndex, cache, unread) {
   if (texIndex === undefined || texIndex === null) return null;
   if (cache.has(texIndex)) return cache.get(texIndex);
   let r = null;
+  const img = g.json.images?.[g.json.textures?.[texIndex]?.source];
   try {
-    const src = g.json.textures?.[texIndex]?.source;
-    const img = src !== undefined ? g.json.images?.[src] : null;
-    if (img && img.bufferView !== undefined && /png/.test(img.mimeType ?? 'image/png')) {
+    if (img && img.bufferView !== undefined) {
       const bv = g.json.bufferViews[img.bufferView];
-      const bytes = g.bin.subarray(bv.byteOffset ?? 0, (bv.byteOffset ?? 0) + bv.byteLength);
-      const d = decodePng(Buffer.from(bytes));
+      const d = readPicture(g.bin.subarray(bv.byteOffset ?? 0, (bv.byteOffset ?? 0) + bv.byteLength));
       if (d) r = thumbTexture(d.width, d.height, d.rgba);
     }
   } catch {
     r = null;
   }
+  if (img && !r) unread?.push(img.name ?? `picture ${texIndex}`);
   cache.set(texIndex, r);
   return r;
 }
@@ -140,9 +143,10 @@ function localOf(n) {
  * factor; a portal building's rooms (cells past 0) left out, and an invisible or an additive surface left out as the item
  * pictures leave them. With `factors` (an imported model's picture, Map-maker II's tenth wave) a surface with no picture is
  * drawn in its own base colour factor rather than the converter's grey, since a home-made model is often coloured by its
- * factors alone; the library's own pictures leave it off and are drawn exactly as before.
+ * factors alone; the library's own pictures leave it off and are drawn exactly as before. `unread`, a list, takes the name of
+ * each picture that would not read, whose surface is drawn without it.
  */
-export function glbMeshes(buf, { factors = false } = {}) {
+export function glbMeshes(buf, { factors = false, unread = null } = {}) {
   const g = readGlb(buf);
   const out = [];
   const cache = new Map();
@@ -167,9 +171,9 @@ export function glbMeshes(buf, { factors = false } = {}) {
         const nor = p.attributes.NORMAL !== undefined ? accessor(g, p.attributes.NORMAL) : null;
         const uv = p.attributes.TEXCOORD_0 !== undefined ? accessor(g, p.attributes.TEXCOORD_0) : null;
         const idx = p.indices !== undefined ? accessor(g, p.indices) : Uint32Array.from({ length: pos.length / 3 }, (_, i) => i);
-        const base = imageOf(g, mat?.pbrMetallicRoughness?.baseColorTexture?.index, cache);
+        const base = imageOf(g, mat?.pbrMetallicRoughness?.baseColorTexture?.index, cache, unread);
         const texture = base ? { ...base, alphaTest: mat?.alphaMode === 'MASK' ? (mat.alphaCutoff ?? 0.5) : mat?.alphaMode === 'BLEND' ? 0.25 : 0 } : null;
-        const emissive = imageOf(g, mat?.emissiveTexture?.index, cache);
+        const emissive = imageOf(g, mat?.emissiveTexture?.index, cache, unread);
         const P = new Float32Array(pos.length);
         const N = nor ? new Float32Array(nor.length) : null;
         for (let i = 0; i < pos.length; i += 3) {
@@ -371,6 +375,8 @@ export function buildLibrary({ root, log = () => {}, now = Date.now(), tune = LI
   let kept = 0;
   let none = 0;
   let bytes = 0;
+  /** The models drawn without a picture of theirs, which would not read: `<pack>/<model>`. */
+  const unread = [];
   const pictured = new Set();
   for (const [id, d] of draw) {
     const glb = join(root, d.pack, d.file);
@@ -387,11 +393,13 @@ export function buildLibrary({ root, log = () => {}, now = Date.now(), tune = LI
       continue;
     }
     let pic = null;
+    const missed = [];
     try {
-      pic = pictureOf(readFileSync(glb), d.building, tune);
+      pic = pictureOf(readFileSync(glb), d.building, tune, { unread: missed });
     } catch {
       pic = null;
     }
+    if (missed.length) unread.push(`${d.pack}/${id}`);
     if (!pic) {
       none++;
       continue;
@@ -411,6 +419,7 @@ export function buildLibrary({ root, log = () => {}, now = Date.now(), tune = LI
   kept += looks.kept;
   none += looks.none;
   bytes += looks.bytes;
+  unread.push(...looks.unread);
   if (looks.read) log(`library: looks, ${looks.entries.length} of yours (${looks.drawn} drawn, ${looks.kept} kept, ${looks.none} drew nothing${looks.missing.length ? `; ${looks.missing.join('; ')}` : ''})`);
   // An entry whose model drew nothing has no picture, and the window shows its initials.
   for (const e of entries) if (e.pic && e.pic.startsWith('library/') && !pictured.has(e.pic)) e.pic = null;
@@ -431,7 +440,7 @@ export function buildLibrary({ root, log = () => {}, now = Date.now(), tune = LI
   writeFileSync(join(outDir, 'library.json'), JSON.stringify(index));
   const bySource = {};
   for (const e of entries) bySource[e.s] = (bySource[e.s] ?? 0) + 1;
-  return { index, bySource, drawn, kept, none, swept, reused: [...propIcon.keys()].length, pictures: pictured.size, bytes, ms: Date.now() - started };
+  return { index, bySource, drawn, kept, none, unread, swept, reused: [...propIcon.keys()].length, pictures: pictured.size, bytes, ms: Date.now() - started };
 }
 
 /** The looks file of a placements folder, read as the game reads it (no rows for none, or one that does not read). */
@@ -485,7 +494,7 @@ export function lookFiles(root, row, cache = new Map()) {
  * and the props' view); one that draws nothing has none. `read` false where there is no folder or no file.
  */
 export function libraryLooks(root, placements, tune = LIBRARY_PASS) {
-  const out = { read: false, entries: [], pictured: [], drawn: 0, kept: 0, none: 0, bytes: 0, missing: [] };
+  const out = { read: false, entries: [], pictured: [], drawn: 0, kept: 0, none: 0, bytes: 0, missing: [], unread: [] };
   const file = readLooksAt(placements);
   if (!file) return out;
   out.read = true;
@@ -506,12 +515,13 @@ export function libraryLooks(root, placements, tune = LIBRARY_PASS) {
       continue;
     }
     const meshes = [];
+    const missed = [];
     let tri = 0;
     for (const f of files) {
       const abs = join(root, f);
       if (!existsSync(abs)) continue;
       try {
-        for (const m of glbMeshes(readFileSync(abs))) {
+        for (const m of glbMeshes(readFileSync(abs), { unread: missed })) {
           meshes.push(m);
           tri += Math.floor(m.indices.length / 3);
         }
@@ -519,6 +529,7 @@ export function libraryLooks(root, placements, tune = LIBRARY_PASS) {
         /* a GLB that does not read is left out of the picture */
       }
     }
+    if (missed.length) out.unread.push(`looks/${row.id}`);
     entry.tri = tri;
     const pic = meshes.length ? renderThumbnail(meshes, { size: tune.size, view: 'wear', yawDeg: tune.yawDeg, pitchDeg: tune.pitchDeg, flipX: false }) : null;
     if (!pic) {

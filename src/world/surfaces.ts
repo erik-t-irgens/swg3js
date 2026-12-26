@@ -14,6 +14,7 @@ import type { GLTF, GLTFLoader, GLTFLoaderPlugin, GLTFParser } from 'three/examp
 import { frac, makeClock, stepClock, type FlipClock, type FlipMode } from './surfaceClock.ts';
 import { skinnedPlugin } from '../core/skinnedLoad.ts';
 import { markEnd, markStart, ST_MODELS } from '../core/loadTimes.ts';
+import { packedPictures } from './packedPictures.ts';
 
 /** The converter's `extras.swg` on a material (tools/swg/glb.mjs). */
 export interface SwgSurface {
@@ -722,6 +723,9 @@ type PictureLoader = { isImageBitmapLoader?: boolean; options?: ImageBitmapOptio
  * drives three's own loader both ways, with and without the shared pictures. A picture held by address (`uri`), a loader
  * that is not the parser's bitmap loader (no `createImageBitmap`: a node test, an old Safari; an extension's own loader) or
  * the switch off leave the picture to three's own way.
+ *
+ * A picture packed for the graphics card (`packedPictures.ts`) is none of the browser's to decode: it goes to its own loader
+ * through the same branch of three's, whatever the switch says.
  */
 class DirectPicturesPlugin implements GLTFLoaderPlugin {
   readonly name = 'SWG_direct_pictures';
@@ -731,7 +735,8 @@ class DirectPicturesPlugin implements GLTFLoaderPlugin {
     if (typeof own !== 'function') return;
     // This parser's own, never three's prototype: every other loader's parser is left as three made it.
     parser.loadImageSource = function (this: GLTFParser, sourceIndex: number, loader: THREE.Loader): Promise<THREE.Texture> {
-      return own.call(this, sourceIndex, directDecoder(parser, sourceIndex, loader) ?? loader);
+      const packed = loader === (parser.textureLoader as unknown) ? packedPictures.loaderFor(parser, sourceIndex) : null;
+      return own.call(this, sourceIndex, packed ?? directDecoder(parser, sourceIndex, loader) ?? loader);
     };
   }
 }

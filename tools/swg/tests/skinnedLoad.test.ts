@@ -200,6 +200,10 @@ ok(SKINNED_STATS.joints >= 2 && SKINNED_STATS.padded >= 2 && SKINNED_STATS.byRun
   }
   ok(loaders >= 10, `the loaders under src/ were found (${loaders})`);
   ok(bare.length === 0, `every one goes through surfaces.withPlugin or registers skinnedPlugin, the rig's excepted (${bare.join(', ') || 'none bare'})`);
+  // The two readers whose files hold a hundred moves and more read them by turns (`moveTurns.ts`, run by `screenLoads.test.ts`).
+  const read = (rel: string): string => readFileSync(join(srcDir, rel), 'utf8');
+  ok(/const loader = new GLTFLoader\(\)\.register\(skinnedPlugin\)\.register\(movesPlugin\);/.test(read('player/character.ts')) && /clips = loader\.loadAsync\(rigUrl\)/.test(read('player/character.ts')), "a species' twelve hundred moves are read by turns");
+  ok(/this\.loader\.register\(movesPlugin\);/.test(read('world/mobiles/assets.ts')), "and a townsperson's");
 }
 
 // ---- 4. The joint re-pointing and the effects' skinned stand-ins write floats. ----

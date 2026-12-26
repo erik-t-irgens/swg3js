@@ -289,7 +289,7 @@ const never = (): Vec3 => {
   ok(v.onUpdate !== glow && !!done.gait, 'the update is a new one that carries the clips');
   v.speed = 12;
   for (let i = 0; i < 60; i++) v.onUpdate!(1 / 30, v, null);
-  ok(glowCalls === 60, `and the update it had before (the engine glow's) still runs every frame (${glowCalls} of 60)`);
+  ok(glowCalls === 60, `and the update it had before (the engines') still runs every frame (${glowCalls} of 60)`);
   const rose = placeOf(v).y - pod.idleHp![1];
   ok(done.gait!.running && near(rose, RUN_RISE, 0.02), `at 12 m/s the run plays and the pilot has risen ${rose.toFixed(2)} m with the cockpit`);
   v.speed = 0;
@@ -397,7 +397,7 @@ const root = fileURLToPath(new URL('../../../', import.meta.url));
   const spawnAt = garage.indexOf('const pod = isPod(def);');
   ok(spawnAt > 0 && /if \(pod\) \{\s*const \{[^}]*\} = seatPod\(v, \{ id: def\.id, model, clips: animations, speeds: def\.clipSpeeds, find: findHardpoint,/.test(garage.slice(spawnAt, spawnAt + 600)), 'the garage decides a pod by isPod(def) and seats it with seatPod over the vehicle itself');
   ok(/if \(animations\.length && !pod\)/.test(garage), 'and keeps the old animation branch for everything that is not a pod');
-  ok(spawnAt > garage.indexOf('if (glow) wireEngineGlow(v, glow);'), "seated after the engine glow's update is wired, so seatPod has it to chain");
+  ok(spawnAt > garage.indexOf("if (def.source !== 'creature') wireEngines(v, engines);"), "seated after the engines' update is wired, so seatPod has it to chain");
   // The clips are the model's own (`instance`: a hybrid's, its cockpit pod's).
   ok(/const gait = isPod\(def\) && animations\.length \? podGait\(model, animations, def\.clipSpeeds\) : null;/.test(garage), "another player's picture of a pod asks the same isPod and gets the same clips");
   ok(!/\bkind === 'podracer' && def\.source/.test(garage), 'and nothing decides it by the kind a vehicle is tried as');

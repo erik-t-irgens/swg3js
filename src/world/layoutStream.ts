@@ -91,9 +91,10 @@ export const COLLIDER_MIN_RADIUS = 1.5;
  * kilometre, so read the same way a crate in a cantina would be solid from half a mile away. Taken
  * as a plain distance to the thing itself and measured over every converted world, the worst spot
  * in the game is 360 colliders and 57,440 triangles (a town on the desert world; Corellia's worst is
- * 295 and 68,683). That is about 25 ms of building, and only when the whole lot arrives at once,
- * which happens behind a loading screen: the sweep runs when the player has moved twelve metres, so
- * walking into a town brings them in a few at a time.
+ * 295 and 68,683). That is about 25 ms of building. The sweep runs when the player has moved twelve
+ * metres, and one step of twelve metres can want all of it, or a cave of 120 pieces that stands 680 m
+ * off and carries a load distance of 512: so a sweep only says what is wanted, and it is made a piece
+ * at a time (`makeSolids`).
  */
 const COLLIDER_INDOOR_RANGE = 60;
 
@@ -195,9 +196,29 @@ export function isToolOnly(template: string): boolean {
 }
 
 /**
+ * What a body could reach in this many seconds is made solid at once, whatever it takes. Between a wall being made and a body
+ * being stopped by it lie the rest of that frame and the world's next step, since no question sees a solid before the world has
+ * stepped; and the speed is an average of the last tenth of a second. The slowest frame counted is 50 ms, so a quarter of a
+ * second is twice what that comes to.
+ */
+const SOLID_REACH_S = 0.25;
+/** And never less than this many metres: one who stands still may run, jump or be thrown the next moment. */
+export const SOLID_REACH_LEAST = 4;
+/**
+ * The share of a frame's time the rest is made in, and at least one piece: about 1.1 ms of a frame at 144 a second. A share of the
+ * time and not a count of pieces, so a town is solid after as many seconds on a slow PC as on a fast one: a sixth of every second
+ * makes the 56 ms the worst step of a walk through Theed wants in a third of a second.
+ */
+export const SOLID_SHARE = 1 / 6;
+/** The longest a frame counts as, seconds: a stop of half a second is not followed by a tenth of one spent here. */
+const SOLID_FRAME = 0.05;
+/** The player's speed is what they covered in this many seconds: a body moves on whole steps, so on a fast screen some frames hold none. */
+const SPEED_OVER = 0.1;
+
+/**
  * The widest radius the collider sweep reaches for. An object wider than this (the Star Destroyer,
- * whose radius counts from a model origin that is not its middle) is "huge": its collision is built
- * with its tier, whatever the player's distance, a piece at a time. The converter makes shells by the same number.
+ * whose radius counts from a model origin that is not its middle) is "huge": its collision is wanted
+ * with its tier, whatever the player's distance, and its primitives are made in pieces. The converter makes shells by the same number.
  */
 const COLLIDER_RADIUS_CAP = HUGE_RADIUS;
 /**
@@ -208,16 +229,44 @@ const COLLIDER_RADIUS_CAP = HUGE_RADIUS;
 const FOLD_MS_PER_MESH = 0.0024;
 /** A huge object's collision is built in pieces of at most this many triangles (about 2 ms each with TRIMESH_FLAGS). */
 const HUGE_PIECE_TRIANGLES = 4000;
-/** Milliseconds of huge-object pieces built per update (at least one piece a call). */
-const HUGE_BUILD_MS = 3;
 
-/** A huge object's collision being built: its shell (undefined until that is looked up, null for none), which primitive, its pieces once split, and the next piece. */
-interface HugeJob {
+/** Triangles as the physics takes them. */
+interface Triangles {
+  vertices: Float32Array;
+  indices: Uint32Array;
+}
+
+/**
+ * One thing that is wanted solid and is not yet whole. It leaves the queue with its last piece, and until then whoever asks is told
+ * "not yet" (`cellsSolid`, `builtAt`, `solidsWait`), though a ray may find the pieces that stand.
+ */
+interface SolidJob {
   o: PlacedObject;
+  /** How far any part of it can be from its origin: over the ground, and in any direction. */
+  flat: number;
+  round: number;
+  /** Metres from the player to its nearest edge at the last update: nought and less where they stand within it. */
+  near: number;
+  /** A huge object's shell: undefined until it is looked up, null for none. */
   shell: Shell | null | undefined;
+  /** Which of its primitives is next, -1 before the first is looked for. */
   prim: number;
-  pieces: { vertices: Float32Array; indices: Uint32Array }[] | null;
+  /** A huge object's primitive cut up, and the next of its pieces. */
+  pieces: Triangles[] | null;
   next: number;
+}
+
+/** Whether any part of what a job makes may be within `r` metres of a point over the ground. */
+function jobNear(job: SolidJob, x: number, z: number, r: number): boolean {
+  const dx = job.o.x - x;
+  const dz = job.o.z - z;
+  const reach = r + job.flat;
+  return dx * dx + dz * dz <= reach * reach;
+}
+
+/** A model's primitive by number, an imported model's collider-only stand-ins (`LoadedModel.colliderOnly`) after its drawn ones; null past the last. */
+function primitiveAt(model: LoadedModel, i: number): Primitive | null {
+  return model.primitives[i] ?? model.colliderOnly?.[i - model.primitives.length] ?? null;
 }
 // Which placed copies cast the sun's shadow is the casters' rule (`shadowCasters.ts`): a model at least the Graphics
 // page's "Smallest shadow caster" casts, since casters are culled against the light's frustum rather than the
@@ -877,6 +926,23 @@ export class LayoutStreamer {
   onFloraCircle: ((e: Exclusion) => void) | null = null;
   private readonly colliders = new Map<PlacedObject, R.Collider[]>();
   /**
+   * The physics' step count (`Physics.steps`) when each thing's last piece was made: what is not here is not solid, though it may
+   * be begun. No question sees a solid until the world has stepped once after it was made, and the streamer runs in the world's
+   * update, before the frame's step: so `builtAt` counts a thing solid only once a step has followed.
+   */
+  private readonly wholeAt = new Map<PlacedObject, number>();
+  /** What is wanted solid and not yet whole, in no order: whoever makes the next piece looks for the nearest. */
+  private readonly solidQueue: SolidJob[] = [];
+  /** What became whole at step `freshAt`: solid, and seen by nobody until the next. */
+  private readonly fresh: SolidJob[] = [];
+  private freshAt = -1;
+  /** How far the player could get by the time a solid begun now stops them, metres: whatever is nearer is made at once (`measureReach`). */
+  private reach = Number.NaN;
+  /** Their speed at the last measure, m/s, the way they have gone since, and the time that took. */
+  private speed = Number.NaN;
+  private gone = Number.NaN;
+  private over = Number.NaN;
+  /**
    * Which object template each collider belongs to, so a ray that hits something can say what it is
    * made of (every template carries a surface type, and the planet's sound pack keeps the ones that
    * are not the default). Filled and emptied in the same two places the colliders themselves are.
@@ -955,8 +1021,6 @@ export class LayoutStreamer {
    * in a snapshot has, so a removal is one lookup and can never reach a snapshot object by accident.
    */
   private readonly placedByKey = new Map<string, PlacedObject>();
-  /** Huge objects whose collision is still being built, a few pieces an update. A field initialiser, as `huge`. */
-  private readonly hugeQueue: HugeJob[] = [];
   /**
    * The buildings that can host furniture, over the ground (`furnitureHost.ts`), by an index of their own:
    * the layout's objects at the places they were read in (`hostObjects`, a copy, since `objects` is spliced
@@ -985,14 +1049,9 @@ export class LayoutStreamer {
   private largestRadius = 0;
   private lastColliderX = Number.NaN;
   private lastColliderZ = Number.NaN;
-  /**
-   * The physics' step count when a placed object's collision was last made (`Physics.steps`). A collider
-   * is invisible to every query until the world has stepped once after it was made, and the sweep runs in
-   * the world's update before the frame's step, so `builtAt` counts nothing solid until a step has followed.
-   */
-  private collidersMadeAt = -1;
   /** Where the player stood at the last `update`, which is what the tiers load and drop by: what `builtAt` calls wanted. */
   private updateX = Number.NaN;
+  private updateY = Number.NaN;
   private updateZ = Number.NaN;
   /** The widest footprint of anything filed out of doors (capped), so `builtAt` knows how many regions to look in. */
   private largestFootprint = 0;
@@ -1004,11 +1063,11 @@ export class LayoutStreamer {
    */
   private readonly floorAsk: FloorAsk<PlacedObject, Region> = {
     region: (rx, rz) => this.regionsByNumber.get(regionNumber(rx, rz)),
-    // The sweep's own floor (`updateColliders`). A huge object is built with its tier a piece at a time and
-    // only in space, where nobody is stood, so it is left out rather than answered for piece by piece.
+    // The sweep's own rule (`sweepSolids`). A huge object comes with its tier and only in space, where nobody
+    // is stood, so it is left out.
     collides: (o) => !this.huge.has(o) && collidesByRule(o),
-    solid: (o) => this.colliders.has(o),
-    stepped: () => this.physics.steps > this.collidersMadeAt,
+    solid: (o) => this.wholeAt.has(o),
+    stepped: (o) => this.physics.steps > (this.wholeAt.get(o) ?? Infinity),
     wanted: (region, o) => boxDistance(this.updateX, this.updateZ, region.cx, region.cz) <= this.rangeOf(region, o.tier, this.floorRoom) && !colliderFar(o, this.updateX, this.updateZ, 1),
   };
   /**
@@ -1409,6 +1468,7 @@ export class LayoutStreamer {
   ) {
     this.scene = scene;
     this.physics = physics;
+    physics.solidsWait = this.solidsWait;
     this.pack = pack;
     this.effects = effects;
     this.ranges = TIERS.map((t) => t.range * (options.reach ?? 1));
@@ -1966,7 +2026,7 @@ export class LayoutStreamer {
   describePlaced(o: PlacedObject): { colliders: number; solidByRule: boolean; host: string | null; doorway: boolean; rooms: string; layoutIndex: number } {
     const flags = o.hostFlags ?? 0;
     return {
-      colliders: this.colliders.get(o)?.length ?? 0,
+      colliders: this.solidsOf(o),
       solidByRule: collidesByRule(o),
       host: o.host ? o.host.model : null,
       doorway: (flags & HOST_FLAG.doorway) !== 0,
@@ -2655,11 +2715,6 @@ export class LayoutStreamer {
         if (k >= 0) list.splice(k, 1);
       }
       this.removeColliders(p);
-      if (this.huge.has(p)) {
-        let keep = 0;
-        for (const job of this.hugeQueue) if (job.o !== p) this.hugeQueue[keep++] = job;
-        this.hugeQueue.length = keep;
-      }
       const rec = this.foldRecOf(p);
       if (rec) this.hideInPlace(p, true);
     }
@@ -3120,7 +3175,7 @@ export class LayoutStreamer {
   /** Load what is in range, drop what is not, keep collision around the player. */
   /**
    * What the layout places within `r` metres of a point, whether each is drawable right now, and how many
-   * colliders it has this instant (0 for anything the sweep has not made solid, or never will).
+   * colliders it has this instant (0 for anything that is not solid yet, to its last piece, or never will be).
    */
   describeNear(x: number, z: number, r: number): { template: string; model: string; d: number; radius: number; size: string; tier: number; contained: boolean; inManifest: boolean; loaded: boolean; region: string; regionState: string; colliders: number }[] {
     const out = [];
@@ -3143,7 +3198,7 @@ export class LayoutStreamer {
         const v = box.getSize(new THREE.Vector3());
         size = `${v.x.toFixed(2)}x${v.y.toFixed(2)}x${v.z.toFixed(2)} (${loaded.primitives.length} prims)`;
       }
-      out.push({ template: o.template, model: o.model, d: Math.round(d), radius: o.radius, size, tier: o.tier, contained: o.contained, inManifest: !!this.defOf(o.model, o.pack), loaded: !!this.loadedOf(o.model, o.pack), region: `${rx},${rz}`, regionState: state === null ? 'not loaded' : state === 'loading' ? 'loading' : state ? 'loaded' : 'no region', colliders: this.colliders.get(o)?.length ?? 0 });
+      out.push({ template: o.template, model: o.model, d: Math.round(d), radius: o.radius, size, tier: o.tier, contained: o.contained, inManifest: !!this.defOf(o.model, o.pack), loaded: !!this.loadedOf(o.model, o.pack), region: `${rx},${rz}`, regionState: state === null ? 'not loaded' : state === 'loading' ? 'loading' : state ? 'loaded' : 'no region', colliders: this.solidsOf(o) });
     }
     return out.sort((a, b) => a.d - b.d);
   }
@@ -3151,21 +3206,33 @@ export class LayoutStreamer {
   /**
    * Where one thing put down in play stands in the streamer, for the console: the size tier it is filed in,
    * whether that tier of its region is loaded, how many colliders it has this instant, and whether it stands
-   * in a room. Null for a key nothing was put down under. The sweep makes a placement solid on the update
-   * after its tier loads, and a query sees it only once the world has stepped after that.
+   * in a room. Null for a key nothing was put down under. A placement is wanted solid at the update after its
+   * tier loads and made in its turn (`makeSolids`), and a query sees it only once the world has stepped after that.
    */
   placedState(key: string): { tier: number; tierLoaded: boolean; colliders: number; contained: boolean } | null {
     const o = this.placedByKey.get(key);
     if (!o) return null;
     const state = this.regions.get(`${regionIndex(o.x)},${regionIndex(o.z)}`)?.tiers[o.tier];
-    return { tier: o.tier, tierLoaded: !!state && state !== 'loading', colliders: this.colliders.get(o)?.length ?? 0, contained: o.contained };
+    return { tier: o.tier, tierLoaded: !!state && state !== 'loading', colliders: this.solidsOf(o), contained: o.contained };
   }
 
-  update(playerPos: THREE.Vector3, inside: Building | null = null): void {
+  /** How many colliders a thing has, for the console: none until its last piece is in, since begun is not solid. */
+  private solidsOf(o: PlacedObject): number {
+    return this.wholeAt.has(o) ? this.colliders.get(o)!.length : 0;
+  }
+
+  /**
+   * What stands round the player brought up to where they are now. `dt` is the frame's time, whose share the solids still to make are
+   * given (`SOLID_SHARE`); without one there is no limit, and everything wanted is solid when this returns: behind a loading screen, in
+   * a jump's tunnel, and wherever the player has just been put (`World.jumpTo`).
+   */
+  update(playerPos: THREE.Vector3, inside: Building | null = null, dt = Infinity): void {
     if (this.disposed) return;
     const px = playerPos.x;
     const pz = playerPos.z;
+    this.measureReach(playerPos, dt);
     this.updateX = px;
+    this.updateY = playerPos.y;
     this.updateZ = pz;
     // 60 m of hysteresis between building and dropping, so this only needs to run as the
     // player moves, not every frame.
@@ -3196,12 +3263,30 @@ export class LayoutStreamer {
       if (this.loads >= MAX_CONCURRENT_LOADS) break;
       void this.loadTier(c.region, c.tier);
     }
-    if (Number.isNaN(this.lastColliderX) || Math.hypot(px - this.lastColliderX, pz - this.lastColliderZ) > 12) {
-      this.lastColliderX = px;
-      this.lastColliderZ = pz;
-      this.updateColliders(px, pz);
+    if (Number.isNaN(this.lastColliderX) || Math.hypot(px - this.lastColliderX, pz - this.lastColliderZ) > 12) this.sweepSolids(px, pz);
+    if (this.solidQueue.length) this.makeSolids(Math.min(dt, SOLID_FRAME) * 1000 * SOLID_SHARE);
+  }
+
+  /**
+   * How far the player could get in `SOLID_REACH_S`, by the speed they had over the last `SPEED_OVER` seconds, or have had since if
+   * that is more, so a start is seen in its first frames. One who is put somewhere else in one frame reads as very fast, and what
+   * stands there is made at once, as it should be. Without end where no frame's time is given, and measured afresh from there.
+   */
+  private measureReach(at: THREE.Vector3, dt: number): void {
+    if (!(dt < Infinity) || Number.isNaN(this.updateX)) {
+      this.speed = this.gone = this.over = 0;
+      this.reach = dt < Infinity ? SOLID_REACH_LEAST : Infinity;
+      return;
     }
-    this.buildHuge();
+    const x = at.x - this.updateX;
+    const y = at.y - this.updateY;
+    const z = at.z - this.updateZ;
+    this.gone += Math.sqrt(x * x + y * y + z * z);
+    this.over += dt;
+    this.reach = Math.max(SOLID_REACH_LEAST, SOLID_REACH_S * Math.max(this.speed, this.gone / Math.max(this.over, SPEED_OVER / 2)));
+    if (this.over < SPEED_OVER) return;
+    this.speed = this.gone / this.over;
+    this.gone = this.over = 0;
   }
 
   /** Scale the ranges the tiers load out to; what is now out of range drops on the next update, what is in loads. */
@@ -3512,96 +3597,13 @@ export class LayoutStreamer {
     return floorAt(x, z, this.largestFootprint, this.floorAsk);
   }
 
-  /** Huge objects' collider pieces still to build (what the loading screen and a jump wait for). */
-  get collidersPending(): number {
-    return this.hugeQueue.length;
-  }
-
-  /** A huge object's collision, to be built a piece at a time; marked as having colliders so nothing builds it twice. */
-  private queueHuge(o: PlacedObject): void {
-    this.colliders.set(o, []);
-    this.noteBlocker(o);
-    this.hugeQueue.push({ o, shell: undefined, prim: 0, pieces: null, next: 0 });
-  }
-
   /**
-   * Build huge objects' collision for up to HUGE_BUILD_MS (at least one piece a call): each primitive
-   * split once into pieces of HUGE_PIECE_TRIANGLES, each piece cleaned and built with TRIMESH_FLAGS
-   * where the object stands, in the exterior group as `addColliders` does. An object whose model is
-   * no longer loaded, or whose tier went (its colliders removed), is dropped from the queue. Called from
-   * `update`; the world also calls it while it waits in a hidden tab, where no frame runs `update`.
-   *
-   * One whose model has a shell in the converter's shapes gets that first, whole (it is one closed surface, some tens of
-   * milliseconds to read and as many to make, so one update does the one and the next the other): smaller ships meet it in
-   * place of the pieces, as they do a flown hull's, and everything else meets the pieces.
+   * How many things are still to be made solid (what a loading screen and a jump wait for), one more where a tier has come in and
+   * nobody has yet asked what of it is wanted: a wait that ended between the two would let the player go with a town's walls still to make.
    */
-  buildHuge(): void {
-    const queue = this.hugeQueue;
-    if (!queue.length) return;
-    const t0 = performance.now();
-    let built = 0;
-    while (queue.length && (built === 0 || performance.now() - t0 < HUGE_BUILD_MS)) {
-      const job = queue[0];
-      const o = job.o;
-      const model = this.loadedOf(o.model, o.pack);
-      const cols = this.colliders.get(o);
-      // An imported model's collider-only stand-in counted after its drawn pieces (Map-maker II's tenth wave; none on a converted one).
-      const total = model ? model.primitives.length + (model.colliderOnly?.length ?? 0) : 0;
-      if (!model || !cols || job.prim >= total) {
-        queue.shift();
-        continue;
-      }
-      if (job.shell === undefined) {
-        job.shell = shellOfFile(`${packIdOfRoot((o.pack ?? this.pack).root)}/${model.def.file}`);
-        built++;
-        continue;
-      }
-      if (job.shell && !cols.length) {
-        cols.push(standShell(this.physics, job.shell, o, o.q));
-        built++;
-        continue;
-      }
-      const prim = job.prim < model.primitives.length ? model.primitives[job.prim] : model.colliderOnly![job.prim - model.primitives.length];
-      if (!job.pieces) {
-        const posAttr = prim.geometry.getAttribute('position');
-        // A decal is never solid (`isDecal`): its client extent is nothing at all; nor is falling water (`walkThrough.ts`).
-        if (!posAttr || posAttr.count < 3 || posAttr.itemSize !== 3 || (posAttr as THREE.InterleavedBufferAttribute).isInterleavedBufferAttribute || isDecal(prim.material) || fallingWater(prim.material)) {
-          job.prim++;
-          continue;
-        }
-        // Nor an imported piece drawn and never collided (`-nocol`, Map-maker II's tenth wave): no converted material carries it.
-        if (prim.material.userData.swgNoCollide === true) {
-          job.prim++;
-          continue;
-        }
-        const idx = prim.geometry.getIndex();
-        const indices = idx ? new Uint32Array(idx.array as ArrayLike<number>) : Uint32Array.from({ length: posAttr.count - (posAttr.count % 3) }, (_, i) => i);
-        job.pieces = splitTrimesh(new Float32Array(posAttr.array as ArrayLike<number>), indices, HUGE_PIECE_TRIANGLES);
-        job.next = 0;
-        built++;
-        continue;
-      }
-      if (job.next >= job.pieces.length) {
-        job.prim++;
-        job.pieces = null;
-        continue;
-      }
-      const piece = job.pieces[job.next++];
-      const clean = cleanTrimesh(piece.vertices, piece.indices);
-      if (clean) {
-        const desc = R.ColliderDesc.trimesh(clean.vertices, clean.indices, TRIMESH_FLAGS)
-          .setTranslation(o.x, o.y, o.z)
-          .setRotation({ x: o.q.x, y: o.q.y, z: o.q.z, w: o.q.w })
-          .setFriction(0.8);
-        const groups = prim.cell === 0 ? STILL.outside : prim.cell > 0 ? STILL.room : STILL.any;
-        desc.setCollisionGroups(job.shell ? leftToShell(groups) : groups);
-        const col = this.physics.world.createCollider(desc);
-        cols.push(col);
-        if (prim.material.userData.invisible) this.physics.markPane(col.handle, true);
-        this.colliderTemplate.set(col.handle, o.template);
-      }
-      built++;
-    }
+  get collidersPending(): number {
+    if (this.disposed) return 0;
+    return this.solidQueue.length + (Number.isNaN(this.lastColliderX) ? 1 : 0);
   }
 
   /** How much of what `settled` waits for is in, 0 to 1 (1 with nothing to wait for). */
@@ -3892,15 +3894,15 @@ export class LayoutStreamer {
         await this.addToTier(loaded, o);
       }
       if (region.tiers[tier] !== loaded) return null;
-      // A huge object's collision comes with its tier, a few pieces an update, never keyed on the player's distance.
-      for (const o of objects) if (this.huge.has(o) && !this.colliders.has(o)) this.queueHuge(o);
+      // A huge object's collision comes with its tier, never keyed on the player's distance.
+      for (const o of objects) if (this.huge.has(o) && !this.colliders.has(o)) this.wantSolid(o);
       // A region that arrives already under the player's nose needs its interiors now.
       const tRooms = markStart();
       for (const b of loaded.buildings) {
         if (Math.hypot(b.x - this.lastInteriorX, b.z - this.lastInteriorZ) - b.radius <= this.interiorRange(b)) this.buildInterior(b);
       }
       markEnd(ST_SCENE, tRooms);
-      // Models that finished loading after the last collider pass get their collision next update.
+      // What came in after the last sweep is wanted solid at the next update, and made in its turn (`makeSolids`).
       this.lastColliderX = Number.NaN;
       return loaded;
     } finally {
@@ -4795,12 +4797,6 @@ export class LayoutStreamer {
         if (o.look) this.looks?.release(o);
       }
     }
-    // A huge object whose pieces were still being built stops being built.
-    if (this.hugeQueue.length) {
-      let keep = 0;
-      for (const job of this.hugeQueue) if (!t.objects.includes(job.o)) this.hugeQueue[keep++] = job;
-      this.hugeQueue.length = keep;
-    }
     if (this.effects) for (const h of t.effects) this.effects.remove(h);
     for (const w of t.waters) w.remove();
     // What the tier itself made, not the length of its list: the list is the region's own and can hold a
@@ -4809,8 +4805,13 @@ export class LayoutStreamer {
     region.tiers[tier] = null;
   }
 
-  /** Exact collision for the larger objects near the player; created and dropped as they move. */
-  private updateColliders(px: number, pz: number): void {
+  /**
+   * What is wanted solid round a point: exact collision for the larger objects near the player, let go of as they leave. It only
+   * says so (`wantSolid`); `makeSolids` makes it, so that a step which wants a whole palace costs a frame no more than another.
+   */
+  private sweepSolids(px: number, pz: number): void {
+    this.lastColliderX = px;
+    this.lastColliderZ = pz;
     // Distances count from an object's edge, not its centre: a palace is wider than the range,
     // and its collision must stay while the player walks its far wings.
     // `keys()` and not the entries: the values are not read here, and destructuring an entry makes
@@ -4838,109 +4839,249 @@ export class LayoutStreamer {
             // never solid, whatever its size.
             if (!collidesByRule(o) || this.colliders.has(o) || this.huge.has(o)) continue;
             if (colliderFar(o, px, pz, 1)) continue;
-            this.addColliders(o);
+            this.wantSolid(o);
           }
         }
       }
     }
   }
 
-  private addColliders(o: PlacedObject): void {
+  /** A thing put in the queue of what is to be made solid: from now on it is begun, and not whole. Nothing where its model is not loaded. */
+  private wantSolid(o: PlacedObject): void {
     const model = this.loadedOf(o.model, o.pack);
     if (!model) return;
-    const cols: R.Collider[] = [];
-    // A permanent row of a flora model (a tree the world editor put down, out of this world or another) is solid as a
-    // planting of it is, at the shapes the client authored for it (`rowFloraParts`): its trunk, a rock's cylinders,
-    // nothing at all for one the client walked through. Every triangle of a placed tree was a collider, its canopy a
-    // ceiling to walk on. Only for permanent rows: the snapshot's own placed trees keep their trimesh unless the knob says
-    // `'extent'` (`FLORA_COLLISION.placed`, to compare; changing the world's own trees is not the editor's pass).
-    if ((o.template.startsWith(PLACEMENT_KEY_PREFIX) || FLORA_COLLISION.placed === 'extent') && this.packFlora(model)) {
-      // At the row's one scale (a flora row's three were taken as its largest when it was stood).
-      const m = tmpM.compose(tmpV.set(o.x, o.y, o.z), o.q, o.scale ?? ONE);
-      const parts = rowFloraParts(model.def, m.elements, largestAxis(o.scale), model.radius, model.height, o.y, FLORA_COLLISION);
-      for (const part of parts) {
-        const col = this.physics.createStaticPart(part);
-        if (!col) continue;
-        if (o.contained) col.setCollisionGroups(STILL.room);
-        cols.push(col);
-        this.colliderTemplate.set(col.handle, o.effectsOf ?? o.template);
-      }
-      this.colliders.set(o, cols);
-      this.collidersMadeAt = this.physics.steps;
-      this.noteBlocker(o);
+    this.colliders.set(o, []);
+    // Its own size and never its snapshot's radius, which is a load distance: by that a cave 680 m off was at the player's feet.
+    const size = largestAxis(o.scale);
+    const round = footprintOf(model.def.bounds) * size;
+    this.solidQueue.push({ o, flat: footprintOf(model.def.bounds, tiltSin(o.q.x, o.q.z)) * size, round, near: Number.NaN, shell: this.huge.has(o) ? undefined : null, prim: -1, pieces: null, next: 0 });
+  }
+
+  /** And taken out of it again: whole, or no longer wanted. */
+  private unqueue(o: PlacedObject): void {
+    const queue = this.solidQueue;
+    for (let i = 0; i < queue.length; i++) {
+      if (queue[i].o !== o) continue;
+      const last = queue.pop()!;
+      if (last.o !== o) queue[i] = last;
       return;
     }
-    // An imported model's collider-only stand-in is built beside its drawn pieces (Map-maker II's tenth wave); every converted
-    // model has none, and walks exactly the list it always walked.
-    for (const prim of model.colliderOnly ? [...model.primitives, ...model.colliderOnly] : model.primitives) {
-      const posAttr = prim.geometry.getAttribute('position');
-      if (!posAttr || posAttr.count < 3) continue;
-      // An imported model's piece drawn and never collided (`-nocol`, `extras.swgNoCollide`): no converted material carries it.
-      if (prim.material.userData.swgNoCollide === true) continue;
-      // A basin's water drawn by the water system is water and not a floor: every triangle of a model
-      // is a collider here, so the fountains' surfaces were paving you stood on, and nothing you do on
-      // paving ripples. Left out, you step into the basin and wade as you would anywhere.
-      if (this.waterSurface && !o.contained && prim.cell <= 0 && isBasinWater(prim.material)) continue;
-      // A decal is a picture laid on what is under it and never a thing to walk on or into: the client's collision
-      // extent for every decal appearance is NULL. Made solid, the bombed house's 118 m scorch in Mos Eisley was a table
-      // top 0.57 m over the street round it and its 33 m wall decal an invisible wall out through the house's back.
-      if (isDecal(prim.material)) continue;
-      // Nor is a waterfall's falling water (the owner, 2026-10-31: "the waterfalls shouldn't be collidable"): its piece builds
-      // no collider and the rock or the basin it falls over stays solid; a model of nothing but falling water is solid nowhere.
-      if (fallingWater(prim.material)) continue;
-      const idx = prim.geometry.getIndex();
-      const indices = idx ? new Uint32Array(idx.array as ArrayLike<number>) : Uint32Array.from({ length: posAttr.count - (posAttr.count % 3) }, (_, i) => i);
-      // A scaled row's colliders take the scale baked into their vertices (the engine's trimesh has none of its own), on
-      // the copy made here before it is cleaned, so a degenerate triangle is judged at the size it stands.
-      const verts = new Float32Array(posAttr.array as ArrayLike<number>);
-      const sc = o.scale;
-      if (sc) {
-        for (let k = 0; k + 2 < verts.length; k += 3) {
-          verts[k] *= sc.x;
-          verts[k + 1] *= sc.y;
-          verts[k + 2] *= sc.z;
-        }
-      }
-      // Cleaned and flagged, as every other trimesh in the game is. This was the one path that did
-      // neither, which mattered less while it carried a few hundred big models and matters a great
-      // deal now that it carries the thousands of small ones a town's rooms are furnished with: a
-      // degenerate triangle under a character controller is an engine panic after which every call
-      // fails. Measured on the worst spot this change reaches it costs about sixty per cent more to
-      // build and makes the first step after insertion twenty-six times cheaper.
-      const clean = cleanTrimesh(verts, indices);
-      // Nothing survived the clean: every triangle was degenerate. That is a mesh with no collision
-      // to give rather than an error, and it is stepped over the way the huge path steps over one.
-      if (!clean) continue;
-      const desc = R.ColliderDesc.trimesh(clean.vertices, clean.indices, TRIMESH_FLAGS)
-        .setTranslation(o.x, o.y, o.z)
-        .setRotation({ x: o.q.x, y: o.q.y, z: o.q.z, w: o.q.w })
-        .setFriction(0.8);
-      // Building shells and interiors get their own collision groups so someone inside ignores the
-      // shell. A thing standing **in** a room is the room's, whatever cell its own primitives claim:
-      // a plain prop's are -1, which would leave it met from both sides (`STILL.any`) -- accepted
-      // by the player, and also by the weather's roof grid and the outdoor ground test, neither of
-      // which has any business finding a chair.
-      desc.setCollisionGroups(o.contained || prim.cell > 0 ? STILL.room : prim.cell === 0 ? STILL.outside : STILL.any);
-      const col = this.physics.world.createCollider(desc);
-      cols.push(col);
-      // A window's pane is a collider nobody sees: the grapple's dart refuses it, and the rope still bends on it.
-      if (prim.material.userData.invisible) this.physics.markPane(col.handle, true);
-      // The template it really is, which is what its surface is looked up by: a thing put down in play is
-      // filed under a name of its own and carries its template beside it, so a permanent crate, a saved prop
-      // and a fitting are heard as what they are.
-      this.colliderTemplate.set(col.handle, o.effectsOf ?? o.template);
+  }
+
+  /**
+   * What is wanted made solid, a piece at a time, the soonest reached first: everything the player could reach in the next quarter
+   * of a second (`measureReach`) whatever it takes, and of the rest as much as `ms` still holds, but never less than one piece in
+   * all, so the queue always ends. One queue, and one maker of pieces for all of it (`makePiece`).
+   *
+   * The nearest is found by looking through them all, once a thing: a few hundred at the most, where a town comes in.
+   */
+  private makeSolids(ms: number): void {
+    const queue = this.solidQueue;
+    const reach = this.reach;
+    for (const job of queue) {
+      // Two bounds, both short of the true distance, and so the longer one: over the ground, by how far it reaches as it is turned,
+      // and through the air, by its farthest corner. A ship high over a town reaches none of it soon.
+      const x = job.o.x - this.updateX;
+      const y = job.o.y - this.updateY;
+      const z = job.o.z - this.updateZ;
+      job.near = Math.max(Math.sqrt(x * x + z * z) - job.flat, Math.sqrt(x * x + y * y + z * z) - job.round);
     }
-    this.colliders.set(o, cols);
-    // Invisible to a query until the world has stepped: `builtAt` counts nothing solid until then.
-    this.collidersMadeAt = this.physics.steps;
-    // A thing that came to no collider at all (a decal, every triangle degenerate) is cover for nobody.
-    if (cols.length) this.noteBlocker(o);
+    const until = performance.now() + ms;
+    let made = false;
+    while (queue.length) {
+      let job = queue[0];
+      for (const other of queue) if (other.near < job.near) job = other;
+      const waits = job.near > reach;
+      if (waits && made && performance.now() >= until) return;
+      const model = this.loadedOf(job.o.model, job.o.pack);
+      // Its model let go of while it waited: wanted again by the next sweep that finds it loaded.
+      if (!model) {
+        this.removeColliders(job.o);
+        continue;
+      }
+      made = true;
+      try {
+        while (!this.makePiece(job, model)) if (waits && performance.now() >= until) return;
+      } catch (err) {
+        // A piece the engine will not have: the thing is let go of, or it would be asked for again every frame, with nothing after it
+        // ever made and whoever waits behind a screen waiting for good. The next sweep wants it again.
+        this.removeColliders(job.o);
+        throw err;
+      }
+      this.unqueue(job.o);
+      this.solidNow(job);
+    }
+  }
+
+  /** A thing's last piece is made: it is solid, though no question sees that until the world has stepped (`fresh`). */
+  private solidNow(job: SolidJob): void {
+    const steps = this.physics.steps;
+    if (this.freshAt !== steps) this.fresh.length = 0;
+    this.freshAt = steps;
+    this.fresh.push(job);
+    this.wholeAt.set(job.o, steps);
+    // One that came to no collider at all (a decal, every triangle degenerate) is cover for nobody.
+    if (this.colliders.get(job.o)?.length) this.noteBlocker(job.o);
+  }
+
+  /** Everything wanted where the player was last, made solid now: for whoever waits in a hidden tab, where no frame runs `update`. */
+  finishSolids(): void {
+    if (this.disposed || Number.isNaN(this.updateX)) return;
+    if (Number.isNaN(this.lastColliderX)) this.sweepSolids(this.updateX, this.updateZ);
+    this.reach = Infinity;
+    if (this.solidQueue.length) this.makeSolids(Infinity);
+  }
+
+  /**
+   * Whether anything whose edge is within `r` metres of a point over the ground is wanted solid and is not yet, or is so new that no
+   * question sees it (`Physics.solidsWait`): "there is nothing here" is then no answer yet. For whoever is about to put something
+   * down, or to make a ship solid where it is. A tier that has just come in is swept first, so what of it is wanted is known.
+   */
+  readonly solidsWait = (x: number, z: number, r: number): boolean => {
+    if (this.disposed || Number.isNaN(this.updateX)) return false;
+    if (Number.isNaN(this.lastColliderX)) this.sweepSolids(this.updateX, this.updateZ);
+    for (const job of this.solidQueue) if (jobNear(job, x, z, r)) return true;
+    if (this.freshAt === this.physics.steps) for (const job of this.fresh) if (jobNear(job, x, z, r) && this.wholeAt.has(job.o)) return true;
+    return false;
+  };
+
+  /**
+   * The next piece of a thing: planted flora whole, a huge object's shell read, that shell stood, one of its primitives cut up, one
+   * of the cuts, and for everything else one primitive, left whole. Answers whether that was the last.
+   *
+   * A huge object whose model has a shell in the converter's shapes gets that first (it is one closed surface, some tens of
+   * milliseconds to read and as many to make, so the one and the other are a piece each): smaller ships meet it in place of the
+   * pieces, as they do a flown hull's, and everything else meets the pieces.
+   */
+  private makePiece(job: SolidJob, model: LoadedModel): boolean {
+    const o = job.o;
+    const cols = this.colliders.get(o)!;
+    if (job.prim < 0) {
+      // A permanent row of a flora model (a tree the world editor put down, out of this world or another) is solid as a
+      // planting of it is, at the shapes the client authored for it (`rowFloraParts`): its trunk, a rock's cylinders,
+      // nothing at all for one the client walked through. Every triangle of a placed tree was a collider, its canopy a
+      // ceiling to walk on. Only for permanent rows: the snapshot's own placed trees keep their trimesh unless the knob says
+      // `'extent'` (`FLORA_COLLISION.placed`, to compare; changing the world's own trees is not the editor's pass).
+      if ((o.template.startsWith(PLACEMENT_KEY_PREFIX) || FLORA_COLLISION.placed === 'extent') && this.packFlora(model)) {
+        // At the row's one scale (a flora row's three were taken as its largest when it was stood).
+        const m = tmpM.compose(tmpV.set(o.x, o.y, o.z), o.q, o.scale ?? ONE);
+        for (const part of rowFloraParts(model.def, m.elements, largestAxis(o.scale), model.radius, model.height, o.y, FLORA_COLLISION)) {
+          const col = this.physics.createStaticPart(part);
+          if (!col) continue;
+          if (o.contained) col.setCollisionGroups(STILL.room);
+          cols.push(col);
+          this.colliderTemplate.set(col.handle, o.effectsOf ?? o.template);
+        }
+        return true;
+      }
+      job.prim = this.nextSolid(o, model, 0);
+    }
+    if (job.shell === undefined) {
+      job.shell = shellOfFile(`${packIdOfRoot((o.pack ?? this.pack).root)}/${model.def.file}`);
+      return false;
+    }
+    if (job.shell && !cols.length) {
+      cols.push(standShell(this.physics, job.shell, o, o.q));
+      return false;
+    }
+    const prim = primitiveAt(model, job.prim);
+    if (!prim) return true;
+    if (!job.pieces) {
+      const all = this.trianglesOf(o, prim);
+      if (this.huge.has(o)) {
+        job.pieces = splitTrimesh(all.vertices, all.indices, HUGE_PIECE_TRIANGLES);
+        job.next = 0;
+        return false;
+      }
+      this.standPiece(job, prim, all, cols);
+    } else {
+      if (job.next < job.pieces.length) this.standPiece(job, prim, job.pieces[job.next++], cols);
+      if (job.next < job.pieces.length) return false;
+      job.pieces = null;
+    }
+    job.prim = this.nextSolid(o, model, job.prim + 1);
+    return primitiveAt(model, job.prim) === null;
+  }
+
+  /** The first of a model's primitives from `i` on that is solid, or the number past the last. */
+  private nextSolid(o: PlacedObject, model: LoadedModel, i: number): number {
+    for (let prim = primitiveAt(model, i); prim && !this.solidPrimitive(o, prim); prim = primitiveAt(model, i)) i++;
+    return i;
+  }
+
+  /** Whether a primitive of a thing is ever solid: every rule there is, and the one place they stand. */
+  private solidPrimitive(o: PlacedObject, prim: Primitive): boolean {
+    const posAttr = prim.geometry.getAttribute('position');
+    // Three numbers a vertex, one after another, or they cannot be read as triangles: a converted file's always are.
+    if (!posAttr || posAttr.count < 3 || posAttr.itemSize !== 3 || (posAttr as THREE.InterleavedBufferAttribute).isInterleavedBufferAttribute) return false;
+    // An imported model's piece drawn and never collided (`-nocol`, `extras.swgNoCollide`): no converted material carries it.
+    if (prim.material.userData.swgNoCollide === true) return false;
+    // A basin's water drawn by the water system is water and not a floor: every triangle of a model
+    // is a collider here, so the fountains' surfaces were paving you stood on, and nothing you do on
+    // paving ripples. Left out, you step into the basin and wade as you would anywhere.
+    if (this.waterSurface && !o.contained && prim.cell <= 0 && isBasinWater(prim.material)) return false;
+    // A decal is a picture laid on what is under it and never a thing to walk on or into: the client's collision
+    // extent for every decal appearance is NULL. Made solid, the bombed house's 118 m scorch in Mos Eisley was a table
+    // top 0.57 m over the street round it and its 33 m wall decal an invisible wall out through the house's back.
+    if (isDecal(prim.material)) return false;
+    // Nor is a waterfall's falling water (the owner, 2026-10-31: "the waterfalls shouldn't be collidable"): its piece builds
+    // no collider and the rock or the basin it falls over stays solid; a model of nothing but falling water is solid nowhere.
+    return !fallingWater(prim.material);
+  }
+
+  /** A primitive's triangles, copied out at the size the thing stands. */
+  private trianglesOf(o: PlacedObject, prim: Primitive): Triangles {
+    const posAttr = prim.geometry.getAttribute('position');
+    const idx = prim.geometry.getIndex();
+    const indices = idx ? new Uint32Array(idx.array as ArrayLike<number>) : Uint32Array.from({ length: posAttr.count - (posAttr.count % 3) }, (_, i) => i);
+    // A scaled row's colliders take the scale baked into their vertices (the engine's trimesh has none of its own), on
+    // the copy made here before it is cleaned, so a degenerate triangle is judged at the size it stands.
+    const vertices = new Float32Array(posAttr.array as ArrayLike<number>);
+    const sc = o.scale;
+    if (sc) {
+      for (let k = 0; k + 2 < vertices.length; k += 3) {
+        vertices[k] *= sc.x;
+        vertices[k + 1] *= sc.y;
+        vertices[k + 2] *= sc.z;
+      }
+    }
+    return { vertices, indices };
+  }
+
+  /** One of a thing's solids stood where the thing stands. */
+  private standPiece(job: SolidJob, prim: Primitive, piece: Triangles, cols: R.Collider[]): void {
+    const o = job.o;
+    // Cleaned and flagged, as every other trimesh in the game is: a degenerate triangle under a character controller is an
+    // engine panic after which every call fails. Measured on a town's rooms it costs about sixty per cent more to build and
+    // makes the first step after insertion twenty-six times cheaper.
+    const clean = cleanTrimesh(piece.vertices, piece.indices);
+    // Nothing survived the clean: every triangle was degenerate. That is a mesh with no collision to give rather than an error.
+    if (!clean) return;
+    const desc = R.ColliderDesc.trimesh(clean.vertices, clean.indices, TRIMESH_FLAGS)
+      .setTranslation(o.x, o.y, o.z)
+      .setRotation({ x: o.q.x, y: o.q.y, z: o.q.z, w: o.q.w })
+      .setFriction(0.8);
+    // Building shells and interiors get their own collision groups so someone inside ignores the
+    // shell. A thing standing **in** a room is the room's, whatever cell its own primitives claim:
+    // a plain prop's are -1, which would leave it met from both sides (`STILL.any`) -- accepted
+    // by the player, and also by the weather's roof grid and the outdoor ground test, neither of
+    // which has any business finding a chair.
+    const groups = o.contained || prim.cell > 0 ? STILL.room : prim.cell === 0 ? STILL.outside : STILL.any;
+    desc.setCollisionGroups(job.shell ? leftToShell(groups) : groups);
+    const col = this.physics.world.createCollider(desc);
+    cols.push(col);
+    // A window's pane is a collider nobody sees: the grapple's dart refuses it, and the rope still bends on it.
+    if (prim.material.userData.invisible) this.physics.markPane(col.handle, true);
+    // The template it really is, which is what its surface is looked up by: a thing put down in play is
+    // filed under a name of its own and carries its template beside it, so a permanent crate, a saved prop
+    // and a fitting are heard as what they are.
+    this.colliderTemplate.set(col.handle, o.effectsOf ?? o.template);
   }
 
   /**
    * The placed flora's colliders made again by the rule in force (`FLORA_COLLISION.placed` moved, `__debug.flora({
-   * collision: { placed } })`): every placed object of a flora model with collision now let go, the sweep building them
-   * again on the next update. A console's work, never a frame's. Answers how many were let go.
+   * collision: { placed } })`): every placed object of a flora model with collision now let go, and wanted again at the
+   * next update, to be made in its turn (`makeSolids`). A console's work, never a frame's. Answers how many were let go.
    */
   refreshPlacedFlora(): number {
     const going: PlacedObject[] = [];
@@ -4956,6 +5097,8 @@ export class LayoutStreamer {
   private removeColliders(o: PlacedObject): void {
     const cols = this.colliders.get(o);
     if (!cols) return;
+    // Not whole: it waits, begun or not, and is waited for no more.
+    if (!this.wholeAt.delete(o)) this.unqueue(o);
     // (A huge object's shell is the first of them.)
     if (cols.length && this.huge.has(o)) forgetShell(this.physics, cols[0]);
     for (const c of cols) {
@@ -5062,7 +5205,7 @@ export class LayoutStreamer {
   }
 
   get colliderCount(): number {
-    return this.colliders.size;
+    return this.wholeAt.size;
   }
 
   /**
@@ -5248,7 +5391,8 @@ export class LayoutStreamer {
     if (!state) return true;
     const b = state.building;
     if (!this.buildings.has(b)) return false;
-    return !b.object || this.colliders.has(b.object);
+    // Whole, and not only begun: with half its pieces made a room may have its walls and no floor.
+    return !b.object || this.wholeAt.has(b.object);
   }
 
   /**
@@ -5595,7 +5739,7 @@ export class LayoutStreamer {
   }
 
   get status(): string {
-    return `${this.loadedInstances}/${this.objects.length} snapshot objects in view, ${this.loadedModels} models, ${this.colliders.size} exact colliders, ${this.interiorCount} interiors built`;
+    return `${this.loadedInstances}/${this.objects.length} snapshot objects in view, ${this.loadedModels} models, ${this.wholeAt.size} exact colliders, ${this.interiorCount} interiors built`;
   }
 
   dispose(): void {
@@ -5604,7 +5748,8 @@ export class LayoutStreamer {
     for (const b of this.buildings) this.dropInterior(b);
     for (const region of this.regions.values()) for (let t = 0; t < TIERS.length; t++) this.unloadTier(region, t);
     for (const o of [...this.colliders.keys()]) this.removeColliders(o);
-    this.hugeQueue.length = 0;
+    this.fresh.length = 0;
+    if (this.physics.solidsWait === this.solidsWait) this.physics.solidsWait = null;
     this.buildings.clear();
     this.furnitureByHost.clear();
     this.furnitureSwaps.clear();

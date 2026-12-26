@@ -18,6 +18,7 @@ import { garmentMeshesOn, pieceMeshes } from './pieceMeshes.ts';
 import { pickMoodClip, type RigVariants } from '../world/mobiles/moodIdle.ts';
 import { partsToLoad } from './partsShown.ts';
 import { partsFile } from './partsFile.ts';
+import { movesPlugin } from '../core/moveTurns.ts';
 import { floatSkinIndex, skinnedPlugin } from '../core/skinnedLoad.ts';
 
 /** A mesh's occlusion data, as the converter carried it out of the mesh generator. */
@@ -342,7 +343,8 @@ export class Character {
     // the same 700 KB, and parsing it again for each was main-thread work for nothing. Nothing writes to it.
     const manifest = (await partsFile(dir)) as PartsManifest | null;
     if (!manifest) throw new Error(`no parts for ${id}`);
-    const loader = new GLTFLoader().register(skinnedPlugin);
+    // Its twelve hundred moves by turns in play, so that somebody of a species not seen yet does not stop the game.
+    const loader = new GLTFLoader().register(skinnedPlugin).register(movesPlugin);
     // The rig file is animations only -- it has no mesh, so nothing in it builds a skeleton. The
     // skeleton comes from the first part instead, where the loader makes a real one out of that
     // file's own inverse bind matrices. Every part carries the same matrices for the same joints

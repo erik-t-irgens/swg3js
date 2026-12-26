@@ -222,7 +222,7 @@ export const SUN_CAM = new Float64Array(4);
  * The sun's own frame, before anything is drawn (`sun.ts`' `sync`, this frame's camera in `SUN_CAM`): a frame on which the clouds' pass
  * wrote nothing the frame before (the clouds not drawn: space, switched off, SWG's Sky row) stands every reader down, no cloud shadow
  * and the client's tile back. Else the uniforms, written by the clouds' pass after the last frame's scene at that frame's camera, are
- * moved onto this one (the bake's grids' centres, the camera's height; `SUN_IN`'s camera with them, the haze's reference), so a lit
+ * moved onto this one (the bake's grids' centres, the camera's height; `SUN_IN`'s camera with them), so a lit
  * fragment finds the grids where they stand whatever the speed or the frame rate (a move past their window finds nothing there, and the
  * tile comes back with the give-way's own fade). The camera's step alone: the wind the grids ride moves them on when the pass next writes,
  * a frame's wind later (some 0.1 m). No calls.

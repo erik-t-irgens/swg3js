@@ -278,12 +278,12 @@ export interface PodModel {
  * Seat a pod's pilot, synchronously, once the vehicle exists (nothing is awaited after `new Vehicle`).
  * In this order, because each step stands on the one before: the pod's own clips are posed as the
  * idle's first frame stands them, and the update that steps them is chained after whatever update the
- * target already had (the engine glow's, which the old animation branch replaced, so the animated pods'
- * glows never moved); then the pelvis by `podSeatRule`, measured in that pose; then the seat hung under
- * the joint that carries the player point (else the cockpit joint), its bind taken in that same pose,
- * which is what `__debug.seat`'s `pelvis` and `paste` read through. Hung before the pose, the bind
- * would be the rest pose's and every paste 2.6 m off the cockpit. The seat names the pelvis, as a
- * saddle's does; with no joint it stays on the vehicle and does not follow anything.
+ * target already had (never put in its place, or what else moves with the vehicle would stop); then the
+ * pelvis by `podSeatRule`, measured in that pose; then the seat hung under the joint that carries the
+ * player point (else the cockpit joint), its bind taken in that same pose, which is what
+ * `__debug.seat`'s `pelvis` and `paste` read through. Hung before the pose, the bind would be the
+ * rest pose's and every paste 2.6 m off the cockpit. The seat names the pelvis, as a saddle's does;
+ * with no joint it stays on the vehicle and does not follow anything.
  */
 export function seatPod<T extends { readonly speed: number }, D>(target: PodSeatTarget<T, D>, pod: PodModel): { pelvis: Vec3; rule: PodSeatRule; joint: THREE.Object3D | null; gait: PodGait | null } {
   const gait = pod.clips.length ? podGait(pod.model, pod.clips, pod.speeds) : null;

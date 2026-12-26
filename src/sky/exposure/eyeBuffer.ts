@@ -99,7 +99,7 @@ function unlit(m: Any): boolean {
  * earlier part made of it) likewise. Decided by the material's kind and its `toneMapped`, both in three's key, so every
  * material of one key takes the same graph; a black emissive times the factor is black.
  *
- * The wave's fixer: a material that skips tone mapping (`toneMapped` false: a bolt, a hologram, an engine trail or glow) takes
+ * The wave's fixer: a material that skips tone mapping (`toneMapped` false: a bolt, a hologram) takes
  * no exposure when drawn straight onto the canvas (Effects off: the inline output gives it the sRGB curve alone, where three's
  * exposure is applied only by the tone mapping), so there it takes no compensation either, as the marks and the blades do
  * (`eyeGlowNode(true)`); under a chain the output's exposure follows it as it follows everything, and the glow stands.

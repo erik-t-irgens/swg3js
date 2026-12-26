@@ -9,6 +9,8 @@ import type { Hello, PeerState, PeerVehicle } from './net';
 import { easeInHull, MIN_GLIDE_SECONDS, peerAboard, placeInHull } from './aboardMath.ts';
 import type { Garage } from '../vehicles/garage';
 import type { WingSet } from '../vehicles/wings';
+import { runPeerEngines, showOf, type EngineShow } from '../vehicles/engineThrust.ts';
+import type { MachineNozzles } from '../vehicles/nozzles.ts';
 import { stepPodPicture, type PodGait } from '../vehicles/podSeat.ts';
 import { disposePodHybrid, parseHybridId } from '../vehicles/podHybrid.ts';
 import { changedSlots, fitFromWire, fitKey, type ResolvedFit, type WireFit } from '../vehicles/shipFit.ts';
@@ -234,6 +236,8 @@ interface RemoteVehicle {
    * for anything else, and before the picture is in.
    */
   gait: PodGait | null;
+  /** Its engines as they are drawn (`src/vehicles/engineLook.ts`), stepped by its speed; null before the picture is in, or for what shows none. */
+  engineShow: EngineShow | null;
   /** A creature they ride (the garage def's `source`), known once the picture is in: a creature to the grapple's rope. */
   mount: boolean;
   /** What the ride is to the moving air (`rideKindOf`: nothing, or a speeder's, a pod's, a flyer's or a ship's thrust), known once the picture is in. */
@@ -447,6 +451,8 @@ export class RemotePlayers {
 
   /** The garage, for the vehicles the peers ride (loaded the first time one is seen). */
   private garage: Promise<Garage> | null = null;
+  /** The engines of every ride whose picture is in: what the world draws with its own (`World.peerEngines`, this very list). */
+  readonly engineShows: EngineShow[] = [];
 
   /**
    * This frame's moment on the shared clock (ms), NaN with no clock shared: the game writes it once at the top of every
@@ -954,8 +960,8 @@ export class RemotePlayers {
    * What a peer is on: a vehicle of their own, which everyone draws, or the hull of somebody else's
    * ship, which only the player who flies it sends. One or the other, never both -- that is the
    * whole point of it. Two people crewing one ship both sending the hull had everyone else build
-   * two of it in the same place, fighting for the same pixels, with two sets of engine glows and
-   * trails and both handed to the motion blur.
+   * two of it in the same place, fighting for the same pixels, with two sets of lit engines and
+   * both handed to the motion blur.
    */
   private rideState(r: Remote, veh: PeerVehicle | undefined, said: unknown): void {
     // Checked here as well as where the message was read: a state also arrives straight out of the
@@ -991,7 +997,7 @@ export class RemotePlayers {
     }
     if (!r.vehicle || r.vehicle.id !== veh.id) {
       this.dropVehicle(r);
-      const rv: RemoteVehicle = { id: veh.id, obj: null, target: new THREE.Vector3(veh.p[0], veh.p[1], veh.p[2]), targetQ: new THREE.Quaternion(veh.q[0], veh.q[1], veh.q[2], veh.q[3]), pose: veh.pose ?? null, role: veh.role, vel: new THREE.Vector3(), heardAt: 0, reck: newReckonState(), reckoned: false, sentVel: new THREE.Vector3(), wings: null, wingsWant: veh.w === 1, wingsMoved: false, landed: veh.landed === 1, dock: null, size: null, box: null, build: null, paint: null, fit: null, busy: null, want: null, gait: null, mount: false, airKind: 0, airFloor: 0 };
+      const rv: RemoteVehicle = { id: veh.id, obj: null, target: new THREE.Vector3(veh.p[0], veh.p[1], veh.p[2]), targetQ: new THREE.Quaternion(veh.q[0], veh.q[1], veh.q[2], veh.q[3]), pose: veh.pose ?? null, role: veh.role, vel: new THREE.Vector3(), heardAt: 0, reck: newReckonState(), reckoned: false, sentVel: new THREE.Vector3(), wings: null, wingsWant: veh.w === 1, wingsMoved: false, landed: veh.landed === 1, dock: null, size: null, box: null, build: null, paint: null, fit: null, busy: null, want: null, gait: null, engineShow: null, mount: false, airKind: 0, airFloor: 0 };
       r.vehicle = rv;
       r.ride.first = true;
       void this.bringVehicle(r, rv);
@@ -1048,7 +1054,7 @@ export class RemotePlayers {
       const asked = r.hello.ship?.id === def.id ? r.hello.ship.fit : null;
       const fit = def.fit ? g.resolve(def, fitFromWire(asked)) : null;
       // Prepared (and painted) before it is shown, so the first sight of it compiles nothing.
-      const { holder: obj, wings, build, paint, gait } = await g.visualParts(def, { fit, prepare: this.prepareVehicle ?? undefined, forget: this.forget ?? undefined });
+      const { holder: obj, wings, build, paint, gait, engines } = await g.visualParts(def, { fit, prepare: this.prepareVehicle ?? undefined, forget: this.forget ?? undefined });
       if (r.vehicle !== rv) {
         paint?.dispose();
         disposePodHybrid(obj);
@@ -1093,6 +1099,7 @@ export class RemotePlayers {
       this.scene.add(obj);
       markActor(obj);
       rv.obj = obj;
+      this.standEngines(rv, obj, engines);
       // A hello that came while the picture was being built: its fit now.
       const latest = r.hello.ship;
       if (latest && latest.id === rv.id && latest.fit !== asked) void this.refitRemote(r, rv, latest.fit);
@@ -1128,7 +1135,9 @@ export class RemotePlayers {
             for (const p of s.parts) rv.paint?.untrack(p.node);
             return;
           }
+          for (const n of rv.engineShow?.nozzles ?? []) n.object.removeFromParent();
           s.commit();
+          if (rv.obj) this.standEngines(rv, rv.obj, g.nozzles.hang(rv.build.root, def, rv.wings?.list));
           // The parts changed, so the picture's own box did: measured again, and the body round it
           // is made again from the new one on the next frame.
           if (rv.obj) rv.box = measureBox(rv.obj) ?? rv.box;
@@ -1145,8 +1154,17 @@ export class RemotePlayers {
     return rv.busy;
   }
 
+  /** A ride's engines on its nozzles, when its picture comes in and after a refit; none, once it is dropped. */
+  private standEngines(rv: RemoteVehicle, obj: THREE.Object3D, engines: MachineNozzles | null): void {
+    const at = rv.engineShow ? this.engineShows.indexOf(rv.engineShow) : -1;
+    if (at >= 0) this.engineShows.splice(at, 1);
+    rv.engineShow = engines && showOf(obj, engines, rv.engineShow);
+    if (rv.engineShow) this.engineShows.push(rv.engineShow);
+  }
+
   private dropVehicle(r: Remote): void {
     if (!r.vehicle) return;
+    if (r.vehicle.obj) this.standEngines(r.vehicle, r.vehicle.obj, null);
     if (r.vehicle.obj) {
       this.scene.remove(r.vehicle.obj);
       // A pod put together from parts made geometries of its own, which go with its picture; the pods' own cached ones stay.
@@ -1281,6 +1299,7 @@ export class RemotePlayers {
         // Its speed is read along the nose as that game reads its own, or a slide or a fall would play the
         // run here while the rider's game holds the idle, and the pilot would hang 4 m under the cockpit.
         if (rv.gait) stepPodPicture(rv.gait, dt, rv.reckoned ? rv.sentVel : rv.vel, rv.obj.quaternion, rv.landed);
+        if (rv.engineShow) runPeerEngines(rv.engineShow, rv, dt);
         // The figure rides the reckoned picture in its own frame; any other picture leaves it to its glide, as before.
         if (rv.reckoned && !rv.dock) this.rideOn(r, rv, k);
         else r.ride.first = true;

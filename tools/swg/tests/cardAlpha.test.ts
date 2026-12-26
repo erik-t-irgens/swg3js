@@ -22,7 +22,7 @@ import { fileURLToPath } from 'node:url';
 import { LOD_FLOOR, cardCut, cardKeeps, cardLod, cardMipScale, classByName, scaledAlpha, type CardAlphaTune } from '../../../src/world/cardAlpha.ts';
 import { CARD_ALPHA, CARD_TUNE } from '../../../src/world/cardRule.ts';
 import { readGlb } from '../glbclips.mjs';
-import { decodePng } from '../png.mjs';
+import { glbImage } from './materialsHarness.ts';
 
 let passed = 0;
 function ok(cond: boolean, what: string): void {
@@ -164,12 +164,10 @@ function crownPrims(file: string): CrownPrim[] {
       }
       let chain = chains.get(tex);
       if (!chain) {
-        const img = json.images[json.textures[tex].source];
-        const view = json.bufferViews[img.bufferView];
-        const png = decodePng(Buffer.from(bin.subarray(view.byteOffset ?? 0, (view.byteOffset ?? 0) + view.byteLength))) as { width: number; height: number; rgba: Uint8Array };
-        const a = new Float32Array(png.width * png.height);
-        for (let i = 0; i < a.length; i++) a[i] = png.rgba[i * 4 + 3];
-        chain = [{ width: png.width, height: png.height, a }];
+        const img = glbImage(json, bin, tex)!;
+        const a = new Float32Array(img.width * img.height);
+        for (let i = 0; i < a.length; i++) a[i] = img.rgba[i * 4 + 3];
+        chain = [{ width: img.width, height: img.height, a }];
         for (let k = 1; k < MIPS; k++) chain.push(down(chain[k - 1]));
         chains.set(tex, chain);
       }

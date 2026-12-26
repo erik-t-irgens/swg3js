@@ -53,6 +53,9 @@ const RECORDED: Record<string, string> = {
   'three.webgpu.js NodeManager._createNodeBuilderState': '7be8e0829a48ce6e',
   // The shadow patch's third part wraps it: the one moment a caster's values are read off the shared shadow material.
   'three.webgpu.js NodeManager.updateForRender': '494493f522b63838',
+  // Its second part hands the caster's own material to three's comparison: the observer read first, what it compares of one.
+  'three.webgpu.js RenderObject.getMonitor': '1015f389eb65a51a',
+  'three.tsl.js NodeMaterialObserver.getMaterialData': '26d300a648c6765e',
   'three.webgpu.js Pipelines.getForRender': '3d91da7d74eb7fa4',
   'three.webgpu.js WebGPUBackend.createRenderPipeline': '1e54baaa352940a3',
   'three.webgpu.js WebGPUBackend.beginBundle': '5193858a7922ff11',
@@ -116,6 +119,13 @@ const RECORDED: Record<string, string> = {
   'three.webgpu.js WebGPUBackend.clear': '85337798cf1cf924',
   'three.tsl.js NodeMaterialObserver.containsNode': '965633bf8555f1bb',
   'three.tsl.js ShadowNode.updateShadow': 'b3f7a0d581580332',
+  // The packed pictures' normals (`patchNormals.ts`), read against the development commit 577fb27: the key it adds to, the one
+  // that goes into, the two places three reads a normal map's format and writes the program by it, and the type it reads a
+  // texture as, which it knows a packed map's two channels not to be.
+  'three.webgpu.js NodeManager.getCustomProgramCacheKey': 'a05e0b94edbc8243',
+  'three.tsl.js TextureNode.generateNodeType': '3319e4eb6f89b23f',
+  'three.tsl.js MaterialNode.setup': '3963a86a36b7c97a',
+  'three.tsl.js NormalMapNode.setup': 'abdf19f658f584dd',
 };
 
 const files = new Map<string, string[]>();

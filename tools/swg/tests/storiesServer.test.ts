@@ -208,7 +208,17 @@ if (typeof WebSocket === 'undefined') {
   process.argv.push(`--data=${join(dir, 'world')}`, `--bodies=${join(dir, 'no-bodies.json')}`, '--story-tests', `--story=${own}`, `--assets=${assets}`, '--set=story.killPark=600', '--set=story.sweep=200', '--set=story.coalesce=400', '--set=story.evRate=40');
   await import('../../../server/relay.mjs');
   const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
-  const settle = () => wait(150);
+  /**
+   * Every open line, as a question whose answer comes after whatever was asked on it before. The server answers a line in
+   * order, so its pong says that all of it has been read and answered, however busy the computer is; the wait before it is
+   * for what the server says of its own accord a moment later. (A bare 150 ms was too short on a loaded computer, where the
+   * right answer came after 600 to 1,300.)
+   */
+  const lines = new Set<() => Promise<void>>();
+  const settle = async () => {
+    await wait(150);
+    await Promise.all([...lines].map((asked) => asked()));
+  };
   const status = async () => (await (await fetch(`http://127.0.0.1:${port}/`)).json()) as { stories: Record<string, unknown> & { refusedBy: Record<string, number>; sets: { name: string; quests: number }[] } };
 
   /** A browser: a key (the same one makes the same player again), its character, and everything it heard. */
@@ -223,10 +233,27 @@ if (typeof WebSocket === 'undefined') {
     });
     ws.addEventListener('message', (e) => {
       const m = JSON.parse(String((e as MessageEvent).data)) as Msg;
+      if (m.t === 'pong') {
+        answered.get(Number(m.c))?.();
+        return;
+      }
       if (m.t === 'hail') nonce = String(m.nonce ?? '');
       got.push(m);
     });
     const send = (m: unknown) => ws.send(JSON.stringify(m));
+    const answered = new Map<number, () => void>();
+    let asks = 0;
+    const asked = async () => {
+      if (ws.readyState !== WebSocket.OPEN) return;
+      const c = ++asks;
+      await Promise.race([new Promise<void>((r) => { answered.set(c, r); send({ t: 'ping', c }); }), wait(10000)]);
+      answered.delete(c);
+    };
+    lines.add(asked);
+    ws.addEventListener('close', () => {
+      lines.delete(asked);
+      for (const r of answered.values()) r();
+    });
     await settle();
     const planet = o.planet ?? 'tatooine';
     send({ t: 'claim', player: playerIdFor(key), key: verifierFor(key), proof: proofFor(verifierFor(key), nonce), character, name, counter: o.counter ?? 1, about: { species: 'human_male', class: 'jedi', planet, zone: '' } });

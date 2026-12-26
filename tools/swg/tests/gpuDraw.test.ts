@@ -9,6 +9,9 @@
 //     patch on three is asked far less;
 //     and `shadow` (`patchShadow.ts`), its third part: casters of two cascades drawn and replayed by three's own renderer
 //     through the one shadow material, each keeping its own cut whoever was drawn last, with no refresh more than three makes;
+//     and its second: a street of people, ground, a plant and a house under the sun, drawn by three's whole renderer over a
+//     stand-in of the card: each caster is written again in the frame something of its own changed and in no other, and holds
+//     after every frame what a write in every frame would have given it;
 //  2. `shadowCull` (`shadowCull.ts`): three's own drawing pipeline (imported from its source) walks a scene with the cull
 //     on and off: in a shadow pass exactly the things the shadow function draws are listed with it on, and with it off
 //     those and the rest; a main pass and the variance shadow type's receivers are untouched;
@@ -32,7 +35,7 @@ import NodeMaterial from '../../../node_modules/three/src/materials/nodes/NodeMa
 import { materialReference } from '../../../node_modules/three/src/nodes/accessors/MaterialReferenceNode.js';
 import { DRAW_COST, DRAW_STATS, setDrawSwitch } from '../../../src/core/gpu/drawCost.ts';
 import { installReplayPatch } from '../../../src/core/gpu/patchReplay.ts';
-import { installShadowPatch } from '../../../src/core/gpu/patchShadow.ts';
+import { installShadowPatch, setShadowPatch, SHADOW_PATCH } from '../../../src/core/gpu/patchShadow.ts';
 import { installShadowCull } from '../../../src/core/gpu/shadowCull.ts';
 import { completeCardFrames, gpuFramePerf, installCounters, writeBufferBytes } from '../../../src/core/gpu/framePerf.ts';
 import { DRAW_KINDS, kindOfDrawn, ROOMS_LAYER } from '../../../src/core/gpu/drawKinds.ts';
@@ -522,11 +525,246 @@ if (process.argv.includes('--alloc')) {
   ok(alone.held[0] === mine && alone.held.some((h) => h !== mine), `three alone gives a leafy caster its own cut as it records it and another's as it replays it, which is what the patch is for (${alone.held.join(' | ')})`);
   const ours = run({ patched: true });
   ok(ours.held.every((h) => h === mine), `patched, a leafy caster keeps its own cut and alpha map through every replay, a caster drawn beside the bundles, a bundle recorded again and a moved caster (${ours.held.join(' | ')})`);
-  ok(ours.told.join(' ') === alone.told.join(' ') && ours.full() === 0, `with not one refresh more than three makes, and none once nothing moves (${ours.told.join(' ')})`);
+  ok(ours.told.every((r, i) => [...r].every((v, k) => v <= alone.told[i][k])) && ours.full() === 0, `with not one refresh more than three makes, and none once nothing moves (${ours.told.join(' ')} / ${alone.told.join(' ')})`);
+  ok(ours.told[10] === '1112' && ours.told.slice(3).join('').replace(/[^2]/g, '').length === 1, `and once each is drawn the one that moved is the only one refreshed in full, whoever the one shared material was left as (${ours.told.join(' ')})`);
   const asPlayed = run({ patched: true, replay: true });
   ok(asPlayed.held.every((h) => h === mine) && asPlayed.told.join(' ') === ours.told.join(' '), `and so behind the replay patch, as the game installs them (${asPlayed.held.join(' | ')})`);
+  const asMade = run({ patched: true, hasNode: true });
+  ok(asMade.held.every((h) => h === mine) && asMade.told.join(' ') === ours.told.join(' '), `a program three made with its own colour node is refreshed no oftener (${asMade.told.join(' ')})`);
+  setShadowPatch(false);
   const noded = run({ patched: true, hasNode: true });
-  ok(noded.held.every((h) => h === mine) && noded.told.at(-1) === '2222', `and with every caster refreshed in full at every draw, as three does where the patch's switch is off (${noded.told.at(-1)})`);
+  setShadowPatch(true);
+  ok(noded.held.every((h) => h === mine) && noded.told.at(-1) === '2222', `and with the patch's switch off every caster is refreshed in full at every draw, as three does it, with its own cut all the same (${noded.told.at(-1)})`);
+}
+
+// ---------------------------------------------------------------- 1c. a caster is written again when something of its own changed
+{
+  // A street under the sun drawn by three's own renderer whole, with the game's patches on it and the card alone a stand-in: two
+  // people of a coat and a head of hair skinned from the bone pool, a piece of the ground, a plant whose own node moves it, a
+  // house in a bundle, a leaf that comes and goes at the head of the pass. Each run is told to do the same things in the same
+  // frames; what every caster's shadow is told (three's `needsRefresh`) and every number and picture its program holds after
+  // each frame are kept: once as three does it (the patch off), once with the patch on, and once with the patch on and every
+  // caster written at every draw all the same, whose numbers the second's have to be.
+  const page = globalThis as Any;
+  page.self ??= globalThis;
+  page.GPUShaderStage ??= { VERTEX: 1, FRAGMENT: 2, COMPUTE: 4 };
+  page.GPUBufferUsage ??= { MAP_READ: 1, MAP_WRITE: 2, COPY_SRC: 4, COPY_DST: 8, INDEX: 16, VERTEX: 32, UNIFORM: 64, STORAGE: 128, INDIRECT: 256, QUERY_RESOLVE: 512 };
+  page.GPUTextureUsage ??= { COPY_SRC: 1, COPY_DST: 2, TEXTURE_BINDING: 4, STORAGE_BINDING: 8, RENDER_ATTACHMENT: 16 };
+  page.GPURenderBundleEncoder ??= class {};
+  page.requestAnimationFrame ??= () => 0;
+  page.cancelAnimationFrame ??= () => undefined;
+  const { WebGPURenderer, BundleGroup } = (await import('three/webgpu')) as Any;
+  const { positionLocal, time } = (await import('three/tsl')) as Any;
+  const { applyPatches } = await import('../../../src/core/gpu/patches.ts');
+  const { boneFrame, releaseAll } = await import('../../../src/core/gpu/bonePool.ts');
+  const { markStill } = await import('../../../src/core/gpu/stillMark.ts');
+
+  const card = (): Any => {
+    const it = (more: object = {}): Any => ({ destroy() {}, ...more });
+    const texture = (): Any => it({ createView: () => it() });
+    const drawn = { n: 0 };
+    const encoder = (): Any => new Proxy({}, { get: (_t, k) => (k === 'drawIndexed' || k === 'draw' ? () => void drawn.n++ : k === 'finish' ? () => it() : () => undefined) });
+    const pipeline = (): Any => it({ getBindGroupLayout: () => it() });
+    const own: Any = {
+      limits: new Proxy({}, { get: (_t, k) => (k === 'maxUniformBufferBindingSize' ? 65536 : k === 'minUniformBufferOffsetAlignment' ? 256 : 1 << 30) }),
+      features: new Set(),
+      lost: new Promise(() => undefined),
+      queue: { writeBuffer() {}, submit() {}, writeTexture() {}, copyExternalImageToTexture() {} },
+      createBuffer: (d: Any) => {
+        const ab = d.mappedAtCreation ? new ArrayBuffer(d.size) : null;
+        return it({ size: d.size, getMappedRange: () => ab, unmap() {} });
+      },
+      createTexture: texture,
+      createRenderPipeline: pipeline,
+      createRenderPipelineAsync: async () => pipeline(),
+      createCommandEncoder: () => ({ beginRenderPass: encoder, finish: () => it() }),
+      createRenderBundleEncoder: () => Object.setPrototypeOf(encoder(), page.GPURenderBundleEncoder.prototype),
+      popErrorScope: async () => null,
+    };
+    const device = new Proxy(own, { get: (t, k) => (k in t ? t[k] : k === 'then' ? undefined : () => it()) });
+    const context = { configure() {}, getCurrentTexture: texture };
+    return { device, drawn, canvas: { style: {}, width: 640, height: 360, addEventListener() {}, removeEventListener() {}, getContext: () => context } };
+  };
+  if (!page.navigator?.gpu) Object.defineProperty(page, 'navigator', { value: { gpu: { getPreferredCanvasFormat: () => 'bgra8unorm' }, userAgent: 'node' }, configurable: true });
+
+  /** What happens before a frame, by the frame's number; every other frame nothing does. The walker walks in all of them. */
+  type Street = { [k: string]: Any };
+  const script: Record<number, (s: Street) => void> = {
+    12: (s) => (s.hair.material.map = s.picture(9)), // another picture on the hair
+    14: (s) => (s.hair.material.alphaTest = 0.3), // its cut moved
+    16: (s) => (s.coat.material = new THREE.MeshStandardMaterial({ map: s.picture(3) })), // another coat
+    18: (s) => (s.coat.material.map = s.picture(4)), // and another picture on it, which its shadow does not read
+    20: (s) => (s.coat.geometry.attributes.position.needsUpdate = true), // the body under it made broader
+    22: (s) => (s.coat.geometry = s.coat.geometry.clone()), // another shape altogether
+    23: (s) => (s.coat.morphTargetInfluences[0] = 0.5), // the body's own shape slid
+    24: (s) => s.hair.bind(s.spare), // the hair hung on other bones
+    26: () => releaseAll(), // every body's place in the bone list given up and taken anew
+    28: (s) => (s.ground.geometry.attributes.position.needsUpdate = true), // the ground reshaped
+    30: (s) => s.bones[1].rotation.set(0.5, 0, 0), // somebody who stands lifts an arm
+    32: (s) => (s.leaf.visible = false),
+    33: (s) => (s.leaf.visible = true),
+    34: (s) => (s.leaf.visible = false),
+    35: (s) => (s.leaf.visible = true),
+    37: (s) => (s.hair.material.map.offset.x = 0.25), // the hair's picture slid along
+    38: (s) => s.person.position.set(1, 0, -5), // and takes a step
+  };
+  const FRAMES = 42;
+  const street = async (how: 'three' | 'ours' | 'all written'): Promise<{ told: Map<string, number[]>; held: string[]; draws: number }> => {
+    const stand = card();
+    const renderer: Any = new WebGPURenderer({ canvas: stand.canvas, device: stand.device, antialias: false, reversedDepthBuffer: true });
+    await renderer.init();
+    applyPatches(renderer);
+    installShadowCull(renderer);
+    setShadowPatch(how !== 'three');
+    renderer.shadowMap.enabled = true;
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(60, 16 / 9, 0.1, 200);
+    camera.position.set(0, 2, 4);
+    const sun = new THREE.DirectionalLight(0xffffff, 3);
+    sun.position.set(4, 30, 3);
+    sun.castShadow = true;
+    Object.assign(sun.shadow.camera, { left: -30, right: 30, top: 30, bottom: -30, near: 0.1, far: 100 });
+    scene.add(camera, sun, sun.target);
+    const pictures: THREE.Texture[] = [];
+    const picture = (i: number): THREE.Texture => {
+      if (!pictures[i]) {
+        pictures[i] = new THREE.DataTexture(new Uint8Array([i, i, i, 255]), 1, 1);
+        pictures[i].name = `picture ${i}`;
+        pictures[i].needsUpdate = true;
+      }
+      return pictures[i];
+    };
+    const names = new Map<object, string>();
+    const cast = <T extends THREE.Mesh>(name: string, m: T): T => {
+      m.castShadow = m.receiveShadow = true;
+      m.frustumCulled = false;
+      names.set(m, name);
+      return m;
+    };
+    const skeletonUnder = (root: THREE.Object3D): THREE.Skeleton => {
+      const bones = [new THREE.Bone(), new THREE.Bone()];
+      root.add(bones[0]);
+      bones[0].add(bones[1]);
+      bones[1].position.y = 1;
+      root.updateMatrixWorld(true);
+      return new THREE.Skeleton(bones);
+    };
+    const piece = (name: string, sk: THREE.Skeleton, root: THREE.Object3D, m: THREE.Material): THREE.SkinnedMesh => {
+      const g = new THREE.BoxGeometry(0.5, 1.8, 0.5);
+      const n = g.attributes.position.count;
+      g.morphAttributes.position = [new THREE.BufferAttribute(new Float32Array(n * 3).fill(0.1), 3)];
+      g.morphTargetsRelative = true;
+      g.setAttribute('skinIndex', new THREE.BufferAttribute(new Float32Array(n * 4).fill(1), 4));
+      g.setAttribute('skinWeight', new THREE.BufferAttribute(new Float32Array(n * 4).map((_, i) => (i % 4 === 0 ? 1 : 0)), 4));
+      const mesh = cast(name, new THREE.SkinnedMesh(g, m));
+      mesh.bind(sk);
+      root.add(mesh);
+      return mesh;
+    };
+    const body = (who: string, x: number): { root: THREE.Object3D; sk: THREE.Skeleton; coat: THREE.SkinnedMesh; hair: THREE.SkinnedMesh } => {
+      const root = new THREE.Group();
+      scene.add(root);
+      const sk = skeletonUnder(root);
+      const coat = piece(`${who}'s coat`, sk, root, new THREE.MeshStandardMaterial({ map: picture(1) }));
+      const hair = piece(`${who}'s hair`, sk, root, new THREE.MeshStandardMaterial({ map: picture(2), alphaTest: 0.5 }));
+      root.position.set(x, 0, -4);
+      return { root, sk, coat, hair };
+    };
+    const one = body('the stander', 0);
+    const two = body('the walker', 2);
+    const ground = cast('the ground', new THREE.Mesh(new THREE.PlaneGeometry(20, 20, 4, 4), new THREE.MeshStandardMaterial({ map: picture(5) })));
+    ground.rotation.x = -Math.PI / 2;
+    const reeds = new THREE.MeshStandardMaterial({ map: picture(6), alphaTest: 0.4 });
+    (reeds as Any).castShadowPositionNode = positionLocal.add(time);
+    const plant = cast('the plant', new THREE.Mesh(new THREE.PlaneGeometry(1, 1), reeds));
+    // Nearest the sun of all: the first thing three asks about in the pass, whenever it is there.
+    const leaf = cast('the leaf', new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshStandardMaterial({ map: picture(7), alphaTest: 0.2 })));
+    leaf.position.set(0, 20, 0);
+    const house = cast('the house', new THREE.InstancedMesh(new THREE.BoxGeometry(2, 3, 2), new THREE.MeshStandardMaterial({ map: picture(8), alphaTest: 0.6 }), 2));
+    house.setMatrixAt(0, new THREE.Matrix4().makeTranslation(6, 1, -6));
+    house.setMatrixAt(1, new THREE.Matrix4().makeTranslation(-6, 1, -6));
+    markStill(house);
+    const houses = new BundleGroup();
+    houses.static = true;
+    houses.add(house);
+    scene.add(ground, plant, leaf, houses);
+    const s: Street = { picture, person: one.root, bones: one.sk.bones, spare: skeletonUnder(one.root), coat: one.coat, hair: one.hair, ground, leaf };
+
+    const N = renderer._nodes;
+    const told = new Map<string, number[]>([...names.values()].map((n) => [n, Array.from({ length: FRAMES }, () => 0)]));
+    const shadows = new Set<Any>();
+    let frame = 0;
+    const ask = N.needsRefresh;
+    N.needsRefresh = function (this: Any, ro: Any): number {
+      const v = ask.call(this, ro);
+      if (ro.material.isShadowPassMaterial === true) {
+        if (how === 'all written') return shadows.add(ro), 2;
+        shadows.add(ro);
+        const row = told.get(names.get(ro.object)!)!;
+        row[frame] = Math.max(row[frame], v);
+      }
+      return v;
+    };
+    const held: string[] = [];
+    for (; frame < FRAMES; frame++) {
+      N.nodeFrame.time = 0; // the clock is no part of what is compared
+      two.root.position.x += 0.01;
+      script[frame]?.(s);
+      scene.updateMatrixWorld();
+      boneFrame();
+      N.nodeFrame.frameId++;
+      renderer.render(scene, camera);
+      if (frame === 3) await new Promise((r) => setTimeout(r, 20));
+      // Every number and every picture each caster's program holds, as three's own bindings hold them.
+      held.push(
+        [...shadows]
+          .filter((ro) => ro.object.visible && ro._sourceMaterial === ro.object.material)
+          .map((ro) => `${names.get(ro.object)}: ${ro.getBindings().flatMap((g: Any) => g.bindings.map((b: Any) => `${b.name.replace(/\d+/, '')}=${b.isSampledTexture ? b.texture?.name : b.isUniformBuffer && b.buffer ? [...b.buffer].map((x: number) => Math.fround(x)).join() : '-'}`)).join(' ')}`)
+          .sort()
+          .join('\n'),
+      );
+    }
+    const draws = stand.drawn.n;
+    renderer.dispose();
+    releaseAll();
+    return { told, held, draws };
+  };
+  const was = SHADOW_PATCH.on;
+  const three = await street('three');
+  const ours = await street('ours');
+  const written = await street('all written');
+  setShadowPatch(was);
+
+  const FULL = 2;
+  const QUIET = 10; // everything stood and drawn a few times
+  const row = (r: { told: Map<string, number[]> }, name: string): number[] => r.told.get(name)!;
+  const fullIn = (name: string): number[] => row(ours, name).flatMap((v, i) => (v === FULL && i >= QUIET ? [i] : []));
+  const all = [...three.told.keys()].filter((n) => n !== 'the leaf' && n !== 'the house');
+  ok(all.every((n) => row(three, n).slice(QUIET).every((v) => v === FULL)), `as three does it, every caster outside a bundle is written in full in every frame (${all.join(', ')})`);
+  ok(String(fullIn("the stander's coat")) === '16,20,22,23,26,38', `a person who stands is written only as another coat is put on (16), the body broadens (20), its shape is another (22) or is slid (23), their place in the bone list moves (26) and they step (38): not in the ten still frames before, nor for a picture an opaque shadow does not read (18), nor as they lift an arm (30), whose bones go in the one list (${fullIn("the stander's coat")})`);
+  ok(String(fullIn("the stander's hair")) === '12,14,24,26,37,38', `their hair, whose shadow reads its picture, as that changes (12), its cut moves (14), it hangs on other bones (24), its place in the bone list moves (26), the picture slides (37) and they step (38) (${fullIn("the stander's hair")})`);
+  ok(["the walker's coat", "the walker's hair"].every((n) => fullIn(n).length === FRAMES - QUIET), 'one who walks is written in every frame');
+  ok(String(fullIn('the ground')) === '28', `a piece of the ground is written as it is reshaped and at no other time (${fullIn('the ground')})`);
+  ok(fullIn('the plant').length === FRAMES - QUIET, 'a plant that brings a node of its own, moving it, is still written in every frame');
+  ok(fullIn('the house').length === 0, "a house in a bundle is not, by the caster's own material and no mark of the shadow's");
+  ok([32, 33, 34, 35].every((f) => !["the stander's coat", "the stander's hair", 'the ground', 'the house'].some((n) => row(ours, n)[f] === FULL)), 'a leaf coming and going at the head of the pass, whose cut three finds on the one shared material, has nobody else written again');
+  /** The first frame, once everything stands, after which two runs' programs hold different things. */
+  const apart = (a: string[], b: string[]): { same: boolean; at: number; why: string } => {
+    for (let i = QUIET; i < a.length; i++) {
+      const x = a[i].split('\n');
+      const y = b[i].split('\n');
+      for (let k = 0; k < Math.max(x.length, y.length); k++) {
+        if (x[k] === y[k]) continue;
+        const c = [...(x[k] ?? '')].findIndex((ch, j) => ch !== y[k]?.[j]);
+        return { same: false, at: i, why: `written ${x[k]?.slice(0, 20)} ... ${x[k]?.slice(c - 120, c + 60)} / ours ${y[k]?.slice(0, 20)} ... ${y[k]?.slice(c - 120, c + 60)}` };
+      }
+    }
+    return { same: true, at: -1, why: '' };
+  };
+  const parts = apart(written.held, ours.held);
+  ok(written.held[20].includes('picture 9') && written.held[20].split('\n').length === 8, `what each program holds is read (${written.held[20].split('\n').length} casters)`);
+  ok(parts.same, `and after every frame each caster's program holds the very numbers and pictures a write in every frame would have given it (frame ${parts.at}: ${parts.why})`);
+  ok(three.draws === ours.draws && written.draws === ours.draws && ours.draws > FRAMES * 8, `and the same is drawn (${three.draws}, ${ours.draws})`);
 }
 
 // ---------------------------------------------------------------- 2. shadowCull
@@ -886,3 +1124,5 @@ if (process.argv.includes('--alloc')) {
 }
 
 console.log(`gpuDraw: ${checks} checks passed`);
+// The warm-up's kept message channel, loaded with the patches, would hold the process open.
+process.exit(0);

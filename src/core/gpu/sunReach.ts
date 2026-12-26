@@ -3,7 +3,7 @@
 //   - a lit fragment, walls, ships, people, the ground and the far rings alike: the suns' lights ask for it (`cloudSunLight.ts`);
 //   - a leaf card, its share of its own tree's shade taken first (`gpuCard.ts`);
 //   - the corner shading's sunlit share (`gpuSsao.ts`);
-//   - a sample of the haze (`airTables.ts`), the cloud's part alone.
+//   - a sample of the haze (`airTables.ts`), which stands for a whole cell of the air and is told of the land over all of it.
 //
 // **Solid things are put together by the darkest of them, the cloud by multiplying.** Two ways of telling that a hill or a wall
 // stands in the way tell of the same shade, and multiplied they would darken the place twice where both see it; a cloud is another
@@ -26,7 +26,7 @@
 // Nothing here is loaded on the WebGL path.
 import * as TSL from 'three/tsl';
 import { cloudSunAtViewNode, cloudSunNode } from '../../sky/clouds/cloudSunGpu.ts';
-import { landSunAtViewNode, landSunNode } from './landShadowGpu.ts';
+import { landSunAtViewNode, landSunNode, type AirCell } from './landShadowGpu.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -34,11 +34,12 @@ const { float, min, positionView } = TSL as Any;
 
 /**
  * Where the question is asked. A drawn fragment by its place before the camera (three's `positionView`); anything else, a compute's
- * sample or a screen pass's pixel, by its offset from the clouds' camera in the world's axes (metres) and its height in the world, and
- * how far into the view it stands where it is a pixel of it. Never by its place from the world's middle, which is too far off to be
- * told finely on the card.
+ * sample or a screen pass's pixel, by its offset from this frame's camera (`cloudSun.ts`' `SUN_CAM`, for which the clouds' answer and the
+ * land's are both laid, clouds drawn or not) in the world's axes (metres) and its height in the world, and
+ * how far into the view it stands where it is a pixel of it, or the cell of air it stands for where it is a sample of the haze. Never
+ * by its place from the world's middle, which is too far off to be told finely on the card.
  */
-export type SunPlace = { readonly view: Any } | { readonly offset: Any; readonly height: Any; readonly depth?: Any };
+export type SunPlace = { readonly view: Any } | { readonly offset: Any; readonly height: Any; readonly depth?: Any; readonly air?: AirCell };
 
 /** What gets through to a place, 0 to 1: past the solid things, of which the land is always asked, and through the cloud, null where none is known of. */
 export interface SunReach {
@@ -59,7 +60,7 @@ export const SUN_AT_FRAGMENT: SunPlace = { view: positionView };
  */
 export function sunReach(place: SunPlace, near: Any | null = null, sun: 1 | 2 = 1): SunReach {
   const mapped = near !== null;
-  const land = 'view' in place ? landSunAtViewNode(place.view, sun, mapped) : landSunNode(place.offset, place.height, (mapped ? place.depth : null) ?? float(-1), sun);
+  const land = 'view' in place ? landSunAtViewNode(place.view, sun, mapped) : landSunNode(place.offset, place.height, (mapped ? place.depth : null) ?? float(-1), sun, place.air ?? null);
   return {
     solid: near === null ? land : min(near, land),
     cloud: sun === 2 ? null : 'view' in place ? cloudSunAtViewNode(place.view) : cloudSunNode(place.offset, place.height),

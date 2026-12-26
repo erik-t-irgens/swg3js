@@ -1,6 +1,6 @@
 // The smoke and fire at a race-driven hull's damaged engines (the design's §7.3): one standing effect a side, at that
-// side's rearmost glow point, lit while the side's worst part is in a damage band -- light smoke, burning (or any part on
-// fire), heavy smoke -- and changed or put out as the band moves. The three effects are the ships pack's own thruster
+// side's rearmost nozzle and turned as the game's own point there is, lit while the side's worst part is in a damage band --
+// light smoke, burning (or any part on fire), heavy smoke -- and changed or put out as the band moves. The three effects are the ships pack's own thruster
 // damage files, already converted for the ships, played through the session's ship effects (`World.shipFx`); they are
 // made ready behind the first loading screen (`prepare`), so the first fire builds nothing, and a pack without them
 // places nothing and says so once in the console.
@@ -10,6 +10,7 @@
 // record, made the first frame it races.
 import * as THREE from 'three';
 import { ENGINE_TUNE, sideBand, type EngineSet } from './drivetrain.ts';
+import { rearPlace } from './engineThrust.ts';
 import { AIR_TUNE } from '../world/volumetrics/airTune.ts';
 
 /** The sphere a damaged side's smoke is laid over in the moving air, metres [ours: an engine's own size]. */
@@ -32,22 +33,32 @@ export interface EngineFxHost {
   particlesOf(handle: EngineFxHandle): number;
 }
 
-/** What it reads of a vehicle: the race drive's engines, whether it races now, its group and its glows. */
+/** What it reads of a vehicle: the race drive's engines, whether it races now, its group and its engines' places. */
 export interface EngineFxVehicle {
   readonly group: THREE.Object3D;
   readonly disposed: boolean;
   readonly destroyed: boolean;
   readonly spec: { readonly bounds: { readonly min: readonly number[]; readonly max: readonly number[] } };
-  readonly engines: readonly { readonly object: THREE.Object3D }[];
+  readonly engines: readonly { readonly object: THREE.Object3D; readonly point: THREE.Object3D | null }[];
   readonly race: { readonly engines: EngineSet; readonly active: boolean } | null;
 }
 
-/** One side of a vehicle: the band showing, its effect, and the point it stands at (a glow's spot, else the group at an offset). */
+/**
+ * Where one side's effect stands and which way it is turned: at that side's nozzle (`node`; the vehicle's group with an offset where the side has
+ * none), and turned as the game's own point there is (`turn`). The effects are the game's and blow along the point's own up; the nozzle's own frame is
+ * ours, its forward the way the exhaust leaves, and an effect turned by it would blow somewhere else.
+ */
+interface Stand {
+  readonly node: THREE.Object3D;
+  readonly offset: THREE.Vector3;
+  readonly turn: THREE.Object3D;
+}
+
+/** One side of a vehicle: the band showing, its effect, and where it stands. */
 interface Side {
   band: number;
   handle: EngineFxHandle | null;
-  node: THREE.Object3D | null;
-  readonly offset: THREE.Vector3;
+  readonly stand: Stand;
 }
 
 interface Rec {
@@ -67,7 +78,7 @@ export class EngineFx {
   private said = false;
   private readonly recs = new Map<object, Rec>();
   private readonly live: Rec[] = [];
-  private readonly dying: { handle: EngineFxHandle; node: THREE.Object3D; offset: THREE.Vector3 }[] = [];
+  private readonly dying: { handle: EngineFxHandle; stand: Stand }[] = [];
   private pass = 0;
   /** Effects lit, ever, and how many are standing now: for the console. */
   readonly counts = { lit: 0, out: 0 };
@@ -133,19 +144,19 @@ export class EngineFx {
             this.putOut(side);
             side.band = want;
             if (want > 0 && this.has(want)) {
-              this.place(side);
+              this.place(side.stand);
               side.handle = host.place(ENGINE_FX_FILES[want - 1], m4, false, false);
               this.counts.lit++;
             }
           } else if (side.handle) {
-            this.place(side);
+            this.place(side.stand);
             host.move(side.handle, m4);
           }
           // The band's smoke into the moving air beside the effect: light smoke a half, burning one, heavy smoke one and a
           // half of `smoke.burning`, the heavier the darker.
           const sink = this.smokeSink;
           if (sink && side.band > 0) {
-            if (!side.handle) this.place(side);
+            if (!side.handle) this.place(side.stand);
             const share = side.band === 1 ? 0.5 : side.band === 2 ? 1 : 1.5;
             sink(at.x, at.y, at.z, ENGINE_SMOKE_RADIUS, AIR_TUNE.smoke.burning * share, side.band === 3 ? 0x2e2c2a : 0x55524e);
           }
@@ -164,7 +175,7 @@ export class EngineFx {
     this.sweep();
   }
 
-  /** A vehicle's record: each side's point, the rearmost of that side's glows in its own frame (left +x), else its box's rear. */
+  /** A vehicle's record: each side's point, the rearmost of that side's nozzles in its own frame (left +x), else its box's rear. */
   private recOf(v: EngineFxVehicle): Rec {
     const sides: Side[] = [];
     const n = v.race!.engines.sides;
@@ -172,25 +183,18 @@ export class EngineFx {
     v.group.updateMatrixWorld(true);
     const inv = new THREE.Matrix4().copy(v.group.matrixWorld).invert();
     for (let s = 0; s < n; s++) {
-      let node: THREE.Object3D | null = null;
+      let stand: Stand | null = null;
       let rear = Infinity;
       for (const g of v.engines) {
-        const spot = g.object.parent;
-        if (!spot) continue;
-        spot.getWorldPosition(at).applyMatrix4(inv);
+        g.object.getWorldPosition(at).applyMatrix4(inv);
         const side = n === 1 ? 0 : at.x >= 0 ? 0 : 1;
         if (side !== s || at.z >= rear) continue;
         rear = at.z;
-        node = spot;
+        stand = { node: g.object, offset: new THREE.Vector3(), turn: g.point ?? v.group };
       }
-      const offset = new THREE.Vector3();
-      if (!node) {
-        // No glow on this side: its box's rear, a quarter of the width out to the side.
-        const w = Math.abs(b.max[0] - b.min[0]);
-        offset.set(n === 1 ? 0 : (s === 0 ? 1 : -1) * w * 0.28, Math.min(b.min[1], b.max[1]) + Math.abs(b.max[1] - b.min[1]) * 0.45, Math.min(b.min[2], b.max[2]));
-        node = v.group;
-      }
-      sides.push({ band: 0, handle: null, node, offset });
+      // No nozzle on this side: the rear of its box.
+      stand ??= { node: v.group, offset: rearPlace(b, n === 1 ? 0 : s === 0 ? 1 : -1, new THREE.Vector3()), turn: v.group };
+      sides.push({ band: 0, handle: null, stand });
     }
     const rec: Rec = { v, seen: this.pass, sides };
     this.recs.set(v as object, rec);
@@ -199,16 +203,16 @@ export class EngineFx {
   }
 
   /**
-   * The side's place in the world into the scratch matrix: its point, turned as the vehicle is. Its world matrix is
-   * worked out afresh first (its parents' and its own, nothing below and nothing made): the drive wrote the hull's place
+   * A stand in the world into the scratch matrix: the nozzle's place, the game's point's turn. The world matrices are
+   * worked out afresh first (their parents' and their own, nothing below and nothing made): the drive wrote the hull's place
    * this step and three works matrices out only as it draws, so read as it stood the effect was a frame's travel behind
    * the engine drawn, five metres at a racing pod's speed.
    */
-  private place(side: Side): void {
-    const node = side.node!;
-    node.updateWorldMatrix(true, false);
-    at.copy(side.offset).applyMatrix4(node.matrixWorld);
-    m4.copy(node.matrixWorld);
+  private place(s: Stand): void {
+    s.node.updateWorldMatrix(true, false);
+    at.copy(s.offset).applyMatrix4(s.node.matrixWorld);
+    if (s.turn !== s.node) s.turn.updateWorldMatrix(true, false);
+    m4.copy(s.turn.matrixWorld);
     m4.setPosition(at);
   }
 
@@ -216,7 +220,7 @@ export class EngineFx {
   private putOut(side: Side): void {
     if (!side.handle) return;
     side.handle.rateScale = 0;
-    this.dying.push({ handle: side.handle, node: side.node!, offset: side.offset });
+    this.dying.push({ handle: side.handle, stand: side.stand });
     side.handle = null;
     this.counts.out++;
   }
@@ -233,10 +237,7 @@ export class EngineFx {
         this.dying.length--;
         continue;
       }
-      d.node.updateWorldMatrix(true, false);
-      at.copy(d.offset).applyMatrix4(d.node.matrixWorld);
-      m4.copy(d.node.matrixWorld);
-      m4.setPosition(at);
+      this.place(d.stand);
       host.move(d.handle, m4);
     }
   }
@@ -257,7 +258,7 @@ export class EngineFx {
     const names = ['none', 'light smoke', 'burning', 'heavy smoke'];
     return {
       prepared: this.ready ? ENGINE_FX_FILES.map((f, i) => `${f.replace(/^.*\//, '')}: ${this.ready![i] ? 'ready' : 'not in the pack'}`) : 'not yet',
-      sides: rec ? rec.sides.map((s) => ({ band: names[s.band] ?? s.band, standing: !!s.handle, at: s.node === (rec.v.group as THREE.Object3D) ? 'its box\'s rear' : String(s.node?.userData?.name ?? '') || s.node?.name || 'a glow point' })) : 'nothing damaged yet',
+      sides: rec ? rec.sides.map((s) => ({ band: names[s.band] ?? s.band, standing: !!s.handle, at: s.stand.node === rec.v.group ? 'its box\'s rear' : `the nozzle at ${String(s.stand.turn.userData.name ?? '') || 'no point of the game\'s'}` })) : 'nothing damaged yet',
       dying: this.dying.length,
       counts: { ...this.counts },
     };

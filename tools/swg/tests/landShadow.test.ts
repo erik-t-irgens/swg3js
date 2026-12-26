@@ -5,7 +5,8 @@
 //   1. the two sheets lie over the land's own lattices, the game's x the other way from the data's, and lie still
 //   2. a cell's answer beside a slow ray over the same heights, at 1, 3, 5, 10 and 30 degrees; the edge on the ground, in metres
 //   3. a tower: its own sunlit wall is lit, its shade falls, the near maps' own blockers are left to them within their reach, the least
-//      height and the switch; and ground in the sun stays in it over the seam between the near ground and the far rings
+//      height and the switch; and the far rings, which are asked for by the ground itself: wherever they are drawn, however far the eye,
+//      beside a house, under an arch and under a roof's rim, and never a height read a sample off
 //   4. past the map, and where nothing stands: lit; no picture is read without a branch
 //   5. the rounds: the same seconds at 30, 60 and 144 frames a second, nothing with the clock standing, a half-made round never shown,
 //      the clock at its fastest and dragged by hand
@@ -30,7 +31,7 @@ type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 const at = (p: string): string => pathToFileURL(join(ROOT, 'src', p)).href;
 const { stampBlockers } = (await import(at('world/landShadow/stampBlockers.ts'))) as typeof import('../../../src/world/landShadow/stampBlockers.ts');
 const { lowestPiecesOf, readLowShape, throwsShade } = (await import(at('world/landShadow/blockerShapes.ts'))) as typeof import('../../../src/world/landShadow/blockerShapes.ts');
-const { HORIZON_TUNE, ringDrop } = (await import(at('world/horizon/horizonMath.ts'))) as typeof import('../../../src/world/horizon/horizonMath.ts');
+const { HORIZON_TUNE } = (await import(at('world/horizon/horizonMath.ts'))) as typeof import('../../../src/world/horizon/horizonMath.ts');
 
 let checks = 0;
 const ok = (cond: unknown, msg: string): void => {
@@ -107,7 +108,7 @@ const read = cardRead(1, card.load);
 const own = (): Any => (ls as Any).heights;
 /** The land's shadow whose numbers stand in the uniforms now. */
 let stands = ls;
-/** How lit a place of the world is by the card's read, the eye 30 m over it (a far place is asked for a little higher than it is told, for the far rings' sake). */
+/** How lit a place of the world is by the card's read, the eye 30 m over it. */
 const litAt = (x: number, y: number, z: number, depth = FAR_OFF, r = read): number => {
   eye.x = x;
   eye.y = y + 30;
@@ -249,7 +250,7 @@ const litAt = (x: number, y: number, z: number, depth = FAR_OFF, r = read): numb
   const s = RULES.landSheets(flat, flat.centre, CELLS).fine;
   const stood = new LandBlockers(s);
   const one = (x: number, z: number): number[] => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, x, 100, z, 1];
-  ok(stood.add(boxOf(30, 60, 30), one(0, 0), 100) && stood.add(boxOf(30, 15, 30), one(0, 2000), 100) && stood.add(boxOf(30, 25, 30), one(0, -2000), 100) && !stood.add(boxOf(30, 60, 30), one(9000, 0), 100), 'three towers stood on flat land (60, 15 and 25 m), and one off the sheet refused');
+  ok(stood.add(boxOf(30, 60, 30), one(0, 0), 100) && stood.add(boxOf(30, 15, 30), one(0, 2000), 100) && stood.add(boxOf(30, 4, 30), one(0, -2000), 100) && !stood.add(boxOf(30, 60, 30), one(9000, 0), 100), 'a tower of 60 m, a house of 15 and a wall of 4 stood on flat land, and a tower off the sheet refused');
   ok(!stood.add(boxOf(300, 40, 300), one(0, 1500), 30) && stood.count === 3, 'and a thing hung in the sky, more air under it than it is deep, which as heights would be a pillar');
   // A light in the west over flat land: shade falls east.
   const slope = slopeOf(5);
@@ -271,21 +272,25 @@ const litAt = (x: number, y: number, z: number, depth = FAR_OFF, r = read): numb
   const close = [10, 100, 159].map((d) => lit(60, 0, 0, d));
   ok(close.every((v) => v === 1), `within the near maps' reach its shade on the ground beside it is theirs to draw (${close.join(', ')} at 10, 100 and 159 m from the eye)`);
   ok(lit(60, 0, 0, 238) === 0 && lit(60, 0, 0, 320) === 0, 'and the land has it whole before the maps begin to fade, at three quarters of their reach');
-  // The far rings stand under their own ground beside the near ground and in under it, and hand down by how much: a place on
-  // them is asked for as if it stood on the ground, so gentle ground in the sun keeps its light across the join. The rings' own numbers,
-  // by their own rule, over ground a little higher than the tower's shade line, which is where a little lower is dark.
+  // The far rings on this ground: the tower's far shade is as dark on them as on the near ground, and the ground just past its tip as lit,
+  // from any distance and wherever the ring is drawn over or under it.
   {
-    const t = HORIZON_TUNE;
-    const ring = cardRead(1, c2.load, true);
-    let over = 0;
-    while (lit(300, over) < 1) over += 0.05;
-    over += 0.3;
-    const past = [-100, 0, 1, 40, 100, 180, 300];
-    const under = past.map((e) => ringDrop(e, t.drop, t.dropFade, 0));
-    const at = (r: typeof ring, sunk: number, told: number): number => r.at({ x: 300 - eye.x, y: 100 + over - sunk - eye.y, z: -eye.z }, 100 + over - sunk, FAR_OFF, told);
-    const said = under.map((u) => at(ring, u, u));
-    ok(at(r2, 0, 0) === 1 && said.every((v) => v === 1) && at(r2, t.drop, 0) < 0.5, `gentle ground in the sun stays in it over the join: ${said.map((v) => v.toFixed(2)).join(', ')} on the rings ${past.join(', ')} m past the near ground's edge, ${t.drop} m and less under it (${at(r2, t.drop, 0).toFixed(2)} were it not known)`);
-    ok(under[0] === t.drop && !r2.text.includes('askHow.z') && ring.text.includes('askHow.z'), 'and only what says so is lifted');
+    const ring = cardRead(1, c2.load, flat);
+    const drawn = [0, -HORIZON_TUNE.drop, -40, 40];
+    const from = [0, 1000, 5000, 12000];
+    const told = (r: typeof ring, x: number, off: number, dy: number): number => {
+      eye.x = x + off;
+      eye.y = 400;
+      eye.z = 0;
+      l2.frame(f);
+      return r.at({ x: -off, y: 100 + dy - 400, z: 0 }, 100 + dy, FAR_OFF);
+    };
+    const every = (r: typeof ring, x: number): number[] => from.flatMap((off) => drawn.map((dy) => told(r, x, off, dy)));
+    ok(every(ring, 664).every((v) => v === 0) && every(ring, 740).every((v) => v === 1), `on the far rings the tower's shade ends where it ends on the near ground (dark 664 m behind it, 2 m under the light, and lit at 740), from ${from.join(', ')} m off, drawn ${HORIZON_TUNE.drop} m under their ground, 40 under it or 40 over it`);
+    // What that catches: a place lifted by its distance from the eye, as little as a metre and a half a kilometre.
+    const lifted = cardRead(1, c2.load, flat, (t) => t.replace(/(swgLand1At = \( )(.*)( \);)/, '$1$2 + max( abs( object.askAt.x ), abs( object.askAt.z ) ) * 0.0015$3'));
+    ok(told(lifted, 664, 0, 0) === 0 && told(lifted, 664, 5000, 0) === 1, 'the check catches a place lifted by how far off it is: lit from 5 km, where from beside it it is dark');
+    ok([664, 740].every((x) => told(r2, x, 0, 0) === told(r2, x, 5000, 0) && told(r2, x, 0, 0) === told(r2, x, 12000, 0)) && picturesOf(r2.text).length === 1 && picturesOf(ring.text).length === 2, 'and everything else is told of the height it has, the same from any distance, and reads no ground');
   }
   let last = 1;
   let most = 0;
@@ -298,7 +303,7 @@ const litAt = (x: number, y: number, z: number, depth = FAR_OFF, r = read): numb
   }
   ok(most < 0.05 && up === 0, `coming in over that stretch by ${(most * 100).toFixed(1)} in 100 a metre at most and never back`);
   ok(lit(300, 0, 0, 20) === 0, 'its shade 300 m off is the land\'s at any distance from the eye: the maps look 150 m toward the sun');
-  ok(lit(100, 0, 2000) === 1 && lit(200, 0, -2000) === 0, 'the 15 m house throws nothing, the 25 m one does: the least height is 20 m');
+  ok(lit(100, 0, 2000) === 0 && lit(25, 0, -2000) === 1, 'the 15 m house throws its shade, the 4 m wall none: the least height is 5 m');
   const waited = (patch: Record<string, unknown>): void => {
     RULES.tuneLandShadow(patch);
     for (let k = 0; k < 200; k++) {
@@ -306,12 +311,12 @@ const litAt = (x: number, y: number, z: number, depth = FAR_OFF, r = read): numb
       l2.frame(f);
     }
   };
-  waited({ least: 10 });
-  ok(lit(100, 0, 2000) === 0, 'a lower least height, and the house throws its shade once the dial has rested');
+  waited({ least: 20 });
+  ok(lit(100, 0, 2000) === 1 && lit(300, 0) === 0, 'a higher least height, and the house throws none once the dial has rested, the tower still its own');
   waited({ landmarks: false });
   ok(lit(60, 0) === 1 && lit(300, 0) === 1, 'towers switched off: the land alone, and it is flat');
-  waited({ landmarks: true, least: 20 });
-  ok(lit(300, 0) === 0 && lit(100, 0, 2000) === 1, 'and back');
+  waited({ landmarks: true, least: 5 });
+  ok(lit(300, 0) === 0 && lit(100, 0, 2000) === 0, 'and back');
   RULES.tuneLandShadow({ on: false });
   l2.frame(f);
   ok(RULES.LAND_U.suns[0].a.w === 0 && lit(300, 0) === 1, 'switched off, nothing is shaded from the very next frame');
@@ -366,7 +371,8 @@ const litAt = (x: number, y: number, z: number, depth = FAR_OFF, r = read): numb
     }
     return out;
   };
-  const stood = async (shape: Float32Array): Promise<(x: number, y: number, z: number, depth: number) => number> => {
+  /** A thing stood on the land: how lit a place `y` over the ground is and, by `ring`, the ground there as the far rings are told of it. */
+  const stood = async (shape: Float32Array): Promise<{ (x: number, y: number, z: number, depth: number): number; ring(x: number, z: number): number; cell(x: number, z: number): number }> => {
     const card = new LazyCard();
     const l = new LandShadow(card);
     await l.stand(flat, 2, CELLS);
@@ -378,10 +384,13 @@ const litAt = (x: number, y: number, z: number, depth = FAR_OFF, r = read): numb
     f.secondUp = true;
     l.whole(f);
     const r = cardRead(2, card.load);
-    return (x, y, z, depth) => {
+    const rings = cardRead(2, card.load, flat);
+    const told = (x: number, y: number, z: number, depth: number, by = r): number => {
       stands = l;
-      return litAt(x, 100 + y, z, depth, r);
+      return litAt(x, 100 + y, z, depth, by);
     };
+    // (Drawn 3 m under the ground, as a coarse triangle may be; `cell` is what the shadow's own list of heights holds there.)
+    return Object.assign(told, { ring: (x: number, z: number) => told(x, -3, z, -1, rings), cell: (x: number, z: number) => keptAt((l as Any).heights, x, z) - 100 });
   };
   // Nobody hands in a near map for the second sun, nor for a thing that takes no shade: they are asked with the depth under nought.
   const tower = await stood(boxOf(30, 60, 30));
@@ -396,7 +405,65 @@ const litAt = (x: number, y: number, z: number, depth = FAR_OFF, r = read): numb
   const arch = await stood(oneOf(piece(20, 60, 20, 0, 0, -50), piece(20, 60, 20, 0, 0, 50), piece(20, 10, 100, 0, 50, 0)));
   ok([-1, 50, 159, FAR_OFF].every((d) => arch(0, 0, 0, d) === 1 && arch(-6, 0, 10, d) === 1), 'the ground under an arch is in the sun that shines beneath it, asked from 50 m or from afar');
   ok(arch(200, 0, 50, FAR_OFF) === 0 && arch(640, 0, 0, FAR_OFF) === 0, 'and its feet and its beam throw their shade');
+
+  // The far rings right beside what stands: they are told of the ground, though the shadow's own cell there is as high as the thing in it.
+  const house = await stood(boxOf(30, 12, 30));
+  const beside = [16, 18, 24, 60, 110].map((x) => house.ring(x, 0));
+  const before = [-16, -18, -24, -60].map((x) => house.ring(x, 0));
+  const roof = [16, 18].map((x) => house.cell(x, 0));
+  ok(roof.every((y) => y > 5) && beside.every((v) => v === 0) && before.every((v) => v === 1), `the far rings' ground right behind a 12 m house is in its shade (${beside.join(', ')} at 1, 3, 9, 45 and 95 m), though the cell there stands ${roof.map((y) => y.toFixed(0)).join(' and ')} m high with the house in it, and right before it in the sun (${before.join(', ')})`);
+  ok([0, -6, 6].every((x) => arch.ring(x, 0) === 1) && arch.ring(60, 50) === 0 && arch.cell(0, 0) > 50, `the ground under an arch is told of the sun that shines beneath it, not of the beam's top, ${arch.cell(0, 0).toFixed(0)} m up`);
+  ok([-14, -25, -36].every((x) => rimmed.ring(x, 0) === 1) && [14, 25, 36].every((x) => rimmed.ring(x, 0) === 0) && rimmed.cell(-25, 0) > 50, `and under a roof's rim: lit on the sun's side of the column, dark behind it, though the cells there stand ${rimmed.cell(-25, 0).toFixed(0)} m high`);
   f.secondUp = false;
+}
+{
+  // The far rings over hills, on the playable land, over its edge and on the land beyond: what they are told is what a place on the bare
+  // ground is told, to the last bits, at any height they are drawn at. The bare ground is worked here from the land's own samples.
+  const ringCard = new LazyCard();
+  const l = new LandShadow(ringCard);
+  await l.stand(land, 1, CELLS);
+  aim(toLight, 0.6, 0.8, slopeOf(3));
+  l.whole(f);
+  const plain = cardRead(1, ringCard.load);
+  const ring = cardRead(1, ringCard.load, land);
+  // The same with each height read one sample along: 8 m on the playable land, 64 beyond.
+  const along = cardRead(1, ringCard.load, land, (t) => t.replaceAll(/textureLoad\( (\w+), vec2<i32>\( (.+?), (.+?) \), u32\( 0u \) \)/g, 'textureLoad( $1, vec2<i32>( ( $2 + 1 ), $3 ), u32( 0u ) )'));
+  const edge = Math.abs(sheets.fine.x0) + 0.001;
+  const bare = (x: number, z: number, onFar: boolean): number => {
+    const L = onFar ? land.coarse : land.fine;
+    const H = onFar ? land.coarseH : land.fineH;
+    const u = (land.centre.x - x - L.x0) / L.step;
+    const v = (z + land.centre.z - L.z0) / L.step;
+    const i = Math.min(L.nx - 2, Math.floor(u));
+    const j = Math.min(L.nz - 2, Math.floor(v));
+    const y = (a: number, b: number): number => H[(j + b) * L.nx + i + a];
+    return (y(0, 0) * (1 - u + i) + y(1, 0) * (u - i)) * (1 - v + j) + (y(0, 1) * (1 - u + i) + y(1, 1) * (u - i)) * (v - j);
+  };
+  for (const [what, reach, least] of [['the playable land', 4500, 0], ['its edge', edge + 60, edge - 60], ['the land beyond', 20000, edge + 40]] as const) {
+    let apart = 0;
+    let off = 0;
+    let dark = 0;
+    let lift = 0;
+    for (let n = 0; n < 900; n++) {
+      const x = (rnd() < 0.5 ? -1 : 1) * (least + rnd() * (reach - least));
+      const z = (rnd() - 0.5) * 2 * Math.min(reach, 4400);
+      const c = sheets.fine;
+      const u = (x - c.x0) / c.cell - 0.5;
+      const v = (z - c.z0) / c.cell - 0.5;
+      const y = bare(x, z, Math.min(u, v, c.n - u, c.n - v) <= 4);
+      eye.x = x + 3000;
+      eye.y = 900;
+      eye.z = z - 1000;
+      l.frame(f);
+      const p = { x: -3000, y: y - 900, z: 1000 };
+      const right = plain.at(p, y, -1);
+      if (Math.abs(ring.at(p, y - 25, -1) - right) > 2e-3) apart++;
+      if (Math.abs(along.at(p, y, -1) - right) > 2e-3) off++;
+      if (plain.at(p, y + 4.5, -1) - right > 0.02) lift++;
+      if (right < 0.5) dark++;
+    }
+    ok(apart === 0 && dark > 50 && off > 150 && lift > 10, `${what}: at 900 places (${dark} in the shade) the rings are told what the bare ground there is told, ${apart} apart, where a height read one sample along tells ${off} of them otherwise and one 4.5 m too high ${lift}`);
+  }
 }
 
 // ---------------------------------------------------------------- 4. past the map, and with nothing standing
@@ -826,9 +893,9 @@ const litAt = (x: number, y: number, z: number, depth = FAR_OFF, r = read): numb
 // ---------------------------------------------------------------- 8. the dials
 {
   const T = RULES.LAND_SHADOW_TUNE;
-  ok(T.on === true && T.landmarks === true && T.soft === 1 && T.least === 20, 'they start on, as soft as the real sun, with everything of 20 m and more throwing');
+  ok(T.on === true && T.landmarks === true && T.soft === 1 && T.least === 5, 'they start on, as soft as the real sun, with everything of 5 m and more throwing');
   const words = RULES.tuneLandShadow({ soft: 9, least: 'tall', on: 'maybe', landmarks: 'off', shine: 3 });
-  ok(T.soft === 3 && T.least === 20 && T.on === true && T.landmarks === false && words.length === 4, `a number past its range is held at it, and what is not one refused, in words (${words.join('; ')})`);
+  ok(T.soft === 3 && T.least === 5 && T.on === true && T.landmarks === false && words.length === 4, `a number past its range is held at it, and what is not one refused, in words (${words.join('; ')})`);
   RULES.tuneLandShadow({ soft: 1, landmarks: 'on' });
   const v = RULES.landShadowVersion();
   RULES.tuneLandShadow({ soft: 1.5 });
@@ -836,7 +903,7 @@ const litAt = (x: number, y: number, z: number, depth = FAR_OFF, r = read): numb
   RULES.tuneLandShadow({ on: true, soft: 1 });
   ok(RULES.landShadowVersion() === v, 'the softness and the switch are read each frame and lay no heights again');
   RULES.tuneLandShadow({ least: 50 });
-  RULES.tuneLandShadow({ least: 20 });
+  RULES.tuneLandShadow({ least: 5 });
   ok(RULES.landShadowVersion() === v + 2, 'the least height does');
 }
 

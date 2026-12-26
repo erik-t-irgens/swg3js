@@ -25,9 +25,11 @@
 // what `status` asks by, once.
 
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { dirname, join, win32 } from 'node:path';
 import { LOD_SCENE, lodLevelOfName, lodNodeName } from './lodlevels.mjs';
+import { convertedSizes } from './pictureRecord.mjs';
+const { basename } = win32;
 
 /**
  * meshoptimizer's simplifier, loaded only by the pass itself (`loadSimplifier`), so `status`, which reads this file for
@@ -497,15 +499,16 @@ export function packModels(manifest) {
 /**
  * The key a pack's stamp holds: every model file the pass considers (none of whose entries carries the client's own
  * levels), by its name and its size on disk, so a file written again (a snapshot, travel or the fittings adding a
- * model) is a pack to look at again. Null for a pack with no manifest.
+ * model) is a pack to look at again. A file whose pictures were packed (`pack-pictures`) counts at the size it had before:
+ * its model is the one that was looked at. Null for a pack with no manifest.
  */
 export function madeLodsKey(packDir, manifest) {
   if (!manifest) return null;
   const lines = [];
+  const sizeOf = convertedSizes(dirname(packDir));
   for (const [file, defs] of packModels(manifest)) {
     if (defs.some(hasOwnLevels)) continue;
-    const path = join(packDir, file);
-    lines.push(`${file}\t${existsSync(path) ? statSync(path).size : -1}`);
+    lines.push(`${file}\t${sizeOf(`${basename(packDir)}/${file}`) ?? -1}`);
   }
   lines.sort();
   return createHash('sha1').update(lines.join('\n')).digest('hex').slice(0, 16);

@@ -128,7 +128,14 @@ function method(text: string, signature: string): string {
   ok(/const queue = ids\.filter\(\(id\) => !ls\.loadedModel\(id\) && !ls\.hasFailed\(id\)\);/.test(load), 'never asking again for a model known not to load');
   const need = method(world, '  courseNeed(points:');
   ok(/const counts = courseCounts\(indoor, \{[\s\S]*failed: \(id\) => !!ls\?\.hasFailed\(id\),[\s\S]*warmed: \(id\) => warmed\.has\(id\),[\s\S]*warmedWhole: \(m\) => this\.warmedWhole\(m, false\),/.test(need), "the need test's counts are `courseCounts`, with the streamer's failures, the session's memo and the materials alone (the indoor rule is the counts' own)");
-  ok(/settled: this\.settled\(grid\)/.test(need) && /pending: this\.programs\.pending/.test(need), 'and the grid really asked whether it is settled, and the queue what it still holds');
+  ok(/settled: this\.settled\(grid, COLLIDER_RANGE\)/.test(need) && /pending: this\.programs\.pending/.test(need), 'and the grid really asked whether it is settled, by what is solid within the reach of it, and the queue what it still holds');
+  // The solids, which are made a few a frame in play (`placedColliders.test.ts` runs the maker): nobody who waits is let go before them.
+  const settled = method(world, '  settled(pos: THREE.Vector3');
+  ok(/if \(ls\.collidersPending > 0 && document\.hidden\) ls\.finishSolids\(\);\s*return solidWithin < Infinity \? !ls\.solidsWait\(pos\.x, pos\.z, solidWithin\) : ls\.collidersPending === 0;/.test(settled), 'a screen is held until nothing is left to be made solid, and one who asks in play until nothing near is; in a hidden tab they are made by the asking');
+  const ready = method(world, '  private async waitReadyAround(');
+  ok(/ls\.loadedAround\(pos\.x, pos\.z\) && ls\.collidersPending === 0/.test(ready) && /if \(document\.hidden\) \{\s*\/\/[^\n]*\n\s*ls\?\.finishSolids\(\);/.test(ready), "and so is a jump's tunnel");
+  ok(/this\.layoutStream\.update\(playerPos, this\.cellState\?\.building \?\? null, this\.playerWaiting\(\) \? Infinity : dt\);/.test(world) && /this\.world\.playerWaiting = \(\) => this\.loadingScreen\.open \|\| this\.hyperspace\.covered;/.test(main), 'they are made with no limit of time behind a loading screen and in a tunnel, and with a share of the frame in play');
+  ok(/this\.streamFar\(center, Infinity\);\s*this\.layoutStream\?\.update\(center\);/.test(method(world, '  jumpTo(center: THREE.Vector3)')) && /this\.layoutStream\.update\(spawn\);/.test(world), 'and with none where the world is moved under the player, or loaded');
   const compile = method(world, '  async compileCourse(');
   ok(/for \(const id of done\) warmed\.add\(id\);/.test(compile) && /const warmed = this\.courseWarmedIds\(\);/.test(compile), 'what a course curtain compiled is kept as warmed for the session, so the next start needs no curtain');
   ok(/this\.layoutStream = null;\s*\/\/[^\n]*\n(\s*\/\/[^\n]*\n)*\s*this\.courseWarmed = \{ ls: null, ids: new Set\(\) \};/.test(world), 'and the memo goes with the streamer it was kept for when the world unloads');

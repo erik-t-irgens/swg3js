@@ -16,6 +16,7 @@ export const PREBUNDLED = [
   'three/examples/jsm/csm/CSM.js',
   'three/examples/jsm/csm/CSMShader.js',
   'three/examples/jsm/environments/RoomEnvironment.js',
+  'three/examples/jsm/libs/zstddec.module.js',
   'three/examples/jsm/loaders/GLTFLoader.js',
   'three/examples/jsm/postprocessing/OutputPass.js',
   'three/examples/jsm/postprocessing/UnrealBloomPass.js',

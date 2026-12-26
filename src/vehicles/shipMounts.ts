@@ -1,11 +1,8 @@
 // The parts a fit hangs on a ship, by hardpoint name, and what follows from them: the guns (with the
-// chassis slot each belongs to) and the engine spots, measured with the wings closed; the glows re-hung
-// on new spots after a refit; and the refit's one synchronous swap. Built on shipAssembly.ts's helpers
-// (hardpoint search, gun choice) and wings.ts. Plain three, no Rapier or DOM: `EngineTrail` is a type
-// here only (trail.ts imports the portal renderer, which plain node cannot load), and the garage hands
-// `rebindGlows` a `makeTrail`, so the node tests can load this module.
+// chassis slot each belongs to), measured with the wings closed, and the refit's one synchronous swap. Built
+// on shipAssembly.ts's helpers (hardpoint search, gun choice) and wings.ts. Plain three, no Rapier or DOM, so
+// the node tests can load this module. Where the engines are is `nozzles.ts`.
 import * as THREE from 'three';
-import type { EngineTrail } from './trail';
 import { anyHardpoint, collectGuns, hardpointName, ownHardpoint, type AttachmentDef } from './shipAssembly.ts';
 import { WingSet, poseWing, type Wing } from './wings.ts';
 import { GUN_MOUNT, GUN_MUZZLE } from './cockpitSeat.ts';
@@ -137,55 +134,6 @@ export function splitPartChildren(children: readonly AttachmentDef[]): { local: 
   return { local, byName };
 }
 
-const TIER_GLOW = /engine_glow/i;
-const TIER_EXHAUST = /exhaust|thrust/i;
-const TIER_ENGINE = /^engine\d*$|(^|[_:])eng\d/i;
-
-/** Every hardpoint under a root in traverse order (node, then its children), leaving out a cockpit frame. */
-function visitHardpoints(root: THREE.Object3D, each: (o: THREE.Object3D, name: string) => void): void {
-  const visit = (o: THREE.Object3D) => {
-    const name = hardpointName(o);
-    if (name !== null) each(o, name);
-    for (const c of o.children) if (c.userData.cockpit !== true) visit(c);
-  };
-  visit(root);
-}
-
-/**
- * Where the engines glow, by what the hardpoints are called, best first: the engine parts' own glow points,
- * the client data's thruster points, any exhaust, any numbered engine; with none of them, the glow spots
- * the garage stood at the rear of the box (`userData.glowSpot`). The same list, in the same order, the
- * spawn's hardpoint traverse makes, so a refit re-hangs the glows as a spawn would.
- */
-export function engineSpotsOf(model: THREE.Object3D, thrusters: readonly string[]): THREE.Object3D[] {
-  const glow: THREE.Object3D[] = [];
-  const thruster: THREE.Object3D[] = [];
-  const exhaust: THREE.Object3D[] = [];
-  const engine: THREE.Object3D[] = [];
-  visitHardpoints(model, (o, name) => {
-    if (TIER_GLOW.test(name)) glow.push(o);
-    else if (thrusters.includes(name)) thruster.push(o);
-    else if (TIER_EXHAUST.test(name)) exhaust.push(o);
-    else if (TIER_ENGINE.test(name)) engine.push(o);
-  });
-  const found = glow.length ? glow : thruster.length ? thruster : exhaust.length ? exhaust : engine;
-  if (found.length) return found;
-  const rear: THREE.Object3D[] = [];
-  model.traverse((o) => {
-    if (o.userData.glowSpot === true) rear.push(o);
-  });
-  return rear;
-}
-
-/** How many hardpoints under a root could be an engine spot in any tier: the most glows a model can need. */
-export function countSpotHardpoints(root: THREE.Object3D, thrusters: readonly string[]): number {
-  let n = 0;
-  visitHardpoints(root, (_o, name) => {
-    if (TIER_GLOW.test(name) || thrusters.includes(name) || TIER_EXHAUST.test(name) || TIER_ENGINE.test(name)) n++;
-  });
-  return n;
-}
-
 /** The chassis slot a gun belongs to: the nearest `slot` on itself or an ancestor below the model; for a mount hardpoint, the slot of the part hung directly under it. */
 function slotOfGun(node: THREE.Object3D, model: THREE.Object3D): string | null {
   for (let n: THREE.Object3D | null = node; n && n !== model; n = n.parent) if (typeof n.userData.slot === 'string') return n.userData.slot as string;
@@ -200,7 +148,6 @@ function slotOfGun(node: THREE.Object3D, model: THREE.Object3D): string | null {
 export interface MountGun { pos: THREE.Vector3; dir: THREE.Vector3; node: THREE.Object3D; slot: string | null; hardpoint?: string; turret?: boolean }
 export interface Mounts {
   guns: MountGun[];
-  spots: THREE.Object3D[];
 }
 
 const frameInv = new THREE.Matrix4();
@@ -208,14 +155,14 @@ const frameTurn = new THREE.Quaternion();
 const nodeTurn = new THREE.Quaternion();
 
 /**
- * The guns and engine spots of a model hung under `frame` (the vehicle's group; the model itself before it
+ * The guns of a model hung under `frame` (the vehicle's group; the model itself before it
  * has one). `pos`/`dir` are in `frame`'s space, whatever `frame`'s own turn: pos = p_world · inverse(frame's
  * world matrix), dir = inverse(frame's world quaternion) · q_world · +Z. They are measured with every wing
  * closed (each wing's share open is kept, the wing posed shut, measured, and posed back), so a refit made
  * in flight does not freeze open-wing places. The guns are shipAssembly's `collectGuns` (muzzles over mounts,
- * the turret rule, 16 at most), each with its slot (`slotOfGun`). The spots are `engineSpotsOf`.
+ * the turret rule, 16 at most), each with its slot (`slotOfGun`).
  */
-export function collectMounts(model: THREE.Object3D, frame: THREE.Object3D, thrusters: readonly string[], wings: WingSet | readonly Wing[]): Mounts {
+export function collectMounts(model: THREE.Object3D, frame: THREE.Object3D, wings: WingSet | readonly Wing[]): Mounts {
   const list: readonly Wing[] = wings instanceof WingSet ? wings.list : wings;
   const kept = list.map((w) => w.open);
   for (const w of list) poseWing(w, 0);
@@ -228,77 +175,9 @@ export function collectMounts(model: THREE.Object3D, frame: THREE.Object3D, thru
     const dir = new THREE.Vector3(0, 0, 1).applyQuaternion(nodeTurn.copy(frameTurn).multiply(g.node.getWorldQuaternion(new THREE.Quaternion()))).normalize();
     return { pos, dir, node: g.node, slot: slotOfGun(g.node, model), hardpoint: g.hardpoint, turret: g.turret };
   });
-  const spots = engineSpotsOf(model, thrusters);
   list.forEach((w, i) => poseWing(w, kept[i]));
   frame.updateMatrixWorld(true);
-  return { guns, spots };
-}
-
-/** What a glow can be re-hung on: the vehicle's glow state (the sprites, their material, size and colour, the heat haze's list, the live trails). */
-export interface GlowHost {
-  readonly group: THREE.Group;
-  glows: THREE.Sprite[];
-  glowMaterial: THREE.SpriteMaterial | null;
-  glowSize: number;
-  glowColor: number;
-  readonly engines: { object: THREE.Object3D; size: number; seed: number }[];
-  trails: EngineTrail[];
-}
-/** Seconds a parked glow's trail is aged by, well past a trail's 0.9 s span, so every sample it held is dropped. */
-export const TRAIL_FORGET = 10;
-
-/** Sprites (and their trails, index for index) a refit made in its staging group, prepared with the new parts. */
-export interface SpareGlows { sprites: THREE.Sprite[]; trails: EngineTrail[] }
-
-/**
- * Put glow i under spot i at its origin; take the sprites beyond `glows.length` from `spare` first (a refit
- * makes these in its staging group, so they are prepared), else make them with `glowMaterial` and a trail
- * from `makeTrail` (null: no trail); park the surplus under `group`, invisible, `userData.parked`, their
- * trails hidden. Then rebuild `engines` in place (one entry per live sprite, seed (i·0.618034) mod 1, size
- * `glowSize`) and `trails` to the live sprites' trails. Every trail's ribbon is in the trails' holder (the
- * group's parent). No sprite is left under a node outside `group`. A sprite's trail is its `userData.trail`.
- */
-export function rebindGlows(host: GlowHost, spots: THREE.Object3D[], makeTrail: ((sprite: THREE.Sprite) => EngineTrail) | null, spare?: SpareGlows): void {
-  const holder = host.group.parent ?? host.group;
-  const pool = [...host.glows];
-  if (spare) {
-    spare.sprites.forEach((sp, i) => {
-      const t = spare.trails[i];
-      if (t) sp.userData.trail = t;
-      if (!pool.includes(sp)) pool.push(sp);
-    });
-  }
-  while (pool.length < spots.length && host.glowMaterial) {
-    const sp = new THREE.Sprite(host.glowMaterial);
-    sp.scale.setScalar(0.2);
-    const t = makeTrail?.(sp);
-    if (t) sp.userData.trail = t;
-    pool.push(sp);
-  }
-  host.engines.length = 0;
-  host.trails.length = 0;
-  pool.forEach((sp, i) => {
-    const t = sp.userData.trail as EngineTrail | undefined;
-    if (t && t.mesh.parent !== holder) holder.add(t.mesh);
-    sp.position.set(0, 0, 0);
-    if (i < spots.length) {
-      spots[i].add(sp);
-      sp.visible = true;
-      delete sp.userData.parked;
-      host.engines.push({ object: sp, size: host.glowSize, seed: (i * 0.618034) % 1 });
-      if (t) host.trails.push(t);
-    } else {
-      host.group.add(sp);
-      sp.visible = false;
-      sp.userData.parked = true;
-      if (t) {
-        // Aged past its span (0.9 s): a glow brought back later starts a fresh ribbon, never one from where it was parked.
-        t.update(TRAIL_FORGET, 0, host.glowSize);
-        t.mesh.visible = false;
-      }
-    }
-  });
-  host.glows = pool;
+  return { guns };
 }
 
 /**
@@ -501,13 +380,11 @@ export interface SwapResult {
   standIns?: { up: THREE.Object3D[]; down: THREE.Object3D[]; missing: StandIn[] };
 }
 
-/** What staging a refit may be given: the paint's tracking, the preparation, extra things for the group, and a wait after the prepare (the paint's). */
+/** What staging a refit may be given: the paint's tracking, the preparation, and a wait after the prepare (the paint's). */
 export interface StageHooks {
   track?: (part: THREE.Object3D) => void;
   untrack?: (part: THREE.Object3D) => void;
   prepare: (roots: THREE.Object3D[]) => Promise<void>;
-  /** Called with the staging group and the parts before the prepare; returns more roots to prepare (spare trails' ribbons). */
-  extra?: (group: THREE.Group, parts: PendingPart[]) => THREE.Object3D[];
   /** Awaited after the prepare, before the swap is handed back (the paint applied, or its renders waited for). */
   after?: () => Promise<void>;
 }
@@ -525,8 +402,8 @@ function wornMaterials(root: THREE.Object3D): Set<THREE.Material> {
 
 /**
  * The staging half of a refit: the new parts into a detached group (nothing in the scene changes), with any
- * stand-in the build has loaded but never prepared (the garage loads one when a slot it stands for changes),
- * and `extra` given the group. Everything is prepared first in its own materials, which are what a part wears
+ * stand-in the build has loaded but never prepared (the garage loads one when a slot it stands for changes).
+ * Everything is prepared first in its own materials, which are what a part wears
  * whenever the paint is stock or goes back to it; then each part is tracked by the paint, which while it is
  * custom (or showing its static view) puts the ship's copies on them, and when that changed any material the
  * group is prepared again, so the copies compile too. Then `after` is awaited. Returns the group and
@@ -539,8 +416,7 @@ export async function stageRefit(build: ShipBuild, slots: string[], parts: Pendi
   const standIns = (build.standIns ?? []).filter((s) => !!s.node && !s.ready && !onModel(s.node, build.root));
   for (const p of parts) group.add(p.node);
   for (const s of standIns) group.add(s.node!);
-  const more = hooks.extra?.(group, parts) ?? [];
-  await hooks.prepare([group, ...more]);
+  await hooks.prepare([group]);
   if (hooks.track) {
     const before = wornMaterials(group);
     for (const p of parts) hooks.track(p.node);
@@ -593,16 +469,8 @@ export function dropWingsUnder(wings: WingSet, roots: readonly THREE.Object3D[])
   return n;
 }
 
-/**
- * A refit's swap on a ship with glows, in one synchronous step: every glow sprite to the host's group (so
- * none is under a part about to go), `commit` (the staged swap), the guns and spots measured again on the
- * model (wings closed), and the glows re-hung on the spots now there. Returns what the commit returned and
- * the mounts.
- */
-export function refitSwap(host: GlowHost, commit: () => SwapResult, model: THREE.Object3D, thrusters: readonly string[], wings: WingSet | readonly Wing[], makeTrail: ((sprite: THREE.Sprite) => EngineTrail) | null, spare?: SpareGlows): SwapResult & { mounts: Mounts } {
-  for (const g of host.glows) host.group.add(g);
+/** A refit's swap in one synchronous step: `commit` (the staged swap), then the guns measured again on the model (wings closed). Returns what the commit returned and the mounts. */
+export function refitSwap(group: THREE.Object3D, commit: () => SwapResult, model: THREE.Object3D, wings: WingSet | readonly Wing[]): SwapResult & { mounts: Mounts } {
   const r = commit();
-  const mounts = collectMounts(model, host.group, thrusters, wings);
-  rebindGlows(host, mounts.spots, makeTrail, spare);
-  return { ...r, mounts };
+  return { ...r, mounts: collectMounts(model, group, wings) };
 }

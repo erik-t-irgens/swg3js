@@ -1267,7 +1267,7 @@ export class Nebulae {
   /**
    * Put each thing back at the place in three's see-through order the tune now gives it. Order is
    * not part of a program's key, so this compiles nothing; it is here because the numbers are ours
-   * and an engine trail or a bolt drawing through the mist is the sort of thing only an eye settles.
+   * and an engine's plume or a bolt drawing through the mist is the sort of thing only an eye settles.
    */
   applyOrders(): void {
     for (const set of this.sets) set.mesh.renderOrder = set.look === 'mist' ? NEBULA_TUNE.orderMist : NEBULA_TUNE.orderGlow;

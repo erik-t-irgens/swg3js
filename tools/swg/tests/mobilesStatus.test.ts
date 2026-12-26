@@ -3,8 +3,10 @@
 // is listed apart and never asks for one; any other failure, a failure from other archives or for
 // other inputs, and a unit that is there but broken, all stay work to do.
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import * as M from '../mobiles.mjs';
+import { convertedSizes } from '../pictureRecord.mjs';
 import { SPAWNS_FORMAT, spawnsStale } from '../spawnpack.mjs';
 
 let passed = 0;
@@ -115,13 +117,7 @@ for (const state of ['incomplete', 'foreign', 'oldFormat', 'stale']) ok(toDo(cat
   if (existsSync(at)) {
     const file = JSON.parse(readFileSync(at, 'utf8'));
     const root = new URL('../../../assets-private/', import.meta.url);
-    const sizeOf = (p: string) => {
-      try {
-        return statSync(new URL(p, root)).size;
-      } catch {
-        return null;
-      }
-    };
+    const sizeOf = convertedSizes(fileURLToPath(root)) as (p: string) => number | null;
     const readQuiet = (p: string) => {
       try {
         return JSON.parse(readFileSync(new URL(p, root), 'utf8'));

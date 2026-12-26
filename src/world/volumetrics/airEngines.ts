@@ -1,7 +1,7 @@
-// Every running engine of `world.vehicles` into the force API, once a frame: ships, speeders, pods and NPC ships alike,
-// the `vehiclePlumes` shape (`src/vehicles/enginePlumes.ts`). Each engine's nozzle is its glow's world matrix, worked
-// out afresh (a matrix read before the draw is last frame's, the racer's lesson), and its exhaust leaves along the
-// hull's -Z, as the plumes have it. The exit speed is the kind's, times the heat the glows and the haze already read.
+// Every running engine of `world.vehicles` into the force API, once a frame: ships, speeders, pods and NPC ships alike.
+// Each engine's nozzle is its own node's world matrix (`src/vehicles/nozzles.ts` finds them), worked out afresh (a
+// matrix read before the draw is last frame's, the racer's lesson), and its exhaust leaves along the hull's -Z. The
+// exit speed is the kind's, times how hard the engines blow (`engineThrust.ts`'s `engineHeatOf`).
 //
 // **A hull that holds itself up blows down as well** (the design's §2.10): every hull's exhaust is its -Z, so a level
 // ship hovering at 5 m or more -- how this game's ships hover -- would stir nothing; so a ship that is airborne or
@@ -40,7 +40,7 @@ export function newShuttleJets(most = 16): ShuttleJets {
   return { n: 0, x: new Float64Array(m), y: new Float64Array(m), z: new Float64Array(m), key: new Float64Array(m) };
 }
 
-/** Below this heat an engine stirs nothing: the plumes' own floor. */
+/** Below this heat an engine stirs nothing. */
 const HEAT_MIN = 0.02;
 
 /** What a hull is to the air: the few fields of a `Vehicle` this reads, so a test can hand it a stand-in. */

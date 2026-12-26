@@ -50,6 +50,16 @@ function model(stamped: boolean): Buffer {
   ok(glbSpecStamped(readGlb(untextured).json) === null, 'and a model with no textured material says nothing either way, so the next one listed is asked');
 }
 
+{
+  // The reader `status` asks its questions through, taken out of the converter as it stands there.
+  const text = readFileSync(cli, 'utf8').replaceAll('\r\n', '\n').match(/\nfunction glbJsonOnly\(file\) \{\n.*?\n\}\n/s)![0];
+  const reader = (read: unknown) => new Function('readGlbHead', `${text}return glbJsonOnly;`)(read) as (file: string) => unknown;
+  ok(reader(() => { throw new Error('not a GLB'); })('x') === null && reader(() => ({ json: 7 }))('x') === 7, 'a file that is no model is nothing to ask of');
+  assert.throws(() => reader(undefined)('x'), TypeError);
+  assert.throws(() => reader(() => { throw new ReferenceError('readGlbHead is not defined'); })('x'), ReferenceError);
+  ok(true, 'while a slip in the converter itself is thrown, and not taken for one');
+}
+
 /** What `status --json` asks for on a folder: each step's command and every reason given for it. */
 function asked(dir: string): { command: string; reasons: string[] }[] {
   const run = spawnSync(process.execPath, [cli, 'status', dir, '--json'], { encoding: 'utf8', maxBuffer: 64 * 1048576, env: { ...process.env, SWG: '', SWG3JS_PLACEMENTS: '' } });

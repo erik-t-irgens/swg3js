@@ -1,16 +1,14 @@
 // Fitted parts at run time (src/vehicles/shipMounts.ts): hanging parts by hardpoint in dependency order,
-// the guns and engine spots measured in the vehicle's frame with the wings closed, each gun's slot, the
-// glows re-hung after a refit, a part's children split into what it carries and what hangs by name, the
+// the guns measured in the vehicle's frame with the wings closed, each gun's slot, a part's children split into what it carries and what hangs by name, the
 // refit's staging (its compile order with stock and with custom paint) and one-step swap, the stand-ins
 // decided again, two refits of one ship in turn, and the fitted tree on copies of two committed trees.
 // Synthetic models only; no pack is read.
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { TRAIL_FORGET, collectMounts, countSpotHardpoints, dropWingsUnder, engineSpotsOf, fitTree, hangParts, inTurn, rebindGlows, recordHung, refitSwap, settleStandIns, splitPartChildren, stageRefit, swapParts, type GlowHost, type PendingPart, type ShipBuild, type StandIn } from '../../../src/vehicles/shipMounts.ts';
+import { collectMounts, dropWingsUnder, fitTree, hangParts, inTurn, recordHung, refitSwap, settleStandIns, splitPartChildren, stageRefit, swapParts, type PendingPart, type ShipBuild, type StandIn } from '../../../src/vehicles/shipMounts.ts';
 import { partsOf, type FitDef, type ResolvedFit } from '../../../src/vehicles/shipFit.ts';
 import { WingSet, poseWing, type Wing } from '../../../src/vehicles/wings.ts';
 import type { AttachmentDef } from '../../../src/vehicles/shipAssembly.ts';
-import type { EngineTrail } from '../../../src/vehicles/trail';
 
 let checks = 0;
 const ok = (cond: boolean, what: string) => {
@@ -48,12 +46,6 @@ const onModel = (n: THREE.Object3D, root: THREE.Object3D) => {
   for (let o: THREE.Object3D | null = n; o; o = o.parent) if (o === root) return true;
   return false;
 };
-/** A stand-in trail: its ribbon mesh and its calls. */
-function fakeTrail(): EngineTrail & { calls: number[]; dts: number[] } {
-  const t = { mesh: new THREE.Mesh(), calls: [] as number[], dts: [] as number[], update(dt: number, strength: number) { t.calls.push(strength); t.dts.push(dt); }, dispose() {} };
-  return t as unknown as EngineTrail & { calls: number[]; dts: number[] };
-}
-
 // --- 1: hangParts -----------------------------------------------------------------------------------
 {
   const model = group(hp('engine_pos1', 1, 0, 0));
@@ -101,7 +93,7 @@ function fakeTrail(): EngineTrail & { calls: number[]; dts: number[] } {
   const muzzle = hp('muzzle1', 1, 0, 2);
   model.add(muzzle);
   frame.add(model);
-  const m = collectMounts(model, frame, [], []);
+  const m = collectMounts(model, frame, []);
   ok(m.guns.length === 1 && nearV(m.guns[0].pos, new THREE.Vector3(1, 0, 2)), `pos is in the frame's space whatever its turn: (1, 0, 2), not (2, 0, -1) (${show(m.guns[0].pos)})`);
   ok(nearV(m.guns[0].dir, new THREE.Vector3(0, 0, 1)), 'dir is +Z in the frame');
   // The same with a wing turned open: the gun is measured where it stands with the wing closed.
@@ -119,7 +111,7 @@ function fakeTrail(): EngineTrail & { calls: number[]; dts: number[] } {
   const set = new WingSet();
   set.add(wing);
   poseWing(wing, 1);
-  const open = collectMounts(model2, frame2, [], set);
+  const open = collectMounts(model2, frame2, set);
   ok(nearV(open.guns[0].pos, new THREE.Vector3(3, 0, 0)) && wing.open === 1, `an open wing's gun is measured closed (${show(open.guns[0].pos)}), and the wing is posed back open`);
 }
 
@@ -128,60 +120,16 @@ function fakeTrail(): EngineTrail & { calls: number[]; dts: number[] } {
   const model = group(hp('weapon1_pos1'));
   const gunPart = part('weapon_1', 'weapon1_pos1', hp('muzzle1', 0, 0, 1));
   hangParts(model, [pending(gunPart, 'weapon_1', 'weapon1_pos1')]);
-  const m = collectMounts(model, model, [], []);
+  const m = collectMounts(model, model, []);
   ok(m.guns.length === 1 && m.guns[0].slot === 'weapon_1' && m.guns[0].hardpoint === 'weapon1_pos1', 'a muzzle inside a part tagged weapon_1 gives slot weapon_1');
   const model2 = group(hp('weapon1'));
   const bare = part('weapon_0', 'weapon1', new THREE.Mesh());
   hangParts(model2, [pending(bare, 'weapon_0', 'weapon1')]);
-  const m2 = collectMounts(model2, model2, [], []);
+  const m2 = collectMounts(model2, model2, []);
   ok(m2.guns.length === 1 && m2.guns[0].slot === 'weapon_0', 'a hull mount hardpoint with a part tagged weapon_0 hung under it and no muzzle gives weapon_0');
   const model3 = group(hp('weapon1'), hp('muzzle1', 0, 0, 2));
-  const m3 = collectMounts(model3, model3, [], []);
+  const m3 = collectMounts(model3, model3, []);
   ok(m3.guns.length === 1 && m3.guns[0].node.userData.name === 'hp:muzzle1' && m3.guns[0].slot === null, 'muzzles replace mounts (a hull muzzle has no slot)');
-}
-
-// --- 4: engine spots and rebindGlows ----------------------------------------------------------------------
-{
-  const model = group(hp('engine1'), hp('exhaust1'));
-  ok(engineSpotsOf(model, []).map((o) => o.userData.name).join() === 'hp:exhaust1', 'engine spots take the best tier (exhaust over a numbered engine)');
-  const glowPart = part('engine', '', hp('engine_glow1'), hp('engine_glow2'));
-  model.add(glowPart);
-  ok(engineSpotsOf(model, []).length === 2 && countSpotHardpoints(model, []) === 4, "an engine part's own glow points win; every candidate counts toward the spares");
-  const bare = group();
-  const rear = new THREE.Object3D();
-  rear.userData.glowSpot = true;
-  bare.add(rear);
-  ok(engineSpotsOf(bare, [])[0] === rear, 'with no hardpoints, the glow spots at the rear of the box');
-
-  const scene = new THREE.Scene();
-  const vgroup = new THREE.Group();
-  scene.add(vgroup);
-  const hull = new THREE.Group();
-  vgroup.add(hull);
-  const spotA = hp('engine_glow1');
-  const spotB = hp('engine_glow2');
-  hull.add(spotA, spotB);
-  const made: (EngineTrail & { calls: number[] })[] = [];
-  const host: GlowHost = { group: vgroup, glows: [], glowMaterial: new THREE.SpriteMaterial(), glowSize: 1.5, glowColor: 0x9fd8ff, engines: [], trails: [] };
-  const makeTrail = () => {
-    const t = fakeTrail();
-    made.push(t);
-    return t;
-  };
-  const leaves = () => host.engines.some((e) => !onModel(e.object, vgroup));
-  rebindGlows(host, [spotA], makeTrail);
-  ok(host.engines.length === 1 && host.trails.length === 1 && host.glows.length === 1 && host.engines[0].object.parent === spotA && host.engines[0].size === 1.5, 'one spot: one live glow on it, one trail');
-  rebindGlows(host, [spotA, spotB], makeTrail);
-  ok(host.engines.length === 2 && host.trails.length === 2 && host.engines[1].object.parent === spotB && !leaves(), 'two spots: two live glows, two trails, none outside the group');
-  ok(made.every((t) => t.mesh.parent === scene), "every trail's ribbon is in the trails' holder (the group's parent)");
-  const second = host.glows[1];
-  rebindGlows(host, [spotB], makeTrail);
-  ok(host.engines.length === 1 && host.trails.length === 1 && host.engines[0].object.parent === spotB, 'one spot again: one live glow');
-  ok(second.parent === vgroup && second.visible === false && second.userData.parked === true && host.glows.length === 2, 'the surplus sprite is parked under the group, invisible');
-  ok(!leaves() && Math.abs(host.engines[0].seed) < 1e-9, "no engine's object leaves the group; seeds follow the live order");
-  const parkedTrail = second.userData.trail as EngineTrail & { calls: number[]; dts: number[] };
-  ok(parkedTrail.mesh.visible === false && parkedTrail.calls[parkedTrail.calls.length - 1] === 0, "a parked glow's trail is hidden, at strength 0");
-  ok(parkedTrail.dts[parkedTrail.dts.length - 1] === TRAIL_FORGET && TRAIL_FORGET > 0.9, `a parked glow's trail is aged past its 0.9 s span (${TRAIL_FORGET} s), so brought back it draws no ribbon from where it was parked`);
 }
 
 // --- 5: swapParts ---------------------------------------------------------------------------------------
@@ -227,46 +175,30 @@ function fakeTrail(): EngineTrail & { calls: number[]; dts: number[] } {
   const old = part('engine', 'engine_pos1', hp('engine_glow1'));
   const list = [pending(old, 'engine', 'engine_pos1', 'old')];
   recordHung(build, list, hangParts(model, list));
-  const host: GlowHost = { group: vgroup, glows: [], glowMaterial: new THREE.SpriteMaterial(), glowSize: 1, glowColor: 0, engines: [], trails: [] };
-  rebindGlows(host, engineSpotsOf(model, []), () => fakeTrail());
-  ok(host.glows[0].parent === old.children[0], 'before: the glow sits on the old engine');
-  const fresh = part('engine', 'engine_pos1', hp('engine_glow1'), hp('engine_glow2'));
+  const fresh = part('engine', 'engine_pos1', hp('muzzle1', 0, 0, 2));
   const order: string[] = [];
   const tracked: THREE.Object3D[] = [];
   const untracked: THREE.Object3D[] = [];
-  const spare = { sprites: [] as THREE.Sprite[], trails: [] as EngineTrail[] };
   const staged = await stageRefit(build, ['engine'], [pending(fresh, 'engine', 'engine_pos1', 'fresh')], {
     track: (n) => tracked.push(n),
     untrack: (n) => untracked.push(n),
     prepare: async (roots) => {
       order.push(`prepare(${roots.length})`);
       ok(fresh.parent === roots[0] && !onModel(fresh, model) && build.fitParts.get('engine')?.[0] === old && old.parent !== null, 'prepare runs on the staged group, before anything is swapped');
-      ok(roots.length === 2 && roots[1] === spare.trails[0].mesh, 'the spare trails are prepared with it');
-    },
-    extra: (g) => {
-      order.push('extra');
-      const sp = new THREE.Sprite(host.glowMaterial!);
-      g.add(sp);
-      spare.sprites.push(sp);
-      spare.trails.push(fakeTrail());
-      return [spare.trails[0].mesh];
     },
     after: async () => {
       order.push('after');
     },
   });
-  ok(order.join() === 'extra,prepare(2),after' && tracked[0] === fresh, 'staging with stock paint: extra, prepared once, tracked (no material changed), then the paint waited for');
+  ok(order.join() === 'prepare(1),after' && tracked[0] === fresh, 'staging with stock paint: prepared once, tracked (no material changed), then the paint waited for');
   ok(old.parent !== null && !onModel(fresh, model), 'nothing on the model changed while staging');
-  const glowsUnderRemoved = () => host.glows.some((g) => onModel(g, old) && old !== g);
   const commit = () => {
     order.push('swap');
-    ok(!glowsUnderRemoved(), 'no glow sprite is under the part about to go when the swap runs');
     return staged.commit();
   };
-  const r = refitSwap(host, commit, model, [], [], () => fakeTrail(), spare);
+  const r = refitSwap(vgroup, commit, model, []);
   ok(order[order.length - 1] === 'swap' && r.removed[0] === old && untracked[0] === old && !onModel(old, model), 'the swap takes the old engine down, and the paint forgets it');
-  ok(host.engines.length === 2 && host.engines.every((e) => onModel(e.object, fresh)) && host.glows.includes(spare.sprites[0]), 'the glows are re-hung on the new engine, the spare sprite among them');
-  ok(!host.glows.some((g) => onModel(g, old)), 'no glow is left under the removed part');
+  ok(r.mounts.guns.length === 1 && onModel(r.mounts.guns[0].node, fresh), 'and the guns are measured again on what hangs there now');
 }
 
 // --- 6b: staging while the paint is custom: the part's own materials compile first, then the copies -----------

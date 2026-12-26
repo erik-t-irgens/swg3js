@@ -24,7 +24,9 @@ export { AIR_UNDER } from './landBlockers.ts';
 
 /**
  * The owner's numbers (the debug menu's shadow page) and ours. `soft` starts at 1: the edge the real sun's disc would draw.
- * `least` at 20 m: a house of two floors shades its own street and no more, and the near maps have it.
+ * `least` at 5 m: a wide house of one floor, whose shade reaches 24 m with the sun at 12 degrees, two or three cells, and is seen from as far
+ * as its town is. Lower than that a thing's shade is lost in its own cell. Only what measures 24 m or more, up or across, is ever
+ * asked (`LayoutStreamer.standingModels`): the smaller houses throw none.
  */
 export const LAND_SHADOW_TUNE = {
   /** The land's shadows drawn. */
@@ -34,7 +36,7 @@ export const LAND_SHADOW_TUNE = {
   /** Landmarks (a tower, a palace, a great rock) cast onto the land. */
   landmarks: true,
   /** Metres above its own foot: a landmark lower than this casts nothing. */
-  least: 20,
+  least: 5,
 };
 /** Each number's range: a value past it is held at its edge and said. */
 export const LAND_SHADOW_RANGES = { soft: [0.25, 3], least: [5, 200] } as const;
@@ -175,13 +177,6 @@ export const SLOPE_LEAST = 0.012;
  * everything beyond and nothing of itself.
  */
 export const STAND_OFF = 1.5;
-/**
- * The far rings lie this much of their distance off the true ground (about a pixel). The reader lifts the place it asks for by it, or
- * their hollows would darken: every asker's, a ship's and a tower's as well, so that they stand in the same shade as the ground at
- * their foot. Its price is low shade lost far off: a dune's from a kilometre or two on. (Beside it the rings hand down how far they are
- * lowered under the near ground's edge, which is theirs alone: `landUnder`.)
- */
-export const RING_ERROR = 0.0015;
 
 // ---------------------------------------------------------------------------------------------------------------------
 // The frame's numbers, as the card reads them.

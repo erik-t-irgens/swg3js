@@ -1,13 +1,13 @@
 // One program key for many people (the performance pass's fourth wave, `src/world/personKeys.ts`): every skinned
 // material and every rack weapon's given, at the world's first sight of it, what it lacks of a superset that changes no
-// pixel -- a flat normal map of one float texel, a white roughness and metalness map, the environment at nought -- so
+// pixel -- a flat normal map of one texel, a white roughness and metalness map, the environment at nought -- so
 // the shapes their programs come in are a closed product of our own, warmed once a session.
 //
 //   1. normalisation adds only what a material lacks, is idempotent, and leaves three's unlit kind alone; who is
 //      normalised (a skinned mesh's material, a rack weapon's, a copy of one normalised, which is registered in its own
 //      right); a blended one named outside as blended, an untextured one as untextured;
-//   2. the flat normal, through three's own tangent-frame arithmetic (a `Matrix3` from a random frame times `2t - 1`,
-//      in single precision as a GPU does it), gives exactly the frame's normal, whatever the normal scale;
+//   2. the flat normal, through three's own tangent-frame arithmetic (a `Matrix3` from a random frame times the vector
+//      its two sides give, in single precision as a GPU does it), gives exactly the frame's normal, whatever the normal scale;
 //   3. the white map leaves both factors and a shine mask of one exactly as they were;
 //   4. a material with no cube is registered with the environment at the plain strength, nought, and stays at nought
 //      whatever the registry's scale and switches say; a cube's own strength is left as it joined;
@@ -55,6 +55,7 @@ import {
   whiteMap,
   type ProgramLike,
 } from '../../../src/world/personKeys.ts';
+import { twoChannels } from '../../../src/world/packedPictures.ts';
 import { EnvironmentSwap, REFLECTIONS, isRegisteredReflective, registerReflective, setEnvironment, setModelReflections, setPlainReflections, takesEnvironment } from '../../../src/world/envmap.ts';
 
 let checks = 0;
@@ -168,13 +169,18 @@ function personMaterial(opts: { cube?: boolean; normal?: boolean; mr?: boolean }
 
 // ---- 2. The flat normal through three's own tangent-frame arithmetic gives exactly the frame's normal. ----
 {
-  const texel = flatNormalMap().image.data as Float32Array;
-  ok(texel instanceof Float32Array && texel[0] === 0.5 && texel[1] === 0.5 && texel[2] === 1, 'the flat normal is one float texel of exactly (0.5, 0.5, 1)');
   const t = flatNormalMap();
-  ok(t.type === THREE.FloatType && t.magFilter === THREE.NearestFilter && t.minFilter === THREE.NearestFilter && !t.generateMipmaps && t.colorSpace === THREE.NoColorSpace, 'stored as floats, nearest, no mipmaps, no colour space (a float texture complete without the linear-filtering extension)');
+  const texel = [...(t.image.data as Uint16Array)].map((v) => THREE.DataUtils.fromHalfFloat(v));
+  ok(t.image.data instanceof Uint16Array && texel.length === 2 && texel[0] === 0.5 && texel[1] === 0.5, "the flat normal is one texel of half floats, a slope's two sides at exactly a half each");
+  ok(t.type === THREE.HalfFloatType && t.format === THREE.RGFormat && !t.generateMipmaps && t.colorSpace === THREE.NoColorSpace, 'stored as two half floats, no smaller sizes, no colour space');
+  // What a packed model's normal map is, but for its blocks: three writes one program for both only where all of these agree.
+  ok(t.magFilter === THREE.LinearFilter && t.minFilter === THREE.LinearMipmapLinearFilter && t.wrapS === THREE.RepeatWrapping && t.wrapT === THREE.RepeatWrapping && twoChannels(t), "smoothed and repeated as the converter's pictures are, and of two channels as a packed model's normal map is");
   const f = Math.fround;
-  // `mapN = texture2D(normalMap, uv).xyz * 2.0 - 1.0; mapN.xy *= normalScale;` in single precision.
-  const mapN = (scale: [number, number]): THREE.Vector3 => new THREE.Vector3(f(f(f(texel[0] * 2) - 1) * scale[0]), f(f(f(texel[1] * 2) - 1) * scale[1]), f(f(texel[2] * 2) - 1));
+  // Two channels, in single precision: `2t - 1` a side, the height `sqrt(1 - dot(xy, xy))` out of the two, then the scale on the sides.
+  const mapN = (scale: [number, number]): THREE.Vector3 => {
+    const [x, y] = texel.map((v) => f(f(v * 2) - 1));
+    return new THREE.Vector3(f(x * scale[0]), f(y * scale[1]), f(Math.sqrt(Math.min(1, Math.max(0, f(1 - f(f(x * x) + f(y * y))))))));
+  };
   let seed = 12345;
   const rand = (): number => {
     seed = (seed * 1103515245 + 12345) & 0x7fffffff;
@@ -222,8 +228,8 @@ function personMaterial(opts: { cube?: boolean; normal?: boolean; mr?: boolean }
   ok(/float swgSpecMask = 1\.0;/.test(spec) && /#ifdef USE_ROUGHNESSMAP\s*swgSpecMask = texelRoughness\.r;/.test(spec), "the highlight's mask is one where there is no roughness map and the map's red where there is: the white texel's red is that one");
   const chunks = THREE.ShaderChunk;
   ok(/roughnessFactor \*= texelRoughness\.g;/.test(chunks.roughnessmap_fragment) && /metalnessFactor \*= texelMetalness\.b;/.test(chunks.metalnessmap_fragment), "three 0.187's own chunks multiply the factors by the map's green and blue, as read here");
-  // The packed (two-channel) branch between is taken only for a red-green texture, which the flat normal is not.
-  ok(/vec3 mapN = texture2D\( normalMap, vNormalMapUv \)\.xyz \* 2\.0 - 1\.0;\s*#if defined\( USE_PACKED_NORMALMAP \)[\s\S]*?#endif\s*mapN\.xy \*= normalScale;\s*normal = normalize\( tbn \* mapN \);/.test(chunks.normal_fragment_maps) && flatNormalMap().format === THREE.RGBAFormat, "and three's own normal-map chunk is the arithmetic test 2 holds (the flat normal is four channels, never the packed branch)");
+  ok(/vec3 mapN = texture2D\( normalMap, vNormalMapUv \)\.xyz \* 2\.0 - 1\.0;\s*#if defined\( USE_PACKED_NORMALMAP \)\s*mapN = vec3\( mapN\.xy, sqrt\( saturate\( 1\.0 - dot\( mapN\.xy, mapN\.xy \) \) \) \);\s*#endif\s*mapN\.xy \*= normalScale;\s*normal = normalize\( tbn \* mapN \);/.test(chunks.normal_fragment_maps), "and three's own normal-map chunk is the arithmetic test 2 holds, the two-channel branch taken by the windows");
+  ok(/unpackNormal = \( xy \) => vec3\( xy, sqrt\( saturate\( float\( 1\.0 \)\.sub\( dot\( xy, xy \) \) \) \) \);/.test(repo('node_modules/three/src/nodes/utils/Packing.js')) && /normalMap = this\.node\.mul\( 2\.0 \)\.sub\( 1\.0 \);[\s\S]*?unpackNormalMode === NormalRGPacking[\s\S]*?normalMap = unpackNormal\( normalMap\.xy \);[\s\S]*?vec3\( normalMap\.xy\.mul\( scale \), normalMap\.z \)/.test(repo('node_modules/three/src/nodes/display/NormalMapNode.js')), 'and so is the one the world is drawn by');
   ok(/mat3 tbn = getTangentFrame\( - vViewPosition, normal,/.test(chunks.normal_fragment_begin) && /vec3 normal = normalize\( vNormal \);/.test(chunks.normal_fragment_begin), "whose frame's third column is the interpolated normal already normalised, so what is left is normalising a unit vector again: a last-place rounding at most");
 }
 

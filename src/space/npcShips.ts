@@ -476,7 +476,7 @@ export class NpcShipManager {
       v.group.traverse((o) => {
         if (cellIndexOf(o) > 0) o.visible = false;
       });
-      // (Nothing is prepared after the hull: its glows, trails and clear glass stand-ins were all prepared with it by the spawn,
+      // (Nothing is prepared after the hull: its clear glass stand-ins were prepared with it by the spawn,
       // the stand-ins since small fixes 2, `makePanes` in the garage, as a player's ship's are.)
       const combat = this.deps.ships.adopt(v, { faction: type.faction as ShipFaction, type });
       const contact = combat.contact;

@@ -1550,6 +1550,31 @@ ok(/capsuleDrop\(\), 0\)\.setSolverGroups\(ON_FOOT_SOLVER\), this\.body\)/.test(
   const asked = letGo(true, true);
   ok(asked.first !== 'met' && asked.now === 'met' && asked.lost === 0 && asked.turned < 0.02 && Math.abs(asked.left - free.left) < 1, `11d: let go with a wall through it, it flies on out of the wall as if it were not there, and is solid ${n2(asked.out)} s later`);
   const forced = letGo(false, true);
+  // Nothing there, but something by it is wanted solid and not made yet (`Physics.solidsWait`): that is no room yet either.
+  {
+    const y = new Yard();
+    const v = y.put(freighter());
+    v.enginesOn();
+    v.liftOff();
+    v.teleport(new THREE.Vector3(0, 30, 0), new THREE.Quaternion(), 40);
+    v.launch(40);
+    v.setGhost(true);
+    y.step({ ...PUSH, throttle: 0 }, v);
+    const asks: number[][] = [];
+    let left = 5;
+    y.physics.solidsWait = (x, z, r) => {
+      asks.push([x - v.pos.x, z - v.pos.z, r - v.radius]);
+      return --left > 0;
+    };
+    v.setGhost(false);
+    let steps = 0;
+    while (v.shapeReport().walls !== 'met' && steps < 200) {
+      y.step({ ...PUSH, throttle: 0 }, v);
+      steps++;
+    }
+    ok(asks.length === 5 && asks.flat().every((n) => Math.abs(n) < 1) && steps * DT > 0.35 && steps * DT < 0.6 && v.hp === v.maxHp, `11d: let go beside something still to be made solid it waits, asking ten times a second within its own radius, and is solid once that is (${n2(steps * DT)} s, ${asks.length} asks)`);
+    y.free();
+  }
   ok(forced.first === 'met' && (forced.left < 30 || forced.lost > 0), `11d: solid at once, the wall has it: ${n2(forced.left)} m on, ${n2(forced.lost)} of its hull lost, turned ${n2((forced.turned * 180) / Math.PI)} degrees`);
   // Held to a pose of somebody else's, or down, it is where it is meant to be: solid at once, whatever is there.
   const y = new Yard();

@@ -8,7 +8,8 @@
 // Everything here is pure: buffers in, buffers out, no file system. That is what lets the node test
 // build a GLB by hand, shrink it and read it back without a converted world anywhere in sight.
 
-import { decodePng, encodePng } from './png.mjs';
+import { readPicture } from './pictureRead.mjs';
+import { encodePng } from './png.mjs';
 
 const MAGIC = 0x46546c67;
 const CHUNK_JSON = 0x4e4f534a;
@@ -159,6 +160,9 @@ export function relayout(json, bin, replaced) {
  * `target(sourceDim, isMask)` answers the dimension to take an image to, so the caller owns the
  * rule and this owns the mechanics. An image that cannot be decoded is left exactly as it was
  * rather than dropped, since a model with a missing texture is worse than a model with a big one.
+ *
+ * A picture `pack-pictures` packed is read from its blocks (`readPicture`) and, once shrunk, is a PNG
+ * like any other here; one that needs no shrinking keeps its blocks, which the game reads as well.
  */
 export function shrinkModel(buf, target) {
   const { json, bin } = readGlb(buf);
@@ -171,9 +175,9 @@ export function shrinkModel(buf, target) {
     const view = json.bufferViews?.[im.bufferView];
     if (!view) continue;
     const raw = bin.subarray(view.byteOffset ?? 0, (view.byteOffset ?? 0) + view.byteLength);
-    const decoded = decodePng(raw);
+    const decoded = readPicture(raw);
     if (!decoded) {
-      images.push({ index: i, kept: true, why: 'not a PNG this reader knows' });
+      images.push({ index: i, kept: true, why: 'a picture that would not read' });
       continue;
     }
     const src = Math.max(decoded.width, decoded.height);
@@ -188,6 +192,21 @@ export function shrinkModel(buf, target) {
     replaced.set(im.bufferView, encodePng(tw, th, small));
     images.push({ index: i, from: src, to: want, mask: masks.has(i), bytesBefore: view.byteLength, bytesAfter: replaced.get(im.bufferView).length });
   }
-  const laid = relayout(json, bin, replaced);
+  const laid = relayout(withoutNotes(json, replaced), bin, replaced);
   return { buf: buildGlb(laid.json, laid.bin), images, before: buf.length };
+}
+
+/**
+ * A document without what `pack-pictures` said of the file it was read from: its own note is about that file, and an image whose
+ * view is written anew here is a PNG again.
+ */
+function withoutNotes(json, replaced) {
+  if (!json.extras?.swgPictures) return json;
+  const { swgPictures, ...extras } = json.extras;
+  const images = json.images?.map((im) => {
+    if (!im.extras?.swgPicture || !replaced.has(im.bufferView)) return im;
+    const { swgPicture, ...rest } = im.extras;
+    return { ...im, mimeType: 'image/png', extras: rest };
+  });
+  return { ...json, images, extras };
 }

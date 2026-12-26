@@ -3,7 +3,8 @@
 // clothes, each of which used to stop the frame while it rendered). One worker per renderer, so a
 // recolour never waits behind a hull.
 // Message in:  { init: { cacheMB } }  (once, first: how much decoded image this worker keeps)
-//            | { id, recipe, values: [name, value][], palettes, dir, normal }  (dir: the images' folder, an absolute URL)
+//            | { id, recipe, values: [name, value][], palettes, dir, normal, sides }  (dir: the images' folder, an absolute URL;
+//               sides: the normal map as `{ width, height, sides }`, the two sides of its slope at every size, normalSides.ts)
 // Messages out: { id, width, height, rgba, emis?: { width, height, rgba }, normal?: { width, height, rgba }, ms }  (the buffers transferred)
 //               with `hash` on the colour, the glow and the normal map when the job asked for them (`hash: true`: a
 //               shared look's render, whose pixels the main thread would otherwise read again to know them, bytesHash.ts)
@@ -15,7 +16,7 @@
 import type { Img } from './texrender.ts';
 import { decodePng } from './png.ts';
 import { hashPixels } from './bytesHash.ts';
-import { ImageCache, paintFiles, runRecipeJob, type PaintRecipe } from '../vehicles/paintJob.ts';
+import { ImageCache, paintFiles, runRecipeJob, type NormalImg, type PaintRecipe } from '../vehicles/paintJob.ts';
 
 interface JobMessage {
   id: number;
@@ -25,6 +26,7 @@ interface JobMessage {
   dir: string;
   normal?: boolean;
   hash?: boolean;
+  sides?: boolean;
 }
 
 const ctx = self as unknown as { postMessage(message: unknown, transfer?: Transferable[]): void; onmessage: ((e: MessageEvent) => void) | null };
@@ -59,7 +61,7 @@ ctx.onmessage = (e: MessageEvent<JobMessage | { init: { cacheMB: number } }>) =>
     if (Number.isFinite(mb) && mb > 0) cache = new ImageCache(mb * MB);
     return;
   }
-  const { id, recipe, values, palettes, dir, normal, hash } = e.data;
+  const { id, recipe, values, palettes, dir, normal, hash, sides } = e.data;
   void (async () => {
     try {
       const vals = new Map(values);
@@ -67,7 +69,7 @@ ctx.onmessage = (e: MessageEvent<JobMessage | { init: { cacheMB: number } }>) =>
       const mine = new Map<string, Img | null>();
       await Promise.all(paintFiles(recipe, vals).map(async (f) => mine.set(f, await image(`${dir}${f}`))));
       const t0 = performance.now();
-      const img = runRecipeJob(recipe, vals, palettes, (f) => (f ? (mine.get(f) ?? null) : null), !!normal);
+      const img = runRecipeJob(recipe, vals, palettes, (f) => (f ? (mine.get(f) ?? null) : null), !!normal, !!sides);
       const ms = performance.now() - t0;
       if (!img) {
         ctx.postMessage({ id, empty: true });
@@ -80,12 +82,22 @@ ctx.onmessage = (e: MessageEvent<JobMessage | { init: { cacheMB: number } }>) =>
       // Hashed here, before the buffers go, when asked: the main thread then never reads them again to know them.
       const h = (a: Uint8Array): { hash?: string } => (hash ? { hash: hashPixels(a) } : {});
       const er = img.emis ? own(img.emis.rgba) : null;
-      const nr = img.normal ? own(img.normal.rgba) : null;
       const emis = img.emis && er ? { width: img.emis.width, height: img.emis.height, rgba: er, ...h(er) } : undefined;
-      const nrm = img.normal && nr ? { width: img.normal.width, height: img.normal.height, rgba: nr, ...h(nr) } : undefined;
       const transfer = new Set<ArrayBuffer>([rgba.buffer as ArrayBuffer]);
       if (emis) transfer.add(emis.rgba.buffer as ArrayBuffer);
-      if (nrm) transfer.add(nrm.rgba.buffer as ArrayBuffer);
+      let nrm: NormalImg | undefined;
+      if (img.normal) {
+        const { width, height } = img.normal;
+        if ('sides' in img.normal) {
+          const { sides } = img.normal;
+          nrm = { width, height, sides, ...h(sides[0]) };
+          for (const s of sides) transfer.add(s.buffer);
+        } else {
+          const nr = own(img.normal.rgba);
+          nrm = { width, height, rgba: nr, ...h(nr) };
+          transfer.add(nr.buffer as ArrayBuffer);
+        }
+      }
       ctx.postMessage({ id, width: img.width, height: img.height, rgba, ms, ...h(rgba), ...(emis ? { emis } : {}), ...(nrm ? { normal: nrm } : {}) }, [...transfer]);
     } catch (err) {
       ctx.postMessage({ id, error: err instanceof Error ? err.message : String(err) });

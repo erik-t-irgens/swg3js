@@ -6,7 +6,6 @@ import { Vehicle, specFor, type VehicleKind, type VehicleSpec } from './vehicle'
 import { garageGalleryRows, hoverCarFor, kindFor, raceSpecFor } from './vehicleKinds.ts';
 import { attachRace, type RaceDeps } from './raceDrive.ts';
 import { RACE_TUNE } from './raceTune.ts';
-import { glowShare, noteRaceThrusters, type EnginePoint } from './raceSpots.ts';
 import { PodHalfRefused, buildHybrid, cloneSkinned, disposePodHybrid, framedExtents, hybridDefOf, hybridId, hybridSeatCockpit, isHalf, parseHybridId, pickHalves, type HybridReport } from './podHybrid.ts';
 import type { Physics } from '../core/physics';
 import { ACTOR_LAYER } from '../world/portalRender';
@@ -15,13 +14,13 @@ import { surfaces } from '../world/surfaces';
 import { cellIndexOf, ownCellIndex, shadeRooms } from './interior';
 import { COCKPIT_BODY_NUDGE, EYE_OVER_PELVIS, bodyLift, frameAt, frameFileName, isEyeHardpoint, isSeatHardpoint, mirroredOffset, offsetShare, pelvisOnSeat, seatDropBelow, seatDropUsed, viewEye, type Vec3 } from './cockpitSeat';
 import { outermostShell, paintedWindows, trianglesUnder, withoutTriangles } from './cockpitShell.ts';
-import { EngineTrail } from './trail';
-import { advanceEnginePhase, engineHeatOf } from './enginePlumes';
+import { NozzleTable, type MachineNozzles } from './nozzles.ts';
+import { runEngines, standEngines } from './engineThrust.ts';
 import { planSeat, hangSaddle, type SaddleDef, type SeatPlan } from './saddle';
-import { PART_LIMIT, applyPlace, findHardpoint, furniturePassable, hangAttachments, hardpointName, partOf, placeFurniture, underPivot, wingDrop, type AttachmentDef, type Assembly, type FurnitureDef } from './shipAssembly';
+import { PART_LIMIT, applyPlace, findHardpoint, furniturePassable, hangAttachments, hardpointName, markOn, partOf, placeFurniture, underPivot, wingDrop, type AttachmentDef, type Assembly, type FurnitureDef } from './shipAssembly';
 import { WING_DROP_MIN, WING_TIP_ROOM, WingSet, type Wing } from './wings';
 import { armGuns, changedSlots, componentIndex, droidShown, droidSink, paintOnlyFit, partsOf, resolveFit, samePaint, type ComponentDef, type DroidDef, type FitDef, type FitPaint, type PlacedPart, type ResolvedFit, type ShipFit } from './shipFit.ts';
-import { collectMounts, countSpotHardpoints, dropWingsUnder, engineSpotsOf, fitTree, hangParts, onModel, rebindGlows, recordHung, refitSwap, splitPartChildren, stageRefit, type Mounts, type PendingPart, type ShipBuild, type SpareGlows, type StandIn, type SwapResult } from './shipMounts';
+import { collectMounts, dropWingsUnder, fitTree, hangParts, onModel, recordHung, refitSwap, splitPartChildren, stageRefit, type Mounts, type PendingPart, type ShipBuild, type StandIn, type SwapResult } from './shipMounts';
 import { ShipPaint } from './shipPaint';
 import { renderPaint } from './paintRender';
 import { lavaImmuneTemplate, setImmunityCatalogue } from '../world/lavaImmunity';
@@ -105,12 +104,6 @@ export interface VehicleDef {
   cockpit?: { file: string; zoom?: number[]; firstOffset?: number[]; thirdOffset?: number[] } | null;
   /** The hardpoints the client data puts thruster effects at. */
   thrusters?: string[];
-  /**
-   * The engine points a gallery pod's or bike's glows stand on, worked out at its first spawn with the race pass on
-   * (`raceThrustersFor`, src/vehicles/raceSpots.ts; empty: it has none) and given to `thrusters`; both cleared when the
-   * pass goes off. Never written for a def whose own kind is neither, whatever it is spawned as.
-   */
-  raceThrusters?: string[];
   file: string;
   template?: string;
   /** The gallery's model id, for sorting it again by its names (`reclassify`). */
@@ -185,20 +178,9 @@ export interface BuildOptions {
   race?: RaceDeps;
 }
 
-/** The engine glows made before a vehicle exists (so the preparation compiles them with it), wired to it once it does. */
-interface EngineGlow {
-  mat: THREE.SpriteMaterial;
-  sprites: THREE.Sprite[];
-  trails: EngineTrail[];
-  size: number;
-  color: number;
-  /** The nodes the sprites hang on, sprite i on spot i (hardpoints, or glow spots at the rear of the box). */
-  spots: THREE.Object3D[];
-}
-
 /**
  * Garage hulls whose model is authored facing the other way from every other ship's, so drawn as converted they fly stern
- * first with their engine glows at the bow (the owner saw it on the Star Destroyer): `instance` turns each half round.
+ * first with their engines at the bow (the owner saw it on the Star Destroyer): `instance` turns each half round.
  */
 export const HULLS_FACING_BACK: ReadonlySet<string> = new Set(['star_destroyer']);
 
@@ -359,21 +341,6 @@ export class Garage {
   }
 
   /**
-   * Every gallery def's race thrusters taken off again (the pass switched off live), so the next spawn hangs its glows
-   * where it always did. A vehicle standing keeps its glows. Returns how many defs had them.
-   */
-  clearRaceThrusters(): number {
-    let n = 0;
-    for (const d of [...this.vehicles, ...this.hybrids.values()]) {
-      if (d.raceThrusters === undefined) continue;
-      if (d.raceThrusters.length && d.thrusters === d.raceThrusters) delete d.thrusters;
-      delete d.raceThrusters;
-      n++;
-    }
-    return n;
-  }
-
-  /**
    * A vehicle by its garage id, else the first whose id holds the name. A pod put together from parts is found by its
    * own id, which names both halves (the id another player's ride arrives on): its def, made once (`hybrid`), or none
    * when either half is not a skinned pod this garage has.
@@ -453,7 +420,7 @@ export class Garage {
     });
     const model = skinned ? cloneSkinned(loaded.scene) : loaded.scene.clone();
     // A hull whose model faces the other way from every other ship's is turned half round here, before anything is
-    // hung on it or measured: the box, the colliders, the glows and the cockpit are all read through world matrices.
+    // hung on it or measured: the box, the colliders, the nozzles and the cockpit are all read through world matrices.
     if (HULLS_FACING_BACK.has(def.id)) {
       model.rotation.y += Math.PI;
       model.updateMatrixWorld(true);
@@ -493,11 +460,6 @@ export class Garage {
    * brought.
    */
   async restage(def: VehicleDef, build: ShipBuild, fit: ResolvedFit, next: ResolvedFit, paint: ShipPaint | null, prepare: (roots: THREE.Object3D[]) => Promise<void>, wings?: WingSet): Promise<Staged> {
-    return this.stage(def, build, fit, next, paint, prepare, null, wings);
-  }
-
-  /** `restage`, with `extra` adding to the staging group (and naming more roots to prepare) before the prepare: a refit's spare glows. */
-  private async stage(def: VehicleDef, build: ShipBuild, fit: ResolvedFit, next: ResolvedFit, paint: ShipPaint | null, prepare: (roots: THREE.Object3D[]) => Promise<void>, extra: ((group: THREE.Group, parts: PendingPart[]) => THREE.Object3D[]) | null, wings?: WingSet): Promise<Staged> {
     if (!def.fit) throw new Error(`garage: ${def.id} has no fit to change`);
     const slots = changedSlots(def.fit, fit, next);
     const changing = new Set(slots);
@@ -513,7 +475,6 @@ export class Garage {
       track: paint ? (n) => paint.track(n) : undefined,
       untrack: paint ? (n) => paint.untrack(n) : undefined,
       prepare,
-      extra: extra ?? undefined,
       after: paint ? () => (!samePaint(fit, next) ? paint.apply(next.paint, 3000) : paint.custom ? paint.settled(3000) : Promise.resolve()) : undefined,
     });
     const commit = (): SwapResult => {
@@ -547,11 +508,9 @@ export class Garage {
   }
 
   /**
-   * Refit a spawned ship in place. The new parts are staged, painted and compiled first (with spare glow
-   * sprites and trails for any engine spots they bring, so those compile too); then, in one synchronous
-   * step: every glow sprite to the vehicle's group (none left under a part about to go), the swap, the fit,
-   * the guns measured again (each with what its slot fires), the glows re-hung on the engine spots now there,
-   * and the "on" appearances collected again. Colliders, bounds, seat and cockpit stay as spawned.
+   * Refit a spawned ship in place. The new parts are staged, painted and compiled first; then, in one synchronous step: the old
+   * nozzles off, the swap, the fit, the guns measured again (each with what its slot fires), and the nozzles of the engine now
+   * there. Colliders, bounds, seat and cockpit stay as spawned.
    */
   async refit(v: Vehicle, next: ResolvedFit, prepare: (roots: THREE.Object3D[]) => Promise<void>): Promise<RefitReport> {
     const began = performance.now();
@@ -560,46 +519,26 @@ export class Garage {
     const was = v.fit;
     const weaponsChanged = Object.keys({ ...was.components, ...next.components }).some((s) => s.startsWith('weapon') && (was.components[s] ?? null) !== (next.components[s] ?? null));
     const repainted = !samePaint(was, next);
-    const thrusters = def.thrusters ?? [];
-    const spare: SpareGlows = { sprites: [], trails: [] };
-    // A change of look can move the engine spots even with no new part (an engine slot emptied falls back to the hull's thrusters).
-    const looksChange = changedSlots(def.fit, was, next).length > 0;
-    const s = await this.stage(def, v.build, was, next, v.paint, prepare, (group, parts) => {
-      // As many spare glows as the ship could want after the swap, beyond the sprites it has.
-      if (!v.glowMaterial || !looksChange) return [];
-      const root = v.build!.root;
-      let could = countSpotHardpoints(root, thrusters);
-      for (const p of parts) could += countSpotHardpoints(p.node, thrusters);
-      for (const si of v.build!.standIns ?? []) if (si.node && !onModel(si.node, root)) could += countSpotHardpoints(si.node, thrusters);
-      const n = Math.max(0, could - v.glows.length);
-      for (let i = 0; i < n; i++) {
-        const sp = new THREE.Sprite(v.glowMaterial);
-        sp.scale.setScalar(0.2);
-        group.add(sp);
-        spare.sprites.push(sp);
-        if (v.spec.ship) spare.trails.push(ownTrail(v, sp));
-      }
-      return spare.trails.map((t) => t.mesh);
-    }, v.wings);
+    const s = await this.restage(def, v.build, was, next, v.paint, prepare, v.wings);
     if (!v.group.parent) {
       // The ship went while its parts were staged: nothing to swap into.
-      for (const t of spare.trails) t.dispose(v.group);
       for (const p of s.parts) v.paint?.untrack(p.node);
       return { slots: [], parts: 0, waiting: [], repainted: false, weaponsChanged: false, ms: performance.now() - began };
     }
-    // The swap: one synchronous step, nothing awaited (glows off the parts, the swap, the mounts measured, the glows re-hung).
-    const r = refitSwap(v, s.commit, v.build.root, thrusters, v.wings, v.spec.ship ? (sp) => ownTrail(v, sp) : null, spare);
+    // The swap: one synchronous step, nothing awaited.
+    for (const n of v.engineShow?.nozzles ?? []) n.object.removeFromParent();
+    const r = refitSwap(v.group, s.commit, v.build.root, v.wings);
+    standEngines(v, this.nozzles.hang(v.build.root, def, v.wings.list));
     // Counted, so a grappling hook anchored on the hull lets go: the part its dart bit may have gone with the swap.
     v.refits++;
     v.fit = next;
     // Guns only on what flies as a ship, as at the spawn: a painted speeder repainted on the ground gains none.
     if (v.spec.ship) this.fitGuns(v, def, next, r.mounts);
-    collectOnParts(v, v.build.root);
     const waiting = r.waiting.map((p) => `${p.label} waits for hardpoint ${p.hardpoint}`);
     for (const w of waiting) console.warn(`garage: ${def.id}: ${w}, which nothing on the model carries`);
     const hung = s.parts.filter((p) => !r.waiting.includes(p)).length;
     const standIns = r.standIns && (r.standIns.up.length || r.standIns.down.length) ? `, stand-ins ${r.standIns.up.length} up and ${r.standIns.down.length} down` : '';
-    console.info(`garage: ${def.id} refitted: ${s.slots.length ? s.slots.join(', ') : 'no parts changed'}${repainted ? ', repainted' : ''}; ${hung} parts hung${standIns}, ${v.guns.length} guns, ${v.engines.length} glows (${(performance.now() - began).toFixed(0)} ms)`);
+    console.info(`garage: ${def.id} refitted: ${s.slots.length ? s.slots.join(', ') : 'no parts changed'}${repainted ? ', repainted' : ''}; ${hung} parts hung${standIns}, ${v.guns.length} guns, ${v.engines.length} engines (${(performance.now() - began).toFixed(0)} ms)`);
     return { slots: s.slots, parts: hung, waiting, repainted, weaponsChanged, ms: performance.now() - began };
   }
 
@@ -759,7 +698,7 @@ export class Garage {
     const u = part.userData;
     u.attachment = root.kind;
     u.hangsOn = root.hardpoint ?? null;
-    if (root.on) u.on = root.on;
+    markOn(part, root.on);
     u.slot = slot;
     let top: THREE.Object3D = part;
     const place = root.place ?? null;
@@ -851,6 +790,9 @@ export class Garage {
     }
     return p;
   }
+
+  /** Every machine's nozzles, worked out the first time one of its kind is made (`nozzles.ts`): the garage's own, another player's and the ship page's alike. */
+  readonly nozzles = new NozzleTable();
 
   /** Each hull's cockpit (`cockpitOf`), by the two files' names: worked out once a pair and kept as the models are. */
   private readonly cockpits = new Map<string, Promise<{ frame: THREE.Group; windows: Set<THREE.BufferGeometry>; skin: Set<THREE.BufferGeometry> }>>();
@@ -946,10 +888,6 @@ export class Garage {
     const paint = this.paintFor(def, opts);
     paint?.track(model);
     const bounds = this.frameModel(def, model, animations);
-    // A gallery pod's or bike's own engine points, named once at its first spawn with the race pass on, for its glows
-    // (src/vehicles/raceSpots.ts): by what it is, never by what it is spawned as, since the def is every spawn's. A pod
-    // put together from parts names its engine pod's, on its own def.
-    noteRaceThrusters(def, () => enginePoints(model), RACE_TUNE.on);
     // How far the open wings reach under the closed belly, on the real vertices (a portal hull's rooms left out).
     const drop = a.wings.length ? wingDrop(model, a.wings, (o) => cellIndexOf(o) <= 0) : 0;
     const hardpoints: string[] = [];
@@ -1057,7 +995,7 @@ export class Garage {
    * Prepared (`opts.prepare`) and painted (`opts.fit`'s paint, waited for up to `opts.paintWait`) before
    * it is handed back, so it compiles nothing once shown.
    */
-  async visualParts(def: VehicleDef, opts: BuildOptions = {}): Promise<{ holder: THREE.Object3D; wings: WingSet; unresolved: string[]; build: ShipBuild; paint: ShipPaint | null; fit: ResolvedFit | null; gait: PodGait | null }> {
+  async visualParts(def: VehicleDef, opts: BuildOptions = {}): Promise<{ holder: THREE.Object3D; wings: WingSet; unresolved: string[]; build: ShipBuild; paint: ShipPaint | null; fit: ResolvedFit | null; gait: PodGait | null; engines: MachineNozzles }> {
     // Another player's pod put together from parts is built as the rider's own is (`instance`), from the id that names both halves.
     const [{ model, animations }, saddle] = await Promise.all([this.instance(def), this.saddleFor(def)]);
     const fit = def.fit ? (opts.fit ?? this.resolve(def, null)) : null;
@@ -1065,6 +1003,7 @@ export class Garage {
     const paint = this.paintFor(def, opts);
     paint?.track(model);
     this.frameModel(def, model, animations);
+    const engines = this.nozzles.hang(model, def, a.wings.list);
     model.traverse((o) => {
       if (cellIndexOf(o) > 0) o.visible = false;
     });
@@ -1109,7 +1048,7 @@ export class Garage {
       disposePodHybrid(holder);
       throw err;
     }
-    return { holder, wings: a.wings, unresolved: a.unresolved, build: a.build, paint, fit, gait };
+    return { holder, wings: a.wings, unresolved: a.unresolved, build: a.build, paint, fit, gait, engines };
   }
 
   /**
@@ -1172,7 +1111,7 @@ export class Garage {
    * Hang what the ship carries, before the hull is measured: every part under the node it names
    * (its parent part's hardpoint, or its origin at its place), a wing under a pivot that turns it,
    * so a part on a wing rides it (hangAttachments, shipAssembly.ts). The parts are part of the
-   * ship's box and its collision, and their hardpoints (glows, muzzles) count with the hull's.
+   * ship's box and its collision, and their hardpoints (engines, muzzles) count with the hull's.
    *
    * A fitted ship (`def.fit` and a resolved `fit`) is hung in one tree with its fit's parts: the
    * manifest's tree without its stock components, without what they produced (`owner`) and without the
@@ -1321,11 +1260,8 @@ export class Garage {
   }
 
   private async finishSpawn(def: VehicleDef, model: THREE.Object3D, a: Assembly & { build: ShipBuild }, drop: number, bounds: VehicleSpec['bounds'], hardpoints: string[], animations: THREE.AnimationClip[], saddle: THREE.Object3D | null, physics: Physics, scene: THREE.Scene, x: number, y: number, z: number, heading: number, kind: VehicleKind, place?: (bounds: VehicleSpec['bounds']) => [number, number, number], opts: BuildOptions = {}, fit: ResolvedFit | null = null, paint: ShipPaint | null = null): Promise<Vehicle> {
-    // Where the engines glow, by what the hardpoints are called, best first: the engine parts'
-    // own glow points, the client data's thruster points, any exhaust, any numbered engine
-    // (engineSpotsOf, the list a refit makes again). The nodes themselves: a glow hung on one rides
-    // whatever carries it (an engine on a wing).
-    const engines = engineSpotsOf(model, def.thrusters ?? []);
+    // Its nozzles, each on whatever carries it, and the game's own "on" pieces out of sight before anything is prepared.
+    const engines = this.nozzles.hang(model, def, a.wings.list);
     const seat = { point: null as THREE.Vector3 | null, cockpit: null as THREE.Vector3 | null };
     let cockpitName = '';
     // The game's hardpoints ride along as hp:<name> nodes; a rider's, saddle's or seat's places the seat.
@@ -1454,17 +1390,14 @@ export class Garage {
         eyeShare = 1;
       }
     }
-    // The glows and trails are made now, on their nodes, so the preparation below compiles them too.
-    // On a pod's or bike's own engine points the width's glow is shared among them (`glowShare`).
-    const glow = def.source !== 'creature' ? makeEngineGlow(spec, model, engines, def.raceThrusters?.length ? glowShare(engines.length) : 1) : null;
     let panes: Pane[] = [];
     let linings: THREE.Mesh[] = [];
     try {
-      // The whole assembly (parts, cockpit frame, glows, trails) joins the world's material schemes and is compiled
+      // The whole assembly (parts, cockpit frame) joins the world's material schemes and is compiled
       // before the vehicle exists, so nothing compiles once it is shown.
       if (opts.prepare) {
         const began = performance.now();
-        await opts.prepare([model, ...(glow?.trails.map((t) => t.mesh) ?? [])]);
+        await opts.prepare([model]);
         // A big hull (hundreds of drawables, rooms included) takes seconds to appear: said, so the wait is not a mystery.
         const took = performance.now() - began;
         if (took > 1000) console.info(`garage: ${def.id}: prepared in ${(took / 1000).toFixed(1)} s before it was shown`);
@@ -1494,9 +1427,6 @@ export class Garage {
         for (const m of clears) m.dispose();
       }
       paint?.dispose();
-      if (glow) opts.forget?.([glow.mat, ...glow.trails.map((t) => t.mesh.material as THREE.Material)]);
-      for (const t of glow?.trails ?? []) t.dispose(scene);
-      glow?.mat.dispose();
       // A hybrid's own geometries go with the vehicle that never was (the two pods' cached ones stay).
       disposePodHybrid(model);
       throw err;
@@ -1540,15 +1470,13 @@ export class Garage {
     v.build = a.build;
     v.fit = fit;
     v.paint = paint;
-    // The "on" appearances: an engine's while the drive runs, a booster's only while boosting.
-    collectOnParts(v, model);
-    if (glow) wireEngineGlow(v, glow);
+    if (def.source !== 'creature') wireEngines(v, engines);
     if (spec.ship) {
       // The guns are their muzzle nodes, read live at each shot (Vehicle.muzzle): a gun on a wing fires from where the
       // wing has turned it. The place and the way (in the vehicle's frame, wings closed) stay for the frame; a gun that
       // points nowhere useful (a hardpoint with no turn of its own) fires along the nose. A fitted ship's gun fires its
       // own slot's component, and a gun whose slot fires nothing (a launcher, countermeasures, empty) is left out.
-      this.fitGuns(v, def, fit, collectMounts(model, v.group, def.thrusters ?? [], v.wings));
+      this.fitGuns(v, def, fit, collectMounts(model, v.group, v.wings));
       v.boltColor = /(^|_)tie|imperial|lambda|star_destroyer|decimator/i.test(def.id) ? 0x3af06a : 0xff4a2a;
       if (v.guns.length) {
         const fires = [...new Set(v.guns.map((g) => g.weapon ?? v.weapon).filter((w): w is NonNullable<typeof w> => !!w).map((w) => `${w.name} (projectile ${w.projectile}${this.projectiles.has(w.projectile) ? '' : ', not in the pack: drawn as a blaster bolt'}, ${w.speed} m/s to ${w.range} m)`))];
@@ -1868,152 +1796,19 @@ function markDry(root: THREE.Object3D): void {
   });
 }
 
-/**
- * A model's hardpoints as the race thrusters' rule reads them (`racerThrusters`): each name with its place across and
- * along in the vehicle's frame, read once the model is framed (a skinned pod's on its joints at their rest pose).
- */
-function enginePoints(model: THREE.Object3D): EnginePoint[] {
-  const out: EnginePoint[] = [];
-  const p = new THREE.Vector3();
-  const at = new THREE.Vector3();
-  model.updateMatrixWorld(true);
-  const origin = model.getWorldPosition(new THREE.Vector3());
-  model.traverse((o) => {
-    const name = hardpointName(o);
-    if (name === null) return;
-    o.getWorldPosition(p);
-    at.copy(p).sub(origin).add(model.position);
-    out.push({ name, x: at.x, z: at.z });
-  });
-  return out;
-}
-
-/** Each glow's engine, on its sprite (`userData.side`: 0 the left, +x; 1 the right), from where it stands in the vehicle's frame. */
-function markGlowSides(v: Vehicle): void {
-  const p = new THREE.Vector3();
-  v.group.updateMatrixWorld(true);
-  for (const e of v.engines) {
-    e.object.getWorldPosition(p);
-    v.group.worldToLocal(p);
-    e.object.userData.side = p.x >= 0 ? 0 : 1;
-  }
-}
-
-/**
- * Engine glow on a machine, made before the vehicle exists (so the preparation compiles it with
- * the model): additive discs on the engine hardpoints (under whatever carries them, so a glow on a
- * wing's engine turns with it) or at the rear of the box, and for a ship a trail per glow, its
- * mesh not yet in the scene. Orange for a podracer's turbines and blue for a repulsor drive.
- */
-function makeEngineGlow(spec: VehicleSpec, model: THREE.Object3D, spots: THREE.Object3D[], share = 1): EngineGlow {
-  const b = spec.bounds;
-  const w = b.max[0] - b.min[0];
-  const h = b.max[1] - b.min[1];
-  const pod = spec.kind === 'podracer';
-  const ship = !!spec.ship;
-  const color = pod ? 0xffa040 : ship ? 0x9fd8ff : 0x4fd0ff;
-  const mat = new THREE.SpriteMaterial({ map: glowTexture(), color, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
-  const sprites: THREE.Sprite[] = [];
-  // At the engine hardpoints when the model has them (a ship's engine is a part a player fits,
-  // so the hull carries only the socket), else at the rear of the box (in the vehicle's frame,
-  // taken into the model's: the model only ever moves, never turns, when it is framed), on spot
-  // nodes of their own (`userData.glowSpot`), so a refit finds them as it finds hardpoints.
-  const at = spots.length ? spots : [];
-  if (!at.length) {
-    for (const x of w > 1.2 ? [-w * 0.28, w * 0.28] : [0]) {
-      const spot = new THREE.Object3D();
-      spot.name = 'glow spot';
-      spot.userData.glowSpot = true;
-      spot.position.set(x, b.min[1] + h * 0.45, b.min[2] - 0.05).sub(model.position);
-      model.add(spot);
-      at.push(spot);
-    }
-  }
-  for (const spot of at) {
-    const sp = new THREE.Sprite(mat);
-    sp.scale.setScalar(0.2);
-    spot.add(sp);
-    sprites.push(sp);
-  }
-  // A ship's glow is sized by its hull's height, not its width: a fighter's wings make it wide, its engines are not.
-  const size = (ship ? Math.min(7, Math.max(0.5, h * 0.4)) : Math.min(1.6, 0.25 + w * 0.18)) * share;
-  // A ship's exhaust leaves a ribbon behind it in flight, longer the faster it goes; each follows its glow wherever that is carried.
-  const trails = ship ? sprites.map((sp) => new EngineTrail(color, sp)) : [];
-  trails.forEach((t, i) => (sprites[i].userData.trail = t));
-  return { mat, sprites, trails, size, color, spots: at };
-}
-
-/**
- * The glows made by makeEngineGlow, wired to the vehicle once it exists (synchronously: nothing is
- * awaited after `new Vehicle`): the glow state goes on the vehicle (`glows`, `glowMaterial`,
- * `glowSize`, `glowColor`), `rebindGlows` fills the heat haze's list and the trails (their ribbons
- * into the world), and the update scales the live glows, runs the trails and shows the "on"
- * appearances. The update reads the vehicle's state, not locals, so a refit's glows grow and fade
- * with the rest.
- */
-function wireEngineGlow(v: Vehicle, glow: EngineGlow): void {
-  v.glows = glow.sprites;
-  v.glowMaterial = glow.mat;
-  v.glowSize = glow.size;
-  v.glowColor = glow.color;
-  // The glow's material and each trail's are this vehicle's alone: World.disposeVehicle forgets and disposes them.
-  v.ownedMaterials.push(glow.mat);
-  for (const t of glow.trails) v.ownedMaterials.push(t.mesh.material as THREE.Material);
-  // The heat haze follows the same glows: each one's place, base size and its own noise offset.
-  rebindGlows(v, glow.spots, null);
-  // Which engine each glow is on, for a race-driven hull's (+x the left, `drivetrain.ts`): measured once, at the spawn.
-  if (v.race) markGlowSides(v);
-  const ship = !!v.spec.ship;
+/** A vehicle's engines on its nozzles, and what its every step asks of them and of its glass. */
+function wireEngines(v: Vehicle, nozzles: MachineNozzles): void {
+  standEngines(v, nozzles);
   const base = v.onUpdate;
   v.onUpdate = (dt, self, drive) => {
     base?.(dt, self, drive);
-    const size = self.glowSize;
-    const throttle = drive ? Math.max(0, drive.throttle) : 0;
-    const share = Math.min(1, Math.abs(self.speed) / self.spec.maxSpeed);
-    // An NPC ship not drawn (hidden by distance) draws no ribbon out of nothing. Only an autopilot's: the flown
-    // hull hidden in first person keeps its trails running, so zooming out shows no gap.
-    const shown = !self.autopilot || self.group.visible;
-    for (const t of self.trails) t.update(dt, shown && self.airborne && Math.abs(self.speed) > 6 ? 0.5 * (0.3 + 0.7 * share + 0.3 * throttle) : 0, size * (0.015 + 0.0225 * share));
-    // The drive's own appearance while it runs; the cockpit frame and clear glass while someone is at the controls or aboard.
-    const running = throttle > 0 || self.airborne || Math.abs(self.speed) > 1;
-    for (const p of self.engineParts) p.visible = running;
-    for (const p of self.boosterParts) p.visible = running && self.boosting;
-    // How hard the engines run, for the air shimmering behind them, and its noise flowing with it.
-    self.engineHeat = engineHeatOf(running, share, throttle, self.boosting, self.overheated > 0);
-    advanceEnginePhase(self, size, dt);
-    // An autopilot (an NPC ship) is nobody behind the canopy: the game's own solid glass, no frame.
+    runEngines(self, dt, drive);
+    // The cockpit frame and clear glass while someone is at the controls or aboard; an autopilot (an NPC ship) is nobody
+    // behind the canopy: the game's own solid glass, no frame.
     const piloted = drive !== null && !self.autopilot;
     if (self.cockpitFrame) self.cockpitFrame.visible = piloted;
     self.setGlassClear(piloted || self.occupied);
-    const k = size * (0.35 + 0.65 * Math.min(1, Math.abs(self.speed) / self.spec.maxSpeed) + 0.4 * throttle + (self.boosting ? 0.6 : 0)) * (self.overheated > 0 ? 0.4 + 0.3 * Math.random() : 1);
-    // The live glows only (a refit's spare ones are parked, hidden). On a race-driven hull each scales with its own
-    // engine's thrust (its parts' mean of 1 - damage, nought for a part out); on anything else as it always did.
-    const race = self.race;
-    const thrust = race && race.active ? race.engines.thrust : null;
-    for (const e of self.engines) {
-      const t = thrust ? thrust[e.object.userData.side === 1 ? 1 : 0] : 1;
-      e.object.scale.set(k * t, k * t, 1);
-    }
-    if (self.glowMaterial) self.glowMaterial.opacity = (ship ? 0.35 : 0.55) + 0.45 * Math.min(1, Math.abs(self.speed) / 8 + throttle);
   };
-}
-
-/** A trail for one of a vehicle's glows (a refit's), its material the vehicle's own: World.disposeVehicle forgets and disposes it. */
-function ownTrail(v: Vehicle, sprite: THREE.Sprite): EngineTrail {
-  const t = new EngineTrail(v.glowColor, sprite);
-  v.ownedMaterials.push(t.mesh.material as THREE.Material);
-  return t;
-}
-
-/** The "on" appearances of a model (an engine's while the drive runs, a booster's only while boosting), collected afresh (a refit brings its own). */
-function collectOnParts(v: Vehicle, model: THREE.Object3D): void {
-  v.engineParts.length = 0;
-  v.boosterParts.length = 0;
-  model.traverse((o) => {
-    if (o.userData.attachment !== 'engine') return;
-    o.visible = false;
-    (o.userData.on === 'booster' ? v.boosterParts : v.engineParts).push(o);
-  });
 }
 
 /** A part file's name, for the console. */
@@ -2037,7 +1832,7 @@ function standInNode(d: AttachmentDef, part: THREE.Object3D): THREE.Object3D {
   const u = part.userData;
   u.attachment = d.kind;
   u.hangsOn = d.hardpoint ?? null;
-  if (d.on) u.on = d.on;
+  markOn(part, d.on);
   if (d.slot) u.slot = d.slot;
   if (!d.place) return part;
   const mount = new THREE.Group();
@@ -2050,21 +1845,3 @@ function standInNode(d: AttachmentDef, part: THREE.Object3D): THREE.Object3D {
 /** No preparation or forgetting given (a picture made with no world). */
 const noPrepare = (): Promise<void> => Promise.resolve();
 const noForget = (): void => {};
-
-let glowTex: THREE.Texture | null = null;
-function glowTexture(): THREE.Texture {
-  if (glowTex) return glowTex;
-  const size = 64;
-  const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = size;
-  const ctx = canvas.getContext('2d')!;
-  const g = ctx.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
-  g.addColorStop(0, 'rgba(255,255,255,1)');
-  g.addColorStop(0.3, 'rgba(255,255,255,0.7)');
-  g.addColorStop(1, 'rgba(255,255,255,0)');
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, size, size);
-  glowTex = new THREE.CanvasTexture(canvas);
-  glowTex.colorSpace = THREE.SRGBColorSpace;
-  return glowTex;
-}

@@ -823,6 +823,20 @@ export function bakeHeightN(r: RingNodes, rx: Any, rz: Any): Any {
   return select(inside, bakeLerpN(r, fx, fz, r.sizes.x, r.sizes.y, float(0)), bakeCoarseN(r, rx, rz));
 }
 
+/**
+ * The bare ground at a raw place, out of the lattice the land's shadow laid the cells that answer there from (`landHeights.ts`): the fine
+ * one inside its extent, the coarse past it, and the coarse as well where the cells asked are those of the land `beyond`. The lattice is
+ * chosen first and read once, so it is four loads on any road.
+ */
+export function bakeGroundN(r: RingNodes, raw: Any, beyond: Any): Any {
+  const fx = raw.x.sub(r.fine.x).div(r.fine.z);
+  const fz = raw.y.sub(r.fine.y).div(r.fine.z);
+  const far = beyond.or(min(fx, fz).lessThan(0)).or(fx.greaterThan(r.sizes.x.sub(1))).or(fz.greaterThan(r.sizes.y.sub(1))).toVar();
+  // (Where on the lattice, and how many samples it has each way.)
+  const at = select(far, vec4(raw.x.sub(r.coarse.x).div(r.coarse.z), raw.y.sub(r.coarse.y).div(r.coarse.z), r.sizes.z, r.sizes.w), vec4(fx, fz, r.sizes.x, r.sizes.y)).toVar();
+  return bakeLerpN(r, at.x, at.y, at.z, at.w, select(far, r.sizes.y, float(0)));
+}
+
 const ringCoarseSpanN = (r: RingNodes, lod: Any): Any => r.coarse.z.mul(exp2(max(lod.sub(r.coarse.w), 0)));
 const ringCoarseDxN = (r: RingNodes, rx: Any, rz: Any, s: Any): Any => bakeCoarseN(r, rx.add(s), rz).sub(bakeCoarseN(r, rx.sub(s), rz)).div(s.mul(2));
 const ringCoarseDzN = (r: RingNodes, rx: Any, rz: Any, s: Any): Any => bakeCoarseN(r, rx, rz.add(s)).sub(bakeCoarseN(r, rx, rz.sub(s))).div(s.mul(2));
@@ -1117,13 +1131,16 @@ export function ringNode(u: RingUniforms, ground: GroundTileUniforms, opts: { tr
   m.setupLightingModel = function (this: Any) {
     return new GroundLightingModel(flat, back);
   };
-  // How far under its own ground the ring stands here, handed down to whatever lights it: the land's long shadows are asked from the
-  // ground itself (`landShadowGpu.ts`), or a gentle sunlit slope would be told of its own shade. A node of its own at each ask, for one
-  // worked under one branch is nothing under another.
-  const landUnder = (): Any => ringDropN(v.edge, r.drop.x, r.drop.y, r.drop.z);
+  // The ground here, handed down to whatever lights the ring: the land's long shadows are asked from it and never from the ring
+  // (`landShadowGpu.ts`), which stands under it beside the near ground and farther out cuts across it with triangles wider than their
+  // cells. Asked from where it is drawn, sunlit ground would be told of its own shade, in specks that move as the triangles do. It is
+  // read here and not carried by the vertices, which could carry no more than those triangles again; and it is the ground alone, never
+  // what the shadow's own list of heights holds, where a cell with a house in it is as high as the house. A node of its own at each ask,
+  // for one worked under one branch is nothing under another.
+  const landGround = (beyond: Any): Any => bakeGroundN(r, v.raw, beyond);
   const ownLighting = m.setupLighting;
   m.setupLighting = function (this: Any, builder: Any) {
-    const lit = ownLighting.call(this, builder).context({ landUnder });
+    const lit = ownLighting.call(this, builder).context({ landGround });
     // (Row 24a's item 8: giving way to our clouds' own shadow by its share at the fragment, as the near ground's does.)
     return select(g.cloud.x.greaterThan(0.5), lit.mul(mix(groundCloudShade(g, lit, v.uv), 1, cloudSunGiveAtViewNode(positionView))), lit);
   };

@@ -32,7 +32,7 @@ import { describeSurface, normalReadOf, programSource } from '../surface.mjs';
 import { buildGlb } from '../glb.mjs';
 import { MATERIAL_FORMAT } from '../surface.mjs';
 import { loadShader, renderContext } from '../texrender.mjs';
-import { PACKS, converterDeps, entryOf, glbImage, glbsUnder, mountForPack, mountRetail, packFormat, swgDir, usedShaders, writtenModel, type Img } from './materialsHarness.ts';
+import { PACKED_OFF, PACKS, converterDeps, entryOf, glbImage, glbsUnder, mountForPack, mountRetail, packFormat, swgDir, usedShaders, writtenModel, type Img } from './materialsHarness.ts';
 
 let passed = 0;
 function ok(cond: boolean, what: string): void {
@@ -124,10 +124,11 @@ const recipeOf = (tag: 'CNRM' | 'NRML', file: string): Recipe => {
 
 // ---------------------------------------------------------------- 5. the archives
 
-/** How a model's written normal map compares with the program's own decode of its source: worst byte and angle. */
-function compare(written: Img, src: Img, layout: NormalLayout): { level: number; degrees: number } {
+/** How a model's written normal map compares with the program's own decode of its source: worst byte and angle, and the angle over the whole map. */
+function compare(written: Img, src: Img, layout: NormalLayout): { level: number; degrees: number; whole: number } {
   let level = 0;
   let degrees = 0;
+  let sum = 0;
   for (let i = 0; i < src.width * src.height; i++) {
     const o = i * 4;
     const [r, g, b, a] = [src.rgba[o], src.rgba[o + 1], src.rgba[o + 2], src.rgba[o + 3]];
@@ -142,9 +143,11 @@ function compare(written: Img, src: Img, layout: NormalLayout): { level: number;
     const len = Math.hypot(w[0], w[1], w[2]) || 1;
     const p = normalOfTexel(r, g, b, a, layout);
     const dot = Math.min(1, Math.max(-1, (w[0] * p[0] + w[1] * p[1] + w[2] * p[2]) / len));
-    degrees = Math.max(degrees, (Math.acos(dot) * 180) / Math.PI);
+    const off = (Math.acos(dot) * 180) / Math.PI;
+    degrees = Math.max(degrees, off);
+    sum += off * off;
   }
-  return { level, degrees };
+  return { level, degrees, whole: Math.sqrt(sum / (src.width * src.height)) };
 }
 
 /** The old guess, kept here only to show the test would have caught it: x out of the alpha when it varies more. */
@@ -398,7 +401,8 @@ else {
           continue;
         }
         const c = compare(written, src, normalLayoutOf(slot)!);
-        if (c.level > 1 || c.degrees > 2) bad.push(`${m.name} in ${file.slice(PACKS.length)} (${c.degrees.toFixed(1)} degrees)`);
+        // A packed map is near the decode over the whole of it; a plain one is the decode, at every point.
+        if (written.packed ? c.whole > PACKED_OFF.normal : c.level > 1 || c.degrees > 2) bad.push(`${m.name} in ${file.slice(PACKS.length)} (${(written.packed ? c.whole : c.degrees).toFixed(1)} degrees)`);
       }
     }
     ok(bad.length === 0, `${f}: the ${materials} normal maps its models carry are the programs' own decode${bad.length ? `; not: ${bad.slice(0, 4).join(', ')}` : ''}`);

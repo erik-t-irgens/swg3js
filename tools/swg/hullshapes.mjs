@@ -16,12 +16,13 @@
 // parts that takes, whatever `SIMPLER` says of it; and one no number of parts keeps open, or brings within `FIT.close` of what a
 // pilot sees, has a shell as well, which is what smaller ships meet on it. What a space zone stands that is as big has the shell
 // alone (`giantFiles`): there it is plates and nothing else, and ships catch on the edges of plates.
-import { existsSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { HUGE_RADIUS, HULL_SHAPES_FILE, HULL_SHAPES_FORMAT, PART_CORNERS, depthIn, packShell, roomIn, wrapOf } from '../../src/vehicles/hullWrap.ts';
 import { gapsIn, shellRound } from './hullgaps.mjs';
 import { trimOf } from './hulltrim.mjs';
 import { mulMatrix, nodeMatrix, nodeStands, readGlbTriangles } from './navgrid.mjs';
+import { convertedSizes } from './pictureRecord.mjs';
 
 /** What "close enough" is, and what the search may spend on it. */
 export const FIT = {
@@ -144,6 +145,12 @@ export function hullFiles(dir) {
   const travel = join(dir, 'travel');
   if (existsSync(travel)) for (const f of readdirSync(travel)) if (/\.glb$/i.test(f) && !/^rig_/i.test(f)) add(`travel/${f}`);
   return out;
+}
+
+/** How big each model file (`<pack>/<file>`) was as it was converted, nought for one that is not there: what an outline is kept by. Packing its pictures (`pack-pictures`) changes its size and no plate of it. */
+function sizesIn(dir) {
+  const sizeOf = convertedSizes(dir);
+  return (name) => sizeOf(name) ?? 0;
 }
 
 /**
@@ -495,11 +502,11 @@ export function outlineOf(R, tris, near, most = FIT.parts, atMost = Infinity, hu
 }
 
 const mm = (n) => Math.round(n * 1000) / 1000;
-/** The size of everything the ships whose body a model is have hung on them, bytes. */
-const bytesHung = (dir, name, ships) => ships.filter((s) => name === `ships/${s.file}`).flatMap((s) => s.attachments ?? []).reduce((sum, a) => sum + (statSync(join(dir, 'ships', a.file), { throwIfNoEntry: false })?.size ?? 0), 0);
+/** The size (`sizesIn`) of everything the ships whose body a model is have hung on them, bytes. */
+const bytesHung = (sizeOf, name, ships) => ships.filter((s) => name === `ships/${s.file}`).flatMap((s) => s.attachments ?? []).reduce((sum, a) => sum + sizeOf(`ships/${a.file}`), 0);
 /** Whether a model's entry was made for the file as it is, for what hangs on it where that is in its shell (`hungBytes`), and by what `SIMPLER` says of it today. */
-function madeSo(dir, name, ships, entry) {
-  return entry?.bytes === statSync(join(dir, name)).size && entry.simpler === simplerOf(name) && (entry.hungBytes === undefined || entry.hungBytes === bytesHung(dir, name, ships));
+function madeSo(sizeOf, name, ships, entry) {
+  return entry?.bytes === sizeOf(name) && entry.simpler === simplerOf(name) && (entry.hungBytes === undefined || entry.hungBytes === bytesHung(sizeOf, name, ships));
 }
 
 /** The triangles of one model file's own outside, posed as it drives: every mesh of it, but for the rooms of a hull that has them. */
@@ -580,6 +587,7 @@ export async function makeHullShapes(dir, { to = join(dir, HULL_SHAPES_FILE), on
   const wanted = (name) => !only || (typeof only === 'string' ? name.includes(only) : only.test(name));
   const tally = { files: 0, made: 0, parts: 0, trimmed: 0, short: 0, simpler: 0, empty: 0, missing: 0, shells: 0, filled: 0 };
   const sides = new Map();
+  const sizeOf = sizesIn(dir);
   const giants = giantFiles(dir);
   const files = [...hullFiles(dir), ...[...giants].map((name) => [name, []])].filter(([name]) => wanted(name)).sort((a, b) => (a[0] < b[0] ? -1 : 1));
   for (const [name, ships] of files) {
@@ -590,10 +598,10 @@ export async function makeHullShapes(dir, { to = join(dir, HULL_SHAPES_FILE), on
     }
     tally.files++;
     if (giants.has(name)) {
-      if (madeSo(dir, name, ships, kept[name])) shapes[name] = kept[name];
+      if (madeSo(sizeOf, name, ships, kept[name])) shapes[name] = kept[name];
       else {
         const { plates, trimmed } = outlinedPlates(file, 0, true);
-        shapes[name] = { bytes: statSync(file).size, trimmed, shell: shellFor(R, plates), parts: [] };
+        shapes[name] = { bytes: sizeOf(name), trimmed, shell: shellFor(R, plates), parts: [] };
         tally.made++;
       }
       tally.shells++;
@@ -604,7 +612,7 @@ export async function makeHullShapes(dir, { to = join(dir, HULL_SHAPES_FILE), on
     const side = mm(ships.length ? Math.min(...ships.map((s) => sides.get(s))) : 0);
     const had = kept[name];
     const simpler = simplerOf(name);
-    if (had?.side === side && madeSo(dir, name, ships, had)) {
+    if (had?.side === side && madeSo(sizeOf, name, ships, had)) {
       shapes[name] = had;
     } else {
       // The ships whose body it is, the least hung with things first: a shell is made round that one, so it stands nowhere another has nothing.
@@ -615,8 +623,8 @@ export async function makeHullShapes(dir, { to = join(dir, HULL_SHAPES_FILE), on
       let made = own > NOTHING ? outlineOf(R, plates, near, own < side * FIT.hung ? FIT.hungParts : FIT.parts, simpler, ships.length > 0 && !bodies.length) : null;
       const shell = made && bodies.length && !flownRound(made) ? shellFor(R, allOf(shipPlates(dir, bodies[0], plates))) : undefined;
       if (shell) made = outlineOf(R, plates, near, FIT.shelledParts, simpler);
-      const hungBytes = shell ? bytesHung(dir, name, ships) : undefined;
-      shapes[name] = { bytes: statSync(file).size, side, near: mm(near), trimmed, fit: made ? made.fit.map(mm) : [], fills: made?.fills ? mm(made.fills) : undefined, simpler, hungBytes, shell, parts: made ? made.wraps.map((w) => [...w.corners].map(mm)) : [] };
+      const hungBytes = shell ? bytesHung(sizeOf, name, ships) : undefined;
+      shapes[name] = { bytes: sizeOf(name), side, near: mm(near), trimmed, fit: made ? made.fit.map(mm) : [], fills: made?.fills ? mm(made.fills) : undefined, simpler, hungBytes, shell, parts: made ? made.wraps.map((w) => [...w.corners].map(mm)) : [] };
       tally.made++;
       if (tally.made % 50 === 0) log(`  ${tally.made} of ${files.length} made, at ${name}`);
     }
@@ -644,8 +652,9 @@ export function hullShapesWant(dir) {
   if (!file) return 'ships and speeders have no simple outlines yet, so each meets walls as one plain wrap';
   if (file.format !== HULL_SHAPES_FORMAT) return 'the outlines ships and speeders meet walls with were made by an older converter';
   let stale = 0;
-  for (const [name, ships] of files) if (existsSync(join(dir, name)) && !madeSo(dir, name, ships, file.shapes?.[name])) stale++;
+  const sizeOf = sizesIn(dir);
+  for (const [name, ships] of files) if (existsSync(join(dir, name)) && !madeSo(sizeOf, name, ships, file.shapes?.[name])) stale++;
   if (stale) return `${stale} ship or speeder models are newer than their simple outlines, or are to have other ones`;
-  const giants = [...giantFiles(dir)].filter((name) => existsSync(join(dir, name)) && !madeSo(dir, name, [], file.shapes?.[name]));
+  const giants = [...giantFiles(dir)].filter((name) => existsSync(join(dir, name)) && !madeSo(sizeOf, name, [], file.shapes?.[name]));
   return giants.length ? `what stands in space and is bigger than any ship (${giants.join(', ')}) has no shell yet, or an older one, so ships catch on its plates` : null;
 }

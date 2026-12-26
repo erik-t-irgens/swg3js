@@ -6,6 +6,7 @@ import * as THREE from 'three';
 // Next, before anything can build a program: three's lighting chunks are held to the lines three 0.185 drew with
 // (src/core/threeHolds.ts), so the library's upgrade changes nothing a surface looks like.
 import './core/threeHolds.ts';
+import './ui/farStormTrial.ts';
 import { REVERSED_DEPTH, projectedBehind } from './core/depthMode.ts';
 // Which renderer the game draws with, read once at boot (the GPU port's step 3): WebGL unless asked otherwise. The WebGPU
 // side is one dynamic import (`./core/gpu/start.ts`) made by the boot only with the switch at WebGPU.
@@ -258,6 +259,7 @@ import { ROUTINE_TUNE } from './world/ambient/routines.ts';
 import { FILLER_TUNE, isSeat } from './world/ambient/fillers.ts';
 import { SEAT_SNAP_TUNE, SEAT_TUNE, isTableTemplate, planSeats, seatPermanentRow, seatPlanKey, seatTally, tuneSeats, type SeatPlan } from './world/seatProps.ts';
 import type { AssetPack } from './world/assetPack.ts';
+import { packedPictures } from './world/packedPictures.ts';
 import { sharedImages, smallPictureOf } from './world/sharedImages.ts';
 import { DIFFICULTY, DIFFICULTY_RANGE, clampDifficulty, setDifficulty } from './world/difficulty.ts';
 import { HOUSE_TUNE } from './world/housePlace.ts';
@@ -349,9 +351,9 @@ import { MOTION_TUNING, MOVER_LIMITS, tuneMotion, type FollowView, type MotionCh
 import type { MotionBlurPass } from './core/fx/motionBlur';
 import { HeatSources, plumeNoiseFrequency } from './world/heatSources';
 import { MobileAssets, screenLoads } from './world/mobiles/assets';
+import { movesInWorld } from './core/moveTurns.ts';
 import { LOOK_SHARE } from './world/mobiles/lookShare.ts';
 import type { Mobile } from './world/mobiles/mobile';
-import { vehiclePlumes } from './vehicles/enginePlumes';
 import { Notice } from './ui/notice';
 import { MESSAGES, MessageLine, plain, tuneMessages } from './ui/messages';
 import { COL, colourOf } from './core/palette';
@@ -480,7 +482,7 @@ import { LOOKS_WORN } from './sky/look/lookPictures.ts';
 import { laterZoneLooks } from './sky/look/skyLooks.ts';
 import { endLookScreen } from './sky/bodies/lookBodyMath.ts';
 import { PAIR_TUNE } from './sky/stars.ts';
-import { AIR } from './sky/air/airApi.ts';
+import { AIR, setHazeTier } from './sky/air/airApi.ts';
 import { SEE_HULL } from './sky/air/airHazeMath.ts';
 // Pass 3, wave 1 (maker V): the clouds' switch, pure (SWG's sheets stand down on WebGPU while the march is on).
 import { CLOUD_READS, cloudsMarching } from './sky/clouds/cloudTune.ts';
@@ -511,6 +513,7 @@ import { shipDialsFor } from './space/tierDials.ts';
 import { ENGINE_TUNE, damagePart, mendEngines, tuneEngines, type EngineTune } from './vehicles/drivetrain.ts';
 import { hardpointName } from './vehicles/shipAssembly.ts';
 import { EngineFx } from './vehicles/engineFx.ts';
+import { ENGINE_LOOK, tuneEngineLook } from './vehicles/engineTune.ts';
 import { raceNote, raceRoute } from './vehicles/vehicleKinds.ts';
 import { RACE_BLOCK_MARGIN, easeFovOut, frameRaceView, newRaceView, newRaceViewOut, raceBlocked, raceEyeOf, raceTurnOf, releaseRaceView, steerRaceView, widenRaceView, type RaceViewInput } from './vehicles/raceView.ts';
 import type { RaceLevels } from './vehicles/raceMath.ts';
@@ -2170,10 +2173,13 @@ class App {
     }
     // Asked for WebGPU and given WebGL (the boot could not start it): said once, on the message line.
     if (GPU.refused) this.messages.say('system', `WebGPU could not start here (${GPU.refused}); the game draws on WebGL.`);
+    // A card that takes no packed pictures: said once, at the first one read.
+    packedPictures.tell = (words) => this.messages.say('system', words);
     // ?lowfx=1 is the cheap preset for this session; otherwise the settings kept in this browser.
     const lowfx = new URLSearchParams(location.search).get('lowfx') === '1';
     if (lowfx) Object.assign(this.settings, { renderScale: 0.5, shadows: false, effects: false });
     const S = this.settings;
+    packedPictures.leaveOut = S.pictureSharpness;
     // The mixer first, so everything built after it can ask for a sound. Its context is made
     // suspended: the browser lets nothing sound until the first press, which the unlock below
     // catches. Until then the beds keep their own clocks and come in where they have reached.
@@ -2258,12 +2264,12 @@ class App {
     // The lava tables World loads go to the heat haze from here on.
     this.world.heat = this.heat;
     // Plumes the heat haze draws, asked for once a frame from inside the effects chain (after the
-    // world is assigned, which the first provider reads): every running engine, and a flame thrower
-    // held this frame.
-    this.heat.addProvider((sink) => vehiclePlumes(this.world.vehicles, sink));
+    // world is assigned, which the second provider reads): a flame thrower held this frame, before
+    // the engines, which can fill every place there is; and every engine drawn.
     this.heat.addProvider((sink) => {
       if (this.kit?.id === 'bounty_hunter') this.hunterKit().heatPlumes(sink, performance.now());
     });
+    this.heat.addProvider((sink) => this.world.engineLook.shimmer(sink));
     // Before any planet loads: every water body needs an environment of one size from the moment
     // it exists, or the first real sky map to arrive recompiles its shader mid-play.
     this.world.waterBodies.attach(this.renderer);
@@ -2307,6 +2313,8 @@ class App {
     // Every number that starts from the quality, at the one the settings stand nearest and with the player's own in their place, before
     // any world: the clouds', the give-way's, the land's reach and the landmarks (`qualityStarts.ts`).
     standAtQuality(tierNearest(S, screenScale()), S);
+    // And how finely the haze is worked, a size that nobody sets by hand (`airApi.ts`' `HAZE_SIZES`).
+    setHazeTier(QUALITY_NOW.name);
     // The far ground's switch from the Graphics page before any world, so the first arrival loads the bake when it is on.
     if (GPU.webgpu) HORIZON_TUNE.ground = S.farRings && GPU.rt!.look({}).rings === true ? 'rings' : 'tiles';
     else HORIZON_TUNE.ground = S.farRings ? 'rings' : 'tiles';
@@ -2339,6 +2347,7 @@ class App {
     this.world.solidFileReady = this.loadSolidFile();
     // The weather's settings (the world made it; the HUD, made below, shows its note from the loop).
     this.world.weather.configure(S);
+    this.world.engineLook.lens = S.lensFlare;
     // A hand torch: a spot light carried at the head (at the eye in first person), pointing at the
     // crosshair's point, and no brighter on what it is aimed at than TORCH_TUNE allows. F toggles it.
     // Always in the scene and visible, turned up and down: a light that comes and goes changes the
@@ -4263,8 +4272,8 @@ class App {
         // that tier. Worth saying apart, or it reads exactly like a building that has no rooms.
         const rooms = (pack.find(model)?.cells?.length ?? 0) > 1;
         const stood = out.building ? 'placed, with rooms' : rooms ? 'placed; its rooms come with its size tier' : 'placed, no rooms';
-        // Where it stands in the streamer as it stands now: the collider sweep makes it solid on the next
-        // update (and a query sees that after the next step), so `colliders` here is usually still 0.
+        // Where it stands in the streamer as it stands now: it is wanted solid at the next update and made in
+        // its turn (and a query sees that after the next step), so `colliders` here is usually still 0.
         return { ...out, building: out.ok ? stood : null, state: this.world.placedState(key), tune: { ...HOUSE_TUNE } };
       },
       /**
@@ -4512,7 +4521,7 @@ class App {
           return { dropped: !!was?.ok && this.propPlacing !== was, inHand: !!this.propPlacing, keeper: this.propsKeeper, asked: !!was?.ok && this.propPlacing !== was && this.propsKeeper === 'server', why: refused ?? was?.why ?? placedProps.note ?? null, mineHere: placedProps.all.length };
         }
         const p = this.propPlacing;
-        // `solid`: how many colliders it has this instant (0 until its tier has loaded and the sweep has run).
+        // `solid`: how many colliders it has this instant (0 until its tier has loaded and it has been made solid whole).
         const mine = placedProps.all.map((r) => ({ thing: r.thing, id: r.id, at: [Math.round(r.x), Number(r.y.toFixed(1)), Math.round(r.z)], inside: !!r.inside, solid: this.world.placedState(`prop:${r.thing}`)?.colliders ?? -1 }));
         // Who keeps the player's props now, and what a server keeps on this world: every player's rows, and the player's own.
         const at0 = this.player.worldPos;
@@ -8176,7 +8185,7 @@ class App {
           if (!mat || !c || !!mat.colorNode || typeof mat.userData.gpuStandIn === 'function') return { what: 'mesh', name, metres, measured: false as const, why: 'its own program draws its colour: not measured' };
           const colour = [c.r, c.g, c.b];
           const picture = mat.map ? this.albedoPictureMean(mat.map) : null;
-          if (mat.map && !picture) return { what: 'mesh', name, metres, measured: false as const, materialColour: colour.map(n3), why: 'a picture this cannot read (compressed or not loaded): not measured' };
+          if (mat.map && !picture) return { what: 'mesh', name, metres, measured: false as const, materialColour: colour.map(n3), why: 'a picture this cannot read (not loaded, or gone from the page): not measured' };
           const base = baseColourInto(colour, picture, [0, 0, 0]);
           const a = albedoOf(base);
           const kind = albedoKindOf(name) ?? albedoKindOf(o.name);
@@ -9440,11 +9449,6 @@ class App {
         if (switches.kinds !== undefined || opts.tune?.kinds !== undefined || switches.on !== undefined || opts.tune?.on !== undefined) {
           const g = this.garage ?? this.world.garage;
           if (g) words.push(`${g.reclassify()} of the gallery's vehicles changed kind (a vehicle standing keeps its own)`);
-          // Off, the glows the pass moved onto a pod's or bike's own engine points go back to where they always stood, at the next spawn.
-          if (g && !RACE_TUNE.on) {
-            const n = g.clearRaceThrusters();
-            if (n) words.push(`${n} vehicles' glows go back to their old places at the next spawn`);
-          }
         }
         const me = this.player.worldPos;
         const mounted = this.player.mounted;
@@ -9519,9 +9523,28 @@ class App {
         };
       },
       /**
+       * How every machine's engines look, whoever's it is (`src/vehicles/engineTune.ts`): `engineLook()` says how many nozzles are
+       * lit this frame of how many in sight, what the ridden, else the nearest, machine's are and how hard they burn, and the
+       * numbers; `engineLook({ plume: 1.5, families: { pod: { hue: 20 } } })` moves any of them live, as its sliders do.
+       */
+      engineLook: (o: Record<string, unknown> = {}) => {
+        const words = tuneEngineLook(o);
+        const me = this.player.worldPos;
+        const v = this.player.mounted ?? [...this.world.vehicles].filter((x) => x.engineShow).sort((a, b) => a.pos.distanceTo(me) - b.pos.distanceTo(me))[0];
+        const show = v?.engineShow;
+        const T = show?.thrust;
+        return {
+          ...(words.length ? { words } : {}),
+          lit: this.world.engineLook.count,
+          inSight: this.world.engineLook.wanted,
+          nearest: v && show && T ? { id: v.spec.id, family: show.family, nozzles: show.nozzles.length, light: +T.level.toFixed(3), boost: +T.boost.toFixed(3), cooling: +T.hot.toFixed(3), ill: +T.ill.toFixed(3), plumeWidths: +T.long.toFixed(2) } : null,
+          look: structuredClone(ENGINE_LOOK),
+        };
+      },
+      /**
        * The engines of the ridden, else the nearest, pod or bike (src/vehicles/drivetrain.ts): `engines()` reports each
        * part (damage, burning, out), the heat, the pull, the top's share and the limp, whether the boost may run, the
-       * repair, each engine's thrust and damage band, the glows' points (the def's race thrusters or the rear spots) and
+       * repair, each engine's thrust and damage band, its nozzles (what each hangs on and how wide) and
        * the damage effects standing at them. `engines({ hit: 'left', amount: 0.5 })` lays a scrape's damage on a side
        * (one random part of it), `engines({ damage: { right: 0.8 } })` sets every part of a side to a damage,
        * `engines({ burn: 3 })` sets part 3 on fire (counting from the left engine's top as 1), `engines({ heat: 0 })`
@@ -9572,8 +9595,6 @@ class App {
           mendEngines(e);
           words.push('every part whole again');
         }
-        // The glows: where they stand and why there.
-        const glows = v.engines.map((g) => hardpointName(g.object.parent ?? g.object) ?? (g.object.parent?.userData.glowSpot ? 'a rear spot' : g.object.parent?.name || 'unnamed'));
         const def = v.def ?? null;
         return {
           id: v.spec.id,
@@ -9583,7 +9604,8 @@ class App {
           heat: Number(race.heat.toFixed(1)),
           overheated: race.locked,
           ...race.enginesReport(),
-          glows: { points: glows, from: def?.raceThrusters?.length ? "the def's race thrusters" : def?.thrusters?.length ? "the def's thrusters" : glows.length && v.engines.every((g) => g.object.parent?.userData.glowSpot) ? 'the rear spots' : 'its own hardpoints', raceThrusters: def?.raceThrusters ?? null },
+          // Each nozzle: what carries it, half its width and height, and which side's engine it is.
+          nozzles: (v.engineShow?.nozzles ?? []).map((n) => ({ on: (n.object.parent && hardpointName(n.object.parent)) ?? 'the hull', a: Number(n.a.toFixed(2)), b: Number(n.b.toFixed(2)), side: n.side, booster: n.booster })),
           effects: this.engineFx.report(v),
           words,
           tune: { ...ENGINE_TUNE },
@@ -9996,7 +10018,7 @@ class App {
         return {
           halves: g.halves().map((d) => ({ id: d.id, label: d.label, clips: Object.keys(d.clipSpeeds ?? {}) })),
           chosen: this.vehiclesUi.enginesChosen(),
-          hybrids: g.hybridDefs().map((d) => ({ id: d.id, label: d.label, wire: wireVehicleId(d), thrusters: d.raceThrusters ?? null, build: g.hybridBuilds.get(d.id) ?? null })),
+          hybrids: g.hybridDefs().map((d) => ({ id: d.id, label: d.label, wire: wireVehicleId(d), build: g.hybridBuilds.get(d.id) ?? null })),
           // Other players' hybrids as drawn here: whose, the id their ride came on, and the picture's meshes.
           pictures: this.remotes.podPictures(),
         };
@@ -11961,7 +11983,7 @@ class App {
     // A peer's weapons come off the same rack, and anything of theirs is compiled before it shows.
     this.remotes.weapons = () => this.weapons;
     this.remotes.prepare = (root) => this.prepareRoot(root);
-    // A peer's ride is compiled before it shows, parts, glows and all (this.world was assigned in the constructor, long before).
+    // A peer's ride is compiled before it shows, parts and all (this.world was assigned in the constructor, long before).
     this.remotes.prepareVehicle = (roots) => this.world.vehiclePrepare(roots);
     // A peer's painted ship owns copies of its materials: out of the world's sets when they go (read at call time).
     this.remotes.forget = (m) => this.world.forgetMaterials(m);
@@ -11976,6 +11998,7 @@ class App {
     this.world.airPeerRides = (out) => {
       this.remotes.nearRidesKept(out);
     };
+    this.world.peerEngines = this.remotes.engineShows;
     this.world.airShuttleJets = (out) => {
       this.shuttleRigs?.jetsInto(out);
     };
@@ -14197,6 +14220,8 @@ class App {
     // (with no server, nothing refuses it). The hull it held is given back before the world takes it.
     this.player.god = false;
     this.godHold.letGo();
+    // From here nobody walks whom a file of moves read in one piece could stop, and Play waits for the figure's.
+    movesInWorld(false);
     this.inWorld = false;
     // On WebGPU play ends: every body baked is handed its live morphs back, so the select screen and the creator morph live.
     if (GPU.webgpu) GPU.rt!.morphBake.play(false);
@@ -14401,6 +14426,10 @@ class App {
           if (said) this.messages.note(said);
         });
         break;
+      case 'pictureSharpness':
+        // For the pictures read from now on: those on the card stay as they are until their models are loaded again.
+        packedPictures.leaveOut = S.pictureSharpness;
+        break;
       case 'objectReach':
       case 'terrainRadius':
       case 'terrainDistance':
@@ -14445,6 +14474,10 @@ class App {
         break;
       case 'invertY':
         this.cam.invertY = S.invertY;
+        break;
+      case 'lensFlare':
+        this.world.engineLook.lens = S.lensFlare;
+        this.queueEffects();
         break;
       case 'weather':
       case 'weatherDensity':
@@ -14573,8 +14606,8 @@ class App {
    * sRGB) before the mean (`albedoMath.ts`): its bytes where it holds them, else drawn small (64 by 64, one texel a cell: the
    * canvas's smoothing off, since a smoothed downscale averages the encoded values before the decode, the very bias the mean
    * of decoded texels avoids) into a canvas and read back. One whose decoded copy has gone is read off the small copy the dev
-   * server keeps, which was smoothed as it was drawn. Null for a picture this cannot read (compressed, not loaded, or gone from
-   * the page with no small copy). Kept by the texture's id. The console's, never a frame's.
+   * server keeps, which was smoothed as it was drawn, and one packed for the card off its own smaller size. Null for a picture
+   * this cannot read (not loaded, or gone from the page with no small copy). Kept by the texture's id. The console's, never a frame's.
    */
   private albedoPictureMean(t: THREE.Texture): [number, number, number] | null {
     const kept = this.albedoPictures.get(t.uuid);
@@ -14583,8 +14616,7 @@ class App {
     const srgb = t.colorSpace === THREE.SRGBColorSpace;
     try {
       const img = (smallPictureOf(t) ?? t.image) as { data?: ArrayLike<number>; width?: number; height?: number } | null;
-      if ((t as THREE.CompressedTexture).isCompressedTexture) mean = null;
-      else if (img && img.data && img.width && img.height && img.data.length >= img.width * img.height * 4) {
+      if (img && img.data && img.width && img.height && img.data.length >= img.width * img.height * 4) {
         const step = Math.max(1, Math.floor((img.width * img.height) / 4096));
         mean = meanLinearInto(img.data, 0, img.width * img.height * 4, step, srgb, [0, 0, 0]);
       } else if (img && img.width && img.height) {
@@ -15583,6 +15615,8 @@ class App {
     if (GPU.webgpu && key === 'farRings' && GPU.rt!.look({}).rings !== true) return { off: 'left out at load on WebGPU (swg.gpu.rings)' };
     // The far tiles' radius while the rings stand in their place (the horizon pass): their reach is the Terrain distance.
     if (key === 'farRadius' && this.settings.farRings) return { off: 'the rings stand in place of the far tiles: their reach is the Terrain distance' };
+    // The models' pictures: only packed ones have their smaller sizes to give, and one on the card stays as it was read.
+    if (key === 'pictureSharpness') return { note: packedPictures.read ? 'from the next arrival' : 'no packed picture read yet (npm run swg -- pack-pictures makes them)' };
     // Without reversed depth the rings stop at today's 4.9 km whatever the slider says (the fifth wave's guard), and the page says why.
     if (key === 'terrainDistance' && this.settings.farRings && !this.cam.camera.reversedDepth) return { note: 'held to 4.9 km: this browser draws without reversed depth' };
     if (key === 'farCardsHorizon' && this.settings.farCardsHorizon && this.inWorld && this.world.horizonDrawn && this.world.cardFieldNote) return { note: this.world.cardFieldNote };
@@ -19580,6 +19614,7 @@ class App {
     const ship = planet.space ? await this.arriveInSpace(c.pos ? new THREE.Vector3(c.pos[0], c.pos[1], c.pos[2]) : undefined) : null;
     this.inWorld = true;
     this.started = true;
+    movesInWorld(true);
     await this.settle();
     if (ship) this.shipIn(ship);
     // A character saved in the air on a shuttle trip to a port with no pad was kept at that port's place
@@ -23012,9 +23047,9 @@ class App {
   private runDef: VehicleDef | null = null;
   private runPlacing = false;
   /**
-   * The wrecked hull's own materials (its glows, trails and panes), held back from their disposal until the put-back's
-   * hull is prepared: disposed at the wreck, they released programs nothing else used, and the same vehicle spawned
-   * again 2.5 s later built them on a live frame (the smoke check's put-back, two sprite programs).
+   * The wrecked hull's own materials (its panes, and its parts' where it is painted), held back from their disposal until the
+   * put-back's hull is prepared: disposed at the wreck, they release programs nothing else uses, and the same vehicle spawned
+   * again 2.5 s later builds them on a live frame.
    */
   private readonly runKept: THREE.Material[] = [];
   /** The split the block shows and until when on the run's clock, the note under it, and what the block last said it from. */
@@ -26007,6 +26042,7 @@ class App {
     const other = QUALITY_NOW.name !== tier;
     const landmarks = LANDMARK_TUNE.on;
     if (other) standAtQuality(tier);
+    setHazeTier(tier);
     const values = tierValues(tier, screenScale()) as Record<string, unknown>;
     const moved: (keyof Settings)[] = [];
     for (const k of TIER_KEYS) {
@@ -34812,7 +34848,7 @@ class App {
   /**
    * Run a refit or repaint of a ship and count the programs made by its swap over the two frames after it.
    * `compiledOnSwap` counts only the new programs that belong to what the ship draws (its model, parts,
-   * glows and trails): a change of gun also warms the new bolt's fire and hit effects far below the world
+   * paint): a change of gun also warms the new bolt's fire and hit effects far below the world
    * (`World.warmShipFx`), which compile on those same frames and are the warm-up doing its work, not the
    * swap; they are in `programsAfter - programsBefore` and `warmed` says a warm-up was started.
    */
@@ -34823,7 +34859,7 @@ class App {
     const known = new Set(r.info.programs ?? []);
     const frames = await this.waitFrames(2);
     const programsAfter = r.info.programs?.length ?? 0;
-    // The ship's materials now (the swap's parts, the paint's copies, the glows and the trails' ribbons).
+    // The ship's materials now (the swap's parts, the paint's copies).
     const mats = new Set<THREE.Material>();
     const collect = (o: THREE.Object3D) => {
       const m = (o as THREE.Mesh).material;
@@ -34831,7 +34867,6 @@ class App {
       for (const x of Array.isArray(m) ? m : [m]) mats.add(x);
     };
     v.group.traverse(collect);
-    for (const t of v.trails) t.mesh.traverse(collect);
     const made = new Set<unknown>();
     for (const m of mats) {
       if (!r.properties.has(m)) continue;

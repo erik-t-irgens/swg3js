@@ -23,9 +23,8 @@ import { join } from 'node:path';
 import { BLEED_CUT, bleedCard } from '../cardBleed.mjs';
 import { decodeDds } from '../dds.mjs';
 import { readGlb } from '../glbclips.mjs';
-import { decodePng } from '../png.mjs';
 import { describeSurface } from '../surface.mjs';
-import { mountForLate, mountRetail, PACKS, type Img, type Vfs } from './materialsHarness.ts';
+import { apart, glbImage, mountForLate, mountRetail, PACKED_OFF, PACKS, type GlbImg, type Img, type Vfs } from './materialsHarness.ts';
 
 let passed = 0;
 function ok(cond: boolean, what: string): void {
@@ -96,6 +95,20 @@ function sameWhereKept(a: Img, b: Img): { alpha: number; kept: number } {
   }
   return { alpha, kept: keptDiff };
 }
+/** How far a packed picture is from the archives' as a whole: over its alpha, and over the texels both keep. In levels, the root of the mean square. */
+function nearWhereKept(a: Img, b: Img): { alpha: number; kept: number } {
+  let alpha = 0;
+  let sum = 0;
+  let n = 0;
+  for (let i = 0; i < a.width * a.height; i++) {
+    const o = i * 4;
+    alpha += (a.rgba[o + 3] - b.rgba[o + 3]) ** 2;
+    if (a.rgba[o + 3] < BLEED_CUT) continue;
+    n += 3;
+    for (let c = 0; c < 3; c++) sum += (a.rgba[o + c] - b.rgba[o + c]) ** 2;
+  }
+  return { alpha: Math.sqrt(alpha / (a.width * a.height)), kept: n ? Math.sqrt(sum / n) : 0 };
+}
 const q = (a: number[], p: number) => {
   const s = a.filter(Number.isFinite).sort((x, y) => x - y);
   return s.length ? s[Math.min(s.length - 1, Math.floor(p * s.length))] : NaN;
@@ -162,7 +175,7 @@ else {
   let unstamped = 0;
   let tableDiffers = 0;
   const glbCards = new Map<string, { blend: boolean; emissive: number[] }>();
-  const pictures = new Map<string, Img>();
+  const pictures = new Map<string, GlbImg>();
   /** Whether each card picture went into its GLB under a name of its own (`#bled`), and any other material drawing one. */
   const bledName = new Map<string, boolean>();
   const bledElsewhere: string[] = [];
@@ -192,8 +205,7 @@ else {
         const ti = m.pbrMetallicRoughness?.baseColorTexture?.index;
         if (m.alphaMode === 'MASK' && ti !== undefined && !m.emissiveTexture && !pictures.has(m.name ?? '')) {
           const im = json.images[json.textures[ti].source];
-          const v = json.bufferViews[im.bufferView];
-          const img = decodePng(bin.subarray(v.byteOffset ?? 0, (v.byteOffset ?? 0) + v.byteLength)) as Img | null;
+          const img = glbImage(json, bin, ti);
           if (img) pictures.set(m.name ?? '', img);
           if (img) bledName.set(m.name ?? '', (im.name ?? '').endsWith('#bled'));
         }
@@ -254,6 +266,7 @@ else {
     let sizes = 0;
     let alphaWrong = 0;
     let keptWrong = 0;
+    let packed = 0;
     const before: number[] = [];
     const after: number[] = [];
     const errBefore: number[] = [];
@@ -281,15 +294,17 @@ else {
         continue;
       }
       compared++;
-      const s = sameWhereKept(top, img);
-      if (s.alpha) alphaWrong++;
-      if (s.kept) keptWrong++;
+      // A packed picture is near the archives' and not the same: held over its alpha and over its kept texels, each as a whole.
+      const s = img.packed ? nearWhereKept(top, img) : sameWhereKept(top, img);
+      if (img.packed) packed++;
+      if (s.alpha > (img.packed ? PACKED_OFF.colour : 0)) alphaWrong++;
+      if (s.kept > (img.packed ? PACKED_OFF.colour : 0)) keptWrong++;
       // A plain cut-out (no flip-book, no split alpha) is bled, byte for byte the bleed of the archives' own top
       // level, and under a name of its own; a picture the bleed was never run on reads as the archives' unchanged.
       if (!d.anim && !d.split) {
         plain++;
         const want = bleedCard(top) as Img;
-        if (want.rgba.some((v, i) => v !== img.rgba[i])) notBled.push(name);
+        if (img.packed ? apart(want, img).whole > PACKED_OFF.colour : want.rgba.some((v, i) => v !== img.rgba[i])) notBled.push(name);
         if (!bledName.get(name)) unnamed.push(name);
       }
       const k0 = kept(top);
@@ -305,8 +320,8 @@ else {
       }
     }
     ok(compared > 0 && sizes === 0, `every card picture is the archives' top level's size (${compared} compared, ${unread} with a glow split or no picture of their own left out)`);
-    ok(alphaWrong === 0 && keptWrong === 0, `and its alpha bytes and kept texels are the archives' own, byte for byte (${alphaWrong} differ in alpha, ${keptWrong} in a kept texel)`);
-    ok(plain > 0 && notBled.length === 0, `every plain cut-out card picture is the bleed of the archives' own top level, byte for byte (${plain}${notBled.length ? `; not: ${notBled.slice(0, 4).join(', ')}` : ''})`);
+    ok(alphaWrong === 0 && keptWrong === 0, `and its alpha bytes and kept texels are the archives' own, byte for byte${packed ? `, and in the ${packed} packed ones near them` : ''} (${alphaWrong} differ in alpha, ${keptWrong} in a kept texel)`);
+    ok(plain > 0 && notBled.length === 0, `every plain cut-out card picture is the bleed of the archives' own top level, byte for byte${packed ? ', or near it where it is packed' : ''} (${plain}${notBled.length ? `; not: ${notBled.slice(0, 4).join(', ')}` : ''})`);
     ok(unnamed.length === 0, `and goes into its GLB under a name of its own, apart from any bark sharing its texture (${unnamed.length}${unnamed.length ? `: ${unnamed.slice(0, 4).join(', ')}` : ''})`);
     console.log(`     mip 3 against mip 0, kept brightness: unbled median ${q(before, 0.5).toFixed(3)} tenth ${q(before, 0.1).toFixed(3)}, bled median ${q(after, 0.5).toFixed(3)} tenth ${q(after, 0.1).toFixed(3)}; edge error unbled median ${q(errBefore, 0.5).toFixed(3)} tenth worst ${q(errBefore, 0.9).toFixed(3)}, bled ${q(errAfter, 0.5).toFixed(3)} and ${q(errAfter, 0.9).toFixed(3)}`);
     ok(q(after, 0.5) > q(before, 0.5) && q(after, 0.1) > q(before, 0.1), 'down to mip 3 the kept texels keep more of their brightness, in the median and the tenth darkest');

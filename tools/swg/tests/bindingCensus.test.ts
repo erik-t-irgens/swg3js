@@ -223,7 +223,7 @@ const rendererOf = (ps: Any[], limits: Record<string, number> = { maxSampledText
   // (Small fixes 2: the haze's and the eye's computes are marked for the frame report the same way, never named.)
   const air = src('src/sky/air/airTables.ts');
   const eye = src('src/sky/exposure/eyeGpu.ts');
-  ok(/markComputes\(\[this\.hazeNode\], COMPUTE_MARKS\.haze\);/.test(air) && ['eyeCount', 'eyeAdapt', 'eyeRoll'].every((k) => eye.includes(`, COMPUTE_MARKS.${k});`)) && ![air, eye].some((t) => /\.setName\(/.test(t)), "the haze volume's compute and the eye's three are marked for the frame report, and none is named: their programs' text stays as it was");
+  ok(/markComputes\(this\.hazeNodes, COMPUTE_MARKS\.haze\);/.test(air) && ['eyeCount', 'eyeAdapt', 'eyeRoll'].every((k) => eye.includes(`, COMPUTE_MARKS.${k});`)) && ![air, eye].some((t) => /\.setName\(/.test(t)), "the haze volume's two computes and the eye's three are marked for the frame report, and none is named: their programs' text stays as it was");
   const m = src('src/sky/clouds/cloudMarch.ts');
   ok((m.match(/censusNow\(this\.renderer\)/g) ?? []).length >= 4 && /private readonly guardCheck = \(rows: CensusRow\[\]\): void => this\.guardRows\(rows\);/.test(m) && /CLOUD_GUARD\.check = this\.guardCheck;/.test(m), "the clouds' programs are counted as each lands (the build, a pair, the noises, a probe), the pass's check handed to the census");
 }

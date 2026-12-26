@@ -10,7 +10,7 @@ import type { RecipeRender } from './customizer.ts';
 import type { Img, Recipe, Values } from './texrender.ts';
 import { decodePng } from './png.ts';
 import { hashPixels } from './bytesHash.ts';
-import { ImageCache, paintFiles, runRecipeJob, type HashedImg, type JobImg, type PaintRecipe } from '../vehicles/paintJob.ts';
+import { ImageCache, paintFiles, runRecipeJob, type HashedImg, type JobImg, type NormalImg, type PaintRecipe } from '../vehicles/paintJob.ts';
 
 /** Every number here is ours. */
 export const RECIPE_WORKER_TUNE = {
@@ -48,6 +48,7 @@ interface Job {
   dir: string;
   asked: number;
   hash: boolean;
+  sides: boolean;
   resolve: (img: JobImg | null) => void;
 }
 
@@ -129,7 +130,7 @@ export function makeRecipeRender(opts: { name: string; cacheMB: number; withNorm
     hereCache.set(key, img);
     return img;
   };
-  const renderHere = async (recipe: Recipe, values: Values, palettes: Record<string, number[][]>, dir: string, hash = false): Promise<JobImg | null> => {
+  const renderHere = async (recipe: Recipe, values: Values, palettes: Record<string, number[][]>, dir: string, hash: boolean, sides: boolean): Promise<JobImg | null> => {
     const r = recipe as PaintRecipe;
     const mine = new Map<string, Img | null>();
     hereInFlight++;
@@ -139,15 +140,15 @@ export function makeRecipeRender(opts: { name: string; cacheMB: number; withNorm
       // A turn for the frame before the render takes the thread.
       await new Promise((resolve) => setTimeout(resolve, 0));
       const t0 = performance.now();
-      const img = runRecipeJob(r, values, palettes, (f) => (f ? (mine.get(f) ?? null) : null), withNormal);
+      const img = runRecipeJob(r, values, palettes, (f) => (f ? (mine.get(f) ?? null) : null), withNormal, sides);
       // The hashes the worker would hand back, made here as the worker makes them, so the two paths agree.
       if (img && hash) {
         img.hash = hashPixels(img.rgba);
         if (img.emis) img.emis.hash = hashPixels(img.emis.rgba);
-        if (img.normal) img.normal.hash = hashPixels(img.normal.rgba);
+        if (img.normal) img.normal.hash = hashPixels('sides' in img.normal ? img.normal.sides[0] : img.normal.rgba);
       }
       const ms = performance.now() - t0;
-      answered({ recipe, values, palettes, dir, asked, hash, resolve: () => {} }, img, ms);
+      answered({ recipe, values, palettes, dir, asked, hash, sides, resolve: () => {} }, img, ms);
       return img;
     } catch (err) {
       console.warn(`${name}: ${recipe.material} did not render`, err);
@@ -162,7 +163,7 @@ export function makeRecipeRender(opts: { name: string; cacheMB: number; withNorm
     try {
       if (typeof Worker === 'undefined') throw new Error('no Worker here');
       const w = new Worker(new URL('./recipeWorker.worker.ts', import.meta.url), { type: 'module' });
-      w.onmessage = (e: MessageEvent<{ id: number; width?: number; height?: number; rgba?: Uint8Array; emis?: HashedImg; normal?: HashedImg; hash?: string; ms?: number; empty?: true; error?: string }>) => {
+      w.onmessage = (e: MessageEvent<{ id: number; width?: number; height?: number; rgba?: Uint8Array; emis?: HashedImg; normal?: NormalImg; hash?: string; ms?: number; empty?: true; error?: string }>) => {
         const m = e.data;
         const job = jobs.get(m.id);
         if (!job) return;
@@ -182,7 +183,7 @@ export function makeRecipeRender(opts: { name: string; cacheMB: number; withNorm
         warnOnce(`the worker failed (${e.message || 'no message'})`);
         const held = [...jobs.values()];
         jobs.clear();
-        for (const job of held) void renderHere(job.recipe, job.values, job.palettes, job.dir, job.hash).then(job.resolve);
+        for (const job of held) void renderHere(job.recipe, job.values, job.palettes, job.dir, job.hash, job.sides).then(job.resolve);
       };
       w.postMessage({ init: { cacheMB } });
       worker = w;
@@ -196,12 +197,13 @@ export function makeRecipeRender(opts: { name: string; cacheMB: number; withNorm
   const render = ((recipe, values, palettes, imageDir, opts) => {
     const dir = absolute(imageDir);
     const hash = !!opts?.hash;
+    const sides = !!opts?.sides;
     const w = render.here ? null : workerOf();
-    if (!w) return renderHere(recipe, values, palettes, dir, hash);
+    if (!w) return renderHere(recipe, values, palettes, dir, hash, sides);
     return new Promise<JobImg | null>((resolve) => {
       const id = nextId++;
-      jobs.set(id, { recipe, values, palettes, dir, asked: performance.now(), hash, resolve });
-      w.postMessage({ id, recipe, values: [...values], palettes, dir, normal: withNormal, hash });
+      jobs.set(id, { recipe, values, palettes, dir, asked: performance.now(), hash, sides, resolve });
+      w.postMessage({ id, recipe, values: [...values], palettes, dir, normal: withNormal, hash, ...(sides ? { sides } : {}) });
     });
   }) as RecipeRenderer;
   render.here = false;

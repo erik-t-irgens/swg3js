@@ -1,14 +1,12 @@
-// Where a pod's and a bike's engine glows stand (src/vehicles/raceSpots.ts): the rule over invented pods shaped like the
+// Which engine points of a pod and a bike blow (src/vehicles/raceSpots.ts): the rule over invented pods shaped like the
 // game's (two points a side at one place along the pod, three with one forward, points stacked on one another, one
-// forward alone), never a sound or damage point, every point on a bike; that only a gallery def whose own kind races is
-// given any, whatever it is spawned as; and, with the converted gallery present, the picks for the seven pods and
+// forward alone), never a sound or damage point, every point on a bike; and, with the converted gallery present, the picks for the seven pods and
 // Sebulba's, by name only (a place out of the game's files is never printed or kept). Invented numbers otherwise.
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import * as THREE from 'three';
-import { ENGINE_POINT, glowShare, noteRaceThrusters, raceThrustersFor, racerThrusters, type EnginePoint } from '../../../src/vehicles/raceSpots.ts';
-import { ENGINE_TUNE } from '../../../src/vehicles/drivetrain.ts';
+import { ENGINE_POINT, racerThrusters, REAR_WITHIN, type EnginePoint } from '../../../src/vehicles/raceSpots.ts';
 import { VEHICLE_KINDS } from '../../../src/vehicles/vehicleKinds.ts';
 
 let checks = 0;
@@ -29,9 +27,9 @@ const same = (a: string[], b: string[]) => a.length === b.length && a.every((n) 
   // Three a side, one of them far forward on the engine (an intake), which must not glow.
   const three = [p('engine_1', 2, -6), p('engine_2', 2, -5.5), p('engine_3', 2, 1), p('engine_4', -2, -6), p('engine_5', -2, -5.5), p('engine_6', -2, 1)];
   ok(same(racerThrusters(three, 'pod'), ['engine_1', 'engine_2', 'engine_4', 'engine_5']), 'three a side with one forward: the forward ones are left out');
-  // The tolerance is the rule's own number: a point just inside it glows, just past it does not.
-  const edge = [p('engine_1', 2, -6), p('engine_2', 2, -6 + ENGINE_TUNE.rearTolerance - 0.01), p('engine_3', 2, -6 + ENGINE_TUNE.rearTolerance + 0.01)];
-  ok(same(racerThrusters(edge, 'pod'), ['engine_1', 'engine_2']), `within ${ENGINE_TUNE.rearTolerance} m of its side's rearmost glows, past it does not`);
+  // The tolerance is the rule's own number: a point just inside it blows, just past it does not.
+  const edge = [p('engine_1', 2, -6), p('engine_2', 2, -6 + REAR_WITHIN - 0.01), p('engine_3', 2, -6 + REAR_WITHIN + 0.01)];
+  ok(same(racerThrusters(edge, 'pod'), ['engine_1', 'engine_2']), `within ${REAR_WITHIN} m of its side's rearmost blows, past it does not`);
   // Stacked: two points at one place (an engine's glow drawn twice) both glow.
   const stacked = [p('engine_1', 2, -6), p('engine_2', 2, -6), p('engine_3', -2, -6)];
   ok(same(racerThrusters(stacked, 'pod'), ['engine_1', 'engine_2', 'engine_3']), 'stacked points both glow');
@@ -46,34 +44,7 @@ const same = (a: string[], b: string[]) => a.length === b.length && a.every((n) 
   ok(ENGINE_POINT.test('engine2') && ENGINE_POINT.test('ENGINE_3') && !ENGINE_POINT.test('engine_sound1'), 'engine2 and ENGINE_3 are engine points, engine_sound1 is not');
   // A bike: every engine point, front and back.
   ok(same(racerThrusters(three, 'bike'), ['engine_1', 'engine_2', 'engine_3', 'engine_4', 'engine_5', 'engine_6']), 'a bike: every engine point');
-  ok(racerThrusters([p('player', 0, 0)], 'pod').length === 0, 'a model with none gives none (its glows stay at the rear of its box)');
-  ok(glowShare(2) === 1 && Math.abs(glowShare(4) - 1 / Math.sqrt(2)) < 1e-12 && glowShare(1) === 1, 'the glow is the whole width shared by two; on four each is 1/sqrt(2) of it');
-}
-
-// --- which defs get them -------------------------------------------------------------------------------------------------
-{
-  const pts = [p('engine_1', 2, -6), p('engine_2', -2, -6)];
-  ok(same(raceThrustersFor({ kind: 'podracer', source: 'gallery' }, pts, true) ?? [], ['engine_1', 'engine_2']), "a gallery pod's def is given its points");
-  ok(same(raceThrustersFor({ kind: 'speederbike', source: 'gallery' }, pts, true) ?? [], ['engine_1', 'engine_2']), "a gallery bike's too");
-  ok(raceThrustersFor({ kind: 'flyer', source: 'gallery' }, pts, true) === null, 'a hover car def never gets any, whatever it is spawned as (the spawned kind is not even asked)');
-  ok(raceThrustersFor({ kind: 'ground', source: 'gallery' }, pts, true) === null && raceThrustersFor({ kind: 'ship', source: 'ship' }, pts, true) === null, 'nor a walker, nor a ship');
-  ok(raceThrustersFor({ kind: 'podracer', source: 'creature' }, pts, true) === null, "nor anything that is not the gallery's");
-  ok(raceThrustersFor({ kind: 'podracer', source: 'gallery' }, pts, false) === null, 'and nothing at all with the pass switched off');
-  // The garage asks by the def and never by the kind it spawns as; a spawn as another kind therefore writes none. What it
-  // writes is `noteRaceThrusters`'s: on the def it is handed and nothing else, once, its points read only then.
-  const garage = readFileSync(new URL('../../../src/vehicles/garage.ts', import.meta.url), 'utf8');
-  ok(/noteRaceThrusters\(def, \(\) => enginePoints\(model\), RACE_TUNE\.on\)/.test(garage), '(garage.ts: the spawn asks noteRaceThrusters of the def itself, with no word of the kind it is spawned as)');
-  const pod: { kind: string; source: string; raceThrusters?: string[]; thrusters?: string[] } = { kind: 'podracer', source: 'gallery' };
-  let read = 0;
-  ok(noteRaceThrusters(pod, () => (read++, pts), true) && same(pod.raceThrusters ?? [], ['engine_1', 'engine_2']) && pod.thrusters === pod.raceThrusters && read === 1, "noteRaceThrusters writes a gallery pod's race thrusters and its glows' points from them, reading its points once");
-  ok(!noteRaceThrusters(pod, () => (read++, []), true) && read === 1, 'and never again while they are known (its points not even read)');
-  const hover: { kind: string; source: string; raceThrusters?: string[]; thrusters?: string[] } = { kind: 'flyer', source: 'gallery' };
-  ok(!noteRaceThrusters(hover, () => pts, true) && hover.raceThrusters === undefined && hover.thrusters === undefined, 'a hover car is written nothing');
-  const none: { kind: string; source: string; raceThrusters?: string[]; thrusters?: string[] } = { kind: 'podracer', source: 'gallery' };
-  ok(noteRaceThrusters(none, () => [], true) && same(none.raceThrusters ?? ['x'], []) && none.thrusters === undefined, 'a pod with no engine points is written an empty list and keeps its own thrusters');
-  ok(/clearRaceThrusters\(\): number/.test(garage) && /delete d\.raceThrusters/.test(garage), '(garage.ts: switched off, every def\'s race thrusters are taken off again)');
-  const main = readFileSync(new URL('../../../src/main.ts', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
-  ok(/if \(g && !RACE_TUNE\.on\) \{\n\s*const n = g\.clearRaceThrusters\(\);/.test(main), '(main.ts: and the console switching the pass off is what takes them off)');
+  ok(racerThrusters([p('player', 0, 0)], 'pod').length === 0, 'a model with none gives none');
 }
 
 // --- the converted gallery's seven pods -------------------------------------------------------------------------------------
@@ -106,7 +77,7 @@ const same = (a: string[], b: string[]) => a.length === b.length && a.every((n) 
       const picks = racerThrusters(pointsOfGlb(readFileSync(file)), 'pod');
       read++;
       console.log(`     ${item.label}: ${picks.join(', ') || 'none'}`);
-      if (want[item.label]) ok(same(picks, want[item.label]), `${item.label}'s glows stand on ${want[item.label].join(', ')}, as the design measured`);
+      if (want[item.label]) ok(same(picks, want[item.label]), `${item.label}'s exhaust leaves ${want[item.label].join(', ')}, as the design measured`);
       else note(`${item.label} is a pod the design did not measure`);
     }
     // Seven of the game's own, and Sebulba's once the vehicles have been converted with it.

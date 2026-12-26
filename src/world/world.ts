@@ -186,6 +186,8 @@ import { LOADING_TUNE, courseCounts, loadBounded, sweepYield } from './loadingTu
 import { cascadesUsable, fillCascades, luminanceOf, resetFxLights, setDirectional, type FxLights } from '../core/fx/lights';
 import { fillRoomLightFx } from './roomLightFx.ts';
 import { ParticleEffects, type EffectHandle, type EffectSounds } from './particles';
+import { EngineLook } from '../vehicles/engineLook.ts';
+import type { EngineShow } from '../vehicles/engineThrust.ts';
 import { Ambience, type AmbienceContext, type BedRow, type RoomRow } from '../audio/ambience.ts';
 import { OUTSIDE, type SoundSpace } from '../audio/distance.ts';
 import { FOOT_TUNE, type FootGround } from '../audio/footsteps.ts';
@@ -1407,6 +1409,9 @@ export class World {
   readonly shipFx: ParticleEffects;
   /** The weapons pack's particle effects: the guns' own bolts, muzzle flashes, hits and beams. */
   readonly weaponFx: ParticleEffects;
+  /** The light in every engine's nozzle and the plume behind it (`src/vehicles/engineLook.ts`): our vehicles' and, handed in once by the App, the other players' (`RemotePlayers.engineShows`). */
+  readonly engineLook: EngineLook;
+  peerEngines: readonly EngineShow[] = [];
   private readonly warmedFx = new Set<string>();
 
   /**
@@ -1468,6 +1473,8 @@ export class World {
     if (GPU.webgpu) this.bolts.onMade = (meshes) => void this.gpuMadeNow(meshes);
     this.shipFx = new ParticleEffects(scene, `${import.meta.env.BASE_URL}assets-private/ships/`);
     this.weaponFx = new ParticleEffects(scene, `${import.meta.env.BASE_URL}assets-private/weapons/`);
+    // Every engine's light: in the scene from the start, so each loading screen makes its two programs.
+    this.engineLook = new EngineLook(scene);
     this.bolts.weaponVisuals = this.weaponFx;
     this.bolts.visuals = this.shipFx;
     // The ships that fight: here, since shipFx and bolts are made just above. npcDeps is a field initialiser (so
@@ -7111,7 +7118,7 @@ export class World {
       warmed: (id) => warmed.has(id),
       warmedWhole: (m) => this.warmedWhole(m, false),
     });
-    return { ids: [...indoor.keys()], indoor, ...counts, settled: this.settled(grid), pending: this.programs.pending, hullToGrid: Math.hypot(hull.x - grid.x, hull.z - grid.z) };
+    return { ids: [...indoor.keys()], indoor, ...counts, settled: this.settled(grid, COLLIDER_RANGE), pending: this.programs.pending, hullToGrid: Math.hypot(hull.x - grid.x, hull.z - grid.z) };
   }
 
   /**
@@ -9025,14 +9032,13 @@ export class World {
   /**
    * Make a vehicle ready to be shown without a stall (the garage calls it through `vehiclePrepare` before the vehicle
    * exists): its materials join the portal stencil scheme and the shadow cascades, its textures are uploaded, and its
-   * programs are compiled a drawable at a time (the model with its parts and cockpit frame, the engine glows, the
-   * trails). Unlike `prepareActor` it leaves `castShadow`, `receiveShadow` and `frustumCulled` as the garage set them
-   * (a vehicle's glass casts no shadow, invisible panes stay hidden, the Star Destroyer's parts are culled), and it does
-   * not mark a root flagged `userData.worldPass` (a trail, which sets its own layers).
+   * programs are compiled a drawable at a time (the model with its parts and cockpit frame; its engines' light is the
+   * world's own, `engineLook`). Unlike `prepareActor` it leaves `castShadow`, `receiveShadow` and `frustumCulled` as the
+   * garage set them (a vehicle's glass casts no shadow, invisible panes stay hidden, the Star Destroyer's parts are culled).
    */
   async prepareVehicle(roots: THREE.Object3D[]): Promise<void> {
     for (const root of roots) {
-      if (!root.userData.worldPass) markActor(root);
+      markActor(root);
       this.adoptMaterials(root);
     }
     await this.uploadTextures(roots);
@@ -9467,7 +9473,7 @@ export class World {
   /**
    * Compile some objects' shaders for every pass that draws them, one drawable at a time with a
    * breath between, and resolve when they are ready to draw (a fighter dressed at run time, a
-   * vehicle with its glows and trails). Making a program is work on the main thread even when its
+   * vehicle with its parts). Making a program is work on the main thread even when its
    * linking is left to the driver: a whole outfit at once was a four-second frame, a mesh at a
    * time a few short ones. Every drawable with a material counts (meshes, sprites, points,
    * lines), as `compileAllAsync` walks them.
@@ -10846,7 +10852,7 @@ export class World {
     let roomTurn: number | null = null;
     const place = airborne || space
       ? (b: VehicleSpec['bounds']) => {
-        const spot = airborne ? at : clearAir({ world: this.physics.world, vehicles: this.vehicles }, b, at, heading);
+        const spot = airborne ? at : clearAir({ world: this.physics.world, vehicles: this.vehicles, waits: this.physics.solidsWait }, b, at, heading);
         if ('clear' in spot && !spot.clear) this.onNote?.(noClearAir(def.label));
         return [spot.x, spot.y + b.min[1], spot.z] as [number, number, number];
       }
@@ -10934,7 +10940,6 @@ export class World {
     v.space = !!this.planet.space;
     markActor(v.group);
     v.group.visible = false;
-    for (const t of v.trails) t.mesh.visible = false;
     v.held = true;
     // Not in the list, nothing steps it: until it is shown its body must neither fall nor be met (its colliders
     // in no group, as a jump's hull), or it drops through the frames its extras take to compile.
@@ -10978,7 +10983,7 @@ export class World {
    * (`clearGround.ts`, which looks). Nowhere clear is said, and the box stands ahead all the same.
    */
   private clearGround(bounds: VehicleSpec['bounds'], at: THREE.Vector3, heading: number, label: string, ship: boolean, animal = false): [number, number, number] {
-    const spot = clearSpot({ world: this.physics.world, vehicles: this.vehicles, terrain: this.terrain, solidReach: COLLIDER_RANGE }, { bounds, x: at.x, z: at.z, heading, animal, ship });
+    const spot = clearSpot({ world: this.physics.world, vehicles: this.vehicles, terrain: this.terrain, solidReach: COLLIDER_RANGE, waits: this.physics.solidsWait }, { bounds, x: at.x, z: at.z, heading, animal, ship });
     if (!spot.clear) this.onNote?.(noClearGround(label));
     return [spot.x, spot.y, spot.z];
   }
@@ -11044,7 +11049,7 @@ export class World {
       for (let k = Math.ceil((z0 + keep - wz) / step); wz + k * step <= z1 - keep; k++) places.push({ x: wx + i * step, z: wz + k * step, off: i * i + k * k });
     }
     places.sort((a, c) => a.off - c.off);
-    const here = { world: this.physics.world, vehicles: this.vehicles };
+    const here = { world: this.physics.world, vehicles: this.vehicles, waits: this.physics.solidsWait };
     for (const p of places) {
       tmpV.set(p.x, wy, p.z).applyMatrix4(state.building.matrix);
       // The floor they are standing on, under that spot: the highest of the room's own surfaces at or
@@ -11083,9 +11088,9 @@ export class World {
   }
 
   /**
-   * Take a vehicle out of the world: its body, its model, its trails and its paint's own copies (out of the material
-   * sets, through the paint's `forget`), and the materials made for it alone (`ownedMaterials`: its glow sprite's,
-   * each trail's, each clear pane's) forgotten by the portal renderer and the cascades, then disposed. Every way a
+   * Take a vehicle out of the world: its body, its model and its paint's own copies (out of the material
+   * sets, through the paint's `forget`), and the materials made for it alone (`ownedMaterials`:
+   * each clear pane's) forgotten by the portal renderer and the cascades, then disposed. Every way a
    * vehicle goes comes here. A hull still being prepared (an NPC ship, not yet in the list) is disposed all the same.
    */
   disposeVehicle(v: Vehicle, keep?: THREE.Material[]): void {
@@ -11099,7 +11104,6 @@ export class World {
         for (const m of v.ownedMaterials) keep.push(m);
       } else {
         this.forgetMaterials(v.ownedMaterials);
-        // A trail's material is disposed twice (with its trail too): harmless.
         for (const m of v.ownedMaterials) m.dispose();
       }
       v.ownedMaterials.length = 0;
@@ -11130,18 +11134,7 @@ export class World {
       if (!this.garage) throw new Error('garage: not loaded');
       if (!this.vehicles.includes(v)) throw new Error(`garage: ${v.spec.id} is not in the world`);
       if (v.fit && fitKey(v.fit) === fitKey(next)) return { slots: [], parts: 0, waiting: [], repainted: false, weaponsChanged: false, ms: 0 };
-      let report: RefitReport;
-      try {
-        report = await this.garage.refit(v, next, (r) => this.vehiclePrepare(r));
-      } finally {
-        // The ship went while its parts were staged: the spare trails' materials were put on its list after
-        // disposeVehicle had emptied it, and were adopted by the preparation, so they leave the sets here.
-        if (v.disposed && v.ownedMaterials.length) {
-          this.forgetMaterials(v.ownedMaterials);
-          for (const m of v.ownedMaterials) m.dispose();
-          v.ownedMaterials.length = 0;
-        }
-      }
+      const report = await this.garage.refit(v, next, (r) => this.vehiclePrepare(r));
       if (report.weaponsChanged && this.vehicles.includes(v)) this.warmShipFx(v);
       // Its combat's stats from the new fit (the condition keeps its shares).
       if (this.vehicles.includes(v)) this.ships.refit(v);
@@ -12263,21 +12256,23 @@ export class World {
   /**
    * Whether the world around a point is in: the pack loaded, the ground chunks around it made
    * (with the terrain's grids from the worker), and the placed objects within working range
-   * loaded. A loading screen holds the player until this says so.
+   * loaded and solid. A loading screen holds the player until this says so.
+   *
+   * Behind a screen everything wanted is waited for, since it is made there with no limit. `solidWithin` is for one who asks in play,
+   * where the solids come a few a frame: only what stands that near the point counts, or a cave 680 m off would hold them up.
    */
-  settled(pos: THREE.Vector3): boolean {
+  settled(pos: THREE.Vector3, solidWithin = Infinity): boolean {
     if (this.packStatus === 'loading') return false;
     const pcx = Math.floor(pos.x / CHUNK_SIZE);
     const pcz = Math.floor(pos.z / CHUNK_SIZE);
     if (!this.planet.space) for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) if (!this.chunks.has(`${pcx + dx},${pcz + dz}`)) return false;
-    // In space, every tier within its own range (not 220 m round the point); anywhere, a huge object's collider pieces.
-    if (this.layoutStream && !this.layoutStream.settled(pos.x, pos.z, this.planet.space ? Infinity : undefined)) return false;
-    if (this.layoutStream && this.layoutStream.collidersPending > 0) {
-      // Hidden, no frame runs `update`, which is what builds the pieces: the loading screen's poll builds them instead.
-      if (document.hidden) this.layoutStream.buildHuge();
-      return false;
-    }
-    return true;
+    const ls = this.layoutStream;
+    if (!ls) return true;
+    // In space, every tier within its own range (not 220 m round the point).
+    if (!ls.settled(pos.x, pos.z, this.planet.space ? Infinity : undefined)) return false;
+    // Hidden, no frame runs `update`, which is what makes them: the loading screen's poll makes them instead.
+    if (ls.collidersPending > 0 && document.hidden) ls.finishSolids();
+    return solidWithin < Infinity ? !ls.solidsWait(pos.x, pos.z, solidWithin) : ls.collidersPending === 0;
   }
 
   /** Move the streamed world to a far-away point at once (teleporting), forgetting any building state. */
@@ -12298,7 +12293,7 @@ export class World {
 
   /**
    * Resolve when the world around a point is ready to be seen: every region tier within its load range
-   * loaded, the huge objects' collider pieces built, the materials that came with them adopted
+   * loaded, everything wanted there solid, the materials that came with them adopted
    * (cascades before compile), every queued or fresh object's programs made and linked
    * (compileReady, a mesh at a time), and every one of those tiers shown, which each is once its own
    * programs are built: on WebGPU they wait in the warm-up, where nothing here hurries them. Polls once a
@@ -12341,8 +12336,8 @@ export class World {
       // Hidden, no frame comes and `update` (which streams) does not run: poll on a timer rather than spin on
       // messages to itself (throttled timers only make this slower, and it runs in the tunnel or under a loading screen).
       if (document.hidden) {
-        // Nor are a huge object's collider pieces built by `update` there: build them here.
-        ls?.buildHuge();
+        // Nor does `update` make anything solid there: made here.
+        ls?.finishSolids();
         await new Promise<void>((r) => setTimeout(r, 50));
       } else await this.nextFrame();
     }
@@ -12828,7 +12823,8 @@ export class World {
       // few dozen milliseconds, and a tier built at that speed would be a collider and a program on
       // a live frame for something already kilometres behind. Whatever holds it frees it again, and
       // waits for what stands round where it stopped before the ship is handed back.
-      if (!this.streamHold) this.layoutStream.update(playerPos, this.cellState?.building ?? null);
+      // Behind a screen or a jump's tunnel the solids are made with no limit of time; in play they have a share of the frame's.
+      if (!this.streamHold) this.layoutStream.update(playerPos, this.cellState?.building ?? null, this.playerWaiting() ? Infinity : dt);
       this.packStatus = `${this.packBase}; ${this.layoutStream.status}${this.particles ? `; ${this.particles.status}` : ''}`;
       // A tier's shadow batch filled for at most `buildSliceMs` of this frame; nothing to do once every one is whole.
       this.shadowBatches.build();
@@ -12850,6 +12846,7 @@ export class World {
       const fog = this.scene.fog instanceof THREE.FogExp2 ? this.scene.fog : null;
       this.shipFx.update(dt, this.camera, fog);
       this.weaponFx.update(dt, this.camera, fog);
+      this.engineLook.update(dt, this.camera, this.vehicles, this.peerEngines);
     }
     perf.end(SEC.particles);
     this.updateInterior(playerPos);

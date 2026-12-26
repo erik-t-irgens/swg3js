@@ -200,7 +200,7 @@ for (const h of [5, 10, 15]) {
   ok(f.buildDustBatch(1 / 60) === 0, 'none at 40 m/s forward: the downwash fades out in flight and level engines reach no ground');
   ok(downwashExit(AIR_TUNE.engine.downwashShip, 0) === AIR_TUNE.engine.downwashShip && downwashExit(AIR_TUNE.engine.downwashShip, 40) === 0, 'the downwash: whole hovering, none past its fade');
 }
-ok(src('vehicles/enginePlumes.ts').includes('const dx = -g[8];') && ['a[3] = -g[8];', 'a[4] = -g[9];', 'a[5] = -g[10];'].every((l) => src('world/volumetrics/airEngines.ts').includes(l)), "the air's exhaust is the plumes' own: the group's -Z");
+ok(['a[3] = -g[8];', 'a[4] = -g[9];', 'a[5] = -g[10];'].every((l) => src('world/volumetrics/airEngines.ts').includes(l)), "the air's exhaust leaves along the group's -Z");
 
 // --- the frame's code writes these rules out where it uses them (no number crosses a call): held to them here ---
 {

@@ -49,6 +49,7 @@ import { GpuEyePass } from '../../sky/exposure/eyeGpu.ts';
 import { markSceneTarget } from '../../sky/exposure/preExpose.ts';
 import { GpuLensFlarePass } from '../../sky/night/gpuFlare.ts';
 import { GpuMixBloomPass } from './gpuBloomMix.ts';
+import { installHeatHaze } from './gpuHeat.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -391,6 +392,8 @@ export const CHAIN_PASSES: ReadonlyMap<FxPassId, keyof typeof LOOKS_AT_LOAD | nu
   ['clouds', null],
   // Pass 1, wave 6: the edge smoothing (`taa/`), the spine's own once the motion buffer is: no switch at load of its own.
   ['taa', null],
+  // The shimmer of hot air (`gpuHeat.ts`), over lava, behind engines and before a flame thrower.
+  ['heatHaze', null],
   // Pass 2, wave 2: the eye (`src/sky/exposure/eyeGpu.ts`), the spine's own under our sky (the Sky row, read at load).
   ['exposure', null],
   ['bloom', 'bloom'],
@@ -421,6 +424,7 @@ export const CHAIN_BINDS = {
   ssao: "as the WGSL declares them (read off `renderer.debug.getShaderAsync` at 1600 by 900, step 6's fixer), at half resolution (the default) and at full: the GTAO 6 textures at half (the half distance, the half normals, the region, the three cascades' maps) and 5 at full (the scene's depth, the region, the three cascades' maps), with 3 samplers declared beside the cascades' maps in both and never sampled (the maps are fetched and compared by hand: three 0.187 declares no comparison sampler for a node texture's compare); the blur 2 at either (the occlusion and the half distance at half, the occlusion and the depth at full), no sampler; the apply 6 textures at half (the picture, the depth, the occlusion, the half distance, the half normals, the region's green for the water) and 4 at full (the picture, the depth, the occlusion, the region), 1 sampler (the picture's); the region read 0 (a stencil test), the water's coverage 0, the probe 2 (the depth, the occlusion), the debug view 3 and 2 samplers; the products: the half distance 1 (the depth), the half normals 1 (the half distance); every graph under 16 of each",
   colorGrade: '1 texture (the chain buffer) and its sampler',
   taa: "each resolve 5 textures (this frame's picture, the history's colour and its distance, the scene's depth, the motion buffer), the history's two with a sampler (read at level 0), the others loaded; then the colour copied into the chain buffer",
+  heatHaze: "while something hot is in sight: each source 2 (the half distance loaded, the noise volume sampled three times), added into the half-size heat; the bend 3 (the picture and the heat, each sampled twice, and the scene's depth loaded five times a place)",
   output: "1 texture (the chain buffer) and its sampler, drawn straight onto the canvas under the inline output (the start); with it left out, three's own output pass 1 more (its frame-buffer target)",
   clouds: "under our sky alone, while its switch is on (pass 3, wave 1): the march 8 and the map's (the scene's depth loaded, the shape and detail volumes and the curl picture at level 0, the air's transmittance, multiple scattering and sky view at level 0, and the map's rings), into its two-output trace; the composite 6 and the haze's (the picture sampled, the trace's two loaded, the scene's depth, the see-through layer and since row 16e its world share loaded, the haze volume and the sky view)",
   lensFlare: "under our sky alone (pass 2, wave 3): the occlusion 7 (the scene's depth loaded, last frame's visibility loaded, the four cloud sheets sampled at their mip, and since pass 3, wave 1 the clouds' trace sampled at level 0, read in their place on a frame the march drew), the elements 1 (the visibility, loaded in the vertex stage), the composite 2 (the chain buffer and the flare's half-size target)",
@@ -452,9 +456,10 @@ export function chainRuntime(renderer: Any): GpuChain {
       return t;
     },
     spine(fx: PostFX, width: number, height: number, settings: FxSettings): void {
-      // The two depth products the occlusion asks for (item 4), and the debug view its views draw through.
+      // The half-size distances the occlusion and the heat both ask for.
+      fx.registerProduct(new GpuLinearDepthHalf(renderer));
+      // The normals the occlusion asks for with them (item 4), and the debug view its views draw through.
       if (CHAIN_PORTED.has('ssao')) {
-        fx.registerProduct(new GpuLinearDepthHalf(renderer));
         fx.registerProduct(new GpuNormalsHalf());
         fx.registerPass(new GpuDebugViewPass(renderer));
       }
@@ -482,6 +487,7 @@ export function chainRuntime(renderer: Any): GpuChain {
       // The occlusion reads the frame's lights from the context, as on WebGL, and the water's own twins for its coverage.
       if (CHAIN_PORTED.has('ssao')) fx.registerPass(new GpuSsaoPass(gpuSsaoHost(fx), deps.water ?? null, renderer));
       if (CHAIN_PORTED.has('colorGrade')) fx.registerPass(new GpuColorGradePass());
+      if (deps.heat) installHeatHaze(fx, deps.heat, renderer);
       // Pass 2, wave 3 (maker A): the lens flare under our sky, its sources the air's discs and the moon (`flareSources.ts`).
       if (CHAIN_PORTED.has('lensFlare') && flareHere('lensFlare')) fx.registerPass(new GpuLensFlarePass(renderer));
     },

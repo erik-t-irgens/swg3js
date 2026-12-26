@@ -2,7 +2,7 @@
 // stand near enough to a model's plating, the file beside the packs and what `status` says of it, the parts of a vehicle put
 // together, and the lookups that must pass over an outline they can find. Everything here is boxes of our own.
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import * as THREE from 'three';
@@ -15,6 +15,7 @@ import { hangAttachments } from '../../../src/vehicles/shipAssembly.ts';
 import { GAP, fewerTris, gapsIn, placesRound, shellRound } from '../hullgaps.mjs';
 import { FIT, SIMPLER, fitOf, flownRound, giantFiles, hullFiles, hullShapesWant, joinedTo, makeHullShapes, offBy, outlineOf, platingOf, pointsOver, shipSide, simplerOf } from '../hullshapes.mjs';
 import { TRIM, trimOf } from '../hulltrim.mjs';
+import { writePictures } from '../pictureRecord.mjs';
 import { madeUpPod } from './podFixtures.ts';
 
 let checks = 0;
@@ -422,6 +423,18 @@ function glb(tris: number[], spots: Spot[] = []): Buffer {
     ok(b.files === 2 && b.made === 1, '4: and only that one is worked out again');
     const c = await makeHullShapes(dir, { only: 'gun', log: quiet });
     ok(c.files === 1 && Object.keys(JSON.parse(readFileSync(join(dir, HULL_SHAPES_FILE), 'utf8')).shapes).length === 2, '4: --only leaves the rest of the file as it was');
+    // Its pictures packed (`pack-pictures`): another size on the disk, and the same plates.
+    const packGun = (file: string): { was: number; now: number; left: number; pictures: never[] } => {
+      const path = join(dir, 'ships', file);
+      const was = statSync(path).size;
+      writeFileSync(path, Buffer.concat([readFileSync(path), Buffer.alloc(64)]));
+      return { was, now: was + 64, left: 0, pictures: [] };
+    };
+    const gun = packGun('gun.glb');
+    ok(hullShapesWant(dir) !== null, '4: a model of another size is asked for');
+    writePictures(join(dir, 'ships'), { files: { 'gun.glb': gun } });
+    const packedOnly = await makeHullShapes(dir, { log: quiet });
+    ok(hullShapesWant(dir) === null && packedOnly.files === 2 && packedOnly.made === 0, '4: but not one whose pictures were packed, which keeps the outline it has');
 
     // A model the table names, one it names that a fighter flies between the wings of, and one it does not name, a wedge with a
     // tower on it, a bridge across the tower and a hangar in its belly: the command itself makes the first simpler, gives the
@@ -475,6 +488,9 @@ function glb(tris: number[], spots: Spot[] = []): Buffer {
     const again = await makeHullShapes(dir, { log: quiet });
     // Two are made: the wedge, and the hangar, which has an outline of its own.
     ok(/^2 ship or speeder models/.test(asked) && again.made === 2 && hullShapesWant(dir) === null, '4: so is a hull whose shell was made round a hangar that was converted again');
+    // The hull's own pictures packed, and those of what hangs in its shell: neither asks for anything.
+    writePictures(join(dir, 'ships'), { files: { 'gun.glb': gun, 'wedge.glb': packGun('wedge.glb'), 'wedge_hall.glb': packGun('wedge_hall.glb') } });
+    ok(hullShapesWant(dir) === null && (await makeHullShapes(dir, { log: quiet })).made === 0, '4: but not one whose own pictures, or those of what hangs in its shell, were packed');
 
     // What a space zone stands that is bigger than any ship gets a shell and no parts, by its model's file; a station a tenth as
     // big, a model no object stands and a world on the ground get nothing.

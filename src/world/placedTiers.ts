@@ -186,8 +186,8 @@ export function regionRange(ownRange: number, indoorReach: number, roomRange: nu
 // regions -- every tier in reach of the point loaded -- it waited on regions the body is not standing in
 // and, measured from the player instead, it let a body down through a platform whose tier the player was
 // simply too far off to load yet, at the menu's least object reach. An object answers for itself: either
-// its collision is in (and the world has stepped since, or a query cannot see it), or the streamer wants it
-// now and it is on its way, or the player stands too far off for the streamer to want it at all.
+// its collision is in, to its last piece (and the world has stepped since, or a query cannot see it), or the
+// streamer wants it now and it is on its way, or the player stands too far off for the streamer to want it at all.
 
 /**
  * How far from its origin on the ground any part of a model can reach as it stands: the farthest corner of
@@ -253,10 +253,10 @@ export interface FloorAsk<O extends FloorObject, R extends FloorRegion<O>> {
   region(rx: number, rz: number): R | undefined;
   /** Whether it is ever given collision: big enough for the sweep, or put down solid. */
   collides(o: O): boolean;
-  /** Whether its collision is in now. */
+  /** Whether its collision is in now, to its last piece. */
   solid(o: O): boolean;
-  /** Whether the world has stepped since the last collision was made (a query sees nothing newer). */
-  stepped(): boolean;
+  /** Whether the world has stepped since that last piece was made (a query sees nothing newer). */
+  stepped(o: O): boolean;
   /** Whether the streamer wants its collision with the player where they stand: its tier in range, it in the sweep's reach. */
   wanted(region: R, o: O): boolean;
 }
@@ -272,7 +272,6 @@ export function floorAt<O extends FloorObject, R extends FloorRegion<O>>(x: numb
   const rx1 = regionIndex(x + s);
   const rz0 = regionIndex(z - s);
   const rz1 = regionIndex(z + s);
-  const stepped = ask.stepped();
   let far = false;
   for (let rz = rz0; rz <= rz1; rz++) {
     for (let rx = rx0; rx <= rx1; rx++) {
@@ -289,7 +288,7 @@ export function floorAt<O extends FloorObject, R extends FloorRegion<O>>(x: numb
           const dz = z - o.z;
           if (dx * dx + dz * dz > f * f || !ask.collides(o)) continue;
           if (ask.solid(o)) {
-            if (!stepped) return 'coming';
+            if (!ask.stepped(o)) return 'coming';
           } else if (ask.wanted(region, o)) return 'coming';
           else far = true;
         }

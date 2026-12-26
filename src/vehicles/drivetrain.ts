@@ -45,8 +45,6 @@ export const ENGINE_TUNE = {
   smokeHeavy: 0.75,
   /** Over a flow the engines lose this much of their coolness a second (of 100): a few seconds of lava overheats them. */
   lavaHeat: 25,
-  /** A pod's glows stand on every engine point within this many metres of its side's rearmost (`racerThrusters`). */
-  rearTolerance: 2,
 };
 
 export type EngineTune = typeof ENGINE_TUNE;
@@ -83,7 +81,7 @@ export interface EngineSet {
   limp: boolean;
   /** Whether the boost may run: no part out or burning, and no repair under way. */
   boostOk: boolean;
-  /** Each engine's thrust, the mean of (1 - damage) over its parts, nought for a part out: what its glows scale with. */
+  /** Each engine's thrust, the mean of (1 - damage) over its parts, nought for a part out: how hard its nozzles burn (`runEngines`). */
   readonly thrust: Float64Array;
   /** A bit per part out and per part burning, and the mean damage over every part. */
   outBits: number;

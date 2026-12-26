@@ -12,16 +12,18 @@ import * as THREE from 'three';
 // The imports carry their extensions so the node tests can load this module (a ship's paint uses it).
 import { type CustomizeFile, type Img, type Recipe, type Values, recipeNormal, recipeNormalFiles, recipeValueKey, recipeVariableDefs, recipeVariables, renderRecipe, variableKey } from './texrender.ts';
 import { decodePng } from './png.ts';
-import { type HashedImg, type JobImg, type PaintImg, type PaintRecipe, runPaintJob } from '../vehicles/paintJob.ts';
+import { normalSides } from './normalSides.ts';
+import { twoChannels } from '../world/packedPictures.ts';
+import { type JobImg, type NormalImg, type PaintImg, type PaintRecipe, runPaintJob } from '../vehicles/paintJob.ts';
 
 /**
  * A renderer that makes a recipe's texture somewhere else (a worker: recipeWorker.ts): the recipe, a copy
  * of the values in force, the palettes its shader names, and the folder its images are in. The answer is
  * the colour, with its glow when the recipe was sent with one and the normal map the values pick when the
- * renderer makes those (a character's does). Null when the render was dropped (a newer paint won), and
- * nothing is put then.
+ * renderer makes those (a character's does), as the two sides of its slope when `sides` asks for that. Null
+ * when the render was dropped (a newer paint won), and nothing is put then.
  */
-export type RecipeRender = (r: Recipe, values: Values, palettes: Record<string, number[][]>, imageDir: string, opts?: { hash?: boolean }) => Promise<JobImg | null>;
+export type RecipeRender = (r: Recipe, values: Values, palettes: Record<string, number[][]>, imageDir: string, opts?: { hash?: boolean; sides?: boolean }) => Promise<JobImg | null>;
 
 /**
  * Whether a recipe's textures are its mesh's own: it reads a variable private to its mesh, so the same
@@ -111,7 +113,7 @@ function slotKey(r: Recipe, slot: TextureSlot): string {
  * A render made elsewhere as a texture (`renderTexture`), carrying its pixels' hash where it was made (the share's
  * `contentKey` reads it rather than reading the pixels again on this thread).
  */
-function hashedTexture(img: HashedImg, normal: boolean): THREE.DataTexture {
+function hashedTexture(img: NormalImg, normal: boolean): THREE.DataTexture {
   const tex = renderTexture(img, normal);
   if (img.hash) tex.userData[CONTENT_HASH_KEY] = img.hash;
   return tex;
@@ -127,15 +129,22 @@ function withoutGlow(r: PaintRecipe): PaintRecipe {
   return plain;
 }
 
-/** A texture for a render's pixels, as every render is put on a material: a colour (or a glow) in sRGB, a normal map as it stands, mipmapped and repeating. */
-function renderTexture(img: Img, normal: boolean): THREE.DataTexture {
-  const tex = new THREE.DataTexture(new Uint8Array(img.rgba), img.width, img.height, THREE.RGBAFormat);
+/**
+ * A texture for a render's pixels, as every render is put on a material: a colour (or a glow) in sRGB, a normal map as it stands,
+ * mipmapped and repeating. A normal map of two sides brings its smaller sizes and is worn as it is; anything else is copied, and
+ * the card makes its smaller sizes.
+ */
+function renderTexture(img: NormalImg, normal: boolean): THREE.DataTexture {
+  const { width, height } = img;
+  const sides = 'sides' in img ? img.sides : null;
+  const tex = sides ? new THREE.DataTexture(sides[0], width, height, THREE.RGFormat) : new THREE.DataTexture(new Uint8Array((img as Img).rgba), width, height, THREE.RGBAFormat);
+  if (sides) tex.mipmaps = sides.map((data, i) => ({ data, width: Math.max(1, width >> i), height: Math.max(1, height >> i) }));
   tex.colorSpace = normal ? THREE.NoColorSpace : THREE.SRGBColorSpace;
   tex.flipY = false;
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
   tex.minFilter = THREE.LinearMipmapLinearFilter;
   tex.magFilter = THREE.LinearFilter;
-  tex.generateMipmaps = true;
+  tex.generateMipmaps = !sides;
   tex.anisotropy = 4;
   tex.needsUpdate = true;
   return tex;
@@ -462,7 +471,7 @@ export class Customizer {
           // map the values pick, put on exactly as one made here is; a ship's paint asks for none (no ship
           // recipe chooses one, and a normal map arriving on a material that had none would change its program).
           const t0 = performance.now();
-          const img = await this.renderOff(this.offRecipe(r), new Map(this.values), this.palettesOf(r), this.dirOf.get(r) ?? '');
+          const img = await this.renderOff(this.offRecipe(r), new Map(this.values), this.palettesOf(r), this.dirOf.get(r) ?? '', { sides: this.sided(r) });
           if (!img || this.disposed) continue;
           // A value moved while it rendered: the recipe is queued again, and the newer render is the one put.
           if (this.queued.has(r)) {
@@ -489,7 +498,7 @@ export class Customizer {
         if (!img) continue;
         if (this.put(r, img) && img.emis) this.putOwn(r, img.emis, 'emissiveMap');
         // The lighting detail the shader picks with the values too (the age's wrinkles).
-        const normal = recipeNormal(r, this.values, this.palettes, lookup);
+        const normal = this.normalOf(r, this.values, lookup, this.sided(r));
         if (normal) this.putNormal(r, normal);
         const ms = performance.now() - t0;
         this.lastMs = ms;
@@ -584,9 +593,10 @@ export class Customizer {
       if (emis) this.putShared(r, emis as THREE.DataTexture, 'emissiveMap');
     }
     if (!keys.normal) return;
-    const normal = await share.claim(keys.normal, 'normal', async () => {
+    const sides = this.sided(r);
+    const normal = await share.claim(sides ? `${keys.normal}|sides` : keys.normal, 'normal', async () => {
       await this.loadImagesFor(r);
-      const img = recipeNormal(r, values, this.palettes, lookup);
+      const img = this.normalOf(r, values, lookup, sides);
       return img ? renderTexture(img, true) : null;
     });
     if (normal) this.putShared(r, normal as THREE.DataTexture, 'normalMap');
@@ -607,12 +617,13 @@ export class Customizer {
     const split = this.splits(r);
     const sent: Recipe = split || !(r as PaintRecipe).glow ? r : withoutGlow(r as PaintRecipe);
     const palettes = this.palettesOf(r);
+    const sides = this.sided(r);
     let made: JobImg | null = null;
     let asked = false;
     const render = async (): Promise<JobImg | null> => {
       if (!asked) {
         asked = true;
-        made = await off(sent, values, palettes, dir, { hash: true });
+        made = await off(sent, values, palettes, dir, { hash: true, sides });
       }
       return made;
     };
@@ -630,7 +641,7 @@ export class Customizer {
       if (emis) this.putShared(r, emis as THREE.DataTexture, 'emissiveMap');
     }
     if (!keys.normal) return;
-    const normal = await share.claim(keys.normal, 'normal', async () => {
+    const normal = await share.claim(sides ? `${keys.normal}|sides` : keys.normal, 'normal', async () => {
       const img = (await render())?.normal ?? null;
       return img ? hashedTexture(img, true) : null;
     });
@@ -671,6 +682,24 @@ export class Customizer {
     return this.splits(r) ? runPaintJob(r as PaintRecipe, values, this.palettes, lookup) : renderRecipe(r, values, this.palettes, lookup);
   }
 
+  /**
+   * Whether a recipe's normal map is made as the two sides of its slope (`normalSides.ts`): a piece it feeds wears a map of two
+   * channels, its file's packed one or one made here in its place, and a map of another form would ask for another program as it
+   * lands. The flat one a person's material is given for want of any (`personKeys.ts`, half floats) says nothing of its file.
+   */
+  private sided(r: Recipe): boolean {
+    return this.targets(r).some((m) => {
+      const t = (m as THREE.MeshStandardMaterial).normalMap;
+      return !!t && twoChannels(t) && t.type === THREE.UnsignedByteType;
+    });
+  }
+
+  /** The normal map a recipe picks for these values on this thread, as its sides where the piece takes those. */
+  private normalOf(r: Recipe, values: Values, lookup: (file: string | null) => Img | null, sides: boolean): NormalImg | null {
+    const img = recipeNormal(r, values, this.palettes, lookup);
+    return img && sides ? normalSides(img.rgba, img.width, img.height) : img;
+  }
+
   /** A shared texture on every material a recipe feeds: as `put`/`putNormal`/`putOwn`, but never written into. */
   private putShared(r: Recipe, tex: THREE.DataTexture, slot: TextureSlot): void {
     this.textures.set(slotKey(r, slot), tex);
@@ -687,16 +716,18 @@ export class Customizer {
 
   /**
    * A render of this customizer's own on every material a recipe feeds, written into the texture it already has
-   * for that slot when the size is the same. A glow goes only where a glow map already is (`onSlot`).
+   * for that slot when the size and the form are the same. A glow goes only where a glow map already is (`onSlot`).
    */
-  private putOwn(r: Recipe, img: Img, slot: TextureSlot): void {
+  private putOwn(r: Recipe, img: NormalImg, slot: TextureSlot): void {
     const key = slotKey(r, slot);
+    const sides = 'sides' in img ? img.sides : null;
     let tex = this.textures.get(key);
-    if (!tex || tex.image.width !== img.width || tex.image.height !== img.height) {
+    if (!tex || tex.image.width !== img.width || tex.image.height !== img.height || tex.mipmaps.length !== (sides?.length ?? 0)) {
       tex?.dispose();
       tex = renderTexture(img, slot === 'normalMap');
       this.textures.set(key, tex);
-    } else (tex.image.data as Uint8Array).set(img.rgba);
+    } else if (sides) for (let i = 0; i < sides.length; i++) (tex.mipmaps[i] as { data: Uint8Array }).data.set(sides[i]);
+    else (tex.image.data as Uint8Array).set((img as Img).rgba);
     tex.needsUpdate = true;
     for (const m of this.targets(r)) this.onSlot(m as THREE.MeshStandardMaterial, slot, tex);
   }
@@ -755,7 +786,7 @@ export class Customizer {
     return n;
   }
 
-  private putNormal(r: Recipe, img: Img): void {
+  private putNormal(r: Recipe, img: NormalImg): void {
     this.putOwn(r, img, 'normalMap');
   }
 

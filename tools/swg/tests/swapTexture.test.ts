@@ -1,7 +1,7 @@
 // Textures made again in play with no draw left binding an old one (`src/core/gpu/swapTexture.ts`), run over three's own binding
 // classes with the card alone a stand-in:
 //
-//   1. another texture in the old one's place, as the haze volume at another size (`airTables.ts`' `swapVolume`): every group that
+//   1. another texture in the old one's place, as the haze volume at another size (`airTables.ts`' `swapVolumes`): every group that
 //      held the old one, a sampled read's or a compute's store, draws with the new one, though three never refreshes it
 //   2. the same after a page resize has emptied a group's other binding: nothing throws, that group is left for three to make
 //   3. several textures made again where they stand, as the sun's three shadow maps (its own half is `gpuShadowResize.test.ts`)
@@ -139,7 +139,7 @@ const ok = (cond: unknown, msg: string): void => {
   // A group three lists under the old volume though nothing of it holds it now (it is skipped).
   textures.get(old).bindGroups.add(elsewhere);
   textures.get(other).bindGroups.add(sea);
-  // `swapVolume`'s order: the nodes handed the new volume first.
+  // `swapVolumes`' order: the nodes handed the new volume first.
   fogNode.value = vol;
   storeNode.value = vol;
   const said = rebindTextures(renderer, [old], () => [vol]);
@@ -223,7 +223,7 @@ const ok = (cond: unknown, msg: string): void => {
     for (const g of [sea, half, later]) three._update(g, [g]);
     // The resize: three's own rule for the bindings of a texture let go (`Textures._destroyTexture`).
     for (const b of half.bindings as Any[]) if (b.texture === oldPage) (b.reset(), b.release());
-    // The haze's dial, in `swapVolume`'s order, moved `times` times before anything is drawn.
+    // The haze's size, in `swapVolumes`' order, moved `times` times before anything is drawn.
     let threw = false;
     let said: Any = null;
     for (let k = 1; k <= times; k++) {
@@ -347,19 +347,23 @@ const ok = (cond: unknown, msg: string): void => {
 // ---------------------------------------------------------------- the haze's swap, as text (its GPU path is a browser's)
 {
   const src = readFileSync(join(ROOT, 'src', 'sky', 'air', 'airTables.ts'), 'utf8').replace(/\r\n?/g, '\n');
-  const from = src.indexOf('  private applyHazeTest(): void {');
+  const from = src.indexOf('  private sizeHaze(tier: HazeTier): void {');
   const apply = src.slice(from, src.indexOf('\n  }\n', from));
-  ok(apply.includes('this.swapVolume(n.cols, n.rows, n.slices);') && !apply.includes('setSize'), "a test size makes the volume again through `swapVolume`, never three's `setSize`");
-  const swap = src.slice(src.indexOf('  private swapVolume('), src.indexOf('  async warm('));
+  ok(from > 0 && apply.includes('this.swapVolumes(s.width, s.height, s.depth);') && !apply.includes('setSize'), "another quality makes the volumes again through `swapVolumes`, never three's `setSize`");
+  const swap = src.slice(src.indexOf('  private swapVolumes('), src.indexOf('  async warm('));
   const at = (s: string): number => swap.indexOf(s);
-  ok(at('const vol = newVolume(w, h, d);') > 0 && at('this.volumeNodes.setAll(vol);') > at('const vol = newVolume') && at('rebindTextures(this.renderer, [old], () => [vol])') > at('this.volumeNodes.setAll(vol);') && at('bundles.relight()') > at('rebindTextures(') && at('old.dispose()') > at('bundles.relight()'), 'the swap: a new volume, every kept node handed it, the groups made again, the bundles recorded again, and only then the old one let go');
-  ok(src.includes('private readonly volumeNodes = new HeldNodes();') && /keepVolumeNode<N>\(node: N\): N \{\n {4}return this\.volumeNodes\.keep\(node\);\n {2}\}/.test(src) && !/new WeakRef\(/.test(src), "the volume's nodes are held by `HeldNodes` (its refs of nodes gone swept as nodes are added), never by a set of its own");
-  ok(/if \(rebound !== null\) old\.dispose\(\);/.test(swap), "the old volume is kept where three's records were out of reach");
-  // Every node made over the volume is kept: the reader's, the compute's store and the probe's, each read of `texture3D` and
-  // `storageTexture3D` in the file made inside `keepVolumeNode(`.
-  const reads = [...src.matchAll(/\b(storageTexture3D|texture3D)\(/g)].filter((m) => !/const \{[^}]*$/.test(src.slice(Math.max(0, (m.index ?? 0) - 400), m.index)));
-  ok(reads.length === 3 && reads.every((m) => src.slice((m.index ?? 0) - 'keepVolumeNode('.length, m.index) === 'keepVolumeNode('), `every node over the volume made inside keepVolumeNode (${reads.length} reads)`);
+  ok(at('const { volume: vol, cells, flat } = newHaze(w, h, d);') > 0 && at('const old = [this.volume, this.cells, this.flat];') > 0 && at('this.volumeNodes.setAll(vol);') > at('newHaze(') && at('this.cellNodes.setAll(cells);') > at('newHaze(') && at('this.flatNodes.setAll(flat);') > at('newHaze(') && at('rebindTextures(this.renderer, old, () => [vol, cells, flat])') > at('this.flatNodes.setAll(flat);') && at('bundles.relight()') > at('rebindTextures(') && at('v.dispose()') > at('bundles.relight()'), "the swap: the haze volume, its cells and the flat picture of its shade made new, every kept node handed its own, the groups made again, the bundles recorded again, and only then the old ones let go");
+  ok(src.includes('private readonly volumeNodes = new HeldNodes();') && /keepVolumeNode<N>\(node: N\): N \{\n {4}return this\.volumeNodes\.keep\(node\);\n {2}\}/.test(src) && src.includes('private readonly cellNodes = new HeldNodes();') && /keepCellNode<N>\(node: N\): N \{\n {4}return this\.cellNodes\.keep\(node\);\n {2}\}/.test(src) && !/new WeakRef\(/.test(src), "both volumes' nodes are held by `HeldNodes` (its refs of nodes gone swept as nodes are added), never by a set of its own");
+  ok(/if \(rebound !== null\) for \(const v of old\) v\.dispose\(\);/.test(swap), "the old volumes are kept where three's records were out of reach");
+  // Every node made over a volume is kept: the haze's reader, the sum's store and the probe's inside `keepVolumeNode(`, the cells'
+  // store and the sum's read of them inside `keepCellNode(`, and no other in the file.
+  const reads = [...src.matchAll(/(\w+)\((?:storageTexture3D|texture3D|texture3DLoad)\(([\w.]+),/g)].map((m) => `${m[1]} ${m[2]}`).sort();
+  const all = [...src.matchAll(/\b(?:storageTexture3D|texture3D|texture3DLoad)\(/g)].length;
+  ok(all === 6 && reads.join() === 'keepCellNode U.cells,keepCellNode U.cells,keepCellNode U.cells,keepVolumeNode U.volume,keepVolumeNode t.volumeNow,keepVolumeNode this.volume', `every node over a volume is kept with that volume's own (${reads.join(', ')})`);
   ok(src.includes('texture3D(t.volumeNow,') && !src.includes('texture3D(U.volume'), 'a reader built after a swap is made over the volume standing then');
+  // The flat picture of the shade likewise: the sum's store of it and the sky's readers, and no other.
+  const flat = [...src.matchAll(/(\w+)\((?:storageTexture|texture)\(((?:U\.flat|t\.flatNow|this\.flat)\b)/g)].map((m) => `${m[1]} ${m[2]}`).sort();
+  ok(flat.join() === 'keepFlatNode U.flat,keepFlatNode t.flatNow' && (src.match(/\bstorageTexture\(/g) ?? []).length === 1 && src.includes('private readonly flatNodes = new HeldNodes();'), `and every node over the flat picture of the shade with its own (${flat.join(', ')}), so a swap leaves none on a picture let go`);
   const sw = readFileSync(join(ROOT, 'src', 'core', 'gpuSwitch.ts'), 'utf8');
   const bu = readFileSync(join(ROOT, 'src', 'core', 'gpu', 'bundles.ts'), 'utf8');
   ok(/relight\(\): void;/.test(sw) && /\n {2}relight\(\): void \{/.test(bu), "the bundles' `relight` is the runtime's to call, and the tiers' bundles answer it");

@@ -1,9 +1,9 @@
-// The port's four private patches of three, applied together on WebGPU (the GPU port's step 3, item 8): each only where
+// The port's private patches of three, applied together on WebGPU (the GPU port's step 3, item 8): each only where
 // three is the revision it was written for and every private method it reaches is there (`patchApplies`), each with a
 // switch on by default, read at load from `localStorage['swg.gpu.patch.<name>']` ('0' leaves it off) and moved live by
 // `__debug.gpu({ patches: { <name>: false } })`. What each replaces and leans on is `patchTable.ts`, which
 // `gpuPatches.test.ts` holds to three's own text. The performance step's replay and pass 1's bone pool (wave 4) carry
-// switches of their own, which their records here read through to.
+// switches of their own, which their records here read through to. The normals' key (`patchNormals.ts`) is applied with them.
 
 import * as THREE from 'three';
 import { PATCH_TABLE, patchApplies, type PatchEntry } from './patchTable.ts';
@@ -18,6 +18,7 @@ import { BONES } from './bonePool.ts';
 import { GPU_KEYS } from './gpuKeys.ts';
 import { installMotionPatch } from './patchMotion.ts';
 import { GPU_MOTION, MOTION } from './motion.ts';
+import { NORMALS_PATCH, installNormalsPatch } from './patchNormals.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 type Name = PatchEntry['name'];
@@ -106,6 +107,7 @@ const STATE: Record<Name, { on: boolean; applied: boolean; why: string }> = {
   replay: REPLAY_PATCH,
   bones: BONES_PATCH,
   motion: MOTION_PATCH,
+  normals: NORMALS_PATCH,
 };
 
 function readSwitch(name: Name): boolean {
@@ -143,6 +145,7 @@ export function applyPatches(renderer: Any): void {
     else if (e.name === 'replay') installReplayPatch(renderer);
     else if (e.name === 'bones') installBonePatch(renderer);
     else if (e.name === 'motion') installMotionPatch(renderer);
+    else if (e.name === 'normals') installNormalsPatch(renderer);
     st.why = '';
   }
 }
@@ -156,7 +159,7 @@ export function setPatch(name: Name, on: boolean): boolean {
 }
 
 export function isPatchName(n: string): n is Name {
-  return n === 'shadow' || n === 'still' || n === 'warm' || n === 'stencil' || n === 'replay' || n === 'bones' || n === 'motion';
+  return n === 'shadow' || n === 'still' || n === 'warm' || n === 'stencil' || n === 'replay' || n === 'bones' || n === 'motion' || n === 'normals';
 }
 
 /** What `__debug.gpu()` says of the patches. */

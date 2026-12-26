@@ -88,6 +88,7 @@ export function bakeScenes({ root, spots, creatorKeys, only = null, tune = SCENE
   let bytesBefore = 0;
   let bytesAfter = 0;
   let shrunk = 0;
+  let unread = 0;
   const failed = [];
   for (const [key, want] of plan.pool) {
     const model = packs.get(want.pack)?.models.get(want.model);
@@ -108,6 +109,7 @@ export function bakeScenes({ root, spots, creatorKeys, only = null, tune = SCENE
       writeFileSync(dest, out.buf);
       bytesAfter += out.buf.length;
       shrunk += out.images.filter((i) => i.to !== undefined && i.from !== undefined && i.to < i.from).length;
+      unread += out.images.filter((i) => i.why).length;
     } catch (e) {
       failed.push({ key, why: String(e?.message ?? e) });
     }
@@ -158,5 +160,5 @@ export function bakeScenes({ root, spots, creatorKeys, only = null, tune = SCENE
     bytes: bytesAfter,
   };
   writeFileSync(sceneOut(root, 'manifest.json'), JSON.stringify(manifest, null, 1));
-  return { manifest, bytesBefore, bytesAfter, shrunk, failed, missingPacks };
+  return { manifest, bytesBefore, bytesAfter, shrunk, unread, failed, missingPacks };
 }

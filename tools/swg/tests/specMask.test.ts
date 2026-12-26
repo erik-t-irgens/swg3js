@@ -30,7 +30,7 @@ import { findAll, parseIff } from '../iff.mjs';
 import { encodePng } from '../png.mjs';
 import { MATERIAL_FORMAT, describeSurface, materialOf, programSource, roughnessOfMask, specMaskOf } from '../surface.mjs';
 import { chunk, encode, form, W } from './iffWriter.ts';
-import { PACKS, converterDeps, entryOf, glbImage, glbsUnder, mountForPack, mountRetail, packFormat, usedShaders, writtenModel, type Img } from './materialsHarness.ts';
+import { PACKED_OFF, PACKS, converterDeps, entryOf, glbImage, glbsUnder, mountForPack, mountRetail, packFormat, usedShaders, writtenModel, type Img } from './materialsHarness.ts';
 
 let passed = 0;
 function ok(cond: boolean, what: string): void {
@@ -436,13 +436,18 @@ else {
         if (!src || !mr) continue;
         masked++;
         let worst = 0;
+        let sum = 0;
         for (let y = 0; y < mr.height; y++) {
           for (let x = 0; x < mr.width; x++) {
             const v = channelOf(src, ch, Math.min(src.height - 1, Math.floor((y * src.height) / mr.height)) * src.width + Math.min(src.width - 1, Math.floor((x * src.width) / mr.width)));
-            worst = Math.max(worst, Math.abs(mr.rgba[(y * mr.width + x) * 4] - (twice ? Math.round((v * v) / 255) : v)));
+            const d = Math.abs(mr.rgba[(y * mr.width + x) * 4] - (twice ? Math.round((v * v) / 255) : v));
+            worst = Math.max(worst, d);
+            sum += d * d;
           }
         }
-        if (worst > 1) off.push(`${m.name} (${worst})`);
+        // A packed mask is near its file over the whole of it; a plain one is its file, at every point.
+        const whole = Math.sqrt(sum / (mr.width * mr.height));
+        if (mr.packed ? whole > PACKED_OFF.data : worst > 1) off.push(`${m.name} (${mr.packed ? whole.toFixed(1) : worst})`);
       }
     }
     if (kept.length) note(`${f}: ${kept.length} models carry no highlight at all and were not written by the last run (a file left from an earlier one, or one the snapshot did not write again); they draw as before`);

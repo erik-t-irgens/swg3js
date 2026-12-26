@@ -154,6 +154,15 @@ ok(!clash(one('weapons').key, one('creatures').key) && !clash(one('space').key, 
 ok(one('flibberty').alone === true && one('flibberty').needs.length === 0, 'a command this plan has never heard of runs on its own');
 ok(plan.steps.filter((s) => s.alone).length === 1, 'and it is the only one that does');
 ok(factsFor('snapshot') !== null && factsFor('flibberty') === null, 'the facts are there for the commands the converter has and for no others');
+{
+  // The packing of the pictures rewrites the models of every pack and takes the longest, so it goes after whatever writes one or
+  // reads them. These are the steps that write no model; a step that is added is waited for or named here.
+  const bare = ['terrain', 'sky', 'water', 'pois', 'maps', 'floracollision', 'radial', 'horizon', 'navgrid', 'clips-save', 'customization', 'loading', 'sounds', 'music', 'deeds', 'clouds', 'conversations'];
+  const last = STEP_FACTS['pack-pictures'];
+  const others = Object.keys(STEP_FACTS).filter((c) => c !== 'pack-pictures');
+  const loose = others.filter((c) => bare.includes(c) === last.needs.includes(c));
+  ok(loose.length === 0 && others.every((c) => STEP_FACTS[c as keyof typeof STEP_FACTS].order < last.order), `the packing of the pictures stands last and waits for every step that writes a model${loose.length ? `; not settled: ${loose.join(', ')}` : ''}`);
+}
 
 // ------------------------------------------------------------------ the nav grid's own command line
 // Every other per-planet command is `<command> <swg-dir> <planet> <out-dir>`, so its planet is the

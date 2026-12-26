@@ -37,7 +37,7 @@ interface Kind {
 const KINDS: readonly Kind[] = [
   {
     name: 'person keys',
-    says: 'the superset a skinned or racked material is given at adoption (a flat float normal map, white roughness and metalness, the environment at nought): carried as the same textures and strength, so the copy draws what the classic did',
+    says: 'the superset a skinned or racked material is given at adoption (a flat normal map, white roughness and metalness, the environment at nought): carried as the same textures and strength, so the copy draws what the classic did',
     is: (m) => m.isMeshStandardMaterial === true && isFlatNormal(m),
     fields: ['normalMap', 'roughnessMap', 'metalnessMap', 'envMap', 'envMapIntensity', 'normalScale'],
   },
