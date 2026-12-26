@@ -2204,6 +2204,8 @@ class App {
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     if (GPU.webgpu) World.anisotropy = Math.min(8, (this.renderer as unknown as { getMaxAnisotropy(): number }).getMaxAnisotropy());
     else World.anisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
+    // The models' pictures stay as sharp along a slant as the ground does.
+    sharedImages.slant = World.anisotropy;
     // Pass 2, wave 2: on WebGPU three's exposure is the eye's frame's (`GpuRuntime.eye`, from the Exposure row in stops).
     if (!GPU.webgpu) this.renderer.toneMappingExposure = S.exposure;
     // On WebGPU the upscaled smoothing's share is the setting's (pass 1, wave 6: the quality tiers' lever), before any chain is sized by it.
