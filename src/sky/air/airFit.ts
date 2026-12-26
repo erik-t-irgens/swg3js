@@ -82,7 +82,7 @@ export interface FitResult {
 export const FOG_FAR_T = (1024 - 512) / (2048 - 512);
 
 /** A row's fog density as the sky works it out (`SwgSky.update`): nought with its fog off. */
-export function rowFogDensity(row: FitRow): number {
+export function rowFogDensity(row: Pick<FitRow, 'fog'>): number {
   if (!row.fog.enabled) return 0;
   return row.fog.min + (row.fog.max - row.fog.min) * FOG_FAR_T;
 }

@@ -16,6 +16,7 @@ import { AIR_DIAL_STATE, AIR_FILE_FIELDS, AIR_PAINTED_BLUE, F, LUMA_B, LUMA_G, L
 import { AirTwin, DEPTH_FLOATS, IN, MOON_SHARE, PSI_FLOATS, SMOKE_FLOATS, TWIN_STEPS, buildDepthTable, buildPsiTable, buildSmokeTable, sceneUnits, steerGain, writeTwinLighting, type TwinLighting } from './airTwin.ts';
 import { SMOKE_DIAL_NAMES, type SmokeDials } from '../look/airProfile.js';
 import { fitGradients, fitSkyOf, mainClearRow, type FitAsk, type FitReply, type FitRow } from './airFit.ts';
+import { MIX_ROWS } from '../../world/weatherSchedule.ts';
 import { PAIR_TUNE, STAR_WHITE, SYSTEM_SUNS, casterOf, secondOf, starLinear } from '../stars.ts';
 import { registerAirDials } from './airDials.ts';
 import { SKY_MOTION } from '../system/skyMotion.ts';
@@ -49,7 +50,7 @@ export interface AirMix {
 type Lighting = TwinLighting & { clear: { r: number; g: number; b: number } };
 
 /** Most rows the sky blends at once (`sky.ts`'s `MIX_MAX`). */
-const MIX_MOST = 4;
+const MIX_MOST = MIX_ROWS;
 
 export class AirRun {
   readonly planet: string;

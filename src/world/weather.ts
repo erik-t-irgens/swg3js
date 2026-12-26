@@ -1,8 +1,13 @@
 // The weather: rain, dust storms and snow as the planet's own environment rows name them, in the
 // area the player stands in, at the level the shared schedule (weatherSchedule.ts) says is falling.
 //
-// It runs in two halves a frame. `update`, before the sky's, decides what the sky needs: the area
-// (the terrain's environment family under the player), the level, the blend of rows the sky draws,
+// The areas are places on a map of the whole land (`src/sky/air/murkMap.ts`), made behind the loading
+// screen from the terrain's own rules with the owner's places and the season's areas laid over them.
+// What is drawn of them here goes by how much of each lies in a square about the player
+// (`murkHere.ts`), so the sky passes from one area's to the next's with the way walked, on no clock.
+//
+// It runs in two halves a frame. `update`, before the sky's, decides what the sky needs: the areas
+// round the player, the level, the blend of rows the sky draws,
 // the wind, what falls and how wet it is. `updateView`, after the camera has moved and physics has
 // stepped, decides what follows the camera: where the falling effect plays, the ship whose box keeps
 // rain out of the canopy, the roof grid, and the particles themselves.
@@ -22,8 +27,9 @@ import type { SkyBlock, SkyLighting, SwgSky } from './sky';
 import type { Terrain } from './terrain';
 import {
   JUMP_METRES,
+  MIX_AREAS,
+  MIX_ROWS,
   SNAP_WAIT_SECONDS,
-  FAMILY_FADE_SECONDS,
   climateFor,
   consoleClock,
   createMixOut,
@@ -58,6 +64,10 @@ import { sharedClock, sharedNote } from './sharedClock.ts';
 import { WIND_FRAME, WIND_HOLD, WIND_STATE, WIND_TUNE, attachWind, detachWind, resetWindPattern, stepWind7, stepWindAloft } from './wind.ts';
 import { PlaceSky } from './places.ts';
 import { GPU } from '../core/gpuSwitch.ts';
+import { MURK, MURK_LEVELS } from '../sky/air/murkApi.ts';
+import { AreaMap, MurkMaker, murkTable, type RawGrid } from '../sky/air/murkMap.ts';
+import { MurkHere } from '../sky/air/murkHere.ts';
+import { rowFogDensity } from '../sky/air/airFit.ts';
 
 /**
  * What the places of ours say of the sky at a point (Map-maker II's ninth wave): the game hands its places' index
@@ -294,8 +304,18 @@ const Y_AXIS = new THREE.Vector3(0, 1, 0);
 const X_AXIS = new THREE.Vector3(1, 0, 0);
 const ONE = new THREE.Vector3(1, 1, 1);
 
-/** The family id the state reports while a place of ours names the family (the console's held one is -1, a terrain's 0 up). */
-const PLACE_FAMILY = -2;
+/** How long an arrival waits for the terrain's map of its areas (it answers in half a second): past it the world is one area until it comes. */
+const AREAS_WAIT_MS = 8000;
+
+/** A promise waited on for so long and no longer. */
+const bounded = (p: Promise<void>, ms: number): Promise<void> =>
+  new Promise((resolve) => {
+    const t = setTimeout(resolve, ms);
+    void p.finally(() => {
+      clearTimeout(t);
+      resolve();
+    });
+  });
 
 const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
 
@@ -354,19 +374,34 @@ export class Weather {
     placeKind: null,
   };
   /**
-   * What the places of ours say of the sky (Map-maker II's ninth wave), asked where the area under the player is asked: a
-   * place's family in place of the terrain's own (after the console's held family, which stays first), and a weather kind
-   * it forces over the rows. Null (the game hands none, or a world with no places) is the weather as it always was.
+   * What the places of ours say of the sky, laid over the terrain's areas as the map of areas is
+   * named: a place's family in place of the terrain's own (after the console's held family, which stays first), and a weather
+   * kind it forces over the rows. Null (the game hands none, or a world with no places) is the terrain's areas alone.
    */
   places: PlaceSkySource | null = null;
-  /** The places' answer, kept and written whole at every ask. */
-  private readonly placeOut = new PlaceSky();
+  /** Which area each point of the land belongs to, how much of each lies round the player, and the murk made of the areas. */
+  private readonly areas = new AreaMap<ForcedKind>(new PlaceSky());
+  private readonly here = new MurkHere();
+  private readonly murk = new MurkMaker();
+  /** Each area's rows, by its number in the map. */
+  private readonly areaRows: (FamilyRows | null)[] = [];
+  /** The terrain's answers the map is laid from: the playable land's, and the land's beyond it (the clouds' coarse one). */
+  private landNear: RawGrid | null = null;
+  private landFar: RawGrid | null = null;
+  /** The land beyond is in, or known not to come: the map is whole, and its murk is made. */
+  private landWhole = false;
+  /** What lies over the terrain's areas moved (a place, the season, the console's held family): named again from the next update on. */
+  private areasDue = false;
+  /** Told the world's ordinary ground (`commonGround`) each time the map changed: the air's fit goes by it. The world sets it with its air. */
+  groundNamed: ((name: string | null) => void) | null = null;
   /** A family's rows with a place's kind forced over them, kept by family and kind, so a place's rows are always one object. */
   private readonly kindRows = new Map<FamilyRows, FamilyRows[]>();
   /** A world's own climate (its locations file's world row) and the pack it is for; null: the table's. */
   private climateOwn: { pack: string; weights: readonly number[] } | null = null;
-  /** Each half of a crossfade with a place's kind in it, worked out apart (`collectHalves`). Kept. */
-  private readonly halfMix = createMixOut();
+  /** One area's own blocks, while what falls is worked out area by area (`collectAreas`). Kept, with the list of one it is asked with. */
+  private readonly oneMix = createMixOut();
+  private readonly oneRows: (FamilyRows | null)[] = [null];
+  private readonly oneShare = new Float64Array([1]);
   /**
    * Where a channel's own sound goes. The weather never plays anything itself: it says which sound
    * the channel's effect names and what share of the mix that channel has, and the mixer decides
@@ -436,7 +471,6 @@ export class Weather {
 
   // What the world handed over at attach.
   private sky: SwgSky | null = null;
-  private terrain: Terrain | null = null;
   private renderer: THREE.WebGLRenderer | null = null;
   private packId = '';
   private token = 0;
@@ -463,16 +497,16 @@ export class Weather {
   private level = 0;
   private target = 0;
 
-  // The area and the blend.
+  // The areas drawn and the blend.
+  /** The strongest area's rows: what cannot be blended (the clouds' rain, the last hours' wetness) goes by them whole. */
   private current: FamilyRows | null = null;
-  private previous: FamilyRows | null = null;
-  private fade = 1;
-  /** A snap to another family waiting for that family's textures, and how long it has waited. */
-  private pendingRows: FamilyRows | null = null;
-  private pendingWait = 0;
-  private familyTimer = 0;
-  private familyName = '';
-  private familyId = 0;
+  /** The rows of the areas drawn and the share of each, `drawnCount` of them, the shares summing to 1. */
+  private readonly drawnRows: (FamilyRows | null)[] = new Array(MIX_AREAS).fill(null);
+  private readonly drawnShare = new Float64Array(MIX_AREAS);
+  private drawnCount = 0;
+  /** A jump to another place waiting for its areas' textures, what was drawn before it still drawn, and how long it has waited. */
+  private jumpWaits = false;
+  private jumpWait = 0.5;
   private lifeDayNow = false;
   private month = 0;
   private dayOfMonth = 1;
@@ -510,7 +544,7 @@ export class Weather {
   private readonly choice: EffectChoice = { file: '', kind: 'other', strength: 0 };
   private readonly wantFile: string[] = [];
   private readonly wantKind: WeatherKind[] = [];
-  private readonly wantWeight = new Float32Array(4);
+  private readonly wantWeight = new Float32Array(MIX_ROWS);
   private wantCount = 0;
   private readonly wet: WetState = { wetness: 0, puddles: 0, snowCover: 0 };
 
@@ -567,20 +601,26 @@ export class Weather {
   /**
    * A world with a sky arrived. Index the blocks by family; prepare every effect file the blocks and
    * the forceable list name (fetch the descriptions and textures, make the batches, upload the
-   * textures); find the family at `at` and wait for its rows' gradient and cloud textures; point the
-   * roof uniforms at the grid; and snap on the next update (no fades, wetness seeded from the
+   * textures); find the areas round `at` and wait for their rows' gradient and cloud textures; point the
+   * roof uniforms at the grid; and snap on the next update (no easing, wetness seeded from the
    * schedule). Resolves when all of that is done. Off in space and in the gallery.
+   *
+   * The terrain is asked for its playable land's areas first of all, so its worker has the map ready by the time the
+   * effects are made; the rest of the land comes with the clouds' ask (`layFar`), which the world hands over.
    */
   async attach(opts: { pack: AssetPack; sky: SwgSky; terrain: Terrain; planet: PlanetDef; packId: string; renderer: THREE.WebGLRenderer | null; at: THREE.Vector3 }): Promise<void> {
     this.detach();
     const token = ++this.token;
     const { sky, planet, pack, renderer } = opts;
     this.sky = sky;
-    this.terrain = opts.terrain;
     this.renderer = renderer;
     this.packId = opts.packId;
     this.reason = planet.space ? 'space' : planet.id === 'gallery' ? 'gallery' : null;
     if (this.reason) return;
+    this.refreshDate(true);
+    this.lifeDayNow = this.forced?.lifeDay ?? lifeDayOn(this.settings.lifeDay, this.month, this.dayOfMonth);
+    this.areas.begin(opts.terrain?.swg ?? null);
+    const land = this.askLand(token);
     const data = sky.data;
     this.hasWeatherData = !!data.weather;
     let top = 1;
@@ -616,19 +656,20 @@ export class Weather {
       if (token !== this.token) return;
       for (const r of results) if (!r.ok) this.failedFiles.add(r.f);
     }
-    // The arrival area's rows at the level falling now, with their textures, before the first frame.
-    this.refreshDate(true);
-    this.lifeDayNow = this.forced?.lifeDay ?? lifeDayOn(this.settings.lifeDay, this.month, this.dayOfMonth);
-    const rows = this.rowsAt(opts.at.x, opts.at.z, this.lifeDayNow, true) ?? this.rowsFor('');
-    this.current = rows;
-    this.previous = null;
-    this.fade = 1;
+    // The map of areas, then the rows of those the arrival stands in at every level, with their textures, before the first frame.
+    await bounded(land, AREAS_WAIT_MS);
+    if (token !== this.token) return;
+    if (!this.areas.on || this.areasDue) this.nameAreas(true);
     scheduledLevel(this.seed, this.weights, this.clockSeconds(), this.sched);
     this.target = this.targetLevel();
     this.level = this.target;
-    if (rows) {
-      const loads: Promise<void>[] = [];
-      for (let l = 0; l < this.levels; l++) {
+    this.here.reset();
+    this.look(opts.at);
+    this.stand();
+    const loads: Promise<void>[] = [];
+    for (let a = 0; a < this.drawnCount; a++) {
+      const rows = this.drawnRows[a];
+      for (let l = 0; rows && l < this.levels; l++) {
         const i = rowFor(rows, l);
         const b = i >= 0 ? data.blocks[i] : null;
         if (b && !this.requested.has(b)) {
@@ -636,16 +677,96 @@ export class Weather {
           loads.push(sky.ensureTextures(b, renderer));
         }
       }
-      await Promise.all(loads);
-      if (token !== this.token) return;
     }
+    await Promise.all(loads);
+    if (token !== this.token) return;
     this.applyMix();
     this.snapPending = true;
     this.seedWetPending = true;
     WEATHER_UNIFORMS.uRoofMap.value = this.roofs.texture;
     WEATHER_UNIFORMS.uRoofGrid.value = this.roofs.grid;
     this.copyState(this.hasWeatherData && this.settings.weather);
-    console.info(`weather: ${this.rowsByName.size} areas, ${this.levels} levels, ${this.fxEffects ? `effects ready${this.failedFiles.size ? ` (${this.failedFiles.size} failed to load)` : ''}` : 'no effects'}; arriving in ${this.familyName || rows?.name || 'no area'} at level ${this.target}`);
+    console.info(`weather: ${this.rowsByName.size} areas, ${this.levels} levels, ${this.fxEffects ? `effects ready${this.failedFiles.size ? ` (${this.failedFiles.size} failed to load)` : ''}` : 'no effects'}; arriving in ${this.state.family || 'no area'} at level ${this.target}`);
+  }
+
+  /** The playable land's areas asked of the terrain, laid and named when they come: long before the arrival waits on them, or late, into a world already drawn as one area. */
+  private async askLand(token: number): Promise<void> {
+    let near: RawGrid | null = null;
+    try {
+      near = await this.areas.askLand();
+    } catch (err) {
+      console.warn('weather: the terrain gave no map of its areas', err);
+    }
+    if (token !== this.token) return;
+    if (!near) {
+      if (this.areas.hasLand) console.warn('weather: no map of this world\'s areas came, so it is drawn as one area and without its murk');
+      return;
+    }
+    this.landNear = near;
+    this.areas.lay(near, this.landFar);
+    this.nameAreas(true);
+  }
+
+  /**
+   * The land beyond the playable one, as the clouds' own coarse ask of the terrain answered it (`world.ts`'s `loadClouds`), or null where no such
+   * ask was made or none came: the map is whole with it, and its murk is worked out from here on (`murkLaid`).
+   */
+  layFar(far: RawGrid | null): void {
+    if (!this.sky || this.reason) return;
+    this.landFar = far;
+    this.landWhole = true;
+    if (!this.landNear) return;
+    if (far) this.areas.lay(this.landNear, far);
+    if (!this.nameAreas(true)) this.makeMurk();
+  }
+
+  /** Answers once the murk asked for last lies in the record the haze reads (or was waited for long enough): the arrival waits on it behind its screen. */
+  murkLaid(): Promise<void> {
+    return bounded(this.murk.settled(), AREAS_WAIT_MS);
+  }
+
+  /** The ground was made again in play: the terrain is asked for its land again, and the map made of it when it comes, off the frame. */
+  groundMoved(): void {
+    if (this.sky && !this.reason && this.areas.on && this.areas.hasLand) void this.askLand(this.token);
+  }
+
+  /** The name of the area most of the playable land wears, which is this world's ordinary ground (the air's fit goes by it), or null where the terrain names none. */
+  get commonGround(): string | null {
+    return this.landNear && this.areas.on ? this.areas.areas[this.areas.common].name : null;
+  }
+
+  /** The map's areas named from what lies over the terrain's now, all of it at once or begun (`stepAreas` goes on with it). True when it is another map than before. */
+  private nameAreas(whole: boolean): boolean {
+    this.areasDue = false;
+    this.areas.name(this.places, this.lifeDayNow, this.forced?.family ?? null);
+    return whole ? this.areasNamed(this.areas.step(true)) : false;
+  }
+
+  /** The map was named again and is another one: each new area's rows found, and the murk made again. */
+  private areasNamed(moved: boolean): boolean {
+    if (!moved) return false;
+    const all = this.areas.areas;
+    for (let a = this.areaRows.length; a < all.length; a++) this.areaRows.push(this.withKind(this.rowsFor(all[a].name), all[a].kind));
+    if (this.landWhole) this.makeMurk();
+    if (this.landNear) this.groundNamed?.(this.commonGround);
+    this.jump();
+    return true;
+  }
+
+  /** The murk of the map as it stands asked for: each area's fog over the commonest ground's, by the rows the weather draws of each. */
+  private makeMurk(): void {
+    const sky = this.sky;
+    if (!sky) return;
+    this.murk.make(
+      this.areas,
+      murkTable(this.areas.areas.length, this.areas.common, (a) => {
+        const rows = this.areaRows[a];
+        return Array.from({ length: MURK_LEVELS }, (_, l) => {
+          const i = rows ? rowFor(rows, l) : -1;
+          return i >= 0 ? rowFogDensity(sky.data.blocks[i]) : 0;
+        });
+      }),
+    );
   }
 
   /** The world is going: drop the channels and the effects, reset the grid, and point the roof uniforms back at the open map. */
@@ -660,14 +781,25 @@ export class Weather {
     this.fxEffects = null;
     detachWind();
     this.sky = null;
-    this.terrain = null;
     this.reason = 'no sky';
     this.hasWeatherData = false;
     this.failedFiles.clear();
     this.rowsByName.clear();
     this.firstRows = null;
     this.kindRows.clear();
-    this.current = this.previous = this.pendingRows = null;
+    this.murk.stop();
+    this.areas.begin(null);
+    this.areaRows.length = 0;
+    this.landNear = this.landFar = null;
+    this.landWhole = this.areasDue = this.jumpWaits = false;
+    this.groundNamed = null;
+    this.here.reset();
+    this.current = null;
+    this.drawnRows.fill(null);
+    this.drawnCount = 0;
+    MURK.underWater = false;
+    this.level = 0;
+    this.writeLevels();
     this.mixCount = 0;
     this.requested = new WeakSet<SkyBlock>();
     this.roofs.reset();
@@ -695,7 +827,6 @@ export class Weather {
     if (this.settings.weatherForce >= 0 && settings.weatherForce < 0) this.releasing = true;
     // Weather switched back on: the schedule's level arrives as quickly as a release, not over minutes.
     if (!this.settings.weather && settings.weather) this.releasing = true;
-    if (settings.lifeDay !== this.settings.lifeDay) this.familyTimer = 0;
     this.settings = { weather: settings.weather, weatherDensity: settings.weatherDensity, rainOpacity: settings.rainOpacity, wetSurfaces: settings.wetSurfaces, weatherShadows: settings.weatherShadows, weatherForce: settings.weatherForce, weatherKind: settings.weatherKind, lifeDay: settings.lifeDay };
     this.updateHeldNote();
   }
@@ -710,12 +841,11 @@ export class Weather {
     const before = this.forced;
     if (before?.level != null && (f?.level == null)) this.releasing = true;
     const familyChanged = (before?.family ?? null) !== (f?.family ?? null);
-    const lifeDayChanged = (before?.lifeDay ?? null) !== (f?.lifeDay ?? null);
     // A force with nothing left in it is no force (the HUD would otherwise say "forced").
     const g = f ? { level: f.level ?? null, kind: f.kind ?? null, family: f.family ?? null, lifeDay: f.lifeDay ?? null } : null;
     this.forced = g && (g.level !== null || g.kind !== null || g.family !== null || g.lifeDay !== null) ? g : null;
     if (f?.snap || familyChanged) this.forceSnap = true;
-    if (familyChanged || lifeDayChanged) this.familyTimer = 0;
+    if (familyChanged) this.areasDue = true;
     this.updateHeldNote();
   }
 
@@ -737,11 +867,12 @@ export class Weather {
   }
 
   /**
-   * The places of ours moved (their file landed, a world state taken): the area under the player asked again at the next
-   * update, at once behind a loading screen (`snap`), else crossfaded as a boundary walked over is.
+   * The places of ours moved (their file landed, a world state taken): the map of areas is named again, whole at the next
+   * update behind a loading screen (`snap`), else a few rows of it a frame. Where the places moved over the player, what is
+   * drawn changes with the map, once the new areas' textures are in.
    */
   placesMoved(snap: boolean): void {
-    this.familyTimer = 0;
+    this.areasDue = true;
     if (snap) this.snapPending = true;
   }
 
@@ -891,32 +1022,8 @@ export class Weather {
   }
 
   /**
-   * The rows of the area at a point (a held family wins, then a place of ours naming one, then the terrain's own), with a
-   * place's weather kind forced over them; undefined when the terrain there is not generated yet.
-   */
-  private rowsAt(x: number, z: number, season: boolean, sync: boolean): FamilyRows | null | undefined {
-    const p = this.placeOut;
-    p.env = p.weather = p.envFrom = p.weatherFrom = null;
-    if (this.forced?.family) {
-      this.familyName = this.forced.family;
-      this.familyId = -1;
-      return this.rowsFor(this.forced.family);
-    }
-    if (this.places) this.places.skyAt(x, z, p);
-    if (p.env) {
-      // A place's family, by name (a name the sky in force lacks is the table's own warning and fallback). Its own id, so
-      // the terrain's answer is looked up afresh once the place is left.
-      this.familyName = p.env;
-      this.familyId = PLACE_FAMILY;
-      return this.withKind(this.rowsFor(p.env), p.weather);
-    }
-    const rows = this.terrainRowsAt(x, z, season, sync);
-    return rows ? this.withKind(rows, p.weather) : rows;
-  }
-
-  /**
-   * A family's rows with a place's weather kind forced over them: the rows themselves with no kind (today's), else a copy
-   * under the same blocks kept by family and kind, so walking into and out of a place's weather is the family crossfade.
+   * A family's rows with a place's weather kind forced over them: the rows themselves with no kind, else a copy
+   * under the same blocks kept by family and kind, so a place's weather is an area of its own and comes in by its share.
    */
   private withKind(rows: FamilyRows | null, kind: ForcedKind | null): FamilyRows | null {
     if (!rows || !kind) return rows;
@@ -931,21 +1038,54 @@ export class Weather {
     return k;
   }
 
-  /** The terrain's own rows at a point (or the unnamed rows of a world with no converted terrain), or undefined when not generated. */
-  private terrainRowsAt(x: number, z: number, season: boolean, sync: boolean): FamilyRows | null | undefined {
-    const swg = this.terrain?.swg;
-    if (!swg) {
-      this.familyName = '';
-      this.familyId = 0;
-      return this.rowsFor('');
+  /** How much of each area lies round a place, counted afresh where it or the map moved (`murkHere.ts`). */
+  private look(at: THREE.Vector3): void {
+    const h = this.here;
+    h.x = at.x;
+    h.y = at.y;
+    h.z = at.z;
+    h.work(this.areas);
+  }
+
+  /** What is drawn next is another place, or the same one named otherwise: it waits for its textures. */
+  private jump(): void {
+    this.jumpWaits = true;
+    this.jumpWait = 0;
+  }
+
+  /** What was counted last is what is drawn from here on. */
+  private stand(): void {
+    const h = this.here;
+    const n = h.count;
+    for (let a = 0; a < n; a++) {
+      this.drawnRows[a] = this.areaRows[h.area[a]];
+      this.drawnShare[a] = h.share[a];
     }
-    const id = sync ? swg.environmentAt(x, z, season) : swg.environmentIfCached(x, z, season);
-    if (id === null) return undefined;
-    if (id !== this.familyId || !this.familyName) {
-      this.familyId = id;
-      this.familyName = swg.environmentFamilies.get(id)?.name ?? '';
+    this.drawnCount = n;
+    this.current = this.areaRows[h.strongest];
+    this.jumpWaits = false;
+  }
+
+  /** Whether every area counted last has the textures of the level heading to, each asked for where it has not. */
+  private hereReady(level: number): boolean {
+    const h = this.here;
+    let ready = true;
+    for (let a = 0; a < h.count; a++) {
+      const rows = this.areaRows[h.area[a]];
+      if (rows && !this.rowsReady(rows, level)) ready = false;
     }
-    return this.rowsFor(this.familyName);
+    return ready;
+  }
+
+  /** How much of each weather level is in force, for the haze and the clear air (`murkApi.ts`' `MURK.levels`). */
+  private writeLevels(): void {
+    const M = MURK.levels;
+    M.fill(0);
+    const top = MURK_LEVELS - 1;
+    const lo = Math.floor(this.level);
+    const t = this.level - lo;
+    M[lo < top ? lo : top] += 1 - t;
+    M[lo + 1 < top ? lo + 1 : top] += t;
   }
 
   /** Ask for a block's textures once. */
@@ -976,7 +1116,8 @@ export class Weather {
   private applyMix(): void {
     const sky = this.sky;
     if (!sky || !this.current) return;
-    const n = mixBlocks(this.mixOut, this.current, this.previous, this.fade, this.level);
+    this.mixOut.level = this.level;
+    const n = mixBlocks(this.mixOut, this.drawnRows, this.drawnShare, this.drawnCount);
     const blocks = sky.data.blocks;
     for (let i = 0; i < n; i++) {
       const b = blocks[this.mixOut.index[i]];
@@ -988,30 +1129,19 @@ export class Weather {
     sky.setMix(this.mixList, this.mixOut.weight, n);
   }
 
-  /** Every half second: the area under the player, and a crossfade when it changes. */
-  private refreshFamily(pos: THREE.Vector3, snap: boolean): void {
-    this.lifeDayNow = this.forced?.lifeDay ?? lifeDayOn(this.settings.lifeDay, this.month, this.dayOfMonth);
-    const rows = this.rowsAt(pos.x, pos.z, this.lifeDayNow, snap);
-    if (!rows) return;
-    if (snap || this.pendingRows) {
-      // A snap switches outright, once the new area's textures are in (or it has waited long enough).
-      this.pendingRows = rows === this.current ? null : rows;
-      return;
+  /** The map of areas kept to what lies over the terrain's now: whole on a snap, else a few rows of it a frame. */
+  private stepAreas(snap: boolean): void {
+    const season = this.forced?.lifeDay ?? lifeDayOn(this.settings.lifeDay, this.month, this.dayOfMonth);
+    if (season !== this.lifeDayNow) {
+      this.lifeDayNow = season;
+      this.areasDue = true;
     }
-    if (rows === this.current) return;
-    if (rows === this.previous && this.previous) {
-      // Turned back part way over a boundary: fade back from where the fade had got to.
-      this.previous = this.current;
-      this.current = rows;
-      this.fade = 1 - this.fade;
-    } else {
-      this.previous = this.current;
-      this.current = rows;
-      this.fade = 0;
-    }
+    if (this.areasDue) this.nameAreas(snap);
+    else if (this.areas.naming) this.areasNamed(this.areas.step(snap));
+    this.murk.step();
   }
 
-  /** Phase 1, once per frame before the sky's update: the area, the level, the sky's blend, the wind, what falls, how wet. */
+  /** Phase 1, once per frame before the sky's update: the areas, the level, the sky's blend, the wind, what falls, how wet. */
   update(dtIn: number, playerPos: THREE.Vector3, ctx: WeatherWorldContext): void {
     const t0 = performance.now();
     const dt = Math.min(0.05, Math.max(0, dtIn));
@@ -1056,30 +1186,17 @@ export class Weather {
     this.level = snap ? target : stepLevel(this.level, target, dt, held || this.releasing || !active);
     if (this.releasing && this.level === target) this.releasing = false;
     this.target = target;
+    this.writeLevels();
 
-    // The area, twice a second (or at once on a snap), and the fade between two.
-    this.familyTimer -= dt;
-    if (this.familyTimer <= 0 || snap) {
-      this.familyTimer = 0.5;
-      this.refreshFamily(playerPos, snap);
-    }
-    if (this.pendingRows) {
-      this.pendingWait += dt;
-      if (this.rowsReady(this.pendingRows, target) || this.pendingWait >= SNAP_WAIT_SECONDS) {
-        this.current = this.pendingRows;
-        this.previous = null;
-        this.fade = 1;
-        this.pendingRows = null;
-        this.pendingWait = 0;
-      }
-    } else this.pendingWait = 0;
-    if (this.previous) {
-      this.fade += dt / FAMILY_FADE_SECONDS;
-      if (this.fade >= 1) {
-        this.fade = 1;
-        this.previous = null;
-      }
-    }
+    // The areas: the map kept, and how much of each lies round the player. Walked, they are drawn as they stand; after a jump,
+    // or where the map itself changed, once the new ones' textures are in (or they were waited for long enough).
+    this.stepAreas(snap);
+    this.look(playerPos);
+    if (snap) this.jump();
+    if (this.jumpWaits) {
+      this.jumpWait += dt;
+      if (this.hereReady(target) || this.jumpWait >= SNAP_WAIT_SECONDS) this.stand();
+    } else this.stand();
     this.applyMix();
 
     if (!WIND_STATE.on) {
@@ -1249,6 +1366,9 @@ export class Weather {
    * Pass 3, W2b fixer (part C's checker, item 1): how hard rain or snow falls at each whole level in the area now, by the rows in
    * force and the kind forced, into `RAIN_ROWS` for the clouds' rain (whose level wetness is whole wherever these fall), written
    * only when the rows, the forced kind or the switch change (a frame compares three references and writes nothing else).
+   *
+   * The strongest area's rows, whole, never a blend of those round the player: the clouds walk their wet schedule back whenever these
+   * numbers move, which on a border would be in every frame.
    */
   private writeRows(active: boolean): void {
     const rows = this.current;
@@ -1287,9 +1407,9 @@ export class Weather {
     const level = Math.round(this.level);
     const effects = sky.data.weather?.effects;
     this.heaviest = 0;
-    const cur = this.current;
-    const prev = this.previous;
-    if (!forced && ((cur && cur.kind) || (prev && prev.kind))) this.collectHalves(level, effects);
+    let kinds = false;
+    for (let a = 0; a < this.drawnCount; a++) if (this.drawnRows[a]?.kind) kinds = true;
+    if (!forced && kinds) this.collectAreas(level, effects);
     else {
       for (let i = 0; i < this.mixCount; i++) {
         const c = effectFor(this.mixList[i], forced, level, effects, this.choice);
@@ -1336,70 +1456,32 @@ export class Weather {
   }
 
   /**
-   * What falls while a place's weather kind rides the rows (Map-maker II's ninth wave) and nothing forces a kind over it:
-   * each half of the family crossfade worked out apart, the family arriving at the fade's share and the one left at the
-   * rest, each through `effectFor` with its own kind, so a place's weather comes in and goes out over the crossfade the sky
-   * already makes rather than all at once. A half's blocks take `mixBlocks`' own weights for that half alone; a half with
-   * no row leaves the other the whole.
+   * What falls while a place's weather kind rides one of the areas drawn and nothing forces a kind
+   * over it: each area worked out apart, at its own share and through `effectFor` with its own kind, so a place's weather
+   * comes in and goes out with its share of the sky. The blended rows cannot tell it: a place may name the very rows of the
+   * ground round it and force another weather over them. An area with no row leaves the others the whole.
    */
-  private collectHalves(level: number, effects: Readonly<Record<ForcedKind, readonly (string | null)[]>> | null | undefined): void {
-    const sky = this.sky!;
-    const blocks = sky.data.blocks;
-    const cur = this.current!;
-    const prev = this.previous;
-    const m = this.halfMix;
-    const nCur = this.halfOf(cur);
-    const fd = this.fade;
-    const f = !prev ? 1 : fd < 0 ? 0 : fd > 1 ? 1 : fd;
-    // The arriving half's share: the fade's, all of it with nothing left behind or nothing of its own to draw.
-    const shareCur = nCur === 0 ? 0 : prev ? f : 1;
-    for (let i = 0; i < nCur; i++) {
-      const c = effectFor(blocks[m.index[i]], cur.kind ?? null, level, effects, this.choice);
-      if (!c) continue;
-      this.wantW = shareCur * m.weight[i];
-      this.want(c);
+  private collectAreas(level: number, effects: Readonly<Record<ForcedKind, readonly (string | null)[]>> | null | undefined): void {
+    const blocks = this.sky!.data.blocks;
+    const m = this.oneMix;
+    m.level = this.level;
+    let all = 0;
+    for (let a = 0; a < this.drawnCount; a++) {
+      const rows = this.drawnRows[a];
+      if (rows && rowFor(rows, 0) >= 0) all += this.drawnShare[a];
     }
-    if (!prev) return;
-    const nPrev = this.halfOf(prev);
-    const sharePrev = nCur === 0 ? 1 : 1 - f;
-    for (let i = 0; i < nPrev; i++) {
-      const c = effectFor(blocks[m.index[i]], prev.kind ?? null, level, effects, this.choice);
-      if (!c) continue;
-      this.wantW = sharePrev * m.weight[i];
-      this.want(c);
-    }
-  }
-
-  /**
-   * One family's blocks at the weather's level into `halfMix`, as `mixBlocks` lays a family with nothing left behind: the
-   * row at the level's floor and at its ceiling, by how far between them it is, equal rows merged, weights summing to one.
-   * Written out here, a frame's numbers kept off every call (a number handed to a call the compiler leaves out is one made).
-   */
-  private halfOf(rows: FamilyRows): number {
-    const m = this.halfMix;
-    const lv = this.level > 0 ? this.level : 0;
-    const lo = Math.floor(lv);
-    const t = lv - lo;
-    const a = rowFor(rows, lo | 0);
-    const b = rowFor(rows, Math.ceil(lv) | 0);
-    let n = 0;
-    if (a >= 0 && 1 - t > 1e-6) {
-      m.index[0] = a;
-      m.weight[0] = 1 - t;
-      n = 1;
-    }
-    if (b >= 0 && t > 1e-6) {
-      if (n === 1 && m.index[0] === b) m.weight[0] += t;
-      else {
-        m.index[n] = b;
-        m.weight[n] = t;
-        n++;
+    for (let a = 0; a < this.drawnCount; a++) {
+      const rows = this.drawnRows[a];
+      if (!rows) continue;
+      this.oneRows[0] = rows;
+      const n = mixBlocks(m, this.oneRows, this.oneShare, 1);
+      for (let i = 0; i < n; i++) {
+        const c = effectFor(blocks[m.index[i]], rows.kind ?? null, level, effects, this.choice);
+        if (!c) continue;
+        this.wantW = (this.drawnShare[a] / all) * m.weight[i];
+        this.want(c);
       }
     }
-    let total = 0;
-    for (let i = 0; i < n; i++) total += m.weight[i];
-    if (total > 0) for (let i = 0; i < n; i++) m.weight[i] /= total;
-    return n;
   }
 
   /** Phase 2, once per frame after the camera has moved and physics has stepped: where the effect plays, the hull, the roof grid, the particles. */
@@ -1412,6 +1494,11 @@ export class Weather {
     const cam = camera.position;
     this.camY = cam.y;
     this.lastCam.copy(cam);
+    // Whether the eye is under water, by its own height test, and deliberately not the shared one the reflections and the chain
+    // read: that one carries the swell's reach, which over the open sea is more than a metre of air, and neither the rain nor
+    // a swamp's murk may stop while the eye is plainly out of the water. It runs with Effects off.
+    this.underwater = cam.y < ctx.waterAt(cam.x, cam.z);
+    MURK.underWater = this.underwater;
     if (!fx || !this.sky || this.reason) {
       this.cpu.view += (performance.now() - t0 - this.cpu.view) / 60;
       return;
@@ -1420,10 +1507,6 @@ export class Weather {
 
     // Where the effect plays: not aboard, not underground in a building, not under water, and
     // fading out high above the ground.
-    // Its own height test, and deliberately not the shared one the reflections and the chain read:
-    // that one carries the swell's reach, which over the open sea is more than a metre of air, and
-    // the rain must not stop while the eye is plainly out of the water. It runs with Effects off.
-    this.underwater = cam.y < ctx.waterAt(cam.x, cam.z);
     const ground = ctx.groundAt(cam.x, cam.z);
     const want = ctx.aboard || (ctx.inside && ctx.underground) || this.underwater ? 0 : ground === null ? 1 : 1 - smoothstep(HIGH_FROM, HIGH_TO, cam.y - ground);
     const step = dt * 2;
@@ -1622,8 +1705,10 @@ export class Weather {
     const s = this.state;
     s.enabled = !this.reason && active;
     s.reason = this.reason ?? (!this.hasWeatherData ? 'no weather data' : !this.settings.weather ? 'setting off' : null);
-    s.family = this.forced?.family ?? (this.familyName || this.current?.name || '');
-    s.familyId = this.familyId;
+    // The area under the player's feet, as the map holds it, and the place of ours that named it.
+    const feet = this.areas.areas.length > 0 ? this.areas.areas[this.here.feet] : null;
+    s.family = this.forced?.family ?? (feet?.name || this.current?.name || '');
+    s.familyId = feet ? feet.id : 0;
     s.lifeDay = this.lifeDayNow;
     s.level = this.level;
     s.target = this.target;
@@ -1632,8 +1717,8 @@ export class Weather {
     s.nextChangeSeconds = this.sched.nextChangeSeconds;
     s.forced = this.forced;
     s.kind = this.kind;
-    // What the display's word reads: the heaviest kind's share, its strength (the heavier on a tie, the midpoint of a
-    // crossfade), rain's and lightning's (`readFalls`, written straight into the state).
+    // What the display's word reads: the heaviest kind's share, its strength (the heavier on a tie, halfway over a
+    // border), rain's and lightning's (`readFalls`, written straight into the state).
     readFalls(this.falls, this.kind, s);
     s.rain = this.rain;
     s.snow = this.snow;
@@ -1646,8 +1731,8 @@ export class Weather {
     s.windSpeed = this.windSpeed;
     s.windMean = this.windMean;
     s.windVeer = this.windVeer;
-    s.place = this.placeOut.envFrom;
-    s.placeWeather = this.placeOut.weatherFrom;
+    s.place = feet ? feet.place : null;
+    s.placeWeather = feet ? feet.placeWeather : null;
     s.placeKind = this.current?.kind ?? null;
     const f = this.fx;
     f.overcast = this.overcast;
@@ -1694,8 +1779,12 @@ export class Weather {
       underwater: s.underwater,
       hull: s.hull,
       mix: Array.from({ length: this.mixCount }, (_, i) => `${this.mixList[i].name} w${this.mixList[i].weatherIndex} ${this.mixOut.weight[i].toFixed(2)}`),
-      fading: this.previous ? { from: this.previous.name, ...(this.previous.kind || this.current?.kind ? { kinds: [this.previous.kind ?? null, this.current?.kind ?? null] } : {}), fade: r2(this.fade) } : null,
-      waitingFor: this.pendingRows?.name ?? null,
+      // The areas drawn, each at its share of what lies round the player, the square they are counted in, and the areas a jump waits for.
+      areas: Array.from({ length: this.drawnCount }, (_, a) => `${this.drawnRows[a]?.name ?? 'no rows'}${this.drawnRows[a]?.kind ? ` (${this.drawnRows[a]!.kind})` : ''} ${this.drawnShare[a].toFixed(2)}`),
+      square: Math.round(this.here.wide),
+      waitingFor: this.jumpWaits ? Array.from({ length: this.here.count }, (_, a) => this.areaRows[this.here.area[a]]?.name ?? 'no rows') : null,
+      // The map the areas stand in, and the murk made of it (`murkMap.ts`): none on a world whose terrain names no areas.
+      map: { areas: this.areas.areas.length, ordinary: this.commonGround, metres: this.areas.metres, whole: this.landWhole, murk: MURK.on ? { made: this.murk.laid, ms: Math.round(this.murk.ms), strength: MURK.strength, edgeM: MURK.edgeM, heightM: MURK.heightM, levels: Array.from(MURK.levels, r2), underWater: MURK.underWater } : null },
       shadows: r2(this.sky?.lighting.shadowScale ?? 1),
       channels: this.channels.map((c) => ({ file: c.file, kind: c.kind, rate: r2(c.handle.rateScale), particles: fx?.particlesOf(c.handle) ?? 0 })),
       stormSheets: r2(this.stormSheetScale),
@@ -1725,6 +1814,7 @@ export class Weather {
 
   dispose(): void {
     this.detach();
+    this.murk.dispose();
     this.roofs.dispose();
   }
 }

@@ -73,7 +73,10 @@ function weather(player = new THREE.Vector3(10, 0, -4)): { w: W; x: Record<strin
   x.seed = 4242;
   x.weights = [0.3, 0.25, 0.2, 0.15, 0.1];
   x.levels = 5;
-  x.current = { name: '', byLevel: Int16Array.from([0, 1, 2, 3, 4]) };
+  // One unnamed area everywhere, as a world without converted terrain keeps it.
+  x.firstRows = x.current = { name: '', byLevel: Int16Array.from([0, 1, 2, 3, 4]) };
+  (x.areas as { begin(ground: null): void }).begin(null);
+  (w as unknown as { nameAreas(whole: boolean): void }).nameAreas(true);
   type Handle = { rateScale: number; alphaScale: number; file: string };
   x.fxEffects = { quads: 0, batchMaterials: [], kill: null, place: (file: string): Handle => ({ rateScale: 0, alphaScale: 1, file }), move: (): void => undefined, remove: (): void => undefined, particlesOf: (): number => 5, soundsOf: (): string[] => [], update: (): void => undefined };
   (x.roofs as { update: () => void }).update = () => undefined;

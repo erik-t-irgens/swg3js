@@ -756,6 +756,14 @@ else {
     // Pass 3, row 23c: a space zone's own stars beside SWG's field (`spaceSkyOurs`: the field hidden while ours is drawn, the
     // nebula picture's colour set from its dial) and its kept strength, with their words; no program's text.
     [slice('  /** Pass 3, row 23c: the strength SWG', "  /**\n   * The procedural dome's suns for the lens flare"), ''],
+    // The mix holds as many rows as the weather blends, four areas at two levels: its number, the lists as long as it and their
+    // words; no program's text.
+    [' heaviestTwo, MIX_ROWS, type ForcedKind,', ' heaviestTwo, type ForcedKind,'],
+    [slice('/** Most rows blended at once (the weather', '/**\n * The procedural dome'), '/** Most cloud images one altitude blends at once, and most gradient groups the dome weighs. */\nconst MIX_MAX = 4;\n'],
+    ['`mixCount` of `MIX_MAX` kept entries', '`mixCount` of four kept entries'],
+    ['groupFiles: (string | null)[] = new Array(MIX_MAX).fill(null);', 'groupFiles: (string | null)[] = [null, null, null, null];'],
+    ['groupLayers: (CloudLayer | null)[] = new Array(MIX_MAX).fill(null);', 'groupLayers: (CloudLayer | null)[] = [null, null, null, null];'],
+    ['(count <= `MIX_MAX`, weights summing to 1)', '(count <= 4, weights summing to 1)'],
   ];
   ok(OURS.every(([p]) => nowSk.split(p).length === 2), "our sky's lines in sky.ts are there exactly once each (the Sky row's import, the sun pictures' switch, its use, the capture's mark, airReady, the night floor's ramp read, the night's star field, the bodies' cards)");
   const unOurs = OURS.reduce((s, [p, q]) => s.replace(p, () => q), nowSk);

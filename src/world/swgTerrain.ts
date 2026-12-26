@@ -1063,15 +1063,6 @@ export class SwgTerrain {
     return this.sampler.environmentAt(x, z, season);
   }
 
-  /** The same from a cached block only: null when the block covering the point is not generated yet. */
-  environmentIfCached(gx: number, gz: number, season = false): number | null {
-    const x = this.toSwgX(gx);
-    const z = this.toSwgZ(gz);
-    const bw = this.sampler.blockWidth;
-    if (!this.sampler.hasBlock(Math.floor(x / bw), Math.floor(z / bw))) return null;
-    return this.sampler.environmentAt(x, z, season);
-  }
-
   /**
    * The colour map at a game-space point, packed 0xRRGGBB (white where nothing painted it), from a
    * cached block only: null when the block covering the point is not generated yet. Never generates,
