@@ -44,6 +44,8 @@ export class EngineLook {
   private readonly air = new Float64Array(MOST_PLACES * 2);
   /** How many the machines in sight have between them, whatever there was room for. */
   wanted = 0;
+  /** The player's own "Lens flare" setting: off, and no engine has one either. */
+  lens = true;
   private readonly buffer = new THREE.InstancedInterleavedBuffer(this.data, FLOATS);
   private readonly range = { start: 0, count: 0 };
   /** The machines in sight, nearest first, and how far off each is. */
@@ -115,7 +117,7 @@ export class EngineLook {
     const drawn = this.count > 0;
     this.nozzles.visible = drawn;
     this.plumes.visible = drawn && ENGINE_LOOK.plume > 0;
-    this.flares.visible = drawn && ENGINE_LOOK.flare > 0;
+    this.flares.visible = drawn && this.lens && ENGINE_LOOK.flare > 0;
     if (!drawn) return;
     this.stand(this.nozzles);
     this.stand(this.plumes);

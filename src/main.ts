@@ -2340,6 +2340,7 @@ class App {
     this.world.solidFileReady = this.loadSolidFile();
     // The weather's settings (the world made it; the HUD, made below, shows its note from the loop).
     this.world.weather.configure(S);
+    this.world.engineLook.lens = S.lensFlare;
     // A hand torch: a spot light carried at the head (at the eye in first person), pointing at the
     // crosshair's point, and no brighter on what it is aimed at than TORCH_TUNE allows. F toggles it.
     // Always in the scene and visible, turned up and down: a light that comes and goes changes the
@@ -14462,6 +14463,10 @@ class App {
         break;
       case 'invertY':
         this.cam.invertY = S.invertY;
+        break;
+      case 'lensFlare':
+        this.world.engineLook.lens = S.lensFlare;
+        this.queueEffects();
         break;
       case 'weather':
       case 'weatherDensity':
