@@ -9,7 +9,7 @@
 
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -492,7 +492,10 @@ const zi = built.index.zones.test_zone;
   ok(sourceInside(join(REPO, 'tools'), REPO) && sourceInside(REPO, REPO) && !sourceInside(root, REPO), 'a copy inside this repository is refused');
   // What git makes of a folder, asked of the repository that really holds it: a fresh repository of its own beside
   // this one, which git from this checkout calls only "outside" this repository.
-  if (CHECKOUT) ok(gitPlace(join(REPO, 'assets-private', 'nge')) === 'ignored' && gitPlace(join(REPO, 'src', 'nge')) === 'tracked', 'git ignores assets-private/nge, where the overlay goes, and not a folder of the code');
+  // (The private folder may itself be a link out of the checkout, to a store no repository holds: "outside" is as good there.)
+  const linked = lstatSync(join(REPO, 'assets-private'), { throwIfNoEntry: false })?.isSymbolicLink() === true;
+  const kept = gitPlace(join(REPO, 'assets-private', 'nge'));
+  if (CHECKOUT) ok((kept === 'ignored' || (linked && kept === 'outside')) && gitPlace(join(REPO, 'src', 'nge')) === 'tracked', 'git ignores assets-private/nge, where the overlay goes, and not a folder of the code');
   else console.log('note this checkout is not one git holds (an archive copy): what git makes of its own folders is not checked');
   const other = mkdtempSync(join(tmpdir(), 'test_nge_repo_'));
   const outside = mkdtempSync(join(tmpdir(), 'test_nge_plain_'));
