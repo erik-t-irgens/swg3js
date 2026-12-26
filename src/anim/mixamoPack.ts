@@ -13,6 +13,7 @@
 // the change at its next frame and nothing is rebuilt.
 
 import * as THREE from 'three';
+import { browserBreath } from '../core/breath.ts';
 import { ANIM_TUNE, watchTrims, type TrimId } from './animTune.ts';
 import { fitClip, planFit, skeletonKey, type FitPlan, type FitReport, type FitRow, type FittedClip, type TargetSkeleton } from './fit.ts';
 import { factsOf, type ClipFacts } from './locoPhase.ts';
@@ -430,19 +431,6 @@ export class MixamoPack {
       fits,
     };
   }
-}
-
-/** A pause that lets a frame through: a message, never a timer, since a hidden tab holds timers back. */
-function browserBreath(): Promise<void> {
-  if (typeof MessageChannel === 'undefined') return Promise.resolve();
-  return new Promise((resolve) => {
-    const ch = new MessageChannel();
-    ch.port1.onmessage = () => {
-      ch.port1.close();
-      resolve();
-    };
-    ch.port2.postMessage(0);
-  });
 }
 
 /** Whether the switch stood on at load: off only for a stored '0'. A page that refuses storage has it on. */
