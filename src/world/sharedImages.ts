@@ -291,6 +291,12 @@ export class SharedImages {
   again = 0;
   /** Whether a small copy of each picture is kept as its decoded copy goes: on the dev server alone, as the world editor is. */
   small = import.meta.env?.DEV === true;
+  /**
+   * How sharp a picture stays where its surface runs away from the eye: the most looks the card takes along the slant. One is a
+   * smear on a wall seen along a street. The game gives it the ground's own (`World.anisotropy`) before the first model is asked for,
+   * and never after: a picture handed out at another number would be a second texture on the card.
+   */
+  slant = 1;
 
   /**
    * The GLTFLoader plugin for one file's parser: `loader.register((parser) => sharedImages.plugin(parser))`, after
@@ -434,6 +440,8 @@ export class SharedImages {
     own.minFilter = FILTERS[s.minFilter ?? -1] ?? THREE.LinearMipmapLinearFilter;
     own.wrapS = WRAPS[s.wrapS ?? -1] ?? THREE.RepeatWrapping;
     own.wrapT = WRAPS[s.wrapT ?? -1] ?? THREE.RepeatWrapping;
+    // The renderer keeps to one look where a file asks for its points hard-edged.
+    own.anisotropy = this.slant;
     // A packed picture brings its smaller sizes.
     own.generateMipmaps = !p.packed && own.minFilter !== THREE.NearestFilter && own.minFilter !== THREE.LinearFilter;
     parser.associations.set(own, { textures: textureIndex });
