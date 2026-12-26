@@ -25,10 +25,11 @@
 // what `status` asks by, once.
 
 import { createHash } from 'node:crypto';
-import { closeSync, existsSync, fstatSync, openSync, readFileSync, readSync, renameSync, statSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { dirname, join, win32 } from 'node:path';
 import { LOD_SCENE, lodLevelOfName, lodNodeName } from './lodlevels.mjs';
-import { readPictures, sizeBefore } from './pictureRecord.mjs';
+import { convertedSizes } from './pictureRecord.mjs';
+const { basename } = win32;
 
 /**
  * meshoptimizer's simplifier, loaded only by the pass itself (`loadSimplifier`), so `status`, which reads this file for
@@ -118,29 +119,6 @@ export function readGlb(buf) {
     bin = buf.subarray(at + 8, at + 8 + len);
   }
   return { json, bin };
-}
-
-/**
- * A GLB file's JSON and size, read without the rest of the file, and the bytes of one of its views where `view` picks it from
- * the JSON (null where it picks none). Throws on a file that is not one, or is cut short.
- */
-export function readGlbHead(path, view = null) {
-  const fd = openSync(path, 'r');
-  const read = (length, at) => {
-    const b = Buffer.alloc(length);
-    if (readSync(fd, b, 0, length, at) !== length) throw new Error('a GLB cut short');
-    return b;
-  };
-  try {
-    const head = read(20, 0);
-    if (head.toString('latin1', 0, 4) !== 'glTF' || head.toString('latin1', 16, 20) !== 'JSON') throw new Error('not a GLB');
-    const length = head.readUInt32LE(12);
-    const json = JSON.parse(read(length, 20).toString('utf8'));
-    const v = json.bufferViews?.[view?.(json)];
-    return { json, size: fstatSync(fd).size, bytes: v ? read(v.byteLength, 28 + length + (v.byteOffset ?? 0)) : null };
-  } finally {
-    closeSync(fd);
-  }
 }
 
 const align4 = (n) => (n + 3) & ~3;
@@ -527,11 +505,10 @@ export function packModels(manifest) {
 export function madeLodsKey(packDir, manifest) {
   if (!manifest) return null;
   const lines = [];
-  const pictures = readPictures(packDir);
+  const sizeOf = convertedSizes(dirname(packDir));
   for (const [file, defs] of packModels(manifest)) {
     if (defs.some(hasOwnLevels)) continue;
-    const path = join(packDir, file);
-    lines.push(`${file}\t${existsSync(path) ? sizeBefore(pictures, file, statSync(path).size) : -1}`);
+    lines.push(`${file}\t${sizeOf(`${basename(packDir)}/${file}`) ?? -1}`);
   }
   lines.sort();
   return createHash('sha1').update(lines.join('\n')).digest('hex').slice(0, 16);

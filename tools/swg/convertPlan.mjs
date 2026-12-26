@@ -266,11 +266,12 @@ export const STEP_FACTS = {
   // opens no archive, writes only its own folder, and `status` never asks for it, so it is in no plan a launcher runs;
   // it stands here, beside the others that read the packs, for a plan made by hand.
   library: { order: 46, lock: 'library', needs: ['snapshot', 'flora', 'gallery', 'props'], seconds: 30, bytes: 0.5 * GB, measured: '(the design measured 1,125 models in 12.4 s, 7.7 MB)' },
-  // The pictures of a world's models made ready for the graphics card (packpictures.mjs). It writes the models of the world's own
-  // pack, the props and the doors in place, so it stands after every step that writes one of those models; and after the
-  // library, which draws again whatever model is newer than its picture. `status` asks for it only where it was begun. It names
-  // its worlds by `--world=`, so it holds every pack.
-  'pack-pictures': { order: 47, lock: 'pack', locks: ['props', 'doors'], needs: ['snapshot', 'flora', 'gallery', 'props', 'travel', 'fittings', 'interiors', 'doors', 'lods', 'scenes', 'shapes', 'library'], seconds: 90, bytes: 1.2 * GB, measured: "naboo with its furniture and doors, 1,167 models and 3,421 pictures, on 4 cores with other work running beside it: 89.7 s, 659 MB" },
+  // The pictures of every model made ready for the graphics card (packpictures.mjs), last of all. It writes the models of every
+  // pack in place, so it waits for every step that writes one, and holds every folder that has any but the wardrobe's, whose locks
+  // are one a gender and which it waits for; and it waits for the shapes and the library, which read them. A step that writes a
+  // model again after it makes `status` ask for it again, for that model alone, though it wear no picture (`clips-apply`'s rigs).
+  // `seconds` is everything's: over a folder packed before it is what was converted since, seconds for one pack.
+  'pack-pictures': { order: 47, lock: 'pack', locks: ['zone:*', 'props', 'doors', 'gallery', 'scenes', 'spawns', 'ships', 'sandbox', 'mobiles', 'creatures', 'player', 'characters', 'weapons'], needs: ['snapshot', 'flora', 'creatures', 'player', 'parts', 'clips-apply', 'species', 'wardrobe', 'mobiles', 'weapons', 'ships', 'space', 'sandbox', 'gallery', 'props', 'travel', 'fittings', 'interiors', 'objeffects', 'doors', 'spawns', 'lods', 'scenes', 'shapes', 'library'], seconds: 1500, bytes: 2.6 * GB, measured: '20,510 models and 23,595 pictures, on 4 cores: 1502 s and 1,724 MB with other work running beside it, 526 s and 2,046 MB on a quiet PC' },
 };
 
 // Which commands carry the planet (or the zone) they write, and **where** on their own command

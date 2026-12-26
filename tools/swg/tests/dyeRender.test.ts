@@ -8,8 +8,9 @@
 // main thread makes; the renderer's own side of the channel is driven through a stand-in Worker that runs a fresh
 // copy of the real worker module, so the normal map a character's answer carries, the none a ship's carries, and a
 // glowing piece's split (its lit half on the colour, its glow on the glow map it already has, the whole render on a
-// material with none) are each seen arriving where the game puts them; and a render that comes back after its
-// recipe was asked for again is not put. Which loaded mesh is a recipe's, and the three lines of Character that
+// material with none) are each seen arriving where the game puts them; a piece whose own normal map is packed for the
+// card is given its recipe's in the same form, whoever renders it, and any other as it always was; and a render that
+// comes back after its recipe was asked for again is not put. Which loaded mesh is a recipe's, and the three lines of Character that
 // wire all of this, are pinned too. The picker's own rules -- which tabs a row offers, what a pick on each writes,
 // what its palettes are called, the All grid's folding -- and the page's grouping of a worn piece's colours by
 // piece are pure and run here too. Last, over what is converted on this machine: our dye on a real wardrobe recipe
@@ -24,10 +25,13 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as THREE from 'three';
+import { allSizes, slopeOf } from '../packedPicture.mjs';
 import { encodePng, decodePng as decodePngSync } from '../png.mjs';
 import { Customizer, isRecipeMesh, perMesh, recipeMeshOf, type RecipeRender } from '../../../src/player/customizer.ts';
 import { RAW_COLOUR_MIN, isRawColour, paletteColor, rawColour, rawRgb, recipeNormal, renderRecipe, type Img, type Pass, type Recipe, type ShaderDef, type Values } from '../../../src/player/texrender.ts';
+import { normalSides } from '../../../src/player/normalSides.ts';
 import { makeRecipeRender } from '../../../src/player/recipeWorker.ts';
+import { flatNormalMap } from '../../../src/world/personKeys.ts';
 import { runPaintJob, type JobImg, type PaintRecipe } from '../../../src/vehicles/paintJob.ts';
 import { DYE_PALETTE, catalogueName, itemSections, type CreatorTable, type PackColour } from '../../../src/ui/creatorModel.ts';
 import { DYE_TUNE, allGarmentColours, countText, creatorPaletteLabel, creatorPalettes, eyePalettes, foldColours, garmentPaletteLabel, garmentPalettes, hexOf, openTab, pickKind, pickValue, pickerTabs, rawFromHex, sortColours, tabBlocks, valueRgb, type PickerSource } from '../../../src/ui/dyePicker.ts';
@@ -368,6 +372,86 @@ function helmetChecks(where: string, got: Awaited<ReturnType<typeof recolourHelm
     ok(workersMade.length === 2, 'and every character render went to the one characters\' worker');
   } finally {
     delete (globalThis as unknown as { Worker?: unknown }).Worker;
+  }
+}
+
+// ---------------------------------------------------------------- the normal map of a piece whose own is packed for the card
+{
+  // Slopes every way, one of them into the surface, on a picture wider than it is high.
+  const bumps: Img = { width: 16, height: 8, rgba: Uint8Array.from(Array.from({ length: 128 }, (_, i) => [(i * 53) & 255, (i * 97 + 31) & 255, i === 5 ? 40 : 150 + ((i * 29) % 106), 255]).flat()) };
+  files['nrml_wide.png'] = bumps;
+  const made = normalSides(bumps.rgba, 16, 8);
+  const packers = allSizes(bumps.rgba, 16, 8, false) as Img[];
+  ok(made.sides.length === 5 && made.sides.every((s, i) => s.join() === Array.from({ length: s.length }, (_, k) => Math.round(slopeOf(packers[i].rgba).sides[(k >> 1) * 4 + (k & 1)])).join()), "a normal map's two sides at every size are what the converter's packing writes its blocks from");
+
+  const DIR = 'http://pack/packed/';
+  const recipe = garment('coat_m_l0', 'shader/coat.sht', true, true);
+  recipe.shader!.textures.NRML = 'nrml_wide.png';
+  pack(DIR, [recipe]);
+  const key = 'coat_m_l0|/private/index_color_1';
+  const points = bytes(recipeNormal(recipe, new Map([[key, 1]]), palettes, images));
+  const OWN: Record<string, () => THREE.Texture> = {
+    packed: () => new THREE.CompressedTexture([{ data: new Uint8Array(16), width: 4, height: 4 }], 4, 4, THREE.RED_GREEN_RGTC2_Format),
+    'a picture': () => new THREE.Texture(),
+    'the flat one': () => flatNormalMap(),
+  };
+  /** The coat recoloured over `render` as `own` has its normal map, then once more, and what it wears each time. */
+  const recolour = async (render: RecipeRender | null, own: keyof typeof OWN): Promise<{ first: THREE.DataTexture; again: THREE.DataTexture; mat: THREE.MeshStandardMaterial; cz: Customizer }> => {
+    const mat = new THREE.MeshStandardMaterial({ name: recipe.material, map: new THREE.Texture(), normalMap: OWN[own]() });
+    const cz = new Customizer(render, { putsGlow: !!render });
+    cz.materialsFor = (name, mesh) => (name === recipe.material && (mesh === undefined || mesh === recipe.mesh) ? [mat] : []);
+    await cz.addSource(DIR);
+    cz.set(key, 1);
+    await cz.settled();
+    const first = mat.normalMap as THREE.DataTexture;
+    cz.set(key, 2);
+    await cz.settled();
+    return { first, again: mat.normalMap as THREE.DataTexture, mat, cz };
+  };
+  const isSides = (t: THREE.DataTexture): boolean =>
+    t.format === THREE.RGFormat && t.type === THREE.UnsignedByteType && !t.generateMipmaps && t.image.width === 16 && t.image.height === 8 && t.mipmaps.length === 5 && t.mipmaps.every((s, i) => { const at = s as unknown as { data: Uint8Array; width: number; height: number }; return at.width === Math.max(1, 16 >> i) && at.height === Math.max(1, 8 >> i) && at.data.join() === made.sides[i].join(); });
+  const isPoints = (t: THREE.DataTexture): boolean => t.format === THREE.RGBAFormat && t.type === THREE.UnsignedByteType && t.generateMipmaps && !t.mipmaps.length && Array.from(t.image.data as Uint8Array).join() === points;
+  const drawnAlike = (t: THREE.DataTexture): boolean => t.colorSpace === THREE.NoColorSpace && t.minFilter === THREE.LinearMipmapLinearFilter && t.magFilter === THREE.LinearFilter && t.wrapS === THREE.RepeatWrapping && t.wrapT === THREE.RepeatWrapping && t.anisotropy === 4 && !t.flipY;
+  const everyWay = async (where: string, render: RecipeRender | null): Promise<void> => {
+    for (const own of Object.keys(OWN)) {
+      const { first, again, mat, cz } = await recolour(render, own);
+      const right = own === 'packed' ? isSides : isPoints;
+      ok(right(first) && drawnAlike(first) && again === first && right(again), `${where}: a piece whose normal map is ${own} is given ${own === 'packed' ? "a recipe's as its two sides, every size of it" : 'it as points, as ever'}, and written into on the next colour`);
+      if (own === 'packed') {
+        // A part of another file put on in its place, one nobody packed: its own form again.
+        mat.normalMap = OWN['a picture']();
+        cz.set(key, 1);
+        await cz.settled();
+        ok(isPoints(mat.normalMap as THREE.DataTexture) && mat.normalMap !== first, `${where}: and with an unpacked file's map in its place, as points`);
+      }
+      cz.dispose();
+    }
+  };
+  const warn = console.warn;
+  const warned: string[] = [];
+  console.warn = (...a: unknown[]) => void warned.push(a.map(String).join(' '));
+  try {
+    await everyWay('on this thread', null);
+    await everyWay('by the renderer with no worker', makeRecipeRender({ name: 'packed coats', cacheMB: 4, withNormal: true }));
+    (globalThis as unknown as { Worker: unknown }).Worker = FakeWorker;
+    const count = workersMade.length;
+    const render = makeRecipeRender({ name: 'packed coats', cacheMB: 4, withNormal: true });
+    await everyWay('in the worker', render);
+    const last = workersMade[count];
+    ok(workersMade.length === count + 1 && render.status().where === 'worker' && last.transfers[0] === 6 && last.posted.filter((m) => m.sides === true).length === 2 && last.posted.every((m) => !('sides' in m) || m.sides === true), "asked for of the worker for the packed piece alone, whose five sizes are handed over with the colour");
+    // A worker that dies with a packed piece's render in hand: the renderer makes it here, in the form that was asked for.
+    (globalThis as unknown as { Worker: unknown }).Worker = class extends FakeWorker {
+      postMessage(m: Record<string, unknown>): void {
+        if ('id' in m) setTimeout(() => this.onerror?.({ message: 'gone' }), 0);
+      }
+    };
+    const { first, cz } = await recolour(makeRecipeRender({ name: 'dying', cacheMB: 4, withNormal: true }), 'packed');
+    ok(isSides(first) && warned.some((w) => /gone/.test(w)), 'and a worker that dies with one in hand loses nothing of it');
+    cz.dispose();
+  } finally {
+    console.warn = warn;
+    delete (globalThis as unknown as { Worker?: unknown }).Worker;
+    delete files['nrml_wide.png'];
   }
 }
 

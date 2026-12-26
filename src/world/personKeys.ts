@@ -17,7 +17,7 @@
 // map alone, with a normal map, with the metal-rough image, or all three) and whether it has a reflection cube. So
 // every skinned material and every rack weapon's is given, at the world's first sight of it (`World.adoptMaterials`,
 // before the cascades and every wrap, since all of it is in the program key), whatever it lacks of a superset that
-// changes no pixel: a normal map of one float texel of exactly (0.5, 0.5, 1), whose `2t - 1` is exactly (0, 0, 1) and
+// changes no pixel: a normal map of one texel that says no slope at all (`flatNormalMap`), exactly (0, 0, 1) once read, and
 // so leaves the interpolated normal where it was (`tbn * (0, 0, 1)` is the frame's third column); one white texel for
 // the roughness and metalness maps, which multiplies both factors by one and whose red, which three never reads, is
 // the client's shine mask of one (the highlight's own default); and the world's environment at a strength of nought
@@ -78,18 +78,25 @@ let flatNormal: THREE.DataTexture | null = null;
 let whiteTexel: THREE.DataTexture | null = null;
 
 /**
- * The session's flat normal map: one texel of exactly (0.5, 0.5, 1), stored as floats. Three reads a tangent-space
- * normal map as `normalize(tbn * (2t - 1))`, and `2 * 0.5 - 1` is exactly nought in float, so the normal comes out the
- * frame's own third column, the interpolated vertex normal; an eight-bit texel is 127 or 128 and would lean it. Nearest
- * filtering with no mipmaps keeps a float texture complete without the linear-filtering extension. Made once, never
- * disposed (a texture, not a material: nothing forgets it).
+ * The session's flat normal map: one texel, the two sides of a slope at exactly a half each, in half floats. Three reads each as
+ * `2t - 1`, exactly nought, and works the height out of them, exactly one (`sqrt(1 - 0)`), so the normal comes out the frame's own
+ * third column, the interpolated vertex normal; an eight-bit texel is 127 or 128 and would lean it.
+ *
+ * It is in every way but its size a packed model's normal map (`packedPictures.ts`), which the card reads by one program with it:
+ * two channels, and smoothed and repeated as the converter's pictures are. Filtered to the nearest point, three would write its
+ * read another way (`textureLoad` for `textureSample`), and whoever has no normal map would be a program of their own; every card
+ * smooths half floats. Beside the four-channel pictures of a pack nobody packed it is a program of its own either way.
+ * Made once, never disposed (a texture, not a material: nothing forgets it).
  */
 export function flatNormalMap(): THREE.DataTexture {
   if (!flatNormal) {
-    const t = new THREE.DataTexture(new Float32Array([0.5, 0.5, 1, 1]), 1, 1, THREE.RGBAFormat, THREE.FloatType);
+    const half = THREE.DataUtils.toHalfFloat(0.5);
+    const t = new THREE.DataTexture(new Uint16Array([half, half]), 1, 1, THREE.RGFormat, THREE.HalfFloatType);
     t.name = 'swg.flatNormal';
-    t.magFilter = THREE.NearestFilter;
-    t.minFilter = THREE.NearestFilter;
+    t.magFilter = THREE.LinearFilter;
+    t.minFilter = THREE.LinearMipmapLinearFilter;
+    t.wrapS = THREE.RepeatWrapping;
+    t.wrapT = THREE.RepeatWrapping;
     t.generateMipmaps = false;
     t.needsUpdate = true;
     flatNormal = t;

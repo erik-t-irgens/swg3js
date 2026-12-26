@@ -29,7 +29,7 @@
 //           it, none on any other), and a see-through material's motion output blended to keep what is behind it.
 // And an eighth, the packed pictures' (`patchNormals.ts`):
 //   normals a material's program keyed on whether its normal map holds two channels, which three writes another way and leaves
-//           out of the key.
+//           out of the key; and every map of two read as a pair, blocks or plain, so they are one program's.
 
 /** One method of three's: its class, its name, and the build file its class ships in. */
 export interface ThreeMethod {
@@ -48,7 +48,10 @@ export interface PatchEntry {
   file: string;
   /** What it does, in a line, for the console. */
   does: string;
-  /** Methods of three's it replaces (on the renderer, its node manager or its backend: never on a prototype). */
+  /**
+   * Methods of three's it replaces, on the renderer, its node manager or its backend, and never on a class but for the type a
+   * texture is read as (`patchNormals.ts`): three keeps the one node that reads every material's normal map to itself.
+   */
   replaces: ThreeMethod[];
   /** Methods whose behaviour it leans on without replacing them: a change to one changes what the patch means. */
   relies: ThreeMethod[];
@@ -244,9 +247,12 @@ export const PATCH_TABLE: readonly PatchEntry[] = [
   {
     name: 'normals',
     file: 'patchNormals.ts',
-    does: "a material's program keyed on whether its normal map holds two channels (a packed one) or three, so the two never share the program three writes for one of them",
-    // Wrapped on the live node manager and called whole.
-    replaces: [{ cls: 'NodeManager', method: 'getCustomProgramCacheKey', file: 'three.webgpu.js' }],
+    does: "a material's program keyed on whether its normal map holds two channels (a packed one) or three, so the two never share the program three writes for one of them; and a map of two read as a pair whether it is blocks or not, so those share one",
+    // Each wrapped and called whole, the first on the live node manager.
+    replaces: [
+      { cls: 'NodeManager', method: 'getCustomProgramCacheKey', file: 'three.webgpu.js' },
+      { cls: 'TextureNode', method: 'generateNodeType', file: 'three.tsl.js' },
+    ],
     relies: [
       // The key it goes into, which takes a texture by how it is mapped and filtered and never by its format.
       { cls: 'RenderObject', method: 'getMaterialCacheKey', file: 'three.webgpu.js' },

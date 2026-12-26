@@ -16,13 +16,13 @@
 // parts that takes, whatever `SIMPLER` says of it; and one no number of parts keeps open, or brings within `FIT.close` of what a
 // pilot sees, has a shell as well, which is what smaller ships meet on it. What a space zone stands that is as big has the shell
 // alone (`giantFiles`): there it is plates and nothing else, and ships catch on the edges of plates.
-import { existsSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { HUGE_RADIUS, HULL_SHAPES_FILE, HULL_SHAPES_FORMAT, PART_CORNERS, depthIn, packShell, roomIn, wrapOf } from '../../src/vehicles/hullWrap.ts';
 import { gapsIn, shellRound } from './hullgaps.mjs';
 import { trimOf } from './hulltrim.mjs';
 import { mulMatrix, nodeMatrix, nodeStands, readGlbTriangles } from './navgrid.mjs';
-import { readPictures, sizeBefore } from './pictureRecord.mjs';
+import { convertedSizes } from './pictureRecord.mjs';
 
 /** What "close enough" is, and what the search may spend on it. */
 export const FIT = {
@@ -149,13 +149,8 @@ export function hullFiles(dir) {
 
 /** How big each model file (`<pack>/<file>`) was as it was converted, nought for one that is not there: what an outline is kept by. Packing its pictures (`pack-pictures`) changes its size and no plate of it. */
 function sizesIn(dir) {
-  const records = new Map();
-  return (name) => {
-    const cut = name.indexOf('/');
-    const pack = name.slice(0, cut);
-    if (!records.has(pack)) records.set(pack, readPictures(join(dir, pack)));
-    return sizeBefore(records.get(pack), name.slice(cut + 1), statSync(join(dir, name), { throwIfNoEntry: false })?.size ?? 0);
-  };
+  const sizeOf = convertedSizes(dir);
+  return (name) => sizeOf(name) ?? 0;
 }
 
 /**
