@@ -78,6 +78,9 @@ GPU_SIDE_FILES.add('src/sky/clouds/cirrusSheetGpu.ts');
 // (`cloudMarch.ts`), the one sun answer (`sunReach.ts`) and the ground; its dial, frame, twin and check's numbers
 // (`cloudSun.ts`) are pure.
 GPU_SIDE_FILES.add('src/sky/clouds/cloudSunGpu.ts');
+// The far storms' cards on the card: their picture, their laying and what a march reads of them, reached only through the march
+// (`cloudMarch.ts`); their rule, window and frame (`cloudCards.ts`) are pure.
+GPU_SIDE_FILES.add('src/sky/clouds/cloudCardsGpu.ts');
 // The Death Star wave: the bought model's drawing (`modelBody.ts`), reached only through the runtime (`GPU.rt.modelBodies`);
 // which pictures it stands for, its dials and its sizes (`modelBodyMath.ts`) are pure.
 GPU_SIDE_FILES.add('src/sky/bodies/modelBody.ts');

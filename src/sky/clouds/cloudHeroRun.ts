@@ -19,7 +19,7 @@ import { CLOUD_LAYER_MAX, CLOUD_LAYER_VEC4 } from './cloudLayers.ts';
 import { RECIPE_CUT_N, RECIPE_TUNE, recipeCutRowInto } from './cloudRecipe.ts';
 import { CLOUD_SCALE } from './cloudScale.ts';
 import { STORM_ANVIL, STORM_LAYERS, STORM_LAYER_FLOATS, STORM_TUNE, STORM_WORLD } from './cloudStorm.ts';
-import { LIST_REACH, STOOD_BY_HAND, STORM_FRAME_IN, STORM_HERO, STORM_HERO_IN, STORM_IN, STORM_IN_FLOATS, STORM_LIST, STORM_LIST_FLOATS, STORM_MOMENTS, STORM_STAND, STORM_WORN, stormStoodMoments } from './cloudStormTable.ts';
+import { MARCH_REACH, STOOD_BY_HAND, STORM_FRAME_IN, STORM_HERO, STORM_HERO_IN, STORM_IN, STORM_IN_FLOATS, STORM_LIST, STORM_LIST_FLOATS, STORM_MOMENTS, STORM_STAND, STORM_WORN, stormStoodMoments } from './cloudStormTable.ts';
 
 /** A made shape: its name on the console, in words, and its file under the game's own address (private: converted or kept on the player's machine, never in the repository). */
 export interface HeroEntry {
@@ -195,7 +195,7 @@ export function heroRunStep(stack: Float32Array, count: number): void {
   STAND.seed = H[7];
   STAND.scale = sc;
   cutInto();
-  if (H[9] < LIST_REACH[0] + STORM_HERO_IN[1] && STORM_LAYERS[l * STORM_LAYER_FLOATS] > 0.5) HERO_NOW[0] = 1;
+  if (H[9] < MARCH_REACH[0] + STORM_HERO_IN[1] && STORM_LAYERS[l * STORM_LAYER_FLOATS] > 0.5) HERO_NOW[0] = 1;
   heroAgeInto();
   heroLifeInto(STAND, shape.head, LIFE);
   heroFrame(STAND, LIFE, shape.head, HERO_NOW[0] > 0.5);

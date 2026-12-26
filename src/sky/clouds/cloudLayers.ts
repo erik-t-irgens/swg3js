@@ -992,6 +992,8 @@ export function packBands(stack: Float32Array, count: number, out: Float32Array,
       if (BAND_HERO[1] < lo) lo = BAND_HERO[1];
       if (BAND_HERO[2] > hi) hi = BAND_HERO[2];
     }
+    // (A storm deck whose storms all stand past the march is handed a top under every base: the march walks none of it.)
+    if (hi < lo) continue;
     while (j > 0 && bandLo[j - 1] > lo) {
       bandLo[j] = bandLo[j - 1];
       bandHi[j] = bandHi[j - 1];

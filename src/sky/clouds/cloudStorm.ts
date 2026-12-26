@@ -222,8 +222,10 @@ export function tuneStorms(o: Record<string, unknown>): string[] {
  */
 export const STORM_LAYER_FLOATS = 4;
 export const STORM_LAYERS = new Float64Array(CLOUD_LAYER_MAX * STORM_LAYER_FLOATS);
-/** [0] how many storm layers now (the frame's). */
+/** [0] how many storm layers the march meets now (the frame's: by it the calm program is drawn or not). */
 export const STORM_COUNT = new Float64Array(1);
+/** [0] how many storm layers now, those of far storms alone among them (`STORM_FAR`): by it the storms' slice is written or not. */
+export const STORM_KNOWN = new Float64Array(1);
 
 /**
  * The check of step 3 (the storm layer by its storms): each layer's say from its storm table this frame (`cloudStormTable.ts`' `writeSlot`
@@ -243,6 +245,13 @@ export const STORM_COUNT = new Float64Array(1);
  * Kept records, the frame's; allocates nothing.
  */
 export const STORM_NEAR = new Float64Array(CLOUD_LAYER_MAX);
+/**
+ * `STORM_NEAR` counts the storms known of (`cloudStormTable.ts`' `LIST_REACH`); these, those the march itself may meet (`MARCH_REACH`), which
+ * alone raise the band. `STORM_FAR[l]` is 1 where a storm deck has storms of the first kind and none of the second: its storms' slice is written, for the
+ * far cards made of them, and the march walks none of it. The two reaches are one without the cards, so it is nought.
+ */
+export const STORM_SEEN = new Float64Array(CLOUD_LAYER_MAX);
+export const STORM_FAR = new Float64Array(CLOUD_LAYER_MAX);
 export const STORM_BAND = new Float64Array(CLOUD_LAYER_MAX);
 export const STORM_BAND_IN = new Float64Array(CLOUD_LAYER_MAX);
 /**
@@ -297,6 +306,7 @@ export function stormLayersInto(stack: Float32Array, count: number, f: { readonl
   // Part 5: the storm's top in every gate the ceiling plus the strongest dome (the overshoot times one plus "Storms differ").
   const over = CLOUD_SCALE[0] * STORM_ANVIL[0] * (1 + STORM_TUNE.differ);
   STORM_COUNT[0] = 0;
+  STORM_KNOWN[0] = 0;
   for (let i = 0; i < CLOUD_LAYER_MAX; i++) {
     const so = i * STORM_LAYER_FLOATS;
     const o = i * V;
@@ -337,20 +347,22 @@ export function stormLayersInto(stack: Float32Array, count: number, f: { readonl
     // skip; while a storm of its table is near it is drawn (its storms' cores need no cover of the deck's), so its count is its types'
     // again (each slot a type index, a repeat where the layer holds fewer: `packStack`'s), by arithmetic.
     if (!(stack[o + 7] > 0)) stack[o + 7] = 1 + Math.min(1, Math.abs(stack[o + 5] - stack[o + 4])) + Math.min(1, Math.abs(stack[o + 6] - stack[o + 5]));
+    STORM_KNOWN[0] += 1;
+    if (STORM_FAR[i] > 0.5) continue;
     STORM_COUNT[0] += 1;
   }
 }
 
 /**
  * The march's layer count (the frame's `frame[0]`, what the march's loops walk): the stack's, less a storm deck idle at its end (one or
- * more, count nought: `STORM_ONLY`), so a storm deck's world with none of its storms near walks the build before's loops. Into
- * `MARCH_COUNT[0]`; allocates nothing.
+ * more, count nought: `STORM_ONLY`), or one whose storms all stand past the march (`STORM_FAR`), so a storm deck's world with none of its
+ * storms near walks the build before's loops. Into `MARCH_COUNT[0]`; allocates nothing.
  */
 export const MARCH_COUNT = new Float64Array(1);
 export function marchCountKept(stack: Float32Array, count: number): void {
   const V = CLOUD_LAYER_VEC4 * 4;
   let n = count < CLOUD_LAYER_MAX ? count : CLOUD_LAYER_MAX;
-  while (n > 0 && STORM_ONLY[n - 1] > 0.5 && !(stack[(n - 1) * V + 7] > 0)) n--;
+  while (n > 0 && STORM_ONLY[n - 1] > 0.5 && (!(stack[(n - 1) * V + 7] > 0) || STORM_FAR[n - 1] > 0.5)) n--;
   MARCH_COUNT[0] = n;
 }
 

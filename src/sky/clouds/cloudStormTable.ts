@@ -30,7 +30,7 @@
 import { CLOUD_LAYER_MAX, CLOUD_LAYER_VEC4, CLOUD_LEVELS, CLOUD_MAP_RINGS, CLOUD_TYPE_TUNE, levelMixInto, type CloudLayer } from './cloudLayers.ts';
 import { CLOUD_MAP_TUNE, FIELD_AT, FIELD_IN, weatherFieldKept } from './cloudMap.ts';
 import { CLOUD_SCALE, CLOUD_SCALE_RANGE } from './cloudScale.ts';
-import { CB_TYPE, DECK_TOP, STORM_ANVIL, STORM_BAND, STORM_BAND_EASE, STORM_BAND_IN, STORM_NEAR, STORM_ONLY, STORM_RANGE, STORM_SPEED_LIFE, STORM_TUNE, STORM_WORLD } from './cloudStorm.ts';
+import { CB_TYPE, DECK_TOP, STORM_ANVIL, STORM_BAND, STORM_BAND_EASE, STORM_BAND_IN, STORM_FAR, STORM_NEAR, STORM_ONLY, STORM_RANGE, STORM_SEEN, STORM_SPEED_LIFE, STORM_TUNE, STORM_WORLD } from './cloudStorm.ts';
 import { STEP_SECONDS } from '../../world/weatherSchedule.ts';
 
 /** The read's reach in cells either side (part 3's slice: an egg longer than this fades over its last tenth): 6, 13 by 13 cells. */
@@ -215,7 +215,7 @@ export const STORM_STATE = new StormTableState();
 export const STORM_WALK_PER_FRAME = 64;
 
 /** A storm's draws and its clock (the walk's kept record: no number crosses a call). */
-const W = new Float64Array(24);
+const W = new Float64Array(25);
 const W_LIFE = 0;
 const W_G = 1;
 const W_R = 2;
@@ -245,6 +245,8 @@ const W_DIST = 21;
 const W_STRONG = 22;
 /** The shared seconds a storm is born at (`makeWay`). */
 const W_BIRTH = 23;
+/** As `W_NEAR`, by how far a storm is known of (`LIST_REACH`): within it its layer is a storm layer, though the march meets none of it. */
+const W_KNOWN = 24;
 /** A slot's cell handed to the walk's helpers (a kept record: no number crosses a call). */
 const SLOT_IO = new Float64Array(2);
 /** The hashes' words (the map's PCG on 32-bit words in place, pcgU: no hash crosses a call). */
@@ -352,6 +354,7 @@ export function stormTableStep(levels: StepLevels, heading: HeadingAt): void {
   STORM_ALIVE.fill(0);
   // The check of step 3: each layer's storms near and its band's top from its own (the run's `STORM_BAND_IN`), raised by `writeSlot`.
   STORM_NEAR.fill(0);
+  STORM_SEEN.fill(0);
   STORM_BAND.set(STORM_BAND_IN);
   lifeParts();
   // A change in anything the presences are worked from re-works every slot in the window (a moved dial's cost, never a steady frame's).
@@ -396,7 +399,8 @@ export function stormTableStep(levels: StepLevels, heading: HeadingAt): void {
   const side = W[W_SIDE];
   W[W_CEILY] = F.groundY + sc * STORM_WORLD[0];
   // The check of step 3: within the storm reach and a storm's spot's radius (half "Storm width", the slice's), a storm near is whole.
-  W[W_NEAR] = LIST_REACH[0] + 500 * T.width * sc;
+  W[W_NEAR] = MARCH_REACH[0] + 500 * T.width * sc;
+  W[W_KNOWN] = LIST_REACH[0] + 500 * T.width * sc;
   reachNow();
   for (let l = 0; l < CLOUD_LAYER_MAX; l++) {
     const io = l * STORM_IN_FLOATS;
@@ -412,6 +416,11 @@ export function stormTableStep(levels: StepLevels, heading: HeadingAt): void {
     stormLayerStep(l, io, levels, heading);
   }
   if (STORM_HERO[0] >= 0) heroBandInto();
+  // A storm deck whose storms all stand past the march (`STORM_FAR`: none while the two reaches are one).
+  for (let l = 0; l < CLOUD_LAYER_MAX; l++) {
+    STORM_FAR[l] = 0;
+    if (STORM_ONLY[l] > 0.5 && STORM_NEAR[l] > 0 && !(STORM_SEEN[l] > 0)) STORM_FAR[l] = 1;
+  }
 }
 
 /** Slot 0 of the cell that holds a place worked again this frame, where the layer's window holds that cell: `from[o]` its layer, then the place x and z in the layer's frame. */
@@ -433,9 +442,10 @@ function slotAgain(from: Float64Array, o: number): void {
 function heroBandInto(): void {
   const H = STORM_HERO;
   const l = H[0] | 0;
-  const w = Math.min(1, Math.max(0, (LIST_REACH[0] + STORM_HERO_IN[1] + STORM_BAND_EASE - H[9]) / STORM_BAND_EASE));
+  if (H[9] < LIST_REACH[0] + STORM_HERO_IN[1] + STORM_BAND_EASE) STORM_NEAR[l] = Math.max(STORM_NEAR[l], 1);
+  const w = Math.min(1, Math.max(0, (MARCH_REACH[0] + STORM_HERO_IN[1] + STORM_BAND_EASE - H[9]) / STORM_BAND_EASE));
   if (!(w > 0)) return;
-  STORM_NEAR[l] = Math.max(STORM_NEAR[l], 1);
+  STORM_SEEN[l] = Math.max(STORM_SEEN[l], 1);
   const top = Math.min(W[W_CEILY] + CLOUD_SCALE[0] * STORM_ANVIL[0] * H[4], STORM_HERO_IN[2]);
   const b = STORM_BAND_IN[l] + w * (top - STORM_BAND_IN[l]);
   if (b > STORM_BAND[l]) STORM_BAND[l] = b;
@@ -789,31 +799,40 @@ function writeSlot(l: number, io: number, k: number, c: number): void {
   // half-width across: the boundary along the line from the storm to the camera, eased past as before), its band to the ceiling and the
   // strongest dome over it (the anvil's lid), so an anvil reaching toward the camera keeps its layer a storm layer and is walked. With no
   // anvil (an egg of nought) the boundary is the circle of the reach and the spot's radius: part 2's rule to the bit.
+  // The storm is asked by two reaches, the march's first (what it meets, `STORM_SEEN`, and its band) and then how far a storm is known of
+  // (`STORM_NEAR`: its layer is a storm layer, its slice is written, and the far cards may stand for it). One number without the cards, and
+  // then the first answer is both.
   const anvil = EGG[3] > 0;
   if (W[W_AGE] < W[W_G] + W[W_R] || anvil) {
     W[W_DIST] = Math.sqrt(x * x + z * z);
-    W[W_Q] = W[W_NEAR];
-    if (anvil) {
-      W[W_AL] = -x * STORM_CPU[c + C_AX] - z * STORM_CPU[c + C_AZ];
-      W[W_AC] = -z * STORM_CPU[c + C_AX] + x * STORM_CPU[c + C_AZ];
-      W[W_LEN] = W[W_NEAR] + Math.max(EGG[4], 1);
-      if (W[W_AL] > 0) W[W_LEN] = W[W_NEAR] + EGG[3];
-      // (The boundary's distance from the storm along its line to the camera: the distance over the grown egg's norm there.)
-      W[W_AC] = W[W_AC] / (W[W_NEAR] + EGG[2]);
-      W[W_AL] = W[W_AL] / W[W_LEN];
-      W[W_Q] = Math.sqrt(W[W_AC] * W[W_AC] + W[W_AL] * W[W_AL]);
-      W[W_Q] = W[W_Q] > 1e-9 ? W[W_DIST] / W[W_Q] : W[W_NEAR] + EGG[3];
-    }
-    const w = Math.min(1, Math.max(0, (W[W_Q] + STORM_BAND_EASE - W[W_DIST]) / STORM_BAND_EASE));
-    if (w > 0) {
-      STORM_NEAR[l] += 1;
-      W[W_TOPB] = EGG[1];
-      if (anvil) W[W_TOPB] = W[W_CEILY] + CLOUD_SCALE[0] * STORM_ANVIL[0] * STORM_CPU[c + C_STRENGTH];
-      const b = STORM_BAND_IN[l] + w * (W[W_TOPB] - STORM_BAND_IN[l]);
-      if (b > STORM_BAND[l]) STORM_BAND[l] = b;
+    for (let at = W_NEAR; ; at = W_KNOWN) {
+      W[W_Q] = W[at];
+      if (anvil) {
+        W[W_AL] = -x * STORM_CPU[c + C_AX] - z * STORM_CPU[c + C_AZ];
+        W[W_AC] = -z * STORM_CPU[c + C_AX] + x * STORM_CPU[c + C_AZ];
+        W[W_LEN] = W[at] + Math.max(EGG[4], 1);
+        if (W[W_AL] > 0) W[W_LEN] = W[at] + EGG[3];
+        // (The boundary's distance from the storm along its line to the camera: the distance over the grown egg's norm there.)
+        W[W_AC] = W[W_AC] / (W[at] + EGG[2]);
+        W[W_AL] = W[W_AL] / W[W_LEN];
+        W[W_Q] = Math.sqrt(W[W_AC] * W[W_AC] + W[W_AL] * W[W_AL]);
+        W[W_Q] = W[W_Q] > 1e-9 ? W[W_DIST] / W[W_Q] : W[at] + EGG[3];
+      }
+      const w = Math.min(1, Math.max(0, (W[W_Q] + STORM_BAND_EASE - W[W_DIST]) / STORM_BAND_EASE));
+      const one = W[W_KNOWN] === W[W_NEAR];
+      if (w > 0 && (at === W_KNOWN || one)) STORM_NEAR[l] += 1;
+      if (at === W_KNOWN) break;
+      if (w > 0) {
+        STORM_SEEN[l] += 1;
+        W[W_TOPB] = EGG[1];
+        if (anvil) W[W_TOPB] = W[W_CEILY] + CLOUD_SCALE[0] * STORM_ANVIL[0] * STORM_CPU[c + C_STRENGTH];
+        const b = STORM_BAND_IN[l] + w * (W[W_TOPB] - STORM_BAND_IN[l]);
+        if (b > STORM_BAND[l]) STORM_BAND[l] = b;
+      }
+      if (one) break;
     }
   }
-  // The list: every living storm within the storm reach of the camera (the list's most holds them all at the dials' ends).
+  // The list: every living storm known of (`LIST_REACH`; the list's most holds them all at the dials' ends).
   const n = STORM_LIST_N[0];
   if (x * x + z * z > LIST_REACH[0] * LIST_REACH[0] || n >= STORM_LIST_MOST) return;
   const o = n * STORM_LIST_FLOATS;
@@ -832,8 +851,13 @@ function writeSlot(l: number, io: number, k: number, c: number): void {
   STORM_LIST_N[0] = n + 1;
   if (hero) STORM_HERO[10] = n;
 }
-/** How far from the camera a storm is listed, metres (the run writes the march's storm reach here). */
+/**
+ * How far from the camera a storm is known of, metres: listed, its layer a storm layer, its slice written. And how far one is marched: which bands
+ * are walked and which program is drawn. The run writes both (`cloudCards.ts`' `cardReaches`): one number, the march's storm reach, while no
+ * far card may stand for a storm past it.
+ */
 export const LIST_REACH = new Float64Array([80000]);
+export const MARCH_REACH = new Float64Array([80000]);
 
 /** A slot's stored record (the console's and the tests'): its cell, epoch, born, place in the cell, strength, potential, level, ceiling share, axis. */
 export function stormSlotRecord(layer: number, cx: number, cz: number, slot: number): Record<string, number> {
