@@ -19,7 +19,7 @@ import * as THREE from 'three';
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export type AirNode = any;
 
-/** The four tables' sizes (the design's 2.1): texels across, down and (the haze) deep. */
+/** The three drawn tables' sizes (the design's 2.1): texels across and down. The haze volume's go by quality (`HAZE_SIZES`). */
 export const AIR_SIZES = {
   /** Transmittance to the top of the air, by height and the cosine of the view's zenith angle (Bruneton's mapping). */
   transmittance: { width: 256, height: 64 },
@@ -27,26 +27,55 @@ export const AIR_SIZES = {
   multiScatter: { width: 32, height: 32 },
   /** The sky's radiance about the camera, by the view's azimuth from the sun (across) and its elevation (down). */
   skyView: { width: 192, height: 108 },
-  /** The haze: in-scattered light and transmittance along the frame camera's rays, out to `HAZE_REACH_M`. */
-  haze: { width: 32, height: 32, depth: 32 },
 } as const;
 
 /** How far the haze volume reaches from the camera, metres (the design's 2.2): the sky view and the transmittance beyond. */
 export const HAZE_REACH_M = 24_000;
 
-/**
- * Sub-steps between two of the haze volume's slices as the game ships them (the haze compute reads them from a number,
- * `airTables.ts`' `uHazeGrid`, which the haze's test dial `sub` moves: `hazeTest.ts`).
- */
+/** Steps the haze's march takes from one of the volume's slices to the next: a cloud's edge between two slices is met twice. */
 export const HAZE_SUB = 2;
+
+/**
+ * The haze volume's size by the quality slider's tier: columns and rows over the screen, slices out to `HAZE_REACH_M`. It holds the
+ * light the air adds and the share it lets through along the frame camera's rays, half floats, 8 bytes a cell. What a finer one buys is
+ * the edge of a shade in the air; the air itself is as smooth at the coarsest. Columns by rows is a whole number of 64s, the
+ * compute's own group, on every tier. The memory told is of all three pictures the haze is worked through (`airTables.ts`' `newHaze`): this
+ * one, its cells' own light twice as deep, and a flat one the size of the screen's columns.
+ */
+export const HAZE_SIZES = {
+  // The least that hazes the land rightly; a shade in the air shows as a broad patch. 0.8 MB.
+  low: { width: 32, height: 32, depth: 32 },
+  // The screen's own shape from here up, so a cell is as wide as it is high: twice as fine across as Low. 2.7 MB.
+  medium: { width: 64, height: 36, depth: 48 },
+  // At 10 km a cell is some 200 m across, under half the width of the soft edge a cloud's shade has in the air. 8 MB.
+  high: { width: 96, height: 54, depth: 64 },
+  // A third finer again across and half as fine again along, for the machine that has it to spare. 21.3 MB.
+  ultra: { width: 128, height: 72, depth: 96 },
+} as const;
+export type HazeTier = keyof typeof HAZE_SIZES;
+
+/** The tier the haze volume stands at: a new player's until the game says the settings' own (`setHazeTier`). */
+export const HAZE_TIER = { name: 'high' as HazeTier };
+
+/** The haze volume put at a quality tier's size; the tables make it again before their next frame (`airTables.ts`). Never in play: a menu's. */
+export function setHazeTier(name: HazeTier): void {
+  HAZE_TIER.name = name;
+}
+
+/**
+ * Whether a haze pass stands to lay the shade in the air over the sky's own pixels (`airHaze.ts`). With Effects off none does: the sky keeps
+ * all its light, and what stands past the volume's reach runs into that same sky, but the air this side of it is shaded all the same, so a
+ * ridge under shade can stand a little darker than the sky over it.
+ */
+export const HAZE_PASS = { stands: false };
 
 // ---------------------------------------------------------------- the haze volume's slices
 
 /**
  * Where a distance from the camera falls in the haze volume's depth, as a texture coordinate in [0, 1]: the slices are
  * laid by the square of the coordinate (`d = reach · w²`), so the near air, where the eye reads haze against things it
- * knows, has most of the 32. A slice's texel centre `(k + 0.5) / 32` holds the haze at `d((k + 0.5) / 32)`; nearer than
- * slice 0's centre (5.9 m) the drawer reads slice 0, which is the haze of six metres of air, nothing to the eye.
+ * knows, has most of them. A slice's texel centre `(k + 0.5) / n` holds the haze at `d((k + 0.5) / n)`; nearer than slice 0's
+ * centre (5.9 m of 32 slices, 1.5 m of 64) the drawer reads slice 0, the haze of a few metres of air, nothing to the eye.
  */
 export function hazeSliceW(distanceM: number): number {
   const d = distanceM > 0 ? distanceM : 0;
@@ -208,7 +237,7 @@ export interface AirFrame {
   /** The camera's height above the planet's surface, km (the air's datum: world y 0), held at 1 m or more. */
   heightKm: number;
   /**
-   * The haze floor (19 December): the camera's own height over that datum (world y 0), km, below it too, never held. The
+   * The camera's own height over that datum (world y 0), km, below it too, never held. The
    * haze volume's march places its camera here (`airTables.ts`); the sky's tables and the twin keep `heightKm`'s hold.
    */
   trueHeightKm: number;
@@ -329,7 +358,10 @@ export function makeAirFrame(): AirFrame {
  * tables' textures and the air's uniform nodes, so the graph reads this frame's tables whatever it was built over.
  */
 export interface AirTables {
-  /** The four textures (linear, half floats): read them only through the readers below, which carry their mappings. */
+  /**
+   * The three drawn tables and the haze volume (linear, half floats): read them only through the readers below, which carry their
+   * mappings.
+   */
   readonly transmittance: THREE.Texture;
   readonly multiScatter: THREE.Texture;
   readonly skyView: THREE.Texture;
@@ -350,6 +382,12 @@ export interface AirTables {
    * takes the sky view and the transmittance beyond.
    */
   hazeAt(ndc: AirNode, distanceM: AirNode): AirNode;
+  /**
+   * The light the shade of clouds and land keeps out of the air along the way through `ndc`, from the camera to `HAZE_REACH_M` (vec3,
+   * scene units, the gain applied, never under nought): what `skyRadiance` that way holds too much of. Nought with nothing in the sun's
+   * way, and while no haze pass stands to take it off the sky (`HAZE_PASS`). Reads its picture at a named level.
+   */
+  skyShade(ndc: AirNode): AirNode;
   /**
    * Pass 3, wave 1 (maker V, the clouds' light): the transmittance (vec3) from a point `heightKm` km over the surface (a float
    * node) through the air to space along a ray whose zenith cosine there is `mu` (a float node), 0 into the ground: the same

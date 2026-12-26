@@ -4,7 +4,7 @@
 //   1. the chain is the game's own under our sky, in its order: the sanitize into one buffer, the owner's demo's bloom (the
 //      game's own pass, its strength the setting's start), the eye's exposure, the grade, three's ACES and the sRGB curve,
 //      the dither; three's thresholded bloom, which blew the viewer white, is gone;
-//   2. the ground drawn as the game does is hazed by the haze pass's own rule (`airHaze.ts`' `airTerms`), number for number;
+//   2. the ground drawn as the game does is hazed by the haze pass's own rule (`airHaze.ts`' `airBeyond`), the one function;
 //   3. the motion "draw as the game does" follows is the game's: the page's choices through Save to game's writer and the
 //      game's own reader make the motion the game makes from the written file, the same to the bit at every count, and an
 //      orbit edited in the System tab moves its body and nothing else;
@@ -57,18 +57,10 @@ const MAIN = read('src/main.ts');
 
 // ---------------------------------------------------------------- 2. the ground's haze is the haze pass's rule
 {
-  const terms = HZ.slice(HZ.indexOf('function airTerms('), HZ.indexOf('export function hazeGraph('));
+  const terms = HZ.slice(HZ.indexOf('export function airTerms('), HZ.indexOf('export function hazeGraph('));
   const ground = GA.slice(GA.indexOf('  groundMaterial(): THREE.Material | null {'), GA.indexOf('  frameAir(a: WorldAir'));
-  const pick = (s: string, re: RegExp): string => (re.exec(s)?.[1] ?? '').replace(/\bhz\b/g, 'h').replace(/\s+/g, ' ');
-  const rT0 = /const t0 = (max\([^;]*\));/;
-  const rT = /const t = (select\(far,[^;]*?\))\.toVar/;
-  const rL = /const l = (select\(far,[^;]*?\))\.toVar/;
-  const rFar = /const far = ([^;]*);/;
-  for (const [name, re] of [['what gets through at the reach', rT0], ['what gets through past it', rT], ['what the air adds', rL], ['past the reach', rFar]] as [string, RegExp][]) {
-    const a = pick(terms, re);
-    const b = pick(ground, re);
-    ok(a.length > 8 && a === b, `the ground's ${name} is the haze pass's own (${a} against ${b})`);
-  }
+  ok(terms.includes('return airBeyond(h, skyL, dist, ') && /import \{[^}]*\bairBeyond\b[^}]*\} from '\.\.\/air\/airHaze\.ts';/.test(GA), "the haze pass's rule is one function, `airBeyond`, and the page takes it from the game");
+  ok(ground.includes("const air = airBeyond(hz, skyL, dist, 'vg');") && ground.includes('return vec4(vec3(G.light).mul(air.t).add(air.l), 1.0);') && !/pow\(|HAZE_NUMBERS/.test(ground), "the ground keeps what gets through and takes what the air adds by it, with no sum of its own");
   ok(/tables\.hazeAt\(ndc, min\(dist, HAZE_REACH_M\)\)/.test(ground) && /tables\.skyRadiance\(d\)/.test(ground), "it reads the haze volume at the ground's own distance and the sky view toward it, as the pass does");
   ok(/const gd = run\.twin\.out\.groundDown;[\s\S]{0,200}gd\[0\] \/ Math\.PI/.test(GA), "its light is the twin's own ground (Lambert's: what it sends up over pi)");
   ok(/Math\.sqrt\(2 \* rM \* hM \+ hM \* hM\)/.test(GA), "its reach is the horizon of a round world at the eye's height");

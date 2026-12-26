@@ -13,8 +13,8 @@
 //     against three's own camera; the reach's extension;
 //  8. the layer's blends (`airSee.ts`) worked as the GPU blends them, each draw's output its node's own lines run, give the
 //     rule's stack, and the motion node hands them out;
-//  9. the graphs build over the pass's own records and a stand-in of the air's tables, and their text reads no world place and
-//     takes no sample inside a branch;
+//  9. the graphs build over the pass's own records and a stand-in of the air's tables, their text reads no world place and the
+//     pass takes no sample inside a branch; past the volume's reach a see-through thing takes the very rule the solids take;
 // 10. the haze pass over a stand-in renderer: what it writes, what it draws, and that it lays the layer back whatever.
 //
 // Run: node tools/swg/tests/skyDraw.test.ts
@@ -31,12 +31,14 @@ import { DISC_TUNE, SKY_TUNE_RANGE, skyDialSet, tuneSky } from '../../../src/sky
 import { SKY_AT_LOAD, readSkyMode, resetSkyModeForTests, skyOurs, skyRowState } from '../../../src/sky/skyMode.ts';
 import { SEE_HULL, SEE_WORLD, covers, hazeBeyondIn, hazeOwnIn, hazePixelIn, intoLayer, isSeeWorld, isSkyDepth, layerKindOf, layerStackIn, markSeeInside, markSeePerson, markSeeWorld, rayDistance, referencePixelIn, seeInvStackOf, seeKindOf, timesAlpha, viewZOfDepth, worldShareIn, type SeeKind } from '../../../src/sky/air/airHazeMath.ts';
 import { SEE_BLENDS, SEE_NAME, SEE_WORLD_BLENDS, SEE_WORLD_NAME, SEE_WORLD_OWN_BLENDS, markSeeTarget, seeTextureOf, seeWorldBlendOf, seeWorldTextureOf } from '../../../src/sky/air/airSee.ts';
-import { AIR, HAZE_REACH_M, type AirTables } from '../../../src/sky/air/airApi.ts';
-import { GpuHazePass, hazeGraph, hazeTermsGraph, type HazeInputs } from '../../../src/sky/air/airHaze.ts';
+import { AIR, HAZE_PASS, HAZE_REACH_M, type AirTables } from '../../../src/sky/air/airApi.ts';
+import { GpuHazePass, HAZE_NUMBERS, hazeFogNode, hazeGraph, hazeOwnNode, hazeTermsGraph, type HazeInputs } from '../../../src/sky/air/airHaze.ts';
+import { chainMaterial, chainMesh } from '../../../src/core/gpu/gpuChain.ts';
 import { airSkyMaterial } from '../../../src/sky/air/airSky.ts';
 import { PIPELINE_NOW, markMotionTarget, motionMrt } from '../../../src/core/gpu/motion.ts';
 import { TslV, tslMakers, tslMethodBody, tslRun } from './tslRun.ts';
 import { gpuBlend, seeInvRunner, solidSignRunner } from './seeRun.ts';
+import { fragmentOf, roadsOf } from './wgslBuild.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -542,6 +544,7 @@ function standInTables(): AirTables {
     skyRadiance: (dir: Any) => vec3(dir.y.mul(0.1), 0.2, 0.3),
     transmittanceToSpace: (dir: Any) => vec3(dir.y.max(0)),
     hazeAt: (ndc: Any, d: Any) => vec4(ndc.x.mul(0), d.mul(1e-5), 0.1, float(1).sub(d.mul(1e-5))),
+    skyShade: (ndc: Any) => vec3(ndc.y.mul(0.01), 0.02, 0.03),
     nodes,
     frame: () => {},
     ready: true,
@@ -593,8 +596,111 @@ function sceneTarget(w: number, h: number, see: boolean): THREE.RenderTarget {
   const ifAt = body.indexOf('If(hazed');
   const reads = ['input.sample(', 'see.load(', 'depth.load(', 'airTerms(', 'tl.load(', 'td.load('];
   ok(ifAt > 0 && reads.every((r) => body.indexOf(r) > 0 && body.indexOf(r) < ifAt), "every picture the haze reads is read before the haze branches (three writes a `select` out as an `if`)");
+  // The rule past the volume's reach, its own lines run over the volume's answer and the sky's, against the pure module's.
+  {
+    const T = { ...tslMakers(false), pow: (a: TslV, b: TslV | number) => a.op(b, Math.pow), HAZE_NUMBERS, HAZE_REACH_M };
+    const lines = haze.slice(haze.indexOf('{\n', haze.indexOf('export function airBeyond(')) + 2, haze.indexOf('\n}\n', haze.indexOf('export function airBeyond(')));
+    const want = [0, 0, 0, 0];
+    let worst = 0;
+    for (const t of [0.9, 0.4, 0.02]) {
+      const near = [0.3, 0.42, 0.61];
+      const sky = [0.5, 0.71, 1.2];
+      for (const d of [40, 9000, HAZE_REACH_M, HAZE_REACH_M + 1, 40000, 90000]) {
+        const got = tslRun(lines, { ...T, h: new TslV([...near, t], false), skyL: new TslV(sky, false), dist: new TslV([d], false), name: 'a' }) as { t: TslV; l: TslV };
+        hazeBeyondIn(d, HAZE_REACH_M, near, t, sky, want);
+        for (let i = 0; i < 3; i++) worst = Math.max(worst, Math.abs(got.l.n[i] - want[i]));
+        worst = Math.max(worst, Math.abs(got.t.n[0] - want[3]));
+      }
+    }
+    ok(worst < 1e-12, `the one rule for the air in front of a thing is \`hazeBeyondIn\`'s to ${worst.toExponential(1)}, near and past the reach`);
+  }
+  // And one rule for whatever stands there: the programs the card is handed for a see-through thing and for the pass that hazes the solids.
+  {
+    const kept = AIR.tables;
+    AIR.tables = standInTables();
+    const mode = SKY_AT_LOAD.ours;
+    (SKY_AT_LOAD as { ours: boolean }).ours = true;
+    try {
+      const target = sceneTarget(64, 36, true);
+      const u: HazeInputs = { input: { value: null }, depth: target.depthTexture as THREE.Texture, see: target.textures[2], reversed: true, p0: new THREE.Vector4(0.05, 9000.5, 0.5, 0.5), p1: new THREE.Vector4(0.5, 0.5, 1.5, 1.5), turn: new THREE.Matrix3() };
+      /** A program on one line, each `let` put where it is read (a name is used again in the next block, so the last one said stands). */
+      const flat = (s: string): string => {
+        const said = new Map<string, string>();
+        const put = (t: string): string => t.replace(/\bnodeConst\d+\b/g, (q) => said.get(q) ?? q);
+        return s
+          .replace(/\s+/g, ' ')
+          .split(/(let nodeConst\d+ = [^;]*; ?)/)
+          .map((part) => {
+            const m = /^let (nodeConst\d+) = ([^;]*); ?$/.exec(part);
+            if (!m) return put(part);
+            said.set(m[1], put(m[2]));
+            return '';
+          })
+          .join('');
+      };
+      /** The rule as it stands in a program: its two `if`s, their arms and what they are handed, under one set of names. */
+      const rule = (wgsl: string, name: string, dist: string): string => {
+        const s = flat(wgsl).replaceAll(`${name}T`, 'T').replaceAll(`${name}L`, 'L').replaceAll(`${name}H`, 'H').replaceAll(`${name}Sky`, 'SKY').replaceAll(dist, 'DIST');
+        const m = /if \( \( DIST > 24000\.0 \) \) \{ (\w+) = pow\([^;]*; \} else \{ [^}]*\} T = \w+; if \( \( DIST > 24000\.0 \) \) \{[^}]*\} else \{[^}]*\} L = \w+;/.exec(s);
+        const names = new Map<string, string>();
+        return (m?.[0] ?? '').replace(/node(?:Var|Const)\d+/g, (q) => names.get(q) ?? (names.set(q, `v${names.size}`), `v${names.size - 1}`));
+      };
+      const pass = rule(fragmentOf(hazeGraph(u, true).mesh), 'swgHazeF', 'swgHazeDist');
+      ok(pass.length > 60, `the pass's rule is found in its program (${pass.slice(0, 90)}...)`);
+      const m = chainMaterial('see-through');
+      m.transparent = true;
+      const own = (node: Any): string => {
+        m.fragmentNode = node;
+        m.needsUpdate = true;
+        return fragmentOf(chainMesh(m));
+      };
+      const { float, vec3, vec4 } = TSL as Any;
+      const programs: [string, string][] = [
+        ["the scene's fog node (glass, water, smoke that three fogs)", own(hazeFogNode())],
+        ["a particle's own", own(vec4(hazeOwnNode(vec3(0.2, 0.3, 0.4), float(0)), 1))],
+      ];
+      for (const [what, wgsl] of programs) {
+        ok(rule(wgsl, 'swgSeeAir', 'swgSeeAirDist') === pass, `${what}: past the volume's reach it takes the very rule the pass takes`);
+        const under = roadsOf(wgsl, /swgSeeAirSky = /).under;
+        ok(under.length === 1 && under[0].length === 1 && under[0][0] === 'if ( ( swgSeeAirDist > 24000.0 ) )', `${what}: the sky view is read only past the reach`);
+        ok(/normalize\( \( vec4<f32>\( positionView, 0\.0 \) \* render\.cameraViewMatrix \)\.xyz \)/.test(wgsl), `${what}: the way it looks along is its view place before the camera's matrix, a turn undone`);
+      }
+      // What a solid that hazes itself binds (Effects off, no pass to do it): the volume and the sky view, and never the shade's own picture,
+      // which stands at nought there. The fullest of those programs holds every sampler this card gives a stage but one.
+      const tables = AIR.tables as Any;
+      const real = tables.skyShade;
+      let asked = 0;
+      tables.skyShade = (ndc: Any) => {
+        asked++;
+        return real(ndc);
+      };
+      const seen = own(hazeFogNode());
+      const seeAsked = asked;
+      asked = 0;
+      m.transparent = false;
+      const solid = own(hazeFogNode());
+      ok(seeAsked > 0 && /swgSeeAirSky/.test(seen), 'a see-through thing past the reach takes the sky with the shade off');
+      ok(asked === 0 && /swgSeeAirSky/.test(solid) && rule(solid, 'swgSeeAir', 'swgSeeAirDist') === pass, 'a solid that hazes itself goes by the same rule and never asks for the shade kept off the sky');
+      tables.skyShade = real;
+      m.transparent = true;
+      // That product, by three's own matrix: the way in the world of a place in the view, whatever the camera's place and turn.
+      const camera = new THREE.PerspectiveCamera(60, 1.7, 0.1, 40000);
+      camera.position.set(3210, 45, -870);
+      camera.rotation.set(-0.4, 2.1, 0.2, 'YXZ');
+      camera.updateMatrixWorld(true);
+      const v = [120, -40, -900];
+      const e = camera.matrixWorldInverse.elements;
+      const row = [0, 1, 2].map((c) => v[0] * e[c * 4] + v[1] * e[c * 4 + 1] + v[2] * e[c * 4 + 2]);
+      const way = new THREE.Vector3(v[0], v[1], v[2]).transformDirection(camera.matrixWorld);
+      const l = Math.hypot(row[0], row[1], row[2]);
+      ok(Math.abs(row[0] / l - way.x) < 1e-12 && Math.abs(row[1] / l - way.y) < 1e-12 && Math.abs(row[2] / l - way.z) < 1e-12, "and so the direction in the world the camera sees it in");
+    } finally {
+      AIR.tables = kept;
+      (SKY_AT_LOAD as { ours: boolean }).ours = mode;
+    }
+  }
   const terms = haze.slice(haze.indexOf('function airTerms('), haze.indexOf('export function hazeGraph('));
-  ok(terms.includes('tables.hazeAt(') && terms.includes('tables.skyRadiance(') && !/\bIf\(/.test(terms), "the air's two tables are read where the terms are worked out, which branches on nothing");
+  ok(terms.includes('tables.hazeAt(') && terms.includes('skyInShade(tables, dirW, ndc, h.rgb)') && !/\bIf\(/.test(terms), "the air's two tables are read where the terms are worked out, which branches on nothing");
   ok(haze.slice(haze.indexOf('export function hazeTermsGraph(')).indexOf('airTerms(') > 0, "the half mode's terms are the full mode's own arithmetic (`airTerms`)");
   const sky = text('src/sky/air/airSky.ts');
   const skyBody = sky.slice(sky.indexOf('m.colorNode = Fn(() => {'));
@@ -661,9 +767,15 @@ function sceneTarget(w: number, h: number, see: boolean): THREE.RenderTarget {
     AIR.tables = kept;
     AIR.frame.on = false;
   }
+  ok(HAZE_PASS.stands, 'while a haze pass stands the air is told so, and keeps what the shade takes off the sky for it');
   const none = new GpuHazePass(r, sceneTarget(8, 8, false));
   ok(!none.enabled(ctx) && /no see-through layer/.test(none.reason(ctx) ?? ''), 'over a scene target with no layer the pass draws nothing and says why');
+  // The chain made again: the new pass stands before the old one is let go.
+  const next = new GpuHazePass(r, target);
   pass.dispose();
+  ok(HAZE_PASS.stands, 'and still while the chain is made again');
+  next.dispose();
+  ok(!HAZE_PASS.stands, 'with the last let go, or over a target that has no layer, nothing would take it off, and nothing is kept');
   none.dispose();
 }
 

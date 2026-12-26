@@ -39,7 +39,7 @@ import * as THREE from 'three';
 import { MeshBasicNodeMaterial, RenderPipeline } from 'three/webgpu';
 import * as TSL from 'three/tsl';
 import { AIR, HAZE_REACH_M } from '../air/airApi.ts';
-import { HAZE_NUMBERS } from '../air/airHaze.ts';
+import { airBeyond } from '../air/airHaze.ts';
 import { F } from '../air/airParams.ts';
 import { AirRun } from '../air/airRun.ts';
 import { makeAirTables } from '../air/airTables.ts';
@@ -676,7 +676,7 @@ export class GameLook {
    * The ground drawn as the game does (once the tables exist): a level ground at the eye's height (the cap is centred on the
    * camera, so each pixel's direction is its place), its distance along the view to the world's horizon at that height at
    * most, its light the twin's own ground (Lambert's, `groundDown` over pi) and the air between: what gets through and what the
-   * air adds, from the haze volume to the reach and the sky view past it, by the haze pass's own rule (`airHaze.ts`' `airTerms`).
+   * air adds, from the haze volume to the reach and the sky view past it, by the haze pass's own rule (`airHaze.ts`' `airBeyond`).
    */
   groundMaterial(): THREE.Material | null {
     if (this.groundMat) return this.groundMat;
@@ -692,14 +692,11 @@ export class GameLook {
       const dist = min(G.eyeM.div(down), G.reachM).toVar('vgDist');
       const clip = cameraProjectionMatrix.mul(vec4(positionView, 1.0)).toVar('vgClip');
       const ndc = clip.xy.div(clip.w).toVar('vgNdc');
-      // `airTerms`, read at the top before anything branches (three writes a `select` out as an `if`)
+      // both read at the top before anything branches (three writes a `select` out as an `if`)
       const hz = vec4(tables.hazeAt(ndc, min(dist, HAZE_REACH_M))).toVar('vgHaze');
       const skyL = vec3(tables.skyRadiance(d)).toVar('vgSky');
-      const t0 = max(hz.a, HAZE_NUMBERS.tFloor);
-      const far = dist.greaterThan(HAZE_REACH_M);
-      const t = select(far, pow(t0, dist.div(HAZE_REACH_M)), hz.a).toVar('vgT');
-      const l = select(far, hz.rgb.add(skyL.sub(hz.rgb).mul(float(1).sub(t.div(t0)))), hz.rgb).toVar('vgL');
-      return vec4(vec3(G.light).mul(t).add(l), 1.0);
+      const air = airBeyond(hz, skyL, dist, 'vg');
+      return vec4(vec3(G.light).mul(air.t).add(air.l), 1.0);
     })();
     this.groundMat = m;
     return m;

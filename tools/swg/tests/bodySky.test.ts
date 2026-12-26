@@ -14,7 +14,7 @@ import { BAKE_TUNE, BakeCache, idbStore, lookHash, type BakeStore } from '../../
 import { bodyCardMaterial, type SkyBodyCard } from '../../../src/sky/bodies/bodyCard.ts';
 import { skyBodiesConsole } from '../../../src/sky/bodies/bodyConsole.ts';
 import { TIER_KEYS, TIER_NAMES, tierValues } from '../../../src/ui/qualityTiers.ts';
-import { AIR, AIR_SIZES, HAZE_REACH_M } from '../../../src/sky/air/airApi.ts';
+import { AIR, AIR_SIZES, HAZE_REACH_M, HAZE_SIZES } from '../../../src/sky/air/airApi.ts';
 import { F, airDialsOf, setVisibility, tuneAirDials, worldRecord, setHazeTint } from '../../../src/sky/air/airParams.ts';
 import { AirLights, DEPTH_FLOATS, PSI_FLOATS, TWIN_DEPTH, TWIN_PSI, TWIN_STEPS, buildDepthTable, buildPsiTable, viewRadiance } from '../../../src/sky/air/airTwin.ts';
 import * as V from '../../../src/sky/look/airProfile.js';
@@ -59,7 +59,7 @@ const text = (p: string): string => readFileSync(join(ROOT, p), 'utf8').replace(
   const airTables = text('src/sky/air/airTables.ts');
   const tableSteps = /export const TABLE_STEPS = \{[\s\S]*?\} as const;/.exec(airTables)?.[0] ?? '';
   const ground = (tier: string): string =>
-    JSON.stringify({ tier: tierValues(tier as Any, 2), sizes: AIR_SIZES, reach: HAZE_REACH_M, tableSteps, twin: { TWIN_DEPTH, TWIN_PSI, TWIN_STEPS } });
+    JSON.stringify({ tier: tierValues(tier as Any, 2), sizes: AIR_SIZES, haze: (HAZE_SIZES as Any)[tier], reach: HAZE_REACH_M, tableSteps, twin: { TWIN_DEPTH, TWIN_PSI, TWIN_STEPS } });
   const keep = BODY_TUNE.form;
   let same = true;
   for (const t of TIER_NAMES) {

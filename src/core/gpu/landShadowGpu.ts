@@ -211,7 +211,15 @@ export function walkNode(heights: Any, count: number, at: readonly (readonly { f
 // ---------------------------------------------------------------------------------------------------------------------
 // The read.
 
-let read: { fn: (sun: 1 | 2) => Any; eye: Any } | null = null;
+/**
+ * A sample of the air, which stands for a whole cell of the haze and not for a point (`airTables.ts`). `tall` answers how many metres of
+ * height the cell covers across a slope that climbs `x` a metre along the world's x and `z` a metre along its z.
+ */
+export interface AirCell {
+  readonly tall: (x: Any, z: Any) => Any;
+}
+
+let read: { fn: (sun: 1 | 2, air?: AirCell | null) => Any; eye: Any } | null = null;
 /** The reader's shared nodes, made at the first program that asks. */
 function reader(): NonNullable<typeof read> {
   if (read) return read;
@@ -226,7 +234,7 @@ function reader(): NonNullable<typeof read> {
   const suns = LAND_U.suns.map((s, i) => ({ a: g(s.a, `landSun${i + 1}`), b: g(s.b, `landThen${i + 1}`) }));
   // Inline at each call and never a function with a layout of its own: three builds such a function once for every program there is,
   // so its uniforms would be the first program's (`cloudSunGpu.ts` tells it at length).
-  const fn = (sun: 1 | 2): Any =>
+  const fn = (sun: 1 | 2, air: AirCell | null = null): Any =>
     Fn((args: Any[], builder: Any) => {
       const [p, y, depth] = [...args];
       // The far rings stand under their own ground beside the near ground and wherever that has not come in yet, so that it hides them.
@@ -256,6 +264,8 @@ function reader(): NonNullable<typeof read> {
           const fu = u.sub(i);
           const fv = v.sub(j);
           const near = select(depth.lessThan(0), float(1), smoothstep(join.x, join.y, depth)).toVar(n('Near'));
+          // The shade's edge climbs toward the light as the light does: how much of its height a cell of the air covers.
+          const tall = air ? float(air.tall(a.x.mul(a.z).negate(), a.y.mul(a.z).negate())).toVar(n('Tall')) : null;
           // One answer's say: its four cells put together, the line carried to where the light stands now, the edge as soft as the
           // sun's disc makes it at that distance and never sharper than a cell.
           const say = (page: Any, slopeThen: Any, low: Any, range: Any, t: string): Any => {
@@ -274,8 +284,14 @@ function reader(): NonNullable<typeof read> {
             const dist = off.mul(DIST_LEAST);
             const least = rise.mul(eye.w.div(SUN_WIDE));
             const over = at.sub(line).add(dist.mul(a.z.sub(slopeThen)));
-            const beyond = clamp(over.div(max(least, dist.mul(eye.w).mul(a.z.mul(a.z).add(1)))).add(0.5), 0, 1);
+            const soft = max(least, dist.mul(eye.w).mul(a.z.mul(a.z).add(1)));
             const up = extra.mul(EXTRA_TOP).toVar(n(`${t}X`));
+            // The air's say: the far line alone, its edge as wide as the cell where the cell is the wider, or the edge would step from
+            // cell to cell. The haze's rays run on under the ground, where there is no air to be dark: a sample there is told what the
+            // ground over it is, in the sun wherever that ground stands clear of the far line (the close line is over it by more than the
+            // one step a height is kept in). The shade within `NEAR_BLOCKER` of what throws it is left out of the air: it is too thin to see.
+            if (tall) return max(clamp(over.div(sqrt(soft.mul(soft).add(tall.mul(tall)))).add(0.5), 0, 1), clamp(up.sub(range.div(FAR_MOST)).div(soft), 0, 1));
+            const beyond = clamp(over.div(soft).add(0.5), 0, 1);
             const close = mix(float(1), clamp(at.sub(line).sub(up).div(least).add(0.5), 0, 1), clamp(up.div(least), 0, 1).mul(near));
             return min(beyond, close);
           };
@@ -296,10 +312,11 @@ function reader(): NonNullable<typeof read> {
  * How much of a light gets past the land to a place: `p` its offset from the eye in the world's axes, `y` its height in the world, and
  * `depth` how far into the view it stands: within the near maps' reach the close blockers are theirs to tell of and left out here.
  * Under nought where no near map is asked of this light at this place, which is then told of every blocker, close or far: nobody else
- * would tell of the close ones. 1 where no land shades: a world with no far ground, space, past the land beyond's edge.
+ * would tell of the close ones. 1 where no land shades: a world with no far ground, space, past the land beyond's edge. `air` for a
+ * sample of the haze, read over the whole of its cell.
  */
-export function landSunNode(p: Any, y: Any, depth: Any, sun: 1 | 2): Any {
-  return reader().fn(sun)(p, y, depth);
+export function landSunNode(p: Any, y: Any, depth: Any, sun: 1 | 2, air: AirCell | null = null): Any {
+  return reader().fn(sun, air)(p, y, depth);
 }
 
 /**

@@ -163,7 +163,8 @@ export function computeReport(computeFrames: Map<string, number>[], cpu: Map<str
     cpuMs[k] = r2((cpu.get(k) ?? 0) / n, 3);
     aFrame[k] = r2((calls.get(k) ?? 0) / n, 2);
   }
-  const haze = `compute: ${COMPUTE_MARKS.haze}`;
+  // The haze's own (one dispatch of two programs under one mark: `computeName` says the mark once with their count).
+  const haze = [...names].find((k) => k.startsWith(`compute: ${COMPUTE_MARKS.haze}`)) ?? '';
   return {
     ms: whole.length ? { n: whole.length, p50: r2(whole[whole.length >> 1], 3), p95: r2(whole[Math.min(whole.length - 1, Math.floor(whole.length * 0.95))], 3) } : null,
     sections: computeFrames.length ? sections : null,

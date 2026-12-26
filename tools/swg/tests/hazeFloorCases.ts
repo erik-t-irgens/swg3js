@@ -1,19 +1,17 @@
-// The haze floor (19 December): the haze volume's march (`src/sky/air/airTables.ts`, `makeGraphs`' haze compute) run under node
-// from the game's own lines, as `tslRun.ts` runs a graph maker's lines (the testing lessons: run the pinned lines, never a copy of
-// the sum). Node builds no graph, so the lines are taken out of the source by what they start with and run over a stand-in of TSL's
-// values (`HV`, below), in doubles or with every operation rounded to a single float; the loops the compute's `Loop`s make are this
-// module's, every sum inside them the source's. Only the type marks (`: Any`) are taken off the medium's arrow functions.
+// The haze volume's march (`src/sky/air/airTables.ts`, `makeGraphs`' haze sum) run under node from the game's own lines, as
+// `tslRun.ts` runs a graph maker's lines (the testing lessons: run the pinned lines, never a copy of the sum). Node builds no graph,
+// so the lines are taken out of the source by what they start with and run over a stand-in of TSL's values (`HV`, below), in doubles
+// or with every operation rounded to a single float; the loops the compute's `Loop`s make are this module's, every sum inside them
+// the source's. Only the type marks are taken off the arrow functions.
 //
-// The cases take the source text as an argument, so the same cases run over the code before the change (a scratch script hands
-// them the pristine archive's `airTables.ts`, recording the numbers' hash: smallFixes1's way) and over the code now.
+// The cases take the source text as an argument, so a test may put a fault in a line and see it told.
 //
-// What a cell marches here: its ray (the compute's `ndc`, `vp`, `vdir`, `d`, over the camera's turn and its projection's inverse,
-// as `Tables.frame` writes them from three's camera), the camera's radius and the ray's cut (`r`, `len`), each slice's end and
-// sub-steps (`w`, `slice`, `from`, `e1`, `dt`, `tm`), the sample and the floor's lift (`p`, `p.mulAssign`, `rr`), the medium
-// (`densities`, `smokeAt`, `extinction`, `sigma`) and what gets through (`Tr`), stored as the volume's share through (the store's
-// `Tr.x.add(Tr.y).add(Tr.z).div(3)`, in a half float as the volume keeps it). The light is not run here (the twin's
-// `viewRadiance` holds it, `hazeFloor.test.ts`). The read is `hazeAt`'s (`w = sqrt(clamp(d / reach, 0, 1))`) through the card's
-// linear filter over the cells' centres and the slices.
+// What a column marches here: its ray (`cellWay`, over the camera's turn and its projection's inverse, as `Tables.frame` writes them
+// from three's camera), each slice's beginning and steps (`sliceSteps`), the sample, its height and the medium (`airAlong`), the
+// three both of the haze's programs share, and what gets through (`Tr`), stored as the volume's share through (the store's
+// `Tr.x.add(Tr.y).add(Tr.z).div(3)`, in a half float as the volume keeps it). The light is not run here (the twin's `viewRadiance`
+// holds it, `hazeFloor.test.ts`), but for the two slow tables' places at a height (`tablePlaces`). The read is `hazeAt`'s (`w = sqrt(clamp(d / reach, 0, 1))`) through the
+// card's linear filter over the cells' centres and the slices.
 //
 // Plain type stripping.
 import * as THREE from 'three';
@@ -33,7 +31,7 @@ export class HV {
     return this.single ? Math.fround(x) : x;
   }
   op(o: HV | number, f: (a: number, b: number) => number): HV {
-    const b = typeof o === 'number' ? [o] : o.n;
+    const b = typeof o === 'number' ? [this.r(o)] : o.n;
     const a = this.n;
     const size = a.length === 1 ? b.length : a.length;
     if (a.length !== 1 && b.length !== 1 && a.length !== b.length) throw new Error(`hazeFloorCases: a ${a.length}-vector with a ${b.length}-vector`);
@@ -165,7 +163,6 @@ function makers(single: boolean): Record<string, Any> {
       const l = a.length().v;
       return a.each((x) => fround(x / l));
     },
-    // A select of one flag over whole values (every flag here is one every thread of the compute reads alike, or one number's).
     select: (c: HV, a: HV | number, b: HV | number) => {
       if (c.n.length !== 1) throw new Error('hazeFloorCases: a select over a flag of more than one component');
       return lift(c.n[0] !== 0 ? a : b);
@@ -176,38 +173,36 @@ function makers(single: boolean): Record<string, Any> {
 /** `src` with CRLF made LF. */
 const lf = (s: string): string => s.replace(/\r\n/g, '\n');
 
-/** The haze compute's body (between `const haze = Fn(() => {` and its `.compute(`), and the medium's helpers' text, out of `src`. */
-export function hazeTexts(src: string): { body: string; medium: string; smokeAt: string; read: string } {
+/** Out of `src`: the bodies of the haze's two computes (its cells' light and its sum, each from its `Fn(() => {` to its `.compute(`), what both share with the two readers of the slow tables by height, the medium's helpers and the volume's read. */
+export function hazeTexts(src: string): { light: string; body: string; shared: string; medium: string; smokeAt: string; unitToTexel: string; read: string } {
   const t = lf(src);
-  const a = t.indexOf('const haze = Fn(() => {');
+  const l = t.indexOf('const hazeLight = Fn(() => {');
+  const a = t.indexOf('const hazeSum = Fn(() => {');
   const b = t.indexOf('})().compute(', a);
-  if (a < 0 || b < 0) throw new Error('hazeFloorCases: no haze compute in the source');
+  if (l < 0 || a < l || b < 0) throw new Error("hazeFloorCases: not the haze's two computes in the source");
+  const r0 = t.lastIndexOf('const airDeep = top.sub(bottom);', l);
+  if (r0 < 0) throw new Error("hazeFloorCases: no reads of the slow tables by height before the haze's computes");
   const m0 = t.indexOf('// ---------------------------------------------------------------- the medium');
   const m1 = t.indexOf('const unitToTexel', m0);
   if (m0 < 0 || m1 < 0) throw new Error("hazeFloorCases: no medium's helpers in the source");
-  const read = tslLines(t, ['const w = sqrt(clamp(distanceM.div(HAZE_REACH_M), 0, 1));']);
-  return { body: t.slice(a, b), medium: t.slice(m0, m1), smokeAt: tslLines(t, ['const smokeAt = (h: Any): Any =>']), read };
+  return { light: t.slice(l, t.indexOf('})().compute(', l)), body: t.slice(a, b), shared: t.slice(r0, l), medium: t.slice(m0, m1), smokeAt: tslLines(t, ['const smokeAt = (h: Any): Any =>']), unitToTexel: tslLines(t, ['const unitToTexel =']), read: tslLines(t, ['const w = sqrt(clamp(distanceM.div(HAZE_REACH_M), 0, 1));']) };
 }
 
 /** Script text with the type marks of an arrow function's arguments and answer taken off. */
-const untyped = (s: string): string => s.replace(/:\s*Any\b/g, '');
+const untyped = (s: string): string => s.replace(/\): \{[^}\n]*\} =>/g, ') =>').replace(/:\s*(?:Any|number)\b/g, '');
 
-/** The lines of `body` holding each of `starts` that it holds (each at most once), in order; `need` those it must hold. */
-function linesOf(body: string, starts: string[], need: string[]): string {
+/** The lines of `body` holding each of `starts`, each found exactly once, in order. */
+function linesOf(body: string, starts: string[]): string {
   const out: string[] = [];
   for (const s of starts) {
     const at = body.indexOf(s);
-    if (at < 0) {
-      if (need.includes(s)) throw new Error(`hazeFloorCases: no line holding ${JSON.stringify(s)}`);
-      continue;
-    }
-    if (body.indexOf(s, at + 1) >= 0) throw new Error(`hazeFloorCases: more than one line holding ${JSON.stringify(s)}`);
+    if (at < 0 || body.indexOf(s, at + 1) >= 0) throw new Error(`hazeFloorCases: ${at < 0 ? 'no' : 'more than one'} line holding ${JSON.stringify(s)}`);
     out.push(body.slice(body.lastIndexOf('\n', at) + 1, body.indexOf('\n', at)).trim());
   }
   return out.join('\n');
 }
 
-/** What the march reads that the cases set: the record (the game's `F` index), the dials' numbers, the camera. */
+/** What the march reads that the cases set: the record (the game's `F` index), the volume's size, the camera. */
 export interface MarchIn {
   /** The air's record (`AirRecord`) and its field index (`airParams.ts`' `F`). */
   rec: ArrayLike<number>;
@@ -215,8 +210,10 @@ export interface MarchIn {
   /** `AIR_UNITS` (the glow's scale, for `writeRecord`'s line) and the reach (`HAZE_REACH_M`). */
   units: { scene: number };
   reachM: number;
-  /** `hazeTestInto`'s numbers (columns, rows, slices, sub-steps, the ndc steps, the four taps, the switch). */
-  grid: { cols: number; rows: number; slices: number; sub: number; stepX: number; stepY: number; blur: number; oldFloor: number };
+  /** The volume's size (`HAZE_SIZES`' row), its sub-steps (`HAZE_SUB`) and the slow tables' sizes (`AIR_SIZES`). */
+  size: { width: number; height: number; depth: number };
+  sub: number;
+  tables: { transmittance: { width: number; height: number }; multiScatter: { width: number; height: number } };
   /** The camera's own height over the datum (m), its turn and its projection's inverse (three's matrices, `Tables.frame`'s). */
   heightM: number;
   camTurn: THREE.Matrix4;
@@ -224,16 +221,21 @@ export interface MarchIn {
   single: boolean;
 }
 
+/** A column's march: its ray (a unit way in the world's axes) and every step's middle (km along the ray) and its sample's height (km). */
+export interface Trace {
+  d: number[];
+  steps: { tm: number; h: number }[];
+}
+
 /** The program the cases run: made once a source and a set of numbers, then asked for cells. */
 export interface MarchProgram {
   /** Each slice's share through (the store's mean of the three channels, as a half float) for cell (ix, iy), into `out`. */
   column(ix: number, iy: number, out: number[]): void;
-  /** Every number the cell's march made along the way (the cut, each step's end, length, middle, radius and what gets through). */
-  trace(ix: number, iy: number): number[];
+  trace(ix: number, iy: number): Trace;
   /** `hazeAt`'s read at a screen place and a distance (m): the share through, filtered over the cells and the slices. */
   read(ndcX: number, ndcY: number, distanceM: number): number;
-  /** Whether the source's march held the floor's lift and its switch. */
-  floorLines: boolean;
+  /** Where the two slow tables are read for a sample at height `h` (km) under a light at the zenith cosine `mu`: the transmittance's place (null with the planet between) and the multiple scattering's. */
+  tablePlaces(h: number, mu: number): { through: number[] | null; round: number[] };
 }
 
 export function marchProgram(src: string, I: MarchIn): MarchProgram {
@@ -241,9 +243,8 @@ export function marchProgram(src: string, I: MarchIn): MarchProgram {
   const M = makers(I.single);
   const S = I.single;
   const sc = (x: number): HV => new HV([x], S);
-  // The uniforms as `Tables.writeRecord` writes them from the record (its own body run over three's vectors) and `frame` the
-  // camera's: `uView.x` the held height (`writeFrame`'s rule), `uHazeFoot` the view's tangents and the camera's own height,
-  // `uHazeGrid` and `uHazeStep` the dials' numbers (`applyHazeTest`'s).
+  // The uniforms as `Tables.writeRecord` writes them from the record (its own body run over three's vectors), and the haze's own as
+  // `sizeHaze` and `writeFrame` do: the volume's columns, rows and slices, and the camera's own height.
   const U: Any = { record: I.rec, u0: new THREE.Vector4(), u1: new THREE.Vector4(), u2: new THREE.Vector4(), u3: new THREE.Vector4(), u4: new THREE.Vector4(), u5: new THREE.Vector3(), u6: new THREE.Vector4(), u7: new THREE.Vector4(), u8: new THREE.Vector4() };
   const wr = lf(src);
   const w0 = wr.indexOf('private writeRecord(): void {');
@@ -251,14 +252,12 @@ export function marchProgram(src: string, I: MarchIn): MarchProgram {
   if (w0 < 0 || w1 < 0) throw new Error('hazeFloorCases: no writeRecord in the source');
   new Function('F', 'AIR_UNITS', wr.slice(wr.indexOf('{', w0) + 1, w1)).call(U, I.F, I.units);
   const v4 = (v: THREE.Vector4): HV => new HV([v.x, v.y, v.z, v.w], S);
-  const v3 = (v: THREE.Vector3 | THREE.Vector4): HV => new HV([v.x, v.y, v.z], S);
   const u0 = v4(U.u0);
   const u1 = v4(U.u1);
   const u2 = v4(U.u2);
   const u3 = v4(U.u3);
   const u6 = v4(U.u6);
   const u7 = v4(U.u7);
-  const hKm = I.heightM / 1000;
   const env: Record<string, Any> = {
     ...M,
     bottom: u0.x,
@@ -271,55 +270,54 @@ export function marchProgram(src: string, I: MarchIn): MarchProgram {
     mieA: u2.w,
     ozC: u3.x,
     ozW: u3.y,
-    mieTint: v3(U.u5),
+    mieTint: new HV([U.u5.x, U.u5.y, U.u5.z], S),
     smokeE: u6.xyz,
     smokeC: u6.w,
     smokeS: u7.xyz,
     smokeW: u7.w,
-    heightKm: sc(hKm > 0.001 ? hKm : 0.001),
-    hzGrid: new HV([I.grid.cols, I.grid.rows, I.grid.slices, I.grid.sub], S),
-    hzStep: new HV([I.grid.stepX, I.grid.stepY, I.grid.blur, I.grid.oldFloor], S),
-    hzFoot: new HV([I.projInv.elements[0], I.projInv.elements[5], hKm, 0.5], S),
+    hz: new HV([I.size.width, I.size.height, I.size.depth, I.heightM / 1000], S),
+    HAZE_SUB: I.sub,
     reachKm: I.reachM / 1000,
     projInv: new HM(I.projInv.elements, S),
     camTurn: new HM(I.camTurn.elements, S),
+    // The two slow tables' pictures stood in for by the place they are read at.
+    T: {},
+    TW: I.tables.transmittance.width,
+    TH: I.tables.transmittance.height,
+    MW: I.tables.multiScatter.width,
+    MH: I.tables.multiScatter.height,
+    texture: (_: Any, at: HV) => ({ level: () => ({ rgb: at }) }),
   };
-  // The medium's helpers (`densities`, `extinction`, `hitsGround`, `toTop`, `toGround`, `rayLength`) and `smokeAt`, defined by
-  // their own text.
-  const helperNames = ['densities', 'extinction', 'hitsGround', 'toTop', 'toGround', 'rayLength', 'smokeAt'];
-  const helpers = new Function(...Object.keys(env), `${untyped(T.medium)}\n${untyped(T.smokeAt)}\nreturn { ${helperNames.join(', ')} };`)(...Object.values(env));
-  Object.assign(env, helpers);
+  // The medium's helpers, `smokeAt`, the two readers by height and what the haze's two programs share, defined by their own text.
+  const helperNames = ['densities', 'extinction', 'smokeAt', 'airDeep', 'throughAt', 'roundAt', 'cellWay', 'sliceSteps', 'airAlong'];
+  Object.assign(env, new Function(...Object.keys(env), `${untyped(T.medium)}\n${untyped(T.smokeAt)}\n${untyped(T.unitToTexel)}\n${untyped(T.shared)}\nreturn { ${helperNames.join(', ')} };`)(...Object.values(env)));
   const B = T.body;
-  const cellLines = linesOf(B, ['const ndc = vec2(', 'const vp = projInv.mul(', 'const vdir = normalize(', "toVar('airHzD')", "toVar('airHzR')", "toVar('airHzLen')", "toVar('airHzPrev')", "toVar('airHzT')", 'const slices = hzGrid.z;', 'const sub = hzGrid.w;'], ['const ndc = vec2(', "toVar('airHzR')", "toVar('airHzLen')"]);
-  const sliceLines = linesOf(B, ['const w = float(i).add(0.5).div(slices);', "toVar('airHzSlice')", "toVar('airHzFrom')"], ["toVar('airHzSlice')"]);
-  const lift = 'p.mulAssign(select(';
-  const floorLines = B.includes(lift);
-  const stepLines = linesOf(B, ["toVar('airHE')", "toVar('airHDt')", "toVar('airHTm')", "toVar('airHP')", lift, "toVar('airHR')", "toVar('airHM')", "toVar('airHDS')", "toVar('airHSig')", 'Tr.mulAssign(exp(sigma.negate().mul(dt)));', 'prev.assign(e1);'], ["toVar('airHE')", "toVar('airHP')", "toVar('airHR')", "toVar('airHSig')", 'Tr.mulAssign(exp(sigma.negate().mul(dt)));']);
+  const cellLines = linesOf(B, ['const d = cellWay(ix, iy);', "toVar('airHzT')"]);
+  const sliceLines = linesOf(B, ['const { from, dt } = sliceSteps(i);', "toVar('airHzDeep')"]);
+  const stepLines = linesOf(B, ["toVar('airHTm')", 'const { sigma } = airAlong(d, tm);', 'depth.addAssign(sigma.mul(dt));']);
+  const endLines = linesOf(B, ['Tr.mulAssign(exp(depth.negate()));']);
   const storeExpr = 'Tr.x.add(Tr.y).add(Tr.z).div(3)';
   if (!B.includes(storeExpr)) throw new Error("hazeFloorCases: the store's share through is not the three channels' mean");
-  // The lines as functions: the cell's (its ray, radius, cut and start), a slice's (its end and start) and a step's.
+  // The lines as functions: the column's (its ray), a slice's (its beginning and its step's length), a step's and a slice's end's.
   const names = Object.keys(env);
-  const cellFn = new Function(...names, 'ix', 'iy', `${cellLines}\nreturn { d, r, len, prev, Tr, slices, sub };`);
-  const sliceFn = new Function(...names, 'i', 'len', 'prev', 'slices', `${sliceLines}\nreturn { slice, from };`);
-  const stepFn = new Function(...names, 'k', 'd', 'r', 'prev', 'Tr', 'from', 'slice', 'sub', `${stepLines}\nreturn { e1, dt, tm, rr };`);
+  const cellFn = new Function(...names, 'ix', 'iy', `${cellLines}\nreturn { d, Tr };`);
+  const sliceFn = new Function(...names, 'i', `${sliceLines}\nreturn { from, dt, depth };`);
+  const stepFn = new Function(...names, 'k', 'd', 'depth', 'from', 'dt', `${stepLines}\nreturn { tm, h: airAlong(d, tm).h };`);
+  const endFn = new Function(...names, 'Tr', 'depth', endLines);
   const storeFn = new Function('Tr', `return ${storeExpr};`);
   const vals = Object.values(env);
-  const march = (ix: number, iy: number, out: number[] | null, trace: number[] | null): void => {
+  const march = (ix: number, iy: number, out: number[] | null, trace: Trace | null): void => {
     const c = cellFn(...vals, sc(ix), sc(iy));
-    if (trace) trace.push(...c.d.n, c.r.v, c.len.v);
-    const prev: HV = c.prev;
+    if (trace) trace.d = c.d.n.slice();
     const Tr: HV = c.Tr;
-    const slices = Math.round(c.slices.v);
-    const sub = Math.round(c.sub.v);
-    for (let i = 0; i < slices; i++) {
-      const s = sliceFn(...vals, sc(i), c.len, prev, c.slices);
-      for (let k = 0; k < sub; k++) {
-        const st = stepFn(...vals, sc(k), c.d, c.r, prev, Tr, s.from, s.slice, c.sub);
-        if (trace) trace.push(st.e1.v, st.dt.v, st.tm.v, st.rr.v, ...Tr.n);
+    for (let i = 0; i < I.size.depth; i++) {
+      const s = sliceFn(...vals, sc(i));
+      for (let k = 0; k < I.sub; k++) {
+        const st = stepFn(...vals, sc(k), c.d, s.depth, s.from, s.dt);
+        if (trace) trace.steps.push({ tm: st.tm.v, h: st.h.v });
       }
-      const a = (storeFn(Tr) as HV).v;
-      if (out) out[i] = THREE.DataUtils.fromHalfFloat(THREE.DataUtils.toHalfFloat(a));
-      if (trace) trace.push(a);
+      endFn(...vals, Tr, s.depth);
+      if (out) out[i] = THREE.DataUtils.fromHalfFloat(THREE.DataUtils.toHalfFloat((storeFn(Tr) as HV).v));
     }
   };
   // `hazeAt`'s read: its distance's place along the slices by the source's own line, then the card's linear filter (texel
@@ -330,7 +328,7 @@ export function marchProgram(src: string, I: MarchIn): MarchProgram {
     const key = iy * 4096 + ix;
     let c = cache.get(key);
     if (!c) {
-      c = new Array<number>(I.grid.slices).fill(0);
+      c = new Array<number>(I.size.depth).fill(0);
       march(ix, iy, c, null);
       cache.set(key, c);
     }
@@ -345,20 +343,19 @@ export function marchProgram(src: string, I: MarchIn): MarchProgram {
     return [i0, i1, x - i0];
   };
   return {
-    floorLines,
     column(ix, iy, out) {
       march(ix, iy, out, null);
     },
     trace(ix, iy) {
-      const t: number[] = [];
+      const t: Trace = { d: [], steps: [] };
       march(ix, iy, null, t);
       return t;
     },
     read(ndcX, ndcY, distanceM) {
       const w = (readFn(M.sqrt, M.clamp, new HV([distanceM], S), I.reachM) as HV).v;
-      const [x0, x1, fx] = lin(ndcX * 0.5 + 0.5, I.grid.cols);
-      const [y0, y1, fy] = lin(ndcY * 0.5 + 0.5, I.grid.rows);
-      const [z0, z1, fz] = lin(w, I.grid.slices);
+      const [x0, x1, fx] = lin(ndcX * 0.5 + 0.5, I.size.width);
+      const [y0, y1, fy] = lin(ndcY * 0.5 + 0.5, I.size.height);
+      const [z0, z1, fz] = lin(w, I.size.depth);
       const at = (ix: number, iy: number): number => {
         const c = columnOf(ix, iy);
         return c[z0] + (c[z1] - c[z0]) * fz;
@@ -367,17 +364,22 @@ export function marchProgram(src: string, I: MarchIn): MarchProgram {
       const b = at(x0, y1) + (at(x1, y1) - at(x0, y1)) * fx;
       return a + (b - a) * fy;
     },
+    tablePlaces(h, mu) {
+      const t = env.throughAt(sc(h), sc(mu)) as HV;
+      return { through: t.n.length === 3 ? null : t.n.slice(), round: (env.roundAt(sc(h), sc(mu)) as HV).n.slice() };
+    },
   };
 }
 
-/** The game's modules the cases read (the test's own, or a pristine archive's in the record of the code before). */
+/** The game's modules the cases read. */
 export interface FloorMods {
   worldRecord: (id: string) => Float64Array;
   setVisibility: (rec: Float64Array, km: number) => void;
   F: Record<string, number>;
   AIR_UNITS: { scene: number };
+  AIR_SIZES: MarchIn['tables'];
   HAZE_REACH_M: number;
-  hazeTestInto: (out: Any) => void;
+  HAZE_SUB: number;
   viewRadiance: (...a: Any[]) => void;
   AirLights: new () => Any;
   buildDepthTable: (rec: Float64Array, out: Float64Array) => void;
@@ -386,39 +388,16 @@ export interface FloorMods {
   PSI_FLOATS: number;
 }
 
-/** Naboo's record at 40 km (the account's), and the march's input for a camera at `heightM`, pitched and rolled, the switch put. */
-export function marchIn(m: FloorMods, rec: Float64Array, heightM: number, pitchDeg: number, rollDeg: number, oldFloor: number, single: boolean): { I: MarchIn; cam: ReturnType<typeof cameraOf> } {
+/** The march's input for a camera at `heightM`, pitched and rolled, over a volume of a size. */
+export function marchIn(m: FloorMods, rec: Float64Array, size: MarchIn['size'], heightM: number, pitchDeg: number, rollDeg: number, single: boolean): { I: MarchIn; cam: ReturnType<typeof cameraOf> } {
   const cam = cameraOf(pitchDeg, rollDeg);
-  const grid = { cols: 0, rows: 0, slices: 0, sub: 0, stepX: 0, stepY: 0, blur: 0, oldFloor: 0 };
-  m.hazeTestInto(grid);
-  grid.oldFloor = oldFloor;
-  return { I: { rec, F: m.F, units: m.AIR_UNITS, reachM: m.HAZE_REACH_M, grid, heightM, camTurn: cam.camTurn, projInv: cam.projInv, single }, cam };
+  return { I: { rec, F: m.F, units: m.AIR_UNITS, reachM: m.HAZE_REACH_M, size, sub: m.HAZE_SUB, tables: m.AIR_SIZES, heightM, camTurn: cam.camTurn, projInv: cam.projInv, single }, cam };
 }
-export function nabooRecord(m: FloorMods): Float64Array {
+
+/** The twin's sky march (`viewRadiance` without `pastGround`) over Naboo at 40 km, 63 rays: three suns; up, level and into the ground; to the top and stopped short. */
+export function twinSkyNumbers(m: FloorMods): number[] {
   const rec = m.worldRecord('naboo');
   m.setVisibility(rec, 40);
-  return rec;
-}
-
-/**
- * The march's every number over three cameras (eye height level, 60 m pitched down, 150 m under the datum rolled) and 11 cells
- * each (down the middle column across the horizon, and a few across): each cell's ray, radius and cut, and every step's end,
- * length, middle, radius and what gets through, and each slice's share through. With the switch on the code now must give the
- * code before's numbers (whose march reads no switch).
- */
-export function traceNumbers(src: string, m: FloorMods, oldFloor: number, single: boolean): number[] {
-  const rec = nabooRecord(m);
-  const nums: number[] = [];
-  for (const [h, pitch, roll] of [[5, 0, 0], [60, -4, 0], [-150, 0, 10]] as const) {
-    const p = marchProgram(src, marchIn(m, rec, h, pitch, roll, oldFloor, single).I);
-    for (const [ix, iy] of [[16, 0], [16, 8], [16, 14], [16, 15], [16, 16], [16, 17], [16, 24], [16, 31], [0, 15], [31, 16], [5, 13]]) nums.push(...p.trace(ix, iy));
-  }
-  return nums;
-}
-
-/** The twin's sky march (`viewRadiance` without `pastGround`) over 63 rays: three suns; up, level and into the ground; to the top and stopped short. */
-export function twinSkyNumbers(m: FloorMods): number[] {
-  const rec = nabooRecord(m);
   const depth = new Float64Array(m.DEPTH_FLOATS);
   m.buildDepthTable(rec, depth);
   const psi = new Float64Array(m.PSI_FLOATS);
@@ -444,16 +423,6 @@ export function twinSkyNumbers(m: FloorMods): number[] {
     }
   }
   return nums;
-}
-
-/** The graphs' text (`makeGraphs` to `makeAirTables`) but the haze compute's body. */
-export function graphsOutsideHaze(src: string): string {
-  const t = lf(src);
-  const graphs = t.slice(t.indexOf('function makeGraphs('), t.indexOf('export function makeAirTables('));
-  const a = graphs.indexOf('const haze = Fn(() => {');
-  const b = graphs.indexOf('})().compute(', a);
-  if (a < 0 || b < 0) throw new Error('hazeFloorCases: no haze compute in the graphs');
-  return graphs.slice(0, a) + graphs.slice(b);
 }
 
 /** A camera (three's) at a pitch and a roll (degrees; yaw 0, looking along -z), 60 degrees tall, 16 by 9: its turn and its projection's inverse as `Tables.frame` takes them. */

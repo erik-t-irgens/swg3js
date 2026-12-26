@@ -1,19 +1,19 @@
 // The air's sliders. Each world has a group of its own ("The air of ..."): its clear-day visibility, the blue of its clear sky, its
 // steer toward SWG's colours, its own limits on the fit (the ozone, the clean air's strength), its haze's colour, the glow round its
-// sun, and its smoke and ash with the glow from below. Beside them stand the all-worlds limits, the haze volume's tests and the haze
-// floor's comparison. All join the sky's dial set (`src/sky/skyDials.ts`'s `SKY_DIAL_GROUPS`), so the menu's copied line is the sky's
-// helper's own argument: `__debug.sky({ air: { tatooine: { visibilityKm: 25 } } })`, which hands `air` to `tuneAirDials`. Feel is the
-// owner's: each starts where `airParams.ts` says, with its reason there, and nobody tunes it by measuring. Moved, the world's rows
-// take the new haze at once, and the fit's worker is asked again for what it alone makes (`AirRun.frame`).
+// sun, and its smoke and ash with the glow from below. Beside them stand the all-worlds limits, and "The haze, all worlds": how
+// strongly the shade of clouds and land shows in the air (`HAZE_RAYS`), which the frame reads itself and nothing is made again for.
+// All join the sky's dial set (`src/sky/skyDials.ts`'s `SKY_DIAL_GROUPS`), so the menu's copied line is the sky's helper's own argument:
+// `__debug.sky({ air: { tatooine: { visibilityKm: 25 } } })`, which hands `air` to `tuneAirDials`. Feel is the owner's: each starts
+// where `airParams.ts` says, with its reason there, and nobody tunes it by measuring. Moved, the world's rows take the new haze at
+// once, and the fit's worker is asked again for what it alone makes (`AirRun.frame`).
 //
 // Pure: no three, no DOM.
 import { PLANETS } from '../../data/planets.ts';
 import type { DialGroup, NumberDial } from '../../ui/dials.ts';
 import { SKY_DIAL_GROUPS } from '../skyDials.ts';
-import { AIR_BLUE_RANGE, AIR_DIAL_RANGE, AIR_OZONE, AIR_OZONE_RANGE, AIR_PAINTED_BLUE, AIR_RAYLEIGH, AIR_RAYLEIGH_RANGE, EARTH_POWER, STAR_WHITE_RANGE, airDialsOf, airStartOf, glowStartOf, smokeStartOf, tuneAirDials } from './airParams.ts';
+import { AIR_BLUE_RANGE, AIR_DIAL_RANGE, AIR_OZONE, AIR_OZONE_RANGE, AIR_PAINTED_BLUE, AIR_RAYLEIGH, AIR_RAYLEIGH_RANGE, EARTH_POWER, HAZE_RAYS, HAZE_RAYS_RANGE, STAR_WHITE_RANGE, airDialsOf, airStartOf, glowStartOf, smokeStartOf, tuneAirDials } from './airParams.ts';
 import { STAR_WHITE } from '../stars.ts';
 import type { SmokeDials } from '../look/airProfile.js';
-import { HAZE_GRIDS, HAZE_TEST, HAZE_TEST_RANGE, tuneHazeTest } from './hazeTest.ts';
 
 /** The worlds whose air has dials (the converted worlds, Hoth's heroic among them as `adventure2`). */
 export const AIR_DIAL_WORLDS: readonly [string, string][] = [
@@ -221,50 +221,24 @@ export function airOzoneGroup(): DialGroup {
   };
 }
 
-/** One of `hazeTest.ts`' dials as a slider: its key in `sky({ air: { haze } })`, its range, set through the console's own setter. */
-const hazeDial = (key: keyof typeof HAZE_TEST, label: string, step: number, unit: string, note: string, text?: (v: number) => string): NumberDial => {
-  const [min, max] = HAZE_TEST_RANGE[key];
-  return { kind: 'number', key: `air.haze.${key}`, label, note, min, max, step, unit, get: () => HAZE_TEST[key], set: (v) => tuneHazeTest({ [key]: v }), ...(text ? { text } : {}) };
-};
-
-/**
- * Small fixes 1, item 4 (`hazeTest.ts`; the cloud-light handoff's doc 02, part 2, and doc 06's H1 to H4): the haze volume's
- * test dials, each at today's volume to start, to measure what Pass 4's far cascade needs. Set as `sky({ air: { haze } })`.
- */
-export function hazeTestGroup(): DialGroup {
+/** The haze's one dial over every world: how strongly shade shows in the air. */
+export function hazeGroup(): DialGroup {
   return {
-    title: "The haze volume's tests",
-    note: "Measuring sticks for Pass 4's far cascade, each at today's volume to start: read the shadows' blocks and shimmer in rain at each setting, and the haze's cost in gpu({ perf: { gpu: true } })'s gpu.compute.hazeMs. Only a bigger volume fixing it says the volume is too coarse; the four taps fixing it, that it aliases. Moved, nothing is built: the volume is made again at its new size.",
+    title: 'The haze, all worlds',
+    note: 'The air between you and what you look at. How thick it is and its colour are each world\'s own, under "The air of ..."; how finely it is worked goes by the Quality slider.',
     dials: [
-      hazeDial('blur', 'Shadow over the cell', 1, '', "0 today: the clouds' shadow read at one point of each cell. 1: the mean of four points across the cell's own width and height (four times the shadow's reads)."),
-      hazeDial('grid', 'Columns', 1, '', '0 today, 32 by 32; 1 is 64 by 36, 2 is 96 by 54, 3 is 128 by 72 (the screen\'s shape): the cost grows with the columns.', (v) => {
-        const g = HAZE_GRIDS[Math.round(v)] ?? HAZE_GRIDS[0];
-        return `${g[0]} by ${g[1]}`;
-      }),
-      hazeDial('depth', 'Slices', 32, '', '32 today: the volume\'s slices out to 24 km (64 halves each one\'s depth).'),
-      hazeDial('sub', 'Steps a slice', 1, '', '2 today: the sub-steps between two slices (4 reads the shadow twice as often along the view).'),
-    ],
-  };
-}
-
-/**
- * The haze floor (19 December; `hazeTest.ts`' `oldFloor`): its comparison switch, beside the haze volume's tests and off to start
- * (the fix in force), to flip by eye. Set as `sky({ air: { haze: { oldFloor } } })`. Not a look: removed at the slider review
- * before Pass 3 ends.
- */
-export function hazeFloorGroup(): DialGroup {
-  return {
-    title: "The haze floor's comparison",
-    note: "A switch to compare by eye, not a look: the old floor back (1) against the fix (0). Moved, nothing is built: the haze volume's march reads it. It goes at the slider review before Pass 3 ends.",
-    dials: [
-      hazeDial(
-        'oldFloor',
-        'Old haze floor',
-        1,
-        '',
-        "0 today: every cell of the haze volume counts the air to its own distances, past world height 0, from the camera's own height, so far low land, the sea below 0 and a camera below 0 take their whole haze. 1 brings back the old floor to compare: the haze stopped at world height 0 and the camera held 1 m over it.",
-        (v) => (v > 0.5 ? 'on: the old floor' : 'off (the fix)'),
-      ),
+      {
+        kind: 'number',
+        key: 'air.all.rays',
+        label: 'Rays in the haze',
+        note: '1 to start: real light, where the air in the shade of a cloud, a hill or a tower holds only the light that comes from all round, so the sunlit air beside it stands out as rays. 0 is no shade in the air at all, as if nothing stood in the sun\'s way. 2 takes twice as much out, darker than real air gets. The shade on the ground stays as it is, and a clear day with nothing in the way looks the same at any number.',
+        min: HAZE_RAYS_RANGE[0],
+        max: HAZE_RAYS_RANGE[1],
+        step: 0.05,
+        unit: '×',
+        get: () => HAZE_RAYS.strength,
+        set: (v) => tuneAirDials({ all: { rays: v } }),
+      },
     ],
   };
 }
@@ -275,19 +249,17 @@ let registered = false;
 export function registerAirDials(): void {
   if (registered) return;
   registered = true;
+  SKY_DIAL_GROUPS.push(hazeGroup);
   SKY_DIAL_GROUPS.push(airOzoneGroup);
-  // Small fixes 1, item 4, and the haze floor's comparison beside it.
-  SKY_DIAL_GROUPS.push(hazeTestGroup);
-  SKY_DIAL_GROUPS.push(hazeFloorGroup);
   for (const [id, name] of AIR_DIAL_WORLDS) SKY_DIAL_GROUPS.push(() => airDialGroup(id, name));
 }
 
 /** The console's `air` part of `__debug.sky({ air })`: the dials moved, words for anything held or refused. */
 export function skyAirArgument(o: unknown): string[] {
   if (o === undefined) return [];
-  if (!o || typeof o !== 'object') return ['air: { <world>: { visibilityKm, steer, blue, ozoneMin, ozoneMax, rayleighFloor, hazeR, hazeG, hazeB, glow, smokeDepth, smokeAngstrom, smokeAlbedo, smokeBrown, smokeHeightKm, smokeThickKm, smokeG, glowLux, glowKelvin }, all: { ozoneMin, ozoneMax, rayleighFloor, starWhite }, haze: { blur, grid, depth, sub, oldFloor } }'];
-  // Small fixes 1, item 4: the haze volume's test dials are no world's: taken out before the worlds' dials are read.
+  if (!o || typeof o !== 'object') return ['air: { <world>: { visibilityKm, steer, blue, ozoneMin, ozoneMax, rayleighFloor, hazeR, hazeG, hazeB, glow, smokeDepth, smokeAngstrom, smokeAlbedo, smokeBrown, smokeHeightKm, smokeThickKm, smokeG, glowLux, glowKelvin }, all: { ozoneMin, ozoneMax, rayleighFloor, starWhite, rays } }'];
+  // A line kept by a player may still name the haze volume's test numbers, no longer dials (its size goes by quality): taken, with a word.
   const { haze, ...worlds } = o as Record<string, unknown>;
-  const said = haze === undefined ? [] : tuneHazeTest(haze);
+  const said = haze === undefined ? [] : ['haze: gone (the quality slider sets its size)'];
   return Object.keys(worlds).length ? [...said, ...tuneAirDials(worlds)] : said;
 }

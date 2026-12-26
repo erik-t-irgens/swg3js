@@ -481,7 +481,7 @@ import { LOOKS_WORN } from './sky/look/lookPictures.ts';
 import { laterZoneLooks } from './sky/look/skyLooks.ts';
 import { endLookScreen } from './sky/bodies/lookBodyMath.ts';
 import { PAIR_TUNE } from './sky/stars.ts';
-import { AIR } from './sky/air/airApi.ts';
+import { AIR, setHazeTier } from './sky/air/airApi.ts';
 import { SEE_HULL } from './sky/air/airHazeMath.ts';
 // Pass 3, wave 1 (maker V): the clouds' switch, pure (SWG's sheets stand down on WebGPU while the march is on).
 import { CLOUD_READS, cloudsMarching } from './sky/clouds/cloudTune.ts';
@@ -2312,6 +2312,8 @@ class App {
     // Every number that starts from the quality, at the one the settings stand nearest and with the player's own in their place, before
     // any world: the clouds', the give-way's, the land's reach and the landmarks (`qualityStarts.ts`).
     standAtQuality(tierNearest(S, screenScale()), S);
+    // And how finely the haze is worked, a size that nobody sets by hand (`airApi.ts`' `HAZE_SIZES`).
+    setHazeTier(QUALITY_NOW.name);
     // The far ground's switch from the Graphics page before any world, so the first arrival loads the bake when it is on.
     if (GPU.webgpu) HORIZON_TUNE.ground = S.farRings && GPU.rt!.look({}).rings === true ? 'rings' : 'tiles';
     else HORIZON_TUNE.ground = S.farRings ? 'rings' : 'tiles';
@@ -26039,6 +26041,7 @@ class App {
     const other = QUALITY_NOW.name !== tier;
     const landmarks = LANDMARK_TUNE.on;
     if (other) standAtQuality(tier);
+    setHazeTier(tier);
     const values = tierValues(tier, screenScale()) as Record<string, unknown>;
     const moved: (keyof Settings)[] = [];
     for (const k of TIER_KEYS) {
