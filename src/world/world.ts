@@ -20,6 +20,7 @@ import type { CityRow } from '../story/cities.ts';
 // Pass 2, wave 1, the air itself (maker A): the world's rows, its twin and its tables (pure; the tables' WebGPU module is a dynamic import inside).
 import { blueIdOf } from '../sky/air/airDials.ts';
 import { AirRun } from '../sky/air/airRun.ts';
+import { MURK } from '../sky/air/murkApi.ts';
 import type { RawGrid } from '../sky/air/murkMap.ts';
 import { MIX_ROWS } from './weatherSchedule';
 // Pass 2, wave 4 (maker A): the space body viewer's Save to game, read again behind every loading screen (pure; no WebGPU build).
@@ -4289,13 +4290,19 @@ export class World {
     this.skyAir?.dispose();
     const run = new AirRun(this.planet.id, sky.data, (file) => pack.url(file), blueIdOf(this.planet.id, this.packId));
     this.skyAir = run;
+    // The clear air goes by the weather's level and by this world's ordinary ground, which the weather's map of areas counted (or,
+    // on a slow machine, names later: the fit is asked for again then).
+    run.byLevel = MURK.levels;
+    this.weather.groundNamed = (name) => run.useGround(name);
+    run.useGround(this.weather.commonGround);
     run.ask();
     if (this.camera) await run.attachTables(this.camera);
   }
 
-  /** The arrival's last wait on the air (pass 2, wave 1, maker A): its rows' fit landed (bounded), so the first frame shown is the fitted sky's. */
+  /** The arrival's last wait on the air: its rows' fit landed (bounded) and its murk laid, so the first frame shown is the fitted sky's with it. */
   private async awaitAirFit(token: number): Promise<boolean> {
     if (this.skyAir) await this.skyAir.ready();
+    await this.weather.murkLaid();
     return token === this.loadToken;
   }
 

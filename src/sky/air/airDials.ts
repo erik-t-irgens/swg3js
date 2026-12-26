@@ -1,7 +1,7 @@
 // The air's sliders. Each world has a group of its own ("The air of ..."): its clear-day visibility, the blue of its clear sky, its
 // steer toward SWG's colours, its own limits on the fit (the ozone, the clean air's strength), its haze's colour, the glow round its
 // sun, and its smoke and ash with the glow from below. Beside them stand the all-worlds limits, and "The haze, all worlds": how
-// strongly the shade of clouds and land shows in the air (`HAZE_RAYS`), which the frame reads itself and nothing is made again for.
+// strongly the shade of clouds and land shows in the air (`HAZE_RAYS`) and the murk of the places (`MURK`), which the frame reads itself.
 // All join the sky's dial set (`src/sky/skyDials.ts`'s `SKY_DIAL_GROUPS`), so the menu's copied line is the sky's helper's own argument:
 // `__debug.sky({ air: { tatooine: { visibilityKm: 25 } } })`, which hands `air` to `tuneAirDials`. Feel is the owner's: each starts
 // where `airParams.ts` says, with its reason there, and nobody tunes it by measuring. Moved, the world's rows take the new haze at
@@ -11,7 +11,8 @@
 import { PLANETS } from '../../data/planets.ts';
 import type { DialGroup, NumberDial } from '../../ui/dials.ts';
 import { SKY_DIAL_GROUPS } from '../skyDials.ts';
-import { AIR_BLUE_RANGE, AIR_DIAL_RANGE, AIR_OZONE, AIR_OZONE_RANGE, AIR_PAINTED_BLUE, AIR_RAYLEIGH, AIR_RAYLEIGH_RANGE, EARTH_POWER, HAZE_RAYS, HAZE_RAYS_RANGE, STAR_WHITE_RANGE, airDialsOf, airStartOf, glowStartOf, smokeStartOf, tuneAirDials } from './airParams.ts';
+import { AIR_BLUE_RANGE, AIR_DIAL_RANGE, AIR_OZONE, AIR_OZONE_RANGE, AIR_PAINTED_BLUE, AIR_RAYLEIGH, AIR_RAYLEIGH_RANGE, ALL_DIAL_NAMES, EARTH_POWER, HAZE_RAYS, HAZE_RAYS_RANGE, STAR_WHITE_RANGE, airDialsOf, airStartOf, glowStartOf, smokeStartOf, tuneAirDials } from './airParams.ts';
+import { MURK, MURK_RANGE, MURK_START } from './murkApi.ts';
 import { STAR_WHITE } from '../stars.ts';
 import type { SmokeDials } from '../look/airProfile.js';
 
@@ -83,7 +84,7 @@ function blueDial(id: string, zone = ''): NumberDial {
     label: zone ? `Blue: ${zone}` : 'Blue of the clear sky',
     note: later
       ? "This zone's own blue: it starts where SWG's painting of this zone put it, and moves this zone alone."
-      : `How blue the clean air is: 2 is the palest, 4 is clean air as on Earth, 6 is bluer than real air gets. Haze and smoke pale it and a red sun tints it, so one number looks different from world to world. It starts where SWG's painted noon sky put it, and its reset goes back there. ${zone ? 'It is this zone\'s alone: each zone has its own, below. ' : ''}The other areas here move with it and keep their difference, never past 2 or 6. The noon light on the ground stays. Seen from space the planet is drawn at 4 until you move this, then at your number.`,
+      : `How blue the clean air is: 2 is the palest, 4 is clean air as on Earth, 6 is bluer than real air gets. Haze and smoke pale it and a red sun tints it, so one number looks different from world to world. It starts where SWG's painted noon sky put it, and its reset goes back there. ${zone ? 'It is this zone\'s alone: each zone has its own, below. ' : ''}It is one blue over the whole land: a swamp or a town has none of its own, only its murk. The noon light on the ground stays. Seen from space the planet is drawn at 4 until you move this, then at your number.`,
     min,
     max,
     step: 0.05,
@@ -221,24 +222,19 @@ export function airOzoneGroup(): DialGroup {
   };
 }
 
-/** The haze's one dial over every world: how strongly shade shows in the air. */
+/** The haze's dials over every world: how strongly shade shows in it, and the murk of the places (`murkApi.ts`, which says why each starts where it does). */
 export function hazeGroup(): DialGroup {
+  const one = (key: 'rays' | 'murk' | 'murkEdgeM' | 'murkHeightM', label: string, [min, max]: readonly [number, number], step: number, unit: string, get: () => number, note: string): NumberDial => ({
+    kind: 'number', key: `air.all.${key}`, label, note, min, max, step, unit, get, set: (v) => tuneAirDials({ all: { [key]: v } }),
+  });
   return {
     title: 'The haze, all worlds',
     note: 'The air between you and what you look at. How thick it is and its colour are each world\'s own, under "The air of ..."; how finely it is worked goes by the Quality slider.',
     dials: [
-      {
-        kind: 'number',
-        key: 'air.all.rays',
-        label: 'Rays in the haze',
-        note: '1 to start: real light, where the air in the shade of a cloud, a hill or a tower holds only the light that comes from all round, so the sunlit air beside it stands out as rays. 0 is no shade in the air at all, as if nothing stood in the sun\'s way. 2 takes twice as much out, darker than real air gets. The shade on the ground stays as it is, and a clear day with nothing in the way looks the same at any number.',
-        min: HAZE_RAYS_RANGE[0],
-        max: HAZE_RAYS_RANGE[1],
-        step: 0.05,
-        unit: '×',
-        get: () => HAZE_RAYS.strength,
-        set: (v) => tuneAirDials({ all: { rays: v } }),
-      },
+      one('murk', 'Area haze', MURK_RANGE.strength, 0.05, '×', () => MURK.strength, `${MURK_START.strength} to start, your answer: half of the murk SWG gives a swamp, a jungle or a misty town over what it gives that world's commonest ground, which stays clear. 1 is all of it, 2 twice as much, 0 none anywhere. The murk lies low on its own land and stays there: you see it from a ridge, walk into it and fly over it.`),
+      one('murkEdgeM', 'Edge of an area', MURK_RANGE.edgeM, 10, 'm', () => MURK.edgeM, `${MURK_START.edgeM} m to start, your "from about 200 m": how wide the strip is over which one place's murk passes into the next one's. Wider is gentler to fly through and blurs small places away. Moved, the map of the murk is made again beside the game, a moment later.`),
+      one('murkHeightM', 'Height of the layer', MURK_RANGE.heightM, 10, 'm', () => MURK.heightM, `${MURK_START.heightM} m to start: how far over the ground the murk reaches before the last of it is gone, thickest at the ground and with no lid to be seen. Lower lets hills and towers stand out of it; higher shuts out more of the sky from inside.`),
+      one('rays', 'Rays in the haze', HAZE_RAYS_RANGE, 0.05, '×', () => HAZE_RAYS.strength, "1 to start: real light, where the air in the shade of a cloud, a hill or a tower holds only the light that comes from all round, so the sunlit air beside it stands out as rays. 0 is no shade in the air at all, as if nothing stood in the sun's way. 2 takes twice as much out, darker than real air gets. The shade on the ground stays as it is, and a clear day with nothing in the way looks the same at any number."),
     ],
   };
 }
@@ -257,7 +253,7 @@ export function registerAirDials(): void {
 /** The console's `air` part of `__debug.sky({ air })`: the dials moved, words for anything held or refused. */
 export function skyAirArgument(o: unknown): string[] {
   if (o === undefined) return [];
-  if (!o || typeof o !== 'object') return ['air: { <world>: { visibilityKm, steer, blue, ozoneMin, ozoneMax, rayleighFloor, hazeR, hazeG, hazeB, glow, smokeDepth, smokeAngstrom, smokeAlbedo, smokeBrown, smokeHeightKm, smokeThickKm, smokeG, glowLux, glowKelvin }, all: { ozoneMin, ozoneMax, rayleighFloor, starWhite, rays } }'];
+  if (!o || typeof o !== 'object') return [`air: { <world>: { visibilityKm, steer, blue, ozoneMin, ozoneMax, rayleighFloor, hazeR, hazeG, hazeB, glow, smokeDepth, smokeAngstrom, smokeAlbedo, smokeBrown, smokeHeightKm, smokeThickKm, smokeG, glowLux, glowKelvin }, all: { ${ALL_DIAL_NAMES} } }`];
   // A line kept by a player may still name the haze volume's test numbers, no longer dials (its size goes by quality): taken, with a word.
   const { haze, ...worlds } = o as Record<string, unknown>;
   const said = haze === undefined ? [] : ['haze: gone (the quality slider sets its size)'];

@@ -6,6 +6,8 @@
 //   - SWG's lighting of the hour kept in `AIR.swg` before the twin writes over it, and the fog-equivalent the rain reads;
 //   - the visibility dial: moved, the rows' haze follows on the next frame, and the storm rows from wherever it stands;
 //   - the mix: a weather row blended in moves the record by numbers, and a frame whose mix stands blends nothing;
+//   - the weather's levels, which the game hands in its place: the air goes by them alone and by no area the player walks into;
+//   - the world's ordinary ground, whose rows the fit goes by, named before the first ask or after it;
 //   - nothing allocated by a frame of the run, steady or with the sun and the weather moving, in twelve fresh processes.
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
@@ -18,6 +20,7 @@ import { PAIR_TUNE, pairDirectionIn } from '../../../src/sky/stars.ts';
 import { AIR_DIALS, F, LUMA_B, LUMA_G, LUMA_R, tuneAirDials, visibilityOf } from '../../../src/sky/air/airParams.ts';
 import { fitReply, fitGradients, fitSkyOf, pictureSampler, type FitRow } from '../../../src/sky/air/airFit.ts';
 import { AIR_LIGHT, TATOOINE_NOON_ELEVATION, TODAY_NOON_KEY } from '../../../src/sky/air/airTwin.ts';
+import { MIX_ROWS } from '../../../src/world/weatherSchedule.ts';
 // @ts-ignore a plain module of the converter's
 import { decodePng } from '../png.mjs';
 
@@ -64,7 +67,7 @@ function dayAt(elevationDeg: number) {
   return { sunDir, moonDir: sunDir.clone().negate(), isDay: elevationDeg > 0 };
 }
 function mixOf(blocks: readonly object[], idx: number[], w: number[]) {
-  const weights = new Float64Array(4);
+  const weights = new Float64Array(8);
   w.forEach((v, i) => (weights[i] = v));
   return { mixLength: idx.length, mixBlock: (i: number) => (i < idx.length ? blocks[idx[i]] : null), mixWeights: weights };
 }
@@ -105,6 +108,58 @@ if (!ALLOC) {
   const v0 = run.twin.version;
   run.heightM = 10; run.overcast = 0.4; run.frame(day, mixOf(T.blocks, [clearIdx, stormIdx], [0.5, 0.5]), lighting());
   ok(run.twin.version === v0, 'and a frame whose mix stands blends nothing');
+  // Four areas at two levels: eight rows, all of them weighed.
+  const eight = Array.from({ length: 8 }, (_, i) => (i % 2 ? stormIdx : clearIdx));
+  run.heightM = 10; run.overcast = 0.4; run.frame(day, mixOf(T.blocks, eight, eight.map((_, i) => (i % 2 ? 0.05 : 0.2))), lighting());
+  ok(MIX_ROWS === 8 && Math.abs(ext(run.twin.record) - (0.8 * ext(reply.records[clearIdx]) + 0.2 * ext(reply.records[stormIdx]))) < 1e-12, 'as many rows as the weather blends (four areas at two levels) are all in it');
+  // The game's own way: by how much of each weather level is in force, whatever rows the sky blends round the player.
+  {
+    const levels = new Float64Array([0, 0.25, 0.75, 0, 0]);
+    const rowAt = (l: number): Float64Array => {
+      for (; l > 0; l--) if (T.blocks.some((b) => b.weatherIndex === l)) break;
+      return reply.records[T.blocks.findIndex((b) => b.weatherIndex === l)];
+    };
+    run.byLevel = levels;
+    run.heightM = 10; run.overcast = 0; run.frame(day, mixOf(T.blocks, [clearIdx], [1]), lighting());
+    ok(Math.abs(ext(run.twin.record) - (0.25 * ext(rowAt(1)) + 0.75 * ext(rowAt(2)))) < 1e-12, `handed the weather's levels, the air is theirs and not the mix's (${f.visibilityKm.toFixed(2)} km between levels 1 and 2)`);
+    const v = run.twin.version;
+    run.heightM = 10; run.overcast = 0; run.frame(day, mixOf(T.blocks, eight, eight.map(() => 0.125)), lighting());
+    ok(run.twin.version === v, 'and walking into another area, whose rows the sky then blends, leaves it as it stands');
+    levels[2] = 0; levels[4] = 0.75;
+    run.heightM = 10; run.overcast = 0; run.frame(day, mixOf(T.blocks, eight, eight.map(() => 0.125)), lighting());
+    ok(run.twin.version !== v && Math.abs(ext(run.twin.record) - (0.25 * ext(rowAt(1)) + 0.75 * ext(rowAt(4)))) < 1e-12, 'while the weather moves it with the areas standing still');
+    run.byLevel = null;
+  }
+  // The world's ordinary ground named: with its count in before the first ask, and after it.
+  {
+    const posted: { id: number; clear: { row: number; shares: readonly number[] } }[] = [];
+    const real = (globalThis as Record<string, unknown>).Worker;
+    (globalThis as Record<string, unknown>).Worker = class {
+      postMessage(m: never): void {
+        posted.push(m);
+      }
+      terminate(): void {}
+    };
+    const town = PLAIN.map((b) => ({ ...b, name: 'town', fog: { enabled: true, min: 0.01, max: 0.01 } }));
+    const blocks = [...town, ...PLAIN];
+    const late = new AirRun('tatooine', { sunElevationDegrees: 67.5, blocks }, (p) => p);
+    late.ask();
+    let arrived = false;
+    void late.ready(60_000).then(() => (arrived = true));
+    late.useGround('global');
+    ok(posted.length === 1 && posted[0].clear.row === 2, "with no count of the areas in, the fit goes by the area SWG names as the world's own, and hearing that very name asks nothing");
+    late.useGround('Town');
+    const answer = (): void => (late as unknown as { take(r: unknown): void }).take(fitReply({ id: posted[posted.length - 1].id, sky: fitSkyOf('tatooine', 67.5, blocks), visibilityKm: 40, gradients: {}, clear: posted[posted.length - 1].clear as never }, null));
+    answer();
+    await Promise.resolve();
+    ok(posted.length === 2 && posted[1].clear.row === 0 && posted[1].clear.shares[4] === 1 && !arrived, "a count that comes while the worker works is asked for at its answer, and the arrival waits for that one");
+    answer();
+    await new Promise((r) => setImmediate(r));
+    const air = late.report().clearAir as { of: string };
+    ok(arrived && posted.length === 2 && air.of === 'town', `then the arrival goes on, under the ordinary ground's own air ("${air.of}")`);
+    late.dispose();
+    (globalThis as Record<string, unknown>).Worker = real;
+  }
   // The dial: moved, the rows follow on the next frame.
   tuneAirDials({ tatooine: { visibilityKm: 20 } });
   run.heightM = 10; run.overcast = 0; run.frame(day, mixOf(T.blocks, [clearIdx], [1]), lighting());
@@ -156,7 +211,12 @@ if (ALLOC) {
   const turn = () => new Promise((r) => setImmediate(r));
   const moving = process.argv.includes('--moving');
   // (pass 2, wave 6, maker K) the pair turned beside the caster, set before any frame as the console would set it
-  if (process.argv.includes('--beside')) PAIR_TUNE.angleDeg = 90;
+  // (and by the weather's levels, as the game runs it, where the other two go by the mix)
+  const levels = new Float64Array([1, 0, 0, 0, 0]);
+  if (process.argv.includes('--beside')) {
+    PAIR_TUNE.angleDeg = 90;
+    run.byLevel = levels;
+  }
   const L = lighting();
   const day = dayAt(40);
   const clearIdx = T.blocks.findIndex((b) => b.weatherIndex === 0);
@@ -173,6 +233,8 @@ if (ALLOC) {
       day.sunDir.z = Math.cos(walk.e) * 0.8;
       mix.mixWeights[1] = walk.k / 2000;
       mix.mixWeights[0] = 1 - mix.mixWeights[1];
+      levels[3] = mix.mixWeights[1];
+      levels[0] = mix.mixWeights[0];
     }
     run.heightM = 10; run.overcast = 0.2; run.frame(day, mix, L);
   };

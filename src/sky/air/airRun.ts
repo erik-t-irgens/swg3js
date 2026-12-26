@@ -15,7 +15,8 @@ import { AIR, AIR_UNITS, type AirTables } from './airApi.ts';
 import { AIR_DIAL_STATE, AIR_FILE_FIELDS, AIR_PAINTED_BLUE, F, LUMA_B, LUMA_G, LUMA_R, airDialsOf, clearDayOf, newAirRecord, ozoneOf, rayleighFloorOf, recordWords, setHazeGlow, setHazeTint, setSmoke, setVisibility, smokeOn, worldRecord, type AirRecord } from './airParams.ts';
 import { AirTwin, DEPTH_FLOATS, IN, MOON_SHARE, PSI_FLOATS, SMOKE_FLOATS, TWIN_STEPS, buildDepthTable, buildPsiTable, buildSmokeTable, sceneUnits, steerGain, writeTwinLighting, type TwinLighting } from './airTwin.ts';
 import { SMOKE_DIAL_NAMES, type SmokeDials } from '../look/airProfile.js';
-import { fitGradients, fitSkyOf, mainClearRow, type FitAsk, type FitReply, type FitRow } from './airFit.ts';
+import { clearAirOf, fitGradients, fitSkyOf, type ClearAir, type FitAsk, type FitReply, type FitRow } from './airFit.ts';
+import { MURK_LEVELS } from './murkApi.ts';
 import { MIX_ROWS } from '../../world/weatherSchedule.ts';
 import { PAIR_TUNE, STAR_WHITE, SYSTEM_SUNS, casterOf, secondOf, starLinear } from '../stars.ts';
 import { registerAirDials } from './airDials.ts';
@@ -49,9 +50,6 @@ export interface AirMix {
 /** The sky's lighting fields the run writes (`SwgSky.lighting`), each a colour and its scale. */
 type Lighting = TwinLighting & { clear: { r: number; g: number; b: number } };
 
-/** Most rows the sky blends at once (`sky.ts`'s `MIX_MAX`). */
-const MIX_MOST = MIX_ROWS;
-
 export class AirRun {
   readonly planet: string;
   readonly twin = new AirTwin();
@@ -62,13 +60,23 @@ export class AirRun {
   private readonly base: AirRecord;
   private readonly basePsi = new Float32Array(PSI_FLOATS);
   /** The mix's rows and weights last blended (so a frame whose mix did not move blends nothing). */
-  private readonly lastRows = new Int32Array(MIX_MOST);
-  private readonly lastWeights = new Float64Array(MIX_MOST);
+  private readonly lastRows = new Int32Array(MIX_ROWS);
+  private readonly lastWeights = new Float64Array(MIX_ROWS);
   private lastN = -1;
-  /** Kept slots the blend is handed. */
+  /** Kept slots the blend is handed: as many as the sky blends rows (the weather's levels are fewer). */
   private readonly mixRecs: AirRecord[] = [];
   private readonly mixPsis: Float32Array[] = [];
-  private readonly mixW = new Float64Array(MIX_MOST);
+  private readonly mixW = new Float64Array(MIX_ROWS);
+  /**
+   * How much of each weather level is in force (`murkApi.ts`' `MURK.levels`, which the weather writes), and the clear air goes by it
+   * alone: walking into a town never changes the sky or how far one sees. Null reads the sky's mix instead, for a sky with no weather
+   * over it (the planet viewer's).
+   */
+  byLevel: ArrayLike<number> | null = null;
+  /** The row whose record each level takes: one of that level, else of the nearest below. */
+  private readonly levelRow = new Int32Array(MURK_LEVELS);
+  /** What the clear air goes by (`clearAirOf`): the world's ordinary ground, once its areas are counted (`useGround`). */
+  private clear: ClearAir;
   /** The second star's colour times its strength (luminance of the caster's share), or null for a world of one. */
   private readonly sun2Rgb: Float64Array | null;
   /** The dials' count last seen, and the visibility the rows were last set to. */
@@ -136,7 +144,7 @@ export class AirRun {
     this.urlOf = urlOf;
     this.sky = { planet, sunElevationDegrees: sky.sunElevationDegrees, blocks: sky.blocks };
     this.base = worldRecord(planet);
-    for (let i = 0; i < MIX_MOST; i++) {
+    for (let i = 0; i < MIX_ROWS; i++) {
       this.mixRecs.push(this.base);
       this.mixPsis.push(this.basePsi);
     }
@@ -146,6 +154,13 @@ export class AirRun {
     this.sun2Rgb = secondOf(planet) ? new Float64Array(3) : null;
     this.secondColour();
     sky.blocks.forEach((b, i) => this.rows.set(b, i));
+    this.clear = clearAirOf(sky.blocks);
+    // Every row of a level is one record, whichever area's it is.
+    for (let l = 0, last = 0; l < MURK_LEVELS; l++) {
+      const i = sky.blocks.findIndex((b) => b.weatherIndex === l);
+      if (i >= 0) last = i;
+      this.levelRow[l] = last;
+    }
     const dials = airDialsOf(planet);
     this.blueSet = airDialsOf(blueId).blue;
     this.clearSet = clearDayOf(planet);
@@ -203,6 +218,17 @@ export class AirRun {
   }
 
   /**
+   * The world's ordinary ground, by its area's name (null: not known): whose rows say how clear the air is and how blue. Its count comes
+   * with the map of areas, before the first ask or, on a slow machine, after it: then the fit is asked for again.
+   */
+  useGround(name: string | null): void {
+    const clear = clearAirOf(this.sky.blocks, name);
+    if (clear.row === this.clear.row) return;
+    this.clear = clear;
+    if (this.fitAsked > 0) this.ask();
+  }
+
+  /**
    * The fit asked of the worker (at load, and again when one of the world's dials moves). One at a time: a slider dragged moves
    * the dials many times while the worker works on one answer (a fifth of a second to two seconds a world), and every ask posted
    * would be worked in turn with only the last one's answer taken, so the sky would stand still for the whole drag and its queue.
@@ -234,7 +260,7 @@ export class AirRun {
     }
     const sky = fitSkyOf(this.planet, this.sky.sunElevationDegrees, this.sky.blocks);
     const gradients: Record<string, string> = {};
-    for (const f of fitGradients(sky)) gradients[f] = this.urlOf(f);
+    for (const f of fitGradients(sky, this.clear)) gradients[f] = this.urlOf(f);
     this.hazeAsked[0] = this.hazeSet[0];
     this.hazeAsked[1] = this.hazeSet[1];
     this.hazeAsked[2] = this.hazeSet[2];
@@ -244,7 +270,7 @@ export class AirRun {
     // The world's saved air's record fields (wave 4b) and its glow round the sun (the fix round's dial, which the saved air's
     // forward glow sets: `bodiesFile.ts`) both handed over; the worker lays the fields, then the glow over them.
     // The colour wave (pass 3, W1): the world's floor on the noon hold's thinning and the star's white share handed over too.
-    const ask: FitAsk = { id: ++this.fitAsked, sky, visibilityKm: this.visSet, gradients, ozoneMin: this.ozSet[0], ozoneMax: this.ozSet[1], hazeTint: [this.hazeSet[0], this.hazeSet[1], this.hazeSet[2]], fileFields: AIR_FILE_FIELDS[this.planet] ?? null, glow: this.glowSet, smoke: { ...this.smokeSet }, rayleighFloor: this.floorSet, starWhite: this.whiteSet, clearDayKm: this.clearSet, blue: this.blueSet };
+    const ask: FitAsk = { id: ++this.fitAsked, sky, visibilityKm: this.visSet, gradients, ozoneMin: this.ozSet[0], ozoneMax: this.ozSet[1], hazeTint: [this.hazeSet[0], this.hazeSet[1], this.hazeSet[2]], fileFields: AIR_FILE_FIELDS[this.planet] ?? null, glow: this.glowSet, smoke: { ...this.smokeSet }, rayleighFloor: this.floorSet, starWhite: this.whiteSet, clearDayKm: this.clearSet, blue: this.blueSet, clear: this.clear };
     this.worker.postMessage(ask);
   }
 
@@ -717,15 +743,23 @@ export class AirRun {
     // (`src/sky/exposure/eyeMath.ts`); under an applied system the sky round's floor (`floorHere`) is light from the whole sky.
   }
 
-  /** The mix's rows blended into the twin, only where a row or a weight moved. */
+  /** The air in force into the twin, only where a row or a weight moved: by the weather's level (`byLevel`), else the mix's rows. */
   private blendMix(mix: AirMix): void {
-    const n0 = mix.mixLength;
-    const n = n0 < MIX_MOST ? n0 : MIX_MOST;
+    const by = this.byLevel;
+    const n0 = by === null ? mix.mixLength : MURK_LEVELS;
+    const n = n0 < MIX_ROWS ? n0 : MIX_ROWS;
     let moved = n !== this.lastN;
     for (let i = 0; i < n; i++) {
-      const b = mix.mixBlock(i);
-      const idx = b === null ? -1 : (this.rows.get(b) ?? -1);
-      const wt = mix.mixWeights[i];
+      let idx = -1;
+      let wt = 0.5;
+      if (by === null) {
+        const b = mix.mixBlock(i);
+        idx = b === null ? -1 : (this.rows.get(b) ?? -1);
+        wt = mix.mixWeights[i];
+      } else {
+        idx = this.levelRow[i];
+        wt = by[i];
+      }
       if (idx !== this.lastRows[i] || wt !== this.lastWeights[i]) moved = true;
       this.lastRows[i] = idx;
       this.lastWeights[i] = wt;
@@ -780,9 +814,11 @@ export class AirRun {
       on: f.on,
       dials: { ...airDialsOf(this.planet) },
       ozoneLimits: { least: this.ozSet[0], most: this.ozSet[1] },
-      // The blue of the clear sky: the id it is kept under, the power the main clear row is drawn at (the last answer's own), SWG's
+      // The clear air: the area it is read off (the world's ordinary ground), and each weather level's sight against the clear day's.
+      clearAir: { of: this.sky.blocks[this.clear.row]?.name ?? null, shares: this.clear.shares.map((v) => Number(v.toFixed(3))), byLevel: this.byLevel !== null },
+      // The blue of the clear sky: the id it is kept under, the power it is drawn at (the last answer's own), SWG's
       // painting's, whether one is chosen, and the clear day the painting was read under.
-      blue: this.lastFit ? { of: this.blueId, inForce: Number((this.lastFit.words[mainClearRow(this.sky.blocks)]?.power ?? this.lastFit.painted).toFixed(2)), painted: Number(this.lastFit.painted.toFixed(2)), chosen: this.blueSet > 0, clearDayKm: this.clearSet } : 'no fit yet',
+      blue: this.lastFit ? { of: this.blueId, inForce: Number((this.lastFit.words[0]?.power ?? this.lastFit.painted).toFixed(2)), painted: Number(this.lastFit.painted.toFixed(2)), chosen: this.blueSet > 0, clearDayKm: this.clearSet } : 'no fit yet',
       level: Number(f.level.toPrecision(4)),
       night: this.twin.out.night,
       visibilityKm: Number(f.visibilityKm.toFixed(2)),

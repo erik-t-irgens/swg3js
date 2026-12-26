@@ -1,6 +1,6 @@
 // The fit's worker (the GPU port's pass 2, wave 1): each row of a world's sky given its air record and the twin's two
 // small tables, off the main thread, behind the loading screen (`airFit.ts` does the work; this carries messages and
-// decodes the gradient pictures the clear rows name, which is where SWG's sky keeps its colour).
+// decodes the gradient picture the clear air's row names, which is where SWG's sky keeps its colour).
 import { fitReply, pictureSampler, type FitAsk } from './airFit.ts';
 
 const scope = self as unknown as { onmessage: ((e: MessageEvent<FitAsk>) => void) | null; postMessage(m: unknown, transfer: Transferable[]): void };

@@ -412,20 +412,23 @@ export function rayDistance(z: number, nx: number, ny: number, tx: number, ty: n
 
 /**
  * The haze past the volume's reach (`HAZE_REACH_M`), into `out` [r, g, b, t]: at the reach the volume's `l` and `t`; past it
- * the transmittance falls on at the reach's own rate, `t^(d / reach)`, and the added light goes on toward the sky view's
- * radiance in that direction (`sky`) as the light behind it is lost, `l + (sky − l) · (1 − t' / t)`, which is the reach's at
- * the reach and the sky itself at an endless distance. Nearer than the reach it is the volume's as it stands.
+ * the clear air's transmittance falls on at the reach's own rate, `clear^(d / reach)`, and the added light goes on toward the sky view's
+ * radiance in that direction (`sky`) as the light behind it is lost, `l + (sky - l) (1 - clear^(d / reach - 1))`, which is the reach's at
+ * the reach and the sky itself at an endless distance. Nearer than the reach it is the volume's as it stands. `murk` is what the murk of
+ * the places along the way lets through (1 with none): it lies before the reach and takes nothing more past it, and `sky` is the sky seen
+ * through it. The card's own is `airHaze.ts`' `airBeyond`.
  */
-export function hazeBeyondIn(d: number, reach: number, l: ArrayLike<number>, t: number, sky: ArrayLike<number>, out: Float64Array | number[]): void {
-  if (!(d > reach) || !(t > 0)) {
+export function hazeBeyondIn(d: number, reach: number, l: ArrayLike<number>, t: number, sky: ArrayLike<number>, out: Float64Array | number[], murk = 1): void {
+  if (!(d > reach)) {
     out[0] = l[0];
     out[1] = l[1];
     out[2] = l[2];
-    out[3] = d > reach ? 0 : t;
+    out[3] = t;
     return;
   }
-  const tt = Math.pow(t, d / reach);
-  const lost = 1 - tt / t;
+  // Held off nought: in thick murk nothing at all is left at the reach.
+  const clear = Math.min(Math.max(t / Math.max(murk, 1e-6), 1e-6), 1);
+  const lost = 1 - Math.pow(clear, d / reach - 1);
   for (let i = 0; i < 3; i++) out[i] = l[i] + (sky[i] - l[i]) * lost;
-  out[3] = tt;
+  out[3] = murk * Math.pow(clear, d / reach);
 }

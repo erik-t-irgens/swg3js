@@ -2,19 +2,19 @@
 // code under node:
 //   - the record: its layout covers every number once, Hillaire's constants stand, a visibility set is a visibility read,
 //     the sun is the star table's own (`src/sky/stars.ts`), records blend by numbers and say when they moved;
-//   - the fit's fog: its density is the sky's own formula (held to `sky.ts`'s text), a row's share of the clear day is its
-//     family's clear row's density over its own, never above one;
+//   - the fit's fog: its density is the sky's own formula (held to `sky.ts`'s text), a weather level's share of the clear day is the
+//     clear day's density over the level's on the world's ordinary ground, whatever stands in the other areas' rows;
 //   - the tint: turned in hue toward a target along the Rayleigh's power law alone, the noon sun's light held where it was,
 //     within its exponent's range; a grey target leaves Earth's; the ozone stays in its range, never under its floor; a
 //     fitted clear row's twilight zenith is blue over green (the review's green dusk); a gradient picture is read with the
 //     dome's own orientation;
-//   - the whole world: weather rows take their family's tint and ozone and differ by their haze alone, and the reply the
-//     worker posts carries one transferable array a row.
+//   - the whole world: every row takes the one clean air, the ordinary ground's, and differs by its level's haze alone, and the
+//     reply the worker posts carries one transferable array a row.
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { AIR_BLUE_RANGE, AIR_FIELD_COUNT, EARTH, F, KOSCHMIEDER, blendRecords, copyRecord, newAirRecord, recordMoved, setVisibility, visibilityOf, worldRecord } from '../../../src/sky/air/airParams.ts';
 import { STAR_WHITE, casterOf, kelvinToLinear, starLinear } from '../../../src/sky/stars.ts';
-import { FOG_FAR_T, OZONE_MAX, OZONE_MIN, fitGradients, fitOzone, fitReply, fitSkyOf, fitTint, fitWorld, holdNoonSun, noonSunLuminance, pictureSampler, rowFogDensity, visibilityShares, type FitRow } from '../../../src/sky/air/airFit.ts';
+import { FOG_FAR_T, OZONE_MAX, OZONE_MIN, clearAirOf, fitGradients, fitOzone, fitReply, fitSkyOf, fitTint, fitWorld, holdNoonSun, noonSunLuminance, pictureSampler, rowFogDensity, type FitRow } from '../../../src/sky/air/airFit.ts';
 import { AirLights, DEPTH_FLOATS, buildDepthTable, viewRadiance } from '../../../src/sky/air/airTwin.ts';
 // @ts-ignore a plain module of the converter's
 import { decodePng } from '../png.mjs';
@@ -69,12 +69,14 @@ const ok = (cond: boolean, msg: string): void => {
   const sky = readFileSync(new URL('../../../src/world/sky.ts', import.meta.url), 'utf8');
   ok(/const CLIENT_FAR_PLANE = 1024;/.test(sky) && /\(CLIENT_FAR_PLANE - 512\) \/ \(2048 - 512\)/.test(sky) && /THREE\.MathUtils\.lerp\(b\.fog\.min, b\.fog\.max, farT\)/.test(sky) && Math.abs(FOG_FAR_T - 1 / 3) < 1e-15, "a row's fog density is the sky's own formula (sky.ts: lerp(min, max, (1024 - 512) / (2048 - 512)))");
   const row = (name: string, w: number, min: number, max: number, on = true): FitRow => ({ name, weatherIndex: w, ramp: null, fog: { enabled: on, min, max } });
-  const rows = [row('global', 0, 0.005, 0.002), row('global', 4, 0.043, 0.043), row('town', 0, 0.008, 0.008), row('town', 1, 0.004, 0.004), row('town', 3, 0.08, 0.08), row('far', 2, 0.04, 0.04), row('nofog', 0, 0, 0, false)];
-  const s = visibilityShares(rows);
-  const d0 = rowFogDensity(rows[0]);
-  ok(s[0] === 1 && Math.abs(s[1] - d0 / 0.043) < 1e-12, `a storm row's share is its family's clear row's density over its own (${s[1].toFixed(3)} of the clear day)`);
-  ok(s[2] === 1 && s[3] === 1 && Math.abs(s[4] - 0.1) < 1e-12, "each family by its own clear row, and a weather row clearer than its clear row is held at a clear day's");
-  ok(Math.abs(s[5] - d0 / 0.04) < 1e-12 && s[6] === 1, "a family with no clear row takes the world's global one; a row with no fog sees the clear day's");
+  const rows = [row('town', 0, 0.008, 0.008), row('town', 1, 0.004, 0.004), row('town', 3, 0.08, 0.08), row('global', 0, 0.005, 0.002), row('global', 4, 0.043, 0.043), row('far', 2, 0.04, 0.04), row('nofog', 0, 0, 0, false)];
+  const d0 = rowFogDensity(rows[3]);
+  const near = (a: readonly number[], b: readonly number[]): boolean => a.length === 5 && a.every((v, i) => Math.abs(v - b[i]) < 1e-12);
+  const g = clearAirOf(rows);
+  ok(g.row === 3 && near(g.shares, [1, 1, 1, 1, d0 / 0.043]), `with nobody's count of the areas the clear air is the area SWG names as the world's own: a level's share is the clear day's density over the level's, a level with no row the nearest below (a severe storm sees ${g.shares[4].toFixed(3)} of the clear day)`);
+  const t = clearAirOf(rows, 'Town');
+  ok(t.row === 0 && near(t.shares, [1, 1, 1, 0.1, 0.1]), "counted, it is the ordinary ground's by its name, case aside, and worse weather never sees further: a level clearer than the one before it is held at that one's");
+  ok(near(clearAirOf(rows, 'nofog').shares, [1, 1, 1, 1, 1]) && clearAirOf(rows, 'nosuch').row === 3 && clearAirOf([]).row === -1, 'ground with no fog on a clear day has nothing to measure by; a name the table knows nothing of falls back on the first; no rows, no row');
 }
 
 // ---------------------------------------------------------------- the tint and the ozone
@@ -181,16 +183,19 @@ const ok = (cond: boolean, msg: string): void => {
     { name: 'town', weatherIndex: 0, ramp: null, fog: { enabled: true, min: 0.005, max: 0.002 }, gradientSky: 'g.png' },
     { name: 'town', weatherIndex: 4, ramp: null, fog: { enabled: true, min: 0.043, max: 0.043 } },
   ];
-  // A sky-blue picture for the town's clear row.
+  // A sky-blue picture for the town's clear row, whose ground covers the most of this world.
   const px = new Uint8Array(4 * 4 * 4);
   for (let i = 0; i < 16; i++) px.set([120, 170, 235, 255], i * 4);
   const sampler = pictureSampler(new Map([['g.png', { width: 4, height: 4, data: px }]]));
-  const r = fitWorld({ planet: 'tatooine', sunElevationDegrees: 67.5, blocks }, 30, sampler);
+  const world = { planet: 'tatooine', sunElevationDegrees: 67.5, blocks };
+  const counted = clearAirOf(blocks, 'town');
+  const r = fitWorld(world, 30, sampler, undefined, undefined, undefined, null, null, undefined, 30, 0, counted);
   ok(r.rows.length === 4 && r.depth.length > 0, `every row answered, one table of column densities for the world (${r.rows.length} rows, ${r.distinct} distinct, ${r.ms.toFixed(0)} ms)`);
-  const town = r.rows[2];
-  const storm = r.rows[3];
-  ok(town.tint.some((t) => t !== 1) && storm.tint.every((t, i) => t === town.tint[i]) && storm.ozone === town.ozone, "a weather row takes its family's clear row's tint and ozone");
-  ok(Math.abs(visibilityOf(town.record) - 30) < 1e-9 && Math.abs(visibilityOf(storm.record) - 30 * storm.visShare) < 1e-9 && storm.record[F.rayB] === town.record[F.rayB], `and differs from it by its haze alone (the dial's 30 km, the storm ${visibilityOf(storm.record).toFixed(2)} km)`);
+  const tint = r.rows[2].tint;
+  ok(tint.some((t) => t !== 1) && r.rows.every((a) => a.tint.every((t, i) => t === tint[i]) && a.ozone === r.rows[2].ozone && a.record[F.rayB] === r.rows[2].record[F.rayB]), "every row of the world, the other area's too, wears the one clean air read off the ordinary ground's picture: walking into another area never turns the sky another blue");
+  ok(r.rows.every((a, i) => Math.abs(visibilityOf(a.record) - 30 * counted.shares[blocks[i].weatherIndex]) < 1e-9) && r.rows[1].visShare === counted.shares[3] && counted.shares[3] === 1 && counted.shares[4] < 0.1, `and rows differ by their weather level's haze alone, the ordinary ground's own (the dial's 30 km, a severe storm ${visibilityOf(r.rows[3].record).toFixed(2)} km)`);
+  const named = fitWorld(world, 30, sampler);
+  ok(named.rows.every((a) => a.tint.every((t) => t === 1)) && named.rows[1].visShare < 0.2 && fitGradients(world).length === 0 && fitGradients(world, counted).join() === 'g.png', "with no count it is SWG's own `global`, which has no picture here: its fog, no tint, and no picture to fetch");
   const reply = fitReply({ id: 7, sky: { planet: 'tatooine', sunElevationDegrees: 67.5, blocks }, visibilityKm: 30, gradients: {} }, sampler);
   const bufs = [reply.depth.buffer, ...reply.records.map((a) => a.buffer), ...reply.psis.map((a) => a.buffer)];
   ok(reply.id === 7 && !reply.error && new Set(bufs).size === bufs.length, 'the reply the worker posts carries one array of its own a row, so each can be transferred');

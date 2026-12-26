@@ -18,6 +18,7 @@ import { FX_CAMERA } from '../../core/fx/pass.ts';
 import { AIR, AIR_SIZES, AIR_UNITS, HAZE_PASS, HAZE_REACH_M, HAZE_SIZES, HAZE_SUB, HAZE_TIER, type AirNode, type AirNodes, type AirTables, type HazeTier } from './airApi.ts';
 import { DIFFUSIVITY, GLOW_PHASE, SMOKE_STEPS } from '../look/airProfile.js';
 import { AIR_FIELD_COUNT, F, HAZE_RAYS, copyRecord, newAirRecord, recordMoved, recordWords, type AirRecord } from './airParams.ts';
+import { MURK_STORE, MurkHeld, murkOnCard } from './murkNodes.ts';
 // (the sky round, maker L, F) an eclipse's shadow at each sample of the air (`skyShade.ts`' card record, `gpu`)
 import { SKY_MOTION } from '../system/skyMotion.ts';
 import { SHADE_AIR } from '../system/skyShade.ts';
@@ -99,8 +100,8 @@ function kept<T extends Storage3DTexture | StorageTexture>(t: T, name: string): 
 }
 /**
  * The haze's three pictures at `w` columns, `h` rows and `d` slices: the volume every drawer reads; its cells, twice as deep (each one's
- * own light in the first `d` slices, and in the second what the shade keeps out of it); and the flat one, what the shade keeps out of
- * each whole column.
+ * own light in the first `d` slices, with the murk's thickness there beside it, and in the second how far that light stands under the clear
+ * air's alone); and the flat one, the same for each whole column, with what the murk along it lets through.
  */
 function newHaze(w: number, h: number, d: number): { volume: Storage3DTexture; cells: Storage3DTexture; flat: StorageTexture } {
   return { volume: kept(new Storage3DTexture(w, h, d), 'air-haze'), cells: kept(new Storage3DTexture(w, h, d * 2), 'air-haze-cells'), flat: kept(new StorageTexture(w, h), 'air-haze-flat') };
@@ -201,6 +202,8 @@ class Tables implements AirTables {
    * in km (`AIR.frame.trueHeightKm`: below the datum too, never held).
    */
   private readonly uHaze = new THREE.Vector4(1.5, 1.5, 1.5, 0.5);
+  /** The murk of the world's places, the haze's own light alone reads it (`murkNodes.ts`). */
+  private readonly murk = new MurkHeld();
   /** The quality tier the volume stands at (`HAZE_SIZES`). */
   private hazeTier: HazeTier = HAZE_TIER.name;
   private readonly zero = new THREE.Vector3(0, 0, 0);
@@ -210,9 +213,9 @@ class Tables implements AirTables {
   private readonly msTarget: THREE.RenderTarget;
   private readonly svTarget: THREE.RenderTarget;
   private volume: Storage3DTexture;
-  /** Each cell's own light and what the shade keeps out of it (`newHaze`): written and read inside the haze's two computes alone. */
+  /** Each cell's own light and how far it stands under the clear air's (`newHaze`): written and read inside the haze's two computes alone. */
   private cells: Storage3DTexture;
-  /** The flat picture: what the shade keeps out of each column (`skyShade`'s). */
+  /** The flat picture: what the sky's light has too much along each column, and what the murk there lets through (`skyShade`'s). */
   private flat: StorageTexture;
   /**
    * Every node made over the haze volume (the compute's store, each reader's from `hazeAt`, the probe's), held weakly: a volume
@@ -459,6 +462,7 @@ class Tables implements AirTables {
     y.y = (2 * e[0]) / this.uHaze.x;
     y.z = (2 * e[5]) / this.uHaze.y;
     this.tellWhose();
+    this.murk.write(cw);
     this.uStore.y = HAZE_PASS.stands ? 1 : 0;
     const prev = r.getRenderTarget();
     try {
@@ -742,8 +746,8 @@ class Tables implements AirTables {
   }
 
   /** The uniform objects, for the graphs (built once). */
-  get u(): { u0: THREE.Vector4; u1: THREE.Vector4; u2: THREE.Vector4; u3: THREE.Vector4; u4: THREE.Vector4; u5: THREE.Vector3; u6: THREE.Vector4; u7: THREE.Vector4; u8: THREE.Vector4; view: THREE.Vector4; sun: THREE.Vector3; sun2: THREE.Vector3; moon: THREE.Vector3; sunTop: THREE.Vector3; sun2Top: THREE.Vector3; moonTop: THREE.Vector3; gain: THREE.Vector3; sunRadius: THREE.Vector2; store: THREE.Vector2; camTurn: THREE.Matrix4; projInv: THREE.Matrix4; volume: Storage3DTexture; cells: Storage3DTexture; shade: THREE.Vector4[]; sunAir: THREE.Vector3; sun2Air: THREE.Vector3; bodyTop: THREE.Vector3; ringDir: THREE.Vector4; ringTop: THREE.Vector4; sunCam: THREE.Vector4; haze: THREE.Vector4; rays: THREE.Vector4; whose: THREE.Vector4; flat: StorageTexture } {
-    return { u0: this.u0, u1: this.u1, u2: this.u2, u3: this.u3, u4: this.u4, u5: this.u5, u6: this.u6, u7: this.u7, u8: this.u8, view: this.uView, sun: this.uSun, sun2: this.uSun2, moon: this.uMoon, sunTop: this.uSunTop, sun2Top: this.uSun2Top, moonTop: this.uMoonTop, gain: this.uGain, sunRadius: this.uSunRadius, store: this.uStore, camTurn: this.camTurn, projInv: this.projInv, volume: this.volume, cells: this.cells, shade: this.uShade, sunAir: this.uSunAir, sun2Air: this.uSun2Air, bodyTop: this.uBodyTop, ringDir: this.uRingDir, ringTop: this.uRingTop, sunCam: this.uSunCam, haze: this.uHaze, rays: this.uRays, whose: this.uWhose, flat: this.flat };
+  get u(): { u0: THREE.Vector4; u1: THREE.Vector4; u2: THREE.Vector4; u3: THREE.Vector4; u4: THREE.Vector4; u5: THREE.Vector3; u6: THREE.Vector4; u7: THREE.Vector4; u8: THREE.Vector4; view: THREE.Vector4; sun: THREE.Vector3; sun2: THREE.Vector3; moon: THREE.Vector3; sunTop: THREE.Vector3; sun2Top: THREE.Vector3; moonTop: THREE.Vector3; gain: THREE.Vector3; sunRadius: THREE.Vector2; store: THREE.Vector2; camTurn: THREE.Matrix4; projInv: THREE.Matrix4; volume: Storage3DTexture; cells: Storage3DTexture; shade: THREE.Vector4[]; sunAir: THREE.Vector3; sun2Air: THREE.Vector3; bodyTop: THREE.Vector3; ringDir: THREE.Vector4; ringTop: THREE.Vector4; sunCam: THREE.Vector4; haze: THREE.Vector4; rays: THREE.Vector4; whose: THREE.Vector4; murk: MurkHeld; flat: StorageTexture } {
+    return { u0: this.u0, u1: this.u1, u2: this.u2, u3: this.u3, u4: this.u4, u5: this.u5, u6: this.u6, u7: this.u7, u8: this.u8, view: this.uView, sun: this.uSun, sun2: this.uSun2, moon: this.uMoon, sunTop: this.uSunTop, sun2Top: this.uSun2Top, moonTop: this.uMoonTop, gain: this.uGain, sunRadius: this.uSunRadius, store: this.uStore, camTurn: this.camTurn, projInv: this.projInv, volume: this.volume, cells: this.cells, shade: this.uShade, sunAir: this.uSunAir, sun2Air: this.uSun2Air, bodyTop: this.uBodyTop, ringDir: this.uRingDir, ringTop: this.uRingTop, sunCam: this.uSunCam, haze: this.uHaze, rays: this.uRays, whose: this.uWhose, murk: this.murk, flat: this.flat };
   }
 
   /** The targets' textures, for the graphs. */
@@ -1116,6 +1120,8 @@ function makeGraphs(t: Tables): { transmittance: NodeMaterial; multiScatter: Nod
   const sunCam = live(U.sunCam);
   const rays = live(U.rays);
   const whose = live(U.whose);
+  // The murk of the world's places (`murkNodes.ts`).
+  const murk = murkOnCard(U.murk);
   // The two slow tables read by a height over the sphere, km from nought to the air's top, and never by a distance from the planet's
   // middle: the card holds 6,360 km to half a metre, and a height worked as one such distance less another goes up in those steps.
   const airDeep = top.sub(bottom);
@@ -1179,6 +1185,10 @@ function makeGraphs(t: Tables): { transmittance: NodeMaterial; multiScatter: Nod
    *
    * The light is worked as in clear air and what the shade keeps out of it apart from it, never more than all of it: the two are kept
    * side by side, for the sky's own light (`skyShade`) needs the second alone.
+   *
+   * With murk in the world (`murk`) the first of them is all the light there is, the murk's and the shaded clear air's, for each unit of
+   * their thickness together, and the murk's own thickness stands in its fourth number. The second is how much more than that the clear air
+   * alone, with nothing in the sun's way, holds for each unit of its own: under nought where the murk is the brighter.
    */
   const hazeLight = Fn(() => {
     const cols = uint(hz.x);
@@ -1194,6 +1204,10 @@ function makeGraphs(t: Tables): { transmittance: NodeMaterial; multiScatter: Nod
     const L = vec3(0).toVar('airHcL');
     const gone = vec3(0).toVar('airHcGone');
     const depth = vec3(0).toVar('airHcDeep');
+    // With murk: all the light of the cell, seen through all its air, and the murk's own thickness.
+    const murky = murk.on().toVar('airHcMurky');
+    const both = vec3(0).toVar('airHcBoth');
+    const own = float(0).toVar('airHcOwn');
     Loop({ start: 0, end: HAZE_SUB, type: 'int', condition: '<', name: 'k' }, ({ k }: Any) => {
       const tm = from.add(dt.mul(float(k).add(0.5))).toVar('airHTm');
       const { p, rr, h, m, dS, sigma } = airAlong(d, tm);
@@ -1217,9 +1231,9 @@ function makeGraphs(t: Tables): { transmittance: NodeMaterial; multiScatter: Nod
       const ls2 = float(sunReach(place, null, 2).solid).toVar('airHLs2');
       // Each body by its own share of either answer (`tellWhose`): a share of nought leaves its light whole.
       const kept = (said: Any, share: Any): Any => float(1).sub(share.mul(float(1).sub(said)));
-      const lit1 = kept(cs, whose.z).mul(kept(ls, whose.x));
-      const lit2 = kept(ls2, rays.w);
-      const lit3 = kept(cs, whose.w).mul(kept(ls, whose.y));
+      const lit1 = kept(cs, whose.z).mul(kept(ls, whose.x)).toVar('airHLit1');
+      const lit2 = kept(ls2, rays.w).toVar('airHLit2');
+      const lit3 = kept(cs, whose.w).mul(kept(ls, whose.y)).toVar('airHLit3');
       const muSun = p.dot(sunDir).div(rr).toVar('airHMu1');
       const muSun2 = p.dot(sun2Dir).div(rr).toVar('airHMu2');
       const muMoon = p.dot(moonDir).div(rr).toVar('airHMu3');
@@ -1228,10 +1242,14 @@ function makeGraphs(t: Tables): { transmittance: NodeMaterial; multiScatter: Nod
       const by1 = throughAt(h, muSun).toVar('airHBy1');
       const by2 = throughAt(h, muSun2).toVar('airHBy2');
       const by3 = throughAt(h, muMoon).toVar('airHBy3');
-      const S = lightSum(top1, by1, roundAt(h, muSun), d.dot(sunDir), sR, sM, sS)
-        .add(lightSum(top2, by2, roundAt(h, muSun2), d.dot(sun2Dir), sR, sM, sS))
-        .add(lightSum(moonTop, by3, roundAt(h, muMoon), d.dot(moonDir), sR, sM, sS))
-        .add(sR.add(sM).add(sS).mul(glowAt(h))).toVar('airHS');
+      const round1 = roundAt(h, muSun).toVar('airHRound1');
+      const round2 = roundAt(h, muSun2).toVar('airHRound2');
+      const round3 = roundAt(h, muMoon).toVar('airHRound3');
+      const glow = glowAt(h).toVar('airHGlow');
+      const S = lightSum(top1, by1, round1, d.dot(sunDir), sR, sM, sS)
+        .add(lightSum(top2, by2, round2, d.dot(sun2Dir), sR, sM, sS))
+        .add(lightSum(moonTop, by3, round3, d.dot(moonDir), sR, sM, sS))
+        .add(sR.add(sM).add(sS).mul(glow)).toVar('airHS');
       const took = straight(top1, by1.mul(float(1).sub(lit1)), d.dot(sunDir), sR, sM, sS)
         .add(straight(top2, by2.mul(float(1).sub(lit2)), d.dot(sun2Dir), sR, sM, sS))
         .add(straight(moonTop, by3.mul(float(1).sub(lit3)), d.dot(moonDir), sR, sM, sS));
@@ -1239,19 +1257,56 @@ function makeGraphs(t: Tables): { transmittance: NodeMaterial; multiScatter: Nod
       const share = exp(depth.negate()).mul(stepIntegral(sigma, dt)).toVar('airHShare');
       L.addAssign(share.mul(S.sub(less)));
       gone.addAssign(share.mul(less));
+      // The murk of the place on this step, where the world has any: its air and the light it gives off beside the clear air's, both seen
+      // through both. The shade is kept out of the sun's own light and of what that beam gave back, by the same strength and never more
+      // than there is.
+      If(murky, () => {
+        const here = murk.stretch(d, hm, place.height, dt.mul(1000));
+        const M = vec3(0).toVar('airHMurk');
+        If(here.thick.greaterThan(0), () => {
+          const lights = (top: Any, by: Any, round: Any, way: Any, sine: Any, lit: Any): Any => {
+            const q = murk.lit(here, sine, mieG);
+            const from = by.mul(miePhase(d.dot(way)).mul(q.beam).add(q.back)).toVar();
+            const all = from.add(round.mul(q.round)).toVar();
+            return top.mul(all.sub(min(from.mul(float(1).sub(lit)).mul(rays.x), all)));
+          };
+          M.assign(
+            mieTint.mul(here.thick).mul(
+              lights(top1, by1, round1, sunDir, muSun, lit1)
+                .add(lights(top2, by2, round2, sun2Dir, muSun2, lit2))
+                .add(lights(moonTop, by3, round3, moonDir, muMoon, lit3))
+                .add(glow),
+            ),
+          );
+        });
+        both.addAssign(exp(depth.add(own).negate()).mul(stepIntegral(sigma.add(here.thick), dt)).mul(S.sub(less).add(M)));
+        own.addAssign(here.thick.mul(dt));
+      });
       depth.addAssign(sigma.mul(dt));
     });
-    const keep = (v: Any, page: Any): void => {
-      const cell = t.keepCellNode(storageTexture3D(U.cells, ivec3(int(ix), int(iy), page), vec4(min(v.div(max(depth, 1e-12)).mul(storeK), AIR_STORE_MOST), 1)));
+    const one = L.div(max(depth, 1e-12)).toVar('airHcOne');
+    const other = gone.div(max(depth, 1e-12)).toVar('airHcOther');
+    If(murky, () => {
+      const alone = L.add(gone).div(max(depth, 1e-12));
+      one.assign(both.div(max(depth.add(own), 1e-12)));
+      other.assign(alone.sub(one));
+    });
+    const keep = (v: Any, beside: Any, page: Any): void => {
+      const cell = t.keepCellNode(storageTexture3D(U.cells, ivec3(int(ix), int(iy), page), vec4(clamp(v.mul(storeK), -AIR_STORE_MOST, AIR_STORE_MOST), beside)));
       cell.toWriteOnly();
       cell.toStack();
     };
-    keep(L, int(iz));
-    keep(gone, int(iz).add(int(hz.z)));
+    keep(one, min(own.mul(MURK_STORE), AIR_STORE_MOST), int(iz));
+    keep(other, 1, int(iz).add(int(hz.z)));
   })().compute(U.haze.x * U.haze.y * U.haze.z, [64]);
   /**
    * Each column's cells summed from the camera outward, each slice stored as it is passed: the light so far and what gets through. What
    * the shade keeps out is summed the same way beside it, and the whole column's is the flat picture's.
+   *
+   * With murk the flat picture is what the clear air alone would have given, seen through the whole column's murk, less what there is, and
+   * its fourth number what that murk lets through: whoever has the sky's own light that way, which is the clear air's to space, then puts it
+   * right by the two (`airHaze.ts`' `skyLeft`). No map is read here: a cell brings its murk's thickness with it. With none the sums are the
+   * clear air's own lines, so a world without murk keeps its very numbers.
    */
   const hazeSum = Fn(() => {
     const cols = uint(hz.x);
@@ -1261,9 +1316,13 @@ function makeGraphs(t: Tables): { transmittance: NodeMaterial; multiScatter: Nod
     const L = vec3(0).toVar('airHzL');
     const gone = vec3(0).toVar('airHzGone');
     const Tr = vec3(1).toVar('airHzT');
+    // With murk: what it has let through so far, and the light of the clear air alone.
+    const murky = murk.on().toVar('airHzMurky');
+    const by = float(1).toVar('airHzBy');
+    const alone = vec3(0).toVar('airHzAlone');
     Loop({ start: 0, end: int(hz.z), type: 'int', condition: '<' }, ({ i }: Any) => {
       const { from, dt } = sliceSteps(i);
-      const cell = vec3(t.keepCellNode(texture3DLoad(U.cells, ivec3(int(ix), int(iy), i))).rgb).toVar('airHzCell');
+      const cell = vec4(t.keepCellNode(texture3DLoad(U.cells, ivec3(int(ix), int(iy), i)))).toVar('airHzCell');
       const less = vec3(t.keepCellNode(texture3DLoad(U.cells, ivec3(int(ix), int(iy), i.add(int(hz.z))))).rgb).toVar('airHzLess');
       const depth = vec3(0).toVar('airHzDeep');
       Loop({ start: 0, end: HAZE_SUB, type: 'int', condition: '<', name: 'k' }, ({ k }: Any) => {
@@ -1271,16 +1330,26 @@ function makeGraphs(t: Tables): { transmittance: NodeMaterial; multiScatter: Nod
         const { sigma } = airAlong(d, tm);
         depth.addAssign(sigma.mul(dt));
       });
-      L.addAssign(Tr.mul(cell).mul(depth));
-      gone.addAssign(Tr.mul(less).mul(depth));
+      If(murky, () => {
+        const own = cell.a.div(MURK_STORE).toVar('airHzOwn');
+        L.addAssign(Tr.mul(by).mul(cell.rgb).mul(depth.add(own)));
+        alone.addAssign(Tr.mul(cell.rgb.add(less)).mul(depth));
+        by.mulAssign(exp(own.negate()));
+      }).Else(() => {
+        L.addAssign(Tr.mul(cell.rgb).mul(depth));
+        gone.addAssign(Tr.mul(less).mul(depth));
+      });
       Tr.mulAssign(exp(depth.negate()));
       // The light as the cells hold it, times the frame's store as the sky view's is; what gets through, a share, as it is.
-      const slice = t.keepVolumeNode(storageTexture3D(U.volume, ivec3(int(ix), int(iy), i), vec4(min(L.mul(gain), AIR_STORE_MOST), Tr.x.add(Tr.y).add(Tr.z).div(3))));
+      const slice = t.keepVolumeNode(storageTexture3D(U.volume, ivec3(int(ix), int(iy), i), vec4(min(L.mul(gain), AIR_STORE_MOST), Tr.x.add(Tr.y).add(Tr.z).div(3).mul(by))));
       slice.toWriteOnly();
       slice.toStack();
     });
-    // Nought while no haze pass stands to take it off the sky (`HAZE_PASS`).
-    const flat = t.keepFlatNode(storageTexture(U.flat, ivec2(int(ix), int(iy)), vec4(min(gone.mul(gain).mul(store.y), AIR_STORE_MOST), 1)));
+    If(murky, () => {
+      gone.assign(alone.mul(by).sub(L));
+    });
+    // Nought, and all of it let through, while no haze pass stands to put the sky right by it (`HAZE_PASS`).
+    const flat = t.keepFlatNode(storageTexture(U.flat, ivec2(int(ix), int(iy)), vec4(clamp(gone.mul(gain).mul(store.y), -AIR_STORE_MOST, AIR_STORE_MOST), select(store.y.greaterThan(0.5), by, float(1)))));
     flat.toWriteOnly();
     flat.toStack();
   })().compute(U.haze.x * U.haze.y, [64]);
@@ -1316,7 +1385,8 @@ function makeGraphs(t: Tables): { transmittance: NodeMaterial; multiScatter: Nod
       return vec4(h.rgb.div(storeK), h.a);
     },
     skyShade(ndc: Any): Any {
-      return t.keepFlatNode(texture(t.flatNow, vec2(ndc.x.mul(0.5).add(0.5), ndc.y.mul(0.5).add(0.5)))).level(0).rgb.div(storeK);
+      const f = t.keepFlatNode(texture(t.flatNow, vec2(ndc.x.mul(0.5).add(0.5), ndc.y.mul(0.5).add(0.5)))).level(0);
+      return vec4(f.rgb.div(storeK), f.a);
     },
     // Pass 3, wave 1 (maker V): the clouds' light reads the two slow tables at each sample's own height (held inside the air).
     transmittanceAt(heightKm: Any, mu: Any): Any {

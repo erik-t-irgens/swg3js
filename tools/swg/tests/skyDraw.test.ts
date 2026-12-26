@@ -544,7 +544,7 @@ function standInTables(): AirTables {
     skyRadiance: (dir: Any) => vec3(dir.y.mul(0.1), 0.2, 0.3),
     transmittanceToSpace: (dir: Any) => vec3(dir.y.max(0)),
     hazeAt: (ndc: Any, d: Any) => vec4(ndc.x.mul(0), d.mul(1e-5), 0.1, float(1).sub(d.mul(1e-5))),
-    skyShade: (ndc: Any) => vec3(ndc.y.mul(0.01), 0.02, 0.03),
+    skyShade: (ndc: Any) => vec4(ndc.y.mul(0.01), 0.02, 0.03, float(0.9).add(ndc.y.mul(0.01))),
     nodes,
     frame: () => {},
     ready: true,
@@ -598,16 +598,16 @@ function sceneTarget(w: number, h: number, see: boolean): THREE.RenderTarget {
   ok(ifAt > 0 && reads.every((r) => body.indexOf(r) > 0 && body.indexOf(r) < ifAt), "every picture the haze reads is read before the haze branches (three writes a `select` out as an `if`)");
   // The rule past the volume's reach, its own lines run over the volume's answer and the sky's, against the pure module's.
   {
-    const T = { ...tslMakers(false), pow: (a: TslV, b: TslV | number) => a.op(b, Math.pow), HAZE_NUMBERS, HAZE_REACH_M };
+    const T = { ...tslMakers(false), pow: (a: TslV, b: TslV | number) => a.op(b, Math.pow), clamp: (a: TslV, lo: number, hi: number) => a.max(lo).min(hi), HAZE_NUMBERS, HAZE_REACH_M };
     const lines = haze.slice(haze.indexOf('{\n', haze.indexOf('export function airBeyond(')) + 2, haze.indexOf('\n}\n', haze.indexOf('export function airBeyond(')));
     const want = [0, 0, 0, 0];
     let worst = 0;
     for (const t of [0.9, 0.4, 0.02]) {
       const near = [0.3, 0.42, 0.61];
       const sky = [0.5, 0.71, 1.2];
-      for (const d of [40, 9000, HAZE_REACH_M, HAZE_REACH_M + 1, 40000, 90000]) {
-        const got = tslRun(lines, { ...T, h: new TslV([...near, t], false), skyL: new TslV(sky, false), dist: new TslV([d], false), name: 'a' }) as { t: TslV; l: TslV };
-        hazeBeyondIn(d, HAZE_REACH_M, near, t, sky, want);
+      for (const murk of [1, 0.6]) for (const d of [40, 9000, HAZE_REACH_M, HAZE_REACH_M + 1, 40000, 90000]) {
+        const got = tslRun(lines, { ...T, murk: T.float(murk), h: new TslV([...near, t * murk], false), skyL: new TslV(sky, false), dist: new TslV([d], false), name: 'a' }) as { t: TslV; l: TslV };
+        hazeBeyondIn(d, HAZE_REACH_M, near, t * murk, sky, want, murk);
         for (let i = 0; i < 3; i++) worst = Math.max(worst, Math.abs(got.l.n[i] - want[i]));
         worst = Math.max(worst, Math.abs(got.t.n[0] - want[3]));
       }
@@ -640,8 +640,8 @@ function sceneTarget(w: number, h: number, see: boolean): THREE.RenderTarget {
       };
       /** The rule as it stands in a program: its two `if`s, their arms and what they are handed, under one set of names. */
       const rule = (wgsl: string, name: string, dist: string): string => {
-        const s = flat(wgsl).replaceAll(`${name}T`, 'T').replaceAll(`${name}L`, 'L').replaceAll(`${name}H`, 'H').replaceAll(`${name}Sky`, 'SKY').replaceAll(dist, 'DIST');
-        const m = /if \( \( DIST > 24000\.0 \) \) \{ (\w+) = pow\([^;]*; \} else \{ [^}]*\} T = \w+; if \( \( DIST > 24000\.0 \) \) \{[^}]*\} else \{[^}]*\} L = \w+;/.exec(s);
+        const s = flat(wgsl).replaceAll(`${name}T`, 'T').replaceAll(`${name}L`, 'L').replaceAll(`${name}H`, 'H').replaceAll(`${name}Sky`, 'SKY').replaceAll(`${name}Gone`, 'GONE').replaceAll(dist, 'DIST');
+        const m = /if \( \( DIST > 24000\.0 \) \) \{ (\w+) = [^;]*pow\([^;]*; \} else \{ [^}]*\} T = \w+; if \( \( DIST > 24000\.0 \) \) \{[^}]*\} else \{[^}]*\} L = \w+;/.exec(s);
         const names = new Map<string, string>();
         return (m?.[0] ?? '').replace(/node(?:Var|Const)\d+/g, (q) => names.get(q) ?? (names.set(q, `v${names.size}`), `v${names.size - 1}`));
       };
@@ -680,7 +680,7 @@ function sceneTarget(w: number, h: number, see: boolean): THREE.RenderTarget {
       m.transparent = false;
       const solid = own(hazeFogNode());
       ok(seeAsked > 0 && /swgSeeAirSky/.test(seen), 'a see-through thing past the reach takes the sky with the shade off');
-      ok(asked === 0 && /swgSeeAirSky/.test(solid) && rule(solid, 'swgSeeAir', 'swgSeeAirDist') === pass, 'a solid that hazes itself goes by the same rule and never asks for the shade kept off the sky');
+      ok(asked === 0 && /swgSeeAirSky/.test(solid) && rule(solid, 'swgSeeAir', 'swgSeeAirDist') === pass.replaceAll('GONE.w', '1.0'), 'a solid that hazes itself goes by the same rule with no murk told past the reach, and never asks for the shade kept off the sky');
       tables.skyShade = real;
       m.transparent = true;
       // That product, by three's own matrix: the way in the world of a place in the view, whatever the camera's place and turn.
@@ -700,7 +700,7 @@ function sceneTarget(w: number, h: number, see: boolean): THREE.RenderTarget {
     }
   }
   const terms = haze.slice(haze.indexOf('function airTerms('), haze.indexOf('export function hazeGraph('));
-  ok(terms.includes('tables.hazeAt(') && terms.includes('skyInShade(tables, dirW, ndc, h.rgb)') && !/\bIf\(/.test(terms), "the air's two tables are read where the terms are worked out, which branches on nothing");
+  ok(terms.includes('tables.hazeAt(') && terms.includes('tables.skyShade(ndc)') && terms.includes('skyInShade(tables, dirW, gone, h.rgb)') && !/\bIf\(/.test(terms), "the air's tables are read where the terms are worked out, which branches on nothing");
   ok(haze.slice(haze.indexOf('export function hazeTermsGraph(')).indexOf('airTerms(') > 0, "the half mode's terms are the full mode's own arithmetic (`airTerms`)");
   const sky = text('src/sky/air/airSky.ts');
   const skyBody = sky.slice(sky.indexOf('m.colorNode = Fn(() => {'));

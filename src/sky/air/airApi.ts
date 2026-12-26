@@ -38,14 +38,15 @@ export const HAZE_SUB = 2;
 /**
  * The haze volume's size by the quality slider's tier: columns and rows over the screen, slices out to `HAZE_REACH_M`. It holds the
  * light the air adds and the share it lets through along the frame camera's rays, half floats, 8 bytes a cell. What a finer one buys is
- * the edge of a shade in the air; the air itself is as smooth at the coarsest. Columns by rows is a whole number of 64s, the
+ * the edge of a shade or of a place's murk in the air; clear air is as smooth at the coarsest. Columns by rows is a whole number of 64s, the
  * compute's own group, on every tier. The memory told is of all three pictures the haze is worked through (`airTables.ts`' `newHaze`): this
  * one, its cells' own light twice as deep, and a flat one the size of the screen's columns.
  */
 export const HAZE_SIZES = {
-  // The least that hazes the land rightly; a shade in the air shows as a broad patch. 0.8 MB.
-  low: { width: 32, height: 32, depth: 32 },
-  // The screen's own shape from here up, so a cell is as wide as it is high: twice as fine across as Low. 2.7 MB.
+  // The screen's own shape, as every size here is, so a cell is as wide as it is high; a shade in the air shows as a broad patch. It is the
+  // least that keeps still: in cells twice as wide, far hills in a place's murk grow lighter and darker as the camera turns. 2.7 MB.
+  low: { width: 64, height: 36, depth: 48 },
+  // Low's, which is as fine as this quality needs. 2.7 MB.
   medium: { width: 64, height: 36, depth: 48 },
   // At 10 km a cell is some 200 m across, under half the width of the soft edge a cloud's shade has in the air. 8 MB.
   high: { width: 96, height: 54, depth: 64 },
@@ -65,7 +66,9 @@ export function setHazeTier(name: HazeTier): void {
 /**
  * Whether a haze pass stands to lay the shade in the air over the sky's own pixels (`airHaze.ts`). With Effects off none does: the sky keeps
  * all its light, and what stands past the volume's reach runs into that same sky, but the air this side of it is shaded all the same, so a
- * ridge under shade can stand a little darker than the sky over it.
+ * ridge under shade can stand a little darker than the sky over it. A place's murk likewise lies before the land alone there: the sky over a
+ * swamp is seen as if there were none. (The sky's own dome would have to read two pictures more, Effects on or off, and the stars and moons
+ * drawn over it as many again.)
  */
 export const HAZE_PASS = { stands: false };
 
@@ -75,7 +78,7 @@ export const HAZE_PASS = { stands: false };
  * Where a distance from the camera falls in the haze volume's depth, as a texture coordinate in [0, 1]: the slices are
  * laid by the square of the coordinate (`d = reach · w²`), so the near air, where the eye reads haze against things it
  * knows, has most of them. A slice's texel centre `(k + 0.5) / n` holds the haze at `d((k + 0.5) / n)`; nearer than slice 0's
- * centre (5.9 m of 32 slices, 1.5 m of 64) the drawer reads slice 0, the haze of a few metres of air, nothing to the eye.
+ * centre (2.6 m of 48 slices, 1.5 m of 64) the drawer reads slice 0, the haze of a few metres of air, nothing to the eye.
  */
 export function hazeSliceW(distanceM: number): number {
   const d = distanceM > 0 ? distanceM : 0;
@@ -383,9 +386,11 @@ export interface AirTables {
    */
   hazeAt(ndc: AirNode, distanceM: AirNode): AirNode;
   /**
-   * The light the shade of clouds and land keeps out of the air along the way through `ndc`, from the camera to `HAZE_REACH_M` (vec3,
-   * scene units, the gain applied, never under nought): what `skyRadiance` that way holds too much of. Nought with nothing in the sun's
-   * way, and while no haze pass stands to take it off the sky (`HAZE_PASS`). Reads its picture at a named level.
+   * What the shade of clouds and land and the murk of the places do to the clear air's light along the way through `ndc`, from the camera to
+   * `HAZE_REACH_M` (vec4). Its a is what the murk lets through, 1 with none. Its rgb (scene units, the gain applied) is what the clear air
+   * alone would have given, seen through that murk, less what there is: `skyRadiance` that way holds so much too much, or too little of it,
+   * under nought, where the murk is the brighter. Nought with no murk and nothing in the sun's way. While no haze pass stands to put the
+   * sky right by it (`HAZE_PASS`) it is nought and its a 1. Reads its picture at a named level.
    */
   skyShade(ndc: AirNode): AirNode;
   /**

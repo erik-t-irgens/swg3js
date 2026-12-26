@@ -9,6 +9,7 @@
 // Units: kilometres and coefficients per kilometre (`airApi.ts`).
 import { STAR_WHITE, casterOf, starLinear, type SunSpec } from '../stars.ts';
 import { SMOKE_DIAL_NAMES, SMOKE_DIAL_RANGE, SMOKE_DIAL_START, SMOKE_NONE, hasSmoke, smokeInto, type SmokeDials } from '../look/airProfile.js';
+import { MURK, MURK_RANGE } from './murkApi.ts';
 
 /** A record: the air's numbers in one kept array, laid out by `F`. */
 export type AirRecord = Float64Array;
@@ -357,9 +358,9 @@ export interface AirDialRow {
   visibilityKm: number;
   steer: number;
   /**
-   * The blue of the clear sky: the power of the wavelength the world's clean air scatters by (`AIR_BLUE_RANGE`), on its main clear
-   * row (`airFit.ts`'s `mainClearRow`), in place of the one the fit read off SWG's painted noon (`fitTint`); the sky's other areas
-   * keep the distance their paintings put between them and the main row. **Nought to start: the painting's own.** It is the fit's
+   * The blue of the clear sky: the power of the wavelength the world's clean air scatters by (`AIR_BLUE_RANGE`), over the whole of it,
+   * in place of the one the fit read off SWG's painted noon of its ordinary ground (`airFit.ts`'s `ClearAir` and `fitTint`); an area
+   * has no blue of its own, only its murk. **Nought to start: the painting's own.** It is the fit's
    * own answer set by hand, so everything after it (the ozone, the noon hold, the haze) is worked on it as on the painting's. A
    * world split into zones has one a zone, each a painting of its own (`airDials.ts`'s `blueIdOf`). Feel is the owner's.
    */
@@ -499,7 +500,7 @@ export const AIR_BLUE_RANGE = [2, 6] as const;
 export const EARTH_POWER = 4;
 
 /**
- * Where SWG's painted noon put each sky's main clear row, as the power the fit read off it at the world's own clear day
+ * Where SWG's painted noon put the clean air of each sky (`airFit.ts`'s `ClearAir`), as the power the fit read off it at the world's own clear day
  * (`FitReply.painted`, written as the fit's answer lands), by the id its blue is kept under (`airDials.ts`'s `blueIdOf`): what the
  * slider shows while nothing is chosen, and says beside a number that is. A sky not stood under since the page loaded is not here:
  * its painting has not been read yet.
@@ -577,9 +578,6 @@ export const AIR_DIAL_RANGE = { visibilityKm: [0.2, 300] as const, steer: [0, 1]
 /** The dials a world's row holds, as `tuneAirDials` takes them. */
 const ROW_DIALS = ['visibilityKm', 'steer', 'blue', 'ozoneMin', 'ozoneMax', 'rayleighFloor', 'hazeR', 'hazeG', 'hazeB', 'glow', ...SMOKE_DIAL_NAMES] as const;
 
-/** The colour wave: the all-worlds row's dials (`{ all: { ... } }`). */
-const ALL_DIALS = ['ozoneMin', 'ozoneMax', 'rayleighFloor', 'starWhite', 'rays'] as const;
-
 /** Pass 2, wave 6: the smoke and ash dials of a world's row (the names `airProfile.js` and the viewer share). */
 export const SMOKE_ROW_DIALS = SMOKE_DIAL_NAMES;
 
@@ -613,13 +611,30 @@ export const HAZE_RAYS = { strength: 1 };
 export const HAZE_RAYS_RANGE = [0, 2] as const;
 
 /**
+ * The all-worlds row's dials (`{ all: { ... } }`): what each may be and the number it writes. Those that `fit` are part of every world's
+ * air, which is fitted again when one moves; the others are read as they stand, by the haze each frame (`HAZE_RAYS`) and by whoever keeps
+ * the murk of the places (`murkApi.ts`).
+ */
+const ALL_DIALS: Record<string, { range: readonly [number, number]; fit: boolean; set(v: number): void }> = {
+  ozoneMin: { range: AIR_OZONE_RANGE.all, fit: true, set: (v) => void (AIR_OZONE.min = v) },
+  ozoneMax: { range: AIR_OZONE_RANGE.all, fit: true, set: (v) => void (AIR_OZONE.max = v) },
+  rayleighFloor: { range: AIR_RAYLEIGH_RANGE.all, fit: true, set: (v) => void (AIR_RAYLEIGH.floor = v) },
+  starWhite: { range: STAR_WHITE_RANGE, fit: true, set: (v) => void (STAR_WHITE.share = v) },
+  rays: { range: HAZE_RAYS_RANGE, fit: false, set: (v) => void (HAZE_RAYS.strength = v) },
+  murk: { range: MURK_RANGE.strength, fit: false, set: (v) => void (MURK.strength = v) },
+  murkEdgeM: { range: MURK_RANGE.edgeM, fit: false, set: (v) => void (MURK.edgeM = v) },
+  murkHeightM: { range: MURK_RANGE.heightM, fit: false, set: (v) => void (MURK.heightM = v) },
+};
+/** Their names, as the console takes them. */
+export const ALL_DIAL_NAMES = Object.keys(ALL_DIALS).join(', ');
+
+/**
  * The dials moved as the console line writes them (`{ tatooine: { visibilityKm: 25, steer: 0.2 } }`): each held to its
  * range; words for anything held or refused.
  */
 export function tuneAirDials(o: Record<string, unknown>): string[] {
   const words: string[] = [];
-  if (!o || typeof o !== 'object') return [`the air dials take { <world>: { ${ROW_DIALS.join(', ')} } } and { all: { ${ALL_DIALS.join(', ')} } }`];
-  // The rays alone are no part of any world's air: nothing is fitted again for them.
+  if (!o || typeof o !== 'object') return [`the air dials take { <world>: { ${ROW_DIALS.join(', ')} } } and { all: { ${ALL_DIAL_NAMES} } }`];
   let fits = false;
   for (const [id, v] of Object.entries(o)) {
     if (!v || typeof v !== 'object') {
@@ -627,26 +642,23 @@ export function tuneAirDials(o: Record<string, unknown>): string[] {
       continue;
     }
     const vv = v as Record<string, unknown>;
-    if (id !== 'all' || Object.keys(vv).some((k) => k !== 'rays')) fits = true;
+    if (id !== 'all' || Object.keys(vv).some((k) => ALL_DIALS[k]?.fit !== false)) fits = true;
     // Pass 2, wave 2: `all` is every world's ozone limits (a world's own nought takes them). The colour wave (pass 3, W1): and
     // the floor on the noon hold's thinning of the Rayleigh, and the share a star's colour is white-balanced on a Sun-like star.
     if (id === 'all') {
-      for (const key of ALL_DIALS) {
+      for (const [key, dial] of Object.entries(ALL_DIALS)) {
         if (vv[key] === undefined) continue;
         const n = Number(vv[key]);
         if (!Number.isFinite(n)) {
           words.push(`all.${key}: not a number`);
           continue;
         }
-        const [lo, hi] = key === 'rayleighFloor' ? AIR_RAYLEIGH_RANGE.all : key === 'starWhite' ? STAR_WHITE_RANGE : key === 'rays' ? HAZE_RAYS_RANGE : AIR_OZONE_RANGE.all;
+        const [lo, hi] = dial.range;
         const held = n < lo ? lo : n > hi ? hi : n;
         if (held !== n) words.push(`all.${key} held to ${held}`);
-        if (key === 'rayleighFloor') AIR_RAYLEIGH.floor = held;
-        else if (key === 'starWhite') STAR_WHITE.share = held;
-        else if (key === 'rays') HAZE_RAYS.strength = held;
-        else AIR_OZONE[key === 'ozoneMin' ? 'min' : 'max'] = held;
+        dial.set(held);
       }
-      for (const k of Object.keys(vv)) if (!(ALL_DIALS as readonly string[]).includes(k)) words.push(`all.${k}: no such dial (${ALL_DIALS.join(', ')})`);
+      for (const k of Object.keys(vv)) if (!(k in ALL_DIALS)) words.push(`all.${k}: no such dial (${ALL_DIAL_NAMES})`);
       continue;
     }
     const row = airDialsOf(id);
@@ -672,7 +684,7 @@ export function tuneAirDials(o: Record<string, unknown>): string[] {
 // ---------------------------------------------------------------- blending and moving
 
 /**
- * Records blended by weight into `out` (the weather's four rows at most, weights summing to 1): numbers, never colours
+ * Records blended by weight into `out` (the weather's levels in force, or a sky's mixed rows, weights summing to 1): numbers, never colours
  * (the design's 2.1). The sun's colour is blended too and put back to luminance 1. `n` of `recs` and `weights` are read.
  */
 export function blendRecords(out: AirRecord, recs: readonly AirRecord[], weights: ArrayLike<number>, n: number): void {
