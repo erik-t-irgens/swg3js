@@ -1,6 +1,6 @@
 // How hard a machine's engines burn (src/vehicles/engineThrust.ts) and which of them are drawn (src/vehicles/engineLook.ts), with
 // machines made up here: the light comes up, falls and leaps the same at 30, 60 and 144 frames a second; a big ship lights one engine
-// after another; a nozzle cools through red; a ship met in flight is alight at once; the buffer both draws read holds the nearest
+// after another; a nozzle cools through red; a ship met in flight is alight at once; the buffer every draw reads holds the nearest
 // machines first, never more than there are places, fading out at the end of a crowded row and not at all otherwise; a hidden or cold
 // machine and one behind the eye are left out; and what the moving air is blown with is what it was: each engine's place, straight
 // back along the machine, as hard as its kind and its heat say.
@@ -121,15 +121,23 @@ const scene = new THREE.Scene();
 const look = new EngineLook(scene);
 const F = (k: number, i: number) => look.data[k * FLOATS + i];
 {
-  ok(scene.children.length === 2 && look.nozzles.parent === scene && look.plumes.parent === scene && !look.nozzles.visible, 'two draws for everybody, in the scene from the start and hidden while nothing burns');
+  ok(scene.children.length === 3 && [look.nozzles, look.plumes, look.flares].every((m, i) => scene.children[i] === m && !m.visible), 'three draws for everybody, in the scene from the start and hidden while nothing burns');
   const one = machine(-50, 2, 2);
   look.update(1 / 60, camera, [{ engineShow: one }, { engineShow: null }]);
-  ok(look.count === 2 && look.nozzles.visible && look.plumes.visible && look.wanted === 4, 'a machine flat out shows its two engines and not its boosters');
+  ok(look.count === 2 && look.nozzles.visible && look.plumes.visible && look.flares.visible && look.wanted === 4, 'a machine flat out shows its two engines and not its boosters');
   ok(near(F(0, 2), -55, 1e-4) && near(F(0, 0), -1, 1e-4) && near(Math.abs(F(0, 4)), 0.4, 1e-6) && near(F(0, 9), 0.4, 1e-6), 'each where it stands from the eye, as wide and as high as it is');
   const cone = machine(-50, 1);
   (cone.nozzles[0] as { spike: Nozzle['spike'] }).spike = [0.2, 0.8, 1.5];
   look.update(1 / 60, camera, [{ engineShow: cone }]);
   ok(near(F(0, 28), 0.2, 1e-6) && near(F(0, 29), 0.25, 1e-6) && near(F(0, 30), 0.5, 1e-6) && near(F(0, 31), 1.5, 1e-6), "a cone in a nozzle's middle: its radius, how it thins, its share of the nozzle's width and its end");
+  // The bell behind each: the family's, but none round a cone, whose own metal is the inside, and nothing lies on a long band's plate.
+  const bells = machine(-50, 3);
+  (bells.nozzles[1] as { spike: Nozzle['spike'] }).spike = [0.2, 0.8, 1.5];
+  Object.assign(bells.nozzles[2], { band: true, a: 2 });
+  look.update(1 / 60, camera, [{ engineShow: bells }]);
+  const own = ENGINE_LOOK.families.corvette;
+  ok(near(F(0, 32), 2 * own.bell, 1e-6) && near(F(0, 33), own.plate, 1e-6) && F(0, 34) === own.face && own.face > 0, "every nozzle's row says how deep its bell is, how wide the plate in it and what lies on that");
+  ok(F(1, 32) < 0.1 && F(1, 33) === 1 && F(1, 34) === 0 && near(F(2, 32), 2 * own.bell, 1e-6) && F(2, 34) === 0, 'round a cone there is none, and on a long band nothing lies');
   one.thrust.boosting = true;
   for (let i = 0; i < 40; i++) one.thrust.step(1 / 60);
   look.update(1 / 60, camera, [{ engineShow: one }]);
@@ -145,13 +153,18 @@ const F = (k: number, i: number) => look.data[k * FLOATS + i];
   for (let i = 0; i < 40; i++) one.thrust.step(1 / 60);
   one.group.visible = false;
   look.update(1 / 60, camera, [{ engineShow: one }]);
-  ok(look.count === 0 && !look.nozzles.visible && !look.plumes.visible, 'a machine that is hidden shows nothing, and then nothing is drawn');
+  ok(look.count === 0 && !look.nozzles.visible && !look.plumes.visible && !look.flares.visible, 'a machine that is hidden shows nothing, and then nothing is drawn');
   one.group.visible = true;
   const was = ENGINE_LOOK.plume;
   ENGINE_LOOK.plume = 0;
   look.update(1 / 60, camera, [{ engineShow: one }]);
   ok(look.nozzles.visible && !look.plumes.visible, 'with the length at nought the plume is not drawn and the nozzle is');
   ENGINE_LOOK.plume = was;
+  const flare = ENGINE_LOOK.flare;
+  ENGINE_LOOK.flare = 0;
+  look.update(1 / 60, camera, [{ engineShow: one }]);
+  ok(look.nozzles.visible && look.plumes.visible && !look.flares.visible, 'and with the flare at nought there is no draw for it');
+  ENGINE_LOOK.flare = flare;
   look.update(1 / 60, camera, [], [one]);
   ok(look.count === 4, "another player's machine is drawn from the same record");
   const behind = machine(60);
@@ -185,6 +198,29 @@ const F = (k: number, i: number) => look.data[k * FLOATS + i];
   look.update(1 / 60, camera, Array.from({ length: 80 }, (_, i) => ({ engineShow: machine(-50 - i * 10) })));
   ok(look.count === MOST_PLACES, 'a slider past the buffer takes no more than the buffer holds');
   ENGINE_LOOK.places = places;
+}
+{
+  // A ship's engines burn a little unlike one another, slowly, and alike with the slider at nought.
+  const show = machine(-50, 6);
+  show.nozzles.forEach((n, i) => ((n as { seed: number }).seed = (i * 0.618034) % 1));
+  const [flicker, apart] = [ENGINE_LOOK.flicker, ENGINE_LOOK.apart];
+  ENGINE_LOOK.flicker = 0;
+  const lights = (): number[] => {
+    look.update(1 / 60, camera, [{ engineShow: show }]);
+    return Array.from({ length: 6 }, (_, k) => F(k, 3));
+  };
+  const spread = (l: number[]): number => (Math.max(...l) - Math.min(...l)) / l[0];
+  const first = lights();
+  let quickest = 0;
+  for (let i = 0, was = first; i < 120; i++) {
+    const now = lights();
+    quickest = Math.max(quickest, ...now.map((v, k) => Math.abs(v - was[k])));
+    was = now;
+  }
+  ok(spread(first) > ENGINE_LOOK.apart * 0.5 && spread(first) < ENGINE_LOOK.apart * 2.2 && quickest < ENGINE_LOOK.apart * 0.03, `a ship's engines burn a little unlike one another (${first.map((v) => v.toFixed(2)).join(', ')}), and it changes slowly (${quickest.toFixed(4)} in a frame)`);
+  ENGINE_LOOK.apart = 0;
+  ok(spread(lights()) < 1e-6, 'with that slider at nought they are all alike');
+  Object.assign(ENGINE_LOOK, { flicker, apart });
 }
 {
   // A wing that has moved since the last frame, and a pod with one engine half dead.

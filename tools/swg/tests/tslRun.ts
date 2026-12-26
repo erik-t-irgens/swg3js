@@ -5,8 +5,8 @@
 // every suite green (row 16e's check found the composite's float checks so); the line itself, run, cannot.
 //
 // What runs: `.mul`, `.add`, `.sub`, `.div`, `.max`, `.min` (a scalar broadcast over a vector), `.greaterThan` (one or nought, a
-// component each, for `select`), the swizzles `.x` `.y` `.z` `.w` `.r` `.g` `.b` `.rgb` `.a`, `.toVar()` (itself), `.assign` (in place), and the makers
-// `float`, `vec3`, `vec4`, `max`, `min`, `abs` and `select` (the see-through wave's lines); every other name the lines use is the
+// component each, for `select`), `.lessThan` the other way, `.and`, `.negate`, `.dot`, the swizzles `.x` `.y` `.z` `.w` `.r` `.g` `.b` `.rgb` `.xy` `.a`, `.toVar()` (itself), `.assign` (in place), and the makers
+// `float`, `vec2`, `vec3`, `vec4`, `max`, `min`, `abs` and `select` (the see-through wave's lines); every other name the lines use is the
 // test's to hand in (an unknown one throws when it runs). The card may fuse a multiply and an add, which rounds once where this
 // rounds twice, so a claim to the bit holds on the card only where it holds either way (a term that is exactly nought).
 //
@@ -54,6 +54,21 @@ export class TslV {
   greaterThan(o: TslV | number): TslV {
     return this.op(o, (a, b) => (a > b ? 1 : 0));
   }
+  negate(): TslV {
+    return this.mul(-1);
+  }
+  /** One where this is less than `o`, else nought. */
+  lessThan(o: TslV | number): TslV {
+    return this.op(o, (a, b) => (a < b ? 1 : 0));
+  }
+  /** One where both this and `o` hold, else nought. */
+  and(o: TslV): TslV {
+    return this.op(o, (a, b) => (a !== 0 && b !== 0 ? 1 : 0));
+  }
+  /** The two laid along one another: one number, as `dot` gives. */
+  dot(o: TslV): TslV {
+    return new TslV([this.op(o, (a, b) => a * b).n.reduce((s, v) => s + v, 0)], this.single);
+  }
   pick(at: number[]): TslV {
     for (const i of at) if (i >= this.n.length) throw new Error(`tslRun: component ${i} of a ${this.n.length}-vector`);
     return new TslV(at.map((i) => this.n[i]), this.single);
@@ -88,6 +103,9 @@ export class TslV {
   get xyz(): TslV {
     return this.pick([0, 1, 2]);
   }
+  get xy(): TslV {
+    return this.pick([0, 1]);
+  }
   toVar(): TslV {
     return this;
   }
@@ -103,6 +121,7 @@ export class TslV {
 /** The makers the lines call, in doubles or single floats: a maker of one number broadcasts it, else its parts are its size. */
 export function tslMakers(single: boolean): {
   float: (...a: (TslV | number)[]) => TslV;
+  vec2: (...a: (TslV | number)[]) => TslV;
   vec3: (...a: (TslV | number)[]) => TslV;
   vec4: (...a: (TslV | number)[]) => TslV;
   max: (a: TslV | number, b: TslV | number) => TslV;
@@ -130,7 +149,7 @@ export function tslMakers(single: boolean): {
     for (let i = 0; i < size; i++) out.push(C[C.length === 1 ? 0 : i] !== 0 ? A[A.length === 1 ? 0 : i] : B[B.length === 1 ? 0 : i]);
     return new TslV(out, single);
   };
-  return { float: sized(1), vec3: sized(3), vec4: sized(4), max: (a, b) => lift(a).max(b), min: (a, b) => lift(a).min(b), abs: (a) => new TslV(lift(a).n.map(Math.abs), single), select };
+  return { float: sized(1), vec2: sized(2), vec3: sized(3), vec4: sized(4), max: (a, b) => lift(a).max(b), min: (a, b) => lift(a).min(b), abs: (a) => new TslV(lift(a).n.map(Math.abs), single), select };
 }
 
 /** The whole lines of `src` holding each of `starts` (each found exactly once, or it throws), in order. */
@@ -161,8 +180,12 @@ export function tslMethodBody(src: string, className: string, method: string): s
   throw new Error(`tslRun: ${className}.${method} has no closing brace`);
 }
 
-/** Script text run with `env`'s names bound (a body that returns answers what it returns; lines end with `return <name>;`). */
+/** Script text run with `env`'s names bound (a body that returns answers what it returns; lines end with `return <name>;`). Built once for the same lines and names, since a test runs them a few hundred thousand times. */
+const built = new Map<string, (...a: unknown[]) => unknown>();
 export function tslRun(body: string, env: Record<string, unknown>): unknown {
   const names = Object.keys(env);
-  return new Function(...names, body)(...names.map((k) => env[k]));
+  const key = `${names.join()}|${body}`;
+  let run = built.get(key);
+  if (!run) built.set(key, (run = new Function(...names, body) as (...a: unknown[]) => unknown));
+  return run(...names.map((k) => env[k]));
 }
