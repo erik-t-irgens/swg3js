@@ -72,7 +72,8 @@ function landSwitch(k: 'on' | 'landmarks', label: string, note: string): ChoiceD
 // about one of the far map's texels on High, 47 cm, and nearly two on Ultra, 29), 41 twice as often. `coverDeep` at 0 costs little, since
 // the far map reaches all of its own ground; above 0 shows only with the old depth put back (`shadowPass({ farDepth: 'slice' })`).
 //   Past the maps the land's own long shadows go on (`landShadow/`). Their softness at 1 is the real sun's: about a metre of edge for every
-// hundred to what throws it. The least height that casts, 20 m, is about five floors.
+// hundred to what throws it. The least height that casts, 5 m, is a house of one floor, and at 20 m it is towers of about five. A thing
+// that measures under 24 m every way is never asked: it throws none.
 const SHADOW_GROUPS: DialGroup[] = [
   {
     title: 'The land\'s long shadows',
@@ -81,7 +82,7 @@ const SHADOW_GROUPS: DialGroup[] = [
       landSwitch('on', 'Land shadows', 'Whether hills and towers throw long shadows past the shadow distance in Graphics. Off, nothing out there is shaded.'),
       landDial('soft', 'How soft', 'How wide a long shadow\'s edge is. 1 is as wide as the real sun makes it.', 0.05, '×'),
       landSwitch('landmarks', 'Towers cast', 'Whether big buildings and rocks throw long shadows too, as well as the land.'),
-      landDial('least', 'Least height that casts', 'How tall a building or a rock must be to throw a long shadow. Higher leaves more of them out.', 5, 'm'),
+      landDial('least', 'Least height that casts', 'How tall a building or a rock must be to throw a long shadow. 5 m is a wide house of one floor, 20 m a tower. Higher leaves the lower ones out.', 5, 'm'),
     ],
   },
   {

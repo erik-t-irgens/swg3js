@@ -16,7 +16,7 @@ import * as THREE from 'three';
 import { StorageArrayTexture, StorageBufferAttribute } from 'three/webgpu';
 import * as TSL from 'three/tsl';
 import { rebindTextures } from './swapTexture.ts';
-import { AIR_UNDER, CODE_MOST, COARSE_CELLS, DIST_BITS, DIST_DOUBLINGS, DIST_LEAST, DIST_MOST, EXTRA_MOST, EXTRA_TOP, FAR_BITS, FAR_MOST, HEIGHT_BITS, LAND_U, NEAR_BLOCKER, NODE, NODE_LEVELS, RING_ERROR, STAND_OFF, SUN_WIDE, type LandRounds, type LandSheets } from '../../world/landShadow/landRules.ts';
+import { AIR_UNDER, CODE_MOST, COARSE_CELLS, DIST_BITS, DIST_DOUBLINGS, DIST_LEAST, DIST_MOST, EXTRA_MOST, EXTRA_TOP, FAR_BITS, FAR_MOST, HEIGHT_BITS, LAND_U, NEAR_BLOCKER, NODE, NODE_LEVELS, STAND_OFF, SUN_WIDE, type LandRounds, type LandSheets } from '../../world/landShadow/landRules.ts';
 import type { LandHeights } from '../../world/landShadow/landHeights.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -238,9 +238,11 @@ function reader(): NonNullable<typeof read> {
     Fn((args: Any[], builder: Any) => {
       const [p, y, depth] = [...args];
       // The far rings stand under their own ground beside the near ground and wherever that has not come in yet, so that it hides them.
-      // Their light carries by how much, and they are told of the place as if they stood on the ground (`gpuGround.ts`' `ringNode`). Not
-      // to be asked of the builder's material, which is the plain one the draw is known by and never the one the rings are built as.
-      const under = builder.context.landUnder?.() ?? float(0);
+      // Farther out their triangles cut across the hollows and the tops the cells know. So they are never asked for where they are drawn:
+      // their light carries the ground itself (`gpuGround.ts`' `ringNode`), out of the heights the cells that answer here were laid from.
+      // Everything else, a thing, a ship, the near ground, a place in the air, is asked for at the height it has. Not to be asked of the
+      // builder's material, which is the plain one the draw is known by and never the one the rings are built as.
+      const heightAt = (builder.context.landGround ?? (() => y)) as (onFar: Any) => Any;
       const n = (name: string): string => `swgLand${sun}${name}`;
       const { a, b } = suns[sun - 1];
       const lit = float(1).toVar(n('Lit'));
@@ -249,13 +251,14 @@ function reader(): NonNullable<typeof read> {
         const u0 = fine.x.add(p.x.mul(fine.z)).toVar(n('U0'));
         const v0 = fine.y.add(p.z.mul(fine.z)).toVar(n('V0'));
         const edge = min(min(u0, v0), min(fine.w.sub(u0), fine.w.sub(v0)));
-        const s = select(edge.greaterThan(4), fine, coarse).toVar(n('S'));
-        const below = select(edge.greaterThan(4), float(0), fine.w).toVar(n('Below'));
+        const onFar = edge.lessThanEqual(4).toVar(n('OnFar'));
+        const s = select(onFar, coarse, fine).toVar(n('S'));
+        const below = select(onFar, fine.w, float(0)).toVar(n('Below'));
         // The place asked for: `STAND_OFF` cells nearer the light and as much higher as the light climbs over that way.
         const u = s.x.add(p.x.mul(s.z)).add(a.x.mul(STAND_OFF)).toVar(n('U'));
         const v = s.y.add(p.z.mul(s.z)).add(a.y.mul(STAND_OFF)).toVar(n('V'));
         const rise = a.z.div(s.z).toVar(n('Rise'));
-        const at = y.add(rise.mul(STAND_OFF)).add(max(abs(p.x), abs(p.z)).mul(RING_ERROR)).add(under).toVar(n('At'));
+        const at = heightAt(onFar).add(rise.mul(STAND_OFF)).toVar(n('At'));
         // Past the land beyond: lit, eased in over its last cells.
         const whole = clamp(min(min(u, v), min(s.w.sub(1).sub(u), s.w.sub(1).sub(v))).mul(0.25), 0, 1).toVar(n('Whole'));
         If(whole.greaterThan(0), () => {
