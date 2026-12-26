@@ -130,7 +130,8 @@ export function airBeyond(h: Any, skyL: Any, dist: Any, name: string): { t: Any;
  * else run to black.
  */
 export function skyLeft(sky: Any, gone: Any, near: Any, stored: Any = float(1)): Any {
-  return max(sky.sub(gone.mul(stored)), sky.mul(near.div(max(near.add(gone), 1e-12))));
+  // (The near cells' trial: what is kept out may be less than nought, light put on; the share is then the whole.)
+  return max(sky.sub(gone.mul(stored)), sky.mul(near.div(max(near.add(max(gone, vec3(0))), 1e-12))));
 }
 
 /**
