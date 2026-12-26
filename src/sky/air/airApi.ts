@@ -19,7 +19,7 @@ import * as THREE from 'three';
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export type AirNode = any;
 
-/** The four tables' sizes (the design's 2.1): texels across, down and (the haze) deep. */
+/** The three drawn tables' sizes (the design's 2.1): texels across and down. The haze volume's go by quality (`HAZE_SIZES`). */
 export const AIR_SIZES = {
   /** Transmittance to the top of the air, by height and the cosine of the view's zenith angle (Bruneton's mapping). */
   transmittance: { width: 256, height: 64 },
@@ -27,26 +27,47 @@ export const AIR_SIZES = {
   multiScatter: { width: 32, height: 32 },
   /** The sky's radiance about the camera, by the view's azimuth from the sun (across) and its elevation (down). */
   skyView: { width: 192, height: 108 },
-  /** The haze: in-scattered light and transmittance along the frame camera's rays, out to `HAZE_REACH_M`. */
-  haze: { width: 32, height: 32, depth: 32 },
 } as const;
 
 /** How far the haze volume reaches from the camera, metres (the design's 2.2): the sky view and the transmittance beyond. */
 export const HAZE_REACH_M = 24_000;
 
-/**
- * Sub-steps between two of the haze volume's slices as the game ships them (the haze compute reads them from a number,
- * `airTables.ts`' `uHazeGrid`, which the haze's test dial `sub` moves: `hazeTest.ts`).
- */
+/** Steps the haze's march takes from one of the volume's slices to the next: a cloud's edge between two slices is met twice. */
 export const HAZE_SUB = 2;
+
+/**
+ * The haze volume's size by the quality slider's tier: columns and rows over the screen, slices out to `HAZE_REACH_M`. It holds the
+ * light the air adds and the share it lets through along the frame camera's rays, half floats, 8 bytes a cell. What a finer one buys is
+ * the edge of a shade in the air; the air itself is as smooth at the coarsest. Columns by rows is a whole number of 64s, the
+ * compute's own group, on every tier.
+ */
+export const HAZE_SIZES = {
+  // The least that hazes the land rightly; a shade in the air shows as a broad patch. A quarter of a megabyte.
+  low: { width: 32, height: 32, depth: 32 },
+  // The screen's own shape from here up, so a cell is as wide as it is high: twice as fine across as Low. 0.9 MB.
+  medium: { width: 64, height: 36, depth: 48 },
+  // At 10 km a cell is some 200 m across, under half the width of the soft edge a cloud's shade has in the air. 2.7 MB.
+  high: { width: 96, height: 54, depth: 64 },
+  // A third finer again across and half as fine again along, for the machine that has it to spare. 7.1 MB.
+  ultra: { width: 128, height: 72, depth: 96 },
+} as const;
+export type HazeTier = keyof typeof HAZE_SIZES;
+
+/** The tier the haze volume stands at: a new player's until the game says the settings' own (`setHazeTier`). */
+export const HAZE_TIER = { name: 'high' as HazeTier };
+
+/** The haze volume put at a quality tier's size; the tables make it again before their next frame (`airTables.ts`). Never in play: a menu's. */
+export function setHazeTier(name: HazeTier): void {
+  HAZE_TIER.name = name;
+}
 
 // ---------------------------------------------------------------- the haze volume's slices
 
 /**
  * Where a distance from the camera falls in the haze volume's depth, as a texture coordinate in [0, 1]: the slices are
  * laid by the square of the coordinate (`d = reach · w²`), so the near air, where the eye reads haze against things it
- * knows, has most of the 32. A slice's texel centre `(k + 0.5) / 32` holds the haze at `d((k + 0.5) / 32)`; nearer than
- * slice 0's centre (5.9 m) the drawer reads slice 0, which is the haze of six metres of air, nothing to the eye.
+ * knows, has most of them. A slice's texel centre `(k + 0.5) / n` holds the haze at `d((k + 0.5) / n)`; nearer than slice 0's
+ * centre (5.9 m of 32 slices, 1.5 m of 64) the drawer reads slice 0, the haze of a few metres of air, nothing to the eye.
  */
 export function hazeSliceW(distanceM: number): number {
   const d = distanceM > 0 ? distanceM : 0;

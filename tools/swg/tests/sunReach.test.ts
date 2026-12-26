@@ -51,15 +51,12 @@ const ok = (cond: unknown, msg: string): void => {
   console.log(`ok   ${msg}`);
 };
 
-// Three says each name met twice in one program (the haze asks at five places in its text): its own words are not this suite's.
-const said = console.warn;
-const quiet = <T>(f: () => T): T => {
-  console.warn = () => {};
-  try {
-    return f();
-  } finally {
-    console.warn = said;
-  }
+// Three says each name met twice in one program, which is a lookup written into it twice: heard here, and none asked for at the end.
+const heard: string[] = [];
+const warnOf = console.warn;
+console.warn = (...a: unknown[]): void => {
+  if (/already in use/.test(a.join(' '))) heard.push(a.join(' '));
+  else warnOf(...a);
 };
 
 /** The cloud's lookup begins here in a program's text, once a call. */
@@ -84,7 +81,7 @@ const IN_RANGE = /^if \( \( \( linearDepth >= csmX \) && \( linearDepth <= csmY 
   const program = (of: () => Any): string => {
     const m = chainMaterial('sunReach');
     m.fragmentNode = Fn(() => vec4(vec3(of()), 1))();
-    return quiet(() => fragmentOf(chainMesh(m)));
+    return fragmentOf(chainMesh(m));
   };
   const both = program(() => air.cloud);
   const p = picturesOf(both);
@@ -123,7 +120,7 @@ const lit = (geometry: THREE.BufferGeometry, material: Any, takesShade = true, b
   const mesh = new THREE.Mesh(geometry, material.isNodeMaterial ? new THREE.MeshStandardMaterial() : material);
   mesh.receiveShadow = takesShade;
   mesh.updateMatrixWorld(true);
-  return quiet(() => fragmentOf(mesh, { scene, camera, lights: by, material: material.isNodeMaterial ? material : renderer.library.fromMaterial(material) }));
+  return fragmentOf(mesh, { scene, camera, lights: by, material: material.isNodeMaterial ? material : renderer.library.fromMaterial(material) });
 };
 const texel = (): THREE.DataTexture => new THREE.DataTexture(new Uint8Array([60, 90, 40, 255]), 1, 1);
 const box = new THREE.BoxGeometry(2, 2, 2);
@@ -230,17 +227,17 @@ const land = (): THREE.BufferGeometry => {
   const pass = new SsaoPass({ hasProduct: () => false, createRegionTarget: () => new THREE.WebGLRenderTarget(1, 1) } as never) as Any;
   singleSampled(pass.noShadow);
   for (const full of [false, true]) {
-    const text = quiet(() => fragmentOf(gtaoGraph({ gU: pass.gU, bU: pass.bU, aU: pass.aU, pU: pass.pU }, full, true, THREE.FloatType).mesh));
+    const text = fragmentOf(gtaoGraph({ gU: pass.gU, bU: pass.bU, aU: pass.aU, pU: pass.pU }, full, true, THREE.FloatType).mesh);
     const size = full ? 'full' : 'half';
     ok(/swgAoSkyD = \( \( [\w.]+ \* \w+ \) \* min\( swgAoSun, swgLand1Lit\w* \) \);/.test(text), `the corner shading at ${size} size: the sunlit share is the sun's times the solid part of the answer, the darker of the near maps as it reads them and the land`);
     ok(!/texture_3d|swgSunThrough/.test(text) && roadsOf(text, LAND).most === 1 && roadsOf(text, LAND2).most === 1, `the corner shading at ${size} size binds nothing of the cloud's, and asks the land once for each sun`);
     ok(/swgAoSkyI = \( swgAoSkyI \+ \( \( [\w.]+ \* \w+ \) \* swgLand2Lit\w* \) \);/.test(text), `the corner shading at ${size} size: the fill, a world's second sun, comes as far as the land lets it past`);
   }
-  const haze = quiet(() => computeOf(makeAirTables(renderer, worldRecord('tatooine')).hazeNode));
+  const haze = computeOf(makeAirTables(renderer, worldRecord('tatooine')).hazeLight);
   const pictures = picturesOf(haze);
   ok(pictures.filter((p) => p.type === 'texture_3d<f32>').length === 1 && !/texture_depth|<u32>;|swgLand/.test(haze), "the haze binds the cloud's one picture, no near map and nothing of the land's");
   const asks = roadsOf(haze, CLOUD);
-  ok(asks.all === 5 && asks.most === 4, 'the haze asks for the cloud once a sample, or at four places round it with its blur switched on, never both');
+  ok(asks.all === 1 && asks.most === 1 && [...haze.matchAll(/textureSample\w*\(/g)].length === 8, 'the haze asks for the cloud once a sample (its two lookups, beside the two slow tables once a light: eight in all)');
   ok([...haze.matchAll(/= airHCs;/g)].length === 2, 'and what it is told dims two of its three lights, the sun and the moon, whichever the clouds are lit by: the second sun comes through whole');
 }
 
@@ -255,5 +252,8 @@ const land = (): THREE.BufferGeometry => {
   const asking = files.filter((f) => /import [^;]*\bsunReach\b/.test(said.get(f)!)).map((f) => f.replace(/\\/g, '/')).sort();
   ok(asking.join() === ['core/gpu/cloudSunLight.ts', 'core/gpu/gpuCard.ts', 'core/gpu/gpuSsao.ts', 'sky/air/airTables.ts'].join(), `and asked by what lights and shades (${asking.join(', ')})`);
 }
+
+console.warn = warnOf;
+ok(heard.length === 0, `no program built here writes one name twice (${heard.length ? heard[0].slice(0, 160) : 'none heard'})`);
 
 console.log(`\nsunReach: ${checks} checks passed`);

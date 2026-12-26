@@ -1,34 +1,35 @@
-// The haze floor (19 December; the brief A:\swg3js\port\pass3-design\haze-talk\FLOOR.md, the cause in `account.md` beside it):
-// the haze volume's march no longer stops at the planet's sphere at world y 0, and takes the camera's own height. The game's
-// own code under node:
-//   1. the node model of the march (`hazeFloorCases.ts`: the compute's own lines, run): at the account's views the far ground's
-//      haze goes from about half to all of it, the tilt sweep stops pumping, a banked view's horizon is even, the sea below 0
-//      seen from Theed and a camera below 0 take the plains' haze at the same distance;
-//   2. the comparison switch on is the code before the change to the bit: the march's every number, in doubles and in single
-//      floats, held to a hash of the same cases over the code before (`BASE`, recorded from a pristine archive);
-//   3. the twin follows where it mirrors the haze (`viewRadiance`'s `pastGround`): off, the sky's march to the bit as before; on,
-//      run to the slice past the sphere, a sample under it lit and filled as at the sphere, and the compute's slices held to it;
-//   4. the program text: the compute's three choices on the switch and its loops' bounds, everything else of the graphs as
-//      before (its code to a hash), the sky's own marches keep the sphere and the held height, every light a sample takes
-//      clamped at the sphere by its reader; the wiring of the camera's own height, the run's by its own frame under node and
-//      the tables' by its one write; the probe's read-back handing both heights and the switch;
-//   5. the switch: off to start, its range, the console's form, its slider beside the haze tests, its words.
+// The haze volume's march (`src/sky/air/airTables.ts`): every cell counts the air to its own distances, past the planet's sphere at
+// world y 0 and from the camera's own height, the height of each sample told finely, at a size that goes by quality. The game's own
+// code under node:
+//   1. the node model of the march (`hazeFloorCases.ts`: the compute's own lines, run) at every quality's size: far low ground from
+//      eye height takes all of its haze and no pitch of the camera pumps it, a banked view's horizon is even, the sea below 0 seen
+//      from Theed and a camera below 0 take the plains' haze at the same distance;
+//   2. a sample's height in single floats, as the card works it, goes up without steps, and the two slow tables are read at the very
+//      places their own mappings name; a height worked as a distance from the planet's middle less the planet's is told by its steps;
+//   3. the twin follows where it mirrors the haze (`viewRadiance`'s `pastGround`): off, the sky's march to the bit; on, run to the
+//      slice past the sphere, a sample under it lit and filled as at the sphere, and the compute's slices held to it;
+//   4. the two programs: their loops, what they share, what each binds, and the air's three other programs as they were (their text to a hash); the wiring of the camera's own
+//      height, the run's by its own frame under node and the tables' by its one write; the probe's read-back handing both heights;
+//   5. the size by quality: whole workgroups, the volumes made again by a menu's move alone, with the same programs;
+//   6. the volume's test dials gone: a line a player kept that still names them is taken with a word and moves nothing.
 //   node tools/swg/tests/hazeFloor.test.ts
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as THREE from 'three';
 import { F, setVisibility, worldRecord } from '../../../src/sky/air/airParams.ts';
 import { AirLights, DEPTH_FLOATS, PSI_FLOATS, buildDepthTable, buildPsiTable, lightTransmittance, psiAt, viewRadiance } from '../../../src/sky/air/airTwin.ts';
-import { AIR, AIR_UNITS, HAZE_REACH_M, makeAirFrame } from '../../../src/sky/air/airApi.ts';
+import { AIR, AIR_SIZES, AIR_UNITS, HAZE_REACH_M, HAZE_SIZES, HAZE_SUB, HAZE_TIER, makeAirFrame, setHazeTier, transmittanceUv, type HazeTier } from '../../../src/sky/air/airApi.ts';
 import { AirRun } from '../../../src/sky/air/airRun.ts';
+import { makeAirTables } from '../../../src/sky/air/airTables.ts';
 import { fitReply, fitSkyOf, pictureSampler, type FitRow } from '../../../src/sky/air/airFit.ts';
-import { HAZE_TEST, HAZE_TEST_RANGE, HAZE_TEST_STATE, hazeTestAtStart, hazeTestInto, hazeTestWords, tuneHazeTest } from '../../../src/sky/air/hazeTest.ts';
-import { hazeFloorGroup, hazeTestGroup, registerAirDials, skyAirArgument } from '../../../src/sky/air/airDials.ts';
+import { registerAirDials, skyAirArgument } from '../../../src/sky/air/airDials.ts';
 import { skyDialSet } from '../../../src/sky/skyDials.ts';
-import { groundPoint, graphsOutsideHaze, hazeTexts, marchIn, marchProgram, traceNumbers, twinSkyNumbers, type FloorMods } from './hazeFloorCases.ts';
-import { codeOf, numbersHash, textHash } from './smallFixes1Cases.ts';
+import { TIER_NAMES } from '../../../src/ui/qualityTiers.ts';
+import { groundPoint, hazeTexts, marchIn, marchProgram, twinSkyNumbers, type FloorMods, type MarchIn } from './hazeFloorCases.ts';
+import { numbersHash, textHash } from './smallFixes1Cases.ts';
+import { computeOf, fragmentOf } from './wgslBuild.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 let checks = 0;
@@ -41,27 +42,24 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 const text = (p: string): string => readFileSync(join(ROOT, p), 'utf8').replace(/\r\n/g, '\n');
 const f2 = (x: number): string => x.toFixed(2);
 
-/**
- * The code before the change (`119de8b` with the haze volume's resize fix, `haze-final.patch`), its numbers recorded by running
- * these cases over a pristine archive of it (`A:\swg3js\port\scratch\haze-floor\maker\record-base.mts`, its log beside it):
- * the march's trace in doubles and in single floats, the twin's sky march, and the graphs' code but the haze compute's.
- */
+/** Recorded from the code before the haze's march was mended: the twin's sky march (`119de8b`), and the texts the card is handed for the air's three other programs (`86138ed`). */
 const BASE = {
-  traceDouble: 'f0024c8c18bbbdbb16bc426f6a1c19c4545a8541aba2351f3bb6cb330cfe800e',
-  traceSingle: '16c3b07756a1e158bea82bdb5696debf8fa04c6f23bb2ae0b44691aa64362daf',
   twinSky: '6295f3149aad8e1752080464b580b567728f608a8524912419460b2532574877',
-  graphsCode: '6f1f228ee70f87bad177967840fc017e66ade37ce158727eada7309a351d118d',
+  transmittance: 'ca1df9524bb9d75245d8f00b4fa56641e8fbb8e5ca00c7634c34f3d49d5d7d7e',
+  multiScatter: '955e86e947a72049eaaafc580266eaf968464c7c659df264fb6b008d1221ef80',
+  skyView: 'c1d21ce55c17606ec69d5ed62303fdc5ab3fc188e3038fb5cdef252ab87a3c2f',
 };
 
 const SRC = text('src/sky/air/airTables.ts');
-const MODS: FloorMods = { worldRecord: worldRecord as Any, setVisibility: setVisibility as Any, F: F as unknown as Record<string, number>, AIR_UNITS, HAZE_REACH_M, hazeTestInto: hazeTestInto as Any, viewRadiance: viewRadiance as Any, AirLights, buildDepthTable: buildDepthTable as Any, buildPsiTable: buildPsiTable as Any, DEPTH_FLOATS, PSI_FLOATS };
+const MODS: FloorMods = { worldRecord: worldRecord as Any, setVisibility: setVisibility as Any, F: F as unknown as Record<string, number>, AIR_UNITS, AIR_SIZES, HAZE_REACH_M, HAZE_SUB, viewRadiance: viewRadiance as Any, AirLights, buildDepthTable: buildDepthTable as Any, buildPsiTable: buildPsiTable as Any, DEPTH_FLOATS, PSI_FLOATS };
 const rec = worldRecord('naboo');
 setVisibility(rec, 40);
 const R = rec[F.bottom];
+const DEG = Math.PI / 180;
 
-/** The march as the dials have it now (the switch put as asked), a camera at `heightM`, pitched and rolled. */
-function program(src: string, heightM: number, pitchDeg: number, rollDeg: number, oldFloor: number, single = false): { p: ReturnType<typeof marchProgram>; cam: ReturnType<typeof marchIn>['cam'] } {
-  const m = marchIn(MODS, rec, heightM, pitchDeg, rollDeg, oldFloor, single);
+/** The march over a volume of a size, a camera at `heightM`, pitched and rolled. */
+function program(src: string, size: MarchIn['size'], heightM: number, pitchDeg: number, rollDeg: number, single = false): { p: ReturnType<typeof marchProgram>; cam: ReturnType<typeof marchIn>['cam'] } {
+  const m = marchIn(MODS, rec, size, heightM, pitchDeg, rollDeg, single);
   return { p: marchProgram(src, m.I), cam: m.cam };
 }
 
@@ -76,129 +74,124 @@ function truth(camM: number, dir: [number, number, number], distanceM: number): 
 }
 
 /** The share of its haze (opacity) a ground point gets from the volume: the read against the truth. */
-function share(src: string, camM: number, groundM: number, dk: number, pitchDeg: number, rollDeg: number, yawDeg: number, oldFloor: number): { s: number; read: number; truth: number; onScreen: boolean } {
-  const { p, cam } = program(src, camM, pitchDeg, rollDeg, oldFloor);
+function share(size: MarchIn['size'], camM: number, groundM: number, dk: number, pitchDeg: number, rollDeg: number, yawDeg: number): { s: number; read: number; onScreen: boolean } {
+  const { p, cam } = program(SRC, size, camM, pitchDeg, rollDeg);
   const g = groundPoint(cam.camera, R, camM, groundM, dk, yawDeg);
   const read = 1 - p.read(g.ndc[0], g.ndc[1], Math.min(g.distanceM, HAZE_REACH_M));
-  const t = truth(camM, g.dir, Math.min(g.distanceM, HAZE_REACH_M));
-  return { s: read / t, read, truth: t, onScreen: g.onScreen };
+  return { s: read / truth(camM, g.dir, Math.min(g.distanceM, HAZE_REACH_M)), read, onScreen: g.onScreen };
 }
+const span = (a: number[]): [number, number] => [Math.min(...a), Math.max(...a)];
 
 // ---------------------------------------------------------------- 1. the node model at the account's views
-{
-  const p0 = program(SRC, 5, 0, 0, 0).p;
-  ok(p0.floorLines, "the compute holds the floor's lift and its switch (the cases run the source's own lines)");
+for (const tier of TIER_NAMES) {
+  const size = HAZE_SIZES[tier];
   // The level camera over ground at +3 m (Keren's plains), by eye height and distance.
-  const rows: string[] = [];
-  let worstFix = 1;
-  let worstOld = 9;
-  let bestOld = -9;
+  let worst = 1;
   for (const camY of [2, 5, 9, 20, 50, 100, 200, 400]) {
-    const row: string[] = [];
     for (const dk of [1, 2, 5, 10, 20]) {
-      const o = share(SRC, camY, 3, dk, 0, 0, 0, 1);
-      const n = share(SRC, camY, 3, dk, 0, 0, 0, 0);
-      if (!n.onScreen) continue;
-      row.push(`${dk} km ${f2(o.s)}->${n.s.toFixed(3)}`);
-      if (Math.abs(n.s - 1) > Math.abs(worstFix - 1)) worstFix = n.s;
-      if (camY <= 9 && dk >= 5) {
-        worstOld = Math.min(worstOld, o.s);
-        bestOld = Math.max(bestOld, o.s);
-      }
+      const n = share(size, camY, 3, dk, 0, 0, 0);
+      if (n.onScreen && Math.abs(n.s - 1) > Math.abs(worst - 1)) worst = n.s;
     }
-    rows.push(`eye ${camY} m: ${row.join(', ')}`);
   }
-  console.log(`     level camera, ground +3 m, share of its haze, old floor -> fix:\n       ${rows.join('\n       ')}`);
-  ok(worstOld < 0.6 && bestOld < 0.7, `with the old floor, far low ground from eye height takes about half its haze (${f2(worstOld)} to ${f2(bestOld)} from 2 to 9 m up, 5 to 20 km off: the account's 0.45 to 0.60)`);
-  const hill = share(SRC, 5, 3, 10, 0, 0, 0, 0);
-  const hillOld = share(SRC, 5, 3, 10, 0, 0, 0, 1);
-  ok(hillOld.s < 0.5 && hill.s >= 0.98, `the account's hill foot 10 km off from an eye 5 m up: ${hillOld.s.toFixed(3)} of its haze with the old floor, ${hill.s.toFixed(3)} with the fix`);
-  // What is left at 20 km from a low eye (0.980 there) is the rows', not the floor's: the row over the horizon's ray climbs some
-  // 300 m by then into thinner air, and the far ground is read half from it; the volume's height across the view is Pass 4's.
-  ok(worstFix >= 0.975 && worstFix <= 1.01, `with the fix, every case from 2 to 400 m up and 1 to 20 km off takes 0.975 to 1.01 of its haze (the furthest from 1: ${worstFix.toFixed(4)}, at 20 km from a low eye)`);
+  // What is left at 20 km from a low eye (0.980 at Low) is the rows': the row over the horizon's ray climbs some 300 m by then into
+  // thinner air, and the far ground is read half from it.
+  ok(worst >= 0.975 && worst <= 1.01, `${tier}: level ground from 2 to 400 m up and 1 to 20 km off takes 0.975 to 1.01 of its haze (the furthest from 1: ${worst.toFixed(4)})`);
   // The tilt sweep: eye at 5 m, ground +3 m at 10 km, pitched 0 to -6 degrees in quarter degrees.
-  const sweep = (old: number): number[] => {
-    const out: number[] = [];
-    for (let pd = 0; pd >= -6; pd -= 0.25) {
-      const s = share(SRC, 5, 3, 10, pd, 0, 0, old);
-      if (s.onScreen) out.push(s.s);
-    }
-    return out;
-  };
-  const so = sweep(1);
-  const sn = sweep(0);
-  const span = (a: number[]): [number, number] => [Math.min(...a), Math.max(...a)];
-  const [oLo, oHi] = span(so);
-  const [nLo, nHi] = span(sn);
-  console.log(`     tilt sweep (0 to -6 degrees, quarter steps): old ${so.map(f2).join(' ')}\n                                                  fix ${sn.map(f2).join(' ')}`);
-  ok(so.length >= 20 && oHi - oLo > 0.5, `with the old floor the far ground's haze pumps with the pitch (${f2(oLo)} to ${f2(oHi)} over the sweep: the account's 0.24 to 0.95)`);
-  ok(sn.length === so.length && nHi - nLo < 0.02 && nLo >= 0.98, `with the fix it holds (${f2(nLo)} to ${f2(nHi)} over the same ${sn.length} pitches): no pumping`);
+  const sweep: number[] = [];
+  for (let pd = 0; pd >= -6; pd -= 0.25) {
+    const s = share(size, 5, 3, 10, pd, 0, 0);
+    if (s.onScreen) sweep.push(s.s);
+  }
+  const [nLo, nHi] = span(sweep);
+  ok(sweep.length >= 20 && nHi - nLo < 0.02 && nLo >= 0.98, `${tier}: the far ground's haze holds as the camera is pitched (${nLo.toFixed(3)} to ${nHi.toFixed(3)} over ${sweep.length} pitches): no pumping`);
   // A banked view: 100 m up, rolled 15 degrees, ground at 10 km across the screen.
-  const bank = (old: number): number[] => {
-    const out: number[] = [];
-    for (let yaw = -40; yaw <= 40; yaw += 5) {
-      const s = share(SRC, 100, 3, 10, 0, 15, yaw, old);
-      if (s.onScreen) out.push(s.s);
-    }
-    return out;
-  };
-  const bo = bank(1);
-  const bn = bank(0);
-  ok(bo.length >= 10 && Math.max(...bo) - Math.min(...bo) > 0.15 && Math.max(...bn) - Math.min(...bn) < 0.02, `a banked view (100 m up, rolled 15 degrees): the old floor's stripes along the horizon (${f2(Math.min(...bo))} to ${f2(Math.max(...bo))}) are gone (${f2(Math.min(...bn))} to ${f2(Math.max(...bn))})`);
+  const bank: number[] = [];
+  for (let yaw = -40; yaw <= 40; yaw += 5) {
+    const s = share(size, 100, 3, 10, 0, 15, yaw);
+    if (s.onScreen) bank.push(s.s);
+  }
+  const [bLo, bHi] = span(bank);
+  ok(bank.length >= 10 && bHi - bLo < 0.02, `${tier}: a banked view's horizon is even (100 m up, rolled 15 degrees: ${bLo.toFixed(3)} to ${bHi.toFixed(3)})`);
   // The northern sea at -210 m from Theed's side (eye 5 m), and from 60 m pitched 2 degrees down.
-  const sea: string[] = [];
-  let seaOldMost = 0;
-  let seaFixLeast = 9;
+  let seaLeast = 9;
   let seaVsPlains = 0;
   for (const [camY, pd, dk] of [[5, 0, 3], [5, 0, 8], [5, 0, 16], [60, -2, 8], [30, -1, 8]] as const) {
-    const o = share(SRC, camY, -210, dk, pd, 0, 0, 1);
-    const n = share(SRC, camY, -210, dk, pd, 0, 0, 0);
-    const plains = share(SRC, camY, 3, dk, pd, 0, 0, 0);
-    sea.push(`eye ${camY} m, ${dk} km: ${f2(o.s)}->${f2(n.s)} (opacity ${f2(n.read)}, the plains' ${f2(plains.read)})`);
-    seaOldMost = Math.max(seaOldMost, camY === 5 ? o.s : 0);
-    seaFixLeast = Math.min(seaFixLeast, n.s);
-    seaVsPlains = Math.max(seaVsPlains, Math.abs(n.read / plains.read - 1));
+    const n = share(size, camY, -210, dk, pd, 0, 0);
+    seaLeast = Math.min(seaLeast, n.s);
+    seaVsPlains = Math.max(seaVsPlains, Math.abs(n.read / share(size, camY, 3, dk, pd, 0, 0).read - 1));
   }
-  console.log(`     the sea at -210 m, share old -> fix:\n       ${sea.join('\n       ')}`);
-  ok(seaOldMost < 0.2, `with the old floor the sea from Theed's height takes at most ${f2(seaOldMost)} of its haze (the account's 0.03 to 0.12)`);
-  ok(seaFixLeast >= 0.98 && seaVsPlains < 0.02, `with the fix the sea takes ${f2(seaFixLeast)} or more of its haze, and its haze is the plains' at the same distance within ${(seaVsPlains * 100).toFixed(1)}%`);
+  ok(seaLeast >= 0.98 && seaVsPlains < 0.02, `${tier}: the sea at -210 m takes ${f2(seaLeast)} or more of its haze, the plains' at the same distance within ${(seaVsPlains * 100).toFixed(1)}%`);
   // A camera below 0: 2 m to 200 m over the sea (y -208 to -10), the sea at 2, 5 and 10 km, level.
-  const under: string[] = [];
-  let underOldMost = 0;
-  let underFixLeast = 9;
+  let underLeast = 9;
   let underVsPlains = 0;
   for (const over of [2, 50, 200]) {
     for (const dk of [2, 5, 10]) {
-      const camY = -210 + over;
-      const o = share(SRC, camY, -210, dk, 0, 0, 0, 1);
-      const n = share(SRC, camY, -210, dk, 0, 0, 0, 0);
-      // (The plains from an eye 5 m over them: under the datum the air is held at its density there, the brief's question 1.)
-      const plains = share(SRC, 5, 3, dk, 0, 0, 0, 0);
+      const n = share(size, -210 + over, -210, dk, 0, 0, 0);
       if (!n.onScreen) continue;
-      under.push(`${over} m over, ${dk} km: ${f2(o.s)}->${f2(n.s)}`);
-      underOldMost = Math.max(underOldMost, o.s);
-      underFixLeast = Math.min(underFixLeast, n.s);
-      underVsPlains = Math.max(underVsPlains, Math.abs(n.read / plains.read - 1));
+      underLeast = Math.min(underLeast, n.s);
+      // (The plains from an eye 5 m over them: under the datum the air is held at its density there.)
+      underVsPlains = Math.max(underVsPlains, Math.abs(n.read / share(size, 5, 3, dk, 0, 0, 0).read - 1));
     }
   }
-  console.log(`     a camera below 0 over the sea, share old -> fix: ${under.join(', ')}`);
-  ok(underOldMost < 0.5 && underFixLeast >= 0.98 && underVsPlains < 0.02, `a camera below 0 over the sea: the old floor gave the sea at most ${f2(underOldMost)} of its haze; the fix ${f2(underFixLeast)} or more, the haze of Keren's plains from eye height at the same distance within ${(underVsPlains * 100).toFixed(1)}%`);
+  ok(underLeast >= 0.98 && underVsPlains < 0.02, `${tier}: a camera below 0 over the sea sees ${f2(underLeast)} or more of the sea's haze, the plains' within ${(underVsPlains * 100).toFixed(1)}%`);
 }
 
-// ---------------------------------------------------------------- 2. the switch on: the code before the change, to the bit
+// ---------------------------------------------------------------- 2. a sample's height, as the card works it
 {
-  // The cases a record runs (and the code before ran): three cameras, a row of cells down the middle column and a few across, each
-  // cell's whole trace (its ray, radius and cut, and every step's end, length, middle, radius and what gets through).
-  const traceOf = (src: string, oldFloor: number, single: boolean): Promise<string> => numbersHash(traceNumbers(src, MODS, oldFloor, single));
-  const d = await traceOf(SRC, 1, false);
-  const s = await traceOf(SRC, 1, true);
-  console.log(`     the switch on: doubles ${d}, singles ${s}`);
-  if (BASE.traceDouble) {
-    ok(d === BASE.traceDouble, "the switch on: every number of the march in doubles is the code before the change's, to a hash of it (three cameras, 33 cells, every step)");
-    ok(s === BASE.traceSingle, 'and in single floats, each operation rounded as the card rounds it');
+  const CELLS = [[48, 0], [48, 20], [48, 26], [48, 27], [48, 28], [48, 40], [0, 27], [95, 30]] as const;
+  const CAMERAS = [[5, 0, 0], [60, -4, 0], [3000, -20, 0], [150, 0, 10]] as const;
+  const LINE = "const h = clamp(hz.w.add(tm.mul(r.mul(d.y).mul(2).add(tm)).div(rr.add(r))), 0, airDeep).toVar('airHH');";
+  ok(SRC.split(LINE).length === 2, "the compute works a sample's height from the camera's own and what its ray climbed since");
+  /** The march's heights in single floats off the true ones (the sample's place in doubles), the most of them in metres, and the most a height falls short of a rising ray's last. */
+  const off = (src: string): { most: number; stairs: number } => {
+    let most = 0;
+    let stairs = 0;
+    for (const [camM, pitch, roll] of CAMERAS) {
+      const s = program(src, HAZE_SIZES.high, camM, pitch, roll, true).p;
+      const d = program(SRC, HAZE_SIZES.high, camM, pitch, roll).p;
+      for (const [ix, iy] of CELLS) {
+        const a = s.trace(ix, iy);
+        const b = d.trace(ix, iy);
+        for (let i = 0; i < a.steps.length; i++) {
+          // (The way's own rounding moves the place itself, a hair a kilometre: the height is held to the place the ray is at.)
+          const tm = a.steps[i].tm;
+          const dy = a.d[1];
+          const true_ = Math.max(0, camM / 1000 + (tm * (2 * (R + camM / 1000) * dy + tm)) / (Math.hypot(a.d[0] * tm, R + camM / 1000 + dy * tm, a.d[2] * tm) + R + camM / 1000));
+          most = Math.max(most, Math.abs(a.steps[i].h - true_) * 1000);
+          if (i > 0 && b.steps[i].h > b.steps[i - 1].h && a.steps[i].h === a.steps[i - 1].h && b.steps[i].h - b.steps[i - 1].h > 1e-5) stairs++;
+        }
+      }
+    }
+    return { most, stairs };
+  };
+  const now = off(SRC);
+  const fault = off(SRC.replace(LINE, "const h = clamp(rr.sub(bottom), 0, airDeep).toVar('airHH');"));
+  ok(now.most < 0.02 && now.stairs === 0, `in single floats a sample's height is the true one within ${(now.most * 1000).toFixed(1)} mm, and rises with its ray at every step (four cameras to 3 km up, eight cells)`);
+  ok(fault.most > 0.2 && fault.stairs > 0, `(the same height as a distance off the planet's middle less the planet's stands ${f2(fault.most)} m off and holds still over ${fault.stairs} steps of a rising ray)`);
+  // The two slow tables' places by height against their own mappings, and in single floats against themselves in doubles.
+  const P = program(SRC, HAZE_SIZES.high, 5, 0, 0).p;
+  const Q = program(SRC, HAZE_SIZES.high, 5, 0, 0, true).p;
+  const top = rec[F.top];
+  let apart = 0;
+  let single = 0;
+  let shadow = true;
+  const uv = [0, 0];
+  for (const h of [0, 0.0004, 0.003, 0.05, 0.4, 1.9, 8, 30, 59]) {
+    for (const mu of [-0.2, -0.05, -0.012, -0.001, 0, 0.001, 0.02, 0.3, 0.8, 1]) {
+      const a = P.tablePlaces(h, mu);
+      const b = Q.tablePlaces(h, mu);
+      const r = R + h;
+      const hit = mu < 0 && r * r * (mu * mu - 1) + R * R >= 0;
+      if ((a.through === null) !== hit) shadow = false;
+      if (b.through && a.through) single = Math.max(single, Math.abs(b.through[0] - a.through[0]) * AIR_SIZES.transmittance.width, Math.abs(b.through[1] - a.through[1]) * AIR_SIZES.transmittance.height);
+      single = Math.max(single, Math.abs(b.round[0] - a.round[0]) * AIR_SIZES.multiScatter.width, Math.abs(b.round[1] - a.round[1]) * AIR_SIZES.multiScatter.height);
+      if (!a.through) continue;
+      transmittanceUv(r, mu, R, top, uv);
+      apart = Math.max(apart, Math.abs(a.through[0] - uv[0]), Math.abs(a.through[1] - uv[1]), Math.abs(a.round[1] - (0.5 / 32 + (h / (top - R)) * (1 - 1 / 32))), Math.abs(a.round[0] - (0.5 / 32 + (mu * 0.5 + 0.5) * (1 - 1 / 32))));
+    }
   }
-  const n = await traceOf(SRC, 0, false);
-  ok(n !== d, 'the switch off (the fix) marches otherwise');
+  ok(apart < 1e-7 && shadow, `the transmittance and the multiple scattering are read by a height at the places their own mappings name (within ${apart.toExponential(1)} of the picture), in the planet's shadow where the ray meets it`);
+  ok(single < 0.02, `and in single floats within ${single.toFixed(4)} of a texel of them`);
 }
 
 // ---------------------------------------------------------------- 3. the twin, where it mirrors the haze
@@ -207,7 +200,6 @@ buildDepthTable(rec, depth);
 const psi = new Float64Array(PSI_FLOATS);
 buildPsiTable(rec, depth, psi);
 const lights = new AirLights();
-const DEG = Math.PI / 180;
 function lightsAt(sunDeg: number): AirLights {
   lights.count = 1;
   lights.dir[0] = Math.cos(sunDeg * DEG);
@@ -218,10 +210,8 @@ function lightsAt(sunDeg: number): AirLights {
   return lights;
 }
 {
-  // Off: the sky's own march as before, to a hash of the code before's numbers over rays up, level and into the ground.
-  const h = await numbersHash(twinSkyNumbers(MODS));
-  console.log(`     the twin's sky march: ${h}`);
-  if (BASE.twinSky) ok(h === BASE.twinSky, "the twin's march without `pastGround` (the sky's) is the code before's to a hash of its numbers: 63 rays, three suns, up, level and into the ground");
+  // Off: the sky's own march, to a hash of its recorded numbers over rays up, level and into the ground.
+  ok((await numbersHash(twinSkyNumbers(MODS))) === BASE.twinSky, "the twin's march without `pastGround` (the sky's) is as recorded, to a hash of its numbers: 63 rays, three suns, up, level and into the ground");
   // A sample under the sphere is lit as at the sphere: the readers' tables read there whatever the height under it.
   let same = true;
   const a = new Float64Array(3);
@@ -250,7 +240,7 @@ function lightsAt(sunDeg: number): AirLights {
   // Past the sphere: the ray runs to its slice, and the sphere no longer ends it.
   viewRadiance(rec, depth, psi, R + 0.005, Math.cos(-2 * DEG), Math.sin(-2 * DEG), 0, lights, 64, 8, L1, 0, T1);
   viewRadiance(rec, depth, psi, R + 0.005, Math.cos(-2 * DEG), Math.sin(-2 * DEG), 0, lights, 64, 8, L2, 0, T2, null, true);
-  ok(T1[1] > 0.97 && T2[1] < 0.8, `a ray from 5 m pitched 2 degrees down to 8 km: stopped at the sphere it lets ${f2(T1[1])} through (the old floor), past it ${f2(T2[1])} (the haze to its own distance)`);
+  ok(T1[1] > 0.97 && T2[1] < 0.8, `a ray from 5 m pitched 2 degrees down to 8 km: stopped at the sphere, as the sky's is, it lets ${f2(T1[1])} through, past it ${f2(T2[1])} (the haze to its own distance)`);
   // Past the sphere with no finite end (no caller hands one; the sky's own call passes Infinity without the flag): the march
   // ends where the sky's does, never a sum over an endless ray.
   let endless = true;
@@ -261,41 +251,47 @@ function lightsAt(sunDeg: number): AirLights {
     for (let c = 0; c < 3; c++) if (!Number.isFinite(L2[c]) || !Number.isFinite(T2[c]) || L2[c] !== L1[c] || T2[c] !== T1[c]) endless = false;
   }
   ok(endless, "the twin past the sphere handed no finite end ends where the sky's march does (finite, the sky's numbers to the bit, at 30, 0, -2 and -20 degrees)");
-  // The compute's slices held to the twin's march past the sphere along the same cell's ray, slice by slice.
-  const { p } = program(SRC, 5, -3, 0, 0);
-  const tr2 = p.trace(16, 13);
-  const d0: [number, number, number] = [tr2[0], tr2[1], tr2[2]];
-  const col: number[] = [];
-  p.column(16, 13, col);
-  let worst = 0;
-  for (let i = 0; i < col.length; i++) {
-    const w = (i + 0.5) / col.length;
-    const t = truth(5, d0, w * w * HAZE_REACH_M);
-    worst = Math.max(worst, Math.abs(1 - col[i] - t));
+  // The compute's slices held to the twin's march past the sphere along the same cell's ray, slice by slice, at every size.
+  for (const tier of TIER_NAMES) {
+    const size = HAZE_SIZES[tier];
+    const { p } = program(SRC, size, 5, -3, 0);
+    const cell = [size.width >> 1, Math.floor(size.height * 0.42)] as const;
+    const d = p.trace(cell[0], cell[1]).d as [number, number, number];
+    const col: number[] = [];
+    p.column(cell[0], cell[1], col);
+    let worst = 0;
+    for (let i = 0; i < col.length; i++) {
+      const w = (i + 0.5) / col.length;
+      worst = Math.max(worst, Math.abs(1 - col[i] - truth(5, d, w * w * HAZE_REACH_M)));
+    }
+    ok(d[1] < 0 && worst < 2e-3, `${tier}: the compute's ${col.length} slices along a cell's ray under the horizon hold to the twin's march past the sphere to each slice's end (opacity within ${worst.toExponential(1)}, a half float's step)`);
   }
-  ok(worst < 2e-3, `the compute's 32 slices along a cell's ray under the horizon hold to the twin's march past the sphere to each slice's end (opacity within ${worst.toExponential(1)}, a half float's step)`);
 }
 
-// ---------------------------------------------------------------- 4. the program text
+// ---------------------------------------------------------------- 4. the program
+const drawn: number[] = [];
+const quietRenderer = { getRenderTarget: () => null, setRenderTarget() {}, render() {}, compute: (n: Any) => void drawn.push(...n.map((one: Any) => one.count)) };
+setHazeTier('high');
+const tables = makeAirTables(quietRenderer as never, rec as never) as Any;
 {
-  const hz = hazeTexts(SRC).body;
-  ok(hz.includes("const r = select(hzStep.w.greaterThan(0.5), bottom.add(max(heightKm, 0.001)), bottom.add(hzFoot.z)).toVar('airHzR');"), "the compute's camera: the held height on the switch, the camera's own (`hzFoot.z`) off");
-  ok(hz.includes("const len = select(hzStep.w.greaterThan(0.5), rayLength(r, d.y), float(reachKm)).toVar('airHzLen');") && hz.includes("const slice = min(w.mul(w).mul(reachKm), len).toVar('airHzSlice');"), "the compute's cut: the sphere's on the switch, the reach off, so every slice runs to its own w² · reach");
-  ok(hz.includes('p.mulAssign(select(hzStep.w.greaterThan(0.5), float(1), max(bottom.div(p.length()), 1)));') && hz.indexOf('p.mulAssign(') < hz.indexOf("toVar('airHR')") && hz.indexOf("toVar('airHP')") < hz.indexOf('p.mulAssign('), 'a sample under the sphere taken at the sphere straight over it, before its radius is read (its medium and every light take that radius); scaled by 1 on the switch');
-  ok((hz.match(/hzStep\.w\.greaterThan\(0\.5\)/g) ?? []).length === 3 && !/\bIf\(hzStep\.w/.test(hz), "the switch is three choices on one number every thread reads alike (three `select`s, which three writes as branches every thread takes the same way; no TSL `If` of its own): no program and no key moves with it");
-  // The cases loop the slices and the sub-steps themselves (node builds no `Loop`): the compute's two loops' bounds held by text.
-  ok(hz.includes("Loop({ start: 0, end: int(slices), type: 'int', condition: '<' }, ({ i }: Any) => {") && hz.includes("Loop({ start: 0, end: int(sub), type: 'int', condition: '<', name: 'k' }, ({ k }: Any) => {") && hz.includes('const slices = hzGrid.z;') && hz.includes('const sub = hzGrid.w;'), "the compute's loops run 0 to the slices and 0 to the sub-steps, as the cases loop them");
-  // Every light a sample takes reads its height clamped at the sphere by its own reader, so the lift needs no second rule.
-  ok(SRC.includes('const rr = clamp(r, bottom, top);') && SRC.includes('unitToTexel(clamp(r.sub(bottom).div(top.sub(bottom)), 0, 1), MH)') && SRC.includes('const smokeAt = (h: Any): Any => max(float(0), float(1).sub(abs(max(h, 0).sub(smokeC)).div(smokeW)));') && SRC.includes('const hh = max(h, 0);\n    const cR = rayH.mul('), "the transmittance's and the multiple scattering's reads clamp the height at the sphere, the smoke and the glow from below hold it at nought");
+  const { light, body: sum } = hazeTexts(SRC);
+  // The cases loop the slices and the steps themselves (node builds no `Loop`): the computes' loops' bounds held by text.
+  const steps = "Loop({ start: 0, end: HAZE_SUB, type: 'int', condition: '<', name: 'k' }, ({ k }: Any) => {";
+  ok(sum.includes("Loop({ start: 0, end: int(hz.z), type: 'int', condition: '<' }, ({ i }: Any) => {") && sum.includes(steps) && light.includes(steps) && (light.match(/\bLoop\(/g) ?? []).length === 1, "the sum's loops run 0 to the slices and 0 to a slice's steps, as the cases loop them, and a cell's light over its own slice's steps alone");
+  // Both march the same air: the ray, the slices, the samples, the medium and a step's share through are the same lines in each.
+  const alike = ['const d = cellWay(ix, iy);', "const tm = from.add(dt.mul(float(k).add(0.5))).toVar('airHTm');", 'sigma } = airAlong(d, tm);', 'depth.addAssign(sigma.mul(dt));'];
+  ok(alike.every((s) => light.includes(s) && sum.includes(s)) && light.includes('const { from, dt } = sliceSteps(iz);') && sum.includes('const { from, dt } = sliceSteps(i);'), "a cell's light and the sum down its column walk the same steps through the same air");
+  ok(light.includes('vec4(min(L.div(max(depth, 1e-12)).mul(storeK), AIR_STORE_MOST), 1)') && sum.includes('L.addAssign(Tr.mul(cell).mul(depth));'), "a cell keeps its light for each unit of its optical depth, and the sum gives the depth back: a thin cell's light on a dark night keeps its bits");
+  ok(light.includes('sunReach({ offset: cloudCam.xyz.add(d.mul(hm)), height: cloudCam.w.add(d.y.mul(hm)) })') && !sum.includes('sunReach(') && !/\bIf\(/.test(light + sum), "a cell's step asks about the sun at its own place, the sum asks nothing, and nothing of either stands under a branch of its own");
+  const bound = (n: Any): string[] => [...computeOf(n).matchAll(/var \w+ : (texture_\w+<[^>]*>);/g)].map((m) => m[1]).sort();
+  ok(bound(tables.hazeLight).join() === 'texture_2d<f32>,texture_2d<f32>,texture_3d<f32>,texture_storage_3d<rgba16float, write>' && bound(tables.hazeSum).join() === 'texture_3d<f32>,texture_storage_3d<rgba16float, write>', "the light reads the two slow tables and the clouds' shade, the sum the cells' light alone, and each writes one volume");
   // The sky's own marches keep the sphere and the held height.
   ok(SRC.includes("const r = bottom.add(max(heightKm, 0.001)).toVar('airSvR');") && SRC.includes('const len = min(rayLength(r, d.y), maxT);') && SRC.includes("const len = rayLength(r, d.y).toVar('airMsLen');") && SRC.includes('const camR = (): Any => bottom.add(max(heightKm, 0.001));') && SRC.includes("const len = toTop(r, mu).toVar('airTLen');"), "the sky view, the multiple scattering, the transmittance and the readers' camera keep the sphere and the 1 m hold");
-  // The tables' one write of the camera's own height, beside the held one in `writeFrame` (which both of `frame`'s paths run
-  // before the compute), so no later write can stand over it; and the switch's with the haze's tests.
-  const lfSrc = SRC.replace(/\r\n/g, '\n');
-  const wf0 = lfSrc.indexOf('  private writeFrame(): void {');
-  const writeFrame = wf0 < 0 ? '' : lfSrc.slice(wf0, lfSrc.indexOf('\n  }\n', wf0));
-  const footWrites = (SRC.match(/uHazeFoot\.z\s*=(?!=)/g) ?? []).length;
-  ok(writeFrame.includes('this.uView.set(f.heightKm > 0.001 ? f.heightKm : 0.001, f.overcast,') && writeFrame.includes('this.uHazeFoot.z = f.trueHeightKm;') && footWrites === 1 && SRC.includes('this.uHazeStep.set(n.stepX, n.stepY, n.blur, n.oldFloor);'), "the tables write the held height for the sky and the camera's own for the haze side by side in `writeFrame`, the latter its one write (" + footWrites + '), the switch with the haze\'s tests');
+  // The tables' one write of the camera's own height, beside the held one in `writeFrame` (which both of `frame`'s paths run before the compute).
+  const wf0 = SRC.indexOf('  private writeFrame(): void {');
+  const writeFrame = wf0 < 0 ? '' : SRC.slice(wf0, SRC.indexOf('\n  }\n', wf0));
+  const writes = (SRC.match(/uHaze\.w\s*=(?!=)/g) ?? []).length;
+  ok(writeFrame.includes('this.uView.set(f.heightKm > 0.001 ? f.heightKm : 0.001, f.overcast,') && writeFrame.includes('this.uHaze.w = f.trueHeightKm;') && writes === 1, `the tables write the held height for the sky and the camera's own for the haze side by side in \`writeFrame\`, the latter its one write (${writes})`);
   const run = text('src/sky/air/airRun.ts');
   ok(run.includes('const heightKm = hKm > 0.001 ? hKm : 0.001;') && run.includes('f.heightKm = heightKm;') && run.includes('f.trueHeightKm = hKm;') && (run.match(/trueHeightKm\s*=(?!=)/g) ?? []).length === 1, "the run hands the frame both: the held height (the twin's, the sky's) and the camera's own, its one write");
   // And run: the run's own frame under node, the camera stood below the datum, at it and over it (a write over the line is caught).
@@ -328,41 +324,53 @@ function lightsAt(sunDeg: number): AirLights {
     air.dispose();
     ok(wired, `the run's own frame hands the frame the camera's own height beside the held one (${seen.join('; ')})`);
   }
-  // The probe's read-back hands what the march started from and read (its camera's own height and the switch), so a probe
-  // holding the volume to the twin marches from the true height past the sphere unless the switch is on.
-  ok(SRC.includes('trueHeightKm: this.uHazeFoot.z,') && SRC.includes('oldFloor: this.uHazeStep.w,') && /async readHaze\(\): Promise<\{[^}]*trueHeightKm: number; oldFloor: number;/.test(SRC), "the haze probe's read-back (`readHaze`) hands the camera's own height and the switch beside the held height");
+  // The probe's read-back hands what the march started from, so a probe holding the volume to the twin marches from the true height past the sphere.
+  ok(SRC.includes('trueHeightKm: this.uHaze.w,') && /async readHaze\(\): Promise<\{[^}]*trueHeightKm: number;/.test(SRC), "the haze probe's read-back (`readHaze`) hands the camera's own height beside the held height");
   const fr = makeAirFrame();
   ok(fr.trueHeightKm === 0.5 && fr.heightKm === 0.5, "the frame's own height starts as a fraction (a field that will hold a fraction starts as one)");
-  // Everything of the graphs but the haze compute is the code before's (its code with the comments out).
-  const gh = await textHash(codeOf(graphsOutsideHaze(SRC)));
-  console.log(`     the graphs' code but the haze compute's: ${gh}`);
-  if (BASE.graphsCode) ok(gh === BASE.graphsCode, "every graph but the haze compute (the transmittance, the multiple scattering, the sky view, the readers, the probe's) is the code before's to the byte, its comments out");
+  // The air's three other programs, as the card is handed them.
+  for (const [name, mesh] of [['transmittance', tables.tMesh], ['multiScatter', tables.msMesh], ['skyView', tables.svMesh]] as const) ok((await textHash(fragmentOf(mesh))) === BASE[name], `the ${name} program's text is as recorded, to a hash of it`);
 }
 
-// ---------------------------------------------------------------- 5. the switch
+// ---------------------------------------------------------------- 5. the size by quality
 {
-  ok(HAZE_TEST.oldFloor === 0 && HAZE_TEST_RANGE.oldFloor[0] === 0 && HAZE_TEST_RANGE.oldFloor[1] === 1 && hazeTestAtStart(), 'the switch starts off (the fix in force), 0 or 1');
-  const n = { cols: 0, rows: 0, slices: 0, sub: 0, stepX: 0, stepY: 0, blur: 0, oldFloor: 0.5 };
-  hazeTestInto(n);
-  ok(n.oldFloor === 0, 'off, the compute reads 0');
-  const v0 = HAZE_TEST_STATE.version;
-  const said = skyAirArgument({ haze: { oldFloor: 1 } });
-  hazeTestInto(n);
-  ok(said.length === 0 && HAZE_TEST.oldFloor === 1 && n.oldFloor === 1 && HAZE_TEST_STATE.version === v0 + 1 && hazeTestAtStart(), "`sky({ air: { haze: { oldFloor: 1 } } })` brings back the old floor (the tables read the dials again), the volume's size untouched (the probe still reads it)");
-  const w = hazeTestWords();
-  ok(w.oldFloor === 1 && /^the old floor/.test(String(w.floor)), `the tables' report says so (${w.floor})`);
-  ok(tuneHazeTest({ oldFloor: 7 }).some((s) => /held to 1/.test(s)) && HAZE_TEST.oldFloor === 1 && tuneHazeTest({ oldFloor: 0 }).length === 0 && HAZE_TEST.oldFloor === 0 && /^the fix/.test(String(hazeTestWords().floor)), 'held to its range, and back to 0 (the fix, as the report says)');
-  const g = hazeFloorGroup();
-  const dl = g.dials[0] as Any;
-  ok(g.dials.length === 1 && dl.key === 'air.haze.oldFloor' && dl.kind === 'number' && dl.min === 0 && dl.max === 1 && dl.step === 1 && dl.unit === '' && dl.get() === 0 && dl.label === 'Old haze floor' && dl.note.length > 40 && dl.text(1) === 'on: the old floor' && dl.text(0) === 'off (the fix)', "its slider: the key the copied line writes (`sky({ air: { haze: { oldFloor } } })`), 0 or 1, a label, a note, its value in words");
-  dl.set(1);
-  ok(HAZE_TEST.oldFloor === 1, 'the slider sets it through the console\'s own setter');
-  dl.set(0);
+  ok(TIER_NAMES.every((t) => HAZE_SIZES[t] !== undefined) && Object.keys(HAZE_SIZES).length === TIER_NAMES.length, "the volume has a size for each of the quality slider's tiers, and no other");
+  const cells = (t: HazeTier): number => HAZE_SIZES[t].width * HAZE_SIZES[t].height * HAZE_SIZES[t].depth;
+  ok(TIER_NAMES.every((t) => (HAZE_SIZES[t].width * HAZE_SIZES[t].height) % 64 === 0), 'each is whole workgroups of 64 columns (no thread outside the volume)');
+  ok(TIER_NAMES.every((t, i) => i === 0 || cells(t) > cells(TIER_NAMES[i - 1])) && (cells('ultra') * 8) / 1048576 < 12, `each finer than the one before, the finest ${((cells('ultra') * 8) / 1048576).toFixed(1)} MB on the card`);
+  // The tables' own frame, over a renderer that draws nothing: what the compute runs, reads and writes at each tier.
+  const camera = new THREE.PerspectiveCamera(60, 16 / 9, 0.1, 40000);
+  camera.updateMatrixWorld(true);
+  tables.frame(camera);
+  const both = (): string => computeOf(tables.hazeLight) + computeOf(tables.hazeSum);
+  const before = both();
+  const first = tables.volumeNow;
+  ok(first.image.width === 96 && first.image.height === 54 && first.image.depth === 64 && drawn.at(-2) === 96 * 54 * 64 && drawn.at(-1) === 96 * 54, 'made at the tier that stood when the air began (High: 96 by 54 columns, 64 slices), a thread a cell and then a thread a column');
+  tables.frame(camera);
+  ok(tables.volumeNow === first, 'and kept while the quality stands');
+  for (const t of ['ultra', 'low', 'medium', 'high', 'low'] as const) {
+    setHazeTier(t);
+    tables.frame(camera);
+    const s = HAZE_SIZES[t];
+    const v = tables.volumeNow;
+    const u = tables.u.haze;
+    const said = tables.report().haze;
+    ok(HAZE_TIER.name === t && v.image.width === s.width && v.image.height === s.height && v.image.depth === s.depth && tables.u.cells.image.width === s.width && tables.u.cells.image.height === s.height && tables.u.cells.image.depth === s.depth && drawn.at(-2) === s.width * s.height * s.depth && drawn.at(-1) === s.width * s.height && u.x === s.width && u.y === s.height && u.z === s.depth && said.quality === t && said.depth === s.depth, `a move to ${t}: the volume and its cells' light ${s.width} by ${s.height} by ${s.depth}, the computes' numbers, cells and columns with them, and the report says so`);
+  }
+  ok(both() === before, "the haze's two programs are the same text at every size: a move of the quality makes no program");
+  const m = text('src/main.ts');
+  ok(/if \(GPU\.webgpu\) setHazeTier\(tierNearest\(this\.settings, screenScale\(\)\)\);/.test(m) && (m.match(/setHazeTier\(/g) ?? []).length === 2 && m.slice(m.indexOf('  private applyQualityTier('), m.indexOf('  private async tierCurtain(')).includes('    setHazeTier(tier);'), "the game sets it at the start, from the settings as they stand, and where the quality slider is moved, and nowhere else");
+}
+
+// ---------------------------------------------------------------- 6. the test dials gone
+{
+  ok(!existsSync(join(ROOT, 'src/sky/air/hazeTest.ts')) && !/hazeTest/.test(SRC), 'the volume has no test dials');
+  const kept = skyAirArgument({ haze: { grid: 2, depth: 64, sub: 2, blur: 1 } });
+  ok(kept.length === 1 && kept[0].startsWith('haze: gone') && HAZE_TIER.name === 'low', `a line a player kept that still names them is taken with one word (${kept[0]}), and moves nothing`);
+  const both = skyAirArgument({ haze: { oldFloor: 1 }, tatooine: { bogus: 1 } });
+  ok(both.length === 2 && both[0] === kept[0] && /bogus/.test(both[1]), "the worlds' dials beside them are read as ever");
   registerAirDials();
-  const set = skyDialSet();
-  const titles = set.groups.map((x) => x.title);
-  const at = titles.indexOf(hazeTestGroup().title);
-  ok(at >= 0 && titles[at + 1] === g.title && set.shipped.get('air.haze.oldFloor') === 0, "in the sky's sliders right after the haze volume's tests, its shipped value 0 (what Reset puts back; the undo steps through it as any dial's)");
+  ok(!skyDialSet().groups.some((g) => g.dials.some((d) => d.key.startsWith('air.haze.'))), "and the sky's sliders hold none of them");
 }
 
 console.log(`\nhazeFloor: ${checks} checks passed`);

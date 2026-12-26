@@ -477,7 +477,7 @@ import { LOOKS_WORN } from './sky/look/lookPictures.ts';
 import { laterZoneLooks } from './sky/look/skyLooks.ts';
 import { endLookScreen } from './sky/bodies/lookBodyMath.ts';
 import { PAIR_TUNE } from './sky/stars.ts';
-import { AIR } from './sky/air/airApi.ts';
+import { AIR, setHazeTier } from './sky/air/airApi.ts';
 import { SEE_HULL } from './sky/air/airHazeMath.ts';
 // Pass 3, wave 1 (maker V): the clouds' switch, pure (SWG's sheets stand down on WebGPU while the march is on).
 import { CLOUD_READS, CLOUD_TIER, cloudsMarching, setCloudTier } from './sky/clouds/cloudTune.ts';
@@ -13552,6 +13552,8 @@ class App {
     if (GPU.webgpu) this.menu.onTier = (tier) => this.applyQualityTier(tier);
     // Pass 3, wave 2 (maker T): the clouds' steps start at the tier the settings stand nearest (2.6: Ultra's, else High's).
     if (GPU.webgpu) setCloudTier(tierNearest(this.settings, screenScale()));
+    // The haze volume's size likewise.
+    if (GPU.webgpu) setHazeTier(tierNearest(this.settings, screenScale()));
     // Step 6b: a lost device's way back at the tier under this one, worked out again at the loss itself (`LOST_LOWER.refresh`).
     if (GPU.webgpu) {
       LOST_LOWER.refresh = () => this.keepLostLower();
@@ -25999,6 +26001,7 @@ class App {
     // tier the clouds already took), and a move of the clouds alone still goes behind the curtain, which lands their light reads.
     const clouds = CLOUD_TIER.name !== tier;
     if (clouds) setCloudTier(tier);
+    setHazeTier(tier);
     const values = tierValues(tier, screenScale()) as Record<string, unknown>;
     const moved: (keyof Settings)[] = [];
     for (const k of TIER_KEYS) {

@@ -583,7 +583,8 @@ if (process.argv.includes('--alloc')) {
   ok(computeName(parts) === 'fx.gpu.clouds.map x3' && computeName([parts[0], marked]) === `fx.gpu.clouds.map + ${COMPUTE_MARKS.eyeCount}`, "the clouds' marks name their computes too, a name a dispatch's nodes share said once with their count");
   ok(Object.values(COMPUTE_MARKS).every((m) => !m.startsWith('fx.gpu.clouds')), "no mark of the haze's or the eye's carries the clouds' prefix, so a failure of theirs never stands the clouds down (`cloudFailures`)");
   // The report's compute part over whole frames: each compute's median a frame, their sum, the haze's apart, the main thread's column.
-  const hazeKey = `compute: ${COMPUTE_MARKS.haze}`;
+  // (the haze's two programs go in one dispatch, under one mark)
+  const hazeKey = `compute: ${computeName([hazeStandIn, hazeStandIn])}`;
   const eyeKey = `compute: ${COMPUTE_MARKS.eyeCount}`;
   const cf =[new Map([[hazeKey, 0.2], [eyeKey, 0.01]]), new Map([[hazeKey, 0.4], [eyeKey, 0.03]]), new Map([[hazeKey, 0.3]])];
   const rep: Any = computeReport(cf, new Map([[hazeKey, 0.6], [eyeKey, 0.03]]), new Map([[hazeKey, 3], [eyeKey, 2]]), 3, true, { begun: 8, timed: 8 });

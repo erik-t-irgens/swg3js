@@ -35,7 +35,7 @@ import { skyOurs } from '../skyMode.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
-const { Fn, If, abs, cameraProjectionMatrix, clamp, float, floatBitsToUint, floor, ivec2, length, max, min, normalize, output, outputStruct, positionView, pow, renderGroup, select, sqrt, struct, texture, uint, uniform, uv, vec2, vec3, vec4 } = TSL as Any;
+const { Fn, If, abs, cameraProjectionMatrix, cameraViewMatrix, clamp, float, floatBitsToUint, floor, ivec2, length, max, min, normalize, output, outputStruct, positionView, pow, renderGroup, select, sqrt, struct, texture, uint, uniform, uv, vec2, vec3, vec4 } = TSL as Any;
 
 /**
  * The haze's numbers that are no dial: the exponent field a value that is not a number fills, and a floor. The brightest a
@@ -105,20 +105,29 @@ function rayLength(z: Any, ndc: Any, p1: Any): Any {
 }
 
 /**
- * The air between the eye and a point at `ndc` and `dist` metres (`hazeBeyondIn`'s rule past the reach): what gets through
- * (`t`, the air's mean) and what the air adds (`l`), each taken into a variable named `tag`. Reads the haze volume and the sky
- * view, so it is called at the top of a fragment, before anything branches. Pass 3, wave 1 (maker V): exported, so the clouds'
- * composite hazes a cloud at its mean distance by this very rule.
+ * The one rule for the air between the eye and a point `dist` metres off (`hazeBeyondIn`'s, on the card), from the haze volume's
+ * answer there `h` (the reach's own past it) and the sky view the same way `skyL`: what gets through (`t`, the air's mean) and
+ * what the air adds (`l`), taken into variables named after `name`. Every drawer of haze asks it: the haze pass, the clouds, the
+ * see-through things (`seeAir`) and the planet viewer's ground, so whatever stands at one distance takes one air.
+ */
+export function airBeyond(h: Any, skyL: Any, dist: Any, name: string): { t: Any; l: Any } {
+  const t0 = max(h.a, HAZE_NUMBERS.tFloor);
+  const far = dist.greaterThan(HAZE_REACH_M);
+  const t = select(far, pow(t0, dist.div(HAZE_REACH_M)), h.a).toVar(`${name}T`);
+  const l = select(far, h.rgb.add(skyL.sub(h.rgb).mul(float(1).sub(t.div(t0)))), h.rgb).toVar(`${name}L`);
+  return { t, l };
+}
+
+/**
+ * The air between the eye and a point at `ndc` and `dist` metres (`airBeyond`), its variables named by `tag`. Reads the haze volume
+ * and the sky view, so it is called at the top of a fragment, before anything branches. The clouds' composite hazes a cloud at its
+ * mean distance by it too.
  */
 export function airTerms(tables: NonNullable<typeof AIR.tables>, ndc: Any, dist: Any, p1: Any, turn: Any, tag: string): { t: Any; l: Any } {
   const dirW = normalize(turn.mul(vec3(ndc.x.mul(p1.x), ndc.y.mul(p1.y), -1))).toVar(`swgHaze${tag}Dir`);
   const h = vec4(tables.hazeAt(ndc, min(dist, HAZE_REACH_M))).toVar(`swgHaze${tag}H`);
   const skyL = vec3(tables.skyRadiance(dirW)).toVar(`swgHaze${tag}Sky`);
-  const t0 = max(h.a, HAZE_NUMBERS.tFloor);
-  const far = dist.greaterThan(HAZE_REACH_M);
-  const t = select(far, pow(t0, dist.div(HAZE_REACH_M)), h.a).toVar(`swgHaze${tag}T`);
-  const l = select(far, h.rgb.add(skyL.sub(h.rgb).mul(float(1).sub(t.div(t0)))), h.rgb).toVar(`swgHaze${tag}L`);
-  return { t, l };
+  return airBeyond(h, skyL, dist, `swgHaze${tag}`);
 }
 
 /**
@@ -444,6 +453,30 @@ const NO_NEEDS: readonly FxProductId[] = [];
 // ---------------------------------------------------------------- the scene's one fog node
 
 /**
+ * The air in front of the thing being drawn, at its own place: what the air adds (rgb) and what gets through (a), by the haze
+ * pass's own rule (`airBeyond`). Its place on the screen is its view place through the camera's projection; the sky view is read
+ * only past the volume's reach, so what is near pays for the volume alone. No haze (nought, all of it through) where the air does
+ * not draw or its value is not a number.
+ */
+function seeAir(tables: NonNullable<typeof AIR.tables>): Any {
+  return Fn(() => {
+    const clip = cameraProjectionMatrix.mul(vec4(positionView, 1));
+    const dist = length(positionView).toVar('swgSeeAirDist');
+    const h = vec4(tables.hazeAt(clip.xy.div(max(clip.w, 1e-6)), min(dist, HAZE_REACH_M))).toVar('swgSeeAirH');
+    If(dist.greaterThan(HAZE_REACH_M), () => {
+      // The way to it in the world: the view place turned back by the camera's own turn (a vector before a matrix is its turn undone).
+      const skyL = vec3(tables.skyRadiance(normalize(vec4(positionView, 0).mul(cameraViewMatrix).xyz))).toVar('swgSeeAirSky');
+      const a = airBeyond(h, skyL, dist, 'swgSeeAir');
+      h.assign(vec4(a.l, a.t));
+    });
+    If(hazeOn().greaterThan(0.5).and(finite4(h)).not(), () => {
+      h.assign(vec4(0, 0, 0, 1));
+    });
+    return h;
+  })();
+}
+
+/**
  * The scene's fog node under our sky (`scene.fogNode`, three reads it before the scene's own fog): worked out per build from
  * the classic material three keys the draw on and the target it draws into. Three hands a material's colour to the fog as
  * `output` and takes the node's answer as the colour (`NodeMaterial.setupFog`), before its premultiplied alpha.
@@ -470,15 +503,9 @@ class HazeFogNode extends Node {
     }
     if (k === 'solid') HAZE_STATS.fogBuilt.solid++;
     else HAZE_STATS.fogBuilt.seeThrough++;
-    // Its own place: the view place made a place on the screen by the camera's projection, and its distance.
-    const clip = cameraProjectionMatrix.mul(vec4(positionView, 1));
-    const ndc = clip.xy.div(max(clip.w, 1e-6));
-    const dist = length(positionView);
-    const h = vec4(tables.hazeAt(ndc, min(dist, HAZE_REACH_M)));
-    // No haze where the air does not draw, or where its value is not a number (the pass's own rule).
-    const on = hazeOn().greaterThan(0.5).and(finite4(h));
-    const t = select(on, h.a, float(1));
-    const l = select(on, h.rgb, vec3(0));
+    const air = seeAir(tables);
+    const t = air.a;
+    const l = air.rgb;
     if (k === 'add' || k === 'addPremultiplied') return vec4(o.rgb.mul(t), o.a);
     if (k === 'keep') return vec4(vec3(1).sub(vec3(1).sub(o.rgb).mul(t)), o.a);
     return vec4(o.rgb.mul(t).add(l), o.a);
@@ -494,13 +521,8 @@ class HazeFogNode extends Node {
 export function hazeOwnNode(rgb: Any, additive: Any): Any | null {
   const tables = AIR.tables;
   if (!skyOurs() || !tables) return null;
-  const clip = cameraProjectionMatrix.mul(vec4(positionView, 1));
-  const ndc = clip.xy.div(max(clip.w, 1e-6));
-  const h = vec4(tables.hazeAt(ndc, min(length(positionView), HAZE_REACH_M)));
-  const on = hazeOn().greaterThan(0.5).and(finite4(h));
-  const t = select(on, h.a, float(1));
-  const l = select(on, h.rgb, vec3(0));
-  return rgb.mul(t).add(l.mul(float(1).sub(additive)));
+  const air = seeAir(tables);
+  return rgb.mul(air.a).add(air.rgb.mul(float(1).sub(additive)));
 }
 
 /** 1 while the air draws this frame (`AIR.frame.on` and its tables drawn), read once a render in the shared group. */

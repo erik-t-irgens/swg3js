@@ -10,9 +10,7 @@
 //      knew no other; the flare pass's veil in both its programs' texts;
 //   3. the town glow's dome (`cityGlow.ts`, `nightGpu.ts`): off, today's numbers to a hash of the code before; its shape at
 //      0.5, 2 and 10 km; the overhead share; the card's selects;
-//   4. the haze's test dials (`hazeTest.ts`, `airTables.ts`): their starts are today's constants to the bit, held to their
-//      ranges, split off the worlds' dials; the compute reads them where the literals stood;
-//   5. the textures' brightness (`albedoMath.ts`): the sRGB curve, the mean of decoded texels, the albedo, kinds, bands.
+//   4. the textures' brightness (`albedoMath.ts`): the sRGB curve, the mean of decoded texels, the albedo, kinds, bands.
 //   node tools/swg/tests/smallFixes1.test.ts
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -22,7 +20,7 @@ import * as THREE from 'three';
 import ts from 'typescript';
 import { F, LUMA_B, LUMA_G, LUMA_R, setVisibility, worldRecord } from '../../../src/sky/air/airParams.ts';
 import { AIR_LIGHT, AirTwin, DEPTH_FLOATS, MOON_SHARE, PSI_FLOATS, TATOOINE_NOON_ELEVATION, buildDepthTable, buildPsiTable, sceneUnits, writeTwinLighting } from '../../../src/sky/air/airTwin.ts';
-import { AIR_SIZES, HAZE_SUB, makeAirFrame } from '../../../src/sky/air/airApi.ts';
+import { makeAirFrame } from '../../../src/sky/air/airApi.ts';
 import { EYE_TUNE, OFF_MEAN, targetStops } from '../../../src/sky/exposure/eyeMath.ts';
 import { SEE_THROUGH, SEE_THROUGH_GLOW, SEE_THROUGH_IN, SEE_THROUGH_REF, SEE_THROUGH_REF_LUM, seeThroughFrame, seeThroughGlows, tuneSeeThroughGlow } from '../../../src/world/seeThrough.ts';
 import { AIR_TUNE, tuneAir } from '../../../src/world/volumetrics/airTune.ts';
@@ -33,8 +31,6 @@ import { AIR_FLARE_IN, FLARE_SEEN, airFlareDiscs, airFlareLights } from '../../.
 import { bodyDiscRadius } from '../../../src/core/fx/flareMath.ts';
 import { FLARE_AIR, NIGHT_TUNE, NIGHT_TUNE_RANGE, nightDialSet } from '../../../src/sky/night/nightTune.ts';
 import { CityGlow, GLOW_OVERHEAD, glowToward } from '../../../src/sky/night/cityGlow.ts';
-import { HAZE_GRIDS, HAZE_TEST, HAZE_TEST_STATE, hazeTestAtStart, hazeTestInto, hazeTestWords, tuneHazeTest } from '../../../src/sky/air/hazeTest.ts';
-import { hazeTestGroup, skyAirArgument } from '../../../src/sky/air/airDials.ts';
 import { ALBEDO_BANDS, albedoBand, albedoKindOf, albedoOf, albedoVerdict, baseColourInto, meanLinearInto, srgbByteToLinear } from '../../../src/world/albedoMath.ts';
 import { DOME_CENTRE, DOME_TOWNS, MOS_EISLEY, codeOf, domeNumbers, flareNumbers, numbersHash, textHash } from './smallFixes1Cases.ts';
 
@@ -392,34 +388,7 @@ function inputs(L: ReturnType<typeof blank>, lightY: number, overcast: number, f
   ok(dials.map((x) => `${x.key} ${x.get()}`).join() === 'tune.glowHeightM 0,tune.glowOverhead 0,flare.maxDeg 6', "the stars' set has the dome's two dials and the veil's threshold, each at its start, and none for where the night's flare comes from");
 }
 
-// ---------------------------------------------------------------- 4. the haze's test dials
-{
-  const AT = text('src/sky/air/airTables.ts');
-  const n = { cols: 0.5, rows: 0.5, slices: 0.5, sub: 0.5, stepX: 0.5, stepY: 0.5, blur: 0.5 };
-  hazeTestInto(n);
-  ok(n.cols === AIR_SIZES.haze.width && n.rows === AIR_SIZES.haze.height && n.slices === AIR_SIZES.haze.depth && n.sub === HAZE_SUB && HAZE_SUB === 2 && n.blur === 0 && AIR_SIZES.haze.width === 32 && AIR_SIZES.haze.height === 32 && AIR_SIZES.haze.depth === 32, `at their starts the dials hand the compute today's volume: ${n.cols} by ${n.rows} by ${n.slices}, ${n.sub} sub-steps, one shadow read`);
-  ok(n.stepX === 2 / AIR_SIZES.haze.width && Math.fround(n.stepX) === Math.fround(0.0625) && Math.fround(n.stepY) === Math.fround(2 / 32) && Object.is(Math.fround(32), 32), "and each column's width in the view, 2 / 32, the very float the literal was (its uniform's f32 to the bit)");
-  ok(hazeTestAtStart() && HAZE_TEST.blur === 0 && HAZE_TEST.grid === 0 && HAZE_TEST.depth === 32 && HAZE_TEST.sub === 2, 'every dial starts at today\'s');
-  const v0 = HAZE_TEST_STATE.version;
-  const said = tuneHazeTest({ grid: 9, depth: 50, sub: 0, blur: 1, bogus: 1 });
-  ok(HAZE_TEST.grid === HAZE_GRIDS.length - 1 && HAZE_TEST.depth === 64 && HAZE_TEST.sub === 1 && HAZE_TEST.blur === 1 && said.some((s) => /bogus: no such dial/.test(s)) && HAZE_TEST_STATE.version === v0 + 1 && !hazeTestAtStart(), `the dials are held to their ranges and steps (${said.join('; ')})`);
-  hazeTestInto(n);
-  ok(n.cols === 128 && n.rows === 72 && n.stepX === 2 / 128 && n.stepY === 2 / 72 && n.blur === 1 && (n.cols * n.rows) % 64 === 0 && HAZE_GRIDS.every(([w, h]) => (w * h) % 64 === 0), 'the biggest grid is 128 by 72, and every grid is whole workgroups of 64 (no thread outside the volume)');
-  const words = hazeTestWords();
-  ok(words.columns === '128 by 72' && words.slices === 64 && words.subSteps === 1 && words.blur === 1 && words.atStart === false && AT.includes('      haze: hazeTestWords(),'), "the air tables' report (`sky().air.tables`) carries the volume as the dials have it now, beside the shipped sizes");
-  const back = skyAirArgument({ haze: { blur: 0, grid: 0, depth: 32, sub: 2 } });
-  ok(back.length === 0 && hazeTestAtStart(), "`sky({ air: { haze } })` sets them apart from the worlds' dials, and back at today's");
-  ok(skyAirArgument({ haze: { grid: 0 }, tatooine: { bogus: 1 } }).some((s) => /bogus/.test(s)), "the worlds' dials beside them are read as before");
-  const grp = hazeTestGroup();
-  ok(grp.dials.length === 4 && grp.dials.every((x) => x.key.startsWith('air.haze.')) && (grp.dials as Any[]).every((x) => x.get() === ({ 'air.haze.blur': 0, 'air.haze.grid': 0, 'air.haze.depth': 32, 'air.haze.sub': 2 } as Any)[x.key]), "the sky's set has the four test dials, each at today's");
-  // The compute reads them where the literals stood.
-  ok(AT.includes('const ndc = vec2(float(ix).add(0.5).mul(hzStep.x).sub(1), float(iy).add(0.5).mul(hzStep.y).sub(1));') && AT.includes('const cols = uint(hzGrid.x);') && AT.includes("Loop({ start: 0, end: int(slices), type: 'int', condition: '<' }") && AT.includes('const w = float(i).add(0.5).div(slices);') && AT.includes("Loop({ start: 0, end: int(sub), type: 'int', condition: '<', name: 'k' }") && AT.includes('.mul(float(k).add(1).div(sub))'), 'airTables.ts: the volume\'s index, its slices and its sub-steps read from the dials\' numbers where the literals stood');
-  ok(AT.includes('private readonly uHazeGrid = new THREE.Vector4(AIR_SIZES.haze.width, AIR_SIZES.haze.height, AIR_SIZES.haze.depth, HAZE_SUB);') && AT.includes('private readonly uHazeStep = new THREE.Vector4(2 / AIR_SIZES.haze.width, 2 / AIR_SIZES.haze.height, 0, 0);') && AT.includes('private hazeTestSeen = 0;') && !/hazeSub/.test(AT), "airTables.ts: the numbers start at the shipped constants (one home each: `AIR_SIZES.haze` and `HAZE_SUB`), and nothing is read again until a dial moves");
-  const hz = AT.slice(AT.indexOf("const hm = tm.mul(1000).toVar('airHHm');"), AT.indexOf('const csSun = select('));
-  ok(hz.length > 0 && hz.includes("const cs = float(0).toVar('airHCs');") && hz.includes('If(hzStep.z.greaterThan(0.5), () => {') && (hz.match(/sunReach\(\{ offset: at\.add\(off\), height: atY\.add\(off\.y\) \}\)\.cloud/g) ?? []).length === 1 && hz.includes('}).Else(() => {\n          cs.assign(float(sunReach({ offset: cloudCam.xyz.add(d.mul(hm)), height: cloudCam.w.add(d.y.mul(hm)) }).cloud));\n        });') && (hz.match(/sunReach\(/g) ?? []).length === 2, "airTables.ts: the shadow at the cell's one point only where the taps are off, the four taps where they are on (four reads, not five), a branch on a number every thread reads alike; the distance a variable before it, so both branches read it");
-}
-
-// ---------------------------------------------------------------- 5. the textures' brightness
+// ---------------------------------------------------------------- 4. the textures' brightness
 {
   ok(srgbByteToLinear(0) === 0 && srgbByteToLinear(255) === 1 && Math.abs(srgbByteToLinear(128) - 0.2158605) < 1e-6 && Math.abs(srgbByteToLinear(10) - 10 / 255 / 12.92) < 1e-12, 'the sRGB curve: 0, 1, 128 at 0.216, its straight foot');
   const px = new Uint8Array([0, 0, 0, 255, 255, 255, 255, 255, 9, 9, 9, 0]);

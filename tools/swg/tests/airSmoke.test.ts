@@ -499,9 +499,10 @@ const MUST = (): [Any, Any] => {
     "the card's uniforms are written from the record with the rest, the glow in the scene's units",
   );
   ok(
-    // (the sky round, maker L: each sun's light at a sample of the two marches now carries an eclipse's shadow there, `shade1`;
-    // row 24a's item 8: the haze volume's single scattering of the sun and the moon carries the clouds' shadow, `csSun`, `csMoon`)
-    hits('.add(smokeE.mul(dS))') === 3 && hits('lightSource(p, rr, d, sunDir, sunAir.mul(shade1(d.mul(tm))), sR, sM, sS)') === 1 && hits('lightSource(p, rr, d, sunDir, sunAir.mul(shade1(d.mul(tm))), sR, sM, sS, csSun)') === 1 && hits('lightSource(p, rr, d, moonDir, moonTop, sR, sM, sS, csMoon)') === 1 && hits('.mul(glowAt(rr.sub(bottom)))') === 2 && t.includes('exp(depth.negate().sub(smokeE.mul(smokeCol.mul(sdt))))') && t.includes('Loop({ start: 0, end: SMOKE_STEPS') && t.includes('.add(smokeS.mul(dS)).toVar(\'airMSS\')'),
+    // (each sun's light at a sample of the two marches carries an eclipse's shadow there, `shade1` and `shade2`; the haze volume's
+    // single scattering of the sun and the moon the clouds' too, `csSun`, `csMoon`, and it reads its tables and its layers by the
+    // sample's height)
+    hits('.add(smokeE.mul(dS))') === 3 && hits('lightSource(p, rr, d, sunDir, sunAir.mul(shade1(d.mul(tm))), sR, sM, sS)') === 1 && hits('lightSum(sunAir.mul(shade1(d.mul(tm))), throughAt(h, muSun).mul(csSun), roundAt(h, muSun), d.dot(sunDir), sR, sM, sS)') === 1 && hits('lightSum(sun2Air.mul(shade2(d.mul(tm))), throughAt(h, muSun2), roundAt(h, muSun2), d.dot(sun2Dir), sR, sM, sS)') === 1 && hits('lightSum(moonTop, throughAt(h, muMoon).mul(csMoon), roundAt(h, muMoon), d.dot(moonDir), sR, sM, sS)') === 1 && hits('.mul(glowAt(rr.sub(bottom)))') === 1 && hits('.mul(glowAt(h))') === 1 && t.includes('exp(depth.negate().sub(smokeE.mul(smokeCol.mul(sdt))))') && t.includes('Loop({ start: 0, end: SMOKE_STEPS') && t.includes('.add(smokeS.mul(dS)).toVar(\'airMSS\')'),
     "the card's transmittance, multiple scattering, sky view and haze volume add the layer's extinction after the rest, the light's source its own scattering by its phase, and the two marches the glow from below: the haze on solids and the fog node read the haze volume, so they carry it",
   );
   for (const [file, what] of [
