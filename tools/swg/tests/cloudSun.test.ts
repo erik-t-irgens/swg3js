@@ -209,7 +209,7 @@ SUN_STATE[0] = 0;
   SUN_CAM[2] = SUN_IN[2] - 7.75;
   cloudSunHold();
   ok(near(BAKE_U.bk0.x, was.b0x - 15.25) && near(BAKE_U.bk0.y, was.b0y + 7.75) && near(BAKE_U.bk1.x, was.b1x - 15.25) && near(BAKE_U.bk1.y, was.b1y + 7.75) && BAKE_U.bk0.z === 10 && BAKE_U.bk1.w === 40 && SUN_U.cs0.y === SUN_CAM[1], "the sun's frame moves the bake's grids' centres and the camera's height onto this frame's camera, their stored cells unmoved");
-  ok(SUN_IN[0] === SUN_CAM[0] && SUN_IN[2] === SUN_CAM[2] && SUN_U.cs0.x === 1, "the clouds' camera (the haze's reference) moves with them, the bake still drawn");
+  ok(SUN_IN[0] === SUN_CAM[0] && SUN_IN[2] === SUN_CAM[2] && SUN_U.cs0.x === 1, "the clouds' camera moves with them, the bake still drawn");
   const b = BAKE_U.bk0.x;
   SUN_STATE[0] = 0;
   cloudSunHold();
