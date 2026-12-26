@@ -6,7 +6,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import * as THREE from 'three';
 import { StorageBufferAttribute } from 'three/webgpu';
 import * as TSL from 'three/tsl';
-import { computeOf, fragmentOf } from './wgslBuild.ts';
+import { computeOf, fragmentOf, picturesOf } from './wgslBuild.ts';
 import { programOf } from './wgslRun.ts';
 import type { LandSource, LandHeights as Heights } from '../../../src/world/landShadow/landHeights.ts';
 import type { LandRounds, LandSheets } from '../../../src/world/landShadow/landRules.ts';
@@ -22,6 +22,7 @@ export const { LandBlockers } = (await import(at('world/landShadow/landBlockers.
 export const { LandFrame, LandShadow } = (await import(at('world/landShadow/landShadow.ts'))) as typeof import('../../../src/world/landShadow/landShadow.ts');
 export const CARD = (await import(at('core/gpu/landShadowGpu.ts'))) as typeof import('../../../src/core/gpu/landShadowGpu.ts');
 const { chainMaterial, chainMesh } = (await import(at('core/gpu/gpuChain.ts'))) as Any;
+const { bakeGroundN, liveTexture } = (await import(at('core/gpu/gpuGround.ts'))) as typeof import('../../../src/core/gpu/gpuGround.ts');
 
 /** A land of rolling hills with a range of mountains across it and a lone cone, in the game's own data's frame: 9.2 km of it finely, 49 km coarsely. */
 export function madeLand(centre = { x: 120, z: -340 }): LandSource {
@@ -132,12 +133,32 @@ export function boxOf(wide: number, high: number, deep: number): Float32Array {
   return new Float32Array(g.attributes.position.array);
 }
 
+/** A world's heights as the far rings' program binds them, by the program's own names for them. */
+function ringGround(land: LandSource): { nodes: Any; uniforms: Record<string, Any>; at(col: number, row: number): number } {
+  const { uniform } = TSL as Any;
+  const { fine, coarse } = land;
+  const V = {
+    ringFine: new THREE.Vector4(fine.x0, fine.z0, fine.step, 0),
+    ringCoarse: new THREE.Vector4(coarse.x0, coarse.z0, coarse.step, 0),
+    ringSizes: new THREE.Vector4(fine.nx, fine.nz, coarse.nx, coarse.nz),
+  };
+  const g = (name: keyof typeof V): Any => uniform(V[name]).setName(name);
+  const picture = new THREE.DataTexture(new Float32Array(1), 1, 1, THREE.RedFormat, THREE.FloatType);
+  return {
+    nodes: { heights: liveTexture({ value: picture }, picture), fine: g('ringFine'), coarse: g('ringCoarse'), sizes: g('ringSizes') },
+    uniforms: V,
+    // The fine lattice's rows first and the coarse one's under them, as `heightsAtlas` lays them.
+    at: (col, row) => (row < fine.nz ? land.fineH[row * fine.nx + col] : land.coarseH[(row - fine.nz) * coarse.nx + col]),
+  };
+}
+
 /**
  * The card's read of the answer at a place, over a picture `load` hands the cells of. `u` holds the reader's uniforms by name. With
- * `under`, asked as the far rings ask, with how far under their own ground they stand handed down to it: `askHow.z`.
+ * `rings`, asked as the far rings ask, by the ground of that land and never by the height handed in. `edit` changes the text before it
+ * is run: for a check of what the check would catch.
  */
-export function cardRead(sun: 1 | 2, load: (x: number, y: number, page: number) => number, under = false): { text: string; at(p: { x: number; y: number; z: number }, height: number, depth: number, under?: number): number; u: Record<string, Any> } {
-  const { Fn, float, uniform, vec3, vec4 } = TSL as Any;
+export function cardRead(sun: 1 | 2, load: (x: number, y: number, page: number) => number, rings: LandSource | null = null, edit: (text: string) => string = (t) => t): { text: string; at(p: { x: number; y: number; z: number }, height: number, depth: number): number; u: Record<string, Any> } {
+  const { Fn, float, uniform, vec2, vec3, vec4 } = TSL as Any;
   const P = uniform(new THREE.Vector4()).setName('askAt');
   const M = uniform(new THREE.Vector4()).setName('askHow');
   const m = chainMaterial('the land read');
@@ -145,17 +166,23 @@ export function cardRead(sun: 1 | 2, load: (x: number, y: number, page: number) 
     const answer = float(CARD.landSunNode(vec3(P.x, P.y, P.z), M.x, M.y, sun)).toVar('landSaid');
     return vec4(vec3(answer), 1);
   })();
-  m.fragmentNode = under ? said.context({ landUnder: () => M.z }) : said;
-  const text = fragmentOf(chainMesh(m));
-  const run = programOf(text, ['landFineNow', 'landCoarseNow', 'landEye', 'landKept', 'landTurn', 'landJoin', `landSun${sun}`, `landThen${sun}`], { load: (_n, x, y, page) => load(x, y, page) }, 'landSaid');
+  const ground = rings ? ringGround(rings) : null;
+  m.fragmentNode = ground ? said.context({ landGround: (beyond: Any) => bakeGroundN(ground.nodes, vec2(M.z, M.w), beyond) }) : said;
+  const text = edit(fragmentOf(chainMesh(m)));
+  const heights = picturesOf(text).find((p) => p.type === 'texture_2d<f32>')?.name;
+  const hands = { load: (name: string, x: number, y: number, page: number) => (ground && name === heights ? ground.at(x, y) : load(x, y, page)) };
+  const run = programOf(text, ['landFineNow', 'landCoarseNow', 'landEye', 'landKept', 'landTurn', 'landJoin', `landSun${sun}`, `landThen${sun}`], hands, 'landSaid');
   const U = RULES.LAND_U;
-  const u: Record<string, Any> = { landFineNow: U.fine, landCoarseNow: U.coarse, landEye: U.eye, landKept: U.base, landTurn: U.turn, landJoin: U.join, landSun1: U.suns[0].a, landThen1: U.suns[0].b, landSun2: U.suns[1].a, landThen2: U.suns[1].b, askAt: P.value, askHow: M.value };
+  const u: Record<string, Any> = { landFineNow: U.fine, landCoarseNow: U.coarse, landEye: U.eye, landKept: U.base, landTurn: U.turn, landJoin: U.join, landSun1: U.suns[0].a, landThen1: U.suns[0].b, landSun2: U.suns[1].a, landThen2: U.suns[1].b, askAt: P.value, askHow: M.value, ...ground?.uniforms };
+  // The eye's place in the data's frame out of the land beyond's own numbers, which the rings' place is counted from.
+  const c = rings?.coarse;
   return {
     text,
     u,
-    at(p, height, depth, below = 0) {
+    at(p, height, depth) {
       P.value.set(p.x, p.y, p.z, 0);
-      M.value.set(height, depth, below, 0);
+      M.value.set(height, depth, 0, 0);
+      if (c) M.value.set(height, depth, c.x0 + (c.nx - 1 - U.coarse.x) * c.step - p.x, c.z0 + U.coarse.y * c.step + p.z);
       return run(u);
     },
   };

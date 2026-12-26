@@ -179,17 +179,17 @@ const land = (): THREE.BufferGeometry => {
     ok(each.every((r) => r.most === 5), `${what}: each near map's five soft taps are taken once a pixel, whatever road it takes`);
     ok(each.every((r) => r.under.every((heads) => heads.filter((h) => IN_RANGE.test(h)).length === 1)), `${what}: and every one under the branch on that map's own range, so past the maps' reach none is read`);
   }
-  // Each place asked for, by what is laid on its height last: nothing, or a number worked just before out of the ring's own distance
-  // from the near ground, and on the same road (worked under another branch, it would be nought here).
-  const lifted = (text: string): boolean[] => [...text.matchAll(/swgLand[12]At = .* \+ (\S+) \);/g)].map((m) => {
-    const said = m[1].startsWith('nodeVar') ? text.slice(0, m.index).lastIndexOf(`${m[1]} = `) : -1;
-    if (said < 0) return false;
-    let deep = 0;
-    let least = 0;
-    for (const c of text.slice(said, m.index)) if (c === '{' || c === '}') least = Math.min(least, (deep += c === '{' ? 1 : -1));
-    return least === -1 && deep === -1 && /^\S+ = \( \S+\.x \* clamp\( \( 1\.0 - \( vRingEdge \/ \S+\.y \) \), 0\.0, 1\.0 \) \);/.test(text.slice(said));
-  });
-  ok(shaded.every(([what, text]) => lifted(text).length >= 2 && lifted(text).every((l) => l === (what === 'the far rings'))), 'the far rings ask the land from their own ground, which they stand a little under, by the drop their vertex stage takes; nothing else is lifted');
+  // The height each place is asked for at: its own, or the ground read there just before, on the same road (read under another branch, it
+  // would be nought here), and beside either only what the light climbs over the way the reader stands off.
+  const asked = (text: string): string[] => [1, 2].flatMap((sun) => [...text.matchAll(new RegExp(`swgLand${sun}At = \\( (.*) \\+ \\( swgLand${sun}Rise \\* 1\\.5 \\) \\);`, 'g'))].map((m) => {
+    const since = text.slice(text.slice(0, m.index).lastIndexOf(`swgLand${sun}OnFar = `), m.index);
+    const taps = [...since.matchAll(/^(\t*)(nodeVar\d+) = textureLoad\( \w+, vec2<i32>\(/gm)];
+    const level = /(?:^|\n)(\t*)$/.exec(text.slice(0, m.index))![1];
+    if (taps.length === 4 && taps.every((t) => t[1] === level && m[1].includes(t[2])) && since.includes('vRingRaw.x') && !/positionView|cameraViewMatrix/.test(m[1])) return 'the ground read there';
+    return taps.length === 0 && /landEye\.x/.test(m[1]) && !/abs\(|vRing/.test(m[1]) ? 'its own' : `neither: ${m[1]}`;
+  }));
+  const heights = shaded.map(([what, text]) => [what, ...asked(text)]);
+  ok(heights.every(([what, ...how]) => how.length >= 2 && how.every((q) => q === (what === 'the far rings' ? 'the ground read there' : 'its own'))), `the far rings ask the land by the ground itself, read where they stand, and never by the height they are drawn at; everything else by its own height, lifted by nothing (${heights.map((q) => q.join(': ')).join('; ')})`);
   // What the last two checks catch: the same taps with the branches taken off them, and the same taps written after a branch as well.
   const open = shaded[0][1].replaceAll('if ( ( ( linearDepth >= csmX ) && ( linearDepth <= csmY ) ) )', '');
   ok(open !== shaded[0][1] && !roadsOf(open, TAP).under.some((heads) => heads.some((h) => IN_RANGE.test(h))), 'the check catches a map read whatever the distance');
