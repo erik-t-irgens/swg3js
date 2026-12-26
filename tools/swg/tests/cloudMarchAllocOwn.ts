@@ -184,6 +184,45 @@ async function measure(warm: number): Promise<{ made: number; scavenges: number 
   }
   return best;
 }
+// ('cards', `cloudCardsAlloc.test.ts`'s: the pass with the far storms' cards on, one laid and one for ever being made, a piece of it and the laying in every frame.)
+if (process.argv[2] === 'cards') {
+  const K = await import('../../../src/sky/clouds/cloudCards.ts');
+  K.CARD_TUNE.on = 1;
+  K.CARD_NOW[1] = 64_000.5;
+  K.CARD_NOW[2] = 80_000.5;
+  setCloudsOn(true);
+  for (let i = 0; i < 400 && !(pass.drewLast && K.CARD_ASK.can); i++) {
+    frame();
+    await new Promise((done) => setTimeout(done, 1));
+  }
+  // (A card's numbers as the run begins one, its rows more than any window draws.)
+  for (const o of [0, K.CARD_MAKING]) for (let i = 0; i < K.CARD_FLOATS; i++) K.CARDS[o + i] = 0.25 + i;
+  K.CARDS[0] = 2;
+  K.CARDS[K.K_LAYER] = 0;
+  K.CARDS[K.CARD_MAKING] = 1;
+  K.CARDS[K.CARD_MAKING + K.K_LAYER] = 0;
+  K.CARDS[K.CARD_MAKING + K.K_W] = 500;
+  K.CARDS[K.CARD_MAKING + K.K_H] = 1e8;
+  K.CARDS[K.CARD_MAKING + K.K_ROWS] = 0;
+  K.CARDS[K.CARD_MAKING + K.K_COLS] = 0;
+  let drawnPieces = 0;
+  let laid = 0;
+  const [render, compute] = [r.render, r.compute];
+  const G = (pass as unknown as { cardsG: { program: { mesh: unknown }; lay: unknown } }).cardsG;
+  r.render = (m: unknown): void => {
+    if (m === G.program.mesh) drawnPieces++;
+  };
+  r.compute = (c: unknown): void => {
+    if (c === G.lay) laid++;
+  };
+  frame();
+  const seen = drawnPieces === 1 && laid === 1 && K.CARD_NOW[0] === 1;
+  r.render = render;
+  r.compute = compute;
+  const got = await measure(20_000);
+  console.log(JSON.stringify({ frames: N, made: got.made, scavenges: got.scavenges, seen, rows: K.CARDS[K.CARD_MAKING + K.K_ROWS] }));
+  process.exit(0);
+}
 // Off first: the base frame's share of the pass (its `enabled` answering no).
 setCloudsOn(false);
 const off = await measure(20_000);

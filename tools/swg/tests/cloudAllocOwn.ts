@@ -7,6 +7,7 @@
 import { tuneSheets } from '../../../src/sky/clouds/cloudSheets.ts';
 import v8 from 'node:v8';
 import { PerformanceObserver, constants as perfConstants } from 'node:perf_hooks';
+import { Vector3, Vector4 } from 'three';
 import { CLOUD_CLOCK, CLOUD_IN, CLOUD_RUN, cloudClockStep, cloudsDebug } from '../../../src/sky/clouds/cloudRun.ts';
 import { CLOUD_TUNE } from '../../../src/sky/clouds/cloudTune.ts';
 import { CloudMapGpu } from '../../../src/sky/clouds/cloudMapGpu.ts';
@@ -18,6 +19,7 @@ import { HERO_AGE, HERO_TUNE, type HeroHead } from '../../../src/sky/clouds/clou
 import { heroTableInto } from '../../../src/sky/clouds/cloudHeroGpu.ts';
 import { HERO_NOW, HERO_RUN, heroStandAge } from '../../../src/sky/clouds/cloudHeroRun.ts';
 import { STORM_STAND } from '../../../src/sky/clouds/cloudStormTable.ts';
+import { CARDS, CARD_ASK, CARD_LAY, CARD_MAKE, CARD_MAKING, CARD_MOST, CARD_PIECE, CARD_TUNE, K_ROWS, cardPieceDrawn, cardPieceInto, cardsInto } from '../../../src/sky/clouds/cloudCards.ts';
 import { bigStormAfter } from '../../../src/sky/clouds/cloudHeroBorn.ts';
 import { madeStorm } from './heroShapeMade.ts';
 
@@ -54,6 +56,10 @@ const six = [
   { name: 'high heaps', types: ['cumulus'], base: 8000, cover: [0.5, 0.5, 0.5, 0.5, 0.5] },
   { name: 'veil', types: ['cirrostratus'], cover: [0.6, 0.6, 0.6, 0.6, 0.6] },
 ];
+// With the word `cards` (`cloudCardsAlloc.test.ts`'s): the towers a storm deck, the one storm in it past where a storm is marched and its card laid, a new
+// one of it being made in every frame, the eye walking a circle round where it was made from.
+const CARDED = process.argv.includes('cards');
+if (CARDED) six[3] = { name: 'Storm deck', types: ['cumulonimbus'], cover: [0, 0, 0, 0, 0] };
 // Made whole as the console makes them (`cleanLayer`), then handed to the run.
 run.setLayers(six.map((l) => cleanLayer(l, null)));
 // Step 2's part A: the clouds' one scale at a fraction (the drifts, the stack, the map's metre dials and the rain's reads all fold
@@ -106,6 +112,20 @@ if (HERO) {
   heroTableInto(head);
   cloudsDebug({ storm: { at: 'here', age: 0.35, layer: 3, shape: 'large-storm' } });
 }
+// (The vectors the card's uniforms are, and a camera's place: a plain record's fields may be boxed by any other record of its shape in the program.)
+const AT = new Vector3(0.5, 0.5, 0.5);
+const vecs = (n: number): Vector4[] => Array.from({ length: n }, () => new Vector4(0.5, 0.5, 0.5, 0.5));
+const MAKE = vecs(CARD_MAKE);
+const LAY = vecs(CARD_MOST * CARD_LAY);
+const NOW = vecs(1)[0];
+/** The frames with a card laid and one being made at once. */
+const carded = new Float64Array(1);
+if (CARDED) {
+  CARD_TUNE.on = 1;
+  CARD_TUNE.from = 30_000;
+  CARD_ASK.can = CARD_ASK.lay = true;
+  cloudsDebug({ storm: { at: 'here', km: 60, bearing: 40, age: 0.35, layer: 3 } });
+}
 // With the word `weather`: it is the weather's own storm instead, none stood by hand, at a quarter of a second a frame: born in the frames before the first window and
 // alive through all of that one, gone in the second (the clock put half an hour before its birth, its life made six hours long).
 const WEATHER = process.argv.includes('weather');
@@ -138,7 +158,27 @@ function frame(): void {
       STORM_STAND[4] = 0;
     }
   }
+  if (CARDED) {
+    I.camX = 120.5 + 4000.25 * Math.sin(st[0] * 0.0031);
+    I.camZ = -340.5 + 4000.25 * Math.cos(st[0] * 0.0031);
+    // (The clouds drift the storm on: a window of these is some minutes of theirs, never the seventeen hours that would take it past the reach.)
+    K[0] -= 0.99;
+    K[1] -= 0.99;
+  }
   run.frame();
+  if (CARDED) {
+    // The pass's own part of the numbers, and one card made whole; then a new one of it for ever half made.
+    AT.x = I.camX;
+    AT.y = I.camY;
+    AT.z = I.camZ;
+    cardsInto(AT, run.stackF, MAKE, LAY, NOW);
+    cardPieceInto();
+    if (CARD_PIECE[3] > 0) {
+      if (NOW.z > 0.5) carded[0] += 1;
+      if (CARD_ASK.made < 1 || CARDS[CARD_MAKING + K_ROWS] < 60) cardPieceDrawn();
+      else CARDS[CARD_MAKING + K_ROWS] = 0;
+    } else CARD_ASK.again = true;
+  }
   // The upload and the dispatch's choice (pass 3, wave 2, maker B: `dispatch` writes the map's numbers, as `map.write` did here).
   run.dispatch();
   drew[0] += HERO_NOW[0];
@@ -216,6 +256,10 @@ if (WEATHER) {
   process.exit(0);
 }
 const best = await measure(20_000);
+if (CARDED) {
+  console.log(JSON.stringify({ frames: N, made: best.made, scavenges: best.scavenges, drew: carded[0], cards: CARD_ASK.made }));
+  process.exit(0);
+}
 if (HERO) {
   console.log(JSON.stringify({ frames: N, made: best.made, scavenges: best.scavenges, drew: drew[0] }));
   process.exit(0);

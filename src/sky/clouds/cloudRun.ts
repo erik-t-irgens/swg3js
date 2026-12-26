@@ -104,11 +104,11 @@ import { CLOUD_SCALE, CLOUD_SCALE_RANGE, cloudScaleHeld } from './cloudScale.ts'
 import { SHEET_IN, SHEET_KEY_COUNT, SHEET_STORM, SHEET_STRENGTH, SHEET_TUNE, SHEET_VALUE, SITUATIONS, SK, setSituationPreview, sheetsMoved, stepSheets, tuneSheets, tuneSituations, type SheetFeed } from './cloudSheets.ts';
 import { STEP_SECONDS } from '../../world/weatherSchedule.ts';
 // Step 3 (storms): the world's ceiling, the switch and the storm layers' numbers (part 1).
-import { CB_TYPE, MARCH_COUNT, STORM_ANVIL, STORM_BAND, STORM_BAND_IN, STORM_COUNT, STORM_LAYERS, STORM_LAYER_FLOATS, STORM_NEAR, STORM_ONLY, STORM_TUNE, STORM_WORLD, deckTopsBack, deckTopsKept, marchCountKept, standInTypesInto, stormLayersInto, tuneStorms } from './cloudStorm.ts';
+import { CB_TYPE, MARCH_COUNT, STORM_ANVIL, STORM_BAND, STORM_BAND_IN, STORM_COUNT, STORM_FAR, STORM_KNOWN, STORM_LAYERS, STORM_LAYER_FLOATS, STORM_NEAR, STORM_ONLY, STORM_TUNE, STORM_WORLD, deckTopsBack, deckTopsKept, marchCountKept, standInTypesInto, stormLayersInto, tuneStorms } from './cloudStorm.ts';
 // Step 3's part 3: the storm slice's numbers, its twin's read (the console's framing).
 import { READ_AGE, READ_IN, READ_LIFE, READ_OUT, READ_TWO, STORM_SLICE_MOVED, STORM_SLICE_TEXEL, STORM_SLICE_U, stormReadKept, stormSliceFrameInto, stormSliceTwin, stormSlotsPerTexel } from './cloudStormSlice.ts';
 // Step 3 (storms), part 2: the storm table.
-import { LIST_REACH, STOOD_BY_HAND, STORM_ALIVE, STORM_FRAME_IN, STORM_IN, STORM_IN_FLOATS, STORM_STAND, STORM_STATE, STORM_TABLE, stormLayerRowsInto, stormLayersFrameInto, stormLetGo, stormTableReport, stormTableStep } from './cloudStormTable.ts';
+import { STOOD_BY_HAND, STORM_ALIVE, STORM_FRAME_IN, STORM_IN, STORM_IN_FLOATS, STORM_STAND, STORM_STATE, STORM_TABLE, stormLayerRowsInto, stormLayersFrameInto, stormLetGo, stormTableReport, stormTableStep } from './cloudStormTable.ts';
 // A hero storm: which storm wears a made shape, its loading, and the frame's hero.
 import { HERO_SHAPES, HERO_RUN, HERO_WANT, heroAsk, heroReport, heroRoomLeft, heroRunStep, heroShapeAsk, heroShapeOf, heroStandAge } from './cloudHeroRun.ts';
 import { HERO_AGE, tuneHero } from './cloudHero.ts';
@@ -117,6 +117,8 @@ import { BIG_WORLD, BigStorms } from './cloudHeroWeather.ts';
 import { clearDayOf } from '../air/airParams.ts';
 import { CLOUD_TUNE } from './cloudTune.ts';
 import { recipeStormColumnOf } from './cloudRecipe.ts';
+// The far storms' cards: how far a storm is known of, and which has a card.
+import { CARD_NOW, cardReaches, cardsReport, cardsSet, cardsStep } from './cloudCards.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -854,7 +856,8 @@ export class CloudRun {
       STORM_BAND_IN[i] = sf.bandTop[i];
       if (STORM_ONLY[i] > 0.5) STORM_BAND_IN[i] = this.stackF[i * V];
     }
-    LIST_REACH[0] = CLOUD_TUNE.stormReach;
+    // How far a storm is known of and how far one is marched: one number, the march's storm reach, without the far cards.
+    cardReaches();
     // Step 3's part 5: cumulonimbus's sheet's overshoot now (its situations' too), which the storm layers' top and the slice's dome read.
     STORM_ANVIL[0] = SHEET_VALUE[SHEET_STORM * SHEET_KEY_COUNT + SK.overshoot];
     STORM_ANVIL[1] = SHEET_VALUE[SHEET_STORM * SHEET_KEY_COUNT + SK.overshootWidth];
@@ -869,6 +872,9 @@ export class CloudRun {
     // Step 3's part 3: the storm slice's numbers (each storm layer's window, the reach, the spot, the life's shares), and the slice
     // written whole where a layer became or stopped being a storm layer or the table was worked afresh (a page new to a layer is stale).
     stormSliceFrameInto(this.stackF, this.count);
+    // The far storms' cards: whose storm is gone let go, and one begun where a storm may have one (nothing while they are off).
+    CARD_NOW[4] = I.camY + 0;
+    cardsStep(this.stackF);
     if (STORM_SLICE_MOVED[0] > 0.5 || this.stormVersion !== STORM_STATE.version) this.fullWant = true;
     this.stormVersion = STORM_STATE.version;
     // A storm layer's band walked to its storms near (the check of step 3: to each one's top by how far inside the reach it stands, from
@@ -878,6 +884,8 @@ export class CloudRun {
     const tops = sf.bandTop;
     for (let i = 0; i < this.count; i++) {
       if (SL[i * STORM_LAYER_FLOATS] > 0.5) tops[i] = STORM_BAND[i];
+      // (A storm deck whose storms all stand past the march stands in no band: a top under every base says so.)
+      if (STORM_FAR[i] > 0.5) tops[i] = -1e9;
     }
     this.bands = packBands(this.stackF, this.count, this.bandsF, sf.bandTop);
     const fr = this.frameF;
@@ -1167,7 +1175,7 @@ export class CloudRun {
     }
     for (let k = 0; k < CLOUD_LAYER_MAX * 4; k++) last[k] = idx[k];
     // Step 3's part 3: the storm slice beside the rings wherever a storm layer stands now (a fair sky dispatches the rings alone).
-    map.compute(this.renderer, full, STORM_COUNT[0] > 0);
+    map.compute(this.renderer, full, STORM_KNOWN[0] > 0);
     this.fullWant = false;
     this.fullVersion = this.version;
     this.lastDispatchFrame = this.frames;
@@ -1543,6 +1551,8 @@ export function cloudsReport(r: CloudRun): Record<string, unknown> {
       slice: stormSliceReport(),
       // A storm in a made shape: which is loaded, whether it is drawn now, or why it is not.
       hero: heroReport(),
+      // The far storms' cards: whether they stand, the one laid and the one being made.
+      cards: cardsReport(),
       // The big storms the weather brings here: the one now, the last and the next, and how often.
       bigStorms: r.big.report(),
       note: "clouds({ tune: { storms: { on: 0 } } }) is step 2's sky exactly; clouds({ tune: { storms: { ceiling: 12 } } }) this world's ceiling in km; README, \"Storms\"",
@@ -1708,6 +1718,8 @@ export function cloudsDebug(o: unknown): unknown {
     } else said.push(`level ${String(lv)}: a number 0 to 4 holds, null follows`);
   }
   if (a.tune && typeof a.tune === 'object') said.push(...tuneClouds(a.tune as Record<string, unknown>));
+  // The far storms' cards (`cloudCards.ts`), off to start: `{ cards: true }`, or `{ cards: { on, from: <km>, again: true } }`; told in the report's `storms.cards`.
+  if (a.cards !== undefined) said.push(...cardsSet(a.cards));
   // Pass 3, wave 2 (maker B): the ships' ceiling's dials (`{ ship: { above, least } }`), and the night's drama in `tune.look`.
   if (a.ship && typeof a.ship === 'object') said.push(...tuneShipCeiling(a.ship as { above?: number; least?: number }));
   if ('view' in a) said.push(setView(r, a.view as string | null, a));
