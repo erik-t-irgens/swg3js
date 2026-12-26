@@ -28,7 +28,7 @@
 // texture of it shares, and that list's bytes are what goes and comes back.
 import * as THREE from 'three';
 import type { GLTF, GLTFLoaderPlugin, GLTFParser } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { PACKED_PICTURE, packedBytes, packedPictures, packedSmall, sizesOf, type PackedImageDef } from './packedPictures.ts';
+import { PACKED_PICTURE, bytesAPoint, packedBytes, packedPictures, packedSmall, sizesOf, type PackedImageDef } from './packedPictures.ts';
 import { surfaces } from './surfaces.ts';
 
 /** glTF's sampler numbers, as GLTFLoader reads them (WEBGL_FILTERS, WEBGL_WRAPPINGS). */
@@ -116,7 +116,7 @@ export function textureBytes(t: THREE.Texture): number {
 /** Bytes of a texture's picture as points, without its mips. */
 function pointBytes(t: THREE.Texture): number {
   const img = t.image as { width?: number; height?: number } | null;
-  return (img?.width ?? 0) * (img?.height ?? 0) * 4;
+  return (img?.width ?? 0) * (img?.height ?? 0) * bytesAPoint(t);
 }
 
 /** Which picture a texture shows and everything about how it is drawn: two of one key are one texture. */

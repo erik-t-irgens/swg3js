@@ -17,6 +17,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 // The value imports carry their extensions so the node tests can drive the cache itself (lookBudget.test.ts).
 import { surfaces } from '../surfaces.ts';
+import { packedFile } from '../packedPictures.ts';
 import { sharedImages, textureBytes } from '../sharedImages.ts';
 import { movesCovered, movesPlugin } from '../../core/moveTurns.ts';
 import { LOOK_LABEL } from '../../core/programQueue.ts';
@@ -76,8 +77,13 @@ export function loadsBehindScreen(): boolean {
   return behindScreen;
 }
 
-/** GPU bytes a model takes, over its bytes on disk, until it has been loaded and measured (PNG to RGBA with mips). */
+/**
+ * GPU bytes a model takes, over its bytes on disk as the catalogue has them, until it has been loaded and measured: its PNGs as four
+ * bytes a point with their smaller sizes, or, where the converter packed them for the card, the blocks they became, whose bytes
+ * on disk the catalogue does not have. People's and creatures' own models came to 3.2 and 0.9 in all, their variants to 3.6 and 1.
+ */
 const DISK_TO_GPU = 3.5;
+const DISK_TO_GPU_PACKED = 1;
 /** A model or pack the catalogue gives no size for is taken to be this big. */
 const UNKNOWN_BYTES = 4e6;
 /** What a hologram asset weighs of its own: one material (its geometry and textures are its plain asset's). */
@@ -158,9 +164,18 @@ export interface LookSpec {
  */
 const LOOK_BODY_BYTES = 2.0e6;
 const LOOK_PIECE_BYTES = 0.3e6;
-/** The measured-over-guessed scale a species' dressed estimates take, never below or above these. */
-const LOOK_SCALE_MIN = 0.5;
+/**
+ * The measured-over-guessed scale a species' dressed estimates take, never below or above these. The guess is of pictures as points:
+ * of 58 looks the lightest came to a half of it, and to a fifth with their files packed.
+ */
+const LOOK_SCALE_MIN = 0.15;
 const LOOK_SCALE_MAX = 3;
+/**
+ * That scale for a species none of whose looks has been measured, where the last model read was packed. The same sixty looks came to
+ * 1.1 of the guess in the middle with their files plain, and to 0.57 packed: more than their own pictures shrank by, since what is
+ * recoloured in play stands as points either way.
+ */
+const LOOK_SCALE_PACKED = 0.6;
 
 /** A dressed look's GPU bytes by the formula alone, before any of its species has been measured. */
 function dressedGuess(entry: MobileEntry): number {
@@ -226,6 +241,8 @@ export class MobileAssets {
    * largest ratio seen), so the budget check for the next look of that species is not too low.
    */
   private readonly lookScale = new Map<string, number>();
+  /** What a plain model is taken to weigh over its bytes on disk, by the last one read, since the converter packs them all in one go: the larger until one is read. A species' first dressed look goes by it too (`estimate`). */
+  private diskToGpu = DISK_TO_GPU;
   /** The pieces the models and looks share (lookShare.ts), counted once each whoever holds them. */
   readonly shared = new LookShare();
   /**
@@ -358,6 +375,7 @@ export class MobileAssets {
     } catch (err) {
       throw this.fail(file, err);
     }
+    this.diskToGpu = packedFile(gltf.parser) ? DISK_TO_GPU_PACKED : DISK_TO_GPU;
     // No window shows one, so its pictures' decoded copies go once the card has them.
     const hold = this.shared.hold();
     hold.wear(await sharedImages.land(gltf));
@@ -683,8 +701,9 @@ export class MobileAssets {
     const files = 1 + Object.values(app?.variants ?? {}).filter((v) => v.file && !v.same).length;
     // A dressed look has no appearance of its own: a species body and head, and its outfit's pieces,
     // scaled by what this species' looks have measured so far.
-    const dressed = entry.kind === 'dressed' ? dressedGuess(entry) * (this.lookScale.get(entry.species ?? '') ?? 1) : 0;
-    let model = dressed || (app?.bytes ? (app.bytes / files) * DISK_TO_GPU : UNKNOWN_BYTES);
+    const scale = this.lookScale.get(entry.species ?? '') ?? (this.diskToGpu === DISK_TO_GPU ? 1 : LOOK_SCALE_PACKED);
+    const dressed = entry.kind === 'dressed' ? dressedGuess(entry) * scale : 0;
+    let model = dressed || (app?.bytes ? (app.bytes / files) * this.diskToGpu : UNKNOWN_BYTES);
     if (LOOK_SHARE.on && isLook(entry, cat)) {
       const folder = lookFolder(entry, cat);
       if (folder !== null && this.shared.folderHeld(folder)) model *= this.uniqueShare.get(folder) ?? LOOK_SHARE.unique;

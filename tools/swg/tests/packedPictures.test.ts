@@ -27,7 +27,7 @@ import { AssetPack, type LoadedModel } from '../../../src/world/assetPack.ts';
 import { cardPerObject } from '../../../src/core/gpu/gpuCard.ts';
 import { NORMALS_PATCH } from '../../../src/core/gpu/patchNormals.ts';
 import { applyPatches, patchReport } from '../../../src/core/gpu/patches.ts';
-import { PackedPictures, packedBytes, packedPictures, sizesOf } from '../../../src/world/packedPictures.ts';
+import { PackedPictures, packedBytes, packedPictures, packedSmall, sizesOf } from '../../../src/world/packedPictures.ts';
 import { sharedImages, smallPictureOf, textureBytes } from '../../../src/world/sharedImages.ts';
 import { surfaces } from '../../../src/world/surfaces.ts';
 import { modelBytes } from '../../../src/world/wildNest.ts';
@@ -287,6 +287,9 @@ try {
     const blocks = [BRICK, LEAF, PAINT, SHINE, BUMPS].reduce((s, m) => s + (readKtx2(m.packed).levels as Buffer[]).reduce((k, b) => k + b.length, 0), 0);
     ok(n === blocks && worn.every(([, t]) => textureBytes(t) === packedBytes(t)), `and each is counted by its blocks, every size of it (${n} bytes)`);
     const [one, two] = [worn[2][1], worn[3][1]];
+    const sides = new THREE.DataTexture(new Uint8Array(8), 2, 2, THREE.RGFormat);
+    sides.mipmaps = [{ data: new Uint8Array(8), width: 2, height: 2 }, { data: new Uint8Array(2), width: 1, height: 1 }];
+    ok(packedSmall(one, 8)!.rgba.length === 8 * 8 * 4 && packedSmall(sides, 8) === null, 'its small picture is read out of its blocks, and a normal map made in play as its two sides has none');
     ok(modelBytes(new THREE.Mesh(new THREE.BufferGeometry(), mat(panel))) === packedBytes(one)! + packedBytes(two)! + packedBytes(mat(panel).normalMap!)!, "a nest's model is weighed by its blocks too");
     ok(worn.every(([, t]) => !t.generateMipmaps), 'the card is asked to make no smaller sizes of them');
     ok(sharedImages.pictures.packed === 5 && sharedImages.pictures.worn === 5 && sharedImages.pictures.biggest.every((k) => k.kind.endsWith(', packed')) && sharedImages.pictures.biggest[0].kind === 'map, 32 x 32, packed', `the list says how many came packed, and marks their kinds (${sharedImages.pictures.biggest[0].kind})`);

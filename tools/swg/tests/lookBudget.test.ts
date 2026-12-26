@@ -2,7 +2,8 @@
 // (src/world/mobiles/assets.ts): what it holds in all, what is referenced, what a trim gives back, what
 // standing a look again costs, what putting several bodies down together gives back, and what the next
 // look of a body is estimated at. Every figure the model budget (`MOBILE_CACHE.budget`) is read by counts a shared piece once,
-// and a picture of the game's one list (src/world/sharedImages.ts) once for every look and plain model that wears it.
+// and a picture of the game's one list (src/world/sharedImages.ts) once for every look and plain model that wears it; each by the
+// bytes the card holds of it, packed or not.
 //
 // The cache is driven for real, from `acquireModel` through `buildLook` and `shareLook`. Only the parts
 // character underneath and the loader of plain models are stand-ins, since they load GLB files and decode
@@ -27,6 +28,7 @@ register('data:text/javascript,' + encodeURIComponent(hook));
 const { MobileAssets } = await import('../../../src/world/mobiles/assets.ts');
 const { LOOK_SHARE, geometryBytes } = await import('../../../src/world/mobiles/lookShare.ts');
 const { WornPictures, sharedImages, textureBytes } = await import('../../../src/world/sharedImages.ts');
+const { packedPictures } = await import('../../../src/world/packedPictures.ts');
 type LookSources = import('../../../src/world/mobiles/lookShare.ts').LookSources;
 type ModelAsset = import('../../../src/world/mobiles/assets.ts').ModelAsset;
 type MobileEntry = import('../../../src/world/mobiles/types.ts').MobileEntry;
@@ -206,6 +208,53 @@ for (const on of [true, false]) {
   ok(rest.disposed === 2 && gone === 1 && assets.stats().bytes === 0 && listEmpty(), `${how}: the last wearer trimmed, the picture goes, once, and nothing is left on the list`);
 }
 LOOK_SHARE.on = true;
+
+// ------------------------------------------------------------------ in the bytes the card holds, packed or not
+{
+  const sized = (t: THREE.Texture, sizes: number[]): THREE.Texture => {
+    t.mipmaps = sizes.map((side) => ({ data: new Uint8Array(1), width: side, height: side })) as never;
+    return t;
+  };
+  const points = (side: number, format: THREE.PixelFormat, type: THREE.TextureDataType = THREE.UnsignedByteType): THREE.Texture => new THREE.DataTexture(null, side, side, format, type);
+  const blocks = (format: THREE.CompressedPixelFormat): THREE.Texture => sized(new THREE.CompressedTexture([], 16, 16, format), [16, 8, 4, 2, 1]);
+  ok(textureBytes(points(16, THREE.RGBAFormat)) === 1024 * 1.34 && textureBytes(points(16, THREE.RGFormat)) === 512 * 1.34 && textureBytes(points(16, THREE.RedFormat)) === 256 * 1.34 && textureBytes(points(16, THREE.RGBAFormat, THREE.HalfFloatType)) === 2048 * 1.34 && textureBytes(points(1, THREE.RGFormat, THREE.HalfFloatType)) === 4 * 1.34, 'a texture is weighed by its channels and what each takes, its smaller sizes a third more');
+  ok(textureBytes(sized(points(16, THREE.RGFormat), [16, 8, 4, 2, 1])) === 2 * 341 && textureBytes(sized(points(16, THREE.RGBAFormat), [16, 8, 4, 2, 1])) === 4 * 341, 'one that brought its smaller sizes by each of them');
+  ok(textureBytes(blocks(THREE.RED_GREEN_RGTC2_Format)) === 16 * 23 && textureBytes(blocks(THREE.RGBA_BPTC_Format)) === 16 * 23 && textureBytes(blocks(THREE.RGBA_S3TC_DXT1_Format)) === 8 * 23, "and a packed one by its blocks, a quarter or an eighth of an unpacked one's");
+
+  // What a model not yet read is taken to weigh: by its bytes on disk, and by whether the last one read was packed.
+  const plain = { id: 'beast', kind: 'creature' } as unknown as MobileEntry;
+  const book = { ...cat, appearanceOf: () => ({ bytes: 3e6, variants: { a: { file: 'a.glb' }, b: { file: 'b.glb', same: true } } }) } as unknown as MobileCatalogue;
+  const guess = (): number => assets.estimate(plain, book).model;
+  let packed = false;
+  let n = 0;
+  (assets as unknown as { loader: unknown }).loader = {
+    loadAsync: async () => {
+      const f = await fileOf([{ seed: 40 + n, w: 64, h: 64 }], ([map]) => new THREE.Mesh(quad(), new THREE.MeshStandardMaterial({ map })));
+      if (packed) (f.parser.json as { extras?: unknown }).extras = { swgPictures: { format: 1, was: 9 } };
+      return f;
+    },
+  };
+  const stand = async (isPacked: boolean): Promise<number> => {
+    packed = isPacked;
+    assets.release(await assets.acquireModel(`creatures/n${n++}.glb`, { hologram: false }));
+    return guess();
+  };
+  ok(guess() === 1.5e6 * 3.5, 'with none of the packed read, a model is taken to weigh what its pictures would as points');
+  ok((await stand(false)) === 1.5e6 * 3.5, 'and still after one nobody packed');
+  const stranger = (): number => assets.estimate(entry('other', 'wookiee_male'), cat).model;
+  const bare = stranger();
+  ok((await stand(true)) === 1.5e6, 'after a packed one, what its blocks come to');
+  ok(bare === 2.0e6 * 3.5 && stranger() === bare * 0.6, 'and a dressed look of a species not measured yet at six tenths of its guess, what is recoloured in play being points still');
+  packedPictures.blocks = false;
+  ok((await stand(true)) === 1.5e6 * 3.5, 'on a card without the blocks, which gets the same pictures as points, that again');
+  packedPictures.blocks = true;
+  ok((await stand(true)) === 1.5e6 && (await stand(false)) === 1.5e6 * 3.5, 'and by the last one read, whichever way it goes');
+  assets.trim(0);
+
+  // A dressed look's guess comes down with what its species' looks weigh, to a seventh of it at the least.
+  ok(Math.abs(assets.estimate(entry('light'), cat).model - 2.0e6 * 3.5 * 0.15) < 1e-3 && assets.estimate(entry('other', 'wookiee_male'), cat).model === 2.0e6 * 3.5, "a species whose looks came out light is guessed light, and one not measured by the guess alone");
+  ok(listEmpty(), 'and nothing is left on the list');
+}
 
 // ------------------------------------------------------------------ what fails leaves nothing
 {

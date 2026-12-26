@@ -14,7 +14,8 @@ import { effectAlpha, alphaModeFor } from '../eff.mjs';
 import { buildGlb } from '../glb.mjs';
 import { readGlb } from '../glbclips.mjs';
 import { parseIff } from '../iff.mjs';
-import { decodePng, encodePng } from '../png.mjs';
+import { readPicture } from '../pictureRead.mjs';
+import { encodePng } from '../png.mjs';
 import { effectAlphaMode } from '../sht.mjs';
 import { GLASS_WORDS, surfaceReaders, surfaceTexture } from '../surface.mjs';
 import { loadEffect } from '../texrender.mjs';
@@ -150,14 +151,38 @@ export function writtenModel(shader: string, entry: any, { second = false } = {}
   return { json, material: json.materials.find((m: { name: string }) => m.name === shader), image: (index: number | undefined) => glbImage(json, bin, index) };
 }
 
-/** A texture of a GLB, decoded from the bytes it embeds; null where there is none. */
+/** A picture a GLB holds, and whether it is packed for the graphics card (`pack-pictures`): near what it was made from then, and not the same. */
+export type GlbImg = Img & { packed: boolean };
+
+/**
+ * How far a packed picture may be from what it was made from, as the root of the mean square over the whole of it: levels of 255
+ * for a colour and for numbers, degrees for a normal. Over every picture of a whole conversion the farthest were 8.8, 2.6 and 4.2;
+ * a wrong channel, another picture or one turned over is tens. One point alone says nothing here: a block of a hard edge has some far off.
+ */
+export const PACKED_OFF = { colour: 10, data: 4, normal: 6 };
+
+/** How far two pictures of one size are apart, over all their channels: the farthest point, and the whole of them. Infinity for two sizes, or none. */
+export function apart(a: Img | null | undefined, b: Img | null | undefined): { worst: number; whole: number } {
+  if (!a || !b || a.width !== b.width || a.height !== b.height) return { worst: Infinity, whole: Infinity };
+  let worst = 0;
+  let sum = 0;
+  for (let i = 0; i < a.rgba.length; i++) {
+    const d = Math.abs(a.rgba[i] - b.rgba[i]);
+    if (d > worst) worst = d;
+    sum += d * d;
+  }
+  return { worst, whole: Math.sqrt(sum / a.rgba.length) };
+}
+
+/** A texture of a GLB, read from the bytes it embeds, a PNG or a packed picture; null where there is none. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-export function glbImage(json: any, bin: Buffer, index: number | undefined): Img | null {
+export function glbImage(json: any, bin: Buffer, index: number | undefined): GlbImg | null {
   const t = index === undefined ? null : json.textures?.[index];
   const im = t ? json.images?.[t.source] : null;
-  if (!im) return null;
+  if (!im || im.bufferView === undefined) return null;
   const bv = json.bufferViews[im.bufferView];
-  return decodePng(bin.subarray(bv.byteOffset ?? 0, (bv.byteOffset ?? 0) + bv.byteLength)) as Img | null;
+  const read = readPicture(bin.subarray(bv.byteOffset ?? 0, (bv.byteOffset ?? 0) + bv.byteLength)) as Img | null;
+  return read && { ...read, packed: !!im.extras?.swgPicture };
 }
 
 /** A GLB file's JSON chunk alone, no buffer read; null for anything that is not one. */

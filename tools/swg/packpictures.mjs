@@ -1,5 +1,5 @@
-// The last step over a finished world: the pictures its models wear, made ready for the graphics card
-// (`npm run swg -- pack-pictures <swg-dir> <out-dir> --world=<world>`).
+// The last step of a conversion: the pictures every model wears, made ready for the graphics card
+// (`npm run swg -- pack-pictures <swg-dir> <out-dir>`; `--world=<world>` for one world's models alone).
 //
 // A model carries its pictures as PNGs, which the browser unpacks to four bytes a point before the card can have them. This step
 // writes each one as blocks the card reads as they lie (`packedPicture.mjs`): one byte a point or half of one, with every smaller
@@ -16,6 +16,10 @@
 // in one file, one the card's blocks do not take, and one no material wears stay PNGs, and the game reads both kinds. A model with
 // no pictures at all is not written.
 //
+// **What is never packed is what somebody reads point for point**, and none of that lies in a model: what is recoloured, dyed or
+// painted is worked out from pictures kept beside the models, and laid over the model's own. `STAYS` names every such kind with
+// its reader, and the command counts them. The step opens models and nothing else.
+//
 // **Stopped and gone on with.** Each file is written beside itself and renamed over its name, so there is never a half-written
 // one, and each says itself whether it is packed: a run that was stopped is run again and takes up what is left, to the same bytes
 // a run left alone would have come to, since a picture's bytes hang on nothing but the picture.
@@ -31,18 +35,39 @@ import { dirname, join, win32 } from 'node:path';
 import { Worker } from 'node:worker_threads';
 import { clientMarks } from './clientPictures.mjs';
 import { lateStampOf } from './finalnames.mjs';
-import { readGlb, readGlbHead, writeGlb } from './madelods.mjs';
+import { readGlb, writeGlb } from './madelods.mjs';
 import { sourceStampOf } from './mobiles.mjs';
 import { pictureName } from './packedPicture.mjs';
-import { PICTURE_FORMAT, putInPlace, readPictures, worldModels, writePictures } from './pictureRecord.mjs';
+import { CLIENT_PICTURES_FILE, PICTURE_FORMAT, folderModels, isHeld, putInPlace, readGlbHead, readPictures, worldModels, writePictures } from './pictureRecord.mjs';
 import { relayout } from './sceneglb.mjs';
 const { basename } = win32;
 
-/** Where the archives' own pictures are listed by their points, beside the packs, once for an install. */
-export const CLIENT_PICTURES_FILE = 'client-pictures.json';
 const PART = '.pictures-part';
 /** How often, in milliseconds, the records are written while the step runs: what a stopped run would else read again file by file. */
 const RECORD_EVERY = 5000;
+/** A model this large, in bytes, is packed by itself after the others: it is held four times over while it is written, and a body with every clip in it is 300 MB. */
+const LARGE = 64 * 1048576;
+/** One model another program has open is passed over. So many of them one after another are the folder's doing (read only, or in use as a whole), and each has cost its pictures' work and a wait: the step stops there and says so. */
+const HELD_IN_A_ROW = 10;
+
+/**
+ * The pictures that stay as they are, each kind with where it lies under the converted content and who reads it: the game for its
+ * points, or the browser as a page's picture. All of them are files of their own, beside the models. A picture of no kind here is
+ * said by the command, so that nothing new is left out by nobody's choice.
+ */
+export const STAYS = [
+  { kind: 'what people, clothes, ships and speeders are recoloured and painted from', at: /(^|\/)customize\//, reader: 'the recolouring and the paint, point by point (src/player/recipeWorker.ts, src/vehicles/shipPaint.ts)' },
+  { kind: "the ground's pictures, masks and colour ramps", at: /(^|\/)terrain\//, reader: 'the ground, which lays them together point by point (src/world/terrainTextures.ts)' },
+  { kind: "the skies', stars' and nebulae's", at: /(^|\/)(sky|space|nebula)\//, reader: 'the sky, which reads its colours off them (src/sky/air/airFit.ts, src/world/sky.ts, src/space/nebulae.ts)' },
+  { kind: "the water's and the lava's", at: /(^|\/)water\//, reader: 'the water, as the six sides of what it mirrors (src/world/waterBodies.ts, src/world/lava.ts)' },
+  { kind: 'the particles', at: /(^|\/)(particles|force)\//, reader: 'the particles, each loaded alone (src/world/particles.ts)' },
+  { kind: "the clouds' volumes", at: /(^|\/)clouds\//, reader: 'the clouds, point by point (src/world/cloudLook.ts)' },
+  { kind: 'maps, icons and loading pictures', at: /(^|\/)(icons|loading|space_ui)\/|\/map(_[^/]+)?\.png$/, reader: 'the browser, on a page (src/ui/mapImages.ts, src/ui/loading.ts)' },
+];
+const PICTURE = /\.(png|jpe?g|webp|rgba)$/i;
+
+/** What whoever packs a folder is told before anything is written: the README says the same. */
+export const OLDER_GAMES = 'a copy of this game from before 25 December 2026 cannot read a packed folder: its models stand bare and grey there. The PNGs are gone from the models once they are packed, so the way back is a copy of the folder kept from before, or converting again';
 
 /** The name of the picture a packed one is made from. */
 const sourceName = (png) => createHash('sha1').update(png).digest('hex').slice(0, 24);
@@ -112,8 +137,8 @@ export function wearPacked(json, bin, packed, was) {
   return writeGlb({ ...laid.json, buffers, ...(scenes ? { scenes } : {}), extras: { ...(json.extras ?? {}), swgPictures: { format: PICTURE_FORMAT, was } } }, blob);
 }
 
-/** One packed picture read out of the model that holds it, or null where it is not there any more. */
-function heldPicture(path, image, name) {
+/** One packed picture read out of the model it lies in, or null where it is not there any more. */
+function pictureIn(path, image, name) {
   if (!existsSync(path)) return null;
   const { bytes } = readGlbHead(path, (json) => (json.images?.[image]?.extras?.swgPicture?.name === name ? json.images[image].bufferView : undefined));
   return bytes && pictureName(bytes) === name ? bytes : null;
@@ -124,7 +149,7 @@ function lineOf(json, size) {
   const note = json.extras?.swgPictures;
   if (!json.images?.length) return { was: size, now: size, left: 0, pictures: [] };
   if (!note) return null;
-  if (note.format !== PICTURE_FORMAT) throw new Error(`packed at format ${note.format}, whose PNGs are gone: its world is converted again first`);
+  if (note.format !== PICTURE_FORMAT) throw new Error(`packed at format ${note.format}, whose PNGs are gone: its pack is converted again first`);
   const pictures = [];
   let left = 0;
   (json.images ?? []).forEach((im, i) => {
@@ -203,21 +228,36 @@ const mountKey = (vfs) => sourceStampOf({ archives: vfs.archives.map((a) => [bas
 export const coresToUse = (asked) => Math.max(1, Math.min(asked ? Math.floor(asked) : Math.min(8, Math.floor(availableParallelism() / 2)), Math.max(1, availableParallelism() - 1)));
 
 /**
- * Pack the pictures of these worlds' models, in place, whatever is packed already kept. `vfs` holds the archives the client's own
- * blocks come from. `after(written)` is called as each file lands. Answers the counts the command prints.
+ * Pack the pictures of every model under `root`, in place, or of the models these `worlds` wear; whatever is packed already is kept.
+ * `vfs` holds the archives the client's own blocks come from. `after(written)` is called as each file lands, and `put(part, path)`
+ * lands it. A model of `large` bytes and more is packed by itself, after the others. Answers the counts the command prints: among
+ * them `why`, the models refused, and `left`, the pictures inside models that stay as they were, each by its reason as `{ n, on }`,
+ * `on` the models' names; and `unwritten`, the packs whose record would not be written.
  */
-export async function packPictures(root, worlds, vfs, { cores, log = () => {}, after = () => {} } = {}) {
+export async function packPictures(root, worlds, vfs, { cores, log = () => {}, after = () => {}, large = LARGE, put = putInPlace } = {}) {
   setPriority(0, constants.priority.PRIORITY_BELOW_NORMAL);
   const t0 = Date.now();
   const cpu0 = process.cpuUsage();
-  const c = { files: 0, already: 0, packed: 0, refused: 0, made: 0, passed: 0, again: 0, inward: [], left: {}, was: 0, now: 0, card: 0, plain: 0, kinds: {}, why: {}, ms: 0 };
-  /** A model that stays as it is this time, and why: it is not noted, so the next run takes it up again and `status` counts it. */
-  const refuse = (err) => {
-    c.refused++;
-    c.why[err.message] = (c.why[err.message] ?? 0) + 1;
+  const c = { files: 0, already: 0, packed: 0, refused: 0, made: 0, passed: 0, again: 0, inward: [], left: {}, stays: STAYS.map(() => 0), unnamed: [], was: 0, now: 0, card: 0, plain: 0, kinds: {}, why: {}, unwritten: [], ms: 0 };
+  const book = (list, why, on) => {
+    const l = (list[why] ??= { n: 0, on: [] });
+    l.n++;
+    if (!l.on.includes(on)) l.on.push(on);
   };
-  const list = new Map();
-  for (const w of worlds) for (const [pack, file] of worldModels(root, w)) list.set(`${pack}/${file}`, [pack, file]);
+  /** A model that stays as it is this time, and why: it is not noted, so the next run takes it up again and `status` counts it. */
+  const refuse = (err, on) => {
+    c.refused++;
+    book(c.why, isHeld(err) ? 'another program has it open (the dev server?): stop that and run this again' : err.message, on);
+  };
+  /** A picture inside a model that stays a PNG, and why. */
+  const leave = (why, on) => book(c.left, why, on);
+  const beside = (name) => {
+    if (!PICTURE.test(name)) return;
+    const i = STAYS.findIndex((s) => s.at.test(name));
+    if (i < 0) c.unnamed.push(name);
+    else c.stays[i]++;
+  };
+  const list = new Map((worlds ? worlds.flatMap((w) => worldModels(root, w)) : folderModels(root, beside)).map(([pack, file]) => [`${pack}/${file}`, [pack, file]]));
 
   // What every pack here says it holds: the pictures already written, by what they were made from.
   const records = new Map();
@@ -247,10 +287,18 @@ export async function packPictures(root, worlds, vfs, { cores, log = () => {}, a
     learn(pack, file, line);
   };
   let written = Date.now();
+  // A record another program has open waits for the next writing, and at the end for the next run: each model says itself that it is
+  // packed.
   const keep = (all) => {
     if (!all && Date.now() - written < RECORD_EVERY) return;
-    for (const pack of changed) writePictures(join(root, pack), records.get(pack));
-    changed.clear();
+    for (const pack of [...changed]) {
+      try {
+        writePictures(join(root, pack), records.get(pack), put);
+        changed.delete(pack);
+      } catch (err) {
+        if (!isHeld(err)) throw err;
+      }
+    }
     written = Date.now();
   };
   const cleaned = new Set();
@@ -263,13 +311,15 @@ export async function packPictures(root, worlds, vfs, { cores, log = () => {}, a
       for (const f of readdirSync(folder)) if (f.endsWith(PART)) unlinkSync(join(folder, f));
     }
     let line = records.get(pack).files[file];
+    let size = 0;
     if (!line) {
       try {
         const h = readGlbHead(path);
+        size = h.size;
         line = lineOf(h.json, h.size);
         if (line) note(pack, file, line);
       } catch (err) {
-        refuse(err);
+        refuse(err, `${pack}/${file}`);
         continue;
       }
     }
@@ -277,25 +327,26 @@ export async function packPictures(root, worlds, vfs, { cores, log = () => {}, a
       c.already++;
       c.was += line.was;
       c.now += line.now;
-    } else todo.push([pack, file, path]);
+    } else todo.push({ pack, file, path, size });
   }
   keep(true);
   log(`${c.files} models, ${c.already} done already, ${todo.length} to do`);
 
   if (todo.length) {
+    log(OLDER_GAMES);
     const marks = clientMarks(vfs, { keep: join(root, CLIENT_PICTURES_FILE), key: mountKey(vfs), log });
     const count = coresToUse(cores);
     const threads = new Threads(count, (mark, nth) => {
       const name = marks[mark]?.[nth];
       return name ? vfs.read(name) : null;
     });
-    /** One picture of a file, made or found, `{ bytes, name }`, or null where it stays as it is. */
-    const pictureOf = async (png, use) => {
+    /** One picture of the file `on`, made or found, `{ bytes, name }`, or null where it stays as it is. */
+    const pictureOf = async (png, use, on) => {
       const from = sourceName(png);
       const k = `${from} ${use}`;
       const had = known.get(k);
       if (had?.path) {
-        const bytes = heldPicture(had.path, had.image, had.name);
+        const bytes = pictureIn(had.path, had.image, had.name);
         if (bytes) {
           c.again++;
           return { bytes, name: had.name, use, from };
@@ -307,12 +358,12 @@ export async function packPictures(root, worlds, vfs, { cores, log = () => {}, a
       }
       const made = threads.make(png, use).then((r) => {
         if (r.left) {
-          c.left[r.left] = (c.left[r.left] ?? 0) + 1;
+          leave(r.left, on);
           return null;
         }
         c.made++;
         if (r.passed) c.passed++;
-        if (r.inward) c.inward.push({ from, points: r.inward, of: r.points });
+        if (r.inward) c.inward.push({ on, points: r.inward, of: r.points });
         c.card += r.card;
         c.plain += r.points * 4;
         const kind = `${use}, ${r.passed ? `the client's own ${r.kind}` : r.kind}`;
@@ -327,13 +378,16 @@ export async function packPictures(root, worlds, vfs, { cores, log = () => {}, a
       const p = await made;
       return p && { ...p, use, from };
     };
-    const packFile = async ([pack, file, path]) => {
-      const buf = readFileSync(path);
+    let heldInARow = 0;
+    const packFile = async ({ pack, file, path }) => {
+      const on = `${pack}/${file}`;
+      let buf;
       let glb;
       try {
+        buf = readFileSync(path);
         glb = readGlb(buf);
       } catch (err) {
-        refuse(err);
+        refuse(err, on);
         return;
       }
       const { json, bin } = glb;
@@ -341,12 +395,13 @@ export async function packPictures(root, worlds, vfs, { cores, log = () => {}, a
       const uses = imageUses(json);
       const ended = await Promise.allSettled(
         (json.images ?? []).map(async (im, i) => {
-          if (im.bufferView === undefined) return;
+          // One packed already, in a model the scenes' step made out of packed ones: its blocks are kept.
+          if (im.bufferView === undefined || im.extras?.swgPicture) return;
           if (!uses[i]) {
-            c.left['worn as two unlike things, or by nothing'] = (c.left['worn as two unlike things, or by nothing'] ?? 0) + 1;
+            leave('worn as two unlike things, or by nothing', on);
             return;
           }
-          const p = await pictureOf(viewBytes(json, bin, im.bufferView), uses[i]);
+          const p = await pictureOf(viewBytes(json, bin, im.bufferView), uses[i], on);
           if (p) packed.set(i, p);
         }),
       );
@@ -355,34 +410,55 @@ export async function packPictures(root, worlds, vfs, { cores, log = () => {}, a
       const failed = ended.find((e) => e.status === 'rejected');
       if (failed) {
         if (threads.broken) throw threads.broken;
-        refuse(failed.reason);
+        refuse(failed.reason, on);
         return;
       }
       const out = wearPacked(json, bin, packed, buf.length);
       const tmp = `${path}${PART}`;
       writeFileSync(tmp, out);
-      putInPlace(tmp, path);
+      try {
+        put(tmp, path);
+      } catch (err) {
+        // Only a model another program has open is passed over; a full disk, or another run at work here, ends the step.
+        if (!isHeld(err) || ++heldInARow >= HELD_IN_A_ROW) throw err;
+        refuse(err, on);
+        try {
+          unlinkSync(tmp);
+        } catch (gone) {
+          // The part itself is what is open: the next run takes it away.
+          if (!isHeld(gone)) throw gone;
+        }
+        return;
+      }
+      heldInARow = 0;
       c.packed++;
       c.was += buf.length;
       c.now += out.length;
-      note(pack, file, { was: buf.length, now: out.length, left: (json.images ?? []).length - packed.size, pictures: [...packed].sort((a, b) => a[0] - b[0]).map(([i, p]) => [i, p.from, p.use, p.name]) });
+      const pictures = json.images.flatMap((im, i) => {
+        const p = packed.get(i) ?? im.extras?.swgPicture;
+        return p ? [[i, p.from, p.use, p.name]] : [];
+      });
+      note(pack, file, { was: buf.length, now: out.length, left: json.images.length - pictures.length, pictures });
       keep(false);
       after(c.packed);
       if (c.packed % 100 === 0) log(`  ${c.packed} of ${todo.length}, ${((Date.now() - t0) / 1000).toFixed(0)} s`);
     };
     try {
       // A few files more than there are threads: each waits on several pictures, and holds its bytes the while.
+      const rest = todo.filter((m) => m.size < large);
       let next = 0;
       const line = async () => {
-        while (next < todo.length) await packFile(todo[next++]);
+        while (next < rest.length) await packFile(rest[next++]);
       };
-      await Promise.all(Array.from({ length: Math.min(todo.length, count + 2) }, line));
+      await Promise.all(Array.from({ length: count + 2 }, line));
+      for (const m of todo) if (m.size >= large) await packFile(m);
     } finally {
       await threads.end();
       keep(true);
     }
     c.cores = count;
   }
+  c.unwritten = [...changed];
   c.ms = Date.now() - t0;
   const cpu = process.cpuUsage(cpu0);
   c.cpuMs = (cpu.user + cpu.system) / 1000;

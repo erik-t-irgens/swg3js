@@ -117,8 +117,10 @@ const RECORDED: Record<string, string> = {
   'three.tsl.js NodeMaterialObserver.containsNode': '965633bf8555f1bb',
   'three.tsl.js ShadowNode.updateShadow': 'b3f7a0d581580332',
   // The packed pictures' normals (`patchNormals.ts`), read against the development commit 577fb27: the key it adds to, the one
-  // that goes into, and the two places three reads a normal map's format and writes the program by it.
+  // that goes into, the two places three reads a normal map's format and writes the program by it, and the type it reads a
+  // texture as, which it knows a packed map's two channels not to be.
   'three.webgpu.js NodeManager.getCustomProgramCacheKey': 'a05e0b94edbc8243',
+  'three.tsl.js TextureNode.generateNodeType': '3319e4eb6f89b23f',
   'three.tsl.js MaterialNode.setup': '3963a86a36b7c97a',
   'three.tsl.js NormalMapNode.setup': 'abdf19f658f584dd',
 };

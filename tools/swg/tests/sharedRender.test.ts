@@ -13,6 +13,7 @@ import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import type { Img, Pass, Recipe, ShaderDef } from '../../../src/player/texrender.ts';
 import { Customizer, type RecipeRender } from '../../../src/player/customizer.ts';
+import { normalSides } from '../../../src/player/normalSides.ts';
 import { makeRecipeRender } from '../../../src/player/recipeWorker.ts';
 import { hashPixels } from '../../../src/player/bytesHash.ts';
 import type { PaintRecipe } from '../../../src/vehicles/paintJob.ts';
@@ -174,9 +175,9 @@ let mainRenders = 0;
  * A customizer through `store`'s hold over one material, its renders made by `off` when given (else on this thread), its
  * own render counted. `glowMap` gives the material a glow map as a glowing piece's GLB does, which is what splits it.
  */
-async function look(store: LookShare, value: number, off: RecipeRender | null, opts: { dir?: string; recipe?: Recipe; key?: string; glowMap?: boolean } = {}): Promise<{ mat: THREE.MeshStandardMaterial; cz: Customizer }> {
+async function look(store: LookShare, value: number, off: RecipeRender | null, opts: { dir?: string; recipe?: Recipe; key?: string; glowMap?: boolean; normalMap?: THREE.Texture } = {}): Promise<{ mat: THREE.MeshStandardMaterial; cz: Customizer }> {
   const recipe = opts.recipe ?? RECIPE;
-  const mat = new THREE.MeshStandardMaterial({ name: recipe.material, ...(opts.glowMap ? { emissiveMap: new THREE.Texture() } : {}) });
+  const mat = new THREE.MeshStandardMaterial({ name: recipe.material, ...(opts.glowMap ? { emissiveMap: new THREE.Texture() } : {}), ...(opts.normalMap ? { normalMap: opts.normalMap } : {}) });
   const cz = new Customizer();
   cz.share = store.hold(opts.dir ?? DIR);
   cz.shareRender = off;
@@ -243,6 +244,25 @@ const hashed = (t: THREE.Texture | null): boolean => !!t && typeof t.userData[CO
   ok(hashed(w.map) && hashed(w.emissiveMap) && hashed(w.normalMap), 'and each carries the hash of its own pixels, made in the worker');
   const reply = replies.find((r) => r.rgba !== undefined) as { hash?: string; rgba: Uint8Array; emis?: { hash?: string; rgba: Uint8Array }; normal?: { hash?: string; rgba: Uint8Array } } | undefined;
   ok(!!reply?.emis && !!reply.normal && reply.hash === hashPixels(reply.rgba) && reply.emis.hash === hashPixels(reply.emis.rgba) && reply.normal.hash === hashPixels(reply.normal.rgba), "the worker hashes the colour, the glow and the normal map it posts, each its own buffer's");
+}
+
+// ---- 1c. The same piece out of a packed file: its normal map as the two sides of its slope, kept apart from the other's. ----
+{
+  const block = (): THREE.Texture => new THREE.CompressedTexture([{ data: new Uint8Array(16), width: 4, height: 4 }], 4, 4, THREE.RED_GREEN_RGTC2_Format);
+  const picture = HELMET_FILES['helmet_nrml.png'];
+  const made = normalSides(picture.rgba, picture.width, picture.height);
+  for (const off of [null, counted]) {
+    const where = off ? 'through the worker' : 'on this thread';
+    const store = new LookShare();
+    const wear = (packed: boolean) => look(store, 1, off, { dir: HELMET_DIR, recipe: HELMET, key: HELMET_COLOUR, glowMap: true, normalMap: packed ? block() : new THREE.Texture() });
+    const plain = (await wear(false)).mat;
+    const packed = (await wear(true)).mat;
+    const again = (await wear(true)).mat;
+    const t = packed.normalMap as THREE.DataTexture;
+    ok(t.format === THREE.RGFormat && t.mipmaps.length === 2 && hex(t) === Buffer.from(made.sides[0]).toString('hex') && (plain.normalMap as THREE.DataTexture).format === THREE.RGBAFormat, `${where}: a look's packed piece takes its recipe's normal map as two sides, one nobody packed as points`);
+    ok(packed.map === plain.map && packed.emissiveMap === plain.emissiveMap && again.normalMap === t && again.normalMap !== plain.normalMap, `${where}: they wear one colour and one glow between them, and the packed ones one normal map`);
+    ok(!off || hashed(t), `${where}: known by the hash of its pixels made where it was`);
+  }
 }
 
 // ---- 2. Two looks of one colouring: one render between them, through the worker. ----

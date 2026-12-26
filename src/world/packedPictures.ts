@@ -40,26 +40,37 @@ const FORMATS: Readonly<Record<BlockKind, THREE.CompressedPixelFormat>> = {
 };
 const KIND_OF = new Map<number, BlockKind>((Object.keys(FORMATS) as BlockKind[]).map((k) => [FORMATS[k], k]));
 
+/** The formats three reads a normal map's two sides alone from, and works the height out of them. */
+const TWO_CHANNELS = new Set<number>([THREE.RGFormat, THREE.RED_GREEN_RGTC2_Format, THREE.RG11_EAC_Format]);
+export const twoChannels = (t: THREE.Texture): boolean => TWO_CHANNELS.has(t.format);
+
 /** A packed picture's sizes, as its textures share them: one whose decoded copy was let go holds its measure and no bytes (`sharedImages.ts`). */
 export type HeldSize = Omit<PictureSize, 'data'> & { data: Uint8Array | null };
 /** The sizes a texture came with: none for a picture the browser decoded, whose smaller sizes the card makes. */
 export const sizesOf = (t: THREE.Texture): HeldSize[] => t.mipmaps as unknown as HeldSize[];
 
-/** Bytes a packed picture takes on the card, every size of it; null for any other texture. */
+/** Bytes one point of a texture that is no blocks takes on the card. */
+export function bytesAPoint(t: THREE.Texture): number {
+  const channels = t.format === THREE.RedFormat ? 1 : t.format === THREE.RGFormat ? 2 : 4;
+  return channels * (t.type === THREE.FloatType ? 4 : t.type === THREE.HalfFloatType ? 2 : 1);
+}
+
+/** Bytes on the card of a texture that came with its smaller sizes, a packed picture's blocks or a render's points, every size of it; null for any other. */
 export function packedBytes(t: THREE.Texture): number | null {
   const sizes = sizesOf(t);
   if (!sizes?.length) return null;
   const kind = KIND_OF.get(t.format);
+  const point = bytesAPoint(t);
   let n = 0;
-  for (const s of sizes) n += kind ? blocksBytes(s.width, s.height, kind) : s.width * s.height * 4;
+  for (const s of sizes) n += kind ? blocksBytes(s.width, s.height, kind) : s.width * s.height * point;
   return n;
 }
 
-/** A packed picture's largest size no wider or higher than `side`, as points: null for any other texture, and once its bytes are gone. */
+/** A packed picture's largest size no wider or higher than `side`, as points: null for any other texture (a normal map made in play as its two sides among them), and once its bytes are gone. */
 export function packedSmall(t: THREE.Texture, side: number): { width: number; height: number; rgba: Uint8Array<ArrayBuffer> } | null {
   const s = sizesOf(t)?.find((x) => x.width <= side && x.height <= side);
-  if (!s?.data) return null;
   const kind = KIND_OF.get(t.format);
+  if (!s?.data || (!kind && t.format !== THREE.RGBAFormat)) return null;
   return { width: s.width, height: s.height, rgba: kind ? readBlocks(s.data, s.width, s.height, kind) : new Uint8Array(s.data) };
 }
 
@@ -174,3 +185,8 @@ export class PackedPictures {
 
 /** The game's one reader of packed pictures. */
 export const packedPictures = new PackedPictures();
+
+/** Whether a model file's pictures are on the card as the blocks the converter packed: the file says it was packed, and the card takes them. */
+export function packedFile(parser: GLTFParser): boolean {
+  return packedPictures.blocks && !!(parser.json as { extras?: { swgPictures?: unknown } } | undefined)?.extras?.swgPictures;
+}

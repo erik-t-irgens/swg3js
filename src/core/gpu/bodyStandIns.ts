@@ -18,7 +18,7 @@
 // What is learnt: every skinned mesh and every rack weapon (`userData.swgRack`) the world's scene holds when the warm asks
 // (the player's figure at the first screen, the crowd at the arrival's sweep, a new world's people at its screens), left
 // out: a mesh still morphed (the bake's: its pipeline is its geometry's own), several materials on one mesh, a picture of
-// another kind (a cube, an array, a compressed or a video texture), and the stand-ins themselves. At most
+// another kind (a cube, an array or a video texture), and the stand-ins themselves. At most
 // `BODY_STAND_INS_TUNE.cap` ways are learnt a session (ours: a bound on the warm's listing, not on any picture).
 //
 // The switch `GPU_KEYS.realStandIns` (read at load, moved live by `__debug.gpu({ standIns })`): off, the warm takes
@@ -28,6 +28,7 @@
 import * as THREE from 'three';
 import { GPU_KEYS } from './gpuKeys.ts';
 import { pooledFor } from './bonePool.ts';
+import { twoChannels } from '../../world/packedPictures.ts';
 
 /** Ours: how many ways of drawing a body are learnt a session at most (each is a stand-in the warm lists at every screen). */
 export const BODY_STAND_INS_TUNE = { cap: 64 };
@@ -68,10 +69,10 @@ function materialKeys(m: THREE.Material): string[] {
   return pk.length ? own.concat(pk) : own;
 }
 
-/** Whether a texture is a plain picture a one-texel twin can stand for (not a cube, an array, a volume, compressed, depth or video). */
+/** Whether a texture is a plain picture a one-texel twin can stand for, packed for the card or not (not a cube, an array, a volume, depth or video). */
 function plainTexture(t: THREE.Texture): boolean {
   const x = t as unknown as Record<string, unknown>;
-  return !x.isCubeTexture && !x.isDataArrayTexture && !x.isData3DTexture && !x.isCompressedTexture && !x.isCompressedArrayTexture && !x.isDepthTexture && !x.isVideoTexture && !x.isFramebufferTexture && !x.isRenderTargetTexture && !x.isStorageTexture;
+  return !x.isCubeTexture && !x.isDataArrayTexture && !x.isData3DTexture && !x.isCompressedArrayTexture && !x.isDepthTexture && !x.isVideoTexture && !x.isFramebufferTexture && !x.isRenderTargetTexture && !x.isStorageTexture;
 }
 
 /** A texture's third wrap (three keys it on WebGPU; only a volume's is declared in the types). */
@@ -79,10 +80,15 @@ function wrapR(t: THREE.Texture): number | undefined {
   return (t as unknown as { wrapR?: number }).wrapR;
 }
 
-/** What of a texture decides how three binds and samples it: its sampler state (three keys it), its colour space, its kind. */
+/**
+ * What of a texture decides how three binds and samples it: its sampler state (three keys it), its colour space, and what a program
+ * is written for: 32-bit floats, which a card may not smooth, and a normal map's two sides alone (`patchNormals.ts`). Everything else
+ * a body wears is sampled alike, a picture the browser decoded, a render's bytes and a packed one's blocks, so bodies of packed files
+ * and of others are ways of drawing no more than their programs are, and the cap is not spent twice over. (A picture of one channel
+ * would not be, three reading it as a single number; no body wears one.)
+ */
 function textureKind(t: THREE.Texture): string {
-  const data = (t as THREE.DataTexture).isDataTexture === true;
-  return `${t.mapping},${t.channel},${t.magFilter},${t.minFilter},${t.wrapS},${t.wrapT},${wrapR(t)},${t.colorSpace},${data ? `d${t.type},${t.format}` : 'i'}`;
+  return `${t.mapping},${t.channel},${t.magFilter},${t.minFilter},${t.wrapS},${t.wrapT},${wrapR(t)},${t.colorSpace},${t.type === THREE.FloatType ? 'floats' : ''}${twoChannels(t) ? 'two' : ''}`;
 }
 
 /** A material as three keys it on WebGPU, the draw state's own properties included, and its program key's text. */
@@ -159,12 +165,9 @@ function twinTexture(t: THREE.Texture): THREE.Texture {
   const kind = textureKind(t);
   let tw = twinTextures.get(kind);
   if (tw) return tw;
-  const d = t as THREE.DataTexture;
-  if (d.isDataTexture) {
-    const n = d.format === THREE.RedFormat ? 1 : d.format === THREE.RGFormat ? 2 : 4;
-    const data = d.type === THREE.FloatType ? new Float32Array(n).fill(1) : d.type === THREE.HalfFloatType ? new Uint16Array(n).fill(0x3c00) : d.type === THREE.UnsignedByteType ? new Uint8Array(n).fill(255) : null;
-    tw = data ? new THREE.DataTexture(data, 1, 1, d.format as THREE.PixelFormat, d.type) : new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
-  } else tw = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
+  const n = twoChannels(t) ? 2 : 4;
+  const format = n === 2 ? THREE.RGFormat : THREE.RGBAFormat;
+  tw = t.type === THREE.FloatType ? new THREE.DataTexture(new Float32Array(n).fill(1), 1, 1, format, THREE.FloatType) : new THREE.DataTexture(new Uint8Array(n).fill(255), 1, 1, format);
   tw.name = `body stand-in twin ${kind}`;
   tw.mapping = t.mapping;
   tw.channel = t.channel;

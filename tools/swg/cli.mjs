@@ -101,10 +101,10 @@
 //                                                                  effects name), into doors.json beside each pack's manifest, and the door
 //                                                                  models once into <out-dir>/doors (doors.mjs). It converts no building, so it
 //                                                                  runs after snapshot and gallery and takes seconds
-//   node tools/swg/cli.mjs pack-pictures <swg-dir> <out-dir> --world=<world>[,...] [--cores=<n>] [--retail-only]
-//                                                                  the pictures of a finished world's models (its own, and the furniture and
-//                                                                  doors it wears) made ready for the graphics card, in place (packpictures.mjs).
-//                                                                  The last step over a world; it may be stopped and run again
+//   node tools/swg/cli.mjs pack-pictures <swg-dir> <out-dir> [--world=<world>,...] [--cores=<n>] [--retail-only]
+//                                                                  the pictures every converted model wears made ready for the graphics card, in
+//                                                                  place (packpictures.mjs), or those of the models one world wears. The last
+//                                                                  step of a conversion; it may be stopped and run again, and does what is left
 //   node tools/swg/cli.mjs lods <out-dir> [--only=<pack>,...] [--dry-run]
 //                                                                  lower levels of detail for every placed model and plant the client gave
 //                                                                  none, made by meshoptimizer at about a half, a quarter and an eighth of the
@@ -242,8 +242,8 @@ import { fileURLToPath } from 'node:url';
 import { detailLevels, exteriorAppearance, resolveParts } from './appearance.mjs';
 import { PAINTED_WINDOWS, cutPaintedWindows } from './windowcut.mjs';
 import { LOD_FORMAT, lodMeshesFor as lodMeshesForDeps } from './lodlevels.mjs';
-import { madeLodsAsk, readGlbHead } from './madelods.mjs';
-import { picturesStatus } from './pictureRecord.mjs';
+import { madeLodsAsk } from './madelods.mjs';
+import { convertedSizes, isHeld, picturesStatus, readGlbHead } from './pictureRecord.mjs';
 import { decodeDds } from './dds.mjs';
 import { FLOOR_PACK_VERSION, floorBlock, floorSize, parseFloor } from './flr.mjs';
 import { GOAL_SNAP, NAV_BAKE_RULES, NAV_GRID_VERSION, SLOPE_CLIMB_DEGREES, buildNavGrid, gridCopies, gridEditsOf, walkThroughTemplates, writeNavGrid } from './navgrid.mjs';
@@ -2926,11 +2926,12 @@ function soundsBeforeInteriors(packDir, sounds) {
 /** Why a pack whose models are older than the material format is asked for again: what the format last changed. */
 const MATERIAL_WHY = `converted before material format ${MATERIAL_FORMAT}: their normal maps decoded by the slot they sit in, their shine read from each shader's own program, and the highlight each draws`;
 
-/** A GLB file's JSON chunk, read without the rest of the file (no buffer, no image); null when it is not a GLB. */
+/** A GLB file's JSON chunk, read without the rest of the file (no buffer, no image); null when it is not a GLB. A slip of this code's own is no broken file, and is thrown: taken for one, `status` would quietly ask one thing less. */
 function glbJsonOnly(file) {
   try {
     return readGlbHead(file).json;
-  } catch {
+  } catch (err) {
+    if (err instanceof ReferenceError || err instanceof TypeError) throw err;
     return null;
   }
 }
@@ -3383,13 +3384,6 @@ function packStatus(dir) {
     // own, gathered into one run over every pack below.
     const madeLodsWhy = placed ? madeLodsAsk(packDir, manifest, planet) : null;
     if (madeLodsWhy) wantMadeLods.push(madeLodsWhy);
-    // Its models' pictures packed for the card (`pack-pictures`): asked for only where that was begun, since a pack of plain
-    // pictures is whole as it is.
-    const pictures = picturesStatus(dir, planet);
-    if (pictures.begun) {
-      console.log(`    pictures packed for the graphics card in ${pictures.packed} of the ${pictures.files} models it wears${pictures.left ? `; ${pictures.left} pictures in them stay as they were, being none the step can pack` : ''}`);
-      if (pictures.packed < pictures.files) need(`pack-pictures <swg-dir> ${dir} --world=${planet} --retail-only`, `${pictures.files - pictures.packed} of the ${pictures.files} models ${planet} wears still carry plain pictures: the packing was stopped or refused them, or they were converted again since`);
-    }
   }
   // The copies of yours (the race drawer's fourth wave): each one's own walk grid, baked from its source's pack under its own
   // key (`gridCopies`), asked for while it has none or one its source's layout or its own edit files have moved past. A
@@ -3948,13 +3942,7 @@ function packStatus(dir) {
     console.log('  mobiles: none (the spawner has only the planet creatures)');
     need(`mobiles <swg-dir> ${dir} --retail-only`, 'no creature, droid or NPC catalogue for the spawner');
   } else {
-    const sizeOf = (p) => {
-      try {
-        return statSync(join(dir, p)).size;
-      } catch {
-        return null;
-      }
-    };
+    const sizeOf = convertedSizes(dir);
     const code = mobilesCodeStamp();
     const units = M.unitList(mobiles).map((u) => {
       const record = readQuiet(join(dir, u.record));
@@ -4102,6 +4090,14 @@ function packStatus(dir) {
   const shipSounds = shipSoundStatus(dir, readJson, { ships });
   if (shipSounds.line) console.log(shipSounds.line);
   if (shipSounds.need) need(`sounds <swg-dir> ${dir} --retail-only`, shipSounds.need);
+  // The pictures of everything above packed for the card (`pack-pictures`), last: every step before it writes models, and what
+  // one of them writes again is packed again. Wanted and not needed: a model with its plain pictures plays as it is.
+  const pictures = picturesStatus(dir);
+  if (pictures.files) {
+    const waiting = pictures.files - pictures.packed;
+    console.log(`  pictures: ready for the graphics card in ${pictures.packed} of ${pictures.files} models${pictures.left ? `; ${pictures.left} pictures in them stay as they were, being none the step can pack` : ''}`);
+    if (waiting) need(`pack-pictures <swg-dir> ${dir} --retail-only`, `${waiting} of ${pictures.files} models have not been through this step (${pictures.packs.slice(0, 3).map(([p, n]) => `${n} in ${p}`).join(', ')}${pictures.packs.length > 3 ? `, and in ${pictures.packs.length - 3} packs more` : ''}). The game runs without this; with it, the pictures take about a quarter of the room in the graphics card's memory`);
+  }
   if (!todo.size) {
     console.log(`everything is in place: ${planets} planet packs, creatures and player`);
     return todo;
@@ -4606,13 +4602,8 @@ function mobilesIo(outRoot) {
   };
   const io = {
     exists: (rel) => existsSync(at(rel)),
-    size: (rel) => {
-      try {
-        return statSync(at(rel)).size;
-      } catch {
-        return null;
-      }
-    },
+    // As its converter wrote it: a unit whose pictures were packed since is the unit it was.
+    size: convertedSizes(outRoot),
     readFile: (rel) => readFileSync(at(rel)),
     readJson: (rel) => {
       try {
@@ -9918,32 +9909,37 @@ switch (cmd) {
     break;
   }
   case 'pack-pictures': {
-    // <swg-dir> <out-dir> --world=<world>[,...] [--cores=<n>]: the pictures of a finished world's models made ready for the
-    // graphics card, in place (`tools/swg/packpictures.mjs`): the world's own pack, and the furniture and doors it wears. The
-    // last step over a world, after `lods`. It may be stopped and run again.
+    // <swg-dir> <out-dir> [--world=<world>,...] [--cores=<n>]: the pictures every converted model wears made ready for the
+    // graphics card, in place (`tools/swg/packpictures.mjs`): every pack there is, or one world's own and the furniture and doors
+    // it wears. The last step of a conversion, after everything that writes a model. It may be stopped and run again.
     if (!pos[2]) usage();
     const root = pos[2];
-    const worlds = String(options.world ?? '').split(',').map((s) => s.trim()).filter(Boolean);
-    const missing = worlds.filter((w) => !existsSync(join(root, w, 'manifest.json')));
-    if (!worlds.length || missing.length) {
-      console.log(missing.length ? `pack-pictures: ${missing.join(', ')}: no such pack under ${root}` : 'pack-pictures: say which world, --world=naboo');
+    const worlds = flags.has('--world') ? String(options.world ?? '').split(',').map((s) => s.trim()).filter(Boolean) : null;
+    const missing = worlds?.filter((w) => !existsSync(join(root, w, 'manifest.json'))) ?? [];
+    if (!existsSync(root) || missing.length || worlds?.length === 0) {
+      console.log(!existsSync(root) ? `pack-pictures: there is no ${root}` : missing.length ? `pack-pictures: ${missing.join(', ')}: no such pack under ${root}` : 'pack-pictures: --world= names no world; leave it out for all of them');
       process.exitCode = 1;
       break;
     }
-    const { packPictures } = await import('./packpictures.mjs');
+    const { STAYS, packPictures } = await import('./packpictures.mjs');
     const vfs = mount(pos[1]);
     try {
       const c = await packPictures(root, worlds, vfs, { cores: options.cores ? Number(options.cores) : undefined, log: (line) => console.log(`pack-pictures: ${line}`) });
       const mb = (n) => `${(n / 1048576).toFixed(1)} MB`;
+      const names = (on, most) => `${on.slice(0, most).join(', ')}${on.length > most ? `, and ${on.length - most} more` : ''}`;
       for (const [k, n] of Object.entries(c.kinds).sort()) console.log(`  ${k}: ${n.pictures} pictures, ${(n.points / 1e6).toFixed(1)} million points, ${mb(n.png)} as PNG, ${mb(n.bytes)} packed`);
-      for (const [k, n] of Object.entries(c.left)) console.log(`  ${n} pictures left as they are: ${k}`);
-      for (const [k, n] of Object.entries(c.why)) console.log(`  ${n} models left as they are: ${k}`);
-      if (c.inward.length) console.log(`  ${c.inward.length} normal maps with points that face into the surface, laid along it: ${c.inward.map((p) => `${p.from} ${p.points} of ${p.of}`).join(', ')}`);
+      for (const [k, l] of Object.entries(c.left)) console.log(`  ${l.n} pictures left as they are: ${k} (${names(l.on, 6)})`);
+      for (const [i, n] of c.stays.entries()) if (n) console.log(`  ${n} pictures beside the models stay as they are, ${STAYS[i].kind}: read by ${STAYS[i].reader}`);
+      if (c.unnamed.length) console.log(`  ${c.unnamed.length} pictures beside the models are of a kind this step has no name for, and stay as they are: ${names(c.unnamed, 4)}`);
+      // Each refused one by its name: nothing else tells which it is, and `status` asks for the step while there is one.
+      for (const [k, l] of Object.entries(c.why)) console.log(`  ${l.n} models left as they are: ${k} (${names(l.on, 20)})`);
+      if (c.unwritten.length) console.log(`  the record of ${names(c.unwritten, 20)} would not be written, another program having it open: run this again, which writes it`);
+      if (c.inward.length) console.log(`  ${c.inward.length} normal maps with points that face into the surface, laid along it: ${c.inward.map((p) => `${p.points} of ${p.of} on ${p.on}`).join(', ')}`);
       if (c.made) console.log(`  ${c.made} pictures written (${c.passed} in the client's own blocks), ${c.again} worn again; on the card ${mb(c.card)}, which unpacked is ${mb((c.plain * 4) / 3)}`);
       console.log(`pack-pictures: ${c.packed} models packed, ${c.already} already${c.refused ? `, ${c.refused} refused` : ''}; ${mb(c.was)} of models is ${mb(c.now)}; ${(c.ms / 1000).toFixed(0)} s${c.cores ? ` on ${c.cores} cores, ${(c.cpuMs / 1000).toFixed(0)} s of their time` : ''}`);
-      if (c.refused) process.exitCode = 1;
+      if (c.refused || c.unwritten.length) process.exitCode = 1;
     } catch (err) {
-      console.log(`pack-pictures: stopped (${err.message})${err.code === 'EPERM' || err.code === 'EBUSY' ? ': a file is held open; stop the dev server and run it again' : ''}`);
+      console.log(`pack-pictures: stopped (${err.message})${isHeld(err) ? ': one model after another could not be written; stop the dev server, see that the folder is not read only, and run it again' : ''}`);
       process.exitCode = 1;
     } finally {
       vfs.close();

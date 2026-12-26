@@ -9,7 +9,10 @@
 //     rack weapon each another; a body still morphed, several materials and a cube's picture are left out, by why; the
 //     cap holds; the switch off answers none;
 //  3. the stand-in itself: its layout's triangle, its bone count, its shadows, its pictures one-texel twins of their sampler
-//     state and colour space shared between stand-ins, the environment the body's own.
+//     state and colour space shared between stand-ins, the environment the body's own;
+//  4. a crowd of somebody with a normal map of their own, somebody with none and somebody recoloured, drawn by three's own
+//     renderer on the paper card: two programs where nobody's files are packed, one where everybody's are and two where some
+//     are, whoever comes first, each built already by the stand-ins learnt off them.
 //
 // Run: node tools/swg/tests/bodyStandIns.test.ts
 import assert from 'node:assert/strict';
@@ -20,7 +23,11 @@ import * as THREE from 'three';
 import { hashString } from 'three/tsl';
 import { BODY_STAND_IN_STATS, BODY_STAND_INS_TUNE, bodyKey, bodyStandIns, learnBodies, resetBodyStandInsForTests } from '../../../src/core/gpu/bodyStandIns.ts';
 import { GPU_KEYS } from '../../../src/core/gpu/gpuKeys.ts';
-import { signatureStandIns } from '../../../src/world/personKeys.ts';
+import { applyPatches } from '../../../src/core/gpu/patches.ts';
+import { Customizer, type RecipeRender } from '../../../src/player/customizer.ts';
+import { normalSides } from '../../../src/player/normalSides.ts';
+import { normalisePerson, signatureStandIns } from '../../../src/world/personKeys.ts';
+import { paperCard } from './paperCard.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 let checks = 0;
@@ -197,4 +204,91 @@ function bodyMesh(m: THREE.Material, bones = 53, vertices = 30): THREE.SkinnedMe
   BODY_STAND_INS_TUNE.cap = 64;
 }
 
+// ---------------------------------------------------------------- 4. a crowd on the card, its files packed, not, and both
+{
+  // A recoloured piece's normal map as the customizer puts it on, over a renderer that answers as the characters' worker does.
+  const recipe = { mesh: 'coat', material: 'shader/coat.sht', kind: 'bake', baseTag: 'MAIN', shader: { effect: null, passes: [], textures: {}, addresses: {}, coordSets: {}, tfactors: {}, alphaRefs: {}, choices: [], palettes: [{ tag: 'MAIN', palette: 'p', variable: 'colour', private: false, default: 0 }] }, slots: [] };
+  const realFetch = globalThis.fetch;
+  (globalThis as Any).fetch = async () => new Response(JSON.stringify({ images: '', recipes: [recipe], palettes: { p: [[1, 2, 3, 255], [4, 5, 6, 255]] } }), { headers: { 'content-type': 'application/json' } });
+  const rgba = Uint8Array.from({ length: 64 }, (_, i) => (i % 4 === 3 ? 255 : 128 + (i % 5)));
+  const render: RecipeRender = async (_r, _v, _p, _d, opts) => ({ width: 4, height: 4, rgba, normal: opts?.sides ? normalSides(rgba, 4, 4) : { width: 4, height: 4, rgba } });
+  const recoloured = async (m: THREE.MeshStandardMaterial): Promise<void> => {
+    const cz = new Customizer(render, { putsGlow: true });
+    cz.materialsFor = () => [m];
+    await cz.addSource('http://pack/coat/');
+    cz.set('colour', 1);
+    await cz.settled();
+  };
+  const own = (packed: boolean, use: 'colour' | 'data' | 'normal'): THREE.Texture => {
+    const t = packed ? new THREE.CompressedTexture([{ data: new Uint8Array(16), width: 4, height: 4 }], 4, 4, use === 'normal' ? THREE.RED_GREEN_RGTC2_Format : THREE.RGBA_BPTC_Format) : new THREE.DataTexture(new Uint8Array(64), 4, 4);
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.magFilter = THREE.LinearFilter;
+    t.minFilter = THREE.LinearMipmapLinearFilter;
+    t.colorSpace = use === 'colour' ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+    t.generateMipmaps = !packed;
+    t.needsUpdate = true;
+    return t;
+  };
+  /** Somebody with a normal map of their own, somebody with none, and somebody recoloured, as the world gives them what they lack. */
+  const three = async (packed: boolean, painted = false): Promise<THREE.SkinnedMesh[]> => {
+    const out: THREE.SkinnedMesh[] = [];
+    for (const who of ['theirs', 'none', 'recoloured']) {
+      const shine = own(packed, 'data');
+      const m = new THREE.MeshStandardMaterial({ name: 'shader/coat.sht', map: own(packed, 'colour'), roughnessMap: shine, metalnessMap: shine, ...(who === 'none' ? {} : { normalMap: own(packed, 'normal') }) });
+      if (who === 'recoloured') await recoloured(m);
+      const b = bodyMesh(m, 5);
+      if (painted) b.geometry.setAttribute('color', new THREE.BufferAttribute(new Float32Array(90), 3));
+      normalisePerson(m, b);
+      b.frustumCulled = false;
+      out.push(b);
+    }
+    return out;
+  };
+  const crowds: [string, THREE.SkinnedMesh[], number][] = [
+    ['nobody packed', await three(false), 2],
+    ['everybody packed', await three(true), 1],
+    ['both kinds', [...(await three(false)), ...(await three(true))], 2],
+    ['both kinds, the packed first', [...(await three(true)), ...(await three(false))], 2],
+  ];
+  // Drawn with no stand-ins before them, as bodies with blend shapes are.
+  const shapes = [...(await three(true)), ...(await three(true, true)).reverse()];
+  shapes.forEach((b, i) => (b.renderOrder = i));
+  (globalThis as Any).fetch = realFetch;
+  for (const [what, crowd, most] of crowds) {
+    resetBodyStandInsForTests();
+    const card = await paperCard(['texture-compression-bc', 'float32-filterable']);
+    applyPatches(card.renderer);
+    // The bodies' alone: the maker of a picture's smaller sizes and the finished picture's own have a pipeline each.
+    const bodies = () => card.pipelines.filter((p) => /skinIndex/.test(p.vertex));
+    const scene = new THREE.Scene();
+    scene.add(new THREE.DirectionalLight(), new THREE.AmbientLight());
+    const camera = new THREE.PerspectiveCamera();
+    camera.position.z = 3;
+    const crowded = new THREE.Group();
+    crowded.add(...crowd);
+    const standIns = learnBodies(crowded);
+    ok(standIns === most && !Object.keys(BODY_STAND_IN_STATS.left).length, `${what}: every body is learnt, in ${most} way${most > 1 ? 's' : ''} of drawing (${standIns})`);
+    const list = bodyStandIns(null)!;
+    scene.add(...list);
+    card.renderer.render(scene, camera);
+    const warmed = bodies().length;
+    scene.remove(...list);
+    scene.add(crowded);
+    card.renderer.render(scene, camera);
+    ok(warmed === most && bodies().length === warmed, `${what}: ${most} program${most > 1 ? 's' : ''} for them all, the stand-ins' (${warmed}, then ${bodies().length})`);
+    if (what !== 'both kinds') continue;
+    // Three writes a program for each of the two shapes, one off a packed map's blocks and one off a recipe's plain points.
+    scene.remove(crowded);
+    scene.add(...shapes);
+    const bare = await paperCard(['texture-compression-bc', 'float32-filterable']);
+    applyPatches(bare.renderer);
+    bare.renderer.render(scene, camera);
+    const drawn = bare.pipelines.filter((p) => /skinIndex/.test(p.vertex)).length;
+    ok(drawn === 1, `everybody packed, in two shapes and with no stand-ins: one program, whichever of a packed map and a recipe's is met first (${drawn})`);
+  }
+  resetBodyStandInsForTests();
+}
+
 console.log(`bodyStandIns: ${checks} checks passed`);
+// The warm-up's own channel (`patchWarm.ts`) would keep the process waiting.
+process.exit(0);

@@ -5,6 +5,7 @@
 // a character's customizer for the worn pieces whose recipes carry a glow (the wardrobe's,
 // src/player/customizer.ts). A character's job (`runRecipeJob`) also makes the normal map the values pick,
 // as the customizer does on this thread. Pure.
+import { normalSides, type NormalSides } from '../player/normalSides.ts';
 import { liveShader, recipeNormal, renderRecipe, valueOf, type Img, type Recipe, type Values } from '../player/texrender.ts';
 import { maskOf, splitGlow } from './glowSplit.ts';
 
@@ -19,20 +20,23 @@ export interface PaintRecipe extends Recipe { glow?: PaintGlow; staticMain?: str
 export interface HashedImg extends Img { hash?: string }
 /** A render: the colour for `map` (the lit half when there is a glow), and the glow for `emissiveMap` when there is one. */
 export interface PaintImg extends Img { emis?: HashedImg }
+/** The normal map the values pick: its points, or the two sides of its slope for a piece whose own map is packed (`normalSides.ts`). */
+export type NormalImg = HashedImg | (NormalSides & { hash?: string });
 /** A render as a worker hands it back: the colour (and its glow), and the normal map the values pick when it was asked for. */
-export interface JobImg extends PaintImg { normal?: HashedImg; hash?: string }
+export interface JobImg extends PaintImg { normal?: NormalImg; hash?: string }
 
 /**
  * One recipe's render as a worker makes it: the colour (split into its lit half and its glow when the recipe
  * carries one, `runPaintJob`), then -- for a character, `withNormal` -- the lighting detail the values pick
- * (the head's age wrinkles, a bumped garment), exactly the `recipeNormal` the customizer runs on this thread.
- * No normal is made when the colour came to nothing, as on this thread. Null when nothing renders.
+ * (the head's age wrinkles, a bumped garment), exactly the `recipeNormal` the customizer runs on this thread,
+ * or with `sides` the two sides of it. No normal is made when the colour came to nothing, as on this thread.
+ * Null when nothing renders.
  */
-export function runRecipeJob(r: PaintRecipe, values: Values, palettes: Record<string, number[][]>, image: (file: string | null) => Img | null, withNormal: boolean): JobImg | null {
+export function runRecipeJob(r: PaintRecipe, values: Values, palettes: Record<string, number[][]>, image: (file: string | null) => Img | null, withNormal: boolean, sides = false): JobImg | null {
   const img = runPaintJob(r, values, palettes, image);
   if (!img || !withNormal) return img;
   const normal = recipeNormal(r, values, palettes, image);
-  return normal ? { ...img, normal } : img;
+  return normal ? { ...img, normal: sides ? normalSides(normal.rgba, normal.width, normal.height) : normal } : img;
 }
 
 /** Every image a recipe reads for these values: each shader's fixed textures, and each choice at the value chosen only. */

@@ -22,6 +22,7 @@ import { decodePng } from '../png.mjs';
 import { MATERIAL_FORMAT } from '../surface.mjs';
 import { renderRecipe } from '../../../src/player/texrender.ts';
 import { runPaintJob } from '../../../src/vehicles/paintJob.ts';
+import { PACKED_OFF, apart, glbImage, type GlbImg } from './materialsHarness.ts';
 
 let passed = 0;
 function ok(cond: boolean, what: string): void {
@@ -74,12 +75,14 @@ const wardrobeRoot = join(root, 'wardrobe');
 const folders = existsSync(wardrobeRoot) ? readdirSync(wardrobeRoot).filter((f) => existsSync(join(wardrobeRoot, f, 'wardrobe.json'))).sort() : [];
 if (!folders.length) note(`no wardrobe folders under ${root}, so nothing converted is read here`);
 
-/** The largest difference of any channel of any texel between two pictures; Infinity when one is missing or their sizes differ. */
-const same = (a: Img | null, b: Img | null): number => {
-  if (!a || !b || a.width !== b.width || a.height !== b.height) return Infinity;
-  let worst = 0;
-  for (let i = 0; i < a.rgba.length; i++) worst = Math.max(worst, Math.abs(a.rgba[i] - b.rgba[i]));
-  return worst;
+/**
+ * The largest difference of any channel of any texel between a picture and the one a GLB embeds; Infinity when one is missing or their
+ * sizes differ. One packed for the graphics card is near what it was made from and not the same: nought while it is as near as such
+ * pictures are over the whole of it, and how far it is over the whole where it is not.
+ */
+const same = (a: Img | null, b: GlbImg | null): number => {
+  const d = apart(a, b);
+  return !b?.packed ? d.worst : d.whole <= PACKED_OFF.colour ? 0 : d.whole;
 };
 
 /** sRGB byte to linear light, and back, as the converter's glow split works (surface.mjs). */
@@ -142,19 +145,13 @@ for (const folder of folders) {
   // Every mesh's GLB, read once: its materials by name with the base and glow images it embeds.
   const fileOf = new Map<string, string>();
   for (const it of wardrobe.items) for (const p of it.parts ?? []) fileOf.set(p.name, p.file);
-  type Embedded = { base: Img | null; emissive: Img | null; cutout: boolean };
+  type Embedded = { base: GlbImg | null; emissive: GlbImg | null; cutout: boolean };
   type GlbMaterial = { name: string; alphaMode?: string; pbrMetallicRoughness?: { baseColorTexture?: { index: number } }; emissiveTexture?: { index: number } };
   const glbs = new Map<string, Map<string, Embedded>>();
   const embedded = (mesh: string, material: string): Embedded | null => {
     if (!glbs.has(mesh)) {
       const { json, bin } = readGlb(readFileSync(join(dir, fileOf.get(mesh)!)));
-      const pic = (index: number | undefined): Img | null => {
-        const t = index === undefined ? null : json.textures?.[index];
-        const im = t ? json.images?.[t.source] : null;
-        if (!im) return null;
-        const bv = json.bufferViews[im.bufferView];
-        return decodePng(bin.subarray(bv.byteOffset ?? 0, (bv.byteOffset ?? 0) + bv.byteLength)) as Img | null;
-      };
+      const pic = (index: number | undefined): GlbImg | null => glbImage(json, bin, index);
       glbs.set(mesh, new Map((json.materials ?? []).map((m: GlbMaterial) => [m.name, { base: pic(m.pbrMetallicRoughness?.baseColorTexture?.index), emissive: pic(m.emissiveTexture?.index), cutout: m.alphaMode === 'MASK' }])));
     }
     return glbs.get(mesh)!.get(material) ?? null;
@@ -230,17 +227,20 @@ for (const folder of folders) {
       let min = 1;
       for (const item of dyedItems) {
         let shown = 0, covered = 0;
+        let packed = false;
         const seen = new Set<string>();
         for (const r of dyeRecipes) {
           if (!item.parts.some((p) => p.name === r.mesh) || seen.has(`${r.mesh}|${r.material}`)) continue;
           seen.add(`${r.mesh}|${r.material}`);
           const glb = embedded(r.mesh, r.material)!;
           const c = dyeCoverage(image(r.shader.textures.DYEB)!, glb.base!, glb.cutout);
+          packed ||= glb.base!.packed;
           shown += c.shown;
           covered += c.covered;
         }
         const cover = shown ? covered / shown : 0;
-        if (Math.abs(cover - (item.dyeCover ?? -1)) > 1e-4) wrong.push(`${item.id} ${cover.toFixed(4)} against ${item.dyeCover}`);
+        // Of a packed base some points on the edge of the cut fall on its other side: a hundredth of the piece at the most.
+        if (Math.abs(cover - (item.dyeCover ?? -1)) > (packed ? 0.01 : 1e-4)) wrong.push(`${item.id} ${cover.toFixed(4)} against ${item.dyeCover}`);
         min = Math.min(min, cover);
       }
       ok(wrong.length === 0, `wardrobe/${folder}: every dyed piece's coverage is what its dye images hold${wrong.length ? `; not: ${wrong.slice(0, 4).join(', ')}` : ''}`);
@@ -286,13 +286,18 @@ for (const folder of folders) {
         continue;
       }
       let worstSum = 0;
+      let square = 0;
       for (let i = 0; i < full.width * full.height; i++) {
         for (let c = 0; c < 3; c++) {
           const sum = toByte(toLinear(glb.base.rgba[i * 4 + c]) + toLinear(glb.emissive.rgba[i * 4 + c]));
-          worstSum = Math.max(worstSum, Math.abs(sum - full.rgba[i * 4 + c]));
+          const d = Math.abs(sum - full.rgba[i * 4 + c]);
+          worstSum = Math.max(worstSum, d);
+          square += d * d;
         }
       }
-      if (worstSum > 2) doubled.push(`${r.mesh} (lit and glow add up to the bake within ${worstSum})`);
+      // Two packed halves are near the bake over the whole of it, not at every point.
+      const off = glb.base.packed || glb.emissive.packed ? Math.sqrt(square / (full.width * full.height * 3)) : worstSum;
+      if (off > (glb.base.packed || glb.emissive.packed ? PACKED_OFF.colour : 2)) doubled.push(`${r.mesh} (lit and glow add up to the bake within ${off.toFixed(1)})`);
     }
     ok(doubled.length === 0, `wardrobe/${folder}: each of the ${glowing.length} bakes with a glow carries it split out, the lit half and the glow adding up to the whole bake within 2 levels${doubled.length ? `; not: ${doubled.slice(0, 4).join(', ')}` : ''}`);
     if (whole && want) ok(glowing.length >= want.glowing, `wardrobe/${folder}: ${glowing.length} bakes keep their glow (at least ${want.glowing}, as measured: the Ithorian GCW helmets' visors)`);
