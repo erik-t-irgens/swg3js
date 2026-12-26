@@ -8,7 +8,8 @@
 // the plain casters' other half and the batches' one combination; a shown tier goes to the batches and an unloaded one
 // takes its batch with it; the movers are listed after the shuttles are posed and before the cascades are decided, from
 // the vehicles, the shuttles and the peers; the bench and the picture test decide before every frame they draw; and the
-// helper has its README row and its place in the debug menu.
+// helper has its README row and its place in the debug menu; and on WebGPU the patches that say when a caster is written
+// again wrap one another in the order that gives the bone list the last word.
 //
 // Text is split on /\r?\n/: a working copy may be CRLF (the third wave's lesson), and a method's end found on `\n` alone
 // is never found.
@@ -16,6 +17,7 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { PATCH_TABLE } from '../../../src/core/gpu/patchTable.ts';
 import { DEBUG_GROUPS } from '../../../src/ui/debugModel.ts';
 
 let checks = 0;
@@ -222,6 +224,16 @@ const indexOf = (lines: string[], needle: string | RegExp): number => lines.find
   ok(readme.some((l) => l.startsWith('| `shadowPass()`')), 'shadowPass has a README row');
   ok(DEBUG_GROUPS.some((g) => g.title === 'Frame cost' && g.helpers.includes('shadowPass')), 'and a place in the debug menu\'s Frame cost group');
   ok(main.some((l) => l.includes('shadowDialsFor(helper)')), 'and its dials join the menu\'s chain of dial sets');
+}
+
+// ---- What a caster's shadow is written again for (behaviour in gpuDraw.test.ts; here only who has the last word). ----
+{
+  const order = PATCH_TABLE.map((e) => e.name);
+  const [shadow, replay, bones] = (['shadow', 'replay', 'bones'] as const).map((n) => order.indexOf(n));
+  ok(shadow >= 0 && shadow < replay && replay < bones, `the shadow patch wraps three's question first, a bundle's replay next and the bone list's last, so a body whose place in the list moved is written whatever the comparison found (${order.join(', ')})`);
+  const patch = read('src/core/gpu/patchShadow.ts');
+  ok(!patch.some((l) => /stillMark|isStill|gpuStill/.test(l)) && patch.some((l) => l.includes('const own = ro._sourceMaterial;')), "the shadow patch asks the caster's own material and reads no mark");
+  ok(read('src/core/gpu/patchStill.ts').some((l) => l.includes('isShadowPassMaterial !== true && isStill(')), "and the bundles' mark speaks for the scene's own passes alone");
 }
 
 console.log(`\n${checks} checks passed`);
