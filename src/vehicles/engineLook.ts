@@ -1,11 +1,11 @@
-// The engines' light: the glow in every nozzle and the soft plume behind it, for every machine in sight, in two draws with a
-// fixed number of places. Each frame the nearest machines' nozzles are written into one buffer both draws read: where a nozzle is
-// from the eye, its shape, its colours and how hard it burns. What the two look like is `src/core/gpu/gpuEngines.ts`, the numbers
-// `engineTune.ts`, the nozzles `nozzles.ts` and how hard they burn `engineThrust.ts`.
+// The engines' light: the fire in every nozzle, the soft plume behind it and the flare across one that is looked into, for every
+// machine in sight, in three draws with a fixed number of places. Each frame the nearest machines' nozzles are written into one
+// buffer all three read: where a nozzle is from the eye, its shape, its colours and how hard it burns. What they look like is
+// `src/core/gpu/gpuEngines.ts`, the numbers `engineTune.ts`, the nozzles `nozzles.ts` and how hard they burn `engineThrust.ts`.
 //
-// Both are drawn as the game's own glows are (`src/world/particles.ts`): in the air's haze and behind the clouds, in a room only
-// through its door; the plume added over the picture, the nozzle laid over it (one stands exactly where the other does, so the
-// nozzle, made first, is drawn first). Both stand in the scene from the start, so every loading screen makes their programs,
+// They are drawn as the game's own glows are (`src/world/particles.ts`): in the air's haze and behind the clouds, in a room only
+// through its door; the nozzle laid over the picture first, and the plume and the flare added to it (all three stand at one place, so they
+// are drawn in the order they are made). They stand in the scene from the start, so every loading screen makes their programs,
 // and a ship that appears, lights up or boosts builds nothing. A frame makes nothing here either: a machine's record is written
 // once, and numbers go straight from fields into the buffer.
 import * as THREE from 'three';
@@ -16,9 +16,9 @@ import { shareRef } from '../world/stencilRef.ts';
 import { ENGINE_CLOCK, ENGINE_LOOK, FAMILY_COLOURS, MOST_PLACES } from './engineTune.ts';
 import type { EngineShow } from './engineThrust.ts';
 
-/** Numbers a nozzle, eight fours: where and how bright, across and bow, up and ends, edge and heat, plume and length, core and seed, torn and band, the cone in its middle. */
-export const FLOATS = 32;
-const NAMES = ['eAt', 'eSide', 'eUp', 'eEdge', 'ePlume', 'eCore', 'eMore', 'eSpike'];
+/** Numbers a nozzle, nine fours: where and how bright, across and bow, up and ends, edge and heat, plume and length, core and seed, torn and band, the cone in its middle, the bell behind it. */
+export const FLOATS = 36;
+const NAMES = ['eAt', 'eSide', 'eUp', 'eEdge', 'ePlume', 'eCore', 'eMore', 'eSpike', 'eBell'];
 /** The share of the places, at the end of the row, over which the last machines' lights fade once the row is full. */
 const LAST = 0.12;
 
@@ -36,13 +36,16 @@ function shown(o: THREE.Object3D | null): boolean {
 export class EngineLook {
   readonly nozzles: THREE.Mesh;
   readonly plumes: THREE.Mesh;
-  /** The buffer both draws read, and how many nozzles stand in it. */
+  readonly flares: THREE.Mesh;
+  /** The buffer every draw reads, and how many nozzles stand in it. */
   readonly data = new Float32Array(MOST_PLACES * FLOATS);
   count = 0;
   /** Beside each: how long its plume is with the slider's share left out, and how far its hot air has streamed, both metres. */
   private readonly air = new Float64Array(MOST_PLACES * 2);
   /** How many the machines in sight have between them, whatever there was room for. */
   wanted = 0;
+  /** The player's own "Lens flare" setting: off, and no engine has one either. */
+  lens = true;
   private readonly buffer = new THREE.InstancedInterleavedBuffer(this.data, FLOATS);
   private readonly range = { start: 0, count: 0 };
   /** The machines in sight, nearest first, and how far off each is. */
@@ -50,23 +53,24 @@ export class EngineLook {
   private readonly far = new Float64Array(1024);
 
   constructor(scene: THREE.Scene) {
-    this.nozzles = this.mesh('engine nozzles', nozzleShape(), THREE.DoubleSide);
-    this.plumes = this.mesh('engine plumes', plumeShape(), THREE.BackSide);
-    scene.add(this.nozzles, this.plumes);
+    this.nozzles = this.mesh('nozzles', nozzleShape(), THREE.DoubleSide);
+    this.plumes = this.mesh('plumes', plumeShape(), THREE.BackSide);
+    this.flares = this.mesh('flares', flareShape(), THREE.DoubleSide);
+    scene.add(this.nozzles, this.plumes, this.flares);
   }
 
-  private mesh(name: string, shape: THREE.InstancedBufferGeometry, side: THREE.Side): THREE.Mesh {
+  private mesh(kind: 'nozzles' | 'plumes' | 'flares', shape: THREE.InstancedBufferGeometry, side: THREE.Side): THREE.Mesh {
+    const name = `engine ${kind}`;
     NAMES.forEach((n, i) => shape.setAttribute(n, new THREE.InterleavedBufferAttribute(this.buffer, 4, i * 4)));
     shape.instanceCount = 0;
-    const plume = side === THREE.BackSide;
     const material = new THREE.ShaderMaterial({
       name,
-      // Drawn by a graph of its own; the text only tells the two apart.
+      // Drawn by a graph of its own; the text only tells them apart.
       vertexShader: `void main() { gl_Position = vec4(2.0); } // ${name}`,
       transparent: true,
       depthWrite: false,
       side,
-      blending: plume ? THREE.AdditiveBlending : THREE.CustomBlending,
+      blending: kind === 'nozzles' ? THREE.CustomBlending : THREE.AdditiveBlending,
       // The nozzle's light whole, and as much of what is behind it kept as it does not hide.
       blendSrc: THREE.OneFactor,
       blendDst: THREE.OneMinusSrcAlphaFactor,
@@ -76,7 +80,7 @@ export class EngineLook {
       Object.assign(material, { stencilWrite: true, stencilFunc: THREE.EqualStencilFunc, stencilFuncMask: 0xff, stencilFail: THREE.KeepStencilOp, stencilZFail: THREE.KeepStencilOp, stencilZPass: THREE.KeepStencilOp });
       shareRef(material);
     }
-    material.userData.gpuStandIn = () => GPU.rt!.standIns.engines(plume);
+    material.userData.gpuStandIn = () => GPU.rt!.standIns.engines(kind);
     material.userData.unlit = true;
     material.userData.dry = true;
     const mesh = new THREE.Mesh(shape, material);
@@ -113,16 +117,21 @@ export class EngineLook {
     const drawn = this.count > 0;
     this.nozzles.visible = drawn;
     this.plumes.visible = drawn && ENGINE_LOOK.plume > 0;
+    this.flares.visible = drawn && this.lens && ENGINE_LOOK.flare > 0;
     if (!drawn) return;
-    (this.nozzles.geometry as THREE.InstancedBufferGeometry).instanceCount = this.count;
-    (this.plumes.geometry as THREE.InstancedBufferGeometry).instanceCount = this.count;
-    this.nozzles.matrix.makeTranslation(eye);
-    this.nozzles.matrixWorld.copy(this.nozzles.matrix);
-    this.plumes.matrix.copy(this.nozzles.matrix);
-    this.plumes.matrixWorld.copy(this.nozzles.matrix);
+    this.stand(this.nozzles);
+    this.stand(this.plumes);
+    this.stand(this.flares);
     this.range.count = this.count * FLOATS;
     if (this.buffer.updateRanges.length === 0) this.buffer.updateRanges.push(this.range);
     this.buffer.needsUpdate = true;
+  }
+
+  /** One of the draws put at the eye, with as many nozzles as the frame has. */
+  private stand(mesh: THREE.Mesh): void {
+    (mesh.geometry as THREE.InstancedBufferGeometry).instanceCount = this.count;
+    mesh.matrix.makeTranslation(eye);
+    mesh.matrixWorld.copy(mesh.matrix);
   }
 
   /** A machine put where its distance has it in the row, if any of its engines can be seen; back comes how many stand in the row. */
@@ -168,7 +177,9 @@ export class EngineLook {
       const s = z.seed * 40;
       const waver = Math.sin(clock * 83 + s) * Math.sin(clock * 131 + s * 1.7);
       const gasp = Math.max(0, Math.sin(clock * 37 + s * 2.3) * Math.sin(clock * 59 + s));
-      const flicker = 1 + T.flicker * waver - thrust.ill * T.ill * gasp;
+      // And no two of a ship's burn quite alike: a little more here and less there, and which is which changes slowly.
+      const own = Math.sin(clock * 2 + s) * 0.6 + Math.sin(clock * 3 + s * 2.9) * 0.4;
+      const flicker = (1 + T.apart * own) * (1 + T.flicker * waver - thrust.ill * T.ill * gasp);
       light *= flicker;
       const room = full > 0 ? 1 - full * Math.max(0, 1 - (places - this.count) / last) : 1;
       // The nozzle's own place now: what carries it has moved since the last picture.
@@ -217,6 +228,13 @@ export class EngineLook {
       d[k + 29] = z.spike[1] > 0 ? z.spike[0] / z.spike[1] : 0;
       d[k + 30] = z.spike[0] / z.b;
       d[k + 31] = z.spike[2];
+      // The bell: how deep, in half heights of its mouth (never quite flat: its wall has to lean somewhere), and how wide the burning plate at
+      // its end is against the mouth. Where a cone stands in it the metal itself is the inside, and the light the ring at the mouth.
+      const open = z.spike[0] === 0;
+      d[k + 32] = open ? Math.max(0.05, 2 * F.bell) : 0.05;
+      d[k + 33] = open ? F.plate : 1;
+      d[k + 34] = open && !z.band ? F.face : 0;
+      d[k + 35] = 0;
     }
   }
 
@@ -265,6 +283,23 @@ function nozzleShape(): THREE.InstancedBufferGeometry {
   for (let i = 0; i < cuts; i++) index.push(i * 2, i * 2 + 2, i * 2 + 1, i * 2 + 1, i * 2 + 2, i * 2 + 3);
   const g = new THREE.InstancedBufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3));
+  g.setIndex(index);
+  return g;
+}
+
+/** How far to either side of a flare's middle line its level streak is drawn, in half heights of its glow: past that a hundred thousandth of it is left. */
+export const STREAK = 0.12;
+/**
+ * The flare, lying flat to the picture: eight-sided round its glow, with an arm to each side no higher than its streak, so the wide empty corners over and under
+ * the streak cost no pixel. The third number is 1 for the arms' ends, which reach as far as the streak runs.
+ */
+function flareShape(): THREE.InstancedBufferGeometry {
+  const c = Math.SQRT2 - 1;
+  const g = new THREE.InstancedBufferGeometry();
+  // Round the glow, from the right arm's lower corner; then the arms' ends, right and left.
+  g.setAttribute('position', new THREE.Float32BufferAttribute([1, -STREAK, 0, 1, STREAK, 0, 1, c, 0, c, 1, 0, -c, 1, 0, -1, c, 0, -1, STREAK, 0, -1, -STREAK, 0, -1, -c, 0, -c, -1, 0, c, -1, 0, 1, -c, 0, 1, -STREAK, 1, 1, STREAK, 1, -1, STREAK, 1, -1, -STREAK, 1], 3));
+  const index = [0, 12, 13, 0, 13, 1, 6, 14, 15, 6, 15, 7];
+  for (let i = 1; i < 11; i++) index.push(0, i, i + 1);
   g.setIndex(index);
   return g;
 }

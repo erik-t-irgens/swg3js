@@ -206,8 +206,13 @@ export function plumeHeatMaterial(f: HeatFrame): NodeMaterial {
     const core = float(1).sub(smoothstep(0, max(mix(form.x, form.y, u), 1e-3), length(off))).toVar();
     const much = long.y.mul(core).mul(core).mul(pow(max(float(1).sub(u), 0), 1.3)).mul(smoothstep(0, 0.06, u)).toVar();
     const z = s.mul(positionView.z.negate()).div(straight).toVar();
+    // What stands behind the heat, which is what the scene's distances say but for the nozzle the plume leaves: an engine's fire is a light and has no distance
+    // there, so through one the land far behind would be read. The box begins at the plume's own mouth, and a line that leaves the box by that ends on the nozzle.
+    const scene = sceneAt(depth).toVar();
+    const mouth = to.z.lessThan(long.x.mul(0.5)).and(length(vec2(max(abs(to.x).sub(reach), 0), to.y)).lessThan(form.x));
+    const behind = select(mouth, min(scene, positionView.z.negate()), scene);
     // Held to the most a pixel is bent by before it fades: a plume is up to four times as hot as that, and faded from there it would still bend in full close behind.
-    much.assign(min(much, N.most).mul(smoothstep(0, max(long.x.mul(N.plumeClear), N.plumeSoft), sceneAt(depth).sub(z))));
+    much.assign(min(much, N.most).mul(smoothstep(0, max(long.x.mul(N.plumeClear), N.plumeSoft), behind.sub(z))));
     const out = vec4(0).toVar();
     If(much.greaterThanEqual(N.least), () => {
       // Across the plume in its own two ways, along it against the stream, and time in the third.

@@ -65,8 +65,8 @@ export interface GpuStandIns {
    * bolt, one graph a kind, each material's own uniforms read as it is drawn, read through the eye.
    */
   nebula(kind: 'sheets' | 'haze' | 'bolt'): THREE.Material;
-  /** The engines' light (`gpu/gpuEngines.ts`): the glow in every nozzle, or the plume behind it. */
-  engines(plume: boolean): THREE.Material;
+  /** The engines' light (`gpu/gpuEngines.ts`): the fire in every nozzle, the plume behind it, or the flare across it. */
+  engines(kind: 'nozzles' | 'plumes' | 'flares'): THREE.Material;
   /** The ground's tile program: the chunk's own colour-map colour where it carries one ('tint' the tile chunks', 'color' vertex colours), else a mid grey, lit. */
   ground(source: 'tint' | 'color' | 'grey'): THREE.Material;
   /** The portal renderer's depth reset behind the doorways: writes the far depth where its stencil passes, no colour. */

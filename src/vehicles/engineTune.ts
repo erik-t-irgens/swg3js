@@ -4,14 +4,14 @@
 //
 // A colour is a hue in degrees (0 red, 30 orange, 60 yellow, 210 blue) and how deep it is (0 white, 1 with no white in it); how bright
 // it is is `bright`'s. It is the light's own, not the screen's: the picture's film curve pulls a bright light toward yellow or cyan and
-// then toward white, so a ring that shows amber is lit red, and the middle of a nozzle, in much the same colour, shows white.
+// then toward white, so a wall that shows amber is lit red, and the middle of the fire, in much the same colour, shows white.
 import type { EngineFamily } from './nozzles.ts';
 
 export type Rgb = [number, number, number];
 
 /** What one family of engines burns like. */
 export interface FamilyLook {
-  /** The flame: the plume and, `rim` deeper, the ring of colour round the middle of the nozzle. */
+  /** The flame: the plume and, `rim` deeper, the edge of the fire in the nozzle and the wall it lights. */
   hue: number;
   depth: number;
   rim: number;
@@ -22,6 +22,11 @@ export interface FamilyLook {
   middleHue: number;
   middleDepth: number;
   middle: number;
+  /** The bell behind the nozzle's mouth: how deep it goes, in widths of the mouth (a band's height), and how wide the plate that burns at its end is against the mouth. */
+  bell: number;
+  plate: number;
+  /** What lies on that plate: 0 nothing, 1 the streaks of a torn fire, 2 a wheel of petals with a ring of lights round it. */
+  face: number;
   /** The plume's length against the others', and how torn it is: 0 a smooth cone, 1 licks of fire. */
   long: number;
   tear: number;
@@ -47,18 +52,18 @@ export const ENGINE_LOOK = {
   leap: 0.8,
   /** How far the plume's soft edge reaches past the nozzle's, as a share of its half height: what spills over the metal round a long band. */
   spill: 0.55,
-  /** How narrow the plume is at its tail, and what is left of its light when looked at straight along it (more would hide the nozzle). */
+  /** How narrow the plume is at its tail, and what is left of its light when looked at straight along it: more, and it lies like a veil over the dark of the bell. */
   taper: 0.45,
-  endOn: 0.4,
+  endOn: 0.25,
   /** Metres from the eye within which a plume has faded out, and from which it is whole. */
   nearFrom: 0.4,
   nearTo: 3,
-  /** All of the light together; and the nozzle's alone, its middle, a band's and the ring round it, with the plume left as it is. */
+  /** All of the light together; and the nozzle's alone, its fire, the wall that lights and the flare across it, with the plume left as it is. */
   glow: 1,
   surface: 1.5,
-  /** How bright each part is against white paper in full light: the middle of a round nozzle, of a long band (wide enough to be seen with less, and its ribs drown in more), the ring, the plume, and the red of cooling metal. */
+  /** How bright each part is against white paper in full light: the middle of a round nozzle's plate, of a long band's (wide enough to be seen with less, and its ribs drown in more), the bell's wall where it meets that plate and the plate's own edge, the plume, and the red of cooling metal. */
   bright: { core: 7, band: 2.8, edge: 2.6, plume: 1.2, ember: 0.5 },
-  /** The most the ring comes to however bright the rest burns, by the same measure: the film shows any colour much brighter than this as white. */
+  /** The most that wall and that edge come to however bright the rest burns, by the same measure: the film shows any colour much brighter than this as white. */
   ringMost: 2.5,
   /** How steeply that light climbs with how hard an engine burns: 1 in step with it; above that an idling engine is the darker against a full one. */
   climbs: 1.6,
@@ -67,19 +72,16 @@ export const ENGINE_LOOK = {
   leapLight: 0.4,
   /** The colour of the hot metal of a nozzle just shut off: a red with a little yellow in it, which goes first as it cools. */
   cooling: { hue: 10, depth: 0.95 },
-  /** The nozzle: where its middle begins and is whole (0 the rim, 1 the middle: it shows white over the inner half), how much of its light the lip shows, the fire that turns in it (depth, turns a second) and how much of it tears the middle's edge (little: in every picture that edge is round), and how fast a torn plume streams (about its own half heights a second). */
-  coreFrom: 0.3,
-  coreTo: 0.95,
-  lip: 0.35,
+  /** The burning plate at the bottom of a bell: how far in from its edge the family's colour has gone over into the white of its middle (a share of its half width: in every picture that edge is narrow and round; the ring round a cone has its own), the fire that turns on it (depth, turns a second), and how fast a torn plume streams (about its own half heights a second). */
+  whole: 0.35,
   fire: 0.16,
   turn: 0.22,
-  ragged: 0.25,
   rush: 24,
   /** The ribs across a band: one every so many half heights, how much darker, and how much brighter one cell in four between them burns than the rest. */
   ribEvery: 0.42,
   rib: 0.34,
   cells: 0.5,
-  /** The smallest a far nozzle is drawn, half its width in pixels (smaller and it twinkles), and how slowly it dims from there on: 1 as real light does, 0 not at all. */
+  /** The smallest a far nozzle is drawn, half its width in pixels (the smaller, the more it twinkles as it moves), and how slowly it dims from there on: 1 as real light does, 0 not at all. */
   spark: 1.6,
   dims: 0.45,
   /** Metres at which the last of a far ship's lights is gone. */
@@ -98,6 +100,11 @@ export const ENGINE_LOOK = {
   /** How much the light flickers, well and unwell (overheated, or the hull more than half gone). */
   flicker: 0.05,
   ill: 0.5,
+  /** The flare across an engine one looks into: how strong (1 as the brightest of the corvette's look, 0 none), and how far its level streak runs, in half heights of its glow. */
+  flare: 1,
+  flareLong: 2.4,
+  /** How differently each of a ship's engines burns, a share of its light either way (the corvette's in the films, some white and some amber, are the look; more than a few parts in a hundred reads as an engine that fails). */
+  apart: 0.06,
   /**
    * The shimmer behind an engine: how strong, how many times the plume's length the hot air reaches (it outlives the flame), and
    * how wide it has spread at its end, in nozzle heights. A strength of 1 is what the game gave its lava; behind something as
@@ -116,23 +123,23 @@ export const ENGINE_LOOK = {
    */
   families: {
     // Shows 342 deg, depth 0.85: a hot pink, its middle white with a breath of it.
-    xwing: { hue: 347, depth: 0.92, rim: 0.03, pushed: 0, paler: 0, middleHue: 342, middleDepth: 0.85, middle: 1, long: 1, tear: 0.12 },
+    xwing: { hue: 347, depth: 0.92, rim: 0.03, pushed: 0, paler: 0, middleHue: 342, middleDepth: 0.85, middle: 1, bell: 0.55, plate: 0.6, face: 2, long: 1, tear: 0.12 },
     // 355, 0.80: a clear red round a small white middle.
-    ywing: { hue: 355, depth: 0.88, rim: 0.03, pushed: 0, paler: 0, middleHue: 355, middleDepth: 0.85, middle: 1, long: 1, tear: 0.12 },
+    ywing: { hue: 355, depth: 0.88, rim: 0.03, pushed: 0, paler: 0, middleHue: 355, middleDepth: 0.85, middle: 1, bell: 0.8, plate: 0.5, face: 0, long: 1, tear: 0.12 },
     // 33, 0.80: gold, and its middle pale gold (38, 0.45), not white.
-    awing: { hue: 22, depth: 0.92, rim: 0.03, pushed: 0, paler: 0, middleHue: 18, middleDepth: 0.94, middle: 0.27, long: 1, tear: 0.12 },
+    awing: { hue: 22, depth: 0.92, rim: 0.03, pushed: 0, paler: 0, middleHue: 18, middleDepth: 0.94, middle: 0.27, bell: 0.7, plate: 0.6, face: 0, long: 1, tear: 0.12 },
     // 19, 0.94: deep amber, redder where it is dimmer; the great rebel ships' plumes turn coral red at full push.
-    corvette: { hue: 11, depth: 0.98, rim: 0.02, pushed: -8, paler: 0.1, middleHue: 16, middleDepth: 0.95, middle: 1, long: 1, tear: 0.12 },
+    corvette: { hue: 11, depth: 0.98, rim: 0.02, pushed: -8, paler: 0.1, middleHue: 16, middleDepth: 0.95, middle: 1, bell: 1.1, plate: 0.75, face: 1, long: 1, tear: 0.12 },
     // 218, 0.86: a deep blue, its middle blue-white.
-    republic: { hue: 222, depth: 0.9, rim: 0.04, pushed: 0, paler: 0, middleHue: 214, middleDepth: 0.8, middle: 1, long: 1, tear: 0.1 },
+    republic: { hue: 222, depth: 0.9, rim: 0.04, pushed: 0, paler: 0, middleHue: 214, middleDepth: 0.8, middle: 1, bell: 0.6, plate: 0.7, face: 2, long: 1, tear: 0.1 },
     // 214, 0.80, and its middle pale blue (198, 0.45), not white.
-    destroyer: { hue: 224, depth: 0.92, rim: 0.04, pushed: 0, paler: 0, middleHue: 222, middleDepth: 1, middle: 0.27, long: 0.6, tear: 0.05 },
+    destroyer: { hue: 224, depth: 0.92, rim: 0.04, pushed: 0, paler: 0, middleHue: 222, middleDepth: 1, middle: 0.27, bell: 0.35, plate: 0.8, face: 0, long: 0.6, tear: 0.05 },
     // 200, 0.62: cyan, its middle white with a breath of it.
-    falcon: { hue: 211, depth: 0.8, rim: 0.05, pushed: 0, paler: 0, middleHue: 206, middleDepth: 0.8, middle: 0.7, long: 0.6, tear: 0.05 },
-    imperial: { hue: 3, depth: 0.92, rim: 0.03, pushed: 0, paler: 0, middleHue: 11, middleDepth: 0.32, middle: 1, long: 0.8, tear: 0.08 },
-    amber: { hue: 23, depth: 0.86, rim: 0.05, pushed: 0, paler: 0, middleHue: 39, middleDepth: 0.34, middle: 1, long: 0.9, tear: 0.15 },
-    pod: { hue: 11, depth: 0.98, rim: 0, pushed: 0, paler: 0, middleHue: 34, middleDepth: 0.7, middle: 1, long: 1.5, tear: 0.9 },
-    speeder: { hue: 213, depth: 0.67, rim: 0.05, pushed: 0, paler: 0, middleHue: 201, middleDepth: 0.14, middle: 1, long: 0.5, tear: 0.1 },
+    falcon: { hue: 211, depth: 0.8, rim: 0.05, pushed: 0, paler: 0, middleHue: 206, middleDepth: 0.8, middle: 0.7, bell: 0.2, plate: 0.5, face: 0, long: 0.6, tear: 0.05 },
+    imperial: { hue: 3, depth: 0.92, rim: 0.03, pushed: 0, paler: 0, middleHue: 11, middleDepth: 0.32, middle: 1, bell: 0.8, plate: 0.55, face: 0, long: 0.8, tear: 0.08 },
+    amber: { hue: 23, depth: 0.86, rim: 0.05, pushed: 0, paler: 0, middleHue: 39, middleDepth: 0.34, middle: 1, bell: 0.8, plate: 0.6, face: 0, long: 0.9, tear: 0.15 },
+    pod: { hue: 11, depth: 0.98, rim: 0, pushed: 0, paler: 0, middleHue: 34, middleDepth: 0.7, middle: 1, bell: 0.5, plate: 0.8, face: 0, long: 1.5, tear: 0.9 },
+    speeder: { hue: 213, depth: 0.67, rim: 0.05, pushed: 0, paler: 0, middleHue: 201, middleDepth: 0.14, middle: 1, bell: 0.5, plate: 0.7, face: 0, long: 0.5, tear: 0.1 },
   } as Record<EngineFamily, FamilyLook>,
 };
 
@@ -181,7 +188,11 @@ const HELD: Record<string, readonly [number, number]> = {
   rim: [0, 1],
   pushed: [-180, 180],
   paler: [0, 1],
-  ragged: [0, 1],
+  whole: [0.01, 1],
+  bell: [0, 10],
+  face: [0, 2],
+  apart: [0, 1],
+  plate: [0.05, 1],
   middleHue: [0, 360],
   middleDepth: [0, 1],
   ringMost: [0.01, 100],

@@ -1,6 +1,7 @@
 // The heat haze's three drawings (`src/core/gpu/gpuHeat.ts`) as the card is handed them, built into WGSL by three's own builder
 // (`wgslBuild.ts`), and the pass that draws the last of them. Held here: that each builds and binds what `CHAIN_BINDS` says and no
-// more, that a source is held against the scene and adds to what is there while hiding nothing, that the bend asks the depth both of
+// more, that a source is held against the scene and adds to what is there while hiding nothing, that a plume leaves the nozzle it comes from still
+// though no picture of distances holds that, that the bend asks the depth both of
 // the pixel and of the place it takes its colour from, that it runs only where something is hot and its strength is above nought,
 // and where in the chain it stands.
 //
@@ -11,7 +12,7 @@ import { register } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import * as THREE from 'three';
-import { tslLines, tslMakers, tslRun } from './tslRun.ts';
+import { TslV, tslLines, tslMakers, tslRun } from './tslRun.ts';
 import { fragmentOf, picturesOf } from './wgslBuild.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -48,14 +49,40 @@ for (const item of product.materials()) {
 ok(plume.side === THREE.BackSide && lava.side === THREE.FrontSide, "a plume is drawn by its box's far walls, so once a pixel from outside and from within; lava from above alone");
 {
   // The fade against what stands behind a plume, the graph's own line run as numbers: how much heat is left of a plume `long` metres long and so hot, with the thing behind it so many metres off.
-  const line = tslLines(readFileSync(join(ROOT, 'src/core/gpu/gpuHeat.ts'), 'utf8'), ['much.assign(min(much, N.most)']).replace('much.assign(', 'return (');
+  const text = readFileSync(join(ROOT, 'src/core/gpu/gpuHeat.ts'), 'utf8').replace(/\r/g, '');
+  const line = tslLines(text, ['much.assign(min(much, N.most)']).replace('much.assign(', 'return (');
   const k = tslMakers(false);
   const n = (v: Any): number => (typeof v === 'number' ? v : v.n[0]);
   const step = (a: Any, b: Any, x: Any): Any => { const t = Math.min(1, Math.max(0, (n(x) - n(a)) / (n(b) - n(a)))); return k.float(t * t * (3 - 2 * t)); };
-  const left = (hot: number, long: number, behind: number): number => n(tslRun(line, { much: k.float(hot), long: { x: k.float(long) }, N: HEAT_NUMBERS, depth: null, z: k.float(100), sceneAt: () => k.float(100 + behind), min: (a: Any, b: Any) => k.float(Math.min(n(a), n(b))), max: (a: Any, b: Any) => k.float(Math.max(n(a), n(b))), smoothstep: step }));
+  const left = (hot: number, long: number, behind: number): number => n(tslRun(line, { much: k.float(hot), long: { x: k.float(long) }, N: HEAT_NUMBERS, z: k.float(100), behind: k.float(100 + behind), min: k.min, max: k.max, smoothstep: step }));
   ok(left(8, 13, 500) === HEAT_NUMBERS.most && left(1.2, 13, 500) === 1.2, 'the land far behind a plume is bent by all of its heat, and never by more than a pixel is ever bent');
   // The bend takes its colour only from where the heat is at least half: under that a thing is left whole.
   ok(left(8, 13, 4) < 0.5 && left(8, 13, 0) === 0 && left(8, 0.5, 0.5) === HEAT_NUMBERS.most, `the ship's own metal close behind it is left whole, however hot it burns (${left(8, 13, 4).toFixed(2)} of ${HEAT_NUMBERS.most}, 4 m behind a plume of 13)`);
+
+  // And the nozzle it leaves, which no picture of distances holds: all the lines of the graph from the line of sight to the heat that is left, the land three
+  // kilometres off behind everything. The plume of a great ship's engine, 16 m long, its mouth 1 m from its middle to its edge; and a band's, `reach` wider.
+  const from0 = text.indexOf('const line = to.sub(from)');
+  const lines = `${text.slice(from0, text.indexOf('const out = vec4(0)', from0))}\nreturn { much, z };`;
+  const of1 = (f: (v: number) => number) => (a: Any): Any => k.float(f(n(a)));
+  const words = { ...k, length: (a: Any) => k.float(Math.sqrt(a.dot(a).n[0])), dot: (a: Any, b: Any) => a.dot(b), clamp: (a: Any, b: Any, c: Any) => new TslV(k.float(a).n, false).max(b).min(c), mix: (a: Any, b: Any, t: Any) => k.float(a).add(k.float(b).sub(a).mul(t)), pow: (a: Any, b: number) => k.float(n(a) ** b), smoothstep: step, sqrt: of1(Math.sqrt), N: HEAT_NUMBERS, depth: null, sceneAt: () => k.float(3000) };
+  /** The heat left of the line from `eye` through a place `x` and `y` of the mouth's own plane, or, seen from ahead of the engine, on to the plume's far end. */
+  const heat = (eye: number[], x: number, y: number, reach = 0): number => {
+    const [long, r0, r1] = [16, 1, 2.2];
+    const wide = Math.max(r0, r1) * 1.05;
+    const d = [x - eye[0], y - eye[1], -eye[2]];
+    // Where it leaves the box: the nearest of its walls ahead.
+    const walls = [[0, reach + wide], [1, wide]].map(([i, w]) => (d[i] === 0 ? Infinity : ((d[i] > 0 ? w : -w) - eye[i]) / d[i]));
+    const t = Math.min(...walls, d[2] < 0 ? 1 : (long - eye[2]) / d[2]);
+    const to = eye.map((v, i) => v + d[i] * t);
+    const far = Math.sqrt(d.reduce((s, v) => s + v * v * t * t, 0));
+    return n((tslRun(lines, { ...words, to: k.vec3(...to), from: k.vec3(...eye), long: { x: k.float(long), y: k.float(3) }, form: k.vec4(r0, r1, 1, 0), reach: k.float(reach), positionView: k.vec3(0, 0, -far) }) as Any).much);
+  };
+  const [centre, rim, beside, land] = [heat([0, 1, 40], 0, 0), heat([0, 6, 40], 0, -0.9), heat([0, 6, 40], 0, -1.1), heat([0, 14, 20], 0, -6)];
+  ok(centre < 0.1 && rim < 0.5 && beside > 1.5 && land > 1.5, `a line that goes in through the mouth ends on the nozzle, though the land is what is read there: ${centre.toFixed(2)} in its middle and ${rim.toFixed(2)} at its edge, ${beside.toFixed(2)} just past it and ${land.toFixed(2)} through the plume behind it`);
+  ok(heat([0, 1, 40], 5, 0, 6) < 0.1 && heat([0, 1, 40], 0, 0, 6) < 0.1, "a long band's mouth is as wide as the band");
+  // (From ahead a line may leave the box by the plume's far end, in its middle: there is no nozzle there.)
+  const [ahead, along] = [heat([0, 8, -10], 0, 3), heat([0, 4.68, -30], 0, 1.08)];
+  ok(ahead > 1 && along > 0.9, `and seen from ahead of the engine, past its edge, the plume bends the land behind it as ever (${ahead.toFixed(2)}, and ${along.toFixed(2)} along it to its far end)`);
 }
 
 {
