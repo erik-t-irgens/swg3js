@@ -6,8 +6,10 @@
 //     scene target keeps what gets through the air and gains what the air adds, from the haze volume at its own distance to
 //     24 km and the sky view past it, and what was drawn in front of it is laid back over it from the see-through layer
 //     (`airSee.ts`), which those things hazed at their own distance as they drew. The sky's pixels (nothing solid drawn) take
-//     no haze of the pass (the sky view is the air already), nor does a room's solid pixel seen from inside its building (the
-//     rooms take none this pass; the room air of a later pass is theirs). One full-screen draw a frame, no product asked for.
+//     no haze of the pass (the sky view is the air already), but for the light the shade of clouds and land keeps out of that air,
+//     which is taken off them so that the sky just over a ridge and the ridge meet; nor does a room's solid pixel seen from inside
+//     its building (the rooms take none this pass; the room air of a later pass is theirs). One full-screen draw a frame, no
+//     product asked for.
 //   - **the scene's one fog node** (`hazeFogNode`): set once at load on the world's scene as three's `fogNode` (three keys every
 //     render object on it, so it is never set again and no pipeline key moves), it hazes at its own distance whatever draws
 //     with three's fog on and is not hazed by the pass: everything see-through (smoke, fire, bolts, glass, water that writes
@@ -28,7 +30,7 @@ import { FX_CAMERA, type FxPass, type FxWarmItem } from '../../core/fx/pass.ts';
 import type { FxPassId, FxProductId, FxSettings } from '../../core/fxRegistry.ts';
 import { CHAIN_NUMBERS, chainMaterial, graph, storedOf, type ChainGraph } from '../../core/gpu/gpuChain.ts';
 import { liveTexture } from '../../core/gpu/gpuGround.ts';
-import { AIR, HAZE_REACH_M } from './airApi.ts';
+import { AIR, HAZE_PASS, HAZE_REACH_M } from './airApi.ts';
 import { buildsLayer, seeTextureOf } from './airSee.ts';
 import { seeKindOf } from './airHazeMath.ts';
 import { skyOurs } from '../skyMode.ts';
@@ -119,6 +121,25 @@ export function airBeyond(h: Any, skyL: Any, dist: Any, name: string): { t: Any;
 }
 
 /**
+ * What the shade of clouds and land leaves of the sky's light `sky`: less what it keeps out of the air as far as the volume goes (`gone`),
+ * so a ridge and the sky over it meet, but never less than the share of its light that this air keeps itself (`near`, what the air adds
+ * by the volume's end). The sky holds at least that air's light, so the first is the greater wherever both are told alike. Where they are
+ * not the share stands. Close by the sun nearly all the light in the air comes straight from it, and the sky view, told in few steps, holds
+ * one or two parts in a hundred less than the air's own sum: a little more red than there is would be taken, and a gap in the cloud beside a
+ * hidden sun would show a dark blue hole. And under the horizon the sky's ray ends on the ground and the volume's goes on, a sky that would
+ * else run to black.
+ */
+export function skyLeft(sky: Any, gone: Any, near: Any, stored: Any = float(1)): Any {
+  return max(sky.sub(gone.mul(stored)), sky.mul(near.div(max(near.add(gone), 1e-12))));
+}
+
+/**
+ * The sky's light toward `dirW`, at `ndc` on the screen, as the shade leaves it (`skyLeft`): what everything past the volume's reach runs
+ * into. `near` is the volume's own light at its end that way.
+ */
+const skyInShade = (tables: NonNullable<typeof AIR.tables>, dirW: Any, ndc: Any, near: Any): Any => skyLeft(vec3(tables.skyRadiance(dirW)), vec3(tables.skyShade(ndc)), near);
+
+/**
  * The air between the eye and a point at `ndc` and `dist` metres (`airBeyond`), its variables named by `tag`. Reads the haze volume
  * and the sky view, so it is called at the top of a fragment, before anything branches. The clouds' composite hazes a cloud at its
  * mean distance by it too.
@@ -126,7 +147,8 @@ export function airBeyond(h: Any, skyL: Any, dist: Any, name: string): { t: Any;
 export function airTerms(tables: NonNullable<typeof AIR.tables>, ndc: Any, dist: Any, p1: Any, turn: Any, tag: string): { t: Any; l: Any } {
   const dirW = normalize(turn.mul(vec3(ndc.x.mul(p1.x), ndc.y.mul(p1.y), -1))).toVar(`swgHaze${tag}Dir`);
   const h = vec4(tables.hazeAt(ndc, min(dist, HAZE_REACH_M))).toVar(`swgHaze${tag}H`);
-  const skyL = vec3(tables.skyRadiance(dirW)).toVar(`swgHaze${tag}Sky`);
+  // Read for what stands past the reach alone, and there `h` is the volume's end.
+  const skyL = skyInShade(tables, dirW, ndc, h.rgb).toVar(`swgHaze${tag}Sky`);
   return airBeyond(h, skyL, dist, `swgHaze${tag}`);
 }
 
@@ -197,6 +219,13 @@ export function hazeGraph(u: HazeInputs, air: boolean, terms: HazeTerms | null =
       const ls = l.mul(storedOf()).toVar('swgHazeLS');
       If(hazed, () => {
         out.assign(c.rgb.mul(t).add(ls.mul(abs(s.a))).add(s.rgb));
+      });
+      // The sky's own pixels are the air already, drawn as if nothing stood in the sun's way: what the shade keeps out of it is taken off
+      // them here, in the half mode too, by a look at the flat picture and one at the volume's end.
+      If(sky.and(p0.w.greaterThan(0.5)), () => {
+        const gone = vec3(tables.skyShade(ndc)).toVar('swgHazeGone');
+        const near = vec3(tables.hazeAt(ndc, float(HAZE_REACH_M)).rgb).toVar('swgHazeNear');
+        out.assign(skyLeft(c.rgb, gone, near, storedOf().mul(abs(s.a))).add(s.rgb));
       });
       // The pass stands after the sanitize: a value of the air's that is not a number (a table not yet drawn, a ray the tables
       // cannot reach) would be spread by the bloom into a black box, so such a pixel takes the composite alone.
@@ -323,6 +352,7 @@ export class GpuHazePass implements FxPass {
       : null;
     this.plain = this.inputs ? hazeGraph(this.inputs, false) : null;
     LIVE_PASSES.push(this);
+    HAZE_PASS.stands = LIVE_PASSES.some((p) => p.inputs !== null);
   }
 
   /** The air's graphs, once the air's tables exist: made where the warm-up asks for the materials (behind a screen). */
@@ -445,6 +475,7 @@ export class GpuHazePass implements FxPass {
     this.terms.target.dispose();
     const at = LIVE_PASSES.indexOf(this);
     if (at >= 0) LIVE_PASSES.splice(at, 1);
+    HAZE_PASS.stands = LIVE_PASSES.some((p) => p.inputs !== null);
   }
 }
 
@@ -457,15 +488,21 @@ const NO_NEEDS: readonly FxProductId[] = [];
  * pass's own rule (`airBeyond`). Its place on the screen is its view place through the camera's projection; the sky view is read
  * only past the volume's reach, so what is near pays for the volume alone. No haze (nought, all of it through) where the air does
  * not draw or its value is not a number.
+ *
+ * A `solid` one hazes itself only where no haze pass stands, and there the shade is kept out of no sky (`HAZE_PASS`): it runs into the
+ * sky as it is and never binds the shade's picture. With Effects off every solid does so, and the fullest of their programs has no
+ * sampler to give away (16 a stage on this card, three's one a picture).
  */
-function seeAir(tables: NonNullable<typeof AIR.tables>): Any {
+function seeAir(tables: NonNullable<typeof AIR.tables>, solid: boolean): Any {
   return Fn(() => {
     const clip = cameraProjectionMatrix.mul(vec4(positionView, 1));
+    const ndc = clip.xy.div(max(clip.w, 1e-6)).toVar('swgSeeAirNdc');
     const dist = length(positionView).toVar('swgSeeAirDist');
-    const h = vec4(tables.hazeAt(clip.xy.div(max(clip.w, 1e-6)), min(dist, HAZE_REACH_M))).toVar('swgSeeAirH');
+    const h = vec4(tables.hazeAt(ndc, min(dist, HAZE_REACH_M))).toVar('swgSeeAirH');
     If(dist.greaterThan(HAZE_REACH_M), () => {
       // The way to it in the world: the view place turned back by the camera's own turn (a vector before a matrix is its turn undone).
-      const skyL = vec3(tables.skyRadiance(normalize(vec4(positionView, 0).mul(cameraViewMatrix).xyz))).toVar('swgSeeAirSky');
+      const dirW = normalize(vec4(positionView, 0).mul(cameraViewMatrix).xyz);
+      const skyL = (solid ? vec3(tables.skyRadiance(dirW)) : skyInShade(tables, dirW, ndc, h.rgb)).toVar('swgSeeAirSky');
       const a = airBeyond(h, skyL, dist, 'swgSeeAir');
       h.assign(vec4(a.l, a.t));
     });
@@ -503,7 +540,7 @@ class HazeFogNode extends Node {
     }
     if (k === 'solid') HAZE_STATS.fogBuilt.solid++;
     else HAZE_STATS.fogBuilt.seeThrough++;
-    const air = seeAir(tables);
+    const air = seeAir(tables, k === 'solid');
     const t = air.a;
     const l = air.rgb;
     if (k === 'add' || k === 'addPremultiplied') return vec4(o.rgb.mul(t), o.a);
@@ -521,7 +558,7 @@ class HazeFogNode extends Node {
 export function hazeOwnNode(rgb: Any, additive: Any): Any | null {
   const tables = AIR.tables;
   if (!skyOurs() || !tables) return null;
-  const air = seeAir(tables);
+  const air = seeAir(tables, false);
   return rgb.mul(air.a).add(air.rgb.mul(float(1).sub(additive)));
 }
 

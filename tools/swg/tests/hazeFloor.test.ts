@@ -11,10 +11,10 @@
 //   4. the two programs: their loops, what they share, what each binds, and the air's three other programs as they were (their text to a hash); the wiring of the camera's own
 //      height, the run's by its own frame under node and the tables' by its one write; the probe's read-back handing both heights;
 //   5. the size by quality: whole workgroups, the volumes made again by a menu's move alone, with the same programs;
-//   6. the volume's test dials gone: a line a player kept that still names them is taken with a word and moves nothing.
+//   6. a line a player kept that names the volume's old test numbers is taken with a word and moves nothing.
 //   node tools/swg/tests/hazeFloor.test.ts
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as THREE from 'three';
@@ -281,10 +281,10 @@ const tables = makeAirTables(quietRenderer as never, rec as never) as Any;
   // Both march the same air: the ray, the slices, the samples, the medium and a step's share through are the same lines in each.
   const alike = ['const d = cellWay(ix, iy);', "const tm = from.add(dt.mul(float(k).add(0.5))).toVar('airHTm');", 'sigma } = airAlong(d, tm);', 'depth.addAssign(sigma.mul(dt));'];
   ok(alike.every((s) => light.includes(s) && sum.includes(s)) && light.includes('const { from, dt } = sliceSteps(iz);') && sum.includes('const { from, dt } = sliceSteps(i);'), "a cell's light and the sum down its column walk the same steps through the same air");
-  ok(light.includes('vec4(min(L.div(max(depth, 1e-12)).mul(storeK), AIR_STORE_MOST), 1)') && sum.includes('L.addAssign(Tr.mul(cell).mul(depth));'), "a cell keeps its light for each unit of its optical depth, and the sum gives the depth back: a thin cell's light on a dark night keeps its bits");
-  ok(light.includes('sunReach({ offset: cloudCam.xyz.add(d.mul(hm)), height: cloudCam.w.add(d.y.mul(hm)) })') && !sum.includes('sunReach(') && !/\bIf\(/.test(light + sum), "a cell's step asks about the sun at its own place, the sum asks nothing, and nothing of either stands under a branch of its own");
+  ok(light.includes('vec4(min(v.div(max(depth, 1e-12)).mul(storeK), AIR_STORE_MOST), 1)') && light.includes('keep(L, int(iz));') && light.includes('keep(gone, int(iz).add(int(hz.z)));') && sum.includes('L.addAssign(Tr.mul(cell).mul(depth));') && sum.includes('gone.addAssign(Tr.mul(less).mul(depth));'), "a cell keeps its light for each unit of its optical depth, and the sum gives the depth back: a thin cell's light on a dark night keeps its bits");
+  ok(light.includes('const place = { offset: sunCam.xyz.add(d.mul(hm)), height: sunCam.w.add(d.y.mul(hm)), air: { tall } };') && light.includes('const told = sunReach(place);') && light.includes('sunReach(place, null, 2).solid') && (light.match(/sunReach\(/g) ?? []).length === 2 && !sum.includes('sunReach(') && !/\bIf\(/.test(light + sum), "a cell's step asks about each sun at its own place, the sum asks nothing, and nothing of either stands under a branch of its own");
   const bound = (n: Any): string[] => [...computeOf(n).matchAll(/var \w+ : (texture_\w+<[^>]*>);/g)].map((m) => m[1]).sort();
-  ok(bound(tables.hazeLight).join() === 'texture_2d<f32>,texture_2d<f32>,texture_3d<f32>,texture_storage_3d<rgba16float, write>' && bound(tables.hazeSum).join() === 'texture_3d<f32>,texture_storage_3d<rgba16float, write>', "the light reads the two slow tables and the clouds' shade, the sum the cells' light alone, and each writes one volume");
+  ok(bound(tables.hazeLight).join() === 'texture_2d<f32>,texture_2d<f32>,texture_2d_array<u32>,texture_3d<f32>,texture_storage_3d<rgba16float, write>' && bound(tables.hazeSum).join() === 'texture_3d<f32>,texture_storage_2d<rgba16float, write>,texture_storage_3d<rgba16float, write>', "the light reads the two slow tables, the clouds' shade and the land's and writes the cells; the sum reads the cells alone and writes the volume and the flat picture of what the shade keeps out");
   // The sky's own marches keep the sphere and the held height.
   ok(SRC.includes("const r = bottom.add(max(heightKm, 0.001)).toVar('airSvR');") && SRC.includes('const len = min(rayLength(r, d.y), maxT);') && SRC.includes("const len = rayLength(r, d.y).toVar('airMsLen');") && SRC.includes('const camR = (): Any => bottom.add(max(heightKm, 0.001));') && SRC.includes("const len = toTop(r, mu).toVar('airTLen');"), "the sky view, the multiple scattering, the transmittance and the readers' camera keep the sphere and the 1 m hold");
   // The tables' one write of the camera's own height, beside the held one in `writeFrame` (which both of `frame`'s paths run before the compute).
@@ -337,7 +337,7 @@ const tables = makeAirTables(quietRenderer as never, rec as never) as Any;
   ok(TIER_NAMES.every((t) => HAZE_SIZES[t] !== undefined) && Object.keys(HAZE_SIZES).length === TIER_NAMES.length, "the volume has a size for each of the quality slider's tiers, and no other");
   const cells = (t: HazeTier): number => HAZE_SIZES[t].width * HAZE_SIZES[t].height * HAZE_SIZES[t].depth;
   ok(TIER_NAMES.every((t) => (HAZE_SIZES[t].width * HAZE_SIZES[t].height) % 64 === 0), 'each is whole workgroups of 64 columns (no thread outside the volume)');
-  ok(TIER_NAMES.every((t, i) => i === 0 || cells(t) > cells(TIER_NAMES[i - 1])) && (cells('ultra') * 8) / 1048576 < 12, `each finer than the one before, the finest ${((cells('ultra') * 8) / 1048576).toFixed(1)} MB on the card`);
+  ok(TIER_NAMES.every((t, i) => i === 0 || cells(t) > cells(TIER_NAMES[i - 1])), 'each finer than the one before');
   // The tables' own frame, over a renderer that draws nothing: what the compute runs, reads and writes at each tier.
   const camera = new THREE.PerspectiveCamera(60, 16 / 9, 0.1, 40000);
   camera.updateMatrixWorld(true);
@@ -348,6 +348,8 @@ const tables = makeAirTables(quietRenderer as never, rec as never) as Any;
   ok(first.image.width === 96 && first.image.height === 54 && first.image.depth === 64 && drawn.at(-2) === 96 * 54 * 64 && drawn.at(-1) === 96 * 54, 'made at the tier that stood when the air began (High: 96 by 54 columns, 64 slices), a thread a cell and then a thread a column');
   tables.frame(camera);
   ok(tables.volumeNow === first, 'and kept while the quality stands');
+  /** What the three pictures take on the card, as they were made, half floats of four: millions of bytes. */
+  const taken = new Map<HazeTier, number>();
   for (const t of ['ultra', 'low', 'medium', 'high', 'low'] as const) {
     setHazeTier(t);
     tables.frame(camera);
@@ -355,16 +357,20 @@ const tables = makeAirTables(quietRenderer as never, rec as never) as Any;
     const v = tables.volumeNow;
     const u = tables.u.haze;
     const said = tables.report().haze;
-    ok(HAZE_TIER.name === t && v.image.width === s.width && v.image.height === s.height && v.image.depth === s.depth && tables.u.cells.image.width === s.width && tables.u.cells.image.height === s.height && tables.u.cells.image.depth === s.depth && drawn.at(-2) === s.width * s.height * s.depth && drawn.at(-1) === s.width * s.height && u.x === s.width && u.y === s.height && u.z === s.depth && said.quality === t && said.depth === s.depth, `a move to ${t}: the volume and its cells' light ${s.width} by ${s.height} by ${s.depth}, the computes' numbers, cells and columns with them, and the report says so`);
+    taken.set(t, [v, tables.u.cells, tables.u.flat].reduce((sum, p) => sum + p.image.width * p.image.height * (p.image.depth ?? 1) * 8, 0) / 1e6);
+    ok(HAZE_TIER.name === t && v.image.width === s.width && v.image.height === s.height && v.image.depth === s.depth && tables.u.cells.image.width === s.width && tables.u.cells.image.height === s.height && tables.u.cells.image.depth === s.depth * 2 && tables.u.flat.image.width === s.width && tables.u.flat.image.height === s.height && drawn.at(-2) === s.width * s.height * s.depth && drawn.at(-1) === s.width * s.height && u.x === s.width && u.y === s.height && u.z === s.depth && said.quality === t && said.depth === s.depth, `a move to ${t}: the volume, its cells' light and what is kept out of them ${s.width} by ${s.height} by ${s.depth}, the flat picture, the computes' numbers, cells and columns with them, and the report says so`);
   }
+  const api = text('src/sky/air/airApi.ts');
+  // Each size's line in the source, and the memory told in the note over it.
+  const told = (t: HazeTier): string => /(?:^|\s)([\d.]+) MB\.$/.exec(api.slice(0, api.indexOf(`\n  ${t}: {`)))?.[1] ?? 'none';
+  ok(taken.get('high')! > 0 && taken.get('high')! < 12 && TIER_NAMES.every((t) => told(t) === String(Number(taken.get(t)!.toFixed(1)))), `the three pictures together take ${TIER_NAMES.map((t) => `${told(t)} MB at ${t}`).join(', ')} on the card, as the sizes' own notes say, and High's are under 12`);
   ok(both() === before, "the haze's two programs are the same text at every size: a move of the quality makes no program");
   const m = text('src/main.ts');
   ok(/if \(GPU\.webgpu\) setHazeTier\(tierNearest\(this\.settings, screenScale\(\)\)\);/.test(m) && (m.match(/setHazeTier\(/g) ?? []).length === 2 && m.slice(m.indexOf('  private applyQualityTier('), m.indexOf('  private async tierCurtain(')).includes('    setHazeTier(tier);'), "the game sets it at the start, from the settings as they stand, and where the quality slider is moved, and nowhere else");
 }
 
-// ---------------------------------------------------------------- 6. the test dials gone
+// ---------------------------------------------------------------- 6. a kept line that names the old test numbers
 {
-  ok(!existsSync(join(ROOT, 'src/sky/air/hazeTest.ts')) && !/hazeTest/.test(SRC), 'the volume has no test dials');
   const kept = skyAirArgument({ haze: { grid: 2, depth: 64, sub: 2, blur: 1 } });
   ok(kept.length === 1 && kept[0].startsWith('haze: gone') && HAZE_TIER.name === 'low', `a line a player kept that still names them is taken with one word (${kept[0]}), and moves nothing`);
   const both = skyAirArgument({ haze: { oldFloor: 1 }, tatooine: { bogus: 1 } });

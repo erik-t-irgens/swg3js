@@ -21,9 +21,10 @@
 // (`GpuHazePass`) takes each pixel as the solid behind (`c`, the colour target, already times what the see-through things let
 // through) and the layer (`s`): `c · T + L · |s.a| + s.rgb`, with `T` and `L` the air's at the solid's own distance (the haze
 // volume to 24 km, the sky view past it), `|s.a|` the solid's light the see-through things let through, so the air in front of
-// the solid is added under them and never over them; a pixel of the sky (nothing drawn: the depth's clear) is `c + s.rgb`, and a
-// room's solid pixel seen from inside its building too. A smoke in front of a far ridge is therefore hazed at its own distance,
-// never at the ridge's.
+// the solid is added under them and never over them; a pixel of the sky (nothing drawn: the depth's clear) is `c + s.rgb`, with what the
+// shade of clouds and land keeps out of the air before it taken off `c` first (`airHaze.ts`' `skyLeft`), and a room's solid pixel seen from
+// inside its building is `c + s.rgb` as it stands. A smoke in front of a far ridge is therefore hazed at its own distance, never at the
+// ridge's.
 
 import * as THREE from 'three';
 
@@ -211,7 +212,8 @@ export function hazeOwnIn(kind: SeeKind, rgb: ArrayLike<number>, t: number, l: A
 /**
  * One pixel of the haze pass, into `out` [r, g, b]: `c` the colour target (the solid behind, times what see-through things let
  * through), `s` the layer [r, g, b, a], `t` and `l` the air's at the solid's distance; `hazed` false for the sky and a room's
- * solid pixel from inside its building, which take `c + s.rgb` alone.
+ * solid pixel from inside its building, which take `c + s.rgb` alone. The sky's `c` is handed in as the shade in the air leaves it
+ * (`airHaze.ts`' `skyLeft`), which is as it was drawn where nothing stands in the sun's way.
  */
 export function hazePixelIn(c: ArrayLike<number>, s: ArrayLike<number>, t: number, l: ArrayLike<number>, hazed: boolean, out: Float64Array | number[]): void {
   const through = Math.abs(s[3]);

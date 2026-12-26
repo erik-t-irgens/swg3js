@@ -184,7 +184,7 @@ export class TierBundles implements GpuBundles {
 
   /**
    * A picture the bundled objects bind made again: the sun's cascades at another size (pass 1, wave 6, `sun.ts`'s `resized`), or
-   * the haze volume at a test size (`airTables.ts`' `swapVolume`). A bundle replays the bind groups it was recorded with, so every
+   * the haze volume at another quality's size (`airTables.ts`' `swapVolumes`). A bundle replays the bind groups it was recorded with, so every
    * bundle taken is recorded again at its next draw, its objects drawn with the groups made over the new picture.
    */
   relight(): void {

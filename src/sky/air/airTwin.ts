@@ -772,7 +772,7 @@ const glowScratch = new Float64Array(3);
  * the ray's own transmittance at its end. `maxT` stops the ray short (km; the haze's slices); the ground ends it and adds
  * no light of its own (the land is drawn). Single scattering by Rayleigh's and Mie's phases with each light's
  * transmittance from the table, plus the multiple scattering's share from its table, each step integrated exactly over
- * its length through its own extinction. `pastGround` (the haze floor of 19 December, the haze volume's rule in
+ * its length through its own extinction. `pastGround` (the haze volume's rule in
  * `airTables.ts`, the tests' and the probes' mirror of it): the planet's sphere no longer ends the ray, which runs on to
  * `maxT` (the slice's distance; with no finite `maxT` it ends where the sky's march does), and a sample under the sphere
  * is taken at the sphere straight over it, as the compute takes it (the readers here already read such a sample as at the
@@ -830,7 +830,7 @@ export function viewRadiance(
     let pz = t * dz;
     let rr = Math.sqrt(px * px + py * py + pz * pz);
     if (pastGround && rr < bottom) {
-      // The haze floor: the sample at the sphere straight over it (`airTables.ts`' haze march, `p.mulAssign`).
+      // The sample at the sphere straight over it, as the haze volume's march reads it by its height there (`airTables.ts`' `airAlong`).
       const k = bottom / rr;
       px *= k;
       py *= k;

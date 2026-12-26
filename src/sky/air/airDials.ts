@@ -1,7 +1,8 @@
 // The air's sliders. Each world has a group of its own ("The air of ..."): its clear-day visibility, the blue of its clear sky, its
 // steer toward SWG's colours, its own limits on the fit (the ozone, the clean air's strength), its haze's colour, the glow round its
-// sun, and its smoke and ash with the glow from below. Beside them stand the all-worlds limits. All join the sky's dial set
-// (`src/sky/skyDials.ts`'s `SKY_DIAL_GROUPS`), so the menu's copied line is the sky's helper's own argument:
+// sun, and its smoke and ash with the glow from below. Beside them stand the all-worlds limits, and "The haze, all worlds": how
+// strongly the shade of clouds and land shows in the air (`HAZE_RAYS`), which the frame reads itself and nothing is made again for.
+// All join the sky's dial set (`src/sky/skyDials.ts`'s `SKY_DIAL_GROUPS`), so the menu's copied line is the sky's helper's own argument:
 // `__debug.sky({ air: { tatooine: { visibilityKm: 25 } } })`, which hands `air` to `tuneAirDials`. Feel is the owner's: each starts
 // where `airParams.ts` says, with its reason there, and nobody tunes it by measuring. Moved, the world's rows take the new haze at
 // once, and the fit's worker is asked again for what it alone makes (`AirRun.frame`).
@@ -10,7 +11,7 @@
 import { PLANETS } from '../../data/planets.ts';
 import type { DialGroup, NumberDial } from '../../ui/dials.ts';
 import { SKY_DIAL_GROUPS } from '../skyDials.ts';
-import { AIR_BLUE_RANGE, AIR_DIAL_RANGE, AIR_OZONE, AIR_OZONE_RANGE, AIR_PAINTED_BLUE, AIR_RAYLEIGH, AIR_RAYLEIGH_RANGE, EARTH_POWER, STAR_WHITE_RANGE, airDialsOf, glowStartOf, smokeStartOf, tuneAirDials } from './airParams.ts';
+import { AIR_BLUE_RANGE, AIR_DIAL_RANGE, AIR_OZONE, AIR_OZONE_RANGE, AIR_PAINTED_BLUE, AIR_RAYLEIGH, AIR_RAYLEIGH_RANGE, EARTH_POWER, HAZE_RAYS, HAZE_RAYS_RANGE, STAR_WHITE_RANGE, airDialsOf, glowStartOf, smokeStartOf, tuneAirDials } from './airParams.ts';
 import { STAR_WHITE } from '../stars.ts';
 import type { SmokeDials } from '../look/airProfile.js';
 
@@ -219,12 +220,35 @@ export function airOzoneGroup(): DialGroup {
   };
 }
 
+/** The haze's one dial over every world: how strongly shade shows in the air. */
+export function hazeGroup(): DialGroup {
+  return {
+    title: 'The haze, all worlds',
+    note: 'The air between you and what you look at. How thick it is and its colour are each world\'s own, under "The air of ..."; how finely it is worked goes by the Quality slider.',
+    dials: [
+      {
+        kind: 'number',
+        key: 'air.all.rays',
+        label: 'Rays in the haze',
+        note: '1 to start: real light, where the air in the shade of a cloud, a hill or a tower holds only the light that comes from all round, so the sunlit air beside it stands out as rays. 0 is no shade in the air at all, as if nothing stood in the sun\'s way. 2 takes twice as much out, darker than real air gets. The shade on the ground stays as it is, and a clear day with nothing in the way looks the same at any number.',
+        min: HAZE_RAYS_RANGE[0],
+        max: HAZE_RAYS_RANGE[1],
+        step: 0.05,
+        unit: '×',
+        get: () => HAZE_RAYS.strength,
+        set: (v) => tuneAirDials({ all: { rays: v } }),
+      },
+    ],
+  };
+}
+
 let registered = false;
 
 /** The air's groups put into the sky's set (once; the set reads them the first time the menu asks for it). */
 export function registerAirDials(): void {
   if (registered) return;
   registered = true;
+  SKY_DIAL_GROUPS.push(hazeGroup);
   SKY_DIAL_GROUPS.push(airOzoneGroup);
   for (const [id, name] of AIR_DIAL_WORLDS) SKY_DIAL_GROUPS.push(() => airDialGroup(id, name));
 }
@@ -232,7 +256,7 @@ export function registerAirDials(): void {
 /** The console's `air` part of `__debug.sky({ air })`: the dials moved, words for anything held or refused. */
 export function skyAirArgument(o: unknown): string[] {
   if (o === undefined) return [];
-  if (!o || typeof o !== 'object') return ['air: { <world>: { visibilityKm, steer, blue, ozoneMin, ozoneMax, rayleighFloor, hazeR, hazeG, hazeB, glow, smokeDepth, smokeAngstrom, smokeAlbedo, smokeBrown, smokeHeightKm, smokeThickKm, smokeG, glowLux, glowKelvin }, all: { ozoneMin, ozoneMax, rayleighFloor, starWhite } }'];
+  if (!o || typeof o !== 'object') return ['air: { <world>: { visibilityKm, steer, blue, ozoneMin, ozoneMax, rayleighFloor, hazeR, hazeG, hazeB, glow, smokeDepth, smokeAngstrom, smokeAlbedo, smokeBrown, smokeHeightKm, smokeThickKm, smokeG, glowLux, glowKelvin }, all: { ozoneMin, ozoneMax, rayleighFloor, starWhite, rays } }'];
   // A line kept by a player may still name the haze volume's test numbers, no longer dials (its size goes by quality): taken, with a word.
   const { haze, ...worlds } = o as Record<string, unknown>;
   const said = haze === undefined ? [] : ['haze: gone (the quality slider sets its size)'];

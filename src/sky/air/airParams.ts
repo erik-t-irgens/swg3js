@@ -566,7 +566,7 @@ export const AIR_DIAL_RANGE = { visibilityKm: [0.2, 300] as const, steer: [0, 1]
 const ROW_DIALS = ['visibilityKm', 'steer', 'blue', 'ozoneMin', 'ozoneMax', 'rayleighFloor', 'hazeR', 'hazeG', 'hazeB', 'glow', ...SMOKE_DIAL_NAMES] as const;
 
 /** The colour wave: the all-worlds row's dials (`{ all: { ... } }`). */
-const ALL_DIALS = ['ozoneMin', 'ozoneMax', 'rayleighFloor', 'starWhite'] as const;
+const ALL_DIALS = ['ozoneMin', 'ozoneMax', 'rayleighFloor', 'starWhite', 'rays'] as const;
 
 /** Pass 2, wave 6: the smoke and ash dials of a world's row (the names `airProfile.js` and the viewer share). */
 export const SMOKE_ROW_DIALS = SMOKE_DIAL_NAMES;
@@ -593,18 +593,29 @@ export function applyHazeDials(planetId: string, r: AirRecord): void {
 export const AIR_DIAL_STATE = { version: 0 };
 
 /**
+ * How strongly shade shows in the air, every world's (`{ all: { rays } }`): the share of a sun's straight light the haze loses where a
+ * cloud, a hill or a tower keeps that light from it. 1 to start, what the light itself does: the air in a shade then holds the light
+ * that comes from all round and no more. Read by the haze each frame (`airTables.ts`), so moving it fits nothing again.
+ */
+export const HAZE_RAYS = { strength: 1 };
+export const HAZE_RAYS_RANGE = [0, 2] as const;
+
+/**
  * The dials moved as the console line writes them (`{ tatooine: { visibilityKm: 25, steer: 0.2 } }`): each held to its
  * range; words for anything held or refused.
  */
 export function tuneAirDials(o: Record<string, unknown>): string[] {
   const words: string[] = [];
   if (!o || typeof o !== 'object') return [`the air dials take { <world>: { ${ROW_DIALS.join(', ')} } } and { all: { ${ALL_DIALS.join(', ')} } }`];
+  // The rays alone are no part of any world's air: nothing is fitted again for them.
+  let fits = false;
   for (const [id, v] of Object.entries(o)) {
     if (!v || typeof v !== 'object') {
       words.push(`${id}: not a row`);
       continue;
     }
     const vv = v as Record<string, unknown>;
+    if (id !== 'all' || Object.keys(vv).some((k) => k !== 'rays')) fits = true;
     // Pass 2, wave 2: `all` is every world's ozone limits (a world's own nought takes them). The colour wave (pass 3, W1): and
     // the floor on the noon hold's thinning of the Rayleigh, and the share a star's colour is white-balanced on a Sun-like star.
     if (id === 'all') {
@@ -615,11 +626,12 @@ export function tuneAirDials(o: Record<string, unknown>): string[] {
           words.push(`all.${key}: not a number`);
           continue;
         }
-        const [lo, hi] = key === 'rayleighFloor' ? AIR_RAYLEIGH_RANGE.all : key === 'starWhite' ? STAR_WHITE_RANGE : AIR_OZONE_RANGE.all;
+        const [lo, hi] = key === 'rayleighFloor' ? AIR_RAYLEIGH_RANGE.all : key === 'starWhite' ? STAR_WHITE_RANGE : key === 'rays' ? HAZE_RAYS_RANGE : AIR_OZONE_RANGE.all;
         const held = n < lo ? lo : n > hi ? hi : n;
         if (held !== n) words.push(`all.${key} held to ${held}`);
         if (key === 'rayleighFloor') AIR_RAYLEIGH.floor = held;
         else if (key === 'starWhite') STAR_WHITE.share = held;
+        else if (key === 'rays') HAZE_RAYS.strength = held;
         else AIR_OZONE[key === 'ozoneMin' ? 'min' : 'max'] = held;
       }
       for (const k of Object.keys(vv)) if (!(ALL_DIALS as readonly string[]).includes(k)) words.push(`all.${k}: no such dial (${ALL_DIALS.join(', ')})`);
@@ -641,7 +653,7 @@ export function tuneAirDials(o: Record<string, unknown>): string[] {
     }
     for (const k of Object.keys(vv)) if (!(ROW_DIALS as readonly string[]).includes(k)) words.push(`${id}.${k}: no such dial (${ROW_DIALS.join(', ')})`);
   }
-  AIR_DIAL_STATE.version++;
+  if (fits) AIR_DIAL_STATE.version++;
   return words;
 }
 

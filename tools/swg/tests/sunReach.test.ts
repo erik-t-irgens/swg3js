@@ -7,7 +7,7 @@
 //   2. what the sun lights (a wall, a leaf card, the ground of either kind, the far rings): the cloud's lookup once a pixel; each near
 //      map's five soft taps once a pixel, and only inside the branch on its own range; the land's once a sun, with no sampler; without
 //      shade taken, or with Shadows off, no map in the program, and the cloud and the land all the same
-//   3. the corner shading takes the solid part alone and binds no cloud; the haze takes the cloud's and binds no near map and no land
+//   3. the corner shading takes the solid part alone and binds no cloud; the haze takes both, and binds no near map
 //   4. nobody asks past it: the bake's lookups and the land's are named by the answer alone, and by nothing else of the game
 //
 // Run: node tools/swg/tests/sunReach.test.ts
@@ -235,10 +235,13 @@ const land = (): THREE.BufferGeometry => {
   }
   const haze = computeOf(makeAirTables(renderer, worldRecord('tatooine')).hazeLight);
   const pictures = picturesOf(haze);
-  ok(pictures.filter((p) => p.type === 'texture_3d<f32>').length === 1 && !/texture_depth|<u32>;|swgLand/.test(haze), "the haze binds the cloud's one picture, no near map and nothing of the land's");
+  const whole = pictures.filter((p) => p.type === 'texture_2d_array<u32>');
+  ok(pictures.filter((p) => p.type === 'texture_3d<f32>').length === 1 && whole.length === 1 && !whole[0].sampler && !/texture_depth/.test(haze), "the haze binds the cloud's one picture and the land's, which has no sampler, and no near map");
+  ok(roadsOf(haze, LAND).all === 1 && roadsOf(haze, LAND2).all === 1, 'and asks the land once a sample for each sun');
   const asks = roadsOf(haze, CLOUD);
   ok(asks.all === 1 && asks.most === 1 && [...haze.matchAll(/textureSample\w*\(/g)].length === 8, 'the haze asks for the cloud once a sample (its two lookups, beside the two slow tables once a light: eight in all)');
-  ok([...haze.matchAll(/= airHCs;/g)].length === 2, 'and what it is told dims two of its three lights, the sun and the moon, whichever the clouds are lit by: the second sun comes through whole');
+  const whose = (word: string): string => [...haze.matchAll(new RegExp(`(\\w+)\\.([xyzw]) \\* \\( 1\\.0 - ${word} \\)`, 'g'))].map((m) => m[2]).sort().join('');
+  ok(whose('airHCs') === 'wz' && whose('airHLs') === 'xy' && whose('airHLs2') === 'w', 'and what it is told dims the sun and the moon, each by its own share of the cloud\'s answer and of the land\'s, told once a frame; the second sun is told of the land alone');
 }
 
 // ---------------------------------------------------------------- 4. nobody asks past it

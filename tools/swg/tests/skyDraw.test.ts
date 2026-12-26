@@ -31,7 +31,7 @@ import { DISC_TUNE, SKY_TUNE_RANGE, skyDialSet, tuneSky } from '../../../src/sky
 import { SKY_AT_LOAD, readSkyMode, resetSkyModeForTests, skyOurs, skyRowState } from '../../../src/sky/skyMode.ts';
 import { SEE_HULL, SEE_WORLD, covers, hazeBeyondIn, hazeOwnIn, hazePixelIn, intoLayer, isSeeWorld, isSkyDepth, layerKindOf, layerStackIn, markSeeInside, markSeePerson, markSeeWorld, rayDistance, referencePixelIn, seeInvStackOf, seeKindOf, timesAlpha, viewZOfDepth, worldShareIn, type SeeKind } from '../../../src/sky/air/airHazeMath.ts';
 import { SEE_BLENDS, SEE_NAME, SEE_WORLD_BLENDS, SEE_WORLD_NAME, SEE_WORLD_OWN_BLENDS, markSeeTarget, seeTextureOf, seeWorldBlendOf, seeWorldTextureOf } from '../../../src/sky/air/airSee.ts';
-import { AIR, HAZE_REACH_M, type AirTables } from '../../../src/sky/air/airApi.ts';
+import { AIR, HAZE_PASS, HAZE_REACH_M, type AirTables } from '../../../src/sky/air/airApi.ts';
 import { GpuHazePass, HAZE_NUMBERS, hazeFogNode, hazeGraph, hazeOwnNode, hazeTermsGraph, type HazeInputs } from '../../../src/sky/air/airHaze.ts';
 import { chainMaterial, chainMesh } from '../../../src/core/gpu/gpuChain.ts';
 import { airSkyMaterial } from '../../../src/sky/air/airSky.ts';
@@ -544,6 +544,7 @@ function standInTables(): AirTables {
     skyRadiance: (dir: Any) => vec3(dir.y.mul(0.1), 0.2, 0.3),
     transmittanceToSpace: (dir: Any) => vec3(dir.y.max(0)),
     hazeAt: (ndc: Any, d: Any) => vec4(ndc.x.mul(0), d.mul(1e-5), 0.1, float(1).sub(d.mul(1e-5))),
+    skyShade: (ndc: Any) => vec3(ndc.y.mul(0.01), 0.02, 0.03),
     nodes,
     frame: () => {},
     ready: true,
@@ -664,6 +665,24 @@ function sceneTarget(w: number, h: number, see: boolean): THREE.RenderTarget {
         ok(under.length === 1 && under[0].length === 1 && under[0][0] === 'if ( ( swgSeeAirDist > 24000.0 ) )', `${what}: the sky view is read only past the reach`);
         ok(/normalize\( \( vec4<f32>\( positionView, 0\.0 \) \* render\.cameraViewMatrix \)\.xyz \)/.test(wgsl), `${what}: the way it looks along is its view place before the camera's matrix, a turn undone`);
       }
+      // What a solid that hazes itself binds (Effects off, no pass to do it): the volume and the sky view, and never the shade's own picture,
+      // which stands at nought there. The fullest of those programs holds every sampler this card gives a stage but one.
+      const tables = AIR.tables as Any;
+      const real = tables.skyShade;
+      let asked = 0;
+      tables.skyShade = (ndc: Any) => {
+        asked++;
+        return real(ndc);
+      };
+      const seen = own(hazeFogNode());
+      const seeAsked = asked;
+      asked = 0;
+      m.transparent = false;
+      const solid = own(hazeFogNode());
+      ok(seeAsked > 0 && /swgSeeAirSky/.test(seen), 'a see-through thing past the reach takes the sky with the shade off');
+      ok(asked === 0 && /swgSeeAirSky/.test(solid) && rule(solid, 'swgSeeAir', 'swgSeeAirDist') === pass, 'a solid that hazes itself goes by the same rule and never asks for the shade kept off the sky');
+      tables.skyShade = real;
+      m.transparent = true;
       // That product, by three's own matrix: the way in the world of a place in the view, whatever the camera's place and turn.
       const camera = new THREE.PerspectiveCamera(60, 1.7, 0.1, 40000);
       camera.position.set(3210, 45, -870);
@@ -681,7 +700,7 @@ function sceneTarget(w: number, h: number, see: boolean): THREE.RenderTarget {
     }
   }
   const terms = haze.slice(haze.indexOf('function airTerms('), haze.indexOf('export function hazeGraph('));
-  ok(terms.includes('tables.hazeAt(') && terms.includes('tables.skyRadiance(') && !/\bIf\(/.test(terms), "the air's two tables are read where the terms are worked out, which branches on nothing");
+  ok(terms.includes('tables.hazeAt(') && terms.includes('skyInShade(tables, dirW, ndc, h.rgb)') && !/\bIf\(/.test(terms), "the air's two tables are read where the terms are worked out, which branches on nothing");
   ok(haze.slice(haze.indexOf('export function hazeTermsGraph(')).indexOf('airTerms(') > 0, "the half mode's terms are the full mode's own arithmetic (`airTerms`)");
   const sky = text('src/sky/air/airSky.ts');
   const skyBody = sky.slice(sky.indexOf('m.colorNode = Fn(() => {'));
@@ -748,9 +767,15 @@ function sceneTarget(w: number, h: number, see: boolean): THREE.RenderTarget {
     AIR.tables = kept;
     AIR.frame.on = false;
   }
+  ok(HAZE_PASS.stands, 'while a haze pass stands the air is told so, and keeps what the shade takes off the sky for it');
   const none = new GpuHazePass(r, sceneTarget(8, 8, false));
   ok(!none.enabled(ctx) && /no see-through layer/.test(none.reason(ctx) ?? ''), 'over a scene target with no layer the pass draws nothing and says why');
+  // The chain made again: the new pass stands before the old one is let go.
+  const next = new GpuHazePass(r, target);
   pass.dispose();
+  ok(HAZE_PASS.stands, 'and still while the chain is made again');
+  next.dispose();
+  ok(!HAZE_PASS.stands, 'with the last let go, or over a target that has no layer, nothing would take it off, and nothing is kept');
   none.dispose();
 }
 
