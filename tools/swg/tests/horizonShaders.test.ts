@@ -756,6 +756,8 @@ else {
     // Pass 3, row 23c: a space zone's own stars beside SWG's field (`spaceSkyOurs`: the field hidden while ours is drawn, the
     // nebula picture's colour set from its dial) and its kept strength, with their words; no program's text.
     [slice('  /** Pass 3, row 23c: the strength SWG', "  /**\n   * The procedural dome's suns for the lens flare"), ''],
+    // Storms dim no shadow any more: the words on `shadowScale` say what still reads it; no program's text.
+    [slice('  /**\n   * 0..1: how much the blocks in the mix want shadows', '  shadowScale: number;'), '  /** 0..1: how much the blocks in the mix want shadows (a clear row always does; a storm row as the table says), weighted. */\n'],
     // The mix holds as many rows as the weather blends, four areas at two levels: its number, the lists as long as it and their
     // words; no program's text.
     [' heaviestTwo, MIX_ROWS, type ForcedKind,', ' heaviestTwo, type ForcedKind,'],

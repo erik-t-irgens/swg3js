@@ -189,12 +189,16 @@ else {
   const was: string[] = [];
   const o = build(before, was);
   const oldTitles = o.body.querySelectorAll('h3').map((h) => h.textContent);
-  const oc = controls(o.body, was);
+  // Taken off the page since, by the owner's word: whether a storm dims the shadows. Its control and its place in the reset's act are
+  // taken out of the page before; that it is nowhere on today's page is held below.
+  const TAKEN = 'weatherShadows';
+  const oc = controls(o.body, was).filter((c) => c.id !== `input:${TAKEN}`).map((c) => (c.id === 'button:reset-gfx' ? { ...c, act: c.act.replace(new RegExp(` ${TAKEN}=[^ ]+`), '') } : c));
   page.install(storage());
   const now: string[] = [];
   const n = build(today, now);
   const newTitles = titlesOf(n.body.querySelectorAll('.gfx-sec'));
   const all = controls(n.body, now);
+  ok(all.every((c) => !`${c.id} ${c.act}`.includes(TAKEN)), 'the setting for storms and shadows is nowhere on the page, nor in what its reset writes');
   // The two settings the wave of the rooms' lights added to Shadows and distance (Room lamps, Room light shadows) are the
   // page's since; every other control is held to the page before, in order, as it stood.
   const ADDED = ['select:roomLightSpots', 'select:roomLightShadows'];
