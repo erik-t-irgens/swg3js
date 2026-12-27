@@ -1283,12 +1283,16 @@ export function surfaceTexture(vfs, shaderPath, deps) {
   // whole eye that the client blends at its texture's alpha (a third over the middle, nine tenths at the rim)
   // with an alpha test at nought; as a half cut-out it was a pale opaque cap over 85% of the eye. The Mon
   // Calamari's `mon_m_eyetrans.sht` is the same film whose alpha never reaches a half, so the cut-out threw
-  // it all away. By name, and not a glass word, since a glass mark also takes a ship's panes and shadows. The
-  // Mon Calamari's pass blends with no alpha test at all, which the rule otherwise asks for.
+  // it all away. By name, and not a glass word, since a glass mark also takes a ship's panes and shadows.
+  //
+  // **A pass that blends with no alpha test at all** counts for glass, panes and films alone: `a_alpha_envmask_spec`, the
+  // glass that mirrors, tests in its old implementation only, which was enough to make it a MASK, so the tops of the
+  // glass tables, the bottles and the speeders' windscreens (47 shaders) were cut away at a half. Of the other 50 such
+  // shaders most are leaves, rugs, patches and hair, which stay cut out.
   const glassy = result.glass || paneLike(main);
-  const eyeFilm = EYE_FILM.test(shaderPath);
-  const looksTranslucent = !!(d.scroll || d.split || em?.kind === 'full' || d.anim || glassy || eyeFilm);
-  if (!additive && alphaMode === 'MASK' && pass?.alphaBlend && (pass.alphaTest || eyeFilm) && !pass.zWrite && pass.blendDst === 5 && looksTranslucent) {
+  const film = glassy || EYE_FILM.test(shaderPath);
+  const looksTranslucent = !!(d.scroll || d.split || em?.kind === 'full' || d.anim || film);
+  if (!additive && alphaMode === 'MASK' && pass?.alphaBlend && (pass.alphaTest || film) && !pass.zWrite && pass.blendDst === 5 && looksTranslucent) {
     result.translucent = true;
     if (d.alphaRef > 0) result.alphaTest = Math.round((d.alphaRef / 255) * 1e4) / 1e4;
   }

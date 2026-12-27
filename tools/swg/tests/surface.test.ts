@@ -158,6 +158,8 @@ put('effect/e_celestial_front.eft', encode(efct(impl(pass(9, { zWrite: 0, blend:
 put('effect/a_simple.eft', encode(efct(impl(pass(9, {}, 'vertex_program/plain.vsh', 'pixel_program/simple.psh', ['MAIN'])))));
 put('effect/a_specmap_bump_emismap.eft', encode(efct(impl(pass(9, {}, 'vertex_program/plain.vsh', 'pixel_program/bump_emis.psh', ['MAIN', 'NRML'])))));
 put('effect/c_alpha_envmask.eft', encode(efct(impl(pass(9, { zWrite: 0, blend: 1, src: 4, dst: 5 }, 'vertex_program/plain.vsh', 'pixel_program/envmask.psh', ['MAIN', 'ENVM', 'MASK'])))));
+// a_alpha_envmask_spec, the glass that mirrors: what the client draws blends with no alpha test, and only its older implementation tests.
+put('effect/a_alpha_envmask_spec.eft', encode(efct(impl(pass(9, { zWrite: 0, blend: 1, src: 4, dst: 5 }, 'vertex_program/plain.vsh', 'pixel_program/simple.psh', ['MAIN'])), impl(pass(9, { zWrite: 0, blend: 1, src: 4, dst: 5, test: 1, ref: 'MAIN' }, 'vertex_program/plain.vsh', 'pixel_program/simple.psh', ['MAIN'])))));
 // e_particle_subtract: One/One under blend operation 2 (subtract), where the additive ones use 0.
 put('effect/e_particle_subtract.eft', encode(efct(impl(pass(9, { zWrite: 0, blend: 1, op: 2, src: 1, dst: 1 }, 'vertex_program/plain.vsh', 'pixel_program/simple.psh', ['MAIN'])))));
 
@@ -172,6 +174,7 @@ put('texture/bump_nrml.dds', dds(2, 2, [128, 128, 255, 0, 128, 128, 255, 255, 12
 put('texture/env_mask.dds', dds(2, 2, solid(4, [0, 0, 0, 255])));
 put('texture/faint.dds', dds(2, 2, solid(4, [120, 110, 100, 5])));
 put('texture/fence.dds', dds(2, 2, [255, 0, 0, 0, 0, 255, 0, 64, 0, 0, 255, 128, 255, 255, 255, 255]));
+put('texture/tabletop.dds', dds(2, 2, solid(4, [150, 190, 180, 70])));
 for (let i = 1; i <= 4; i++) put(`texture/screen_0${i}.dds`, dds(2, 2, solid(4, [i * 40, i * 30, i * 20, 255])));
 for (let i = 1; i <= 3; i++) put(`texture/sign_0${i}.dds`, dds(2, 2, [i * 60, 0, 0, 255, 0, i * 60, 0, 0, 0, 0, i * 60, 255, 50, 50, 50, 0]));
 
@@ -196,6 +199,9 @@ put('shader/engine_bump_emis.sht', ssht('effect/a_specmap_bump_emismap.eft', [fo
 put('shader/wall_envmask.sht', ssht('effect/c_alpha_envmask.eft', [form('TXMS', txm('MAIN', 'texture/glow.dds'), txm('MASK', 'texture/env_mask.dds'))]));
 put('shader/particle_subtract.sht', ssht('effect/e_particle_subtract.eft', [form('TXMS', txm('MAIN', 'texture/fence.dds'))]));
 put('shader/faint_emismap.sht', ssht('effect/a_emismap.eft', [form('TXMS', txm('MAIN', 'texture/faint.dds'))]));
+put('shader/table_glass_top.sht', ssht('effect/a_alpha_envmask_spec.eft', [form('TXMS', txm('MAIN', 'texture/fence.dds'))]));
+put('shader/bottle_gel.sht', ssht('effect/a_alpha_envmask_spec.eft', [form('TXMS', txm('MAIN', 'texture/tabletop.dds'))]));
+put('shader/garden_leaf.sht', ssht('effect/a_alpha_envmask_spec.eft', [form('TXMS', txm('MAIN', 'texture/fence.dds'))]));
 // Flip-books.
 const screenFrames = [1, 2, 3, 4].map((i) => text('MAIN', `texture/screen_0${i}.dds`));
 put('shader/anim_screen.sht', swts('shader/defaultemis.sht', dtst(4, 0.1), screenFrames));
@@ -372,6 +378,9 @@ const T = (shader: string, d: any = deps) => surfaceTexture(vfs, shader, d);
   ok(w.scroll.map.join() === '-0.15,-0.5' && w.scroll.alpha.join() === '0,-0.5', 'it carries both scroll rates');
   const p = T('shader/plain_alpha.sht');
   ok(!p.translucent && p.alphaMode === 'MASK' && !p.noShadow && !p.alphaTest, 'the same pass on a plain shader stays a MASK cut-out (the 2,113 are untouched)');
+  const [top, gel, leaf] = ['shader/table_glass_top.sht', 'shader/bottle_gel.sht', 'shader/garden_leaf.sht'].map((s) => T(s));
+  ok([top, gel].every((g) => g.alphaMode === 'MASK' && g.translucent === true && !g.alphaTest && g.noShadow), 'glass by its name or by its alpha is see-through where the client blends it with no test at all, though an older implementation tests');
+  ok(leaf.alphaMode === 'MASK' && !leaf.translucent, 'and a leaf under that same effect stays cut out');
   const ww = T('shader/whitewater.sht');
   ok(ww.translucent && ww.alphaMode === 'MASK' && ww.scroll.alpha.join() === '0.6,0', 'the inline whitewater is translucent and its alpha scrolls sideways');
   const add = T('shader/fence_add.sht');
