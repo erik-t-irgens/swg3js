@@ -40,6 +40,9 @@ import { PRE_FIXED } from '../exposure/preExpose.ts';
 import { layerTurnIn, type SheetOps } from './cirrusSheet.ts';
 // The high ice clouds' one sheet: its frame, and its part in the composite, the motion and the light bake.
 import { SHEET_CAM, SHEET_NOW, sheetBefore, sheetFrame, sheetOver, sheetReport, sheetShadeAt, type SheetOver, type SheetSource } from './cirrusSheetGpu.ts';
+// The light of ships, bolts and flashes on the clouds, and a ship's shade: the record they stand in, and their part in the composite.
+import { CLOUD_GLOW } from './cloudGlow.ts';
+import { GLOW_IN, glowNodeOps, glowOver, writeGlow, type GlowOps, type GlowSource } from './cloudGlowGpu.ts';
 import { BAND_REACH, CLOUD_LAYER_MAX, CLOUD_LAYER_VEC4, CLOUD_MAP_RINGS, CLOUD_TYPES, CLOUD_TYPE_TUNE, STACK_BASE, STACK_COUNT, STACK_CUT0_AT, STACK_CUT1_AT, STACK_DENSITY, STACK_LEVEL_HI, STACK_LEVEL_LO, STACK_MARK, STACK_TOP, STACK_TYPE0, type CloudMapFace, type CloudTypeId } from './cloudLayers.ts';
 import { CLOUD_LOOK, NIGHT_EASE, type ShapeOps } from './cloudShape.ts';
 import { DROPLET_FIT, FAR_LIGHT, LIGHT_STEPS, ambientShareOf, deckSkyOf, deepLightOf, depthLightOf, dropletFitInto, farDiffuseOf, farLightInto, octaveFallsOf, octavesWith, rayPhasesOf, skyLightOf, stepLightOf, sunLightsClouds, type LightOps } from './cloudLight.ts';
@@ -120,7 +123,7 @@ export function blueNoiseTexture(): THREE.DataTexture {
 const { Break, Fn, If, Loop, abs, array, atan, ceil, clamp, cos, dot, exp, exp2, float, floatBitsToUint, floor, fract, instanceIndex, int, inverseSqrt, ivec2, ivec3, length, log2, max, min, mix, normalize, outputStruct, pow, renderGroup, round, select, sin, smoothstep, sqrt, storage, storageTexture3D, struct, texture, texture3D, uint, uniform, uniformArray, uv, vec2, vec3, vec4 } = TSL as Any;
 
 /** What the march has done, for `__debug.clouds()` and the tests. */
-export const CLOUD_MARCH_STATS = { built: 0, drawn: 0, skipped: 0, compiles: 0, landed: 0, jumpFrames: 0, bandFrames: 0 };
+export const CLOUD_MARCH_STATS = { built: 0, drawn: 0, skipped: 0, compiles: 0, landed: 0, jumpFrames: 0, bandFrames: 0, glowFrames: 0 };
 
 /** Step 6b: the march's bands for a `marchBands` of `v`: whole, 1 to 8 (1 for anything not a number). */
 export function bandsOf(v: number): number {
@@ -184,6 +187,10 @@ export const LIGHT_NODE: LightOps<Any> = {
 /** The high clouds' sheet's operations over nodes, and what a graph that draws the sheet is handed: those and the map it reads. */
 export const SHEET_NODE: SheetOps<Any> = { ...JUMP_NODE, ...LIGHT_NODE };
 export const sheetSourceOf = (face: CloudMapFace): SheetSource => ({ o: SHEET_NODE, face });
+/** The operations over nodes the ships' light and shade on the clouds are written over. */
+export const GLOW_NODE: GlowOps<Any> = glowNodeOps(SHEET_NODE);
+/** Half a degree's worth of angle: a body's half width from how wide it is, in degrees. */
+const HALF_DEG = Math.PI / 360;
 
 /**
  * The moon wave (M1): the lit part's phase's operations over nodes (`cloudLitPhase.ts`' `LitOps`): the light's, and an arc tangent, a
@@ -1492,6 +1499,47 @@ function bakeReadNodes(T: Any, L: Any, B: BakeNodes, p: Any, y: Any): { r: Any; 
 }
 
 /**
+ * The bake's densities `T` at a point `q` relative to the camera, of world height `y`: how much a metre of cloud there takes from the light that crosses it, the near grid's
+ * inside it by a cell, else the far grid's; nought past both and over the top. The bake reads its own once a program, its values `named` there; a program that reads them at
+ * many places (`cloudGlowGpu.ts`) takes them without names, which may stand once in a program.
+ */
+function bakeDensityNodes(T: Any, B: BakeNodes, q: Any, y: Any, named: boolean): Any {
+  const as = (name: string): string | undefined => (named ? name : undefined);
+  const v = float(0).toVar(as('swgBakeDr'));
+  const yq = y.toVar(as('swgBakeYq'));
+  const wN = yq.sub(B.bk2.x).div(B.bk2.y.mul(B.bk3.w)).toVar(as('swgBakeWn'));
+  If(wN.greaterThanEqual(0).and(wN.lessThanEqual(BAKE_GRIDS.near.slices - 1)), () => {
+    const nx = q.x.sub(B.bk0.x).div(B.bk2.y).toVar(as('swgBakeQnx'));
+    const nz = q.z.sub(B.bk0.y).div(B.bk2.y).toVar(as('swgBakeQnz'));
+    If(max(abs(nx.add(0.5)), abs(nz.add(0.5))).lessThan(BAKE_WINDOW), () => {
+      const pn = bakePartOf(JUMP_NODE, wN, BAKE_GRIDS.near.slices, BAKE_D.nearStride, BAKE_D.nearParts, BAKE_D.depth, 0, { c: null, z: null } as Any);
+      const tv = vec4(T.sample(vec3(bakeAcross(nx, nz, B.bk0), pn.z)).level(0)).toVar(as('swgBakeDn'));
+      const c = float(pn.c);
+      v.assign(select(c.lessThan(0.5), tv.x, select(c.lessThan(1.5), tv.y, tv.z)));
+    }).Else(() => {
+      const fx = q.x.sub(B.bk1.x).div(B.bk2.z).toVar(as('swgBakeQfx'));
+      const fz = q.z.sub(B.bk1.y).div(B.bk2.z).toVar(as('swgBakeQfz'));
+      If(max(abs(fx.add(0.5)), abs(fz.add(0.5))).lessThan(BAKE_WINDOW), () => {
+        const F = BAKE_GRIDS.far.slices;
+        const pf = bakePartOf(JUMP_NODE, yq.sub(B.bk2.x).div(B.bk2.z.mul(B.bk3.w)), F, F, 1, BAKE_D.depth, 0, { c: null, z: null } as Any);
+        v.assign(vec4(T.sample(vec3(bakeAcross(fx, fz, B.bk1), pf.z)).level(0)).w);
+      });
+    });
+  });
+  return v;
+}
+
+/** What the composite's twin with ships' and bolts' light and a storm's flashes is handed: the operations it is written over and, for a program, the bake's densities and the near grid's cell. */
+const GLOW_SOURCE: GlowSource = {
+  o: GLOW_NODE,
+  bake: (g) => {
+    const T = texture3D(BAKE_PICTURES.densities);
+    const B = bakeUniformNodes(g);
+    return { at: (q, y) => bakeDensityNodes(T, B, q, y, false), cell: B.bk2.y };
+  },
+};
+
+/**
  * Row 24a's item 6: the sky's openness at a lit sample: the far grid's O (the depth straight up to the grids' top) read over the top of
  * the sample's own layer (`dw`, the density's layer that gave the most), so its own column, which `d.z` counts, is never counted twice;
  * nought past the far grid. Read `BAKE_OPEN_OVER` far cells over that top: the filtered tap's lower slice then stands a far cell over
@@ -1783,31 +1831,8 @@ export function bakeComputes(u: CloudMarchUniforms, s: BakeSources): { dens: Any
 
   // ---- the depths
   const DT = texture3D(DP);
-  /** The densities at a point `q` relative to the camera: the near grid's inside it by a cell, else the far grid's; nought past both and over the top. */
-  const dRead = (q: Any): Any => {
-    const v = float(0).toVar('swgBakeDr');
-    const yq = P0.z.add(q.y).toVar('swgBakeYq');
-    const wN = yq.sub(B.bk2.x).div(B.bk2.y.mul(B.bk3.w)).toVar('swgBakeWn');
-    If(wN.greaterThanEqual(0).and(wN.lessThanEqual(BAKE_GRIDS.near.slices - 1)), () => {
-      const nx = q.x.sub(B.bk0.x).div(B.bk2.y).toVar('swgBakeQnx');
-      const nz = q.z.sub(B.bk0.y).div(B.bk2.y).toVar('swgBakeQnz');
-      If(max(abs(nx.add(0.5)), abs(nz.add(0.5))).lessThan(BAKE_WINDOW), () => {
-        const pn = bakePartOf(JUMP_NODE, wN, BAKE_GRIDS.near.slices, BAKE_D.nearStride, BAKE_D.nearParts, BAKE_D.depth, 0, { c: null, z: null } as Any);
-        const tv = vec4(DT.sample(vec3(bakeAcross(nx, nz, B.bk0), pn.z)).level(0)).toVar('swgBakeDn');
-        const c = float(pn.c);
-        v.assign(select(c.lessThan(0.5), tv.x, select(c.lessThan(1.5), tv.y, tv.z)));
-      }).Else(() => {
-        const fx = q.x.sub(B.bk1.x).div(B.bk2.z).toVar('swgBakeQfx');
-        const fz = q.z.sub(B.bk1.y).div(B.bk2.z).toVar('swgBakeQfz');
-        If(max(abs(fx.add(0.5)), abs(fz.add(0.5))).lessThan(BAKE_WINDOW), () => {
-          const F = BAKE_GRIDS.far.slices;
-          const pf = bakePartOf(JUMP_NODE, yq.sub(B.bk2.x).div(B.bk2.z.mul(B.bk3.w)), F, F, 1, BAKE_D.depth, 0, { c: null, z: null } as Any);
-          v.assign(vec4(DT.sample(vec3(bakeAcross(fx, fz, B.bk1), pf.z)).level(0)).w);
-        });
-      });
-    });
-    return v;
-  };
+  /** The densities at a point `q` relative to the camera. */
+  const dRead = (q: Any): Any => bakeDensityNodes(DT, B, q, P0.z.add(q.y), true);
   /** How far along the light's way the far grid's window ends on one axis: the way's part `w` on it, a cell at lattice offset `at`. */
   const windowEnd = (at: Any, w: Any): Any => select(w.greaterThan(0), float(BAKE_WINDOW - 0.5).sub(at), at.add(BAKE_WINDOW + 0.5)).mul(B.bk2.z).div(max(abs(w), 1e-6));
   const depth = Fn(() => {
@@ -2851,6 +2876,8 @@ export interface CompositeSources {
   reversed: boolean;
   /** The high clouds' sheet, for the composite's twin that draws it (`cirrusSheetGpu.ts`); absent, the program without it. */
   sheet?: SheetSource;
+  /** Ships' and bolts' light on the clouds, a ship's shade on them and a storm's flashes, for the twin that draws them (`cloudGlowGpu.ts`); absent, the program without them. */
+  glow?: GlowSource;
 }
 
 /** Row 16e: the world share's stand-in for a target made without one (a test's of three outputs): nought, no water and no distance. */
@@ -2881,6 +2908,9 @@ function halfFallback(): THREE.DataTexture {
  *
  * With `s.sheet` it is the twin a sky with the high clouds' sheet is drawn by: the sheet at the pixel (`sheetOver`), a second cloud laid with
  * the trace's by which of the two stands before the other, each split at the nearest see-through thing by its own distance.
+ *
+ * With `s.glow` it is the twin drawn while a ship, a bolt or a flash stands near enough to a cloud to show on it (`glowOver`): the trace's cloud
+ * lit and shaded by them before the haze is laid over it, so all that is laid with the cloud below is laid with that.
  */
 export function compositeGraph(u: CloudMarchUniforms, s: CompositeSources): ChainGraph {
   const tables = AIR.tables;
@@ -2888,6 +2918,7 @@ export function compositeGraph(u: CloudMarchUniforms, s: CompositeSources): Chai
   CLOUD_MARCH_STATS.built++;
   const m = chainMaterial('fx.gpu.clouds.composite');
   if (s.sheet) m.name = 'fx.gpu.clouds.compositeSheet';
+  if (s.glow) m.name += 'Glow';
   m.blending = THREE.NoBlending;
   m.transparent = false;
   const g = (v: unknown): Any => uniform(v as never).setGroup(renderGroup);
@@ -2952,6 +2983,11 @@ export function compositeGraph(u: CloudMarchUniforms, s: CompositeSources): Chai
     const sinE = float(fadeSineOf(SHAPE_NODE, T2.x, meanD));
     const fade = float(horizonFadeOf(SHAPE_NODE, sinE, T2.w)).toVar('swgCloudCFade');
     const tr = vec4(taps.tr.rgb.mul(fade), float(1).sub(float(1).sub(clamp(taps.tr.w, 0, 1)).mul(fade))).toVar('swgCloudCTr');
+    if (s.glow) {
+      const lv = lightValuesNode();
+      const sky = vec4(lv.element(int(0))).xyz.add(vec4(lv.element(int(1))).xyz).mul(g(u.l4).y).mul(g(u.l11).z).mul(storedOf());
+      tr.assign(vec4(glowOver(s.glow, { tr, mean: meanD, end: dist, ndc, p1: P1, turn: TURN, eyeY: P0.z, sky }), tr.w));
+    }
     // The cloud hazed at its mean distance by the haze pass's own rule (the volume to 24 km, the sky view and the far rule
     // past it), the air's light stood in the stored picture's units; what the air adds laid in the share the cloud covers.
     const a = airTerms(tables, ndc, max(meanD, 1), P1, TURN, 'Cloud');
@@ -3243,6 +3279,13 @@ export class GpuCloudPass implements FxPass {
    */
   private compSheetG: ChainGraph | null = null;
   private motionSheetG: ChainGraph | null = null;
+  /**
+   * The composite's twins, without the sheet and with it, that light the clouds by ships, bolts and flashes and lay a ship's shade on them
+   * (`cloudGlowGpu.ts`), built and compiled beside them and drawn in their place only while something of the kind stands near a cloud
+   * (`CLOUD_GLOW.wanted`): every other sky is drawn by the programs it always was.
+   */
+  private compGlowG: ChainGraph | null = null;
+  private compSheetGlowG: ChainGraph | null = null;
   private building: Promise<void> | null = null;
   private landed = false;
   private noise: CloudNoise | null = null;
@@ -3352,7 +3395,7 @@ export class GpuCloudPass implements FxPass {
           this.bakeCalmG = twins.bon;
           this.calmJump = twins.jon;
           this.bakeCalmJump = twins.bjon;
-          void Promise.all([...twins.jobs, ...this.sheetTwins()]).then(() => done());
+          void Promise.all([...twins.jobs, ...this.sheetTwins(), ...this.glowTwins()]).then(() => done());
         }, 0);
       }),
     );
@@ -3820,6 +3863,14 @@ export class GpuCloudPass implements FxPass {
     return [this.compiled(WARM_BUFFER, this.motionSheetG), this.compiled(WARM_BUFFER, this.compSheetG)];
   }
 
+  /** The composite's twins with ships' and bolts' light, a ship's shade and a storm's flashes, made and their compiles asked. Called outside the frame alone (`build`'s timer). */
+  private glowTwins(): Promise<unknown>[] {
+    const from: CompositeSources = { input: this.input, trace: this.traceIn, depth: this.sceneTarget.depthTexture as THREE.Texture, see: this.see!, world: this.seeWorld ?? WORLD_NONE, reversed: this.renderer.reversedDepthBuffer === true, glow: GLOW_SOURCE };
+    this.compGlowG = compositeGraph(CLOUD_U, from);
+    this.compSheetGlowG = compositeGraph(CLOUD_U, { ...from, sheet: sheetSourceOf(CLOUD_FACE.face!) });
+    return [this.compiled(WARM_BUFFER, this.compGlowG), this.compiled(WARM_BUFFER, this.compSheetGlowG)];
+  }
+
   /**
    * Step 6: the march's programs at the light reads the dials ask for, built and landed (the tier's curtain waits it out; a frame
    * then swaps them in); at once where they stand already or the clouds are not built. And then a hero storm's, where a storm wears one.
@@ -4039,6 +4090,19 @@ export class GpuCloudPass implements FxPass {
     u.light.x = ld.x;
     u.light.y = ld.y;
     u.light.z = ld.z;
+    // What lights and shades the clouds besides, by the same light's way and as wide as that light is: the sun's or the moon's.
+    {
+      const I = GLOW_IN;
+      const sd = AIR.frame.sunDir;
+      I[0] = cam.x;
+      I[1] = cam.y;
+      I[2] = cam.z;
+      I[3] = ld.x;
+      I[4] = ld.y;
+      I[5] = ld.z;
+      I[6] = ld.x * sd.x + ld.y * sd.y + ld.z * sd.z > 0.99999 ? AIR.frame.sunRadius : AIR.frame.nightSizeDeg * HALF_DEG;
+      writeGlow(this.bakeValid);
+    }
     writeRimNow(u, AIR.frame.sunDir.y);
     // The moon wave (M1): the night body's lit part (its middle, the way to its star, its drawn size and its disc's share of it) and the
     // casting sun's height, field by field into the kept record, then its seven records worked from them (allocating nothing).
@@ -4529,7 +4593,10 @@ export class GpuCloudPass implements FxPass {
     this.input.value = input.texture;
     r.setRenderTarget(output);
     const sheet = SHEET_NOW.on;
-    r.render(sheet && this.compSheetG !== null ? this.compSheetG.mesh : this.compG.mesh, FX_CAMERA);
+    // (With ships, bolts or flashes near a cloud, the twin that has them in it.)
+    const glow = CLOUD_GLOW.wanted ? (sheet ? this.compSheetGlowG : this.compGlowG) : null;
+    if (glow !== null) CLOUD_MARCH_STATS.glowFrames++;
+    r.render(glow !== null ? glow.mesh : sheet && this.compSheetG !== null ? this.compSheetG.mesh : this.compG.mesh, FX_CAMERA);
     // The clouds' motion for the edge smoothing, where it draws this frame (it stands after this pass in the chain).
     const taa = taaPassNow();
     if (this.sceneMotion && taa && taa.canDraw()) {
@@ -4648,6 +4715,8 @@ export class GpuCloudPass implements FxPass {
     if (this.compG) out.push({ material: this.compG.material, object: this.compG.mesh, where: 'target' });
     // (And the sheet's twins of those two: high ice coming or going builds nothing.)
     for (const g of [this.motionSheetG, this.compSheetG]) if (g) out.push({ material: g.material, object: g.mesh, where: 'target' });
+    // (And the composite's twins with ships' and bolts' light in them: the first ship to come near a cloud builds nothing.)
+    for (const g of [this.compGlowG, this.compSheetGlowG]) if (g) out.push({ material: g.material, object: g.mesh, where: 'target' });
     return out;
   }
 
@@ -4740,6 +4809,8 @@ export class GpuCloudPass implements FxPass {
     this.resolveG?.material.dispose();
     this.motionG?.material.dispose();
     this.compSheetG?.material.dispose();
+    this.compGlowG?.material.dispose();
+    this.compSheetGlowG?.material.dispose();
     this.motionSheetG?.material.dispose();
     this.quarter.dispose();
     this.whole.dispose();

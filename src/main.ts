@@ -14485,6 +14485,7 @@ class App {
       case 'rainOpacity':
       case 'wetSurfaces':
       case 'weatherShadows':
+      case 'lightningFlashes':
       case 'weatherForce':
       case 'weatherKind':
       case 'lifeDay':
@@ -25709,10 +25710,13 @@ class App {
     // On WebGPU, where the edge smoothing draws, the camera nudged by a fraction of a pixel for the scene's passes (pass 1, wave 6).
     if (GPU.webgpu && postfx) GPU.rt!.taa.begin(cam, postfx);
     postfx?.begin();
+    // A flash of lightning on the land's own sky light, for the scene alone: off it again below, before anything else reads the lights. (With the effects off no cloud is drawn, so none.)
+    if (postfx) this.world.flashIn(f.cameraInHull);
     perf.end(SEC.prepare);
     perf.begin(SEC.portals);
     this.portals.render(this.scene, cam, view, this.world.buildings);
     perf.end(SEC.portals);
+    this.world.flashDrawn();
     // The falling weather, into whatever the scene was drawn into; from inside, only through the exits,
     // and not at all when no exit could be seen and the world was not drawn.
     if (!this.portals.worldSkipped) {

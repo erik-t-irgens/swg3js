@@ -1143,7 +1143,8 @@ const cutAt = (x: number, row: Float64Array = ROW): number => recipeCutOf(SHAPE_
   // (After C3, 8 December: node stands for a device held to WebGPU's default textures, which now draws the light bake too, so
   // the bake's march with the jump and without, and their calm twins, are built beside today's.)
   // (The high clouds' sheet: the composite's twin that draws it, built beside it so that ice coming or going builds nothing.)
-  ok(M.CLOUD_MARCH_STATS.built === built0 + 10, `the pass builds its graphs once (the march with the empty-air jump and without, the same two with the light bake, the four's calm twins, and the composite with the high clouds' sheet and without, ${M.CLOUD_MARCH_STATS.built - built0}; the stat counts each)`);
+  // (And both of those with the ships' light on the clouds in them, so that a ship near a cloud builds nothing.)
+  ok(M.CLOUD_MARCH_STATS.built === built0 + 12, `the pass builds its graphs once (the march with the empty-air jump and without, the same two with the light bake, the four's calm twins, the composite with the high clouds' sheet and without, and both with the ships' light, ${M.CLOUD_MARCH_STATS.built - built0}; the stat counts each)`);
   // A moved dilation with no curtain (none in node): nothing drawn until the shape volume is whole again, a slab a frame.
   tuneRecipe({ dilate: 0.45 });
   ok(RECIPE_ASK.ask, 'moving the dilation asks for the bake again');

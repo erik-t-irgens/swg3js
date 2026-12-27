@@ -109,6 +109,39 @@ export interface EngineShow {
   readonly sides: Float32Array;
 }
 
+/** Whether a thing and everything above it is shown. */
+export function shown(o: THREE.Object3D | null): boolean {
+  for (; o; o = o.parent) if (!o.visible) return false;
+  return true;
+}
+
+/**
+ * How hard one nozzle burns now, into `BURN`: [0] its light, with the boost and the leap of one in it; [1] what its turn and its side let it give, which its plume's
+ * length goes by; [2] its turn alone, among those lit one after another, which its heat goes by.
+ */
+export const BURN = new Float64Array([0.5, 0.5, 0.5]);
+export function burnOf(show: EngineShow, i: number): void {
+  const T = ENGINE_LOOK;
+  const thrust = show.thrust;
+  const z = show.nozzles[i];
+  BURN[2] = z.booster || i >= thrust.lights.length ? 1 : thrust.lights[i];
+  BURN[1] = BURN[2] * show.sides[z.side];
+  BURN[0] = (z.booster ? thrust.boost : thrust.level * (1 + T.boostLight * thrust.boost)) * (1 + T.leapLight * thrust.surge) * BURN[1];
+}
+
+/**
+ * Where a nozzle is now, into `NOZZLE_AT`: what carries it has moved since the last picture. `carrier` is what carried the one before it (null for the first), whose
+ * place is worked once for all it carries; back comes what carries this one.
+ */
+export const NOZZLE_AT = new THREE.Matrix4();
+export function nozzleAt(object: THREE.Object3D, carrier: THREE.Object3D | null): THREE.Object3D | null {
+  const by = object.parent;
+  if (by !== carrier && by !== null) by.updateWorldMatrix(true, false);
+  if (by !== null) NOZZLE_AT.multiplyMatrices(by.matrixWorld, object.matrix);
+  else NOZZLE_AT.copy(object.matrix);
+  return by;
+}
+
 /** A machine's record made, or written over after a refit (`was`); null for one with no nozzle. */
 export function showOf(group: THREE.Object3D, m: MachineNozzles, was: EngineShow | null = null): EngineShow | null {
   if (!m.nozzles.length) return null;

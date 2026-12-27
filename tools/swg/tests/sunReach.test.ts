@@ -248,8 +248,8 @@ const land = (): THREE.BufferGeometry => {
 {
   const files = (readdirSync(join(ROOT, 'src'), { recursive: true }) as string[]).filter((f) => f.endsWith('.ts'));
   const said = new Map(files.map((f) => [f, readFileSync(join(ROOT, 'src', f), 'utf8')]));
-  const named = files.filter((f) => /import [^;]*\b(?:cloudSunNode|cloudSunAtViewNode)\b/.test(said.get(f)!)).map((f) => relative('.', f).replace(/\\/g, '/'));
-  ok(named.length === 1 && named[0] === 'core/gpu/sunReach.ts', `the cloud's part is asked of the bake by the one answer alone (${named.join(', ')})`);
+  const named = files.filter((f) => /import [^;]*\b(?:cloudSunNode|cloudSunAtViewNode)\b/.test(said.get(f)!)).map((f) => relative('.', f).replace(/\\/g, '/')).sort();
+  ok(named.join() === 'core/gpu/sunReach.ts,sky/clouds/cloudGlowGpu.ts', `the cloud's part is asked of the bake by the one answer, and by the clouds' own picture for a ship's shade on them, which no hill has a part in (${named.join(', ')})`);
   const land = files.filter((f) => /import [^;]*\b(?:landSunNode|landSunAtViewNode)\b/.test(said.get(f)!)).map((f) => f.replace(/\\/g, '/'));
   ok(land.join() === 'core/gpu/sunReach.ts', `and the land's likewise (${land.join(', ')})`);
   const asking = files.filter((f) => /import [^;]*\bsunReach\b/.test(said.get(f)!)).map((f) => f.replace(/\\/g, '/')).sort();

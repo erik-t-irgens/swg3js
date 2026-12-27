@@ -14,7 +14,7 @@ import { plumeNoiseFrequency, type HeatPlumeSink } from '../world/heatSources.ts
 import { ACTOR_LAYER } from '../world/portalRender.ts';
 import { shareRef } from '../world/stencilRef.ts';
 import { ENGINE_CLOCK, ENGINE_LOOK, FAMILY_COLOURS, MOST_PLACES } from './engineTune.ts';
-import type { EngineShow } from './engineThrust.ts';
+import { BURN, NOZZLE_AT, burnOf, nozzleAt, shown, type EngineShow } from './engineThrust.ts';
 
 /** Numbers a nozzle, nine fours: where and how bright, across and bow, up and ends, edge and heat, plume and length, core and seed, torn and band, the cone in its middle, the bell behind it. */
 export const FLOATS = 36;
@@ -25,13 +25,6 @@ const LAST = 0.12;
 const eye = new THREE.Vector3();
 const ahead = new THREE.Vector3();
 const mid = new THREE.Vector3();
-const world = new THREE.Matrix4();
-
-/** Whether a node and everything above it is shown. */
-function shown(o: THREE.Object3D | null): boolean {
-  for (; o; o = o.parent) if (!o.visible) return false;
-  return true;
-}
 
 export class EngineLook {
   readonly nozzles: THREE.Mesh;
@@ -168,10 +161,10 @@ export class EngineLook {
     let carrier: THREE.Object3D | null = null;
     for (let i = 0; i < show.nozzles.length && this.count < places; i++) {
       const z = show.nozzles[i];
-      const turn = z.booster || i >= thrust.lights.length ? 1 : thrust.lights[i];
-      const share = turn * show.sides[z.side];
-      let light = (z.booster ? thrust.boost : thrust.level * (1 + T.boostLight * thrust.boost)) * (1 + T.leapLight * thrust.surge) * share;
-      const hot = (z.booster ? thrust.boost : thrust.hot) * turn;
+      burnOf(show, i);
+      const share = BURN[1];
+      let light = BURN[0];
+      const hot = (z.booster ? thrust.boost : thrust.hot) * BURN[2];
       if (light < 0.003 && hot < 0.02) continue;
       // Two waves that never fall in step make the flicker, and an ill engine drops out now and then.
       const s = z.seed * 40;
@@ -182,15 +175,8 @@ export class EngineLook {
       const flicker = (1 + T.apart * own) * (1 + T.flicker * waver - thrust.ill * T.ill * gasp);
       light *= flicker;
       const room = full > 0 ? 1 - full * Math.max(0, 1 - (places - this.count) / last) : 1;
-      // The nozzle's own place now: what carries it has moved since the last picture.
-      const o = z.object;
-      if (o.parent !== carrier) {
-        carrier = o.parent;
-        carrier?.updateWorldMatrix(true, false);
-      }
-      if (carrier) world.multiplyMatrices(carrier.matrixWorld, o.matrix);
-      else world.copy(o.matrix);
-      const e = world.elements;
+      carrier = nozzleAt(z.object, carrier);
+      const e = NOZZLE_AT.elements;
       const long = 2 * z.b * (z.booster ? T.full * thrust.boost : thrust.long) * F.long * share;
       this.air[this.count * 2] = long;
       this.air[this.count * 2 + 1] = thrust.blown;

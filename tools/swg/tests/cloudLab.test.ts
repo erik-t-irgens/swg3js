@@ -699,7 +699,7 @@ const ok = (what: string) => {
   L.open = true;
   const start = (d: Dial) => dialStart(set, d);
   const labDials = labGroupsOf(set).flatMap((x) => x.dials);
-  assert.deepEqual(labGroupsOf(set).map((x) => x.title), ['Type sheets', 'The scale', 'The situations', 'Storms', 'The hero storm', 'The light by depth', 'His recipe', 'The look', 'The clouds give way', 'A stuck frame', 'The march', 'Cloud shadows'], "the groups of the one list the lab shows, in the list's order (which tab each slider stands on is its own mark)");
+  assert.deepEqual(labGroupsOf(set).map((x) => x.title), ['Type sheets', 'The scale', 'The situations', 'Storms', 'The hero storm', 'The light by depth', 'Ships and bolts on the clouds', 'His recipe', 'The look', 'The clouds give way', 'A stuck frame', 'The march', 'Cloud shadows'], "the groups of the one list the lab shows, in the list's order (which tab each slider stands on is its own mark)");
   const mapWas = CLOUD_MAP_TUNE.towerStorm;
   const traceShipped = set.shipped.get('tune.march.trace') as number;
   try {

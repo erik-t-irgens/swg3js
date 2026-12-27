@@ -78,6 +78,8 @@ export interface WeatherSettings {
   weatherForce: number;
   weatherKind: number;
   lifeDay: number;
+  /** "Lightning flashes": whether the clouds' storms flash (absent, they do). */
+  lightningFlashes?: boolean;
 }
 
 export interface WeatherForce {
@@ -424,6 +426,8 @@ export class Weather {
   drawPass = true;
 
   private settings: WeatherSettings = { weather: true, weatherDensity: 1, rainOpacity: 0.55, wetSurfaces: true, weatherShadows: true, weatherForce: -1, weatherKind: 0, lifeDay: -1 };
+  /** Whether the clouds' storms flash (`World.airFrame` hands it to them): the player's own setting, whatever the Weather setting says. */
+  flashes = true;
   private forced: WeatherForce | null = null;
   /** A force asked to jump there at once; used on the next update. */
   private forceSnap = false;
@@ -697,6 +701,7 @@ export class Weather {
     // Weather switched back on: the schedule's level arrives as quickly as a release, not over minutes.
     if (!this.settings.weather && settings.weather) this.releasing = true;
     if (settings.lifeDay !== this.settings.lifeDay) this.familyTimer = 0;
+    this.flashes = settings.lightningFlashes !== false;
     this.settings = { weather: settings.weather, weatherDensity: settings.weatherDensity, rainOpacity: settings.rainOpacity, wetSurfaces: settings.wetSurfaces, weatherShadows: settings.weatherShadows, weatherForce: settings.weatherForce, weatherKind: settings.weatherKind, lifeDay: settings.lifeDay };
     this.updateHeldNote();
   }
