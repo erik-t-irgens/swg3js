@@ -1,5 +1,5 @@
-// Nothing made by a frame of the murk's numbers (`murkNodes.ts`' `MurkHeld.write`): the camera moving, the weather and the slider with it, in twelve
-// fresh processes, two at a time.
+// Nothing made by a frame of the murk's numbers (`murkNodes.ts`' `MurkHeld.write`): the camera moving, the weather, the slider and the wind with it,
+// in twelve fresh processes, two at a time.
 //   node tools/swg/tests/murkAlloc.test.ts
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -17,6 +17,11 @@ if (process.argv.includes('--alloc')) {
   const held = new MurkHeld();
   const eye = new Float64Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0.5, 0.5, 0.5, 1]);
   MURK.on = true;
+  // The trial's numbers too (`murkNatural.ts`): its map there, the clear air and a wind that blows. Without its map a frame does less of the same.
+  const { newAirRecord } = await import('../../../src/sky/air/airParams.ts');
+  MURK.natural!.laid = true;
+  const air = newAirRecord().fill(0.0125);
+  const wind = new Float64Array([0.5, 0.5, 0.5, 0.5]);
   let k = 0;
   const step = (): void => {
     k = (k + 1) % 1000;
@@ -25,7 +30,9 @@ if (process.argv.includes('--alloc')) {
     MURK.levels[0] = 1 - k / 1000;
     MURK.levels[1] = k / 1000;
     MURK.strength = 0.5 + k / 2000;
-    held.write(eye);
+    wind[0] = 90000.5 + k * 0.08;
+    wind[1] = 0.5 - k * 0.03;
+    held.write(eye, air, wind);
   };
   const n = 200000;
   for (let i = 0; i < 10; i++) {

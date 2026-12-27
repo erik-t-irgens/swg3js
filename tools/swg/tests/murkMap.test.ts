@@ -380,6 +380,9 @@ for (const [name, w] of [['naboo', naboo], ['rori', rori]] as const) {
   m.step(true);
   const table = murkTable(m.areas.length, m.common, (a) => (m.areas[a].name === 'wood' ? [0.01, 0.01, 0.01, 0.01, 0.01] : [0.002, 0.002, 0.002, 0.002, 0.002]));
   const maker = new MurkMaker();
+  // The record as it is without the trial's second map (`murkNatural.test.ts` has the two).
+  const trial = MURK.natural;
+  MURK.natural = null;
   const start = MURK.edgeM;
   const v = MURK.version;
   maker.make(m, table);
@@ -425,6 +428,7 @@ for (const [name, w] of [['naboo', naboo], ['rori', rori]] as const) {
   ok(!MURK.on && posted.length === count, 'nor does one whose areas all have the same air');
   maker.dispose();
   MURK.edgeM = start;
+  MURK.natural = trial;
   G.Worker = had;
 }
 

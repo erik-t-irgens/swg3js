@@ -7,6 +7,7 @@
 // nought whatever the slider says, and the haze is the clear air's alone.
 //
 // Pure: no three, no DOM.
+import { NATURAL, type Natural } from './murkNatural.ts';
 
 /** Points along each side of the map, the same for every world, so the two pictures and the program that reads them are made once. */
 export const MURK_POINTS = 769;
@@ -59,6 +60,8 @@ export interface Murk {
   readonly high: Uint16Array;
   /** Moves by one each time the arrays were written again: a reader that laid them lays them whole again, and never at another time. */
   version: number;
+  /** A trial's own way of laying it (`murkNatural.ts`); without one it is laid by the numbers above alone. */
+  natural?: Natural | null;
 }
 
 /** The record in force. One for the page: a world that comes writes its own map over the last one's. */
@@ -75,4 +78,5 @@ export const MURK: Murk = {
   low: new Uint16Array(MURK_POINTS * MURK_POINTS * 4),
   high: new Uint16Array(MURK_POINTS * MURK_POINTS * 4),
   version: 0,
+  natural: NATURAL,
 };
