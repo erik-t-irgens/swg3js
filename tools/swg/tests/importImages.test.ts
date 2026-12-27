@@ -24,7 +24,7 @@ import { buildGlb } from '../sceneglb.mjs';
 import { AssetPack, lowerLevels, type LoadedModel } from '../../../src/world/assetPack.ts';
 import { texturesOf } from '../../../src/world/mobiles/lookShare.ts';
 import { cardPerObject } from '../../../src/core/gpu/gpuCard.ts';
-import { pictureKey, sharedImages, smallPictureOf } from '../../../src/world/sharedImages.ts';
+import { SharedImages, pictureKey, sharedImages, smallPictureOf } from '../../../src/world/sharedImages.ts';
 import { RowMaterials } from '../../../src/world/rowMaterials.ts';
 import { surfaces } from '../../../src/world/surfaces.ts';
 import { reflectiveCount } from '../../../src/world/envmap.ts';
@@ -306,6 +306,7 @@ try {
   // ---------------------------------------------------------------- 1. one picture per distinct image, one texture per way it is drawn
   const pack = await AssetPack.load('imported', SITE, { dir: 'imports-private/' });
   ok(!!pack && pack.imported, 'an imports folder loads');
+  sharedImages.slant = 8;
   const a = await pack!.model('wall_a');
   const versionAfterA = map(a).source.version;
   const b = await pack!.model('wall_b');
@@ -324,6 +325,13 @@ try {
   ok(dn.wrapS === THREE.ClampToEdgeWrapping && ma.wrapS === THREE.RepeatWrapping, "each use keeps its own file's sampler (the door's clamped, the walls' repeated)");
   ok(ma.colorSpace === THREE.SRGBColorSpace && dn.colorSpace !== THREE.SRGBColorSpace, 'each use keeps its own colour space (colour sRGB, normal linear)');
   ok(ma.flipY === false && dn.flipY === false && ma.generateMipmaps === true, "glTF's own texture defaults: no flip, mipmaps where the filter wants them");
+  ok(ma.anisotropy === 8 && dn.anisotropy === 8 && dc.anisotropy === 8, `each stays as sharp along a slant as the list is told (${ma.anisotropy})`);
+  {
+    // The game tells it the ground's own number, and before it asks for any model: a later change would keep two textures of a picture.
+    const main = readFileSync(new URL('../../../src/main.ts', import.meta.url), 'utf8');
+    const told = main.indexOf('sharedImages.slant = World.anisotropy;');
+    ok(told > main.indexOf('World.anisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());') && main.indexOf('sharedImages.slant', told + 1) < 0 && new SharedImages().slant === 1, "the game gives it the ground's own, once, and a list nobody told reads plainly");
+  }
   // What `__debug.imports()` says of the list: its size, how much of it the card has, what a copy a wearer would cost besides, and
   // the kinds that weigh the most.
   const weighs = (n: number): number => Math.round((n * each * 1.34) / 1048576);

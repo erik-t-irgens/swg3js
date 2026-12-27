@@ -17,7 +17,8 @@
 //   - the outermost points of every copy are empty: nothing jumps at a box's side.
 // The pieces lie two points apart, so no read mixes two of them.
 //
-// This maker names no shape and its test packs a made-up one: a packed shape is private, kept on the player's own machine and never in the repository.
+// This maker names no shape and its test packs a made-up one. A packed shape goes into `public/clouds/storms/` with its credit; what it was packed from, and the
+// tool that made that, stay out of the repository.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';

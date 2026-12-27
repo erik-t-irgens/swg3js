@@ -1,0 +1,3 @@
+Cloud shapes generated with "Sky" by Wolf, and used here with credit: large-storm.hero, the big storm's tower, anvil and base.
+
+It holds how far each point lies from the storm's skin and how thick the cloud is there, packed by this project's own tool (tools/clouds/heroPack.mjs). Nothing of the tool that made the shape is in it.
