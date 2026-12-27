@@ -39,7 +39,9 @@ and the veil) are made from **"Sky" by Wolf**, and ship with the game with this 
 hooks and the ripples) are this project's own. The same credit stands beside the pictures, in
 `public/clouds/high/CREDITS.txt`.
 
-## The big storm's shape (`src/sky/clouds/cloudHero.ts`)
+## The big storm's shape (`public/clouds/storms/`)
 
 Cloud shapes generated with **"Sky" by Wolf**: the large storm's tower, anvil and base, which the game draws in its own
-light, noise and haze. Nothing of the tool itself is part of the code, and the shape's file is not in it either.
+light, noise and haze (`src/sky/clouds/cloudHero.ts`), and which ship with the game with this credit. Nothing of the tool
+itself is part of it. The same credit stands beside the shape, in `public/clouds/storms/CREDITS.txt`, and in the file's
+own header.

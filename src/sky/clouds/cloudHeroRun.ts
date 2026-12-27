@@ -2,9 +2,9 @@
 // shape it wears (`cloudStormTable.ts`' own record of it: nought is our own storm, else a number of the list below), so nothing here or after it holds that there
 // is one storm or one shape.
 //
-//   - The shape is a packed file in the player's private folder. It is fetched, opened and handed to the card as a world whose weather may bring one loads, else the
-//     first time a storm that wears it is stood, away from the frame; with no file, a damaged one, or a card without the room, our own storm stands in its place and
-//     the console says why.
+//   - The shape is a packed file that ships with the game (`public/clouds/storms/`, its credit beside it). It is fetched, opened and handed to the card as a world
+//     whose weather may bring one loads, else the first time a storm that wears it is stood, away from the frame; with no file, a damaged one, or a card without the
+//     room, our own storm stands in its place and the console says why.
 //   - Its programs are made then too, away from the frame, by the clouds' pass (`cloudMarch.ts`' `followHero`), which says here once they have landed
 //     (`HERO_RUN.landed`). Only from the next frame on does our own storm step aside in that storm's slot, so nothing is ever drawn by neither. A card that
 //     refuses one of them sets the hero alone down, for good (`heroRefused`): the clouds and our own storm go on.
@@ -21,14 +21,14 @@ import { CLOUD_SCALE } from './cloudScale.ts';
 import { STORM_ANVIL, STORM_LAYERS, STORM_LAYER_FLOATS, STORM_TUNE, STORM_WORLD } from './cloudStorm.ts';
 import { LIST_REACH, STOOD_BY_HAND, STORM_FRAME_IN, STORM_HERO, STORM_HERO_IN, STORM_IN, STORM_IN_FLOATS, STORM_LIST, STORM_LIST_FLOATS, STORM_MOMENTS, STORM_STAND, STORM_WORN, stormStoodMoments } from './cloudStormTable.ts';
 
-/** A made shape: its name on the console, in words, and its file under the game's own address (private: converted or kept on the player's machine, never in the repository). */
+/** A made shape: its name on the console, in words, and its file under the game's own address (it lies in `public/`, and says whose tool it was made with in its own header). */
 export interface HeroEntry {
   readonly id: string;
   readonly words: string;
   readonly file: string;
 }
 /** The shapes a storm may wear, numbered from one. */
-export const HERO_SHAPES: readonly HeroEntry[] = [{ id: 'large-storm', words: 'the large storm', file: 'assets-private/clouds/large-storm.hero' }];
+export const HERO_SHAPES: readonly HeroEntry[] = [{ id: 'large-storm', words: 'the large storm', file: 'clouds/storms/large-storm.hero' }];
 
 /**
  * What stands now: the shape loaded and its number (nought: none), the number being fetched, the number whose programs have landed (the pass writes it), whether the
