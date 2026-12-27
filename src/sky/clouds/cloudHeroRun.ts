@@ -2,9 +2,9 @@
 // shape it wears (`cloudStormTable.ts`' own record of it: nought is our own storm, else a number of the list below), so nothing here or after it holds that there
 // is one storm or one shape.
 //
-//   - The shape is a packed file in the player's private folder. It is fetched, opened and handed to the card as a world whose weather may bring one loads, else the
-//     first time a storm that wears it is stood, away from the frame; with no file, a damaged one, or a card without the room, our own storm stands in its place and
-//     the console says why.
+//   - The shape is a packed file that ships with the game (`public/clouds/storms/`, its credit beside it). It is fetched, opened and handed to the card as a world
+//     whose weather may bring one loads, else the first time a storm that wears it is stood, away from the frame; with no file, a damaged one, or a card without the
+//     room, our own storm stands in its place and the console says why.
 //   - Its programs are made then too, away from the frame, by the clouds' pass (`cloudMarch.ts`' `followHero`), which says here once they have landed
 //     (`HERO_RUN.landed`). Only from the next frame on does our own storm step aside in that storm's slot, so nothing is ever drawn by neither. A card that
 //     refuses one of them sets the hero alone down, for good (`heroRefused`): the clouds and our own storm go on.
@@ -21,14 +21,14 @@ import { CLOUD_SCALE } from './cloudScale.ts';
 import { STORM_ANVIL, STORM_LAYERS, STORM_LAYER_FLOATS, STORM_TUNE, STORM_WORLD } from './cloudStorm.ts';
 import { MARCH_REACH, STOOD_BY_HAND, STORM_FRAME_IN, STORM_HERO, STORM_HERO_IN, STORM_IN, STORM_IN_FLOATS, STORM_LIST, STORM_LIST_FLOATS, STORM_MOMENTS, STORM_STAND, STORM_WORN, stormStoodMoments } from './cloudStormTable.ts';
 
-/** A made shape: its name on the console, in words, and its file under the game's own address (private: converted or kept on the player's machine, never in the repository). */
+/** A made shape: its name on the console, in words, and its file under the game's own address (it lies in `public/`, and says whose tool it was made with in its own header). */
 export interface HeroEntry {
   readonly id: string;
   readonly words: string;
   readonly file: string;
 }
 /** The shapes a storm may wear, numbered from one. */
-export const HERO_SHAPES: readonly HeroEntry[] = [{ id: 'large-storm', words: 'the large storm', file: 'assets-private/clouds/large-storm.hero' }];
+export const HERO_SHAPES: readonly HeroEntry[] = [{ id: 'large-storm', words: 'the large storm', file: 'clouds/storms/large-storm.hero' }];
 
 /**
  * What stands now: the shape loaded and its number (nought: none), the number being fetched, the number whose programs have landed (the pass writes it), whether the
@@ -201,13 +201,26 @@ export function heroRunStep(stack: Float32Array, count: number): void {
   heroFrame(STAND, LIFE, shape.head, HERO_NOW[0] > 0.5);
   if (HERO_NOW[0] > 0.5) heroListInto();
 }
-/** The drawn storm's age and the moments it is read by, from the table's answer into its clock's record (`HERO_AGE`). */
+/**
+ * The drawn storm's age and the moments it is read by, from the table's answer into its clock's record (`HERO_AGE`); and one stood by hand its own life besides, which
+ * the weather's keeper writes for the weather's.
+ */
 function heroAgeInto(): void {
   const H = STORM_HERO;
   HERO_AGE[0] = H[3];
   HERO_AGE[1] = H[11];
   HERO_AGE[2] = H[12];
   HERO_AGE[3] = H[13];
+  if (STORM_STAND[0] === STOOD_BY_HAND) handLifeInto();
+}
+
+/** How long a storm stood by hand stands grown, minutes: it has no rain of the weather's to last as long as, so an hour, as a long rain. */
+const HAND_STANDS = 60;
+/** The own moments of a storm stood by hand (`HERO_AGE[5]` to `[7]`): grown and gone by the player's two sliders, an hour between. */
+export function handLifeInto(): void {
+  HERO_AGE[5] = HERO_TUNE.grows;
+  HERO_AGE[6] = HERO_TUNE.grows + HAND_STANDS;
+  HERO_AGE[7] = HERO_TUNE.grows + HAND_STANDS + HERO_TUNE.fades;
 }
 
 /** The moments a storm stood where the stand says has, into the clock's record. */
@@ -218,8 +231,8 @@ function stoodMomentsInto(): void {
   HERO_AGE[3] = STORM_MOMENTS[2];
 }
 /**
- * The age the stand is told (`STORM_STAND[4]`) from the minutes since that storm's birth, given in `HERO_AGE[4]`: a storm that lives by "Big storm life" stands where
- * the stand says, its layer and place written already. One, or over, once its life is done. (By kept records: no number crosses the call.)
+ * The age the stand is told (`STORM_STAND[4]`) from the minutes since that storm's birth, given in `HERO_AGE[4]` with its own moments in [5] to [7]: a big storm stands
+ * where the stand says, its layer and place written already. One, or over, once its life is done. (By kept records: no number crosses the call.)
  */
 export function heroStandAge(): void {
   stoodMomentsInto();
@@ -235,6 +248,7 @@ export function heroStoodOn(minutes: number): void {
   if (STORM_STAND[7] > 0.5) {
     HERO_AGE[0] = STORM_STAND[4];
     stoodMomentsInto();
+    handLifeInto();
     heroMinutesInto();
     HERO_AGE[4] += minutes;
     heroStandAge();

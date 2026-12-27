@@ -23,6 +23,11 @@ import { TexelOut, cutTexelInto, evalTexel, texelLeastInto } from './cloudMap.ts
 import { tuneLook } from './cloudShape.ts';
 // The shape proof: the extinction and the light by depth's dials on the console and the menu.
 import { tuneProfile } from './cloudProfile.ts';
+// Ships' and bolts' light on the clouds, and a ship's shade on them.
+import type { EngineShow } from '../../vehicles/engineThrust.ts';
+import { tuneGlow } from './cloudGlow.ts';
+import { GLOW_IN } from './cloudGlowGpu.ts';
+import { GLOW_BANDS, GLOW_SEE, glowReport, glowRows, glowRowsNone, type GlowBolt, type GlowRide } from './cloudGlowRows.ts';
 import {
   CLOUD_BAND_FLOATS,
   CLOUD_FRAME_FLOATS,
@@ -110,10 +115,12 @@ import { READ_AGE, READ_IN, READ_LIFE, READ_OUT, READ_TWO, STORM_SLICE_MOVED, ST
 // Step 3 (storms), part 2: the storm table.
 import { STOOD_BY_HAND, STORM_ALIVE, STORM_FRAME_IN, STORM_IN, STORM_IN_FLOATS, STORM_STAND, STORM_STATE, STORM_TABLE, stormLayerRowsInto, stormLayersFrameInto, stormLetGo, stormTableReport, stormTableStep } from './cloudStormTable.ts';
 // A hero storm: which storm wears a made shape, its loading, and the frame's hero.
-import { HERO_SHAPES, HERO_RUN, HERO_WANT, heroAsk, heroReport, heroRoomLeft, heroRunStep, heroShapeAsk, heroShapeOf, heroStandAge } from './cloudHeroRun.ts';
+import { HERO_SHAPES, HERO_RUN, HERO_WANT, handLifeInto, heroAsk, heroReport, heroRoomLeft, heroRunStep, heroShapeAsk, heroShapeOf, heroStandAge } from './cloudHeroRun.ts';
 import { HERO_AGE, tuneHero } from './cloudHero.ts';
 // The big storms the weather brings.
 import { BIG_WORLD, BigStorms } from './cloudHeroWeather.ts';
+// Lightning's light in the storms.
+import { FLASH_IN, FLASH_LAND, flashByHand, flashNone, flashReport, flashStep, tuneFlash } from './cloudFlash.ts';
 import { clearDayOf } from '../air/airParams.ts';
 import { CLOUD_TUNE } from './cloudTune.ts';
 import { recipeStormColumnOf } from './cloudRecipe.ts';
@@ -128,7 +135,7 @@ type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
  * What the world hands the clouds each frame, written field by field (a number handed across a call is a number made): the
  * shared seconds the weather walks on (`Weather.windClock`), the day's time (0 midnight) and its length in seconds (the world's
  * own day, `DayCycle.lengthNow`), the camera, the weather's own continuous level and whether it follows the shared schedule (1)
- * or is held or forced on this machine (0), and whether the world is a space zone.
+ * or is held or forced on this machine (0), whether the world is a space zone, and whether the storms may flash (`cloudFlash.ts`).
  */
 export class CloudInput {
   tau = 0.5;
@@ -140,6 +147,7 @@ export class CloudInput {
   wLevel = 0.5;
   wFollow = 1;
   space = 0;
+  flashes = 1;
 }
 export const CLOUD_IN = new CloudInput();
 
@@ -233,6 +241,8 @@ export class CloudRun {
   private readonly anchors = new Float64Array(CLOUD_LAYER_MAX * ANCHOR_W);
   /** The big storms this world's weather brings (`cloudHeroWeather.ts`). */
   readonly big = new BigStorms(this.anchors);
+  /** What is left of a storm's flash at the camera this frame, by which the world lights its land (`World.flashIn`). */
+  readonly flashLand = FLASH_LAND;
   /** Moves the weather's own clock on by so many minutes, set by the world that holds it (`world.ts`' `loadClouds`); null where there is none (the lab, a test). */
   clockOn: ((minutes: number) => void) | null = null;
   /** The level: held on this machine (`hold`, from `holdFrom` at `holdAt`), or let go at `freeAt` from `freeFrom`. */
@@ -304,13 +314,15 @@ export class CloudRun {
    * A world arrived (behind its loading screen): its start, the file's layers for it, its ground, the schedule's seed and
    * weights and the wind's aloft speeds (`wind.ts` attached by the weather first). The drift is summed from its epoch here.
    * `skyId`: the world whose sky it stands under, whose saved clear day says how far off its big storms stand where it has none of its own.
+   * `rain`: how hard rain falls on this world at each whole level (`weather.ts`' `worldRain`), which brings its big storms; none given, none come.
    */
-  attach(o: { planetId: string; packId: string; borrowId?: string | null; skyId?: string | null; seed?: number; weights: readonly number[]; groundY: number; renderer: Any }): void {
+  attach(o: { planetId: string; packId: string; borrowId?: string | null; skyId?: string | null; seed?: number; weights: readonly number[]; rain?: readonly number[]; groundY: number; renderer: Any }): void {
     this.planetId = o.planetId;
     this.packId = o.packId;
     this.borrowId = o.borrowId ?? null;
     this.renderer = o.renderer;
-    const s = cloudStartFor(o.planetId, o.packId, this.borrowId);
+    const rains = (o.rain ?? []).map((fall) => fall > ROWS_FALL_LEAST);
+    const s = cloudStartFor(o.planetId, o.packId, this.borrowId, rains.includes(true));
     this.startKey = s.key;
     this.why = s.why;
     this.start = s.layers;
@@ -348,7 +360,7 @@ export class CloudRun {
     const now = CLOUD_IN.tau;
     this.drift.tau = this.big.earliest(now);
     this.drift.at();
-    this.big.attach({ seed: this.seed, weights: this.weights, thunder: s.thunder, chance: s.bigStorms, clearKm: clearDayOf(o.planetId, o.skyId) }, now, this.drift, this.speeds, WIND_TUNE.heading.wanderPeriod);
+    this.big.attach({ seed: this.seed, weights: this.weights, rains, clearKm: clearDayOf(o.planetId, o.skyId) }, now, this.drift, this.speeds, WIND_TUNE.heading.wanderPeriod);
     this.drift.tau = now;
     this.drift.at();
     this.attached = true;
@@ -468,6 +480,8 @@ export class CloudRun {
     this.regionsN = 0;
     CLOUD_FEED.stack = null;
     CLOUD_FEED.count = 0;
+    glowRowsNone();
+    flashNone();
     // Pass 3, wave 2 (maker B): no deck known between worlds, so the ships' ceiling is its least.
     setDeckTop(Number.NaN);
     // Pass 3, W2b part D: no ground known between worlds (a world with no terrain keeps none: every ground term off).
@@ -869,6 +883,14 @@ export class CloudRun {
     stormLayersInto(this.stackF, this.count, sf, STORM_ALIVE);
     // The hero storm's numbers for the card, its place in the bands before they are packed, and the light bake's room for one.
     heroRunStep(this.stackF, this.count);
+    // Which storm flashes now, by the shared clock itself (the clouds' own, which a slider quickens, would quicken the flashes past what is safe to look at).
+    const FI = FLASH_IN;
+    FI.t = CLOUD_CLOCK[1];
+    FI.on = I.flashes;
+    FI.camX = I.camX + 0;
+    FI.camY = I.camY + 0;
+    FI.camZ = I.camZ + 0;
+    flashStep(this.stackF);
     // Step 3's part 3: the storm slice's numbers (each storm layer's window, the reach, the spot, the life's shares), and the slice
     // written whole where a layer became or stopped being a storm layer or the table was worked afresh (a page new to a layer is stale).
     stormSliceFrameInto(this.stackF, this.count);
@@ -973,6 +995,28 @@ export class CloudRun {
     // detail by a part of its tile every 18.2 hours.
     CLOUD_FEED.seconds = tau;
     this.frames++;
+  }
+
+  /**
+   * The engines and bolts near a cloud and the ships over one, for the clouds' light and shade of them (`cloudGlowRows.ts`): after `frame`, from
+   * its camera and its bands, and by the light's way the clouds were last drawn with, which turns too slowly for a frame to matter.
+   */
+  shipsNear(vehicles: readonly GlowRide[], peers: readonly EngineShow[], bolts: { readonly bolts: readonly GlowBolt[]; readonly stepped: number }): void {
+    if (!this.attached) return;
+    const S = GLOW_SEE;
+    const L = GLOW_IN;
+    const whole = Math.sqrt(L[3] * L[3] + L[4] * L[4] + L[5] * L[5]);
+    S[0] = CLOUD_IN.camX;
+    S[1] = CLOUD_IN.camY;
+    S[2] = CLOUD_IN.camZ;
+    S[3] = bolts.stepped;
+    S[4] = L[3] / whole;
+    S[5] = L[4] / whole;
+    S[6] = L[5] / whole;
+    S[7] = L[6];
+    GLOW_BANDS.rows = this.bandsF;
+    GLOW_BANDS.n = this.bands;
+    glowRows(vehicles, peers, bolts.bolts);
   }
 
   /** What the types' pages are worked from (the stack, the drift and the layers by reference; the count written each frame). */
@@ -1352,6 +1396,10 @@ function tuneClouds(o: Record<string, unknown>): string[] {
   if (o.march && typeof o.march === 'object') words.push(...tuneMarch(o.march as Record<string, unknown>));
   // Row 24a's item 8: the clouds' shadow on the ground and everything lit (`{ shadow: { strength: 1.5 } }`).
   if (o.shadow && typeof o.shadow === 'object') words.push(...tuneShadow(o.shadow as Record<string, unknown>));
+  // Ships' and bolts' light on the clouds, and a ship's shade on them (`{ glow: { light: 120, shade: 2 } }`).
+  if (o.glow && typeof o.glow === 'object') words.push(...tuneGlow(o.glow as Record<string, unknown>));
+  // The storms' lightning, how bright and how often (`{ flash: { bright: 2, often: 0.5 } }`).
+  if (o.flash && typeof o.flash === 'object') words.push(...tuneFlash(o.flash as Record<string, unknown>));
   // Step 6b: the clouds giving way under load (`{ give: { on: 0 } }`, `{ give: { fps: 50 } }`).
   if (o.give && typeof o.give === 'object') words.push(...tuneDyn(o.give as Record<string, number>));
   if (o.look && typeof o.look === 'object') words.push(...tuneLook(o.look as Record<string, unknown>));
@@ -1413,7 +1461,7 @@ function lookAtBigStorm(r: CloudRun): string[] {
   CLOUD_IN.tau += minutes * 60;
   r.big.lay(CLOUD_IN.tau, true);
   const hidden = to.level >= LOOK_HIDES ? '; the sky never clears while it stands, so rain clouds may be in front of it' : '';
-  return [`this PC's weather clock is ${minutes} minutes on (${(minutes / 60).toFixed(1)} hours), where a big storm stands grown: storms.bigStorms.now says how far off and which way${hidden}. __debug.weather({ skip: ${-minutes} }) puts it back`];
+  return [`this PC's weather clock is ${minutes} minutes on (${(minutes / 60).toFixed(1)} hours), where a big storm stands grown${to.tau < to.storm.grown ? ', a minute or so before its rain' : ' in a dry spell between its rains'}: storms.bigStorms.now says how far off and which way${hidden}. __debug.weather({ skip: ${-minutes} }) puts it back`];
 }
 
 /**
@@ -1445,7 +1493,7 @@ function stormSliceReport(): Record<string, unknown> {
  * `at: 'there'` keeps the place and the layer of the storm that stands already (another shape in the same place).
  * `km` stands it that far from the place, on the `bearing` (degrees, 0 toward +z and 90 toward +x, as the report's; without one, the way the camera looks).
  * `shape` dresses it in a made shape (`HERO_SHAPES`: 'large-storm'), fetched and its programs made the first time it is asked for, our own storm standing
- * meanwhile and wherever it cannot be had. `minutes` holds such a storm at that many minutes since its birth, of the "Big storm life" it lives by, in place of `age`.
+ * meanwhile and wherever it cannot be had. `minutes` holds such a storm at that many minutes since its birth, in place of `age`: it grows and fades by its two sliders, and stands an hour between.
  * `'next'` stands none: it moves the weather on to its own next big storm (`lookAtBigStorm`).
  */
 function standStorm(r: CloudRun, spec: unknown): string[] {
@@ -1492,9 +1540,11 @@ function standStorm(r: CloudRun, spec: unknown): string[] {
   STORM_STAND[5] = ax;
   STORM_STAND[6] = az;
   STORM_STAND[7] = shape;
+  STORM_STAND[8] = 1;
   // A made storm asked for by its minutes: they stand as the share its own clock makes of them.
   if (shape > 0 && Number(o.minutes) >= 0) {
     HERO_AGE[4] = Number(o.minutes);
+    handLifeInto();
     heroStandAge();
     STORM_STAND[4] = Math.min(0.999, STORM_STAND[4]);
   }
@@ -1551,6 +1601,8 @@ export function cloudsReport(r: CloudRun): Record<string, unknown> {
       slice: stormSliceReport(),
       // A storm in a made shape: which is loaded, whether it is drawn now, or why it is not.
       hero: heroReport(),
+      // Lightning: what flashes now and how to throw or hold one (`cloudFlash.ts`).
+      flash: flashReport(),
       // The far storms' cards: whether they stand, the one laid and the one being made.
       cards: cardsReport(),
       // The big storms the weather brings here: the one now, the last and the next, and how often.
@@ -1676,6 +1728,15 @@ export function cloudsDebug(o: unknown): unknown {
       r.timeFull = false;
       return { map: x, bake: bk ?? { none: 'the light bake is not running (off, no room on this device, or its computes not landed)' }, mainThreadUs: Number(r.cpuUs.toFixed(2)), stormLayers: STORM_COUNT[0], stormSlice: stormSliceReport(), refresh: whole ? 'the whole map every frame' : `in parts (a ${CLOUD_MAP_PARTS.near}th of the near ring, an ${CLOUD_MAP_PARTS.far}th of the far a frame; the whole at a jump)`, layers: r.count, on: r.layers.filter((l) => l.on).length, rings: '512² and 256² (2×2 supersampled)', note: 'three GPUTimer spans of the two compute passes a frame' };
     });
+  }
+  // What lights and shades the clouds now besides the sky: which ships and bolts, whether the program with them in it is drawn, and why not.
+  if (a.glow) return glowReport();
+  // The lightning: one flash thrown, one held for a still (or at so many seconds after its beginning), let go (`{ flash: 'now' | 'hold' | 0.12 | null }`), and what stands
+  // now (`{ flash: true }`).
+  if ('flash' in a) {
+    const words = a.flash === true ? [] : flashByHand(a.flash);
+    if (r.attached) r.frame();
+    return { said: words, ...flashReport() };
   }
   if (a.picture) return pictureOf(r, a.picture as string, a);
   if (a.cells) return cellsNear(r, a);

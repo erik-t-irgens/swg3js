@@ -36,6 +36,9 @@ import { addedLayout, addedSkyData, layAddedZones } from '../data/addedZones.ts'
 import { tierIndexOf } from '../sky/night/nightTier.ts';
 // Pass 3, wave 1 (maker V): the clouds' switch, pure (the storm fades retire where the march draws).
 import { cloudsMarching, stormFadeOf } from '../sky/clouds/cloudTune.ts';
+// The land lit by the clouds' lightning, and the eye's record, which says when the eye is taken at once.
+import { LAND_FLASH_IN, LandFlash } from './landFlash.ts';
+import { EYE_FRAME } from '../sky/exposure/eyeMath.ts';
 import type { GpuLookBodySet } from '../core/gpuSwitch.ts';
 import { markEnd, markStart, ST_FLORA, ST_TERRAIN } from '../core/loadTimes.ts';
 import { PMREMGenerator185, type Pmrem185 } from '../core/pmrem185.ts';
@@ -59,7 +62,7 @@ import { WEATHER_UNIFORMS, WET_WRAP, wetWrap } from './wetness';
 import { detailWrap } from './detailMap.ts';
 import { specWrap } from './specular.ts';
 import { cardWrap, forgetImportCards, isCard, prepareCardModel, setCardRule } from './cardRule.ts';
-import { CARD_LIGHT_TUNE, cardReceives, setCardRoomPass, updateCardLight } from './cardLight.ts';
+import { CARD_LIGHT_TUNE, CARD_LIGHT_UNIFORMS, cardReceives, setCardRoomPass, updateCardLight } from './cardLight.ts';
 import { SWAY_TUNE, batchedDepthCombo, disposeStandIn, hangSwayDepth, plainDepthCombos, setSwayEye, setSwayRoomPass, skinnedDepthCombos, stepSway, swayDepthCombos, swayDepthStandIns, swayWrap } from './floraSway.ts';
 import { chooseWindTrees, windTreesChosen, windTreesEverUsed } from './windTrees.ts';
 import { WIND_STATE, writeWindDay } from './wind.ts';
@@ -4365,7 +4368,7 @@ export class World {
     const borrowId = this.planet.ground?.pack ?? this.planet.borrowSky ?? null;
     // (The console's look at the next big storm moves the weather's own clock, `clouds({ storm: 'next' })`: the clouds read it, and the rain with them.)
     cl.run.clockOn = (minutes) => this.weather.setClock({ skipMinutes: minutes });
-    cl.run.attach({ planetId: this.planet.id, packId: this.packId, borrowId, skyId: worldOfPack(this.skyLookSky)?.id ?? this.skyLookSky, weights: this.weather.climateNow().weights, groundY: ground, renderer: this.renderer });
+    cl.run.attach({ planetId: this.planet.id, packId: this.packId, borrowId, skyId: worldOfPack(this.skyLookSky)?.id ?? this.skyLookSky, weights: this.weather.climateNow().weights, rain: this.weather.worldRain(), groundY: ground, renderer: this.renderer });
     await cl.run.warmBehindScreen();
   }
 
@@ -4395,7 +4398,10 @@ export class World {
       I.camZ = e[14];
       I.wLevel = ws.level;
       I.wFollow = ws.enabled && ws.forced === null && ws.target === ws.scheduled ? 1 : 0;
+      // (No storm flashes while a loading screen stands over the picture or a new chain begins: the eye is then taken at once, and a flash would be taken with it.)
+      I.flashes = this.weather.flashes && EYE_FRAME.snap === 0 ? 1 : 0;
       cl.run.frame();
+      cl.run.shipsNear(this.vehicles, this.peerEngines, this.bolts);
     }
     this.skyAir?.drawTables(camera);
     // Pass 2, wave 4b (maker C): the zone's volumes marched at half the scene's size for this camera, before its nudge.
@@ -4406,6 +4412,37 @@ export class World {
     this.spaceLookBodies?.draw();
     // The Death Star wave: each shown station drawn into its own picture where it is due.
     this.modelBodies?.draw();
+  }
+
+  /** Whether a world of two suns has its second one over the horizon, under our sky: the scene's second light is that sun then (`applySwgLighting`). */
+  private get secondSunUp(): boolean {
+    const a = AIR.frame;
+    return a.on && a.sun2 && a.sun2Dir.y > 0;
+  }
+
+  /** A flash of lightning on the land (`landFlash.ts`): the sky light and the second light lifted just before the scene is drawn and put back just after. */
+  private readonly landFlash = new LandFlash();
+  private readonly flashLeaves = { ambient: CARD_LIGHT_UNIFORMS.uSwgCardAmbient.value, tangent: CARD_LIGHT_UNIFORMS.uSwgCardTangent.value };
+  /** The frame's flash, if a storm in reach has one, for the picture alone. `inHull`: the camera is among the rooms of a ship, which this light would reach through the walls. */
+  flashIn(inHull: boolean): void {
+    const run = GPU.rt?.clouds.run;
+    if (!run || !run.attached || !(run.flashLand[0] > 0) || !cloudsMarching()) return;
+    const I = LAND_FLASH_IN;
+    I.share = run.flashLand[0];
+    I.sunUp = this.day.lightDir.y;
+    I.depth = 0;
+    if (this.cameraWater.submerged) I.depth = this.cameraWater.depth;
+    I.closed = inHull ? 1 : 0;
+    I.wayX = run.flashLand[1];
+    I.wayY = run.flashLand[2];
+    I.wayZ = run.flashLand[3];
+    // (The second light is the second sun of two while that is up: `applySwgLighting`.)
+    I.leans = this.secondSunUp ? 0 : 1;
+    this.landFlash.lift(this.hemi, this.sun, this.fill, this.flashLeaves);
+  }
+  /** The scene is drawn: the lights as they were, before the effects, the falling rain and the next frame read it. */
+  flashDrawn(): void {
+    this.landFlash.drop(this.hemi, this.fill, this.flashLeaves);
   }
 
   /**
@@ -6178,8 +6215,8 @@ export class World {
     // Pass 2, wave 1: under our sky on a world of two suns (Tatooine) the fill is the second sun, from its own direction
     // (`src/sky/stars.ts`'s pair rule, `AIR.frame.sun2Dir`) while it is over the horizon; else where it always sat. No map is drawn
     // from it: the land's own long shadows are all that stands in its way (`stepLandShadow`).
-    const f2 = AIR.frame;
-    if (GPU.webgpu && f2.on && f2.sun2 && f2.sun2Dir.y > 0) this.fill.position.set(playerPos.x + f2.sun2Dir.x * 200, playerPos.y + f2.sun2Dir.y * 200, playerPos.z + f2.sun2Dir.z * 200);
+    const s2 = AIR.frame.sun2Dir;
+    if (GPU.webgpu && this.secondSunUp) this.fill.position.set(playerPos.x + s2.x * 200, playerPos.y + s2.y * 200, playerPos.z + s2.z * 200);
     else this.fill.position.set(playerPos.x - (d.x / h) * 140, playerPos.y + 140, playerPos.z - (d.z / h) * 140);
     this.fill.target.position.copy(playerPos);
     const fog = this.scene.fog as THREE.FogExp2;
@@ -10572,8 +10609,7 @@ export class World {
     f.strength = this.renderer !== null && this.renderer.shadowMap.enabled ? this.shadowStrength : 0;
     f.nearReach = csm.maxFar;
     f.behindScreen = this.behindScreen;
-    const a = AIR.frame;
-    f.secondUp = a.on && a.sun2 && a.sun2Dir.y > 0;
+    f.secondUp = this.secondSunUp;
     ls.frame(f);
     // Something big put down or taken up in play (the world editor's hand), or a world whose things came in only after its screen had
     // stopped waiting for them: read once it has lain still.

@@ -21,6 +21,8 @@ import { DYN_TUNE, DYN_TUNE_RANGE, GIVE_STARTS, tuneDyn } from './cloudDyn.ts';
 import { CLOUD_LOOK, CLOUD_LOOK_RANGE, SHAPE_NUM, tuneLook } from './cloudShape.ts';
 import { CLOUD_TYPES, CLOUD_TYPE_WORDS, type CloudTypeId } from './cloudLayers.ts';
 import { PROFILE_LOOK, PROFILE_LOOK_RANGE, tuneProfile } from './cloudProfile.ts';
+import { GLOW_RANGE, GLOW_TUNE, tuneGlow, type GlowDial } from './cloudGlow.ts';
+import { FLASH_RANGE, FLASH_TUNE, type FlashDial } from './cloudFlash.ts';
 import { RECIPE_RANGE, RECIPE_START, RECIPE_TUNE, type RecipeDial } from './cloudRecipe.ts';
 // The situations' strength dials, and each type's sheets by situation.
 import {
@@ -338,6 +340,23 @@ export function profileDialGroups(): DialGroup[] {
   return [{ title: 'The light by depth', dials: look }];
 }
 
+/** The ships' light and shade on the clouds (`clouds({ tune: { glow: { light } } })`); each start and its reason are in `cloudGlow.ts`. */
+const GLOW_WORDS: Record<GlowDial, DialRow> = {
+  light: ["Engines' and bolts' light on clouds", 'How brightly engines and bolts light the clouds they pass. Higher is brighter and reaches further; 0 is none.', 'shipLight'],
+  shade: ["Ships' shadows on clouds: how dark", 'How dark the shadow of a ship is on the clouds under it. 1 is as dark as in life; 0 is none.', 'shipLight'],
+  shadeSoft: ["Ships' shadows on clouds: how soft", "How soft the edge of a ship's shadow on the clouds gets as the ship climbs away from them. 1 is as soft as in life; 0 stays sharp.", 'shipLight'],
+  shadeLeast: ["Ships' shadows on clouds: smallest ship", 'How long a ship must be to lay a shadow on the clouds.', 'shipLight'],
+};
+export function glowDialGroup(): DialGroup {
+  const dials = (Object.keys(GLOW_TUNE) as GlowDial[]).map((k): NumberDial => {
+    const [min, max] = GLOW_RANGE[k];
+    const [label, note, place] = GLOW_WORDS[k];
+    const key = `tune.glow.${k}`;
+    return { kind: 'number', key, label, note, ...dialMarks(key, place), min, max, step: stepOf(min, max), unit: k === 'shadeLeast' ? 'm' : '', get: () => GLOW_TUNE[k], set: (v: number) => tuneGlow({ [k]: v }) };
+  });
+  return { title: 'Ships and bolts on the clouds', dials };
+}
+
 /**
  * The cut's sliders (after the method of the 2016 Stingray clouds plugin and post; `cloudRecipe.ts`), every dial of `RECIPE_TUNE`: each
  * start and its reason are there. More is more of its name. The dials each type's page holds too are the shared start every page reads until
@@ -545,6 +564,11 @@ const STORM_WORDS: Record<StormDial | 'ceiling', readonly [label: string, note: 
   hold: ['Storm takes hold (share of the life)', 'How slowly a new storm takes over from the cloud that stood there. 0 is at once.'],
   rainIn: ['Rain comes in (share of the life)', 'How slowly the rain begins once a storm is full grown. 0 is at once.'],
 };
+/** The lightning's two (`clouds({ tune: { flash: { bright: 2 } } })`), beside the storms that flash; whether it shows at all is the player's own setting, "Lightning flashes". */
+const FLASH_WORDS: Record<FlashDial, DialRow> = {
+  bright: ['Lightning: how bright', 'How bright a flash is, in its cloud and on the land under it. 1 is as it starts; 0 is none.', 'storms'],
+  often: ['Lightning: how often', 'How often the storms flash. Higher is more often, and never more than three flashes in any one second; 0 is never.', 'storms'],
+};
 const STORM_UNITS: Partial<Record<StormDial, string>> = { width: 'km', life: 'min', rise: 'm/s', spread: 'm/s', stream: 'm/s', baseWidth: '×', ringOut: '×' };
 /** The dials in the storms' own order: the life, the anvil, the broad base and the ring, the heaps between storms. */
 const STORM_DIAL_ORDER: readonly StormDial[] = ['most', 'differ', 'width', 'fill', 'life', 'hold', 'grow', 'rise', 'rainIn', 'rainOut', 'linger', 'spread', 'stream', 'upwind', 'anvilIn', 'anvilFade', 'baseWidth', 'baseHeight', 'ring', 'ringOut', 'ringRain', 'heaps'];
@@ -599,6 +623,11 @@ export function stormDialGroup(): DialGroup {
         ...(k === 'hold' || k === 'rainIn' || k === 'anvilIn' ? { text: (v: number) => `${Math.round(v * STORM_TUNE.life * 10) / 10} min at ${Math.round(STORM_TUNE.life)}` } : {}),
       };
     }),
+    ...(Object.keys(FLASH_TUNE) as FlashDial[]).map((k): NumberDial => {
+      const [min, max] = FLASH_RANGE[k];
+      const [label, note, place] = FLASH_WORDS[k];
+      return { kind: 'number', key: `tune.flash.${k}`, label, note, ...dialMarks(`tune.flash.${k}`, place), min, max, step: stepOf(min, max), unit: '', get: () => FLASH_TUNE[k], set: (v: number) => CLOUDS_TUNE_HOOK.tune({ flash: { [k]: v } }) };
+    }),
   ];
   return {
     title: 'Storms',
@@ -609,17 +638,17 @@ export function stormDialGroup(): DialGroup {
 /** The hero storm's tab (the lab's and the debug menu's), named here because the lab stands a storm from it and leaves its dials out of a kept sky. */
 export const HERO_GROUP = 'The hero storm';
 /** The numbers on the tab, in its order: the storm's life, its rain and its turning first, then its shape and its cloud. */
-const HERO_DIAL_ORDER = ['life', 'grown', 'rainAside', 'turns', 'banding', 'size', 'anvilWidth', 'baseWidth', 'skinOut', 'skinIn', 'fill', 'carving', 'wispy', 'density', 'turn', 'fullShape'] as const;
+const HERO_DIAL_ORDER = ['grows', 'fades', 'rainAside', 'turns', 'banding', 'size', 'anvilWidth', 'baseWidth', 'skinOut', 'skinIn', 'fill', 'carving', 'wispy', 'density', 'turn', 'fullShape'] as const;
 /** Each dial's name, its note and its unit; why each starts where it does is beside the number (`cloudHero.ts`). The console's keys are `clouds({ tune: { hero: { carving: 0.3 } } })`. */
 const HERO_WORDS: Record<'weather' | 'chance' | 'tower' | 'anvil' | 'base' | 'leanDownwind' | (typeof HERO_DIAL_ORDER)[number], readonly [label: string, note: string, unit?: string]> = {
-  weather: ['Big storms', 'Whether the weather brings a big storm by itself now and then, on the worlds that can have one. Off, only the small storms come.'],
-  chance: ['Big storm chance', "How many of this world's stormy spells bring a big storm, and beside it about how many hours lie between two. 1 is every spell that is long enough; 0 is never."],
+  weather: ['Big storms', 'Whether the weather brings a big storm with its rain, on the worlds where it rains. Off, only the small storms come.'],
+  chance: ['Big storm chance', "How many of this world's rains bring a big storm, and beside it about how many hours lie between two. 1 is every rain; 0 is never."],
   rainAside: ['Rain falls downwind (km)', "How far down the wind from its tower the storm's rain comes down. Higher is farther off, with the foot of the tower dry; 0 is straight under it.", 'km'],
   tower: ['Whose tower', "Which tower the storm shows: the made shape's, our own storm's in the same place, or none."],
   anvil: ['Whose anvil', "Which anvil the storm shows: the made shape's, our own storm's, or none."],
   base: ['Whose base', "Which low skirt the storm shows under its tower: the made shape's, our own storm's, or none."],
-  life: ['Big storm life (min)', 'How long a big storm lives, from its first heap to the last of its anvil. Higher is a longer life with every part of it slower.', 'min'],
-  grown: ['Stays grown', 'How much of its life the storm stands with its anvil out. Higher is a longer stand, and a quicker growing and dying.'],
+  grows: ['Big storm grows for (min)', 'How long before its rain a big storm begins to build. Higher is an earlier start and a slower climb. It is grown as the rain begins, and stands for as long as it rains.', 'min'],
+  fades: ['Big storm fades for (min)', 'How long after its rain the last of a big storm is gone. Higher is a slower end.', 'min'],
   turns: ['Turns an hour', "How fast the tower's heads and folds go round it. Higher is quicker and lighter to look at; 0 stands still. The anvil never turns.", 'an hour'],
   banding: ['Hero bands (degrees)', "How far the tower's folds lean round it, like the stripes on a barber's pole. Higher is more slanted, and past 10 the heads are drawn out into streaks.", '°'],
   size: ['Hero size', 'How wide the whole storm is. Its height stays the same.', '×'],
@@ -679,7 +708,7 @@ export function heroDialGroup(): DialGroup {
   const weather = heroChoice('weather', ['on', 'off'], () => (HERO_TUNE.weather > 0.5 ? 'on' : 'off'));
   return {
     title: HERO_GROUP,
-    note: "A great storm whose shape was made outside the game. The weather brings one now and then: clouds({ storm: 'next' }) on the console shows this world's next at once, and the lab's Shape and Stand it stands one by hand.",
+    note: "A great storm whose shape was made outside the game. The weather brings one with each rain: clouds({ storm: 'next' }) on the console shows this world's next at once, and the lab's Shape and Stand it stands one by hand.",
     dials: [weather, chanceDial(), pieceDial('tower'), pieceDial('anvil'), pieceDial('base'), ...numbers, lean],
   };
 }
@@ -696,7 +725,7 @@ export const CLOUD_ADVANCED = 'Advanced';
  */
 export function cloudDialGroups(): DialGroup[] {
   const [march, give, look, shadows, stuck] = marchDialGroups();
-  return [sheetDialGroup(), scaleDialGroup(), ...situationDialGroups(), stormDialGroup(), heroDialGroup(), ...profileDialGroups(), ...recipeDialGroups(), look, give, stuck, march, shadows];
+  return [sheetDialGroup(), scaleDialGroup(), ...situationDialGroups(), stormDialGroup(), heroDialGroup(), ...profileDialGroups(), glowDialGroup(), ...recipeDialGroups(), look, give, stuck, march, shadows];
 }
 
 /**

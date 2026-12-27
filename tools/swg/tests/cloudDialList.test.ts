@@ -36,7 +36,7 @@ import { KEPT_PIN_KEY, isKeptPin, keptPinOf, keptPinState, keptSkyArgs, pinKeptS
 import { STORM_TUNE } from '../../../src/sky/clouds/cloudStorm.ts';
 import { CLOUD_SCALE } from '../../../src/sky/clouds/cloudScale.ts';
 import { HERO_SKIN, HERO_TUNE } from '../../../src/sky/clouds/cloudHero.ts';
-import { CLOUD_CLIMATES } from '../../../src/sky/clouds/cloudClimate.ts';
+import { BIG_CHANCE } from '../../../src/sky/clouds/cloudHeroBorn.ts';
 import { noteWords, shelvesOf, type ShelfPart } from '../../../src/ui/dialShelves.ts';
 import { dialMoved, dialStart, dialState, dialText, movedArgs, putDialState, resetDials, snapDial, type ChoiceDial, type Dial, type NumberDial } from '../../../src/ui/dials.ts';
 import { ARGS_MOST, evaluateArgs, readStore, startCalls, togglePin, writeStore, type CallRecord } from '../../../src/ui/debugModel.ts';
@@ -44,6 +44,7 @@ import { LAB_DEFAULTS, LAB_QUIET, labLayer, labPlacesOf, labStageWorld, labTypeO
 import { CloudLab, labGroupsOf } from '../../../src/lab/cloudLab.ts';
 import { PLANETS } from '../../../src/data/planets.ts';
 import { climateFor } from '../../../src/world/weatherSchedule.ts';
+import { rainOn } from './worldRains.ts';
 
 let checks = 0;
 const ok = (cond: boolean, what: string) => {
@@ -58,7 +59,7 @@ type Any = any;
 
 // The run on a world, as an arrival stands it (its start laid), before anything asks for the dials.
 CLOUD_IN.tau = 1_796_000_000.5;
-CLOUD_RUN.attach({ planetId: 'naboo', packId: 'naboo', weights: climateFor('naboo', 5), groundY: 12.5, renderer: null });
+CLOUD_RUN.attach({ planetId: 'naboo', packId: 'naboo', weights: climateFor('naboo', 5), rain: rainOn('naboo'), groundY: 12.5, renderer: null });
 const startNames = CLOUD_RUN.layers.map((l) => l.name);
 const set = cloudDialSet();
 const plain = (d: Dial) => ({ key: d.key, kind: d.kind, label: d.label, note: d.note, page: d.page ?? null, ...(d.kind === 'number' ? { min: d.min, max: d.max, step: d.step, unit: d.unit } : { choices: [...d.choices] }) });
@@ -182,7 +183,7 @@ const plain = (d: Dial) => ({ key: d.key, kind: d.kind, label: d.label, note: d.
   const tab = set.groups.find((g) => g.title === 'The hero storm')!;
   const was = { ...HERO_TUNE };
   const at = (k: string) => tab.dials.find((d) => d.key === `tune.hero.${k}`)!;
-  ok(set.groups[set.groups.indexOf(tab) - 1].title === 'Storms' && tab.dials.length === Object.keys(HERO_TUNE).length + 1 && tab.dials[0].label === 'Big storms' && tab.dials[1].label === 'Big storm chance' && ['Big storm life (min)', 'Stays grown', 'Rain falls downwind (km)', 'Turns an hour', 'Hero bands (degrees)'].every((w) => tab.dials.some((d) => d.label === w)), `the hero storm's tab stands after the Storms', a dial for each of its ${tab.dials.length} numbers: whether the weather brings one and how often first, its life, its rain and its turning among them`);
+  ok(set.groups[set.groups.indexOf(tab) - 1].title === 'Storms' && tab.dials.length === Object.keys(HERO_TUNE).length + 1 && tab.dials[0].label === 'Big storms' && tab.dials[1].label === 'Big storm chance' && ['Big storm grows for (min)', 'Big storm fades for (min)', 'Rain falls downwind (km)', 'Turns an hour', 'Hero bands (degrees)'].every((w) => tab.dials.some((d) => d.label === w)), `the hero storm's tab stands after the Storms', a dial for each of its ${tab.dials.length} numbers: whether the weather brings one and how often first, what it grows and fades for, its rain and its turning among them`);
   const bad: string[] = [];
   const chance = at('chance') as NumberDial;
   for (const d of tab.dials) {
@@ -205,11 +206,11 @@ const plain = (d: Dial) => ({ key: d.key, kind: d.kind, label: d.label, note: d.
     const more = dialText(chance);
     const copied = movedArgs(set);
     chance.hold!.clear();
-    ok(own0 === CLOUD_CLIMATES.naboo.bigStorms && dialStart(set, chance) === own0 && /^0\.12 one in about \d+ hours here$/.test(text) && /^0\.50? one in about \d+ hours here$/.test(more) && copied.includes('hero: { chance: 0.5 }') && chance.get() === own0 && !dialMoved(set, chance), `it says the hours it makes on this world (${text}; ${more}), copies out as the console's line, and goes back to the world's own`);
+    ok(own0 === BIG_CHANCE && dialStart(set, chance) === own0 && /^1(?:\.00)? one in about 3\.\d hours here$/.test(text) && /^0\.50? one in about 7\.\d hours here$/.test(more) && copied.includes('hero: { chance: 0.5 }') && chance.get() === own0 && !dialMoved(set, chance), `it says the hours it makes on this world (${text}; ${more}), copies out as the console's line, and goes back to the world's own`);
     CLOUD_RUN.detach();
     const none = chance.set(0.5);
     ok(chance.get() === 0 && !dialMoved(set, chance) && /^0(?:\.00)?$/.test(dialText(chance).trim()) && /no world stands/.test(none.join()), `and with no world there is none to set (${none.join()})`);
-    CLOUD_RUN.attach({ planetId: 'naboo', packId: 'naboo', weights: climateFor('naboo', 5), groundY: 12.5, renderer: null });
+    CLOUD_RUN.attach({ planetId: 'naboo', packId: 'naboo', weights: climateFor('naboo', 5), rain: rainOn('naboo'), groundY: 12.5, renderer: null });
   }
   // Moved by its own slider or button, it copies out as one console line, and that line puts the same numbers back.
   (at('carving') as NumberDial).set(0.3);

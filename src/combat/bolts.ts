@@ -448,9 +448,13 @@ export class Bolts {
     this.beams.push({ mesh, age: 0, life, width });
   }
 
+  /** The seconds of the last step: a bolt's light on a cloud is the line it flew in it (`cloudGlowRows.ts`). */
+  stepped = 0.5;
+
   /** Fly every bolt on by `dt` and settle what each one struck. */
   update(dt: number, w: BoltWorld): void {
     this.peers = w.physics;
+    this.stepped = dt;
     for (let i = this.beams.length - 1; i >= 0; i--) {
       const b = this.beams[i];
       b.age += dt;

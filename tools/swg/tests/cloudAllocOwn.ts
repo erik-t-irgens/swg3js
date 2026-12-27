@@ -19,9 +19,10 @@ import { HERO_AGE, HERO_TUNE, type HeroHead } from '../../../src/sky/clouds/clou
 import { heroTableInto } from '../../../src/sky/clouds/cloudHeroGpu.ts';
 import { HERO_NOW, HERO_RUN, heroStandAge } from '../../../src/sky/clouds/cloudHeroRun.ts';
 import { STORM_STAND } from '../../../src/sky/clouds/cloudStormTable.ts';
+import { bigStormsBetween } from '../../../src/sky/clouds/cloudHeroBorn.ts';
 import { CARDS, CARD_ASK, CARD_LAY, CARD_MAKE, CARD_MAKING, CARD_MOST, CARD_PIECE, CARD_TUNE, K_ROWS, cardPieceDrawn, cardPieceInto, cardsInto } from '../../../src/sky/clouds/cloudCards.ts';
-import { bigStormAfter } from '../../../src/sky/clouds/cloudHeroBorn.ts';
 import { madeStorm } from './heroShapeMade.ts';
+import { rainOn } from './worldRains.ts';
 
 let scavenges = 0;
 const watch = new PerformanceObserver((list) => {
@@ -41,7 +42,7 @@ I.dayTime = 0.3;
 I.camX = 120.5;
 I.camZ = -340.5;
 const run = CLOUD_RUN;
-run.attach({ planetId: 'naboo', packId: 'naboo', weights: climateFor('naboo', 5), groundY: 12.5, renderer: null });
+run.attach({ planetId: 'naboo', packId: 'naboo', weights: climateFor('naboo', 5), rain: rainOn('naboo'), groundY: 12.5, renderer: null });
 run.setRegions([
   { x: 900, z: -400, r: 1500, kind: 'rain' },
   { x: -3000, z: 2000, r: 2500, kind: 'dust' },
@@ -126,11 +127,11 @@ if (CARDED) {
   CARD_ASK.can = CARD_ASK.lay = true;
   cloudsDebug({ storm: { at: 'here', km: 60, bearing: 40, age: 0.35, layer: 3 } });
 }
-// With the word `weather`: it is the weather's own storm instead, none stood by hand, at a quarter of a second a frame: born in the frames before the first window and
-// alive through all of that one, gone in the second (the clock put half an hour before its birth, its life made six hours long).
+// With the word `weather`: it is the weather's own storm instead, none stood by hand, at an eighth of a second a frame: born in the frames before the first window and
+// alive through all of that one, gone in the second (the clock put before its birth, one of a rain that makes its life a little longer than a window).
 const WEATHER = process.argv.includes('weather');
-const TICK = new Float64Array([WEATHER ? 0.25 : 1]);
-// (Without it the weather's big storms are out: at a second a frame each window is seventeen hours of the clock, and their keeper lays its spells ahead again once in
+const TICK = new Float64Array([WEATHER ? 0.125 : 1]);
+// (Without it the weather's big storms are out: at a second a frame each window is seventeen hours of the clock, and their keeper lays its storms ahead again once in
 // eighteen, in a timer of its own, which would be the one thing a window made.)
 if (!WEATHER) run.big.detach();
 const drew = new Float64Array(1);
@@ -225,20 +226,22 @@ async function measure(warm: number): Promise<Window> {
   return best;
 }
 if (WEATHER) {
-  // The two windows again from the same birth, four times at the most, the least of each kept: the world come to anew each time, half an hour before it.
-  HERO_TUNE.life = 360;
+  // The two windows again from the same birth, four times at the most, the least of each kept: the world come to anew each time, before it.
+  // Its life is 130 minutes, begun 100 seconds before the first window (7500 of them) and over 50 before the second, with none after it until that is done.
+  HERO_TUNE.grows = 60;
+  const rains = bigStormsBetween(run.big.rule!, 1_796_000_000, 1_796_000_000 + 9000 * 3600);
+  const next = rains.find((s, i) => i > 0 && s.rainsOut - s.grown === 55 * 60 && s.grown - rains[i - 1].rainsOut > 2 * 3600 && rains[i + 1].grown - s.rainsOut > 4 * 3600)!;
   let alive: Window = { made: Infinity, scavenges: Infinity };
   let end = alive;
   let lived = 0;
   let after = 0;
   const clean = (w: Window): boolean => w.scavenges === 0 && w.made < 0.05 * N;
   for (let attempt = 0; attempt < 4 && !(clean(alive) && clean(end)); attempt++) {
-    const next = bigStormAfter(run.big.rule!, 1_796_000_000)!;
-    K[0] = next.born - 1800;
+    K[0] = next.grown - 60 * 60 - 2400;
     cloudClockStep();
     I.camX = next.x;
     I.camZ = next.z;
-    run.attach({ planetId: 'naboo', packId: 'naboo', weights: climateFor('naboo', 5), groundY: 12.5, renderer: { compute(_list: unknown): void {} } });
+    run.attach({ planetId: 'naboo', packId: 'naboo', weights: climateFor('naboo', 5), rain: rainOn('naboo'), groundY: 12.5, renderer: { compute(_list: unknown): void {} } });
     run.setLayers(six.map((l) => cleanLayer(l, null)));
     cloudsDebug({ storm: null });
     HERO_RUN.landed = 1;

@@ -14,7 +14,7 @@ import { heroTableInto } from '../../../src/sky/clouds/cloudHeroGpu.ts';
 import { JUMP_HERO, JUMP_HERO_IN, jumpHeroKept } from '../../../src/sky/clouds/cloudJump.ts';
 import { CLOUD_LAYER_VEC4, CLOUD_STACK_FLOATS } from '../../../src/sky/clouds/cloudLayers.ts';
 import { STORM_LAYERS, STORM_LAYER_FLOATS } from '../../../src/sky/clouds/cloudStorm.ts';
-import { STORM_HERO, STORM_IN, STORM_IN_FLOATS, STORM_LIST, STORM_STAND } from '../../../src/sky/clouds/cloudStormTable.ts';
+import { STORM_HERO, STORM_IN, STORM_IN_FLOATS, STORM_LIST, STORM_LIST_FLOATS, STORM_STAND } from '../../../src/sky/clouds/cloudStormTable.ts';
 import { madeStorm } from './heroShapeMade.ts';
 
 let scavenges = 0;
@@ -97,7 +97,7 @@ function frame(): void {
   I[7] = 12.5 * stand.az;
   I[8] = 0.35;
   jumpHeroKept();
-  st[1] += JUMP_HERO[0] + JUMP_HERO[2] + HERO_NOW[0] + BAKE_ROOM[2] + STORM_LIST[3 * 12 + 7];
+  st[1] += JUMP_HERO[0] + JUMP_HERO[2] + HERO_NOW[0] + BAKE_ROOM[2] + STORM_LIST[3 * STORM_LIST_FLOATS + 7];
 }
 function frames(n: number): void {
   for (let i = 0; i < n; i++) frame();
@@ -126,5 +126,5 @@ for (let attempt = 0; attempt < 7; attempt++) {
   if (made >= 0 && (scavenges < best.scavenges || (scavenges === best.scavenges && made < best.made))) best = { made, scavenges };
   if (best.scavenges === 0 && (best.made === 0 || attempt > 1)) break;
 }
-console.log(JSON.stringify({ frames: N, made: best.made, scavenges: best.scavenges, said: Number.isFinite(st[1]) && BAKE_ROOM[0] === 1 && STORM_LIST[3 * 12 + 7] > 1000 }));
+console.log(JSON.stringify({ frames: N, made: best.made, scavenges: best.scavenges, said: Number.isFinite(st[1]) && BAKE_ROOM[0] === 1 && STORM_LIST[3 * STORM_LIST_FLOATS + 7] > 1000 }));
 process.exit(0);

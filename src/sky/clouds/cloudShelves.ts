@@ -22,6 +22,7 @@ export type CloudPlace =
   | 'sunlight'
   | 'edges'
   | 'skylight'
+  | 'shipLight'
   | 'colour'
   | 'storms'
   | 'bigStorm'
@@ -105,6 +106,7 @@ export const CLOUD_SHELVES: readonly CloudShelf[] = [
           { id: 'sunlight', title: 'Sunlight in a cloud' },
           { id: 'edges', title: 'Bright edges and glow' },
           { id: 'skylight', title: "The sky's light in the shade" },
+          { id: 'shipLight', title: 'Ships and bolts on the clouds', note: 'The light of engines and bolts on the clouds near them, and the shadow a ship lays on the clouds under it.' },
         ],
       },
       { id: 'colour', title: 'Colour and dusk', shut: true, note: 'White at noon, colour at a low sun, and the night.', sections: [{ id: 'colour' }] },
@@ -113,7 +115,7 @@ export const CLOUD_SHELVES: readonly CloudShelf[] = [
         title: 'Storms',
         shut: true,
         note: "A storm's life, its anvil and its base. Its fine shape is Cumulonimbus's page, under Shape.",
-        sections: [{ id: 'storms' }, { id: 'bigStorm', title: 'The big storm', note: "The great storm the weather brings now and then. To see this world's next one at once, type clouds({ storm: 'next' }) in the console." }],
+        sections: [{ id: 'storms' }, { id: 'bigStorm', title: 'The big storm', note: "The great storm the weather brings with each rain. To see this world's next one at once, type clouds({ storm: 'next' }) in the console." }],
       },
       { id: 'high', title: 'High clouds', shut: true, note: 'Cirrus and its kin: one thin sheet of ice over everything.', sections: [{ id: 'high' }] },
       {

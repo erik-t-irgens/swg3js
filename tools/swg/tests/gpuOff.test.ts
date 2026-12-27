@@ -78,6 +78,9 @@ GPU_SIDE_FILES.add('src/sky/clouds/cirrusSheetGpu.ts');
 // (`cloudMarch.ts`), the one sun answer (`sunReach.ts`) and the ground; its dial, frame, twin and check's numbers
 // (`cloudSun.ts`) are pure.
 GPU_SIDE_FILES.add('src/sky/clouds/cloudSunGpu.ts');
+// The ships' and bolts' light and shade and the lightning's glow on the clouds, reached only through the march (`cloudMarch.ts`) and the
+// clouds' run (`cloudRun.ts`); their record (`cloudGlow.ts`), its rows (`cloudGlowRows.ts`) and a hull's ellipsoids (`shipEllipsoids.ts`) are pure.
+GPU_SIDE_FILES.add('src/sky/clouds/cloudGlowGpu.ts');
 // The far storms' cards on the card: their picture, their laying and what a march reads of them, reached only through the march
 // (`cloudMarch.ts`); their rule, window and frame (`cloudCards.ts`) are pure.
 GPU_SIDE_FILES.add('src/sky/clouds/cloudCardsGpu.ts');

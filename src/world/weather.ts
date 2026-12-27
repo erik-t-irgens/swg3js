@@ -36,6 +36,7 @@ import {
   effectFor,
   lifeDayOn,
   mixBlocks,
+  rainByLevel,
   rowFor,
   scheduledLevel,
   seedOf,
@@ -87,6 +88,8 @@ export interface WeatherSettings {
   weatherForce: number;
   weatherKind: number;
   lifeDay: number;
+  /** "Lightning flashes": whether the clouds' storms flash (absent, they do). */
+  lightningFlashes?: boolean;
 }
 
 export interface WeatherForce {
@@ -458,6 +461,8 @@ export class Weather {
   drawPass = true;
 
   private settings: WeatherSettings = { weather: true, weatherDensity: 1, rainOpacity: 0.55, wetSurfaces: true, weatherShadows: true, weatherForce: -1, weatherKind: 0, lifeDay: -1 };
+  /** Whether the clouds' storms flash (`World.airFrame` hands it to them): the player's own setting, whatever the Weather setting says. */
+  flashes = true;
   private forced: WeatherForce | null = null;
   /** A force asked to jump there at once; used on the next update. */
   private forceSnap = false;
@@ -827,6 +832,7 @@ export class Weather {
     if (this.settings.weatherForce >= 0 && settings.weatherForce < 0) this.releasing = true;
     // Weather switched back on: the schedule's level arrives as quickly as a release, not over minutes.
     if (!this.settings.weather && settings.weather) this.releasing = true;
+    this.flashes = settings.lightningFlashes !== false;
     this.settings = { weather: settings.weather, weatherDensity: settings.weatherDensity, rainOpacity: settings.rainOpacity, wetSurfaces: settings.wetSurfaces, weatherShadows: settings.weatherShadows, weatherForce: settings.weatherForce, weatherKind: settings.weatherKind, lifeDay: settings.lifeDay };
     this.updateHeldNote();
   }
@@ -884,6 +890,11 @@ export class Weather {
   /** The climate in force and whether the world's own row gave it (the console's). */
   climateNow(): { weights: number[]; own: boolean } {
     return { weights: [...this.weights], own: !!this.climateOwn && this.climateOwn.pack === this.packId };
+  }
+
+  /** How hard rain falls on this world at each whole level by its own table, the same for everybody on it (`rainByLevel`): what brings its big storms. */
+  worldRain(): number[] {
+    return rainByLevel(this.rowsByName.values(), this.sky?.data.blocks ?? [], this.levels);
   }
 
   /** Console: set wet values at once. */
