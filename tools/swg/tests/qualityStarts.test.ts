@@ -93,7 +93,7 @@ const CUT_FROM = '4166634';
 const MOVED: readonly (readonly [StartKey, TierName, unknown])[] = [
   ['clouds.bakePeriod', 'high', 1],
   ['clouds.bakePeriod', 'ultra', 0.5],
-  ...(['high', 'ultra'] as const).flatMap((t) => [['horizon.reach', t, 16_000], ['horizon.lod0', t, 4000], ['horizon.fogCap', t, false]] as const),
+  ...(['high', 'ultra'] as const).flatMap((t) => [['horizon.reach', t, 16_000], ['horizon.lod0', t, 4000], ['horizon.fogCap', t, false], ['landmarks.on', t, true]] as const),
 ];
 {
   const T = await atBase<{ CLOUD_TIER_STEPS: Record<TierName, Any>; CLOUD_TUNE: Any }>('src/sky/clouds/cloudTune.ts', CUT_FROM);
@@ -386,21 +386,18 @@ function lowOf(key: string): unknown {
 {
   const T = LM.LANDMARK_TUNE;
   const row = TIER_TABLE['landmarks.on'] as unknown as boolean[];
-  const stood = [...row];
-  ok(row.join() === 'false,false,false,false' && T.on === false, 'off at every quality, for the memory they hold over Naboo, until the owner says otherwise');
+  ok(row.join() === 'false,false,true,true', 'on at High and at Ultra, by the owner\'s word, and off below for the card\'s memory they hold');
   const at = (keep: string | null, tier: string): boolean => {
     LM.LANDMARK_STARTS.free('on');
     LM.landmarksKept(keep);
     QS.standAtQuality(tier);
     return T.on;
   };
-  row[2] = true;
-  row[3] = true;
   try {
     const free = TIER_NAMES.map((t) => at(null, t));
     const off = TIER_NAMES.map((t) => at('0', t));
     const on = TIER_NAMES.map((t) => at('1', t));
-    ok(free.join() === 'false,false,true,true', `one word in the table at High and one at Ultra turns them on there (${free.join(', ')})`);
+    ok(free.join() === 'false,false,true,true', `and the game goes by the table (${free.join(', ')})`);
     ok(off.every((v) => !v) && on.every((v) => v), 'and what was switched by hand, off or on, stands at every quality');
     ok(at('nonsense', 'high') === true, 'a kept word that is neither is none');
     // The slider: off chosen where the quality has it on is kept off, on chosen where it starts on is kept on, and only its ↺ lets go.
@@ -430,7 +427,6 @@ function lowOf(key: string): unknown {
     QS.standAtQuality('high');
     ok(F.LANDMARK_TUNE.on === true, '(planted: the kept word not held, High turns them on over it)');
   } finally {
-    row.splice(0, row.length, ...stood);
     LM.LANDMARK_STARTS.free('on');
     QS.standAtQuality('high');
   }

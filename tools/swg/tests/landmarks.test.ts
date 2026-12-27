@@ -32,7 +32,7 @@ const reset = () => Object.assign(LANDMARK_TUNE, LANDMARK_DEFAULTS);
 
 // ---- the rules ------------------------------------------------------------------------------------------------------------
 {
-  ok(!LANDMARK_DEFAULTS.on && LANDMARK_DEFAULTS.k === 400 && LANDMARK_DEFAULTS.minSize === 12, 'the size rule ships off, at 400 half-spans and 12 m');
+  ok(LANDMARK_DEFAULTS.on && LANDMARK_DEFAULTS.k === 400 && LANDMARK_DEFAULTS.minSize === 12, 'the size rule starts on, as High has it, at 400 half-spans and 12 m');
   ok(isLandmark(12, false, 0, true, 12) && !isLandmark(11.9, false, 0, true, 12) && !isLandmark(50, false, 0, false, 12), 'by size: 12 m and over with the rule on, nothing with it off');
   ok(isLandmark(0.5, true, 0, false, 12) && isLandmark(0.5, false, 300, false, 12), "a row's own `landmark` or `drawDistance` makes one whatever its size and whether the rule is on or not");
   ok(landmarkRange(15, 0, 400) === 6000 && landmarkRange(15, 800, 400) === 800 && landmarkRange(0.5, 9000, 400) === 9000, "k half-spans, else the row's own reach, both ways (a big wall let go early, a small beacon kept far)");
@@ -40,8 +40,8 @@ const reset = () => Object.assign(LANDMARK_TUNE, LANDMARK_DEFAULTS);
   ok(!landmarkWants(10, 3328, true, 0.05, true), 'never while the streamer holds it finer');
   ok(farTilesReach(6, 512) === 3328, "the far tiles' reach at the default six: 3.3 km");
   ok(landmarkSweepDue(0, 9, 3000, 3000) && landmarkSweepDue(0.3, 0, 3000, 3000) && landmarkSweepDue(0, 0, 3100, 3000) && !landmarkSweepDue(0.1, 2, 3010, 3000), 'a sweep is due on 8 m moved, a quarter second, or the reach moving 2%');
-  const said = tuneLandmarks({ k: 600, minSize: -3, loads: 2.6, drawn: 'off', on: true, nope: 1 });
-  ok(LANDMARK_TUNE.k === 600 && LANDMARK_TUNE.minSize === LANDMARK_MIN_SIZE_FLOOR && LANDMARK_TUNE.loads === 3 && LANDMARK_TUNE.drawn === false && !LANDMARK_TUNE.on, `the tune takes numbers held to their floors and a switch, and leaves 'on' to the console (${said.join('; ')})`);
+  const said = tuneLandmarks({ k: 600, minSize: -3, loads: 2.6, drawn: 'off', on: false, nope: 1 });
+  ok(LANDMARK_TUNE.k === 600 && LANDMARK_TUNE.minSize === LANDMARK_MIN_SIZE_FLOOR && LANDMARK_TUNE.loads === 3 && LANDMARK_TUNE.drawn === false && LANDMARK_TUNE.on, `the tune takes numbers held to their floors and a switch, and leaves 'on' to the console (${said.join('; ')})`);
   ok(said.length === 2, 'and says what it would not take');
   // The review round: the index asks the size rule only of the streamer's first size tier, so a least half-span under that
   // tier's own collects nothing more; the tune and the dial both stop there, and the editor's words cannot promise past it.
@@ -52,6 +52,7 @@ const reset = () => Object.assign(LANDMARK_TUNE, LANDMARK_DEFAULTS);
   const dialSaid = minDial?.kind === 'number' ? minDial.set(30) : [];
   ok(LANDMARK_TUNE.minSize === 30 && dialSaid.includes(MIN_SIZE_TAKEN) && /curtain/.test(MIN_SIZE_TAKEN), `the dial writes it and says it is taken behind a curtain or at the next arrival, never by a frame ("${dialSaid.join('; ')}")`);
   reset();
+  LANDMARK_TUNE.on = false;
   ok(/6000 m by its size, by its own word/.test(farCopyWords({ landmark: true }, 15)) && /800 m, its own reach/.test(farCopyWords({ drawDistance: 800 }, 15)) && /size rule is off/.test(farCopyWords({}, 15)), "the editor's words: its own word, its own reach, or the rule off");
   LANDMARK_TUNE.on = true;
   ok(/6000 m by its size/.test(farCopyWords({}, 15)) && /under the size rule's 12 m/.test(farCopyWords({}, 3)), 'and by the size rule on, or under its least');
@@ -172,6 +173,7 @@ async function frame(h: Harness, lm: LandmarkIndex<never>, x: number, z: number,
 // Day one: with the switch off and no row's field, nothing is collected, loaded or drawn, and the streamer is b9c1611's.
 {
   reset();
+  LANDMARK_TUNE.on = false;
   const picture = (x: Harness): string =>
     x.scene.children
       .map((c) => {

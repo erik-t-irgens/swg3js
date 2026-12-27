@@ -5496,13 +5496,17 @@ export class LayoutStreamer {
     return best;
   }
 
+  /** Whether a building has rooms and no passable doorway between any of them and outside (`doorlessNear`'s own rule). */
+  isDoorless(b: Building): boolean {
+    return !!b.model.def.cells?.length && !b.model.portals.some((p) => p.passable && p.links.some((l) => l.from === 0 || l.to === 0));
+  }
+
   doorlessNear(pos: THREE.Vector3): Building | null {
     let best: Building | null = null;
     let bestD = Infinity;
     for (const b of this.buildings) {
       const d = Math.hypot(b.x - pos.x, b.z - pos.z);
-      if (d > b.radius + 6 || !(b.model.def.cells?.length) || d >= bestD) continue;
-      if (b.model.portals.some((p) => p.passable && p.links.some((l) => l.from === 0 || l.to === 0))) continue;
+      if (d > b.radius + 6 || d >= bestD || !this.isDoorless(b)) continue;
       bestD = d;
       best = b;
     }

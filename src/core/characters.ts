@@ -54,6 +54,12 @@ export interface SavedCharacter {
   /** Where it last stood, and which way it faced; absent until it has been played. */
   pos?: [number, number, number];
   heading?: number;
+  /**
+   * The room of the building it stood in there, by the building's own number for it: what puts it back in that room and not
+   * merely at that spot, since a room is otherwise come into by walking through its door. Absent outside, and on a record
+   * from before it was kept.
+   */
+  room?: number;
   created: number;
   played: number;
   /** Everything the character owns, worn and held included, by catalogue id. Absent on a record from before the backpack. */
@@ -125,10 +131,11 @@ export interface SavedCharacter {
  * A record's place made fit to stand in, in place: a `pos` that is not three finite numbers is taken off (the character
  * then arrives at the world's own arrival point), and a `heading` that is not a finite number becomes 0 (facing north).
  * JSON writes a NaN as `null`, so a heading that once went NaN (`__debug.look()` with nothing in it did that) came back
- * as `null`, passed every "is it there" test and stopped the next arrival with `null.toFixed`. Returns whether anything
- * was mended. Pure: it touches only the record handed to it.
+ * as `null`, passed every "is it there" test and stopped the next arrival with `null.toFixed`. A `room` that is no room's
+ * number, or that has lost its place, is taken off: the character then stands at the place, outside. Returns whether
+ * anything was mended. Pure: it touches only the record handed to it.
  */
-export function mendPlace(c: { pos?: unknown; heading?: unknown }): boolean {
+export function mendPlace(c: { pos?: unknown; heading?: unknown; room?: unknown }): boolean {
   let mended = false;
   const p = c.pos;
   if (p !== undefined && !(Array.isArray(p) && p.length === 3 && p.every((v) => typeof v === 'number' && Number.isFinite(v)))) {
@@ -137,6 +144,10 @@ export function mendPlace(c: { pos?: unknown; heading?: unknown }): boolean {
   }
   if (c.heading !== undefined && !(typeof c.heading === 'number' && Number.isFinite(c.heading))) {
     c.heading = 0;
+    mended = true;
+  }
+  if (c.room !== undefined && !(c.pos !== undefined && Number.isInteger(c.room) && (c.room as number) > 0)) {
+    delete c.room;
     mended = true;
   }
   return mended;

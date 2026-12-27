@@ -19599,12 +19599,14 @@ class App {
     // where arriving compiles the whole scene, the held models included.
     await this.equipment.restoreHeld();
     this.loadingScreen.setProgress(0.04);
+    // The room of a building it was kept in, stood in again below once that building is in (a dungeon copy finds its own).
+    const keptRoom = planet.space || planet.instances ? 0 : (c.room ?? 0);
     // The world's own arrival (Mustafar's landing deck), worked out from its places file before the world is in: where
     // a character new to it stands, and where a death on it comes round.
     const home = await this.homeOf(planet, c.zone);
     // A character kept in a dungeon copy is in a room, which can lie below the ground: not lifted onto it; nor one new to a
     // world whose arrival is a room (Echo Base's hangar, the old tutorial's hall), stood in it below once the world is in.
-    this.arriveIndoors = !!planet.instances || (!c.pos && !!home?.room);
+    this.arriveIndoors = !!planet.instances || keptRoom > 0 || (!c.pos && !!home?.room);
     this.arrive(planet, c.zone, c.pos ? new THREE.Vector3(c.pos[0], c.pos[1], c.pos[2]) : undefined, home);
     if (c.heading !== undefined) {
       this.player.heading = c.heading;
@@ -19620,12 +19622,14 @@ class App {
     // A character saved in the air on a shuttle trip to a port with no pad was kept at that port's place
     // with the ground's height (`ShuttleRide.keepPlace`), and at Theed Starport that ground is under the
     // royal hangar's deck: back at a port's own place, it is stood in as an arrival there is.
-    if (c.pos && !planet.space && (await this.atPortPlace())) this.standInPort();
+    if (keptRoom > 0) this.standInKeptRoom(keptRoom);
+    else if (c.pos && !planet.space && (await this.atPortPlace())) this.standInPort();
     // A character new to a world whose arrival is a room stands in it now that its building is in.
     if (!c.pos && home?.room) this.standInHomeRoom(home);
     // A character kept inside a dungeon copy comes back in it, its way out the one this browser kept.
     this.wayBack = this.keptWayBack();
-    if (planet.instances) await this.enterCopy(null, null, true);
+    const inCopy = planet.instances || (keptRoom > 0 && !!instanceOfTemplate(this.world.buildingHere?.template ?? ''));
+    if (inCopy) await this.enterCopy(null, null, true);
     this.arriveIndoors = false;
     c.played = Date.now();
     upsertCharacter(c);
@@ -20630,6 +20634,7 @@ class App {
       c.planet = keptThere.id;
       c.zone = keptThere.zones?.find((z) => z.pack === kept.pack)?.id;
       c.pos = [Number(kept.x.toFixed(2)), Number(kept.y.toFixed(2)), Number(kept.z.toFixed(2))];
+      delete c.room;
       if (Number.isFinite(p.heading)) c.heading = Number(p.heading.toFixed(3));
       c.played = Date.now();
       upsertCharacter(c);
@@ -20648,6 +20653,12 @@ class App {
     }
     c.planet = this.world.planet?.id ?? c.planet;
     c.zone = this.zone;
+    // And the room it stands in there, for its own body's place alone: none for a place kept for it (a shuttle's end, the
+    // editor's return point, the ground under a ship in flight). A page closed behind the screen that is bringing it back
+    // to its room has not stood it there yet, and leaves the room it was kept in.
+    const room = at === p.worldPos ? (this.world.cellState?.cell ?? 0) : 0;
+    if (room > 0) c.room = room;
+    else if (!this.arriveIndoors) delete c.room;
     // Never a NaN into the record: JSON writes it as null, and a null place kept the character out of the world. A place
     // that is not finite leaves the last good one standing.
     if (Number.isFinite(at.x) && Number.isFinite(at.y) && Number.isFinite(at.z)) c.pos = [Number(at.x.toFixed(2)), Number(at.y.toFixed(2)), Number(at.z.toFixed(2))];
@@ -21830,6 +21841,36 @@ class App {
     if (!inside) return false;
     p.reset(inside);
     this.physics.stepOnce();
+    return true;
+  }
+
+  /**
+   * Put a character back in the room it was kept in, where it stands. Its arrival was left where it was, since a room can
+   * lie under the ground; should the building not be there any more (a house taken down since), or be one with no way out
+   * that is known, it is lifted onto the ground here as any arrival is.
+   */
+  private standInKeptRoom(room: number): void {
+    const p = this.player;
+    this.physics.stepOnce();
+    if (!(this.world.enterCellAt(p.pos, room) > 0 && this.wayOutKept())) {
+      this.world.cellState = null;
+      const ground = this.world.terrain.heightAt(p.pos.x, p.pos.z);
+      if (p.pos.y < ground + 0.05) p.reset(p.pos.clone().setY(ground + 0.1));
+    }
+    this.physics.stepOnce();
+  }
+
+  /**
+   * Whether the player can leave the building they are in: on foot by its doors, or, where it has none and they were let in
+   * (E at a doorless building), by its way out, which is made again here from the way back this browser kept. A dungeon's
+   * copy makes its own (`enterCopy`).
+   */
+  private wayOutKept(): boolean {
+    const here = this.world.buildingHere;
+    const entry = this.world.doorlessEntryHere();
+    if (!here || !entry || instanceOfTemplate(here.template)) return true;
+    if (!this.keptWayBack()) return false;
+    this.instanceHere = { def: this.doorlessDef(here.template), object: here.object, x: here.x, z: here.z, template: here.template, arrival: entry.at.clone(), cell: entry.cell };
     return true;
   }
 
@@ -35104,7 +35145,7 @@ class App {
         this.physics.stepOnce();
         const here = this.world.buildingHere;
         if (here) {
-          const def: InstanceDef = instanceOfTemplate(here.template) ?? { kind: 'doorless', name: here.template.replace(/^.*\/shared_|\.iff$/g, '').replace(/_/g, ' '), planet: this.world.planet.id, templates: [here.template], room: '', exits: [] };
+          const def = instanceOfTemplate(here.template) ?? this.doorlessDef(here.template);
           if (this.world.planet.instances) {
             // Back into a copy from the empty sky between them (a walker who left its rooms some other way): the
             // way back is still the one the copy was come into by, and never a spot out there, which is nowhere
@@ -35645,6 +35686,11 @@ class App {
   // ticket taker, the Star Destroyer and the Avatar Platform from a ship docked at them, and the rest at the
   // thing the world places at each one's way in. Every way in keeps where the player came from (`WayBack`),
   // and the way out is where they came in, a dungeon's own exits, and the corvette's escape pods.
+
+  /** A building with no way in on foot that is no dungeon of the list, as one: its way out is where the player was let in. */
+  private doorlessDef(template: string): InstanceDef {
+    return { kind: 'doorless', name: template.replace(/^.*\/shared_|\.iff$/g, '').replace(/_/g, ' '), planet: this.world.planet.id, templates: [template], room: '', exits: [] };
+  }
 
   /** Where the way back is kept for a character in this browser: a convenience, which falls back on the dungeon's own way in. */
   private wayBackKey(): string {

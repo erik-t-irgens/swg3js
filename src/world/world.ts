@@ -11345,6 +11345,15 @@ export class World {
     return b ? { label: b.model.def.id.replace(/_/g, ' ') } : null;
   }
 
+  /**
+   * Where the player was let into the building they are in, when it is one nobody walks out of (`enterDoorless`'s own spot
+   * and room); null in any other, and outside.
+   */
+  doorlessEntryHere(): { at: THREE.Vector3; cell: number } | null {
+    const b = this.cellState?.building;
+    return b && this.layoutStream?.isDoorless(b) ? this.layoutStream.entryOf(b) : null;
+  }
+
   describeDoorless(pos: THREE.Vector3): ReturnType<LayoutStreamer['describeDoorless']> {
     return this.layoutStream?.describeDoorless(pos) ?? [];
   }

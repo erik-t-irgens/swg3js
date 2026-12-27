@@ -137,10 +137,9 @@ export const TIER_TABLE: { readonly [K in TierKey]: Row<Settings[K]> } & { reado
   'horizon.lod0': [1400, 1400, 4000, 4000],
   'horizon.fogCap': [true, true, false, false],
 
-  // ---- Big buildings kept far off by their size (`landmarkMath.ts`): off everywhere, since over Naboo they hold 250 to 1,080 MB more of
-  // the card's memory and half a gigabyte was the most to spend: whether they are worth that is the owner's word. `true` in the third
-  // and the fourth place turns them on at High and at Ultra, and nothing else has to change.
-  'landmarks.on': [false, false, false, false],
+  // ---- Big buildings kept far off by their size (`landmarkMath.ts`): on at High and at Ultra by the owner's word (2026-12-27), who was
+  // told their price: over Naboo they hold 250 to 1,080 MB more of the card's memory. Low and Medium leave them out for it.
+  'landmarks.on': [false, false, true, true],
 
   // ---- The moons and planets in the sky (`bodyTier.ts`): the form their air is drawn in, the steps through it, and the largest share of
   // the screen a body's air is still marched at (past it, painted).
