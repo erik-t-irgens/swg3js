@@ -25,6 +25,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import * as THREE from 'three';
 import { extractOldSrc, REPO } from './airTrees.ts';
 import { leanAligned, leanStartsHeld } from './leanLanes.ts';
+import { rainsOn } from './worldRains.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 let checks = 0;
@@ -292,7 +293,8 @@ const ASK = { light: 0.05, heavy: 0.1, storm: 0.2 } as const;
   const moved: string[] = [];
   const stormDecks: string[] = [];
   for (const w of [...(N.CL.climateWorlds() as string[]), 'nowhere']) {
-    const now = N.CL.cloudStartFor(w, w).layers as Any[];
+    // (As the run asks for it, told whether the world's own weather rains.)
+    const now = N.CL.cloudStartFor(w, w, undefined, rainsOn(w).includes(true)).layers as Any[];
     const was = O.CL.cloudStartFor(w, w).layers as Any[];
     // (No world starts with its Middle deck; every other deck is the build before's in its order.)
     const kept = was.filter((L) => L.name !== N.CL.DECK_NAMES.middle);
@@ -312,7 +314,8 @@ const ASK = { light: 0.05, heavy: 0.1, storm: 0.2 } as const;
   }
   ok(moved.length === 0, `every deck the build before laid but the Middle deck, out of every start, and the three low decks given rolls, is its own to the bit at every level, every world (${moved.join(', ') || 'none moved'})`);
   ok(rolled.sort().join() === 'dantooine,naboo,taanab', `and of those three low decks only the types and their shares have moved, and Taanab's base, every other field the build before's (${rolled.join(', ')})`);
-  ok(stormDecks.join() === 'naboo,corellia,talus,endor,rori,kashyyyk', `a storm deck of cumulonimbus alone at the low deck's base, laying no cloud of its own and bearing storms only at the levels SWG thunders at, on the worlds whose low deck held none: ${stormDecks.join(', ')}`);
+  // (Taanab, where SWG never thunders, has one that bears no storm by itself: its rains' big storms stand in it.)
+  ok(stormDecks.join() === 'naboo,corellia,talus,endor,rori,kashyyyk,taanab', `a storm deck of cumulonimbus alone at the low deck's base, laying no cloud of its own and bearing storms only at the levels SWG thunders at, on the worlds whose low deck held none: ${stormDecks.join(', ')}`);
   // (The start's third.)
   const nab = N.CL.cloudStartFor('naboo', 'naboo').layers[2];
   ok(JSON.stringify(nab.levelShares) === JSON.stringify([[0, 0, 0.05, 0.1, 0.2]]) && nab.cover.every((c: number) => c === 0), "Naboo's storm deck: its share by level the thunder's (its storms' potential), its cover nought at every level (the check of step 3: its storms alone draw it)");

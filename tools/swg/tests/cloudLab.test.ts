@@ -1012,7 +1012,7 @@ const ok = (what: string) => {
       L.stormStep(0.5);
       const m = HERO_AGE[4];
       L.stormStep(0.5);
-      assert.ok(Math.abs(HERO_AGE[4] - m - 1) < 1e-9 && STORM_STAND[4] > 0.35 && STORM_STAND[4] < 0.36, `a made storm's minute is its own clock's (${m.toFixed(2)} to ${HERO_AGE[4].toFixed(2)}, ${STORM_STAND[4].toFixed(4)} of its life)`);
+      assert.ok(Math.abs(HERO_AGE[4] - m - 1) < 1e-9 && STORM_STAND[4] > 0.35 && STORM_STAND[4] < 0.38, `a made storm's minute is its own clock's (${m.toFixed(2)} to ${HERO_AGE[4].toFixed(2)}, ${STORM_STAND[4].toFixed(4)} of its life)`);
       L.stormShow();
       const [shown, slid] = [(L.fields.get('lab.storm.age') as FakeEl).value, row.children.find((c) => c.type === 'range')!.value];
       assert.ok(Math.abs(Number(shown) - STORM_STAND[4]) < 1e-3 && Number(slid) === STORM_STAND[4], `its number and its slider go with it (${shown}, ${slid})`);

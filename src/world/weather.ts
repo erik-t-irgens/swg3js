@@ -30,6 +30,7 @@ import {
   effectFor,
   lifeDayOn,
   mixBlocks,
+  rainByLevel,
   rowFor,
   scheduledLevel,
   seedOf,
@@ -753,6 +754,11 @@ export class Weather {
   /** The climate in force and whether the world's own row gave it (the console's). */
   climateNow(): { weights: number[]; own: boolean } {
     return { weights: [...this.weights], own: !!this.climateOwn && this.climateOwn.pack === this.packId };
+  }
+
+  /** How hard rain falls on this world at each whole level by its own table, the same for everybody on it (`rainByLevel`): what brings its big storms. */
+  worldRain(): number[] {
+    return rainByLevel(this.rowsByName.values(), this.sky?.data.blocks ?? [], this.levels);
   }
 
   /** Console: set wet values at once. */

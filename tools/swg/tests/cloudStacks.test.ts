@@ -16,6 +16,7 @@ import { editLayer, keepLine, type StackHost } from '../../../src/sky/clouds/clo
 import { CloudDrift, KEPT_STEPS } from '../../../src/sky/clouds/cloudMap.ts';
 import { STORM_IN, stormLayerRowsInto } from '../../../src/sky/clouds/cloudStormTable.ts';
 import { climateFor, seedOf, STEP_SECONDS } from '../../../src/world/weatherSchedule.ts';
+import { rainsOn } from './worldRains.ts';
 
 let checks = 0;
 const ok = (cond: boolean, what: string) => {
@@ -30,10 +31,13 @@ const ok = (cond: boolean, what: string) => {
   const worlds = climateWorlds();
   for (const w of ['tatooine', 'naboo', 'corellia', 'talus', 'dantooine', 'lok', 'endor', 'yavin4', 'dathomir', 'rori', 'kashyyyk', 'mustafar']) ok(worlds.includes(w), `${w} has a starting stack`);
   for (const w of [...worlds, 'nowhere']) {
-    const s = cloudStartFor(w, w);
+    const rains = w === 'nowhere' || rainsOn(w).includes(true);
+    const s = cloudStartFor(w, w, null, rains);
     // The owner's late word of 24 November: every world starts from 2.1's three decks, one layer each, named for its deck.
-    // Step 3's part 1: and a world where SWG's rows thunder over a low deck holding no cumulonimbus, its storm deck after them.
-    const stormDeck = !!CLOUD_CLIMATES[w]?.thunder && !CLOUD_CLIMATES[w].low.types.includes('cumulonimbus');
+    // And a world where SWG's rows thunder, or where it rains, over a low deck holding no cumulonimbus: its storm deck after them.
+    const stormDeck = (!!CLOUD_CLIMATES[w]?.thunder || rains) && !s.layers[0].types.includes('cumulonimbus');
+    // (One laid for the big storm alone brings no storm of our own and makes no cloud, at any level.)
+    if (stormDeck && !CLOUD_CLIMATES[w]?.thunder) ok(s.layers[2].levelShares!.flat().every((v) => v === 0) && s.layers[2].cover.every((v) => v === 0), `${w}: its storm deck stands idle but for the big storm its rains bring`);
     // (No world starts with its Middle deck; its starts stand for a deck he adds, `cloudDeckFor`.)
     ok(s.layers.map((l) => l.name).join() === `Low deck,High deck${stormDeck ? ',Storm deck' : ''}`, `${w}: the Low and High decks, one layer each${stormDeck ? ', and its storm deck' : ''}`);
     const [lo, hi] = s.layers;
@@ -245,7 +249,7 @@ const ok = (cond: boolean, what: string) => {
   const shown = main.slice(main.indexOf('  private refreshPlacesShown(): void {'), main.indexOf('  private refreshPlacesShown(): void {') + 2500);
   ok(shown.includes('cl.run.regionSource ??= () => cl.regionsOf(this.placesNow());') && shown.includes('cl.run.regionsMoved();') && shown.includes('if (GPU.webgpu && GPU.rt) {'), "the places' index handed to the clouds whenever the places are shown, on WebGPU alone");
   const attach = run.slice(run.indexOf('  attach(o: {'), run.indexOf('  deckOf(deck: CloudDeckId)'));
-  ok(attach.includes('this.regionsMoved();') && attach.includes('cloudStartFor(o.planetId, o.packId, this.borrowId)'), 'the run asks for the regions and takes the borrowed world at every arrival');
+  ok(attach.includes('this.regionsMoved();') && attach.includes('cloudStartFor(o.planetId, o.packId, this.borrowId, rains.includes(true))'), 'the run asks for the regions, takes the borrowed world and says whether it rains there, at every arrival');
   ok(/sf\.regions = this\.regionsN;/.test(run) && /packBands\(this\.stackF, this\.count, this\.bandsF, sf\.bandTop\)/.test(run), "the frame hands the regions to the packing and the band tops to the bands");
   ok(world.includes('const borrowId = this.planet.ground?.pack ?? this.planet.borrowSky ?? null;') && world.includes('packId: this.packId, borrowId,'), "the world hands the clouds the world whose ground rules or sky it borrows");
 }

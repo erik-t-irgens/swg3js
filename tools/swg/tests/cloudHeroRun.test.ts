@@ -459,19 +459,20 @@ const HERE = [CAM[0] + 9000, CAM[2] - 4000];
     const low = seen.map((s) => N.ST.STORM_BAND_IN[l0] + s.open);
     ok(seen.every((s) => s.band >= s.top - 1e-6) && seen[0].band < 6000 && low[0] < 6000 && low[0] < low[1] && low[1] < low[2] && low[2] < low[3], `and its layer's band is held open to its top at each and grows with it: walked to ${low.slice(0, 4).map((v) => (v / 1000).toFixed(1)).join(', ')} km as it climbs to ${seen.slice(0, 4).map((s) => (s.top / 1000).toFixed(1)).join(', ')}`);
     // By its minutes on the console, and by the call a storm of the weather's is aged with: one clock.
-    stand(N, { at: HERE, minutes: 90, shape: 'large-storm' });
+    stand(N, { at: HERE, minutes: 50, shape: 'large-storm' });
     const held = N.TB.STORM_STAND[4];
     for (let f = 0; f < 2; f++) N.RUN.CLOUD_RUN.frame();
     const said = HR.heroReport().minutes;
-    HE.HERO_AGE[4] = 90;
+    const own = [...HE.HERO_AGE.subarray(5)];
+    HE.HERO_AGE[4] = 50;
     HR.heroStandAge();
-    const same90 = Object.is(N.TB.STORM_STAND[4], held);
-    HE.HERO_AGE[4] = 181;
+    const same50 = Object.is(N.TB.STORM_STAND[4], held);
+    HE.HERO_AGE[4] = 91;
     HR.heroStandAge();
     const over = N.TB.STORM_STAND[4];
     HE.HERO_AGE[4] = 0;
     HR.heroStandAge();
-    ok(said === 90 && same90 && over >= 1 && N.TB.STORM_STAND[4] === 0, `held at 90 of its 180 minutes it stands at ${held.toFixed(3)} of a life; at its birth the stand is told nought, and once its life is done one or over`);
+    ok(said === 50 && same50 && own.join() === '15,75,90' && over >= 1 && N.TB.STORM_STAND[4] === 0, `one stood by hand grows and fades by its two sliders and stands an hour between: held at 50 of its 90 minutes it stands at ${held.toFixed(3)} of a life; at its birth the stand is told nought, and once its life is done one or over`);
     N.TB.STORM_STAND[4] = 0.35;
   }
   stand(N, null);
@@ -593,7 +594,7 @@ const HERE = [CAM[0] + 9000, CAM[2] - 4000];
     let least = Infinity;
     let most = 0;
     let born = 0;
-    for (; frames < 420; frames++) {
+    for (; frames < 240; frames++) {
       const was = st[4];
       HR.heroStoodOn(0.5);
       if (st[4] < was) born++;

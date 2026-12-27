@@ -100,13 +100,13 @@ const REVIEW: Readonly<Record<string, string>> = {
 const MERGED: Record<string, string> = { 'tune.look.glow': 'tune.look.innerGlow', 'tune.profile.todayGlow': 'tune.look.innerGlow' };
 for (const t of ['stratus', 'stratocumulus', 'cumulus', 'towering', 'cumulonimbus', 'nimbostratus']) for (const [end, k] of [['From', 'from'], ['To', 'to']]) MERGED[`tune.recipe.${t}${end}`] = `tune.sheets.${t}.base.${k}`;
 for (const k of ['anvil', 'anvilDepth', 'anvilLean']) MERGED[`tune.recipe.${k}`] = `tune.sheets.cumulonimbus.base.${k}`;
-/** Gone, with what they did at their start kept. (`give.farLeast` went with the review itself.) */
-const GONE = ['tune.march.bakeRealClock', 'tune.march.bakeKeep', 'tune.give.farLeast'];
+/** Gone, with what they did at their start kept. (`give.farLeast` went with the review itself; a big storm's life is its rain's now, with what it grows and fades for.) */
+const GONE = ['tune.march.bakeRealClock', 'tune.march.bakeKeep', 'tune.give.farLeast', 'tune.hero.life', 'tune.hero.grown'];
 
 /** What the review never listed, by the heading each stands under (`CloudPlace`); the ice's rows are cirrus's page's. */
 const UNLISTED: Readonly<Record<string, string>> = {
   edges: 'tune.look: innerGlow',
-  bigStorm: 'tune.hero: weather chance rainAside life grown turns banding tower anvil base size anvilWidth baseWidth skinOut skinIn fill carving wispy density turn fullShape leanDownwind',
+  bigStorm: 'tune.hero: weather chance grows fades rainAside turns banding tower anvil base size anvilWidth baseWidth skinOut skinIn fill carving wispy density turn fullShape leanDownwind',
   high: 'ice: thickness deepest size oftenPlain oftenFibres oftenHooks oftenKnots oftenRipples fullSky fullFrom fullTo veilDepth iceSharp iceBroad iceEven bounce skyLight passFade',
   kinds: 'types: cells stretch density wet base thickness cellSize',
   mapWorkings: 'tune.map: wetNarrow holdMean holdEnds sheetScale mixContrast regionEdge regionCover regionWet regionDustClear regionDustBelow slopeReach leeReach hScale slopeRef groundSmooth orogRoom',
@@ -382,7 +382,9 @@ const TOGETHER = ['cloudRecipe', 'cloudSheets', 'cirrusSheet'];
     const pages = Object.entries(MERGED).filter(([k]) => k.startsWith('tune.recipe.')).filter(([k, to]) => num(to).get() !== G[k.replace('tune.recipe.', '')]).map(([k, to]) => `${k} ${G[k.replace('tune.recipe.', '')]}, ${to} ${num(to).get()}`);
     ok(pages.length === 0 && Object.values(MERGED).every((to) => !dialMoved(set, at(to))), `each type's curve and the older anvil start on their own pages where they started for all (${pages.join('; ')})`);
     const worlds = [...climateWorlds(), 'nowhere'];
-    const other = worlds.filter((w) => JSON.stringify(C.cloudStartFor(w, w)) !== JSON.stringify(cloudStartFor(w, w)));
+    // (But for what that build told its big storms by, which is no cloud.)
+    const plain = (s: Any): string => JSON.stringify({ ...s, thunder: undefined, bigStorms: undefined });
+    const other = worlds.filter((w) => plain(C.cloudStartFor(w, w)) !== plain(cloudStartFor(w, w)));
     ok(worlds.length === C.climateWorlds().length + 1 && other.length === 0, `every world's layers and scale as they stood (${worlds.length} worlds; ${other.join(', ')})`);
     // A start moved is caught, whichever table it stands in.
     const F = await withFault<{ CLOUD_LOOK: Record<string, number> }>(file('cloudShape'), '\n  albedo: 0.99,', '\n  albedo: 0.98,');

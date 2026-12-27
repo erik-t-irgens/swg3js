@@ -609,17 +609,17 @@ export function stormDialGroup(): DialGroup {
 /** The hero storm's tab (the lab's and the debug menu's), named here because the lab stands a storm from it and leaves its dials out of a kept sky. */
 export const HERO_GROUP = 'The hero storm';
 /** The numbers on the tab, in its order: the storm's life, its rain and its turning first, then its shape and its cloud. */
-const HERO_DIAL_ORDER = ['life', 'grown', 'rainAside', 'turns', 'banding', 'size', 'anvilWidth', 'baseWidth', 'skinOut', 'skinIn', 'fill', 'carving', 'wispy', 'density', 'turn', 'fullShape'] as const;
+const HERO_DIAL_ORDER = ['grows', 'fades', 'rainAside', 'turns', 'banding', 'size', 'anvilWidth', 'baseWidth', 'skinOut', 'skinIn', 'fill', 'carving', 'wispy', 'density', 'turn', 'fullShape'] as const;
 /** Each dial's name, its note and its unit; why each starts where it does is beside the number (`cloudHero.ts`). The console's keys are `clouds({ tune: { hero: { carving: 0.3 } } })`. */
 const HERO_WORDS: Record<'weather' | 'chance' | 'tower' | 'anvil' | 'base' | 'leanDownwind' | (typeof HERO_DIAL_ORDER)[number], readonly [label: string, note: string, unit?: string]> = {
-  weather: ['Big storms', 'Whether the weather brings a big storm by itself now and then, on the worlds that can have one. Off, only the small storms come.'],
-  chance: ['Big storm chance', "How many of this world's stormy spells bring a big storm, and beside it about how many hours lie between two. 1 is every spell that is long enough; 0 is never."],
+  weather: ['Big storms', 'Whether the weather brings a big storm with its rain, on the worlds where it rains. Off, only the small storms come.'],
+  chance: ['Big storm chance', "How many of this world's rains bring a big storm, and beside it about how many hours lie between two. 1 is every rain; 0 is never."],
   rainAside: ['Rain falls downwind (km)', "How far down the wind from its tower the storm's rain comes down. Higher is farther off, with the foot of the tower dry; 0 is straight under it.", 'km'],
   tower: ['Whose tower', "Which tower the storm shows: the made shape's, our own storm's in the same place, or none."],
   anvil: ['Whose anvil', "Which anvil the storm shows: the made shape's, our own storm's, or none."],
   base: ['Whose base', "Which low skirt the storm shows under its tower: the made shape's, our own storm's, or none."],
-  life: ['Big storm life (min)', 'How long a big storm lives, from its first heap to the last of its anvil. Higher is a longer life with every part of it slower.', 'min'],
-  grown: ['Stays grown', 'How much of its life the storm stands with its anvil out. Higher is a longer stand, and a quicker growing and dying.'],
+  grows: ['Big storm grows for (min)', 'How long before its rain a big storm begins to build. Higher is an earlier start and a slower climb. It is grown as the rain begins, and stands for as long as it rains.', 'min'],
+  fades: ['Big storm fades for (min)', 'How long after its rain the last of a big storm is gone. Higher is a slower end.', 'min'],
   turns: ['Turns an hour', "How fast the tower's heads and folds go round it. Higher is quicker and lighter to look at; 0 stands still. The anvil never turns.", 'an hour'],
   banding: ['Hero bands (degrees)', "How far the tower's folds lean round it, like the stripes on a barber's pole. Higher is more slanted, and past 10 the heads are drawn out into streaks.", '°'],
   size: ['Hero size', 'How wide the whole storm is. Its height stays the same.', '×'],
@@ -679,7 +679,7 @@ export function heroDialGroup(): DialGroup {
   const weather = heroChoice('weather', ['on', 'off'], () => (HERO_TUNE.weather > 0.5 ? 'on' : 'off'));
   return {
     title: HERO_GROUP,
-    note: "A great storm whose shape was made outside the game. The weather brings one now and then: clouds({ storm: 'next' }) on the console shows this world's next at once, and the lab's Shape and Stand it stands one by hand.",
+    note: "A great storm whose shape was made outside the game. The weather brings one with each rain: clouds({ storm: 'next' }) on the console shows this world's next at once, and the lab's Shape and Stand it stands one by hand.",
     dials: [weather, chanceDial(), pieceDial('tower'), pieceDial('anvil'), pieceDial('base'), ...numbers, lean],
   };
 }

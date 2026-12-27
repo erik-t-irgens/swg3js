@@ -145,12 +145,13 @@ export function stormLetGo(): void {
 
 /**
  * The weather's big storms, written by who keeps them (`cloudHeroWeather.ts`), which reads the one that lives now out of them, and read here by the common storms that
- * make way for them (`makeWay`): in `STORM_CLEAR` seven numbers a storm, the shared seconds it is born at and gone at, its place x and z in its layer's frame, its axis
- * x and z, the shape it wears; in `STORM_CLEAR_IN` [0] how many the common storms make way for (none while the weather brings none), [1] their layer, [2] how far round
- * each no storm is born while it lives (metres), [3] a count moved whenever the rows say another thing of a storm that may be living now, so every slot is worked
- * again. With none, every number of the table is what it is without them, to the bit.
+ * make way for them (`makeWay`): in `STORM_CLEAR` nine numbers a storm, the shared seconds it is born at and gone at, its place x and z in its layer's frame, its axis
+ * x and z, the shape it wears, and the shared seconds it is grown at and begins to rain out at, which are its rain's first and last; in `STORM_CLEAR_IN` [0] how many the
+ * common storms make way for (none while the weather brings none), [1] their layer, [2] how far round each no storm is born while it lives (metres), [3] a count moved
+ * whenever the rows say another thing of a storm that may be living now, so every slot is worked again. With none, every number of the table is what it is without them,
+ * to the bit. (Room for half as many again as a year of any world's weather ever laid at once, which was twenty.)
  */
-export const STORM_CLEAR_FLOATS = 7;
+export const STORM_CLEAR_FLOATS = 9;
 export const STORM_CLEAR_MOST = 32;
 export const STORM_CLEAR = new Float64Array(STORM_CLEAR_MOST * STORM_CLEAR_FLOATS);
 export const STORM_CLEAR_IN = new Float64Array(4);
