@@ -43,12 +43,12 @@ const GROUPS: DialGroup[] = [
     title: 'Dark nights and bright days',
     note: "The scene's brightness in log2 of our scene's units (his demo's numbers less 2.72 stops). Under the knee only a share of each stop of darkness is made up, so dusk reads as dusk and a night as a night.",
     dials: [
-      { ...dial('knee', 'Knee', 0.05, 'log2', 'Below this scene brightness only the share below of each further stop is made up: −4.72 (his demo\'s −2).'), text: asDemo },
-      dial('share', 'Make-up share', 0.05, '', 'Of each stop of darkness under the knee, the share made up: 0.85 to start (his demo\'s 0.7 leaves every night black).'),
-      { ...dial('low', 'Darkest adapted to', 0.1, 'log2', 'The darkest scene the eye adapts to; darker is left darker: −20.5 to start, a dark but readable night (his demo\'s −14 is −16.72 here, which leaves every night black).'), text: asDemo },
-      { ...dial('high', 'Brightest adapted to', 0.1, 'log2', 'The brightest scene the eye adapts to; brighter is left brighter: 1.28 (his demo\'s 4).'), text: asDemo },
-      dial('meter', 'Metering share', 0.05, '', 'Of each stop of a scene brighter than the metering point, the share the eye takes back: 0.75 to start (his answer; the open game meters 0.6), so a view full of sunlit cloud stays near white. 1: every stop, as before.'),
-      { ...dial('meterFrom', 'Metering from', 0.05, 'log2', "The scene brightness above which only that share is taken back: −4.72, the knee (the study's recommendation): every daylight scene a quarter of its stops over the knee brighter (a clear noon street some 0.84). −1.35 keeps Mos Eisley's clear noon street and every darker scene as before."), text: asDemo },
+      { ...dial('knee', 'Knee', 0.05, 'log2', 'Below this scene brightness only the share below of each further stop is made up.'), text: asDemo },
+      dial('share', 'Make-up share', 0.05, '', 'Of each stop of darkness under the knee, the share made up (his demo\'s 0.7 leaves every night black).'),
+      { ...dial('low', 'Darkest adapted to', 0.1, 'log2', 'The darkest scene the eye adapts to; darker is left darker. Where it starts gives a dark but readable night (his demo\'s −14 is −16.72 here, which leaves every night black).'), text: asDemo },
+      { ...dial('high', 'Brightest adapted to', 0.1, 'log2', 'The brightest scene the eye adapts to; brighter is left brighter.'), text: asDemo },
+      dial('meter', 'Metering share', 0.05, '', 'Of each stop of a scene brighter than the metering point, the share the eye takes back (its start is his answer; the open game meters 0.6), so a view full of sunlit cloud stays near white. 1: every stop, as before.'),
+      { ...dial('meterFrom', 'Metering from', 0.05, 'log2', "The scene brightness above which only that share is taken back. It starts at the knee (the study's recommendation): every daylight scene a quarter of its stops over the knee brighter (a clear noon street some 0.84). −1.35 keeps Mos Eisley's clear noon street and every darker scene as before."), text: asDemo },
     ],
   },
   {
@@ -69,7 +69,7 @@ export function spaceEyeGroup(): DialGroup {
   return {
     title: "Space's exposure",
     note: 'In a space zone there is no air for the eye to follow, so its exposure is one steady number: this many stops over the old 1. Emissives (windows, engines, bolts) are compensated as the eye compensates them, so only the sunlit planets, hulls and nebulae brighten.',
-    dials: [{ kind: 'number', key: 'space.stops', label: 'Space exposure', note: `Stops over an exposure of 1 (0 is space as it was): ${SPACE_EYE.stops} to start, where Naboo's lit face from its orbit reads (eyeRun.ts says how it was found).`, min, max, step: 0.05, unit: 'stops', get: () => SPACE_EYE.stops, set: (v) => tuneSpaceEye({ stops: v }) }],
+    dials: [{ kind: 'number', key: 'space.stops', label: 'Space exposure', note: "Stops over an exposure of 1 (0 is space as it was). Where it starts Naboo's lit face reads from its orbit (eyeRun.ts says how it was found).", min, max, step: 0.05, unit: 'stops', get: () => SPACE_EYE.stops, set: (v) => tuneSpaceEye({ stops: v }) }],
   };
 }
 

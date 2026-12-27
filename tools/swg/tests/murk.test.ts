@@ -1,7 +1,7 @@
 // The murk of a world's places in the haze (`src/sky/air/murkNodes.ts`, and what the haze makes of it: `airTables.ts`, `airHaze.ts`). The
 // game's own code under node, over a made-up country with a swamp, a ridge and a lake (`murkCases.ts`):
-//   1. the rule: how much murk lies on a stretch, in numbers and by the card's own lines, against the layer summed finely; the whole way
-//      between two points; and what lies above a stretch;
+//   1. the rule: how much murk lies on a stretch, in numbers and by the card's own lines, against the layer summed finely, and what lies
+//      above it;
 //   2. its light: what comes back from all round for what the beam lost, against photons let into a layer; nothing under nought, dark in no
 //      thick murk, the haze's own light where the murk goes to nought;
 //   3. the haze's cells with murk in them, read as a pixel reads them, against the fine sum along the pixel's own way: walking in the swamp
@@ -10,7 +10,7 @@
 //   5. what stands past the haze's reach: nothing left in thick murk is nought and a number, and along the ground it only falls;
 //   6. no murk, none in force or an eye under water: the haze's very numbers as they were before there was any, to a hash;
 //   7. the pictures and the numbers of a frame: laid when the map was written again and never at another time, at one size;
-//   8. the three sliders;
+//   8. the sliders;
 //   9. by night, a moon and none: numbers a half float holds.
 // Every check of a rule is shown to catch the fault it is for, the fault put in the source's own text.
 //   node tools/swg/tests/murk.test.ts
@@ -19,7 +19,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import * as THREE from 'three';
 import { HazeRun, type Column, type InTheWay, type Look } from './hazeShadeCases.ts';
-import { FLOOR, SWAMP, country, fine, landMurk, makeMurk, murkKit, readMap } from './murkCases.ts';
+import { CLEAR_AIR, FLOOR, SWAMP, country, fine, landMurk, makeMurk, murkKit, readMap } from './murkCases.ts';
 import { ROOT } from './landShadowStand.ts';
 import { withFault } from './atBase.ts';
 import { TslV, tslMakers, tslRun } from './tslRun.ts';
@@ -32,6 +32,8 @@ import { makeAirTables } from '../../../src/sky/air/airTables.ts';
 import { MURK, MURK_POINTS, MURK_RANGE, MURK_START, type Murk } from '../../../src/sky/air/murkApi.ts';
 import * as NODES from '../../../src/sky/air/murkNodes.ts';
 import { skyDialSet } from '../../../src/sky/skyDials.ts';
+import { noteWords } from '../../../src/ui/dialShelves.ts';
+import { dialText, dialUnit } from '../../../src/ui/dials.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 let checks = 0;
@@ -51,11 +53,13 @@ const SRC = text('src/sky/air/airTables.ts');
 const HAZE = text('src/sky/air/airHaze.ts');
 const RULE = 'src/sky/air/murkNodes.ts';
 
+/** The layer alone, no limit on it and no patches (`murkPatches.test.ts` looks at those); a converted world's has both. */
 const LAND = makeMurk(country);
+const WIND = [123456.7, -98765.4];
 /** The murk as the haze is handed it for an eye at a place. */
 const heldAt = (m: Murk, x: number, z: number, N: typeof NODES = NODES): Any => {
   const h = new N.MurkHeld(m);
-  h.write([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, x, 0, z, 1]);
+  h.write([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, x, 0, z, 1], CLEAR_AIR, WIND);
   return h;
 };
 let seed = 11;
@@ -108,28 +112,6 @@ const rnd = (): number => ((seed = (seed * 16807) % 2147483647) - 1) / 214748364
   const singles = cardOff(NODES, true);
   ok(doubles < 2e-3 && singles < 2e-3, `the card's own lines say the same of 400 stretches over the made-up country, in doubles and in single floats, and what of the layer lies above them (within ${doubles.toExponential(1)} and ${singles.toExponential(1)} of the thickest)`);
   ok(cardOff(await withFault<typeof NODES>(RULE, 'p.z = each;', 'p.z = -each;'), false) > 0.1, 'the check catches a map read the wrong way round');
-
-  // Between two points.
-  let worst = 0;
-  let back = 0;
-  for (let i = 0; i < 60; i++) {
-    const place = (): THREE.Vector3 => {
-      const x = (rnd() - 0.5) * 5000;
-      const z = (rnd() - 0.5) * 5000;
-      return new THREE.Vector3(x, readMap(LAND, x, z).surface + 2 + rnd() ** 3 * 400, z);
-    };
-    const a = place();
-    const b = place();
-    const far = a.distanceTo(b);
-    const way = b.clone().sub(a).divideScalar(far).toArray();
-    const got = NODES.murkBetween(LAND, a, b);
-    worst = Math.max(worst, Math.abs(Math.exp(-got) - Math.exp(-fine(LAND, a.toArray(), way, far, false).depth)));
-    back = Math.max(back, Math.abs(got - NODES.murkBetween(LAND, b, a)));
-  }
-  ok(worst < 0.012 && back < 1e-9, `what gets through between two points is the fine sum's within ${(worst * 100).toFixed(1)} parts of 100, the same both ways (60 pairs up to 7 km apart)`);
-  const off_ = { ...LAND, on: false };
-  const wet = { ...LAND, underWater: true };
-  ok(NODES.murkBetween(off_, new THREE.Vector3(0, 4, 0), new THREE.Vector3(500, 4, 0)) === 0 && NODES.murkBetween(wet, new THREE.Vector3(0, 4, 0), new THREE.Vector3(500, 4, 0)) === 0, 'and nothing at all where no map stands, or with the eye under water');
 }
 
 // ---------------------------------------------------------------- 2. its light
@@ -216,7 +198,7 @@ const NOON: Look = { world: 'naboo', km: 40, up: FLOOR + 2, sun: [50, 40], look:
   const h = HAZE_SIZES.high;
   const size = [h.width, h.height, h.depth] as const;
   /** The parts of 100 a pixel's murk is off, the 95th of a hundred pixels: the haze read there, over the clear air's own there. `tall` is the part of the picture's height looked at. */
-  const off = (N: typeof NODES, eye: number[], pitch: number, many: number, strength = 1, over: Murk = LAND, tall = 0.4, yaw = 90): { at95: number; thin: number } => {
+  const off = (N: typeof NODES, eye: number[], pitch: number, many: number, strength = 1, over: Murk = LAND, tall = 0.4, yaw = 90, ground: true | ((x: number, z: number) => number) = true): { at95: number; thin: number } => {
     const land = { ...over, strength };
     seed = 7;
     const look: Look = { ...NOON, up: eye[1], look: [pitch, yaw] };
@@ -232,7 +214,7 @@ const NOON: Look = { world: 'naboo', km: 40, up: FLOOR + 2, sun: [50, 40], look:
       const nx = rnd() * 2 - 1;
       const ny = (rnd() * 2 - 1) * tall;
       const way = new THREE.Vector3(nx, ny, 0.5).unproject(cam).normalize().toArray();
-      const t = fine(land, eye, way, HAZE_REACH_M);
+      const t = fine(land, eye, way, HAZE_REACH_M, ground);
       const got = with_.at(nx, ny, t.far)[3] / none.at(nx, ny, t.far)[3];
       thin = Math.min(thin, Math.exp(-t.depth));
       e.push(Math.abs(got - Math.exp(-t.depth)) * 100);
@@ -245,16 +227,17 @@ const NOON: Look = { world: 'naboo', km: 40, up: FLOOR + 2, sun: [50, 40], look:
     const thin = off(NODES, eye, pitch, 40, 0.1);
     ok(q.at95 < within && thin.at95 < within && thin.thin < 0.6, `${what}: what gets through the murk to a pixel's own distance is the fine sum's within ${q.at95.toFixed(1)} parts of 100 for 95 of 100 pixels of those that look where it lies, and within ${thin.at95.toFixed(1)} at a tenth of the murk, where the thickest lets ${(thin.thin * 100).toFixed(0)} through`);
   }
-  const bad = off(await withFault<typeof NODES>(RULE, 'const z = height.sub(high.y)', 'const z = height'), EYES[1][1], EYES[1][2], 20, 0.1);
+  const bad = off(await withFault<typeof NODES>(RULE, 'const z = height.sub(high.y.add(layer.w.mul(patch.y)))', 'const z = height'), EYES[1][1], EYES[1][2], 20, 0.1);
   ok(bad.at95 > 3, `the check catches a layer that does not follow the ground (${bad.at95.toFixed(0)} parts of 100 off)`);
-  // The same over a world's own land, the whole picture looked at: Naboo's great swamp, from inside and from a ridge of its own.
+  // The same over a world's own land as the game has it, its limit and its patches in it, the whole picture looked at: Naboo's great swamp, from inside and from a ridge of its own.
   const naboo = await landMurk('naboo');
   if (!naboo) console.log('--   no converted Naboo here: its great swamp is not looked at');
   else for (const [what, east, south, pitch, within] of [['walking in the great swamp', 6656, -6272, 0, 2], ['looking at it from a ridge 1.8 km off', 7816, -4936, -3, 1]] as const) {
-    const [x, z] = [naboo.midX + east, naboo.midZ + south];
-    const at = readMap(naboo, x, z);
-    const q = off(NODES, [x, at.surface + 2, z], pitch, 80, 1, naboo, 1, -41);
-    ok(q.at95 < within, `Naboo, ${what} (${at.extra.toFixed(1)} a km where one stands, ${at.surface.toFixed(0)} m up): within ${q.at95.toFixed(1)} parts of 100 of the fine sum for 95 of 100 pixels (the thickest lets ${(q.thin * 100).toFixed(0)} through)`);
+    const { murk, ground } = naboo;
+    const [x, z] = [murk.midX + east, murk.midZ + south];
+    const up = ground(x, z);
+    const q = off(NODES, [x, up + 2, z], pitch, 80, 1, murk, 1, -41, ground);
+    ok(q.at95 < within && q.thin < 0.3, `Naboo, ${what} (${readMap(murk, x, z).extra.toFixed(1)} a km where one stands, ${up.toFixed(0)} m up): within ${q.at95.toFixed(1)} parts of 100 of the fine sum for 95 of 100 pixels (the thickest lets ${(q.thin * 100).toFixed(0)} through)`);
   }
 }
 {
@@ -372,17 +355,18 @@ const leftOf = (src: string) => (sky: number[], gone: number[], near: number[]):
   const h = new NODES.MurkHeld(m);
   const eye = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 128 + 64 * 10, 33, -64 - 64 * 4, 1];
   const start = h.low.version;
-  h.write(eye);
+  const laid = h.patches.version;
+  const write = (): void => h.write(eye, CLEAR_AIR, WIND);
+  write();
   ok(h.low.version === start + 1 && h.high.version === start + 1, 'a map written since is laid whole at the next frame');
-  h.write(eye);
+  write();
   m.levels[0] = 0.4;
-  m.strength = 1;
-  m.heightM = 200;
-  h.write(eye);
-  ok(h.low.version === start + 1 && h.layer.x === 200 && h.levels.x === 0.4 && h.place.w === 0.4, 'and never again for a frame, the weather, the strength or the layer\'s height, which are numbers beside it');
+  Object.assign(m, { strength: 1, heightM: 200, sightKm: 5, patches: 1, sizeKm: 3, drift: 2 });
+  write();
+  ok(h.low.version === start + 1 && h.patches.version === laid && h.layer.x === 200 && h.layer.z < 1 && h.over.w === 1 && h.levels.x === 0.4 && h.place.w === 0.4, 'and never again for a frame, the weather or a slider that is not worked into it, which are numbers beside it; nor is the patches\' picture');
   ok(Math.abs(h.place.x - (384.5 + 10) / 769) < 1e-12 && Math.abs(h.place.y - (384.5 - 4) / 769) < 1e-12, "the camera's own place on the map, its middle anywhere");
   m.version++;
-  h.write(eye);
+  write();
   ok(h.low.version === start + 2 && h.low.image.data === m.low && h.low.image.width === MURK_POINTS && h.low.type === THREE.HalfFloatType && h.low.flipY === false, 'laid again as it is written again, the same two pictures at the same size');
   // The programs: what the haze's light binds beside what it did, and that it is one program with murk and with none.
   const quiet = { getRenderTarget: () => null, setRenderTarget() {}, render() {}, compute() {} };
@@ -397,28 +381,46 @@ const leftOf = (src: string) => (sky: number[], gone: number[], near: number[]):
   MURK.on = true;
   tables.frame(camera);
   ok(tables.u.murk.layer.y === 1 && both() === without, 'the first murk of a session builds no program: the haze\'s two are the same text with it and with none');
+  let other = 0;
+  let looked = 0;
+  for (const [key, ends] of Object.entries(MURK_RANGE))
+    for (const v of ends) {
+      Object.assign(MURK, MURK_START, { [key]: v });
+      tables.frame(camera);
+      looked++;
+      if (both() !== without) other++;
+    }
+  Object.assign(MURK, MURK_START);
+  ok(other === 0 && looked === 18, `nor does any of the ${looked / 2} sliders at either of its ends`);
   MURK.on = false;
   tables.frame(camera);
   ok(tables.u.murk.layer.y === 0, 'and off again the next frame');
   const bound = (n: Any): number => [...computeOf(n).matchAll(/var \w+ : texture_(?!storage)\w+<[^>]*>;/g)].length;
-  ok(bound(tables.hazeLight) === 6 && bound(tables.hazeSum) === 1, "the haze's light reads the murk's two pictures beside its four, and the sum reads none of them");
+  ok(bound(tables.hazeLight) === 7 && bound(tables.hazeSum) === 1, "the haze's light reads the murk's two pictures and the patches' one beside its four, and the sum reads none of them");
   AIR.tables = null;
 }
 
 // ---------------------------------------------------------------- 8. the sliders
 {
   registerAirDials();
-  const group = skyDialSet().groups.find((g) => g.title === 'The haze, all worlds')!;
-  const want: [string, readonly [number, number], keyof typeof MURK_START][] = [['Area haze', [0, 2], 'strength'], ['Edge of an area', [100, 1000], 'edgeM'], ['Height of the layer', [100, 1000], 'heightM']];
-  ok(group.dials.length === 4 && want.every(([label, range, key]) => {
-    const d = group.dials.find((q) => q.label === label) as Any;
-    return d && d.kind === 'number' && d.min === range[0] && d.max === range[1] && d.get() === MURK_START[key] && d.get() === MURK[key] && /to start/.test(d.note) && MURK_RANGE[key].join() === range.join();
-  }), 'three sliders for the murk beside the rays\', each at its start with a word on why: Area haze 0 to 2, Edge of an area and Height of the layer 100 to 1,000 m');
+  const set = skyDialSet();
+  const group = set.groups.find((g) => g.title === 'The haze, all worlds')!;
+  // Each slider's name, its start and its two ends, and the word the console and a kept page take it by.
+  const want: [label: string, key: keyof typeof MURK_START, word: string, start: number, least: number, most: number][] = [
+    ['Area haze', 'strength', 'murk', 0.5, 0, 2], ['Edge of an area', 'edgeM', 'murkEdgeM', 800, 100, 1500], ['How far torn', 'tornM', 'murkTornM', 400, 0, 800], ['How far it settles', 'settleKm', 'murkSettleKm', 1, 0, 3],
+    ['Height of the layer', 'heightM', 'murkHeightM', 450, 100, 1000], ['Sight in the thickest', 'sightKm', 'murkSightKm', 2, 0.5, 20.5], ['Patches', 'patches', 'murkPatches', 0.5, 0, 1], ['Size of the patches', 'sizeKm', 'murkSizeKm', 1.5, 0.5, 4], ['Drift', 'drift', 'murkDrift', 1, 0, 3],
+  ];
+  const dials = want.map(([label]) => group.dials.find((d) => d.label === label) as Any);
+  ok(group.dials.length === want.length + 1 && want.every(([, key, word, start, least, most], i) => dials[i]?.kind === 'number' && dials[i].key === `air.all.${word}` && dials[i].min === least && dials[i].max === most && MURK_START[key] === start && dials[i].get() === start && MURK[key] === start), `${want.length} sliders for the murk beside the rays', each at its start, between its ends and under the word the console takes`);
+  ok(set.groups.every((g) => g.dials.every((d) => !/\bto start\b/.test(d.note))) && dials.every((d) => (noteWords(set, d).match(/Starts at/g) ?? []).length === 1), "no slider of the sky says its start in its own words: the menu's line says it, once");
+  ok(dialText(dials[5]) === '2.0 km' && dialUnit(dials[5], 20.5) === 'km · no limit', "the sight's slider says its number once, and at its end that nothing holds it");
   const was = AIR_DIAL_STATE.version;
-  const said = skyAirArgument({ all: { murk: 1, murkEdgeM: 5000, murkHeightM: 20 } });
-  ok(MURK.strength === 1 && MURK.edgeM === 1000 && MURK.heightM === 100 && said.length === 2 && AIR_DIAL_STATE.version === was, `the console's words move the same three, held to their ends with a word, and no world's air is fitted again for them (${said.join('; ')})`);
-  skyAirArgument({ all: { murk: MURK_START.strength, murkEdgeM: MURK_START.edgeM, murkHeightM: MURK_START.heightM } });
-  ok(MURK.strength === MURK_START.strength && MURK.edgeM === MURK_START.edgeM && MURK.heightM === MURK_START.heightM, 'and put back');
+  const far = skyAirArgument({ all: Object.fromEntries(want.map(([, , word, , , most]) => [word, most + 1])) });
+  ok(want.every(([, key, , , , most]) => MURK[key] === most) && far.length === want.length, `the console's words move the same ${want.length}, held to their ends with a word (${far.slice(0, 2).join('; ')} ...)`);
+  for (const [i, [, , , , least]] of want.entries()) dials[i].set(least);
+  ok(want.every(([, key, , , least]) => MURK[key] === least) && AIR_DIAL_STATE.version === was, 'as the sliders do; and no world\'s air is fitted again for them');
+  skyAirArgument({ all: Object.fromEntries(want.map(([, , word, start]) => [word, start])) });
+  ok(want.every(([, key]) => MURK[key] === MURK_START[key]), 'and put back');
 }
 
 // ---------------------------------------------------------------- 9. by night

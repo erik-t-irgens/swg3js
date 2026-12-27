@@ -11,6 +11,7 @@ import { readDials } from '../ui/dials.ts';
 import { MAP_PICTURE_TUNE, tuneMapPicture } from './demMap.ts';
 import { PLACE_TUNE, tunePlaces } from './places.ts';
 import { SERVICE_TUNE, tuneServices } from '../ui/serviceMarks.ts';
+import { HERE_LEAST } from '../sky/air/murkHere.ts';
 
 /**
  * Who makes the picture again and draws the maps again when a dial moves one (the game hands its own); none, the tune alone
@@ -98,7 +99,7 @@ const GROUPS: DialGroup[] = [
   },
   {
     title: 'The sky per place',
-    note: 'How a place of ours’s own colour-grade look comes in over the planet’s own as you walk into it and goes out as you leave (its family’s sky and weather come in with the way walked, over the width of “Edge of an area” under sky).',
+    note: `How a place of ours’s own colour-grade look comes in over the planet’s own as you walk into it and goes out as you leave (its family’s sky and weather come in with the way walked, by how much of the ground round you is the place’s, in a square ${HERE_LEAST} m wide).`,
     dials: [
       num('tune.gradeTau', 'A place’s look eases over', 'The time constant a place’s grade eases in and out by, seconds: in two, about six in seven of the way there after four. Nought takes it at once.', 0, 10, 0.1, 's', () => PLACE_TUNE.gradeTau, place('gradeTau')),
     ],

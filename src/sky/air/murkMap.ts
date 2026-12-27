@@ -8,12 +8,13 @@
 //
 // The terrain is asked for its playable land at the map's own step, in its worker; the land beyond comes with the clouds' coarse ask.
 // Everything else that names an area is laid over the terrain's before the murk is worked out: the owner's own places, the season's
-// areas, an area held from the console. They are soft at their edges like the rest because of that.
+// areas, an area held from the console. Their edges are as soft and as torn as the rest because of that.
 //
 // The frame of the map is the GAME's: the terrain's own x runs against it (game x = the layout's middle less raw x).
 //
 // Pure: no three, no DOM, so its worker, the game and the node tests run this very code.
 import { MURK, MURK_LEVELS, MURK_METRES, MURK_POINTS } from './murkApi.ts';
+import { tearOf } from './murkNoise.ts';
 import { murkOf } from './murkRule.ts';
 
 const N = MURK_POINTS;
@@ -108,7 +109,7 @@ export class AreaMap<Kind extends string = string> {
   private readonly own = new Uint8Array(POINTS);
   private readonly season = new Uint8Array(POINTS);
   /** How far the playable land reaches from the middle, in points; nought on a world whose terrain names no areas. */
-  private land = 0;
+  land = 0;
   private ground: AreaGround | null = null;
   /** The terrain's answers were laid since the areas were last named: the map is another one, whatever its names come to. */
   private relaid = false;
@@ -359,8 +360,14 @@ export interface MurkAsk {
   surface: Float32Array;
   murk: Float64Array;
   metres: number;
-  /** The width over which one area's murk passes into the next one's, metres. */
+  /** How far the playable land reaches from the map's middle, in points. */
+  land: number;
+  /** The width over which one area's murk passes into the next one's, how far that edge is torn, and the ground about each point it lies level over, metres (`MURK_START`). */
   edgeM: number;
+  tornM: number;
+  settleM: number;
+  /** The last answer's two pictures, lent to be written over: a slider drawn along asks several times a second, and 9 MB made each time stop the page when they are cleared away. */
+  into?: MurkReply;
 }
 /** The two pictures of the map (`murkApi.ts`' `low` and `high`). */
 export interface MurkReply {
@@ -386,60 +393,143 @@ export function halfBits(v: number): number {
   return sign | ((full >>> down) + ((full >>> (down - 1)) & 1));
 }
 
-/**
- * The murk of every point with its soft edge, as the two pictures the card reads.
- *
- * The edge is the average over a square of its width, laid along x and then along z. The card reads the map between its four nearest
- * points, which widens every edge by a step of its own, so the square is laid that much narrower. Its last point on each side is weighed by
- * the part of it the square covers. The land's edge goes on. Every level is averaged alike, so what the rule holds in order stays in order.
- */
-export function softMurk(ask: MurkAsk): MurkReply {
-  const { ids, surface, murk, metres } = ask;
-  const low = new Uint16Array(POINTS * 4);
-  const high = new Uint16Array(POINTS * 4);
-  // Half the square's width in steps. Under a half it covers the middle point alone, and the blend between points is all the edge there is.
-  const half = (ask.edgeM - metres) / metres / 2;
-  const ways = half > 0.5 ? 2 : 0;
-  // Whole points on each side of the middle one, and the part of the next one.
-  const whole = Math.max(0, Math.floor(half - 0.5));
-  const part = half - 0.5 - whole;
-  let a = new Float64Array(POINTS);
-  let b = new Float64Array(POINTS);
-  for (let l = 0; l < MURK_LEVELS; l++) {
-    for (let k = 0; k < POINTS; k++) a[k] = murk[ids[k] * MURK_LEVELS + l];
-    for (let way = 0; way < ways; way++) {
-      const along = way === 0 ? 1 : N;
-      const across = way === 0 ? N : 1;
-      for (let q = 0; q < N; q++) {
-        const from = q * across;
+/** Metres the land past the playable one is averaged over, and the points over which that takes the playable land's place, half of them inside it. */
+const OUTSIDE_M = 1500;
+const OUTSIDE_JOIN = 16;
+
+/** One number a point on two pages, the one written out of the other: `at` always holds the last. */
+class Pages {
+  at = new Float32Array(POINTS);
+  private to = new Float32Array(POINTS);
+  private readonly sums = new Float64Array(N);
+
+  /**
+   * The mean over a square `wide` metres across, twice over: once leaves the square itself standing at every corner. Its last points weigh by
+   * the part of them it covers; the land's edge goes on. A square no wider than a step is the point alone.
+   */
+  spread(wide: number, metres: number): void {
+    const half = wide / metres / 2;
+    if (!(half > 0.5)) return;
+    // Whole points on each side of the middle one, and the part of the next one.
+    const whole = Math.floor(half - 0.5);
+    const part = half - 0.5 - whole;
+    const each = 1 / (2 * half);
+    const a = this.at;
+    const b = this.to;
+    for (let t = 0; t < 2; t++) {
+      for (let q = 0; q < POINTS; q += N) {
         // The running sum of the whole points about the first one.
         let sum = 0;
-        for (let k = -whole; k <= whole; k++) sum += a[from + held(k) * along];
+        for (let k = -whole; k <= whole; k++) sum += a[q + held(k)];
         for (let k = 0; k < N; k++) {
-          const ahead = a[from + held(k + whole + 1) * along];
-          b[from + k * along] = (sum + part * (a[from + held(k - whole - 1) * along] + ahead)) / (2 * half);
-          sum += ahead - a[from + held(k - whole) * along];
+          const ahead = a[q + held(k + whole + 1)];
+          b[q + k] = (sum + part * (a[q + held(k - whole - 1)] + ahead)) * each;
+          sum += ahead - a[q + held(k - whole)];
         }
       }
-      const t = a;
-      a = b;
-      b = t;
-    }
-    for (let k = 0; k < POINTS; k++) {
-      // A running sum may leave a hair under nought.
-      const bits = a[k] > 0 ? halfBits(a[k]) : 0;
-      const at = k * 4;
-      if (l < 4) low[at + l] = bits;
-      else {
-        high[at] = bits;
-        high[at + 1] = halfBits(surface[k]);
+      // Down the columns a whole row at a time, which is as the numbers lie.
+      const sums = this.sums.fill(0);
+      for (let k = -whole; k <= whole; k++) {
+        const q = held(k) * N;
+        for (let i = 0; i < N; i++) sums[i] += b[q + i];
+      }
+      for (let k = 0; k < N; k++) {
+        const next = held(k + whole + 1) * N;
+        const last = held(k - whole - 1) * N;
+        const gone = held(k - whole) * N;
+        const q = k * N;
+        for (let i = 0; i < N; i++) {
+          const ahead = b[next + i];
+          a[q + i] = (sums[i] + part * (b[last + i] + ahead)) * each;
+          sums[i] += ahead - b[gone + i];
+        }
       }
     }
   }
+
+  /** The land past the playable one averaged widely, passing into the playable land's own over a kilometre: its areas are told every 256 m alone, and those squares show from the air as a comb. */
+  evenOutside(land: number, metres: number): void {
+    const own = this.at.slice();
+    this.spread(OUTSIDE_M, metres);
+    const a = this.at;
+    for (let j = 0; j < N; j++) {
+      const v = Math.abs(j - MID);
+      for (let i = 0; i < N; i++) {
+        const u = Math.abs(i - MID);
+        const out = ((u > v ? u : v) - land) / OUTSIDE_JOIN + 0.5;
+        if (out >= 1) continue;
+        const k = j * N + i;
+        a[k] = out <= 0 ? own[k] : own[k] + (a[k] - own[k]) * out;
+      }
+    }
+  }
+
+  /** Every point's number taken from where `pull` says (`tearOf`), between that place's four points. */
+  tear(pull: Float32Array): void {
+    const from = this.at;
+    const to = this.to;
+    const top = N - 1.001;
+    for (let k = 0, j = 0; j < N; j++) {
+      for (let i = 0; i < N; i++, k++) {
+        let u = i + pull[k * 2];
+        let v = j + pull[k * 2 + 1];
+        u = u < 0 ? 0 : u > top ? top : u;
+        v = v < 0 ? 0 : v > top ? top : v;
+        const p = Math.floor(u);
+        const q = Math.floor(v);
+        const a = u - p;
+        const b = v - q;
+        const at = q * N + p;
+        to[k] = (from[at] * (1 - a) + from[at + 1] * a) * (1 - b) + (from[at + N] * (1 - a) + from[at + N + 1] * a) * b;
+      }
+    }
+    this.at = to;
+    this.to = from;
+  }
+}
+
+/** Whether every area has the level's extra air that it had at the level before. */
+function sameLevel(murk: Float64Array, l: number): boolean {
+  for (let k = l; k < murk.length; k += MURK_LEVELS) if (murk[k] !== murk[k - 1]) return false;
+  return true;
+}
+
+/**
+ * The murk of every point and the ground it lies on, as the two pictures the card reads.
+ *
+ * One area's murk passes into the next one's over a soft edge, and the edge is torn: every point takes its murk from a little to one side, by
+ * a slow noise, so SWG's boxes and circles are gone and a place still stands where it stands. Every level goes the same way, so what the rule
+ * holds in order stays in order. The ground is averaged, so the murk lies level over it in the hollows.
+ */
+export function softMurk(ask: MurkAsk): MurkReply {
+  const { ids, surface, murk, metres } = ask;
+  const { low, high } = ask.into ?? { low: new Uint16Array(POINTS * 4), high: new Uint16Array(POINTS * 4) };
+  const pages = new Pages();
+  const pull = ask.tornM > 0 ? tearOf(ask.tornM / metres, metres) : null;
+  for (let l = 0; l < MURK_LEVELS; l++) {
+    // A level whose areas all stand as the last one's do is the last one's picture.
+    if (l > 0 && sameLevel(murk, l)) {
+      if (l < 4) for (let k = l; k < POINTS * 4; k += 4) low[k] = low[k - 1];
+      else for (let k = 0; k < POINTS * 4; k += 4) high[k] = low[k + 3];
+      continue;
+    }
+    for (let k = 0; k < POINTS; k++) pages.at[k] = murk[ids[k] * MURK_LEVELS + l];
+    // The card reads between four points, which widens every edge by a step of its own, so the square is that much narrower.
+    pages.spread(ask.edgeM - metres, metres);
+    if (ask.land < MID) pages.evenOutside(ask.land, metres);
+    if (pull) pages.tear(pull);
+    const out = pages.at;
+    const into = l < 4 ? low : high;
+    // (A running sum may leave a hair under nought.)
+    for (let k = 0, at = l < 4 ? l : 0; k < POINTS; k++, at += 4) into[at] = out[k] > 0 ? halfBits(out[k]) : 0;
+  }
+  pages.at.set(surface);
+  pages.spread(ask.settleM, metres);
+  for (let k = 0; k < POINTS; k++) high[k * 4 + 1] = halfBits(pages.at[k]);
   return { id: ask.id, low, high };
 }
 
-/** Each area's extra air at the five levels over the commonest ground's, from SWG's densities of each (five a number, `of`). */
+/** Each area's extra air at the five levels over the commonest ground's, from SWG's densities of each (`of`, five an area). */
 export function murkTable(count: number, common: number, of: (area: number) => ArrayLike<number>): Float64Array {
   const out = new Float64Array(count * MURK_LEVELS);
   const base = of(common);
@@ -449,8 +539,9 @@ export function murkTable(count: number, common: number, of: (area: number) => A
 }
 
 /**
- * The record's map (`murkApi.ts`' `MURK`) kept to a world's areas: worked out in a worker of its own, so neither the loading screen nor a frame
- * waits on it, and laid whole when it answers. One ask at a time: a slider dragged asks again at the answer, with the number as it then stands.
+ * The record's map (`murkApi.ts`' `MURK`) kept to a world's areas and to the three sliders worked into it: made in a worker of its own, so
+ * neither the loading screen nor a frame waits on it, and laid whole when it answers. One ask at a time: at every answer it is looked at
+ * again whether that is still the map wanted, so a slider dragged ends in the map of where it was let go.
  */
 export class MurkMaker {
   private worker: Worker | null = null;
@@ -458,14 +549,15 @@ export class MurkMaker {
   private alone = false;
   private asked = 0;
   private busy = false;
-  private again = false;
   private from: AreaMap | null = null;
   private table: Float64Array | null = null;
+  /** What the last ask went out with: where its map lies, and the three sliders. The edge is no number while a map is wanted whatever they say. */
   private midX = 0.5;
   private midZ = 0.5;
   private metres = MURK_METRES;
-  /** The edge the last ask went out with. */
-  private edgeAsked = 0.5;
+  private edgeM = Number.NaN;
+  private tornM = 0.5;
+  private settleKm = 0.5;
   private readonly waiting: (() => void)[] = [];
   /** How many maps were laid, and how long the last took from its ask, ms. */
   laid = 0;
@@ -474,36 +566,69 @@ export class MurkMaker {
 
   /** The murk of a map asked for, with each area's extra air (`murkTable`). A world where no area has any is one with no murk, and asks nothing. */
   make(map: AreaMap, table: Float64Array): void {
-    this.from = map;
-    this.table = table;
     let any = false;
     for (let k = 0; k < table.length; k++) if (table[k] > 0) any = true;
     if (!any || !map.hasLand) {
       this.stop();
       return;
     }
-    this.ask();
+    this.from = map;
+    this.table = table;
+    this.edgeM = Number.NaN;
+    this.step();
   }
 
-  /** Once a frame: the edge's slider moved, so the same map is made again with it. */
-  step(): void {
-    if (this.table !== null && MURK.edgeM !== this.edgeAsked) this.ask();
+  /** Once a frame, and at every answer, which lends its pictures: the map asked for where the one that stands or is on its way is not the one wanted. */
+  step(into?: MurkReply): void {
+    const map = this.from;
+    if (this.busy || map === null || (MURK.edgeM === this.edgeM && MURK.tornM === this.tornM && MURK.settleKm === this.settleKm)) return;
+    this.busy = true;
+    this.t0 = performance.now();
+    this.midX = map.midX;
+    this.midZ = map.midZ;
+    this.metres = map.metres;
+    this.edgeM = MURK.edgeM;
+    this.tornM = MURK.tornM;
+    this.settleKm = MURK.settleKm;
+    const ask: MurkAsk = { id: ++this.asked, ids: map.ids, surface: map.surface, murk: this.table!, metres: map.metres, land: map.land, edgeM: this.edgeM, tornM: this.tornM, settleM: this.settleKm * 1000, into };
+    if (!this.worker && !this.alone) {
+      try {
+        this.worker = new Worker(new URL('./murkMap.worker.ts', import.meta.url), { type: 'module' });
+        this.worker.onmessage = (e: MessageEvent<MurkReply>) => this.take(e.data);
+        this.worker.onerror = () => {
+          this.worker?.terminate();
+          this.worker = null;
+          this.alone = true;
+          console.warn('murk: its worker failed; the page makes the map itself');
+          if (!this.busy) return;
+          this.busy = false;
+          this.edgeM = Number.NaN;
+          this.step();
+        };
+      } catch {
+        this.alone = true;
+      }
+    }
+    if (this.worker) this.worker.postMessage(ask, into ? [into.low.buffer, into.high.buffer] : []);
+    else this.take(softMurk(ask));
   }
 
   /** No murk from here on: another world, or one without. */
   stop(): void {
     MURK.on = false;
+    // The next world's patches lie where the wind alone has them.
+    MURK.drawn.went = Number.NaN;
     this.from = null;
     this.table = null;
-    this.again = false;
     // Whatever is still being worked out is for a world that went.
     this.asked++;
     this.busy = false;
     this.answered();
   }
 
-  /** Answers once what was asked for lies in the record. */
+  /** Answers once the map wanted lies in the record. */
   settled(): Promise<void> {
+    this.step();
     return this.busy ? new Promise((resolve) => this.waiting.push(resolve)) : Promise.resolve();
   }
 
@@ -516,40 +641,6 @@ export class MurkMaker {
 
   private answered(): void {
     for (const f of this.waiting.splice(0)) f();
-  }
-
-  private ask(): void {
-    this.edgeAsked = MURK.edgeM;
-    if (this.busy) {
-      this.again = true;
-      return;
-    }
-    const map = this.from!;
-    this.busy = true;
-    this.t0 = performance.now();
-    this.midX = map.midX;
-    this.midZ = map.midZ;
-    this.metres = map.metres;
-    const ask: MurkAsk = { id: ++this.asked, ids: map.ids, surface: map.surface, murk: this.table!, metres: map.metres, edgeM: MURK.edgeM };
-    if (!this.worker && !this.alone) {
-      try {
-        this.worker = new Worker(new URL('./murkMap.worker.ts', import.meta.url), { type: 'module' });
-        this.worker.onmessage = (e: MessageEvent<MurkReply>) => this.take(e.data);
-        this.worker.onerror = () => {
-          this.worker?.terminate();
-          this.worker = null;
-          this.alone = true;
-          console.warn('murk: its worker failed; the page makes the map itself');
-          if (!this.busy) return;
-          this.busy = false;
-          this.ask();
-        };
-      } catch {
-        this.alone = true;
-      }
-    }
-    if (this.worker) this.worker.postMessage(ask);
-    else this.take(softMurk(ask));
   }
 
   private take(r: MurkReply): void {
@@ -565,9 +656,7 @@ export class MurkMaker {
     MURK.on = true;
     this.laid++;
     this.ms = performance.now() - this.t0;
-    if (this.again) {
-      this.again = false;
-      this.ask();
-    } else this.answered();
+    this.step(r);
+    if (!this.busy) this.answered();
   }
 }

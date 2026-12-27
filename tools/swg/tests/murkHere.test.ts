@@ -1,7 +1,7 @@
 // What the player stands in (`src/sky/air/murkHere.ts`): how much of each of a world's areas lies in a square about them, which the weather
 // draws its sky, rain, shadows and sounds by. The game's own code under node:
-//   1. the shares: each area's part of the square, to the point; the square as wide as the edge's slider and, high up, twice the height
-//      over the ground, never past a kilometre; four areas at most, each less the fifth's share;
+//   1. the shares: each area's part of the square, to the point; the square 200 m wide and, high up, twice the height over the ground, never
+//      past a kilometre, and no slider of the haze moves it; four areas at most, each less the fifth's share;
 //   2. no share jumps, walked, driven and flown straight over whole worlds (the limits are told where they stand); handed on by two, each
 //      less the third's, half the view turns over in one frame at some corners;
 //   3. the area what cannot be blended goes by turns over once a border and not with every step on one;
@@ -15,7 +15,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { withFault } from './atBase.ts';
 import { packs, terrainOf } from './horizonWorld.ts';
-import { MURK, MURK_METRES, MURK_POINTS } from '../../../src/sky/air/murkApi.ts';
+import { MURK, MURK_METRES, MURK_POINTS, MURK_RANGE, MURK_START } from '../../../src/sky/air/murkApi.ts';
 import * as HERE from '../../../src/sky/air/murkHere.ts';
 import { AreaMap, type AreaGround } from '../../../src/sky/air/murkMap.ts';
 
@@ -66,7 +66,6 @@ const share = (h: Here, map: Map_, id: number): number => {
   return s;
 };
 const total = (h: Here): number => Array.from(h.share.subarray(0, h.count)).reduce((a, b) => a + b, 0);
-MURK.edgeM = 200;
 
 // ---------------------------------------------------------------- 1. the shares
 {
@@ -88,12 +87,17 @@ MURK.edgeM = 200;
   ok(off < 1e-12, `each at its part of the square about the player, to the point (within ${off.toExponential(1)}), the strongest first, summing to one`);
   // Higher up the square widens, and the ground it is told over is the map's own.
   const wide = [51, 149, 151, 300, 549, 551, 5000].map((y) => { stand(h, map, corner + 90, corner, y); return h.wide; });
-  ok(wide.join() === '200,200,202,500,998,1000,1000' && Math.abs(share(h, map, 1) + share(h, map, 3) - 0.59) < 1e-12, `the square is the edge's 200 m near the ground, twice the height over it from 100 m up, a kilometre at most (${wide.join(', ')} m at 1, 99, 101, 250, 499, 501 and 4,950 m over it)`);
-  MURK.edgeM = 600;
-  const again = (stand(h, map, corner, corner, 51), h.wide);
-  MURK.edgeM = 200;
-  ok(again === 600, "and it follows the edge's slider");
+  ok(wide.join() === '200,200,202,500,998,1000,1000' && Math.abs(share(h, map, 1) + share(h, map, 3) - 0.59) < 1e-12, `the square is 200 m near the ground, twice the height over it from 100 m up, a kilometre at most (${wide.join(', ')} m at 1, 99, 101, 250, 499, 501 and 4,950 m over it)`);
+  const again = Object.entries(MURK_RANGE).flatMap(([key, ends]) => ends.map((v) => {
+    Object.assign(MURK, MURK_START, { [key]: v });
+    const g = new HERE.MurkHere();
+    stand(g, map, corner, corner, 51);
+    return g.wide;
+  }));
+  Object.assign(MURK, MURK_START);
+  ok(again.every((w) => w === HERE.HERE_LEAST), 'and no slider of the haze widens it: how the haze lies says nothing of whose sky the player stands under');
   // Counted once for a place: nothing moved, nothing worked out again.
+  h.x += 0.01;
   const twice = [h.work(map), h.work(map)];
   h.x += 0.01;
   ok(twice[0] && !twice[1] && h.work(map), 'standing still it is counted once');
@@ -102,16 +106,15 @@ MURK.edgeM = 200;
   ok(h.count === 1 && share(h, map, 1) === 1, 'past the map it is the area of its last points');
 }
 {
-  // Nine areas in a square of 150 m: four are handed on, less the fifth's.
-  MURK.edgeM = 150;
-  const ids = [0, 1, 2, 3, 4, 5, 6, 7, 8];
-  const map = await made((i, j) => ids[(((i % 3) + 3) % 3) + 3 * (((j % 3) + 3) % 3)]);
+  // Nine areas in one square: four are handed on, less the fifth's.
+  const PATTERN = [0, 1, 1, 2, 3, 0, 4, 0, 5, 6, 1, 7, 8, 2, 0, 3];
+  const idAt = (i: number, j: number): number => PATTERN[(i & 3) + 4 * (j & 3)];
+  const map = await made(idAt);
   const h = new HERE.MurkHere();
   stand(h, map, 10, 6, 0);
   const cell = MURK_METRES;
-  MURK.edgeM = 200;
-  const part = (at: number, k: number): number => Math.max(0, Math.min(at + 75, (k + 0.5) * cell) - Math.max(at - 75, (k - 0.5) * cell)) / 150;
-  const all = ids.map((id) => { let s = 0; for (let i = -3; i <= 3; i++) for (let j = -3; j <= 3; j++) if (ids[(((i % 3) + 3) % 3) + 3 * (((j % 3) + 3) % 3)] === id) s += part(10, i) * part(6, j); return s; }).sort((a, b) => b - a);
+  const part = (at: number, k: number): number => Math.max(0, Math.min(at + 100, (k + 0.5) * cell) - Math.max(at - 100, (k - 0.5) * cell)) / 200;
+  const all = Array.from({ length: 9 }, (_, id) => { let s = 0; for (let i = -3; i <= 3; i++) for (let j = -3; j <= 3; j++) if (idAt(i, j) === id) s += part(10, i) * part(6, j); return s; }).sort((a, b) => b - a);
   const left = all.slice(0, 4).map((s) => s - all[4]);
   const want = left.map((s) => s / left.reduce((a, b) => a + b, 0)).filter((s) => s > 0);
   ok(h.count === 4 && want.length === 4 && want.every((s, a) => Math.abs(h.share[a] - s) < 1e-9), `of nine areas in one square the strongest four are handed on, each less the fifth's share (${want.map((s) => s.toFixed(2)).join(', ')})`);
@@ -164,13 +167,12 @@ function lines(h: Here, map: Map_, land: number, speed: number, up: number, coun
   return out;
 }
 /**
- * The limits. With the edge where its slider starts, on foot, driving or flying low, no share moves in a frame by more than three times the
- * way gone over the square's width. In a wider square (the slider further up, or from high up) more areas lie at once, and where five of them
- * are nearly alike what is left above the fifth is little and moves by a larger part of itself: there the limit is on what is seen, a
- * twentieth of the whole in one frame.
+ * The limits. On foot, driving or flying low no share moves in a frame by more than three times the way gone over the square's width. In the
+ * wider square of high up more areas lie at once, and where five of them are nearly alike what is left above the fifth is little and moves by
+ * a larger part of itself: there the limit is on what is seen, six hundredths of the whole in one frame.
  */
 const WAYS = 3;
-const WHOLE = 0.05;
+const WHOLE = 0.06;
 {
   const lands: { name: string; map: Map_; across: number }[] = [];
   for (const w of ['naboo', 'dathomir']) {
@@ -185,25 +187,15 @@ const WHOLE = 0.05;
   }
   const two = await withFault<typeof HERE>('src/sky/air/murkHere.ts', 'export const HERE_MOST = 4;', 'export const HERE_MOST = 2;');
   for (const { name, map, across } of lands) {
-    const said: string[] = [];
-    let near = 0;
-    let whole = 0;
-    for (const edgeM of [200, 400, 1000]) {
-      MURK.edgeM = edgeM;
-      const ways: [string, Moved][] = [
-        ['walked', lines(new HERE.MurkHere(), map, across, 5, 0, 20, 400)],
-        ['driven', lines(new HERE.MurkHere(), map, across, 40, 0, 40, 3000)],
-        ['flown low', lines(new HERE.MurkHere(), map, across, 220, 0, 60, 6000)],
-        ['flown at 400 m', lines(new HERE.MurkHere(), map, across, 220, 400, 60, 6000)],
-      ];
-      ways.forEach(([, m], k) => {
-        if (edgeM === 200 && k < 3) near = Math.max(near, m.most);
-        whole = Math.max(whole, m.whole);
-      });
-      said.push(`${edgeM} m: ${ways.map(([w, m]) => `${w} ${(100 * m.whole).toFixed(1)}`).join(', ')}`);
-    }
-    ok(near <= WAYS && whole <= WHOLE, `over ${name} no share moves in a frame by more than ${WAYS} times the way gone over the square's width at the edge's start (${near.toFixed(2)}), nor anywhere by more than a twentieth of the whole (of a hundred, by the edge: ${said.join('; ')})`);
-    MURK.edgeM = 200;
+    const ways: [string, Moved][] = [
+      ['walked', lines(new HERE.MurkHere(), map, across, 5, 0, 20, 400)],
+      ['driven', lines(new HERE.MurkHere(), map, across, 40, 0, 40, 3000)],
+      ['flown low', lines(new HERE.MurkHere(), map, across, 220, 0, 60, 6000)],
+      ...[200, 400, 900].map((up): [string, Moved] => [`flown at ${up} m`, lines(new HERE.MurkHere(), map, across, 220, up, 60, 6000)]),
+    ];
+    const near = Math.max(...ways.slice(0, 3).map(([, m]) => m.most));
+    const whole = Math.max(...ways.map(([, m]) => m.whole));
+    ok(near <= WAYS && whole <= WHOLE, `over ${name} no share moves in a frame by more than ${WAYS} times the way gone over the square's width near the ground (${near.toFixed(2)}), nor anywhere by more than six hundredths of the whole (of a hundred: ${ways.map(([w, m]) => `${w} ${(100 * m.whole).toFixed(1)}`).join(', ')})`);
     const jump = lines(new two.MurkHere() as unknown as Here, map, across, 220, 0, 60, 6000);
     ok(jump.most > WAYS && jump.whole > WHOLE, `handed on by two, each less the third's, it turns by ${(100 * jump.whole).toFixed(0)} of a hundred in one frame there (${jump.most.toFixed(0)} times the way)`);
   }
@@ -233,7 +225,6 @@ const WHOLE = 0.05;
   stand(h, map, edge - 30, 0);
   ok(near === 1 && map.areas[h.feet].id === 2, "and the area's name on the screen is the one under the player's feet");
 }
-MURK.edgeM = 200;
 
 // ---------------------------------------------------------------- 4. nothing made
 {

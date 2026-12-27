@@ -7,9 +7,12 @@
 //      land meets the coarse ground beyond there is no wall;
 //   3. what is laid over the terrain's areas: the owner's places, the season's, one held from the console; and a naming in play that goes
 //      a few rows a frame and leaves what stands alone until it is done;
-//   4. the soft edge: as wide as the slider says, its middle on the border, every level's order kept in the half floats the card reads;
-//   5. who makes it: one ask at a time however the slider is dragged, an answer for a world that went is dropped, a page without a
-//      worker makes it itself, and a world with no areas, or none that differ, has no murk and no error.
+//   4. what is worked into it: an edge as wide as the slider says, its middle on the border and no corner of a square left in it; torn, so a
+//      straight side wanders and stands where it stood; the coarse land past the playable one evened out; the ground averaged, so a hill's side
+//      is not climbed while level land keeps its murk; every level's order kept in the half floats the card reads;
+//   5. who makes it: one ask at a time however a slider is dragged, ending in the map of where it was let go; an arrival waits for the map
+//      wanted; an answer for a world that went is dropped, a page without a worker makes it itself, and a world with no areas, or none that
+//      differ, has no murk and no error.
 // Every check of a rule is shown to catch the fault it is for, the fault put in the source's own text. The worlds are read from the packs
 // converted on this machine (nothing of theirs is kept), and without them the parts that need them step aside.
 //   node tools/swg/tests/murkMap.test.ts
@@ -19,12 +22,12 @@ import { join } from 'node:path';
 import * as THREE from 'three';
 import { withFault } from './atBase.ts';
 import { packs, terrainOf } from './horizonWorld.ts';
-import { fogByArea, tableOf } from './murkCases.ts';
+import { askOf, country, fogByArea, layLand, tableOf } from './murkCases.ts';
 import { clearAirOf, type FitRow } from '../../../src/sky/air/airFit.ts';
-import { MURK, MURK_LEVELS, MURK_METRES, MURK_POINTS } from '../../../src/sky/air/murkApi.ts';
+import { MURK, MURK_LEVELS, MURK_METRES, MURK_POINTS, MURK_START } from '../../../src/sky/air/murkApi.ts';
 import * as MAP from '../../../src/sky/air/murkMap.ts';
+import { murkUnder } from '../../../src/sky/air/murkNodes.ts';
 import * as RULE from '../../../src/sky/air/murkRule.ts';
-import { CloudGround, makeGround } from '../../../src/sky/clouds/cloudGround.ts';
 import { HeightEdits, HEIGHT_TILE_DELTAS, tileAt } from '../../../src/swg/terrain/heightEdits.ts';
 
 let checks = 0;
@@ -98,25 +101,6 @@ if (WORLDS.length) {
 }
 
 // ---------------------------------------------------------------- 2. the map over real worlds
-/** The clouds' coarse ask of the land and 16 km round it, made by the clouds' own maker and kept as `world.ts` keeps it. */
-async function beyond(swg: Awaited<ReturnType<typeof terrainOf>>): Promise<MAP.RawGrid> {
-  let land: MAP.RawGrid | null = null;
-  await makeGround(new CloudGround(), {
-    swg: {
-      mapWidth: swg.template.mapWidthInMeters,
-      centerX: swg.centerX,
-      centerZ: swg.centerZ,
-      grid: async (sx, sz, n, step) => {
-        const r = await swg.generatePoles(sx, sz, n, step);
-        if (r) land = { startX: sx, startZ: sz, n, step, heights: r.heights, environments: r.environments, seasonal: r.seasonal };
-        return r;
-      },
-    },
-    heightAt: () => 0,
-    hRef: 0,
-  });
-  return land!;
-}
 /** The area at a point of the game's frame: the map point's nearest to it. */
 const areaAt = <K extends string>(m: MAP.AreaMap<K>, x: number, z: number): MAP.Area<K> => {
   const held = (k: number): number => Math.min(N - 1, Math.max(0, Math.round(k) + MID));
@@ -124,16 +108,9 @@ const areaAt = <K extends string>(m: MAP.AreaMap<K>, x: number, z: number): MAP.
 };
 const has = (w: string): boolean => WORLDS.some((o) => o.name === w);
 /** The land's own map of a world, whole. */
-async function mapOf(world: string): Promise<{ map: InstanceType<typeof AreaMap>; swg: Awaited<ReturnType<typeof terrainOf>>; near: MAP.RawGrid; far: MAP.RawGrid }> {
+async function mapOf(world: string): Promise<{ swg: Awaited<ReturnType<typeof terrainOf>> } & Awaited<ReturnType<typeof layLand>>> {
   const swg = await terrainOf(join(packs, world));
-  const map = new AreaMap();
-  map.begin(swg as unknown as Ground);
-  const near = (await map.askLand())!;
-  const far = await beyond(swg);
-  map.lay(near, far);
-  map.name(null, false, null);
-  map.step(true);
-  return { map, swg, near, far };
+  return { swg, ...(await layLand(swg, true)) };
 }
 let naboo: Awaited<ReturnType<typeof mapOf>> | null = null;
 if (has('naboo')) {
@@ -299,40 +276,108 @@ const laid = async (): Promise<InstanceType<typeof AreaMap>> => {
   }
   ok(worst === 0 && halfBits(-405.5) === halfBits(405.5) + 0x8000 && from(halfBits(-405.5)) === -405.5, 'every number is written as the half float nearest it, a height under the sea too, and none past the largest');
 }
-/** A country of two halves: nought west of the border, 10 per km (more in worse weather) from the map's own point `border` on. */
-function halves(edgeM: number, softOf: typeof softMurk = softMurk, border = MID): { across(m: number): number; low: Uint16Array; high: Uint16Array } {
-  const ids = Uint16Array.from({ length: N * N }, (_, k) => (k % N >= border ? 1 : 0));
+type SoftMurk = typeof softMurk;
+/** A fault in the map's lines, its `softMurk`. */
+const faulty = async (old: string, wrong: string): Promise<SoftMurk> => (await withFault<typeof MAP>(MAP_FILE, old, wrong)).softMurk;
+/** Level land with murk in the points `in_` names and none elsewhere, `most` at the clear day and as much again at each worse level; nothing is worked into it but what `over` says. */
+function landOf(in_: (i: number, j: number) => boolean, most: number, over: Partial<MAP.MurkAsk> = {}): MAP.MurkAsk {
+  const ids = Uint16Array.from({ length: N * N }, (_, k) => +in_(k % N, Math.floor(k / N)));
   const murk = new Float64Array(2 * MURK_LEVELS);
-  for (let l = 0; l < MURK_LEVELS; l++) murk[MURK_LEVELS + l] = 10 + l;
-  const r = softOf({ id: 1, ids, surface: new Float32Array(N * N).fill(12.5), murk, metres: MURK_METRES, edgeM });
-  // The clear day's air at so many metres past the border, read between two points as the card reads it. The border lies half a step before the point.
-  return { ...r, across: (m) => { const u = border - 0.5 + m / MURK_METRES; const i = Math.floor(u); const row = MID * N; return from(r.low[(row + i) * 4]) * (1 - (u - i)) + from(r.low[(row + i + 1) * 4]) * (u - i); } };
+  for (let l = 0; l < MURK_LEVELS; l++) murk[MURK_LEVELS + l] = most * (l + 1);
+  return { id: 1, ids, surface: new Float32Array(N * N).fill(12.5), murk, metres: MURK_METRES, land: MID, edgeM: 100, tornM: 0, settleM: 0, ...over };
 }
+const cellOf = (r: MAP.MurkReply, i: number, j: number, l = 0): number => from(r.low[(j * N + i) * 4 + l]);
 {
+  // The edge's width: a country of two halves, its border half a step before the middle point.
+  const across = (edgeM: number, of: SoftMurk = softMurk): ((m: number) => number) => {
+    const r = of(landOf((i) => i >= MID, 10, { edgeM }));
+    // The clear day's air at so many metres past the border, read between two points as the card reads it.
+    return (m) => { const u = MID - 0.5 + m / MURK_METRES; const i = Math.floor(u); return cellOf(r, i, MID) * (1 - (u - i)) + cellOf(r, i + 1, MID) * (u - i); };
+  };
+  /** From a tenth of the murk to nine tenths. */
+  const width = (e: (m: number) => number): number => { const at = (v: number): number => { let m = -1600; while (e(m) < v) m++; return m; }; return at(9) - at(1); };
   const said: string[] = [];
   let whole = true;
-  for (const edge of [100, 200, 400, 600, 1000]) {
-    const e = halves(edge);
-    const at = (share: number): number => { let m = -1200; while (m < 1200 && e.across(m) < 10 * share) m += 1; return m; };
-    const wide = at(0.995) - at(0.005);
-    said.push(`${edge} m: ${wide}`);
-    // Never narrower than a step of the map, which is all the edge there is at 100 m.
-    if (Math.abs(wide - Math.max(edge, MURK_METRES)) > MURK_METRES || Math.abs(e.across(0) - 5) > 0.02) whole = false;
-    for (let m = -1200; m < 1200; m += 7) if (e.across(m + 7) < e.across(m) - 0.01) whole = false;
-    if (e.across(-edge) !== 0 || Math.abs(e.across(edge) - 10) > 0.01) whole = false;
+  for (const edge of [100, 400, 800, 1500]) {
+    const e = across(edge);
+    said.push(`${edge} m: ${width(e)}`);
+    // Never narrower than a step of the map allows, which is all the edge there is at 100 m.
+    if (edge === 100 ? width(e) > 64 : Math.abs(width(e) / edge - 1) > 0.12) whole = false;
+    if (Math.abs(e(0) - 5) > 0.02 || e(-edge) > 0.01 || e(edge) < 9.99) whole = false;
+    for (let m = -1500; m < 1500; m += 7) if (e(m + 7) < e(m) - 0.01) whole = false;
   }
-  ok(whole, `an edge is as wide as the slider says to within a step of the map, its middle on the border, and only rises across it (${said.join(', ')})`);
-  const off = await withFault<typeof MAP>(MAP_FILE, 'const half = (ask.edgeM - metres) / metres / 2;', 'const half = ask.edgeM / metres;');
-  const e = halves(400, off.softMurk);
-  ok(e.across(-400) > 0.1, 'laid over twice the width, the same check fails');
-  // A corner: x and z alike, and the land's edge goes on.
-  const ids = Uint16Array.from({ length: N * N }, (_, k) => (k % N >= MID && Math.floor(k / N) >= MID ? 1 : 0));
-  const murk = new Float64Array(2 * MURK_LEVELS).fill(10, MURK_LEVELS);
-  const c = softMurk({ id: 1, ids, surface: new Float32Array(N * N).fill(-3), murk, metres: MURK_METRES, edgeM: 600 });
-  const cell = (i: number, j: number): number => from(c.low[(j * N + i) * 4]);
-  let even = Math.abs(cell(N - 1, N - 1) - 10) < 1e-9 && cell(0, 0) === 0 && from(c.high[1]) === -3;
-  for (let k = 0; k < 400; k++) if (Math.abs(cell(MID - 8 + (k % 20), MID - 8 + Math.floor(k / 20)) - cell(MID - 8 + Math.floor(k / 20), MID - 8 + (k % 20))) > 0.011) even = false;
-  ok(even, "a corner is soft both ways alike, the land's last points keep their own murk, and the surface is written beside it");
+  ok(whole, `from a tenth of a place's murk to nine tenths is as far as the slider says, to 12 parts of 100, the middle on the border, and it only rises across it (${said.join(', ')})`);
+  ok(width(across(400, await faulty('pages.spread(ask.edgeM - metres, metres);', 'pages.spread(ask.edgeM * 2, metres);'))) > 700, 'the check tells one laid twice as wide');
+}
+/** A place 4 km each way in the middle of level land, SWG's own shape. */
+const BOX = 31;
+const box = (over: Partial<MAP.MurkAsk> = {}): MAP.MurkAsk => landOf((i, j) => Math.abs(i - MID) <= BOX && Math.abs(j - MID) <= BOX, 8, { edgeM: MURK_START.edgeM, ...over });
+{
+  // No corner of the square it is averaged over, both ways alike, and the land's edge goes on.
+  const r = softMurk(box());
+  /** The sharpest bend from one point to the next along the box's own diagonal. */
+  const bend = (q: MAP.MurkReply): number => {
+    const at = (k: number): number => cellOf(q, MID + k, MID + k);
+    let most = 0;
+    for (let k = BOX - 12; k < BOX + 14; k++) most = Math.max(most, Math.abs(at(k) * 2 - at(k - 1) - at(k + 1)));
+    return most;
+  };
+  const once = (await faulty('for (let t = 0; t < 2; t++) {', 'for (let t = 0; t < 1; t++) {'))(box());
+  ok(bend(r) < 0.6 * bend(once), `averaged twice, no corner of the square it is averaged over is left: the sharpest bend at a place's corner is ${(bend(r) / bend(once)).toFixed(2)} of what once leaves`);
+  let odd = 0;
+  for (let j = MID + 10; j < MID + 50; j++) for (let i = MID + 10; i < MID + 50; i++) if (Math.abs(cellOf(r, i, j) - cellOf(r, j, i)) > 0.011) odd++;
+  const all = softMurk(landOf(() => true, 8, { edgeM: 1500, settleM: 3000, surface: new Float32Array(N * N).fill(-3) }));
+  ok(odd === 0 && [0, N - 1, (N - 1) * N, N * N - 1].every((k) => from(all.low[k * 4]) === 8 && from(all.high[k * 4 + 1]) === -3), "soft both ways alike, and the land's last points keep their murk and their ground");
+}
+{
+  // Torn: where the box's four sides are crossed at half its thickness, metres off where they stood, every point of them but the last ten by each corner.
+  const sides = (r: MAP.MurkReply): number[][] =>
+    ([(q, k) => cellOf(r, MID + k, MID + q), (q, k) => cellOf(r, MID - k, MID + q), (q, k) => cellOf(r, MID + q, MID + k), (q, k) => cellOf(r, MID + q, MID - k)] as ((q: number, k: number) => number)[]).map((f) => {
+      const out: number[] = [];
+      for (let q = -BOX + 10; q <= BOX - 10; q++)
+        for (let k = BOX - 14; k < BOX + 18; k++) {
+          const [a, b] = [f(q, k), f(q, k + 1)];
+          if (a < 4 || b >= 4) continue;
+          out.push((k + (a - 4) / (a - b) - BOX - 0.5) * MURK_METRES);
+          break;
+        }
+      return out;
+    });
+  const span = (v: number[]): number => Math.max(...v) - Math.min(...v);
+  const mean = (v: number[]): number => v.reduce((a, b) => a + b, 0) / v.length;
+  const [now, whole] = [sides(softMurk(box({ tornM: MURK_START.tornM }))), sides(softMurk(box()))];
+  ok(whole.every((v) => v.length === 43 && span(v) < 5) && now.every((v) => v.length === 43 && span(v) > 150), `torn, each side of a place 4 km across, a straight line without it, wanders by ${now.map((v) => span(v).toFixed(0)).join(', ')} m`);
+  ok(now.every((v) => Math.abs(mean(v)) < 200), `and stands where it stood: ${now.map((v) => mean(v).toFixed(0)).join(', ')} m off in the mean`);
+}
+{
+  // The land past the playable one: a lone square of the coarse map, 256 m, far out over the sea; and a place 2 km across in the playable land.
+  const ask = landOf((i, j) => (i >= 700 && i < 704 && j >= 700 && j < 704) || (i >= MID && i < MID + 32 && j >= MID && j < MID + 32), 8, { edgeM: MURK_START.edgeM, land: 256 });
+  const seen = (r: MAP.MurkReply): { lone: number; inland: number } => {
+    let lone = 0;
+    for (let j = 690; j < 715; j++) for (let i = 690; i < 715; i++) lone = Math.max(lone, cellOf(r, i, j));
+    return { lone, inland: cellOf(r, MID + 16, MID + 16) };
+  };
+  const [even, plain] = [seen(softMurk(ask)), seen((await faulty('if (ask.land < MID) pages.evenOutside(ask.land, metres);', ''))(ask))];
+  ok(even.lone < 0.4 * plain.lone && even.inland === plain.inland && even.inland > 7, `a lone square of the coarse map out at sea is left at ${even.lone.toFixed(2)} a km of the 8 it was told (${plain.lone.toFixed(2)} with that left out), and a place of the playable land is as it was`);
+}
+/** How much of the murk lies over the ground at a point, of what lies there with nothing averaged. */
+const overGround = (r: MAP.MurkReply, land: ArrayLike<number>, k: number): number => {
+  const H = MURK_START.heightM;
+  return (H / 3 - murkUnder(land[k] - from(r.high[k * 4 + 1]), H)) / (H / 3);
+};
+{
+  // Settled: a swamp's floor, level for 900 m about its middle, a ridge beside it.
+  const surface = Float32Array.from({ length: N * N }, (_, k) => country(((k % N) - MID) * MURK_METRES, (Math.floor(k / N) - MID) * MURK_METRES).surface);
+  const [now, bare] = [MURK_START.settleKm * 1000, 0].map((settleM) => softMurk(box({ surface, settleM })));
+  const here = (x: number, z: number): number => (MID + Math.round(z / MURK_METRES)) * N + MID + Math.round(x / MURK_METRES);
+  const floor = [[0, 0], [300, 0], [-250, 200], [0, -400]].map(([x, z]) => overGround(now, surface, here(x, z)));
+  const crest = overGround(now, surface, here(-1800, 0));
+  ok(floor.every((q) => q > 0.9 && q < 1.1) && crest < 0.55 && Math.abs(overGround(bare, surface, here(-1800, 0)) - 1) < 0.01, `a level floor keeps ${floor.map((q) => (q * 100).toFixed(0)).join(', ')} parts of 100 of its murk, and the ridge beside it, 330 m tall, ${(crest * 100).toFixed(0)} on its crest, where all of it would climb without the averaging`);
+  // A level that stands as the one before it is that one's picture and is not worked out again.
+  const ask = box({ surface, tornM: 400, settleM: 1000, land: 256 });
+  for (const l of [2, 4]) ask.murk[MURK_LEVELS + l] = ask.murk[MURK_LEVELS + l - 1];
+  const [short, long] = [softMurk(ask), (await faulty('if (l > 0 && sameLevel(murk, l)) {', 'if (l < 0) {'))(ask)];
+  ok(short.low.every((v, k) => v === long.low[k]) && short.high.every((v, k) => v === long.high[k]), "a level whose areas all stand as at the one before takes that one's picture, the very numbers it would be worked out to");
 }
 /** How many points of the two pictures have less murk at a worse level, how many have any at the worst, and the most of it. */
 function disorder(r: MAP.MurkReply): { bad: number; some: number; most: number } {
@@ -349,8 +394,41 @@ for (const [name, w] of [['naboo', naboo], ['rori', rori]] as const) {
   if (!w) continue;
   // A real land: the order of the levels at every point of the two pictures.
   const table = tableOf(w.map, WORLDS.find((o) => o.name === name)!.areas);
-  const [a, b] = [200, 1000].map((edgeM) => disorder(softMurk({ id: 1, ids: w.map.ids, surface: w.map.surface, murk: table, metres: w.map.metres, edgeM })));
-  ok(a.bad === 0 && b.bad === 0 && a.some > 1000 && b.some < N * N, `at no point of ${name === 'naboo' ? "Naboo's" : "Rori's"} map does the murk thin as the weather worsens (${((100 * a.some) / (N * N)).toFixed(0)}% of the points have some in a severe storm, at most ${a.most.toFixed(0)} per km)`);
+  const ask = askOf(w.map, table);
+  const made = softMurk(ask);
+  const [a, b] = [made, softMurk({ ...ask, edgeM: 1500, tornM: 800, settleM: 3000 })].map(disorder);
+  ok(a.bad === 0 && b.bad === 0 && a.some > 1000 && b.some > 1000, `at no point of ${name === 'naboo' ? "Naboo's" : "Rori's"} map does the murk thin as the weather worsens (${((100 * a.some) / (N * N)).toFixed(0)}% of the points have some in a severe storm, at most ${a.most.toFixed(0)} per km)`);
+  if (name !== 'naboo') continue;
+  // The great swamp's northern border runs straight for 4.5 km along one row of the map.
+  const side = (r: MAP.MurkReply): number[] => {
+    const got: number[] = [];
+    for (let i = 425; i <= 495; i++) {
+      const most = table[ask.ids[280 * N + i] * MURK_LEVELS];
+      assert.ok(most > 1 && table[ask.ids[274 * N + i] * MURK_LEVELS] < most / 2, 'the border stands where it is looked for');
+      for (let j = 268; j < 290; j++) {
+        const [p, q] = [cellOf(r, i, j), cellOf(r, i, j + 1)];
+        if (p >= most / 2 || q < most / 2) continue;
+        got.push((j + (most / 2 - p) / (q - p)) * MURK_METRES);
+        break;
+      }
+    }
+    return got;
+  };
+  const [torn, straight] = [side(made), side(softMurk({ ...ask, edgeM: 200, tornM: 0 }))].map((v) => ({ many: v.length, span: Math.max(...v) - Math.min(...v), mean: v.reduce((x, y) => x + y, 0) / v.length }));
+  ok(straight.span < 5 && straight.many === 71 && torn.many === 71 && torn.span > 150 && Math.abs(torn.mean - straight.mean) < 200, `4.5 km of the straight northern side of Naboo's great swamp wander by ${torn.span.toFixed(0)} m, ${Math.abs(torn.mean - straight.mean).toFixed(0)} m off where it stood in the mean`);
+  // Its level land: the ground within half a km all round lies within 10 m of the point's.
+  const S = w.map.surface;
+  const kept: number[] = [];
+  for (let j = MID - ask.land + 10; j < MID + ask.land - 10; j += 3)
+    for (let i = MID - ask.land + 10; i < MID + ask.land - 10; i += 3) {
+      const k = j * N + i;
+      let level = table[ask.ids[k] * MURK_LEVELS] >= 1;
+      for (let q = -8; q <= 8 && level; q += 2) for (let p = -8; p <= 8; p += 2) if (Math.abs(S[k + q * N + p] - S[k]) > 10) level = false;
+      if (level) kept.push(overGround(made, S, k));
+    }
+  kept.sort((x, y) => x - y);
+  const [least, middle, top] = [0.025, 0.5, 0.975].map((s) => kept[Math.floor(s * (kept.length - 1))]);
+  ok(kept.length > 200 && least > 0.9 && top < 1.1 && Math.abs(middle - 1) < 0.03, `and its level land with murk on it, ${kept.length} places, keeps ${(middle * 100).toFixed(0)} parts of 100 of it in the middle, 95 of 100 places between ${(least * 100).toFixed(0)} and ${(top * 100).toFixed(0)}`);
 }
 
 // ---------------------------------------------------------------- 5. who makes it
@@ -367,8 +445,8 @@ for (const [name, w] of [['naboo', naboo], ['rori', rori]] as const) {
     constructor() {
       worker = this;
     }
-    postMessage(m: Posted): void {
-      posted.push(structuredClone(m));
+    postMessage(m: Posted, transfer: ArrayBuffer[]): void {
+      posted.push(structuredClone(m, { transfer }));
     }
     terminate(): void {
       ended++;
@@ -379,52 +457,75 @@ for (const [name, w] of [['naboo', naboo], ['rori', rori]] as const) {
   m.name(null, false, null);
   m.step(true);
   const table = murkTable(m.areas.length, m.common, (a) => (m.areas[a].name === 'wood' ? [0.01, 0.01, 0.01, 0.01, 0.01] : [0.002, 0.002, 0.002, 0.002, 0.002]));
+  /** Whether a promise has been kept, a turn of the page later. */
+  const kept = async (p: Promise<void>): Promise<boolean> => {
+    let is = false;
+    void p.then(() => (is = true));
+    await new Promise((r) => setImmediate(r));
+    return is;
+  };
   const maker = new MurkMaker();
-  const start = MURK.edgeM;
   const v = MURK.version;
   maker.make(m, table);
-  let settled = false;
-  void maker.settled().then(() => (settled = true));
-  await Promise.resolve();
-  ok(posted.length === 1 && !settled && !MURK.on && posted[0].edgeM === start, 'asked of a worker, with the edge as the slider stands; nothing is in force yet and the arrival waits');
-  // The slider dragged while it works.
-  for (const e of [300, 350, 500, 420]) {
-    MURK.edgeM = e;
+  const arrival = maker.settled();
+  const first = posted[0];
+  ok(posted.length === 1 && !(await kept(arrival)) && !MURK.on && first.edgeM === MURK_START.edgeM && first.tornM === MURK_START.tornM && first.settleM === MURK_START.settleKm * 1000 && first.land === m.land, 'asked of a worker, with the sliders as they stand; nothing is in force yet and the arrival waits');
+  // The three sliders worked into the map dragged while it works.
+  for (const [edgeM, tornM, settleKm] of [[300, 400, 1], [350, 100, 1], [500, 700, 2], [420, 650, 1.5]]) {
+    Object.assign(MURK, { edgeM, tornM, settleKm });
     maker.step();
   }
   answer();
-  await Promise.resolve();
-  ok(posted.length === 2 && posted[1].edgeM === 420 && MURK.version === v + 1 && MURK.on && !settled, 'a slider dragged while it works asks once more at the answer, with the number as it then stands');
+  ok(posted.length === 2 && posted[1].edgeM === 420 && posted[1].tornM === 650 && posted[1].settleM === 1500 && MURK.version === v + 1 && MURK.on && !(await kept(arrival)), 'sliders dragged while it works ask once more at the answer, with the numbers as they then stand, and the arrival waits for that');
   answer();
-  await new Promise((r) => setImmediate(r));
-  const east = ((MID * N + MID + 30) * 4);
-  ok(settled && MURK.version === v + 2 && MURK.midX === 320 && MURK.midZ === 640 && MURK.metres === MURK_METRES && from(MURK.low[east]) > 1 && from(MURK.low[east - 240]) === 0, "and the last of them lies in the record the haze reads, the wood's murk to the east of the middle");
+  const east = (MID * N + MID + 30) * 4;
+  ok(posted[0].into === undefined && posted[1].into?.low.length === N * N * 4 && posted[1].into.high.length === N * N * 4, 'the ask that goes out with an answer lends it the pictures of that answer, whole, so a slider drawn along makes none');
+  const last = softMurk({ ...posted[1], into: undefined });
+  ok((await kept(arrival)) && MURK.version === v + 2 && MURK.low.every((q, k) => q === last.low[k]) && MURK.high.every((q, k) => q === last.high[k]) && MURK.midX === 320 && MURK.midZ === 640 && MURK.metres === MURK_METRES && from(MURK.low[east]) > 1 && from(MURK.low[east - 240]) === 0, "and the last of them lies in the record the haze reads, the wood's murk to the east of the middle");
   maker.step();
-  ok(posted.length === 2, 'a slider that stands asks nothing');
+  ok(posted.length === 2 && (await kept(maker.settled())), 'sliders that stand ask nothing');
+  // A slider moved and an arrival right after it, no frame between.
+  MURK.tornM = 0;
+  const after = maker.settled();
+  const waits = posted.length === 3 && !(await kept(after));
+  answer();
+  ok(waits && (await kept(after)) && posted[2].tornM === 0, 'moved a moment before an arrival, a slider is waited for as well');
+  Object.assign(MURK, { ...MURK_START, tornM: 0, edgeM: 420, settleKm: 1.5, strength: 1, heightM: 700, sightKm: 5, patches: 1, sizeKm: 3, drift: 3 });
+  maker.step();
+  ok(posted.length === 3, 'the strength, the height, the sight, the patches, their size and their drift ask for no map');
+  Object.assign(MURK, MURK_START);
+  maker.step();
+  answer();
   // Another world: the answer still on its way is for one that went.
   maker.make(m, table);
+  MURK.drawn.went = 1;
+  const left = maker.settled();
   maker.stop();
   const w = MURK.version;
   answer();
-  ok(!MURK.on && MURK.version === w, 'an answer for a world that went is dropped');
+  ok(!MURK.on && MURK.version === w && Number.isNaN(MURK.drawn.went) && (await kept(left)), 'an answer for a world that went is dropped, nobody waits for it, and nothing is kept of where a slider held the patches');
   // No worker: the page makes it itself.
   maker.make(m, table);
   worker!.onerror!();
   ok(MURK.on && MURK.version === w + 1 && ended === 1, 'a worker that fails leaves the page to make it itself, and the ask is not lost');
+  const [laidBefore, asked] = [maker.laid, posted.length];
+  MURK.edgeM = 100;
+  maker.step();
+  ok(maker.laid === laidBefore + 1 && posted.length === asked, 'and every one after it');
   // A world of the owner's with no converted ground, and one whose areas are all alike.
   const own = new AreaMap();
   own.begin(null);
-  const asked = await own.askLand();
+  const none = await own.askLand();
   own.name(null, false, null);
   own.step(true);
   const count = posted.length;
   maker.make(own, murkTable(own.areas.length, own.common, () => [0.002, 0.002, 0.002, 0.002, 0.002]));
-  ok(asked === null && !own.hasLand && own.on && own.areas.length === 1 && own.areas[0].name === '' && !MURK.on && posted.length === count, 'a world with no converted ground is one unnamed area with no murk and no error, and asks for nothing');
+  ok(none === null && !own.hasLand && own.on && own.areas.length === 1 && own.areas[0].name === '' && !MURK.on && posted.length === count, 'a world with no converted ground is one unnamed area with no murk and no error, and asks for nothing');
   maker.make(m, new Float64Array(m.areas.length * MURK_LEVELS));
   await maker.settled();
   ok(!MURK.on && posted.length === count, 'nor does one whose areas all have the same air');
   maker.dispose();
-  MURK.edgeM = start;
+  Object.assign(MURK, MURK_START);
   G.Worker = had;
 }
 

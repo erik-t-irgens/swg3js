@@ -7,6 +7,12 @@
 // that surface, per km. The air is E from the surface down, E (1 - z/H)^2 up to H and nought above: it meets nought softly, so the layer has
 // no lid to be seen, and it stays whole below the surface, so the air beside a ridge's edge and the air just over it agree.
 //
+// How much there is of it. The map and the weather tell what a place would have, T. What it has is T / sqrt(1 + (T/L)^2), L being as much as
+// leaves the sight the owner asks for: thin haze stays what it is, and the thickest nears L and never passes it. It bends and never cuts, so a
+// place that had more than another still has. What that takes off, T less what is left, is what fog low on the ground can be made of.
+// After it come the patches: gaps in the murk, and its top raised and lowered a little, out of one picture the wind carries (`murkNoise.ts`).
+// Before it they would be pressed flat. All of it is numbers the frame reads, so no slider builds a program.
+//
 // Its light. Mist is water and loses no light: it takes light out of a beam evenly over the colours and gives it all back, in the haze's
 // own colour. So the sun's straight light is thinned by the murk above a place, what it loses there comes back from all round, and the
 // light of the whole sky comes down through the same layer. The sums are two streams' for a layer that loses nothing (Meador and Weaver
@@ -16,7 +22,10 @@
 // height over the planet's sphere, which stands 45 m higher at 24 km.
 import * as THREE from 'three';
 import * as TSL from 'three/tsl';
-import { MURK, MURK_METRES, MURK_POINTS, type Murk } from './murkApi.ts';
+import { F, KOSCHMIEDER } from './airParams.ts';
+import { MURK, MURK_METRES, MURK_NO_LIMIT, MURK_NO_LIMIT_KM, MURK_POINTS, type Murk } from './murkApi.ts';
+import { halfBits } from './murkMap.ts';
+import { PATCH_KM, PATCH_M, PATCH_POINTS, patchesPicture } from './murkNoise.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -47,8 +56,51 @@ export function murkMean(za: number, zb: number, H: number): number {
   return Math.abs(climb) < MURK_LEVEL * H ? murkShare((za + zb) / 2, H) : (murkUnder(zb, H) - murkUnder(za, H)) / climb;
 }
 
-/** The numbers of a map's four points round a place blended, as the card's filter does it: the extra air there at the levels and strength in force (per km), and the surface's height (m), into `out`. */
-export function murkAt(m: Murk, x: number, z: number, out: { extra: number; surface: number }): void {
+/** Metres the layer's top is raised and lowered by with the patches at their most (1), and less with fewer. */
+const TOP_M = 60;
+/** The stretch the patches' largest size is read for, in points of it: a longer one reads the picture as much smaller, so no patch narrower than a cell of the haze comes and goes in it. */
+const STRETCH_POINTS = 2;
+
+/** One size of the patches' picture as the card holds it: half floats, four numbers a point, the first two of them read. */
+interface PatchWords {
+  data: Uint16Array;
+  width: number;
+  height: number;
+}
+let words: PatchWords[] | null = null;
+/** The patches' picture in all its sizes (`patchesPicture`), made once for the page. */
+function patchWords(): PatchWords[] {
+  return (words ??= patchesPicture().map(({ n, data }) => {
+    const out = new Uint16Array(n * n * 4);
+    for (let k = 0; k < n * n; k++) {
+      out[k * 4] = halfBits(data[k * 2]);
+      out[k * 4 + 1] = halfBits(data[k * 2 + 1]);
+    }
+    return { data: out, width: n, height: n };
+  }));
+}
+
+const patch = { gap: 0.5, top: 0.5 };
+/** One size of the patches' picture at a place of it, between its four points, its edges joined: `share` of it into `patch`. */
+function patchAt(size: number, u: number, v: number, share: number): void {
+  const { width: n, data } = patchWords()[size];
+  const x = u * n - 0.5;
+  const y = v * n - 0.5;
+  const i = Math.floor(x);
+  const j = Math.floor(y);
+  for (let q = 0; q < 4; q++) {
+    const w = share * (q & 1 ? x - i : i + 1 - x) * (q & 2 ? y - j : j + 1 - y);
+    const at = (((((j + (q >> 1)) % n) + n) % n) * n + ((((i + (q & 1)) % n) + n) % n)) * 4;
+    patch.gap += w * THREE.DataUtils.fromHalfFloat(data[at]);
+    patch.top += w * THREE.DataUtils.fromHalfFloat(data[at + 1]);
+  }
+}
+
+/**
+ * What lies at a place by what the last frame drew with, as the card has it, into `out`: the extra air at the levels and strength in force
+ * (per km), and the height the murk lies on (m). `long` is the stretch it is asked for, metres.
+ */
+export function murkAt(m: Murk, x: number, z: number, out: { extra: number; surface: number }, long = MURK_METRES): void {
   const most = MURK_POINTS - 1;
   const u = Math.min(Math.max((x - m.midX) / m.metres + most / 2, 0), most);
   const v = Math.min(Math.max((z - m.midZ) / m.metres + most / 2, 0), most);
@@ -63,24 +115,17 @@ export function murkAt(m: Murk, x: number, z: number, out: { extra: number; surf
     out.extra += w * m.strength * m.levels[4] * THREE.DataUtils.fromHalfFloat(m.high[at]);
     out.surface += w * THREE.DataUtils.fromHalfFloat(m.high[at + 1]);
   }
-}
-
-/**
- * How much the murk between two points takes out of a light that goes from one to the other, as its optical depth: exp(-this) is the
- * share that gets through. The way is walked in stretches of the map's own size, the ground and the extra air asked at each one's middle.
- */
-export function murkBetween(m: Murk, a: THREE.Vector3, b: THREE.Vector3): number {
-  if (!m.on || m.underWater) return 0;
-  const long = a.distanceTo(b);
-  const n = Math.max(1, Math.ceil(long / MURK_METRES));
-  const here = { extra: 0.5, surface: 0.5 };
-  let sum = 0;
-  for (let i = 0; i < n; i++) {
-    const c = (i + 0.5) / n;
-    murkAt(m, a.x + (b.x - a.x) * c, a.z + (b.z - a.z) * c, here);
-    if (here.extra > 0) sum += here.extra * murkMean(a.y + ((b.y - a.y) * i) / n - here.surface, a.y + ((b.y - a.y) * (i + 1)) / n - here.surface, m.heightM);
-  }
-  return (sum * long) / n / 1000;
+  const d = m.drawn;
+  out.extra = out.extra > 0 ? (out.extra * d.most) / Math.sqrt(out.extra * out.extra + d.most * d.most) : 0;
+  const size = Math.min(patchWords().length - 1, Math.log2(Math.max(1, (long * d.each * PATCH_POINTS) / STRETCH_POINTS)));
+  const up = (x - d.goneX) * d.each;
+  const vp = (z - d.goneZ) * d.each;
+  const low = Math.floor(size);
+  patch.gap = patch.top = 0;
+  patchAt(low, up - Math.floor(up), vp - Math.floor(vp), low + 1 - size);
+  if (size > low) patchAt(low + 1, up - Math.floor(up), vp - Math.floor(vp), size - low);
+  out.extra *= 1 - m.patches * patch.gap;
+  out.surface += TOP_M * m.patches * patch.top;
 }
 
 // ---------------------------------------------------------------- the pictures and the frame's numbers
@@ -93,19 +138,23 @@ export class MurkHeld {
   /** The extra air at the weather's first four levels; the fifth's, and the surface's height. Made once at their one size and never again, so no program that reads them is. */
   readonly low: THREE.DataTexture;
   readonly high: THREE.DataTexture;
-  /** The layer's height (m), and 1 while there is any murk. */
-  readonly layer = new THREE.Vector2(300.5, 0.5);
-  /** The camera's place on the pictures (across and along), what a metre is there, and the fifth level's share times the strength. */
+  /** The patches' picture with all its smaller sizes, the same for every world. */
+  readonly patches: THREE.DataTexture;
+  /** The layer's height (m), 1 while there is any murk, the most extra air there can be (per km), and how far its top is raised and lowered (m). */
+  readonly layer = new THREE.Vector4(450.5, 0.5, 0.5, 0.5);
+  /** The camera's place on the map's pictures (across and along), what a metre is there, and the fifth level's share times the strength. */
   readonly place = new THREE.Vector4(0.5, 0.5, 0.5, 0.5);
   /** The first four levels' shares times the strength. */
   readonly levels = new THREE.Vector4(0.5, 0.5, 0.5, 0.5);
+  /** The camera's place on the patches' picture, what a metre is there, and how much of the murk a gap takes. */
+  readonly over = new THREE.Vector4(0.5, 0.5, 0.5, 0.5);
   private laid = 0;
   private readonly from: Murk;
 
   constructor(from: Murk = MURK) {
     this.from = from;
-    const picture = (words: Uint16Array, name: string): THREE.DataTexture => {
-      const t = new THREE.DataTexture(words as Uint16Array<ArrayBuffer>, MURK_POINTS, MURK_POINTS, THREE.RGBAFormat, THREE.HalfFloatType);
+    const picture = (data: Uint16Array, n: number, name: string): THREE.DataTexture => {
+      const t = new THREE.DataTexture(data as Uint16Array<ArrayBuffer>, n, n, THREE.RGBAFormat, THREE.HalfFloatType);
       t.minFilter = t.magFilter = THREE.LinearFilter;
       t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
       t.generateMipmaps = false;
@@ -113,13 +162,22 @@ export class MurkHeld {
       t.needsUpdate = true;
       return t;
     };
-    this.low = picture(from.low, 'air-murk-low');
-    this.high = picture(from.high, 'air-murk-high');
+    this.low = picture(from.low, MURK_POINTS, 'air-murk-low');
+    this.high = picture(from.high, MURK_POINTS, 'air-murk-high');
+    const sizes = patchWords();
+    this.patches = picture(sizes[0].data, PATCH_POINTS, 'air-murk-patches');
+    this.patches.mipmaps = sizes as Any;
+    this.patches.minFilter = THREE.LinearMipmapLinearFilter;
+    this.patches.wrapS = this.patches.wrapT = THREE.RepeatWrapping;
     this.layer.y = 0;
   }
 
-  /** Once a frame, for the camera whose world matrix's numbers are `eye`: the map laid again where it was written again, and the numbers. */
-  write(eye: ArrayLike<number>): void {
+  /**
+   * Once a frame: the map laid again where it was written again, and the numbers. `eye` is the camera's world matrix's numbers, `air` the clear
+   * air in force, `wind` how far the wind has carried the lowest clouds since the clock began (`CloudRun.fullDrift`: across and along,
+   * metres, the same for every player); while it stands still or none is told, so do the patches.
+   */
+  write(eye: ArrayLike<number>, air: ArrayLike<number>, wind: ArrayLike<number> | null): void {
     const m = this.from;
     if (m.version !== this.laid) {
       this.laid = m.version;
@@ -140,6 +198,55 @@ export class MurkHeld {
     v.y = m.levels[1] * k;
     v.z = m.levels[2] * k;
     v.w = m.levels[3] * k;
+    const d = m.drawn;
+    d.most = MURK_NO_LIMIT;
+    if (m.sightKm < MURK_NO_LIMIT_KM) {
+      // As much as leaves the sight asked for, with the clear air there taking its own share of it.
+      const left = KOSCHMIEDER / m.sightKm - (air[F.rayG] + air[F.mieS] + air[F.mieA]);
+      d.most = left > 0 ? left : 0;
+    }
+    this.layer.z = d.most;
+    this.layer.w = TOP_M * m.patches;
+    this.carry(eye, wind);
+    // In doubles, and only what is left of a whole picture handed on: a wind that has blown for years moves the patches as smoothly as one that began now.
+    const x = (eye[12] - d.goneX) * d.each;
+    const z = (eye[14] - d.goneZ) * d.each;
+    const o = this.over;
+    o.x = x - Math.floor(x);
+    o.y = z - Math.floor(z);
+    o.z = d.each;
+    o.w = m.patches;
+  }
+
+  /** The patches carried by the wind and held where they stand while a slider of theirs moves. */
+  private carry(eye: ArrayLike<number>, wind: ArrayLike<number> | null): void {
+    const m = this.from;
+    const d = m.drawn;
+    const by = m.drift;
+    const each = PATCH_KM / (PATCH_M * m.sizeKm);
+    const first = Number.isNaN(d.went);
+    if (first) d.asideX = d.asideZ = 0;
+    if (wind) {
+      // The wind has carried them thousands of km, so another drift laid on all of that would throw them somewhere else: they go on from where they stand.
+      if (!first && by !== d.went) {
+        d.asideX += wind[0] * (d.went - by);
+        d.asideZ += wind[1] * (d.went - by);
+      }
+      d.goneX = wind[0] * by + d.asideX;
+      d.goneZ = wind[1] * by + d.asideZ;
+    }
+    if (!first && each !== d.each) {
+      // Another size, for the same reason: they grow and shrink about the camera's own place.
+      const over = 1 - d.each / each;
+      const x = (eye[12] - d.goneX) * over;
+      const z = (eye[14] - d.goneZ) * over;
+      d.asideX += x;
+      d.asideZ += z;
+      d.goneX += x;
+      d.goneZ += z;
+    }
+    d.went = by;
+    d.each = each;
   }
 }
 
@@ -163,13 +270,15 @@ export interface MurkLit {
  * The rule's lines on the card, over the pictures and numbers of `held`. `K` is three's shading language; a test hands in a stand-in
  * that takes numbers, and runs these same lines.
  */
-export function murkOnCard(held: { low: unknown; high: unknown; layer: unknown; place: unknown; levels: unknown }, K: Any = TSL): { on(): Any; stretch(way: Any, off: Any, height: Any, long: Any): MurkStretch; lit(s: MurkStretch, sine: Any, g: Any): MurkLit } {
-  const { abs, clamp, exp, float, max, renderGroup, select, texture, uniform, vec2, vec4 } = K;
+export function murkOnCard(held: { low: unknown; high: unknown; patches: unknown; layer: unknown; place: unknown; levels: unknown; over: unknown }, K: Any = TSL): { on(): Any; stretch(way: Any, off: Any, height: Any, long: Any): MurkStretch; lit(s: MurkStretch, sine: Any, g: Any): MurkLit } {
+  const { abs, clamp, exp, float, log, max, renderGroup, select, sqrt, texture, uniform, vec2, vec4 } = K;
   const live = (v: unknown): Any => uniform(v).setGroup(renderGroup);
   const layer = live(held.layer);
   const place = live(held.place);
   const levels = live(held.levels);
+  const over = live(held.over);
   const H = layer.x;
+  const L = layer.z;
   const cut = (z: Any): Any => float(1).sub(clamp(z.div(H), 0, 1)).toVar();
   return {
     on: () => layer.y.greaterThan(0.5),
@@ -178,14 +287,19 @@ export function murkOnCard(held: { low: unknown; high: unknown; layer: unknown; 
       const at = place.xy.add(vec2(way.x, way.z).mul(off).mul(place.z)).toVar('swgMurkAt');
       const low = vec4(texture(held.low, at).level(0)).toVar('swgMurkLow');
       const high = vec4(texture(held.high, at).level(0)).toVar('swgMurkHigh');
-      const most = low.dot(levels).add(high.x.mul(place.w)).toVar('swgMurkMost');
+      const told = low.dot(levels).add(high.x.mul(place.w)).toVar('swgMurkTold');
+      const has = told.mul(L).div(sqrt(max(told.mul(told).add(L.mul(L)), 1e-12))).toVar('swgMurkHas');
+      const atPatch = over.xy.add(vec2(way.x, way.z).mul(off).mul(over.z)).toVar('swgMurkAtPatch');
+      const size = log(max(long.mul(over.z).mul(PATCH_POINTS / STRETCH_POINTS), 1)).mul(Math.LOG2E);
+      const patch = vec4(texture(held.patches, atPatch).level(size)).toVar('swgMurkPatch');
+      const most = has.mul(float(1).sub(over.w.mul(patch.x))).toVar('swgMurkMost');
       const third = H.div(3).toVar('swgMurkThird');
       // Below the surface its own depth, over the top the whole of the layer, by one line.
       const under = (z: Any): Any => {
         const q = cut(z);
         return third.mul(float(1).sub(q.mul(q).mul(q))).add(clamp(z, -1e6, 0));
       };
-      const z = height.sub(high.y).toVar('swgMurkZ');
+      const z = height.sub(high.y.add(layer.w.mul(patch.y))).toVar('swgMurkZ');
       const climb = way.y.mul(long).toVar('swgMurkClimb');
       const a = under(z.sub(climb.mul(0.5))).toVar('swgMurkA');
       const b = under(z.add(climb.mul(0.5))).toVar('swgMurkB');

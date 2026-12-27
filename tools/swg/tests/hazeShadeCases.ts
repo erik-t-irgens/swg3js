@@ -10,6 +10,7 @@ import * as TWIN from '../../../src/sky/air/airTwin.ts';
 import { AIR_SIZES, AIR_UNITS, HAZE_REACH_M, HAZE_SUB } from '../../../src/sky/air/airApi.ts';
 import { MURK_STORE, MurkHeld, murkOnCard } from '../../../src/sky/air/murkNodes.ts';
 import * as PROFILE from '../../../src/sky/look/airProfile.js';
+import { readSized } from './tslRun.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -179,7 +180,7 @@ const way = (el: number, az: number): THREE.Vector3 => new THREE.Vector3(Math.co
 const kept = new Map<string, { t: Picture; ms: Picture }>();
 
 /** The two slow tables' pictures for a record: what comes through to the top at each texel, and the twin's light from all round. */
-function pictures(key: string, rec: Float64Array): { t: Picture; ms: Picture } {
+export function pictures(key: string, rec: Float64Array): { t: Picture; ms: Picture } {
   const had = kept.get(key);
   if (had) return had;
   const T = TWIN as Any;
@@ -275,7 +276,8 @@ export class HazeRun {
     };
     const whole = (q: V | number): V => new V([Math.trunc(lift(q).n[0])], true);
     const each = (f: (x: number) => number) => (q: V): V => q.each(f);
-    const picture = (p: Picture | THREE.DataTexture, at: V): V => {
+    const picture = (p: Picture | THREE.DataTexture, at: V): Any => {
+      if (p instanceof THREE.DataTexture && p.mipmaps!.length) return { level: (size: V | number) => new V(readSized(p.mipmaps as Any, at.n[0], at.n[1], lift(size).n[0], THREE.DataUtils.fromHalfFloat)) };
       const map = p instanceof THREE.DataTexture ? p.image : null;
       const q = map ? { w: map.width, h: map.height } : { w: (p as Picture).w, h: (p as Picture).h };
       const lin = (x: number, n: number): [number, number, number] => {
@@ -298,7 +300,7 @@ export class HazeRun {
       Loop: (o: Any, f: (i: Any) => void) => {
         for (let i = 0; i < lift(o.end).n[0]; i++) f({ [o.name ?? 'i']: new V([i], true) });
       },
-      abs: each(Math.abs), acos: each(Math.acos), asin: each(Math.asin), cos: each(Math.cos), sin: each(Math.sin), exp: each(Math.exp), sqrt: each(Math.sqrt),
+      abs: each(Math.abs), acos: each(Math.acos), asin: each(Math.asin), cos: each(Math.cos), sin: each(Math.sin), exp: each(Math.exp), log: each(Math.log), sqrt: each(Math.sqrt),
       atan: (q: V, r: V) => q.op(r, Math.atan2), length: (q: V) => q.length(), normalize: (q: V) => q.div(q.length()),
       clamp: (q: V, lo: V | number, hi: V | number) => lift(q).op(lo, Math.max).op(hi, Math.min), max: (q: V, r: V) => lift(q).op(r, Math.max), min: (q: V, r: V) => lift(q).op(r, Math.min),
       select: (c: V, q: V, r: V) => lift(c.n[0] ? q : r), float: (q: V) => new V(lift(q).n.slice()), int: whole, uint: whole, ivec2: (...q: V[]) => q, ivec3: (...q: V[]) => q,

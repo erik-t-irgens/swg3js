@@ -1,5 +1,5 @@
-// Nothing made by a frame of the murk's numbers (`murkNodes.ts`' `MurkHeld.write`): the camera moving, the weather and the slider with it, in twelve
-// fresh processes, two at a time.
+// Nothing made by a frame of the murk's numbers (`murkNodes.ts`' `MurkHeld.write`): the camera moving, the wind blowing, the weather and every
+// slider a frame reads moving with them, in twelve fresh processes, two at a time.
 //   node tools/swg/tests/murkAlloc.test.ts
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 if (process.argv.includes('--alloc')) {
   const { MURK } = await import('../../../src/sky/air/murkApi.ts');
   const { MurkHeld } = await import('../../../src/sky/air/murkNodes.ts');
+  const { worldRecord } = await import('../../../src/sky/air/airParams.ts');
   const v8 = await import('node:v8');
   const { PerformanceObserver } = await import('node:perf_hooks');
   const gc = (globalThis as unknown as { gc: (o?: unknown) => void }).gc;
@@ -16,16 +17,26 @@ if (process.argv.includes('--alloc')) {
   const turn = () => new Promise((r) => setImmediate(r));
   const held = new MurkHeld();
   const eye = new Float64Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0.5, 0.5, 0.5, 1]);
+  const air = worldRecord('naboo');
+  const wind = new Float64Array([8.1e6 + 0.5, -6.4e6 + 0.5]);
   MURK.on = true;
   let k = 0;
   const step = (): void => {
     k = (k + 1) % 1000;
     eye[12] = k * 3.3;
     eye[14] = 100.5 - k * 1.7;
+    wind[0] += 0.07;
+    wind[1] -= 0.03;
     MURK.levels[0] = 1 - k / 1000;
     MURK.levels[1] = k / 1000;
     MURK.strength = 0.5 + k / 2000;
-    held.write(eye);
+    MURK.heightM = 300.5 + k / 10;
+    MURK.sightKm = 0.6 + k / 49;
+    MURK.patches = k / 1001;
+    // (These two move the patches' own place, by another way each; they stand still between.)
+    if (k % 8 === 0) MURK.sizeKm = 0.6 + k / 300;
+    if (k % 8 === 4) MURK.drift = 0.1 + k / 400;
+    held.write(eye, air, wind);
   };
   const n = 200000;
   for (let i = 0; i < 10; i++) {

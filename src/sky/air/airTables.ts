@@ -25,6 +25,8 @@ import { SHADE_AIR } from '../system/skyShade.ts';
 // How much of the sun reaches a sample of the haze (`sunReach`, the one answer everything lit takes), the camera it is asked from, and
 // the two lights it answers about: the one the clouds are baked under and the one the land's shade is walked for.
 import { SUN_CAM, SUN_U } from '../clouds/cloudSun.ts';
+// How far the wind has carried the clouds, which the patches of the places' murk go by.
+import { CLOUD_FEED } from '../clouds/cloudTune.ts';
 import { LAND_U, SLOPE_LEAST, SUN_WIDE } from '../../world/landShadow/landRules.ts';
 import { sunReach } from '../../core/gpu/sunReach.ts';
 import { HeldNodes, rebindTextures, type RebindWords } from '../../core/gpu/swapTexture.ts';
@@ -462,7 +464,7 @@ class Tables implements AirTables {
     y.y = (2 * e[0]) / this.uHaze.x;
     y.z = (2 * e[5]) / this.uHaze.y;
     this.tellWhose();
-    this.murk.write(cw);
+    this.murk.write(cw, this.record, CLOUD_FEED.drift);
     this.uStore.y = HAZE_PASS.stands ? 1 : 0;
     const prev = r.getRenderTarget();
     try {
