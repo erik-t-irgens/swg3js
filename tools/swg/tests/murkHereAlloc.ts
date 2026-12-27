@@ -60,7 +60,7 @@ x.levels = 5;
 const byName = x.rowsByName as Map<string, unknown>;
 NAMES.forEach((name, a) => byName.set(name, { name, byLevel: Int16Array.from({ length: 5 }, (_, l) => a * 5 + l) }));
 x.firstRows = byName.get('plains');
-x.configure({ weather: true, weatherDensity: 1, rainOpacity: 0.55, wetSurfaces: true, weatherShadows: true, weatherForce: -1, weatherKind: 0, lifeDay: 0 });
+x.configure({ weather: true, weatherDensity: 1, rainOpacity: 0.55, wetSurfaces: true, weatherForce: -1, weatherKind: 0, lifeDay: 0 });
 x.places = { skyAt: (px: number, pz: number, out: Record<string, unknown>) => { const at = px > -2000 && px < 2000 && pz > 0; out.env = out.envFrom = null; out.weather = at ? 'snow' : null; out.weatherFrom = at ? 'yard' : null; } };
 (x.areas as { begin(g: unknown): void }).begin(ground);
 await x.askLand(x.token);

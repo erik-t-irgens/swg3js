@@ -189,12 +189,16 @@ else {
   const was: string[] = [];
   const o = build(before, was);
   const oldTitles = o.body.querySelectorAll('h3').map((h) => h.textContent);
-  const oc = controls(o.body, was);
+  // Taken off the page since, by the owner's word: whether a storm dims the shadows. Its control and its place in the reset's act are
+  // taken out of the page before; that it is nowhere on today's page is held below.
+  const TAKEN = 'weatherShadows';
+  const oc = controls(o.body, was).filter((c) => c.id !== `input:${TAKEN}`).map((c) => (c.id === 'button:reset-gfx' ? { ...c, act: c.act.replace(new RegExp(` ${TAKEN}=[^ ]+`), '') } : c));
   page.install(storage());
   const now: string[] = [];
   const n = build(today, now);
   const newTitles = titlesOf(n.body.querySelectorAll('.gfx-sec'));
   const all = controls(n.body, now);
+  ok(all.every((c) => !`${c.id} ${c.act}`.includes(TAKEN)), 'the setting for storms and shadows is nowhere on the page, nor in what its reset writes');
   // The two settings the wave of the rooms' lights added to Shadows and distance (Room lamps, Room light shadows) are the
   // page's since; every other control is held to the page before, in order, as it stood.
   const ADDED = ['select:roomLightSpots', 'select:roomLightShadows'];
@@ -243,11 +247,11 @@ else {
   const own = OWN.map((id) => all.findIndex((c) => c.id === id));
   ok(own.join() === '0,1,2,3', `the clouds' four settings stand first on the page, under the Quality slider (${own.join(', ')})`);
   ok(/^cloudFps=-1 cloudGiveWay=-1 cloudSharpness=-1 cloudReach=-1 /.test(reset?.act ?? '') && / terrainDistance=-1 /.test(reset?.act ?? ''), "the page's reset puts them back on the quality's number, the Terrain distance too");
-  // The lightning's one switch stands in the Water and weather section under the storms' shadows; held apart as the Sky row is, and the page's reset
+  // The lightning's one switch stands in the Water and weather section under the wet ground; held apart as the Sky row is, and the page's reset
   // puts it back on.
   const FLASHES = ['input:lightningFlashes'];
   const fl = all.findIndex((c) => c.id === FLASHES[0]);
-  ok(fl >= 0 && fl === all.findIndex((c) => c.id === 'input:weatherShadows') + 1, `"Lightning flashes" stands after "Storms dim shadows" (${fl})`);
+  ok(fl >= 0 && fl === all.findIndex((c) => c.id === 'input:wetSurfaces') + 1, `"Lightning flashes" stands after "Wet ground" (${fl})`);
   ok(/ lightningFlashes=true /.test(` ${reset?.act ?? ''} `), "the page's reset puts the flashes back on, the default");
   // The reset's act, less the ones it now writes as well, is the reset of before.
   const nc = all.filter((c) => !FLASHES.includes(c.id) && !OWN.includes(c.id) && !ADDED.includes(c.id) && !HORIZON.includes(c.id) && !SKY.includes(c.id) && !EYE.includes(c.id) && !NEBULA.includes(c.id) && !CLOUDS.includes(c.id) && !PICTURES.includes(c.id)).map((c) => (c.id === 'button:reset-gfx' ? { ...c, act: c.act.replace(' lightningFlashes=true', '').replace(' roomLightSpots=0 roomLightShadows=0', '').replace('cloudFps=-1 cloudGiveWay=-1 cloudSharpness=-1 cloudReach=-1 ', '').replace(' farRings=true terrainDistance=-1 groundDetailDistance=2.5 terrainShapeWindow=1024 terrainShapeDetail=0.7', '').replace(' skyAir=1', '').replace(' skyClouds=true', '').replace(/ exposureStops=[^ ]+/, '').replace(/ eyeAdapt=[^ ]+/, '').replace(/ nebulaForm=[^ ]+/, '').replace(' pictureSharpness=0', '') } : c));

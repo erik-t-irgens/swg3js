@@ -93,7 +93,7 @@ export interface WardrobeRow {
 }
 
 /** What a cell of ours says of itself, in the examine strip and the hover text: the one sentence every menu uses. */
-export const OURS_NOTE = "an entry of ours: SOE's own art, which no template of the game's names";
+export const OURS_NOTE = "made by SOE and never given out: an entry of ours, which no template of the game's names";
 
 /** As much of a weapon's manifest entry as the give screen reads. */
 export interface WeaponRow {
@@ -103,6 +103,8 @@ export interface WeaponRow {
   description?: string | null;
   length?: number;
   icon?: string | null;
+  /** An entry of ours (tools/swg/oursEntries.mjs): a model of SOE's no template names. */
+  ours?: boolean;
 }
 
 /** One picture cell. */
@@ -294,7 +296,7 @@ export function buildWeaponView(items: readonly WeaponRow[], opts: WeaponOptions
     const inLeft = opts.left === w.id;
     const icon = opts.iconUrl(w);
     const reach = typeof w.length === 'number' && w.length > 0 ? `${w.length.toFixed(2)} m` : '';
-    const note = [reach ? `reach ${reach}` : '', tags.length ? tags.join(' ') : '', w.class === 'thrown' ? 'thrown from a number slot, not held' : opts.offHand.has(w.class) ? 'either hand' : 'the right hand'].filter(Boolean).join(' · ');
+    const note = [w.ours ? OURS_NOTE : '', reach ? `reach ${reach}` : '', tags.length ? tags.join(' ') : '', w.class === 'thrown' ? 'thrown from a number slot, not held' : opts.offHand.has(w.class) ? 'either hand' : 'the right hand'].filter(Boolean).join(' · ');
     const cell: GiveCell = {
       id: w.id,
       name,
@@ -308,7 +310,7 @@ export function buildWeaponView(items: readonly WeaponRow[], opts: WeaponOptions
       unseen: false,
       fit: 'ok',
       other: false,
-      ours: false,
+      ours: !!w.ours,
       group: w.class,
       title: [w.id, note].filter(Boolean).join('\n'),
       note,

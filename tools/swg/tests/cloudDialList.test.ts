@@ -20,7 +20,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { CLOUD_ADVANCED, cloudDialGroups } from '../../../src/sky/clouds/cloudDials.ts';
+import { CLOUD_ADVANCED, MAP_NO_SLIDER, cloudDialGroups } from '../../../src/sky/clouds/cloudDials.ts';
 import { CLOUD_RUN, CLOUD_IN, cloudDialSet, cloudsDebug } from '../../../src/sky/clouds/cloudRun.ts';
 import { CLOUD_TUNE } from '../../../src/sky/clouds/cloudTune.ts';
 import { DYN_TUNE } from '../../../src/sky/clouds/cloudDyn.ts';
@@ -118,7 +118,7 @@ const plain = (d: Dial) => ({ key: d.key, kind: d.kind, label: d.label, note: d.
     ...Object.keys(PROFILE_LOOK).map((k) => `tune.profile.${k}`),
     ...Object.keys(RECIPE_TUNE).map((k) => `tune.recipe.${k}`),
     ...Object.keys(SHEET_TUNE).map((k) => `tune.situations.${k}`),
-    ...Object.keys(CLOUD_MAP_TUNE).map((k) => `tune.map.${k}`),
+    ...Object.keys(CLOUD_MAP_TUNE).filter((k) => !MAP_NO_SLIDER.includes(k)).map((k) => `tune.map.${k}`),
     'tune.scale',
     // Step 3 (storms): the Storms tab, the switch and this world's ceiling among it.
     ...Object.keys(STORM_TUNE).map((k) => `tune.storms.${k}`),

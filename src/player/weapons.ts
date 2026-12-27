@@ -37,6 +37,18 @@ export interface BladeDef {
   open: number;
   close: number;
   light?: { color?: number[]; range?: number[]; time?: number[] };
+  /** The end of the hilt it leaves, up from the grip: on a hilt of ours alone, which may hang unevenly on its grip. */
+  from?: number;
+}
+
+/**
+ * How far up from the grip a blade begins: where its hilt says, else half the hilt's own height, a hilt of the game's
+ * being taken as centred on its grip. A box's corners are read componentwise, since a mesh's box chunk holds the larger
+ * corner first and packs converted before that was learnt carry the two the other way about. `none` where it has no box.
+ */
+export function bladeStart(def: { bounds?: { min: number[]; max: number[] }; blade?: { from?: number } }, none: number): number {
+  const b = def.bounds;
+  return def.blade?.from ?? (b ? Math.abs(b.max[1] - b.min[1]) / 2 : none);
 }
 
 /** Whether a class is a lightsaber of any grip (one hand, two, or the double-bladed staff). */
@@ -76,6 +88,13 @@ export interface WeaponDef {
   slots?: string[][] | null;
   /** Its picture, relative to the weapons folder. */
   icon?: string | null;
+  /**
+   * An entry of ours (tools/swg/oursEntries.mjs): a model of SOE's that no template names, whose `template` is a word
+   * of ours. It is another make of one of the game's weapons, and `like` is that one's template, by which the client's
+   * tables name its sounds. Given and held as any weapon is, and never drawn at random into a fighter's hand.
+   */
+  ours?: boolean;
+  like?: string;
 }
 
 export interface WeaponsManifest {

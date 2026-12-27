@@ -16,6 +16,7 @@ import { HeadSplitView, SHADOW_ONLY_MASK, countSet, cullIndex, headBoneFlags, he
 import { fitFor, garmentMeshesOf, isHairKey, packPartOf, type ItemFit } from '../core/inventory.ts';
 import { garmentMeshesOn, pieceMeshes } from './pieceMeshes.ts';
 import { pickMoodClip, type RigVariants } from '../world/mobiles/moodIdle.ts';
+import { wardrobeFor } from './items.ts';
 import { partsToLoad } from './partsShown.ts';
 import { partsFile } from './partsFile.ts';
 import { movesPlugin } from '../core/moveTurns.ts';
@@ -264,8 +265,12 @@ export interface Wardrobe {
      */
     ours?: boolean;
     fits?: string[];
+    /** For an entry of ours that is another make of one of the game's pieces, that piece's id: worn and given, never drawn at random. */
+    like?: string;
+    /** The cuts other bodies wear of an entry of ours, by species id: read through `wardrobeFor` (items.ts), never straight. */
+    cuts?: { species: string[]; sat: string; parts: PartDef[] }[];
   }[];
-  /** The entries of ours this folder was converted with (the table's key, how many stood, how many the mount lacked). */
+  /** The entries of ours this folder was converted with (the wardrobe's own key in the table, how many stood, how many the mount lacked). */
   ours?: { key: string; taken: number; missing: number };
 }
 
@@ -443,7 +448,10 @@ export class Character {
           if (!res.ok || !(res.headers.get('content-type') ?? '').includes('json')) return null;
           const w = (await res.json()) as Wardrobe & { skeleton?: string };
           // Each item's meshes live beside the catalogue, not in the character's own folder.
-          for (const item of w.items ?? []) for (const part of item.parts ?? []) part.dir ??= dir;
+          for (const item of w.items ?? []) {
+            for (const part of item.parts ?? []) part.dir ??= dir;
+            for (const cut of item.cuts ?? []) for (const part of cut.parts) part.dir ??= dir;
+          }
           wardrobesLanded.set(dir, w);
           return w;
         })
@@ -465,8 +473,9 @@ export class Character {
    * after it is on renders it. False when the folder or the item is not there.
    */
   async wearItemFrom(dir: string, id: string, partName?: string): Promise<boolean> {
-    const w = await Character.wardrobeAt(dir);
-    if (!w) return false;
+    const found = await Character.wardrobeAt(dir);
+    if (!found) return false;
+    const w = wardrobeFor(found, this.manifest.id);
     const item = w.items.find((i) => i.id === id) ?? (partName ? w.items.find((i) => i.parts.some((p) => p.name === partName)) : undefined);
     if (!item || !item.parts.length) return false;
     const cz = this.customizer ?? this.pendingCustomizer;
@@ -860,9 +869,9 @@ export class Character {
     if (cz && (await cz.addSource(dir)) && !this.customizer) this.customizer = cz;
     // Each item's meshes live beside the catalogue, not in the character's own folder.
     for (const item of w.items) for (const part of item.parts) part.dir = dir;
-    this.wardrobe = w;
+    this.wardrobe = wardrobeFor(w, this.manifest.id);
     this.wardrobeDirUrl = dir;
-    return w;
+    return this.wardrobe;
   }
 
   private wardrobeDirUrl: string | null = null;

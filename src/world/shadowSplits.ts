@@ -40,10 +40,10 @@ export interface ShadowSplitTune {
    */
   nearReachRiding: number;
   /**
-   * The same from the pilot's seat, with the cockpit round the eye. 8 m to start, chosen by looking at an X-wing's at noon at
-   * 30, 16, 8 and 4: at 30 the sun's edge on the dashboard was a smear and light leaked in at its far corner, at 16 a round
-   * knob still showed grain, at 8 the edges were clean, and 4 was hardly better. It holds the cockpit, the nose and the wings
-   * near you; the ground past it is in the middle map, which then ends at 51 m in place of 98 at 320 m.
+   * The same from the pilot's seat, with the cockpit round the eye. 2 m to start, the owner's choice by eye in play: it holds
+   * the dashboard, the canopy's frame and the pilot, and there the sun's edge is cleanest. The nose, the wings and the ground
+   * are past it, in the middle map, which then ends at 25 m in place of 98 at 320 m. At 30 m the edge on a dashboard is a smear
+   * and light leaks in at its far corner; at 16 a round knob still shows grain.
    */
   nearReachSeat: number;
   /** Metres the middle map ends at; 0 is the geometric mean of the near reach in force and the shadow distance. */
@@ -56,7 +56,7 @@ export const SHADOW_SPLIT_TUNE: ShadowSplitTune = {
   scheme: 'near',
   nearReach: 16,
   nearReachRiding: 30,
-  nearReachSeat: 8,
+  nearReachSeat: 2,
   midReach: 0,
   soft: [1, 1, 1],
 };

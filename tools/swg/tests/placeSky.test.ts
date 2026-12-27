@@ -105,7 +105,7 @@ interface Stood {
   asked: string[];
 }
 
-const SETTINGS = { weather: true, weatherDensity: 1, rainOpacity: 0.55, wetSurfaces: true, weatherShadows: true, weatherForce: -1, weatherKind: 0, lifeDay: 0 };
+const SETTINGS = { weather: true, weatherDensity: 1, rainOpacity: 0.55, wetSurfaces: true, weatherForce: -1, weatherKind: 0, lifeDay: 0 };
 const P = new THREE.Vector3();
 
 /**

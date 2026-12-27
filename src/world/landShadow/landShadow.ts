@@ -31,7 +31,7 @@ interface Way {
 export class LandFrame {
   /** The page's clock, milliseconds. */
   now = 0.5;
-  /** How dark a shadow is drawn now (a storm's fade within it), and how far into the view the near shadow maps reach; nought with none. */
+  /** How dark a shadow is drawn now, and how far into the view the near shadow maps reach; nought with none. */
   strength = 0.5;
   nearReach = 0.5;
   /** Whether the world's second sun is over the horizon and lights it. */

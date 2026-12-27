@@ -18,6 +18,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DYE_FORMAT, DYE_PALETTE, DYE_PALETTE_COLOURS, DYE_VARIABLE, EXTRA_GARMENT_PALETTES, dyeCoverage } from '../dye.mjs';
 import { readGlb } from '../glbclips.mjs';
+import { oursStamp, oursTable } from '../oursEntries.mjs';
 import { decodePng } from '../png.mjs';
 import { MATERIAL_FORMAT } from '../surface.mjs';
 import { renderRecipe } from '../../../src/player/texrender.ts';
@@ -34,7 +35,10 @@ const note = (s: string) => console.log(`note ${s}`);
 
 type Img = { width: number; height: number; rgba: Uint8Array };
 type Recipe = { mesh: string; material: string; invented?: string; glow?: { maskTag: string; channel: string; keepAlpha: boolean }; shader: { effect: string | null; passes: unknown[]; textures: Record<string, string>; palettes: { tag: string; palette: string; variable: string; private: boolean; default: number }[]; choices: unknown[] }; slots: unknown[] };
-type Item = { id: string; kind: string; parts: { name: string; file: string }[]; icon?: string | null; colour?: string; dyeCover?: number; variables?: { name: string; kind: string; meshes?: string[] }[] };
+type Item = { id: string; kind: string; parts: { name: string; file: string }[]; cuts?: { parts: { name: string; file: string }[] }[]; icon?: string | null; colour?: string; dyeCover?: number; variables?: { name: string; kind: string; meshes?: string[] }[] };
+
+/** Every mesh of a piece: its own, and those of the cuts other bodies wear it in. */
+const partsOf = (i: Item): Item['parts'] => [...(i.parts ?? []), ...(i.cuts ?? []).flatMap((c) => c.parts)];
 
 // ---------------------------------------------------------------- what status asks
 
@@ -46,7 +50,7 @@ type Item = { id: string; kind: string; parts: { name: string; file: string }[];
     mkdirSync(folder, { recursive: true });
     const wear = { id: 'shirt', kind: 'wearables', parts: [{ name: 'shirt_m_l0', file: 'shirt_m_l0.glb' }], slots: [['chest1']], name: 'A shirt', icon: 'icons/shirt.png', colour: 'dye', dyeCover: 0.9 };
     const hair = { id: 'hair_x', kind: 'hair', parts: [{ name: 'hair_m_l0', file: 'hair_m_l0.glb' }], slots: [['hair']], name: 'hair', icon: 'icons/hair_x.png', colour: 'palette' };
-    const write = (w: object) => writeFileSync(join(folder, 'wardrobe.json'), JSON.stringify({ species: 'human_male', gender: 'm', materialFormat: MATERIAL_FORMAT, ...w }));
+    const write = (w: object) => writeFileSync(join(folder, 'wardrobe.json'), JSON.stringify({ species: 'human_male', gender: 'm', materialFormat: MATERIAL_FORMAT, ours: oursStamp(oursTable(), 'wardrobe', 0, 0) ?? undefined, ...w }));
     const reasons = (): string => {
       const run = spawnSync(process.execPath, [cli, 'status', dir], { encoding: 'utf8', maxBuffer: 16 * 1048576, env: { ...process.env, SWG: '', SWG3JS_PLACEMENTS: '' } });
       const out = run.stdout ?? '';
@@ -144,7 +148,7 @@ for (const folder of folders) {
   };
   // Every mesh's GLB, read once: its materials by name with the base and glow images it embeds.
   const fileOf = new Map<string, string>();
-  for (const it of wardrobe.items) for (const p of it.parts ?? []) fileOf.set(p.name, p.file);
+  for (const it of wardrobe.items) for (const p of partsOf(it)) fileOf.set(p.name, p.file);
   type Embedded = { base: GlbImg | null; emissive: GlbImg | null; cutout: boolean };
   type GlbMaterial = { name: string; alphaMode?: string; pbrMetallicRoughness?: { baseColorTexture?: { index: number } }; emissiveTexture?: { index: number } };
   const glbs = new Map<string, Map<string, Embedded>>();
@@ -205,7 +209,7 @@ for (const folder of folders) {
         }
         const sum = [0, 0, 0];
         let weight = 0;
-        for (const r of dyeRecipes.filter((x) => item.parts.some((p) => p.name === x.mesh))) {
+        for (const r of dyeRecipes.filter((x) => partsOf(item).some((p) => p.name === x.mesh))) {
           const after = renderRecipe(r as never, new Map(), red, image) as Img;
           const mask = image(r.shader.textures.DYEB)!;
           const glb = embedded(r.mesh, r.material);
@@ -230,7 +234,7 @@ for (const folder of folders) {
         let packed = false;
         const seen = new Set<string>();
         for (const r of dyeRecipes) {
-          if (!item.parts.some((p) => p.name === r.mesh) || seen.has(`${r.mesh}|${r.material}`)) continue;
+          if (!partsOf(item).some((p) => p.name === r.mesh) || seen.has(`${r.mesh}|${r.material}`)) continue;
           seen.add(`${r.mesh}|${r.material}`);
           const glb = embedded(r.mesh, r.material)!;
           const c = dyeCoverage(image(r.shader.textures.DYEB)!, glb.base!, glb.cutout);
@@ -259,7 +263,7 @@ for (const folder of folders) {
     // its glow split out says so (`glow`) and is rendered as the game renders it, split (paintJob.ts): its lit half
     // is the base and its glow the GLB's own glow.
     const family = cz.recipes.filter((r) => /h_color2w/.test(r.shader?.effect ?? '') && (r.shader?.palettes ?? []).length);
-    const pieces = meshed.filter((i) => family.some((r) => i.parts.some((p) => p.name === r.mesh)));
+    const pieces = meshed.filter((i) => family.some((r) => partsOf(i).some((p) => p.name === r.mesh)));
     let worst = 0;
     const off: string[] = [];
     for (const r of family) {

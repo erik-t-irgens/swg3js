@@ -2,19 +2,22 @@
 // sky, its rain, its shadows and its sounds at these shares (`weather.ts`), so they pass from one area to the next with the way walked and
 // not with the clock: turning back on a border turns them back.
 //
-// The square is as wide as the murk's own soft edge, so what the player stands in and what they see of it agree. Higher up it widens to
-// twice the height over the ground: from a kilometre up no one stands in a swamp a hundred metres across.
+// The square is narrower than the strip over which one place's murk passes into the next one's: a place smaller than it never has its own sky
+// whole, and SWG has many a few hundred metres across. Higher up it widens to twice the height over the ground: from a kilometre up no one
+// stands in a swamp a hundred metres across.
 //
 // **Four areas are handed on, each less the fifth's share.** A list cut off at its end jumps when two areas change places there; taken
 // off by the first one left out, an area comes in from nought and goes out to it. Two, each less the third's share, would not do: three
 // areas meet far more often than five, and over some such corners the whole view would turn in one frame.
 //
 // Pure: no three, no DOM. A frame allocates nothing, and no number crosses a call: the place is written into fields.
-import { MURK, MURK_POINTS } from './murkApi.ts';
+import { MURK_POINTS } from './murkApi.ts';
 import type { AreaMap } from './murkMap.ts';
 
 /** Most areas handed on. */
 export const HERE_MOST = 4;
+/** The square's width on the ground, metres: a border passed on foot turns the sky over half a minute and not at a step. */
+export const HERE_LEAST = 200;
 /** The square never grows past this, metres: more would show a mix of lands, not where the player is. */
 const HERE_WIDEST = 1000;
 /**
@@ -73,7 +76,7 @@ export class MurkHere {
     const S = map.surface;
     const k = iv * N + iu;
     const ground = (S[k] * (1 - fu) + S[k + 1] * fu) * (1 - fv) + (S[k + N] * (1 - fu) + S[k + N + 1] * fu) * fv;
-    const wide = Math.min(HERE_WIDEST, Math.max(MURK.edgeM, 2 * (this.y - ground)));
+    const wide = Math.min(HERE_WIDEST, Math.max(HERE_LEAST, 2 * (this.y - ground)));
     const fresh = this.atMap !== map.version;
     if (!fresh && this.x === this.atX && this.z === this.atZ && wide === this.atWide) return false;
     this.atX = this.x;

@@ -17,7 +17,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { cloudDialGroups } from '../../../src/sky/clouds/cloudDials.ts';
+import { MAP_NO_SLIDER, cloudDialGroups } from '../../../src/sky/clouds/cloudDials.ts';
 import { CLOUD_IN, CLOUD_RUN, cloudDialSet, cloudsDebug } from '../../../src/sky/clouds/cloudRun.ts';
 import { CLOUD_TIER_KEYS, CLOUD_TUNE } from '../../../src/sky/clouds/cloudTune.ts';
 import { DYN_TUNE } from '../../../src/sky/clouds/cloudDyn.ts';
@@ -84,7 +84,7 @@ const REVIEW: Readonly<Record<string, string>> = {
     tune.storms: on ceiling most differ width fill life hold grow rise rainIn rainOut linger spread stream upwind anvilIn anvilFade baseWidth baseHeight ring ringOut ringRain heaps`,
   Debugging: `tune.give: over mainShare cardShare calm calmMost panic cardEvery bandFrom bandSafe bandRetry
     tune.look: spikeMost cone
-    tune.map: groupLife baseGroup cellLife groupK heapCells peakJitter peakFall heapRough heapEdge restShare topLow heapCrease creaseWidth
+    tune.map: groupLife baseGroup cellLife groupK heapCells peakJitter peakFall heapRough heapEdge
     tune.march: rayBudget lightExtra jitter nearStep stepGrowth startShare tileShift steadyNear fadeBase freshWind freshFar nearFogFresh nearFogReach staleCalm staleWind staleMost turnShare turnFull windFull depthMatch surfaceMatch surfaceMatchM ownSurface nextRay gapRays reuse reactive cutMove cutTurn cutZoom lightCone marchBands bakeFirstSweeps lightBake
     tune.recipe: slide curlSlide shapeSlide shapeRise detailSlide detailRise warp warpTile warpSlide heapsDraw
     tune.situations: sizeEase
@@ -92,6 +92,7 @@ const REVIEW: Readonly<Record<string, string>> = {
     sheet: anvil anvilDepth`,
   // The rows they said yes to losing.
   '': `tune.profile: todayGlow
+    tune.map: restShare topLow heapCrease creaseWidth
     tune.recipe: anvil anvilDepth anvilLean stratusFrom stratocumulusFrom cumulusFrom toweringFrom cumulonimbusFrom nimbostratusFrom stratusTo stratocumulusTo cumulusTo toweringTo cumulonimbusTo nimbostratusTo
     tune.march: bakeRealClock bakeKeep
     tune.give: farLeast`,
@@ -102,6 +103,8 @@ for (const t of ['stratus', 'stratocumulus', 'cumulus', 'towering', 'cumulonimbu
 for (const k of ['anvil', 'anvilDepth', 'anvilLean']) MERGED[`tune.recipe.${k}`] = `tune.sheets.cumulonimbus.base.${k}`;
 /** Gone, with what they did at their start kept. (`give.farLeast` went with the review itself; a big storm's life is its rain's now, with what it grows and fades for.) */
 const GONE = ['tune.march.bakeRealClock', 'tune.march.bakeKeep', 'tune.give.farLeast', 'tune.hero.life', 'tune.hero.grown'];
+/** Gone as sliders on the owner's word of 27 December, their numbers standing: no cloud reads them, only the rain under older heaps. */
+const SLIDER_GONE = MAP_NO_SLIDER.map((k) => `tune.map.${k}`);
 
 /** What the review never listed, by the heading each stands under (`CloudPlace`); the ice's rows are cirrus's page's. */
 const UNLISTED: Readonly<Record<string, string>> = {
@@ -114,7 +117,7 @@ const UNLISTED: Readonly<Record<string, string>> = {
   mapWorkings: 'tune.map: wetNarrow holdMean holdEnds sheetScale mixContrast regionEdge regionCover regionWet regionDustClear regionDustBelow slopeReach leeReach hScale slopeRef groundSmooth orogRoom',
   rainWorkings: 'tune.map: rainFollowsCloud rainEvery rainRing wetFromRows rainEmbed',
   ships: 'ship: above least',
-  older: 'tune.map: edgeMin edgeSpan rainCore rainTower cellTurrets',
+  older: 'tune.map: edgeMin edgeSpan rainCore rainTower',
 };
 const keysOf = (text: string): string[] => text.split('\n').flatMap((l) => {
   const [head, rest] = [l.slice(0, l.indexOf(':')).trim(), l.slice(l.indexOf(':') + 1).trim()];
@@ -143,7 +146,7 @@ function wrongPlaces(s: DialSet): string[] {
   }
   for (const [shelf, text] of Object.entries(REVIEW)) {
     for (const k of keysOf(text)) {
-      if (k in MERGED || GONE.includes(k)) {
+      if (k in MERGED || GONE.includes(k) || SLIDER_GONE.includes(k)) {
         if (shelfAt.has(k)) out.push(`${k} should be gone`);
         if (k in MERGED && !seen.has(MERGED[k])) out.push(`${k} went to ${MERGED[k]}, which is not there`);
         continue;

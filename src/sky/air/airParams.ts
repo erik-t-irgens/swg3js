@@ -623,7 +623,13 @@ const ALL_DIALS: Record<string, { range: readonly [number, number]; fit: boolean
   rays: { range: HAZE_RAYS_RANGE, fit: false, set: (v) => void (HAZE_RAYS.strength = v) },
   murk: { range: MURK_RANGE.strength, fit: false, set: (v) => void (MURK.strength = v) },
   murkEdgeM: { range: MURK_RANGE.edgeM, fit: false, set: (v) => void (MURK.edgeM = v) },
+  murkTornM: { range: MURK_RANGE.tornM, fit: false, set: (v) => void (MURK.tornM = v) },
+  murkSettleKm: { range: MURK_RANGE.settleKm, fit: false, set: (v) => void (MURK.settleKm = v) },
   murkHeightM: { range: MURK_RANGE.heightM, fit: false, set: (v) => void (MURK.heightM = v) },
+  murkSightKm: { range: MURK_RANGE.sightKm, fit: false, set: (v) => void (MURK.sightKm = v) },
+  murkPatches: { range: MURK_RANGE.patches, fit: false, set: (v) => void (MURK.patches = v) },
+  murkSizeKm: { range: MURK_RANGE.sizeKm, fit: false, set: (v) => void (MURK.sizeKm = v) },
+  murkDrift: { range: MURK_RANGE.drift, fit: false, set: (v) => void (MURK.drift = v) },
 };
 /** Their names, as the console takes them. */
 export const ALL_DIAL_NAMES = Object.keys(ALL_DIALS).join(', ');
@@ -643,8 +649,6 @@ export function tuneAirDials(o: Record<string, unknown>): string[] {
     }
     const vv = v as Record<string, unknown>;
     if (id !== 'all' || Object.keys(vv).some((k) => ALL_DIALS[k]?.fit !== false)) fits = true;
-    // Pass 2, wave 2: `all` is every world's ozone limits (a world's own nought takes them). The colour wave (pass 3, W1): and
-    // the floor on the noon hold's thinning of the Rayleigh, and the share a star's colour is white-balanced on a Sun-like star.
     if (id === 'all') {
       for (const [key, dial] of Object.entries(ALL_DIALS)) {
         if (vv[key] === undefined) continue;

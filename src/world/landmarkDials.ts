@@ -1,7 +1,7 @@
 // The landmarks' numbers of look as the debug menu's sliders, when `landmarks` is picked (the horizon pass's wave 5b): how far
 // a big thing is kept for its size, how big a thing must be, and the band it is shown and hidden over. Each is set through
 // `tuneLandmarks`, exactly as `__debug.landmarks({ tune })` sets it, so a slider and a typed line never mean two things. The
-// size rule's switch is the console's (`__debug.landmarks({ on })`, which builds the index behind a curtain).
+// size rule's switch is among them (`LANDMARK_SWITCH`), and starts from the quality: on at High and at Ultra.
 //
 // Pure: the tune table and the dials' shapes, nothing of the page.
 import type { ChoiceDial, DialGroup, DialSet, NumberDial } from '../ui/dials.ts';

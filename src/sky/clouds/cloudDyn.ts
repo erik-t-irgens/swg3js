@@ -56,9 +56,9 @@ export const DYN_TUNE = {
   /** The switch: 1 on (his answer 2, the clouds first to give way), 0 off (the picture's size is its dial's own, to the bit). */
   on: tierStart('give.on', START_TIER),
   /**
-   * The frame the game aims at, frames a second, by quality (`qualityTiers.ts`): low, so the clouds stay sharp until the game is truly
-   * behind. A player who would have the clouds go soft sooner aims higher, up to their display's own, on the Graphics page
-   * (`qualityStarts.ts`).
+   * The frame the game aims at, frames a second, by quality (`qualityTiers.ts`): 60, the owner's aim for every computer. A player who
+   * would keep the clouds sharp until the game is truly behind aims lower, and one who would have them go soft sooner higher, up to
+   * their display's own, on the Graphics page (`qualityStarts.ts`).
    */
   fps: tierStart('give.fps', START_TIER),
   /** The smallest the clouds' picture may give way to, a share of the display each way (`trace` its own share): 0.35 (his, 4 December). */

@@ -45,6 +45,16 @@ const main = readFileSync(join(REPO, 'src/main.ts'), 'utf8').replace(/\r\n/g, '\
 
   const good = { pos: [1, 2, 3] as [number, number, number], heading: -3.1 };
   ok(mendPlace(good) === false && good.pos.join() === '1,2,3' && good.heading === -3.1, 'a sound record is left alone and reported unchanged');
+  // The room of the building it stood in there.
+  const inRoom = { pos: [1, 2, 3], heading: 0, room: 4 };
+  ok(mendPlace(inRoom) === false && inRoom.room === 4, 'a sound room beside a sound place is left alone');
+  for (const bad of [0, -1, 1.5, '3', null, Number.NaN]) {
+    const r: { pos?: unknown; room?: unknown } = { pos: [1, 2, 3], room: bad };
+    ok(mendPlace(r) === true && !('room' in r) && 'pos' in r, `a room of ${JSON.stringify(bad)} is taken off, and the place kept`);
+  }
+  const noPlace: { pos?: unknown; room?: unknown } = { pos: [1, null, 3], room: 4 };
+  ok(mendPlace(noPlace) === true && !('pos' in noPlace) && !('room' in noPlace), 'a room whose place is broken goes with it');
+
   const fresh: { pos?: unknown; heading?: unknown } = {};
   ok(mendPlace(fresh) === false && !('pos' in fresh) && !('heading' in fresh), 'a new character with no place yet is left alone (nothing is added)');
 }
@@ -62,6 +72,19 @@ const main = readFileSync(join(REPO, 'src/main.ts'), 'utf8').replace(/\r\n/g, '\
   ok(/if \(Number\.isFinite\(heading\)\) c\.heading = Number\(heading\.toFixed\(3\)\);/.test(saveBody), 'the place on this world: its heading only when finite');
   ok(/if \(Number\.isFinite\(p\.heading\)\) c\.heading = Number\(p\.heading\.toFixed\(3\)\);/.test(saveBody), 'the place kept on another world: its heading only when finite');
   ok(/if \(Number\.isFinite\(at\.x\) && Number\.isFinite\(at\.y\) && Number\.isFinite\(at\.z\)\) c\.pos = /.test(saveBody), 'the place itself only when all three numbers are finite');
+
+  // A character that left the game in a building comes back in its room, not merely at its spot.
+  ok(/const room = at === p\.worldPos \? \(this\.world\.cellState\?\.cell \?\? 0\) : 0;\s*if \(room > 0\) c\.room = room;\s*else if \(!this\.arriveIndoors\) delete c\.room;/.test(saveBody), 'savePlace keeps the room the body itself stands in, and none for a place kept for it');
+  ok(/c\.pos = \[Number\(kept\.x[^\n]*\n\s*delete c\.room;/.test(saveBody), 'nor for the end of a shuttle trip on another world');
+  const settled = play.indexOf('await this.settle();');
+  const stood = play.indexOf('if (keptRoom > 0) this.standInKeptRoom(keptRoom);');
+  const saved = play.indexOf('this.savePlace(true);');
+  ok(settled > 0 && settled < stood && stood < saved, 'play stands it in that room once the world is in, and before the place is saved again');
+  const into = main.slice(main.indexOf('  private standInKeptRoom(room: number): void {'));
+  ok(into.indexOf('this.physics.stepOnce();') < into.indexOf('this.world.enterCellAt(p.pos, room)'), 'the world steps first, so the room has its floor');
+  const out = main.slice(main.indexOf('  private wayOutKept(): boolean {'));
+  ok(/this\.world\.enterCellAt\(p\.pos, room\) > 0 && this\.wayOutKept\(\)/.test(into.slice(0, 900)) && /if \(!this\.keptWayBack\(\)\) return false;\s*this\.instanceHere = \{/.test(out.slice(0, 900)), 'and nobody is put back in a building with no door unless its way out is kept');
+  ok(/const inCopy = planet\.instances \|\| \(keptRoom > 0 && !!instanceOfTemplate\([^\n]*\n\s*if \(inCopy\) await this\.enterCopy\(null, null, true\);/.test(play), 'a dungeon standing in an ordinary world is come back to as any other dungeon is');
 
   const look = main.slice(main.indexOf('      look: (yaw: number, pitch?: number) => {'));
   const lookBody = look.slice(0, look.indexOf('\n      },'));

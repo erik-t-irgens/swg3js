@@ -113,7 +113,7 @@ const GROUPS: DialGroup[] = [
     note: "Where the second sun stands round the first, Tatooine applied as a system or not. Under a system applied in the viewer each loading screen sets both to what the system says (its Line angle is this angle less 90, its Separation the gap between the edges); a move here holds until the next screen, so keep one in the viewer's System tab.",
     dials: [
       dial('pair', 'belowDeg', 'Distance from the first', 0.1, '°', "How far from the casting sun the second stands, middle to middle (the owner's decision of 18 November: 1.5° under it, so it rises after it and sets before it)."),
-      dial('pair', 'angleDeg', 'Angle round the first', 1, '°', "Where round the casting sun the second stands: 0 below it (as decided: it rises after and sets before), 90 beside it, ahead on the side the sun's path runs toward, 180 above it, -90 beside it behind. 0 to start."),
+      dial('pair', 'angleDeg', 'Angle round the first', 1, '°', "Where round the casting sun the second stands: 0 below it (as decided: it rises after and sets before), 90 beside it, ahead on the side the sun's path runs toward, 180 above it, -90 beside it behind."),
     ],
   },
   {

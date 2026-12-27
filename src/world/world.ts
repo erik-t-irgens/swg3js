@@ -134,6 +134,7 @@ import { LandmarkIndex } from './landmarks.ts';
 import { LandFrame, LandShadow } from './landShadow/landShadow.ts';
 import { FINE_CELLS, FINE_CELLS_LOW } from './landShadow/landRules.ts';
 import { blockedBy, blockerName, clearRadius, groundVerdict, patchMiddle, patchOfBounds, patchProbes, spotAhead } from './housePlace.ts';
+import { houseGround, loadDeeds } from './deeds.ts';
 import { DRESSING_TUNE, type DressingKeep, type DressingStand, type StandAnswer } from './permanent.ts';
 import { PLACEMENT_KEY_PREFIX } from '../story/placements.ts';
 import { rawToGameX, rawToGameZ } from '../story/waypoints.ts';
@@ -1033,13 +1034,6 @@ export class World {
   weatherHull: Vehicle | null = null;
   /** Set by main before update: whatever the player rides (never a roof for the rain), or null. */
   weatherRidden: Vehicle | null = null;
-  /** How far the weather has faded the cascades' shadows: 1 none, 0 a storm row that turns them off. */
-  private weatherShadowScale = 1;
-  /** How dark a shadow is drawn now, the setting times that: a kept field for the near maps and the land's own, worked wherever either moves. */
-  private shadowStrength: number = SHADOW_INTENSITY;
-  private weighShadows(): void {
-    this.shadowStrength = this.shadowIntensity * this.weatherShadowScale;
-  }
   private readonly groundAtCached = (x: number, z: number): number | null => this.terrain.heightIfCached(x, z, FAR_TILE, FAR_RES);
   /**
    * The ground's height where the world already holds it (a built block, or a far grid), or null: never
@@ -4833,11 +4827,6 @@ export class World {
     this.envWant = null;
     this.envFailed.clear();
     this.weather.detach();
-    // No sky, no storm: the shadows come back whole.
-    this.weatherShadowScale = 1;
-    this.weighShadows();
-    for (const l of this.csm?.lights ?? []) l.shadow.intensity = this.shadowStrength;
-    if (this.portals) this.portals.shadowsWanted = true;
     setEnvironment(null);
   }
 
@@ -6187,18 +6176,14 @@ export class World {
     // (`src/sky/exposure/`).
     this.sun.color.copy(L.main);
     this.sun.intensity = SWG_MAIN_LIGHT * L.mainScale;
-    // A storm row that turns shadows off fades them through the cascades' intensity (never a light,
-    // castShadow or shadowMap.enabled, all of which recompile), and the shadow pass is skipped at zero.
-    this.weatherShadowScale = this.weather.shadowFactor(L);
-    this.weighShadows();
+    // The game's storm rows that turn shadows off are not followed (the owner's choice by eye): what light a storm leaves the
+    // sun still casts whole shadows.
     if (this.csm) {
       for (const l of this.csm.lights) {
         l.color.copy(this.sun.color);
         l.intensity = this.sun.intensity;
-        l.shadow.intensity = this.shadowStrength;
       }
     }
-    if (this.portals) this.portals.shadowsWanted = this.weatherShadowScale > 0.001;
     // What a wet surface reflects at a low angle: the sky's fog colour, a little dimmed.
     WEATHER_UNIFORMS.uWetSky.value.copy(L.fog).multiplyScalar(0.9);
     // Sky above, ground bounce below: the two halves of the client's ambient. Both carry their
@@ -6966,6 +6951,23 @@ export class World {
     if (!this.layoutStream) return false;
     this.layoutStream.keepFloraOff(x, z, r);
     return true;
+  }
+
+  /**
+   * The chunks standing within `r` metres of a point planted again, so a circle kept just now (`keepFloraOff`, which reaches
+   * only chunks built after it) is cleared of what already grew in it. A curtain's work, never a frame's. Answers how many.
+   */
+  replantAround(x: number, z: number, r: number): number {
+    let n = 0;
+    for (const c of this.chunks.values()) {
+      const o = this.terrain.chunkOrigin(c.cx, c.cz);
+      const dx = Math.max(o.x - x, 0, x - (o.x + CHUNK_SIZE));
+      const dz = Math.max(o.z - z, 0, z - (o.z + CHUNK_SIZE));
+      if (dx * dx + dz * dz > r * r) continue;
+      this.replantChunk(c);
+      n++;
+    }
+    return n;
   }
 
   /**
@@ -8166,8 +8168,7 @@ export class World {
       // The page's softness in this map's own texels, times the map's own share (`shadowSplits.ts`): the far maps' texels are
       // larger, so the same share already blurs them more, and the owner sets how much more.
       l.shadow.radius = this.shadowRadius * softShare(this.csm?.lights.indexOf(l) ?? 0);
-      // A retune keeps the weather's fade.
-      l.shadow.intensity = this.shadowStrength;
+      l.shadow.intensity = this.shadowIntensity;
       if (l.shadow.mapSize.width !== size) {
         l.shadow.mapSize.set(size, size);
         // The render target is sized on creation, so drop it and let three make a new one.
@@ -8205,7 +8206,6 @@ export class World {
   setShadowLook(radius?: number, intensity?: number, mapSize?: number): { radius: number; intensity: number; mapSize: number; cascades: { range: string; boxMetres: string; metresPerTexel: string; normalBiasCm: string; depthBiasCm: string }[] } {
     if (radius !== undefined) this.shadowRadius = radius;
     if (intensity !== undefined) this.shadowIntensity = intensity;
-    this.weighShadows();
     if (mapSize !== undefined) this.shadowMapSize = mapSize;
     this.applyShadowQuality();
     const csm = this.csm;
@@ -8444,7 +8444,10 @@ export class World {
     } catch (err) {
       return refuse(`${model} would not load: ${err instanceof Error ? err.message : String(err)}`);
     }
-    const patch = patchOfBounds({ min: loaded.bounds.min.toArray(), max: loaded.bounds.max.toArray() });
+    // The ground it is judged on, keeps clear of plants and is kept apart from others by: its model's box, but for a house of
+    // ours the ground its deed asks for, which is what the picture before you put it down was judged on (`houseGround`).
+    await loadDeeds(import.meta.env.BASE_URL);
+    const patch = houseGround(model) ?? patchOfBounds({ min: loaded.bounds.min.toArray(), max: loaded.bounds.max.toArray() });
     const yaw = opts.yaw ?? 0;
     const at = opts.at ?? (opts.from ? spotAhead(opts.from, yaw, patch) : null);
     if (!at) return refuse('no spot was given to put it on');
@@ -10606,7 +10609,7 @@ export class World {
     if (ls === null || f === null || csm === null || this.camera === null || !ls.standing) return;
     f.eye = this.camera.position;
     f.now = now;
-    f.strength = this.renderer !== null && this.renderer.shadowMap.enabled ? this.shadowStrength : 0;
+    f.strength = this.renderer !== null && this.renderer.shadowMap.enabled ? this.shadowIntensity : 0;
     f.nearReach = csm.maxFar;
     f.behindScreen = this.behindScreen;
     f.secondUp = this.secondSunUp;
@@ -11420,6 +11423,15 @@ export class World {
     if (this.cellState || !this.layoutStream) return null;
     const b = this.layoutStream.doorlessNear(pos);
     return b ? { label: b.model.def.id.replace(/_/g, ' ') } : null;
+  }
+
+  /**
+   * Where the player was let into the building they are in, when it is one nobody walks out of (`enterDoorless`'s own spot
+   * and room); null in any other, and outside.
+   */
+  doorlessEntryHere(): { at: THREE.Vector3; cell: number } | null {
+    const b = this.cellState?.building;
+    return b && this.layoutStream?.isDoorless(b) ? this.layoutStream.entryOf(b) : null;
   }
 
   describeDoorless(pos: THREE.Vector3): ReturnType<LayoutStreamer['describeDoorless']> {

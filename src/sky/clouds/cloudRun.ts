@@ -9,7 +9,7 @@
 import { CLOUD_DRAW, CLOUD_FEED, CLOUD_READS, setCloudsOn, tuneMarch } from './cloudTune.ts';
 // Pass 3, wave 1 (maker V): the march's own views ({ view: 'distance' }, 'transmittance').
 import { setMarchView } from './cloudTune.ts';
-import { CLOUDS_TUNE_HOOK, CLOUD_ADVANCED, MAP_WORDS, SHIP_CEILING_WORDS, cloudDialGroups, dialMarks, needsStorms, needsWarp } from './cloudDials.ts';
+import { CLOUDS_TUNE_HOOK, CLOUD_ADVANCED, MAP_NO_SLIDER, MAP_WORDS, SHIP_CEILING_WORDS, cloudDialGroups, dialMarks, needsStorms, needsWarp } from './cloudDials.ts';
 import { CLOUD_SHELVES, type CloudPlace } from './cloudShelves.ts';
 import { CLOUD_FACE, CLOUD_U, MARCH_ASK, cloudBandsProbe, cloudMarchReport, cloudPassNow, cloudProgramsProbe, recipeAsk } from './cloudMarch.ts';
 // Row 24a's item 8: the clouds' shadow's dials, report and check.
@@ -747,6 +747,11 @@ export class CloudRun {
     // the same against their own size; its wind (m/s) stays the cloud space's, what the lean reads as the wind's strength (the
     // march's history moves by it times the scale: `prepareReuse`'s `ru.w`).
     const sc = CLOUD_SCALE[0];
+    if (n === 0) {
+      // A sky with no layer has its wind all the same, and the patches of the places' murk go by the first layer's (`murkNodes.ts`).
+      fd[0] = sc * D.x;
+      fd[1] = sc * D.z;
+    }
     for (let i = 0; i < n; i++) {
       const a = i * ANCHOR_W;
       const ex = D.x - A[a + 2];
@@ -2520,6 +2525,7 @@ function advancedGroup(): DialGroup {
   );
   for (let i = 0; i < CLOUD_LAYER_MAX; i++) for (const d of layerGroup(i).dials) dials.push({ ...d, page: [`layer${i}`] });
   for (const k of Object.keys(CLOUD_MAP_TUNE) as (keyof CloudMapTune)[]) {
+    if (MAP_NO_SLIDER.includes(k)) continue;
     const [min, max] = CLOUD_MAP_TUNE_RANGE[k];
     const [label, note, where] = MAP_WORDS[k] ?? [k, '', 'mapWorkings'];
     dials.push({ kind: 'number', key: `tune.map.${k}`, label, note, ...dialMarks(`tune.map.${k}`, where), min, max, step: max - min > 100 ? 10 : max - min > 10 ? 0.5 : 0.01, unit: '', page: ['map'], get: () => CLOUD_MAP_TUNE[k], set: (v: number) => tuneClouds({ map: { [k]: v } }) });

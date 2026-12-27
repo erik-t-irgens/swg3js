@@ -82,7 +82,6 @@ const needsStartOffset = (): string | null => (CLOUD_TUNE.jitter > 0.5 ? null : 
 const needsOffset = (): string | null => needsStartOffset() ?? (CLOUD_TUNE.startShare > 0 ? null : 'needs Sample offset into its step above 0');
 const needsGiving = (): string | null => (DYN_TUNE.on > 0.5 ? null : 'needs Clouds give way under load on');
 const needsHeaps = (): string | null => (RECIPE_TUNE.heapsDraw > 0 ? null : 'needs Heaps draw the edge above 0');
-const rainOnlyHeaps = (): string | null => (RECIPE_TUNE.heapsDraw > 0 ? null : 'needs Heaps draw the edge above 0, and then changes only how hard it rains');
 export const needsStorms = (): string | null => (STORM_TUNE.on > 0.5 ? null : 'needs Storms on');
 const needsNoStorms = (): string | null => (STORM_TUNE.on > 0.5 ? 'does nothing while Storms is on' : null);
 const needsGlow = (): string | null => (PROFILE_LOOK.glow > 0 ? null : 'needs Glow by depth above 0');
@@ -180,8 +179,6 @@ const IDLE: Readonly<Record<string, () => string | null>> = {
   'tune.hero.chance': () => needsStorms() ?? (HERO_TUNE.weather > 0.5 ? null : 'needs Big storms on'),
   'tune.storms.ringOut': () => needsStorms() ?? (STORM_TUNE.ring > 0 ? null : 'needs Cumulus round a storm above 0'),
   ...Object.fromEntries(['cellLife', 'heapCells', 'peakJitter', 'peakFall', 'heapRough', 'heapEdge', 'edgeMin', 'edgeSpan', 'rainCore', 'rainTower'].map((k) => [`tune.map.${k}`, needsHeaps])),
-  // (What these five make is read by no cloud: only by the rain at the camera, and only through the heaps.)
-  ...Object.fromEntries(['restShare', 'topLow', 'heapCrease', 'creaseWidth', 'cellTurrets'].map((k) => [`tune.map.${k}`, rainOnlyHeaps])),
   'tune.map.groupK': () => (RECIPE_TUNE.heapsDraw > 0 || RECIPE_TUNE.groupsGather > 0 ? null : 'needs Groups gather the cover above 0'),
   ...Object.fromEntries(['weatherScale', 'wetNarrow', 'weatherTower', 'holdMean'].map((k) => [`tune.map.${k}`, needsWeather])),
   ...Object.fromEntries((['morning', 'afternoon', 'evening'] as const).flatMap((x) => [`${x}At`, `${x}Width`].map((k) => [`tune.situations.${k}`, needsChange([x])]))),
@@ -766,15 +763,11 @@ export const MAP_WORDS: Readonly<Record<string, DialRow>> = {
   heapEdge: ["Heap rim's soft band", "How soft the heaps' edges are.", 'older'],
   baseSpread: ['Bases spread (m)', "How much the clouds' undersides differ in height over a wide sky.", 'gather'],
   baseGroup: ["Group's share of the bases' spread", "How much the clouds' undersides differ in height between groups close to each other. 0 leaves the difference to the wide stretches alone.", 'mapWorkings'],
-  restShare: ["An ordinary heap's top", 'How tall an ordinary heap stands.', 'older'],
-  topLow: ["A heap's rim top", 'How tall a heap still is at its edge. Higher is flatter tops.', 'older'],
   towerGain: ['Towers stand taller', 'How much taller a tower stands than the clouds round it. 0 is no taller.', 'gather'],
   towerShare: ['Cloud under tower spots', 'How much of the cloud grows into towers. 0 is none.', 'gather'],
   towerCluster: ['Towers follow dense groups', 'How much towers keep to the thickest groups. 0 spreads them everywhere.', 'gather'],
   towerCells: [MAP_CELL_LABELS.towerCells, "How wide a tower's spot is. Higher is wider towers, farther apart.", 'gather'],
   towerStorm: ['Storm types widen tower spots', 'How many more towers there are where the weather is stormy.', 'gather'],
-  heapCrease: ['Heaps in a mass keep their tops', 'How deep the dip is between heaps that have grown together. 0 is one low dome over them all.', 'older'],
-  creaseWidth: ["Crease's width", 'How wide the dip is between heaps that have grown together.', 'older'],
   weatherScale: ['Weather field size (m)', 'How far it is from fair weather to showers in one sky.', 'weather'],
   weatherAmp: ['Weather field reach (levels)', 'How different the weather is from place to place at one moment. 0 is the same everywhere.', 'weather'],
   wetNarrow: ['Wet days narrow the field', 'How much alike the weather becomes everywhere on a wet day. 0 leaves it as varied as on a fair one.', 'mapWorkings'],
@@ -802,7 +795,6 @@ export const MAP_WORDS: Readonly<Record<string, DialRow>> = {
   regionWet: ["A place's region: least wetness", 'How wet the clouds over a place with its own rain or snow are at least.', 'mapWorkings'],
   regionDustClear: ["A place's region: dust clears the low layers", 'How much of the low cloud a dust storm clears away over its place. 0 is none.', 'mapWorkings'],
   regionDustBelow: ["A place's region: dust clears under (m)", 'How high up a dust storm clears the low cloud away over its place.', 'mapWorkings'],
-  cellTurrets: ["Turrets on a heap's top", 'How bumpy the top of a heap is. 0 is smooth.', 'older'],
   orogHigh: ['More cloud over high ground', 'How much more cloud gathers over mountains. 0 is no more than elsewhere.', 'hills'],
   orogWind: ['More on windward slopes', 'How much more cloud gathers on the side of a hill the wind blows against. 0 is no more.', 'hills'],
   orogLee: ['Clearer in the lee', 'How clear the sky is on the sheltered side of a mountain. 0 is no clearer.', 'hills'],
@@ -815,6 +807,12 @@ export const MAP_WORDS: Readonly<Record<string, DialRow>> = {
   groundSmooth: ['Ground read smoothed over (cloud m)', 'How broadly the land is felt by the clouds. Higher moves whole groups of cloud; 0 lets every small hill show in them.', 'mapWorkings'],
   orogRoom: ["Ground's rise takes its room here", 'Whether mountains only move cloud about or add to it. 1 moves it; 0 adds to it.', 'mapWorkings'],
 };
+
+/**
+ * The map's numbers with no slider (the owner's word of 27 December): the heaps' own tops, which no cloud reads any more. Only the rain at the
+ * camera does, and only with "Heaps draw the edge" above 0. They stand as they started, and the console and the tests still set them.
+ */
+export const MAP_NO_SLIDER: readonly string[] = ['restShare', 'topLow', 'heapCrease', 'creaseWidth', 'cellTurrets'];
 
 /** The ships' ceiling's sliders (`src/vehicles/shipCeiling.ts`, the debug menu's Advanced group); each start and its reason are there. */
 export const SHIP_CEILING_WORDS: Readonly<Record<'above' | 'least', readonly [string, string]>> = {

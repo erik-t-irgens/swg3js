@@ -18,6 +18,7 @@ const ok = (cond: boolean, what: string) => {
 
 ok(stationTemplate('station_tatooine') === 'object/ship/shared_spacestation_neutral.iff' && stationTemplate('station_corellia').includes('corsec'), 'a station name maps to the faction station drawn for it');
 ok(stationTemplate('station_unknown').includes('neutral'), 'an unknown station is the neutral one');
+ok(stationTemplate('station_endor').endsWith('_imperial_outpost.iff') && stationTemplate('station_lok').endsWith('_imperial.iff'), "Endor has the big Imperial station, which the client calls the outpost, and Lok the small one");
 
 // A PLAN chunk as the retail terrain files write it: the appearance, eight floats (place, turn, halo roll,
 // halo scale) and a byte; `flag` null leaves the byte off.

@@ -23,7 +23,7 @@ import type { Vehicle } from '../vehicles/vehicle';
 import type { AssetPack } from './assetPack';
 import { KILL_SLACK, ParticleEffects, type EffectHandle, type ParticleKill, type ParticleShader } from './particles';
 import { RoofGrid, type RoofSources } from './roofGrid';
-import type { SkyBlock, SkyLighting, SwgSky } from './sky';
+import type { SkyBlock, SwgSky } from './sky';
 import type { Terrain } from './terrain';
 import {
   JUMP_METRES,
@@ -84,7 +84,6 @@ export interface WeatherSettings {
   weatherDensity: number;
   rainOpacity: number;
   wetSurfaces: boolean;
-  weatherShadows: boolean;
   weatherForce: number;
   weatherKind: number;
   lifeDay: number;
@@ -460,7 +459,7 @@ export class Weather {
   /** Console: false skips the weather pass (to time it). */
   drawPass = true;
 
-  private settings: WeatherSettings = { weather: true, weatherDensity: 1, rainOpacity: 0.55, wetSurfaces: true, weatherShadows: true, weatherForce: -1, weatherKind: 0, lifeDay: -1 };
+  private settings: WeatherSettings = { weather: true, weatherDensity: 1, rainOpacity: 0.55, wetSurfaces: true, weatherForce: -1, weatherKind: 0, lifeDay: -1 };
   /** Whether the clouds' storms flash (`World.airFrame` hands it to them): the player's own setting, whatever the Weather setting says. */
   flashes = true;
   private forced: WeatherForce | null = null;
@@ -833,7 +832,7 @@ export class Weather {
     // Weather switched back on: the schedule's level arrives as quickly as a release, not over minutes.
     if (!this.settings.weather && settings.weather) this.releasing = true;
     this.flashes = settings.lightningFlashes !== false;
-    this.settings = { weather: settings.weather, weatherDensity: settings.weatherDensity, rainOpacity: settings.rainOpacity, wetSurfaces: settings.wetSurfaces, weatherShadows: settings.weatherShadows, weatherForce: settings.weatherForce, weatherKind: settings.weatherKind, lifeDay: settings.lifeDay };
+    this.settings = { weather: settings.weather, weatherDensity: settings.weatherDensity, rainOpacity: settings.rainOpacity, wetSurfaces: settings.wetSurfaces, weatherForce: settings.weatherForce, weatherKind: settings.weatherKind, lifeDay: settings.lifeDay };
     this.updateHeldNote();
   }
 
@@ -930,11 +929,6 @@ export class Weather {
    */
   holdWind(heading: number | null): void {
     WIND_HOLD.heading = heading === null || !Number.isFinite(heading) ? null : heading;
-  }
-
-  /** The shadow factor the world applies to the cascades: the mix's, or 1 with storms not dimming shadows. */
-  shadowFactor(L: SkyLighting): number {
-    return this.settings.weatherShadows ? clamp01(L.shadowScale) : 1;
   }
 
   /**
@@ -1744,7 +1738,7 @@ export class Weather {
     s.windVeer = this.windVeer;
     s.place = feet ? feet.place : null;
     s.placeWeather = feet ? feet.placeWeather : null;
-    s.placeKind = this.current?.kind ?? null;
+    s.placeKind = feet ? feet.kind : null;
     const f = this.fx;
     f.overcast = this.overcast;
     f.rain = this.rain;
@@ -1795,8 +1789,7 @@ export class Weather {
       square: Math.round(this.here.wide),
       waitingFor: this.jumpWaits ? Array.from({ length: this.here.count }, (_, a) => this.areaRows[this.here.area[a]]?.name ?? 'no rows') : null,
       // The map the areas stand in, and the murk made of it (`murkMap.ts`): none on a world whose terrain names no areas.
-      map: { areas: this.areas.areas.length, ordinary: this.commonGround, metres: this.areas.metres, whole: this.landWhole, murk: MURK.on ? { made: this.murk.laid, ms: Math.round(this.murk.ms), strength: MURK.strength, edgeM: MURK.edgeM, heightM: MURK.heightM, levels: Array.from(MURK.levels, r2), underWater: MURK.underWater } : null },
-      shadows: r2(this.sky?.lighting.shadowScale ?? 1),
+      map: { areas: this.areas.areas.length, ordinary: this.commonGround, metres: this.areas.metres, whole: this.landWhole, murk: MURK.on ? { made: this.murk.laid, ms: Math.round(this.murk.ms), strength: MURK.strength, edgeM: MURK.edgeM, tornM: MURK.tornM, settleKm: MURK.settleKm, heightM: MURK.heightM, sightKm: MURK.sightKm, patches: MURK.patches, sizeKm: MURK.sizeKm, drift: MURK.drift, levels: Array.from(MURK.levels, r2), underWater: MURK.underWater } : null },
       channels: this.channels.map((c) => ({ file: c.file, kind: c.kind, rate: r2(c.handle.rateScale), particles: fx?.particlesOf(c.handle) ?? 0 })),
       stormSheets: r2(this.stormSheetScale),
       // The rain's and the snow's sheets beside it (the volumetrics' fourth wave): exactly 1 unless the rain of ours draws that fall.

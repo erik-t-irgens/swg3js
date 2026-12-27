@@ -2,9 +2,9 @@
 // reads it, the marking as ours in every menu's own builder, and `status` asking for every command whose pack predates
 // them.
 //
-// The committed table is held to SOE's final names list (every row's appearance a path the list carries) and scanned
-// string by string: a row holds a path, a menu, a name of ours, a client arrangement and the bodies it fits, and
-// nothing else. Every command's rules are then run over a miniature table of `test_*` rows written at run time and
+// The committed table is held to SOE's final names list (the census's sixty-six are paths the list carries, each a row
+// or left out with its reason) and scanned string by string: a row holds a path, a menu, a name of ours, a client
+// arrangement, the bodies it fits and the thing of the game's it is another make of, and nothing else. Every command's rules are then run over a miniature table of `test_*` rows written at run time and
 // loaded through the hook (`SWG3JS_OURS`), as wave 3's tests write a tree of `test_*` names: the wardrobe's plan of what a
 // folder takes (`oursWardrobePlan`, which the wardrobe command's loop runs), the customization command's builder, the
 // props' builder and the mobiles planner (with a stand-in scan); the commands' hand-overs to those rules and their four
@@ -21,14 +21,23 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { FINAL_NAMES_COLUMNS, SKU_TOCS, finalNamesKey, finalNamesList, sha256File } from '../finalnames.mjs';
-import { OURS_FIELDS, OURS_HAIR_ARRANGEMENT, OURS_LEFT_OUT, OURS_MENUS, OURS_URL, loadOurs, oursAsk, oursClothesFor, oursFit, oursHairRow, oursId, oursKey, oursPassedOver, oursRows, oursStamp, oursWardrobePlan, parseOurs, rowFault } from '../oursEntries.mjs';
+import { OURS_COMMANDS, OURS_FIELDS, OURS_HAIR_ARRANGEMENT, OURS_LEFT_OUT, OURS_MENUS, OURS_URL, OURS_WHOLE_KEYS, loadOurs, oursAsk, oursClothesFor, oursCommandKey, oursFit, oursHairRow, oursId, oursKey, oursLike, oursMounts, oursPassedOver, oursRows, oursRowsOf, oursStamp, oursWardrobePlan, parseOurs, rowFault } from '../oursEntries.mjs';
+import { buildOursWeapons } from '../weapons.mjs';
+import { oursHouses } from '../deeds.mjs';
+import { DEED_PACK_VERSION } from '../../../src/world/deeds.ts';
+import { buildGallery, oursExhibits } from '../gallery.mjs';
+import { COMPARE_PAIRS } from '../../../src/world/compareRow.ts';
+import { gunSoundFrom } from '../../../src/audio/combatSounds.ts';
+import { itemInfo, wardrobeFor, OURS_DESCRIPTION } from '../../../src/player/items.ts';
+import { bladeStart } from '../../../src/player/weapons.ts';
+import { chooseWeapon } from '../../../src/world/mobiles/arms.ts';
 import { buildCustomization } from '../customization.mjs';
 import { buildOursProps, OURS_PROP_GROUP, propCounts } from '../props.mjs';
 import { planMobiles, wardrobeIndex } from '../mobiles.mjs';
 import { TEST, writeToc, writeTre } from './tocWriter.ts';
-import { buildWardrobeView, buildPropView, giveCellHtml, OURS_NOTE } from '../../../src/ui/giveModel.ts';
+import { buildWardrobeView, buildPropView, buildWeaponView, giveCellHtml, OURS_NOTE } from '../../../src/ui/giveModel.ts';
 import { hairCells } from '../../../src/ui/hairGrid.ts';
-import { hairOfSpecies } from '../../../src/core/inventory.ts';
+import { garmentMeshesOf, hairOfSpecies } from '../../../src/core/inventory.ts';
 import { placeOf, readinessOf } from '../../../src/world/mobiles/catalogueIndex.ts';
 
 let passed = 0;
@@ -49,11 +58,31 @@ const lfText = text.replace(/\r\n/g, '\n');
 ok(table.key === oursKey(lfText) && table.key === oursKey(lfText.replace(/\n/g, '\r\n')), 'the table keys the same with LF and with CRLF line endings');
 const list = finalNamesList() as { rows: unknown[][]; broken?: string };
 const lateSet = new Set((list.rows ?? []).filter((r) => r[0] === 'set').map((r) => String(r[2]).toLowerCase()));
-ok(!list.broken && table.rows.every((r) => lateSet.has(String(r.appearance))), `every row's appearance is a path SOE's final names list carries (${table.rows.filter((r) => !lateSet.has(String(r.appearance))).map((r) => r.appearance).join(', ') || 'all'})`);
+// The census counted bodies and meshes; one building of the late files is named by nothing either, the tall tree house.
+const lateRows = table.rows.filter((r) => lateSet.has(String(r.appearance)) && !String(r.appearance).endsWith('.pob'));
+ok(table.rows.filter((r) => lateSet.has(String(r.appearance)) && String(r.appearance).endsWith('.pob')).map((r) => r.appearance).join() === 'appearance/ply_all_tree_house_tall.pob', 'of the buildings with rooms the tall tree house alone is one of the late files');
 const leftOut = Object.keys(OURS_LEFT_OUT);
-ok(leftOut.every((p) => lateSet.has(p)) && leftOut.every((p) => !table.rows.some((r) => r.appearance === p)), 'every appearance left out is a path the list carries and is no row');
-ok(table.rows.length + leftOut.length === 66 && new Set([...table.rows.map((r) => r.appearance), ...leftOut]).size === 66, `the rows and those left out are the census's 66 late appearance files no template names, once each (${table.rows.length} + ${leftOut.length})`);
+const lateOut = leftOut.filter((p) => lateSet.has(p));
+ok(!list.broken && leftOut.every((p) => !table.rows.some((r) => r.appearance === p)), 'every appearance left out is no row');
+ok(leftOut.filter((p) => /armor_composite_s02_/.test(p)).length === 9 && !table.rows.some((r) => /armor_composite_s02_/.test(String(r.appearance))), "the second set of composite armour, which is the first over again, is left out piece by piece");
+ok(lateRows.length + lateOut.length === 66 && new Set([...lateRows.map((r) => r.appearance), ...lateOut]).size === 66, `the late rows and the late ones left out are the census's 66 late appearance files no template names, once each (${lateRows.length} + ${lateOut.length}); ${table.rows.length - lateRows.length} rows more are the tall tree house and what lies in the older archives`);
 ok(OURS_MENUS.every((m) => oursRows(table, m).length > 0), `every menu has rows (${OURS_MENUS.map((m) => `${m} ${oursRows(table, m).length}`).join(', ')})`);
+ok(new Set(Object.values(OURS_COMMANDS).flat()).size === OURS_MENUS.length, 'every menu is stood by some command');
+// The packs already converted are asked for again only where their own rows changed: the body and hair rows are those of
+// the table they were stamped with whole.
+ok(['customization', 'mobiles'].every((c) => OURS_WHOLE_KEYS['9e0dc339b307'][c as 'mobiles'] === oursCommandKey(table, c)), "the creator's table and the mobiles stamped with the whole table's key are as good as ones stamped now: none of their rows changed");
+const isLate = (p: string): boolean => lateSet.has(p);
+ok(['props', 'wardrobe'].every((c) => oursAsk({ key: '9e0dc339b307' }, { state: 'applied' }, table, c, isLate) !== null) && oursAsk({ key: '9e0dc339b307' }, { state: 'applied' }, table, 'mobiles', isLate) === null, 'the props and the clothes, whose rows grew, are asked for again, and the mobiles are not');
+// The ships for a table, the trophies, the house and the buildings that are only looked at.
+{
+  const ships = oursRows(table, 'props').filter((r) => /_model\.apt$/.test(String(r.appearance)));
+  const trophies = oursRows(table, 'props').filter((r) => /frn_all_trophy_/.test(String(r.appearance)));
+  ok(ships.length === 20 && ships.every((r) => r.size === 0.8 && /^Ship model: /.test(String(r.name))), `every ship model is brought to a table's size and named as one (${ships.length})`);
+  ok(trophies.length === 39 && trophies.every((r) => r.size === undefined && /'s head, on a board$|'s head, without a board$/.test(String(r.name)) && /_unmounted\.apt$/.test(String(r.appearance)) === /without a board$/.test(String(r.name))), `every trophy is as SOE sized it, named by its animal and by whether it is on a board (${trophies.length})`);
+  ok(new Set(oursRows(table, 'props').map((r) => r.name)).size === oursRows(table, 'props').length, 'no two props of ours have one name');
+  ok(oursRows(table, 'house').length === 1 && oursRows(table, 'house')[0].like === 'tree_house_01_deed', 'the one house names the house it is like, whose ground it stands on');
+  ok(oursRows(table, 'building').map((r) => oursId(r)).sort().join() === COMPARE_PAIRS.map((p) => p.rooms).sort().join(), 'the buildings to look at are the twelve the game stands in a row');
+}
 // Every string in the file: the note, or a field of a row, each of its own shape; never a string id or a template path.
 {
   const strays: string[] = [];
@@ -64,6 +93,7 @@ ok(OURS_MENUS.every((m) => oursRows(table, m).length > 0), `every menu has rows 
       if (!OURS_FIELDS.includes(k)) strays.push(`${String(r.appearance)}: field ${k}`);
       const values = Array.isArray(v) ? v : [v];
       for (const s of values) {
+        if (k === 'size' && typeof s === 'number') continue;
         if (typeof s !== 'string') strays.push(`${String(r.appearance)}: ${k} not a string`);
         else if (/^@|^[a-z0-9_/]+:[a-z0-9_]+$|^object\//i.test(s) && k !== 'appearance') strays.push(`${String(r.appearance)}: ${k} reads like a string id or a template (${s})`);
         else if (k === 'name' && /\.(iff|sat|apt|stf)\b/.test(s)) strays.push(`${String(r.appearance)}: its name names a file`);
@@ -71,7 +101,7 @@ ok(OURS_MENUS.every((m) => oursRows(table, m).length > 0), `every menu has rows 
     }
     if (rowFault(r)) strays.push(String(rowFault(r)));
   }
-  ok(!strays.length, `nothing but a path, a menu, a name of ours, a client arrangement and the bodies it fits (${strays.join('; ') || 'none'})`);
+  ok(!strays.length, `nothing but a path, a menu, a name of ours, a client arrangement, the bodies it fits, the thing it is like and a size in metres (${strays.join('; ') || 'none'})`);
 }
 // The reader refuses what is not a row.
 const base = { appearance: 'appearance/test_a.sat', menu: 'props', name: 'TEST a' };
@@ -80,7 +110,7 @@ const refuse = (rows: unknown[], why: RegExp, what: string) => {
   ok(!!r.broken && why.test(r.broken), `${what} (${r.broken})`);
 };
 refuse([{ ...base, stringId: '@test:key' }], /no field/, 'a row with any other field is refused');
-refuse([{ ...base, menu: 'garage' }], /menu/, 'a menu not one of the four is refused');
+refuse([{ ...base, menu: 'garage' }], /menu/, 'a menu the table does not know is refused');
 refuse([base, base], /twice/, 'an appearance twice is refused');
 refuse([{ ...base, menu: 'clothes', fits: ['human_male'] }], /arrangement/, 'a garment with no arrangement is refused');
 refuse([{ ...base, fits: ['human_male'] }], /fits nobody/, 'a prop that fits a body is refused');
@@ -88,6 +118,19 @@ refuse([{ ...base, menu: 'hair' }], /names the bodies/, 'a hairstyle that fits n
 refuse([{ ...base, menu: 'hair', fits: ['appearance/x.sat'] }], /species id/, 'a hairstyle fitting a body path is refused');
 refuse([{ ...base, menu: 'npc', fits: ['human_male'] }], /body appearance/, 'an NPC garment fitting a species id is refused');
 refuse([{ ...base, appearance: 'object/tangible/test.iff' }], /appearance path/, 'a template where the appearance goes is refused');
+refuse([{ ...base, menu: 'weapon', appearance: 'appearance/test_a.apt' }], /names the one it is like/, 'a weapon that says nothing of what it is like is refused');
+refuse([{ ...base, menu: 'mount' }], /names the one it is like/, 'a mount that says nothing of what it is like is refused');
+refuse([{ ...base, menu: 'weapon', like: 'rifle_a' }], /a \.apt/, 'a weapon that is a skinned body is refused');
+refuse([{ ...base, menu: 'house' }], /a \.pob/, 'a house with no rooms is refused');
+refuse([{ ...base, menu: 'building', appearance: 'appearance/test_a.apt' }], /a \.pob/, 'a building with no rooms is refused');
+refuse([{ ...base, appearance: 'appearance/test_a.pob' }], /no building/, 'a prop that is a building is refused');
+refuse([{ ...base, like: 'crate' }], /like nothing/, 'a prop like another is refused');
+refuse([{ ...base, menu: 'weapon', appearance: 'appearance/test_a.apt', like: 'object/weapon/a.iff' }], /not an id/, 'a likeness that is a template path is refused');
+refuse([{ ...base, menu: 'weapon', appearance: 'appearance/test_a.apt', like: 'rifle_a', fits: ['human_male'] }], /fits nobody/, 'a weapon that fits a body is refused');
+refuse([{ ...base, size: 0.8 }], /brought to a size/, 'a size on a skinned body is refused');
+refuse([{ ...base, appearance: 'appearance/test_a.apt', size: '0.8' }], /brought to a size/, 'a size that is no number is refused');
+refuse([{ ...base, appearance: 'appearance/test_a.apt', size: 0 }], /brought to a size/, 'a size of nought is refused');
+refuse([{ ...base, menu: 'weapon', appearance: 'appearance/test_a.apt', like: 'rifle_a', size: 0.8 }], /brought to a size/, 'a weapon of another size than SOE made it is refused');
 refuse([base, { ...base, appearance: 'appearance/test_a.apt' }], /one entry/, 'two rows of one menu whose stems are one (one prop twice over) are refused; only a garment\'s two cuts share an id');
 ok(!!(parseOurs('{') as { broken?: string }).broken && !!(parseOurs(JSON.stringify({ format: 2, rows: [] })) as { broken?: string }).broken, 'a table that is not JSON, or of another format, is no table');
 
@@ -198,8 +241,127 @@ try {
   ok(oursFirst.get('shared_l0') === 'longer_game_item' && gameFirst.get('shared_l0') === 'longer_game_item', `an NPC's outfit wears the game's own item for a mesh an entry of ours also wears, whichever comes first (${oursFirst.get('shared_l0')}, ${gameFirst.get('shared_l0')})`);
 
   // The stamp and status's rule.
-  ok(JSON.stringify(oursStamp(t, 3, 1)) === JSON.stringify({ key: t.key, taken: 3, missing: 1 }) && oursStamp({ broken: 'x', rows: [] }, 0, 0) === null, "a command stamps the table's key and how many it stood and left out");
-  ok(oursAsk(null, { state: 'applied' }, t) !== null && oursAsk(null, { state: 'final' }, t) !== null && oursAsk({ key: 'older' }, { state: 'applied' }, t) !== null && oursAsk({ key: t.key }, { state: 'applied' }, t) === null && oursAsk(null, { state: 'none' }, t) === null && oursAsk(null, null, t) === null, "status asks a pack with no stamp or another table's only where its late stamp says SOE's final files were mounted, by the names list or by the install's own final indexes");
+  const key = oursCommandKey(t, 'props');
+  ok(JSON.stringify(oursStamp(t, 'props', 3, 1)) === JSON.stringify({ key, taken: 3, missing: 1 }) && oursStamp({ broken: 'x', rows: [] }, 'props', 0, 0) === null, "a command stamps its own key in the table and how many it stood and left out");
+  const allLate = () => true;
+  const noneLate = () => false;
+  ok(oursAsk(null, { state: 'applied' }, t, 'props', allLate) !== null && oursAsk(null, { state: 'final' }, t, 'props', allLate) !== null && oursAsk({ key: 'older' }, { state: 'applied' }, t, 'props', allLate) !== null && oursAsk({ key }, { state: 'applied' }, t, 'props', allLate) === null && oursAsk(null, { state: 'none' }, t, 'props', allLate) === null && oursAsk(null, null, t, 'props', allLate) === null, "status asks a pack with no stamp or other rows' only where its late stamp says SOE's final files were mounted, by the names list or by the install's own final indexes, while every row of the command is one of those files");
+  ok(oursAsk(null, { state: 'none' }, t, 'props', noneLate) !== null && oursAsk({ key }, null, t, 'props', noneLate) === null, 'and whatever the late stamp says where a row lies in the older archives');
+  ok(oursAsk(null, { state: 'applied' }, t, 'weapons', allLate) === null && oursAsk(null, { state: 'applied' }, t, 'gallery', allLate) === null, 'a command the table holds no row for is asked for nothing');
+  {
+    const more = { ...t, rows: [...t.rows, { appearance: 'appearance/test_gun.apt', menu: 'weapon', name: 'TEST gun', like: 'rifle_a' }] };
+    ok(oursCommandKey(more, 'props') === key && oursCommandKey(more, 'weapons') !== oursCommandKey(t, 'weapons') && oursAsk({ key }, { state: 'applied' }, more, 'props', allLate) === null && oursAsk(null, { state: 'applied' }, more, 'weapons', noneLate) !== null, 'a weapon added to the table asks for the weapons and leaves the props alone');
+  }
+
+  // ---------------------------------------------------------------------------------------------------------
+  // The kinds that are another make of a thing of the game's: a weapon, a mount, a garment with cuts for other bodies.
+  const kin = parseOurs(
+    JSON.stringify({
+      format: 1,
+      rows: [
+        { appearance: 'appearance/test_gun_b.apt', menu: 'weapon', name: 'TEST gun b', like: 'rifle_a' },
+        { appearance: 'appearance/test_saber_b.apt', menu: 'weapon', name: 'TEST saber b', like: 'sword_lightsaber_a' },
+        { appearance: 'appearance/test_bird_b.sat', menu: 'mount', name: 'TEST bird b', like: 'bird_a' },
+        { appearance: 'appearance/test_set_s02_hat_m.sat', menu: 'clothes', name: 'TEST hat, second make', like: 'test_set_hat' },
+        { appearance: 'appearance/test_set_s02_plate_m.sat', menu: 'clothes', name: 'TEST plate', like: 'test_set_plate', fits: ['human_male'] },
+        { appearance: 'appearance/test_house.pob', menu: 'house', name: 'TEST house' },
+        { appearance: 'appearance/test_tower.pob', menu: 'building', name: 'TEST tower' },
+      ],
+    }),
+  ) as { rows: Record<string, any>[]; key: string; broken?: string };
+  ok(!kin.broken && kin.rows.length === 7, `a weapon, a mount, a garment that is another make, a house and a building are rows${kin.broken ? `: ${kin.broken}` : ''}`);
+  const everything = () => true;
+  const nothing = () => false;
+
+  // A weapon: the hands, the shot, the blade of the one it is like, its own model, reach and picture; its sounds by that one's template.
+  const rack = [
+    { id: 'rifle_a', template: 'object/weapon/shared_rifle_a.iff', class: 'rifle', slots: [['hold_r', 'hold_l']], fx: { id: 'bolt', index: 7 }, length: 1 },
+    { id: 'sword_lightsaber_a', template: 'object/weapon/shared_sword_lightsaber_a.iff', class: 'lightsaber2h', slots: [['hold_r', 'hold_l']], blade: { length: 1.25, width: 0.1, open: 1, close: 1 }, length: 0.3 },
+  ];
+  const convertGun = (row: { appearance: string }) => ({ model: row.appearance.replace(/^.*\/|\.apt$/g, ''), file: 'x.glb', bounds: { min: [-0.1, 0, -0.2], max: [0.1, 0.2, 0.6] }, icon: 'icons/x.png' });
+  const guns = buildOursWeapons(oursRows(kin, 'weapon'), rack, { has: everything, convert: convertGun }) as { weapons: Record<string, any>[]; missing: number; skipped: unknown[] };
+  const [gunB, saberB] = guns.weapons;
+  ok(guns.weapons.length === 2 && guns.missing === 0 && gunB.id === 'ours_test_gun_b' && gunB.class === 'rifle' && JSON.stringify(gunB.slots) === JSON.stringify([['hold_r', 'hold_l']]) && gunB.fx.index === 7 && gunB.ours === true && gunB.like === rack[0].template && gunB.length === 0.8 && !gunB.blade, 'a weapon of ours is held in the hands its like takes, fires its shot, and has a reach of its own');
+  ok(saberB.class === 'lightsaber2h' && saberB.blade.length === 1.25 && !saberB.fx, "a lightsaber's hilt of ours has the blade of the one it is like");
+  ok(saberB.blade.from === 0.2 && bladeStart(saberB, 0.13) === 0.2 && !('from' in rack[1].blade!) && bladeStart({ bounds: { min: [0, 0.1, 0], max: [0, -0.3, 0] }, blade: {} }, 0.13) === 0.2 && bladeStart({}, 0.13) === 0.13, "that comes out of its own end, while a hilt of the game's lights it half its height up as ever, whichever way round its box was written");
+  ok(guns.weapons.every((w) => !rack.some((r) => r.template === w.template) && /^[A-Za-z0-9_./-]{1,120}$/.test(w.template)), "and its own template is a word of ours, never one of the game's, that the server takes");
+  const tables = { ranged: [{ weapon: 'rifle_a', muzzle: 'sound/a.snd' }, { weapon: 'rifle', muzzle: 'sound/plain.snd' }], melee: [] } as never;
+  ok(gunSoundFrom(gunB, tables).fire === gunSoundFrom(rack[0], tables).fire, 'it is heard as the weapon it is like');
+  const drawn = (list: { id: string; class: string; like?: string }[]) => Array.from({ length: 20 }, (_, i) => chooseWeapon({ classes: ['rifle'], prefer: [] } as never, list as never, () => i / 20) as { id: string } | null).map((w) => w?.id).join();
+  ok(drawn([...rack, ...guns.weapons] as never) === drawn(rack), 'and nobody is ever given one by a draw: what a person carries does not turn on it');
+  const rackView = buildWeaponView([...rack, ...guns.weapons] as never, { find: '', right: null, left: null, offHand: new Set(), order: [{ id: 'rifle', label: 'Rifles' }, { id: 'lightsaber2h', label: 'Sabers' }], iconUrl: () => null }).groups.flatMap((g) => g.cells);
+  ok(rackView.find((c) => c.id === 'ours_test_gun_b')!.note.startsWith(OURS_NOTE) && rackView.find((c) => c.id === 'ours_test_gun_b')!.ours && !rackView.find((c) => c.id === 'rifle_a')!.ours, 'the rack marks a weapon of ours and says so, and none of the game\'s own');
+
+  // A mount: its own body, ridden as the one it is like.
+  const wanted = [{ id: 'bird_a', template: 'object/mobile/vehicle/shared_bird_a.iff', mount: true }];
+  const birds = oursMounts(kin, wanted, everything);
+  ok(birds.take.length === 1 && birds.missing === 0 && birds.take[0].id === 'ours_test_bird_b' && birds.take[0].template === 'appearance/test_bird_b.sat' && birds.take[0].like === wanted[0].template && birds.take[0].mount, 'a mount of ours is its own body, ridden as the mount it is like');
+
+  // A garment that is another make of one of the game's: one item, its bodies and their cuts read off the game's own row.
+  const own = {
+    sat: 'appearance/test_set_s01_hat_m.sat',
+    arrangement: 'abstract/slot/arrangement/wearables/hat.iff',
+    row: { human_male: '', rodian_male: 'appearance/test_set_s01_hat_rod_m.sat', bothan_male: 'appearance/test_set_s01_hat_bth_m.sat', wookiee_male: ':block', trandoshan_male: ':hide', human_female: 'appearance/test_set_s01_hat_f.sat' } as Record<string, string>,
+  };
+  const bodies = ['human_male', 'rodian_male', 'bothan_male', 'wookiee_male', 'trandoshan_male', 'human_female'];
+  const hatRow = kin.rows[3];
+  const noBothan = (p: string) => p !== 'appearance/test_set_s02_hat_bth_m.sat';
+  const hat = oursLike(hatRow, own, { gender: 'm', speciesId: 'human_male', speciesOfGender: bodies, has: noBothan }) as Record<string, any>;
+  ok(hat.sat === 'appearance/test_set_s02_hat_m.sat' && JSON.stringify(hat.cuts) === JSON.stringify([{ sat: 'appearance/test_set_s02_hat_rod_m.sat', species: ['rodian_male'] }]) && hat.block.join() === 'wookiee_male' && hat.hide.join() === 'trandoshan_male', "it blocks and hides whom the game's own piece does, has the cut the game's has for each body, and the plain one where the archives lack it");
+  ok((oursLike(hatRow, own, { gender: 'f', speciesId: 'human_female', speciesOfGender: bodies, has: noBothan }) as { sat: string }).sat === 'appearance/test_set_s02_hat_f.sat', "a woman's folder takes the woman's cut");
+  ok((oursLike(hatRow, own, { gender: 'm', speciesId: 'rodian_male', speciesOfGender: bodies, has: everything }) as { sat: string }).sat === 'appearance/test_set_s02_hat_rod_m.sat' && (oursLike(hatRow, own, { gender: 'm', speciesId: 'wookiee_male', speciesOfGender: bodies, has: everything }) as { blocked?: boolean }).blocked === true, "a folder of a species that has a cut takes that one, and one of a species that cannot wear the piece takes none");
+  const likeOf = (id: string) => (id === 'test_set_hat' ? own : id === 'test_set_plate' ? { sat: 'appearance/test_set_s01_plate_m.sat', arrangement: 'abstract/slot/arrangement/wearables/vest.iff', row: null } : null);
+  const kinPlan = oursWardrobePlan(kin, { gender: 'm', kinds: ['wearables', 'hair'], has: noBothan, speciesOfGender: bodies, speciesId: 'human_male', likeOf });
+  const hatItem = kinPlan.take.find((x: { id: string }) => x.id === 'ours_test_set_s02_hat');
+  const plate = kinPlan.take.find((x: { id: string }) => x.id === 'ours_test_set_s02_plate');
+  ok(kinPlan.take.length === 2 && kinPlan.missing === 0 && hatItem.cuts.length === 1 && hatItem.arrangement === own.arrangement && JSON.stringify(hatItem.mark) === JSON.stringify({ ours: true, like: 'test_set_hat', fit: { block: ['wookiee_male'], hide: ['trandoshan_male'] } }), 'one item a piece whatever the bodies, in the slots of the piece it is like');
+  ok(plate.sat === 'appearance/test_set_s02_plate_m.sat' && !plate.cuts.length && plate.arrangement.endsWith('/vest.iff') && plate.mark.fit.block.length === 4, 'one that names its own bodies keeps to them, in the slots of the piece it is like');
+  const catalogue = { species: 'human_male', gender: 'm', items: [{ id: 'ours_hat', kind: 'wearables', gender: 'm', template: null, sat: 'plain', parts: [{ name: 'plain_l0' }], slots: [['hat']], ours: true, cuts: [{ species: ['rodian_male'], sat: 'rod', parts: [{ name: 'rod_l0' }] }] }, { id: 'cap', kind: 'wearables', gender: 'm', template: 't', parts: [{ name: 'cap_l0' }] }] } as never as Parameters<typeof wardrobeFor>[0];
+  const rodian = wardrobeFor(catalogue, 'rodian_male');
+  ok(wardrobeFor(catalogue, 'human_male') === catalogue && rodian.items[0].parts[0].name === 'rod_l0' && rodian.items[1] === catalogue.items[1] && wardrobeFor(catalogue, 'rodian_male') === rodian && catalogue.items[0].parts[0].name === 'plain_l0', 'a Rodian is handed the cut made for a Rodian, everybody else the plain one, and nothing else of the wardrobe is touched');
+  ok(['plain_l0', 'rod_l0', 'cap_l0'].every((m) => garmentMeshesOf(catalogue).has(m)), "and every cut counts as a garment's mesh, so its colour is never taken for the body's");
+  ok(itemInfo('wear', 'ours_hat', { wardrobe: catalogue, wardrobeDir: 'w/', weapons: null, species: 'human_male', packParts: [] }).description === OURS_DESCRIPTION, 'the backpack says of a thing of ours that SOE made it and never gave it out');
+
+  // An install that has not got the files: every command leaves its rows out, counts them, and stands what it stood.
+  ok((buildOursWeapons(oursRows(kin, 'weapon'), rack, { has: nothing, convert: convertGun }) as { weapons: unknown[]; missing: number }).weapons.length === 0 && (buildOursWeapons(oursRows(kin, 'weapon'), rack, { has: nothing, convert: convertGun }) as { missing: number }).missing === 2, 'with the weapons\' files taken away the rack has none of them, and no error');
+  ok(oursMounts(kin, wanted, nothing).take.length === 0 && oursMounts(kin, wanted, nothing).missing === 1 && oursMounts(kin, [], everything).missing === 1, "with the bird's file taken away, or the bird it is like, there is no such mount");
+  const bare = oursWardrobePlan(kin, { gender: 'm', kinds: ['wearables', 'hair'], has: nothing, speciesOfGender: bodies, speciesId: 'human_male', likeOf });
+  ok(bare.take.length === 0 && bare.missing === 2, "with the clothes' files taken away no wardrobe offers them");
+  ok(oursRowsOf(kin, 'gallery').length === 2 && oursRowsOf(kin, 'deeds').length === 1, 'a house is the gallery\'s and the deeds\' to stand, a building that is only looked at the gallery\'s alone');
+
+  // A house and a building: the gallery stands both, last, under ids of ours; the deed of a house puts it on the ground of
+  // the house it is like; a building is offered nowhere.
+  {
+    const withRooms = parseOurs(
+      JSON.stringify({
+        format: 1,
+        rows: [
+          { appearance: 'appearance/test_house.pob', menu: 'house', name: 'TEST house', like: 'small_house_deed' },
+          { appearance: 'appearance/test_tower.pob', menu: 'building', name: 'TEST tower' },
+        ],
+      }),
+    ) as { rows: Record<string, any>[]; key: string; broken?: string };
+    const exhibits = oursExhibits(oursRowsOf(withRooms, 'gallery')) as { id: string; appearance: string; label: string; lookOnly?: boolean }[];
+    ok(exhibits.map((e) => `${e.id}:${e.appearance}:${e.lookOnly ?? false}`).join() === 'ours_test_house:appearance/test_house.pob:false,ours_test_tower:appearance/test_tower.pob:true', 'the gallery stands a house and a building of ours from their own files, under ids of ours, the building there only to be looked at');
+    const loose = (oursExhibits([...oursRowsOf(table, 'gallery'), { appearance: 'appearance/thm_corl_skyskraper_s03.pob', menu: 'house', name: 'TEST kept', like: 'small_house_deed' }]) as { label: string; appearance: string; lookOnly?: boolean; looseDoorways?: boolean }[]).filter((e) => e.looseDoorways);
+    ok(loose.length === 13 && loose.every((e) => e.appearance.includes('thm_corl_')) && !loose.find((e) => e.label === 'TEST kept')!.lookOnly && !exhibits.some((e) => 'looseDoorways' in e), "Coronet's twelve are marked for the doorways cut wider than their walls' openings, one of them offered as a house one day too, and no other building is");
+    const convert = (template: string) => ({ model: template, radius: 5, height: 10 });
+    const deps = (ours: unknown[]) => ({ convert, templates: () => [], interiors: () => [{ template: 'object/building/test/shared_test_hall.iff', appearance: 'appearance/test_hall.pob', label: 'TEST hall' }], ours: () => ours });
+    const without = buildGallery({ only: ['interiors'] }, deps([])) as { sections: { id: string }[]; objects: unknown[] };
+    const both = buildGallery({ only: ['interiors', 'ours'] }, deps(exhibits)) as { sections: { id: string; items: { label: string }[] }[]; objects: unknown[] };
+    ok(both.sections.at(-1)!.id === 'ours' && both.sections.at(-1)!.items.length === 2 && JSON.stringify(both.sections.slice(0, -1)) === JSON.stringify(without.sections) && JSON.stringify(both.objects.slice(0, without.objects.length)) === JSON.stringify(without.objects), 'and stands them after everything of the game\'s, so nothing of it moves');
+    const own = [{ id: 'small_house_deed', zones: ['corellia'], foot: { w: 6 }, patch: { hx: 24 } }, { id: 'bare_deed', zones: [], foot: null, patch: null }];
+    const houseRows = oursRowsOf(withRooms, 'deeds');
+    const [deed] = oursHouses(houseRows, own, everything) as Record<string, any>[];
+    ok(houseRows.length === 1 && deed.model === 'ours_test_house' && deed.name === 'TEST house' && deed.desc === OURS_DESCRIPTION && deed.ours === true && deed.foot === own[0].foot && deed.zones === own[0].zones && deed.layout === 'test_house', 'the deed of a house of ours names its model, says what it is, and asks for the ground of the house it is like');
+    ok(oursHouses(houseRows, own, nothing).length === 0 && oursHouses(houseRows, [], everything).length === 0 && oursHouses([{ ...houseRows[0], like: 'bare_deed' }], own, everything).length === 0, 'with its model not there, or the house it is like not there or without a ground of its own, there is no such deed, and no error');
+    ok(oursExhibits(oursRowsOf(withRooms, 'gallery').filter(() => nothing())).length === 0, "with the houses' and the buildings' files taken away the gallery stands none of them");
+  }
+  // The props the same: a ship model and a trophy whose files are not there.
+  {
+    const lost = buildOursProps([{ appearance: 'appearance/test_ship_model.apt', menu: 'props', name: 'TEST ship', size: 0.8 }, { appearance: 'appearance/test_trophy.apt', menu: 'props', name: 'TEST trophy' }], { has: nothing, convert: () => { throw new Error('never converted'); } }) as { props: unknown[]; missing: number };
+    ok(lost.props.length === 0 && lost.missing === 2, "with the ship models' and the trophies' files taken away the props list has none of them, and no error");
+  }
 
   // The menus mark a row of ours.
   const view = buildWardrobeView([{ id: 'ours_test_shirt', kind: 'wearables', gender: 'm', name: 'TEST shirt', icon: 'icons/ours_test_shirt.png', slots: [['chest1']], parts: [{}], ours: true }, { id: 'shirt_s01', kind: 'wearables', gender: 'm', name: 'Shirt', slots: [['chest1']], parts: [{}] }], { own: 'm', species: 'human_male', mixed: false, blocked: false, find: '', worn: new Set(), dir: 'w/', packPart: () => false });
@@ -229,7 +391,7 @@ try {
   const against = Object.fromEntries(SKU_TOCS.map((s) => [s, { size: statSync(join(install, s)).size, sha256: sha256File(join(install, s)) }]));
   const from = Object.fromEntries(SKU_TOCS.map((s) => [s, { size: 1, sha256: '0'.repeat(64) }]));
   const blob = TEST('later file');
-  const listText = JSON.stringify({ format: 1, note: 'TEST', from, against, archives: ['test_late_00.tre'], columns: FINAL_NAMES_COLUMNS, rows: [['set', 'sku0', 'appearance/a.msh', 0, late[0].offset, blob.length, blob.length, 0, createHash('sha1').update(blob).digest('hex')]], facts: { 'test_late_00.tre': { size: statSync(join(install, 'test_late_00.tre')).size, sha256: sha256File(join(install, 'test_late_00.tre')) } } });
+  const listText = JSON.stringify({ format: 1, note: 'TEST', from, against, archives: ['test_late_00.tre'], columns: FINAL_NAMES_COLUMNS, rows: ['appearance/a.msh', ...mini.rows.map((r) => r.appearance)].map((p) => ['set', 'sku0', p, 0, late[0].offset, blob.length, blob.length, 0, createHash('sha1').update(blob).digest('hex')]), facts: { 'test_late_00.tre': { size: statSync(join(install, 'test_late_00.tre')).size, sha256: sha256File(join(install, 'test_late_00.tre')) } } });
   const listFile = join(root, 'list.json');
   writeFileSync(listFile, listText);
   const stamp = { key: finalNamesKey(listText), state: 'applied', rows: 1, v: 1 };
@@ -238,18 +400,18 @@ try {
     mkdirSync(join(packs, rel, '..'), { recursive: true });
     writeFileSync(join(packs, rel), JSON.stringify(v));
   };
-  const current = { key: t.key, taken: 1, missing: 0 };
+  const current = (command: string) => ({ key: oursCommandKey(t, command), taken: 1, missing: 0 });
   json('wardrobe/human_male/wardrobe.json', { species: 'human_male', gender: 'm', items: [], materialFormat: 6, late: stamp });
-  json('wardrobe/human_female/wardrobe.json', { species: 'human_female', gender: 'f', items: [], materialFormat: 6, late: stamp, ours: current });
+  json('wardrobe/human_female/wardrobe.json', { species: 'human_female', gender: 'f', items: [], materialFormat: 6, late: stamp, ours: current('wardrobe') });
   json('wardrobe/ithorian_male/wardrobe.json', { species: 'ithorian_male', gender: 'm', items: [], materialFormat: 6, late: { ...stamp, state: 'none' } });
   // Converted from an install whose own indexes are SOE's final ones: every row's appearance is there too.
   json('wardrobe/ithorian_female/wardrobe.json', { species: 'ithorian_female', gender: 'f', items: [], materialFormat: 6, late: { ...stamp, state: 'final' } });
   json('characters/customization.json', { format: 1, species: { wookiee_male: { groups: [], rows: [], hair: [{ id: 'hair_wookiee_male_s01' }] }, human_male: { rows: [{ name: 'color_eyes' }] } }, late: stamp, ours: { key: 'older0000000', taken: 0, missing: 0 } });
   json('mobiles/catalogue.json', { format: 1, materialFormat: 6, options: { source: { key: 'test', late: stamp } }, counts: {}, appearances: {}, packs: {}, wearables: {}, wardrobes: {}, entries: [], excluded: [], failed: [] });
-  json('props/manifest.json', { version: 1, materialFormat: 6, props: [], models: [], skipped: [], late: stamp, ours: current });
+  json('props/manifest.json', { version: 1, materialFormat: 6, props: [], models: [], skipped: [], late: stamp, ours: current('props') });
   json('ships/manifest.json', { ships: [], skipped: [], models: [], materialFormat: 6, late: stamp });
-  const status = () => {
-    const run = spawnSync(process.execPath, [fileURLToPath(new URL('../cli.mjs', import.meta.url)), 'status', packs, '--json', `--swg=${install}`], { encoding: 'utf8', maxBuffer: 64 * 1048576, env: { ...process.env, SWG: '', SWG3JS_PLACEMENTS: '', SWG3JS_FINAL_NAMES: listFile, SWG3JS_OURS: miniFile } });
+  const status = (rows = miniFile) => {
+    const run = spawnSync(process.execPath, [fileURLToPath(new URL('../cli.mjs', import.meta.url)), 'status', packs, '--json', `--swg=${install}`], { encoding: 'utf8', maxBuffer: 64 * 1048576, env: { ...process.env, SWG: '', SWG3JS_PLACEMENTS: '', SWG3JS_FINAL_NAMES: listFile, SWG3JS_OURS: rows } });
     if (!run.stdout.trim()) console.log(run.stderr);
     const out = JSON.parse(run.stdout) as { steps: { command: string; args: string[]; reasons: string[] }[] };
     const why = (command: string, phrase: string, arg?: (args: string[]) => boolean) => out.steps.filter((s) => s.command === command && (!arg || arg(s.args))).some((s) => s.reasons.some((r) => r.includes(phrase)));
@@ -278,6 +440,24 @@ try {
     ok(!why('ships', 'NPC-only hulls'), `a ships pack written with the NPC-only hulls is not asked for them (${reasons('ships') || 'nothing asked'})`);
     ok(why('mobiles', 'older table of entries of ours', (a) => a.includes('--skip-existing')) && !why('mobiles', 'entries of ours', (a) => !a.includes('--skip-existing')), `a catalogue planned with an earlier table is planned again with --skip-existing, never rebuilt whole (${args('mobiles')})`);
   }
+  // The gallery and the deeds, by a table with a house and a building in it: asked for their own rows alone, once.
+  {
+    const houseFile = join(root, 'test_houses.json');
+    const houses = { format: 1, note: 'TEST', rows: [{ appearance: 'appearance/test_house.pob', menu: 'house', name: 'TEST house', like: 'small_house_deed' }, { appearance: 'appearance/test_tower.pob', menu: 'building', name: 'TEST tower' }] };
+    writeFileSync(houseFile, JSON.stringify(houses));
+    const h = parseOurs(JSON.stringify(houses));
+    const galleryWith = (ours: unknown) => json('gallery/manifest.json', { planet: 'gallery', materialFormat: 6, lodFormat: 99, late: stamp, categories: { layout: [] }, ...(ours ? { ours } : {}) });
+    const deedsWith = (ours: unknown) => json('deeds.json', { version: DEED_PACK_VERSION, deeds: [], late: stamp, ...(ours ? { ours } : {}) });
+    galleryWith(null);
+    deedsWith(null);
+    const before = status(houseFile);
+    ok(before.why('gallery', 'before the entries of ours', (a) => a.includes('--only=ours') && a.includes('--retail-only')) && !before.args('gallery').split(' | ').some((a) => !a.includes('--only=ours')) && before.why('deeds', 'before the entries of ours'), `status asks a gallery with none of them for that one section, and the deeds after it (${before.args('gallery')}: ${before.reasons('gallery')}; ${before.args('deeds')})`);
+    // As an install without the files stamps them: nothing stood, both missing.
+    galleryWith(oursStamp(h, 'gallery', 0, 2));
+    deedsWith(oursStamp(h, 'deeds', 0, 1));
+    const after = status(houseFile);
+    ok(!after.args('gallery') && !after.args('deeds'), 'and neither again once each has run, whatever it found');
+  }
 } finally {
   rmSync(root, { recursive: true, force: true });
 }
@@ -291,18 +471,25 @@ try {
   const cli = readFileSync(new URL('../cli.mjs', import.meta.url), 'utf8');
   const mob = readFileSync(new URL('../mobiles.mjs', import.meta.url), 'utf8');
   const pin = (src: string, re: RegExp, what: string) => ok(re.test(src), what);
-  pin(cli, /const oursPlan = oursWardrobePlan\(ours, \{ gender, kinds, has, match, speciesOfGender \}\);\s*const sources = \[\.\.\.templates\.map\([^\n]*\.\.\.oursPlan\.take\.map\(/, "the wardrobe command takes the rows its plan names (oursWardrobePlan), after every template");
-  pin(cli, /variables: customizationList\(vfs, info\), \.\.\.\(oursItem \? oursItem\.mark : \{\}\) \}\);/, 'and writes each with the fields its plan marks it with');
+  pin(cli, /const oursPlan = oursWardrobePlan\(ours, \{ gender, kinds, has, match, speciesOfGender, speciesId, likeOf \}\);\s*const sources = \[\.\.\.templates\.map\([^\n]*\.\.\.oursPlan\.take\.map\(/, "the wardrobe command takes the rows its plan names (oursWardrobePlan), after every template");
+  pin(cli, /const mark = oursItem \? \{ \.\.\.oursItem\.mark, [^\n]*cuts: cuts\.map\([^\n]*\} : \{\};[\s\S]{0,700}variables: customizationList\(vfs, info\), \.\.\.mark \}\);/, 'and writes each with the fields its plan marks it with, and the cuts it has for other bodies');
+  pin(cli, /const oursPlan = flags\.has\('--no-mounts'\) \? \{ take: \[\], missing: 0 \} : oursMounts\(ours, wanted, \(p\) => vfs\.has\(p\)\);[\s\S]{0,120}wanted\.push\(\.\.\.oursPlan\.take\);/, 'the creatures command stands the mounts of ours after every template\'s');
+  pin(cli, /const creaturesOurs = match \|\| flags\.has\('--no-mounts'\) \? \(oldCreatures\?\.ours \?\? null\) : oursStamp\(ours, 'creatures', oursCount\.taken, oursCount\.missing\);/, 'and stamps its key, from a whole run only');
+  pin(cli, /const oursBuilt = buildOursWeapons\(Number\.isFinite\(limit\) \? \[\] : oursRows\(ours, 'weapon'\), weapons, \{ convert: \(row\) => convert\(resolveAppearanceToMesh\(vfs, row\.appearance\)\), has: \(p\) => vfs\.has\(p\) \}\);/, 'the weapons command stands the weapons of ours through the very path a template takes');
+  pin(cli, /const weaponsOurs = Number\.isFinite\(limit\) \? null : oursStamp\(ours, 'weapons', oursBuilt\.weapons\.length, oursBuilt\.missing\);/, 'and stamps its key, from a whole run only');
   pin(cli, /if \(oursItem && oursPassedOver\(err\)\) oursCount\.otherSkeleton\+\+;/, "and passes over one built for another skeleton by the plan's own rule");
-  pin(cli, /const wardrobeOurs = wardrobePartial \? null : oursStamp\(ours, oursCount\.taken, oursCount\.missing\);[\s\S]{0,300}\.\.\.\(wardrobeOurs \? \{ ours: wardrobeOurs \} : \{\}\)/, "the wardrobe stamps the table's key into wardrobe.json, from a whole run only");
+  pin(cli, /const wardrobeOurs = wardrobePartial \? null : oursStamp\(ours, 'wardrobe', oursCount\.taken, oursCount\.missing\);[\s\S]{0,300}\.\.\.\(wardrobeOurs \? \{ ours: wardrobeOurs \} : \{\}\)/, "the wardrobe stamps the table's key into wardrobe.json, from a whole run only");
   pin(cli, /built = buildCustomization\(read, \{ ours \}\);/, 'the customization command hands the table to its builder');
-  pin(cli, /const customOurs = oursStamp\(ours, counts\.ours, counts\.oursMissing\);\s*if \(customOurs\) file\.ours = customOurs;/, 'and stamps its key into customization.json');
-  pin(cli, /const oursBuilt = P\.buildOursProps\(oursRows\(ours, 'props'\), \{ convert: \(row\) => fromResolved\(resolveAppearanceToMesh\(vfs, row\.appearance\)\), has: \(p\) => vfs\.has\(p\) \}\);/, 'the props command stands the rows of ours through the very path a template takes');
-  pin(cli, /\.\.\.\(whole \? \{ ours: oursStamp\(ours, oursBuilt\.props\.length, oursBuilt\.missing\) \?\? undefined, interiorFormat: P\.PROPS_INTERIOR_FORMAT \} : \{\}\)/, 'and stamps its key into the props manifest, from a whole run only');
-  pin(cli, /code: mobilesCodeStamp\(\),\s*core3Stats,\s*\/\/[^\n]*\n\s*ours: oursTable\(\),/, 'the mobiles command hands the table to its run');
+  pin(cli, /const customOurs = oursStamp\(ours, 'customization', counts\.ours, counts\.oursMissing\);\s*if \(customOurs\) file\.ours = customOurs;/, 'and stamps its key into customization.json');
+  pin(cli, /const oursBuilt = P\.buildOursProps\(oursRows\(ours, 'props'\), \{ convert: \(row\) => fromResolved\(resolveAppearanceToMesh\(vfs, row\.appearance\), row\.size\), has: \(p\) => vfs\.has\(p\) \}\);/, 'the props command stands the rows of ours through the very path a template takes, each at the size its row asks for');
+  pin(cli, /const oursHere = oursRowsOf\(ours, 'gallery'\)\.filter\(\(row\) => vfs\.has\(row\.appearance\)\);[\s\S]{0,400}ours: \(\) => oursExhibits\(oursHere\),/, 'the gallery stands the houses and buildings of ours the mount has');
+  pin(cli, /let galleryOurs = only\.includes\('ours'\) && !Number\.isFinite\(limit\) \? oursStamp\(ours, 'gallery', [^\n]*\) : null;[\s\S]{0,900}if \(!only\.includes\('ours'\)\) galleryOurs = was\.ours \?\? null;/, 'and stamps their key from a run that stands them, keeping the old one on a run of another section');
+  pin(cli, /const oursMark = houses\.length === oursHere\.length \? oursStamp\(table, 'deeds', [^\n]*\) : null;/, "the deeds stamp theirs once every house of ours the mount has is a model of the gallery's");
+  pin(cli, /\.\.\.\(whole \? \{ ours: oursStamp\(ours, 'props', oursBuilt\.props\.length, oursBuilt\.missing\) \?\? undefined, interiorFormat: P\.PROPS_INTERIOR_FORMAT \} : \{\}\)/, 'and stamps its key into the props manifest, from a whole run only');
+  pin(cli, /code: mobilesCodeStamp\(\),\s*core3Stats,\s*(?:\/\/[^\n]*\n\s*)+ours: \{ \.\.\.ours, key: oursCommandKey\(ours, 'mobiles'\) \},/, 'the mobiles command hands the table to its run, under its own key');
   pin(mob, /if \(full && ours && !ours\.broken && ours\.key\) catalogue\.ours = \{ key: ours\.key, taken: plan\.ours\?\.taken \?\? 0, missing: plan\.ours\?\.missing \?\? 0 \};\s*io\.writeJsonAtomic\('mobiles\/catalogue\.json', catalogue, 0\);/, 'and the mobiles run stamps its key into the catalogue before it writes it, from a run not narrowed');
   const loop = cli.slice(cli.indexOf('function lateStatus('), cli.indexOf('function packStatus('));
-  const asked = loop.indexOf('const why = oursAsk(f.json.ours ?? null, f.stamp, ours);');
+  const asked = loop.indexOf('const why = oursAsk(f.json.ours ?? null, f.stamp, ours, entry.command, (p) => lateNames.has(p));');
   ok(asked > 0 && asked < loop.indexOf("if (f.stamp?.state !== 'applied') continue;") && loop.includes("if (why && entry.command === 'mobiles' && !f.json.ours) need(`mobiles <swg-dir> ${dir} --retail-only`"), "status asks for the entries of ours before the loop's applied-only named products, and the mobiles' plain run only of a catalogue never planned with a table of ours");
 }
 
@@ -318,12 +505,13 @@ try {
       return null;
     }
   };
-  const withTable = (p: Record<string, any> | null) => p?.ours?.key === table.key;
+  // A pack stood the rows its command stands now: by its own key, or by the whole table's where its rows are still those.
+  const withTable = (p: Record<string, any> | null, command: string) => !!p?.ours && oursAsk(p.ours, { state: 'applied' }, table, command, isLate) === null;
   const index = read('characters/index.json') as { species?: { id?: string; wardrobe?: string }[] } | null;
   const folders = [...new Set((index?.species ?? []).map((s) => s.wardrobe).filter((w): w is string => !!w))];
   const wardrobes = folders.map((f) => ({ f, w: read(`wardrobe/${f}/wardrobe.json`) })).filter((x) => !!x.w);
-  const stamped = wardrobes.filter((x) => withTable(x.w));
-  if (!stamped.length) console.log(`note: no wardrobe on disk was converted with this table (${table.key}); the pack checks of the clothes and hair are skipped`);
+  const stamped = wardrobes.filter((x) => withTable(x.w, 'wardrobe'));
+  if (!stamped.length) console.log(`note: no wardrobe on disk was converted with this table (${oursCommandKey(table, 'wardrobe')}); the pack checks of the clothes and hair are skipped`);
   else {
     // A mesh list a template's own entry wears, in any folder (a hairstyle of one species may sit in another's folder).
     const meshes = (i: { parts?: { file?: string; name?: string }[] }) => (i.parts ?? []).map((p) => p.file ?? p.name ?? '').sort().join(',');
@@ -338,7 +526,8 @@ try {
     for (const { f, w } of stamped) {
       const ids = new Set((w!.items as { id: string }[]).map((i) => i.id));
       // Every garment and hairstyle of ours whose fits name a species this folder is the wardrobe of.
-      const mine = (r: Record<string, unknown>) => (r.fits as string[]).some((s) => folderOf.get(s) === f || s === f);
+      // A garment that takes its bodies from the piece it is like is held to that piece's own row at the conversion.
+      const mine = (r: Record<string, unknown>) => ((r.fits ?? []) as string[]).some((s) => folderOf.get(s) === f || s === f);
       for (const r of [...oursRows(table, 'clothes'), ...oursRows(table, 'hair')].filter(mine)) if (!ids.has(oursId(r)) && !Number(w!.ours?.missing ?? 0)) missing.push(`${f}: ${oursId(r)}`);
       for (const i of w!.items as { id: string; ours?: boolean; parts?: { file?: string }[] }[]) {
         if (i.ours && gameMeshes.has(meshes(i))) twice.push(`${f}: ${i.id} wears what ${gameMeshes.get(meshes(i))} wears`);
@@ -352,25 +541,57 @@ try {
     ok(!unmarked.length, `every entry of ours a wardrobe holds is marked ours (${stood} stood${unmarked.length ? `; unmarked: ${unmarked.slice(0, 6).join('; ')}` : ''})`);
   }
   const custom = read('characters/customization.json');
-  if (!withTable(custom)) console.log("note: the creator's table on disk was not converted with this table; its check is skipped");
+  if (!withTable(custom, 'customization')) console.log("note: the creator's table on disk was not converted with this table; its check is skipped");
   else {
     const hair = Object.values(custom!.species as Record<string, { hair?: { id: string; ours?: boolean }[] }>).flatMap((e) => (e.hair ?? []).filter((h) => h.ours).map((h) => h.id));
     const want = oursRows(table, 'hair').map((r) => oursId(r));
     ok(want.every((id) => hair.includes(id)) || Number(custom!.ours?.missing ?? 0) > 0, `the creator's table carries every hairstyle of ours (${[...new Set(hair)].join(', ')})`);
   }
   const props = read('props/manifest.json');
-  if (!withTable(props)) console.log('note: the props pack on disk was not converted with this table; its check is skipped');
+  if (!withTable(props, 'props')) console.log('note: the props pack on disk was not converted with this table; its check is skipped');
   else {
     const have = new Set((props!.props as { id: string; ours?: boolean }[]).filter((p) => p.ours).map((p) => p.id));
     const want = oursRows(table, 'props').map((r) => oursId(r));
     ok(want.every((id) => have.has(id)) || Number(props!.ours?.missing ?? 0) > 0, `the props pack stands every prop of ours (${have.size} of ${want.length})`);
+    const longest = (id: string) => {
+      const b = (props!.props as { id: string; bounds?: { min: number[]; max: number[] } }[]).find((p) => p.id === id)?.bounds;
+      return b ? Math.max(...[0, 1, 2].map((k) => Math.abs(b.max[k] - b.min[k]))) : NaN;
+    };
+    const sized = oursRows(table, 'props').filter((r) => r.size !== undefined && have.has(oursId(r)));
+    const off = sized.filter((r) => Math.abs(longest(oursId(r)) - Number(r.size)) > 0.01).map((r) => `${oursId(r)} ${longest(oursId(r))}`);
+    ok(!off.length, `each of ours that asks for a size is that long on its longest side (${sized.length}${off.length ? `; ${off.join(', ')}` : ''})`);
+  }
+  const gallery = read('gallery/manifest.json');
+  if (!withTable(gallery, 'gallery')) console.log('note: the gallery on disk was not converted with this table; its check is skipped');
+  else {
+    const layout = gallery!.categories.layout as { id: string; lookOnly?: boolean; looseDoorways?: boolean; cells?: unknown[] }[];
+    const here = oursRowsOf(table, 'gallery').map((r) => ({ r, d: layout.find((d) => d.id === oursId(r)) }));
+    ok((here.every((x) => !!x.d) || Number(gallery!.ours?.missing ?? 0) > 0) && here.every((x) => !x.d || ((x.d.cells?.length ?? 0) > 1 && (x.d.lookOnly === true) === (x.r.menu === 'building'))), `the gallery stands every house and building of ours, each with rooms, and marks the buildings as only looked at (${here.filter((x) => x.d).length} of ${here.length})`);
+    ok(layout.every((d) => (!d.lookOnly && !d.looseDoorways) || d.id.startsWith('ours_')), "and marks none of the game's own so");
+    ok(layout.every((d) => (d.looseDoorways === true) === d.id.startsWith('ours_thm_corl_')), "and Coronet's twelve, and no other, for their wide doorways");
+  }
+  const deeds = read('deeds.json');
+  if (!withTable(deeds, 'deeds')) console.log('note: the deeds on disk were not converted with this table; their check is skipped');
+  else {
+    const have = (deeds!.deeds as { id: string; ours?: boolean; model?: string; patch?: unknown }[]).filter((d) => oursRows(table, 'house').some((r) => oursId(r) === d.id));
+    ok((have.length === oursRows(table, 'house').length || Number(deeds!.ours?.missing ?? 0) > 0) && have.every((d) => d.ours && d.model === d.id && d.patch), `every house of ours has its deed (${have.map((d) => d.id).join(', ')})`);
   }
   const catalogue = read('mobiles/catalogue.json');
-  if (catalogue?.ours?.key !== table.key) console.log('note: the mobiles catalogue on disk was not planned with this table; its check is skipped');
+  if (!withTable(catalogue, 'mobiles')) console.log('note: the mobiles catalogue on disk was not planned with this table; its check is skipped');
   else {
     const have = new Set((catalogue!.entries as { id: string; ours?: boolean }[]).filter((e) => e.ours).map((e) => e.id));
     const want = oursRows(table, 'npc').map((r) => oursId(r));
     ok(want.every((id) => have.has(id)) || Number(catalogue!.ours?.missing ?? 0) > 0, `the NPC catalogue carries every body of ours (${have.size} of ${want.length})`);
+  }
+  for (const [file, command, list, menu] of [['weapons/manifest.json', 'weapons', 'weapons', 'weapon'], ['creatures/manifest.json', 'creatures', 'creatures', 'mount']] as const) {
+    const pack = read(file);
+    if (!withTable(pack, command)) {
+      console.log(`note: the ${command} pack on disk was not converted with this table; its check is skipped`);
+      continue;
+    }
+    const have = (pack![list] as { id: string; ours?: boolean }[]).filter((e) => e.ours).map((e) => e.id);
+    const want = oursRows(table, menu).map((r) => oursId(r));
+    ok(want.every((id) => have.includes(id)) || Number(pack!.ours?.missing ?? 0) > 0, `the ${command} pack stands every ${menu} of ours (${have.join(', ')})`);
   }
 }
 

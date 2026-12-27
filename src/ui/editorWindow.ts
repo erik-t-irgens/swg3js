@@ -24,6 +24,7 @@
 // own dynamic import. Every colour on it is one of the eighteen.
 
 import { EDITOR_TUNE } from '../editor/editorTune.ts';
+import { HERE_LEAST } from '../sky/air/murkHere.ts';
 import type { DialSet, NumberDial } from './dials.ts';
 import { draggable } from './drag.ts';
 import { LibraryUi, type LibraryHost } from './libraryUi.ts';
@@ -967,7 +968,7 @@ export class EditorWindow {
           const now = sk.grade[k];
           this.field(sky, `Grade ${k} (${range})`, now === undefined ? '' : String(now), (v) => set({ grade: { [k]: v.trim() === '' ? null : Number(v) } }));
         }
-        this.note(sky, "Its family's light, clouds, weather effect, wind and beds come in with the way you walk, by how much of the ground round you is the place's, in a square as wide as \"Edge of an area\" (200 m to start; under sky in the debug menu). So a place smaller than that shows only a part of its sky, even at its middle. Its murk lies on its own ground. How clear and how blue the air is, and the weather's level, stay the world's. Its grade eases in over the planet's own (tune.gradeTau under locations in the debug menu).");
+        this.note(sky, `Its family's light, clouds, weather effect, wind and beds come in with the way you walk, by how much of the ground round you is the place's, in a square ${HERE_LEAST} m wide. So a place smaller than that shows only a part of its sky, even at its middle. Its murk lies on its own ground and passes into the next place's over a wider strip ("Edge of an area", under sky in the debug menu), so a place narrower than that strip has only some of it. How clear and how blue the air is, and the weather's level, stay the world's. Its grade eases in over the planet's own (tune.gradeTau under locations in the debug menu).`);
       }
       const story = this.section(el, 'selected', 'story', 'AS A STORY AREA');
       const pre = document.createElement('pre');

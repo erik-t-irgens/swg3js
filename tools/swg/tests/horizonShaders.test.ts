@@ -756,17 +756,21 @@ else {
     // Pass 3, row 23c: a space zone's own stars beside SWG's field (`spaceSkyOurs`: the field hidden while ours is drawn, the
     // nebula picture's colour set from its dial) and its kept strength, with their words; no program's text.
     [slice('  /** Pass 3, row 23c: the strength SWG', "  /**\n   * The procedural dome's suns for the lens flare"), ''],
+    // Storms dim no shadow any more: the words on `shadowScale` say what still reads it; no program's text.
+    [slice('  /**\n   * 0..1: how much the blocks in the mix want shadows', '  shadowScale: number;'), '  /** 0..1: how much the blocks in the mix want shadows (a clear row always does; a storm row as the table says), weighted. */\n'],
     // The mix holds as many rows as the weather blends, four areas at two levels: its number, the lists as long as it and their
     // words; no program's text.
     [' heaviestTwo, MIX_ROWS, type ForcedKind,', ' heaviestTwo, type ForcedKind,'],
-    [slice('/** Most rows blended at once (the weather', '/**\n * The procedural dome'), '/** Most cloud images one altitude blends at once, and most gradient groups the dome weighs. */\nconst MIX_MAX = 4;\n'],
-    ['`mixCount` of `MIX_MAX` kept entries', '`mixCount` of four kept entries'],
-    ['groupFiles: (string | null)[] = new Array(MIX_MAX).fill(null);', 'groupFiles: (string | null)[] = [null, null, null, null];'],
-    ['groupLayers: (CloudLayer | null)[] = new Array(MIX_MAX).fill(null);', 'groupLayers: (CloudLayer | null)[] = [null, null, null, null];'],
-    ['(count <= `MIX_MAX`, weights summing to 1)', '(count <= 4, weights summing to 1)'],
+    ["type TextureUse = 'gradient' | 'cloud' | 'plain';\n", "type TextureUse = 'gradient' | 'cloud' | 'plain';\n/** Most cloud images one altitude blends at once, and most gradient groups the dome weighs. */\nconst MIX_MAX = 4;\n"],
+    ['`mixCount` of `MIX_ROWS` kept entries', '`mixCount` of four kept entries'],
+    ['by gradient and by cloud image: no more groups than rows. */', 'by gradient and by cloud image. */'],
+    ['groupFiles: (string | null)[] = new Array(MIX_ROWS).fill(null);', 'groupFiles: (string | null)[] = [null, null, null, null];'],
+    ['groupLayers: (CloudLayer | null)[] = new Array(MIX_ROWS).fill(null);', 'groupLayers: (CloudLayer | null)[] = [null, null, null, null];'],
+    ['(count <= `MIX_ROWS`, weights summing to 1)', '(count <= 4, weights summing to 1)'],
   ];
   ok(OURS.every(([p]) => nowSk.split(p).length === 2), "our sky's lines in sky.ts are there exactly once each (the Sky row's import, the sun pictures' switch, its use, the capture's mark, airReady, the night floor's ramp read, the night's star field, the bodies' cards)");
-  const unOurs = OURS.reduce((s, [p, q]) => s.replace(p, () => q), nowSk);
+  // (What is left of that number stands under the name the file had for it.)
+  const unOurs = OURS.reduce((s, [p, q]) => s.replace(p, () => q), nowSk).replaceAll('MIX_ROWS', 'MIX_MAX');
   const unSheeted = SHEETS.reduce((s, [p, q]) => s.replace(p, q), BODIES.reduce((s, [p, q]) => s.replace(p, () => q), unOurs)).replace(GPU_IMPORT, '').replace(GPU_DOME, '');
   const back = unSheeted.replace("import { DOME_COLOUR_GLSL } from './domeColour.ts';\n", '').replace('${DOME_COLOUR_GLSL}', body).replace("'uClear' | 'uHorizonFog', THREE.IUniform>> {", "'uClear', THREE.IUniform>> {").replace("'uClear' | 'uHorizonFog', THREE.IUniform>;", "'uClear', THREE.IUniform>;").replace(W5_FIELD, '').replace(w5Parts[1], '').replace(w5Parts[2], 'o.skyDistance = SKY_RADIUS;');
   let at = 0;

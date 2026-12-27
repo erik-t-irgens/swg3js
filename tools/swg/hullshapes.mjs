@@ -99,8 +99,6 @@ const SPLITS = [
 ];
 /** The clips a model on a skeleton is posed by, the first it has: as it drives, since only what moves meets a wall (a speeder's wings are out, a walker is off its haunches). */
 const DRIVES = ['run', 'loop_stand:speed2', 'walk', 'loop_stand:speed1', 'idle'];
-/** A model with nothing in it longer than this is a mark, not a machine (a jetpack's, a speeder drawn all of light), metres. */
-const NOTHING = 0.25;
 
 const readJson = (file) => {
   try {
@@ -620,7 +618,7 @@ export async function makeHullShapes(dir, { to = join(dir, HULL_SHAPES_FILE), on
       const { plates, side: long, trimmed } = outlinedPlates(file, side, !ships.length || bodies.length > 0);
       const own = longestSide(boxOver(plates));
       const near = Math.min(FIT.most, long * FIT.share);
-      let made = own > NOTHING ? outlineOf(R, plates, near, own < side * FIT.hung ? FIT.hungParts : FIT.parts, simpler, ships.length > 0 && !bodies.length) : null;
+      let made = own > 0 ? outlineOf(R, plates, near, own < side * FIT.hung ? FIT.hungParts : FIT.parts, simpler, ships.length > 0 && !bodies.length) : null;
       const shell = made && bodies.length && !flownRound(made) ? shellFor(R, allOf(shipPlates(dir, bodies[0], plates))) : undefined;
       if (shell) made = outlineOf(R, plates, near, FIT.shelledParts, simpler);
       const hungBytes = shell ? bytesHung(sizeOf, name, ships) : undefined;

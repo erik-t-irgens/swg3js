@@ -3360,7 +3360,7 @@ export class Editor {
     const own = h.world.ownPack;
     const entries = fallbackEntries({
       props: h.props.all.map((p) => ({ id: p.id, model: p.model, name: p.name ?? null, group: p.group, template: p.template, size: p.size, icon: p.icon ?? null })),
-      gallery: gallery ? { sections: [{ id: 'houses', items: gallery.category('layout').filter((d) => (d.cells?.length ?? 0) > 1).map((d) => ({ model: d.id, label: d.id })) }] } : null,
+      gallery: gallery ? { sections: [{ id: 'houses', items: gallery.category('layout').filter((d) => (d.cells?.length ?? 0) > 1 && !d.lookOnly).map((d) => ({ model: d.id, label: d.id })) }] } : null,
       world: own ? { id: h.ownPack(), manifest: { categories: { layout: own.category('layout'), flora: own.category('flora') } } } : null,
     });
     this.libLookPics = [];

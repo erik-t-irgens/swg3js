@@ -343,7 +343,7 @@ const litAt = (x: number, y: number, z: number, depth = FAR_OFF, r = read): numb
   ok(near > 3 && near < 6 && soft > near * 2.5, `the edge half a kilometre from the tower is ${near.toFixed(1)} m high (the sun's own width there is ${(500 * RULES.SUN_WIDE).toFixed(1)}), and three times that with the dial at 3 (${soft.toFixed(1)})`);
   f.strength = 0.4;
   l2.frame(f);
-  ok(Math.abs(lit(300, 0) - 0.6) < 1e-6, 'a storm that fades the shadows to four parts in ten fades the land\'s with them');
+  ok(Math.abs(lit(300, 0) - 0.6) < 1e-6, 'shadows drawn at four parts in ten of their darkness (`setShadowLook`) take the land\'s with them');
   f.strength = 1;
 }
 {

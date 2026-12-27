@@ -14,7 +14,7 @@ import { Ragdoll } from '../combat/ragdoll';
 import { canBlock, inFront, parryClip, parryZone, reflectDirection } from '../combat/deflect';
 import { JKA, JkaMovement, UNIT, type MoveCommand } from './jkaMove';
 import type { CharacterRig, RigState } from './rig';
-import { FIGHTS, OFF_HAND, gunKindOf, isSaber, type WeaponClass, type WeaponDef } from './weapons';
+import { FIGHTS, OFF_HAND, bladeStart, gunKindOf, isSaber, type WeaponClass, type WeaponDef } from './weapons';
 import { STYLES, type SaberStyle } from '../combat/saber';
 import { SaberBlade } from '../combat/saberBlade';
 import { stepBurn as spendBurn } from '../combat/burnMath.ts';
@@ -2353,13 +2353,13 @@ export class Player {
     this.reach[hand] = { near, far };
     this.equipped[hand] = def;
     if (isSaber(def.class)) {
-      // The rack's hilt hangs where the placeholder's does in that hand, so the blade comes out of it: the
-      // model is centred on the grip, so the blade begins half its length up, and the blade file says how long.
+      // The rack's hilt hangs where the placeholder's does in that hand, and the blade comes out of its end
+      // (`bladeStart`); the blade file says how long it is.
       const saber = hand === 'right' ? this.parts.saber : this.parts.saber2;
       holder.removeFromParent();
       saber.add(holder);
       holder.scale.setScalar(1 / Math.max(saber.getWorldScale(new THREE.Vector3()).x, 1e-6));
-      this.setBladeSpec(hand, def.blade ? { length: def.blade.length, width: def.blade.width, open: def.blade.open, close: def.blade.close } : null, b ? Math.abs(b.max[1] - b.min[1]) / 2 : HILT_TOP);
+      this.setBladeSpec(hand, def.blade ? { length: def.blade.length, width: def.blade.width, open: def.blade.open, close: def.blade.close } : null, bladeStart(def, HILT_TOP));
     }
     const fights = FIGHTS[def.class];
     if (fights === 'gun') {

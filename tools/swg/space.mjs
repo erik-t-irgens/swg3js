@@ -43,7 +43,9 @@ export const SPACE_PACK_VERSION = 3;
 /**
  * The station drawn for each station the zone tables name: the tables carry the server's names,
  * and the client's station appearances are the factions' (object/ship/shared_spacestation_*).
- * The pairing is by what each system was in the game; a name not listed gets the neutral station.
+ * The pairing is ours (the game stood the neutral one over most of them); a name not listed gets the
+ * neutral station. The client's two Imperial names are crossed: `imperial_outpost` wears the big
+ * station (470 m), `imperial` the small one (300 m), and Endor's is the big one.
  */
 export const STATION_LOOKS = {
   station_tatooine: 'neutral',
@@ -51,11 +53,11 @@ export const STATION_LOOKS = {
   station_rori: 'neutral',
   station_corellia: 'corsec',
   station_talus: 'neutral',
-  station_lok: 'imperial_outpost',
+  station_lok: 'imperial',
   station_yavin4: 'rebel',
   station_dantooine: 'rebel_outpost',
   station_dathomir: 'imperial_outpost',
-  station_endor: 'imperial',
+  station_endor: 'imperial_outpost',
   station_kashyyyk: 'neutral',
 };
 

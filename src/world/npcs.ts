@@ -326,13 +326,14 @@ const NOT_STREET = /_quest$|_npe$|_noob$|prison|slave/i;
 /**
  * An outfit for a fighter off its species' wardrobe: something on the chest, the legs and the
  * feet always, a hat, gloves or a back piece now and then, each a random piece of the slot for
- * the species' gender. A Wookiee wears only the pieces made for Wookiees, and no one else wears those.
+ * the species' gender. A Wookiee wears only the pieces made for Wookiees, and no one else wears those. A piece that is
+ * another make of one of the game's (`like`) is never drawn, so what the fighters of a seed wear does not turn on it.
  */
-export function pickOutfit(items: { id: string; kind: string; gender: string; parts?: unknown[] }[], species: string, rand: () => number = Math.random): string[] {
+export function pickOutfit(items: { id: string; kind: string; gender: string; parts?: unknown[]; like?: string }[], species: string, rand: () => number = Math.random): string[] {
   const wookiee = /^wookiee/i.test(species);
   const gender = /female/.test(species) ? 'f' : 'm';
   // A worn-unseen entry (no meshes: the Ithorians' :hide items) dresses nothing, so it is never picked.
-  const pool = items.filter((i) => i.kind !== 'hair' && i.gender === gender && (i.parts?.length ?? 1) > 0 && WOOKIEE_ONLY.test(i.id) === wookiee && !NOT_STREET.test(i.id));
+  const pool = items.filter((i) => i.kind !== 'hair' && i.gender === gender && (i.parts?.length ?? 1) > 0 && !i.like && WOOKIEE_ONLY.test(i.id) === wookiee && !NOT_STREET.test(i.id));
   const bySlot = new Map<string, string[]>();
   for (const i of pool) (bySlot.get(slotOf(i.id)) ?? bySlot.set(slotOf(i.id), []).get(slotOf(i.id))!).push(i.id);
   // Both draws are always taken, so a seeded fighter (one the server shares) draws the same run of
@@ -1214,7 +1215,7 @@ export class Npc implements Living, ErrandBody, NpcSubject {
     const drawn = rand();
     const pick = rand();
     const r = this.wantArm === 'saber' ? 0 : this.wantArm === 'melee' ? 0.6 : this.wantArm === 'gun' ? 0.9 : drawn;
-    const pool = cat.weapons.filter((w) => (r < 0.5 ? w.class === 'lightsaber' : r < 0.7 ? w.class === 'sword1h' || w.class === 'sword2h' || w.class === 'polearm' : FIGHTS[w.class] === 'gun') && !/_static$|_npe$|_noob$/.test(w.id));
+    const pool = cat.weapons.filter((w) => !w.like && (r < 0.5 ? w.class === 'lightsaber' : r < 0.7 ? w.class === 'sword1h' || w.class === 'sword2h' || w.class === 'polearm' : FIGHTS[w.class] === 'gun') && !/_static$|_npe$|_noob$/.test(w.id));
     const def = pool[Math.floor(pick * pool.length)];
     if (!def) return;
     const hand = rig.boneFor('rightHand');

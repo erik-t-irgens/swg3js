@@ -39,6 +39,7 @@ import { resolveTemplateParam, stringParam } from './objtemplate.mjs';
 import { parseClientEffect } from './shipdata.mjs';
 import { chassisNameFor, modalLooks } from './shipfit.mjs';
 import { parseClientDataSounds } from './soundsources.mjs';
+import { saddleRow } from './vehicleBody.mjs';
 
 /** Bumped whenever ships.json changes shape, so `status` can ask for a rerun. */
 export const SHIP_SOUND_FORMAT = 2;
@@ -226,15 +227,13 @@ export function hitEffectSoundCount(hitEffects) {
  * The mount tables' route from a vehicle's appearance to its client data: `logical_saddle_name_map`
  * gives the logical saddle for a `.sat`, and `saddle_appearance_map`'s `client_data_filename` names
  * the file. The same chain the rider poses are read through, and the only place in the archives
- * that says which client data a vehicle owns. Returns null when either step has nothing.
+ * that says which client data a vehicle owns. A `.sat` no row names outright is asked for by its own name without its folder
+ * or a `_hue`. Returns null when either step has nothing.
  */
-export function vehicleClientData(sat, { logical, saddles }) {
-  const want = norm(sat);
-  const l = (logical ?? []).find((r) => norm(r.sat_name) === want) ?? (logical ?? []).find((r) => stem(r.sat_name) === stem(want));
-  if (!l) return null;
-  const s = (saddles ?? []).find((r) => norm(r.logical_saddle_name) === norm(l.logical_saddle_name));
-  if (!s || !s.client_data_filename) return null;
-  return { file: norm(s.client_data_filename), saddle: String(s.logical_saddle_name), sat: norm(l.sat_name), seats: Number(s.saddle_capacity) || 1 };
+export function vehicleClientData(sat, tables) {
+  const found = saddleRow(norm(sat), tables, (name) => stem(name) === stem(sat));
+  if (!found?.row.client_data_filename) return null;
+  return { file: norm(found.row.client_data_filename), saddle: String(found.row.logical_saddle_name), sat: found.sat, seats: Number(found.row.saddle_capacity) || 1 };
 }
 
 /**

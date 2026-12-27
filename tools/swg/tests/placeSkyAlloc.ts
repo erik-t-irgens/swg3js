@@ -114,7 +114,7 @@ x.sky = { lighting: { windSpeedScale: 4, shadowScale: 1 }, data: { blocks: BLOCK
 x.reason = null;
 x.hasWeatherData = true;
 x.levels = 5;
-w.configure({ weather: true, weatherDensity: 1, rainOpacity: 0.55, wetSurfaces: true, weatherShadows: true, weatherForce: 3, weatherKind: 0, lifeDay: 0 });
+w.configure({ weather: true, weatherDensity: 1, rainOpacity: 0.55, wetSurfaces: true, weatherForce: 3, weatherKind: 0, lifeDay: 0 });
 const rowsOf = (name: string, from: number): Rows => ({ name, byLevel: Int16Array.from([from, from + 1, from + 2, from + 3, from + 4]) });
 const desert = rowsOf('desert', 0);
 const snowed: Rows = { name: 'desert', byLevel: desert.byLevel, kind: 'snow' };
