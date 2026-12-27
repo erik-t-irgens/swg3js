@@ -46,6 +46,7 @@ import { makeAirTables } from '../air/airTables.ts';
 import { IN as TWIN_IN, lightTransmittance } from '../air/airTwin.ts';
 import { airSkyMaterial } from '../air/airSky.ts';
 import { DayCycle } from '../../world/daycycle.ts';
+import { MIX_ROWS } from '../../world/weatherSchedule.ts';
 import { EYE_IN, EYE_OUT, eyeFrameRun } from '../exposure/eyeRun.ts';
 import { eyeExposureNode, writeEyeCpu } from '../exposure/eyeBuffer.ts';
 import { GpuEyePass, eyeReady } from '../exposure/eyeGpu.ts';
@@ -246,7 +247,7 @@ export class GameLook {
   private readonly airs = new Map<string, WorldAir>();
   private tables: Any = null;
   private readonly day = new DayCycle(0, 1);
-  private readonly mix = { mixLength: 1, mixBlocks: [null, null, null, null] as Any[], mixWeights: new Float64Array(4), mixBlock(i: number): object | null { return this.mixBlocks[i]; } };
+  private readonly mix = { mixLength: 1, mixBlocks: new Array(MIX_ROWS).fill(null) as Any[], mixWeights: new Float64Array(MIX_ROWS), mixBlock(i: number): object | null { return this.mixBlocks[i]; } };
   private readonly L = makeLighting();
   /** The frame held from the game, or null. */
   match: GameMatch | null = null;
@@ -732,7 +733,7 @@ export class GameLook {
     const mix = this.mix;
     const rows = m?.air?.rows;
     if (rows && rows.length) {
-      const n = Math.min(4, rows.length);
+      const n = Math.min(MIX_ROWS, rows.length);
       mix.mixLength = n;
       for (let i = 0; i < n; i++) {
         mix.mixBlocks[i] = a.blocks[rows[i]] ?? null;

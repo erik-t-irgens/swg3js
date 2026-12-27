@@ -4,7 +4,7 @@ import type { DayCycle } from './daycycle';
 import { angularRadius, isFlareBody, tintScale, DISC_FILL, GLOW_FILL, MAX_FLARE_SOURCES, STAR_DISC_FILL, STAR_GLOW_FILL } from '../core/fx/flareMath';
 import { environmentBodies, pickSuns, starQuadTurn, sunDirection, type SunPick, type SunRule, type SunStarSprite } from '../space/suns';
 import type { FxCloudLayer, FxSkyLight } from '../core/fx/lensFlare';
-import { blockShadow, driftScroll, heaviestTwo, type ForcedKind, type WeatherKind } from './weatherSchedule';
+import { blockShadow, driftScroll, heaviestTwo, MIX_ROWS, type ForcedKind, type WeatherKind } from './weatherSchedule';
 import { CARD_ROWS, readCardRows, type CardSkyRows, type RampRead } from './cardLight.ts';
 import { DOME_COLOUR_GLSL } from './domeColour.ts';
 import { GPU } from '../core/gpuSwitch.ts';
@@ -327,8 +327,6 @@ const WHITE_TEX = (() => {
 const EMPTY_BLOCK: SkyBlock = { name: '_default', weatherIndex: 0, gradientSky: null, cloudBottom: null, cloudTop: null, ramp: null, shadows: true, fog: { enabled: false, min: 0, max: 0 }, dayEnvironment: null, nightEnvironment: null, windSpeedScale: 1 };
 /** What a texture is for, which decides how it wraps. */
 type TextureUse = 'gradient' | 'cloud' | 'plain';
-/** Most cloud images one altitude blends at once, and most gradient groups the dome weighs. */
-const MIX_MAX = 4;
 /**
  * The procedural dome's sun, as the lens flare sees it (world.ts's dome shader): its disc edge runs
  * from about 2.3 to 4 degrees and its glow, pow(c, 32), halves at about 12. Angular radii, radians.
@@ -461,7 +459,7 @@ export class SwgSky {
   private readonly ramps = new Map<SkyBlock, Uint8Array>();
   /** The table's weather-0 row (or first row): the sky before anyone sets a mix. */
   private readonly defaultBlock: SkyBlock;
-  /** The blocks to blend this frame: `mixCount` of four kept entries, weights summing to 1. */
+  /** The blocks to blend this frame: `mixCount` of `MIX_ROWS` kept entries, weights summing to 1. */
   private readonly mix: SkyMixEntry[] = [];
   private mixCount = 1;
   /** Blocks of the table grouped by family name, lower-cased, in table order. */
@@ -474,11 +472,11 @@ export class SwgSky {
   private disposed = false;
   /** Frames drawn, so a cloud image shown at both altitudes drifts once a frame. */
   private frameNo = 0;
-  /** Kept scratch for grouping the mix by gradient and by cloud image. */
-  private readonly groupFiles: (string | null)[] = [null, null, null, null];
-  private readonly groupWeights = new Float32Array(MIX_MAX);
-  private readonly groupLayers: (CloudLayer | null)[] = [null, null, null, null];
-  private readonly groupLayerWeights = new Float32Array(MIX_MAX);
+  /** Kept scratch for grouping the mix by gradient and by cloud image: no more groups than rows. */
+  private readonly groupFiles: (string | null)[] = new Array(MIX_ROWS).fill(null);
+  private readonly groupWeights = new Float32Array(MIX_ROWS);
+  private readonly groupLayers: (CloudLayer | null)[] = new Array(MIX_ROWS).fill(null);
+  private readonly groupLayerWeights = new Float32Array(MIX_ROWS);
   /** The heaviest two groups (heaviestTwo's kept output). */
   private readonly topTwo = new Int32Array(2);
   private readonly cloudOrder = [0, 1, 2, 3];
@@ -563,7 +561,7 @@ export class SwgSky {
     this.failedTextures = failed;
     this.flareSkyDistance = SKY_RADIUS;
     this.defaultBlock = data.blocks.find((b) => b.weatherIndex === 0) ?? data.blocks[0] ?? EMPTY_BLOCK;
-    for (let i = 0; i < MIX_MAX; i++) this.mix.push({ block: this.defaultBlock, weight: i === 0 ? 1 : 0 });
+    for (let i = 0; i < MIX_ROWS; i++) this.mix.push({ block: this.defaultBlock, weight: i === 0 ? 1 : 0 });
     this.mixWeights[0] = 1;
     for (const b of data.blocks) {
       const key = b.name.toLowerCase();
@@ -1197,9 +1195,9 @@ export class SwgSky {
     return Promise.all(jobs).then(() => undefined);
   }
 
-  /** The blocks to blend this frame (count <= 4, weights summing to 1). Copies; allocates nothing. None at all keeps the default block. */
+  /** The blocks to blend this frame (count <= `MIX_ROWS`, weights summing to 1). Copies; allocates nothing. None at all keeps the default block. */
   setMix(blocks: readonly SkyBlock[], weights: ArrayLike<number>, count: number): void {
-    const n = Math.min(MIX_MAX, count);
+    const n = Math.min(MIX_ROWS, count);
     if (n <= 0) {
       this.mix[0].block = this.defaultBlock;
       this.mix[0].weight = 1;
@@ -1220,7 +1218,7 @@ export class SwgSky {
    * profile from them every frame, and an element read hands nothing across a call, where `mixWeight(i)` hands back a
    * number made at each call the compiler leaves out. Only the first `mixLength` mean anything.
    */
-  readonly mixWeights = new Float64Array(MIX_MAX);
+  readonly mixWeights = new Float64Array(MIX_ROWS);
 
   /**
    * This frame's mix, read-only, for anything that must follow the sky exactly rather than guess at

@@ -1,7 +1,7 @@
 // A hero storm in the running clouds (`cloudHeroRun.ts`, the storm table, the storm slice, the skip): on a made-up shape, no private file needed.
 //   1. With no hero stood, every number a frame hands the card and the rain is the build before's to the bit (the main build it was joined with, 8a5c6fd).
 //   2. The file: none, or a page in its place, leaves our own storm standing and says so once; a good one is opened, and nothing is drawn by it until its
-//      programs have landed: until then a storm that asks for it is our own to the bit.
+//      programs have landed: until then a storm that asks for it is our own to the bit. The shapes that ship open whole, with their credit.
 //   3. The console: a storm at a distance and a bearing, straight ahead without one, in a named shape; an unknown one refused in words.
 //   4. Drawn: the storm that wears it is found with its own place, age, strength, axis and seed; its numbers and its layer's band are written; past the storm
 //      reach and its own circle it is not drawn. It lives by the age the stand holds, or by the minutes since its birth.
@@ -19,8 +19,9 @@ import { register } from 'node:module';
 import { readFileSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { gunzipSync } from 'node:zlib';
 import { extractOldSrc, REPO } from './airTrees.ts';
-import { heroFile, packHero } from '../../clouds/heroPack.mjs';
+import { CREDIT, heroFile, packHero } from '../../clouds/heroPack.mjs';
 import { madeStorm } from './heroShapeMade.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -174,8 +175,16 @@ const HERE = [CAM[0] + 9000, CAM[2] - 4000];
   await HR.heroShapeAsk(1);
   const why2 = HR.heroReport().why as string;
   await HR.heroShapeAsk(1);
-  ok(asked[0] === 'assets-private/clouds/large-storm.hero' && /once it is here/.test(words1[1]) && /^no file of the large storm .*404/.test(why1) && /our own storm stands/.test(why1) && /the file of the large storm is damaged .*not a hero storm file/.test(why2) && said.length === 2 && said.every((s) => s.startsWith('[clouds] ')), `no file, or a page in its place: our own storm stands and the report says which of the two it is ("${why1}"; "${why2}"), one line on the console for each however often it is asked for`);
+  ok(asked[0] === 'clouds/storms/large-storm.hero' && /once it is here/.test(words1[1]) && /^no file of the large storm .*404/.test(why1) && /our own storm stands/.test(why1) && /the file of the large storm is damaged .*not a hero storm file/.test(why2) && said.length === 2 && said.every((s) => s.startsWith('[clouds] ')), `no file, or a page in its place: our own storm stands and the report says which of the two it is ("${why1}"; "${why2}"), one line on the console for each however often it is asked for`);
   ok(differ(ours, none) === 0 && HR.HERO_NOW[0] === 0, 'and every number of the frame is the one with our own storm stood there, to the bit, its rain at the same way down the wind');
+  // The shapes that ship: every one of the list lies where the game asks for it, opens whole, and says whose tool made it, in its header and beside it.
+  const shipped = (HR.HERO_SHAPES as { id: string; file: string }[]).map((s) => {
+    const bytes = new Uint8Array(readFileSync(`${root}public/${s.file}`));
+    const { head, from } = HE.heroHeadOf(bytes);
+    const [a, b, c] = head.block as number[];
+    return { s, credit: head.credit as string, whole: gunzipSync(bytes.subarray(from)).length === a * b * c, beside: src(`public/${dirname(s.file)}/CREDITS.txt`) };
+  });
+  ok(shipped.length > 0 && shipped.every((f) => f.whole && f.credit === CREDIT && /"Sky" by Wolf/.test(f.beside) && f.beside.includes(f.s.file.slice(dirname(f.s.file).length + 1))), `the shapes the game asks for ship with it (${shipped.map((f) => f.s.file).join(', ')}): each opens whole, its credit in its header and beside it`);
   // A file damaged in any way: refused in its own words before anything of it is put in place, our own storm left standing, and the next good one taken.
   {
     const damaged = (change: (h: Any) => void): Uint8Array => {

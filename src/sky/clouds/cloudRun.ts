@@ -730,6 +730,11 @@ export class CloudRun {
     // the same against their own size; its wind (m/s) stays the cloud space's, what the lean reads as the wind's strength (the
     // march's history moves by it times the scale: `prepareReuse`'s `ru.w`).
     const sc = CLOUD_SCALE[0];
+    if (n === 0) {
+      // A sky with no layer has its wind all the same, and the patches of the places' murk go by the first layer's (`murkNodes.ts`).
+      fd[0] = sc * D.x;
+      fd[1] = sc * D.z;
+    }
     for (let i = 0; i < n; i++) {
       const a = i * ANCHOR_W;
       const ex = D.x - A[a + 2];

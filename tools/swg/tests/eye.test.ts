@@ -398,9 +398,10 @@ ok(near(OFF_MEAN * OFF_LEVEL_REF, 0.39, 1e-12) && near(offStops(OFF_LEVEL_REF), 
     stand: { x: 3528.4, y: 5.1, z: -4804.2, heading: 1.2 },
     camera: { x: 3531, y: 7.5, z: -4800, qx: 0.01, qy: 0.7, qz: -0.02, qw: 0.71, fov: 60 },
     time: 0.5,
-    weather: { level: 0, kind: null, family: 'global' },
+    weather: { level: 0, kind: null },
   };
   ok(isMatch(rec), 'a whole record is a match');
+  ok(isMatch({ ...rec, weather: { ...rec.weather, family: 'main_swamp' } }) && isMatch({ ...rec, weather: null }) && !isMatch({ ...rec, weather: { level: Number.NaN, kind: null } }), 'so is one kept from before that names an area, and one of a world without weather');
   ok(!isMatch({ ...rec, camera: { ...rec.camera, fov: 0 } }) && !isMatch({ ...rec, stand: { x: 1 } }) && !isMatch({ ...rec, time: Number.NaN }) && !isMatch(null), 'a record with a field missing or out of reason is refused, never half used');
   ok(saveMatch(store, rec) && readMatches(store)['tatooine-noon']?.camera.qw === 0.71, 'a match saved is read back whole (another tab of the address reads the same storage)');
   mem.set('swg.skyMatch', JSON.stringify({ ...JSON.parse(mem.get('swg.skyMatch')!), bad: { name: 'bad' } }));
@@ -414,6 +415,9 @@ ok(near(OFF_MEAN * OFF_LEVEL_REF, 0.39, 1e-12) && near(offStops(OFF_LEVEL_REF), 
   ok(Object.keys(readMatches(throwing)).length === 0 && saveMatch(throwing, rec) === false && saveMatch(null, rec) === false, 'a storage refused or unreadable keeps nothing and says so');
   const main = text('src/main.ts');
   ok(/if \(MATCH_HOLD\.on\) \{[\s\S]{0,400}c\.quaternion\.w = h\.qw;[\s\S]{0,200}c\.updateProjectionMatrix\(\);/.test(main), 'the frame puts the camera exactly as held, the projection made again only when the field of view moved');
+  // An area held is held over the whole land, so a match that held one would lay a swamp's murk on the hills behind it.
+  const hold = /private holdMatch\(m: SkyMatch\): void \{[\s\S]*?\n  \}/.exec(main)?.[0] ?? '';
+  ok(/weather\.force\(\{ level: m\.weather\.level, [^\n]*snap: true \}\)/.test(hold) && !/family/.test(hold), "a match holds the weather's level and kind and no area: the spot decides that");
 }
 
 // ---------------------------------------------------------------- 7. the ozone's limits as dials

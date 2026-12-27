@@ -111,12 +111,17 @@ function rayLength(z: Any, ndc: Any, p1: Any): Any {
  * answer there `h` (the reach's own past it) and the sky view the same way `skyL`: what gets through (`t`, the air's mean) and
  * what the air adds (`l`), taken into variables named after `name`. Every drawer of haze asks it: the haze pass, the clouds, the
  * see-through things (`seeAir`) and the planet viewer's ground, so whatever stands at one distance takes one air.
+ *
+ * `murk` is what the murk of the places along the way lets through as far as the reach (`skyShade`'s fourth number; 1 with none, and in the
+ * viewer). Past the reach only the clear air goes on taking: the murk is a low layer a way has left by then, and the sky is handed in with it
+ * taken out. In a thick one nothing at all is left at the reach, so the clear air's share is held off nought before it is raised.
  */
-export function airBeyond(h: Any, skyL: Any, dist: Any, name: string): { t: Any; l: Any } {
-  const t0 = max(h.a, HAZE_NUMBERS.tFloor);
+export function airBeyond(h: Any, skyL: Any, dist: Any, name: string, murk: Any = float(1)): { t: Any; l: Any } {
+  const clear = clamp(h.a.div(max(murk, HAZE_NUMBERS.tFloor)), HAZE_NUMBERS.tFloor, 1);
   const far = dist.greaterThan(HAZE_REACH_M);
-  const t = select(far, pow(t0, dist.div(HAZE_REACH_M)), h.a).toVar(`${name}T`);
-  const l = select(far, h.rgb.add(skyL.sub(h.rgb).mul(float(1).sub(t.div(t0)))), h.rgb).toVar(`${name}L`);
+  const reaches = dist.div(HAZE_REACH_M);
+  const t = select(far, murk.mul(pow(clear, reaches)), h.a).toVar(`${name}T`);
+  const l = select(far, h.rgb.add(skyL.sub(h.rgb).mul(float(1).sub(pow(clear, reaches.sub(1))))), h.rgb).toVar(`${name}L`);
   return { t, l };
 }
 
@@ -128,16 +133,21 @@ export function airBeyond(h: Any, skyL: Any, dist: Any, name: string): { t: Any;
  * one or two parts in a hundred less than the air's own sum: a little more red than there is would be taken, and a gap in the cloud beside a
  * hidden sun would show a dark blue hole. And under the horizon the sky's ray ends on the ground and the volume's goes on, a sky that would
  * else run to black.
+ *
+ * `gone`'s fourth number is what the murk of the places along the way lets through (`skyShade`; 1 with none): the sky comes through that
+ * much of it, and its first three say how far the air this side of the volume's end then stands under the clear air's share of it, or over
+ * it, under nought, where the murk is the brighter.
  */
 export function skyLeft(sky: Any, gone: Any, near: Any, stored: Any = float(1)): Any {
-  return max(sky.sub(gone.mul(stored)), sky.mul(near.div(max(near.add(gone), 1e-12))));
+  const through = sky.mul(gone.a);
+  return max(through.sub(gone.rgb.mul(stored)), through.mul(near.div(max(near.add(max(gone.rgb, 0)), 1e-12))));
 }
 
 /**
- * The sky's light toward `dirW`, at `ndc` on the screen, as the shade leaves it (`skyLeft`): what everything past the volume's reach runs
- * into. `near` is the volume's own light at its end that way.
+ * The sky's light toward `dirW` as the shade and the murk leave it (`skyLeft`): what everything past the volume's reach runs into. `gone`
+ * is what they do to it that way (`skyShade`), `near` the volume's own light at its end.
  */
-const skyInShade = (tables: NonNullable<typeof AIR.tables>, dirW: Any, ndc: Any, near: Any): Any => skyLeft(vec3(tables.skyRadiance(dirW)), vec3(tables.skyShade(ndc)), near);
+const skyInShade = (tables: NonNullable<typeof AIR.tables>, dirW: Any, gone: Any, near: Any): Any => skyLeft(vec3(tables.skyRadiance(dirW)), gone, near);
 
 /**
  * The air between the eye and a point at `ndc` and `dist` metres (`airBeyond`), its variables named by `tag`. Reads the haze volume
@@ -148,8 +158,9 @@ export function airTerms(tables: NonNullable<typeof AIR.tables>, ndc: Any, dist:
   const dirW = normalize(turn.mul(vec3(ndc.x.mul(p1.x), ndc.y.mul(p1.y), -1))).toVar(`swgHaze${tag}Dir`);
   const h = vec4(tables.hazeAt(ndc, min(dist, HAZE_REACH_M))).toVar(`swgHaze${tag}H`);
   // Read for what stands past the reach alone, and there `h` is the volume's end.
-  const skyL = skyInShade(tables, dirW, ndc, h.rgb).toVar(`swgHaze${tag}Sky`);
-  return airBeyond(h, skyL, dist, `swgHaze${tag}`);
+  const gone = vec4(tables.skyShade(ndc)).toVar(`swgHaze${tag}Gone`);
+  const skyL = skyInShade(tables, dirW, gone, h.rgb).toVar(`swgHaze${tag}Sky`);
+  return airBeyond(h, skyL, dist, `swgHaze${tag}`, gone.a);
 }
 
 /**
@@ -220,10 +231,11 @@ export function hazeGraph(u: HazeInputs, air: boolean, terms: HazeTerms | null =
       If(hazed, () => {
         out.assign(c.rgb.mul(t).add(ls.mul(abs(s.a))).add(s.rgb));
       });
-      // The sky's own pixels are the air already, drawn as if nothing stood in the sun's way: what the shade keeps out of it is taken off
-      // them here, in the half mode too, by a look at the flat picture and one at the volume's end.
+      // The sky's own pixels are the air already, drawn as clear air with nothing in the sun's way: what the shade keeps out of it is taken
+      // off them here, and the murk of the places laid before them, in the half mode too, by a look at the flat picture and one at the
+      // volume's end. Everything that stands on the sky (the sun's disc, a moon, the stars) comes through the murk with it.
       If(sky.and(p0.w.greaterThan(0.5)), () => {
-        const gone = vec3(tables.skyShade(ndc)).toVar('swgHazeGone');
+        const gone = vec4(tables.skyShade(ndc)).toVar('swgHazeGone');
         const near = vec3(tables.hazeAt(ndc, float(HAZE_REACH_M)).rgb).toVar('swgHazeNear');
         out.assign(skyLeft(c.rgb, gone, near, storedOf().mul(abs(s.a))).add(s.rgb));
       });
@@ -502,8 +514,9 @@ function seeAir(tables: NonNullable<typeof AIR.tables>, solid: boolean): Any {
     If(dist.greaterThan(HAZE_REACH_M), () => {
       // The way to it in the world: the view place turned back by the camera's own turn (a vector before a matrix is its turn undone).
       const dirW = normalize(vec4(positionView, 0).mul(cameraViewMatrix).xyz);
-      const skyL = (solid ? vec3(tables.skyRadiance(dirW)) : skyInShade(tables, dirW, ndc, h.rgb)).toVar('swgSeeAirSky');
-      const a = airBeyond(h, skyL, dist, 'swgSeeAir');
+      const gone = solid ? null : vec4(tables.skyShade(ndc)).toVar('swgSeeAirGone');
+      const skyL = (gone === null ? vec3(tables.skyRadiance(dirW)) : skyInShade(tables, dirW, gone, h.rgb)).toVar('swgSeeAirSky');
+      const a = airBeyond(h, skyL, dist, 'swgSeeAir', gone === null ? float(1) : gone.a);
       h.assign(vec4(a.l, a.t));
     });
     If(hazeOn().greaterThan(0.5).and(finite4(h)).not(), () => {

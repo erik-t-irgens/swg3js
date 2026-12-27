@@ -1,10 +1,10 @@
 // The blue of the clear sky, the haze alone, Taanab's air and Echo Base's sun, as the game's own code runs them under node, against
 // the code before them (98e5f0e, written out of git and run beside the tree's):
-//   - **unmoved, today's to the bit**: the ask the run posts its worker and the worker's answer to it, every row's record and
-//     multiple scattering and the world's columns, on a made-up sky and on converted ones where this machine has them, with a
+//   - **unmoved, today's to the bit**: the ask the run posts its worker and the worker's answer to it, the record of every row of the
+//     world's ordinary ground and the world's columns, on a made-up sky and on converted ones where this machine has them, with a
 //     saved air and with none;
-//   - **the slider is the fit's own number**: the main clear row's air scatters by it, every other area keeps the distance its
-//     painting put between them, held to 2 and 6, and the noon sun is as bright as before;
+//   - **the slider is the fit's own number**: the clear air scatters by it, under every area alike, held to 2 and 6, and the noon
+//     sun is as bright as before;
 //   - **the haze slider moves the haze alone**: over its whole range the clean air's numbers are the same to the bit, fitted
 //     under the world's own clear day (its saved air's visibility, else the start's);
 //   - **no frame waits on it**: a dragged slider is one ask at a time, the sky in force standing until the answer, and a worker that
@@ -164,14 +164,17 @@ const rowOf = (s: Sky, name: string, weather = 0): number => s.blocks.findIndex(
     for (const s of [MADE, ...REAL].filter((r) => file || r.blocks.length < 40)) {
       const a = fitted(O, s);
       const b = fitted(N, s);
-      if (!sameFit(a.reply, b.reply)) {
+      // (The base fitted every area to its own painting; the other areas wear the ordinary ground's air now, so its rows alone compare.)
+      const main = s.blocks[N.Fit.mainClearRow(s.blocks)].name;
+      const its = s.blocks.map((r, i) => (r.name === main ? i : -1)).filter((i) => i >= 0);
+      if (a.reply.error || b.reply.error || !sameBits(a.reply.depth, b.reply.depth) || !its.every((i) => sameBits(a.reply.records[i], b.reply.records[i]) && sameBits(a.reply.psis[i], b.reply.psis[i]))) {
         same = false;
         said.push(s.pack);
       }
-      rows += a.reply.records.length;
+      rows += its.length;
     }
   }
-  ok(same, `with the slider unmoved every row of ${REAL.length + 1} skies (${[MADE, ...REAL].map((s) => s.pack).join(', ')}) is the base's to the bit, records, multiple scattering and columns, with a saved air and with none (${rows} rows${said.length ? `; not ${said.join(', ')}` : ''})`);
+  ok(same, `with the slider unmoved every row of the ordinary ground of ${REAL.length + 1} skies (${[MADE, ...REAL].map((s) => s.pack).join(', ')}) is the base's to the bit, records, columns and scattering tables, with a saved air and with none (${rows} rows${said.length ? `; not ${said.join(', ')}` : ''})`);
   for (const t of [O, N]) t.File.applyFileAir(saved, null);
   let bodies = true;
   for (const w of ['naboo', 'endor', 'corellia', 'talus', 'mustafar']) if (!sameBits(O.Body.bodyRecord({ kind: 'world', world: w }), N.Body.bodyRecord({ kind: 'world', world: w }))) bodies = false;
@@ -183,18 +186,17 @@ const rowOf = (s: Sky, name: string, weather = 0): number => s.blocks.findIndex(
 {
   const main = N.Fit.mainClearRow(MADE.blocks);
   ok(MADE.blocks[main].name === 'main_base' && N.Fit.mainClearRow([row('town', 0, BLUE), row('Global', 4, BLUE), row('Global', 0, BLUE), row('main_base', 0, BLUE)]) === 2 && N.Fit.mainClearRow([row('lvl1', 4, BLUE), row('lvl1', 0, BLUE), row('lvl3', 0, BLUE)]) === 1 && N.Fit.mainClearRow([]) === -1, "a world's main clear row is SWG's own `global`, else its `main_base`, never the swamp Naboo's table opens with; a world with neither takes its first clear row");
-  const own = fitted(N, MADE).reply;
-  const p0 = own.words.map((w: Any) => w.power);
-  const swamp = rowOf(MADE, 'swamp');
-  const hills = rowOf(MADE, 'hills');
-  const deep = rowOf(MADE, 'deep');
-  const grey = rowOf(MADE, 'grey');
-  ok(own.painted === p0[main] && p0[swamp] < p0[hills] && p0[hills] < p0[main] && p0[main] < p0[deep] && p0[grey] === 4, `the painting's own powers, read off its noon: ${[swamp, hills, main, deep, grey].map((i) => `${MADE.blocks[i].name} ${p0[i].toFixed(2)}`).join(', ')} (a grey painting says nothing: real clean air's 4)`);
+  const first = fitted(N, MADE);
+  const own = first.reply;
+  /** The power the painting of one area asks, were that area the world's ordinary ground. */
+  const asked = (name: string): number => N.Fit.fitReply({ ...first.ask, clear: N.Fit.clearAirOf(MADE.blocks, name) }, null).painted;
+  const each = ['swamp', 'hills', 'main_base', 'deep', 'grey'].map(asked);
+  ok(own.painted === each[2] && each[0] < each[1] && each[1] < each[2] && each[2] < each[3] && each[4] === 4, `the paintings' own powers, read off their noons: ${['swamp', 'hills', 'main_base', 'deep', 'grey'].map((n, i) => `${n} ${each[i].toFixed(2)}`).join(', ')} (a grey painting says nothing: real clean air's 4)`);
+  ok(own.words.every((w: Any) => w.power === own.painted) && own.records.every((r: Float64Array) => sameBits(clean(r), clean(own.records[main]))), "and every area's rows wear the ordinary ground's, so no walk turns the sky another blue");
   let law = true;
   let kept = true;
   let noon = 0;
   let drawn = 0;
-  const ends = new Set<string>();
   const el = (67.5 * Math.PI) / 180;
   const world = N.Par.worldRecord('naboo');
   N.Par.setVisibility(world, N.Par.clearDayOf('naboo'));
@@ -203,10 +205,8 @@ const rowOf = (s: Sky, name: string, weather = 0): number => s.blocks.findIndex(
     N.Par.tuneAirDials({ naboo: { blue } });
     const r = fitted(N, MADE).reply;
     if (r.painted !== own.painted || Math.abs(powerOf(r.records[main]) - blue) > 1e-9) law = false;
-    MADE.blocks.forEach((b, i) => {
-      const want = Math.min(6, Math.max(2, p0[i] + (blue - p0[main])));
-      if (Math.abs(powerOf(r.records[i]) - want) > 1e-9 || Math.abs(r.words[i].power - want) > 1e-9) kept = false;
-      if (b.weatherIndex === 0 && i !== main && Math.abs(want - (p0[i] + (blue - p0[main]))) > 1e-9) ends.add(b.name);
+    MADE.blocks.forEach((_b, i) => {
+      if (Math.abs(powerOf(r.records[i]) - blue) > 1e-9 || Math.abs(r.words[i].power - blue) > 1e-9) kept = false;
     });
     // The noon sun through each clear row's air under the haze the fit held it in (the world's own at its clear day), against its
     // light through the world's own air there: the hold itself, exact.
@@ -220,7 +220,7 @@ const rowOf = (s: Sky, name: string, weather = 0): number => s.blocks.findIndex(
     drawn = Math.max(drawn, Math.abs(N.Fit.noonSunLuminance(r.records[main], el) / N.Fit.noonSunLuminance(own.records[main], el) - 1));
   }
   ok(law, 'the main clear row scatters by the very number chosen, red and blue by one law, whatever it is, and the painting\'s own answer is still said');
-  ok(kept && ends.has('swamp') && ends.has('deep'), `every other row keeps the distance its painting put between them, a weather row its own area's, held to 2 and 6 (somewhere over the range ${[...ends].join(', ')} ran into an end)`);
+  ok(kept, 'and every other area with it, in every weather: one number, one sky');
   // (As drawn it moves a little more: the haze is then set to the same distance through the green the law left, as it always was.)
   ok(noon < 1e-6 && drawn < 2e-3, `and every clear row's noon sun is held over the whole range (within ${noon.toExponential(1)} of the world's own; as drawn, its haze set after, within ${(100 * drawn).toFixed(3)}%): the hue moves, never the day's strength`);
   // The painting's number chosen by hand is the painting.
@@ -369,7 +369,7 @@ const rowOf = (s: Sky, name: string, weather = 0): number => s.blocks.findIndex(
   const p = N.Par.AIR_PAINTED_BLUE.naboo;
   ok(d && d.min === 2 && d.max === 6 && d.get() === Number(p.toFixed(2)) && U.dialText(d) === `${p.toFixed(2)} SWG's painting` && !U.dialMoved(set, d) && U.movedLine(set) === '', `the slider starts where the painting put it ("${U.dialText(d)}"), 2 to 6, and untouched it is not moved and writes no line`);
   ok(far.get() === 4 && /not read yet: go there/.test(U.dialText(far)), `a world not stood on yet says so ("${U.dialText(far)}")`);
-  ok(/2 is the palest, 4 is clean air as on Earth, 6 is bluer than real air gets/.test(d.note) && /Haze and smoke pale it and a red sun tints it/.test(d.note) && /The other areas here move with it/.test(d.note) && /Seen from space the planet is drawn at 4 until you move this, then at your number/.test(d.note), 'its words say what 2, 4 and 6 are, that haze and the sun change what one number looks like, that the other areas follow, and when the planet seen from space changes');
+  ok(/2 is the palest, 4 is clean air as on Earth, 6 is bluer than real air gets/.test(d.note) && /Haze and smoke pale it and a red sun tints it/.test(d.note) && /It is one blue over the whole land/.test(d.note) && /Seen from space the planet is drawn at 4 until you move this, then at your number/.test(d.note), 'its words say what 2, 4 and 6 are, that haze and the sun change what one number looks like, that it is one blue over the whole land, and when the planet seen from space changes');
   const s0 = U.dialState(set, d);
   // The menu cuts a slider's side words at some twenty letters: whatever they say fits, the painting's number in it.
   const sides: string[] = [d.text(d.get()), far.text(far.get())];
@@ -480,10 +480,7 @@ const rowOf = (s: Sky, name: string, weather = 0): number => s.blocks.findIndex(
         N.Par.tuneAirDials({ [id(skies[k])]: { blue } });
         const r = at(skies[k]);
         if (Math.abs(powerOf(r.records[main]) - blue) > 1e-9) own = false;
-        skies[k].blocks.forEach((_b, i) => {
-          const p0 = before[k].words[i].power;
-          if (Math.abs(r.words[i].power - Math.min(6, Math.max(2, p0 + (blue - before[k].words[main].power)))) > 1e-9) whole = false;
-        });
+        if (!r.words.every((w: Any) => Math.abs(w.power - blue) < 1e-9)) whole = false;
         skies.forEach((s, j) => {
           if (j !== k && !sameFit(before[j], at(s))) alone = false;
         });
@@ -493,7 +490,7 @@ const rowOf = (s: Sky, name: string, weather = 0): number => s.blocks.findIndex(
     }
     said.push(skies.map((s, k) => `${s.pack} ${before[k].words[N.Fit.mainClearRow(s.blocks)].power.toFixed(2)}`).join(', '));
   }
-  ok(own && whole, `each zone takes its own number, its other areas keeping their distance from it, and let go it is its painting again (painted: ${said.join('; ')})`);
+  ok(own && whole, `each zone takes its own number, its other areas with it, and let go it is its painting again (painted: ${said.join('; ')})`);
   ok(alone, "and one zone's number leaves every other zone's sky the same to the bit");
   // In play: a run of a later zone follows its own slider and no other's, and says its painting under its own id.
   const run = new N.Run.AirRun('kashyyyk', { sunElevationDegrees: 67.5, blocks: hunt.blocks }, (f: string) => f, 'kashyyyk_hunting');

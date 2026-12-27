@@ -15493,7 +15493,7 @@ class App {
         stand: { x: p.pos.x, y: p.pos.y, z: p.pos.z, heading: p.heading },
         camera: { x: cam.position.x, y: cam.position.y, z: cam.position.z, qx: cam.quaternion.x, qy: cam.quaternion.y, qz: cam.quaternion.z, qw: cam.quaternion.w, fov: cam.fov },
         time: this.world.day.time,
-        weather: s.enabled ? { level: s.target, kind: w.forcedNow?.kind ?? null, family: s.family || null } : null,
+        weather: s.enabled ? { level: s.target, kind: w.forcedNow?.kind ?? null } : null,
       };
       if (!saveMatch(store, rec)) return { error: 'the browser refused to keep the match (its storage is off or full)' };
       this.holdMatch(rec);
@@ -15589,7 +15589,7 @@ class App {
     // stands writes the time it already has.
     this.world.day.time = m.time;
     this.world.day.held = true;
-    if (m.weather) this.world.weather.force({ level: m.weather.level, kind: (m.weather.kind ?? null) as import('./world/weather').WeatherForce['kind'], family: m.weather.family, snap: true });
+    if (m.weather) this.world.weather.force({ level: m.weather.level, kind: (m.weather.kind ?? null) as import('./world/weather').WeatherForce['kind'], snap: true });
   }
 
   /**
@@ -26548,7 +26548,7 @@ class App {
     const f = this.placesFile;
     this.placesShownStamp = worldStateStamp();
     // The sky per place (Map-maker II's ninth wave): the world row's own tables to their readers, and the weather told the
-    // places moved (at once behind a loading screen, crossfaded otherwise).
+    // places moved (its map of areas named again at once behind a loading screen, a few rows a frame otherwise).
     this.applyWorldSky(packIdOf(this.world.planet, this.zone), this.placesSky(f));
     this.world.weather.placesMoved(this.traveling);
     // Pass 3, wave 1 (the fixer): WebGPU's clouds take the places that force their weather (the map's regional term) from this

@@ -1,8 +1,8 @@
 // The sky per place makes nothing in a frame (Map-maker II's ninth wave, DESIGN.md §2.0 rule 7): `placeSkyAlloc.ts`, the
 // grade's ask of the places' index and its ease over a hundred places inside one town and then under the world row's look,
 // what a change of look costs as the eye crosses a row of places (worked out once a change, measured apart), and the
-// weather's `collect` half way through a place's weather kind's crossfade against the same call on plain rows -- run in twelve
-// processes at once, each asserted under 0.05 bytes a frame with no collection.
+// weather's `collect` where four areas meet, one of them under a place's weather kind, against the same call on plain rows --
+// run in twelve processes at once, each asserted under 0.05 bytes a frame with no collection.
 //
 // Run: node tools/swg/tests/placeSkyAlloc.test.ts
 import assert from 'node:assert/strict';
@@ -26,12 +26,12 @@ interface Answer {
   perChange: number;
   changes: number;
   crossScavenges: number;
-  halves: number;
-  halvesScavenges: number;
+  areas: number;
+  areasScavenges: number;
   plain: number;
   plainScavenges: number;
-  halvesSeen: number;
-  wantsHalves: boolean;
+  areasSeen: number;
+  wantsAreas: boolean;
   eased: number;
 }
 const run = () =>
@@ -63,7 +63,7 @@ for (let i = 0; i < all.length; i++) {
   ok(a.eased > 0 && a.steadyScavenges === 0 && a.steady < 0.05 * a.frames, `process ${i + 1} of 12: the grade asked and eased inside a town's place makes ${Math.max(0, a.steady)} bytes over ${a.frames} frames (${per(a.steady)} a frame)`);
   ok(a.worldScavenges === 0 && a.world < 0.05 * a.frames, `process ${i + 1} of 12: in no place, under the world row's look, ${Math.max(0, a.world)} bytes (${per(a.world)} a frame)`);
   ok(a.changes > 50 && a.crossScavenges === 0 && a.perChange < 400, `process ${i + 1} of 12: the eye crossing a row of places changes the look ${a.changes} times at ${a.perChange} bytes a change`);
-  ok(a.wantsHalves && a.halvesSeen > 0 && a.halvesScavenges === 0 && a.halves < 0.05 * a.frames, `process ${i + 1} of 12: the weather's fall half way through a place's kind, each half under its own kind, makes ${Math.max(0, a.halves)} bytes (${per(a.halves)} a frame)`);
+  ok(a.wantsAreas && a.areasSeen > 0 && a.areasScavenges === 0 && a.areas < 0.05 * a.frames, `process ${i + 1} of 12: the weather's fall where four areas meet, each under its own kind, makes ${Math.max(0, a.areas)} bytes (${per(a.areas)} a frame)`);
   ok(a.plainScavenges === 0 && a.plain < 0.05 * a.frames, `process ${i + 1} of 12: the same call on plain rows ${Math.max(0, a.plain)} bytes (${per(a.plain)} a frame)`);
 }
 

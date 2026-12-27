@@ -224,7 +224,8 @@ const worldPair = (id: string, vis: number): [Any, Any] => {
   const rows = (blue: [number, number, number], dusk: [number, number, number]) => [
     { name: 'global', weatherIndex: 0, ramp: { rows: 8, rgba: ramp(blue, dusk) }, fog: { enabled: true, min: 0.0004, max: 0.0008 } },
     { name: 'global', weatherIndex: 1, ramp: { rows: 8, rgba: ramp(blue, dusk) }, fog: { enabled: true, min: 0.002, max: 0.004 } },
-    { name: 'desert', weatherIndex: 0, ramp: { rows: 8, rgba: ramp([150, 170, 210], [90, 60, 110]) }, fog: { enabled: false, min: 0, max: 0 } },
+    // (one area alone: the other areas' rows wear its air now, `airFit.test.ts`)
+    { name: 'global', weatherIndex: 4, ramp: { rows: 8, rgba: ramp([150, 170, 210], [90, 60, 110]) }, fog: { enabled: true, min: 0.03, max: 0.05 } },
   ];
   let same = true;
   let n = 0;

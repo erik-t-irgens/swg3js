@@ -8,6 +8,8 @@ import {
   CLIMATES,
   FORCED_LEVEL_RATE,
   LEVEL_RATE,
+  MIX_AREAS,
+  MIX_ROWS,
   STEP_SECONDS,
   blockShadow,
   climateFor,
@@ -28,6 +30,7 @@ import {
   type FamilyRows,
   type WetState,
 } from '../../../src/world/weatherSchedule.ts';
+import { HERE_MOST } from '../../../src/sky/air/murkHere.ts';
 import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
 import { ROOF_CELL, ROOF_CELLS, ROOF_GROUPS, ROOF_OPEN, RoofGrid, type RoofSources } from '../../../src/world/roofGrid.ts';
@@ -173,18 +176,29 @@ const rows = (name: string, byLevel: number[]): FamilyRows => ({ name, byLevel: 
   ok(rowFor(rows('z', [-1, -1]), 1) === -1, 'a family with no rows has none');
 }
 {
+  ok(MIX_AREAS === HERE_MOST && MIX_ROWS === 2 * MIX_AREAS && createMixOut().index.length === MIX_ROWS, `a mix holds every area the player is told of at the level under and the level over (${MIX_AREAS} areas, ${MIX_ROWS} rows)`);
   const out = createMixOut();
-  const cur = rows('cur', [0, 1, 2, 3, 4]);
-  let n = mixBlocks(out, cur, null, 1, 1.25);
+  let n = 0;
+  const mix = (level: number, areas: (FamilyRows | null)[], shares: number[]) => {
+    out.level = level;
+    n = mixBlocks(out, areas, shares, areas.length);
+  };
   const pairs = () => Array.from({ length: n }, (_, i) => [out.index[i], out.weight[i]] as const);
-  ok(n === 2 && pairs().some(([i, w]) => i === 1 && near(w, 0.75)) && pairs().some(([i, w]) => i === 2 && near(w, 0.25)), 'level 1.25 mixes rows 1 and 2 at 0.75 and 0.25');
-  const prev = rows('prev', [10, 11, 12, 13, 14]);
-  n = mixBlocks(out, cur, prev, 0.5, 1.25);
-  const sum = pairs().reduce((a, [, w]) => a + w, 0);
-  ok(n === 4 && near(sum, 1, 1e-5), 'crossing into another area at level 1.25 mixes four rows summing to 1');
-  n = mixBlocks(out, cur, null, 1, 2);
+  const of = (row: number): number => pairs().find(([i]) => i === row)?.[1] ?? 0;
+  const sum = () => pairs().reduce((a, [, w]) => a + w, 0);
+  const cur = rows('cur', [0, 1, 2, 3, 4]);
+  mix(1.25, [cur], [1]);
+  ok(n === 2 && near(of(1), 0.75) && near(of(2), 0.25), 'level 1.25 mixes rows 1 and 2 at 0.75 and 0.25');
+  const other = rows('other', [10, 11, 12, 13, 14]);
+  mix(1.25, [cur, other], [0.7, 0.3]);
+  ok(n === 4 && near(sum(), 1, 1e-5) && near(of(1), 0.525, 1e-5) && near(of(12), 0.075, 1e-5), 'between two areas at level 1.25 it mixes four rows, each at its area\'s share of its level\'s, summing to 1');
+  mix(3.5, [cur, other, rows('c', [20, 21, 22, 23, 24]), rows('d', [30, 31, 32, 33, 34])], [0.4, 0.3, 0.2, 0.1]);
+  ok(n === MIX_ROWS && near(sum(), 1, 1e-5) && near(of(3), 0.2, 1e-5) && near(of(34), 0.05, 1e-5), 'four areas between two levels fill it to the last row, none left out');
+  mix(1.5, [cur, null], [0.5, 0.5]);
+  ok(n === 2 && near(sum(), 1, 1e-5) && near(of(1), 0.5, 1e-5), 'an area with no row at all leaves the rest to carry the whole');
+  mix(2, [cur], [1]);
   ok(n === 1 && out.index[0] === 2 && near(out.weight[0], 1), 'a whole level is one row');
-  n = mixBlocks(out, rows('echo', [6, -1, -1, -1, -1]), null, 1, 3.5);
+  mix(3.5, [rows('echo', [6, -1, -1, -1, -1])], [1]);
   ok(n === 1 && out.index[0] === 6 && near(out.weight[0], 1), 'a family with one row at weather 0 draws it at every level');
 }
 

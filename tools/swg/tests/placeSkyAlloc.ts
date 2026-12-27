@@ -7,16 +7,15 @@
 //     world row's look (`world`);
 //   - what the eye crossing from place to place costs (`perChange`: the ease's goal worked out again as a place's look
 //     changes, measured apart, as a grab is);
-//   - what falls while a place's weather kind rides the rows, half way through its crossfade (the real weather's `collect`,
-//     loaded under the off-proof's hook, each half through `effectFor` with its own kind: `collectHalves`), against the same
-//     call on plain rows (`collectPlain`). The weather's own frame (its clock, its wind, its wetness) is not this wave's and
-//     is not measured here.
+//   - what falls while a place's weather kind rides one of four areas drawn at once (the real weather's `collect`, loaded under
+//     the off-proof's hook, each area through `effectFor` with its own kind: `areas`), against the same call on plain rows
+//     (`plain`). The weather's own frame (its clock, its wind, its wetness) is not measured here.
 //
 // The young generation is read with no collection in the window, the cleanest of three windows kept.
 //
 // Run: node --expose-gc --allow-natives-syntax tools/swg/tests/placeSkyAlloc.ts [profile [grade]]
-// Prints one JSON line: { frames, steady, steadyScavenges, world, worldScavenges, perChange, changes, halves, halvesScavenges,
-// plain, plainScavenges, halvesSeen, eased }.
+// Prints one JSON line: { frames, steady, steadyScavenges, world, worldScavenges, perChange, changes, areas, areasScavenges,
+// plain, plainScavenges, areasSeen, wantsAreas, eased }.
 import v8 from 'node:v8';
 import { register } from 'node:module';
 import { join } from 'node:path';
@@ -102,33 +101,45 @@ const gradeFrames = (n: number): void => {
   for (let i = 0; i < n; i++) gradeFrame();
 };
 
-// --- the weather's `collect`, half way through a crossfade into a place forcing snow over the desert's rain ---
+// --- the weather's `collect`, on a corner where four areas meet, a place of ours forcing snow over the desert's rain among them ---
 const BLOCKS: { name: string; weatherIndex: number; windSpeedScale: number; cameraEffect: { file: string; kind: string; strength: number } | null }[] = [];
-for (let l = 0; l < 5; l++) BLOCKS.push({ name: 'desert', weatherIndex: l, windSpeedScale: 2 + l, cameraEffect: l > 0 ? { file: `fx_rain_${l}.prt`, kind: 'rain', strength: 0.25 * l } : null });
+for (const [name, kind] of [['desert', 'rain'], ['town', 'dust'], ['hills', 'rain']])
+  for (let l = 0; l < 5; l++) BLOCKS.push({ name, weatherIndex: l, windSpeedScale: 2 + l, cameraEffect: l > 0 ? { file: `fx_${name}_${l}.prt`, kind, strength: 0.25 * l } : null });
 const EFFECTS = { rain: ['fx_frain_a.prt', 'fx_frain_b.prt', 'fx_frain_c.prt'], dust: ['fx_fdust_a.prt', 'fx_fdust_b.prt', 'fx_fdust_c.prt'], snow: ['fx_fsnow_a.prt', 'fx_fsnow_b.prt'] };
 type W = Record<string, unknown> & { configure(s: unknown): void };
 const w = new (Wm.Weather as new (p: unknown) => W)({ world: null });
-const x = w as unknown as Record<string, unknown> & { collect(active: boolean): void; applyMix(): void };
+type Rows = { name: string; byLevel: Int16Array; kind?: string | null };
+const x = w as unknown as Record<string, unknown> & { collect(active: boolean): void; applyMix(): void; drawnRows: (Rows | null)[]; drawnShare: Float64Array; drawnCount: number };
 x.sky = { lighting: { windSpeedScale: 4, shadowScale: 1 }, data: { blocks: BLOCKS, weather: { effects: EFFECTS } }, texturesReady: () => true, ensureTextures: () => Promise.resolve(), setMix: () => undefined };
 x.reason = null;
 x.hasWeatherData = true;
 x.levels = 5;
 w.configure({ weather: true, weatherDensity: 1, rainOpacity: 0.55, wetSurfaces: true, weatherForce: 3, weatherKind: 0, lifeDay: 0 });
-const desert = { name: 'desert', byLevel: Int16Array.from([0, 1, 2, 3, 4]) };
-const snowed = { name: 'desert', byLevel: desert.byLevel, kind: 'snow' };
+const rowsOf = (name: string, from: number): Rows => ({ name, byLevel: Int16Array.from([from, from + 1, from + 2, from + 3, from + 4]) });
+const desert = rowsOf('desert', 0);
+const snowed: Rows = { name: 'desert', byLevel: desert.byLevel, kind: 'snow' };
+const [town, hills] = [rowsOf('town', 5), rowsOf('hills', 10)];
+/** The areas drawn and the share of each, as `stand` leaves them. */
+function draw(rows: Rows[], shares: number[]): void {
+  rows.forEach((r, a) => {
+    x.drawnRows[a] = r;
+    x.drawnShare[a] = shares[a];
+  });
+  x.drawnCount = rows.length;
+  x.current = rows[0];
+  x.applyMix();
+}
+const four = (): void => draw([snowed, desert, town, hills], [0.4, 0.3, 0.2, 0.1]);
 const fall = new Float64Array(2);
 /**
- * One frame's `collect`, half way through the crossfade at a level between two rows. The fade and the level are the
- * weather's own fields, written once before a window (a write of the harness's into them is the weather's own frame's cost,
- * which is not measured here), and the mix the plain path reads made once.
+ * One frame's `collect` at a level between two rows. The level is the weather's own field, written once before a window (a write of
+ * the harness's into it is the weather's own frame's cost, which is not measured here), and the mix the plain path reads made once.
  */
 function collectFrame(): void {
   fall[0] += 1;
   x.collect(true);
-  const cur = x.current as { kind?: string | null };
-  if (cur.kind) fall[1] += 1;
+  if (x.drawnRows[0]!.kind) fall[1] += 1;
 }
-x.fade = 0.45;
 x.level = 2.5;
 const collectFrames = (n: number): void => {
   for (let i = 0; i < n; i++) collectFrame();
@@ -144,10 +155,7 @@ for (const f of [gradeFrames, collectFrames]) {
 if (process.argv.includes('profile')) {
   // Where a frame makes anything, by the sampling heap profiler: `... placeSkyAlloc.ts profile [grade]`.
   const grade = process.argv.includes('grade');
-  if (!grade) {
-    x.current = snowed;
-    x.previous = desert;
-  }
+  if (!grade) four();
   const run = grade ? gradeFrames : collectFrames;
   run(60_000);
   const { Session } = await import('node:inspector/promises');
@@ -222,16 +230,14 @@ for (let attempt = 0; attempt < 3; attempt++) {
   }
   if (crossScavenges === 0) break;
 }
-// The weather's fall: half way through a place's kind's crossfade, and on plain rows.
-x.current = snowed;
-x.previous = desert;
-const halves = await measure(collectFrames, FRAMES);
-const halvesSeen = fall[1];
-const wantsHalves = (x.wantCount as number) >= 2;
-x.current = desert;
-x.previous = null;
-x.applyMix();
+// The weather's fall: where four areas meet, one of them under a place's kind, and on plain rows.
+four();
+const areas = await measure(collectFrames, FRAMES);
+const areasSeen = fall[1];
+// The place's snow, and each other area's effects at the two levels between which the weather stands.
+const wantsAreas = (x.wantCount as number) === 7;
+draw([desert], [1]);
 const plain = await measure(collectFrames, FRAMES);
 watch.disconnect();
-console.log(JSON.stringify({ frames: FRAMES, steady: steady.made, steadyScavenges: steady.scavenges, world: world.made, worldScavenges: world.scavenges, perChange: changes ? Math.round(Math.max(0, crossMade) / changes) : 0, changes, crossScavenges, halves: halves.made, halvesScavenges: halves.scavenges, plain: plain.made, plainScavenges: plain.scavenges, halvesSeen, wantsHalves, eased: st[2] }));
+console.log(JSON.stringify({ frames: FRAMES, steady: steady.made, steadyScavenges: steady.scavenges, world: world.made, worldScavenges: world.scavenges, perChange: changes ? Math.round(Math.max(0, crossMade) / changes) : 0, changes, crossScavenges, areas: areas.made, areasScavenges: areas.scavenges, plain: plain.made, plainScavenges: plain.scavenges, areasSeen, wantsAreas, eased: st[2] }));
 process.exit(0);

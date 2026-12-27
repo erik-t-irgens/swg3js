@@ -65,7 +65,11 @@ else {
   const hookEnd = swgNow.indexOf('      if (b === b) return b;\n    }\n', hookAt) + '      if (b === b) return b;\n    }\n'.length;
   const genAt = swgNow.indexOf("  /** The far ground's bake `heightIfCached` reads past the blocks");
   const genEnd = swgNow.indexOf('    return new Promise((resolve) => this.request(`horizon:${this.nextId}`, startX, startZ, n, step, resolve));\n  }\n\n', genAt) + '    return new Promise((resolve) => this.request(`horizon:${this.nextId}`, startX, startZ, n, step, resolve));\n  }\n\n'.length;
-  ok(hookAt > 0 && genAt > hookAt && swgNow.slice(0, hookAt) + swgNow.slice(hookEnd, genAt) + swgNow.slice(genEnd) === old('src/world/swgTerrain.ts'), `src/world/swgTerrain.ts is ${PRE_PASS}'s to the byte but for the bake's hook (null with no field), generatePoles and the near ground's line`);
+  // The area underfoot is read off the map of areas (`murkMap.ts`), so the read of it from a cached block, which nothing else asked, is gone.
+  const swgOld = old('src/world/swgTerrain.ts')!;
+  const swgOldLeft = cut(swgOld, '  /** The same from a cached block only: null when the block covering the point is not generated yet. */\n  environmentIfCached(', '    return this.sampler.environmentAt(x, z, season);\n  }\n\n');
+  ok(swgOldLeft !== swgOld && !swgNow.includes('environmentIfCached'), 'the read of an area from a cached block alone is gone');
+  ok(hookAt > 0 && genAt > hookAt && swgNow.slice(0, hookAt) + swgNow.slice(hookEnd, genAt) + swgNow.slice(genEnd) === swgOldLeft, `src/world/swgTerrain.ts is ${PRE_PASS}'s to the byte but for the bake's hook (null with no field), generatePoles, the near ground's line and that read`);
   const gen = now('src/swg/terrain/generator.ts');
   const start = gen.indexOf('\n/**\n * The generator\'s revision');
   const end = gen.indexOf('export const GENERATOR_REVISION = 1;\n') + 'export const GENERATOR_REVISION = 1;\n'.length;

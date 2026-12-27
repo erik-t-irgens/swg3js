@@ -8,7 +8,9 @@ import { stripTypeScriptTypes } from 'node:module';
 import { F, setVisibility, worldRecord } from '../../../src/sky/air/airParams.ts';
 import * as TWIN from '../../../src/sky/air/airTwin.ts';
 import { AIR_SIZES, AIR_UNITS, HAZE_REACH_M, HAZE_SUB } from '../../../src/sky/air/airApi.ts';
+import { MURK_STORE, MurkHeld, murkOnCard } from '../../../src/sky/air/murkNodes.ts';
 import * as PROFILE from '../../../src/sky/look/airProfile.js';
+import { readSized } from './tslRun.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -141,6 +143,9 @@ interface Picture {
   d: Float64Array;
 }
 
+/** No murk anywhere: what the haze is handed where a test says nothing of it. */
+const NO_MURK = new MurkHeld();
+
 /** What stands in a light's way at a place (metres off the shade's camera across the land and up): the clouds' share and the land's on the first light, the land's on the second. */
 export type InTheWay = (x: number, y: number, z: number) => { cloud: number; land: number; land2: number };
 
@@ -155,12 +160,17 @@ export interface Look {
   sun?: readonly [number, number];
   sun2?: readonly [number, number];
   moon?: readonly [number, number];
+  /** The murk of the places, its frame's numbers written; none with nothing said. */
+  murk?: MurkHeld;
+  /** The murk's own lines, where a test hands a faulty copy of them. */
+  murkOnCard?: typeof murkOnCard;
 }
 
-/** A column's answer, slice by slice (the light and the share through), its flat picture's three numbers, and its cells' light and what is kept out of them. */
+/** A column's answer, slice by slice (the light and the share through), its flat picture's three numbers and the fourth, what the murk lets through, and its cells' light and what is kept out of them. */
 export interface Column {
   slices: number[][];
   flat: number[];
+  through: number;
   cells: number[][];
   kept: number[][];
 }
@@ -170,7 +180,7 @@ const way = (el: number, az: number): THREE.Vector3 => new THREE.Vector3(Math.co
 const kept = new Map<string, { t: Picture; ms: Picture }>();
 
 /** The two slow tables' pictures for a record: what comes through to the top at each texel, and the twin's light from all round. */
-function pictures(key: string, rec: Float64Array): { t: Picture; ms: Picture } {
+export function pictures(key: string, rec: Float64Array): { t: Picture; ms: Picture } {
   const had = kept.get(key);
   if (had) return had;
   const T = TWIN as Any;
@@ -251,7 +261,7 @@ export class HazeRun {
       store: new THREE.Vector2(1024, 1), camTurn: new THREE.Matrix4().compose(z3(), cam.quaternion, new THREE.Vector3(1, 1, 1)), projInv: cam.projectionMatrixInverse.clone(),
       bodyTop: z3(), ringDir: z4(), ringTop: z4(), sunCam: new THREE.Vector4(1200, 0, -800, v.up), haze: new THREE.Vector4(w, h, d, v.up / 1000),
       rays: new THREE.Vector4(1, (2 * p[0]) / w, (2 * p[5]) / h, 1), whose: v.moon ? new THREE.Vector4(0, 1, 0, 1) : new THREE.Vector4(1, 0, 1, 0), shade: Array.from({ length: 7 }, z4),
-      volume: 'volume', cells: 'cells', flat: 'flat',
+      murk: v.murk ?? NO_MURK, volume: 'volume', cells: 'cells', flat: 'flat',
     });
     const a = text.indexOf('function makeGraphs(');
     const open = text.indexOf('{\n', text.indexOf('GraphReads }', a)) + 2;
@@ -266,7 +276,10 @@ export class HazeRun {
     };
     const whole = (q: V | number): V => new V([Math.trunc(lift(q).n[0])], true);
     const each = (f: (x: number) => number) => (q: V): V => q.each(f);
-    const picture = (q: Picture, at: V): V => {
+    const picture = (p: Picture | THREE.DataTexture, at: V): Any => {
+      if (p instanceof THREE.DataTexture && p.mipmaps!.length) return { level: (size: V | number) => new V(readSized(p.mipmaps as Any, at.n[0], at.n[1], lift(size).n[0], THREE.DataUtils.fromHalfFloat)) };
+      const map = p instanceof THREE.DataTexture ? p.image : null;
+      const q = map ? { w: map.width, h: map.height } : { w: (p as Picture).w, h: (p as Picture).h };
       const lin = (x: number, n: number): [number, number, number] => {
         const s = Math.min(Math.max(x * n - 0.5, 0), n - 1);
         const i = Math.floor(s);
@@ -274,8 +287,8 @@ export class HazeRun {
       };
       const [x0, x1, fx] = lin(at.n[0], q.w);
       const [y0, y1, fy] = lin(at.n[1], q.h);
-      const g = (x: number, y: number, c: number): number => q.d[(y * q.w + x) * 3 + c];
-      return new V([0, 1, 2].map((c) => (g(x0, y0, c) * (1 - fx) + g(x1, y0, c) * fx) * (1 - fy) + (g(x0, y1, c) * (1 - fx) + g(x1, y1, c) * fx) * fy));
+      const g = (x: number, y: number, c: number): number => (map ? THREE.DataUtils.fromHalfFloat((map.data as Uint16Array)[(y * q.w + x) * 4 + c]) : (p as Picture).d[(y * q.w + x) * 3 + c]);
+      return new V(Array.from({ length: map ? 4 : 3 }, (_, c) => (g(x0, y0, c) * (1 - fx) + g(x1, y0, c) * fx) * (1 - fy) + (g(x0, y1, c) * (1 - fx) + g(x1, y1, c) * fx) * fy));
     };
     const put = { toWriteOnly() {}, toStack() {} };
     const env: Record<string, Any> = {
@@ -287,7 +300,7 @@ export class HazeRun {
       Loop: (o: Any, f: (i: Any) => void) => {
         for (let i = 0; i < lift(o.end).n[0]; i++) f({ [o.name ?? 'i']: new V([i], true) });
       },
-      abs: each(Math.abs), acos: each(Math.acos), asin: each(Math.asin), cos: each(Math.cos), sin: each(Math.sin), exp: each(Math.exp), sqrt: each(Math.sqrt),
+      abs: each(Math.abs), acos: each(Math.acos), asin: each(Math.asin), cos: each(Math.cos), sin: each(Math.sin), exp: each(Math.exp), log: each(Math.log), sqrt: each(Math.sqrt),
       atan: (q: V, r: V) => q.op(r, Math.atan2), length: (q: V) => q.length(), normalize: (q: V) => q.div(q.length()),
       clamp: (q: V, lo: V | number, hi: V | number) => lift(q).op(lo, Math.max).op(hi, Math.min), max: (q: V, r: V) => lift(q).op(r, Math.max), min: (q: V, r: V) => lift(q).op(r, Math.min),
       select: (c: V, q: V, r: V) => lift(c.n[0] ? q : r), float: (q: V) => new V(lift(q).n.slice()), int: whole, uint: whole, ivec2: (...q: V[]) => q, ivec3: (...q: V[]) => q,
@@ -305,7 +318,7 @@ export class HazeRun {
         return put;
       },
       storageTexture: (_: string, __: V[], q: V) => {
-        this.flat = q.n.slice(0, 3);
+        this.flat = q.n.slice();
         return put;
       },
       texture3DLoad: (_: string, at: V[]) => new V(this.cells.get(at.map((s) => s.n[0]).join())!.slice()),
@@ -314,6 +327,7 @@ export class HazeRun {
         const said = this.inTheWay(x, place.height.n[0], z);
         return { solid: new V([which === 1 ? said.land : said.land2]), cloud: which === 1 ? new V([said.cloud]) : null };
       },
+      murkOnCard: (held: MurkHeld) => (v.murkOnCard ?? murkOnCard)(held, env), MURK_STORE,
       PI: Math.PI, AIR_SIZES, AIR_UNITS, HAZE_REACH_M, HAZE_SUB, TABLE_STEPS: {}, chainMaterial: () => ({}), chainMesh: () => ({}), THREE, ...PROFILE,
     };
     const made = new Function(...Object.keys(env), `${consts}\n${js}\nreturn g;`)(...Object.values(env));
@@ -343,6 +357,6 @@ export class HazeRun {
     const k = this.U.store.x;
     const off = (q: number[]): number[] => [q[0] / k, q[1] / k, q[2] / k, q[3]];
     const page = (z: number): number[] => off(this.cells.get(`${ix},${iy},${z}`)!).slice(0, 3);
-    return { slices: this.slices.map(off), flat: this.flat.map((x) => x / k), cells: Array.from({ length: d }, (_, z) => page(z)), kept: Array.from({ length: d }, (_, z) => page(z + d)) };
+    return { slices: this.slices.map(off), flat: this.flat.slice(0, 3).map((x) => x / k), through: this.flat[3], cells: Array.from({ length: d }, (_, z) => page(z)), kept: Array.from({ length: d }, (_, z) => page(z + d)) };
   }
 }

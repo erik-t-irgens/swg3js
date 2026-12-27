@@ -29,8 +29,11 @@ export interface SkyMatch {
   camera: { x: number; y: number; z: number; qx: number; qy: number; qz: number; qw: number; fov: number };
   /** The day's time (`DayCycle.time`, 0 midnight, 0.5 noon), held. */
   time: number;
-  /** The weather's level, its forced kind and the family it held, or null where the world has none. */
-  weather: { level: number; kind: string | null; family: string | null } | null;
+  /**
+   * The weather's level and its forced kind, or null where the world has none. Not the area: the spot decides that, and an area held is held
+   * over the whole land, so a swamp's murk would lie on the hills behind it.
+   */
+  weather: { level: number; kind: string | null } | null;
 }
 
 /** A storage's reading and writing (the browser's `localStorage`, or a stand-in). */
@@ -71,7 +74,7 @@ export function isMatch(v: unknown): v is SkyMatch {
     c.fov > 1 &&
     c.fov < 179 &&
     finite(m.time) &&
-    (w === null || (!!w && finite(w.level) && (w.kind === null || typeof w.kind === 'string') && (w.family === null || typeof w.family === 'string')))
+    (w === null || (!!w && finite(w.level) && (w.kind === null || typeof w.kind === 'string')))
   );
 }
 

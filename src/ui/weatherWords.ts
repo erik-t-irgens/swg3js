@@ -7,7 +7,7 @@
 // The kinds are rain, snow, dust, fog, leaves, lightning, smoke and other; the strengths are read off the file's name:
 // "verylight" 0.35, "light" 0.6, a plain name 0.7, "heavy" 1. Converted, the worlds hold rain at 0.35, 0.6 and 1, dust
 // at 0.6, 0.7 and 1, snow at 0.7 (Life Day's) and 1 (the snow storm's), and fog, leaves, smoke and lightning at 0.7
-// only. The weather mixes up to four rows at once (two levels, two areas) and reports what each kind of fall adds up
+// only. The weather mixes up to eight rows at once (two levels, four areas) and reports what each kind of fall adds up
 // to (`WeatherState.fallShare` and the rest), so the word follows a change of level or of area at its midpoint: a fall
 // is named once it has half the mix, and its strength is the one carrying the most of it (the heavier on a tie), so a
 // crossfade from light rain to heavy says Downpour from its half-way mark, whichever two strengths meet.
