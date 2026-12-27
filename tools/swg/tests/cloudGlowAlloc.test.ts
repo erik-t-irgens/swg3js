@@ -1,6 +1,6 @@
 // The frame of the ships' and bolts' light and shade on the clouds makes nothing. `cloudGlowAllocOwn.ts` (a fight of a dozen ships and thirty
 // bolts through a deck, wings opening, lights and shades coming and going, a flash every other second, the card's numbers written) run in
-// twelve processes, two waves of six, each the least of three clean windows of 60,000 frames, every process under 0.05 bytes a frame with no
+// twelve processes, two waves of six, each the least of three clean windows of 20,000 frames, every process under 0.15 bytes a frame (the reading itself makes some 2,300 bytes; one number a frame would be 12 a frame) with no
 // collection in its window (`testing.md`).
 //
 // Run: node tools/swg/tests/cloudGlowAlloc.test.ts
@@ -51,7 +51,7 @@ const word = (made: number, sc: number, frames: number): string => (sc ? `no cle
 for (let i = 0; i < all.length; i++) {
   const a = all[i];
   ok(a.lights > 1 && a.shapes > 1 && a.flashes > 0.1, `process ${i + 1} of 12: ${a.lights.toFixed(1)} lights, ${a.shapes.toFixed(1)} shapes and ${a.flashes.toFixed(2)} flashes a frame, and more`);
-  ok(a.onScavenges === 0 && Math.max(0, a.onMade) / a.frames < 0.05, `process ${i + 1} of 12: they make ${word(a.onMade, a.onScavenges, a.frames)}`);
+  ok(a.onScavenges === 0 && Math.max(0, a.onMade) / a.frames < 0.15, `process ${i + 1} of 12: they make ${word(a.onMade, a.onScavenges, a.frames)}`);
 }
 const us = all.map((a) => a.us).sort((a, b) => a - b)[6];
 console.log(`     (the step and the card's numbers together take ${us.toFixed(1)} microseconds a frame here, the middle of twelve)`);

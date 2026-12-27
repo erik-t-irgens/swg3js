@@ -65,10 +65,10 @@ export const HERO_TUNE = {
   banding: 5,
   /** Big storms: whether the weather brings any (1), by each world's own chance (`cloudHeroWeather.ts`), or none (0): the weather is then what it is without them, to the bit. 1. */
   weather: 1,
-  /** Big storm grows for (minutes): from its first heap to its anvil spread, which is as its rain begins; 15: a strong storm's top climbs ten metres a second and more, so eleven km in a quarter of an hour. */
-  grows: 15,
-  /** Big storm fades for (minutes): from the end of its rain to the last shred of its anvil; 15, as it grew. (A real anvil hangs an hour or more; the two together part one rain's storm from the next one's.) */
-  fades: 15,
+  /** Big storm grows for (minutes): from its first heap to its anvil spread, which is as its rain begins; 25, the owner's choice: slow enough to be watched, its top climbing some seven metres a second. */
+  grows: 25,
+  /** Big storm fades for (minutes): from the end of its rain to the last shred of its anvil; 25, as it grew. (A real anvil hangs an hour or more; the two together part one rain's storm from the next one's.) */
+  fades: 25,
   /** Rain falls downwind (km): how far down the wind from the tower the storm's rain comes down; 6, so the base under the tower stands dry and dark, as a great storm's does, and the rain meets a walker beside it. */
   rainAside: 6,
 };

@@ -162,9 +162,10 @@ export function bakeDTexelOf(c: number, k: number, out: Float64Array): void {
  * The scheduler's dials and state: [0] the period (s), [1] the sweep's carried fraction, [2] the sweep's next row, [3] rows swept since
  * the grids were last made invalid, [4] valid, [5] the near centre's column, [6] its row, [7] the far centre's column, [8] its row,
  * [9] a camera held, [10] the near cell (m), [11] the far cell (m), [12] the floor (world m), [13] the reach (m), [14..16] the light's
- * way baked (x, y, z), [17] the scale, [18] the grids' upward stretch, [19] the layer whose wind the grids ride (its slot).
+ * way baked (x, y, z), [17] the scale, [18] the grids' upward stretch, [19] the layer whose wind the grids ride (its slot),
+ * [20] rows swept since the grids last came to stand elsewhere in the clouds.
  */
-export const BAKE_STATE = new Float64Array(20);
+export const BAKE_STATE = new Float64Array(21);
 BAKE_STATE[0] = 2;
 /**
  * The frame's numbers, written by the caller field by field (a number handed across a call is a number made): [0] dt (s), [1] the
@@ -180,9 +181,10 @@ export const BAKE_IN = new Float64Array(20);
 /**
  * The frame's work: [0] lines handed over (`BAKE_LINES`), [1] valid (1), [2] sweeps finished since the start, [3] resets since the
  * start, [4] edges handed over since the start, [5] the sweep's place in its round (0 to 1), [6] lines dropped by a reset, [7] both
- * grids baked whole this frame (1: the quick first sweep, `BAKE_QUICK`).
+ * grids baked whole this frame (1: the quick first sweep, `BAKE_QUICK`), [8] the densities whole (1): every one of them is of the place it
+ * is read for, though the light's way through them may still be being worked (the light handed over at dusk, its reach moved by a quality).
  */
-export const BAKE_OUT = new Float64Array(8);
+export const BAKE_OUT = new Float64Array(9);
 /**
  * The quick first sweep: `screen` 1 while the loading screen stands opaque, and in the first frames of a chain the Effects switch
  * has just put in place (`main.ts`' `drawFrame` writes it each draw). A frame of the cadence that finds the grids not valid then
@@ -254,22 +256,26 @@ export function bakeFrame(): void {
   const up = I[14] > 1 ? I[14] : 1;
   // (Another layer the lowest drawn is another frame, so every kept cell stands elsewhere. The stack's version does not move when the
   // weather clears or lays a deck, and the floor alone misses it where two decks' bottoms share a 500 m slice: hence its own word.)
-  let invalid = I[3] > 0.5 || S[9] < 0.5 || S[10] !== cellN || S[12] !== I[5] || S[13] !== I[6] || S[17] !== sc || S[18] !== up || S[19] !== I[19];
+  let elsewhere = I[3] > 0.5 || S[9] < 0.5 || S[10] !== cellN || S[12] !== I[5] || S[17] !== sc || S[18] !== up || S[19] !== I[19];
+  let invalid = elsewhere || S[13] !== I[6];
   const lc = S[14] * I[7] + S[15] * I[8] + S[16] * I[9];
   if (lc < LIGHT_JUMP_COS) invalid = true;
   let lines = 0;
+  // A move of a quarter of the near grid in one frame, the camera's or the drift's (a jump; a fighter's 900 m/s is a cell in seven
+  // frames), is no frame's edges.
+  const adi = ni > S[5] ? ni - S[5] : S[5] - ni;
+  const adj = nj > S[6] ? nj - S[6] : S[6] - nj;
+  if (adi * 4 >= n || adj * 4 >= n) elsewhere = true;
   if (!invalid) {
-    const adi = ni > S[5] ? ni - S[5] : S[5] - ni;
-    const adj = nj > S[6] ? nj - S[6] : S[6] - nj;
-    // A move of a quarter of the near grid in one frame, the camera's or the drift's (a jump; a fighter's 900 m/s is a cell in seven
-    // frames), is no frame's edges.
-    if (adi * 4 >= n || adj * 4 >= n) invalid = true;
+    if (elsewhere) invalid = true;
     else {
       lines = edgesInto(S[5], S[6], ni, nj, lines);
       lines = edgesInto(S[7], S[8], fi, fj, lines);
       if (lines >= BAKE_LINES_FRAME) invalid = true;
     }
   }
+  // (Made invalid by the light alone, the densities still stand; but a frame that drops the edges it moved over has some that do not.)
+  if (invalid && (adi > 0 || adj > 0 || fi !== S[7] || fj !== S[8])) elsewhere = true;
   S[5] = ni;
   S[6] = nj;
   S[7] = fi;
@@ -295,6 +301,7 @@ export function bakeFrame(): void {
     S[4] = 0;
     O[3] += 1;
   } else O[4] += lines;
+  if (elsewhere) S[20] = 0;
   // The frame's share of rows, its fraction carried: the grids whole every period whatever the frame rate. (On the game's
   // step, which the app caps at 50 ms, so under 20 frames a second slower than that.)
   let dt = I[0] > 0 ? I[0] : 0;
@@ -321,16 +328,20 @@ export function bakeFrame(): void {
     S[3] = n * BAKE_SWEEPS_VALID;
     S[4] = 1;
   }
+  // (A density reads no neighbour, so one sweep has them all.)
+  if (S[20] < n) S[20] += count;
   // The quick first sweep (`BAKE_QUICK`): not valid where a whole bake is allowed, both grids baked so this frame in place of its lines.
   O[7] = 0;
   if (S[4] < 0.5 && I[15] > 0.5) {
     S[3] = n * BAKE_SWEEPS_VALID;
     S[4] = 1;
+    S[20] = n;
     O[7] = 1;
     lines = 0;
   }
   O[0] = lines;
   O[1] = S[4];
+  O[8] = S[20] >= n ? 1 : 0;
   O[5] = next / n;
 }
 
@@ -349,6 +360,7 @@ export function bakeReset(): void {
   BAKE_STATE[3] = 0;
   BAKE_STATE[4] = 0;
   BAKE_STATE[9] = 0;
+  BAKE_STATE[20] = 0;
   BAKE_OUT.fill(0);
 }
 

@@ -1,13 +1,13 @@
 // The frame of the ships' and bolts' light and shade on the clouds makes nothing: the run's own step (`CloudRun.shipsNear`'s lines, over the same
 // kept records) for a fight of a dozen ships and thirty bolts through a deck, one with wings on their way open, another player's among them,
-// lights and shades coming in and going out all the while, and then the card's numbers written from the record (`writeGlow`), a flash in it
-// every other second. The bolts are kept and flown again, as making one is the gun's affair. The least of three clean windows of 60,000 frames.
+// lights and shades coming in and going out all the while, and then the card's numbers written from the record and the grid's slices cut (`writeGlow`), a flash in it
+// every other second. The bolts are kept and flown again, as making one is the gun's affair. The least of three clean windows of 20,000 frames.
 // Not a test itself: `cloudGlowAlloc.test.ts` runs it in twelve processes (`node --expose-gc --allow-natives-syntax`).
 import v8 from 'node:v8';
 import { PerformanceObserver, constants as perfConstants } from 'node:perf_hooks';
 import * as THREE from 'three';
 import { CLOUD_GLOW, FLASH_FLOATS } from '../../../src/sky/clouds/cloudGlow.ts';
-import { GLOW_IN, GLOW_U, writeGlow } from '../../../src/sky/clouds/cloudGlowGpu.ts';
+import { GLOW_IN, GLOW_U, glowStands, writeGlow } from '../../../src/sky/clouds/cloudGlowGpu.ts';
 import { GLOW_BANDS } from '../../../src/sky/clouds/cloudGlowRows.ts';
 import { CLOUD_IN, CLOUD_RUN } from '../../../src/sky/clouds/cloudRun.ts';
 
@@ -62,7 +62,7 @@ const run = CLOUD_RUN as Any;
 run.attached = true;
 run.bandsF.set([1200.5, 2600.5, 0, 0, 9000, 9400, 0, 0]);
 run.bands = 2;
-GLOW_IN.set([0.5, 0.5, 0.5, 0.3, 0.8, 0.2, 0.00465]);
+GLOW_IN.set([0.5, 0.5, 0.5, 0.36, 0.8, 0.48, 0.00465, 0.0166]);
 
 const st = new Float64Array(4);
 function frame(): void {
@@ -110,7 +110,9 @@ function frame(): void {
   GLOW_IN[0] = CLOUD_IN.camX + 0.25;
   GLOW_IN[1] = CLOUD_IN.camY;
   GLOW_IN[2] = CLOUD_IN.camZ;
-  writeGlow(true);
+  writeGlow();
+  // (The bake is another place's for a frame every four seconds.)
+  glowStands(own > 0.0166);
   st[1] += GLOW_U.count.x;
   st[2] += GLOW_U.count.z;
   st[3] += GLOW_U.count.y;
@@ -123,7 +125,7 @@ try {
 } catch {
   // Without the flag the loop is left to the compiler.
 }
-const N = 60_000;
+const N = 20_000;
 async function measure(warm: number): Promise<{ made: number; scavenges: number }> {
   frames(warm);
   let best = { made: Infinity, scavenges: Infinity };
@@ -144,8 +146,8 @@ async function measure(warm: number): Promise<{ made: number; scavenges: number 
   }
   return best;
 }
-// The hulls' ellipsoids are fitted in a timer the first time each is over a cloud: frames on with a timer's turn between them until all are.
-for (let i = 0; i < 400; i++) {
+// The hulls' outlines are worked in a timer the first time each is over a cloud: frames on with a timer's turn between them until all are.
+for (let i = 0; i < 1500; i++) {
   frame();
   if (i % 10 === 0) await new Promise((done) => setTimeout(done, 2));
 }

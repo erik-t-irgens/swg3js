@@ -107,8 +107,8 @@ const GONE = ['tune.march.bakeRealClock', 'tune.march.bakeKeep', 'tune.give.farL
 const UNLISTED: Readonly<Record<string, string>> = {
   edges: 'tune.look: innerGlow',
   bigStorm: 'tune.hero: weather chance grows fades rainAside turns banding tower anvil base size anvilWidth baseWidth skinOut skinIn fill carving wispy density turn fullShape leanDownwind',
-  shipLight: 'tune.glow: light shade shadeSoft shadeLeast',
-  storms: 'tune.flash: bright often',
+  shipLight: 'tune.glow: light reach shade shadeSoft shadeLeast',
+  storms: 'tune.flash: bright often large',
   high: 'ice: thickness deepest size oftenPlain oftenFibres oftenHooks oftenKnots oftenRipples fullSky fullFrom fullTo veilDepth iceSharp iceBroad iceEven bounce skyLight passFade',
   kinds: 'types: cells stretch density wet base thickness cellSize',
   mapWorkings: 'tune.map: wetNarrow holdMean holdEnds sheetScale mixContrast regionEdge regionCover regionWet regionDustClear regionDustBelow slopeReach leeReach hScale slopeRef groundSmooth orogRoom',

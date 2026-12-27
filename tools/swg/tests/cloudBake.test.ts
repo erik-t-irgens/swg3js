@@ -157,6 +157,8 @@ const frameAt = (dt: number, x: number, z: number, o: { reset?: boolean; floor?:
   for (let c = ni + 128 - 3; c <= ni + 127; c++) want.push(`1:${((c % 256) + 256) % 256}`);
   want.push(`0:${(((nj - 128) % 256) + 256) % 256}`);
   ok(O[1] > 0.5 && want.every((w) => got.has(w)), `a move of three near cells east and one south hands over the three columns and the row that came into the near window that frame (${want.join(', ')}), the grids still valid`);
+  /** What the densities' own word (`BAKE_OUT[8]`) was in the frame of each reset below, and how many frames on they were whole. */
+  const densities: { name: string; stood: boolean; whole: number }[] = [];
   const resets = (name: string, o: Parameters<typeof frameAt>[3], x = 1000 + cell * 3, z = 2000 - cell) => {
     B.bakeReset();
     for (let f = 0; f < 300; f++) frameAt(1 / 60, 1000 + cell * 3, 2000 - cell);
@@ -164,10 +166,13 @@ const frameAt = (dt: number, x: number, z: number, o: { reset?: boolean; floor?:
     frameAt(1 / 60, x, z, o);
     const now = O[1];
     let back = -1;
+    const its = { name, stood: O[8] > 0.5, whole: -1 };
+    densities.push(its);
     // (A reset is the frame's alone; a moved reach, floor, scale or light stays where it moved.)
     const after = { ...o, reset: false };
     for (let f = 0; f < 600 && back < 0; f++) {
       frameAt(1 / 60, x, z, after);
+      if (its.whole < 0 && O[8] > 0.5) its.whole = f;
       if (O[1] > 0.5) back = f;
     }
     return was > 0.5 && now < 0.5 && back > 200;
@@ -178,6 +183,11 @@ const frameAt = (dt: number, x: number, z: number, o: { reset?: boolean; floor?:
   ok(resets('scale', { sc: 1.25 }), 'the clouds\' scale moved, the same');
   ok(resets('light', { light: [-0.6, 0.64, -0.48] }), 'the light handed over (the sun to the moon at dusk), the same');
   ok(resets('jump', {}, 1000 + cell * 80, 2000), 'a jump of a quarter of the near grid in a frame, the same');
+  // Where the clouds are is known the while the light's way through them is worked anew, and after one sweep where they are another place's.
+  const kept = densities.filter((d) => d.stood).map((d) => d.name), lost = densities.filter((d) => !d.stood);
+  ok(kept.join() === 'reach,light' && lost.length === 4 && lost.every((d) => d.whole > 100 && d.whole < 125), `the densities stand through a moved reach and the light handed over, and are whole one sweep after anything else (${lost.map((d) => `${d.name} ${d.whole}`).join(', ')} frames at 60 a second)`);
+  resets('reach and a move', { reach: 2400 }, 1000 + cell * 5);
+  ok(!densities.at(-1)!.stood, 'and not through a moved reach in the very frame the eye goes on to other cells, whose own are dropped');
   ok(!resets('slow light', { light: [0.6005, 0.6397, 0.4795] }), 'the sun\'s own slow move is no reset');
   // Row 24a's close: the quick first sweep. Behind the loading screen (`BAKE_IN[15]`) a frame that finds the grids not valid has both
   // baked whole (`BAKE_OUT[7]`, the GPU's `wholeNow`) in place of its lines and answers them valid that frame; valid already, or in

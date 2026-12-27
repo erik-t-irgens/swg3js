@@ -41,7 +41,8 @@ export async function atBase<T>(rel: string, rev: string = PASS_BASE, beside: re
   for (const [name, value] of Object.entries(gone)) {
     const parts = texts.get(rel)!.split(` ${name}, `);
     if (parts.length !== 2) throw new Error(`${name} is asked for ${parts.length - 1} times in ${rel} at ${rev}, not once`);
-    texts.set(rel, `${parts.join(' ')}\nconst ${name} = ${value};\n`);
+    // (Before everything, since the file may read it as it is loaded.)
+    texts.set(rel, `const ${name} = ${value};\n${parts.join(' ')}`);
   }
   return await importTexts<T>(rel, texts);
 }

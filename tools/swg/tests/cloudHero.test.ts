@@ -555,7 +555,7 @@ const SKIES: [string, Partial<HeroStand>][] = [['Naboo\'s 11 km sky', {}], ['a l
   const types = (CL as unknown as { CLOUD_TYPE_TABLE?: Record<string, { density: number }> } & Record<string, unknown>);
   const table = Object.values(types).find((v): v is Record<string, { density: number }> => typeof v === 'object' && v !== null && typeof (v as Record<string, { density?: unknown }>).cumulonimbus?.density === 'number');
   ok(table !== undefined && STARTS.density === table.cumulonimbus.density, `Hero density starts at our own storms', ${STARTS.density}`);
-  ok(STARTS.turns === 1.5 && STARTS.banding === 5 && STARTS.grows === 15 && STARTS.fades === 15 && STARTS.turn === 0 && STARTS.carving === 0.15 && STARTS.wispy === 0.125 && STARTS.fullShape === 2, "the storm turns one and a half times an hour, its bands wound five degrees a km, grows for a quarter of an hour and fades for another; Hero turn starts at nought, Hero carving and Hero wispy edges at half our own storms', and the coarser copies are read twice as late as their points are apart");
+  ok(STARTS.turns === 1.5 && STARTS.banding === 5 && STARTS.grows === 25 && STARTS.fades === 25 && STARTS.turn === 0 && STARTS.carving === 0.15 && STARTS.wispy === 0.125 && STARTS.fullShape === 2, "the storm turns one and a half times an hour, its bands wound five degrees a km, grows for twenty-five minutes and fades for as many; Hero turn starts at nought, Hero carving and Hero wispy edges at half our own storms', and the coarser copies are read twice as late as their points are apart");
   ok(Object.keys(STARTS).every((k) => { const [a, b, s] = HERO_RANGE[k as keyof typeof STARTS]; const v = STARTS[k as keyof typeof STARTS]; return a <= v && v <= b && s > 0 && s <= b - a; }) && Object.keys(HERO_RANGE).length === Object.keys(STARTS).length, 'every dial has a slider, and starts on it');
   const first = stood({}, {}, STARTS);
   ok(first.skin[0] === STARTS.skinOut && first.skin[1] === STARTS.skinIn && first.at(0, 6000, 0).tower === 1 && first.at(60000, 6000, 0).H === 0, `at its starts, on Naboo's sky, the file holds both skins whole (${first.skin.map((v) => v.toFixed(0)).join(' out, ')} in): the heart is whole and the air 60 km off is clear`);
@@ -623,8 +623,8 @@ const SKIES: [string, Partial<HeroStand>][] = [['Naboo\'s 11 km sky', {}], ['a l
 {
   // Our own storms' moments under a sky of 11 km: the ceiling met at 0.12 of a life, raining out from 0.385 for 0.154 of it.
   const MOMENTS = [0.1197, 0.3846, 0.1538];
-  /** Its own, in minutes: grown in the start's quarter of an hour, an hour of rain, and faded in another quarter. */
-  const OWN = [15, 75, 90];
+  /** Its own, in minutes: grown in the start's twenty-five minutes, an hour of rain, and faded in as many again. */
+  const OWN = [25, 85, 110];
   const clock = (moments = MOMENTS, own = OWN): void => {
     HERO_AGE.set(moments, 1);
     HERO_AGE.set(own, 5);
@@ -655,7 +655,7 @@ const SKIES: [string, Partial<HeroStand>][] = [['Naboo\'s 11 km sky', {}], ['a l
     const rim = cs + 0.4 * (g - cs);
     const shares = [0, 0.05, cs, 0.2, rim, 0.35, g, 0.45, 0.6, 1];
     /** Lives as the rains make them: the start's with an hour of rain, five minutes of it, thirteen hours, and two that share the dry between their rains. */
-    const LIVES = [OWN, [15, 20, 35], [15, 795, 810], [15, 75, 82.5], [4, 9, 40]];
+    const LIVES = [OWN, [25, 30, 55], [25, 805, 830], [25, 85, 97.5], [4, 9, 40]];
     let bad = 0;
     for (const own of LIVES) {
       const said = shares.map((share) => {

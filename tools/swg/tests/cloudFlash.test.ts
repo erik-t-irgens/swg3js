@@ -338,6 +338,7 @@ const crowd = (): void => storms(Array.from({ length: 40 }, (_, i) => ({ x: 7000
 {
   stand();
   F.FLASH_TUNE.often = 4;
+  F.FLASH_TUNE.large = 1;
   const at = { x: 6000, z: 18000 };
   storms([{ ...at, stage: 2, own: 4242, big: true, top: 13000 }]);
   let [low, high, wide, least, most, n] = [Infinity, -Infinity, 0, Infinity, 0, 0];
@@ -363,6 +364,44 @@ const crowd = (): void => storms(Array.from({ length: 40 }, (_, i) => ({ x: 7000
   most = 0;
   for (let i = 0; i < 40000; i++) if (strongAt(F, NOW + i * 0.1) > 0) most = Math.max(most, G.flash[3]);
   ok(Math.abs(most / lowly - (5000 - BASE) / (13000 - BASE)) < 0.02, `a storm a third as high is lit a third as far (${(most / 1000).toFixed(1)} km)`);
+  // How large: the slider's share of that, as much nearer the middle, and nothing else of the flash; as it starts, a part of the storm, and still out through its skin on every side.
+  {
+    storms([{ ...at, stage: 2, own: 4242, big: true, top: 13000 }]);
+    let [apart, off, out] = [0, 0, 0];
+    for (let i = 0; i < 6000; i++) {
+      F.FLASH_TUNE.large = 1;
+      if (!(strongAt(F, NOW + i * 0.1) > 0)) continue;
+      const was = [...G.flash];
+      F.FLASH_TUNE.large = START.large;
+      strongAt(F, NOW + i * 0.1);
+      const now = [...G.flash];
+      apart = Math.max(apart, Math.abs(now[3] / was[3] - START.large));
+      now.forEach((v, k) => { if (k !== 0 && k !== 2 && k !== 3) off = Math.max(off, Math.abs(v - was[k])); });
+      for (const [k, mid] of [[0, at.x], [2, at.z]]) off = Math.max(off, Math.abs(now[k] - mid - (was[k] - mid) * START.large) / 1e4);
+      out = Math.max(out, now[3]);
+    }
+    ok(apart < 1e-12 && off < 1e-9 && START.large < 1, `how large a flash is is the slider's alone, it stands as much nearer its storm's middle, and its own middle is as high and as strong at any (${START.large} of the whole as it starts)`);
+    // The sides of the tower none of its light comes to at its own height, of all sides of all flashes.
+    const sides = (large: number): number => {
+      F.FLASH_TUNE.large = large;
+      let [all, dark, last] = [0, 0, -1];
+      for (let i = 0; i < 40000; i++) {
+        if (!(strongAt(F, NOW + i * 0.1) > 0) || G.flash[8] === last) continue;
+        last = G.flash[8];
+        const [dx, dz] = [G.flash[0] - at.x, G.flash[2] - at.z];
+        for (let k = 0; k < 36; k++) {
+          const a = (k / 18) * Math.PI, b = dx * Math.cos(a) + dz * Math.sin(a);
+          all++;
+          if (-b + Math.sqrt(b * b - dx * dx - dz * dz + half * half) > G.flash[3]) dark++;
+        }
+      }
+      return dark / all;
+    };
+    const [whole, start, least] = [sides(1), sides(START.large), sides(F.FLASH_RANGE.large[0])];
+    ok(whole === 0 && start < 0.01 && out < 13000 - BASE, `as it starts it lights a part of its storm (${(out / 1000).toFixed(1)} km at the most of the ${((13000 - BASE) / 1000).toFixed(1)} it is high) and is still seen from every side (from all but ${(start * 1000).toFixed(0)} in 1000 at its own height; at a size of one from all)`);
+    ok(least > start && least < 1 / 3, `and at the slider's least it is not lost in its tower: two sides in three see it yet (${((1 - least) * 100).toFixed(0)} in 100)`);
+    F.FLASH_TUNE.large = 1;
+  }
 
   // What reaches the land: held at its height, the storm walked away.
   F.FLASH_HAND.n = 5;
@@ -375,6 +414,11 @@ const crowd = (): void => storms(Array.from({ length: 40 }, (_, i) => ({ x: 7000
   };
   const s = [0, 10, 20, 40, 80].map(share);
   ok(s[0] > 0.95 && s[1] < 0.8 && s[1] > 0.3 && s[3] < 0.012 && s[4] < 0.002 && s.every((v, i) => i === 0 || v < s[i - 1]), `under the storm the land takes nearly the whole of it, and at 10, 20, 40 and 80 km ${s.slice(1).map((v) => v.toFixed(3)).join(', ')}: a far storm lights its cloud and not the ground here`);
+  F.FLASH_TUNE.large = START.large;
+  const small = [0, 10, 20, 40, 80].map(share);
+  // (A little off the cube of its size: it stands nearer the middle of its storm too.)
+  ok(small[0] > 0.75 && small.every((v, i) => i === 0 || v < s[i]) && Math.abs(small[3] / s[3] / START.large ** 3 - 1) < 0.15,`a smaller one lights the land no less from close by (${small[0].toFixed(2)}) and less far (${small.slice(1).map((v) => v.toFixed(3)).join(', ')})`);
+  F.FLASH_TUNE.large = 1;
   const L = F.FLASH_LAND;
   ok(Math.abs(Math.hypot(L[1], L[2], L[3]) - 1) < 1e-9 && L[3] > 0.99, 'and says which way it is');
 }
@@ -436,9 +480,9 @@ const crowd = (): void => storms(Array.from({ length: 40 }, (_, i) => ({ x: 7000
   assert.match(F.flashByHand('now').join(' '), /no storm stands in reach/);
   assert.match(F.tuneFlash({ bright: 99, often: 'x', other: 1 }).join('; '), /often wants a number; other is not a dial/);
   ok(F.FLASH_TUNE.bright === F.FLASH_RANGE.bright[1], 'a slider is held to its range, and what is no slider is told');
-  ok(START.bright === 1 && START.often === 1, 'both sliders start at one');
+  ok(START.bright === 1 && START.often === 1 && START.large > F.FLASH_RANGE.large[0] && START.large < F.FLASH_RANGE.large[1], 'how bright and how often start at one, and how large within its range');
   crowd();
-  G.flashes = 2;
+  G.flashes = 1;
   F.flashNone();
   ok(G.flashes === 0 && F.FLASH_LAND.every((v) => v === 0), 'a world left keeps none');
 }
