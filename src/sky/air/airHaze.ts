@@ -156,9 +156,9 @@ const skyInShade = (tables: NonNullable<typeof AIR.tables>, dirW: Any, gone: Any
  */
 export function airTerms(tables: NonNullable<typeof AIR.tables>, ndc: Any, dist: Any, p1: Any, turn: Any, tag: string): { t: Any; l: Any } {
   const dirW = normalize(turn.mul(vec3(ndc.x.mul(p1.x), ndc.y.mul(p1.y), -1))).toVar(`swgHaze${tag}Dir`);
-  const h = vec4(tables.hazeAt(ndc, min(dist, HAZE_REACH_M))).toVar(`swgHaze${tag}H`);
+  const h = vec4(tables.hazeAt(ndc, min(dist, HAZE_REACH_M), true)).toVar(`swgHaze${tag}H`);
   // Read for what stands past the reach alone, and there `h` is the volume's end.
-  const gone = vec4(tables.skyShade(ndc)).toVar(`swgHaze${tag}Gone`);
+  const gone = vec4(tables.skyShade(ndc, true)).toVar(`swgHaze${tag}Gone`);
   const skyL = skyInShade(tables, dirW, gone, h.rgb).toVar(`swgHaze${tag}Sky`);
   return airBeyond(h, skyL, dist, `swgHaze${tag}`, gone.a);
 }
@@ -235,8 +235,8 @@ export function hazeGraph(u: HazeInputs, air: boolean, terms: HazeTerms | null =
       // off them here, and the murk of the places laid before them, in the half mode too, by a look at the flat picture and one at the
       // volume's end. Everything that stands on the sky (the sun's disc, a moon, the stars) comes through the murk with it.
       If(sky.and(p0.w.greaterThan(0.5)), () => {
-        const gone = vec4(tables.skyShade(ndc)).toVar('swgHazeGone');
-        const near = vec3(tables.hazeAt(ndc, float(HAZE_REACH_M)).rgb).toVar('swgHazeNear');
+        const gone = vec4(tables.skyShade(ndc, true)).toVar('swgHazeGone');
+        const near = vec3(tables.hazeAt(ndc, float(HAZE_REACH_M), true).rgb).toVar('swgHazeNear');
         out.assign(skyLeft(c.rgb, gone, near, storedOf().mul(abs(s.a))).add(s.rgb));
       });
       // The pass stands after the sanitize: a value of the air's that is not a number (a table not yet drawn, a ray the tables

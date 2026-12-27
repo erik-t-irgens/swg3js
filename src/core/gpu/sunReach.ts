@@ -48,6 +48,13 @@ export interface SunReach {
   readonly cloud: Any | null;
 }
 
+/**
+ * The cloud's part alone, for whoever has the land's from elsewhere: the long rays' fan (`longFan.ts`) looks the land up as heights, one look for
+ * every way of the eye over a place (`landShadowGpu.ts`' `landLook`), and asks only for the cloud at each of them. The offset and the height are
+ * `sunReach`'s own.
+ */
+export const cloudReach = (offset: Any, height: Any): Any => cloudSunNode(offset, height);
+
 /** The place of the fragment being drawn. */
 export const SUN_AT_FRAGMENT: SunPlace = { view: positionView };
 

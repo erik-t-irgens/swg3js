@@ -3271,6 +3271,43 @@ export const CLOUD_FACE: { face: CloudMapFace | null; ready: () => boolean; fram
  * screen's own, to the bit.
  */
 export const CLOUD_TRACE: { value: THREE.Texture | null; readonly part: THREE.Vector4 } = { value: null, part: new THREE.Vector4(0.5, 0.5, 0.5, 0.5) };
+/** The distances that go with it, the trace's other picture. */
+export const CLOUD_TRACE_FAR: { value: THREE.Texture | null } = { value: null };
+
+/** The clouds before a pixel, as nodes (`cloudsBefore`). */
+export interface CloudsBefore {
+  /** How much gets through them, how far off they stand in metres, and how much of the air before them they are shown in (`airFront`). */
+  at: (st: Any, dist: Any) => { through: Any; mean: Any; air: Any };
+  /** The trace's two pictures and the numbers read. */
+  textures: { cloudLight: Any; cloudDist: Any };
+  uniforms: { cloudSize: Any; cloudReach: Any; cloudFar: Any };
+}
+
+/**
+ * The clouds between the eye and a pixel at `st` whose own thing stands `dist` metres off, for a pass drawn after the composite that puts light on the
+ * air or takes some away (`thinPass.ts`): the haze over a pixel is the air as far as the cloud where the cloud hides, and the air as far as the
+ * thing behind it where it lets through, so what is laid on that haze must be parted the same way. The same four texels, the same match and
+ * the same far fade as the composite's, so the two part it alike. To be asked only on a frame the march drew (`CLOUD_DRAW.drew`): the pictures
+ * stay behind as they were last drawn. The high clouds' sheet is not told of: it lies over all the air that hills and clouds throw a shade into.
+ */
+export function cloudsBefore(): CloudsBefore {
+  const g = (v: unknown): Any => uniform(v as never).setGroup(renderGroup);
+  const ct = g(CLOUD_RU.ct);
+  const t1 = g(CLOUD_U.t1);
+  const t2 = g(CLOUD_U.t2);
+  const tl = liveTexture(CLOUD_TRACE, halfFallback());
+  const td = liveTexture(CLOUD_TRACE_FAR, halfFallback());
+  return {
+    at: (st, dist) => {
+      const taps = traceTapsOf(tl, td, ct.xy, st, min(dist, t1.y), t2.y, 'L');
+      const mean = max(taps.meanD, 1).toVar('swgCloudLMean');
+      const fade = float(horizonFadeOf(SHAPE_NODE, float(fadeSineOf(SHAPE_NODE, t2.x, mean)), t2.w));
+      return { through: float(1).sub(float(1).sub(clamp(taps.tr.w, 0, 1)).mul(fade)).toVar('swgCloudLThrough'), mean, air: t2.z };
+    },
+    textures: { cloudLight: tl, cloudDist: td },
+    uniforms: { cloudSize: ct, cloudReach: t1, cloudFar: t2 },
+  };
+}
 
 /** A target of a chain buffer's own kind (half floats, no depth, no stencil): the composite is compiled against it in play. */
 const WARM_BUFFER = new THREE.RenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false, stencilBuffer: false, samples: 0 });
@@ -4795,7 +4832,7 @@ export class GpuCloudPass implements FxPass {
     }
     this.traceIn.light.value = readL;
     this.traceIn.dist.value = readD;
-    this.handTrace(readL);
+    this.handTrace(readL, readD);
     this.input.value = input.texture;
     r.setRenderTarget(output);
     const sheet = SHEET_NOW.on;
@@ -4884,9 +4921,10 @@ export class GpuCloudPass implements FxPass {
     R.ct.y = uh;
   }
 
-  /** The frame's picture handed to the flare with the part of its target it takes, both at once, so neither is ever another frame's. Allocates nothing. */
-  private handTrace(light: THREE.Texture): void {
+  /** The frame's two pictures handed to the flare and the thin rays with the part of its target the first takes, all at once, so none is ever another frame's. Allocates nothing. */
+  private handTrace(light: THREE.Texture, dist: THREE.Texture): void {
     CLOUD_TRACE.value = light;
+    CLOUD_TRACE_FAR.value = dist;
     const uw = this.size[0];
     const uh = this.size[1];
     const aw = this.whole.width;

@@ -700,7 +700,8 @@ function sceneTarget(w: number, h: number, see: boolean): THREE.RenderTarget {
     }
   }
   const terms = haze.slice(haze.indexOf('function airTerms('), haze.indexOf('export function hazeGraph('));
-  ok(terms.includes('tables.hazeAt(') && terms.includes('tables.skyShade(ndc)') && terms.includes('skyInShade(tables, dirW, gone, h.rgb)') && !/\bIf\(/.test(terms), "the air's tables are read where the terms are worked out, which branches on nothing");
+  // Both reads are the whole picture's own (their last word true: read smoothly where that is on).
+  ok(terms.includes('tables.hazeAt(ndc, min(dist, HAZE_REACH_M), true)') && terms.includes('tables.skyShade(ndc, true)') && terms.includes('skyInShade(tables, dirW, gone, h.rgb)') && !/\bIf\(/.test(terms), "the air's tables are read where the terms are worked out, which branches on nothing");
   ok(haze.slice(haze.indexOf('export function hazeTermsGraph(')).indexOf('airTerms(') > 0, "the half mode's terms are the full mode's own arithmetic (`airTerms`)");
   const sky = text('src/sky/air/airSky.ts');
   const skyBody = sky.slice(sky.indexOf('m.colorNode = Fn(() => {'));

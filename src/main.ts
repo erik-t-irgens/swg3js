@@ -6,8 +6,7 @@ import * as THREE from 'three';
 // Next, before anything can build a program: three's lighting chunks are held to the lines three 0.185 drew with
 // (src/core/threeHolds.ts), so the library's upgrade changes nothing a surface looks like.
 import './core/threeHolds.ts';
-import './ui/farStormTrial.ts';
-import './ui/nearRaysTrial.ts';
+import './ui/allTriesPanel.ts';
 import { REVERSED_DEPTH, projectedBehind } from './core/depthMode.ts';
 // Which renderer the game draws with, read once at boot (the GPU port's step 3): WebGL unless asked otherwise. The WebGPU
 // side is one dynamic import (`./core/gpu/start.ts`) made by the boot only with the switch at WebGPU.

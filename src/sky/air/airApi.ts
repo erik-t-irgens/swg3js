@@ -383,8 +383,11 @@ export interface AirTables {
    * camera in metres (float). Answers vec4: rgb the light the air adds in front of it (scene units, the gain applied), a
    * the share of the point's own light that gets through. Past `HAZE_REACH_M` it answers the reach's values: the drawer
    * takes the sky view and the transmittance beyond.
+   *
+   * `picture` for a pass that lays the air over the whole picture, or its share of it (the haze pass, the sky under it, the clouds and the
+   * high cloud): such a one is read as `hazeRead.ts` says and must be a fragment's. Everything else is read straight between the cells.
    */
-  hazeAt(ndc: AirNode, distanceM: AirNode): AirNode;
+  hazeAt(ndc: AirNode, distanceM: AirNode, picture?: boolean): AirNode;
   /**
    * What the shade of clouds and land and the murk of the places do to the clear air's light along the way through `ndc`, from the camera to
    * `HAZE_REACH_M` (vec4). Its a is what the murk lets through, 1 with none. Its rgb (scene units, the gain applied) is what the clear air
@@ -392,7 +395,7 @@ export interface AirTables {
    * under nought, where the murk is the brighter. Nought with no murk and nothing in the sun's way. While no haze pass stands to put the
    * sky right by it (`HAZE_PASS`) it is nought and its a 1. Reads its picture at a named level.
    */
-  skyShade(ndc: AirNode): AirNode;
+  skyShade(ndc: AirNode, picture?: boolean): AirNode;
   /**
    * Pass 3, wave 1 (maker V, the clouds' light): the transmittance (vec3) from a point `heightKm` km over the surface (a float
    * node) through the air to space along a ray whose zenith cosine there is `mu` (a float node), 0 into the ground: the same
