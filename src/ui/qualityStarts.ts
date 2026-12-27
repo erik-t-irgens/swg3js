@@ -18,18 +18,37 @@ import type { ChoiceDial, NumberDial } from './dials.ts';
 import { START_TIER, TIER_LABELS, TIER_NAMES, tierStart, type StartKey, type TierName } from './qualityTiers.ts';
 
 /** The settings that stand in the quality's place once a player moves them. */
-export type OwnKey = 'cloudFps' | 'cloudGiveWay' | 'cloudSharpness' | 'cloudReach' | 'terrainDistance';
+export type OwnKey = 'cloudFps' | 'cloudGiveWay' | 'cloudSharpness' | 'cloudFine' | 'cloudReach' | 'terrainDistance';
 export type OwnNumbers = Pick<Settings, OwnKey>;
 
 /** A setting's value while it follows the quality. */
 export const FROM_QUALITY = -1;
 
 /**
- * Each such setting: its name on the Graphics page (which the slider of the same number carries too, so either is found by the other's),
- * the row of the table it stands in for, how many of the row's units one of its own is, the range a player may move it in, and what more
- * holds it down. The ranges are inside what the game is known to run at; the debug menu's sliders go further.
+ * A setting that is one number of the table: the row it stands in for, how many of the row's units one of its own is, the range a player
+ * may move it in, and what more holds it down. The ranges are inside what the game is known to run at; the debug menu's sliders go further.
  */
-export const OWN_SETTINGS: Readonly<Record<OwnKey, { label: string; row: StartKey; per: number; min: number; max: number; most?: () => number }>> = {
+interface OwnNumber {
+  label: string;
+  row: StartKey;
+  per: number;
+  min: number;
+  max: number;
+  most?: () => number;
+}
+/**
+ * A switch that says which quality's numbers some rows are read at, and holds none itself: on, `on`'s; off, those of the quality stood at,
+ * or `under`'s where that quality's are `on`'s own.
+ */
+interface OwnPick {
+  label: string;
+  rows: readonly StartKey[];
+  on: TierName;
+  under: TierName;
+}
+
+/** Each such setting, under its name on the Graphics page (which the sliders of its numbers carry too, so either is found by the other's). */
+export const OWN_SETTINGS: { readonly [K in OwnKey]: K extends 'cloudFine' ? OwnPick : OwnNumber } = {
   // Never past the display's own rate: the clouds would give way for frames nobody can see. 60 always, since a computer too slow to keep
   // its display's beat never shows it.
   cloudFps: { label: 'Frame rate to aim for', row: 'give.fps', per: 1, min: 20, max: 240, most: () => Math.max(60, DISPLAY_RATE.hz) },
@@ -37,15 +56,22 @@ export const OWN_SETTINGS: Readonly<Record<OwnKey, { label: string; row: StartKe
   // Not under the smallest picture the clouds give way to by themselves (`DYN_TUNE.traceLeast`, a number `qualityStarts.test.ts` holds this
   // one to), and never over the display's own.
   cloudSharpness: { label: 'Cloud sharpness', row: 'clouds.trace', per: 1, min: 0.35, max: 1 },
+  // The three that say how finely a cloud is cut along a look belong together: the steps are spread over the metres.
+  cloudFine: { label: 'Fine clouds', rows: ['clouds.raisedSteps', 'clouds.raisedStepsHorizon', 'clouds.evenReach'], on: 'ultra', under: 'high' },
   // In kilometres: nearer than 15 the clouds end inside the view of the land, and past 80 they would be drawn farther off than any storm.
   cloudReach: { label: 'Flat and high clouds reach', row: 'clouds.reach', per: 1000, min: 15, max: 80 },
   terrainDistance: { label: 'Terrain distance', row: 'horizon.reach', per: 1000, min: 1, max: 16 },
 };
 export const OWN_KEYS = Object.keys(OWN_SETTINGS) as OwnKey[];
+/** The rows of the table a setting stands in for. */
+function rowsOf(key: OwnKey): readonly StartKey[] {
+  const o = OWN_SETTINGS[key];
+  return 'rows' in o ? o.rows : [o.row];
+}
 /** The setting that stands in for a row, by the row. */
-const OWN_OF: ReadonlyMap<StartKey, OwnKey> = new Map(OWN_KEYS.map((k) => [OWN_SETTINGS[k].row, k]));
-/** The slider of the same number, by the setting: its name in the debug menu, told as the slider joins. */
-const SLIDER_OF = new Map<OwnKey, string>();
+const OWN_OF: ReadonlyMap<StartKey, OwnKey> = new Map(OWN_KEYS.flatMap((k) => rowsOf(k).map((row) => [row, k] as const)));
+/** The slider of a setting's number, by the row: its name in the debug menu and its unit there, told as the slider joins. */
+const SLIDER_OF = new Map<StartKey, { slider: string; unit: string }>();
 
 /** The quality the game stands at, and the settings its numbers are read with (none in a test that hands none in). */
 export const QUALITY_NOW: { name: TierName; own: OwnNumbers | null } = { name: START_TIER, own: null };
@@ -55,19 +81,39 @@ export function ownMoved(s: OwnNumbers, key: OwnKey): boolean {
   return s[key] >= 0;
 }
 
-/** What a setting stands at, in its own unit: the player's number held to its range, or the quality's while they have not moved it. */
+/** Whether the quality stood at has a switch's `on` numbers by itself. */
+function picksOn(o: OwnPick): boolean {
+  return o.rows.every((row) => tierStart(row, QUALITY_NOW.name) === tierStart(row, o.on));
+}
+
+/**
+ * What a setting stands at, in its own unit: the player's number held to its range, or the quality's while they have not moved it. A switch
+ * that says which quality's numbers are read stands at 1 or 0.
+ */
 export function ownNow(s: OwnNumbers, key: OwnKey): number {
   const o = OWN_SETTINGS[key];
   const v = s[key];
+  if ('rows' in o) return Number(ownMoved(s, key) ? v > 0.5 : picksOn(o));
   if (!(v >= 0)) return Number(tierStart(o.row, QUALITY_NOW.name)) / o.per;
-  const top = ownMost(key);
+  const top = mostOf(o);
   return v < o.min ? o.min : v > top ? top : v;
+}
+
+function mostOf(o: OwnNumber): number {
+  return o.most ? Math.min(o.max, o.most()) : o.max;
 }
 
 /** The most a setting may stand at now. */
 export function ownMost(key: OwnKey): number {
   const o = OWN_SETTINGS[key];
-  return o.most ? Math.min(o.max, o.most()) : o.max;
+  return 'rows' in o ? 1 : mostOf(o);
+}
+
+/** Where a row starts by the setting the player has moved for it. */
+function ownStart(s: OwnNumbers, key: OwnKey, row: StartKey): number | boolean {
+  const o = OWN_SETTINGS[key];
+  if ('rows' in o) return tierStart(row, ownNow(s, key) ? o.on : picksOn(o) ? o.under : QUALITY_NOW.name) as number;
+  return ownNow(s, key) * o.per;
 }
 
 /** Every helper that has joined, in the order they load. */
@@ -95,7 +141,7 @@ export class QualityStarts {
     const row = this.rows[k];
     const own = OWN_OF.get(row);
     const s = QUALITY_NOW.own;
-    if (own !== undefined && s && ownMoved(s, own)) return ownNow(s, own) * OWN_SETTINGS[own].per;
+    if (own !== undefined && s && ownMoved(s, own)) return ownStart(s, own, row);
     return tierStart(row, QUALITY_NOW.name) as number | boolean;
   }
 
@@ -107,10 +153,11 @@ export class QualityStarts {
   }
 
   /** A slider of this number joins: the Graphics page's name for it where players have it too, and the page learns the slider's. */
-  sharedAs(k: string, label: string): { players?: string } {
-    const own = OWN_OF.get(this.rows[k]);
+  sharedAs(k: string, slider: string, unit = ''): { players?: string } {
+    const row = this.rows[k];
+    const own = OWN_OF.get(row);
     if (own === undefined) return {};
-    SLIDER_OF.set(own, label);
+    SLIDER_OF.set(row, { slider, unit });
     return { players: OWN_SETTINGS[own].label };
   }
 
@@ -155,19 +202,22 @@ export function standAtQuality(name: string, own?: OwnNumbers): TierName {
   return QUALITY_NOW.name;
 }
 
-/** The number held by hand in a setting's place, in the setting's own unit; null while none is. The page says it beside the setting. */
-export function ownHeld(key: OwnKey): number | null {
+/**
+ * What is held by hand in a setting's place, a number at a time: the debug menu's name for its slider and the slider's unit ('' before that
+ * slider has been made), and the number, in the setting's own unit (a switch's in their sliders'). Empty while nothing is. The page says it
+ * beside the setting.
+ */
+export function ownHeld(key: OwnKey): { slider: string; unit: string; value: number }[] {
   const o = OWN_SETTINGS[key];
-  for (const j of JOINED) {
-    const v = j.heldAt(o.row);
-    if (v !== null) return Number(v) / o.per;
+  const per = 'rows' in o ? 1 : o.per;
+  const out: { slider: string; unit: string; value: number }[] = [];
+  for (const row of rowsOf(key)) {
+    for (const j of JOINED) {
+      const v = j.heldAt(row);
+      if (v !== null) out.push({ ...(SLIDER_OF.get(row) ?? { slider: '', unit: '' }), value: Number(v) / per });
+    }
   }
-  return null;
-}
-
-/** The debug menu's name for the slider of a setting's number; '' before that slider has been made. */
-export function ownSlider(key: OwnKey): string {
-  return SLIDER_OF.get(key) ?? '';
+  return out;
 }
 
 /**
@@ -183,7 +233,7 @@ export function joinNumber(d: NumberDial, starts: QualityStarts, k: string): Num
   };
   return {
     ...d,
-    ...starts.sharedAs(k, d.label),
+    ...starts.sharedAs(k, d.label, d.unit),
     start: () => starts.start(k) as number,
     startFrom: () => starts.from(k),
     set: (v) => (Math.abs(v - (starts.start(k) as number)) < 1e-6 ? clear() : put(v)),

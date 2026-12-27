@@ -55,11 +55,14 @@ export const CLOUD_TUNE = {
    */
   jitter: 1,
   /**
-   * His march, part 2: the most in-band length a ray marches in even steps, metres times the clouds' scale: 12 km, his. A ray's 256
-   * steps are spread evenly over the lesser of this and its bands' own lengths within the reach. Past it the same ray goes on to the
-   * reach in far steps (`grow`, `nearStep`, `farStep`, `farSteps`), his fade (`fadeElev`, `fadeBase`) over it all.
+   * His march, part 2: the most in-band length a ray marches in even steps, metres times the clouds' scale: 12 km, his, at every quality.
+   * A ray's steps (`raisedSteps`, `raisedStepsHorizon`) are spread evenly over the lesser of this and its bands' own lengths within the
+   * reach, so this over them is the longest an even step gets. Past it the same ray goes on to the reach in far steps (`grow`, `nearStep`,
+   * `farStep`, `farSteps`), his fade (`fadeElev`, `fadeBase`) over it all. An even sample keeps its place in its step and a far one moves in its
+   * own each time its pixel is marched, so a shorter even part brings moving grain nearer: at 6 km it stands on the edges of clouds 9 to
+   * 25 km off.
    */
-  evenReach: 12_000,
+  evenReach: byQuality('clouds.evenReach'),
   /**
    * Past the even part: a far step is this share of its distance from the lens (the screen's detail falls off as distance grows):
    * 0.016, his eye's (13 December: beside 0.025, the start before it, the far clouds "got better ... more detailed"): steps of some
@@ -77,8 +80,8 @@ export const CLOUD_TUNE = {
    * some 97 from 12 km to the 50 km reach and all 128 to a storm's 80 km, the last raised to reach it (`stepGrowth` easing the join).
    * Where the rule above would spend them before the ray's end (a smaller cloud scale, fewer far steps, a smaller share), the far
    * steps grow just enough to reach it (`farStepOf`), so the clouds are never cut short of the reach; fewer is cheaper and coarser
-   * far off. Under 46 of them at High (38 at Medium, 30 at Low; some six more to a storm's reach) the far part can no longer ease in
-   * from the even steps (`farStepOf`'s third rule) and its first step is 8 times the last even one and more (5 at Medium, 3.6 at Low), a
+   * far off. Under some 30 of them at Low to 46 at High and Ultra (six or so more to a storm's reach) the far part can no longer ease in
+   * from the even steps (`farStepOf`'s third rule) and its first step is several times the last even one (4 at Low, 8 at Ultra), a
    * contour across the deck at 12 km; at nought a ray stops at the even part's end.
    */
   farSteps: 128,
@@ -293,14 +296,14 @@ export const CLOUD_TUNE = {
   cutZoom: 1.33,
   // The march spends its rays one way, on foot and in flight: the empty-air jump always on, on the steps below (`writeWayInto`).
   /**
-   * The most steps for a ray looking straight up: 256, the jump's build's own measured option (from 4 km over Kashyyyk at level 3 a
-   * storm 45 and 65 km off stood to within a kilometre of the 13 km ceiling at 256 and 256, cut to a stub or not drawn at 64 and 128).
-   * The steps the march takes, a ray between taking a share between this and `raisedStepsHorizon` by how high it looks, the empty-air
-   * skip crossing what the map proves empty within them; the march's loop is built to `CLOUD_STEPS_MOST`, so it builds nothing. The steps
-   * never give way under load (`cloudDyn.ts`): fewer, longer ones made near clouds pulse.
+   * The most even steps for a ray looking straight up, spread over `evenReach` at the most (256, the most there are, make 47 m of 12 km).
+   * How far off a cloud is drawn is the far steps' (`farSteps`), whatever stands here. A ray between takes a share between this and
+   * `raisedStepsHorizon` by how high it looks, the empty-air skip crossing what the map proves empty within them; the march's loop is
+   * built to `CLOUD_STEPS_MOST`, so it builds nothing. The steps never give way under load (`cloudDyn.ts`): fewer, longer ones made near
+   * clouds pulse.
    */
   raisedSteps: byQuality('clouds.raisedSteps'),
-  /** And along the horizon, where rays are longest: 256, the same measured option. */
+  /** And along the horizon, where rays are longest. */
   raisedStepsHorizon: byQuality('clouds.raisedStepsHorizon'),
   /**
    * The clouds' own clock run faster than real time (4 December, his go: "the cloud clock speed slider"), so he can watch the clouds
@@ -536,9 +539,9 @@ export const CLOUD_TIER_KEYS = Object.keys(MARCH_ROWS) as (keyof typeof MARCH_RO
 
 /**
  * Those numbers, laid into `CLOUD_TUNE` as a quality is taken but for any set by hand (`QualityStarts`). Below High the clouds take a
- * smaller trace (fewer rays, on foot and in flight), fewer steps (no fewer than keep a near cloud from pulsing), a shorter reach (the far
- * fade sooner, storms included) and fewer light reads (the cone's, a program each: `lightReadsOf`; with the light bake, the live steps the
- * cone's own reads take up to the third's end, `lightPicksOf`); above it, one more light step.
+ * smaller trace (fewer rays, on foot and in flight), longer even steps, a shorter reach (the far fade sooner, storms included) and fewer
+ * light reads (the cone's, a program each: `lightReadsOf`; with the light bake, the live steps the cone's own reads take up to the third's
+ * end, `lightPicksOf`); above it, shorter even steps and one more light step.
  * Under load every quality gives way down the one ladder (`cloudDyn.ts`), from its own trace, never its steps or its reaches.
  */
 export const CLOUD_STARTS = new QualityStarts(CLOUD_TUNE, MARCH_ROWS);
@@ -861,8 +864,8 @@ export function seeFrontOf<N>(o: ShapeOps<N>, inv: N, meanD: N, band: N): N {
  *   1. The share of the distance, held between the shortest and longest.
  *   2. Raised, where that would spend the steps left before the ray's end, to the least growth that still reaches it: steps growing
  *      by a share s a step from `at` reach `at` (1 + s)^left, so s = (end / at)^(1 / left) - 1 (the gaps between bands counted as if
- *      marched, so a little long). With every dial at its start this never binds; a smaller cloud scale, fewer far steps or a smaller
- *      share make it, and the clouds then reach the end coarser instead of stopping short of it.
+ *      marched, so a little long). At the starts this binds only on a long ray to a storm's reach; a smaller cloud scale, fewer far steps,
+ *      a smaller share or a shorter even part make it sooner, and the clouds then reach the end coarser instead of stopping short of it.
  *   3. Held to `growth` over the step before, so the join with the even steps eases in, unless steps growing by `growth` from here
  *      could not reach the end in the steps left at all (few far steps, a small growth): then reaching it wins.
  * Allocates nothing.

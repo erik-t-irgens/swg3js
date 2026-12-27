@@ -14335,6 +14335,7 @@ class App {
       case 'cloudFps':
       case 'cloudGiveWay':
       case 'cloudSharpness':
+      case 'cloudFine':
       case 'cloudReach':
         // The player's own number in the quality's place, or the quality's again; one the debug menu holds stays where it is (the
         // page says so beside the row). The clouds read it at their next frame, as they do a slider's.

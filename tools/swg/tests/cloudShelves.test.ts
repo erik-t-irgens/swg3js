@@ -182,7 +182,7 @@ async function dialsWith(row: string, to: string): Promise<DialSet> {
   const more = [...new Set(dials.map((d) => rowOf(d.key)))].filter((k) => !known.has(k));
   // (A slider made since needs a place of its own, which `shelfFaults` asks, and nothing here.)
   if (more.length) console.log(`     on a shelf, and in no list here: ${more.join(', ')}`);
-  ok(dials.filter((d) => d.players).map((d) => d.key).sort().join() === 'tune.give.fps,tune.give.on,tune.march.reach,tune.march.trace', 'the four the owner gave to players carry the mark');
+  ok(dials.filter((d) => d.players).map((d) => d.key).sort().join() === 'tune.give.fps,tune.give.on,tune.march.evenReach,tune.march.raisedSteps,tune.march.raisedStepsHorizon,tune.march.reach,tune.march.trace', 'the four numbers the owner gave to players carry the mark, and the three "Fine clouds" moves together');
   // Its place taken out of a row, another shelf's given, a row lost: each is told.
   const trace = rowText('trace', 'Trace size');
   const noPlace = wrongPlaces(await dialsWith(trace, trace.replace(/, 'sharp'\],$/, ", undefined as never],")));

@@ -2406,7 +2406,7 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
     // step's distance weighed by what of it reaches the eye, T(1 - e), whose weights sum to what the ray let go, 1 - T, so one value
     // more is carried, not two. His point is the history's alone (`resolveGraph` reprojects by it), this the composite's and the motion's.
     const hSum = float(0).toVar('swgCloudHSum');
-    // Past the even part (the ray's first `evenReach` of in-band length, his 256 steps over it), the same ray goes on through its bands
+    // Past the even part (the ray's first `evenReach` of in-band length, its even steps over it), the same ray goes on through its bands
     // to their reach (`reach`, a storm layer's `stormReach`) in far steps: `grow` (T0.w) of the step's distance from the lens, never
     // under `nearStep` (T14.y) nor over `farStep` (T14.z), each times the scale but the share; at most `farSteps` (T1.x) of them. Each
     // far sample sits the far fraction (`jit`, below; `jitter` 0: the step's middle) into its own step. The far part starts where
