@@ -6,7 +6,7 @@
 //   node tools/swg/cli.mjs list <swg-dir> [filter]                list files across archives (search priority applied)
 //   node tools/swg/cli.mjs extract <swg-dir> <path-in-archive> <out-file>
 //   node tools/swg/cli.mjs dump <file.iff> | <swg-dir> <path-in-archive> [--strings] [--hex]   print an IFF tree (--strings lists every readable string in each chunk, --hex every chunk's bytes with the floats they would be)
-//   node tools/swg/cli.mjs weapons <swg-dir> <out-dir> [--limit=N] [--no-icons]   every weapon the game can hold, with its class, name, hands and picture, under <out-dir>/weapons;
+//   node tools/swg/cli.mjs weapons <swg-dir> <out-dir> [--limit=N] [--no-icons]   every weapon the game can hold, with its class, name, hands and picture, and the weapons of ours (manifests/ours-entries.json), under <out-dir>/weapons;
 //                                                                  also the Force's own effects (the pt_force_ particles, the pl_force_ client effects and the beam appearances) as the manifest's `powers` block
 //   node tools/swg/cli.mjs ships <swg-dir> <out-dir> [--limit=N] [--match=yacht] [--glass=<regex>]   every ship a player can fly, with its interior when it has one, under <out-dir>/ships (--match redoes those ships only; --glass=<regex> marks more shaders as glass);
 //                                                                  also the game's projectile table with every bolt and hit effect as projectiles.json,
@@ -27,7 +27,7 @@
 //   node tools/swg/cli.mjs pack <swg-dir> <spec.json> <out-dir>    build a game asset pack from a spec (see packs/)
 //   node tools/swg/cli.mjs planets <swg-dir>                        list the world snapshots in the archives and where each would centre
 //   node tools/swg/cli.mjs pois <swg-dir> <planet>|all <out-dir>    (re)write just pois.json and gates.json for packs converted already
-//   node tools/swg/cli.mjs creatures <swg-dir> <out-dir>              every planet's creature as a skinned GLB under <out-dir>/creatures/
+//   node tools/swg/cli.mjs creatures <swg-dir> <out-dir>              every planet's creature and every mount, those of ours too, as a skinned GLB under <out-dir>/creatures/
 //   node tools/swg/cli.mjs mobiles <swg-dir> <out-dir> [--only=creatures,droids,npcs,dressed,specials] [--match=re] [--limit=N] [--skip-existing] [--core3=<dir>|none] [--max-variants=32] [--plan]
 //                                                                  every creature, droid and NPC for the spawner under <out-dir>/mobiles: models, shared animation packs, catalogue.json
 //   node tools/swg/cli.mjs sat <swg-dir> <x.sat | object/mobile/shared_x.iff> <out.glb> [--anim=all|idle,walk] [--var=skin_color=3,...] [--wear=object/tangible/wearables/...,...]
@@ -41,7 +41,7 @@
 //   node tools/swg/cli.mjs clips-apply <model.glb> <in.clips> [--drop=BOTH_]   put a bundle's animations back onto a model, joints matched by name
 //   node tools/swg/cli.mjs jka-clips <player.glb> <jka-dir> [--jka-anims=...]   re-import Jedi Academy's clips into a converted player GLB (no SWG archives needed)
 //   node tools/swg/cli.mjs jka-extract <jka-dir> <out-dir>                 copy the humanoid skeleton and animation.cfg out of the pk3 archives
-//   node tools/swg/cli.mjs gallery <swg-dir> <out-dir> [--jka=<dir>] [--only=houses,vehicles,weapons,anims,interiors] [--limit=N]
+//   node tools/swg/cli.mjs gallery <swg-dir> <out-dir> [--jka=<dir>] [--only=houses,vehicles,weapons,anims,interiors,ours] [--limit=N]
 //                                                                  a flat development world under <out-dir>/gallery: every player house, vehicle and
 //                                                                  weapon in rows, and every animation from both games on a grid of player models
 //                                                                  (dressed in a shirt, trousers and shoes unless --wear says otherwise); a vehicle
@@ -164,7 +164,7 @@
 //                                                                  cloning facility, the sign over a cantina's door. Same source and same rule as
 //                                                                  travel, keeping everything travel does not, as <pack>/fittings.json
 //   node tools/swg/cli.mjs deeds <swg-dir> <out-dir> [--core3=<dir>]   the deeds a player buys a building with: what each makes, its name, its model,
-//                                                                  the footprint grid, its lots and its upkeep, as <out-dir>/deeds.json
+//                                                                  the footprint grid, its lots and its upkeep, and a deed for each house of ours, as <out-dir>/deeds.json
 //   node tools/swg/cli.mjs music <swg-dir> <out-dir>               the player music: one track per instrument per song, as <out-dir>/music
 //                                                                  (about 100 MB). The background score is deliberately left out
 //   node tools/swg/cli.mjs conversations <swg-dir> <out-dir> [--core3=<dir>]   what the game's own people say: the server's conversations
@@ -263,7 +263,7 @@ import { extractClips, readGlb, replaceClips, skinJoints } from './glbclips.mjs'
 import { packClips, retargetClips, unpackClips } from './clipbundle.mjs';
 import { decodePng, encodePng } from './png.mjs';
 import { arrangementSlots, columnSpecies, describeItem, itemPackStatus, newItemCaches, parseSlotDescriptor, readAppearanceTable, speciesColumn, wardrobeChoice, wardrobeFit, PLAYER_SLOTS } from './items.mjs';
-import { oursAsk, oursPassedOver, oursRows, oursStamp, oursTable, oursWardrobePlan } from './oursEntries.mjs';
+import { OURS_COMMANDS, oursAsk, oursCommandKey, oursLine, oursMounts, oursPassedOver, oursRows, oursRowsOf, oursStamp, oursTable, oursWardrobePlan } from './oursEntries.mjs';
 import { iconMeshes, renderThumbnail, thumbTexture } from './thumbnail.mjs';
 import { effectAlphaMode, shaderTextures } from './sht.mjs';
 import { bakeShader, describeShader, describeVariables, loadImage, loadShader, parseBlueprint, parsePalette, preparedShaders, renderBlueprint, renderContext, shaderNeedsBake } from './texrender.mjs';
@@ -278,6 +278,7 @@ import { SANDBOX_ZONE, buildSandbox, pickSkyZone, sandboxStatus } from './sandbo
 import { buildLibrary, libraryStatus } from './library.mjs';
 import { importsStatus } from './imports.mjs';
 import { mountCreatures, riderPoseFor } from './mounts.mjs';
+import { GALLERY_BODY_FORMAT, galleryBodyStatus, inTheCoatOf, vehicleBody } from './vehicleBody.mjs';
 import { borrowedHardpoint, engineRearPoint, gallerySatOptions, galleryPaintStatus, podSeatStatus, sebulbaStatus, skeletalModelEntry } from './gallery.mjs';
 import { pickSaddleHardpoint, saddleEntry, saddleStatus, satHardpoints } from './saddles.mjs';
 import { assembleShip, assemblyStatus, clientChildren, expandPart, partFamilyOf, SHIP_ASSEMBLY_FORMAT } from './shipparts.mjs';
@@ -927,6 +928,15 @@ function boundsFromPositions(mesh) {
   return { min, max };
 }
 
+/** Bring a parsed mesh to `size` metres along its longest side, about its own origin; its normals are as they were. */
+function sizeMesh(mesh, size) {
+  const b = boundsFromPositions(mesh);
+  const k = size / Math.max(b.max[0] - b.min[0], b.max[1] - b.min[1], b.max[2] - b.min[2]);
+  for (const g of mesh.groups) for (const p of g.primitives) for (let i = 0; i < p.positions.length; i++) p.positions[i] *= k;
+  for (const hp of mesh.hardpoints) hp.position = hp.position.map((v) => v * k);
+  mesh.bounds = boundsFromPositions(mesh);
+}
+
 /** Load an appearance as one merged mesh: component parts are baked by their transforms. */
 /**
  * Load every mesh part of an appearance into one merged mesh. Portal buildings keep their
@@ -1017,6 +1027,7 @@ function lodMeshesFor(vfs, source, finestGroups) {
  * the template's appearance). Only the packs the streamer instances ask for them: the placed objects,
  * the flora and the gallery.
  * `opts.windows`: a row of PAINTED_WINDOWS (windowcut.mjs), the window painted on this hull's skin to be cut out of it.
+ * `opts.size`: the metres its longest side is to be, for a thing that has no rooms, levels or effects (a ship's model).
  */
 /** A texture entry's base picture as texels, or null: read back out of the very image the model embeds. */
 const baseTexels = (tex) => {
@@ -1025,6 +1036,7 @@ const baseTexels = (tex) => {
 };
 function convertOne(vfs, appearancePath, outFile, opts = {}) {
   const { mesh, meshPath, partCount, cells, portalGeometry, effects } = loadAppearanceMesh(vfs, appearancePath);
+  if (opts.size) sizeMesh(mesh, opts.size);
   const textures = new Map();
   for (const g of mesh.groups) {
     const t = textureFor(vfs, g.shader, opts);
@@ -2971,8 +2983,6 @@ function floraCardsCurrent(packDir, defs) {
 
 /** The clips a rig's manifest names (its clip list and its speeds), for a named product. */
 const clipNamesOf = (m) => [...(m?.clips ?? []), ...Object.keys(m?.clipSpeeds ?? {})];
-/** The commands that stand entries of ours (oursEntries.mjs), each stamping the table's key into the file `status` reads. */
-const OURS_COMMANDS = new Set(['wardrobe', 'customization', 'mobiles', 'props']);
 /** The dances only SOE's final body table names (`appearance/lat/all_m.lat`, re-issued in publish 58): the named product of a rig converted from it. */
 const LATE_DANCES = /(^|:)dance_3[3-6]$/;
 
@@ -2986,6 +2996,8 @@ const LATE_DANCES = /(^|:)dance_3[3-6]$/;
 function lateStatus(dir, readJson, need) {
   const list = finalNamesList();
   const ours = oursTable();
+  // The paths SOE's final names list brings: an entry of ours on one of them is there only where those files are mounted.
+  const lateNames = new Set((list.rows ?? []).filter((r) => r[0] === 'set').map((r) => String(r[2]).toLowerCase()));
   const swg = options.swg || process.env.SWG || '';
   const probe = list.broken || !swg ? null : probeInstall(swg, list);
   const current = (command) => ({ key: list.broken ? null : list.key, v: LATE_STAMP_VERSION[command] ?? 1 });
@@ -3029,14 +3041,15 @@ function lateStatus(dir, readJson, need) {
       else if (f.stamp && lateWorld(f.stamp) !== 'publish54' && f.stamp.key === current(entry.command).key) counts.current++;
       // A refusal the probe cannot see (its archives unmoved since) is what the line says, since the probe says serves.
       else if (f.stamp?.state === 'refused' && f.stamp.key === current(entry.command).key && f.stamp.why) counts.refused ??= f.stamp.why;
-      // The entries of ours (oursEntries.mjs), by the table's key in the file: every row is a late appearance, so
-      // `oursAsk` asks only where the stamp says SOE's final files were mounted, by the names list (`applied`) or by an
-      // install's own final indexes (`final`). A catalogue never planned with a table of ours is asked for the mobiles'
-      // plain run, which makes every unit again: the one rebuild this wave brings, since its code sits in the mobiles'
-      // code stamp. One planned with another table only needs planning again (`--skip-existing`, the entry's own ask):
-      // a renamed row moves no unit's signature, and a body or garment that changed redoes only its own unit.
-      if (OURS_COMMANDS.has(entry.command)) {
-        const why = oursAsk(f.json.ours ?? null, f.stamp, ours);
+      // The entries of ours (oursEntries.mjs), by the command's own key in the file: where its every row is one of SOE's
+      // late files, `oursAsk` asks only where the stamp says those were mounted, by the names list (`applied`) or by an
+      // install's own final indexes (`final`). A catalogue never planned with a table of ours was made by other code (the
+      // reading of it is part of the mobiles' code stamp), so it is asked for the mobiles' plain run, which makes every
+      // unit again. One planned with another table only needs planning again (`--skip-existing`, the entry's own ask):
+      // a renamed row moves no unit's signature, and a body or garment that changed redoes only its own unit. The
+      // gallery's section of them and the deeds read off it are asked for one after the other in `packStatus`.
+      if (entry.command in OURS_COMMANDS && entry.command !== 'gallery' && entry.command !== 'deeds') {
+        const why = oursAsk(f.json.ours ?? null, f.stamp, ours, entry.command, (p) => lateNames.has(p));
         if (why && entry.command === 'mobiles' && !f.json.ours) need(`mobiles <swg-dir> ${dir} --retail-only`, `${f.rel} was ${why}`);
         else if (why) ask(f.what, why, f.rel);
       }
@@ -3783,6 +3796,13 @@ function packStatus(dir) {
     // Anakin's pod (which lives in the same archive) and not Sebulba's (gallery.mjs `sebulbaStatus`).
     const sebulba = sebulbaStatus(readJson(join(dir, 'gallery/gallery.json')));
     if (sebulba.stale && !podsStale && !vehiclePaint.stale) need(`gallery <swg-dir> ${dir} --only=vehicles --retail-only`, sebulba.why);
+    // The bodies the client's own table names (vehicleBody.mjs), its own `if` in the same way.
+    const bodies = galleryBodyStatus(gallery, readJson(join(dir, 'gallery/gallery.json')));
+    if (bodies.stale) need(podsStale ? `gallery <swg-dir> ${dir} --retail-only` : `gallery <swg-dir> ${dir} --only=vehicles --retail-only`, bodies.why);
+    // The houses and buildings of ours (oursEntries.mjs), a section of their own, its own `if` in the same way. The
+    // buildings lie in the older archives, so it is asked whatever the late stamp says.
+    const oursWhy = oursAsk(gallery.ours ?? null, null, oursTable(), 'gallery', () => false);
+    if (oursWhy) need(podsStale ? `gallery <swg-dir> ${dir} --retail-only` : `gallery <swg-dir> ${dir} --only=ours --retail-only`, `gallery/manifest.json was ${oursWhy}`);
   }
   // The deeds a player buys a building with, which was the other pack nothing reported: without it
   // the Housing tab is empty and no building can be put down at all. It checks each deed against the
@@ -3798,6 +3818,10 @@ function packStatus(dir) {
       const withModel = rows.filter((d) => d.model).length;
       console.log(`  deeds: ${rows.length} buildings a player can buy, ${withModel} with a model this game draws`);
       if ((deedPack.version ?? 0) !== DEED_PACK_VERSION) need(`deeds <swg-dir> ${dir} --retail-only`, 'the deeds were written in an older shape than this build reads');
+      // The houses of ours (oursEntries.mjs), each a deed over the gallery's model of it. Asked once whatever the late
+      // stamp says: a run stamps what it found, so an install without the house's file is not asked again.
+      const oursWhy = oursAsk(deedPack.ours ?? null, null, oursTable(), 'deeds', () => false);
+      if (oursWhy) need(`deeds <swg-dir> ${dir} --retail-only`, `deeds.json was ${oursWhy}`);
     }
   }
   // The permanent placements this build ships (`public/placements/`): which packs their rows need that this
@@ -5126,11 +5150,21 @@ switch (cmd) {
       if (have) have.mount = true;
       else wanted.push({ id: m.id, template: m.template, mount: true });
     }
+    // The mounts of ours (oursEntries.mjs), after every template's: a saddled body no template names, ridden as the mount
+    // it is another make of is ridden (its row of the mount tables, by that mount's own appearance).
+    const ours = oursTable();
+    const oursPlan = flags.has('--no-mounts') ? { take: [], missing: 0 } : oursMounts(ours, wanted, (p) => vfs.has(p));
+    const oursCount = { taken: 0, missing: oursPlan.missing };
+    wanted.push(...oursPlan.take);
     const match = options.match ? new RegExp(options.match, 'i') : null;
     const list = [];
     // A matched run redoes some creatures and keeps the rest of the manifest as it was.
     const old = match && existsSync(join(outDir, 'manifest.json')) ? JSON.parse(readFileSync(join(outDir, 'manifest.json'), 'utf8')).creatures ?? [] : [];
-    for (const { id, template, mount } of wanted) {
+    const satOf = (template) => {
+      const raw = resolveTemplateString(vfs, template, ['appearanceFilename'], new Map());
+      return raw ? raw.replace(/\\/g, '/').replace(/^\//, '') : null;
+    };
+    for (const { id, template, mount, ours: row, like } of wanted) {
       if (match && !match.test(id)) {
         const kept = old.find((c) => c.id === id);
         if (kept) list.push(kept);
@@ -5139,9 +5173,9 @@ switch (cmd) {
       const out = join(outDir, `${id}.glb`);
       try {
         // How a rider sits on it, from the mount tables: the saddle its body takes, the riding clip's pose.
-        const satRaw = resolveTemplateString(vfs, template, ['appearanceFilename'], new Map());
-        const satPath = satRaw ? satRaw.replace(/\\/g, '/').replace(/^\//, '') : null;
-        const ride = satPath ? riderPoseFor(vfs, satPath) : null;
+        const satPath = row ? row.appearance : satOf(template);
+        const ridden = row ? satOf(like) : satPath;
+        const ride = ridden ? riderPoseFor(vfs, ridden) : null;
         // Where its saddle hangs: its own mesh's saddle hardpoint, else the one the appearance the
         // tables list carries (bantha_hue.sat for bantha.sat) when both are built on one skeleton.
         let pick = null;
@@ -5177,7 +5211,8 @@ switch (cmd) {
           }
           saddle = saddleEntry({ appearance, file: conv.file, player: conv.player, joint: onJoint?.joint ?? null, from: onJoint ? (pick?.from ?? info.sat) : null });
         }
-        list.push({ id, file: `creatures/${id}.glb`, template, clips: info.animations, clipSpeeds: info.clipSpeeds ?? {}, bounds: info.bounds, ...(ride ? { riderPose: ride.pose } : {}), ...(mount ? { mount: true } : {}), hardpoints: hardpointNames, ...(saddle ? { saddle } : {}) });
+        if (row) oursCount.taken++;
+        list.push({ id, file: `creatures/${id}.glb`, template: row ? null : template, ...(row ? { name: row.name, ours: true, like: row.like } : {}), clips: info.animations, clipSpeeds: info.clipSpeeds ?? {}, bounds: info.bounds, ...(ride ? { riderPose: ride.pose } : {}), ...(mount ? { mount: true } : {}), hardpoints: hardpointNames, ...(saddle ? { saddle } : {}) });
         const seated = saddle?.joint ? `, saddle on its ${saddle.joint} joint` : saddle ? ', saddle where the back is guessed' : hardpointNames.some((n) => n.toLowerCase() === 'player') ? ', rides its own player point' : '';
         console.log(`${id}: ${info.joints} joints, ${info.meshes.reduce((a, m) => a + m.triangles, 0)} tris, clips ${info.animations.join(', ')}${info.missing.length ? `, missing ${info.missing.length}` : ''}${ride ? `, ridden as ${ride.pose}` : ', not in the mount tables'}${mount ? ' (a mount)' : ''}${seated}`);
       } catch (err) {
@@ -5191,8 +5226,11 @@ switch (cmd) {
     const creaturesFormat = match ? Math.min(MATERIAL_FORMAT, oldCreatures?.materialFormat ?? 1) : MATERIAL_FORMAT;
     // And its late stamp the same way: a matched run keeps the one the list had (`lateFor`).
     const creaturesLate = lateFor(vfs, 'creatures', { partial: !!match, old: oldCreatures });
-    writeFileSync(join(outDir, 'manifest.json'), JSON.stringify({ materialFormat: creaturesFormat, ...(creaturesLate ? { late: creaturesLate } : {}), creatures: list }, null, 2));
+    // And the entries of ours it stood, by its own key in the table: a matched run keeps the one the list had.
+    const creaturesOurs = match || flags.has('--no-mounts') ? (oldCreatures?.ours ?? null) : oursStamp(ours, 'creatures', oursCount.taken, oursCount.missing);
+    writeFileSync(join(outDir, 'manifest.json'), JSON.stringify({ materialFormat: creaturesFormat, ...(creaturesLate ? { late: creaturesLate } : {}), ...(creaturesOurs ? { ours: creaturesOurs } : {}), creatures: list }, null, 2));
     console.log(`creatures: ${list.length} (${list.filter((c) => c.mount).length} mounts) -> ${join(outDir, 'manifest.json')}`);
+    console.log(`   ${oursLine(ours, oursCount.taken, oursCount.missing)}`);
     printEffectSummary();
     break;
   }
@@ -5203,6 +5241,7 @@ switch (cmd) {
     if (!pos[2]) usage();
     const vfs = mount(pos[1]);
     const outRoot = pos[2];
+    const ours = oursTable();
     // SOE's final names list joins the key only when it applied, so every unit is made again from SOE's final files
     // where it did and kept where it could not; its stamp rides in the catalogue's `options.source.late`.
     const source = M.sourceStampOf({ retailOnly: flags.has('--retail-only'), archives: vfs.archives.map((a) => [basename(a.path).toLowerCase(), statSync(a.path).size]), late: lateStampOf(vfs, 'mobiles') });
@@ -5227,8 +5266,9 @@ switch (cmd) {
       source,
       code: mobilesCodeStamp(),
       core3Stats,
-      // The bodies of ours (oursEntries.mjs): its NPC rows planned beside the templates.
-      ours: oursTable(),
+      // The bodies of ours (oursEntries.mjs): its NPC rows planned beside the templates. The run stamps its catalogue with
+      // the table's `key` itself, and its own text is part of what every mobile is kept by, so the key is changed here.
+      ours: { ...ours, key: oursCommandKey(ours, 'mobiles') },
       options: {
         plan: flags.has('--plan'),
         skipExisting: flags.has('--skip-existing'),
@@ -5404,13 +5444,24 @@ switch (cmd) {
     const slotNamesSeen = new Set();
     let took = 0, tableMissing = 0, unconverted = 0, unseen = 0, duplicates = 0;
     let done = 0;
-    // The garments and hairstyles of ours (oursEntries.mjs `oursWardrobePlan`), after every template: the late appearance
-    // files no template names, each stood as a template's entry is and marked ours. A row is taken in a folder of a gender
-    // its fits name; a row built for another skeleton (an Ithorian's halo in a human folder) is passed over quietly
-    // (`oursPassedOver`), and one whose appearance the mount has not got is counted and left out.
+    // The garments and hairstyles of ours (oursEntries.mjs `oursWardrobePlan`), after every template: appearance files no
+    // template names, each stood as a template's entry is and marked ours. A row is taken in a folder of a gender its fits
+    // name, or that the piece it is like is worn by; a row built for another skeleton (an Ithorian's halo in a human
+    // folder) is passed over quietly (`oursPassedOver`), and one whose appearance the mount has not got is counted and
+    // left out.
     const ours = oursTable();
     const speciesOfGender = [...new Set(Object.keys(appearanceTable.values().next().value ?? {}).map(columnSpecies).filter(Boolean))];
-    const oursPlan = oursWardrobePlan(ours, { gender, kinds, has, match, speciesOfGender });
+    // One of the game's own pieces, by its id, as a row that is another make of it reads it (`oursLike`): its template's
+    // appearance and arrangement, and its row of the appearance table by species.
+    const likeOf = (id) => {
+      const tpl = templates.find((t) => t.endsWith(`/shared_${id}.iff`));
+      const sat = tpl ? resolveTemplateString(vfs, tpl, ['appearanceFilename'], new Map()) : null;
+      if (!sat) return null;
+      const row = appearanceTable.get(`shared_${id}`) ?? null;
+      const clean = (p) => String(p ?? '').replace(/\\/g, '/').replace(/^\//, '');
+      return { sat: clean(sat), arrangement: clean(resolveTemplateString(vfs, tpl, ['arrangementDescriptorFilename'], new Map())), row: row && Object.fromEntries(Object.entries(row).map(([c, v]) => [columnSpecies(c), v]).filter(([s]) => s)) };
+    };
+    const oursPlan = oursWardrobePlan(ours, { gender, kinds, has, match, speciesOfGender, speciesId, likeOf });
     const sources = [...templates.map((tpl) => ({ tpl, oursItem: null, kind: tpl.split('/')[2] })), ...oursPlan.take.map((o) => ({ tpl: null, oursItem: o, kind: o.kind }))];
     const oursCount = { taken: 0, missing: oursPlan.missing, otherSkeleton: 0 };
     for (const { tpl, oursItem, kind } of sources) {
@@ -5423,7 +5474,7 @@ switch (cmd) {
       for (const alt of desc.slots ?? []) for (const slot of alt) slotNamesSeen.add(slot);
       const row = oursRow ? null : (appearanceTable.get(`shared_${id}`) ?? null);
       try {
-        let satPath = oursRow ? oursRow.appearance : resolveTemplateString(vfs, tpl, ['appearanceFilename'], new Map());
+        let satPath = oursRow ? oursItem.sat : resolveTemplateString(vfs, tpl, ['appearanceFilename'], new Map());
         if (!satPath) throw new Error('no appearance in its template chain');
         satPath = satPath.replace(/\\/g, '/').replace(/^\//, '');
         // The gender swap below, as the template alone would have had it: what "took the table's appearance" counts against.
@@ -5486,12 +5537,24 @@ switch (cmd) {
         if (choice.took) took++;
         const { entries, info, drawn, usedOtherGender } = made;
         satPath = made.satPath;
+        // The cuts of a piece of ours that other bodies wearing from this folder have (`oursLike`): each converted beside it,
+        // and one built for another skeleton is a body that wears from a folder of its own, blocked here.
+        const cuts = [];
+        const elsewhere = [];
+        for (const cut of oursItem?.cuts ?? []) {
+          try {
+            cuts.push({ species: cut.species, sat: cut.sat, made: wearFrom(cut.sat) });
+          } catch (err) {
+            if (oursPassedOver(err)) elsewhere.push(...cut.species);
+            else failed.push(`${id} (${basename(cut.sat)}): ${err.message}`);
+          }
+        }
         // What the piece takes: a colour of the game's wherever a recipe on it reads one; failing that, a dye of
         // ours on every material that can take one (dye.mjs), worked out from the images its GLBs embed. Hair
         // takes none: the four styles the game gave no colour (the Singing Mountain Clan's) are left as they are.
-        const meshNames = new Set(entries.map((e) => e.name));
+        const meshNames = new Set([made, ...cuts.map((c) => c.made)].flatMap((x) => x.entries.map((e) => e.name)));
         if (dyeOn && kind !== 'hair' && !recipes.some((r) => meshNames.has(r.mesh) && readsVariable(r))) {
-          for (const m of made.meshes) {
+          for (const m of [made, ...cuts.map((c) => c.made)].flatMap((x) => x.meshes)) {
             if (dyedMeshes.has(m.name)) continue;
             const targets = [];
             for (const material of new Set(m.kept.map((g) => g.shader))) {
@@ -5536,8 +5599,16 @@ switch (cmd) {
         // ours carries what its plan marks it with instead (`oursWardrobePlan`'s `mark`): `ours`, the `fit` that blocks
         // the gender's bodies its fits leave out, and a hairstyle's own fits (`hairOfSpecies`).
         const fit = oursItem ? undefined : wardrobeFit(row, gender, satPath, has, speciesId);
+        // One item whatever body wears it: the cuts go on the entry with the bodies they are for, and what their shaders
+        // take joins the item's own variables.
+        for (const c of cuts) for (const [k, v] of c.made.info.variables) {
+          const have = info.variables.get(k);
+          if (!have) info.variables.set(k, v);
+          else for (const mesh of v.meshes) if (!have.meshes.includes(mesh)) have.meshes.push(mesh);
+        }
+        const mark = oursItem ? { ...oursItem.mark, ...(elsewhere.length ? { fit: { ...oursItem.mark.fit, block: [...(oursItem.mark.fit?.block ?? []), ...elsewhere].sort() } } : {}), ...(cuts.length ? { cuts: cuts.map((c) => ({ species: c.species, sat: c.sat, parts: c.made.entries })) } : {}) } : {};
         // `colour` (and `dyeCover`) are written once every piece is converted, from the recipes the run ends with.
-        catalogue.push({ id, template: tpl, kind, sat: satPath, gender: usedOtherGender ? (gender === 'm' ? 'f' : 'm') : gender, name: desc.name, description: desc.description, slots: desc.slots, icon, ...(fit ? { fit } : {}), parts: entries, variables: customizationList(vfs, info), ...(oursItem ? oursItem.mark : {}) });
+        catalogue.push({ id, template: tpl, kind, sat: satPath, gender: usedOtherGender ? (gender === 'm' ? 'f' : 'm') : gender, name: desc.name, description: desc.description, slots: desc.slots, icon, ...(fit ? { fit } : {}), parts: entries, variables: customizationList(vfs, info), ...mark });
         if (oursItem) oursCount.taken++;
         done++;
         if (done % 50 === 0) console.log(`  ${done} converted...`);
@@ -5556,9 +5627,10 @@ switch (cmd) {
       for (const r of recipes) (byMesh.get(r.mesh) ?? byMesh.set(r.mesh, []).get(r.mesh)).push(r);
       for (const c of catalogue) {
         if (!c.parts.length) continue;
-        c.colour = colourOf(c.parts.flatMap((p) => byMesh.get(p.name) ?? []));
+        const parts = [...c.parts, ...(c.cuts ?? []).flatMap((x) => x.parts)];
+        c.colour = colourOf(parts.flatMap((p) => byMesh.get(p.name) ?? []));
         if (c.colour !== 'dye') continue;
-        const share = c.parts.reduce((a, p) => ({ shown: a.shown + (dyedMeshes.get(p.name)?.shown ?? 0), covered: a.covered + (dyedMeshes.get(p.name)?.covered ?? 0) }), { shown: 0, covered: 0 });
+        const share = parts.reduce((a, p) => ({ shown: a.shown + (dyedMeshes.get(p.name)?.shown ?? 0), covered: a.covered + (dyedMeshes.get(p.name)?.covered ?? 0) }), { shown: 0, covered: 0 });
         if (share.shown) c.dyeCover = Math.round((share.covered / share.shown) * 1e4) / 1e4;
       }
       // A garment of ours names only the palettes a recipe of it reads: the Kubaz goggles' lens shader carries a
@@ -5583,8 +5655,8 @@ switch (cmd) {
     // file then lists only what it converted and the folder must be converted whole to stand for one world.
     const wardrobePartial = !!match || Number.isFinite(limit) || !['wearables', 'hair'].every((k) => kinds.includes(k));
     const wardrobeLate = lateFor(vfs, 'wardrobe', { partial: wardrobePartial });
-    // The entries of ours it stood (oursEntries.mjs), by the table's key: written by a whole run only, as the late stamp is.
-    const wardrobeOurs = wardrobePartial ? null : oursStamp(ours, oursCount.taken, oursCount.missing);
+    // The entries of ours it stood (oursEntries.mjs), by the wardrobe's own key in the table: written by a whole run only, as the late stamp is.
+    const wardrobeOurs = wardrobePartial ? null : oursStamp(ours, 'wardrobe', oursCount.taken, oursCount.missing);
     writeFileSync(join(outDir, 'wardrobe.json'), JSON.stringify({ species: speciesId, gender, skeleton: baseSkeletonFile, materialFormat: MATERIAL_FORMAT, ...(wardrobeLate ? { late: wardrobeLate } : {}), ...(wardrobeOurs ? { ours: wardrobeOurs } : {}), ...(dyeOn ? { dyeFormat: DYE_FORMAT } : { noDye: true }), items: catalogue }, null, 2));
     if (recipes.length) {
       // The palettes the recipes name, and the three garment palettes no piece names, kept for a picker. Ours is
@@ -5623,7 +5695,7 @@ switch (cmd) {
     console.log(`   ${withMorphs} carry body-shape morphs; ${otherGender} exist only in the other gender's mesh`);
     const counted = itemPackStatus(catalogue);
     console.log(`   ${counted.named} named, ${counted.slotted} with slots, ${counted.iconed} icons, ${counted.fitted} with species rules, ${unseen} worn unseen, ${took} took the table's appearance (${tableMissing} of its paths missing, ${unconverted} would not convert), ${duplicates} repeated ids`);
-    console.log(`   entries of ours: ${oursCount.taken} stood${oursCount.otherSkeleton ? `, ${oursCount.otherSkeleton} built for another skeleton passed over` : ''}${oursCount.missing ? `, ${oursCount.missing} left out: their appearance is not in this mount` : ''}${ours.broken ? ` (the table cannot be used: ${ours.broken})` : ''}`);
+    console.log(`   ${oursLine(ours, oursCount.taken, oursCount.missing, [[oursCount.otherSkeleton, 'built for another skeleton passed over']])}`);
     // Slots the arrangements name that the player has not (a door or a strut in a file that is no garment).
     try {
       if (vfs.has(PLAYER_SLOTS)) {
@@ -5730,8 +5802,8 @@ switch (cmd) {
     const { file, counts } = built;
     const target = join(pos[2], ...CUSTOMIZATION_FILE.split('/'));
     mkdirSync(dirname(target), { recursive: true });
-    // The hairstyles of ours it laid out (oursEntries.mjs), by the table's key, which `status` asks after.
-    const customOurs = oursStamp(ours, counts.ours, counts.oursMissing);
+    // The hairstyles of ours it laid out (oursEntries.mjs), by its own key in the table, which `status` asks after.
+    const customOurs = oursStamp(ours, 'customization', counts.ours, counts.oursMissing);
     if (customOurs) file.ours = customOurs;
     const text = JSON.stringify(withLate(file, vfs, 'customization'));
     writeFileSync(target, text);
@@ -5873,7 +5945,7 @@ switch (cmd) {
     const vfs = mount(pos[1]);
     const outDir = join(pos[2], 'weapons');
     mkdirSync(outDir, { recursive: true });
-    const { buildForcePowers, buildWeapons, forceBeamImage, EXTRA_EFFECTS, WEAPON_CLASSES, wornOnABody } = await import('./weapons.mjs');
+    const { buildForcePowers, buildOursWeapons, buildWeapons, forceBeamImage, EXTRA_EFFECTS, WEAPON_CLASSES, wornOnABody } = await import('./weapons.mjs');
     // The backpack's names, descriptions, hands and pictures (items.mjs, thumbnail.mjs); --no-icons draws none, and
     // then no texture entry carries the reduced copy the pictures are drawn from.
     const itemCaches = newItemCaches();
@@ -5883,8 +5955,7 @@ switch (cmd) {
     const { galleryTemplates } = await import('./gallery.mjs');
     const models = new Map();
     const cache = new Map();
-    const convert = (template) => {
-      const r = resolveTemplateMesh(vfs, template, cache);
+    const convert = (r) => {
       if (r.skip) return { skip: r.skip };
       // **A thing whose whole appearance is a particle effect.** Every other rack item is a model
       // and this was a skip; the dancer's props are the exception and they are most of their own
@@ -6017,7 +6088,14 @@ switch (cmd) {
     // reason the pack has an instrument and an entertainer class. Neither is under object/weapon/,
     // so their folders are scanned beside it.
     const weaponTemplates = [...galleryTemplates(vfs, 'object/weapon/'), ...galleryTemplates(vfs, 'object/tangible/instrument/'), ...galleryTemplates(vfs, 'object/tangible/dance_prop/')];
-    const { weapons, skipped } = buildWeapons(weaponTemplates, { convert, fxFor, describe: (template, id) => describeItem(vfs, template, id, itemCaches) }, { log: console.log, limit });
+    const { weapons, skipped } = buildWeapons(weaponTemplates, { convert: (template) => convert(resolveTemplateMesh(vfs, template, cache)), fxFor, describe: (template, id) => describeItem(vfs, template, id, itemCaches) }, { log: console.log, limit });
+    // The weapons of ours (oursEntries.mjs), after every template's: models no template names, each fired, held and heard
+    // as the weapon it is another make of.
+    const ours = oursTable();
+    const oursBuilt = buildOursWeapons(Number.isFinite(limit) ? [] : oursRows(ours, 'weapon'), weapons, { convert: (row) => convert(resolveAppearanceToMesh(vfs, row.appearance)), has: (p) => vfs.has(p) });
+    weapons.push(...oursBuilt.weapons);
+    skipped.push(...oursBuilt.skipped);
+    console.log(oursLine(ours, oursBuilt.weapons.length, oursBuilt.missing, [[oursBuilt.skipped.length, 'would not convert']]));
     // Effects beyond the guns' own rows (EXTRA_EFFECTS in weapons.mjs): the held triggers' beams,
     // the lightning's muzzle, and the burn a body that has been set alight wears.
     const effects = {};
@@ -6079,7 +6157,8 @@ switch (cmd) {
       },
       { log: console.log },
     );
-    const manifest = withLate({ classes: WEAPON_CLASSES, weapons, skipped, saberColors, effects, powers, materialFormat: MATERIAL_FORMAT }, vfs, 'weapons');
+    const weaponsOurs = Number.isFinite(limit) ? null : oursStamp(ours, 'weapons', oursBuilt.weapons.length, oursBuilt.missing);
+    const manifest = withLate({ classes: WEAPON_CLASSES, weapons, skipped, saberColors, effects, powers, materialFormat: MATERIAL_FORMAT, ...(weaponsOurs ? { ours: weaponsOurs } : {}) }, vfs, 'weapons');
     writeFileSync(join(outDir, 'manifest.json'), JSON.stringify(manifest, null, 2));
     console.log(`-> ${outDir}: ${weapons.length} weapons in ${models.size} models, ${skipped.length} left out (listed in manifest.json; I in game opens the rack, the Weapons tab); ${fxCache.size} weapon effect rows, ${particleCountFor(outDir)} particle effects; ${weapons.filter((w) => w.name).length} named, ${weapons.filter((w) => w.icon).length} with icons`);
     if (powers.skipped.length) console.log(`   the Force's files left out:\n${powers.skipped.map((s) => `     ${s.file}  (${s.why})`).join('\n')}`);
@@ -6839,12 +6918,12 @@ switch (cmd) {
   }
 
   case 'gallery': {
-    // <swg-dir> <out-dir> [--jka=<dir>] [--only=houses,vehicles,weapons,anims,interiors] [--limit=N]
+    // <swg-dir> <out-dir> [--jka=<dir>] [--only=houses,vehicles,weapons,anims,interiors,ours] [--limit=N]
     if (!pos[2]) usage();
     const vfs = mount(pos[1]);
     const outDir = join(pos[2], 'gallery');
     mkdirSync(outDir, { recursive: true });
-    const { buildGallery, galleryTemplates, interiorLayouts, labelOf, vehiclePaint, GALLERY_PAINT_FORMAT, GALLERY_SECTIONS } = await import('./gallery.mjs');
+    const { buildGallery, galleryTemplates, interiorLayouts, labelOf, oursExhibits, vehiclePaint, GALLERY_PAINT_FORMAT, GALLERY_SECTIONS } = await import('./gallery.mjs');
     const { parsePob } = await import('./pob.mjs');
     const models = new Map();
     const cache = new Map();
@@ -6862,6 +6941,7 @@ switch (cmd) {
         })
       : null;
     const paintNotes = new Set();
+    const ownAppearances = new Map();
     /** A vehicle model's paint from the shaders it kept, or null (gallery.mjs vehiclePaint); the bakes' images let go after each. */
     const paintOf = (shaders) => {
       const r = vehiclePaint(shaders, paintMaker);
@@ -6873,34 +6953,32 @@ switch (cmd) {
     // One template into the pack's models, as the snapshot does it (static, portal building, or a skeletal thing at its bind pose).
     // With `appearance`, that file rather than the template's own: a station's portal layout, where the template names the hull.
     const convert = (template, appearance = null, exhibit = null) => {
-      const vehicle = !!paintMaker && /^object\/mobile\/vehicle\//.test(template ?? '');
-      let r = appearance ? resolveAppearanceToMesh(vfs, appearance) : resolveTemplateMesh(vfs, template, cache);
+      const ofVehicles = /^object\/mobile\/vehicle\//.test(template ?? '');
+      const vehicle = !!paintMaker && ofVehicles;
+      // A vehicle is shown by the body the client's mount tables name for the appearance its template names, which for
+      // most is a stand-in nobody sees (vehicleBody.mjs); the tables key the rider's pose on that same appearance.
+      const own = ofVehicles && !appearance ? resolveTemplateString(vfs, template, ['appearanceFilename'], ownAppearances) : null;
+      const body = own ? vehicleBody(vfs, own) : null;
+      if (own && !body) return { skip: `vehicle body missing: ${own}` };
+      let r = appearance ? resolveAppearanceToMesh(vfs, appearance) : body ? resolveAppearanceToMesh(vfs, body.appearance) : resolveTemplateMesh(vfs, template, cache);
       if (r.skip) return { skip: r.skip };
-      // A rideable vehicle's skeletal appearance (pv_<name>.sat) is a two-joint placeholder with a
-      // 10 cm box for a mesh; the visible body is the static appearance of the same name, which the
-      // client attaches at run time. Show that one.
-      const pv = r.skeletal && /^appearance\/pv_(.+)\.sat$/i.exec(r.skeletal);
-      // The skeletal appearance is what the mount tables key the rider's pose on, body or not.
-      const ridden = r.skeletal;
+      if (body && !r.skeletal) r = { ...r, source: `${body.appearance} (the body of ${own})` };
+      // A body with no animation table walks as its twin does: read as the twin, with its own meshes in the twin's place.
+      const coat = body?.walksAs ? inTheCoatOf(vfs, r.skeletal, body.walksAs) : null;
+      const sat = coat ? body.walksAs : r.skeletal;
+      // Its rider sits as the twin's too: the plain AT-RT's row names the riding clip's file where a pose belongs.
+      const ridden = coat ? body.walksAs : (own ?? r.skeletal);
       // A skeletal vehicle with an animation table of its own (the walkers, the basilisk) walks
-      // with its clips; one on the shared placeholder table (monstrosity.lat: the pod racers,
-      // the pv_ placeholders) is a still model.
+      // with its clips; one on the shared placeholder table (monstrosity.lat: some of the pod
+      // racers) is kept with its joints and no clip.
       let animated = false;
       if (r.skeletal) {
         try {
-          const lat = [...parseSat(readIff(vfs, r.skeletal)).animationTables.values()][0] ?? '';
+          const lat = [...parseSat(readIff(vfs, sat)).animationTables.values()][0] ?? '';
           animated = !!lat && !/monstrosity\.lat$/i.test(lat);
         } catch {
           animated = false;
         }
-      }
-      if (pv && !animated) {
-        const x = pv[1];
-        const candidates = [`appearance/${x}.apt`, `appearance/${x}.lod`, `appearance/lod/${x}.lod`, `appearance/${x}.msh`, `appearance/mesh/${x}.msh`, `appearance/mesh/${x}_l0.msh`];
-        const found = candidates.find((c) => vfs.has(c));
-        const body = found ? resolveAppearanceToMesh(vfs, found) : null;
-        if (body && !body.skip) r = { ...body, source: `${found} (the body of ${r.skeletal})` };
-        else return { skip: `vehicle placeholder ${r.skeletal} with no body found (tried ${x}.apt/.lod/.msh)` };
       }
       if (r.particle) return { skip: 'particle effect' };
       let id;
@@ -6912,7 +6990,7 @@ switch (cmd) {
             // skeleton with, and engine points of ours at its engine joints' rear middles, all worked out here from the archives.
             const extra = exhibit?.seatFrom || exhibit?.engines ? exhibitHardpoints(vfs, exhibit) : null;
             // Its hardpoints kept under their joints: a pod racer's pilot sits on its own `player` point.
-            const info = convertSat(vfs, r.skeletal, join(outDir, `${id}.glb`), { ...gallerySatOptions(animated, CREATURE_CLIPS, vehicle), ...(extra ? { extraHardpoints: extra.borrowed, moreHardpoints: extra.worked } : {}) });
+            const info = convertSat(coat ?? vfs, sat, join(outDir, `${id}.glb`), { ...gallerySatOptions(animated, CREATURE_CLIPS, vehicle), ...(extra ? { extraHardpoints: extra.borrowed, moreHardpoints: extra.worked } : {}) });
             if (extra) {
               const kept = new Set((info.hardpoints ?? []).map((h) => h.name));
               info.hardpointsFrom = Object.fromEntries(Object.entries(extra.from).filter(([n]) => kept.has(n)));
@@ -6930,7 +7008,7 @@ switch (cmd) {
           }
         } else {
           const single = r.parts.length === 1 && !r.parts[0].transform && !r.effects?.length && !r.parts[0].hardpoints?.length;
-          id = familyOf(single ? r.parts[0].mesh : r.appearance);
+          id = exhibit?.id ?? familyOf(single ? r.parts[0].mesh : r.appearance);
           if (!models.has(id)) {
             // With the client's own lower detail levels (step 7): the gallery is a world the streamer places too.
             const conv = convertOne(vfs, single ? r.parts[0].mesh : r.appearance, join(outDir, `${id}.glb`), { lods: r.appearance ?? true, ...(vehicle ? { paint: true } : {}) });
@@ -6938,7 +7016,7 @@ switch (cmd) {
             const bounds = conv.flipX ? { min: [-b.max[0], b.min[1], b.min[2]], max: [-b.min[0], b.max[1], b.max[2]] } : b;
             const effects = attachedEffects(vfs, conv.effects, outDir);
             const paint = vehicle ? paintOf(conv.shaders) : null;
-            models.set(id, { id, source: r.source ?? r.appearance, file: `${id}.glb`, bounds, triangles: conv.tris, textured: conv.textured, shaders: conv.shaders.length, parts: conv.partCount, ...(conv.cells ? { cells: conv.cells, portals: conv.portals ?? [] } : {}), ...(effects.length ? { effects } : {}), ...(conv.lods ? { lods: conv.lods } : {}), ...(paint ? { paint } : {}), ...(conv.tris ? {} : { failed: 'no triangles' }) });
+            models.set(id, { id, source: r.source ?? r.appearance, file: `${id}.glb`, bounds, triangles: conv.tris, textured: conv.textured, shaders: conv.shaders.length, parts: conv.partCount, ...(conv.cells ? { cells: conv.cells, portals: conv.portals ?? [] } : {}), ...(effects.length ? { effects } : {}), ...(conv.lods ? { lods: conv.lods } : {}), ...(paint ? { paint } : {}), ...(exhibit?.lookOnly ? { lookOnly: true } : {}), ...(exhibit?.looseDoorways ? { looseDoorways: true } : {}), ...(conv.tris ? {} : { failed: 'no triangles' }) });
             if (!conv.tris) console.log(`  ${template}: converted with no triangles`);
           }
         }
@@ -6983,9 +7061,12 @@ switch (cmd) {
       console.log(`  the last build could not be read (${err.message}); building only what --only names`);
       existing = null;
     }
+    const ours = oursTable();
+    const oursHere = oursRowsOf(ours, 'gallery').filter((row) => vfs.has(row.appearance));
     const g = buildGallery({ log: console.log, only, limit, existing }, {
       convert,
       convertAnims,
+      ours: () => oursExhibits(oursHere),
       keepModels: (ids) => {
         for (const id of ids) if (!models.has(id) && existing?.models?.has(id)) models.set(id, existing.models.get(id));
       },
@@ -7016,6 +7097,11 @@ switch (cmd) {
     let galleryLods = LOD_FORMAT;
     // And the vehicles' paint stamp, which only a run that built the vehicles writes.
     let galleryPaint = paintMaker ? GALLERY_PAINT_FORMAT : 0;
+    // And the stamp of the bodies they are shown by, the same way.
+    let galleryBody = paintMaker ? GALLERY_BODY_FORMAT : 0;
+    // And the stamp of the houses and buildings of ours, the same way.
+    const oursGone = oursRowsOf(ours, 'gallery').length - oursHere.length;
+    let galleryOurs = only.includes('ours') && !Number.isFinite(limit) ? oursStamp(ours, 'gallery', oursHere.length, oursGone) : null;
     // And its late stamp (finalnames.mjs): the sections a partial run keeps stand for the world they were converted
     // from, so a run of some sections keeps the stamp the last whole run wrote.
     let galleryLate = lateStampOf(vfs, 'gallery');
@@ -7024,7 +7110,11 @@ switch (cmd) {
         const was = JSON.parse(readFileSync(join(outDir, 'manifest.json'), 'utf8'));
         galleryFormat = was.materialFormat ?? 1;
         galleryLods = was.lodFormat ?? 0;
-        if (!paintMaker) galleryPaint = was.paintFormat ?? 0;
+        if (!paintMaker) {
+          galleryPaint = was.paintFormat ?? 0;
+          galleryBody = was.bodyFormat ?? 0;
+        }
+        if (!only.includes('ours')) galleryOurs = was.ours ?? null;
         galleryLate = lateFor(vfs, 'gallery', { partial: true, old: was });
       } catch {
         galleryFormat = 1;
@@ -7042,11 +7132,12 @@ switch (cmd) {
       for (const n of paintNotes) console.log(`   paint: ${n}`);
     }
     const galleryModels = [...models.values()].filter((m) => m && !m.failed);
-    writeFileSync(join(outDir, 'manifest.json'), JSON.stringify({ planet: 'gallery', materialFormat: galleryFormat, lodFormat: galleryLods, ...(galleryPaint ? { paintFormat: galleryPaint } : {}), ...(galleryLate ? { late: galleryLate } : {}), categories: { layout: galleryModels } }, null, 2));
+    writeFileSync(join(outDir, 'manifest.json'), JSON.stringify({ planet: 'gallery', materialFormat: galleryFormat, lodFormat: galleryLods, ...(galleryPaint ? { paintFormat: galleryPaint } : {}), ...(galleryBody ? { bodyFormat: galleryBody } : {}), ...(galleryOurs ? { ours: galleryOurs } : {}), ...(galleryLate ? { late: galleryLate } : {}), categories: { layout: galleryModels } }, null, 2));
     console.log(lodSummaryLine('gallery', galleryModels));
     writeFileSync(join(outDir, 'gallery.json'), JSON.stringify({ sections: g.sections, anims: g.anims }));
     writeFloors(outDir, galleryModels.map((m) => m.id));
     console.log(`-> ${outDir}: ${g.objects.length} exhibits, ${models.size} models; go there in the game with __debug.travel('gallery')`);
+    if (only.includes('ours')) console.log(`   ${oursLine(ours, oursHere.length, oursGone)}`);
     printEffectSummary();
     break;
   }
@@ -8380,9 +8471,10 @@ switch (cmd) {
      * One model of the pack, once per source: a mesh or composite appearance as it always was, or a skeletal one
      * (`skinned`) stood still by `convertSat`'s `bake` -- at the first frame of its own table's idle where it has one,
      * at its bind pose otherwise, set down on its lowest point -- and written with no skin, so the streamer stands,
-     * casts and culls it as it does every other prop and nothing compiles for it in play.
+     * casts and culls it as it does every other prop and nothing compiles for it in play. `size` is a row of ours' own
+     * (a ship's model, brought to the size of a table and painted as the ships command paints the ship).
      */
-    const modelOf = (source, skinned) => {
+    const modelOf = (source, skinned, size) => {
       const id = modelIdOf(source, skinned);
       if (!models.has(id)) {
         try {
@@ -8400,18 +8492,10 @@ switch (cmd) {
             // file stood at the client's own place takes back off (`interiors`), since the client drew it where its file put it.
             models.set(id, { id, file: `${id}.glb`, bounds: info.bounds ?? { min: [0, 0, 0], max: [0, 0, 0] }, triangles: tris, icon, appearance: source, skeletal: info.baked.pose, lift: info.baked.lift, ...(tris ? {} : { failed: 'no triangles' }) });
           } else {
-            const conv = convertOne(vfs, source, join(outDir, `${id}.glb`));
+            const conv = convertOne(vfs, source, join(outDir, `${id}.glb`), size ? { size, paint: true } : {});
             const b = conv.mesh.bounds ?? { min: [0, 0, 0], max: [0, 0, 0] };
             const bounds = conv.flipX ? { min: [-b.max[0], b.min[1], b.min[2]], max: [-b.min[0], b.max[1], b.max[2]] } : b;
-            let icon = null;
-            if (icons && conv.tris) {
-              const textures = new Map();
-              for (const g of conv.mesh.groups) {
-                const t = textureFor(vfs, g.shader);
-                if (t) textures.set(g.shader, t);
-              }
-              icon = iconOf(id, conv.mesh.groups, textures, conv.flipX);
-            }
+            const icon = icons && conv.tris ? iconOf(id, conv.mesh.groups, conv.textures, conv.flipX) : null;
             // The effects a composite appearance lists beside its mesh (a `.cmp` PART naming a `.prt`: a
             // candle's flame, some lamps). That route is small -- 85 prop templates over 44 appearances,
             // and not one brazier. The fire, spray and glow nearly everything else carries hangs from the
@@ -8431,12 +8515,12 @@ switch (cmd) {
       return { model: id, file: def.file, bounds: def.bounds, icon: def.icon ?? null };
     };
     /** What an appearance (a template's, or a row of ours) stands as: its one mesh, its composite, or its skeleton. */
-    const fromResolved = (r) => {
+    const fromResolved = (r, size) => {
       if (r.skip) return { skip: r.skip };
       if (r.particle) return { skip: 'particle effect' };
       if (r.skeletal) return modelOf(r.skeletal, true);
       const single = r.parts.length === 1 && !r.parts[0].transform && !r.effects?.length && !r.parts[0].hardpoints?.length;
-      return modelOf(single ? r.parts[0].mesh : r.appearance, false);
+      return modelOf(single ? r.parts[0].mesh : r.appearance, false, size);
     };
     const convert = (template) => fromResolved(resolveTemplateMesh(vfs, template, cache));
     const templates = [...galleryTemplates(vfs, 'object/tangible/'), ...galleryTemplates(vfs, 'object/static/'), ...galleryTemplates(vfs, 'object/installation/')];
@@ -8451,10 +8535,10 @@ switch (cmd) {
     };
     const limit = options.limit ? Number(options.limit) : Infinity;
     const { props, skipped } = P.buildProps(templates, { convert, describe: (template, id) => describeItem(vfs, template, id, itemCaches), appearanceOf }, { log: console.log, limit });
-    // The props of ours (oursEntries.mjs): the late appearance files no template names, each stood as a template's
-    // prop is and marked ours, in a group of their own. One whose appearance this mount has not got is left out and counted.
+    // The props of ours (oursEntries.mjs): appearance files no template names, each stood as a template's prop is and
+    // marked ours, in a group of their own. One whose appearance this mount has not got is left out and counted.
     const ours = oursTable();
-    const oursBuilt = P.buildOursProps(oursRows(ours, 'props'), { convert: (row) => fromResolved(resolveAppearanceToMesh(vfs, row.appearance)), has: (p) => vfs.has(p) });
+    const oursBuilt = P.buildOursProps(oursRows(ours, 'props'), { convert: (row) => fromResolved(resolveAppearanceToMesh(vfs, row.appearance), row.size), has: (p) => vfs.has(p) });
     props.push(...oursBuilt.props);
     skipped.push(...oursBuilt.skipped);
     // The things the client's interior layout files stand that the three roots leave out (a building folder's statics, a
@@ -8464,12 +8548,12 @@ switch (cmd) {
     const interiorBuilt = whole ? P.buildInteriorProps(ilfTemplatesOf(vfs), { convert, describe: (template, id) => describeItem(vfs, template, id, itemCaches), appearanceOf }) : { props: [], skipped: [], worn: 0 };
     props.push(...interiorBuilt.props);
     skipped.push(...interiorBuilt.skipped);
-    const manifest = withLate({ version: P.PROPS_PACK_VERSION, materialFormat: MATERIAL_FORMAT, skeletalFormat: P.PROPS_SKELETAL_FORMAT, skeletalPose, ...(whole ? { ours: oursStamp(ours, oursBuilt.props.length, oursBuilt.missing) ?? undefined, interiorFormat: P.PROPS_INTERIOR_FORMAT } : {}), props, models: [...models.values()].filter((m) => !m.failed), skipped }, vfs, 'props');
+    const manifest = withLate({ version: P.PROPS_PACK_VERSION, materialFormat: MATERIAL_FORMAT, skeletalFormat: P.PROPS_SKELETAL_FORMAT, skeletalPose, ...(whole ? { ours: oursStamp(ours, 'props', oursBuilt.props.length, oursBuilt.missing) ?? undefined, interiorFormat: P.PROPS_INTERIOR_FORMAT } : {}), props, models: [...models.values()].filter((m) => !m.failed), skipped }, vfs, 'props');
     writeFileSync(join(outDir, 'manifest.json'), JSON.stringify(manifest, null, 1));
     const c = P.propCounts(manifest);
     console.log(`-> ${outDir}: ${c.props} props in ${c.models} models over ${c.groups} groups; ${c.named} named, ${c.iconed} with a picture, ${skipped.length} left out`);
     console.log(`   skeletal props: ${skeletal.idle + skeletal.bind} models stood still (${skeletal.idle} at their idle's first frame, ${skeletal.bind} at the bind pose), ${(skeletal.bytes / 1e6).toFixed(1)} MB in ${(skeletal.ms / 1000).toFixed(1)} s; ${c.skeletal} props wear them${poseKept === 'bind' ? '; every one at its bind pose, kept from the last run (--skeletal-pose=idle puts each one\'s own idle back)' : ''}`);
-    console.log(`   entries of ours: ${oursBuilt.props.length} props${oursBuilt.missing ? `, ${oursBuilt.missing} left out: their appearance is not in this mount` : ''}${oursBuilt.skipped.length ? `, ${oursBuilt.skipped.length} would not convert` : ''}`);
+    console.log(`   ${oursLine(ours, oursBuilt.props.length, oursBuilt.missing, [[oursBuilt.skipped.length, 'would not convert']])}`);
     if (whole) console.log(`   interiors: ${interiorBuilt.props.length} things the client's interior layout files stand that the roots leave out (${interiorBuilt.worn} worn pieces on display, stood still at their bind pose)${interiorBuilt.skipped.length ? `, ${interiorBuilt.skipped.length} left out (${[...new Set(interiorBuilt.skipped.map((s) => String(s.why).replace(/:.*$/, '')))].join('; ')})` : ''}`);
     break;
   }
@@ -9078,6 +9162,13 @@ switch (cmd) {
       desc: (t) => textOf(t, 'detailedDescription'),
       hasModel: (id) => models.has(id),
     });
+    // The houses of ours (oursEntries.mjs) after them. One this mount has and the gallery has not converted yet leaves the
+    // file without its stamp, so `status` asks for it again.
+    const table = oursTable();
+    const oursHere = oursRows(table, 'house').filter((row) => vfs.has(row.appearance));
+    const houses = D.oursHouses(oursHere, rows, (id) => models.has(id));
+    const oursMark = houses.length === oursHere.length ? oursStamp(table, 'deeds', houses.length, oursRows(table, 'house').length - houses.length) : null;
+    rows.push(...houses);
     const counts = D.deedCounts(rows);
     mkdirSync(out, { recursive: true });
     writeFileSync(
@@ -9086,6 +9177,7 @@ switch (cmd) {
         withLate(
           {
             version: DEED_PACK_VERSION,
+            ...(oursMark ? { ours: oursMark } : {}),
             source: { core3: true, note: 'what each deed makes, its lots and its upkeep are the emulator scripts; the name, the model and the footprint are the game archives' },
             counts,
             deeds: rows,
@@ -9097,7 +9189,7 @@ switch (cmd) {
         1,
       ),
     );
-    console.log(`deeds: ${counts.deeds} buildings a player can buy (${ours.length} deeds of ours, with no lots or upkeep), ${counts.named} named by the game, ${counts.withModel} with a model this game carries, ${counts.withFoot} with the grid the client placed them on`);
+    console.log(`deeds: ${counts.deeds} buildings a player can buy (${ours.length + houses.length} deeds of ours, with no lots or upkeep), ${counts.named} named by the game, ${counts.withModel} with a model this game carries, ${counts.withFoot} with the grid the client placed them on`);
     if (!models.size) console.log('  the gallery pack is not converted, so no deed names a model: run `gallery` first');
     for (const f of faults.slice(0, 5)) console.log(`  footprint: ${f}`);
     break;

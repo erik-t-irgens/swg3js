@@ -116,8 +116,11 @@ try {
   ok(/this install can mount them/.test(serves.line) && /not mounted on this install/.test(no.line) && /no SWG folder named/.test(none.line), `the line says which: can mount, cannot, or no folder named (${serves.line.trim()} | ${no.line.trim()} | ${none.line.trim()})`);
   const BEFORE = "converted before SOE's final files";
   ok(serves.why('props', BEFORE) && !no.why('props', BEFORE) && !none.why('props', BEFORE), 'an unstamped pack is asked where the install can mount the list, not where it cannot, and not with no install named');
-  ok(!serves.why('deeds', 'SOE') && !no.why('deeds', 'SOE'), 'a pack stamped with the current list is not asked');
-  ok(!no.why('weapons', 'SOE') && serves.why('weapons', 'this install can now mount'), 'a pack stamped none is not asked, and is once the install can mount the list');
+  // The entries of ours are SOE's too, and some lie in the older archives, so a pack without their stamp is asked on any
+  // install (oursEntries.test.ts): their words are no words of the final files.
+  const asksForFinal = (x: typeof serves, command: string) => x.reasons(command, 'SOE').split(' | ').some((r) => r && !r.includes('entries of ours'));
+  ok(!asksForFinal(serves, 'deeds') && !asksForFinal(no, 'deeds'), 'a pack stamped with the current list is not asked');
+  ok(!asksForFinal(no, 'weapons') && serves.why('weapons', 'this install can now mount'), 'a pack stamped none is not asked, and is once the install can mount the list');
   ok(!serves.why('gallery', 'can now mount') && serves.why('loading', 'this install can now mount'), "a refusal is asked again on the probe's word only once an archive it refused has moved (a byte flipped at SOE's size is never asked for ever)");
   ok(serves.why('ships', 'older names list') && no.why('ships', 'older names list'), 'a pack stamped with an older list is asked');
   ok(serves.why('creatures', 'before a fix'), "a stamp version below the command's is asked");

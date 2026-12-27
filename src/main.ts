@@ -614,7 +614,8 @@ import { configureWaterSim, pokeWaterSim, rippleCarrySet, waterSimDebug, WATER_S
 import { setWaterSurface, WATER_SURFACE_BAND, WATER_SURFACE_HIDE } from './world/water';
 import type { WaterLook } from './world/waterLook.ts';
 import type { WaterSurfaceTune } from './world/waterSurfaceMath.ts';
-import { RANGE } from './world/gallery';
+import { makeLabel, RANGE } from './world/gallery';
+import { COMPARE_PAIRS, COMPARE_PLACES, COMPARE_TUNE, COMPARE_WORLD, findRow, frontDoor, hallsOf, layRow, nearestHall, rowPoint, type Hall, type RowGround, type RowPad, type RowPlace } from './world/compareRow.ts';
 import { DECAL_TUNE, castsShadow, isDecal, surfaces } from './world/surfaces';
 import { backendLine, backendOf, readbackNote, checkDriver, compilerVerdict, driverCheck, forgetCompilerMeasurement, groupPrograms, loadingLine, machineAside, programMs, ProgramWatch, readKey, SHADER_TUNE, verdictLine, type Backend, type ProgramPhase, type ProgramRow } from './core/shaderWatch.ts';
 import { PACE_TUNE, tuneProgramPace } from './core/programPace.ts';
@@ -4223,7 +4224,7 @@ class App {
         const pack = await this.world.housesPack();
         if (!pack) return { error: 'the gallery pack is not converted: npm run swg -- gallery @SWG assets-private --retail-only' };
         if (!model) {
-          const walkIn = pack.category('layout').filter((d) => (d.cells?.length ?? 0) > 1);
+          const walkIn = pack.category('layout').filter((d) => (d.cells?.length ?? 0) > 1 && !d.lookOnly);
           return {
             note: 'pass one of these ids; the ones beginning ply_ are the buildings players bought',
             houses: walkIn.filter((d) => /^ply_/.test(d.id)).map((d) => d.id),
@@ -4234,6 +4235,8 @@ class App {
             tune: { ...HOUSE_TUNE },
           };
         }
+        // A building that is only there to be looked at is no house, by its name either.
+        if (pack.find(model)?.lookOnly) return { error: `${model} is only there to be looked at: __debug.compareBuildings() stands it` };
         // A server keeps the player's houses and is not answering, or nobody knows yet who keeps them: refused
         // in the words the drop uses, unless a spot is being tried here alone.
         const refusal = opts.local ? null : this.keptRefusal(this.homesKeeper);
@@ -7213,6 +7216,17 @@ class App {
         return { cleared, flights: out, note: 'each flight\'s foot is `at` (the game\'s frame); walk up from there. `__debug.stairsTest({ clear: true })` takes them down.' };
       },
       /**
+       * Twelve of Coronet's buildings SOE made a second time with a hall one can walk into, and never placed on any world:
+       * five skyscrapers and seven town blocks, stood in one row with the solid one that stands on the worlds behind each,
+       * every one with its name over its door. For looking at only: nothing is saved and every world stays as it is.
+       * `__debug.compareBuildings()` finds the nearest flat ground (`compareRow.ts`; about 830 by 160 m is needed), stands them
+       * there and puts you before the first door; the answer lists each one's door for `__debug.teleport(x, z)`, or, with no
+       * flat ground near, says which world has some. `__debug.compareBuildings(false)` takes them away, as a travel does; the
+       * trees and plants cleared for them come back with the next arrival on the world, as they do for a house taken up.
+       * `{ tune: { gap, alley, uneven, reach, … } }` moves the row's own numbers (`COMPARE_TUNE`) and stands it again.
+       */
+      compareBuildings: (ask: boolean | { tune?: Partial<typeof COMPARE_TUNE> } = true) => this.compareBuildings(ask),
+      /**
        * Climbing II, phase 1 (the owner's 2026-11-16: "spawn edges (both hanging and braced) in a gauntlet of various turns
        * and heights and jumps to test out distances"): the test course of `src/anim/climbCourse.ts` stood in front of the
        * player, one family a row across the view, each piece on a level slab of its own 0.05 m over the highest ground under
@@ -9363,8 +9377,9 @@ class App {
        * for the nearest vehicle, whether it has let go of the walls and whether it has a shell (what smaller ships meet on a very
        * big one); `hullParts({ parts: false })` puts the old way back for the next one stood; `wallHold` (0 to 1), `crashAngle`
        * (degrees), `scrapeHull` and `crashHull` (hull for each m/s), `outSpeed` (m/s), `outAfter` (s), `stillAfter` (s),
-       * `stillRoom` (m), `wedgedAfter` (s), `wakeAhead` (s), `skidDrag` (m/s a second) and `skidEnd` (m/s) move on their own,
-       * at once. `shapes` says whether the converter's shapes file was found.
+       * `stillRoom` (m), `wedgedAfter` (s), `wakeAhead` (s), `skidDrag` (m/s a second), `skidEnd` (m/s) and `packFeet` (m, a
+       * jetpack's wearer's feet over the ground) move on their own, at once. `shapes` says whether the converter's shapes file
+       * was found.
        */
       hullParts: (patch: Partial<typeof HULL_RULE> = {}) => {
         const words = tuneHull(patch);
@@ -16720,7 +16735,11 @@ class App {
           return `${e.name} (${e.id})${r.ok ? '' : `: ${r.why}`}`;
         })
       : 'the creature and NPC catalogue has not landed yet';
+    out.weapons = this.weapons ? this.weapons.weapons.filter((w) => w.ours).map((w) => `${w.name ?? w.id} (${w.id})`) : 'the rack has not loaded yet';
     const g = this.garage ?? this.world.garage;
+    out.mounts = g ? g.vehicles.filter((d) => d.ours).map((d) => `${d.label} (${d.id})`) : 'the garage has not loaded yet: open the spawner (B) once';
+    const deeds = allDeeds();
+    out.houses = deeds.length ? deeds.filter((d) => d.id.startsWith('ours_')).map((d) => `${d.name} (${d.id})`) : 'the deeds have not landed yet: open the Housing tab once';
     const combat = this.world.ships.data;
     out.endOfWar = !combat ? 'the NPC ship types (ships/combat.json) have not landed yet' : endOfWarRows(combat.endOfWar(), g ? new Set(g.vehicles.filter((d) => d.source === 'ship').map((d) => d.id)) : null).map((r) => `${r.name} (${r.id}, ${r.faction}, on ${r.hull})${r.ok ? '' : `: ${r.why}`}`);
     out.npcHulls = g ? g.vehicles.filter((d) => d.npc).map((d) => d.id) : 'the garage has not loaded yet: open the spawner (B) once';
@@ -22640,6 +22659,8 @@ class App {
       // writes it again every frame over every hull, so no way out of a dock (a launch, a break-off, a hull lost, a
       // travel) can leave them held.
       v.wings.dockHold = WING_AUTO.dockCloses && this.docking.holdsWings(v);
+      // A jetpack stands by whoever wears it, and lies on the ground when nobody does.
+      v.wear(v === player.mounted ? (player.rig?.root ?? player.group) : null);
       // An NPC ship flies on its brain's drive while play runs (held, it goes nowhere anyway); a hull
       // whose autopilot says it flies on with play paused (a shuttle keeping its timetable) is given its
       // drive with a panel open too. The seventh is the swell-aware sea reader, which only the hover
@@ -23411,6 +23432,8 @@ class App {
     this.dropClimbTest(why);
     // (Climbing II, phase 4: and the console's ropes.)
     this.dropConsoleRopes();
+    // The buildings stood to be compared are the world's as well.
+    this.dropCompared(why);
     if (this.raceRun) this.endRun(why);
     this.clearRun();
     if (this.trackHeld && this.trackHeldUnsaved) console.info(`tracks: ${this.trackHeld.id} was put down unsaved (${why})`);
@@ -23482,6 +23505,137 @@ class App {
         return { x: at.x, y: at.y, z: at.z, title: words.title, what: words.what };
       }),
     );
+  }
+
+  /** The buildings `__debug.compareBuildings` stood: what they are filed under, the names over them, and their halls. */
+  private compared: { keys: string[]; names: THREE.Group; halls: Hall[] } | null = null;
+
+  /**
+   * The twelve of Coronet's buildings SOE made again with rooms, stood in a row with the solid one of each behind it
+   * (`compareRow.ts`), on the nearest ground flat enough for all of them, and the player stood before the first door. All of
+   * it behind the short curtain, so no program is built in play; nothing is saved, and a travel takes them with the world.
+   */
+  private async compareBuildings(ask: boolean | { tune?: Partial<typeof COMPARE_TUNE> } = true): Promise<Record<string, unknown>> {
+    if (typeof ask === 'object' && ask.tune) Object.assign(COMPARE_TUNE, ask.tune);
+    const taken = this.dropCompared('taken away');
+    if (ask === false) return { taken };
+    const p = this.player;
+    if (!this.inWorld || this.traveling) return { taken, error: 'not now: enter a world first' };
+    if (this.world.planet.space || this.world.planet.instances) return { taken, error: 'there is no ground here to stand them on: go to a world first' };
+    if (p.mounted || p.piloting || p.aboard) return { taken, error: 'get off what you are riding first' };
+    const generation = this.world.generation;
+    const gallery = await this.world.housesPack();
+    const solids = await this.world.guestWorld(COMPARE_WORLD);
+    if (this.world.generation !== generation) return { taken, error: 'the world changed while they were being fetched' };
+    const row = layRow(COMPARE_PAIRS, (model, solid) => (solid ? solids : gallery)?.find(model)?.bounds ?? null);
+    if (!row.pads.length) return { taken, error: 'the ones with rooms are not converted: npm run swg -- gallery @SWG assets-private --only=ours --retail-only' };
+    // Where the way in at a building's front is along the row: the solid ones have none.
+    const doorOf = (pad: RowPad): number | null => (pad.solid ? null : frontDoor(gallery?.find(pad.model), gallery?.doors?.models[pad.model], pad.turn));
+    const t = this.world.terrain;
+    const c = this.world.layoutCenter;
+    const half = (t.swg?.template.mapWidthInMeters ?? 16384) / 2 - 100;
+    const ground: RowGround = {
+      heightAt: (x, z) => t.heightAt(x, z),
+      waterAt: (x, z) => t.waterHeightAt(x, z),
+      taken: (x, z, r) => this.world.standingNear(x, z, r).length > 0,
+      onMap: (x, z) => !c || (Math.abs(c.x - x) < half && Math.abs(c.z + z) < half),
+    };
+    const here = { x: p.worldPos.x, z: p.worldPos.z };
+    const known = COMPARE_PLACES.find((q) => q.world === this.world.packId);
+    let place: RowPlace | null = null;
+    let replanted = 0;
+    await this.groundCurtain(
+      'looking for flat ground',
+      async () => {
+        const rest = (): Promise<void> => new Promise<void>((r) => setTimeout(r, 0));
+        place = await findRow(ground, row, here, COMPARE_TUNE, rest);
+        // The world's own known flat place, tried itself, where nothing near the player will take them.
+        if (!place && known && c) place = await findRow(ground, row, { x: c.x - known.x, z: known.z - c.z }, { ...COMPARE_TUNE, reach: COMPARE_TUNE.step }, rest);
+        const at = place;
+        if (!at || this.world.generation !== generation) return;
+        this.loadingScreen.setWhat('the buildings');
+        const q = { x: 0, z: 0 };
+        for (const pad of row.pads) {
+          rowPoint(at, (pad.x0 + pad.x1) / 2, (pad.z0 + pad.z1) / 2, q);
+          this.world.keepFloraOff(q.x, q.z, Math.hypot(pad.x1 - pad.x0, pad.z1 - pad.z0) / 2 + 6);
+        }
+        // The player before the first door, facing it, and the world brought in round them there.
+        const first = row.pads[0];
+        rowPoint(at, first.lx + (doorOf(first) ?? 0), first.z1 + COMPARE_TUNE.before, q);
+        p.reset(new THREE.Vector3(q.x, t.heightAt(q.x, q.z) + 0.3, q.z));
+        p.heading = at.yaw + Math.PI;
+        this.cam.yaw = at.yaw;
+        this.world.jumpTo(p.worldPos);
+        this.physics.stepOnce();
+        rowPoint(at, (row.x0 + row.x1) / 2, (row.z0 + row.z1) / 2, q);
+        replanted = this.world.replantAround(q.x, q.z, Math.hypot(row.x1 - row.x0, row.z1 - row.z0) / 2);
+        const keys: string[] = [];
+        const names = new THREE.Group();
+        names.name = 'compareBuildings names';
+        const built: Promise<unknown>[] = [];
+        const halls: Hall[] = [];
+        const up = new THREE.Vector3(0, 1, 0);
+        row.pads.forEach((pad, i) => {
+          rowPoint(at, pad.lx, pad.lz, q);
+          const turn = new THREE.Quaternion().setFromAxisAngle(up, at.yaw + pad.turn);
+          const pack = pad.solid ? solids : gallery;
+          const stood = this.world.standPlacement({ key: pad.key, model: pad.model, x: q.x, y: at.heights[i], z: q.z, q: [turn.x, turn.y, turn.z, turn.w], inside: false, solid: true, ...(pad.solid ? { from: COMPARE_WORLD } : {}) }, pack);
+          if (!stood) return;
+          keys.push(pad.key);
+          if (stood.built) built.push(stood.built);
+          if (!pad.solid) halls.push(...hallsOf(gallery?.find(pad.model), pad, at, at.heights[i]));
+          const name = makeLabel(pad.name, COMPARE_TUNE.labelSize, !pad.solid);
+          rowPoint(at, (pad.x0 + pad.x1) / 2, pad.z1 + COMPARE_TUNE.labelOut, q);
+          name.position.set(q.x, at.heights[i] + COMPARE_TUNE.labelUp, q.z);
+          names.add(name);
+        });
+        markActor(names);
+        this.world.scene.add(names);
+        this.compared = { keys, names, halls };
+        await Promise.all(built);
+      },
+      'the buildings to compare',
+    );
+    const at = place as RowPlace | null;
+    if (!at) {
+      const go = COMPARE_PLACES.map((q) => `${q.name}: __debug.travel('${q.world}'), then this line again`);
+      return { taken, error: `nowhere within ${COMPARE_TUNE.reach} m of you is flat enough for ${row.pads.length} buildings`, go };
+    }
+    const middle = rowPoint(at, (row.x0 + row.x1) / 2, (row.z0 + row.z1) / 2, { x: 0, z: 0 });
+    return {
+      taken,
+      stood: this.compared?.keys.length ?? 0,
+      away: Math.round(Math.hypot(middle.x - here.x, middle.z - here.z)),
+      way: c ? [Math.round(c.x - middle.x), Math.round(c.z + middle.z)] : null,
+      falls: Number(at.falls.toFixed(2)),
+      replanted,
+      buildings: row.pads.map((pad, i) => {
+        // Before the way in at its front; before the front's middle where there is none.
+        const door = rowPoint(at, pad.lx + (doorOf(pad) ?? 0), pad.z1 + 4, { x: 0, z: 0 });
+        return { name: pad.name, model: pad.model, door: [Number(door.x.toFixed(1)), Number(at.heights[i].toFixed(2)), Number(door.z.toFixed(1))] };
+      }),
+      note: 'the ones with rooms in front, the solid one of each behind it; walk in at any front door of the first row. Nothing is saved. `__debug.compareBuildings(false)` takes them away; `__debug.teleport(x, z)` goes to a `door`.',
+    };
+  }
+
+  /** The compared buildings taken down again: whoever stands in one put out on its doorstep first, then the buildings and their names. How many there were. */
+  private dropCompared(why: string): number {
+    const s = this.compared;
+    if (!s) return 0;
+    this.compared = null;
+    for (const key of s.keys) this.standOutOf(key);
+    const n = this.world.unplaceMany(s.keys);
+    s.names.removeFromParent();
+    const materials: THREE.Material[] = [];
+    for (const o of s.names.children) {
+      const m = (o as THREE.Sprite).material;
+      m.map?.dispose();
+      materials.push(m);
+    }
+    this.world.forgetMaterials(materials);
+    for (const m of materials) m.dispose();
+    console.info(`compareBuildings: ${s.keys.length} buildings ${why}`);
+    return n;
   }
 
   /** The climbing course's labels while it stands (`standClimbCourse`), placed each frame after the display's own. */
@@ -27270,8 +27424,10 @@ class App {
     if (!rides.length && !this.ride?.running && !this.rideLeaving) this.rideAdvanced = 0;
     // A hull coming down into a room, parked in it or lifting off out of it again (Theed's hangar): that
     // room's own lights are lit for whoever looks in on it from outside, when the player is in no room.
-    let pad = RIDE_TUNE.roomPads ? (this.ride?.roomPad() ?? this.rideLeaving?.roomPad() ?? null) : null;
+    let pad: PadRef | Hall | null = RIDE_TUNE.roomPads ? (this.ride?.roomPad() ?? this.rideLeaving?.roomPad() ?? null) : null;
     for (let i = 0; RIDE_TUNE.roomPads && !pad && i < rides.length; i++) pad = rides[i].roomPad();
+    // With no hull anywhere, the nearest hall of the buildings stood to be compared, seen through the glass beside its doors.
+    if (!pad && this.compared) pad = nearestHall(this.compared.halls, this.player.worldPos.x, this.player.worldPos.z, COMPARE_TUNE.lit);
     this.world.hintRoomLight(pad, pad?.cell ?? 0);
   }
 
@@ -31781,7 +31937,7 @@ class App {
     this.editArm = null;
     if (layer === 'permanent' && !this.editModels) {
       void this.world.housesPack().then((pack) => {
-        const walkIn = pack?.category('layout').filter((d) => (d.cells?.length ?? 0) > 1) ?? [];
+        const walkIn = pack?.category('layout').filter((d) => (d.cells?.length ?? 0) > 1 && !d.lookOnly) ?? [];
         const deeds = allDeeds();
         this.editModels = walkIn.map((d) => ({ id: d.id, name: houseName(d.id, deeds) })).sort((a, b) => a.name.localeCompare(b.name));
         this.refreshEditPanels();

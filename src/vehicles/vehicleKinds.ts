@@ -1,13 +1,12 @@
 // Which kind each of the gallery's vehicles is, and which part of a vehicle follows which kind.
 //
-// The kind used to be the first of five name patterns to match a vehicle's label, its template or its model, and a
-// vehicle no pattern matched became a speeder bike; every "speeder" the bike pattern missed became a hover car that
-// climbs with the view, which is how the Sith, Geonosian and swamp speeders and every landspeeder came to fly. The
-// table below is the gallery's 62 vehicles and the one exhibit of ours beside them (Sebulba's pod) by their garage id,
-// sorted by what each is: the open landspeeders and
-// every multi-seat skiff, lifter and transport are bikes that race (the owner's answer), the Koro-2 and the Organa
-// stay hover cars, the snowspeeder is an aircraft and the basilisk walks. The name rule stays as the fallback for an
-// id the table lacks (a pack converted later), and `RACE_TUNE.kinds: 'names'` puts it back for everything.
+// A name does not say what a vehicle is: by the names alone (the first of five patterns to match its label, its template
+// or its model, else a speeder bike) the Sith, Geonosian and swamp speeders and every landspeeder would climb with the
+// view as a hover car does. So the table below is the gallery's 65 vehicles and the one exhibit of ours beside them
+// (Sebulba's pod) by their garage id, sorted by what each is: the open landspeeders and every multi-seat skiff, lifter
+// and transport are bikes that race (the owner's answer), the Koro-2 and the Organa are hover cars, the snowspeeder is
+// an aircraft and the basilisk walks. The name rule is the fallback for an id the table lacks (a pack converted later),
+// and `RACE_TUNE.kinds: 'names'` puts it back for everything.
 //
 // **What a vehicle is spawned as decides everything only the rider's own game runs** (the race drive and its base,
 // the bike's two modes, the box it races as, the display, the race view); **what it is decides everything another
@@ -23,6 +22,8 @@ import { RACE_BASE, RACE_BIKE_SIZES, RACE_TUNE } from './raceTune.ts';
 export interface VehicleKindRow {
   kind: VehicleKind;
   air?: true;
+  /** What the garage calls it, for one whose id says nothing to anybody; left out, the id with its underscores as spaces. */
+  name?: string;
 }
 
 const POD: VehicleKindRow = { kind: 'podracer' };
@@ -32,15 +33,18 @@ const HOVER: VehicleKindRow = { kind: 'flyer' };
 const AIR: VehicleKindRow = { kind: 'flyer', air: true };
 
 /**
- * The gallery's vehicles by their garage id (the gallery label), each with the kind it is: 62 of the game's and one
+ * The gallery's vehicles by their garage id (the gallery label), each with the kind it is: 65 of the game's and one
  * exhibit of ours. Five came with SOE's last publishes, each at the kind the name rule already gives it, so the table
  * moves nothing: the single-pod airspeeder and its two trading-card templates fly, and SOE's own player AT-ST and
  * AT-XT templates walk (they draw the walkers `hoth_at_st` and `walker_at_xt` already draw, listed as every template is).
+ * Three more, the two Command Vehicles and the plain AT-RT, are found only by the body the client's own mount table names.
  */
 export const VEHICLE_KINDS: Readonly<Record<string, VehicleKindRow>> = {
   a1_deluxe_floater: BIKE,
   air2_swoop_speeder: BIKE,
   barc_speeder: BIKE,
+  barc_speeder_imperial: { ...BIKE, name: 'Command Vehicle, Imperial' },
+  barc_speeder_rebel: { ...BIKE, name: 'Command Vehicle, Rebel' },
   // A war droid that walks on its own clips, as the walkers do.
   basilisk_war_droid: GROUND,
   fg_8t8_podracer: POD,
@@ -55,7 +59,7 @@ export const VEHICLE_KINDS: Readonly<Record<string, VehicleKindRow>> = {
   hover_chair: HOVER,
   hoverlifter_speeder: BIKE,
   hoverlifter_speeder_crafted: BIKE,
-  jetpack: AIR,
+  jetpack: { ...AIR, name: 'Mandalorian jetpack' },
   // The owner: "more like flyers". It races when spawned as a bike.
   koro2_speeder: HOVER,
   landspeeder_ab1: BIKE,
@@ -71,7 +75,7 @@ export const VEHICLE_KINDS: Readonly<Record<string, VehicleKindRow>> = {
   landspeeder_x31: BIKE,
   landspeeder_x34: BIKE,
   landspeeder_xp38: BIKE,
-  light_bending_barc: BIKE,
+  light_bending_barc: { ...BIKE, name: 'Light Bending BARC speeder' },
   mechno_chair: GROUND,
   // A slow hover droid with walk clips; it races like every bike.
   mustafar_panning_droid: BIKE,
@@ -100,19 +104,25 @@ export const VEHICLE_KINDS: Readonly<Record<string, VehicleKindRow>> = {
   tcg_8_air_speeder: AIR,
   tcg_8_single_pod_airspeeder: AIR,
   tcg_at_pt_walker: GROUND,
-  tcg_hk47_jetpack: AIR,
-  tcg_merr_sonn_jt12_jetpack: AIR,
+  tcg_hk47_jetpack: { ...AIR, name: 'HK-47 jetpack' },
+  tcg_merr_sonn_jt12_jetpack: { ...AIR, name: 'Merr-Sonn JT-12 jetpack' },
   // An eleven-seat transport.
   tcg_military_transport: BIKE,
   // Eleven seats, but a flying gunship, not a ground transport.
   tcg_republic_gunship: AIR,
   temp_walker1: GROUND,
   walker_at_rt_camo: GROUND,
+  walker_at_rt_reg: { ...GROUND, name: 'AT-RT walker, plain' },
   walker_at_st: GROUND,
   walker_at_xt: GROUND,
   walker_at_xt_player: GROUND,
   xj6_air_speeder: AIR,
 };
+
+/** What the garage calls a vehicle of the gallery's: the table's name for it, whatever the switch says of the kinds, else its id read as words. */
+export function vehicleName(id: string): string {
+  return (Object.hasOwn(VEHICLE_KINDS, id) ? VEHICLE_KINDS[id].name : undefined) ?? id.replace(/_/g, ' ');
+}
 
 /** The kind by the old name rule: the label, then the template, then the model, else a speeder bike (marked as guessed). */
 export function kindByNames(label: string, template: string | undefined, model: string | undefined): { kind: VehicleKind; inferred: boolean } {

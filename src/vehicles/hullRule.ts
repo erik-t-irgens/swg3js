@@ -68,6 +68,11 @@ export const HULL_RULE = {
   skidDrag: 6,
   /** Under this speed (m/s) a shoved ship is down again. Of feel. */
   skidEnd: 0.5,
+  /**
+   * How high (m) the feet of whoever wears a jetpack hang over the ground at rest. A step and a kerb go by under a quarter of a
+   * metre, and it still reads as somebody just off the ground. Of feel.
+   */
+  packFeet: 0.25,
 };
 
 /**

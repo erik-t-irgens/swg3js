@@ -32,6 +32,7 @@
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { readLua } from './lua.mjs';
+import { oursId, stemOf } from './oursEntries.mjs';
 import { footprintEntry, footprintFaults, footprintPatch, readFootprint } from './sfp.mjs';
 
 /** Every `.lua` under a folder, deepest first order not mattering. */
@@ -229,6 +230,23 @@ export function ourDeeds({ has, buildingOf, known = new Set() }) {
     taken.add(buildingKey(makes));
     const id = template.split('/').pop().replace(/^shared_/, '').replace(/\.iff$/, '');
     out.push({ key: id, template, makes, id, ours: true });
+  }
+  return out;
+}
+
+/**
+ * The deeds of the houses of ours (`rows`, the `house` rows of oursEntries.mjs): a house no template of the game's makes,
+ * so there is no deed, no name and no footprint to read. Each is put down on the ground of the deed it is `like`, out of
+ * `deeds` (this pack's own rows), and says of itself what every entry of ours says. One the gallery has no model of
+ * (`hasModel`) is left out: an install that lacks its file simply does not offer it. Pure.
+ */
+export function oursHouses(rows, deeds, hasModel) {
+  const out = [];
+  for (const row of rows) {
+    const like = deeds.find((d) => d.id === row.like);
+    const id = oursId(row);
+    if (!like?.foot || !hasModel(id)) continue;
+    out.push({ id, name: row.name, named: false, desc: 'Made by SOE and never given out.', makes: row.appearance, model: id, layout: stemOf(row.appearance), lots: 0, upkeep: 0, zones: like.zones, foot: like.foot, patch: like.patch, ours: true });
   }
   return out;
 }

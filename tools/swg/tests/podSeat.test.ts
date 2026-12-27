@@ -17,6 +17,8 @@ import * as THREE from 'three';
 import { POD_COCKPIT_JOINT, POD_GAIT, POD_SEAT, boneNamed, boneOver, hangPodSeat, isPod, nudgeSeat, placeIn, podGait, podRuns, podSeatRule, podSpeed, seatInVehicle, seatPod, stepPodGait, stepPodPicture, type PodSeatRule, type Vec3 } from '../../../src/vehicles/podSeat.ts';
 import { findHardpoint } from '../../../src/vehicles/shipAssembly.ts';
 import { GALLERY_PAINT_FORMAT, gallerySatOptions, podSeatStatus, skeletalModelEntry } from '../gallery.mjs';
+import { GALLERY_BODY_FORMAT } from '../vehicleBody.mjs';
+import { oursStamp, oursTable } from '../oursEntries.mjs';
 import { hardpointsKept, keptHardpoints, skinData } from '../skeletal.mjs';
 import { buildGlb } from '../glb.mjs';
 import { readGlb } from '../glbclips.mjs';
@@ -447,8 +449,9 @@ const root = fileURLToPath(new URL('../../../', import.meta.url));
   const at = cli.indexOf("case 'gallery': {");
   const block = cli.slice(at, cli.indexOf("case 'jka-extract'", at));
   // An exhibit of ours lays its borrowed and worked points beside them (`exhibitHardpoints`), so the options are spread:
-  // the whole object is pinned, so no key laid after gallerySatOptions' can take `hardpoints` back off.
-  ok(at > 0 && /convertSat\(vfs, r\.skeletal, join\(outDir, `\$\{id\}\.glb`\), \{ \.\.\.gallerySatOptions\(animated, CREATURE_CLIPS, vehicle\), \.\.\.\(extra \? \{ extraHardpoints: extra\.borrowed, moreHardpoints: extra\.worked \} : \{\}\) \}\);/.test(block), "the gallery's own call to convertSat takes its options from gallerySatOptions, a vehicle's paint with them, and an exhibit's borrowed and worked points after them, nothing else");
+  // the whole object is pinned, so no key laid after gallerySatOptions' can take `hardpoints` back off. What it converts
+  // is the body the client's table names, dressed in the coat of the vehicle it walks as where it has one.
+  ok(at > 0 && /convertSat\(coat \?\? vfs, sat, join\(outDir, `\$\{id\}\.glb`\), \{ \.\.\.gallerySatOptions\(animated, CREATURE_CLIPS, vehicle\), \.\.\.\(extra \? \{ extraHardpoints: extra\.borrowed, moreHardpoints: extra\.worked \} : \{\}\) \}\);/.test(block), "the gallery's own call to convertSat takes its options from gallerySatOptions, a vehicle's paint with them, and an exhibit's borrowed and worked points after them, nothing else");
   ok(/const extra = exhibit\?\.seatFrom \|\| exhibit\?\.engines \? exhibitHardpoints\(vfs, exhibit\) : null;/.test(block), "and an exhibit's points are worked out for it (Sebulba's pod: a seat borrowed, engine points of ours)");
   // Inside convertSat: a named mesh the archives lack is read from the level list beside it, and the worked points join
   // the ones handed in before the kept ones are chosen.
@@ -598,9 +601,11 @@ else {
   const dir = mkdtempSync(join(tmpdir(), 'swg3js-podseat-'));
   try {
     const cli = join(root, 'tools', 'swg', 'cli.mjs');
+    // The gallery's own houses and buildings of ours are asked for by their own rule, so every pack drawn here has theirs.
+    const ours = oursStamp(oursTable(), 'gallery', 0, 0);
     mkdirSync(join(dir, 'gallery'), { recursive: true });
     const galleryAsks = (models: object[]): string[] => {
-      writeFileSync(join(dir, 'gallery', 'manifest.json'), JSON.stringify({ planet: 'gallery', materialFormat: MATERIAL_FORMAT, lodFormat: LOD_FORMAT, categories: { layout: models } }));
+      writeFileSync(join(dir, 'gallery', 'manifest.json'), JSON.stringify({ planet: 'gallery', materialFormat: MATERIAL_FORMAT, lodFormat: LOD_FORMAT, ours, categories: { layout: models } }));
       const r = spawnSync(process.execPath, [cli, 'status', dir, '--json'], { encoding: 'utf8', maxBuffer: 16 * 1048576, env: { ...process.env, SWG: '', SWG3JS_PLACEMENTS: '' } });
       assert.equal(r.status, 0, `status runs over the drawn pack: ${r.stderr}`);
       const steps = (JSON.parse(r.stdout.slice(r.stdout.indexOf('{'))) as { steps: { command: string; reasons: string[] }[] }).steps;
@@ -616,7 +621,7 @@ else {
     const sebulbaAsks = (labels: string[]): string[] => {
       writeFileSync(join(dir, 'gallery', 'gallery.json'), JSON.stringify({ sections: [{ id: 'vehicles', title: 'Vehicles', z: 0, depth: 10, items: labels.map((label) => ({ label, template: `object/mobile/vehicle/shared_${label}.iff`, model: label })) }] }));
       try {
-        writeFileSync(join(dir, 'gallery', 'manifest.json'), JSON.stringify({ planet: 'gallery', materialFormat: MATERIAL_FORMAT, lodFormat: LOD_FORMAT, paintFormat: GALLERY_PAINT_FORMAT, categories: { layout: [] } }));
+        writeFileSync(join(dir, 'gallery', 'manifest.json'), JSON.stringify({ planet: 'gallery', materialFormat: MATERIAL_FORMAT, lodFormat: LOD_FORMAT, paintFormat: GALLERY_PAINT_FORMAT, bodyFormat: GALLERY_BODY_FORMAT, ours, categories: { layout: [] } }));
         const r = spawnSync(process.execPath, [cli, 'status', dir, '--json'], { encoding: 'utf8', maxBuffer: 16 * 1048576, env: { ...process.env, SWG: '', SWG3JS_PLACEMENTS: '' } });
         assert.equal(r.status, 0, `status runs over the drawn pack: ${r.stderr}`);
         const steps = (JSON.parse(r.stdout.slice(r.stdout.indexOf('{'))) as { steps: { command: string; reasons: string[] }[] }).steps;

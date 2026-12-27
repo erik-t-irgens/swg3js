@@ -128,6 +128,7 @@ import { LandmarkIndex } from './landmarks.ts';
 import { LandFrame, LandShadow } from './landShadow/landShadow.ts';
 import { FINE_CELLS, FINE_CELLS_LOW } from './landShadow/landRules.ts';
 import { blockedBy, blockerName, clearRadius, groundVerdict, patchMiddle, patchOfBounds, patchProbes, spotAhead } from './housePlace.ts';
+import { houseGround, loadDeeds } from './deeds.ts';
 import { DRESSING_TUNE, type DressingKeep, type DressingStand, type StandAnswer } from './permanent.ts';
 import { PLACEMENT_KEY_PREFIX } from '../story/placements.ts';
 import { rawToGameX, rawToGameZ } from '../story/waypoints.ts';
@@ -6893,6 +6894,23 @@ export class World {
   }
 
   /**
+   * The chunks standing within `r` metres of a point planted again, so a circle kept just now (`keepFloraOff`, which reaches
+   * only chunks built after it) is cleared of what already grew in it. A curtain's work, never a frame's. Answers how many.
+   */
+  replantAround(x: number, z: number, r: number): number {
+    let n = 0;
+    for (const c of this.chunks.values()) {
+      const o = this.terrain.chunkOrigin(c.cx, c.cz);
+      const dx = Math.max(o.x - x, 0, x - (o.x + CHUNK_SIZE));
+      const dz = Math.max(o.z - z, 0, z - (o.z + CHUNK_SIZE));
+      if (dx * dx + dz * dz > r * r) continue;
+      this.replantChunk(c);
+      n++;
+    }
+    return n;
+  }
+
+  /**
    * Everything a race course's corridor could meet, in the game's frame (`__debug.track({ check })`, the corridor's
    * pure test being `corridorHits` in `src/race/trackFile.ts`): every placed object near its legs at its own model's
    * size (`LayoutStreamer.objectsNear`), every flora collider of the chunks built now, every site the world's own
@@ -8366,7 +8384,10 @@ export class World {
     } catch (err) {
       return refuse(`${model} would not load: ${err instanceof Error ? err.message : String(err)}`);
     }
-    const patch = patchOfBounds({ min: loaded.bounds.min.toArray(), max: loaded.bounds.max.toArray() });
+    // The ground it is judged on, keeps clear of plants and is kept apart from others by: its model's box, but for a house of
+    // ours the ground its deed asks for, which is what the picture before you put it down was judged on (`houseGround`).
+    await loadDeeds(import.meta.env.BASE_URL);
+    const patch = houseGround(model) ?? patchOfBounds({ min: loaded.bounds.min.toArray(), max: loaded.bounds.max.toArray() });
     const yaw = opts.yaw ?? 0;
     const at = opts.at ?? (opts.from ? spotAhead(opts.from, yaw, patch) : null);
     if (!at) return refuse('no spot was given to put it on');

@@ -4,6 +4,7 @@
 // src/vehicles/podHybrid.ts), kept in this browser.
 import { SPAWNER_TABS, tabStrip, wireTabs } from './tabs';
 import { GroupState, escapeHtml, groupHtml } from './catalogue';
+import { OURS_NOTE } from './giveModel';
 import type { Garage, VehicleDef } from '../vehicles/garage';
 import type { VehicleKind } from '../vehicles/vehicle';
 import { isHalf } from '../vehicles/podHybrid.ts';
@@ -129,14 +130,14 @@ export class VehiclesUi {
       shown += list.length;
       const items = list.map((v) => {
         const other = KINDS.filter((o) => o.id !== v.kind).map((o) => `<option value="${o.id}">as ${escapeHtml(o.label.toLowerCase())}</option>`).join('');
-        const tags = [v.source === 'ship' ? '' : v.source, v.inferred ? '' : 'kind guessed'].filter(Boolean).join(' · ');
+        const tags = [v.ours ? 'ours' : '', v.source === 'ship' ? '' : v.source, v.inferred ? '' : 'kind guessed'].filter(Boolean).join(' · ');
         // A ship the pack gave a fit has an edit page; one converted before shows the spawn button only. A
         // speeder whose shaders take colours has the same page with its paint alone.
         const edit = v.kind === 'ship' && v.fit ? `<button data-edit="${v.id}" title="components, droid and paint">edit</button>` : v.fit?.paint ? `<button data-edit="${v.id}" title="its colours">paint</button>` : '';
         // A skinned pod's engines: its own, or any other skinned pod's, by the name the garage gives it.
         const mine = this.enginesFor(v.id);
         const engines = isHalf(v) && halves.length > 1 ? `<select data-engines="${v.id}" title="the engines it is spawned on"><option value="">own engines</option>${halves.filter((o) => o.id !== v.id).map((o) => `<option value="${o.id}"${o.id === mine ? ' selected' : ''}>${escapeHtml(o.label)} engines</option>`).join('')}</select>` : '';
-        return `<div class="cat-item" title="${escapeHtml(v.id)}"><span class="cat-name">${escapeHtml(v.label)}${tags ? ` <small>${escapeHtml(tags)}</small>` : ''}</span><span class="cat-hands">${edit}${engines}<button data-id="${v.id}" title="stand one beside you">spawn</button><select data-id="${v.id}" title="try it as another kind"><option value="">as…</option>${other}</select></span></div>`;
+        return `<div class="cat-item" title="${escapeHtml(v.ours ? `${v.id}\n${OURS_NOTE}` : v.id)}"><span class="cat-name">${escapeHtml(v.label)}${tags ? ` <small>${escapeHtml(tags)}</small>` : ''}</span><span class="cat-hands">${edit}${engines}<button data-id="${v.id}" title="stand one beside you">spawn</button><select data-id="${v.id}" title="try it as another kind"><option value="">as…</option>${other}</select></span></div>`;
       });
       html.push(groupHtml(k.id, k.label, list.length, k.blurb, this.groups.isOpen(k.id, !!find), items.join('')));
     }

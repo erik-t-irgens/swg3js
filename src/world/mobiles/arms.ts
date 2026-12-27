@@ -429,12 +429,13 @@ export function decideArms<W extends { template: string; class: WeaponClass }>(
 /**
  * The weapon off the rack for an arms choice: of its classes, the first preferred fragment that
  * any weapon's id holds (a random one of those), else a random weapon of the first class that
- * has any once the quest, new-player and exotic ones are left out. `rand` is `Math.random` in the
+ * has any once the quest, new-player and exotic ones are left out. A weapon that is another make of one of
+ * the game's (`like`) is given and never drawn, so what a person carries does not turn on it. `rand` is `Math.random` in the
  * game and fixed in the tests. Null when the rack has nothing of the kind.
  */
-export function chooseWeapon<W extends { id: string; class: WeaponClass }>(arms: ArmsKind, rack: readonly W[], rand: () => number = Math.random): W | null {
+export function chooseWeapon<W extends { id: string; class: WeaponClass; like?: string }>(arms: ArmsKind, rack: readonly W[], rand: () => number = Math.random): W | null {
   const pick = <T>(list: T[]): T | null => (list.length ? list[Math.min(list.length - 1, Math.floor(rand() * list.length))] : null);
-  const ofClass = rack.filter((w) => arms.classes.includes(w.class) && !/_static$|_npe$|_noob$/.test(w.id));
+  const ofClass = rack.filter((w) => !w.like && arms.classes.includes(w.class) && !/_static$|_npe$|_noob$/.test(w.id));
   for (const frag of arms.prefer) {
     const hits = ofClass.filter((w) => w.id.toLowerCase().includes(frag) && !/(^|_)quest(_|$)|decorative/.test(w.id));
     if (hits.length) return pick(hits);

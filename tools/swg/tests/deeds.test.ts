@@ -13,7 +13,7 @@ import { join } from 'node:path';
 import { footprintEntry, footprintFaults, footprintPatch, footprintSize, readFootprint } from '../sfp.mjs';
 import { OUR_DEEDS, deedCounts, joinDeeds, ourDeeds, wordsFrom } from '../deeds.mjs';
 import { patchOfFootprint } from '../../../src/world/housePlace.ts';
-import { DEED_PACK_VERSION, deedLine, deedOfModel, wrongWorld, type DeedRow } from '../../../src/world/deeds.ts';
+import { DEED_PACK_VERSION, deedLine, deedOfModel, houseGround, wrongWorld, type DeedRow } from '../../../src/world/deeds.ts';
 import { PLANETS } from '../../../src/data/planets.ts';
 import { W, chunk, encode, form } from './iffWriter.ts';
 
@@ -238,6 +238,21 @@ function makeSfp(width: number, height: number, pivotX: number, pivotZ: number, 
   ok(deedOfModel('ply_house', 'tatooine', deeds)?.id === 'tatooine_one', "the deed that may stand on this world is the one a house here is taken up by");
   ok(deedOfModel('ply_house', 'lok', deeds)?.id === 'naboo_only', 'with none for this world, any deed of its model with a footprint');
   ok(deedOfModel('ply_tower', 'tatooine', deeds) === null && deedOfModel('ply_house', 'lok', [deeds[1]]) === null, 'and none where no deed with a footprint makes it: judged on its model\'s own box, as it was put down');
+}
+
+// ---------------------------------------------------------------- the ground a house of ours stands on
+{
+  // A house of ours goes by its model's own id and stands on the ground its deed asks for; one of the game's stands on its
+  // model's box, whatever its deed says, as it always has. The tall tree house's box reaches 160 metres and its ground 33.
+  const patch = { hx: 24, hz: 20, cx: 0, cz: 2 };
+  const row = (id: string, model: string | null, ours: boolean, own: typeof patch | null = patch): DeedRow => ({ id, name: id, named: true, desc: '', makes: '', model, layout: null, lots: 0, upkeep: 0, zones: [], foot: null, patch: own, ...(ours ? { ours: true } : {}) });
+  const deeds = [row('small_house_deed', 'ply_small', false), row('newer_deed', 'ply_newer', true), row('ours_ply_tall', 'ours_ply_tall', true), row('ours_ply_bare', 'ours_ply_bare', true, null)];
+  ok(houseGround('ours_ply_tall', deeds) === patch, 'a house of ours stands on the ground its deed asks for');
+  ok(houseGround('ply_small', deeds) === null && houseGround('ply_newer', deeds) === null && houseGround('ply_no_deed', deeds) === null, "and every house of the game's on its own model's box, the ones whose deeds Core3 never knew among them");
+  ok(houseGround('ours_ply_bare', deeds) === null && houseGround('ours_ply_tall', []) === null, 'as does one of ours whose deed has no ground, or has not been read');
+  const world = readFileSync(new URL('../../../src/world/world.ts', import.meta.url), 'utf8');
+  const place = world.slice(world.indexOf('async placeBuilding('), world.indexOf('unplaceBuilding(key: string)'));
+  ok(/await loadDeeds\(import\.meta\.env\.BASE_URL\);\s*const patch = houseGround\(model\) \?\? patchOfBounds\(/.test(place) && /const clear = clearRadius\(patch\);/.test(place) && (place.match(/patchOfBounds\(/g) ?? []).length === 1, 'and the world judges, blocks and clears by that one ground once the deeds are read');
 }
 
 // ---------------------------------------------------------------- which worlds a deed may stand on
