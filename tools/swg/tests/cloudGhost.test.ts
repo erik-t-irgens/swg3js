@@ -586,6 +586,7 @@ ok(cases.length > 2000 && kinds.cut > 500 && kinds.clean > 300 && kinds.refused 
   const motionBody = body(res, 'export function motionGraph(');
   const march = gameText('src/sky/clouds/cloudMarch.ts');
   const compositeBody = body(march, 'export function compositeGraph(');
+  const beforeBody = body(march, 'export function cloudsBefore(');
   const marchBody = body(march, 'export function marchGraph(');
   const srcCalls = ['src/sky/clouds/cloudResolve.ts', 'src/sky/clouds/cloudMarch.ts'].map((p) => (gameText(p).replace(/\/\/.*$/gm, '').match(/traceTapsOf\(/g) ?? []).length);
   ok(
@@ -593,8 +594,8 @@ ok(cases.length > 2000 && kinds.cut > 500 && kinds.clean > 300 && kinds.refused 
     "the text: the taps read the mean distance once, by its size; the resolve reads its history's once by its size and once for the mark's sign, and its other reads of the history's distances only their ray ends",
   );
   ok(
-    motionBody.includes("traceTapsOf(tl, td, R.ct.xy, st, dist, R.rd1.w, 'M')") && compositeBody.includes("traceTapsOf(tl, td, CT.xy, st, dist, T2.y, 'C')") && srcCalls[0] === 2 && srcCalls[1] === 1 && !marchBody.includes('traceTapsOf') && /chainMaterial\('fx\.gpu\.clouds\.resolve'\)/.test(resolveBody) && /chainMaterial\('fx\.gpu\.clouds\.motion'\)/.test(motionBody) && /chainMaterial\('fx\.gpu\.clouds\.composite'\)/.test(compositeBody),
-    "three programs read the history's distances, each by its size: the resolve (`fx.gpu.clouds.resolve`), the composite (`fx.gpu.clouds.composite`) and the clouds' motion (`fx.gpu.clouds.motion`), the last two by `traceTapsOf` alone; the march reads none",
+    motionBody.includes("traceTapsOf(tl, td, R.ct.xy, st, dist, R.rd1.w, 'M')") && compositeBody.includes("traceTapsOf(tl, td, CT.xy, st, dist, T2.y, 'C')") && beforeBody.includes("traceTapsOf(tl, td, ct.xy, st, min(dist, t1.y), t2.y, 'L')") && srcCalls[0] === 2 && srcCalls[1] === 2 &&!marchBody.includes('traceTapsOf') && /chainMaterial\('fx\.gpu\.clouds\.resolve'\)/.test(resolveBody) && /chainMaterial\('fx\.gpu\.clouds\.motion'\)/.test(motionBody) && /chainMaterial\('fx\.gpu\.clouds\.composite'\)/.test(compositeBody),
+    "three programs of the clouds read the history's distances, each by its size: the resolve (`fx.gpu.clouds.resolve`), the composite (`fx.gpu.clouds.composite`) and the clouds' motion (`fx.gpu.clouds.motion`), the last two by `traceTapsOf` alone, as does what tells a later pass of the clouds before a pixel (`cloudsBefore`); the march reads none",
   );
   const passText = march.slice(march.indexOf('export class GpuCloudPass'));
   // (Four since the high clouds' sheet: the motion's twin for a sky that has one reads the trace's distances as the motion does.)

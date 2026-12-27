@@ -297,6 +297,8 @@ export class HazeRun {
       bodyTop: z3(), ringDir: z4(), ringTop: z4(), sunCam: new THREE.Vector4(1200, 0, -800, v.up), haze: new THREE.Vector4(w, h, d, v.up / 1000),
       rays: new THREE.Vector4(1, (2 * p[0]) / w, (2 * p[5]) / h, 1), whose: v.moon ? new THREE.Vector4(0, 1, 0, 1) : new THREE.Vector4(1, 0, 1, 0), shade: Array.from({ length: 7 }, z4),
       murk: v.murk ?? NO_MURK, volume: 'volume', cells: 'cells', flat: 'flat',
+      // The thin rays stood down (`thinFan.ts`): the near sum writes nothing down for them.
+      fanSun: new THREE.Vector4(0, 1, 0, 0),
     });
     const a = text.indexOf('function makeGraphs(');
     const open = text.indexOf('{\n', text.indexOf('GraphReads }', a)) + 2;

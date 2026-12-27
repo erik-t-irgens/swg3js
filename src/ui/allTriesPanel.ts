@@ -4,6 +4,8 @@
 // (taken before the game sees the key) works for what is switched while looking, with the mouse steering.
 import { NEAR_RAYS } from '../sky/air/nearRays.ts';
 import { HAZE_READ, HAZE_WAYS } from '../sky/air/hazeRead.ts';
+import { THIN_RAYS, raysAsked } from '../sky/air/thinRays.ts';
+import { LONG_RAYS } from '../sky/air/longRays.ts';
 import { HAZE_LIGHT } from '../sky/air/hazePhase.ts';
 import { KOSCHMIEDER } from '../sky/air/airParams.ts';
 import { MURK } from '../sky/air/murkApi.ts';
@@ -62,6 +64,22 @@ function setRead(way: number): void {
   HAZE_READ.way = way;
   paint();
 }
+
+// ---------------------------------------------------------------- the thin rays
+
+function setThin(on: boolean): void {
+  THIN_RAYS.on = on;
+  paint();
+}
+function setLong(on: boolean): void {
+  LONG_RAYS.on = on;
+  paint();
+}
+/** The two numbers of the thin rays that are the owner's, each a slider with a step back and a way to its start. */
+const THIN_DIALS: readonly { key: 'strength' | 'soft'; name: string; min: number; max: number; step: number; start: number }[] = [
+  { key: 'strength', name: 'Strength', min: 0, max: 2, step: 0.05, start: THIN_RAYS.strength },
+  { key: 'soft', name: 'Softness', min: 1, max: 4, step: 0.25, start: THIN_RAYS.soft },
+];
 
 // ---------------------------------------------------------------- far storms
 
@@ -237,6 +255,11 @@ function paint(): void {
   if (NEAR_RAYS.on && NEAR_RAYS.sun === 0) lines.push('No shafts can stand just now: the sun is down, or Shadows are off in the settings.');
   const r = READS.find((x) => x.way === HAZE_READ.way);
   if (r) lines.push(`Smooth rays, ${r.name}: ${r.says}`);
+  // (Where nothing lays them on the picture their own words would tell of rays nobody sees.)
+  const drawn = raysAsked();
+  if ((THIN_RAYS.on || LONG_RAYS.on) && !drawn) lines.push('The thin and the long rays are not drawn just now: Effects or "God rays" is off in the game\'s own settings, under Graphics.');
+  if (THIN_RAYS.on && drawn) lines.push(NEAR_RAYS.on ? 'Thin rays, On: thin light and dark lines between the leaves, laid over the soft shafts.' : 'Thin rays, On: they are laid over the light shafts near by, so they show only while those are not Off.');
+  if (LONG_RAYS.on && drawn) lines.push(NEAR_RAYS.on ? 'Long rays, On: from 320 m on, hills and towers throw their shade into the haze with cleaner edges, and no glow stands on the dark side of a hill. Best with a low sun behind bare hills.' : 'Long rays, On: they begin where the light shafts near by end, so they show only while those are not Off.');
   if (HAZE_LIGHT.measured > 0) lines.push('Haze as measured: more light to the side and a small bright ring round the sun.');
   if (storm !== 'today') lines.push(`Far storms, ${STORMS.find((x) => x.way === storm)?.name}: ${STORMS.find((x) => x.way === storm)?.says}`);
   const w = stormWords();
@@ -271,13 +294,64 @@ function row(into: HTMLElement, title: string, buttons: readonly Button[]): void
   into.append(t, r);
 }
 
+/** A slider with its number, a step back to where it stood before the last move, and its start. */
+function dial(into: HTMLElement, d: (typeof THIN_DIALS)[number]): void {
+  const r = document.createElement('div');
+  r.className = 'atp-row atp-dial';
+  const name = document.createElement('span');
+  name.textContent = d.name;
+  const s = document.createElement('input');
+  s.type = 'range';
+  s.min = String(d.min);
+  s.max = String(d.max);
+  s.step = String(d.step);
+  const num = document.createElement('span');
+  const undo = document.createElement('button');
+  undo.textContent = 'Undo';
+  const reset = document.createElement('button');
+  reset.textContent = 'Reset';
+  const past: number[] = [];
+  let held: number | null = null;
+  const show = (): void => {
+    s.value = String(THIN_RAYS[d.key]);
+    num.textContent = THIN_RAYS[d.key].toFixed(2);
+  };
+  const set = (v: number): void => {
+    THIN_RAYS[d.key] = v;
+    show();
+  };
+  s.addEventListener('input', () => {
+    held ??= THIN_RAYS[d.key];
+    set(Number(s.value));
+  });
+  s.addEventListener('change', () => {
+    if (held !== null && held !== THIN_RAYS[d.key]) past.push(held);
+    held = null;
+    s.blur();
+  });
+  undo.addEventListener('click', () => {
+    undo.blur();
+    const v = past.pop();
+    if (v !== undefined) set(v);
+  });
+  reset.addEventListener('click', () => {
+    reset.blur();
+    if (THIN_RAYS[d.key] !== d.start) past.push(THIN_RAYS[d.key]);
+    set(d.start);
+  });
+  show();
+  r.append(name, s, num, undo, reset);
+  into.append(r);
+}
+
 function build(): void {
   const css = document.createElement('style');
-  css.textContent = `#all-tries{position:fixed;left:14px;top:270px;z-index:40;width:318px;max-height:calc(100vh - 360px);overflow-y:auto;box-sizing:border-box;padding:8px 10px;background:var(--panel);border:1px solid var(--panel-border);border-radius:6px;color:var(--text);font-size:11px;line-height:1.4;pointer-events:auto}
+  css.textContent = `#all-tries{position:fixed;left:14px;top:270px;z-index:40;width:318px;max-height:calc(100vh - 360px);overflow-y:auto;scrollbar-width:thin;scrollbar-color:var(--panel-border) transparent;box-sizing:border-box;padding:8px 10px;background:var(--panel);border:1px solid var(--panel-border);border-radius:6px;color:var(--text);font-size:11px;line-height:1.4;pointer-events:auto}
 #all-tries.away{display:none}#all-tries .atp-name{margin:6px 0 2px;color:var(--muted)}#all-tries .atp-name:first-child{margin-top:0}
 #all-tries .atp-row{display:flex;flex-wrap:wrap;gap:4px}
 #all-tries button{padding:2px 7px;font:inherit;color:var(--text);background:color-mix(in srgb,var(--pool) 20%,transparent);border:1px solid var(--panel-border);border-radius:4px;cursor:pointer}
 #all-tries button:hover,#all-tries button.on{border-color:var(--accent)}#all-tries button.on{color:var(--accent)}#all-tries button.start{font-weight:700}#all-tries button small{margin-left:5px;color:var(--muted);font-weight:400}
+#all-tries .atp-dial{align-items:center;margin-top:4px}#all-tries .atp-dial span{width:52px}#all-tries .atp-dial span+input+span{width:30px;text-align:right}#all-tries .atp-dial input{flex:1;min-width:60px;accent-color:var(--accent)}
 #all-tries p{margin:6px 0 0;white-space:pre-line}#all-tries .atp-hint{color:var(--muted)}#all-tries summary{margin-top:6px;color:var(--muted);cursor:pointer}`;
   document.head.append(css);
   box = document.createElement('div');
@@ -285,6 +359,15 @@ function build(): void {
   document.body.append(box);
   row(box, 'Light shafts near by', SHAFTS.map((s) => ({ name: s.name, key: s.key, start: s.sight === 5, act: () => setShafts(s.sight), on: () => shaftsNow() === s })));
   row(box, 'Smooth rays', READS.map((r) => ({ name: r.name, key: r.key, start: r.way === HAZE_WAYS.smooth, act: () => setRead(r.way), on: () => HAZE_READ.way === r.way })));
+  row(box, 'Thin rays', [
+    { name: 'Off', start: true, act: () => setThin(false), on: () => !THIN_RAYS.on },
+    { name: 'On', key: '8', act: () => setThin(true), on: () => THIN_RAYS.on },
+  ]);
+  for (const d of THIN_DIALS) dial(box, d);
+  row(box, 'Long rays', [
+    { name: 'Off', start: true, act: () => setLong(false), on: () => !LONG_RAYS.on },
+    { name: 'On', act: () => setLong(true), on: () => LONG_RAYS.on },
+  ]);
   const light = (v: number) => (): void => {
     HAZE_LIGHT.measured = v;
     paint();
@@ -317,7 +400,7 @@ function build(): void {
   box.append(more);
   const hint = document.createElement('p');
   hint.className = 'atp-hint';
-  hint.textContent = 'Keys: Alt with the digit on a button; Alt+0 changes the light in the haze to and fro; Alt+9 folds this panel away and brings it back. Bold is how the game starts. "Area haze" and "Rays in the haze" are in the debug menu (`), under sky.';
+  hint.textContent = 'Keys: Alt with the digit on a button; Alt+8 puts the thin rays on and off; Alt+0 changes the light in the haze to and fro; Alt+9 folds this panel away and brings it back. Bold is how the game starts. "Area haze" and "Rays in the haze" are in the debug menu (`), under sky.';
   box.append(hint);
   paint();
   setInterval(() => {
@@ -333,12 +416,13 @@ window.addEventListener(
     if (!k) return;
     const s = SHAFTS.find((x) => x.key === k);
     const r = READS.find((x) => x.key === k);
-    if (!s && !r && k !== '9' && k !== '0') return;
+    if (!s && !r && k !== '8' && k !== '9' && k !== '0') return;
     e.preventDefault();
     e.stopImmediatePropagation();
     if (e.repeat) return;
     if (s) setShafts(s.sight);
     else if (r) setRead(r.way);
+    else if (k === '8') setThin(!THIN_RAYS.on);
     else if (k === '9') {
       box.classList.toggle('away');
       paint();
