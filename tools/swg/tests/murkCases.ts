@@ -5,7 +5,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import * as THREE from 'three';
 import { packs, terrainOf } from './horizonWorld.ts';
-import { TslV, readSized, tslMakers } from './tslRun.ts';
+import { TslV, tslMakers } from './tslRun.ts';
 import { rowFogDensity, type FitRow } from '../../../src/sky/air/airFit.ts';
 import { AreaMap, murkTable, softMurk, type AreaGround } from '../../../src/sky/air/murkMap.ts';
 import { MURK_LEVELS, MURK_METRES, MURK_POINTS, type Murk } from '../../../src/sky/air/murkApi.ts';
@@ -93,15 +93,11 @@ export function murkKit(single = false): Any {
   return {
     ...T,
     exp: (a: TslV) => new TslV(a.n.map(Math.exp), single),
-    log: (a: TslV) => new TslV(a.n.map(Math.log), single),
-    sqrt: (a: TslV) => new TslV(a.n.map(Math.sqrt), single),
-    If: (c: TslV, f: () => void) => void (c.n[0] && f()),
     clamp: (a: TslV | number, lo: number, hi: number) => lift(a).max(lo).min(hi),
     renderGroup: 0,
     uniform: (v: Any) => ({ setGroup: () => new TslV(v.toArray(), single) }),
     texture: (t: THREE.DataTexture, at: TslV) => ({
-      level: (size: TslV | number) => {
-        if (t.mipmaps!.length) return new TslV(readSized(t.mipmaps as Any, at.n[0], at.n[1], lift(size).n[0], from), single);
+      level: () => {
         const { data, width: w, height: h } = t.image as unknown as { data: Uint16Array; width: number; height: number };
         const x = Math.min(Math.max(at.n[0] * w - 0.5, 0), w - 1);
         const y = Math.min(Math.max(at.n[1] * h - 0.5, 0), h - 1);
@@ -131,8 +127,8 @@ export function tableOf(map: AreaMap, areas: ReadonlyMap<string, readonly number
   return murkTable(map.areas.length, map.common, (a) => areas.get(map.areas[a].name.toLowerCase()) ?? [0, 0, 0, 0, 0]);
 }
 
-/** A converted world's areas over its playable land, laid by the game's own map, and each one's extra air. Null where the pack is not converted here. */
-export async function landMap(world: string): Promise<{ map: AreaMap; table: Float64Array } | null> {
+/** A converted world's own murk over its playable land, laid by the game's own map and maker. Null where the pack is not converted here. */
+export async function landMurk(world: string): Promise<Murk | null> {
   const dir = join(packs, world);
   if (!['terrain.trn', 'sky.json', 'layout.json'].every((f) => existsSync(join(dir, f)))) return null;
   const map = new AreaMap();
@@ -140,14 +136,7 @@ export async function landMap(world: string): Promise<{ map: AreaMap; table: Flo
   map.lay((await map.askLand())!, null);
   map.name(null, false, null);
   map.step(true);
-  return { map, table: tableOf(map, fogByArea(JSON.parse(readFileSync(join(dir, 'sky.json'), 'utf8')).blocks as FitRow[])) };
-}
-
-/** A converted world's own murk over its playable land, laid by the game's own map and maker. Null where the pack is not converted here. */
-export async function landMurk(world: string): Promise<Murk | null> {
-  const land = await landMap(world);
-  if (!land) return null;
-  const { map, table } = land;
+  const table = tableOf(map, fogByArea(JSON.parse(readFileSync(join(dir, 'sky.json'), 'utf8')).blocks as FitRow[]));
   const made = softMurk({ id: 1, ids: map.ids, surface: map.surface, murk: table, metres: map.metres, edgeM: 200 });
   return { on: true, underWater: false, strength: 1, edgeM: 200, heightM: 300, levels: new Float64Array([1, 0, 0, 0, 0]), midX: map.midX, midZ: map.midZ, metres: map.metres, low: made.low, high: made.high, version: 1 };
 }

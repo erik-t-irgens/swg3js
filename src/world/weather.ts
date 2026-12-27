@@ -1795,7 +1795,7 @@ export class Weather {
       square: Math.round(this.here.wide),
       waitingFor: this.jumpWaits ? Array.from({ length: this.here.count }, (_, a) => this.areaRows[this.here.area[a]]?.name ?? 'no rows') : null,
       // The map the areas stand in, and the murk made of it (`murkMap.ts`): none on a world whose terrain names no areas.
-      map: { areas: this.areas.areas.length, ordinary: this.commonGround, metres: this.areas.metres, whole: this.landWhole, murk: MURK.on ? { made: this.murk.laid, ms: this.murk.took.map(Math.round), way: MURK.natural ? ['off', 'as before', 'natural'][MURK.natural.way] : null, strength: MURK.strength, edgeM: MURK.edgeM, heightM: MURK.heightM, levels: Array.from(MURK.levels, r2), underWater: MURK.underWater } : null },
+      map: { areas: this.areas.areas.length, ordinary: this.commonGround, metres: this.areas.metres, whole: this.landWhole, murk: MURK.on ? { made: this.murk.laid, ms: Math.round(this.murk.ms), strength: MURK.strength, edgeM: MURK.edgeM, heightM: MURK.heightM, levels: Array.from(MURK.levels, r2), underWater: MURK.underWater } : null },
       shadows: r2(this.sky?.lighting.shadowScale ?? 1),
       channels: this.channels.map((c) => ({ file: c.file, kind: c.kind, rate: r2(c.handle.rateScale), particles: fx?.particlesOf(c.handle) ?? 0 })),
       stormSheets: r2(this.stormSheetScale),

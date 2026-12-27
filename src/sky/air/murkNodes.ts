@@ -17,8 +17,6 @@
 import * as THREE from 'three';
 import * as TSL from 'three/tsl';
 import { MURK, MURK_METRES, MURK_POINTS, type Murk } from './murkApi.ts';
-import { HAZE_OFF } from './murkNatural.ts';
-import { NaturalHeld, naturalAt, naturalNow, naturalOnCard } from './murkNaturalCard.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -49,16 +47,8 @@ export function murkMean(za: number, zb: number, H: number): number {
   return Math.abs(climb) < MURK_LEVEL * H ? murkShare((za + zb) / 2, H) : (murkUnder(zb, H) - murkUnder(za, H)) / climb;
 }
 
-/** The layer's height in force, metres: a trial's own (`murkNatural.ts`) where it is drawn. */
-export const murkHeight = (m: Murk): number => (naturalNow(m.natural) && m.natural.tall ? m.natural.heightM : m.heightM);
-/** Whether any murk is drawn. */
-export const murkDrawn = (m: Murk): boolean => m.on && !m.underWater && m.natural?.way !== HAZE_OFF;
-
-/**
- * The numbers of a map's four points round a place blended, as the card's filter does it: the extra air there at the levels and strength in
- * force (per km), and the surface's height (m), into `out`. `long` is the stretch it is asked for, metres, which only a trial's own rule reads.
- */
-export function murkAt(m: Murk, x: number, z: number, out: { extra: number; surface: number }, long = MURK_METRES): void {
+/** The numbers of a map's four points round a place blended, as the card's filter does it: the extra air there at the levels and strength in force (per km), and the surface's height (m), into `out`. */
+export function murkAt(m: Murk, x: number, z: number, out: { extra: number; surface: number }): void {
   const most = MURK_POINTS - 1;
   const u = Math.min(Math.max((x - m.midX) / m.metres + most / 2, 0), most);
   const v = Math.min(Math.max((z - m.midZ) / m.metres + most / 2, 0), most);
@@ -73,7 +63,6 @@ export function murkAt(m: Murk, x: number, z: number, out: { extra: number; surf
     out.extra += w * m.strength * m.levels[4] * THREE.DataUtils.fromHalfFloat(m.high[at]);
     out.surface += w * THREE.DataUtils.fromHalfFloat(m.high[at + 1]);
   }
-  if (naturalNow(m.natural)) naturalAt(m.natural, x, z, long, out);
 }
 
 /**
@@ -81,16 +70,15 @@ export function murkAt(m: Murk, x: number, z: number, out: { extra: number; surf
  * share that gets through. The way is walked in stretches of the map's own size, the ground and the extra air asked at each one's middle.
  */
 export function murkBetween(m: Murk, a: THREE.Vector3, b: THREE.Vector3): number {
-  if (!murkDrawn(m)) return 0;
+  if (!m.on || m.underWater) return 0;
   const long = a.distanceTo(b);
   const n = Math.max(1, Math.ceil(long / MURK_METRES));
   const here = { extra: 0.5, surface: 0.5 };
-  const H = murkHeight(m);
   let sum = 0;
   for (let i = 0; i < n; i++) {
     const c = (i + 0.5) / n;
     murkAt(m, a.x + (b.x - a.x) * c, a.z + (b.z - a.z) * c, here);
-    if (here.extra > 0) sum += here.extra * murkMean(a.y + ((b.y - a.y) * i) / n - here.surface, a.y + ((b.y - a.y) * (i + 1)) / n - here.surface, H);
+    if (here.extra > 0) sum += here.extra * murkMean(a.y + ((b.y - a.y) * i) / n - here.surface, a.y + ((b.y - a.y) * (i + 1)) / n - here.surface, m.heightM);
   }
   return (sum * long) / n / 1000;
 }
@@ -111,8 +99,6 @@ export class MurkHeld {
   readonly place = new THREE.Vector4(0.5, 0.5, 0.5, 0.5);
   /** The first four levels' shares times the strength. */
   readonly levels = new THREE.Vector4(0.5, 0.5, 0.5, 0.5);
-  /** What a trial lays over it (`murkNaturalCard.ts`): nothing while its last number is nought. */
-  readonly natural = new NaturalHeld();
   private laid = 0;
   private readonly from: Murk;
 
@@ -132,20 +118,16 @@ export class MurkHeld {
     this.layer.y = 0;
   }
 
-  /**
-   * Once a frame, for the camera whose world matrix's numbers are `eye`: the map laid again where it was written again, and the numbers. The
-   * clear air in force and how far the wind has carried the clouds are the trial's alone (`NaturalHeld.write`).
-   */
-  write(eye: ArrayLike<number>, air: ArrayLike<number> | null = null, wind: ArrayLike<number> | null = null): void {
+  /** Once a frame, for the camera whose world matrix's numbers are `eye`: the map laid again where it was written again, and the numbers. */
+  write(eye: ArrayLike<number>): void {
     const m = this.from;
     if (m.version !== this.laid) {
       this.laid = m.version;
       this.low.needsUpdate = true;
       this.high.needsUpdate = true;
     }
-    const k = murkDrawn(m) ? m.strength : 0;
-    this.natural.write(m.natural, eye, air, wind);
-    this.layer.x = murkHeight(m);
+    const k = m.on && !m.underWater ? m.strength : 0;
+    this.layer.x = m.heightM;
     this.layer.y = k > 0 ? 1 : 0;
     const each = 1 / (m.metres * MURK_POINTS);
     const p = this.place;
@@ -181,13 +163,12 @@ export interface MurkLit {
  * The rule's lines on the card, over the pictures and numbers of `held`. `K` is three's shading language; a test hands in a stand-in
  * that takes numbers, and runs these same lines.
  */
-export function murkOnCard(held: { low: unknown; high: unknown; layer: unknown; place: unknown; levels: unknown; natural: { banks: unknown; tells: unknown; slide: unknown } }, K: Any = TSL): { on(): Any; stretch(way: Any, off: Any, height: Any, long: Any): MurkStretch; lit(s: MurkStretch, sine: Any, g: Any): MurkLit } {
+export function murkOnCard(held: { low: unknown; high: unknown; layer: unknown; place: unknown; levels: unknown }, K: Any = TSL): { on(): Any; stretch(way: Any, off: Any, height: Any, long: Any): MurkStretch; lit(s: MurkStretch, sine: Any, g: Any): MurkLit } {
   const { abs, clamp, exp, float, max, renderGroup, select, texture, uniform, vec2, vec4 } = K;
   const live = (v: unknown): Any => uniform(v).setGroup(renderGroup);
   const layer = live(held.layer);
   const place = live(held.place);
   const levels = live(held.levels);
-  const natural = naturalOnCard(held.natural, K);
   const H = layer.x;
   const cut = (z: Any): Any => float(1).sub(clamp(z.div(H), 0, 1)).toVar();
   return {
@@ -198,15 +179,13 @@ export function murkOnCard(held: { low: unknown; high: unknown; layer: unknown; 
       const low = vec4(texture(held.low, at).level(0)).toVar('swgMurkLow');
       const high = vec4(texture(held.high, at).level(0)).toVar('swgMurkHigh');
       const most = low.dot(levels).add(high.x.mul(place.w)).toVar('swgMurkMost');
-      const rise = high.y.toVar('swgMurkRise');
-      natural(way, off, long, most, rise);
       const third = H.div(3).toVar('swgMurkThird');
       // Below the surface its own depth, over the top the whole of the layer, by one line.
       const under = (z: Any): Any => {
         const q = cut(z);
         return third.mul(float(1).sub(q.mul(q).mul(q))).add(clamp(z, -1e6, 0));
       };
-      const z = height.sub(rise).toVar('swgMurkZ');
+      const z = height.sub(high.y).toVar('swgMurkZ');
       const climb = way.y.mul(long).toVar('swgMurkClimb');
       const a = under(z.sub(climb.mul(0.5))).toVar('swgMurkA');
       const b = under(z.add(climb.mul(0.5))).toVar('swgMurkB');

@@ -1,7 +1,7 @@
 // A trial's own panel, on this branch alone and never part of the game: everything that waits for a pick by eye, on one small panel at the left
 // under the map, clear of the message line at the top and the debug menu at the right. The light shafts near by, how smoothly the rays are read,
-// the haze of the places, the light the haze sends, and how far storms are drawn. Each button moves a number the frame reads, so nothing is built
-// by one. Alt with a digit or the minus (taken before the game sees the key) works for what is switched while looking, with the mouse steering.
+// the light the haze sends, and how far storms are drawn. Each button moves a number the frame reads, so nothing is built by one. Alt with a digit
+// (taken before the game sees the key) works for what is switched while looking, with the mouse steering.
 import { NEAR_RAYS } from '../sky/air/nearRays.ts';
 import { HAZE_READ, HAZE_WAYS } from '../sky/air/hazeRead.ts';
 import { THIN_RAYS, raysAsked } from '../sky/air/thinRays.ts';
@@ -9,8 +9,7 @@ import { LONG_RAYS } from '../sky/air/longRays.ts';
 import { HAZE_LIGHT } from '../sky/air/hazePhase.ts';
 import { KOSCHMIEDER } from '../sky/air/airParams.ts';
 import { MURK } from '../sky/air/murkApi.ts';
-import { murkAt, murkDrawn, murkHeight, murkShare } from '../sky/air/murkNodes.ts';
-import { HAZE_BEFORE, HAZE_NATURAL, HAZE_OFF, NATURAL, NATURAL_NO_LIMIT_KM, NATURAL_RANGE, NATURAL_START, type NaturalNumber, type NaturalPart } from '../sky/air/murkNatural.ts';
+import { murkAt, murkShare } from '../sky/air/murkNodes.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 type Button = { name: string; key?: string; start?: boolean; act: () => void | Promise<void>; on?: () => boolean };
@@ -42,10 +41,10 @@ const here = { extra: 0.5, surface: 0.5 };
 function strengthWords(sight: number): string {
   let on = NEAR_RAYS.strength - 1;
   const cam = D().player?.()?.camera;
-  if (on > 0 && murkDrawn(MURK) && Array.isArray(cam)) {
+  if (on > 0 && MURK.on && !MURK.underWater && Array.isArray(cam)) {
     murkAt(MURK, cam[0], cam[2], here);
     const clearAir = KOSCHMIEDER / (sight * NEAR_RAYS.strength);
-    on -= (here.extra * murkShare(cam[1] - here.surface, murkHeight(MURK))) / clearAir;
+    on -= (here.extra * murkShare(cam[1] - here.surface, MURK.heightM)) / clearAir;
   }
   return on > 0.05 ? ` Here the lit gaps send ${(1 + on).toFixed(on < 9 ? 1 : 0)} times the light of the clear air.` : ' The haze of this place is that thick already, so nothing is put on: the shafts here are its own.';
 }
@@ -76,46 +75,10 @@ function setLong(on: boolean): void {
   LONG_RAYS.on = on;
   paint();
 }
-/** A number that is the owner's: a slider with what it stands at in words, a step back and a way to its start. */
-interface Dial {
-  name: string;
-  min: number;
-  max: number;
-  step: number;
-  start: number;
-  get: () => number;
-  set: (v: number) => void;
-  says: (v: number) => string;
-}
-const thinDial = (key: 'strength' | 'soft', name: string, min: number, max: number, step: number): Dial => ({ name, min, max, step, start: THIN_RAYS[key], get: () => THIN_RAYS[key], set: (v) => void (THIN_RAYS[key] = v), says: (v) => v.toFixed(2) });
-const THIN_DIALS: readonly Dial[] = [thinDial('strength', 'Strength', 0, 2, 0.05), thinDial('soft', 'Softness', 1, 4, 0.25)];
-
-// ---------------------------------------------------------------- the haze of the places
-
-const HAZES: readonly { way: number; name: string; says: string }[] = [
-  { way: HAZE_OFF, name: 'Off', says: 'no swamp, wood or canyon has a haze of its own. The air\'s own haze stands, and what bad weather adds to it.' },
-  { way: HAZE_BEFORE, name: 'As you saw it', says: 'as it was on 26 December.' },
-  { way: HAZE_NATURAL, name: 'Natural', says: 'thinner and wider, its edges torn, with gaps in it that go with the wind.' },
-];
-function setHaze(way: number): void {
-  NATURAL.way = way;
-  paint();
-}
-const metres = (v: number): string => (v < 1000 ? `${Math.round(v)} m` : `${(v / 1000).toFixed(v % 100 ? 2 : 1)} km`);
-/** The sight's slider goes by these, km: near together where it tells, and no limit at its end. */
-const SIGHTS: readonly number[] = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.25, 2.5, 3, 3.5, 4, 5, 6, 8, 10, 12, 15, 20, NATURAL_NO_LIMIT_KM];
-const sightAt = (km: number): number => SIGHTS.reduce((best, s, i) => (Math.abs(s - km) < Math.abs(SIGHTS[best] - km) ? i : best), 0);
-const naturalDial = (key: NaturalNumber, name: string, step: number, says: (v: number) => string): Dial => ({ name, min: NATURAL_RANGE[key][0], max: NATURAL_RANGE[key][1], step, start: NATURAL_START[key], get: () => NATURAL[key], set: (v) => void (NATURAL[key] = v), says });
-/** The parts of the natural way: each with a button that leaves it out, what it is, and its sliders. */
-const HAZE_PARTS: readonly { part: NaturalPart; name: string; dials: readonly Dial[] }[] = [
-  { part: 'edge', name: 'Wide edge', dials: [naturalDial('edgeM', 'Edge of an area', 50, metres)] },
-  { part: 'torn', name: 'Torn edge', dials: [naturalDial('tornM', 'How far torn', 50, metres)] },
-  { part: 'settled', name: 'Settled into the hollows', dials: [naturalDial('settleM', 'How far it settles', 100, metres)] },
-  { part: 'tall', name: 'Its own height', dials: [naturalDial('heightM', 'Height', 10, metres)] },
-  { part: 'limited', name: 'Never thicker than', dials: [{ name: 'Sight in the thickest', min: 0, max: SIGHTS.length - 1, step: 1, start: sightAt(NATURAL_START.sightKm), get: () => sightAt(NATURAL.sightKm), set: (v) => void (NATURAL.sightKm = SIGHTS[v]), says: (v) => (SIGHTS[v] < NATURAL_NO_LIMIT_KM ? `${SIGHTS[v]} km` : 'no limit') }] },
-  { part: 'patchy', name: 'Patches and an uneven top', dials: [naturalDial('patches', 'Patches', 0.05, (v) => v.toFixed(2)), naturalDial('sizeKm', 'Size', 0.1, (v) => `${v.toFixed(1)} km`)] },
-  { part: 'drifts', name: 'The patches drift', dials: [naturalDial('drift', 'Drift (1: the wind)', 0.1, (v) => v.toFixed(1))] },
-  { part: 'outside', name: 'Smoothed past the map\'s edge', dials: [] },
+/** The two numbers of the thin rays that are the owner's, each a slider with a step back and a way to its start. */
+const THIN_DIALS: readonly { key: 'strength' | 'soft'; name: string; min: number; max: number; step: number; start: number }[] = [
+  { key: 'strength', name: 'Strength', min: 0, max: 2, step: 0.05, start: THIN_RAYS.strength },
+  { key: 'soft', name: 'Softness', min: 1, max: 4, step: 0.25, start: THIN_RAYS.soft },
 ];
 
 // ---------------------------------------------------------------- far storms
@@ -297,8 +260,6 @@ function paint(): void {
   if ((THIN_RAYS.on || LONG_RAYS.on) && !drawn) lines.push('The thin and the long rays are not drawn just now: Effects or "God rays" is off in the game\'s own settings, under Graphics.');
   if (THIN_RAYS.on && drawn) lines.push(NEAR_RAYS.on ? 'Thin rays, On: thin light and dark lines between the leaves, laid over the soft shafts.' : 'Thin rays, On: they are laid over the light shafts near by, so they show only while those are not Off.');
   if (LONG_RAYS.on && drawn) lines.push(NEAR_RAYS.on ? 'Long rays, On: from 320 m on, hills and towers throw their shade into the haze with cleaner edges, and no glow stands on the dark side of a hill. Best with a low sun behind bare hills.' : 'Long rays, On: they begin where the light shafts near by end, so they show only while those are not Off.');
-  const h = HAZES.find((x) => x.way === NATURAL.way);
-  if (h) lines.push(`Haze by place, ${h.name}: ${MURK.on ? h.says : 'this world has no place with a haze of its own, so the three are alike here.'}`);
   if (HAZE_LIGHT.measured > 0) lines.push('Haze as measured: more light to the side and a small bright ring round the sun.');
   if (storm !== 'today') lines.push(`Far storms, ${STORMS.find((x) => x.way === storm)?.name}: ${STORMS.find((x) => x.way === storm)?.says}`);
   const w = stormWords();
@@ -334,9 +295,9 @@ function row(into: HTMLElement, title: string, buttons: readonly Button[]): void
 }
 
 /** A slider with its number, a step back to where it stood before the last move, and its start. */
-function dial(into: HTMLElement, d: Dial, wide = false): void {
+function dial(into: HTMLElement, d: (typeof THIN_DIALS)[number]): void {
   const r = document.createElement('div');
-  r.className = `atp-row atp-dial${wide ? ' atp-wide' : ''}`;
+  r.className = 'atp-row atp-dial';
   const name = document.createElement('span');
   name.textContent = d.name;
   const s = document.createElement('input');
@@ -352,19 +313,19 @@ function dial(into: HTMLElement, d: Dial, wide = false): void {
   const past: number[] = [];
   let held: number | null = null;
   const show = (): void => {
-    s.value = String(d.get());
-    num.textContent = d.says(d.get());
+    s.value = String(THIN_RAYS[d.key]);
+    num.textContent = THIN_RAYS[d.key].toFixed(2);
   };
   const set = (v: number): void => {
-    d.set(v);
+    THIN_RAYS[d.key] = v;
     show();
   };
   s.addEventListener('input', () => {
-    held ??= d.get();
+    held ??= THIN_RAYS[d.key];
     set(Number(s.value));
   });
   s.addEventListener('change', () => {
-    if (held !== null && held !== d.get()) past.push(held);
+    if (held !== null && held !== THIN_RAYS[d.key]) past.push(held);
     held = null;
     s.blur();
   });
@@ -375,7 +336,7 @@ function dial(into: HTMLElement, d: Dial, wide = false): void {
   });
   reset.addEventListener('click', () => {
     reset.blur();
-    if (d.get() !== d.start) past.push(d.get());
+    if (THIN_RAYS[d.key] !== d.start) past.push(THIN_RAYS[d.key]);
     set(d.start);
   });
   show();
@@ -390,7 +351,7 @@ function build(): void {
 #all-tries .atp-row{display:flex;flex-wrap:wrap;gap:4px}
 #all-tries button{padding:2px 7px;font:inherit;color:var(--text);background:color-mix(in srgb,var(--pool) 20%,transparent);border:1px solid var(--panel-border);border-radius:4px;cursor:pointer}
 #all-tries button:hover,#all-tries button.on{border-color:var(--accent)}#all-tries button.on{color:var(--accent)}#all-tries button.start{font-weight:700}#all-tries button small{margin-left:5px;color:var(--muted);font-weight:400}
-#all-tries .atp-dial{align-items:center;margin-top:4px}#all-tries .atp-dial span{width:52px}#all-tries .atp-dial span+input+span{width:30px;text-align:right}#all-tries .atp-dial input{flex:1;min-width:60px;accent-color:var(--accent)}#all-tries .atp-wide span{width:100%}#all-tries .atp-dial.atp-wide span+input+span{width:52px}#all-tries details .atp-name{margin-top:8px}
+#all-tries .atp-dial{align-items:center;margin-top:4px}#all-tries .atp-dial span{width:52px}#all-tries .atp-dial span+input+span{width:30px;text-align:right}#all-tries .atp-dial input{flex:1;min-width:60px;accent-color:var(--accent)}
 #all-tries p{margin:6px 0 0;white-space:pre-line}#all-tries .atp-hint{color:var(--muted)}#all-tries summary{margin-top:6px;color:var(--muted);cursor:pointer}`;
   document.head.append(css);
   box = document.createElement('div');
@@ -407,23 +368,6 @@ function build(): void {
     { name: 'Off', start: true, act: () => setLong(false), on: () => !LONG_RAYS.on },
     { name: 'On', act: () => setLong(true), on: () => LONG_RAYS.on },
   ]);
-  row(box, 'Haze by place', HAZES.map((h) => ({ name: h.name, key: h.way === HAZE_NATURAL ? '-' : undefined, start: h.way === HAZE_NATURAL, act: () => setHaze(h.way), on: () => NATURAL.way === h.way })));
-  const natural = document.createElement('details');
-  const naturalHead = document.createElement('summary');
-  naturalHead.textContent = 'What Natural is made of';
-  natural.append(naturalHead);
-  for (const p of HAZE_PARTS) {
-    const flip = (on: boolean) => (): void => {
-      NATURAL[p.part] = on;
-      paint();
-    };
-    row(natural, p.name, [
-      { name: 'Off', act: flip(false), on: () => !NATURAL[p.part] },
-      { name: 'On', start: true, act: flip(true), on: () => NATURAL[p.part] },
-    ]);
-    for (const d of p.dials) dial(natural, d, true);
-  }
-  box.append(natural);
   const light = (v: number) => (): void => {
     HAZE_LIGHT.measured = v;
     paint();
@@ -456,7 +400,7 @@ function build(): void {
   box.append(more);
   const hint = document.createElement('p');
   hint.className = 'atp-hint';
-  hint.textContent = 'Keys: Alt with the digit on a button; Alt+8 puts the thin rays on and off; Alt with the minus, the key to the right of the 0, goes to and fro between the haze by place as you saw it and Natural; Alt+0 changes the light in the haze to and fro; Alt+9 folds this panel away and brings it back. Bold is how the game starts. "Area haze" (the strength of all haze by place) and "Rays in the haze" are in the debug menu (`), under sky; "Edge of an area" and "Height of the layer" there are for As you saw it alone.';
+  hint.textContent = 'Keys: Alt with the digit on a button; Alt+8 puts the thin rays on and off; Alt+0 changes the light in the haze to and fro; Alt+9 folds this panel away and brings it back. Bold is how the game starts. "Area haze" and "Rays in the haze" are in the debug menu (`), under sky.';
   box.append(hint);
   paint();
   setInterval(() => {
@@ -468,18 +412,17 @@ window.addEventListener(
   'keydown',
   (e) => {
     if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || !box) return;
-    const k = e.code === 'Minus' ? '-' : /^Digit(\d)$/.exec(e.code)?.[1];
+    const k = /^Digit(\d)$/.exec(e.code)?.[1];
     if (!k) return;
     const s = SHAFTS.find((x) => x.key === k);
     const r = READS.find((x) => x.key === k);
-    if (!s && !r && k !== '8' && k !== '9' && k !== '0' && k !== '-') return;
+    if (!s && !r && k !== '8' && k !== '9' && k !== '0') return;
     e.preventDefault();
     e.stopImmediatePropagation();
     if (e.repeat) return;
     if (s) setShafts(s.sight);
     else if (r) setRead(r.way);
     else if (k === '8') setThin(!THIN_RAYS.on);
-    else if (k === '-') setHaze(NATURAL.way === HAZE_NATURAL ? HAZE_BEFORE : HAZE_NATURAL);
     else if (k === '9') {
       box.classList.toggle('away');
       paint();

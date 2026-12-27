@@ -118,30 +118,6 @@ export class TslV {
   }
 }
 
-/**
- * A picture of four numbers a point with its smaller sizes beside it (`mipmaps`), laid again and again past its edges, read as the card reads
- * it: between the four points of a size and between two sizes. `from` reads a stored number (three's `fromHalfFloat`).
- */
-export function readSized(sizes: ArrayLike<{ data: ArrayLike<number>; width: number; height: number }>, u: number, v: number, size: number, from: (bits: number) => number): number[] {
-  const out = [0, 0, 0, 0];
-  const held = Math.min(sizes.length - 1, Math.max(0, size));
-  const low = Math.floor(held);
-  for (const [at, share] of [[low, low + 1 - held], [Math.min(low + 1, sizes.length - 1), held - low]] as const) {
-    if (share === 0) continue;
-    const { data, width: w, height: h } = sizes[at];
-    const x = u * w - 0.5;
-    const y = v * h - 0.5;
-    const i = Math.floor(x);
-    const j = Math.floor(y);
-    for (const p of [0, 1])
-      for (const q of [0, 1]) {
-        const k = ((((j + q) % h) + h) % h) * w + ((((i + p) % w) + w) % w);
-        for (let c = 0; c < 4; c++) out[c] += share * (p ? x - i : i + 1 - x) * (q ? y - j : j + 1 - y) * from(data[k * 4 + c]);
-      }
-  }
-  return out;
-}
-
 /** The makers the lines call, in doubles or single floats: a maker of one number broadcasts it, else its parts are its size. */
 export function tslMakers(single: boolean): {
   float: (...a: (TslV | number)[]) => TslV;

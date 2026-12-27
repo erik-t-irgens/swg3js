@@ -239,7 +239,7 @@ const land = (): THREE.BufferGeometry => {
   ok(pictures.filter((p) => p.type === 'texture_3d<f32>').length === 1 && whole.length === 1 && !whole[0].sampler && !/texture_depth/.test(haze), "the haze binds the cloud's one picture and the land's, which has no sampler, and no near map");
   ok(roadsOf(haze, LAND).all === 1 && roadsOf(haze, LAND2).all === 1, 'and asks the land once a sample for each sun');
   const asks = roadsOf(haze, CLOUD);
-  ok(asks.all === 1 && asks.most === 1 && [...haze.matchAll(/textureSample\w*\(/g)].length === 11, 'the haze asks for the cloud once a sample (its two lookups, beside the two slow tables once a light, the murk\'s two pictures once and the trial\'s banks once: eleven in all)');
+  ok(asks.all === 1 && asks.most === 1 && [...haze.matchAll(/textureSample\w*\(/g)].length === 10, 'the haze asks for the cloud once a sample (its two lookups, beside the two slow tables once a light and the murk\'s two pictures once: ten in all)');
   const whose = (word: string): string => [...haze.matchAll(new RegExp(`(\\w+)\\.([xyzw]) \\* \\( 1\\.0 - ${word} \\)`, 'g'))].map((m) => m[2]).sort().join('');
   ok(whose('airHCs') === 'wz' && whose('airHLs') === 'xy' && whose('airHLs2') === 'w', 'and what it is told dims the sun and the moon, each by its own share of the cloud\'s answer and of the land\'s, told once a frame; the second sun is told of the land alone');
 }

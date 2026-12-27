@@ -15,8 +15,6 @@
 // Pure: no three, no DOM, so its worker, the game and the node tests run this very code.
 import { MURK, MURK_LEVELS, MURK_METRES, MURK_POINTS } from './murkApi.ts';
 import { murkOf } from './murkRule.ts';
-import { HAZE_BEFORE } from './murkNatural.ts';
-import { workMurk, type Grown } from './murkNaturalMap.ts';
 
 const N = MURK_POINTS;
 const POINTS = N * N;
@@ -110,7 +108,7 @@ export class AreaMap<Kind extends string = string> {
   private readonly own = new Uint8Array(POINTS);
   private readonly season = new Uint8Array(POINTS);
   /** How far the playable land reaches from the middle, in points; nought on a world whose terrain names no areas. */
-  land = 0;
+  private land = 0;
   private ground: AreaGround | null = null;
   /** The terrain's answers were laid since the areas were last named: the map is another one, whatever its names come to. */
   private relaid = false;
@@ -363,8 +361,6 @@ export interface MurkAsk {
   metres: number;
   /** The width over which one area's murk passes into the next one's, metres. */
   edgeM: number;
-  /** A trial's own (`murkNaturalMap.ts`): what else is laid into the map. With nothing said it is `softMurk`'s. */
-  grown?: Grown;
 }
 /** The two pictures of the map (`murkApi.ts`' `low` and `high`). */
 export interface MurkReply {
@@ -462,25 +458,18 @@ export class MurkMaker {
   private alone = false;
   private asked = 0;
   private busy = false;
+  private again = false;
   private from: AreaMap | null = null;
   private table: Float64Array | null = null;
   private midX = 0.5;
   private midZ = 0.5;
   private metres = MURK_METRES;
-  /**
-   * What the last ask for each map went out with: the map as `softMurk` makes it, and a trial's own (`murkNatural.ts`) where the record has
-   * one. Both are kept then, so going to and fro between them waits on nothing.
-   */
-  private readonly told: readonly [Laying, Laying] = [newLaying(), newLaying()];
-  private readonly had: [MurkReply | null, MurkReply | null] = [null, null];
-  private readonly now = newLaying();
-  /** Which of the two is being worked out, and which lies in the record. */
-  private working = 0;
-  private lies = -1;
+  /** The edge the last ask went out with. */
+  private edgeAsked = 0.5;
   private readonly waiting: (() => void)[] = [];
-  /** How many maps were laid, and how long the last of each took from its ask, ms. */
+  /** How many maps were laid, and how long the last took from its ask, ms. */
   laid = 0;
-  readonly took = [0.5, 0.5];
+  ms = 0;
   private t0 = 0;
 
   /** The murk of a map asked for, with each area's extra air (`murkTable`). A world where no area has any is one with no murk, and asks nothing. */
@@ -493,33 +482,20 @@ export class MurkMaker {
       this.stop();
       return;
     }
-    // Both are for what the map was.
-    for (const w of this.told) w.edgeM = Number.NaN;
-    this.had.fill(null);
-    this.lies = -1;
-    this.next();
+    this.ask();
   }
 
-  /** Once a frame: a slider moved that is worked into the map, so the same map is made again with it; or the other of the two is asked for. */
+  /** Once a frame: the edge's slider moved, so the same map is made again with it. */
   step(): void {
-    if (this.table === null) return;
-    const k = wanted();
-    if (!this.busy) this.next();
-    if (this.lies !== k && this.had[k] !== null && !this.stale(k)) this.lay(k);
+    if (this.table !== null && MURK.edgeM !== this.edgeAsked) this.ask();
   }
 
   /** No murk from here on: another world, or one without. */
   stop(): void {
     MURK.on = false;
-    if (MURK.natural) {
-      MURK.natural.laid = false;
-      // The next world's banks lie where the wind alone has them.
-      MURK.natural.went = Number.NaN;
-    }
     this.from = null;
     this.table = null;
-    this.had.fill(null);
-    this.lies = -1;
+    this.again = false;
     // Whatever is still being worked out is for a world that went.
     this.asked++;
     this.busy = false;
@@ -528,7 +504,7 @@ export class MurkMaker {
 
   /** Answers once what was asked for lies in the record. */
   settled(): Promise<void> {
-    return this.busy && (this.working === wanted() || this.stale(wanted())) ? new Promise((resolve) => this.waiting.push(resolve)) : Promise.resolve();
+    return this.busy ? new Promise((resolve) => this.waiting.push(resolve)) : Promise.resolve();
   }
 
   /** The worker let go as well. */
@@ -542,34 +518,19 @@ export class MurkMaker {
     for (const f of this.waiting.splice(0)) f();
   }
 
-  /** Whether a map was last asked for with other numbers than stand now. */
-  private stale(k: number): boolean {
-    const w = this.now;
-    layingOf(k, w);
-    const t = this.told[k];
-    return t.edgeM !== w.edgeM || t.twice !== w.twice || t.tornM !== w.tornM || t.settleM !== w.settleM || t.outside !== w.outside;
-  }
-
-  /** The next map asked for where one is wanting: the one in force first, then the other, which a page without a worker leaves until it is asked for. */
-  private next(): void {
-    if (this.busy) return;
-    const k = wanted();
-    if (this.stale(k)) this.ask(k);
-    else if (MURK.natural && !this.alone && this.stale(1 - k)) this.ask(1 - k);
-  }
-
-  private ask(k: number): void {
+  private ask(): void {
+    this.edgeAsked = MURK.edgeM;
+    if (this.busy) {
+      this.again = true;
+      return;
+    }
     const map = this.from!;
-    const w = this.told[k];
-    layingOf(k, w);
     this.busy = true;
-    this.working = k;
     this.t0 = performance.now();
     this.midX = map.midX;
     this.midZ = map.midZ;
     this.metres = map.metres;
-    const ask: MurkAsk = { id: ++this.asked, ids: map.ids, surface: map.surface, murk: this.table!, metres: map.metres, edgeM: w.edgeM };
-    if (w.twice || w.tornM > 0 || w.settleM > 0 || w.outside) ask.grown = { land: map.land, twice: w.twice, tornM: w.tornM, settleM: w.settleM, outside: w.outside };
+    const ask: MurkAsk = { id: ++this.asked, ids: map.ids, surface: map.surface, murk: this.table!, metres: map.metres, edgeM: MURK.edgeM };
     if (!this.worker && !this.alone) {
       try {
         this.worker = new Worker(new URL('./murkMap.worker.ts', import.meta.url), { type: 'module' });
@@ -581,33 +542,20 @@ export class MurkMaker {
           console.warn('murk: its worker failed; the page makes the map itself');
           if (!this.busy) return;
           this.busy = false;
-          this.told[this.working].edgeM = Number.NaN;
-          this.next();
+          this.ask();
         };
       } catch {
         this.alone = true;
       }
     }
     if (this.worker) this.worker.postMessage(ask);
-    else this.take(workMurk(ask));
+    else this.take(softMurk(ask));
   }
 
   private take(r: MurkReply): void {
     // An answer for a world that went.
     if (r.id !== this.asked || !this.busy) return;
     this.busy = false;
-    const k = this.working;
-    this.had[k] = r;
-    this.took[k] = performance.now() - this.t0;
-    if (k === wanted()) this.lay(k);
-    this.next();
-    // (Asked for again with other numbers, it is not there yet.)
-    if (this.lies === wanted() && !(this.busy && this.working === this.lies)) this.answered();
-  }
-
-  /** One of the two maps written into the record. */
-  private lay(k: number): void {
-    const r = this.had[k]!;
     MURK.midX = this.midX;
     MURK.midZ = this.midZ;
     MURK.metres = this.metres;
@@ -615,36 +563,11 @@ export class MurkMaker {
     MURK.high.set(r.high);
     MURK.version++;
     MURK.on = true;
-    if (MURK.natural) MURK.natural.laid = k === 1;
-    // (A record with one map keeps no other copy of it.)
-    else this.had[k] = null;
-    this.lies = k;
     this.laid++;
+    this.ms = performance.now() - this.t0;
+    if (this.again) {
+      this.again = false;
+      this.ask();
+    } else this.answered();
   }
-}
-
-/** What a map is worked out with: the edge, and what a trial lays into it besides (`murkNaturalMap.ts`' `Grown`). */
-interface Laying {
-  edgeM: number;
-  twice: boolean;
-  tornM: number;
-  settleM: number;
-  outside: boolean;
-}
-const newLaying = (): Laying => ({ edgeM: Number.NaN, twice: false, tornM: 0, settleM: 0, outside: false });
-
-/** Which of the two maps is asked for: 0 as `softMurk` makes it, 1 the trial's. With the places' haze off it is the trial's, ready for when it is on. */
-function wanted(): number {
-  const n = MURK.natural;
-  return n && n.way !== HAZE_BEFORE ? 1 : 0;
-}
-
-/** The numbers a map is to be worked out with now, into `out`. A part of the trial left out is as the haze was. */
-function layingOf(k: number, out: Laying): void {
-  const n = k === 1 ? MURK.natural : null;
-  out.twice = !!n && n.edge;
-  out.edgeM = n && n.edge ? n.edgeM : MURK.edgeM;
-  out.tornM = n && n.torn ? n.tornM : 0;
-  out.settleM = n && n.settled ? n.settleM : 0;
-  out.outside = !!n && n.outside;
 }

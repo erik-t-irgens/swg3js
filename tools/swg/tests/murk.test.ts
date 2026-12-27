@@ -245,7 +245,7 @@ const NOON: Look = { world: 'naboo', km: 40, up: FLOOR + 2, sun: [50, 40], look:
     const thin = off(NODES, eye, pitch, 40, 0.1);
     ok(q.at95 < within && thin.at95 < within && thin.thin < 0.6, `${what}: what gets through the murk to a pixel's own distance is the fine sum's within ${q.at95.toFixed(1)} parts of 100 for 95 of 100 pixels of those that look where it lies, and within ${thin.at95.toFixed(1)} at a tenth of the murk, where the thickest lets ${(thin.thin * 100).toFixed(0)} through`);
   }
-  const bad = off(await withFault<typeof NODES>(RULE, 'const z = height.sub(rise)', 'const z = height'), EYES[1][1], EYES[1][2], 20, 0.1);
+  const bad = off(await withFault<typeof NODES>(RULE, 'const z = height.sub(high.y)', 'const z = height'), EYES[1][1], EYES[1][2], 20, 0.1);
   ok(bad.at95 > 3, `the check catches a layer that does not follow the ground (${bad.at95.toFixed(0)} parts of 100 off)`);
   // The same over a world's own land, the whole picture looked at: Naboo's great swamp, from inside and from a ridge of its own.
   const naboo = await landMurk('naboo');
@@ -317,8 +317,7 @@ const leftOf = (src: string) => (sky: number[], gone: number[], near: number[]):
   ok(JSON.stringify(left([0.1, 0.2, 0.3], [0, 0, 0, 1], [0.05, 0.06, 0.07])) === '[0.1,0.2,0.3]', 'with neither in the way the sky is the same number');
   const held = heldAt(LAND, 0, 0);
   const kept = new HazeRun(SRC, { ...NOON, murk: held }, size).column(8, 6, clear);
-  // (The near cells' own sum holds the same line over their own picture: the fault goes into the sum run here.)
-  const cut = new HazeRun(fault(SRC, 'storageTexture(U.flat, ivec2(int(ix), int(iy)), vec4(clamp(gone.mul(gain).mul(store.y), -AIR_STORE_MOST, AIR_STORE_MOST)', 'storageTexture(U.flat, ivec2(int(ix), int(iy)), vec4(clamp(gone.mul(gain).mul(store.y), 0, AIR_STORE_MOST)'), { ...NOON, murk: held }, size).column(8, 6, clear);
+  const cut = new HazeRun(fault(SRC, 'clamp(gone.mul(gain).mul(store.y), -AIR_STORE_MOST, AIR_STORE_MOST)', 'clamp(gone.mul(gain).mul(store.y), 0, AIR_STORE_MOST)'), { ...NOON, murk: held }, size).column(8, 6, clear);
   ok(JSON.stringify(kept.flat) !== JSON.stringify(cut.flat), 'the check catches a flat picture held at nought from below');
   const run = new HazeRun(SRC, { ...NOON, murk: held }, size);
   const no = run.column(8, 5, hill, 1, false);
@@ -402,7 +401,7 @@ const leftOf = (src: string) => (sky: number[], gone: number[], near: number[]):
   tables.frame(camera);
   ok(tables.u.murk.layer.y === 0, 'and off again the next frame');
   const bound = (n: Any): number => [...computeOf(n).matchAll(/var \w+ : texture_(?!storage)\w+<[^>]*>;/g)].length;
-  ok(bound(tables.hazeLight) === 7 && bound(tables.hazeSum) === 1, "the haze's light reads the murk's two pictures and the trial's banks beside its four, and the sum reads none of them");
+  ok(bound(tables.hazeLight) === 6 && bound(tables.hazeSum) === 1, "the haze's light reads the murk's two pictures beside its four, and the sum reads none of them");
   AIR.tables = null;
 }
 
