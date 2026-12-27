@@ -2,8 +2,8 @@
 // has, sorted into the four kinds by name, and spawned beside the player to ride.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { Vehicle, specFor, type VehicleKind, type VehicleSpec } from './vehicle';
-import { garageGalleryRows, hoverCarFor, kindFor, raceSpecFor } from './vehicleKinds.ts';
+import { SETTLE_LEAST, Vehicle, specFor, type VehicleKind, type VehicleSpec } from './vehicle';
+import { garageGalleryRows, hoverCarFor, kindFor, raceSpecFor, vehicleName } from './vehicleKinds.ts';
 import { attachRace, type RaceDeps } from './raceDrive.ts';
 import { RACE_TUNE } from './raceTune.ts';
 import { PodHalfRefused, buildHybrid, cloneSkinned, disposePodHybrid, framedExtents, hybridDefOf, hybridId, hybridSeatCockpit, isHalf, parseHybridId, pickHalves, type HybridReport } from './podHybrid.ts';
@@ -68,6 +68,8 @@ export interface VehicleDef {
   kind: VehicleKind;
   /** Whether the kind was read off the name; unknown names default to a speeder bike and are marked. */
   inferred: boolean;
+  /** An entry of ours (tools/swg/oursEntries.mjs): a mount of SOE's that no template names. */
+  ours?: boolean;
   source: 'gallery' | 'creature' | 'ship' | 'rig';
   /**
    * A shuttle drawn on its travel rig (`rigDef` in rigHull.ts): the pack's rig block carried whole, the
@@ -179,6 +181,12 @@ export interface BuildOptions {
 }
 
 /**
+ * Whoever wears a jetpack, against the pack's own origin (m), as the game's own riding pose for it (`pose`) hangs a person:
+ * the soles, the top of the head, and how far back the middle of the body is, read off the posed body.
+ */
+const PACK_WEARER = { pose: 'vehicle_jetpack', feet: -1.15, head: 0.53, middle: -0.25 };
+
+/**
  * Garage hulls whose model is authored facing the other way from every other ship's, so drawn as converted they fly stern
  * first with their engines at the bow (the owner saw it on the Star Destroyer): `instance` turns each half round.
  */
@@ -217,7 +225,7 @@ export class Garage {
           const { kind, inferred } = kindFor({ id: it.label, template: it.template, model: it.model });
           // A speeder whose shaders take colours: a fit of its paint alone (`paintOnlyFit`), its recipes beside the gallery's manifest.
           const fit = paintOnlyFit(m.paint);
-          g.vehicles.push({ id: it.label, label: it.label.replace(/_/g, ' '), kind, inferred, source: 'gallery', file: `assets-private/gallery/${m.file}`, template: it.template, model: it.model, bounds: m.bounds, riderPose: it.riderPose ?? null, clipSpeeds: m.clipSpeeds, ...(m.skeletal === true ? { skeletal: true } : {}), ...(fit ? { fit, paintDir: 'assets-private/gallery/' } : {}) });
+          g.vehicles.push({ id: it.label, label: vehicleName(it.label), kind, inferred, source: 'gallery', file: `assets-private/gallery/${m.file}`, template: it.template, model: it.model, bounds: m.bounds, riderPose: it.riderPose ?? null, clipSpeeds: m.clipSpeeds, ...(m.skeletal === true ? { skeletal: true } : {}), ...(fit ? { fit, paintDir: 'assets-private/gallery/' } : {}) });
         }
       }
     } catch (err) {
@@ -227,11 +235,11 @@ export class Garage {
       const res = await fetch(`${baseUrl}assets-private/creatures/manifest.json`);
       if (res.ok && (res.headers.get('content-type') ?? '').includes('json')) {
         type Saddle = { appearance: string; file: string | null; joint: string | null; from: string | null; player: [number, number, number] | null };
-        const manifest = (await res.json()) as { late?: unknown; creatures: { id: string; file: string; clipSpeeds?: Record<string, number>; bounds?: VehicleSpec['bounds']; riderPose?: string; mount?: boolean; hardpoints?: string[]; saddle?: Saddle }[] };
+        const manifest = (await res.json()) as { late?: unknown; creatures: { id: string; name?: string; ours?: boolean; file: string; clipSpeeds?: Record<string, number>; bounds?: VehicleSpec['bounds']; riderPose?: string; mount?: boolean; hardpoints?: string[]; saddle?: Saddle }[] };
         g.late.creatures = manifest.late ?? null;
         // The mounts the game sold (the saddle map's creatures) come first; the planets' other creatures can be ridden too, as a wild thing.
         // A mount's saddle is the one the mount tables name; a pack converted before saddles has none.
-        for (const c of manifest.creatures) g.vehicles.push({ id: c.id, label: `${c.id.replace(/_/g, ' ')} (${c.mount ? 'mount' : 'wild'})`, kind: 'ground', inferred: true, source: 'creature', file: `assets-private/${c.file}`, bounds: c.bounds, clipSpeeds: c.clipSpeeds, riderPose: c.riderPose ?? null, saddle: c.saddle ? { file: c.saddle.file ? `assets-private/${c.saddle.file}` : null, joint: c.saddle.joint ?? null, player: c.saddle.player ?? null } : null });
+        for (const c of manifest.creatures) g.vehicles.push({ id: c.id, label: `${c.name ?? c.id.replace(/_/g, ' ')} (${c.mount ? 'mount' : 'wild'})`, ...(c.ours ? { ours: true } : {}), kind: 'ground', inferred: true, source: 'creature', file: `assets-private/${c.file}`, bounds: c.bounds, clipSpeeds: c.clipSpeeds, riderPose: c.riderPose ?? null, saddle: c.saddle ? { file: c.saddle.file ? `assets-private/${c.saddle.file}` : null, joint: c.saddle.joint ?? null, player: c.saddle.player ?? null } : null });
       }
     } catch (err) {
       console.warn('garage: no creatures', err);
@@ -1306,6 +1314,12 @@ export class Garage {
       // rider hardpoint is exactly its clip's root, 1.16 m up). The model was moved so its box
       // stands on the vehicle's origin, so the authored origin is where the model now sits.
       spec.seat = [model.position.x, model.position.y, model.position.z];
+      // A jetpack is worn, not sat on: the same origin is where its wearer hangs from (`PACK_WEARER`).
+      if (def.riderPose === PACK_WEARER.pose && spec.fly) {
+        spec.worn = { feet: spec.seat[1] + PACK_WEARER.feet, head: spec.seat[1] + PACK_WEARER.head, middle: [spec.seat[0], spec.seat[2] + PACK_WEARER.middle] };
+        spec.hover = SETTLE_LEAST;
+        spec.fly = { ...spec.fly, floor: 0 };
+      }
     } else if (seat.point) spec.seat = [seat.point.x, seat.point.y, seat.point.z];
     // Only the ships pack's ships sit by the cockpit eye: a speeder or a creature spawned "as a ship" keeps its own seat.
     const shipPack = !!spec.ship && def.source === 'ship';

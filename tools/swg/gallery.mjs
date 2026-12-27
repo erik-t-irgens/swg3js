@@ -5,6 +5,7 @@
 // (a manifest and layout the game loads like any planet pack, plus gallery.json for the labels
 // and the animation grid). The conversions themselves are the converter's usual ones, handed in
 // by the command so this file stays testable without the archives.
+import { oursId, stemOf } from './oursEntries.mjs';
 
 /** The category an SWG clip belongs to, from its name. */
 export function swgAnimCategory(name) {
@@ -138,7 +139,25 @@ export function interiorLayouts(templates, { pobOf, cellsOf = () => [], withHous
   return [...byPob.values()];
 }
 
-export const GALLERY_SECTIONS = ['houses', 'vehicles', 'weapons', 'anims', 'interiors'];
+export const GALLERY_SECTIONS = ['houses', 'vehicles', 'weapons', 'anims', 'interiors', 'ours'];
+
+/**
+ * The houses and buildings of ours (`oursEntries.mjs`) as the gallery's `ours` section stands them, from the rows whose
+ * file the mount has: each shown from its own portal layout under a template name of ours, which nothing reads from the
+ * archives, and filed under the row's own id, since a building with rooms may bear the name of the one without that
+ * stands on a world. A building is `lookOnly`: no menu, library or deed offers it. `looseDoorways` goes with the file and not
+ * with the menu, so one of them offered as a house one day keeps it.
+ */
+export function oursExhibits(rows) {
+  return rows.map((row) => ({ template: `object/building/ours/shared_${stemOf(row.appearance)}.iff`, appearance: row.appearance, id: oursId(row), label: row.name, invented: true, ...(row.menu === 'building' ? { lookOnly: true } : {}), ...(LOOSE_DOORWAYS.test(row.appearance) ? { looseDoorways: true } : {}) }));
+}
+
+/**
+ * The buildings whose doorways are cut up to three times as wide as the opening in the wall: SOE's second make of twelve of
+ * Coronet's, which no world ever stood. The game draws such a doorway behind its wall (`LOOSE_DOORWAY` in
+ * src/world/portalRender.ts), or the pillars beside the doors would go out behind the room drawn over them.
+ */
+const LOOSE_DOORWAYS = /^appearance\/thm_corl_(skyskraper|imprv_building)_s\d+\.pob$/;
 
 /**
  * Exhibits of ours, appended to a section's templates: things the archives hold whole that no template of the game's
@@ -259,9 +278,9 @@ export function sebulbaStatus(index) {
 
 /**
  * How the gallery converts a skeletal model (every one it has is a vehicle: the walkers, the
- * basilisk, the jetpacks and the pod racers): its own clips when it walks with them (`clips`, the
- * list the creatures keep), and its body mesh's hardpoints kept as hp:<name> nodes under their
- * joints, as the creatures command keeps a mount's. Every skinned pod racer's mesh carries the game's
+ * basilisk, a few speeders and the skinned pod racers): its own clips when it walks with them
+ * (`clips`, the list the creatures keep), and its body mesh's hardpoints kept as hp:<name> nodes
+ * under their joints, as the creatures command keeps a mount's. Every skinned pod racer's mesh carries the game's
  * own seat point, `player`, on its cockpit joint `body`, and the garage seats its pilot there
  * (src/vehicles/podSeat.ts); a gallery converted before this dropped it. `paint` (a vehicle's, when the
  * run builds the vehicles) bakes a paint shader as a ship's is, for a walker whose shaders take colours.
@@ -347,8 +366,8 @@ export function galleryPaintStatus(manifest, index) {
  * pack's models (from the given appearance file rather than the template's own when one is
  * named), returning { model, radius, height } or { skip }; `deps.convertAnims(file, source)`
  * writes the animation model for 'swg' or 'jka' and returns its clip descriptions;
- * `deps.interiors()` lists the structures with rooms (see interiorLayouts); `deps.copySky()`
- * copies the sky. Sections go one after another along +z from the origin, in SWG coordinates.
+ * `deps.interiors()` lists the structures with rooms (see interiorLayouts); `deps.ours()` the houses
+ * and buildings of ours (oursExhibits); `deps.copySky()` copies the sky. Sections go one after another along +z from the origin, in SWG coordinates.
  */
 export function buildGallery({ log = () => {}, only = GALLERY_SECTIONS, limit = Infinity, existing = null }, deps) {
   const objects = [];
@@ -421,6 +440,8 @@ export function buildGallery({ log = () => {}, only = GALLERY_SECTIONS, limit = 
   // (a Star Destroyer's rooms) are kilometres across, so the rows are two kilometres wide with
   // the giants first, and the field runs a dozen kilometres south; the labels and the map find things.
   section('interiors', 'Interiors: every structure with rooms', only.includes('interiors') ? (deps.interiors?.() ?? []) : [], { gap: 12, rowWidth: 2000, bigFirst: true });
+  // Last, so nothing of the game's moves for it.
+  section('ours', 'Made by SOE and never given out', only.includes('ours') ? (deps.ours?.() ?? []) : [], { gap: 12, rowWidth: 600 });
   deps.copySky?.();
   return { objects, sections, anims };
 }

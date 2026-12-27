@@ -536,6 +536,7 @@ ok(hitEffectSoundCount(shipHits) === 1, 'and the count says how many sounds the 
 
 const shipSaddleTables = { logical: parseDatatable(parseIff(shipFiles.get('datatables/mount/logical_saddle_name_map.iff')!)).rows, saddles: parseDatatable(parseIff(shipFiles.get('datatables/mount/saddle_appearance_map.iff')!)).rows };
 ok(vehicleClientData('appearance/pv_testbike.sat', shipSaddleTables)!.file === 'clientdata/vehicle/test_bike.iff', 'a vehicle reaches its client data through the two mount tables, which is the only place in the archives that says so');
+ok(JSON.stringify(vehicleClientData('appearance/other/pv_testbike_hue.sat', shipSaddleTables)) === JSON.stringify(vehicleClientData('appearance/pv_testbike.sat', shipSaddleTables)), 'and so does one whose template names it from another folder or in its painted make');
 ok(vehicleClientData('appearance/bantha.sat', shipSaddleTables) === null, 'a saddle row with no client data of its own gives none, and a creature is not a vehicle');
 ok(vehicleClientData('appearance/pv_nothing.sat', shipSaddleTables) === null, 'and an appearance no table lists gives none');
 ok(powerSetOf('cruiser player_cruiser', 'tie') === 'tie' && powerSetOf('tiefighter player_tiefighter', 'yt1300') === 'default', 'which power chime a hull uses is chosen by its chassis row\'s hit-sound group, two of whose values are the power table\'s own two named rows');

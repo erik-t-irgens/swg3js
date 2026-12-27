@@ -295,7 +295,8 @@ export function buildLibrary({ root, log = () => {}, now = Date.now(), tune = LI
     return `library/icons/${draw.get(id).pack}/${id}.png`;
   };
 
-  // The gallery's buildings, by template: its houses and its interiors (every structure with rooms).
+  // The gallery's buildings, by template: its houses, its interiors (every structure with rooms) and the houses of ours
+  // (a building that is there to be looked at only is no thing to put down).
   const gallery = readJson(join(root, 'gallery', 'gallery.json'));
   const galleryMan = readJson(join(root, 'gallery', 'manifest.json'));
   const galleryDefs = new Map((galleryMan?.categories?.layout ?? []).map((d) => [d.id, d]));
@@ -305,10 +306,10 @@ export function buildLibrary({ root, log = () => {}, now = Date.now(), tune = LI
     let n = 0;
     const seen = new Set();
     for (const section of gallery.sections) {
-      if (section.id !== 'houses' && section.id !== 'interiors') continue;
+      if (section.id !== 'houses' && section.id !== 'interiors' && section.id !== 'ours') continue;
       for (const item of section.items ?? []) {
         const def = galleryDefs.get(item.model);
-        if (!def) continue;
+        if (!def || def.lookOnly) continue;
         if (item.template) galleryTemplates.add(item.template);
         let id = item.template ? templateStem(item.template) : item.model;
         while (seen.has(id)) id = `${id}_`;

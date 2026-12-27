@@ -129,6 +129,30 @@ export function markActor(o: THREE.Object3D): void {
 }
 
 /**
+ * How far a loose doorway's polygon is drawn behind its own plane, as the camera sees it, and how much wider, metres. The
+ * buildings the converter marks so (`def.looseDoorways`) have doorways cut up to three times as wide as the openings in the
+ * wall, in the wall's own plane or before it: the client draws a wall over the room behind it, but here the depth behind a
+ * doorway is reset and the room drawn over whatever the polygon covers, so the pillars between the doors would go out and
+ * flicker. Stepped back, the walls stand before the polygon and it shows only where the wall is open. More than the deepest
+ * of them needs (a wall two tenths behind the plane, a door leaf three).
+ */
+export const LOOSE_DOORWAY = 0.35;
+
+/** A doorway's corners moved out from its middle by `by` metres along both of its own directions, so a polygon stepped back still fills its opening from the side. */
+export function widenDoorway(verts: readonly THREE.Vector3[], normal: THREE.Vector3, by: number): number[] {
+  const mid = new THREE.Vector3();
+  for (const v of verts) mid.addScaledVector(v, 1 / verts.length);
+  // Across the opening and up it: every one of these doorways stands upright.
+  const across = new THREE.Vector3(normal.z, 0, -normal.x).normalize();
+  const out: number[] = [];
+  for (const v of verts) {
+    const side = Math.sign((v.x - mid.x) * across.x + (v.z - mid.z) * across.z);
+    out.push(v.x + across.x * side * by, v.y + Math.sign(v.y - mid.y) * by, v.z + across.z * side * by);
+  }
+  return out;
+}
+
+/**
  * Which of the view passes see something with this layer mask, tested as `renderLayer` sets each
  * pass's camera (the world: 0 and the actor layer; the rooms: 1 and the actor layer). For a light it
  * is which passes light with it, since three leaves out a light whose layers the camera does not see.
@@ -140,6 +164,8 @@ export function passesSeeing(mask: number): 'world and rooms' | 'world only' | '
 }
 
 const tmpS = new THREE.Sphere();
+const tmpN = new THREE.Vector3();
+const tmpV = new THREE.Vector3();
 const frustum = new THREE.Frustum();
 const projView = new THREE.Matrix4();
 
@@ -587,9 +613,10 @@ export class PortalRenderer {
   private meshesFor(b: Building): THREE.Mesh[] {
     let list = this.portalMeshes.get(b);
     if (!list) {
+      const loose = b.model.def.looseDoorways === true;
       list = b.model.portals.map((p) => {
-        const verts: number[] = [];
-        for (const v of p.verts) verts.push(v.x, v.y, v.z);
+        const verts: number[] = loose ? widenDoorway(p.verts, p.normal, LOOSE_DOORWAY) : [];
+        if (!loose) for (const v of p.verts) verts.push(v.x, v.y, v.z);
         const g = new THREE.BufferGeometry();
         g.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
         g.setIndex(p.indices);
@@ -768,10 +795,26 @@ export class PortalRenderer {
       for (let k = 0; k < np; k++) {
         if (!this.vis.isExit(b, k) || !this.vis.doorInRange(b, k, camera.position)) continue;
         if (!frustum.intersectsSphere(this.vis.portalSphere(b, k, tmpS))) continue;
+        if (b.model.def.looseDoorways === true) this.stepBack(b, k, meshes[k], camera.position);
         out[n++] = meshes[k];
       }
     }
     return n;
+  }
+
+  /** A loose doorway's polygon stood `LOOSE_DOORWAY` behind its plane, on the side away from the camera. Makes nothing. */
+  private stepBack(b: Building, k: number, mesh: THREE.Mesh, cam: THREE.Vector3): void {
+    const p = b.model.portals[k];
+    const m = b.matrix.elements;
+    // The plane's normal turned into the world, and which side of the plane the camera is on, by any corner of it.
+    tmpN.copy(p.normal).transformDirection(b.matrix);
+    tmpV.copy(p.verts[0]).applyMatrix4(b.matrix).sub(cam);
+    const back = tmpN.dot(tmpV) > 0 ? LOOSE_DOORWAY : -LOOSE_DOORWAY;
+    const e = mesh.matrix.elements;
+    e[12] = m[12] + tmpN.x * back;
+    e[13] = m[13] + tmpN.y * back;
+    e[14] = m[14] + tmpN.z * back;
+    mesh.matrixWorld.copy(mesh.matrix);
   }
 
   /**

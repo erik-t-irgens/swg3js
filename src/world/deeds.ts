@@ -40,7 +40,9 @@ export interface DeedRow {
   patch: Patch | null;
   /**
    * A deed of ours (the converter's `OUR_DEEDS`): a client deed Core3 never knew, paired with its building by the two
-   * templates' own names. Its lots and upkeep were the server's and are not known, so it carries none and every world.
+   * templates' own names, or a house of ours (`oursHouses`), which no template of the client's makes. Its lots and upkeep
+   * were the server's and are not known, so it carries none; the first stands on every world, a house of ours where the
+   * deed it is like may stand.
    */
   ours?: boolean;
 }
@@ -114,6 +116,16 @@ export function deedOfModel(model: string, planetId: string, deeds: readonly Dee
     any ??= d;
   }
   return any;
+}
+
+/**
+ * The ground a house of ours stands on (`oursHouses` in the converter, whose deed goes by its model's own id): the patch its
+ * deed asks for, which is the ground of the house it is like. Null for every other model, which stands on its own box. The tall
+ * Wookiee tree house is a crown on a trunk: its box reaches 160 metres where its deed asks for 33, and by the box the ground
+ * under the crown, and everything planted on it, would count as the house's.
+ */
+export function houseGround(model: string, deeds: readonly DeedRow[] = rows): Patch | null {
+  return deeds.find((d) => d.id === model && d.model === model)?.patch ?? null;
 }
 
 /** The deeds that can really be put down: the ones whose building this game has a model for. */

@@ -114,6 +114,10 @@ export interface PackModelDef {
    * never carries them, for each player's install to supply.
    */
   looks?: { of: string; tint?: string; map?: string; like?: string }[];
+  /** A building there to be looked at only (`__debug.compareBuildings`): no list of things to put down offers it. */
+  lookOnly?: boolean;
+  /** A building whose doorways are cut wider than the openings in its walls: each is drawn behind its wall (`LOOSE_DOORWAY`, portalRender.ts). */
+  looseDoorways?: boolean;
 }
 
 /** One carried detail level, as the manifest lists it. */

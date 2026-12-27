@@ -22,17 +22,12 @@ const stub = `export const ACTOR_LAYER = ${ACTOR_LAYER}; export function markAct
 // and the page besides; the blades take one thing from it -- the way to listen -- and the test
 // speaks to the watcher itself, so it is served from a stub that remembers who listened.
 const peersStub = 'export const listeners = []; export function watchPeers(w) { listeners.push(w); return () => { const i = listeners.indexOf(w); if (i >= 0) listeners.splice(i, 1); }; }';
-// The weapons rack carries a parameter property as well, and the blades take one thing from it:
-// which classes are lightsabers. Rather than copy that rule, the stub is built from the real
-// predicate's own source text, so a grip added to the rack later is added to this test with it.
-const weaponsSrc = readFileSync(new URL('../../../src/player/weapons.ts', import.meta.url), 'utf8');
-const saberRule = /export function isSaber\([^)]*\): boolean \{\s*return ([^;]+);/.exec(weaponsSrc)?.[1];
-if (!saberRule) throw new Error('the weapons rack no longer declares isSaber the way this test reads it');
-const weaponsStub = `export function isSaber(cls) { return ${saberRule}; }`;
+// The weapons rack is the real one: which classes are lightsabers and where a blade leaves its hilt are its to say.
+const weaponsUrl = new URL('../../../src/player/weapons.ts', import.meta.url).href;
 const hook = `export async function resolve(s, c, next) {
   if (s.endsWith('/portalRender.ts') || s.endsWith('/portalRender')) return { url: 'data:text/javascript,' + encodeURIComponent(${JSON.stringify(stub)}), shortCircuit: true };
   if (s.endsWith('/remotePlayers.ts') || s.endsWith('/remotePlayers')) return { url: 'data:text/javascript,' + encodeURIComponent(${JSON.stringify(peersStub)}), shortCircuit: true };
-  if (s.endsWith('/player/weapons.ts') || s.endsWith('/player/weapons')) return { url: 'data:text/javascript,' + encodeURIComponent(${JSON.stringify(weaponsStub)}), shortCircuit: true };
+  if (s.endsWith('/player/weapons')) return next(${JSON.stringify(weaponsUrl)}, c);
   return next(s, c);
 }`;
 register('data:text/javascript,' + encodeURIComponent(hook));

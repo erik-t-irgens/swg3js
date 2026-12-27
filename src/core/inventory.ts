@@ -808,16 +808,20 @@ export function lookWithoutGarments(values: Readonly<Record<string, number>>, ga
 const garmentMeshCache = new WeakMap<object, ReadonlySet<string>>();
 
 /**
- * Every mesh a garment is drawn with: every wardrobe item that is not a hairstyle, by its parts' names (the
- * converter's mesh names, which the recipes key a private colour by), and the species pack's own pieces
+ * Every mesh a garment is drawn with: every wardrobe item that is not a hairstyle, by its parts' names and those of
+ * the cuts other bodies wear it in (the converter's mesh names, which the recipes key a private colour by), and the species pack's own pieces
  * (`packParts`, its shirt, trousers and shoes). Neither the body's meshes nor any hair's are among them. A
  * new set each call, which the caller may add to.
  */
-export function garmentMeshesOf(wardrobe: { items: readonly { id: string; kind: string; parts: readonly { name: string }[] }[] } | null | undefined, packParts: readonly string[] = []): Set<string> {
+export function garmentMeshesOf(wardrobe: { items: readonly { id: string; kind: string; parts: readonly { name: string }[]; cuts?: readonly { parts: readonly { name: string }[] }[] }[] } | null | undefined, packParts: readonly string[] = []): Set<string> {
   let base = wardrobe ? garmentMeshCache.get(wardrobe.items) : undefined;
   if (wardrobe && !base) {
     const made = new Set<string>();
-    for (const it of wardrobe.items) if (it.kind !== 'hair' && !isHairKey(it.id)) for (const p of it.parts) made.add(p.name);
+    for (const it of wardrobe.items) {
+      if (it.kind === 'hair' || isHairKey(it.id)) continue;
+      for (const p of it.parts) made.add(p.name);
+      for (const c of it.cuts ?? []) for (const p of c.parts) made.add(p.name);
+    }
     garmentMeshCache.set(wardrobe.items, made);
     base = made;
   }

@@ -41,7 +41,7 @@ import { SaberBlade, type BladeSpec } from '../combat/saberBlade.ts';
 import { markActor } from '../world/portalRender';
 import { segmentDistanceSq } from '../core/fx/bladeGlowMath.ts';
 import type { BladeHolder } from '../combat/bladeLights.ts';
-import { isSaber, type WeaponClass } from '../player/weapons';
+import { bladeStart, isSaber, type WeaponClass } from '../player/weapons';
 import { watchPeers, type PeerWatcher } from './remotePlayers';
 
 /**
@@ -52,7 +52,7 @@ import { watchPeers, type PeerWatcher } from './remotePlayers';
 export interface BladeWeapon {
   class: string;
   bounds?: { min: number[]; max: number[] };
-  blade?: { length: number; width: number; open: number; close: number };
+  blade?: { length: number; width: number; open: number; close: number; from?: number };
 }
 
 /**
@@ -451,7 +451,7 @@ export class RemoteBlades implements PeerWatcher {
       spec.width = b ? b.width : FALLBACK_SPEC.width;
       spec.open = b ? b.open : FALLBACK_SPEC.open;
       spec.close = b ? b.close : FALLBACK_SPEC.close;
-      s.top = hiltTopOf(held.def);
+      s.top = bladeStart(held.def, PEER_BLADE_TUNE.hiltTop);
     }
     // A blade whose group is in no scene gives no light and draws nothing: `glowing` walks up to a
     // scene and answers false without one, which is exactly right. It is put in as soon as there is
@@ -731,16 +731,6 @@ function materialsOf(saber: SaberBlade, out: THREE.Material[]): void {
   }
 }
 const scratchMaterials: THREE.Material[] = [];
-
-/**
- * How far up the hilt the blade leaves it: half the hilt's own height, as a fighter measures it. A
- * box's corners are read componentwise, since a mesh's box chunk holds the larger corner first and
- * packs converted before that was learnt carry the two the other way about.
- */
-function hiltTopOf(def: BladeWeapon): number {
-  const b = def.bounds;
-  return b ? Math.abs(b.max[1] - b.min[1]) / 2 : PEER_BLADE_TUNE.hiltTop;
-}
 
 /** The top of the tree a node hangs in: the scene, when it is in one. */
 function rootOf(node: THREE.Object3D | null): THREE.Object3D | null {

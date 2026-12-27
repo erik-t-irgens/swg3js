@@ -147,7 +147,7 @@ export const RACE_DIALS: DialSet = { helper: 'race', groups: RACE_GROUPS, shippe
 export const ENGINE_DIALS: DialSet = { helper: 'engines', groups: ENGINE_GROUPS, shipped: readDials(ENGINE_GROUPS) };
 
 /** A number of `HULL_RULE`, set through `tuneHull`. */
-function hull(k: 'wallHold' | 'crashAngle' | 'scrapeHull' | 'crashHull' | 'outSpeed' | 'skidDrag' | 'skidEnd', label: string, min: number, max: number, step: number, unit: string, note: string): NumberDial {
+function hull(k: 'wallHold' | 'crashAngle' | 'scrapeHull' | 'crashHull' | 'outSpeed' | 'skidDrag' | 'skidEnd' | 'packFeet', label: string, min: number, max: number, step: number, unit: string, note: string): NumberDial {
   return { kind: 'number', key: k, label, note, min, max, step, unit, get: () => HULL_RULE[k], set: (v) => tuneHull({ [k]: v }) };
 }
 
@@ -169,6 +169,13 @@ const HULL_GROUPS: DialGroup[] = [
     dials: [
       hull('skidDrag', 'Drag', 0.5, 40, 0.5, 'm/s²', 'How hard the ground slows it. Higher stops it sooner; at 6 a ship shoved at 10 m/s slides about 8 m.'),
       hull('skidEnd', 'Down again under', 0.1, 5, 0.1, 'm/s', 'The speed at which it stops sliding and sets down. Higher ends the slide sooner.'),
+    ],
+  },
+  {
+    title: 'A jetpack on the back',
+    note: 'It lies on the ground until you take it, and works at once on the one you wear.',
+    dials: [
+      hull('packFeet', 'Feet off the ground', 0, 2, 0.05, 'm', 'How high your feet hang over the ground when you neither climb nor sink. At 0 they brush it.'),
     ],
   },
 ];

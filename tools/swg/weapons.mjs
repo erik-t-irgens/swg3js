@@ -1,6 +1,7 @@
 // Weapons the player can hold: which of the game's weapon templates are which kind, so the game
 // can pick the carries, the fighting style and the hand for each. The conversion itself is the
 // converter's static-mesh one, handed in by the command so this stays testable.
+import { oursId } from './oursEntries.mjs';
 
 /** The kinds the game plays, and what each one fights like. */
 export const WEAPON_CLASSES = {
@@ -224,6 +225,42 @@ export function buildWeapons(templates, deps, { log = () => {}, limit = Infinity
   for (const s of skipped) reasons.set(s.why.replace(/:.*$/, ''), (reasons.get(s.why.replace(/:.*$/, '')) ?? 0) + 1);
   if (skipped.length) log(`left out: ${[...reasons.entries()].map(([w, n]) => `${n} ${w}`).join('; ')}`);
   return { weapons, skipped };
+}
+
+/**
+ * The weapons of ours (oursEntries.mjs): each table row a model no template names, stood beside the weapons
+ * `buildWeapons` made (`weapons`) as another make of the one it names (`like`, that weapon's id): its class, the hands
+ * it takes, its shot and, for a lightsaber, its blade are that weapon's, its model, reach and picture its own.
+ * `like` on the entry is that weapon's template, by which the client's tables name the rest of its sounds; the entry's
+ * own `template` is a word of ours, never one of the client's paths, so nothing that looks a weapon up by the game's
+ * templates meets it. One the mount has not got, or whose like is not on the rack, is left out and counted.
+ */
+export function buildOursWeapons(rows, weapons, deps) {
+  const out = [];
+  const skipped = [];
+  let missing = 0;
+  for (const row of rows) {
+    const like = weapons.find((w) => w.id === row.like);
+    if (!like || !deps.has(row.appearance)) {
+      missing++;
+      continue;
+    }
+    const id = oursId(row);
+    const template = `ours/${id}`;
+    const r = deps.convert(row);
+    if (!r || r.skip || !r.model) {
+      skipped.push({ template, why: r?.skip ?? 'failed' });
+      continue;
+    }
+    out.push({
+      id, template, class: like.class, model: r.model, file: r.file, bounds: r.bounds, length: Number(weaponLength(r.bounds).toFixed(2)),
+      name: row.name, description: null, slots: like.slots ?? null, ...(r.icon !== undefined ? { icon: r.icon } : {}),
+      // The game's hilts are centred on the grip near enough for a blade to begin half a hilt up; one of ours need not be.
+      ...(like.blade ? { blade: { ...like.blade, from: Math.max(r.bounds.min[1], r.bounds.max[1]) } } : {}),
+      ...(like.fx ? { fx: like.fx } : {}), ours: true, like: like.template,
+    });
+  }
+  return { weapons: out, skipped, missing };
 }
 
 // ---------------------------------------------------------------------------------------------

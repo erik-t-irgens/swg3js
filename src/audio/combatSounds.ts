@@ -105,6 +105,8 @@ export interface GunLike {
   template?: string;
   class?: string;
   fx?: unknown;
+  /** For a weapon no template names, the template of the game's weapon it is another make of: the tables' rows are read by it. */
+  like?: string;
 }
 
 export interface CombatTune {
@@ -313,7 +315,7 @@ export function gunSoundFrom(gun: GunLike | null | undefined, tables: CombatTabl
   if (!gun) return generic;
   const fx = (gun.fx as { sounds?: GunFxSounds } | undefined)?.sounds;
   const kind = gun.class ? (RANGED_KIND[gun.class] ?? null) : null;
-  const row = rowFor(tables?.ranged, gun.template, kind);
+  const row = rowFor(tables?.ranged, gun.like ?? gun.template, kind);
   const hit: Record<HitSurface, string | null> = { ...EMPTY_HIT };
   const miss: Record<MissKind, string | null> = { ...EMPTY_MISS };
   const fxHit = fx?.hit;
@@ -726,7 +728,7 @@ export class CombatSounds {
    */
   melee(weapon: GunLike | null | undefined, landed: boolean, x: number, y: number, z: number): void {
     const kind = weapon?.class ? (MELEE_KIND[weapon.class] ?? null) : 'unarmed';
-    const row = rowFor(this.tables?.melee, weapon?.template, kind);
+    const row = rowFor(this.tables?.melee, weapon?.like ?? weapon?.template, kind);
     // Six of the table's 133 rows name a hit, so a landed blow usually falls to the sound for the
     // kind of thing that swung, and bare hands only when nothing else says.
     const id = (landed ? (row?.hit ?? (kind ? MELEE_HIT[kind] : null) ?? UNARMED.hit) : (row?.attack ?? UNARMED.swing)) || null;

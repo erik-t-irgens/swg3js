@@ -154,6 +154,12 @@ export interface VehicleSpec {
    */
   hull?: 'mesh' | 'box';
   raceBox?: [number, number, number];
+  /**
+   * A pack worn on the back (a jetpack): where its wearer's feet and head are in the vehicle's frame, and the middle of the
+   * body between them, for somebody of a person's size. It lies on the ground with nobody in it, and while somebody wears it
+   * it stands over the ground by their legs (`Vehicle.wear`).
+   */
+  worn?: { feet: number; head: number; middle: [number, number] };
 }
 
 /** A ship's gun: where it fires from and which way in the vehicle's frame at spawn, and the muzzle node it is read from live (a wing that turned carries it). */
@@ -196,6 +202,13 @@ export function bigShipTurnShare(size: number, tune = BIG_SHIP_TURN): number {
   if (!(size > tune.from)) return 1;
   return Math.max(tune.least, (tune.from / size) ** tune.power);
 }
+
+/**
+ * How far under the height it is asked for a hull settles on its springs: a quarter of that height, and never less than
+ * this many metres. So one asked for `SETTLE_LEAST` lies on the ground.
+ */
+const SETTLE_SHARE = 0.25;
+export const SETTLE_LEAST = 0.15;
 
 /** Whether a flyer is a hover car (a landspeeder, a skiff) rather than an aircraft. */
 export function isHoverCar(name: string): boolean {
@@ -336,6 +349,8 @@ const ONE_SCALE = new THREE.Vector3(1, 1, 1);
  * some off this one in a step as well.
  */
 const HIT_THRESHOLD = 6;
+/** How thick (m, from the middle) the body of whoever wears a pack is where it meets walls and roofs: a person across the shoulders, front to back. */
+const WEARER_THICK = 0.25;
 /**
  * How long (s) a scrape keeps a flying hull's command off the wall it touched, so that it slides along it and is not driven into
  * it at every step, and the most a scrape is shown as (m/s, for the sparks). As in a race, by numbers of their own: the race's are
@@ -1505,6 +1520,7 @@ export class Vehicle {
     // step, so the body's mass is worked out again from what is enabled the moment the box is on it: otherwise the
     // springs' first update (at a spawn, before any step) read the body at twice its mass.
     for (let i = 0; i < this.body.numColliders(); i++) this.ownHull.push(this.body.collider(i));
+    if (spec.worn) this.wearerCollider(physics, spec.worn);
     this.putRub();
     if (spec.hull === 'box' && spec.raceBox) {
       const [bw, bh, bl] = spec.raceBox;
@@ -2455,7 +2471,7 @@ export class Vehicle {
   /**
    * How hard the hull's own shapes are held by what they slide along. The outline, which meets walls and other hulls:
    * `HULL_RULE.wallHold`, or in a race the race's, and under the Min rule either way, since by the engine's default half a wall's
-   * own would be left; so has the one box of a machine that has no outline (a jetpack). The Min rule is stronger than the
+   * own would be left; so has the one box of a machine that has no outline. The Min rule is stronger than the
    * default's, so whoever flies slides on whatever it brushes, by its own shapes alone. Everything else has a grip of 0.4: the full
    * model, which people and loose things meet, an animal and a hull made the old way; what `lies`, or it would slide off anything
    * that slopes; and the shell, for it is a deck to whatever lies on it, and under the Min rule nothing would lie there, still or
@@ -2741,6 +2757,81 @@ export class Vehicle {
     at.set(mass.centre.x, mass.centre.y, mass.centre.z);
     turn.identity();
     add(this.boxDesc());
+  }
+
+  /**
+   * The body of whoever wears the pack, as one more part of its outline: their legs hang well under it, and would go through a
+   * roof the pack itself clears. It weighs nothing, and is there only while somebody wears it.
+   */
+  private wearerCollider(physics: Physics, w: NonNullable<VehicleSpec['worn']>): void {
+    const half = Math.max(0.05, (w.head - w.feet) / 2 - WEARER_THICK);
+    const desc = RAPIER.ColliderDesc.capsule(half, WEARER_THICK)
+      .setTranslation(w.middle[0], (w.head + w.feet) / 2, w.middle[1])
+      .setDensity(0)
+      .setRestitution(0.1)
+      .setCollisionGroups(SOLID_OUTSIDE)
+      .setEnabled(false);
+    this.wearer = physics.world.createCollider(desc, this.body);
+    physics.markOutline(this.wearer, true);
+  }
+
+  /** The body of whoever wears it (`spec.worn`), off while nobody does; their size against a person's (0: nobody), and the height of the feet it was last stood by. */
+  private wearer: RAPIER.Collider | null = null;
+  private wornSize = 0;
+  private wornFeet = 0;
+
+  /**
+   * Who wears the pack: the root of their body, whose scale is their size, or null for nobody. Asked every step, and anything
+   * but a pack takes no notice. A pack on the ground goes up onto the back of whoever takes it, their feet a hand over the
+   * ground, and down onto the ground when they let it go; one left in the air sinks to the ground as any flyer does.
+   */
+  wear(by: THREE.Object3D | null): void {
+    const w = this.spec.worn;
+    const fly = this.spec.fly;
+    if (!w || !fly) return;
+    const size = by ? by.scale.y : 0;
+    if (size === this.wornSize && (size === 0 || this.wornFeet === HULL_RULE.packFeet)) return;
+    const put = (size > 0) !== (this.wornSize > 0);
+    this.wornSize = size;
+    this.wornFeet = HULL_RULE.packFeet;
+    const was = fly.floor;
+    const stand = size > 0 ? -w.feet * size + HULL_RULE.packFeet : 0;
+    // Asked for so much more that it settles where it is to stand; with nobody in it, on the ground.
+    this.spec.hover = size > 0 ? stand / (1 - SETTLE_SHARE) : SETTLE_LEAST;
+    fly.floor = stand;
+    // On the ground it goes with its floor; in the air it keeps the height it has, unless the feet would be under the ground.
+    const to = this.altitude <= was + 0.05 ? stand : Math.max(stand, this.altitude);
+    const rise = to - this.altitude;
+    this.altitude = to;
+    if (this.body.isValid() && rise !== 0) {
+      const t = this.body.translation(bodyAt);
+      t.y += rise;
+      this.body.setTranslation(t, true);
+      this.skipHitCheck = true;
+    }
+    if (put) this.putWearer(size > 0);
+  }
+
+  /** The wearer's body among the outline's parts, or out of them. */
+  private putWearer(on: boolean): void {
+    const c = this.wearer;
+    if (!c || !this.solids.length) return;
+    const at = this.solids.indexOf(c);
+    if (on && at < 0) {
+      this.solids.push(c);
+      this.ownHull.push(c);
+      HULLS.set(c.handle, this);
+    } else if (!on && at >= 0) {
+      this.solids.splice(at, 1);
+      const own = this.ownHull.indexOf(c);
+      if (own >= 0) this.ownHull.splice(own, 1);
+      if (HULLS.get(c.handle) === this) HULLS.delete(c.handle);
+    }
+    if (!this.body.isValid()) return;
+    c.setEnabled(on);
+    this.wallsBack();
+    this.putOutline();
+    this.putRub();
   }
 
   /** The shell of a hull that has one, laid on the body in the body's own frame. It weighs nothing: the outline has the weight. */
@@ -3449,7 +3540,7 @@ export class Vehicle {
     const ride = s.hover + (s.fly ? this.altitude - s.fly.floor : 0);
     // Stiff springs, well damped: a corner pressed to the ground pushes back with the whole
     // weight, so the hull is held off the ground rather than wallowing in it.
-    const k = (m * g) / (4 * Math.max(0.15, ride * 0.25));
+    const k = (m * g) / (4 * Math.max(SETTLE_LEAST, ride * SETTLE_SHARE));
     const c = 2 * Math.sqrt(k * (m / 4)) * 0.75;
 
     // Height: springs off the ground at the corners (hover kinds and feet alike), or, for a flyer
@@ -3725,7 +3816,11 @@ export class Vehicle {
         const rate = (drive.up ? 1 : 0) - (drive.down ? 1 : 0) + (drive.vertical ?? 0);
         this.altitude = THREE.MathUtils.clamp(this.altitude + s.fly.climb * THREE.MathUtils.clamp(rate, -1, 1) * dt, s.fly.floor, s.fly.deck === true ? SHIP_CEILING.now : s.fly.ceiling);
       }
-    } else if (s.fly && !drive) this.altitude = Math.max(s.fly.floor, this.altitude - s.fly.climb * 0.5 * dt);
+    } else if (s.fly && !drive) {
+      // A pack has no cushion to come down onto, so it slows as the ground comes near; anything else sinks as fast to the last.
+      const sink = s.worn ? Math.min(s.fly.climb * 0.5, 1 + this.altitude) : s.fly.climb * 0.5;
+      this.altitude = Math.max(s.fly.floor, this.altitude - sink * dt);
+    }
     // Torque = inertia × acceleration, about the body's own axes.
     torque.copy(alpha).applyQuaternion(qInv.copy(q).invert()).multiply(this.inertia).applyQuaternion(q);
     body.addTorque({ x: torque.x, y: torque.y, z: torque.z }, true);
@@ -4014,6 +4109,7 @@ export class Vehicle {
       if (HULLS.get(c.handle) === this) HULLS.delete(c.handle);
       physics.markOutline(c, false);
     }
+    if (this.wearer) physics.markOutline(this.wearer, false);
     if (this.shell) {
       if (HULLS.get(this.shell.handle) === this) HULLS.delete(this.shell.handle);
       forgetShell(physics, this.shell);
