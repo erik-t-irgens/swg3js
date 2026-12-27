@@ -2,7 +2,7 @@
 //   - the optical depth against its closed form (an exponential air and ozone's tent, summed to the top straight up);
 //   - the twin's small tables against the reference sums (the same equations summed far finer, with no table at all for
 //     the light's transmittance) at set sun heights: the transmittance to the sun, the sky's radiance in four directions
-//     and the hemisphere's light, each within the tolerance stated beside it;
+//     and the hemisphere's light, each within the tolerance stated beside it, however deep a world's saved air reaches;
 //   - a clear Tatooine noon lights the world at today's key light there (2.4 times the row's scale on its colour, 1.903),
 //     through the lighting fields as the world turns them into lights;
 //   - the sun reddens and dims as it sets, until the planet's own horizon hides it;
@@ -23,6 +23,7 @@ import {
   DEPTH_FLOATS,
   HEMI_DIRS,
   HEMI_RAYS,
+  HEMI_REACH,
   HEMI_WEIGHTS,
   MOON_SHARE,
   PSI_FLOATS,
@@ -43,6 +44,7 @@ import {
   writeTwinLighting,
 } from '../../../src/sky/air/airTwin.ts';
 import { horizonDip } from '../../../src/sky/air/airApi.ts';
+import { applyFileAir, cleanBodiesFile } from '../../../src/sky/look/bodiesFile.ts';
 
 const ALLOC = process.argv.includes('--alloc');
 let checks = 0;
@@ -258,6 +260,59 @@ if (!ALLOC) {
     let w = 0;
     for (let k = 0; k < HEMI_RAYS; k++) w += HEMI_WEIGHTS[k];
     ok(Math.abs(w - Math.PI) < 1e-9 && HEMI_DIRS.length === HEMI_RAYS * 3, `the hemisphere's ${HEMI_RAYS} rays weigh π in all, a sky of one radiance giving π times it`);
+  }
+
+  // ---------------------------------------------------------------- the ground's light under an air of any depth
+  {
+    // Naboo's saved air reached 3,000 km up, and twelve steps to such a top gave its ground 45% of the sky's light: every world's saved
+    // air, and one of each depth, against the same air summed in 512 steps a ray to its own top.
+    const skyOf = (rec: Float64Array, el: number, steps: number): number => {
+      const depth = new Float64Array(DEPTH_FLOATS);
+      buildDepthTable(rec, depth);
+      const psi = new Float64Array(PSI_FLOATS);
+      buildPsiTable(rec, depth, psi);
+      const tw = new AirTwin();
+      tw.useDepth(depth);
+      tw.useRecord(rec, psi);
+      for (let k = 0; k < 3; k++) tw.sunTop[k] = rec[F.sunR + k] * rec[F.sunStrength];
+      inputs(tw, Math.cos(el * DEG), Math.sin(el * DEG), 0, 0, -1, 0, 0, -1, 0, false, 0.02);
+      tw.frame();
+      tw.sumNow();
+      if (!steps) return lum(tw.out.skyUp[0], tw.out.skyUp[1], tw.out.skyUp[2]);
+      const ray = new Float64Array(6);
+      let sum = 0;
+      for (let k = 0; k < HEMI_RAYS; k++) {
+        tw.radianceIn(HEMI_DIRS[k * 3], HEMI_DIRS[k * 3 + 1], HEMI_DIRS[k * 3 + 2], 0.02, steps, ray);
+        sum += lum(ray[0], ray[1], ray[2]) * HEMI_WEIGHTS[k];
+      }
+      return sum;
+    };
+    applyFileAir(cleanBodiesFile(JSON.parse(readFileSync(new URL('../../../public/sky/bodies.json', import.meta.url), 'utf8'))).file, null);
+    const rows: string[] = [];
+    let worst = 0;
+    for (const world of ['naboo', 'tatooine', 'corellia', 'endor', 'yavin4', 'dantooine', 'lok', 'talus', 'rori', 'dathomir']) {
+      const rec = worldRecord(world);
+      setVisibility(rec, 50);
+      for (const el of [60, 14]) {
+        const d = skyOf(rec, el, 0) / skyOf(rec, el, 512) - 1;
+        worst = Math.max(worst, Math.abs(d));
+        rows.push(`${world} ${el}°: ${(d * 100).toFixed(1)}%`);
+      }
+    }
+    ok(worst < 0.09, `under every world's saved air the ground has the sky's light its own fine sum gives, within 9% (${rows.join(', ')})`);
+    const deep = worldRecord('naboo');
+    setVisibility(deep, 50);
+    const bottom = deep[F.bottom];
+    deep[F.top] = bottom + 100;
+    const thin = skyOf(deep, 60, 0);
+    HEMI_REACH.km = 0;
+    const was = skyOf(deep, 60, 0);
+    deep[F.top] = bottom + 3000;
+    const coarse = skyOf(deep, 60, 0);
+    HEMI_REACH.km = 100;
+    ok(thin === was, 'an air 100 km deep is summed to the bit as it was');
+    ok(coarse < 0.6 * thin && Math.abs(skyOf(deep, 60, 0) / thin - 1) < 0.12, `and one 3,000 km deep, which twelve steps to its top left with ${((coarse / thin) * 100).toFixed(0)}% of that, now has the light of its thick part`);
+    applyFileAir(null, null);
   }
 
   // ---------------------------------------------------------------- Tatooine's noon at today's key light

@@ -335,6 +335,30 @@ export function psiAt(rec: AirRecord, psi: Float64Array | Float32Array, r: numbe
  * [5..7] its direction, for `viewRadianceReg`. The public functions above take numbers, for the builders and the tests.
  */
 const REG = new Float64Array(8);
+/** Where `viewRadianceReg`'s rays end, km from the planet's middle: the record's own top at nought. Kept, so no number is made by handing it on. */
+const RAY_TOP = new Float64Array(1);
+
+/**
+ * How high the ground's light from the sky is summed, km over the ground: 100 at the least, and as far as anything is left of the
+ * world's air (`hemiTopInto`). The hemisphere's rays take twelve steps however long they are, and a saved air may be far deeper than
+ * that (Naboo's reaches 3,000 km, for the shell its glow is drawn in): the first step was then 21 km, over the thick air the light
+ * comes from, and the ground had less than half the light of the sky it stands under. An air 100 km deep or less is summed as it
+ * was, to the bit. Nought sums to the record's top, as before.
+ */
+export const HEMI_REACH = { km: 100 };
+
+/** The top the hemisphere's rays go to, into `out[0]`: twelve of the air's own heights hold all but a few millionths of it. */
+export function hemiTopInto(rec: AirRecord, out: Float64Array): void {
+  const top = rec[F.top];
+  out[0] = top;
+  if (!(HEMI_REACH.km > 0)) return;
+  let h = HEMI_REACH.km;
+  if (12 * rec[F.rayH] > h) h = 12 * rec[F.rayH];
+  if (12 * rec[F.mieH] > h) h = 12 * rec[F.mieH];
+  if (rec[F.ozC] + rec[F.ozW] > h) h = rec[F.ozC] + rec[F.ozW];
+  if (rec[F.smokeC] + rec[F.smokeW] > h) h = rec[F.smokeC] + rec[F.smokeW];
+  if (rec[F.bottom] + h < top) out[0] = rec[F.bottom] + h;
+}
 // (pass 2, wave 6) four places: the smoke column's read in the fourth
 const regDepth = new Float64Array(4);
 
@@ -443,7 +467,7 @@ const psR = new Float64Array(3);
 
 /**
  * `viewRadiance` for the frame's sums: its origin and direction from `REG[4..7]`, to the ray's end (the top, or the
- * ground), every number kept in locals or registers and every phase written in.
+ * ground), every number kept in locals or registers and every phase written in. The top is `RAY_TOP`'s where one is set.
  */
 function viewRadianceReg(rec: AirRecord, depth: Float64Array | Float32Array, smoke: Float64Array | Float32Array, psi: Float64Array | Float32Array, lights: AirLights, steps: number, out: Float64Array, at: number): void {
   const r = REG[4];
@@ -451,7 +475,7 @@ function viewRadianceReg(rec: AirRecord, depth: Float64Array | Float32Array, smo
   const dy = REG[6];
   const dz = REG[7];
   const bottom = rec[F.bottom];
-  const top = rec[F.top];
+  const top = RAY_TOP[0] > 0 ? RAY_TOP[0] : rec[F.top];
   let len: number;
   if (dy < 0 && r * r * (dy * dy - 1) + bottom * bottom >= 0) {
     const g2 = r * r * (dy * dy - 1) + bottom * bottom;
@@ -1254,6 +1278,9 @@ export class AirTwin {
     if (s <= 2) {
       const from = s === 0 ? 0 : s === 1 ? 10 : 19;
       const to = s === 0 ? 10 : s === 1 ? 19 : HEMI_RAYS;
+      // An eye over that height (a ship climbing out) sums to the record's top, as ever.
+      hemiTopInto(rec, RAY_TOP);
+      if (r >= RAY_TOP[0]) RAY_TOP[0] = 0;
       for (let k = from; k < to; k++) {
         REG[4] = r;
         REG[5] = HEMI_DIRS[k * 3];
@@ -1265,6 +1292,7 @@ export class AirTwin {
         acc[1] += ray[1] * w;
         acc[2] += ray[2] * w;
       }
+      RAY_TOP[0] = 0;
     } else {
       const from = s === 3 ? 0 : 4;
       const to = s === 3 ? 4 : HORIZON_AZ;
