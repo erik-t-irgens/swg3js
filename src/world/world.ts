@@ -1027,13 +1027,6 @@ export class World {
   weatherHull: Vehicle | null = null;
   /** Set by main before update: whatever the player rides (never a roof for the rain), or null. */
   weatherRidden: Vehicle | null = null;
-  /** How far the weather has faded the cascades' shadows: 1 none, 0 a storm row that turns them off. */
-  private weatherShadowScale = 1;
-  /** How dark a shadow is drawn now, the setting times that: a kept field for the near maps and the land's own, worked wherever either moves. */
-  private shadowStrength: number = SHADOW_INTENSITY;
-  private weighShadows(): void {
-    this.shadowStrength = this.shadowIntensity * this.weatherShadowScale;
-  }
   private readonly groundAtCached = (x: number, z: number): number | null => this.terrain.heightIfCached(x, z, FAR_TILE, FAR_RES);
   /**
    * The ground's height where the world already holds it (a built block, or a far grid), or null: never
@@ -4773,11 +4766,6 @@ export class World {
     this.envWant = null;
     this.envFailed.clear();
     this.weather.detach();
-    // No sky, no storm: the shadows come back whole.
-    this.weatherShadowScale = 1;
-    this.weighShadows();
-    for (const l of this.csm?.lights ?? []) l.shadow.intensity = this.shadowStrength;
-    if (this.portals) this.portals.shadowsWanted = true;
     setEnvironment(null);
   }
 
@@ -6127,18 +6115,14 @@ export class World {
     // (`src/sky/exposure/`).
     this.sun.color.copy(L.main);
     this.sun.intensity = SWG_MAIN_LIGHT * L.mainScale;
-    // A storm row that turns shadows off fades them through the cascades' intensity (never a light,
-    // castShadow or shadowMap.enabled, all of which recompile), and the shadow pass is skipped at zero.
-    this.weatherShadowScale = this.weather.shadowFactor(L);
-    this.weighShadows();
+    // The game's storm rows that turn shadows off are not followed (the owner's choice by eye): what light a storm leaves the
+    // sun still casts whole shadows.
     if (this.csm) {
       for (const l of this.csm.lights) {
         l.color.copy(this.sun.color);
         l.intensity = this.sun.intensity;
-        l.shadow.intensity = this.shadowStrength;
       }
     }
-    if (this.portals) this.portals.shadowsWanted = this.weatherShadowScale > 0.001;
     // What a wet surface reflects at a low angle: the sky's fog colour, a little dimmed.
     WEATHER_UNIFORMS.uWetSky.value.copy(L.fog).multiplyScalar(0.9);
     // Sky above, ground bounce below: the two halves of the client's ambient. Both carry their
@@ -8106,8 +8090,7 @@ export class World {
       // The page's softness in this map's own texels, times the map's own share (`shadowSplits.ts`): the far maps' texels are
       // larger, so the same share already blurs them more, and the owner sets how much more.
       l.shadow.radius = this.shadowRadius * softShare(this.csm?.lights.indexOf(l) ?? 0);
-      // A retune keeps the weather's fade.
-      l.shadow.intensity = this.shadowStrength;
+      l.shadow.intensity = this.shadowIntensity;
       if (l.shadow.mapSize.width !== size) {
         l.shadow.mapSize.set(size, size);
         // The render target is sized on creation, so drop it and let three make a new one.
@@ -8145,7 +8128,6 @@ export class World {
   setShadowLook(radius?: number, intensity?: number, mapSize?: number): { radius: number; intensity: number; mapSize: number; cascades: { range: string; boxMetres: string; metresPerTexel: string; normalBiasCm: string; depthBiasCm: string }[] } {
     if (radius !== undefined) this.shadowRadius = radius;
     if (intensity !== undefined) this.shadowIntensity = intensity;
-    this.weighShadows();
     if (mapSize !== undefined) this.shadowMapSize = mapSize;
     this.applyShadowQuality();
     const csm = this.csm;
@@ -10546,7 +10528,7 @@ export class World {
     if (ls === null || f === null || csm === null || this.camera === null || !ls.standing) return;
     f.eye = this.camera.position;
     f.now = now;
-    f.strength = this.renderer !== null && this.renderer.shadowMap.enabled ? this.shadowStrength : 0;
+    f.strength = this.renderer !== null && this.renderer.shadowMap.enabled ? this.shadowIntensity : 0;
     f.nearReach = csm.maxFar;
     f.behindScreen = this.behindScreen;
     const a = AIR.frame;

@@ -126,9 +126,10 @@ export const TIER_TABLE: { readonly [K in TierKey]: Row<Settings[K]> } & { reado
   'clouds.marchBands': [1, 1, 1, 4],
 
   // ---- The clouds giving way (`cloudDyn.ts`' `DYN_TUNE`): on everywhere, 1 on and 0 off; and the frames a second they make room for,
-  // 30 for everyone, so the clouds stay sharp until the game is truly behind. 60 is one press away on the Graphics page.
+  // 60 for everyone, the owner's aim for every computer. 30, which keeps the clouds sharp until the game is truly behind, is one press
+  // away on the Graphics page.
   'give.on': [1, 1, 1, 1],
-  'give.fps': [30, 30, 30, 30],
+  'give.fps': [60, 60, 60, 60],
 
   // ---- The land to the horizon (`horizonMath.ts`' `HORIZON_TUNE`): twice as far from High, with a wider finest ring, and not stopped
   // where the planet's fog would hide it, so far hills stay in a thin haze.

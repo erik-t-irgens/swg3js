@@ -93,7 +93,6 @@ const CUT_FROM = '4166634';
 const MOVED: readonly (readonly [StartKey, TierName, unknown])[] = [
   ['clouds.bakePeriod', 'high', 1],
   ['clouds.bakePeriod', 'ultra', 0.5],
-  ...TIER_NAMES.map((t) => ['give.fps', t, 30] as const),
   ...(['high', 'ultra'] as const).flatMap((t) => [['horizon.reach', t, 16_000], ['horizon.lod0', t, 4000], ['horizon.fogCap', t, false]] as const),
 ];
 {
@@ -197,7 +196,7 @@ const setOf = (dials: Dial[]): DialSet => {
 const WALKED: readonly { own: OwnKey; k: string; row: StartKey; per: number; mine: readonly number[]; pins: readonly number[] }[] = [
   { own: 'cloudSharpness', k: 'trace', row: 'clouds.trace', per: 1, mine: [0.5, 0.9], pins: [0.3, 0.66] },
   { own: 'cloudReach', k: 'reach', row: 'clouds.reach', per: 1000, mine: [20, 70], pins: [90_000, 33_000] },
-  { own: 'cloudFps', k: 'fps', row: 'give.fps', per: 1, mine: [60, 45], pins: [75, 24] },
+  { own: 'cloudFps', k: 'fps', row: 'give.fps', per: 1, mine: [30, 45], pins: [75, 24] },
   { own: 'cloudGiveWay', k: 'on', row: 'give.on', per: 1, mine: [0, 1], pins: [0, 1] },
   { own: 'terrainDistance', k: 'far', row: 'horizon.reach', per: 1000, mine: [3, 12], pins: [5000, 9000] },
 ];
@@ -333,7 +332,7 @@ function walk(Q: typeof QS): string {
   const D = await withFault<Any>('src/sky/clouds/cloudDyn.ts', 'GIVE_STARTS.hold(k);', '');
   D.tuneDyn({ fps: 75 });
   QS.standAtQuality('low');
-  ok(T.CLOUD_TUNE.trace === 0.72 && D.DYN_TUNE.fps === 30, '(planted: the setters with nothing held, the pin is gone at the next quality)');
+  ok(T.CLOUD_TUNE.trace === 0.72 && D.DYN_TUNE.fps === 60, '(planted: the setters with nothing held, the pin is gone at the next quality)');
   QS.standAtQuality('high');
   // The console's own hold of the reach (`reach({ horizon })`), and the settings' (the page in kilometres).
   const h = emptyHold();
@@ -497,9 +496,9 @@ async function loadMenu(from = '', to = ''): Promise<{ Menu: new (parent: unknow
     const note = (k: string): string => row(k).querySelector('small')?.textContent ?? '';
     const out: string[] = [];
     out.push(['cloudFps', 'cloudGiveWay', 'cloudSharpness', 'cloudReach', 'terrainDistance'].map(says).join('; '));
-    // 60, one press away; then back.
-    page.click(row('cloudFps').querySelector('.knob-quick[data-to="60"]')!);
-    out.push(`60 pressed: ${says('cloudFps')}, the clouds aim at ${DYN_TUNE.fps}, ${calls.splice(0).join(' ')}`);
+    // 30, one press away; then back.
+    page.click(row('cloudFps').querySelector('.knob-quick[data-to="30"]')!);
+    out.push(`30 pressed: ${says('cloudFps')}, the clouds aim at ${DYN_TUNE.fps}, ${calls.splice(0).join(' ')}`);
     page.click(row('cloudFps').querySelector('.knob-own')!);
     out.push(`back pressed: ${says('cloudFps')}, the clouds aim at ${DYN_TUNE.fps}, ${calls.splice(0).join(' ')}`);
     // A slider dragged: the readout and the button say so as it moves, nothing drawn again under the thumb.
@@ -538,9 +537,9 @@ async function loadMenu(from = '', to = ''): Promise<{ Menu: new (parent: unknow
     return out;
   };
   const WANT = [
-    "cloudFps 30 a second [30 60] (from Quality); cloudGiveWay on (from Quality); cloudSharpness 100% (from Quality); cloudReach 50 km (from Quality); terrainDistance 16.0 km (from Quality)",
-    "60 pressed: cloudFps 60 a second [30 60*] (back to Quality's, to press), the clouds aim at 60, cloudFps=60",
-    'back pressed: cloudFps 30 a second [30 60] (from Quality), the clouds aim at 30, cloudFps=-1',
+    "cloudFps 60 a second [30 60] (from Quality); cloudGiveWay on (from Quality); cloudSharpness 100% (from Quality); cloudReach 50 km (from Quality); terrainDistance 16.0 km (from Quality)",
+    "30 pressed: cloudFps 30 a second [30* 60] (back to Quality's, to press), the clouds aim at 30, cloudFps=30",
+    'back pressed: cloudFps 60 a second [30 60] (from Quality), the clouds aim at 60, cloudFps=-1',
     "dragged: cloudSharpness 50% (back to Quality's, to press), the same slider, the picture 0.5, cloudSharpness=0.5",
     'back pressed: cloudSharpness 100% (from Quality), the picture 1, cloudSharpness=-1',
     "switched: cloudGiveWay off (back to Quality's, to press), the clouds' own 0, cloudGiveWay=0, the rate greyed",

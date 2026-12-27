@@ -403,11 +403,6 @@ const portalBuilding = (withDoor: boolean): Record<string, unknown> & { interior
   ok(sunPass.drew.length === 3 && sun.every((l) => sunPass.drew.includes(l)) && !sunPass.interiorShown, "the sun's pass draws the sun's three cascades and nothing of the lit building's rooms (the street seen through a door reads those maps)");
   ok(roomPass.drew.length === 1 && roomPass.drew[0] === pool.pointShadows[0] && roomPass.interiorShown && roomPass.sunAuto.every((a) => !a), "the rooms' own pass draws the lit casting lamp's map alone, with the building's rooms shown and the sun's cascades held out of it");
   ok(sun.every((l) => l.shadow.autoUpdate === true) && near.interior.every((m) => !m.visible) && hooks.join() === 'before,after', "and puts the cascades back as it found them, hides the rooms again, and runs the batches' hooks round it");
-  // A storm that has put the sun's shadows out: the rooms' pass runs all the same.
-  portals.shadowsWanted = false;
-  const storm = frame(null, [near]);
-  portals.shadowsWanted = true;
-  ok(storm.length === 1 && storm[0].drew.length === 1 && storm[0].drew[0] === pool.pointShadows[0], "in a storm that has put the sun's shadows out, the rooms' own pass still draws the lamp's map");
   // Inside a building with no exit in view: no world and no sun's pass, the rooms' own pass all the same.
   const shut = portalBuilding(false);
   watch = shut.interior;

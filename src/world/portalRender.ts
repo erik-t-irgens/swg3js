@@ -186,12 +186,6 @@ export class PortalRenderer {
   private readonly portalMeshes = new WeakMap<Building, THREE.Mesh[]>();
   /** Passes drawn last frame, for the stats overlay. */
   passes = 0;
-  /**
-   * Whether the shadow maps are worth drawing this frame: false while the weather has faded the
-   * cascades' intensity to nothing. Never the renderer's own shadowMap.enabled, which is in every
-   * program's key.
-   */
-  shadowsWanted = true;
   /** What each pass of the last frame drew, for the console hook. */
   readonly passLog: { label: string; calls: number; triangles: number }[] = [];
 
@@ -844,9 +838,8 @@ export class PortalRenderer {
     }
     const r = this.renderer;
     const hooks = this.shadowPassHooks;
-    // Off, or faded to nothing by a storm (the cascades' intensity is 0, so the stale maps cannot show): a frame with no
-    // shadow pass, which the cascades' holds are told of (every cascade drawn whole once there is one again).
-    if (!r.shadowMap.enabled || !this.shadowsWanted) {
+    // Off: a frame with no shadow pass, which the cascades' holds are told of (every cascade drawn whole once there is one again).
+    if (!r.shadowMap.enabled) {
       SHADOW_STRAYS.seen = 0;
       hooks?.after(false, false);
       return;

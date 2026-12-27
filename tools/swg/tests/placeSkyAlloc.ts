@@ -113,7 +113,7 @@ x.sky = { lighting: { windSpeedScale: 4, shadowScale: 1 }, data: { blocks: BLOCK
 x.reason = null;
 x.hasWeatherData = true;
 x.levels = 5;
-w.configure({ weather: true, weatherDensity: 1, rainOpacity: 0.55, wetSurfaces: true, weatherShadows: true, weatherForce: 3, weatherKind: 0, lifeDay: 0 });
+w.configure({ weather: true, weatherDensity: 1, rainOpacity: 0.55, wetSurfaces: true, weatherForce: 3, weatherKind: 0, lifeDay: 0 });
 const desert = { name: 'desert', byLevel: Int16Array.from([0, 1, 2, 3, 4]) };
 const snowed = { name: 'desert', byLevel: desert.byLevel, kind: 'snow' };
 const fall = new Float64Array(2);

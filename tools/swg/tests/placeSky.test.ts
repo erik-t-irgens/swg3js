@@ -84,7 +84,7 @@ const swg = {
 
 type W = Record<string, unknown> & { update(dt: number, p: unknown, ctx: unknown): void; force(f: unknown): void; configure(s: unknown): void; setClimate(pack: string, w: number[] | null): void; state: Record<string, unknown>; describe(o?: unknown): Record<string, unknown>; places: unknown };
 
-const SETTINGS = { weather: true, weatherDensity: 1, rainOpacity: 0.55, wetSurfaces: true, weatherShadows: true, weatherForce: -1, weatherKind: 0, lifeDay: 0 };
+const SETTINGS = { weather: true, weatherDensity: 1, rainOpacity: 0.55, wetSurfaces: true, weatherForce: -1, weatherKind: 0, lifeDay: 0 };
 
 /** A weather of a module (today's or dd994e9's) on the stand-in sky, its textures loaded but Mos Eisley's (asked for, then ready). */
 function weather(mod: Mod, held = 3): { w: W; x: Record<string, unknown>; asked: string[] } {

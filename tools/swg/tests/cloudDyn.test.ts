@@ -47,7 +47,7 @@ import { standAtQuality } from '../../../src/ui/qualityStarts.ts';
 type Dyn = typeof NOW;
 const DYN_FILE = 'src/sky/clouds/cloudDyn.ts';
 const T = CLOUD_TUNE;
-/** What ships, and what the loads below are written against: the same, aiming at 60 frames a second (one press away), set as a slider sets it. */
+/** What ships, and what the loads below are written against: aiming at 60 frames a second, set as a slider sets it, whatever ships. */
 const SHIPS = { ...DYN_TUNE };
 tuneDyn({ fps: 60 });
 const START = { ...DYN_TUNE };

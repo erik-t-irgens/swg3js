@@ -22,7 +22,7 @@ const ok = (cond: boolean, what: string): void => {
 };
 
 const TUNE0 = JSON.stringify(SHADOW_SPLIT_TUNE);
-const near: ShadowSplitTune = { scheme: 'near', nearReach: 16, nearReachRiding: 30, nearReachSeat: 8, midReach: 0, soft: [1, 1, 1] };
+const near: ShadowSplitTune = { scheme: 'near', nearReach: 16, nearReachRiding: 30, nearReachSeat: 2, midReach: 0, soft: [1, 1, 1] };
 const practical: ShadowSplitTune = { ...near, scheme: 'practical' };
 
 /** Three's real cascades at the game's camera (60 degrees, 1600x900, near 0.05) for a shadow distance, under a split. */
@@ -141,9 +141,9 @@ function cascades(distance: number, tune: ShadowSplitTune | 'three'): { breaks: 
   rideShadows(true, true);
   const v1 = shadowSplitsVersion();
   for (let i = 0; i < 100; i++) rideShadows(true, true);
-  ok(v1 === v0 + 1 && shadowSplitsVersion() === v1 && nearReachNow() === 8, 'the view going into the seat moves the version once (one refit), and the frames spent there never again');
+  ok(v1 === v0 + 1 && shadowSplitsVersion() === v1 && nearReachNow() === 2, 'the view going into the seat moves the version once (one refit), and the frames spent there never again');
   const seat = at();
-  ok(Math.abs(seat.breaks[0] * 320 - 8) < 1e-9 && Math.abs(seat.breaks[1] * 320 - Math.sqrt(8 * 320)) < 1e-9 && seat.texelCm[0] < behind.texelCm[0] / 3, `the near map ends at 8 m and the middle at ${(seat.breaks[1] * 320).toFixed(0)}, so a dashboard is drawn at ${seat.texelCm[0].toFixed(1)} cm a texel where the ride's is ${behind.texelCm[0].toFixed(1)}`);
+  ok(Math.abs(seat.breaks[0] * 320 - 2) < 1e-9 && Math.abs(seat.breaks[1] * 320 - Math.sqrt(2 * 320)) < 1e-9 && seat.texelCm[0] < behind.texelCm[0] / 12, `the near map ends at 2 m and the middle at ${(seat.breaks[1] * 320).toFixed(0)}, so a dashboard is drawn at ${seat.texelCm[0].toFixed(1)} cm a texel where the ride's is ${behind.texelCm[0].toFixed(1)}`);
   ok(tuneShadowSplits({ nearReachSeat: 12 }).length === 0 && nearReachNow() === 12 && SHADOW_SPLIT_TUNE.nearReachRiding === 30 && SHADOW_SPLIT_TUNE.nearReach === 16, 'its slider moves it there and leaves the other two alone');
   Object.assign(SHADOW_SPLIT_TUNE, JSON.parse(TUNE0));
   rideShadows(true, false);

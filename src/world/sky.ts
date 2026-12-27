@@ -140,7 +140,10 @@ export interface SkyLighting {
   sunMoonAlpha: number;
   starAlpha: number;
   isDay: boolean;
-  /** 0..1: how much the blocks in the mix want shadows (a clear row always does; a storm row as the table says), weighted. */
+  /**
+   * 0..1: how much the blocks in the mix want shadows (a clear row always does; a storm row as the table says), weighted. It says how
+   * overcast a storm is, to the clouds, the discs and the stars; no shadow is faded by it.
+   */
   shadowScale: number;
   /** The mix's wind speed scale (clouds drift by it; the weather tilts rain by it). */
   windSpeedScale: number;

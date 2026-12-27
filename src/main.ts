@@ -14484,7 +14484,6 @@ class App {
       case 'weatherDensity':
       case 'rainOpacity':
       case 'wetSurfaces':
-      case 'weatherShadows':
       case 'weatherForce':
       case 'weatherKind':
       case 'lifeDay':
