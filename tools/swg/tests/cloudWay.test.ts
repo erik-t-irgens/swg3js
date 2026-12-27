@@ -4,8 +4,8 @@
 //   1. the rule: `writeWayInto` writes the most steps into the two lanes the march reads them from (st.xy; t0.x, which no program read,
 //      and t11.z are written by neither the way nor the reach: the dials write the tile's shift, `tileShift`, and the steady samples'
 //      reach, `steadyNear`, there), and the jump's lane on where the map's slots are valid and the warp within its borders;
-//   2. the uniforms at the start: every uniform the march's dials, reach and steps write is d448e4a's with its budget raised to 256 and
-//      256, to the bit;
+//   2. the uniforms at the most steps there are, 256 and 256: every uniform the march's dials, reach and steps write is d448e4a's with
+//      its budget raised to them, to the bit;
 //   4. the pass's own frame (the game's `GpuCloudPass` over a stand-in renderer, as the march's allocation suite drives it): a ship's
 //      camera climbing into a band and coming back out, the most steps and the programs without the jump throughout while the map's slots
 //      are not valid, the steps written once a frame, before anything reads them;
@@ -166,10 +166,12 @@ const stackOf = (ly: Any): { stack: Float32Array; count: number } => {
     return numbersOf(OM.CLOUD_U);
   };
   // 2. On foot.
+  // (High starts at fewer steps: the most there are, which Ultra and "Fine clouds" take, are stood for the comparison.)
+  Object.assign(T, { raisedSteps: 256, raisedStepsHorizon: 256 });
   const footStart = tree();
   const b256 = before(256, 256);
   // (The start is the skip, its slots not yet valid here, which writes the most steps' numbers to the bit, on foot and in flight.)
-  ok(JU.JUMP_STATE.valid === false && T.raisedSteps === 256 && T.raisedStepsHorizon === 256 && differ(footStart, b256) === 0, `at the start (the skip at the most steps, 256 and 256, its slots not yet valid) every uniform the march's dials, reach and way write is ${BEFORE}'s with its budget raised to 256 and 256, to the bit by name (${footStart.length} numbers)`);
+  ok(JU.JUMP_STATE.valid === false && differ(footStart, b256) === 0, `with the most steps asked (the skip at the most steps, 256 and 256, its slots not yet valid) every uniform the march's dials, reach and way write is ${BEFORE}'s with its budget raised to 256 and 256, to the bit by name (${footStart.length} numbers)`);
   ok(differ(footStart, before(64, 128)) === 2, `and differs from ${BEFORE}'s own frame in the two lanes that carry the budget alone, st.x and st.y (its third, t0.x, which no program read, carries the tile's shift now and is left out by name, \`leanLanes.ts\`)`);
   // 3. (Flying writes what on foot writes, above.)
   Object.assign(T, START);
@@ -276,15 +278,16 @@ const stackOf = (ly: Any): { stack: Float32Array; count: number } => {
   const order = ['cutZoom', 'raisedSteps', 'raisedStepsHorizon'].map(at);
   ok(order.every((v, i) => v > 0 && (i === 0 || v === order[i - 1] + 1)) && !keys.includes('tune.march.jump') && !keys.includes('tune.march.footWay') && !keys.includes('tune.march.flightWay') && !march.dials.some((d: Any) => d.kind === 'choice' && /way/i.test(String(d.key))), "on the march's shelf the most steps' two stand together where the jump's switch and the ways stood, in that order, the switch and the ways gone");
   const raised = march.dials[at('raisedSteps')];
-  ok(raised.kind === 'number' && raised.min === 8 && raised.max === 256 && raised.step === 1 && raised.get() === 256 && march.dials[at('raisedStepsHorizon')].get() === 256, "the most steps are whole, 8 to 256, from 256 and 256");
+  ok(raised.kind === 'number' && raised.min === 8 && raised.max === 256 && raised.step === 1 && raised.get() === START.raisedSteps && march.dials[at('raisedStepsHorizon')].get() === START.raisedStepsHorizon, `the most steps are whole, 8 to 256, from the quality's own (${START.raisedSteps} and ${START.raisedStepsHorizon} at High)`);
   const set = { helper: 'clouds', groups, shipped: UI.readDials(groups) };
-  raised.set(192);
-  ok(T.raisedSteps === 192, "a slider sets the dial through the console's own setter");
+  const moved = START.raisedSteps - 32;
+  raised.set(moved);
+  ok(T.raisedSteps === moved, "a slider sets the dial through the console's own setter");
   const line = UI.movedArgs(set);
-  ok(line === '{ tune: { march: { raisedSteps: 192 } } }', `the copied line says what moved (${line})`);
+  ok(line === `{ tune: { march: { raisedSteps: ${moved} } } }`, `the copied line says what moved (${line})`);
   Object.assign(T, START);
-  const said = TU.tuneMarch({ raisedSteps: 192 });
-  ok(said.length === 0 && T.raisedSteps === 192, 'and the console reads that line back');
+  const said = TU.tuneMarch({ raisedSteps: moved });
+  ok(said.length === 0 && T.raisedSteps === moved, 'and the console reads that line back');
   // (A way on foot or in flight, in number or in words, is refused as no march dial, as the jump's switch is.)
   ok(TU.tuneMarch({ jump: 0 }).length === 1, "the jump's old switch is refused by name (no way of it is left)");
   ok(TU.tuneMarch({ footWay: 1 }).length === 1 && TU.tuneMarch({ footWay: 'the skip' }).length === 1 && TU.tuneMarch({ flightWay: 0 }).length === 1 && !('footWay' in T) && !('flightWay' in T), 'a way on foot or in flight is refused by name (the ways are out, the skip always on)');

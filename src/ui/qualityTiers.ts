@@ -51,6 +51,7 @@ export interface StartRows {
   'clouds.bakePeriod': number;
   'clouds.raisedSteps': number;
   'clouds.raisedStepsHorizon': number;
+  'clouds.evenReach': number;
   'clouds.lightCone': number;
   'clouds.lightExtra': number;
   'clouds.liveSteps': number;
@@ -115,9 +116,13 @@ export const TIER_TABLE: { readonly [K in TierKey]: Row<Settings[K]> } & { reado
   'clouds.stormReach': [50_000, 64_000, 80_000, 80_000],
   // The light inside the clouds is worked out whole every this many seconds: the later the longer a shade lags behind its cloud.
   'clouds.bakePeriod': [2, 2, 1, 0.5],
-  // The most steps along a ray, overhead and toward the horizon: no fewer than keep a near cloud from pulsing.
-  'clouds.raisedSteps': [112, 160, 256, 256],
-  'clouds.raisedStepsHorizon': [128, 192, 256, 256],
+  // The most steps along a ray, overhead and toward the horizon, and the metres of cloud they are spread evenly over: past those the steps
+  // grow with distance. Fewer steps are longer ones, whose grain shows at a near cloud's soft edges; fewer metres let the growing steps in
+  // nearer, whose grain moves, so the metres are one number for all. Ultra's three are the fine clouds', which the player's "Fine clouds"
+  // gives at any quality (`qualityStarts.ts`).
+  'clouds.raisedSteps': [112, 160, 192, 256],
+  'clouds.raisedStepsHorizon': [128, 192, 192, 256],
+  'clouds.evenReach': [12_000, 12_000, 12_000, 12_000],
   // The light's reads at a lit sample (a program each count), Ultra's one more, and the steps still taken live beside the baked light.
   'clouds.lightCone': [3, 4, 6, 6],
   'clouds.lightExtra': [0, 0, 0, 1],

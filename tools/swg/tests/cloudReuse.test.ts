@@ -14,6 +14,7 @@ import * as THREE from 'three';
 import { CLOUD_LAYER_MAX, CLOUD_STACK_FLOATS, CLOUD_LAYER_VEC4, newCloudLayer, newStackFrame, packStack } from '../../../src/sky/clouds/cloudLayers.ts';
 import { BAYER_ORDER, CLOUD_FEED, CLOUD_TUNE, CLOUD_TUNE_RANGE, setCloudsOn, traceSizeOf, tuneMarch } from '../../../src/sky/clouds/cloudTune.ts';
 import { QUALITY_NOW, standAtQuality } from '../../../src/ui/qualityStarts.ts';
+import { tierStart } from '../../../src/ui/qualityTiers.ts';
 import { CLOUD_REUSE_STATS, CLOUD_RU, DIST_UNIT, RIDING_SLAB_K, followsSurfaceOf, historyPlaceOf, historyUvInto, nearFogMarkOf, nearFogShareOf, newReuseUniforms, resolveGraph, turnTermOf, writeReuseDials } from '../../../src/sky/clouds/cloudResolve.ts';
 import { JUMP_NUM } from '../../../src/sky/clouds/cloudJump.ts';
 import { CLOUD_FACE, CLOUD_U, GpuCloudPass, JUMP_NODE, STORM_TYPES, writeReach } from '../../../src/sky/clouds/cloudMarch.ts';
@@ -240,9 +241,9 @@ const tanOf = (c: THREE.PerspectiveCamera): number[] => {
   ok(CLOUD_TUNE.raisedSteps === 256 && CLOUD_TUNE.lightExtra === 1 && QUALITY_NOW.name === 'ultra', 'Ultra: the most steps and eight light steps (the design\'s 2.6)');
   standAtQuality('medium');
   // Step 6 (the clouds cost less): Medium and Low take their own numbers (`cloudStep6.test.ts` holds every row).
-  ok(CLOUD_TUNE.raisedSteps < 256 && CLOUD_TUNE.raisedStepsHorizon < 256 && CLOUD_TUNE.lightExtra === 0, 'Medium marches fewer steps than High (step 6: its own numbers)');
+  ok(CLOUD_TUNE.raisedSteps < tierStart('clouds.raisedSteps', 'high') && CLOUD_TUNE.lightExtra === 0, 'Medium marches fewer steps than High (step 6: its own numbers)');
   standAtQuality('nonsense');
-  ok(QUALITY_NOW.name === 'high' && CLOUD_TUNE.raisedSteps === 256, 'an unknown tier takes High');
+  ok(QUALITY_NOW.name === 'high' && CLOUD_TUNE.raisedSteps === tierStart('clouds.raisedSteps', 'high'), 'an unknown tier takes High');
   const layers = [newCloudLayer('cumulus'), newCloudLayer('cumulonimbus'), newCloudLayer('cirrus')];
   layers[0].types = ['cumulus', 'cumulonimbus'];
   layers[0].shares = [1, 0];

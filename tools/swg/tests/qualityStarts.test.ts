@@ -70,7 +70,7 @@ const { horizonDialsFor, tuneHorizon } = await import('../../../src/world/horizo
 const LM = await import('../../../src/world/landmarkMath.ts');
 const { LANDMARK_SWITCH, landmarkDialsFor } = await import('../../../src/world/landmarkDials.ts');
 const { MENU_REACH_TOP, emptyHold, reachInForce } = await import('../../../src/world/reachHold.ts');
-const { DEFAULT_SETTINGS } = await import('../../../src/core/settings.ts');
+const { DEFAULT_SETTINGS, loadSettings, saveSettings } = await import('../../../src/core/settings.ts');
 const { dialMoved, dialStart, movedLine, putDialState, dialState, readDials, resetDial } = await import('../../../src/ui/dials.ts');
 const { findDials, noteWords, shelvesOf } = await import('../../../src/ui/dialShelves.ts');
 const { CLOUD_SHELVES } = await import('../../../src/sky/clouds/cloudShelves.ts');
@@ -83,16 +83,23 @@ const ok = (cond: boolean, what: string): void => {
 };
 const read = (p: string): string => readFileSync(join(REPO, p), 'utf8').replace(/\r\n/g, '\n');
 const FOLLOW = Object.keys(TIER_TABLE).slice(TIER_KEYS.length) as StartKey[];
-/** Each setting's slider by the name the page gives it, read before the walk below makes sliders of its own for the same settings. */
-cloudDialGroups();
-const SLIDERS = Object.fromEntries(QS.OWN_KEYS.map((k) => [k, QS.ownSlider(k)]));
+/** The rows a setting stands in for. */
+const rowsOf = (k: OwnKey): readonly StartKey[] => {
+  const o = QS.OWN_SETTINGS[k];
+  return 'rows' in o ? o.rows : [o.row];
+};
+/** Fine clouds' three, by the clouds' own names for them. */
+const FINE = ['raisedSteps', 'raisedStepsHorizon', 'evenReach'] as const;
+const fineRow = (k: (typeof FINE)[number]): StartKey => `clouds.${k}`;
 
 // ------------------------------------------------------------------------------------------------ 1. every start, old and new
-/** The commit the slider wave was cut from, and the starts it moved, by the owner's word: `[row, quality, the new start]`. */
+/** The commit the starts are held beside, and those moved since, by the owner's word: `[row, quality, the new start]`. */
 const CUT_FROM = '4166634';
 const MOVED: readonly (readonly [StartKey, TierName, unknown])[] = [
   ['clouds.bakePeriod', 'high', 1],
   ['clouds.bakePeriod', 'ultra', 0.5],
+  ['clouds.raisedSteps', 'high', 192],
+  ['clouds.raisedStepsHorizon', 'high', 192],
   ...(['high', 'ultra'] as const).flatMap((t) => [['horizon.reach', t, 16_000], ['horizon.lod0', t, 4000], ['horizon.fogCap', t, false], ['landmarks.on', t, true]] as const),
 ];
 {
@@ -111,8 +118,8 @@ const MOVED: readonly (readonly [StartKey, TierName, unknown])[] = [
     const was = (row: StartKey, t: TierName): unknown => {
       const i = TIER_NAMES.indexOf(t);
       const [helper, k] = row.split('.');
-      // (The light's beat was one number at every quality.)
-      if (helper === 'clouds') return row === 'clouds.bakePeriod' ? T.CLOUD_TUNE[k] : T.CLOUD_TIER_STEPS[t][k];
+      // (The light's beat and the even steps' metres were one number at every quality.)
+      if (helper === 'clouds') return row === 'clouds.bakePeriod' || row === 'clouds.evenReach' ? T.CLOUD_TUNE[k] : T.CLOUD_TIER_STEPS[t][k];
       if (helper === 'give') return D.DYN_TUNE[k];
       // (The reach was the setting's, written over the module's at every start.)
       if (row === 'horizon.reach') return (S.DEFAULT_SETTINGS as Any).terrainDistance * 1000;
@@ -135,13 +142,17 @@ const MOVED: readonly (readonly [StartKey, TierName, unknown])[] = [
     };
     const wrong = (at: (row: StartKey, t: TierName) => unknown): string[] => FOLLOW.flatMap((row) => TIER_NAMES.filter((t) => !Object.is(at(row, t), wordOf(row, t))).map((t) => `${row} at ${t}: ${String(at(row, t))}, not ${String(wordOf(row, t))}`));
     const off = wrong(tierStart);
-    ok(off.length === 0 && FOLLOW.length === 26, `every start at every quality stands where it stood but for the ${MOVED.length} told of (${FOLLOW.length} rows; ${off.slice(0, 4).join('; ')})`);
+    ok(off.length === 0 && FOLLOW.length === 27, `every start at every quality stands where it stood but for the ${MOVED.length} told of (${FOLLOW.length} rows; ${off.slice(0, 4).join('; ')})`);
     ok(MOVED.every(([row, t, v]) => !Object.is(was(row, t), v)), 'and each of those told of is new');
     ok(JSON.stringify(TIER_KEYS.map((k) => TIER_TABLE[k])) === JSON.stringify(TIER_KEYS.map((k) => Q.TIER_TABLE[k])), 'the ten settings a tier writes stand as they stood');
     ok(wrong((row, t) => (row === 'clouds.trace' && t === 'low' ? 0.7 : tierStart(row, t))).join() === 'clouds.trace at low: 0.7, not 0.72', '(planted: one start moved with nobody told is told)');
     // The old rows of the clouds are all of them here: none was left where it stood.
     const nine = Object.keys(T.CLOUD_TIER_STEPS.high);
-    ok(nine.length === 9 && [...nine, 'bakePeriod'].sort().join() === [...CLOUD_TIER_KEYS].sort().join(), "every number of the clouds' own old table is in the one, and the light's beat with them");
+    ok(nine.length === 9 && [...nine, 'bakePeriod', 'evenReach'].sort().join() === [...CLOUD_TIER_KEYS].sort().join(), "every number of the clouds' own old table is in the one, and the light's beat and the even steps' metres with them");
+    // Fine clouds' three, Ultra's, are what High had; and no quality cuts a cloud coarser than the one below it, at any length of ray.
+    const step = (t: TierName, up: 'raisedSteps' | 'raisedStepsHorizon', m: number): number => Math.min(m, tierStart('clouds.evenReach', t) as number) / (tierStart(`clouds.${up}`, t) as number);
+    const lengths = (['raisedSteps', 'raisedStepsHorizon'] as const).map((k) => [3000, 6000, 12_000].map((m) => TIER_NAMES.map((t) => step(t, k, m))));
+    ok(FINE.every((k) => tierStart(fineRow(k), 'ultra') === was(fineRow(k), 'high')) && lengths.flat().every((l) => l.every((x, i) => i === 0 || x <= l[i - 1])) && FINE.every((k) => k !== 'evenReach' || TIER_NAMES.every((t) => tierStart(fineRow(k), t) === 12_000)), `Ultra's three are High's of before, and an even step is never longer than the quality below has it, over the same metres at all four (${lengths.map((l) => l[2].map((x) => x.toFixed(0)).join(', ')).join('; ')} m at the longest, Low to Ultra)`);
     if (process.env.LIST) {
       const s = (v: unknown): string => String(v);
       for (const k of TIER_KEYS) console.log(`LIST ${k.padEnd(28)} ${TIER_NAMES.map((t, i) => `${t} ${s(Q.TIER_TABLE[k][i])}${Object.is(Q.TIER_TABLE[k][i], TIER_TABLE[k][i]) ? '' : ` -> ${s(TIER_TABLE[k][i])}`}`).join(' | ')}`);
@@ -167,7 +178,9 @@ const MOVED: readonly (readonly [StartKey, TierName, unknown])[] = [
       `(**Frame aimed at**, ${at('give.fps', 'high')} a second at every quality;`,
       `(**Light bake whole every**: ${at('clouds.bakePeriod', 'low')} at Low and Medium, ${at('clouds.bakePeriod', 'high')} at High, ${at('clouds.bakePeriod', 'ultra')} at Ultra)`,
       `(High ${at('clouds.liveSteps', 'high')}, Medium ${at('clouds.liveSteps', 'medium')}, Low ${at('clouds.liveSteps', 'low')}, the tier's)`,
-      `(\`raisedSteps\`, \`raisedStepsHorizon\`: ${at('clouds.raisedSteps', 'high')} and ${at('clouds.raisedStepsHorizon', 'high')} at High and Ultra)`,
+      `(\`raisedSteps\`, \`raisedStepsHorizon\`: ${(['high', 'ultra'] as const).map((t) => `${at('clouds.raisedSteps', t)} and ${at('clouds.raisedStepsHorizon', t)} at ${t === 'high' ? 'High' : 'Ultra'}`).join(', ')}, over \`evenReach\`, ${Number(at('clouds.evenReach', 'high')) / 1000} km at every quality, so a step is at most ${(['high', 'ultra'] as const).map((t) => Math.round(Number(at('clouds.evenReach', t)) / Math.min(...(['clouds.raisedSteps', 'clouds.raisedStepsHorizon'] as const).map((r) => Number(at(r, t)))))).join(' and ')} m long)`,
+      `the most steps ${at('clouds.raisedSteps', 'medium')} and ${at('clouds.raisedStepsHorizon', 'medium')},`,
+      `Low 0.72, ${at('clouds.raisedSteps', 'low')} and ${at('clouds.raisedStepsHorizon', 'low')},`,
       `(the quality tier's: ${at('clouds.marchBands', 'ultra')} at Ultra, ${at('clouds.marchBands', 'high')} elsewhere)`,
     ].filter((s) => !book.includes(s));
   };
@@ -176,9 +189,8 @@ const MOVED: readonly (readonly [StartKey, TierName, unknown])[] = [
     ...(['horizon.reach', 'horizon.lod0', 'horizon.fogCap'] as const).flatMap((r) => [[r, 'high', 'ultra'], [r, 'low', 'medium']] as const),
     ...(['low', 'medium', 'ultra'] as const).map((t) => ['give.fps', 'high', t] as const),
     ['clouds.bakePeriod', 'low', 'medium'],
+    ...(['low', 'medium', 'ultra'] as const).map((t) => ['clouds.evenReach', 'high', t] as const),
     ['clouds.liveSteps', 'high', 'ultra'],
-    ['clouds.raisedSteps', 'high', 'ultra'],
-    ['clouds.raisedStepsHorizon', 'high', 'ultra'],
     ...(['low', 'medium'] as const).map((t) => ['clouds.marchBands', 'high', t] as const),
   ];
   const apart = pairs.filter(([r, a, b]) => !Object.is(tierStart(r, a), tierStart(r, b))).map(([r, a, b]) => `${r}: ${a}, ${b}`);
@@ -187,11 +199,31 @@ const MOVED: readonly (readonly [StartKey, TierName, unknown])[] = [
 }
 
 // ------------------------------------------------------------------------------------------------ 2. who wins
-const NONE: OwnNumbers = { cloudFps: -1, cloudGiveWay: -1, cloudSharpness: -1, cloudReach: -1, terrainDistance: -1 };
+const NONE: OwnNumbers = { cloudFps: -1, cloudGiveWay: -1, cloudSharpness: -1, cloudFine: -1, cloudReach: -1, terrainDistance: -1 };
 const setOf = (dials: Dial[]): DialSet => {
   const groups = [{ title: 'test', dials }];
   return { helper: 'test', groups, shipped: readDials(groups) };
 };
+{
+  // Each name of the page's is the row's, and its slider's too (Fine clouds' three sliders): the slider says it, is found by it, and is
+  // named on the page while it holds a number. Before the walks below, which make sliders of their own for the same settings.
+  const clouds: DialSet = { ...setOf(cloudDialGroups().flatMap((g) => g.dials)), shelves: CLOUD_SHELVES };
+  const lands = { ...setOf(horizonDialsFor('horizon')!.groups.flatMap((g) => g.dials)) };
+  const names = QS.OWN_KEYS.map((k) => {
+    const label = QS.OWN_SETTINGS[k].label;
+    const set = k === 'terrainDistance' ? lands : clouds;
+    const found = findDials(set, shelvesOf(set), label, false).map((f) => f.dial).filter((d) => d.players === label);
+    const told = found.map((d) => {
+      const hold = (d as Any).hold;
+      hold.put(d.kind === 'choice' ? 'off' : (d as NumberDial).min);
+      const on = QS.ownHeld(k).map((h) => h.slider).join();
+      hold.clear();
+      return on;
+    });
+    return found.length === rowsOf(k).length && told.join() === found.map((d) => d.label).join() ? `${label} / ${told.join(', ')}` : `NOT ${label}: ${told.join(', ')}`;
+  });
+  ok(names.every((n) => !n.startsWith('NOT')) && [...clouds.groups, ...lands.groups].flatMap((g) => g.dials).filter((d) => d.players).length === QS.OWN_KEYS.flatMap(rowsOf).length, `every setting's slider says and is found by the page's name for it, and no other slider says it is a player's (${names.join('; ')})`);
+}
 /** The numbers walked: the setting, its row, two values a player may give it and two a pin may. */
 const WALKED: readonly { own: OwnKey; k: string; row: StartKey; per: number; mine: readonly number[]; pins: readonly number[] }[] = [
   { own: 'cloudSharpness', k: 'trace', row: 'clouds.trace', per: 1, mine: [0.5, 0.9], pins: [0.3, 0.66] },
@@ -216,7 +248,7 @@ function walk(Q: typeof QS): string {
     };
     const plain = w.own === 'cloudGiveWay'
       ? ({ kind: 'choice', key: w.k, label: w.k, note: '', choices: ['off', 'on'], get: () => (tune[w.k] ? 'on' : 'off'), set: (v: string) => pin(v === 'on' ? 1 : 0) } as ChoiceDial)
-      : ({ kind: 'number', key: w.k, label: w.k, note: '', min: 0, max: 100_000, step: 0.01, unit: '', get: () => tune[w.k] as number, set: pin } as NumberDial);
+      : ({ kind: 'number', key: w.k, label: w.k, note: '', min: 0, max: 100_000, step: 0.01, unit: `${w.k}s`, get: () => tune[w.k] as number, set: pin } as NumberDial);
     const d: Dial = plain.kind === 'choice' ? Q.joinChoice(plain, starts, w.k, ['off', 'on']) : Q.joinNumber(plain, starts, w.k);
     const set = setOf([d]);
     const acts = [...w.mine.map((v) => ({ mine: v })), { mine: -1 }, ...w.pins.map((v) => ({ pin: v })), { pin: null }, ...TIER_NAMES.map((tier) => ({ tier }))] as { mine?: number; pin?: number | null; tier?: TierName }[];
@@ -242,12 +274,65 @@ function walk(Q: typeof QS): string {
         }
         const start = s[w.own] >= 0 ? s[w.own] * w.per : tierStart(w.row, tier);
         const word = (v: number): number | string => (d.kind === 'choice' ? (v ? 'on' : 'off') : v);
-        const why = tune[w.k] !== (held ?? start) ? `it stands at ${String(tune[w.k])}, not ${held ?? start}` : dialStart(set, d) !== word(start) ? `it starts at ${String(dialStart(set, d))}, not ${start}` : dialMoved(set, d) !== (held !== null) ? 'its mark is wrong' : Q.ownHeld(w.own) !== (held === null ? null : held / w.per) ? `the page is told ${String(Q.ownHeld(w.own))}` : Q.ownNow(s, w.own) !== start / w.per ? `the row shows ${Q.ownNow(s, w.own)}` : '';
+        const why = tune[w.k] !== (held ?? start) ? `it stands at ${String(tune[w.k])}, not ${held ?? start}` : dialStart(set, d) !== word(start) ? `it starts at ${String(dialStart(set, d))}, not ${start}` : dialMoved(set, d) !== (held !== null) ? 'its mark is wrong' : JSON.stringify(Q.ownHeld(w.own)) !== JSON.stringify(held === null ? [] : [{ slider: w.k, unit: plain.kind === 'number' ? plain.unit : '', value: held / w.per }]) ? `the page is told ${JSON.stringify(Q.ownHeld(w.own))}` : Q.ownNow(s, w.own) !== start / w.per ? `the row shows ${Q.ownNow(s, w.own)}` : '';
         if (why) return `${w.own} after ${said.join(', ')}: ${why}`;
       }
     }
     starts.free(w.k);
   }
+  return '';
+}
+/** The acts on Fine clouds: the switch on, off or given back, two of its three numbers pinned and let go, each quality taken. */
+const FINE_ACTS: readonly { fine?: number; pin?: (typeof FINE)[number]; to?: number | null; tier?: TierName }[] = [
+  { fine: 1 }, { fine: 0 }, { fine: -1 },
+  { pin: 'raisedSteps', to: 200 }, { pin: 'raisedSteps', to: null }, { pin: 'evenReach', to: 9000 }, { pin: 'evenReach', to: null },
+  ...TIER_NAMES.map((tier) => ({ tier })),
+];
+/** Whose column of the table the three are read from: on, Ultra's; off, the quality's own, and High's at Ultra; never moved, the quality's own. */
+const columnOf = (fine: number, tier: TierName): TierName => (fine === 1 ? 'ultra' : fine === 0 && tier === 'ultra' ? 'high' : tier);
+/** Every order of four of them, what the three numbers, their sliders and the page's row say after each held beside that rule. */
+function walkFine(Q: typeof QS): string {
+  const tune: Record<string, unknown> = {};
+  const starts = new Q.QualityStarts(tune, Object.fromEntries(FINE.map((k) => [k, fineRow(k)])));
+  const s: OwnNumbers = { ...NONE };
+  const dials = FINE.map((k) => Q.joinNumber({ kind: 'number', key: k, label: `the ${k}`, note: '', min: 0, max: 100_000, step: 1, unit: '', get: () => tune[k] as number, set: (v: number) => ((tune[k] = v), starts.hold(k), []) } as NumberDial, starts, k));
+  const set = setOf(dials);
+  const n = FINE_ACTS.length;
+  for (let order = 0; order < n ** 4; order++) {
+    Object.assign(s, NONE);
+    for (const k of FINE) starts.free(k);
+    Q.standAtQuality('high', s);
+    const held: Partial<Record<(typeof FINE)[number], number>> = {};
+    let tier: TierName = 'high';
+    const said: string[] = [];
+    for (let i = 0, rest = order; i < 4; i++, rest = Math.floor(rest / n)) {
+      const a = FINE_ACTS[rest % n];
+      said.push(JSON.stringify(a));
+      if (a.fine !== undefined) {
+        s.cloudFine = a.fine;
+        Q.layStarts();
+      } else if (a.tier) Q.standAtQuality((tier = a.tier));
+      else {
+        const d = dials[FINE.indexOf(a.pin!)];
+        if (typeof a.to === 'number') d.hold!.put((held[a.pin!] = a.to));
+        else {
+          resetDial(set, d);
+          delete held[a.pin!];
+        }
+      }
+      const col = columnOf(s.cloudFine, tier);
+      for (const [j, k] of FINE.entries()) {
+        const start = tierStart(fineRow(k), col);
+        const why = tune[k] !== (held[k] ?? start) ? `${k} stands at ${String(tune[k])}, not ${held[k] ?? start}` : dialStart(set, dials[j]) !== start ? `its slider starts at ${String(dialStart(set, dials[j]))}, not ${start}` : dialMoved(set, dials[j]) !== (held[k] !== undefined) ? 'its mark is wrong' : (starts.from(k) === 'set on the Graphics page') !== (s.cloudFine >= 0) ? `its note says "${starts.from(k)}"` : '';
+        if (why) return `after ${said.join(', ')}: ${why}`;
+      }
+      const row = Q.ownNow(s, 'cloudFine');
+      if (row !== (s.cloudFine >= 0 ? s.cloudFine : Number(tier === 'ultra'))) return `after ${said.join(', ')}: the switch shows ${row}`;
+      const page = JSON.stringify(Q.ownHeld('cloudFine'));
+      if (page !== JSON.stringify(FINE.filter((k) => held[k] !== undefined).map((k) => ({ slider: `the ${k}`, unit: '', value: held[k] })))) return `after ${said.join(', ')}: the page is told ${page}`;
+    }
+  }
+  for (const k of FINE) starts.free(k);
   return '';
 }
 {
@@ -259,16 +344,31 @@ function walk(Q: typeof QS): string {
   const planted = async (from: string, to: string): Promise<string> => walk(await withFault<typeof QS>(FILE, from, to));
   const faults: [string, string][] = [
     ['a pin moved with the quality', await planted('if (!this.held.has(k)) this.tune[k] = this.start(k);', 'this.tune[k] = this.start(k);')],
-    ["the player's setting not read", await planted('if (own !== undefined && s && ownMoved(s, own)) return ownNow(s, own) * OWN_SETTINGS[own].per;', '')],
+    ["the player's setting not read", await planted('if (own !== undefined && s && ownMoved(s, own)) return ownStart(s, own, row);', '')],
     ['let go and still held', await planted('    this.held.delete(k);\n', '')],
     ['let go and left where it stood', await planted('    this.tune[k] = this.start(k);\n  }\n\n  /** Every', '  }\n\n  /** Every')],
-    ['the page told of nothing', await planted('if (v !== null) return Number(v) / o.per;', '')],
+    ['the page told of nothing', await planted("if (v !== null) out.push({ ...(SLIDER_OF.get(row) ?? { slider: '', unit: '' }), value: Number(v) / per });", '')],
     ['the pin not held', await planted('if (this.has(k)) this.held.add(k);', '')],
     ['the quality not taken', await planted('  layStarts();\n  return QUALITY_NOW.name;', '  return QUALITY_NOW.name;')],
     ["the slider's own start the quality's alone", await planted('start: () => starts.start(k) as number,', 'start: () => tierStart(starts[\'rows\'][k], QUALITY_NOW.name) as number,')],
   ];
   const quiet = faults.filter(([, w]) => w === '');
   ok(quiet.length === 0, `(planted, each told: ${faults.map(([what, w]) => `${what} (${w.split(': ').pop()})`).join('; ')})${quiet.length ? ` NOT TOLD: ${quiet.map(([w]) => w).join(', ')}` : ''}`);
+  // Fine clouds, the switch over three numbers at once.
+  const fine = walkFine(QS);
+  ok(fine === '', `Fine clouds on, off and given back, its numbers pinned and let go and the quality taken in every order of four (${FINE_ACTS.length ** 4} orders): on, all three are Ultra's; off, the quality's own, and High's at Ultra; never moved, the quality's own; and a pinned one stands over them all, alone${fine ? `: ${fine}` : ''}`);
+  const cells = TIER_NAMES.map((t) => `${t} ${[-1, 1, 0].map((v) => FINE.map((k) => (QS.standAtQuality(t, { ...NONE, cloudFine: v }), CLOUD_TUNE[k])).join(' ')).join(' | ')}`);
+  const [h, u] = ['192 192 12000', '256 256 12000'];
+  ok(cells.join('; ') === `low 112 128 12000 | ${u} | 112 128 12000; medium 160 192 12000 | ${u} | 160 192 12000; high ${h} | ${u} | ${h}; ultra ${u} | ${u} | ${h}`, `the clouds' own numbers by quality, the switch untouched, on and off (${cells.join('; ')})`);
+  const plantedFine = async (from: string, to: string): Promise<string> => walkFine(await withFault<typeof QS>(FILE, from, to));
+  const fineFaults: [string, string][] = [
+    ['off at Ultra left at Ultra\'s', await plantedFine('picksOn(o) ? o.under : QUALITY_NOW.name', 'QUALITY_NOW.name')],
+    ["on left at the quality's", await plantedFine('ownNow(s, key) ? o.on : ', '')],
+    ['one of the three forgotten', await plantedFine("'clouds.raisedStepsHorizon', 'clouds.evenReach'], on:", "'clouds.raisedStepsHorizon'], on:")],
+    ['a pin moved with the switch', await plantedFine('if (!this.held.has(k)) this.tune[k] = this.start(k);', 'this.tune[k] = this.start(k);')],
+    ['untouched at Ultra shown off', await plantedFine('v > 0.5 : picksOn(o)', 'v > 0.5 : false')],
+  ];
+  ok(fineFaults.every(([, w]) => w !== ''), `(planted, each told: ${fineFaults.map(([what, w]) => `${what} (${w ? w.split(': ').pop() : 'NOT TOLD'})`).join('; ')})`);
   QS.standAtQuality('high', { ...NONE });
 }
 {
@@ -281,6 +381,9 @@ function walk(Q: typeof QS): string {
   const pins: { k: string; d: Dial; set: () => unknown; at: () => unknown; v: unknown; own: OwnKey | null }[] = [
     { k: 'the trace', d: dial(cloud, 'tune.march.trace'), set: () => tuneMarch({ trace: 0.6 }), at: () => CLOUD_TUNE.trace, v: 0.6, own: 'cloudSharpness' },
     { k: 'the reach', d: dial(cloud, 'tune.march.reach'), set: () => tuneMarch({ reach: 60_000 }), at: () => CLOUD_TUNE.reach, v: 60_000, own: 'cloudReach' },
+    { k: 'the steps looking up', d: dial(cloud, 'tune.march.raisedSteps'), set: () => tuneMarch({ raisedSteps: 200 }), at: () => CLOUD_TUNE.raisedSteps, v: 200, own: 'cloudFine' },
+    { k: 'the steps along the horizon', d: dial(cloud, 'tune.march.raisedStepsHorizon'), set: () => tuneMarch({ raisedStepsHorizon: 220 }), at: () => CLOUD_TUNE.raisedStepsHorizon, v: 220, own: 'cloudFine' },
+    { k: 'the even steps\' metres', d: dial(cloud, 'tune.march.evenReach'), set: () => tuneMarch({ evenReach: 9000 }), at: () => CLOUD_TUNE.evenReach, v: 9000, own: 'cloudFine' },
     { k: "the light's beat", d: dial(cloud, 'tune.march.bakePeriod'), set: () => tuneMarch({ bakePeriod: 3 }), at: () => CLOUD_TUNE.bakePeriod, v: 3, own: null },
     { k: 'the frame aimed at', d: dial(cloud, 'tune.give.fps'), set: () => tuneDyn({ fps: 75 }), at: () => DYN_TUNE.fps, v: 75, own: 'cloudFps' },
     { k: 'the give-way', d: dial(cloud, 'tune.give.on'), set: () => tuneDyn({ on: 0 }), at: () => DYN_TUNE.on, v: 0, own: 'cloudGiveWay' },
@@ -299,10 +402,10 @@ function walk(Q: typeof QS): string {
     }
     if (!dialMoved(set, p.d) || !movedLine(set).includes(p.d.key.split('.').pop()!)) bad.push(`${p.k}: neither marked nor in the line`);
     if (p.own) {
-      s[p.own] = p.own === 'cloudGiveWay' ? 1 : p.own === 'cloudSharpness' ? 0.5 : 16;
+      s[p.own] = p.own === 'cloudGiveWay' || p.own === 'cloudFine' ? 1 : p.own === 'cloudSharpness' ? 0.5 : 16;
       if (p.own === 'cloudFps' || p.own === 'cloudReach') s[p.own] = 40;
       QS.layStarts();
-      if (p.at() !== p.v || QS.ownHeld(p.own) === null) bad.push(`${p.k}: a setting moved under the pin took its place`);
+      if (p.at() !== p.v || QS.ownHeld(p.own).length !== 1) bad.push(`${p.k}: a setting moved under the pin took its place`);
       s[p.own] = -1;
     }
     // Undone to the held number and back, and let go by its ↺.
@@ -352,6 +455,8 @@ function lowOf(key: string): unknown {
   ok(QS.OWN_KEYS.every((k) => DEFAULT_SETTINGS[k] === QS.FROM_QUALITY), "every one of them starts on the quality's number");
   const inside = QS.OWN_KEYS.every((k) => TIER_NAMES.every((t) => {
     const o = QS.OWN_SETTINGS[k];
+    // (Fine clouds holds no number: whose numbers it picks is the walk's, above.)
+    if ('rows' in o) return true;
     const v = Number(tierStart(o.row, t)) / o.per;
     return v >= o.min && v <= o.max;
   }));
@@ -361,16 +466,6 @@ function lowOf(key: string): unknown {
   const land = horizonDialsFor('horizon')!.groups.flatMap((g) => g.dials).find((d) => d.key === 'tune.reach') as NumberDial;
   const top = QS.OWN_SETTINGS.terrainDistance.max * 1000;
   ok(MENU_REACH_TOP.horizon === top && REACH_SLIDER_TOP === top && land.max === top, `the farthest land a player may pick is where the slider ends, where a ship's height stops adding to it and where the console begins to warn (${top} m)`);
-  // Each name of the page's is the row's, and its slider's too: the slider says it, is found by it, and is named on the page.
-  const clouds: DialSet = { ...setOf(cloudDialGroups().flatMap((g) => g.dials)), shelves: CLOUD_SHELVES };
-  const lands = { ...setOf(horizonDialsFor('horizon')!.groups.flatMap((g) => g.dials)) };
-  const names = QS.OWN_KEYS.map((k) => {
-    const label = QS.OWN_SETTINGS[k].label;
-    const set = k === 'terrainDistance' ? lands : clouds;
-    const found = findDials(set, shelvesOf(set), label, false).map((f) => f.dial).filter((d) => d.players === label);
-    return found.length === 1 && SLIDERS[k] === found[0].label ? `${label} / ${found[0].label}` : `NOT ${label}`;
-  });
-  ok(names.every((n) => !n.startsWith('NOT')) && [...clouds.groups, ...lands.groups].flatMap((g) => g.dials).filter((d) => d.players).length === QS.OWN_KEYS.length, `every setting's slider says and is found by the page's name for it, and no other slider says it is a player's (${names.join('; ')})`);
   const s: OwnNumbers = { ...NONE, cloudSharpness: 9, cloudReach: 3, terrainDistance: 400, cloudFps: 5000 };
   const was = { ...DISPLAY_RATE };
   DISPLAY_RATE.hz = 144;
@@ -380,6 +475,24 @@ function lowOf(key: string): unknown {
   Object.assign(DISPLAY_RATE, was);
   ok(held.join() === '1,15,16,144,60,60', `a number saved out of its range is read held to it, the frame rate to the display's own, 60 at the least (${held.join(', ')})`);
   ok(QS.ownNow({ ...NONE, cloudSharpness: NaN } as OwnNumbers, 'cloudSharpness') === tierStart('clouds.trace', 'high'), 'and one that is no number is the quality\'s');
+  // Fine clouds kept in this browser: read back as it was left, gone from the save once it is given back, and a save made before it had one.
+  const box = new Map<string, string>();
+  const before = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: (k: string) => box.get(k) ?? null, setItem: (k: string, v: string) => void box.set(k, String(v)), removeItem: (k: string) => void box.delete(k) } });
+  try {
+    const kept: string[] = [];
+    for (const v of [1, 0, -1]) {
+      saveSettings({ ...DEFAULT_SETTINGS, cloudSharpness: 0.8, cloudFine: v });
+      kept.push(`${v}: ${JSON.stringify((JSON.parse(box.get('swg.settings')!) as Any).cloudFine) ?? 'not written'}, read ${loadSettings().cloudFine}`);
+    }
+    box.set('swg.settings', JSON.stringify({ cloudSharpness: 0.8, cloudReach: 40 }));
+    const old = loadSettings();
+    kept.push(`an old save: ${old.cloudFine}, ${old.cloudSharpness}, ${old.cloudReach}`);
+    ok(kept.join('; ') === '1: 1, read 1; 0: 0, read 0; -1: not written, read -1; an old save: -1, 0.8, 40', `Fine clouds is kept as it was left, is not written while it follows the quality, and a save that has never heard of it follows the quality (${kept.join('; ')})`);
+  } finally {
+    if (before) Object.defineProperty(globalThis, 'localStorage', before);
+    else delete (globalThis as Any).localStorage;
+  }
 }
 
 // ------------------------------------------------------------------------------------------------ 4. the landmarks
@@ -491,7 +604,7 @@ async function loadMenu(from = '', to = ''): Promise<{ Menu: new (parent: unknow
     };
     const note = (k: string): string => row(k).querySelector('small')?.textContent ?? '';
     const out: string[] = [];
-    out.push(['cloudFps', 'cloudGiveWay', 'cloudSharpness', 'cloudReach', 'terrainDistance'].map(says).join('; '));
+    out.push(['cloudFps', 'cloudGiveWay', 'cloudSharpness', 'cloudFine', 'cloudReach', 'terrainDistance'].map(says).join('; '));
     // 30, one press away; then back.
     page.click(row('cloudFps').querySelector('.knob-quick[data-to="30"]')!);
     out.push(`30 pressed: ${says('cloudFps')}, the clouds aim at ${DYN_TUNE.fps}, ${calls.splice(0).join(' ')}`);
@@ -524,6 +637,25 @@ async function loadMenu(from = '', to = ''): Promise<{ Menu: new (parent: unknow
     REACH_READ.plain = true;
     menu.show('graphics');
     out.push(`no flat layer: "${told}"; one: "${quiet.exec(note('cloudReach'))?.[0] ?? ''}"`);
+    // Fine clouds: three numbers by one switch, the word under it naming each one pinned, the page's reset, and Ultra, where it is on by itself.
+    const three = (): string => FINE.map((k) => CLOUD_TUNE[k]).join(' ');
+    calls.length = 0;
+    page.enter(el('cloudFine'), 'true', ['change']);
+    out.push(`fine: ${says('cloudFine')}, ${three()}, ${calls.splice(0).join(' ')}`);
+    tuneMarch({ raisedSteps: 200, evenReach: 9000 });
+    menu.show('graphics');
+    out.push(`two of them pinned: ${says('cloudFine')}, ${three()}, "${/The debug menu.*$/.exec(note('cloudFine'))?.[0] ?? ''}"`);
+    CLOUD_STARTS.free('raisedSteps');
+    CLOUD_STARTS.free('evenReach');
+    calls.length = 0;
+    page.click(body.querySelector('.reset-gfx')!);
+    out.push(`the page reset: ${says('cloudFine')}, ${three()}, ${calls.filter((c) => c.startsWith('cloudFine')).join(' ')}`);
+    QS.standAtQuality('ultra');
+    menu.show('graphics');
+    const own = says('cloudFine');
+    page.enter(el('cloudFine'), 'false', ['change']);
+    out.push(`at Ultra: ${own}; switched: ${says('cloudFine')}, ${three()}`);
+    page.click(row('cloudFine').querySelector('.knob-own')!);
     // Another quality: what is not moved shows the new number.
     QS.standAtQuality('low');
     menu.show('graphics');
@@ -533,7 +665,7 @@ async function loadMenu(from = '', to = ''): Promise<{ Menu: new (parent: unknow
     return out;
   };
   const WANT = [
-    "cloudFps 60 a second [30 60] (from Quality); cloudGiveWay on (from Quality); cloudSharpness 100% (from Quality); cloudReach 50 km (from Quality); terrainDistance 16.0 km (from Quality)",
+    "cloudFps 60 a second [30 60] (from Quality); cloudGiveWay on (from Quality); cloudSharpness 100% (from Quality); cloudFine off (from Quality); cloudReach 50 km (from Quality); terrainDistance 16.0 km (from Quality)",
     "30 pressed: cloudFps 30 a second [30* 60] (back to Quality's, to press), the clouds aim at 30, cloudFps=30",
     'back pressed: cloudFps 60 a second [30 60] (from Quality), the clouds aim at 60, cloudFps=-1',
     "dragged: cloudSharpness 50% (back to Quality's, to press), the same slider, the picture 0.5, cloudSharpness=0.5",
@@ -542,6 +674,10 @@ async function loadMenu(from = '', to = ''): Promise<{ Menu: new (parent: unknow
     `pinned at 0.6 and set to 0.9: cloudSharpness 90% (back to Quality's, to press), the picture 0.6, "The debug menu's "Trace size" holds this at 60%, and that wins until its ↺ is pressed there."`,
     'let go: the picture 0.9, ""',
     'no flat layer: "This sky has no such layer, so moving it changes nothing here."; one: ""',
+    "fine: cloudFine on (back to Quality's, to press), 256 256 12000, cloudFine=1",
+    `two of them pinned: cloudFine on (back to Quality's, to press), 200 256 9000, "The debug menu holds "Most steps looking up" at 200 and "Even steps over" at 9000 m, and that wins until the ↺ of each is pressed there."`,
+    'the page reset: cloudFine off (from Quality), 192 192 12000, cloudFine=-1',
+    "at Ultra: cloudFine on (from Quality); switched: cloudFine off (back to Quality's, to press), 192 192 12000",
     'at Low: cloudSharpness 72% (from Quality); cloudReach 30 km (from Quality); terrainDistance 8.0 km (from Quality)',
   ];
   const got = through(await loadMenu());
@@ -551,7 +687,7 @@ async function loadMenu(from = '', to = ''): Promise<{ Menu: new (parent: unknow
   const faults = [await planted('k.own ? [ownIdleNote(k), ownHeldNote(k)] : []', 'k.own ? [ownIdleNote(k)] : []'), await planted('k.own ? [ownIdleNote(k), ownHeldNote(k)] : []', 'k.own ? [ownHeldNote(k)] : []'), await planted('const v = k.own ? ownNow(this.settings, k.key as OwnKey) : this.settings[k.key];', 'const v = this.settings[k.key];')];
   ok(faults.join() === '7,9,1', `(planted: the pin's word not written is told at look ${faults[0]}, the reach's word at ${faults[1]}, the row showing its own number and not the quality's at ${faults[2]})`);
   const main = read('src/main.ts');
-  const cases = /case 'cloudFps':\n\s*case 'cloudGiveWay':\n\s*case 'cloudSharpness':\n\s*case 'cloudReach':\n[\s\S]{0,300}?layStarts\(\);/.test(main);
+  const cases = /case 'cloudFps':\n\s*case 'cloudGiveWay':\n\s*case 'cloudSharpness':\n\s*case 'cloudFine':\n\s*case 'cloudReach':\n[\s\S]{0,300}?layStarts\(\);/.test(main);
   ok(cases && /if \(displayFrame\(stamp\)\) layStarts\(\);/.test(main), "the game lays the starts again when one of them is moved, and when the display's rate is read");
 }
 

@@ -1,4 +1,4 @@
-// The Graphics page's settings that follow the quality until a player moves them (`qualityStarts.ts`, `OWN_SETTINGS`): the clouds' four,
+// The Graphics page's settings that follow the quality until a player moves them (`qualityStarts.ts`, `OWN_SETTINGS`): the clouds' five,
 // just under the Quality slider, and what every such row says and carries beside its slider or its switch -- the number the quality gives
 // it while nobody has moved it, one press back to it once somebody has, and a word where the debug menu holds another number over it.
 //
@@ -8,7 +8,7 @@
 import type { Settings } from '../core/settings.ts';
 import type { Knob } from './hudPage.ts';
 import { REACH_READ } from '../sky/clouds/cloudTune.ts';
-import { OWN_SETTINGS, ownHeld, ownMost, ownMoved, ownNow, ownSlider, type OwnKey } from './qualityStarts.ts';
+import { OWN_SETTINGS, ownHeld, ownMost, ownMoved, ownNow, type OwnKey } from './qualityStarts.ts';
 
 const percent = (v: number): string => `${Math.round(v * 100)}%`;
 const km = (v: number): string => `${Math.round(v)} km`;
@@ -50,6 +50,14 @@ export const CLOUD_KNOBS: readonly Knob[] = [
     requires: ['skyClouds'],
   },
   {
+    key: 'cloudFine',
+    own: true,
+    label: OWN_SETTINGS.cloudFine.label,
+    hint: 'On, clouds are cut into slices as thin as at Ultra, whatever the quality. Off, the slices are thicker: the graphics card gets time back in every frame, and the soft edges of near clouds may show a faint grain as you move.',
+    kind: 'toggle',
+    requires: ['skyClouds'],
+  },
+  {
     key: 'cloudReach',
     own: true,
     label: OWN_SETTINGS.cloudReach.label,
@@ -84,11 +92,17 @@ export function ownControls(k: Knob, s: Settings): string {
   return `${quick && `<span class="knob-quicks">${quick}</span>`}<button class="knob-own" data-own="${key}"${ownMoved(s, key) ? '' : ' disabled'}>${ownWords(k, s)}</button>`;
 }
 
-/** The word under a row whose number the debug menu, the console or a pin holds: that one is drawn, whatever the row says, and whose ↺ lets it go. */
+/**
+ * The word under a row whose number the debug menu, the console or a pin holds: that one is drawn, whatever the row says, and whose ↺ lets it
+ * go. A switch that stands for several numbers names each one held.
+ */
 export function ownHeldNote(k: Knob): string {
-  const v = ownHeld(k.key as OwnKey);
-  const slider = ownSlider(k.key as OwnKey);
-  return v === null ? '' : `The debug menu's ${slider ? `"${slider}"` : 'slider of this'} holds this at ${said(k, v)}, and that wins until its ↺ is pressed there.`;
+  const key = k.key as OwnKey;
+  const held = ownHeld(key);
+  if (!held.length) return '';
+  if ('rows' in OWN_SETTINGS[key]) return `The debug menu holds ${held.map((h) => `${h.slider ? `"${h.slider}"` : 'a slider of this'} at ${h.value}${h.unit && ` ${h.unit}`}`).join(' and ')}, and that wins until ${held.length > 1 ? 'the ↺ of each' : 'its ↺'} is pressed there.`;
+  const { slider, value } = held[0];
+  return `The debug menu's ${slider ? `"${slider}"` : 'slider of this'} holds this at ${said(k, value)}, and that wins until its ↺ is pressed there.`;
 }
 
 /** The word under a row whose number nothing in this sky is drawn by just now; '' while something is. */

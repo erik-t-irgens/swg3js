@@ -882,6 +882,10 @@ function cloudAt(W: World, camY: number, dir: number[], t: number, wq: number[])
   const growThen = fromWord(JUMP_BASE.start.find(([k]) => k === 'u.t0.w')![1]);
   ok(growNow === 0.016 && growThen === 0.025, `the far steps' share: ${growThen} in the recorded build, ${growNow} at the start now, held at ${growThen} for the comparison`);
   T.grow = growThen;
+  // The even steps start by the quality, High's fewer than the recorded build's most: held at its own the same way.
+  const stepsNow = { raisedSteps: T.raisedSteps, raisedStepsHorizon: T.raisedStepsHorizon };
+  Object.assign(T, { raisedSteps: 256, raisedStepsHorizon: 256 });
+  ok(stepsNow.raisedSteps < 256, `the even steps: 256 in the recorded build, ${stepsNow.raisedSteps} at the start now, held at the recorded build's for the comparison`);
   // Multiple scattering's light and phase start at his values with the droplets since the recorded build's 0.55 and 0.6 (starts
   // moved, not rules): held at the recorded numbers the same way while the writers are compared (`leanStartsHeld`), and put back after.
   const octThen = { octaveLight: fromWord(JUMP_BASE.start.find(([k]) => k === 'u.l3.y')![1]), octavePhase: fromWord(JUMP_BASE.start.find(([k]) => k === 'u.l3.z')![1]) };
@@ -907,6 +911,7 @@ function cloudAt(W: World, camY: number, dir: number[], t: number, wq: number[])
   L.warp = w0;
   J.JUMP_STATE.valid = false;
   T.grow = growNow;
+  Object.assign(T, stepsNow);
   octBack();
   MA.writeDials(MA.CLOUD_U);
   // The four lanes left out above: the droplets' fit at his size, to the bit of the game's own fit, whatever the skip's lane.

@@ -78,11 +78,13 @@ export interface Settings extends FxSettings {
   /**
    * The player's own over the quality's for those clouds (`src/ui/qualityStarts.ts`, `OWN_SETTINGS`), each −1 while the quality decides:
    * the frames a second the clouds make room for; whether they give way at all (1 on, 0 off); the size of their picture, a share of the
-   * display each way; how far the flat and high ones are drawn, kilometres.
+   * display each way; whether they are cut as finely as at Ultra whatever the quality (1 on, 0 off); how far the flat and high ones are
+   * drawn, kilometres.
    */
   cloudFps: number;
   cloudGiveWay: number;
   cloudSharpness: number;
+  cloudFine: number;
   cloudReach: number;
   /** How strongly the normal maps bend the lighting, 0 flat to 2 doubled. */
   normalStrength: number;
@@ -464,10 +466,11 @@ export const DEFAULT_SETTINGS: Settings = {
   skyAir: 1,
   // On: the owner's ask (30 November), the new clouds there from the start under our sky.
   skyClouds: true,
-  // By the quality, all four, until a player moves one (`qualityTiers.ts`' table holds the numbers).
+  // By the quality, all five, until a player moves one (`qualityTiers.ts`' table holds the numbers).
   cloudFps: -1,
   cloudGiveWay: -1,
   cloudSharpness: -1,
+  cloudFine: -1,
   cloudReach: -1,
   normalStrength: 1,
   exposure: 1,

@@ -42,7 +42,8 @@ import * as MARCH from '../../../src/sky/clouds/cloudMarch.ts';
 import { CLOUD_U, GpuCloudPass, giveWayActs, writeReachInto, writeWayInto } from '../../../src/sky/clouds/cloudMarch.ts';
 import { CLOUD_TUNE } from '../../../src/sky/clouds/cloudTune.ts';
 import { tierStart } from '../../../src/ui/qualityTiers.ts';
-import { standAtQuality } from '../../../src/ui/qualityStarts.ts';
+import { QUALITY_NOW, standAtQuality } from '../../../src/ui/qualityStarts.ts';
+import { DEFAULT_SETTINGS } from '../../../src/core/settings.ts';
 
 type Dyn = typeof NOW;
 const DYN_FILE = 'src/sky/clouds/cloudDyn.ts';
@@ -743,7 +744,8 @@ const ok = (cond: boolean, what: string) => {
   const moves: string[] = [];
   let numbers = 0;
   for (const tier of TIERS) {
-    standAtQuality(tier);
+    // (High's own steps are fewer; with "Fine clouds" on they are the recorded build's.)
+    standAtQuality(tier, { ...DEFAULT_SETTINGS, cloudFine: tier === 'high' ? 1 : -1 });
     OT.setCloudTier(tier);
     for (const storm of [0, 1]) {
       // (A storm standing in the sheet deck, which the heap types' towers do not raise.)
@@ -762,7 +764,13 @@ const ok = (cond: boolean, what: string) => {
     if (differ(now(0, 0), was(0)).some((k) => k !== 'pl4.w')) wrong.push(`${tier}, a clear sky`);
   }
   ST.STORM_LAYERS[2 * ST.STORM_LAYER_FLOATS] = 0;
-  ok(wrong.length === 0 && numbers > 200, `at the ladder's top every number of the march's uniforms (${numbers}) is ${LADDER_BASE}'s to the bit at every tier, with a storm standing, with none and in a clear sky, but the high cirrus's reach and band, nought and none since it is a sheet${wrong.length ? `: ${wrong.join('; ')}` : ''}`);
+  OST.STORM_LAYERS[2 * OST.STORM_LAYER_FLOATS] = 0;
+  standAtQuality('high', { ...DEFAULT_SETTINGS });
+  OT.setCloudTier('high');
+  const coarser = differ(now(0), was()).filter((k) => !/^rch\[1\]\.[xzw]$|^pl4\.w$/.test(k)).sort().join(' ');
+  ok(coarser === 'st.x st.y', `High by itself writes the even steps otherwise, and nothing else (${coarser})`);
+  QUALITY_NOW.own = null;
+  ok(wrong.length === 0 && numbers > 200, `at the ladder's top every number of the march's uniforms (${numbers}) is ${LADDER_BASE}'s to the bit at every tier, High's with "Fine clouds" on, with a storm standing, with none and in a clear sky, but the high cirrus's reach and band, nought and none since it is a sheet${wrong.length ? `: ${wrong.join('; ')}` : ''}`);
   ok(moves.length === 0, `and no rung moves any of them: the steps, the far steps and every reach are the dials' own down the whole ladder${moves.length ? `: ${moves.join('; ')}` : ''}`);
   const shorter = movedBy(await withFault<typeof MARCH>('src/sky/clouds/cloudMarch.ts', 'const reach = storm ? T.stormReach : T.reach;', 'const reach = storm && DYN_STATE.level < 1 ? T.stormReach : T.reach;'));
   const fewer = movedBy(await withFault<typeof MARCH>('src/sky/clouds/cloudMarch.ts', 'u.t1.x = T.farSteps;', 'u.t1.x = DYN_STATE.level < 1 ? T.farSteps : 64;'));

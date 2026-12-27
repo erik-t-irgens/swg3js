@@ -22,6 +22,7 @@ import { BLUE_SIZE } from '../../../src/sky/clouds/blueNoise.ts';
 import { DataUtils } from 'three';
 import { CLOUD_SCALE, CLOUD_SCALE_RANGE } from '../../../src/sky/clouds/cloudScale.ts';
 import * as TUNE_MOD from '../../../src/sky/clouds/cloudTune.ts';
+import { tierStart } from '../../../src/ui/qualityTiers.ts';
 import * as RESOLVE_MOD from '../../../src/sky/clouds/cloudResolve.ts';
 import { CLOUD_REUSE_STATS, farFreshOf, freshShareOf, lagrangeWeightsWith, nearFogMarkOf, nearFogShareOf, newReuseUniforms, staleShareOf, turnTermOf, windShareOf, writeReuseDials } from '../../../src/sky/clouds/cloudResolve.ts';
 import { SHAPE_NUM, type ShapeOps } from '../../../src/sky/clouds/cloudShape.ts';
@@ -56,10 +57,15 @@ const compAt = march.indexOf('export function compositeGraph(');
 const comp = march.slice(compAt, march.indexOf('\n}\n', compAt));
 ok(graphAt > 0 && loopAt > 0 && loop.length > 1000 && beforeLoop.length > 100 && resolveAt > 0 && compAt > 0, 'the march graph, its step loop, the resolve and the composite are found');
 
+/** The even steps up and along the horizon and the metres they are spread over: his own, which Ultra keeps, and High's, fewer over the same metres. */
+const EVEN = (q: 'ultra' | 'high'): { raisedSteps: number; raisedStepsHorizon: number; evenReach: number } => ({ raisedSteps: Number(tierStart('clouds.raisedSteps', q)), raisedStepsHorizon: Number(tierStart('clouds.raisedStepsHorizon', q)), evenReach: Number(tierStart('clouds.evenReach', q)) });
 // ------------------------------------------------------------------------------------------------ 1. his march: 256 even steps within L
 {
-  // (The skip marches the most steps, 256, on foot and in flight.)
-  ok(!('footWay' in CLOUD_TUNE) && CLOUD_TUNE.raisedSteps === 256 && CLOUD_TUNE.raisedStepsHorizon === 256 && CLOUD_TUNE.evenReach === 12_000 && CLOUD_TUNE.minTransmittance === 0.001, "the starts: 256 steps up and along the horizon (the most steps, which the skip marches, always on), within 12 km, the ray ended under a thousandth through, his");
+  // (The skip marches them, on foot and in flight.)
+  {
+    const [u, h] = [EVEN('ultra'), EVEN('high')];
+    ok(!('footWay' in CLOUD_TUNE) && Object.values(u).join() === '256,256,12000' && Object.values(h).join() === '192,192,12000' && Object.entries(h).every(([k, v]) => (CLOUD_TUNE as Record<string, unknown>)[k] === v) && CLOUD_TUNE.minTransmittance === 0.001, "the starts: his 256 steps up and along the horizon within 12 km at Ultra, three quarters of them within the same 12 km at High, which the march starts at; the ray ended under a thousandth through, his");
+  }
   // (The steps' arithmetic is the card's alone: `evenSampleAt`, a copy of it in numbers that the game never called, is out, so these
   // checks hold the march's own text. A ray through 1500 m of deck takes 256 steps of 5.9 m; one longer in its bands than 12 km its 256
   // over 12 km, each 47 m; the 12 km times the clouds' scale, a band's length already the world's.)
@@ -92,12 +98,11 @@ ok(graphAt > 0 && loopAt > 0 && loop.length > 1000 && beforeLoop.length > 100 &&
     // The far part's steps by the game's own rule (`farStepOf`, the card's, over the numbers) and the lanes the writer hands the card
     // (`writeDials`: the even reach and the shortest and longest far step times the scale, the share and the growth, the count), along
     // a ray whose bands run on from the lens past the even part: from the join (`t0.y`), the step before it the even one (`t0.y` over
-    // the ray's 256 steps), to the reach and the storm reach. Only the loop that counts is the test's.
-    const steps = CLOUD_TUNE.raisedSteps;
+    // the ray's even steps), to the reach and the storm reach. Only the loop that counts is the test's.
     const run = (end: number): { n: number; reached: boolean; first: number; even: number; worst: number } => {
       const u = CLOUD_U;
       let t = u.t0.y;
-      let prev = u.t0.y / steps;
+      let prev = u.t0.y / CLOUD_TUNE.raisedSteps;
       const even = prev;
       let n = 0;
       let first = 0;
@@ -126,11 +131,13 @@ ok(graphAt > 0 && loopAt > 0 && loop.length > 1000 && beforeLoop.length > 100 &&
       return r;
     };
     const ends = [CLOUD_TUNE.reach, CLOUD_TUNE.stormReach];
-    const s50 = at(1, {}, ends[0]);
-    const s80 = at(1, {}, ends[1]);
-    // (Re-pinned with the 1.6% start from 2.5%'s 72 and 105: some 97 far steps to 50 km and all 128 to 80 km, the last raised to reach it.)
-    ok(s50.reached && s80.reached && s80.n <= CLOUD_TUNE.farSteps && s50.n > 85 && s50.n < 110 && s80.n > 110 && s80.n <= 128, `at the starts the far steps reach the reach and the storm reach within their count (${s50.n} to 50 km, ${s80.n} to 80 km, of ${CLOUD_TUNE.farSteps})`);
-    ok(s80.first <= s80.even * (1 + CLOUD_TUNE.stepGrowth) + 1e-9 && s80.worst <= 1 + CLOUD_TUNE.stepGrowth + 1e-9 && s50.worst <= 1 + CLOUD_TUNE.stepGrowth + 1e-9, `at the starts the join eases in: the first far step ${s80.first.toFixed(1)} m after the even ${s80.even.toFixed(1)} m, no step more than ${CLOUD_TUNE.stepGrowth} over the one before (where the far rule alone jumped to 192 m, 300 m at 2.5%)`);
+    // (At his 1.6% some 97 far steps to 50 km and all 128 to 80 km, the last raised to reach it.)
+    for (const [who, even] of [["Ultra's", EVEN('ultra')], ["High's", EVEN('high')]] as const) {
+      const s50 = at(1, even, ends[0]);
+      const s80 = at(1, even, ends[1]);
+      ok(s50.reached && s80.reached && s80.n <= CLOUD_TUNE.farSteps && s50.n > 85 && s50.n < 110 && s80.n > 110 && s80.n <= 128, `past ${who} even steps the far ones reach the reach and the storm reach within their count (${s50.n} to 50 km, ${s80.n} to 80 km, of ${CLOUD_TUNE.farSteps})`);
+      ok(s80.first <= s80.even * (1 + CLOUD_TUNE.stepGrowth) + 1e-9 && s80.worst <= 1 + CLOUD_TUNE.stepGrowth + 1e-9 && s50.worst <= 1 + CLOUD_TUNE.stepGrowth + 1e-9, `and the join eases in: the first far step ${s80.first.toFixed(1)} m after the even ${s80.even.toFixed(1)} m, no step more than ${CLOUD_TUNE.stepGrowth} over the one before (where the far rule alone jumped to 192 m, 300 m at 2.5%)`);
+    }
     // Never cut short: at both ends of the clouds' scale and at each far dial's ends the far steps reach both ends of the ray (the steps
     // grow coarser where the rule alone would spend them first). `farSteps` 0 is no far part at all (the even part alone).
     const said: string[] = [];
@@ -1882,8 +1889,8 @@ ok(graphAt > 0 && loopAt > 0 && loop.length > 1000 && beforeLoop.length > 100 &&
   ok(!('holdFrom' in PROFILE_LOOK), "the walked jitter's distance stays gone");
   ok(/const march = \(hero !== null \? \(baking \? hero\.bon! : hero\.on!\) : calm \? \(baking \? this\.bakeCalmG! : this\.calmG!\) : baking \? this\.bakeG! : this\.marchG\)\.mesh;/.test(march) && !/marchOff|bakeOff|calmOff|bakeCalmOff/.test(march), 'four programs drawn: the live light and the bake, each with its calm twin (and a hero storm\'s own two while one stands)');
   ok(/for \(const g of \[this\.marchG, this\.marchJump, this\.resolveG, this\.bakeG, this\.bakeJump\]\) if \(g\) jobs\.push\(this\.compiled\(WARM_TRACE, g\)\);/.test(march) && /for \(const g of \[on, bon, jon, bjon\]\) if \(g\) jobs\.push\(this\.compiled\(WARM_TRACE, g\)\);/.test(march), 'each compiled once, against the one kind both of its pictures are');
-  // (The skip, at the most steps, his 256, always on, on foot and in flight: no way and no menu of ways.)
-  ok(!('MARCH_WAYS' in TUNE_MOD) && !('WAY_SKIP' in TUNE_MOD) && !('WAY_RAISED' in TUNE_MOD) && !('jumpGathers' in TUNE_MOD) && !('footWay' in CLOUD_TUNE) && CLOUD_TUNE.raisedSteps === 256, 'the march at the most steps, his 256, the skip always on: no way to choose');
+  // (The skip, at the quality's own steps, always on, on foot and in flight: no way and no menu of ways.)
+  ok(!('MARCH_WAYS' in TUNE_MOD) && !('WAY_SKIP' in TUNE_MOD) && !('WAY_RAISED' in TUNE_MOD) && !('jumpGathers' in TUNE_MOD) && !('footWay' in CLOUD_TUNE) && CLOUD_TUNE.raisedSteps === EVEN('high').raisedSteps, "the march at the quality's own steps, the skip always on: no way to choose");
   const said = tuneMarch({ footWay: 2 });
   const back = tuneMarch({ flightWay: 1 });
   ok(said.length === 1 && back.length === 1 && /is not a march dial/.test(said[0]) && /is not a march dial/.test(back[0]), 'a way asked on foot or in flight is refused in words (no such dial)');

@@ -365,8 +365,8 @@ interface MenuLike {
     const c = build(structuredClone(DEFAULT_SETTINGS), calls, []);
     page.click(c.body.querySelector('.reset-gfx')!);
     const smooth = calls.filter((x) => x.startsWith('smoothing='));
-    // (The clouds' four settings for players stand under the slider, and are given back to the quality first.)
-    ok(smooth.length === 1 && calls.slice(0, 4).every((x) => /^cloud\w+=-1$/.test(x)) && calls[4].startsWith('renderScale='), `the page's reset writes nothing for the slider: the Smoothing row's own once, the clouds' four back on the quality's, then Render scale (${smooth.length})`);
+    // (The clouds' five settings for players stand under the slider, and are given back to the quality first.)
+    ok(smooth.length === 1 && calls.slice(0, 5).every((x) => /^cloud\w+=-1$/.test(x)) && calls[5].startsWith('renderScale='), `the page's reset writes nothing for the slider: the Smoothing row's own once, the clouds' five back on the quality's, then Render scale (${smooth.length})`);
   }
   ok(QUALITY_KNOB.kind === 'preset' && QUALITY_KNOB.slider === true && QUALITY_KNOB.key === 'smoothing' && (QUALITY_KNOB.presets ?? []).map((p) => p.name).join() === TIER_NAMES.join(), "the slider's row: a preset of the four tiers drawn as a slider, on the Smoothing row's key");
   ok(!/biggest saving/.test(QUALITY_KNOB.hint), "its words do not take the Render scale row's own (the page's find test reads them)");
