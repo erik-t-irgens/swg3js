@@ -776,7 +776,13 @@ const physical = () => ({ vertexShader: THREE.ShaderLib.physical.vertexShader, f
     x.seed = 12345;
     x.weights = [0.3, 0.25, 0.2, 0.15, 0.1];
     x.levels = 5;
+    // One unnamed area everywhere: the old tree's own word for it, and the map of areas the new one keeps.
     x.current = { name: '', byLevel: Int16Array.from([0, 1, 2, 3, 4]) };
+    if (m === n) {
+      x.firstRows = x.current;
+      (x.areas as { begin(ground: null): void }).begin(null);
+      (w as unknown as { nameAreas(whole: boolean): void }).nameAreas(true);
+    }
     type Handle = { rateScale: number; alphaScale: number; file: string };
     x.fxEffects = {
       quads: 0,

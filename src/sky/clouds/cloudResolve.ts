@@ -54,6 +54,8 @@ import { sheetHides, type SheetSource } from './cirrusSheetGpu.ts';
 import type { JumpOps } from './cloudJump.ts';
 import type { ShapeOps } from './cloudShape.ts';
 import { CLOUD_TUNE } from './cloudTune.ts';
+import { CARD_TUNE } from './cloudCards.ts';
+import { MARCH_REACH } from './cloudStormTable.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -424,6 +426,8 @@ export function writeReuseDials(u: CloudReuseUniforms): void {
   // Where a ray end counts as the frame's reach for the history test (the reach flips between the two as storms come and go; a ray end
   // at either is the sky's).
   u.rd2.w = (T.reach < T.stormReach ? T.reach : T.stormReach) * DIST_UNIT * (1 - 1e-3);
+  // (And at how far the far cards have the storms marched, where that is nearer still.)
+  if (CARD_TUNE.on > 0.5 && MARCH_REACH[0] < T.reach) u.rd2.w = MARCH_REACH[0] * DIST_UNIT * (1 - 1e-3);
 }
 
 /**

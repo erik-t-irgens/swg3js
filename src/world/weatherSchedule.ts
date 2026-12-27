@@ -5,9 +5,9 @@
 // planet walks between its levels from the wall clock, the same walk for every player at the same
 // moment: an anchor level is drawn from the planet's climate every two hours, and between anchors
 // the level takes Metropolis steps of one level every five minutes at most, heading for the next
-// anchor over the last few. Which environment rows are drawn follows from the level and the area
-// the player stands in (the terrain's environment family), blended between two levels and, while an
-// area boundary is crossed, between two families.
+// anchor over the last few. Which environment rows are drawn follows from the level and the areas
+// round the player (the terrain's environment families, each at the share of it that lies about them:
+// `src/sky/air/murkHere.ts`), blended between two levels and between the areas.
 
 export type WeatherKind = 'rain' | 'snow' | 'dust' | 'fog' | 'leaves' | 'lightning' | 'smoke' | 'other';
 export type ForcedKind = 'rain' | 'dust' | 'snow';
@@ -21,10 +21,9 @@ export const MOVE_CHANCE = 0.4;
 /** How fast the continuous level follows the target, levels per second: the schedule's own changes, and anything the player asked for (a hold, a release, the console). */
 export const LEVEL_RATE = 1 / 40;
 export const FORCED_LEVEL_RATE = 1 / 3;
-export const FAMILY_FADE_SECONDS = 4;
 /** The player moved further than this in one frame: a teleport, so the weather snaps. */
 export const JUMP_METRES = 64;
-/** How long a snap to another family waits for that family's textures before switching anyway. */
+/** How long a snap to another place waits for its areas' textures before switching anyway. */
 export const SNAP_WAIT_SECONDS = 3;
 /** Life Day's season (invented: the event ran for some weeks around the new year): month 0-based, day of month, inclusive. */
 export const LIFE_DAY_FROM = [11, 15] as const;
@@ -239,8 +238,8 @@ export function blockShadow(weatherIndex: number, shadows: boolean): number {
 
 /**
  * A family's rows: block index per weather index (-1 where the table has no row). `kind` is a weather kind a place of ours
- * forces over them (Map-maker II's ninth wave): such rows are a copy of the family's own under the same blocks, so the
- * crossfade into and out of a place's weather is the family crossfade the weather already has.
+ * forces over them: such rows are a copy of the family's own under the same blocks, an area of
+ * its own beside it, so a place's weather comes in and goes out by its share as any area does.
  */
 export interface FamilyRows {
   name: string;
@@ -278,47 +277,52 @@ export function rainByLevel(families: Iterable<FamilyRows>, blocks: readonly { c
   return out;
 }
 
-/** Up to four weighted blocks, kept by the caller. */
+/** Most areas drawn at once (`murkHere.ts`' `HERE_MOST`), and so most rows: each area at the level under and the level over. */
+export const MIX_AREAS = 4;
+export const MIX_ROWS = 2 * MIX_AREAS;
+
+/** The weather's level a mix is asked for at, and up to `MIX_ROWS` weighted blocks; kept by the caller. */
 export interface MixOut {
+  /** Written by the caller before `mixBlocks`: a number handed to a call the compiler leaves out is one made a frame. */
+  level: number;
   index: Int16Array;
   weight: Float32Array;
 }
 
 export function createMixOut(): MixOut {
-  return { index: new Int16Array(4), weight: new Float32Array(4) };
-}
-
-function addMix(out: MixOut, n: number, index: number, weight: number): number {
-  if (index < 0 || !(weight > 1e-6)) return n;
-  for (let i = 0; i < n; i++) {
-    if (out.index[i] === index) {
-      out.weight[i] += weight;
-      return n;
-    }
-  }
-  out.index[n] = index;
-  out.weight[n] = weight;
-  return n + 1;
+  return { level: 0.5, index: new Int16Array(MIX_ROWS), weight: new Float32Array(MIX_ROWS) };
 }
 
 /**
- * Up to four weighted blocks: this family at floor(level) and ceil(level), and the family being left
- * (weight 1 - fade) likewise. Equal indices merge. Returns the count; the weights sum to 1.
+ * The weighted blocks of `areas` areas, each at its share: its row at floor(level) and at ceil(level), by how far between the
+ * two `out.level` is. Equal rows merge. Returns the count; the weights sum to 1.
  */
-export function mixBlocks(out: MixOut, current: FamilyRows, previous: FamilyRows | null, fade: number, level: number): number {
-  const lv = Math.max(0, level);
-  const lo = Math.floor(lv);
-  const hi = Math.ceil(lv);
+export function mixBlocks(out: MixOut, rows: readonly (FamilyRows | null)[], shares: ArrayLike<number>, areas: number): number {
+  const lv = out.level > 0 ? out.level : 0;
+  const lo = Math.floor(lv) | 0;
+  const hi = Math.ceil(lv) | 0;
   const t = lv - lo;
-  const f = previous ? Math.min(1, Math.max(0, fade)) : 1;
   let n = 0;
-  n = addMix(out, n, rowFor(current, lo), f * (1 - t));
-  n = addMix(out, n, rowFor(current, hi), f * t);
-  if (previous) {
-    n = addMix(out, n, rowFor(previous, lo), (1 - f) * (1 - t));
-    n = addMix(out, n, rowFor(previous, hi), (1 - f) * t);
+  for (let a = 0; a < areas; a++) {
+    const r = rows[a];
+    if (!r) continue;
+    for (let k = 0; k < 2; k++) {
+      const w = shares[a] * (k === 0 ? 1 - t : t);
+      if (!(w > 1e-6)) continue;
+      const row = rowFor(r, k === 0 ? lo : hi);
+      if (row < 0) continue;
+      let i = 0;
+      while (i < n && out.index[i] !== row) i++;
+      if (i === out.index.length) continue;
+      if (i === n) {
+        out.index[n] = row;
+        out.weight[n] = 0;
+        n++;
+      }
+      out.weight[i] += w;
+    }
   }
-  // Rows missing on one side (a family with no row at all) leave the rest to carry the whole.
+  // An area with no row at all leaves the rest to carry the whole.
   let total = 0;
   for (let i = 0; i < n; i++) total += out.weight[i];
   if (total > 0) for (let i = 0; i < n; i++) out.weight[i] /= total;

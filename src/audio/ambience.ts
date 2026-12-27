@@ -4,10 +4,10 @@
  * The game's environment tables give every area, at every weather level, two ambient sounds by day
  * and two by night: a bed that loops for ever (`amb_corellia_coronet_lp`) and a bed of quiet
  * one-shots with long gaps (`amb_corellia_coronet_os`, a bird or a distant call every fifteen to
- * thirty seconds). The sky already blends up to four of those rows at once -- two weather levels,
- * and two areas while the player crosses a boundary -- and this plays exactly the same rows at
- * exactly the same weights, so a storm's own bed rises with the storm's own clouds and a walk from
- * the grassland into the swamp crossfades in sound the way it does in sight.
+ * thirty seconds). The sky already blends up to eight of those rows at once -- two weather levels,
+ * and the areas round the player, four at most, each by how much of it lies there -- and this plays
+ * exactly the same rows at exactly the same weights, so a storm's own bed rises with the storm's own
+ * clouds and a walk from the grassland into the swamp passes over in sound the way it does in sight.
  *
  * Inside a building the interior table's row for that room takes the area's place, and a placed
  * sound object in the same room takes the row's place, so a cantina's chatter is never doubled.
@@ -222,7 +222,7 @@ interface Bed {
 
 /** What the world hands over each frame. Nothing here is kept: the numbers are copied out at once. */
 export interface AmbienceContext {
-  /** The blocks the sky is blending this frame and their weights (at most four). */
+  /** The blocks the sky is blending this frame and their weights (`weatherSchedule.ts`' `MIX_ROWS` at most). */
   rows: readonly BedRow[];
   rowCount: number;
   /** 0 at night, 1 in full daylight, as the sky reads it. */

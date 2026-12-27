@@ -98,7 +98,7 @@ const GROUPS: DialGroup[] = [
   },
   {
     title: 'The sky per place',
-    note: 'How a place of ours’s own colour-grade look comes in over the planet’s own as you walk into it and goes out as you leave (its family’s sky and weather crossfade over the weather’s own four seconds).',
+    note: 'How a place of ours’s own colour-grade look comes in over the planet’s own as you walk into it and goes out as you leave (its family’s sky and weather come in with the way walked, over the width of “Edge of an area” under sky).',
     dials: [
       num('tune.gradeTau', 'A place’s look eases over', 'The time constant a place’s grade eases in and out by, seconds: in two, about six in seven of the way there after four. Nought takes it at once.', 0, 10, 0.1, 's', () => PLACE_TUNE.gradeTau, place('gradeTau')),
     ],

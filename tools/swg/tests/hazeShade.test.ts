@@ -86,9 +86,9 @@ const leftOf = (src: string): Any => {
   if (a < 0) throw new Error('no skyLeft in the haze pass');
   return new Function('max', 'float', `${stripTypeScriptTypes(src.slice(a, src.indexOf('\n}\n', a) + 2).replace('export ', ''))}\nreturn skyLeft;`)(T.max, T.float);
 };
-const over3 = (f: Any) => (sky: number[], gone: number[], near: number[]): number[] => (f(T.vec3(...sky), T.vec3(...gone), T.vec3(...near)) as TslV).n;
+const over3 = (f: Any) => (sky: number[], gone: number[], near: number[]): number[] => (f(T.vec3(...sky), T.vec4(...gone, 1), T.vec3(...near)) as TslV).n;
 const skyLeft = over3(leftOf(HAZE));
-const noShare = over3(leftOf(fault(HAZE, 'sky.mul(near.div(max(near.add(gone), 1e-12)))', '0')));
+const noShare = over3(leftOf(fault(HAZE, 'through.mul(near.div(max(near.add(max(gone.rgb, 0)), 1e-12)))', '0')));
 const near4 = (x: number[], y: number[]): boolean => apart(x, y) < 1e-12;
 
 // ---------------------------------------------------------------- 1. a cell's light
@@ -261,7 +261,7 @@ const near4 = (x: number[], y: number[]): boolean => apart(x, y) < 1e-12;
   const over = (said: string, sky: number[], cover: number, layer: number[], dark: number[], air: number[] = [0, 0, 0]): number[] => {
     const behind = 1 - cover;
     const out = T.vec3(0);
-    new Function('skyLeft', 'storedOf', 'abs', 'out', 'c', 's', 'gone', 'near', said)(leftOf(HAZE), () => T.float(1), T.abs, out, T.vec4(...sky.map((x) => x * behind), 1), T.vec4(...layer, behind), T.vec3(...dark), T.vec3(...air));
+    new Function('skyLeft', 'storedOf', 'abs', 'out', 'c', 's', 'gone', 'near', said)(leftOf(HAZE), () => T.float(1), T.abs, out, T.vec4(...sky.map((x) => x * behind), 1), T.vec4(...layer, behind), T.vec4(...dark, 1), T.vec3(...air));
     return (out as TslV).n;
   };
   const near = (x: number[], y: number[]): boolean => apart(x, y) < 1e-12;
@@ -271,8 +271,8 @@ const near4 = (x: number[], y: number[]): boolean => apart(x, y) < 1e-12;
   ok(over(lay, [0.1, 0.1, 0.1], 0, [0, 0, 0], dark).every((x) => x >= 0) && near(over(lay, [0.1, 0.1, 0.1], 0.5, [0, 0, 0], dark, dark), [0.025, 0.025, 0.025]), 'and is never under nought, nor under the share of it the shaded air before it keeps, through a pane too');
   ok(!near(over(lay.replace('storedOf().mul(abs(s.a))', 'storedOf()'), sky, 0.75, [0.1, 0.1, 0.1], dark), [0.1 + 0.3 / 4, 0.1 + 0.45 / 4, 0.1 + 0.8 / 4]), 'the check catches the whole shade taken through a pane that hides most of the sky');
   // Every reader of the sky's light past the volume's reach reads it with the shade off, and the haze pass is the one place that takes it off a pixel.
-  const rule = 'const skyInShade = (tables: NonNullable<typeof AIR.tables>, dirW: Any, ndc: Any, near: Any): Any => skyLeft(vec3(tables.skyRadiance(dirW)), vec3(tables.skyShade(ndc)), near);';
-  ok(haze.includes(rule) && (haze.match(/\.skyRadiance\(/g) ?? []).length === 2 && haze.includes('(solid ? vec3(tables.skyRadiance(dirW)) : skyInShade(tables, dirW, ndc, h.rgb))') &&(haze.match(/skyInShade\(/g) ?? []).length === 2 && (haze.match(/\.skyShade\(/g) ?? []).length === 2, "the air before a thing past the volume's reach takes the sky as it stands behind it, with the shade off, by one rule for the solids, the clouds, the high ice and what is see-through; the pass itself takes it off the sky's own pixels");
+  const rule = 'const skyInShade = (tables: NonNullable<typeof AIR.tables>, dirW: Any, gone: Any, near: Any): Any => skyLeft(vec3(tables.skyRadiance(dirW)), gone, near);';
+  ok(haze.includes(rule) && (haze.match(/\.skyRadiance\(/g) ?? []).length === 2 && haze.includes('(gone === null ? vec3(tables.skyRadiance(dirW)) : skyInShade(tables, dirW, gone, h.rgb))') && (haze.match(/skyInShade\(/g) ?? []).length === 2 && (haze.match(/\.skyShade\(/g) ?? []).length === 3, "the air before a thing past the volume's reach takes the sky as it stands behind it, with the shade off, by one rule for the solids, the clouds, the high ice and what is see-through; the pass itself takes it off the sky's own pixels");
   const stands = haze.match(/HAZE_PASS\.stands = LIVE_PASSES\.some\(\(p\) => p\.inputs !== null\);/g) ?? [];
   ok(stands.length === 2 && !HAZE_PASS.stands && /this\.uStore\.y = HAZE_PASS\.stands \? 1 : 0;/.test(SRC), 'the shade is taken off nothing where no haze pass stands: said as a pass is made and as one is let go, and read each frame');
 }
@@ -495,8 +495,8 @@ const near4 = (x: number[], y: number[]): boolean => apart(x, y) < 1e-12;
 {
   registerAirDials();
   const group = skyDialSet().groups.find((g) => g.title === 'The haze, all worlds')!;
-  const d = group.dials[0] as Any;
-  ok(group.dials.length === 1 && d.kind === 'number' && d.min === 0 && d.max === 2 && d.get() === 1 && HAZE_RAYS.strength === 1, 'one slider for all worlds, "Rays in the haze", 0 to 2 and at 1 to start');
+  const d = group.dials.find((q) => q.key === 'air.all.rays') as Any;
+  ok(d.kind === 'number' && d.min === 0 && d.max === 2 && d.get() === 1 && HAZE_RAYS.strength === 1, 'one slider of it for all worlds, "Rays in the haze", 0 to 2 and at 1 to start');
   const was = AIR_DIAL_STATE.version;
   d.set(0.4);
   ok((HAZE_RAYS.strength as number) === 0.4 && d.get() === 0.4 && AIR_DIAL_STATE.version === was, "moved, it is read the next frame and the air's own work is not made again");

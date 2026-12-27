@@ -74,9 +74,8 @@ export const PLACE_TUNE = {
   cityMinR: 50,
   /**
    * Seconds a place's colour-grade look takes to ease in and out over the planet's own, the time constant of its ease (the
-   * ninth wave) [ours, the owner's to judge]: two seconds, about half the sky's own four-second crossfade between two
-   * families, so a town's look has come in by the time its sky has, never as a cut. A camera cut (a travel, a teleport)
-   * takes it at once.
+   * ninth wave) [ours, the owner's to judge]: two seconds, so it is there a few steps past the place's edge and never comes as a
+   * cut. It goes by the clock, where the place's sky comes in with the way walked. A camera cut (a travel, a teleport) takes it at once.
    */
   gradeTau: 2,
 };

@@ -386,7 +386,10 @@ const gustAt = (x: number, z: number): { x: number; y: number; z: number } => ({
     x.seed = 99;
     x.weights = [0.3, 0.25, 0.2, 0.15, 0.1];
     x.levels = 5;
-    x.current = { name: '', byLevel: Int16Array.from([0, 1, 2, 3, 4]) };
+    // One unnamed area everywhere, as a world without converted terrain keeps it.
+    x.firstRows = x.current = { name: '', byLevel: Int16Array.from([0, 1, 2, 3, 4]) };
+    (x.areas as { begin(ground: null): void }).begin(null);
+    (w as unknown as { nameAreas(whole: boolean): void }).nameAreas(true);
     x.fxEffects = { quads: 0, batchMaterials: [], kill: null, place: () => ({ rateScale: 0, alphaScale: 1 }), move: () => undefined, remove: () => undefined, particlesOf: () => 5, soundsOf: () => [], update: () => undefined };
     (x.roofs as { update: () => void }).update = () => undefined;
     return w;

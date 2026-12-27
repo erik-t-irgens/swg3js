@@ -422,7 +422,9 @@ const cutAt = (x: number, row: Float64Array = ROW): number => recipeCutOf(SHAPE_
     // (Every light step reads `detL`.)
     'const e = float(cutL(lp, ly, detL, lc, vec4(pa.x, pa.y, cv.W, cv.wet), pb, ps, lsv.lz, lsv.lw, lsv.lx, pk)).mul(len);',
     // (Every layer the light's reach meets takes the cut's light steps.)
-    "If(s1.w.greaterThan(0.5).and(meets).and(length(p).lessThan(rcP.x)), () => {",
+    // (A far storm's card lights its own layer however far it stands; every program drawn, each to its reach.)
+    'const met = s1.w.greaterThan(0.5).and(meets);',
+    'If(card !== null ? met : met.and(length(p).lessThan(rcP.x)), () => {',
   ];
   const lightMissing = lightPins.filter((s) => !graph.includes(s));
   ok(lightMissing.length === 0 && !/rv\.z|densL|lowL/.test(graph.replace(/\/\/[^\n]*/g, '')) && !/face\.(sample|cutPair|cutCover)\(/.test(light) && /const kit = cutReadKit\(R, t, li\);\s*const mp = cutReadAt\(R, kit, t, p, y, s0\);/.test(body) && body.includes('R.curl.sample(vec2(wa, wc).add(vec2(wy.mul(0.35), wy.mul(-0.27))))'), `the light march reads each layer's place once at the lit sample (\`cutPlaceNodes\`) and hands its column, types and base to every light step, each step reading its own cover and wetness where it stands (\`cutReadAt\`: ours' lean and curl warp, as the place's own read) through \`recipeCoverWiredOf\`; \`cutLightFn\` reads no map; the profile's light form is out${lightMissing.length ? `; missing: ${lightMissing.join(' | ')}` : ''}`);

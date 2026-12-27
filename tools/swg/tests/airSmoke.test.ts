@@ -229,7 +229,8 @@ const ramp = (noon: [number, number, number], dusk: [number, number, number]): s
 const fitRows = (blue: [number, number, number], dusk: [number, number, number]) => [
   { name: 'global', weatherIndex: 0, ramp: { rows: 8, rgba: ramp(blue, dusk) }, fog: { enabled: true, min: 0.0004, max: 0.0008 } },
   { name: 'global', weatherIndex: 1, ramp: { rows: 8, rgba: ramp(blue, dusk) }, fog: { enabled: true, min: 0.002, max: 0.004 } },
-  { name: 'desert', weatherIndex: 0, ramp: { rows: 8, rgba: ramp([150, 170, 210], [90, 60, 110]) }, fog: { enabled: false, min: 0, max: 0 } },
+  // (one area alone: the other areas' rows wear its air now, `airFit.test.ts`)
+  { name: 'global', weatherIndex: 4, ramp: { rows: 8, rgba: ramp([150, 170, 210], [90, 60, 110]) }, fog: { enabled: true, min: 0.03, max: 0.05 } },
 ];
 {
   let same = true;
@@ -502,7 +503,7 @@ const MUST = (): [Any, Any] => {
     // (each sun's light at a sample of the two marches carries an eclipse's shadow there, `shade1` and `shade2`; the haze volume
     // works each light as in clear air and takes out what the clouds and the land keep back apart, `hazeShade.test.ts`, and it reads
     // its tables and its layers by the sample's height)
-    hits('.add(smokeE.mul(dS))') === 3 && hits('lightSource(p, rr, d, sunDir, sunAir.mul(shade1(d.mul(tm))), sR, sM, sS)') === 1 && hits('lightSum(top1, by1, roundAt(h, muSun), d.dot(sunDir), sR, sM, sS)') === 1 && hits('const top1 = sunAir.mul(shade1(d.mul(tm)))') === 1 && hits('lightSum(top2, by2, roundAt(h, muSun2), d.dot(sun2Dir), sR, sM, sS)') === 1 && hits('const top2 = sun2Air.mul(shade2(d.mul(tm)))') === 1 && hits('lightSum(moonTop, by3, roundAt(h, muMoon), d.dot(moonDir), sR, sM, sS)') === 1 && hits('.mul(glowAt(rr.sub(bottom)))') === 1 && hits('.mul(glowAt(h))') === 1 && t.includes('exp(depth.negate().sub(smokeE.mul(smokeCol.mul(sdt))))') && t.includes('Loop({ start: 0, end: SMOKE_STEPS') && t.includes('.add(smokeS.mul(dS)).toVar(\'airMSS\')'),
+    hits('.add(smokeE.mul(dS))') === 3 && hits('lightSource(p, rr, d, sunDir, sunAir.mul(shade1(d.mul(tm))), sR, sM, sS)') === 1 && hits('lightSum(top1, by1, round1, d.dot(sunDir), sR, sM, sS)') === 1 && hits('const top1 = sunAir.mul(shade1(d.mul(tm)))') === 1 && hits('lightSum(top2, by2, round2, d.dot(sun2Dir), sR, sM, sS)') === 1 && hits('const top2 = sun2Air.mul(shade2(d.mul(tm)))') === 1 && hits('lightSum(moonTop, by3, round3, d.dot(moonDir), sR, sM, sS)') === 1 && hits('.mul(glowAt(rr.sub(bottom)))') === 1 && hits('.mul(glow)).toVar(') === 1 && hits('const glow = glowAt(h)') === 1 && t.includes('exp(depth.negate().sub(smokeE.mul(smokeCol.mul(sdt))))') && t.includes('Loop({ start: 0, end: SMOKE_STEPS') && t.includes('.add(smokeS.mul(dS)).toVar(\'airMSS\')'),
     "the card's transmittance, multiple scattering, sky view and haze volume add the layer's extinction after the rest, the light's source its own scattering by its phase, and the two marches the glow from below: the haze on solids and the fog node read the haze volume, so they carry it",
   );
   for (const [file, what] of [

@@ -52,7 +52,7 @@ const rel = (f: string): string => relative(ROOT, f).replace(/\\/g, '/');
  * `import.meta.env.DEV` alone.
  */
 // (the sky round's maker P, J: the belts' band is the night sky's, made by `nightGpu.ts` alone)
-const GPU_SIDE_FILES = new Set(['src/sky/night/beltBand.ts', 'src/sky/air/airTables.ts', 'src/sky/air/airHaze.ts', 'src/sky/air/airSee.ts', 'src/sky/air/airSky.ts', 'src/sky/exposure/eyeBuffer.ts', 'src/sky/exposure/eyeGpu.ts', 'src/sky/exposure/preExpose.ts', 'src/sky/night/nightGpu.ts', 'src/sky/night/gpuFlare.ts', 'src/sky/night/dither.ts', 'src/sky/bodies/skyBody.ts', 'src/sky/bodies/lookBody.ts', 'src/space/spaceRims.ts', 'src/space/spaceVolumes.ts', ...['build.js', 'generate.js', 'placeview.js', 'shapes.js', 'stage.js', 'volume.js', 'weather.js', 'gameAir.ts', 'lookBake.ts'].map((f) => `src/sky/look/${f}`)]);
+const GPU_SIDE_FILES = new Set(['src/sky/night/beltBand.ts', 'src/sky/air/airTables.ts', 'src/sky/air/murkNodes.ts', 'src/sky/air/airHaze.ts', 'src/sky/air/airSee.ts', 'src/sky/air/airSky.ts', 'src/sky/exposure/eyeBuffer.ts', 'src/sky/exposure/eyeGpu.ts', 'src/sky/exposure/preExpose.ts', 'src/sky/night/nightGpu.ts', 'src/sky/night/gpuFlare.ts', 'src/sky/night/dither.ts', 'src/sky/bodies/skyBody.ts', 'src/sky/bodies/lookBody.ts', 'src/space/spaceRims.ts', 'src/space/spaceVolumes.ts', ...['build.js', 'generate.js', 'placeview.js', 'shapes.js', 'stage.js', 'volume.js', 'weather.js', 'gameAir.ts', 'lookBake.ts'].map((f) => `src/sky/look/${f}`)]);
 // Pass 3, wave 1 (maker V): the clouds' march, composite and noise, reached only through the chain's spine (`gpuChainPasses.ts`)
 // and the clouds' run on the runtime (`start.ts`); their switch and dials (`cloudTune.ts`, `cloudShape.ts`, `cloudLight.ts`)
 // are pure and loaded by the WebGL boot as plain numbers.
@@ -81,6 +81,9 @@ GPU_SIDE_FILES.add('src/sky/clouds/cloudSunGpu.ts');
 // The ships' and bolts' light and shade and the lightning's glow on the clouds, reached only through the march (`cloudMarch.ts`) and the
 // clouds' run (`cloudRun.ts`); their record (`cloudGlow.ts`), its rows (`cloudGlowRows.ts`) and a hull's ellipsoids (`shipEllipsoids.ts`) are pure.
 GPU_SIDE_FILES.add('src/sky/clouds/cloudGlowGpu.ts');
+// The far storms' cards on the card: their picture, their laying and what a march reads of them, reached only through the march
+// (`cloudMarch.ts`); their rule, window and frame (`cloudCards.ts`) are pure.
+GPU_SIDE_FILES.add('src/sky/clouds/cloudCardsGpu.ts');
 // The Death Star wave: the bought model's drawing (`modelBody.ts`), reached only through the runtime (`GPU.rt.modelBodies`);
 // which pictures it stands for, its dials and its sizes (`modelBodyMath.ts`) are pure.
 GPU_SIDE_FILES.add('src/sky/bodies/modelBody.ts');

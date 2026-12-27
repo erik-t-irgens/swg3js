@@ -89,7 +89,11 @@ import { LOADING_TUNE } from '../../world/loadingTune.ts';
 // The far steps' fraction past the even part: the blue-noise mask's value, moved on by the far phase each march; and each four by
 // four tile's turn of its even steps' shares, from the mask's value at the tile (`tileShareOf`).
 import { BLUE_SIZE, blueNoiseRanks } from './blueNoise.ts';
-import { DECK_TOP, STORM_BAND, STORM_COUNT, STORM_LAYERS, STORM_LAYER_FLOATS, STORM_ONLY, STORM_STRETCH_KM } from './cloudStorm.ts';
+import { DECK_TOP, STORM_BAND, STORM_COUNT, STORM_FAR, STORM_LAYERS, STORM_LAYER_FLOATS, STORM_ONLY, STORM_STRETCH_KM } from './cloudStorm.ts';
+import { MARCH_REACH } from './cloudStormTable.ts';
+// The far storms' cards: their rule and their frame, and the card's side of them.
+import { CARD_ASK, CARD_END, CARD_FADE, CARD_NOW, CARD_TUNE, cardsInto } from './cloudCards.ts';
+import { CARD_RAYS, CARD_U, CloudCardsGpu, cardLastNodes, cardMakeNodes, cardMeanOf, cardPartIn, cardRayNodes, cardStepNodes, cardStepSums } from './cloudCardsGpu.ts';
 // (The bake's operations keep the empty-air jump's form, `JumpOps`.)
 import { JUMP_BIG, JUMP_CELLS_MOST, JUMP_EVERY, JUMP_FAR_CELLS, JUMP_GRID, JUMP_STATE, JUMP_WARP_MOST, jumpCellOf, jumpFreeOf, jumpLayerOf, jumpZoneOf, type JumpOps } from './cloudJump.ts';
 
@@ -668,9 +672,29 @@ export function writeReachInto(u: CloudMarchUniforms, stack: Float32Array | null
       if (STORM_ONLY[i] > 0.5) r.w = stack[o + STACK_BASE];
       if (STORM_BAND[i] > r.w) r.w = STORM_BAND[i];
     }
+    // The far cards' marks on a storm deck (`cloudCards.ts`), none while they are off. Its storms are marched as far as the cards say (tall
+    // heaps in another deck keep the storm reach), and one whose storms all stand past that is met by nothing; and while a card is laid
+    // nothing of the deck thins with its distance, for the eye, the sky over it or its light alike: what is seen of its storms is shared with
+    // the card instead. That fade of half a metre at the reach is the mark the march's cards program knows the deck by (`CARD_FADE`; the
+    // shortest any other layer has is a metre).
+    if (CARD_TUNE.on > 0.5 && STORM_ONLY[i] > 0.5) {
+      r.x = MARCH_REACH[0];
+      r.y = MARCH_REACH[0] * (1 - T.fade) - 1;
+      if (CARD_NOW[0] > 0.5) r.y = MARCH_REACH[0] - CARD_FADE;
+      if (STORM_FAR[i] > 0.5) {
+        r.x = 0;
+        r.y = -1;
+        r.z = 1e9;
+        r.w = -1e9;
+      } else if (drawn && MARCH_REACH[0] > most) most = MARCH_REACH[0];
+      continue;
+    }
     if (drawn && reach > most) most = reach;
   }
   u.t1.y = most > 0 ? most : T.reach;
+  // (A card stands past every marched cloud, and whoever holds a cloud's distance to the ray's end holds it to the card's: the haze, the
+  // history, the motion. The bands end each at their own reach, so the march takes no step more.)
+  if (CARD_NOW[0] > 0.5 && CARD_END > u.t1.y) u.t1.y = CARD_END;
   // (Whether any cloud of this sky goes by each of the two distances: their sliders say so where none does.)
   if (stack !== null) {
     REACH_READ.plain = plain;
@@ -821,6 +845,10 @@ interface Reads {
   anvil?: boolean;
   /** A hero storm's shape (`cloudHeroGpu.ts`): in a program that draws one alone. Absent, nothing of the hero is written into the program. */
   hero?: Any;
+  /** The one layer walked and lit, in the program that makes a far storm's card (`MarchVariant.card`). Absent, every layer the march counts. */
+  only?: Any;
+  /** Whether the density says beside the layer that gave the most how much of it was the storm deck's (`MarchVariant.cards`). Absent, the layer alone. */
+  part?: boolean;
 }
 
 /** The shape proof: the light by depth's dials as the card reads them (`CLOUD_U.pl2` to `pl4`), for the light terms. */
@@ -869,8 +897,9 @@ function densityFn(R: Reads, Q: RecipeReads): Any {
     const mostL = float(0).toVar(`swgCloud${tag}MostL`);
     // The shape proof: the light's depth `dim` weighed by each layer's extinction (the light reads it).
     const dimW = float(0).toVar(`swgCloud${tag}DimW`);
-    const layers = int(face.frame.x);
-    Loop({ start: int(0), end: layers, type: 'int', condition: '<', name: 'li' }, ({ li }: Any) => {
+    const layers = R.only === undefined ? int(face.frame.x) : R.only.add(1);
+    const storms = R.part === true ? float(0).toVar(`swgCloud${tag}Storms`) : null;
+    Loop({ start: R.only === undefined ? int(0) : R.only, end: layers, type: 'int', condition: '<', name: 'li' }, ({ li }: Any) => {
       const s0 = vec4(face.slot(li, 0)).toVar(`swgCloud${tag}S0`);
       const s1 = vec4(face.slot(li, 1)).toVar(`swgCloud${tag}S1`);
       const rc = vec4(R.rch.element(li)).toVar(`swgCloud${tag}Rc`);
@@ -881,13 +910,17 @@ function densityFn(R: Reads, Q: RecipeReads): Any {
       const inBand = s1.w.greaterThan(0.5).and(y.greaterThan(span.lo)).and(y.lessThan(span.top)).and(far.lessThan(rc.x));
       // The one model: every layer, the cut on our map, its sums into these records (the light steps take the cut apart, the place's
       // column and types read at the lit sample: `cutLightFn`).
+      const was = storms === null ? null : float(sigma).toVar(`swgCloud${tag}Was`);
       If(inBand, () => {
         cutLayerOf(R, Q, tag, { li, p, y, far, s0, s1, rc, hi: hiL, stepH }, { sigma, hw, upTau, most, mostL, dimW });
       });
+      // (The far cards: what the storm deck gave, known by its fade's mark, `writeReachInto`.)
+      if (storms !== null) storms.addAssign(select(abs(rc.x.sub(rc.y).sub(CARD_FADE)).lessThan(0.25), sigma.sub(was), float(0)));
     });
     // The light's depth `dim` packed beside the height share in y where there is cloud (`packDimHwOf`: the depth in the whole part,
     // the share in the fraction), nought where there is none; the cloud above in z; the layer that gave the most in w (`int(w)`).
     const sg = max(sigma, 1e-9);
+    if (storms !== null) mostL.assign(cardPartIn(mostL, storms.div(sg)));
     return vec4(sigma, select(sigma.greaterThan(1e-9), packDimHwOf(SHAPE_NODE, (x: Any) => floor(x), dimW.div(sg), hw.div(sg)), float(0)), upTau, mostL);
   }).setLayout({ name: 'swgCloudDensity', type: 'vec4', inputs });
 }
@@ -2033,6 +2066,18 @@ export interface MarchVariant {
   readonly jump?: boolean;
   /** The hero storm's program (`cloudHero.ts`), drawn while one stands within the storm layer's reach. Absent or false: nothing of the hero in it, to the text. */
   readonly hero?: boolean;
+  /**
+   * The far storms' cards read (`cloudCards.ts`): the ray's record of them before its first step, the storms' steps shared out with them, and they laid down
+   * as one last step. Every program that may be drawn while the cards are on has it, the calm one and those with the jump and a hero among them. Absent
+   * or false: nothing of the cards in it, to the text.
+   */
+  readonly cards?: boolean;
+  /**
+   * The program that makes a card (`cloudCardsGpu.ts`): this very march with a texel's way from the storm's window in place of the lens's, one layer, one
+   * stretch cut to the storm, walked `CARD_WALKS` times by the march's own far steps, no scene, and its light, what gets through whole, its distance and the exposure for an answer. With
+   * the light march at its full length (`bake` nought) and none of the others beside it.
+   */
+  readonly card?: boolean;
 }
 
 /**
@@ -2096,6 +2141,19 @@ const calmOf = (v: MarchVariant): MarchVariant => ({ ...v, calm: true });
 const jumpOf = (v: MarchVariant): MarchVariant => ({ ...v, jump: true });
 /** A variant's twin that draws a hero storm. */
 const heroOf = (v: MarchVariant): MarchVariant => ({ ...v, hero: true });
+/** The program that makes a far storm's card. */
+const MARCH_CARD: MarchVariant = { bake: 0, card: true };
+/** The way in the world of the ray through a place of the picture (`ndc`): the camera's turn of its view direction, from the lens. */
+const rayWayOf = (TURN: Any, P1: Any, ndc: Any): Any => normalize(TURN.mul(vec3(ndc.x.mul(P1.x), ndc.y.mul(P1.y), -1)));
+/** The way of a ray of the fill-in's march by its texel in the quarter: `marchGraph`'s own place and way, for the cards' laying on those rays. */
+const quarterWayOf = (): { QS: Any; way: (tq: Any) => Any } => {
+  const g = (v: unknown): Any => uniform(v as never).setGroup(renderGroup);
+  const QS = g(CLOUD_RU.qs);
+  const TR = g(CLOUD_U.tr);
+  const TURN = g(CLOUD_U.turn);
+  const P1 = g(CLOUD_U.p1);
+  return { QS, way: (tq) => rayWayOf(TURN, P1, vec2(ndcOf(tq.mul(4).add(QS.zw).add(0.5).div(TR.xy))).toVar('swgCardNdc')) };
+};
 
 /** Pass 3, wave 2 (maker B): one over pi, the floor's light into a sky radiance. */
 const INV_PI = 1 / Math.PI;
@@ -2116,15 +2174,25 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
   CLOUD_MARCH_STATS.built++;
   // (The frame's timers sum the march by this name; a hero's program has its own, so the count of a march without one, `countMarch`, stays that.)
   const m = chainMaterial(v.hero === true ? 'fx.gpu.clouds.march-hero' : 'fx.gpu.clouds.march');
+  // (And the program that makes a card has its own: it is no frame's march.)
+  if (v.card === true) m.name = 'fx.gpu.clouds.march-card';
   // Two outputs, carried through no output of three's (the haze's terms' way).
   (m as Any).swgRawOut = true;
   const g = (v: unknown): Any => uniform(v as never).setGroup(renderGroup);
   const P0 = g(u.p0);
   const P1 = g(u.p1);
   const TURN = g(u.turn);
-  const TR = g(u.tr);
-  const T0 = g(u.t0);
-  const T1 = g(u.t1);
+  // A far storm's card (`MarchVariant.card`): the march below as it stands, its frame's numbers these. Each texel is a pixel of its own (no fill-in: `RU.x`
+  // nought; the picture's size the trace's); its steps the march's own far ones from its stretch's start on (one even step of a metre before them: `ST`,
+  // `T0.y`; no join to ease in, `T14.w`), for how long a step is decides how much of a thin edge it catches and how deep into the cloud its light is taken, and
+  // a storm must not change as it passes from one to the other; its far steps' phase its own walk's (`TR.z`: the ray is walked over and over at even phases,
+  // `cardMeanOf`), never the frame's; nothing of the scene ends its ray (`T1.y`, the depth's stand-in the sky's, so no inside either), no layer's reach
+  // thins it (`REACH`).
+  const card = v.card === true ? cardMakeNodes() : null;
+  const own = (x: Any, y: Any, z: Any, w: Any): Any => vec4(x, y, z, w);
+  const TR = card !== null ? own(card.size.x, card.size.y, card.phase, 1) : g(u.tr);
+  const T0 = card !== null ? own(g(u.t0).x, 1, 1, g(u.t0).w) : g(u.t0);
+  const T1 = card !== null ? own(FAR_STEPS_MOST, 1e9, g(u.t1).z, g(u.t1).w) : g(u.t1);
   const T2 = g(u.t2);
   const L2 = g(u.l2);
   const L3 = g(u.l3);
@@ -2144,19 +2212,24 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
   const OFF2 = view(A.off2, u.off2);
   const STREAK = view(A.streak, u.streak);
   // Pass 3, wave 2 (maker T): the tier's steps, each layer's reach and band, the fill-in's frame (`CLOUD_RU.ru`, `qs`).
-  const ST = g(u.st);
+  const ST = card !== null ? own(1, 1, g(u.st).z, 0) : g(u.st);
   // The one model: the cut's own vectors (`RECIPE_U.rq`) ride after the layers' reaches in this one array (read by reference, so
   // each keeps its own writer): every uniform array is a binding, and ours' body beside the cut bound thirteen of the card's twelve.
   const RCH = view(A.rch, u.rch);
-  const RU = g(CLOUD_RU.ru);
+  // (A card's one layer reaches past any storm and thins nowhere.)
+  const REACH = card !== null ? { element: (_i: Any): Any => own(1e6, 9e5, 0, 0) } : RCH;
+  const RU = card !== null ? own(0, 0, 0, 0) : g(CLOUD_RU.ru);
   const QS = g(CLOUD_RU.qs);
-  const depth = texture(s.depth);
+  // (No scene stands in a card: every read of its depth is the sky's.)
+  const depth = card !== null ? { load: (_at: Any): Any => own(s.reversed ? 0 : 1, 0, 0, 1) } : texture(s.depth);
   // The cabin wave: the scene's see-through layer, its alpha's sign the inside mark (`airSee.ts`), read where the depth is.
   const see = texture(s.see);
   const curl = texture(s.noise.curl);
   // The blue-noise mask the far steps' fraction is read from (its value plus the far phase, `jit`), and each four by four tile's shift
   // of its near start shares (its value at the tile's place, `tileShareOf`).
-  const blue = texture(blueNoiseTexture());
+  const mask = texture(blueNoiseTexture());
+  // (A card's own, laid from its first tile wherever in the picture it stands, so a storm made twice is one picture.)
+  const blue = card !== null ? { load: (at: Any): Any => mask.load(at.add(card.tile).mod(int(BLUE_SIZE))) } : mask;
   // The look wave, round 1: the light's new numbers and the sky's light numbers.
   const L7 = g(u.l7);
   const L8 = g(u.l8);
@@ -2168,7 +2241,7 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
   // Pass 3, W2b part C: the map's base channel's scale.
   const T11 = g(u.t11);
   // The near fog's reach (`t14.x`, the near cut's floor) and the far steps (`t14.yzw`).
-  const T14 = g(u.t14);
+  const T14 = card !== null ? own(g(u.t14).x, g(u.t14).y, g(u.t14).z, 1e6) : g(u.t14);
   // Row 24a's item 3: the bake's depths, its light and its frame, bound by a bake program alone (today's programs bind nothing more).
   if (v.bake > 0 && !s.bake) throw new Error('a bake program reads the bake: its pictures must be handed in');
   const BKT = v.bake > 0 ? texture3D(s.bake!.depths) : null;
@@ -2177,7 +2250,7 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
   // The extinction and the light by depth's dials (the shape proof's).
   const prof = { pl0: g(u.pl0), pl2: g(u.pl2), pl3: g(u.pl3), pl4: g(u.pl4) };
   const face = s.face;
-  const R: Reads = { face, curl, off2: OFF2, streak: STREAK, l5: L5, rch: RCH, l8: L8, l9: L9, l11: L11, t11: T11, prof, anvil: v.calm !== true, hero: withHero ? texture3D(s.hero!) : undefined };
+  const R: Reads = { face, curl, off2: OFF2, streak: STREAK, l5: L5, rch: REACH, l8: L8, l9: L9, l11: L11, t11: T11, prof, anvil: v.calm !== true, hero: withHero ? texture3D(s.hero!) : undefined, only: card !== null ? card.only : undefined, part: v.cards };
   // The cut's reads, and the density (the cut on our map, every layer).
   const Q = recipeReadsOf(s.recipe, g, RCH);
   // The light terms by depth read the look's dials (`ambientDepthOf`, `depthGlowOf`).
@@ -2297,7 +2370,7 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
     const st = tp.add(0.5).div(TR.xy).toVar('swgCloudSt');
     // The ray: its way in the world (the camera's turn of its view direction), from the lens.
     const ndc = ndcOf(st).toVar('swgCloudNdc');
-    const dir = normalize(TURN.mul(vec3(ndc.x.mul(P1.x), ndc.y.mul(P1.y), -1))).toVar('swgCloudDir');
+    const dir = (card !== null ? card.way(tq) : rayWayOf(TURN, P1, ndc)).toVar('swgCloudDir');
     // The scene under this trace pixel: the farthest of the four scene pixels round its middle (the sky's, if any), so a ray
     // over a roof's edge is marched to the sky and the composite's depth match gives the roof its own. The cabin wave: and that
     // farthest pixel's place (the last of equals), where the inside test below reads its mark.
@@ -2326,6 +2399,9 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
     If(far.lessThan(T11.w), () => {
       inside.assign(select(float(see.load(farAt).w).lessThan(0), float(1), float(0)));
     });
+    // The far storms' cards on this ray, read before its first step: what stands before the nearest is summed as the steps go.
+    // (A ray in a ship's rooms has its scene nearer than any card.)
+    const cards = v.cards === true ? cardRayNodes(QS, tq, far) : null;
     const camY = P0.z;
     // A point's world height (the decks are flat: the look wave's curved decks, `curveRadius`, shipped off and were removed in
     // the shape rebuild's step 2).
@@ -2356,8 +2432,9 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
     };
     // The ray's in-band length within today's reach (the bands never overlap: merged where they touch, `packBands`).
     const inBand = float(0).toVar('swgCloudInBand');
-    for (let b = 0; b < CLOUD_LAYER_MAX; b++) {
-      const v = bandIvOf(b, dy, '');
+    // (A card's one stretch: its storm's own depth of its layer, within the level circle round it.)
+    for (let b = 0; b < (card !== null ? 1 : CLOUD_LAYER_MAX); b++) {
+      const v = card !== null ? vec2(card.stretch(tq, dir, dy, camY)).toVar('swgCloudIv') : bandIvOf(b, dy, '');
       iv.push(v);
       tEnter.assign(min(tEnter, v.x));
       inBand.addAssign(max(v.y.sub(v.x), 0));
@@ -2565,6 +2642,7 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
         const cut = dsNow.sub(over).toVar('swgCloudCut');
         const tm = max(t.sub(lead.mul(over).div(len)), bandFrom).toVar('swgCloudTm');
         const p = dir.mul(tm).toVar('swgCloudP');
+        if (card !== null) p.addAssign(card.eye);
         const y = heightOf(p).toVar('swgCloudY');
         // The step's one full density call (part 4).
         // (A hero's shape is read by the step to the next sample, moved by the pixel's own dither.)
@@ -2653,7 +2731,7 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
           // several to tens of km), and handed to its light steps a few hundred metres toward the light (`cutLightFn`, which reads no map);
           // its fixer: each step reads its own cover and wetness (the third slice alone), since near a whole cover the calibrated cut is
           // steep. (The lit sample's density read its place too: one more read, not shared.) Only a layer the light's reach can meet.
-          Loop({ start: int(0), end: int(face.frame.x), type: 'int', condition: '<', name: 'lc' }, ({ lc }: Any) => {
+          Loop({ start: card !== null ? card.only : int(0), end: card !== null ? card.only.add(1) : int(face.frame.x), type: 'int', condition: '<', name: 'lc' }, ({ lc }: Any) => {
             const s0 = vec4(face.slot(lc, 0)).toVar('swgCloudPCS0');
             const s1 = vec4(face.slot(lc, 1)).toVar('swgCloudPCS1');
             const rcP = vec4(RCH.element(lc));
@@ -2665,7 +2743,9 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
             const spanH = layerSpanOf(Q, onH, s0, T11.x);
             const meets = y.add(spanL).greaterThan(spanH.lo).and(y.sub(spanL).lessThan(spanH.top));
             // (Every layer.)
-            If(s1.w.greaterThan(0.5).and(meets).and(length(p).lessThan(rcP.x)), () => {
+            // (A card's layer is lit however far it stands.)
+            const met = s1.w.greaterThan(0.5).and(meets);
+            If(card !== null ? met : met.and(length(p).lessThan(rcP.x)), () => {
               const pc = cutPlaceNodes(R, Q, 'PC', lc, p, y, s0, s1, hiP);
               const pl = pc.place;
               const pa = vec4(pl.base, pl.height, pl.W, pl.wet).toVar('swgCloudPCA');
@@ -2810,10 +2890,17 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
           // (Over the metres the sample stands for: its step, cut at the scene's surface where it reaches past it.)
           const add = stepLightOf(LIGHT_NODE, S, sig, cut);
           const e = exp(sig.mul(cut).negate()).toVar('swgCloudE');
-          L.addAssign(add.mul(T));
+          // (The far cards: a storm's step past the band's start counts, in every sum of what is seen, by its own share; what it hides of the cloud
+          // behind it (`T`) stays whole.)
+          const shared = cards === null ? null : cardStepNodes(cards, tm, d.w);
+          L.addAssign(shared === null ? add.mul(T) : add.mul(T).mul(shared.seen));
           // His reprojection point (part 11): the step's own opacity weighs its distance and its layer's drift (the contract's s3.zw, m/s);
           // past the near cut alone for the point (wave 6).
           const a = float(1).sub(e).toVar('swgCloudA');
+          if (shared !== null) {
+            a.mulAssign(shared.seen);
+            cardStepSums(cards!, tm, shared.q, T.mul(a), sig.mul(cut));
+          }
           const ap = float(pastShareOf(JUMP_NODE, tm, nearCut, a)).toVar('swgCloudAPast');
           pastD.addAssign(tm.mul(ap));
           pastW.addAssign(ap);
@@ -2825,6 +2912,18 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
         });
       });
     });
+    // The far cards laid down as the ray's last step, in every sum a step goes into: by what the march left of it, but its own opacity (the point's
+    // weights), which is the cards' own.
+    if (cards !== null) {
+      const w = cards.Tn.mul(cards.W).toVar('swgCardSeenW');
+      L.addAssign(cards.C.mul(cards.Tn).div(stored));
+      pastD.addAssign(cards.D.mul(cards.W));
+      pastW.addAssign(cards.W);
+      wSum.addAssign(cards.W);
+      vSum.addAssign(cards.V.mul(cards.W));
+      hSum.addAssign(cards.D.mul(w));
+      T.assign(cardLastNodes(cards, T));
+    }
     const endD = min(maxT, T1.y);
     // Where the summed opacity is under a thousandth, no drift (`vel`, below). His point is the steps' past the near cut, or the ray's
     // end where those hold under a thousandth (his: the shell's exit), signed under nought where the ray met fog within the cut and ends
@@ -2836,6 +2935,8 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
     const hazeD = select(gone.greaterThan(1e-4), hSum.div(max(gone, 1e-9)), endD);
     const light = min(L.mul(stored), vec3(PRE_FIXED.cap));
     const bad = notFinite(light.x).or(notFinite(light.y)).or(notFinite(light.z)).or(notFinite(T));
+    // (A card's texel: its light as stored and what gets through, whole; its distance, an empty one's its storm's; and the exposure it was stored by.)
+    if (card !== null) return TRACE_OUT(select(bad, vec4(0, 0, 0, 1), vec4(light, T)), vec4(select(gone.greaterThan(1e-4), hazeD, card.far).mul(DIST_UNIT), log2(stored), 0, 0));
     // Pass 3, wave 2 (maker T): the distances in kilometres (a storm's reach is past a half float's metres), the drift beside them.
     // After the round's check: the haze's distance in x, read by the composite and the motion; in y his point under the fill-in (the
     // resolve's reprojection, signed where fog stood within the near cut and the ray ends past it; the history's y its own ray
@@ -2845,8 +2946,10 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
     // whole, so a thousandth of the sun's disc no longer shows through any thickness of cloud; a ray that met none hands on one.
     const Tout = float(handedOnOf(JUMP_NODE, T, T1.w)).toVar('swgCloudTOut');
     return TRACE_OUT(select(bad, vec4(0, 0, 0, 1), vec4(light, Tout)), vec4(hazeD.mul(DIST_UNIT), select(quarter, pointD, endD).mul(DIST_UNIT), vel.x, vel.y));
-  })().toConst();
-  m.fragmentNode = outputStruct(out.get('light'), out.get('dist'));
+  });
+  // (A card's texel is its ray walked over and over, and the walks' mean: `cardMeanOf`.)
+  const got = (card !== null ? cardMeanOf(card, out, TRACE_OUT) : out()).toConst();
+  m.fragmentNode = outputStruct(got.get('light'), got.get('dist'));
   // (Its pictures: the scene's depth and its see-through layer (the cabin wave's inside mark), the blue noise of the far jitter and tiles'
   // turns, the curl, the map's rings near and far (each two pages a layer), the storms' pages, his recipe's shape, detail and curl, the air's
   // transmittance and multiple-scattering tables, and a bake program's depths and light: by its code 12 textures and 9 samplers, a bake
@@ -3109,6 +3212,7 @@ interface HeroSet {
   readonly shape: HeroShape;
   readonly reads: number;
   readonly bake: number;
+  readonly cards: boolean;
   on: ChainGraph | null;
   jon: ChainGraph | null;
   bon: ChainGraph | null;
@@ -3237,7 +3341,7 @@ export class GpuCloudPass implements FxPass {
    * and the set for another count while it compiles off the frame (`followReads`), the set before drawn until it has landed.
    */
   private reads = LIGHT_READS_ALL;
-  private readsNext: { reads: number; bake: number; on: ChainGraph; bon: ChainGraph | null; con: ChainGraph | null; bcon: ChainGraph | null; jon: ChainGraph; bjon: ChainGraph | null; cjon: ChainGraph | null; bcjon: ChainGraph | null; landed: boolean; done: Promise<void> } | null = null;
+  private readsNext: { reads: number; bake: number; cards: boolean; on: ChainGraph; bon: ChainGraph | null; con: ChainGraph | null; bcon: ChainGraph | null; jon: ChainGraph; bjon: ChainGraph | null; cjon: ChainGraph | null; bcjon: ChainGraph | null; landed: boolean; done: Promise<void> } | null = null;
   /**
    * Row 24a's item 7 (his decision of 6 December): each program's calm twin (`MarchVariant.calm`, no storm anvil's code), built and
    * compiled with it and drawn in its place while no storm layer stands (`STORM_COUNT` nought) and `MARCH_ASK.calm` holds.
@@ -3266,6 +3370,13 @@ export class GpuCloudPass implements FxPass {
   private heroLast = false;
   /** The clouds' consolidation, C2.4: the ray's light values' compute (lightValuesCompute), made in `build`, run before the march each frame. */
   private lightC: Any = null;
+  /**
+   * The far storms' cards (`cloudCards.ts`): whether the programs drawn were made to read them, whether those being made are (`formOf`: every one of a set
+   * alike, or the cards would go as the sky grew calm), and their picture, program and laying, there while the drawn ones read them.
+   */
+  private cardsRead = false;
+  private cardsForm = false;
+  private cardsG: CloudCardsGpu | null = null;
   private bakeValid = false;
   private bakeVersion = -1;
   /** Row 24a's item 8: the clouds' shadow's check's compute, debugging's, made at its first ask (and again where the high clouds' sheet has come or gone since). */
@@ -3357,15 +3468,17 @@ export class GpuCloudPass implements FxPass {
     const depth = this.sceneTarget.depthTexture as THREE.Texture;
     // Step 6: the tier's light reads (every one at High and Ultra).
     this.reads = lightReadsOf(CLOUD_TUNE.lightCone);
-    this.marchG = marchGraph(CLOUD_U, { depth, see: this.see!, reversed, noise: this.noise, face: CLOUD_FACE.face, recipe: this.rn }, this.reads, MARCH_PLAIN);
+    // (And whether the programs read the far cards: every one below alike.)
+    this.cardsRead = this.cardsForm = CARD_TUNE.on > 0.5;
+    this.marchG = marchGraph(CLOUD_U, { depth, see: this.see!, reversed, noise: this.noise, face: CLOUD_FACE.face, recipe: this.rn }, this.reads, this.formOf(MARCH_PLAIN));
     // The empty-air jump: the same march with the jump written in, drawn while its lane is on.
-    this.marchJump = marchGraph(CLOUD_U, { depth, see: this.see!, reversed, noise: this.noise, face: CLOUD_FACE.face, recipe: this.rn }, this.reads, jumpOf(MARCH_PLAIN));
+    this.marchJump = marchGraph(CLOUD_U, { depth, see: this.see!, reversed, noise: this.noise, face: CLOUD_FACE.face, recipe: this.rn }, this.reads, this.formOf(jumpOf(MARCH_PLAIN)));
     // Row 24a's item 3: the bake's program beside it where the dials ask for it, and its computes (none built in play).
     this.bakeKey = bakeWantOf();
     if (this.bakeKey > 0) {
       const bs = { depth, see: this.see!, reversed, noise: this.noise, face: CLOUD_FACE.face, recipe: this.rn, bake: BAKE_PICTURES };
-      this.bakeG = marchGraph(CLOUD_U, bs, this.reads, bakeVariantOf(this.bakeKey));
-      this.bakeJump = marchGraph(CLOUD_U, bs, this.reads, jumpOf(bakeVariantOf(this.bakeKey)));
+      this.bakeG = marchGraph(CLOUD_U, bs, this.reads, this.formOf(bakeVariantOf(this.bakeKey)));
+      this.bakeJump = marchGraph(CLOUD_U, bs, this.reads, this.formOf(jumpOf(bakeVariantOf(this.bakeKey))));
     }
     this.compG = compositeGraph(CLOUD_U, { input: this.input, trace: this.traceIn, depth, see: this.see, world: this.seeWorld ?? WORLD_NONE, reversed });
     // Pass 3, wave 2 (maker T): the march and the resolve against the kind of the pictures they are drawn into (one kind: switching the
@@ -3383,6 +3496,7 @@ export class GpuCloudPass implements FxPass {
     for (const g of [this.marchG, this.marchJump, this.resolveG, this.bakeG, this.bakeJump]) if (g) jobs.push(this.compiled(WARM_TRACE, g));
     for (const g of [this.motionG, this.compG]) jobs.push(this.compiled(WARM_BUFFER, g));
     if (this.bakeKey > 0) jobs.push(this.bakeComputesReady());
+    if (this.cardsForm) jobs.push(...this.cardsReady());
     // Row 24a's item 7: each program's calm twin, made from a timer, outside the frame's own calls (graphs made inside them left the
     // frame's hot functions making numbers ever after: the allocation suite's lesson, and `followReads`' rule), and compiled as they
     // are; the march lands once they have too, so a storm coming or going builds nothing.
@@ -3437,11 +3551,17 @@ export class GpuCloudPass implements FxPass {
       this.bakeJump = next.bjon;
       this.calmJump = next.cjon;
       this.bakeCalmJump = next.bcjon;
+      // (The far cards let go once no program reads them.)
+      this.cardsRead = next.cards;
+      if (!this.cardsRead && this.cardsG !== null) {
+        this.cardsG.dispose();
+        this.cardsG = null;
+      }
       this.readsNext = null;
     }
     // A set to build is started outside the frame (a timer): built inside the frame's own calls, the graphs' making left the frame's
     // hot functions recompiled to make numbers (48 bytes a frame in the allocation suite's stand-in, ever after).
-    if (this.readsNext || this.readsQueued || !this.landed || (lightReadsOf(CLOUD_TUNE.lightCone) === this.reads && bakeWantOf() === this.bakeKey)) return;
+    if (this.readsNext || this.readsQueued || !this.landed || (CARD_TUNE.on > 0.5 === this.cardsRead && lightReadsOf(CLOUD_TUNE.lightCone) === this.reads && bakeWantOf() === this.bakeKey)) return;
     this.readsQueued = true;
     setTimeout(this.startReadsLater, 0);
   }
@@ -3637,26 +3757,30 @@ export class GpuCloudPass implements FxPass {
     if (this.readsNext) return this.readsNext.done;
     const want = lightReadsOf(CLOUD_TUNE.lightCone);
     const wantBake = bakeWantOf();
-    if (!this.landed || (want === this.reads && wantBake === this.bakeKey) || !this.noise || !this.rn || !CLOUD_FACE.face) return null;
+    const wantCards = CARD_TUNE.on > 0.5;
+    const cardsSame = wantCards === this.cardsRead;
+    if (!this.landed || (cardsSame && want === this.reads && wantBake === this.bakeKey) || !this.noise || !this.rn || !CLOUD_FACE.face) return null;
+    this.cardsForm = wantCards;
     const r = this.renderer;
     const reversed = r.reversedDepthBuffer === true;
     const depth = this.sceneTarget.depthTexture as THREE.Texture;
     const jobs: Promise<unknown>[] = [];
     // Row 24a: only the programs that change are built (the bake moved alone keeps today's program, and the other way round).
-    const plainSame = want === this.reads && this.marchG !== null && this.marchJump !== null;
-    const on = plainSame ? this.marchG! : marchGraph(CLOUD_U, { depth, see: this.see!, reversed, noise: this.noise, face: CLOUD_FACE.face, recipe: this.rn }, want, MARCH_PLAIN);
+    const plainSame = cardsSame && want === this.reads && this.marchG !== null && this.marchJump !== null;
+    const on = plainSame ? this.marchG! : marchGraph(CLOUD_U, { depth, see: this.see!, reversed, noise: this.noise, face: CLOUD_FACE.face, recipe: this.rn }, want, this.formOf(MARCH_PLAIN));
     // (The empty-air jump: its twin made again with its program, the same rule.)
-    const jon = plainSame ? this.marchJump! : marchGraph(CLOUD_U, { depth, see: this.see!, reversed, noise: this.noise, face: CLOUD_FACE.face, recipe: this.rn }, want, jumpOf(MARCH_PLAIN));
+    const jon = plainSame ? this.marchJump! : marchGraph(CLOUD_U, { depth, see: this.see!, reversed, noise: this.noise, face: CLOUD_FACE.face, recipe: this.rn }, want, this.formOf(jumpOf(MARCH_PLAIN)));
     // (A bake program takes its live steps from the bake's number alone: the tier's light reads build nothing of it.)
-    const bakeSame = wantBake === this.bakeKey && (wantBake === 0 || (this.bakeG !== null && this.bakeJump !== null));
+    const bakeSame = cardsSame && wantBake === this.bakeKey && (wantBake === 0 || (this.bakeG !== null && this.bakeJump !== null));
     let bon: ChainGraph | null = bakeSame ? this.bakeG : null;
     let bjon: ChainGraph | null = bakeSame ? this.bakeJump : null;
     if (!bakeSame && wantBake > 0) {
       const bs = { depth, see: this.see!, reversed, noise: this.noise, face: CLOUD_FACE.face, recipe: this.rn, bake: BAKE_PICTURES };
-      bon = marchGraph(CLOUD_U, bs, want, bakeVariantOf(wantBake));
-      bjon = marchGraph(CLOUD_U, bs, want, jumpOf(bakeVariantOf(wantBake)));
+      bon = marchGraph(CLOUD_U, bs, want, this.formOf(bakeVariantOf(wantBake)));
+      bjon = marchGraph(CLOUD_U, bs, want, this.formOf(jumpOf(bakeVariantOf(wantBake))));
       jobs.push(this.bakeComputesReady());
     }
+    if (wantCards) jobs.push(...this.cardsReady());
     if (!plainSame) jobs.push(this.compiled(WARM_TRACE, on));
     if (!bakeSame && bon) jobs.push(this.compiled(WARM_TRACE, bon));
     // (The empty-air jump: and each one's twin with the jump.)
@@ -3677,7 +3801,7 @@ export class GpuCloudPass implements FxPass {
       jobs.push(...t.jobs);
     }
     CLOUD_MARCH_STATS.compiles++;
-    const made = { reads: want, bake: wantBake, on, bon, con, bcon, jon, bjon, cjon, bcjon, landed: false, done: Promise.resolve() };
+    const made = { reads: want, bake: wantBake, cards: wantCards, on, bon, con, bcon, jon, bjon, cjon, bcjon, landed: false, done: Promise.resolve() };
     made.done = Promise.all(jobs).then(() => {
       made.landed = true;
       censusNow(this.renderer);
@@ -3695,14 +3819,48 @@ export class GpuCloudPass implements FxPass {
     const reversed = r.reversedDepthBuffer === true;
     const depth = this.sceneTarget.depthTexture as THREE.Texture;
     const s = { depth, see: this.see!, reversed, noise: this.noise!, face: CLOUD_FACE.face!, recipe: this.rn! };
-    const on = marchGraph(CLOUD_U, s, reads, calmOf(MARCH_PLAIN));
-    const bon = bake > 0 ? marchGraph(CLOUD_U, { ...s, bake: BAKE_PICTURES }, reads, calmOf(bakeVariantOf(bake))) : null;
+    const on = marchGraph(CLOUD_U, s, reads, this.formOf(calmOf(MARCH_PLAIN)));
+    const bon = bake > 0 ? marchGraph(CLOUD_U, { ...s, bake: BAKE_PICTURES }, reads, this.formOf(calmOf(bakeVariantOf(bake)))) : null;
     // (The empty-air jump: each calm twin's own twin with the jump.)
-    const jon = marchGraph(CLOUD_U, s, reads, jumpOf(calmOf(MARCH_PLAIN)));
-    const bjon = bake > 0 ? marchGraph(CLOUD_U, { ...s, bake: BAKE_PICTURES }, reads, jumpOf(calmOf(bakeVariantOf(bake)))) : null;
+    const jon = marchGraph(CLOUD_U, s, reads, this.formOf(jumpOf(calmOf(MARCH_PLAIN))));
+    const bjon = bake > 0 ? marchGraph(CLOUD_U, { ...s, bake: BAKE_PICTURES }, reads, this.formOf(jumpOf(calmOf(bakeVariantOf(bake))))) : null;
     const jobs: Promise<unknown>[] = [];
     for (const g of [on, bon, jon, bjon]) if (g) jobs.push(this.compiled(WARM_TRACE, g));
     return { on, bon, jon, bjon, jobs };
+  }
+
+  /** A program of the march's in the form the set being made has: with the far cards read (`MarchVariant.cards`), or as it stands, the very variant. */
+  private formOf(v: MarchVariant): MarchVariant {
+    return this.cardsForm ? { ...v, cards: true } : v;
+  }
+
+  /** The far cards' picture, their program and their laying, made once and their compiles asked. Called outside the frame alone, with the programs that read them. */
+  private cardsReady(): Promise<unknown>[] {
+    if (this.cardsG !== null) return [];
+    const q = quarterWayOf();
+    const s = { depth: this.sceneTarget.depthTexture as THREE.Texture, see: this.see!, reversed: this.renderer.reversedDepthBuffer === true, noise: this.noise!, face: CLOUD_FACE.face!, recipe: this.rn! };
+    const c = new CloudCardsGpu(() => marchGraph(CLOUD_U, s, LIGHT_READS_ALL, MARCH_CARD), q.QS, q.way);
+    this.cardsG = c;
+    const jobs = [this.compiled(WARM_TRACE, c.program), Promise.resolve(this.renderer.compileComputeAsync([c.lay])).catch(() => {})];
+    void Promise.all(jobs).then(() => {
+      c.landed = true;
+    });
+    return jobs;
+  }
+
+  /**
+   * The far cards' frame, before the reaches are written: whether one can be made and laid (every program drawn from here on reads them, and the fill-in is on:
+   * they are laid on its rays), the picture at the quality's size, and the frame's numbers. Allocates nothing.
+   */
+  private cardsStep(ctx: FxFrameContext): void {
+    const c = this.cardsG;
+    CARD_ASK.can = this.landed && this.cardsRead && c !== null && c.landed && CLOUD_TUNE.reuse >= 0.5;
+    // (None is laid in a frame a big storm is drawn in by programs made before the cards were on, which read none: they stand until such a storm is wanted
+    // again and its new ones have landed. And none where the picture has more rays than a record is kept for.)
+    const hero = this.heroSet;
+    CARD_ASK.lay = CARD_ASK.can && (hero === null || hero.cards || !(HERO_NOW[0] > 0.5)) && CLOUD_RU.qs.x * CLOUD_RU.qs.y <= CARD_RAYS;
+    if (CARD_ASK.can) c!.sizeTo(QUALITY_NOW.name);
+    cardsInto(ctx.camera.position, CLOUD_FEED.stack, CARD_U.make, CARD_U.lay, CARD_U.now);
   }
 
   /**
@@ -3774,7 +3932,7 @@ export class GpuCloudPass implements FxPass {
   /** Whether the set drawn is the one for the shape loaded, the light reads and the bake as they stand. */
   private heroStands(): boolean {
     const s = this.heroSet;
-    return s !== null && s.number === HERO_RUN.number && s.reads === this.reads && s.bake === this.bakeKey;
+    return s !== null && s.number === HERO_RUN.number && s.reads === this.reads && s.bake === this.bakeKey && s.cards === this.cardsRead;
   }
   /**
    * A set begun: its picture handed to the card, then its programs laid out and their compiles asked one a turn, some frames between two (`HERO_TURN_MS`), so the
@@ -3790,12 +3948,13 @@ export class GpuCloudPass implements FxPass {
     r.initTexture?.(shape.picture);
     const cut = { noise: this.noise, face: CLOUD_FACE.face, recipe: this.rn, hero: shape.picture };
     const s = { ...cut, depth: this.sceneTarget.depthTexture as THREE.Texture, see: this.see!, reversed: r.reversedDepthBuffer === true };
-    const made: HeroSet = { number: HERO_RUN.number, shape, reads, bake, on: null, jon: null, bon: null, bjon: null, dens: null, landed: false };
+    const cards = this.cardsRead;
+    const made: HeroSet = { number: HERO_RUN.number, shape, reads, bake, cards, on: null, jon: null, bon: null, bjon: null, dens: null, landed: false };
     this.heroNext = made;
     const t0 = performance.now();
     const jobs: Promise<unknown>[] = [];
     const program = (v: MarchVariant): ChainGraph => {
-      const g = marchGraph(CLOUD_U, v.bake > 0 ? { ...s, bake: BAKE_PICTURES } : s, reads, heroOf(v));
+      const g = marchGraph(CLOUD_U, v.bake > 0 ? { ...s, bake: BAKE_PICTURES } : s, reads, cards ? { ...heroOf(v), cards } : heroOf(v));
       jobs.push(this.compiled(WARM_TRACE, g));
       return g;
     };
@@ -4193,6 +4352,8 @@ export class GpuCloudPass implements FxPass {
     // The clouds give way under load (`cloudDyn.ts`): the controller's frame before the picture is sized (`sizeTrace`), so the frame is
     // drawn at the size of the rung it stands on. The two writers after it write the dials' own numbers on every rung.
     dynStep(DYN_STATE, giveWayActs(cut));
+    // (The far cards first: whether one is laid says how the storms' deck reaches.)
+    this.cardsStep(ctx);
     writeReachInto(u, F.stack, F.count);
     writeWayInto(u);
     // Step 2's part A: the clouds' one scale, which the history's drift below is multiplied by.
@@ -4536,6 +4697,11 @@ export class GpuCloudPass implements FxPass {
     // C2.4: the ray's light values for this frame, before any march program reads them (the air's tables and the march's uniforms
     // are this frame's by now).
     if (this.lightC !== null) r.compute(this.lightC, LIGHT_DISPATCH);
+    // The far storms' cards: the frame's piece of the one being made (by the map and the light values above), and those that stand laid on this frame's rays.
+    if (CARD_ASK.can) {
+      this.cardsG!.make(r, FX_CAMERA);
+      this.cardsG!.layOn(r, R.qs.x, R.qs.y);
+    }
     let readL: THREE.Texture;
     let readD: THREE.Texture;
     // Pass 3, wave 2 (maker T): the march into the quarter (the fill-in) or into the whole trace (the fill-in off).
@@ -4713,6 +4879,7 @@ export class GpuCloudPass implements FxPass {
     for (const g of [this.marchG, this.calmG, this.marchJump, this.calmJump, this.resolveG]) if (g) out.push({ material: g.material, object: g.mesh, where: 'target', into: WARM_TRACE });
     if (this.motionG) out.push({ material: this.motionG.material, object: this.motionG.mesh, where: 'target' });
     if (this.compG) out.push({ material: this.compG.material, object: this.compG.mesh, where: 'target' });
+    if (this.cardsG) out.push({ material: this.cardsG.program.material, object: this.cardsG.program.mesh, where: 'target', into: WARM_TRACE });
     // (And the sheet's twins of those two: high ice coming or going builds nothing.)
     for (const g of [this.motionSheetG, this.compSheetG]) if (g) out.push({ material: g.material, object: g.mesh, where: 'target' });
     // (And the composite's twins with ships' and bolts' light in them: the first ship to come near a cloud builds nothing.)
@@ -4805,6 +4972,7 @@ export class GpuCloudPass implements FxPass {
     this.heroSet = null;
     this.heroNext = null;
     this.lightC?.dispose?.();
+    this.cardsG?.dispose();
     this.compG?.material.dispose();
     this.resolveG?.material.dispose();
     this.motionG?.material.dispose();

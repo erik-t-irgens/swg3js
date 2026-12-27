@@ -20,6 +20,9 @@ import type { CityRow } from '../story/cities.ts';
 // Pass 2, wave 1, the air itself (maker A): the world's rows, its twin and its tables (pure; the tables' WebGPU module is a dynamic import inside).
 import { blueIdOf } from '../sky/air/airDials.ts';
 import { AirRun } from '../sky/air/airRun.ts';
+import { MURK } from '../sky/air/murkApi.ts';
+import type { RawGrid } from '../sky/air/murkMap.ts';
+import { MIX_ROWS } from './weatherSchedule';
 // Pass 2, wave 4 (maker A): the space body viewer's Save to game, read again behind every loading screen (pure; no WebGPU build).
 import { applyFileAir, readBodiesFile } from '../sky/look/bodiesFile.ts';
 // Pass 2, wave 4b (maker A): his looks worn by the sky's bodies (three's core and pure; the bake is the runtime's).
@@ -1604,7 +1607,7 @@ export class World {
   /** The grid pass count the last update saw, so the sources' own bounded work runs on the grid's beat. */
   private soundPass = -1;
   /** This frame's sky rows for the beds; a kept array, refilled, so a frame allocates nothing. */
-  private readonly bedRows: BedRow[] = [{ sounds: null, weight: 0 }, { sounds: null, weight: 0 }, { sounds: null, weight: 0 }, { sounds: null, weight: 0 }];
+  private readonly bedRows: BedRow[] = Array.from({ length: MIX_ROWS }, () => ({ sounds: null, weight: 0 }));
   private bedRowCount = 0;
   /** The interior row for the room the player is in, kept while the room is the same. */
   private roomRow: RoomRow | null = null;
@@ -4290,13 +4293,19 @@ export class World {
     this.skyAir?.dispose();
     const run = new AirRun(this.planet.id, sky.data, (file) => pack.url(file), blueIdOf(this.planet.id, this.packId));
     this.skyAir = run;
+    // The clear air goes by the weather's level and by this world's ordinary ground, which the weather's map of areas counted (or,
+    // on a slow machine, names later: the fit is asked for again then).
+    run.byLevel = MURK.levels;
+    this.weather.groundNamed = (name) => run.useGround(name);
+    run.useGround(this.weather.commonGround);
     run.ask();
     if (this.camera) await run.attachTables(this.camera);
   }
 
-  /** The arrival's last wait on the air (pass 2, wave 1, maker A): its rows' fit landed (bounded), so the first frame shown is the fitted sky's. */
+  /** The arrival's last wait on the air: its rows' fit landed (bounded) and its murk laid, so the first frame shown is the fitted sky's with it. */
   private async awaitAirFit(token: number): Promise<boolean> {
     if (this.skyAir) await this.skyAir.ready();
+    await this.weather.murkLaid();
     return token === this.loadToken;
   }
 
@@ -4329,12 +4338,26 @@ export class World {
     // player makes alike (a converted world's from the terrain worker's pole grid, a world of his own's place by place), so the
     // clouds rise over high ground and windward slopes and clear in the lee; behind this screen.
     const swg = terrain.swg;
+    let land: RawGrid | null = null;
     await cl.run.makeGround({
-      swg: swg ? { mapWidth: swg.template.mapWidthInMeters, centerX: swg.centerX, centerZ: swg.centerZ, grid: (sx, sz, n, step) => swg.generatePoles(sx, sz, n, step) } : null,
+      swg: swg
+        ? {
+            mapWidth: swg.template.mapWidthInMeters,
+            centerX: swg.centerX,
+            centerZ: swg.centerZ,
+            grid: async (sx, sz, n, step) => {
+              const r = await swg.generatePoles(sx, sz, n, step);
+              if (r) land = { startX: sx, startZ: sz, n, step, heights: r.heights, environments: r.environments, seasonal: r.seasonal };
+              return r;
+            },
+          }
+        : null,
       heightAt: (x, z) => terrain.heightAt(x, z),
       hRef: ground,
     });
     if (token !== this.loadToken) return;
+    // The same answer says which areas lie beyond the playable land: the murk's map is whole with it, and made from here on.
+    this.weather.layFar(land);
     // The clouds' clock (its speed of 4 December, `cloudClockStep`): the clock they read and real time, then the clouds' own.
     const wall = sharedClock.walkSeconds();
     cl.clock[0] = this.weather.windClock > 1e6 ? this.weather.windClock : wall;
@@ -12234,6 +12257,7 @@ export class World {
    *  changes what `Terrain.heightAt` answers after the world is already standing. */
   remakeGround(): void {
     this.rebuildGround();
+    this.weather.groundMoved();
   }
 
   private rebuildGround(): void {

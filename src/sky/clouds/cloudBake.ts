@@ -36,6 +36,7 @@
 
 import { CLOUD_LAYER_MAX, CLOUD_LAYER_VEC4, STACK_BASE, STACK_COUNT, STACK_MARK, STACK_TOP } from './cloudLayers.ts';
 import { CLOUD_SCALE } from './cloudScale.ts';
+import { STORM_FAR } from './cloudStorm.ts';
 import type { JumpOps } from './cloudJump.ts';
 
 /** The grids' cells a side (both grids). */
@@ -387,6 +388,8 @@ export function bakeFloorFrame(stack: Float32Array | Float64Array | null, count:
       sheet = i;
       continue;
     }
+    // (A storm deck whose storms all stand past the march: the grids hold none of it.)
+    if (STORM_FAR[i] > 0.5) continue;
     const b = stack[o + STACK_BASE] - I[12];
     if (b < lo) {
       lo = b;
