@@ -164,7 +164,7 @@ function row(title: string, buttons: readonly { name: string; key?: string; act:
   r.append(t);
   for (const b of buttons) {
     const el = document.createElement('button');
-    el.textContent = b.key ? `${b.name}  (Alt+${b.key})` : b.name;
+    el.textContent = b.key ? `${b.name}  (Alt+Shift+${b.key})` : b.name;
     el.addEventListener('click', () => {
       el.blur();
       void b.act();
@@ -177,13 +177,15 @@ function row(title: string, buttons: readonly { name: string; key?: string; act:
 
 function build(): void {
   const css = document.createElement('style');
-  css.textContent = `#far-storm-trial{position:fixed;left:50%;top:8px;transform:translateX(-50%);z-index:9000;max-width:min(1180px,96vw);padding:8px 12px;background:var(--panel);border:1px solid var(--edge);color:var(--ink);font:13px/1.45 system-ui,sans-serif;border-radius:4px;pointer-events:auto}
+  css.textContent = `#far-storm-trial{position:fixed;left:50%;bottom:8px;transform:translateX(-50%);z-index:9000;max-width:min(1180px,96vw);padding:8px 12px;background:var(--panel);border:1px solid var(--edge);color:var(--ink);font:13px/1.45 system-ui,sans-serif;border-radius:4px;pointer-events:auto}
 #far-storm-trial .fst-row{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:3px 0}#far-storm-trial .fst-row>span{min-width:150px;color:var(--muted)}
 #far-storm-trial button{background:var(--plate);color:var(--ink);border:1px solid var(--rule);border-radius:3px;padding:3px 9px;font:inherit;cursor:pointer}#far-storm-trial button.on{border-color:var(--accent);color:var(--accent)}
 #far-storm-trial p{margin:5px 0 0;color:var(--ink)}#far-storm-trial.away{display:none}`;
   document.head.append(css);
   box = document.createElement('div');
   box.id = 'far-storm-trial';
+  // Beside the light shafts' panel: it starts folded, at the screen's foot, and its keys want Shift as well.
+  box.className = 'away';
   document.body.append(box);
   row('1. A storm ahead of me', [...PLACES.map((p) => ({ name: `${p.km} km`, key: p.key, act: () => putStorm(p.km) })), { name: 'Take it away', act: () => putStorm(null) }]);
   row('2. How it is drawn', WAYS.map((w) => ({ name: w.name, key: w.key, act: () => setWay(w.way), on: () => way === w.way })));
@@ -203,7 +205,7 @@ function build(): void {
 window.addEventListener(
   'keydown',
   (e) => {
-    if (!e.altKey || e.ctrlKey || e.metaKey || !box) return;
+    if (!e.altKey || !e.shiftKey || e.ctrlKey || e.metaKey || !box) return;
     const k = /^Digit([1-9])$/.exec(e.code)?.[1];
     if (!k) return;
     e.preventDefault();

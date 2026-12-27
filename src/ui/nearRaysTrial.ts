@@ -153,7 +153,7 @@ function build(): void {
 window.addEventListener(
   'keydown',
   (e) => {
-    if (!e.altKey || e.ctrlKey || e.metaKey || !box) return;
+    if (!e.altKey || e.shiftKey || e.ctrlKey || e.metaKey || !box) return;
     const k = /^Digit([1-9])$/.exec(e.code)?.[1];
     if (!k) return;
     e.preventDefault();
