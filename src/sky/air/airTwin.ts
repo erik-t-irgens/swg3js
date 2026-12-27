@@ -20,6 +20,8 @@
 import { F, LUMA_B, LUMA_G, LUMA_R, newAirRecord, setVisibility, worldRecord, type AirRecord } from './airParams.ts';
 import { multiScatterUv, transmittanceUv } from './airApi.ts';
 import { DIFFUSIVITY, GLOW_PHASE, SMOKE_STEPS, smokeColumnAlong, smokeColumnTo, smokeDensity } from '../look/airProfile.js';
+import { LIGHT_NUM } from '../clouds/cloudLight.ts';
+import { HAZE_AT, HAZE_LIGHT, HAZE_SHAPE, hazeLobesInto, hazePhaseOf, hazeSoftInto } from './hazePhase.ts';
 
 /**
  * The twin's column-density table: Bruneton's mapping at the card's own transmittance size, so the twin's transmittance
@@ -445,7 +447,7 @@ const psR = new Float64Array(3);
  * `viewRadiance` for the frame's sums: its origin and direction from `REG[4..7]`, to the ray's end (the top, or the
  * ground), every number kept in locals or registers and every phase written in.
  */
-function viewRadianceReg(rec: AirRecord, depth: Float64Array | Float32Array, smoke: Float64Array | Float32Array, psi: Float64Array | Float32Array, lights: AirLights, steps: number, out: Float64Array, at: number): void {
+function viewRadianceReg(rec: AirRecord, haze: Float64Array, depth: Float64Array | Float32Array, smoke: Float64Array | Float32Array, psi: Float64Array | Float32Array, lights: AirLights, steps: number, out: Float64Array, at: number): void {
   const r = REG[4];
   const dx = REG[5];
   const dy = REG[6];
@@ -469,6 +471,13 @@ function viewRadianceReg(rec: AirRecord, depth: Float64Array | Float32Array, smo
   const mS2 = mieS * rec[F.mieTintB];
   const g = rec[F.mieG];
   const g2 = g * g;
+  // The haze's measured shape where the switch asks it (`hazePhaseOf`, written in: each lobe's number over the sphere and its two terms).
+  const hOn = haze[HAZE_AT.on];
+  const hN = haze[HAZE_AT.narrow];
+  const hW = haze[HAZE_AT.wide];
+  const hA = HAZE_SHAPE.alpha;
+  const hNk = INV_4PI * (1 - haze[HAZE_AT.share]) * (1 - hN * hN);
+  const hWk = (INV_4PI * haze[HAZE_AT.share] * (1 - hW * hW)) / (1 + (hA * (1 + 2 * hW * hW)) / 3);
   const rayH = rec[F.rayH];
   const mieH = rec[F.mieH];
   const ozC = rec[F.ozC];
@@ -540,7 +549,12 @@ function viewRadianceReg(rec: AirRecord, depth: Float64Array | Float32Array, smo
       const c = dx * lx + dy * ly + dz * lz;
       const pR = RAYLEIGH_K * (1 + c * c);
       const den = 1 + g2 - 2 * g * c;
-      const pM = (MIE_K * (1 - g2) * (1 + c * c)) / ((2 + g2) * den * Math.sqrt(den));
+      let pM = (MIE_K * (1 - g2) * (1 + c * c)) / ((2 + g2) * den * Math.sqrt(den));
+      if (hOn > 0) {
+        const dN = 1 + hN * hN - 2 * hN * c;
+        const dW = 1 + hW * hW - 2 * hW * c;
+        pM += (hNk / (dN * Math.sqrt(dN)) + (hWk * (1 + hA * c * c)) / (dW * Math.sqrt(dW)) - pM) * hOn;
+      }
       REG[0] = rr;
       REG[1] = (px * lx + py * ly + pz * lz) / rr;
       transmitReg(rec, depth, smoke, ltR, 0);
@@ -765,6 +779,7 @@ export const LIGHT_FLOOR_MU = -0.35;
 const lt = new Float64Array(3);
 const ps = new Float64Array(3);
 const glowScratch = new Float64Array(3);
+const hazeScratch = new Float64Array(4);
 
 /**
  * The sky's radiance toward a view direction (dx, dy, dz) from a point `r` km from the centre, lit by `lights`, summed by
@@ -811,6 +826,8 @@ export function viewRadiance(
   const gS = rec[F.smokeG];
   const glowK = lights.glowScale * GLOW_PHASE;
   const g = rec[F.mieG];
+  hazeLobesInto(rec, F.mieG, hazeScratch);
+  const hOn = hazeScratch[HAZE_AT.on];
   let L0 = 0;
   let L1 = 0;
   let L2 = 0;
@@ -869,7 +886,8 @@ export function viewRadiance(
       const muL = (px * lx + py * ly + pz * lz) / rr;
       const c = dx * lx + dy * ly + dz * lz;
       const pR = rayleighPhase(c);
-      const pM = miePhase(c, g);
+      let pM = miePhase(c, g);
+      if (hOn > 0) pM += (hazePhaseOf(LIGHT_NUM, hazeScratch[HAZE_AT.share], hazeScratch[HAZE_AT.narrow], hazeScratch[HAZE_AT.wide], c) - pM) * hOn;
       lightTransmittance(rec, depth, rr, muL, lt, 0, smoke);
       psiAt(rec, psi, rr, muL, ps, 0);
       S0 += lights.top[k * 3] * (lt[0] * (sR0 * pR + sM0 * pM) + ps[0] * (sR0 + sM0));
@@ -1026,6 +1044,10 @@ export class AirTwin {
   version = 0;
   private readonly rgb = new Float64Array(3);
   private readonly ray = new Float64Array(3);
+  /** The haze's measured shape for the cycle under way, and how much of it stands (`hazePhase.ts`' four): as asked when the cycle began. */
+  private readonly haze = new Float64Array(4);
+  /** The same with its ring laid as wide as a sum over a few looks can hold: the hemisphere's and the horizon's (`hazeSoftInto`). */
+  private readonly hazeSoft = new Float64Array(4);
 
   constructor() {
     this.lastMuS = 0;
@@ -1135,7 +1157,7 @@ export class AirTwin {
     const dM = my - this.lastMuM;
     const d2 = s2y - this.lastMu2;
     const dH = hk - this.lastH;
-    if ((dS < 0 ? -dS : dS) > 1e-3 || (dM < 0 ? -dM : dM) > 1e-3 || (sun2 && (d2 < 0 ? -d2 : d2) > 1e-3) || (dH < 0 ? -dH : dH) > 0.05 || this.version !== this.lastVersion) {
+    if ((dS < 0 ? -dS : dS) > 1e-3 || (dM < 0 ? -dM : dM) > 1e-3 || (sun2 && (d2 < 0 ? -d2 : d2) > 1e-3) || (dH < 0 ? -dH : dH) > 0.05 || this.version !== this.lastVersion || this.haze[HAZE_AT.on] !== HAZE_LIGHT.measured) {
       this.lastMuS = sy;
       this.lastMuM = my;
       this.lastMu2 = s2y;
@@ -1235,6 +1257,8 @@ export class AirTwin {
   private beginSum(): void {
     this.wanted = false;
     this.lightsIn();
+    hazeLobesInto(this.record, F.mieG, this.haze);
+    hazeSoftInto(this.haze, this.hazeSoft);
     this.rSum = this.rNow;
     for (let k = 0; k < 9; k++) this.acc[k] = 0;
     this.slice = 0;
@@ -1259,7 +1283,7 @@ export class AirTwin {
         REG[5] = HEMI_DIRS[k * 3];
         REG[6] = HEMI_DIRS[k * 3 + 1];
         REG[7] = HEMI_DIRS[k * 3 + 2];
-        viewRadianceReg(rec, this.depth, this.smoke, this.psi, this.lights, TWIN_STEPS.hemi, ray, 0);
+        viewRadianceReg(rec, this.hazeSoft, this.depth, this.smoke, this.psi, this.lights, TWIN_STEPS.hemi, ray, 0);
         const w = HEMI_WEIGHTS[k];
         acc[0] += ray[0] * w;
         acc[1] += ray[1] * w;
@@ -1273,7 +1297,7 @@ export class AirTwin {
         REG[5] = HORIZON_DIRS[j * 3];
         REG[6] = HORIZON_DIRS[j * 3 + 1];
         REG[7] = HORIZON_DIRS[j * 3 + 2];
-        viewRadianceReg(rec, this.depth, this.smoke, this.psi, this.lights, TWIN_STEPS.view, ray, 0);
+        viewRadianceReg(rec, this.hazeSoft, this.depth, this.smoke, this.psi, this.lights, TWIN_STEPS.view, ray, 0);
         const w = HORIZON_WEIGHTS[j];
         acc[3] += ray[0] * w;
         acc[4] += ray[1] * w;
@@ -1284,7 +1308,7 @@ export class AirTwin {
         REG[5] = 0;
         REG[6] = 1;
         REG[7] = 0;
-        viewRadianceReg(rec, this.depth, this.smoke, this.psi, this.lights, TWIN_STEPS.view, ray, 0);
+        viewRadianceReg(rec, this.haze, this.depth, this.smoke, this.psi, this.lights, TWIN_STEPS.view, ray, 0);
         acc[6] = ray[0];
         acc[7] = ray[1];
         acc[8] = ray[2];
