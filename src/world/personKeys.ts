@@ -242,6 +242,7 @@ export function shapeKey(material: THREE.Material, f: MeshFacts): string {
     `map${slot(m.map)}nor${slot(m.normalMap)}rou${slot(m.roughnessMap)}met${slot(m.metalnessMap)}emi${slot(m.emissiveMap)}ao${slot(m.aoMap)}alp${slot(m.alphaMap)}bum${slot(m.bumpMap)}lig${slot(m.lightMap)}dis${slot(m.displacementMap)}`,
     m.userData.swgSpec ? 'spec' : '',
     m.userData.swgDetail ? 'detail' : '',
+    m.userData.swgLayers ? 'layers' : '',
     m.envMap ? 'env' : '',
   ].join(' ');
 }
@@ -269,6 +270,7 @@ export function outsideWhy(material: THREE.Material, f: MeshFacts, kind: 'person
   if (m.vertexColors) why.push('vertex colours');
   if (m.map && !m.userData.swgSpec) why.push('no highlight record (a pack from before format 6)');
   if (m.userData.swgDetail) why.push('a detail map');
+  if (m.userData.swgLayers) why.push('pictures laid over it');
   if (m.userData.unlit === true) why.push('unlit');
   if (!f.normals) why.push('no normals');
   if (f.tangents) why.push('tangents');

@@ -16,8 +16,8 @@
 // **What is refused, in words** (never thrown; the row then wears its own material and the reason is noted): a picture
 // borrowed onto a material with no picture, or from a donor whose picture is on another coordinate set (another program);
 // a donor that is skinned (a person's or a creature's material is shared by many bodies and carries the person superset); a
-// leaf card's material onto a geometry with no card plane; and a donor reading a second coordinate set (a picture, a normal
-// map or a detail map on set 1) onto a geometry that has none, since an unset attribute reads as nought.
+// leaf card's material onto a geometry with no card plane; and a donor reading a coordinate set past the first (a picture, a
+// normal map, a detail map or anything laid over the surface) that the geometry has not, since an unset attribute reads as nought.
 //
 // Rule for this file (node runs it with type stripping): every import with its `.ts` extension, no enum, no namespace, no
 // constructor parameter properties.
@@ -25,6 +25,7 @@
 import * as THREE from 'three';
 import type { RowLook } from '../story/placements.ts';
 import { sharedImages, type PictureHold } from './sharedImages.ts';
+import { surfaces } from './surfaces.ts';
 
 /**
  * Every number of the looks, ours: live through `__debug.editor({ tune: { look: { ... } } })` and a slider under `editor`.
@@ -84,23 +85,25 @@ export function tintColour(tint: string, strength: number, out = new THREE.Color
   return out.setRGB(1, 1, 1).lerp(t, Math.min(1, Math.max(0, strength)));
 }
 
-/** Whether a geometry carries a second coordinate set (GLTFLoader's `uv1`). */
-function hasUv1(g: THREE.BufferGeometry): boolean {
-  return !!g.getAttribute('uv1');
+/** Whether a material reads any of its pictures, its detail map or anything laid over it on a coordinate set past the first. */
+function readsSet(m: THREE.Material, set: number): boolean {
+  const s = m as THREE.MeshStandardMaterial;
+  for (const t of [s.map, s.normalMap, s.roughnessMap, s.metalnessMap, s.emissiveMap]) if ((t?.channel ?? 0) === set) return true;
+  return (set === 1 && !!m.userData.swgDetail) || surfaces.layersOf(m)?.reads(set) === true;
 }
 
-/** Whether a material reads its picture, normal map or detail map on the second coordinate set. */
-function readsSet1(m: THREE.Material): boolean {
-  const s = m as THREE.MeshStandardMaterial;
-  if ((s.map?.channel ?? 0) === 1 || (s.normalMap?.channel ?? 0) === 1 || (s.emissiveMap?.channel ?? 0) === 1) return true;
-  return !!m.userData.swgDetail;
+/** What a coordinate set past the first is called where a borrowed material needs one its new geometry has not (GLTFLoader's `uv1` to `uv3`). */
+const SET_WORDS = ['', 'second', 'third', 'fourth'];
+function setLacking(m: THREE.Material, g: THREE.BufferGeometry): string | null {
+  for (let set = 1; set < SET_WORDS.length; set++) if (!g.getAttribute(`uv${set}`) && readsSet(m, set)) return SET_WORDS[set];
+  return null;
 }
 
 /**
  * Why a look cannot be put on a material drawn on `geometry`, in words, or null. A tint is never refused; a borrowed picture
  * needs a picture on the material and on the donor, on the same coordinate set, from a donor that is not skinned; a
  * borrowed material needs a donor that is not skinned, is no leaf card onto a geometry with no card plane, and reads no
- * second coordinate set onto a geometry that has none.
+ * coordinate set the geometry has not.
  */
 export function lookRefusal(target: THREE.Material, look: RowLook, donor: DonorPiece | null, geometry: THREE.BufferGeometry): string | null {
   const ref = look.map ?? look.like;
@@ -118,8 +121,8 @@ export function lookRefusal(target: THREE.Material, look: RowLook, donor: DonorP
   // A card is known by the class the card rule gives it, or by the converter's own word before the rule has run.
   const card = donor.material.userData.swgCardBlend !== undefined || donor.material.userData.swgCard !== undefined;
   if (card && !geometry.getAttribute('cardPlane')) return `${ref} is a leaf card's material, and this geometry has no card plane`;
-  if (readsSet1(donor.material) && !hasUv1(geometry)) return `${ref} reads a second coordinate set this geometry does not carry`;
-  return null;
+  const lacking = setLacking(donor.material, geometry);
+  return lacking ? `${ref} reads a ${lacking} coordinate set this geometry does not carry` : null;
 }
 
 /** The key a copy is shared by: its source and the one look that applies to it (its `of` aside, so two lists alike there share it). */

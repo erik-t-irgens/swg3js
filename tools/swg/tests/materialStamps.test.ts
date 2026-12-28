@@ -25,6 +25,7 @@ import { readGlb } from '../glbclips.mjs';
 import { sandboxPack, sandboxStatus } from '../sandbox.mjs';
 import { SPAWNS_FORMAT, nestModels } from '../spawnpack.mjs';
 import { MATERIAL_FORMAT, materialStale } from '../surface.mjs';
+import { SURFACE_FORMAT } from '../surfacePacks.mjs';
 import { travelModelsToConvert } from '../travel.mjs';
 
 let passed = 0;
@@ -162,10 +163,19 @@ try {
     put('spawns/manifest.json', { format: SPAWNS_FORMAT, materialFormat: MATERIAL_FORMAT, creatures: {} });
     steps = asked(fleet);
     ok(!askedFor(steps, 'travel') && !askedFor(steps, 'spawns'), 'and for neither, for the material format, once both are stamped with it');
+
+    // The few models that hold a surface the way an older reading left it (surfacePacks.mjs): asked for by a stamp of its own,
+    // one step for every pack that has none, and the world is not asked for whole on its account.
+    const surfaces = () => steps.filter((s) => s.command === 'surfaces');
+    ok(surfaces().length === 1 && /2 packs .*\(tatooine, spawns\)/.test(surfaces()[0].reasons.join(' ')), 'a world and the nests with no word of their layered surfaces are asked for in one step that names them');
+    put('spawns/manifest.json', { format: SPAWNS_FORMAT, materialFormat: MATERIAL_FORMAT, surfaceFormat: SURFACE_FORMAT, creatures: {} });
+    put('tatooine/manifest.json', { planet: 'tatooine', materialFormat: MATERIAL_FORMAT, surfaceFormat: SURFACE_FORMAT, lodFormat: 0, categories: { layout: [] } });
+    steps = asked(fleet);
+    ok(!surfaces().length, 'and once both say it the step is gone');
   } finally {
     rmSync(fleet, { recursive: true, force: true });
   }
-  ok(/version: TRAVEL_PACK_VERSION, materialFormat: MATERIAL_FORMAT/.test(src) && /\.\.\.\(options\.swg \? \{ materialFormat: MATERIAL_FORMAT \} : \{\}\)/.test(src), 'both write the stamp they are read for, the spawns only from a run that made its models');
+  ok(/version: TRAVEL_PACK_VERSION, materialFormat: MATERIAL_FORMAT/.test(src) && /\.\.\.\(options\.swg \? \{ materialFormat: MATERIAL_FORMAT, surfaceFormat: SURFACE_FORMAT \} : \{\}\)/.test(src), 'both write the stamp they are read for, the spawns only from a run that made its models');
   const mobiles = readFileSync(new URL('../mobiles.mjs', import.meta.url), 'utf8');
   ok((mobiles.match(/f: MOBILES_FORMAT, m: MATERIAL_FORMAT/g) ?? []).length === 3 && !/f: MOBILES_FORMAT, a: ANIM_FORMAT, m:/.test(mobiles), 'the mobiles models, their colour variants and the wearable folders are signed with the material format, and the animation packs are not');
 }

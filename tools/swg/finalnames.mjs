@@ -363,6 +363,7 @@ export const LATE_EXEMPT = {
   horizon: "reads only the pack's own terrain file, by its SHA-1",
   'clips-save': 'reads no archive; follows the player pack',
   'clips-apply': 'reads no archive; follows the parts rig',
+  surfaces: "writes no model its pack's own command did not, from what that command took it from, so the pack's own stamp stands for them; asked again by each pack's surfaceFormat",
   lods: "reads no archive; asked again by the models it looked at (each pack's madeLods key)",
   shapes: "reads no archive; asked again by the size of each model it outlined",
   'pack-pictures': "makes nothing of the archives' own, only knows the client's pictures by them (a list kept by the names it was made under); asked again by the size of each model it packed",

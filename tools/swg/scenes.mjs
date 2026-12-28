@@ -37,7 +37,7 @@ export function loadPack(root, pack) {
       models.set(m.id, { size, file: path.join(dir, m.file), triangles: m.triangles ?? 0, particle: !!m.particle });
     }
   }
-  return { layout, models, dir };
+  return { layout, models, dir, surfaceFormat: man.surfaceFormat ?? 0 };
 }
 
 /**
@@ -156,6 +156,8 @@ export function bakeScenes({ root, spots, creatorKeys, only = null, tune = SCENE
      * effects exactly as it does in play, which is also what keeps the clouds moving.
      */
     packs: [...new Set(places.map((p) => p.pack))],
+    // Which reading of their surfaces the packs' models held when these copies were made of them: the oldest of them all.
+    surfaceFormat: Math.min(...ready.map((s) => packs.get(s.pack).surfaceFormat)),
     models: plan.pool.size,
     bytes: bytesAfter,
   };

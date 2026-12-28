@@ -358,7 +358,7 @@ export function swayDepthStandIns(meshes: readonly THREE.Mesh[], twin = ''): THR
     const side = shadowSideOf(m);
     const instanced = (mesh as THREE.InstancedMesh).isInstancedMesh === true;
     const form = swayFormOf(m);
-    const key = `${instanced}|${side}|${s.alphaTest > 0}|${!!s.map}|${s.map?.channel ?? 0}|${!!s.alphaMap}|${!!g.attributes.uv1}|${!!g.attributes.uv2}${form ? '|wind7' : ''}`;
+    const key = `${instanced}|${side}|${s.alphaTest > 0}|${!!s.map}|${s.map?.channel ?? 0}|${!!s.alphaMap}|${!!g.attributes.uv1}|${!!g.attributes.uv2}|${!!g.attributes.uv3}${form ? '|wind7' : ''}`;
     if (seen.has(key)) continue;
     seen.add(key);
     const d = twin ? depthTwin(m, twin, key) : swayDepthFor(m);

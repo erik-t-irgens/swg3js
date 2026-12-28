@@ -3702,8 +3702,8 @@ class App {
        * frame's draws and triangles, the pipelines held and made in play, the materials WebGPU cannot draw by name and
        * count, the stand-ins drawn, each private patch of three's and whether it applied, the region tiers' render bundles,
        * the warm-up, and everything forced off there. `{ look: { skyZenithAt, lavaGlow, groundGrey } }` moves the stand-ins'
-       * look live, and `{ look: { spec, env, detail, card } }` switches the models' own looks (step 4: the client's highlight,
-       * our sky's reflections, the detail map, the leaf cards; each true by default, a uniform, `localStorage['swg.gpu.<part>'] = '0'` leaves one out
+       * look live, and `{ look: { spec, env, detail, layers, card } }` switches the models' own looks (step 4: the client's highlight,
+       * our sky's reflections, the detail map, what is laid over a surface, the leaf cards; each true by default, a uniform, `localStorage['swg.gpu.<part>'] = '0'` leaves one out
        * at load); `{ bundles: false }` draws the tiers' still meshes one by one again; `{ patches: { shadow, still, warm,
        * stencil } }` switches a patch (each true by default); `{ warm: { sliceMs, sliceInPlayMs, sliceSweepMs, inFlight,
        * inFlightInPlay, inFlightNew, newMs, landMs, sweepWalk } }` the warm-up's pace (`WARM_TUNE`);
@@ -5032,6 +5032,8 @@ class App {
                 registered: isRegisteredReflective(m),
                 wraps: wrapsOn(m as unknown as Parameters<typeof wrapsOn>[0]).join(',') || 'none',
                 detail: (m.userData.swgDetail as string | undefined) ?? null,
+                // What is laid over it (ivy, moss, dirt): the wraps above say which pictures.
+                layers: (m.userData.swgLayers as string | undefined) ?? null,
               });
             }
           });

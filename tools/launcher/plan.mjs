@@ -60,6 +60,7 @@ const WORDS = {
   scenes: 'The character screens’ places',
   clouds: 'Clouds',
   loading: 'Loading pictures',
+  surfaces: 'Ivy, moss and dirt on the walls and trees that wear them',
   lods: 'Simpler models for far away',
   shapes: 'What ships and speeders bump into walls with',
   'pack-pictures': 'Pictures packed small for the graphics card, the last step (ten minutes to half an hour the first time, then only what is new)',

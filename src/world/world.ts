@@ -59,7 +59,7 @@ import { SwgSky, type SkyData, type SkyLighting } from './sky';
 import { mixSky, prefixFor, skyAsks, type SkySource } from './skyParts.ts';
 import { PARTICLE_UNIFORMS, Weather, type WeatherViewContext, type WeatherWorldContext } from './weather';
 import { WEATHER_UNIFORMS, WET_WRAP, wetWrap } from './wetness';
-import { detailWrap } from './detailMap.ts';
+import { detailWrap, layersWrap } from './detailMap.ts';
 import { specWrap } from './specular.ts';
 import { cardWrap, forgetImportCards, isCard, prepareCardModel, setCardRule } from './cardRule.ts';
 import { CARD_LIGHT_TUNE, CARD_LIGHT_UNIFORMS, cardReceives, setCardRoomPass, updateCardLight } from './cardLight.ts';
@@ -8987,7 +8987,7 @@ export class World {
       // An imported model's normal map is read the glTF way, its green the other way up from the world's (`normalYOf`).
       if (takesNormalScale(m)) std.normalScale.y *= normalYOf(m);
       // The only place an animated surface is joined: this material is in the scene now.
-      if (m.userData.swgTrack || m.userData.swgScroll || m.userData.swgDetail) surfaces.adopt(m);
+      if (m.userData.swgTrack || m.userData.swgScroll || m.userData.swgDetail || m.userData.swgLayers) surfaces.adopt(m);
       // And a model's reflection (worn, held, flown, ridden, a creature's), where its shader has a cube: the
       // environment is in the program key, so it goes on here, before anything compiles, on every path that
       // loads something in play. A planet's own materials registered as their pack loaded them.
@@ -9014,7 +9014,9 @@ export class World {
     // hook, both in the program key, so it must be on before anything compiles. A material with
     // no detail map (every one in a pack converted before this) is left exactly as it was.
     if (m.userData.swgDetail) detailWrap(m);
-    // And the client's own highlight, last of the four and for the same reason: a hook and a key prefix,
+    // And what is laid over a surface after its detail (ivy, moss, a second brick, dirt), the same way.
+    if (m.userData.swgLayers) layersWrap(m);
+    // And the client's own highlight, last of these and for the same reason: a hook and a key prefix,
     // on before anything compiles, its mode, colour and power uniforms. A material converted before
     // material format 6 says nothing of its highlight and keeps three's, exactly as it was.
     if (m.userData.swgSpec) specWrap(m);

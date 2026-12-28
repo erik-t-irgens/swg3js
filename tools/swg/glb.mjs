@@ -75,6 +75,28 @@ export function glbImages(tex) {
   };
 }
 
+/** A primitive's coordinates by the client's own number of the set (`msh.mjs`: `uvs`, `uvs2` and on), or null where it has no such pair. */
+const uvOf = (p, set) => (set === 0 ? p.uvs : p[`uvs${set + 1}`]) ?? null;
+
+/**
+ * The client's coordinate sets a texture entry reads, in the order a GLB carries them: the place in the list is the number of the
+ * TEXCOORD, and every number in the file (`texCoord`, `extras.swg.layers`) is that place. The first is always the client's first;
+ * the detail map's comes next wherever there is one, since the game reads it at TEXCOORD_1 whichever set the shader keeps it in
+ * (eleven shaders keep it in the third or beside the picture itself). `layered`: with the pictures laid over the surface; without
+ * them, what every material read before there were any.
+ */
+function setsRead(tex, layered) {
+  const sets = [0];
+  const also = (set) => {
+    if (set !== undefined && !sets.includes(set)) sets.push(set);
+  };
+  if (tex?.detail) sets.push(tex.detail.set ?? 1);
+  const l = layered ? tex.layers : null;
+  if (l) for (const set of [l.base?.set, l.over?.set, l.over?.maskSet, l.decal?.set, l.dirt?.set, l.reliefSet, l.shineSet].filter((s) => s !== undefined).sort((a, b) => a - b)) also(set);
+  else if (tex?.normal?.set === 1) also(1);
+  return sets;
+}
+
 /**
  * How a texture entry is drawn once written: 'BLEND' for an additive, translucent or blended one, 'MASK' for
  * a cut-out with alpha, 'OPAQUE' for the rest. The one rule `buildGlb` writes a material's `alphaMode` by,
@@ -109,8 +131,11 @@ export function glbSpecStamped(json) {
  * -- the garage, a scene backdrop, the gallery page -- sees exactly the model it always did; only the
  * placed-object pack looks for the second scene. Materials and images are shared by index with the
  * finest level's, as any two meshes of one file share them.
+ *
+ * `onPlain(shader, sets)`: told of each primitive drawn without its shader's layers, and which of the client's
+ * coordinate sets it lacks, so that no surface loses its ivy without a word.
  */
-export function buildGlb(meshes, { flipX = true, textures = new Map(), skin = null, animations = [], keepZones = false, compactTracks = false, lods = [] } = {}) {
+export function buildGlb(meshes, { flipX = true, textures = new Map(), skin = null, animations = [], keepZones = false, compactTracks = false, lods = [], onPlain = null } = {}) {
   const buffers = [];
   const bufferViews = [];
   const accessors = [];
@@ -136,16 +161,30 @@ export function buildGlb(meshes, { flipX = true, textures = new Map(), skin = nu
   // model does not is decided over the levels the same way). A primitive with no second set under a
   // shader that is detailed takes a copy of the material with no detail map (`materialFor`'s `plain`),
   // since every primitive under a detail material must have one.
+  //
+  // `second(shader, p)` is that set: the client's second, or the one the shader keeps its detail map in.
+  const second = (shader, p) => uvOf(p, textures.get(shader)?.detail?.set ?? 1);
   const detailed = new Set();
-  for (const mesh of meshes) for (const g of mesh.groups) for (const p of g.primitives) if (p.uvs2) detailed.add(g.shader);
+  for (const mesh of meshes) for (const g of mesh.groups) for (const p of g.primitives) if (second(g.shader, p)) detailed.add(g.shader);
   const ownShaders = new Set();
   for (const mesh of meshes) for (const g of mesh.groups) ownShaders.add(g.shader);
-  for (const mesh of lods) for (const g of mesh.groups) for (const p of g.primitives) if (p.uvs2 && !ownShaders.has(g.shader)) detailed.add(g.shader);
-  // What reads the second set: the detail map, and a normal map the shader's own TCSS puts on set 1
-  // (`surfaceTexture` marks it `set: 1`). The same rule as the detail map's: written only where some
-  // primitive of the shader carries the set, and a primitive with none takes the plain copy, which reads
-  // its normal map on the first set as every pack before this did.
-  const secondSet = (shader) => !!(textures.get(shader)?.detail || textures.get(shader)?.normal?.set === 1);
+  for (const mesh of lods) for (const g of mesh.groups) for (const p of g.primitives) if (second(g.shader, p) && !ownShaders.has(g.shader)) detailed.add(g.shader);
+  // What a shader's material reads beyond the first set, dressed as this primitive can wear it:
+  //   'layered'  with the pictures the client lays over the surface (`tex.layers`), its relief and its shine each on its own set:
+  //              every set they read is there;
+  //   'second'   with the detail map and a normal map on the second set (`normal.set`), the set being there;
+  //   'plain'    with neither, the normal map read on the first set.
+  // A primitive that lacks a set its layers read is dressed as if there were none: the shader's own MAIN picture, as every file
+  // before the layers had it.
+  const dressOf = (shader, p) => {
+    const tex = textures.get(shader);
+    if (tex?.layers) {
+      const lacks = setsRead(tex, true).filter((set) => !uvOf(p, set));
+      if (!lacks.length) return 'layered';
+      onPlain?.(shader, lacks);
+    }
+    return detailed.has(shader) && second(shader, p) && setsRead(tex, false).every((set) => set === 0 || uvOf(p, set)) ? 'second' : 'plain';
+  };
   // The lower levels' root nodes, for the `lods` scene.
   const lodRoots = [];
   const lodSet = new Set(lods);
@@ -193,8 +232,14 @@ export function buildGlb(meshes, { flipX = true, textures = new Map(), skin = nu
       image = images.length - 1;
       imageIndex.set(img.path, image);
     }
+    // A picture laid over a surface that holds its edge, or mirrors, takes a sampler that says so (`wrap`, sht.mjs), shared by
+    // all that wrap alike.
     let sampler = 0;
-    if (own) {
+    if (img.wrap) {
+      const [wrapS, wrapT] = img.wrap;
+      sampler = textureSamplers.findIndex((s) => s.wrapS === wrapS && s.wrapT === wrapT);
+      if (sampler < 0) sampler = textureSamplers.push({ ...textureSamplers[0], wrapS, wrapT }) - 1;
+    } else if (own) {
       textureSamplers.push({ ...textureSamplers[0] });
       sampler = textureSamplers.length - 1;
     }
@@ -208,11 +253,13 @@ export function buildGlb(meshes, { flipX = true, textures = new Map(), skin = nu
   const imageFor = (tex) => textureOf(tex);
   const round4 = (v) => Math.round(v * 1e4) / 1e4;
 
-  // `plain`: the shader's material with no detail map (a lower level's primitive with no second set under a
-  // detailed shader). `window`: a window painted on a hull's skin, cut out of it (windowcut.mjs), marked for the
-  // game. The same name both, so every rule the game keys on a shader's name still finds it.
-  const materialFor = (shader, plain = false, window = false) => {
-    const own = plain && detailed.has(shader) ? `${shader}\u0000plain` : shader;
+  // `dress`: what the primitive can wear of the shader (`dressOf`), each a material of its own. `window`: a window
+  // painted on a hull's skin, cut out of it (windowcut.mjs), marked for the game. The same name all, so every rule
+  // the game keys on a shader's name still finds it.
+  const materialFor = (shader, dress = 'second', window = false) => {
+    const layered = dress === 'layered';
+    const second = dress === 'second' && detailed.has(shader);
+    const own = layered ? `${shader}\u0000layered` : dress === 'plain' && detailed.has(shader) ? `${shader}\u0000plain` : shader;
     const key = window ? `${own}\u0000window` : own;
     if (!materialIndex.has(key)) {
       const mat = { name: shader, pbrMetallicRoughness: { baseColorFactor: [1, 1, 1, 1], metallicFactor: 0, roughnessFactor: 0.9 }, doubleSided: false };
@@ -225,17 +272,24 @@ export function buildGlb(meshes, { flipX = true, textures = new Map(), skin = nu
       } else if (tex) {
         // The base colour: the lit half of a glowing texture, the opaque colour of a split or
         // additive one, or the texture itself (`glbImages`, which the dye masks read too).
+        //
+        // With layers it is the picture the program lays the others over, read on that picture's own set, where
+        // that is not the shader's MAIN (a mix of two, whose MAIN is a flat stand-in no program reads).
         const embedded = glbImages(tex);
-        const baseColor = textureOf(embedded.base, !!tex.scroll);
-        mat.pbrMetallicRoughness.baseColorTexture = { index: baseColor };
+        const layers = layered ? tex.layers : null;
+        const sets = setsRead(tex, layered);
+        const on = (set) => (sets.indexOf(set) > 0 ? { texCoord: sets.indexOf(set) } : {});
+        const baseColor = textureOf(layers?.base ?? embedded.base, !!tex.scroll);
+        mat.pbrMetallicRoughness.baseColorTexture = { index: baseColor, ...on(layers?.base?.set ?? 0) };
         if (tex.metallic !== undefined) mat.pbrMetallicRoughness.metallicFactor = tex.metallic;
         if (tex.roughness !== undefined) mat.pbrMetallicRoughness.roughnessFactor = tex.roughness;
         // A shader with no reflection cube is no metal, whatever an older rule thought of its name.
         if (tex.cube === false) mat.pbrMetallicRoughness.metallicFactor = 0;
-        if (embedded.mr) mat.pbrMetallicRoughness.metallicRoughnessTexture = { index: imageFor(embedded.mr) };
-        // On the second coordinate set where the shader reads it there and this primitive carries it
-        // (GLTFLoader makes that the texture's channel 1: a setting known at load, never on a live frame).
-        if (embedded.normal) mat.normalTexture = { index: imageFor(embedded.normal), ...(tex.normal.set === 1 && own === shader && detailed.has(shader) ? { texCoord: 1 } : {}) };
+        if (embedded.mr) mat.pbrMetallicRoughness.metallicRoughnessTexture = { index: imageFor(embedded.mr), ...on(layers?.shineSet ?? 0) };
+        // On the coordinate set the shader reads it at where this primitive carries it: any of a layered
+        // surface's, the second of another's (GLTFLoader makes that the texture's channel: a setting known
+        // at load, never on a live frame).
+        if (embedded.normal) mat.normalTexture = { index: imageFor(embedded.normal), ...on(layers ? layers.reliefSet ?? 0 : second && tex.normal.set === 1 ? 1 : 0) };
         // The highlight the client drew and whether the shader reflects, read off its own program and MATL,
         // for the runtime: under keys of their own and never under `swg`, since a transparent material with
         // `userData.swg` is drawn after the water and the surfaces plugin walks every material of a model
@@ -292,7 +346,19 @@ export function buildGlb(meshes, { flipX = true, textures = new Map(), skin = nu
         // The detail map, which the game multiplies the base colour by at the second coordinate
         // set. It rides in `swg` rather than in a glTF slot of its own because glTF has no such
         // slot: three's aoMap is the only channel-1 texture it knows and that is not this.
-        if (tex.detail && detailed.has(shader) && own === shader) swg.detail = textureOf(tex.detail);
+        if (tex.detail && (layered || second)) swg.detail = textureOf(tex.detail);
+        // The pictures the client lays over the surface, in the order its program takes them: a second picture mixed
+        // in (by its own alpha, by a mask's, or by one less a mask's), a decal by its own alpha, and the dirt the
+        // colour is multiplied by. A primitive that could not wear them says so (`swgNoLayers`), or its file would
+        // read like one written before there were any (surfacePacks.mjs asks that of every pack).
+        if (layers) {
+          const worn = (l) => ({ map: textureOf(l), set: sets.indexOf(l.set) });
+          swg.layers = {
+            ...(layers.over ? { over: { ...worn(layers.over), by: layers.over.by, ...(layers.over.mask ? { mask: textureOf(layers.over.mask), maskSet: sets.indexOf(layers.over.maskSet) } : {}) } } : {}),
+            ...(layers.decal ? { decal: worn(layers.decal) } : {}),
+            ...(layers.dirt ? { dirt: { ...worn(layers.dirt), ...(layers.dirt.gain ? { gain: layers.dirt.gain } : {}) } } : {}),
+          };
+        } else if (tex.layers) mat.extras = { ...(mat.extras ?? {}), swgNoLayers: true };
         if (tex.scroll) swg.scroll = { map: tex.scroll.map.map(round4), alpha: tex.scroll.alpha ? tex.scroll.alpha.map(round4) : null };
         if (tex.alphaImage) swg.alphaMap = textureOf(tex.alphaImage, !!tex.scroll?.alpha);
         if (tex.alphaTest) swg.alphaTest = round4(tex.alphaTest);
@@ -337,15 +403,15 @@ export function buildGlb(meshes, { flipX = true, textures = new Map(), skin = nu
         const attributes = { POSITION: pushAccessor(positions, 'VEC3', 5126, 34962, { bounds: true }) };
         if (normals) attributes.NORMAL = pushAccessor(normals, 'VEC3', 5126, 34962);
         if (p.uvs) attributes.TEXCOORD_0 = pushAccessor(p.uvs, 'VEC2', 5126, 34962);
-        // The detail map's own coordinate set, written only where the shader really has a detail
-        // map: it is eight bytes a vertex, and a set nothing samples is a set nobody should pay for.
-        // (On the model's own meshes a primitive with a second set makes its shader detailed, so this
-        // is the rule it always was; a lower level's set under a shader the model left plain is dropped.)
-        // A primitive with no second set under a detailed shader takes the plain copy, on a lower level
-        // and on the model's own meshes alike: a few dozen of the worlds' own models mix the two under
-        // one shader, and those primitives sampled one texel of the detail map over their whole surface.
-        const plain = !p.uvs2;
-        if (p.uvs2 && secondSet(g.shader) && detailed.has(g.shader)) attributes.TEXCOORD_1 = pushAccessor(p.uvs2, 'VEC2', 5126, 34962);
+        // The coordinate sets of the detail map and of the pictures laid over the surface, written only
+        // where the shader really has one that reads them: each is eight bytes a vertex, and a set nothing
+        // samples is a set nobody should pay for. (A lower level's second set under a shader the model left
+        // plain is dropped.) A primitive with no second set under a detailed shader takes the plain copy, on
+        // a lower level and on the model's own meshes alike: a few dozen of the worlds' own models mix the
+        // two under one shader, and those primitives sampled one texel of the detail map over their whole
+        // surface.
+        const dress = dressOf(g.shader, p);
+        if (dress !== 'plain') setsRead(textures.get(g.shader), dress === 'layered').forEach((set, i) => { if (i) attributes[`TEXCOORD_${i}`] = pushAccessor(uvOf(p, set), 'VEC2', 5126, 34962); });
         if (p.colors) attributes.COLOR_0 = pushAccessor(p.colors, 'VEC4', 5121, 34962, { normalized: true });
         if (p.joints) attributes.JOINTS_0 = pushAccessor(p.joints, 'VEC4', 5123, 34962);
         if (p.weights) attributes.WEIGHTS_0 = pushAccessor(p.weights, 'VEC4', 5126, 34962);
@@ -353,7 +419,7 @@ export function buildGlb(meshes, { flipX = true, textures = new Map(), skin = nu
         const prim = {
           attributes,
           indices: pushAccessor(idx, 'SCALAR', idx instanceof Uint16Array ? 5123 : 5125, 34963),
-          material: materialFor(g.shader, plain, g.window),
+          material: materialFor(g.shader, dress, g.window),
           mode: 4,
         };
         // Morph targets: the character creator's shape sliders. A target's POSITION accessor

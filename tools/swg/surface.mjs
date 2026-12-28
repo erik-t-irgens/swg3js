@@ -7,6 +7,7 @@
 // eff.mjs imports this module and re-exports `alphaModeFor` from it; nothing here imports eff.mjs.
 import { childOf, childrenOf, findAll, find, isForm, parseIff, readCString } from './iff.mjs';
 import { shaderTextures } from './sht.mjs';
+import { LAYER_SLOTS, isHlsl, layerWords, layersByName, layersRead, samplerSlots, setNames } from './layers.mjs';
 import { decodeNormalMap, normalLayoutOf } from '../../src/swg/normalDecode.ts';
 
 /**
@@ -375,19 +376,8 @@ export function envMaskOf(pixelText, samplers) {
   return null;
 }
 
-/** Whether a program's own source is the HLSL kind (its first line says `//hlsl`) rather than ps.1.x assembly. */
-const isHlsl = (source) => /^\s*\/\/\s*hlsl\b/i.test(source ?? '');
+/** Whether a program is ps.1.x assembly. */
 const isAsm = (source) => /^\s*ps\.\d/i.test((source ?? '').replace(/^(\s*\/\/[^\n]*\n)*/, ''));
-
-/** HLSL sampler variables to the slots their registers carry, as the glow's and the mirror's readers map them. */
-function samplerSlots(text, samplers) {
-  const out = new Map();
-  for (const m of text.matchAll(/sampler\w*\s+(\w+)\s*:\s*register\s*\(\s*s(\d+)\s*\)/g)) {
-    const tag = samplers?.[Number(m[2])];
-    if (tag) out.set(m[1], tag);
-  }
-  return out;
-}
 
 /** The sampler the nearest read of `local` before `at` took (a program may reuse one local name block by block). */
 function nearestRead(text, local, at) {
@@ -598,6 +588,11 @@ const blank = (shader) => ({
   specMask: null,
   normalRead: null,
   material: null,
+  // What its program lays over what (`describeLayers`), and why not, where it names such pictures and is drawn without them; and
+  // whose coordinate set each slot of such a shader is read on (`setNames`), where that is not its own.
+  layers: null,
+  layersNot: null,
+  setsOf: {},
   anim: null,
   timing: null,
   flip: null,
@@ -652,6 +647,47 @@ function effectState(vfs, path, cache) {
   return cache.get(key);
 }
 
+/**
+ * The pictures a shader lays over its surface, put to the slots its program reads (`layersRead`), each with its coordinate set:
+ *
+ *   out.layers = { base: { slot, path, set }, over?: { slot, path, set, by, mask: { slot, path, set } }, decal?, dirt?: { ..., gain? } }
+ *
+ * A set is never guessed: the two programs say by which name a picture's is taken (`setNames`), the shader's own TCSS which set that
+ * name is. Every shader of the kind tells the set of every picture it names, and one that did not would be drawn with its MAIN
+ * alone, and `layersNot` says so. (The leading byte of an effect's PTXM is the sampler's register and no set.)
+ * A picture that does not simply repeat says so (`wrap`, sht.mjs): a badge on a floor is drawn once and its edge held clear from
+ * there on, and a band of dirt that ends at the top of its picture does not begin again.
+ * A mask the program reads and the shader does not name is one everywhere, as an unbound sampler reads: seven brushed metals of
+ * Corellia are their first picture under dirt and nothing else.
+ */
+function describeLayers(vfs, out, source, vertex) {
+  if (!out.textures.some((t) => LAYER_SLOTS.includes(t.slot))) return;
+  out.setsOf = Object.fromEntries([...setNames(source, vertex, out.pass?.samplers)].filter(([slot, name]) => slot !== name));
+  let read = layersRead(source, out.pass?.samplers);
+  if (!read) {
+    read = layersByName(out.effect);
+    out.notes.push(`its pixel program (${out.programs.pixel ?? 'none'}) says nothing of its layers that can be read: ${read ? "drawn by its family's table" : 'drawn with its main picture alone'}`);
+  }
+  if (!read?.over && !read?.decal && !read?.dirt) return;
+  const missing = [];
+  const picture = (slot) => {
+    const { path, wrap } = out.textures.find((t) => t.slot === slot) ?? {};
+    const set = out.records.texcoordSets[out.setsOf[slot] ?? slot];
+    if (!path || !vfs.has(path)) missing.push(`${slot} names no picture the archives hold`);
+    else if (set === undefined) missing.push(`it tells no coordinate set for ${slot}`);
+    return { slot, path, set, ...(wrap ? { wrap } : {}) };
+  };
+  const named = (slot) => out.textures.some((t) => t.slot === slot);
+  const made = { base: picture(read.base) };
+  const o = read.over;
+  if (o && named(o.mask)) made.over = { ...picture(o.slot), by: o.by, mask: picture(o.mask) };
+  else if (o?.by === 'mask') made.base = picture(o.slot);
+  if (read.decal) made.decal = picture(read.decal.slot);
+  if (read.dirt) made.dirt = { ...picture(read.dirt.slot), ...(read.dirt.gain ? { gain: read.dirt.gain } : {}) };
+  if (missing.length) out.layersNot = missing.join(', ');
+  else out.layers = made;
+}
+
 function describeStatic(vfs, ssht, out, cache) {
   const v = ssht.children.find(isForm);
   if (!v) return out;
@@ -659,7 +695,7 @@ function describeStatic(vfs, ssht, out, cache) {
   const inline = childOf(v, 'EFCT');
   const t = shaderTextures(ssht);
   out.main = t.main;
-  out.textures = t.slots.map((s) => ({ slot: s.slot, path: s.path }));
+  out.textures = t.slots.map((s) => ({ slot: s.slot, path: s.path, ...(s.wrap ? { wrap: s.wrap } : {}) }));
   out.mainSlot = t.slots.find((s) => s.path === t.main)?.slot ?? null;
   out.effect = nameChunk ? slashes(readCString(nameChunk.data).value) || null : null;
   out.inline = !nameChunk && !!inline;
@@ -702,6 +738,7 @@ function describeStatic(vfs, ssht, out, cache) {
   });
   out.specMask = firstPassThat(reads.map((r) => r.spec), (s) => s.kind !== 'none');
   out.normalRead = firstPassThat(reads.map((r) => r.normal), (n) => n.kind === 'read');
+  describeLayers(vfs, out, programSourceOf(vfs, pass.pixelProgram, cache), programSourceOf(vfs, pass.vertexProgram, cache));
   const sets = scrollSets(vsh);
   const rates = scrolls.get(out.mainSlot ?? 'MAIN') ?? scrolls.get('MAIN');
   if (rates && sets.set0 === 'xy') {
@@ -716,7 +753,9 @@ function describeStatic(vfs, ssht, out, cache) {
  *  -> { kind: 'SSHT'|'CSHD'|'SWTS'|'SWSH'|'OPST'|null, shader, base?, effect: string|null, inline: boolean,
  *       main: string|null, mainSlot, textures: [{ slot, path }], pass, alphaRef, scroll: { map: [u,v], alpha: [u,v]|null }|null,
  *       split: boolean, emissive, anim: { mode, seconds, frames: [path], missing: [path] }|null,
- *       timing, flip: { frames, missing: [path] }|null, programs: { vertex, pixel }, notes: [string] }
+ *       timing, flip: { frames, missing: [path] }|null, programs: { vertex, pixel }, layers, layersNot,
+ *       setsOf: { slot: name }, notes: [string] }
+ * `layers` and `setsOf` (`describeLayers`) are a static shader's alone: no flip-book of the archives stands on a layered one.
  * `anim` is null whenever a frame is missing (`flip.missing` names them); frame 1, if present, is still the main.
  */
 export function describeSurface(vfs, shaderPath, cache = new Map(), depth = 0) {
@@ -1332,21 +1371,33 @@ export function surfaceTexture(vfs, shaderPath, deps) {
   // the main is on the first, is drawn on it: the meshes carry it, and on 139 of the 324 vertex arrays
   // that draw such a shader it is not the first set scaled. Every other slot on a set the models do not
   // carry is drawn on the main's and said so (`sets`), counted by `status` and printed by `materials`.
+  //
+  // A layered surface's models carry every set its pictures read, so its relief and its shine's mask are
+  // drawn each on its own, by the name the programs take it by (`setNames`: a CNRM relief is on NRML's).
+  // With nothing laid over it a surface goes by the slot's own name still, and a CNRM whose shader tells
+  // only NRML's set is read on the first: 21 such shaders keep it elsewhere, and putting them right
+  // changes models that no step asks to be made again.
   const sets = d.records?.texcoordSets ?? {};
   const mainSet = sets[d.mainSlot ?? 'MAIN'] ?? 0;
+  const sm = d.specMask;
+  const layers = painted ? null : layerPictures(vfs, d, deps);
+  const setOf = (slot) => sets[d.setsOf[slot] ?? slot];
   const other = [];
   if (normal) {
     const set = sets[normalSlot.slot];
-    if (set === 1 && mainSet === 0) result.normal = { ...normal, set: 1 };
-    else {
-      result.normal = normal;
-      if (set !== undefined && set !== mainSet) other.push(`${normalSlot.slot} on set ${set}`);
-    }
+    result.normal = set === 1 && mainSet === 0 ? { ...normal, set: 1 } : normal;
+    if (layers) layers.reliefSet = setOf(normalSlot.slot);
+    else if (!result.normal.set && set !== undefined && set !== mainSet) other.push(`${normalSlot.slot} on set ${set}`);
   }
-  const sm = d.specMask;
-  for (const slot of new Set([sm?.kind === 'mask' ? sm.slot : null, d.envMask?.slot ?? null].filter((s) => s && s !== (d.mainSlot ?? 'MAIN')))) {
+  if (layers && sm?.kind === 'mask') layers.shineSet = setOf(sm.slot);
+  for (const slot of new Set([!layers && sm?.kind === 'mask' ? sm.slot : null, d.envMask?.slot ?? null].filter((s) => s && s !== (d.mainSlot ?? 'MAIN')))) {
     const set = sets[slot];
     if (set !== undefined && set !== mainSet) other.push(`${slot} on set ${set}`);
+  }
+  if (layers) result.layers = layers;
+  else if (d.layersNot) {
+    result.layersNot = d.layersNot;
+    log(`layers of ${shaderPath}: ${d.layersNot}, so it is drawn with its main picture alone`);
   }
   if (other.length) result.sets = other;
   // The detail map, which the client multiplies the diffuse texture by before lighting.
@@ -1357,8 +1408,10 @@ export function surfaceTexture(vfs, shaderPath, deps) {
   // 1,369 of the retail shaders carry one over 281 distinct images, and 38% of a planet's placed
   // objects draw with one, so the surfaces with it are the concrete, marble, metal and rock a town
   // is built out of, which today are flat.
+  //
+  // Its set is the second on all but eleven of them, and the shader's own word (TCSS) where it is not.
   const detail = deps.detailFor ? deps.detailFor(d.textures) : null;
-  if (detail) result.detail = detail;
+  if (detail) result.detail = (sets.DETA ?? 1) === 1 ? detail : { ...detail, set: sets.DETA };
   const treat = (f, i) => {
     const out = {};
     if (opaqueAdd || d.split) out.rgb = { path: `${f.path}#rgb`, png: png(rgbOnly(f.image)) };
@@ -1404,6 +1457,42 @@ export function surfaceTexture(vfs, shaderPath, deps) {
     result.path = `${mainPath}#bled`;
   }
   return result;
+}
+
+/**
+ * A shader's layers as the pictures a GLB embeds (`describeLayers`), each `{ path, png, set, wrap? }` with the client's own number of
+ * its set; `base` only where it is not the shader's own MAIN, repeating, on its first set, which the entry is already. A picture is
+ * embedded as it is, its alpha with it. A mask is embedded apart as its alpha alone, in all four channels, under a name of its own:
+ * it is numbers and no colour, and the same file may be a colour elsewhere in the same model (in Jabba's palace the dirt's own alpha
+ * is the mask). `surfaceTexture` puts the sets of the surface's relief and shine beside them (`reliefSet`, `shineSet`).
+ */
+function layerPictures(vfs, d, deps) {
+  if (!d.layers) return null;
+  const cache = deps.cache ?? new Map();
+  const embedded = (l, mask = false) => {
+    const path = `${slashes(l.path)}${mask ? '#mask' : ''}`;
+    const key = `\0picture:${path}`;
+    if (!cache.has(key)) {
+      const img = deps.decodeDds(vfs.read(l.path));
+      let rgba = img.rgba;
+      if (mask) {
+        rgba = new Uint8Array(img.rgba.length);
+        for (let i = 0; i < rgba.length; i++) rgba[i] = img.rgba[i | 3];
+      }
+      cache.set(key, { path, png: deps.encodePng(img.width, img.height, rgba) });
+    }
+    return { ...cache.get(key), set: l.set, ...(l.wrap ? { wrap: l.wrap } : {}) };
+  };
+  const { base, over, decal, dirt } = d.layers;
+  const out = {};
+  if (base.slot !== (d.mainSlot ?? 'MAIN') || base.set !== 0 || base.wrap) out.base = embedded(base);
+  if (over) {
+    const { set, ...mask } = embedded(over.mask, true);
+    out.over = { ...embedded(over), by: over.by, mask, maskSet: set };
+  }
+  if (decal) out.decal = embedded(decal);
+  if (dirt) out.dirt = { ...embedded(dirt), ...(dirt.gain ? { gain: dirt.gain } : {}) };
+  return out;
 }
 
 /** Whether a texture entry is drawn as a plain cut-out whose base picture is its own `png` (glb.mjs `glbImages`): the pictures the leaf bleed may touch. */
@@ -1455,6 +1544,8 @@ export function surfaceLine(entry, described = null) {
     const em = described?.emissive;
     groups.push(`glows by ${em?.kind === 'mask' ? `${em.slot}.${em.channel}` : 'a mask'} (lit and glow images)`);
   }
+  if (entry.layers) groups.push(layerWords(entry.layers));
+  else if (entry.layersNot) groups.push(`its layers not drawn: ${entry.layersNot}`);
   if (!groups.length) groups.push('as painted');
   if (described?.notes.length) groups.push(described.notes.join('; '));
   return groups.join('; ');
@@ -1490,6 +1581,15 @@ export function describeLines(d) {
   lines.push(`  material: ${d.material ? `specular ${d.material.color.join(',')} power ${d.material.power}` : 'no MATL'}; envmask ${d.envMask ? `${d.envMask.slot}.${d.envMask.channel}` : 'none'}`);
   const sets = Object.entries(d.records?.texcoordSets ?? {});
   if (sets.length) lines.push(`  coordinate sets: ${sets.map(([t, s]) => `${t} ${s}`).join(', ')}`);
+  const l = d.layers;
+  if (l) {
+    lines.push(`  layers: ${[`${l.base.slot} first`, l.over && `${l.over.slot} mixed in by ${l.over.by === 'antimask' ? 'one less ' : ''}the alpha of ${l.over.mask.slot}`, l.decal && `${l.decal.slot} laid over by its own alpha`, l.dirt && `multiplied ${l.dirt.gain ? `${l.dirt.gain} times ` : ''}by ${l.dirt.slot}`].filter(Boolean).join(', ')}`);
+    const crossed = Object.entries(d.setsOf);
+    if (crossed.length) lines.push(`  read on another's coordinate set by its programs: ${crossed.map(([slot, name]) => `${slot} on ${name}'s`).join(', ')}`);
+    const said = { 10497: 'repeats', 33071: 'holds its edge', 33648: 'mirrors' };
+    const wraps = [l.base, l.over, l.over?.mask, l.decal, l.dirt].filter((x) => x?.wrap).map((x) => `${x.slot} ${x.wrap[0] === x.wrap[1] ? said[x.wrap[0]] : `${said[x.wrap[0]]} along U, ${said[x.wrap[1]]} along V`}`);
+    if (wraps.length) lines.push(`  wrap: ${wraps.join('; ')}`);
+  } else if (d.layersNot) lines.push(`  layers: named and not drawn: ${d.layersNot}`);
   lines.push(`  main: ${d.main ?? '(none)'}${d.mainSlot ? ` (${d.mainSlot})` : ''}`);
   for (const n of d.notes) lines.push(`  note: ${n}`);
   return lines;
@@ -1519,7 +1619,8 @@ function paneLike(img) {
 }
 
 export function surfaceCounts(entries) {
-  const c = { flipBooks: 0, scrolling: 0, unlit: 0, additive: 0, glowing: 0, glowBytes: 0, glossy: 0, glossMaps: 0, detailed: 0, detailMaps: 0, detailBytes: 0, mirrored: 0, mirrorElsewhere: 0, shineUnread: 0, otherSets: 0, normalSecondSet: 0 };
+  const c = { flipBooks: 0, scrolling: 0, unlit: 0, additive: 0, glowing: 0, glowBytes: 0, glossy: 0, glossMaps: 0, detailed: 0, detailMaps: 0, detailBytes: 0, mirrored: 0, mirrorElsewhere: 0, shineUnread: 0, otherSets: 0, normalSecondSet: 0, layered: 0, layersNot: 0, layerMaps: 0, layerBytes: 0 };
+  const layered = new Map();
   const glow = new Map();
   const gloss = new Set();
   const detail = new Map();
@@ -1550,6 +1651,11 @@ export function surfaceCounts(entries) {
     if (t.spec?.mask === 'unread') c.shineUnread++;
     if (t.sets?.length) c.otherSets++;
     if (t.normal?.set === 1) c.normalSecondSet++;
+    if (t.layersNot) c.layersNot++;
+    if (t.layers) {
+      c.layered++;
+      for (const l of [t.layers.base, t.layers.over, t.layers.over?.mask, t.layers.decal, t.layers.dirt]) if (l) layered.set(l.path, l.png.length);
+    }
     if (t.emissive) {
       c.glowing++;
       glow.set(t.emissive.path, t.emissive.png.length);
@@ -1558,13 +1664,15 @@ export function surfaceCounts(entries) {
   }
   for (const n of glow.values()) c.glowBytes += n;
   for (const n of detail.values()) c.detailBytes += n;
+  for (const n of layered.values()) c.layerBytes += n;
+  c.layerMaps = layered.size;
   c.glossMaps = gloss.size;
   c.detailMaps = detail.size;
   return c;
 }
 
 export function surfaceCountsLine(c) {
-  return `surfaces: ${c.flipBooks} flip-books, ${c.scrolling} scrolling, ${c.unlit} unlit, ${c.additive} additive, ${c.glowing} glowing (${(c.glowBytes / 1e6).toFixed(1)} MB of glow images), ${c.glossy} with the shader's own gloss map (${c.glossMaps} maps), ${c.detailed} with a detail map (${c.detailMaps} maps, ${(c.detailBytes / 1e6).toFixed(1)} MB), ${c.mirrored} reflective (${c.mirrorElsewhere} whose mirror mask is not the colour texture's alpha), ${c.normalSecondSet ?? 0} with a normal map on the second coordinate set, ${c.otherSets ?? 0} reading a mask or a normal map on a set the models do not carry, ${c.shineUnread ?? 0} whose program could not be read (shine by the old rule)`;
+  return `surfaces: ${c.flipBooks} flip-books, ${c.scrolling} scrolling, ${c.unlit} unlit, ${c.additive} additive, ${c.glowing} glowing (${(c.glowBytes / 1e6).toFixed(1)} MB of glow images), ${c.glossy} with the shader's own gloss map (${c.glossMaps} maps), ${c.detailed} with a detail map (${c.detailMaps} maps, ${(c.detailBytes / 1e6).toFixed(1)} MB), ${c.layered ?? 0} with pictures laid over them (${c.layerMaps ?? 0} pictures, ${((c.layerBytes ?? 0) / 1e6).toFixed(1)} MB${c.layersNot ? `; ${c.layersNot} more drawn without theirs` : ''}), ${c.mirrored} reflective (${c.mirrorElsewhere} whose mirror mask is not the colour texture's alpha), ${c.normalSecondSet ?? 0} with a normal map on the second coordinate set, ${c.otherSets ?? 0} reading a mask or a normal map on a set the models do not carry, ${c.shineUnread ?? 0} whose program could not be read (shine by the old rule)`;
 }
 
 /**

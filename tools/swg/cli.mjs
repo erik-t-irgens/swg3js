@@ -105,6 +105,13 @@
 //                                                                  the pictures every converted model wears made ready for the graphics card, in
 //                                                                  place (packpictures.mjs), or those of the models one world wears. The last
 //                                                                  step of a conversion; it may be stopped and run again, and does what is left
+//   node tools/swg/cli.mjs surfaces <swg-dir> <out-dir> [--only=<pack>,...] [--again] [--dry-run] [--retail-only]
+//                                                                  the models that hold a surface with other pictures laid over it (ivy, moss,
+//                                                                  dirt), a cut-out pane of glass or a detail map of another set the way an
+//                                                                  older reading left them, and those alone, converted again in place
+//                                                                  (surfacePacks.mjs). For packs converted before those were read; pack-pictures
+//                                                                  and scenes come after it, and `status` asks for all three. Stop the dev server
+//                                                                  first
 //   node tools/swg/cli.mjs lods <out-dir> [--only=<pack>,...] [--dry-run]
 //                                                                  lower levels of detail for every placed model and plant the client gave
 //                                                                  none, made by meshoptimizer at about a half, a quarter and an eighth of the
@@ -233,7 +240,7 @@
 //        --core3=<dir> (travel, fittings, deeds, spawns, snapshot, mobiles, conversations: read SWGEmu's MMOCoreORB/bin/scripts
 //                       live instead of the Core3 reference in tools/swg/core3ref/; --core3=none reads neither)
 //        --no-flip (keep left-handed coordinates)  --no-textures (skip DDS decoding)
-import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 // basename by the Windows rules, which split on both slashes on every machine: an archive's paths name their folders
 // with a backslash, which node's own basename keeps on a Mac (see particle.mjs).
 import { dirname, join, relative, resolve, sep, win32 } from 'node:path';
@@ -243,6 +250,7 @@ import { detailLevels, exteriorAppearance, resolveParts } from './appearance.mjs
 import { PAINTED_WINDOWS, cutPaintedWindows } from './windowcut.mjs';
 import { LOD_FORMAT, lodMeshesFor as lodMeshesForDeps } from './lodlevels.mjs';
 import { madeLodsAsk } from './madelods.mjs';
+import { SURFACE_FORMAT, SURFACE_PACKS, redoSurfaces, surfacesBehind } from './surfacePacks.mjs';
 import { convertedSizes, isHeld, picturesStatus, readGlbHead } from './pictureRecord.mjs';
 import { decodeDds } from './dds.mjs';
 import { FLOOR_PACK_VERSION, floorBlock, floorSize, parseFloor } from './flr.mjs';
@@ -837,9 +845,9 @@ const detailCache = new Map();
  *    game is one line -- `result.rgb = diffuseColor * detailColor * light`, or with a specular map
  *    `diffuseColor * allDiffuseLight * detailColor + allSpecularLight`. So it multiplies the diffuse
  *    term and never the specular, which is what multiplying the base colour does in three.
- *  - **It reads a texture coordinate set of its own**, set 1. Every detail vertex program writes
- *    `#define textureCoordinateSetDETA textureCoordinateSet1`, and the effect file says so itself:
- *    the leading byte of each pass's PTXM is the set index, 0 on MAIN, 1 on DETA, 2 on SPEC.
+ *  - **It reads a texture coordinate set of its own**, set 1 on all but eleven shaders, and each shader says
+ *    which in its own TCSS, which `surfaceTexture` puts beside the picture (`detail.set`) where it is another.
+ *    (The leading byte of a pass's PTXM is the sampler's register, and tells no set.)
  *  - **That set is not the main one scaled.** Over the 12,632 retail vertex arrays belonging to a
  *    detail shader, only 60.7% fit `u1 = a*u0 + b` at all and the rest miss by up to 137 texture
  *    units, so a per-material tiling factor would have been wrong on four surfaces in ten and the
@@ -1013,6 +1021,26 @@ const LOD_DEPS = {
     return m.groups;
   },
 };
+/** The pieces of this run's models drawn without the pictures their shader lays over them, by the shader: how many, which coordinate sets they lack, on which models. */
+const plainLayers = new Map();
+/**
+ * A piece whose corners carry fewer coordinate sets than its shader's pictures read (a hundred of the client's own, most of them
+ * one wall of the player association halls): drawn with the first picture alone, and said at the end of the run.
+ */
+function notePlainLayers(shader, sets, model) {
+  if (!plainLayers.size) process.once('exit', printPlainLayers);
+  if (!plainLayers.has(shader)) plainLayers.set(shader, { pieces: 0, sets: new Set(), models: new Set() });
+  const p = plainLayers.get(shader);
+  p.pieces++;
+  for (const s of sets) p.sets.add(s);
+  p.models.add(model);
+}
+function printPlainLayers() {
+  const all = [...plainLayers].sort((a, b) => b[1].pieces - a[1].pieces);
+  console.log(`layers: ${all.reduce((n, [, p]) => n + p.pieces, 0)} pieces are drawn without the pictures laid over their surface, their corners having no coordinates for them:`);
+  for (const [shader, p] of all) console.log(`  ${String(p.pieces).padStart(4)}  ${shader}, no set ${[...p.sets].sort().join(' or ')} (${[...p.models].slice(0, 3).join(', ')}${p.models.size > 3 ? `, and ${p.models.size - 3} more` : ''})`);
+}
+
 /** The archives `LOD_DEPS.meshGroups` reads from, set by `lodMeshesFor`'s one caller. */
 let activeVfs = null;
 function lodMeshesFor(vfs, source, finestGroups) {
@@ -1067,7 +1095,7 @@ function convertOne(vfs, appearancePath, outFile, opts = {}) {
       }
     }
   }
-  const glb = buildGlb(meshes, { flipX, textures, lods: lodInfo?.meshes ?? [] });
+  const glb = buildGlb(meshes, { flipX, textures, lods: lodInfo?.meshes ?? [], onPlain: (shader, sets) => notePlainLayers(shader, sets, basename(outFile).replace(/\.glb(\.part)?$/i, '')) });
   mkdirSync(dirname(outFile), { recursive: true });
   writeFileSync(outFile, glb);
   const trisOf = (groups) => groups.reduce((n, g) => n + g.primitives.reduce((m, p) => m + p.indices.length / 3, 0), 0);
@@ -3141,6 +3169,8 @@ function packStatus(dir) {
   const wantHorizon = [];
   /** The packs whose models with no levels of their own have none made, or have changed since (`lods`, madelods.mjs), each with why. */
   const wantMadeLods = [];
+  /** The packs that do not say their layered surfaces, their glass and their detail maps are read as they are now (`surfaces`). */
+  const wantSurfaces = [];
   // A folder with some worlds converted asks for a missing one alone (a world added to the list since, Hoth among
   // them), since `snapshot all` would convert every world again; a folder with none asks for them all in one run.
   const anyPacked = GAME_PLANETS.some((p) => existsSync(join(dir, p, 'manifest.json')));
@@ -3397,6 +3427,9 @@ function packStatus(dir) {
     // own, gathered into one run over every pack below.
     const madeLodsWhy = placed ? madeLodsAsk(packDir, manifest, planet) : null;
     if (madeLodsWhy) wantMadeLods.push(madeLodsWhy);
+    // The few models that hold a layered surface, a cut-out pane or a detail map as an older reading left them (`surfaces`,
+    // surfacePacks.mjs): an `if` of its own, gathered into one run over every pack below.
+    if (placed && surfacesBehind(manifest, MATERIAL_FORMAT)) wantSurfaces.push(planet);
   }
   // The copies of yours (the race drawer's fourth wave): each one's own walk grid, baked from its source's pack under its own
   // key (`gridCopies`), asked for while it has none or one its source's layout or its own edit files have moved past. A
@@ -3773,6 +3806,10 @@ function packStatus(dir) {
   // stands by its template: an `if` of its own.
   const galleryInteriors = gallery && existsSync(join(dir, 'gallery', 'gallery.json')) ? interiorsStale(join(dir, 'gallery'), dir) : null;
   if (galleryInteriors) need(`interiors <swg-dir> ${dir} --retail-only`, `the gallery's buildings' furniture is not written, or was written before what it reads (${galleryInteriors}): a building of the gallery put down by the world editor stands empty`);
+  // The models that hold a surface the way an older reading left it: the packs that are no world beside every world, one run
+  // for all of them, and before the made levels', which it writes into.
+  for (const p of SURFACE_PACKS) if (surfacesBehind(p === 'gallery' ? gallery : p === 'props' ? propsPack : p === 'weapons' ? weapons : readJson(join(dir, p, 'manifest.json')), MATERIAL_FORMAT)) wantSurfaces.push(p);
+  if (wantSurfaces.length) need(`surfaces <swg-dir> ${dir} --retail-only`, `${wantSurfaces.length} pack${wantSurfaces.length === 1 ? ' was' : 's were'} converted before the ivy, moss and dirt laid over a surface were drawn, and may hold table tops and windscreens cut out of their glass (${wantSurfaces.slice(0, 4).join(', ')}${wantSurfaces.length > 4 ? ', ...' : ''}): only the models that wear one are converted again`);
   // The levels made for the models the client gave none (`lods`): the gallery's beside every world's, one run for all of
   // them, which reads no archive and so takes no <swg-dir>.
   const galleryMadeLods = gallery ? madeLodsAsk(join(dir, 'gallery'), gallery, 'the gallery') : null;
@@ -3910,6 +3947,8 @@ function packStatus(dir) {
     else if (!sceneMan) need(`scenes ${dir}`, 'the creation and selection screens have no places to stand a character in (scenes/)');
     else if (sceneMan.format !== 1) need(`scenes ${dir}`, `the places were built in an older format (${sceneMan.format})`);
     else if (stalePacks.length) need(`scenes ${dir}`, `worlds converted since their places were built (${stalePacks.join(', ')})`);
+    // Copies of the worlds' models, so one made of a pack whose surfaces were converted again since is as old as that was.
+    else if ((sceneMan.surfaceFormat ?? 0) < SURFACE_FORMAT && (sceneMan.packs ?? []).every((p) => (readQuiet(join(dir, p, 'manifest.json'))?.surfaceFormat ?? 0) >= SURFACE_FORMAT)) need(`scenes ${dir}`, 'the places were built before the ivy, moss and dirt laid over a surface were drawn');
     else console.log(`  places: ${sceneMan.places.length} for the creation and selection screens, ${sceneMan.models} models, ${(sceneMan.bytes / 1048576).toFixed(0)} MB`);
   }
   // The volumetric clouds. Asked for, although the setting itself is off by default, because with
@@ -4562,6 +4601,7 @@ async function snapshotPlanet(vfs, planet, outDir) {
     manifest.categories = snapshotCategories(manifest.categories);
     manifest.categories.layout = [...models.values()].filter((m) => m && !m.failed);
     manifest.materialFormat = MATERIAL_FORMAT;
+    manifest.surfaceFormat = SURFACE_FORMAT;
     // The placed models and the flora carry their lower detail levels from this run on (step 7).
     manifest.lodFormat = LOD_FORMAT;
     const flora = lastTemplate ? convertFlora(vfs, lastTemplate, outDir, manifest) : { models: 0, missing: 0, families: 0 };
@@ -4600,7 +4640,7 @@ async function snapshotPlanet(vfs, planet, outDir) {
 
 /** What the mobiles units' conversion code is, so a record written by other code is noticed. */
 function mobilesCodeStamp() {
-  const modules = ['mobiles.mjs', 'mobilescan.mjs', 'skeletal.mjs', 'glb.mjs', 'texrender.mjs', 'customize.mjs', 'sht.mjs', 'dds.mjs', 'tga.mjs', 'png.mjs', 'eff.mjs', 'iff.mjs', 'objtemplate.mjs', 'mounts.mjs', 'surface.mjs', '../../src/swg/normalDecode.ts'];
+  const modules = ['mobiles.mjs', 'mobilescan.mjs', 'skeletal.mjs', 'glb.mjs', 'texrender.mjs', 'customize.mjs', 'sht.mjs', 'dds.mjs', 'tga.mjs', 'png.mjs', 'eff.mjs', 'iff.mjs', 'objtemplate.mjs', 'mounts.mjs', 'surface.mjs', 'layers.mjs', '../../src/swg/normalDecode.ts'];
   const texts = modules.map((f) => readFileSync(new URL(`./${f}`, import.meta.url), 'utf8'));
   // cli.mjs changes for every command, so only the functions a unit runs are taken from it.
   for (const fn of [convertSat, skinnedTexture, textureFor, normalFor, surfaceFor, alphaFromEffect, noteVariables, customizationList, convertWearableMesh]) texts.push(String(fn));
@@ -6158,7 +6198,7 @@ switch (cmd) {
       { log: console.log },
     );
     const weaponsOurs = Number.isFinite(limit) ? null : oursStamp(ours, 'weapons', oursBuilt.weapons.length, oursBuilt.missing);
-    const manifest = withLate({ classes: WEAPON_CLASSES, weapons, skipped, saberColors, effects, powers, materialFormat: MATERIAL_FORMAT, ...(weaponsOurs ? { ours: weaponsOurs } : {}) }, vfs, 'weapons');
+    const manifest = withLate({ classes: WEAPON_CLASSES, weapons, skipped, saberColors, effects, powers, materialFormat: MATERIAL_FORMAT, surfaceFormat: SURFACE_FORMAT, ...(weaponsOurs ? { ours: weaponsOurs } : {}) }, vfs, 'weapons');
     writeFileSync(join(outDir, 'manifest.json'), JSON.stringify(manifest, null, 2));
     console.log(`-> ${outDir}: ${weapons.length} weapons in ${models.size} models, ${skipped.length} left out (listed in manifest.json; I in game opens the rack, the Weapons tab); ${fxCache.size} weapon effect rows, ${particleCountFor(outDir)} particle effects; ${weapons.filter((w) => w.name).length} named, ${weapons.filter((w) => w.icon).length} with icons`);
     if (powers.skipped.length) console.log(`   the Force's files left out:\n${powers.skipped.map((s) => `     ${s.file}  (${s.why})`).join('\n')}`);
@@ -7093,6 +7133,8 @@ switch (cmd) {
     writeFileSync(join(outDir, 'layout.json'), JSON.stringify({ planet: 'gallery', center: { x: 0, z: 0 }, radius: null, objects: g.objects }));
     // A run of some sections keeps the others' models as they were, so it keeps their material format too.
     let galleryFormat = MATERIAL_FORMAT;
+    // And what says their layered pictures, their glass and their detail maps are read as they are now (surfacePacks.mjs).
+    let gallerySurfaces = SURFACE_FORMAT;
     // And its detail levels' stamp, the same way (step 7).
     let galleryLods = LOD_FORMAT;
     // And the vehicles' paint stamp, which only a run that built the vehicles writes.
@@ -7109,6 +7151,7 @@ switch (cmd) {
       try {
         const was = JSON.parse(readFileSync(join(outDir, 'manifest.json'), 'utf8'));
         galleryFormat = was.materialFormat ?? 1;
+        gallerySurfaces = was.surfaceFormat ?? 0;
         galleryLods = was.lodFormat ?? 0;
         if (!paintMaker) {
           galleryPaint = was.paintFormat ?? 0;
@@ -7118,6 +7161,7 @@ switch (cmd) {
         galleryLate = lateFor(vfs, 'gallery', { partial: true, old: was });
       } catch {
         galleryFormat = 1;
+        gallerySurfaces = 0;
         galleryLods = 0;
         galleryLate = null;
       }
@@ -7132,7 +7176,7 @@ switch (cmd) {
       for (const n of paintNotes) console.log(`   paint: ${n}`);
     }
     const galleryModels = [...models.values()].filter((m) => m && !m.failed);
-    writeFileSync(join(outDir, 'manifest.json'), JSON.stringify({ planet: 'gallery', materialFormat: galleryFormat, lodFormat: galleryLods, ...(galleryPaint ? { paintFormat: galleryPaint } : {}), ...(galleryBody ? { bodyFormat: galleryBody } : {}), ...(galleryOurs ? { ours: galleryOurs } : {}), ...(galleryLate ? { late: galleryLate } : {}), categories: { layout: galleryModels } }, null, 2));
+    writeFileSync(join(outDir, 'manifest.json'), JSON.stringify({ planet: 'gallery', materialFormat: galleryFormat, ...(gallerySurfaces ? { surfaceFormat: gallerySurfaces } : {}), lodFormat: galleryLods, ...(galleryPaint ? { paintFormat: galleryPaint } : {}), ...(galleryBody ? { bodyFormat: galleryBody } : {}), ...(galleryOurs ? { ours: galleryOurs } : {}), ...(galleryLate ? { late: galleryLate } : {}), categories: { layout: galleryModels } }, null, 2));
     console.log(lodSummaryLine('gallery', galleryModels));
     writeFileSync(join(outDir, 'gallery.json'), JSON.stringify({ sections: g.sections, anims: g.anims }));
     writeFloors(outDir, galleryModels.map((m) => m.id));
@@ -8548,7 +8592,7 @@ switch (cmd) {
     const interiorBuilt = whole ? P.buildInteriorProps(ilfTemplatesOf(vfs), { convert, describe: (template, id) => describeItem(vfs, template, id, itemCaches), appearanceOf }) : { props: [], skipped: [], worn: 0 };
     props.push(...interiorBuilt.props);
     skipped.push(...interiorBuilt.skipped);
-    const manifest = withLate({ version: P.PROPS_PACK_VERSION, materialFormat: MATERIAL_FORMAT, skeletalFormat: P.PROPS_SKELETAL_FORMAT, skeletalPose, ...(whole ? { ours: oursStamp(ours, 'props', oursBuilt.props.length, oursBuilt.missing) ?? undefined, interiorFormat: P.PROPS_INTERIOR_FORMAT } : {}), props, models: [...models.values()].filter((m) => !m.failed), skipped }, vfs, 'props');
+    const manifest = withLate({ version: P.PROPS_PACK_VERSION, materialFormat: MATERIAL_FORMAT, surfaceFormat: SURFACE_FORMAT, skeletalFormat: P.PROPS_SKELETAL_FORMAT, skeletalPose, ...(whole ? { ours: oursStamp(ours, 'props', oursBuilt.props.length, oursBuilt.missing) ?? undefined, interiorFormat: P.PROPS_INTERIOR_FORMAT } : {}), props, models: [...models.values()].filter((m) => !m.failed), skipped }, vfs, 'props');
     writeFileSync(join(outDir, 'manifest.json'), JSON.stringify(manifest, null, 1));
     const c = P.propCounts(manifest);
     console.log(`-> ${outDir}: ${c.props} props in ${c.models} models over ${c.groups} groups; ${c.named} named, ${c.iconed} with a picture, ${skipped.length} left out`);
@@ -9092,7 +9136,7 @@ switch (cmd) {
         console.warn(`  door model ${a} would not convert: ${err.message}`);
       }
     }
-    writeFileSync(join(doorsDir, 'manifest.json'), JSON.stringify(withLate({ planet: 'doors', version: DOORS_PACK_VERSION, materialFormat: MATERIAL_FORMAT, categories: { doors: models } }, vfs, 'doors'), null, 1));
+    writeFileSync(join(doorsDir, 'manifest.json'), JSON.stringify(withLate({ planet: 'doors', version: DOORS_PACK_VERSION, materialFormat: MATERIAL_FORMAT, surfaceFormat: SURFACE_FORMAT, categories: { doors: models } }, vfs, 'doors'), null, 1));
     console.log(`doors: ${total.doors} doors in ${total.withDoors} of ${total.buildings} portal buildings over ${total.packs} packs; ${models.length} door models -> ${doorsDir}${failed ? ` (${failed} would not convert)` : ''}`);
     const rc = readDoors.counts;
     console.log(`  read ${rc.files} portal files: ${rc.sides} portal sides name a style, ${rc.doors} doors${rc.unplaced ? `, ${rc.unplaced} in a portal lying flat with no hardpoint left out` : ''}${rc.disagree ? `, ${rc.disagree} whose two sides name different styles (the first side's taken)` : ''}${rc.missingStyle ? `, ${rc.missingStyle} naming a style the table has not got` : ''}${rc.forceField ? `, ${rc.forceField} force fields left out` : ''}${rc.disabled ? `, ${rc.disabled} in a disabled portal left out` : ''}`);
@@ -9542,7 +9586,8 @@ switch (cmd) {
       // A nest whose model is already on disk is kept only while the last run's manifest stood for models at
       // this material format and this mount's late world; otherwise it is converted again (`nestModels` in
       // spawnpack.mjs says why, `keptStale` in finalnames.mjs what is asked).
-      const modelsStale = keptStale(recordAt(join(dir, 'manifest.json')), spawnVfs, 'spawns');
+      const nestsWere = recordAt(join(dir, 'manifest.json'));
+      const modelsStale = keptStale(nestsWere, spawnVfs, 'spawns') || surfacesBehind(nestsWere, MATERIAL_FORMAT);
       const { nests: madeNests, made, failed } = sp.nestModels(wanted, {
         resolve: (template) => {
           const r = resolveTemplateMesh(spawnVfs, template, cache);
@@ -9639,7 +9684,7 @@ switch (cmd) {
           // The camps' and nests' pieces are models converted here, which carried no material stamp. Written
           // only by a run that made them (one with the archives): a run without them makes no model, and a
           // stamp from it would stand for nothing and stop `status` asking for the run that does.
-          ...(options.swg ? { materialFormat: MATERIAL_FORMAT } : {}),
+          ...(options.swg ? { materialFormat: MATERIAL_FORMAT, surfaceFormat: SURFACE_FORMAT } : {}),
           // And its late stamp the same way (finalnames.mjs): only a run with the archives read any of them.
           ...(options.swg && lateStampOf(spawnVfs, 'spawns') ? { late: lateStampOf(spawnVfs, 'spawns') } : {}),
           source: 'core3',
@@ -9950,6 +9995,91 @@ switch (cmd) {
     const r = await makeHullShapes(pos[1], { only: options.only ? String(options.only) : null });
     if (!r.files) console.log(options.only ? `shapes: no ship's or speeder's model has "${options.only}" in its path, so nothing was made` : 'shapes: no ships and no speeders are converted yet, so there is nothing to outline (run ships and gallery first)');
     else console.log(`shapes: ${r.parts} parts over ${r.files} models (${r.made} made now, ${r.files - r.made} as they were), ${r.trimmed} wires, masts and gun barrels left out, ${r.simpler} held to fewer parts by name, ${r.shells} with a shell for smaller ships to fly round, ${r.filled ? `${r.filled} with a gap a fighter fits in still filled, ` : ''}${r.short} not brought that close, ${r.empty} with no body to outline; ${((performance.now() - t0) / 1000).toFixed(0)} s, ${r.to}`);
+    break;
+  }
+
+  case 'surfaces': {
+    // <swg-dir> <out-dir> [--only=<pack>,...] [--again] [--dry-run]: the models that hold a layered surface, a cut-out pane or a
+    // detail map the way an older reading left them, and those alone, converted again in place (`tools/swg/surfacePacks.mjs`).
+    // Each is held to the file it takes the place of, so nothing else of its pack is touched, and is given its made levels again.
+    // `pack-pictures` packs them after it, and `scenes` makes its copies of them. It may be stopped and run again.
+    if (!pos[2]) usage();
+    const root = pos[2];
+    const dry = flags.has('--dry-run');
+    const only = options.only ? new Set(String(options.only).split(',').map((s) => s.trim()).filter(Boolean)) : null;
+    const vfs = mount(pos[1]);
+    const { loadSimplifier, madeLodsForPack } = await import('./madelods.mjs');
+    if (!dry) await loadSimplifier();
+    const kinds = new Map();
+    /** What a shader's reading comes to now, of the three things an older one got wrong. */
+    const kindOf = (name) => {
+      const shader = String(name ?? '').replace(/\\/g, '/').toLowerCase();
+      if (!kinds.has(shader)) {
+        const kind = { layers: false, glass: false, detail: false };
+        if (vfs.has(shader)) {
+          const d = describeSurface(vfs, shader, surfaceCache);
+          kind.layers = !!d.layers;
+          kind.detail = (d.records?.texcoordSets.DETA ?? 1) !== 1 && d.textures.some((t) => t.slot === 'DETA');
+          // A picture blended over what lies behind it, writing no depth: glass where its own picture says so.
+          if (d.pass?.alphaBlend && !d.pass.zWrite) kind.glass = !!textureFor(vfs, shader)?.translucent;
+        }
+        kinds.set(shader, kind);
+      }
+      return kinds.get(shader);
+    };
+    /** What a model was converted from: its row's own word where it has one, else the mesh its node is named for or an appearance of its file's name. */
+    const sourcesOf = (row, kind, json, file) => {
+      const opts = { ...(kind === 'flora' ? { cards: true } : {}), ...(row?.paint ? { paint: true } : {}) };
+      const list = [];
+      const from = (named, levels) => {
+        if (!named || !vfs.has(named)) return;
+        const r = resolveAppearanceToMesh(vfs, named);
+        if (r.skip || r.skeletal || r.particle) return;
+        const single = r.parts.length === 1 && !r.parts[0].transform && !r.effects?.length && !r.parts[0].hardpoints?.length;
+        list.push({ path: single ? r.parts[0].mesh : r.appearance, opts: { ...opts, ...(levels ? { lods: r.appearance } : {}) } });
+      };
+      // A vehicle's source says which appearance it is the body of, after its own.
+      from((row?.source ?? row?.appearance)?.replace(/ \(.*$/, ''), !!row?.lods);
+      const node = String(json.nodes?.[json.scenes?.[json.scene ?? 0]?.nodes?.[0]]?.name ?? '');
+      for (const named of [`appearance/mesh/${node}.msh`, ...['apt', 'lod', 'cmp', 'pob'].map((x) => `appearance/${basename(file).replace(/\.glb$/i, '')}.${x}`)]) from(named, false);
+      return list;
+    };
+    const total = { packs: 0, models: 0, old: 0, made: 0, refused: [], strays: [], skinned: [] };
+    const t0 = Date.now();
+    for (const pack of readdirSync(root).sort()) {
+      if (only && !only.has(pack)) continue;
+      const packDir = join(root, pack);
+      const manifest = recordAt(join(packDir, 'manifest.json'));
+      if (!manifest || (!flags.has('--again') && !surfacesBehind(manifest, MATERIAL_FORMAT))) continue;
+      const stood = statSync(join(packDir, 'manifest.json'));
+      const t1 = Date.now();
+      let c;
+      try {
+        c = redoSurfaces(packDir, { kindOf, sourcesOf, convert: (path, to, opts) => convertOne(vfs, path, to, opts).lods, dryRun: dry });
+        if (c.made && manifest.madeLods) madeLodsForPack(packDir);
+        // The rooms' furniture and the objects' effects are asked for again when a pack's manifest is newer than they are, and what
+        // they read of it is as it was: it keeps its time. What is made of the models themselves goes by the stamp.
+        if (!dry) utimesSync(join(packDir, 'manifest.json'), stood.atime, stood.mtime);
+      } catch (err) {
+        console.log(`  ${pack}: failed (${err.message})${isHeld(err) ? ': a file is held open; stop the dev server and run it again' : ''}`);
+        process.exitCode = 1;
+        continue;
+      }
+      total.packs++;
+      for (const k of ['models', 'old', 'made']) total[k] += c[k];
+      for (const k of ['refused', 'strays']) total[k].push(...c[k].map(([f, why]) => `${pack}/${f} (${why})`));
+      total.skinned.push(...c.skinned.map((f) => `${pack}/${f}`));
+      if (c.old) console.log(`  ${pack}: ${c.old} of ${c.models} models (${c.kinds.layers} with pictures laid over a surface, ${c.kinds.glass} with glass cut out, ${c.kinds.detail} with a detail map of another set)${dry ? '' : `, ${c.made} converted again; ${((Date.now() - t1) / 1000).toFixed(1)}s`}`);
+    }
+    if (total.skinned.length) console.log(`  ${total.skinned.length} are made from a skeleton, which only their pack's own command does: ${total.skinned.join(', ')}`);
+    if (total.strays.length) console.log(`  ${total.strays.length} files that nothing of their pack names were left as they were: ${total.strays.map((s) => s.replace(/ \(.*$/, '')).join(', ')}`);
+    if (total.refused.length) {
+      console.log(`  ${total.refused.length} left as they were: ${total.refused.join('; ')}`);
+      console.log("  a file another program holds open is done by the next run, the dev server stopped; one that is another model now, by the command that wrote its pack (a world's snapshot, the gallery, the props)");
+      process.exitCode = 1;
+    }
+    console.log(`surfaces: ${total.packs} packs looked at, ${dry ? `${total.old} of ${total.models} models to convert again (a dry run: nothing written)` : `${total.made} of ${total.models} models converted again`} in ${((Date.now() - t0) / 1000).toFixed(1)}s${dry || !total.made ? '' : '; pack-pictures and scenes come after it'}`);
+    vfs.close();
     break;
   }
 

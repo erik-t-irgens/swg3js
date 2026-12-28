@@ -35,7 +35,21 @@ export function effectAlphaMode(effect) {
   return 'OPAQUE';
 }
 
-/** All texture slots of a shader, with the main (diffuse) slot resolved. */
+// How a picture goes on past its edge, by the client's own numbers, in glTF's: 0 repeats, 1 mirrors, 2 and 3 hold the edge.
+// Anything else is no such number (seven retail records hold a 5 in all three), and repeats.
+const WRAPS = { 1: 33648, 2: 33071, 3: 33071 };
+
+/**
+ * How a slot's picture wraps along its two sides, `[u, v]` in glTF's numbers, or null where it repeats both ways, which nearly
+ * all do. The two bytes stand after the tag and the placeholder's byte; the oldest form of the record has neither.
+ */
+function slotWrap(data) {
+  if (data.length < 11) return null;
+  const [u, v] = [data[5], data[6]].map((n) => WRAPS[n] ?? 10497);
+  return u === 10497 && v === 10497 ? null : [u, v];
+}
+
+/** All texture slots of a shader, with the main (diffuse) slot resolved; `wrap` where a picture does not simply repeat (`slotWrap`). */
 export function shaderTextures(root) {
   const slots = [];
   for (const txm of findAll(root, 'TXM ')) {
@@ -44,7 +58,8 @@ export function shaderTextures(root) {
     const data = childrenOf(versionForm, 'DATA')[0];
     const name = childrenOf(versionForm, 'NAME')[0];
     if (!data || !name) continue;
-    slots.push({ slot: slotTag(data.data, versionForm.type), path: readCString(name.data).value });
+    const wrap = slotWrap(data.data);
+    slots.push({ slot: slotTag(data.data, versionForm.type), path: readCString(name.data).value, ...(wrap ? { wrap } : {}) });
   }
   const main = slots.find((s) => s.slot === 'MAIN') ?? slots.find((s) => !/^(NRML|DOT3|ENVM|CNRM|SPEC)$/.test(s.slot)) ?? slots[0] ?? null;
   return { main: main ? main.path : null, slots, effect: shaderEffect(root), alphaMode: effectAlphaMode(shaderEffect(root)) };

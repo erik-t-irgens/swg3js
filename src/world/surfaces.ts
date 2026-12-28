@@ -25,6 +25,26 @@ export interface SwgSurface {
   blend?: 'add';
   /** The detail map's glTF texture index: multiplied into the base colour at the second UV set. */
   detail?: number;
+  /** The pictures laid over the base colour after the detail map. */
+  layers?: SwgLayers;
+}
+
+/** A picture laid over a surface: its glTF texture index, and the number of the coordinate set in the file it is read at. */
+export interface SwgLayer {
+  map: number;
+  set: number;
+}
+
+/**
+ * What the game lays over a surface's own picture, in the order it goes on after the detail map. `over`: a second picture mixed
+ * in as much as a mask's alpha says ('mask') or as much as it leaves ('antimask': moss on bark, two bricks in one wall). `decal`:
+ * a picture on top of that by its own alpha (ivy on a wall). `dirt`: multiplied in last, and `gain` 2 where the client doubles
+ * what comes out (its dodge).
+ */
+export interface SwgLayers {
+  over?: SwgLayer & { by: 'mask' | 'antimask'; mask: number; maskSet: number };
+  decal?: SwgLayer;
+  dirt?: SwgLayer & { gain?: number };
 }
 
 /** What the loader plugin needs to resolve a material's indices. */
@@ -34,6 +54,8 @@ export interface SurfaceContext {
   referenced: Set<number>;
   /** One load's flip-books by their frames, glows, mode and seconds, so two materials of one shader share one track. */
   trackByKey: Map<string, string>;
+  /** One load's layers by what the file says of them, so a material and its vertex-colour copy share one record. */
+  layersByKey?: Map<string, string>;
 }
 
 /**
@@ -132,6 +154,82 @@ class DetailRec {
   }
 }
 
+/** The pictures a surface's layers may read, in the order their coordinate sets are kept (`LayersRec.sets`). */
+export const LAYER_SLOTS = ['over', 'mask', 'decal', 'dirt'] as const;
+export type LayerSlot = (typeof LAYER_SLOTS)[number];
+
+/**
+ * The client multiplies a dirt layer in, and doubles it, on colours as they are shown; the light is worked out here on the
+ * light itself, where a shown colour twice as bright is this power of two as bright. A dirt of middle grey then leaves the
+ * wall as it is, as it does there.
+ */
+const SHOWN_TO_LIGHT = 2.2;
+
+/**
+ * What is laid over one shader's surface in one loaded GLB, shared by every material that draws it and found again the way a
+ * detail map is, by an id in `userData`. It holds what differs between two surfaces drawn by one program: the pictures, the
+ * coordinate set of each, and the three numbers beside them.
+ */
+export class LayersRec {
+  readonly id: string;
+  readonly name: string;
+  readonly pictures: Record<LayerSlot, THREE.Texture | null>;
+  /** Each picture's coordinate set, in the order of `LAYER_SLOTS`. */
+  readonly sets: THREE.Vector4;
+  /**
+   * How much of `over` a mask's alpha `a` lets in is `a * y + x` (0 and 1 for a mask, 1 and -1 for one read the other way
+   * round); `z` is what the dirt is multiplied by as it goes on.
+   */
+  readonly ways: THREE.Vector3;
+  /** The textures this record disposes: those no material slot names and the game's list of pictures does not keep. */
+  owned: THREE.Texture[];
+  readonly materials: THREE.Material[] = [];
+
+  constructor(id: string, name: string, pictures: Record<LayerSlot, THREE.Texture | null>, says: SwgLayers, owned: THREE.Texture[]) {
+    this.id = id;
+    this.name = name;
+    this.pictures = pictures;
+    this.sets = new THREE.Vector4(says.over?.set ?? 0, says.over?.maskSet ?? 0, says.decal?.set ?? 0, says.dirt?.set ?? 0);
+    const turned = says.over?.by === 'antimask';
+    this.ways = new THREE.Vector3(turned ? 1 : 0, turned ? -1 : 1, (says.dirt?.gain ?? 1) ** SHOWN_TO_LIGHT);
+    this.owned = owned;
+  }
+
+  /** Whether a picture of these is read at a coordinate set. */
+  reads(set: number): boolean {
+    return LAYER_SLOTS.some((slot, i) => this.pictures[slot] !== null && this.sets.getComponent(i) === set);
+  }
+}
+
+/** The coordinate sets a geometry may carry past its first. */
+const EXTRA_SETS = ['uv1', 'uv2', 'uv3'] as const;
+
+/**
+ * A geometry's coordinate sets past the first put side by side in one buffer. A card takes eight buffers of vertices for one
+ * draw and a wall with four sets, a normal, a colour and its instances' places fills all eight; so held they take six, and a
+ * body's bones still fit. Answers whether they were put together: not where there are fewer than two, or where one is held
+ * another way already. Every model loaded has it done, layered or not: three tells two geometries apart by what they carry and
+ * not by how it is held, so two held differently would be drawn by one pipeline that reads one of them wrong.
+ */
+export function joinExtraSets(geometry: THREE.BufferGeometry): boolean {
+  const names = EXTRA_SETS.filter((n) => geometry.hasAttribute(n));
+  if (names.length < 2) return false;
+  const from = names.map((n) => geometry.getAttribute(n));
+  const count = from[0].count;
+  if (from.some((a) => (a as THREE.InterleavedBufferAttribute).isInterleavedBufferAttribute || a.itemSize !== 2 || a.count !== count || !(a.array instanceof Float32Array))) return false;
+  const stride = names.length * 2;
+  const all = new Float32Array(count * stride);
+  from.forEach((a, k) => {
+    for (let i = 0; i < count; i++) {
+      all[i * stride + k * 2] = a.array[i * 2];
+      all[i * stride + k * 2 + 1] = a.array[i * 2 + 1];
+    }
+  });
+  const buffer = new THREE.InterleavedBuffer(all, stride);
+  names.forEach((n, k) => geometry.setAttribute(n, new THREE.InterleavedBufferAttribute(buffer, 2, k * 2)));
+  return true;
+}
+
 type Mapped = THREE.Material & { map?: THREE.Texture | null; emissiveMap?: THREE.Texture | null; alphaMap?: THREE.Texture | null; fog?: boolean };
 
 /** A 1x1 black glow, standing in for a frame whose glow the converter left empty: the emissive slot never empties, so the program never changes. */
@@ -164,6 +262,7 @@ export class AnimatedSurfaces {
   private readonly tracks = new Map<string, Track>();
   private readonly scrolls = new Map<string, ScrollRec>();
   private readonly details = new Map<string, DetailRec>();
+  private readonly layered = new Map<string, LayersRec>();
   private readonly activeTracks: Track[] = [];
   private readonly activeScrolls: ScrollRec[] = [];
   private readonly ownedRefs = new Map<THREE.Texture, number>();
@@ -221,6 +320,21 @@ export class AnimatedSurfaces {
     return id;
   }
 
+  /** Called by the plugin (and tests): what is laid over one shader's surface. `owned` are the textures no material slot names. */
+  registerLayers(name: string, pictures: Partial<Record<LayerSlot, THREE.Texture | null>>, says: SwgLayers, owned: THREE.Texture[] = []): string {
+    const id = `layers${++this.nextId}`;
+    const own = [...new Set(owned)];
+    for (const tex of own) this.ownedRefs.set(tex, (this.ownedRefs.get(tex) ?? 0) + 1);
+    this.layered.set(id, new LayersRec(id, name, { over: null, mask: null, decal: null, dirt: null, ...pictures }, says, own));
+    return id;
+  }
+
+  /** What is laid over the surface a material's `userData.swgLayers` names, or null. */
+  layersOf(m: THREE.Material | null | undefined): LayersRec | null {
+    const id = m?.userData?.swgLayers as string | undefined;
+    return (id ? this.layered.get(id) : null) ?? null;
+  }
+
   /** Set by the game's one list of pictures (`sharedImages.ts`): whether a texture is on it, and so never disposed here. */
   listed: ((t: THREE.Texture) => boolean) | null = null;
 
@@ -230,19 +344,30 @@ export class AnimatedSurfaces {
   }
 
   /**
-   * The textures a material reads beside its slots, a flip-book's frames and glows and a detail layer's picture, each put
-   * through `on` and what that answers read from then on: how the list of pictures puts them on the textures it keeps, and
-   * counts who wears them.
+   * The textures a material reads beside its slots, a flip-book's frames and glows, a detail layer's picture and what is laid
+   * over it, each put through `on` and what that answers read from then on: how the list of pictures puts them on the textures
+   * it keeps, and counts who wears them.
    */
   beside(m: THREE.Material, on: (t: THREE.Texture) => THREE.Texture): void {
-    const track = this.tracks.get(m.userData.swgTrack as string);
-    if (track) {
-      for (const list of [track.frames, track.emissive]) for (let i = 0; i < list.length; i++) list[i] = on(list[i]);
-      track.owned = track.owned.filter((t) => {
+    /** Of the textures a record would dispose, those the list does not keep. */
+    const stillOwned = (owned: THREE.Texture[]): THREE.Texture[] =>
+      owned.filter((t) => {
         if (!this.listed?.(on(t))) return true;
         this.ownedRefs.delete(t);
         return false;
       });
+    const track = this.tracks.get(m.userData.swgTrack as string);
+    if (track) {
+      for (const list of [track.frames, track.emissive]) for (let i = 0; i < list.length; i++) list[i] = on(list[i]);
+      track.owned = stillOwned(track.owned);
+    }
+    const layers = this.layersOf(m);
+    if (layers) {
+      for (const slot of LAYER_SLOTS) {
+        const t = layers.pictures[slot];
+        if (t) layers.pictures[slot] = on(t);
+      }
+      layers.owned = stillOwned(layers.owned);
     }
     const detail = this.details.get(m.userData.swgDetail as string);
     if (detail) {
@@ -263,9 +388,11 @@ export class AnimatedSurfaces {
     const trackId = m.userData.swgTrack as string | undefined;
     const scrollIds = m.userData.swgScroll as string[] | undefined;
     const detailId = m.userData.swgDetail as string | undefined;
-    if (!trackId && !detailId && !(Array.isArray(scrollIds) && scrollIds.length)) return;
+    const layers = this.layersOf(m);
+    if (!trackId && !detailId && !layers && !(Array.isArray(scrollIds) && scrollIds.length)) return;
     const detail = detailId ? this.details.get(detailId) : undefined;
     if (detail) detail.materials.push(m);
+    if (layers) layers.materials.push(m);
     this.adopted.add(m);
     this.adoptedCount++;
     m.addEventListener('dispose', this.onDispose);
@@ -318,6 +445,8 @@ export class AnimatedSurfaces {
     const detailId = m.userData.swgDetail as string | undefined;
     const detail = detailId ? this.details.get(detailId) : undefined;
     if (detail && swapRemove(detail.materials, m) && !detail.materials.length) this.retireDetail(detail);
+    const layers = this.layersOf(m);
+    if (layers && swapRemove(layers.materials, m) && !layers.materials.length) this.retireLayers(layers);
   }
 
   /** forget() every material under a root: for owners that drop models without disposing materials. */
@@ -330,8 +459,9 @@ export class AnimatedSurfaces {
     });
   }
 
-  /** Drop every track, scroll and detail no material has joined (World.unload calls it after the pack is disposed). */
+  /** Drop every track, scroll, detail and set of layers no material has joined (World.unload calls it after the pack is disposed). */
   sweep(): void {
+    for (const rec of [...this.layered.values()]) if (!rec.materials.length) this.retireLayers(rec);
     for (const track of [...this.tracks.values()]) if (!track.materials.length) this.retireTrack(track);
     for (const rec of [...this.scrolls.values()]) if (!rec.materials.length) this.retireScroll(rec);
     for (const rec of [...this.details.values()]) if (!rec.materials.length) this.retireDetail(rec);
@@ -426,7 +556,18 @@ export class AnimatedSurfaces {
     track.active = false;
     track.pending.length = 0;
     this.tracks.delete(track.id);
-    for (const tex of track.owned) {
+    this.letGo(track.owned);
+  }
+
+  /** The last material with these layers has gone: forget them, and free what is theirs to free. */
+  private retireLayers(rec: LayersRec): void {
+    this.layered.delete(rec.id);
+    this.letGo(rec.owned);
+  }
+
+  /** One holder of these textures gone: each is freed with the last of them. */
+  private letGo(owned: readonly THREE.Texture[]): void {
+    for (const tex of owned) {
       const n = (this.ownedRefs.get(tex) ?? 1) - 1;
       if (n > 0) this.ownedRefs.set(tex, n);
       else {
@@ -485,6 +626,7 @@ export async function applySurface(target: AnimatedSurfaces, m: THREE.Material, 
       m.userData.swgDetail = target.registerDetail(m.name, tex);
     }
   }
+  if (s.layers) await applyLayers(target, m, s.layers, ctx);
   const scroll = s.scroll;
   if (scroll) {
     const ids: string[] = [];
@@ -526,6 +668,35 @@ export async function applySurface(target: AnimatedSurfaces, m: THREE.Material, 
     // A string, not a texture: material.clone() copies userData through JSON.
     if (id) m.userData.swgTrack = id;
   }
+}
+
+/**
+ * What is laid over a surface, registered as its detail map is, since three has no slot for any of it: colours, and a mask that
+ * is numbers and keeps no colour space. A picture that would not load leaves the surface with its own picture alone, as half
+ * the layers would show a mix of nothing.
+ */
+async function applyLayers(target: AnimatedSurfaces, m: THREE.Material, says: SwgLayers, ctx: SurfaceContext): Promise<void> {
+  const key = JSON.stringify(says);
+  let id = ctx.layersByKey?.get(key);
+  if (!id) {
+    const index: Record<LayerSlot, number | undefined> = { over: says.over?.map, mask: says.over?.mask, decal: says.decal?.map, dirt: says.dirt?.map };
+    if (says.over && !isIndex(index.mask)) return;
+    const pictures: Partial<Record<LayerSlot, THREE.Texture | null>> = {};
+    const owned: THREE.Texture[] = [];
+    for (const slot of LAYER_SLOTS) {
+      const i = index[slot];
+      if (!isIndex(i)) continue;
+      const tex = await ctx.getTexture(i);
+      if (!tex) return;
+      if (slot !== 'mask') tex.colorSpace = THREE.SRGBColorSpace;
+      pictures[slot] = tex;
+      if (!ctx.referenced.has(i)) owned.push(tex);
+    }
+    if (!pictures.over && !pictures.decal && !pictures.dirt) return;
+    id = target.registerLayers(m.name, pictures, says, owned);
+    ctx.layersByKey?.set(key, id);
+  }
+  m.userData.swgLayers = id;
 }
 
 /**
@@ -635,6 +806,16 @@ function markDecals(result: GLTF): void {
       const material = (o as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined;
       if (!material) return;
       for (const m of Array.isArray(material) ? material : [material]) if (!m.userData.decal && isDecalShader(m.name)) applyDecal(m);
+    });
+  }
+}
+
+/** Every geometry of a loaded model with its extra coordinate sets in one buffer (`joinExtraSets`). */
+function joinAllExtraSets(result: GLTF): void {
+  for (const root of result.scenes?.length ? result.scenes : [result.scene]) {
+    root.traverse((o) => {
+      const g = (o as THREE.Mesh).geometry as THREE.BufferGeometry | undefined;
+      if (g) joinExtraSets(g);
     });
   }
 }
@@ -790,6 +971,7 @@ class SwgSurfacesPlugin implements GLTFLoaderPlugin {
   afterRoot(result: GLTF): Promise<void> | null {
     // A decal wherever one is worn (a placed scorch, a prop's graffiti), whether or not its model carries anything animated.
     markDecals(result);
+    joinAllExtraSets(result);
     const json = this.parser.json as { materials?: { extras?: { swg?: unknown } }[] };
     if (!json.materials?.some((d) => d?.extras?.swg)) {
       markEnd(ST_MODELS, this.unpackFrom);
@@ -804,6 +986,7 @@ class SwgSurfacesPlugin implements GLTFLoaderPlugin {
       getTexture: (i) => parser.getDependency('texture', i) as Promise<THREE.Texture>,
       referenced: referencedTextures(json),
       trackByKey: new Map(),
+      layersByKey: new Map(),
     };
     const seen = new Set<THREE.Material>();
     const list: THREE.Material[] = [];

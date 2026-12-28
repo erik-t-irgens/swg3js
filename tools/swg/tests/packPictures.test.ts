@@ -562,6 +562,7 @@ try {
   ok(+counts[1] === new Set(everything.map((e) => e.note!.name)).size && +counts[2] === 2 && +counts[3] === everything.length - +counts[1], `a picture is written once, whoever wears it (${counts[0]})`);
 
   // A slot nothing here knows is left alone.
+  ok(imageUses({ images: [{}, {}, {}, {}, {}], textures: [0, 1, 2, 3, 4].map((source) => ({ source })), materials: [{ pbrMetallicRoughness: { baseColorTexture: { index: 0, texCoord: 1 } }, extras: { swg: { layers: { over: { map: 1, set: 2, by: 'antimask', mask: 2, maskSet: 3 }, decal: { map: 3, set: 0 }, dirt: { map: 4, set: 0 } } } } }] }).join() === 'colour,colour,data,colour,colour', 'the pictures laid over a surface are colours, and the mask one is mixed in by is numbers');
   ok(imageUses({ images: [{}, {}, {}], textures: [{ source: 0 }, { source: 1 }, { source: 2 }], materials: [{ pbrMetallicRoughness: { baseColorTexture: { index: 0 } }, extensions: { KHR_materials_sheen: { sheenColorTexture: { index: 1 } } } }] }).join() === 'colour,,', 'a slot the step does not know, and a picture nothing wears, are left as they are');
 
   // The other steps' stamps, and status.

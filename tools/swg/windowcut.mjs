@@ -232,7 +232,7 @@ function triangles(points) {
 }
 
 /** A primitive's arrays that hold a row of numbers for each point, with how many numbers a row has. */
-const ROWS = { positions: 3, normals: 3, uvs: 2, uvs2: 2, colors: 4 };
+const ROWS = { positions: 3, normals: 3, uvs: 2, uvs2: 2, uvs3: 2, uvs4: 2, uvs5: 2, colors: 4 };
 
 /**
  * Cut the painted window out of a mesh's shader groups (their positions as the archive has them, X not yet turned), by one row
