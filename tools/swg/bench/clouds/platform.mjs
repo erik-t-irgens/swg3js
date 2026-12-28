@@ -182,6 +182,63 @@ export function freeMemory({ platform = process.platform, run = (cmd, args) => e
   return { gb: free() / GB, how: "Node's os.freemem()" };
 }
 
+/**
+ * What of the machine's power a timing leans on, each true, false or null where the platform does not say: running on its battery,
+ * saving power, held back by its own heat. macOS says all three (`pmset`: its power source, `lowpowermode` or `powermode` 1, a CPU speed
+ * limit under 100 or a thermal warning level), Windows whether it stands on a battery; elsewhere nothing is asked.
+ */
+export function powerState({ platform = process.platform, run = (cmd, args) => execFileSync(cmd, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }) } = {}) {
+  const ask = (cmd, args) => { try { return String(run(cmd, args)); } catch { return ''; } };
+  const out = { battery: null, saving: null, hot: null };
+  if (platform === 'darwin') {
+    const from = ask('pmset', ['-g', 'batt']);
+    if (/'Battery Power'/.test(from)) out.battery = true;
+    else if (/'AC Power'/.test(from)) out.battery = false;
+    // (Only the settings in force are listed by `-g`; a Mac with three power modes says `powermode`, 1 the low one.)
+    const mode = /^\s*(?:lowpowermode|powermode)\s+(\d+)/m.exec(ask('pmset', ['-g']));
+    if (mode) out.saving = mode[1] === '1';
+    const heat = ask('pmset', ['-g', 'therm']);
+    const limit = /CPU_Speed_Limit\s*=\s*(\d+)/.exec(heat);
+    const level = /thermal warning level\D*(\d+)/i.exec(heat);
+    if (limit || level) out.hot = (limit !== null && Number(limit[1]) < 100) || (level !== null && Number(level[1]) > 0);
+    else if (/no thermal warning level/i.test(heat)) out.hot = false;
+  } else if (platform === 'win32') {
+    const said = ask('powershell', ['-NoProfile', '-NonInteractive', '-Command', "$b = Get-CimInstance Win32_Battery; if ($b) { 'battery ' + [string](@($b)[0].BatteryStatus) } else { 'no battery' }"]);
+    if (/no battery/.test(said)) out.battery = false;
+    else { const m = /battery (\d+)/.exec(said); if (m) out.battery = m[1] === '1'; }
+  }
+  return out;
+}
+
+/** The browsers looked for by `openBrowsers`: the name a person knows, macOS' app and program, Windows' and Linux's program. */
+const BROWSERS = [
+  ['Chrome', /\/Google Chrome\.app\/Contents\/MacOS\/Google Chrome(?:\s|$)/, 'chrome.exe', /(?:^|\/)(?:google-chrome(?:-stable)?|chrome|chromium|chromium-browser)(?:\s|$)/],
+  ['Edge', /\/Microsoft Edge\.app\/Contents\/MacOS\/Microsoft Edge(?:\s|$)/, 'msedge.exe', /(?:^|\/)(?:microsoft-edge|msedge)(?:\s|$)/],
+  ['Brave', /\/Brave Browser\.app\/Contents\/MacOS\/Brave Browser(?:\s|$)/, 'brave.exe', /(?:^|\/)brave(?:\s|$)/],
+  ['Safari', /\/Safari\.app\/Contents\/MacOS\/Safari(?:\s|$)/, null, null],
+  ['Firefox', /\/Firefox\.app\/Contents\/MacOS\/firefox(?:\s|$)/, 'firefox.exe', /(?:^|\/)firefox(?:\s|$)/],
+];
+/**
+ * The browsers open now, by the names a person knows: the game, or anything else a page draws, may be running in one while a bench
+ * times the card. Only a browser's own program counts, never its helpers (`--type=`), nor one the system started ahead of its first
+ * window. Null where the processes cannot be listed. Asked before the bench opens its own.
+ */
+export function openBrowsers({ platform = process.platform, run = (cmd, args) => execFileSync(cmd, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 1 << 26 }) } = {}) {
+  let lines;
+  try {
+    lines = platform === 'win32'
+      ? String(run('powershell', ['-NoProfile', '-NonInteractive', '-Command', "Get-CimInstance Win32_Process -Filter \"Name='chrome.exe' OR Name='msedge.exe' OR Name='brave.exe' OR Name='firefox.exe'\" | ForEach-Object { $_.Name + ' ' + $_.CommandLine }"])).split(/\r?\n/)
+      : String(run('ps', ['-axo', 'args='])).split('\n');
+  } catch { return null; }
+  const own = lines.filter((l) => l.trim() && !/--type=|-contentproc|--no-startup-window/.test(l));
+  return BROWSERS.filter(([, mac, win, linux]) => own.some((l) => (platform === 'win32' ? win !== null && l.toLowerCase().startsWith(win) : platform === 'darwin' ? mac.test(l) : linux !== null && linux.test(l)))).map(([name]) => name);
+}
+
+/** What keeps the screen from going to sleep while process `pid` lives, as a program and its arguments: macOS' own `caffeinate`, which ends with that process; nothing elsewhere. */
+export function keepAwake(platform = process.platform, pid = process.pid) {
+  return platform === 'darwin' ? { cmd: 'caffeinate', args: ['-d', '-i', '-w', String(pid)] } : null;
+}
+
 /** The tar that unpacks a base taken out of git: Windows' own (Git's reads `A:` as a host, the testing lessons), else the system's. */
 export function tarExe(platform = process.platform, env = process.env) {
   if (platform !== 'win32') return 'tar';
