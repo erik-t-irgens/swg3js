@@ -65,7 +65,7 @@ import { combatSounds } from '../audio/combatSounds';
 import { Group, groups, ON_FOOT_SOLVER, RAPIER, type Physics } from '../core/physics';
 import { CharacterRig, loadPlayerRig, type RigState } from '../player/rig';
 import { applyLook } from '../player/look';
-import { FIGHTS, gunKindOf, isSaber, type WeaponCatalogue, type WeaponDef } from '../player/weapons';
+import { FIGHTS, bladeStart, gunKindOf, isSaber, type WeaponCatalogue, type WeaponDef } from '../player/weapons';
 import { SaberBlade } from '../combat/saberBlade';
 import { CLASH } from '../combat/clash.ts';
 import { KICK_DAMAGE, type Dir, type Impulse, type MoveScriptNow, type SaberStyle, type SaberVoice } from '../combat/saber.ts';
@@ -1242,8 +1242,7 @@ export class Npc implements Living, ErrandBody, NpcSubject {
       tmp.set(0, 0, 1).applyQuaternion(rig.root.getWorldQuaternion(tmpQ));
       tmp.applyQuaternion(hand.getWorldQuaternion(tmpQ).invert()).normalize();
       holder.quaternion.setFromUnitVectors(Y, tmp);
-      const b = def.bounds;
-      this.hiltTop = b ? Math.abs(b.max[1] - b.min[1]) / 2 : 0.13;
+      this.hiltTop = bladeStart(def, 0.13);
       this.blade = new SaberBlade();
       this.blade.setColor(this.color.getHex());
       if (def.blade) this.blade.spec = { length: def.blade.length, width: def.blade.width, open: def.blade.open, close: def.blade.close };

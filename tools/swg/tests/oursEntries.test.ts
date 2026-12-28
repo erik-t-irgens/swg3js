@@ -283,7 +283,9 @@ try {
   const [gunB, saberB] = guns.weapons;
   ok(guns.weapons.length === 2 && guns.missing === 0 && gunB.id === 'ours_test_gun_b' && gunB.class === 'rifle' && JSON.stringify(gunB.slots) === JSON.stringify([['hold_r', 'hold_l']]) && gunB.fx.index === 7 && gunB.ours === true && gunB.like === rack[0].template && gunB.length === 0.8 && !gunB.blade, 'a weapon of ours is held in the hands its like takes, fires its shot, and has a reach of its own');
   ok(saberB.class === 'lightsaber2h' && saberB.blade.length === 1.25 && !saberB.fx, "a lightsaber's hilt of ours has the blade of the one it is like");
-  ok(saberB.blade.from === 0.2 && bladeStart(saberB, 0.13) === 0.2 && !('from' in rack[1].blade!) && bladeStart({ bounds: { min: [0, 0.1, 0], max: [0, -0.3, 0] }, blade: {} }, 0.13) === 0.2 && bladeStart({}, 0.13) === 0.13, "that comes out of its own end, while a hilt of the game's lights it half its height up as ever, whichever way round its box was written");
+  const starts = (lo: number, hi: number) => bladeStart({ bounds: { min: [0, lo, 0], max: [0, hi, 0] } }, 0.13);
+  ok(starts(-0.3, 0.1) === 0.1 && starts(0.1, -0.3) === 0.1, "a blade begins at the end of a hilt that hangs low on its grip, whichever way round its box was written");
+  ok(starts(-0.125, 0.25) === 0.1875 && starts(-0.4, 0.4) === 0.4 && bladeStart({}, 0.13) === 0.13, 'half a hilt up, inside its rim, on one that hangs high; at both ends of a staff; and at the start given where there is no box');
   ok(guns.weapons.every((w) => !rack.some((r) => r.template === w.template) && /^[A-Za-z0-9_./-]{1,120}$/.test(w.template)), "and its own template is a word of ours, never one of the game's, that the server takes");
   const tables = { ranged: [{ weapon: 'rifle_a', muzzle: 'sound/a.snd' }, { weapon: 'rifle', muzzle: 'sound/plain.snd' }], melee: [] } as never;
   ok(gunSoundFrom(gunB, tables).fire === gunSoundFrom(rack[0], tables).fire, 'it is heard as the weapon it is like');

@@ -8453,10 +8453,10 @@ export class World {
     } catch (err) {
       return refuse(`${model} would not load: ${err instanceof Error ? err.message : String(err)}`);
     }
-    // The ground it is judged on, keeps clear of plants and is kept apart from others by: its model's box, but for a house of
-    // ours the ground its deed asks for, which is what the picture before you put it down was judged on (`houseGround`).
+    // The ground it is judged on, keeps clear of plants and is kept apart from others by: its model's box, but for a tree
+    // house the ground its deed asks for, which is what the picture before you put it down was judged on (`houseGround`).
     await loadDeeds(import.meta.env.BASE_URL);
-    const patch = houseGround(model) ?? patchOfBounds({ min: loaded.bounds.min.toArray(), max: loaded.bounds.max.toArray() });
+    const patch = houseGround(model, patchOfBounds({ min: loaded.bounds.min.toArray(), max: loaded.bounds.max.toArray() }));
     const yaw = opts.yaw ?? 0;
     const at = opts.at ?? (opts.from ? spotAhead(opts.from, yaw, patch) : null);
     if (!at) return refuse('no spot was given to put it on');
