@@ -51,8 +51,18 @@ export const PROP_LOOKS = {
   [`${HANGAR}hutt_fighter_heavy_03.iff`]: { appearance: 'appearance/hutt_fighter_heavy_s03_model.apt' },
 };
 
-/** A pack carries this number once `PROP_LOOKS` was read into it; `status` asks for one that does not. */
-export const PROPS_LOOKS_FORMAT = 1;
+/**
+ * Whether a template is one of the hangar's ship models, which are painted as the ships command paints a ship nobody has
+ * painted: their shaders are the hulls' own, whose plain picture is the bare pattern and whose colours are two further
+ * passes at the shader's defaults, so that converted as furniture is, every one of them stood grey.
+ */
+export const isHangarShip = (template) => String(template ?? '').toLowerCase().replace(/\\/g, '/').startsWith(HANGAR);
+
+/**
+ * A pack carries this number once the hangar's ships are what their names say (1, `PROP_LOOKS`) and wear their paint (2,
+ * `isHangarShip`); `status` asks for one that is behind.
+ */
+export const PROPS_LOOKS_FORMAT = 2;
 
 /** The group the props of ours are shown under (oursEntries.mjs): one of their own, whatever folder their art is from. */
 export const OURS_PROP_GROUP = 'ours';

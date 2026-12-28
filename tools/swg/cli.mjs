@@ -3597,7 +3597,7 @@ function packStatus(dir) {
     // The things the client's interior layout files stand outside the three roots (props.mjs `PROPS_INTERIOR_FORMAT`): its
     // own `if`, since a pack without the mark leaves a building's furniture with no model for them.
     if ((propsPack.interiorFormat ?? 0) < PROPS_INTERIOR_FORMAT) need(`props <swg-dir> ${dir} --retail-only`, "the things the client's interior layout files stand outside the props' own folders (Kashyyyk's cave columns, Endor's lake rails, armour on display) have no models: converted before the buildings' own furniture was read");
-    if ((propsPack.looksFormat ?? 0) < PROPS_LOOKS_FORMAT) need(`props <swg-dir> ${dir} --retail-only`, 'six ship models for a hangar are still drawn as other ships (the TIE advanced as the aggressor)');
+    if ((propsPack.looksFormat ?? 0) < PROPS_LOOKS_FORMAT) need(`props <swg-dir> ${dir} --retail-only`, 'the ship models for a hangar stand in bare grey without their paint, or six of them are still drawn as other ships (the TIE advanced as the aggressor)');
     if (objEffectsStale(join(dir, 'props'), ['manifest.json'])) need(`objeffects <swg-dir> ${dir} --retail-only`, 'a brazier or a fountain put down from the Props tab has no fire or spray (props/objeffects.json)');
   }
   // The only music in this game is the music players make, and it is the one pack that was reported
@@ -8527,9 +8527,10 @@ switch (cmd) {
      * (`skinned`) stood still by `convertSat`'s `bake` -- at the first frame of its own table's idle where it has one,
      * at its bind pose otherwise, set down on its lowest point -- and written with no skin, so the streamer stands,
      * casts and culls it as it does every other prop and nothing compiles for it in play. `size` is a row of ours' own
-     * (a ship's model, brought to the size of a table and painted as the ships command paints the ship).
+     * (a ship's model, brought to the size of a table and painted as the ships command paints the ship); `paint` paints one
+     * at its own size the same way (a hangar's ship: no other template wears its model).
      */
-    const modelOf = (source, skinned, size) => {
+    const modelOf = (source, skinned, size, paint = !!size) => {
       const id = modelIdOf(source, skinned, size);
       if (!models.has(id)) {
         try {
@@ -8547,7 +8548,7 @@ switch (cmd) {
             // file stood at the client's own place takes back off (`interiors`), since the client drew it where its file put it.
             models.set(id, { id, file: `${id}.glb`, bounds: info.bounds ?? { min: [0, 0, 0], max: [0, 0, 0] }, triangles: tris, icon, appearance: source, skeletal: info.baked.pose, lift: info.baked.lift, ...(tris ? {} : { failed: 'no triangles' }) });
           } else {
-            const conv = convertOne(vfs, source, join(outDir, `${id}.glb`), size ? { size, paint: true } : {});
+            const conv = convertOne(vfs, source, join(outDir, `${id}.glb`), { ...(size ? { size } : {}), ...(paint ? { paint: true } : {}) });
             const b = conv.mesh.bounds ?? { min: [0, 0, 0], max: [0, 0, 0] };
             const bounds = conv.flipX ? { min: [-b.max[0], b.min[1], b.min[2]], max: [-b.min[0], b.max[1], b.max[2]] } : b;
             const icon = icons && conv.tris ? iconOf(id, conv.mesh.groups, conv.textures, conv.flipX) : null;
@@ -8570,17 +8571,17 @@ switch (cmd) {
       return { model: id, file: def.file, bounds: def.bounds, icon: def.icon ?? null };
     };
     /** What an appearance (a template's, or a row of ours) stands as: its one mesh, its composite, or its skeleton. */
-    const fromResolved = (r, size) => {
+    const fromResolved = (r, size, paint) => {
       if (r.skip) return { skip: r.skip };
       if (r.particle) return { skip: 'particle effect' };
       if (r.skeletal) return modelOf(r.skeletal, true);
       const single = r.parts.length === 1 && !r.parts[0].transform && !r.effects?.length && !r.parts[0].hardpoints?.length;
-      return modelOf(single ? r.parts[0].mesh : r.appearance, false, size);
+      return modelOf(single ? r.parts[0].mesh : r.appearance, false, size, paint);
     };
     // A template's own appearance, or the right one of the few whose templates name another thing's (`PROP_LOOKS`).
     const convert = (template) => {
       const right = P.PROP_LOOKS[template]?.appearance;
-      return fromResolved(right && vfs.has(right) ? resolveAppearanceToMesh(vfs, right) : resolveTemplateMesh(vfs, template, cache));
+      return fromResolved(right && vfs.has(right) ? resolveAppearanceToMesh(vfs, right) : resolveTemplateMesh(vfs, template, cache), undefined, P.isHangarShip(template) || undefined);
     };
     const templates = [...galleryTemplates(vfs, 'object/tangible/'), ...galleryTemplates(vfs, 'object/static/'), ...galleryTemplates(vfs, 'object/installation/')];
     console.log(`props: ${templates.length} templates under the three roots`);

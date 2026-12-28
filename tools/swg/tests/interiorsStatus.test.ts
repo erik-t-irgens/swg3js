@@ -61,7 +61,7 @@ try {
   let steps = asked(dir);
   ok(why(steps, 'interiors', /tatooine \(none\)/), "a world with a layout and no interiors file asks for the pass, naming the world");
   ok(why(steps, 'props', /interior layout files/), 'a props pack with no `interiorFormat` asks for the props again');
-  ok(why(steps, 'props', /six ship models/), 'and one with no `looksFormat`, whose hangar ships are still drawn as other ships');
+  ok(why(steps, 'props', /six of them are still drawn as other ships/), 'and one with no `looksFormat`, whose hangar ships are still drawn as other ships');
   ok(why(steps, 'ships', /yt1300 read its interior layout file as an appearance/), 'a hull that read its interior layout file as an appearance asks for the ships again');
 
   // 2. A file older than its layout: asked for again.

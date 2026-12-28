@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { PROP_LOOKS, PROPS_PACK_VERSION, buildProps, isProp, propCounts, propGroup, propId, propSize } from '../props.mjs';
+import { PROP_LOOKS, PROPS_PACK_VERSION, buildProps, isHangarShip, isProp, propCounts, propGroup, propId, propSize } from '../props.mjs';
 import { resolveTemplateString } from '../objtemplate.mjs';
 import { oursRows, oursTable } from '../oursEntries.mjs';
 import { atBase, traceHash } from './atBase.ts';
@@ -112,7 +112,9 @@ function note(what: string): void {
 // ---------------------------------------------------------------- a thing drawn as another
 {
   const cli = readFileSync(new URL('../cli.mjs', import.meta.url), 'utf8');
-  ok(/const right = P\.PROP_LOOKS\[template\]\?\.appearance;\s*return fromResolved\(right && vfs\.has\(right\) \? resolveAppearanceToMesh\(vfs, right\) : resolveTemplateMesh\(vfs, template, cache\)\);/.test(cli), 'a template that names another thing\'s model is stood as its own, where the mount has it');
+  ok(/const right = P\.PROP_LOOKS\[template\]\?\.appearance;\s*return fromResolved\(right && vfs\.has\(right\) \? resolveAppearanceToMesh\(vfs, right\) : resolveTemplateMesh\(vfs, template, cache\), undefined, P\.isHangarShip\(template\) \|\| undefined\);/.test(cli), 'a template that names another thing\'s model is stood as its own, where the mount has it, and a hangar\'s ship is painted');
+  ok(/const modelOf = \(source, skinned, size, paint = !!size\) =>/.test(cli) && cli.includes('{ ...(size ? { size } : {}), ...(paint ? { paint: true } : {}) });'), 'the paint is asked for whatever the size is, and a ship brought to a table\'s size has it as before');
+  ok(Object.keys(PROP_LOOKS).every((t) => isHangarShip(t)) && isHangarShip('object\\tangible\\tcg\\series5\\hangar_ships\\shared_a_wing.iff') && !isHangarShip('object/tangible/furniture/all/shared_frn_all_chair_s1.iff') && !isHangarShip(null), 'a hangar\'s ship is known by its folder, and a chair is none');
   ok(/const kind = skinned \? 'still' : \(size \?\? 0\);/.test(cli) && /const id = modelIdOf\(source, skinned, size\);/.test(cli), 'and one appearance stood at two sizes is two models, never the first of them twice');
   const convert = () => ({ model: 'm', file: 'm.glb', bounds: { min: [0, 0, 0], max: [1, 1, 1] } });
   const modified = Object.keys(PROP_LOOKS).find((t) => /tie_fighter_modified/.test(t))!;
