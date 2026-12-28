@@ -51,11 +51,6 @@ export function hullFamilyOf(h: HullLike): string {
   return hullChassisOf(h).replace(/^player_/, '');
 }
 
-/** The garage's words for a hull, less the class it writes after them (`yt1300 (freighter)` -> `yt1300`). */
-export function hullWords(h: HullLike): string {
-  return h.label.replace(/\s*\([^()]*\)\s*$/, '').trim() || h.id;
-}
-
 /** How near a type drawn on the hull is to the hull's own family: 0 the family itself, 1 its style-less base, 2 another drawn on it. */
 function rankOn(family: string, base: string, t: NpcTypeDef): number {
   if (t.family === family) return 0;
@@ -69,9 +64,9 @@ export function typesOnHull(h: HullLike, types: readonly NpcTypeDef[]): NpcTypeD
   return types.filter((t) => t.hull === h.id && !t.standIn).sort((a, b) => rankOn(family, base, a) - rankOn(family, base, b) || a.tier - b.tier || a.family.localeCompare(b.family));
 }
 
-/** The game's own name for a hull: an NPC type drawn on it (its own family's lowest tier first), else the garage's words. */
+/** The game's own name for a hull: an NPC type drawn on it (its own family's lowest tier first), else the garage's. */
 export function hullNameOf(h: HullLike, types: readonly NpcTypeDef[]): string {
-  return typesOnHull(h, types)[0]?.name ?? hullWords(h);
+  return typesOnHull(h, types)[0]?.name ?? (h.label || h.id);
 }
 
 /**

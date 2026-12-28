@@ -397,7 +397,7 @@ import { ZONE_TIER } from './space/roster';
 import { fillTaunt, pickLine } from './space/taunts';
 import { componentLine } from './space/shipStats';
 import { TIER_LADDER_TUNE, ladderLine, tuneTierLadder } from './space/tierLadder.ts';
-import { END_OF_WAR_TUNE, HULL_NPC_TUNE, NPC_SIDES, endOfWarRows, hullNameOf, hullWords, npcShipRoute, tuneEndOfWar, tuneHullNpc } from './space/hullNpc.ts';
+import { END_OF_WAR_TUNE, HULL_NPC_TUNE, NPC_SIDES, endOfWarRows, hullNameOf, npcShipRoute, tuneEndOfWar, tuneHullNpc } from './space/hullNpc.ts';
 import { targetable, type CombatStatus } from './space/shipCombat';
 import type { ShipSpawner } from './ui/npcUi';
 import { HyperspaceCatalogue, arrivalAt, forgetSpacePacks, landingInGame, landingsOf, landmarksOf, launchAt, loadSpacePack, type Destination, type SpacePack } from './space/spaceData';
@@ -516,6 +516,7 @@ import { hardpointName } from './vehicles/shipAssembly.ts';
 import { EngineFx } from './vehicles/engineFx.ts';
 import { ENGINE_LOOK, tuneEngineLook } from './vehicles/engineTune.ts';
 import { LEAVE, shipLeave, shipReach, shipReachAfloat, type HeightBelow, type ReachedShip } from './vehicles/garageShips.ts';
+import { GARAGE_SHELVES, SHIP_DOUBLES, byShelfOrder, npcShipNames, shelfOf, shipSide } from './vehicles/garageNames.ts';
 import { raceNote, raceRoute } from './vehicles/vehicleKinds.ts';
 import { RACE_BLOCK_MARGIN, easeFovOut, frameRaceView, newRaceView, newRaceViewOut, raceBlocked, raceEyeOf, raceTurnOf, releaseRaceView, steerRaceView, widenRaceView, type RaceViewInput } from './vehicles/raceView.ts';
 import type { RaceLevels } from './vehicles/raceMath.ts';
@@ -34654,11 +34655,17 @@ class App {
     const labels: Record<ShipFaction, string> = { imperial: 'Imperial starships', rebel: 'Rebel starships', blacksun: 'Black Sun starships', pirate: 'Pirate starships', neutral: 'Other starships', player: 'Other starships' };
     const order: ShipFaction[] = ['imperial', 'rebel', 'blacksun', 'pirate', 'neutral'];
     const data = this.world.ships.data;
+    // Each row by the name the garage has for the hull it is drawn on, so a ship reads the same in both of the spawner's
+    // tabs; `known` keeps the game's own, which its target shows.
+    const named = <R extends { hull: string; name: string; style?: string | null }>(rows: readonly R[]): (R & { known: string })[] => {
+      const names = npcShipNames(rows);
+      return rows.map((r, i) => ({ ...r, name: names[i], known: r.name }));
+    };
     return {
       missing: data ? null : "The ships pack has no combat.json (NPC ships and space combat): convert the ships again with npm run swg -- ships '@SWG' assets-private --retail-only",
       families: () => {
         const fams = this.world.ships.data?.families() ?? [];
-        return order.map((f) => ({ faction: f, label: labels[f], rows: fams.filter((x) => (x.faction as ShipFaction) === f).map((x) => ({ family: x.family, label: x.name, tiers: x.tiers })) })).filter((g) => g.rows.length);
+        return order.map((f) => ({ faction: f, label: labels[f], rows: named(fams.filter((x) => (x.faction as ShipFaction) === f)).map((x) => ({ family: x.family, label: x.name, known: x.known, tiers: x.tiers })).sort((a, b) => a.label.localeCompare(b.label)) })).filter((g) => g.rows.length);
       },
       // The zone's tier in space (the roster's invented table), 3 on a planet.
       defaultTier: () => (this.world.planet.space ? (ZONE_TIER[this.world.planet.id] ?? 3) : 3),
@@ -34674,20 +34681,20 @@ class App {
       // A family's clear leaves a hull stood for a side (a type of ours of the same family) to its own row.
       clear: (family) => this.world.npcShips?.clear(family ? (s) => s.type.family === family && !s.type.standIn : undefined) ?? 0,
       count: (family) => this.world.npcShips?.count(family) ?? 0,
-      // Any garage ship hull as an NPC (src/space/hullNpc.ts): named as the game names an NPC type it draws, else in the
-      // garage's words, with the garage's words and its class under the name. Null until the garage is in.
+      // Any garage ship hull as an NPC (src/space/hullNpc.ts), named and ordered as the garage lists them. Where the pack has
+      // the computer's own make of a ship too, that is the one stood: it is the one with parts for each tier. Null until the
+      // garage is in.
       hulls: () => {
         const g = this.garage ?? this.world.garage;
         if (!g) return null;
+        const ships = g.vehicles.filter((d) => d.source === 'ship');
+        const twice = new Set(ships.map((d) => SHIP_DOUBLES[d.id]));
         const types = this.world.ships.data?.file.types ?? [];
-        return g.vehicles
-          .filter((d) => d.source === 'ship')
-          .map((d) => {
-            const name = hullNameOf(d, types);
-            const words = hullWords(d);
-            return { hull: d.id, label: name, sub: `${name === words ? '' : `${words} · `}${d.class ?? 'ship'}` };
-          })
-          .sort((a, b) => a.label.localeCompare(b.label) || a.hull.localeCompare(b.hull));
+        const at = (d: VehicleDef) => GARAGE_SHELVES.findIndex((s) => s.id === shelfOf(d));
+        return ships
+          .filter((d) => !twice.has(d.id))
+          .sort((a, b) => at(a) - at(b) || byShelfOrder(a, b))
+          .map((d) => ({ hull: d.id, label: d.label, known: hullNameOf(d, types), note: d.class && d.class !== 'other' ? d.class : '', group: GARAGE_SHELVES[at(d)].label, side: shipSide(d.id) }));
       },
       sides: () => NPC_SIDES.map((s) => ({ id: s, label: FACTION_LABEL[s] })),
       spawnHull: async (hull, side, tier, count) => {
@@ -34706,7 +34713,7 @@ class App {
       endOfWar: () => {
         const g = this.garage ?? this.world.garage;
         const list = this.world.ships.data?.endOfWar() ?? [];
-        return { rows: endOfWarRows(list, g ? new Set(g.vehicles.filter((d) => d.source === 'ship').map((d) => d.id)) : null), tier: END_OF_WAR_TUNE.tier };
+        return { rows: named(endOfWarRows(list, g ? new Set(g.vehicles.filter((d) => d.source === 'ship').map((d) => d.id)) : null)), tier: END_OF_WAR_TUNE.tier };
       },
       spawnEndOfWar: async (id, count) => {
         const mgr = this.world.npcShips;

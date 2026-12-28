@@ -9,11 +9,12 @@
 // so it keeps its focus. Clicks are handled once, on the body, by what the button says it is for.
 // The counts are refreshed in place twice a second while the tab is open.
 import { SPAWNER_TABS, tabStrip, wireTabs } from './tabs';
-import { escapeHtml, groupHtml, groupShell, GroupState } from './catalogue';
+import { answers, chipsHtml, escapeHtml, groupHtml, groupShell, GroupState, sectionHtml, spawnRow, searchWords } from './catalogue';
 import type { MobileCatalogue } from '../world/mobiles/catalogue';
 import { placeOf } from '../world/mobiles/catalogueIndex';
 import { groupPicks, permanentGap } from '../world/mobiles/spawning';
 import type { MobileEntry } from '../world/mobiles/types';
+import type { GroupNode } from '../world/mobiles/catalogueIndex';
 import { WORLD_HOLDS_IT, spawnRefusal, type WorldSpawnGate } from '../world/spawnSeed.ts';
 
 export interface NpcKind {
@@ -49,13 +50,20 @@ export interface SpawnReport {
   note: string;
 }
 
+/** The side a hull flies for until another is picked: the one that flew it (`shipSide`). */
+export const OWN_SIDE = 'own';
+
+/** A ship row's tooltip: its id, and the name its target shows where the game's own data calls it something else. */
+const knownAs = (id: string, label: string, known: string): string => (known && known.toLowerCase() !== label.toLowerCase() ? `${id}\nas a target: ${known}` : id);
+
 /**
  * The starships of the NPC tab: the NPC ship families by faction (one row per hull family, with the tiers it
  * has), stood ahead of the view one at a time or three in their faction's formation. Built by the game at
  * click time; `missing` is the sentence to show instead when the ships pack has no combat file.
  */
 export interface ShipSpawner {
-  families(): { faction: string; label: string; rows: { family: string; label: string; tiers: number[] }[] }[];
+  /** `known`, here and in the lists below: what the game's own data calls it, which its target shows. */
+  families(): { faction: string; label: string; rows: { family: string; label: string; known: string; tiers: number[] }[] }[];
   /** The tier a row starts at: the zone's (3 on a planet). */
   defaultTier(): number;
   /** Stand one, or three in formation; resolves to the sentence for the count line. */
@@ -65,10 +73,11 @@ export interface ShipSpawner {
   count(family: string): number;
   missing: string | null;
   /**
-   * Every garage ship hull, any of which may be stood as an NPC for a side and at a tier picked: its garage id, its
-   * name (the game's where an NPC type draws it) and the words under it. Null while the garage is still loading.
+   * Every garage ship hull, any of which may be stood as an NPC for a side and at a tier picked, in the garage's own
+   * order: its garage id, its name, the garage's group it stands in and the side that flew it. Null while the garage is
+   * still loading.
    */
-  hulls(): { hull: string; label: string; sub: string }[] | null;
+  hulls(): { hull: string; label: string; known: string; note: string; group: string; side: string }[] | null;
   /** The sides a hull may fly for, in order, with their words. */
   sides(): { id: string; label: string }[];
   /** Stand one of a hull, or three in its side's formation; resolves to the sentence for the count line. */
@@ -81,7 +90,7 @@ export interface ShipSpawner {
    * at (a tier of their own) and whether it can be stood now. Empty with a combat file written before them; left out by
    * a game that offers none.
    */
-  endOfWar?(): { rows: import('../space/hullNpc.ts').EndOfWarRow[]; tier: number };
+  endOfWar?(): { rows: (import('../space/hullNpc.ts').EndOfWarRow & { known: string })[]; tier: number };
   /** Stand one of them, or three in its side's formation; resolves to the sentence for the count line. */
   spawnEndOfWar?(id: string, count: 1 | 3): Promise<string>;
   clearEndOfWar?(id: string): number;
@@ -159,9 +168,18 @@ export interface SpawnerDeps {
 const PAGE = 120;
 /** How many a group's "one of each" stands. */
 const ONE_OF_EACH = 8;
-/** The category chips, in order: all, then each category the tree has. */
-const CHIPS = ['all', 'creature', 'droid', 'npc', 'dressed', 'special', 'extras'] as const;
-const CHIP_LABELS: Record<string, string> = { all: 'all', creature: 'creatures', droid: 'droids', npc: 'NPCs', dressed: 'dressed', special: 'specials', extras: 'holograms, pets…' };
+/** The buttons along the top, in order: all, the ships, then each category the tree has. */
+const CHIPS = [
+  { id: 'all', label: 'all' },
+  { id: 'ships', label: 'ships' },
+  { id: 'creature', label: 'creatures' },
+  { id: 'droid', label: 'droids' },
+  { id: 'npc', label: 'people' },
+  { id: 'dressed', label: 'people by species' },
+  { id: 'special', label: 'specials' },
+  { id: 'extras', label: 'holograms, pets, vendors' },
+] as const;
+type Chip = (typeof CHIPS)[number]['id'];
 
 export class NpcUi {
   readonly root: HTMLElement;
@@ -178,7 +196,7 @@ export class NpcUi {
   private readonly groupsByKey = new Map<string, { label: string; entries: readonly MobileEntry[] }>();
   /** How many rows each group has drawn so far. */
   private readonly drawn = new Map<string, number>();
-  private chip: (typeof CHIPS)[number] = 'all';
+  private chip: Chip = 'all';
   private findTimer = 0;
   private refreshTimer = 0;
   /** The last thing said on the count line, kept until the next action. */
@@ -191,9 +209,11 @@ export class NpcUi {
   private readonly shipTiers = new Map<string, number>();
   /** And each machine row's, for the rows that have grades (the fighters). Kept the same way and for the same reason. */
   private readonly kindTiers = new Map<string, number>();
-  /** Each hull row's chosen side and tier, by garage id, kept the same way. */
-  private readonly hullSides = new Map<string, string>();
-  private readonly hullTiers = new Map<string, number>();
+  /** The side and the tier every ship of "Any ship as an NPC" is stood at, picked once over the list; no tier: the zone's. */
+  private hullSide: string = OWN_SIDE;
+  /** What the find box held when the body was last drawn. */
+  private lastFind = '';
+  private hullTier: number | null = null;
   open = false;
   /** A click on another tab: the game swaps the panels. */
   onTab: (id: string) => void = () => {};
@@ -237,7 +257,7 @@ export class NpcUi {
     this.find = this.root.querySelector('.find')!;
     this.readyOnly = this.root.querySelector('.ready-only input')!;
     this.chips = this.root.querySelector('.mob-chips')!;
-    this.chips.innerHTML = CHIPS.map((c) => `<button class="mob-chip${c === this.chip ? ' on' : ''}" data-chip="${c}">${escapeHtml(CHIP_LABELS[c])}</button>`).join('');
+    this.chips.innerHTML = chipsHtml(CHIPS, this.chip);
     this.root.querySelector('.close')!.addEventListener('click', () => this.dismiss());
     wireTabs(this.root, 'npcs', (id) => this.onTab(id));
     this.root.addEventListener('click', (e) => {
@@ -251,26 +271,26 @@ export class NpcUi {
     this.chips.addEventListener('click', (e) => {
       const b = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-chip]');
       if (!b) return;
-      this.chip = b.dataset.chip as (typeof CHIPS)[number];
-      for (const c of this.chips.querySelectorAll<HTMLButtonElement>('button[data-chip]')) c.classList.toggle('on', c === b);
+      this.chip = b.dataset.chip as Chip;
+      this.chips.innerHTML = chipsHtml(CHIPS, this.chip);
       this.render();
     });
     this.root.querySelector('.clear-all')!.addEventListener('click', () => this.clearEverything());
     // One listener for every button in the body, by what it is for.
     this.body.addEventListener('click', (e) => this.onClick(e));
-    // A starship row's tier, kept by family; a machine row's grade, kept by its id; a hull row's side and tier, by its id.
+    // A starship row's tier, kept by family; a machine row's grade, kept by its id; the side and the tier of the list of any ship.
     this.body.addEventListener('change', (e) => {
       const sel = e.target as HTMLSelectElement;
       if (sel?.tagName !== 'SELECT') return;
       if (sel.dataset.hullSide !== undefined) {
-        this.hullSides.set(sel.dataset.hullSide, sel.value);
+        this.hullSide = sel.value;
         return;
       }
       const tier = Number(sel.value);
       if (!Number.isFinite(tier)) return;
       if (sel.dataset.shipTier !== undefined) this.shipTiers.set(sel.dataset.shipTier, tier);
       else if (sel.dataset.kindTier !== undefined) this.kindTiers.set(sel.dataset.kindTier, tier);
-      else if (sel.dataset.hullTier !== undefined) this.hullTiers.set(sel.dataset.hullTier, tier);
+      else if (sel.dataset.hullTier !== undefined) this.hullTier = tier;
     });
     // A group opened for the first time builds its rows ('toggle' does not bubble: caught on the way down).
     this.body.addEventListener(
@@ -398,16 +418,23 @@ export class NpcUi {
     this.drawnFor = cat;
     this.groupsByKey.clear();
     this.drawn.clear();
-    const parts: string[] = [this.kindsHtml(deps), this.shipsHtml(deps)];
+    const parts: string[] = [this.kindsHtml(deps)];
     const query = this.find.value.trim();
-    if (!cat) {
+    // A search opens what it finds, and what it opened is not the player's own choice once the search is another or none.
+    if (query !== this.lastFind) this.groups.clear();
+    this.lastFind = query;
+    const ships = this.chip === 'all' || this.chip === 'ships' ? this.shipsHtml(deps) : '';
+    parts.push(ships);
+    if (this.chip === 'ships') {
+      if (!ships) parts.push(`<div class="mob-missing">no ship matches “${escapeHtml(query)}”</div>`);
+    } else if (!cat) {
       parts.push(`<div class="mob-missing">${escapeHtml(deps.missing)}</div>`);
     } else if (query) {
-      parts.push(this.searchHtml(cat, query));
+      parts.push(sectionHtml('Creatures, droids and people'), this.searchHtml(cat, query));
     } else {
       for (const kind of cat.groups()) {
         if (this.chip !== 'all' && kind.key !== this.chip) continue;
-        for (const g of kind.groups) parts.push(this.groupHeadHtml(cat, g, this.groups.isOpen(g.key, false)));
+        parts.push(sectionHtml(kind.label), this.foldsHtml(cat, kind.groups));
       }
     }
     this.body.innerHTML = parts.join('');
@@ -429,110 +456,122 @@ export class NpcUi {
         const kept = this.kindTiers.get(k.id);
         const want = kept !== undefined && k.tiers.values.includes(kept) ? kept : k.tiers.start;
         const options = k.tiers.values.map((t) => `<option value="${t}"${t === want ? ' selected' : ''}>${escapeHtml(k.tiers!.label(t))}</option>`).join('');
-        picker = `<select class="ship-tier" data-kind-tier="${id}" title="how well this one fights">${options}</select>`;
+        picker = `<select data-kind-tier="${id}" title="how well this one fights">${options}</select>`;
       }
-      return `<div class="cat-item" title="${escapeHtml(k.blurb)}"><span class="cat-name">${escapeHtml(k.label)} <small>${escapeHtml(k.blurb)}</small></span><span class="cat-hands">${picker}<span class="cat-badge" data-kind-count="${id}"></span><button data-kind-spawn="${id}" title="stand one ahead of you">spawn</button><button data-kind-clear="${id}" title="take every one away">clear</button></span></div>`;
+      return spawnRow({
+        title: k.blurb,
+        name: k.label,
+        note: k.blurb,
+        main: `<button data-kind-spawn="${id}" title="stand one ahead of you">Spawn</button>`,
+        more: `${picker}<span class="cat-badge" data-kind-count="${id}"></span><button data-kind-clear="${id}" title="take every one away">clear</button>`,
+      });
     });
     return groupHtml('kinds', 'Machines and fighters', deps.kinds.length, 'stood ahead of you, facing you', this.groups.isOpen('kinds', true), rows.join(''));
   }
 
   /**
    * The starships: a folding group per faction, a row per hull family with its tier picker, its count and
-   * one, patrol and clear. No element here carries `data-count`, which `refresh` rewrites for the catalogue's rows.
-   * With no combat file, one line with the command that makes it.
+   * spawn, three and clear. No element here carries `data-count`, which `refresh` rewrites for the catalogue's rows.
+   * Every word of the find box is looked for in a row's name and id, and a search opens what it finds. With no combat
+   * file, one line with the command that makes it.
    */
   private shipsHtml(deps: SpawnerDeps): string {
     const ships = deps.ships;
     if (!ships) return '';
     if (ships.missing) return `<div class="mob-missing">${escapeHtml(ships.missing)}</div>`;
-    const note = 'flies at you from about 700 m ahead; hostile ones attack your ship; nothing moves while this panel is open';
+    const words = searchWords(this.find.value);
+    const found = (called: string, said: string) => answers(words, called, said);
     const start = ships.defaultTier();
     const out: string[] = [];
     for (const g of ships.families()) {
-      if (!g.rows.length) continue;
-      const rows = g.rows.map((r) => {
+      const rows = g.rows.filter((r) => found(`${r.label} ${r.family} ${r.known}`, g.label));
+      if (!rows.length) continue;
+      const html = rows.map((r) => {
         const fam = escapeHtml(r.family);
-        const style = /_(s\d\d)$/.exec(r.family)?.[1];
         const tiers = r.tiers.length ? r.tiers : [1];
         const kept = this.shipTiers.get(r.family);
         // The zone's tier, or the family's nearest to it.
         const want = kept !== undefined && tiers.includes(kept) ? kept : tiers.reduce((best, t) => (Math.abs(t - start) < Math.abs(best - start) ? t : best), tiers[0]);
-        const options = tiers.map((t) => `<option${t === want ? ' selected' : ''}>${t}</option>`).join('');
-        return `<div class="cat-item ship-row" data-ship-row="${fam}" title="${fam}"><span class="cat-name">${escapeHtml(r.label)}${style ? ` <small>${escapeHtml(style)}</small>` : ''}</span><span class="cat-hands"><select class="ship-tier" data-ship-tier="${fam}" title="tier">${options}</select><span class="cat-badge" data-ship-count="${fam}"></span><button data-ship-one="${fam}" title="stand one ahead of you">one</button><button data-ship-patrol="${fam}" title="stand three in formation ahead of you">patrol</button><button data-ship-clear="${fam}" title="take away every one of this family, a patrol's too (a patrol comes back later)">clear</button></span></div>`;
+        const options = tiers.map((t) => `<option value="${t}"${t === want ? ' selected' : ''}>tier ${t}</option>`).join('');
+        return spawnRow({
+          attrs: `data-ship-row="${fam}"`,
+          title: knownAs(r.family, r.label, r.known),
+          name: r.label,
+          main: `<button data-ship-one="${fam}" title="stand one ahead of you">Spawn</button>`,
+          more: `<span class="cat-badge" data-ship-count="${fam}"></span><button data-ship-clear="${fam}" title="take away every one of this family, a patrol's too (a patrol comes back later)">clear</button><select data-ship-tier="${fam}" title="how hard it is: its parts, its hull and its pilot">${options}</select><button data-ship-patrol="${fam}" title="stand three in formation ahead of you">three</button>`,
+        });
       });
       const key = `ships:${g.faction}`;
-      out.push(groupHtml(key, g.label, g.rows.length, note, this.groups.isOpen(key, false), rows.join('')));
+      out.push(groupHtml(key, g.label, rows.length, '', this.groups.isOpen(key, !!words.length), html.join('')));
     }
-    out.push(this.endOfWarHtml(ships));
-    out.push(this.hullsHtml(ships));
-    return out.join('');
+    out.push(this.endOfWarHtml(ships, found, !!words.length));
+    out.push(this.hullsHtml(ships, found, !!words.length));
+    const all = out.join('');
+    return all ? sectionHtml('Ships', 'they come at you from about 700 m ahead, and hostile ones attack your ship; nothing moves while this panel is open') + all : '';
   }
 
   /**
-   * The End of War's capital ships and stations: a row each by its own name, with the side it flies for and one, patrol
+   * The End of War's capital ships and stations: a row each by its own name, with the side it flies for and spawn, three
    * and clear, all at the tier of their own the group's note gives. A row that cannot be stood says why and offers no
    * button. Nothing with a combat file written before them.
    */
-  private endOfWarHtml(ships: ShipSpawner): string {
+  private endOfWarHtml(ships: ShipSpawner, found: (called: string, said: string) => boolean, searching: boolean): string {
     const eow = ships.endOfWar?.();
-    if (!eow || !eow.rows.length) return '';
+    const rows = eow?.rows.filter((r) => found(`${r.name} ${r.id} ${r.known}`, `${r.faction} end of war`)) ?? [];
+    if (!eow || !rows.length) return '';
     const sides = new Map(ships.sides().map((s) => [s.id, s.label]));
-    const html = eow.rows.map((r) => {
+    const html = rows.map((r) => {
       const id = escapeHtml(r.id);
-      const side = escapeHtml(sides.get(r.faction) ?? r.faction);
-      const hands = r.ok
-        ? `<span class="cat-badge" data-eow-count="${id}"></span><button data-eow-one="${id}" title="stand one ahead of you">one</button><button data-eow-patrol="${id}" title="stand three in its side's formation ahead of you">patrol</button><button data-eow-clear="${id}" title="take away every one of these stood from here">clear</button>`
-        : `<small>${escapeHtml(r.why ?? '')}</small>`;
-      return `<div class="cat-item ship-row" data-eow-row="${id}" title="${id} on the ${escapeHtml(r.hull)} hull"><span class="cat-name">${escapeHtml(r.name)} <small>${side}</small></span><span class="cat-hands">${hands}</span></div>`;
+      const side = sides.get(r.faction) ?? r.faction;
+      return spawnRow({
+        attrs: `data-eow-row="${id}"`,
+        title: knownAs(`${r.id} on the ${r.hull} hull`, r.name, r.known),
+        name: r.name,
+        note: r.ok ? side : `${side} · ${r.why ?? ''}`,
+        main: r.ok ? `<button data-eow-one="${id}" title="stand one ahead of you">Spawn</button>` : '',
+        more: r.ok ? `<span class="cat-badge" data-eow-count="${id}"></span><button data-eow-clear="${id}" title="take away every one of these stood from here">clear</button><button data-eow-patrol="${id}" title="stand three in its side's formation ahead of you">three</button>` : '',
+      });
     });
     const key = 'ships:eow';
-    const note = `the End of War's, each for its own side at a tier of their own (${eow.tier}${eow.tier > 5 ? ', read through the ladder' : ''}); nothing moves while this panel is open`;
-    return groupHtml(key, 'End of War starships', eow.rows.length, note, this.groups.isOpen(key, false), html.join(''));
+    const note = `each for its own side at a tier of their own (${eow.tier}${eow.tier > 5 ? ', read through the ladder' : ''})`;
+    return groupHtml(key, 'Capital ships and stations at war', rows.length, note, this.groups.isOpen(key, searching), html.join(''));
   }
 
   /**
-   * Any ship as an NPC: every garage ship hull, a row each with the side it flies for, its tier (1 to 10; above 5 as the
-   * ladder reads them), its count and one, patrol and clear. Found by the find box as the catalogue's entries are (every
-   * word of it in the hull's name, its words or its id), and open while a search finds any; drawn whole, since it is
-   * seventy rows at most. While the garage is still loading, one line says so.
+   * Any ship as an NPC: every garage ship hull in the garage's own groups, a row each with its count and spawn, three and
+   * clear, and over them all the one side and the one tier they are stood at (1 to 10; above 5 as the ladder reads them).
+   * The side starts at each ship's own. While the garage is still loading, one line says so.
    */
-  private hullsHtml(ships: ShipSpawner): string {
+  private hullsHtml(ships: ShipSpawner, found: (called: string, said: string) => boolean, searching: boolean): string {
     const list = ships.hulls();
     if (!list) return '<div class="mob-missing">the garage is loading: its ships are listed here once it is in</div>';
-    const words = this.find.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
-    const rows = words.length ? list.filter((h) => words.every((w) => `${h.label} ${h.sub} ${h.hull}`.toLowerCase().includes(w))) : list;
+    const rows = list.filter((h) => found(`${h.label} ${h.hull} ${h.known}`, `${h.group} ${h.note}`));
     if (!rows.length) return '';
-    const sides = ships.sides();
-    const start = Math.min(10, Math.max(1, Math.round(ships.defaultTier())));
-    const html = rows.map((h) => {
+    const sides = [{ id: OWN_SIDE, label: 'its own side' }, ...ships.sides()].map((s) => `<option value="${escapeHtml(s.id)}"${s.id === this.hullSide ? ' selected' : ''}>${escapeHtml(s.label)}</option>`).join('');
+    const tier = this.hullTierNow();
+    let tiers = '';
+    for (let t = 1; t <= 10; t++) tiers += `<option value="${t}"${t === tier ? ' selected' : ''}>${t}</option>`;
+    const html = [`<div class="cat-wide cat-pick"><label>every ship below flies for <select data-hull-side title="the side it flies for">${sides}</select></label><label>at tier <select data-hull-tier title="tier (6 to 10 fly, fit and take damage as the ladder reads them)">${tiers}</select></label></div>`];
+    let group = '';
+    for (const h of rows) {
       const id = escapeHtml(h.hull);
-      const side = this.hullSides.get(h.hull) ?? 'neutral';
-      const tier = this.hullTiers.get(h.hull) ?? start;
-      const sideOptions = sides.map((s) => `<option value="${escapeHtml(s.id)}"${s.id === side ? ' selected' : ''}>${escapeHtml(s.label)}</option>`).join('');
-      let tierOptions = '';
-      for (let t = 1; t <= 10; t++) tierOptions += `<option${t === tier ? ' selected' : ''}>${t}</option>`;
-      return `<div class="cat-item ship-row" data-hull-row="${id}" title="${id}"><span class="cat-name">${escapeHtml(h.label)}${h.sub ? ` <small>${escapeHtml(h.sub)}</small>` : ''}</span><span class="cat-hands"><select class="ship-side" data-hull-side="${id}" title="the side it flies for">${sideOptions}</select><select class="ship-tier" data-hull-tier="${id}" title="tier (6 to 10 fly, fit and take damage as the ladder reads them)">${tierOptions}</select><span class="cat-badge" data-hull-count="${id}"></span><button data-hull-one="${id}" title="stand one ahead of you">one</button><button data-hull-patrol="${id}" title="stand three in its side's formation ahead of you">patrol</button><button data-hull-clear="${id}" title="take away every one of this hull stood from this list">clear</button></span></div>`;
-    });
-    const key = 'ships:hulls';
-    const note = 'every ship the garage has, flying for the side and at the tier picked; hostile ones attack your ship; nothing moves while this panel is open';
-    return groupHtml(key, 'Any ship as an NPC', rows.length, note, words.length ? true : this.groups.isOpen(key, false), html.join(''));
-  }
-
-  /** The side a hull row has picked (its select, else the kept one, else neutral). */
-  private hullSide(hull: string): string {
-    for (const el of this.body.querySelectorAll<HTMLSelectElement>('select[data-hull-side]')) if (el.dataset.hullSide === hull) return el.value;
-    return this.hullSides.get(hull) ?? 'neutral';
-  }
-
-  /** The tier a hull row has picked (its select, else the kept one, else the zone's). */
-  private hullTier(hull: string): number {
-    for (const el of this.body.querySelectorAll<HTMLSelectElement>('select[data-hull-tier]')) {
-      if (el.dataset.hullTier === hull) {
-        const n = Number(el.value);
-        if (Number.isFinite(n)) return n;
-      }
+      if (h.group !== group) html.push(`<div class="cat-wide cat-under">${escapeHtml((group = h.group))}</div>`);
+      html.push(spawnRow({
+        attrs: `data-hull-row="${id}"`,
+        title: knownAs(h.hull, h.label, h.known),
+        name: h.label,
+        note: h.note,
+        main: `<button data-hull-one="${id}" title="stand one ahead of you">Spawn</button>`,
+        more: `<span class="cat-badge" data-hull-count="${id}"></span><button data-hull-clear="${id}" title="take away every one of this hull stood from this list">clear</button><button data-hull-patrol="${id}" title="stand three in its side's formation ahead of you">three</button>`,
+      }));
     }
-    return this.hullTiers.get(hull) ?? Math.min(10, Math.max(1, Math.round(this.deps?.ships?.defaultTier() ?? 1)));
+    const key = 'ships:hulls';
+    return groupHtml(key, 'Any ship as an NPC', rows.length, 'every ship the garage has, for the side and at the tier you pick', this.groups.isOpen(key, searching), html.join(''));
+  }
+
+  /** The tier the list of any ship is at: the one picked, else the zone's. */
+  private hullTierNow(): number {
+    return this.hullTier ?? Math.min(10, Math.max(1, Math.round(this.deps?.ships?.defaultTier() ?? 1)));
   }
 
   /** The tier a starship row has picked (its select, else the kept one, else the zone's). */
@@ -546,18 +585,36 @@ export class NpcUi {
     return this.shipTiers.get(family) ?? this.deps?.ships?.defaultTier() ?? 1;
   }
 
+  /** A category's groups in order, those of one species together under a fold of its own. */
+  private foldsHtml(cat: MobileCatalogue, groups: readonly GroupNode[]): string {
+    const html: string[] = [];
+    const folds = new Map<string, { label: string; at: number; total: number; inner: string[] }>();
+    for (const g of groups) {
+      if (!g.fold) {
+        html.push(this.groupHeadHtml(cat, g, this.groups.isOpen(g.key, false)));
+        continue;
+      }
+      let f = folds.get(g.fold.key);
+      if (!f) folds.set(g.fold.key, (f = { label: g.fold.label, at: html.push('') - 1, total: 0, inner: [] }));
+      f.inner.push(this.groupHeadHtml(cat, g, this.groups.isOpen(g.key, false), g.fold.short));
+      f.total += this.groupsByKey.get(g.key)!.entries.length;
+    }
+    for (const [key, f] of folds) html[f.at] = groupHtml(key, f.label, f.total, '', this.groups.isOpen(key, false), `<div class="cat-wide">${f.inner.join('')}</div>`);
+    return html.join('');
+  }
+
   /** A group's heading with its buttons, its rows left to `fill`. */
-  private groupHeadHtml(cat: MobileCatalogue, g: { key: string; label: string; note: string; entries: readonly MobileEntry[] }, open: boolean): string {
+  private groupHeadHtml(cat: MobileCatalogue, g: { key: string; label: string; note: string; entries: readonly MobileEntry[] }, open: boolean, label = g.label): string {
     const entries = this.readyOnly.checked ? g.entries.filter((e) => !this.unavailable(e, cat)) : g.entries;
     this.groupsByKey.set(g.key, { label: g.label, entries });
     const k = escapeHtml(g.key);
     const actions = `<span class="group-actions"><span class="cat-badge" data-group-count="${k}"></span><button data-group-spawn="${k}" title="stand the first ${ONE_OF_EACH} that can be">one of each</button><button data-group-clear="${k}" title="take away every one of this group stood from here">clear</button></span>`;
-    return groupShell(g.key, g.label, entries.length, g.note, open, actions);
+    return groupShell(g.key, label, entries.length, g.note, open, actions);
   }
 
   /** The best matches, under their own groups' headings, every group open. */
   private searchHtml(cat: MobileCatalogue, query: string): string {
-    const kind = this.chip === 'all' || this.chip === 'extras' ? undefined : this.chip;
+    const kind = this.chip === 'all' || this.chip === 'ships' || this.chip === 'extras' ? undefined : this.chip;
     let hits = cat.search(query, { kind, limit: 200 });
     if (this.chip === 'extras') hits = hits.filter((e) => placeOf(e).kind === 'extras');
     else if (kind) hits = hits.filter((e) => placeOf(e).kind === kind);
@@ -610,11 +667,12 @@ export class NpcUi {
     const s = e.stats;
     const facts = [e.id, e.group, s ? `${Math.round(s.hp)} health` : '', s?.aggression ?? '', s ? `reach ${s.reach.toFixed(1)} m` : '', s?.ranged ? `shoots to ${Math.round(s.ranged.range)} m` : ''].filter(Boolean).join(' · ');
     const title = `${facts}${why ? `\n${why}` : ''}${short ? `\nthe outfit is short: ${e.outfitNotReady ?? 'some pieces were not converted'}` : ''}`;
-    const sub = e.subtitle ? ` <small>${escapeHtml(e.subtitle)}</small>` : '';
+    // A species' own fold says it already, and it is all the subtitle most of them have.
+    const sub = e.subtitle && !(placeOf(e).fold && /\b(fe)?male$/i.test(e.subtitle)) ? ` <small>${escapeHtml(e.subtitle)}</small>` : '';
     // A body of ours says so beside its name, whatever else it says.
     const tag = `${e.ours ? ' <small class="mob-tag">ours</small>' : ''}${why ? ' <small class="mob-tag">unavailable</small>' : short ? ' <small class="mob-tag">outfit short</small>' : ''}`;
     const id = escapeHtml(e.id);
-    return `<div class="cat-item mob-row${why ? ' unavailable' : ''}${short ? ' short' : ''}" data-entry="${id}" title="${escapeHtml(title)}"><span class="cat-name">${escapeHtml(e.name)}${sub}${tag}</span><span class="cat-hands"><span class="cat-badge" data-count="${id}"></span><button data-spawn="${id}" title="${why ? escapeHtml(why) : 'stand one ahead of you'}">spawn</button><button data-clear="${id}" title="take away every one stood from here">clear</button></span></div>`;
+    return `<div class="cat-item mob-row${why ? ' unavailable' : ''}${short ? ' short' : ''}" data-entry="${id}" title="${escapeHtml(title)}"><span class="cat-name">${escapeHtml(e.name)}${sub}${tag}</span><span class="cat-hands"><span class="cat-badge" data-count="${id}"></span><button data-spawn="${id}" title="${why ? escapeHtml(why) : 'stand one ahead of you'}">Spawn</button><button data-clear="${id}" title="take away every one stood from here">clear</button></span></div>`;
   }
 
   /**
@@ -718,7 +776,8 @@ export class NpcUi {
       const hull = (d.hullOne ?? d.hullPatrol)!;
       const count: 1 | 3 = d.hullOne !== undefined ? 1 : 3;
       this.say(`standing ${count === 1 ? 'one' : 'a patrol'}…`);
-      void deps.ships.spawnHull(hull, this.hullSide(hull), this.hullTier(hull), count).then(
+      const side = this.hullSide === OWN_SIDE ? (deps.ships.hulls()?.find((h) => h.hull === hull)?.side ?? 'neutral') : this.hullSide;
+      void deps.ships.spawnHull(hull, side, this.hullTierNow(), count).then(
         (s) => this.say(s),
         (err: unknown) => this.say(`not stood: ${err instanceof Error ? err.message : String(err)}`),
       );
@@ -735,6 +794,14 @@ export class NpcUi {
     } else if (d.eowClear !== undefined && deps.ships?.clearEndOfWar) {
       this.say(`${deps.ships.clearEndOfWar(d.eowClear)} taken away`);
     }
+  }
+
+  /** A row's count of what is out, the row marked while anything is; written only when it moves. */
+  private badge(el: HTMLElement, n: number): void {
+    const text = n ? `${n} out` : '';
+    if (el.textContent === text) return;
+    el.textContent = text;
+    el.closest('.cat-item')?.classList.toggle('held', !!n);
   }
 
   /** The counts, in place: the header, each drawn row's badge, each group's, each machine's. */
@@ -770,27 +837,19 @@ export class NpcUi {
     }
     for (const el of this.body.querySelectorAll<HTMLElement>('[data-kind-count]')) {
       const k = deps.kinds.find((x) => x.id === el.dataset.kindCount);
-      const n = k?.count() ?? 0;
-      const text = n ? `${n} out` : '';
-      if (el.textContent !== text) el.textContent = text;
+      this.badge(el, k?.count() ?? 0);
     }
     // The starships' own badges, in a loop of their own.
     const ships = deps.ships;
     if (ships) {
       for (const el of this.body.querySelectorAll<HTMLElement>('[data-ship-count]')) {
-        const n = ships.count(el.dataset.shipCount ?? '');
-        const text = n ? `${n} out` : '';
-        if (el.textContent !== text) el.textContent = text;
+        this.badge(el, ships.count(el.dataset.shipCount ?? ''));
       }
       for (const el of this.body.querySelectorAll<HTMLElement>('[data-hull-count]')) {
-        const n = ships.countHull(el.dataset.hullCount ?? '');
-        const text = n ? `${n} out` : '';
-        if (el.textContent !== text) el.textContent = text;
+        this.badge(el, ships.countHull(el.dataset.hullCount ?? ''));
       }
       for (const el of this.body.querySelectorAll<HTMLElement>('[data-eow-count]')) {
-        const n = ships.countEndOfWar?.(el.dataset.eowCount ?? '') ?? 0;
-        const text = n ? `${n} out` : '';
-        if (el.textContent !== text) el.textContent = text;
+        this.badge(el, ships.countEndOfWar?.(el.dataset.eowCount ?? '') ?? 0);
       }
     }
   }

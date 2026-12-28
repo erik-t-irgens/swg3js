@@ -28,6 +28,7 @@ import { RIG_HULL_TUNE, RigHull, assembleRigModel, hullJointOf, pieceVolumes } f
 import { POD_COCKPIT_JOINT, POD_SEAT, isPod, podGait, seatPod, type PodGait } from './podSeat.ts';
 import type { TravelRig } from '../world/travelTerminal.ts';
 import { garageShip } from './garageShips.ts';
+import { animalName } from './garageNames.ts';
 import { markSeeInside } from '../sky/air/airHazeMath.ts';
 import { loadHullShapes, markShapes } from './hullShapes.ts';
 
@@ -127,6 +128,10 @@ export interface VehicleDef {
   paintDir?: string;
   /** The manifest's class for a ship ('fighter', 'bomber', 'freighter', 'gunship', 'shuttle', 'other'). */
   class?: string;
+  /** A speeder sat in, not astride (`VehicleKindRow.seated`). */
+  seated?: true;
+  /** An animal the game sold no saddle for, ridden all the same. */
+  wild?: true;
   /** A gallery model converted on a skeleton (its manifest entry's `skeletal`): a skinned pod may be either half of a hybrid. */
   skeletal?: boolean;
   /**
@@ -139,7 +144,7 @@ export interface VehicleDef {
   /**
    * A hull of the ships pack's NPC-only path (`npcOnlyHullPicks`, tools/swg/npcships.mjs) the garage does not offer
    * (`SHIPS_FLOWN_TOO` names those it does): the computer's own make of a ship it has already, a station, a turret. Stood
-   * by the NPC types and the NPC tab and never in the garage's own list (`byKind`).
+   * by the NPC types and the NPC tab and never in the garage's own list.
    */
   npc?: boolean;
 }
@@ -226,7 +231,7 @@ export class Garage {
           const { kind, inferred } = kindFor({ id: it.label, template: it.template, model: it.model });
           // A speeder whose shaders take colours: a fit of its paint alone (`paintOnlyFit`), its recipes beside the gallery's manifest.
           const fit = paintOnlyFit(m.paint);
-          g.vehicles.push({ id: it.label, label: vehicleName(it.label), kind, inferred, source: 'gallery', file: `assets-private/gallery/${m.file}`, template: it.template, model: it.model, bounds: m.bounds, riderPose: it.riderPose ?? null, clipSpeeds: m.clipSpeeds, ...(m.skeletal === true ? { skeletal: true } : {}), ...(fit ? { fit, paintDir: 'assets-private/gallery/' } : {}) });
+          g.vehicles.push({ id: it.label, ...vehicleName(it.label), kind, inferred, source: 'gallery', file: `assets-private/gallery/${m.file}`, template: it.template, model: it.model, bounds: m.bounds, riderPose: it.riderPose ?? null, clipSpeeds: m.clipSpeeds, ...(m.skeletal === true ? { skeletal: true } : {}), ...(fit ? { fit, paintDir: 'assets-private/gallery/' } : {}) });
         }
       }
     } catch (err) {
@@ -240,7 +245,7 @@ export class Garage {
         g.late.creatures = manifest.late ?? null;
         // The mounts the game sold (the saddle map's creatures) come first; the planets' other creatures can be ridden too, as a wild thing.
         // A mount's saddle is the one the mount tables name; a pack converted before saddles has none.
-        for (const c of manifest.creatures) g.vehicles.push({ id: c.id, label: `${c.name ?? c.id.replace(/_/g, ' ')} (${c.mount ? 'mount' : 'wild'})`, ...(c.ours ? { ours: true } : {}), kind: 'ground', inferred: true, source: 'creature', file: `assets-private/${c.file}`, bounds: c.bounds, clipSpeeds: c.clipSpeeds, riderPose: c.riderPose ?? null, saddle: c.saddle ? { file: c.saddle.file ? `assets-private/${c.saddle.file}` : null, joint: c.saddle.joint ?? null, player: c.saddle.player ?? null } : null });
+        for (const c of manifest.creatures) g.vehicles.push({ id: c.id, label: animalName(c.id, c.name), ...(c.ours ? { ours: true } : {}), ...(c.mount ? {} : { wild: true }), kind: 'ground', inferred: true, source: 'creature', file: `assets-private/${c.file}`, bounds: c.bounds, clipSpeeds: c.clipSpeeds, riderPose: c.riderPose ?? null, saddle: c.saddle ? { file: c.saddle.file ? `assets-private/${c.saddle.file}` : null, joint: c.saddle.joint ?? null, player: c.saddle.player ?? null } : null });
       }
     } catch (err) {
       console.warn('garage: no creatures', err);
@@ -445,13 +450,6 @@ export class Garage {
     const p = this.projectiles.get(index);
     if (!p) return null;
     return { effect: p.effect, reach: p.reach, hit: p.hit.metal ?? p.hit.other ?? null };
-  }
-
-  byKind(): Map<VehicleKind, VehicleDef[]> {
-    const out = new Map<VehicleKind, VehicleDef[]>();
-    // What the garage does not offer (`npc`) is stood from the NPC tab alone.
-    for (const v of this.vehicles) if (!v.npc) (out.get(v.kind) ?? out.set(v.kind, []).get(v.kind)!).push(v);
-    return out;
   }
 
   /** A saved fit checked against a ship's chassis (resolveFit with this pack's tables); null for a def without `fit`. */

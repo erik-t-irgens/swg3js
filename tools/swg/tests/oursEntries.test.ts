@@ -380,7 +380,7 @@ try {
   const oursGroup = grid.groups.find((g) => g.id === 'ours');
   ok(!!oursGroup && oursGroup.cells.length === 1 && oursGroup.cells[0].label === 'TEST beard' && oursGroup.cells[0].ours === true && !grid.groups.find((g) => g.id === 'own')?.cells.some((c) => c.ours) && !grid.groups.find((g) => g.id === 'untabled'), "the hair grid lays the hairstyles of ours out in a group of their own, named as the table names them and marked, never among the game's own or the untabled");
   const npcEntry = { id: 'ours/test_body_s02', kind: 'creature', folder: 'ours', group: 'ours', ours: true, name: 'TEST body', subtitle: null, flags: [], gender: null, appearance: 'test_body_s02', species: null, pack: 'test-pack', variant: null, custom: {}, morphs: {}, ready: true } as never;
-  ok(placeOf(npcEntry).key === 'ours' && /ours/i.test(placeOf(npcEntry).label), 'the NPC tab places a body of ours in the group of ours, whatever kind its table makes it');
+  ok(placeOf(npcEntry).key === 'ours' && /unused/.test(placeOf(npcEntry).label), 'the NPC tab places a body of ours in the group of ours, whatever kind its table makes it');
   const file = { appearances: { test_body_s02: { id: 'test_body_s02', ready: true, pack: 'test-pack' } }, packs: { 'test-pack': { id: 'test-pack', ready: true } } } as never;
   ok(readinessOf(npcEntry, file, new Set()).ok && !readinessOf(npcEntry, { appearances: {}, packs: {} } as never, new Set()).ok, "a body of ours is ready by the NPC tab's own rule (`readinessOf`): its model and pack converted");
 

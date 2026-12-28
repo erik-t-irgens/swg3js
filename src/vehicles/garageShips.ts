@@ -3,37 +3,37 @@
 //
 // Pure: no three, no rapier; node's tests import it straight from source.
 import { toLocal, type Q4 } from '../space/pilot.ts';
+import { shipName, titleOf } from './garageNames.ts';
 
 /**
- * The hulls no player flew in SWG and everybody flies here, by garage id, each by the name the garage gives it (the
- * owner's word: every ship may be spawned and used). They are the pack's NPC-only hulls (`npcOnlyHullPicks`,
- * tools/swg/npcships.mjs) no player hull looks like; the rest of those are the computer's own make of a ship the garage has
- * (the YT-1300, the gunboats), two stations and a mine's turret, and stay the NPC tab's.
+ * The hulls no player flew in SWG and everybody flies here, by garage id (the owner's word: every ship may be spawned and
+ * used). They are the pack's NPC-only hulls (`npcOnlyHullPicks`, tools/swg/npcships.mjs) no player hull looks like; the
+ * rest of those are the computer's own make of a ship the garage has (`SHIP_DOUBLES`), two stations and a mine's turret,
+ * and stay the NPC tab's.
  */
-export const SHIPS_FLOWN_TOO: Readonly<Record<string, string>> = {
-  npc_lambdashuttle: 'Lambda shuttle',
-  npc_rebel_shuttle: 'Rebel shuttle',
-  npc_eow_rebel_transport: 'Rebel transport',
-  npc_freighterheavy: 'Cargo freighter',
-  npc_hutt_transport: 'Hutt transport',
-  npc_transport_science: 'Science transport',
-  npc_merchant_cruiser_light: 'Light merchant cruiser',
-  npc_merchant_cruiser_medium: 'Medium merchant cruiser',
-  npc_smuggler_warlord_ship: "Smuggler warlord's ship",
-  npc_escape_pod: 'Escape pod',
-  npc_probe_droid_pod: 'Probe droid pod',
-  npc_eow_imperial_lancer: 'Imperial lancer',
-  npc_eow_nebulon_frigate: 'Nebulon-B frigate',
-};
+export const SHIPS_FLOWN_TOO: ReadonlySet<string> = new Set([
+  'npc_lambdashuttle',
+  'npc_rebel_shuttle',
+  'npc_eow_rebel_transport',
+  'npc_freighterheavy',
+  'npc_hutt_transport',
+  'npc_transport_science',
+  'npc_merchant_cruiser_light',
+  'npc_merchant_cruiser_medium',
+  'npc_smuggler_warlord_ship',
+  'npc_escape_pod',
+  'npc_probe_droid_pod',
+  'npc_eow_imperial_lancer',
+  'npc_eow_nebulon_frigate',
+]);
 
 /** Garage ids whose template draws another ship's hull, each with the hull that is the real one: SOE's player Lambda is the gunboat, bare of its guns. Left out where the pack has the real one. */
 export const SHIPS_MISDRAWN: Readonly<Record<string, string>> = { lambda: 'npc_lambdashuttle' };
 
 /** How the garage lists a ship of the pack: its name there and whether it is the NPC tab's alone, or null where it is left out for the real one. `packed`: every id of the pack. */
-export function garageShip(sh: { readonly id: string; readonly label: string; readonly class: string; readonly npc?: boolean }, packed: ReadonlySet<string>): { label: string; npc: boolean } | null {
+export function garageShip(sh: { readonly id: string; readonly npc?: boolean }, packed: ReadonlySet<string>): { label: string; npc: boolean } | null {
   if (packed.has(SHIPS_MISDRAWN[sh.id])) return null;
-  const ours = SHIPS_FLOWN_TOO[sh.id];
-  return { label: ours ?? `${sh.label} (${sh.class})`, npc: !!sh.npc && !ours };
+  return { label: shipName(sh.id) ?? titleOf(sh.id), npc: !!sh.npc && !SHIPS_FLOWN_TOO.has(sh.id) };
 }
 
 /** The room of a ship its pilot stands in, by the room's name (the Star Destroyer's is spelled `commandeck`). */

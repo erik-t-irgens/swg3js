@@ -14,6 +14,8 @@ import * as THREE from 'three';
 import { Group, PLAYER_SOLVER, Physics, RAPIER, groups } from '../../../src/core/physics.ts';
 import { JkaMovement } from '../../../src/player/jkaMove.ts';
 import { Vehicle, specFor } from '../../../src/vehicles/vehicle.ts';
+import { answers, searchWords, spawnRow } from '../../../src/ui/catalogue.ts';
+import { GARAGE_PARTS, GARAGE_SHELVES, SHIP_DOUBLES, animalName, npcShipNames, shelfOf, shipName, shipSide } from '../../../src/vehicles/garageNames.ts';
 import { BRIDGE_ROOM, LEAVE, SHIPS_FLOWN_TOO, SHIPS_MISDRAWN, garageShip, shipLeave, shipReach, shipReachAfloat, type ReachedShip } from '../../../src/vehicles/garageShips.ts';
 
 let passed = 0;
@@ -170,10 +172,26 @@ ok(src('main.ts').includes('const d = sp.spec.ship ? shipReachAfloat(sp, sp.quat
 ok(['bridge66', 'cockpit', 'commandeck', 'commanddeck'].every((n) => BRIDGE_ROOM.test(n)) && !['mainhangar', 'communications', 'elevator_e3_up', 'hall61', 'anteroom', 'r0'].some((n) => BRIDGE_ROOM.test(n)), 'the controls are on the bridge, or the command deck');
 
 /** The NPC-only hulls the garage does not offer: the computer's own make of a ship it has, and what is no ship. */
-const LEFT: Record<string, string> = {
-  npc_blacksun_transport: 'gunship_neutral', npc_ykl37r: 'ykl37r', npc_yt1300: 'yt1300', npc_decimator: 'decimator', npc_imperial_gunboat: 'gunship_imperial', npc_rebel_gunboat: 'gunship_rebel', npc_y8_mining_ship: 'y8_mining_ship',
-  npc_kessel_mine_turret: '', npc_spacestation_imperial_gcw: '', npc_spacestation_rebel_gcw: '',
-};
+const LEFT: Record<string, string> = { ...SHIP_DOUBLES, npc_kessel_mine_turret: '', npc_spacestation_imperial_gcw: '', npc_spacestation_rebel_gcw: '' };
+
+// --- the names: read by the player in both of the spawner's tabs ---
+{
+  ok(answers(searchWords(' TIE  imp'), 'TIE Bomber tiebomber', 'Imperial ships bomber') && !answers(['rat'], 'TEST', 'Hutt, pirate and smuggler ships') && answers(['bomb'], 'TEST', 'Rebel ships bomber') && answers([], 'TEST'), 'a search takes any part of a name or an id, and of what is said of a row only how its words begin');
+  const row = spawnRow({ title: 'TEST', name: 'TEST <name>', note: 'TEST note', main: '<button data-a>Spawn</button>', more: '<button data-b>three</button><select data-c></select>', below: '<select data-d></select>' });
+  const [line, under] = [row.slice(0, row.indexOf('<span class="cat-more">')), row.slice(row.indexOf('<span class="cat-more">'))];
+  ok(line.includes('TEST &lt;name&gt;') && line.match(/<(button|select)/g)?.length === 1 && line.includes('data-a') && /TEST note.*data-b.*data-c.*data-d/.test(under) && !spawnRow({ title: '', name: 'TEST', main: '' }).includes('cat-more'), "a row's name has its line to itself but for the button that stands one, so no control can squeeze it away");
+  const shelf = (id: string, kind: 'ship' | 'ground' | 'speederbike' = 'ship', more = {}) => shelfOf({ id, kind, source: 'gallery', ...more });
+  ok(shelf('xwing') === 'ship:rebel' && shelf('npc_yt1300') === 'ship:trader' && shelf('a_new_one') === 'ship:more' && shelf('barc_speeder', 'speederbike') === 'bikes' && shelf('x34', 'speederbike', { seated: true }) === 'cars' && shelf('bantha', 'ground', { source: 'creature' }) === 'animals' && shelf('at_st', 'ground') === 'walkers', 'a ship stands with who flew it, a speeder by whether one sits astride it, an animal apart from the walkers');
+  const kinds = ['ship', 'podracer', 'speederbike', 'ground', 'flyer'] as const;
+  ok(kinds.every((kind) => GARAGE_SHELVES.some((s) => s.id === shelfOf({ id: 'a_new_one', kind, source: 'gallery' }))) && GARAGE_SHELVES.every((s) => GARAGE_PARTS.some((p) => p.id === s.part)), 'whatever a pack brings has a group, and every group a button that shows it');
+  ok(shipSide('xwing') === 'rebel' && shipSide('star_destroyer') === 'imperial' && shipSide('npc_blacksun_transport') === 'blacksun' && shipSide('firespray') === 'pirate' && shipSide('a_new_one') === 'neutral', 'a ship stood as an NPC flies for its own side');
+  ok(animalName('cu_pa') === 'Cu-pa' && animalName('gaping_spider') === 'Gaping Spider' && animalName('x', 'Lantern bird') === 'Lantern bird', "an animal's name is written by hand, else read out of its id, and ours keep their own");
+  const names = npcShipNames([
+    { hull: 'xwing', name: 'TEST one' }, { hull: 'blacksun_medium_s03', name: 'TEST two', style: 's02' }, { hull: 'blacksun_medium_s03', name: 'TEST two', style: 's03' },
+    { hull: 'star_destroyer', name: 'TEST three' }, { hull: 'star_destroyer', name: 'star destroyer' }, { hull: 'a_new_one', name: 'TEST four' },
+  ]);
+  ok(names.join('|') === `X-wing|${shipName('blacksun_medium_s03')} (variant 1)|${shipName('blacksun_medium_s03')} (variant 2)|Star Destroyer (TEST three)|Star Destroyer|TEST four`, `a list of NPC ships calls each by its hull, and two on one hull apart (${names.join(' | ')})`);
+}
 const packs = process.env.SWG3JS_PACKS ?? fileURLToPath(new URL('../../../assets-private/', import.meta.url));
 const file = join(packs, 'ships', 'manifest.json');
 if (!existsSync(file)) console.log(`note: no ships pack at ${packs}; its checks are skipped`);
@@ -184,15 +202,17 @@ else {
   if (!npc.length) console.log('note: the ships pack was converted before the NPC-only hulls; its checks are skipped (status asks for it)');
   else {
     const hullOf = (id: string) => m.ships.find((s) => s.id === id)?.file.replace(/(_npc|_player)?\.glb$/, '');
-    const lost = npc.filter((id) => !(id in SHIPS_FLOWN_TOO) && !(id in LEFT));
+    const lost = npc.filter((id) => !SHIPS_FLOWN_TOO.has(id) && !(id in LEFT));
     ok(!lost.length, `every hull no player flew in SWG is offered by the garage or left out with a reason (${lost.join(', ') || npc.length})`);
-    ok(Object.entries(LEFT).every(([id, own]) => !(id in SHIPS_FLOWN_TOO) && (!own || !ids.has(id) || (ids.has(own) && hullOf(id) === hullOf(own)))), 'and each left out as a double has the ship itself in the garage, on the same hull');
-    ok(Object.entries(SHIPS_MISDRAWN).every(([id, real]) => !ids.has(real) || (real in SHIPS_FLOWN_TOO && ids.has(id))), 'a name drawn on the wrong hull gives way to the real one');
+    ok(Object.entries(LEFT).every(([id, own]) => !SHIPS_FLOWN_TOO.has(id) && (!own || !ids.has(id) || (ids.has(own) && hullOf(id) === hullOf(own)))), 'and each left out as a double has the ship itself in the garage, on the same hull');
+    ok(Object.entries(SHIPS_MISDRAWN).every(([id, real]) => !ids.has(real) || (SHIPS_FLOWN_TOO.has(real) && ids.has(id))), 'a name drawn on the wrong hull gives way to the real one');
     const listed = m.ships.map((s) => ({ id: s.id, ours: s.npc, as: garageShip(s, ids) }));
-    ok(listed.filter((s) => s.as === null).map((s) => s.id).join() === Object.keys(SHIPS_MISDRAWN).filter((id) => ids.has(id)).join() && garageShip({ id: 'lambda', label: 'lambda', class: 'x' }, new Set(['lambda'])) !== null, 'so it alone is left out, and only where the real one is there');
-    ok(listed.every((s) => !s.as || (s.id in SHIPS_FLOWN_TOO ? s.as.label === SHIPS_FLOWN_TOO[s.id] && !s.as.npc : s.as.npc === !!s.ours)), `the garage offers the ${listed.filter((s) => s.id in SHIPS_FLOWN_TOO).length} by their own names and leaves ${listed.filter((s) => s.as?.npc).length} hulls to the NPC tab`);
-    const names = Object.values(SHIPS_FLOWN_TOO).map((n) => n.toLowerCase());
-    ok(new Set(names).size === names.length && !m.ships.some((s) => !s.npc && names.includes(s.label.toLowerCase())), 'no two ships of the garage share a name');
+    ok(listed.filter((s) => s.as === null).map((s) => s.id).join() === Object.keys(SHIPS_MISDRAWN).filter((id) => ids.has(id)).join() && garageShip({ id: 'lambda' }, new Set(['lambda'])) !== null, 'so it alone is left out, and only where the real one is there');
+    ok(listed.every((s) => !s.as || s.as.npc === (!!s.ours && !SHIPS_FLOWN_TOO.has(s.id))), `the garage offers ${listed.filter((s) => SHIPS_FLOWN_TOO.has(s.id)).length} of them and leaves ${listed.filter((s) => s.as?.npc).length} hulls to the NPC tab`);
+    const nameless = m.ships.filter((s) => shipName(s.id) === null).map((s) => s.id);
+    ok(!nameless.length, `every ship of the pack has a name written for it (${nameless.join(', ') || m.ships.length})`);
+    const names = listed.filter((s) => s.as && !s.as.npc).map((s) => s.as!.label.toLowerCase());
+    ok(new Set(names).size === names.length, `no two ships of the garage share a name (${names.length})`);
   }
 }
 

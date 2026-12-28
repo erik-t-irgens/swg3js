@@ -64,6 +64,8 @@ export interface GroupNode {
   /** A few words on how the group behaves, for the header. */
   note: string;
   entries: MobileEntry[];
+  /** The fold it stands in with others (a species), and its own words within that; absent for a group that stands alone. */
+  fold?: { key: string; label: string; short: string };
 }
 
 /** The default number of hits a search returns. */
@@ -190,8 +192,8 @@ export const KIND_ORDER = ['creature', 'droid', 'npc', 'dressed', 'special', 'ex
 export const KIND_LABELS: Record<string, string> = {
   creature: 'Creatures',
   droid: 'Droids',
-  npc: 'Humanoid NPCs',
-  dressed: 'Dressed NPCs',
+  npc: 'People',
+  dressed: 'People by species',
   special: 'Specials',
   extras: 'Holograms, pets, vendors and the tutorial',
 };
@@ -212,9 +214,9 @@ const CREATURE_GROUPS: Record<string, [string, string]> = {
   flyer: ['Creatures: flyers', 'hover and swoop'],
 };
 const NPC_GROUPS: Record<string, [string, string]> = {
-  hostile: ['Humanoid NPCs: hostile', 'attack on sight'],
-  faction: ['Humanoid NPCs: Imperial and Rebel', 'fight the other side'],
-  civilian: ['Humanoid NPCs: civilians', 'run from a fight'],
+  hostile: ['People: hostile', 'attack on sight'],
+  faction: ['People: Imperial and Rebel', 'fight the other side'],
+  civilian: ['People: civilians', 'run from a fight'],
 };
 const DRESSED_KEYWORDS: Record<string, [string, string]> = {
   hostile: ['hostile', 'attack on sight'],
@@ -232,22 +234,27 @@ export function dressedKeyword(e: MobileEntry): 'hostile' | 'faction' | 'civilia
   return 'other';
 }
 
-function speciesLabel(species: string): string {
-  const s = species.replace(/_/g, ' ');
-  return s.charAt(0).toUpperCase() + s.slice(1);
+/** The species whose name is not its id with a capital. */
+const SPECIES_NAMES: Record<string, string> = { moncal: 'Mon Calamari', twilek: "Twi'lek" };
+
+/** `human_female` as its species and which of the two: "Human", "female"; an id with neither ending is all species. */
+function speciesWords(species: string): { id: string; name: string; sex: string } {
+  const [, id, sex] = /^(.+?)_(female|male)$/.exec(species) ?? [null, species, ''];
+  const words = id.replace(/_/g, ' ');
+  return { id, name: SPECIES_NAMES[id] ?? words.charAt(0).toUpperCase() + words.slice(1), sex };
 }
 
 /** The group the bodies of ours stand in, under the humanoid NPCs whatever kind their table makes them. */
-export const OURS_GROUP = { kind: 'npc', key: 'ours', label: 'Entries of ours: bodies no template names', note: "SOE's own art, stood by our table" } as const;
+export const OURS_GROUP = { kind: 'npc', key: 'ours', label: "SOE's unused bodies", note: "its own art no template names, stood by our table" } as const;
 
 /**
  * The group the owner's own looks stand in (Map-maker II's thirteenth wave, `own:<id>`), under the dressed NPCs: a group of
  * their own, apart from every species' groups and from the bodies of ours (`OURS_GROUP`, SOE's art stood by our table).
  */
-export const OWN_LOOKS_GROUP = { kind: 'dressed', key: 'dressed/own', label: 'Dressed NPCs: looks of your own', note: 'dressed in the world editor' } as const;
+export const OWN_LOOKS_GROUP = { kind: 'dressed', key: 'dressed/own', label: 'Looks of your own', note: 'dressed in the world editor' } as const;
 
 /** Where one entry sits in the tree: its category, its group's key, label and note. */
-export function placeOf(e: MobileEntry): { kind: string; key: string; label: string; note: string } {
+export function placeOf(e: MobileEntry): { kind: string; key: string; label: string; note: string; fold?: GroupNode['fold'] } {
   if (e.own) return { ...OWN_LOOKS_GROUP };
   if (e.ours) return { ...OURS_GROUP };
   for (const flag of EXTRA_FLAGS) {
@@ -268,13 +275,15 @@ export function placeOf(e: MobileEntry): { kind: string; key: string; label: str
     case 'npc': {
       const known = NPC_GROUPS[tail];
       if (known) return { kind: 'npc', key: `npcs/${tail}`, label: known[0], note: known[1] };
-      return { kind: 'npc', key: 'npcs/other', label: 'Humanoid NPCs: everyone else', note: 'fight back when hurt' };
+      return { kind: 'npc', key: 'npcs/other', label: 'People: everyone else', note: 'fight back when hurt' };
     }
     case 'dressed': {
       const species = e.species ?? (tail || 'unknown');
       const kw = dressedKeyword(e);
       const [what, note] = DRESSED_KEYWORDS[kw];
-      return { kind: 'dressed', key: `dressed/${species}/${kw}`, label: `Dressed NPCs: ${speciesLabel(species)}, ${what}`, note };
+      const { id, name, sex } = speciesWords(species);
+      const short = sex ? `${sex === 'male' ? 'Male' : 'Female'}, ${what}` : what;
+      return { kind: 'dressed', key: `dressed/${species}/${kw}`, label: `${name}: ${short.toLowerCase()}`, note, fold: { key: `fold:${id}`, label: name, short } };
     }
     default:
       return { kind: 'special', key: 'specials', label: 'Specials', note: 'props and oddities' };
@@ -295,7 +304,7 @@ export function groupTree(entries: readonly MobileEntry[]): KindNode[] {
     const kind = kinds.get(p.kind)!;
     let g = groups.get(p.key);
     if (!g) {
-      g = { key: p.key, label: p.label, note: p.note, entries: [] };
+      g = { key: p.key, label: p.label, note: p.note, entries: [], ...(p.fold ? { fold: p.fold } : {}) };
       groups.set(p.key, g);
       kind.groups.push(g);
     }

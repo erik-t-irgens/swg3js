@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { RACE_BASE, RACE_TUNE, tuneRace } from '../../../src/vehicles/raceTune.ts';
 import { isPod } from '../../../src/vehicles/podSeat.ts';
-import { VEHICLE_KINDS, hoverCarFor, kindByNames, kindFor, raceBoxFor, raceNote, raceRoute, raceSpecFor, races } from '../../../src/vehicles/vehicleKinds.ts';
+import { VEHICLE_KINDS, hoverCarFor, kindByNames, kindFor, raceBoxFor, raceNote, raceRoute, raceSpecFor, races, vehicleName } from '../../../src/vehicles/vehicleKinds.ts';
 import { isHoverCar, type VehicleKind } from '../../../src/vehicles/vehicle.ts';
 
 let checks = 0;
@@ -31,6 +31,7 @@ const count = (f: (r: (typeof rows)[number][1]) => boolean) => rows.filter(([, r
 // trading-card templates, and SOE's own player AT-ST and AT-XT) and three found by the body the client's own mount table
 // names (the two Command Vehicles and the plain AT-RT).
 ok(rows.length === 66 && Object.hasOwn(VEHICLE_KINDS, 'podracer_sebulba'), `the table has the gallery's 65 vehicles and Sebulba's pod, an exhibit of ours (${rows.length})`);
+ok(new Set(rows.map(([, r]) => r.name.toLowerCase())).size === rows.length && rows.every(([, r]) => /^[A-Z]/.test(r.name) && !/_/.test(r.name)) && vehicleName('some_new_speeder').label === 'Some New Speeder' && vehicleName('landspeeder_x34').seated === true && !vehicleName('barc_speeder').seated, 'every row has a name of its own, a vehicle the table lacks one read out of its id, and a landspeeder is sat in');
 ok(['single_pod_airspeeder', 'tcg_8_air_speeder', 'tcg_8_single_pod_airspeeder', 'walker_at_st', 'walker_at_xt_player'].every((id) => Object.hasOwn(VEHICLE_KINDS, id) && VEHICLE_KINDS[id].kind === kindByNames(id, undefined, undefined).kind), "the five late vehicles each have a row, at the kind the name rule gives them");
 const pods = count((r) => r.kind === 'podracer');
 const bikes = count((r) => r.kind === 'speederbike');

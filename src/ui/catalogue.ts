@@ -52,6 +52,38 @@ export function groupShell(key: string, label: string, count: number, note: stri
   return `<details class="cat-group" data-key="${k}"${open ? ' open' : ''}><summary><span class="cat-label">${escapeHtml(label)}</span><span class="cat-count">${count}</span>${note ? `<span class="cat-note">${escapeHtml(note)}</span>` : '<span class="cat-note"></span>'}${actions}</summary><div class="cat-grid" data-body="${k}"></div></details>`;
 }
 
+/**
+ * Whether a row answers a search: every word of it anywhere in what the row is called (its name, its id), or at the start of a
+ * word in what is said of it (its heading, its class), so "rat" finds no pirate. `words` are lower case (`searchWords`).
+ */
+export function answers(words: readonly string[], called: string, said = ''): boolean {
+  const name = called.toLowerCase();
+  const about = ` ${said.toLowerCase()}`;
+  return words.every((w) => name.includes(w) || about.includes(` ${w}`));
+}
+
+/** What is typed in a find box as the words looked for. */
+export const searchWords = (typed: string): string[] => typed.trim().toLowerCase().split(/\s+/).filter(Boolean);
+
+/** A heading over the groups that follow it, with a line on all of them. */
+export function sectionHtml(label: string, note = ''): string {
+  return `<div class="cat-section">${escapeHtml(label)}${note ? ` <small>${escapeHtml(note)}</small>` : ''}</div>`;
+}
+
+/** The buttons along the top of a list that show one part of it, `on` lit. */
+export function chipsHtml(chips: readonly { id: string; label: string }[], on: string): string {
+  return chips.map((c) => `<button class="mob-chip${c.id === on ? ' on' : ''}" data-chip="${c.id}">${escapeHtml(c.label)}</button>`).join('');
+}
+
+/**
+ * A row of the spawner: the name in full with the button that stands one beside it, and under them a quieter line with what
+ * else there is to know and the controls used less often. No control is ever beside the name but `main`, so nothing
+ * squeezes it. `attrs`, `main` and `more` are markup; `below` a control too wide to stand beside the note.
+ */
+export function spawnRow(r: { attrs?: string; title: string; name: string; note?: string; main: string; more?: string; below?: string }): string {
+  return `<div class="cat-item spawn-row"${r.attrs ? ` ${r.attrs}` : ''} title="${escapeHtml(r.title)}"><span class="cat-name">${escapeHtml(r.name)}</span><span class="cat-hands main">${r.main}</span>${r.note || r.more ? `<span class="cat-more"><span class="cat-sub">${escapeHtml(r.note ?? '')}</span><span class="cat-hands">${r.more ?? ''}</span></span>` : ''}${r.below ? `<span class="cat-hands below">${r.below}</span>` : ''}</div>`;
+}
+
 /** Which groups the player has opened or closed by hand, so a render keeps them that way. */
 export class GroupState {
   private readonly byHand = new Map<string, boolean>();
