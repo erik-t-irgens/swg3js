@@ -384,7 +384,7 @@ const names = (rig: Rig): string => rig.drew.map((x) => x.split(' ')[0].replace(
   setSaving({ slow: 30 });
   ok(slowAt(29 * dt) && !slowAt(31 * dt), 'and the pace is a number');
   const src = readFileSync(new URL('../../../' + MARCH_FILE, import.meta.url), 'utf8');
-  ok(src.includes('r.render(sheet && this.motionSheetG !== null && !this.slowEye(ctx) ? this.motionSheetG.mesh : this.motionG.mesh, FX_CAMERA);') && src.includes('r.render(sheet && this.compSheetG !== null ? this.compSheetG.mesh : this.compG.mesh, FX_CAMERA);'), 'the motion alone goes by it, the high clouds are laid on as ever');
+  ok(src.includes('r.render(sheet && this.motionSheetG !== null && !this.slowEye(ctx) ? this.motionSheetG.mesh : this.motionG.mesh, FX_CAMERA);') && src.includes('r.render(glow !== null ? glow.mesh : sheet && this.compSheetG !== null ? this.compSheetG.mesh : this.compG.mesh, FX_CAMERA);'), 'the motion alone goes by it, the high clouds are laid on as ever');
   shipped();
   rig.dispose();
 }

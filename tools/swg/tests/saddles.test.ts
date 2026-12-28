@@ -505,7 +505,13 @@ else {
     for (const c of creatures) if (c.saddle?.player && !OWN_PLAYER.has(c.saddle.file ?? '')) ok(nearAll(c.saddle.player, SADDLE_PLAYER, 0.01), `${c.id}: the saddle's player point is the retail one`);
     for (const c of creatures) if (c.saddle?.player && OWN_PLAYER.has(c.saddle.file ?? '')) ok(nearAll(c.saddle.player, [0, 0.182, -0.137], 0.01), `${c.id}: the armoured varactyl's saddle keeps a player point of its own`);
     for (const id of ['bantha', 'kaadu', 'bol', 'rancor']) ok(/_hue\.sat$/.test(creatures.find((c) => c.id === id)?.saddle?.from ?? ''), `${id}: its saddle hardpoint was read from the _hue appearance`);
-    const s = saddleStatus(creatures, (f: string) => existsSync(join(pack, f)));
+    // (The archives' own creatures are the ones counted. SOE's finished things that an entry of ours names, the lantern bird, are in
+    // some packs and not in others, and are held to the same rules apart.)
+    const has = (f: string) => existsSync(join(pack, f));
+    const own = creatures.filter((c) => c.id.startsWith('ours_'));
+    const o = saddleStatus(own, has);
+    ok(o.onHardpoint === own.filter((c) => c.mount).length && o.stale.length === 0 && o.missingFiles.length === 0, `${o.onHardpoint} of ours, each on its own saddle hardpoint, its file in the pack`);
+    const s = saddleStatus(creatures.filter((c) => !c.id.startsWith('ours_')), has);
     const onHardpoint = late ? 36 : 22;
     ok(s.onHardpoint === onHardpoint && s.guessed === 25 && s.rider === 1 && s.none === 4 && s.wild === 5 && s.stale.length === 0, `status: ${s.onHardpoint} on the hardpoint, ${s.guessed} guessed, ${s.rider} rider, ${s.none} none, ${s.wild} wild, ${s.stale.length} stale (${onHardpoint}/25/1/4, 5, 0)`);
     ok(s.missingFiles.length === 0, 'every saddle file is in the pack');
