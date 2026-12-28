@@ -33,6 +33,8 @@ const GLOW_BRIGHT = 1.1;
 const SMEAR_BRIGHT = 0.4;
 /** Seconds the blade takes to come out and go back (the files say 1.5, which reads as slow motion). */
 const IGNITE = 0.32;
+/** The share of a ribbon its base is faded in over: the first step of `RIBBON_FRAG`'s `along`, 4 to 5 cm of a blade. */
+const BASE_FADE = 0.04;
 
 const RIBBON_VERT = /* glsl */ `
   attribute float aFade;
@@ -101,6 +103,7 @@ const toCam = new THREE.Vector3();
 const side = new THREE.Vector3();
 const pt = new THREE.Vector3();
 const end = new THREE.Vector3();
+const root = new THREE.Vector3();
 const mid = new THREE.Vector3();
 const localBase = new THREE.Vector3();
 const localTip = new THREE.Vector3();
@@ -336,7 +339,8 @@ export class SaberBlade {
     const length = recoilReach(full, this.lit, this.recoil);
     end.copy(base).addScaledVector(dir, length);
     this.ribbon(this.glow, base, end, this.spec.width * GLOW_WIDTH, camera);
-    this.ribbon(this.core, base, end, this.spec.width * CORE_WIDTH, camera);
+    // The core is laid from inside the hilt, so that it is at its whole light where it leaves the hilt's end.
+    this.ribbon(this.core, root.copy(base).addScaledVector(dir, (-length * BASE_FADE) / (1 - BASE_FADE)), end, this.spec.width * CORE_WIDTH, camera);
     this.glow.visible = this.core.visible = true;
     this.drawnBase.copy(base);
     this.drawnTip.copy(end);
