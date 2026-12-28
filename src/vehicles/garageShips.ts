@@ -2,6 +2,7 @@
 // and where somebody who leaves one is put.
 //
 // Pure: no three, no rapier; node's tests import it straight from source.
+import { toLocal, type Q4 } from '../space/pilot.ts';
 
 /**
  * The hulls no player flew in SWG and everybody flies here, by garage id, each by the name the garage gives it (the
@@ -51,6 +52,8 @@ export interface ReachedShip {
 const REACH_UP = 4;
 /** A landed hull stands on the highest ground under it, so on a slope its belly is this share of its reach over the lowest. */
 const REACH_SLOPE = 0.3;
+/** How far under its keel a ship still stands by the ground, or by somebody. */
+const underKeel = (v: ReachedShip): number => (v.airborne ? REACH_UP : Math.max(REACH_UP, v.radius * REACH_SLOPE));
 
 /**
  * How far a ship's own box is from whoever stands at `p`, across the ground: metres outside it, a little under nought
@@ -61,7 +64,7 @@ const REACH_SLOPE = 0.3;
 export function shipReach(v: ReachedShip, p: { readonly x: number; readonly y: number; readonly z: number }): number {
   const b = v.spec.bounds;
   const y = p.y - v.pos.y;
-  if (y > b.max[1] + REACH_UP || y < b.min[1] - (v.airborne ? REACH_UP : Math.max(REACH_UP, v.radius * REACH_SLOPE))) return Infinity;
+  if (y > b.max[1] + REACH_UP || y < b.min[1] - underKeel(v)) return Infinity;
   const dx = p.x - v.pos.x;
   const dz = p.z - v.pos.z;
   const sin = Math.sin(v.heading);
@@ -73,28 +76,27 @@ export function shipReach(v: ReachedShip, p: { readonly x: number; readonly y: n
   return ox || oz ? Math.sqrt(ox * ox + oz * oz) : -1 / (1 + v.radius);
 }
 
+/** Whoever stands by a ship, from its middle and in its own frame. */
+const by = { x: 0, y: 0, z: 0 };
+
 /** The same in the open, where a ship lies any way up and is reached from every side: metres from its box as `turn`, its own attitude, holds it, and nought within. */
-export function shipReachAfloat(v: ReachedShip, turn: { readonly x: number; readonly y: number; readonly z: number; readonly w: number }, p: { readonly x: number; readonly y: number; readonly z: number }): number {
+export function shipReachAfloat(v: ReachedShip, turn: Q4, p: { readonly x: number; readonly y: number; readonly z: number }): number {
   const b = v.spec.bounds;
-  const dx = p.x - v.pos.x;
-  const dy = p.y - v.pos.y;
-  const dz = p.z - v.pos.z;
-  // The way there with the turn undone.
-  const tx = 2 * (turn.z * dy - turn.y * dz);
-  const ty = 2 * (turn.x * dz - turn.z * dx);
-  const tz = 2 * (turn.y * dx - turn.x * dy);
-  const x = dx + turn.w * tx - (turn.y * tz - turn.z * ty);
-  const y = dy + turn.w * ty - (turn.z * tx - turn.x * tz);
-  const z = dz + turn.w * tz - (turn.x * ty - turn.y * tx);
-  const ox = Math.max(b.min[0] - x, x - b.max[0], 0);
-  const oy = Math.max(b.min[1] - y, y - b.max[1], 0);
-  const oz = Math.max(b.min[2] - z, z - b.max[2], 0);
+  by.x = p.x - v.pos.x;
+  by.y = p.y - v.pos.y;
+  by.z = p.z - v.pos.z;
+  toLocal(turn, by, by);
+  const ox = Math.max(b.min[0] - by.x, by.x - b.max[0], 0);
+  const oy = Math.max(b.min[1] - by.y, by.y - b.max[1], 0);
+  const oz = Math.max(b.min[2] - by.z, by.z - b.max[2], 0);
   return Math.sqrt(ox * ox + oy * oy + oz * oz);
 }
 
 /** Where somebody who leaves a ship is put: metres clear of its side, over what they stand on, and the most a patch of its top may rise or fall under half a stride and be stood on. */
-const LEAVE = { side: 1.2, over: 0.15, stride: 0.4, slope: 0.35 };
-/** The places of a hull's top tried after the one over the leaver's head, as shares of its box each way from the middle. */
+export const LEAVE = { side: 1.2, over: 0.15, stride: 0.4, slope: 0.35 };
+/** The places of a hull's top tried first, in metres across and along it from over the leaver's head. */
+const OVERHEAD: readonly (readonly [number, number])[] = [[0, 0], [0, 4], [0, -4], [4, 0], [-4, 0], [0, 12], [0, -12], [12, 0], [-12, 0]];
+/** And those tried after them, as shares of its box each way from the middle. */
 const TOPS: readonly (readonly [number, number])[] = [[0, 0], [0, 0.25], [0, -0.25], [0.25, 0], [-0.25, 0], [0, 0.4], [0, -0.4]];
 
 /** The height of the first thing straight down from (x, from, z) within `reach` metres, or null. */
@@ -102,12 +104,12 @@ export type HeightBelow = (x: number, z: number, from: number, reach: number) =>
 
 /**
  * Where somebody who leaves a ship over a world is put, written to `out`: on the floor beside it where there is one by its
- * keel, else on top of its hull, over where they stood in it (`from`) or on the nearest flat of it to its middle, else in
+ * keel, else on top of its hull, as near over where they stood in it (`from`) as it is flat, else on a flat by its middle, else in
  * the air beside it. Never on a floor far below it. `floor` asks for anything but the ship, `hull` for the ship alone.
  */
 export function shipLeave(
   v: ReachedShip,
-  turn: { readonly x: number; readonly y: number; readonly z: number; readonly w: number },
+  turn: Q4,
   from: { readonly x: number; readonly z: number },
   floor: HeightBelow,
   hull: HeightBelow,
@@ -116,12 +118,8 @@ export function shipLeave(
   const b = v.spec.bounds;
   /** How far the turned box reaches along a way of the world, the less and the more. */
   const span = (dx: number, dy: number, dz: number): [number, number] => {
-    const { x, y, z, w } = turn;
-    const along = [
-      dx * (1 - 2 * (y * y + z * z)) + dy * 2 * (x * y + w * z) + dz * 2 * (x * z - w * y),
-      dx * 2 * (x * y - w * z) + dy * (1 - 2 * (x * x + z * z)) + dz * 2 * (y * z + w * x),
-      dx * 2 * (x * z + w * y) + dy * 2 * (y * z - w * x) + dz * (1 - 2 * (x * x + y * y)),
-    ];
+    const way = toLocal(turn, { x: dx, y: dy, z: dz }, { x: 0, y: 0, z: 0 });
+    const along = [way.x, way.y, way.z];
     let less = 0;
     let more = 0;
     for (let i = 0; i < 3; i++) {
@@ -137,7 +135,7 @@ export function shipLeave(
   out.x = v.pos.x + cos * (port - LEAVE.side);
   out.z = v.pos.z - sin * (port - LEAVE.side);
   const eye = v.pos.y + 0.5;
-  const ground = floor(out.x, out.z, eye, 0.5 - keel + (v.airborne ? REACH_UP : Math.max(REACH_UP, v.radius * REACH_SLOPE)));
+  const ground = floor(out.x, out.z, eye, 0.5 - keel + underKeel(v));
   if (ground !== null) {
     out.y = ground + LEAVE.over;
     return 'floor';
@@ -148,11 +146,12 @@ export function shipLeave(
   const long = b.max[2] - b.min[2];
   const s = LEAVE.stride;
   let found = false;
-  for (let i = -1; i < TOPS.length; i++) {
-    const a = i < 0 ? 0 : TOPS[i][0] * wide;
-    const c = i < 0 ? 0 : TOPS[i][1] * long;
-    const x = i < 0 ? from.x : v.pos.x + a * cos + c * sin;
-    const z = i < 0 ? from.z : v.pos.z - a * sin + c * cos;
+  for (let i = 0; i < OVERHEAD.length + TOPS.length; i++) {
+    const near = i < OVERHEAD.length;
+    const a = near ? OVERHEAD[i][0] : TOPS[i - OVERHEAD.length][0] * wide;
+    const c = near ? OVERHEAD[i][1] : TOPS[i - OVERHEAD.length][1] * long;
+    const x = (near ? from.x : v.pos.x) + a * cos + c * sin;
+    const z = (near ? from.z : v.pos.z) - a * sin + c * cos;
     const y = hull(x, z, over, deep);
     if (y === null) continue;
     const flat = [hull(x + s, z, over, deep), hull(x - s, z, over, deep), hull(x, z + s, over, deep), hull(x, z - s, over, deep)].every((h) => h !== null && Math.abs(h - y) <= LEAVE.slope);

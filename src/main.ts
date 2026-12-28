@@ -515,7 +515,7 @@ import { ENGINE_TUNE, damagePart, mendEngines, tuneEngines, type EngineTune } fr
 import { hardpointName } from './vehicles/shipAssembly.ts';
 import { EngineFx } from './vehicles/engineFx.ts';
 import { ENGINE_LOOK, tuneEngineLook } from './vehicles/engineTune.ts';
-import { shipLeave, shipReach, shipReachAfloat, type HeightBelow } from './vehicles/garageShips.ts';
+import { LEAVE, shipLeave, shipReach, shipReachAfloat, type HeightBelow, type ReachedShip } from './vehicles/garageShips.ts';
 import { raceNote, raceRoute } from './vehicles/vehicleKinds.ts';
 import { RACE_BLOCK_MARGIN, easeFovOut, frameRaceView, newRaceView, newRaceViewOut, raceBlocked, raceEyeOf, raceTurnOf, releaseRaceView, steerRaceView, widenRaceView, type RaceViewInput } from './vehicles/raceView.ts';
 import type { RaceLevels } from './vehicles/raceMath.ts';
@@ -1061,6 +1061,9 @@ const headLook = new THREE.Vector3();
 /** Scratch for putting a walker out of a hull another player flies: where that hull is, and what it is doing. */
 const goneAt = new THREE.Vector3();
 const goneVel = new THREE.Vector3();
+const goneTurn = new THREE.Quaternion();
+/** The attitude of a ship adrift, while its reach is asked. */
+const reachTurn = new THREE.Quaternion();
 /**
  * Scratch for the look round the other players' hulls (which one is near enough to board, and where
  * one stands). Its own, because the action bar asks that every frame and the answer is read while the
@@ -3047,6 +3050,9 @@ class App {
         leave: () => {
           this.shipMenu.hide();
           this.freeMouse(false);
+          // The ship brakes while its menu is open: it is left as it flew before.
+          const flown = this.player.piloting;
+          if (flown) flown.cruise = Math.max(flown.cruise, this.menuCruise);
           this.leaveShip(false);
         },
       },
@@ -3094,7 +3100,6 @@ class App {
         why: (id) => this.peerHullWhy(id),
         nearest: (at, range) => this.nearestPeerHull(at, range),
         label: (id) => this.remotes.vehicleOf(id)?.label ?? 'ship',
-        hullAt: (id, pos, vel) => (this.remotes.vehiclePose(id, pos, peerTurn, vel) ? this.remotes.vehicleOf(id)?.radius ?? 0 : 0),
       });
       // A room about to be freed with somebody in it. Once this has returned nobody is in it --
       // stepped out here, or never in it at all and the flag left over from a travel -- so it is
@@ -8734,7 +8739,7 @@ class App {
       loco: (o: LocoDebugOptions = {}) => this.locoDebug(o),
       climb: (o: ClimbDebugOptions = {}) => this.climbDebug(o),
       move: (o: { tune?: unknown; reset?: boolean; before?: boolean } = {}) => this.moveDebug(o),
-      /** Mount the nearest vehicle, or dismount, as E does. */
+      /** Mount the nearest vehicle, or dismount, as E does (out of a ship's rooms: `ship('leave')`). */
       mount: () => {
         this.handleMount();
         return this.player.mounted ? `riding ${this.player.mounted.spec.id}` : 'on foot';
@@ -8755,8 +8760,8 @@ class App {
         this.handleMount();
         return p.piloting ? `at the controls of the ${p.piloting.spec.id}` : 'could not take the controls';
       },
-      /** The ship menu from the console: `ship()` or `ship('status')` reports what it would show (`landings`, the places a station lands a ship on the world below, in the list's order); `ship('space')`, `ship('land')`, `ship('eject')` press its buttons, `ship('land', 1)` with the second landing place picked; `ship('open')` opens it; `ship('lift')` puts the flown ship 50 m over the height where the way up opens (`ship('lift', 300)`: 300 m over the ground), to try the way up without the climb. */
-      ship: (action: 'status' | 'open' | 'space' | 'land' | 'eject' | 'lift' = 'status', at?: number) => {
+      /** The ship menu from the console: `ship()` or `ship('status')` reports what it would show (`landings`, the places a station lands a ship on the world below, in the list's order); `ship('space')`, `ship('land')`, `ship('eject')` press its buttons, `ship('leave')` steps out of its rooms, `ship('land', 1)` with the second landing place picked; `ship('open')` opens it; `ship('lift')` puts the flown ship 50 m over the height where the way up opens (`ship('lift', 300)`: 300 m over the ground), to try the way up without the climb. */
+      ship: (action: 'status' | 'open' | 'space' | 'land' | 'eject' | 'lift' | 'leave' = 'status', at?: number) => {
         if (action === 'open') {
           this.toggleShipMenu();
           return this.shipMenu.open ? 'open' : 'not in a ship';
@@ -8770,7 +8775,8 @@ class App {
           v.liftOff();
           v.body.setTranslation({ x: t.x, y: this.world.terrain.heightAt(t.x, t.z) + over, z: t.z }, true);
         }
-        if (action === 'space') void this.goToSpace();
+        if (action === 'leave') this.leaveShip(false);
+        else if (action === 'space') void this.goToSpace();
         else if (action === 'land') void this.landShip(at);
         else if (action === 'eject') void this.eject();
         const s = this.shipStatus();
@@ -22732,6 +22738,11 @@ class App {
         v.quaternion(v.group.quaternion);
       }
       v.interior?.physics.step(dt);
+      // Come down with nobody at its controls: the crash is shown, and is nobody's harm.
+      if (v.crashed && !v.autopilot && v !== player.mounted && v !== player.piloting) {
+        this.showCrash(v);
+        v.crashed = 0;
+      }
     }
     if (player.aboard) {
       // A room with a step of its own: a surface eases its up onto the face under the feet before the walker
@@ -22853,12 +22864,17 @@ class App {
         const dmg = Math.round(THREE.MathUtils.clamp((m.crashed - 8) * 1.2, 5, 95));
         const took = player.takeDamage(dmg, false, 'env');
         if (took) this.hurtFrom(null);
-        this.effects.burst(m.pos, 0xffb070, 3 + m.radius, 0.35);
-        this.effects.flash(m.pos, 0xff8a50, 20, 25, 0.3);
+        this.showCrash(m);
         this.messages.hitYou(`crashed at ${Math.round(m.crashed * 3.6)} km/h: ${took ? `${dmg} damage` : 'nothing taken (god mode)'}`);
         m.crashed = 0;
       }
     }
+  }
+
+  /** A hull flown into the ground, where it hit. */
+  private showCrash(v: Vehicle): void {
+    this.effects.burst(v.pos, 0xffb070, 3 + Math.min(40, v.radius), 0.35);
+    this.effects.flash(v.pos, 0xff8a50, 20, 25, 0.3);
   }
 
   /**
@@ -34218,6 +34234,9 @@ class App {
     this.handBackMouse();
   }
 
+  /** What the ship its pilot opened the menu in was doing then (m/s). */
+  private menuCruise = 0;
+
   /** P: the ship menu, for whoever is in a ship (at its controls, riding it, or aboard as a passenger). */
   private toggleShipMenu(): void {
     // From the jump's enter stage until control returns, P does nothing but say so.
@@ -34244,6 +34263,7 @@ class App {
     if (!this.shipStatus()) return;
     this.closePanels();
     this.map.hide();
+    this.menuCruise = this.player.piloting?.cruise ?? 0;
     this.shipMenu.show();
     this.freeMouse(true);
   }
@@ -34275,7 +34295,7 @@ class App {
     // those rooms name is a stand-in nobody here flies, and a whole menu drawn from it would offer to land,
     // jump, dock and eject somebody else's ship.
     const theirs = peerRooms()?.idOf(p.aboard) ?? 0;
-    const leave = p.aboard && !isSurfaceRoom(p.aboard) ? this.leaveRow() : undefined;
+    const leave = p.aboard && !isSurfaceRoom(p.aboard) ? this.leaveRow(!!theirs) : undefined;
     if (theirs) return { ship: peerRooms()?.label(theirs) ?? 'ship', role: 'passenger', guest: true, leave, inSpace: !!this.world.planet.space, flying: true, altitude: null, gateHeight: SPACE_GATE_HEIGHT, spaceName: null, planetName: null, speed: 0 };
     const ship = p.mounted ?? p.piloting ?? p.aboard?.vehicle ?? null;
     if (!ship?.spec.ship) return null;
@@ -34313,9 +34333,10 @@ class App {
     };
   }
 
-  /** The ship menu's way out of the rooms, and where it puts you. */
-  private leaveRow(): NonNullable<ShipStatus['leave']> {
-    return { label: 'Leave the ship', why: null, note: this.world.planet.space ? 'adrift beside it' : 'beside it on the ground, or on top of it in the air' };
+  /** The ship menu's way out of the rooms, and where it puts you; `guest` out of a ship another player flies, whose top is no place to stand. */
+  private leaveRow(guest: boolean): NonNullable<ShipStatus['leave']> {
+    const note = this.world.planet.space ? 'adrift beside it' : guest ? 'beside it, in the air while it flies' : 'beside it, or on top of it where it hangs in the air; one that is moving flies on without you';
+    return { label: 'Leave the ship', why: null, note };
   }
 
   /**
@@ -37305,33 +37326,48 @@ class App {
   }
 
   /**
-   * Out of a ship over a world, from `from`: beside it where it stands or hangs by the ground, on top of its hull where it
-   * flies (`shipLeave`), with its motion where there is no floor.
+   * Where somebody who leaves a ship from `from` goes, written to `tmp`: over a world as `shipLeave` has it, in space beside
+   * it however it lies. `own`: the ship itself, where it is one of this world's; `top`: whether one may stand on it.
    */
-  private outOfShip(v: Vehicle, from: THREE.Vector3, put: (at: THREE.Vector3) => void): void {
-    // Whatever stands there but the ship, or the world's own ground or water.
+  private placeByShip(v: ReachedShip, turn: THREE.Quaternion, from: THREE.Vector3, own: Vehicle | null, top: boolean): 'floor' | 'hull' | 'air' {
+    if (this.world.planet.space) {
+      tmp.set(v.spec.bounds.min[0] - LEAVE.side, 0, 0).applyQuaternion(turn).add(v.pos);
+      return 'air';
+    }
+    // Whatever stands there but the ship and the leaver, or the world's own ground or water.
     const floor: HeightBelow = (x, z, eye, reach) => {
-      const hit = this.physics.groundDistance(x, eye, z, reach, v.body);
+      const hit = this.physics.groundDistance(x, eye, z, reach, own?.body ?? this.player.body);
       const land = hit !== null ? eye - hit : Math.max(this.world.terrain.heightAt(x, z), this.world.terrain.waterLevel - 1);
       return land >= eye - reach ? land : null;
     };
-    const hull: HeightBelow = (x, z, eye, reach) => this.physics.topHit(x, z, eye, reach, undefined, (c) => c.parent()?.handle === v.body.handle && !this.physics.isOutline(c.handle))?.y ?? null;
-    const on = shipLeave(v, v.quaternion(tmpQ), from, floor, hull, tmp);
-    put(tmp);
-    const p = this.player;
-    if (on !== 'floor') {
-      const lv = v.body.linvel();
-      p.vel.set(lv.x, lv.y, lv.z);
-    }
-    if (on === 'air') p.grounded = false;
+    const hull: HeightBelow = (x, z, eye, reach) => (own && top ? this.physics.topHit(x, z, eye, reach, undefined, (c) => c.parent()?.handle === own.body.handle && !this.physics.isOutline(c.handle))?.y ?? null : null);
+    return shipLeave(v, turn, from, floor, hull, tmp);
   }
 
-  /** Off the vehicle onto the floor beside it (in space, adrift beside it with its motion). */
+  /**
+   * Out of a ship of this world, from `from` (`placeByShip`). One that is going somewhere flies on with nobody at its
+   * controls (`Vehicle.flyOn`, the owner's word), so one gets out beside it with its motion; its top is stood on where it hangs.
+   */
+  private outOfShip(v: Vehicle, from: THREE.Vector3, put: (at: THREE.Vector3) => void): void {
+    const goes = v.flyOn();
+    const on = this.placeByShip(v, v.quaternion(tmpQ), from, v, !goes);
+    put(tmp);
+    if (on !== 'air') return;
+    const p = this.player;
+    if (goes) p.vel.set(0, 0, v.cruise).applyQuaternion(tmpQ);
+    else p.vel.copy(v.body.linvel() as THREE.Vector3);
+    p.grounded = false;
+    // Out of a ship set down on something in space: the boots take hold of it, so one stands on it rather than floating off
+    // the moment one climbs out. The hull's own down is the way to look first.
+    if (this.world.planet.space && v.landed) this.bootsTake(tmp2.set(0, -1, 0).applyQuaternion(v.quaternion(tmpQ)), tmp);
+  }
+
+  /** Off the vehicle: a ship as `outOfShip` has it, as anything is in space, else onto the floor beside it. */
   private dismountBeside(sp: Vehicle): void {
     // A frameless hull hidden by the cockpit or the flight chase must not stay hidden once no one is in it.
     sp.group.visible = true;
     const p = this.player;
-    if (sp.spec.ship && !this.world.planet.space) {
+    if (sp.spec.ship || this.world.planet.space) {
       this.outOfShip(sp, sp.pos, (at) => p.dismount(at));
       return;
     }
@@ -37342,20 +37378,6 @@ class App {
     // The floor beside the vehicle, by a ray from its own height: in a hangar that is the
     // hangar's floor, not the terrain under the building, which put the rider outside it.
     const from = sp.pos.y + 0.5;
-    if (this.world.planet.space) {
-      // Out into space: beside the hull where it is, carrying its motion, adrift.
-      tmp.y = sp.pos.y;
-      p.dismount(tmp);
-      const lv = sp.body.linvel();
-      p.vel.set(lv.x, lv.y, lv.z);
-      // Out of a ship set down on something: the boots take hold of it, so the pilot stands on it rather
-      // than floating off the moment they climb out. The hull's own down is the way to look first.
-      if (sp.landed) {
-        sp.quaternion(tmpQ);
-        this.bootsTake(tmp2.set(0, -1, 0).applyQuaternion(tmpQ), tmp);
-      }
-      return;
-    }
     const hit = this.physics.groundDistance(tmp.x, from, tmp.z, 12, sp.body);
     tmp.y = hit !== null ? from - hit + 0.15 : Math.max(this.world.terrain.heightAt(tmp.x, tmp.z), this.world.terrain.waterLevel - 1) + 0.3;
     p.dismount(tmp);
@@ -37506,7 +37528,7 @@ class App {
     if (leaving && rooms) rooms.aboard(leaving, false);
     else from.reveal(false);
     this.cam.zoomTarget = Math.min(this.cam.zoomTarget, 4);
-    this.messages.note(`across in the ${to.label}: E at the way in crosses back, E anywhere else steps out`);
+    this.messages.note(`across in the ${to.label}: E at the way in crosses back, ${this.wayOutNote()}`);
   }
 
   /**
@@ -37539,7 +37561,7 @@ class App {
     rooms.aboard(id, true);
     p.board(room, room.entry.clone());
     this.cam.zoomTarget = Math.min(this.cam.zoomTarget, 4);
-    this.messages.note(`aboard the ${rooms.label(id)}: E steps out, and the room has physics of its own`);
+    this.messages.note(`aboard the ${rooms.label(id)}: ${this.wayOutNote()}`);
   }
 
   /**
@@ -37564,8 +37586,7 @@ class App {
     const room = p.aboard;
     if (!rooms || !room || rooms.idOf(room) !== id) return false;
     room.toWorld(p.pos, tmp);
-    const radius = rooms.hullAt(id, goneAt, goneVel);
-    const hullY = goneAt.y;
+    const theirs = this.remotes.vehiclePose(id, goneAt, goneTurn, goneVel) ? this.remotes.vehicleOf(id) : null;
     if (p.ragdoll) p.endRagdoll();
     p.leave();
     // A flame held in that hull's frame lived in a frame that is going: it stops here.
@@ -37573,36 +37594,25 @@ class App {
     this.postfx?.reset();
     // Whoever built the rooms is told nobody is in them any more, which is also what lets them go.
     rooms.aboard(id, false);
-    // Clear of where the hull was, along the way out from its middle; standing exactly at that middle
-    // (nothing to point away from) the figure simply goes sideways, which is as good as any other way.
-    // Having fallen out of a door in flight, the figure stays exactly where the hull's frame put it,
-    // as it does out of one of this world's: it fell out of that spot and is not being shown out.
-    if (!fell && radius > 0) {
-      goneAt.sub(tmp);
-      if (goneAt.lengthSq() < 1e-6) goneAt.set(-1, 0, 0);
-      tmp.addScaledVector(goneAt.normalize(), -(radius + 1.5));
-    }
-    let high = false;
-    // On a planet there is ground under that spot, and none of it is theirs to ignore: without this
-    // a walker shown out of a friend's parked ship is left standing in the hillside, or in the air.
-    if (!fell && !this.world.planet.space) {
-      const from = Math.max(tmp.y, hullY) + 0.5;
-      // The walker's own body is back in this world at the place it was left, which may be exactly
-      // here: cast from inside a capsule, a ray finds that capsule and calls its middle the floor.
-      const reach = from - hullY + radius + 4;
-      const hit = this.physics.groundDistance(tmp.x, from, tmp.z, reach, p.body);
-      const floor = hit !== null ? from - hit : Math.max(this.world.terrain.heightAt(tmp.x, tmp.z), this.world.terrain.waterLevel - 1);
-      // Their ship flies: beside it in the air, with its motion, never down on a floor far below.
-      if (floor >= from - reach) tmp.y = floor + 0.15;
-      else high = true;
+    // Shown out, the figure goes where whoever leaves a ship goes; having fallen out of a door in flight, or with their
+    // picture gone, it stays exactly where the hull's frame put it.
+    let on: ReturnType<typeof shipLeave> = 'air';
+    if (!fell && theirs) {
+      // The pack's box as a hull stands in it: about its middle, on its keel.
+      const { min, max } = theirs.bounds;
+      const wide = (max[0] - min[0]) / 2;
+      const long = (max[2] - min[2]) / 2;
+      const nose = tmp2.set(0, 0, 1).applyQuaternion(goneTurn);
+      const hull: ReachedShip = { pos: goneAt, heading: Math.atan2(nose.x, nose.z), radius: theirs.radius, airborne: goneVel.lengthSq() > 1, spec: { bounds: { min: [-wide, 0, -long], max: [wide, max[1] - min[1], long] } } };
+      on = this.placeByShip(hull, goneTurn, tmp2.copy(tmp), null, false);
     }
     p.stand(tmp);
     // Their hull's own motion, in space and in the air alike: it is all this browser has of it, and
     // a fall out of a hull at speed without it is a sideways teleport.
-    if (radius > 0 && (fell || high || this.world.planet.space)) {
-      p.vel.copy(goneVel);
+    if (on === 'air') {
+      if (theirs) p.vel.copy(goneVel);
       p.grounded = false;
-    } else p.grounded = !this.world.planet.space && !fell && !high;
+    }
     this.cam.setFrame(null);
     return true;
   }
@@ -37655,18 +37665,17 @@ class App {
     this.cam.setFrame(null);
   }
 
-  /** Out of a ship's room: beside the hull on the floor found there, or, having fallen out, where the hull's frame put the figure, with the hull's motion. */
+  /** Out of a ship's room: beside the ship or on top of it (`outOfShip`), or, having fallen out, where the hull's frame put the figure, with the hull's motion. */
   private leaveShip(fell: boolean): void {
     const p = this.player;
     const room = p.aboard;
     if (!room) return;
-    // The figure is stood beside the hull, so this is a camera cut too. Below the guard: a call
+    // The figure is stood outside the hull, so this is a camera cut too. Below the guard: a call
     // made with nobody aboard changes nothing and should cut nothing.
     this.postfx?.reset();
-    // Out of a hull somebody else flies: nothing of theirs is this game's to read -- no hull box to
-    // step beside, no body to take a velocity off -- so the figure goes out by the room's own frame,
-    // clear of the picture, and `reveal(false)` is what tells whoever built the rooms nobody is in
-    // them. Everything below reads `room.vehicle`, which for their hull is a stand-in.
+    // Out of a hull somebody else flies: no body of theirs is here to stand on or take a velocity off,
+    // so the figure goes out by what is known of the picture (`stepOutOfPeerHull`), and `reveal(false)`
+    // is what tells whoever built the rooms nobody is in them. Everything below reads `room.vehicle`, which for their hull is a stand-in.
     const peer = peerRooms()?.idOf(room) ?? 0;
     if (peer) {
       // Stepping out says nobody is in them and no more. Taking them down here would build the whole
@@ -37696,21 +37705,14 @@ class App {
       surface.dispose();
       return;
     }
-    if (!fell && !this.world.planet.space) {
+    if (!fell) {
       this.outOfShip(v, tmp2.copy(tmp), (at) => p.stand(at));
       return;
     }
-    // In space there is no ground under the hull: the spot beside it is where the figure goes, with its motion, boots and all.
-    if (!fell) tmp.set(v.spec.bounds.min[0] - 1.2, 0, 0).applyQuaternion(v.quaternion(tmpQ)).add(v.pos);
     p.stand(tmp);
     const lv = v.body.linvel();
     p.vel.set(lv.x, lv.y, lv.z);
     p.grounded = false;
-    // Out of a ship set down on something in space: the boots take hold of what it is standing on.
-    if (!fell && v.landed) {
-      v.quaternion(tmpQ);
-      this.bootsTake(tmp2.set(0, -1, 0).applyQuaternion(tmpQ), tmp);
-    }
   }
 
   /**
@@ -37762,12 +37764,12 @@ class App {
     return best;
   }
 
-  /** How far a vehicle's side is from the player across the ground, or far when it is well above or below them (a flyer overhead, a bike up a cliff). A ship is asked by its own box (`shipReach`). */
+  /** How far a vehicle's side is from the player across the ground, or far when it is well above or below them (a flyer overhead, a bike up a cliff). A ship is asked by its own box (`shipReach`; adrift, however it lies). */
   private vehicleReach(v: Vehicle): number {
     // An NPC ship is never mounted or boarded: this one test feeds E, the prompts and every "nearest".
     if (v.autopilot) return Infinity;
     const p = this.player.pos;
-    if (v.spec.ship) return shipReach(v, p);
+    if (v.spec.ship) return this.world.planet.space ? shipReachAfloat(v, v.quaternion(reachTurn), p) : shipReach(v, p);
     // A raced hull holds its lowest point over the highest ground under its footprint, so parked on a slope its middle
     // stands metres over the ground at its lower end: it is reached from that lowest point, or E never finds it there.
     const race = v.race;

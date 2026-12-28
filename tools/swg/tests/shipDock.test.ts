@@ -360,7 +360,7 @@ function fakeWorld(vehicles: unknown[], physics: unknown = null) {
   for (let i = 0; i < 200; i++) docking.step(null, 1 / 60, null);
   const across = clamp.crossing(from, ship.interior.entry);
   ok(across?.kind === 'ship' && across.ship === (carrier as never), `8: at the small ship's own way in, the crossing is to the hull it rides (${across?.label})`);
-  ok(clamp.crossing(from, new THREE.Vector3(0, 0, 400)) === null, '8: and nowhere else in the room, where E steps out as it always did');
+  ok(clamp.crossing(from, new THREE.Vector3(0, 0, 400)) === null, '8: and nowhere else in the room');
   // The same pair without the door test: what the menu's row is written from, so it can say "stand at
   // the way in" rather than simply not being there.
   const pair = clamp.crossPair(from);
@@ -398,11 +398,6 @@ function fakeWorld(vehicles: unknown[], physics: unknown = null) {
     why: () => refusal,
     nearest: () => 0,
     label: () => 'their big hull',
-    hullAt: (_id, pos, vel) => {
-      pos.set(0, 0, 0);
-      vel.set(0, 0, 0);
-      return 33;
-    },
   };
 
   const ship = hull('fighter', 'small hull', box([-6, -2, -9], [6, 2, 9]), new THREE.Vector3(0, 20, 0));

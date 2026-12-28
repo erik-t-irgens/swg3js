@@ -468,7 +468,7 @@ function push(out: PromptAction[], n: number, action: string, label: string, cod
  * there and the eye learns where it stands.
  *
  * Two actions never share a binding: an action whose binding (or bare key) is already on the bar is
- * dropped. That is why standing in a lift shaft aboard a ship offers the lift and not the way out — as
+ * dropped. That is why a lift underfoot aboard a ship is offered and the controls beside it are not — as
  * the long line did — rather than the same cap twice with two different words. Two different bindings
  * the owner has put on one key are caught by the bar, which is the only thing that knows the codes.
  */

@@ -910,12 +910,6 @@ export interface PeerRooms {
   nearest(at: THREE.Vector3, range: number): number;
   /** What to call their ship, for the rows and the notes. */
   label(id: number): string;
-  /**
-   * That hull as it stands: its place and its motion in the world, filled in, and its bounding radius
-   * returned. 0 when the hull is not here, and then nothing is filled. For standing a walker clear of
-   * it on the way out; it allocates nothing.
-   */
-  hullAt(id: number, pos: THREE.Vector3, vel: THREE.Vector3): number;
 }
 
 /** Whoever builds peers' rooms, and whoever wants telling when one is about to go. One of each per page. */

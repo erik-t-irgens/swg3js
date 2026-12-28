@@ -1,6 +1,6 @@
 // The ship menu: what a pilot or a passenger can do with the ship they are in that no key does.
-// Aboard a multi-crew ship E takes and leaves the controls and steps out, so the way into space
-// and back is chosen here, and the passengers' way off the ship in space; the pilot's jump to
+// Aboard a multi-crew ship E only takes and leaves the controls, so the way out of its rooms is here,
+// the way into space and back is chosen here, and the passengers' way off the ship in space; the pilot's jump to
 // hyperspace starts here (the System Map) and is cancelled here during its countdown; a station's
 // dock is asked for and left here, and where there is one, the ultra cruise is switched on here.
 //
@@ -114,6 +114,7 @@ export class ShipMenu {
   private timer: number | null = null;
   private readonly title: HTMLElement;
   private readonly status: HTMLElement;
+  private readonly hint: HTMLElement;
   private readonly rows: Record<Row, { button: HTMLButtonElement; why: HTMLElement }>;
   /** Where to land, when the planet below has landing places; the names it holds now, so it is written only when they change. */
   private readonly landing: HTMLSelectElement;
@@ -147,6 +148,7 @@ export class ShipMenu {
     parent.appendChild(this.root);
     this.title = this.root.querySelector('.ship-title')!;
     this.status = this.root.querySelector('.ship-status')!;
+    this.hint = this.root.querySelector('.menu-hint')!;
     const row = (key: Row) => {
       const button = this.root.querySelector<HTMLButtonElement>(`button[data-do="${key}"]`)!;
       return { button, why: button.parentElement!.querySelector<HTMLElement>('.why')! };
@@ -225,6 +227,7 @@ export class ShipMenu {
     };
     showBoard(s?.leave ?? null, 'leave');
     for (const key of CREW_ROWS) this.rows[key].button.parentElement!.classList.toggle('hidden', !!s?.guest);
+    this.hint.classList.toggle('hidden', !!s?.guest);
     if (!s) {
       showBoard(null);
       showBoard(null, 'aboard');
