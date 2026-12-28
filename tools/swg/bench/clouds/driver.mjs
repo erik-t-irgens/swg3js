@@ -125,9 +125,18 @@ export async function startVite({ name, root, port, tree, cache, out, log, child
 export class Cdp {
   constructor(ws, size = [1584, 805]) {
     this.ws = ws; this.id = 0; this.pending = new Map(); this.sid = null; this.logs = []; this.W = size[0]; this.H = size[1];
+    /** Why the page can answer nothing any more, in words (its window closed, its page broken down, the browser ended), or null while it can. */
+    this.gone = null;
+    ws.onclose = () => { this.gone ??= 'the browser has ended'; this.drop(() => true); };
     ws.onmessage = (ev) => {
       const m = JSON.parse(ev.data);
       if (m.id && this.pending.has(m.id)) { const p = this.pending.get(m.id); this.pending.delete(m.id); if (m.error) p.reject(new Error(`${m.error.message} ${m.error.data ?? ''}`)); else p.resolve(m.result); return; }
+      // (On macOS a browser outlives its last window, so its going is told by the page's own end and not by the browser's.)
+      if (this.sid !== null && ((m.method === 'Target.detachedFromTarget' && m.params.sessionId === this.sid) || (m.method === 'Inspector.targetCrashed' && m.sessionId === this.sid))) {
+        this.gone ??= m.method === 'Inspector.targetCrashed' ? 'its page broke down' : 'its window was closed';
+        this.drop((p) => p.sid === this.sid);
+        return;
+      }
       if (m.method === 'Runtime.consoleAPICalled') this.note(`[${m.params.type}] ${m.params.args.map((a) => (a.value !== undefined ? String(a.value) : a.description ?? a.type)).join(' ').slice(0, 600)}`);
       else if (m.method === 'Runtime.exceptionThrown') this.note(`[exception] ${m.params.exceptionDetails.exception?.description ?? m.params.exceptionDetails.text}`.slice(0, 800));
       else if (m.method === 'Log.entryAdded') this.note(`[log:${m.params.entry.level}] ${m.params.entry.text.slice(0, 600)}`);
@@ -135,11 +144,15 @@ export class Cdp {
       else if (m.method === 'Page.javascriptDialogOpening') { this.note(`[dialog ${m.params.type}] ${String(m.params.message).slice(0, 200)}: accepted`); this.send('Page.handleJavaScriptDialog', { accept: true }, m.sessionId ?? this.sid).catch(() => {}); }
     };
   }
-  note(s) { this.logs.push(`${new Date().toISOString().slice(11, 19)} ${s}`); if (this.logs.length > 4000) this.logs.splice(0, 1000); }
+  note(s) { this.logs.push(`${new Date().toTimeString().slice(0, 8)} ${s}`); if (this.logs.length > 4000) this.logs.splice(0, 1000); }
+  /** Every question that waits and can have no answer any more, refused with why. */
+  drop(which) { for (const [n, p] of [...this.pending]) if (which(p)) { this.pending.delete(n); p.reject(new Error(this.gone)); } }
   send(method, params = {}, sid = this.sid) {
+    // (Asked of the page once it has gone, or of a browser that has ended: refused at once. A browser whose page alone has gone still answers for itself.)
+    if (this.gone !== null && (sid || this.ws.readyState > 1)) return Promise.reject(new Error(this.gone));
     return new Promise((resolve, reject) => {
       const n = ++this.id;
-      this.pending.set(n, { resolve, reject });
+      this.pending.set(n, { resolve, reject, sid });
       this.ws.send(J({ id: n, method, params, ...(sid ? { sessionId: sid } : {}) }));
     });
   }
@@ -170,9 +183,11 @@ export class Cdp {
   }
 }
 
-// Before the game boots: the pointer lock never answered, Vite's sockets stood in for, one character seeded at Mos Eisley
-// (W2a's driver's early script), every document.
-export const EARLY = `(() => {
+/**
+ * What runs before the game boots, in every document: the pointer lock never answered, Vite's sockets stood in for, one character
+ * seeded on `planet`, at `pos` facing `heading` (with no place given, at the world's own arrival).
+ */
+export const earlyAt = (place) => `(() => {
   try { performance.setResourceTimingBufferSize(200000); } catch {}
   Element.prototype.requestPointerLock = function () { return new Promise(() => {}); };
   const Real = window.WebSocket;
@@ -186,20 +201,24 @@ export const EARLY = `(() => {
   window.WebSocket = Stand;
   try {
     const t = 1763500000000;
-    localStorage.setItem('swg.characters', JSON.stringify([{ id: 'bench-clouds', name: 'Bench', species: 'human_male', class: 'jedi', appearance: { morphs: {}, values: {}, height: 1 }, outfit: [], planet: 'tatooine', pos: [-4795.79, 5.1, -1371.7], heading: 6.458, created: t, played: t }]));
+    localStorage.setItem('swg.characters', JSON.stringify([{ id: 'bench-clouds', name: 'Bench', species: 'human_male', class: 'jedi', appearance: { morphs: {}, values: {}, height: 1 }, outfit: [], ...${J(place)}, created: t, played: t }]));
   } catch {}
 })();`;
+/** The bench's own start: Mos Eisley. */
+export const EARLY = earlyAt({ planet: 'tatooine', pos: [-4795.79, 5.1, -1371.7], heading: 6.458 });
 
 /**
  * Chrome started on `port` with its own profile, one tab attached, the page held at `size` CSS pixels. `dpr` is the device pixels a
  * CSS pixel (1, the bench's, so two machines' pictures match), or 0 for the screen's own (a Mac's Retina 2, which every quality
- * tier's render scale is held under).
+ * tier's render scale is held under). A `size` of null holds the page at the whole screen Chrome stands on, asked of the browser itself,
+ * in a smaller window: the page is drawn whole at that size whatever the window shows of it, and the terminal beside it stays in
+ * sight. `early` is what runs before the game (`earlyAt`: which world the character starts on).
  */
-export async function startChrome({ port, profile, size = [1584, 805], dpr = 1, log, children }) {
+export async function startChrome({ port, profile, size = [1584, 805], dpr = 1, log, children, early = EARLY }) {
   if (await portBusy(port)) throw new Error(`a browser already listens on ${port}: refusing to drive it`);
   const exe = findChrome();
   mkdirSync(profile, { recursive: true });
-  const flags = [`--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check', `--window-size=${size[0] + 16},${size[1] + 95}`, '--window-position=40,40', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--disable-background-timer-throttling', '--enable-unsafe-webgpu', '--enable-webgpu-developer-features', '--disable-dawn-features=timestamp_quantization', ...chromeFlags(), 'about:blank'];
+  const flags = [`--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check', `--window-size=${size ? `${size[0] + 16},${size[1] + 95}` : '1100,760'}`, '--window-position=40,40', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--disable-background-timer-throttling', '--enable-unsafe-webgpu', '--enable-webgpu-developer-features', '--disable-dawn-features=timestamp_quantization', ...chromeFlags(), 'about:blank'];
   const child = spawn(exe, flags, { stdio: 'ignore', ...spawnOptions() });
   children.add(child);
   let version = null;
@@ -208,18 +227,23 @@ export async function startChrome({ port, profile, size = [1584, 805], dpr = 1, 
   // The listener on the port must be this Chrome (the testing lessons: a driver once evaluated in another session's tab).
   const ws = new WebSocket(version.webSocketDebuggerUrl);
   await new Promise((r, j) => { ws.onopen = r; ws.onerror = j; });
-  const cdp = new Cdp(ws, size);
+  const cdp = new Cdp(ws, size ?? undefined);
   const t = await cdp.send('Target.getTargets', {}, null);
   const page = t.targetInfos.find((x) => x.type === 'page');
   const att = await cdp.send('Target.attachToTarget', { targetId: page.targetId, flatten: true }, null);
   cdp.sid = att.sessionId;
   for (const m of ['Page.enable', 'Runtime.enable', 'Log.enable']) await cdp.send(m);
-  await cdp.send('Emulation.setDeviceMetricsOverride', { width: size[0], height: size[1], deviceScaleFactor: dpr, mobile: false });
+  // (Read before the page is held at anything, when it still answers for the real screen.)
+  const screen = size ? null : await cdp.ev('({ width: screen.width, height: screen.height, dpr: devicePixelRatio })', 10000);
+  if (screen && !(screen.width > 0 && screen.height > 0)) throw new Error("the browser does not say how large its screen is");
+  const at = size ?? [screen.width, screen.height];
+  cdp.W = at[0]; cdp.H = at[1];
+  await cdp.send('Emulation.setDeviceMetricsOverride', { width: at[0], height: at[1], deviceScaleFactor: dpr, mobile: false });
   await cdp.send('Emulation.setFocusEmulationEnabled', { enabled: true });
-  await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: EARLY });
+  await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: early });
   await cdp.send('Page.bringToFront');
   log(`chrome on ${port} (process ${child.pid}, ${version.Browser}), ${exe}, profile ${profile}`);
-  return { cdp, child, profile, program: exe, version: version.Browser };
+  return { cdp, child, profile, program: exe, version: version.Browser, size: at, screen };
 }
 
 /**
@@ -244,18 +268,19 @@ const STAND_JS = readFileSync(path.join(HERE, 'stand.js'), 'utf8');
 
 /**
  * A build loaded in the tab: navigated, played, the stand code in (`stand.js`, with `extra` after it), the quality tier set as a
- * player sets it (the Graphics page's Quality slider, its input and change events, its curtain waited out), the clouds on.
+ * player sets it (the Graphics page's Quality slider, its input and change events, its curtain waited out), the clouds on. The game
+ * has `arriveMs` to stand in its world.
  */
-export async function boot(cdp, url, name, { log, tier = 'high', extra = '' } = {}) {
+export async function boot(cdp, url, name, { log, tier = 'high', extra = '', arriveMs = 600000 } = {}) {
   const t0 = now();
   await capped(cdp.send('Page.navigate', { url }), 60000, `${name}: the navigation to ${url} did not answer in a minute`);
   let clicked = false;
   for (;;) {
-    if (now() - t0 > 600000) throw new Error(`${name}: the game did not arrive in 10 min`);
+    if (now() - t0 > arriveMs) throw new Error(`${name}: the game did not arrive in ${Math.round(arriveMs / 60000)} min`);
     let st = null;
     try {
       st = await cdp.ev(`(() => { const s = document.querySelector('#start'); const p = document.querySelector('.cs-go .cs-play[data-act="play"]'); return { start: !!s && !s.classList.contains('hidden'), play: !!p && !!s && !s.classList.contains('hidden') && !s.classList.contains('is-busy'), loading: !!document.querySelector('#loading.on'), debug: typeof window.__debug === 'object' && typeof window.__debug.clouds === 'function', hidden: document.hidden }; })()`, 10000);
-    } catch { /* the page is between documents */ }
+    } catch (e) { if (cdp.gone) throw e; /* else the page is between documents */ }
     if (st && st.play && !clicked) { await cdp.ev(`document.querySelector('.cs-go .cs-play[data-act="play"]').click(), 'clicked'`); clicked = true; }
     if (st && clicked && !st.start && !st.loading && st.debug) { if (st.hidden) log(`${name}: WARNING the tab says it is hidden`); break; }
     await sleep(250);

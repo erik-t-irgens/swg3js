@@ -23,19 +23,18 @@
 //     --mem-floor 6           GB free before Chrome opens (waits up to --mem-wait 3 minutes, then goes on and says so)
 //     --settle-cap 8          seconds a view's picture may take to settle before it is timed
 //     --keep-profile          keep Chrome's profile (its shader caches) for the next run
-import { spawn, execFileSync } from 'node:child_process';
-import { appendFileSync, copyFileSync, createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { cpus, homedir, hostname, release, arch, tmpdir, totalmem, setPriority, constants } from 'node:os';
+import { spawn } from 'node:child_process';
+import { copyFileSync, createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { homedir, hostname } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { takeLock } from './gpuLock.mjs';
+import { PAGE_TIME, REPO, benchPorts, buildSay, dropFolder, machineSay, openRun } from './benchRun.mjs';
 import { COSTS_FAR, COSTS_FAR_FLIGHT, COSTS_STANDARD, COSTS_STORMS, COSTS_STORM_TWINS } from './costViews.mjs';
-import { Children, boot, closeChrome, parseArgs, settlePixels, sleep, startChrome, startVite, TIERS } from './driver.mjs';
-import { FORBIDDEN_PORT, defaultOutDir, freeMemory, pickPort } from './platform.mjs';
+import { boot, closeChrome, parseArgs, settlePixels, startChrome, startVite, TIERS } from './driver.mjs';
+import { defaultOutDir } from './platform.mjs';
 import { pageOf, summarize, readingOf, TIER_LABEL } from './hereReport.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const REPO = path.resolve(HERE, '../../../..');
 const J = JSON.stringify;
 const now = () => Date.now();
 
@@ -82,97 +81,19 @@ const SIZE = [Number(sizeM[1]), Number(sizeM[2])];
 const DPR = A.dpr === undefined || A.dpr === 'native' ? 0 : Number(A.dpr);
 if (!(DPR >= 0 && DPR <= 4)) fail('--dpr wants native or a number from 0.5 to 4');
 const SETTLE_CAP = Number(A['settle-cap'] ?? 8) * 1000;
-const MEM_FLOOR = Number(A['mem-floor'] ?? 6);
-const MEM_WAIT = Number(A['mem-wait'] ?? 3) * 60000;
 const HOST = hostname();
 const OUT = path.resolve(A.out ? String(A.out) : defaultOutDir({ home: homedir(), host: HOST }));
-const SCRATCH = path.join(tmpdir(), 'swg3js-bench');
-const CACHE = path.resolve(A.cache ? String(A.cache) : path.join(SCRATCH, 'cache'));
-const LOCK = path.resolve(A.lock ? String(A.lock) : process.env.SWG3JS_GPU_LOCK ?? path.join(SCRATCH, 'gpu.lock'));
-const CHROME_LOCK = path.resolve(A['chrome-lock'] ? String(A['chrome-lock']) : process.env.SWG3JS_CHROME_LOCK ?? path.join(SCRATCH, 'chrome.lock'));
 // No suite is known to need Windows (read 4 December: every path a suite reads off this machine it skips when missing, and every
 // process it starts is git or node); `--skip-tests` names any that turns out to.
 const TEST_SKIPS = String(A['skip-tests'] ?? '').split(',').map((s) => s.trim()).filter(Boolean);
 
-mkdirSync(OUT, { recursive: true });
-mkdirSync(path.dirname(LOCK), { recursive: true });
-mkdirSync(path.dirname(CHROME_LOCK), { recursive: true });
-const LOG = path.join(OUT, 'bench.log');
-function log(...m) {
-  const line = `${new Date().toISOString().slice(11, 19)} ${m.join(' ')}`;
-  console.log(line);
-  try { appendFileSync(LOG, line + '\n'); } catch { /* the folder went */ }
-}
-try { setPriority(process.pid, constants.priority.PRIORITY_BELOW_NORMAL); } catch { /* not allowed */ }
-
-const children = new Children();
-let locksHeld = [];
-async function letLocksGo() { for (const l of locksHeld.splice(0)) { try { await l.release(); } catch { /* broken already */ } } }
-process.on('exit', () => children.stopAll());
-for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => { log(`stopped (${sig})`); children.stopAll(); letLocksGo().finally(() => process.exit(130)); });
-
-// ---- the page's own timing (installed after `stand.js`, `__bench`)
-const EXTRA = `(() => {
-  const D = window.__debug, B = window.__bench;
-  const frames = (n) => new Promise((res) => { let k = 0; const f = () => (++k >= n ? res() : requestAnimationFrame(f)); requestAnimationFrame(f); });
-  const q = (a, p) => (a.length ? a[Math.min(a.length - 1, Math.floor(a.length * p))] : null);
-  // What the page and its card are: the adapter, the device pixels a CSS pixel, the canvas, the clouds' tier, the timer's caveat.
-  // Step 6b: and the card's limits (the research verdict's bench item): the adapter's, asked afresh (what this card could grant), every one.
-  // Row 24a: asked as the game and three ask theirs (the compatibility level), and beside them the game's own word on what its device
-  // was asked and granted (\`gpu().limits\`, \`gpuLimits.ts\`): since 8 December every grant draws the light bake, WebGPU's default 16
-  // sampled textures a stage included (\`bakeFits\`, from the march's count, \`gpu().bindings.march\`).
-  B.limits = async () => { try { const a = await navigator.gpu?.requestAdapter({ featureLevel: 'compatibility' }); if (!a) return null; const o = {}; for (const k in a.limits) { const v = a.limits[k]; if (typeof v === 'number') o[k] = v; } return o; } catch { return null; } };
-  B.machine = async () => { const g = D.gpu(); const c = document.querySelector('canvas'); const r = D.clouds().march?.pass?.reuse ?? {}; return { adapter: g.adapter ?? null, dpr: window.devicePixelRatio, css: [innerWidth, innerHeight], canvas: c ? [c.width, c.height] : null, cloudTier: r.tier ?? null, ua: navigator.userAgent, limits: await B.limits(), device: g.limits ?? null }; };
-  // Step 6b: a lost device (Metal's watchdog on his Mac at Ultra): the game's own screen for it (\`deviceLost.ts\`) stands on the page.
-  B.lost = () => { const e = document.querySelector('.device-lost'); return e ? (e.textContent || 'lost').slice(0, 400) : null; };
-  // One reading: the frames' own spacing (animation frames, the display's refresh capping it), the main thread's frame, the
-  // card's whole frame and each pass (\`gpu({ perf: { gpu } })\`, the clouds' passes summed frame by frame), and the clouds' map.
-  B.time = async (n = 60, withMap = true) => {
-    const e0 = D.gpu().gpuErrors?.count ?? 0;
-    const stamps = [];
-    let on = true;
-    const tick = (t) => { stamps.push(t); if (on && stamps.length <= n) requestAnimationFrame(tick); };
-    requestAnimationFrame(tick);
-    const g = await D.gpu({ perf: { frames: n, noCount: true, gpu: true, gpuFrames: n, sums: { clouds: ['chain: clouds.'] } } });
-    on = false;
-    const iv = [];
-    for (let i = 1; i < stamps.length; i++) iv.push(stamps[i] - stamps[i - 1]);
-    iv.sort((a, b) => a - b);
-    let map = null;
-    // (Row 24a: the light bake's own dispatches beside the map's, compute passes the card's frame of render passes never counts. The
-    // clouds' shadow's own map is gone with row 24a's close, the bake drawing the shadow.)
-    let bake = null;
-    if (withMap) { try { const m = await D.clouds({ time: { frames: Math.max(8, n >> 1) } }); map = typeof m?.map?.medianMs === 'number' ? m.map.medianMs : null; bake = typeof m?.bake?.meanMs === 'number' ? m.bake.meanMs : null; } catch {} }
-    const gp = g.gpu ?? {};
-    const s = gp.sections ?? {};
-    const sum = gp.sums?.clouds ?? null;
-    const own = Object.entries(s).filter(([k]) => k.startsWith('chain: clouds.'));
-    const c = D.clouds();
-    const r = c.march?.pass?.reuse ?? {};
-    const mt = g.mainThread ?? {};
-    const p50 = q(iv, 0.5);
-    return {
-      card: gp.renderMs?.p50 ?? null, cardP95: gp.renderMs?.p95 ?? null, cardFrames: gp.renderMs?.n ?? 0,
-      clouds: sum ? sum.p50 : own.length ? own.reduce((a, [, v]) => a + v, 0) : null, cloudsP95: sum?.p95 ?? null,
-      // (The march by the program drawn: a hero storm's is named its own.)
-      parts: { march: s['chain: clouds.march'] ?? s['chain: clouds.march-hero'] ?? null, resolve: s['chain: clouds.resolve'] ?? null, motion: s['chain: clouds.motion'] ?? null, composite: s['chain: clouds.composite'] ?? null },
-      map, bake, sections: s,
-      interval: { p50, p95: q(iv, 0.95), n: iv.length }, fps: p50 > 0 ? Math.round(10000 / p50) / 10 : null,
-      main: { p50: mt.frame?.p50 ?? null, p95: mt.frame?.p95 ?? null },
-      coarse: gp.coarse ?? null, lost: gp.lost ?? null, why: gp.why ?? null,
-      on: c.on, drew: c.march?.pass?.drewLast ?? null, mode: r.mode ?? null,
-      // Step 6b: where the clouds' giving way under load stood at the reading's end (its rung, the share of the display it draws the picture at, its last word).
-      give: c.march?.give ? { on: c.march.give.on, level: c.march.give.level, rungs: c.march.give.rungs, picture: c.march.give.picture, last: c.march.give.last } : null,
-      errors: (D.gpu().gpuErrors?.count ?? 0) - e0,
-    };
-  };
-  return 'machine bench in';
-})()`;
+const [vitePort, chromePort] = await benchPorts(A.ports, fail);
+const run = openRun({ args: A, out: OUT });
+const { log, children, memoryGate, cache: CACHE } = run;
 
 // ---- the machine and the build
-function gitSay(...a) { try { return execFileSync('git', ['-C', REPO, ...a], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch { return null; } }
-const machine = { host: HOST, platform: process.platform, release: release(), arch: arch(), cpu: cpus()[0]?.model?.trim() ?? null, cores: cpus().length, memGb: Math.round(totalmem() / 1073741824), node: process.version };
-const build = { head: gitSay('rev-parse', 'HEAD'), branch: gitSay('rev-parse', '--abbrev-ref', 'HEAD'), subject: gitSay('log', '-1', '--format=%s')?.slice(0, 160) ?? null, dirty: (gitSay('status', '--short', '--untracked-files=no') ?? '').split('\n').filter(Boolean).length };
+const machine = machineSay();
+const build = buildSay();
 const results = {
   run: { started: new Date().toISOString(), host: HOST, machine, build, out: OUT, args: process.argv.slice(2), clock: CLOCK, size: SIZE, dprAsked: DPR || 'native', frames: FRAMES, tiers: TIER_LIST, giveTier: GIVE_TIER, views: VIEWS.map((v) => v.id), viewsTimed: VIEWS.length },
   sessions: {},
@@ -185,16 +106,6 @@ const save = () => {
   writeFileSync(path.join(OUT, 'summary.txt'), results.summary + '\n');
   writeFileSync(path.join(OUT, 'index.html'), pageOf(results));
 };
-
-async function memoryGate(why) {
-  const t0 = now();
-  let m = freeMemory();
-  if (m.gb < MEM_FLOOR) log(`memory before ${why}: ${m.gb.toFixed(1)} GB free (${m.how}), under the floor of ${MEM_FLOOR}: waiting up to ${MEM_WAIT / 60000} min`);
-  while (m.gb < MEM_FLOOR && now() - t0 < MEM_WAIT) { await sleep(10000); m = freeMemory(); }
-  const under = m.gb < MEM_FLOOR;
-  log(`memory before ${why}: ${m.gb.toFixed(1)} GB free (${m.how}, floor ${MEM_FLOOR})${under ? ': still under it, going on' : ''}`);
-  return { freeGb: +m.gb.toFixed(1), how: m.how, waitedMs: now() - t0, under };
-}
 
 // ---- one view at one tier
 const fmt = (x, d = 2) => (typeof x === 'number' && Number.isFinite(x) ? x.toFixed(d) : '-');
@@ -234,8 +145,7 @@ async function timeView(cdp, v, tier, st) {
 // ---- one tier: a fresh page, every view
 async function runTier(tier, vite, chromePort, first) {
   const sess = (results.sessions[tier] = {});
-  const chromeLock = await takeLock(CHROME_LOCK, { owner: `machine bench ${HOST} (${tier})`, ttlMs: 3 * 3600000, waitMs: 2 * 3600000, pollMs: 5000, log: (s) => log(s.replace(/^gpu lock/, 'chrome lock')) });
-  locksHeld.push(chromeLock);
+  const chromeLock = await run.takeChrome(`machine bench ${HOST} (${tier})`);
   let chrome = null;
   try {
     sess.memory = await memoryGate(`opening Chrome for ${TIER_LABEL[tier]}`);
@@ -243,7 +153,7 @@ async function runTier(tier, vite, chromePort, first) {
     const cdp = chrome.cdp;
     results.run.chrome = chrome.version;
     results.run.chromeProgram = chrome.program;
-    sess.boot = await boot(cdp, vite.url, TIER_LABEL[tier], { log, tier, extra: EXTRA });
+    sess.boot = await boot(cdp, vite.url, TIER_LABEL[tier], { log, tier, extra: PAGE_TIME });
     const page = await cdp.ev('__bench.machine()');
     sess.page = page;
     if (first || !results.run.page) {
@@ -258,8 +168,7 @@ async function runTier(tier, vite, chromePort, first) {
       log(`the game's device: ${page.device ? `asked ${J(page.device.asked)}, granted ${J(page.device.granted)}` : 'no word (a build before row 24a)'}`);
     }
     const st = { pinned: null };
-    const gpuLock = await takeLock(LOCK, { owner: `machine bench ${HOST} (${tier})`, ttlMs: 30 * 60000, waitMs: 2 * 3600000, log });
-    locksHeld.push(gpuLock);
+    const gpuLock = await run.takeCard(`machine bench ${HOST} (${tier})`);
     try {
       sess.pipesBefore = await cdp.ev('__bench.pipes()');
       for (const v of VIEWS) {
@@ -288,14 +197,12 @@ async function runTier(tier, vite, chromePort, first) {
       await cdp.ev('__bench.unstand()', 30000).catch(() => null);
       sess.pipesAfter = await cdp.ev('__bench.pipes()').catch(() => null);
     } finally {
-      await gpuLock.release().catch(() => {});
-      locksHeld = locksHeld.filter((l) => l !== gpuLock);
+      await run.letGo(gpuLock);
     }
     sess.log = cdp.logs.filter((l) => /frame failed|exception|lost|Invalid|Shader Error|OutOfMemory|dialog/i.test(l)).slice(-30);
   } finally {
     if (chrome) await closeChrome(chrome, children);
-    await chromeLock.release().catch(() => {});
-    locksHeld = locksHeld.filter((l) => l !== chromeLock);
+    await run.letGo(chromeLock);
   }
 }
 
@@ -367,11 +274,6 @@ function runTests() {
 // ---- the run
 async function main() {
   const t0 = now();
-  const portsAsked = A.ports ? String(A.ports).split(',').map(Number) : null;
-  if (portsAsked && (portsAsked.length !== 2 || portsAsked.some((p) => !Number.isInteger(p) || p < 1024))) fail('--ports wants <vite>,<chrome>');
-  if (portsAsked) for (const p of portsAsked) if (FORBIDDEN_PORT(p)) fail(`port ${p} is not the bench's to take (the owner's and other sessions' ports are refused)`);
-  const vitePort = portsAsked ? portsAsked[0] : await pickPort(5196);
-  const chromePort = portsAsked ? portsAsked[1] : await pickPort(9986, { skip: [vitePort] });
   results.run.ports = [vitePort, chromePort];
   // The PC's own pace (4 December): a tier's page about 2.5 min to open, arrive and travel; a view some 7 s a tier and 5 s more
   // where its extra readings are taken (read when they were the ways' two and the give-way's one; the give-way's alone take less).
@@ -394,9 +296,8 @@ async function main() {
     }
   } finally {
     if (vite) children.stop(vite.child);
-    await letLocksGo();
-    const profile = path.join(CACHE, `profile-${chromePort}`);
-    if (A['keep-profile'] !== true) { for (let i = 0; i < 10 && existsSync(profile); i++) { try { rmSync(profile, { recursive: true, force: true }); } catch { await sleep(1000); } } }
+    await run.letLocksGo();
+    if (A['keep-profile'] !== true) await dropFolder(path.join(CACHE, `profile-${chromePort}`));
   }
   results.run.timingMs = now() - t0;
   save();
@@ -408,4 +309,4 @@ async function main() {
   log(`done in ${((now() - t0) / 60000).toFixed(1)} min. Send back ${path.join(OUT, 'summary.txt')} (the text above); ${path.join(OUT, 'index.html')} is the page, results.json everything.`);
 }
 
-main().catch(async (e) => { log(`bench:here failed: ${e.stack ?? e}`); children.stopAll(); await letLocksGo(); try { save(); } catch { /* nothing to save */ } process.exit(1); });
+main().catch(async (e) => { log(`bench:here failed: ${e.stack ?? e}`); children.stopAll(); await run.letLocksGo(); try { save(); } catch { /* nothing to save */ } process.exit(1); });
