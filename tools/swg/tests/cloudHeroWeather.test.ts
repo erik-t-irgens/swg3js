@@ -299,7 +299,7 @@ const ALONE = DANT.findIndex((s, i) => i > 1 && s.born - DANT[i - 1].gone > 7 * 
   });
   ok(off === 0 && laid > 1 && seen.every((s) => s[0] === 2), `one who stayed fifty hours, the storms ahead laid again on the way (${laid}), and one who comes at each of four moments of its life, have it at the same place, age and axis, and every common storm round it, to the bit`);
   const [, , x, z, , ax, az, , minutes] = seen[2];
-  ok(Math.hypot(x - storm.x, z - storm.z) < 0.5 && Math.abs(minutes - 15 - rainOf(storm) / 2) < 1e-6 && Math.abs(seen[1][8] - 15) < 1e-6 && Math.abs(Math.hypot(ax, az) - 1) < 1e-9, `fifteen minutes old as its rain begins, in the middle of that rain (${rainOf(storm)} minutes of it) it stands where the rule says, ${(Math.hypot(storm.x, storm.z) / 1000).toFixed(1)} km from the world's middle (${(Math.hypot(x - storm.x, z - storm.z) * 100).toFixed(2)} cm off)`);
+  ok(Math.hypot(x - storm.x, z - storm.z) < 0.5 && Math.abs(minutes - 25 - rainOf(storm) / 2) < 1e-6 && Math.abs(seen[1][8] - 25) < 1e-6 && Math.abs(Math.hypot(ax, az) - 1) < 1e-9, `twenty-five minutes old as its rain begins, in the middle of that rain (${rainOf(storm)} minutes of it) it stands where the rule says, ${(Math.hypot(storm.x, storm.z) / 1000).toFixed(1)} km from the world's middle (${(Math.hypot(x - storm.x, z - storm.z) * 100).toFixed(2)} cm off)`);
   attach(N, 'dantooine', storm.grown - 60);
   at(N, storm.grown - 60);
   const a = stood();
@@ -366,12 +366,12 @@ const ALONE = DANT.findIndex((s, i) => i > 1 && s.born - DANT[i - 1].gone > 7 * 
     at(N, t);
     return stood();
   };
-  const meet = a.rainsOut + 600;
+  const meet = a.rainsOut + 1000;
   const [left, right] = [at60(meet - 1), at60(meet + 1)];
   const startB = at60(b.grown);
   const near = (v: number, w: number): boolean => Math.abs(v - w) < 1e-6;
-  ok(b.grown - a.rainsOut === 1800 && left[0] === 2 && right[0] === 2 && left[4] > 0.99 && right[4] < 0.01 && near(startB[8], 20), `with an hour to grow and half an hour to fade, two rains half an hour apart keep a storm each: the first is gone ten minutes after its rain and the next grows in the twenty that are left (${left[4].toFixed(3)} of a life, then ${right[4].toFixed(3)})`);
-  debug({ tune: { hero: { grows: 15, fades: 15 } } });
+  ok(b.grown - a.rainsOut === 3000 && left[0] === 2 && right[0] === 2 && left[4] > 0.99 && right[4] < 0.01 && near(startB[8], 100 / 3), `with an hour to grow and half an hour to fade, two rains fifty minutes apart keep a storm each: the first is gone a third of that after its rain and the next grows in the two thirds that are left (${left[4].toFixed(3)} of a life, then ${right[4].toFixed(3)})`);
+  debug({ tune: { hero: { grows: 25, fades: 25 } } });
   const back = at60(b.grown);
   at(N, b.grown + 400 * H);
   await later();
@@ -379,7 +379,7 @@ const ALONE = DANT.findIndex((s, i) => i > 1 && s.born - DANT[i - 1].gone > 7 * 
   await later();
   at(N, b.grown);
   await later();
-  ok(differ(at60(b.grown), back) === 0 && near(back[8], 15), 'the clock put four hundred hours on and ninety back by hand, the same storm stands there again at the same age, to the bit');
+  ok(differ(at60(b.grown), back) === 0 && near(back[8], 25), 'the clock put four hundred hours on and ninety back by hand, the same storm stands there again at the same age, to the bit');
 }
 
 // ------------------------------------------------------------------------------------------------ 4
@@ -390,7 +390,7 @@ const ALONE = DANT.findIndex((s, i) => i > 1 && s.born - DANT[i - 1].gone > 7 * 
   at(N, mid);
   const mine = stood();
   const report = big();
-  ok(mine[0] === 2 && report.now.minutesOld === 40 && report.now.grownFrom === 15 && report.now.rainsOutFrom === 15 + rainOf(storm) && report.now.livesMinutes === 30 + rainOf(storm) && report.now.shape === 'large-storm' && report.last.bornHoursAgo > 3 && report.next.bornInHours > 0 && report.next.rainsForMinutes === rainOf(DANT[ALONE + 1]) && report.oneInHours > 3 && report.oneInHours < 4 && Math.abs(report.now.kmFromYou - Math.hypot(mine[2] - CAM[0], mine[3] - CAM[2]) / 1000) < 0.06, `the console tells the one now (${report.now.kmFromYou} km off, ${report.now.minutesOld} minutes old), the last (${report.last.bornHoursAgo} hours ago) and the next (in ${report.next.bornInHours}), and how often: one in ${report.oneInHours} hours`);
+  ok(mine[0] === 2 && report.now.minutesOld === 40 && report.now.grownFrom === 25 && report.now.rainsOutFrom === 25 + rainOf(storm) && report.now.livesMinutes === 50 + rainOf(storm) && report.now.shape === 'large-storm' && report.last.bornHoursAgo > 3 && report.next.bornInHours > 0 && report.next.rainsForMinutes === rainOf(DANT[ALONE + 1]) && report.oneInHours > 4 && report.oneInHours < 5 && Math.abs(report.now.kmFromYou - Math.hypot(mine[2] - CAM[0], mine[3] - CAM[2]) / 1000) < 0.06, `the console tells the one now (${report.now.kmFromYou} km off, ${report.now.minutesOld} minutes old), the last (${report.last.bornHoursAgo} hours ago) and the next (in ${report.next.bornInHours}), and how often: one in ${report.oneInHours} hours`);
   debug({ storm: { at: [5000, 5000], age: 0.4 } });
   at(N, mid + 60);
   const hand = [...STAND];
@@ -452,7 +452,7 @@ const ALONE = DANT.findIndex((s, i) => i > 1 && s.born - DANT[i - 1].gone > 7 * 
   const said = debug({ storm: 'next' }).join();
   const next = stood();
   const past = N.RUN.CLOUD_IN.tau - storm.born;
-  ok(none && /no weather clock/.test(noClock) && moved * 60 === N.RUN.CLOUD_IN.tau - tau0 && next[0] === 2 && past >= 13.5 * 60 - 1e-3 && past < (15 + rainOf(storm)) * 60 && Math.abs(next[8] * 60 - past) < 1e-3 && said.includes(`skip: ${-moved}`), `storm: 'next' puts the weather's clock on by ${moved} minutes, to where the next stands grown (${next[8].toFixed(0)} minutes old), and says the line that puts it back`);
+  ok(none && /no weather clock/.test(noClock) && moved * 60 === N.RUN.CLOUD_IN.tau - tau0 && next[0] === 2 && past >= 23.5 * 60 - 1e-3 && past < (25 + rainOf(storm)) * 60 && Math.abs(next[8] * 60 - past) < 1e-3 && said.includes(`skip: ${-moved}`), `storm: 'next' puts the weather's clock on by ${moved} minutes, to where the next stands grown (${next[8].toFixed(0)} minutes old), and says the line that puts it back`);
   // Asked again from there, and again: the next one each time, never the same one a moment on.
   const steps = [0, 0].map(() => {
     const was = moved;
@@ -476,7 +476,7 @@ const ALONE = DANT.findIndex((s, i) => i > 1 && s.born - DANT[i - 1].gone > 7 * 
       const born = tau - HERO_AGE[4] * 60;
       const level = (t: number): number => N.WS.levelAtStep(rule.seed, rule.weights, Math.floor(t / 300));
       // (As its rain begins, or as near before it as the look goes, and every five minutes from there to the rain's end.)
-      const hours = Array.from({ length: Math.round((HERO_AGE[6] - HERO_AGE[5]) / 5) + 1 }, (_, k) => level(born + 15 * 60 - 90 + k * 300 + (k > 0 ? 90 - 300 : 0)));
+      const hours = Array.from({ length: Math.round((HERO_AGE[6] - HERO_AGE[5]) / 5) + 1 }, (_, k) => level(born + 25 * 60 - 90 + k * 300 + (k > 0 ? 90 - 300 : 0)));
       // (The clock moves by whole minutes, so it may stand in the step after the one picked.)
       const mine = Math.min(level(tau), level(tau - 60));
       if (mine > Math.min(...hours)) worse++;
@@ -555,7 +555,9 @@ const FILE: Uint8Array = Uint8Array.from(heroFile(PACKED));
   at(N, mid);
   console.info = info;
   const worn = slots(STAND[1]);
-  ok(quiet === 1 && asked === 2 && HR.HERO_NOW[0] === 1 && differ(stood(), plain) === 0 && differ(worn, table) === 0, 'with one it wears it, at the same place, age and axis to the bit, and every storm round it the same; a file that is not there is asked for once an arrival and at no slider\'s move');
+  // (Its minutes, last in the row, are worked back from its age, so they are the same but for the last bits of that sum.)
+  const now = stood();
+  ok(quiet === 1 && asked === 2 && HR.HERO_NOW[0] === 1 && differ(now.slice(0, 8), plain.slice(0, 8)) === 0 && Math.abs(now[8] - plain[8]) < 1e-9 && differ(worn, table) === 0, 'with one it wears it, at the same place, age and axis to the bit, and every storm round it the same; a file that is not there is asked for once an arrival and at no slider\'s move');
   const wetMade = beside();
   ok(differ(wetMade, wetOurs) === 0 && wetOurs[2] > 0.3 && wetOurs[1] < 0.3 * wetOurs[2] && wetOurs[0] < 0.3 * wetOurs[2], `and its rain comes down 6 km down the wind with the file or without it, to the bit: ${wetOurs.map((v) => v.toFixed(2)).join(', ')} for whoever stands 6 km up the wind, under the tower and 6 km down the wind`);
   // A world with no chance of one: neither wanted nor asked for, the shape kept for the way back; and nothing where the clouds are off.

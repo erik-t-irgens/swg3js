@@ -476,12 +476,15 @@ const HERE = [CAM[0] + 9000, CAM[2] - 4000];
     HE.HERO_AGE[4] = 50;
     HR.heroStandAge();
     const same50 = Object.is(N.TB.STORM_STAND[4], held);
-    HE.HERO_AGE[4] = 91;
+    // Its own moments by the two sliders where they stand (the owner's to move), and the hour between.
+    const grown = HE.HERO_TUNE.grows;
+    const gone = grown + 60 + HE.HERO_TUNE.fades;
+    HE.HERO_AGE[4] = gone + 1;
     HR.heroStandAge();
     const over = N.TB.STORM_STAND[4];
     HE.HERO_AGE[4] = 0;
     HR.heroStandAge();
-    ok(said === 50 && same50 && own.join() === '15,75,90' && over >= 1 && N.TB.STORM_STAND[4] === 0, `one stood by hand grows and fades by its two sliders and stands an hour between: held at 50 of its 90 minutes it stands at ${held.toFixed(3)} of a life; at its birth the stand is told nought, and once its life is done one or over`);
+    ok(said === 50 && same50 && own.join() === `${grown},${grown + 60},${gone}` && over >= 1 && N.TB.STORM_STAND[4] === 0, `one stood by hand grows and fades by its two sliders and stands an hour between: held at 50 of its ${gone} minutes it stands at ${held.toFixed(3)} of a life; at its birth the stand is told nought, and once its life is done one or over`);
     N.TB.STORM_STAND[4] = 0.35;
   }
   stand(N, null);

@@ -42,7 +42,8 @@ import { layerTurnIn, type SheetOps } from './cirrusSheet.ts';
 import { SHEET_CAM, SHEET_NOW, sheetBefore, sheetFrame, sheetOver, sheetReport, sheetShadeAt, type SheetOver, type SheetSource } from './cirrusSheetGpu.ts';
 // The light of ships, bolts and flashes on the clouds, and a ship's shade: the record they stand in, and their part in the composite.
 import { CLOUD_GLOW } from './cloudGlow.ts';
-import { GLOW_IN, glowNodeOps, glowOver, writeGlow, type GlowOps, type GlowSource } from './cloudGlowGpu.ts';
+import { GLOW_IN, GLOW_U, glowOver, glowStands, outlineNodes, outlinePicture, roundTapsOf, sendOutlines, writeGlow, type GlowSource } from './cloudGlowGpu.ts';
+import { GLOW_DISPATCH, glowBallCompute, glowGridCompute, glowGridNodes } from './cloudGlowGrid.ts';
 import { BAND_REACH, CLOUD_LAYER_MAX, CLOUD_LAYER_VEC4, CLOUD_MAP_RINGS, CLOUD_TYPES, CLOUD_TYPE_TUNE, STACK_BASE, STACK_COUNT, STACK_CUT0_AT, STACK_CUT1_AT, STACK_DENSITY, STACK_LEVEL_HI, STACK_LEVEL_LO, STACK_MARK, STACK_TOP, STACK_TYPE0, type CloudMapFace, type CloudTypeId } from './cloudLayers.ts';
 import { CLOUD_LOOK, NIGHT_EASE, type ShapeOps } from './cloudShape.ts';
 import { DROPLET_FIT, FAR_LIGHT, LIGHT_STEPS, ambientShareOf, deckSkyOf, deepLightOf, depthLightOf, dropletFitInto, farDiffuseOf, farLightInto, octaveFallsOf, octavesWith, rayPhasesOf, skyLightOf, stepLightOf, sunLightsClouds, type LightOps } from './cloudLight.ts';
@@ -187,8 +188,6 @@ export const LIGHT_NODE: LightOps<Any> = {
 /** The high clouds' sheet's operations over nodes, and what a graph that draws the sheet is handed: those and the map it reads. */
 export const SHEET_NODE: SheetOps<Any> = { ...JUMP_NODE, ...LIGHT_NODE };
 export const sheetSourceOf = (face: CloudMapFace): SheetSource => ({ o: SHEET_NODE, face });
-/** The operations over nodes the ships' light and shade on the clouds are written over. */
-export const GLOW_NODE: GlowOps<Any> = glowNodeOps(SHEET_NODE);
 /** Half a degree's worth of angle: a body's half width from how wide it is, in degrees. */
 const HALF_DEG = Math.PI / 360;
 
@@ -1501,9 +1500,11 @@ function bakeReadNodes(T: Any, L: Any, B: BakeNodes, p: Any, y: Any): { r: Any; 
 /**
  * The bake's densities `T` at a point `q` relative to the camera, of world height `y`: how much a metre of cloud there takes from the light that crosses it, the near grid's
  * inside it by a cell, else the far grid's; nought past both and over the top. The bake reads its own once a program, its values `named` there; a program that reads them at
- * many places (`cloudGlowGpu.ts`) takes them without names, which may stand once in a program.
+ * many places (`cloudGlowGrid.ts`) takes them without names, which may stand once in a program. `rounded`, the far grid is read by a cubic B-spline: eight filtered taps
+ * where the plain read has one. Its cells are half a kilometre wide and many depths of cloud thick, so between two of them a cloud's outline is a cell's own straight side and
+ * corner: a storm lit from behind stood in blocks at thirty kilometres, and so read its heaps are round.
  */
-function bakeDensityNodes(T: Any, B: BakeNodes, q: Any, y: Any, named: boolean): Any {
+function bakeDensityNodes(T: Any, B: BakeNodes, q: Any, y: Any, named: boolean, rounded = false): Any {
   const as = (name: string): string | undefined => (named ? name : undefined);
   const v = float(0).toVar(as('swgBakeDr'));
   const yq = y.toVar(as('swgBakeYq'));
@@ -1521,22 +1522,33 @@ function bakeDensityNodes(T: Any, B: BakeNodes, q: Any, y: Any, named: boolean):
       const fz = q.z.sub(B.bk1.y).div(B.bk2.z).toVar(as('swgBakeQfz'));
       If(max(abs(fx.add(0.5)), abs(fz.add(0.5))).lessThan(BAKE_WINDOW), () => {
         const F = BAKE_GRIDS.far.slices;
-        const pf = bakePartOf(JUMP_NODE, yq.sub(B.bk2.x).div(B.bk2.z.mul(B.bk3.w)), F, F, 1, BAKE_D.depth, 0, { c: null, z: null } as Any);
-        v.assign(vec4(T.sample(vec3(bakeAcross(fx, fz, B.bk1), pf.z)).level(0)).w);
+        const tap = (ax: Any, az: Any, w: Any): Any => vec4(T.sample(vec3(bakeAcross(ax, az, B.bk1), bakePartOf(JUMP_NODE, w, F, F, 1, BAKE_D.depth, 0, { c: null, z: null } as Any).z)).level(0)).w;
+        const wF = yq.sub(B.bk2.x).div(B.bk2.z.mul(B.bk3.w));
+        if (!rounded) v.assign(tap(fx, fz, wF));
+        else {
+          const [X, Z, W] = [fx, fz, wF].map((a) => roundTapsOf<Any>(SHEET_NODE, a));
+          const level = (w: Any): Any => mix(mix(tap(X.first, Z.first, w), tap(X.second, Z.first, w), X.share), mix(tap(X.first, Z.second, w), tap(X.second, Z.second, w), X.share), Z.share);
+          v.assign(mix(level(W.first), level(W.second), W.share));
+        }
       });
     });
   });
   return v;
 }
 
-/** What the composite's twin with ships' and bolts' light and a storm's flashes is handed: the operations it is written over and, for a program, the bake's densities and the near grid's cell. */
+/**
+ * What the composite's twin with ships' and bolts' light and a storm's flash is handed, and the computes of its grid: the operations they are written over and, for a program, the
+ * bake's densities and the grid.
+ */
 const GLOW_SOURCE: GlowSource = {
-  o: GLOW_NODE,
+  o: SHEET_NODE,
   bake: (g) => {
     const T = texture3D(BAKE_PICTURES.densities);
     const B = bakeUniformNodes(g);
-    return { at: (q, y) => bakeDensityNodes(T, B, q, y, false), cell: B.bk2.y };
+    return { at: (q, y) => bakeDensityNodes(T, B, q, y, false), round: (q, y) => bakeDensityNodes(T, B, q, y, false, true) };
   },
+  grid: () => glowGridNodes(SHEET_NODE),
+  outline: outlineNodes,
 };
 
 /**
@@ -3286,6 +3298,11 @@ export class GpuCloudPass implements FxPass {
    */
   private compGlowG: ChainGraph | null = null;
   private compSheetGlowG: ChainGraph | null = null;
+  /** The two computes those twins' light in the clouds is summed by (`cloudGlowGrid.ts`), compiled with them and run in the same frames: a flash's ball, and the grid of the view. */
+  private glowBallC: Any = null;
+  private glowGridC: Any = null;
+  /** Both, for a frame a flash stands in: handed to the renderer together, they are one call of it. */
+  private glowBothC: Any[] = [];
   private building: Promise<void> | null = null;
   private landed = false;
   private noise: CloudNoise | null = null;
@@ -3868,7 +3885,26 @@ export class GpuCloudPass implements FxPass {
     const from: CompositeSources = { input: this.input, trace: this.traceIn, depth: this.sceneTarget.depthTexture as THREE.Texture, see: this.see!, world: this.seeWorld ?? WORLD_NONE, reversed: this.renderer.reversedDepthBuffer === true, glow: GLOW_SOURCE };
     this.compGlowG = compositeGraph(CLOUD_U, from);
     this.compSheetGlowG = compositeGraph(CLOUD_U, { ...from, sheet: sheetSourceOf(CLOUD_FACE.face!) });
-    return [this.compiled(WARM_BUFFER, this.compGlowG), this.compiled(WARM_BUFFER, this.compSheetGlowG)];
+    this.renderer.initTexture?.(outlinePicture());
+    this.glowBallC = glowBallCompute(GLOW_SOURCE, CLOUD_U);
+    this.glowGridC = glowGridCompute(GLOW_SOURCE, CLOUD_U);
+    this.glowBallC.dispatchSize = GLOW_DISPATCH.ball;
+    this.glowGridC.dispatchSize = GLOW_DISPATCH.grid;
+    this.glowBothC = [this.glowBallC, this.glowGridC];
+    markCloudComputes([this.glowBallC], 'glow-ball');
+    markCloudComputes([this.glowGridC], 'glow-grid');
+    const computes = Promise.resolve(this.renderer.compileComputeAsync(this.glowBothC)).catch(() => {});
+    return [this.compiled(WARM_BUFFER, this.compGlowG), this.compiled(WARM_BUFFER, this.compSheetGlowG), computes];
+  }
+
+  /**
+   * The frame's flash and lights summed through the clouds, before the composite that reads them: only on a frame one stands (a ship's shade alone asks for none) and the bake can say
+   * where there is cloud (`glowStands`). The march's landing waits for both computes, so neither is run before it can be. Allocates nothing.
+   */
+  private glowStep(): void {
+    const { count, how } = GLOW_U;
+    if (!CLOUD_GLOW.wanted || this.glowGridC === null || !(how.z > 0) || !(count.x + count.y > 0)) return;
+    this.renderer.compute(count.y > 0 ? this.glowBothC : this.glowGridC);
   }
 
   /**
@@ -4101,7 +4137,8 @@ export class GpuCloudPass implements FxPass {
       I[4] = ld.y;
       I[5] = ld.z;
       I[6] = ld.x * sd.x + ld.y * sd.y + ld.z * sd.z > 0.99999 ? AIR.frame.sunRadius : AIR.frame.nightSizeDeg * HALF_DEG;
-      writeGlow(this.bakeValid);
+      I[7] = ctx.dt > 0 ? ctx.dt : 0;
+      writeGlow();
     }
     writeRimNow(u, AIR.frame.sunDir.y);
     // The moon wave (M1): the night body's lit part (its middle, the way to its star, its drawn size and its disc's share of it) and the
@@ -4529,7 +4566,10 @@ export class GpuCloudPass implements FxPass {
     CLOUD_FACE.frame?.(ctx.camera);
     // Row 24a's item 3: the light bake's share of its grids this frame, after the map is rewritten for this camera (its densities read the
     // map), within the clouds' card time; its program drawn only while the grids are whole.
+    BAKE_OUT[8] = 0;
     this.bakeValid = this.bakeKey > 0 && this.bakeStep(ctx);
+    // (The ships' light in the clouds asks for the densities alone, which stand while the light's own way through them is worked anew: at dusk, and at a change of quality.)
+    glowStands(this.bakeValid || BAKE_OUT[8] > 0.5);
     // Row 24a's item 8 and its close: the clouds' shadow's frame after the bake's (drawn from the bake where its grids are whole, the
     // client's tile given way to it), nothing dispatched.
     this.sunStep(ctx);
@@ -4595,7 +4635,11 @@ export class GpuCloudPass implements FxPass {
     const sheet = SHEET_NOW.on;
     // (With ships, bolts or flashes near a cloud, the twin that has them in it.)
     const glow = CLOUD_GLOW.wanted ? (sheet ? this.compSheetGlowG : this.compGlowG) : null;
-    if (glow !== null) CLOUD_MARCH_STATS.glowFrames++;
+    if (glow !== null) {
+      CLOUD_MARCH_STATS.glowFrames++;
+      sendOutlines(r);
+      this.glowStep();
+    }
     r.render(glow !== null ? glow.mesh : sheet && this.compSheetG !== null ? this.compSheetG.mesh : this.compG.mesh, FX_CAMERA);
     // The clouds' motion for the edge smoothing, where it draws this frame (it stands after this pass in the chain).
     const taa = taaPassNow();
@@ -4811,6 +4855,8 @@ export class GpuCloudPass implements FxPass {
     this.compSheetG?.material.dispose();
     this.compGlowG?.material.dispose();
     this.compSheetGlowG?.material.dispose();
+    this.glowBallC?.dispose?.();
+    this.glowGridC?.dispose?.();
     this.motionSheetG?.material.dispose();
     this.quarter.dispose();
     this.whole.dispose();

@@ -206,7 +206,7 @@ const plain = (d: Dial) => ({ key: d.key, kind: d.kind, label: d.label, note: d.
     const more = dialText(chance);
     const copied = movedArgs(set);
     chance.hold!.clear();
-    ok(own0 === BIG_CHANCE && dialStart(set, chance) === own0 && /^1(?:\.00)? one in about 3\.\d hours here$/.test(text) && /^0\.50? one in about 7\.\d hours here$/.test(more) && copied.includes('hero: { chance: 0.5 }') && chance.get() === own0 && !dialMoved(set, chance), `it says the hours it makes on this world (${text}; ${more}), copies out as the console's line, and goes back to the world's own`);
+    ok(own0 === BIG_CHANCE && dialStart(set, chance) === own0 && /^1(?:\.00)? one in about 4\.\d hours here$/.test(text) && /^0\.50? one in about 8\.\d hours here$/.test(more) && copied.includes('hero: { chance: 0.5 }') && chance.get() === own0 && !dialMoved(set, chance), `it says the hours it makes on this world (${text}; ${more}), copies out as the console's line, and goes back to the world's own`);
     CLOUD_RUN.detach();
     const none = chance.set(0.5);
     ok(chance.get() === 0 && !dialMoved(set, chance) && /^0(?:\.00)?$/.test(dialText(chance).trim()) && /no world stands/.test(none.join()), `and with no world there is none to set (${none.join()})`);

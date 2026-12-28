@@ -4,18 +4,18 @@
 // A row is asked for only by what is **near a cloud**: a light whose reach comes to a band of heights cloud is drawn in, a ship with such a band
 // under it. Everything else in a world is turned away by that one question, so over a town under a high deck nothing is asked of the card at all.
 // Of the lights that are left the eight stand that give the eye the most light, bolts in no more than half of the places, so that a volley never
-// puts out the engines of the ships it is flown among; of the ships the four whose shade it sees best. Who stands keeps its place against one only a
+// puts out the engines of the ships it is flown among; of the ships the eight whose shade it sees best. Who stands keeps its place against one only a
 // little better, comes in and goes out over a few frames, and is followed as it does: a place is handed on only once its light is gone.
 //
-// Called once a frame after the camera is placed and before the clouds are drawn. Makes nothing: numbers go through kept rows, and a ship's
-// ellipsoids are fitted once, a little at a time between frames, the first time it is near a cloud (`shipEllipsoids.ts`).
+// Called once a frame after the camera is placed and before the clouds are drawn. Makes nothing: numbers go through kept rows, a ship's outline
+// is worked from its plating once, a little at a time between frames, the first time it is near a cloud, and its small picture is drawn again only
+// as the ship turns against the light (`shipOutline.ts`).
 import * as THREE from 'three';
 import type { Bolt } from '../../combat/bolts.ts';
 import { ENGINE_LOOK, FAMILY_COLOURS } from '../../vehicles/engineTune.ts';
 import { BURN, NOZZLE_AT, burnOf, nozzleAt, shown, type EngineShow } from '../../vehicles/engineThrust.ts';
-import { solidParts } from '../../vehicles/hullShapes.ts';
-import { CLOUD_GLOW, GLOW_LIGHTS, GLOW_SHAPES, GLOW_SHIPS, GLOW_TUNE, LIGHT_FLOATS, MARK_AIR, MARK_FAST, ALL_ROUND, SHAPE_FLOATS } from './cloudGlow.ts';
-import { SHAPES_MADE, SHIP_ELLIPSOIDS, shapesInto, shipShapeWork, type ShipShape } from './shipEllipsoids.ts';
+import { CLOUD_GLOW, GLOW_LIGHTS, GLOW_SHIPS, GLOW_TUNE, LIGHT_FLOATS, MARK_AIR, MARK_FAST, ALL_ROUND, OUTLINE, SHAPE_FLOATS } from './cloudGlow.ts';
+import { LAID, TOWARD, drawOutline, layOutline, shipOutlineWork, type ShipOutline } from './shipOutline.ts';
 
 /** What of a bolt is read. */
 export type GlowBolt = Pick<Bolt, 'pos' | 'dir' | 'speed' | 'age' | 'lead' | 'fx' | 'frame' | 'color' | 'size' | 'projectile'> & { sound?: { ship: boolean } | null };
@@ -34,8 +34,8 @@ export const GLOW_BANDS: { rows: ArrayLike<number> | null; n: number } = { rows:
 export const GLOW_ROW_FIXED = {
   /** The light under which a cloud shows nothing, of white paper's: a light's reach is where it has fallen to this. A little under one step of a screen's 256. */
   least: 0.003,
-  /** The farthest any light reaches, metres, however strong: a great ship's engines light a deck some kilometres off and never the whole sky. */
-  farthest: 4000,
+  /** How much of the farthest a light may reach (`GLOW_TUNE.reach`) is its own as it stands: past it the reach bends over, and the farthest is never quite come to. */
+  bends: 0.5,
   /** How much of a light's colour is the hot middle's and how much the edge's: what falls on a cloud is the whole fire's. */
   middle: 0.5,
   edge: 0.5,
@@ -65,8 +65,19 @@ export const GLOW_ROW_FIXED = {
   shadeFill: 60,
   /** How far off a bolt is asked for, metres: past it the glow of one on a cloud is a few pixels, not worth the program that draws it. */
   boltSeen: 6000,
-  /** How long at a stretch a hull is worked into its ellipsoids between two frames, milliseconds. */
-  fitMs: 1.5,
+  /** The most of the sun a shade takes, however great the ship: the lit cloud round it always lights it a little, and without that it is a hole in the deck. */
+  shadeMost: 0.85,
+  /**
+   * How much faster at first a shade comes than the sun is hidden, at the most (`shadeOnOf`): what a fighter's comes to at the dial's start. Past it the edge of a great ship's would lie
+   * well outside the ship's own outline, and be hard. And at the least: nothing is divided by it at nought, where the dial is.
+   */
+  shadeFast: 1.5,
+  shadeSlow: 0.01,
+  /** After how long at a stretch the working of a hull's outline waits for the next frame, milliseconds: the step in hand is finished first, and one of them takes 0.9 to 1.6 now and then. */
+  workMs: 0.8,
+  /** How far a ship's outermost point may lie from where its picture has it before that is drawn again, in the picture's texels, and how many are drawn in one frame at the most, the worst first. */
+  redraw: 0.12,
+  draws: 2,
   /** The least a shade must darken where it falls, of what it takes away whole, and the least it must span of the view, to be asked for. */
   darkLeast: 0.02,
   spanLeast: 0.003,
@@ -91,12 +102,23 @@ function nearCloud(): boolean {
   return false;
 }
 
-/** The reach of the strength in `E`, and how much of the light the eye gets, into `E`. */
+/**
+ * The reach of the strength in `E`, into `E`: where it has fallen to nothing a cloud shows, and no farther than the slider lets any. A small ship's is as it stands. One that would go on
+ * past bends over smoothly, and its strength goes down by as many times as its reach is held in: held in reach alone it would be white to its very edge there, a lit
+ * ball with a rim, and held in strength by as much as that takes there would be next to nothing left of a great ship's.
+ */
 function reachIn(): void {
   const K = GLOW_ROW_FIXED;
+  const most = GLOW_TUNE.reach * 1000;
+  const knee = most * K.bends;
   const r = Math.sqrt(E[11] / K.least);
-  E[7] = r < K.farthest ? r : K.farthest;
+  E[7] = r;
+  if (r > knee) {
+    E[7] = most - (most - knee) * Math.exp((knee - r) / (most - knee));
+    E[11] *= E[7] / r;
+  }
 }
+/** How much of the light in `E` the eye gets, into `E`. */
 function scoreIn(): void {
   const x = (E[0] + E[4]) / 2 - GLOW_SEE[0];
   const y = (E[1] + E[5]) / 2 - GLOW_SEE[1];
@@ -381,12 +403,15 @@ function settleLights(): void {
 
 // ---------------------------------------------------------------- the ships that shade
 
-/** The first places hold ships drawn whole, the others ships drawn as one ellipsoid: as many of either as the record's rows hold. */
-const WHOLE = Math.floor((GLOW_SHAPES - GLOW_SHIPS) / (SHIP_ELLIPSOIDS - 1));
+/** Who holds each place, which is also the number of its pictures; how far its shade is in; what this frame says of it (as a light's); its hull; whether its pictures are its own yet; and how far they are off. */
 const shades: (THREE.Object3D | null)[] = new Array(GLOW_SHIPS).fill(null);
 const shadeIn = new Float64Array(GLOW_SHIPS);
 const shadeSays = new Uint8Array(GLOW_SHIPS);
 const shadeHull: (Hull | null)[] = new Array(GLOW_SHIPS).fill(null);
+const shadeDrawn = new Uint8Array(GLOW_SHIPS);
+const shadeOff = new Float64Array(GLOW_SHIPS);
+/** How many pictures were drawn since the page began. */
+const drawnSoFar = new Uint32Array(1);
 const topShade: (THREE.Object3D | null)[] = new Array(GLOW_SHIPS).fill(null);
 const topScore = new Float64Array(GLOW_SHIPS);
 const topPlace = new Int32Array(GLOW_SHIPS);
@@ -395,39 +420,39 @@ const shadeNames: string[] = new Array(GLOW_SHIPS).fill('');
 const topName: string[] = new Array(GLOW_SHIPS).fill('');
 
 /**
- * A hull as it shades: its ellipsoids (null while they are being fitted, and for one with no plating), how much of a shade the lit cloud round it leaves of one as wide
- * as it is, and the longest its fitting took at a stretch, milliseconds.
+ * A hull as it shades: its outline (null while it is being worked, and for one with no plating), how much of a shade the lit cloud round it leaves of one as wide
+ * as it is, and the longest the work took at a stretch, milliseconds.
  */
 interface Hull {
-  shape: ShipShape | null;
+  shape: ShipOutline | null;
   whole: number;
   ms: number;
 }
 /** Every hull's, by what it hangs under. */
 const hulls = new WeakMap<THREE.Object3D, Hull>();
 function hullOf(group: THREE.Object3D): Hull {
-  return hulls.get(group) ?? fitSoon(group);
+  return hulls.get(group) ?? workSoon(group);
 }
-/** The hulls waiting to be fitted, one after another, so that however many come over a cloud at once a frame waits for one stretch of the work at the most. */
+/** The hulls waiting to be worked, one after another, so that however many come over a cloud at once a frame waits for one stretch of the work at the most. */
 const waiting: { group: THREE.Object3D; hull: Hull }[] = [];
-let fitting: Generator<void, ShipShape | null> | null = null;
-function fitSoon(group: THREE.Object3D): Hull {
+let inWork: Generator<void, ShipOutline | null> | null = null;
+function workSoon(group: THREE.Object3D): Hull {
   const hull: Hull = { shape: null, whole: 0.5, ms: 0.5 };
   hulls.set(group, hull);
-  if (waiting.push({ group, hull }) === 1) setTimeout(fitOn, 0);
+  if (waiting.push({ group, hull }) === 1) setTimeout(workOn, 0);
   return hull;
 }
-function fitOn(): void {
+function workOn(): void {
   const { group, hull } = waiting[0];
   const t0 = performance.now();
   let done = false;
   try {
-    if (fitting === null) {
+    if (inWork === null) {
       // What the machine's own model is: the thing that hangs under the group first, or the group itself where that is the model.
-      fitting = shipShapeWork(group, solidParts(group.userData.shapeFile !== undefined || !group.children.length ? group : group.children[0]));
+      inWork = shipOutlineWork(group, group.userData.shapeFile !== undefined || !group.children.length ? group : group.children[0]);
     } else {
-      while (!done && performance.now() - t0 < GLOW_ROW_FIXED.fitMs) {
-        const w = fitting.next();
+      while (!done && performance.now() - t0 < GLOW_ROW_FIXED.workMs) {
+        const w = inWork.next();
         if (!w.done) continue;
         if (w.value !== null) hull.whole = w.value.long / (w.value.long + 2 * GLOW_ROW_FIXED.shadeFill);
         hull.shape = w.value;
@@ -440,10 +465,10 @@ function fitOn(): void {
   }
   hull.ms = Math.max(hull.ms, performance.now() - t0);
   if (done) {
-    fitting = null;
+    inWork = null;
     waiting.shift();
   }
-  if (waiting.length) setTimeout(fitOn, 0);
+  if (waiting.length) setTimeout(workOn, 0);
 }
 /** A ship weighed for its shade and offered: how much it darkens where it falls on a band under it, times how large it is seen there. */
 function offerShade(group: THREE.Object3D, name: string): void {
@@ -480,8 +505,7 @@ function offerShade(group: THREE.Object3D, name: string): void {
   let score = dark * span * span;
   if (place >= 0) {
     shadeSays[place] = 1;
-    // (One drawn whole against one that is not as well: neither would hold against the other if both were helped alike.)
-    score *= place < WHOLE ? K.keep * K.keep : K.keep;
+    score *= K.keep;
   }
   if (topN === GLOW_SHIPS && score <= topScore[GLOW_SHIPS - 1]) return;
   let i = topN < GLOW_SHIPS ? topN++ : GLOW_SHIPS - 1;
@@ -497,15 +521,31 @@ function offerShade(group: THREE.Object3D, name: string): void {
   topPlace[i] = place;
 }
 
+/** The ship in a place laid down by its pictures as it stands now, its numbers into the record's row; those are drawn first where `draw` says so. */
+function layShade(i: number, draw: boolean): void {
+  const G = CLOUD_GLOW;
+  const s = shadeHull[i]!.shape!;
+  if (draw) {
+    drawOutline(s, G.outlines, i * OUTLINE.across * OUTLINE.up);
+    G.redrawn[i] = 1;
+    shadeDrawn[i] = 1;
+    drawnSoFar[0]++;
+  }
+  layOutline(s);
+  shadeOff[i] = LAID[9];
+  const o = i * SHAPE_FLOATS;
+  for (let j = 0; j < 9; j++) G.shape[o + j] = LAID[j];
+  G.shape[o] -= GLOW_SEE[0];
+  G.shape[o + 1] -= GLOW_SEE[1];
+  G.shape[o + 2] -= GLOW_SEE[2];
+  G.shape[o + 9] = s.texel;
+}
+
 function settleShades(): void {
   const K = GLOW_ROW_FIXED;
   const G = CLOUD_GLOW;
   const dt = GLOW_SEE[3];
-  for (let i = 0; i < topN; i++) {
-    const p = topPlace[i];
-    // (One of the best drawn as a single ellipsoid gives its place up, and so does a lesser one drawn whole: each comes in again as the other was.)
-    if (p >= 0) shadeSays[p] = i < WHOLE === p < WHOLE ? 2 : 1;
-  }
+  for (let i = 0; i < topN; i++) if (topPlace[i] >= 0) shadeSays[topPlace[i]] = 2;
   for (let i = 0; i < GLOW_SHIPS; i++) {
     if (shades[i] === null) continue;
     const to = shadeIn[i] + (shadeSays[i] === 2 ? dt / K.shadeComes : shadeSays[i] === 1 ? -dt / K.shadeComes : -dt / K.ends);
@@ -516,35 +556,47 @@ function settleShades(): void {
       shadeHull[i] = null;
     }
   }
-  for (let i = 0; i < topN; i++) {
-    let has = false;
-    for (let j = 0; j < GLOW_SHIPS; j++) if (shades[j] === topShade[i]) has = true;
-    if (has) continue;
-    let free = -1;
-    if (i < WHOLE) for (let j = 0; j < WHOLE && free < 0; j++) if (shades[j] === null) free = j;
-    if (i >= WHOLE) for (let j = WHOLE; j < GLOW_SHIPS && free < 0; j++) if (shades[j] === null) free = j;
-    if (free < 0) continue;
+  for (let i = 0, free = 0; i < topN; i++) {
+    if (topPlace[i] >= 0) continue;
+    while (free < GLOW_SHIPS && shades[free] !== null) free++;
+    if (free === GLOW_SHIPS) break;
     shades[free] = topShade[i];
     shadeNames[free] = topName[i];
     shadeHull[free] = hullOf(topShade[i]!);
-    const first = dt / K.shadeComes;
-    shadeIn[free] = first < 1 ? first : 1;
+    shadeDrawn[free] = 0;
+    shadeIn[free] = 0;
   }
-  let n = 0;
+  let last = 0;
+  for (let k = 0; k < 3; k++) TOWARD[k] = GLOW_SEE[4 + k];
   for (let i = 0; i < GLOW_SHIPS; i++) {
     const hull = shadeHull[i];
-    if (hull === null || hull.shape === null) continue;
-    shapesInto(hull.shape, i < WHOLE, G.shape, n);
-    const e = shadeIn[i];
-    for (let j = 0; j < SHAPES_MADE[0]; j++, n++) {
-      const o = n * SHAPE_FLOATS;
-      G.shape[o] -= GLOW_SEE[0];
-      G.shape[o + 1] -= GLOW_SEE[1];
-      G.shape[o + 2] -= GLOW_SEE[2];
-      G.shape[o + 12] = e * e * (3 - 2 * e) * hull.whole;
+    if (hull === null || hull.shape === null) {
+      G.shape[i * SHAPE_FLOATS + 10] = 0;
+      continue;
     }
+    last = i + 1;
+    if (shadeDrawn[i] > 0) layShade(i, false);
+    // (One that has no picture of its own yet is farther off than any.)
+    else shadeOff[i] = 1e9;
   }
-  G.shapes = n;
+  for (let n = 0; n < K.draws; n++) {
+    let worst = -1;
+    for (let i = 0; i < last; i++) if (shadeHull[i] !== null && shadeHull[i]!.shape !== null && shadeOff[i] > (worst < 0 ? K.redraw : shadeOff[worst])) worst = i;
+    if (worst < 0) break;
+    layShade(worst, true);
+  }
+  for (let i = 0; i < last; i++) {
+    const hull = shadeHull[i];
+    if (hull === null || hull.shape === null) continue;
+    const o = i * SHAPE_FLOATS;
+    // How dark it is where the whole of the sun is hidden is the dial's and the ship's own; how it comes to that is held in for a great ship.
+    const all = -GLOW_TUNE.shade * Math.log(1 - hull.whole);
+    const fast = Math.max(K.shadeSlow, Math.min(all, K.shadeFast));
+    const e = shadeDrawn[i] > 0 ? shadeIn[i] : 0;
+    G.shape[o + 10] = (e * e * (3 - 2 * e) * K.shadeMost * (1 - Math.exp(-all))) / (1 - Math.exp(-fast));
+    G.shape[o + 11] = fast;
+  }
+  G.shapes = last;
 }
 
 // ---------------------------------------------------------------- the frame
@@ -592,6 +644,7 @@ export function glowRowsNone(): void {
   shades.fill(null);
   shadeHull.fill(null);
   shadeIn.fill(0);
+  shadeDrawn.fill(0);
   CLOUD_GLOW.lights = 0;
   CLOUD_GLOW.shapes = 0;
 }
@@ -612,10 +665,10 @@ export function glowReport(): Record<string, unknown> {
     const h = shadeHull[i];
     const s = h?.shape;
     if (!h || !s) continue;
-    shade.push({ of: shadeNames[i], long: r(s.long, 1), as: i < WHOLE ? 'three ellipsoids' : 'one ellipsoid', outline: r(s.fit, 2), by: s.way, longestStepMs: r(h.ms, 1), in: r(shadeIn[i], 2) });
+    shade.push({ of: shadeNames[i], long: r(s.long, 1), points: s.points.length / 3, texel: r(s.texel, 2), offTexels: r(shadeOff[i], 3), longestStepMs: r(h.ms, 1), in: r(shadeIn[i], 2) });
   }
   const bands: string[] = [];
   for (let i = 0; i < GLOW_BANDS.n; i++) bands.push(`${r(GLOW_BANDS.rows![i * 4])} to ${r(GLOW_BANDS.rows![i * 4 + 1])} m`);
   const why = G.wanted ? 'the clouds are drawn with these in them' : !GLOW_BANDS.n ? 'no cloud is drawn at any height' : 'nothing that shines or flies is near enough to a cloud, and nothing flashes: the clouds are drawn as they always were';
-  return { drawn: G.wanted, why, lights: lit, shades: shade, flashes: G.flashes, cloudAt: bands };
+  return { drawn: G.wanted, why, lights: lit, shades: shade, outlinesDrawn: drawnSoFar[0], flashes: G.flashes, cloudAt: bands };
 }

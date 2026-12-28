@@ -27,6 +27,7 @@ import { tuneProfile } from './cloudProfile.ts';
 import type { EngineShow } from '../../vehicles/engineThrust.ts';
 import { tuneGlow } from './cloudGlow.ts';
 import { GLOW_IN } from './cloudGlowGpu.ts';
+import { glowGridReport } from './cloudGlowGrid.ts';
 import { GLOW_BANDS, GLOW_SEE, glowReport, glowRows, glowRowsNone, type GlowBolt, type GlowRide } from './cloudGlowRows.ts';
 import {
   CLOUD_BAND_FLOATS,
@@ -1002,14 +1003,13 @@ export class CloudRun {
     if (!this.attached) return;
     const S = GLOW_SEE;
     const L = GLOW_IN;
-    const whole = Math.sqrt(L[3] * L[3] + L[4] * L[4] + L[5] * L[5]);
     S[0] = CLOUD_IN.camX;
     S[1] = CLOUD_IN.camY;
     S[2] = CLOUD_IN.camZ;
     S[3] = bolts.stepped;
-    S[4] = L[3] / whole;
-    S[5] = L[4] / whole;
-    S[6] = L[5] / whole;
+    S[4] = L[3];
+    S[5] = L[4];
+    S[6] = L[5];
     S[7] = L[6];
     GLOW_BANDS.rows = this.bandsF;
     GLOW_BANDS.n = this.bands;
@@ -1725,7 +1725,7 @@ export function cloudsDebug(o: unknown): unknown {
     });
   }
   // What lights and shades the clouds now besides the sky: which ships and bolts, whether the program with them in it is drawn, and why not.
-  if (a.glow) return glowReport();
+  if (a.glow) return { ...glowReport(), ...glowGridReport() };
   // The lightning: one flash thrown, one held for a still (or at so many seconds after its beginning), let go (`{ flash: 'now' | 'hold' | 0.12 | null }`), and what stands
   // now (`{ flash: true }`).
   if ('flash' in a) {

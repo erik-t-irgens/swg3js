@@ -255,7 +255,7 @@ const MARCH_WORDS: Record<keyof typeof CLOUD_TUNE, DialRow> = {
   clockSpeed: ['Cloud clock speed', "How fast the clouds live: their drift, the weather and the storms. 1 is as everyone sees them; more is this computer's alone.", 'hours'],
   lightCone: ['Light reads a lit sample', 'How many looks toward the sun shade each bit of cloud. Higher is finer shade and dearer.', 'steps'],
   marchBands: ['March bands a frame', 'How many pieces a stuck frame is drawn in, so a slow card does not give up. The picture is the same.', 'steps'],
-  lightBake: ['Light bake', "Works the light deep in the clouds out a little at a time. On is cheaper, and the clouds' shadows need it; off is the older light and a plain grey shadow.", 'older'],
+  lightBake: ['Light bake', "Works the light deep in the clouds out a little at a time. On is cheaper; off is the older light and a plain grey shadow, and no engine, bolt or lightning lights a cloud.", 'older'],
   liveSteps: ['Live light steps', "How much of a cloud's own shade is worked anew every frame. Higher is crisper bright edges, and dearer.", 'often'],
   bakePeriod: ['Light bake whole every', "How long until the clouds' light and shadows are worked anew. Higher is cheaper, and they lag behind the sun and the wind.", 'often'],
   bakeFirstSweeps: ['Light bake pace after a cut', "How fast the clouds' shadows come back after a jump. Higher is sooner, and dearer for that moment.", 'steps'],
@@ -340,6 +340,7 @@ export function profileDialGroups(): DialGroup[] {
 /** The ships' light and shade on the clouds (`clouds({ tune: { glow: { light } } })`); each start and its reason are in `cloudGlow.ts`. */
 const GLOW_WORDS: Record<GlowDial, DialRow> = {
   light: ["Engines' and bolts' light on clouds", 'How brightly engines and bolts light the clouds they pass. Higher is brighter and reaches further; 0 is none.', 'shipLight'],
+  reach: ["Engines' light on clouds: how far", "The farthest a great ship's engines light the clouds round them. Lower is a smaller and a gentler glow; a small ship's light never reaches this far and stays as it is.", 'shipLight'],
   shade: ["Ships' shadows on clouds: how dark", 'How dark the shadow of a ship is on the clouds under it. 1 is as dark as in life; 0 is none.', 'shipLight'],
   shadeSoft: ["Ships' shadows on clouds: how soft", "How soft the edge of a ship's shadow on the clouds gets as the ship climbs away from them. 1 is as soft as in life; 0 stays sharp.", 'shipLight'],
   shadeLeast: ["Ships' shadows on clouds: smallest ship", 'How long a ship must be to lay a shadow on the clouds.', 'shipLight'],
@@ -349,7 +350,7 @@ export function glowDialGroup(): DialGroup {
     const [min, max] = GLOW_RANGE[k];
     const [label, note, place] = GLOW_WORDS[k];
     const key = `tune.glow.${k}`;
-    return { kind: 'number', key, label, note, ...dialMarks(key, place), min, max, step: stepOf(min, max), unit: k === 'shadeLeast' ? 'm' : '', get: () => GLOW_TUNE[k], set: (v: number) => tuneGlow({ [k]: v }) };
+    return { kind: 'number', key, label, note, ...dialMarks(key, place), min, max, step: stepOf(min, max), unit: k === 'shadeLeast' ? 'm' : k === 'reach' ? 'km' : '', get: () => GLOW_TUNE[k], set: (v: number) => tuneGlow({ [k]: v }) };
   });
   return { title: 'Ships and bolts on the clouds', dials };
 }
@@ -561,10 +562,11 @@ const STORM_WORDS: Record<StormDial | 'ceiling', readonly [label: string, note: 
   hold: ['Storm takes hold (share of the life)', 'How slowly a new storm takes over from the cloud that stood there. 0 is at once.'],
   rainIn: ['Rain comes in (share of the life)', 'How slowly the rain begins once a storm is full grown. 0 is at once.'],
 };
-/** The lightning's two (`clouds({ tune: { flash: { bright: 2 } } })`), beside the storms that flash; whether it shows at all is the player's own setting, "Lightning flashes". */
+/** The lightning's three (`clouds({ tune: { flash: { bright: 2 } } })`), beside the storms that flash; whether it shows at all is the player's own setting, "Lightning flashes". */
 const FLASH_WORDS: Record<FlashDial, DialRow> = {
   bright: ['Lightning: how bright', 'How bright a flash is, in its cloud and on the land under it. 1 is as it starts; 0 is none.', 'storms'],
   often: ['Lightning: how often', 'How often the storms flash. Higher is more often, and never more than three flashes in any one second; 0 is never.', 'storms'],
+  large: ['Lightning: how large', 'How much of its storm a flash lights, and how far over the land. Higher is larger: at 1 most fill the whole storm. Its middle is as bright at any size.', 'storms'],
 };
 const STORM_UNITS: Partial<Record<StormDial, string>> = { width: 'km', life: 'min', rise: 'm/s', spread: 'm/s', stream: 'm/s', baseWidth: '×', ringOut: '×' };
 /** The dials in the storms' own order: the life, the anvil, the broad base and the ring, the heaps between storms. */

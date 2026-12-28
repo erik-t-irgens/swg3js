@@ -79,8 +79,9 @@ GPU_SIDE_FILES.add('src/sky/clouds/cirrusSheetGpu.ts');
 // (`cloudSun.ts`) are pure.
 GPU_SIDE_FILES.add('src/sky/clouds/cloudSunGpu.ts');
 // The ships' and bolts' light and shade and the lightning's glow on the clouds, reached only through the march (`cloudMarch.ts`) and the
-// clouds' run (`cloudRun.ts`); their record (`cloudGlow.ts`), its rows (`cloudGlowRows.ts`) and a hull's ellipsoids (`shipEllipsoids.ts`) are pure.
+// clouds' run (`cloudRun.ts`); their record (`cloudGlow.ts`), its rows (`cloudGlowRows.ts`) and a ship's outline (`shipOutline.ts`) are pure.
 GPU_SIDE_FILES.add('src/sky/clouds/cloudGlowGpu.ts');
+GPU_SIDE_FILES.add('src/sky/clouds/cloudGlowGrid.ts');
 // The Death Star wave: the bought model's drawing (`modelBody.ts`), reached only through the runtime (`GPU.rt.modelBodies`);
 // which pictures it stands for, its dials and its sizes (`modelBodyMath.ts`) are pure.
 GPU_SIDE_FILES.add('src/sky/bodies/modelBody.ts');

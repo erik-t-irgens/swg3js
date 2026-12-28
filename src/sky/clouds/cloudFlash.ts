@@ -19,10 +19,14 @@ import { CLOUD_SCALE } from './cloudScale.ts';
 import { STORM_TUNE } from './cloudStorm.ts';
 import { STORM_LIST, STORM_LIST_FLOATS, STORM_LIST_N } from './cloudStormTable.ts';
 
-/** The two sliders: how bright and how often, one as it starts. Matters of taste. */
-export const FLASH_TUNE = { bright: 1, often: 1 };
+/**
+ * The three sliders: how bright, how often and how large. Matters of taste. How large is against `reachLeast` and `reachMost`, at which a flash fills its whole storm; it starts at a
+ * little over half of that, by which one lights a part of the storm and is still seen from every side of it. Its strength at its middle is the same at any size. (The least is where the
+ * tower round a flash hides it from three sides in ten; at half as large as it starts it is hidden from seven, and one would look for the light in vain.)
+ */
+export const FLASH_TUNE = { bright: 1, often: 1, large: 0.6 };
 export type FlashDial = keyof typeof FLASH_TUNE;
-export const FLASH_RANGE: Readonly<Record<FlashDial, readonly [number, number]>> = { bright: [0, 3], often: [0, 4] };
+export const FLASH_RANGE: Readonly<Record<FlashDial, readonly [number, number]>> = { bright: [0, 3], often: [0, 4], large: [0.4, 1.5] };
 
 /** What a flash is made by. */
 export const FLASH_FIXED = {
@@ -63,14 +67,14 @@ export const FLASH_FIXED = {
   outMost: 0.5,
   lowest: 0.12,
   highest: 0.55,
-  /** How far its light reaches in the cloud, as shares of that same height: one lights a part of the tower, another the whole of it and half the anvil, as droplets pass light on. */
+  /** How far its light reaches in the cloud at a size of one (`FLASH_TUNE.large`), as shares of that same height: one lights a part of the tower, another the whole of it and half the anvil, as droplets pass light on. */
   reachLeast: 0.8,
   reachMost: 1.6,
   /** Its light, linear: a cool white. */
   r: 0.78,
   g: 0.87,
   b: 1,
-  /** How near it must be to light the land whole, metres: about as far as the underside it lights is wide. From there it falls by the square of the distance, and by the distance once more, since the lit storm sinks toward the horizon and lies ever flatter on the ground. */
+  /** How near it must be to light the land whole at a size of one, metres: about as far as the underside it lights is wide, so a smaller one's is as much shorter. From there it falls by the square of the distance, and by the distance once more, since the lit storm sinks toward the horizon and lies ever flatter on the ground. */
   landWhole: 8000,
 } as const;
 
@@ -235,13 +239,14 @@ export function flashStep(stack: Float32Array): void {
   // (The base its layer's own, the storm's top its own now; the half-width of a tower the storms' slider's.)
   const base = stack[L[o] * CLOUD_LAYER_VEC4 * 4];
   const high = L[o + 6] - base;
-  const out = 500 * STORM_TUNE.width * sc * (F.outLeast + (F.outMost - F.outLeast) * D[8]);
+  // (A smaller one stands as much nearer the middle, or its light would not reach the skin of the side away from it.)
+  const out = 500 * STORM_TUNE.width * sc * (F.outLeast + (F.outMost - F.outLeast) * D[8]) * Math.min(1, FLASH_TUNE.large);
   const round = 2 * Math.PI * D[7];
   const g = G.flash;
   g[0] = L[o + 1] + out * Math.cos(round);
   g[1] = base + high * (F.lowest + (F.highest - F.lowest) * D[9]) - I.camY;
   g[2] = L[o + 2] + out * Math.sin(round);
-  g[3] = high * (F.reachLeast + (F.reachMost - F.reachLeast) * D[10]);
+  g[3] = high * (F.reachLeast + (F.reachMost - F.reachLeast) * D[10]) * FLASH_TUNE.large;
   g[4] = F.r;
   g[5] = F.g;
   g[6] = F.b;
@@ -258,7 +263,8 @@ export function flashStep(stack: Float32Array): void {
   if (g[9] > 0) up = g[9];
   else if (g[1] < 0) up = g[1];
   const far = Math.sqrt(g[0] * g[0] + up * up + g[2] * g[2]);
-  const near = F.landWhole / Math.max(far, F.landWhole);
+  const whole = F.landWhole * FLASH_TUNE.large;
+  const near = whole / Math.max(far, whole);
   A[0] = strong * near * near * near;
   A[4] = Math.sqrt(g[0] * g[0] + g[1] * g[1] + g[2] * g[2]);
   A[1] = g[0] / Math.max(A[4], 1);
@@ -316,6 +322,6 @@ export function flashReport(): Record<string, unknown> {
     byHand: FLASH_HAND.how === 2 ? 'one held' : FLASH_HAND.how === 1 ? 'one thrown' : null,
     now: CLOUD_GLOW.flashes > 0 ? { km: tenth(FLASH_LAND[4] / 1000), highKm: tenth(g[1] / 1000), radiusKm: tenth(g[3] / 1000), strength: tenth(g[7]), onTheLand: Math.round(FLASH_LAND[0] * 1000) / 1000 } : null,
     stormsThatMay: `${grown} grown in reach${big ? ', the big one among them or raining out' : ''}`,
-    note: "clouds({ flash: 'now' }) throws one, clouds({ flash: 'hold' }) holds one for a still, clouds({ flash: null }) lets it go; clouds({ tune: { flash: { bright: 2, often: 2 } } })",
+    note: "clouds({ flash: 'now' }) throws one, clouds({ flash: 'hold' }) holds one for a still, clouds({ flash: null }) lets it go; clouds({ tune: { flash: { bright: 2, often: 2, large: 1 } } })",
   };
 }

@@ -205,8 +205,23 @@ function fileRootOf(o: THREE.Object3D, model: THREE.Object3D): THREE.Object3D | 
   return null;
 }
 
+/** An assembled vehicle's plating, by the file each piece of it came from (the model itself for what has no file of its own): all that is solid of it, and neither its rooms nor the glow of its engines. */
+export function platesByPart(model: THREE.Object3D): Map<THREE.Object3D, THREE.Mesh[]> {
+  const byRoot = new Map<THREE.Object3D, THREE.Mesh[]>();
+  model.traverse((o) => {
+    if (!isPlating(o)) return;
+    const root = fileRootOf(o, model) ?? model;
+    // An engine's glow is light, and stands for no plating.
+    if (root.userData.on) return;
+    const list = byRoot.get(root);
+    if (list) list.push(o);
+    else byRoot.set(root, [o]);
+  });
+  return byRoot;
+}
+
 /** What a node of the vehicle rides: the nearest wing pivot above it (or itself), or the model. */
-function rideOf(o: THREE.Object3D, model: THREE.Object3D): THREE.Object3D {
+export function rideOf(o: THREE.Object3D, model: THREE.Object3D): THREE.Object3D {
   for (let n: THREE.Object3D | null = o; n && n !== model; n = n.parent) if (n.userData.wingPivot === true) return n;
   return model;
 }
@@ -238,16 +253,7 @@ function ofGun(o: THREE.Object3D, model: THREE.Object3D): boolean {
  */
 export function solidParts(model: THREE.Object3D): SolidPart[] {
   model.updateMatrixWorld(true);
-  const byRoot = new Map<THREE.Object3D, THREE.Mesh[]>();
-  model.traverse((o) => {
-    if (!isPlating(o)) return;
-    const root = fileRootOf(o, model) ?? model;
-    // An engine's glow is light, and stands for no plating.
-    if (root.userData.on) return;
-    const list = byRoot.get(root);
-    if (list) list.push(o);
-    else byRoot.set(root, [o]);
-  });
+  const byRoot = platesByPart(model);
   toModel.copy(model.matrixWorld).invert();
   const all: Candidate[] = [];
   const add = (points: Float32Array, frame: THREE.Object3D, own: boolean): void => {
