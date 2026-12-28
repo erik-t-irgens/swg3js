@@ -22,10 +22,9 @@ import { projectedBehind, REVERSED_DEPTH } from '../../../src/core/depthMode.ts'
 import { FX_LINEARIZE, pastFarTest, skyTest } from '../../../src/core/fx/glsl.ts';
 import { GRASS_FRAGMENT, grassForDepthMode } from '../../../src/world/grass.ts';
 import { readFileSync } from 'node:fs';
-import { FAR_BASE, HORIZON_TUNE, RAYS_GROUND_SKY, SEA_BASE, SKY_BASE, SKY_SHELLS, newReachRules, reachRules, ringReach } from '../../../src/world/horizon/horizonMath.ts';
+import { FAR_BASE, HORIZON_TUNE, SEA_BASE, SKY_BASE, SKY_SHELLS, newReachRules, reachRules, ringReach } from '../../../src/world/horizon/horizonMath.ts';
 import { HorizonFollow } from '../../../src/world/horizon/horizonSea.ts';
 import { SKY_SHARE } from '../../../src/core/fx/flareMath.ts';
-import { GROUND_SKY } from '../../../src/core/fx/context.ts';
 
 let passed = 0;
 const ok = (cond: boolean, what: string): void => {
@@ -169,9 +168,9 @@ const ok = (cond: boolean, what: string): void => {
   const f = new HorizonFollow();
   for (const k of ['heightReach', 'skyMargin', 'farMargin', 'farStep', 'fade']) (HORIZON_TUNE as Record<string, unknown>)[k] = 99;
   f.base();
-  ok(Object.is(f.far, 9000) && Object.is(f.sky, 3500) && Object.is(f.groundSky, 2500) && Object.is(f.flareSky, 3500) && Object.is(f.sea, 9000) && !f.on, "with no rings every reader holds today's far plane 9,000, sky 3,500, rays' ground sky 2,500, flare's sky 3,500 and far sea 9,000 (Object.is), whatever the tune");
+  ok(Object.is(f.far, 9000) && Object.is(f.sky, 3500) && Object.is(f.flareSky, 3500) && Object.is(f.sea, 9000) && !f.on, "with no rings every reader holds today's far plane 9,000, sky 3,500, flare's sky 3,500 and far sea 9,000 (Object.is), whatever the tune");
   Object.assign(HORIZON_TUNE, t);
-  ok(FAR_BASE === 9000 && SKY_BASE === 3500 && RAYS_GROUND_SKY === 2500 && SEA_BASE === 9000, 'and the constants are the very numbers the readers held');
+  ok(FAR_BASE === 9000 && SKY_BASE === 3500 && SEA_BASE === 9000, 'and the constants are the very numbers the readers held');
   // Every sky element (sky.ts's multiples of SKY_RADIUS, read from its own text) beyond the reach at every reach and height,
   // the far plane past the dome, the fog never moving the far plane, under reversed depth.
   const skyText = readFileSync(new URL('../../../src/world/sky.ts', import.meta.url), 'utf8');
@@ -212,14 +211,15 @@ const ok = (cond: boolean, what: string): void => {
   Object.assign(rules, newReachRules());
   for (const h of [0, 10, 120, 126, 124, 126, 124, 50, 0, 300, 120]) steps.push(ask(8000, h, true).farReach);
   ok(steps.join() === '8000,8500,8500,9000,9000,9000,9000,8500,8500,9500,8500',`the far plane's reach moves only past a step and back past a step and a quarter (${steps.join(', ')})`);
-  // The god rays' and the flare's sky (§2.6, §12 Q3): R (1 - fade / 2) with raysBlock, the flare's depth as lensFlare.ts reads it.
+  // The flare's sky (§2.6, §12 Q3): R (1 - fade / 2) with landHidesFlare, and its depth as lensFlare.ts reads it.
+  const flareDepth = (r: { flareSky: number; far: number }): number => Math.max(1, Math.min(r.flareSky, r.far) * SKY_SHARE);
   const r = ask(8000, 1.7, true);
-  const want = r.inForce * (1 - HORIZON_TUNE.fade / 2);
-  const flareDepth = Math.max(1, Math.min(r.flareSky, r.far) * SKY_SHARE);
-  ok(Math.abs(r.groundSky - want) < 1e-9 && Math.abs(flareDepth - want) < 1e-6, `with raysBlock the rays' ground sky and the flare's sky depth stand at R (1 - fade / 2) = ${want.toFixed(0)} m`);
-  const off = ask(8000, 1.7, true, 0, { raysBlock: false });
-  ok(Object.is(off.groundSky, 2500) && off.flareSky === off.skyRadius, "without it, the old 2,500 m and the sky's radius");
-  ok(ask(8000, 1.7, true, 0, { fadeTo: 'none' }).groundSky === ask(8000, 1.7, true).inForce, 'with no fade the ridge at the reach is solid to the reach itself');
+  const inForce = r.inForce;
+  const want = inForce * (1 - HORIZON_TUNE.fade / 2);
+  ok(Math.abs(flareDepth(r) - want) < 1e-6, `with landHidesFlare the flare's sky depth stands at R (1 - fade / 2) = ${want.toFixed(0)} m`);
+  const off = ask(8000, 1.7, true, 0, { landHidesFlare: false });
+  ok(off.flareSky === off.skyRadius, "without it, the sky's radius");
+  ok(Math.abs(flareDepth(ask(8000, 1.7, true, 0, { fadeTo: 'none' })) - inForce) < 1e-6, 'with no fade the ridge at the reach is solid to the reach itself');
   // No ring vertex past the reach in force: the ring's clamp (its mirror) holds every vertex inside it.
   let past = 0;
   for (let k = 0; k < 2000; k++) {
@@ -229,10 +229,6 @@ const ok = (cond: boolean, what: string): void => {
     if (Math.hypot(dx * kk, dz * kk) > r.inForce * (1 + 1e-9)) past++;
   }
   ok(past === 0, 'no ring vertex stands past the reach in force');
-  // The effects: a frame from before the wave hands no ground sky and reads today's; the rays read the frame's.
-  const ctxText = readFileSync(new URL('../../../src/core/fx/context.ts', import.meta.url), 'utf8');
-  const passText = readFileSync(new URL('../../../src/core/fx/passes.ts', import.meta.url), 'utf8');
-  ok(GROUND_SKY === 2500 && /ctx\.groundSky = input\.groundSky !== undefined \? input\.groundSky : GROUND_SKY;/.test(ctxText) && passText.includes('u.uSkyDistance.value = skyDistanceFor(ctx.space, ctx.far, ctx.groundSky);'), "the god rays read the frame's ground sky, 2,500 m where a frame hands none");
   ok(skyText.includes('o.skyDistance = this.flareSkyDistance;') && skyText.includes('this.flareSkyDistance = SKY_RADIUS;'), "the flare reads the sky's own flare distance, SKY_RADIUS until the world moves it");
 }
 

@@ -6,7 +6,9 @@
 //
 //   1. every march program (plain and baked, with the jump and without, calm) built twice: the second text the first's, to the letter
 //   2. the same of the light bake's computes, and of the clouds' shadow's check
-//   3. the check catches a function made outside its program
+//   3. the same of the composites the game's own pass makes, and what each binds: the ones with the light shafts' rays hold no more pictures
+//      than they say (`COMPOSITE_MOST`), the ones without hold what every device gives a stage, and on a device that gives no more all do
+//   4. the check catches a function made outside its program
 //
 // Run: node tools/swg/tests/cloudTwiceBuilt.test.ts
 import assert from 'node:assert/strict';
@@ -15,7 +17,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import * as THREE from 'three';
 import * as TSL from 'three/tsl';
-import { computeOf, fragmentOf } from './wgslBuild.ts';
+import { computeOf, fragmentOf, picturesOf } from './wgslBuild.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
@@ -96,7 +98,43 @@ const loose = (text: string): number => {
   }
 }
 
-// ---------------------------------------------------------------- 3. what the check would catch
+// ---------------------------------------------------------------- 3. the composites
+{
+  const { GPU_LIMITS } = await load('core/gpu/gpuLimits.ts');
+  const { markMotionTarget } = await load('core/gpu/motion.ts');
+  const { markSeeTarget } = await load('sky/air/airSee.ts');
+  const { setCloudsOn } = await load('sky/clouds/cloudTune.ts');
+  const scene = new THREE.RenderTarget(64, 36, { type: THREE.HalfFloatType, depthBuffer: true, stencilBuffer: true, samples: 0, depthTexture: new THREE.DepthTexture(64, 36, THREE.FloatType), count: 4 });
+  scene.texture.name = 'fx.scene';
+  markMotionTarget(scene);
+  markSeeTarget(scene);
+  M.CLOUD_FACE.face = face;
+  M.CLOUD_FACE.ready = () => true;
+  setCloudsOn(true);
+  const KINDS = ['compG', 'compSheetG', 'compGlowG', 'compSheetGlowG'] as const;
+  const granted = GPU_LIMITS.maxSampledTexturesPerShaderStage;
+  for (const limit of [32, 16]) {
+    GPU_LIMITS.maxSampledTexturesPerShaderStage = limit;
+    const pass = new M.GpuCloudPass(stand, scene);
+    pass.materials();
+    for (let i = 0; i < 2000 && !pass.compSheetGlowG; i++) await new Promise((r) => setTimeout(r, 1));
+    const bound: Record<'shafts' | 'still', number[]> = { shafts: [], still: [] };
+    for (const kind of KINDS) {
+      for (const way of ['shafts', 'still'] as const) {
+        const mesh = pass[kind][way].mesh;
+        const one = fragmentOf(mesh);
+        ok(one.length > 10_000 && fragmentOf(mesh) === one && loose(one) === 0, `the composite, ${mesh.material.name.replace('fx.gpu.clouds.', '')} ${way === 'shafts' ? 'with the light shafts' : 'without them'}, ${limit} pictures a stage: built twice, the same text (${one.length} letters)`);
+        bound[way].push(picturesOf(one).length);
+      }
+    }
+    ok(bound.shafts[3] === (limit === 32 ? M.COMPOSITE_MOST : 16) && bound.shafts.slice(0, 3).every((n, i) => n === bound.still[i] + 2 && n <= 16) && bound.still.every((n) => n <= 16), `on a device of ${limit} pictures a stage they bind ${bound.shafts.join(', ')} with the shafts and ${bound.still.join(', ')} without`);
+    pass.dispose();
+  }
+  GPU_LIMITS.maxSampledTexturesPerShaderStage = granted;
+  setCloudsOn(false);
+}
+
+// ---------------------------------------------------------------- 4. what the check would catch
 {
   const { Fn, float, instanceIndex, storageTexture3D, uniform, ivec3, vec4 } = TSL as Any;
   const g = (v: number): Any => uniform(v).setGroup(TSL.renderGroup);

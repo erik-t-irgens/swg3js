@@ -55,7 +55,7 @@ r.bakeMost = Infinity;
 r.fogDensity = 0;
 reachRules(t, 6, true, r);
 f.follow(r, 250);
-ok(f.on && f.sea === 8000 && f.far === r.far && f.sky === r.skyRadius && f.groundSky === r.groundSky, "the rings' first frame: the sea at the reach in force at once, the far plane, the sky and the rays' sky the rules'");
+ok(f.on && f.sea === 8000 && f.far === r.far && f.sky === r.skyRadius, "the rings' first frame: the sea at the reach in force at once, the far plane and the sky the rules'");
 r.fogDensity = 0.0003;
 reachRules(t, 6, true, r);
 const fogged = r.inForce;

@@ -53,6 +53,9 @@ const rel = (f: string): string => relative(ROOT, f).replace(/\\/g, '/');
  */
 // (the sky round's maker P, J: the belts' band is the night sky's, made by `nightGpu.ts` alone)
 const GPU_SIDE_FILES = new Set(['src/sky/night/beltBand.ts', 'src/sky/air/airTables.ts', 'src/sky/air/murkNodes.ts', 'src/sky/air/airHaze.ts', 'src/sky/air/airSee.ts', 'src/sky/air/airSky.ts', 'src/sky/exposure/eyeBuffer.ts', 'src/sky/exposure/eyeGpu.ts', 'src/sky/exposure/preExpose.ts', 'src/sky/night/nightGpu.ts', 'src/sky/night/gpuFlare.ts', 'src/sky/night/dither.ts', 'src/sky/bodies/skyBody.ts', 'src/sky/bodies/lookBody.ts', 'src/space/spaceRims.ts', 'src/space/spaceVolumes.ts', ...['build.js', 'generate.js', 'placeview.js', 'shapes.js', 'stage.js', 'volume.js', 'weather.js', 'gameAir.ts', 'lookBake.ts'].map((f) => `src/sky/look/${f}`)]);
+// The thin rays' and the long rays' work on the card, reached only through the air's tables (`airTables.ts`); their counts and laws
+// (`thinRays.ts`, `longRays.ts`) are pure.
+for (const f of ['thinFan.ts', 'longFan.ts']) GPU_SIDE_FILES.add(`src/sky/air/${f}`);
 // Pass 3, wave 1 (maker V): the clouds' march, composite and noise, reached only through the chain's spine (`gpuChainPasses.ts`)
 // and the clouds' run on the runtime (`start.ts`); their switch and dials (`cloudTune.ts`, `cloudShape.ts`, `cloudLight.ts`)
 // are pure and loaded by the WebGL boot as plain numbers.
@@ -317,12 +320,13 @@ const CODE = /\.(ts|tsx|mts|js|mjs)$/;
     const s = w.indexOf('else if (csm && csm.lights.length) {');
     ok(s > 0 && w[s + 1] === '// The plain sun is hidden once the cascades exist; they carry its colour and intensity.' && w[s + 2] === 'const l = csm.lights[0];', "world.ts: fillFxLights's WebGL sun lines stand after the WebGPU line as they stood");
   }
-  // Step 6's WebGL block after the spine's `else {`: every product and pass 8d0c759 registered, in its order, and nothing else.
+  // Step 6's WebGL block after the spine's `else {`: every product and pass 8d0c759 registered, in its order, and nothing else, but for the
+  // god rays smeared over the finished picture: the light shafts stand in the air itself now (`airShafts.ts`), and the pass is gone.
   {
     const l = lines('src/core/postfx.ts');
     const at = l.indexOf('if (GPU.webgpu) GPU.rt!.chain.spine(this, w, h, this.settings);');
-    const want = ['else {', 'this.registerProduct(new LinearDepthHalf());', 'this.registerProduct(new NormalsHalf());', 'this.registerProduct(new DebugMaskProduct(this));', 'this.registerPass(new SanitizePass());', 'this.registerPass(new GodRaysPass());', 'this.registerPass(new MotionBlurPass());', 'this.registerPass(new BloomPass(w, h, this.settings.bloomStrength));', 'this.registerPass(new OutputFxPass());', 'this.registerPass(new FxaaPass());', 'this.registerPass(new DebugViewPass());', '}', 'this.setSizeAll(w, h);'];
-    ok(at > 0 && want.every((x, i) => l[at + 1 + i] === x), "postfx.ts: the WebGL spine registers every product and pass 8d0c759 did, in its order, in the branch after the WebGPU line");
+    const want = ['else {', 'this.registerProduct(new LinearDepthHalf());', 'this.registerProduct(new NormalsHalf());', 'this.registerProduct(new DebugMaskProduct(this));', 'this.registerPass(new SanitizePass());', 'this.registerPass(new MotionBlurPass());', 'this.registerPass(new BloomPass(w, h, this.settings.bloomStrength));', 'this.registerPass(new OutputFxPass());', 'this.registerPass(new FxaaPass());', 'this.registerPass(new DebugViewPass());', '}', 'this.setSizeAll(w, h);'];
+    ok(at > 0 && want.every((x, i) => l[at + 1 + i] === x), "postfx.ts: the WebGL spine registers every product and pass 8d0c759 did but the god rays, in its order, in the branch after the WebGPU line");
     // The install: the WebGPU side's own line before the lines 8d0c759 had, which stand after it as they stood.
     const inst = lines('src/core/fx/install.ts');
     const i = inst.indexOf('if (GPU.webgpu) return GPU.rt!.chain.install(postfx, deps);');

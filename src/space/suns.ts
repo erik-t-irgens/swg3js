@@ -6,8 +6,8 @@
 // taking the file's light as the sun lights the ship from empty sky. The rules here are therefore
 // OURS, not the game's, and every pick says which rule chose it so the console can show it.
 //
-// One pick serves everything that needs a sun -- the main light and its shadows, the lens flare and
-// the god rays -- so they can never disagree. A star within a few degrees of the sun is folded in as
+// One pick serves everything that needs a sun -- the main light, its shadows and the lens flare --
+// so they can never disagree. A star within a few degrees of the sun is folded in as
 // a companion: it takes the flare's second slot and gets no light of its own, which is how a zone
 // with a close pair of suns shows both without changing the number of lights in the scene.
 //
@@ -83,13 +83,9 @@ export const COMPANION_DEGREES = 6;
 
 /**
  * Every number of this sky that we chose rather than read, live through
- * `__debug.suns({ companionDegrees, skyShare, standInDistance })` and saved nowhere.
- * `companionDegrees` and `skyShare` take effect at once; `standInDistance` is read when a zone's
- * bodies are built, so it shows on the next arrival.
- *
- * `skyShare`: in space a pixel counts as open sky only past this share of the far plane, so a
- * station or an asteroid six kilometres away blocks the god rays instead of shining through them.
- * (Over a planet the rays keep their own 2.5 km, where the sky really is the far terrain.)
+ * `__debug.suns({ companionDegrees, standInDistance })` and saved nowhere. `companionDegrees` takes
+ * effect at once; `standInDistance` is read when a zone's bodies are built, so it shows on the next
+ * arrival.
  *
  * `standInDistance`: metres, INVENTED. A zone's planets and moons are pictures on the sky with no
  * true distance, so what writes depth for them stands here. It is a distance and not a share of the
@@ -97,9 +93,10 @@ export const COMPANION_DEGREES = 6;
  * metres while the tunnel is closed, and a zone loaded in that moment would have put every
  * stand-in in the ship's face for the life of the zone. Three constraints set 7500 m at the
  * camera's 9000 m far plane: beyond everything the streamer places (its widest tier reaches 1700 m
- * times the space reach of 3, plus the widest model's own radius); under `skyShare` of the far
- * plane by far more than the depth buffer's step out there (about 70 m a step at 24 bits with a
- * 0.05 m near plane), so a planet always stops the rays; and inside the far plane, so it is drawn.
+ * times the space reach of 3, plus the widest model's own radius); under the depth past which the
+ * flare counts a pixel as open sky (`SKY_SHARE` of the far plane) by far more than the depth
+ * buffer's step out there (about 70 m a step at 24 bits with a 0.05 m near plane), so a planet is
+ * never taken for sky; and inside the far plane, so it is drawn.
  */
 /**
  * `quadAt`, `quadTan`, `quadMargin`: metres and two ratios, all three INVENTED, for the depth
@@ -113,12 +110,11 @@ export const COMPANION_DEGREES = 6;
  * little over the disc's own width that keeps the traced limb inside the quad's edge rather than on
  * it -- the number to turn if the limb ever shows a seam.
  */
-export const SPACE_SKY_TUNE = { companionDegrees: COMPANION_DEGREES, skyShare: 0.92, standInDistance: 7500, quadAt: 20, quadTan: 40, quadMargin: 1.06 };
+export const SPACE_SKY_TUNE = { companionDegrees: COMPANION_DEGREES, standInDistance: 7500, quadAt: 20, quadTan: 40, quadMargin: 1.06 };
 
 /** Tune them live (`__debug.suns`); every one is held where it cannot break the band the stand-in sits in. */
-export function tuneSpaceSky(patch: { companionDegrees?: number; skyShare?: number; standInDistance?: number; quadAt?: number; quadTan?: number; quadMargin?: number }): typeof SPACE_SKY_TUNE {
+export function tuneSpaceSky(patch: { companionDegrees?: number; standInDistance?: number; quadAt?: number; quadTan?: number; quadMargin?: number }): typeof SPACE_SKY_TUNE {
   if (patch.companionDegrees !== undefined) SPACE_SKY_TUNE.companionDegrees = clamp(patch.companionDegrees, 0, 90);
-  if (patch.skyShare !== undefined) SPACE_SKY_TUNE.skyShare = clamp(patch.skyShare, 0.2, 0.9999);
   if (patch.standInDistance !== undefined) SPACE_SKY_TUNE.standInDistance = clamp(patch.standInDistance, 100, 100000);
   if (patch.quadAt !== undefined) SPACE_SKY_TUNE.quadAt = clamp(patch.quadAt, 1, 500);
   if (patch.quadTan !== undefined) SPACE_SKY_TUNE.quadTan = clamp(patch.quadTan, 1, 1000);
@@ -127,19 +123,13 @@ export function tuneSpaceSky(patch: { companionDegrees?: number; skyShare?: numb
 }
 
 /**
- * The deepest a standing body's stand-in may write, in metres: inside the far plane, and under the
- * depth past which a pixel counts as open sky by the same margin the sky's own stand-ins keep, so a
- * planet always stops the god rays rather than reading as sky on the rounding. The rays' test is an
- * equality-inclusive step against `skyDistanceFor`, so a depth clamped exactly there would count as
- * sky; `standInDistance` is the number already chosen to sit clear of it.
+ * The deepest a standing body's stand-in may write, in metres: `standInDistance`, and with a far plane
+ * pulled in (a jump's), this share of it: inside it, and under the flare's own `SKY_SHARE` of it by many
+ * steps of the depth buffer, so a planet never reads as open sky on the rounding.
  */
+const BODY_FAR_SHARE = 0.92;
 export function standingBodyMaxDepth(far: number): number {
-  return Math.min(SPACE_SKY_TUNE.standInDistance, skyDistanceFor(true, far, 0));
-}
-
-/** Depth past which a pixel counts as open sky, in metres: the far plane's share in space, the far terrain's distance over a planet. */
-export function skyDistanceFor(space: boolean, far: number, groundDistance: number): number {
-  return space ? far * SPACE_SKY_TUNE.skyShare : groundDistance;
+  return Math.min(SPACE_SKY_TUNE.standInDistance, far * BODY_FAR_SHARE);
 }
 
 /**
@@ -184,7 +174,7 @@ export function spaceBodyOrders(distances: readonly number[]): number[] {
 /**
  * The depth a point of the stand-in writes: the depth buffer holds distance along the camera's own
  * forward axis, not distance from the camera, so a point of the cap `angle` off that axis is
- * nearer in depth by its cosine. Everything the frame's depth is read against -- the rays' sky
+ * nearer in depth by its cosine. Everything the frame's depth is read against -- the flare's sky
  * test above all -- must hold for the whole cap, corner of the screen included.
  */
 export function standInViewDepth(distance: number, angleOffAxis: number): number {

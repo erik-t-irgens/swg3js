@@ -15,6 +15,8 @@ export interface LandCard {
   readonly ready: boolean;
   /** A world's heights, and room for the answers of `lights` lights. */
   stand(h: LandHeights, lights: number): Promise<void>;
+  /** The land let go: nobody is told of it any more. */
+  leave(): void;
   /** What was laid again since the last time, taken to the card. */
   heights(h: LandHeights): void;
   /** This frame's share of the round sent. */
@@ -128,6 +130,7 @@ export class LandShadow {
     this.tell(null);
     this.moved.length = 0;
     this.rounds.reset(0, 1);
+    this.card.leave();
     LAND_U.suns[0].a.w = 0;
     LAND_U.suns[1].a.w = 0;
   }

@@ -1,13 +1,11 @@
 // The passes the game has today, repaired and put in the order that makes each of them mean
-// something: the picture is cleaned of pixels that are not numbers, the sun's rays are scattered
-// into it, the camera's movement smears it, the bright parts spill over, the tone curve and the
-// colour space are applied once, the edges are smoothed, and a debug view can replace the lot with
-// one of the shared products.
+// something: the picture is cleaned of pixels that are not numbers, the camera's movement smears
+// it, the bright parts spill over, the tone curve and the colour space are applied once, the edges
+// are smoothed, and a debug view can replace the lot with one of the shared products.
 //
-// The god rays and the motion blur read the frame's own depth. That only works because the scene
-// now has a target of its own that nothing in the chain writes into: before, each of them wrote
-// into the very buffer whose depth it was sampling, the browser threw the draw away, and the rays
-// never showed while the blur and the bloom went missing whenever the sun was off screen.
+// The motion blur reads the frame's own depth. That only works because the scene has a target of its
+// own that nothing in the chain writes into: a pass that writes into the very buffer whose depth it
+// samples has its draw thrown away by the browser.
 import * as THREE from 'three';
 import type { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
@@ -17,8 +15,6 @@ import type { FxPassId, FxProductId, FxSettings } from '../fxRegistry.ts';
 import type { FxFrameContext } from './context';
 import { NO_PRODUCTS, ShaderFxPass, ThreePassAdapter, type FxDebugTexture, type FxWarmItem } from './pass';
 import { FX_FULLSCREEN_VERTEX, FX_LINEARIZE } from './glsl';
-import { overcastFade } from './flareMath';
-import { skyDistanceFor } from '../../space/suns';
 
 /**
  * A pixel that is not a number (a material that divided by zero: a degenerate tangent, a zero
@@ -40,73 +36,6 @@ const SANITIZE = {
   `,
 };
 
-/**
- * God rays: light from the sun scattered towards the eye, drawn from the frame's own depth. Where
- * the depth says sky, the sun shines through; where it says a wall, a tree, a hull, it is blocked;
- * the picture is marched towards the sun's place on the screen, summing the open sky along the
- * way with a decay, and the sum tints the pixel with the sun's colour. Nothing is drawn twice.
- */
-const GOD_RAYS = {
-  uniforms: {
-    tDiffuse: { value: null as THREE.Texture | null },
-    tDepth: { value: null as THREE.Texture | null },
-    /** The sun on the screen, in uv, and how much of it shows (0 behind the camera or under the horizon). */
-    uSun: { value: new THREE.Vector2(0.5, 0.5) },
-    uSunVisible: { value: 0 },
-    uColor: { value: new THREE.Color(1, 0.95, 0.85) },
-    uStrength: { value: 0.6 },
-    uAspect: { value: 1.6 },
-    uNearFar: { value: new THREE.Vector2(0.05, 9000) },
-    /** Depth past this distance counts as sky (`ctx.groundSky`, or in space a share of the far plane). */
-    uSkyDistance: { value: 2500 },
-  },
-  vertexShader: FX_FULLSCREEN_VERTEX,
-  fragmentShader: /* glsl */ `
-    uniform sampler2D tDiffuse;
-    uniform sampler2D tDepth;
-    uniform vec2 uSun;
-    uniform float uSunVisible;
-    uniform vec3 uColor;
-    uniform float uStrength;
-    uniform float uAspect;
-    uniform vec2 uNearFar;
-    uniform float uSkyDistance;
-    varying vec2 vUv;
-    ${FX_LINEARIZE}
-    float sky(vec2 uv) {
-      return step(uSkyDistance, fxViewZ(texture2D(tDepth, uv).x, uNearFar.x, uNearFar.y));
-    }
-    void main() {
-      vec4 c = texture2D(tDiffuse, vUv);
-      if (uSunVisible <= 0.001 || uStrength <= 0.001) {
-        gl_FragColor = c;
-        return;
-      }
-      // The rays are strongest around the sun and fade across the screen.
-      vec2 toSun = (uSun - vUv) * vec2(uAspect, 1.0);
-      float falloff = smoothstep(1.6, 0.05, length(toSun));
-      if (falloff <= 0.0) {
-        gl_FragColor = c;
-        return;
-      }
-      const int N = 48;
-      vec2 step2 = (uSun - vUv) * (0.85 / float(N));
-      vec2 uv = vUv;
-      float illum = 1.0;
-      float acc = 0.0;
-      for (int i = 0; i < N; i++) {
-        uv += step2;
-        if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) break;
-        acc += sky(uv) * illum;
-        illum *= 0.965;
-      }
-      acc /= float(N);
-      c.rgb += uColor * (acc * acc * 1.4 + acc * 0.3) * uStrength * uSunVisible * falloff;
-      gl_FragColor = c;
-    }
-  `,
-};
-
 export class SanitizePass extends ShaderFxPass {
   readonly id: FxPassId = 'sanitize';
 
@@ -117,47 +46,6 @@ export class SanitizePass extends ShaderFxPass {
 
   prepare(ctx: FxFrameContext): void {
     this.material.uniforms.tScene.value = ctx.sceneColor;
-  }
-}
-
-/**
- * Over a planet, depth past 2.5 km is the sky (`ctx.groundSky`, `context.ts`'s GROUND_SKY): the far terrain and the dome
- * stand there; with the far ground's rings drawn, past the far ridges (the horizon pass's fifth wave, `raysBlock`), so a
- * sun setting behind a ridge kilometres off sends no rays through it. In space nothing stands anywhere, so the test moves
- * out to a share of the far plane (src/space/suns.ts), where a station or an asteroid six kilometres off blocks the rays
- * instead of shining through them, and a planet's depth stand-in stops them too. It is a uniform, so nothing recompiles.
- */
-
-export class GodRaysPass extends ShaderFxPass {
-  readonly id: FxPassId = 'godRays';
-
-  constructor() {
-    super(GOD_RAYS);
-  }
-
-  enabled(ctx: FxFrameContext): boolean {
-    return !!ctx.sun && ctx.sun.fade * overcastFade(ctx.weather.overcast) > 0.01 && ctx.settings.godRayStrength > 0;
-  }
-
-  reason(ctx: FxFrameContext): string | null {
-    if (ctx.settings.godRayStrength <= 0) return 'god ray strength is zero';
-    if (!ctx.sun) return 'no sun on this world';
-    if (ctx.sun.fade <= 0) return ctx.sun.behind ? 'the sun is behind the camera' : 'no sun on screen';
-    if (ctx.sun.fade * overcastFade(ctx.weather.overcast) <= 0.01) return 'put out by overcast weather';
-    return null;
-  }
-
-  prepare(ctx: FxFrameContext): void {
-    const sun = ctx.sun!;
-    const u = this.material.uniforms;
-    (u.uSun.value as THREE.Vector2).copy(sun.screen);
-    u.uSunVisible.value = sun.fade * overcastFade(ctx.weather.overcast);
-    (u.uColor.value as THREE.Color).copy(sun.color);
-    u.uStrength.value = ctx.settings.godRayStrength;
-    u.uAspect.value = ctx.width / Math.max(1, ctx.height);
-    u.tDepth.value = ctx.depth;
-    (u.uNearFar.value as THREE.Vector2).set(ctx.near, ctx.far);
-    u.uSkyDistance.value = skyDistanceFor(ctx.space, ctx.far, ctx.groundSky);
   }
 }
 

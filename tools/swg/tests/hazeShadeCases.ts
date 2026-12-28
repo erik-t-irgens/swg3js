@@ -1,6 +1,7 @@
 // The haze's two computes (`src/sky/air/airTables.ts`: each cell's light, and the sum down its column) run whole in node from the
 // file's own lines, for the shade in the air (`hazeShade.test.ts`): every line of `makeGraphs` down to the second of them, over a
-// stand-in of the shading language's values, in doubles, with what stands in the sun's way handed in by the test. Not a test itself.
+// stand-in of the shading language's values, in doubles, with what stands in the sun's way handed in by the test. For the light shafts
+// (`airShafts.test.ts`) the lines after them too, down to the volume's readers. Not a test itself.
 //
 // The runs take the source's text, so a test may put a fault in a line and see it told.
 import * as THREE from 'three';
@@ -8,6 +9,8 @@ import { stripTypeScriptTypes } from 'node:module';
 import { F, setVisibility, worldRecord } from '../../../src/sky/air/airParams.ts';
 import * as TWIN from '../../../src/sky/air/airTwin.ts';
 import { AIR_SIZES, AIR_UNITS, HAZE_REACH_M, HAZE_SUB } from '../../../src/sky/air/airApi.ts';
+import { SHAFTS, SHAFT_EDGE, SHAFT_FROM_M, SHAFT_LOOKS, SHAFT_ROUND, SHAFT_WIDE, farSliceEnd, lawNodes, nearSliceEnd } from '../../../src/sky/air/airShafts.ts';
+import { foldedCubic } from '../../../src/sky/air/hazeRead.ts';
 import { MURK_STORE, MurkHeld, murkOnCard } from '../../../src/sky/air/murkNodes.ts';
 import * as PROFILE from '../../../src/sky/look/airProfile.js';
 import { readSized } from './tslRun.ts';
@@ -76,6 +79,12 @@ class V {
   }
   lessThan(o: V | number): V {
     return this.op(o, (a, b) => +(a < b));
+  }
+  equal(o: V | number): V {
+    return this.op(o, (a, b) => +(a === b));
+  }
+  sign(): V {
+    return this.each(Math.sign);
   }
   lessThanEqual(o: V | number): V {
     return this.op(o, (a, b) => +(a <= b));
@@ -175,6 +184,32 @@ export interface Column {
   kept: number[][];
 }
 
+/** The light shafts a run works besides (`airShafts.ts`): their columns and rows, their near slices and where those end (metres), their far ones. */
+export interface NearCells {
+  cols: number;
+  rows: number;
+  slices: number;
+  farSlices: number;
+  endM: number;
+  /** The haze whose light the lit air is given besides where shade stands about, a km: none with nothing said. */
+  haze?: number;
+  /** How much of the first sun's shade is asked for: all with nothing said. */
+  sun?: number;
+  /** The sun's share the maps let through to every near cell and to what stands round it: what the computes made of `ground` with nothing said, and all where there is none. */
+  lit?: number;
+  round?: number;
+  /**
+   * What the sun's maps drew, for a sun straight overhead: how high the ground or what stands on it is at a place of the world, metres; how far
+   * each map reaches from the eye; and how high over the eye each begins, above which it drew nothing (500 m with nothing said).
+   */
+  ground?: { top: (x: number, z: number) => number; reachM: readonly [number, number, number]; fromM?: readonly [number, number, number] };
+  /** The eye's own place in the world, metres. */
+  eye?: readonly [number, number, number];
+  looks?: number;
+  /** Filled with what the sum writes down for the thin rays, slice by slice: what one sends for each km with all of the sun, the share it was given, and its length (km). */
+  sent?: { slice: number; all: number[]; given: number; long: number }[];
+}
+
 const RAD = Math.PI / 180;
 const way = (el: number, az: number): THREE.Vector3 => new THREE.Vector3(Math.cos(el * RAD) * Math.cos(az * RAD), Math.sin(el * RAD), Math.cos(el * RAD) * Math.sin(az * RAD));
 const kept = new Map<string, { t: Picture; ms: Picture }>();
@@ -228,14 +263,20 @@ export class HazeRun {
   private readonly index = new V([0], true);
   private readonly light: () => void;
   private readonly sum: () => void;
+  private readonly shafts: { shade: () => void; looks: () => void; round: () => void; sum: () => void } | null;
+  private readonly readers: { hazeAt(ndc: V, distanceM: V): V } | null;
+  private readonly near: NearCells | null;
+  /** What the shafts' own computes laid down: the maps' shade by cell, the shade round about as each cell saw it and laid over its neighbours. */
+  private readonly laid: Record<string, Map<string, number[]>> = { shade: new Map(), looks: new Map(), round: new Map() };
   private readonly cells = new Map<string, number[]>();
   private slices: number[][] = [];
   private flat: number[] = [];
   private inTheWay: InTheWay = () => ({ cloud: 1, land: 1, land2: 1 });
   private readonly size: readonly [number, number, number];
   /** `dark` leaves out all the light that comes straight from a light: what the air holds then is what comes from all round. */
-  constructor(src: string, v: Look, size: readonly [number, number, number], dark = false) {
+  constructor(src: string, v: Look, size: readonly [number, number, number], dark = false, near: NearCells | null = null) {
     this.size = size;
+    this.near = near;
     const rec = worldRecord(v.world) as unknown as Float64Array;
     if (v.km) setVisibility(rec as never, v.km);
     const T = pictures(`${v.world} ${v.km ?? 0}`, rec);
@@ -261,14 +302,34 @@ export class HazeRun {
       store: new THREE.Vector2(1024, 1), camTurn: new THREE.Matrix4().compose(z3(), cam.quaternion, new THREE.Vector3(1, 1, 1)), projInv: cam.projectionMatrixInverse.clone(),
       bodyTop: z3(), ringDir: z4(), ringTop: z4(), sunCam: new THREE.Vector4(1200, 0, -800, v.up), haze: new THREE.Vector4(w, h, d, v.up / 1000),
       rays: new THREE.Vector4(1, (2 * p[0]) / w, (2 * p[5]) / h, 1), whose: v.moon ? new THREE.Vector4(0, 1, 0, 1) : new THREE.Vector4(1, 0, 1, 0), shade: Array.from({ length: 7 }, z4),
-      murk: v.murk ?? NO_MURK, volume: 'volume', cells: 'cells', flat: 'flat',
+      murk: v.murk ?? NO_MURK, volume: 'volume', cells: 'cells', flat: 'flat', pages: new THREE.Vector2(2, 0),
     });
+    // The light shafts' numbers, as the tables' own frame writes them (`tellShafts`), for a sun straight overhead where there is ground to ask.
+    const eye = near?.eye ?? [0, v.up, 0];
+    const begins = near?.ground?.fromM ?? [500, 500, 500];
+    if (near)
+      Object.assign(U, {
+        volumeSize: new THREE.Vector4(near.cols, near.rows, near.slices + near.farSlices, SHAFT_FROM_M),
+        near: new THREE.Vector4(near.slices, near.farSlices, near.endM, Math.log(near.endM / SHAFT_FROM_M)),
+        nearCell: new THREE.Vector4(near.cols, near.rows, (2 * p[0]) / near.cols, (2 * p[5]) / near.rows),
+        nearLight: new THREE.Vector4(near.haze ?? 0, near.sun ?? 1, near.looks ?? SHAFTS.looks, 1),
+        round: SHAFT_ROUND.cells.map((edge) => new THREE.Vector4(...eye.map((x) => Math.round(x / edge) * edge - x), edge)),
+        // Each map lies flat over the land, its middle under the eye: across it east and south, its depth the height, more of it nearer the sun.
+        nearMaps: (near.ground?.reachM ?? [1, 1, 1]).map((r, i) => new THREE.Matrix4().set(0.5 / r, 0, 0, 0.5, 0, 0, -0.5 / r, 0.5, 0, 1 / 1000, 0, 1 - begins[i] / 1000, 0, 0, 0, 1)),
+        nearFrom: new THREE.Vector2(1 + (begins[0] - begins[2]) / 1000, 1 + (begins[1] - begins[2]) / 1000),
+      });
     const a = text.indexOf('function makeGraphs(');
     const open = text.indexOf('{\n', text.indexOf('GraphReads }', a)) + 2;
-    const end = text.indexOf(', [64]);', text.indexOf('const hazeSum = Fn(', open)) + 8;
-    if (a < 0 || end < 8) throw new Error("hazeShadeCases: not the haze's two computes in the source");
-    const consts = [...text.slice(0, a).matchAll(/^(?:export )?(const AIR_STORE_MOST = [^;]*;)/gm)].map((m) => m[1]).join('\n');
-    const js = stripTypeScriptTypes(`function g(t: any) {\n${text.slice(open, end)}\nreturn { hazeLight, hazeSum };\n}`);
+    const summed = text.indexOf(', [64]);', text.indexOf('const hazeSum = Fn(', open)) + 8;
+    const readersEnd = '\n    },\n';
+    const readers = near ? text.indexOf('    hazeAt(ndc: Any, distanceM: Any, shafts?: boolean): Any {', summed) : -1;
+    const law = near ? text.indexOf('  const volumeSize = live(U.volumeSize);', summed) : -1;
+    const lawEnd = near ? text.indexOf(';\n', text.indexOf('  const screenRead = (', law)) + 2 : -1;
+    const last = near ? text.indexOf(', [64]);', text.indexOf('const shaftSum = Fn(', summed)) + 8 : summed;
+    if (a < 0 || summed < 8 || last < summed || (near && (law < last || readers < lawEnd || lawEnd < law))) throw new Error("hazeShadeCases: not the haze's computes in the source");
+    const more = near ? `${text.slice(law, lawEnd)}const readers: any = {\n${text.slice(readers, text.indexOf(readersEnd, readers) + readersEnd.length)}};\nreturn { hazeLight, hazeSum, shafts: { shade: shaftShade, looks: shaftLooks, round: shaftRound, sum: shaftSum }, readers };` : 'return { hazeLight, hazeSum };';
+    const consts = [...text.slice(0, a).matchAll(/^(?:export )?(const (?:AIR_STORE_MOST|ROUND_READS)\b[^=]*= [^;]*;)/gm)].map((m) => stripTypeScriptTypes(m[1])).join('\n');
+    const js = stripTypeScriptTypes(`function g(t: any) {\n${text.slice(open, last)}\n${more}\n}`);
     const sized = (k: number) => (...q: (V | number)[]): V => {
       const n = q.flatMap((x) => lift(x).n);
       if (n.length !== 1 && n.length !== k) throw new Error(`hazeShadeCases: ${k} numbers made of ${n.length}`);
@@ -313,7 +374,8 @@ export class HazeRun {
       },
       storageTexture3D: (what: string, at: V[], q: V) => {
         const [x, y, z] = at.map((s) => s.n[0]);
-        if (what === 'cells') this.cells.set(`${x},${y},${z}`, q.n.slice());
+        if (this.laid[what]) this.laid[what].set(`${x},${y},${z}`, q.n.slice());
+        else if (what === 'cells') this.cells.set(`${x},${y},${z}`, q.n.slice());
         else this.slices[z] = q.n.slice();
         return put;
       },
@@ -321,7 +383,26 @@ export class HazeRun {
         this.flat = q.n.slice();
         return put;
       },
-      texture3DLoad: (_: string, at: V[]) => new V(this.cells.get(at.map((s) => s.n[0]).join())!.slice()),
+      texture3DLoad: (what: string, at: V[]) => new V(what === 'shade' ? this.shadeAt(at) : this.cells.get(at.map((s) => s.n[0]).join())!.slice()),
+      texture3D: (what: string, at: V) => this.between(what, at),
+      // One of the sun's maps: how high the top of what stands there is, a texel a quarter of a metre.
+      textureLoad: (i: number) => ({
+        load: ([q]: V[]) => {
+          const reach = near!.ground!.reachM[i];
+          const high = near!.ground!.top(eye[0] + (q.n[0] + 0.5) / 4 - reach, eye[2] + (q.n[1] + 0.5) / 4 - reach) - eye[1];
+          return new V([high > begins[i] ? 0 : (high - begins[i]) / 1000 + 1]);
+        },
+        reach: () => near!.ground!.reachM[i],
+      }),
+      textureSize: (map: Any) => new V([map.reach() * 8, map.reach() * 8]),
+      floor: each(Math.floor), fract: each((x) => x - Math.floor(x)), mix: (q: V, r: V | number, f: V) => lift(q).mul(new V([1]).sub(f)).add(lift(r).mul(f)),
+      smoothstep: (lo: V | number, hi: V | number, q: V) => {
+        const s = lift(q).sub(lo).div(lift(hi).sub(lo)).each((x) => Math.min(1, Math.max(0, x)));
+        return s.mul(s).mul(new V([3]).sub(s.mul(2)));
+      },
+      // What the sum writes down for the thin rays, kept as it is handed over (`thinFan.ts`' `sentWriter`).
+      sentWriter: () => ({ on: new V([near?.sent ? 1 : 0]), keep: (i: V, all: V, given: V, long: V) => near!.sent!.push({ slice: i.n[0], all: all.n.slice(), given: given.n[0], long: long.n[0] }) }),
+      foldedCubic, SHAFTS: near ? { ...SHAFTS, ...near } : SHAFTS, SHAFT_EDGE, SHAFT_FROM_M, SHAFT_LOOKS, SHAFT_ROUND, SHAFT_WIDE, nearSliceEnd, farSliceEnd,
       sunReach: (place: Any, _: null, which = 1) => {
         const [x, , z] = place.offset.n;
         const said = this.inTheWay(x, place.height.n[0], z);
@@ -330,10 +411,82 @@ export class HazeRun {
       murkOnCard: (held: MurkHeld) => (v.murkOnCard ?? murkOnCard)(held, env), MURK_STORE,
       PI: Math.PI, AIR_SIZES, AIR_UNITS, HAZE_REACH_M, HAZE_SUB, TABLE_STEPS: {}, chainMaterial: () => ({}), chainMesh: () => ({}), THREE, ...PROFILE,
     };
+    env.LAW = lawNodes(env);
     const made = new Function(...Object.keys(env), `${consts}\n${js}\nreturn g;`)(...Object.values(env));
-    const out = made({ u: U, targets: { t, ms: T.ms }, keepVolumeNode: (x: Any) => x, keepCellNode: (x: Any) => x, keepFlatNode: (x: Any) => x });
+    const keeps = Object.fromEntries(['Volume', 'Cell', 'Flat', 'Shade'].map((k) => [`keep${k}Node`, (x: Any) => x]));
+    const out = made({ u: U, targets: { t, ms: T.ms }, ...keeps, keepMapNode: (_: number, x: Any) => x, cellsNow: 'cells', volumeNow: 'volume', flatNow: 'flat', shaftPictures: { shade: 'shade', looks: 'looks', round: 'round', maps: [0, 1, 2] } });
     this.light = out.hazeLight;
     this.sum = out.hazeSum;
+    this.shafts = out.shafts ?? null;
+    this.readers = out.readers ?? null;
+  }
+  /** One of the programs run for one thread. */
+  private thread(run: () => void, i: number): void {
+    const was = this.index.n[0];
+    this.index.n[0] = i;
+    run();
+    this.index.n[0] = was;
+  }
+  /** What the sun's maps say of a near cell: the test's share, or the shade's own program run for it over the test's ground. */
+  private shadeAt(at: V[]): number[] {
+    const N = this.near!;
+    if (N.lit !== undefined || !N.ground) return [N.lit ?? 1];
+    const [x, y, z] = at.map((s) => s.n[0]);
+    const key = `${x},${y},${z}`;
+    if (!this.laid.shade.has(key)) this.thread(this.shafts!.shade, (z * N.rows + y) * N.cols + x);
+    return this.laid.shade.get(key)!;
+  }
+  /** One cell of the shade round about (`looks`: as it saw it itself; `round`: laid over its neighbours), its program run for it as it is first asked for. */
+  roundCell(what: 'looks' | 'round', x: number, y: number, z: number): number[] {
+    const key = `${x},${y},${z}`;
+    if (!this.laid[what].has(key)) this.thread(this.shafts![what], (z * SHAFT_ROUND.high + y) * SHAFT_ROUND.across + x);
+    return this.laid[what].get(key)!;
+  }
+  /** A picture of cells read between their middles, as the card's filter reads them; each cell worked as it is first asked for. The volume is one column's slices, the same whichever way across. */
+  private between(what: string, at: V): V {
+    const N = this.near!;
+    if (what === 'round' && (N.round !== undefined || !N.ground)) return new V([N.round ?? 1]);
+    const [w, h, d] = what === 'cells' ? [this.size[0], this.size[1], this.size[2] * 2] : what === 'volume' ? [1, 1, N.slices + N.farSlices] : [SHAFT_ROUND.across, SHAFT_ROUND.high, SHAFT_ROUND.across * 2];
+    const cell = (x: number, y: number, z: number): number[] => {
+      if (what === 'volume') return this.slices[z];
+      if (what !== 'cells') return this.roundCell(what as 'looks' | 'round', x, y, z);
+      const key = `${x},${y},${z}`;
+      if (!this.cells.has(key)) this.thread(this.light, ((z % this.size[2]) * h + y) * w + x);
+      return this.cells.get(key)!;
+    };
+    const lin = (x: number, n: number): [number, number, number] => {
+      const s = Math.min(Math.max(x * n - 0.5, 0), n - 1);
+      const i = Math.floor(s);
+      return [i, Math.min(i + 1, n - 1), s - i];
+    };
+    const [x, y, z] = [lin(at.n[0], w), lin(at.n[1], h), lin(at.n[2], d)];
+    const q = [0, 0, 0, 0];
+    for (const i of [0, 1])
+      for (const j of [0, 1])
+        for (const k of [0, 1]) {
+          const share = (i ? x[2] : 1 - x[2]) * (j ? y[2] : 1 - y[2]) * (k ? z[2] : 1 - z[2]);
+          if (share === 0) continue;
+          const c = cell(x[i], y[j], z[k]);
+          for (let m = 0; m < 4; m++) q[m] += c[m] * share;
+        }
+    return new V(q);
+  }
+  /** One of the shafts' fine columns, summed over the near slices and then the far ones (`near` handed to the run). */
+  shaftColumn(ix: number, iy: number, inTheWay: InTheWay): { slices: number[][]; flat: number[]; through: number } {
+    this.inTheWay = inTheWay;
+    this.cells.clear();
+    this.slices = [];
+    this.thread(this.shafts!.sum, iy * this.near!.cols + ix);
+    const k = this.U.store.x;
+    return { slices: this.slices.map((q) => [q[0] / k, q[1] / k, q[2] / k, q[3]]), flat: this.flat.slice(0, 3).map((x) => x / k), through: this.flat[3] };
+  }
+  /** How much of the sun the maps let through to a near cell. */
+  shade(ix: number, iy: number, iz: number): number {
+    return this.shadeAt([new V([ix]), new V([iy]), new V([iz])])[0];
+  }
+  /** What a drawer reads `distanceM` off out of the column last summed (its light, and what gets through). */
+  readColumn(distanceM: number): number[] {
+    return this.readers!.hazeAt(new V([0, 0]), new V([distanceM])).n;
   }
   /** The unit way through a column's middle. */
   way(ix: number, iy: number): THREE.Vector3 {

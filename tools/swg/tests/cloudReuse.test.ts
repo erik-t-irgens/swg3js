@@ -374,11 +374,25 @@ const tanOf = (c: THREE.PerspectiveCamera): number[] => {
 // (And the motion's and the composite's twins for a sky with the high clouds' sheet, built with the rest and drawn only while one stands.)
 // (And the resolve's twin for an eye under every cloud, drawn only while the switch `saving({ ground })` asks for it.)
 // (And the composite's two with the ships' light and shade and the lightning's glow, drawn only while there is any.)
-ok(items.length === 12 && items.filter((x) => x.material.name === 'fx.gpu.clouds.resolveLow' && x.into?.textures.length === 2).length === 1 && ['fx.gpu.clouds.motionSheet', 'fx.gpu.clouds.compositeSheet', 'fx.gpu.clouds.compositeGlow', 'fx.gpu.clouds.compositeSheetGlow'].every((name) => items.filter((x) => x.material.name === name && x.where === 'target').length === 1) && items.filter((x) => x.material.name === 'fx.gpu.clouds.march' && x.into?.textures.length === 2).length === 4 && new Set(items.filter((x) => x.material.name === 'fx.gpu.clouds.march').map((x) => x.material)).size === 4 && items.some((x) => x.material.name === 'fx.gpu.clouds.resolve' && x.into?.textures.length === 2) && items.some((x) => x.material.name === 'fx.gpu.clouds.motion'), "the warm-up is handed the march (with the empty-air jump and without, each with its calm twin) and the resolve with its twin for an eye under every cloud against the kind of the pictures they are drawn into, and the motion and composite, each with its twin for the high clouds' sheet, and the composite's two with the ships' light on the clouds, against a chain buffer");
+// (And each of the four composites twice, drawn by whether the light shafts stand.)
+ok(items.length === 16 && items.filter((x) => x.material.name === 'fx.gpu.clouds.resolveLow' && x.into?.textures.length === 2).length === 1 && items.filter((x) => x.material.name === 'fx.gpu.clouds.motionSheet' && x.where === 'target').length === 1 && ['fx.gpu.clouds.composite', 'fx.gpu.clouds.compositeSheet', 'fx.gpu.clouds.compositeGlow', 'fx.gpu.clouds.compositeSheetGlow'].every((name) => new Set(items.filter((x) => x.material.name === name && x.where === 'target').map((x) => x.material)).size === 2) && items.filter((x) => x.material.name === 'fx.gpu.clouds.march' && x.into?.textures.length === 2).length === 4 && new Set(items.filter((x) => x.material.name === 'fx.gpu.clouds.march').map((x) => x.material)).size === 4 && items.some((x) => x.material.name === 'fx.gpu.clouds.resolve' && x.into?.textures.length === 2) && items.some((x) => x.material.name === 'fx.gpu.clouds.motion'), "the warm-up is handed the march (with the empty-air jump and without, each with its calm twin) and the resolve with its twin for an eye under every cloud against the kind of the pictures they are drawn into, and the motion and composite, each with its twin for the high clouds' sheet, and the composite's two with the ships' light on the clouds, each composite with the light shafts and without, against a chain buffer");
   log.length = 0;
   frame();
   ok(log[0] === 'fx.gpu.clouds.march into fx.gpu.clouds.quarter.0' && /^fx\.gpu\.clouds\.resolve into fx\.gpu\.clouds\.history[01]\.0$/.test(log[1]) && log[2] === 'fx.gpu.clouds.composite into out', `under the fill-in a quarter is marched, resolved into a history, then laid on the picture (${log.join('; ')})`);
   ok(pass.quarter.width === (pass.report().trace[0] + 3) >> 2 && pass.quarter.height === (pass.report().trace[1] + 3) >> 2 && CLOUD_RU.ru.x === 1, "the rays marched are a quarter of the trace's size each way, one a four by four");
+  {
+    // The composite is drawn by whether the light shafts stand in the air this frame, and one's coming or going compiles nothing.
+    const [asked, render] = [compiles, r.render];
+    const laid: Any[] = [];
+    r.render = (mesh: Any) => void (mesh.name === 'fx.gpu.clouds.composite' && laid.push(mesh));
+    for (const stand of [false, true, false]) {
+      (AIR.tables as Any).shaftsStand = stand;
+      frame();
+    }
+    r.render = render;
+    const { shafts, still } = (pass as Any).compG;
+    ok(laid.length === 3 && laid[0] === still.mesh && laid[1] === shafts.mesh && laid[2] === still.mesh && shafts.mesh !== still.mesh && compiles === asked, 'the clouds are laid by one program while the light shafts stand and by the other while they do not, both made');
+  }
   const phases = new Set<number>();
   // (The frame's place, `qs.zw`, is the Bayer order's at the frame's share, `ru.y`.)
   let placed = true;
@@ -503,7 +517,7 @@ ok(items.length === 12 && items.filter((x) => x.material.name === 'fx.gpu.clouds
     const rest = held.filter((h) => !listed.has(h.mesh));
     for (const h of held) if (listed.has(h.mesh)) h.done();
     await turn();
-    ok(listed.size === 6 && rest.length >= 4 && !ready && !next.enabled(ctx), `with all its warm-up lists landed a new pass can not draw yet, and says so (${rest.length} compiles of it more, the calm twins' among them)`);
+    ok(listed.size === 7 && rest.length >= 4 && !ready && !next.enabled(ctx), `with all its warm-up lists landed a new pass can not draw yet, and says so (${rest.length} compiles of it more, the calm twins' among them)`);
     for (const h of rest) h.done();
     await wait;
     ctx.frame++;

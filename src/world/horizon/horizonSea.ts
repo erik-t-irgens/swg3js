@@ -1,22 +1,21 @@
 // What follows the far ground's reach (the horizon pass's fifth wave, A:\swg3js\horizon\DESIGN.md §2.6, §2.7): the
-// record every reader of the reach holds this frame (the camera's far plane, the sky's radius, the god rays' and the
-// flare's sky, the far sea's edge), today's numbers by `Object.is` whenever the rings are not drawn; and the far sea's
+// record every reader of the reach holds this frame (the camera's far plane, the sky's radius, the flare's
+// sky, the far sea's edge), today's numbers by `Object.is` whenever the rings are not drawn; and the far sea's
 // outer row moved in place to the reach in force, from a copy of the row as `RingGeometry` made it, so today's 9,000 m
 // is written back to the bit.
 //
 // Pure: three's buffers alone, so node runs it.
 import type * as THREE from 'three';
-import { FAR_BASE, HORIZON_TUNE, RAYS_GROUND_SKY, SEA_BASE, SKY_BASE, type ReachRules } from './horizonMath.ts';
+import { FAR_BASE, HORIZON_TUNE, SEA_BASE, SKY_BASE, type ReachRules } from './horizonMath.ts';
 
 /**
  * What the readers of the reach hold (§2.6): written by `World.updateHorizon` a frame, read by the game's far plane writer,
- * the sky, the effects' frame input and the far sea. A class whose fields begin as fractions, so a fraction written later
+ * the sky and the far sea. A class whose fields begin as fractions, so a fraction written later
  * is written in place (a field begun as a whole number boxes every fraction after it).
  */
 export class HorizonFollow {
   far = 0.5;
   sky = 0.5;
-  groundSky = 0.5;
   flareSky = 0.5;
   /** The reach in force the far sea's edge last followed (today's 9,000 m while the rings are not drawn). */
   sea = 0.5;
@@ -30,21 +29,19 @@ export class HorizonFollow {
   base(): void {
     this.far = FAR_BASE;
     this.sky = SKY_BASE;
-    this.groundSky = RAYS_GROUND_SKY;
     this.flareSky = SKY_BASE;
     this.sea = SEA_BASE;
     this.on = false;
   }
 
   /**
-   * The rules' answers in force (a frame the rings drew): the far plane and the sky's radius as they stand, the god rays'
-   * and the flare's sky, and the far sea's edge moved only once the reach in force has gone `seaStep` from where it last
+   * The rules' answers in force (a frame the rings drew): the far plane and the sky's radius as they stand, the
+   * flare's sky, and the far sea's edge moved only once the reach in force has gone `seaStep` from where it last
    * followed (on the first frame of the rings, at once).
    */
   follow(r: ReachRules, seaStep: number = HORIZON_TUNE.seaStep): void {
     this.far = r.far;
     this.sky = r.skyRadius;
-    this.groundSky = r.groundSky;
     this.flareSky = r.flareSky;
     if (!this.on || Math.abs(r.inForce - this.sea) >= Math.max(0, seaStep)) this.sea = r.inForce;
     this.on = true;

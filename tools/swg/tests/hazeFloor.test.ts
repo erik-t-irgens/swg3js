@@ -140,7 +140,7 @@ for (const tier of TIER_NAMES) {
 {
   const CELLS = [[48, 0], [48, 20], [48, 26], [48, 27], [48, 28], [48, 40], [0, 27], [95, 30]] as const;
   const CAMERAS = [[5, 0, 0], [60, -4, 0], [3000, -20, 0], [150, 0, 10]] as const;
-  const LINE = "const h = clamp(hz.w.add(tm.mul(r.mul(d.y).mul(2).add(tm)).div(rr.add(r))), 0, airDeep).toVar('airHH');";
+  const LINE = 'const h = clamp(hz.w.add(tm.mul(r.mul(d.y).mul(2).add(tm)).div(rr.add(r))), 0, airDeep).toVar(`${name}H`);';
   ok(SRC.split(LINE).length === 2, "the compute works a sample's height from the camera's own and what its ray climbed since");
   /** The march's heights in single floats off the true ones (the sample's place in doubles), the most of them in metres, and the most a height falls short of a rising ray's last. */
   const off = (src: string): { most: number; stairs: number } => {
@@ -165,7 +165,7 @@ for (const tier of TIER_NAMES) {
     return { most, stairs };
   };
   const now = off(SRC);
-  const fault = off(SRC.replace(LINE, "const h = clamp(rr.sub(bottom), 0, airDeep).toVar('airHH');"));
+  const fault = off(SRC.replace(LINE, () => 'const h = clamp(rr.sub(bottom), 0, airDeep).toVar(`${name}H`);'));
   ok(now.most < 0.02 && now.stairs === 0, `in single floats a sample's height is the true one within ${(now.most * 1000).toFixed(1)} mm, and rises with its ray at every step (four cameras to 3 km up, eight cells)`);
   ok(fault.most > 0.2 && fault.stairs > 0, `(the same height as a distance off the planet's middle less the planet's stands ${f2(fault.most)} m off and holds still over ${fault.stairs} steps of a rising ray)`);
   // The two slow tables' places by height against their own mappings, and in single floats against themselves in doubles.
@@ -281,8 +281,8 @@ const tables = makeAirTables(quietRenderer as never, rec as never) as Any;
   // Both march the same air: the ray, the slices, the samples, the medium and a step's share through are the same lines in each.
   const alike = ['const d = cellWay(ix, iy);', "const tm = from.add(dt.mul(float(k).add(0.5))).toVar('airHTm');", 'sigma } = airAlong(d, tm);', 'depth.addAssign(sigma.mul(dt));'];
   ok(alike.every((s) => light.includes(s) && sum.includes(s)) && light.includes('const { from, dt } = sliceSteps(iz);') && sum.includes('const { from, dt } = sliceSteps(i);'), "a cell's light and the sum down its column walk the same steps through the same air");
-  ok(light.includes('L.div(max(depth, 1e-12))') && light.includes('gone.div(max(depth, 1e-12))') && light.includes('vec4(clamp(v.mul(storeK), -AIR_STORE_MOST, AIR_STORE_MOST), beside)') && /keep\(one, [^;]*, int\(iz\)\);/.test(light) && light.includes('keep(other, 1, int(iz).add(int(hz.z)));') && sum.includes('L.addAssign(Tr.mul(cell.rgb).mul(depth));') && sum.includes('gone.addAssign(Tr.mul(less).mul(depth));'), "a cell keeps its light for each unit of its optical depth, and the sum gives the depth back: a thin cell's light on a dark night keeps its bits");
-  ok(light.includes('const place = { offset: sunCam.xyz.add(d.mul(hm)), height: sunCam.w.add(d.y.mul(hm)), air: { tall } };') && light.includes('const told = sunReach(place);') && light.includes('sunReach(place, null, 2).solid') && (light.match(/sunReach\(/g) ?? []).length === 2 && !sum.includes('sunReach(') && light.lastIndexOf('sunReach(') < light.indexOf('If(') && [...(light + sum).matchAll(/\bIf\(([^,]*),/g)].map((m) => m[1]).join() === 'murky,here.thick.greaterThan(0),murky,murky,murky', "a cell's step asks about each sun at its own place before anything branches, the sum asks nothing, and the one branch in either is the murk's");
+  ok(light.includes('L.div(max(depth, 1e-12))') && light.includes('gone.div(max(depth, 1e-12))') && light.includes('vec4(clamp(v.mul(storeK), -AIR_STORE_MOST, AIR_STORE_MOST), beside)') && /keep\(one, [^;]*, int\(iz\)\);/.test(light) && light.includes('keep(other, lit, int(iz).add(int(hz.z)));') && sum.includes('L.addAssign(Tr.mul(cell.rgb).mul(depth));') && sum.includes('gone.addAssign(Tr.mul(less).mul(depth));'), "a cell keeps its light for each unit of its optical depth, and the sum gives the depth back: a thin cell's light on a dark night keeps its bits");
+  ok(light.includes('const place = { offset: sunCam.xyz.add(d.mul(hm)), height: sunCam.w.add(d.y.mul(hm)), air: { tall } };') && light.includes('const told = sunReach(place);') && light.includes('sunReach(place, null, 2).solid') && (light.match(/sunReach\(/g) ?? []).length === 2 && !sum.includes('sunReach(') && light.lastIndexOf('sunReach(') < light.indexOf('If(') && [...(light + sum).matchAll(/\bIf\(([^,]*),/g)].map((m) => m[1]).join() === 'murky,here.thick.greaterThan(0),murky,pages.greaterThan(2.5),murky,murky', "a cell's step asks about each sun at its own place before anything branches, the sum asks nothing, and the branches in either are the murk's and, once a cell, the one that keeps a second sun's page");
   const bound = (n: Any): string[] => [...computeOf(n).matchAll(/var \w+ : (texture_\w+<[^>]*>);/g)].map((m) => m[1]).sort();
   ok(bound(tables.hazeLight).join() === 'texture_2d<f32>,texture_2d<f32>,texture_2d<f32>,texture_2d<f32>,texture_2d<f32>,texture_2d_array<u32>,texture_3d<f32>,texture_storage_3d<rgba16float, write>' && bound(tables.hazeSum).join() === 'texture_3d<f32>,texture_storage_2d<rgba16float, write>,texture_storage_3d<rgba16float, write>', "the light reads the two slow tables, the murk's two pictures and its patches' one, the clouds' shade and the land's and writes the cells; the sum reads the cells alone and writes the volume and the flat picture of what the shade keeps out");
   // The sky's own marches keep the sphere and the held height.

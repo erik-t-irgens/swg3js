@@ -57,9 +57,9 @@ const MAIN = read('src/main.ts');
 
 // ---------------------------------------------------------------- 2. the ground's haze is the haze pass's rule
 {
-  const terms = HZ.slice(HZ.indexOf('export function airTerms('), HZ.indexOf('export function hazeGraph('));
+  const terms = HZ.slice(HZ.indexOf('function airTo('), HZ.indexOf('export function hazeGraph('));
   const ground = GA.slice(GA.indexOf('  groundMaterial(): THREE.Material | null {'), GA.indexOf('  frameAir(a: WorldAir'));
-  ok(terms.includes('return airBeyond(h, skyL, dist, ') && /import \{[^}]*\bairBeyond\b[^}]*\} from '\.\.\/air\/airHaze\.ts';/.test(GA), "the haze pass's rule is one function, `airBeyond`, and the page takes it from the game");
+  ok(terms.includes('const a = airBeyond(h, skyL, dist, name, ') && (HZ.match(/\bairBeyond\(/g) ?? []).length === 2 && /import \{[^}]*\bairBeyond\b[^}]*\} from '\.\.\/air\/airHaze\.ts';/.test(GA), "the haze pass's rule is one function, `airBeyond`, and the page takes it from the game");
   ok(ground.includes("const air = airBeyond(hz, skyL, dist, 'vg');") && ground.includes('return vec4(vec3(G.light).mul(air.t).add(air.l), 1.0);') && !/pow\(|HAZE_NUMBERS/.test(ground), "the ground keeps what gets through and takes what the air adds by it, with no sum of its own");
   ok(/tables\.hazeAt\(ndc, min\(dist, HAZE_REACH_M\)\)/.test(ground) && /tables\.skyRadiance\(d\)/.test(ground), "it reads the haze volume at the ground's own distance and the sky view toward it, as the pass does");
   ok(/const gd = run\.twin\.out\.groundDown;[\s\S]{0,200}gd\[0\] \/ Math\.PI/.test(GA), "its light is the twin's own ground (Lambert's: what it sends up over pi)");

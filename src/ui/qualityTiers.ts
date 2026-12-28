@@ -58,6 +58,13 @@ export interface StartRows {
   'clouds.marchBands': number;
   'give.on': number;
   'give.fps': number;
+  'shafts.cols': number;
+  'shafts.rows': number;
+  'shafts.slices': number;
+  'shafts.far': number;
+  'shafts.looks': number;
+  'shafts.thin': number;
+  'shafts.long': number;
   'horizon.reach': number;
   'horizon.lod0': number;
   'horizon.fogCap': boolean;
@@ -135,6 +142,21 @@ export const TIER_TABLE: { readonly [K in TierKey]: Row<Settings[K]> } & { reado
   // away on the Graphics page.
   'give.on': [1, 1, 1, 1],
   'give.fps': [60, 60, 60, 60],
+
+  // ---- The light shafts near you (`airShafts.ts`' `SHAFTS`): the haze's near cells, none at Low. Columns and rows over the screen, slices as
+  // far as the sun's shadow maps reach and slices from there on, and the looks a cell takes at the maps: with fewer looks the
+  // shafts move about as the head turns under leaves, sooner than with fewer cells. The thin rays put both right, for they look at every dot
+  // of the maps: with them 16 looks hold three times as still as 24 do without, and cells a quarter wider look the same and hold as still, so
+  // High, which has them, takes few more than Medium. And behind hills 40 far slices with the long rays over them look as 64 do.
+  'shafts.cols': [0, 128, 128, 160],
+  'shafts.rows': [0, 72, 72, 90],
+  'shafts.slices': [0, 24, 28, 40],
+  'shafts.far': [0, 32, 40, 64],
+  'shafts.looks': [0, 16, 16, 32],
+  // The thin rays between leaves (`thinRays.ts`), in ways along each of the 512 lines round the sun, and the long ones of hills and cliffs
+  // (`longRays.ts`), in lines round it: none, none of them. With fewer ways a thin ray's edge is wider, with fewer lines a crest's is.
+  'shafts.thin': [0, 0, 96, 128],
+  'shafts.long': [0, 384, 512, 768],
 
   // ---- The land to the horizon (`horizonMath.ts`' `HORIZON_TUNE`): twice as far from High, with a wider finest ring, and not stopped
   // where the planet's fog would hide it, so far hills stay in a thin haze.

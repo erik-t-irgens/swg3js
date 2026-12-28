@@ -1212,11 +1212,12 @@ const strength = (): number[] => Array.from({ length: C.GLOW_LIGHTS }, (_, i) =>
   const march = text('src/sky/clouds/cloudMarch.ts');
   const from = march.indexOf('export function compositeGraph('), to = march.indexOf('\n}\n', from);
   const graph = march.slice(from, to);
-  // The plain composite is the graph with every line that asks for the glow taken out: those lines are three, and stand by themselves.
-  const asks = graph.split('\n').filter((l) => /glow/i.test(l));
-  ok(asks.length === 3 && asks[0] === "  if (s.glow) m.name += 'Glow';" && asks[1] === '    if (s.glow) {' && /^      tr\.assign\(vec4\(glowOver\(s\.glow, \{/.test(asks[2]), 'without the glow the composite is the program it always was: nothing of it is asked for outside its own two ifs');
+  // The plain composite is the graph with every line that asks for the glow taken out: those lines are three, and stand by themselves, beside
+  // the one that asks whether the fullest twin has room for the rays, which without the glow it always has.
+  const asks = graph.split('\n').filter((l) => /glow/i.test(l) && !/^\s*\/\//.test(l));
+  ok(asks.length === 4 && asks[0] === "  if (s.glow) m.name += 'Glow';" && asks[1] === '  const air: AirAsk = { shafts: s.shafts, rays: !(s.sheet && s.glow) || GPU_LIMITS.maxSampledTexturesPerShaderStage >= COMPOSITE_MOST };' && asks[2] === '    if (s.glow) {' && /^      tr\.assign\(vec4\(glowOver\(s\.glow, \{/.test(asks[3]), 'without the glow the composite is the program it always was: nothing of it is asked for outside its own two ifs');
   ok(/const glow = CLOUD_GLOW\.wanted \? \(sheet \? this\.compSheetGlowG : this\.compGlowG\) : null;/.test(march), 'the twin is drawn only on a frame the record asks for it');
-  ok((march.match(/this\.glowTwins\(\)/g) ?? []).length === 1 && /void Promise\.all\(\[\.\.\.twins\.jobs, \.\.\.this\.sheetTwins\(\), \.\.\.this\.glowTwins\(\)\]\)/.test(march) && /for \(const g of \[this\.compGlowG, this\.compSheetGlowG\]\) if \(g\) out\.push\(/.test(march), "and is built with the clouds' programs and drawn once with them behind the loading screen, never by a frame");
+  ok((march.match(/this\.glowTwins\(\)/g) ?? []).length === 1 && /void Promise\.all\(\[\.\.\.twins\.jobs, \.\.\.this\.sheetTwins\(\), \.\.\.this\.glowTwins\(\)\]\)/.test(march) && /for \(const g of \[\.\.\.both\(this\.compGlowG\), \.\.\.both\(this\.compSheetGlowG\)\]\) out\.push\(/.test(march), "and is built with the clouds' programs and drawn once with them behind the loading screen, never by a frame");
 }
 
 console.log(`cloudGlow: ${passed} checks passed`);

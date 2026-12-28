@@ -264,7 +264,7 @@ function tile(alpha: number, grey: number, size = 16): Buffer {
   ok(/base\.g \* 0\.625 \+ base\.b \* 0\.25 \+ base\.a \* 0\.125/.test(src) && /g \* 0\.625 \+ b \* 0\.25 \+ a \* 0\.125/.test(math), 'the erosion channels are weighed the same way in the shader and in the rule the calibration used');
   // Nothing in the march may ask for a light or write depth: both would reach outside the pass.
   ok(!/castShadow|PointLight|DirectionalLight/.test(src), 'the march asks for no light, so no material anywhere recompiles when it is switched on');
-  ok(/depthWrite: false/.test(src) && !/depthWrite: true/.test(src), 'and writes no depth, which is what keeps a cloud pixel sky to the god rays');
+  ok(/depthWrite: false/.test(src) && !/depthWrite: true/.test(src), 'and writes no depth, which is what keeps a cloud pixel sky to whatever reads it');
   // The deck hangs where the sheets hang and does not follow the eye. One that follows is a ceiling
   // exactly fifteen hundred metres up wherever you go, which no ship can ever climb into and which
   // rolls as you walk, and that is what it looked like.

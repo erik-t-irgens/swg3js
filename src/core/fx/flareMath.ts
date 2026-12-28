@@ -24,7 +24,7 @@ export const SECOND_STAR_RATIO = 0.8;
 export const SKY_SHARE = 0.98;
 /** Occlusion taps reach at most this share of the screen height from the sun's centre. */
 export const MAX_TAP_RADIUS_SHARE = 0.07;
-/** How much full overcast takes off the sun's flare and rays. */
+/** How much full overcast takes off the sun's flare. */
 export const OVERCAST_DIMMING = 0.85;
 /** The starburst's two spike sets, as the phase in cos(3a + phase): six primary spikes and six fainter between. */
 export const SPIKE_PHASES = [0.3, 0.8236] as const;
@@ -134,7 +134,7 @@ export function smoothingRate(dt: number, tau: number): number {
   return tau <= 0 ? 1 : 1 - Math.exp(-Math.max(0, dt) / tau);
 }
 
-/** What overcast weather (0..1) leaves of the sun's flare and god rays. */
+/** What overcast weather (0..1) leaves of the sun's flare. */
 export function overcastFade(overcast: number): number {
   return 1 - OVERCAST_DIMMING * Math.min(1, Math.max(0, overcast));
 }

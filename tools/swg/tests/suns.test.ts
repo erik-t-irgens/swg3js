@@ -4,14 +4,14 @@
 // close pair folds into a companion while a distant one does not, that the ground sky a space
 // zone's environment file carries is never built, and that a planet's depth stand-in keeps the
 // same disc on the sky while writing, everywhere on the screen, a depth behind the planet itself
-// and in front of the distance the god rays call open sky.
+// and in front of the distance the lens flare calls open sky.
 //
 // Every list here is made up. The last section reads the owner's converted zones when they are
 // there and prints only a pass or a fail: no value out of a pack is written down anywhere.
 import assert from 'node:assert/strict';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import * as THREE from 'three';
-import { rankStarGroups, type StarSpriteLike } from '../../../src/core/fx/flareMath.ts';
+import { SKY_SHARE, rankStarGroups, type StarSpriteLike } from '../../../src/core/fx/flareMath.ts';
 import { intoLayer, layerKindOf, markSkyBehind } from '../../../src/sky/air/airHazeMath.ts';
 import {
   COMPANION_DEGREES,
@@ -20,7 +20,6 @@ import {
   degreesApart,
   environmentBodies,
   pickSuns,
-  skyDistanceFor,
   spaceBodyOrders,
   spaceBodyStandIn,
   standInViewDepth,
@@ -178,16 +177,16 @@ const lights = [{ yaw: -135, pitch: -45 }, { yaw: -18, pitch: 3 }];
   ok(near(ua.angleTo(ub), Math.PI / 2, 1e-6), 'the file\'s roll turns the star by that many degrees in the sky');
 }
 
-// --- 5. what stops the rays ---
+// --- 5. what hides the flare ---
 
 {
-  // The camera's own far plane and the distance the rays call sky over a planet. Standing for a
-  // zone's bodies: one the size of a moon, one filling half the sky, one absurdly wider than it is
+  // The camera's own far plane and the depth past which the flare counts a pixel as open sky. Standing
+  // for a zone's bodies: one the size of a moon, one filling half the sky, one absurdly wider than it is
   // far away. The body itself hangs where the sky's pictures do, well inside the stand-in.
   const far = 9000;
   const bodyAt = 2600;
   const angle = (radius: number, distance: number) => Math.asin(Math.min(1, radius / distance));
-  const raysSky = skyDistanceFor(true, far, 2500);
+  const openSky = far * SKY_SHARE;
   const stand = spaceBodyStandIn(240, bodyAt);
   ok(near(stand.halfAngle, angle(240, bodyAt), 1e-9), 'a planet\'s depth stand-in covers exactly the angle the planet covers');
   ok(near(stand.distance, SPACE_SKY_TUNE.standInDistance, 1e-6), 'it stands where the tuned distance puts it, and takes nothing from the camera');
@@ -201,9 +200,9 @@ const lights = [{ yaw: -135, pitch: -45 }, { yaw: -18, pitch: 3 }];
     const z = standInViewDepth(stand.distance, (deg * Math.PI) / 180);
     lowest = Math.min(lowest, z);
     assert.ok(z > bodyAt, `a stand-in ${deg} degrees off the view axis must not write depth in front of the body it stands for (${z.toFixed(0)} m)`);
-    assert.ok(z < raysSky, `a stand-in ${deg} degrees off the view axis must still stop the rays (${z.toFixed(0)} m, sky at ${raysSky.toFixed(0)} m)`);
+    assert.ok(z < openSky, `a stand-in ${deg} degrees off the view axis must still hide the flare (${z.toFixed(0)} m, sky at ${openSky.toFixed(0)} m)`);
   }
-  ok(lowest > bodyAt && lowest < raysSky, 'and it holds right across the screen, corner included: never in front of the body, never counted as open sky');
+  ok(lowest > bodyAt && lowest < openSky, 'and it holds right across the screen, corner included: never in front of the body, never counted as open sky');
   // The widest body in the converted zones fills about 97 degrees of sky, three quarters of its own
   // distance away; the stand-in is a piece of a sphere, so its angle simply grows with it.
   const wide = spaceBodyStandIn(1950, bodyAt);
@@ -212,12 +211,10 @@ const lights = [{ yaw: -135, pitch: -45 }, { yaw: -18, pitch: 3 }];
   ok(near(absurd.halfAngle, Math.PI / 2, 1e-9), 'and a body wider than it is far away covers half the sky, not an impossible angle');
   const huge = spaceBodyStandIn(4000, 6000);
   ok(near(huge.distance, 10000, 1e-6), 'a body standing beyond the tuned distance pushes its own stand-in out past its far side');
-  ok(near(skyDistanceFor(false, far, 2500), 2500, 1e-9), 'over a planet the rays keep their own sky distance');
-  ok(raysSky > 6000 && raysSky < far, 'in space a station six kilometres off blocks the rays instead of shining through them');
   // The depth buffer's step out there, at 24 bits and a 0.05 m near plane: the band between the
   // stand-in and the sky must be many steps wide, or the two would quantise to the same depth.
   const step = (stand.distance * stand.distance * (1 / 16777216)) / 0.05;
-  ok((raysSky - stand.distance) / step > 5, 'with room to spare in the depth buffer between a planet and the open sky behind it');
+  ok((openSky - stand.distance) / step > 5, 'with room to spare in the depth buffer between a planet and the open sky behind it');
 }
 
 {
@@ -237,12 +234,12 @@ const lights = [{ yaw: -135, pitch: -45 }, { yaw: -18, pitch: 3 }];
   tuneSpaceSky({ companionDegrees: 12 });
   ok(pickSuns(pair, lights).companion !== null, 'and a companion once the angle is widened live');
   tuneSpaceSky({ companionDegrees: before.companionDegrees });
-  tuneSpaceSky({ skyShare: 5, standInDistance: 6000 });
-  ok(SPACE_SKY_TUNE.skyShare < 1 && SPACE_SKY_TUNE.standInDistance === 6000, 'the live knobs are held inside the far plane, and the stand-in moves in metres');
+  tuneSpaceSky({ standInDistance: 6000 });
+  ok(SPACE_SKY_TUNE.standInDistance === 6000, 'the stand-in moves in metres');
   tuneSpaceSky({ standInDistance: 1 });
   ok(spaceBodyStandIn(240, 2600).distance > 2600, 'and a stand-in pulled in on top of the sky still stands behind the body it stands for');
   tuneSpaceSky(before);
-  ok(SPACE_SKY_TUNE.skyShare === before.skyShare && SPACE_SKY_TUNE.standInDistance === before.standInDistance && SPACE_SKY_TUNE.companionDegrees === before.companionDegrees, 'and all of them go back where they were');
+  ok(SPACE_SKY_TUNE.standInDistance === before.standInDistance && SPACE_SKY_TUNE.companionDegrees === before.companionDegrees, 'and all of them go back where they were');
 }
 
 // --- 6. which body covers which (the planet viewer's fix of 5 Dec) ---

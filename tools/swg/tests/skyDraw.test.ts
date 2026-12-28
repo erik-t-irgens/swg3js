@@ -545,6 +545,7 @@ function standInTables(): AirTables {
     transmittanceToSpace: (dir: Any) => vec3(dir.y.max(0)),
     hazeAt: (ndc: Any, d: Any) => vec4(ndc.x.mul(0), d.mul(1e-5), 0.1, float(1).sub(d.mul(1e-5))),
     skyShade: (ndc: Any) => vec4(ndc.y.mul(0.01), 0.02, 0.03, float(0.9).add(ndc.y.mul(0.01))),
+    raysTo: (way: Any, d: Any) => vec3(way.x.mul(0.01), way.y.mul(0.01), d.mul(1e-9)),
     nodes,
     frame: () => {},
     ready: true,
@@ -594,8 +595,13 @@ function sceneTarget(w: number, h: number, see: boolean): THREE.RenderTarget {
   const haze = text('src/sky/air/airHaze.ts');
   const body = haze.slice(haze.indexOf('m.fragmentNode = Fn(() => {'), haze.indexOf('HAZE_STATS.built++;'));
   const ifAt = body.indexOf('If(hazed');
-  const reads = ['input.sample(', 'see.load(', 'depth.load(', 'airTerms(', 'tl.load(', 'td.load('];
-  ok(ifAt > 0 && reads.every((r) => body.indexOf(r) > 0 && body.indexOf(r) < ifAt), "every picture the haze reads is read before the haze branches (three writes a `select` out as an `if`)");
+  const reads = ['input.sample(', 'see.load(', 'depth.load(', 'tl.load(', 'td.load('];
+  ok(ifAt > 0 && reads.every((r) => body.indexOf(r) > 0 && body.indexOf(r) < ifAt), "every picture the haze reads by its own neighbours is read before the haze branches (three writes a `select` out as an `if`)");
+  // The air's own pictures are read inside the branch, by the pixels that take it: every read of them names its level, so it asks nothing of its neighbours.
+  const air = text('src/sky/air/airTables.ts');
+  const readers = air.slice(air.indexOf('  const reads: GraphReads = {'), air.indexOf('  const nodes: AirNodes = {'));
+  const looks = readers.match(/\btexture(?:3D)?\(/g) ?? [];
+  ok(body.indexOf('airTerms(') > ifAt && (body.match(/airTerms\(/g) ?? []).length === 1 && looks.length === 3 && (readers.match(/\.level\(0\)/g) ?? []).length === 3, 'and the air before a pixel only for one that takes it, each look at its pictures naming its level');
   // The rule past the volume's reach, its own lines run over the volume's answer and the sky's, against the pure module's.
   {
     const T = { ...tslMakers(false), pow: (a: TslV, b: TslV | number) => a.op(b, Math.pow), clamp: (a: TslV, lo: number, hi: number) => a.max(lo).min(hi), HAZE_NUMBERS, HAZE_REACH_M };
@@ -699,8 +705,10 @@ function sceneTarget(w: number, h: number, see: boolean): THREE.RenderTarget {
       (SKY_AT_LOAD as { ours: boolean }).ours = mode;
     }
   }
-  const terms = haze.slice(haze.indexOf('function airTerms('), haze.indexOf('export function hazeGraph('));
-  ok(terms.includes('tables.hazeAt(') && terms.includes('tables.skyShade(ndc)') && terms.includes('skyInShade(tables, dirW, gone, h.rgb)') && !/\bIf\(/.test(terms), "the air's tables are read where the terms are worked out, which branches on nothing");
+  const terms = haze.slice(haze.indexOf('function airTo('), haze.indexOf('export function airTerms('));
+  const past = terms.indexOf('If(dist.greaterThan(HAZE_REACH_M), () => {');
+  ok(past > 0 && terms.indexOf('tables.hazeAt(') > 0 && terms.indexOf('tables.hazeAt(') < past && ['tables.skyShade(ndc, shafts)', 'skyInShade(tables, way, gone, h.rgb)', 'tables.skyRadiance(way)', 'airBeyond('].every((s) => terms.indexOf(s) > past) && (terms.match(/\bIf\(/g) ?? []).length === 1, "what is near is worked out from the volume alone, and the sky's tables are read only for what stands past its reach");
+  ok((haze.match(/\bairTo\(/g) ?? []).length === 3 && haze.includes('const h = airTo(tables, ndc, dist, ') && haze.includes(", true, `swgHaze${tag}`, ask.shafts);") && haze.includes(", !solid, 'swgSeeAir');"), 'by one rule for the solids, the clouds and what is see-through');
   ok(haze.slice(haze.indexOf('export function hazeTermsGraph(')).indexOf('airTerms(') > 0, "the half mode's terms are the full mode's own arithmetic (`airTerms`)");
   const sky = text('src/sky/air/airSky.ts');
   const skyBody = sky.slice(sky.indexOf('m.colorNode = Fn(() => {'));
@@ -722,7 +730,7 @@ function sceneTarget(w: number, h: number, see: boolean): THREE.RenderTarget {
     },
   };
   const pass = new GpuHazePass(r, target);
-  const ctx: Any = { renderer: r, near: 0.05, far: 9000, inside: false, space: false, tanHalfFov: new THREE.Vector2(0.9, 0.5), camera: new THREE.PerspectiveCamera() };
+  const ctx: Any = { renderer: r, near: 0.05, far: 9000, inside: false, space: false, tanHalfFov: new THREE.Vector2(0.9, 0.5), camera: new THREE.PerspectiveCamera(), settings: { godRays: true, rayStrength: 1 } };
   ctx.camera.rotation.set(0.3, 1.1, 0);
   ctx.camera.updateMatrixWorld();
   ok(pass.enabled(ctx) && pass.reason(ctx) === null, 'the pass draws over a scene target with the layer');

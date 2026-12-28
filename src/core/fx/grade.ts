@@ -475,7 +475,7 @@ export class ColorGradePass extends ShaderFxPass {
 
   /**
    * An estimate of what this frame's grade does to the frame just drawn. It is an estimate: the
-   * grade's real input is the chain buffer after the rays, the bloom and the flare have added
+   * grade's real input is the chain buffer after the haze, the bloom and the flare have added
    * light, and that buffer is gone by the time the console runs, so the scene target is read
    * instead. The percentiles describe the world as drawn; the ratios describe what the grade does
    * to pixels like those. It allocates, which is fine for a console call.

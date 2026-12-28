@@ -35,7 +35,7 @@ camera.matrixWorld.elements[0] = 0.5;
 camera.matrixWorld.elements[2] = 0.5;
 camera.matrixWorld.elements[8] = 0.5;
 camera.matrixWorld.elements[10] = 0.5;
-const ctx: Any = { renderer: r, near: 0.05, far: 9000.5, inside: false, space: false, tanHalfFov: new THREE.Vector2(1.1, 0.6), camera };
+const ctx: Any = { renderer: r, near: 0.05, far: 9000.5, inside: false, space: false, tanHalfFov: new THREE.Vector2(1.1, 0.6), camera, settings: { godRays: true, rayStrength: 1.5 } };
 const input: Any = { width: 64, height: 36, texture: new THREE.Texture() };
 const output: Any = { width: 64, height: 36, texture: new THREE.Texture() };
 

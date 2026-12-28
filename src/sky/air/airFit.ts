@@ -19,7 +19,7 @@
 // are made here too, for the twin.
 //
 // Pure: plain numbers, so the worker and the node tests run this very code.
-import { AIR_BLUE_RANGE, F, LUMA_B, LUMA_G, LUMA_R, EARTH, EARTH_POWER, copyRecord, setAirFileFields, setHazeGlow, setHazeTint, setSmoke, setVisibility, smokeOn, worldRecord, type AirFileFields, type AirRecord } from './airParams.ts';
+import { AIR_BLUE_RANGE, F, LUMA_B, LUMA_G, LUMA_R, EARTH, EARTH_POWER, copyRecord, setAirFileFields, setHazeGlow, setHazeTint, setSight, setSmoke, setVisibility, smokeOn, worldRecord, type AirFileFields, type AirRecord } from './airParams.ts';
 import type { SmokeDials } from '../look/airProfile.js';
 import { STAR_WHITE } from '../stars.ts';
 import { MURK_LEVELS } from './murkApi.ts';
@@ -473,9 +473,10 @@ export function layBlue(rec: AirRecord, power: number, floor: number): void {
  * Every row of a world fitted (the worker's one job, and the node tests'): `visibilityKm` the owner's visibility dial for this
  * world, `clearDayKm` the world's own clear day, which the clean air is fitted under (the dial's where absent), `blue` the power
  * the owner chose for the clear sky (nought: the painting's own), `clear` the clear air of the world's ordinary ground (`clearAirOf`; SWG's
- * own naming of it where absent). Every row takes the one clean air, at its weather level's sight; rows of a level share their tables.
+ * own naming of it where absent). Every row takes the one clean air, at its weather level's sight, never farther than `farthestKm`
+ * (`airParams.ts`' `AIR_FARTHEST`; no limit where absent); rows of a level share their tables.
  */
-export function fitWorld(sky: FitSky, visibilityKm: number, gradient: GradientSampler | null = null, ozoneLeast: number = OZONE_MIN, ozoneMost: number = OZONE_MAX, hazeTint: readonly [number, number, number] = GREY_HAZE, glow: number | null = null, smoke: SmokeDials | null = null, rayleighFloor: number = RAYLEIGH_FLOOR, clearDayKm: number = visibilityKm, blue = 0, clear: ClearAir = clearAirOf(sky.blocks)): FitResult {
+export function fitWorld(sky: FitSky, visibilityKm: number, gradient: GradientSampler | null = null, ozoneLeast: number = OZONE_MIN, ozoneMost: number = OZONE_MAX, hazeTint: readonly [number, number, number] = GREY_HAZE, glow: number | null = null, smoke: SmokeDials | null = null, rayleighFloor: number = RAYLEIGH_FLOOR, clearDayKm: number = visibilityKm, blue = 0, clear: ClearAir = clearAirOf(sky.blocks), farthestKm: number = Infinity): FitResult {
   const t0 = typeof performance !== 'undefined' ? performance.now() : 0;
   const rows = sky.blocks;
   const noonEl = ((Number.isFinite(sky.sunElevationDegrees) && sky.sunElevationDegrees > 0 ? sky.sunElevationDegrees : NOON_DEG) * Math.PI) / 180;
@@ -534,7 +535,7 @@ export function fitWorld(sky: FitSky, visibilityKm: number, gradient: GradientSa
     const rec = new Float64Array(base.length);
     copyRecord(air, rec);
     rec[F.visShare] = share;
-    setVisibility(rec, visibilityKm * share);
+    setSight(rec, visibilityKm, share, farthestKm);
     // Pass 2, wave 4a: the haze's colour is the world's dial's (grey to start), never fitted: the hue and the ozone above are
     // fitted on a grey haze, so the dial moves only the light the haze adds and its multiple scattering below.
     setHazeTint(rec, hazeTint[0], hazeTint[1], hazeTint[2]);
@@ -571,6 +572,8 @@ export interface FitAsk {
   visibilityKm: number;
   /** The world's own clear day, km (`airParams.ts`'s `clearDayOf`), the haze its clean air is fitted under; absent, `visibilityKm`. */
   clearDayKm?: number;
+  /** The farthest any world sees, km (`airParams.ts`'s `AIR_FARTHEST`); absent, no limit. */
+  farthestKm?: number;
   /** The blue of the clear sky, the power the owner chose for it (its dial, `airParams.ts`'s `blue`); absent or nought, the painting's own. */
   blue?: number;
   /** The clear air of the world's ordinary ground (`clearAirOf`, as the map of its areas names it); absent, SWG's own naming of it. */
@@ -629,7 +632,7 @@ export function fitReply(ask: FitAsk, gradient: GradientSampler | null = null): 
     if (ask.fileFields !== undefined) setAirFileFields(ask.sky.planet, ask.fileFields);
     if (typeof ask.starWhite === 'number' && Number.isFinite(ask.starWhite)) STAR_WHITE.share = ask.starWhite;
     const floor = typeof ask.rayleighFloor === 'number' && Number.isFinite(ask.rayleighFloor) ? ask.rayleighFloor : RAYLEIGH_FLOOR;
-    const r = fitWorld(ask.sky, ask.visibilityKm, gradient, ask.ozoneMin ?? OZONE_MIN, ask.ozoneMax ?? OZONE_MAX, ask.hazeTint ?? GREY_HAZE, typeof ask.glow === 'number' && Number.isFinite(ask.glow) ? ask.glow : null, ask.smoke ?? null, floor, ask.clearDayKm ?? ask.visibilityKm, ask.blue ?? 0, ask.clear);
+    const r = fitWorld(ask.sky, ask.visibilityKm, gradient, ask.ozoneMin ?? OZONE_MIN, ask.ozoneMax ?? OZONE_MAX, ask.hazeTint ?? GREY_HAZE, typeof ask.glow === 'number' && Number.isFinite(ask.glow) ? ask.glow : null, ask.smoke ?? null, floor, ask.clearDayKm ?? ask.visibilityKm, ask.blue ?? 0, ask.clear, ask.farthestKm);
     return {
       id: ask.id,
       planet: r.planet,

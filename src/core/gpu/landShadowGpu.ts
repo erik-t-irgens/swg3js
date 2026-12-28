@@ -219,7 +219,29 @@ export interface AirCell {
   readonly tall: (x: Any, z: Any) => Any;
 }
 
-let read: { fn: (sun: 1 | 2, air?: AirCell | null) => Any; eye: Any } | null = null;
+/** The heights the walk crosses, two to a word, `count` words of them, and where the land beyond's begin in them (`LandShadowCard.words`). */
+export interface LandWords {
+  readonly list: Any;
+  readonly count: number;
+  readonly beyond: number;
+}
+
+/** What one look at a place of the land answers for every height over it (`landLook`): heights in the world, metres. */
+export interface LandLook {
+  /** The top of what stands there. */
+  ground: Any;
+  /** From where up the light is free of everything, near and far, by the newest answer, and how deep the shade's edge is there. */
+  free: Any;
+  soft: Any;
+  /** The same by the answer before it, and how much of the look is still that one's. */
+  freeThen: Any;
+  softThen: Any;
+  then: Any;
+  /** How much of the land's shade is drawn there at all: none past the land beyond's edge. */
+  drawn: Any;
+}
+
+let read: { fn: (sun: 1 | 2, air?: AirCell | null) => Any; eye: Any; look: (p: Any, words: LandWords, second: Any) => LandLook } | null = null;
 /** The reader's shared nodes, made at the first program that asks. */
 function reader(): NonNullable<typeof read> {
   if (read) return read;
@@ -307,8 +329,83 @@ function reader(): NonNullable<typeof read> {
       });
       return lit;
     });
-  read = { fn, eye };
+  // The same answer the other way about: not whether one height is lit but from which height up all are. The close blockers are counted here,
+  // and the land's own top is told beside the line, since the close line begins at it: under that top there is no air.
+  const look = (p: Any, words: LandWords, second: Any): LandLook => {
+    const list = storage(words.list, 'uint', words.count).toReadOnly().setName('landTops');
+    const a = select(second, suns[1].a, suns[0].a).toVar();
+    const b = select(second, suns[1].b, suns[0].b).toVar();
+    const page = int(select(second, int(1), int(0))).toVar();
+    const u0 = fine.x.add(p.x.mul(fine.z)).toVar();
+    const v0 = fine.y.add(p.y.mul(fine.z)).toVar();
+    const onFar = min(min(u0, v0), min(fine.w.sub(u0), fine.w.sub(v0))).lessThanEqual(4).toVar();
+    const s = select(onFar, coarse, fine).toVar();
+    const below = int(select(onFar, fine.w, float(0))).toVar();
+    const most = s.w.sub(2).toVar();
+    // The top of what stands there. A thing that hangs, with air under it, is not the ground.
+    const gu = clamp(s.x.add(p.x.mul(s.z)), 0, most.add(0.999)).toVar();
+    const gv = clamp(s.y.add(p.y.mul(s.z)), 0, most.add(0.999)).toVar();
+    const gi = floor(gu).toVar();
+    const gj = floor(gv).toVar();
+    const from = int(select(onFar, float(words.beyond), float(0))).toVar();
+    const code = float(0).toVar();
+    const corner = (fu: Any, fv: Any, c: number): Any => (c & 1 ? fu : float(1).sub(fu)).mul(c & 2 ? fv : float(1).sub(fv));
+    for (let c = 0; c < 4; c++) {
+      const k = uint(from.add(int(gj.add(c >> 1)).mul(int(s.w))).add(int(gi.add(c & 1)))).toVar();
+      const one = bitAnd(shiftRight(list.element(shiftRight(k, uint(1))), shiftLeft(bitAnd(k, uint(1)), uint(4))), uint(65535)).toVar();
+      code.addAssign(select(bitAnd(one, uint(CODE_MOST - HEIGHT_BITS)).greaterThan(uint(0)), float(0), float(bitAnd(one, uint(HEIGHT_BITS)))).mul(corner(gu.sub(gi), gv.sub(gj), c)));
+    }
+    const ground = code.mul(base.w.div(65535)).add(base.z).toVar();
+    const u = s.x.add(p.x.mul(s.z)).add(a.x.mul(STAND_OFF)).toVar();
+    const v = s.y.add(p.y.mul(s.z)).add(a.y.mul(STAND_OFF)).toVar();
+    const i = clamp(floor(u), 0, most).toVar();
+    const j = clamp(floor(v), 0, most).toVar();
+    const rise = a.z.div(s.z).toVar();
+    const least = rise.mul(eye.w.div(SUN_WIDE)).toVar();
+    const say = (at: Any, slopeThen: Any, low: Any, range: Any, free: Any, soft: Any): void => {
+      const far = float(0).toVar();
+      const off = float(0).toVar();
+      const extra = float(0).toVar();
+      for (let c = 0; c < 4; c++) {
+        const w = corner(u.sub(i), v.sub(j), c).toVar();
+        const word = tex.load(ivec2(int(i.add(c & 1)), int(j.add(c >> 1)).add(below))).depth(int(at).add(page)).x.toVar();
+        const e = float(shiftRight(word, uint(FAR_BITS + DIST_BITS))).div(EXTRA_MOST).toVar();
+        far.addAssign(float(bitAnd(word, uint(FAR_MOST))).mul(w));
+        off.addAssign(exp2(float(bitAnd(shiftRight(word, uint(FAR_BITS)), uint(DIST_MOST))).mul(DIST_DOUBLINGS / DIST_MOST)).mul(w));
+        extra.addAssign(e.mul(e).mul(w));
+      }
+      const line = far.mul(range.div(FAR_MOST)).add(low).sub(rise.mul(STAND_OFF)).toVar();
+      const dist = off.mul(DIST_LEAST).toVar();
+      // The far line is carried to where the light stands now, the close one is not, as at every other reader.
+      const beyond = line.sub(dist.mul(a.z.sub(slopeThen))).toVar();
+      const close = line.add(extra.mul(EXTRA_TOP)).toVar();
+      const isClose = close.greaterThan(beyond);
+      free.assign(max(beyond, close));
+      soft.assign(select(isClose, least, max(least, dist.mul(eye.w).mul(a.z.mul(a.z).add(1)))));
+    };
+    const free = float(0).toVar();
+    const soft = float(1).toVar();
+    const freeThen = float(0).toVar();
+    const softThen = float(1).toVar();
+    say(turn.y, b.y, base.z, base.w, free, soft);
+    const then = float(1).sub(turn.z).toVar();
+    If(then.greaterThan(0), () => {
+      say(turn.x, b.x, base.x, base.y, freeThen, softThen);
+    });
+    const drawn = clamp(min(min(u, v), min(s.w.sub(1).sub(u), s.w.sub(1).sub(v))).mul(0.25), 0, 1).mul(a.w).toVar();
+    return { ground, free, soft, freeThen, softThen, then, drawn };
+  };
+  read = { fn, eye, look };
   return read;
+}
+
+/**
+ * One look at the land under or over the place `p`, its offset from the eye along the world's x and z (a vec2, metres), for a compute that
+ * wants to know from which height up a light is free there: the light that casts, or where `second` holds a world's second sun. `words` are
+ * the heights standing now (`LandShadowCard.words`).
+ */
+export function landLook(p: Any, words: LandWords, second: Any): LandLook {
+  return reader().look(p, words, second);
 }
 
 /**
@@ -349,6 +446,13 @@ export class LandShadowCard {
   private building: Promise<void> | null = null;
   /** Lights the answer keeps. */
   private lights = 0;
+  /**
+   * The heights of the land standing now, for a program that asks how high the land itself is (`landLook`), none while none stands: the same
+   * record as long as the list is the same, though another world's heights are written into it, for the program over it stays too.
+   */
+  words: LandWords | null = null;
+  /** That record while its land is gone and the list is kept for the next. */
+  private kept: LandWords | null = null;
   /** Walks sent and their rows, and the bytes held, for the console. */
   readonly stats = { sent: 0, rows: 0, heightsMB: 0, answerMB: 0, compileMs: 0 };
 
@@ -394,6 +498,7 @@ export class LandShadowCard {
       this.list.clearUpdateRanges();
       this.list.needsUpdate = true;
       this.sheets = h.sheets;
+      this.words = this.kept;
       await this.building;
       return;
     }
@@ -401,6 +506,7 @@ export class LandShadowCard {
     this.letGo();
     this.list = new StorageBufferAttribute(h.words, 1);
     this.list.name = 'the land the light crosses';
+    this.words = this.kept = { list: this.list, count: h.words.length, beyond: h.sheets.at[1][0].from };
     this.sheets = h.sheets;
     const walk = (this.walk = walkNode(this.list, h.words.length, h.sheets.at, a));
     this.building = this.renderer.compileComputeAsync(walk).then(
@@ -425,7 +531,12 @@ export class LandShadowCard {
     this.building = null;
     this.walk?.dispose();
     this.list?.dispose();
-    this.walk = this.list = null;
+    this.walk = this.list = this.words = this.kept = null;
+  }
+
+  /** The world's land is gone: its list and its program are kept for the next, and nobody is told its heights. */
+  leave(): void {
+    this.words = null;
   }
 
   /** The heights written since the last time, taken to the card before the next walk. */

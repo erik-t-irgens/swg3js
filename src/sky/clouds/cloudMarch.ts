@@ -33,7 +33,7 @@ import type { FxPassId, FxProductId, FxSettings } from '../../core/fxRegistry.ts
 import { CHAIN_NUMBERS, chainMaterial, graph, storedOf, type ChainGraph } from '../../core/gpu/gpuChain.ts';
 import { liveTexture } from '../../core/gpu/gpuGround.ts';
 import { withTargetDepth } from '../../core/gpu/warmDepth.ts';
-import { AIR } from '../air/airApi.ts';
+import { AIR, type AirAsk } from '../air/airApi.ts';
 import { airTerms } from '../air/airHaze.ts';
 import { seeTextureOf, seeWorldTextureOf } from '../air/airSee.ts';
 import { PRE_FIXED } from '../exposure/preExpose.ts';
@@ -2894,7 +2894,16 @@ export interface CompositeSources {
   sheet?: SheetSource;
   /** Ships' and bolts' light on the clouds, a ship's shade on them and a storm's flashes, for the twin that draws them (`cloudGlowGpu.ts`); absent, the program without them. */
   glow?: GlowSource;
+  /** Whether the light shafts stand in the air wherever the program is drawn, or never (`AirAsk`); absent, the program for both. */
+  shafts?: boolean;
 }
+
+/** A composite as the two programs it is drawn by, the one while the light shafts stand and the one while they do not (`AirAsk`). */
+interface CompositePair {
+  shafts: ChainGraph;
+  still: ChainGraph;
+}
+const compositePair = (s: CompositeSources): CompositePair => ({ shafts: compositeGraph(CLOUD_U, { ...s, shafts: true }), still: compositeGraph(CLOUD_U, { ...s, shafts: false }) });
 
 /** Row 16e: the world share's stand-in for a target made without one (a test's of three outputs): nought, no water and no distance. */
 const WORLD_NONE = (() => {
@@ -2913,6 +2922,11 @@ function halfFallback(): THREE.DataTexture {
   return t;
 }
 
+/** The pictures the fullest of the composite's twins binds, the rays' two with them (`raysTo`); counted off its text by `cloudTwiceBuilt.test.ts`. */
+export const COMPOSITE_MOST = 18;
+/** The share of a pixel under which no cloud covers it: half the step of the trace's stored numbers just under one. */
+const COVER_LEAST = 1 / 4096;
+
 /**
  * The composite: each pixel's trace from its four nearest texels by the bilinear weights times how near each texel's ray end
  * is to the pixel's own distance (where none is near, the nearest in distance whole), the cloud hazed at its mean distance by
@@ -2927,6 +2941,8 @@ function halfFallback(): THREE.DataTexture {
  *
  * With `s.glow` it is the twin drawn while a ship, a bolt or a flash stands near enough to a cloud to show on it (`glowOver`): the trace's cloud
  * lit and shaded by them before the haze is laid over it, so all that is laid with the cloud below is laid with that.
+ *
+ * With `s.shafts` said, it lays the air's light with the light shafts' rays in it, or as it is where none stand; the pass has both of each.
  */
 export function compositeGraph(u: CloudMarchUniforms, s: CompositeSources): ChainGraph {
   const tables = AIR.tables;
@@ -2937,6 +2953,8 @@ export function compositeGraph(u: CloudMarchUniforms, s: CompositeSources): Chai
   if (s.glow) m.name += 'Glow';
   m.blending = THREE.NoBlending;
   m.transparent = false;
+  // The fullest of the twins, the sheet's with the glow, has no room for the rays' two pictures on a device that holds no more than WebGPU's 16.
+  const air: AirAsk = { shafts: s.shafts, rays: !(s.sheet && s.glow) || GPU_LIMITS.maxSampledTexturesPerShaderStage >= COMPOSITE_MOST };
   const g = (v: unknown): Any => uniform(v as never).setGroup(renderGroup);
   const P0 = g(u.p0);
   const P1 = g(u.p1);
@@ -3005,11 +3023,18 @@ export function compositeGraph(u: CloudMarchUniforms, s: CompositeSources): Chai
       tr.assign(vec4(glowOver(s.glow, { tr, mean: meanD, end: dist, ndc, p1: P1, turn: TURN, eyeY: P0.z, sky }), tr.w));
     }
     // The cloud hazed at its mean distance by the haze pass's own rule (the volume to 24 km, the sky view and the far rule
-    // past it), the air's light stood in the stored picture's units; what the air adds laid in the share the cloud covers.
-    const a = airTerms(tables, ndc, max(meanD, 1), P1, TURN, 'Cloud');
+    // past it), the air's light stood in the stored picture's units; what the air adds laid in the share the cloud covers, and asked only where
+    // there is cloud to lay it on (`COVER_LEAST`).
+    const airT = float(1).toVar('swgCloudCAirT');
+    const airL = vec3(0).toVar('swgCloudCAirL');
+    If(tr.w.lessThan(1 - COVER_LEAST), () => {
+      const a = airTerms(tables, ndc, max(meanD, 1), P1, TURN, 'Cloud', air);
+      airT.assign(a.t);
+      airL.assign(a.l);
+    });
     const Tc = clamp(tr.w, 0, 1).toVar('swgCloudCTc');
     // The look wave, round 3: that air eased from none to the whole by `airFront` (T2.z; 1 as the air makes it).
-    const cloud = tr.rgb.mul(mix(vec3(1), a.t, T2.z)).add(a.l.mul(storedOf()).mul(float(1).sub(Tc)).mul(T2.z));
+    const cloud = tr.rgb.mul(mix(vec3(1), airT, T2.z)).add(airL.mul(storedOf()).mul(float(1).sub(Tc)).mul(T2.z));
     // The solid as the haze pass left it, less the see-through layer it laid back, times what gets through the cloud; then the
     // cloud; then the layer over it. Row 16e (`airHazeMath.ts`' `cloudLayIn`, the same sums in the same order): then the
     // layer's world share (the water) taken back down to what gets through, as the solid's is, so a cloud in front covers the
@@ -3041,6 +3066,7 @@ export function compositeGraph(u: CloudMarchUniforms, s: CompositeSources): Chai
         neutral: l11.y,
         moonLight: l11.w,
         airFront: T2.z,
+        air,
         skyLeast: g8.z,
         skyAbove: g8.x,
         values: lightValuesNode(),
@@ -3294,20 +3320,21 @@ export class GpuCloudPass implements FxPass {
   private sunCheckC: Any = null;
   private sunCheckSheet = false;
   private sunCheckHero: THREE.Texture | null = null;
-  private compG: ChainGraph | null = null;
+  /** The composite, and each of its twins below, as its two programs (`CompositePair`): a switch or a quality builds none. */
+  private compG: CompositePair | null = null;
   /**
    * The composite's and the motion's twins with the high clouds' sheet (`cirrusSheetGpu.ts`), built and compiled beside them and drawn in
    * their place while a sheet stands (`SHEET_NOW.on`), so its coming and going, in the weather or from world to world, builds nothing.
    */
-  private compSheetG: ChainGraph | null = null;
+  private compSheetG: CompositePair | null = null;
   private motionSheetG: ChainGraph | null = null;
   /**
    * The composite's twins, without the sheet and with it, that light the clouds by ships, bolts and flashes and lay a ship's shade on them
    * (`cloudGlowGpu.ts`), built and compiled beside them and drawn in their place only while something of the kind stands near a cloud
    * (`CLOUD_GLOW.wanted`): every other sky is drawn by the programs it always was.
    */
-  private compGlowG: ChainGraph | null = null;
-  private compSheetGlowG: ChainGraph | null = null;
+  private compGlowG: CompositePair | null = null;
+  private compSheetGlowG: CompositePair | null = null;
   /** The two computes those twins' light in the clouds is summed by (`cloudGlowGrid.ts`), compiled with them and run in the same frames: a flash's ball, and the grid of the view. */
   private glowBallC: Any = null;
   private glowGridC: Any = null;
@@ -3396,7 +3423,7 @@ export class GpuCloudPass implements FxPass {
       this.bakeG = marchGraph(CLOUD_U, bs, this.reads, bakeVariantOf(this.bakeKey));
       this.bakeJump = marchGraph(CLOUD_U, bs, this.reads, jumpOf(bakeVariantOf(this.bakeKey)));
     }
-    this.compG = compositeGraph(CLOUD_U, { input: this.input, trace: this.traceIn, depth, see: this.see, world: this.seeWorld ?? WORLD_NONE, reversed });
+    this.compG = compositePair({ input: this.input, trace: this.traceIn, depth, see: this.see, world: this.seeWorld ?? WORLD_NONE, reversed });
     // Pass 3, wave 2 (maker T): the march and the resolve against the kind of the pictures they are drawn into (one kind: switching the
     // fill-in off builds nothing), the motion and the composite against a chain buffer's.
     const mn: MarchNodes = this.marchNodes();
@@ -3411,7 +3438,7 @@ export class GpuCloudPass implements FxPass {
     markCloudComputes([this.lightC], 'light');
     jobs.push(Promise.resolve(r.compileComputeAsync([this.lightC])).catch(() => {}));
     for (const g of [this.marchG, this.marchJump, this.resolveG, this.resolveLowG, this.bakeG, this.bakeJump]) if (g) jobs.push(this.compiled(WARM_TRACE, g));
-    for (const g of [this.motionG, this.compG]) jobs.push(this.compiled(WARM_BUFFER, g));
+    for (const g of [this.motionG, this.compG.shafts, this.compG.still]) jobs.push(this.compiled(WARM_BUFFER, g));
     if (this.bakeKey > 0) jobs.push(this.bakeComputesReady());
     // Row 24a's item 7: each program's calm twin, made from a timer, outside the frame's own calls (graphs made inside them left the
     // frame's hot functions making numbers ever after: the allocation suite's lesson, and `followReads`' rule), and compiled as they
@@ -3888,16 +3915,16 @@ export class GpuCloudPass implements FxPass {
     const reversed = r.reversedDepthBuffer === true;
     const depth = this.sceneTarget.depthTexture as THREE.Texture;
     const sheet = sheetSourceOf(CLOUD_FACE.face!);
-    this.compSheetG = compositeGraph(CLOUD_U, { input: this.input, trace: this.traceIn, depth, see: this.see!, world: this.seeWorld ?? WORLD_NONE, reversed, sheet });
+    this.compSheetG = compositePair({ input: this.input, trace: this.traceIn, depth, see: this.see!, world: this.seeWorld ?? WORLD_NONE, reversed, sheet });
     this.motionSheetG = motionGraph(this.marchNodes(), CLOUD_RU, { motion: this.sceneMotion ?? MOTION_STAND_IN, depth, light: this.traceIn.light, dist: this.traceIn.dist, reversed, sheet });
-    return [this.compiled(WARM_BUFFER, this.motionSheetG), this.compiled(WARM_BUFFER, this.compSheetG)];
+    return [this.motionSheetG, this.compSheetG.shafts, this.compSheetG.still].map((g) => this.compiled(WARM_BUFFER, g));
   }
 
   /** The composite's twins with ships' and bolts' light, a ship's shade and a storm's flashes, made and their compiles asked. Called outside the frame alone (`build`'s timer). */
   private glowTwins(): Promise<unknown>[] {
     const from: CompositeSources = { input: this.input, trace: this.traceIn, depth: this.sceneTarget.depthTexture as THREE.Texture, see: this.see!, world: this.seeWorld ?? WORLD_NONE, reversed: this.renderer.reversedDepthBuffer === true, glow: GLOW_SOURCE };
-    this.compGlowG = compositeGraph(CLOUD_U, from);
-    this.compSheetGlowG = compositeGraph(CLOUD_U, { ...from, sheet: sheetSourceOf(CLOUD_FACE.face!) });
+    this.compGlowG = compositePair(from);
+    this.compSheetGlowG = compositePair({ ...from, sheet: sheetSourceOf(CLOUD_FACE.face!) });
     this.renderer.initTexture?.(outlinePicture());
     this.glowBallC = glowBallCompute(GLOW_SOURCE, CLOUD_U);
     this.glowGridC = glowGridCompute(GLOW_SOURCE, CLOUD_U);
@@ -3907,7 +3934,7 @@ export class GpuCloudPass implements FxPass {
     markCloudComputes([this.glowBallC], 'glow-ball');
     markCloudComputes([this.glowGridC], 'glow-grid');
     const computes = Promise.resolve(this.renderer.compileComputeAsync(this.glowBothC)).catch(() => {});
-    return [this.compiled(WARM_BUFFER, this.compGlowG), this.compiled(WARM_BUFFER, this.compSheetGlowG), computes];
+    return [this.compGlowG.shafts, this.compGlowG.still, this.compSheetGlowG.shafts, this.compSheetGlowG.still].map((g) => this.compiled(WARM_BUFFER, g)).concat(computes);
   }
 
   /**
@@ -4671,7 +4698,8 @@ export class GpuCloudPass implements FxPass {
       sendOutlines(r);
       this.glowStep();
     }
-    r.render(glow !== null ? glow.mesh : sheet && this.compSheetG !== null ? this.compSheetG.mesh : this.compG.mesh, FX_CAMERA);
+    const laid = glow !== null ? glow : sheet && this.compSheetG !== null ? this.compSheetG : this.compG;
+    r.render((AIR.tables!.shaftsStand ? laid.shafts : laid.still).mesh, FX_CAMERA);
     // The clouds' motion for the edge smoothing, where it draws this frame (it stands after this pass in the chain).
     const taa = taaPassNow();
     if (this.sceneMotion && taa && taa.canDraw()) {
@@ -4845,13 +4873,14 @@ export class GpuCloudPass implements FxPass {
     // nothing.)
     for (const g of [this.marchG, this.calmG, this.marchJump, this.calmJump, this.resolveG]) if (g) out.push({ material: g.material, object: g.mesh, where: 'target', into: WARM_TRACE });
     if (this.motionG) out.push({ material: this.motionG.material, object: this.motionG.mesh, where: 'target' });
-    if (this.compG) out.push({ material: this.compG.material, object: this.compG.mesh, where: 'target' });
+    const both = (p: CompositePair | null): ChainGraph[] => (p === null ? [] : [p.shafts, p.still]);
+    for (const g of both(this.compG)) out.push({ material: g.material, object: g.mesh, where: 'target' });
     // (The resolve's twin for an eye under every cloud: climbing past the lowest, or the switch, builds nothing.)
     if (this.resolveLowG) out.push({ material: this.resolveLowG.material, object: this.resolveLowG.mesh, where: 'target', into: WARM_TRACE });
     // (And the sheet's twins of those two: high ice coming or going builds nothing.)
-    for (const g of [this.motionSheetG, this.compSheetG]) if (g) out.push({ material: g.material, object: g.mesh, where: 'target' });
+    for (const g of [this.motionSheetG, ...both(this.compSheetG)]) if (g) out.push({ material: g.material, object: g.mesh, where: 'target' });
     // (And the composite's twins with ships' and bolts' light in them: the first ship to come near a cloud builds nothing.)
-    for (const g of [this.compGlowG, this.compSheetGlowG]) if (g) out.push({ material: g.material, object: g.mesh, where: 'target' });
+    for (const g of [...both(this.compGlowG), ...both(this.compSheetGlowG)]) out.push({ material: g.material, object: g.mesh, where: 'target' });
     return out;
   }
 
@@ -4940,13 +4969,13 @@ export class GpuCloudPass implements FxPass {
     this.heroSet = null;
     this.heroNext = null;
     this.lightC?.dispose?.();
-    this.compG?.material.dispose();
+    for (const p of [this.compG, this.compSheetG, this.compGlowG, this.compSheetGlowG]) {
+      p?.shafts.material.dispose();
+      p?.still.material.dispose();
+    }
     this.resolveG?.material.dispose();
     this.resolveLowG?.material.dispose();
     this.motionG?.material.dispose();
-    this.compSheetG?.material.dispose();
-    this.compGlowG?.material.dispose();
-    this.compSheetGlowG?.material.dispose();
     this.glowBallC?.dispose?.();
     this.glowGridC?.dispose?.();
     this.motionSheetG?.material.dispose();

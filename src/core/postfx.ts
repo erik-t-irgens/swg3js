@@ -33,7 +33,7 @@ import type { FxPass, FxProduct, FxWarmItem } from './fx/pass';
 import { createFxQuad, FX_CAMERA } from './fx/pass';
 import { LinearDepthHalf, NormalsHalf } from './fx/products';
 import { DebugMaskProduct } from './fx/geometry';
-import { BloomPass, DebugViewPass, FxaaPass, GodRaysPass, MotionBlurPass, OutputFxPass, SanitizePass } from './fx/passes';
+import { BloomPass, DebugViewPass, FxaaPass, MotionBlurPass, OutputFxPass, SanitizePass } from './fx/passes';
 import { FxTimer, type FxTimingReport } from './fx/timer';
 import { resolveLinks } from './programQueue.ts';
 import { GPU } from './gpuSwitch.ts';
@@ -199,7 +199,6 @@ export class PostFX {
       this.registerProduct(new NormalsHalf());
       this.registerProduct(new DebugMaskProduct(this));
       this.registerPass(new SanitizePass());
-      this.registerPass(new GodRaysPass());
       this.registerPass(new MotionBlurPass());
       this.registerPass(new BloomPass(w, h, this.settings.bloomStrength));
       this.registerPass(new OutputFxPass());

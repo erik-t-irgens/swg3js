@@ -84,9 +84,8 @@ export const NEBULA_TUNE = {
   sortEvery: 0.25,
   /** Or as soon as the camera has moved this far (metres) since the last order, subject to `sortLeast`. */
   sortMoved: 50,
-  /** How much of the lens flare and of the god rays being deep inside a nebula takes away. */
+  /** How much of the lens flare being deep inside a nebula takes away. */
   dimFlare: 0.85,
-  dimRays: 0.8,
   /** The camera shake at the table's full jitter and full depth: radians of turn, metres of shift, and its rate. */
   shakeTurn: 0.012,
   shakeShift: 0.04,
@@ -868,7 +867,7 @@ export function shakeAt(seconds: number, amount: number, out: ViewShake, tune: N
   return out;
 }
 
-/** How much of the lens flare (or of the god rays) is left at this depth inside a nebula. OURS. */
+/** How much of the lens flare is left at this depth inside a nebula. OURS. */
 export function dimInside(depth: number, share: number): number {
   return clamp(1 - clamp(depth, 0, 1) * clamp(share, 0, 1), 0, 1);
 }
@@ -879,7 +878,7 @@ export function clampOpacity(opacity: number): number {
 }
 
 /**
- * How deep in a nebula the flare and the god rays are dimmed as if the camera were, with its sheets
+ * How deep in a nebula the flare is dimmed as if the camera were, with its sheets
  * and its haze thinned to `opacity`: a nebula drawn at half its strength takes half as much off the
  * sun as it would, and one drawn at nothing takes nothing. Fed to `dimInside` in the depth's place.
  */

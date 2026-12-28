@@ -40,7 +40,8 @@ export const HAZE_SUB = 2;
  * light the air adds and the share it lets through along the frame camera's rays, half floats, 8 bytes a cell. What a finer one buys is
  * the edge of a shade or of a place's murk in the air; clear air is as smooth at the coarsest. Columns by rows is a whole number of 64s, the
  * compute's own group, on every tier. The memory told is of all three pictures the haze is worked through (`airTables.ts`' `newHaze`): this
- * one, its cells' own light twice as deep, and a flat one the size of the screen's columns.
+ * one, its cells' own light twice as deep, and a flat one the size of the screen's columns. Where the light shafts stand the cells keep this
+ * size and the volume and the flat picture are laid finer from them, by the shafts' own numbers (`airShafts.ts`).
  */
 export const HAZE_SIZES = {
   // The screen's own shape, as every size here is, so a cell is as wide as it is high; a shade in the air shows as a broad patch. It is the
@@ -75,10 +76,11 @@ export const HAZE_PASS = { stands: false };
 // ---------------------------------------------------------------- the haze volume's slices
 
 /**
- * Where a distance from the camera falls in the haze volume's depth, as a texture coordinate in [0, 1]: the slices are
- * laid by the square of the coordinate (`d = reach · w²`), so the near air, where the eye reads haze against things it
- * knows, has most of them. A slice's texel centre `(k + 0.5) / n` holds the haze at `d((k + 0.5) / n)`; nearer than slice 0's
- * centre (2.6 m of 48 slices, 1.5 m of 64) the drawer reads slice 0, the haze of a few metres of air, nothing to the eye.
+ * Where a distance from the camera falls among the haze's cells, as a texture coordinate in [0, 1]: the slices are laid by the square of the
+ * coordinate (`d = reach · w²`), so the near air, where the eye reads haze against things it knows, has most of them. A slice's texel centre
+ * `(k + 0.5) / n` holds the haze at `d((k + 0.5) / n)`. The drawer's own reading (`deepAt` in `airTables.ts`) keeps to it at every slice,
+ * goes straight by the distance between two, and nearer than the first (2.6 m of 48 slices, 1.5 m of 64) takes only as much of it as lies
+ * before the place. Where the light shafts stand the volume is laid by a rule of its own (`airShafts.ts`' `nearSliceEnd`).
  */
 export function hazeSliceW(distanceM: number): number {
   const d = distanceM > 0 ? distanceM : 0;
@@ -356,6 +358,21 @@ export function makeAirFrame(): AirFrame {
 }
 
 /**
+ * What a program that lays the air's light is built for. The light shafts ask for a smoother reading of the volume and for two pictures more,
+ * and a program costs what stands in it whether or not a frame takes that road: some 0.05 ms at 3840 by 1600 in the clouds' last step. So a
+ * full-screen pass may be built twice and pick by `AirTables.shaftsStand` each frame.
+ */
+export interface AirAsk {
+  /**
+   * True for a program drawn only while the shafts' own volume stands, false for one drawn only while it does not. Left out, it serves both and
+   * asks each frame.
+   */
+  shafts?: boolean;
+  /** False where the program has no room for the pictures of the thin rays and the long ones (`raysTo`). */
+  rays?: boolean;
+}
+
+/**
  * The tables and their readers on WebGPU (`airTables.ts` makes it; nothing makes it on WebGL). Each reader is a function
  * of three's shading language a drawer calls while building its graph, never per frame: it hands back a node over the
  * tables' textures and the air's uniform nodes, so the graph reads this frame's tables whatever it was built over.
@@ -382,17 +399,24 @@ export interface AirTables {
    * x right, y up, −1 to 1, the frame camera's, without the edge smoothing's nudge) and `distanceM` its distance from the
    * camera in metres (float). Answers vec4: rgb the light the air adds in front of it (scene units, the gain applied), a
    * the share of the point's own light that gets through. Past `HAZE_REACH_M` it answers the reach's values: the drawer
-   * takes the sky view and the transmittance beyond.
+   * takes the sky view and the transmittance beyond. `shafts` as `AirAsk` says.
    */
-  hazeAt(ndc: AirNode, distanceM: AirNode): AirNode;
+  hazeAt(ndc: AirNode, distanceM: AirNode, shafts?: boolean): AirNode;
+  /**
+   * The thin rays between leaves and the long rays of the hills (`thinRays.ts`, `longRays.ts`): what the air between the camera and a point
+   * `distanceM` metres off along the unit world way `way` sends beside `hazeAt`'s light, or under nought where that is too much (vec3, scene
+   * units). They only put right what is finer than the haze's cells, so they are laid wherever its light is laid, by the full-screen drawers.
+   * Nought where none stand. `name` names what each reading in one program keeps. Reads its pictures at a named level.
+   */
+  raysTo(way: AirNode, distanceM: AirNode, name: string): AirNode;
   /**
    * What the shade of clouds and land and the murk of the places do to the clear air's light along the way through `ndc`, from the camera to
    * `HAZE_REACH_M` (vec4). Its a is what the murk lets through, 1 with none. Its rgb (scene units, the gain applied) is what the clear air
    * alone would have given, seen through that murk, less what there is: `skyRadiance` that way holds so much too much, or too little of it,
    * under nought, where the murk is the brighter. Nought with no murk and nothing in the sun's way. While no haze pass stands to put the
-   * sky right by it (`HAZE_PASS`) it is nought and its a 1. Reads its picture at a named level.
+   * sky right by it (`HAZE_PASS`) it is nought and its a 1. Reads its picture at a named level. `shafts` as `AirAsk` says.
    */
-  skyShade(ndc: AirNode): AirNode;
+  skyShade(ndc: AirNode, shafts?: boolean): AirNode;
   /**
    * Pass 3, wave 1 (maker V, the clouds' light): the transmittance (vec3) from a point `heightKm` km over the surface (a float
    * node) through the air to space along a ray whose zenith cosine there is `mu` (a float node), 0 into the ground: the same
@@ -413,8 +437,17 @@ export interface AirTables {
    * record moved. The air's maker calls it (the world); a drawer never does.
    */
   frame(camera: THREE.PerspectiveCamera): void;
+  /**
+   * The land standing now has its heights on the card: what the air works over them (the long rays) is made, and the answer waits until it is
+   * built. The world calls it behind the loading screen; where the same land stands already nothing is made.
+   */
+  standLand(): Promise<void>;
+  /** The world is left: the light shafts' pictures let go, which no frame would do in space. The air's maker calls it as its run ends. */
+  letGo(): void;
   /** Whether every table has been drawn at least once (the first `frame`, behind the loading screen). */
   readonly ready: boolean;
+  /** Whether the volume was laid for the light shafts at the last `frame`: which of a full-screen pass's two programs is drawn (`AirAsk`). */
+  readonly shaftsStand: boolean;
   /** What `__debug.sky()` reports of the tables: their last rebuild (when, why, how many), and the record in force. */
   report(): Record<string, unknown>;
 }

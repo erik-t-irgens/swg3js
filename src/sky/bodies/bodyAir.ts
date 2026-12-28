@@ -3,7 +3,7 @@
 // its rim change together), a body with no ground (a gas giant, Tralus) its look's own record (the viewer's starts,
 // `src/sky/look/airProfile.js`'s `airStartFor`), and a moon none. Until the owner's looks name each place's bodies (Save to
 // game, the viewer's `bodies.json`), SWG's own sky pictures are told apart by the world they show. Pure: no three, no page.
-import { AIR_FIELD_COUNT, applyHazeDials, airDialsOf, clearDayOf, rayleighFloorOf, setVisibility, worldRecord } from '../air/airParams.ts';
+import { AIR_FARTHEST, AIR_FIELD_COUNT, applyHazeDials, airDialsOf, clearDayOf, rayleighFloorOf, setSight, setVisibility, worldRecord } from '../air/airParams.ts';
 import { layBlue } from '../air/airFit.ts';
 import { airStartFor, makeTables, recordKey, recordLength, recordOf, type AirProfileTables } from '../look/airProfile.js';
 
@@ -51,7 +51,7 @@ export function bodyRecord(b: BodyAir): Float64Array | null {
       setVisibility(r, clearDayOf(b.world));
       layBlue(r, d.blue, rayleighFloorOf(b.world));
     }
-    setVisibility(r, d.visibilityKm);
+    setSight(r, d.visibilityKm, 1, AIR_FARTHEST.km);
     applyHazeDials(b.world, r);
     return r;
   }

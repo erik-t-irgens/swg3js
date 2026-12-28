@@ -25,7 +25,7 @@ import { pathToFileURL } from 'node:url';
 import * as THREE from 'three';
 import { getFormat } from 'three/src/renderers/webgpu/utils/WebGPUTextureUtils.js';
 import { picturesOf, roadsOf } from './wgslBuild.ts';
-import { CARD, CardWalk, LandBlockers, LandFrame, LandHeights, LandShadow, LazyCard, ROOT, RULES, boxOf, cardRead, keptAt, madeLand, slowClear, slowRay } from './landShadowStand.ts';
+import { CARD, CardWalk, LandBlockers, LandFrame, LandHeights, LandShadow, LazyCard, ROOT, RULES, boxOf, cardLook, cardRead, keptAt, madeLand, slowClear, slowRay } from './landShadowStand.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 const at = (p: string): string => pathToFileURL(join(ROOT, 'src', p)).href;
@@ -235,6 +235,36 @@ const litAt = (x: number, y: number, z: number, depth = FAR_OFF, r = read): numb
     }
     ok(wrongDark === 0 && wrongLit <= shade / 20 && shade > 15, `${deg} degrees: of 1500 places at all heights ${wrongDark} from which the slow ray sees the sun's whole disc are told any shade, and ${wrongLit} of the ${shade} it calls dark any light`);
   }
+
+  // The other way about (`landLook`): from which height up the light is free over a place. What that says of any height is what the read
+  // itself says of it, the shade close behind a ridge with it, and the ground it tells is the ground, on the playable land and beyond it.
+  const look = cardLook(own(), card.load);
+  const drawn = seed;
+  for (const deg of [3, 10]) {
+    aim(toLight, 0.6, 0.8, slopeOf(deg));
+    ls.whole(f);
+    ls.frame(f);
+    const apart: number[] = [];
+    let shade = 0;
+    let ground = 0;
+    for (let n = 0; n < 1500; n++) {
+      const wide = n % 4 === 0 ? 30000 : 8600;
+      const x = (rnd() - 0.5) * wide;
+      const z = (rnd() - 0.5) * wide;
+      const y = keptAt(own(), x, z) + rnd() * 120;
+      const said = litAt(x, y, z, -1);
+      const k = look(0, 0);
+      const by = 1 - (1 - Math.min(Math.max((y - k.free) / k.soft + 0.5, 0), 1)) * k.drawn;
+      apart.push(Math.abs(said - by));
+      if (said < 0.5) shade++;
+      if (Math.abs(x) < 4300 && Math.abs(z) < 4300) ground = Math.max(ground, Math.abs(k.ground - keptAt(own(), x, z)));
+    }
+    apart.sort((a, b) => a - b);
+    ok(apart[1425] < 0.02 && apart.filter((v) => v > 0.5).length < 8 && shade > 15,`${deg} degrees: the height the light is free from says of 1500 places what the read says (${apart[1425].toFixed(3)} apart at 95 in 100, ${shade} of them in shade)`);
+    ok(ground < 0.05, `and the ground it tells is the ground the walk crossed, within ${(ground * 100).toFixed(1)} cm`);
+  }
+  // (The places the checks after this one look at are the ones they looked at before it stood here.)
+  seed = drawn;
 }
 
 // ---------------------------------------------------------------- 3. a tower
@@ -539,10 +569,18 @@ const litAt = (x: number, y: number, z: number, depth = FAR_OFF, r = read): numb
   const second = told;
   await card.stand(h, 1);
   ok(first === 1 && second === 1 && told === 2 && card.ready, 'made again at another size, and only then, the picture\'s holders are told');
+  // The heights are told to whoever else asks the land (the long rays) as long as a land stands, by one record while their list is the same.
+  const words = card.words;
+  card.leave();
+  const left = card.words;
+  await card.stand(h, 1);
+  const again = card.words;
   ok(versions.length === 2 && versions[1] > versions[0], 'and its version moves with it: three hands back a group it made before by a picture\'s number and version');
   ok(getFormat(pic, null) === 'r32uint' && (pic.internalFormat ?? 'r32uint') === 'r32uint' && pic.isStorageTexture === true, 'the picture is one the card can make: whole numbers of 32 bits, under no other name for them');
   const start = readFileSync(join(ROOT, 'src/core/gpu/start.ts'), 'utf8');
   ok(/new LandShadowCard\(renderer, \(\) => bundles\.relight\(\)\)/.test(start), 'and the game tells the recorded bundles, which would draw on with the old one');
+  await card.stand(new LandHeights(RULES.landSheets(land, land.centre, 512)), 1);
+  ok(words !== null && words.count === h.words.length && left === null && again === words && card.words !== null && card.words !== words, 'the heights are told by one record while the list is the same, by none when the world is left, and by another for another size of land');
 
   // The walk's program: one a layout of the list. A land that stands while it is being built waits for it, another size lets the old list
   // and walk go off the card, and a build that failed is made again by the next land.

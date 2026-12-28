@@ -58,8 +58,8 @@ export const HORIZON_TUNE = {
    * climbing ship moves the far plane, the projection and the cascades' fit only as it crosses a step, never a frame.
    */
   farStep: 500,
-  /** W5 (§12 Q3): the far ridges stop the god rays and the flare (depth past the reach in force less half the fade is sky). */
-  raysBlock: true,
+  /** W5 (§12 Q3): the far ridges stop the flare (depth past the reach in force less half the fade is sky). */
+  landHidesFlare: true,
   /** W5 (§2.7): how far the reach in force moves before the far sea's outer row follows it, metres [ours]. */
   seaStep: 250,
   /**
@@ -148,12 +148,11 @@ export const REACH_NO_REVZ = 4900;
 export const REACH_SLIDER_TOP = 16000;
 /**
  * Today's numbers, each what every reader holds with the rings not drawn (`'tiles'`, no bake, a space zone), by `Object.is`:
- * the sky's bodies' radius (`sky.ts`'s SKY_RADIUS), the camera's far plane (`camera.ts`), the god rays' ground sky
- * (`context.ts`'s GROUND_SKY, once `passes.ts`'s GROUND_SKY_DISTANCE) and the far sea's outer edge (`createGlobalWater`).
+ * the sky's bodies' radius (`sky.ts`'s SKY_RADIUS), the camera's far plane (`camera.ts`) and the far sea's outer edge
+ * (`createGlobalWater`).
  */
 export const SKY_BASE = 3500;
 export const FAR_BASE = 9000;
-export const RAYS_GROUND_SKY = 2500;
 export const SEA_BASE = 9000;
 /** Every sky element's radius as a multiple of `SKY_BASE` (`sky.ts`: the bodies 1, the stars 1.2, the skybox 1.5, the dome 1.6). */
 export const SKY_SHELLS = [1, 1.2, 1.5, 1.6] as const;
@@ -189,9 +188,10 @@ export interface ReachRules {
   far: number;
   /** The grown reach on `farStep`'s steps, held a step and a quarter below its step as it falls (no flip back and forth on a step's line). */
   farReach: number;
-  /** W5 (§2.6): depth past this is sky to the god rays and the flare: the reach in force less half the fade with `raysBlock`, else 2,500 m. */
-  groundSky: number;
-  /** The flare's `skyDistance`: so that `skyDistance x SKY_SHARE` is `groundSky` with `raysBlock`, else the sky's radius. */
+  /**
+   * W5 (§2.6): the flare's `skyDistance`, past `SKY_SHARE` of which a depth is sky to it: the reach in force less half the fade with
+   * `landHidesFlare`, else the sky's radius.
+   */
   flareSky: number;
   /** Level 0's range in force, and how many levels reach the reach in force. */
   lod0: number;
@@ -290,17 +290,12 @@ export function reachRules(t: HorizonTune, viewRadius: number, reversed: boolean
   if (!(out.farReach >= want && out.farReach - out.grown < step * 1.25)) out.farReach = want;
   out.skyRadius = Math.max(SKY_BASE, out.farReach * t.skyMargin);
   out.far = Math.max(FAR_BASE, out.skyRadius * t.farMargin);
-  // The god rays' and the flare's sky (§2.6, §12 Q3): past the reach in force less half the fade (none with the fade off,
-  // when the ridge at the reach is drawn whole) a ridge is sky; with `raysBlock` off, today's 2,500 m and the sky's radius.
-  // Written by branch into the record's fields, never through a ternary of a worked number and a constant (a number made).
+  // The flare's sky (§2.6, §12 Q3): past the reach in force less half the fade (none with the fade off,
+  // when the ridge at the reach is drawn whole) a ridge is sky; with `landHidesFlare` off, the sky's radius.
+  // Written by branch into the record's field, never through a ternary of a worked number and a constant (a number made).
   const fade = Math.min(Math.max(t.fade, 0), 1) * (t.fadeOn && t.fadeTo !== 'none' ? 1 : 0);
-  if (t.raysBlock) {
-    out.groundSky = out.inForce * (1 - fade / 2);
-    out.flareSky = out.groundSky / FLARE_SKY_SHARE;
-  } else {
-    out.groundSky = RAYS_GROUND_SKY;
-    out.flareSky = out.skyRadius;
-  }
+  if (t.landHidesFlare) out.flareSky = (out.inForce * (1 - fade / 2)) / FLARE_SKY_SHARE;
+  else out.flareSky = out.skyRadius;
   shapeRanges(t, Math.max(t.lod0, ((viewRadius + 2) * LEAF * Math.SQRT2) / (1 - t.morph)), shapeOk, out);
   // A whole number kept a whole number (| 0): a float64 stored into a small-integer field is a number made.
   out.levels = (Math.min(LEVELS_MOST, Math.max(0, Math.ceil(Math.log2(Math.max(1, out.inForce) / out.lod0)))) | 0) + 1;
@@ -319,7 +314,7 @@ export function ringFadeOf(d: number, reach: number, share: number): number {
 
 export function newReachRules(): ReachRules {
   // Every field that will hold a fraction starts as one: a field begun as a small integer boxes every fraction written after.
-  const r = { fogDensity: 0.5, eyeOver: 0.5, bakeMost: 0.5, reach: 0.5, grown: 0.5, fogReach: 0.5, inForce: 0.5, skyRadius: 0.5, far: 0.5, farReach: 0.5, groundSky: 0.5, flareSky: 0.5, lod0: 0.5, levels: 1, finest: 0, r1: 0.5, r2: 0.5, mf: 0.5, side: SHAPE_SIDE, bakeStep: 8 };
+  const r = { fogDensity: 0.5, eyeOver: 0.5, bakeMost: 0.5, reach: 0.5, grown: 0.5, fogReach: 0.5, inForce: 0.5, skyRadius: 0.5, far: 0.5, farReach: 0.5, flareSky: 0.5, lod0: 0.5, levels: 1, finest: 0, r1: 0.5, r2: 0.5, mf: 0.5, side: SHAPE_SIDE, bakeStep: 8 };
   r.mf = 0.15;
   r.r1 = 0;
   r.r2 = 0;
@@ -333,7 +328,6 @@ export function newReachRules(): ReachRules {
   r.skyRadius = SKY_BASE;
   r.far = FAR_BASE;
   r.farReach = 0;
-  r.groundSky = RAYS_GROUND_SKY;
   r.flareSky = SKY_BASE;
   r.lod0 = 1400;
   return r;

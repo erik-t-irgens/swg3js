@@ -1,7 +1,8 @@
 // The air's sliders. Each world has a group of its own ("The air of ..."): its clear-day visibility, the blue of its clear sky, its
 // steer toward SWG's colours, its own limits on the fit (the ozone, the clean air's strength), its haze's colour, the glow round its
-// sun, and its smoke and ash with the glow from below. Beside them stand the all-worlds limits, and "The haze, all worlds": how
-// strongly the shade of clouds and land shows in the air (`HAZE_RAYS`) and the murk of the places (`MURK`), which the frame reads itself.
+// sun, and its smoke and ash with the glow from below. Beside them stand the all-worlds limits, and "The haze, all worlds": how far any
+// world sees at most (`AIR_FARTHEST`), how strongly the shade of clouds and land shows in the air (`HAZE_RAYS`) and the murk of the
+// places (`MURK`), the last two read by the frame itself.
 // All join the sky's dial set (`src/sky/skyDials.ts`'s `SKY_DIAL_GROUPS`), so the menu's copied line is the sky's helper's own argument:
 // `__debug.sky({ air: { tatooine: { visibilityKm: 25 } } })`, which hands `air` to `tuneAirDials`. Feel is the owner's: each starts
 // where `airParams.ts` says, with its reason there, and nobody tunes it by measuring. Moved, the world's rows take the new haze at
@@ -11,7 +12,7 @@
 import { PLANETS } from '../../data/planets.ts';
 import type { DialGroup, NumberDial } from '../../ui/dials.ts';
 import { SKY_DIAL_GROUPS } from '../skyDials.ts';
-import { AIR_BLUE_RANGE, AIR_DIAL_RANGE, AIR_OZONE, AIR_OZONE_RANGE, AIR_PAINTED_BLUE, AIR_RAYLEIGH, AIR_RAYLEIGH_RANGE, ALL_DIAL_NAMES, EARTH_POWER, HAZE_RAYS, HAZE_RAYS_RANGE, STAR_WHITE_RANGE, airDialsOf, airStartOf, tuneAirDials } from './airParams.ts';
+import { AIR_BLUE_RANGE, AIR_DIAL_RANGE, AIR_FARTHEST, AIR_FARTHEST_RANGE, AIR_OZONE, AIR_OZONE_RANGE, AIR_PAINTED_BLUE, AIR_RAYLEIGH, AIR_RAYLEIGH_RANGE, ALL_DIAL_NAMES, EARTH_POWER, HAZE_RAYS, HAZE_RAYS_RANGE, STAR_WHITE_RANGE, airDialsOf, airStartOf, tuneAirDials } from './airParams.ts';
 import { MURK, MURK_NO_LIMIT_KM, MURK_RANGE } from './murkApi.ts';
 import { STAR_WHITE } from '../stars.ts';
 import type { SmokeDials } from '../look/airProfile.js';
@@ -146,7 +147,7 @@ export function airDialGroup(id: string, name: string): DialGroup {
     title: `The air of ${name}`,
     note: "Its clear-day visibility, from which every weather row's haze is scaled (a storm with ten times the clear row's fog sees a tenth as far), how blue its clean air is, how far its light and sky are bent toward SWG's own colours of the hour (0: the physical air alone), its own limits on the fit's ozone (nought: the all-worlds limits), its haze's colour (1, 1, 1: grey, the sky as it was), the glow round the sun its haze throws (the world's own to start), and a second layer of smoke and ash with the lava's glow from below (none to start but Mustafar's measured plume).",
     dials: [
-      dial(id, 'visibilityKm', 'Clear-day visibility', 0.5, 'km', "How far a dark thing stays seen on a clear day (2% contrast): 40 km is a very clear day. Weather scales from here, so nearer than 2 km in storms is in reach. It moves the haze alone: the clean air's blue is below."),
+      dial(id, 'visibilityKm', 'Clear-day visibility', 0.5, 'km', "How far a dark thing stays seen on a clear day (2% contrast): 40 km is a very clear day. Weather scales from here, so nearer than 2 km in storms is in reach. Past the farthest clear day there is (\"The haze, all worlds\") it adds no more. It moves the haze alone: the clean air's blue is below."),
       ...(zones.length > 1 ? zones.map(([sky, zone]) => blueDial(sky, zone)) : [blueDial(id)]),
       dial(id, 'steer', 'Steer to SWG', 0.05, '', "0 draws the physical air alone (realism first); 1 bends the sky's light and the lights' colours to SWG's of the hour, channel by channel."),
       ozoneDial(id, 'ozoneMin', 'Ozone at least', "This world's own floor on the fit's ozone, as a share of Earth's; nought takes the all-worlds floor. Moved, its rows are fitted again (a second or so) and its sky follows."),
@@ -230,6 +231,10 @@ export function hazeGroup(): DialGroup {
     title: 'The haze, all worlds',
     note: 'The air between you and what you look at. How thick it is and its colour are each world\'s own, under "The air of ..."; how finely it is worked goes by the Quality slider.',
     dials: [
+      {
+        ...one('farthestKm', 'Farthest clear day', AIR_FARTHEST_RANGE, 5, 'km', () => AIR_FARTHEST.km, "No world sees farther than this on its clearest day. It gives the worlds that have hardly any haze of their own (Lok, Kashyyyk, Yavin 4, Rori, Dantooine, Dathomir, Tatooine) a little, so their far hills stand back in the air. Lower is hazier. A world hazier than this, and hazier weather, stays as it is; the blue overhead keeps its own number, under \"The air of ...\". At the slider's end nothing is added. Moved, the world you stand on is fitted again, a second or so."),
+        text: (v) => (v < AIR_FARTHEST_RANGE[1] ? '' : 'no limit'),
+      },
       one('murk', 'Area haze', MURK_RANGE.strength, 0.05, '×', () => MURK.strength, "How much there is of the murk SWG gives a swamp, a jungle or a misty town over what it gives that world's commonest ground, which stays clear. 1 is all of it, 2 twice as much, 0 none anywhere. The murk lies low on its own land and stays there: you see it from a ridge, walk into it and fly over it."),
       one('murkEdgeM', 'Edge of an area', MURK_RANGE.edgeM, 10, 'm', () => MURK.edgeM, "How wide the strip is over which one place's murk passes into the next one's. As wide as it starts, no border is seen from the air; narrower shows the places' own shapes, wider blurs small places away. Moved, the map of the murk is made again beside the game, a moment later."),
       one('murkTornM', 'How far torn', MURK_RANGE.tornM, 10, 'm', () => MURK.tornM, "How far the wind has pulled that edge about. SWG lays its places as boxes and circles, and this is what hides them; 0 leaves them standing. Further wanders more, and pulls small places apart. Moved, the map is made again, a moment later."),

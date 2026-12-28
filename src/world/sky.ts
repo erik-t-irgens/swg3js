@@ -365,7 +365,7 @@ export class SwgSky {
   readonly group = new THREE.Group();
   /**
    * The flare's sky over a planet (`flareLights`' `skyDistance`): `SKY_RADIUS` as ever, and with the far ground's rings
-   * drawn the horizon pass's own (`HorizonFollow.flareSky`: past the far ridges with `raysBlock`, else the sky's radius),
+   * drawn the horizon pass's own (`HorizonFollow.flareSky`: past the far ridges with `landHidesFlare`, else the sky's radius),
    * written by the world a frame. Begun as a fraction, so a fraction written later is written in place.
    */
   flareSkyDistance = 0.5;
@@ -1912,8 +1912,8 @@ export class SwgSky {
   }
 
   /**
-   * Switch which star this zone is lit by (`__debug.suns`): the shadows, the flare and the god rays
-   * follow on the next frame, since they all read this one pick. Null over a planet, which has a
+   * Switch which star this zone is lit by (`__debug.suns`): the shadows and the flare follow on the
+   * next frame, since they all read this one pick. Null over a planet, which has a
    * day cycle instead. Nothing is built or compiled: the stars are all up already.
    */
   setSunRule(rule: SunRule): SunPick | null {

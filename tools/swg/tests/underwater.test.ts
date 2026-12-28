@@ -689,7 +689,7 @@ ok(smoothstep(2, 4, 1) === 0 && smoothstep(2, 4, 5) === 1 && near(smoothstep(2, 
   ok(def.needs.length === 0, "it asks for no product at all: the scene's own depth is enough");
   ok(!def.typical, 'and it is not counted in a typical frame, since a typical frame is not under water');
   ok(def.toggles.length === 1 && def.toggles[0] === 'underwater', 'one switch turns it on');
-  ok(fxPassIndex('underwater') === fxPassIndex('godRays') + 1, 'it comes straight after the god rays');
+  ok(fxPassIndex('underwater') === fxPassIndex('airVolume') + 1, 'it comes straight after the moving air');
   ok(fxPassIndex('underwater') < fxPassIndex('depthOfField'), 'and before the lens, so the aperture softens what the water has already done');
   ok(FX_PASSES.filter((p) => p.id === 'underwater').length === 1, 'and it is in the chain exactly once');
 

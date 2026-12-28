@@ -20,7 +20,8 @@ import {
   sandboxPoints,
   sandboxStatus,
 } from '../sandbox.mjs';
-import { SPACE_SKY_TUNE, skyDistanceFor, standingBodyDepth, standingBodyMaxDepth, standingBodyPlace, tuneSpaceSky, type StandingBodyPlace } from '../../../src/space/suns.ts';
+import { SKY_SHARE } from '../../../src/core/fx/flareMath.ts';
+import { SPACE_SKY_TUNE, standingBodyDepth, standingBodyMaxDepth, standingBodyPlace, tuneSpaceSky, type StandingBodyPlace } from '../../../src/space/suns.ts';
 import {
   CRUISE_TUNE,
   Cruise,
@@ -246,10 +247,10 @@ const written = new Map<string, string>();
     // And the quad must be wide enough to carry the whole disc: its own half-angle over the body's.
     ok(Math.atan(p.tan * SPACE_SKY_TUNE.quadMargin) >= half - 1e-9, 'and the quad is a little wider than the disc it has to cover');
   }
-  // The god rays count a pixel as sky at or past `skyDistanceFor`, so a body clamped exactly there
-  // would read as open sky on the rounding. It is clamped under it, by the margin the sky's own
-  // stand-ins keep.
-  ok(maxDepth < skyDistanceFor(true, 9000, 0), 'the deepest a body may write is inside the depth at which a pixel counts as sky');
+  // The lens flare counts a pixel as sky at or past `SKY_SHARE` of the far plane, so a body clamped
+  // exactly there would read as open sky on the rounding. It is clamped under it, wherever a jump has
+  // pulled that plane to.
+  ok([9000, 2000, 400].every((far) => standingBodyMaxDepth(far) < far * SKY_SHARE * 0.95), 'the deepest a body may write is well inside the depth at which a pixel counts as sky');
   ok(maxDepth === SPACE_SKY_TUNE.standInDistance, 'and it is the distance the sky bodies already stand at, which was chosen clear of it');
   ok(standingBodyMaxDepth(2000) < 2000, 'and it never reaches a far plane pulled in behind it');
 }

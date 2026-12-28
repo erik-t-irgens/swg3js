@@ -837,9 +837,9 @@ const row = (name: string, at: [number, number, number], radius: number, extra: 
   // Outside them all: no haze, nothing dimmed.
   camera.position.set(0, 0, 9000);
   set.update(0.016, camera);
-  let report = set.report() as { inside: unknown; haze: { drawn: boolean }[]; dim: { flare: number; rays: number } };
+  let report = set.report() as { inside: unknown; haze: { drawn: boolean }[]; dim: { flare: number } };
   ok(report.inside === null && report.haze.every((h) => !h.drawn), 'outside every nebula there is no haze at all');
-  ok(report.dim.flare === 1 && report.dim.rays === 1, 'and the flare and the god rays are untouched');
+  ok(report.dim.flare === 1, 'and the flare is untouched');
 
   // In the middle of the thick one: haze up, the star dimmed, the view shaking.
   camera.position.set(0, 0, 0);
@@ -847,7 +847,7 @@ const row = (name: string, at: [number, number, number], radius: number, extra: 
   report = set.report() as typeof report;
   ok(!!report.inside, 'inside one, the set knows which one it is in');
   ok(report.haze.some((h) => h.drawn), 'the haze comes up around the camera');
-  ok(report.dim.flare < 0.2 && report.dim.rays < 0.3, 'and deep inside, the flare and the rays are mostly gone');
+  ok(report.dim.flare < 0.2, 'and deep inside, the flare is mostly gone');
   ok(viewShakeAmount() > 0, 'a nebula the table gives a shake to shakes the view');
 
   // The Graphics page's Nebula opacity: the sheets and the haze thinned together, the flare and the
@@ -865,13 +865,13 @@ const row = (name: string, at: [number, number, number], radius: number, extra: 
     const half = (set.report() as typeof report).dim;
     ok(sheetAlpha().every((a) => Math.abs(a - NEBULA_TUNE.alpha * 0.5) < 1e-12), 'at 50% the sheets take half of it');
     ok(hazeAlpha().every((a, i) => Math.abs(a - full.haze[i] * 0.5) < 2e-3) && hazeAlpha().length === full.haze.length, 'and the haze inside half of its own, together');
-    ok(half.flare > full.dim.flare && half.rays > full.dim.rays && half.flare < 1, `a thinned nebula takes less off the sun: the flare is left at ${half.flare} where it was ${full.dim.flare}`);
+    ok(half.flare > full.dim.flare && half.flare < 1, `a thinned nebula takes less off the sun: the flare is left at ${half.flare} where it was ${full.dim.flare}`);
     ok(Math.abs(half.flare - dimInside(seenDepth((set.report() as { inside: { depth: number } }).inside.depth, 0.5), NEBULA_TUNE.dimFlare)) < 2e-3, 'by the depth the camera is in, times the opacity');
     opacity = 0;
     set.update(0.016, camera);
     const none = (set.report() as typeof report).dim;
     ok(sheetAlpha().every((a) => a === 0) && hazeAlpha().every((a) => a === 0), 'at 0% nothing of it shows');
-    ok(none.flare === 1 && none.rays === 1, 'and the flare and the rays are left alone');
+    ok(none.flare === 1, 'and the flare is left alone');
     ok(NEBULA_TUNE.alpha === knobs.alpha && NEBULA_TUNE.shellAlpha === knobs.shellAlpha, 'the console\'s knobs are not written by the slider');
     ok(set.group.children.every((o) => materials.has((o as THREE.Mesh).material)), 'and the slider makes no material: uniforms only, nothing compiles');
     opacity = Number.NaN;

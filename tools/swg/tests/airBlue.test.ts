@@ -252,7 +252,8 @@ const rowOf = (s: Sky, name: string, weather = 0): number => s.blocks.findIndex(
           N.Par.tuneAirDials({ [s.planet]: { visibilityKm: km } });
           const r = fitted(N, s).reply;
           for (let i = 0; i < r.records.length; i++) if (!sameBits(clean(r.records[i]), clean(at.records[i]))) same = false;
-          const want = km * r.words[N.Fit.mainClearRow(s.blocks)].visShare;
+          // (As far as the farthest day there is, which holds the haze alone.)
+          const want = Math.min(km * r.words[N.Fit.mainClearRow(s.blocks)].visShare, N.Par.AIR_FARTHEST.km);
           if (Math.abs(N.Par.visibilityOf(r.records[N.Fit.mainClearRow(s.blocks)]) - want) > 1e-6 * want && km < 200) moved = false;
         }
       }

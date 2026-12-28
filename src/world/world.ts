@@ -3856,11 +3856,10 @@ export class World {
         continue;
       }
       // A depth stand-in: the body's own disc on the sky, far out, writing depth and no colour. A
-      // planet here is a picture with no true distance and writes none itself, so without this the
-      // god rays shone straight through it, and so would anything else that reads the frame's
-      // depth. It is a cap of a sphere centred where this group is, which is the camera: every
-      // point of it is the same distance off in every direction, and it covers exactly the body's
-      // own angle and nothing else on the screen.
+      // planet here is a picture with no true distance and writes none itself, so without this it
+      // would be open sky to anything that reads the frame's depth. It is a cap of a sphere centred
+      // where this group is, which is the camera: every point of it is the same distance off in every
+      // direction, and it covers exactly the body's own angle and nothing else on the screen.
       // Its true distance (his, set in the space body viewer, else the length of its direction in the zone's file), which ranks
       // its draw order among the zone's bodies below (`spaceBodyOrders`).
       hungAt.push({ mesh, distance: moved?.distance ?? Math.sqrt(p.direction[0] ** 2 + p.direction[1] ** 2 + p.direction[2] ** 2) });
@@ -10595,7 +10594,11 @@ export class World {
     field.onHeights = (x0, z0, x1, z1) => ls.landMoved(x0, z0, x1, z1);
     // The cells go with the shadow maps' own size: where those are drawn small the land's are twice as wide.
     // Its program is waited for with the landmarks (`readTowers`), so the rest of this screen's work goes on beside it.
-    this.landBuilt = ls.stand(land, secondOf(this.planet.id) ? 2 : 1, this.shadowMapSize < SHADOW_MAP_SIZE ? FINE_CELLS_LOW : FINE_CELLS).catch((err) => console.warn('land shadow: its program was not built, the land shades nothing', err));
+    // The air's own program over the same heights, the long rays of its hills, is asked for as soon as they lie on the card.
+    this.landBuilt = Promise.all([ls.stand(land, secondOf(this.planet.id) ? 2 : 1, this.shadowMapSize < SHADOW_MAP_SIZE ? FINE_CELLS_LOW : FINE_CELLS), AIR.tables?.standLand()]).then(
+      () => {},
+      (err) => console.warn('land shadow: its program was not built, the land shades nothing', err),
+    );
   }
 
   /** The landmarks read again where the streamer's have moved since, and behind a screen the whole answer worked for the light as it stands. */
@@ -13683,9 +13686,7 @@ export class World {
     if (!space && this.day.sunDir.y <= 0.02) return null;
     out.dir.copy(tmpV).normalize();
     out.color.copy(this.sun.color);
-    // Deep inside a nebula the star is behind a wall of gas: the god rays read this, and the sky
-    // lights below carry the same dimming to the lens flare, so the two never disagree.
-    out.intensity = space ? (this.nebulae?.rayDim ?? 1) : this.day.daylight;
+    out.intensity = space ? 1 : this.day.daylight;
     return out;
   }
 
@@ -13712,7 +13713,7 @@ export class World {
     if (this.swgSky) {
       const count = this.swgSky.flareLights(out, nightSuns);
       // Inside a nebula the gas stands between the camera and the star: the flare fades with how
-      // deep in the camera is, by the same reading the god rays take in `sunInfo`.
+      // deep in the camera is.
       const dim = this.nebulae?.flareDim ?? 1;
       if (dim < 1) for (let i = 0; i < count; i++) out[i].alpha *= dim;
       return count;
@@ -14762,8 +14763,8 @@ export class World {
     // The fog's density into the field's kept record (a fraction handed across the call would be a number made).
     field.rules.fogDensity = fog && (fog as THREE.FogExp2).isFogExp2 ? fog.density : 0;
     field.update(s, camera, camera.position, this.viewRadius, pcx, pcz, this.horizonHole, camera.reversedDepth);
-    // W5: what follows the reach (the far plane the game writes, the sky's radius, the rays' and the flare's sky, the far
-    // sea), and the far tree cards out to it where they are drawn.
+    // W5: what follows the reach (the far plane the game writes, the sky's radius, the flare's sky, the far sea), and the
+    // far tree cards out to it where they are drawn.
     this.horizonFollow.follow(field.rules);
     this.applyHorizonFollow();
     if (this.cardField && this.cardSession) this.stepCardField(this.cardSession, field);
@@ -14789,7 +14790,7 @@ export class World {
    * What follows the far ground's reach, applied (the fifth wave, §2.6, §2.7): the sky's bodies, stars and skybox scaled to
    * its radius, the flare's sky, and the far sea's outer row; each written only where it moved, so with the rings not drawn
    * nothing is written at all and every one holds today's (the camera's far plane is the game's to write, through the jump's
-   * tunnel: `App.followHorizonFar`; the god rays read `horizonFollow.groundSky` from the effects' frame input).
+   * tunnel: `App.followHorizonFar`).
    */
   /** Today's numbers into every reader of the reach at once (a frame with no rings, a travel, the select screen). */
   horizonFollowBase(): void {
@@ -14971,8 +14972,8 @@ export class World {
       loadMs: f ? { fetch: Math.round(f.fetchMs), decodeWall: Math.round(f.decodeWallMs), mainThread: Math.round(f.mainMs), arrivalJoinWait: Math.round(f.joinWaitMs), early: f.earlyBegun, beganWall: Math.round(f.beganMs), albedoThreads: f.albedoThreads } : null,
       reach: r ? { slider: r.reach, eyeOver: Math.round(r.eyeOver), grown: Math.round(r.grown), inForce: Math.round(r.inForce), fogReach: Number.isFinite(r.fogReach) ? Math.round(r.fogReach) : null, fogDensity: (this.scene.fog as THREE.FogExp2 | null)?.density ?? null, lod0: Math.round(r.lod0), levels: r.levels, skyRadius: r.skyRadius, far: r.far } : null,
       // W5: what every reader of the reach holds this frame (today's numbers while the rings are not drawn): the camera's far
-      // plane and the jump's kept one, the sky's radius, the god rays' and the flare's sky, and the far sea's outer edge.
-      follow: { rings: this.horizonFollow.on, far: Math.round(this.horizonFollow.far), cameraFar: this.camera ? Math.round(this.camera.far) : null, sky: Math.round(this.horizonFollow.sky), raysGroundSky: Math.round(this.horizonFollow.groundSky), flareSky: Math.round(this.horizonFollow.flareSky), farSeaEdge: this.farSea ? Math.round(this.farSea.edge) : null, heightReach: HORIZON_TUNE.heightReach, raysBlock: HORIZON_TUNE.raysBlock },
+      // plane and the jump's kept one, the sky's radius, the flare's sky, and the far sea's outer edge.
+      follow: { rings: this.horizonFollow.on, far: Math.round(this.horizonFollow.far), cameraFar: this.camera ? Math.round(this.camera.far) : null, sky: Math.round(this.horizonFollow.sky), flareSky: Math.round(this.horizonFollow.flareSky), farSeaEdge: this.farSea ? Math.round(this.farSea.edge) : null, heightReach: HORIZON_TUNE.heightReach, landHidesFlare: HORIZON_TUNE.landHidesFlare },
       // W5 (§1b Q11): the far tree cards to the horizon.
       cardField: { on: CARD_FIELD_TUNE.on, drawn: !!this.cardField, why: this.cardFieldNote || null, ...(this.cardField ? { withFamily: this.cardField.withFamily, dropped: this.cardField.dropped, families: this.cardField.families, childrenMost: this.cardField.children, cut: this.cardField.cut, megabytes: Math.round(this.cardField.megabytes() * 10) / 10, from: Math.round(FAR_CARD_HANDOVER.from), levels: this.cardAsk.levels, cells: this.cardAsk.cells, instances: this.cardAsk.levels * this.cardAsk.cells * this.cardAsk.cells } : {}) },
       selection: sel ? { patches: sel.patchCount, perLevel: Array.from(sel.perLevel), fine: { level4m: sel.perFine[0], level2m: sel.perFine[1] }, skirts: sel.skirtCount, triangles: sel.patchCount * 128 + sel.skirtCount * 32, overflow: sel.overflow, room: sel.patchCap, chosen: s!.choice.made, us: f ? Math.round(f.selectMean() * 10) / 10 : null, benchUs: f && s && opts?.bench ? Math.round(f.benchSelect(s, this.horizonHole, opts.bench) * 10) / 10 : null } : null,

@@ -214,8 +214,8 @@ export function underwaterHostFor(postfx: PostFX): UnderwaterHost {
 }
 
 /**
- * The look under water. A scene pass: after the god rays, so scattered sunlight is graded by the
- * water it comes through like anything else, and before the depth of field, so the lens softens and
+ * The look under water. A scene pass: after the air and its dust, so they are graded by the
+ * water they are seen through like anything else, and before the depth of field, so the lens softens and
  * smears what the water has already done rather than the other way round.
  */
 export class UnderwaterPass extends ShaderFxPass {
@@ -314,10 +314,10 @@ export class UnderwaterPass extends ShaderFxPass {
   }
 
   /**
-   * Why it did not draw: the switch, then its own strengths, then the frame — the god rays' order,
-   * and for the same reason. `postfx` falls through to "forced off" and "its setting is off" only
-   * on a null, so answering about the frame first would hide both behind "the camera is not under
-   * water" on every dry frame, which is almost every frame there is.
+   * Why it did not draw: the switch, then its own strengths, then the frame. `postfx` falls
+   * through to "forced off" and "its setting is off" only on a null, so answering about the
+   * frame first would hide both behind "the camera is not under water" on every dry frame,
+   * which is almost every frame there is.
    */
   reason(ctx: FxFrameContext): string | null {
     if (!ctx.settings.underwater) return null;

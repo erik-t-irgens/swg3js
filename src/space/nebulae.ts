@@ -101,7 +101,7 @@ export interface NebulaeDeps {
   damageEnabled(): boolean;
   /**
    * How solid the player wants the nebulae, 0 to 1 (the Graphics page's Nebula opacity): the sheets,
-   * the haze and the dimming of the flare and the rays all take it, as uniforms. Left out it is 1.
+   * the haze and the dimming of the flare all take it, as uniforms. Left out it is 1.
    * Kept apart from `NEBULA_TUNE.alpha`, so the console's knob and the slider never overwrite each other.
    */
   opacity?(): number;
@@ -365,7 +365,7 @@ export class Nebulae {
   readonly group = new THREE.Group();
   /** The zone's rows, in the order everything else indexes them by. */
   readonly rows: readonly Nebula[];
-  /** How deep the camera is inside the thickest nebula around it, 0 to 1: the flare and the god rays read it. */
+  /** How deep the camera is inside the thickest nebula around it, 0 to 1: the flare reads it. */
   depthInside = 0;
   /** Which nebula that is (-1 outside them all). */
   insideIndex = -1;
@@ -1296,11 +1296,6 @@ export class Nebulae {
     return dimInside(seenDepth(this.depthInside, this.opacity), NEBULA_TUNE.dimFlare);
   }
 
-  /** How much of the god rays is left where the camera is; 1 outside every nebula, eased the same way. */
-  get rayDim(): number {
-    return dimInside(seenDepth(this.depthInside, this.opacity), NEBULA_TUNE.dimRays);
-  }
-
   /** How many strikes stand right now, drawn or not. */
   get liveCount(): number {
     const now = this.deps.now();
@@ -1321,8 +1316,8 @@ export class Nebulae {
       sheets: this.sheets,
       sets: this.sets.map((s) => ({ look: s.material.name, sheets: s.count, sorted: s.sorted })),
       inside: this.insideIndex >= 0 ? { name: this.rows[this.insideIndex].name, depth: Number(this.depthInside.toFixed(3)), jitter: this.rows[this.insideIndex].jitter, look: this.rows[this.insideIndex].shader } : null,
-      dim: { flare: Number(this.flareDim.toFixed(3)), rays: Number(this.rayDim.toFixed(3)) },
-      // The Graphics page's Nebula opacity, over the sheets, the haze and the two dims above.
+      dim: { flare: Number(this.flareDim.toFixed(3)) },
+      // The Graphics page's Nebula opacity, over the sheets, the haze and the dim above.
       opacity: Number(this.opacity.toFixed(3)),
       haze: this.shells.map((s) => ({ look: s.look, drawn: s.mesh.visible, alpha: Number((s.material.uniforms.uAlpha.value as number).toFixed(3)) })),
       lightning: { ...this.tally, live: this.liveCount, beams: this.beams.filter((b) => b.age < b.seconds).length, damage: Number(this.tally.damage.toFixed(1)) },

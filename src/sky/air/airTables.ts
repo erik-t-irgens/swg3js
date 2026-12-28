@@ -17,8 +17,16 @@ import { chainMaterial, chainMesh } from '../../core/gpu/gpuChain.ts';
 import { FX_CAMERA } from '../../core/fx/pass.ts';
 import { AIR, AIR_SIZES, AIR_UNITS, HAZE_PASS, HAZE_REACH_M, HAZE_SIZES, HAZE_SUB, HAZE_TIER, type AirNode, type AirNodes, type AirTables, type HazeTier } from './airApi.ts';
 import { DIFFUSIVITY, GLOW_PHASE, SMOKE_STEPS } from '../look/airProfile.js';
-import { AIR_FIELD_COUNT, F, HAZE_RAYS, copyRecord, newAirRecord, recordMoved, recordWords, type AirRecord } from './airParams.ts';
+import { AIR_FIELD_COUNT, F, HAZE_RAYS, KOSCHMIEDER, copyRecord, newAirRecord, recordMoved, recordWords, type AirRecord } from './airParams.ts';
 import { MURK_STORE, MurkHeld, murkOnCard } from './murkNodes.ts';
+// The light shafts near you, which are this volume's near slices, and how its cells are read back.
+import { LAW_NUM, SHAFTS, SHAFTS_NOW, SHAFT_EDGE, SHAFT_FROM_M, SHAFT_LOOKS, SHAFT_ROUND, SHAFT_SIGHT_KM, SHAFT_SUN, SHAFT_WIDE, farSliceEnd, lawNodes, nearSliceEnd, shaftsCounted, shaftsReport } from './airShafts.ts';
+import { halfPicture } from './airPictures.ts';
+import { foldedCubic } from './hazeRead.ts';
+// What the cells are too coarse for: the thin rays between leaves and the long ones of the hills, worked along lines round the sun.
+import { FAN } from './thinRays.ts';
+import { ThinFan, fanCompute, sentWriter, thinReader } from './thinFan.ts';
+import { LongFan, longCompute, longReader } from './longFan.ts';
 // (the sky round, maker L, F) an eclipse's shadow at each sample of the air (`skyShade.ts`' card record, `gpu`)
 import { SKY_MOTION } from '../system/skyMotion.ts';
 import { SHADE_AIR } from '../system/skyShade.ts';
@@ -29,14 +37,15 @@ import { SHUT } from '../clouds/cloudSaving.ts';
 // How far the wind has carried the clouds, which the patches of the places' murk go by.
 import { CLOUD_FEED } from '../clouds/cloudTune.ts';
 import { LAND_U, SLOPE_LEAST, SUN_WIDE } from '../../world/landShadow/landRules.ts';
-import { sunReach } from '../../core/gpu/sunReach.ts';
+import { cloudAlone, sunReach } from '../../core/gpu/sunReach.ts';
+import type { LandShadowCard, LandWords } from '../../core/gpu/landShadowGpu.ts';
 import { HeldNodes, rebindTextures, type RebindWords } from '../../core/gpu/swapTexture.ts';
 import { GPU } from '../../core/gpuSwitch.ts';
 import { COMPUTE_MARKS, markComputes } from '../../core/gpu/bindingCensus.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
-const { Fn, If, Loop, abs, acos, asin, atan, clamp, cos, exp, float, instanceIndex, int, ivec2, ivec3, length, max, min, normalize, renderGroup, select, sin, sqrt, storageTexture, storageTexture3D, texture, texture3D, texture3DLoad, uint, uniform, uv, vec2, vec3, vec4 } = TSL as Any;
+const { Fn, If, Loop, abs, acos, asin, atan, clamp, cos, exp, float, floor, fract, instanceIndex, int, ivec2, ivec3, length, log, max, min, mix, normalize, renderGroup, select, sin, smoothstep, sqrt, storageTexture, storageTexture3D, texture, texture3D, texture3DLoad, textureLoad, textureSize, uint, uniform, uv, vec2, vec3, vec4 } = TSL as Any;
 
 /** The card's step counts (the twin's are `TWIN_STEPS`). */
 export const TABLE_STEPS = {
@@ -91,27 +100,33 @@ export function storeInto(f: { level: number }, out: { x: number }): void {
 /** The record's changes smaller than this share of a number draw nothing again (the slow tables). */
 export const REBUILD_SHARE = 1e-4;
 
-/** A picture a compute writes as every one of the haze's is kept, called `name`: half floats, filtered, clamped at every edge, no mips. */
-function kept<T extends Storage3DTexture | StorageTexture>(t: T, name: string): T {
-  t.type = THREE.HalfFloatType;
-  t.format = THREE.RGBAFormat;
-  t.minFilter = t.magFilter = THREE.LinearFilter;
-  t.wrapS = t.wrapT = (t as Any).wrapR = THREE.ClampToEdgeWrapping;
-  t.generateMipmaps = false;
-  t.name = name;
-  return t;
-}
+/** The shafts' laws on the card. */
+const LAW = lawNodes(TSL);
+
 /**
- * The haze's three pictures at `w` columns, `h` rows and `d` slices: the volume every drawer reads; its cells, twice as deep (each one's
- * own light in the first `d` slices, with the murk's thickness there beside it, and in the second how far that light stands under the clear
- * air's alone); and the flat one, the same for each whole column, with what the murk along it lets through.
+ * The haze's pictures at `w` columns, `h` rows and `d` slices: the volume every drawer reads; its cells, twice as deep (each one's own light
+ * in the first half, with the murk's thickness there beside it, and in the second how far that light stands under the clear air's alone, with
+ * how much of the first sun came through beside that); and the flat one, the same for each whole column, with what the murk along it lets
+ * through. The cells (`cw`, `ch`, `cd`) are the volume's own size but where the light shafts stand (`airShafts.ts`), whose volume is laid
+ * finer; then `n` of its slices are the shafts', and the last picture is how much of the sun the maps let through to each of their cells.
+ * `pages` is how many times deep the cells are: a third time where a second sun has long rays, for how much of that sun came through.
  */
-function newHaze(w: number, h: number, d: number): { volume: Storage3DTexture; cells: Storage3DTexture; flat: StorageTexture } {
-  return { volume: kept(new Storage3DTexture(w, h, d), 'air-haze'), cells: kept(new Storage3DTexture(w, h, d * 2), 'air-haze-cells'), flat: kept(new StorageTexture(w, h), 'air-haze-flat') };
+function newHaze(w: number, h: number, d: number, cw = w, ch = h, cd = d, n = 0, pages = 2): { volume: Storage3DTexture; cells: Storage3DTexture; flat: StorageTexture; shade: Storage3DTexture } {
+  return {
+    volume: halfPicture(new Storage3DTexture(w, h, d), 'air-haze'),
+    cells: halfPicture(new Storage3DTexture(cw, ch, cd * pages), 'air-haze-cells'),
+    flat: halfPicture(new StorageTexture(w, h), 'air-haze-flat'),
+    shade: halfPicture(n > 0 ? new Storage3DTexture(w, h, n) : new Storage3DTexture(1, 1, 1), 'air-shaft-shade'),
+  };
 }
 
 /** How near two ways must be to be one body's (the cosine between them, 1.8 degrees): the sun or the moon that the shade is thrown by. */
 const LIGHT_SAME = 0.9995;
+/** No sun's maps. */
+const NO_LIGHTS: never[] = [];
+
+/** Where the first of `slices` slices laid by the square of their place ends, metres. */
+const firstEndM = (slices: number): number => (HAZE_REACH_M * 0.25) / (slices * slices);
 
 const PI = Math.PI;
 const GOLDEN = PI * (3 - Math.sqrt(5));
@@ -207,6 +222,38 @@ class Tables implements AirTables {
    * in km (`AIR.frame.trueHeightKm`: below the datum too, never held).
    */
   private readonly uHaze = new THREE.Vector4(1.5, 1.5, 1.5, 0.5);
+  /** The volume's own columns, rows and slices, the cells' or the shafts' finer ones, and where its first slice ends (metres). */
+  private readonly uVolume = new THREE.Vector4(1.5, 1.5, 1.5, 0.5);
+  /**
+   * How the volume is laid where the light shafts stand (`airShafts.ts`): its near slices and its far ones, where the first end and the
+   * others begin (metres), and the logarithm of that over the first slice's end. No near slices, it is laid as the cells are.
+   */
+  private readonly uNear = new THREE.Vector4(0, 0.5, 320.5, 6.5);
+  /** The shafts' columns and rows, and one cell's width and height a metre off. */
+  private readonly uNearCell = new THREE.Vector4(1.5, 1.5, 0.5, 0.5);
+  /**
+   * The haze whose light the lit air is given besides where shade stands about, a km; how much of the maps' shade the first sun's light
+   * takes; the looks a cell takes at them; and which way their depth runs (1 nearer is more, -1 nearer is less).
+   */
+  private readonly uNearLight = new THREE.Vector4(0.5, 0.5, 16.5, 0.5);
+  /** Each map's sampling matrix, from a place off the camera. */
+  private readonly uNearMaps = [new THREE.Matrix4(), new THREE.Matrix4(), new THREE.Matrix4()];
+  /** Where the two finer maps begin toward the sun, each as a depth in the widest: what stands before that they never drew. */
+  private readonly uNearFrom = new THREE.Vector2(1.5, 1.5);
+  /** The two grids of the shade round about (`SHAFT_ROUND`): each one's middle off the camera (metres) and its cell's edge. */
+  private readonly uRound = SHAFT_ROUND.cells.map((edge) => new THREE.Vector4(0.5, 0.5, 0.5, edge));
+  /** The whole cells of the world each of them stands at, metres; which of their four halves is worked next; and whether what they hold still stands. */
+  private readonly roundAt = new Float64Array(6);
+  private roundTurn = 0;
+  private roundHolds = false;
+  /**
+   * How many times deep the cells are (`newHaze`), in x: 2, or 3 where a second sun has long rays; in y the first layer of the two grids that is
+   * worked this frame.
+   */
+  private readonly uPages = new THREE.Vector2(2, 0.5);
+  /** The thin rays and the long ones (`thinRays.ts`, `longRays.ts`): their pictures, a texel each while they do not stand, and their frame's numbers. */
+  readonly thin = new ThinFan(this.uStore);
+  readonly long = new LongFan(this.uStore);
   /** The murk of the world's places, the haze's own light alone reads it (`murkNodes.ts`). */
   private readonly murk = new MurkHeld();
   /** The quality tier the volume stands at (`HAZE_SIZES`). */
@@ -231,6 +278,22 @@ class Tables implements AirTables {
   /** The nodes over the cells, and those over the flat picture, handed a new one the same way. */
   private readonly cellNodes = new HeldNodes();
   private readonly flatNodes = new HeldNodes();
+  /** How much of the sun the maps let through to each of the shafts' cells, a picture of one texel while none stand; and the nodes over it. */
+  private shade: Storage3DTexture;
+  private readonly shadeNodes = new HeldNodes();
+  /** The two grids of the shade round about, one over the other: what each cell saw itself, and that laid over its neighbours. */
+  private readonly looks = halfPicture(new Storage3DTexture(SHAFT_ROUND.across, SHAFT_ROUND.high, SHAFT_ROUND.across * 2), 'air-shaft-looks');
+  private readonly round = halfPicture(new Storage3DTexture(SHAFT_ROUND.across, SHAFT_ROUND.high, SHAFT_ROUND.across * 2), 'air-shaft-round');
+  /**
+   * The sun's three maps' depths as the shafts' computes read them, and the nodes over each. Until a sun has drawn its own, three empty
+   * ones stand in their place: so the computes are made with the tables, behind the loading screen, whatever sun comes or goes after.
+   * Three of them, for one picture read in three places is bound once, and a program made so would read the first map for all. Each
+   * belongs to a target of its own, as the sun's do: a depth picture that belongs to none is taken for one of as many samples as the
+   * screen has, and a program made for that refuses the maps.
+   */
+  private readonly noMaps = [0, 1, 2].map(() => new THREE.RenderTarget(1, 1, { samples: 0, depthTexture: new THREE.DepthTexture(1, 1, THREE.FloatType) }).depthTexture!);
+  private readonly maps: Any[] = [...this.noMaps];
+  private readonly mapNodes = [new HeldNodes(), new HeldNodes(), new HeldNodes()];
   /** What the last remaking of the volumes did (`swapVolumes`), for the console; null until the quality moved. */
   private lastSwap: { frame: number; size: [number, number, number]; rebound: RebindWords | null } | null = null;
   readonly tMesh: THREE.Mesh;
@@ -241,6 +304,34 @@ class Tables implements AirTables {
   readonly hazeSum: Any;
   /** Both in their order, for one dispatch a frame (a kept list: three keeps its records of a dispatch by the list). */
   private readonly hazeNodes: Any[];
+  /**
+   * The light shafts' computes (`airShafts.ts`): how much of the sun gets to each near cell, what the grids of the shade round about see and
+   * its laying over their neighbours, and the sum down each column with the near slices in it, which stands in for `hazeSum`.
+   */
+  readonly shaftShade: Any;
+  readonly shaftLooks: Any;
+  readonly shaftRound: Any;
+  readonly shaftSum: Any;
+  /** What a frame dispatches with them, and with no sun to throw a shade: the volume laid the same, and no map asked. */
+  private readonly shaftNodes: Any[];
+  private readonly quietNodes: Any[];
+  /** The thin rays' compute, and the first list with it at its end. */
+  readonly thinFan: Any;
+  private readonly thinNodes: Any[];
+  /**
+   * The long rays' compute over the heights of the land it was made for, none before a land has stood, and whether its program is built: it is
+   * never sent before, when it would throw in the frame. Then the three lists with it at their end.
+   */
+  private longFan: Any = null;
+  private longWords: LandWords | null = null;
+  private longBuilt = false;
+  private longBuilding: Promise<void> = Promise.resolve();
+  private readonly makeLong: (words: LandWords) => Any;
+  private quietLong: Any[] = [];
+  private shaftLong: Any[] = [];
+  private thinLong: Any[] = [];
+  /** The list the last frame dispatched. */
+  private lastNodes: Any[];
   private readonly renderer: Any;
   /** The record the tables are made from: the twin's blended one, read by reference. */
   private record: AirRecord;
@@ -263,10 +354,12 @@ class Tables implements AirTables {
     this.svTarget.texture.name = 'air-sky-view';
     const size = HAZE_SIZES[this.hazeTier];
     this.uHaze.set(size.width, size.height, size.depth, 0.5);
-    const { volume: vol, cells, flat } = newHaze(size.width, size.height, size.depth);
+    this.uVolume.set(size.width, size.height, size.depth, firstEndM(size.depth));
+    const { volume: vol, cells, flat, shade } = newHaze(size.width, size.height, size.depth);
     this.volume = vol;
     this.cells = cells;
     this.flat = flat;
+    this.shade = shade;
     this.transmittance = this.tTarget.texture;
     this.multiScatter = this.msTarget.texture;
     this.skyView = this.svTarget.texture;
@@ -280,9 +373,20 @@ class Tables implements AirTables {
     this.hazeLight = g.hazeLight;
     this.hazeSum = g.hazeSum;
     this.hazeNodes = [g.hazeLight, g.hazeSum];
+    this.shaftShade = g.shafts.shade;
+    this.shaftLooks = g.shafts.looks;
+    this.shaftRound = g.shafts.round;
+    this.shaftSum = g.shafts.sum;
+    this.shaftNodes = [g.hazeLight, g.shafts.shade, g.shafts.looks, g.shafts.round, g.shafts.sum];
+    this.quietNodes = [g.hazeLight, g.shafts.sum];
+    this.thinFan = g.thin;
+    this.thinNodes = [...this.shaftNodes, g.thin];
+    this.makeLong = g.long;
+    this.lastNodes = this.hazeNodes;
     // Marked, so the frame report times the haze volume's computes apart. Marked, not named: a name is written into the program
     // (`bindingCensus.ts`), a mark is kept beside it.
     markComputes(this.hazeNodes, COMPUTE_MARKS.haze);
+    markComputes([g.shafts.shade, g.shafts.looks, g.shafts.round, g.shafts.sum, g.thin], COMPUTE_MARKS.haze);
     this.reads = g.reads;
     this.writeRecord();
   }
@@ -314,6 +418,23 @@ class Tables implements AirTables {
     return this.flatNodes.keep(node);
   }
 
+  /** The cells and the shafts' pictures standing now, and a node over the shade of the shafts' cells or over one of the sun's maps kept the same way. */
+  get cellsNow(): Storage3DTexture {
+    return this.cells;
+  }
+
+  get shaftPictures(): { shade: Storage3DTexture; looks: Storage3DTexture; round: Storage3DTexture; maps: readonly THREE.DepthTexture[] } {
+    return { shade: this.shade, looks: this.looks, round: this.round, maps: this.noMaps };
+  }
+
+  keepShadeNode<N>(node: N): N {
+    return this.shadeNodes.keep(node);
+  }
+
+  keepMapNode<N>(i: number, node: N): N {
+    return this.mapNodes[i].keep(node);
+  }
+
   /** The record the tables follow (the twin's blended record): read by reference, compared each frame. */
   follow(record: AirRecord): void {
     this.record = record;
@@ -329,12 +450,20 @@ class Tables implements AirTables {
     return this.reads.transmittanceToSpace(dir);
   }
 
-  hazeAt(ndc: AirNode, distanceM: AirNode): AirNode {
-    return this.reads.hazeAt(ndc, distanceM);
+  hazeAt(ndc: AirNode, distanceM: AirNode, shafts?: boolean): AirNode {
+    return this.reads.hazeAt(ndc, distanceM, shafts);
   }
 
-  skyShade(ndc: AirNode): AirNode {
-    return this.reads.skyShade(ndc);
+  skyShade(ndc: AirNode, shafts?: boolean): AirNode {
+    return this.reads.skyShade(ndc, shafts);
+  }
+
+  get shaftsStand(): boolean {
+    return this.uNear.x > 0;
+  }
+
+  raysTo(way: AirNode, distanceM: AirNode, name: string): AirNode {
+    return this.reads.raysTo(way, distanceM, name);
   }
 
   // Pass 3, wave 1 (maker V): the two tables at any height, for the clouds' light.
@@ -452,8 +581,18 @@ class Tables implements AirTables {
     } else this.writeFrame();
     this.camTurn.compose(this.zero, camera.quaternion, this.one);
     this.projInv.copy(camera.projectionMatrixInverse);
-    // The quality moved (a menu's): the volumes made again before the computes write them and the scene's passes read the haze's.
-    if (this.hazeTier !== HAZE_TIER.name) this.sizeHaze(HAZE_TIER.name);
+    // The quality, the shafts' switch or the Shadows one moved (a menu's), or the land did: the pictures made again before the computes write
+    // them and the scene's passes read the haze's. With Shadows off neither a wall nor a hill throws a shade in the air, so none stand. By night
+    // they do, resting: to lay the volume anew at sundown would be a stop in play. The long rays stand where a land stands that their program
+    // is built for.
+    const near = SHAFTS.on && HAZE_PASS.stands && shaftsCounted() && r.shadowMap.enabled ? SHAFTS.slices : 0;
+    const thin = near > 0 ? SHAFTS.thin : 0;
+    const words = this.landNow();
+    if (words !== null && words !== this.longWords) void this.standLand();
+    const long = near > 0 && words !== null && this.longBuilt ? SHAFTS.long : 0;
+    const suns = long > 0 && AIR.frame.sun2 ? 2 : 1;
+    if (this.hazeTier !== HAZE_TIER.name || this.uNear.x !== near || this.thin.ways !== thin || this.long.lines !== long || this.long.suns !== suns || (near > 0 && (this.uNear.y !== SHAFTS.far || this.uNearCell.x !== SHAFTS.cols || this.uNearCell.y !== SHAFTS.rows))) this.sizeHaze(HAZE_TIER.name, near, thin, long, suns);
+    const shaded = near > 0 && this.tellShafts(camera);
     // The camera against the one the shade is laid for: both places in doubles, and only what is between them handed to the card.
     const cw = camera.matrixWorld.elements;
     this.uSunCam.x = cw[12] - SUN_CAM[0];
@@ -467,6 +606,7 @@ class Tables implements AirTables {
     y.y = (2 * e[0]) / this.uHaze.x;
     y.z = (2 * e[5]) / this.uHaze.y;
     this.tellWhose();
+    const nodes = near > 0 ? this.tellRays(shaded) : this.hazeNodes;
     this.murk.write(cw, this.record, CLOUD_FEED.drift);
     this.uStore.y = HAZE_PASS.stands ? 1 : 0;
     const prev = r.getRenderTarget();
@@ -478,11 +618,158 @@ class Tables implements AirTables {
     }
     // In a room neither the world nor the sky is seen from (`cloudSaving.ts`) no pixel reads the volume, so it is left as it is, but for
     // one filled at another factor than the one it would be read back by now.
-    if (!SHUT.now || this.hazeStore !== this.uStore.x) {
-      r.compute(this.hazeNodes);
+    const worked = !SHUT.now || this.hazeStore !== this.uStore.x;
+    if (worked) {
+      r.compute(nodes);
       this.hazeStore = this.uStore.x;
     }
+    this.roundHolds = worked && shaded;
+    this.lastNodes = nodes;
     this.ready = true;
+  }
+
+  /**
+   * The light shafts for this frame (`airShafts.ts`): the sun's maps as they were last drawn, a frame ago or longer where one is held, each
+   * with the matrix it was drawn by, so a shade stands where it stood in the world and only what moved itself is late; and the grids of the
+   * shade round about, put down on whole cells of the world. Answers whether there is a sun to throw a shade.
+   */
+  private tellShafts(camera: THREE.PerspectiveCamera): boolean {
+    const lights = (SHAFT_SUN.node?.lights ?? NO_LIGHTS) as { shadow: Any }[];
+    let maps = lights.length === 3;
+    for (let i = 0; i < 3 && maps; i++) maps = !!lights[i].shadow.map?.depthTexture;
+    for (let i = 0; i < 3; i++) {
+      const map = maps ? lights[i].shadow.map.depthTexture : this.noMaps[i];
+      if (map === this.maps[i]) continue;
+      this.maps[i] = map;
+      this.mapNodes[i].setAll(map);
+    }
+    const N = this.uNear;
+    if (maps) {
+      N.z = SHAFT_SUN.node.maxFar;
+      N.w = Math.log(N.z / SHAFT_FROM_M);
+    }
+    const e = this.projInv.elements;
+    const cell = this.uNearCell;
+    cell.z = (2 * e[0]) / cell.x;
+    cell.w = (2 * e[5]) / cell.y;
+    const L = this.uNearLight;
+    // The strength from the sight: the haze air has that one sees so far through, less what this world's has (`setVisibility`'s own rule).
+    const r = this.record;
+    const lack = ((KOSCHMIEDER * SHAFTS.strength) / SHAFT_SIGHT_KM - r[F.rayG] - r[F.mieS] - r[F.mieA]) * r[F.mieAlbedo];
+    L.x = lack > 0 ? lack : 0;
+    L.z = SHAFTS.looks;
+    // The maps are drawn for the sun by day and for the moon by night: only the first sun's light is shaded here, by its own maps, and as
+    // much as its disc stands over the horizon.
+    let share = 0;
+    if (maps && SHAFT_SUN.light.visible) {
+      const a = SHAFT_SUN.light.position;
+      const b = SHAFT_SUN.light.target.position;
+      const f = AIR.frame.sunDir;
+      const x = a.x - b.x;
+      const y = a.y - b.y;
+      const z = a.z - b.z;
+      let up = Math.min(Math.max(f.y / SUN_WIDE, 0), 1);
+      up = up * up * (3 - 2 * up);
+      if ((x * f.x + y * f.y + z * f.z) / Math.sqrt(x * x + y * y + z * z) > LIGHT_SAME) share = up * lights[0].shadow.intensity;
+      L.w = SHAFT_SUN.node.camera?.reversedDepth === true ? 1 : -1;
+    }
+    L.y = share;
+    SHAFTS_NOW.haze = L.x;
+    SHAFTS_NOW.sun = share;
+    if (share === 0) return false;
+    // Each matrix taken from the world's middle to the camera in doubles: a place off the camera is all the card is handed.
+    const c = camera.matrixWorld.elements;
+    for (let i = 0; i < 3; i++) {
+      const m = this.uNearMaps[i].copy(lights[i].shadow.matrix).elements;
+      for (let k = 0; k < 4; k++) m[12 + k] += m[k] * c[12] + m[4 + k] * c[13] + m[8 + k] * c[14];
+    }
+    // All three look the same way, so where a finer one begins is one depth of the widest: how far that is before the camera by the finer
+    // one's own scale, told in the widest's.
+    const w = this.uNearMaps[2].elements;
+    for (let i = 0; i < 2; i++) {
+      const m = this.uNearMaps[i].elements;
+      const scale = (w[2] * m[2] + w[6] * m[6] + w[10] * m[10]) / (m[2] * m[2] + m[6] * m[6] + m[10] * m[10]);
+      const from = w[14] + ((L.w > 0 ? 1 : 0) - m[14]) * scale;
+      if (i === 0) this.uNearFrom.x = from;
+      else this.uNearFrom.y = from;
+    }
+    // The grids stand in the world, so what they hold is good for the next frames too, and a frame works one half of one of them in its turn: a
+    // shade that moves is four frames late in them at the most. All of both where one has moved on by a cell, or where the frame before left
+    // nothing in them.
+    let whole = !this.roundHolds;
+    const was = this.roundAt;
+    for (let i = 0; i < 2; i++) {
+      const g = this.uRound[i];
+      for (let k = 0; k < 3; k++) {
+        const at = Math.round(c[12 + k] / g.w) * g.w;
+        if (at !== was[i * 3 + k]) whole = true;
+        was[i * 3 + k] = at;
+      }
+      g.x = was[i * 3] - c[12];
+      g.y = was[i * 3 + 1] - c[13];
+      g.z = was[i * 3 + 2] - c[14];
+    }
+    if (whole) this.roundTurn = 0;
+    this.uPages.y = this.roundTurn * ROUND_HALF;
+    this.roundTurn = whole || this.roundTurn === 3 ? 0 : this.roundTurn + 1;
+    const cells = whole ? ROUND_CELLS * 4 : ROUND_CELLS;
+    if (this.shaftLooks.count !== cells) {
+      this.shaftLooks.count = cells;
+      this.shaftRound.count = cells;
+    }
+    return true;
+  }
+
+  /**
+   * Which of the thin rays and the long ones are worked this frame, and what is dispatched for it. The thin ones are the near cells' own put
+   * right, so they go out with the light those are worked by (`shaded`). The long ones are the land's shade put right, for each sun by itself:
+   * the first while the land is walked for it (`tellWhose`), the second while it is up, and neither on a world whose land throws none.
+   */
+  private tellRays(shaded: boolean): Any[] {
+    const thin = shaded && this.thin.ways > 0;
+    if (thin) this.thin.tell(SHAFT_SUN.node.lights, this.uNear);
+    else this.thin.rest();
+    const stands = this.long.lines > 0;
+    const first = stands && this.uWhose.x > 0 && LAND_U.suns[0].a.w > 0;
+    const second = stands && this.long.suns > 1 && this.uRays.w > 0 && LAND_U.suns[1].a.w > 0;
+    this.long.tell(first, second, this.uNear, LAND_U.suns);
+    if (!first && !second) return thin ? this.thinNodes : shaded ? this.shaftNodes : this.quietNodes;
+    // A second sun's lines come after the first's, so while it is down they are left out.
+    const count = this.long.threads(second);
+    if (this.longFan.count !== count) this.longFan.count = count;
+    return thin ? this.thinLong : shaded ? this.shaftLong : this.quietLong;
+  }
+
+  /** The heights of the land standing now, null where none does. */
+  private landNow(): LandWords | null {
+    return (GPU.rt?.land() as unknown as LandShadowCard | undefined)?.words ?? null;
+  }
+
+  /**
+   * The long rays' program made over the heights of the land standing now, whether they are on or not, so that no switch and no quality
+   * builds one. The world asks behind its loading screen, where the land's own walk is built, and waits for the answer; a frame that finds
+   * another land standing asks for it too, and sends nothing until it is built.
+   */
+  standLand(): Promise<void> {
+    const words = this.landNow();
+    if (words === null || words === this.longWords) return this.longBuilding;
+    this.longFan?.dispose();
+    const fan = this.makeLong(words);
+    markComputes([fan], COMPUTE_MARKS.haze);
+    this.longFan = fan;
+    this.longWords = words;
+    this.longBuilt = false;
+    this.quietLong = [...this.quietNodes, fan];
+    this.shaftLong = [...this.shaftNodes, fan];
+    this.thinLong = [...this.thinNodes, fan];
+    // Two may be building at once and end in either order: one that is no longer wanted says nothing.
+    this.longBuilding = Promise.resolve(this.renderer.compileComputeAsync([fan])).then(
+      () => {
+        if (this.longWords === words) this.longBuilt = true;
+      },
+      (err: unknown) => console.warn('air: the long rays\' program was not built, the hills throw none', err),
+    );
+    return this.longBuilding;
   }
 
   /**
@@ -522,38 +809,69 @@ class Tables implements AirTables {
     }
   }
 
-  /** The haze at a quality tier's size: the computes' numbers, how many cells and columns they run, and the volumes made again. */
-  private sizeHaze(tier: HazeTier): void {
+  /**
+   * The world is left, and no frame of the air comes in space or between worlds that would see that nothing of the light shafts stands: what
+   * their pictures take of the card is let go here. The next world's first frame, behind its loading screen, makes them again.
+   */
+  letGo(): void {
+    if (this.uNear.x > 0) this.sizeHaze(HAZE_TIER.name, 0, 0, 0, 1);
+  }
+
+  /**
+   * The haze at a quality tier's size, with `near` slices of light shafts before its far ones (nought: none stand, and the volume is laid as
+   * the cells are), `thin` ways of thin rays and `long` lines of long ones for `suns` suns (nought: none): the computes' numbers, how many
+   * cells and columns they run, and the pictures made again.
+   */
+  private sizeHaze(tier: HazeTier, near: number, thin: number, long: number, suns: number): void {
     const s = HAZE_SIZES[tier];
     this.hazeTier = tier;
     const g = this.uHaze;
     g.x = s.width;
     g.y = s.height;
     g.z = s.depth;
-    this.swapVolumes(s.width, s.height, s.depth);
+    const V = this.uVolume;
+    const N = this.uNear;
+    N.x = near;
+    if (near > 0) {
+      N.y = SHAFTS.far;
+      this.uNearCell.x = SHAFTS.cols;
+      this.uNearCell.y = SHAFTS.rows;
+      V.set(SHAFTS.cols, SHAFTS.rows, near + SHAFTS.far, SHAFT_FROM_M);
+    } else V.set(s.width, s.height, s.depth, firstEndM(s.depth));
+    SHAFTS_NOW.sun = 0;
+    this.uPages.x = suns + 1;
+    this.thin.rest();
+    this.long.rest();
+    this.swapVolumes(thin, long, suns);
     this.hazeStore = 0;
     this.hazeLight.count = s.width * s.height * s.depth;
     this.hazeSum.count = s.width * s.height;
+    this.shaftShade.count = SHAFTS.cols * SHAFTS.rows * near;
+    this.shaftSum.count = SHAFTS.cols * SHAFTS.rows;
   }
 
   /**
-   * The haze's three pictures made again at `w` by `h` by `d` (`newHaze`): a new texture each, every node over the old one handed it,
+   * The haze's pictures made again at the sizes standing now (`newHaze`): a new texture each, every node over the old one handed it,
    * every bind group three lists as holding the old one made again over it, but for a group with a binding a page resize has
    * emptied, which takes the new texture and is left for three to make (`swapTexture.ts`, which says why, and why three's
    * own resize left a draw binding the destroyed one), and only then the old one let go. Three's `Storage3DTexture.setSize`
    * destroyed the volume in place, and the sea's classic material, which three refreshes only in part, kept drawing with it.
    */
-  private swapVolumes(w: number, h: number, d: number): void {
-    const old = [this.volume, this.cells, this.flat];
-    const { volume: vol, cells, flat } = newHaze(w, h, d);
+  private swapVolumes(thin: number, long: number, suns: number): void {
+    const old = [this.volume, this.cells, this.flat, this.shade, this.thin.picture, this.thin.sent, this.long.picture];
+    const { x: w, y: h, z: d } = this.uVolume;
+    const { volume: vol, cells, flat, shade } = newHaze(w, h, d, this.uHaze.x, this.uHaze.y, this.uHaze.z, this.uNear.x, this.uPages.x);
     this.volume = vol;
     this.haze = vol;
     this.cells = cells;
     this.flat = flat;
+    this.shade = shade;
     this.volumeNodes.setAll(vol);
     this.cellNodes.setAll(cells);
     this.flatNodes.setAll(flat);
-    const rebound = rebindTextures(this.renderer, old, () => [vol, cells, flat]);
+    this.shadeNodes.setAll(shade);
+    const now = [vol, cells, flat, shade, ...this.thin.lay(thin, w, h, this.uNear.x), this.long.lay(long, this.uNear.y, suns)];
+    const rebound = rebindTextures(this.renderer, old, () => now);
     this.lastSwap = { frame: this.frames, size: [w, h, d], rebound };
     // A recorded bundle replays the groups it was recorded with: every one recorded again (a solid hazes itself, and so binds
     // the volume, where the scene target carries no see-through layer).
@@ -582,7 +900,8 @@ class Tables implements AirTables {
     } finally {
       r.setRenderTarget(prev);
     }
-    if (typeof r.compileComputeAsync === 'function') jobs.push(Promise.resolve(r.compileComputeAsync(this.hazeNodes)).catch(() => {}));
+    // The shafts' computes and the rays' with the haze's own, whether they stand or not, so that no switch and no quality builds one.
+    if (typeof r.compileComputeAsync === 'function') jobs.push(Promise.resolve(r.compileComputeAsync([this.hazeSum, ...this.thinNodes])).catch(() => {}), this.standLand());
     await Promise.all(jobs);
     this.frame(camera);
   }
@@ -619,7 +938,7 @@ class Tables implements AirTables {
   }
 
   /** The haze volume's probe: a float target of its slices laid down one under another and the draw that copies them (the proof's alone, made when it is asked for). */
-  private hazeProbe: { tier: HazeTier; target: THREE.RenderTarget; mesh: THREE.Mesh } | null = null;
+  private hazeProbe: { size: string; target: THREE.RenderTarget; mesh: THREE.Mesh } | null = null;
 
   /**
    * The haze volume read back as floats (the proof's: held against the twin's direct sums along each texel's ray), with the camera
@@ -630,10 +949,11 @@ class Tables implements AirTables {
    * past the planet's sphere to each slice's own distance, a sample under the sphere taken at the sphere (the twin's
    * `viewRadiance(..., pastGround = true)` from `bottom + trueHeightKm`).
    */
-  async readHaze(): Promise<{ record: number[]; camTurn: number[]; projInv: number[]; view: number[]; trueHeightKm: number; sun: number[]; sun2: number[]; moon: number[]; sunTop: number[]; sun2Top: number[]; moonTop: number[]; gain: number[]; store: number; width: number; height: number; depth: number; volume: Float32Array }> {
+  async readHaze(): Promise<{ record: number[]; camTurn: number[]; projInv: number[]; view: number[]; trueHeightKm: number; sun: number[]; sun2: number[]; moon: number[]; sunTop: number[]; sun2Top: number[]; moonTop: number[]; gain: number[]; store: number; width: number; height: number; depth: number; endsM: number[]; volume: Float32Array }> {
     const r = this.renderer;
-    const { width: W, height: H, depth: D } = HAZE_SIZES[this.hazeTier];
-    if (this.hazeProbe && this.hazeProbe.tier !== this.hazeTier) {
+    const { x: W, y: H, z: D } = this.uVolume;
+    const size = `${W} ${H} ${D}`;
+    if (this.hazeProbe && this.hazeProbe.size !== size) {
       this.hazeProbe.target.dispose();
       (this.hazeProbe.mesh.material as THREE.Material).dispose();
       this.hazeProbe = null;
@@ -659,7 +979,7 @@ class Tables implements AirTables {
       } finally {
         r.setRenderTarget(prev);
       }
-      this.hazeProbe = { tier: this.hazeTier, target, mesh };
+      this.hazeProbe = { size, target, mesh };
     }
     const p = this.hazeProbe;
     const words = {
@@ -689,7 +1009,16 @@ class Tables implements AirTables {
     for (let i = 0; i < volume.length; i++) volume[i] = half ? THREE.DataUtils.fromHalfFloat(raw[i]) : raw[i];
     // The haze's light (its texels' rgb) read back in the scene's units; what gets through (a share) is stored as it is.
     unstore(volume, this.uStore.x);
-    return { ...words, store: this.uStore.x, width: W, height: H, depth: D, volume };
+    return { ...words, store: this.uStore.x, width: W, height: H, depth: D, endsM: this.endsM(), volume };
+  }
+
+  /** How far each slice of the volume standing now ends from the eye, metres (`sliceEnd` and `sliceSteps` in `makeGraphs`). */
+  private endsM(): number[] {
+    const N = this.uNear;
+    return Array.from({ length: this.uVolume.z }, (_, i) => {
+      if (N.x === 0) return HAZE_REACH_M * ((i + 0.5) / this.uVolume.z) ** 2;
+      return i < N.x ? nearSliceEnd(LAW_NUM, i, N.x, N.w) : farSliceEnd(LAW_NUM, (i - N.x + 1) / N.y, N.z, HAZE_REACH_M - N.z);
+    });
   }
 
   /**
@@ -723,7 +1052,7 @@ class Tables implements AirTables {
       r.setRenderTarget(prev);
       await idle();
       const t0 = performance.now();
-      for (let i = 0; i < n; i++) r.compute(this.hazeNodes);
+      for (let i = 0; i < n; i++) r.compute(this.lastNodes);
       await idle();
       out.haze = (performance.now() - t0) / n;
       await idle();
@@ -748,6 +1077,12 @@ class Tables implements AirTables {
       steps: TABLE_STEPS,
       // The haze volume as it stands, and its last remaking (the bind groups made again over the new volume; null until the quality moved).
       haze: { quality: this.hazeTier, ...HAZE_SIZES[this.hazeTier] },
+      // The volume the drawers read, finer than the cells while the light shafts stand, and what the shafts make of this frame.
+      volume: { columns: this.uVolume.x, rows: this.uVolume.y, slices: this.uVolume.z, near: this.uNear.x },
+      shafts: { ...shaftsReport(), computes: this.lastNodes.length },
+      // The thin rays and the long ones: whether the last frame worked them, what they are laid in, and what that takes of the card's memory.
+      thinRays: { worked: this.thin.sun.w > 0.5, lines: FAN.lines, ways: this.thin.ways, distances: this.thin.ways > 0 ? this.thin.law.y : 0, MB: +this.thin.mb.toFixed(1) },
+      longRays: { worked: [this.long.on.x > 0.5, this.long.on.y > 0.5], built: this.longBuilt, lines: this.long.lines, distances: this.long.lines > 0 ? this.long.far : 0, suns: this.long.suns, MB: +this.long.mb.toFixed(1) },
       hazeRemade: this.lastSwap,
       rebuilds: this.rebuilds,
       lastRebuild: { frame: this.lastRebuildFrame, framesAgo: this.lastRebuildFrame < 0 ? null : this.frames - this.lastRebuildFrame, why: this.lastRebuildWhy },
@@ -757,8 +1092,8 @@ class Tables implements AirTables {
   }
 
   /** The uniform objects, for the graphs (built once). */
-  get u(): { u0: THREE.Vector4; u1: THREE.Vector4; u2: THREE.Vector4; u3: THREE.Vector4; u4: THREE.Vector4; u5: THREE.Vector3; u6: THREE.Vector4; u7: THREE.Vector4; u8: THREE.Vector4; view: THREE.Vector4; sun: THREE.Vector3; sun2: THREE.Vector3; moon: THREE.Vector3; sunTop: THREE.Vector3; sun2Top: THREE.Vector3; moonTop: THREE.Vector3; gain: THREE.Vector3; sunRadius: THREE.Vector2; store: THREE.Vector2; camTurn: THREE.Matrix4; projInv: THREE.Matrix4; volume: Storage3DTexture; cells: Storage3DTexture; shade: THREE.Vector4[]; sunAir: THREE.Vector3; sun2Air: THREE.Vector3; bodyTop: THREE.Vector3; ringDir: THREE.Vector4; ringTop: THREE.Vector4; sunCam: THREE.Vector4; haze: THREE.Vector4; rays: THREE.Vector4; whose: THREE.Vector4; murk: MurkHeld; flat: StorageTexture } {
-    return { u0: this.u0, u1: this.u1, u2: this.u2, u3: this.u3, u4: this.u4, u5: this.u5, u6: this.u6, u7: this.u7, u8: this.u8, view: this.uView, sun: this.uSun, sun2: this.uSun2, moon: this.uMoon, sunTop: this.uSunTop, sun2Top: this.uSun2Top, moonTop: this.uMoonTop, gain: this.uGain, sunRadius: this.uSunRadius, store: this.uStore, camTurn: this.camTurn, projInv: this.projInv, volume: this.volume, cells: this.cells, shade: this.uShade, sunAir: this.uSunAir, sun2Air: this.uSun2Air, bodyTop: this.uBodyTop, ringDir: this.uRingDir, ringTop: this.uRingTop, sunCam: this.uSunCam, haze: this.uHaze, rays: this.uRays, whose: this.uWhose, murk: this.murk, flat: this.flat };
+  get u(): { u0: THREE.Vector4; u1: THREE.Vector4; u2: THREE.Vector4; u3: THREE.Vector4; u4: THREE.Vector4; u5: THREE.Vector3; u6: THREE.Vector4; u7: THREE.Vector4; u8: THREE.Vector4; view: THREE.Vector4; sun: THREE.Vector3; sun2: THREE.Vector3; moon: THREE.Vector3; sunTop: THREE.Vector3; sun2Top: THREE.Vector3; moonTop: THREE.Vector3; gain: THREE.Vector3; sunRadius: THREE.Vector2; store: THREE.Vector2; camTurn: THREE.Matrix4; projInv: THREE.Matrix4; volume: Storage3DTexture; cells: Storage3DTexture; shade: THREE.Vector4[]; sunAir: THREE.Vector3; sun2Air: THREE.Vector3; bodyTop: THREE.Vector3; ringDir: THREE.Vector4; ringTop: THREE.Vector4; sunCam: THREE.Vector4; haze: THREE.Vector4; rays: THREE.Vector4; whose: THREE.Vector4; murk: MurkHeld; flat: StorageTexture; volumeSize: THREE.Vector4; near: THREE.Vector4; nearCell: THREE.Vector4; nearLight: THREE.Vector4; nearMaps: THREE.Matrix4[]; nearFrom: THREE.Vector2; round: THREE.Vector4[]; pages: THREE.Vector2 } {
+    return { u0: this.u0, u1: this.u1, u2: this.u2, u3: this.u3, u4: this.u4, u5: this.u5, u6: this.u6, u7: this.u7, u8: this.u8, view: this.uView, sun: this.uSun, sun2: this.uSun2, moon: this.uMoon, sunTop: this.uSunTop, sun2Top: this.uSun2Top, moonTop: this.uMoonTop, gain: this.uGain, sunRadius: this.uSunRadius, store: this.uStore, camTurn: this.camTurn, projInv: this.projInv, volume: this.volume, cells: this.cells, shade: this.uShade, sunAir: this.uSunAir, sun2Air: this.uSun2Air, bodyTop: this.uBodyTop, ringDir: this.uRingDir, ringTop: this.uRingTop, sunCam: this.uSunCam, haze: this.uHaze, rays: this.uRays, whose: this.uWhose, murk: this.murk, flat: this.flat, volumeSize: this.uVolume, near: this.uNear, nearCell: this.uNearCell, nearLight: this.uNearLight, nearMaps: this.uNearMaps, nearFrom: this.uNearFrom, round: this.uRound, pages: this.uPages };
   }
 
   /** The targets' textures, for the graphs. */
@@ -770,15 +1105,25 @@ class Tables implements AirTables {
 interface GraphReads {
   skyRadiance(dir: AirNode): AirNode;
   transmittanceToSpace(dir: AirNode): AirNode;
-  hazeAt(ndc: AirNode, distanceM: AirNode): AirNode;
-  skyShade(ndc: AirNode): AirNode;
+  hazeAt(ndc: AirNode, distanceM: AirNode, shafts?: boolean): AirNode;
+  skyShade(ndc: AirNode, shafts?: boolean): AirNode;
+  raysTo(way: AirNode, distanceM: AirNode, name: string): AirNode;
   // Pass 3, wave 1 (maker V): the transmittance and the multiple scattering at any height (km over the surface).
   transmittanceAt(heightKm: AirNode, mu: AirNode): AirNode;
   multiScatterAt(heightKm: AirNode, muS: AirNode): AirNode;
 }
 
-/** The node graphs: the three drawn tables, the haze's two computes and the readers, over the tables' uniform objects and targets. */
-function makeGraphs(t: Tables): { transmittance: NodeMaterial; multiScatter: NodeMaterial; skyView: NodeMaterial; hazeLight: Any; hazeSum: Any; nodes: AirNodes; reads: GraphReads } {
+/** The layers and the cells of one half of one of the two grids of the shade round about. */
+const ROUND_HALF = SHAFT_ROUND.across / 2;
+const ROUND_CELLS = SHAFT_ROUND.across * SHAFT_ROUND.high * ROUND_HALF;
+/** Where the shade round about reads its neighbours, in cells off its own middle: eight filtered reads, over which three cells each way weigh 3, 2 and 3. */
+const ROUND_READS: readonly (readonly [number, number, number])[] = [-0.75, 0.75].flatMap((x) => [-0.75, 0.75].flatMap((y) => [-0.75, 0.75].map((z) => [x, y, z] as const)));
+
+/**
+ * The node graphs: the three drawn tables, the haze's computes, the rays' (the long ones' made over the heights of a land) and the readers, over
+ * the tables' uniform objects and targets.
+ */
+function makeGraphs(t: Tables): { transmittance: NodeMaterial; multiScatter: NodeMaterial; skyView: NodeMaterial; hazeLight: Any; hazeSum: Any; shafts: { shade: Any; looks: Any; round: Any; sum: Any }; thin: Any; long: (words: LandWords) => Any; nodes: AirNodes; reads: GraphReads } {
   const U = t.u;
   const T = t.targets;
   // Every number in the render group, read once a render (and at every compute dispatch, which refreshes all its
@@ -1131,6 +1476,9 @@ function makeGraphs(t: Tables): { transmittance: NodeMaterial; multiScatter: Nod
   const sunCam = live(U.sunCam);
   const rays = live(U.rays);
   const whose = live(U.whose);
+  // How many times deep the cells are (`newHaze`), and the first layer worked of the shade round about.
+  const paged = live(U.pages);
+  const pages = paged.x;
   // The murk of the world's places (`murkNodes.ts`).
   const murk = murkOnCard(U.murk);
   // The two slow tables read by a height over the sphere, km from nought to the air's top, and never by a distance from the planet's
@@ -1173,17 +1521,18 @@ function makeGraphs(t: Tables): { transmittance: NodeMaterial; multiScatter: Nod
   /**
    * The air `tm` km along the way `d` from the camera's own height, below the datum too: the place off the planet's middle and its
    * distance (for the lights' angles there alone), its height, the medium's densities, the smoke's, and what it takes out of the light.
+   * `name` begins the names they are kept by, for a program that asks more than once.
    */
-  const airAlong = (d: Any, tm: Any): { p: Any; rr: Any; h: Any; m: Any; dS: Any; sigma: Any } => {
-    const r = bottom.add(hz.w).toVar('airHzR');
-    const p = vec3(d.x.mul(tm), r.add(d.y.mul(tm)), d.z.mul(tm)).toVar('airHP');
-    const rr = p.length().toVar('airHR');
+  const airAlong = (d: Any, tm: Any, name = 'airH'): { p: Any; rr: Any; h: Any; m: Any; dS: Any; sigma: Any } => {
+    const r = bottom.add(hz.w).toVar(`${name}zR`);
+    const p = vec3(d.x.mul(tm), r.add(d.y.mul(tm)), d.z.mul(tm)).toVar(`${name}P`);
+    const rr = p.length().toVar(`${name}R`);
     // The height: the camera's own and what the ray has climbed since (its slope, and the planet's curve falling away under it as the
     // small term it is), no great length taken off another. A sample under the sphere is taken at the sphere straight over it.
-    const h = clamp(hz.w.add(tm.mul(r.mul(d.y).mul(2).add(tm)).div(rr.add(r))), 0, airDeep).toVar('airHH');
-    const m = densities(h).toVar('airHM');
-    const dS = smokeAt(h).toVar('airHDS');
-    const sigma = extinction(m).add(smokeE.mul(dS)).toVar('airHSig');
+    const h = clamp(hz.w.add(tm.mul(r.mul(d.y).mul(2).add(tm)).div(rr.add(r))), 0, airDeep).toVar(`${name}H`);
+    const m = densities(h).toVar(`${name}M`);
+    const dS = smokeAt(h).toVar(`${name}DS`);
+    const sigma = extinction(m).add(smokeE.mul(dS)).toVar(`${name}Sig`);
     return { p, rr, h, m, dS, sigma };
   };
   // The haze is worked in two programs. The lights' part, the dear one, is a thread a cell: the card works a cell's few looks side by
@@ -1219,6 +1568,8 @@ function makeGraphs(t: Tables): { transmittance: NodeMaterial; multiScatter: Nod
     const murky = murk.on().toVar('airHcMurky');
     const both = vec3(0).toVar('airHcBoth');
     const own = float(0).toVar('airHcOwn');
+    const lit = float(0).toVar('airHcLit');
+    const second = float(0).toVar('airHcSecond');
     Loop({ start: 0, end: HAZE_SUB, type: 'int', condition: '<', name: 'k' }, ({ k }: Any) => {
       const tm = from.add(dt.mul(float(k).add(0.5))).toVar('airHTm');
       const { p, rr, h, m, dS, sigma } = airAlong(d, tm);
@@ -1264,6 +1615,8 @@ function makeGraphs(t: Tables): { transmittance: NodeMaterial; multiScatter: Nod
       const took = straight(top1, by1.mul(float(1).sub(lit1)), d.dot(sunDir), sR, sM, sS)
         .add(straight(top2, by2.mul(float(1).sub(lit2)), d.dot(sun2Dir), sR, sM, sS))
         .add(straight(moonTop, by3.mul(float(1).sub(lit3)), d.dot(moonDir), sR, sM, sS));
+      lit.addAssign(max(float(1).sub(rays.x.mul(float(1).sub(lit1))), 0).div(HAZE_SUB));
+      second.addAssign(max(float(1).sub(rays.x.mul(float(1).sub(lit2))), 0).div(HAZE_SUB));
       const less = min(took.mul(rays.x), S).toVar('airHLess');
       const share = exp(depth.negate()).mul(stepIntegral(sigma, dt)).toVar('airHShare');
       L.addAssign(share.mul(S.sub(less)));
@@ -1308,8 +1661,28 @@ function makeGraphs(t: Tables): { transmittance: NodeMaterial; multiScatter: Nod
       cell.toStack();
     };
     keep(one, min(own.mul(MURK_STORE), AIR_STORE_MOST), int(iz));
-    keep(other, 1, int(iz).add(int(hz.z)));
+    // Beside the second, how much of the first sun the clouds and the land let through to the cell: what the shafts' maps stand in front of.
+    keep(other, lit, int(iz).add(int(hz.z)));
+    // And on a third page how much of a second sun did, for that one's long rays.
+    If(pages.greaterThan(2.5), () => {
+      keep(vec3(0), second, int(iz).add(int(hz.z).mul(2)));
+    });
   })().compute(U.haze.x * U.haze.y * U.haze.z, [64]);
+  /**
+   * Slice `i` of a column stored as it is passed: the light so far (`L`) as the cells hold it, times the frame's store as the sky view's is,
+   * and what gets through, a share, as it is: the air's mean (`Tr`) and the murk's (`by`).
+   */
+  const keepSlice = (ix: Any, iy: Any, i: Any, L: Any, Tr: Any, by: Any): void => {
+    const slice = t.keepVolumeNode(storageTexture3D(U.volume, ivec3(int(ix), int(iy), i), vec4(min(L.mul(gain), AIR_STORE_MOST), Tr.x.add(Tr.y).add(Tr.z).div(3).mul(by))));
+    slice.toWriteOnly();
+    slice.toStack();
+  };
+  /** The whole column's two numbers for the flat picture. Nought, and all of it let through, while no haze pass stands to put the sky right by it (`HAZE_PASS`). */
+  const keepFlat = (ix: Any, iy: Any, gone: Any, by: Any): void => {
+    const flat = t.keepFlatNode(storageTexture(U.flat, ivec2(int(ix), int(iy)), vec4(clamp(gone.mul(gain).mul(store.y), -AIR_STORE_MOST, AIR_STORE_MOST), select(store.y.greaterThan(0.5), by, float(1)))));
+    flat.toWriteOnly();
+    flat.toStack();
+  };
   /**
    * Each column's cells summed from the camera outward, each slice stored as it is passed: the light so far and what gets through. What
    * the shade keeps out is summed the same way beside it, and the whole column's is the flat picture's.
@@ -1351,22 +1724,470 @@ function makeGraphs(t: Tables): { transmittance: NodeMaterial; multiScatter: Nod
         gone.addAssign(Tr.mul(less).mul(depth));
       });
       Tr.mulAssign(exp(depth.negate()));
-      // The light as the cells hold it, times the frame's store as the sky view's is; what gets through, a share, as it is.
-      const slice = t.keepVolumeNode(storageTexture3D(U.volume, ivec3(int(ix), int(iy), i), vec4(min(L.mul(gain), AIR_STORE_MOST), Tr.x.add(Tr.y).add(Tr.z).div(3).mul(by))));
-      slice.toWriteOnly();
-      slice.toStack();
+      keepSlice(ix, iy, i, L, Tr, by);
     });
     If(murky, () => {
       gone.assign(alone.mul(by).sub(L));
     });
-    // Nought, and all of it let through, while no haze pass stands to put the sky right by it (`HAZE_PASS`).
-    const flat = t.keepFlatNode(storageTexture(U.flat, ivec2(int(ix), int(iy)), vec4(clamp(gone.mul(gain).mul(store.y), -AIR_STORE_MOST, AIR_STORE_MOST), select(store.y.greaterThan(0.5), by, float(1)))));
-    flat.toWriteOnly();
-    flat.toStack();
+    keepFlat(ix, iy, gone, by);
   })().compute(U.haze.x * U.haze.y, [64]);
+
+  /**
+   * How a picture of `size` columns and rows is read at `at` across the screen (0 to 1) through the smooth reading's four places
+   * (`hazeRead.ts`): answers what takes `one`, which reads it, so that several pages read at one place ask for the places once.
+   */
+  const smoothly = (at: Any, size: Any): ((one: (at: Any) => Any) => Any) => {
+    const p = at.mul(size).sub(0.5).toVar();
+    const i = floor(p).toVar();
+    const x = foldedCubic(p.x.sub(i.x), { float });
+    const y = foldedCubic(p.y.sub(i.y), { float });
+    const x0 = i.x.add(x.a).add(0.5).div(size.x).toVar();
+    const x1 = i.x.add(x.b).add(0.5).div(size.x).toVar();
+    const y0 = i.y.add(y.a).add(0.5).div(size.y).toVar();
+    const y1 = i.y.add(y.b).add(0.5).div(size.y).toVar();
+    return (one) => mix(mix(vec4(one(vec2(x0, y0))), vec4(one(vec2(x1, y0))), x.share), mix(vec4(one(vec2(x0, y1))), vec4(one(vec2(x1, y1))), x.share), y.share);
+  };
+
+  // ---------------------------------------------------------------- the light shafts (`airShafts.ts`)
+  const near = live(U.near);
+  const nearCell = live(U.nearCell);
+  const nearLight = live(U.nearLight);
+  const nearMaps = U.nearMaps.map((m) => live(m));
+  const nearFrom = live(U.nearFrom);
+  const rounds = U.round.map((g) => live(g));
+  const shaftPictures = t.shaftPictures;
+  const mapsNow = nearMaps.map((_, i) => t.keepMapNode(i, textureLoad(shaftPictures.maps[i])));
+  /** Looks laid evenly from 0 to 1 laid by a tent's rule, half its foot either way: most by the middle, none at the ends. */
+  const tent = (v: Any): Any => {
+    const e = v.mul(2).sub(1);
+    return e.sign().mul(float(1).sub(sqrt(float(1).sub(abs(e))))).mul(0.5);
+  };
+  /** The share of an even stretch's own light that comes out of it, `deep` its thickness: all of a thin one's, the less the more of it stands in the way. */
+  const outOf = (deep: Any): Any => {
+    // Held off nought, where one less a number close to one loses its last digits. Under a thousandth the answer is one, within 5 parts in 10,000.
+    const x = max(deep, 1e-3).toVar();
+    return float(1).sub(exp(x.negate())).div(x);
+  };
+  /** The far cells' page at depth `w`, read smoothly by the shafts' finer columns. */
+  const cellsAt = (at: Any, w: Any): Any => smoothly(at, hz.xy)((q) => t.keepCellNode(texture3D(t.cellsNow, vec3(q, w))).level(0));
+  /**
+   * The page beside it, how much of each sun came through, read straight and at a quarter of the price: it is only ever taken out of a light that is
+   * read smoothly, and the finer columns' own reading smooths it again, so the two readings cannot be told apart.
+   */
+  const throughCells = (at: Any, w: Any): Any => vec4(t.keepCellNode(texture3D(t.cellsNow, vec3(at, w))).level(0));
+  /** Where the place `mid` metres out stands among the far cells' own slices, a float from the first one's middle; and that place on their page `page`. */
+  const farAt = (mid: Any): Any => clamp(sqrt(mid.div(HAZE_REACH_M)).mul(hz.z), 0, hz.z.sub(1));
+  const farPage = (s: Any, page: Any): Any => s.add(0.5).div(hz.z).add(page).div(pages);
+  /** Metres to the end of the volume's slice `i`, a float: the near ones, and then the far ones. */
+  const sliceEnd = (i: Any): Any => select(i.lessThan(near.x.sub(0.5)), nearSliceEnd(LAW, i, near.x, near.w), farSliceEnd(LAW, i.sub(near.x).add(1).div(near.y), near.z, float(HAZE_REACH_M).sub(near.z)));
+  /** The unit way through the middle of the shafts' column `x`, row `y`. */
+  const wayAt = (x: Any, y: Any): Any => {
+    const vp = projInv.mul(vec4(float(x).add(0.5).mul(2).div(nearCell.x).sub(1), float(y).add(0.5).mul(2).div(nearCell.y).sub(1), 0.5, 1));
+    return normalize(camTurn.mul(vec4(normalize(vp.xyz.div(vp.w)), 0)).xyz).toVar('airNrD');
+  };
+  /**
+   * Whether nothing stands between the sun and where the finer map `i` begins, 1 or 0, by the widest map's texel at `p`. A finer map
+   * begins some way toward the sun from what it is for and draws nothing before that, so the crown of a tree far taller than those by you
+   * is in the widest alone: asked by itself, the finer one says there is sun under it, and its edge stands in the air as a straight wall
+   * of light. What the finer map drew itself is left to it, whose leaves and corners are the finer ones.
+   */
+  const nothingBefore = (i: number, p: Any): Any => {
+    const c = vec2(p.x, float(1).sub(p.y));
+    const texel = float(mapsNow[2].load(ivec2(floor(c.mul(vec2(textureSize(mapsNow[2], 0)))))));
+    const held = c.x.greaterThan(0).and(c.x.lessThan(1)).and(c.y.greaterThan(0)).and(c.y.lessThan(1));
+    return select(held.and(texel.sub(i === 0 ? nearFrom.x : nearFrom.y).mul(nearLight.w).greaterThan(0)), float(0), float(1));
+  };
+  /**
+   * Whether the maps let the sun through to `o`, metres off the camera: the finest one that holds the place is asked, by one texel, and the
+   * widest for what stands before it (`nothingBefore`); past them all, yes, and `open` stays 1. The place is held against the depth the way
+   * the maps' own runs.
+   */
+  const throughMaps = (o: Any): { said: Any; open: Any } => {
+    const said = float(1).toVar('airNrSaid');
+    const open = int(1).toVar('airNrOpen');
+    for (let i = 0; i < 3; i++) {
+      If(open.equal(1), () => {
+        const q = nearMaps[i].mul(vec4(o, 1)).xyz.toVar(`airNrQ${i}`);
+        const c = vec2(q.x, float(1).sub(q.y)).toVar(`airNrC${i}`);
+        If(c.x.greaterThan(SHAFT_EDGE).and(c.x.lessThan(1 - SHAFT_EDGE)).and(c.y.greaterThan(SHAFT_EDGE)).and(c.y.lessThan(1 - SHAFT_EDGE)).and(q.z.greaterThan(0)).and(q.z.lessThan(1)), () => {
+          const size = vec2(textureSize(mapsNow[i], 0));
+          const texel = float(mapsNow[i].load(ivec2(floor(c.mul(size)))));
+          said.assign(select(q.z.sub(texel).mul(nearLight.w).greaterThanEqual(0), float(1), float(0)));
+          if (i < 2) said.mulAssign(nothingBefore(i, nearMaps[2].mul(vec4(o, 1))));
+          open.assign(0);
+        });
+      });
+    }
+    return { said, open };
+  };
+  /** Over the last quarter of the maps' reach their say goes out, and the land's alone is left. */
+  const mapsKeep = (way: Any): Any => float(1).sub(smoothstep(near.z.mul(0.75), near.z, way));
+  /**
+   * How much haze a place's light is worked as if it had besides, a km: what the sight asked for lacks here, less what the murk there
+   * has (`held`); `n` of the sun reaches it, `o` of it what is round it. Only with shade about is there any, and all of it once half of what is
+   * round about lies in shade, as in a street or a wood: more shade than that makes no shaft stronger.
+   */
+  const putOn = (n: Any, o: Any, held: Any): Any => max(nearLight.x.sub(held), 0).mul(n).mul(smoothstep(0, 1, clamp(float(1).sub(o).mul(2), 0, 1)));
+  // Each near cell: how much of the sun the maps let through to it, over its whole width, height and depth. The looks are laid the same in
+  // every cell and in every frame, so there is no grain in the answer; a cell looks as far as its neighbours' middles, less often the
+  // farther out, so the shade's edge is laid across them smoothly. The leaves are finer than a cell, so what it says moves a little as it
+  // slides over them with a turn of the head, by the root of its looks: the more of them the calmer. So the way to the map is worked once a
+  // cell, for the finest one that holds all of it and for the widest, and a look is three products and a texel in each. Each look goes on from
+  // the last by the golden share's own kin for two ways at once (1 over 1.3247180 and over its square; for three ways, in `shaftLooks`, over
+  // 1.2207441, its square and its cube), which lays them evenly however many there are.
+  const shaftShade = Fn(() => {
+    const cols = uint(nearCell.x);
+    const layer = cols.mul(uint(nearCell.y));
+    const at = instanceIndex.mod(layer);
+    const ix = at.mod(cols);
+    const iy = at.div(cols);
+    const iz = instanceIndex.div(layer);
+    const d = wayAt(ix, iy);
+    const right = camTurn.mul(vec4(1, 0, 0, 0)).xyz.toVar('airNrRight');
+    const up = camTurn.mul(vec4(0, 1, 0, 0)).xyz.toVar('airNrUp');
+    const to = sliceEnd(float(iz)).toVar('airNrTo');
+    const from = select(iz.equal(uint(0)), float(0), sliceEnd(float(iz).sub(1))).toVar('airNrFrom');
+    const mid = from.add(to).mul(0.5).toVar('airNrMid');
+    const wide = vec2(nearCell.z, nearCell.w).mul(SHAFT_WIDE).toVar('airNrWide');
+    const sum = float(0).toVar('airNrSum');
+    const open = int(1).toVar('airNrOpen');
+    // A place `way` metres off, `a` and `b` of the cell's width and height aside of its middle, stands at (along + aside a + high b) way + eye in a map.
+    const inMap = (i: number): { along: Any; aside: Any; high: Any; eye: Any } => {
+      const turned = (v: Any): Any => nearMaps[i].mul(vec4(v, 0)).xyz;
+      return {
+        along: turned(d).toVar(`airNrA${i}`),
+        aside: turned(right).mul(wide.x).toVar(`airNrB${i}`),
+        high: turned(up).mul(wide.y).toVar(`airNrC${i}`),
+        eye: nearMaps[i].mul(vec4(0, 0, 0, 1)).xyz.toVar(`airNrE${i}`),
+      };
+    };
+    const widest = inMap(2);
+    for (let i = 0; i < 3; i++) {
+      If(open.equal(1), () => {
+        const { along, aside, high, eye } = i < 2 ? inMap(i) : widest;
+        const q = along.mul(mid).add(eye).toVar(`airNrM${i}`);
+        const reach = abs(along).mul(to.sub(from)).add(abs(aside).add(abs(high)).mul(to)).mul(0.5).toVar(`airNrR${i}`);
+        const [least, most] = [SHAFT_EDGE, 1 - SHAFT_EDGE];
+        const holds = (p: Any, r: Any): Any =>
+          p.x.sub(r.x).greaterThan(least).and(p.x.add(r.x).lessThan(most)).and(p.y.sub(r.y).greaterThan(least)).and(p.y.add(r.y).lessThan(most)).and(p.z.sub(r.z).greaterThan(0)).and(p.z.add(r.z).lessThan(1));
+        // The widest takes every cell the finer ones do not hold, and what of it lies past its own edge is in the sun.
+        const ask = (): void => {
+          const size = vec2(textureSize(mapsNow[i], 0)).toVar(`airNrSize${i}`);
+          // Some looks a round, their texels asked for together, so that the card waits once for all of them; and every second look asks the widest
+          // map for the next one too, since what stands before a finer map begins is far off and its edge many looks wide.
+          Loop({ start: 0, end: int(nearLight.z).div(SHAFT_LOOKS), type: 'int', condition: '<', name: 'k' }, ({ k }: Any) => {
+            const looks = Array.from({ length: SHAFT_LOOKS }, (_, n) => {
+              const f = float(k.mul(SHAFT_LOOKS).add(n)).toVar();
+              const a = tent(fract(f.mul(0.7548777).add(0.5))).toVar();
+              const b = tent(fract(f.mul(0.5698403).add(0.5))).toVar();
+              const way = mix(from, to, f.add(0.5).div(nearLight.z)).toVar();
+              return (m: typeof widest): Any => m.along.add(m.aside.mul(a)).add(m.high.mul(b)).mul(way).add(m.eye).toVar();
+            });
+            const places = looks.map((placed) => placed({ along, aside, high, eye }));
+            const texels = places.map((p) => float(mapsNow[i].load(ivec2(floor(vec2(p.x, float(1).sub(p.y)).mul(size))))).toVar());
+            const clear = i < 2 ? looks.filter((_, n) => n % 2 === 0).map((placed) => nothingBefore(i, placed(widest)).toVar()) : [];
+            places.forEach((p, n) => {
+              const said = select(p.z.sub(texels[n]).mul(nearLight.w).greaterThanEqual(0), float(1), float(0));
+              sum.addAssign(i < 2 ? said.mul(clear[n >> 1]) : select(holds(p, vec3(0)), said, float(1)));
+            });
+          });
+          open.assign(0);
+        };
+        if (i < 2) If(holds(q, reach), ask);
+        else ask();
+      });
+    }
+    const keep = mapsKeep(mid);
+    const cell = t.keepShadeNode(storageTexture3D(shaftPictures.shade, ivec3(int(ix), int(iy), int(iz)), vec4(mix(float(1), sum.div(nearLight.z), keep), 0, 0, 1)));
+    cell.toWriteOnly();
+    cell.toStack();
+  })().compute(SHAFTS.cols * SHAFTS.rows * SHAFTS.slices, [64]);
+  // How much shade stands round about a place, on two grids that stand in the world (`SHAFT_ROUND`), one over the other in one picture. What
+  // each cell sees itself first: the share of its looks the maps let the sun through to, and the share of them the maps could speak for.
+  const { across, high, looks: roundLooks } = SHAFT_ROUND;
+  const roundCell = (): { ix: Any; iy: Any; iz: Any; own: Any; wide: Any } => {
+    const layer = uint(across * high);
+    const at = instanceIndex.mod(layer);
+    const iz = instanceIndex.div(layer).add(uint(paged.y));
+    return { ix: at.mod(uint(across)), iy: at.div(uint(across)), iz, own: iz.mod(uint(across)), wide: iz.greaterThanEqual(uint(across)) };
+  };
+  const keepRound = (into: Storage3DTexture, c: { ix: Any; iy: Any; iz: Any }, v: Any): void => {
+    const cell = storageTexture3D(into, ivec3(int(c.ix), int(c.iy), int(c.iz)), v);
+    cell.toWriteOnly();
+    cell.toStack();
+  };
+  const shaftLooks = Fn(() => {
+    const c = roundCell();
+    const g = select(c.wide, rounds[1], rounds[0]).toVar('airNrGrid');
+    const corner = vec3(float(c.ix).sub(across / 2), float(c.iy).sub(high / 2), float(c.own).sub(across / 2)).mul(g.w).add(g.xyz).toVar('airNrCorner');
+    const sum = float(0).toVar('airNrSum');
+    const known = float(0).toVar('airNrKnown');
+    Loop({ start: 0, end: roundLooks, type: 'int', condition: '<', name: 'k' }, ({ k }: Any) => {
+      const f = float(k);
+      const o = corner.add(vec3(fract(f.mul(0.8191725).add(0.5)), fract(f.mul(0.6710436).add(0.5)), fract(f.mul(0.5497005).add(0.5))).mul(g.w));
+      const told = throughMaps(o);
+      const spoke = float(1).sub(float(told.open)).toVar('airNrSpoke');
+      sum.addAssign(told.said.mul(spoke));
+      known.addAssign(spoke);
+    });
+    keepRound(shaftPictures.looks, c, vec4(sum.div(roundLooks), known.div(roundLooks), 0, 1));
+  })().compute(across * high * across * 2, [64]);
+  // Then each cell's mean with its neighbours', in eight filtered reads: the three cells each way weigh all but alike. What no map could
+  // speak for has no say in it; where nothing round about is known, no shade is: a fiftieth of a cell in the sun is added to both sides of the
+  // share, which moves a known one by next to nothing and is all there is where none is.
+  const shaftRound = Fn(() => {
+    const c = roundCell();
+    const base = select(c.wide, float(across), float(0)).toVar('airNrBase');
+    const sum = vec2(0).toVar('airNrBoth');
+    for (const [x, y, z] of ROUND_READS) {
+      const at = vec3(
+        clamp(float(c.ix).add(0.5 + x), 0.5, across - 0.5).div(across),
+        clamp(float(c.iy).add(0.5 + y), 0.5, high - 0.5).div(high),
+        clamp(float(c.own).add(0.5 + z), 0.5, across - 0.5).add(base).div(across * 2),
+      );
+      sum.addAssign(vec4(texture3D(shaftPictures.looks, at).level(0)).xy.div(ROUND_READS.length));
+    }
+    keepRound(shaftPictures.round, c, vec4(sum.x.add(0.02).div(sum.y.add(0.02)), 0, 0, 1));
+  })().compute(across * high * across * 2, [64]);
+  /**
+   * How much of the sun comes to what is round a place `o` metres off the camera: the fine grid's word, and toward its edge the wide one's. The
+   * one goes over into the other between 0.65 and 0.85 of the way to the fine grid's edge, short of its last cells, whose neighbours are none.
+   */
+  const sunAbout = (o: Any): Any => {
+    const half = vec3(across / 2, high / 2, across / 2);
+    const place = (i: number): Any => o.sub(rounds[i].xyz).div(rounds[i].w).toVar(`airNrPlace${i}`);
+    const told = (p: Any, i: number): Any => {
+      const q = p.add(half);
+      return float(texture3D(shaftPictures.round, vec3(clamp(q.x, 0.5, across - 0.5).div(across), clamp(q.y, 0.5, high - 0.5).div(high), clamp(q.z, 0.5, across - 0.5).add(i * across).div(across * 2))).level(0).x);
+    };
+    const p = place(0);
+    const out = abs(p).div(half).toVar('airNrOut');
+    const wide = smoothstep(0.65, 0.85, max(out.x, max(out.y, out.z))).toVar('airNrWide');
+    const o0 = told(p, 0).toVar('airNrAbout');
+    If(wide.greaterThan(0), () => {
+      o0.assign(mix(o0, told(place(1), 1), wide));
+    });
+    return o0;
+  };
+  /**
+   * Each of the shafts' fine columns summed from the camera outward over the near slices and then the far ones: `hazeSum`'s own work where
+   * the shafts stand. Every slice takes the far cells' light at its own place, clouds' shade, land's and the murk in it; a near one takes
+   * out of that what the maps say does not come straight from the first sun, and puts on what the strength asks for where shade stands about.
+   *
+   * With murk the cells' light is for each unit of the clear air and the murk together, and the sums are `hazeSum`'s: the murk's thickness
+   * comes with the cell, told for the length of the far slices it is read between and laid out over the slice's own. The maps' shade is
+   * kept out of the beam that comes down through the murk to it (`murk.lit`), not out of what that beam gave back on its way, which comes
+   * from all round and gets behind a trunk.
+   */
+  const shaftSum = Fn(() => {
+    const cols = uint(nearCell.x);
+    const ix = instanceIndex.mod(cols);
+    const iy = instanceIndex.div(cols);
+    const d = wayAt(ix, iy);
+    const at = vec2(float(ix).add(0.5).div(nearCell.x), float(iy).add(0.5).div(nearCell.y)).toVar('airNrAt');
+    const c = d.dot(sunDir).toVar('airNrCos');
+    const L = vec3(0).toVar('airHzL');
+    const gone = vec3(0).toVar('airHzGone');
+    const Tr = vec3(1).toVar('airHzT');
+    const from = float(0).toVar('airNrFrom');
+    const murky = murk.on().toVar('airHzMurky');
+    const by = float(1).toVar('airHzBy');
+    const alone = vec3(0).toVar('airHzAlone');
+    const sent = sentWriter(t.thin, { x: ix, y: iy }, near.x);
+    Loop({ start: 0, end: int(near.x.add(near.y)), type: 'int', condition: '<' }, ({ i }: Any) => {
+      const isNear = float(i).lessThan(near.x.sub(0.5));
+      // A near slice with a sun to throw a shade in it: the only one that asks the maps' answers.
+      const shaded = isNear.and(nearLight.y.greaterThan(0));
+      const to = sliceEnd(float(i)).toVar('airNrTo');
+      const mid = from.add(to).mul(0.5).toVar('airNrMid');
+      const dt = to.sub(from).div(1000).toVar('airHDt');
+      // The first sun's light come through the air to the slice, and what of it the clear air there sends straight on.
+      const light = vec3(0).toVar('airNrIn');
+      const beam = vec3(0).toVar('airNrBeam');
+      // And what haze there would send of it for each unit a km: the strength is laid on as haze, white and most toward the sun, for more
+      // of the clean air's own light, blue all round, would pour blue into every shade of a world one sees far on.
+      const hazy = vec3(0).toVar('airNrHazy');
+      const sine = float(0).toVar('airNrSine');
+      // The air at the slice's own middle stands for all of it: the longest, the last, is a kilometre or so long, over which the air hardly thins.
+      const tm = mid.div(1000).toVar('airHTm');
+      const { p, rr, h, m, dS, sigma } = airAlong(d, tm);
+      const depth = sigma.mul(dt).toVar('airHzDeep');
+      If(shaded, () => {
+        const sR = rayS.mul(m.x).toVar('airHSR');
+        const sM = mieTint.mul(mieS.mul(m.y)).toVar('airHSM');
+        const sS = smokeS.mul(dS).toVar('airHSS');
+        sine.assign(p.dot(sunDir).div(rr));
+        light.assign(sunAir.mul(shade1(d.mul(tm))).mul(throughAt(h, sine)).mul(storeK));
+        beam.assign(light.mul(dt).mul(sR.mul(rayleighPhase(c)).add(sM.mul(miePhase(c))).add(sS.mul(smokePhase(c)))));
+        hazy.assign(light.mul(dt).mul(mieTint).mul(m.y).mul(miePhase(c)));
+      });
+      // Where the slice stands among the far cells' own, a float from the first one's middle; and those two pages read there.
+      const s = farAt(mid).toVar('airNrS');
+      const cell = cellsAt(at, farPage(s, 0)).toVar('airHzCell');
+      const under = throughCells(at, farPage(s, 1)).toVar('airNrUnder');
+      // The murk's thickness there: what the cells between which it is read hold, by their own length (the first runs from the camera).
+      const own = float(0).toVar('airHzOwn');
+      // A cell's light is kept as it comes out of the whole of that cell, dimmed by the cell's own air. A slice is another length, so what
+      // the cell takes is given back (`given`) and what the slice takes is taken (`left`): without it a short slice's light, dimmed again
+      // by every slice before it, comes out too dark. Clear air alone is too thin for it to be seen, and goes without.
+      const given = vec3(1).toVar('airNrGiven');
+      const left = vec3(1).toVar('airNrLeft');
+      If(murky, () => {
+        const long = select(s.lessThan(1), s.mul(1.75).add(0.25), s.mul(2)).div(hz.z.mul(hz.z)).mul(reachKm);
+        const held = cell.a.div(MURK_STORE).toVar('airNrHeld');
+        const share = to.sub(from).div(1000).div(long).toVar('airNrShare');
+        own.assign(held.mul(share));
+        given.assign(outOf(depth.div(share).add(held)));
+        left.assign(outOf(depth.add(own)));
+      });
+      const lit = cell.rgb.div(given).mul(depth.add(own)).toVar('airNrLit');
+      const less = under.rgb.mul(depth).toVar('airHzLess');
+      alone.addAssign(Tr.mul(cell.rgb.add(under.rgb)).mul(depth));
+      If(shaded, () => {
+        const sun = under.a.mul(nearLight.y).toVar('airNrSun');
+        const n = float(t.keepShadeNode(texture3DLoad(shaftPictures.shade, ivec3(int(ix), int(iy), i))).x).toVar('airNrN');
+        const o = mix(float(1), sunAbout(d.mul(mid)), mapsKeep(mid)).toVar('airNrO');
+        const put = hazy.mul(putOn(n, o, own.div(dt))).toVar('airNrPut');
+        If(own.greaterThan(0), () => {
+          const here = murk.stretch(d, mid, sunCam.w.add(d.y.mul(mid)), to.sub(from));
+          const q = murk.lit(here, sine, mieG);
+          beam.addAssign(light.mul(mieTint).mul(own).mul(miePhase(c)).mul(q.beam));
+        });
+        const took = min(beam.mul(sun).mul(float(1).sub(n)), lit).toVar('airNrTook');
+        lit.assign(max(lit.sub(took).add(put.mul(sun)), vec3(0)));
+        less.addAssign(took.sub(put.mul(sun)));
+        // For the thin rays: what this slice would send for each km of it with all of the sun, and the share of the sun it was given.
+        If(sent.on, () => {
+          sent.keep(i, Tr.mul(by).mul(left).mul(beam.add(hazy.mul(putOn(float(1), o, own.div(dt))))).mul(sun).mul(gain).div(dt), n, dt);
+        });
+      });
+      L.addAssign(Tr.mul(by).mul(lit).mul(left));
+      gone.addAssign(Tr.mul(less));
+      Tr.mulAssign(exp(depth.negate()));
+      by.mulAssign(exp(own.negate()));
+      from.assign(to);
+      keepSlice(ix, iy, i, L, Tr, by);
+    });
+    If(murky, () => {
+      gone.assign(alone.mul(by).sub(L));
+    });
+    keepFlat(ix, iy, gone, by);
+  })().compute(SHAFTS.cols * SHAFTS.rows, [64]);
+
+  // ---------------------------------------------------------------- the thin rays and the long ones (`thinRays.ts`, `longRays.ts`)
+  /** The tangents of half the view across and up. */
+  const halfView = nearCell.xy.mul(nearCell.zw).mul(0.5);
+  const thin = fanCompute(t.thin, { maps: mapsNow, matrices: nearMaps, deeper: nearLight.w, begins: nearFrom, turn: camTurn, tan: halfView, slices: near.x, end: near.z, keep: mapsKeep, smoothly: (at) => smoothly(at, nearCell.xy) });
+  /**
+   * The long rays' compute over the heights of one land. What a piece of the air sends is `shaftSum`'s and `hazeLight`'s own rule, for the sun
+   * asked for alone (`second`), the other's light among all the rest.
+   */
+  const long = (words: LandWords): Any =>
+    longCompute(t.long, {
+      words,
+      turn: camTurn,
+      tan: halfView,
+      eye: sunCam,
+      much: { strength: rays.x, first: whose.x, second: rays.w },
+      air: (d, tm, dt, second, beside) => {
+        const { p, rr, h, m, dS, sigma } = airAlong(d, tm, 'longAir');
+        const hm = tm.mul(1000).toVar('longHm');
+        const sR = rayS.mul(m.x).mul(dt).toVar('longSR');
+        const sM = mieTint.mul(mieS.mul(m.y)).mul(dt).toVar('longSM');
+        const sS = smokeS.mul(dS).mul(dt).toVar('longSS');
+        const all = sR.add(sM).add(sS).toVar('longAll');
+        const depth = sigma.mul(dt).toVar('longDeep');
+        const below = glowAt(h).mul(storeK).toVar('longBelow');
+        /** What comes to the piece of one sun, straight and from all round, and that sun's angles there. */
+        const of = (dir: Any, top: Any, tag: string): { light: Any; round: Any; haze: Any; sine: Any; own: Any } => {
+          const c = d.dot(dir).toVar(`longCos${tag}`);
+          const sine = p.dot(dir).div(rr).toVar(`longSine${tag}`);
+          const haze = miePhase(c).toVar(`longHaze${tag}`);
+          return { light: top.mul(throughAt(h, sine)).toVar(`longLight${tag}`), round: top.mul(roundAt(h, sine)).toVar(`longRound${tag}`), haze, sine, own: sR.mul(rayleighPhase(c)).add(sM.mul(haze)).add(sS.mul(smokePhase(c))) };
+        };
+        const v = d.mul(tm).toVar('longV');
+        const tops = [sunAir.mul(shade1(v)).mul(storeK).toVar('longTop1'), sun2Air.mul(shade2(v)).mul(storeK).toVar('longTop2')];
+        const mine = of(select(second, sun2Dir, sunDir).toVar('longDir'), select(second, tops[1], tops[0]).toVar('longTopA'), '');
+        const beam = mine.light.mul(mine.own).toVar('longBeam');
+        const rest = mine.round.add(below).mul(all).toVar('longRest');
+        // The other sun's, where the world has one: as much of what comes straight as the haze's own cells were given.
+        const two = pages.greaterThan(2.5).toVar('longTwo');
+        const others = { light: vec3(0).toVar('longOtherLight'), round: vec3(0).toVar('longOtherRound'), haze: float(0).toVar('longOtherHaze'), sine: float(0).toVar('longOtherSine') };
+        If(two, () => {
+          const other = of(select(second, sunDir, sun2Dir).toVar('longDirB'), select(second, tops[0], tops[1]).toVar('longTopB'), 'B');
+          others.light.assign(other.light.mul(beside));
+          others.round.assign(other.round);
+          others.haze.assign(other.haze);
+          others.sine.assign(other.sine);
+          rest.addAssign(others.light.mul(other.own).add(others.round.mul(all)));
+        });
+        If(murk.on(), () => {
+          const here = murk.stretch(d, hm, sunCam.w.add(d.y.mul(hm)).toVar('longHeight'), dt.mul(1000));
+          const own = here.thick.mul(dt).toVar('longOwn');
+          If(own.greaterThan(0), () => {
+            const tint = mieTint.mul(own).toVar('longTint');
+            const q = murk.lit(here, mine.sine, mieG);
+            beam.addAssign(mine.light.mul(tint).mul(mine.haze.mul(q.beam).add(q.back)));
+            rest.addAssign(mine.round.mul(q.round).add(below).mul(tint));
+            depth.addAssign(own);
+            If(two, () => {
+              const q2 = murk.lit(here, others.sine, mieG);
+              rest.addAssign(others.light.mul(others.haze.mul(q2.beam).add(q2.back)).add(others.round.mul(q2.round)).mul(tint));
+            });
+          });
+        });
+        return { beam, rest, sent: outOf(depth).mul(gain) };
+      },
+      hue: (d, km) => {
+        const { sigma } = airAlong(d, km.mul(0.5), 'longHue');
+        const left = exp(sigma.mul(km).negate()).toVar('longLeft');
+        return left.mul(3).div(max(left.x.add(left.y).add(left.z), 1e-9));
+      },
+      cloud: (d, off) => {
+        const through = float(1).toVar('longCloud');
+        If(whose.z.greaterThan(0), () => {
+          through.assign(float(1).sub(whose.z.mul(float(1).sub(float(cloudAlone(sunCam.xyz.add(d.mul(off)), sunCam.w.add(d.y.mul(off))))))));
+        });
+        return through;
+      },
+      given: (at, mid, second) => throughCells(at, farPage(farAt(mid), select(second, float(2), float(1)))).a,
+      laid: (at, slice) => t.keepVolumeNode(texture3D(t.volumeNow, vec3(at, near.x.add(float(slice)).add(0.5).div(near.x.add(near.y))))).level(0),
+    });
 
   // ---------------------------------------------------------------- the readers
   const camR = (): Any => bottom.add(max(heightKm, 0.001));
+  // The volume's columns, rows and slices as it stands, the shafts' or the cells' own, and where its first slice ends.
+  const volumeSize = live(U.volumeSize);
+  /** The way of the shafts' volume or the haze's own: the one this program is built for (`AirAsk.shafts`), or whichever stands where it serves both. */
+  const either = (shafts: boolean | undefined, fine: () => Any, plain: () => Any): Any => {
+    if (shafts !== undefined) return shafts ? fine() : plain();
+    return select(near.x.greaterThan(0.5), fine(), plain());
+  };
+  /**
+   * Where `distanceM` metres along a ray stand in the volume's depth, 0 to 1: the slices by whichever rule laid them, and between two of them
+   * by the distance itself, for the light a stretch of even air adds goes by its length.
+   */
+  const deepAt = (distanceM: Any, shafts?: boolean): Any => {
+    const fine = (): Any => {
+      const far = near.y.mul(sqrt(clamp(distanceM.sub(near.z).div(float(HAZE_REACH_M).sub(near.z)), 0, 1)));
+      return near.x.sub(1).mul(clamp(log(max(distanceM, SHAFT_FROM_M).div(SHAFT_FROM_M)).div(near.w), 0, 1)).add(far);
+    };
+    const plain = (): Any => {
+      const s = max(sqrt(clamp(distanceM.div(HAZE_REACH_M), 0, 1)).mul(hz.z).sub(0.5), 0).toVar();
+      const i = floor(s).toVar();
+      const f = s.sub(i);
+      return i.add(f.mul(i.mul(2).add(1).add(f)).div(i.mul(2).add(2)));
+    };
+    return either(shafts, fine, plain).add(0.5).div(volumeSize.z).toVar();
+  };
+  /**
+   * What the screen reads at `at` of a picture as wide and high as the volume: smoothly while the shafts' finer cells are laid, whose light and
+   * shade lie close together; straight from cell to cell without them (Low, "God rays" off, Shadows off). A program that serves both pays a
+   * little for the smooth way even while it goes the straight one, so the dearest of them is built twice (`AirAsk`).
+   */
+  const screenRead = (at: Any, one: (at: Any) => Any, shafts?: boolean): Any => either(shafts, () => smoothly(at, volumeSize.xy)(one), () => vec4(one(at)));
+  const thinTo = thinReader(t.thin);
+  const longTo = longReader(t.long);
   const reads: GraphReads = {
     skyRadiance(dir: Any): Any {
       const d = normalize(dir);
@@ -1389,15 +2210,22 @@ function makeGraphs(t: Tables): { transmittance: NodeMaterial; multiScatter: Nod
       const d = normalize(dir);
       return transmittanceTo(camR(), d.y);
     },
-    hazeAt(ndc: Any, distanceM: Any): Any {
-      const w = sqrt(clamp(distanceM.div(HAZE_REACH_M), 0, 1));
+    hazeAt(ndc: Any, distanceM: Any, shafts?: boolean): Any {
+      const w = deepAt(distanceM, shafts);
+      const at = vec2(ndc.x.mul(0.5).add(0.5), ndc.y.mul(0.5).add(0.5)).toVar();
       // Over the volume standing now, kept with the others (a volume made again reaches this node too, `swapVolumes`).
-      const h = t.keepVolumeNode(texture3D(t.volumeNow, vec3(ndc.x.mul(0.5).add(0.5), ndc.y.mul(0.5).add(0.5), w))).level(0);
-      return vec4(h.rgb.div(storeK), h.a);
+      const h = screenRead(at, (q) => t.keepVolumeNode(texture3D(t.volumeNow, vec3(q, w))).level(0), shafts).toVar();
+      // Nearer than the first slice's end only as much of that slice as lies before the place.
+      const first = clamp(distanceM.div(volumeSize.w), 0, 1).toVar();
+      return vec4(h.rgb.mul(first).div(storeK), mix(float(1), h.a, first));
     },
-    skyShade(ndc: Any): Any {
-      const f = t.keepFlatNode(texture(t.flatNow, vec2(ndc.x.mul(0.5).add(0.5), ndc.y.mul(0.5).add(0.5)))).level(0);
+    skyShade(ndc: Any, shafts?: boolean): Any {
+      const at = vec2(ndc.x.mul(0.5).add(0.5), ndc.y.mul(0.5).add(0.5)).toVar();
+      const f = screenRead(at, (q) => t.keepFlatNode(texture(t.flatNow, q)).level(0), shafts).toVar();
       return vec4(f.rgb.div(storeK), f.a);
+    },
+    raysTo(way: Any, distanceM: Any, name: string): Any {
+      return vec3(thinTo(way, distanceM, name)).add(vec3(longTo(way, distanceM, name)));
     },
     // Pass 3, wave 1 (maker V): the clouds' light reads the two slow tables at each sample's own height (held inside the air).
     transmittanceAt(heightKm: Any, mu: Any): Any {
@@ -1410,7 +2238,7 @@ function makeGraphs(t: Tables): { transmittance: NodeMaterial; multiScatter: Nod
 
   // (the sky round's fixer) the star's light on the moons and planets and the occluder's ring, read by their cards and the dome alone
   const nodes: AirNodes = { sunDir, sun2Dir, moonDir, sunTop, sun2Top, moonTop, sunRadius: sunRadius.x, heightKm, gain, overcast: view.y, bodyTop: live(U.bodyTop), ringDir: live(U.ringDir), ringTop: live(U.ringTop) };
-  return { transmittance: tMat, multiScatter: msMat, skyView: svMat, hazeLight, hazeSum, nodes, reads };
+  return { transmittance: tMat, multiScatter: msMat, skyView: svMat, hazeLight, hazeSum, shafts: { shade: shaftShade, looks: shaftLooks, round: shaftRound, sum: shaftSum }, thin, long, nodes, reads };
 }
 
 /**

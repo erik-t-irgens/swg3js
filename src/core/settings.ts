@@ -201,7 +201,7 @@ export interface Settings extends FxSettings {
   nebulaLightningDamage: boolean;
   /**
    * How solid the nebulae are, 0 to 1: their sheets and the haze inside one together, and how much
-   * they dim the lens flare and the god rays with them. 1 is as they are drawn; 0 is none at all.
+   * they dim the lens flare with them. 1 is as they are drawn; 0 is none at all.
    */
   nebulaOpacity: number;
   /**
@@ -729,6 +729,9 @@ export function migrateSettings(saved: Record<string, unknown>): Record<string, 
     const s = Math.log2(out.exposure);
     out.exposureStops = s < -2 ? -2 : s > 2 ? 2 : Math.round(s * 4) / 4;
   }
+  // God rays switched off while they were a streak laid over the finished picture say nothing of the light in the air that carries the name:
+  // it starts on. A choice made since is saved with its strength beside it (`saveSettings`), which no file from before holds.
+  if (out.godRays === false && out.rayStrength === undefined) delete out.godRays;
   return out;
 }
 
@@ -780,6 +783,8 @@ export function saveSettings(s: Settings): void {
     // at its nought, so the migration (`migrateSettings`, which takes the old brightness only where no stops are saved) runs
     // once: dropped for being at its default, a nought the player chose was taken from the old row again at every start.
     if ('exposure' in changed && !('exposureStops' in changed)) changed.exposureStops = s.exposureStops;
+    // The same for the god rays: off is saved with their strength, by which the migration knows the choice for one of today's.
+    if ('godRays' in changed) changed.rayStrength = s.rayStrength;
     // The volumetrics' wave the file was written in, where it holds a quality key, so a quality key a later wave adds is
     // filled only in a file from before it (`volFillQuality`), never in one that left it out for being at its default.
     volStampQuality(changed);

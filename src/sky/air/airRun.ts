@@ -12,7 +12,7 @@
 import * as THREE from 'three';
 import { GPU } from '../../core/gpuSwitch.ts';
 import { AIR, AIR_UNITS, type AirTables } from './airApi.ts';
-import { AIR_DIAL_STATE, AIR_FILE_FIELDS, AIR_PAINTED_BLUE, F, LUMA_B, LUMA_G, LUMA_R, airDialsOf, clearDayOf, newAirRecord, ozoneOf, rayleighFloorOf, recordWords, setHazeGlow, setHazeTint, setSmoke, setVisibility, smokeOn, worldRecord, type AirRecord } from './airParams.ts';
+import { AIR_DIAL_STATE, AIR_FARTHEST, AIR_FILE_FIELDS, AIR_PAINTED_BLUE, F, LUMA_B, LUMA_G, LUMA_R, airDialsOf, clearDayOf, newAirRecord, ozoneOf, rayleighFloorOf, recordWords, setHazeGlow, setHazeTint, setSight, setSmoke, smokeOn, worldRecord, type AirRecord } from './airParams.ts';
 import { AirTwin, DEPTH_FLOATS, IN, MOON_SHARE, PSI_FLOATS, SMOKE_FLOATS, TWIN_STEPS, buildDepthTable, buildPsiTable, buildSmokeTable, sceneUnits, steerGain, writeTwinLighting, type TwinLighting } from './airTwin.ts';
 import { SMOKE_DIAL_NAMES, type SmokeDials } from '../look/airProfile.js';
 import { clearAirOf, fitGradients, fitSkyOf, type ClearAir, type FitAsk, type FitReply, type FitRow } from './airFit.ts';
@@ -98,6 +98,9 @@ export class AirRun {
    */
   private blueSet = 0.5;
   private clearSet = 0.5;
+  /** The farthest any world sees (`AIR_FARTHEST`), as the rows were last set to it and as the last fit was asked with it. */
+  private farSet = 0.5;
+  private farAsked = 0.5;
   /** Pass 2, wave 4a: the haze colour the rows were last set to (the world's dials), and what the last fit was asked with. */
   private readonly hazeSet: [number, number, number] = [1, 1, 1];
   private readonly hazeAsked: [number, number, number] = [1, 1, 1];
@@ -165,7 +168,8 @@ export class AirRun {
     this.blueSet = airDialsOf(blueId).blue;
     this.clearSet = clearDayOf(planet);
     this.visSet = dials.visibilityKm;
-    setVisibility(this.base, dials.visibilityKm);
+    this.farSet = AIR_FARTHEST.km;
+    setSight(this.base, this.visSet, 1, this.farSet);
     // Pass 2, wave 4a: the world's haze colour (its dials; grey to start).
     this.hazeSet[0] = dials.hazeR;
     this.hazeSet[1] = dials.hazeG;
@@ -265,12 +269,13 @@ export class AirRun {
     this.hazeAsked[1] = this.hazeSet[1];
     this.hazeAsked[2] = this.hazeSet[2];
     this.glowAsked = this.glowSet;
+    this.farAsked = this.farSet;
     // Pass 2, wave 6: the smoke and ash asked with, so a dial moved while the worker works is laid again when it answers.
     this.smokeAsked = { ...this.smokeSet };
     // The world's saved air's record fields (wave 4b) and its glow round the sun (the fix round's dial, which the saved air's
     // forward glow sets: `bodiesFile.ts`) both handed over; the worker lays the fields, then the glow over them.
     // The colour wave (pass 3, W1): the world's floor on the noon hold's thinning and the star's white share handed over too.
-    const ask: FitAsk = { id: ++this.fitAsked, sky, visibilityKm: this.visSet, gradients, ozoneMin: this.ozSet[0], ozoneMax: this.ozSet[1], hazeTint: [this.hazeSet[0], this.hazeSet[1], this.hazeSet[2]], fileFields: AIR_FILE_FIELDS[this.planet] ?? null, glow: this.glowSet, smoke: { ...this.smokeSet }, rayleighFloor: this.floorSet, starWhite: this.whiteSet, clearDayKm: this.clearSet, blue: this.blueSet, clear: this.clear };
+    const ask: FitAsk = { id: ++this.fitAsked, sky, visibilityKm: this.visSet, gradients, ozoneMin: this.ozSet[0], ozoneMax: this.ozSet[1], hazeTint: [this.hazeSet[0], this.hazeSet[1], this.hazeSet[2]], fileFields: AIR_FILE_FIELDS[this.planet] ?? null, glow: this.glowSet, smoke: { ...this.smokeSet }, rayleighFloor: this.floorSet, starWhite: this.whiteSet, clearDayKm: this.clearSet, blue: this.blueSet, clear: this.clear, farthestKm: this.farSet };
     this.worker.postMessage(ask);
   }
 
@@ -322,7 +327,7 @@ export class AirRun {
       AIR_PAINTED_BLUE[this.blueId] = r.painted;
       this.lastN = -1;
       // A dial moved while the worker worked: the rows' haze follows it now, and the fit is asked again.
-      if (this.visSet !== r.visibilityKm) this.setRowsVisibility(this.visSet);
+      if (this.visSet !== r.visibilityKm || this.farSet !== this.farAsked) this.setRowsVisibility();
       // Pass 2, wave 4a: likewise the haze's colour (its multiple scattering follows when the asked fit lands).
       if (this.hazeSet[0] !== this.hazeAsked[0] || this.hazeSet[1] !== this.hazeAsked[1] || this.hazeSet[2] !== this.hazeAsked[2] || this.glowSet !== this.glowAsked) this.setRowsHaze();
       // Pass 2, wave 6: likewise the smoke and ash (its multiple scattering follows when the asked fit lands).
@@ -356,10 +361,10 @@ export class AirRun {
     for (const f of w) f();
   }
 
-  /** Every row's haze set to the world's visibility times its share (the dial moved), at once on this thread. */
-  private setRowsVisibility(v: number): void {
-    setVisibility(this.base, v);
-    for (const rec of this.recs) setVisibility(rec, v * rec[F.visShare]);
+  /** Every row's haze set to the world's visibility times its share, never past the farthest day there is (a dial moved), at once on this thread. */
+  private setRowsVisibility(): void {
+    setSight(this.base, this.visSet, 1, this.farSet);
+    for (const rec of this.recs) setSight(rec, this.visSet, rec[F.visShare], this.farSet);
     this.lastN = -1;
   }
 
@@ -445,9 +450,10 @@ export class AirRun {
         for (const k of SMOKE_DIAL_NAMES) this.smokeSet[k] = dials[k];
         this.setRowsSmoke();
       }
-      if (dials.visibilityKm !== this.visSet) {
+      if (dials.visibilityKm !== this.visSet || AIR_FARTHEST.km !== this.farSet) {
         this.visSet = dials.visibilityKm;
-        this.setRowsVisibility(this.visSet);
+        this.farSet = AIR_FARTHEST.km;
+        this.setRowsVisibility();
         this.ask();
       } else if (cleanMoved || hazeMoved || smokeNow) this.ask();
     }
@@ -698,7 +704,7 @@ export class AirRun {
     f.heightKm = heightKm;
     // The camera's own height, below the datum too, for the haze volume's march alone.
     f.trueHeightKm = hKm;
-    f.clearVisibilityKm = dials.visibilityKm;
+    f.clearVisibilityKm = this.visSet < this.farSet ? this.visSet : this.farSet;
     f.visibilityKm = o.visibilityKm;
     f.fogDensity = o.fogDensity;
     f.overcast = overcast > 0 ? (overcast < 1 ? overcast : 1) : 0;
@@ -795,10 +801,11 @@ export class AirRun {
     this.tables.frame(camera);
   }
 
-  /** The run let go (another world loads): the worker stopped, the frame record off. Answers null, for the holder's field. */
+  /** The run let go (another world loads): the worker stopped, the frame record off, the light shafts' pictures given back. Answers null, for the holder's field. */
   dispose(): null {
     this.disposed = true;
     AIR.frame.on = false;
+    this.tables?.letGo();
     this.dropWorker();
     const w = this.fitWaiters.splice(0);
     for (const f of w) f();

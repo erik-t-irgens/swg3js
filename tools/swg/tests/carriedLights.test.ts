@@ -335,7 +335,7 @@ const SABER = 0x66c8ff;
   const run = readFileSync(join(SRC, 'sky', 'air', 'airRun.ts'), 'utf8');
   // (pass 2, wave 6: the ask carries the smoke and ash after the glow; pass 3's colour wave the noon hold's floor and the
   // star's white share after them; then the world's own clear day, the blue chosen for it and its ordinary ground's clear air)
-  ok(/glow: this\.glowSet(?:, smoke: \{ \.\.\.this\.smokeSet \})?(?:, rayleighFloor: this\.floorSet, starWhite: this\.whiteSet)?(?:, clearDayKm: this\.clearSet, blue: this\.blueSet)?, clear: this\.clear \};/.test(run) && run.includes('setHazeGlow(this.base, dials.glow);') && run.includes('|| dials.glow !== this.glowSet;'), "the run sets the world's glow at its start, hands it to the fit's worker and asks again when it moves");
+  ok(/glow: this\.glowSet(?:, smoke: \{ \.\.\.this\.smokeSet \})?(?:, rayleighFloor: this\.floorSet, starWhite: this\.whiteSet)?(?:, clearDayKm: this\.clearSet, blue: this\.blueSet)?, clear: this\.clear(?:, farthestKm: this\.farSet)? \};/.test(run) && run.includes('setHazeGlow(this.base, dials.glow);') && run.includes('|| dials.glow !== this.glowSet;'), "the run sets the world's glow at its start, hands it to the fit's worker and asks again when it moves");
 }
 
 // ---------------------------------------------------------------- 6b. what the pools make in play is told

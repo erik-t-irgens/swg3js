@@ -257,11 +257,11 @@ const near4 = (x: number[], y: number[]): boolean => apart(x, y) < 1e-12;
     assert.ok(i > 0 && haze.indexOf(s, i + 1) < 0, `one line of ${s}`);
     return haze.slice(haze.lastIndexOf('\n', i) + 1, haze.indexOf('\n', i)).trim();
   };
-  const lay = line('out.assign(skyLeft(c.rgb, gone, near, storedOf().mul(abs(s.a))).add(s.rgb));');
-  const over = (said: string, sky: number[], cover: number, layer: number[], dark: number[], air: number[] = [0, 0, 0]): number[] => {
+  const lay = `${line("const seen = storedOf().mul(abs(s.a)).toVar('swgHazeSeen');")}\n${line('out.assign(skyLeft(c.rgb, gone, near, seen).add(vec3(lines).mul(seen)).add(s.rgb));')}`;
+  const over = (said: string, sky: number[], cover: number, layer: number[], dark: number[], air: number[] = [0, 0, 0], lines: number[] = [0, 0, 0]): number[] => {
     const behind = 1 - cover;
     const out = T.vec3(0);
-    new Function('skyLeft', 'storedOf', 'abs', 'out', 'c', 's', 'gone', 'near', said)(leftOf(HAZE), () => T.float(1), T.abs, out, T.vec4(...sky.map((x) => x * behind), 1), T.vec4(...layer, behind), T.vec4(...dark, 1), T.vec3(...air));
+    new Function('skyLeft', 'storedOf', 'abs', 'vec3', 'out', 'c', 's', 'gone', 'near', 'lines', said)(leftOf(HAZE), () => T.float(1), T.abs, T.vec3, out, T.vec4(...sky.map((x) => x * behind), 1), T.vec4(...layer, behind), T.vec4(...dark, 1), T.vec3(...air), T.vec3(...lines));
     return (out as TslV).n;
   };
   const near = (x: number[], y: number[]): boolean => apart(x, y) < 1e-12;
@@ -269,10 +269,11 @@ const near4 = (x: number[], y: number[]): boolean => apart(x, y) < 1e-12;
   const dark = [0.2, 0.15, 0.1];
   ok(near(over(lay, sky, 0, [0, 0, 0], dark), [0.3, 0.45, 0.8]) && near(over(lay, sky, 0.75, [0.1, 0.1, 0.1], dark), [0.1 + 0.3 / 4, 0.1 + 0.45 / 4, 0.1 + 0.8 / 4]) && near(over(lay, sky, 1, [0.1, 0.2, 0.3], dark), [0.1, 0.2, 0.3]), 'a pixel of sky loses the shade once, by as much of the sky as shows behind what is see-through before it');
   ok(over(lay, [0.1, 0.1, 0.1], 0, [0, 0, 0], dark).every((x) => x >= 0) && near(over(lay, [0.1, 0.1, 0.1], 0.5, [0, 0, 0], dark, dark), [0.025, 0.025, 0.025]), 'and is never under nought, nor under the share of it the shaded air before it keeps, through a pane too');
+  ok(near(over(lay, sky, 0.75, [0.1, 0.1, 0.1], [0, 0, 0], [0, 0, 0], [0.04, 0.08, -0.04]), [0.1 + 0.54 / 4, 0.1 + 0.68 / 4, 0.1 + 0.86 / 4]), 'the thin rays and the long ones are laid on it, or taken off, by as much of the sky as shows behind what is see-through before it');
   ok(!near(over(lay.replace('storedOf().mul(abs(s.a))', 'storedOf()'), sky, 0.75, [0.1, 0.1, 0.1], dark), [0.1 + 0.3 / 4, 0.1 + 0.45 / 4, 0.1 + 0.8 / 4]), 'the check catches the whole shade taken through a pane that hides most of the sky');
   // Every reader of the sky's light past the volume's reach reads it with the shade off, and the haze pass is the one place that takes it off a pixel.
   const rule = 'const skyInShade = (tables: NonNullable<typeof AIR.tables>, dirW: Any, gone: Any, near: Any): Any => skyLeft(vec3(tables.skyRadiance(dirW)), gone, near);';
-  ok(haze.includes(rule) && (haze.match(/\.skyRadiance\(/g) ?? []).length === 2 && haze.includes('(gone === null ? vec3(tables.skyRadiance(dirW)) : skyInShade(tables, dirW, gone, h.rgb))') && (haze.match(/skyInShade\(/g) ?? []).length === 2 && (haze.match(/\.skyShade\(/g) ?? []).length === 3, "the air before a thing past the volume's reach takes the sky as it stands behind it, with the shade off, by one rule for the solids, the clouds, the high ice and what is see-through; the pass itself takes it off the sky's own pixels");
+  ok(haze.includes(rule) && (haze.match(/\.skyRadiance\(/g) ?? []).length === 2 && haze.includes('(gone === null ? vec3(tables.skyRadiance(way)) : skyInShade(tables, way, gone, h.rgb))') && (haze.match(/skyInShade\(/g) ?? []).length === 1 && (haze.match(/\.skyShade\(/g) ?? []).length === 2 && (haze.match(/\bairTo\(/g) ?? []).length === 3, "the air before a thing past the volume's reach takes the sky as it stands behind it, with the shade off, by one rule for the solids, the clouds, the high ice and what is see-through; the pass itself takes it off the sky's own pixels");
   const stands = haze.match(/HAZE_PASS\.stands = LIVE_PASSES\.some\(\(p\) => p\.inputs !== null\);/g) ?? [];
   ok(stands.length === 2 && !HAZE_PASS.stands && /this\.uStore\.y = HAZE_PASS\.stands \? 1 : 0;/.test(SRC), 'the shade is taken off nothing where no haze pass stands: said as a pass is made and as one is let go, and read each frame');
 }

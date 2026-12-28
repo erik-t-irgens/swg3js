@@ -30,6 +30,7 @@ import type { GpuSun, GpuSunOptions } from '../gpuSwitch.ts';
 // The sun as it reaches what it lights (its node registered as the module loads) and the clouds' shadow's own frame.
 import { CloudSunLight, throughLand } from './cloudSunLight.ts';
 import { SUN_CAM, cloudSunHold } from '../../sky/clouds/cloudSun.ts';
+import { SHAFT_SUN } from '../../sky/air/airShafts.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -85,6 +86,9 @@ export function makeSun(renderer: Any, scene: THREE.Scene, camera: THREE.Perspec
   // Each cascade's bias raised by the leaf cards' acne floor where a card asks for it (`gpuCard.ts`, step 4): nought, and so
   // the cascade's own bias to the bit, in every other material's lookup. Only with the leaf cards' part taken in at load.
   if (LOOKS_AT_LOAD.card) for (const l of node.lights as { shadow: Any }[]) l.shadow.biasNode = leafBiasNode(reference('bias', 'float', l.shadow).setGroup(renderGroup));
+  // The light shafts in the haze read these maps too (`airShafts.ts`).
+  SHAFT_SUN.node = node;
+  SHAFT_SUN.light = light;
   let fittedReversed = camera.reversedDepth === true;
   // What the maps' last remaking at another size moved, for the console; null until one, or where three's records were out of reach.
   let remade: RebindWords | null = null;
@@ -183,6 +187,7 @@ export function makeSun(renderer: Any, scene: THREE.Scene, camera: THREE.Perspec
     },
     node,
     dispose() {
+      if (SHAFT_SUN.node === node) SHAFT_SUN.node = SHAFT_SUN.light = null;
       node.dispose?.();
       light.removeFromParent();
       light.target.removeFromParent();

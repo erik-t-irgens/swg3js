@@ -58,11 +58,6 @@ export interface FxFrameInput {
    */
   placeGrade?: GradeLook | null;
   placeGradeTau?: number;
-  /**
-   * Over a planet, depth past this many metres counts as sky to the god rays (the horizon pass's fifth wave): 2,500 m as
-   * ever, and with the far ground's rings drawn past the far ridges (`HorizonFollow.groundSky`). Absent, 2,500 m.
-   */
-  groundSky?: number;
   aiming: boolean;
   /** How far the aimed camera has eased in, 0 to 1. */
   aimAmount: number;
@@ -148,16 +143,11 @@ export interface FxFrameInput {
   weather: FxWeather | null;
 }
 
-/** The sun as the effects want it, with its place on the screen worked out. */
+/** The sun as the effects want it. */
 export interface FxSun {
   readonly dir: THREE.Vector3;
   readonly color: THREE.Color;
   intensity: number;
-  /** Where it sits on the screen, in uv. */
-  readonly screen: THREE.Vector2;
-  behind: boolean;
-  /** 0 to 1: how far on screen it is, times how high it stands, times how bright it is. */
-  fade: number;
 }
 
 export interface FxFrameContext {
@@ -217,8 +207,6 @@ export interface FxFrameContext {
   /** The place of ours's colour-grade look holding the eye, or null (the frame input's own record), and its ease's seconds. */
   placeGrade: GradeLook | null;
   placeGradeTau: number;
-  /** Over a planet, depth past this is sky to the god rays (the horizon pass's fifth wave; 2,500 m with no rings drawn). */
-  groundSky: number;
   aiming: boolean;
   aimAmount: number;
   /** Added to the vignette's strength this frame (the grapple's daze); nought by default. */
@@ -267,11 +255,6 @@ export interface FxFrameContext {
   readonly sunStore: FxSun;
 }
 
-/** How far along its direction the sun is projected to find its place on the screen. */
-const SUN_DISTANCE = 5000;
-const sunClip = new THREE.Vector4();
-const clamp = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v);
-
 export function createContext(renderer: THREE.WebGLRenderer, settings: FxSettings, sceneTarget: THREE.WebGLRenderTarget): FxFrameContext {
   const products = {} as Record<FxProductId, THREE.Texture | null>;
   for (const p of FX_PRODUCTS) products[p.id] = null;
@@ -319,8 +302,6 @@ export function createContext(renderer: THREE.WebGLRenderer, settings: FxSetting
     planetId: '',
     placeGrade: null,
     placeGradeTau: 0.5,
-    // Begun as a fraction (a field begun as a whole number boxes every fraction written after it), then today's 2,500 m.
-    groundSky: 0.5,
     aiming: false,
     aimAmount: 0,
     vignetteKick: 0,
@@ -349,15 +330,11 @@ export function createContext(renderer: THREE.WebGLRenderer, settings: FxSetting
     room: null,
     weather: { overcast: 0, rain: 0, snow: 0, dust: 0, wetness: 0 },
     debugViewPass: null,
-    sunStore: { dir: new THREE.Vector3(), color: new THREE.Color(), intensity: 0, screen: new THREE.Vector2(0.5, 0.5), behind: false, fade: 0 },
+    sunStore: { dir: new THREE.Vector3(), color: new THREE.Color(), intensity: 0 },
   };
-  ctx.groundSky = GROUND_SKY;
   ctx.insideReach = 0;
   return ctx;
 }
-
-/** Over a planet, depth past this is the sky to the god rays with no far ground's rings drawn (`passes.ts`'s since the effects began). */
-export const GROUND_SKY = 2500;
 
 /**
  * The inside reach of a box the camera is in (`FxFrameInput.insideReach`), metres of the world: its diagonal (`dx`, `dy`, `dz`, its
@@ -400,19 +377,6 @@ export function updateContext(ctx: FxFrameContext, input: FxFrameInput, size: TH
     s.dir.copy(sun.dir);
     s.color.copy(sun.color);
     s.intensity = sun.intensity;
-    // A point far along the sun's direction, projected: behind the camera it shows nothing.
-    sunClip.set(ctx.cameraPos.x + sun.dir.x * SUN_DISTANCE, ctx.cameraPos.y + sun.dir.y * SUN_DISTANCE, ctx.cameraPos.z + sun.dir.z * SUN_DISTANCE, 1).applyMatrix4(ctx.view).applyMatrix4(ctx.proj);
-    const behind = sunClip.w <= 0;
-    s.behind = behind;
-    const sx = behind ? 0.5 : (sunClip.x / sunClip.w) * 0.5 + 0.5;
-    const sy = behind ? 0.5 : (sunClip.y / sunClip.w) * 0.5 + 0.5;
-    s.screen.set(sx, sy);
-    // Fade out as it leaves the screen, and as it nears the horizon. In space there is no horizon
-    // and no ground for the star to set behind, so its height says nothing about it and the fade
-    // belongs to a planet's day: applied in orbit it would dim the zone's star for good.
-    const off = Math.max(0, Math.abs(sx - 0.5) - 0.5, Math.abs(sy - 0.5) - 0.5);
-    const height = input.space ? 1 : clamp(sun.dir.y * 6, 0, 1);
-    s.fade = behind ? 0 : Math.max(0, 1 - off / 0.6) * height * Math.min(1, sun.intensity);
     ctx.sun = s;
   }
 
@@ -436,8 +400,6 @@ export function updateContext(ctx: FxFrameContext, input: FxFrameInput, size: TH
   // A caller from before the places' grade (a node test's own input) hands none: no place's look.
   ctx.placeGrade = input.placeGrade ?? null;
   ctx.placeGradeTau = input.placeGradeTau !== undefined ? input.placeGradeTau : 0;
-  // A caller from before the horizon's fifth wave (a node test's own input) hands none: today's 2,500 m.
-  ctx.groundSky = input.groundSky !== undefined ? input.groundSky : GROUND_SKY;
   ctx.aiming = input.aiming;
   ctx.aimAmount = input.aimAmount;
   ctx.vignetteKick = input.vignetteKick;

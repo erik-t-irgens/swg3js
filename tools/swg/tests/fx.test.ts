@@ -5,7 +5,7 @@
 // of their own still means what it did.
 import assert from 'node:assert/strict';
 import { FX_DEFAULTS, FX_KNOBS, FX_LAYERS, FX_PASSES, FX_PRODUCTS, FX_TYPICAL_BUDGET_MS, FX_WATER_NEEDS_FULL, FX_WATER_NEEDS_HALF, fxPassDef, fxPassIndex, fxProductDef, isFxSettingKey, type FxProductId, type FxSettings } from '../../../src/core/fxRegistry.ts';
-import { DEFAULT_SETTINGS, migrateSettings } from '../../../src/core/settings.ts';
+import { DEFAULT_SETTINGS, loadSettings, migrateSettings, saveSettings } from '../../../src/core/settings.ts';
 
 let passed = 0;
 const ok = (cond: boolean, msg: string) => {
@@ -184,5 +184,22 @@ const kept = migrateSettings({ bloom: true, speedBlur: false, motionBlur: 0.5, r
 assert.deepEqual(kept, { bloom: true, motionBlur: false, motionBlurStrength: 0.5, renderScale: 1.25 });
 passed++;
 console.log('ok   everything else in a kept file is left alone');
+
+// God rays off in a file from before the light shafts, which knew no strength beside it, says nothing of them; off since then stays off.
+{
+  ok(!('godRays' in migrateSettings({ godRays: false, bloom: true })) && migrateSettings({ godRays: false, rayStrength: 1 }).godRays === false, 'god rays off in a file with no strength of theirs is dropped, and kept in one that has it');
+  const store = new Map<string, string>();
+  const had = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v), removeItem: (k: string) => void store.delete(k) } });
+  store.set('swg.settings', JSON.stringify({ godRays: false }));
+  const s = loadSettings();
+  const first = s.godRays;
+  s.godRays = false;
+  saveSettings(s);
+  const again = loadSettings();
+  ok(first === true && again.godRays === false && again.rayStrength === 1, 'so they start on for whoever had the old ones off, and switched off in the game they are off at the next start');
+  if (had) Object.defineProperty(globalThis, 'localStorage', had);
+  else delete (globalThis as { localStorage?: unknown }).localStorage;
+}
 
 console.log(`\n${passed} checks passed`);

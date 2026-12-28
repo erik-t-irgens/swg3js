@@ -140,7 +140,6 @@ pin(m, "// The far ground's far plane and sky put back (the horizon pass): each 
 pin(m, "this.horizonFarBack();\n    // A raced hull's smoke and fire stand in the session's ship effects, which outlive every world: taken away with it.\n    this.engineFx.clear();\n    this.world.leave();", "main.ts: the select screen puts today's far plane and sky back (W5)");
 pin(m, "if (this.jumpFarKept !== null) {\n      this.jumpFarKept = far;\n      return;\n    }", "main.ts: the far plane is written through the jump's tunnel");
 pin(m, 'private followHorizonFar(): void {\n    this.writeCameraFar(this.world.horizonFollow.far);\n  }', "main.ts: the far plane follows the world's rules through the one writer that knows the tunnel (W5)");
-pin(m, 'f.groundSky = this.world.horizonFollow.groundSky;', "main.ts: the god rays read the far ridges' sky from the world's rules (W5)");
 pin(m, "if (typeof o?.reach === 'number' && o.reach > 0) said.push(...tuneHorizon({ reach: o.reach }));", "main.ts: the console's reach goes through tuneHorizon, the slider's own path");
 // W2's: the Graphics page's switch and distance, and the curtain both ways.
 pin(m, "HORIZON_TUNE.ground = S.farRings ? 'rings' : 'tiles';\n    // And the far tree cards to the horizon (the fifth wave, §1b Q11): made at an arrival where the rings stand.\n    CARD_FIELD_TUNE.on = S.farCardsHorizon;\n    this.applyReach();", "main.ts: the page's switches read before any world, so the first arrival loads the bake (and its far tree cards) when they are on");

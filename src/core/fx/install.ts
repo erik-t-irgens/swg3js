@@ -75,7 +75,7 @@ export function installEffects(postfx: PostFX, deps: FxInstallDeps = {}): void {
   // Where it sits in the chain is the registry's business, not this line's.
   postfx.registerPass(new CloudsPass());
   // The dust in the moving air, when the game hands over a way to make it (the volumetrics master on). Where it sits
-  // in the chain -- after the clouds, before the god rays -- is the registry's.
+  // in the chain -- after the clouds, before the lens -- is the registry's.
   if (deps.air) postfx.registerPass(deps.air());
   // The volumetrics' clouds, where the volume's master hands a way to make them; the September pass yields to them while
   // they are wanted (the registry's `yieldsTo`), and where they sit is the registry's.

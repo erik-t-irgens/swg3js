@@ -194,6 +194,23 @@ export function setVisibility(r: AirRecord, visibilityKm: number): void {
   r[F.mieA] = ext * (1 - a);
 }
 
+/**
+ * The farthest any world sees on its clearest day, km, one number for them all (`{ all: { farthestKm } }`). A world whose saved air is
+ * clearer gets the little haze that brings it here, so its far hills lie in air and not in nothing; a hazier world, and any weather
+ * already nearer than this, keeps its own number to the bit. It is the haze's alone: the clean air is fitted under the world's own clear
+ * day (`clearDayOf`), so the blue overhead stays, and what is told from that day (how far the great storms stand) does too. 150 is the
+ * owner's pick by eye: at 100 the noon sky of Lok, the clearest world, goes grey.
+ */
+export const AIR_FARTHEST = { km: 150 };
+/** The slider's end is as good as no limit: no world's clear day is let past it (`AIR_DIAL_RANGE.visibilityKm`). */
+export const AIR_FARTHEST_RANGE = [40, 300] as const;
+
+/** A record's haze at a world's visibility times its row's share, never farther than `farthestKm` (`AIR_FARTHEST`). */
+export function setSight(r: AirRecord, visibilityKm: number, share: number, farthestKm: number): void {
+  const v = visibilityKm * share;
+  setVisibility(r, v < farthestKm ? v : farthestKm);
+}
+
 /** The meteorological visibility a record's surface air gives, km (`setVisibility`'s inverse). */
 export function visibilityOf(r: AirRecord): number {
   const e = groundExtinctionG(r);
@@ -620,6 +637,7 @@ const ALL_DIALS: Record<string, { range: readonly [number, number]; fit: boolean
   ozoneMax: { range: AIR_OZONE_RANGE.all, fit: true, set: (v) => void (AIR_OZONE.max = v) },
   rayleighFloor: { range: AIR_RAYLEIGH_RANGE.all, fit: true, set: (v) => void (AIR_RAYLEIGH.floor = v) },
   starWhite: { range: STAR_WHITE_RANGE, fit: true, set: (v) => void (STAR_WHITE.share = v) },
+  farthestKm: { range: AIR_FARTHEST_RANGE, fit: true, set: (v) => void (AIR_FARTHEST.km = v) },
   rays: { range: HAZE_RAYS_RANGE, fit: false, set: (v) => void (HAZE_RAYS.strength = v) },
   murk: { range: MURK_RANGE.strength, fit: false, set: (v) => void (MURK.strength = v) },
   murkEdgeM: { range: MURK_RANGE.edgeM, fit: false, set: (v) => void (MURK.edgeM = v) },

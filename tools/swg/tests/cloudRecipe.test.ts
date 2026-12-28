@@ -1128,7 +1128,7 @@ const cutAt = (x: number, row: Float64Array = ROW): number => recipeCutOf(SHAPE_
   const built0 = M.CLOUD_MARCH_STATS.built;
   const items = pass.materials();
   // (The empty-air jump, 3 December: the march with the jump written in and without it.)
-  ok(items.length === 6 && G.recipeNoiseNow() !== null && G.RECIPE_NOISE_STATS.made === 1, "the warm-up behind the loading screen is handed the march (with the empty-air jump and without: no second density model), the resolve and its twin for an eye under every cloud, the motion and the composite, his noise made with the graphs and its bake begun there");
+  ok(items.length === 7 && G.recipeNoiseNow() !== null && G.RECIPE_NOISE_STATS.made === 1, "the warm-up behind the loading screen is handed the march (with the empty-air jump and without: no second density model), the resolve and its twin for an eye under every cloud, the motion and the composite's two (while the light shafts stand and while they do not), his noise made with the graphs and its bake begun there");
   await frames(2);
   await frames(40);
   // (Row 24a's item 7: the calm twins made from a timer, so frames with a timer's turn between them until it draws.)
@@ -1144,7 +1144,8 @@ const cutAt = (x: number, row: Float64Array = ROW): number => recipeCutOf(SHAPE_
   // the bake's march with the jump and without, and their calm twins, are built beside today's.)
   // (The high clouds' sheet: the composite's twin that draws it, built beside it so that ice coming or going builds nothing.)
   // (And both of those with the ships' light on the clouds in them, so that a ship near a cloud builds nothing.)
-  ok(M.CLOUD_MARCH_STATS.built === built0 + 12, `the pass builds its graphs once (the march with the empty-air jump and without, the same two with the light bake, the four's calm twins, the composite with the high clouds' sheet and without, and both with the ships' light, ${M.CLOUD_MARCH_STATS.built - built0}; the stat counts each)`);
+  // (And each of the four composites with the light shafts and without, so that the page's switch builds nothing.)
+  ok(M.CLOUD_MARCH_STATS.built === built0 + 16, `the pass builds its graphs once (the march with the empty-air jump and without, the same two with the light bake, the four's calm twins, the composite with the high clouds' sheet and without, both with the ships' light, and the four with the light shafts and without, ${M.CLOUD_MARCH_STATS.built - built0}; the stat counts each)`);
   // A moved dilation with no curtain (none in node): nothing drawn until the shape volume is whole again, a slab a frame.
   tuneRecipe({ dilate: 0.45 });
   ok(RECIPE_ASK.ask, 'moving the dilation asks for the bake again');

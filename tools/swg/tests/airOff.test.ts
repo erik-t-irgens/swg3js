@@ -104,7 +104,9 @@ const store = new Map<string, string>();
   // A chain holding nothing a pass yields to (the master off never registers the clouds of W7b): its `yielded` answers no.
   const noYield = (): boolean => false;
   const newDefs = newReg.FX_PASSES as { id: string; toggles: string[]; required?: boolean; typical: boolean; budgetMs: number; requires?: string[] }[];
-  const oldDefs = oldReg.FX_PASSES as { id: string; toggles: string[]; typical: boolean; budgetMs: number }[];
+  // (But for the god rays smeared over the finished picture: the light shafts stand in the air itself now, and their switch is the haze's.)
+  const oldDefs = (oldReg.FX_PASSES as { id: string; toggles: string[]; typical: boolean; budgetMs: number }[]).filter((d) => d.id !== 'godRays');
+  ok(!newDefs.some((d) => d.id === 'godRays'), 'the god rays over the finished picture are no pass any more');
   const defaults = newReg.FX_DEFAULTS as Record<string, unknown>;
   let combos = 0;
   let agree = true;

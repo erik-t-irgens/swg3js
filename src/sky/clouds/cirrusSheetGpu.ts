@@ -16,7 +16,7 @@ import * as THREE from 'three';
 import * as TSL from 'three/tsl';
 import { liveTexture } from '../../core/gpu/gpuGround.ts';
 import { storedOf } from '../../core/gpu/gpuChain.ts';
-import { AIR } from '../air/airApi.ts';
+import { AIR, type AirAsk } from '../air/airApi.ts';
 import { airTerms } from '../air/airHaze.ts';
 import { ambientShareOf } from './cloudLight.ts';
 import { CLOUD_LAYER_VEC4, CLOUD_MAP_RINGS, CLOUD_TYPES, STACK_BASE, STACK_COUNT, STACK_COVER, STACK_CUT0, STACK_CUT1, STACK_DENSITY, STACK_TYPE0, STACK_WIND, sheetSlotOf, type CloudMapFace } from './cloudLayers.ts';
@@ -441,6 +441,8 @@ export interface SheetView {
   neutral: Any;
   moonLight: Any;
   airFront: Any;
+  /** What the program is built for of that air (`airTerms`). */
+  air: AirAsk;
   skyLeast: Any;
   skyAbove: Any;
   /** The frame's light values as a graph reads them (`cloudMarch.ts`' `LIGHT_VALUES`). */
@@ -515,7 +517,7 @@ export function sheetOver(s: SheetSource, v: SheetView): SheetOver {
       const ms = dot(vec3(tables.multiScatterAt(km, normalize(v.light.xyz).y)), vec3(1 / 3));
       const own = lit.add(sky.mul(ambientShareOf(o, ms, lv0.w, float(1), float(1))).mul(first.sky));
       // The air before it, by the rule the clouds and the land are hazed by.
-      const air = airTerms(tables, v.ndc, max(met.t, 1), v.p1, v.turn, 'Sheet');
+      const air = airTerms(tables, v.ndc, max(met.t, 1), v.p1, v.turn, 'Sheet', v.air);
       light.assign(own.mul(mix(vec3(1), air.t, v.airFront)).add(air.l.mul(hides).mul(v.airFront)).mul(storedOf()));
     });
   });

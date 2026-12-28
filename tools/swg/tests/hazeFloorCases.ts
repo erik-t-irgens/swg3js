@@ -10,11 +10,13 @@
 // from three's camera), each slice's beginning and steps (`sliceSteps`), the sample, its height and the medium (`airAlong`), the
 // three both of the haze's programs share, and what gets through (`Tr`), stored as the volume's share through (the store's
 // `Tr.x.add(Tr.y).add(Tr.z).div(3)`, in a half float as the volume keeps it). The light is not run here (the twin's `viewRadiance`
-// holds it, `hazeFloor.test.ts`), but for the two slow tables' places at a height (`tablePlaces`). The read is `hazeAt`'s (`w = sqrt(clamp(d / reach, 0, 1))`) through the
-// card's linear filter over the cells' centres and the slices.
+// holds it, `hazeFloor.test.ts`), but for the two slow tables' places at a height (`tablePlaces`). The read is `hazeAt`'s own body, with
+// the reading across the screen (`screenRead`) and the slices' law (`deepAt`) it goes by, over the card's linear filter.
 //
 // Plain type stripping.
 import * as THREE from 'three';
+import { stripTypeScriptTypes } from 'node:module';
+import { foldedCubic } from '../../../src/sky/air/hazeRead.ts';
 import { tslLines } from './tslRun.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -91,7 +93,16 @@ export class HV {
   get w(): HV {
     return this.pick([3]);
   }
+  get a(): HV {
+    return this.pick([3]);
+  }
+  get xy(): HV {
+    return this.pick([0, 1]);
+  }
   get xyz(): HV {
+    return this.pick([0, 1, 2]);
+  }
+  get rgb(): HV {
     return this.pick([0, 1, 2]);
   }
   /** A variable of the value now (a copy: a later `assign` to what it was made from does not reach it). */
@@ -159,6 +170,9 @@ function makers(single: boolean): Record<string, Any> {
     exp: (a: HV) => a.each(Math.exp),
     abs: (a: HV) => a.each(Math.abs),
     sqrt: (a: HV) => a.each(Math.sqrt),
+    log: (a: HV) => a.each(Math.log),
+    floor: (a: HV) => a.each(Math.floor),
+    mix: (a: HV | number, b: HV | number, f: HV) => lift(a).mul(lift(1).sub(f)).add(lift(b).mul(f)),
     normalize: (a: HV) => {
       const l = a.length().v;
       return a.each((x) => fround(x / l));
@@ -173,7 +187,7 @@ function makers(single: boolean): Record<string, Any> {
 /** `src` with CRLF made LF. */
 const lf = (s: string): string => s.replace(/\r\n/g, '\n');
 
-/** Out of `src`: the bodies of the haze's two computes (its cells' light and its sum, each from its `Fn(() => {` to its `.compute(`), what both share with the two readers of the slow tables by height, the medium's helpers and the volume's read. */
+/** Out of `src`: the bodies of the haze's two computes (its cells' light and its sum, each from its `Fn(() => {` to its `.compute(`), what both share with the two readers of the slow tables by height, the medium's helpers and the volume's read (the smooth reading, the slices' law and `hazeAt`'s body, each whole). */
 export function hazeTexts(src: string): { light: string; body: string; shared: string; medium: string; smokeAt: string; unitToTexel: string; read: string } {
   const t = lf(src);
   const l = t.indexOf('const hazeLight = Fn(() => {');
@@ -185,7 +199,14 @@ export function hazeTexts(src: string): { light: string; body: string; shared: s
   const m0 = t.indexOf('// ---------------------------------------------------------------- the medium');
   const m1 = t.indexOf('const unitToTexel', m0);
   if (m0 < 0 || m1 < 0) throw new Error("hazeFloorCases: no medium's helpers in the source");
-  return { light: t.slice(l, t.indexOf('})().compute(', l)), body: t.slice(a, b), shared: t.slice(r0, l), medium: t.slice(m0, m1), smokeAt: tslLines(t, ['const smokeAt = (h: Any): Any =>']), unitToTexel: tslLines(t, ['const unitToTexel =']), read: tslLines(t, ['const w = sqrt(clamp(distanceM.div(HAZE_REACH_M), 0, 1));']) };
+  /** The text from `from`, which stands once, to the end `to` of its block, both kept. */
+  const block = (from: string, to: string): string => {
+    const i = t.indexOf(from);
+    if (i < 0 || t.indexOf(from, i + 1) >= 0) throw new Error(`hazeFloorCases: ${i < 0 ? 'no' : 'more than one'} ${JSON.stringify(from)}`);
+    return t.slice(i, t.indexOf(to, i) + to.length);
+  };
+  const read = `${block('  const smoothly = (', '\n  };')}\n${block('  const either = (', '\n  };')}\n${block('  const deepAt = (', '\n  };')}\n${block('  const screenRead = (', ';\n')}\nconst reads = {\n${block('    hazeAt(ndc: Any, distanceM: Any, shafts?: boolean): Any {', '\n    },')}\n};\nreturn reads.hazeAt;`;
+  return { light: t.slice(l, t.indexOf('})().compute(', l)), body: t.slice(a, b), shared: t.slice(r0, l), medium: t.slice(m0, m1), smokeAt: tslLines(t, ['const smokeAt = (h: Any): Any =>']), unitToTexel: tslLines(t, ['const unitToTexel =']), read };
 }
 
 /** Script text with the type marks of an arrow function's arguments and answer taken off. */
@@ -297,7 +318,8 @@ export function marchProgram(src: string, I: MarchIn): MarchProgram {
   const stepLines = linesOf(B, ["toVar('airHTm')", 'const { sigma } = airAlong(d, tm);', 'depth.addAssign(sigma.mul(dt));']);
   const endLines = linesOf(B, ['Tr.mulAssign(exp(depth.negate()));']);
   const storeExpr = 'Tr.x.add(Tr.y).add(Tr.z).div(3)';
-  if (!B.includes(storeExpr)) throw new Error("hazeFloorCases: the store's share through is not the three channels' mean");
+  const storing = lf(src).slice(lf(src).indexOf('  const keepSlice = ('), lf(src).indexOf('  const hazeSum = Fn('));
+  if (!storing.includes(storeExpr) || !B.includes('keepSlice(ix, iy, i, L, Tr, by);')) throw new Error("hazeFloorCases: the store's share through is not the three channels' mean");
   // The lines as functions: the column's (its ray), a slice's (its beginning and its step's length), a step's and a slice's end's.
   const names = Object.keys(env);
   const cellFn = new Function(...names, 'ix', 'iy', `${cellLines}\nreturn { d, Tr };`);
@@ -320,9 +342,8 @@ export function marchProgram(src: string, I: MarchIn): MarchProgram {
       if (out) out[i] = THREE.DataUtils.fromHalfFloat(THREE.DataUtils.toHalfFloat((storeFn(Tr) as HV).v));
     }
   };
-  // `hazeAt`'s read: its distance's place along the slices by the source's own line, then the card's linear filter (texel
-  // centres at (i + 0.5) / n, clamped at every edge) over the cells (each its ray's column) and the slices.
-  const readFn = new Function('sqrt', 'clamp', 'distanceM', 'HAZE_REACH_M', `${T.read}\nreturn w;`);
+  // `hazeAt`'s read, its own lines over the volume laid as the cells are (no light shafts), each picture read by the card's linear filter
+  // (texel centres at (i + 0.5) / n, clamped at every edge) over the cells (each its ray's column) and the slices.
   const cache = new Map<number, number[]>();
   const columnOf = (ix: number, iy: number): number[] => {
     const key = iy * 4096 + ix;
@@ -342,6 +363,22 @@ export function marchProgram(src: string, I: MarchIn): MarchProgram {
     const i1 = i0 + 1 < n ? i0 + 1 : i0;
     return [i0, i1, x - i0];
   };
+  const filtered = (q: HV): HV => {
+    const [x0, x1, fx] = lin(q.n[0], I.size.width);
+    const [y0, y1, fy] = lin(q.n[1], I.size.height);
+    const [z0, z1, fz] = lin(q.n[2], I.size.depth);
+    const at = (ix: number, iy: number): number => {
+      const c = columnOf(ix, iy);
+      return c[z0] + (c[z1] - c[z0]) * fz;
+    };
+    const a = at(x0, y0) + (at(x1, y0) - at(x0, y0)) * fx;
+    const b = at(x0, y1) + (at(x1, y1) - at(x0, y1)) * fx;
+    return new HV([0, 0, 0, a + (b - a) * fy], S);
+  };
+  const near = new HV([0, 0.5, 320, 6.5], S);
+  const volumeSize = new HV([I.size.width, I.size.height, I.size.depth, (0.5 / I.size.depth) ** 2 * I.reachM], S);
+  const readEnv: Record<string, Any> = { ...M, foldedCubic, near, hz: env.hz, volumeSize, HAZE_REACH_M: I.reachM, SHAFT_FROM_M: 0.5, storeK: sc(1), t: { keepVolumeNode: (x: Any) => x, volumeNow: null }, texture3D: (_: Any, q: HV) => ({ level: () => filtered(q) }) };
+  const hazeAt = new Function(...Object.keys(readEnv), `${stripTypeScriptTypes(`function g() {\n${T.read}\n}`)}\nreturn g();`)(...Object.values(readEnv)) as (ndc: HV, distanceM: HV) => HV;
   return {
     column(ix, iy, out) {
       march(ix, iy, out, null);
@@ -352,17 +389,7 @@ export function marchProgram(src: string, I: MarchIn): MarchProgram {
       return t;
     },
     read(ndcX, ndcY, distanceM) {
-      const w = (readFn(M.sqrt, M.clamp, new HV([distanceM], S), I.reachM) as HV).v;
-      const [x0, x1, fx] = lin(ndcX * 0.5 + 0.5, I.size.width);
-      const [y0, y1, fy] = lin(ndcY * 0.5 + 0.5, I.size.height);
-      const [z0, z1, fz] = lin(w, I.size.depth);
-      const at = (ix: number, iy: number): number => {
-        const c = columnOf(ix, iy);
-        return c[z0] + (c[z1] - c[z0]) * fz;
-      };
-      const a = at(x0, y0) + (at(x1, y0) - at(x0, y0)) * fx;
-      const b = at(x0, y1) + (at(x1, y1) - at(x0, y1)) * fx;
-      return a + (b - a) * fy;
+      return hazeAt(new HV([ndcX, ndcY], S), new HV([distanceM], S)).w.v;
     },
     tablePlaces(h, mu) {
       const t = env.throughAt(sc(h), sc(mu)) as HV;

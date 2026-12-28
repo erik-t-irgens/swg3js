@@ -380,8 +380,8 @@ const worldPair = (id: string, vis: number): [Any, Any] => {
   const t = readFileSync(join(NEW, 'sky', 'air', 'airTables.ts'), 'utf8').replace(/\r\n/g, '\n');
   const hits = (s: string): number => t.split(s).length - 1;
   ok(
-    hits('mieTint.mul(mieS.mul(m.y))') === 3 && t.includes('this.u5.set(r[F.mieTintR], r[F.mieTintG], r[F.mieTintB]);') && t.includes('const mieTint = live(U.u5);') && t.includes('tl.mul(sR.mul(rayleighPhase(c)).add(sM.mul(miePhase(c)))).add(ps.mul(sR.add(sM)))'),
-    "the card's multiple scattering, sky view and haze volume take the haze's scattering times its colour (one uniform written from the record with the rest), and every light's source the coloured scattering; the extinction stays grey (`mieS.add(mieA)`)",
+    hits('mieTint.mul(mieS.mul(m.y))') === 5 &&t.includes('this.u5.set(r[F.mieTintR], r[F.mieTintG], r[F.mieTintB]);') && t.includes('const mieTint = live(U.u5);') && t.includes('tl.mul(sR.mul(rayleighPhase(c)).add(sM.mul(miePhase(c)))).add(ps.mul(sR.add(sM)))'),
+    "the card's multiple scattering, sky view, haze volume, light shafts and long rays take the haze's scattering times its colour (one uniform written from the record with the rest), and every light's source the coloured scattering; the extinction stays grey (`mieS.add(mieA)`)",
   );
   // (pass 2, wave 6: the glow from below dims through the haze's whole extinction too, `glowAt`: the second and only other)
   ok(hits('mieS.add(mieA)') === 2 && t.includes('const extinction = (d: Any): Any => rayS.mul(d.x).add(vec3(mieS.add(mieA).mul(d.y))).add(ozA.mul(d.z));'), "the card's extinction is the grey haze's alone (the smoke and ash's is its own, added after)");

@@ -152,7 +152,7 @@ for (const reversed of [true, false]) {
 {
   const row = (id: string) => FX_PASSES.findIndex((p: { id: string }) => p.id === id);
   const me = row('heatHaze');
-  ok(['ssao', 'haze', 'godRays', 'taa'].every((id) => row(id) < me) && me < row('depthOfField') && me < row('motionBlur'), 'hot air bends the finished air and clouds, and after the smoothing over frames; the lens comes after it');
+  ok(['ssao', 'haze', 'taa'].every((id) => row(id) < me) && me < row('depthOfField') && me < row('motionBlur'), 'hot air bends the finished air and clouds, and after the smoothing over frames; the lens comes after it');
   ok(FX_PASSES[me].needs.join() === 'heat' && FX_PRODUCTS.find((p: { id: string }) => p.id === 'heat').needs.join() === 'linearDepthHalf', 'it needs the heat, and the heat the half distances');
   const chain = readFileSync(join(ROOT, 'src', 'core', 'gpu', 'gpuChainPasses.ts'), 'utf8');
   ok(/if \(deps\.heat\) installHeatHaze\(fx, deps\.heat, renderer\);/.test(chain) && /\['heatHaze', null\]/.test(chain), 'and it is put on the chain with the others');

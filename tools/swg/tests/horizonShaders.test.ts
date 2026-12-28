@@ -642,7 +642,7 @@ else {
   const body = dome.slice(dome.indexOf('= `') + 3, dome.lastIndexOf('`;'));
   // The fifth wave's three lines (the flare's sky the world moves, `flareSkyDistance`) taken back out too: they touch no
   // program text, and everything else of the file must still be PRE_PASS's.
-  const W5_FIELD = "  /**\n   * The flare's sky over a planet (`flareLights`' `skyDistance`): `SKY_RADIUS` as ever, and with the far ground's rings\n   * drawn the horizon pass's own (`HorizonFollow.flareSky`: past the far ridges with `raysBlock`, else the sky's radius),\n   * written by the world a frame. Begun as a fraction, so a fraction written later is written in place.\n   */\n  flareSkyDistance = 0.5;\n";
+  const W5_FIELD = "  /**\n   * The flare's sky over a planet (`flareLights`' `skyDistance`): `SKY_RADIUS` as ever, and with the far ground's rings\n   * drawn the horizon pass's own (`HorizonFollow.flareSky`: past the far ridges with `landHidesFlare`, else the sky's radius),\n   * written by the world a frame. Begun as a fraction, so a fraction written later is written in place.\n   */\n  flareSkyDistance = 0.5;\n";
   const w5Parts = [W5_FIELD, '    this.flareSkyDistance = SKY_RADIUS;\n', 'o.skyDistance = this.flareSkyDistance;'];
   ok(w5Parts.every((p) => nowSk.split(p).length === 2), "the fifth wave's three lines in sky.ts are there exactly once each (the flare's sky, its start, its read)");
   // A world's own multipliers on the flat cloud sheets (`setSheets`, after the horizon pass): no program's text either, so
@@ -767,6 +767,8 @@ else {
     ['groupFiles: (string | null)[] = new Array(MIX_ROWS).fill(null);', 'groupFiles: (string | null)[] = [null, null, null, null];'],
     ['groupLayers: (CloudLayer | null)[] = new Array(MIX_ROWS).fill(null);', 'groupLayers: (CloudLayer | null)[] = [null, null, null, null];'],
     ['(count <= `MIX_ROWS`, weights summing to 1)', '(count <= 4, weights summing to 1)'],
+    // No god rays follow the zone's star any more (the light shafts are the planets' air's); words alone.
+    ['the shadows and the flare follow on the\n   * next frame, since', 'the shadows, the flare and the god rays\n   * follow on the next frame, since'],
   ];
   ok(OURS.every(([p]) => nowSk.split(p).length === 2), "our sky's lines in sky.ts are there exactly once each (the Sky row's import, the sun pictures' switch, its use, the capture's mark, airReady, the night floor's ramp read, the night's star field, the bodies' cards)");
   // (What is left of that number stands under the name the file had for it.)

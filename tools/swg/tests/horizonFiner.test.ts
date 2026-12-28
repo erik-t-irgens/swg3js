@@ -90,16 +90,18 @@ if (old) {
       a.eyeOver = eyeOver;
       a.fogDensity = 0.0002;
       a.bakeMost = 20000;
-      m.reachRules({ ...saved }, vr, true, a);
+      // (`landHidesFlare` by the name it had there.)
+      m.reachRules({ ...saved, raysBlock: saved.landHidesFlare }, vr, true, a);
       const b = newReachRules();
       b.eyeOver = eyeOver;
       b.fogDensity = 0.0002;
       b.bakeMost = 20000;
       reachRules({ ...saved }, vr, true, b);
-      for (const k of Object.keys(a)) if (!Object.is(a[k], (b as unknown as Record<string, number>)[k])) whole = false;
+      // `groundSky` was the screen's god rays' own, and they are not in the game: the flare's distance is what is left of the pair.
+      for (const k of Object.keys(a)) if (k !== 'groundSky' && !Object.is(a[k], (b as unknown as Record<string, number>)[k])) whole = false;
     }
   }
-  ok(whole, "and the reach rules whole, every field b6aec84's record holds");
+  ok(whole, "and the reach rules whole, every field b6aec84's record holds but the old god rays' own");
   const [, f] = old as [OldMath, OldFile];
   let plans = 0;
   let same = 0;

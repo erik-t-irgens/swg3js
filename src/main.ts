@@ -458,6 +458,7 @@ import { DISC_TUNE, skyDialsFor, tuneSky } from './sky/skyDials.ts';
 import { CAPTURE_TUNE, captureDialsFor, tuneCapture } from './sky/capture/captureTune.ts';
 // Pass 2, wave 1 (maker A): the console's `air` part of `__debug.sky` (a world's visibility and steer dials).
 import { skyAirArgument } from './sky/air/airDials.ts';
+import { shaftsCounted, shaftsReport, tuneShafts } from './sky/air/airShafts.ts';
 // Pass 2, wave 2 (maker A): the eye (`src/sky/exposure/`: pure, the WebGPU side through the runtime) and the sky's match.
 import { EYE_IN, tuneSpaceEye } from './sky/exposure/eyeRun.ts';
 import { eyeDialsFor } from './sky/exposure/eyeDials.ts';
@@ -1797,7 +1798,7 @@ class App {
   /** What the blades' light ceiling reads, kept and refilled each frame; the world and the pool are set in the constructor. */
   private readonly litSources: LitSources = { world: null!, effects: null!, torch: null };
   /** What the effects are told about each frame, refilled in drawFrame rather than made again. */
-  private readonly fxInput: FxFrameInput = { camera: null as unknown as THREE.PerspectiveCamera, dt: 1 / 60, sun: null, portalView: false, cameraInHull: false, insideReach: 0.5, inside: false, aboard: false, space: false, fog: null, daylight: 1, dayIndex: 0, lighting: null, planetId: '', groundSky: 0.5, aiming: false, aimAmount: 0, vignetteKick: 0, firstPerson: false, orbitDistance: 0, skyLights: createSkyLights(MAX_FLARE_SOURCES), skyLightCount: 0, clouds: createCloudLayers(MAX_CLOUD_LAYERS), cloudCount: 0, cameraUnderwater: false, cameraSubmerged: false, underwaterDepth: 0, underwaterColor: new THREE.Color(0x2e7fbb), underwaterOpacity: 0.75, underwaterReach: 0, exitWater: false, exitDepth: 0, exitColor: new THREE.Color(0x2e7fbb), exitOpacity: 0.75, waterInView: false, blades: this.fxBlades, lights: this.fxLights, room: null, followFar: 0, followView: 'other', weather: null };
+  private readonly fxInput: FxFrameInput = { camera: null as unknown as THREE.PerspectiveCamera, dt: 1 / 60, sun: null, portalView: false, cameraInHull: false, insideReach: 0.5, inside: false, aboard: false, space: false, fog: null, daylight: 1, dayIndex: 0, lighting: null, planetId: '', aiming: false, aimAmount: 0, vignetteKick: 0, firstPerson: false, orbitDistance: 0, skyLights: createSkyLights(MAX_FLARE_SOURCES), skyLightCount: 0, clouds: createCloudLayers(MAX_CLOUD_LAYERS), cloudCount: 0, cameraUnderwater: false, cameraSubmerged: false, underwaterDepth: 0, underwaterColor: new THREE.Color(0x2e7fbb), underwaterOpacity: 0.75, underwaterReach: 0, exitWater: false, exitDepth: 0, exitColor: new THREE.Color(0x2e7fbb), exitOpacity: 0.75, waterInView: false, blades: this.fxBlades, lights: this.fxLights, room: null, followFar: 0, followView: 'other', weather: null };
   private readonly fxSun: SunInfo = { dir: new THREE.Vector3(), color: new THREE.Color(), intensity: 0 };
   /**
    * The frame's word to the underwater pass's exits variant (`World.exitWaterOf`, Map-maker II's fifth wave), kept: `look`
@@ -5828,8 +5829,8 @@ class App {
        * 'albedo', 'normals', 'edge', 'detail' (the near ground's own look where it is drawn, the mean dimmed past it) or
        * 'window' (its share red, the window's tiles green, their layers blue); `{ tune }` any `HORIZON_TUNE` number;
        * `{ selfTest: true }` the layer means against the arrays' top mip and the ring program's samplers as the driver
-       * counts them. W5: `follow` says what every reader of the reach holds (the far plane, the sky's radius, the rays'
-       * and the flare's sky, the far sea's edge; today's with the rings not drawn), the reach the eye's height grew to
+       * counts them. W5: `follow` says what every reader of the reach holds (the far plane, the sky's radius, the
+       * flare's sky, the far sea's edge; today's with the rings not drawn), the reach the eye's height grew to
        * (`reach.grown`, `tune.heightReach`); `{ cardField }` true or false is the Graphics page's Far tree cards to the
        * horizon (behind a short curtain where the rings stand), or `{ cells, grow, levelsMost }` its numbers. Await it when
        * it changes `ground` or `cardField`.
@@ -5970,7 +5971,10 @@ class App {
         if (o?.reload) return this.placedReload(PLACED_TUNE.tierRule).then((reloaded) => ({ reloaded, ...report() }));
         return report();
       },
-      /** The effects chain: every pass with its setting, whether it drew, why not, and what it cost. `postfx({ godRays: false })` forces one off, `{ godRays: null }` gives it back to the settings. */
+      /**
+       * The effects chain: every pass with its setting, whether it drew, why not, and what it cost. `postfx({ bloom: false })` forces one off,
+       * `{ bloom: null }` gives it back to the settings.
+       */
       postfx: (changes?: Partial<Record<FxPassId, boolean | null>>) => {
         const fx = this.postfx;
         if (!fx) return 'the effects are off; turn Effects on in the menu';
@@ -8491,6 +8495,15 @@ class App {
         return { ...(said.length ? { said } : {}), ...savingReport() };
       },
       /**
+       * The light shafts near you (`src/sky/air/airShafts.ts`): how they are laid and what the last frame made of them, whose switch and
+       * strength are the Graphics page's God rays. `shafts({ slices: 48, looks: 24 })` sets a count over the quality's, for a price or a
+       * look; `shafts({ slices: null })` gives it back.
+       */
+      shafts: (o?: Record<string, unknown>) => {
+        const said = o && typeof o === 'object' ? tuneShafts(o) : [];
+        return { ...(said.length ? { said } : {}), ...shaftsReport() };
+      },
+      /**
        * The moons and planets (pass 2, wave 4a, `src/sky/bodies/`): `skyBodies()` says each body's picture, what it shows, its
        * air form this frame (the tier's rule: Low Painted, Medium Scattered under a quarter of the screen, High and Ultra
        * Scattered at 12 and 16 steps), its tables and how they were had (baked, from storage, or put off to the next screen);
@@ -8508,15 +8521,14 @@ class App {
        */
       deathStar: (o?: Record<string, unknown>) => (GPU.webgpu && GPU.rt ? GPU.rt.modelBodies.console(o) : Promise.resolve({ said: "the Death Star model is WebGPU's under our sky" })),
       /**
-       * Which star lights this space zone, and what stops its rays. No argument: the pick, every
-       * star the zone has, and how far the zone file's own light points from the one chosen.
+       * Which star lights this space zone, and where its planets' depth stands. No argument: the pick,
+       * every star the zone has, and how far the zone file's own light points from the one chosen.
        * `suns({ rule: 'disc' })` lights it from the largest disc instead of the brightest glow and
-       * `{ rule: 'glow' }` puts it back, both at once, with the shadows, the flare and the rays
-       * following. `{ companionDegrees }` changes how near a second star must be to flare beside the
-       * sun, `{ skyShare }` where the rays count a pixel as open sky (a share of the far plane), and
-       * `{ standInDistance }` how far out, in metres, a planet writes the depth that stops them,
-       * which is read when a zone's bodies are built, so it shows on the next arrival. Nothing
-       * here is saved.
+       * `{ rule: 'glow' }` puts it back, both at once, with the shadows and the flare following.
+       * `{ companionDegrees }` changes how near a second star must be to flare beside the sun, and
+       * `{ standInDistance }` how far out, in metres, a planet writes the depth that hides the flare
+       * behind it, which is read when a zone's bodies are built, so it shows on the next arrival.
+       * Nothing here is saved.
        */
       /**
        * The ultra cruise. No argument: the run's state, its speed, how far it has gone, how many
@@ -8532,15 +8544,15 @@ class App {
         if (arg && typeof arg === 'object') tuneCruise(arg);
         return this.ultraCruise.describe();
       },
-      suns: (opts?: { rule?: SunRule; companionDegrees?: number; skyShare?: number; standInDistance?: number; quadAt?: number; quadTan?: number; quadMargin?: number }) => {
+      suns: (opts?: { rule?: SunRule; companionDegrees?: number; standInDistance?: number; quadAt?: number; quadTan?: number; quadMargin?: number }) => {
         const sky = this.world.swgSky;
         // `quadAt`, `quadTan` and `quadMargin` are the depth stand-in of a body that stands somewhere
         // in the zone rather than hanging on the sky; they take effect on the next frame drawn.
-        if (opts && (opts.companionDegrees !== undefined || opts.skyShare !== undefined || opts.standInDistance !== undefined || opts.quadAt !== undefined || opts.quadTan !== undefined || opts.quadMargin !== undefined)) tuneSpaceSky(opts);
+        if (opts && (opts.companionDegrees !== undefined || opts.standInDistance !== undefined || opts.quadAt !== undefined || opts.quadTan !== undefined || opts.quadMargin !== undefined)) tuneSpaceSky(opts);
         // Any of them can change which star keeps the sun company, so the pick is made again.
         if (opts) sky?.setSunRule(opts.rule ?? (sky.sunStar?.chosenBy === 'disc' ? 'disc' : 'glow'));
         const pick = sky?.sunStar ?? null;
-        if (!pick) return { sun: 'no space zone here: a planet is lit by its day cycle', rays: { ...SPACE_SKY_TUNE } };
+        if (!pick) return { sun: 'no space zone here: a planet is lit by its day cycle', tuned: { ...SPACE_SKY_TUNE } };
         return {
           rule: pick.chosenBy,
           ours: 'the game says nothing about which star is the sun; this rule is ours',
@@ -8550,7 +8562,7 @@ class App {
           degreesFromFileLight: pick.lightOffDegrees === null ? null : Number(pick.lightOffDegrees.toFixed(1)),
           stars: pick.groups.length,
           lightDir: sky?.spaceLightDir?.toArray().map((v) => Number(v.toFixed(3))) ?? null,
-          rays: { ...SPACE_SKY_TUNE },
+          tuned: { ...SPACE_SKY_TUNE },
         };
       },
       /**
@@ -15645,6 +15657,13 @@ class App {
     if ((key === 'exposureStops' || key === 'eyeAdapt') && !GPU.webgpu) return { hide: true };
     if (key === 'eyeAdapt' && !SKY_AT_LOAD.ours) return { off: "SWG's sky keeps today's exposure" };
     if (key === 'hazeResolution') return !GPU.webgpu ? { hide: true } : SKY_AT_LOAD.ours ? null : { off: "SWG's sky draws no haze of the air" };
+    // The light shafts stand in our sky's haze, are the sun's own shadows seen in the air, and Low quality works none (`qualityTiers.ts`'
+    // `shafts` rows).
+    if (key === 'godRays' || key === 'rayStrength') {
+      if (!GPU.webgpu) return { hide: true };
+      if (!SKY_AT_LOAD.ours) return { off: "SWG's sky draws no haze of the air" };
+      return !shaftsCounted() ? { off: 'Low quality draws none' } : this.settings.shadows ? null : { off: 'Shadows are off' };
+    }
     // Pass 2, wave 4b (maker C): the nebulae's Off, Sheets and Volumes are WebGPU's; WebGL's nebulae are the sheets.
     if (key === 'nebulaForm' && !GPU.webgpu) return { hide: true };
     // The sky and light fix round (maker E): under our sky on WebGPU the bloom is the demo's, a share mixed over the picture
@@ -25904,8 +25923,8 @@ class App {
     if (GPU.webgpu) ra.bufferHeight = GPU.rt!.taa.sceneSize(this.roomAirBuffer).y;
     else ra.bufferHeight = this.renderer.getDrawingBufferSize(this.roomAirBuffer).y;
     perf.begin(SEC.roomAir);
-    // Neither the motes nor the light shafts, its only readers, are on WebGPU: nothing is worked out for them there, and its
-    // `frame` stays null.
+    // Neither the motes nor the rooms' own light shafts (`roomAir.ts`, not the sun's in the air outside, `airShafts.ts`), its only
+    // readers, are on WebGPU: nothing is worked out for them there, and its `frame` stays null.
     if (!GPU.webgpu) this.roomAir.update(ra);
     perf.end(SEC.roomAir);
     const info = this.renderer.info.render;
@@ -25976,8 +25995,6 @@ class App {
       // over the planet's own: null on every world whose places name no sky, which is the planet's own look by identity.
       f.placeGrade = this.placeGradeNow();
       f.placeGradeTau = PLACE_TUNE.gradeTau;
-      // Where the god rays count depth as sky (the horizon's fifth wave): 2,500 m, or past the far ridges with the rings drawn.
-      f.groundSky = this.world.horizonFollow.groundSky;
       f.aiming = this.player.aiming;
       f.aimAmount = this.cam.aimAmount;
       // The grapple's daze while a slam staggers the player: the vignette darkens a little more for that half second,
@@ -26025,13 +26042,13 @@ class App {
       f.exitDepth = ew.depth;
       f.exitColor = ew.color;
       f.exitOpacity = ew.opacity;
-      // The room this frame is drawn from inside (RoomAir ran above, before the scene): the light shafts' input.
+      // The room this frame is drawn from inside (RoomAir ran above, before the scene): the rooms' own light shafts' input.
       f.room = this.roomAir.frame;
       // The far side of what the camera follows: nothing nearer smears with the camera, unless the view keeps it sharp by
       // its own pixels (`followView`: the race view and a flown ship's chase, `masksFollowed`).
       f.followFar = this.followFar(cam);
       f.followView = this.followView;
-      // The weather the effects fade by (the god rays and the flare in overcast), while it is on.
+      // The weather the effects fade by (the flare in overcast), while it is on.
       f.weather = wfx;
       // The lit blades as drawn this frame (drawBlades and the fighters' step have run), and how
       // bright a surface near them can be from every other light; aboard, floors are the hull's.

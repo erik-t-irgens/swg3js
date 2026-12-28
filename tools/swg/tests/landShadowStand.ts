@@ -94,6 +94,7 @@ export class LazyCard implements LandCard {
     this.lights = lights;
     this.pages.clear();
   }
+  leave(): void {}
   heights(h: Heights): void {
     if (!h.written.length) return;
     h.written.length = 0;
@@ -185,6 +186,30 @@ export function cardRead(sun: 1 | 2, load: (x: number, y: number, page: number) 
       if (c) M.value.set(height, depth, c.x0 + (c.nx - 1 - U.coarse.x) * c.step - p.x, c.z0 + U.coarse.y * c.step + p.z);
       return run(u);
     },
+  };
+}
+
+/**
+ * The card's other read of the answer (`landLook`), at a place `x`, `z` metres off the eye over the heights `h`: the top of what stands there,
+ * from which height up the light is free, how soft that edge is, and how much of the shade is drawn there. For the light that casts or for a
+ * second sun. The older answer's say is asked for nothing here: a run after `whole` has none.
+ */
+export function cardLook(h: Heights, load: (x: number, y: number, page: number) => number, second = false): (x: number, z: number) => { ground: number; free: number; soft: number; drawn: number } {
+  const { Fn, float, uniform, vec4 } = TSL as Any;
+  const P = uniform(new THREE.Vector4()).setName('lookAt');
+  const m = chainMaterial('the land looked at');
+  const words = { list: new StorageBufferAttribute(new Uint32Array(4), 1), count: 4, beyond: h.sheets.at[1][0].from };
+  m.fragmentNode = Fn(() => {
+    const k = CARD.landLook((TSL as Any).vec2(P.x, P.y), words, P.z.greaterThan(0.5));
+    return vec4(k.ground, k.free, k.soft, float(k.drawn)).toVar('lookSaid');
+  })();
+  const run = programOf(fragmentOf(chainMesh(m)), ['landTops', 'landFineNow', 'landCoarseNow', 'landEye', 'landKept', 'landTurn', 'landSun1', 'landThen1', 'landSun2', 'landThen2'], { load: (_n, x, y, page) => load(x, y, page) }, 'lookSaid') as unknown as (u: Record<string, Any>) => { x: number; y: number; z: number; w: number };
+  const U = RULES.LAND_U;
+  const u: Record<string, Any> = { landTops: h.words, landFineNow: U.fine, landCoarseNow: U.coarse, landEye: U.eye, landKept: U.base, landTurn: U.turn, landSun1: U.suns[0].a, landThen1: U.suns[0].b, landSun2: U.suns[1].a, landThen2: U.suns[1].b, lookAt: P.value };
+  return (x, z) => {
+    P.value.set(x, z, second ? 1 : 0, 0);
+    const s = run(u);
+    return { ground: s.x, free: s.y, soft: s.z, drawn: s.w };
   };
 }
 

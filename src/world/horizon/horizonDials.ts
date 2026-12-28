@@ -186,12 +186,12 @@ const HORIZON_GROUPS: DialGroup[] = [
   },
   {
     title: 'Past the reach',
-    note: 'The fifth wave: what follows the reach while the rings are drawn (the sky, the far plane, the god rays and the flare, the far sea).',
+    note: 'The fifth wave: what follows the reach while the rings are drawn (the sky, the far plane, the flare, the far sea).',
     dials: [
       num('skyMargin', 'Sky past the reach', 1.01, 2, 0.01, '×', "The sky's sun, moons, stars and skybox hang this far past the reach, so a far ridge stands in front of a setting sun."),
       num('farMargin', 'Far plane past the sky', 1.65, 3, 0.01, '×', "The camera's far plane past the sky's radius (the dome stands at 1.6 of it)."),
       num('farStep', 'Far plane steps', 1, 4000, 50, 'm', 'The far plane and the sky move only in steps of this much reach, so a climbing ship moves the projection and the shadows\' fit only as it crosses a step.'),
-      choice('raysBlock', 'Far ridges stop the sun', 'On, the god rays and the lens flare count the far ground as solid out to the reach less half its fade; off, past 2.5 km is sky as it always was.'),
+      choice('landHidesFlare', 'Far ridges stop the sun', "On, the lens flare counts the far ground as solid out to the reach less half its fade; off, only as far as the sky's radius (3.5 km, or more with a farther reach)."),
       num('seaStep', 'Far sea follows by', 0, 2000, 50, 'm', "How far the reach moves before the far sea's edge follows it."),
     ],
   },

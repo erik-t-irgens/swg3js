@@ -213,7 +213,7 @@ const names = (rig: Rig): string => rig.drew.map((x) => x.split(' ')[0].replace(
     return did.join('');
   };
   ok((await fills(makeAirTables)) === '110010101', "the haze's grid is filled on every open frame, left on a shut one, and filled there once where the frame's factor is another than the one it was filled at, or it was made again");
-  const Blind = (await withFault('src/sky/air/airTables.ts', 'if (!SHUT.now || this.hazeStore !== this.uStore.x) {', 'if (!SHUT.now) {')) as Any;
+  const Blind = (await withFault('src/sky/air/airTables.ts', 'const worked = !SHUT.now || this.hazeStore !== this.uStore.x;', 'const worked = !SHUT.now;')) as Any;
   ok((await fills(Blind.makeAirTables)) === '110000001', '(planted: the factor not asked after, the grid read back at a factor it was not filled at)');
   AIR.tables = keep;
 }
@@ -384,7 +384,7 @@ const names = (rig: Rig): string => rig.drew.map((x) => x.split(' ')[0].replace(
   setSaving({ slow: 30 });
   ok(slowAt(29 * dt) && !slowAt(31 * dt), 'and the pace is a number');
   const src = readFileSync(new URL('../../../' + MARCH_FILE, import.meta.url), 'utf8');
-  ok(src.includes('r.render(sheet && this.motionSheetG !== null && !this.slowEye(ctx) ? this.motionSheetG.mesh : this.motionG.mesh, FX_CAMERA);') && src.includes('r.render(glow !== null ? glow.mesh : sheet && this.compSheetG !== null ? this.compSheetG.mesh : this.compG.mesh, FX_CAMERA);'), 'the motion alone goes by it, the high clouds are laid on as ever');
+  ok(src.includes('r.render(sheet && this.motionSheetG !== null && !this.slowEye(ctx) ? this.motionSheetG.mesh : this.motionG.mesh, FX_CAMERA);') && src.includes('const laid = glow !== null ? glow : sheet && this.compSheetG !== null ? this.compSheetG : this.compG;'), 'the motion alone goes by it, the high clouds are laid on as ever');
   shipped();
   rig.dispose();
 }
