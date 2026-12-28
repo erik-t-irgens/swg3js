@@ -342,7 +342,7 @@ import { readTemplate, stringParam } from './objtemplate.mjs';
 import { statusJson } from './statusplan.mjs';
 // Only `status` needs these two here; the `travel` command itself loads the whole module when it runs.
 import { rowsLost, TRAVEL_OWN_MODELS } from './travel.mjs';
-import { PROPS_INTERIOR_FORMAT, PROPS_PACK_VERSION, PROPS_SKELETAL_FORMAT, propCounts as propCountsOf } from './props.mjs';
+import { PROPS_INTERIOR_FORMAT, PROPS_LOOKS_FORMAT, PROPS_PACK_VERSION, PROPS_SKELETAL_FORMAT, propCounts as propCountsOf } from './props.mjs';
 import { INTERIORS_PACK_VERSION, readIlf } from './ilf.mjs';
 import { placementPackLines, placementRows, placementsFolder } from './placementsStatus.mjs';
 /** The shape of deeds.json. A pack written by an older run is asked for again rather than read. */
@@ -3595,6 +3595,7 @@ function packStatus(dir) {
     // The things the client's interior layout files stand outside the three roots (props.mjs `PROPS_INTERIOR_FORMAT`): its
     // own `if`, since a pack without the mark leaves a building's furniture with no model for them.
     if ((propsPack.interiorFormat ?? 0) < PROPS_INTERIOR_FORMAT) need(`props <swg-dir> ${dir} --retail-only`, "the things the client's interior layout files stand outside the props' own folders (Kashyyyk's cave columns, Endor's lake rails, armour on display) have no models: converted before the buildings' own furniture was read");
+    if ((propsPack.looksFormat ?? 0) < PROPS_LOOKS_FORMAT) need(`props <swg-dir> ${dir} --retail-only`, 'six ship models for a hangar are still drawn as other ships (the TIE advanced as the aggressor)');
     if (objEffectsStale(join(dir, 'props'), ['manifest.json'])) need(`objeffects <swg-dir> ${dir} --retail-only`, 'a brazier or a fountain put down from the Props tab has no fire or spray (props/objeffects.json)');
   }
   // The only music in this game is the music players make, and it is the one pack that was reported
@@ -8488,13 +8489,15 @@ switch (cmd) {
     const skeletalPose = (options['skeletal-pose'] ?? poseKept) === 'bind' ? 'bind' : 'idle';
     // A model's id is its source's family, a skeleton's with `_still` after it: a family drops the extension, so a
     // skeletal `at_st.sat` and a static `at_st.apt` were one model, and the Hoth AT-ST display (a `.apt`) wore the
-    // walker stood still. Should a clash be left even so (a static family that itself ends `_still`), it takes a number.
+    // walker stood still. Should a clash be left even so (a static family that itself ends `_still`, or one appearance
+    // stood both at its own size and at a size of ours), the later takes a number.
     const kindOfId = new Map();
-    const modelIdOf = (source, skinned) => {
+    const modelIdOf = (source, skinned, size) => {
+      const kind = skinned ? 'still' : (size ?? 0);
       const base = skinned ? `${familyOf(source)}_still` : familyOf(source);
       let id = base;
-      for (let n = 2; kindOfId.has(id) && kindOfId.get(id) !== skinned; n++) id = `${base}_${n}`;
-      kindOfId.set(id, skinned);
+      for (let n = 2; kindOfId.has(id) && kindOfId.get(id) !== kind; n++) id = `${base}_${n}`;
+      kindOfId.set(id, kind);
       return id;
     };
     // Three-quarters and a little from above, which is how a chair, a crate or a table reads: the weapon view is
@@ -8519,7 +8522,7 @@ switch (cmd) {
      * (a ship's model, brought to the size of a table and painted as the ships command paints the ship).
      */
     const modelOf = (source, skinned, size) => {
-      const id = modelIdOf(source, skinned);
+      const id = modelIdOf(source, skinned, size);
       if (!models.has(id)) {
         try {
           if (skinned) {
@@ -8566,7 +8569,11 @@ switch (cmd) {
       const single = r.parts.length === 1 && !r.parts[0].transform && !r.effects?.length && !r.parts[0].hardpoints?.length;
       return modelOf(single ? r.parts[0].mesh : r.appearance, false, size);
     };
-    const convert = (template) => fromResolved(resolveTemplateMesh(vfs, template, cache));
+    // A template's own appearance, or the right one of the few whose templates name another thing's (`PROP_LOOKS`).
+    const convert = (template) => {
+      const right = P.PROP_LOOKS[template]?.appearance;
+      return fromResolved(right && vfs.has(right) ? resolveAppearanceToMesh(vfs, right) : resolveTemplateMesh(vfs, template, cache));
+    };
     const templates = [...galleryTemplates(vfs, 'object/tangible/'), ...galleryTemplates(vfs, 'object/static/'), ...galleryTemplates(vfs, 'object/installation/')];
     console.log(`props: ${templates.length} templates under the three roots`);
     const appearanceCache = new Map();
@@ -8592,7 +8599,7 @@ switch (cmd) {
     const interiorBuilt = whole ? P.buildInteriorProps(ilfTemplatesOf(vfs), { convert, describe: (template, id) => describeItem(vfs, template, id, itemCaches), appearanceOf }) : { props: [], skipped: [], worn: 0 };
     props.push(...interiorBuilt.props);
     skipped.push(...interiorBuilt.skipped);
-    const manifest = withLate({ version: P.PROPS_PACK_VERSION, materialFormat: MATERIAL_FORMAT, surfaceFormat: SURFACE_FORMAT, skeletalFormat: P.PROPS_SKELETAL_FORMAT, skeletalPose, ...(whole ? { ours: oursStamp(ours, 'props', oursBuilt.props.length, oursBuilt.missing) ?? undefined, interiorFormat: P.PROPS_INTERIOR_FORMAT } : {}), props, models: [...models.values()].filter((m) => !m.failed), skipped }, vfs, 'props');
+    const manifest = withLate({ version: P.PROPS_PACK_VERSION, materialFormat: MATERIAL_FORMAT, surfaceFormat: SURFACE_FORMAT, skeletalFormat: P.PROPS_SKELETAL_FORMAT, looksFormat: P.PROPS_LOOKS_FORMAT, skeletalPose, ...(whole ? { ours: oursStamp(ours, 'props', oursBuilt.props.length, oursBuilt.missing) ?? undefined, interiorFormat: P.PROPS_INTERIOR_FORMAT } : {}), props, models: [...models.values()].filter((m) => !m.failed), skipped }, vfs, 'props');
     writeFileSync(join(outDir, 'manifest.json'), JSON.stringify(manifest, null, 1));
     const c = P.propCounts(manifest);
     console.log(`-> ${outDir}: ${c.props} props in ${c.models} models over ${c.groups} groups; ${c.named} named, ${c.iconed} with a picture, ${skipped.length} left out`);

@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { MATERIAL_FORMAT } from '../surface.mjs';
-import { PROPS_INTERIOR_FORMAT, PROPS_PACK_VERSION, PROPS_SKELETAL_FORMAT } from '../props.mjs';
+import { PROPS_INTERIOR_FORMAT, PROPS_LOOKS_FORMAT, PROPS_PACK_VERSION, PROPS_SKELETAL_FORMAT } from '../props.mjs';
 import { INTERIORS_PACK_VERSION } from '../ilf.mjs';
 
 let checks = 0;
@@ -61,6 +61,7 @@ try {
   let steps = asked(dir);
   ok(why(steps, 'interiors', /tatooine \(none\)/), "a world with a layout and no interiors file asks for the pass, naming the world");
   ok(why(steps, 'props', /interior layout files/), 'a props pack with no `interiorFormat` asks for the props again');
+  ok(why(steps, 'props', /six ship models/), 'and one with no `looksFormat`, whose hangar ships are still drawn as other ships');
   ok(why(steps, 'ships', /yt1300 read its interior layout file as an appearance/), 'a hull that read its interior layout file as an appearance asks for the ships again');
 
   // 2. A file older than its layout: asked for again.
@@ -87,7 +88,7 @@ try {
   age('tatooine/sounds.json', 120);
 
   // 4. Each made right: asked for no more.
-  json('props/manifest.json', { version: PROPS_PACK_VERSION, materialFormat: MATERIAL_FORMAT, skeletalFormat: PROPS_SKELETAL_FORMAT, interiorFormat: PROPS_INTERIOR_FORMAT, props: [], models: [], skipped: [] });
+  json('props/manifest.json', { version: PROPS_PACK_VERSION, materialFormat: MATERIAL_FORMAT, skeletalFormat: PROPS_SKELETAL_FORMAT, interiorFormat: PROPS_INTERIOR_FORMAT, looksFormat: PROPS_LOOKS_FORMAT, props: [], models: [], skipped: [] });
   json('ships/manifest.json', { ships: [{ id: 'yt1300', template: 'object/ship/player/shared_player_yt1300.iff', interior: null, furniture: [], attachments: [], chassis: null }], skipped: [] });
   age('tatooine/interiors.json', 200);
   age('tatooine/sounds.json', 300);
