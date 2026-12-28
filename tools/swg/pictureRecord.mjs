@@ -125,7 +125,7 @@ export function convertedSizes(root) {
 }
 
 /** Every file under a pack's folder, by its path within it, in the order of their names. */
-function filesUnder(dir, under = '', out = []) {
+export function filesUnder(dir, under = '', out = []) {
   for (const e of readdirSync(dir, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1))) {
     if (e.isDirectory()) filesUnder(join(dir, e.name), `${under}${e.name}/`, out);
     else if (e.isFile()) out.push(`${under}${e.name}`);

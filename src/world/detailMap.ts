@@ -29,12 +29,20 @@
 // as a plain define, which is honest about what it means and needs no decoy ao map.
 //
 // Nothing here is invented: the multiply, the coordinate set and which texture are all the client's.
+//
+// **What is laid over a surface goes the same road.** Ivy on a wall, moss on rock, a second brick mixed into the first, the dirt
+// at its foot: up to four more pictures (`SwgLayers`), each at a coordinate set of its own, on the colour after the detail and
+// before the light. Which pictures a surface has goes in its program's key here (`layersWrap`); the reading of them is the
+// node copy's (`core/gpu/gpuDetail.ts`), and the pictures, their sets and their numbers are found by the material's own id, so
+// every surface with the same pictures of the same kinds is one program however its sets lie.
 import * as THREE from 'three';
 import { chainHas, wrapCompile, type Wrappable } from './compileHooks.ts';
-import { surfaces } from './surfaces.ts';
+import { LAYER_SLOTS, surfaces, type LayersRec, type LayerSlot } from './surfaces.ts';
 
 /** Marks our own compile hook, so a material is never wrapped twice. */
 export const DETAIL_HOOK = Symbol('detailMap');
+/** The same for what is laid over a surface. */
+export const LAYERS_HOOK = Symbol('surfaceLayers');
 /** Warned once per missing anchor, so a shader three changes under us says so without filling the console. */
 const warned = new Set<string>();
 
@@ -125,4 +133,44 @@ function putDetail(mat: THREE.Material, texture: THREE.Texture): void {
 export function detailWrap(m: THREE.Material): void {
   const tex = surfaces.detailTexture(m.userData.swgDetail as string | undefined);
   if (tex) applyDetail(m, tex);
+}
+
+/** The pictures a layered surface reads, each once, in the order they are laid: the detail map first where it has one. */
+export function layerPictures(rec: LayersRec, detail: THREE.Texture | null): { slot: LayerSlot | 'detail'; texture: THREE.Texture }[] {
+  const out: { slot: LayerSlot | 'detail'; texture: THREE.Texture }[] = [];
+  if (detail) out.push({ slot: 'detail', texture: detail });
+  for (const slot of LAYER_SLOTS) {
+    const texture = rec.pictures[slot];
+    if (texture) out.push({ slot, texture });
+  }
+  return out;
+}
+
+/** How a picture is read between its points and past its edges: two that agree are read through one of the card's samplers. */
+export function readAlike(t: THREE.Texture): string {
+  return `${t.wrapS},${t.wrapT},${t.magFilter},${t.minFilter},${t.anisotropy}`;
+}
+
+/**
+ * What a layered surface's program is keyed under: which pictures it reads, and which of them are read alike (a number for
+ * each past the first way, in the order met), since that settles how many samplers the program has.
+ */
+export function layersKind(rec: LayersRec, detail: THREE.Texture | null): string {
+  const ways: string[] = [];
+  const parts = layerPictures(rec, detail).map(({ slot, texture }) => {
+    const how = readAlike(texture);
+    if (!ways.includes(how)) ways.push(how);
+    return ways.indexOf(how) ? `${slot}${ways.indexOf(how)}` : slot;
+  });
+  return `layers:${parts.join('+')}`;
+}
+
+/**
+ * The material scan's call beside `detailWrap`, and after it: a layered surface's program keyed apart. The hook writes
+ * nothing, as only the node copy lays the pictures on; it is there because the key and the mark both hang on one.
+ */
+export function layersWrap(m: THREE.Material): void {
+  if (chainHas(m.onBeforeCompile, LAYERS_HOOK)) return;
+  const rec = surfaces.layersOf(m);
+  if (rec) wrapCompile(m as unknown as Wrappable, LAYERS_HOOK, layersKind(rec, surfaces.detailTexture(m.userData.swgDetail as string | undefined)), () => {});
 }

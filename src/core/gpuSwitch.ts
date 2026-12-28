@@ -643,7 +643,7 @@ export interface GpuRuntime {
   /** Everything `__debug.gpu()` says. */
   report(extra: Record<string, unknown>): Record<string, unknown>;
   /**
-   * The stand-ins' look dials (`GPU_LOOK`) and the models' looks' switches (`GPU_LOOKS`: `spec`, `env`, `detail`, step 4),
+   * The stand-ins' look dials (`GPU_LOOK`) and the models' looks' switches (`GPU_LOOKS`: `spec`, `env`, `detail`, `layers`, step 4),
    * moved live; answers them as they stand.
    */
   look(o: Record<string, unknown>): Record<string, number | boolean>;

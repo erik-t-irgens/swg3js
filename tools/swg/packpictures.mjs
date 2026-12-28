@@ -77,7 +77,7 @@ const SLOTS = { baseColorTexture: 'colour', emissiveTexture: 'colour', metallicR
 
 /**
  * What each image of a file is worn as: by the slots of its materials, the converter's own beside them among these
- * (`extras.swg`: the detail layer, the flip-book's frames, the alpha read as grey). Null for an image worn as two unlike
+ * (`extras.swg`: the detail map, the pictures laid over the surface, the flip-book's frames, the alpha read as grey). Null for an image worn as two unlike
  * things, or on a slot nothing here knows, or by nothing.
  */
 export function imageUses(json) {
@@ -101,6 +101,10 @@ export function imageUses(json) {
     if (s.detail !== undefined) wear(s.detail, 'colour');
     if (s.alphaMap !== undefined) wear(s.alphaMap, 'data');
     for (const list of [s.anim?.map, s.anim?.emissive]) for (const t of list ?? []) wear(t, 'colour');
+    // The pictures laid over the surface are colours, their alpha with them; the mask one is mixed in by is numbers.
+    const l = s.layers;
+    for (const t of [l?.over?.map, l?.decal?.map, l?.dirt?.map]) if (t !== undefined) wear(t, 'colour');
+    if (l?.over?.mask !== undefined) wear(l.over.mask, 'data');
   }
   return uses.map((u) => u ?? null);
 }

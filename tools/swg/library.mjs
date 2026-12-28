@@ -169,7 +169,9 @@ export function glbMeshes(buf, { factors = false, unread = null } = {}) {
         if (mat?.extras?.swg?.blend === 'add') continue;
         const pos = accessor(g, p.attributes.POSITION);
         const nor = p.attributes.NORMAL !== undefined ? accessor(g, p.attributes.NORMAL) : null;
-        const uv = p.attributes.TEXCOORD_0 !== undefined ? accessor(g, p.attributes.TEXCOORD_0) : null;
+        // On the base picture's own coordinate set: a wall of two pictures reads its first on another set than 0.
+        const on = p.attributes[`TEXCOORD_${mat?.pbrMetallicRoughness?.baseColorTexture?.texCoord ?? 0}`];
+        const uv = on !== undefined ? accessor(g, on) : null;
         const idx = p.indices !== undefined ? accessor(g, p.indices) : Uint32Array.from({ length: pos.length / 3 }, (_, i) => i);
         const base = imageOf(g, mat?.pbrMetallicRoughness?.baseColorTexture?.index, cache, unread);
         const texture = base ? { ...base, alphaTest: mat?.alphaMode === 'MASK' ? (mat.alphaCutoff ?? 0.5) : mat?.alphaMode === 'BLEND' ? 0.25 : 0 } : null;

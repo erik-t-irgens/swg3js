@@ -3,15 +3,26 @@
 // at its version's offsets, the glow split in linear light, the decision surfaceTexture makes, and
 // what buildGlb writes for it (samplers, KHR_materials_unlit, extras.swg).
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { inflateSync } from 'node:zlib';
 import { form, chunk, W, encode } from './iffWriter.ts';
+import { archive, dds, efct, impl, pass, passData, solid, ssht, squaresMesh, tag, tcss, tcssOf, txm } from './shaderFixtures.ts';
+import type { Item } from './shaderFixtures.ts';
+import { ROWS, colourByProgram, colourInFile, layersArchive, layersEntries, layersMesh, layersModel, olderModel, shaderOf, spotOn } from './layersModel.ts';
+import { layersByName, layersRead } from '../layers.mjs';
+import { parseMesh } from '../msh.mjs';
 import { parseIff } from '../iff.mjs';
 import { decodeDds } from '../dds.mjs';
 import { encodePng } from '../png.mjs';
 import { effectAlphaMode } from '../sht.mjs';
 import { effectAlpha, alphaModeFor } from '../eff.mjs';
 import { buildGlb } from '../glb.mjs';
-import { readFileSync } from 'node:fs';
+import { readGlb } from '../glbclips.mjs';
+import { writeGlb } from '../madelods.mjs';
+import { SURFACE_FORMAT, oldSurfaces, redoSurfaces, rowsByFile, standsApart, surfacesBehind } from '../surfacePacks.mjs';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import {
   MATERIAL_FORMAT, alphaModeFor as surfaceAlphaModeFor, alphaAsGrey, combineMasks, describeLines, describeSurface, emissiveOf, fitRgba, isSplitAlpha, maskOf, passState, rgbOnly,
   roughnessOfMask, scrollSets, shaderPathOf, splitGlow, surfaceCounts, surfaceCountsLine, surfaceLine, surfaceTexture, timingOf,
@@ -22,21 +33,6 @@ const ok = (cond: boolean, msg: string) => { assert.ok(cond, msg); passed++; con
 const near = (a: number, b: number, eps: number) => Math.abs(a - b) <= eps;
 
 // --- fixtures -------------------------------------------------------------------------------
-
-/** An uncompressed 32-bit DDS (BGRA on disk) from RGBA bytes. */
-function dds(width: number, height: number, rgba: number[] | Uint8Array): Buffer {
-  const w = new W();
-  w.str('DDS').parts.pop();
-  w.u8(0x20);
-  w.u32(124).u32(0x1 | 0x2 | 0x4 | 0x1000).u32(height).u32(width).u32(width * 4).u32(0).u32(1);
-  for (let i = 0; i < 11; i++) w.u32(0);
-  w.u32(32).u32(0x41).u32(0).u32(32).u32(0x00ff0000).u32(0x0000ff00).u32(0x000000ff).u32(0xff000000);
-  w.u32(0x1000).u32(0).u32(0).u32(0).u32(0);
-  const body = Buffer.alloc(width * height * 4);
-  for (let i = 0; i < width * height; i++) { body[i * 4] = rgba[i * 4 + 2]; body[i * 4 + 1] = rgba[i * 4 + 1]; body[i * 4 + 2] = rgba[i * 4]; body[i * 4 + 3] = rgba[i * 4 + 3]; }
-  return Buffer.concat([Buffer.from(w.bytes()), body]);
-}
-const solid = (n: number, rgba: number[]) => { const out: number[] = []; for (let i = 0; i < n; i++) out.push(...rgba); return out; };
 
 /** Read back what encodePng wrote (8-bit RGBA, filter 0 on every row). */
 function readPng(png: Buffer) {
@@ -56,41 +52,10 @@ function readPng(png: Buffer) {
   return { width, height, rgba };
 }
 
-const files = new Map<string, Buffer>();
-const put = (p: string, b: Uint8Array | Buffer | string) => files.set(p.toLowerCase().replace(/\\/g, '/'), typeof b === 'string' ? Buffer.from(b, 'latin1') : Buffer.from(b));
-const norm = (p: string) => p.toLowerCase().replace(/\\/g, '/');
-const vfs = { has: (p: string) => files.has(norm(p)), read: (p: string) => files.get(norm(p))!, list: () => [...files.keys()] };
+const { files, put, vfs } = archive();
 
-type Item = ReturnType<typeof form>;
-/** A slot tag as a chunk stores it: little-endian, so MAIN is written NIAM. */
-const tag = (w: W, slot: string) => { for (const ch of [...slot].reverse()) w.u8(ch.charCodeAt(0)); return w; };
-const txm = (slot: string, path: string): Item => form('TXM ', form('0002', chunk('DATA', tag(new W(), slot).u8(0).u8(0).u8(0).u8(0).u8(2).u8(2).u8(2).u8(0).bytes()), chunk('NAME', new W().str(path).bytes())));
 const tsns = (slot: string, r: number[]): Item => form('TSNS', chunk('0000', (() => { const w = tag(new W(), slot); for (const v of r) w.f32(v); return w.bytes(); })()));
 const arvs = (slot: string, ref: number): Item => form('ARVS', chunk('0000', tag(new W(), slot).u8(ref).bytes()));
-const tcss = (slot: string, set: number): Item => form('TCSS', chunk('0000', tag(new W(), slot).u8(set).bytes()));
-
-interface PassOpts { zWrite?: number; blend?: number; op?: number; src?: number; dst?: number; test?: number; ref?: string | null; zCompare?: number }
-/** A pass DATA chunk laid out for its version: a pixel-shader byte first before 5, a heat byte after dither from 10. */
-function passData(version: number, o: PassOpts = {}) {
-  const w = new W();
-  if (version <= 4) w.u8(1);
-  w.i8(0).i8(1).i8(0).u8(0);
-  if (version >= 10) w.u8(0);
-  w.u8(1).u8(o.zWrite ?? 1).i8(o.zCompare ?? 3).u8(o.blend ?? 0).i8(o.op ?? 0).i8(o.src ?? 4).i8(o.dst ?? 5).u8(o.test ?? 0);
-  if (o.ref) tag(w, o.ref); else w.u32(0);
-  w.i8(7).u8(15).u32(0);
-  if (version >= 7) w.u32(0);
-  return w.bytes();
-}
-const pass = (version: number, o: PassOpts, vsh: string | null, psh: string | null, samplers: string[]): Item => {
-  const kids: Item[] = [chunk('DATA', passData(version, o))];
-  if (vsh) kids.push(form('PVSH', chunk('0000', new W().str(vsh).bytes())));
-  if (psh) kids.push(form('PPSH', form('0001', chunk('DATA', new W().u8(1).str(psh).bytes()), ...samplers.map((t, i) => form('PTXM', chunk('0002', tag(new W().u8(i), t).bytes()))))));
-  return form('PASS', form(String(version).padStart(4, '0'), ...kids));
-};
-const impl = (p: Item): Item => form('IMPL', form('0005', chunk('SCAP', new W().u32(0).bytes()), chunk('DATA', new W().u8(1).bytes()), p));
-const efct = (...impls: Item[]): Item => form('EFCT', form('0001', chunk('DATA', new W().u8(2).u8(0).bytes()), ...impls));
-const ssht = (effect: string | Item, items: Item[]) => encode(form('SSHT', form('0001', ...(typeof effect === 'string' ? [chunk('NAME', new W().str(effect).bytes())] : [effect]), ...items)));
 const text = (slot: string, path: string) => chunk('TEXT', tag(new W(), slot).str(path).bytes());
 const swts = (base: string, timing: Item, frames: Item[]) => encode(form('SWTS', form('0000', chunk('NAME', new W().str(base).bytes()), timing, ...frames)));
 const dtst = (n: number, s: number) => form('DTST', chunk('0000', new W().i32(n).f32(s).bytes()));
@@ -497,7 +462,7 @@ const T = (shader: string, d: any = deps) => surfaceTexture(vfs, shader, d);
   // The line grew the gloss counts when the converter started reading a shader's own specular map
   // instead of guessing from the diffuse alpha; these fixtures name none, so both are nought.
   ok(c.glossy === 0 && c.glossMaps === 0, 'and no gloss map, since none of these fixtures names one');
-  ok(/^surfaces: 2 flip-books, 1 scrolling, 1 unlit, 1 additive, 2 glowing \(\d+\.\d MB of glow images\), 0 with the shader's own gloss map \(0 maps\), 0 with a detail map \(0 maps, 0\.0 MB\), 0 reflective \(0 whose mirror mask is not the colour texture's alpha\), 0 with a normal map on the second coordinate set, 0 reading a mask or a normal map on a set the models do not carry, \d+ whose program could not be read \(shine by the old rule\)$/.test(surfaceCountsLine(c)), 'and the snapshot line reads as designed');
+  ok(/^surfaces: 2 flip-books, 1 scrolling, 1 unlit, 1 additive, 2 glowing \(\d+\.\d MB of glow images\), 0 with the shader's own gloss map \(0 maps\), 0 with a detail map \(0 maps, 0\.0 MB\), 0 with pictures laid over them \(0 pictures, 0\.0 MB\), 0 reflective \(0 whose mirror mask is not the colour texture's alpha\), 0 with a normal map on the second coordinate set, 0 reading a mask or a normal map on a set the models do not carry, \d+ whose program could not be read \(shine by the old rule\)$/.test(surfaceCountsLine(c)), 'and the snapshot line reads as designed');
   const line = surfaceLine(T('shader/whitewater.sht'), describeSurface(vfs, 'shader/whitewater.sht'));
   ok(line === 'translucent, alpha test 6/255, no depth write, no shadow; scrolls colour (-0.25,-0.6)/s, alpha (0.6,0)/s, split alpha', `the materials line for the whitewater (${line})`);
   ok(surfaceLine(T('shader/anim_screen.sht'), describeSurface(vfs, 'shader/anim_screen.sht')) === 'flip-book 4 frames, 0.1 s each; unlit', 'the materials line for an unlit flip-book');
@@ -614,6 +579,234 @@ const modelOf = (shaders: string[]) => {
     empty = err instanceof Error ? err.message : String(err);
   }
   ok(/at least one mask/.test(empty), 'and an image with no mask at all is refused, since the caller should not have asked');
+}
+
+// --- pictures laid over the surface ----------------------------------------------------------------
+//
+// Ivy, moss, fungus, a second stone by a mask, dirt (layers.mjs). Held from both ends: what is read off each family's program, and
+// the colour the written file gives a point of a square against the colour the client's program gives it, worked by hand from the
+// archives' own pictures on the client's own sets.
+{
+  const { vfs: layered } = layersArchive();
+  const entries = layersEntries(layered);
+  const program = (name: string) => layered.read(`pixel_program/${name}.psh`).toString('latin1');
+  const row = (name: string) => ROWS.find((r) => r.name === name)!;
+  const readOf = (name: string) => layersRead(program(row(name).program), row(name).samplers);
+  const said = (o: unknown) => JSON.stringify(o);
+  ok(said(readOf('leaf')) === said({ base: 'MAIN', decal: { slot: 'DCAL' } }), "a leaf mixed in by its own alpha is a decal over MAIN");
+  ok(said(readOf('by_mask')) === said({ base: 'MAIN', over: { slot: 'DCAL', by: 'mask', mask: 'MASK' } }), "a picture mixed in by a mask is laid over by the mask's alpha");
+  ok(said(readOf('two_dirt')) === said({ base: 'DTLA', over: { slot: 'DTLB', by: 'antimask', mask: 'MASK' }, dirt: { slot: 'DIRT' } }), 'a mix of two is the first picture with the second over it by one less the mask, then the dirt');
+  ok(readOf('two_dodge')?.dirt?.gain === 2 && readOf('two_dirt')?.dirt?.gain === undefined, 'the dirt that is taken twice says so, and the one taken once says nothing');
+  ok(readOf('two_shine')?.over?.by === 'antimask' && readOf('two_shine')?.dirt?.slot === 'DIRT', 'a highlight added after the pictures is not taken for one of them');
+  ok(said(readOf('detail_dirt')) === said({ base: 'MAIN', detail: true, dirt: { slot: 'DIRT' } }), 'a detail map and dirt over MAIN, from assembly');
+  ok(readOf('palace')?.over?.mask === 'DIRT' && readOf('palace')?.decal?.slot === 'DCAL' && readOf('palace')?.dirt?.slot === 'DIRT', "a mix by the dirt's own alpha, a leaf over it, and the dirt");
+  // The way round is read and not known: the same program with its two pictures the other way about.
+  const turned = layersRead(program('two_dirt').replace('lerp(b, a, m)', 'lerp(a, b, m)'), row('two_dirt').samplers);
+  ok(turned?.base === 'DTLA' && turned.over?.slot === 'DTLB' && turned.over.by === 'mask', 'a program that mixes the other way round is read the other way round');
+  const asm = layersRead('ps.1.1\ntex t0\ntex t1\ntex t2\nlrp r0, t2.a, t1, t0\nmul_x2 r0.rgb, r0, v0\n', ['MAIN', 'DCAL', 'MASK']);
+  ok(asm === null, 'a program that doubles something other than its dirt is not one this knows, and is not guessed at');
+  ok(layersRead('ps.1.1\ntex t0\ntex t1\ntex t2\nlrp r0, t1.a, t1, t0\nlrp r0, t2.a, t2, r0\n', ['MAIN', 'DCAL', 'DTLB']) === null, 'and neither is one that lays two leaves over a wall, each by its own alpha');
+  ok(layersRead('ps.1.1\ntex t0\nmul r0.rgb, t0, v0\n', ['MAIN'])?.over === undefined, 'a plain program lays nothing over anything');
+  ok(layersRead(null as unknown as string, []) === null && layersRead('float4 main() { return magic(1); }', ['DTLA']) === null, 'no program, or one that cannot be followed, answers nothing');
+  for (const r of ROWS.filter((x) => !['plain', 'no_mask', 'short', 'detail_third'].includes(x.name))) {
+    const sort = (o: any): any => (o && typeof o === 'object' ? Object.fromEntries(Object.keys(o).sort().map((k) => [k, sort(o[k])])) : o);
+    ok(said(sort(layersByName(`effect/${r.effect}.eft`))) === said(sort(layersRead(program(r.program), r.samplers))), `the family's table says the same of ${r.effect} as its program`);
+  }
+
+  // A family whose program cannot be read is drawn by the table, and says so.
+  const { put: putIn, vfs: dark } = archive();
+  for (const p of layered.list()) putIn(p, layered.read(p));
+  putIn('pixel_program/two_dirt.psh', 'ps.1.1\nweird r9, t0\n');
+  const guessed = describeSurface(dark, shaderOf('two_dirt'));
+  ok(guessed.layers?.over?.by === 'antimask' && guessed.notes.some((n: string) => /drawn by its family's table/.test(n)), "a layered shader whose program cannot be read is drawn by its family's table, and says so");
+  // A set the shader does not tell is never guessed.
+  putIn(shaderOf('leaf'), ssht('effect/leaf_a_simple_bump_decal.eft', [form('TXMS', txm('MAIN', 'texture/wall.dds'), txm('DCAL', 'texture/ivy.dds')), tcss('MAIN', 0)]));
+  const log: string[] = [];
+  const untold = layersEntries(dark, { log: (m: string) => log.push(m) }).get(shaderOf('leaf'));
+  ok(!untold.layers && /no coordinate set for DCAL/.test(untold.layersNot) && log.some((m) => /leaf\.sht.*main picture alone/.test(m)), 'a leaf whose set the shader does not tell is left off, and the log says so');
+
+  // A picture that holds its edge: a badge is drawn once on its floor, not again and again.
+  putIn(shaderOf('leaf'), ssht('effect/leaf_a_simple_bump_decal.eft', [form('TXMS', txm('MAIN', 'texture/wall.dds', [0, 2]), txm('DCAL', 'texture/ivy.dds', [2, 2])), tcssOf({ MAIN: 0, DCAL: 1 })]));
+  const held = layersEntries(dark).get(shaderOf('leaf'));
+  ok(said(held.layers.base.wrap) === said([10497, 33071]) && said(held.layers.decal.wrap) === said([33071, 33071]) && describeLines(describeSurface(dark, shaderOf('leaf'))).includes('  wrap: MAIN repeats along U, holds its edge along V; DCAL holds its edge'), 'how each picture goes on past its edge is read off the shader');
+  const two = Object.fromEntries(['uvs', 'uvs2'].map((k) => [k, Float32Array.of(0, 0, 1, 0, 0, 1)]));
+  const hung = glbJson(buildGlb([{ name: 'm', groups: [{ shader: 'held', primitives: [{ ...tri(), ...two }] }, { shader: 'free', primitives: [{ ...tri(), ...two }] }] }], { textures: new Map([['held', held], ['free', entries.get(shaderOf('leaf'))]]) }));
+  const wrapOf = (texture: number) => { const s = hung.samplers[hung.textures[texture].sampler]; return [s.wrapS, s.wrapT]; };
+  const [onHeld, onFree] = hung.materials;
+  ok(said(wrapOf(onHeld.pbrMetallicRoughness.baseColorTexture.index)) === said([10497, 33071]) && said(wrapOf(onHeld.extras.swg.layers.decal.map)) === said([33071, 33071]) && said(wrapOf(onFree.extras.swg.layers.decal.map)) === said([10497, 10497]) && hung.samplers.length === 3 && hung.images.length === 2, 'and the file says it, the two materials sharing their pictures and not how they go on');
+
+  const lines = describeLines(describeSurface(layered, shaderOf('two_dodge')));
+  ok(lines.some((l) => l === '  layers: DTLA first, DTLB mixed in by one less the alpha of MASK, multiplied 2 times by DIRT'), 'the shader command says the layers in words');
+  ok(surfaceLine(entries.get(shaderOf('two_dodge')), describeSurface(layered, shaderOf('two_dodge'))) === 'layers: brick.dds (set 1), slate.dds (set 2) mixed in by one less the alpha of ramp.dds (set 0), multiplied twice by the dirt grime.dds (set 0)', 'and the materials line names the pictures and their sets');
+  const counts = surfaceCounts([...entries.values()]);
+  ok(counts.layered === ROWS.length - 1 && counts.layersNot === 0 && surfaceCountsLine(counts).includes(` ${ROWS.length - 1} with pictures laid over them (`), `a pack counts its layered surfaces (${counts.layered})`);
+
+  // The mesh: four pairs and more, each by its own number, and a set of four numbers left alone.
+  const mesh = layersMesh();
+  const palace = mesh.groups[ROWS.indexOf(row('palace'))].primitives[0];
+  const cornerOf = (uv: Float32Array, c: number) => [uv[c * 2], uv[c * 2 + 1]];
+  ok(['uvs', 'uvs2', 'uvs3', 'uvs4', 'uvs5'].every((k, set) => cornerOf(palace[k], 2).every((v, i) => near(v, spotOn(set, 1, 1)[i], 1e-6))), 'the mesh reader gives five coordinate sets, each by its own number');
+  const shortOne = mesh.groups[ROWS.indexOf(row('short'))].primitives[0];
+  ok(shortOne.uvs2 === null && !('uvs3' in shortOne), 'a mesh of one set is the object it always was');
+  const odd = parseMesh(parseIff(Buffer.from(squaresMesh([{ shader: 'shader/x.sht', x: 0, dims: [2, 4, 2], at: spotOn }])))).groups[0].primitives[0];
+  ok(odd.uvs2 === null && near(cornerOf(odd.uvs3, 2)[0], spotOn(2, 1, 1)[0], 1e-6), 'a set of four numbers is no pair, and the pair after it keeps its number');
+
+  // The file.
+  const plainOnes: string[] = [];
+  const glb = layersModel({ lods: true, onPlain: (shader, sets) => plainOnes.push(`${shader} ${sets}`) });
+  const j = glbJson(glb);
+  const prims = j.meshes[0].primitives;
+  const shares: [number, number, number, number][] = Array.from({ length: 200 }, (_, k) => {
+    const s = [7, 13, 29, 41].map((n) => ((k * n) % 101) + 1);
+    const t = s.reduce((a, b) => a + b, 0);
+    return s.map((v) => v / t) as [number, number, number, number];
+  });
+  ROWS.forEach((r, i) => {
+    let worst = 0;
+    for (const share of shares) {
+      const a = colourInFile(glb, prims[i], share);
+      const b = colourByProgram(r, layered, share);
+      for (let c = 0; c < 3; c++) worst = Math.max(worst, Math.abs(a[c] - b[c]));
+    }
+    ok(worst < 1e-6, `${r.what}: the file's own colours are the program's (farthest ${worst.toExponential(1)})`);
+  });
+  const matOf = (i: number) => j.materials[prims[i].material];
+  const at = (name: string) => ROWS.indexOf(row(name));
+  ok(matOf(at('two_dirt')).pbrMetallicRoughness.baseColorTexture.texCoord === 1 && j.images.every((im: any) => im.name !== 'texture/standin.dds'), 'a mix of two carries its first picture as the base, on its own set, and never the flat stand-in');
+  ok(j.images.filter((im: any) => im.name === 'texture/ramp.dds#mask').length === 1 && !j.images.some((im: any) => im.name === 'texture/ramp.dds'), 'a mask is embedded once, by a name of its own');
+  const third = matOf(at('detail_third')).extras.swg;
+  ok(third.detail !== undefined && third.layers.dirt.set === 2 && Object.keys(prims[at('detail_third')].attributes).filter((a) => a.startsWith('TEXCOORD')).length === 3, 'a detail map on the third set is written on TEXCOORD_1, where the game reads it, and the dirt after it');
+  const short = matOf(at('short'));
+  ok(short.extras.swgNoLayers === true && !short.extras.swg && plainOnes.length === 2 && plainOnes.every((p) => p === `${shaderOf('short')} 1`), 'a square that lacks the set wears the wall alone, says so, and is counted, on the model and on its lower level');
+  ok(matOf(at('plain')).extras === undefined, 'and a wall that has no layers says nothing');
+  ok(j.meshes[1].primitives.every((p: any, i: number) => p.material === prims[i].material && Object.keys(p.attributes).join() === Object.keys(prims[i].attributes).join()), 'a lower level wears the very same materials on the same sets');
+
+  // A model with no layer anywhere is, byte for byte, what it was before there were any: a hash taken from the code before.
+  const older = createHash('sha256').update(olderModel()).digest('hex');
+  ok(older === '9cd27d9126402a69cde01fec8f3751b0bb844b3d1b350c2dfb4350cfaba26549', `a model with no layers is written as it always was (${older.slice(0, 12)})`);
+}
+
+// --- the shine and the relief of a layered surface --------------------------------------------------
+{
+  const entry = (over: Record<string, unknown>) => ({ path: 'texture/a.dds', png: Buffer.from('a'), alphaMode: 'OPAQUE', hasAlpha: false, ...over });
+  const pic = (name: string, set: number) => ({ path: `texture/${name}.dds`, png: Buffer.from(name), set });
+  const uv = () => Float32Array.of(0, 0, 1, 0, 0, 1);
+  const prim = (sets: string[]) => ({ ...tri(), ...Object.fromEntries(sets.map((k) => [k, uv()])) });
+  const write = (e: any, sets: string[]) => {
+    const g = glbJson(buildGlb([{ name: 'm', groups: [{ shader: 's', primitives: [prim(sets)] }] }], { textures: new Map([['s', e]]) }));
+    return { material: g.materials[0], attributes: Object.keys(g.meshes[0].primitives[0].attributes).filter((a) => a.startsWith('TEXCOORD')) };
+  };
+  const metal = entry({ metallic: 0, roughness: 1, mr: { key: 'k', png: Buffer.from('mr') }, normal: { path: 'n', png: Buffer.from('n'), set: 1 }, layers: { base: pic('b', 1), dirt: pic('d', 3), reliefSet: 1, shineSet: 1 } });
+  const got = write(metal, ['uvs2', 'uvs4']);
+  ok(got.attributes.length === 3 && got.material.pbrMetallicRoughness.metallicRoughnessTexture.texCoord === 1 && got.material.normalTexture.texCoord === 1 && got.material.extras.swg.layers.dirt.set === 2, "a layered metal's shine and relief are read on their own sets, and the sets are numbered without a gap");
+  const plain = write(metal, []);
+  ok(plain.attributes.length === 1 && plain.material.pbrMetallicRoughness.metallicRoughnessTexture.texCoord === undefined && plain.material.normalTexture.texCoord === undefined, 'and without the sets all of it is read on the first, as before');
+
+  // From the shader to the corners: bark whose relief is in CNRM, which every program reads on the set the shader tells for NRML,
+  // and whose shine is its first picture's alpha. MAIN is a flat stand-in in one and the first picture itself in the other, which
+  // then goes by that slot's name.
+  const { put: putIn, vfs: woods } = archive();
+  const { vfs: rows } = layersArchive();
+  for (const p of rows.list()) putIn(p, rows.read(p));
+  const names = ['DTLA', 'DTLB', 'MASK', 'DIRT', 'NRML'];
+  putIn('vertex_program/bark.vsh', ['//hlsl vs_2_0', '#define DECLARE_textureCoordinateSets \\', ...names.map((_, i) => `float2 textureCoordinateSet${i} : TEXCOORD${i} : register(v${7 + i});\\`), 'struct OutputVertex', '{', ...names.map((n, i) => `float2  tcs_${n}\t: TEXCOORD${i};`), '};', ...names.map((n) => `outputVertex.tcs_${n} = inputVertex.textureCoordinateSet${n};`)].join('\r\n'));
+  putIn('pixel_program/bark.psh', ['//hlsl ps_2_0', ...['mapA', 'mapB', 'maskMap', 'dirtMap', 'normalMap'].map((n, i) => `sampler ${n} : register(s${i});`), 'float4 main', '(', names.map((n, i) => `in float2 tcs_${n}\t: TEXCOORD${i}`).join(',\r\n'), ')\t: COLOR', '{', 'float4 result;', 'float4 a = tex2D(mapA, tcs_DTLA);', 'float3 b = tex2D(mapB, tcs_DTLB);', 'float m = tex2D(maskMap, tcs_MASK).a;', 'float3 dirt = tex2D(dirtMap, tcs_DIRT);', 'float3 normal_t = tex2DDxt5CompressedNormal(normalMap, tcs_NRML);', 'float3 c = lerp(b, a, m);', 'float specularMask = a.a;', 'float3 allSpecularLight = power * materialSpecularColor * specularMask;', 'result.rgb = c * dirt * light + allSpecularLight;', 'result.a = fade;', 'return result;', '}'].join('\r\n'));
+  putIn('effect/bark.eft', encode(efct(impl(pass(9, {}, 'vertex_program/bark.vsh', 'pixel_program/bark.psh', ['DTLA', 'DTLB', 'MASK', 'DIRT', 'CNRM'])))));
+  const wears = ([slot, file]: string[]) => txm(slot, `texture/${file}.dds`);
+  const bark = (name: string, main: string, sets: Record<string, number>) => putIn(`shader/${name}.sht`, ssht('effect/bark.eft', [form('TXMS', ...[['DTLA', 'brick'], ['DTLB', 'slate'], ['MASK', 'ramp'], ['DIRT', 'grime'], ['CNRM', 'grain'], ['MAIN', main]].map(wears)), tcssOf(sets)]));
+  const told = { MAIN: 0, MASK: 0, DTLA: 1, DTLB: 1, DIRT: 2, NRML: 1 };
+  bark('bark', 'standin', told);
+  bark('bark_named', 'brick', told);
+  bark('bark_third', 'standin', { ...told, DTLA: 3, NRML: 2 });
+  const cache = new Map();
+  const read = new Map(['bark', 'bark_named', 'bark_third'].map((n) => {
+    const shader = `shader/${n}.sht`;
+    return [shader, surfaceTexture(woods, shader, { ...makeDeps(), decodeDds, encodePng, cache, surfaceFor: () => ({ mr: { key: 'mr', png: Buffer.from('mr') } }), normalFor: (path: string, slot: string) => ({ path: `${path}#${slot}`, png: Buffer.from('n') }) })];
+  }));
+  ok(read.get('shader/bark_named.sht').layers.reliefSet === 1 && describeSurface(woods, 'shader/bark_named.sht').mainSlot === 'DTLA' && describeLines(describeSurface(woods, 'shader/bark.sht')).includes("  read on another's coordinate set by its programs: CNRM on NRML's"), "a relief in CNRM is read on the set the shader tells for NRML, whichever slot is its main one, and the shader command says so");
+  const squares = [...read.keys()].map((shader, i) => ({ shader, x: i, dims: [2, 2, 2, 2], at: spotOn }));
+  const { json, bin } = readGlb(buildGlb([{ name: 'trunk', groups: parseMesh(parseIff(Buffer.from(squaresMesh(squares)))).groups }], { textures: read }));
+  /** The client's number of the set a picture of a piece is read on, by the numbers at its corners. */
+  const setAt = (p: any, texture: any) => {
+    const a = json.accessors[p.attributes[`TEXCOORD_${texture.texCoord ?? 0}`]];
+    const at = bin.byteOffset + json.bufferViews[a.bufferView].byteOffset;
+    const uv = new Float32Array(bin.buffer.slice(at, at + a.count * 8));
+    return [0, 1, 2, 3].find((set) => [[0, 0], [1, 0], [1, 1], [0, 1]].every(([u, v], c) => spotOn(set, u, v).every((n, k) => near(n, uv[c * 2 + k], 1e-6))));
+  };
+  const stands = json.meshes[0].primitives.map((p: any) => { const m = json.materials[p.material]; return [m.normalTexture, m.pbrMetallicRoughness.metallicRoughnessTexture, m.pbrMetallicRoughness.baseColorTexture].map((t) => setAt(p, t)).join(); });
+  ok(stands.join(' ') === '1,1,1 1,1,1 2,3,3', `and written on it, the shine on its own and the first picture on its own (${stands.join(' ')})`);
+}
+
+// --- the packs that hold such a surface the way an older reading left it ---------------------------
+//
+// A pack on disk, of models written by the converter's own writer: one the old way, one of nothing but plain walls, one from a
+// skeleton, one that nothing names, and one whose levels the converter made itself.
+{
+  const root = mkdtempSync(join(tmpdir(), 'surfaces-'));
+  try {
+    const now = layersModel();
+    // As an older reading wrote it: the same model, its materials saying nothing of what is laid over them.
+    const aged = (glb: Buffer) => {
+      const { json, bin } = readGlb(glb);
+      for (const m of json.materials) if (m.extras?.swg?.layers) delete m.extras.swg.layers;
+      return writeGlb(json, bin);
+    };
+    const wall = buildGlb([{ name: 'wall', groups: [{ shader: shaderOf('plain'), primitives: [tri()] }] }], { textures: new Map() });
+    const entries = layersEntries(layersArchive().vfs);
+    const kindOf = (name: string) => ({ layers: !!entries.get(name)?.layers, glass: false, detail: false });
+    const lodRows = [{ near: 0, far: 20 }, { near: 20, far: 60, made: true }];
+    const pack = (name: string, more: Record<string, unknown> = {}) => {
+      const dir = join(root, name);
+      mkdirSync(dir);
+      const files: Record<string, Buffer> = { 'a.glb': aged(now), 'plain.glb': wall, 'body.glb': aged(now), 'nobody.glb': aged(now), 'levels.glb': aged(now) };
+      for (const [f, b] of Object.entries(files)) writeFileSync(join(dir, f), b);
+      const layout = [{ id: 'a', file: 'a.glb', source: 'appearance/a.apt' }, { id: 'plain', file: 'plain.glb', source: 'appearance/plain.apt' }, { id: 'body', file: 'body.glb', skeletal: true }, { id: 'levels', file: 'levels.glb', source: 'appearance/levels.apt', lods: lodRows }];
+      writeFileSync(join(dir, 'manifest.json'), JSON.stringify({ materialFormat: MATERIAL_FORMAT, categories: { layout }, ...more }, null, 1));
+      return dir;
+    };
+    const manifestOf = (dir: string) => JSON.parse(readFileSync(join(dir, 'manifest.json'), 'utf8'));
+    const bytes = (dir: string, f: string) => readFileSync(join(dir, f));
+    const asked: string[] = [];
+    const run = (dir: string, more: Record<string, unknown> = {}) => redoSurfaces(dir, {
+      kindOf,
+      sourcesOf: (row: { source?: string } | null) => (row ? [{ path: 'gone', opts: {} }, { path: row.source, opts: {} }] : []),
+      convert: (path: string, to: string) => {
+        asked.push(path);
+        if (path === 'gone') throw new Error('not in the archives');
+        writeFileSync(to, now);
+        return null;
+      },
+      ...more,
+    });
+
+    const dir = pack('world');
+    ok(surfacesBehind(manifestOf(dir), MATERIAL_FORMAT) && !surfacesBehind(null, MATERIAL_FORMAT) && !surfacesBehind({ materialFormat: MATERIAL_FORMAT - 1 }, MATERIAL_FORMAT), 'a pack that does not say it was looked at is behind; none at all, or one of an older material format, which is converted whole, is not');
+    const stood = readFileSync(join(dir, 'manifest.json'), 'utf8');
+    const dry = run(dir, { dryRun: true });
+    ok(dry.models === 5 && dry.old === 3 && dry.made === 0 && !asked.length && readFileSync(join(dir, 'manifest.json'), 'utf8') === stood && bytes(dir, 'a.glb').equals(aged(now)), 'a dry run counts the old ones and writes nothing');
+    const done = run(dir);
+    ok(done.made === 2 && !done.refused.length && bytes(dir, 'a.glb').equals(now) && bytes(dir, 'levels.glb').equals(now), 'the old models are converted again in place, the second source tried where the first is not there');
+    ok(!asked.includes('appearance/plain.apt') && bytes(dir, 'plain.glb').equals(wall), 'a model of nothing but plain walls is not touched');
+    ok(done.skinned.join() === 'body.glb' && done.strays.map(([f]: [string]) => f).join() === 'nobody.glb' && bytes(dir, 'body.glb').equals(aged(now)), 'one made from a skeleton is named and left, and so is a file nothing of the pack names');
+    const after = manifestOf(dir);
+    ok(after.surfaceFormat === SURFACE_FORMAT && !surfacesBehind(after, MATERIAL_FORMAT) && after.categories.layout.find((r: { id: string }) => r.id === 'levels').lods === undefined && after.categories.layout[0].source === 'appearance/a.apt', 'the pack is stamped, and the levels the converter made itself are off their row, to be made again');
+    ok(/^\{\n "materialFormat"/.test(readFileSync(join(dir, 'manifest.json'), 'utf8')) && !readdirSync(dir).some((f) => f.endsWith('.part')), 'its manifest keeps the indent it had, and nothing half written is left');
+
+    // What comes out must be the same model but for how its surfaces are drawn.
+    const other = pack('other');
+    const { json: moved, bin } = readGlb(now);
+    moved.nodes.push({ name: 'hp:door' });
+    moved.scenes[0].nodes.push(moved.nodes.length - 1);
+    const wrong = run(other, { convert: (_path: string, to: string) => { writeFileSync(to, writeGlb(moved, bin)); return null; } });
+    ok(wrong.made === 0 && wrong.refused.length === 2 && /nodes where there were/.test(wrong.refused[0][1]) && bytes(other, 'a.glb').equals(aged(now)) && manifestOf(other).surfaceFormat === undefined && !readdirSync(other).some((f) => f.endsWith('.part')), 'a conversion that comes to another model is refused, the old file stays, and the pack is not stamped');
+    ok(standsApart(readGlb(aged(now)).json, readGlb(now).json) === null, 'and the pictures laid over a surface are not what makes it another');
+
+    const rows = rowsByFile({ categories: { layout: [{ file: 'a.glb' }], flora: [{ file: 'a.glb' }], sky: 'none' }, models: [{ file: 'b.glb' }], weapons: [{ file: 'c.glb' }, { file: 'c.png' }] });
+    ok(rows.get('a.glb').map((r: { kind: string }) => r.kind).join() === 'layout,flora' && rows.has('b.glb') && rows.has('c.glb') && rows.size === 3, 'every kind of manifest names its models: a world by its things and plants, the props and the doors by their models, the weapons by theirs');
+    ok(oldSurfaces({ materials: [{ name: 'shader/pane.sht', alphaMode: 'MASK' }, { name: 'shader/pane.sht', alphaMode: 'BLEND' }, { name: 'SHADER\\deta.sht' }] }, (n: string) => ({ layers: false, glass: /pane/.test(n), detail: /deta/.test(n) })).map((o: { why: string }) => o.why).join() === 'glass,detail', 'a pane cut out is an old one and a pane that is mixed is not; a detail map of another set always is, since the file does not say');
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 }
 
 console.log(`${passed} checks passed`);

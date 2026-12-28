@@ -210,11 +210,18 @@ export const STEP_FACTS = {
   // The deeds a player buys a building with. It checks each deed's building against the models the
   // gallery carries, so it waits for the gallery; it writes one file at the top of the folder.
   deeds: { order: 39, lock: 'deeds', needs: ['gallery'], seconds: 20, bytes: 0.4 * GB, measured: '111 deeds: 2.0 s, 288 MB' },
+  // The few models of packs already there that hold a surface the way an older reading left it, converted again in place
+  // (surfacePacks.mjs). It writes models of every world and of the five packs named in its locks, and the manifests they are
+  // stamped in, so it holds them all; it stands after what writes them, whose own new models it then finds done, and before the
+  // levels, the places, the outlines and the pictures, which are made of the models. The doors and the people's things are
+  // written after it when their own commands run, by the same reading, so it does not wait for those two. `seconds` is a whole
+  // folder's once; over one that says it was looked at it is not asked for.
+  surfaces: { order: 39.2, lock: 'pack', locks: ['gallery', 'props', 'doors', 'spawns', 'weapons'], needs: ['snapshot', 'flora', 'gallery', 'props', 'weapons', 'travel', 'fittings'], seconds: 240, bytes: 1.1 * GB, measured: 'twenty-five packs, 13,218 models looked at, 924 converted again: 57.6 s, 807 MB; the looking alone over a folder nobody had read that day, on a busy PC: 227 s' },
   // The levels made for the models the client gave none (madelods.mjs). It reads every world's manifest and the models
   // with no levels of their own, which the snapshot and the flora write and travel and the fittings append to, and the
   // gallery's, and writes those models and every such manifest in place; it opens no archive and mounts nothing, so it
-  // holds every pack and the gallery and stands after all five.
-  lods: { order: 39.5, lock: 'pack', locks: ['gallery'], needs: ['snapshot', 'flora', 'gallery', 'travel', 'fittings'], seconds: 10, bytes: 0.45 * GB, measured: 'forty-three packs, 957 models looked at, 82 given 94 levels: 2.0 s, 314 MB' },
+  // holds every pack and the gallery and stands after all five, and after the surfaces, which write some of them again.
+  lods: { order: 39.5, lock: 'pack', locks: ['gallery'], needs: ['snapshot', 'flora', 'gallery', 'travel', 'fittings', 'surfaces'], seconds: 10, bytes: 0.45 * GB, measured: 'forty-three packs, 957 models looked at, 82 given 94 levels: 2.0 s, 314 MB' },
 
   // The last two read the finished packs and open no archive at all, so they mount nothing -- which
   // is why both are quick and hold so little for what they get through. Neither carries a planet on
@@ -225,8 +232,9 @@ export const STEP_FACTS = {
   //
   // The places the creation and selection screens stand a character in. It reads each pack's
   // layout, manifest and models, writes only under <out>/scenes, and never touches a pack, so it
-  // waits for the snapshot alone; a world converted since is what `status` calls a stale place.
-  scenes: { order: 40, lock: 'pack', locks: ['scenes'], needs: ['snapshot'], seconds: 60, bytes: 0.5 * GB, measured: 'twelve worlds: 23.0 s, 228 MB, 911 MB of pack read down to 357 MB written' },
+  // waits for the snapshot and for the surfaces, which write a world's models again in place; a
+  // world converted since is what `status` calls a stale place.
+  scenes: { order: 40, lock: 'pack', locks: ['scenes'], needs: ['snapshot', 'surfaces'], seconds: 60, bytes: 0.5 * GB, measured: 'twelve worlds: 23.0 s, 228 MB, 911 MB of pack read down to 357 MB written' },
   // What each world's sky is really like, measured off the cloud sheets the client drew it with,
   // and the two noise volumes the volumetric march reads. Almost all of the time is the volumes:
   // eight megabytes of noise on one core, the same on every world and written once.
@@ -256,7 +264,7 @@ export const STEP_FACTS = {
   // the gallery's and the shuttles' own models, and out of a space zone's what is bigger than any ship. It opens no archive and
   // writes nothing else. The made levels are written into the gallery's models in place, and an outline is told stale by its
   // model's size, so it stands after them.
-  shapes: { order: 44.5, lock: 'shapes', needs: ['ships', 'gallery', 'travel', 'lods', 'space'], seconds: 1440, bytes: 0.9 * GB, measured: 'every ship, speeder, pod and shuttle and the Star Destroyer in space, 528 models, on a busy PC below normal priority: 24 min; 527 of them with less beside it: 741.2 s, 732 MB' },
+  shapes: { order: 44.5, lock: 'shapes', needs: ['ships', 'gallery', 'travel', 'surfaces', 'lods', 'space'], seconds: 1440, bytes: 0.9 * GB, measured: 'every ship, speeder, pod and shuttle and the Star Destroyer in space, 528 models, on a busy PC below normal priority: 24 min; 527 of them with less beside it: 741.2 s, 732 MB' },
   // What the game's own people say: the server's conversations for the people `spawns` stood, and the
   // client's string tables they are in. It reads every world's `spawns.json` and the fleet manifest, so it
   // waits for `spawns`, and writes only its own folder, so it holds that and nothing else.
@@ -271,7 +279,7 @@ export const STEP_FACTS = {
   // are one a gender and which it waits for; and it waits for the shapes and the library, which read them. A step that writes a
   // model again after it makes `status` ask for it again, for that model alone, though it wear no picture (`clips-apply`'s rigs).
   // `seconds` is everything's: over a folder packed before it is what was converted since, seconds for one pack.
-  'pack-pictures': { order: 47, lock: 'pack', locks: ['zone:*', 'props', 'doors', 'gallery', 'scenes', 'spawns', 'ships', 'sandbox', 'mobiles', 'creatures', 'player', 'characters', 'weapons'], needs: ['snapshot', 'flora', 'creatures', 'player', 'parts', 'clips-apply', 'species', 'wardrobe', 'mobiles', 'weapons', 'ships', 'space', 'sandbox', 'gallery', 'props', 'travel', 'fittings', 'interiors', 'objeffects', 'doors', 'spawns', 'lods', 'scenes', 'shapes', 'library'], seconds: 1500, bytes: 2.6 * GB, measured: '20,510 models and 23,595 pictures, on 4 cores: 1502 s and 1,724 MB with other work running beside it, 526 s and 2,046 MB on a quiet PC' },
+  'pack-pictures': { order: 47, lock: 'pack', locks: ['zone:*', 'props', 'doors', 'gallery', 'scenes', 'spawns', 'ships', 'sandbox', 'mobiles', 'creatures', 'player', 'characters', 'weapons'], needs: ['snapshot', 'flora', 'creatures', 'player', 'parts', 'clips-apply', 'species', 'wardrobe', 'mobiles', 'weapons', 'ships', 'space', 'sandbox', 'gallery', 'props', 'travel', 'fittings', 'interiors', 'objeffects', 'doors', 'spawns', 'surfaces', 'lods', 'scenes', 'shapes', 'library'], seconds: 1500, bytes: 2.6 * GB, measured: '20,510 models and 23,595 pictures, on 4 cores: 1502 s and 1,724 MB with other work running beside it, 526 s and 2,046 MB on a quiet PC' },
 };
 
 // Which commands carry the planet (or the zone) they write, and **where** on their own command

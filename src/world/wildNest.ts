@@ -167,15 +167,15 @@ function disposeModel(model: NestModel): void {
 
 /**
  * A cached model's own materials join the animated surfaces for as long as it is cached. Only its
- * clones are ever drawn, but a detail map's record lives only while a material naming it is joined:
- * with the originals out, the last camp put away would free it, and every camp cloned from the same
- * model afterwards would come out with no detail at all.
+ * clones are ever drawn, but the record of a detail map, or of what is laid over a surface, lives only
+ * while a material naming it is joined: with the originals out, the last camp put away would free it, and
+ * every camp cloned from the same model afterwards would come out without it.
  */
 function joinSurfaces(root: THREE.Object3D): void {
   root.traverse((o) => {
     const mesh = o as THREE.Mesh;
     if (!mesh.isMesh) return;
-    for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) if (m && (m.userData.swgTrack || m.userData.swgScroll || m.userData.swgDetail)) surfaces.adopt(m);
+    for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) if (m && (m.userData.swgTrack || m.userData.swgScroll || m.userData.swgDetail || m.userData.swgLayers)) surfaces.adopt(m);
   });
 }
 

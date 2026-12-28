@@ -17,6 +17,9 @@ const F_COLOR0 = 1 << 3;
 const F_COLOR1 = 1 << 4;
 const F_POINT_SIZE = 1 << 5;
 
+/** The last coordinate set read, by the client's number: no shader names a picture on a set past it. */
+const FURTHEST_SET = 4;
+
 /** ShaderPrimitiveSetPrimitiveType: index into the client's draw table. */
 export const PRIMITIVE = {
   pointList: 0, lineList: 1, lineStrip: 2, triangleList: 3, triangleStrip: 4, triangleFan: 5,
@@ -70,20 +73,19 @@ function readVertexArray(vtxa) {
   const colors = d.color0 ? new Uint8Array(count * 4) : null;
   const firstUv = d.texDims.findIndex((dim) => dim === 2);
   const uvs = firstUv >= 0 ? new Float32Array(count * 2) : null;
-  // The **second** two-dimensional set, which is the detail map's own.
+  // The sets past the first, by the client's own number: `uvs2` is its set 1, `uvs3` its set 2, and so
+  // on to `uvs5`, its set 4. A shader says which picture is read on which (its TCSS): the detail map
+  // mostly on set 1, a leaf or a grime laid over a wall on any of them. Each is a coordinate set of its
+  // own and not the main one scaled: measured over the 12,632 retail vertex arrays that belong to a
+  // detail shader, only 60.7% fit `u1 = a*u0 + b` at all, and the rest miss by up to a hundred and
+  // thirty texture units. So it has to be carried, and a per-material tiling factor would have been
+  // wrong on four surfaces in ten.
   //
-  // The client's detail effects read it by set index: every one of their vertex programs writes
-  // `#define textureCoordinateSetDETA textureCoordinateSet1`, and the effect file says the same in
-  // the leading byte of each pass's PTXM (0 for MAIN, 1 for DETA, 2 for SPEC). It is a coordinate
-  // set of its own and not the main one scaled: measured over the 12,632 retail vertex arrays that
-  // belong to a detail shader, only 60.7% fit `u1 = a*u0 + b` at all, and the rest miss by up to a
-  // hundred and thirty texture units. So it has to be carried, and a per-material tiling factor
-  // would have been wrong on four surfaces in ten.
-  //
-  // Read by index rather than as "the next 2D one" for the same reason the slot is: 76 of those
-  // arrays have a four-dimensional set 1, which is not a pair of coordinates and is left alone.
-  const secondUv = d.texDims.length > 1 && d.texDims[1] === 2 && firstUv === 0 ? 1 : -1;
-  const uvs2 = secondUv >= 0 ? new Float32Array(count * 2) : null;
+  // Read by index rather than as "the next 2D one" because the shader names it by index: 76 of those
+  // arrays have a four-dimensional set 1 (a surface's own axes, for a normal map), which is not a pair
+  // of coordinates and is left alone; the pictures of such a shader stand on the sets after it.
+  const further = [];
+  if (firstUv === 0) for (let j = 1; j < d.texDims.length && j <= FURTHEST_SET; j++) if (d.texDims[j] === 2) further[j] = new Float32Array(count * 2);
   const buf = data.data;
   for (let i = 0; i < count; i++) {
     let o = i * stride;
@@ -114,14 +116,17 @@ function readVertexArray(vtxa) {
       if (j === firstUv) {
         uvs[i * 2] = buf.readFloatLE(o);
         uvs[i * 2 + 1] = buf.readFloatLE(o + 4);
-      } else if (j === secondUv) {
-        uvs2[i * 2] = buf.readFloatLE(o);
-        uvs2[i * 2 + 1] = buf.readFloatLE(o + 4);
+      } else if (further[j]) {
+        further[j][i * 2] = buf.readFloatLE(o);
+        further[j][i * 2 + 1] = buf.readFloatLE(o + 4);
       }
       o += d.texDims[j] * 4;
     }
   }
-  return { count, positions, normals, colors, uvs, uvs2, flags: d };
+  const verts = { count, positions, normals, colors, uvs, uvs2: further[1] ?? null, flags: d };
+  // Named only where there is one, so a mesh of two sets is the object it is to every reader that knows two.
+  for (let j = 2; j < further.length; j++) if (further[j]) verts[`uvs${j + 1}`] = further[j];
+  return verts;
 }
 
 function readIndices(indx, vertexCount) {
