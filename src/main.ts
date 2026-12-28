@@ -515,6 +515,7 @@ import { ENGINE_TUNE, damagePart, mendEngines, tuneEngines, type EngineTune } fr
 import { hardpointName } from './vehicles/shipAssembly.ts';
 import { EngineFx } from './vehicles/engineFx.ts';
 import { ENGINE_LOOK, tuneEngineLook } from './vehicles/engineTune.ts';
+import { shipReach } from './vehicles/garageShips.ts';
 import { raceNote, raceRoute } from './vehicles/vehicleKinds.ts';
 import { RACE_BLOCK_MARGIN, easeFovOut, frameRaceView, newRaceView, newRaceViewOut, raceBlocked, raceEyeOf, raceTurnOf, releaseRaceView, steerRaceView, widenRaceView, type RaceViewInput } from './vehicles/raceView.ts';
 import type { RaceLevels } from './vehicles/raceMath.ts';
@@ -37723,11 +37724,12 @@ class App {
     return best;
   }
 
-  /** How far a vehicle's side is from the player across the ground, or far when it is well above or below them (a flyer overhead, a bike up a cliff). */
+  /** How far a vehicle's side is from the player across the ground, or far when it is well above or below them (a flyer overhead, a bike up a cliff). A ship is asked by its own box (`shipReach`). */
   private vehicleReach(v: Vehicle): number {
     // An NPC ship is never mounted or boarded: this one test feeds E, the prompts and every "nearest".
     if (v.autopilot) return Infinity;
     const p = this.player.pos;
+    if (v.spec.ship) return shipReach(v, p);
     // A raced hull holds its lowest point over the highest ground under its footprint, so parked on a slope its middle
     // stands metres over the ground at its lower end: it is reached from that lowest point, or E never finds it there.
     const race = v.race;

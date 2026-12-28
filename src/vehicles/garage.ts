@@ -27,6 +27,7 @@ import { lavaImmuneTemplate, setImmunityCatalogue } from '../world/lavaImmunity'
 import { RIG_HULL_TUNE, RigHull, assembleRigModel, hullJointOf, pieceVolumes } from './rigHull.ts';
 import { POD_COCKPIT_JOINT, POD_SEAT, isPod, podGait, seatPod, type PodGait } from './podSeat.ts';
 import type { TravelRig } from '../world/travelTerminal.ts';
+import { SHIPS_FLOWN_TOO, SHIPS_MISDRAWN } from './garageShips.ts';
 import { markSeeInside } from '../sky/air/airHazeMath.ts';
 import { loadHullShapes, markShapes } from './hullShapes.ts';
 
@@ -136,9 +137,9 @@ export interface VehicleDef {
   /** The garage vehicle whose client data this one sounds by, when it is not its own (a hybrid's engine pod). */
   soundFrom?: { id: string; template?: string } | null;
   /**
-   * A hull of the ships pack's NPC-only path (`npcOnlyHullPicks`, tools/swg/npcships.mjs): what an NPC type with no
-   * player hull flies (a gunboat, a freighter, the End of War's lancer), stood by the NPC types and the NPC tab and never
-   * in the garage's own list (`byKind`) or anything that asks for a hull a player flies.
+   * A hull of the ships pack's NPC-only path (`npcOnlyHullPicks`, tools/swg/npcships.mjs) the garage does not offer
+   * (`SHIPS_FLOWN_TOO` names those it does): the computer's own make of a ship it has already, a station, a turret. Stood
+   * by the NPC types and the NPC tab and never in the garage's own list (`byKind`).
    */
   npc?: boolean;
 }
@@ -266,12 +267,15 @@ export class Garage {
         const manifest = (await res.json()) as { late?: unknown; ships: { id: string; label: string; template: string; file: string; bounds?: VehicleSpec['bounds']; class: string; interior: { file?: string; cells?: number; failed?: string } | null; furniture?: { file: string; template?: string; cell: number; place: number[]; turn: number[] }[]; attachments?: Attachment[]; cockpit?: Cockpit | null; thrusters?: string[]; weapon?: ShipWeapon | null; chassis?: string | null; wingOpenSpeedFactor?: number; fit?: FitDef | null; npc?: boolean }[]; models?: { file: string; bounds?: { min: number[]; max: number[] }; cells?: Cells; portals?: Portals }[] };
         g.late.ships = manifest.late ?? null;
         const modelByFile = new Map((manifest.models ?? []).map((m) => [m.file, m]));
+        const packed = new Set(manifest.ships.map((sh) => sh.id));
         for (const sh of manifest.ships) {
+          if (packed.has(SHIPS_MISDRAWN[sh.id])) continue;
+          const flownToo = SHIPS_FLOWN_TOO[sh.id];
           const im = sh.interior?.file ? modelByFile.get(sh.interior.file) : undefined;
           const hull = modelByFile.get(sh.file);
           g.vehicles.push({
             id: sh.id,
-            label: `${sh.label} (${sh.class})`,
+            label: flownToo ?? `${sh.label} (${sh.class})`,
             kind: 'ship',
             inferred: true,
             source: 'ship',
@@ -294,7 +298,7 @@ export class Garage {
             riderPose: 'space_sitting',
             // Only with the components to resolve it against: a fit whose names cannot be looked up would hang nothing.
             fit: sh.fit && g.components.length ? sh.fit : null,
-            ...(sh.npc ? { npc: true } : {}),
+            ...(sh.npc && !flownToo ? { npc: true } : {}),
           });
         }
       }
@@ -445,7 +449,7 @@ export class Garage {
 
   byKind(): Map<VehicleKind, VehicleDef[]> {
     const out = new Map<VehicleKind, VehicleDef[]>();
-    // An NPC-only hull is flown by NPC types and stood from the NPC tab, never spawned from the garage's own list.
+    // What the garage does not offer (`npc`) is stood from the NPC tab alone.
     for (const v of this.vehicles) if (!v.npc) (out.get(v.kind) ?? out.set(v.kind, []).get(v.kind)!).push(v);
     return out;
   }

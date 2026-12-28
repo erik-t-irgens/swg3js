@@ -14,6 +14,7 @@ import { markActor } from '../world/portalRender';
 import { sharedImages, type PictureHold } from '../world/sharedImages';
 import { surfaces } from '../world/surfaces';
 import { LIFT_CELL, liftStops, stopAt, type LiftStop } from '../world/lifts';
+import { BRIDGE_ROOM } from './garageShips.ts';
 import type { Vehicle } from './vehicle';
 import { cellIndexOf, cellNameOf, ownCellIndex } from './cells.ts';
 import { markSeeInside } from '../sky/air/airHazeMath.ts';
@@ -255,7 +256,7 @@ export class ShipInterior {
   }
 
   /**
-   * The pilot's place: the front of the bridge (a cell named for it), so the controls can be
+   * The pilot's place: the front of the bridge (a cell named for it; the Star Destroyer's is its `commandeck`), so the controls can be
    * taken there. Rooms without a bridge have none, and the ship is flown from its seat outside.
    */
   private findPilotSpot(): void {
@@ -270,7 +271,7 @@ export class ShipInterior {
       const box = m.geometry.boundingBox!.clone().applyMatrix4(new THREE.Matrix4().copy(this.host.group.matrixWorld).invert().multiply(m.matrixWorld));
       (boxes.get(cell) ?? boxes.set(cell, new THREE.Box3()).get(cell)!).union(box);
     });
-    const bridge = [...names.entries()].find(([, n]) => /bridge|cockpit|pilot|flight|control|helm/i.test(n))?.[0];
+    const bridge = [...names.entries()].find(([, n]) => BRIDGE_ROOM.test(n))?.[0];
     if (bridge === undefined) return;
     const box = boxes.get(bridge)!;
     // Toward the nose (+Z in the hull's frame), on the bridge's centre line.

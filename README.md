@@ -314,7 +314,7 @@ A ship the `ships` pack gave a fit has an **edit** button beside **spawn**. It o
 
 ## Ships (a start)
 
-`npm run swg -- ships @SWG assets-private --retail-only` converts every ship a player can fly (`object/ship/player/`) into `assets-private/ships/`: the exterior as a model, and for the multi-crew ships the interior the template names (`interiorLayoutFileName`, a portal building) as a second model with its cells, all listed in `manifest.json` by class (starfighters, bombers, freighters, gunships, shuttles). They appear at the bottom of the garage (G) and fly with the first flight model above. Still to come: entering the interiors (the cells are converted, the doors are not wired to a moving ship yet), the game's own cockpit hardpoints for the pilot, weapons, and space itself.
+`npm run swg -- ships @SWG assets-private --retail-only` converts every ship a player can fly (`object/ship/player/`) into `assets-private/ships/`: the exterior as a model, and for the multi-crew ships the interior the template names (`interiorLayoutFileName`, a portal building) as a second model with its cells, all listed in `manifest.json` by class (starfighters, bombers, freighters, gunships, shuttles). They appear at the bottom of the garage (B), and with them thirteen ships only the computer flew in SWG (the real Lambda shuttle, the Rebel and Hutt transports, the freighters, the merchant cruisers, the Imperial lancer and the Nebulon-B frigate among them), which have no rooms and no cockpit and are flown from outside. SOE's own "lambda" for players is drawn as the Imperial gunboat, so it gives way to the real one; the gunboat stands under its own name. The Star Destroyer is flown from its command deck.
 
 ## The gallery (a development world)
 
