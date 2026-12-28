@@ -166,12 +166,13 @@ export class Rig {
     DYN_STATE.level = level;
   }
 
-  /** The window made another size (the canvas, the scene's target with it). */
+  /** The window made another size (the canvas, the scene's target with it, and the chain's passes told as `PostFX.setSize` tells them). */
   resize(w: number, h: number): void {
     this.canvas.clientWidth = w;
     this.canvas.clientHeight = h;
     this.input.width = w;
     this.input.height = h;
+    this.pass.setSize(w, h, {});
   }
 
   frame(): boolean {
@@ -402,10 +403,10 @@ export class Rig {
           // (Under the fill-in the second number is the reprojection point, with it off the ray's end.)
           this.put(ks[1], x, y, c[4], CLOUD_RU.ru.x > 0.5 ? c[4] : c[5], 0, 0);
         }
-    } else if (name === 'fx.gpu.clouds.resolve') {
+    } else if (name === 'fx.gpu.clouds.resolve' || name === 'fx.gpu.clouds.resolveLow') {
       this.drawing = 'resolve';
       const P = this.pass;
-      const px = this.G.resolve(this.nodes(), CLOUD_RU, { quarter: P.marchIn, history: P.histIn, depth: this.depth, motion: this.target.textures[1], reversed: true });
+      const px = this.G.resolve(this.nodes(), CLOUD_RU, { quarter: P.marchIn, history: P.histIn, depth: this.depth, motion: this.target.textures[1], reversed: true }, name.endsWith('Low'));
       for (let y = 0; y < vh; y++)
         for (let x = 0; x < vw; x++) {
           const o = px((x + 0.5) / vw, (y + 0.5) / vh);

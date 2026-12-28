@@ -144,7 +144,7 @@ export interface VisCell {
   bounds: { min: readonly number[]; max: readonly number[] };
 }
 export interface VisBuilding {
-  model: { portals: readonly Portal[]; def: { id?: string; cells?: readonly VisCell[] } };
+  model: { portals: readonly Portal[]; windows?: Uint8Array | null; def: { id?: string; cells?: readonly VisCell[] } };
   matrix: THREE.Matrix4;
   inverse: THREE.Matrix4;
   x: number;
@@ -460,7 +460,7 @@ export class PortalVisibility {
   private readonly eye = new Float64Array(3);
   /** What `withinReach` measured: the horizontal distance to the building's middle. */
   readonly measured = new Float64Array(1);
-  /** Clip-space scratch for one portal's vertices: x, y, w and the near-plane distance (z + w). */
+  /** Clip-space scratch for one portal's vertices: x, y, w and the near-plane distance (z + w, the depth row being turned round where it runs the other way). */
   private clip = new Float64Array(64);
   readonly tune: PortalCullTune;
 
@@ -620,6 +620,15 @@ export class PortalVisibility {
     return !r || r.stamp !== this.stamp || !this.result.valid || r.anySeen;
   }
 
+  /** Whether any room of the building seen this frame has a window (`roomWindows.ts`); true when it was not flooded and it has one anywhere. */
+  windowSeen(b: VisBuilding): boolean {
+    const w = b.model.windows;
+    if (!w) return false;
+    const seen = this.seenOf(b);
+    for (let c = 0; c < w.length; c++) if (w[c] === 1 && (seen === null || seen[c] === 1)) return true;
+    return false;
+  }
+
   /** What one building's flood made of this frame, for the console. */
   describe(b: VisBuilding): { seen: number[]; beyond: number[]; visits: number; fallback: string; worldSeen: boolean; rooms: number; cells: number } | null {
     const r = this.recs.get(b);
@@ -716,6 +725,10 @@ export class PortalVisibility {
       const v3 = v[c * 4 + 3];
       for (let rI = 0; rI < 4; rI++) e[c * 4 + rI] = p[rI] * v0 + p[4 + rI] * v1 + p[8 + rI] * v2 + p[12 + rI] * v3;
     }
+    // The renderer draws with the near plane at depth 1 and the far at 0, so the distance past the near plane is w - z there and not
+    // w + z: with the depth row turned round `portalRect` can add the two either way. Added as they stood, a doorway half behind the
+    // camera lost the edges that cross its plane and shrank to a line, and the room through it stood open to the sky.
+    if (camera.reversedDepth === true) for (let c = 2; c < 16; c += 4) e[c] = -e[c];
     const w = camera.matrixWorld.elements;
     const cam = this.cam;
     cam[0] = w[12];
@@ -1230,7 +1243,7 @@ export const NARROW_STATS = { roots: 0, unhideable: 0 };
 
 /**
  * Mark an object the portal renderer hid because it fails to draw (`PortalRenderer.quarantine`). Whatever
- * writes `visible` on meshes pass by pass -- a building's rooms and furniture, a furniture switch -- must
+ * writes `visible` on meshes pass by pass -- a building's rooms and furniture, the cull going on or off -- must
  * leave such a one hidden, or it is shown again, throws again and is logged again on every frame.
  */
 export function markQuarantined(o: THREE.Object3D): void {

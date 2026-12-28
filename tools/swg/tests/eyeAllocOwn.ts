@@ -69,7 +69,7 @@ function frame(): void {
     ctx.settings.bloomMix = (n & 1023) < 512 ? 0.04 : 0.065;
     if (bloom.enabled(ctx)) {
       bloom.prepare(ctx);
-      bloom.render(ctx, pic, null);
+      bloom.render(ctx, pic, pictures[(n + 1) & 1]);
     }
   }
 }

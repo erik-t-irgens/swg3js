@@ -731,7 +731,9 @@ const CODE = /\.(ts|tsx|mts|js|mjs)$/;
       'if (scene.matrixWorldAutoUpdate) scene.updateMatrixWorld();',
       'perf.end(SEC.sceneWalk);',
       'scene.matrixWorldAutoUpdate = false;',
+      'perf.begin(SEC.bones);',
       'if (GPU.webgpu) GPU.rt!.bones.frame(scene, false);',
+      'perf.end(SEC.bones);',
       '}',
     ];
     ok(head > 0 && want.every((x, i) => pr[head + i] === x), "portalRender.ts: walkOnce is 499c5d5's walk with the bone pool's two WebGPU lines, one before its early return and one after its walk");
@@ -952,7 +954,8 @@ const CODE = /\.(ts|tsx|mts|js|mjs)$/;
     ok(fade > sky && fade < els, "world.ts: the storm fade's rule where the clouds' march draws (pass 3, wave 1) is the WebGPU branch's alone");
     const m = lines('src/main.ts');
     const frame = m.flatMap((x, i) => (x === 'if (GPU.webgpu) this.world.airFrame(cam);' ? [i] : []));
-    ok(frame.length === 1 && m[frame[0] - 2] === 'this.feedClouds();' && m[frame[0] + 4] === 'if (GPU.webgpu && postfx) GPU.rt!.taa.begin(cam, postfx);', "main.ts: the air's tables are drawn for the camera on WebGPU alone, after the clouds are fed and before the smoothing's nudge");
+    // (Between the two, whether any way out of the room is in view: five lines, asked before the haze is filled by it.)
+    ok(frame.length === 1 && m[frame[0] - 7] === 'this.feedClouds();' && m[frame[0] - 2] === 'shutStep();' && m[frame[0] + 4] === 'if (GPU.webgpu && postfx) GPU.rt!.taa.begin(cam, postfx);', "main.ts: the air's tables are drawn for the camera on WebGPU alone, after the clouds are fed and before the smoothing's nudge");
     const run = readFileSync(join(SRC, 'sky', 'air', 'airRun.ts'), 'utf8');
     ok(!/import\(/.test(run.replace(/\/\/.*$/gm, '')) && run.includes('const t = GPU.rt.airTables(this.twin.record);'), 'airRun.ts: the tables are reached through the runtime, with no dynamic import of their own');
     for (const f of ['airApi.ts', 'airParams.ts', 'airTwin.ts', 'airFit.ts', 'airRun.ts', 'airDials.ts']) ok(!/from 'three\/(webgpu|tsl)'/.test(readFileSync(join(SRC, 'sky', 'air', f), 'utf8')), `${f} imports nothing of three's WebGPU build (the WebGL path loads it)`);

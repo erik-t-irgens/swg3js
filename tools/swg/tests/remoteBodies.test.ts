@@ -15,6 +15,7 @@
 // copied, so the two cannot drift apart without this failing.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { stripTypeScriptTypes } from 'node:module';
 import * as THREE from 'three';
 import { Group, Physics, RAPIER, groups } from '../../../src/core/physics.ts';
 import { PEER_BODY_TUNE, RemoteBodies, measureBox, peerBodies, peerBodyKnob } from '../../../src/net/remoteBodies.ts';
@@ -102,8 +103,60 @@ function peer(id: number, x: number, y: number, z: number, opts: { shown?: boole
 {
   const world = src('../../../src/world/world.ts');
   ok(/hittableAt\(handle: number\)[^}]*this\.peers\(\)\.byCollider\.get\(handle\)/s.test(world), '4: a collider that is a peer names them, like a creature or a hull');
-  ok(/targets\(fresh = false\)[\s\S]*for \(const p of peers\.living\) this\.livingList\.push\(p\)/.test(world), '4: and they are on the one list of the living, so the powers and the brains find them by walking it');
+  ok(/targets\(fresh = false\)[\s\S]*for \(const p of peers\.living\) list\[n\+\+\] = p;/.test(world), '4: and they are on the one list of the living, so the powers and the brains find them by walking it');
   ok(/pv !== at\.peers/.test(world), '4: with the same version counter every other manager uses, so a steady frame builds nothing');
+  // The two lists by the world's own code, over a world that is nothing else: bodies come, go, load, lie down and die at
+  // random, and each list is what filling an empty one afresh gives, in the one array kept for it.
+  const lines = world.replace(/\r\n/g, '\n');
+  const method = (head: string): string => {
+    const at = lines.indexOf(`\n  ${head}`);
+    assert.ok(at > 0, `${head} is found in world.ts`);
+    return lines.slice(at, lines.indexOf('\n  }\n', at) + 4);
+  };
+  type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
+  const W = new Function(`${stripTypeScriptTypes(`class W { ${method('targets(fresh = false)')}\n${method('npcTargets(living')} }`)}\nreturn W;`)() as new () => Any;
+  const w = new W();
+  const peers = { version: 0, living: [] as Any[], prey: [] as Any[] };
+  Object.assign(w, {
+    playerTarget: { dead: false },
+    creatures: { version: 0, creatures: [] },
+    mobiles: { version: 0, live: [] },
+    npcs: { version: 0, npcs: [] },
+    peers: () => peers,
+    mobilesAt: -1,
+    livingAt: { creatures: -1, npcs: -1, peers: -1, player: false },
+    livingList: [],
+    npcList: [],
+    hitWatch: null,
+  });
+  const kept = w.livingList;
+  const keptNpc = w.npcList;
+  let seed = 11;
+  const rnd = (n: number): number => (seed = (Math.imul(seed, 1103515245) + 12345) >>> 0) % n;
+  let made = 0;
+  let same = true;
+  let most = 0;
+  let least = Infinity;
+  for (let step = 0; step < 4000; step++) {
+    const [mgr, list] = ([[w.creatures, w.creatures.creatures], [w.mobiles, w.mobiles.live], [w.npcs, w.npcs.npcs], [peers, peers.living]] as Any[])[rnd(4)];
+    // A town filled, emptied and filled again, a body at a time and now and then all at once.
+    if (rnd(200) === 0) list.length = 0;
+    else if (list.length && rnd(100) < (step % 1000 < 500 ? 30 : 70)) list.splice(rnd(list.length), 1);
+    else list.push({ id: ++made, ready: rnd(4) > 0, downed: rnd(9) === 0 });
+    mgr.version++;
+    if (rnd(20) === 0) w.playerTarget.dead = !w.playerTarget.dead;
+    peers.prey = rnd(3) === 0 ? [] : peers.living.slice(0, 2).concat([{ id: ++made, listed: rnd(2) === 0 }]);
+    const got = w.targets(step % 3 === 0);
+    const want = [...(w.playerTarget.dead ? [] : [w.playerTarget]), ...w.creatures.creatures, ...w.mobiles.live.filter((m: Any) => m.ready && !m.downed), ...w.npcs.npcs, ...peers.living];
+    if (got !== kept || got.length !== want.length || want.some((t, i) => t !== got[i])) same = false;
+    const foes = w.npcTargets(got);
+    const wantFoes = peers.prey.length ? [...want, ...peers.prey.filter((p) => !p.listed)] : want;
+    if (foes !== (peers.prey.length ? keptNpc : kept) || foes.length !== wantFoes.length || wantFoes.some((t, i) => t !== foes[i])) same = false;
+    if (!peers.prey.length && keptNpc.length) same = false;
+    most = Math.max(most, got.length);
+    least = Math.min(least, got.length);
+  }
+  ok(same && most > 40 && least < 10, `4: over 4,000 comings and goings (${least} to ${most} living) the list, and the one the creatures fight over, hold exactly who is there, each in its own kept array`);
 }
 
 // --- 5: a body is made when they are first drawn, and not before -------------------------------------

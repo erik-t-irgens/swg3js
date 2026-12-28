@@ -5,10 +5,11 @@
 // draws nothing, so the pictures are a browser's; held here:
 //  1. the demo's numbers: its thirteen-tap down's weights and Karis groups, its tent, its six half-size levels, each a weighted
 //     mean (so no level holds more than the picture's most), and the ceiling's six times inside a half float;
-//  2. the pass over a stand-in renderer: the downs largest first, the ups back up, the mix over the picture where it stands, the
-//     first down reading the chain's input, the strength the setting's, nothing drawn when it is nought, the levels sized;
+//  2. the pass over a stand-in renderer: the downs largest first, the ups back up, the mix into the chain's next buffer and the
+//     picture it reads left alone, the first down reading the chain's input, the strength the setting's, nothing drawn when it is
+//     nought, the levels sized;
 //  3. the graphs: the first level's Karis weights read the eye's exposure over the store's, the others not; the up adds one and
-//     one, the mix blends by its alpha and one less it, both keeping the picture's alpha; chain materials all;
+//     one, the mix takes the strength and one less it of the two, both keeping the picture's alpha; chain materials all;
 //  4. the warm-up: every graph against the very target it draws into, four pipelines' worth of graphs;
 //  5. the spine: our sky draws the demo's bloom, SWG's sky three's, and the sanitize's and the haze's ceilings;
 //  6. the dither, once: the output graph's own step adds one dither (wave 4b's, the demo's noise in it), onto the canvas alone,
@@ -99,10 +100,11 @@ const reaches = (graphRoot: Any, target: Any): boolean => {
       target = t;
     },
     render(m: Any) {
-      calls.push(`${m.name}>${target === input ? 'input' : target ? target.texture.name : 'canvas'}`);
+      calls.push(`${m.name}>${target === input ? 'input' : target === next ? 'next' : target ? target.texture.name : 'canvas'}`);
     },
   };
   const input: Any = new THREE.RenderTarget(1920, 1080, { type: THREE.HalfFloatType, depthBuffer: false });
+  const next: Any = new THREE.RenderTarget(1920, 1080, { type: THREE.HalfFloatType, depthBuffer: false });
   const pass = new GpuMixBloomPass(1920, 1080, 0.04);
   const settings: Any = { ...FX_DEFAULTS };
   const ctx: Any = { renderer: r, settings };
@@ -113,14 +115,15 @@ const reaches = (graphRoot: Any, target: Any): boolean => {
   settings.bloomMix = 0.08;
   pass.prepare(ctx);
   ok((pass as Any).k.strength === 0.08, "the strength is the row's, taken in its prepare");
-  ok(pass.render(ctx, input, null) === false, 'it changes the picture where it stands (the runner swaps nothing)');
+  ok(pass.render(ctx, input, null) === false && calls.length === 0, 'with no buffer to write it draws nothing');
+  ok(pass.render(ctx, input, next) === true && (pass as Any).inPlace === undefined, "it writes the chain's next buffer (the runner swaps)");
   const want = [
     'fx.gpu.bloomMix.downKaris>fx.gpu.bloomMix.level0',
     ...[1, 2, 3, 4, 5].map((i) => `fx.gpu.bloomMix.down>fx.gpu.bloomMix.level${i}`),
     ...[4, 3, 2, 1, 0].map((i) => `fx.gpu.bloomMix.up>fx.gpu.bloomMix.level${i}`),
-    'fx.gpu.bloomMix.mix>input',
+    'fx.gpu.bloomMix.mix>next',
   ];
-  ok(calls.join() === want.join(), `the six downs largest first (the first Karis), the five ups back up, the mix over the picture (${calls.length} draws)`);
+  ok(calls.join() === want.join(), `the six downs largest first (the first Karis), the five ups back up, the mix into the next buffer, the picture handed in never drawn into (${calls.length} draws)`);
   ok(pass.levels[0].width === 960 && pass.levels[0].height === 540 && pass.levels[5].width === 30 && pass.levels[5].height === 16, 'the levels sized half the picture down to a sixty-fourth');
   const p: Any = pass;
   ok(p.input.value === input.texture, "the first down reads the chain's input as it stands this frame");
@@ -128,19 +131,21 @@ const reaches = (graphRoot: Any, target: Any): boolean => {
   ok(near(p.k.inv, 1 / 96, 1e-15), 'the mix divides the tent by 16 times the six levels (the demo\'s `16.0 * pp.z`)');
   calls.length = 0;
   input.setSize(1280, 720);
-  pass.render(ctx, input, null);
+  next.setSize(1280, 720);
+  pass.render(ctx, input, next);
   ok(pass.levels[0].width === 640 && near(p.downTexel[0].x, 1 / 1280, 1e-15) && calls.length === 12, 'a picture of another size sizes the levels again at its next draw');
   // 4. the warm-up.
   const items = pass.materials();
   const names = new Set(items.map((it) => it.material.name));
   ok(items.length === 12 && names.size === 4, `every graph is warmed (12 items) and they are four graphs' code: ${[...names].join(', ')}`);
-  ok(items.slice(0, 11).every((it, i) => it.where === 'target' && it.into === pass.levels[i < 6 ? i : i - 6]) && items[11].where === 'target' && items[11].into === undefined, 'each down and up against the very level it draws into, the mix against a chain buffer (the picture it blends over)');
+  ok(items.slice(0, 11).every((it, i) => it.where === 'target' && it.into === pass.levels[i < 6 ? i : i - 6]) && items[11].where === 'target' && items[11].into === undefined, 'each down and up against the very level it draws into, the mix against a chain buffer');
   ok(pass.levels.every((t) => t.depthBuffer === false && t.stencilBuffer === false && t.texture.type === THREE.HalfFloatType && t.samples === 0), "the levels are half floats with no depth and no stencil, the chain buffers' kind the warm-up compiles against");
   // 3. the graphs' materials.
   const up: Any = items[6].material;
   const mix: Any = items[11].material;
   ok(up.blending === THREE.CustomBlending && up.blendSrc === THREE.OneFactor && up.blendDst === THREE.OneFactor && up.blendSrcAlpha === THREE.ZeroFactor && up.blendDstAlpha === THREE.OneFactor && up.premultipliedAlpha === false, 'an up adds its tent into the level, one and one, the alpha kept (the demo\'s up pipeline)');
-  ok(mix.blending === THREE.CustomBlending && mix.blendSrc === THREE.SrcAlphaFactor && mix.blendDst === THREE.OneMinusSrcAlphaFactor && mix.blendSrcAlpha === THREE.ZeroFactor && mix.blendDstAlpha === THREE.OneFactor && mix.premultipliedAlpha === false, 'the mix lays the bloom over the picture by the strength and one less it (`mix(hdr, bloom, strength)`), the alpha kept');
+  const parts: Any = (pass as Any).mix.parts;
+  ok(mix.blending === THREE.NoBlending && mix.transparent === false && (pass as Any).mix.textures === 2 && parts.textures.src.source.value === pass.levels[0].texture && parts.textures.picture.source === p.input, "the mix reads the first level and the very picture the first down read, and blends nothing on the card");
   for (const it of items) {
     const m: Any = it.material;
     if (!(m.isNodeMaterial === true && m.depthTest === false && m.depthWrite === false && m.toneMapped === false && m.fog === false && m.userData.swgChain === true)) ok(false, `${m.name}: a chain material`);
@@ -151,6 +156,8 @@ const reaches = (graphRoot: Any, target: Any): boolean => {
   const body = src.slice(src.indexOf('export function downGraph('), src.indexOf('function tentOf('));
   ok(/if \(karis\) \{\s*const ex = max\(eyeExposureNode\(\)\.div\(storedOf\(\)\), 1e-4\);/.test(body) && /const kw = \(x: Any, share: number\): Any => float\(share\)\.div\(float\(1\)\.add\(dot\(x, LUM\)\.mul\(ex\)\)\);/.test(body), "the first level's Karis weights are the demo's `share / (1 + luma · exposure)`, the exposure the eye's over the store's");
   ok((body.match(/eyeExposureNode\(\)/g) ?? []).length === 1 && !/eyeExposureNode|storedOf/.test(src.slice(src.indexOf('function tentOf('), src.indexOf('/** A graph drawn into a target. */'))), 'the other downs, the ups and the mix read neither: plain weighted means');
+  const mixBody = src.slice(src.indexOf('export function mixGraph('), src.indexOf('/** A graph drawn into a target. */'));
+  ok(mixBody.includes('const p = vec4(picture.load(ivec2(screenCoordinate.xy)))') && mixBody.includes('return vec4(tentOf(glow, step).mul(inv).mul(share).add(p.rgb.mul(float(1).sub(share))), p.a);'), "the mix is the demo's `mix(hdr, bloom, strength)`, the picture's own texel loaded and its alpha kept");
   ok(EYE_ATTR.isStorageBufferAttribute === true && PRE_ATTR.isStorageBufferAttribute === true, "the two buffers they read are the eye's and the store's own");
   const karis = downGraph({ value: null }, new THREE.Vector2(1, 1), true, 'k');
   ok(karis.textures === 1 && Object.keys(karis.parts.textures).length === 1, 'a down binds one picture however many taps');

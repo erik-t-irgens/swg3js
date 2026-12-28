@@ -51,6 +51,11 @@ export class BodyGroup extends THREE.Group {
   still: boolean;
   /** Whether every write under it calls `posed()`, which is what `still` needs to mean anything. */
   readonly marksPoses: boolean;
+  /**
+   * Whole walks of it so far. While the number stands and `marksPoses` is true, every world matrix under it is the one the
+   * last look found, which is how the bone pool knows a body it need not work out again (`bonePool.ts`).
+   */
+  walks: number;
   /** Whether `kept` holds the world matrix a whole walk left (false once a skip as culled let the subtree go stale). */
   private whole: boolean;
   /** That world matrix, element for element. */
@@ -61,6 +66,7 @@ export class BodyGroup extends THREE.Group {
     this.culled = false;
     this.still = false;
     this.marksPoses = marksPoses;
+    this.walks = 0;
     this.whole = false;
     this.kept = new Float64Array(16);
   }
@@ -112,6 +118,7 @@ export class BodyGroup extends THREE.Group {
     for (let i = 0; i < 16; i++) k[i] = e[i];
     this.whole = true;
     this.still = true;
+    this.walks++;
     BODY_WALK_STATS.walked++;
   }
 

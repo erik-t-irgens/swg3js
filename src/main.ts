@@ -451,6 +451,7 @@ import { CLOUD_ROWS } from './ui/ownRows.ts';
 import { displayFrame } from './core/displayRate.ts';
 import { LOST_LOWER } from './ui/deviceLost.ts';
 import { DYN_IN, dynWatchPage } from './sky/clouds/cloudDyn.ts';
+import { SHUT, savingReport, setSaving, shutStep } from './sky/clouds/cloudSaving.ts';
 import { readSkyMode, skyRowState, SKY_AT_LOAD } from './sky/skyMode.ts';
 import { isSkyHour, skyHourTime, sunSineAt, SKY_HOURS } from './sky/skyHours.ts';
 import { DISC_TUNE, skyDialsFor, tuneSky } from './sky/skyDials.ts';
@@ -849,7 +850,6 @@ function isMobileBody(t: unknown): t is Mobile {
   return !!m && typeof m === 'object' && !!m.entry && typeof m.npcId === 'string';
 }
 
-/** What `__debug.perf()` takes; see `App.perfDebug` and the README's Debugging section. */
 /** `__debug.cull(o)`: the portal renderer's visible set. */
 interface CullDebugOptions {
   /** 'cells' (or true) outlines the seen rooms' and the exits' rectangles on the overlay; false or null stops. */
@@ -858,12 +858,13 @@ interface CullDebugOptions {
   mode?: 'all' | 'rooms';
   /** Any of `PORTAL_CULL`'s numbers and switches, live. */
   tune?: Partial<PortalCullTune>;
-  /** `FURNITURE_TUNE`: `perBuilding` live; the two pads and `pastBox` when the next world is read. */
+  /** `FURNITURE_TUNE`: read when the next world is read. */
   furniture?: Partial<FurnitureTune>;
   /** `ROUTE_TUNE`: `lightEvery` and `outdoorReach` live; `maxRooms` is read when the renderer is made. */
   routes?: Partial<typeof ROUTE_TUNE>;
 }
 
+/** What `__debug.perf()` takes; see `App.perfDebug` and the README's Debugging section. */
 interface PerfDebugOptions {
   /** The report's window in frames of play (the ring is made long enough at once), or an A/B run's length. */
   frames?: number;
@@ -884,8 +885,28 @@ interface PerfDebugOptions {
   quiet?: boolean;
 }
 
-/** Debug counters, readable from the console as window.__stats. */
-const stats = { frameMs: 0, physicsMs: 0, renderMs: 0, rawDt: 0, grounded: false, vel: [0, 0, 0] as number[], calls: 0, triangles: 0, pack: '', terrain: '', chunks: 0 };
+/** The world `__stats` words its pack and its terrain from, once the game is made. */
+let statsWorld: World | null = null;
+/** Debug counters, readable from the console as window.__stats. The two in words are worked out when they are read, never on a frame. */
+const stats = {
+  frameMs: 0,
+  physicsMs: 0,
+  renderMs: 0,
+  rawDt: 0,
+  grounded: false,
+  vel: [0, 0, 0] as number[],
+  calls: 0,
+  triangles: 0,
+  get pack(): string {
+    return statsWorld?.packStatus ?? '';
+  },
+  get terrain(): string {
+    if (!statsWorld?.terrain) return '';
+    const swg = statsWorld.terrain.swg;
+    return swg ? `${swg.template.name}: ${swg.syncGenerations} sync grids` : 'procedural';
+  },
+  chunks: 0,
+};
 (window as unknown as { __stats: typeof stats }).__stats = stats;
 const tmp = new THREE.Vector3();
 const tmpQ = new THREE.Quaternion();
@@ -2220,6 +2241,7 @@ class App {
     this.cam.camera.updateProjectionMatrix();
     this.input = new Input(this.canvas);
     this.world = new World(this.scene, physics);
+    statsWorld = this.world;
     // The target effects place the world's ship effects (made in the World constructor).
     this.targetFx = new TargetFx(this.world.shipFx);
     // A race-driven hull's damaged engines smoke and burn through the same ship effects (src/vehicles/engineFx.ts).
@@ -2476,11 +2498,10 @@ class App {
     registerPerfSwitch('seenRooms', { get: () => PORTAL_CULL.seenRooms, set: (v) => (PORTAL_CULL.seenRooms = !!v), values: [false, true], note: 'only the rooms the portal flood reached are drawn, inside and through doors' });
     registerPerfSwitch('exitNarrow', { get: () => PORTAL_CULL.exitNarrow, set: (v) => (PORTAL_CULL.exitNarrow = !!v), values: [false, true], note: "inside, the world pass leaves out ground and placed objects outside the exits' rectangle" });
     registerPerfSwitch('doorRange', { get: () => PORTAL_CULL.doorRange, set: (v) => (PORTAL_CULL.doorRange = !!v), values: [false, true], note: "a door is drawn from farther the bigger it is (the old fixed 120 m when off)" });
-    // Step 2, the bodies and the furniture drawn only where they can be seen: each commit apart.
+    // The bodies drawn only where they can be seen: a switch for each cut.
     registerPerfSwitch('actorRoutes', { get: () => PORTAL_CULL.actorRoutes, set: (v) => (PORTAL_CULL.actorRoutes = !!v), values: [false, true], note: "creatures, people, fighters, ships and stood shuttles drawn only in their own rooms' passes, and not at all when no room of theirs is seen" });
-    registerPerfSwitch('furniture', { get: () => FURNITURE_TUNE.perBuilding, set: (v) => (FURNITURE_TUNE.perBuilding = !!v), values: [false, true], note: "a building's furniture drawn with its rooms in that building's pass alone, casting nothing, and no room of the building you stand in drawn into the sun's shadows" });
     registerPerfSwitch('seenTiers', { get: () => PORTAL_CULL.seenTiers, set: (v) => (PORTAL_CULL.seenTiers = !!v), values: [false, true], note: "a creature or person in a room nobody saw last frame is off screen: frozen unless busy, and no shadow" });
-    // Step 3, the bodies' skeletons and their culling: each commit apart.
+    // The bodies' skeletons and their culling.
     registerPerfSwitch('skeletonShare', {
       get: () => SKELETON_TUNE.share,
       set: (v) => {
@@ -8458,6 +8479,15 @@ class App {
        * density's own sums. WebGPU's under our sky.
        */
       stars: (o?: Record<string, unknown>) => starsConsole({ webgpu: GPU.webgpu, ours: SKY_AT_LOAD.ours, space: !!this.world.planet?.space, planet: this.world.planet?.id ?? null, night: this.world.skyNight }, o),
+      /**
+       * Three ways the sky costs the card less, each off until the owner has looked at it (`src/sky/clouds/cloudSaving.ts`):
+       * `saving({ rooms: 1 })`, `saving({ ground: 1 })`, `saving({ high: 1 })`, 0 to put one back, with `linger` (seconds) and
+       * `slow` (metres a second) beside them; `saving()` says how they stand and whether this frame left anything out.
+       */
+      saving: (o?: Record<string, unknown>) => {
+        const said = o && typeof o === 'object' ? setSaving(o) : [];
+        return { ...(said.length ? { said } : {}), ...savingReport() };
+      },
       /**
        * The moons and planets (pass 2, wave 4a, `src/sky/bodies/`): `skyBodies()` says each body's picture, what it shows, its
        * air form this frame (the tier's rule: Low Painted, Medium Scattered under a quarter of the screen, High and Ultra
@@ -25291,10 +25321,10 @@ class App {
     return {
       on: PORTAL_CULL.on,
       mode: PORTAL_CULL.mode,
-      switches: { insideSkip: PORTAL_CULL.insideSkip, seenRooms: PORTAL_CULL.seenRooms, exitNarrow: PORTAL_CULL.exitNarrow, doorRange: PORTAL_CULL.doorRange, actorRoutes: PORTAL_CULL.actorRoutes, furniture: FURNITURE_TUNE.perBuilding, seenTiers: PORTAL_CULL.seenTiers },
+      switches: { insideSkip: PORTAL_CULL.insideSkip, seenRooms: PORTAL_CULL.seenRooms, exitNarrow: PORTAL_CULL.exitNarrow, doorRange: PORTAL_CULL.doorRange, actorRoutes: PORTAL_CULL.actorRoutes, seenTiers: PORTAL_CULL.seenTiers },
       tune: { ...PORTAL_CULL },
       bodies,
-      // A building's furniture drawn with its rooms (step 2b): how the layout's indoor objects were hosted
+      // A building's furniture drawn with its rooms: how the layout's indoor objects were hosted
       // when the world was read, the groups standing now, and how many the last frame showed.
       furniture: { ...(this.world.furnitureReport() ?? {}), shownLastFrame: this.portals.furnitureShown, tune: { ...FURNITURE_TUNE } },
       // The creatures and people the manager last took off screen for their room (step 2c).
@@ -25374,7 +25404,7 @@ class App {
     // Whether the camera is in a building's view, kept for the moving air's next frame (`World.updateAir`), which runs
     // before this draw finds it.
     this.lastViewBuilding = view !== null;
-    // The furniture drawn per building or everywhere, as the switch stands (only a change does anything).
+    // The furniture drawn with its building's rooms, or everywhere where the rooms' cull is off (only a change does anything).
     this.world.syncFurniture();
     // The frame's visible set, once, with the camera's final pose: which rooms can be seen and whether
     // the world can be from inside, which is what the portal renderer draws less of.
@@ -25898,6 +25928,11 @@ class App {
     // Before the scene is drawn, because the sheets are in it; the sky wrote their visibility in
     // `world.update`, so a toggle here is seen on the very frame it is made.
     this.feedClouds();
+    // Whether any of the sky can be seen from the room, before the haze is filled and the clouds are drawn (`cloudSaving.ts`).
+    SHUT.none = this.portals.noSky(view);
+    SHUT.held = this.traveling || this.loadingScreen.opaque;
+    SHUT.dt = this.lastDt;
+    shutStep();
     // Pass 2, wave 1 (maker A): the air's sky view and haze volume drawn for this camera, before its nudge and the scene's passes.
     if (GPU.webgpu) this.world.airFrame(cam);
     // With the effects on, the passes draw into their target and the picture goes out through them.
@@ -25927,7 +25962,7 @@ class App {
       f.portalView = view !== null;
       f.inside = this.world.inside;
       f.aboard = !!this.player.aboard;
-      // Step 6b: a journey's frames and a loading screen's say nothing of play's load (the clouds giving way, `cloudDyn.ts`).
+      // A journey's frames and a loading screen's say nothing of play's load (the clouds giving way, `cloudDyn.ts`).
       DYN_IN.held = this.traveling || this.loadingScreen.opaque;
       f.space = !!this.world.planet?.space;
       f.fog = this.scene.fog instanceof THREE.FogExp2 ? this.scene.fog : null;
@@ -38551,11 +38586,11 @@ class App {
       DYN_IN.away = false;
       stats.rawDt = rawDt;
       stats.grounded = player.grounded;
-      stats.vel = [player.vel.x, player.vel.y, player.vel.z];
+      stats.vel[0] = player.vel.x;
+      stats.vel[1] = player.vel.y;
+      stats.vel[2] = player.vel.z;
       stats.calls = this.frameCalls;
       stats.triangles = this.frameTriangles;
-      stats.pack = this.world.packStatus;
-      stats.terrain = this.world.terrain.swg ? `${this.world.terrain.swg.template.name}: ${this.world.terrain.swg.syncGenerations} sync grids` : 'procedural';
       stats.chunks = this.world.chunkCount;
       // The frame report's gauges and the terrain blocks generated on the main thread this frame (the
       // mark moves every frame, timed or not, so the first timed frame does not count the whole session).

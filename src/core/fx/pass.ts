@@ -81,6 +81,18 @@ export interface FxPass {
    * so the runner swaps; false when it changed `input` where it stands.
    */
   render(ctx: FxFrameContext, input: THREE.WebGLRenderTarget, output: THREE.WebGLRenderTarget | null): boolean;
+  /**
+   * On WebGPU alone: this pass draws into the picture it is handed (and answers false). Every other pass after the edge smoothing leaves
+   * its input as it came, since that may be another pass's own (`own`).
+   */
+  readonly inPlace?: boolean;
+  /**
+   * On WebGPU alone: where the picture it has just drawn stands, for a pass that keeps it in a target of its own (the edge smoothing's
+   * history): the passes after it read it there and none may write it. Null or absent, the picture is in the buffer it was handed.
+   */
+  readonly own?: THREE.WebGLRenderTarget | null;
+  /** That picture copied into a buffer of the chain's, for a pass after it that draws in place. */
+  copyOwn?(ctx: FxFrameContext, into: THREE.WebGLRenderTarget): void;
   setSize(width: number, height: number, settings: FxSettings): void;
   materials(): FxWarmItem[];
   dispose(): void;

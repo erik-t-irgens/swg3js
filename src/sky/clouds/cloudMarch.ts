@@ -51,6 +51,7 @@ import { LIT_IN, LIT_LANES, litPhasesInto, writeLitFrame, type LitOps } from './
 import { BAYER_SHARE, CLOUD_DRAW, CLOUD_FEED, CLOUD_STEPS_MOST, FAR_STEPS_MOST, CLOUD_READS, CLOUD_TUNE, LIGHT_READS_ALL, REACH_READ, bayerPlaceInto, cloudsWhyNot, fadeSineOf, farStepOf, handedOnOf, historyPointOf, horizonFadeOf, cloudsWouldDraw, lightPicksOf, lightReadsOf, nearCutOf, pastShareOf, quarterOf, seeFrontOf, steadyShareOf, tileShareOf, traceSizeAt, traceSizeOf } from './cloudTune.ts';
 import { CLOUD_GUARD, MARCH_BINDINGS, censusNow, cloudFailures, countMarch, deviceLimitsOf, dropCloudCheck, heroFailures, markCloudComputes, rowSaying, rowWords, type CensusRow } from '../../core/gpu/bindingCensus.ts';
 import { DYN_STATE, dynBands, dynCard, dynReport, dynStep } from './cloudDyn.ts';
+import { SAVING, SHUT } from './cloudSaving.ts';
 import { QUALITY_NOW } from '../../ui/qualityStarts.ts';
 import * as WEBGPU from 'three/webgpu';
 import { timerMs } from '../../core/gpu/gpuTimer.ts';
@@ -123,8 +124,11 @@ export function blueNoiseTexture(): THREE.DataTexture {
 
 const { Break, Fn, If, Loop, abs, array, atan, ceil, clamp, cos, dot, exp, exp2, float, floatBitsToUint, floor, fract, instanceIndex, int, inverseSqrt, ivec2, ivec3, length, log2, max, min, mix, normalize, outputStruct, pow, renderGroup, round, select, sin, smoothstep, sqrt, storage, storageTexture3D, struct, texture, texture3D, uint, uniform, uniformArray, uv, vec2, vec3, vec4 } = TSL as Any;
 
-/** What the march has done, for `__debug.clouds()` and the tests. */
-export const CLOUD_MARCH_STATS = { built: 0, drawn: 0, skipped: 0, compiles: 0, landed: 0, jumpFrames: 0, bandFrames: 0, glowFrames: 0 };
+/**
+ * What the march has done, for `__debug.clouds()` and the tests. `shut`: frames left without clouds in a room no sky is seen from;
+ * `bare`: frames drawn with the high clouds' sheet alone, nothing marched.
+ */
+export const CLOUD_MARCH_STATS = { built: 0, drawn: 0, skipped: 0, compiles: 0, landed: 0, jumpFrames: 0, bandFrames: 0, glowFrames: 0, shut: 0, bare: 0 };
 
 /** Step 6b: the march's bands for a `marchBands` of `v`: whole, 1 to 8 (1 for anything not a number). */
 export function bandsOf(v: number): number {
@@ -3221,12 +3225,18 @@ export class GpuCloudPass implements FxPass {
   private readonly marchIn = { light: { value: null as THREE.Texture | null }, dist: { value: null as THREE.Texture | null } };
   private readonly sceneMotion: THREE.Texture | null;
   private resolveG: ChainGraph | null = null;
+  /** Its twin for an eye under every cloud (`resolveGraph`'s `low`), made ready with it and drawn while the owner's switch asks for it. */
+  private resolveLowG: ChainGraph | null = null;
   private motionG: ChainGraph | null = null;
   /** The next resolve takes nothing from the history (made, resized, a frame not drawn). */
   private fresh = true;
   private lastFrame = -10;
   private layersVersion = -1;
   private wholeNow = false;
+  /** The history last drawn says "no cloud" at every pixel: it was resolved, from this frame's rays alone, of a sky with no layer to march. */
+  private bareLaid = false;
+  /** Frames were left without clouds since the last resolve (a room no sky is seen from), so its history is of another time and place. */
+  private leftOut = false;
   /** Last drawn frame's camera: its place (metres, doubles), its tangents and its turn's nine elements. */
   private readonly pc = new Float64Array(14);
   private hasPrev = false;
@@ -3314,6 +3324,8 @@ export class GpuCloudPass implements FxPass {
   private recipePrep: Promise<void> | null = null;
   /** The clouds' picture's width and height this frame, in texels of the trace (`sizeTrace`). */
   private readonly size = new Int32Array(2);
+  /** The canvas's width and height on the page (`askPage`); nought before the page was asked, or where it has no size. */
+  private readonly page = new Int32Array(2);
   /** The give-way's share of the display each way, on its way to `traceSizeAt` (a kept list, so no number is made). */
   private readonly share = new Float64Array(1);
   /** His frame's place in its four by four and its start offset's share (`bayerPlaceInto`). */
@@ -3389,6 +3401,7 @@ export class GpuCloudPass implements FxPass {
     // fill-in off builds nothing), the motion and the composite against a chain buffer's.
     const mn: MarchNodes = this.marchNodes();
     this.resolveG = resolveGraph(mn, CLOUD_RU, { quarter: this.marchIn, history: this.histIn, depth, motion: this.sceneMotion, reversed }, JUMP_NODE);
+    this.resolveLowG = resolveGraph(mn, CLOUD_RU, { quarter: this.marchIn, history: this.histIn, depth, motion: this.sceneMotion, reversed }, JUMP_NODE, true);
     this.motionG = motionGraph(mn, CLOUD_RU, { motion: this.sceneMotion ?? MOTION_STAND_IN, depth, light: this.traceIn.light, dist: this.traceIn.dist, reversed });
     const jobs: Promise<unknown>[] = [this.noise.compile(), this.rn.compile()];
     // C2.4: the ray's light values' compute, compiled beside the graphs: the march lands only once it has, so none reads it unwritten.
@@ -3397,7 +3410,7 @@ export class GpuCloudPass implements FxPass {
     this.lightC = lightValuesCompute(CLOUD_U);
     markCloudComputes([this.lightC], 'light');
     jobs.push(Promise.resolve(r.compileComputeAsync([this.lightC])).catch(() => {}));
-    for (const g of [this.marchG, this.marchJump, this.resolveG, this.bakeG, this.bakeJump]) if (g) jobs.push(this.compiled(WARM_TRACE, g));
+    for (const g of [this.marchG, this.marchJump, this.resolveG, this.resolveLowG, this.bakeG, this.bakeJump]) if (g) jobs.push(this.compiled(WARM_TRACE, g));
     for (const g of [this.motionG, this.compG]) jobs.push(this.compiled(WARM_BUFFER, g));
     if (this.bakeKey > 0) jobs.push(this.bakeComputesReady());
     // Row 24a's item 7: each program's calm twin, made from a timer, outside the frame's own calls (graphs made inside them left the
@@ -4228,8 +4241,9 @@ export class GpuCloudPass implements FxPass {
     const cam = ctx.camera.position;
     const cut = ctx.cameraCut === true;
     // The clouds give way under load (`cloudDyn.ts`): the controller's frame before the picture is sized (`sizeTrace`), so the frame is
-    // drawn at the size of the rung it stands on. The two writers after it write the dials' own numbers on every rung.
-    dynStep(DYN_STATE, giveWayActs(cut));
+    // drawn at the size of the rung it stands on. The two writers after it write the dials' own numbers on every rung. A frame that draws
+    // no clouds, in a room no sky is seen from, says nothing of what they cost: nothing is sampled, and the rung holds.
+    dynStep(DYN_STATE, giveWayActs(cut) && !SHUT.now);
     writeReachInto(u, F.stack, F.count);
     writeWayInto(u);
     // Step 2's part A: the clouds' one scale, which the history's drift below is multiplied by.
@@ -4324,6 +4338,14 @@ export class GpuCloudPass implements FxPass {
       R.pt.x = pc[3];
       R.pt.y = pc[4];
       for (let i = 0; i < 9; i++) pt[i] = pc[5 + i];
+    }
+    // How far over the eye the lowest cloud's bottom stands, where the resolve is asked to be done at once with whatever ends under it
+    // (`cloudSaving.ts`); 0 with the eye at that height or over it, or with no layer to be under, where the plain resolve is drawn,
+    // which never reads it.
+    if (SAVING.ground > 0.5) {
+      const b = F.bands;
+      const up = b !== null && b[1] > b[0] ? b[0] - cam.y : 0;
+      dc.w = up > 0 ? up * DIST_UNIT : 0;
     }
     pc[0] = cam.x;
     pc[1] = cam.y;
@@ -4573,38 +4595,45 @@ export class GpuCloudPass implements FxPass {
     // Row 24a's item 8 and its close: the clouds' shadow's frame after the bake's (drawn from the bake where its grids are whole, the
     // client's tile given way to it), nothing dispatched.
     this.sunStep(ctx);
+    // In a room no sky is seen from (`cloudSaving.ts`) no pixel of the frame holds a cloud: none is marched, filled in, laid on or
+    // moved, and the picture goes on as it came. What is slow to make, or read by the ground outside, is done by now. The next frame drawn
+    // takes nothing from the history but moves the clouds by the camera's own last frame, which was followed here all the same; and the
+    // flare is told that no cloud was drawn.
+    if (SHUT.now) {
+      this.leftOut = true;
+      this.drewLast = false;
+      CLOUD_DRAW.drew = false;
+      CLOUD_MARCH_STATS.shut++;
+      return false;
+    }
     // C2.4: the ray's light values for this frame, before any march program reads them (the air's tables and the march's uniforms
-    // are this frame's by now).
+    // are this frame's by now), and the high clouds' sheet, lit by them where nothing is marched.
     if (this.lightC !== null) r.compute(this.lightC, LIGHT_DISPATCH);
     let readL: THREE.Texture;
     let readD: THREE.Texture;
     // Pass 3, wave 2 (maker T): the march into the quarter (the fill-in) or into the whole trace (the fill-in off).
     const into = whole ? this.whole : this.quarter;
-    r.setRenderTarget(into);
-    // The empty-air jump: its program only while its lane is on (the map's slots valid, the warp within the borders, on foot and in
-    // flight), each program's twin with the jump in its place.
-    const jumping = CLOUD_U.l12.x > 1.5 && this.marchJump !== null;
-    if (jumping) CLOUD_MARCH_STATS.jumpFrames++;
-    const baking = this.bakeValid && (hero !== null ? hero.bon : this.bakeG) !== null;
-    // Row 24a's item 7: the calm twin while no storm layer stands this frame (every egg nought: the same picture to the byte), built and
-    // compiled with its program.
-    const calm = hero === null && MARCH_ASK.calm && STORM_COUNT[0] < 0.5 && (baking ? this.bakeCalmG !== null : this.calmG !== null);
-    this.calmLast = calm;
-    const march = (hero !== null ? (baking ? hero.bon! : hero.on!) : calm ? (baking ? this.bakeCalmG! : this.calmG!) : baking ? this.bakeG! : this.marchG).mesh;
-    const marchJ = !jumping ? null : hero !== null ? (baking ? hero.bjon : hero.jon) : calm ? (baking ? this.bakeCalmJump : this.calmJump) : baking ? this.bakeJump : this.marchJump;
-    const drawn = marchJ ? marchJ.mesh : march;
-    // Row 24a: the program probe's two programs drawn and read back first, where asked and built (debugging's alone).
-    if (this.pprobe !== null && this.pprobe.ready) this.probePrograms(r, into);
-    // Step 6b: the march in its bands (`marchBands`), each its own submission, only while the frame runs long (`dynBands`: each band costs
-    // the slowest rays' wait again); the probe's check of them first where asked.
-    if (this.probe !== null) this.probeBands(r, into, drawn);
-    else this.marchInBands(r, into, drawn, dynBands(bandsOf(CLOUD_TUNE.marchBands)));
+    // A sky whose only cloud is the high clouds' sheet (`writeReachInto`: no layer of it is marched) holds nothing for the march to find,
+    // and the sheet is worked where it is laid on. Its first frame is drawn whole and takes nothing from the history, so what is resolved
+    // says "no cloud" everywhere; every later one reads that same picture again, with neither the march nor the resolve.
+    const bare = !whole && hero === null && !REACH_READ.plain && !REACH_READ.storm && this.probe === null && this.pprobe === null;
+    const held = this.hist[this.hLast];
+    const again = bare && this.bareLaid && held.viewport.z === this.size[0] && held.viewport.w === this.size[1];
+    // Nothing is taken from a history that is of no such sky as this one's, or that frames were left out since. Last frame's camera stands
+    // (`prepareReuse`), so what moves is moved as on any other frame.
+    if (!again && (bare || this.bareLaid || this.leftOut)) R.ru.z = 1;
+    if (!again) this.marchOne(r, into, hero);
     if (whole) CLOUD_REUSE_STATS.fullFrames++;
     if (whole) {
       // The fill-in off: the whole trace read as it is (wave 1's way, every pixel each frame); the history waits.
       readL = this.whole.textures[0];
       readD = this.whole.textures[1];
       this.fresh = true;
+    } else if (again) {
+      readL = held.textures[0];
+      readD = held.textures[1];
+      this.fresh = false;
+      CLOUD_MARCH_STATS.bare++;
     } else {
       // Resolved into the history not read, from the one read: the quarter's new rays. The history read is read at the size it was drawn
       // at, its own viewport's, and the one drawn takes this frame's as it is drawn into and no sooner: a frame that throws between leaves
@@ -4619,13 +4648,15 @@ export class GpuCloudPass implements FxPass {
       R.pt.w = last.viewport.w;
       next.viewport.set(0, 0, this.size[0], this.size[1]);
       r.setRenderTarget(next);
-      r.render(this.resolveG.mesh, FX_CAMERA);
+      r.render(SAVING.ground > 0.5 && R.dc.w > 0 && this.resolveLowG !== null ? this.resolveLowG.mesh : this.resolveG.mesh, FX_CAMERA);
       this.hLast = 1 - this.hLast;
       readL = next.textures[0];
       readD = next.textures[1];
       if (R.ru.z > 0.5) CLOUD_REUSE_STATS.resets++;
       CLOUD_REUSE_STATS.resolved++;
       this.fresh = false;
+      this.leftOut = false;
+      this.bareLaid = bare;
     }
     this.traceIn.light.value = readL;
     this.traceIn.dist.value = readD;
@@ -4646,7 +4677,7 @@ export class GpuCloudPass implements FxPass {
     if (this.sceneMotion && taa && taa.canDraw()) {
       if (this.motionRT.width !== input.width || this.motionRT.height !== input.height) this.motionRT.setSize(input.width, input.height);
       r.setRenderTarget(this.motionRT);
-      r.render(sheet && this.motionSheetG !== null ? this.motionSheetG.mesh : this.motionG.mesh, FX_CAMERA);
+      r.render(sheet && this.motionSheetG !== null && !this.slowEye(ctx) ? this.motionSheetG.mesh : this.motionG.mesh, FX_CAMERA);
       TAA_MOTION_IN.value = this.motionRT.texture;
       TAA_MOTION_IN.frame = ctx.frame;
       CLOUD_REUSE_STATS.motionDrawn++;
@@ -4665,6 +4696,45 @@ export class GpuCloudPass implements FxPass {
   }
 
   /**
+   * Whether the camera moved no faster this frame than the owner's switch lets the high clouds' sheet take the sky's own motion at
+   * (`cloudSaving.ts`' `high`): at that pace the sheet, kilometres off, moves a part of a pixel against the sky behind it. The two
+   * programs both stand ready, so going over builds nothing. Allocates nothing.
+   */
+  private slowEye(ctx: FxFrameContext): boolean {
+    if (!(SAVING.high > 0.5)) return false;
+    const d = CLOUD_RU.dc;
+    const far = SAVING.slow * ctx.dt;
+    return d.x * d.x + d.y * d.y + d.z * d.z <= far * far;
+  }
+
+  /**
+   * The frame's one march drawn into `into`: the program for the light bake, the storms, the empty-air jump and a hero storm as they stand
+   * this frame. Allocates nothing.
+   */
+  private marchOne(r: Any, into: THREE.RenderTarget, hero: HeroSet | null): void {
+    if (this.marchG === null) return;
+    r.setRenderTarget(into);
+    // The empty-air jump: its program only while its lane is on (the map's slots valid, the warp within the borders, on foot and in
+    // flight), each program's twin with the jump in its place.
+    const jumping = CLOUD_U.l12.x > 1.5 && this.marchJump !== null;
+    if (jumping) CLOUD_MARCH_STATS.jumpFrames++;
+    const baking = this.bakeValid && (hero !== null ? hero.bon : this.bakeG) !== null;
+    // The calm twin while no storm layer stands this frame (every egg nought: the same picture to the byte), built and compiled with its
+    // program.
+    const calm = hero === null && MARCH_ASK.calm && STORM_COUNT[0] < 0.5 && (baking ? this.bakeCalmG !== null : this.calmG !== null);
+    this.calmLast = calm;
+    const march = (hero !== null ? (baking ? hero.bon! : hero.on!) : calm ? (baking ? this.bakeCalmG! : this.calmG!) : baking ? this.bakeG! : this.marchG).mesh;
+    const marchJ = !jumping ? null : hero !== null ? (baking ? hero.bjon : hero.jon) : calm ? (baking ? this.bakeCalmJump : this.calmJump) : baking ? this.bakeJump : this.marchJump;
+    const drawn = marchJ ? marchJ.mesh : march;
+    // The program probe's two programs drawn and read back first, where asked and built (debugging's alone).
+    if (this.pprobe !== null && this.pprobe.ready) this.probePrograms(r, into);
+    // The march in its bands (`marchBands`), each its own submission, only while the frame runs long (`dynBands`: each band costs
+    // the slowest rays' wait again); the probe's check of them first where asked.
+    if (this.probe !== null) this.probeBands(r, into, drawn);
+    else this.marchInBands(r, into, drawn, dynBands(bandsOf(CLOUD_TUNE.marchBands)));
+  }
+
+  /**
    * The clouds' targets and the part of them this frame draws. The targets stand at the trace's own size for the display (its CSS
    * pixels: neither the pixel ratio nor the render scale multiplies it), capped by the budget: the histories and the whole trace (the
    * fill-in off) at that size, the quarter a texel for each four by four of it (`quarterOf`); made again, and the history begun again,
@@ -4675,10 +4745,11 @@ export class GpuCloudPass implements FxPass {
    * frame's history at the size it was drawn at (`render`). Allocates nothing where no target is made.
    */
   private sizeTrace(): void {
-    const el = this.renderer.domElement as HTMLCanvasElement | undefined;
-    // Whole numbers (a canvas's client size is; the scene's held as one), so nothing is boxed across the call.
-    const w = el && el.clientWidth > 0 ? el.clientWidth | 0 : CLOUD_U.p1.z | 0;
-    const h = el && el.clientHeight > 0 ? el.clientHeight | 0 : CLOUD_U.p1.w | 0;
+    // Whole numbers (the page's, `askPage`; the scene's held as one), so nothing is boxed across the call. A page with no size yet (a canvas
+    // not laid out as the pass was made) is asked again until it has one, the scene's size standing in.
+    if (this.page[0] === 0 || this.page[1] === 0) this.askPage();
+    const w = this.page[0] > 0 ? this.page[0] : CLOUD_U.p1.z | 0;
+    const h = this.page[1] > 0 ? this.page[1] : CLOUD_U.p1.w | 0;
     const R = CLOUD_RU;
     const size = this.size;
     traceSizeOf(w, h, size);
@@ -4691,6 +4762,7 @@ export class GpuCloudPass implements FxPass {
         // should this frame not come to its resolve, the next takes nothing either.
         R.ru.z = 1;
         this.fresh = true;
+        this.bareLaid = false;
       }
     }
     const qaw = quarterOf(aw);
@@ -4738,7 +4810,24 @@ export class GpuCloudPass implements FxPass {
     return { p0: g(CLOUD_U.p0), p1: g(CLOUD_U.p1), turn: g(CLOUD_U.turn), tr: g(CLOUD_U.tr), t1: g(CLOUD_U.t1) };
   }
 
-  setSize(_width: number, _height: number, _settings: FxSettings): void {}
+  /**
+   * The page's size asked again: the clouds' picture is as large as the page's own pixels, whatever the pixel ratio and the render scale
+   * (which the numbers handed in have in them). Every change of the page's size comes through here (the window's, the ratio's, the
+   * scale's, a new chain's).
+   */
+  setSize(_width: number, _height: number, _settings: FxSettings): void {
+    this.askPage();
+  }
+
+  /**
+   * The canvas's size on the page into `page`, whole numbers. Asked where something moved it and never in a frame: the browser answers it
+   * by laying the page out again whenever anything on the page has been touched since, which the frame would stand and wait for.
+   */
+  private askPage(): void {
+    const el = this.renderer.domElement as HTMLCanvasElement | undefined;
+    this.page[0] = el && el.clientWidth > 0 ? el.clientWidth : 0;
+    this.page[1] = el && el.clientHeight > 0 ? el.clientHeight : 0;
+  }
 
   /**
    * Off: nothing (the base's pipelines exactly); on: the march and the resolve against the kind of the pictures they are drawn into (`WARM_TRACE`), the
@@ -4757,6 +4846,8 @@ export class GpuCloudPass implements FxPass {
     for (const g of [this.marchG, this.calmG, this.marchJump, this.calmJump, this.resolveG]) if (g) out.push({ material: g.material, object: g.mesh, where: 'target', into: WARM_TRACE });
     if (this.motionG) out.push({ material: this.motionG.material, object: this.motionG.mesh, where: 'target' });
     if (this.compG) out.push({ material: this.compG.material, object: this.compG.mesh, where: 'target' });
+    // (The resolve's twin for an eye under every cloud: climbing past the lowest, or the switch, builds nothing.)
+    if (this.resolveLowG) out.push({ material: this.resolveLowG.material, object: this.resolveLowG.mesh, where: 'target', into: WARM_TRACE });
     // (And the sheet's twins of those two: high ice coming or going builds nothing.)
     for (const g of [this.motionSheetG, this.compSheetG]) if (g) out.push({ material: g.material, object: g.mesh, where: 'target' });
     // (And the composite's twins with ships' and bolts' light in them: the first ship to come near a cloud builds nothing.)
@@ -4770,7 +4861,7 @@ export class GpuCloudPass implements FxPass {
       drewLast: this.drewLast,
       // (C1.1: why the clouds stood down, a program of theirs refused by the card; null while they stand.)
       stoodDown: CLOUD_GUARD.why,
-      whyNot: this.drewLast ? null : CLOUD_GUARD.why !== null ? `stood down: ${CLOUD_GUARD.why}` : cloudsWhyNot(false, AIR.frame.on && AIR.tables !== null && AIR.tables.ready),
+      whyNot: this.drewLast ? null : CLOUD_GUARD.why !== null ? `stood down: ${CLOUD_GUARD.why}` : SHUT.now ? 'in a room no sky is seen from (saving({ rooms }))' : cloudsWhyNot(false, AIR.frame.on && AIR.tables !== null && AIR.tables.ready),
       // The clouds' picture as the last frame drew it, and the targets it is a part of (the same two numbers but under the give-way).
       trace: [this.size[0], this.size[1]],
       traceMade: [this.hist[0].width, this.hist[0].height],
@@ -4851,6 +4942,7 @@ export class GpuCloudPass implements FxPass {
     this.lightC?.dispose?.();
     this.compG?.material.dispose();
     this.resolveG?.material.dispose();
+    this.resolveLowG?.material.dispose();
     this.motionG?.material.dispose();
     this.compSheetG?.material.dispose();
     this.compGlowG?.material.dispose();

@@ -341,7 +341,7 @@ export const DYN_WHY = [
   'over the target, but the main thread holds the frame',
   'over the target, but the clouds take too little of it for giving way to matter',
   "at the ladder's end and still over the target: the clouds have no more to give",
-  'held (a journey, a loading screen, a program built or a cut)',
+  'held (a journey, a loading screen, a program built, a cut, or a room with no clouds to draw)',
   'off',
 ] as const;
 

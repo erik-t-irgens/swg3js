@@ -1,6 +1,6 @@
 // The clouds' march makes nothing a frame (the GPU port's pass 3, wave 1, maker V): `cloudMarchAllocOwn.ts` (the pass's
 // frame as the chain runs it, the feed's drift moving, the world's storm fade and the sheets' word; with the switch off,
-// the pass's `enabled` alone; and with the give-way's ladder moving) run in twelve processes, two waves of six, each the least of three clean windows of 60,000
+// the pass's `enabled` alone; with the give-way's ladder moving; and with the three savings on) run in twelve processes, two waves of six, each the least of three clean windows of 60,000
 // frames, every process asserted under 0.05 bytes a frame with no collection in its window (`testing.md`). Run one copy at a
 // time: it is its own dozen.
 //
@@ -31,6 +31,10 @@ interface Answer {
   rungMade: number;
   rungScavenges: number;
   rungs: { sized: number; lowered: number; raised: number; panics: number; made: number; begun: number; moves: number };
+  /** The three savings on (`cloudSaving.ts`), and over its windows the frames left without clouds, those of the high clouds alone, and those slow enough. */
+  savedMade: number;
+  savedScavenges: number;
+  left: { shut: number; bare: number; slow: number };
   lowReads: number;
   drew: boolean;
   /** Pass 3, wave 2 (maker T): what the fill-in did over the windows (`CLOUD_REUSE_STATS`). */
@@ -74,6 +78,7 @@ for (let i = 0; i < all.length; i++) {
   // work with. The window moves a rung some ten times as often as a load at its worst does in play.)
   const g = a.rungs;
   ok(a.rungScavenges === 0 && Math.max(0, a.rungMade) < 0.05 * a.frames + 32 * g.moves && g.moves < 1000 && g.sized > 100 && g.lowered > 100 && g.raised > 100 && g.panics > 10 && g.made === 0 && g.begun === 0, `process ${i + 1} of 12: with the give-way's ladder walked by its own load (down ${g.lowered} times, up ${g.raised}, ${g.panics} jumps to its end; the picture's size moved on ${g.sized} frames, no target made and no history begun again by one) the frame makes ${word(a.rungMade, a.rungScavenges, a.frames)}, with ${g.moves} moves of a rung among them`);
+  ok(a.savedScavenges === 0 && Math.max(0, a.savedMade) / a.frames < 0.05 && a.left.shut > 1000 && a.left.bare > 1000 && a.left.slow > 1000, `process ${i + 1} of 12: with the savings on (${a.left.shut} frames with no clouds in a shut room, ${a.left.bare} of the high clouds alone, ${a.left.slow} slow enough for the plain motion) the frame makes ${word(a.savedMade, a.savedScavenges, a.frames)}`);
   // Pass 3, wave 2 (maker T): the windows walked the fill-in, a ship's camera in the band and out, and the motion the smoothing reads.
   // (The frames in the band resolve the fill-in as on foot.)
   ok(a.reuse.resolved > 0 && a.reuse.motionDrawn > 0 && !('flightFrames' in a.reuse), `process ${i + 1} of 12: the frames measured resolved the fill-in (${a.reuse.resolved}), in the band and out, and laid the clouds' motion (${a.reuse.motionDrawn})`);

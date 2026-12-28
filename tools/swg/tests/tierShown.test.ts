@@ -90,7 +90,7 @@ const shownOf = (h: H): THREE.Object3D[] => h.scene.children.filter((o) => (o as
     const w = new (o.W ?? waitOf())();
     Object.assign(w, {
       layoutStream: h.stream,
-      packStatus: 'ready',
+      packLoading: false,
       scene: h.scene,
       programs: { pending: o.queued ? 1 : 0 },
       adoptMaterials: () => (told.walks++, []),

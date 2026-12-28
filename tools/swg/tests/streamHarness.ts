@@ -140,6 +140,16 @@ export interface Harness {
 }
 
 /**
+ * What a streamer stands in its scene, less the doubles an older one out of git kept: every indoor copy of a piece a second
+ * time in one hidden mesh (its furniture group's role 2), which no frame drew. A trace of the two compared leaves them out.
+ */
+export function withoutDoubles(x: Harness): THREE.Object3D[] {
+  const doubles = new Set<THREE.Object3D>();
+  for (const g of (x.s.furnitureSwaps ?? []) as Iterable<{ role: number; mesh: THREE.Object3D }>) if (g.role === 2) doubles.add(g.mesh);
+  return x.scene.children.filter((c) => !doubles.has(c));
+}
+
+/**
  * A streamer over a world of `objects` (the rock by default) with the gallery's house and crate standing behind it;
  * `extra` adds models of its own to the world's pack, `flora` naming those it files as flora, and `effects` stands in
  * for the particle player the world hands the streamer (`place(file, matrix, contained)` and `remove(handle)`), so a test

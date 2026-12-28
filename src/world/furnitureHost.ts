@@ -9,18 +9,16 @@
 // of two buildings at once, so the building is a sound answer; which room is not (room boxes overlap and
 // a third to a half of the furniture sits in more than one), so each object keeps a mask of every room
 // its own sphere reaches, and it is drawn whenever any of those is seen. A thing whose sphere reaches one
-// of its building's exits (`doorwayPad` spare) is a doorway thing and keeps the old rule -- the actor
-// layer, drawn in every pass -- since part of it stands outside.
+// of its building's exits (`doorwayPad` spare) is a doorway thing and is drawn in every pass, on the actor
+// layer, since part of it stands outside.
 //
 // Pure apart from three's matrices, so a node test runs it over the real packs. Everything here runs when
 // a world is read or a thing is put down, never on a frame.
 import * as THREE from 'three';
 import { PORTAL_CULL } from './portalVis.ts';
 
-/** How furniture is hosted and drawn (commit 2b). */
+/** How furniture is hosted. */
 export interface FurnitureTune {
-  /** Furniture is drawn only in its own building's pass, with the rooms it can be in; off, every pass draws it as before. */
-  perBuilding: boolean;
   /** How far outside a room's box an object's origin may stand and still be in that room, metres. Ours. */
   boxPad: number;
   /** How near an exit's polygon an object's sphere may come before it counts as standing in the doorway, metres. Ours. */
@@ -41,35 +39,21 @@ export interface FurnitureTune {
   exactRooms: boolean;
 }
 
-export const FURNITURE_TUNE: FurnitureTune = { perBuilding: true, boxPad: 0.5, doorwayPad: 0.3, pastBox: 2, exactRooms: true };
+export const FURNITURE_TUNE: FurnitureTune = { boxPad: 0.5, doorwayPad: 0.3, pastBox: 2, exactRooms: true };
 
 /**
- * Whether furniture is drawn per building now: the switch, under the portal cull's own (`mode: 'all'`
- * puts every cut back, this one with the rest). The streamer applies it to its groups when it changes
- * (`LayoutStreamer.syncFurniture`) and the portal renderer leaves the building it stands in out of the
- * shadow pass under it.
+ * Whether furniture is drawn with its building's rooms now, which is whether the portal cull cuts anything
+ * (`mode: 'all'` and `on: false` draw everything everywhere, furniture with the rest). The streamer applies it to
+ * its groups when it changes (`LayoutStreamer.syncFurniture`), and under it the portal renderer leaves the building
+ * the camera stands in out of the shadow pass.
  */
-export function furnitureOn(tune: FurnitureTune = FURNITURE_TUNE): boolean {
-  return PORTAL_CULL.on && PORTAL_CULL.mode === 'rooms' && tune.perBuilding;
+export function furnitureOn(): boolean {
+  return PORTAL_CULL.on && PORTAL_CULL.mode === 'rooms';
 }
 
 /**
- * What a furniture mesh is to the switch. The indoor copies of one piece of one model in one tier and
- * region used to be one mesh on the actor layer; with the switch they are one mesh per building that holds
- * them (`room`) and one of those in no room box or in a doorway (`whenOn`). Both groupings are built, and
- * the old one (`whenOff`, every indoor copy together, exactly the mesh the old rule made) is what is drawn
- * while the switch is off, so the old way is one flip away and draws what it always drew, not the per-building
- * split on the actor layer, which is a third of a town's furniture meshes over it. A `room` mesh with such a
- * twin (`twinned`) is hidden while the switch is off; one with none (a thing put down in play, whose own mesh
- * of one it always was) is drawn on the actor layer then, as before. `plain` is a mesh no switch moves: it
- * was a building's, and the building was taken up.
- */
-export const FURNITURE_ROLE = { room: 0, whenOn: 1, whenOff: 2, plain: 3 } as const;
-
-/**
  * One building's share of one tier's furniture: an instanced mesh of the copies of one piece of one model
- * that stand in that building's rooms, the rooms they can be seen in, and how it is drawn now; or one of the
- * two meshes a switch flip trades between (`role`).
+ * that stand in that building's rooms, the rooms they can be seen in, and how it is drawn now.
  */
 export interface FurnitureGroup {
   mesh: THREE.Object3D;
@@ -79,73 +63,52 @@ export interface FurnitureGroup {
   any: boolean;
   /** Its programs exist: the tier has revealed it. Never shown before. */
   ready: boolean;
-  /** Drawn in its building's pass only (the switch was on when it was last applied); else on the actor layer, as before. */
+  /** Drawn in its building's pass only; else on the actor layer, in every pass. */
   routed: boolean;
-  /** Whether it casts a shadow when it is not routed: what the old rule gave it. */
+  /** Whether it casts a shadow when it is not routed: what the casters' rule gives a thing its size. */
   cast: boolean;
-  /** `FURNITURE_ROLE`. */
-  role: number;
-  /** A `room` mesh whose copies the old grouping's mesh (`whenOff`) draws while the switch is off. */
-  twinned: boolean;
+  /** Its building stands. False once the building is taken up: no pass of a building's will come for it again. */
+  hosted: boolean;
 }
 
 /** How a furniture mesh is drawn now (`furnitureDraw`): shown or not, on the rooms' layer alone or the actor layer, and whether it casts. */
 export interface FurnitureDraw {
   /** Left as it was built: its programs do not exist yet, so it is hidden, on the layers it was compiled for. */
   wait: boolean;
-  /** Shown only by the portal renderer, with its building's rooms (`showInterior`). */
+  /** On the rooms' layer alone and shown only by the portal renderer, with its building's rooms (`showInterior`); else on the world's and the actor layer. */
   routed: boolean;
   visible: boolean;
-  /** On the rooms' layer alone (routed), else on the world's and the actor layer. */
-  rooms: boolean;
   castShadow: boolean;
 }
 
 /**
- * How one furniture mesh is drawn with the switch `on` (`furnitureOn()`), and `broken` when the portal
- * renderer has hidden it for failing to draw, which nothing shows again. A pure function of the group, so
+ * How one furniture mesh is drawn, with the rooms' own passes `on` (`furnitureOn()`) or not, and `broken` when the
+ * portal renderer has hidden it for failing to draw, which nothing shows again. A pure function of the group, so
  * the node test walks every case; the streamer applies it (`LayoutStreamer.applyFurniture`).
  */
 export function furnitureDraw(g: FurnitureGroup, on: boolean, broken: boolean, out: FurnitureDraw): FurnitureDraw {
   out.wait = !g.ready;
-  out.routed = false;
-  out.rooms = false;
-  out.castShadow = g.cast;
-  if (out.wait) {
-    out.visible = false;
-    return out;
-  }
-  if (g.role === FURNITURE_ROLE.whenOn) out.visible = on;
-  else if (g.role === FURNITURE_ROLE.whenOff) out.visible = !on;
-  else if (g.role === FURNITURE_ROLE.room && on) {
-    out.routed = true;
-    out.rooms = true;
-    out.castShadow = false;
-    // The portal renderer shows it, pass by pass.
-    out.visible = false;
-  } else out.visible = !(g.role === FURNITURE_ROLE.room && g.twinned);
-  if (broken) out.visible = false;
+  out.routed = !out.wait && g.hosted && on;
+  out.castShadow = g.cast && !out.routed;
+  // A routed one is shown by the portal renderer, pass by pass.
+  out.visible = !out.wait && !out.routed && !broken;
   return out;
 }
 
 /**
- * The meshes one piece of one model's copies in one tier and region are made into, each with its role: the
- * outdoor copies (role -1, no switch moves them), and of the indoor ones one per building that holds them
- * (`room`), the rest (in no room box, or in a doorway) together, and all of them together as the old rule
- * made them (`whenOff`) whenever any building holds one. With none held, the rest are the old mesh itself
- * and no switch moves them either. `host` is what a copy's `host` names (the building), or null.
+ * The meshes one piece of one model's copies in one tier and region are made into: the outdoor copies together, the
+ * indoor ones that no building holds (in no room box, or in a doorway) together, and one mesh for each building that
+ * holds any. `host` is what a copy's `host` names (the building), or null for the first two.
  */
-export function splitCopies<T extends { contained: boolean; host?: H }, H>(all: readonly T[]): { list: T[]; role: number; host: H | null }[] {
+export function splitCopies<T extends { contained: boolean; host?: H }, H>(all: readonly T[]): { list: T[]; host: H | null }[] {
   const outdoor: T[] = [];
   const loose: T[] = [];
-  const indoor: T[] = [];
   const byHost = new Map<H, T[]>();
   for (const p of all) {
     if (!p.contained) {
       outdoor.push(p);
       continue;
     }
-    indoor.push(p);
     const h = p.host;
     if (h !== undefined && h !== null) {
       let list = byHost.get(h);
@@ -153,18 +116,17 @@ export function splitCopies<T extends { contained: boolean; host?: H }, H>(all: 
       list.push(p);
     } else loose.push(p);
   }
-  const out: { list: T[]; role: number; host: H | null }[] = [];
-  if (outdoor.length) out.push({ list: outdoor, role: -1, host: null });
-  const twinned = byHost.size > 0;
-  if (loose.length) out.push({ list: loose, role: twinned ? FURNITURE_ROLE.whenOn : -1, host: null });
-  for (const [host, list] of byHost) out.push({ list, role: FURNITURE_ROLE.room, host });
-  if (twinned) out.push({ list: indoor, role: FURNITURE_ROLE.whenOff, host: null });
+  const out: { list: T[]; host: H | null }[] = [];
+  if (outdoor.length) out.push({ list: outdoor, host: null });
+  if (loose.length) out.push({ list: loose, host: null });
+  for (const [host, list] of byHost) out.push({ list, host });
   return out;
 }
 
 /**
- * Mark a mesh as a room's furniture: its layers move with the switch, so whatever sweep compiles it must
- * build both the world's and the rooms' programs (`World.passesOf`), or the next flip builds one on a live frame.
+ * Mark a mesh as a room's furniture: its layers move with the portal cull and with its building, so whatever sweep
+ * compiles it must build both the world's and the rooms' programs (`World.passesOf`), or the next move builds one on a
+ * live frame.
  */
 export function markFurniture(o: THREE.Object3D): void {
   o.userData.furniture = true;

@@ -361,7 +361,10 @@ export interface CloudReuseUniforms {
   ru: THREE.Vector4;
   /** The quarter's (width, height) as this frame marches it, a part of its target below the give-way's top, and the frame's place in its four by four (x, y). */
   qs: THREE.Vector4;
-  /** (the camera's move since last frame, x, y, z, metres; 0). */
+  /**
+   * (the camera's move since last frame, x, y, z, metres; how far over the eye the lowest cloud's bottom stands, kilometres, written and
+   * read only while the twin that asks it may be drawn, `resolveGraph`'s `low`).
+   */
   dc: THREE.Vector4;
   /**
    * Last frame's: (its half-angle tangents x and y, the width and height its history was drawn at). The size is the picture's own on
@@ -605,6 +608,19 @@ function halfFallback(): THREE.DataTexture {
   return t;
 }
 
+/**
+ * Where a trace texel's ray ends and how far over the eye that is, both in kilometres, by the march's own rule (`traceRayEndOf`): what the
+ * resolve's twin for an eye under every cloud asks before anything else. The decks are flat, so a ray whose end is under the lowest
+ * band's bottom crosses none.
+ */
+function endAndRise(depth: Any, m0: MarchNodes, reversed: boolean): [Any, Any] {
+  const size = m0.tr.xy;
+  const st = floor(uv().mul(size)).add(0.5).div(size).toVar('swgCloudRLowSt');
+  const ndc = ndcAt(st).toVar('swgCloudRLowNdc');
+  const end = traceRayEndOf(depth, st, ndc, m0.p0, m0.p1, m0.t1, reversed, 'RLow').mul(DIST_UNIT).toVar('swgCloudRLowRe');
+  return [end, rayDirOf(ndc, m0.turn, m0.p1).y.mul(end)];
+}
+
 /** The reuse's vectors as nodes, made once a graph. */
 export function reuseNodes(u: CloudReuseUniforms): { ru: Any; qs: Any; dc: Any; pt: Any; prevTurn: Any; rd0: Any; rd1: Any; rd2: Any; rf: Any; ct: Any } {
   const g = (v: unknown): Any => uniform(v as never).setGroup(renderGroup);
@@ -615,10 +631,14 @@ export function reuseNodes(u: CloudReuseUniforms): { ru: Any; qs: Any; dc: Any; 
  * The resolve (his full-resolution pass): the trace-sized history from this frame's quarter and last frame's history (two outputs:
  * the cloud's light and what gets through; its mean distance and ray end in kilometres and its drift).
  * Drawn into the history target not read. `o` is the card's operations (`cloudMarch.ts`' `JUMP_NODE`), which the rules above run on.
+ *
+ * With `low` it is the twin drawn while the eye stands under the lowest cloud (`dc.w` its height over the eye, over nought) and the
+ * owner's switch asks for it (`cloudSaving.ts`' `ground`): a texel whose ray ends under that height met no band, so it is "no cloud,
+ * ending there" at once, and everything below is worked for the rest alone.
  */
-export function resolveGraph(m0: MarchNodes, u: CloudReuseUniforms, s: ResolveSources, o: JumpOps<Any>): ChainGraph {
+export function resolveGraph(m0: MarchNodes, u: CloudReuseUniforms, s: ResolveSources, o: JumpOps<Any>, low = false): ChainGraph {
   const R = reuseNodes(u);
-  const m = chainMaterial('fx.gpu.clouds.resolve');
+  const m = chainMaterial(low ? 'fx.gpu.clouds.resolveLow' : 'fx.gpu.clouds.resolve');
   (m as Any).swgRawOut = true;
   const ql = liveTexture(s.quarter.light, halfFallback());
   const qd = liveTexture(s.quarter.dist, halfFallback());
@@ -628,7 +648,7 @@ export function resolveGraph(m0: MarchNodes, u: CloudReuseUniforms, s: ResolveSo
   // The scene's motion, read as the edge smoothing and the clouds' motion read it (a texel load); fixed for the pass's life, as the
   // scene target is.
   const mot = s.motion === null ? null : texture(s.motion);
-  const out = Fn(() => {
+  const whole = (): Any => {
     const size = m0.tr.xy;
     const p = floor(uv().mul(size)).toVar('swgCloudRP');
     const st = p.add(0.5).div(size).toVar('swgCloudRSt');
@@ -916,7 +936,19 @@ export function resolveGraph(m0: MarchNodes, u: CloudReuseUniforms, s: ResolveSo
     const meanK = select(held, mix(abs(HD.x), CB.x, w), CB.x);
     const keptK = youngKeptOf(o, young, select(fresh, float(1), float(0)), meanK);
     return RESOLVE_OUT(light, vec4(keptK, re, CB.z, CB.w));
-  })().toConst();
+  };
+  const early = (): Any => {
+    const [end, rise] = endAndRise(depth, m0, s.reversed);
+    const light = vec4(0, 0, 0, 1).toVar('swgCloudRLowL');
+    const dist = vec4(end, end, 0, 0).toVar('swgCloudRLowD');
+    If(rise.greaterThanEqual(R.dc.w), () => {
+      const all = Fn(whole)().toConst();
+      light.assign(all.get('light'));
+      dist.assign(all.get('dist'));
+    });
+    return RESOLVE_OUT(light, dist);
+  };
+  const out = Fn(low ? early : whole)().toConst();
   m.fragmentNode = outputStruct(out.get('light'), out.get('dist'));
   const pictures = { quarterLight: ql, quarterDist: qd, historyLight: hl, historyDist: hd, depth };
   if (mot === null) return graph(m, 5, { uniforms: { ...R }, textures: pictures });

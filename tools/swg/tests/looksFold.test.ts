@@ -207,7 +207,7 @@ const matOf = (key: string, name: string): THREE.Material | null => {
 // ---- 4. With no look, a70487c's streamer's own scene over permanent rows. ----
 {
   async function oldStreamer(): Promise<(new (...args: any[]) => any) | null> {
-    const files = ['src/world/layoutStream.ts', 'src/world/levelGroup.ts'];
+    const files = ['src/world/layoutStream.ts', 'src/world/levelGroup.ts', 'src/world/furnitureHost.ts'];
     const texts = new Map<string, string>();
     try {
       for (const f of files) texts.set(f, execFileSync('git', ['show', `${PRE_WAVE}:${f}`], { cwd: REPO, encoding: 'utf8', maxBuffer: 1 << 26, stdio: ['ignore', 'pipe', 'ignore'] }).replace(/\r\n/g, '\n'));

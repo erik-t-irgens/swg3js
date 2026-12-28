@@ -297,7 +297,7 @@ export function installCounters(renderer: Any, cascades: Map<unknown, string> = 
   );
   own(renderer.drawingPipeline, 'project', (orig) =>
     function (this: Any, object: Any) {
-      if (object?.visible === false) kinds.hidden++;
+      if (object?.visible === false) kinds.hide(object);
       else kinds.add(object, COUNT_LOOKED);
       // eslint-disable-next-line prefer-rest-params
       return orig.apply(this, arguments as unknown as unknown[]);
@@ -437,6 +437,7 @@ export async function gpuFramePerf(renderer: Any, deps: FramePerfDeps, o: FrameP
       draw: { mean: m('draw'), p95: p95('draw') },
       portals: { mean: m('portals'), p95: p95('portals') },
       sceneWalk: m('sceneWalk'),
+      bones: m('bones'),
       worldPass: m('worldPass'),
       sunShadows: r2(sunMs, 3),
       worldLessShadows: r2(Math.max(0, m('worldPass') - sunMs), 3),

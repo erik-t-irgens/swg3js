@@ -8,13 +8,15 @@
 //  2. the motion buffer's blue: the surface's view distance now less last frame's, read off a perspective clip's w (the source);
 //  3. the resolves' graphs build over the pass's own records, every number they read by reference, five pictures each, carried
 //     through no output of three's, and every picture read by `load` or by a sample at level 0 (no derivative in a branch);
-//  4. the pass over a stand-in renderer: the two history targets taken in turn, the one drawn last frame read, the colour copied
-//     into the chain's buffer, only the mode drawing at the picture's size, a cut or a new mode taking the new frame whole;
+//  4. the pass over a stand-in renderer: the two history targets taken in turn, the one drawn last frame read, the colour read
+//     where it stands and copied only when asked, only the mode drawing at the picture's size, a cut or a new mode taking the new
+//     frame whole;
 //  5. `PostFX` on WebGPU over a stand-in runtime: under the upscaled smoothing the scene, its products and every pass before the
 //     smoothing at its share and the rest at the canvas's, the walk handing the smoothing a buffer of the scene's and taking one of
-//     the canvas's from it; Full and Off at the canvas's size, one pair of buffers; the share's dial and the mode resize it; the
-//     frame's context and a setting's resize at the scene's size; the readers' size the canvas's where no chain stands (the
-//     wave's fixer);
+//     the canvas's from it; Full and Off at the canvas's size, one pair of buffers; the smoothing's own picture read by whatever
+//     comes after it and written by none, a copy made only before a pass that draws in place, and every pass after it that does so
+//     says so; the share's dial and the mode resize it; the frame's context and a setting's resize at the scene's size; the
+//     readers' size the canvas's where no chain stands (the wave's fixer);
 //  6. the dials: each sets through `tuneTaa` as `__debug.gpu({ taa })` does, held to its bounds;
 //  7. nothing allocated in a frame (the jitter's begin and end, the pass's prepare and render, the chain's walk), in twelve fresh
 //     processes (`--alloc`), the least of three clean windows (`testing.md`).
@@ -312,14 +314,18 @@ const fb = (): THREE.Texture => {
   ok(inputs.p1.w === 1, 'the first resolve takes the new frame whole');
   r.log.length = 0;
   pass.render(ctx, input as Any, output as Any);
-  ok(r.log[0] === 'draw fx.gpu.taa.upscaled into fx.gpu.taa.upscaled.1.color' && r.log[1] === 'copy fx.gpu.taa.upscaled.1.color to fx.a', `it resolves into the target not read and copies the colour into the chain's buffer (${r.log.join('; ')})`);
+  ok(r.log.join() === 'draw fx.gpu.taa.upscaled into fx.gpu.taa.upscaled.1.color' && pass.own === up.rt[1], `it resolves into the target not read, copies nothing, and says its picture stands there (${r.log.join('; ')})`);
   ok(inputs.history.value === up.rt[0].textures[0] && inputs.aux.value === up.rt[0].textures[1] && inputs.input.value === input.texture, 'reading the other target\'s colour and distance, and this frame\'s picture');
   ok(inputs.size.x === 1120 && inputs.size.y === 630 && inputs.size.z === 1600 && inputs.size.w === 900, "the scene's size and the picture's handed to the graph");
   pass.prepare(ctx);
   ok(inputs.p1.w === 0, 'the next resolve gathers');
   r.log.length = 0;
   pass.render(ctx, input as Any, output as Any);
-  ok(r.log[0] === 'draw fx.gpu.taa.upscaled into fx.gpu.taa.upscaled.0.color' && inputs.history.value === up.rt[1].textures[0], 'and the two targets are taken in turn');
+  ok(r.log[0] === 'draw fx.gpu.taa.upscaled into fx.gpu.taa.upscaled.0.color' && inputs.history.value === up.rt[1].textures[0] && pass.own === up.rt[0], 'and the two targets are taken in turn');
+  r.log.length = 0;
+  const copied = TAA_STATS.copies;
+  pass.copyOwn(ctx, output as Any);
+  ok(r.log.join() === 'copy fx.gpu.taa.upscaled.0.color to fx.a' && TAA_STATS.copies === copied + 1, `asked for a copy, the picture it drew last goes into the chain's buffer (${r.log.join('; ')})`);
   ctx.cameraCut = true;
   pass.prepare(ctx);
   ok(inputs.p1.w === 1, 'a cut takes the new frame whole');
@@ -355,6 +361,12 @@ interface Stand {
   rw: [string, string | null][];
   prepare(): void;
   render(ctx: unknown, input: THREE.RenderTarget, output: THREE.RenderTarget | null): boolean;
+  inPlace?: boolean;
+  own?: THREE.RenderTarget | null;
+  copied: string[];
+  copyOwn(ctx: unknown, into: THREE.RenderTarget): void;
+  /** What its render answers: false where it wrote nothing of its own, or into what it was handed. */
+  writes: boolean;
 }
 function standPass(id: FxPassId): Stand {
   const s: Stand = {
@@ -364,8 +376,13 @@ function standPass(id: FxPassId): Stand {
     prepare() {},
     render(_ctx, input, output) {
       if (s.rw.length < 32) s.rw.push([`${input.texture.name}@${input.width}`, output ? `${output.texture.name}@${output.width}` : null]);
-      return true;
+      return s.writes;
     },
+    copied: [],
+    copyOwn(_ctx, into) {
+      if (s.copied.length < 32) s.copied.push(into.texture.name);
+    },
+    writes: true,
   };
   return s;
 }
@@ -433,7 +450,59 @@ let walkOnce: (() => void) | null = null;
   const labels: string[] = [];
   walkChainGpu(null, stands, on, ids.length - 1, up, timer, (l) => labels.push(l));
   ok(labels.join() === ids.map((i) => `pass:${i}`).join(), 'the error check after each pass, where asked');
-  walkOnce = () => walkChainGpu(null, stands, on, ids.length - 1, up, timer, null);
+
+  // The smoothing keeps its picture in a history of its own: what comes after reads it there, and nothing writes it.
+  const history = named('fx.history', 1600, 900);
+  for (const [label, t] of [['Upscaled', up], ['Full', one]] as const) {
+    for (const s of stands) s.rw.length = 0;
+    st('taa').own = history;
+    walkChainGpu(null, stands, on, ids.length - 1, t, timer, null);
+    const handed = st('taa').rw[0][1];
+    ok(st('bloom').rw[0][0] === 'fx.history@1600' && st('bloom').rw[0][1] === handed, `${label}: the bloom reads the smoothing's own picture and writes the buffer the smoothing was handed (${rw('bloom')})`);
+    ok(st('colorGrade').rw[0][0] === handed && st('colorGrade').rw[0][1] !== handed && st('output').rw[0][0] === st('colorGrade').rw[0][1], `${label}: and the buffers are taken in turn from there (${rw('colorGrade')}, ${rw('output')})`);
+    ok(stands.every((s) => s.rw.every((x) => x[1] !== 'fx.history@1600')) && st('taa').copied.length === 0, `${label}: no pass is handed the history to write, and nothing is copied`);
+  }
+  // A pass that only reads (the eye) passes the lent picture on; one that draws into what it is handed (three's bloom) gets a copy.
+  st('bloom').writes = false;
+  for (const s of stands) s.rw.length = 0;
+  walkChainGpu(null, stands, on, ids.length - 1, up, timer, null);
+  ok(rw('bloom') === JSON.stringify(['fx.history@1600', 'fx.a@1600']) && rw('colorGrade') === JSON.stringify(['fx.history@1600', 'fx.a@1600']) && st('taa').copied.length === 0, `a pass that writes nothing leaves the lent picture to the next (${rw('colorGrade')})`);
+  st('bloom').inPlace = true;
+  for (const s of stands) s.rw.length = 0;
+  walkChainGpu(null, stands, on, ids.length - 1, up, timer, null);
+  ok(st('taa').copied.join() === 'fx.a' && rw('bloom') === JSON.stringify(['fx.a@1600', 'fx.b@1600']) && rw('colorGrade') === JSON.stringify(['fx.a@1600', 'fx.b@1600']), `a pass that draws into what it is handed is handed a copy, made once (${rw('bloom')})`);
+  on[ids.indexOf('taa')] = false;
+  walkChainGpu(null, stands, on, ids.length - 1, up, timer, null);
+  ok(st('taa').copied.length === 1, 'and with the smoothing off nothing is copied');
+  on[ids.indexOf('taa')] = true;
+  st('bloom').writes = true;
+  st('bloom').inPlace = undefined;
+  // Every pass drawn after the smoothing keeps the rule: one that writes into its input says so. Read off the passes' own source, a
+  // `render` that names its output unused either reads alone (the eye, whose one draw is into its own quarter) or draws in place.
+  {
+    const drawsInput: string[] = [];
+    const read = new Set<string>();
+    for (const f of ['src/core/gpu/gpuChainPasses.ts', 'src/core/gpu/gpuBloomMix.ts', 'src/core/gpu/gpuHeat.ts', 'src/sky/night/gpuFlare.ts', 'src/core/gpu/gpuSsaoPass.ts', 'src/sky/exposure/eyeGpu.ts']) {
+      for (const c of text(f).split(/\n(?=export class )/)) {
+        const name = /^export class (\w+)/m.exec(c)?.[1];
+        if (!name) continue;
+        read.add(name);
+        if (/setRenderTarget\(input\)|, input\);\n/.test(c)) drawsInput.push(`${name}${/readonly inPlace = true;/.test(c) ? '' : ' (unsaid)'}`);
+      }
+    }
+    // Every pass WebGPU's chain is made with, but the smoothing and what stands before it, is in one of those files.
+    const before = ['GpuHazePass', 'GpuCloudPass', 'GpuTaaPass'];
+    const made = [...`${text('src/core/gpu/gpuChainPasses.ts')}\n${text('src/core/gpu/gpuHeat.ts')}`.matchAll(/registerPass\(([^;]*)\);/g)].flatMap((m) => [...m[1].matchAll(/new (\w+)/g)].map((x) => x[1]));
+    ok(made.length >= 9 && made.every((n) => before.includes(n) || read.has(n)), `the rule is read off every pass the chain is made with after the smoothing (${made.filter((n) => !before.includes(n)).join(', ')})`);
+    ok(drawsInput.join() === 'GpuBloomPass', `three's bloom alone draws into the picture it is handed, and says so (${drawsInput.join(', ')})`);
+  }
+  // Measured below with the smoothing's picture lent, and a copy of it asked for on every other walk.
+  let turn = false;
+  walkOnce = () => {
+    turn = !turn;
+    st('bloom').inPlace = turn;
+    walkChainGpu(null, stands, on, ids.length - 1, up, timer, null);
+  };
 
   // PostFX's own WebGPU lines, as text (the WebGL lines beside them are gpuOff.test.ts's).
   const px = text('src/core/postfx.ts');

@@ -208,7 +208,7 @@ async function frame(h: Harness, lm: LandmarkIndex<never>, x: number, z: number,
   await lm.build();
   ok(lm.groupCount === 0 && h.scene.children.length === before && landmarkMeshes(h).length === 0, 'with the size rule off and no row carrying a field, the index collects, loads and adds nothing');
   const now = await trace(await makeStreamer(ROCKS), true);
-  const Old = await loadOld<{ LayoutStreamer: new (...a: any[]) => any }>(['src/world/layoutStream.ts'], 'src/world/layoutStream.ts', BASE);
+  const Old = await loadOld<{ LayoutStreamer: new (...a: any[]) => any }>(['src/world/layoutStream.ts', 'src/world/furnitureHost.ts'], 'src/world/layoutStream.ts', BASE);
   if (!Old) ok(sha(now) === BASE_TRACE, `with the switch off and no field the streamer hashes to ${BASE}'s own trace (written in; git could not hand its streamer over): ${sha(now)}`);
   else {
     const then = await trace(await makeStreamer(ROCKS, { Streamer: Old.LayoutStreamer }), false);

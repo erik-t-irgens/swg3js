@@ -372,8 +372,9 @@ const tanOf = (c: THREE.PerspectiveCamera): number[] => {
   // (The empty-air jump, 3 December: the march built twice, with the jump written in and without it.)
 // (Row 24a's item 7: and each with its calm twin, the program without the storm anvil's code drawn while no storm layer stands.)
 // (And the motion's and the composite's twins for a sky with the high clouds' sheet, built with the rest and drawn only while one stands.)
+// (And the resolve's twin for an eye under every cloud, drawn only while the switch `saving({ ground })` asks for it.)
 // (And the composite's two with the ships' light and shade and the lightning's glow, drawn only while there is any.)
-ok(items.length === 11 && ['fx.gpu.clouds.motionSheet', 'fx.gpu.clouds.compositeSheet', 'fx.gpu.clouds.compositeGlow', 'fx.gpu.clouds.compositeSheetGlow'].every((name) => items.filter((x) => x.material.name === name && x.where === 'target').length === 1) && items.filter((x) => x.material.name === 'fx.gpu.clouds.march' && x.into?.textures.length === 2).length === 4 && new Set(items.filter((x) => x.material.name === 'fx.gpu.clouds.march').map((x) => x.material)).size === 4 && items.some((x) => x.material.name === 'fx.gpu.clouds.resolve' && x.into?.textures.length === 2) && items.some((x) => x.material.name === 'fx.gpu.clouds.motion'), "the warm-up is handed the march (with the empty-air jump and without, each with its calm twin) and the resolve against the kind of the pictures they are drawn into, and the motion and composite, each with its twin for the high clouds' sheet, and the composite's two with the ships' light on the clouds, against a chain buffer");
+ok(items.length === 12 && items.filter((x) => x.material.name === 'fx.gpu.clouds.resolveLow' && x.into?.textures.length === 2).length === 1 && ['fx.gpu.clouds.motionSheet', 'fx.gpu.clouds.compositeSheet', 'fx.gpu.clouds.compositeGlow', 'fx.gpu.clouds.compositeSheetGlow'].every((name) => items.filter((x) => x.material.name === name && x.where === 'target').length === 1) && items.filter((x) => x.material.name === 'fx.gpu.clouds.march' && x.into?.textures.length === 2).length === 4 && new Set(items.filter((x) => x.material.name === 'fx.gpu.clouds.march').map((x) => x.material)).size === 4 && items.some((x) => x.material.name === 'fx.gpu.clouds.resolve' && x.into?.textures.length === 2) && items.some((x) => x.material.name === 'fx.gpu.clouds.motion'), "the warm-up is handed the march (with the empty-air jump and without, each with its calm twin) and the resolve with its twin for an eye under every cloud against the kind of the pictures they are drawn into, and the motion and composite, each with its twin for the high clouds' sheet, and the composite's two with the ships' light on the clouds, against a chain buffer");
   log.length = 0;
   frame();
   ok(log[0] === 'fx.gpu.clouds.march into fx.gpu.clouds.quarter.0' && /^fx\.gpu\.clouds\.resolve into fx\.gpu\.clouds\.history[01]\.0$/.test(log[1]) && log[2] === 'fx.gpu.clouds.composite into out', `under the fill-in a quarter is marched, resolved into a history, then laid on the picture (${log.join('; ')})`);
@@ -502,7 +503,7 @@ ok(items.length === 11 && ['fx.gpu.clouds.motionSheet', 'fx.gpu.clouds.composite
     const rest = held.filter((h) => !listed.has(h.mesh));
     for (const h of held) if (listed.has(h.mesh)) h.done();
     await turn();
-    ok(listed.size === 5 && rest.length >= 4 && !ready && !next.enabled(ctx), `with all its warm-up lists landed a new pass can not draw yet, and says so (${rest.length} compiles of it more, the calm twins' among them)`);
+    ok(listed.size === 6 && rest.length >= 4 && !ready && !next.enabled(ctx), `with all its warm-up lists landed a new pass can not draw yet, and says so (${rest.length} compiles of it more, the calm twins' among them)`);
     for (const h of rest) h.done();
     await wait;
     ctx.frame++;

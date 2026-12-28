@@ -94,11 +94,18 @@ class Run {
   li = new LedgeIn();
   stam = new Stamina(100);
   lp = new LimbPlace(() => new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 1 }));
-  /** 0 standing, 1 in the air, 2 hanging (still or shimmying by `way`). */
+  /** 0 standing, 1 in the air, 2 hanging (still or shimmying by `way`), 4 the sizes of a street's figures asked for. */
   mode = 0;
   way = 0;
   i = 0;
+  size = 0.5;
 }
+/** Eight figures near the camera, each handing over a rest skeleton made afresh at every asking, as the game's rig does. */
+const street = Array.from({ length: 8 }, (_, k) => {
+  const at = new THREE.Group();
+  at.scale.setScalar(1 + k / 40);
+  return { root: at, restSkeleton: () => ({ base: target.base, joints: target.joints.map((j) => ({ ...j })) }) };
+});
 const st = new Run();
 st.b.jka.forceLevel = 0;
 st.li.scale = scale;
@@ -108,6 +115,10 @@ function frame(): void {
   const s = st;
   const b = s.b;
   const li = s.li;
+  if (s.mode === 4) {
+    for (let k = 0; k < street.length; k++) s.size = figureScaleOf(street[k] as never);
+    return;
+  }
   li.dt = 1 / 60;
   s.stam.value = 100;
   s.stam.tired = false;
@@ -212,4 +223,6 @@ b.key('KeyW', false);
 const hanging = st.ledge.phase === LEDGE_HANG;
 const still = await measure(2, 0, 60000);
 const shimmy = await measure(2, 1, 4800);
-console.log(JSON.stringify({ stand, air, before, still, shimmy, hanging, braced: st.ledge.braced }));
+const braced = st.ledge.braced;
+const sizes = await measure(4, 0, 60000);
+console.log(JSON.stringify({ stand, air, before, still, shimmy, hanging, braced, sizes }));

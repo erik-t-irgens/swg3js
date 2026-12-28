@@ -120,6 +120,16 @@ const rnd = () => ((seed = (Math.imul(seed, 1103515245) + 12345) >>> 0) / 0x1000
 const W = 1920;
 const H = 1080;
 const camera = new THREE.PerspectiveCamera(60, W / H, 0.05, 9000);
+/** The camera as the game's renderer makes it at its first draw (the near plane at 1 and the far at 0), or as three makes one by itself. */
+function drawnReversed(on: boolean): void {
+  (camera as unknown as { _reversedDepth: boolean })._reversedDepth = on;
+  camera.coordinateSystem = on ? THREE.WebGPUCoordinateSystem : THREE.WebGLCoordinateSystem;
+  camera.updateProjectionMatrix();
+}
+const DEPTHS: [boolean, string][] = [
+  [false, ''],
+  [true, ', drawn with reversed depth'],
+];
 function place(pos: THREE.Vector3, yaw: number, pitch: number): void {
   camera.position.copy(pos);
   camera.rotation.set(pitch, yaw, 0, 'YXZ');
@@ -468,7 +478,8 @@ const boxDef: Def = {
   const gc = (globalThis as { gc?: () => void }).gc;
   if (gc) {
     const b = buildingOf(boxDef, 10, 0, 10, 0.3);
-    const others = [buildingOf(boxDef, 40, 0, 10, 1.1), buildingOf(boxDef, -30, 0, 25, 2.2)];
+    b.model.windows = Uint8Array.of(0, 0, 1);
+    const others =[buildingOf(boxDef, 40, 0, 10, 1.1), buildingOf(boxDef, -30, 0, 25, 2.2)];
     const all = [b, ...others];
     const out: CameraCell<TestBuilding> = { building: null, cell: 0 };
     const near: (TestBuilding | null)[] = [];
@@ -498,6 +509,7 @@ const boxDef: Def = {
       const c = cams[i & 3];
       walkCameraCell(b, 1, eye, cam, all, out, near);
       vis.compute(c, b, 1, NONE, 0, W, H);
+      vis.windowSeen(b);
       vis.compute(c, null, 0, all, all.length, W, H);
       for (let j = 0; j < all.length; j++) {
         const x = all[j];
@@ -724,14 +736,28 @@ const boxDef: Def = {
   ok(out.building === null, 'over an exit\'s lintel is outside, as the walk over exits always had it');
   walkCameraCell(b, 1, at(0, 1.6, -1), at(0, 3.5, 1), [b], out, near);
   ok(out.building === b && out.cell === 1, 'over the lintel of a doorway between rooms is not through it');
-  const t = tallyOf();
-  sweep(b, t, { pitches: [0, -0.35, 0.35], grid: [0.15, 0.5, 0.85], heights: [0, 0.6], doorways: true });
-  report('two made-up rooms', t);
-  ok(t.misses.length === 0, `no ray from a camera in either made-up room enters a room or reaches an exit the flood left out (${t.rays} rays)`);
-  const to = tallyOf();
-  sweepOutside(b, to, 12);
-  report('two made-up rooms, from outside', to);
-  ok(to.cameras > 100 && to.entered > 0 && to.misses.length === 0, `no ray from a camera outside them enters a room through the door that the flood left out (${to.rays} rays, ${to.entered} rooms entered)`);
+  // A doorway beside the eye, half of it behind the camera: the half in front is on the screen, and the room through it is seen, whichever
+  // way the depth runs. (Taken without the edges that cross the camera's plane, the doorway shrinks to a line and its room is left out.)
+  const beside = DEPTHS.map(([on]) => {
+    drawnReversed(on);
+    lookFrom(at(-0.6, 1.6, -0.9), at(6, 1.6, 1.1));
+    vis.compute(camera, b, 1, [], 0, W, H);
+    const r = new Float64Array(4);
+    return vis.rectOf(b, 2, r) ? [...r].map((v) => v.toFixed(6)).join() : 'not seen';
+  });
+  ok(beside[0] !== 'not seen' && beside[1] === beside[0], `a doorway half beside the eye shows its room through the same rectangle however the depth is drawn (${beside.join(' and ')})`);
+  for (const [on, how] of DEPTHS) {
+    drawnReversed(on);
+    const t = tallyOf();
+    sweep(b, t, { pitches: [0, -0.35, 0.35], grid: [0.15, 0.5, 0.85], heights: [0, 0.6], doorways: true });
+    report(`two made-up rooms${how}`, t);
+    ok(t.misses.length === 0, `no ray from a camera in either made-up room enters a room or reaches an exit the flood left out${how} (${t.rays} rays)`);
+    const to = tallyOf();
+    sweepOutside(b, to, 12);
+    report(`two made-up rooms, from outside${how}`, to);
+    ok(to.cameras > 100 && to.entered > 0 && to.misses.length === 0, `no ray from a camera outside them enters a room through the door that the flood left out${how} (${to.rays} rays, ${to.entered} rooms entered)`);
+  }
+  drawnReversed(false);
 }
 
 // ---- 3b. The graph the gate walks is the manifest's, not the flood's. ----
@@ -784,17 +810,21 @@ for (const r of REAL) {
   }
   realRuns++;
   const b = buildingOf(def, -1350.5, 12, 2210.25, -2.1);
-  const t = tallyOf();
   const t0 = performance.now();
-  sweep(b, t, { pitches: [0, -0.3], grid: [0.2, 0.5, 0.8], heights: [0], doorways: true });
-  report(r.name, t);
-  ok(t.misses.length === 0, `${r.name}: no ray from a camera in any of its rooms or doorways enters a room or reaches an exit in range that the flood left out (${t.rays} rays, ${t.entered} rooms entered)`);
-  ok(t.flooded > t.cameras * 0.5, `${r.name}: most of those cameras ran the flood whole rather than a fallback (${t.flooded} of ${t.cameras})`);
-  // From the street: which rooms each door shows, and whether the building is drawn at all.
-  const tOut = tallyOf();
-  sweepOutside(b, tOut);
-  report(`${r.name}, from outside`, tOut);
-  ok(tOut.misses.length === 0 && tOut.entered > 0, `${r.name}: no ray from a camera outside it, in front of any of its ${b.exits.length} exits, enters a room through a door in range that the flood left out (${tOut.rays} rays, ${tOut.entered} rooms entered)`);
+  for (const [on, how] of DEPTHS) {
+    drawnReversed(on);
+    const t = tallyOf();
+    sweep(b, t, { pitches: [0, -0.3], grid: [0.2, 0.5, 0.8], heights: [0], doorways: true });
+    report(`${r.name}${how}`, t);
+    ok(t.misses.length === 0, `${r.name}${how}: no ray from a camera in any of its rooms or doorways enters a room or reaches an exit in range that the flood left out (${t.rays} rays, ${t.entered} rooms entered)`);
+    ok(t.flooded > t.cameras * 0.5, `${r.name}${how}: most of those cameras ran the flood whole rather than a fallback (${t.flooded} of ${t.cameras})`);
+    // From the street: which rooms each door shows, and whether the building is drawn at all.
+    const tOut = tallyOf();
+    sweepOutside(b, tOut);
+    report(`${r.name}, from outside${how}`, tOut);
+    ok(tOut.misses.length === 0 && tOut.entered > 0, `${r.name}${how}: no ray from a camera outside it, in front of any of its ${b.exits.length} exits, enters a room through a door in range that the flood left out (${tOut.rays} rays, ${tOut.entered} rooms entered)`);
+  }
+  drawnReversed(false);
   // The renderer's own door tests against the flood's: a door the renderer stencils is one the flood went through.
   const agree = doorsAgree(b);
   ok(agree.bad.length === 0, `${r.name}: over ${agree.cameras} cameras in and around it, with the door range on, off and retuned, the renderer's door test and building list agree with the doors the flood took (${agree.doorsIn} doors in range${agree.within ? '' : '; an exit of it stands past its radius, so a door in range need not put it in the list'})${agree.bad.length ? `: ${agree.bad.slice(0, 3).join('; ')}` : ''}`);

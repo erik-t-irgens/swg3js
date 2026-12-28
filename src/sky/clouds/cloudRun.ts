@@ -660,6 +660,7 @@ export class CloudRun {
     CLOUD_FEED.layers = this.layers;
     CLOUD_FEED.version = this.version;
     CLOUD_FEED.bandTop = this.sf.bandTop;
+    CLOUD_FEED.bands = this.bandsF;
     this.highPictures(false);
     void this.bigStormsWanted();
   }

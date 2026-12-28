@@ -7,7 +7,8 @@
 //  2. The slots: a body met by a draw is slotted and written there and then (previous equal to current); the frame writes
 //     every body a draw met last frame in one write, last frame's bones copied to the previous half; a still body is written
 //     once more, then skipped; a body no draw meets for `keepFrames` lets its slot go and, met again, refreshes its render
-//     objects once; a full pool evicts a body no draw met lately, and with none to evict the body reads the identity.
+//     objects once; a full pool evicts a body no draw met lately, and with none to evict the body reads the identity. A body
+//     that counts the walks of its bones is not worked out where none has touched them, and holds the bits it would have had.
 //  3. The patch over a stand-in renderer: the key three takes to its graph cache, worked out by the build's own
 //     `RenderObject.getMaterialCacheKey` text with the skeleton read as "pooled" (one key for every bone count, apart from an
 //     unpooled body's); the library hands a pooled build's materials a `setupPosition` of their own, which runs three's own
@@ -30,6 +31,7 @@ import { hashString } from 'three/tsl';
 import { NodeMaterial } from 'three/webgpu';
 import { BONES, BONE_IO, BONE_POOL_TUNE, BONE_STATS, RESERVED, boneFrame, boneFrameNo, isPooledRO, markPooledRO, mirror, pooledFor, pooledRecord, recFor, resetBonePoolForTests, rootOf, slotBase, slotPrev, slotSize, touch, unbindInto, writeSlot } from '../../../src/core/gpu/bonePool.ts';
 import { GPU_KEYS } from '../../../src/core/gpu/gpuKeys.ts';
+import { BodyGroup } from '../../../src/world/mobiles/bodyGroup.ts';
 import { keyFieldsOf } from '../../../src/core/gpu/pipeLedger.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -422,6 +424,89 @@ function fakeRenderer(): Any {
   ok(recFor(twin.mesh.skeleton).epoch === oldEpoch, `the new skeleton's record stands at the old one's epoch (${oldEpoch}), so the epoch alone cannot tell them apart`);
   ok(asked === true && slotBase(c.mesh) === recFor(twin.mesh.skeleton).base && slotBase(c.mesh) >= RESERVED, `rebound to a skeleton of the same bones' count, its draw asks the refresh that writes the new slot (asked ${asked}, slot ${slotBase(c.mesh)})`);
   ok(touch(pc, c.mesh.skeleton) === false, 'once');
+}
+
+// ---------------------------------------------------------------- 2a. a body that counts the walks of its bones
+{
+  resetBonePoolForTests();
+  BONES.applied = true;
+  const scene = new THREE.Scene();
+  // Three bodies of one make stood in one place and driven alike: a townsperson's group, which counts its walks; the same under
+  // a plain group, worked out every frame; and a group that keeps no promise to mark its poses, as a fighter's is.
+  const at: [number, number, number] = [3120.5, 14.2, -2201.7];
+  const groups = [new BodyGroup(true), new THREE.Group(), new BodyGroup(false)];
+  const three = groups.map((g) => {
+    const b = body(53, at, 77, 4);
+    // The body's own root, moved from where it was loaded into a group stood in its place.
+    g.position.copy(b.root.position);
+    g.rotation.copy(b.root.rotation);
+    b.root.position.set(0, 0, 0);
+    b.root.rotation.set(0, 0, 0);
+    g.add(b.root);
+    scene.add(g);
+    const ro = { object: b.mesh };
+    markPooledRO(ro);
+    return { g, b, rec: recFor(b.mesh.skeleton), p: pooledRecord(ro)! };
+  });
+  const kept = three[0].g as BodyGroup;
+  const r = rng(991);
+  /** One frame: the group moved or not, the bones posed or not, the walk, the pool's frame, the draws. */
+  const frame = (move: boolean, pose: boolean, draw = true): void => {
+    for (const t of three) {
+      if (move) t.g.position.x += 0.013;
+      if (pose) {
+        const q = rng(5000 + boneFrameNo());
+        for (const bone of t.b.bones) bone.rotation.x += (q() - 0.5) * 0.1;
+        if (t.g instanceof BodyGroup) t.g.posed();
+      }
+    }
+    scene.updateMatrixWorld();
+    boneFrame();
+    if (draw) for (const t of three) touch(t.p, t.b.mesh.skeleton);
+  };
+  /** Both halves of two bodies' slots, number for number. */
+  const alike = (a: typeof three[0], b: typeof three[0]): boolean => {
+    for (let e = 0; e < 53 * 16; e++) {
+      if (mirror[a.rec.base * 16 + e] !== mirror[b.rec.base * 16 + e]) return false;
+      if (mirror[(a.rec.base + a.rec.size) * 16 + e] !== mirror[(b.rec.base + b.rec.size) * 16 + e]) return false;
+    }
+    return a.rec.prevSame === b.rec.prevSame;
+  };
+  frame(false, true);
+  ok(alike(three[0], three[1]) && alike(three[2], three[1]), 'three bodies of one make, posed alike, hold the same bones');
+  let same = 0;
+  let keptAll = 0;
+  let others = 0;
+  for (let f = 0; f < 600; f++) {
+    // Posed every fourth frame or so, as far people are, now and then walking, now and then undrawn for a frame.
+    frame(r() < 0.15, r() < 0.3, r() > 0.05);
+    keptAll += BONE_STATS.kept;
+    if (BONE_STATS.kept > 1) others++;
+    if (three[0].rec.base >= 0 && alike(three[0], three[1]) && alike(three[2], three[1])) same++;
+  }
+  ok(same === 600, `600 frames of standing, posing, walking and going unseen: the slot of a body that counts its walks is the always-worked-out body's to the bit, both halves (${same})`);
+  ok(keptAll > 200 && others === 0, `and on ${keptAll} of them its bones were not worked out again, the other two bodies' always were`);
+  frame(false, true);
+  frame(false, false);
+  ok(BONE_STATS.kept === 1 && three[0].rec.prevSame && alike(three[0], three[1]), 'the frame after a pose only brings last frame\'s half level');
+  frame(false, false);
+  ok(BONE_STATS.kept === 1 && BONE_STATS.still === 3 && BONE_STATS.written === 0, 'and the next writes nothing');
+  BONE_POOL_TUNE.keepBones = false;
+  frame(false, true);
+  frame(false, false);
+  ok(BONE_STATS.kept === 0 && alike(three[0], three[1]), 'with the switch at false every body is worked out, to the same bits');
+  BONE_POOL_TUNE.keepBones = true;
+  // Hung under another group whose count happens to stand where the old one's did: worked out, not taken for still.
+  const next = new BodyGroup(true);
+  next.position.set(-900, 3, 40);
+  scene.add(next);
+  frame(false, false);
+  frame(false, false);
+  next.walks = kept.walks - 1;
+  next.add(three[0].b.root);
+  next.posed();
+  frame(false, false);
+  ok(next.walks === three[0].rec.walks && three[0].rec.body === next && BONE_STATS.kept === 0, 'a body hung under another group is held to that one\'s count, never to the old one\'s');
 }
 
 // ---------------------------------------------------------------- 2b. a full pool

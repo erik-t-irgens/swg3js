@@ -4,16 +4,17 @@
 // room its sphere reaches (a long table whose origin and middle stand well inside one room carries the room
 // its far end reaches into), a sphere reaching the door to the world makes it a doorway thing, a room past 63
 // takes any room, two buildings holding one point go to the smaller room, a model with no portals hosts
-// nothing, and a building taken out of the index hosts nothing more. Then how the switch draws the meshes
-// (`splitCopies`, `furnitureDraw`): off, exactly the old rule's meshes and every copy once; on, every copy
-// once, per building; a mesh hidden for failing to draw never shown; a room's furniture compiled for both
-// passes (`markFurniture`). Then the real Tatooine and Naboo packs: the counts per town against the census
-// the design rests on (Mos Eisley 725 objects in 22 buildings, Bestine 1,112 in 26, Theed 120 in 12) and
-// against hosting's own answer (how many hosted, in no room box and in a doorway, per town and per world);
-// no object held by two buildings anywhere on either world; every hosted object's rooms holding the room box
-// that holds its origin, the one that holds its middle and every one that holds a corner of its own turned
-// box; and the switch's two sides over each town's loaded furniture, the old one mesh for mesh the old rule's.
-// What only a browser runs (the streamer building both sides and letting a taken-up house's furniture go,
+// nothing, and a building taken out of the index hosts nothing more. Then the meshes the copies are made into
+// (`splitCopies`) and how each is drawn (`furnitureDraw`): every copy in one mesh, per building; shown with its
+// building's rooms, or everywhere where the rooms' cull is off or the building is gone; a mesh hidden for
+// failing to draw never shown; a room's furniture compiled for both passes (`markFurniture`). Then the real
+// Tatooine and Naboo packs: the counts per town against the census the design rests on (Mos Eisley 725 objects
+// in 22 buildings, Bestine 1,112 in 26, Theed 120 in 12) and against hosting's own answer (how many hosted, in
+// no room box and in a doorway, per town and per world); no object held by two buildings anywhere on either
+// world; every hosted object's rooms holding the room box that holds its origin, the one that holds its middle
+// and every one that holds a corner of its own turned box; and each town's loaded furniture made into meshes,
+// every copy in exactly one.
+// What only a browser runs (the streamer building those meshes and letting a taken-up house's furniture go,
 // the renderer leaving a broken mesh hidden, every compile sweep building both passes for furniture) is read
 // from the sources.
 //
@@ -21,7 +22,8 @@
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import * as THREE from 'three';
-import { FURNITURE_ROLE, FURNITURE_TUNE, FurnitureIndex, HOST_FLAG, furnitureDraw, furnitureHosts, isFurniture, markFurniture, maskHas, maskSeen, splitCopies, type FurnitureDraw, type FurnitureGroup, type HostAnswer, type HostDef, type HostObject } from '../../../src/world/furnitureHost.ts';
+import { FURNITURE_TUNE, FurnitureIndex, HOST_FLAG, furnitureDraw, furnitureHosts, furnitureOn, isFurniture, markFurniture, maskHas, maskSeen, splitCopies, type FurnitureDraw, type FurnitureGroup, type HostAnswer, type HostDef, type HostObject } from '../../../src/world/furnitureHost.ts';
+import { PORTAL_CULL } from '../../../src/world/portalVis.ts';
 
 let checks = 0;
 const ok = (cond: boolean, what: string) => {
@@ -140,7 +142,7 @@ const DEFS = new Map<string, HostDef>([twoRooms, chair, bench, deep, noPortals, 
   ok(maskSeen(0, 1 << 8, false, wide) && !maskSeen(0, 1 << 9, false, wide) && maskHas(0, 1 << 8, 40), 'and rooms 32 to 63 are the second word');
 }
 
-// ---- 2. How the switch draws the meshes: the old rule's own with it off, per building with it on. ----
+// ---- 2. The meshes one piece's copies are made into, and how each is drawn. ----
 
 /** A copy as the streamer holds one: indoors or not, and the building that holds it. */
 interface Copy {
@@ -150,37 +152,33 @@ interface Copy {
 }
 
 /**
- * The meshes one piece's copies are made into, and which copies each side of the switch draws: every mesh
- * shown off (`visible`) or on (`visible`, or routed and so shown with its building's rooms), each copy
- * counted once per mesh that draws it. `old` is the old rule's grouping: the outdoor copies, and the
- * indoor ones together. Answers whether each side draws each copy exactly once and whether the off side's
- * meshes are the old rule's, member for member and in order.
+ * The meshes one piece's copies are made into (`splitCopies`), and whether they are what the streamer draws right: every
+ * copy in exactly one mesh, the outdoor ones together, the indoor ones no building holds together, and a mesh for each
+ * building that holds any, with none of another's in it.
  */
-function sides(copies: Copy[]): { onceOff: boolean; onceOn: boolean; oldOff: boolean; meshesOn: number; meshesOff: number } {
+function meshesOf(copies: Copy[]): { right: boolean; meshes: number; hosted: number } {
   const split = splitCopies<Copy, string>(copies);
-  const d: FurnitureDraw = { wait: false, routed: false, visible: false, rooms: false, castShadow: false };
-  const offLists: Copy[][] = [];
-  const onCount = new Map<number, number>();
-  const offCount = new Map<number, number>();
-  let meshesOn = 0;
-  for (const s of split) {
-    // A plain mesh (role -1) is drawn either way, on the layers it was built with.
-    const g: FurnitureGroup = { mesh: new THREE.Object3D(), lo: 0, hi: 0, any: false, ready: true, routed: false, cast: true, role: s.role, twinned: s.role === FURNITURE_ROLE.room };
-    const off = s.role < 0 || furnitureDraw(g, false, false, d).visible;
-    const onDraw = s.role < 0 || furnitureDraw(g, true, false, d).visible || d.routed;
-    if (off) {
-      offLists.push(s.list);
-      for (const c of s.list) offCount.set(c.id, (offCount.get(c.id) ?? 0) + 1);
-    }
-    if (onDraw) {
-      meshesOn++;
-      for (const c of s.list) onCount.set(c.id, (onCount.get(c.id) ?? 0) + 1);
+  const count = new Map<number, number>();
+  const hosts = new Set<string>();
+  let right = true;
+  let outdoor = 0;
+  let loose = 0;
+  for (const { list, host } of split) {
+    if (!list.length) right = false;
+    for (const c of list) count.set(c.id, (count.get(c.id) ?? 0) + 1);
+    if (host !== null) {
+      if (hosts.has(host) || list.some((c) => !c.contained || c.host !== host)) right = false;
+      hosts.add(host);
+    } else if (list[0]?.contained) {
+      loose++;
+      if (list.some((c) => !c.contained || c.host !== undefined)) right = false;
+    } else {
+      outdoor++;
+      if (list.some((c) => c.contained)) right = false;
     }
   }
-  const once = (m: Map<number, number>) => copies.every((c) => m.get(c.id) === 1);
-  const old = [copies.filter((c) => !c.contained), copies.filter((c) => c.contained)].filter((l) => l.length);
-  const oldOff = old.length === offLists.length && old.every((l, i) => l.length === offLists[i].length && l.every((c, j) => c === offLists[i][j]));
-  return { onceOff: once(offCount), onceOn: once(onCount), oldOff, meshesOn, meshesOff: offLists.length };
+  if (outdoor > 1 || loose > 1 || count.size !== copies.length || !copies.every((c) => count.get(c.id) === 1)) right = false;
+  return { right, meshes: split.length, hosted: hosts.size };
 }
 
 {
@@ -192,28 +190,36 @@ function sides(copies: Copy[]): { onceOff: boolean; onceOn: boolean; oldOff: boo
     { id: 4, contained: true, host: 'cantina' },
     { id: 5, contained: false },
   ];
-  const s = sides(mixed);
-  ok(s.oldOff && s.onceOff && s.meshesOff === 2, 'with the switch off, exactly the old rule\'s meshes are drawn: the outdoor copies and every indoor copy together, each once');
-  ok(s.onceOn && s.meshesOn === 4, 'with it on, each copy once: outdoors, the loose ones, and one mesh per building that holds any');
-  const none = sides([{ id: 0, contained: true }, { id: 1, contained: false }]);
-  ok(none.oldOff && none.onceOn && none.meshesOn === 2 && splitCopies<Copy, string>([{ id: 0, contained: true }]).every((x) => x.role < 0), 'a piece no building holds is the old mesh itself, and no switch moves it');
-  const d: FurnitureDraw = { wait: false, routed: false, visible: false, rooms: false, castShadow: false };
-  const group = (role: number, twinned: boolean, ready = true): FurnitureGroup => ({ mesh: new THREE.Object3D(), lo: 0, hi: 0, any: false, ready, routed: false, cast: true, role, twinned });
-  furnitureDraw(group(FURNITURE_ROLE.room, true), true, false, d);
-  ok(d.routed && d.rooms && !d.castShadow && !d.visible, 'on, a building\'s own mesh is on the rooms\' layer alone, casts nothing and is left to the portal renderer to show with its rooms');
-  furnitureDraw(group(FURNITURE_ROLE.room, true), false, false, d);
-  ok(!d.routed && !d.rooms && d.castShadow && !d.visible, 'off, it is hidden: its twin draws its copies as the old rule did');
-  furnitureDraw(group(FURNITURE_ROLE.room, false), false, false, d);
-  ok(!d.routed && !d.rooms && d.castShadow && d.visible, 'a thing put down in play has no twin: off, its own mesh is drawn on the actor layer, as it always was');
-  furnitureDraw(group(FURNITURE_ROLE.plain, false), true, false, d);
-  const plainOn = d.visible && !d.routed && !d.rooms && d.castShadow;
-  furnitureDraw(group(FURNITURE_ROLE.plain, false), false, false, d);
-  ok(plainOn && d.visible && !d.routed, 'a mesh whose building was taken up is drawn on the actor layer whatever the switch says, never waiting on a pass that will not come');
-  furnitureDraw(group(FURNITURE_ROLE.room, false, false), true, false, d);
+  const s = meshesOf(mixed);
+  ok(s.right && s.meshes === 4 && s.hosted === 2, 'every copy is in one mesh and no more: outdoors, the loose ones, and one mesh per building that holds any');
+  ok(splitCopies<Copy, string>([{ id: 0, contained: true }]).every((x) => x.host === null) && splitCopies<Copy, string>([]).length === 0, 'a piece no building holds is one mesh with no building, and no copies make no mesh');
+  const d: FurnitureDraw = { wait: false, routed: false, visible: false, castShadow: false };
+  const group = (hosted: boolean, ready = true, cast = true): FurnitureGroup => ({ mesh: new THREE.Object3D(), lo: 0, hi: 0, any: false, ready, routed: false, cast, hosted });
+  furnitureDraw(group(true), true, false, d);
+  ok(d.routed && !d.castShadow && !d.visible, "a building's own mesh is on the rooms' layer alone, casts nothing and is left to the portal renderer to show with its rooms");
+  furnitureDraw(group(true), false, false, d);
+  ok(!d.routed && d.castShadow && d.visible, "with the rooms' cull off the same mesh is drawn on the actor layer in every pass, and casts");
+  furnitureDraw(group(false), true, false, d);
+  const goneOn = d.visible && !d.routed && d.castShadow;
+  furnitureDraw(group(false), false, false, d);
+  ok(goneOn && d.visible && !d.routed, 'a mesh whose building was taken up is drawn on the actor layer whichever way the cull stands, never waiting on a pass that will not come');
+  furnitureDraw(group(false, true, false), true, false, d);
+  ok(d.visible && !d.castShadow, "and one its size gives no shadow casts none there");
+  furnitureDraw(group(true, false), true, false, d);
   ok(d.wait && !d.visible && !d.routed, 'before its programs exist it is left hidden, on the layers it was built and compiled with');
   let shown = 0;
-  for (const role of [FURNITURE_ROLE.room, FURNITURE_ROLE.whenOn, FURNITURE_ROLE.whenOff, FURNITURE_ROLE.plain]) for (const on of [false, true]) if (furnitureDraw(group(role, false), on, true, d).visible) shown++;
-  ok(shown === 0, 'a mesh the portal renderer hid for failing to draw is never shown again by a switch');
+  for (const hosted of [true, false]) for (const on of [false, true]) if (furnitureDraw(group(hosted), on, true, d).visible) shown++;
+  ok(shown === 0, 'a mesh the portal renderer hid for failing to draw is never shown again by the cull going on or off');
+  const was = { on: PORTAL_CULL.on, mode: PORTAL_CULL.mode };
+  PORTAL_CULL.on = true;
+  PORTAL_CULL.mode = 'rooms';
+  const cut = furnitureOn();
+  PORTAL_CULL.mode = 'all';
+  const everywhere = furnitureOn();
+  PORTAL_CULL.mode = 'rooms';
+  PORTAL_CULL.on = false;
+  ok(cut && !everywhere && !furnitureOn(), "furniture is drawn with its rooms wherever the rooms' cull cuts anything, and nothing else says so");
+  Object.assign(PORTAL_CULL, was);
   const m = new THREE.Mesh();
   ok(!isFurniture(m), 'an ordinary mesh is compiled for the passes its layers give it');
   markFurniture(m);
@@ -223,12 +229,12 @@ function sides(copies: Copy[]): { onceOff: boolean; onceOn: boolean; oldOff: boo
   const read = (p: string) => readFileSync(new URL(`../../../src/${p}`, import.meta.url), 'utf8');
   const world = read('world/world.ts');
   const passesOf = world.slice(world.indexOf('private static passesOf('), world.indexOf('compileTarget: () =>'));
-  ok(passesOf.includes('if (actor || isFurniture(o)) return [0, INTERIOR_LAYER];'), "every compile sweep builds a room's furniture for both the world's pass and the rooms', whatever layer the switch has it on now");
+  ok(passesOf.includes('if (actor || isFurniture(o)) return [0, INTERIOR_LAYER];'), "every compile sweep builds a room's furniture for both the world's pass and the rooms', whatever layer it stands on now");
   const stream = read('world/layoutStream.ts');
   const unplace = stream.slice(stream.indexOf('  unplace(template: string): boolean {'), stream.indexOf('  objectsNear('));
-  ok(unplace.includes('this.unhost(placed);') && /g\.role = FURNITURE_ROLE\.plain;[\s\S]*this\.applyFurniture\(g\);/.test(unplace) && unplace.includes('p.host = undefined;'), 'a house taken up lets go of what stood in it: each mesh drawn as the old rule drew it, each thing no longer filed under it');
-  // (A size at a time since map-maker wave 3's review, `sizeBuckets`: exactly `all` wherever no copy is a scaled row.)
-  ok(/for \(const sized of sizeBuckets\(all\)\)\s*for \(const \{ list: instanced, role, host \} of splitCopies<PlacedObject, PlacedObject>\(sized\)\)/.test(stream) && stream.includes('for (const g of this.furnitureSwaps) this.applyFurniture(g);'), "the streamer builds the switch's two sides and flips both");
+  ok(unplace.includes('this.unhost(placed);') && /g\.hosted = false;[\s\S]*this\.applyFurniture\(g\);/.test(unplace) && unplace.includes('p.host = undefined;'), 'a house taken up lets go of what stood in it: each mesh drawn in every pass from then on, each thing no longer filed under it');
+  // (A size at a time, `sizeBuckets`: exactly `all` wherever no copy is a scaled row.)
+  ok(/for \(const sized of sizeBuckets\(all\)\)\s*for \(const \{ list: instanced, host \} of splitCopies<PlacedObject, PlacedObject>\(sized\)\)/.test(stream), "the streamer makes a piece's meshes by that split");
   const render = read('world/portalRender.ts');
   ok(render.includes('markQuarantined(culprit);') && render.includes('if (show && isQuarantined(list[i])) show = false;') && render.includes('&& !isQuarantined(g.mesh);'), "a mesh hidden for failing to draw is marked, and a building's rooms and furniture, shown pass by pass, leave it hidden");
 }
@@ -455,7 +461,7 @@ for (const planet of ['tatooine', 'naboo']) {
     let doorway = 0;
     const buildings = new Set<number>();
     // The indoor copies of each model in each tier and region, as the streamer instances them, each with the
-    // building the streamer files it under (none for one in a doorway, which keeps the old rule).
+    // building the streamer files it under (none for one in a doorway, which is drawn in every pass).
     const pieces = new Map<string, Copy[]>();
     for (let i = 0; i < w.objects.length; i++) {
       const o = w.objects[i];
@@ -487,21 +493,16 @@ for (const planet of ['tatooine', 'naboo']) {
     console.log(`     ${town.name}: ${loaded} things and ${effects} particle effects in rooms loaded, ${hosted} hosted in ${buildings.size} buildings, ${noBox} in no room box, ${doorway} in a doorway to the world`);
     ok(Math.abs(loaded + effects - town.objects) <= 3 && Math.abs(buildings.size - town.buildings) <= 2, `${town.name}: ${loaded + effects} things in rooms (${effects} of them effects) in ${buildings.size} buildings, against the census's ${town.objects} in ${town.buildings}`);
     ok(hosted >= town.hostedMin && noBox <= town.noBoxMax && Math.abs(doorway - town.doorway) <= 1, `${town.name}: hosting's own answer, ${hosted} hosted (at least ${town.hostedMin}), ${noBox} in no room box (at most ${town.noBoxMax}), ${doorway} in a doorway (${town.doorway} measured)`);
-    // The switch's two sides over the town's furniture, a model's piece at a time (each piece of a model is
-    // one mesh per group, so these count groups, not draws).
-    let offGroups = 0;
-    let onGroups = 0;
-    let oldGroups = 0;
+    // The town's furniture made into meshes, a model's piece at a time (each piece of a model is one mesh per group,
+    // so these count groups, not draws).
+    let groups = 0;
     let bad = 0;
     for (const copies of pieces.values()) {
-      const s = sides(copies);
-      if (!s.onceOff || !s.onceOn || !s.oldOff) bad++;
-      offGroups += s.meshesOff;
-      onGroups += s.meshesOn;
-      oldGroups++;
+      const s = meshesOf(copies);
+      if (!s.right) bad++;
+      groups += s.meshes;
     }
-    console.log(`     ${town.name}: the old rule's ${oldGroups} indoor groups, drawn with the switch off as ${offGroups}; with it on, ${onGroups} (per building, and the loose ones)`);
-    ok(bad === 0 && offGroups === oldGroups, `${town.name}: with the furniture switch off, the old rule's groups exactly (${offGroups} of ${oldGroups}); with it on, every copy in exactly one mesh`);
+    ok(bad === 0 && groups >= pieces.size, `${town.name}: ${pieces.size} kinds of thing made into ${groups} groups, one per building that holds any and one of the loose ones, every copy in exactly one`);
   }
 }
 if (!realRuns) console.log('skip the converted packs are not here (assets-private/<planet>/layout.json)');

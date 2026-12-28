@@ -740,8 +740,8 @@ export class PostFX {
 
   /**
    * The chain's walk on WebGPU (pass 1, wave 6): the WebGL walk's own steps, the passes before the edge smoothing drawing in the
-   * scene's size (`lowA`, `lowB`) and, from the smoothing's place on, in the canvas's (`bufferA`, `bufferB`), the smoothing writing
-   * one of the canvas's from one of the scene's. Where the sizes agree the two pairs are one. Nothing allocated.
+   * scene's size (`lowA`, `lowB`) and, from the smoothing's place on, in the canvas's (`bufferA`, `bufferB`), the smoothing's own
+   * picture read where it stands. Where the sizes agree the two pairs are one. Nothing allocated.
    */
   private chainGpu(ctx: FxFrameContext, last: number, check: boolean): void {
     this.lastToScreen = last >= 0 ? this.defs[last].id : null;

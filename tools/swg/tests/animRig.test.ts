@@ -32,7 +32,9 @@ const { MX } = await import('../../../src/anim/animRules.ts');
 const { BodyAnim } = await import('../../../src/anim/bodyAnim.ts');
 const { ANIM_TUNE } = await import('../../../src/anim/animTune.ts');
 const { UNIT } = await import('../../../src/player/jkaMove.ts');
-const { skeletonKey } = await import('../../../src/anim/fit.ts');
+const { restWorld, skeletonKey } = await import('../../../src/anim/fit.ts');
+const { LEDGE_REST } = await import('../../../src/anim/ledgeClips.ts');
+const { figureScaleOf } = await import('../../../src/player/peerHang.ts');
 const { repoRoot, targetSkeleton, qangle } = await import('./animFixtures.ts');
 type Rig = InstanceType<typeof CharacterRig>;
 
@@ -265,6 +267,28 @@ console.info = () => {};
   outer.add(holder);
   const base = CharacterRig.fromCharacter({ group: outer, clips: [clip('idle')] } as never).restSkeleton().base;
   ok(Math.abs(base.p[1] - 0.25) < 1e-9 && qangle(base.q, [0, Math.SQRT1_2, 0, Math.SQRT1_2]) < 1e-6, 'and whatever stands between the rig\'s root and its first joint is handed over as the skeleton\'s base');
+
+  // A figure's size against the human male's: asked every frame for every body near, so the rest skeleton, made afresh by
+  // each asking, is worked out once a rig and never again; a body resized in play is still followed.
+  {
+    const sized = CharacterRig.fromCharacter({ group: bonesOf(), clips: [clip('idle')] } as never);
+    const other = CharacterRig.fromCharacter({ group: bonesOf(), clips: [clip('idle')] } as never);
+    let made2 = 0;
+    const own = sized.restSkeleton.bind(sized);
+    ok(own() !== own(), 'a rest skeleton is a fresh one at every asking, so nothing can be kept under it');
+    sized.restSkeleton = () => {
+      made2++;
+      return own();
+    };
+    const s = restWorld(own());
+    const hips = s.p[own().joints.findIndex((j) => j.name === 'root') * 3 + 1] / LEDGE_REST.hips;
+    const first = figureScaleOf(sized);
+    let same = true;
+    for (let i = 0; i < 8; i++) same = same && figureScaleOf(sized) === first;
+    ok(made2 === 1 && same && Math.abs(first - hips * sized.root.scale.y) < 1e-12 && figureScaleOf(other) === first, 'nine askings of a figure\'s size build one rest skeleton and give one answer, its hips against the human male\'s, a rig');
+    sized.root.scale.setScalar(1.1);
+    ok(Math.abs(figureScaleOf(sized) - hips * 1.1) < 1e-12 && figureScaleOf(other) === first && made2 === 1, 'and a body drawn a tenth taller is a tenth taller at the very next asking, with nothing built');
+  }
 
   // More clips later, with something playing.
   const before = rig.currentClip, at = tread.time;
