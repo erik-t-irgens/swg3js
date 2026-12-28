@@ -126,9 +126,7 @@ function note(what: string): void {
     for (const [t, right] of Object.entries(looks)) assert.ok(hangar.includes(t) && vfs.has(right.appearance) && appearance(t) !== right.appearance, `${t} names another ship's model, and ${right.appearance} is there`);
     const stood = new Set([...hangar.map((t: string) => looks[t]?.appearance ?? appearance(t)), ...oursRows(oursTable(), 'props').map((r: { appearance: string }) => r.appearance.toLowerCase())]);
     const ships = vfs.list('appearance/').filter((p: string) => /^appearance\/[^/]+_model\.apt$/.test(p) && !/kash_treecity/.test(p));
-    // Three are the property-deed gifts' own, under other folders of the props.
-    const others = new Set(['appearance/soorosuub_space_yacht_model.apt', 'appearance/y8_model.apt', 'appearance/ykl37r_model.apt']);
-    const lost = ships.filter((p: string) => !stood.has(p) && !others.has(p));
+    const lost = ships.filter((p: string) => !stood.has(p));
     ok(ships.length >= 56 && !lost.length, `every one of the ${ships.length} ship models SOE made stands under a name of its own${lost.length ? `; lost ${lost.join(', ')}` : ''}`);
     (vfs as { close?: () => void }).close?.();
   }

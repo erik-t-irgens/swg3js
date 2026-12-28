@@ -65,7 +65,7 @@ export const END_OF_WAR = {
  * shares (the gunboats, freighters, transports, the pods, the Kessel mine turret, the smuggler warlord's ship, the `_npc`
  * YT-1300, YKL-37R, Y-8 and Decimator), and for the End of War's ships that name no garage hull. One template an
  * appearance, converted as a player hull is (its client data, its chassis's stock fit) but with no rooms, listed for
- * the NPC types and the NPC tab and never in the garage. Its id is `npc_<family>`, the family of the template picked:
+ * the NPC types and the NPC tab; the garage offers only those `SHIPS_FLOWN_TOO` names. Its id is `npc_<family>`, the family of the template picked:
  * the one whose family sorts first, its lowest tier first, so a run picks the same one every time. `templates` the NPC
  * templates (tiered and the End of War's), `appearanceOf(template)`, `playerAppearances` a Set of the appearances the
  * player hulls draw (lower case). Pure.

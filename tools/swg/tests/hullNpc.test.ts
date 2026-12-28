@@ -22,6 +22,7 @@ import type { NpcFaction, NpcTypeDef } from '../../../src/space/combatData.ts';
 import { PILOT_SKILL, formationPoint } from '../../../src/space/pilot.ts';
 import { pickLoadout, seeded } from '../../../src/space/loadout.ts';
 import { FACTION_FORMATION, GROUPS } from '../../../src/space/roster.ts';
+import { garageShip } from '../../../src/vehicles/garageShips.ts';
 import type { ComponentDef, FitDef } from '../../../src/vehicles/shipFit.ts';
 import { tauntTableOf } from '../npcships.mjs';
 
@@ -255,8 +256,9 @@ else {
   const components: ComponentDef[] = comps?.components ?? [];
   const types: NpcTypeDef[] = combat.types;
   const hasTierFit = (c: string) => !!combat.chassis?.[c]?.fit;
-  // The garage's own defs of the pack's ships (Garage.load): the label with its class, the fit only with components.
-  const hulls: (HullLike & { fit: FitDef | null })[] = manifest.ships.map((sh: any) => ({ id: sh.id, label: `${sh.label} (${sh.class})`, template: sh.template, chassis: sh.chassis ?? null, fit: sh.fit && components.length ? sh.fit : null, bounds: sh.bounds ?? null }));
+  // The garage's own defs of the pack's ships (Garage.load): each as it lists it, the fit only with components.
+  const packed = new Set<string>(manifest.ships.map((sh: any) => sh.id));
+  const hulls: (HullLike & { fit: FitDef | null })[] = manifest.ships.filter((sh: any) => garageShip(sh, packed)).map((sh: any) => ({ id: sh.id, label: garageShip(sh, packed)!.label, template: sh.template, chassis: sh.chassis ?? null, fit: sh.fit && components.length ? sh.fit : null, bounds: sh.bounds ?? null }));
   // Whether a hull has a tier fit at all, worked out here on its own: a type drawn on it whose chassis has one.
   const hasTier = (h: HullLike): boolean => types.some((t) => t.hull === h.id && hasTierFit(t.chassis));
   let tierHulls = 0;

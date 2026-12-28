@@ -322,7 +322,7 @@ interface TravelWait {
 import { SHIP_TERMINAL_TEMPLATES, SHIP_TERMINAL_TUNE, SHIP_TRIP_ORBIT, shipTripsFrom, shipTripsNote, type ShipTerminalState } from './world/shipTerminal.ts';
 import { CLEAR_SPAWN, collidesByRule, type Building, type PlacedObject } from './world/layoutStream';
 import { TerminalUi, type TerminalPort, type TerminalShipTrip } from './ui/terminalUi.ts';
-import { allDeeds, deedById, deedLine, deedOfModel, deedsLate, footprintOf, loadDeeds, wrongWorld, type DeedRow } from './world/deeds.ts';
+import { allDeeds, deedById, deedLine, deedOfModel, deedsLate, footprintOf, houseGround, loadDeeds, wrongWorld, type DeedRow } from './world/deeds.ts';
 import { GHOST_TUNE, PlacementGhost, ghostSpot, ghostVerdict, liftTo as houseLiftTo, turnTo, wheelReach, type GhostDeps, type GhostState } from './world/placeGhost.ts';
 import { clearRadius, patchOfBounds, patchOfFootprint, type Footprint, type Patch } from './world/housePlace.ts';
 import { NO_KEY, PlacingBar, placingView, type PlacingKeys, type PlacingView } from './ui/placingBar.ts';
@@ -515,7 +515,7 @@ import { ENGINE_TUNE, damagePart, mendEngines, tuneEngines, type EngineTune } fr
 import { hardpointName } from './vehicles/shipAssembly.ts';
 import { EngineFx } from './vehicles/engineFx.ts';
 import { ENGINE_LOOK, tuneEngineLook } from './vehicles/engineTune.ts';
-import { shipReach } from './vehicles/garageShips.ts';
+import { shipLeave, shipReach, shipReachAfloat, type HeightBelow } from './vehicles/garageShips.ts';
 import { raceNote, raceRoute } from './vehicles/vehicleKinds.ts';
 import { RACE_BLOCK_MARGIN, easeFovOut, frameRaceView, newRaceView, newRaceViewOut, raceBlocked, raceEyeOf, raceTurnOf, releaseRaceView, steerRaceView, widenRaceView, type RaceViewInput } from './vehicles/raceView.ts';
 import type { RaceLevels } from './vehicles/raceMath.ts';
@@ -3044,6 +3044,11 @@ class App {
         board: () => this.boardButton(),
         aboard: () => void this.goAboard(),
         cruise: () => this.cruiseControl?.toggle(),
+        leave: () => {
+          this.shipMenu.hide();
+          this.freeMouse(false);
+          this.leaveShip(false);
+        },
       },
       () => keyName(this.input.bindings.ship[0] ?? ''),
     );
@@ -16223,12 +16228,11 @@ class App {
     }
     if (room) {
       s.aboard = true;
-      // Aboard a hull another player flies there is nothing here to take the controls of and no ship
-      // menu to open: their ship is theirs, and E is both the way in and the way out of it.
+      // Aboard a hull another player flies there is nothing here to take the controls of: their ship is theirs.
       const theirs = (peerRooms()?.idOf(room) ?? 0) !== 0;
       s.atControls = !theirs && !!room.pilotSpot && p.pos.distanceTo(room.pilotSpot) < CONTROLS_RANGE;
-      if (theirs) s.shipMenu = '';
-      // Aboard a hull in space the menu is reached from the rooms; on a planet it is not.
+      // The ship menu is the way out of any ship with rooms, over a world as in space.
+      s.shipMenu ||= 'here';
       return s;
     }
     // One walk of the vehicles for all three of the questions the long line asked separately: is
@@ -21526,7 +21530,7 @@ class App {
     const p = this.player;
     const below = this.landingTarget();
     if (!below || this.traveling || !(p.mounted || p.aboard)) return;
-    // Never out of a hull another player flies. The way out of theirs is E, which takes the body out
+    // Never out of a hull another player flies. The way out of theirs is the menu's own (`leaveShip`), which takes the body out
     // of that room's own little physics world and stands the figure beside the hull; a travel from in
     // there would unload this world around a body that is not in it.
     if ((peerRooms()?.idOf(p.aboard) ?? 0) !== 0) return;
@@ -30140,7 +30144,7 @@ class App {
     await this.world.prepareActor(shown);
     const foot = deed ? footprintOf(deed) : null;
     if (!foot && !forGood && !home) return 'the archives have no footprint for that building';
-    const patch = foot ? patchOfFootprint(foot) : patchOfBounds({ min: model.bounds.min.toArray(), max: model.bounds.max.toArray() });
+    const patch = foot ? patchOfFootprint(foot) : houseGround(modelId, patchOfBounds({ min: model.bounds.min.toArray(), max: model.bounds.max.toArray() }));
     this.closePanelsForPlacing();
     // Anything already in hand is given up first, as taking a prop does: only ever one is out.
     this.stopPlacing();
@@ -34267,11 +34271,12 @@ class App {
   /** The ship the player is in and their standing with it, for the ship menu; null on foot or on a ground vehicle. */
   private shipStatus(): ShipStatus | null {
     const p = this.player;
-    // Aboard a hull another player flies there is no ship menu at all: not one row of it is this
-    // browser's to press. The hull those rooms name is a stand-in nobody here flies, and a menu drawn
-    // from it would offer to land, jump, dock and eject somebody else's ship. E is the way back out,
-    // at the way in or anywhere else in the room.
-    if (this.crossSideOf(p.aboard)?.kind === 'peer') return null;
+    // Aboard a hull another player flies the way out is the one row that is this browser's to press. The hull
+    // those rooms name is a stand-in nobody here flies, and a whole menu drawn from it would offer to land,
+    // jump, dock and eject somebody else's ship.
+    const theirs = peerRooms()?.idOf(p.aboard) ?? 0;
+    const leave = p.aboard && !isSurfaceRoom(p.aboard) ? this.leaveRow() : undefined;
+    if (theirs) return { ship: peerRooms()?.label(theirs) ?? 'ship', role: 'passenger', guest: true, leave, inSpace: !!this.world.planet.space, flying: true, altitude: null, gateHeight: SPACE_GATE_HEIGHT, spaceName: null, planetName: null, speed: 0 };
     const ship = p.mounted ?? p.piloting ?? p.aboard?.vehicle ?? null;
     if (!ship?.spec.ship) return null;
     const inSpace = !!this.world.planet.space;
@@ -34303,8 +34308,14 @@ class App {
       board: boardRow(this.boardState()) ?? undefined,
       aboard: this.aboardRow(ship, role) ?? undefined,
       cruise: this.cruiseControl?.available(),
+      leave,
       speed: Math.round(Math.abs(ship.speed) * 3.6),
     };
+  }
+
+  /** The ship menu's way out of the rooms, and where it puts you. */
+  private leaveRow(): NonNullable<ShipStatus['leave']> {
+    return { label: 'Leave the ship', why: null, note: this.world.planet.space ? 'adrift beside it' : 'beside it on the ground, or on top of it in the air' };
   }
 
   /**
@@ -37152,15 +37163,15 @@ class App {
         return true;
       }
       // The two hulls are clamped together and this walker stands at the room's own way in: E crosses
-      // into the other ship's rooms rather than stepping out of a door that opens onto the hull it
-      // rides. Either hull may be one another player flies. Anywhere else in the room E steps out as
-      // it always did.
+      // into the other ship's rooms. Either hull may be one another player flies. Anywhere else in the
+      // room E leaves nothing: the way out is the ship menu's (the owner's word), so nobody walking the
+      // rooms is put out of a flying ship by a press meant for something else.
       const across = side && this.docking.clamp.crossing(side, p.pos);
       if (across) {
         void this.crossTo(room, across);
         return true;
       }
-      this.leaveShip(false);
+      this.messages.note(this.wayOutNote());
       return true;
     }
     if (p.mounted) {
@@ -37226,7 +37237,7 @@ class App {
     let bestD = MOUNT_RANGE;
     for (const sp of this.world.vehicles) {
       if (sp.autopilot) continue;
-      const d = at.distanceTo(sp.pos) - sp.radius;
+      const d = sp.spec.ship ? shipReachAfloat(sp, sp.quaternion(tmpQ), at) : at.distanceTo(sp.pos) - sp.radius;
       if (d < bestD) {
         bestD = d;
         best = sp;
@@ -37293,11 +37304,37 @@ class App {
     return true;
   }
 
+  /**
+   * Out of a ship over a world, from `from`: beside it where it stands or hangs by the ground, on top of its hull where it
+   * flies (`shipLeave`), with its motion where there is no floor.
+   */
+  private outOfShip(v: Vehicle, from: THREE.Vector3, put: (at: THREE.Vector3) => void): void {
+    // Whatever stands there but the ship, or the world's own ground or water.
+    const floor: HeightBelow = (x, z, eye, reach) => {
+      const hit = this.physics.groundDistance(x, eye, z, reach, v.body);
+      const land = hit !== null ? eye - hit : Math.max(this.world.terrain.heightAt(x, z), this.world.terrain.waterLevel - 1);
+      return land >= eye - reach ? land : null;
+    };
+    const hull: HeightBelow = (x, z, eye, reach) => this.physics.topHit(x, z, eye, reach, undefined, (c) => c.parent()?.handle === v.body.handle && !this.physics.isOutline(c.handle))?.y ?? null;
+    const on = shipLeave(v, v.quaternion(tmpQ), from, floor, hull, tmp);
+    put(tmp);
+    const p = this.player;
+    if (on !== 'floor') {
+      const lv = v.body.linvel();
+      p.vel.set(lv.x, lv.y, lv.z);
+    }
+    if (on === 'air') p.grounded = false;
+  }
+
   /** Off the vehicle onto the floor beside it (in space, adrift beside it with its motion). */
   private dismountBeside(sp: Vehicle): void {
     // A frameless hull hidden by the cockpit or the flight chase must not stay hidden once no one is in it.
     sp.group.visible = true;
     const p = this.player;
+    if (sp.spec.ship && !this.world.planet.space) {
+      this.outOfShip(sp, sp.pos, (at) => p.dismount(at));
+      return;
+    }
     sp.quaternion(tmpQ);
     tmp.set(-(sp.spec.bounds.max[0] - sp.spec.bounds.min[0]) / 2 - 1.0, 0, 0).applyQuaternion(tmpQ).add(sp.pos);
     // A machine on its back has its side vector pointing down: beside it along the ground instead.
@@ -37545,27 +37582,37 @@ class App {
       if (goneAt.lengthSq() < 1e-6) goneAt.set(-1, 0, 0);
       tmp.addScaledVector(goneAt.normalize(), -(radius + 1.5));
     }
+    let high = false;
     // On a planet there is ground under that spot, and none of it is theirs to ignore: without this
     // a walker shown out of a friend's parked ship is left standing in the hillside, or in the air.
     if (!fell && !this.world.planet.space) {
       const from = Math.max(tmp.y, hullY) + 0.5;
       // The walker's own body is back in this world at the place it was left, which may be exactly
       // here: cast from inside a capsule, a ray finds that capsule and calls its middle the floor.
-      const hit = this.physics.groundDistance(tmp.x, from, tmp.z, 40, p.body);
-      tmp.y = hit !== null ? from - hit + 0.15 : Math.max(this.world.terrain.heightAt(tmp.x, tmp.z), this.world.terrain.waterLevel - 1) + 0.3;
+      const reach = from - hullY + radius + 4;
+      const hit = this.physics.groundDistance(tmp.x, from, tmp.z, reach, p.body);
+      const floor = hit !== null ? from - hit : Math.max(this.world.terrain.heightAt(tmp.x, tmp.z), this.world.terrain.waterLevel - 1);
+      // Their ship flies: beside it in the air, with its motion, never down on a floor far below.
+      if (floor >= from - reach) tmp.y = floor + 0.15;
+      else high = true;
     }
     p.stand(tmp);
     // Their hull's own motion, in space and in the air alike: it is all this browser has of it, and
     // a fall out of a hull at speed without it is a sideways teleport.
-    if (radius > 0 && (fell || this.world.planet.space)) {
+    if (radius > 0 && (fell || high || this.world.planet.space)) {
       p.vel.copy(goneVel);
       p.grounded = false;
-    } else p.grounded = !this.world.planet.space && !fell;
+    } else p.grounded = !this.world.planet.space && !fell && !high;
     this.cam.setFrame(null);
     return true;
   }
 
-  /** Step into a ship's room, at its entry. The seat inside is not there yet: E again steps out. */
+  /** How one leaves the rooms, said on going aboard and wherever the use key finds nothing in them. */
+  private wayOutNote(): string {
+    return `the ship menu (${keyName(this.input.bindings.ship[0] ?? '')}) has the way out`;
+  }
+
+  /** Step into a ship's room, at its entry. */
   private boardShip(v: Vehicle): void {
     const room = v.interior;
     if (!room) return;
@@ -37576,7 +37623,7 @@ class App {
     room.reveal(true);
     this.player.board(room, room.entry.clone());
     this.cam.zoomTarget = Math.min(this.cam.zoomTarget, 4);
-    this.messages.note('aboard: E steps out, and the room has physics of its own');
+    this.messages.note(`aboard: ${this.wayOutNote()}`);
   }
 
   /**
@@ -37649,27 +37696,18 @@ class App {
       surface.dispose();
       return;
     }
-    if (!fell) {
-      v.quaternion(tmpQ);
-      tmp.set(-(v.spec.bounds.max[0] - v.spec.bounds.min[0]) / 2 - 1.2, 0, 0).applyQuaternion(tmpQ).add(v.pos);
-      const from = v.pos.y + 0.5;
-      // In space there is no ground under the hull: the spot beside it is where the figure goes, boots and all.
-      if (!this.world.planet.space) {
-        const hit = this.physics.groundDistance(tmp.x, from, tmp.z, 20, v.body);
-        tmp.y = hit !== null ? from - hit + 0.15 : this.world.terrain.heightAt(tmp.x, tmp.z) + 0.3;
-      }
+    if (!fell && !this.world.planet.space) {
+      this.outOfShip(v, tmp2.copy(tmp), (at) => p.stand(at));
+      return;
     }
+    // In space there is no ground under the hull: the spot beside it is where the figure goes, with its motion, boots and all.
+    if (!fell) tmp.set(v.spec.bounds.min[0] - 1.2, 0, 0).applyQuaternion(v.quaternion(tmpQ)).add(v.pos);
     p.stand(tmp);
-    if (fell) {
-      const lv = v.body.linvel();
-      p.vel.set(lv.x, lv.y, lv.z);
-      p.grounded = false;
-    }
+    const lv = v.body.linvel();
+    p.vel.set(lv.x, lv.y, lv.z);
+    p.grounded = false;
     // Out of a ship set down on something in space: the boots take hold of what it is standing on.
-    if (!fell && this.world.planet.space && v.landed) {
-      const lv = v.body.linvel();
-      p.vel.set(lv.x, lv.y, lv.z);
-      p.grounded = false;
+    if (!fell && v.landed) {
       v.quaternion(tmpQ);
       this.bootsTake(tmp2.set(0, -1, 0).applyQuaternion(tmpQ), tmp);
     }
@@ -38291,7 +38329,7 @@ class App {
         else if (player.piloting) prompt = `at the controls of the ${player.piloting.spec.label} · ${player.piloting.landed ? `landed · <b>W</b> or <b>Space</b> lifts off` : `<b>W</b>/<b>S</b> throttle · mouse steers${player.piloting.spec.ship && SHIP_GROUND.rule === 'landing' ? ` · hold <b>Ctrl</b> to set down · <b>${keyName(CUT_ENGINES_KEY)}</b> cuts the engines` : ''}`} · <b>Alt</b> looks around · <b>E</b> lets go · ${Math.round(Math.abs(player.piloting.speed) * 3.6)} km/h${shipHint}${player.piloting.landNote ? ` · ${player.piloting.landNote}` : ''}`;
         // Standing on something out in space: the boots hold, a jump lets go, and E climbs into a ship beside you.
         else if (isSurfaceRoom(player.aboard)) prompt = `<b>gravity boots</b> on ${S8.bootsReach ? 'a surface · <b>E</b> climbs into the ship' : 'a surface · <b>E</b> takes them off'} · <b>jump</b> lets go${player.aboard.atEdge ? ' · <b>the surface underfoot runs out near here</b>' : ''} · <b>${shipKey}</b> ship menu`;
-        else if (player.aboard) prompt = (player.aboard.pilotSpot && player.pos.distanceTo(player.aboard.pilotSpot) < CONTROLS_RANGE ? `<b>E</b> take the controls` : `aboard ${player.aboard.vehicle.spec.label} · <b>E</b> step out`) + (this.world.planet.space ? ` · <b>${shipKey}</b> ship menu` : '');
+        else if (player.aboard) prompt = (player.aboard.pilotSpot && player.pos.distanceTo(player.aboard.pilotSpot) < CONTROLS_RANGE ? `<b>E</b> take the controls` : `aboard ${player.aboard.vehicle.spec.label}`) + ` · <b>${shipKey}</b> ship menu, and the way out`;
         else if (player.eva) prompt = `adrift · <b>W/S</b> thrust ahead and back · <b>A/D</b> sideways · <b>Space/Ctrl</b> up and down · mouse turns · <b>Z/V</b> roll · <b>${keyName(input.bindings.brake[0] ?? '')}</b> brake · ${Math.round(player.vel.length() * 3.6)} km/h${S8.near === 'board' ? ' · <b>E</b> board' : S8.near ? ' · <b>E</b> mount' : ' · <b>E</b> gravity boots'}${performance.now() - this.bootsNoteAt < SURFACE_ROOM.note * 1000 && this.bootsNote ? ` · ${this.bootsNote}` : ''}`;
         else if (S8.near) prompt = S8.near === 'board' ? '<b>E</b> board' : S8.near === 'flip' ? '<b>E</b> flip it upright' : '<b>E</b> mount';
         // The gate's own line, where the bar can only say that it is a gate: the long line has the

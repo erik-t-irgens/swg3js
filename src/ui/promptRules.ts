@@ -376,7 +376,6 @@ export const PROMPT_WORDS = Object.freeze({
   // message line as you come to the gate and written in full on the long line.
   gate: 'through the gate',
   gateNowhere: 'the gate (nowhere)',
-  stepOut: 'step out',
   stepOff: 'step off',
   takeControls: 'take the controls',
   climbIn: 'climb in',
@@ -634,7 +633,8 @@ export function fillActions(s: PromptState, out: PromptAction[]): number {
     n = push(out, n, 'mount', s.bootsReach ? W.climbIn : W.bootsOff);
     n = push(out, n, 'jump', W.letGoSurface);
   } else if (s.aboard) {
-    n = push(out, n, 'mount', s.atControls ? W.takeControls : W.stepOut);
+    // Away from the controls the key does nothing: the way out is the ship menu's, so nobody leaves a ship by accident.
+    if (s.atControls) n = push(out, n, 'mount', W.takeControls);
   } else if (s.eva) {
     // Adrift, the key takes whatever is in reach first and only then puts the boots on. Anything in
     // reach at all is mounted or boarded: a hull on its back means nothing where there is no down,

@@ -33,7 +33,7 @@ const GLOW_BRIGHT = 1.1;
 const SMEAR_BRIGHT = 0.4;
 /** Seconds the blade takes to come out and go back (the files say 1.5, which reads as slow motion). */
 const IGNITE = 0.32;
-/** The share of a ribbon its base is faded in over: the first step of `RIBBON_FRAG`'s `along`, 4 to 5 cm of a blade. */
+/** The share of a ribbon its base is faded in over, 4 to 5 cm of a blade: the first step of `RIBBON_FRAG`'s `along`, and `PROGRAM_NUMBERS.blade.tipIn` on WebGPU (`gpuPrograms.test.ts` holds the three to one number). */
 const BASE_FADE = 0.04;
 
 const RIBBON_VERT = /* glsl */ `

@@ -31,6 +31,7 @@ import { packIdOfRoot } from '../world/layoutStream.ts';
 import { farCopyWords } from '../world/landmarkMath.ts';
 import { EditorGhost, type GhostDeps } from '../world/placeGhost.ts';
 import { patchOfBounds, clearRadius, type Patch } from '../world/housePlace.ts';
+import { houseGround } from '../world/deeds.ts';
 import { destinationFile, rowFromEditor, type EditorSource } from '../world/permanentEdit.ts';
 import { PLACEMENT_KEY_PREFIX, placementKey, scaleOf as scaleOfRow, toGame as placementToGame, writtenScale, type PlacementLayer, type PlacementRow } from '../story/placements.ts';
 import { gameToRawX, gameToRawZ, rawToGameX, rawToGameZ } from '../story/waypoints.ts';
@@ -569,7 +570,7 @@ export class Editor {
         // Another world's pack known to the streamer before a row of it stands, as the hand hands it over (an imports pack too).
         if ((got.src.pack === 'world' && got.src.from) || got.src.pack === 'imported') w.streamer?.useFromPack(got.pack);
         // A building stands as the hand stands one: its doorstep on the ground at its own size, its patch's plants kept off.
-        const clear = got.building && got.bounds ? clearRadius(patchOfBounds(got.bounds)) : undefined;
+        const clear = got.building && got.bounds ? clearRadius(houseGround(got.src.model ?? '', patchOfBounds(got.bounds))) : undefined;
         return { key, id: got.src.thing ?? got.src.model ?? 'place', src: got.src, bounds: got.bounds, water: meantForWater(e.m || e.id), building: got.building, clear };
       },
       near: (cx, cz, reach, keys) => me.brushNear(cx, cz, reach, keys),
@@ -2528,7 +2529,7 @@ export class Editor {
       name: entryName(e),
       src: got.src,
       bounds,
-      patch: got.building && bounds ? patchOfBounds(bounds) : null,
+      patch: got.building && bounds ? houseGround(got.src.model ?? '', patchOfBounds(bounds)) : null,
       building: got.building,
       passable: got.passable,
       q,

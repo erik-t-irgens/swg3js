@@ -166,6 +166,11 @@ for (const p of programs) {
 }
 
 // ---------------------------------------------------------------- 4. the switches and the not-ported list
+// The blade's white core is begun inside the hilt by the share its base fades in over, or a gap shows at the hilt's end.
+{
+  const base = Number(/^const BASE_FADE = ([\d.]+);/m.exec(readFileSync(new URL('../../../src/combat/saberBlade.ts', import.meta.url), 'utf8'))?.[1]);
+  ok(base === PROGRAM_NUMBERS.blade.tipIn && glsl('src/combat/saberBlade.ts', 'RIBBON_FRAG').includes(`smoothstep(0.0, ${base}, vUv.y)`), "blade: the share its core is begun inside the hilt by is the share both programs fade its base in over");
+}
 for (const k of ['lava', 'marks', 'blades', 'particles', 'tunnel'] as const) ok(typeof LOOKS_AT_LOAD[k] === 'boolean', `the ${k} part is a switch taken at load (localStorage['swg.gpu.${k}'])`);
 for (const k of ['sky', 'water', 'clouds', 'volumetrics', 'wetness', 'sway', 'grass', 'force', 'vehicleDust', 'roomAir', 'previewDof', 'effects']) ok(typeof NOT_PORTED[k] === 'string' && NOT_PORTED[k].length > 10, `gpu() says what is not ported: ${k}`);
 ok(/Force lightning/.test(NOT_PORTED.force) && /remake/.test(NOT_PORTED.grass), "the not-ported list names the owner's overhaul of the Force and the plant sprites' remake");

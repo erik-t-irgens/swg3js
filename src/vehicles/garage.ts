@@ -27,7 +27,7 @@ import { lavaImmuneTemplate, setImmunityCatalogue } from '../world/lavaImmunity'
 import { RIG_HULL_TUNE, RigHull, assembleRigModel, hullJointOf, pieceVolumes } from './rigHull.ts';
 import { POD_COCKPIT_JOINT, POD_SEAT, isPod, podGait, seatPod, type PodGait } from './podSeat.ts';
 import type { TravelRig } from '../world/travelTerminal.ts';
-import { SHIPS_FLOWN_TOO, SHIPS_MISDRAWN } from './garageShips.ts';
+import { garageShip } from './garageShips.ts';
 import { markSeeInside } from '../sky/air/airHazeMath.ts';
 import { loadHullShapes, markShapes } from './hullShapes.ts';
 
@@ -269,13 +269,13 @@ export class Garage {
         const modelByFile = new Map((manifest.models ?? []).map((m) => [m.file, m]));
         const packed = new Set(manifest.ships.map((sh) => sh.id));
         for (const sh of manifest.ships) {
-          if (packed.has(SHIPS_MISDRAWN[sh.id])) continue;
-          const flownToo = SHIPS_FLOWN_TOO[sh.id];
+          const listed = garageShip(sh, packed);
+          if (!listed) continue;
           const im = sh.interior?.file ? modelByFile.get(sh.interior.file) : undefined;
           const hull = modelByFile.get(sh.file);
           g.vehicles.push({
             id: sh.id,
-            label: flownToo ?? `${sh.label} (${sh.class})`,
+            label: listed.label,
             kind: 'ship',
             inferred: true,
             source: 'ship',
@@ -298,7 +298,7 @@ export class Garage {
             riderPose: 'space_sitting',
             // Only with the components to resolve it against: a fit whose names cannot be looked up would hang nothing.
             fit: sh.fit && g.components.length ? sh.fit : null,
-            ...(sh.npc && !flownToo ? { npc: true } : {}),
+            ...(listed.npc ? { npc: true } : {}),
           });
         }
       }

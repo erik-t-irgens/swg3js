@@ -247,9 +247,9 @@ function makeSfp(width: number, height: number, pivotX: number, pivotZ: number, 
   const box = (times: number) => ({ hx: 24 * times, hz: 20 * times, cx: 1, cz: 0 });
   const row = (id: string, model: string | null, own: typeof patch | null = patch): DeedRow => ({ id, name: id, named: true, desc: '', makes: '', model, layout: null, lots: 0, upkeep: 0, zones: [], foot: null, patch: own });
   const deeds = [row('bare_deed', 'ply_tree', null), row('tree_deed', 'ply_tree'), row('hut_deed', 'ply_hut'), row('ply_bare', 'ply_bare', null)];
-  const wide = box(2.7), hut = box(1.55), small = box(0.6);
+  const wide = box(2.7), hut = box(1.75), small = box(0.6);
   ok(houseGround('ply_tree', wide, deeds) === patch, 'a tree house stands on the ground its deed asks for, whichever of its deeds says one');
-  ok(houseGround('ply_hut', hut, deeds) === hut && houseGround('ply_hut', small, deeds) === small, "a house whose walls stand a little past its deed's ground, or well inside it, on its own model's box");
+  ok(houseGround('ply_hut', hut, deeds) === hut && houseGround('ply_hut', small, deeds) === small, "a house whose walls stand past its deed's ground as far as any does (a witches' hut, 1.75 times), or well inside it, on its own model's box");
   ok(houseGround('ply_bare', wide, deeds) === wide && houseGround('ply_no_deed', wide, deeds) === wide && houseGround('ply_tree', wide, []) === wide, 'as does one whose deed has no ground, one no deed makes, and any before the deeds are read');
   const world = readFileSync(new URL('../../../src/world/world.ts', import.meta.url), 'utf8');
   const place = world.slice(world.indexOf('async placeBuilding('), world.indexOf('unplaceBuilding(key: string)'));

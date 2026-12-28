@@ -125,8 +125,8 @@ const CROWN_TIMES = 2;
  * The ground a building stands on: its model's own box, which is where its walls are, unless the box reaches over
  * `CROWN_TIMES` as far as the ground its deed asks for, and then that ground. The two Wookiee tree houses are crowns on a
  * trunk: their boxes reach 86 and 162 metres where their deeds ask for 31, and by the box the ground under the crown, and
- * everything planted on it, would count as the house's. The walls of every other house stand within one and a half times
- * its deed's ground.
+ * everything planted on it, would count as the house's. The walls of every other house stand within one
+ * and three quarter times its deed's ground (the two witches' huts; the next is at its own size).
  */
 export function houseGround(model: string, box: Patch, deeds: readonly DeedRow[] = rows): Patch {
   const asked = deeds.find((d) => d.model === model && d.patch)?.patch;

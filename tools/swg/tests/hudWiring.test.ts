@@ -318,9 +318,8 @@ const pkg = JSON.parse(read('package.json')) as { scripts: Record<string, string
     ['a lift shaft and a speeder at once', (s) => void ((s.lift = true), (s.near = 'mount')), 'E the lift'],
     ['noclip', (s) => void (s.noclip = true), 'N noclip off | = faster | - slower'],
     // Aboard a ship's rooms, and out in space on foot.
-    ['aboard the rooms', (s) => void (s.aboard = true), 'E step out'],
+    ['aboard the rooms', (s) => void ((s.aboard = true), (s.shipMenu = 'here')), 'P ship menu'],
     ['aboard, at the controls', (s) => void ((s.aboard = true), (s.atControls = true)), 'E take the controls'],
-    ['aboard in space', (s) => void ((s.aboard = true), (s.shipMenu = 'here')), 'E step out | P ship menu'],
     ['boots on a surface', (s) => void ((s.boots = true), (s.shipMenu = 'here')), 'E boots off | Space let go | P ship menu'],
     ['boots, a ship beside you', (s) => void ((s.boots = true), (s.bootsReach = true), (s.shipMenu = 'here')), 'E climb in | Space let go | P ship menu'],
     ['adrift', (s) => void ((s.eva = true), (s.shipMenu = 'here')), 'E gravity boots | Q brake | P ship menu'],

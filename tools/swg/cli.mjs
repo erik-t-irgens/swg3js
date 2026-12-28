@@ -6737,7 +6737,7 @@ switch (cmd) {
     const { ships, skipped } = buildShips(templates, { convert, interiorOf, convertInterior, furnitureOf, extrasOf, weaponOf, chassisOf }, { log: console.log, limit });
     // The NPC-only hulls (npcships.mjs `npcOnlyHullPicks`): a hull for every appearance an NPC type flies that no player
     // hull shares, and for the End of War's ships that name no garage hull, converted as a player hull is but with no
-    // rooms, marked `npc` so the garage never lists them, and given to the NPC types and the NPC tab. Not with --limit,
+    // rooms, marked `npc` (the garage offers those of them `garageShips.ts` names), and given to the NPC types and the NPC tab. Not with --limit,
     // whose manifest is part of the pack; a --match run takes the ones it matches and keeps the rest.
     const npcTemplates = vfs.list('object/ship/shared_').filter((p) => /^object\/ship\/shared_[^/]+\.iff$/.test(p) && (/_tier\d+\.iff$/.test(p) || Object.hasOwn(END_OF_WAR, p.replace(/^.*\/shared_/, '').replace(/\.iff$/, ''))));
     const appearanceAt = (t) => resolveTemplateString(vfs, t, ['appearanceFilename'], cache);

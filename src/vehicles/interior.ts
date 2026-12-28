@@ -144,6 +144,8 @@ export class ShipInterior {
   private readonly cellNames = new Map<number, string>();
   /** The manifest's frame to the hull's: the garage re-centres a hull model, so its rooms' portals sit off by this. */
   private readonly modelOffset = new THREE.Vector3();
+  /** The half turn the garage gave a hull authored back to front (`HULLS_FACING_BACK`); none for every other. */
+  private readonly modelTurn = new THREE.Quaternion();
 
   /**
    * @param frame the object whose frame the room's physics is in: the hull's group.
@@ -438,17 +440,18 @@ export class ShipInterior {
     const v = this.host;
     v.group.updateMatrixWorld(true);
     const groupInverse = new THREE.Matrix4().copy(v.group.matrixWorld).invert();
-    let modelOffset = new THREE.Vector3();
     v.group.traverse((o) => {
       const cell = cellIndexOf(o);
       if (cell > 0) {
         const name = hardpointNameOf(o);
         if (name !== null) this.hardpoints.push({ cell, name, pos: o.getWorldPosition(new THREE.Vector3()).applyMatrix4(groupInverse) });
       }
-      // The model node the garage re-centred: its position is the offset from the manifest's frame.
-      if (cell === -1 && o.parent === v.group && o.children.some((c) => cellIndexOf(c) >= 0)) modelOffset = o.position.clone();
+      // The model node the garage re-centred, and turned where the hull faced back: how it stands is the way out of the manifest's frame.
+      if (cell === -1 && o.parent === v.group && o.children.some((c) => cellIndexOf(c) >= 0)) {
+        this.modelOffset.copy(o.position);
+        this.modelTurn.copy(o.quaternion);
+      }
     });
-    this.modelOffset.copy(modelOffset);
     const byCell = new Map<number, string[]>();
     for (const hp of this.hardpoints) (byCell.get(hp.cell) ?? byCell.set(hp.cell, []).get(hp.cell)!).push(hp.name);
     if (this.hardpoints.length) console.info(`ship interior hardpoints: ${[...byCell.entries()].map(([c, names]) => `cell ${c}: ${names.join(', ')}`).join('; ')}`);
@@ -474,7 +477,7 @@ export class ShipInterior {
             break;
           }
         }
-        this.lights.push({ pos: new THREE.Vector3(l.position[0], l.position[1], l.position[2]).add(modelOffset), color: new THREE.Color(l.color[0], l.color[1], l.color[2]).getHex(), intensity: 9 * at3 * ROOM_LIGHT_SCALE, distance: range, cell: c.index });
+        this.lights.push({ pos: this.fromModel(new THREE.Vector3(l.position[0], l.position[1], l.position[2])), color: new THREE.Color(l.color[0], l.color[1], l.color[2]).getHex(), intensity: 9 * at3 * ROOM_LIGHT_SCALE, distance: range, cell: c.index });
       }
     }
     if (this.lights.length) console.info(`ship interior: ${this.lights.length} room lights`);
@@ -555,7 +558,12 @@ export class ShipInterior {
 
   /** Ride to one of a lift's stops: the spot through that doorway, in the hull's frame. */
   rideLift(stop: LiftStop): THREE.Vector3 {
-    return stop.at.clone().add(this.modelOffset);
+    return this.fromModel(stop.at.clone());
+  }
+
+  /** A place of the manifest's frame carried into the hull's, in place. */
+  private fromModel(at: THREE.Vector3): THREE.Vector3 {
+    return at.applyQuaternion(this.modelTurn).add(this.modelOffset);
   }
 
   /** A world-space point in the hull's frame. */
