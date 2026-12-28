@@ -939,7 +939,17 @@ export class World {
   private readonly groundWait = new GroundWait();
   private exclusions: Exclusion[] = [];
   pack: AssetPack | null = null;
-  packStatus = 'no pack';
+  /** What the pack's loading has come to, in a word; null from the first frame a world streams, which then says it itself. */
+  private packWord: string | null = 'no pack';
+  /** What is loaded and standing, in words, worked out when somebody asks (the console's `__stats.pack`). */
+  get packStatus(): string {
+    if (this.packWord !== null) return this.packWord;
+    return `${this.packBase}; ${this.layoutStream?.status ?? ''}${this.particles ? `; ${this.particles.status}` : ''}`;
+  }
+  /** Whether the pack is still being read, with no word built to ask it. */
+  get packLoading(): boolean {
+    return this.packWord === 'loading';
+  }
   /** How far the pack's own loading has got, 0 to 1, by stage; the loading screen reads it. */
   packProgress = 1;
   private packBase = '';
@@ -2354,7 +2364,7 @@ export class World {
   async loadPack(spawn: THREE.Vector3, opts: { keepOff?: Promise<DressingKeep | null>; auto?: boolean } = {}): Promise<THREE.Vector3 | null> {
     const token = this.loadToken;
     const planet = this.planet;
-    this.packStatus = 'loading';
+    this.packWord = 'loading';
     this.packProgress = 0;
     // (The planet wave) This screen's one deadline for its looks begun with it (`beginLookScreen`): every wait on a look it
     // shows (the bodies' kits, bakes and programs, a put-off planet's flat picture) is bounded by it, a minute from here.
@@ -2448,7 +2458,7 @@ export class World {
         await this.loadAddedZone(planet, spawn, token);
         if (token !== this.loadToken) return null;
       }
-      this.packStatus = planet.addedZone ? 'a zone of yours' : planet.borrowSky ? 'sky only' : 'no pack';
+      this.packWord = planet.addedZone ? 'a zone of yours' : planet.borrowSky ? 'sky only' : 'no pack';
       this.packProgress = 1;
       return null;
     }
@@ -2871,7 +2881,7 @@ export class World {
 
     for (const st of structures) this.placeStructure(st.model, st.x, st.z, st.rot);
     this.packBase = `${scatter.length} scatter models, ${structures.length} structures${this.terrain.swg ? ', SWG terrain' : ''}`;
-    this.packStatus = this.packBase;
+    this.packWord = this.packBase;
     this.packProgress = 1;
     // An arrival with no place of its own was looked for on the stand-in ground, before the converted ground was attached
     // above: it is judged again on the real one (the flattest dry spot near the centre), and that is where open ground is
@@ -3331,7 +3341,7 @@ export class World {
     this.cameraRoomRule = null;
     surfaces.sweep();
     this.pack = null;
-    this.packStatus = 'no pack';
+    this.packWord = 'no pack';
     if (this.creatures) {
       this.sceneAdds.unwatch(this.creatures.group);
       this.creatures.onModel = null;
@@ -4580,7 +4590,7 @@ export class World {
    */
   looksHeld(): boolean {
     if (!GPU.webgpu) return false;
-    return lookScreenHolds(performance.now(), this.looksMaking > 0 || (!!this.planet?.space && this.packStatus === 'loading'));
+    return lookScreenHolds(performance.now(), this.looksMaking > 0 || (!!this.planet?.space && this.packLoading));
   }
   /** Pass 2, wave 5 (maker L): this sky's bodies drawn whole in their looks (WebGPU alone), and a space zone's planets. */
   lookBodies: GpuLookBodySet | null = null;
@@ -10766,7 +10776,7 @@ export class World {
     return cullOn('seenTiers') && this.portals ? this.portals.actors.levelOf(root) : -1;
   }
 
-  /** Draw the furniture per building, or everywhere as before, as the switch now says: only a change does anything. */
+  /** Draw the furniture with its building's rooms, or everywhere where the rooms' cull is off: only a change does anything. */
   syncFurniture(): void {
     this.layoutStream?.syncFurniture(furnitureOn());
   }
@@ -12253,7 +12263,7 @@ export class World {
    * where the solids come a few a frame: only what stands that near the point counts, or a cave 680 m off would hold them up.
    */
   settled(pos: THREE.Vector3, solidWithin = Infinity): boolean {
-    if (this.packStatus === 'loading') return false;
+    if (this.packLoading) return false;
     const pcx = Math.floor(pos.x / CHUNK_SIZE);
     const pcz = Math.floor(pos.z / CHUNK_SIZE);
     if (!this.planet.space) for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) if (!this.chunks.has(`${pcx + dx},${pcz + dz}`)) return false;
@@ -12306,7 +12316,7 @@ export class World {
     let swept = false;
     for (; ;) {
       const ls = this.layoutStream;
-      if (this.packStatus !== 'loading' && (!ls || (ls.loadedAround(pos.x, pos.z) && ls.collidersPending === 0))) {
+      if (!this.packLoading && (!ls || (ls.loadedAround(pos.x, pos.z) && ls.collidersPending === 0))) {
         const shown = !ls || ls.loadedAround(pos.x, pos.z, true);
         if (shown || !swept || this.programs.pending) {
           // Cascades and the wet wrap first, then the programs: everything the queue is still holding
@@ -12816,7 +12826,7 @@ export class World {
       // waits for what stands round where it stopped before the ship is handed back.
       // Behind a screen or a jump's tunnel the solids are made with no limit of time; in play they have a share of the frame's.
       if (!this.streamHold) this.layoutStream.update(playerPos, this.cellState?.building ?? null, this.playerWaiting() ? Infinity : dt);
-      this.packStatus = `${this.packBase}; ${this.layoutStream.status}${this.particles ? `; ${this.particles.status}` : ''}`;
+      this.packWord = null;
       // A tier's shadow batch filled for at most `buildSliceMs` of this frame; nothing to do once every one is whole.
       this.shadowBatches.build();
       perf.end(SEC.layout);
@@ -13397,15 +13407,18 @@ export class World {
     this.mobilesAt = mv;
     at.peers = pv;
     at.player = alive;
-    this.livingList.length = 0;
-    if (!this.playerTarget.dead) this.livingList.push(this.playerTarget);
-    if (this.creatures) for (const c of this.creatures.creatures) this.livingList.push(c);
+    // Written over from the start and cut to length at the end: emptied first, it would grow its room again every frame.
+    const list = this.livingList;
+    let n = 0;
+    if (!this.playerTarget.dead) list[n++] = this.playerTarget;
+    if (this.creatures) for (const c of this.creatures.creatures) list[n++] = c;
     // A mobile whose model is still loading neither thinks nor is fought over (the manager bumps its version when one is up),
     // nor one lying down and out (the companion, `Mobile.downable`: the version moves when it goes down and gets up).
-    if (this.mobiles) for (const m of this.mobiles.live) if (m.ready && !m.downed) this.livingList.push(m);
-    if (this.npcs) for (const n of this.npcs.npcs) this.livingList.push(n);
+    if (this.mobiles) for (const m of this.mobiles.live) if (m.ready && !m.downed) list[n++] = m;
+    if (this.npcs) for (const f of this.npcs.npcs) list[n++] = f;
     // The other players: on this world, with a body made, whatever they are standing in or riding.
-    for (const p of peers.living) this.livingList.push(p);
+    for (const p of peers.living) list[n++] = p;
+    list.length = n;
     if (this.hitWatch && gained) this.watchHits();
     return this.livingList;
   }
@@ -13421,12 +13434,16 @@ export class World {
   npcTargets(living: readonly Living[]): readonly Living[] {
     const prey = this.peers().prey;
     const out = this.npcList;
-    out.length = 0;
-    // Emptied before the plain list is handed back, too: kept full, it would hold the last bodies and
+    // Emptied before the plain list is handed back: kept full, it would hold the last bodies and
     // peers it was filled with -- through an unload and at the select screen -- until prey came back.
-    if (!prey.length) return living;
-    for (let i = 0; i < living.length; i++) out.push(living[i]);
-    for (let i = 0; i < prey.length; i++) if (!(prey[i] as { listed?: boolean }).listed) out.push(prey[i]);
+    if (!prey.length) {
+      out.length = 0;
+      return living;
+    }
+    let n = 0;
+    for (let i = 0; i < living.length; i++) out[n++] = living[i];
+    for (let i = 0; i < prey.length; i++) if (!(prey[i] as { listed?: boolean }).listed) out[n++] = prey[i];
+    out.length = n;
     return out;
   }
 

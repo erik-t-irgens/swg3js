@@ -5,9 +5,10 @@
 //
 // Each resolve draws into a history target of the pass's own, two of them taken in turn (the one drawn last frame read, the
 // other written): its colour, and beside it in a second output the distance of each pixel's surface (and under the upscaled
-// smoothing its lock), which next frame's depth test reads. The colour is then copied into the chain's buffer, since the bloom
-// after it adds into the picture it is handed and the history must stay as it was resolved. Only the mode drawing holds targets
-// the picture's size; the other mode's stand at a pixel, made and warmed so a change of mode builds nothing.
+// smoothing its lock), which next frame's depth test reads. The passes after it read that colour where it stands (`own`,
+// `chainWalkGpu.ts`), and none may write it: next frame's resolve reads it as it was resolved, and light laid over it once would be
+// gathered again on every frame after. A pass that draws into the picture it is handed is given a copy (`copyOwn`). Only the mode
+// drawing holds targets the picture's size; the other mode's stand at a pixel, made and warmed so a change of mode builds nothing.
 //
 // Memory at 1600 by 900: the full smoothing 20 bytes a pixel (two colours of 8, two distances of 2), 29 MB; the upscaled one 24
 // (its distance and lock 4 each), 35 MB, its scene and the buffers before it at its share. Nothing here is loaded on the WebGL
@@ -53,7 +54,7 @@ function history(name: string, auxFormat: THREE.PixelFormat): History {
   return { rt: [historyTarget(`${name}.0`, auxFormat), historyTarget(`${name}.1`, auxFormat)], last: 0, live: false };
 }
 
-/** What the pass did, for `__debug.gpu()` and the tests. */
+/** What the pass did, for `__debug.gpu()` and the tests (`copies`: how often a pass after it needed its picture copied, `copyOwn`). */
 export const TAA_STATS = { resolved: 0, resets: 0, copies: 0, resizes: 0 };
 
 /**
@@ -83,6 +84,8 @@ export class GpuTaaPass implements FxPass {
   private readonly motion: THREE.Texture | null;
   /** The next resolve takes the new frame whole (made, resized, a mode changed). */
   private fresh = true;
+  /** The history drawn last, whose colour is the smoothed picture: read by the passes after this one and written by none. */
+  own: THREE.WebGLRenderTarget | null = null;
 
   constructor(renderer: Any, sceneTarget: THREE.RenderTarget, settings: FxSettings) {
     this.renderer = renderer;
@@ -177,12 +180,15 @@ export class GpuTaaPass implements FxPass {
     h.last = 1 - h.last;
     this.fresh = false;
     TAA_STATS.resolved++;
-    // The smoothed picture into the chain's buffer, which the bloom adds into; the history stays as resolved.
-    if (output !== null) {
-      r.copyTextureToTexture(write.textures[0], output.texture);
-      TAA_STATS.copies++;
-    }
+    this.own = write as THREE.WebGLRenderTarget;
     return output !== null;
+  }
+
+  /** The smoothed picture copied into a buffer of the chain's, for a pass after this one that draws into what it is handed. */
+  copyOwn(ctx: FxFrameContext, into: THREE.WebGLRenderTarget): void {
+    // (Asked only in a frame this pass has drawn in, which is what sets `own`.)
+    (ctx.renderer as Any).copyTextureToTexture(this.own!.texture, into.texture);
+    TAA_STATS.copies++;
   }
 
   setSize(width: number, height: number, settings: FxSettings): void {
@@ -243,6 +249,7 @@ export class GpuTaaPass implements FxPass {
 
   dispose(): void {
     for (const h of [this.full, this.up]) for (const t of h.rt) t.dispose();
+    this.own = null;
     this.gFull.material.dispose();
     this.gUp.material.dispose();
     const at = LIVE_PASSES.indexOf(this);

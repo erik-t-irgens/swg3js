@@ -204,7 +204,7 @@ const { HULL_SHAPES_FORMAT, packShell } = await import('../../../src/vehicles/hu
 const STREAM = 'src/world/layoutStream.ts';
 type StreamModule = typeof import('../../../src/world/layoutStream.ts');
 /** The streamer as it stood before there was a queue; null where git cannot give it. */
-const before = await loadOld<StreamModule>([STREAM], STREAM, 'ffe84e1');
+const before = await loadOld<StreamModule>([STREAM, 'src/world/furnitureHost.ts'], STREAM, 'ffe84e1');
 /** Today's with nothing made at once, however near it is. */
 const nothingAtOnce = await withFault<StreamModule>(STREAM, 'const waits = job.near > reach;', 'const waits = true;');
 let clock = 0;

@@ -32,19 +32,24 @@ export function isHangState(state: string): boolean {
   return Object.prototype.hasOwnProperty.call(HANG_STATES, state);
 }
 
-/** A figure's size against the human male's (its hips' rest height over his 1.002 m, times its own scale), kept a skeleton. */
+/**
+ * A figure's size against the human male's: its hips' rest height over his 1.002 m, times its own scale. The rest height is
+ * worked out once a rig and kept under the rig itself, whose rest pose is written when it is made and never again: the rest
+ * skeleton is made afresh for every asking, so an answer kept under that would never be found. The scale is read each time,
+ * since a body may be resized.
+ */
 const HIPS = new WeakMap<object, number>();
 export function figureScaleOf(rig: { readonly root: THREE.Object3D; restSkeleton(): TargetSkeleton }): number {
-  const skel = rig.restSkeleton();
-  let k = HIPS.get(skel);
+  let k = HIPS.get(rig);
   if (k === undefined) {
+    const skel = rig.restSkeleton();
     k = 1;
     const at = skel.joints.findIndex((j) => j.name === 'root');
     if (at >= 0) {
       const y = restWorld(skel).p[at * 3 + 1];
       if (y > 0.2) k = y / LEDGE_REST.hips;
     }
-    HIPS.set(skel, k);
+    HIPS.set(rig, k);
   }
   return k * rig.root.scale.y;
 }

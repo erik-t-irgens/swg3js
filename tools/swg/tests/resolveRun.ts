@@ -219,7 +219,8 @@ export const kept = (k: Kit, v: unknown): unknown => {
 };
 /** The module's two graph makers over the stand-in, each answering its fragment's function: hand it a texture coordinate. */
 export interface Graphs {
-  resolve(m0: Record<string, unknown>, u: unknown, s: unknown): (u: number, v: number) => TailOut;
+  /** `low`: the twin drawn for an eye under every cloud. */
+  resolve(m0: Record<string, unknown>, u: unknown, s: unknown, low?: boolean): (u: number, v: number) => TailOut;
   motion(m0: Record<string, unknown>, u: unknown, s: unknown): (u: number, v: number) => number[];
 }
 /**
@@ -231,6 +232,8 @@ export function graphsOf(text: string, k: Kit, texOf: (t: unknown) => Tex): Grap
   const E = k.env as Record<string, (...a: unknown[]) => Nd>;
   let at: Nd = k.nv([0.5, 0.5]);
   let body: (() => unknown) | null = null;
+  /** A graph's fragment is running: a function called in it runs there and then, and its answer is read by name. */
+  let running = false;
   const reader = (t: Tex): unknown => ({
     load: (p: Nd): Nd => k.nv(t.at(p.n[0], p.n[1]).slice()),
     sample: (p: Nd) => ({
@@ -243,8 +246,9 @@ export function graphsOf(text: string, k: Kit, texOf: (t: unknown) => Tex): Grap
   const TSL: Record<string, unknown> = {
     ...k.env,
     Fn: (f: () => unknown) => () => {
-      body = f;
-      const out = { toConst: () => out, get: () => null };
+      if (!running) body = f;
+      const got = running ? (f() as Record<string, unknown>) : null;
+      const out = { toConst: () => out, get: (name: string) => (got === null ? null : got[name]) };
       return out;
     },
     uv: () => at,
@@ -270,12 +274,17 @@ export function graphsOf(text: string, k: Kit, texOf: (t: unknown) => Tex): Grap
     if (!f) throw new Error('no fragment in the graph');
     return (u, v) => {
       at = k.nv([u, v]);
-      return f();
+      running = true;
+      try {
+        return f();
+      } finally {
+        running = false;
+      }
     };
   };
   return {
-    resolve: (m0, u, s) => {
-      const f = made(() => M.resolveGraph(m0, u, s, E.o)) as (u: number, v: number) => { light: Nd; dist: Nd };
+    resolve: (m0, u, s, low = false) => {
+      const f = made(() => M.resolveGraph(m0, u, s, E.o, low)) as (u: number, v: number) => { light: Nd; dist: Nd };
       return (x, y) => {
         const out = f(x, y);
         return { light: out.light.n, dist: out.dist.n };

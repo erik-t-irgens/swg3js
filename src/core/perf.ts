@@ -77,6 +77,8 @@ const SECTION_DEFS = [
   // The scene's one matrix walk a frame, made just before the shadow pass (the performance pass's sixth wave), so the
   // `shadows` line under it is the shadow pass and nothing else.
   { key: 'sceneWalk', parent: 'portals' },
+  // Every drawn body's bones written for the card, straight after that walk (`bonePool.ts`).
+  { key: 'bones', parent: 'portals' },
   { key: 'shadows', parent: 'portals' },
   // The work round each shadow pass (the sixth wave's hooks: the batches following their sources and swapping their
   // casting, the cascades' holds told what was drawn), timed apart so neither line hides the other's cost.

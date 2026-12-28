@@ -14,7 +14,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { HALL, THREE, boxGeo, loadedOf, makeStreamer, type Harness, type SnapshotObject } from './streamHarness.ts';
+import { HALL, THREE, boxGeo, loadedOf, makeStreamer, withoutDoubles, type Harness, type SnapshotObject } from './streamHarness.ts';
 import { REPO } from './oldModules.ts';
 import { fileByState } from '../../../src/world/worldState.ts';
 import { setSolidRows, setWorldSolidRows, solidRuleOf } from '../../../src/world/walkThrough.ts';
@@ -63,11 +63,11 @@ const rockTop = (h: Harness) => h.rayDown(ROCK.x, ROCK.z, 50);
 
 // ---- day one ------------------------------------------------------------------------------------------------------------
 const OLD = 'cfa55f3';
-/** The hash of cfa55f3's own trace of this scene, recorded from its streamer out of git (what a checkout with no history is held to). */
-const OLD_TRACE = '71fe625da282771667f19a2b8a140219b40b1e3c';
+/** The hash of cfa55f3's own trace of this scene, its hidden doubles left out, recorded from its streamer out of git (what a checkout with no history is held to). */
+const OLD_TRACE = '8cef5fc2fd0b0ab0c7be0da7643e8036b54e72b5';
 {
   async function oldStreamer(): Promise<(new (...args: any[]) => any) | null> {
-    const files = ['src/world/layoutStream.ts', 'src/world/levelGroup.ts'];
+    const files = ['src/world/layoutStream.ts', 'src/world/levelGroup.ts', 'src/world/furnitureHost.ts'];
     const texts = new Map<string, string>();
     try {
       for (const f of files) texts.set(f, execFileSync('git', ['show', `${OLD}:${f}`], { cwd: REPO, encoding: 'utf8', maxBuffer: 1 << 26, stdio: ['ignore', 'pipe', 'ignore'] }).replace(/\r\n/g, '\n'));
@@ -92,7 +92,7 @@ const OLD_TRACE = '71fe625da282771667f19a2b8a140219b40b1e3c';
     }
   }
   const picture = (x: Harness): string =>
-    x.scene.children
+    withoutDoubles(x)
       .map((c) => {
         const m = c as THREE.InstancedMesh;
         return [c.type, m.isInstancedMesh ? m.count : -1, m.isInstancedMesh ? Array.from(m.instanceMatrix.array as Float32Array, (v) => v.toFixed(5)).join(',') : '', c.visible, m.castShadow, c.layers.mask, c.name].join('|');
@@ -242,8 +242,7 @@ const OLD_TRACE = '71fe625da282771667f19a2b8a140219b40b1e3c';
     ok(c.hidden.size === 2 && c.hidden.has(2) && c.hidden.has(5), "a piece's own key names that copy's piece alone");
     const h = await makeStreamer(two, extra({ hidden }));
     await h.settle(at, 30);
-    // A thing in a room holds two slots (its building's furniture mesh and the old rule's one), so drawn is any.
-    ok(h.meshesAt(62, -60) === 0 && h.meshesAt(62, 60) > 0, "hidden at the arrival, one copy's room crate draws nothing while the other copy's draws");
+    ok(h.meshesAt(62, -60) === 0 && h.meshesAt(62, 60) === 1, "hidden at the arrival, one copy's room crate draws nothing while the other copy's draws");
     ok(h.meshesAt(36, 60) === 0 && h.rayDown(36, 60, 50) === null && h.meshesAt(36, -60) === 1 && h.rayDown(36, -60, 50) !== null, 'and the other way round for the crates by their doors: drawn and solid only in the copy that keeps it');
   }
   {
@@ -252,7 +251,7 @@ const OLD_TRACE = '71fe625da282771667f19a2b8a140219b40b1e3c';
     const h = await makeStreamer(two, extra({ hidden }));
     await h.settle(at, 30);
     ok(h.meshesAt(36, -60) === 0 && h.rayDown(36, -60, 50) === null && h.meshesAt(62, -60) === 0, 'neither of its pieces stands');
-    ok(h.meshesAt(36, 60) === 1 && h.rayDown(36, 60, 50) !== null && h.meshesAt(62, 60) > 0, "and the other copy's both do");
+    ok(h.meshesAt(36, 60) === 1 && h.rayDown(36, 60, 50) !== null && h.meshesAt(62, 60) === 1, "and the other copy's both do");
   }
   {
     const h = await makeStreamer(two, extra());

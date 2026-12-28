@@ -410,7 +410,24 @@ const portalBuilding = (withDoor: boolean): Record<string, unknown> & { interior
   look(0, 1.6, -3, 0, 1.6, -4);
   portals.cameraCell({ building: shut, cell: 1 } as never, camera.position, camera.position, [shut] as never);
   portals.computeVisibility(camera, [shut] as never);
+  // Asked before the draw, by what is made for the world alone (the haze's grid, the clouds): the answer the draw itself goes by.
+  const told = [portals.noWayOut(shut as never), portals.noWayOut(null), portals.noWayOut(near as never)];
+  // The sky's own question: a window in a room in view is sky though no way out is, and one in a room out of view is none.
+  const sky = (...w: number[]): string => {
+    (shut.model as { windows?: Uint8Array | null }).windows = w.length ? Uint8Array.from(w) : null;
+    return `${portals.noWayOut(shut as never)} ${portals.noSky(shut as never)}`;
+  };
+  const away = [sky(), sky(0, 0, 1), sky(0, 1, 0)];
+  look(0, 1.6, -3, 0, 1.6, 4);
+  portals.computeVisibility(camera, [shut] as never);
+  const through = [sky(), sky(0, 0, 1)];
+  sky();
+  look(0, 1.6, -3, 0, 1.6, -4);
+  portals.computeVisibility(camera, [shut] as never);
+  ok(away.join() === 'true true,true true,true false' && through.join() === 'true true,true false', `no sky is said to be in view only where no room in view has a window: turned from the door ${away.join(', ')}; through the door to the next room ${through.join(', ')}`);
+  ok(portals.noSky(null) === false && portals.noSky(near as never) === false, 'and never outside, nor of another building');
   const inside = frame(shut, [shut]);
+  ok(told.join() === 'true,false,false' && portals.worldSkipped && portals.noWayOut(shut as never) === false, "asked before the draw whether any way out is in view the renderer says none, and only for the building the camera is in and the frame worked out; a frame later the answer is worked out again");
   ok(portals.worldSkipped && inside.length === 1 && inside[0].drew[0] === pool.pointShadows[0] && inside[0].interiorShown, `inside with no exit in view (the world skipped: ${portals.worldSkipped}), the rooms' own pass still draws the lamp's map with the rooms shown`);
   // Nothing lit casts: no rooms' pass at all.
   pool.clear();

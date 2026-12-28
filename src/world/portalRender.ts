@@ -844,8 +844,8 @@ export class PortalRenderer {
       hooks?.after(false, false);
       return;
     }
-    // The rooms of the building the camera is in cast into the sun's shadows only with furniture drawn
-    // everywhere, as before (commit 2b): no room is lit by the sun, and the shell outside casts the same shadow.
+    // The rooms of the building the camera is in cast into the sun's shadows only where the rooms' cull is off and
+    // everything is drawn everywhere: no room is lit by the sun, and the shell outside casts the same shadow.
     if (furnitureOn()) view = null;
     if (view) this.showInterior(view, true);
     r.shadowMap.needsUpdate = true;
@@ -980,7 +980,31 @@ export class PortalRenderer {
     if (scene.matrixWorldAutoUpdate) scene.updateMatrixWorld();
     perf.end(SEC.sceneWalk);
     scene.matrixWorldAutoUpdate = false;
+    perf.begin(SEC.bones);
     if (GPU.webgpu) GPU.rt!.bones.frame(scene, false);
+    perf.end(SEC.bones);
+  }
+
+  /** Whether the visible set was worked out for this very frame and for the building the camera is in (null = outside). */
+  private setIsFor(view: Building | null): boolean {
+    return this.visFresh && this.vis.result.valid && this.vis.result.inside === view;
+  }
+
+  /**
+   * Whether the frame about to be drawn leaves the world out: the camera in the building `view` with none of its ways out in view, by
+   * the visible set worked out for this very frame.
+   */
+  noWayOut(view: Building | null): boolean {
+    return view !== null && this.setIsFor(view) && PORTAL_CULL.mode === 'rooms' && PORTAL_CULL.insideSkip && !this.vis.result.worldSeen;
+  }
+
+  /**
+   * Whether no sky can be seen in the frame about to be drawn, asked before `render` by what is made for the sky alone: no way out in
+   * view, and no window in any of the rooms that are (`roomWindows.ts`). The world is left out behind a window as behind a wall, and
+   * what the window shows is the sky.
+   */
+  noSky(view: Building | null): boolean {
+    return this.noWayOut(view) && !this.vis.windowSeen(view!);
   }
 
   /**
@@ -991,12 +1015,12 @@ export class PortalRenderer {
     const r = this.renderer;
     const auto = scene.matrixWorldAutoUpdate;
     // The frame's visible set, read only when it was worked out for this very frame and this view.
-    const vis = this.visFresh && this.vis.result.valid && this.vis.result.inside === view ? this.vis : null;
-    this.visFresh = false;
-    const rooms = vis !== null && PORTAL_CULL.mode === 'rooms';
+    const vis = this.setIsFor(view) ? this.vis : null;
     // Inside with no exit reachable: no world pass, no shadow pass (sunlight reaches no pixel of a room,
     // and only world pixels read the cascades), and main skips the weather (commit 1b).
-    const skipWorld = rooms && view !== null && PORTAL_CULL.insideSkip && !this.vis.result.worldSeen;
+    const skipWorld = this.noWayOut(view);
+    this.visFresh = false;
+    const rooms = vis !== null && PORTAL_CULL.mode === 'rooms';
     const seenRooms = rooms && PORTAL_CULL.seenRooms;
     const narrow = rooms && PORTAL_CULL.exitNarrow;
     // What moves on its own, drawn in its own rooms' passes only (commit 2a): the game collected this

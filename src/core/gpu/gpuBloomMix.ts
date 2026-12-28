@@ -7,10 +7,11 @@
 //     an eighth, an eighth, an eighth, an eighth and a half); on the first level each of the five groups weighed again by
 //     `1 / (1 + its exposed luminance)` (Karis's average, the demo's, so one hot pixel never flickers a whole level);
 //   - **up**: from the smallest level back up, each level's 3 by 3 tent (4, 2, 1 over 16) added into the level above it;
-//   - **the mix**: the first level's tent, over 16 times the number of levels (the levels' average), laid over the picture as
-//     `mix(picture, bloom, strength)` (a blend of `strength` and one less it): energy kept, no threshold, so what spills is a
-//     share of everything, the sun most. Before the exposure: the eye's output multiplies the whole after it (`gpuChain.ts`),
-//     as the demo's `mix(hdr, bloom, strength) · exposure`.
+//   - **the mix**: the first level's tent, over 16 times the number of levels (the levels' average), and the picture, written into
+//     the chain's next buffer as `mix(picture, bloom, strength)`: energy kept, no threshold, so what spills is a share of
+//     everything, the sun most. The picture it reads is left as it came, since it may be the edge smoothing's history
+//     (`taaPass.ts`). Before the exposure: the eye's output multiplies the whole after it (`gpuChain.ts`), as the demo's
+//     `mix(hdr, bloom, strength) · exposure`.
 //
 // The units: the picture is stored times `pre` (`preExpose.ts`), the scene a frame behind the eye; the Karis weights take the
 // luminance as the eye exposes it (`exposure / pre`), the demo's `luma(c) · exposure`. The strength is the Graphics page's
@@ -31,7 +32,7 @@ import { eyeExposureNode } from '../../sky/exposure/eyeBuffer.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
-const { Fn, dot, float, max, renderGroup, uniform, uv, vec2, vec3, vec4 } = TSL as Any;
+const { Fn, dot, float, ivec2, max, renderGroup, screenCoordinate, uniform, uv, vec2, vec3, vec4 } = TSL as Any;
 
 /**
  * What is not a dial (the demo's own numbers, held to its text by `gpuBloomMix.test.ts`):
@@ -183,24 +184,23 @@ export function upGraph(src: { value: THREE.Texture | null }, texel: THREE.Vecto
 }
 
 /**
- * The mix: the first level's tent over 16 times the number of levels (`inv`), with the strength as its alpha, blended over the
- * picture by the alpha and one less it (`mix(picture, bloom, strength)`), the picture's alpha kept.
+ * The mix: the first level's tent over 16 times the number of levels (`inv`) and the picture's own texel, by the strength and one less it
+ * (`mix(picture, bloom, strength)`), the picture's alpha kept: written into the chain's next buffer. It is worked here and not by the
+ * card's blending over the picture, since the picture may be the edge smoothing's history, which nothing may draw into.
  */
-export function mixGraph(src: { value: THREE.Texture | null }, texel: THREE.Vector2, inv: Any, strength: Any, name: string): ChainGraph {
+export function mixGraph(src: { value: THREE.Texture | null }, of: { value: THREE.Texture | null }, texel: THREE.Vector2, inv: Any, strength: Any, name: string): ChainGraph {
   const m = chainMaterial(name);
-  const picture = tex(src);
+  const glow = tex(src);
+  const picture = tex(of);
   const step = uniform(texel).setGroup(renderGroup);
-  m.fragmentNode = Fn(() => vec4(tentOf(picture, step).mul(inv), strength))();
-  m.transparent = true;
-  m.blending = THREE.CustomBlending;
-  m.blendEquation = THREE.AddEquation;
-  m.blendSrc = THREE.SrcAlphaFactor;
-  m.blendDst = THREE.OneMinusSrcAlphaFactor;
-  m.blendEquationAlpha = THREE.AddEquation;
-  m.blendSrcAlpha = THREE.ZeroFactor;
-  m.blendDstAlpha = THREE.OneFactor;
-  m.premultipliedAlpha = false;
-  return graph(m, 1, { uniforms: { step, inv, strength }, textures: { src: picture } });
+  m.fragmentNode = Fn(() => {
+    const p = vec4(picture.load(ivec2(screenCoordinate.xy))).toVar('swgBmP');
+    const share = float(strength).toVar('swgBmS');
+    return vec4(tentOf(glow, step).mul(inv).mul(share).add(p.rgb.mul(float(1).sub(share))), p.a);
+  })();
+  m.blending = THREE.NoBlending;
+  m.transparent = false;
+  return graph(m, 2, { uniforms: { step, inv, strength }, textures: { src: glow, picture } });
 }
 
 /** A graph drawn into a target. */
@@ -250,7 +250,7 @@ export class GpuMixBloomPass implements FxPass {
     }
     for (let i = 0; i < F.levels - 1; i++) this.ups.push(upGraph({ value: this.levels[i + 1].texture }, this.upTexel[i], 'fx.gpu.bloomMix.up'));
     const k = this.k;
-    this.mix = mixGraph({ value: this.levels[0].texture }, this.mixTexel, kept(() => k.inv), kept(() => k.strength), 'fx.gpu.bloomMix.mix');
+    this.mix = mixGraph({ value: this.levels[0].texture }, this.input, this.mixTexel, kept(() => k.inv), kept(() => k.strength), 'fx.gpu.bloomMix.mix');
     this.k.strength = strength;
     this.size(width, height);
     LIVE.push(this);
@@ -273,16 +273,17 @@ export class GpuMixBloomPass implements FxPass {
     if (this.k.strength !== s) this.k.strength = s;
   }
 
-  /** The levels down, back up, and mixed over the picture where it stands (never the canvas: the bloom is never last). */
-  render(ctx: FxFrameContext, input: THREE.WebGLRenderTarget, _output: THREE.WebGLRenderTarget | null): boolean {
+  /** The levels down, back up, and mixed with the picture into the next buffer (never the canvas: the bloom is never last). */
+  render(ctx: FxFrameContext, input: THREE.WebGLRenderTarget, output: THREE.WebGLRenderTarget | null): boolean {
+    if (output === null) return false;
     const r = ctx.renderer as Any;
     if (input.width !== this.w || input.height !== this.h) this.size(input.width, input.height);
     this.input.value = input.texture;
     const n = this.n;
     for (let i = 0; i < n; i++) draw(r, this.downs[i], this.levels[i]);
     for (let i = n - 2; i >= 0; i--) draw(r, this.ups[i], this.levels[i]);
-    draw(r, this.mix, input);
-    return false;
+    draw(r, this.mix, output);
+    return true;
   }
 
   /** The levels sized for a picture of `w` by `h`, and every texel with them (written in place). */

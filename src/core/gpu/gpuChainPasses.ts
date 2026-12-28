@@ -91,6 +91,8 @@ export class GpuSanitizePass extends SanitizePass {
 }
 
 export class GpuBloomPass extends BloomPass {
+  /** Its last draw is laid into the picture it is handed. */
+  readonly inPlace = true;
   private readonly g: BloomGraphs;
 
   constructor(width: number, height: number, strength: number) {
@@ -420,10 +422,10 @@ function flareHere(pass: FxPassId): boolean {
 /** What each graph binds (rule 4), for the console. */
 export const CHAIN_BINDS = {
   sanitize: '1 texture (the scene target) and its sampler',
-  bloom: "under our sky the demo's bloom (gpuBloomMix.ts): each of the six downs 1 (thirteen taps), each of the five ups 1 (nine taps), the mix 1 (nine taps), each texture with its sampler; under SWG's sky three's: the bright pass 1, each of the ten blurs 1 (one binding however many taps: 11 to 43), the composite 5, the blend 1: each texture with its sampler",
+  bloom: "under our sky the demo's bloom (gpuBloomMix.ts): each of the six downs 1 (thirteen taps), each of the five ups 1 (nine taps), the mix 2 (nine taps, and the picture loaded), each but that one with its sampler; under SWG's sky three's: the bright pass 1, each of the ten blurs 1 (one binding however many taps: 11 to 43), the composite 5, the blend 1: each texture with its sampler",
   ssao: "as the WGSL declares them (read off `renderer.debug.getShaderAsync` at 1600 by 900, step 6's fixer), at half resolution (the default) and at full: the GTAO 6 textures at half (the half distance, the half normals, the region, the three cascades' maps) and 5 at full (the scene's depth, the region, the three cascades' maps), with 3 samplers declared beside the cascades' maps in both and never sampled (the maps are fetched and compared by hand: three 0.187 declares no comparison sampler for a node texture's compare); the blur 2 at either (the occlusion and the half distance at half, the occlusion and the depth at full), no sampler; the apply 6 textures at half (the picture, the depth, the occlusion, the half distance, the half normals, the region's green for the water) and 4 at full (the picture, the depth, the occlusion, the region), 1 sampler (the picture's); the region read 0 (a stencil test), the water's coverage 0, the probe 2 (the depth, the occlusion), the debug view 3 and 2 samplers; the products: the half distance 1 (the depth), the half normals 1 (the half distance); every graph under 16 of each",
   colorGrade: '1 texture (the chain buffer) and its sampler',
-  taa: "each resolve 5 textures (this frame's picture, the history's colour and its distance, the scene's depth, the motion buffer), the history's two with a sampler (read at level 0), the others loaded; then the colour copied into the chain buffer",
+  taa: "each resolve 5 textures (this frame's picture, the history's colour and its distance, the scene's depth, the motion buffer), the history's two with a sampler (read at level 0), the others loaded; the passes after it read its colour where it stands (under SWG's sky a copy of it, which three's bloom adds into)",
   heatHaze: "while something hot is in sight: each source 2 (the half distance loaded, the noise volume sampled three times), added into the half-size heat; the bend 3 (the picture and the heat, each sampled twice, and the scene's depth loaded five times a place)",
   output: "1 texture (the chain buffer) and its sampler, drawn straight onto the canvas under the inline output (the start); with it left out, three's own output pass 1 more (its frame-buffer target)",
   clouds: "under our sky alone, while its switch is on (pass 3, wave 1): the march 8 and the map's (the scene's depth loaded, the shape and detail volumes and the curl picture at level 0, the air's transmittance, multiple scattering and sky view at level 0, and the map's rings), into its two-output trace; the composite 6 and the haze's (the picture sampled, the trace's two loaded, the scene's depth, the see-through layer and since row 16e its world share loaded, the haze volume and the sky view)",

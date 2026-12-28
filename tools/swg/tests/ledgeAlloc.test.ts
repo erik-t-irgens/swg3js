@@ -6,7 +6,8 @@
 // ask nothing and make nothing; shimmying back and forth along the lip they cast what following the lip along its own
 // edge (now and then: a step of the rail every 0.1 m), the room for the capsule at its next place, the wall under the feet
 // and the feet's rays ask (the fix round's: four a frame, where feeling ahead and under the hands and at the chest asked
-// eight), each cast the engine's own bytes and nothing more.
+// eight), each cast the engine's own bytes and nothing more. And the sizes of eight figures, asked for every frame, build
+// no rest skeleton once each has been worked out.
 //
 // Run: node tools/swg/tests/ledgeAlloc.test.ts
 import assert from 'node:assert/strict';
@@ -39,6 +40,7 @@ interface Answer {
   shimmy: Part;
   hanging: boolean;
   braced: boolean;
+  sizes: Part;
 }
 const run = () =>
   new Promise<Answer>((resolve, reject) => {
@@ -74,6 +76,8 @@ for (let i = 0; i < all.length; i++) {
   ok(quiet(a.before), `${tag}: under 'before' they ask nothing and make ${a.before.bytes} bytes over ${a.before.frames} frames (${per(a.before.bytes, a.before.frames)} a frame)`);
   ok(quiet(a.still), `${tag}: hanging still, the step, the anchor and the hands' and feet's placement ask nothing and make ${a.still.bytes} bytes over ${a.still.frames} frames (${per(a.still.bytes, a.still.frames)} a frame)`);
   ok(engine(a.shimmy) && a.shimmy.casts > 0 && a.shimmy.casts <= SHIMMY_CASTS * a.shimmy.frames, `${tag}: shimmying back and forth they cast ${(a.shimmy.casts / a.shimmy.frames).toFixed(2)} rays a frame and made ${a.shimmy.bytes} bytes over ${a.shimmy.frames} frames, ${Math.round(a.shimmy.bytes / Math.max(1, a.shimmy.casts))} a cast: the engine's answers and nothing more`);
+  // A number answered by a call that is not built in is sixteen bytes: eight of them at the most, never a skeleton.
+  ok(a.sizes.clean && a.sizes.bytes <= 129 * a.sizes.frames, `${tag}: the sizes of eight figures, each of whose rest skeletons is made afresh when asked, make ${a.sizes.bytes} bytes over ${a.sizes.frames} frames (${per(a.sizes.bytes, a.sizes.frames)} a frame): their answers at the most, and no skeleton`);
 }
 const a = all[0];
 note(`the rays a frame: standing 0, in the open air 1, hanging still 0, shimmying ${(a.shimmy.casts / a.shimmy.frames).toFixed(2)} (about ${Math.round(a.shimmy.bytes / a.shimmy.frames)} bytes a frame, all of them the engine's)`);

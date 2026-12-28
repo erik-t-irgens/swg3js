@@ -385,7 +385,7 @@ interface FakeBody {
   ok((mobile.match(/if \(this\.downable\) this\.goDown\(\);\s*else this\.die\(\);/g) ?? []).length === 2, 'a body that is downable goes down where any other dies: from a blow and from a burn alike');
   ok(/damage\(amount: number[^]*?if \(this\.dead \|\| this\.disposed \|\| this\.downPhase === 'out'\) return;/.test(mobile), 'and once down takes no more blows');
   ok(/private goDown\(\): void \{[^]*?this\.downPhase = 'out';[^]*?this\.applyCull\(\);[^]*?\n  \}/.test(mobile) && /p\.down = this\.downPhase !== null;/.test(mobile), 'lying down, it is culled whole, since the standing sphere misses its head along the ground');
-  ok(/for \(const m of this\.mobiles\.live\) if \(m\.ready && !m\.downed\) this\.livingList\.push\(m\);/.test(world), 'and is off the living list, so nothing goes on hitting it');
+  ok(/for \(const m of this\.mobiles\.live\) if \(m\.ready && !m\.downed\) list\[n\+\+\] = m;/.test(world), 'and is off the living list, so nothing goes on hitting it');
 }
 
 // ---- the server: the companion is spoken to wherever they walk, and where they wait -----------------------------

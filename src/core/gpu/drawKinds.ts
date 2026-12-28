@@ -73,8 +73,8 @@ export function kindOfDrawn(o: Any, roots: ReadonlyMap<object, DrawKind>, seen: 
 
 /** One count: five numbers a kind and pass, from `enter` and `leave` round each render and `add` for each thing. */
 export class KindCounts {
-  /** Hidden things the walks met and went no further into, over every pass: each costs a call and no more. */
-  hidden = 0;
+  /** Hidden things the walks met and went no further into, over every pass, by kind: each costs a call and no more. */
+  private readonly hidden = new Float64Array(DRAW_KINDS.length);
   private readonly roots: ReadonlyMap<object, DrawKind>;
   private readonly seen = new Map<object, DrawKind | null>();
   private readonly passes = new Map<string, Float64Array>();
@@ -101,6 +101,11 @@ export class KindCounts {
     row[DRAW_KINDS.indexOf(o ? kindOfDrawn(o, this.roots, this.seen) : 'the rest') * NCOL + column]++;
   }
 
+  /** One hidden thing met by a walk. */
+  hide(o: Any): void {
+    this.hidden[DRAW_KINDS.indexOf(kindOfDrawn(o, this.roots, this.seen))]++;
+  }
+
   /** The sum of a column over every pass and kind, unrounded: what must be the renderer's own whole. */
   sum(column: number): number {
     let s = 0;
@@ -108,8 +113,8 @@ export class KindCounts {
     return s;
   }
 
-  /** The means a frame: each pass by kind (a kind with nothing in a pass left out), every pass together by kind, and the whole. */
-  report(frames: number): { columns: readonly string[]; passes: Record<string, Record<string, number[]>>; kinds: Record<string, number[]>; whole: number[]; hidden: number } {
+  /** The means a frame: each pass by kind (a kind with nothing in a pass left out), every pass together by kind, the whole, and the hidden things. */
+  report(frames: number): { columns: readonly string[]; passes: Record<string, Record<string, number[]>>; kinds: Record<string, number[]>; whole: number[]; hidden: number; hiddenKinds: Record<string, number> } {
     const n = Math.max(1, frames);
     const mean = (a: ArrayLike<number>, at: number): number[] => Array.from({ length: NCOL }, (_, c) => Number((a[at + c] / n).toFixed(1)));
     const all = new Float64Array(DRAW_KINDS.length * NCOL);
@@ -135,6 +140,10 @@ export class KindCounts {
       for (let i = 0; i < row.length; i++) all[i] += row[i];
     }
     const { whole, ...kinds } = byKind(all);
-    return { columns: KIND_COLUMNS, passes, kinds, whole, hidden: Number((this.hidden / n).toFixed(1)) };
+    const hiddenKinds: Record<string, number> = {};
+    DRAW_KINDS.forEach((kind, k) => {
+      if (this.hidden[k]) hiddenKinds[kind] = Number((this.hidden[k] / n).toFixed(1));
+    });
+    return { columns: KIND_COLUMNS, passes, kinds, whole, hidden: Number((this.hidden.reduce((a, v) => a + v, 0) / n).toFixed(1)), hiddenKinds };
   }
 }

@@ -236,7 +236,7 @@ export class GameLook {
   readonly S: Any;
   on = false;
   pipeline: Any = null;
-  /** The demo's bloom (the game's own pass, drawn by hand here: its levels down, back up, and mixed over the buffer). */
+  /** The demo's bloom (the game's own pass, drawn by hand here: its levels down, back up, and mixed with the buffer into the next). */
   bloomPass: GpuMixBloomPass | null = null;
   readonly params: GradeParams = createGradeParams();
   readonly source: GradeSource = createGradeSource();
@@ -252,9 +252,10 @@ export class GameLook {
   match: GameMatch | null = null;
   /** The world whose air drew this frame, or '' (the plain view). */
   drawn = '';
-  /** The scene's target (multisampled, as the stage drew before) and the chain's one buffer (half floats, no depth: the game's kind). */
+  /** The scene's target (multisampled, as the stage drew before) and the chain's two buffers (half floats, no depth: the game's kind), the second what the bloom writes and the output reads. */
   private sceneRT: THREE.RenderTarget | null = null;
   private buffer: THREE.RenderTarget | null = null;
+  private bloomed: THREE.RenderTarget | null = null;
   private readonly sceneIn = { value: null as THREE.Texture | null };
   private sanitize: ChainGraph | null = null;
   private readonly size = new THREE.Vector2();
@@ -306,13 +307,19 @@ export class GameLook {
     const U = this.U;
     const rt = new THREE.RenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4, depthBuffer: true });
     rt.texture.name = "viewer: the game's scene";
-    const buf = new THREE.RenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false, stencilBuffer: false, samples: 0 });
-    buf.texture.name = "viewer: the game's chain buffer";
-    buf.texture.minFilter = THREE.LinearFilter;
-    buf.texture.magFilter = THREE.LinearFilter;
-    buf.texture.generateMipmaps = false;
+    const chainBuffer = (name: string): THREE.RenderTarget => {
+      const t = new THREE.RenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false, stencilBuffer: false, samples: 0 });
+      t.texture.name = name;
+      t.texture.minFilter = THREE.LinearFilter;
+      t.texture.magFilter = THREE.LinearFilter;
+      t.texture.generateMipmaps = false;
+      return t;
+    };
+    const buf = chainBuffer("viewer: the game's chain buffer");
+    const bloomed = chainBuffer("viewer: the game's chain buffer, the bloom in it");
     this.sceneRT = rt;
     this.buffer = buf;
+    this.bloomed = bloomed;
     this.sceneIn.value = rt.texture;
     // The game's sanitize under our sky (values not numbers zeroed, the stored picture held to 8192) and its bloom.
     this.sanitize = sanitizeGraph({ tScene: this.sceneIn }, true);
@@ -342,9 +349,9 @@ export class GameLook {
       c.mulAssign(mix(l0, lc, g).div(max(l0, 1e-12)));
       return select(a.lessThanEqual(0.0).or(l0.lessThanEqual(1e-7)), c0, c);
     });
-    // The output (the game's `outputGraph` and its inline output): the buffer times the eye's exposure, graded, three's ACES
-    // at the player's compensation, the sRGB curve, and the dither of wave 4b onto the canvas.
-    const pic = texture(buf.texture);
+    // The output (the game's `outputGraph` and its inline output): the bloomed picture times the eye's exposure, graded, three's
+    // ACES at the player's compensation, the sRGB curve, and the dither of wave 4b onto the canvas.
+    const pic = texture(bloomed.texture);
     // (pass 2, wave 6, maker K) the card's own exposure while its eye adapts, the main thread's answer otherwise
     const exposed = vec3(pic.rgb).mul(select(U.adapting.greaterThan(0.5), eyeExposureNode(), U.exposure));
     const graded = grade(exposed);
@@ -407,7 +414,7 @@ export class GameLook {
 
   render(): void {
     const r = this.S.renderer;
-    if (!(this.on && this.pipeline && this.sceneRT && this.buffer && this.sanitize && this.bloomPass)) {
+    if (!(this.on && this.pipeline && this.sceneRT && this.buffer && this.bloomed && this.sanitize && this.bloomPass)) {
       r.render(this.S.scene, this.S.camera);
       return;
     }
@@ -417,13 +424,14 @@ export class GameLook {
     if (this.sceneRT.width !== w || this.sceneRT.height !== h) {
       this.sceneRT.setSize(w, h);
       this.buffer.setSize(w, h);
+      this.bloomed.setSize(w, h);
     }
     const auto = r.autoClear;
     const prev = r.getRenderTarget();
     try {
       // The scene into its target (cleared), then the chain as the game draws it: the sanitize into the buffer, and the bloom's
-      // levels down, back up and mixed over the buffer where it stands (nothing cleared under them: the game's chain runs with
-      // three's clearing off, `portalRender.ts`).
+      // levels down, back up and mixed with that buffer into the next, which the output reads (nothing cleared under them: the
+      // game's chain runs with three's clearing off, `portalRender.ts`).
       r.autoClear = true;
       r.setRenderTarget(this.sceneRT);
       r.render(this.S.scene, this.S.camera);
@@ -433,7 +441,7 @@ export class GameLook {
       this.chainCtx.renderer = r;
       // (pass 2, wave 6, maker K) the eye measured and eased on the card over the buffer, before the bloom (the game's order)
       if (this.eyePass && this.U.adapting.value > 0.5) this.eyePass.render(this.chainCtx as Any, this.buffer as Any, null);
-      this.bloomPass.render(this.chainCtx as Any, this.buffer as Any, null);
+      this.bloomPass.render(this.chainCtx as Any, this.buffer as Any, this.bloomed as Any);
     } finally {
       r.autoClear = auto;
       r.setRenderTarget(prev);

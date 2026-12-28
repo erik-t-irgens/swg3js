@@ -14,7 +14,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 // The harness first: it stands a stub in for the particle player before anything loads the streamer.
-const { makeStreamer, loadedOf, boxGeo, INDOOR_FILTER, THREE } = await import('./streamHarness.ts');
+const { makeStreamer, loadedOf, boxGeo, withoutDoubles, INDOOR_FILTER, THREE } = await import('./streamHarness.ts');
 const { collidesByRule } = await import('../../../src/world/layoutStream.ts');
 const { furnishLayout, FURNITURE_RADIUS, POST_CLEAR_TUNE, insidePiece } = await import('../../../src/world/interiors.ts');
 const { isSeat, isTableTemplate } = await import('../../../src/world/rowSolid.ts');
@@ -25,9 +25,10 @@ const REPO = resolve(fileURLToPath(new URL('../../..', import.meta.url)));
 const BASE = '5f3be48';
 /**
  * The SHA-1 of what that streamer draws and files over the layout below, settled (`trace`), worked out from the streamer
- * loaded out of git at `BASE`: what today's is held to where git cannot hand the old one over.
+ * loaded out of git at `BASE`, its hidden doubles left out (`withoutDoubles`): what today's is held to where git cannot hand
+ * the old one over.
  */
-const BASE_TRACE = '2e25bf1bd5999d8750a38dc0a62647e5f1fa7ebf';
+const BASE_TRACE = '9f202c9d7c4b57ca1862fe0ea3a543bc50703866';
 
 let checks = 0;
 const ok = (cond: boolean, what: string) => {
@@ -221,7 +222,7 @@ ok(h.stream.hostKeyAt(HALL_AT.x + 30, 0.5, HALL_AT.z) === null && h.stream.hostK
     { template: 'object/crate', model: 'crate', x: -40, y: 0, z: 40, q: [1, 0, 0, 0], radius: 1 },
   ];
   async function baseStreamer(): Promise<(new (...args: any[]) => any) | null> {
-    const files = ['src/world/layoutStream.ts', 'src/world/levelGroup.ts'];
+    const files = ['src/world/layoutStream.ts', 'src/world/levelGroup.ts', 'src/world/furnitureHost.ts'];
     const texts = new Map<string, string>();
     try {
       for (const f of files) texts.set(f, execFileSync('git', ['show', `${BASE}:${f}`], { cwd: REPO, encoding: 'utf8', maxBuffer: 1 << 26, stdio: ['ignore', 'pipe', 'ignore'] }).replace(/\r\n/g, '\n'));
@@ -248,7 +249,7 @@ ok(h.stream.hostKeyAt(HALL_AT.x + 30, 0.5, HALL_AT.z) === null && h.stream.hostK
   }
   type H = Awaited<ReturnType<typeof makeStreamer>>;
   const picture = (x: H): string[] =>
-    x.scene.children.map((c) => {
+    withoutDoubles(x).map((c) => {
       const m = c as THREE.InstancedMesh;
       return [c.type, m.isInstancedMesh ? m.count : -1, m.isInstancedMesh ? Array.from(m.instanceMatrix.array as Float32Array, (v) => v.toFixed(5)).join(',') : '', m.geometry?.getAttribute('position')?.count ?? -1, c.visible, m.castShadow, m.receiveShadow, c.layers.mask, c.renderOrder].join('|');
     });
@@ -275,8 +276,9 @@ ok(h.stream.hostKeyAt(HALL_AT.x + 30, 0.5, HALL_AT.z) === null && h.stream.hostK
     const b = then.split('\n');
     const first = a.findIndex((l, i) => l !== b[i]);
     ok(now === then, `with no interiors file, every mesh, its matrices, every object filed (place, turn, radius, room, solid, tier, host) and what a ray meets are ${BASE}'s (${a.length} lines${first >= 0 ? `; first differs at ${first}: ${a[first]} / ${b[first]}` : ''})`);
-    if (BASE_TRACE) ok(createHash('sha1').update(then).digest('hex') === BASE_TRACE, `and the hash written in is ${BASE}'s own trace`);
-    else note(`${BASE}'s trace hashes to ${createHash('sha1').update(then).digest('hex')}`);
+    const own = createHash('sha1').update(then).digest('hex');
+    if (BASE_TRACE) ok(own === BASE_TRACE, `and the hash written in is ${BASE}'s own trace (${own})`);
+    else note(`${BASE}'s trace hashes to ${own}`);
   }
 }
 

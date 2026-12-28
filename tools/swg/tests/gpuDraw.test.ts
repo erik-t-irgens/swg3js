@@ -955,6 +955,9 @@ if (process.argv.includes('--alloc')) {
   const hidden = group(scene);
   hidden.visible = false;
   hang(hidden, 'never');
+  // And a room of a house out of sight.
+  const outOfSight = group(scene, 'door:b');
+  outOfSight.visible = false;
   scene.updateMatrixWorld(true);
   // The bundle played back: two of the houses' pieces, drawn by no draw of three's.
   const bundled = [new THREE.Mesh(geo, mat), new THREE.Mesh(geo, mat)];
@@ -1088,7 +1091,7 @@ if (process.argv.includes('--alloc')) {
   const fx = p.passes.effects;
   ok(w && c0 && fx && Object.keys(p.passes).length === 3, `three passes, the cascade three draws inside the world pass its own (${Object.keys(p.passes)})`);
   ok(w.whole[LOOKED] === shown && c0.whole[LOOKED] === shown && fx.whole[LOOKED] === 2, `each walk's things are counted once, the hidden branch not gone into (${w.whole[LOOKED]} and ${c0.whole[LOOKED]} of ${shown}, ${fx.whole[LOOKED]})`);
-  ok(w.whole[DRAWS] === meshes && c0.whole[DRAWS] === meshes - onRooms && fx.whole[DRAWS] === 1 && p.hidden === 2, `each pass's draws are its own (${w.whole[DRAWS]}, ${c0.whole[DRAWS]}, ${fx.whole[DRAWS]}), and the hidden branch is met once a walk of the street (${p.hidden})`);
+  ok(w.whole[DRAWS] === meshes && c0.whole[DRAWS] === meshes - onRooms && fx.whole[DRAWS] === 1 && p.hidden === 4 && JSON.stringify(p.hiddenKinds) === JSON.stringify({ 'buildings and props': 2, 'the rest': 2 }), `each pass's draws are its own (${w.whole[DRAWS]}, ${c0.whole[DRAWS]}, ${fx.whole[DRAWS]}), and each hidden thing is met once a walk of the street, under its own kind (${JSON.stringify(p.hiddenKinds)})`);
   // By kind, against the street as it was laid.
   const laid = (kind: string, layer = true): number => [...want].filter(([o, k]) => k === kind && (layer || (o as THREE.Mesh).layers.mask !== 1 << ROOMS_LAYER)).length;
   ok(DRAW_KINDS.every((k) => (w[k]?.[DRAWS] ?? 0) === laid(k) && (c0[k]?.[DRAWS] ?? 0) === laid(k, false)), `in both passes each kind draws what was laid of it (${DRAW_KINDS.map((k) => `${k} ${w[k]?.[DRAWS] ?? 0}`).join(', ')})`);

@@ -31,6 +31,7 @@ import { BundleGroup } from 'three/webgpu';
 import type { GpuBundles } from '../gpuSwitch.ts';
 import { markNarrowRoot } from '../../world/portalVis.ts';
 import { isQuarantined } from '../../world/portalVis.ts';
+import { StillRoot, standStill } from '../../world/stillPlace.ts';
 import { markStill } from './stillMark.ts';
 import { STENCIL_PATCH } from './patchStencilBundles.ts';
 
@@ -66,7 +67,8 @@ const tmpSphere = new THREE.Sphere();
 const projView = new THREE.Matrix4();
 
 export class TierBundles implements GpuBundles {
-  readonly root = new THREE.Group();
+  /** At the scene's origin, over meshes that all stand still: the scene's matrix walk stops here. */
+  readonly root = new StillRoot();
   private readonly recs: Rec[] = [];
   private readonly byTier = new WeakMap<object, Rec>();
   private readonly marked = new WeakMap<object, Marked>();
@@ -80,8 +82,6 @@ export class TierBundles implements GpuBundles {
 
   constructor() {
     this.root.name = 'gpu bundles';
-    // Its own matrices are never walked by anybody but the scene's one walk a frame: identity, at the origin.
-    this.root.matrixAutoUpdate = false;
   }
 
   /** The scene the bundles hang in and the exit narrowing's parents (the world's, once its cascades and portals stand). */
@@ -124,7 +124,7 @@ export class TierBundles implements GpuBundles {
     this.scene = scene;
     const group = new BundleGroup();
     group.name = 'tier bundle';
-    group.matrixAutoUpdate = false;
+    standStill(group);
     const rec: Rec = { tier, group, meshes, sphere: new THREE.Sphere(), sig: 0, taken: false, again: 0, seen: true };
     markNarrowRoot(group, rec.sphere);
     this.recs.push(rec);

@@ -24,6 +24,7 @@ import { SHADE_AIR } from '../system/skyShade.ts';
 // How much of the sun reaches a sample of the haze (`sunReach`, the one answer everything lit takes), the camera it is asked from, and
 // the two lights it answers about: the one the clouds are baked under and the one the land's shade is walked for.
 import { SUN_CAM, SUN_U } from '../clouds/cloudSun.ts';
+import { SHUT } from '../clouds/cloudSaving.ts';
 import { LAND_U, SLOPE_LEAST, SUN_WIDE } from '../../world/landShadow/landRules.ts';
 import { sunReach } from '../../core/gpu/sunReach.ts';
 import { HeldNodes, rebindTextures, type RebindWords } from '../../core/gpu/swapTexture.ts';
@@ -180,6 +181,8 @@ class Tables implements AirTables {
    * every reader divides it back out, so by day nothing moves by a bit.
    */
   private readonly uStore = new THREE.Vector2(AIR_STORE, 0);
+  /** The factor the haze's volume was last filled at (`uStore.x`); nought before the first filling. */
+  private hazeStore = 0;
   /**
    * The haze's camera off the one the shade is asked from (metres), and its world height. The clouds' shade and the land's are both laid,
    * before anything is drawn, for the camera of this frame's sun (`SUN_CAM`), clouds drawn or not, so this is nought but where another
@@ -467,7 +470,12 @@ class Tables implements AirTables {
     } finally {
       r.setRenderTarget(prev);
     }
-    r.compute(this.hazeNodes);
+    // In a room neither the world nor the sky is seen from (`cloudSaving.ts`) no pixel reads the volume, so it is left as it is, but for
+    // one filled at another factor than the one it would be read back by now.
+    if (!SHUT.now || this.hazeStore !== this.uStore.x) {
+      r.compute(this.hazeNodes);
+      this.hazeStore = this.uStore.x;
+    }
     this.ready = true;
   }
 
@@ -517,6 +525,7 @@ class Tables implements AirTables {
     g.y = s.height;
     g.z = s.depth;
     this.swapVolumes(s.width, s.height, s.depth);
+    this.hazeStore = 0;
     this.hazeLight.count = s.width * s.height * s.depth;
     this.hazeSum.count = s.width * s.height;
   }

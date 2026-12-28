@@ -606,9 +606,11 @@ export interface CloudMarchFeed {
    * at least a metre), so the march reads each heap's own base as the map wrote it.
    */
   baseScale: number;
+  /** The march's bands as they stand this frame, the lowest first (`packBands`' out: bottom and top, world y; all nought where no layer is marched). */
+  bands: Float32Array | null;
 }
 
-export const CLOUD_FEED: CloudMarchFeed = { stack: null, count: 0, drift: null, layers: [], version: 0, seconds: 0, bandTop: null, baseScale: 300.5 };
+export const CLOUD_FEED: CloudMarchFeed = { stack: null, count: 0, drift: null, layers: [], version: 0, seconds: 0, bandTop: null, baseScale: 300.5, bands: null };
 
 /** Set the switch (the console's `on`): answers what it now is. Turning it on asks the march to build; nothing draws until ready. */
 export function setCloudsOn(on: boolean): boolean {

@@ -14,12 +14,13 @@ import { CHUNK_SIZE } from './terrain.ts';
 import type { Exclusion } from './props';
 import { ACTOR_LAYER, INTERIOR_LAYER, crossing } from './portalRender.ts';
 import { INTERIOR_LEAD, PORTAL_RANGE, interiorBuildRange, interiorBuildRangeMax, isQuarantined, markNarrowRoot } from './portalVis.ts';
-import { FURNITURE_ROLE, FURNITURE_TUNE, FurnitureIndex, HOST_FLAG, furnitureDraw, furnitureHosts, furnitureOn, markFurniture, splitCopies, type FurnitureDraw, type FurnitureGroup, type HostAnswer } from './furnitureHost.ts';
+import { FURNITURE_TUNE, FurnitureIndex, HOST_FLAG, furnitureDraw, furnitureHosts, furnitureOn, markFurniture, splitCopies, type FurnitureDraw, type FurnitureGroup, type HostAnswer } from './furnitureHost.ts';
 import { mirroredTransform, type EffectHandle, type ParticleEffects } from './particles.ts';
 import { LANDMARK_MIN_SIZE_FLOOR, isLandmark } from './landmarkMath.ts';
 import type { StandingModel } from './landShadow/stampBlockers.ts';
 import { castsShadow, drawsAfterWater, isBasinWater, isDecal } from './surfaces.ts';
 import { placedCasts } from './shadowCasters.ts';
+import { standStill } from './stillPlace.ts';
 import { marks } from './marks.ts';
 import { floraClearRadius, modelReach } from './floraClear.ts';
 import { boxDistance, floorAt, footprintOf, gameX, gameZ, hostRadiusOf, hostReach, modelSize, modelTier, PLACED_TIERS, PLACED_TUNE, REGION, regionCentre, regionIndex, regionRange, snapshotTier, tiltSin, type FloorAnswer, type FloorAsk } from './placedTiers.ts';
@@ -554,8 +555,8 @@ interface LoadedTier {
   effects: EffectHandle[];
   /** The water standing in its fountains' and pools' basins, drawn by the world's water system. */
   waters: WaterSurfaceHandle[];
-  /** Its furniture groups and the building each is filed under (null: one of a switch's pairs), so an unload takes each out of its list. */
-  furniture: { g: FurnitureGroup; host: PlacedObject | null }[];
+  /** Its furniture groups and the building each is filed under, so an unload takes each out of its list. */
+  furniture: { g: FurnitureGroup; host: PlacedObject }[];
   /** Its models' outdoor copies drawn at the client's own detail levels (step 7), whose meshes are among `meshes`. */
   levels: LevelGroup[];
   /**
@@ -591,11 +592,10 @@ interface LoadedTier {
 
 /**
  * What the bulk build made of one permanent row folded into its tier (`instance`): each instance slot it holds, in the
- * order made (a thing in a building's rooms holds two, its building's furniture mesh and the old rule's one), its copy in
- * a level group, what of its effects and basin water was placed for it (with what places them again), its building, and
- * the slots' matrices as they were before it was hidden. `hidden` is 0 shown, 1 its meshes alone hidden (the world
- * editor's live picture of it while it is moved), 2 taken down whole (its effects, water and building gone too). Nothing
- * here is counted off the tier: a slot hidden is still a slot held.
+ * order made (one a piece of its model), its copy in a level group, what of its effects and basin water was placed for it
+ * (with what places them again), its building, and the slots' matrices as they were before it was hidden. `hidden` is 0
+ * shown, 1 its meshes alone hidden (the world editor's live picture of it while it is moved), 2 taken down whole (its
+ * effects, water and building gone too). Nothing here is counted off the tier: a slot hidden is still a slot held.
  */
 interface FoldRec {
   tier: LoadedTier;
@@ -898,7 +898,7 @@ interface RuntimeRec {
   building: Building | null;
   effects: EffectHandle[];
   waters: WaterSurfaceHandle[];
-  furniture: { g: FurnitureGroup; host: PlacedObject | null }[];
+  furniture: { g: FurnitureGroup; host: PlacedObject }[];
   /** How many meshes it added to the unfolded count (a permanent row's own, `unfoldedMeshes`): what its going takes off. */
   counted: number;
 }
@@ -1032,13 +1032,11 @@ export class LayoutStreamer {
   private readonly hostIds = new Map<PlacedObject, number>();
   /** Each placed building's furniture groups, one list whatever tier they load in; the `Building` shares it. */
   private readonly furnitureByHost = new Map<PlacedObject, FurnitureGroup[]>();
-  /** The meshes a furniture switch flip trades between (`FURNITURE_ROLE.whenOn`, `whenOff`), filed under no building. */
-  private readonly furnitureSwaps = new Set<FurnitureGroup>();
   /** What `applyFurniture` works a group's drawing out into, kept. */
-  private readonly furnitureNow: FurnitureDraw = { wait: true, routed: false, visible: false, rooms: false, castShadow: false };
-  /** The group a tier's mesh is, so its reveal and the switch know it. */
+  private readonly furnitureNow: FurnitureDraw = { wait: true, routed: false, visible: false, castShadow: false };
+  /** The group a tier's mesh is, so its reveal and the casters' rule know it. */
   private readonly furnitureOfMesh = new WeakMap<THREE.Object3D, FurnitureGroup>();
-  /** Whether the groups are drawn per building now (`syncFurniture`), as the switch stands when the world is read. */
+  /** Whether the groups are drawn with their buildings' rooms now (`syncFurniture`), as the portal cull stands when the world is read. */
   private furnitureRouted = furnitureOn();
   /** What hosting found when the layout was read, for the console. */
   furnitureStats = { contained: 0, hosted: 0, noBox: 0, twoHosts: 0, doorway: 0, hosts: 0, exact: 0 };
@@ -1581,7 +1579,7 @@ export class LayoutStreamer {
       if (!p.contained || hosted.host[i] < 0) continue;
       const f = hosted.flags[i];
       p.hostFlags = f;
-      // A thing in a doorway stands partly outside: it keeps the old rule, drawn in every pass.
+      // A thing in a doorway stands partly outside: no building's rooms have it, and every pass draws it.
       if (f & HOST_FLAG.doorway) continue;
       p.host = this.objects[hosted.host[i]];
       p.roomsLo = hosted.rooms[i * 2];
@@ -1641,20 +1639,19 @@ export class LayoutStreamer {
   }
 
   /**
-   * Draw one group as the switch now says, once its programs exist (`furnitureDraw`): a building's own,
-   * per building, is on the rooms' layer alone, casts nothing and is shown only by the portal renderer,
-   * with its building's rooms; with the switch off its twin, the old rule's one mesh of every indoor copy,
-   * is drawn on the actor layer in its place (or, a thing put down in play, its own mesh of one is). Nothing
-   * about it is in a program's key, and a room's furniture is compiled for both passes whatever layer it is
-   * on (`markFurniture`). A group whose programs are still being built is left hidden and on the layers it
-   * was built with. One the portal renderer hid for failing to draw is never shown again.
+   * Draw one group as the portal cull now has it, once its programs exist (`furnitureDraw`): with the rooms' own
+   * passes a building's group is on the rooms' layer alone, casts nothing and is shown only by the portal renderer,
+   * with its building's rooms; without them (everything drawn everywhere, or its building taken up) it is drawn on
+   * the actor layer in every pass. Nothing about it is in a program's key, and a room's furniture is compiled for
+   * both passes whatever layer it is on (`markFurniture`). A group whose programs are still being built is left
+   * hidden and on the layers it was built with. One the portal renderer hid for failing to draw is never shown again.
    */
   private applyFurniture(g: FurnitureGroup): void {
     const d = furnitureDraw(g, this.furnitureRouted, isQuarantined(g.mesh), this.furnitureNow);
     g.routed = d.routed;
     if (d.wait) return;
     const m = g.mesh;
-    if (d.rooms) m.layers.set(INTERIOR_LAYER);
+    if (d.routed) m.layers.set(INTERIOR_LAYER);
     else {
       m.layers.set(0);
       m.layers.enable(ACTOR_LAYER);
@@ -1671,10 +1668,9 @@ export class LayoutStreamer {
     if (on === this.furnitureRouted) return;
     this.furnitureRouted = on;
     for (const list of this.furnitureByHost.values()) for (const g of list) this.applyFurniture(g);
-    for (const g of this.furnitureSwaps) this.applyFurniture(g);
   }
 
-  /** A tier's mesh shown once its programs exist: a furniture group as the switch says, anything else plainly. */
+  /** A tier's mesh shown once its programs exist: a furniture group by its own rule, anything else plainly. */
   private reveal(mesh: THREE.Object3D): void {
     // A level's mesh is shown only while its level holds a copy (step 7).
     const lg = this.levelOfMesh.get(mesh);
@@ -1692,12 +1688,11 @@ export class LayoutStreamer {
   }
 
   /**
-   * What the furniture came to, for the console: hosting as read, and the meshes standing now -- per
-   * building (`groups`, of which `ready` have their programs and `perBuilding` are drawn with their rooms),
-   * the rest of the indoor copies drawn beside them with the switch on (`whenOn`), and the old rule's
-   * meshes drawn in their place with it off (`whenOff`).
+   * What the furniture came to, for the console: hosting as read, and the meshes standing now, one a
+   * building, a tier and a piece (`groups`, of which `ready` have their programs and `perBuilding` are drawn with
+   * their rooms).
    */
-  furnitureReport(): { routed: boolean; hosting: LayoutStreamer['furnitureStats']; buildings: number; groups: number; ready: number; perBuilding: number; standing: number; whenOn: number; whenOff: number } {
+  furnitureReport(): { routed: boolean; hosting: LayoutStreamer['furnitureStats']; buildings: number; groups: number; ready: number; perBuilding: number; standing: number } {
     let groups = 0;
     let ready = 0;
     let routedGroups = 0;
@@ -1710,15 +1705,9 @@ export class LayoutStreamer {
         if (g.routed) routedGroups++;
       }
     }
-    let whenOn = 0;
-    let whenOff = 0;
-    for (const g of this.furnitureSwaps) {
-      if (g.role === FURNITURE_ROLE.whenOn) whenOn++;
-      else if (g.role === FURNITURE_ROLE.whenOff) whenOff++;
-    }
     let standing = 0;
     for (const b of this.buildings) if (b.furniture?.length) standing++;
-    return { routed: this.furnitureRouted, hosting: this.furnitureStats, buildings, groups, ready, perBuilding: routedGroups, standing, whenOn, whenOff };
+    return { routed: this.furnitureRouted, hosting: this.furnitureStats, buildings, groups, ready, perBuilding: routedGroups, standing };
   }
 
   /**
@@ -1972,8 +1961,8 @@ export class LayoutStreamer {
    * A building put down in play is being taken up: everything filed under it is let go of. Only things
    * put down in play can stand in such a building (the layout's own furniture was hosted when the world
    * was read, before any house was), so those are the ones walked. Each loses its host, so a mesh made for
-   * it later is an ordinary one, and each mesh already standing becomes `plain` -- drawn on the actor layer
-   * in every pass as the old rule drew it -- rather than waiting on a building's pass that will never come.
+   * it later is an ordinary one, and each mesh already standing is drawn on the actor layer in every pass
+   * rather than waiting on a building's pass that will never come.
    * A house put down again is a new building, and what was left standing is not filed under it.
    */
   private unhost(house: PlacedObject): void {
@@ -1987,8 +1976,7 @@ export class LayoutStreamer {
     if (!list) return;
     this.furnitureByHost.delete(house);
     for (const g of list) {
-      g.role = FURNITURE_ROLE.plain;
-      g.twinned = false;
+      g.hosted = false;
       this.applyFurniture(g);
     }
   }
@@ -2409,7 +2397,7 @@ export class LayoutStreamer {
    * copies of the meshes it draws **now**, on the same geometry, materials and instancing (an instanced mesh of one each,
    * as `addToTier` makes them), so a copy builds no program -- a mesh still waiting on its programs is not copied. A
    * piece drawn with a building's rooms (the furniture's own layer) is copied onto the world's and the actors' layers,
-   * which is what the furniture switch's old rule draws it with and what it is compiled for. Hung in the scene, not culled
+   * which every pass draws and which it is compiled for as well. Hung in the scene, not culled
    * (its sphere is the model's, at its origin); the caller writes their one matrix, and takes them away with
    * `dropEditorCopies`. A basin's water body is not copied.
    */
@@ -2417,23 +2405,16 @@ export class LayoutStreamer {
     const p = this.placedByKey.get(key);
     const out: THREE.InstancedMesh[] = [];
     if (!p) return out;
-    // A row folded into its tier has no meshes of its own: its copies are made of the bulk's meshes it is drawn by (one per
-    // geometry and material it holds a slot in, and its level group's finest level), once the tier's programs exist.
+    // A row folded into its tier has no meshes of its own: its copies are made of the bulk's meshes it is drawn by (each it
+    // holds a slot in, and its level group's finest level), once the tier's programs exist.
     const fold = this.foldOf.get(p);
     if (fold) {
       if (!fold.tier.ready || fold.hidden === 2) return out;
-      const seen = new Set<string>();
-      const from: THREE.InstancedMesh[] = [];
-      for (const s of fold.slots) from.push(s.mesh);
-      if (fold.level) for (const m of fold.level.group.draws[0].meshes) from.push(m);
-      for (const m of from) {
-        const id = `${m.geometry.uuid}|${(m.material as THREE.Material).uuid}`;
-        if (seen.has(id)) continue;
-        seen.add(id);
-        const c = this.copyOf(m);
+      for (const s of fold.slots) out.push(this.copyOf(s.mesh));
+      if (fold.level) for (const m of fold.level.group.draws[0].meshes) out.push(this.copyOf(m));
+      for (const c of out) {
         c.setMatrixAt(0, tmpM.compose(tmpV.set(p.x, p.y, p.z), p.q, p.scale ?? ONE));
         c.instanceMatrix.needsUpdate = true;
-        out.push(c);
       }
       return out;
     }
@@ -2452,7 +2433,7 @@ export class LayoutStreamer {
 
   /**
    * One copy of a drawn instanced mesh for the editor's live picture, on its geometry, material and layers (a room's
-   * furniture's on the world's and the actors', what the furniture switch's old rule draws it with), hung in the scene,
+   * furniture's on the world's and the actors', which every pass draws), hung in the scene,
    * never culled, and remembered so a world going takes it out (`editorOut`). Its one matrix is the caller's.
    */
   private copyOf(m: THREE.InstancedMesh): THREE.InstancedMesh {
@@ -2771,7 +2752,7 @@ export class LayoutStreamer {
       this.objects.push(p);
       this.noteLandmark(p);
       // The snapshot's own word on its building, as an index into this list (the furniture hosting of the arrival is not
-      // made again: it stands in its room's pass by the old rule until the next arrival).
+      // made again: every pass draws it until the next arrival).
       const host = p === o ? ownHost : o;
       const hi = host ? this.objects.indexOf(host) : -1;
       if (hi >= 0) p.hostIndex = hi;
@@ -3766,6 +3747,7 @@ export class LayoutStreamer {
     if (isBasinWater(prim.material)) return null;
     const worn = look && this.looks ? this.looks.wear(owner, prim.material, look.mats, prim.geometry, this.donorOf) : prim.material;
     const mesh = new THREE.InstancedMesh(prim.geometry, worn, n);
+    standStill(mesh);
     mesh.castShadow = false;
     mesh.receiveShadow = true;
     if (drawsAfterWater(worn)) mesh.renderOrder = 3;
@@ -4058,17 +4040,16 @@ export class LayoutStreamer {
         // to put every chair of that model on the street onto the actor layer as well, which outside
         // a building is drawn over the whole screen with no stencil -- so a chair behind a wall two
         // streets away was drawn through it. And the indoor copies go in one mesh per building that
-        // holds them (commit 2b), so each building's furniture can be drawn with its own rooms, and those
-        // in no room box, or in a doorway, in one more. The mesh of all of them together, exactly as the
-        // old rule made it, is built beside those and drawn instead while the furniture switch is off
-        // (`splitCopies`): it shares their geometry, their material and so their programs, and the old
-        // way is one flip away rather than a third more meshes than it ever drew.
+        // holds them, so each building's furniture can be drawn with its own rooms, and those in no
+        // room box, or in a doorway, in one more (`splitCopies`).
         // And a mesh a size (`sizeBuckets`): exactly `all` wherever none is a scaled row.
         for (const sized of sizeBuckets(all))
-        for (const { list: instanced, role, host } of splitCopies<PlacedObject, PlacedObject>(sized)) {
+        for (const { list: instanced, host } of splitCopies<PlacedObject, PlacedObject>(sized)) {
         // Its look's copy where its group wears one (held for each of its copies), the piece's own material otherwise.
         const worn = this.wearAll(instanced, prim.material, prim.geometry, look);
         const mesh = new THREE.InstancedMesh(prim.geometry, worn, instanced.length);
+        // It lies at the scene's origin with its copies' places in its instances, for good: nobody asks where it stands.
+        standStill(mesh);
         // Its copies, for a live hide's record made on demand (`foldRecOf`).
         this.copiesOfMesh.set(mesh, instanced);
         instanced.forEach((p, i) => {
@@ -4095,7 +4076,7 @@ export class LayoutStreamer {
         if (this.prepare) mesh.visible = false;
         this.scene.add(mesh);
         meshes.push(mesh);
-        if (role >= 0) furniture.push({ g: this.furnitureGroup(mesh, instanced, role, role === FURNITURE_ROLE.room, host), host });
+        if (host) furniture.push({ g: this.furnitureGroup(mesh, instanced, host), host });
         }
       }
       }
@@ -4150,7 +4131,7 @@ export class LayoutStreamer {
   /**
    * Every placed copy's shadow worked out again by the casters' rule in force (`shadowCasters.ts`): the page's
    * smallest caster or a flora switch moved. Walks every loaded tier's meshes, which hold what was put down in play
-   * as well: a plain mesh by its stamps, a furniture group's old-rule shadow (its draw rule writes the mesh), a level
+   * as well: a plain mesh by its stamps, a furniture group's own shadow (its draw rule writes the mesh), a level
    * group's finest rule (its own level rule over it). A building's rooms cast by their material alone and are not
    * sized. Answers how many meshes cast after it. Not a frame's work: a slider moved.
    */
@@ -4219,6 +4200,7 @@ export class LayoutStreamer {
         // Its look's copy where its group wears one (the seventh wave), held for each of its copies; its own otherwise.
         const worn = this.wearAll(copies, prim.material, prim.geometry, look);
         const mesh = new THREE.InstancedMesh(prim.geometry, worn, n);
+        standStill(mesh);
         stampCaster(mesh, casterRadius, flora || wearsCard(worn), level);
         mesh.castShadow = stampedCasts(mesh);
         if (drawsAfterWater(worn)) mesh.renderOrder = 3;
@@ -4318,12 +4300,11 @@ export class LayoutStreamer {
   }
 
   /**
-   * A furniture mesh (`FURNITURE_ROLE`): one standing in one building's rooms is filed under that building
-   * with the rooms its copies can be seen in, one of the pair a switch flip trades between is kept apart;
-   * each keeps the shadow the old rule gave it and whether its programs exist yet (with no `prepare` they
-   * need not wait). Drawn as the switch says from the moment it is ready.
+   * A furniture mesh: filed under the building whose rooms its copies stand in, with the rooms they can be
+   * seen in, the shadow the casters' rule gives it and whether its programs exist yet (with no `prepare` they
+   * need not wait). Drawn by its own rule from the moment it is ready.
    */
-  private furnitureGroup(mesh: THREE.InstancedMesh, copies: readonly PlacedObject[], role: number, twinned: boolean, host: PlacedObject | null): FurnitureGroup {
+  private furnitureGroup(mesh: THREE.InstancedMesh, copies: readonly PlacedObject[], host: PlacedObject): FurnitureGroup {
     let lo = 0;
     let hi = 0;
     let any = false;
@@ -4332,23 +4313,18 @@ export class LayoutStreamer {
       hi = (hi | (p.roomsHi ?? 0)) >>> 0;
       if ((p.hostFlags ?? 0) & HOST_FLAG.anyRoom) any = true;
     }
-    const g: FurnitureGroup = { mesh, lo, hi, any, ready: !this.prepare, routed: false, cast: mesh.castShadow, role, twinned };
+    const g: FurnitureGroup = { mesh, lo, hi, any, ready: !this.prepare, routed: false, cast: mesh.castShadow, hosted: true };
     this.furnitureOfMesh.set(mesh, g);
-    if (host) this.furnitureList(host).push(g);
-    else this.furnitureSwaps.add(g);
-    // Its layers move with the switch: every sweep that compiles it builds both passes' programs.
-    if (role === FURNITURE_ROLE.room) markFurniture(mesh);
+    this.furnitureList(host).push(g);
+    // Its layers move with the portal cull and its building: every sweep that compiles it builds both passes' programs.
+    markFurniture(mesh);
     this.applyFurniture(g);
     return g;
   }
 
-  /** A group taken out of its building's list (or the switch's pairs), its tier or its placement gone. */
-  private dropFurniture(entries: readonly { g: FurnitureGroup; host: PlacedObject | null }[]): void {
+  /** A group taken out of its building's list, its tier or its placement gone. */
+  private dropFurniture(entries: readonly { g: FurnitureGroup; host: PlacedObject }[]): void {
     for (const e of entries) {
-      if (!e.host) {
-        this.furnitureSwaps.delete(e.g);
-        continue;
-      }
       const list = this.furnitureByHost.get(e.host);
       if (!list) continue;
       const i = list.indexOf(e.g);
@@ -4446,6 +4422,8 @@ export class LayoutStreamer {
       // Its look's copy where it wears one (the seventh wave, held for it), the piece's own material otherwise.
       const worn = p.look && this.looks ? this.looks.wear(p, prim.material, p.look.mats, prim.geometry, this.donorOf) : prim.material;
       const mesh = new THREE.InstancedMesh(prim.geometry, worn, 1);
+      // Moved by hand, it is taken down and stood again on meshes made afresh: this one never moves.
+      standStill(mesh);
       mesh.setMatrixAt(0, tmpM.compose(tmpV.set(p.x, p.y, p.z), p.q, scale));
       // A house or a prop put down in play by the same rule as a tier's copies, the page's slider included: at the size
       // it stands, its largest axis (1 with no scale).
@@ -4465,9 +4443,8 @@ export class LayoutStreamer {
       rec.meshes.push(mesh);
       loaded.meshes.push(mesh);
       // Standing in a building's room: drawn with that building's rooms, as the layout's own furniture is.
-      // Its own mesh of one is what the old rule drew it with too, so with the switch off it is drawn as that.
       if (p.contained && p.host) {
-        const entry = { g: this.furnitureGroup(mesh, [p], FURNITURE_ROLE.room, false, p.host), host: p.host };
+        const entry = { g: this.furnitureGroup(mesh, [p], p.host), host: p.host };
         rec.furniture.push(entry);
         loaded.furniture.push(entry);
       }
@@ -4627,7 +4604,8 @@ export class LayoutStreamer {
       if (prim.cell <= 0) continue;
       cells.push(prim.cell);
       const mesh = new THREE.Mesh(prim.geometry, prim.material);
-      mesh.matrixAutoUpdate = false;
+      // Stood at its building's matrix, which is its place in the world: the scene itself lies at the origin.
+      standStill(mesh);
       mesh.matrix.copy(b.matrix);
       mesh.matrixWorld.copy(b.matrix);
       mesh.castShadow = castsShadow(prim.material);
@@ -5756,7 +5734,6 @@ export class LayoutStreamer {
     if (this.physics.solidsWait === this.solidsWait) this.physics.solidsWait = null;
     this.buildings.clear();
     this.furnitureByHost.clear();
-    this.furnitureSwaps.clear();
     this.levelGroups.length = 0;
     this.foldOf.clear();
     this.held.clear();

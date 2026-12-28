@@ -434,7 +434,7 @@ await h.settle({ x: 60, z: 50 }, 30);
   ];
   /** The old streamer and its level group out of git, every other relative import pointed at the current file. */
   async function oldStreamer(): Promise<(new (...args: any[]) => any) | null> {
-    const files = ['src/world/layoutStream.ts', 'src/world/levelGroup.ts'];
+    const files = ['src/world/layoutStream.ts', 'src/world/levelGroup.ts', 'src/world/furnitureHost.ts'];
     const texts = new Map<string, string>();
     try {
       for (const f of files) texts.set(f, execFileSync('git', ['show', `${PRE_PASS}:${f}`], { cwd: REPO, encoding: 'utf8', maxBuffer: 1 << 26, stdio: ['ignore', 'pipe', 'ignore'] }).replace(/\r\n/g, '\n'));

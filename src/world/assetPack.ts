@@ -13,6 +13,7 @@ import { manifestText } from './packFiles.ts';
 import type { LayoutStateBlock } from './worldState.ts';
 import { meshCellOf } from '../vehicles/cells.ts';
 import { interiorsReadable, type InteriorsFile } from './interiors.ts';
+import { roomWindows } from './roomWindows.ts';
 
 export interface CellLight {
   type: number;
@@ -226,6 +227,8 @@ export interface LoadedModel {
   bounds: THREE.Box3;
   /** Portal polygons (model space) with the cells on either side, for tracking which cell someone is in. */
   portals: Portal[];
+  /** Per room, 1 where it has a window, which no portal says (`roomWindows.ts`); null with none in any room. */
+  windows: Uint8Array | null;
   /**
    * The detail levels its exterior switches between (step 7), finest first: `levels[0]` is `primitives` less
    * any room's, the others the GLB's `lods` scene. Null for a model with one level, or out of an older pack.
@@ -778,6 +781,7 @@ export class AssetPack {
           interiorBoxes,
           bounds: new THREE.Box3(new THREE.Vector3(min[0], min[1], min[2]), new THREE.Vector3(max[0], max[1], max[2])),
           portals,
+          windows: roomWindows({ primitives, portals }),
           levels,
           ...(colliderOnly ? { colliderOnly } : {}),
         };

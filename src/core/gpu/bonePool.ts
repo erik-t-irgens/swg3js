@@ -17,6 +17,10 @@
 //    current copied to previous first, so a body in motion carries last frame's bones beside this frame's. A body still since
 //    its last write is written once more (previous then equal to current) and then skipped. One `writeBuffer` a frame covers
 //    every slot written.
+//  - **Who is worked out**: a townsperson's or creature's body counts the walks that worked its bones' places out
+//    (`BodyGroup.walks`), and one no walk has touched since its last write keeps its bones as they lie in the slot: far
+//    people are posed every second or fourth frame, and a third of a town's bodies or more are such on any frame. A body
+//    that keeps no such count (the player, a fighter, another player) is worked out every frame it is drawn.
 //  - **A body met by a draw that this frame's write did not reach** (new, or drawn by no pass last frame): written there and
 //    then (`touch`), previous equal to current, so nothing smears on its reappearing; one small write of its own slot.
 //  - **A skeleton no draw has met for `keepFrames` frames** lets its slot go; met again it takes a new one, and its render
@@ -35,6 +39,8 @@ export const BONE_POOL_TUNE = {
   matrices: 65536,
   /** Frames a skeleton may go undrawn before its slot is let go (about two seconds at sixty a frame). */
   keepFrames: 120,
+  /** A body no walk has touched since its last write keeps its bones; false works every body out, to compare the two. */
+  keepBones: true,
 };
 
 /** Matrices at the buffer's head kept as the identity: where a body with no slot reads (a pool full past eviction). */
@@ -52,9 +58,13 @@ export const BONE_STATS = {
   evicted: 0,
   /** Draws that found the pool full and no slot to evict (the body read the identity: its rest pose). */
   overflow: 0,
-  /** The last frame's: skeletons written, skipped as still, written late by a draw, and the bytes and calls sent. */
+  /**
+   * The last frame's: skeletons written, skipped as still, those of both whose bones were not worked out again, written late
+   * by a draw, and the bytes and calls sent.
+   */
   written: 0,
   still: 0,
+  kept: 0,
   late: 0,
   bytes: 0,
   calls: 0,
@@ -65,6 +75,12 @@ export const BONE_STATS = {
   /** Render objects keyed as pooled. */
   pooledObjects: 0,
 };
+
+/** The group of a body that counts the walks of its bones (`BodyGroup` of `src/world/mobiles/bodyGroup.ts`, made with `marksPoses`). */
+export interface CountsWalks {
+  readonly marksPoses: boolean;
+  walks: number;
+}
 
 /** A skeleton's place in the pool. */
 export interface SkelRec {
@@ -82,6 +98,9 @@ export interface SkelRec {
   /** The pool frame a draw last met it, and the frame it was last written. */
   drawn: number;
   written: number;
+  /** The group whose walks its bones follow (null: none counts them), and its count when the slot was last worked out. */
+  body: CountsWalks | null;
+  walks: number;
   /** Whether the card's previous half equals its current one. */
   prevSame: boolean;
   /** Its place in `live` (-1 with no slot). */
@@ -183,7 +202,7 @@ export function recFor(skeleton: THREE.Skeleton): SkelRec {
   let r = recOf.get(skeleton);
   if (r) return r;
   const n = skeleton.bones.length;
-  r = { skeleton, root: rootOf(skeleton), n, size: slotSize(n), base: -1, epoch: 0, drawn: -2, written: -2, prevSame: false, at: -1 };
+  r = { skeleton, root: rootOf(skeleton), n, size: slotSize(n), base: -1, epoch: 0, drawn: -2, written: -2, body: null, walks: -1, prevSame: false, at: -1 };
   recOf.set(skeleton, r);
   return r;
 }
@@ -246,15 +265,35 @@ function slotFor(r: SkelRec): boolean {
 }
 
 /**
+ * The nearest group over a skeleton that counts the walks of its bones, or null. Asked at every write, so a body hung under
+ * another group is never held to the count of the one it left. Nothing allocated.
+ */
+function bodyOf(r: SkelRec): CountsWalks | null {
+  for (let o = r.root; o !== null; o = o.parent) if ((o as unknown as CountsWalks).marksPoses === true) return o as unknown as CountsWalks;
+  return null;
+}
+
+/**
  * One skeleton's bones into its slot: this frame's in body space, last frame's beside them. `continuous` says the slot was
  * written last frame (its current half is last frame's bones, copied to the previous half first); otherwise previous is set
- * equal to current. Answers whether anything the card holds changed.
+ * equal to current. Bones no walk has touched since then are the ones the slot holds, and only the copy is left to do.
+ * Answers whether anything the card holds changed.
  */
 export function writeSlot(r: SkelRec, continuous: boolean): boolean {
   const m = mirror;
   const n = r.n;
   const cur = r.base * 16;
   const prev = (r.base + r.size) * 16;
+  const body = bodyOf(r);
+  if (continuous && BONE_POOL_TUNE.keepBones && body !== null && body === r.body && body.walks === r.walks) {
+    BONE_STATS.kept++;
+    if (r.prevSame) return false;
+    m.copyWithin(prev, cur, cur + n * 16);
+    r.prevSame = true;
+    return true;
+  }
+  r.body = body;
+  r.walks = body !== null ? body.walks : -1;
   if (continuous) m.copyWithin(prev, cur, cur + n * 16);
   const root = r.root;
   if (root) rootInv.copy(root.matrixWorld).invert();
@@ -332,6 +371,7 @@ export function boneFrame(): void {
   hi = 0;
   let written = 0;
   let still = 0;
+  BONE_STATS.kept = 0;
   for (let i = 0; i < live.length; ) {
     const r = live[i];
     if (f - r.drawn > BONE_POOL_TUNE.keepFrames) {
@@ -452,7 +492,7 @@ export function bonePoolReport(): Record<string, unknown> {
     skeletons: BONE_STATS.live,
     byBones,
     matrices: { used: top, capacity: BONE_POOL_TUNE.matrices, megabytes: Number(((BONE_POOL_TUNE.matrices * 64) / 1e6).toFixed(2)) },
-    lastFrame: { written: BONE_STATS.written, still: BONE_STATS.still, lateByDraw: BONE_STATS.late, bytes: BONE_STATS.bytes, writes: BONE_STATS.calls },
+    lastFrame: { written: BONE_STATS.written, still: BONE_STATS.still, notWorkedOut: BONE_STATS.kept, lateByDraw: BONE_STATS.late, bytes: BONE_STATS.bytes, writes: BONE_STATS.calls },
     allTold: { frames: BONE_STATS.frames, slotted: BONE_STATS.slotted, released: BONE_STATS.released, evicted: BONE_STATS.evicted, overflow: BONE_STATS.overflow, lateByDraw: BONE_STATS.lateAll, megabytesSent: Number((BONE_STATS.bytesAll / 1e6).toFixed(1)) },
     renderObjectsPooled: BONE_STATS.pooledObjects,
   };
@@ -472,6 +512,7 @@ export function resetBonePoolForTests(matrices = BONE_POOL_TUNE.matrices): void 
   BONE_IO.write = null;
   BONES.applied = false;
   BONES.why = '';
+  BONE_POOL_TUNE.keepBones = true;
   GPU_KEYS.boneStorage = true;
   for (const k of Object.keys(BONE_STATS) as (keyof typeof BONE_STATS)[]) BONE_STATS[k] = 0;
 }
