@@ -65,14 +65,14 @@ export const HERO_TUNE = {
   banding: 5,
   /** Big storms: whether the weather brings any (1), by each world's own chance (`cloudHeroWeather.ts`), or none (0): the weather is then what it is without them, to the bit. 1. */
   weather: 1,
-  /** Big storm life (minutes): from the first heap to the last shred of its anvil; 180, three hours. */
-  life: 180,
-  /** Stays grown (share of its life): how long it stands with its top at the ceiling; 0.6. Growing, raining out and lingering share the rest as they do in our own storms (`heroMinutesInto`). */
-  grown: 0.6,
+  /** Big storm grows for (minutes): from its first heap to its anvil spread, which is as its rain begins; 15: a strong storm's top climbs ten metres a second and more, so eleven km in a quarter of an hour. */
+  grows: 15,
+  /** Big storm fades for (minutes): from the end of its rain to the last shred of its anvil; 15, as it grew. (A real anvil hangs an hour or more; the two together part one rain's storm from the next one's.) */
+  fades: 15,
   /** Rain falls downwind (km): how far down the wind from the tower the storm's rain comes down; 6, so the base under the tower stands dry and dark, as a great storm's does, and the rain meets a walker beside it. */
   rainAside: 6,
 };
-/** Every dial's start: what the weather's own rule of a big storm's life reads (`cloudHeroBorn.ts`), so a player's sliders move how one looks and never which one comes. */
+/** Every dial's start: what the weather's own rule of its big storms reads (`cloudHeroBorn.ts`), so a player's sliders move how one looks and never which one comes. */
 export const HERO_START: Readonly<typeof HERO_TUNE> = Object.freeze({ ...HERO_TUNE });
 /** Each dial's slider: its two ends and its step. (The two skins are held besides to what the shape's bytes hold: `HERO_SKIN`.) */
 export type HeroDial = keyof typeof HERO_TUNE;
@@ -95,8 +95,8 @@ export const HERO_RANGE: Readonly<Record<HeroDial, readonly [number, number, num
   turns: [0, 6, 0.1],
   banding: [0, 45, 1],
   weather: [0, 1, 1],
-  life: [30, 360, 5],
-  grown: [0.2, 0.9, 0.05],
+  grows: [5, 90, 1],
+  fades: [5, 90, 1],
   rainAside: [0, 12, 0.5],
 });
 /** The dials that are a choice of words, by the numbers the words stand for (the copied line writes the word, and either is taken). */
@@ -381,33 +381,37 @@ export function heroSpan(s: HeroStand, life: HeroLife, shape: HeroHead): void {
 }
 /**
  * A made storm's own clock, a kept record: [0] its age as our storms' table counts it, a share of a storm's life; that table's moments, as such shares: [1] its top
- * meets the ceiling (over one: a storm of ours would never), [2] it begins to rain out, [3] how long that takes; and [4] the minutes since its birth.
+ * meets the ceiling (over one: a storm of ours would never), [2] it begins to rain out, [3] how long that takes; [4] the minutes since its birth; and its own moments,
+ * in minutes since then, which are its rain's (`cloudHeroBorn.ts`) or, for one stood by hand, `cloudHeroRun.ts`': [5] grown, [6] it begins to rain out, [7] gone.
  */
-export const HERO_AGE = new Float64Array([0.35, 0.12, 0.385, 0.154, 60.5]);
-/** [0] The share its top meets the ceiling at, as a made storm takes it; the minutes [1] it does so at and [2] it begins to rain out at (`partsInto`). */
+export const HERO_AGE = new Float64Array([0.35, 0.12, 0.385, 0.154, 45.5, 15.5, 75.5, 90.5]);
+/** The share of its growing its top climbs for; in the rest its anvil spreads. */
+const CLIMBS = 0.5;
+/** Its age as the table counts it when [0] its top meets the ceiling and [1] it is grown, its anvil out to the rim; and [2] the minutes to the first of them (`partsInto`). */
 const PARTS = new Float64Array(3);
 /**
- * "Big storm life" and "Stays grown" laid over the table's own moments: it stands grown for its share of the life, and growing, raining out and lingering take the rest
- * as they share it in a storm of ours. So the table is told an age it knows, and the rain, the wetness, the lightning and the ring of heaps follow a storm that lives longer.
+ * The storm's own moments laid over the table's: it climbs and spreads its anvil in its growing, stands in the grown part from there to the end of its rain, and rains
+ * out and lingers in its fading. So the table is told an age it knows, and the rain, the wetness, the lightning and the ring of heaps follow a storm that lives as
+ * long as its rain; and one of a long rain spreads its anvil no slower than one of a short.
  */
 function partsInto(): void {
-  const T = HERO_TUNE;
-  const g = Math.max(HERO_AGE[2], 1e-6);
-  const cs = Math.min(CEIL_MOST * g, Math.max(CEIL_LEAST * g, HERO_AGE[1]));
-  const rest = T.life * (1 - T.grown);
+  const A = HERO_AGE;
+  const g = Math.max(A[2], 1e-6);
+  const cs = Math.min(CEIL_MOST * g, Math.max(CEIL_LEAST * g, A[1]));
   PARTS[0] = cs;
-  PARTS[1] = (rest * cs) / (cs + Math.max(1 - g, 0));
-  PARTS[2] = PARTS[1] + T.life * T.grown;
+  PARTS[1] = cs + SPREAD * (g - cs);
+  PARTS[2] = CLIMBS * A[5];
 }
-/** The minutes since its birth (`HERO_AGE[4]`) from its age as the table counts it ([0]) and the table's moments ([1] to [3]). */
+/** The minutes since its birth (`HERO_AGE[4]`) from its age as the table counts it ([0]) and the moments ([1] to [3], [5] to [7]). */
 export function heroMinutesInto(): void {
   partsInto();
   const A = HERO_AGE;
   const a = A[0];
   const g = Math.max(A[2], 1e-6);
-  if (a < PARTS[0]) A[4] = (a / PARTS[0]) * PARTS[1];
-  else if (a < g) A[4] = PARTS[1] + ((a - PARTS[0]) / (g - PARTS[0])) * (PARTS[2] - PARTS[1]);
-  else A[4] = PARTS[2] + ((a - g) / Math.max(1 - g, 1e-6)) * (HERO_TUNE.life - PARTS[2]);
+  if (a < PARTS[0]) A[4] = (a / PARTS[0]) * PARTS[2];
+  else if (a < PARTS[1]) A[4] = PARTS[2] + ((a - PARTS[0]) / (PARTS[1] - PARTS[0])) * (A[5] - PARTS[2]);
+  else if (a < g) A[4] = A[5] + ((a - PARTS[1]) / (g - PARTS[1])) * (A[6] - A[5]);
+  else A[4] = A[6] + ((a - g) / Math.max(1 - g, 1e-6)) * (A[7] - A[6]);
 }
 /** And back: its age as the table counts it ([0]) from the minutes since its birth ([4]); one, and over, past the end of its life. */
 export function heroShareInto(): void {
@@ -415,9 +419,10 @@ export function heroShareInto(): void {
   const A = HERO_AGE;
   const m = A[4];
   const g = Math.max(A[2], 1e-6);
-  if (m < PARTS[1]) A[0] = (m / PARTS[1]) * PARTS[0];
-  else if (m < PARTS[2]) A[0] = PARTS[0] + ((m - PARTS[1]) / (PARTS[2] - PARTS[1])) * (g - PARTS[0]);
-  else A[0] = g + ((m - PARTS[2]) / Math.max(HERO_TUNE.life - PARTS[2], 1e-6)) * (1 - g);
+  if (m < PARTS[2]) A[0] = (m / PARTS[2]) * PARTS[0];
+  else if (m < A[5]) A[0] = PARTS[0] + ((m - PARTS[2]) / (A[5] - PARTS[2])) * (PARTS[1] - PARTS[0]);
+  else if (m < A[6]) A[0] = PARTS[1] + ((m - A[5]) / (A[6] - A[5])) * (g - PARTS[1]);
+  else A[0] = g + ((m - A[6]) / Math.max(A[7] - A[6], 1e-6)) * (1 - g);
 }
 /**
  * The storm's life at its age (`HERO_AGE`, its minutes worked here), into a kept record. Its parts meet: the lid rises from under the storm's foot, where nothing of it

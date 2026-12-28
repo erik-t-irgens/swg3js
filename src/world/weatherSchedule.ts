@@ -258,6 +258,25 @@ export function rowFor(rows: FamilyRows, level: number): number {
   return -1;
 }
 
+/**
+ * How hard rain falls on a world at each whole level, by its own table: the middle one of all its areas' rows there, so an area or two that rains when the rest does not,
+ * or is dry when the rest is wet, does not speak for the world. The same for everybody on it, wherever they stand and whatever is forced on their machine: which is why
+ * it is not the clouds' `RAIN_ROWS`, the area one player stands in. Its storms come by it (`cloudHeroBorn.ts`).
+ */
+export function rainByLevel(families: Iterable<FamilyRows>, blocks: readonly { cameraEffect?: EffectChoiceSource | null }[], levels: number): number[] {
+  const all = [...families];
+  const out: number[] = [];
+  for (let level = 0; level < levels; level++) {
+    const falls = all.map((rows) => {
+      const e = blocks[rowFor(rows, level)]?.cameraEffect;
+      return e?.file && e.kind === 'rain' ? e.strength : 0;
+    });
+    falls.sort((a, b) => a - b);
+    out.push(falls[falls.length >> 1] ?? 0);
+  }
+  return out;
+}
+
 /** Most areas drawn at once (`murkHere.ts`' `HERE_MOST`), and so most rows: each area at the level under and the level over. */
 export const MIX_AREAS = 4;
 export const MIX_ROWS = 2 * MIX_AREAS;

@@ -422,11 +422,11 @@ const SKIES: [string, Partial<HeroStand>][] = [['Naboo\'s 11 km sky', {}], ['a l
 // ------------------------------------------------------------------------------------------------ 9
 {
   const a = stood();
-  const b = stood({}, { hours: 0 }, { life: 60, grown: 0.3, turns: 1.5 });
+  const b = stood({}, { hours: 0 }, { grows: 60, fades: 5, turns: 1.5 });
   const pts = Array.from({ length: 20_000 }, () => [between(-9000, 9000), between(500, 12500), between(-9000, 9000)] as const);
   const all = (s: Stood): HeroPoint<number>[] => pts.map((p) => ({ ...s.at(...p) }));
   const A = all(a);
-  ok(all(b).every((p, i) => Object.entries(p).every(([k, v]) => v === A[i][k as 'H'])), 'held at the full-grown storm, its hours at nought, the dials of its life and its turn change no number');
+  ok(all(b).every((p, i) => Object.entries(p).every(([k, v]) => v === A[i][k as 'H'])), 'held at the full-grown storm, its hours at nought, how long it grows and fades and its turn change no number');
   // The rule with those numbers taken out of it, written plainly: the tower's distance alone, the anvil whole.
   const plain = pts.every((p, i) => {
     const g = stoodRead(p);
@@ -555,7 +555,7 @@ const SKIES: [string, Partial<HeroStand>][] = [['Naboo\'s 11 km sky', {}], ['a l
   const types = (CL as unknown as { CLOUD_TYPE_TABLE?: Record<string, { density: number }> } & Record<string, unknown>);
   const table = Object.values(types).find((v): v is Record<string, { density: number }> => typeof v === 'object' && v !== null && typeof (v as Record<string, { density?: unknown }>).cumulonimbus?.density === 'number');
   ok(table !== undefined && STARTS.density === table.cumulonimbus.density, `Hero density starts at our own storms', ${STARTS.density}`);
-  ok(STARTS.turns === 1.5 && STARTS.banding === 5 && STARTS.life === 180 && STARTS.grown === 0.6 && STARTS.turn === 0 && STARTS.carving === 0.15 && STARTS.wispy === 0.125 && STARTS.fullShape === 2, "the storm turns one and a half times an hour, its bands wound five degrees a km, lives three hours and stands grown for six tenths of them; Hero turn starts at nought, Hero carving and Hero wispy edges at half our own storms', and the coarser copies are read twice as late as their points are apart");
+  ok(STARTS.turns === 1.5 && STARTS.banding === 5 && STARTS.grows === 15 && STARTS.fades === 15 && STARTS.turn === 0 && STARTS.carving === 0.15 && STARTS.wispy === 0.125 && STARTS.fullShape === 2, "the storm turns one and a half times an hour, its bands wound five degrees a km, grows for a quarter of an hour and fades for another; Hero turn starts at nought, Hero carving and Hero wispy edges at half our own storms', and the coarser copies are read twice as late as their points are apart");
   ok(Object.keys(STARTS).every((k) => { const [a, b, s] = HERO_RANGE[k as keyof typeof STARTS]; const v = STARTS[k as keyof typeof STARTS]; return a <= v && v <= b && s > 0 && s <= b - a; }) && Object.keys(HERO_RANGE).length === Object.keys(STARTS).length, 'every dial has a slider, and starts on it');
   const first = stood({}, {}, STARTS);
   ok(first.skin[0] === STARTS.skinOut && first.skin[1] === STARTS.skinIn && first.at(0, 6000, 0).tower === 1 && first.at(60000, 6000, 0).H === 0, `at its starts, on Naboo's sky, the file holds both skins whole (${first.skin.map((v) => v.toFixed(0)).join(' out, ')} in): the heart is whole and the air 60 km off is clear`);
@@ -623,7 +623,12 @@ const SKIES: [string, Partial<HeroStand>][] = [['Naboo\'s 11 km sky', {}], ['a l
 {
   // Our own storms' moments under a sky of 11 km: the ceiling met at 0.12 of a life, raining out from 0.385 for 0.154 of it.
   const MOMENTS = [0.1197, 0.3846, 0.1538];
-  const clock = (moments = MOMENTS): void => HERO_AGE.set(moments, 1);
+  /** Its own, in minutes: grown in the start's quarter of an hour, an hour of rain, and faded in another quarter. */
+  const OWN = [15, 75, 90];
+  const clock = (moments = MOMENTS, own = OWN): void => {
+    HERO_AGE.set(moments, 1);
+    HERO_AGE.set(own, 5);
+  };
   /** A storm at an age of its own (a share, as the table counts it), at the game's own starts but for the skins. */
   const aged = (share: number, st: Partial<HeroStand> = {}, dials: Partial<typeof HERO_TUNE> = {}): { life: HeroLife; storm: Stood } => {
     Object.assign(HERO_TUNE, START, dials);
@@ -633,9 +638,8 @@ const SKIES: [string, Partial<HeroStand>][] = [['Naboo\'s 11 km sky', {}], ['a l
     heroLifeInto({ ...STAND, ...st }, head, life);
     return { life, storm: stood(st, life, dials) };
   };
-  const at = (minutes: number): number => {
-    Object.assign(HERO_TUNE, START);
-    clock();
+  const at = (minutes: number, own: number[]): number => {
+    clock(MOMENTS, own);
     HERO_AGE[4] = minutes;
     heroShareInto();
     return HERO_AGE[0];
@@ -647,30 +651,43 @@ const SKIES: [string, Partial<HeroStand>][] = [['Naboo\'s 11 km sky', {}], ['a l
   const amount = (a: Float64Array): number => a.reduce((t, v) => t + v, 0);
   // Its clock.
   {
-    const said = [0, 0.05, 0.1197, 0.2, 0.3846, 0.45, 0.6, 0.999].map((share) => {
-      clock();
-      HERO_AGE[0] = share;
-      heroMinutesInto();
-      const m = HERO_AGE[4];
+    const [cs, g] = MOMENTS;
+    const rim = cs + 0.4 * (g - cs);
+    const shares = [0, 0.05, cs, 0.2, rim, 0.35, g, 0.45, 0.6, 1];
+    /** Lives as the rains make them: the start's with an hour of rain, five minutes of it, thirteen hours, and two that share the dry between their rains. */
+    const LIVES = [OWN, [15, 20, 35], [15, 795, 810], [15, 75, 82.5], [4, 9, 40]];
+    let bad = 0;
+    for (const own of LIVES) {
+      const said = shares.map((share) => {
+        clock(MOMENTS, own);
+        HERO_AGE[0] = share;
+        heroMinutesInto();
+        const m = HERO_AGE[4];
+        heroShareInto();
+        if (!(Math.abs(HERO_AGE[0] - share) < 1e-12)) bad++;
+        return m;
+      });
+      if (!said.every((m, i) => (i === 0 ? m === 0 : m > said[i - 1]))) bad++;
+      // (Its top at the ceiling half way through its growing, its anvil at the rim as it is grown, raining out as its rain ends, and gone at its own moment.)
+      [[cs, own[0] / 2], [rim, own[0]], [g, own[1]], [1, own[2]]].forEach(([share, m]) => {
+        if (!(Math.abs(said[shares.indexOf(share)] - m) < 1e-9)) bad++;
+      });
+    }
+    ok(bad === 0, `its clock is its rain's: over ${LIVES.length} lives its top is at the ceiling half way through its growing, it is full grown the minute the rain begins, rains out the minute that ends and is gone at its own; and a minute and its share are one another's`);
+    // A storm of ours that would never meet its ceiling, or is born at it: a made one climbs all the same, and is grown at the same minute.
+    const odd = [2, 0].map((never) => {
+      clock([never, MOMENTS[1], MOMENTS[2]]);
+      HERO_AGE[4] = 1;
       heroShareInto();
-      return [m, Math.abs(HERO_AGE[0] - share)];
-    });
-    ok(said.every((v, i) => v[1] < 1e-12 && (i === 0 ? v[0] === 0 : v[0] > said[i - 1][0])) && Math.abs(said[4][0] - said[2][0] - 108) < 1e-9 && Math.abs(said[7][0] - 180) < 0.2, `its clock: of 180 minutes it climbs for ${said[2][0].toFixed(1)}, stands grown for 108 (six tenths), rains out and lingers for the rest, and a minute and its share are one another's`);
-    const grow = said[2][0];
-    const rest = 180 - said[4][0];
-    ok(Math.abs(grow / rest - MOMENTS[0] / (1 - MOMENTS[1])) < 1e-9, 'growing against raining out and lingering as in a storm of ours');
-    // A storm of ours that would never meet its ceiling, or is born at it: a made one climbs all the same.
-    const odd = [2, 0].map((cs) => {
-      clock([cs, MOMENTS[1], MOMENTS[2]]);
-      HERO_AGE[0] = MOMENTS[1];
-      heroMinutesInto();
-      const end = HERO_AGE[4];
-      HERO_AGE[0] = 0.02;
       const life = { ...HERO_GROWN };
       heroLifeInto(STAND, head, life);
-      return [end - 108, life.lid];
+      const low = life.lid;
+      HERO_AGE[4] = OWN[0] + 1e-6;
+      heroShareInto();
+      heroLifeInto(STAND, head, life);
+      return [low, Object.is(life.reveal, HERO_GROWN.reveal) ? 1 : 0];
     });
-    ok(odd.every(([climb, lid]) => climb > 3 && climb < 40 && lid < 6000), `where a storm of ours would never meet the ceiling, or is born at it, a made one still climbs (${odd.map((v) => v[0].toFixed(0)).join(' and ')} minutes) and meets it`);
+    ok(odd.every(([low, whole]) => low < 4000 && whole === 1), `where a storm of ours would never meet the ceiling, or is born at it, a made one still climbs (its top at ${odd.map((v) => (v[0] / 1000).toFixed(1)).join(' and ')} km a minute after its birth) and is full grown on its minute`);
   }
   // Its ends, and where its parts meet.
   {
@@ -716,30 +733,36 @@ const SKIES: [string, Partial<HeroStand>][] = [['Naboo\'s 11 km sky', {}], ['a l
     });
     ok(same13, 'and between them, once its anvil has spread and until it rains out, every number written of it is the full-grown storm\'s, to the bit');
   }
-  // No pop: every half minute of its life beside the one before, with the skins the game starts at.
+  // No pop: its life beside itself a few seconds before, all the way through, with the skins the game starts at. What would show as a pop is a step that stays as large
+  // however short the time it is taken over; so it is walked at one pace and at half of it, and the largest step must halve.
   {
     const skins = { skinIn: STARTS.skinIn, skinOut: STARTS.skinOut };
-    let was = H(0, skins);
-    let most = 0;
-    let when = 0;
-    let one = 0;
-    let climbs = 0;
-    let falls = 0;
-    const whole = amount(H(0.35, skins));
-    for (let m = 0.5; m <= 180; m += 0.5) {
-      const now = H(at(m), skins);
-      let d = 0;
-      for (let i = 0; i < now.length; i++) {
-        const v = Math.abs(now[i] - was[i]);
-        d += v;
-        one = Math.max(one, v);
-      }
-      if (d > most) [most, when] = [d, m];
-      if (m < 11 && amount(now) < amount(was)) falls++;
-      if (m > 135 && amount(now) > amount(was)) climbs++;
-      was = now;
+    const some = pts.slice(0, 5000);
+    const S = (share: number): Float64Array => Float64Array.from(some, ((s) => (p) => s.at(...p).H)(aged(share, {}, skins).storm));
+    const whole = amount(S(0.35));
+    // (Five minutes of rain: through a longer one it is the grown storm to the bit, as above.)
+    for (const own of [[15, 20, 35]]) {
+      const walk = (by: number): { most: number; when: number; one: number; wrong: number; steps: number } => {
+        const r = { most: 0, when: 0, one: 0, wrong: 0, steps: 0 };
+        let was = S(0);
+        for (let m = by; m <= own[2]; m += by, r.steps++) {
+          const now = S(at(m, own));
+          let d = 0;
+          for (let i = 0; i < now.length; i++) {
+            const v = Math.abs(now[i] - was[i]);
+            d += v;
+            r.one = Math.max(r.one, v);
+          }
+          if (d > r.most) [r.most, r.when] = [d, m];
+          if (m < own[0] / 2 && amount(now) < amount(was)) r.wrong++;
+          if (m > own[2] - 9 && amount(now) > amount(was)) r.wrong++;
+          was = now;
+        }
+        return r;
+      };
+      const [slow, fine] = [walk(own[0] / 192), walk(own[0] / 384)];
+      ok(slow.most < whole * 0.04 && slow.one < 0.75 && fine.most < slow.most * 0.6 && fine.one < slow.one * 0.7 && slow.wrong + fine.wrong === 0, `no pop in it, with ${own[1] - own[0]} minutes of rain: of ${slow.steps} steps of ${((own[0] / 192) * 60).toFixed(1)} seconds the largest is ${((100 * slow.most) / whole).toFixed(1)}% of the grown storm (minute ${slow.when.toFixed(1)}) and no place goes by more than ${slow.one.toFixed(2)} in one; at half the step ${((100 * fine.most) / whole).toFixed(1)}% and ${fine.one.toFixed(2)}; it only grows while it climbs and only thins while it lingers`);
     }
-    ok(most < whole * 0.08 && one < 0.75 && falls === 0 && climbs === 0, `no pop in it: of 360 half minutes the largest step is ${((100 * most) / whole).toFixed(1)}% of the grown storm (minute ${when}), no place goes by more than ${one.toFixed(2)} in one, it only grows while it climbs and only thins while it lingers`);
   }
   // Its reach, at every age: nothing of the storm past it, and it near the storm; and what the storm list is told.
   {

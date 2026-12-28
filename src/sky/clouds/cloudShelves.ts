@@ -113,7 +113,7 @@ export const CLOUD_SHELVES: readonly CloudShelf[] = [
         title: 'Storms',
         shut: true,
         note: "A storm's life, its anvil and its base. Its fine shape is Cumulonimbus's page, under Shape.",
-        sections: [{ id: 'storms' }, { id: 'bigStorm', title: 'The big storm', note: "The great storm the weather brings now and then. To see this world's next one at once, type clouds({ storm: 'next' }) in the console." }],
+        sections: [{ id: 'storms' }, { id: 'bigStorm', title: 'The big storm', note: "The great storm the weather brings with each rain. To see this world's next one at once, type clouds({ storm: 'next' }) in the console." }],
       },
       { id: 'high', title: 'High clouds', shut: true, note: 'Cirrus and its kin: one thin sheet of ice over everything.', sections: [{ id: 'high' }] },
       {

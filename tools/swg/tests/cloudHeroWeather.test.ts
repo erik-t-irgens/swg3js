@@ -3,7 +3,8 @@
 //   1. "Big storms" off, or a world with no chance of one: every number a frame hands the card and the rain is the build before's to the bit (cc13660).
 //   2. On: every storm in the sky is that build's to the bit but inside the clear ring and in the one slot the big storm takes; through its whole life no storm is seen
 //      to vanish or to appear grown, and nothing starts over as it is born or gone.
-//   3. A player who was there and one who has just come see it at the same place, age and axis to the bit, and grown it stands where the rule says.
+//   3. A player who was there and one who has just come see it at the same place, age and axis to the bit, and in the middle of its rain it stands where the rule says;
+//      a rain of five minutes, one of hours, two that share one storm, longer sliders, a clock moved by hand and one that runs through its birth and its end: no step.
 //   4. The hand's stand wins, gives way again and stays behind on a travel; a held level, the switches and the chance bring none, and the words say why; `storm: 'next'`
 //      moves the clock to one, under the clearest sky it can.
 //   5. With no shape file it is our own storm, at the same place and time, and rains in the same place; with one it wears it.
@@ -20,6 +21,7 @@ import { pathToFileURL } from 'node:url';
 import { extractOldSrc, REPO } from './airTrees.ts';
 import { heroFile, packHero } from '../../clouds/heroPack.mjs';
 import { madeStorm } from './heroShapeMade.ts';
+import { rainOn, rainsOn } from './worldRains.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 let checks = 0;
@@ -59,18 +61,14 @@ const HR = await load(NEW, 'sky/clouds/cloudHeroRun.ts');
 const { HERO_TUNE, HERO_AGE } = await load(NEW, 'sky/clouds/cloudHero.ts');
 const HB = await load(NEW, 'sky/clouds/cloudHeroBorn.ts');
 const { BIG_WORLD } = await load(NEW, 'sky/clouds/cloudHeroWeather.ts');
-const { cloudStartFor } = await load(NEW, 'sky/clouds/cloudClimate.ts');
 const AIR = await load(NEW, 'sky/air/airParams.ts');
 const H = 3600;
 const NOW = Date.UTC(2026, 11, 24, 12) / 1000 + 0.5;
 const CAM = [100.5, 2000, -300.25];
 const later = (ms = 5): Promise<void> => new Promise((done) => setTimeout(done, ms));
 
-const ruleOf = (id: string, chance?: number): Any => {
-  const s = cloudStartFor(id, id);
-  return { seed: N.WS.seedOf(id), weights: N.WS.climateFor(id, 5), stormy: HB.stormyLevels(s.thunder, 5), chance: chance ?? s.bigStorms, far: HB.bigStormFar(AIR.clearDayOf(id)) };
-};
-/** A world come to at a moment, the weather on its schedule. */
+const ruleOf = (id: string, chance = HB.BIG_CHANCE): Any => ({ seed: N.WS.seedOf(id), weights: N.WS.climateFor(id, 5), rains: rainsOn(id), chance, far: HB.bigStormFar(AIR.clearDayOf(id)) });
+/** A world come to at a moment, the weather on its schedule, its rains as `weather.ts` tells them. */
 const attach = (T: Any, id: string, tau: number): void => {
   const I = T.RUN.CLOUD_IN;
   T.RUN.CLOUD_RUN.detach();
@@ -80,7 +78,7 @@ const attach = (T: Any, id: string, tau: number): void => {
   I.camY = CAM[1];
   I.camZ = CAM[2];
   I.wFollow = 1;
-  T.RUN.CLOUD_RUN.attach({ planetId: id, packId: id, weights: T.WS.climateFor(id, 5), groundY: 12.5, renderer: null });
+  T.RUN.CLOUD_RUN.attach({ planetId: id, packId: id, weights: T.WS.climateFor(id, 5), rain: rainOn(id), groundY: 12.5, renderer: null });
 };
 /** The frame at a moment (twice: the second is a still frame's). */
 const at = (T: Any, tau: number): void => {
@@ -134,7 +132,11 @@ const slots = (l: number): number[] => {
 const stood = (): number[] => [STAND[0], STAND[1], STAND[2] + N.TB.STORM_IN[STAND[1] * N.TB.STORM_IN_FLOATS + 1], STAND[3] + N.TB.STORM_IN[STAND[1] * N.TB.STORM_IN_FLOATS + 2], STAND[4], STAND[5], STAND[6], STAND[7], HERO_AGE[4]];
 
 // ------------------------------------------------------------------------------------------------ 1
-const DANT = HB.bigStormsBetween(ruleOf('dantooine'), NOW, NOW + 900 * H) as Any[];
+const DANT = HB.bigStormsBetween(ruleOf('dantooine'), NOW, NOW + 5000 * H) as Any[];
+/** How long its rain lasts, minutes. */
+const rainOf = (s: Any): number => (s.rainsOut - s.grown) / 60;
+/** One of an hour and more, long past the last one and long before the next. */
+const ALONE = DANT.findIndex((s, i) => i > 1 && s.born - DANT[i - 1].gone > 7 * H && DANT[i + 1].born - s.gone > H && rainOf(s) >= 60);
 {
   let off = 0;
   let numbers = 0;
@@ -187,10 +189,11 @@ const DANT = HB.bigStormsBetween(ruleOf('dantooine'), NOW, NOW + 900 * H) as Any
     at(O, tau);
     return O.TB.stormSlotRecord(l, cx, cz, 0).age >= 0;
   };
-  // The first, one that comes where a common storm lives in its slot, and one that goes where one would.
-  const comesOnOne = DANT.find((s) => s !== DANT[0] && inItsSlot(s, s.born - 10));
-  const goesOnOne = DANT.find((s) => s !== DANT[0] && s !== comesOnOne && inItsSlot(s, s.gone + 10));
-  for (const storm of [DANT[0], comesOnOne, goesOnOne]) {
+  // The second (so that the one before it is told of too), one that comes where a common storm lives in its slot, and one that goes where one would.
+  const others = DANT.slice(2);
+  const comesOnOne = others.find((s) => inItsSlot(s, s.born - 10));
+  const goesOnOne = others.find((s) => s !== comesOnOne && inItsSlot(s, s.gone + 10));
+  for (const storm of [DANT[1], comesOnOne, goesOnOne]) {
     for (const T of [N, O]) attach(T, 'dantooine', storm.born - 2 * H);
     at(N, storm.born - 2 * H);
     const version = N.TB.STORM_STATE.version;
@@ -223,7 +226,7 @@ const DANT = HB.bigStormsBetween(ruleOf('dantooine'), NOW, NOW + 900 * H) as Any
                 if (lives0 && l === l0 && a.age >= 0 && Math.hypot(a.relX - bx, a.relZ - bz) < RING) {
                   inRing++;
                   // (Within the ring, and older than the big storm: it was there when that one was born, and lives out its life.)
-                  if (tau - a.age * 130 * 60 >= storm.born) wrong++;
+                  if (tau - a.age * 130 * 60 >= DANT.find((s) => tau >= s.born && tau < s.gone).born) wrong++;
                 }
                 continue;
               }
@@ -241,8 +244,9 @@ const DANT = HB.bigStormsBetween(ruleOf('dantooine'), NOW, NOW + 900 * H) as Any
               const born = tau - b.age * 130 * 60;
               const X = b.relX + CAM[0] - N.TB.STORM_IN[l * N.TB.STORM_IN_FLOATS + 1];
               const Z = b.relZ + CAM[2] - N.TB.STORM_IN[l * N.TB.STORM_IN_FLOATS + 2];
-              const near = [0, 1, 2, 3, 4, 5].some((k) => born >= row[k * F] - 1 && born < row[k * F + 1] && Math.hypot(row[k * F + 2] - X, row[k * F + 3] - Z) < RING + 1);
-              const slot = s === 0 && [0, 1, 2, 3, 4, 5].some((k) => born < row[k * F + 1] && born + 130 * 60 > row[k * F] && Math.floor(row[k * F + 2] / S.side[l]) === S.midX[l] + dx && Math.floor(row[k * F + 3] / S.side[l]) === S.midZ[l] + dz);
+              const rows = Array.from({ length: row.length / F }, (_, k) => k);
+              const near = rows.some((k) => born >= row[k * F] - 1 && born < row[k * F + 1] && Math.hypot(row[k * F + 2] - X, row[k * F + 3] - Z) < RING + 1);
+              const slot = s === 0 && rows.some((k) => born < row[k * F + 1] && born + 130 * 60 > row[k * F] && Math.floor(row[k * F + 2] / S.side[l]) === S.midX[l] + dx && Math.floor(row[k * F + 3] / S.side[l]) === S.midZ[l] + dz);
               if (!(a.age < 0 && a.born === 0 && b.born === 1 && (near || slot))) wrong++;
             }
       }
@@ -258,17 +262,18 @@ const DANT = HB.bigStormsBetween(ruleOf('dantooine'), NOW, NOW + 900 * H) as Any
     }
     if (N.TB.STORM_STATE.version !== version) restarts++;
   }
-  ok(wrong === 0 && lives > 100 && notBorn > 0 && P === 8, `on, through the lives of three of Dantooine's and 90 minutes before and after, every storm in the sky is that build's to the bit but the big one and those not born within 30 km of it or in its own slot (${compared} slots, ${alive} of them holding one, ${notBorn} not born, ${inRing} within the ring from before its birth; ${wrong} otherwise)`);
+  ok(wrong === 0 && lives > 50 && notBorn > 0 && P === 8, `on, one with every rain, through the lives of three of Dantooine's and 90 minutes before and after, every storm in the sky is that build's to the bit but the big one and those not born within 30 km of it or in its own slot (${compared} slots, ${alive} of them holding one, ${notBorn} not born, ${inRing} within the ring from before its birth; ${wrong} otherwise)`);
   ok(vanished === 0 && popped === 0 && oldOnes > 0, `and none was seen to vanish or to appear in the middle of its life (${vanished}, ${popped}), nor any in its own slot, where that build had one living as one of the three came and as another went (${oldOnes} times of those looked at)`);
   ok(restarts === 0 && sameTwin > 0, `its birth and its end start nothing over: the storm table is worked anew at neither (${restarts}), and the slice is that build's ${sameTwin} times of ${sameTwin} read past its reach`);
 }
 
 // ------------------------------------------------------------------------------------------------ 3
 {
-  const storm = DANT[1];
-  const look = [storm.born + 90, storm.grown, storm.born + 100 * 60, storm.gone - 60];
+  const storm = DANT[ALONE];
+  const middle = 0.5 * (storm.grown + storm.rainsOut);
+  const look = [storm.born + 90, storm.grown, middle, storm.gone - 60];
   const seen: number[][] = [];
-  // One who came fifty hours before and stayed: the spells laid again on the way, twice, in a timer.
+  // One who came fifty hours before and stayed: the storms laid again on the way, twice, in a timer.
   attach(N, 'dantooine', storm.born - 50 * H);
   let laid = 0;
   const lay = N.RUN.CLOUD_RUN.big.lay;
@@ -293,8 +298,8 @@ const DANT = HB.bigStormsBetween(ruleOf('dantooine'), NOW, NOW + 900 * H) as Any
     off += Math.abs(differ([...stood(), ...slots(STAND[1])], seen[i]));
   });
   ok(off === 0 && laid > 1 && seen.every((s) => s[0] === 2), `one who stayed fifty hours, the storms ahead laid again on the way (${laid}), and one who comes at each of four moments of its life, have it at the same place, age and axis, and every common storm round it, to the bit`);
-  const [, , x, z, , ax, az, , minutes] = seen[1];
-  ok(Math.hypot(x - storm.x, z - storm.z) < 0.5 && Math.abs(minutes - 50) < 1e-6 && Math.abs(Math.hypot(ax, az) - 1) < 1e-9, `fifty minutes old it stands where the rule says, ${(Math.hypot(storm.x, storm.z) / 1000).toFixed(1)} km from the world's middle (${(Math.hypot(x - storm.x, z - storm.z) * 100).toFixed(2)} cm off)`);
+  const [, , x, z, , ax, az, , minutes] = seen[2];
+  ok(Math.hypot(x - storm.x, z - storm.z) < 0.5 && Math.abs(minutes - 15 - rainOf(storm) / 2) < 1e-6 && Math.abs(seen[1][8] - 15) < 1e-6 && Math.abs(Math.hypot(ax, az) - 1) < 1e-9, `fifteen minutes old as its rain begins, in the middle of that rain (${rainOf(storm)} minutes of it) it stands where the rule says, ${(Math.hypot(storm.x, storm.z) / 1000).toFixed(1)} km from the world's middle (${(Math.hypot(x - storm.x, z - storm.z) * 100).toFixed(2)} cm off)`);
   attach(N, 'dantooine', storm.grown - 60);
   at(N, storm.grown - 60);
   const a = stood();
@@ -306,7 +311,7 @@ const DANT = HB.bigStormsBetween(ruleOf('dantooine'), NOW, NOW + 900 * H) as Any
   // How far off: by the world's saved clear day, or its sky's lender's where it has none; never by a player's slider.
   const far = (id: string, skyId: string | null = null): number => {
     N.RUN.CLOUD_RUN.detach();
-    N.RUN.CLOUD_RUN.attach({ planetId: id, packId: id, borrowId: 'dantooine', skyId, weights: N.WS.climateFor('dantooine', 5), groundY: 12.5, renderer: null });
+    N.RUN.CLOUD_RUN.attach({ planetId: id, packId: id, borrowId: 'dantooine', skyId, weights: N.WS.climateFor('dantooine', 5), rain: rainOn('dantooine'), groundY: 12.5, renderer: null });
     return N.RUN.CLOUD_RUN.big.rule.far / 1000;
   };
   AIR.setClearDay('dantooine', 240);
@@ -318,16 +323,74 @@ const DANT = HB.bigStormsBetween(ruleOf('dantooine'), NOW, NOW + 900 * H) as Any
   AIR.tuneAirDials({ endor: { visibilityKm: 40 }, dantooine: { visibilityKm: 40 } });
   ok(told.join() === '60,30,30,60,30', `a world whose saved clear day reaches 240 km has its storms within ${told[0]} km, one that reaches 20 within ${told[1]}, one that says nothing ${told[2]}, and a world of the owner's own as its sky's lender has them (${told[3]} and ${told[4]}), wherever a player's own visibility slider stands`);
 }
+{
+  // Every rain there is, by the frames of whoever is there: one of five minutes, the longest, one storm through two rains and the dry between them, and the next one.
+  const rains = (s: Any, t: number): boolean => rainsOn('dantooine')[N.WS.levelAtStep(N.WS.seedOf('dantooine'), N.WS.climateFor('dantooine', 5), Math.floor(t / 300))] && t >= s.grown && t < s.rainsOut;
+  const dryIn = (s: Any): boolean => Array.from({ length: rainOf(s) / 5 }, (_, i) => s.grown + i * 300).some((t) => !rains(s, t));
+  const short = DANT.find((s) => rainOf(s) === 5);
+  const long = DANT.reduce((a, s) => (rainOf(s) > rainOf(a) ? s : a));
+  const shared = DANT.find((s) => rainOf(s) < 120 && dryIn(s));
+  const said: string[] = [];
+  let bad = 0;
+  for (const s of [short, long, shared]) {
+    attach(N, 'dantooine', s.born - 3 * H);
+    // (Every ten seconds of it but in the middle of a long one, from two minutes before to two after.)
+    let was = 0;
+    let most = 0;
+    let there = 0;
+    for (let t = s.born - 120; t < s.gone + 120; t += t > s.grown + 60 && t < s.rainsOut - 60 ? 60 : 10) {
+      at(N, t);
+      const mine = STAND[0] === N.TB.STOOD_BY_WEATHER && Math.abs(HERO_AGE[4] * 60 - (t - s.born)) < 1e-3;
+      if (mine !== (t >= s.born && t < s.gone)) bad++;
+      if (!mine) continue;
+      there++;
+      // (Its age never goes back, nor on by more than those seconds of its quickest part.)
+      if (STAND[4] < was) bad++;
+      const stage = ['growing', 'full grown', 'fading'][t < s.grown ? 0 : t <= s.rainsOut ? 1 : 2];
+      if (stage !== 'full grown') most = Math.max(most, STAND[4] - was);
+      was = STAND[4];
+      const [, meets, out] = HERO_AGE;
+      const rim = meets + 0.4 * (out - meets);
+      if (stage === 'full grown' ? !(STAND[4] >= rim - 1e-9 && STAND[4] <= out + 1e-9) : stage === 'growing' ? !(STAND[4] < rim) : !(STAND[4] > out && STAND[4] < 1)) bad++;
+    }
+    if (most > 0.02) bad++;
+    said.push(`${rainOf(s)} minutes of rain, ${((s.gone - s.born) / 60).toFixed(0)} of the storm, ${there} moments of it, the largest step while it grows or fades ${(100 * most).toFixed(1)}% of a life`);
+  }
+  ok(bad === 0 && rainOf(long) >= 360 && shared !== undefined, `it grows before its rain, stands grown from its first moment to its last and fades after it, whatever that rain is (${said.join('; ')})`);
+  // The sliders are the look alone: longer than the dry has room for, the two share it and each keeps its rain; and a moved clock finds the same storm.
+  const i = DANT.findIndex((s, k) => k > 0 && s.born === DANT[k - 1].gone);
+  const [a, b] = [DANT[i - 1], DANT[i]];
+  attach(N, 'dantooine', a.grown);
+  debug({ tune: { hero: { grows: 60, fades: 30 } } });
+  const at60 = (t: number): number[] => {
+    at(N, t);
+    return stood();
+  };
+  const meet = a.rainsOut + 600;
+  const [left, right] = [at60(meet - 1), at60(meet + 1)];
+  const startB = at60(b.grown);
+  const near = (v: number, w: number): boolean => Math.abs(v - w) < 1e-6;
+  ok(b.grown - a.rainsOut === 1800 && left[0] === 2 && right[0] === 2 && left[4] > 0.99 && right[4] < 0.01 && near(startB[8], 20), `with an hour to grow and half an hour to fade, two rains half an hour apart keep a storm each: the first is gone ten minutes after its rain and the next grows in the twenty that are left (${left[4].toFixed(3)} of a life, then ${right[4].toFixed(3)})`);
+  debug({ tune: { hero: { grows: 15, fades: 15 } } });
+  const back = at60(b.grown);
+  at(N, b.grown + 400 * H);
+  await later();
+  at(N, b.grown - 90 * H);
+  await later();
+  at(N, b.grown);
+  await later();
+  ok(differ(at60(b.grown), back) === 0 && near(back[8], 15), 'the clock put four hundred hours on and ninety back by hand, the same storm stands there again at the same age, to the bit');
+}
 
 // ------------------------------------------------------------------------------------------------ 4
 {
-  const storm = DANT[1];
-  const mid = storm.born + 80 * 60;
+  const storm = DANT[ALONE];
+  const mid = storm.born + 40 * 60;
   attach(N, 'dantooine', mid);
   at(N, mid);
   const mine = stood();
   const report = big();
-  ok(mine[0] === 2 && report.now.minutesOld === 80 && report.now.shape === 'large-storm' && report.last.bornHoursAgo > 3 && report.next.bornInHours > 0 && report.oneInHours > 38 && report.oneInHours < 50 && Math.abs(report.now.kmFromYou - Math.hypot(mine[2] - CAM[0], mine[3] - CAM[2]) / 1000) < 0.06, `the console tells the one now (${report.now.kmFromYou} km off, ${report.now.minutesOld} minutes old), the last (${report.last.bornHoursAgo} hours ago) and the next (in ${report.next.bornInHours}), and how often: one in ${report.oneInHours} hours`);
+  ok(mine[0] === 2 && report.now.minutesOld === 40 && report.now.grownFrom === 15 && report.now.rainsOutFrom === 15 + rainOf(storm) && report.now.livesMinutes === 30 + rainOf(storm) && report.now.shape === 'large-storm' && report.last.bornHoursAgo > 3 && report.next.bornInHours > 0 && report.next.rainsForMinutes === rainOf(DANT[ALONE + 1]) && report.oneInHours > 3 && report.oneInHours < 4 && Math.abs(report.now.kmFromYou - Math.hypot(mine[2] - CAM[0], mine[3] - CAM[2]) / 1000) < 0.06, `the console tells the one now (${report.now.kmFromYou} km off, ${report.now.minutesOld} minutes old), the last (${report.last.bornHoursAgo} hours ago) and the next (in ${report.next.bornInHours}), and how often: one in ${report.oneInHours} hours`);
   debug({ storm: { at: [5000, 5000], age: 0.4 } });
   at(N, mid + 60);
   const hand = [...STAND];
@@ -370,17 +433,16 @@ const DANT = HB.bigStormsBetween(ruleOf('dantooine'), NOW, NOW + 900 * H) as Any
   off(() => (N.RUN.CLOUD_IN.wFollow = 0), () => (N.RUN.CLOUD_IN.wFollow = 1));
   off(() => debug({ tune: { hero: { weather: 'off' } } }), () => debug({ tune: { hero: { weather: 'on' } } }));
   off(() => debug({ tune: { storms: { on: 0 } } }), () => debug({ tune: { storms: { on: 1 } } }));
-  off(() => debug({ tune: { hero: { chance: 0 } } }), () => debug({ tune: { hero: { chance: 0.25 } } }));
+  off(() => debug({ tune: { hero: { chance: 0 } } }), () => debug({ tune: { hero: { chance: 1 } } }));
   off(() => debug({ tune: { storms: { most: 0 } } }), () => debug({ tune: { storms: { most } } }));
   ok(gone === 12 && /held or forced/.test(why[0]) && /held or forced/.test(why[1]) && /"Big storms" is off/.test(why[2]) && /"Storms" is off/.test(why[3]) && /chance" is at nought/.test(why[4]) && /"Storms at most" is at nought/.test(why[5]), `none comes while the level is held, the weather forced, "Big storms" or "Storms" off, or the chance or "Storms at most" at nought, each said in words, and each let go brings the same one back to the bit (${why.map((w) => `"${w}"`).join('; ')})`);
   ok(wanted.join() === 'true,true,false,false,false,false', 'and where a slider lets none come its shape is not wanted either, by the same one question; a weather only held on this machine keeps it');
   const set = debug({ tune: { hero: { chance: 0.5 } } });
   const wrongs = [debug({ tune: { hero: { chance: 'often' } } }), debug({ tune: { hero: { chance: 7 } } })].map((w) => w.join(' '));
-  ok(/one in about \d+ hours here/.test(set.join()) && BIG_WORLD[1] === 0.25 && /not a number/.test(wrongs[0]) && BIG_WORLD[0] === 1 && /range is 0 to 1/.test(wrongs[1]), `the chance set says how often that makes it (${set.join()}), and what is no chance is refused`);
-  debug({ tune: { hero: { chance: 0.25 } } });
+  ok(/one in about [\d.]+ hours here/.test(set.join()) && BIG_WORLD[1] === 1 && /not a number/.test(wrongs[0]) && BIG_WORLD[0] === 1 && /range is 0 to 1/.test(wrongs[1]), `the chance set says how often that makes it (${set.join()}), and what is no chance is refused`);
   // A look at the next: the weather's own clock is moved, and the clouds with it.
-  attach(N, 'dantooine', DANT[0].born - 20 * H);
-  at(N, DANT[0].born - 20 * H);
+  attach(N, 'dantooine', storm.born - 6 * H);
+  at(N, storm.born - 6 * H);
   const none = STAND[0] === 0;
   let moved = 0;
   const R = N.RUN.CLOUD_RUN;
@@ -389,15 +451,15 @@ const DANT = HB.bigStormsBetween(ruleOf('dantooine'), NOW, NOW + 900 * H) as Any
   const tau0 = N.RUN.CLOUD_IN.tau;
   const said = debug({ storm: 'next' }).join();
   const next = stood();
-  const past = N.RUN.CLOUD_IN.tau - DANT[0].born;
-  ok(none && /no weather clock/.test(noClock) && moved * 60 === N.RUN.CLOUD_IN.tau - tau0 && next[0] === 2 && past > 0.37 * 180 * 60 - 1e-3 && past < 0.6 * 180 * 60 + 61 && Math.abs(next[8] * 60 - past) < 1e-3 && said.includes(`skip: ${-moved}`), `storm: 'next' puts the weather's clock on by ${moved} minutes, to where the next stands grown (${next[8].toFixed(0)} minutes old), and says the line that puts it back`);
+  const past = N.RUN.CLOUD_IN.tau - storm.born;
+  ok(none && /no weather clock/.test(noClock) && moved * 60 === N.RUN.CLOUD_IN.tau - tau0 && next[0] === 2 && past >= 13.5 * 60 - 1e-3 && past < (15 + rainOf(storm)) * 60 && Math.abs(next[8] * 60 - past) < 1e-3 && said.includes(`skip: ${-moved}`), `storm: 'next' puts the weather's clock on by ${moved} minutes, to where the next stands grown (${next[8].toFixed(0)} minutes old), and says the line that puts it back`);
   // Asked again from there, and again: the next one each time, never the same one a moment on.
   const steps = [0, 0].map(() => {
     const was = moved;
     debug({ storm: 'next' });
     return moved - was;
   });
-  ok(steps.every((m) => m > 180) && STAND[0] === 2, `and asked again it goes to the one after, and again (${steps.join(' and ')} minutes on)`);
+  ok(steps.every((m) => m > 35) && STAND[0] === 2, `and asked again it goes to the one after, and again (${steps.join(' and ')} minutes on)`);
   // Where its hours have a clearer sky it goes there; where they have none it says the rain clouds may hide it.
   let clearer = 0;
   let worse = 0;
@@ -406,7 +468,6 @@ const DANT = HB.bigStormsBetween(ruleOf('dantooine'), NOW, NOW + 900 * H) as Any
   for (const id of ['naboo', 'endor', 'rori', 'corellia']) {
     const rule = ruleOf(id, 1);
     attach(N, id, NOW);
-    debug({ tune: { hero: { chance: 1 } } });
     at(N, NOW);
     for (let i = 0; i < 12; i++) {
       const words = debug({ storm: 'next' }).join();
@@ -414,7 +475,8 @@ const DANT = HB.bigStormsBetween(ruleOf('dantooine'), NOW, NOW + 900 * H) as Any
       at(N, tau);
       const born = tau - HERO_AGE[4] * 60;
       const level = (t: number): number => N.WS.levelAtStep(rule.seed, rule.weights, Math.floor(t / 300));
-      const hours = Array.from({ length: 9 }, (_, k) => level(born + 0.37 * 10800 + k * 300));
+      // (As its rain begins, or as near before it as the look goes, and every five minutes from there to the rain's end.)
+      const hours = Array.from({ length: Math.round((HERO_AGE[6] - HERO_AGE[5]) / 5) + 1 }, (_, k) => level(born + 15 * 60 - 90 + k * 300 + (k > 0 ? 90 - 300 : 0)));
       // (The clock moves by whole minutes, so it may stand in the step after the one picked.)
       const mine = Math.min(level(tau), level(tau - 60));
       if (mine > Math.min(...hours)) worse++;
@@ -425,17 +487,17 @@ const DANT = HB.bigStormsBetween(ruleOf('dantooine'), NOW, NOW + 900 * H) as Any
     }
   }
   R.clockOn = null;
-  ok(worse === 0 && mute === 0 && clearer > 3 && hides > 3, `of 48 such looks on four worlds each stood under the clearest sky of the storm's grown hours (${clearer} of them clearer than as it was first grown), and the ${hides} whose sky never clears say so`);
+  ok(worse === 0 && mute === 0 && hides === 0, `of 48 such looks on four worlds each stood under the clearest sky of the storm's grown hours (${clearer} of them clearer than just before its rain), and none under rain clouds that may hide it (${hides})`);
   attach(N, 'tatooine', NOW);
-  ok(/never thunders/.test(debug({ storm: 'next' }).join()) && /never thunders/.test(big().noneBecause) && big().next === null, 'and on a world that never thunders it says there is none');
+  ok(/never rains/.test(debug({ storm: 'next' }).join()) && /never rains/.test(big().noneBecause) && big().next === null, 'and on a world where it never rains it says there is none');
 }
 
 // ------------------------------------------------------------------------------------------------ 5 and 6
 const PACKED = packHero('A ball between two slabs', madeStorm()) as Any;
 const FILE: Uint8Array = Uint8Array.from(heroFile(PACKED));
 {
-  const storm = DANT[1];
-  const mid = storm.born + 70 * 60;
+  const storm = DANT[ALONE];
+  const mid = storm.born + 40 * 60;
   const info = console.info;
   console.info = (): void => {};
   let asked = 0;
@@ -511,17 +573,16 @@ const FILE: Uint8Array = Uint8Array.from(heroFile(PACKED));
   // The room the light bake keeps for one: none while none is near in time, though this world may bring one and its shape is loaded; from hours before its birth, and then
   // for good there; and none on a world that brings none.
   const { BAKE_ROOM } = await load(NEW, 'sky/clouds/cloudBake.ts');
-  const alone = DANT.find((s, i) => i > 0 && s.born - DANT[i - 1].gone > 12 * H);
-  attach(N, 'dantooine', alone.born - 9 * H);
+  attach(N, 'dantooine', storm.born - 6.5 * H);
   R.bigStormsWanted();
-  const hours = [-9, -6.1, -5.9, 0.9, 3.5].map((h) => {
-    at(N, alone.born + h * H);
+  const hours = [-6.5, -6.1, -5.9, 0.9, 3.5].map((h) => {
+    at(N, storm.born + h * H);
     return `${BAKE_ROOM[0]}`;
   });
   ok(hours.join() === '0,0,1,1,1' && HR.HERO_WANT[0] === 1, `the light's own frame is as it is without big storms while none is due within six hours, though the shape is here and its programs are made; from then on it keeps room for one, through its life and after (${hours.join()})`);
   const room: number[] = [];
   attach(N, 'dantooine', storm.born - 5 * H);
-  for (const chance of [0, 0.25, 0]) {
+  for (const chance of [0, 1, 0]) {
     debug({ tune: { hero: { chance } } });
     at(N, storm.born - 5 * H);
     room.push(BAKE_ROOM[0]);
@@ -543,27 +604,30 @@ const FILE: Uint8Array = Uint8Array.from(heroFile(PACKED));
     };
     const least: string[] = [];
     let bad = 0;
+    let common = 0;
     for (const id of Object.keys((await load(NEW, 'sky/clouds/cloudClimate.ts')).CLOUD_CLIMATES)) {
-      if (!(cloudStartFor(id, id).bigStorms > 0)) continue;
+      if (!rainsOn(id).includes(true)) continue;
       const s = HB.bigStormAfter(ruleOf(id), NOW);
-      attach(N, id, s.grown);
-      at(N, s.grown);
+      attach(N, id, s.grown - 90);
+      at(N, s.grown - 90);
+      if (STAND[0] !== 2) bad++;
+      if (id === 'taanab') common = N.TB.STORM_LIST_N[0] - (N.TB.STORM_HERO[0] >= 0 || Math.hypot(stood()[2] - CAM[0], stood()[3] - CAM[2]) < N.TB.LIST_REACH[0] ? 1 : 0);
       const life = lifeAt();
       const [, meets, rains] = HERO_AGE;
-      // (The anvil at its rim: a hair before the part of its grown life it spreads in is over.)
+      // (The anvil at its rim: a hair before the part of its life it spreads in is over.)
       const rim = lifeAt(meets + 0.4 * (rains - meets) - 1e-9).reveal;
       const out = life.reveal / rim;
       if (!(life.lid >= stand.ceiling + stand.over - 1e-6) || !(out >= 0.9)) bad++;
       least.push(`${id} ${(100 * out).toFixed(0)}%`);
-      // And at both ends of the look's stretch it is the full-grown storm.
-      for (const share of [0.37, HE.HERO_START.grown]) {
-        HERO_AGE[4] = share * HE.HERO_START.life;
-        HE.heroShareInto();
+      // And from its rain's first moment to its last it is the full-grown storm.
+      for (const t of [s.grown + 1, s.rainsOut - 1]) {
+        at(N, t);
         const at0 = lifeAt();
         if (!Object.keys(HE.HERO_GROWN).every((k) => k === 'hours' || Object.is(at0[k], HE.HERO_GROWN[k]))) bad++;
       }
     }
-    ok(bad === 0 && least.length === 9, `50 minutes on, when the rule counts it as grown, its top stands at the ceiling and its anvil is all but out on every world that brings one (${least.join(', ')}), and between the two ends of the console's look it is full grown on each`);
+    ok(bad === 0 && least.length === 10, `on every world where it rains the next one is there; where the console's look puts the clock, just before its rain, its top stands at the ceiling and its anvil is all but out (${least.join(', ')}), and from the rain's first moment to its last it is full grown on each`);
+    ok(common === 0, `and Taanab's stands in a storm deck that brings no storm of our own (${common})`);
   }
 
   // The pass's half, over stand-ins for the card.
@@ -651,6 +715,7 @@ const FILE: Uint8Array = Uint8Array.from(heroFile(PACKED));
   const march = src('src/sky/clouds/cloudMarch.ts');
   const step = ['this.big.step();', 'heroAsk();', 'stormTableStep(this.drift.sched, this.drift);'].map((s) => run.indexOf(s));
   ok(step.every((v, i) => v > 0 && (i === 0 || v > step[i - 1])), "a frame puts the weather's storm in the stand before it asks for a shape and before the storm table's step");
+  ok(/cl\.run\.attach\(\{[^\n]* rain: this\.weather\.worldRain\(\), /.test(world) && /worldRain\(\): number\[\] \{\n\s*return rainByLevel\(this\.rowsByName\.values\(\), this\.sky\?\.data\.blocks \?\? \[\], this\.levels\);/.test(src('src/world/weather.ts')), "the clouds are told which levels rain by the world's whole table, the same for everybody on it");
   ok(/cl\.run\.clockOn = \(minutes\) => this\.weather\.setClock\(\{ skipMinutes: minutes \}\);\n\s*cl\.run\.attach\(/.test(world), "the look at the next one moves the world's own weather clock");
   const settle = app.slice(app.indexOf('while (!BAKE_QUICK.settled()'), app.indexOf('this.checkDriver', app.indexOf('while (!BAKE_QUICK.settled()')));
   ok(/if \(CLOUD_READS\.storm && !CLOUD_READS\.storm\(\)\) \{/.test(settle) && /while \(!CLOUD_READS\.storm\(\) && performance\.now\(\) - tStorm < LOADING_TUNE\.stormWaitMs\) \{\n {8}await new Promise\(\(r\) => setTimeout\(r, 20\)\);\n {8}this\.drawFrame\(\);/.test(settle), 'the loading screen waits for its programs, drawing a frame each time it looks, for no longer than its bound');

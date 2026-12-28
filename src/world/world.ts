@@ -4359,7 +4359,7 @@ export class World {
     const borrowId = this.planet.ground?.pack ?? this.planet.borrowSky ?? null;
     // (The console's look at the next big storm moves the weather's own clock, `clouds({ storm: 'next' })`: the clouds read it, and the rain with them.)
     cl.run.clockOn = (minutes) => this.weather.setClock({ skipMinutes: minutes });
-    cl.run.attach({ planetId: this.planet.id, packId: this.packId, borrowId, skyId: worldOfPack(this.skyLookSky)?.id ?? this.skyLookSky, weights: this.weather.climateNow().weights, groundY: ground, renderer: this.renderer });
+    cl.run.attach({ planetId: this.planet.id, packId: this.packId, borrowId, skyId: worldOfPack(this.skyLookSky)?.id ?? this.skyLookSky, weights: this.weather.climateNow().weights, rain: this.weather.worldRain(), groundY: ground, renderer: this.renderer });
     await cl.run.warmBehindScreen();
   }
 

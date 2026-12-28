@@ -110,7 +110,7 @@ import { READ_AGE, READ_IN, READ_LIFE, READ_OUT, READ_TWO, STORM_SLICE_MOVED, ST
 // Step 3 (storms), part 2: the storm table.
 import { LIST_REACH, STOOD_BY_HAND, STORM_ALIVE, STORM_FRAME_IN, STORM_IN, STORM_IN_FLOATS, STORM_STAND, STORM_STATE, STORM_TABLE, stormLayerRowsInto, stormLayersFrameInto, stormLetGo, stormTableReport, stormTableStep } from './cloudStormTable.ts';
 // A hero storm: which storm wears a made shape, its loading, and the frame's hero.
-import { HERO_SHAPES, HERO_RUN, HERO_WANT, heroAsk, heroReport, heroRoomLeft, heroRunStep, heroShapeAsk, heroShapeOf, heroStandAge } from './cloudHeroRun.ts';
+import { HERO_SHAPES, HERO_RUN, HERO_WANT, handLifeInto, heroAsk, heroReport, heroRoomLeft, heroRunStep, heroShapeAsk, heroShapeOf, heroStandAge } from './cloudHeroRun.ts';
 import { HERO_AGE, tuneHero } from './cloudHero.ts';
 // The big storms the weather brings.
 import { BIG_WORLD, BigStorms } from './cloudHeroWeather.ts';
@@ -302,13 +302,15 @@ export class CloudRun {
    * A world arrived (behind its loading screen): its start, the file's layers for it, its ground, the schedule's seed and
    * weights and the wind's aloft speeds (`wind.ts` attached by the weather first). The drift is summed from its epoch here.
    * `skyId`: the world whose sky it stands under, whose saved clear day says how far off its big storms stand where it has none of its own.
+   * `rain`: how hard rain falls on this world at each whole level (`weather.ts`' `worldRain`), which brings its big storms; none given, none come.
    */
-  attach(o: { planetId: string; packId: string; borrowId?: string | null; skyId?: string | null; seed?: number; weights: readonly number[]; groundY: number; renderer: Any }): void {
+  attach(o: { planetId: string; packId: string; borrowId?: string | null; skyId?: string | null; seed?: number; weights: readonly number[]; rain?: readonly number[]; groundY: number; renderer: Any }): void {
     this.planetId = o.planetId;
     this.packId = o.packId;
     this.borrowId = o.borrowId ?? null;
     this.renderer = o.renderer;
-    const s = cloudStartFor(o.planetId, o.packId, this.borrowId);
+    const rains = (o.rain ?? []).map((fall) => fall > ROWS_FALL_LEAST);
+    const s = cloudStartFor(o.planetId, o.packId, this.borrowId, rains.includes(true));
     this.startKey = s.key;
     this.why = s.why;
     this.start = s.layers;
@@ -346,7 +348,7 @@ export class CloudRun {
     const now = CLOUD_IN.tau;
     this.drift.tau = this.big.earliest(now);
     this.drift.at();
-    this.big.attach({ seed: this.seed, weights: this.weights, thunder: s.thunder, chance: s.bigStorms, clearKm: clearDayOf(o.planetId, o.skyId) }, now, this.drift, this.speeds, WIND_TUNE.heading.wanderPeriod);
+    this.big.attach({ seed: this.seed, weights: this.weights, rains, clearKm: clearDayOf(o.planetId, o.skyId) }, now, this.drift, this.speeds, WIND_TUNE.heading.wanderPeriod);
     this.drift.tau = now;
     this.drift.at();
     this.attached = true;
@@ -1410,7 +1412,7 @@ function lookAtBigStorm(r: CloudRun): string[] {
   CLOUD_IN.tau += minutes * 60;
   r.big.lay(CLOUD_IN.tau, true);
   const hidden = to.level >= LOOK_HIDES ? '; the sky never clears while it stands, so rain clouds may be in front of it' : '';
-  return [`this PC's weather clock is ${minutes} minutes on (${(minutes / 60).toFixed(1)} hours), where a big storm stands grown: storms.bigStorms.now says how far off and which way${hidden}. __debug.weather({ skip: ${-minutes} }) puts it back`];
+  return [`this PC's weather clock is ${minutes} minutes on (${(minutes / 60).toFixed(1)} hours), where a big storm stands grown${to.tau < to.storm.grown ? ', a minute or so before its rain' : ' in a dry spell between its rains'}: storms.bigStorms.now says how far off and which way${hidden}. __debug.weather({ skip: ${-minutes} }) puts it back`];
 }
 
 /**
@@ -1442,7 +1444,7 @@ function stormSliceReport(): Record<string, unknown> {
  * `at: 'there'` keeps the place and the layer of the storm that stands already (another shape in the same place).
  * `km` stands it that far from the place, on the `bearing` (degrees, 0 toward +z and 90 toward +x, as the report's; without one, the way the camera looks).
  * `shape` dresses it in a made shape (`HERO_SHAPES`: 'large-storm'), fetched and its programs made the first time it is asked for, our own storm standing
- * meanwhile and wherever it cannot be had. `minutes` holds such a storm at that many minutes since its birth, of the "Big storm life" it lives by, in place of `age`.
+ * meanwhile and wherever it cannot be had. `minutes` holds such a storm at that many minutes since its birth, in place of `age`: it grows and fades by its two sliders, and stands an hour between.
  * `'next'` stands none: it moves the weather on to its own next big storm (`lookAtBigStorm`).
  */
 function standStorm(r: CloudRun, spec: unknown): string[] {
@@ -1492,6 +1494,7 @@ function standStorm(r: CloudRun, spec: unknown): string[] {
   // A made storm asked for by its minutes: they stand as the share its own clock makes of them.
   if (shape > 0 && Number(o.minutes) >= 0) {
     HERO_AGE[4] = Number(o.minutes);
+    handLifeInto();
     heroStandAge();
     STORM_STAND[4] = Math.min(0.999, STORM_STAND[4]);
   }
