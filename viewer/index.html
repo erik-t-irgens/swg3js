@@ -112,11 +112,12 @@
       </div>
       <div class="playline">
         <label class="pill" title="Distances as the model has them, and each body as big as the angle it fills from our world says (zoom with the wheel)"><input type="checkbox" id="trueScale"> True scale</label>
-        <select id="sysCentre" title="What stands in the middle" aria-label="Centre on">
+        <select id="sysCentre" title="What the camera goes to and follows; right-drag moves it on from there" aria-label="Centre on">
           <option value="sun">Centre: the sun</option>
           <option value="parent">Centre: what we go round</option>
           <option value="world">Centre: our world</option>
         </select>
+        <button type="button" id="sysFrame" title="The whole system again, from where the view started (F)">Whole system</button>
       </div>
       <div class="playline">
         <button type="button" id="sysGround" class="primary" title="This sky from the ground, at this moment (a preview until you apply it)">See it from the ground</button>

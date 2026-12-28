@@ -2,10 +2,14 @@
 // (orbits spread out in order, bodies at sizes you can see) or at true scale (orbits as the model has
 // them, bodies as big as the angle each fills from our world says). Orbits are lines; our world is
 // marked, with a tick where we stand (it turns with the day). Drag a body along its orbit to move
-// where it starts; drag the empty sky to turn the view, the wheel to zoom.
+// where it starts; drag the empty sky to turn the view, right-drag to move it, the wheel to zoom.
 
 const TAU = Math.PI * 2;
 const KIND_COLOUR = { star: '#ffd27a', pair: '#ffd27a', giant: '#d9a066', planet: '#7fb0d9', moon: '#b9bcc0', group: '#c9c2b0', station: '#c8d0d4', comet: '#e8eef2', belt: '#8c8478' };
+/** The view as it opens: the whole system round its sun, from above one side of it. */
+const WHOLE = { centre: 'sun', yaw: -30, tilt: 58, zoom: 1 };
+/** How far the camera may be moved off what it centres on, in the system's drawn half-widths: past it there is only empty sky. */
+const PAN_REACH = 3;
 const KIND_PX = { star: 11, pair: 9, giant: 8, planet: 6, moon: 4, group: 3, station: 2, comet: 2.5, belt: 2 };
 // (version 2 of system.js: a locked world's orbit plane turns with its year, so the state's own frames are drawn)
 
@@ -14,7 +18,11 @@ export class Orrery {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d');
     this.hooks = hooks;
-    this.view = { yaw: -30, tilt: 58, zoom: 1, centre: 'sun', trueScale: false };
+    // `pan`: how far the camera was moved off its centre, in the system's own room and drawn half-widths (`base`), so the
+    // place it looks at holds through a turn, a zoom and a window of another size
+    this.view = { ...WHOLE, trueScale: false, pan: [0, 0, 0] };
+    this.base = 1;
+    this.quiet = 0; // until when the browser's own menu stays away, wherever a right-drag was let go
     this.model = null;
     this.out = null;
     this.layoutFor = null;
@@ -48,12 +56,62 @@ export class Orrery {
 
   setModel(model, out) {
     if (model !== this.model) {
+      // another system: its own middle, not where the last one was left (an edit makes the same system's model again)
+      if (this.model && this.model.sys.id !== model.sys.id) this.recentre();
       this.model = model;
       this.drawnPos = new Float64Array(3 * model.n);
       this.screen = new Float64Array(4 * model.n);
       this.layoutFor = null;
     }
     this.out = out;
+  }
+
+  /** The camera back on its centre. */
+  recentre() { this.view.pan.fill(0); }
+  /** The whole system again, from where the view started (true scale, a choice of what is drawn, stays). */
+  frame() { Object.assign(this.view, WHOLE); this.recentre(); }
+
+  /** Move the camera so that what is under the pointer follows it by (dx, dy) screen pixels. */
+  move(dx, dy) {
+    const { yaw, tilt, zoom, pan } = this.view;
+    const ps = Math.sin(yaw * Math.PI / 180), pc = Math.cos(yaw * Math.PI / 180);
+    const ts = Math.sin(tilt * Math.PI / 180), tc = Math.cos(tilt * Math.PI / 180);
+    // the screen's right and up in the system's room (the rows of `project`)
+    const r = -dx / (zoom * this.base), u = dy / (zoom * this.base);
+    const to = [pan[0] + r * pc + u * ps * ts, pan[1] - r * ps + u * pc * ts, pan[2] + u * tc];
+    const far = Math.hypot(...to);
+    if (far > PAN_REACH && far > Math.hypot(...pan)) return;
+    for (let a = 0; a < 3; a++) pan[a] = to[a];
+  }
+
+  /**
+   * Before the view turns or moves: the camera looks at the body drawn nearest the middle, so it is what the view turns round.
+   * The picture has no depth of its own, so a move says nothing of how far off its middle is, and a moon brought there swung
+   * away as the view turned round a point behind it; and a depth left by an earlier turn used up the camera's reach.
+   */
+  lookAtNearest() {
+    const { model: M, screen: S, view: { yaw, tilt, pan } } = this;
+    if (!M || !S || !(pan[0] || pan[1] || pan[2])) return;
+    const mx = this.canvas.clientWidth / 2, my = this.canvas.clientHeight / 2 + 10;
+    let near = 0, bd = Infinity;
+    for (let i = 0; i < M.n; i++) {
+      const d = Math.hypot(S[4 * i] - mx, S[4 * i + 1] - my);
+      if (d < bd) { bd = d; near = i; }
+    }
+    // along the line of sight (`project`'s depth), which moves nothing on the screen
+    const ps = Math.sin(yaw * Math.PI / 180), pc = Math.cos(yaw * Math.PI / 180);
+    const ts = Math.sin(tilt * Math.PI / 180), tc = Math.cos(tilt * Math.PI / 180);
+    const by = S[4 * near + 2] / this.base;
+    pan[0] += by * ps * tc;
+    pan[1] += by * pc * tc;
+    pan[2] -= by * ts;
+  }
+
+  /** What stands in the middle of the picture, in the drawn system's room: the body the camera follows, moved by its pan. */
+  middle() {
+    const { model: M, drawnPos: dp, base } = this, { centre, pan } = this.view;
+    const i = 3 * (centre === 'world' ? M.worldI : centre === 'parent' ? Math.max(0, M.parent[M.worldI]) : M.sunI);
+    return [dp[i] + pan[0] * base, dp[i + 1] + pan[1] * base, dp[i + 2] + pan[2] * base];
   }
 
   project(x, y, z, cx, cy) {
@@ -78,7 +136,7 @@ export class Orrery {
     ctx.fillStyle = '#05080b';
     ctx.fillRect(0, 0, W, H);
     this.selected = selected;
-    const base = 0.42 * Math.min(W, H);
+    const base = this.base = 0.42 * Math.min(W, H);
     const key = `${base}|${M.n}`;
     if (this.layoutFor !== key) { this.readable = this.layout(M, base); this.layoutFor = key; }
     const B = M.sys.bodies;
@@ -94,8 +152,7 @@ export class Orrery {
       const r = rad(i);
       for (let a = 0; a < 3; a++) dp[3 * i + a] = dp[3 * p + a] + r * O.unit[3 * i + a];
     }
-    const centreI = this.view.centre === 'world' ? M.worldI : this.view.centre === 'parent' ? Math.max(0, M.parent[M.worldI]) : M.sunI;
-    const ox = dp[3 * centreI], oy = dp[3 * centreI + 1], oz = dp[3 * centreI + 2];
+    const [ox, oy, oz] = this.middle();
     const cx = W / 2, cy = H / 2 + 10;
     const P = (x, y, z) => this.project(x - ox, y - oy, z - oz, cx, cy);
 
@@ -241,8 +298,7 @@ export class Orrery {
     let far = 0;
     for (let k = 0; k < M.n; k++) if (M.parent[k] === M.sunI) far = Math.max(far, M.radius[k]);
     const rr = r ?? M.radius[i] * (far > 0 ? (0.42 * Math.min(W, H)) / far : 1);
-    const centreI = this.view.centre === 'world' ? M.worldI : this.view.centre === 'parent' ? Math.max(0, M.parent[M.worldI]) : M.sunI;
-    const ox = dp[3 * centreI], oy = dp[3 * centreI + 1], oz = dp[3 * centreI + 2];
+    const [ox, oy, oz] = this.middle();
     let best = 0, bd = Infinity;
     const near = (a) => {
       const c = Math.cos(a), s = Math.sin(a);
@@ -269,20 +325,36 @@ export class Orrery {
     c.addEventListener('pointerdown', (e) => {
       if (!this.model) return;
       const [x, y] = pos(e);
-      const i = this.hit(x, y);
       c.setPointerCapture?.(e.pointerId);
+      // the right button moves the camera, over a body too (Control and a click is a Mac's right button)
+      if (e.button === 2 || (e.button === 0 && e.ctrlKey)) {
+        this.lookAtNearest();
+        this.quiet = Infinity;
+        this.drag = { body: -1, move: true, x, y, id: e.pointerId };
+        c.style.cursor = 'move';
+        return;
+      }
+      if (e.button !== 0) return;
+      const i = this.hit(x, y);
       if (i >= 0) {
         this.hooks.onSelect?.(i);
         this.drag = { body: M_canDrag(this.model, i) ? i : -1, x, y, id: e.pointerId };
       } else {
+        this.lookAtNearest();
         this.drag = { body: -1, view: true, x, y, yaw: this.view.yaw, tilt: this.view.tilt, id: e.pointerId };
       }
     });
     c.addEventListener('pointermove', (e) => {
       const d = this.drag;
       if (!d) return;
+      if (e.buttons === 0) { end(); return; } // the button was let go where the page could not see it
       const [x, y] = pos(e);
-      if (d.view) {
+      if (d.move) {
+        this.move(x - d.x, y - d.y);
+        d.x = x;
+        d.y = y;
+        this.hooks.onView?.();
+      } else if (d.view) {
         this.view.yaw = d.yaw + (x - d.x) * 0.4;
         this.view.tilt = Math.max(4, Math.min(90, d.tilt - (y - d.y) * 0.3));
         this.hooks.onView?.();
@@ -294,9 +366,15 @@ export class Orrery {
         if (Math.abs(delta) > 0.05) this.hooks.onDrag?.(d.body, delta);
       }
     });
-    const end = () => { if (this.drag) { this.drag = null; this.hooks.onDragEnd?.(); } };
-    c.addEventListener('pointerup', end);
-    c.addEventListener('pointercancel', end);
+    const end = () => {
+      if (!this.drag) return;
+      if (this.drag.move) this.quiet = performance.now() + 300; // (Windows asks for its menu after the button, wherever the pointer is)
+      this.drag = null;
+      c.style.cursor = '';
+      this.hooks.onDragEnd?.();
+    };
+    for (const kind of ['pointerup', 'pointercancel', 'lostpointercapture']) c.addEventListener(kind, end);
+    window.addEventListener('contextmenu', (e) => { if (e.target === c || performance.now() < this.quiet) e.preventDefault(); });
     c.addEventListener('wheel', (e) => {
       e.preventDefault();
       this.view.zoom = Math.max(0.05, Math.min(4000, this.view.zoom * Math.exp(-e.deltaY * 0.0015)));

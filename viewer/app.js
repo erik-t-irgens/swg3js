@@ -33,7 +33,7 @@ import {
   SLOTS, SLOT_NAMES, GROUPS, MESHES, HALOS, RINGS, defaultLooks, makeLook, EXTRA_PLACES, DEFAULT_USES, DEFAULT_USES_SINCE, MAIN_WORLDS,
 } from '../src/sky/look/looks.js';
 import {
-  parseSkies, buildPlaces as buildPlaceList, unknownPlace, effective, cleanPlaceEdits, cleanZoneEdits, zoneSunDefaults, lightSourcesFor,
+  buildPlaces as buildPlaceList, unknownPlace, effective, cleanPlaceEdits, cleanZoneEdits, zoneSunDefaults, lightSourcesFor,
   placeDirection, placeLight, dayAt, clockText, directionWords, phaseOf, worldName as swgWorldName,
 } from '../src/sky/system/places.js';
 // (skies of his own worlds) the owner's own worlds as grounds: the game's built-in ones with no pack, and his worlds file's rows
@@ -203,11 +203,6 @@ async function getJSON(url) {
   const r = await fetch(url, { cache: 'no-store' });
   if (!r.ok) throw new Error(`${url}: ${r.status}`);
   return r.json();
-}
-async function getText(url) {
-  const r = await fetch(url, { cache: 'no-store' });
-  if (!r.ok) throw new Error(`${url}: ${r.status}`);
-  return r.text();
 }
 let statusTimer = 0;
 function setStatus(msg, error = false) {
@@ -488,14 +483,15 @@ async function init() {
   const [tj, files, sky] = await Promise.all([
     getJSON('/survey/textures.json').catch((e) => { console.warn('[viewer] survey textures.json:', e.message); return null; }),
     getJSON('/api/files'),
-    getText('/survey/skybodies.txt').catch((e) => { console.warn('[viewer] skybodies.txt:', e.message); return ''; }),
+    getJSON('/api/skies').catch((e) => { console.warn('[viewer] the packs\' skies:', e.message); return null; }),
     loadLore(),
     loadMissing(),
   ]);
   if (tj) { setTextureInfo(tj); window.__textureJSON = tj; }
   state.files = files.files;
   state.folder = files.folder;
-  state.skies = parseSkies(sky);
+  state.skies = new Map((sky?.skies || []).map((s) => [s.id, s]));
+  state.packs = sky?.folder || 'the converted packs';
   await loadOurWorlds();
   await loadSaved();
   makePlaces();
@@ -910,7 +906,7 @@ function showTab(tab) {
 }
 
 function frameCurrent() {
-  if (state.mode === 'system') { orrery.view.zoom = 1; orrery.view.yaw = -30; orrery.view.tilt = 58; return; }
+  if (state.mode === 'system') { wholeSystem(); return; }
   if (state.mode === 'place') { placeView.aim(); return; }
   if (!state.current) return;
   const s = +state.current.look.adjust.size || 1;
@@ -2282,13 +2278,32 @@ function lookSelect(value, onPick) {
 }
 
 let placesFilter = '';
+/** Whether a world or zone is one of SWG's that is not converted on this computer: none of its places is known, and it is not free to be made anew. */
+const unconverted = (zone) => !state.skies.has(zone) && state.places.some((p) => p.zone === zone && p.unplaced);
+/** Whether a ground sky is drawn as the game draws it: the game has none for a world not converted here, where the plain view stands. */
+const drawnAsGame = (world) => !!state.viewer.gameLook && !unconverted(world);
+/** Whether a place has somewhere to hang: SWG's spot, one of his own, or where the system its sky follows puts it. */
+const hangs = (p) => !p.unplaced || !!skyModel(p.zone)?.model.itemOf.has(p.id);
+/**
+ * What this computer's packs hold no place for, said where it is listed (one zone's, or every zone's he chose something in):
+ * null when there is none. What is saved of such a place is kept, and none of its settings is offered (`unknownPlace`).
+ */
+function unplacedNote(zone = null) {
+  const lost = state.places.filter((p) => p.unplaced && (zone ? p.zone === zone : state.uses[p.id] || state.placeEdits[p.id]));
+  if (!lost.length) return null;
+  const zones = [...new Set(lost.map((p) => p.zone))];
+  const named = zones.length > 6 ? `${zones.slice(0, 6).join(', ')} and ${zones.length - 6} more` : zones.join(', ');
+  return el('p', { class: 'note warn', text: `The files converted on this computer (${state.packs}) hold no place for ${lost.length} of the suns, moons and planets of ${named}. They cannot be set here, and are drawn only where a system you applied puts them. Convert what is missing (npm run swg -- status assets-private prints how), then reload this page. What you saved of them is kept.` });
+}
 function renderPlaces() {
   const panel = $('placesPanel');
   const scroll = panel.scrollTop;
   panel.textContent = '';
-  panel.append(el('p', { class: 'note', text: 'Every place in the game\'s skies and space zones (from the survey\'s skybodies.txt), and the look each uses. A place is where the game shows a body; a look is what the body is. A place may point at any look: that is a stand-in. "View" shows the place where it will be, with its own settings (Place tab). Saved with the looks.' }));
+  panel.append(el('p', { class: 'note', text: 'Every place in the game\'s skies and space zones (from the packs you converted), and the look each uses. A place is where the game shows a body; a look is what the body is. A place may point at any look: that is a stand-in. "View" shows the place where it will be, with its own settings (Place tab). Saved with the looks.' }));
   const search = el('input', { type: 'search', placeholder: 'Filter places, e.g. naboo or moon', value: placesFilter });
   search.addEventListener('input', () => { placesFilter = search.value; renderPlacesList(list); });
+  const lost = unplacedNote();
+  if (lost) panel.append(lost);
   panel.append(search);
   panel.append(addPlacesBox());
   const list = el('div');
@@ -2358,6 +2373,7 @@ function missingPlan(e) {
   if (!m) return { ok: false, why: 'its id is not a place' };
   const [, zone, name] = m;
   const s = e.placement.start;
+  if (unconverted(zone)) return { ok: false, zone, why: `${zone} is not converted on this computer` };
   if (s.kind === 'zone-sun') return { ok: true, zone, sun: true, id: null };
   if (s.slot || s.kind === 'star') return { ok: false, zone, why: s.slot ? `it takes the sky's ${s.slot} slot, which a place added here cannot` : 'a star of the zone is not a body a place added here can be' };
   return { ok: true, zone, id: `${zone}:${name}` };
@@ -2427,6 +2443,7 @@ function addPlacesBox() {
     const id = 'space_' + zid.value.trim().toLowerCase().replace(/^space_/, '').replace(/[^a-z0-9_]+/g, '_').replace(/^_+|_+$/g, '');
     if (id === 'space_') { setStatus('Give the zone a name first', true); return; }
     if (state.skies.has(id)) { setStatus(`${id} is there already`, true); return; }
+    if (unconverted(id)) { setStatus(`${id} is one of SWG's zones: convert it on this computer to add to it`, true); return; }
     addZone(id, ztitle.value, zlore.value);
     afterAdding();
     setStatus(`${id} added: add its bodies below (or from the lore list).`);
@@ -2521,7 +2538,7 @@ function renderPlacesList(list) {
       const changed = !!state.placeEdits[p.id];
       const row = el('div', { class: 'place' + (cur ? '' : ' unassigned') + (p.id === state.placeId && state.mode === 'place' ? ' current' : '') });
       const ln = loreName(p.id);
-      row.append(el('span', { class: 'id' }, p.id, ln ? el('span', { class: 'lore-name', title: 'Its name in the lore (lore.js)', text: ln }) : null, el('span', { class: 'what', text: (p.what || '') + (changed ? ' · own settings changed' : '') + (p.invented && !p.stand ? ' · not in SWG\'s files' : '') })));
+      row.append(el('span', { class: 'id' }, p.id, ln ? el('span', { class: 'lore-name', title: 'Its name in the lore (lore.js)', text: ln }) : null, el('span', { class: 'what', text: (p.what || '') + (changed ? ' · own settings changed' : '') + (p.invented && !p.stand && !p.unplaced ? ' · not in SWG\'s files' : '') })));
       // (skies of his own worlds) a world of his's ground wears no look: it is where its sky is seen from
       if (p.stand) {
         row.append(el('span'), el('button', { type: 'button', title: `${worldName(p.zone)}'s sky from its ground: its system's bodies, a plain horizon`, onclick: () => selectPlace(p.id) }, 'View'));
@@ -2774,13 +2791,13 @@ async function selectPlace(id, { rebuild = false, aim = true } = {}) {
   // panel and aim still work. (Wave 5) Under a system the game follows (applied, as Save to game would write it), the bodies
   // stand where the game's motion puts them at the day's count (`gameAir.ts`' `skyView`), with the system's own bodies the
   // game hangs in their looks (maker L's: drawn, not a sun, not a sheet, no card of SWG's).
-  const asGame = !p.space && !!state.viewer.gameLook;
+  const asGame = !p.space && drawnAsGame(p.zone);
   if (asGame) {
     ctx.sky = () => gameLook.skyView(p.zone);
     ctx.count = () => gameCountOf(p.zone);
   }
   // (a world of his's ground is never drawn: it is where its sky is seen from)
-  const places = asGame ? gamePlacesOf(p) : [...state.places.filter((q) => q.zone === p.zone && !q.stand), ...(p.space ? [] : systemPlaces(p.zone))];
+  const places = asGame ? gamePlacesOf(p) : [...state.places.filter((q) => q.zone === p.zone && !q.stand && hangs(q)), ...(p.space ? [] : systemPlaces(p.zone))];
   state.skyItemsKey = p.space ? '' : skyItemsKey(p.zone);
   const lookOfPlace = ctx.lookOf;
   ctx.lookOf = (pid) => { const sp = places.find((q) => q.id === pid && q.systemBody); if (!sp) return lookOfPlace(pid); return sp.lookId && state.looks[sp.lookId] ? { id: sp.lookId, look: state.looks[sp.lookId] } : null; };
@@ -2929,6 +2946,12 @@ function renderPlacePanel() {
     return;
   }
 
+  if (p.unplaced) {
+    panel.append(unplacedNote(p.zone));
+    panel.scrollTop = scroll;
+    return;
+  }
+
   const words = placeWords(p);
   const box = el('div', { class: 'words' });
   box.append(el('h4', { text: 'Where it appears' }), el('p', { id: 'wordsWhere', text: words.where }));
@@ -3044,8 +3067,9 @@ function renderPlacePanel() {
     }
   }
 
-  // a zone's sun
-  if (p.space) {
+  // a zone's sun (with the zone not converted, SWG's own to measure from is not known)
+  if (p.space && unconverted(p.zone)) panel.append(unplacedNote(p.zone));
+  else if (p.space) {
     const z = zoneSun(p.zone);
     const swg = zoneSunSwg(p.zone);
     const zEdits = state.zoneEdits[p.zone]?.sun || {};
@@ -3843,7 +3867,8 @@ function skyRule(world) {
 }
 const skyFollows = (world) => !!skyRule(world).rule;
 
-const sizeOfPlace = (id) => { const p = state.placesById.get(id); return p ? effective(p, state.placeEdits).size : null; };
+/** A place's size as a system reads it: null where none is known, so the system's own stands. */
+const sizeOfPlace = (id) => { const p = state.placesById.get(id); return p && (!p.unplaced || state.placeEdits[id]?.size !== undefined) ? effective(p, state.placeEdits).size : null; };
 const isSheet = (id) => state.placesById.get(id)?.kind === 'sheet';
 const sysModels = new Map();
 /** A star system seen from one of its ground worlds, as a model (made again after any change), with its state. */
@@ -3949,7 +3974,7 @@ function gamePresetLookId(kind) {
  * chose one (the game in development wears it too), else the look the system names, else the place's, else its kind's preset.
  */
 function gamePlacesOf(p) {
-  const own = state.places.filter((q) => q.zone === p.zone && !q.stand && (!q.invented || q.id === p.id));
+  const own = state.places.filter((q) => q.zone === p.zone && !q.stand && !q.unplaced && (!q.invented || q.id === p.id));
   const mo = gameLook?.motionFor(p.zone);
   if (!mo) return own;
   const out = own.filter((q) => !mo.items.some((it) => it.place === q.id && it.drawn && !it.star && !it.sheet && (it.slot === 'extra' || it.slot === 'none')));
@@ -4293,6 +4318,10 @@ function renderGameFrame(world) {
   const box = $('gameFrame');
   if (!box) return;
   box.textContent = '';
+  if (unconverted(world)) {
+    box.append(el('span', { class: 'notgame', text: `${worldName(world)} is not converted on this computer, so the game has no sky for it here: the sizes, the light and the air are the viewer's own.` }));
+    return;
+  }
   const id = systemIdOf(world);
   const sys = id && !state.starSystems[id]?.system?.future ? starOf(id) : null;
   const r = skyRule(world);
@@ -4385,8 +4414,9 @@ function wireSystemStage() {
   $('sysNowBtn').addEventListener('click', () => { clockNow(); state.playing = false; updateSystemBar(); });
   $('sysPlay').addEventListener('click', () => { state.playing = !state.playing; updateSystemBar(); });
   $('sysSpeed').addEventListener('change', () => { state.sysSpeed = +$('sysSpeed').value; });
-  $('trueScale').addEventListener('change', () => { orrery.view.trueScale = $('trueScale').checked; });
-  $('sysCentre').addEventListener('change', () => { orrery.view.centre = $('sysCentre').value; });
+  $('trueScale').addEventListener('change', () => { orrery.view.trueScale = $('trueScale').checked; orrery.recentre(); });
+  $('sysCentre').addEventListener('change', () => { orrery.view.centre = $('sysCentre').value; orrery.recentre(); });
+  $('sysFrame').addEventListener('click', wholeSystem);
   $('sysGround').addEventListener('click', () => seeFromGround(state.sysId));
   $('sysBack').addEventListener('click', () => show(state.currentId && state.looks[state.currentId] ? state.currentId : 'naboo', { frame: true }));
 }
@@ -4417,6 +4447,11 @@ function drawSystem() {
   }
   if (state.playing) sysWordsClock++;
 }
+/** The whole system on show again (F, and the button). */
+function wholeSystem() {
+  orrery.frame();
+  $('sysCentre').value = orrery.view.centre;
+}
 /** Open the System view on a system (its id, or a world it holds), standing on one of its ground worlds. */
 function openSystemView(x, world = null) {
   if (!x) return;
@@ -4442,7 +4477,7 @@ function openSystemView(x, world = null) {
   $('orrery').hidden = false;
   $('lookGroup').textContent = `System · ${sys.name} · from ${worldName(standOf(id))} · ${starStatus(id).word}`;
   $('lookName').textContent = sys.name;
-  $('hint').textContent = 'Drag a body along its orbit to move where it starts · drag the sky to turn the view · wheel to zoom · F puts the view back.';
+  $('hint').textContent = 'Right-drag to move the camera · drag the sky to turn it · wheel to zoom · drag a body along its orbit to move where it starts · F shows the whole system.';
   updatePlaceBar();
   showTab('system');
   markLibrary();
