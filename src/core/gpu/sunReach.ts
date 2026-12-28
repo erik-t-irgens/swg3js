@@ -18,7 +18,8 @@
 // wherever none was handed in (a second sun, the far rings' edge, a thing that takes no shadow), the land has them all.
 //
 // The cloud's part is the light bake's (`cloudSunGpu.ts`): its soft edges and its ease at a low sun are worked into the baked light
-// itself, so they come with it. The bake holds the light toward the first sun alone.
+// itself, so they come with it. The bake holds the light toward the first sun alone. The clouds' own picture asks that bake itself, for the
+// place of a cloud a ship's shade falls on (`cloudGlowGpu.ts`): no hill's shade is laid on a cloud.
 //
 // A second sun has no cloud's part: it is null there and never a 1, so the reader writes no multiply for it and its program holds nothing.
 // Each call writes its lookups into the program it is asked in, so a reader asks once and keeps what it was told.

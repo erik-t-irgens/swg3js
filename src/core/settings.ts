@@ -155,6 +155,8 @@ export interface Settings extends FxSettings {
   rainOpacity: number;
   /** Rain wets and glosses surfaces and leaves puddles; snow settles. */
   wetSurfaces: boolean;
+  /** The clouds' storms flash with lightning. Off, none shows at all, for eyes that flashing lights harm. */
+  lightningFlashes: boolean;
   /** -1 the schedule; 0..4 hold that level of the area's own rows. */
   weatherForce: number;
   /** 0 the area's own effect; 1 rain, 2 dust storm, 3 snow in its place. */
@@ -497,6 +499,7 @@ export const DEFAULT_SETTINGS: Settings = {
   weatherDensity: 1,
   rainOpacity: 0.55,
   wetSurfaces: true,
+  lightningFlashes: true,
   weatherForce: -1,
   weatherKind: 0,
   lifeDay: -1,

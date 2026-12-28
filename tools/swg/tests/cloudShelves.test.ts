@@ -110,6 +110,8 @@ const SLIDER_GONE = MAP_NO_SLIDER.map((k) => `tune.map.${k}`);
 const UNLISTED: Readonly<Record<string, string>> = {
   edges: 'tune.look: innerGlow',
   bigStorm: 'tune.hero: weather chance grows fades rainAside turns banding tower anvil base size anvilWidth baseWidth skinOut skinIn fill carving wispy density turn fullShape leanDownwind',
+  shipLight: 'tune.glow: light shade shadeSoft shadeLeast',
+  storms: 'tune.flash: bright often',
   high: 'ice: thickness deepest size oftenPlain oftenFibres oftenHooks oftenKnots oftenRipples fullSky fullFrom fullTo veilDepth iceSharp iceBroad iceEven bounce skyLight passFade',
   kinds: 'types: cells stretch density wet base thickness cellSize',
   mapWorkings: 'tune.map: wetNarrow holdMean holdEnds sheetScale mixContrast regionEdge regionCover regionWet regionDustClear regionDustBelow slopeReach leeReach hScale slopeRef groundSmooth orogRoom',
@@ -364,13 +366,14 @@ const TOGETHER = ['cloudRecipe', 'cloudSheets', 'cirrusSheet'];
     const off = TABLES.flatMap(([head, f, name, now]) => offStart(head, olds.get(f)[name], now as Any));
     ok(off.length === 0, `every start of the clouds' ${TABLES.length} tables as it stood, but for the ones by quality (${off.slice(0, 5).join('; ')})`);
     // Every slider of the clouds' starts from one of them, or from a page, a layer or a world, which are held below.
-    // (The storms' ceiling and the big storms' chance are each world's own, held with its layers.)
+    // (The storms' ceiling and the big storms' chance are each world's own, held with its layers; the ships' light and shade on the clouds and
+    // the lightning stood in no table there: `cloudGlow.test.ts` and `cloudFlash.test.ts` hold their starts.)
     const heads = [...new Set(dials.flatMap((d) => {
       const m = /^(tune\.\w+)\.(\w+)/.exec(d.key);
       const table = m && TABLES.find(([x]) => x === m[1]);
       return !m ? [d.key.replace(/\..*/, '')] : !table ? [m[1]] : m[2] in table[3] ? [] : [`${m[1]}.${m[2]}`];
     }))].filter((h) => h !== 'layer');
-    ok(heads.sort().join() === 'keep,reset,set,ship,tune,tune.hero.chance,tune.sheets,tune.storms.ceiling', `and no slider of theirs starts from a table that is not here (${heads.join(', ')})`);
+    ok(heads.sort().join() === 'keep,reset,set,ship,tune,tune.flash,tune.glow,tune.hero.chance,tune.sheets,tune.storms.ceiling', `and no slider of theirs starts from a table that is not here (${heads.join(', ')})`);
     const pagesOff: string[] = [];
     let onPages = 0;
     for (const [t, type] of SHEET_TYPES.entries()) for (const [k, key] of (S.SHEET_KEYS as string[]).entries()) {

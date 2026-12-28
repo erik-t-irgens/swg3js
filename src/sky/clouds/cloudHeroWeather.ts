@@ -276,6 +276,8 @@ export class BigStorms {
     B[5] = R[o + 4];
     B[6] = R[o + 5];
     B[7] = R[o + 6];
+    // (Its own number: the schedule's step its rain begins at.)
+    B[8] = (R[o + 7] / STEP_SECONDS) % 16777216;
     HERO_AGE[4] = (F.tau - R[o]) / 60;
     HERO_AGE[5] = (R[o + 7] - R[o]) / 60;
     HERO_AGE[6] = (R[o + 8] - R[o]) / 60;

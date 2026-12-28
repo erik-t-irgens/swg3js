@@ -131,9 +131,9 @@ export interface HeadingAt {
  * Shape, Stand it and Storm age): held at its age, local, never shared; cleared by `clouds({ storm: null })`, a reset and the lab's close. Or by the weather, its
  * big storm (`cloudHeroWeather.ts`), whose age runs and which every player has alike; the hand's stands in its place while there is one. [0] nought: none, 1 the
  * hand's, 2 the weather's; [1] layer, [2] x, [3] z (the layer's frame), [4] age (a share), [5] axis x, [6] axis z (frozen), [7] the shape it wears (0 our own
- * storm's, else a made shape's number: `clouds({ storm: { shape } })`).
+ * storm's, else a made shape's number: `clouds({ storm: { shape } })`), [8] its own number, whole and under 2^24: one for the hand's, the weather's by its rain.
  */
-export const STORM_STAND = new Float64Array([0, 0, 0, 0, 0.3, 1, 0, 0]);
+export const STORM_STAND = new Float64Array([0, 0, 0, 0, 0.3, 1, 0, 0, 1]);
 /** Who told the stand (`STORM_STAND[0]`). */
 export const STOOD_BY_HAND = 1;
 export const STOOD_BY_WEATHER = 2;
@@ -141,6 +141,7 @@ export const STOOD_BY_WEATHER = 2;
 export function stormLetGo(): void {
   STORM_STAND[0] = 0;
   STORM_STAND[7] = 0;
+  STORM_STAND[8] = 1;
 }
 
 /**
@@ -175,14 +176,15 @@ export const STORM_HERO = new Float64Array([-1, 0, 0, 0, 1, 1, 0, 0, 0, 0, -1, 0
 export const STORM_WORN = new Float64Array(4);
 
 /**
- * The storm list for later passes (lightning, the outflow, the far shadow) and the report: each living storm within the storm reach of
+ * The storm list, read by the lightning (`cloudFlash.ts`) and the report, and there for later passes (the outflow, the far shadow): each living storm within the storm reach of
  * the camera, `STORM_LIST_FLOATS` numbers each, camera-relative: [0] layer, [1] x, [2] z, [3] age, [4] stage (1 growing, 2 mature, 3
  * raining out, 4 lingering), [5] strength, [6] top (world y), [7] its anvil's half-width across the wind, [8] downwind half-length,
- * [9] upwind half-length (nought before the ceiling moment and for a failed storm), [10] axis x, [11] axis z. How many: `STORM_LIST_N[0]`.
+ * [9] upwind half-length (nought before the ceiling moment and for a failed storm), [10] axis x, [11] axis z, [12] its own number, whole and under 2^24, the same all
+ * its life and for every player, [13] one for the storm the stand says, else nought. How many: `STORM_LIST_N[0]`.
  * A storm drawn in a made shape tells that shape's own top and lengths ([6] to [9], `cloudHeroRun.ts`' `heroListInto`).
  * Its most is room for every storm "Storms at most" allows within 135 km in six storm layers: none is ever dropped at the storm reach.
  */
-export const STORM_LIST_FLOATS = 12;
+export const STORM_LIST_FLOATS = 14;
 export const STORM_LIST_MOST = 2048;
 export const STORM_LIST = new Float64Array(STORM_LIST_MOST * STORM_LIST_FLOATS);
 export const STORM_LIST_N = new Float64Array(1);
@@ -830,6 +832,10 @@ function writeSlot(l: number, io: number, k: number, c: number): void {
   STORM_LIST[o + 9] = EGG[4];
   STORM_LIST[o + 10] = STORM_CPU[c + C_AX];
   STORM_LIST[o + 11] = STORM_CPU[c + C_AZ];
+  // (A common storm's own number is its first draw, 24 bits of its hash.)
+  STORM_LIST[o + 12] = STORM_CPU[c + C_FX] * 16777216;
+  STORM_LIST[o + 13] = STORM_CPU[c + C_FORCED];
+  if (forced) STORM_LIST[o + 12] = STORM_STAND[8];
   STORM_LIST_N[0] = n + 1;
   if (hero) STORM_HERO[10] = n;
 }

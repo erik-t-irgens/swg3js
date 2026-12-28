@@ -16,6 +16,7 @@
 // Run: node tools/swg/tests/cloudBake.test.ts
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { stripTypeScriptTypes } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { atBase } from './atBase.ts';
 import { KITS, MARCH_TEXT, Nd, standInMakers } from './marchWalk.ts';
@@ -546,7 +547,8 @@ const frameAt = (dt: number, x: number, z: number, o: { reset?: boolean; floor?:
   assert.ok(FAULT !== LINES, "the planted fault finds G's count");
   const run = new Function(...NAMES, LINES) as (...a: unknown[]) => Any;
   const runFault = new Function(...NAMES, FAULT) as (...a: unknown[]) => Any;
-  const ownRead = new Function(...NAMES.slice(0, -1), 'q', `${slice('const dRead = (q: Any): Any => {', '\n  };')}\nreturn dRead(q);`) as (...a: unknown[]) => Nd;
+  ok(MARCH_TEXT.includes('  const dRead = (q: Any): Any => bakeDensityNodes(DT, B, q, P0.z.add(q.y), true);\n'), 'the compute reads its densities by the one rule there is of reading them');
+  const ownRead = new Function(...NAMES.slice(0, -1), 'q', `${stripTypeScriptTypes(slice('function bakeDensityNodes(', '\n}\n'))}\nreturn bakeDensityNodes(DT, B, q, P0.z.add(q.y), true);`) as (...a: unknown[]) => Nd;
 
   const REACH = 1800;
   const FLOOR = 500;

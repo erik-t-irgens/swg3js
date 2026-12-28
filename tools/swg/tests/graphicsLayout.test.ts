@@ -247,8 +247,14 @@ else {
   const own = OWN.map((id) => all.findIndex((c) => c.id === id));
   ok(own.join() === '0,1,2,3,4', `the clouds' five settings stand first on the page, under the Quality slider (${own.join(', ')})`);
   ok(/^cloudFps=-1 cloudGiveWay=-1 cloudSharpness=-1 cloudFine=-1 cloudReach=-1 /.test(reset?.act ?? '') && / terrainDistance=-1 /.test(reset?.act ?? ''), "the page's reset puts them back on the quality's number, the Terrain distance too");
+  // The lightning's one switch stands in the Water and weather section under the wet ground; held apart as the Sky row is, and the page's reset
+  // puts it back on.
+  const FLASHES = ['input:lightningFlashes'];
+  const fl = all.findIndex((c) => c.id === FLASHES[0]);
+  ok(fl >= 0 && fl === all.findIndex((c) => c.id === 'input:wetSurfaces') + 1, `"Lightning flashes" stands after "Wet ground" (${fl})`);
+  ok(/ lightningFlashes=true /.test(` ${reset?.act ?? ''} `), "the page's reset puts the flashes back on, the default");
   // The reset's act, less the ones it now writes as well, is the reset of before.
-  const nc = all.filter((c) => !OWN.includes(c.id) && !ADDED.includes(c.id) && !HORIZON.includes(c.id) && !SKY.includes(c.id) && !EYE.includes(c.id) && !NEBULA.includes(c.id) && !CLOUDS.includes(c.id) && !PICTURES.includes(c.id)).map((c) => (c.id === 'button:reset-gfx' ? { ...c, act: c.act.replace(' roomLightSpots=0 roomLightShadows=0', '').replace('cloudFps=-1 cloudGiveWay=-1 cloudSharpness=-1 cloudFine=-1 cloudReach=-1 ', '').replace(' farRings=true terrainDistance=-1 groundDetailDistance=2.5 terrainShapeWindow=1024 terrainShapeDetail=0.7', '').replace(' skyAir=1', '').replace(' skyClouds=true', '').replace(/ exposureStops=[^ ]+/, '').replace(/ eyeAdapt=[^ ]+/, '').replace(/ nebulaForm=[^ ]+/, '').replace(' pictureSharpness=0', '') } : c));
+  const nc = all.filter((c) => !FLASHES.includes(c.id) && !OWN.includes(c.id) && !ADDED.includes(c.id) && !HORIZON.includes(c.id) && !SKY.includes(c.id) && !EYE.includes(c.id) && !NEBULA.includes(c.id) && !CLOUDS.includes(c.id) && !PICTURES.includes(c.id)).map((c) => (c.id === 'button:reset-gfx' ? { ...c, act: c.act.replace(' lightningFlashes=true', '').replace(' roomLightSpots=0 roomLightShadows=0', '').replace('cloudFps=-1 cloudGiveWay=-1 cloudSharpness=-1 cloudFine=-1 cloudReach=-1 ', '').replace(' farRings=true terrainDistance=-1 groundDetailDistance=2.5 terrainShapeWindow=1024 terrainShapeDetail=0.7', '').replace(' skyAir=1', '').replace(' skyClouds=true', '').replace(/ exposureStops=[^ ]+/, '').replace(/ eyeAdapt=[^ ]+/, '').replace(/ nebulaForm=[^ ]+/, '').replace(' pictureSharpness=0', '') } : c));
   // (The rings on for everyone since 2026-11-09: the page's reset puts them on, as the defaults now stand.)
   ok(/ farRings=true /.test(reset?.act ?? ''), "the page's reset puts the far rings on, everyone's default since the owner's word");
   const added = all.filter((c) => ADDED.includes(c.id));
