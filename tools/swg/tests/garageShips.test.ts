@@ -163,7 +163,7 @@ ok(src('main.ts').includes('const d = sp.spec.ship ? shipReachAfloat(sp, sp.quat
   ok(/const goes = v\.flyOn\(\);\n    const on = this\.placeByShip\(v, v\.quaternion\(tmpQ\), from, v, !goes\);/.test(main), 'the game has a ship that is left fly on, and puts nobody on top of one that does');
   ok(!/steps out(`|, and)/.test(main), 'and tells nobody that the use key steps out of a ship');
   const mount = main.slice(main.indexOf('  private handleMount(): boolean {'), main.indexOf('\n  }\n', main.indexOf('  private handleMount(): boolean {')));
-  ok((mount.match(/this\.leaveShip\(/g) ?? []).length === 1 && /if \(isSurfaceRoom\(p\.aboard\)\) \{[\s\S]*?this\.leaveShip\(false\);/.test(mount), 'the use key takes the boots off a surface and never puts anybody out of a ship');
+  ok((mount.match(/this\.leaveShip\(/g) ?? []).length === 2 && /if \(isSurfaceRoom\(p\.aboard\)\) \{[\s\S]*?this\.leaveShip\(false\);/.test(mount) && /if \(room\.atHatch\?\.\(p\.pos\)\) \{\n        this\.leaveShip\(false\);/.test(mount), 'the use key takes the boots off a surface, and puts nobody out of a ship but beside an escape hatch');
   ok(/leave: \(\) => \{\s*this\.shipMenu\.hide\(\);\s*this\.freeMouse\(false\);[\s\S]{0,200}flown\.cruise = Math\.max\(flown\.cruise, this\.menuCruise\);\s*this\.leaveShip\(false\);/.test(main) && /s\.aboard = true;[\s\S]{0,400}s\.shipMenu \|\|= 'here';/.test(main), 'the ship menu does, leaving a ship as fast as it flew before the menu braked it, and is offered in the rooms of every ship, over a world as in space');
 }
 
