@@ -82,7 +82,7 @@ const EXTRAS = [
   ok(page.sizeOfPlace('there:sun') === 3, 'unless he chose one');
   ok(/const places = asGame \? gamePlacesOf\(p\) : \[\.\.\.state\.places\.filter\(\(q\) => q\.zone === p\.zone && !q\.stand && hangs\(q\)\)/.test(app) && /const own = state\.places\.filter\(\(q\) => q\.zone === p\.zone && !q\.stand && !q\.unplaced &&/.test(app) && /const asGame = !p\.space && drawnAsGame\(p\.zone\);/.test(app), 'the page\'s own stage asks that, and the game\'s draws none');
   ok(/if \(unconverted\(zone\)\) return \{ ok: false, zone,/.test(app) && /if \(unconverted\(id\)\) \{ setStatus\(/.test(app) && /if \(p\.space && unconverted\(p\.zone\)\) panel\.append\(unplacedNote\(p\.zone\)\);/.test(app), 'and such a zone is never made anew as one of his, nor its sun set from a made-up one');
-  ok(/if \(p\.unplaced\) \{\s*panel\.append\(unplacedNote\(p\.zone\)\);\s*panel\.scrollTop = scroll;\s*return;/.test(app), 'and the Place tab says so in place of dials that would move it from nowhere');
+  ok(/if \(p\.unplaced\) \{\s*panel\.append\(unplacedNote\(p\.zone\)\);\s*panel\.scrollTop = scroll;\s*return;/.test(app), 'and its page says so in place of dials that would move it from nowhere');
 }
 
 // ---------------------------------------------------------------- the server: a machine with packs and no list

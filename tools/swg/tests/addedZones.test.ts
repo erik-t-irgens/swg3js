@@ -1,6 +1,6 @@
 // Row 23d: the owner's own space zones flown with no pack, and his pairings of ground worlds and zones. Under node, with made-up
 // designs (never his files):
-//   1. the viewer's Save to game writes each zone of his (its name, its sun, its bodies where the Place tab hangs them) and his
+//   1. the viewer's Save to game writes each zone of his (its name, its sun, its bodies where their pages hang them) and his
 //      pairings into the game's file (`viewer/gameBodies.mjs`), and the game's reader keeps them, and drops what is not his to
 //      write (`bodiesFile.ts`);
 //   2. the pairings: SWG's first (each orbit's planet, Talus and Rori in their neighbour's zone), his laid over them; a world is
@@ -72,7 +72,7 @@ const design = {
   ok(Object.keys(zones).sort().join() === 'space_tatooine,space_testzone', "the writer keeps every zone id of the viewer's shape (the game skips SWG's own when it lays them)");
   const z = zones.space_testzone;
   ok(Object.keys(z.bodies).sort().join() === 'space_testzone:big_giant,space_testzone:moon#2,space_testzone:mustafar', 'only the bodies of that zone, by the ids the viewer makes');
-  ok(z.sun.colour === '#ffcc88' && z.sun.brightness === 1.5 && z.sun.yaw === 30, 'its sun as the Place tab shows it');
+  ok(z.sun.colour === '#ffcc88' && z.sun.brightness === 1.5 && z.sun.yaw === 30, 'its sun as the page shows it');
   const g = groundsForGame({ mustafar: 'space_testzone', kashyyyk_main: '', talus: 'space_testzone', space_x: 'space_y', rori: 'tatooine' });
   ok(g.mustafar === 'space_testzone' && g.kashyyyk === '' && g.talus === 'space_testzone' && !('space_x' in g) && !('rori' in g), "the pairings by the game's ids ('kashyyyk_main' is 'kashyyyk'), a zone or '' only");
   const made = gameBodiesFile({ looks: {}, uses: {}, addedZones: design, grounds: { mustafar: 'space_testzone' } }, { at: 'now' });

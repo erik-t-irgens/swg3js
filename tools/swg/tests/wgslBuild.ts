@@ -39,6 +39,17 @@ export interface DrawnUnder {
  * something of its node material finds nothing here either.
  */
 export function fragmentOf(mesh: THREE.Mesh, under: DrawnUnder = {}): string {
+  return built(mesh, under).fragmentShader as string;
+}
+
+/** That stage with the uniforms it reads, by their names in the text: each one's number, or its numbers, as they stand when `values` is asked. */
+export function fragmentWithValues(mesh: THREE.Mesh, under: DrawnUnder = {}): { text: string; values(): Record<string, number | number[]> } {
+  const b = built(mesh, under);
+  const slots = b.uniforms.fragment as { name: string; value: Any }[];
+  return { text: b.fragmentShader, values: () => Object.fromEntries(slots.filter((u) => typeof u.value === 'number' || u.value?.toArray).map((u) => [u.name, typeof u.value === 'number' ? u.value : u.value.toArray()])) };
+}
+
+function built(mesh: THREE.Mesh, under: DrawnUnder): Any {
   const r = builderHost();
   r.setRenderTarget(under.into ?? null);
   const b = r.backend.createNodeBuilder(mesh, r);
@@ -56,7 +67,7 @@ export function fragmentOf(mesh: THREE.Mesh, under: DrawnUnder = {}): string {
     if (own) Object.defineProperty(lib, 'fromMaterial', own);
     else if (under.material) delete lib.fromMaterial;
   }
-  return b.fragmentShader as string;
+  return b;
 }
 
 /** The text of a compute. */

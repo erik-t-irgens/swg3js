@@ -135,10 +135,11 @@ try {
     naboo: LOOKS.makeLook({ name: 'Naboo (his)', kind: 'dome', mesh: 'his_dome_07_mesh', note: 'his_tile_07.png on the dome', layers: { surface: { on: true, tex: 'his_tile_07.png' } } }),
     photo: LOOKS.makeLook({ name: 'A photo of his', kind: 'sphere', layers: { surface: { on: true, tex: 'his photo.png' } } }),
     stillLook: LOOKS.makeLook({ name: 'A still', kind: 'sphere', layers: { surface: { on: true, tex: 'a still.jpg' } } }),
+    'generated:bit': LOOKS.makeLook({ name: 'A small moon', kind: 'sphere', generated: { preset: 'w3-naboo', recipe: 'rocky', version: 4, seed: 7, dials: {}, size: 512 }, layers: {} }),
     unmarked: LOOKS.makeLook({ name: 'Unmarked', kind: 'sphere', layers: { surface: { on: true, tex: 'new one.png' } } }),
   };
   const pictures = { 'his photo.png': { kind: 'colour-unlit', added: 'x', ship: true }, 'a still.jpg': { kind: 'still', added: 'x', ship: true }, 'new one.png': { kind: 'colour-unlit', added: 'x' } };
-  const sys = { applied: true, system: { version: 2, id: 'naboo', bodies: [{ id: 'rori', look: 'naboo' }, { id: 'ohma', look: 'photo' }] } };
+  const sys = { applied: true, system: { version: 2, id: 'naboo', bodies: [{ id: 'rori', look: 'naboo' }, { id: 'ohma', look: 'photo' }, { id: 'bits', kind: 'group', members: [{ look: 'generated:bit' }, { look: 'naboo' }, { look: 'stillLook' }, { name: 'one with none' }] }] } };
   const data = {
     looks, pictures, worlds: ['naboo', 'tatooine', 'kashyyyk_main'], twins: { naboo: 'generated:w3-naboo' },
     uses: { 'space_naboo:planet_naboo': 'naboo', 'naboo:moon': 'photo', 'naboo:moon2': 'stillLook', 'naboo:celestial:x': 'unmarked', 'space_kashyyyk:planet_kashyyyk': 'generated:w3-naboo' },
@@ -159,6 +160,7 @@ try {
   // (the fixer of pass 2, wave 4a) a twin's name says what it twins: the game's file carries its plain name alone
   ok(made.looks['generated:w3-naboo'].name === 'Naboo' && made.looks.photo.name === 'A photo of his' && !/twin of|his Naboo map/.test(text), `a look's name goes without its bracketed remark, so nothing says what his imports are (${made.looks['generated:w3-naboo'].name})`);
   ok(Object.keys(made.systems).join() === 'naboo' && made.systems.naboo.bodies[0].look === 'generated:w3-naboo' && made.systems.naboo.bodies[1].look === 'photo', 'only the systems he applied; a body\'s look of his imports goes as its twin, one that can ship as itself');
+  ok(made.systems.naboo.bodies[2].members.map((m) => String(m.look)).join() === 'generated:bit,generated:w3-naboo,undefined,undefined' && made.looks['generated:bit']?.name === 'A small moon', 'a look only a group\'s member wears goes with it, by the same rule: itself, its twin, or none');
   ok(made.air.kashyyyk?.visibilityKm === 50 && made.air.naboo?.visibilityKm === 50 && Object.keys(made.air).sort().join() === 'kashyyyk,naboo', 'a ground world\'s air dials from the look its planet wears in its space zone (by the game\'s planet name; a twin\'s where his look went as its twin), none for a moon');
   ok(logs.some((l) => l.startsWith('[save to game]')), 'the server says where it wrote');
 
@@ -166,7 +168,7 @@ try {
   const read = await B.readBodiesFile(async (p) => ({ ok: true, status: 200, text: async () => (p === B.BODIES_PATH ? text : '') }));
   ok(!!read && B.SKY_BODIES.dropped === 0 && Object.keys(read.looks).length === Object.keys(made.looks).length && JSON.stringify(read.uses) === JSON.stringify(made.uses), `the game reads the file back whole (${Object.keys(read.looks).length} looks, ${Object.keys(read.uses).length} places, nothing dropped)`);
   ok(B.bodyLookOf('naboo:moon')?.layers.surface.tex === 'pictures/his photo.png' && B.bodyAirOf('kashyyyk')?.visibilityKm === 50 && B.bodyLookOf('nowhere') === null, 'a place\'s look and a world\'s air by their names');
-  ok(read.credits === made.credits && B.bodiesReport().file.generated === 1, 'its credits line, and the report');
+  ok(read.credits === made.credits && B.bodiesReport().file.generated === 2, 'its credits line, and the report');
   ok(B.SKY_BODIES.reads === 1, 'read once a loading screen');
   await new Promise((r) => server.close(r));
 } finally {

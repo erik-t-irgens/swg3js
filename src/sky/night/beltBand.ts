@@ -6,8 +6,9 @@
 // plane, so the ground and anything in front hide it), added over the sky, times the air's transmittance toward each pixel so
 // it fades into the horizon's haze, faded by the storms as the band is, and only while the night's stars are (pale and gone by
 // day, as they are). Its numbers are the system's, turned by its own turn as the bodies and the stars are (`beltSky.ts`):
-//   - the belt is a ring of dust round its middle, its radius the belt's, its half width `BELT_TUNE.width` of it across and its
-//     half thickness `BELT_TUNE.thick` times its look's Thickness, both Gaussian; along each pixel's ray the ring's crossings are
+//   - the belt is a ring of dust round its middle, its radius the belt's, its half width its own Width (`BELT_TUNE.width` of it
+//     where it has none) and its half thickness `BELT_TUNE.thick` times its look's Thickness, both Gaussian; along each pixel's
+//     ray the ring's crossings are
 //     found in the belt's plane (where the ray's foot meets the ring's circle) and each adds the dust it passes through (the
 //     ring's width over how fast the ray crosses it, held by the ring's own curve where it grazes it, and by the slab's
 //     thickness where it climbs out of it) at its height over the plane: so from inside or near it it is a band along the whole
@@ -16,9 +17,10 @@
 //     opposition surge `BELT_TUNE.surge` within a few degrees of full), so it is brightest away from the sun, where its rocks
 //     face us full, as Earth's gegenschein; and by the sun's light falling off with its distance from the sun against the
 //     belt's own radius;
-//   - its light `BELT_TUNE.lux` (cd/m2) times its look's dust and rocks, in its look's dust colour, the column saturating as an
-//     optical depth does; a few brighter rocks (`BELT_TUNE.rocks`) stand among the dust in cells of the belt's own frame.
-// Nothing here is a dial but `BELT_TUNE` (`beltSky.ts`): the shapes' constants are the method's.
+//   - its light `BELT_TUNE.lux` (cd/m2) times its own Brightness and its look's dust and rocks, in its look's dust colour, the column
+//     saturating as an optical depth does; a few brighter rocks (`BELT_TUNE.rocks`) stand among the dust in cells of the belt's own
+//     frame.
+// Nothing here is a dial but `BELT_TUNE` (`beltSky.ts`) and the belt's own two: the shapes' constants are the method's.
 
 import * as THREE from 'three';
 import { MeshBasicNodeMaterial } from 'three/webgpu';
@@ -27,11 +29,11 @@ import { AIR, AIR_UNITS, type AirTables } from '../air/airApi.ts';
 import { markSkyBehind } from '../air/airHazeMath.ts';
 import { SUN_LUX } from './galaxyDensity.ts';
 import { SKY_BODIES } from '../look/bodiesFile.ts';
-import { BELT_MOST, BELT_STRIDE, BELT_TUNE, type BeltKit } from '../system/beltSky.ts';
+import { BELT_MOST, BELT_PLAIN, BELT_STRIDE, BELT_TUNE, type BeltKit } from '../system/beltSky.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
-const { Fn, abs, acos, asin, atan, clamp, cos, cross, dot, exp, float, floor, fract, max, min, normalize, positionLocal, select, sin, sqrt, uniform, vec2, vec3, vec4, renderGroup } = TSL as Any;
+const { Fn, If, abs, acos, asin, atan, clamp, cos, cross, dot, exp, float, floor, fract, max, min, normalize, positionLocal, select, sin, sqrt, uniform, vec2, vec3, vec4, renderGroup } = TSL as Any;
 
 /** Where the band's sphere stands (inside the Milky Way's 4800, so it is drawn in front of it where both are). */
 const BELT_SPHERE = 4700;
@@ -52,29 +54,30 @@ export interface BeltLook {
   readonly thickness: number;
 }
 
-const lin = (hex: unknown, fallback: [number, number, number]): [number, number, number] => {
-  if (typeof hex !== 'string' || !/^#[0-9a-f]{6}$/i.test(hex)) return fallback;
+const lin = (hex: unknown, plain: readonly [number, number, number]): readonly [number, number, number] => {
+  if (typeof hex !== 'string' || !/^#[0-9a-f]{6}$/i.test(hex)) return plain;
   const c = new THREE.Color(hex);
   return [c.r, c.g, c.b];
 };
 
 /**
- * A belt's look from the file (the system's look for it): a generated look's belt part, its dust colour and its rocks' colours
- * mixed by its dust, its dust and its rocks' count as its density, its thickness; a belt naming none a grey dust.
+ * A belt's look from the file (the system's look for it; the file the game read, where no other's looks are handed in): a
+ * generated look's belt part, its dust colour and its rocks' colours mixed by its dust, its dust and its rocks' count as its
+ * density, its thickness; what it does not give, `BELT_PLAIN`'s.
  */
-export function beltLookOf(lookId: string | null): BeltLook {
-  const look = lookId ? (SKY_BODIES.file?.looks[lookId] as Any) : null;
+export function beltLookOf(lookId: string | null, looks: Readonly<Record<string, unknown>> | null = SKY_BODIES.file?.looks ?? null): BeltLook {
+  const look = lookId ? (looks?.[lookId] as Any) : null;
   const d = look?.generated?.belt?.dials ?? {};
-  const dustC = lin(d.dustColour, [0.3, 0.27, 0.24]);
-  const rockC = lin(d.colour, [0.19, 0.16, 0.13]);
-  const dust = Number.isFinite(+d.dust) ? +d.dust : 0.5;
-  const rocks = Number.isFinite(+d.count) ? +d.count / 12000 : 1;
+  const dustC = lin(d.dustColour, BELT_PLAIN.dustColour);
+  const rockC = lin(d.colour, BELT_PLAIN.colour);
+  const dust = Number.isFinite(+d.dust) ? +d.dust : BELT_PLAIN.dust;
+  const rocks = Number.isFinite(+d.count) ? +d.count / BELT_PLAIN.count : 1;
   const k = dust / (dust + 0.25 * rocks + 1e-6);
   const colour: [number, number, number] = [dustC[0] * k + rockC[0] * (1 - k), dustC[1] * k + rockC[1] * (1 - k), dustC[2] * k + rockC[2] * (1 - k)];
   // the colour as a tint of luminance one (its brightness is the band's dial and its density)
   const l = 0.2126 * colour[0] + 0.7152 * colour[1] + 0.0722 * colour[2];
   const tint: [number, number, number] = l > 1e-6 ? [colour[0] / l, colour[1] / l, colour[2] / l] : [1, 1, 1];
-  const thickness = Number.isFinite(+d.thickness) ? +d.thickness : 0.3;
+  const thickness = Number.isFinite(+d.thickness) ? +d.thickness : BELT_PLAIN.thickness;
   return { colour: tint, dust: dust + 0.25 * rocks, thickness };
 }
 
@@ -126,8 +129,8 @@ function beltMaterial(tables: AirTables, u: BeltUniforms, clip: Any): MeshBasicN
     const d = normalize(positionLocal).toVar('beltDir');
     // every table read at the top
     const T = vec3(tables.transmittanceToSpace(d)).toVar('beltTr');
-    let sum: Any = vec3(0);
-    for (let k = 0; k < BELT_MOST; k++) {
+    const sum = vec3(0).toVar('beltSum');
+    const belt = (k: number): void => {
       const n = N[k].xyz;
       const a = N[k].w;
       const c = C[k].xyz;
@@ -191,8 +194,11 @@ function beltMaterial(tables: AirTables, u: BeltUniforms, clip: Any): MeshBasicN
       const off = vec2(lon, lat).sub(at);
       const spot = exp(dot(off, off).div(-2 * ROCK_SPREAD * ROCK_SPREAD));
       const rock = select(h1.lessThan(TI[k].w.mul(min(tau, 1))), spot.mul(ALL.w), float(0));
-      sum = sum.add(TI[k].xyz.mul(glow.mul(float(1).add(rock))));
-    }
+      sum.addAssign(TI[k].xyz.mul(glow.mul(float(1).add(rock))));
+    };
+    // The place of a belt that is not drawn is passed over, never worked out and multiplied away: its numbers are noughts, a radius
+    // of nought divides nought in it, and what is no number stays none whatever it is multiplied by, for the whole pixel.
+    for (let k = 0; k < BELT_MOST; k++) If(SH[k].w.greaterThan(0), () => belt(k));
     // cd/m2 into the scene's units, through the air, faded by the storms
     return vec4(sum.mul(ALL.x).mul(T).mul(ALL.z), 1);
   })();
@@ -203,19 +209,32 @@ function beltMaterial(tables: AirTables, u: BeltUniforms, clip: Any): MeshBasicN
 export class BeltBand {
   readonly mesh: THREE.Mesh;
   private readonly u = beltUniforms();
-  private readonly looks: BeltLook[];
-  readonly count: number;
-  readonly names: readonly string[];
-  constructor(kit: BeltKit, clip: Any) {
+  private kit: BeltKit;
+  private looks: BeltLook[] = [];
+  count = 0;
+  names: readonly string[] = [];
+  /** `looks`: the looks the belts wear by their ids, where they are not the file the game read (the viewer's page as it stands). */
+  constructor(kit: BeltKit, clip: Any, looks?: Readonly<Record<string, unknown>> | null) {
     const tables = AIR.tables;
     if (!tables) throw new Error("the belts' band needs the air's tables");
-    this.count = Math.min(kit.count, BELT_MOST);
-    this.names = kit.names.slice(0, this.count);
-    this.looks = kit.looks.slice(0, this.count).map((id) => beltLookOf(id));
+    this.kit = kit;
     this.mesh = new THREE.Mesh(new THREE.SphereGeometry(BELT_SPHERE, 48, 24), beltMaterial(tables, this.u, clip));
     this.mesh.name = 'night: belts';
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = BELT_ORDER;
+    this.take(kit, looks);
+  }
+
+  /**
+   * The belts and the looks they wear, taken in the game where the night is made and then no more, and in the viewer in the frame
+   * after an edit: which belts, each one's colour, dust and thickness, its own light and width. All of it is read by the band's one
+   * program, which holds `BELT_MOST` belts always, so nothing is built again.
+   */
+  take(kit: BeltKit, looks?: Readonly<Record<string, unknown>> | null): void {
+    this.kit = kit;
+    this.count = Math.min(kit.count, BELT_MOST);
+    this.names = kit.names.slice(0, this.count);
+    this.looks = kit.looks.slice(0, this.count).map((id) => beltLookOf(id, looks));
     for (let k = 0; k < this.count; k++) {
       const t = this.looks[k].colour;
       this.u.tint[k].set(t[0], t[1], t[2], 0);
@@ -232,6 +251,8 @@ export class BeltBand {
     const belts = motion !== null ? motion.belts : NO_BELTS;
     const count = motion !== null ? motion.beltCount : 0;
     const overcast = AIR.frame.overcast;
+    const bright = this.kit.bright;
+    const wide = this.kit.wide;
     for (let k = 0; k < BELT_MOST; k++) {
       const sh = this.u.shape[k];
       if (k >= count || k >= this.count) {
@@ -257,8 +278,8 @@ export class BeltBand {
       s.w = belts[o + 11];
       const look = this.looks[k];
       sh.x = a * B.thick * look.thickness;
-      sh.y = a * B.width;
-      sh.z = look.dust;
+      sh.y = a * B.width * wide[k];
+      sh.z = look.dust * bright[k];
       sh.w = belts[o + 13];
       this.u.tint[k].w = B.rocks;
     }
@@ -271,7 +292,7 @@ export class BeltBand {
   }
 
   report(): Record<string, unknown> {
-    return { belts: this.names, looks: this.looks, tune: { ...BELT_TUNE } };
+    return { belts: this.names, looks: this.looks, brightness: Array.from(this.kit.bright), width: Array.from(this.kit.wide, (w) => w * BELT_TUNE.width), tune: { ...BELT_TUNE } };
   }
 
   dispose(forget?: (materials: Iterable<THREE.Material>) => void): void {

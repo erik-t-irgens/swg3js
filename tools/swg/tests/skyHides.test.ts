@@ -68,10 +68,11 @@ const saved = (sys: Any): Any => {
   return cleanBodiesFile(JSON.parse(JSON.stringify(gameBodiesFile(page, { at: 'now' })))).file;
 };
 
-/** The System tab's own ticks for the places a world's system does not name (its code run as it stands, on stand-in elements). */
+/** The System tab's own ticks for the places a world's system does not name (its code run as it stands, on stand-in elements): the part of the tab, and the tick it shares with such a place's own page. */
 const APP = read('viewer/app.js');
 const from = APP.indexOf('  // the places of this world it does not name\n');
-const drawTicks = new Function('M', 'state', 'world', 'sys', 'panel', 'el', 'id', 'possessiveName', 'worldName', 'editableStar', 'systemEdited', APP.slice(from, APP.indexOf('  panel.scrollTop = scroll;', from)));
+const tick = APP.slice(APP.indexOf('function hideTick('), APP.indexOf('/** The bodies that can be added to a system'));
+const drawTicks = new Function('M', 'state', 'world', 'sys', 'panel', 'el', 'id', 'possessiveName', 'worldName', 'editableStar', 'systemEdited', tick + APP.slice(from, APP.indexOf('  panel.scrollTop = scroll;', from)));
 const NAMES: Record<string, string> = { aland: 'A land', bland: 'B land' };
 const allPlaces = Object.keys(SKIES).flatMap((w) => [...skyPlacesOf(w, SKIES[w]).values()].map((p: Any) => ({ id: p.id, zone: w, label: p.id })));
 const drawn = (sys: Any, world: string): Any[] => {

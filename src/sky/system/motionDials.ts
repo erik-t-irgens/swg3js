@@ -75,9 +75,9 @@ export function beltDialGroup(): DialGroup {
     title: 'Belts seen from the ground (an applied star system)',
     note: "A belt whose Drawn tick is on in its system: a band of dust and rocks along its plane in the night sky. Its look's colour, dust and thickness, and these.",
     dials: [
-      beltDial('lux', 'Brightness (cd/m2)', 0.00005, 'Its luminance where it is thickest and lit full on, before the air: 3e-4 between Earth\'s gegenschein and the Milky Way\'s bright clouds.'),
+      beltDial('lux', 'Brightness (cd/m2)', 0.00005, 'For every belt: its luminance where it is thickest and lit full on, before the air: 3e-4 between Earth\'s gegenschein and the Milky Way\'s bright clouds. A belt\'s own Brightness multiplies it.'),
       beltDial('thick', 'Thickness', 0.01, "Its half thickness as a share of its radius, per unit of its look's Thickness: 0.25 is about our asteroid belt's spread."),
-      beltDial('width', 'Width', 0.005, 'Its half width across its radius, as a share of its radius.'),
+      beltDial('width', 'Width', 0.005, 'For every belt: its half width across its radius, as a share of its radius. One with a Width of its own is so many times wider or narrower than this, as its own is of 0.05.'),
       beltDial('surge', 'Brighter opposite the sun', 0.05, 'How much its rocks brighten with the sun right behind you (the opposition surge).'),
       beltDial('rocks', 'Brighter rocks', 0.005, 'How many brighter rocks stand among its dust, as a share of its cells where it is thickest.'),
       // (the sky round's fixer)

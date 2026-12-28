@@ -1,0 +1,215 @@
+// A fragment program's own text run in node, a pixel at a time: the WGSL three writes for one of the game's graphs (`wgslBuild.ts`),
+// read by its own grammar and worked out over plain numbers, vectors and matrices, as `wgslRun.ts` does for the land shadow's few
+// lines. For a program of arithmetic alone: a picture is what the test answers for it. Not a test itself.
+//
+// Numbers are doubles, so the last bits differ from the card's. What is no number here is none there: a card may write anything
+// for it (three's own `max(colour, 0)` made it black, which is how one belt's band came to be drawn as nothing).
+
+type Value = number | boolean | number[];
+type Scope = Map<string, Value>;
+
+const VEC: Record<string, number> = { vec2: 2, vec3: 3, vec4: 4 };
+const PART: Record<string, number> = { x: 0, y: 1, z: 2, w: 3, r: 0, g: 1, b: 2, a: 3 };
+
+const each = (f: (...a: number[]) => number) => (...v: Value[]): Value => {
+  const long = v.find((x) => Array.isArray(x)) as number[] | undefined;
+  if (!long) return f(...(v as number[]));
+  return long.map((_, i) => f(...v.map((x) => (Array.isArray(x) ? x[i] : (x as number)))));
+};
+const dot = (a: Value, b: Value): number => (a as number[]).reduce((s, x, i) => s + x * (b as number[])[i], 0);
+
+const CALLS: Record<string, (...a: Value[]) => Value> = {
+  abs: each(Math.abs),
+  acos: each(Math.acos),
+  asin: each(Math.asin),
+  atan2: each(Math.atan2),
+  cos: each(Math.cos),
+  exp: each(Math.exp),
+  floor: each(Math.floor),
+  fract: each((x) => x - Math.floor(x)),
+  log2: each(Math.log2),
+  max: each(Math.max),
+  min: each(Math.min),
+  mix: each((a, b, t) => a * (1 - t) + b * t),
+  pow: each(Math.pow),
+  sin: each(Math.sin),
+  sqrt: each(Math.sqrt),
+  clamp: each((x, a, b) => Math.min(Math.max(x, a), b)),
+  dot,
+  cross: (a, b) => {
+    const [p, q] = [a as number[], b as number[]];
+    return [p[1] * q[2] - p[2] * q[1], p[2] * q[0] - p[0] * q[2], p[0] * q[1] - p[1] * q[0]];
+  },
+  length: (a) => Math.sqrt(dot(a, a)),
+  normalize: (a) => {
+    const l = Math.sqrt(dot(a, a));
+    return (a as number[]).map((x) => x / l);
+  },
+};
+
+const BINARY: Record<string, (a: number, b: number) => number | boolean> = {
+  '*': (a, b) => a * b,
+  '/': (a, b) => a / b,
+  '+': (a, b) => a + b,
+  '-': (a, b) => a - b,
+  '<': (a, b) => a < b,
+  '>': (a, b) => a > b,
+  '<=': (a, b) => a <= b,
+  '>=': (a, b) => a >= b,
+  '==': (a, b) => a === b,
+  '!=': (a, b) => a !== b,
+};
+const LEVELS = [['||'], ['&&'], ['==', '!='], ['<', '>', '<=', '>='], ['+', '-'], ['*', '/']];
+
+/** What a run answered: the pixel's colour, how many calls of each name were worked out, and every number that was none, by the name it was kept under. */
+export interface Ran {
+  colour: number[];
+  calls: Record<string, number>;
+  none: string[];
+}
+
+/**
+ * The fragment stage `wgsl` as a function of the pixel: `given` names what it is handed (its varyings, and each uniform by its own
+ * name in its struct).
+ */
+export function pixelOf(wgsl: string): (given: Readonly<Record<string, Value>>) => Ran {
+  const at = wgsl.search(/@fragment\b/);
+  const body = wgsl.slice(wgsl.indexOf('{', at));
+  const tokens = body.replace(/\/\/[^\n]*/g, '').match(/\d+\.?\d*(?:[eE][-+]?\d+)?[fu]?|[A-Za-z_]\w*(?:<[^<>;(){}]*>)?|<=|>=|==|!=|&&|\|\||[-+*/<>=!(){},;.]/g) ?? [];
+  return (given) => {
+    const scope: Scope = new Map(Object.entries(given));
+    const calls: Record<string, number> = {};
+    const none: string[] = [];
+    let i = 0;
+    const next = (): string => tokens[i++];
+    const need = (t: string): void => {
+      const got = next();
+      if (got !== t) throw new Error(`wgslEval: "${t}" wanted, "${got}" found before "${tokens.slice(i, i + 8).join(' ')}"`);
+    };
+    const parts = (v: Value, name: string): Value => {
+      if (!Array.isArray(v)) throw new Error(`wgslEval: .${name} of no vector`);
+      const n = [...name].map((c) => v[PART[c]]);
+      return n.length === 1 ? n[0] : n;
+    };
+    const atom = (): Value => {
+      const t = next();
+      if (t === '(') {
+        const v = tree(0);
+        need(')');
+        return v;
+      }
+      if (t === '-') {
+        const v = after();
+        return Array.isArray(v) ? v.map((x) => -x) : -(v as number);
+      }
+      if (/^\d/.test(t)) return parseFloat(t);
+      if (tokens[i] === '(') {
+        next();
+        const a: Value[] = [];
+        while (tokens[i] !== ')') {
+          a.push(tree(0));
+          if (tokens[i] === ',') next();
+        }
+        next();
+        const name = t.replace(/<.*/, '');
+        calls[name] = (calls[name] ?? 0) + 1;
+        if (VEC[name]) {
+          const all = a.flat() as number[];
+          return all.length === 1 ? new Array(VEC[name]).fill(all[0]) : all;
+        }
+        if (name === 'f32') return a[0];
+        if (!CALLS[name]) throw new Error(`wgslEval: no ${name} here`);
+        return CALLS[name](...a);
+      }
+      // a uniform is `struct.name`, and goes by its own name
+      if ((t === 'render' || t === 'object') && tokens[i] === '.') {
+        next();
+        return kept(next());
+      }
+      return kept(t);
+    };
+    const kept = (name: string): Value => {
+      const v = scope.get(name);
+      if (v === undefined) throw new Error(`wgslEval: ${name} was never handed over`);
+      return v;
+    };
+    const after = (): Value => {
+      let v = atom();
+      while (tokens[i] === '.') {
+        next();
+        v = parts(v, next());
+      }
+      return v;
+    };
+    const tree = (level: number): Value => {
+      if (level === LEVELS.length) return after();
+      let a = tree(level + 1);
+      while (LEVELS[level].includes(tokens[i])) {
+        const op = next();
+        const b = tree(level + 1);
+        a = op === '&&' ? (a as boolean) && (b as boolean) : op === '||' ? (a as boolean) || (b as boolean) : (each(BINARY[op] as never)(a, b) as Value);
+      }
+      return a;
+    };
+    const skip = (): void => {
+      need('{');
+      for (let deep = 1; deep > 0; ) {
+        const t = next();
+        if (t === '{') deep++;
+        else if (t === '}') deep--;
+      }
+    };
+    const keep = (name: string, v: Value): void => {
+      if ((Array.isArray(v) ? v : [v]).some((x) => typeof x === 'number' && !Number.isFinite(x))) none.push(name);
+      scope.set(name, v);
+    };
+    const block = (): void => {
+      need('{');
+      while (tokens[i] !== '}') line();
+      next();
+    };
+    const line = (): void => {
+      const t = next();
+      if (t === ';') return;
+      if (t === 'return') {
+        while (next() !== ';');
+        return;
+      }
+      if (t === 'if') {
+        let done = !!tree(0);
+        if (done) block();
+        else skip();
+        while (tokens[i] === 'else') {
+          next();
+          const asks = tokens[i] === 'if';
+          if (asks) next();
+          const yes: boolean = !done && (asks ? !!tree(0) : true);
+          if (asks && done) while (tokens[i] !== '{') next();
+          if (yes) block();
+          else skip();
+          done ||= yes;
+        }
+        return;
+      }
+      let name = t === 'let' ? next() : t;
+      let part = '';
+      if (tokens[i] === '.') {
+        next();
+        part = next();
+      }
+      need('=');
+      const v = tree(0);
+      need(';');
+      if (part && PART[part] !== undefined) {
+        const to = [...(kept(name) as number[])];
+        to[PART[part]] = v as number;
+        keep(name, to);
+      } else {
+        if (part) name = `${name}.${part}`;
+        keep(name, v);
+      }
+    };
+    block();
+    return { colour: kept('output.color') as number[], calls, none };
+  };
+}

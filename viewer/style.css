@@ -22,7 +22,7 @@ input[type=color] { width: 44px; height: 24px; padding: 0 2px; border: 1px solid
 
 header { height: 58px; display: flex; justify-content: space-between; align-items: center; padding: 0 20px; border-bottom: 1px solid var(--line); }
 .brand { display: flex; align-items: center; gap: 12px; }
-.mark { font-size: 30px; color: var(--mint); line-height: 1; }
+.brandmark { font-size: 30px; color: var(--mint); line-height: 1; }
 .brand strong { font-size: 16px; letter-spacing: 2px; }
 .brand strong span { font-weight: 400; }
 .brand small { display: block; font-size: 9px; letter-spacing: 2px; color: var(--muted); margin-top: 4px; }
@@ -38,6 +38,43 @@ body.noui header, body.noui .library, body.noui .inspector, body.noui .sunbar, b
 body.noui #app { grid-template-columns: 1fr; height: 100vh; }
 
 .library { border-right: 1px solid var(--line); padding: 14px 12px; display: flex; flex-direction: column; gap: 10px; min-height: 0; }
+/* the left column's two panes: from the ground the sky's list or the looks, by its two tabs */
+.ltabs { display: flex; gap: 6px; }
+.ltabs button { flex: 1; }
+.lpane { display: flex; flex-direction: column; gap: 10px; flex: 1; min-height: 0; }
+.where.skyhead { margin: 0; padding: 0; flex: none; }
+.skyhead > summary { list-style: none; cursor: pointer; padding: 3px 10px; font-size: 12px; color: var(--muted); line-height: 1.5; }
+.skyhead > summary::-webkit-details-marker { display: none; }
+.skyhead > summary > * { display: block; }
+.skyhead > summary b { color: var(--text); font-size: 14px; font-weight: 700; }
+.skyhead > summary b::after { content: "\25BE"; float: right; font-weight: 400; font-size: 12px; color: var(--muted); }
+.skyhead[open] > summary b::after { content: "\25B4"; }
+.skyhead > .skyrule { padding: 7px 10px; border-top: 1px solid var(--line); display: flex; gap: 6px 8px; align-items: center; flex-wrap: wrap; font-size: 11px; color: var(--muted); }
+.skyhead > .skyrule strong { color: var(--text); }
+.gameframe .notgame { color: var(--gold); }
+.nolook { color: var(--gold); }
+/* a body's row: its name and its chip, its kind and its next rise or set, and the picked one's buttons */
+#skyRows:focus-visible { outline: 1px solid #7ba38e; outline-offset: -1px; }
+#skyRows .sec { padding: 9px 14px 4px; font-size: 11px; letter-spacing: 1px; text-transform: uppercase; color: var(--mint); display: flex; justify-content: space-between; }
+#skyRows .sec span { color: var(--muted); }
+#skyRows .r { padding: 6px 14px 7px 16px; cursor: pointer; }
+#skyRows .r:hover { background: #18252a; }
+#skyRows .r.cur { background: #1d3029; box-shadow: inset 3px 0 0 var(--mint); }
+#skyRows .a { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+#skyRows .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#skyRows .b { font-size: 11px; color: var(--muted); }
+#skyRows .go { display: none; gap: 6px; margin-top: 6px; }
+#skyRows .r.cur .go, #skyRows .go:has(label) { display: flex; }
+#skyRows .go label { font-size: 11.5px; color: var(--text); display: flex; align-items: center; cursor: pointer; }
+#skyRows .go label:has(input:disabled) { color: var(--muted); cursor: default; }
+#skyRows .none { padding: 0 14px; }
+.hchip { font-size: 11px; line-height: 17px; border-radius: 9px; padding: 0 8px; white-space: nowrap; border: 1px solid #2c393d; color: #92a4a5; font-variant-numeric: tabular-nums; }
+.hchip.up { color: var(--mint); border-color: #3b5148; }
+.hchip.gold { color: var(--gold); border-color: #66573a; }
+.hchip.out { text-decoration: line-through; }
+.addmenu { border: 1px solid var(--line); border-radius: 7px; background: var(--panel2); padding: 8px 10px; }
+.addmenu .foot { margin: 2px 0 4px; }
+.addmenu select { font-size: 12px; }
 .section-title { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .section-title span { font-size: 11px; color: var(--muted); }
 h1, h3 { font-size: 14px; font-weight: 600; margin: 0; }
@@ -59,15 +96,22 @@ canvas#view { display: block; width: 100%; height: 100%; outline: none; touch-ac
 .stage-top { position: absolute; top: 12px; left: 14px; right: 14px; display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; pointer-events: none; }
 .stage-top > * { pointer-events: auto; }
 .eyebrow { font-size: 10px; letter-spacing: 2px; color: var(--mint); margin: 0 0 4px; text-transform: uppercase; }
+.now { flex: 0 1 auto; min-width: 180px; max-width: 45%; }
 .now h2 { font-size: 20px; font-weight: 500; margin: 0; text-shadow: 0 1px 6px #000; }
-.stage-buttons { display: flex; gap: 6px; align-items: center; }
+.now .eyebrow { text-shadow: 0 0 2px #000, 0 1px 5px #000; }
+/* the stage's controls in one column at the right: each line under the one before it, however many lines that one takes */
+.stage-right { flex: 0 1 auto; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; pointer-events: none; }
+.stage-right > * { pointer-events: auto; }
+.stage-right button, .stage-right .pill { white-space: nowrap; }
+.stage-buttons { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; align-items: center; }
 /* (the atmosphere brief's wave A) the air's choice for all looks and its quality: a line of its own under the compare line */
-.air-line { position: absolute; top: 40px; right: 0; display: flex; gap: 6px; align-items: center; }
+.air-line { display: flex; gap: 6px; align-items: center; }
 .air-line > * { background: #0d1518e0; }
-.compare-line:not([hidden]) ~ .air-line { top: 76px; }
 body.noui .air-line { display: none; }
 .stage-buttons > * { background: #0d1518e0; }
 .pill { display: flex; align-items: center; border: 1px solid var(--line); border-radius: 5px; padding: 5px 9px; font-size: 12px; cursor: pointer; }
+/* drawn as the game does, what is the game's own stands grey */
+.pill.own { opacity: .5; }
 .pill.thunder { gap: 6px; }
 .pill.thunder label { display: flex; align-items: center; cursor: pointer; }
 .pill.thunder input[type=range] { width: 64px; }
@@ -88,7 +132,7 @@ body.noui .air-line { display: none; }
 .pill.wash .wrow input[type=range] { width: 100%; }
 .pill.wash .wrow output { font-size: 10px; opacity: 0.8; text-align: right; }
 /* Compare: another look beside the previewed one */
-.compare-line { position: absolute; top: 40px; right: 0; display: flex; gap: 6px; align-items: center; }
+.compare-line { display: flex; gap: 6px; align-items: center; }
 .compare-line > * { background: #0d1518e0; }
 .compare-line select { width: auto; max-width: 260px; margin-left: 6px; padding: 3px 6px; font-size: 12px; }
 .compare-line button.linkish { color: var(--gold); }
@@ -108,6 +152,16 @@ body.noui .compare-line { display: none; }
 .tabs button[aria-selected="true"] { background: var(--chip); border-color: #7ba38e; color: #d8f0e1; }
 .panel { overflow-y: auto; flex: 1; min-height: 0; padding: 10px 12px 40px; }
 .panel h3 { margin: 14px 0 6px; font-size: 11px; letter-spacing: 1.5px; text-transform: uppercase; color: var(--mint); font-weight: 600; }
+/* a body's page: what it is, its name, where it stands now */
+.big { font-size: 19px; font-weight: 500; margin: 4px 0 2px; }
+.say { font-size: 13px; color: var(--muted); margin: 0 0 8px; min-height: 19px; }
+.say b { color: var(--text); font-weight: 500; }
+.lookline { display: grid; grid-template-columns: minmax(0, 1fr) 20px; gap: 6px; align-items: center; }
+#placePanel > .ctl { margin: 7px 0; }
+.fold { border: 1px solid var(--line); border-radius: 7px; padding: 0 10px; margin: 10px 0; background: var(--panel2); font-size: 12.5px; }
+.fold > summary { cursor: pointer; padding: 8px 0; }
+.fold > div { padding: 0 0 8px; }
+.foot { font-size: 11.5px; color: var(--muted); line-height: 1.5; }
 .note { font-size: 11.5px; color: var(--muted); margin: 6px 0 8px; line-height: 1.5; }
 .note.warn { color: var(--warn); }
 .row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin: 6px 0; }
@@ -142,19 +196,26 @@ details.sub > summary { cursor: pointer; font-size: 11.5px; color: var(--gold); 
 .places-zone > summary { cursor: pointer; padding: 7px 10px; font-weight: 600; font-size: 12px; display: flex; justify-content: space-between; }
 .places-zone > summary .n { color: var(--muted); font-weight: 400; font-size: 11px; }
 .place { display: grid; grid-template-columns: minmax(0, 1fr) 150px 26px; gap: 6px; align-items: center; padding: 5px 10px; border-top: 1px solid var(--line); }
-.place .id { font-family: ui-monospace, Consolas, monospace; font-size: 11px; overflow-wrap: anywhere; }
-.place .what { display: block; font-family: system-ui, sans-serif; font-size: 10.5px; color: var(--muted); }
+.place .whose { font-size: 12px; overflow-wrap: anywhere; }
+.place .whose strong { font-weight: 600; }
+.place .whose code, .places-zone > summary code { display: block; font-size: 10px; font-weight: 400; color: #6f8384; }
+.places-zone > summary code { display: inline; margin-left: 4px; }
+.place .what { display: block; font-size: 10.5px; color: var(--muted); }
 .place select { font-size: 11px; padding: 4px; }
 .place button { padding: 3px 0; font-size: 11px; }
-.place.unassigned .id { color: var(--muted); }
+.place.unassigned .whose { color: var(--muted); }
 .place.current { background: #1d3029; box-shadow: inset 3px 0 0 var(--mint); }
 
 /* round 2: the preview's note, the place bar, the marks on the sky, a place's page */
 [hidden] { display: none !important; }
 .preview-note { grid-column: 1 / -1; margin: 0 0 2px; font-size: 11px; color: var(--gold); }
-.placebar { grid-template-columns: minmax(0, 2fr) auto minmax(0, 1fr) auto; align-items: end; }
+/* (one line, so the horizon over it stays clear; a narrow page takes a second) */
+.placebar { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 14px; }
+.placebar .time { flex: 3.1 1 150px; }
+.placebar .date { flex: 2.3 1 150px; }
+.placebar .fovline { flex: 1 1 90px; }
 .placebar .playline { display: flex; gap: 6px; align-items: center; }
-.placebar .playline select { width: auto; font-size: 11px; padding: 4px 6px; }
+.placebar .playline select { width: 92px; font-size: 11px; padding: 4px 6px; }
 .placebar button { white-space: nowrap; }
 .placebar .time output { font-size: 13px; color: var(--gold); }
 
@@ -167,6 +228,12 @@ details.sub > summary { cursor: pointer; font-size: 11.5px; color: var(--gold); 
 .mark.sel .tag { color: var(--gold); font-weight: 600; font-size: 11.5px; }
 .mark.sun .ring { border-color: #dfbc7d55; }
 .mark.sun .tag { color: #e9d7a8; cursor: default; }
+/* the pick's own lines: a belt's plane, the horizon while the ground is seen through, and the word about a body under it */
+.skylines { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.skylines path { fill: none; }
+.skylines .belt { stroke: #dfbc7d99; stroke-dasharray: 4 3; }
+.skylines .horizon { stroke: #92a4a566; }
+.underword { position: absolute; left: 0; top: 0; color: var(--gold); font-size: 13px; white-space: nowrap; text-shadow: 0 1px 4px #000; pointer-events: none; }
 
 .place-head { display: flex; flex-direction: column; gap: 2px; margin: 4px 0 8px; }
 .place-head strong { font-size: 14px; }
@@ -231,7 +298,7 @@ button.swg:disabled { opacity: .35; }
 .drop-zone { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; background: #020306c0; pointer-events: none; }
 .drop-zone div { border: 2px dashed var(--mint); border-radius: 14px; padding: 40px 56px; font-size: 16px; color: var(--mint); background: #0d1518e8; }
 
-@media (max-width: 1200px) { #app { grid-template-columns: 240px minmax(0, 1fr) 330px; } .sunbar { grid-template-columns: repeat(2, minmax(0, 1fr)); } .placebar { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 1200px) { #app { grid-template-columns: 240px minmax(0, 1fr) 330px; } .sunbar { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 
 /* skies in motion: the System view, its bar, the System tab, and the ground view's line about its sky */
 canvas#orrery { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; }
@@ -240,10 +307,6 @@ canvas#orrery[hidden] { display: none; }
 .systembar .playline { display: flex; gap: 6px; align-items: center; }
 .systembar .playline select { width: auto; font-size: 11px; padding: 4px 6px; }
 .systembar .time output { font-size: 13px; color: var(--gold); }
-.placebar .skyrule { grid-column: 1 / -1; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 11px; color: var(--muted); }
-.placebar .skyrule strong { color: var(--text); }
-.placebar .gameframe .notgame { color: var(--gold); }
-.placebar .gameframe .asgame { color: var(--muted); }
 .skynow { color: var(--gold); font-size: 11px; }
 .skybox .row { margin: 2px 0 4px; font-size: 12px; }
 .sysbadge { display: inline-block; padding: 1px 6px; border-radius: 4px; font-size: 10px; letter-spacing: .6px; text-transform: uppercase; vertical-align: middle; font-weight: 600; }

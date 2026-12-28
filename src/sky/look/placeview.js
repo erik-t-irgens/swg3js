@@ -108,6 +108,7 @@ export function groundFlash(x, y, z, out) {
 const dayOfSky = (sky, hours) => (sky && (sky.game || sky.model.version === 2) ? sky.out.day : dayAt(hours));
 /** Under a world's system (system.js), a body's drawing distance follows its real distance, so nearer stays in front (a giant hides the sun). */
 const systemDrawDistance = (d) => 1000 + 1800 * Math.min(1, Math.max(0, (Math.log10(Math.max(1e-9, d)) + 4) / 4.5));
+const UP = { x: 0, y: 1, z: 0 };
 const HIDDEN = { dir: { x: 0, y: -1, z: 0 }, shown: false, why: 'the world\'s system hides it (the system stands for it)', alpha: 0, j: -1 };
 
 const DEG = Math.PI / 180;
@@ -251,6 +252,17 @@ export class PlaceView {
     this._suns = [];
     this._sunN = 0;
     this._glowAdd = { r: 0, g: 0, b: 0 };
+    // The ground taken away in the plain view, so what stands under the horizon is seen and can be clicked (`setSeeThrough`).
+    this.seeThrough = false;
+    this.heldQuads = [];
+    /** How much of the stage's foot the page's bar covers, in pixels: the word about a body under the horizon stands over it. */
+    this.foot = 0;
+  }
+
+  /** Look through the ground, or not: the horizon is then a thin line. Never drawn as the game does (the page's button is grey there). */
+  setSeeThrough(on) {
+    this.seeThrough = !!on;
+    this.groundCap.visible = !this.space && !this.seeThrough;
   }
 
   /**
@@ -411,7 +423,7 @@ export class PlaceView {
     this.zone = zone;
     this.space = space;
     this.skyDome.visible = !space;
-    this.groundCap.visible = !space;
+    this.groundCap.visible = !space && !this.seeThrough;
     S.stars.scale.setScalar(space ? SPACE_STAR_R / 900 : 2.8);
     this.group.visible = true;
     let ok = true;
@@ -431,6 +443,9 @@ export class PlaceView {
     this.zone = null;
     for (const m of this.marks.values()) m.el.remove();
     this.marks.clear();
+    this.pickNow = null;
+    this.setHeld([]);
+    if (this.lines) { this.lines.belt.setAttribute('d', ''); this.lines.horizon.setAttribute('d', ''); this.lines.word.hidden = true; }
     const s = this.saved;
     if (s) {
       S.camera.position.copy(s.pos);
@@ -508,13 +523,13 @@ export class PlaceView {
    * (`/assets-private/<zone>/sky/<picture>.png`, read only), facing the eye upright to the horizon at its yaw and pitch (the
    * sky's own convention, `skyDirection`), SWG's square of its size across, turned by its roll, its brightness by its light; a
    * picture not converted yet stands as a grey disc with the same size. `list` is `[{ id, picture, yawDeg, pitchDeg, size,
-   * rollDeg, light }]`; called again whenever it changes. Drawn in front of the dome and behind the looks.
+   * rollDeg, light, key, name }]`, `key` the id the page picks it by and `name` its words on the sky; called again whenever it
+   * changes. Drawn in front of the dome and behind the looks.
    */
   setHeld(list) {
     if (!this.heldGroup) {
       this.heldGroup = new THREE.Group();
       this.group.add(this.heldGroup);
-      this.heldQuads = [];
     }
     for (const q of this.heldQuads) { q.removeFromParent(); q.material.dispose(); }
     this.heldQuads = [];
@@ -571,9 +586,20 @@ export class PlaceView {
     const sky = this.space ? null : this.ctx.sky?.() || null;
     const day = this.space ? null : dayOfSky(sky, this.ctx.hours());
     const at = this.where(b, e, day, sky);
-    const { yaw, pitch } = yawPitchOf(at.dir);
+    this.aimAt(at.dir, e.size, at.shown);
+  }
+
+  /**
+   * Turn the camera to a direction: a body's, `size` degrees across, or that of one this view holds no body of (a body held
+   * still, a belt, one that is not drawn). One under the horizon (`shown` false) is looked for over its place on the compass.
+   */
+  aimAt(dir, size, shown) {
+    const { yaw, pitch } = yawPitchOf(dir);
     if (this.space) {
-      this.view.fov = Math.max(40, Math.min(100, e.size * 2.6));
+      this.view.fov = Math.max(40, Math.min(100, size * 2.6));
+      this.view.yaw = yaw;
+      this.view.pitch = pitch;
+    } else if (this.seeThrough && pitch < 0) {
       this.view.yaw = yaw;
       this.view.pitch = pitch;
     } else {
@@ -582,7 +608,7 @@ export class PlaceView {
       // (the viewer's fix of 5 December) Drawn as the game does, the field stays the game's (`gameFrame.ts`): a field
       // widened to fit a large body made it look up to two and a half times smaller than the game draws it.
       const held = this.gameLook?.on ? gameFov(this.gameLook.match) : null;
-      const a = groundAim(pitch, e.size, at.shown, held);
+      const a = groundAim(pitch, size, shown, held);
       this.view.fov = a.fov;
       this.view.yaw = yaw;
       this.view.pitch = a.pitch;
@@ -605,13 +631,15 @@ export class PlaceView {
         const o = sky.out, d = b._sd || (b._sd = { x: 0, y: 0, z: 0 });
         d.x = o.dir[3 * j]; d.y = o.dir[3 * j + 1]; d.z = o.dir[3 * j + 2];
         if (!sky.model.itemDrawn[j]) return HIDDEN;
-        // a star fades in its last degrees above the horizon, as SWG's sun slot does
-        const alpha = sky.model.itemStar[j] ? Math.min(1, Math.max(0, d.y / 0.08)) : 1;
-        const shown = alpha > 0.002 && d.y > -0.3;
+        // a star fades in its last degrees above the horizon, as SWG's sun slot does (not where the ground is taken away)
+        const alpha = sky.model.itemStar[j] && !this.seeThrough ? Math.min(1, Math.max(0, d.y / 0.08)) : 1;
+        const shown = this.seeThrough || (alpha > 0.002 && d.y > -0.3);
         return { dir: d, shown, why: shown ? '' : 'it is below the horizon', alpha, j };
       }
     }
     const at = placeDirection(p, e, day);
+    // (SWG's sun and moon slots that wait their hour have no direction of their own then: only what circles or stands is seen)
+    if (this.seeThrough && !at.shown && at.dir.y <= -0.3) { at.shown = true; at.why = ''; }
     at.j = -1;
     return at;
   }
@@ -679,7 +707,9 @@ export class PlaceView {
       const holder = b.built ? b.built.root : b.glow?.group;
       if (!holder) continue;
       holder.visible = at.shown;
-      if (!at.shown) { marks.push({ id: p.id, label: p.shortLabel || p.label, hidden: true }); continue; }
+      // (its own name where the sky's system holds it, whatever slot of SWG's it stands in)
+      const label = (at.j >= 0 && sky.model.items[at.j]?.name) || p.shortLabel || p.label;
+      if (!at.shown) { marks.push({ id: p.id, label, hidden: true }); continue; }
       const d = at.dir;
       const dist = this.space ? spaceDrawDistance(e.distance ?? 600) : at.j >= 0 ? systemDrawDistance(sky.out.dist[at.j]) - order++ * 0.01 : GROUND_BODY_D - order++ * 0.5;
       // under a system, the size its model has (its own dial, else its place's), so what is drawn is what hides the sun
@@ -736,8 +766,12 @@ export class PlaceView {
         const heldAsGame = !this.space && G && G.on && this.airDrawn;
         // the air in front of it, from the ground (none in orbit, or with the wash off)
         if (!this.space && this.wash) {
+          // (seen through the ground, a body under the horizon stands in the air of the same height over it: the air down there
+          // is the ground's own, and would let nothing of it through)
+          let way = d;
+          if (this.seeThrough && d.y < 0) { way = this._washWay || (this._washWay = { x: 0, y: 0, z: 0 }); way.x = d.x; way.y = -d.y; way.z = d.z; }
           // (wave A) a body whose air is Scattered takes the ground world's own air for what comes through
-          const w = b.built.airMode === 'scattered' ? airWash(d, this.washSky(), this.groundAir(), this._wash, this.washNumbers) : skyWash(d, this.washSky(), this._wash, this.washNumbers);
+          const w = b.built.airMode === 'scattered' ? airWash(way, this.washSky(), this.groundAir(), this._wash, this.washNumbers) : skyWash(way, this.washSky(), this._wash, this.washNumbers);
           b.built.LU.airLight.value.set(w.light.r, w.light.g, w.light.b);
           b.built.LU.airTrans.value.set(w.trans.r, w.trans.g, w.trans.b);
           // (wave B) the drawn sun's glow in front of it is added once every sun of the frame is known (below)
@@ -793,7 +827,7 @@ export class PlaceView {
         if (!this.space && G && G.on && this.airDrawn) {
           b.glow.group.visible = false;
           ring.set(d.x, d.y, d.z).multiplyScalar(ringAt);
-          marks.push({ id: p.id, label: p.shortLabel || p.label, pos: ring, rad: ringRad * 0.22, nolook: !b.lookId });
+          marks.push({ id: p.id, label, pos: ring, rad: ringRad * 0.22 });
           continue;
         }
         faceTurn(d, b.glow.group.quaternion);
@@ -830,8 +864,21 @@ export class PlaceView {
         ringRad *= 0.22; // a sun picture's bright disc is a fifth of its square
       }
       ring.set(d.x, d.y, d.z).multiplyScalar(ringAt);
-      marks.push({ id: p.id, label: p.shortLabel || p.label, pos: ring, rad: ringRad, nolook: !b.lookId });
+      // (a sun with no look chosen is the sun this view draws of itself: nothing is missing from it)
+      marks.push({ id: p.id, label, pos: ring, rad: ringRad, nolook: !b.lookId && !b.glow });
     }
+    // the bodies held still, so they are picked from the sky as any other (the ring about the disc in SWG's square)
+    if (!this.space) for (const q of this.heldQuads) marks.push({ id: q.userData.held.key, label: q.userData.held.name, pos: q.position, rad: q.scale.x * 0.42 });
+    // the pick this view holds no body of: a belt (its name at its nearest stretch and a line along its plane), a sun the
+    // game's own dome draws; and the word about a pick that is under the horizon (the page's, `ctx.pick`)
+    const pick = this.space ? null : ctx.pick?.() || null;
+    if (pick && pick.dir && !marks.some((m) => m.id === pick.id && !m.hidden)) {
+      const at = this._pickAt || (this._pickAt = new THREE.Vector3());
+      at.set(pick.dir.x, pick.dir.y, pick.dir.z).multiplyScalar(GROUND_BODY_D);
+      if (pick.belt) marks.push({ id: pick.id, label: pick.name, pos: at, rad: 0, tagOnly: true });
+      else if (pick.drawnHere && pick.dir.y > 0) marks.push({ id: pick.id, label: pick.name, pos: at, rad: Math.tan(Math.max(0.25, pick.size * 0.11) * DEG) * GROUND_BODY_D });
+    }
+    this.pickNow = pick;
     // (wave B) the drawn sun's own glow lies in front of a body beside it as much as round it (it is the air's light about
     // the sun), so a moon near the sun is not a dark disc cut out of the halo: each washed body takes the glow of every
     // sun of the frame at its own way, times the Day wash's sun share
@@ -985,6 +1032,7 @@ export class PlaceView {
       }
       return { x: (x0 + x1) / 2, y: (y0 + y1) / 2, rx: (x1 - x0) / 2, ry: (y1 - y0) / 2 };
     };
+    this.updateLines(W, H, v, fwd);
     for (const it of items) {
       let m = this.marks.get(it.id);
       if (!m) {
@@ -1008,10 +1056,18 @@ export class PlaceView {
       m.el.classList.toggle('sel', sel);
       m.el.classList.toggle('sun', !!it.sun);
       if (it.hidden || !it.pos) { m.el.hidden = true; continue; }
-      const below = !this.space && it.pos.y < -GROUND_R * 0.01;
+      const below = !this.space && !this.seeThrough && it.pos.y < -GROUND_R * 0.01;
       const e = below ? null : rim(it.pos, it.rad || 1);
       if (!e || e.x < -0.2 * W || e.x > 1.2 * W || e.y < -0.2 * H || e.y > 1.2 * H) { m.el.hidden = true; continue; }
       m.el.hidden = false;
+      // (a belt fills the sky: its name alone, no ring, or it would take the clicks meant for the bodies in front of it)
+      m.ring.hidden = !!it.tagOnly;
+      if (it.tagOnly) {
+        m.r = undefined;
+        m.el.style.transform = `translate(${e.x.toFixed(1)}px, ${e.y.toFixed(1)}px)`;
+        m.tag.style.top = '4px';
+        continue;
+      }
       const pad = sel ? 6 : 2;
       const rx = Math.max(5, e.rx) + pad, ry = Math.max(5, e.ry) + pad;
       m.r = Math.max(rx, ry);
@@ -1025,6 +1081,72 @@ export class PlaceView {
       m.tag.style.top = `${(ry + 3).toFixed(1)}px`;
     }
     for (const [id, m] of this.marks) if (!seen.has(id)) { m.el.remove(); this.marks.delete(id); }
+  }
+
+  /**
+   * The lines over the sky: the dashed one along a picked belt's plane, the thin horizon where the ground is taken away, and
+   * the word about a pick that is under the horizon, over its place on the compass and clear of the page's bar.
+   */
+  updateLines(W, H, v, fwd) {
+    const pick = this.pickNow;
+    if (!this.lines) {
+      const ns = 'http://www.w3.org/2000/svg';
+      const svg = document.createElementNS(ns, 'svg');
+      svg.setAttribute('class', 'skylines');
+      const path = (cls) => { const p = document.createElementNS(ns, 'path'); p.setAttribute('class', cls); svg.append(p); return p; };
+      const word = document.createElement('div');
+      word.className = 'underword';
+      this.lines = { belt: path('belt'), horizon: path('horizon'), word, beltOn: false, horizonOn: false, under: '', side: 0 };
+      this.marksEl.append(svg, word);
+    }
+    const L = this.lines;
+    const belt = pick?.belt && this.active && !this.space ? pick.normal : null;
+    if (belt || L.beltOn) L.belt.setAttribute('d', belt ? this.ringPath(belt, W, H, v, fwd, !this.seeThrough) : '');
+    L.beltOn = !!belt;
+    const horizon = this.seeThrough && this.active && !this.space;
+    if (horizon || L.horizonOn) L.horizon.setAttribute('d', horizon ? this.ringPath(UP, W, H, v, fwd, false) : '');
+    L.horizonOn = horizon;
+    const under = this.active && !this.space && !this.seeThrough && pick?.under ? pick.under : '';
+    L.word.hidden = !under;
+    if (!under) return;
+    // at its bearing on the horizon; where that is out of the view, at the side it is on, the arrow the way to turn
+    const d = pick.dir, h = Math.sqrt(d.x * d.x + d.z * d.z) || 1;
+    v.set(d.x / h, 0, d.z / h);
+    const cam = this.S.camera;
+    const ahead = v.x * fwd.x + v.z * fwd.z > 0;
+    const right = v.x * -fwd.z + v.z * fwd.x > 0;
+    v.project(cam);
+    const at = ((v.x + 1) / 2) * W, side = ahead && at >= 0 && at <= W ? 0 : (ahead ? at > W : right) ? 1 : -1;
+    if (under !== L.under || side !== L.side) {
+      L.under = under;
+      L.side = side;
+      L.word.textContent = side === 0 ? `↓ ${under} here` : side < 0 ? `← ${under}` : `${under} →`;
+    }
+    const half = L.word.offsetWidth / 2 + 10;
+    const x = side === 0 ? Math.min(W - half, Math.max(half, at)) : side > 0 ? W - half : half;
+    const y = Math.min(H - this.foot - 26, Math.max(120, ahead ? ((1 - v.y) / 2) * H - 24 : H));
+    L.word.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translateX(-50%)`;
+  }
+
+  /** The great circle square to `n` as it lands on the picture, as a path; the part under the horizon left out where `cut`. */
+  ringPath(n, W, H, v, fwd, cut) {
+    // two units square to n and to each other
+    const ax = Math.abs(n.y) < 0.9 ? 0 : 1, ay = ax ? 0 : 1;
+    let ux = ay * n.z, uy = -ax * n.z, uz = ax * n.y - ay * n.x;
+    const l = Math.sqrt(ux * ux + uy * uy + uz * uz) || 1;
+    ux /= l; uy /= l; uz /= l;
+    const wx = n.y * uz - n.z * uy, wy = n.z * ux - n.x * uz, wz = n.x * uy - n.y * ux;
+    const cam = this.S.camera;
+    let d = '', on = false;
+    for (let k = 0; k <= 240; k++) {
+      const a = (k / 240) * 2 * Math.PI, c = Math.cos(a), s = Math.sin(a);
+      v.set(ux * c + wx * s, uy * c + wy * s, uz * c + wz * s);
+      if ((cut && v.y < 0) || v.dot(fwd) < 0.05) { on = false; continue; }
+      v.project(cam);
+      d += `${on ? 'L' : 'M'}${(((v.x + 1) / 2) * W).toFixed(1)} ${(((1 - v.y) / 2) * H).toFixed(1)}`;
+      on = true;
+    }
+    return d;
   }
 
   /** A click on the sky (not a drag) picks the smallest body whose ring holds it. */

@@ -14,7 +14,7 @@
 //     world's record: its ground sky and its rim from orbit together, the design's 2.6).
 //   - `pictures`: each photo of his marked to ship and worn by a look here, by its file name under `pictures/`.
 //   - `credits`: a line naming him, from the page (`credit`).
-//   - (row 23d) `zones`: each space zone of his own (Add your own places), its name, its sun and its bodies where the Place tab
+//   - (row 23d) `zones`: each space zone of his own (Add your own places), its name, its sun and its bodies where the body's page
 //     hangs them, which the game flies with no pack; `grounds`: his pairings of ground worlds and zones (the zone pages' "Space
 //     of" lists), only where they differ from SWG's.
 // A film or game still is never shipped, whatever its mark (`stillKind`), and a picture is shipped only from the pictures
@@ -149,15 +149,19 @@ export function gameBodiesFile(data, opts = {}) {
       const sys = JSON.parse(JSON.stringify(e.system));
       delete sys.future;
       out.systems[key === 'systems' ? 'v1:' + id : id] = sys;
-      for (const b of Array.isArray(sys.bodies) ? sys.bodies : []) {
-        if (isObj(b) && typeof b.look === 'string') {
+      const wearLook = (b) => {
+        if (!isObj(b)) return;
+        if (typeof b.look === 'string') {
           const w = wearable(b.look);
           if (w) {
             take(w);
             b.look = w;
           } else delete b.look;
         }
-      }
+        // (a group's members and a pair's suns each wear a look of their own, where they name one)
+        if (Array.isArray(b.members)) b.members.forEach(wearLook);
+      };
+      if (Array.isArray(sys.bodies)) sys.bodies.forEach(wearLook);
     }
   }
   // each ground world's air dials, from the look its planet wears in its space zone
@@ -179,11 +183,11 @@ export function gameBodiesFile(data, opts = {}) {
   // (pass 2, wave 5, maker L) the space places he moved or sized (the page's place edits, `places`): numbers only, by place; a
   // file without any is as before (the game reads none)
   const places = spacePlacesForGame(data.places);
-  // (pass 2, wave 6, maker K) and a ground sky's places he moved or sized on the Place tab: SWG's slots and celestials
+  // (pass 2, wave 6, maker K) and a ground sky's places he moved or sized on the body's page: SWG's slots and celestials
   Object.assign(places, groundPlacesForGame(data.places));
   if (Object.keys(places).length) out.places = places;
   // (row 23d) the space zones of his own, each flown in the game with no pack (`src/data/addedZones.ts`): its name, its sun and
-  // its bodies where the Place tab hangs them; and his pairings of ground worlds and zones; a file without any is as before
+  // its bodies where the body's page hangs them; and his pairings of ground worlds and zones; a file without any is as before
   const zones = addedZonesForGame(data.addedZones);
   if (Object.keys(zones).length) out.zones = zones;
   const grounds = groundsForGame(data.grounds);
@@ -263,8 +267,8 @@ export function spacePlacesForGame(places) {
 export const GROUND_PLACE = /^(?!space_)[a-z0-9_]{1,40}:(?:sun|sun2|moon|moon2|celestial:[a-z0-9_]{1,60}(?:#\d{1,3})?)$/;
 
 /**
- * (pass 2, wave 6, maker K) A ground sky's places he moved or sized on the Place tab, as the game's file carries them: from the
- * page's place edits, each of SWG's slots' and celestials' own size (the square SWG draws, degrees across, as the Place tab
+ * (pass 2, wave 6, maker K) A ground sky's places he moved or sized on the body's page, as the game's file carries them: from the
+ * page's place edits, each of SWG's slots' and celestials' own size (the square SWG draws, degrees across, as the body's page
  * shows it) and, for a celestial, a second sun and a second moon, its yaw and pitch (a celestial's in the sky; a second body's
  * its offset from the light, as SWG's file has them); nothing of the look's light, tilt or spin, which are the viewer's. The
  * game lays them over SWG's sky file behind the next loading screen (`src/sky/look/groundPlaces.ts`).
@@ -291,7 +295,7 @@ const plainName = (s) => (typeof s === 'string' ? s.replace(/[\u0000-\u001f\u007
 
 /**
  * (row 23d) The space zones of his own as the game's file carries them, from the page's (`{ <zone>: { name, sun: { yaw, pitch,
- * colour, brightness }, bodies: { <place>: { name, yaw, pitch, size, distance } } } }`, each body's numbers as the Place tab shows
+ * colour, brightness }, bodies: { <place>: { name, yaw, pitch, size, distance } } } }`, each body's numbers as the body's page shows
  * them): numbers, a colour and plain names only, a body's name never a file's.
  */
 export function addedZonesForGame(zones) {

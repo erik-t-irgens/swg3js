@@ -108,6 +108,13 @@ export const DIALS = {
   size: { min: 0.1, max: 120, start: null, unit: '°', step: 0.1 },
   turns: { min: -20, max: 20, start: 0, unit: '/d', step: 0.05 },
   brightness: { min: 0, max: 3, start: 1, unit: '', step: 0.01 },
+  // A belt's two, the body's `brightness` and `width`. Brightness: times the light every belt starts at, which is the gegenschein's
+  // (`beltSky.ts`' `BELT_TUNE.lux`). At 30 a thin belt is a faint soft band on a night with no moon; at 300 it is a plain band under
+  // two full moons, so that is the top. The slider goes by times and not by steps, or everything under 30 would be its first
+  // tenth; a file may hold nought. Width: half of how far the belt reaches across its orbit, as a share of the orbit's size; it
+  // starts at every belt's (`BELT_TUNE.width`).
+  beltBrightness: { min: 0.1, max: 300, start: 1, unit: '×', log: true },
+  beltWidth: { min: 0.005, max: 0.5, start: 0.05, unit: '', step: 0.005 },
   wobble: { min: 0, max: 20, start: 0, unit: '°', step: 0.1 },
   along: { min: -60, max: 60, start: 0, unit: '°', step: 0.1 },
   across: { min: -60, max: 60, start: 0, unit: '°', step: 0.1 },
@@ -534,6 +541,8 @@ export const MAX_BODIES2 = 48;
 const STARLIKE = (k) => k === 'star' || k === 'pair';
 const GROUND_KINDS = ['planet', 'moon', 'giant'];
 const DEFAULT_SIZE2 = { star: 20, pair: 20, giant: 30, planet: 10, moon: 8, group: 5, station: 1, comet: 1, belt: 1 };
+/** The degrees a body of this kind fills where nobody gave it a size (the viewer's slider shows it). */
+export const kindSize = (kind) => DEFAULT_SIZE2[kind] ?? 8;
 
 /** The game day a world turns in by default: its lore day over six, held between 2 and 6 hours. */
 export function defaultDayHours(loreHours) {
@@ -597,7 +606,7 @@ function cleanBody2(raw) {
     sizes: cleanSizes(raw.sizes),
     spinHours: num(raw.spinHours, 0, 0, D.spinHours.max),
     axialTilt: num(raw.axialTilt, 0, D.axialTilt.min, D.axialTilt.max),
-    brightness: num(raw.brightness, 1, D.brightness.min, D.brightness.max),
+    brightness: num(raw.brightness, 1, D.brightness.min, kind === 'belt' ? D.beltBrightness.max : D.brightness.max),
     colour: hex(raw.colour),
     locked: raw.locked === true,
     wobble: num(raw.wobble, 0, D.wobble.min, D.wobble.max),
@@ -612,6 +621,11 @@ function cleanBody2(raw) {
     b.members = [cleanSun(list[0], 0), cleanSun(list[1], 1)];
     b.separation = num(raw.separation, D.separation.start, D.separation.min, D.separation.max);
     b.lineAngle = wrap180(num(raw.lineAngle, D.lineAngle.start, -360, 360));
+  }
+  // a belt's width only where it is not its start, so a file saved before belts had one is written back as it was
+  if (kind === 'belt') {
+    const w = num(raw.width, D.beltWidth.start, D.beltWidth.min, D.beltWidth.max);
+    if (w !== D.beltWidth.start) b.width = w;
   }
   return b;
 }
@@ -828,7 +842,7 @@ function compileSystem2(sys, sizeOf, sheetOf, opts) {
     hidden.add(id);
     if (id !== h) hiddenFrom.set(id, g.copy);
   }
-  const sizeHere = (own, place, kind) => own.sizes?.[world] ?? (place ? sizeOf(place) : null) ?? own.size ?? DEFAULT_SIZE2[kind] ?? 8;
+  const sizeHere = (own, place, kind) => own.sizes?.[world] ?? (place ? sizeOf(place) : null) ?? own.size ?? kindSize(kind);
 
   const items = [];
   const pairs = [];

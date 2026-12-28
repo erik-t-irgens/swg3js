@@ -354,7 +354,7 @@ presetStorm.layers.clouds.motion = { on: true, drift: 8, churn: 0.3, swirl: 0.25
   }, { at: 'now' });
   ok(JSON.stringify(made.places) === JSON.stringify({ 'space_naboo:planet_naboo': { yaw: 40, pitch: 12, size: 30, distance: 900 } }), 'Save to game carries a space place he moved, its yaw, pitch, size and distance alone');
   const c = BF.cleanBodiesFile(JSON.parse(JSON.stringify({ ...made, places: { ...made.places, 'space_naboo:planet_naboo#2': { pitch: 400, size: -3 }, 'rori:moon': { yaw: 1 } } })));
-  ok(c.file!.places['space_naboo:planet_naboo#2'].pitch === 90 && c.file!.places['space_naboo:planet_naboo#2'].size === 0.01 && !c.file!.places['rori:moon'], "the game's reader holds each number to its range, and of a ground place keeps what the Place tab moves there (pass 2, wave 6: a moon's yaw is the day's, so a moon's yaw alone is dropped)");
+  ok(c.file!.places['space_naboo:planet_naboo#2'].pitch === 90 && c.file!.places['space_naboo:planet_naboo#2'].size === 0.01 && !c.file!.places['rori:moon'], "the game's reader holds each number to its range, and of a ground place keeps what its page of the viewer moves there (pass 2, wave 6: a moon's yaw is the day's, so a moon's yaw alone is dropped)");
   BF.SKY_BODIES.file = c.file;
   ok(BF.spacePlaceOf('space_naboo:planet_naboo')!.yaw === 40 && BF.spacePlaceOf('space_naboo:planet_moon') === null, 'a place read back by its id');
   const dir = { x: -0.3, y: 0.2, z: -0.93 };

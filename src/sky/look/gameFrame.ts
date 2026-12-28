@@ -1,5 +1,5 @@
-// The planet viewer's frame from the ground, held to the game's (the viewer's fix of 5 December, part 2; `viewer/app.js`'s
-// Place tab and `placeview.js`'s aim). His words: on the ground the game's bodies had their size, "but when I go to the viewer
+// The planet viewer's frame from the ground, held to the game's (the viewer's fix of 5 December, part 2; the words over the
+// page's list of the sky, `viewer/app.js`, and `placeview.js`'s aim). His words: on the ground the game's bodies had their size, "but when I go to the viewer
 // it seems like it's all off". Taken apart on one frame of the game's (the match), the viewer's sky is the game's to the
 // thousandth of a degree, and live both read the same wall clock; what differed was the frame: choosing a body widened the
 // view to fit it whole (81 degrees for Endor's giant, 110 for Yavin Prime), where the game draws at its 60, so a body looked
@@ -11,7 +11,7 @@ export const GAME_FRAME = {
    * (`src/core/settings.ts`), what a player sees until he moves it. A frame handed over (`__viewer.match`) brings his own.
    */
   fov: 60,
-  /** How far the viewer's field may stand from the game's before the Place tab says the bodies look another size (degrees; a slider's step is 1). */
+  /** How far the viewer's field may stand from the game's before the page says the bodies look another size (degrees; a slider's step is 1). */
   near: 0.5,
 } as const;
 
@@ -68,7 +68,7 @@ export interface FrameState {
   world: string;
 }
 
-/** One clause of the Place tab's line: its words, and (`fov`) whether it offers the game's field back. */
+/** One clause of the page's line: its words, and (`fov`) whether it offers the game's field back. */
 export interface FrameNote {
   key: 'held' | 'gameLook' | 'preview' | 'unapplied' | 'fov' | 'clock' | 'same';
   text: string;
@@ -77,7 +77,7 @@ export interface FrameNote {
 const fmt = (x: number): string => (Math.round(x * 10) / 10).toString();
 
 /**
- * The Place tab's line from the ground: each way the picture is not what the game draws on this world now, in plain words;
+ * The page's line from the ground: each way the picture is not what the game draws on this world now, in plain words;
  * where there is none, one clause saying it is. Draw as the game does off and a system unapplied were settings he could not
  * see from the picture; the field of view is the difference the match found.
  */

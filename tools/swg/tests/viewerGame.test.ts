@@ -173,7 +173,10 @@ if (mg) {
   ok(PV.includes("const dayOfSky = (sky, hours) => (sky && (sky.game || sky.model.version === 2) ? sky.out.day : dayAt(hours));"), "under the game's motion the place view takes the game's own day");
   ok(/if \(!this\.space && G && G\.on && this\.airDrawn\) \{\s*b\.glow\.group\.visible = false;/.test(PV), "SWG's sun pictures are not drawn as the game does (the air's disc is the sun, as on WebGPU)");
   ok(/function gameSaveBody\(\) \{[\s\S]*places: cleanPlaceEdits\(state\.placeEdits\)(, worldAir: cleanWorldAir\(state\.worldAir\))?(, addedZones, grounds: cleanGrounds\(state\.grounds\))? \};/.test(APP) && /async function saveToGame\(\) \{\s*const body = gameSaveBody\(\);/.test(APP), 'Save to game carries the places he moved (the writer keeps the space places), and (skies of his own worlds) his own worlds\' air');
-  ok(/return cleanBodiesFile\(JSON\.parse\(JSON\.stringify\(gameBodiesFile\(gameSaveBody\(\), \{ at: 'now' \}\)\)\)\)\.file;/.test(APP), "drawn as the game does follows the very file Save to game would write, read by the game's own reader");
+  const fileNow = APP.slice(APP.indexOf('function gameFileNow() {'), APP.indexOf('async function saveToGame()'));
+  ok(fileNow.includes('const body = gameSaveBody();') && /return cleanBodiesFile\(JSON\.parse\(JSON\.stringify\(gameBodiesFile\(body, \{ at: 'now' \}\)\)\)\)\.file;/.test(fileNow), "drawn as the game does follows the very file Save to game would write, read by the game's own reader");
+  // (a preview is drawn as the game would draw it applied, in the page's own copy alone: what Save to game sends knows none)
+  ok(fileNow.includes('state.preview') && !APP.slice(APP.indexOf('function gameSaveBody() {'), APP.indexOf('function gameFileNow() {')).includes('state.preview'), 'and a system only previewed is in it as applied, never in what Save to game sends');
   ok(MAIN.includes('return { ...rec, air, eye, count: this.world.day.count };') && GA.includes("typeof m.count === 'number' && Number.isFinite(m.count) ? m.count"), "the game's match carries the day's count, and the viewer stands its day there");
 }
 
@@ -220,12 +223,24 @@ if (mg) {
   const startFov = F.frameNotes({ ...base, gameKnown: false, fov: 110 })[0];
   ok(startSame.key === 'same' && startSame.text.includes("the game's start") && startFov.text.includes("the game's start") && !F.frameNotes(base)[0].text.includes("the game's start") && F.fovHandedOver({ camera: { fov: 75 } }) && !F.fovHandedOver(null) && !F.fovHandedOver({ camera: { fov: 'x' } }), "with no frame handed over the game's field is said to be its start, which his setting may have moved");
   ok(APP.includes('    live: !!state.live,\n') && APP.includes('    ownHour: !clockModel(),\n') && APP.includes('    gameKnown: fovHandedOver(gameLook?.match),\n') && !APP.includes('live: !!state.live || !clockModel()'), "the page hands the line its own hour under SWG's sky and whether the field came with a frame");
-  ok(APP.includes("in this view${held.applied ? ' and in the game' : ' (the game draws SWG\\'s rule\\'s until you apply it)'}") && !APP.includes('°), in this view and in the game:'), "the size note says \"and in the game\" only where the system is applied");
+  ok(APP.includes("in this view${held.applied ? ' and in the game' : ''}: move them above") && APP.includes('which the game draws until you apply the system.'), "the words over a held place say \"and in the game\" only where the system is applied");
   // the page and the place view use them
-  ok(/const held = this\.gameLook\?\.on \? gameFov\(this\.gameLook\.match\) : null;\n\s+const a = groundAim\(pitch, e\.size, at\.shown, held\);/.test(PV), "the place view's aim from the ground holds the game's field drawn as the game does");
-  ok(APP.includes("if (ground) { renderSkyRule(place.zone); renderGameFrame(place.zone); }") && APP.includes('const notes = frameNotes({') && read('viewer/index.html').includes('id="gameFrame"'), "the Place tab's line is drawn with the place bar");
-  ok(APP.includes('const held = p.space ? null : systemHolds(p);') && APP.includes("if (held && held.applied) {\n    panel.append(el('p', { class: 'note', text: `${heldWords} Its own yaw and pitch are SWG's rule's"), "under an applied system the place's direction dials, which move nothing in the game, stand down for the System tab's words");
-  ok(/const own = body && body\.kind !== 'group' && body\.kind !== 'pair' \? body\.sizes\?\.\[c\.world\] : undefined;/.test(APP) && read('src/sky/system/system.js').includes("const sizeHere = (own, place, kind) => own.sizes?.[world] ?? (place ? sizeOf(place) : null) ?? own.size ?? DEFAULT_SIZE2[kind] ?? 8;"), "the size the System tab gives from a world wins over the place's, as the system's own rule has it");
+  ok(/const held = this\.gameLook\?\.on \? gameFov\(this\.gameLook\.match\) : null;\n\s+const a = groundAim\(pitch, size, shown, held\);/.test(PV) && PV.includes('this.aimAt(at.dir, e.size, at.shown);'), "the place view's aim from the ground holds the game's field drawn as the game does");
+  ok(APP.includes("if (ground) { renderSkyRule(place.zone); renderGameFrame(place.zone); }") && APP.includes('const notes = frameNotes({') && read('viewer/index.html').includes('id="gameFrame"'), "the page's line is drawn with the place bar");
+  ok(APP.includes('const held = p.space ? null : systemHolds(p);\n  if (!held) num(\'size\', \'Size\'') && APP.includes("if (held && held.applied) {\n    panel.append(el('p', { class: 'note', text: `${heldWords} Its own size, yaw and pitch are SWG's rule's"), "a body the world's system holds has one size dial, the system's: the place's own stands down, and its direction's where the system is applied");
+  const SY = (await import('../../../src/sky/system/system.js')) as unknown as { cleanSystem: (s: unknown) => { bodies: { id: string; places: string[]; size: number | null; sizes?: Record<string, number> }[] }; compileSystem: (...a: unknown[]) => { items: { body: number }[]; sys: { bodies: { id: string }[] }; itemSize: Float64Array }; kindSize: (k: string) => number };
+  /** The size Lok's sky draws Khons at: in a place of SWG's 12 degrees wide or in none, with its own size and the one it has from Lok. */
+  const sizeOfKhons = (place: boolean, size: number | null, fromLok: number | null) => {
+    const sys = SY.cleanSystem(JSON.parse(JSON.stringify(draftSystem('karthakk'))));
+    const b = sys.bodies.find((x) => x.id === 'khons')!;
+    b.places = place ? ['lok:moon'] : [];
+    b.size = size;
+    b.sizes = fromLok === null ? {} : { lok: fromLok };
+    const M = SY.compileSystem(sys, () => 12, () => false, { world: 'lok', placeExists: () => true });
+    return M.itemSize[M.items.findIndex((it) => M.sys.bodies[it.body].id === 'khons')];
+  };
+  ok(sizeOfKhons(true, 5, 3) === 3 && sizeOfKhons(true, 5, null) === 12 && sizeOfKhons(false, 5, null) === 5 && sizeOfKhons(false, null, null) === SY.kindSize('moon'), "the size a system gives from a world wins over the place's, that over the body's own elsewhere, and a body with none has its kind's");
+  ok(APP.includes("value: at?.j >= 0 ? M.itemSize[at.j] : own, own, onSet, title,") && APP.includes("value: b.size ?? kindSize(b.kind), own: b.size ?? null });"), 'and a size dial shows the size the sky draws, set or not, its arrow dim where nothing is set');
 }
 
 console.log(`${passed} passed, ${failed} failed`);
