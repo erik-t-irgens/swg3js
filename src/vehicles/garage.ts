@@ -17,7 +17,7 @@ import { outermostShell, paintedWindows, trianglesUnder, withoutTriangles } from
 import { NozzleTable, type MachineNozzles } from './nozzles.ts';
 import { runEngines, standEngines } from './engineThrust.ts';
 import { planSeat, hangSaddle, type SaddleDef, type SeatPlan } from './saddle';
-import { PART_LIMIT, applyPlace, findHardpoint, furniturePassable, hangAttachments, hardpointName, markOn, partOf, placeFurniture, underPivot, wingDrop, type AttachmentDef, type Assembly, type FurnitureDef } from './shipAssembly';
+import { PART_LIMIT, applyPlace, findHardpoint, furniturePassable, hangAttachments, hardpointName, isEscapeHatch, markOn, partOf, placeFurniture, underPivot, wingDrop, type AttachmentDef, type Assembly, type FurnitureDef } from './shipAssembly';
 import { WING_DROP_MIN, WING_TIP_ROOM, WingSet, type Wing } from './wings';
 import { armGuns, changedSlots, componentIndex, droidShown, droidSink, paintOnlyFit, partsOf, resolveFit, samePaint, type ComponentDef, type DroidDef, type FitDef, type FitPaint, type PlacedPart, type ResolvedFit, type ShipFit } from './shipFit.ts';
 import { collectMounts, dropWingsUnder, fitTree, hangParts, onModel, recordHung, refitSwap, splitPartChildren, stageRefit, type Mounts, type PendingPart, type ShipBuild, type StandIn, type SwapResult } from './shipMounts';
@@ -632,6 +632,7 @@ export class Garage {
       }
       placeFurniture(node, f);
       node.userData.furniture = true;
+      if (isEscapeHatch(f)) node.userData.escapeHatch = true;
       // The cabin wave: a room's furniture is the ship's inside as its room is (`markSeeInside`; on a clone this marks the loaded
       // piece's shared materials, which only furniture draws), so no cloud is drawn in front of it while the camera is among the
       // rooms. Marked before the assembly's preparation builds its programs.

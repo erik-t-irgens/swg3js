@@ -221,7 +221,8 @@
 //                                                                  SOE's server data, kept as tools/swg/ngeref/ in the checkout and shipped with
 //                                                                  the converter; the overlay is built over <out-dir>'s converted packs from a
 //                                                                  fresh read of the copy and from the reference, which is kept only if the two
-//                                                                  agree (--swg checks the dungeon crews too). The copy is never named from .env
+//                                                                  agree (--swg checks the dungeon crews too). The copy is never named from .env;
+//                                                                  <copy> --hatches reads only the escape hatches of the ships with rooms
 //   node tools/swg/cli.mjs status <out-dir> [--json]               what the packs under <out-dir> hold and which commands would fill the gaps
 //                                                                  (--json: the same as steps in order, arguments split, for the launcher)
 //   node tools/swg/cli.mjs terrain-check <out-dir> [--limit=n] [--layers] [--at=x,z]
@@ -329,6 +330,7 @@ import { SPAWNS_FORMAT, spawnsStale } from './spawnpack.mjs';
 import { NGE_ZONES, ngeArg, ngeStatus, noneIndex, overlayTarget, sourceInside, stampOf } from './ngepack.mjs';
 import { ngePortsUnstood } from './ngeways.mjs';
 import { NGE_REF_DIR, readReferenceIndex } from './ngeref.mjs';
+import { hatchNodes, readHatches, shipsWithoutHatches, writeHatches } from './shiphatches.mjs';
 import { gitPlace } from './nge.mjs';
 import { OBJECT_EFFECTS_VERSION, readClientChildren } from './clientfx.mjs';
 import { paintRecipeMaker } from './paintrecipes.mjs';
@@ -3787,6 +3789,8 @@ function packStatus(dir) {
     // stood empty and its interior said it failed. Its own `if`.
     const unfurnished = ships.ships.filter((sh) => sh.interior?.failed && /\.ilf$/i.test(String(sh.interior.pob ?? '')));
     if (unfurnished.length) need(`ships <swg-dir> ${dir} --retail-only`, `${unfurnished.map((sh) => sh.id).join(', ')} read ${unfurnished.length === 1 ? 'its' : 'their'} interior layout file as an appearance: the rooms stand without the passenger chairs the client stood in them`);
+    const hatchless = shipsWithoutHatches(ships.ships, readHatches());
+    if (hatchless.length) need(`ships <swg-dir> ${dir} --retail-only`, `${hatchless.join(', ')} ${hatchless.length === 1 ? 'has' : 'have'} no escape hatch in the rooms: converted before the hatches were read`);
     // The rooms' walkable floors, on the hulls that have rooms at all.
     const roomy = (ships.models ?? []).filter((m) => m.cells && m.cells.length);
     const shipFloors = readJson(join(dir, 'ships/floors.json'));
@@ -6262,6 +6266,7 @@ switch (cmd) {
     // the game under the room (cell) it stands in, at its place and turn mirrored into the hull model's frame (X across, as
     // the GLBs are). A piece with no static model (a particle, a sound, a skeletal thing) is left out and said.
     const IL = await import('./ilf.mjs');
+    const hatches = readHatches();
     const furnitureOf = (template, r) => {
       let name = null;
       try {
@@ -6269,12 +6274,15 @@ switch (cmd) {
       } catch {
         name = null;
       }
-      if (!name || !/\.ilf$/.test(name) || !vfs.has(name)) return null;
+      const layout = name && /\.ilf$/.test(name) && vfs.has(name) ? IL.readIlf(vfs.read(name)).nodes : null;
+      // The escape hatches SOE's server stood in the same rooms (`shiphatches.mjs`), hung as the client's own pieces are.
+      const nodes = [...(layout ?? []), ...hatchNodes(shipsModule.shipLabelOf(template), hatches)];
+      if (!layout && !nodes.length) return null;
       const hull = models.get(r.model);
       const cells = new Map((hull?.cells ?? []).map((c) => [c.name, c.index]));
       const out = [];
       const left = [];
-      for (const n of IL.readIlf(vfs.read(name)).nodes) {
+      for (const n of nodes) {
         const cell = cells.get(n.cell);
         if (cell === undefined || cell <= 0) {
           left.push(`${n.template} (no room ${n.cell})`);
@@ -6294,7 +6302,7 @@ switch (cmd) {
         // Into the GLB's frame: X mirrored, the turn's y and z with it ([w, x, y, z] -> [w, x, -y, -z]).
         out.push({ file: got.file, template: n.template, cell, ...IL.hullFurniturePlace(n.m) });
       }
-      if (left.length) console.log(`  ${template}: of its interior layout file ${name}, ${left.length} left out: ${left.slice(0, 4).join(', ')}${left.length > 4 ? ', ...' : ''}`);
+      if (left.length) console.log(`  ${template}: of the things in its rooms, ${left.length} left out: ${left.slice(0, 4).join(', ')}${left.length > 4 ? ', ...' : ''}`);
       return out;
     };
     const convertInterior = (template, pob) => {
@@ -9330,10 +9338,11 @@ switch (cmd) {
     // built from a fresh read of the copy and from the reference just written, and nothing is written over the old
     // reference unless the two agree in every row; with --swg they are built with the archives as well, which is
     // the only way the dungeons' crews are checked. Run it in a checkout when the copy changes, and commit what it
-    // writes.
+    // writes. With --hatches (and no <out-dir>) only the ships' escape hatches are read and written (`shiphatches.mjs`).
     const words = process.argv.slice(2).filter((a) => !a.startsWith('--'));
     const copyWord = words[1] ?? '';
-    if (!copyWord || copyWord.startsWith('@') || !pos[2]) {
+    const hatchesOnly = flags.has('--hatches');
+    if (!copyWord || copyWord.startsWith('@') || (!pos[2] && !hatchesOnly)) {
       console.error(`nge-reference: ${copyWord.startsWith('@') ? `${copyWord}: name the copy outright; it is never read from .env` : 'name the copy and the converted packs: nge-reference <the NGE copy> <out-dir> [--swg=<swg-dir>]'}`);
       process.exitCode = 1;
       break;
@@ -9342,6 +9351,15 @@ switch (cmd) {
     if (sourceInside(from, REPO_DIR)) {
       console.error(`nge-reference: ${from} is inside this repository; the copy is read where it stands and is never brought into it`);
       process.exitCode = 1;
+      break;
+    }
+    if (hatchesOnly) {
+      const n = writeHatches(from);
+      if (n) console.log(`nge-reference: the escape hatches of ${n} hulls -> tools/swg/ngeref/`);
+      else {
+        console.error(`nge-reference: ${from} holds no ships' rooms`);
+        process.exitCode = 1;
+      }
       break;
     }
     const N = await import('./nge.mjs');

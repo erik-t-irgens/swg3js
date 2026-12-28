@@ -12,7 +12,7 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { NGE_FORMAT, NGE_PREFIX, NGE_ZONES, buildNgeOverlay, sharedOf } from '../ngepack.mjs';
-import { NGE_REF_DIR, NGE_REF_FORMAT, ngeRefReader, readReferenceIndex, referenceHash } from '../ngeref.mjs';
+import { NGE_REF_DIR, NGE_REF_FORMAT, SHIP_HATCHES_FILE, ngeRefReader, readReferenceIndex, referenceHash } from '../ngeref.mjs';
 import { standingList } from '../../../src/world/ngeOverlay.ts';
 import { stoodName, type StandingRow } from '../../../src/world/standingPeople.ts';
 import { cleanId, seenId } from '../../../server/ownership.mjs';
@@ -32,7 +32,8 @@ const index = readReferenceIndex(NGE_REF_DIR);
   ok(!!index && index.format === NGE_REF_FORMAT, `the reference is there beside the converter, at its own format (${index?.format})`);
   ok(NGE_ZONES.every((z) => index.zones.includes(z) && index.files.zones[z] && existsSync(join(NGE_REF_DIR, index.files.zones[z]))), `every zone of Kashyyyk and Mustafar has its file (${index.zones.length})`);
   const listed = ['index.json', index.files.tables, ...Object.values(index.files.zones) as string[]].sort();
-  const there = readdirSync(NGE_REF_DIR).sort();
+  // (The ships' escape hatches are kept beside them and are no part of this reference: shipHatches.test's.)
+  const there = readdirSync(NGE_REF_DIR).filter((f) => f !== SHIP_HATCHES_FILE).sort();
   ok(there.join(',') === listed.join(','), `the folder holds exactly the files its index lists and nothing else (${there.length})`);
   const files = Object.fromEntries(listed.filter((f) => f !== 'index.json').map((f) => [f, readFileSync(join(NGE_REF_DIR, f), 'utf8')]));
   ok(referenceHash(files) === index.sha1, `the index's own hash is the hash of the files as they stand (${index.sha1})`);

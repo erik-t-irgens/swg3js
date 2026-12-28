@@ -429,6 +429,10 @@ const fill = (s: ReturnType<typeof newPromptState>) => fillActions(s, slots);
   ok(menu === 1 && words(menu)[0] === PROMPT_WORDS.shipMenu, 'the ship menu, which has the way out, is what is offered');
   const controls = fill(at({ aboard: true, atControls: true }));
   ok(words(controls)[0] === PROMPT_WORDS.takeControls, 'aboard, at the controls: take them');
+  const hatch = fill(at({ aboard: true, atHatch: true }));
+  ok(hatch === 1 && words(hatch)[0] === PROMPT_WORDS.escapeHatch, 'aboard, beside an escape hatch: the way out by it');
+  const both = fill(at({ aboard: true, atControls: true, atHatch: true }));
+  ok(both === 1 && words(both)[0] === PROMPT_WORDS.takeControls, 'and where the controls are in reach as well, the controls');
 }
 
 {
@@ -518,6 +522,7 @@ const fill = (s: ReturnType<typeof newPromptState>) => fillActions(s, slots);
     ['a speeder', { near: 'mount' as const }, PROMPT_WORDS.mount],
     ['a ship with a room', { near: 'board' as const }, PROMPT_WORDS.board],
     ["a ship's controls", { aboard: true, atControls: true }, PROMPT_WORDS.takeControls],
+    ["a ship's escape hatch", { aboard: true, atHatch: true }, PROMPT_WORDS.escapeHatch],
   ] as [string, Record<string, unknown>, string][]) {
     const n = fill(at({ gate: 'travel', ...fields }));
     ok(n === 1 && words(n)[0] === want, `a gate and ${what} at once: ${what} keeps the key (${show(n).join(', ')})`);

@@ -112,6 +112,9 @@ function drawnAsNothing(m: THREE.Mesh): boolean {
   return mats.length > 0 && mats.every((mat) => mat.userData.invisible);
 }
 
+/** How near an escape hatch a figure's middle is for E to take it, metres: at arm's length, never from across a corridor. */
+const HATCH_REACH = 1.1;
+
 const inverse = new THREE.Matrix4();
 const localA = new THREE.Vector3();
 const localB = new THREE.Vector3();
@@ -134,6 +137,10 @@ export class ShipInterior {
   private readonly rooms: THREE.Object3D[] = [];
   /** Where the pilot stands to take the controls, in the hull's frame: the front of the bridge, when the rooms have one. */
   pilotSpot: THREE.Vector3 | null = null;
+  /** The escape hatches among the rooms' furniture, each its box in the hull's frame: E beside one leaves the ship. */
+  readonly hatches: THREE.Box3[] = [];
+  /** The room each of them is in, by its index. */
+  private readonly hatchCells: number[] = [];
   /** The rooms' point lights, in the hull's frame. */
   readonly lights: RoomLight[] = [];
   /** The rooms' hardpoints, in the hull's frame: seats, terminals and the way in, by name. */
@@ -287,6 +294,39 @@ export class ShipInterior {
     console.info(`ship interior: the controls are at the front of "${names.get(bridge)}", ${spot.toArray().map((n) => n.toFixed(1)).join(',')}`);
   }
 
+  private findHatches(): void {
+    const frame = this.host.group;
+    const inv = new THREE.Matrix4().copy(frame.matrixWorld).invert();
+    this.group.traverse((o) => {
+      if (!o.userData.escapeHatch) return;
+      const box = new THREE.Box3();
+      o.traverse((c) => {
+        const m = c as THREE.Mesh;
+        if (!m.isMesh) return;
+        if (!m.geometry.boundingBox) m.geometry.computeBoundingBox();
+        box.union(m.geometry.boundingBox!.clone().applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, m.matrixWorld)));
+      });
+      if (box.isEmpty()) return;
+      this.hatches.push(box);
+      this.hatchCells.push(cellIndexOf(o));
+    });
+  }
+
+  /** Whether someone standing at `pos` (their feet, in the hull's frame) has an escape hatch in arm's reach of their middle. */
+  atHatch(pos: THREE.Vector3): boolean {
+    for (const box of this.hatches) if (box.distanceToPoint(localB.set(pos.x, pos.y + 1, pos.z)) < HATCH_REACH) return true;
+    return false;
+  }
+
+  /** The standing spot nearest the nth escape hatch, for the console; null where there is none or no floor is clear before it. */
+  beforeHatch(n: number): THREE.Vector3 | null {
+    const box = this.hatches[n];
+    if (!box) return null;
+    const near = box.clone().expandByVector(localA.set(1.5, 2.5, 1.5));
+    const room = this.cellBoxes.get(this.hatchCells[n]);
+    return this.findSpot(room ? near.intersect(room) : near, box.getCenter(new THREE.Vector3()));
+  }
+
   /** A standing spot on a floor within a box, nearest a target point, with head and elbow room; null when there is none. */
   private findSpot(box: THREE.Box3, target: THREE.Vector3): THREE.Vector3 | null {
     const centre = target;
@@ -412,6 +452,7 @@ export class ShipInterior {
     interior.rooms.push(...rooms);
     interior.readHardpointsAndLights(def);
     interior.findPilotSpot();
+    interior.findHatches();
     interior.reveal(false);
     return interior;
   }

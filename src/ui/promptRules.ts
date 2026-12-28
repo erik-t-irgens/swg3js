@@ -220,6 +220,8 @@ export interface PromptState {
   /** In a ship's rooms, and within reach of its controls. */
   aboard: boolean;
   atControls: boolean;
+  /** Beside an escape hatch in those rooms, which is the way out the ship menu's row is. */
+  atHatch: boolean;
   /** Adrift in space on foot. */
   eva: boolean;
   /** A vehicle within reach, and what pressing the key would do with it. */
@@ -265,6 +267,7 @@ export function newPromptState(): PromptState {
     bootsReach: false,
     aboard: false,
     atControls: false,
+    atHatch: false,
     eva: false,
     near: '',
     shipMenu: '',
@@ -296,6 +299,7 @@ export function resetPromptState(s: PromptState): PromptState {
   s.bootsReach = false;
   s.aboard = false;
   s.atControls = false;
+  s.atHatch = false;
   s.eva = false;
   s.near = '';
   s.shipMenu = '';
@@ -378,6 +382,7 @@ export const PROMPT_WORDS = Object.freeze({
   gateNowhere: 'the gate (nowhere)',
   stepOff: 'step off',
   takeControls: 'take the controls',
+  escapeHatch: 'the escape hatch',
   climbIn: 'climb in',
   bootsOff: 'boots off',
   bootsOn: 'gravity boots',
@@ -633,8 +638,10 @@ export function fillActions(s: PromptState, out: PromptAction[]): number {
     n = push(out, n, 'mount', s.bootsReach ? W.climbIn : W.bootsOff);
     n = push(out, n, 'jump', W.letGoSurface);
   } else if (s.aboard) {
-    // Away from the controls the key does nothing: the way out is the ship menu's, so nobody leaves a ship by accident.
+    // Away from the controls the key leaves only beside an escape hatch: anywhere else the way out is the ship menu's, so
+    // nobody leaves a ship by accident.
     if (s.atControls) n = push(out, n, 'mount', W.takeControls);
+    else if (s.atHatch) n = push(out, n, 'mount', W.escapeHatch);
   } else if (s.eva) {
     // Adrift, the key takes whatever is in reach first and only then puts the boots on. Anything in
     // reach at all is mounted or boarded: a hull on its back means nothing where there is no down,

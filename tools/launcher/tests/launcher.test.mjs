@@ -481,6 +481,7 @@ process.on('exit', () => rmSync(scratch, { recursive: true, force: true }));
   const ngeFiles = ['index.json', ngeIndex.files.tables, ...Object.values(ngeIndex.files.zones)].map((f) => `tools/swg/ngeref/${f}`);
   const ngeLost = ngeFiles.filter((f) => !packedPaths.has(f));
   ok(ngeFiles.length >= 10 && !ngeLost.length, `the release carries the reference of SOE's own people for Kashyyyk and Mustafar, all ${ngeFiles.length} files${ngeLost.length ? ` (missing ${ngeLost.join(', ')})` : ''}`);
+  ok(packedPaths.has('tools/swg/ngeref/ship-hatches.json'), "and the places of the ships' escape hatches (tools/swg/shiphatches.mjs)");
   // SOE's final names list is what every player's converter mounts SOE's final client by (tools/swg/finalnames.mjs);
   // left out of a release, a launcher player's conversion is the publish 54 world with nothing to say why.
   ok(packedPaths.has('tools/swg/manifests/final-names.json'), "the release carries SOE's final names list (tools/swg/manifests/final-names.json)");

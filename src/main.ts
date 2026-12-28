@@ -8760,8 +8760,8 @@ class App {
         this.handleMount();
         return p.piloting ? `at the controls of the ${p.piloting.spec.id}` : 'could not take the controls';
       },
-      /** The ship menu from the console: `ship()` or `ship('status')` reports what it would show (`landings`, the places a station lands a ship on the world below, in the list's order); `ship('space')`, `ship('land')`, `ship('eject')` press its buttons, `ship('leave')` steps out of its rooms, `ship('land', 1)` with the second landing place picked; `ship('open')` opens it; `ship('lift')` puts the flown ship 50 m over the height where the way up opens (`ship('lift', 300)`: 300 m over the ground), to try the way up without the climb. */
-      ship: (action: 'status' | 'open' | 'space' | 'land' | 'eject' | 'lift' | 'leave' = 'status', at?: number) => {
+      /** The ship menu from the console: `ship()` or `ship('status')` reports what it would show (`landings`, the places a station lands a ship on the world below, in the list's order); `ship('space')`, `ship('land')`, `ship('eject')` press its buttons, `ship('leave')` steps out of its rooms, `ship('hatch')` stands you before the nearest escape hatch in them (`ship('hatch', 1)`: the second), `ship('land', 1)` with the second landing place picked; `ship('open')` opens it; `ship('lift')` puts the flown ship 50 m over the height where the way up opens (`ship('lift', 300)`: 300 m over the ground), to try the way up without the climb. */
+      ship: (action: 'status' | 'open' | 'space' | 'land' | 'eject' | 'lift' | 'leave' | 'hatch' = 'status', at?: number) => {
         if (action === 'open') {
           this.toggleShipMenu();
           return this.shipMenu.open ? 'open' : 'not in a ship';
@@ -8774,6 +8774,14 @@ class App {
           // Off its gear first, and its walls again: a ship that is down would be written back to its place.
           v.liftOff();
           v.body.setTranslation({ x: t.x, y: this.world.terrain.heightAt(t.x, t.z) + over, z: t.z }, true);
+        }
+        if (action === 'hatch') {
+          const p = this.player;
+          const spot = p.aboard?.beforeHatch?.(at ?? 0);
+          if (!spot) return 'no escape hatch in these rooms, or no floor before it';
+          p.pos.copy(spot);
+          p.body.setTranslation({ x: spot.x, y: spot.y, z: spot.z }, true);
+          p.placeVisual();
         }
         if (action === 'leave') this.leaveShip(false);
         else if (action === 'space') void this.goToSpace();
@@ -16237,6 +16245,7 @@ class App {
       // Aboard a hull another player flies there is nothing here to take the controls of: their ship is theirs.
       const theirs = (peerRooms()?.idOf(room) ?? 0) !== 0;
       s.atControls = !theirs && !!room.pilotSpot && p.pos.distanceTo(room.pilotSpot) < CONTROLS_RANGE;
+      s.atHatch = room.atHatch?.(p.pos) ?? false;
       // The ship menu is the way out of any ship with rooms, over a world as in space.
       s.shipMenu ||= 'here';
       return s;
@@ -37184,12 +37193,16 @@ class App {
         return true;
       }
       // The two hulls are clamped together and this walker stands at the room's own way in: E crosses
-      // into the other ship's rooms. Either hull may be one another player flies. Anywhere else in the
-      // room E leaves nothing: the way out is the ship menu's (the owner's word), so nobody walking the
-      // rooms is put out of a flying ship by a press meant for something else.
+      // into the other ship's rooms. Either hull may be one another player flies. Beside an escape hatch E
+      // leaves the ship. Anywhere else in the room it leaves nothing: the way out is the ship menu's (the
+      // owner's word), so nobody walking the rooms is put out of a flying ship by a press meant for something else.
       const across = side && this.docking.clamp.crossing(side, p.pos);
       if (across) {
         void this.crossTo(room, across);
+        return true;
+      }
+      if (room.atHatch?.(p.pos)) {
+        this.leaveShip(false);
         return true;
       }
       this.messages.note(this.wayOutNote());
@@ -37619,7 +37632,8 @@ class App {
 
   /** How one leaves the rooms, said on going aboard and wherever the use key finds nothing in them. */
   private wayOutNote(): string {
-    return `the ship menu (${keyName(this.input.bindings.ship[0] ?? '')}) has the way out`;
+    const menu = `the ship menu (${keyName(this.input.bindings.ship[0] ?? '')})`;
+    return this.player.aboard?.hatches?.length ? `an escape hatch or ${menu} is the way out` : `${menu} has the way out`;
   }
 
   /** Step into a ship's room, at its entry. */
@@ -38331,7 +38345,7 @@ class App {
         else if (player.piloting) prompt = `at the controls of the ${player.piloting.spec.label} · ${player.piloting.landed ? `landed · <b>W</b> or <b>Space</b> lifts off` : `<b>W</b>/<b>S</b> throttle · mouse steers${player.piloting.spec.ship && SHIP_GROUND.rule === 'landing' ? ` · hold <b>Ctrl</b> to set down · <b>${keyName(CUT_ENGINES_KEY)}</b> cuts the engines` : ''}`} · <b>Alt</b> looks around · <b>E</b> lets go · ${Math.round(Math.abs(player.piloting.speed) * 3.6)} km/h${shipHint}${player.piloting.landNote ? ` · ${player.piloting.landNote}` : ''}`;
         // Standing on something out in space: the boots hold, a jump lets go, and E climbs into a ship beside you.
         else if (isSurfaceRoom(player.aboard)) prompt = `<b>gravity boots</b> on ${S8.bootsReach ? 'a surface · <b>E</b> climbs into the ship' : 'a surface · <b>E</b> takes them off'} · <b>jump</b> lets go${player.aboard.atEdge ? ' · <b>the surface underfoot runs out near here</b>' : ''} · <b>${shipKey}</b> ship menu`;
-        else if (player.aboard) prompt = (player.aboard.pilotSpot && player.pos.distanceTo(player.aboard.pilotSpot) < CONTROLS_RANGE ? `<b>E</b> take the controls` : `aboard ${player.aboard.vehicle.spec.label}`) + ` · <b>${shipKey}</b> ship menu, and the way out`;
+        else if (player.aboard) prompt = (player.aboard.pilotSpot && player.pos.distanceTo(player.aboard.pilotSpot) < CONTROLS_RANGE ? `<b>E</b> take the controls` : S8.atHatch ? `<b>E</b> leave by the escape hatch` : `aboard ${player.aboard.vehicle.spec.label}`) + ` · <b>${shipKey}</b> ship menu, and the way out`;
         else if (player.eva) prompt = `adrift · <b>W/S</b> thrust ahead and back · <b>A/D</b> sideways · <b>Space/Ctrl</b> up and down · mouse turns · <b>Z/V</b> roll · <b>${keyName(input.bindings.brake[0] ?? '')}</b> brake · ${Math.round(player.vel.length() * 3.6)} km/h${S8.near === 'board' ? ' · <b>E</b> board' : S8.near ? ' · <b>E</b> mount' : ' · <b>E</b> gravity boots'}${performance.now() - this.bootsNoteAt < SURFACE_ROOM.note * 1000 && this.bootsNote ? ` · ${this.bootsNote}` : ''}`;
         else if (S8.near) prompt = S8.near === 'board' ? '<b>E</b> board' : S8.near === 'flip' ? '<b>E</b> flip it upright' : '<b>E</b> mount';
         // The gate's own line, where the bar can only say that it is a gate: the long line has the
