@@ -51,6 +51,7 @@ I.sx = 0;
 I.sy = 0.2;
 I.sz = -0.98;
 const st = new Float64Array(2);
+const TURN = new Float64Array(9);
 let drawnFrames = 0;
 let dazzledFrames = 0;
 
@@ -81,6 +82,19 @@ function frame(): void {
   else {
     SPACE_STARS.dazzle = 1;
     dazzledFrames++;
+  }
+  // a zone in true orbit for a stretch: the world's shadow over the sun, and the stars' frame turning
+  if ((st[0] & 8192) === 0) {
+    if (st[0] > 8192) night.turnBy(TURN);
+    I.left = 0.5 + 0.45 * cb;
+    TURN[0] = ca;
+    TURN[2] = sa;
+    TURN[4] = 1;
+    TURN[6] = -sa;
+    TURN[8] = ca;
+  } else {
+    night.turnBy(null);
+    I.left = 1;
   }
   spaceStarsRun();
   night.frame();

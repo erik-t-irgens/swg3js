@@ -62,6 +62,8 @@ export interface LookFrameRecord {
   sizer: { getDrawingBufferSize(v: { x: number; y: number }): unknown } | null;
   /** (The sky round, maker L, D) the body's casters this frame (`skyShade.ts`' `ShadeOf`), null for none. */
   shade: { n: number; sunRad: number; ring: number; strength: number; c: Float64Array } | null;
+  /** How a body of a star system stands: its axis's whole turn, in place of its tilt; null none. */
+  pose: { readonly _x: number; readonly _y: number; readonly _z: number; readonly _w: number } | null;
 }
 export function lookFrameRecord(): LookFrameRecord;
 /** The frame call from a kept record: nothing made. */

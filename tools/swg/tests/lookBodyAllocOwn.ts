@@ -89,10 +89,13 @@ const motion: Any = {
   ],
   T: 0.5,
   // (the sky round's maker P: B and C) each item's size by its distance, its pose turning in the sky each frame, none locked:
-  // the extra body is posed, sized and drawn again as its pose moves (`placeExtra`, `turnAxis`, `changed`)
+  // the extra body is posed, sized and drawn again as its pose moves (`placeExtra`, `stand`, `changed`)
   sizeNow: new Float64Array([8, 20]),
   pose: new Float64Array([1, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0, 0, 1, 0, 0, 0, 1]),
   locked: new Uint8Array(2),
+  // (a zone in true orbit hands the shadow over it, which the station goes dark by, and how bright its other bodies are)
+  held: new Float64Array([0.9, 0.8, 0.7]),
+  bright: new Float64Array([0.55]),
 };
 const plans: Any[] = [
   { place: 'rori:celestial:cels_naboo', id: 'proof:naboo-storms', look: looks['proof:naboo-storms'], record: null, where: 'sky', card, item: -1, group: sky, order: -5, halfRad: 0.07, fovDeg: 60 },
@@ -103,6 +106,8 @@ const plans: Any[] = [
   { place: 'space_lok:rock', id: 'generated:w-geonosis', look: looks['generated:w-geonosis'], record: null, where: 'space', mesh: planet(300, 700, -2400, 120.4), radius: 120.4, item: -1, group: zone, order: -4, halfRad: 0.05, fovDeg: 60, tilt: 12.5, turn: 33.3, spin: 1.7, brightness: 0.73, lightDir: { x: 0.6, y: 0.1, z: 0.79 } },
   { place: 'system:karthakk:maramere', id: 'generated:yavin-prime', look: looks['generated:yavin-prime'], record: null, where: 'space', mesh: planet(-300, -700, -2400, 60.3), radius: 60.3, item: -1, group: zone, order: -4, halfRad: 0.02, fovDeg: 60, pose: new Float64Array([0.6, 0.8, 0, -0.8, 0.6, 0, 0, 0, 1]), tilt: 0, turn: 0, spin: 2.4, brightness: 1, lightDir: { x: 0.1, y: 0.2, z: 0.97 } },
   { place: 'space_endor:death_star_2', id: 'model:death-star-2', look: modelLook('model:death-star-2'), record: null, where: 'space', mesh: planet(900, -300, -2400, 48.7), radius: 48.7, item: -1, group: zone, order: -4, halfRad: 0.02, fovDeg: 60, tilt: 0, turn: 21.5, spin: 0.9, brightness: 1.1, shine: { x: 0.1, y: -0.99, z: 0.1 } },
+  // a body of a zone in true orbit: posed, turned and ordered by its row of the motion (its order a fraction, as every zone's is)
+  { place: 'system:yavin:moon', id: 'generated:w-geonosis', look: looks['generated:w-geonosis'], record: null, where: 'space', mesh: planet(-900, 500, -2300, 90.7), radius: 90.7, item: 1, group: zone, order: -4.37, halfRad: 0.05, fovDeg: 60, tilt: 0, turn: 0, spin: 0 },
 ];
 LOOK_BODY_IN.screenH = 1440;
 // (a bisect's knobs: LB_PLANS a comma list of the plans to make, LB_NODRAW=1 the frame alone, LB_NOSTORE=1 no planets' store)
@@ -174,6 +179,9 @@ function frame(): void {
   P[14] = s;
   P[16] = -s;
   P[17] = c;
+  motion.held[0] = 0.55 + 0.4 * c;
+  motion.held[1] = 0.5 + 0.4 * c;
+  motion.held[2] = 0.45 + 0.4 * c;
   set.frame(motion);
   if (!noDraw) set.draw();
 }

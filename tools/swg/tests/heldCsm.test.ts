@@ -27,7 +27,11 @@
 //     reached through the adapter, answers every hold as `holdCovers` does over three's own matrices of this node (an exact
 //     tie on the cover line apart); the refusals by their own reasons; the schedule turning at 90 degrees a second;
 //  8. nothing allocated in a frame: the adapter's own work (three's fit stood in by its own poses, recorded), and the whole
-//     frame with three's fit against three's plain node doing the same, in twelve fresh processes at once (`--alloc`).
+//     frame with three's fit against three's plain node doing the same, in twelve fresh processes at once (`--alloc`);
+//  9. the maps' dots lie still on the land while the sun moves (`src/world/shadowGrid.ts`): the first grid is three's own to
+//     the bit; with the sun standing a place of the land keeps its place on its dot wherever the eye goes, as three has it; with
+//     the sun moving, 7 km from the world's middle, the grid slides over the land by no more than the sun's turn times the
+//     distance from the eye, where three's slides by the turn times 7 km; and no light is ever moved by more than half a dot.
 //
 // Everything is synthetic: the game's camera and cascade numbers, nothing read from the game's files.
 // Run: node tools/swg/tests/heldCsm.test.ts
@@ -392,15 +396,15 @@ if (ALLOC) {
   const drawnTgt = s.lights.map((l) => l.target.position.clone());
   const drawnWorld = s.lights.map((l) => l.matrixWorld.clone());
   const drawnMatrix = s.lights.map((l) => l.shadow.matrix.clone());
-  // The camera moves a little: three's own fit would move every light.
+  // The camera moves a little: the node's fit would move every light.
   pose(s.camera, 40.5, -10, -0.1);
   s.sun.sync(s.csm, s.camera);
-  THREE_FIT.call(s.node, s.frame);
+  s.node._heldFit(s.frame);
   const fresh = s.lights.map((l) => l.position.clone());
   s.world(NOON, 1010);
   s.render(true);
   ok(s.hold.reason[0] === 'age' && s.hold.reason[1] === 'held' && s.hold.reason[2] === 'held', `the near cascade drawn, the middle and far held (${s.hold.reason.slice(0, 3).join(' ')})`);
-  ok(!fresh[1].equals(drawnPos[1]) && !fresh[2].equals(drawnPos[2]), "three's fit had moved the held lights, so the hold is what keeps them");
+  ok(!fresh[1].equals(drawnPos[1]) && !fresh[2].equals(drawnPos[2]), "the node's fit had moved the held lights, so the hold is what keeps them");
   ok([1, 2].every((i) => s.lights[i].position.equals(drawnPos[i]) && s.lights[i].target.position.equals(drawnTgt[i]) && sameMatrix(s.lights[i].matrixWorld, drawnWorld[i])), "each held light and target stand where its map was drawn, its world matrix with them");
   ok([1, 2].every((i) => sameMatrix(s.lights[i].shadow.matrix, drawnMatrix[i])), "each held cascade's shadow.matrix, which the receivers read by reference, is element for element the one its map was drawn with");
   ok(s.lights[0].position.equals(fresh[0]) && !sameMatrix(s.lights[0].shadow.matrix, drawnMatrix[0]), 'the near cascade, due, takes the fresh fit and is drawn from it');
@@ -642,12 +646,12 @@ function coverage(split: 'custom' | 'practical'): { holds: number; passed: numbe
                 heldPos[i].copy(s.hold.pos[i]);
                 heldTgt[i].copy(s.hold.tgt[i]);
               }
-              // The view now, and three's own fit of this node at it, read before the hold decides.
+              // The view now, and this node's fit at it, read before the hold decides.
               pose(cam, yaw0, pitch, 0);
               s.csm.lightDirection.copy(sun).negate();
               s.csm.update();
               s.sun.sync(s.csm, cam);
-              THREE_FIT.call(s.node, s.frame);
+              s.node._heldFit(s.frame);
               for (let i = 0; i < 3; i++) {
                 freshPos[i].copy(lights[i].position);
                 freshTgt[i].copy(lights[i].target.position);
@@ -788,6 +792,104 @@ for (const split of ['custom', 'practical'] as const) {
   console.log(`     turning 90 degrees a second at 144 Hz, noon, through this node: middle drawn on ${((100 * draws[1]) / frames).toFixed(0)}% of frames, far on ${((100 * draws[2]) / frames).toFixed(0)}% (${Object.entries(why).map(([k, v]) => `${k} ${v}`).join(', ')})`);
   ok(draws[0] === frames, 'turning: the near map every frame');
   ok(draws[2] <= frames / 3 && draws[1] <= (2 * frames) / 3, `turning: the far map on at most one frame in three (${draws[2]} of ${frames}) and the middle on at most two in three (${draws[1]})`);
+  resetTune();
+}
+
+// ---------------------------------------------------------------- 9. the maps' dots lie still on the land while the sun moves
+{
+  resetTune();
+  SHADOW_PASS_TUNE.cadence = false;
+  // Endor's wood, 7 km from the middle; a sun that goes round in four hours, under a pole of its own.
+  const at0 = new THREE.Vector3(5200, 40, -4700);
+  const pole = new THREE.Vector3(0.1, 0.55, 0.83).normalize();
+  const sunAt = (seconds: number): THREE.Vector3 => NOON.clone().applyAxisAngle(pole, rad(seconds * 0.025));
+  const eyeAt = (s: Stage, p: THREE.Vector3, yaw: number): void => {
+    s.camera.position.copy(p);
+    s.camera.rotation.set(rad(-10), rad(yaw), 0, 'YXZ');
+    s.camera.updateMatrixWorld();
+  };
+  /** Where a place of the land stands on each cascade's map, in dots, by the matrix the map is drawn with. */
+  const v = new THREE.Vector4();
+  const dots = (s: Stage, i: number, p: THREE.Vector3): [number, number] => {
+    v.set(p.x, p.y, p.z, 1).applyMatrix4(s.lights[i].shadow.camera.matrixWorldInverse);
+    const c = s.lights[i].shadow.camera;
+    const k = s.lights[i].shadow.mapSize.x / (c.right - c.left);
+    return [v.x * k, v.y * k];
+  };
+  const off = (x: number): number => Math.abs(x - Math.round(x));
+  const places = [
+    [0, 0, -4],
+    [3, 0, -30],
+    [-60, 5, -120],
+    [90, 20, -250],
+  ].map(([x, y, z]) => new THREE.Vector3(x, y, z).add(at0));
+  /** Runs `frames` of 60 a second; the most any of the places slid on any map between two frames, past whole dots, and the most the light was moved from three's own fit, in dots. */
+  const run = (laid: boolean, frames: number, move: (f: number, s: Stage) => THREE.Vector3): { slid: number; moved: number; perSecond: number; first: number } => {
+    const s = stage();
+    if (!laid) s.node._heldGrid = null;
+    const last = new Map<string, [number, number]>();
+    const from = new THREE.Vector3();
+    let slid = 0;
+    let moved = 0;
+    let sum = 0;
+    let first = 0;
+    for (let f = 0; f < frames; f++) {
+      const sun = move(f, s);
+      s.csm.lightDirection.copy(sun).negate();
+      s.sun.sync(s.csm, s.camera);
+      THREE_FIT.call(s.node, s.frame);
+      const three = s.lights.map((l) => l.position.clone());
+      s.world(sun, (f * 1000) / 60);
+      s.render(true);
+      for (let i = 0; i < 3; i++) {
+        const c = s.lights[i].shadow.camera;
+        const dot = (c.right - c.left) / 2048;
+        const by = from.subVectors(s.lights[i].position, three[i]).length() / dot;
+        if (f === 0) first = Math.max(first, by);
+        moved = Math.max(moved, by);
+        places.forEach((p, k) => {
+          const now = dots(s, i, p);
+          const was = last.get(`${i} ${k}`);
+          if (was) {
+            const d = Math.hypot(off(now[0] - was[0]), off(now[1] - was[1]));
+            slid = Math.max(slid, d);
+            if (i === 1) sum += d;
+          }
+          last.set(`${i} ${k}`, now);
+        });
+      }
+    }
+    return { slid, moved, perSecond: (sum / places.length / frames) * 60, first };
+  };
+  const standing = (f: number, s: Stage): THREE.Vector3 => {
+    eyeAt(s, at0, 0);
+    return sunAt(f / 60);
+  };
+  const walking = (f: number, s: Stage): THREE.Vector3 => {
+    eyeAt(s, new THREE.Vector3(at0.x + f * 0.7, at0.y + Math.sin(f / 9), at0.z - f * 0.31), f * 0.9);
+    return NOON;
+  };
+  const ours = run(true, 240, standing);
+  const threes = run(false, 240, standing);
+  const oursStill = run(true, 240, walking);
+  const threesStill = run(false, 240, walking);
+  ok(ours.first === 0, "the first grid laid is three's own to the bit");
+  // three metres a second, 0.05 m a frame, against a middle map's dots of a few centimetres
+  ok(threes.perSecond > 8 && ours.perSecond < threes.perSecond / 20, `the sun moving, 7 km out: the middle map's grid slides ${threes.perSecond.toFixed(1)} dots a second over the land as three lays it, ${ours.perSecond.toFixed(2)} as it is laid now`);
+  ok(ours.slid < 0.1, `and no place of the picture slides more than a tenth of a dot between two frames on any map (${ours.slid.toFixed(3)}, three ${threes.slid.toFixed(2)})`);
+  ok(threesStill.slid < 1e-4 && oursStill.slid < 1e-4, `the sun standing and the eye moving at 45 m/s, turning: every place keeps its place on its dot, as three has it (${oursStill.slid.toExponential(1)} against ${threesStill.slid.toExponential(1)})`);
+  ok(ours.moved <= Math.SQRT1_2 + 1e-9 && oursStill.moved < 1e-6, `no light is moved by more than half a dot either way (${ours.moved.toFixed(3)}), and with the sun standing not at all (${oursStill.moved.toExponential(1)})`);
+  // The holds stay the holds': a held cascade is where its map was drawn whatever the grid does.
+  SHADOW_PASS_TUNE.cadence = true;
+  ages(0, 1e6, 1e6);
+  const s = stage();
+  eyeAt(s, at0, 0);
+  s.world(sunAt(0), 0);
+  s.render(true);
+  const held = s.lights.map((l) => l.position.clone());
+  s.world(sunAt(1), 1000);
+  s.render(true);
+  ok(s.hold.held[1] === 1 && s.hold.held[2] === 1 && s.lights[1].position.equals(held[1]) && s.lights[2].position.equals(held[2]), 'a held cascade stays where its map was drawn while the grid goes on under it');
   resetTune();
 }
 

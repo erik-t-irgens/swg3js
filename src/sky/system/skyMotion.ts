@@ -39,6 +39,7 @@
 import { compileSystem, makeSkyState, skyAtNext, EPOCH_MS, DAY_MS, NIGHT_REF_SIZE, SHEET_SHARE, POLE_ELEVATION } from './system.js';
 import { appliedSystemOf, worldDayOf, type SystemsRecord } from './worldDays.ts';
 import { DISC_FILL } from './places.js';
+import { swgTakes } from './zoneWays.js';
 import { EXTRA_PLACES } from './extraPlaces.js';
 import { DISC_TUNE } from '../skyDials.ts';
 import { PAIR_MOVES, PAIR_TUNE, casterOf, secondOf } from '../stars.ts';
@@ -315,8 +316,10 @@ export class SkyMotion {
   /** The size of the world's SWG moon (its `moon` slot's square, degrees): the night light's unit (`moonShare` 1). */
   readonly moonRefDeg: number;
   /**
-   * The places of this sky the system hides (the viewer's Hide ticks), whether a body names them or not: SWG's own card at such a
-   * place is put away (`SwgSky.useMotion`), and no look is planned or baked for it (`lookWorld.ts`).
+   * The places of this sky the system hides (the viewer's Hide ticks), whether a body names them or not, and, where SWG's own
+   * placements are put away (`bodiesFile.ts`' `swgPutAway`) and the sky follows a star system, every moon and picture of one that no
+   * body of the system stands in (`zoneWays.js`' `swgTakes`): SWG's own card at such a place is put away (`SwgSky.useMotion`), and
+   * no look is planned or baked for it (`lookWorld.ts`).
    */
   readonly hides: ReadonlyMap<string, SkyPlace>;
 
@@ -397,8 +400,9 @@ export class SkyMotion {
   /** The sky time `celestial` was written at (NaN before the first `at`). */
   celestialAt = Number.NaN;
 
-  private readonly model: Model;
-  private readonly state: State;
+  /** The compiled system and its state now (`system.js`), for a zone in orbit over this world, which turns them into its own sky (`zoneOrbit.ts`). */
+  readonly model: Model;
+  readonly state: State;
   /** Each item's night-light weight (a giant's or a sheet's share, its size against the moon's squared) and colour. */
   private readonly weight: Float64Array;
   private readonly isGiant: Uint8Array;
@@ -424,7 +428,7 @@ export class SkyMotion {
    */
   readonly shade: SkyShade | null;
 
-  constructor(rule: 'system' | 'one-world', id: string, sys: Record<string, unknown>, world: string, planet: string, places: Map<string, SkyPlace>, lent: string | null = null) {
+  constructor(rule: 'system' | 'one-world', id: string, sys: Record<string, unknown>, world: string, planet: string, places: Map<string, SkyPlace>, lent: string | null = null, putAway = false) {
     this.rule = rule;
     this.id = id;
     this.name = typeof sys.name === 'string' ? sys.name : id;
@@ -435,7 +439,8 @@ export class SkyMotion {
     const sheetOf = (pid: string): boolean => places.get(pid)?.sheet === true;
     const model = compileSystem(sys, sizeOf, sheetOf, { world, placeExists: (pid: string) => places.has(pid) }) as unknown as Model;
     this.model = model;
-    this.hides = new Map([...places].filter(([pid]) => model.hidden.has(pid)));
+    const away = putAway && !lent && rule === 'system';
+    this.hides = new Map([...places].filter(([pid, p]) => model.hidden.has(pid) || (away && swgTakes(p.slot, p.picture) && !model.items.some((it) => it.place === pid))));
     this.state = makeSkyState(model) as unknown as State;
     this.version = model.version === 2 ? 2 : 1;
     this.ownsDay = this.version === 2;
@@ -541,6 +546,11 @@ export class SkyMotion {
       shade = null;
     }
     this.shade = shade;
+  }
+
+  /** The day's unbroken count at a moment (`realDays`), for a world whose day is its system's: the other way round from `timeOfCount`. */
+  countOf(days: number): number {
+    return days / this.dayDays + this.lonTurn;
   }
 
   /** The sky's time `T` for the day's unbroken count (`DayCycle.count`): version 2's real days, version 1's sky time. */
@@ -913,13 +923,14 @@ export class SkyMotion {
  * The motion for a world from the bodies file's `systems`, or null where none applies (today's sky exactly). `world` is the
  * sky's world as the places name it (its pack), `planet` the game's planet (its star table), `sky` its converted sky (the
  * places' sizes). Made once at an arrival. (Skies of his own worlds) `lent`: the sky's pack where `world` is a world of his under
- * its own system over that borrowed sky (`systemWorldOf`), else null.
+ * its own system over that borrowed sky (`systemWorldOf`), else null. `putAway`: SWG's own placements in this sky are put away
+ * (`hides`).
  */
-export function skyMotionFor(systems: SystemsRecord | null | undefined, world: string, planet: string, sky: SkyPlaceSource | null, lent: string | null = null): SkyMotion | null {
+export function skyMotionFor(systems: SystemsRecord | null | undefined, world: string, planet: string, sky: SkyPlaceSource | null, lent: string | null = null, putAway = false): SkyMotion | null {
   const a = appliedSystemOf(systems, world);
   if (!a) return null;
   try {
-    return new SkyMotion(a.rule, a.id, a.sys, world, planet, skyPlacesOf(world, sky), lent);
+    return new SkyMotion(a.rule, a.id, a.sys, world, planet, skyPlacesOf(world, sky), lent, putAway);
   } catch {
     return null;
   }

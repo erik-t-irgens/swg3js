@@ -125,7 +125,7 @@ const cut = (head: string): string => {
     `${cut('const systemKey = ')}${cut('function chosenLook(')}${cut('function gameLookOf(')}${cut('function momentPlace(')}${cut('function bodyPlace(')}${cut('function systemPlaces(')}${cut('function gamePlacesOf(')}return { systemPlaces, gamePlacesOf };`,
   )(L.bodyKey, L.rowKey, L.memberOf, page, () => ({ model: M, id: 'made', sys }), { motionFor: () => mo }, (id: string) => id, () => 'ph:moon', () => null) as Any;
   const plainOf = makers.systemPlaces('aland') as Any[];
-  const gameOf = makers.gamePlacesOf({ zone: 'aland' }) as Any[];
+  const gameOf = makers.gamePlacesOf({ zone: 'aland' }, new Set()) as Any[];
   const plain = plainOf.map((p) => p.id);
   const game = gameOf.map((p) => p.id);
   const own = (ids: string[]): string => ids.filter((x) => L.isBodyKey(x)).sort().join();
@@ -134,6 +134,9 @@ const cut = (head: string): string => {
   ok(lookIn(plainOf) === 'made' && lookIn(gameOf) === 'made', 'and give it the look the system names');
   const rows = new Set(L.rowsFor({ model: M, system: 'made', places: page.places as Any }).map((r) => r.id));
   ok([...plain, ...game].every((id: string) => rows.has(id)) && !game.includes('aland:mine'), 'and each is a row of the list; a place of the owner\'s own, which the game does not know, is not drawn as the game does');
+  const less = (makers.gamePlacesOf({ zone: 'aland' }, new Set(['aland:celestial:cels_x'])) as Any[]).map((p) => p.id);
+  const off = L.rowsFor({ model: M, system: 'made', places: page.places as Any, away: new Set(['aland:celestial:cels_x']) }).find((r) => r.id === 'aland:celestial:cels_x');
+  ok(game.filter((id) => !less.includes(id)).join() === 'aland:celestial:cels_x' && less.length === game.length - 1 && off?.section === 'off' && off.why === 'swgAway', 'one of SWG\'s own put away by the switch is drawn no more, and stands in the list with its reason');
 }
 {
   // 5. a pick is a pick: the page's own code on a page that notes every write

@@ -183,6 +183,45 @@ const freshLook = (): Any => lookOf(kitsOwn[nextKit++]);
   M.endLookScreen();
 }
 
+// ---------------------------------------------------------------- 1b. a gas's own bake waits for its program too
+// A comet or a nebula bakes its noise by one program of its own, which no kit holds: the first bake built it in its draw, and a jump
+// to Yavin 4 held a frame of its tunnel for a second.
+{
+  const V: Any = await import('../../../src/sky/look/volume.js');
+  let asked = 0;
+  let bakedAt = -1;
+  let ownStage: unknown = null;
+  let drawnStage: unknown = null;
+  const GPU3: Any = await import('three/webgpu');
+  new GPU3.QuadMesh(new GPU3.NodeMaterial()).render({ render: (o: Any) => { drawnStage = o.material.vertexNode; } });
+  const wasAsk = r._pipelines.getForRender;
+  r._pipelines.getForRender = (ro: Any, promises: Promise<unknown>[]) => {
+    if (ro.material.name !== 'volume-bake') return wasAsk(ro, promises);
+    asked++;
+    ownStage = ro.material.vertexNode ?? null;
+    promises.push(sleep(120));
+  };
+  const wasBake = V.VolumeSet.prototype.bake;
+  V.VolumeSet.prototype.bake = function (this: Any) {
+    bakedAt = performance.now();
+    this.key = 'baked';
+    return Promise.resolve(1);
+  };
+  const gas = lookOf('v-veil-red');
+  M.beginLookScreen(performance.now());
+  landIn = 10;
+  const t0 = performance.now();
+  const putOff: string[] = [];
+  const set = await LB.LookBodies.make(r, [planOf('gas', gas), planOf('gas two', lookOf('v-cloud-gold'))], 2, putOff);
+  ok(asked === 1 && !putOff.length && set.count === 2, 'the program a gas is baked by is asked once, ahead of both bakes, through the warm-up');
+  ok(ownStage !== null && ownStage === drawnStage, "with the vertex stage three's quad draws by, so the program asked for is the one the bake uses");
+  ok(bakedAt < 0 || bakedAt - t0 >= 115, `and no gas is baked before it lands (${bakedAt < 0 ? 'none baked here' : `${(bakedAt - t0).toFixed(0)} ms`})`);
+  set.dispose(() => {});
+  M.endLookScreen();
+  r._pipelines.getForRender = wasAsk;
+  V.VolumeSet.prototype.bake = wasBake;
+}
+
 // ---------------------------------------------------------------- 2. lost by the warm-up's timer, then landed: kept
 {
   const look = freshLook();

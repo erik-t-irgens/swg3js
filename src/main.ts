@@ -511,6 +511,7 @@ import { LANDMARK_SWITCH, landmarkDialsFor } from './world/landmarkDials.ts';
 import { lodDialsFor } from './world/lodDials.ts';
 import { CARD_FIELD_TUNE, tuneCardField } from './world/horizon/cardField.ts';
 import { shipDialsFor } from './space/tierDials.ts';
+import { orbitConsole } from './space/orbitDials.ts';
 import { ENGINE_TUNE, damagePart, mendEngines, tuneEngines, type EngineTune } from './vehicles/drivetrain.ts';
 import { hardpointName } from './vehicles/shipAssembly.ts';
 import { EngineFx } from './vehicles/engineFx.ts';
@@ -3311,12 +3312,7 @@ class App {
         out.quaternion.set(q[0], q[1], q[2], q[3]);
         return true;
       },
-      discDirection: (world, out) => {
-        const d = discDirection(this.world.spaceBodyDirs, world);
-        if (!d) return false;
-        out.set(d[0], d[1], d[2]);
-        return true;
-      },
+      discDirection: (world) => discDirection(this.world.spaceBodyDirs, world),
       jump: (zone, world) => {
         const cat = this.loadedCatalogue;
         if (!cat) return 'the space zones are not read yet';
@@ -8450,7 +8446,10 @@ class App {
             : // Pass 2, wave 5 (maker S): `sky({ motion: true })` says the applied star system this world follows now (its day, every
               // body's place, phase and cover, the night light); `sky({ motion: { giantshine, tint, eclipse } })` moves its dials.
               // (the sky round's maker L) `sky({ shade: true })` says the light between the bodies now; `{ shade: { ...dials } }` moves them
-              o && typeof o === 'object' && 'shade' in o
+              // `sky({ orbit: true })` says the zone in true orbit one flies in (its sun, its bodies, how much of the sun is left); `{ orbit: { bright, dark } }` sets how bright its bodies are and how dark its night is
+              o && typeof o === 'object' && 'orbit' in o
+              ? orbitConsole(o.orbit)
+              : o && typeof o === 'object' && 'shade' in o
               ? shadeConsole(o.shade, SKY_MOTION.now)
               : o && typeof o === 'object' && 'motion' in o
               ? { ...motionConsole(o.motion, SKY_MOTION.now), dayLengthSeconds: this.world.day.lengthNow, time: Number(this.world.day.time.toFixed(5)), count: Number(this.world.day.count.toFixed(6)), clock: this.world.day.clock(), held: this.world.day.held, storyHour: this.world.planet ? hourOfDay(this.world.day.time) : null, server: serverDayWord(SKY_MOTION.now, SKY_MOTION.now?.world ?? this.world.packId, SERVER_WORLD_DAYS.table, sharedClock.now(), this.world.day.time) }

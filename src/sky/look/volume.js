@@ -21,7 +21,7 @@ import {
   Fn, Loop, If, Break, uniform, float, vec2, vec3, vec4, floor, fract, mix, clamp, abs, min, max, dot, normalize, length,
   sqrt, exp, sin, cos, texture, uv, positionLocal, cameraPosition, modelWorldMatrixInverse, screenCoordinate, smoothstep, select,
 } from 'three/tsl';
-import { noise3 } from './generate.js';
+import { noise3, quadVertexNode } from './generate.js';
 import { weatherUniforms, Storms, STORM_SLOTS, stormArgs, STORM_TAPE } from './weather.js';
 
 const N = 128, TX = 16, TY = 8; // the baked noise volume: N slices of N x N, TX x TY of them in one picture
@@ -143,11 +143,31 @@ function kit() {
     const q = vec3(inT.x, inT.y, z.add(0.5).div(N)).sub(0.5).mul(2 * CUBE);
     return volChannels(q.mul(scale), so);
   })();
+  // (the quad's own vertex stage, so a program asked for ahead is the one its draw uses)
+  m.vertexNode = quadVertexNode();
   m.depthTest = false;
   m.depthWrite = false;
   m.name = 'volume-bake';
   bakeKit = { m, scale, so, quad: new THREE.QuadMesh(m) };
   return bakeKit;
+}
+
+/**
+ * The bake's program asked for ahead of its first draw, once a session, against a target of the format it draws into: the game asks
+ * it behind its screen or a jump's tunnel and waits for it to land (`lookBake.ts`' `gasWithin`), since a bake that builds it in its
+ * own draw holds a frame for a second. Answers the material whose landing is waited on, once the ask is answered. The viewer never
+ * calls it: its own renderer builds the program at its first bake.
+ */
+export function warmVolumeBake(renderer) {
+  const K = kit();
+  if (!K.asked) {
+    const rt = new THREE.RenderTarget(4, 4, { type: THREE.UnsignedByteType, format: THREE.RGBAFormat, depthBuffer: false, colorSpace: THREE.NoColorSpace, generateMipmaps: false });
+    const prev = renderer.getRenderTarget();
+    let p;
+    try { renderer.setRenderTarget(rt); p = renderer.compileAsync(K.quad, K.quad.camera); } finally { renderer.setRenderTarget(prev); }
+    K.asked = Promise.resolve(p).catch(() => {}).then(() => { rt.dispose(); return K.m; });
+  }
+  return K.asked;
 }
 
 // the seed's shift of the noise: an integer generator, the same on every machine

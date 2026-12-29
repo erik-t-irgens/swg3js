@@ -173,6 +173,25 @@ presetStorm.layers.clouds.motion = { on: true, drift: 8, churn: 0.3, swirl: 0.25
   const built2 = await B.buildLook(look, { place: true });
   B.updateLook(built2, { camera: cam, clock: 37.25, sunWorld: fr.lightWorld, face, lightWorld: fr.lightWorld, tilt: 17, spin: 45 });
   ok(qeq(built2.bill.quaternion, built.bill.quaternion) && qeq(built2.spin.quaternion, built.spin.quaternion) && near(built2.LU.tick.value.x, tk.x), "the page's `updateLook` is `updateLookWith` with its options in the kept record");
+  // a body stood by its system (`pose`): its axis is that turn and no tilt, and its gas is told its sun as the turned body has it
+  const gassy = (await import('../../../src/sky/look/looks.js')).makeLook(G.presetLook('v-veil-red') as Any) as Any;
+  gassy.layers.surface.on = true;
+  // (a gas is baked, so it is built with a renderer that draws nothing)
+  B.setBakeRenderer({ getRenderTarget: () => null, setRenderTarget() {}, render() {}, clear() {}, compileAsync: async () => {}, readRenderTargetPixelsAsync: drawnRead, getClearColor: (c: THREE.Color) => c, getClearAlpha: () => 1, setClearColor() {} } as Any);
+  const gas = (await B.buildLook(gassy, { place: true })) as Any;
+  B.setBakeRenderer(null);
+  const pose = new THREE.Quaternion().setFromEuler(new THREE.Euler(1.1, 0.7, -2.2));
+  const L = fr.lightWorld;
+  const inGas = L.clone().applyQuaternion(pose.clone().invert());
+  const sunAt = gas.vol.V.sunDir.value;
+  B.updateLookWith(gas, { ...fr, pose });
+  const held = qeq(gas.axis.quaternion, pose) && sunAt.distanceTo(inGas) < 1e-9;
+  B.updateLook(gas, { camera: cam, clock: 37.25, sunWorld: L, face, lightWorld: L, tilt: 17, spin: 45 });
+  const plain = L.clone().applyQuaternion(qa.clone().invert());
+  const back = qeq(gas.axis.quaternion, qa) && sunAt.distanceTo(plain) < 1e-9;
+  B.updateLook(gas, { camera: cam, clock: 37.25, sunWorld: L, face, lightWorld: L, tilt: 17, spin: 45, pose });
+  ok(held && back && qeq(gas.axis.quaternion, pose) && sunAt.distanceTo(inGas) < 1e-9 && inGas.distanceTo(plain) > 0.5, 'a gas is lit from the side its star stands on, however its body is turned, in the game and on the page');
+  B.disposeLook(gas);
   B.disposeLook(built);
   B.disposeLook(built2);
 }
@@ -295,6 +314,88 @@ presetStorm.layers.clouds.motion = { on: true, drift: 8, churn: 0.3, swirl: 0.25
   }
   ok(out === g.index.count / 3, "every cut triangle faces out, wound as the coarse one");
   ok(read('src/sky/look/build.js').includes('await pictureCloudShell(onStatus)'), "a pictured look's clouds ride the fine cut (no more clouds_01's coarse shell)");
+}
+
+// ---------------------------------------------------------------- 5b. a world seen from orbit drawn round (`roundBody`)
+{
+  const { roundBody } = await import('../../../src/sky/bodies/roundBody.ts');
+  // the bought sphere as it is read: points from 0.981 to 1 of its radius, marked with its `depth`
+  const coarse = new THREE.SphereGeometry(1, 24, 12);
+  const cp = coarse.attributes.position;
+  for (let i = 0; i < cp.count; i++) if (i % 3) cp.setXYZ(i, cp.getX(i) * 0.981, cp.getY(i) * 0.981, cp.getZ(i) * 0.981);
+  coarse.userData.depth = 1;
+  const own = new THREE.SphereGeometry(1, 24, 12);
+  own.userData.depth = 1;
+  own.userData.made = true;
+  const cloud = new THREE.SphereGeometry(1.002, 24, 12);
+  const looked = (kind: string, g: THREE.BufferGeometry): Any => {
+    const root = new THREE.Group();
+    root.add(new THREE.Mesh(g), new THREE.Mesh(cloud), new THREE.Mesh(g));
+    return { look: { kind }, root };
+  };
+  /** The lowest any of its faces lies, at its corners and the middle of each edge and face. */
+  const lowest = (g: THREE.BufferGeometry): number => {
+    let low = 9;
+    const v = [0, 1, 2].map(() => new THREE.Vector3());
+    for (let i = 0; i < g.index!.count; i += 3) {
+      for (let k = 0; k < 3; k++) v[k].fromBufferAttribute(g.attributes.position as THREE.BufferAttribute, g.index!.getX(i + k));
+      if (v[1].clone().sub(v[0]).cross(v[2].clone().sub(v[0])).lengthSq() < 1e-14) continue;
+      low = Math.min(low, v[0].clone().add(v[1]).add(v[2]).length() / 3, v[0].length(), v[0].clone().add(v[1]).length() / 2, v[1].clone().add(v[2]).length() / 2);
+    }
+    return low;
+  };
+  const a = looked('sphere', coarse), b = looked('sphere', coarse);
+  roundBody(a, true);
+  roundBody(b, true);
+  const round = a.root.children[0].geometry;
+  ok(lowest(coarse) < 0.975 && lowest(round) > 0.997, 'its faces reach the radius its air begins at, where the mesh as it is lies 2 in a hundred under it');
+  ok(a.root.children[2].geometry === round && b.root.children[0].geometry === round && a.root.children[1].geometry === cloud, 'one round mesh for every look and every layer on that mesh, its clouds their own');
+  roundBody(a, false);
+  ok(a.root.children[0].geometry === coarse && a.root.children[2].geometry === coarse, 'and back on the very mesh it was built on for any other view');
+  const made = looked('sphere', own), dome = looked('dome', coarse);
+  roundBody(made, true);
+  roundBody(dome, true);
+  ok(made.root.children[0].geometry === own && dome.root.children[0].geometry === coarse, 'our own sphere, round already, and a dome keep their own');
+  const src = read('src/sky/bodies/lookBody.ts');
+  ok(src.includes("const turning = plan.where === 'space' && (plan.item ?? -1) >= 0;") && src.includes('if (turning) roundBody(built, true);'), 'in the game the bodies of a zone in true orbit alone: a ground and a zone as SWG has it keep their mesh');
+  // the shadows of the other bodies: only a look built for a place has the numbers they are written into
+  const stand: Any = { getRenderTarget: () => null, setRenderTarget() {}, render() {}, clear() {}, compileAsync: async () => {}, readRenderTargetPixelsAsync: drawnRead, getClearColor: (c: THREE.Color) => c, getClearAlpha: () => 1, setClearColor() {}, getDrawingBufferSize: (v: THREE.Vector2) => v.set(1920, 1080) };
+  const group = new THREE.Group();
+  const giant = (await import('../../../src/sky/look/looks.js')).makeLook(G.presetLook('yavin-prime') as Any);
+  const hung = (item: number, x: number): Any => {
+    const mesh = new THREE.Mesh(new THREE.SphereGeometry(500, 8, 6));
+    mesh.position.set(x, 0, -2000);
+    group.add(mesh);
+    return { place: `space_yavin4:body${item}`, id: 'g', look: giant, record: null, where: 'space', mesh, radius: 500, item, group, order: -900, halfRad: 0.25, fovDeg: 60, lightDir: new THREE.Vector3(0, 1, 0) };
+  };
+  const set = await LB.LookBodies.make(stand, [hung(0, 0), hung(-1, 1500)], 2);
+  const casters = { n: 1, sunRad: 0.005, ring: 1, strength: 1, c: new Float64Array(48) };
+  casters.c.set([0, 9, 0, 6, 6.1, 6.2, 0.1, 0.05, 0.02, 0.5, 0.4, 0.3]);
+  const zone: Any = { dir: new Float64Array([0, 0, -1]), light: new Float64Array([0, 1, 0]), spinTurn: new Float64Array(1), items: [{ drawn: true, sizeDeg: 29, spinDeg: 360 }], T: 0.5, pose: new Float64Array([1, 0, 0, 0, 1, 0, 0, 0, 1]), shade: { items: [casters] } };
+  set.frame(zone);
+  set.draw();
+  const [moving, still] = (set as Any).bodies;
+  const S = moving.built.LU.shade;
+  ok(!!S && S.k.value.z === 1 && S.c[0].value.w === 6 && near(new THREE.Vector3().copy(S.c[0].value).length(), 9, 1e-9), 'a body of a zone in true orbit takes the shadows of the others in its own light, so a moon goes dark behind its giant with the ships over it');
+  ok(!!still && still.built.LU.shade === undefined, 'any other body of a zone is built as it was, with no such light in its programs');
+  const { airLit } = await import('../../../src/sky/bodies/roundBody.ts');
+  const naboo = await B.buildLook((await import('../../../src/sky/look/looks.js')).makeLook(G.presetLook('w3-naboo') as Any), { place: true });
+  const shell = naboo.air?.shell?.material;
+  const rim = naboo.U.atmosphere.opacity;
+  const full = +naboo.look.layers.atmosphere.opacity;
+  naboo.look.layers.atmosphere.on = true;
+  airLit(naboo, new Float64Array([1, 0.25]), 1);
+  ok(shell?.opacity === 0.25 && shell.opacityNode === null && near(rim.value, full * 0.25), "its line of air goes with its face, the air's shell and a painted rim alike, by numbers the programs read already");
+  airLit(naboo, new Float64Array([1, 0]), 1);
+  const none = shell.opacity === 0 && rim.value === 0;
+  airLit(naboo, null, 1);
+  ok(none && shell.opacity === 1 && rim.value === full, 'it is gone in the dark of a giant, and whole, to the number on its slider, for any other view');
+  B.disposeLook(naboo);
+  casters.n = 0;
+  set.frame(zone);
+  set.draw();
+  ok(S.k.value.z === 0, 'and with nothing before its sun its light is its own again');
+  set.dispose(() => {});
 }
 
 // ---------------------------------------------------------------- 6. his imported looks in development alone

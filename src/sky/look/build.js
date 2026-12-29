@@ -2087,9 +2087,10 @@ const _z = new THREE.Vector3(0, 0, 1);
 // stage's sun for a sphere, a dome's painted light on the dome's own normals.
 const _c = new THREE.Vector3();
 /** The page's frame call (the viewer's): its options made into the kept record `updateLookWith` reads. */
-export function updateLook(state, { camera, clock, sunWorld, face = null, lightWorld = null, tilt: tiltDeg = null, spin = null, turn = null, sphereRadius = null, shade = null }) {
+export function updateLook(state, { camera, clock, sunWorld, face = null, lightWorld = null, tilt: tiltDeg = null, spin = null, turn = null, sphereRadius = null, shade = null, pose = null }) {
   const a = lookFrameArgs;
   a.turn = turn ?? NaN;
+  a.pose = pose;
   a.camera = camera; a.clock = clock; a.sunWorld = sunWorld; a.face = face; a.lightWorld = lightWorld;
   // (the GPU port's sky round, its fixer: the brief's D and I) the body's casters, the place view's under a system, else none
   a.shade = shade;
@@ -2101,11 +2102,12 @@ export function updateLook(state, { camera, clock, sunWorld, face = null, lightW
  * (`sunWorld`), the place's own turn (`face`) and light (`lightWorld`), its tilt and spin in degrees (NaN: the look's own), the
  * radius of the sphere a dome stands for (0: none), and what the parts' rocks measure their pixels by (`sizer`: anything with
  * `getDrawingBufferSize(v)`, null: the bake's renderer). Numbers begin as fractions, so their fields hold doubles from the
- * first write. `turn` is which face it shows: degrees about its own pole added to its spin (NaN: none).
+ * first write. `turn` is which face it shows: degrees about its own pole added to its spin (NaN: none). `pose` is how a body of
+ * a star system stands, its axis's whole turn in the sky's frame (`bodyPose.ts`' `poseQuatInto`), in place of its tilt (null: none).
  */
 export function lookFrameRecord() {
   // (the sky round, maker L, D) `shade`: the body's casters this frame (`skyShade.ts`' `ShadeOf`), null for none
-  return { camera: null, clock: 0.5, sunWorld: null, face: null, lightWorld: null, tilt: 0.5, spin: 0.5, turn: NaN, sphereRadius: 0.5, sizer: null, shade: null };
+  return { camera: null, clock: 0.5, sunWorld: null, face: null, lightWorld: null, tilt: 0.5, spin: 0.5, turn: NaN, sphereRadius: 0.5, sizer: null, shade: null, pose: null };
 }
 const lookFrameArgs = lookFrameRecord();
 /** The weather's clocks as the page last set them, for a drawer that writes them into the fields itself (a frame's). */
@@ -2140,6 +2142,10 @@ export function updateLookWith(state, a) {
   // a model at a place hangs as a dome does, turned to the eye and rolled by its tilt, so the face it shows is the one picked
   const mo = state.model;
   if (mo && a.face) { aq._x = bq._x; aq._y = bq._y; aq._z = bq._z; aq._w = bq._w; }
+  // a body of a star system stands as the system has it. Laid here, before anything below reads the axis's place in the world: a gas
+  // is told its sun and the bodies in its way in its own frame (`updateVolume`), and told them in another it is lit from another side
+  const po = a.pose;
+  if (po) { aq._x = po._x; aq._y = po._y; aq._z = po._z; aq._w = po._w; }
   // the body, its clouds and its rings each about y by its own turn
   // (the face a place picks is added to its spin, for the body and its clouds alike; a model's own start turn too)
   let shown = 0.0;

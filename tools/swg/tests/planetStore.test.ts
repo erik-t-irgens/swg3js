@@ -38,8 +38,9 @@ const BS: Any = await import('../../launcher/bakeStore.mjs');
  * comment) or `LOOK_GENERATOR_REVISION` moves too (the bake changed: every kept bake is refused and made again).
  */
 // (the planet wave's fixes, 7 December: the bake unchanged, its text moved by the warm's passes taken from `kitMaterials`, its
-// `again` and its answer gone and `kitKey` exported in `kitIdOf`'s place; none of it is a bake's)
-const RECORDED = { revision: 1, text: 'd41d4e7489bb6844' };
+// `again` and its answer gone and `kitKey` exported in `kitIdOf`'s place; none of it is a bake's; 29 December: the bake unchanged,
+// `quadVertexNode` exported for a gas's own bake)
+const RECORDED = { revision: 1, text: '479ec6f890762038' };
 const look = join(ROOT, 'src', 'sky', 'look');
 const seen = new Set<string>();
 const visit = (file: string): void => {

@@ -200,6 +200,65 @@ const stand: Any = {
   set.dispose(() => {});
 }
 {
+  // a zone in true orbit: a body of its system by its row of the zone's own motion, and a station beside the ships in the world's shadow
+  const zone = new THREE.Group();
+  const ball = (r: number, order: number): THREE.Mesh => {
+    const m = new THREE.Mesh(new THREE.SphereGeometry(r, 8, 6), new THREE.MeshLambertMaterial());
+    m.position.set(0, 0, -2600);
+    m.renderOrder = order;
+    zone.add(m);
+    return m;
+  };
+  const base = { record: null, where: 'space' as const, group: zone, order: -4.4, fovDeg: 60 };
+  const moon = ball(200, -4.38);
+  const near = ball(90, -4.39);
+  const set = await LB.LookBodies.make(stand, [
+    { ...base, place: 'system:a:moon', id: 'w', look: presetLook('w-geonosis'), mesh: moon, radius: 200, item: 0, halfRad: 0.1, tilt: 0, turn: 0, spin: 0 },
+    { ...base, place: 'space_a:station', id: 'model:death-star-2', look: MODEL, mesh: near, radius: 90, item: -1, halfRad: 0.03, tilt: 0, turn: 0, brightness: 1, shine: { x: 0, y: -1, z: 0 } },
+  ] as Any[], 2, []);
+  const made = (set as Any).bodies as Any[];
+  const m = made.find((b) => b.plan.place === 'system:a:moon');
+  const ds = made.find((b) => b.plan.place === 'space_a:station');
+  const shade = { n: 0, sunRad: 0.005, ring: 0, strength: 1, c: new Float64Array(48) };
+  const motion: Any = { dir: new Float64Array([0, 0, -1]), light: new Float64Array([1, 0, 0]), spinTurn: new Float64Array([0.25]), items: [{ drawn: true, sizeDeg: 9, spinDeg: 360 }], T: 0.5, pose: new Float64Array([0, 1, 0, 1, 0, 0, 0, 0, -1]), shade: { items: [shade] }, held: new Float64Array([1, 1, 1]) };
+  Object.assign(LB.LOOK_BODY_IN, { sunX: 0, sunY: 0.6, sunZ: 0.8, lightR: Math.PI, lightG: Math.PI, lightB: Math.PI, dt: 0 });
+  set.frame(motion);
+  set.draw();
+  const pole = (b: Any): THREE.Vector3 => {
+    b.built.root.updateMatrixWorld(true);
+    return new THREE.Vector3(0, 1, 0).transformDirection(b.built.axis.matrixWorld);
+  };
+  const turnOf = (b: Any): number => (2 * Math.atan2(b.built.spin.quaternion.y, b.built.spin.quaternion.w)) / DEG;
+  ok(close(pole(m).x, 1, 1e-9) && close(turnOf(m), 90, 1e-6) && m.fr.shade === shade, "a body of a zone in true orbit lies as its row has it, shows the face of the moment, and takes its neighbours' shadows");
+  ok(m.card.renderOrder === -4.38 && ds.card.renderOrder === -4.39, "it is drawn in its sphere's place in the order");
+  moon.renderOrder = -4.4;
+  const wide = m.half;
+  moon.scale.setScalar(0.5);
+  motion.pose.set([1, 0, 0, 0, 1, 0, 0, 0, 1]);
+  set.frame(motion);
+  set.draw();
+  ok(m.card.renderOrder === -4.4 && close(pole(m).y, 1, 1e-9) && close(Math.sin(m.half) / Math.sin(wide), 0.5, 1e-9), 'which moves, as its size and its lie do');
+  const lit = ds.built.LU.sunColour.value.clone();
+  const lamps = ds.built.model.tint.clone();
+  const own = m.lightV.clone();
+  motion.held.set([0.5, 0.25, 0.1]);
+  set.frame(motion);
+  const now = ds.built.LU.sunColour.value;
+  ok(close(lit.x, 1) && close(now.x, 0.5) && close(now.y, 0.25) && close(now.z, 0.1) && close(m.lightV.x, own.x, 1e-12), "in the world's shadow the station loses what the ships beside it lose, and a moon beyond the shadow nothing");
+  const back = 1 / (0.2126 * 0.5 + 0.7152 * 0.25 + 0.0722 * 0.1);
+  ok(close(ds.built.model.tint.x / lamps.x, back, 1e-9), 'while its lamps burn on as bright as they were');
+  motion.held.set([1e-6, 1e-6, 1e-6]);
+  set.frame(motion);
+  ok(Number.isFinite(ds.built.model.tint.x) && now.x > 0, 'behind the world for good, still a number');
+  const station = ds.lightV.clone();
+  motion.bright = new Float64Array([0.25]);
+  set.frame(motion);
+  ok(close(m.lightV.x, own.x * 0.25, 1e-12) && close(m.lightV.z, own.z * 0.25, 1e-12) && ds.lightV.equals(station), "how bright the zone's bodies are is the moon's light and never the station's");
+  set.frame(null);
+  ok(close(m.lightV.x, own.x, 1e-12), 'and nothing of it in a zone that stands still');
+  set.dispose(() => {});
+}
+{
   // a model that never comes: put off, and nothing thrown
   const was = MODEL_LOOK_LOAD.load;
   await new Promise((r) => setTimeout(r, 4300));
@@ -297,8 +356,9 @@ const stand: Any = {
   ok(PRIVATE_SKY.uses[PLACE] === D.id, 'and the drawn one chosen again since is drawn');
   applyPrivateSky(null, '');
   const w = read('src/world/world.ts');
-  const body = w.slice(w.indexOf('private async loadSpaceBodies('), w.indexOf('setSpaceDiscs(discs);'));
-  ok(!/data\.planets\.push|data\.planets\s*=/.test(body) && body.indexOf('for (const p of data.planets)') < body.indexOf('await zoneHangOf('), "the pack's own list is never written, and its bodies hang first");
+  const body = w.slice(w.indexOf('private async loadSpaceBodies('), w.indexOf('planets and moons in the sky, each writing its depth'));
+  ok(!/data\.planets\.push|data\.planets\s*=/.test(body) && body.indexOf('for (const p of data.planets)') < body.indexOf('hang?.rows.forEach('), "the pack's own list is never written, and its bodies hang first");
+  ok(body.indexOf('await zoneHangOf(') < body.indexOf('for (const p of data.planets)') && body.includes('if (hang && placeIds && hang.gone.has(placeIds[data.planets.indexOf(p)])) continue;'), "those of SWG's the owner put away do not hang, which is asked before any does");
   ok(/this\.spacePlanetsHung = \[\.\.\.rimBodies, \.\.\.added\];/.test(body) && /const belts = hang\?\.belts \? this\.skyNight\?\.standBelts\(hang\.belts\) : null;\n\s+if \(GPU\.webgpu && belts\) this\.gpuMadeNow\(\[belts\]\);/.test(body) && /if \(GPU\.webgpu\) this\.gpuMadeNow\(\[group\]\);/.test(body), 'the gas stops at the added bodies as at the rest, and the band and the bodies are built before a frame meets them');
 }
 

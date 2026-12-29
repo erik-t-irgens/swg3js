@@ -769,6 +769,22 @@ else {
     ['(count <= `MIX_ROWS`, weights summing to 1)', '(count <= 4, weights summing to 1)'],
     // No god rays follow the zone's star any more (the light shafts are the planets' air's); words alone.
     ['the shadows and the flare follow on the\n   * next frame, since', 'the shadows, the flare and the god rays\n   * follow on the next frame, since'],
+    // A space zone in true orbit: its suns cross the sky and its stars turn (`orbitSuns`, `placeOrbit`, `turnByStars`), by the
+    // turned quad's own arithmetic, with the sky it turns by and a flare's own sun; the flare and what covers it go by them, and no
+    // rule chooses its sun. A star's pictures and its flare are asked in one place each (`quadsOf`, `starFlare`). Objects and
+    // numbers alone; no program's text.
+    [' starQuadRoll, starQuadTurn, starQuadTurnInto, sunDirection, sunOfStar, type SunPick, type SunRule, type SunStarGroup, type SunStarSprite }', ' starQuadTurn, sunDirection, type SunPick, type SunRule, type SunStarSprite }'],
+    [slice('  /** Which of the suns it is in a zone in true orbit', '}\n\n/** A star of a zone as the lens flare has it'), ''],
+    [slice('/** A star of a zone as the lens flare has it', 'export class SwgSky {'), ''],
+    ['const pieces = this.quadsOf(g).map((s) => s.quad);', 'const pieces = this.starQuads.filter((s) => s.data.yaw === g.yaw && s.data.pitch === g.pitch).map((s) => s.quad);'],
+    ['this.flareBodies.push(starFlare(g, pieces, color.clone()));', 'this.flareBodies.push({ sprites: pieces, discRadius: angularRadius(Math.max(g.discSize, g.glowSize), STAR_DISC_FILL), glowRadius: angularRadius(g.glowSize, STAR_GLOW_FILL), weight: g.weight, star: true, color: color.clone(), night: false, occluded: false });'],
+    [slice("  /** What this zone's sky turns by where it hangs in true orbit", '  /** Which star is the sun here, by which rule'), ''],
+    ["have stood where the file turns them since it loaded. In true orbit alone they cross\n      // the sky.\n      if (this.orbit !== null) this.placeOrbit(this.orbit);\n", 'have stood where the file turns them since it loaded.\n'],
+    ["      // In true orbit a sun goes behind a body as its picture does, a part at a time.\n      if (this.orbit !== null && b.sun !== undefined) o.alpha *= this.orbit.seen[b.sun];\n", ''],
+    ['      if (this.orbit !== null && lit) o.color.multiply((lit as StarQuad).material.color);\n', ''],
+    ['    // (in true orbit the bodies move, and what they cover of a sun is worked each frame)\n    if (this.orbit !== null) return;\n', ''],
+    ["    // (a zone in true orbit is lit by its system's own sun, wherever that stands now: no rule chooses it)\n    if (this.orbit !== null) return this.sunPick;\n", ''],
+    [slice('  /** The pictures a star of the zone is drawn by', '  /** Which star lights this zone and how it was chosen'), ''],
   ];
   ok(OURS.every(([p]) => nowSk.split(p).length === 2), "our sky's lines in sky.ts are there exactly once each (the Sky row's import, the sun pictures' switch, its use, the capture's mark, airReady, the night floor's ramp read, the night's star field, the bodies' cards)");
   // (What is left of that number stands under the name the file had for it.)

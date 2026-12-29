@@ -61,7 +61,7 @@ import { nightPlaceOf } from '../night/nightPlace.ts';
 import { SKY_MOTION, skyMotionFor, type SkyMotion, type SkyPlaceSource } from '../system/skyMotion.ts';
 import { CLIENT_DAY_SECONDS } from '../system/places.js';
 // the game's planet for a sky's zone (`kashyyyk_main`'s is `kashyyyk`)
-import { planetOfWorld as gamePlanetOf } from '../system/zoneWays.js';
+import { planetOfWorld as gamePlanetOf, swgIsAway } from '../system/zoneWays.js';
 import { applyFileAir, type BodiesFile } from './bodiesFile.ts';
 // (the sky round's fixer, the brief's H and I) the world's places as the game lays them, and its suns from the applied system
 import { groundPlacesMix } from './groundPlaces.ts';
@@ -492,8 +492,9 @@ export class GameLook {
       // (the sky round's fixer, I) made over the world's places as the game lays them (`World.loadSky`: his own sizes of them over
       // SWG's sky, and an extra place's), its suns the applied system's first (`sunsOf`), so its sizes and eclipses are the game's
       this.sunsOf(a);
-      // (skies of his own worlds) a world of his under its own system over the sky it borrows, as the game's screen makes it
-      a.motion = skyMotionFor(this.file.systems as Any, a.world, gamePlanetOf(a.world), this.laidData(a), this.lends.get(a.world) ?? null);
+      // (skies of his own worlds) a world of his under its own system over the sky it borrows, as the game's screen makes it; and
+      // SWG's own placements put away where the file says so
+      a.motion = skyMotionFor(this.file.systems as Any, a.world, gamePlanetOf(a.world), this.laidData(a), this.lends.get(a.world) ?? null, swgIsAway((this.file as Any).swgAway, a.world));
       a.view = a.motion ? skyViewOf(a.motion, this.dayView) : null;
     }
     return a.motion;

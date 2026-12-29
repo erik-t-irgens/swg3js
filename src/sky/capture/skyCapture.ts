@@ -398,6 +398,8 @@ export class SkyCapture {
         continue;
       }
       c.mesh.visible = true;
+      // Its place in the order as its live mesh has it now: bodies in true orbit pass before and behind each other.
+      c.mesh.renderOrder = live.renderOrder;
       const s = live.matrixWorld.elements;
       const d = c.mesh.matrixWorld.elements;
       const o = c.centre.matrixWorld.elements;
