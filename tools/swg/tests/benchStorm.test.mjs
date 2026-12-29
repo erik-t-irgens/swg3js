@@ -254,7 +254,7 @@ const words = (run) => pointsTo(run).map((s) => s.words).join(' ');
 // ---- 5. the steps: everything the bench must answer, each put back after, in time
 {
   const has = (id) => STEPS.some((s) => s.id === id);
-  ok(['minute', 'ours', 'away', 'ground', 'over', 'km-40', 'km-70', 'off', 'size-70', 'size-50', 'size-35', 'steps-128', 'steps-64', 'reach-40', 'live-1', 'light-slow', 'light-off', 'map-whole', 'shade-off', 'rain', 'rain-dry', 'flash', 'rain-wet', 'suns', 'shafts', 'after-shafts', 'give', 'after', 'plain', 'storms'].every(has), 'every question of the bench has its step');
+  ok(['minute', 'ours', 'away', 'ground', 'over', 'km-40', 'km-70', 'off', 'size-70', 'size-50', 'size-35', 'steps-128', 'steps-64', 'reach-40', 'live-1', 'light-slow', 'light-off', 'map-whole', 'shade-off', 'rain', 'rain-dry', 'flash', 'rain-wet', 'suns', 'shafts', 'after-shafts', 'give', 'after', 'near-only', 'plain', 'storms'].every(has), 'every question of the bench has its step');
   ok(new Set(STEPS.map((s) => s.id)).size === STEPS.length, 'no two of one name');
   ok(STEPS.every((s) => (stateOf(s).shafts ? s.shafts === true : true) && (stateOf(s).give ? s.give === true : true)), 'the shafts and the giving way are off in every step but their own');
   const order = STEPS.map((s) => s.id);
@@ -266,7 +266,7 @@ const words = (run) => pointsTo(run).map((s) => s.words).join(' ');
   ok(refsNear, 'and the storm unchanged is read before every one of them');
 
   // The page's own state carried through every step by the moves alone: it stands as each step says, and as it began at the end.
-  const starts = { march: { trace: 1, raisedSteps: 256, raisedStepsHorizon: 256, farSteps: 128, stormReach: 80000, liveSteps: 3, lightBake: 1, bakePeriod: 1 }, hero: { tower: 'made shape', anvil: 'made shape', base: 'made shape' }, shadow: { strength: 1 }, storms: { on: 1 } };
+  const starts = { march: { trace: 1, raisedSteps: 256, raisedStepsHorizon: 256, farSteps: 128, reach: 50000, stormReach: 80000, liveSteps: 3, lightBake: 1, bakePeriod: 1 }, hero: { tower: 'made shape', anvil: 'made shape', base: 'made shape' }, shadow: { strength: 1 }, storms: { on: 1 } };
   const page = { tune: structuredClone(starts), clouds: true, shafts: false, flash: null, rain: true, wet: 0, suns: true, give: false, drawing: 'plays', storm: null, view: null };
   const move = ([what, v]) => { if (what === 'stand') { page.storm = v.storm; page.view = v.view; } else if (what === 'tune') for (const g of Object.keys(v)) Object.assign(page.tune[g], v[g]); else { if (!(what in page)) throw new Error(what); page[what] = v; } };
   const should = (st) => { const t = structuredClone(starts); for (const g of Object.keys(st.tune)) Object.assign(t[g], st.tune[g]); return { ...st, tune: t }; };

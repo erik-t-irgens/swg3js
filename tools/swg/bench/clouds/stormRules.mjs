@@ -84,6 +84,8 @@ export const STEPS = [
   { id: 'after-shafts', say: 'no storm, the light shafts and smooth rays on', is: { shafts: true }, rank: 2, secs: 6, shafts: true },
   // (The sky without the big storm keeps small ones of its own, and is drawn as a sky with storms in it: only this look has a calm sky's plainer drawing.)
   { id: 'after-none', say: 'no storm, and no small ones either', is: { tune: { storms: { on: 0 } } }, rank: 1, secs: 6 },
+  // (What is left to pay where only the clouds close by are real: their distance cut, and the steps with it, or the same steps would only lie closer.)
+  { id: 'near-only', say: 'no storm, clouds to 2 km only, in 32 slices', is: { tune: march({ reach: 2000, stormReach: 2000, raisedSteps: 32, raisedStepsHorizon: 32 }) }, rank: 1, secs: 6 },
 ];
 
 /**
@@ -672,6 +674,7 @@ export function summaryOf(run) {
   if (R.give) L.push(`  The clouds giving way under load: they settle at ${!num(run.give?.picture) ? '? of their size' : run.give.picture > 0.99 ? 'their full size' : `${run.give.picture.toFixed(2)} of their size`}${run.give?.still === false ? ' (still moving after twelve seconds)' : ''}, and a frame is ${ms(R.give.frame)}${rate(R.give.frame)}.`);
   // (Without the big storm the sky is drawn as one that has storms, for its small ones: only with those gone too is it a calm sky.)
   line(['after', 'after-none'], `The storm taken away again ${v('after')} ms${rate(R.after?.frame)}${T('after-none') !== null ? `; the sky's own small storms switched off as well, a calm sky, ${v('after-none')}` : ''}.`);
+  line(['near-only'], `No storm, and only the clouds within 2 km drawn, in 32 slices: ${v('near-only')} ms${rate(R['near-only']?.frame)}.`);
   const pr = (id) => R[id]?.main;
   L.push(`  The processor's part of a frame: ${ms(pr('before'))} without a storm, ${ms(pr('storm'))} with it. Memory of the page ${R.before?.heapMb ?? '?'} MB without a storm, ${R.storm?.heapMb ?? '?'} with it, ${R.after?.heapMb ?? '?'} at the end.`);
   // (Every number of a clock that cannot be believed stays in results.json: here the largest of them would be taken for the cause.)
