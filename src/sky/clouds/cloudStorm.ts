@@ -110,6 +110,12 @@ export const STORM_TUNE = {
    * the pictures).
    */
   heaps: 0,
+  /**
+   * Storms come in over (km): how far past the storm reach the nearest of a storm's own cloud still counts it, by less the farther it stands (`STORM_BAND`), so the march's
+   * walk over the other decks rises little by little as one draws near, never at once. Not a look: nothing past the reach is drawn, and all of it costs. 3: 7.5 seconds
+   * at the most the physics moves any body (`BODY_SPEED_CAP`, 399 m/s) and some 11 at the fastest fighter's boost with the best engine, where the wind alone takes minutes.
+   */
+  nearing: 3,
 };
 
 export type StormDial = keyof typeof STORM_TUNE;
@@ -142,6 +148,7 @@ export const STORM_RANGE: Readonly<Record<StormDial, readonly [number, number]>>
   ringOut: [0.5, 4],
   ringRain: [0, 1],
   heaps: [0, 1],
+  nearing: [0.5, 20],
 };
 
 /** The life every storm speed is given at (minutes): a speed is multiplied by this over the lifetime (his answer 2). */
@@ -228,16 +235,16 @@ export const STORM_COUNT = new Float64Array(1);
 /**
  * The check of step 3 (the storm layer by its storms): each layer's say from its storm table this frame (`cloudStormTable.ts`' `writeSlot`
  * writes them; nought where a layer has no table, or with Storms off):
- *   - `STORM_NEAR[l]`: how many of its storms that can be drawn (born, and short of the end of their raining out, so their core weight k
- *     is over nought somewhere) stand with their core within the march's storm reach and their spot's radius, or within the ease past them
- *     (`STORM_BAND_EASE`). A storm deck (`STORM_ONLY`) is a storm layer while any does (`stormLayersInto`), and drawn nowhere else: it lays
+ *   - `STORM_NEAR[l]`: how many of its storms have cloud of their own (their broad base, a heap of their ring, their anvil) within the
+ *     march's storm reach, or within the ease past it ("Storms come in over": `STORM_TUNE.nearing`). A storm deck (`STORM_ONLY`) is a
+ *     storm layer while any does (`stormLayersInto`), and drawn nowhere else: it lays
  *     no cloud of its own, so nothing of it is seen but its storms. A layer laying cloud of its own keeps part 1's and part 2's rule (a
  *     storm layer while the level the field spans holds its cumulonimbus, or a storm of its table lives in its window), since every texel
  *     of a storm layer reads its storm's top for its span and its rain's depth (`evalTexel`'s `span`, the rain's `dk`): moved as storms
  *     came and went, its whole look would move with them.
  *   - `STORM_BAND[l]`: a storm layer's band's top (world y), from `STORM_BAND_IN[l]` (the run's: the layer's own band top as packed, a
- *     storm deck's its base) raised toward each such storm's top by how far inside it stands (one within the reach and its spot's radius,
- *     falling to nought over the ease past them), so the band grows as a storm climbs or comes near, and the march's walk over the other
+ *     storm deck's its base) raised toward each such storm's top by how near its nearest cloud stands (whole within the reach, falling to
+ *     nought over the ease past it), so the band grows as a storm climbs or comes near, and the march's walk over the other
  *     decks neither spends its steps on an empty column to the ceiling nor jumps as a storm far off is born or comes into sight: since
  *     part 3 nothing of a storm layer rises past its own band but a storm's core.
  * Kept records, the frame's; allocates nothing.
@@ -245,12 +252,6 @@ export const STORM_COUNT = new Float64Array(1);
 export const STORM_NEAR = new Float64Array(CLOUD_LAYER_MAX);
 export const STORM_BAND = new Float64Array(CLOUD_LAYER_MAX);
 export const STORM_BAND_IN = new Float64Array(CLOUD_LAYER_MAX);
-/**
- * How far past the storm reach and a storm's spot a storm still raises its layer's band, by less the farther it stands (world metres):
- * 20 km, so a storm drawing near at a ship's speed raises the walk over the other decks over a minute and more, never at once. Not a look:
- * nothing past the reach is drawn, and the band reaches every drawn storm's top whole.
- */
-export const STORM_BAND_EASE = 20_000;
 /**
  * Each layer that is a STORM DECK (the check of step 3): cumulonimbus alone laying no cloud of its own at any level and no swing by the
  * hour (`cloudClimate.ts`' `thunderDecks`: its covers nought, its share by level its storms' potential), 1, else 0; written when the

@@ -54,7 +54,7 @@ import { RING_FLOATS } from './cloudMap.ts';
 import { CLOUD_SCALE } from './cloudScale.ts';
 import type { ShapeOps } from './cloudShape.ts';
 import { STORM_ANVIL, STORM_LAYERS, STORM_LAYER_FLOATS, STORM_ONLY, STORM_SPEED_LIFE, STORM_STRETCH_KM, STORM_TUNE } from './cloudStorm.ts';
-import { STORM_CELLS_MOST, STORM_FRAME_IN, STORM_HERO, STORM_IN, STORM_IN_FLOATS, STORM_REACH_CELLS, STORM_SLOTS, STORM_SLOT_FLOATS, STORM_STATE, STORM_TABLE, STORM_WORN } from './cloudStormTable.ts';
+import { STORM_CELLS_MOST, STORM_FEEDER_SHARE, STORM_FRAME_IN, STORM_HERO, STORM_IN, STORM_IN_FLOATS, STORM_REACH_CELLS, STORM_RING, STORM_SLOTS, STORM_SLOT_FLOATS, STORM_STATE, STORM_TABLE, STORM_WORN, stormHeapKept, stormRingKept } from './cloudStormTable.ts';
 
 /**
  * The slice's pages: two a layer (page 2l the storm's numbers above, 2l + 1 part 6's), then part 4's life page of each layer after them
@@ -106,8 +106,6 @@ const G6 = G5 + 4;
 /** Where each layer's c[l] stands (its vec4's index): after the globals. */
 export const STORM_SLICE_C0 = 2 * CLOUD_LAYER_MAX + 7;
 const C0 = STORM_SLICE_C0 * 4;
-/** A feeder's radius, a share of the storm's spot's radius (half "Storm width"): 0.35, a towering cumulus some 3.5 km across at the starts. Not a dial: the ring's count and distance are. */
-export const STORM_FEEDER_SHARE = 0.35;
 /** The margin of the winning egg over the next at which the stretch is whole (part 6: it fades to nought where two eggs meet). */
 export const STORM_STRETCH_MARGIN = 0.1;
 /** The stretch is kept in km on page two (cloudStorm.ts' STORM_STRETCH_KM, the march's read too). */
@@ -636,30 +634,28 @@ export function stormTexelKept(): void {
         }
         // The ring of cumulus: "Cumulus round a storm" feeders about the core at the ring's distance, the first upwind, each turned from
         // the last by a whole turn over their count, each a little nearer or farther and to one side, coming in at its own time over the
-        // storm's growth and going as the storm rains out (its own soft spot, the core's rule; the map's compute's loop line for line).
+        // storm's growth and going as the storm rains out (its own soft spot, the core's rule; the map's compute's loop line for line, each
+        // heap's place and size `stormHeapKept`'s).
         let kr = 0;
         const nF = U[G5 + 1];
         if (nF > 0.5 && dist < 1.3 * U[G5 + 2] + 2 / U[G5 + 3]) {
           let tf = (age - U[G0 + 3]) * U[G1];
           tf = tf < 0 ? 0 : tf > 1 ? 1 : tf;
           const kout = 1 - tf * tf * (3 - 2 * tf);
-          let seed = sx * 0.7548776662 + sz * 0.569840291 + s * 0.5 + strength * 0.137;
-          seed -= Math.floor(seed);
+          stormRingKept(sx, sz, s, g);
+          STORM_RING[1] = U[G5 + 2];
           let ux = -STORM_TABLE[g + 5];
           let uz = -STORM_TABLE[g + 6];
           for (let j = 0; j < nF; j++) {
-            let h1 = seed + j * 0.618034;
-            h1 -= Math.floor(h1);
-            let h2 = seed * 1.7 + j * 0.414214;
-            h2 -= Math.floor(h2);
-            const dj = U[G5 + 2] * (0.85 + 0.3 * h1);
-            const sj = U[G5 + 2] * 0.3 * (h2 - 0.5);
+            stormHeapKept(j);
+            const dj = STORM_RING[2];
+            const sj = STORM_RING[3];
             const fx = STORM_TABLE[g] + ux * dj - uz * sj - px;
             const fz = STORM_TABLE[g + 1] + uz * dj + ux * sj - pz;
-            let ti = (age - 0.5 * U[G0 + 3] * h2) * U[G0 + 2];
+            let ti = (age - 0.5 * U[G0 + 3] * STORM_RING[5]) * U[G0 + 2];
             ti = ti < 0 ? 0 : ti > 1 ? 1 : ti;
             const kin = ti * ti * (3 - 2 * ti);
-            const rf = Math.pow(fx * fx + fz * fz, 0.5) * (U[G5 + 3] / (0.7 + 0.6 * h1));
+            const rf = Math.pow(fx * fx + fz * fz, 0.5) * (U[G5 + 3] / STORM_RING[4]);
             let tr = 2 * (1 - rf);
             tr = tr < 0 ? 0 : tr > 1 ? 1 : tr;
             const kj = tr * tr * (3 - 2 * tr) * (kin * kout);
