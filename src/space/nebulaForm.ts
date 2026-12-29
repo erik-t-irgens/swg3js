@@ -104,8 +104,9 @@ export function volumePlacesOf(zone: string, planets: readonly ZonePlanet[], use
 }
 
 /**
- * The viewer's stage distance for a place's distance (`placeview.js`' `spaceDrawDistance`): which body stands in front of which
- * in a zone is the viewer's, so a volume's gas ends at a planet where the viewer's does.
+ * How far off a body stands to the gas, for its distance in the zone's file: drawn in to under 8000, so a nearer body stays
+ * nearer and the gas ends at a planet in front of it. The game's own rule: the viewer's stage stands each body wholly behind the
+ * next nearer one (`placeview.js`' `standApart`), so where a planet and the gas meet on the sky the two may end the gas elsewhere.
  */
 export function stageDistance(d: number): number {
   const v = Math.max(1, d);
@@ -127,9 +128,9 @@ export function volumeHang(v: VolumePlace, reach: number, out: { x: number; y: n
 
 /**
  * A planet of the zone as the gas sees it (an occluder of `volume.js`, its middle and radius in the volume scene's frame, the
- * eye at its origin): the viewer's stage, where the volume stands at its place's distance and the planet at its own, scaled so
- * the volume lands where the game hangs it (`reach`), so the angles of both are kept and the gas ends at a planet in front of
- * it exactly as in the viewer. `sinAng` the planet's angular radius's sine as the game draws it.
+ * eye at its origin): the volume at its place's distance and the planet at its own (`stageDistance`), scaled so the volume lands
+ * where the game hangs it (`reach`), so the angles of both are kept and the gas ends at a planet in front of it. `sinAng` the
+ * planet's angular radius's sine as the game draws it.
  */
 export function occluderOf(v: VolumePlace, reach: number, planetDir: { x: number; y: number; z: number }, planetDistance: number, sinAng: number, out: { x: number; y: number; z: number; w: number }): typeof out {
   const k = reach / stageDistance(v.distance);

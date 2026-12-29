@@ -19,6 +19,7 @@ import { airStartFor } from './airProfile.js';
 import { PLACEHOLDER_AIR } from './airTuned.js';
 // (the atmosphere brief's wave B) a placeholder's colour grade and surface layer re-tuned under its Scattered air
 import { PLACEHOLDER_GRADE, PLACEHOLDER_SURFACE } from './airTuned.js';
+import { SPACE_PAIRS } from '../system/zoneWays.js';
 
 export const PLACEHOLDER_GROUP = 'Placeholders for the lore\'s bodies';
 export const PLACEHOLDERS_VERSION = 1;
@@ -691,45 +692,31 @@ for (const [sys, names] of Object.entries(SYSTEM_NAMES)) { SYSTEM_OF.set(sys, sy
 export const systemIdOf = (name) => SYSTEM_OF.get(String(name || '').toLowerCase()) || null;
 
 // Each of SWG's places a lore body stands for (the researcher's `places`, as the viewer names them).
-// The skies that copy a world's sky name the same places under their own name.
+// The skies that copy a world's sky name the same places under their own name. A space zone's are `zoneWays.js`' table, which
+// the game reads too; over Endor two more of SWG's small moons wear the look of one of the nine without standing for it.
 const PLACES = {
+  ...SPACE_PAIRS,
+  'space_endor:planet_naboo_moon#1': 'endor/m2', 'space_endor:planet_naboo_moon#3': 'endor/m2',
   'tatooine:sun': 'tatoo/tatoo1', 'tatooine:sun2': 'tatoo/tatoo2', 'tatooine:moon': 'tatoo/ghomrassen', 'tatooine:moon2': 'tatoo/guermessa',
   'tatooine:celestial:cels_moon_earthy01': 'tatoo/chenini',
-  'space_tatooine:planet_tatooine': 'tatoo/tatooine', 'space_tatooine:planet_tatooine_moon': 'tatoo/ghomrassen',
-  'space_tatooine:planet_tatooine_moon_02#1': 'tatoo/guermessa', 'space_tatooine:planet_tatooine_moon_02#2': 'tatoo/chenini',
   'naboo:sun': 'naboo/sun', 'naboo:moon': 'naboo/rori', 'naboo:moon2': 'naboo/ohma', 'naboo:celestial:cels_moon_mercury': 'naboo/third',
   'rori:sun': 'naboo/sun', 'rori:moon': 'naboo/ohma', 'rori:moon2': 'naboo/fourth', 'rori:celestial:cels_naboo': 'naboo/naboo', 'rori:celestial:moon_single': 'naboo/third',
-  'space_naboo:planet_naboo': 'naboo/naboo', 'space_naboo:planet_naboo_moon#1': 'naboo/ohma', 'space_naboo:planet_naboo_moon#2': 'naboo/rori', 'space_naboo:planet_naboo_moon#3': 'naboo/third',
   'corellia:sun': 'corell/sun', 'corellia:moon': 'corell/talon', 'corellia:moon2': 'corell/treta', 'corellia:celestial:cels_moon_earthy01': 'corell/gus',
   // (the researcher: SWG's orange world in Corellia's sky reads better as one of the Brothers than a fourth moon)
   'corellia:celestial:cels_mars1': 'corell/drall',
-  'space_corellia:planet_corellia': 'corell/corellia', 'space_corellia:planet_corl_moon_01#1': 'corell/talon', 'space_corellia:planet_corl_moon_01#2': 'corell/treta',
-  'space_corellia:planet_corl_moon_01#3': 'corell/gus',
   'talus:sun': 'corell/sun', 'talus:moon': 'corell/talus_m1', 'talus:moon2': 'corell/talus_m2', 'talus:celestial:cels_corellia': 'corell/corellia',
   'talus:celestial:cels_cpoint_tralus': 'corell/tralus',
   'dantooine:sun': 'dina/sun', 'dantooine:moon': 'dina/m1', 'dantooine:moon2': 'dina/m2',
-  'space_dantooine:planet_dantooine': 'dina/dantooine', 'space_dantooine:planet_naboo_moon#2': 'dina/m1', 'space_dantooine:planet_naboo_moon#1': 'dina/m2',
   'dathomir:sun': 'domir/sun', 'dathomir:moon': 'domir/m1', 'dathomir:moon2': 'domir/m2',
-  'space_dathomir:planet_dathomir': 'domir/dathomir', 'space_dathomir:planet_tatooine_moon_02#1': 'domir/m1', 'space_dathomir:planet_tatooine_moon_02#2': 'domir/m2',
-  'space_dathomir:planet_tatooine_moon_02#3': 'domir/m3',
   'endor:sun': 'endor/sun', 'endor:moon': 'endor/kefbir', 'endor:moon2': 'endor/m2', 'endor:celestial:cels_endor': 'endor/giant',
-  'space_endor:planet_gas_endor': 'endor/giant', 'space_endor:planet_endor': 'endor/forest', 'space_endor:planet_naboo_moon#2': 'endor/kefbir',
-  'space_endor:planet_tatooine_moon': 'endor/m2', 'space_endor:planet_naboo_moon#1': 'endor/m2', 'space_endor:planet_naboo_moon#3': 'endor/m2',
   'yavin4:sun': 'yavin/sun', 'yavin4:moon': 'yavin/y13', 'yavin4:moon2': 'yavin/lesser', 'yavin4:celestial:cels_ice_moon': 'yavin/y8', 'yavin4:celestial:yavin_prime': 'yavin/prime',
-  'space_yavin4:planet_yavin': 'yavin/prime', 'space_yavin4:planet_yavin4': 'yavin/yavin4', 'space_yavin4:planet_naboo_moon#1': 'yavin/y8',
-  'space_yavin4:planet_tatooine_moon_03': 'yavin/y13', 'space_yavin4:planet_naboo_moon#2': 'yavin/lesser',
   'lok:sun': 'karthakk/sun', 'lok:moon': 'karthakk/khons', 'lok:moon2': 'karthakk/m3', 'lok:celestial:cels_moon_mercury': 'karthakk/m2',
-  'space_lok:planet_lok': 'karthakk/lok', 'space_lok:planet_tatooine_moon': 'karthakk/khons', 'space_lok:planet_tatooine_moon_02#1': 'karthakk/m2',
-  'space_lok:planet_tatooine_moon_02#2': 'karthakk/m3',
   'kashyyyk_main:sun': 'kashyyyk/sun', 'kashyyyk_main:moon': 'kashyyyk/m1', 'kashyyyk_main:moon2': 'kashyyyk/trandosha',
   'kashyyyk_main:celestial:cels_moon_earthy01': 'kashyyyk/m2', 'kashyyyk_main:celestial:cels_mars1': 'kashyyyk/m3',
-  'space_kashyyyk:planet_kashyyyk': 'kashyyyk/kashyyyk', 'space_kashyyyk:planet_tatooine_moon_02': 'kashyyyk/m3',
   'mustafar:sun': 'mustafar/sun', 'mustafar:moon': 'mustafar/nur', 'mustafar:celestial:jestefad': 'mustafar/jestefad', 'mustafar:celestial:lefrani': 'mustafar/lefrani',
   // (Echo Base's own sky, under Hoth's star: `src/sky/stars.ts`' WORLD_SYSTEM)
   'adventure2:sun': 'hoth/sun', 'adventure2:moon': 'hoth/m1', 'adventure2:celestial:cels_moon_earthy01': 'hoth/m2',
   'taanab:sun': 'tive/sun', 'taanab:moon': 'tive/icemoon', 'taanab:moon2': 'tive/m2', 'taanab:celestial:cels_moon_earthy01': 'tive/m3',
-  'space_ord_mantell:planet_ord_mantell': 'brightjewel/ordmantell', 'space_ord_mantell:planet_ord_mantell_moon#1': 'brightjewel/quantxi',
-  'space_light1:planet_kessel': 'kessel/kessel', 'space_light1:planet_tatooine_moon_03#1': 'kessel/garrison',
 };
 const COPIES = {
   tatooine: ['tuskan_raid_encounter', 'adventure1', 'gallery'],
@@ -835,6 +822,8 @@ export const TWIN_OF_PICTURE = {
 export const TWIN_OF_LOOK = {
   'rori-ground': T('twin-rori-ground'), nur: T('twin-nur'), dantooine: T('twin-dantooine'),
   'yavin-prime': T('twin-yavin-prime-map'), 'own:space_yavin4:planet_yavin': T('twin-yavin-prime-map'), 'own:yavin4:celestial:yavin_prime': T('twin-yavin-prime-map'),
+  // (not a twin of his picture but the station itself: the drawn one has no pictures that ship, the bought model does)
+  'death-star-2': 'model:death-star-2',
 };
 /** The generated twin a look falls back to for a player without his imported pictures: by its id, else by the picture its surface wears (null: none, or not one of his pictures). */
 export function twinOfLook(id, look) {

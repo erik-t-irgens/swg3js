@@ -65,6 +65,8 @@ function makeStars() {
   return p;
 }
 
+/** How much more than the body the view holds, when it is framed. */
+export const FRAME_MARGIN = 1.18;
 // Put the camera where the whole body (radius r around the target) fills the view with a margin,
 // keeping the direction it looks from.
 export function frameCamera(stage, r, target = new THREE.Vector3()) {
@@ -72,7 +74,7 @@ export function frameCamera(stage, r, target = new THREE.Vector3()) {
   const vfov = (camera.fov * Math.PI) / 180;
   const hfov = 2 * Math.atan(Math.tan(vfov / 2) * camera.aspect);
   const fov = Math.min(vfov, hfov);
-  const dist = (r * 1.18) / Math.sin(fov / 2);
+  const dist = (r * FRAME_MARGIN) / Math.sin(fov / 2);
   const dir = camera.position.clone().sub(controls.target);
   if (dir.lengthSq() < 1e-8) dir.set(0, 0, 1);
   dir.normalize();

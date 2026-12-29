@@ -26,11 +26,13 @@ export interface BuiltLook {
   storms?: unknown;
   hasClouds?: boolean;
   placeScale?: number;
+  /** A look that is a model of ours (`kind` 'model'): its start turn (radians) and what its lamps are multiplied by; `LU.below` its light from below. */
+  model?: { name: string; start: number; tint: { x: number; y: number; z: number } } | null;
   [k: string]: unknown;
 }
 
-/** Build a look onto meshes (`place`: drawn at a place of a sky, seen through its air). */
-export function buildLook(look: unknown, o?: { onStatus?: (s: string) => void; place?: boolean }): Promise<BuiltLook>;
+/** Build a look onto meshes (`place`: drawn at a place of a sky, seen through its air; `amid`: among other bodies in one scene). */
+export function buildLook(look: unknown, o?: { onStatus?: (s: string) => void; place?: boolean; amid?: boolean }): Promise<BuiltLook>;
 /** Every slider's value into its uniforms (no rebuild). */
 export function syncLook(state: BuiltLook): void;
 /** (The game's planet wave) A built look's own bake made again into its targets: milliseconds, or null where it has none. */
@@ -52,6 +54,8 @@ export interface LookFrameRecord {
   /** Degrees, NaN: the look's own. */
   tilt: number;
   spin: number;
+  /** Which face it shows: degrees about its own pole added to its spin, NaN none. */
+  turn: number;
   /** The radius of the sphere a dome stands for, 0 none. */
   sphereRadius: number;
   /** What the parts' rocks measure their pixels by (`getDrawingBufferSize`), null the bake's renderer. */

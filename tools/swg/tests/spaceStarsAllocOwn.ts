@@ -27,6 +27,14 @@ const at = zoneSkyOf('space_endor');
 const night = new NightSky(renderer, { planet: 'space_endor', key: at.key, placeOf: at.placeOf, space: true });
 await night.warm();
 night.drawBake();
+// a system's belt hung in the zone where it stands (`standBelts`), with a light and a width of its own, both fractions
+const { draftSystem } = await import('../../../src/sky/system/drafts.js');
+const { skyMotionFor } = await import('../../../src/sky/system/skyMotion.ts');
+const karthakk: Any = JSON.parse(JSON.stringify(draftSystem('karthakk')));
+Object.assign(karthakk.bodies.find((b: Any) => b.id === 'spine'), { drawn: true, brightness: 7.3, width: 0.07 });
+const motion = skyMotionFor({ karthakk }, 'lok', 'lok', { sun: { size: 0.6 }, moon: { size: 0.5 }, celestials: [] } as Any)!;
+motion.at({ count: 1000.25 });
+if (!night.standBelts({ beltKit: motion.beltKit, belts: motion.belts, beltCount: motion.beltCount })) throw new Error('the zone made no band for its belt');
 // nine bodies about the sky, as the busiest zone hangs (set once, as the zone's hang sets them)
 const discs = Array.from({ length: 9 }, (_, i) => {
   const a = (i / 9) * Math.PI * 2;

@@ -5,7 +5,7 @@
 // reading loreview.js (the lore itself is lore.js, read only), added pictures' rules pictures.js.
 
 import * as THREE from 'three/webgpu';
-import { createStage, frameCamera } from '../src/sky/look/stage.js';
+import { FRAME_MARGIN, createStage, frameCamera } from '../src/sky/look/stage.js';
 import {
   buildLook, updateLook, syncLook, disposeLook, setTextureInfo, texInfo, textureIfLoaded, releaseTextures, setAddedPictures, forgetTexture,
   setBakeRenderer, rebakeGenerated, generatedInfo, generatedHash, generatedPixels, needsRebuild, partsInfo,
@@ -30,6 +30,7 @@ import {
 import { cleanLore, loreFor, systemFor, isOurs, kindLine, searchText, boldParts } from '../src/sky/look/loreview.js';
 import {
   SLOTS, SLOT_NAMES, GROUPS, MESHES, HALOS, RINGS, defaultLooks, makeLook, EXTRA_PLACES, DEFAULT_USES, DEFAULT_USES_SINCE, MAIN_WORLDS,
+  DRAWN_STATION, drawnStationUnchosen, isModelLook,
 } from '../src/sky/look/looks.js';
 import {
   buildPlaces as buildPlaceList, unknownPlace, effective, cleanPlaceEdits, cleanZoneEdits, zoneSunDefaults, lightSourcesFor,
@@ -38,9 +39,17 @@ import {
 // every body of the sky on show, as a list: its rows, one id for one body, its rise and set, its best hour
 import {
   bodyKey, heldKey, isHeldKey, memberOf, rowKey, findBody, rowsFor, beltStretch, beltNormal, heightOf, hourOf, listState, crossings, bestTime,
-  ruleCrossing, ruleBest, clearStart, waitWords, heightChip, kindWord, FAR_DAYS,
+  ruleCrossing, ruleBest, clearStart, waitWords, heightChip, kindWord, FAR_DAYS, zoneRowsFor, zoneSunKey, isZoneSunKey,
 } from '../src/sky/look/skyList.ts';
 import { beltPage } from './beltPage.js';
+// how a space zone is filled besides SWG's own bodies: where its star system stands in it (the game's own sum), what is kept of a
+// zone, and its part of the page
+import { cleanZoneWays, coveredBy, pairsOf, planetOfWorld, turnWay, worldOver, worldsUnder, zoneBelts, zoneBodies } from '../src/sky/system/zoneWays.js';
+import { modelPoseOf } from '../src/sky/system/bodyPose.ts';
+import { MOTION_TUNE } from '../src/sky/system/skyMotion.ts';
+import { modelForPicture } from '../src/sky/bodies/modelBodyMath.ts';
+import { addable, addedId, changeZone, clearSpot, forgetPlace, ownCount, setHidden, setOwn, setPair, tieAll, untied, waysForWriter } from './zoneChoices.js';
+import { addMenu, systemBodyRows, zoneBox } from './zonePage.js';
 // (skies of his own worlds) the owner's own worlds as grounds: the game's built-in ones with no pack, and his worlds file's rows
 import { PLANETS, swgSpaceZoneId } from '../src/data/planets.ts';
 import { ourWorldsOf } from './ourWorlds.mjs';
@@ -147,6 +156,10 @@ const state = {
   // (row 23d) his pairings of ground worlds and space zones, only where they differ from SWG's ({ <world>: <zone> | '' }, '' for
   // a world he took off every zone): the zone pages' "Space of" lists, written by Save to game as the game's `grounds`
   grounds: {},
+  // how each space zone he changed is filled ({ <zone>: a record, `zoneWays.js` }; none for a zone left as SWG has it), and the
+  // moment the system of the zone on show stands at (real days): the zone's bodies stand still, in the game from the moment one
+  // arrives and here from the moment the zone was opened
+  zoneWays: {}, zoneT: realDays(Date.now()),
 };
 // (wave 5: `volumes`, the space volumes' quality: auto by frame time, or a tier chosen)
 // (the atmosphere brief's wave A: `airQuality`, the air's march by quality; `airAll`, its form for every look at once
@@ -265,10 +278,10 @@ function snapshot() {
   // `at`: the look on show, to go back to when an undo takes away the one on show (a copy, say)
   // (the owner's own zones and places are in each step too: left out, an undo back to the saved step
   // called the page saved while a place added since was not, and undid its look or sun without it)
-  return { looks, uses: JSON.stringify(state.uses), places: JSON.stringify(state.placeEdits), zones: JSON.stringify(state.zoneEdits), added: JSON.stringify(state.added || null), systems: JSON.stringify(state.systems), starSystems: JSON.stringify(state.starSystems), viewer: JSON.stringify(state.viewer), held: JSON.stringify(state.held || {}), worldAir: JSON.stringify(state.worldAir || {}), grounds: JSON.stringify(state.grounds || {}), at: state.currentId };
+  return { looks, uses: JSON.stringify(state.uses), places: JSON.stringify(state.placeEdits), zones: JSON.stringify(state.zoneEdits), added: JSON.stringify(state.added || null), systems: JSON.stringify(state.systems), starSystems: JSON.stringify(state.starSystems), viewer: JSON.stringify(state.viewer), held: JSON.stringify(state.held || {}), worldAir: JSON.stringify(state.worldAir || {}), grounds: JSON.stringify(state.grounds || {}), zoneWays: JSON.stringify(state.zoneWays), at: state.currentId };
 }
 function sameSnap(a, b) {
-  if (a.uses !== b.uses || a.places !== b.places || a.zones !== b.zones || a.added !== b.added || a.systems !== b.systems || a.starSystems !== b.starSystems || a.viewer !== b.viewer || a.held !== b.held || a.worldAir !== b.worldAir || a.grounds !== b.grounds || a.looks.size !== b.looks.size) return false;
+  if (a.uses !== b.uses || a.places !== b.places || a.zones !== b.zones || a.added !== b.added || a.systems !== b.systems || a.starSystems !== b.starSystems || a.viewer !== b.viewer || a.held !== b.held || a.worldAir !== b.worldAir || a.grounds !== b.grounds || a.zoneWays !== b.zoneWays || a.looks.size !== b.looks.size) return false;
   for (const [id, s] of a.looks) if (b.looks.get(id) !== s) return false;
   return true;
 }
@@ -388,6 +401,8 @@ async function applySnap(to) {
     if (from.worldAir !== to.worldAir) { state.worldAir = cleanWorldAir(JSON.parse(to.worldAir || '{}')); systemsChanged = true; }
     // (row 23d) his pairings of worlds and zones
     if (from.grounds !== to.grounds) state.grounds = cleanGrounds(JSON.parse(to.grounds || '{}'));
+    // how his space zones are filled
+    if (from.zoneWays !== to.zoneWays) state.zoneWays = cleanZoneWays(JSON.parse(to.zoneWays || '{}'));
     state.sysRev++;
     hist.cur = to;
     setDirty(to !== hist.savedCur);
@@ -399,8 +414,9 @@ async function applySnap(to) {
     if (lookSet || usesChanged || addedChanged) renderPlaces();
     // a place of his own come or gone: the place on show is built again (or left, when it went)
     if (addedChanged && state.mode === 'place') rebuild = true;
-    // a system changed: its panel again, and a sky whose bodies are others now built again (a number moves what is there)
-    if (systemsChanged) { renderSystemPanel(); if (state.mode === 'place' && !placeView.space && skyItemsKey(placeView.zone) !== state.skyItemsKey) rebuild = true; }
+    // a system changed: its panel again; and a sky whose bodies are others now is built again (a number moves what is there)
+    if (systemsChanged) renderSystemPanel();
+    if (state.mode === 'place' && (systemsChanged || placeView.space) && itemsKeyOf(placeView.zone) !== state.skyItemsKey) rebuild = true;
     if (!state.looks[state.currentId]) {
       state.currentId = state.looks[to.at] ? to.at : state.looks.naboo ? 'naboo' : Object.keys(state.looks)[0];
       rebuild = true;
@@ -704,6 +720,7 @@ async function loadSaved() {
   state.held = {};
   state.worldAir = {};
   state.grounds = {};
+  state.zoneWays = {};
   state.viewer = cleanViewer(null);
   state.preview = null;
   state.savedAt = null;
@@ -716,6 +733,8 @@ async function loadSaved() {
       // table's own stays, so a better placeholder later reaches it)
       const table = defaultsCache();
       for (const [id, l] of Object.entries(saved.looks || {})) {
+        // (a model's look is the build's own and no file's)
+        if (isModelLook(id)) continue;
         const made = finishLook(makeLook(l));
         if (isUntouchedDefault(id, made, table[id])) continue;
         state.looks[id] = made;
@@ -727,6 +746,10 @@ async function loadSaved() {
         if (v == null && since && DEFAULT_USES[k] && savedAt < since) continue;
         state.uses[k] = v;
       }
+      // (a file from before the station over Endor had its model: the station takes it, and the drawn one stays to be chosen, under a
+      // name that tells the two apart)
+      for (const k of drawnStationUnchosen(saved.looks, state.uses)) state.uses[k] = DEFAULT_USES[k];
+      if (state.looks[DRAWN_STATION.id]?.name === DRAWN_STATION.was) state.looks[DRAWN_STATION.id].name = DRAWN_STATION.name;
       const version = +saved.version || 1;
       if (version >= 2) {
         state.placeEdits = cleanPlaceEdits(saved.places);
@@ -743,6 +766,8 @@ async function loadSaved() {
       state.worldAir = cleanWorldAir(saved.worldAir);
       // (row 23d) his pairings of worlds and zones (a file without them pairs as SWG did)
       state.grounds = cleanGrounds(saved.grounds);
+      // how his space zones are filled (a file without it has each as SWG does)
+      state.zoneWays = cleanZoneWays(saved.zoneWays);
       state.loadedVersion = version;
       state.savedAt = saved.savedAt || 'earlier';
       console.log(`[viewer] loaded space-bodies.json version ${version}: ${Object.keys(saved.looks || {}).length} looks, ${Object.keys(saved.uses || {}).length} uses, ${Object.keys(state.placeEdits).length} places changed, ${Object.keys(state.zoneEdits).length} zone suns changed, ${Object.keys(state.pictures).length} added pictures`);
@@ -766,7 +791,7 @@ async function loadSaved() {
 
 /** The places' choices as the file now has them: what a place setting's reset goes back to. */
 function noteSaved() {
-  state.saved = JSON.parse(JSON.stringify({ uses: state.uses, placeEdits: state.placeEdits, zoneEdits: state.zoneEdits, systems: state.systems, starSystems: state.starSystems, grounds: state.grounds || {}, held: state.held || {} }));
+  state.saved = JSON.parse(JSON.stringify({ uses: state.uses, placeEdits: state.placeEdits, zoneEdits: state.zoneEdits, systems: state.systems, starSystems: state.starSystems, grounds: state.grounds || {}, held: state.held || {}, zoneWays: state.zoneWays }));
 }
 
 /** lore.js, read once at start: missing or broken, the page simply shows no lore. */
@@ -786,8 +811,8 @@ async function save() {
   const out = { version: FILE_VERSION, savedAt: new Date().toISOString(), looks: {}, uses: {}, places: {}, zones: {}, pictures: {} };
   const table = defaultsCache();
   for (const [id, l] of Object.entries(state.looks)) {
-    // a placeholder he has not touched stays a default, so it is not written (one he edits is his)
-    if (isUntouchedDefault(id, l, table[id])) continue;
+    // a placeholder he has not touched stays a default, so it is not written (one he edits is his); a model's look is the build's own
+    if (isModelLook(id) || isUntouchedDefault(id, l, table[id])) continue;
     out.looks[id] = { name: l.name, group: l.group, note: l.note, kind: l.kind, mesh: l.mesh, layers: l.layers, adjust: l.adjust };
     // a generated look: its recipe, seed, dials and size (the textures are made again on load)
     if (l.generated) out.looks[id].generated = l.generated;
@@ -830,6 +855,9 @@ async function save() {
   // (row 23d) his pairings of worlds and zones, only where any differ from SWG's (a file without them is as it was)
   const grounds = cleanGrounds(state.grounds);
   if (Object.keys(grounds).length) out.grounds = grounds;
+  // how his space zones are filled, only those he changed (a file without any is as it was)
+  const zoneWays = cleanZoneWays(state.zoneWays);
+  if (Object.keys(zoneWays).length) out.zoneWays = zoneWays;
   try {
     const r = await fetch('/save', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(out) });
     if (!r.ok) throw new Error(await r.text());
@@ -921,7 +949,7 @@ function wireStage() {
     if (e.key === 'f' || e.key === 'F') frameCurrent();
     // up and down go through the sky's list, and Enter turns to the picked body, from the list and from the stage
     const t = e.target;
-    if (state.mode !== 'place' || state.skySpace || !(t === document.body || t.id === 'view' || t.closest?.('#skyRows'))) return;
+    if (state.mode !== 'place' || !(t === document.body || t.id === 'view' || t.closest?.('#skyRows'))) return;
     if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); stepPick(e.key === 'ArrowUp' ? -1 : 1); }
     else if (e.key === 'Enter' && t.tagName !== 'BUTTON') { e.preventDefault(); turnToPick(); }
   });
@@ -949,7 +977,13 @@ function frameCurrent() {
   if (!state.current) return;
   const s = +state.current.look.adjust.size || 1;
   if (state.compare) { frameCamera(S, compareGap() + Math.max(state.current.radius, state.compare.radius) * s); return; }
-  frameCamera(S, state.current.radius * s);
+  frameCamera(S, Math.max(state.current.radius, clearOfSunbar()) * s);
+}
+/** The reach, in a body's own radii, to frame a look by so that the whole body stands over the box of the sun's sliders at the stage's foot. */
+function clearOfSunbar() {
+  const stage = $('view').getBoundingClientRect(), box = $('sunbar').getBoundingClientRect();
+  const free = box.top - 8 - (stage.top + stage.height / 2);
+  return box.height && free > 0 ? Math.min(stage.width, stage.height) / 2 / (FRAME_MARGIN * free) : 1;
 }
 
 // ---- Compare: another look beside the previewed one, at the same size, under the same sun ----
@@ -1021,7 +1055,7 @@ function updatePlaceBar() {
   const place = state.mode === 'place' ? placeNow() : null;
   const sys = state.mode === 'system';
   $('frame').textContent = place ? 'Turn to it' : 'Frame it';
-  updateLeftColumn(!!place && !place.space);
+  updateLeftColumn(!!place);
   updateGameOwn(!!place && !place.space);
   $('backHour').hidden = !place || place.space || !state.back;
   if (state.back) $('backHour').textContent = `Back to ${state.back.words}`;
@@ -1041,6 +1075,7 @@ function updatePlaceBar() {
     // the first round's day slider for a one-world sky; the real date and "now" under a star system
     updateClockBar(ground ? place.zone : null);
     if (ground) { renderSkyRule(place.zone); renderGameFrame(place.zone); }
+    else renderZoneHead(place.zone);
     $('timeOut').textContent = clockText(state.hours);
     if (+$('time').value !== state.hours) $('time').value = state.hours;
     $('play').textContent = state.playing ? 'Pause' : 'Play';
@@ -1049,8 +1084,8 @@ function updatePlaceBar() {
     $('fovOut').textContent = Math.round(placeView.view.fov) + '°';
     $('lookGroup').textContent = place.space ? `In orbit · ${state.skies.get(place.zone)?.title || worldName(place.zone)}` : `From the ground · ${worldName(place.zone)}`;
     $('lookName').textContent = nameOfPick(place);
-    $('hint').textContent = ground ? 'Drag to look round · wheel to narrow or widen the view · click a body, or its row at the left, to pick it · F turns to the picked one.' : 'Drag to look round · wheel to narrow or widen the view · click a body to choose its place · F turns to the chosen one.';
-    if (ground) renderSkyList();
+    $('hint').textContent = 'Drag to look round · wheel to narrow or widen the view · click a body, or its row at the left, to pick it · F turns to the picked one.';
+    renderSkyList();
     // (the word about a body under the horizon stands over the bar, however many lines it takes)
     placeView.foot = $('placebar').offsetHeight ? $('placebar').offsetHeight + 30 : 0;
   } else {
@@ -2134,7 +2169,7 @@ function partsSection(look) {
 /**
  * Wave 5: a look's space volume, glowing gas drawn as a true volume (volume.js), round the body or with
  * no body (its Surface layer off). Every dial is live but the billows' size, which makes its noise volume
- * again a moment after it stops. Its quality is the "Gas" dial over the stage.
+ * again a moment after it stops. Its quality is "Gas", in the View box over the stage.
  */
 function volumeSection(look, choose, group, fresh, pp) {
   const g = look.generated;
@@ -2168,6 +2203,12 @@ function renderInspector() {
   panel.append(el('p', { class: 'note', text: `A look: what a body is (its mesh, pictures, colours, clouds, rings). ${id} · ${look.group}` }));
   if (look.note) panel.append(el('p', { class: 'note', text: look.note }));
   panel.append(whereBox(id));
+  // (a model has its own surface, its own lamps and no layers: what there is to set is the body's, on its page)
+  if (isModelLook(id)) {
+    panel.append(el('p', { class: 'note', text: 'A model, drawn from its own files here and in the game: it has no layers to change. Its size, its place, how it is turned and its light are on the page of the body that wears it (This body).' }));
+    panel.scrollTop = scroll;
+    return;
+  }
   const row = el('div', { class: 'row' });
   row.append(el('button', { type: 'button', class: 'small', onclick: duplicateLook, title: 'A copy under Your own, to try something without losing this' }, 'Duplicate'));
   if (defs[id]) row.append(el('button', { type: 'button', class: 'small', title: 'Put this look back as the defaults have it', onclick: () => { state.looks[id] = defs[id]; setDirty(true); renderLibrary(); show(id); } }, 'Reset to default'));
@@ -2236,7 +2277,7 @@ function airSection(look, id) {
   const from = def?.air ? 'the default' : 'its kind\'s start';
   const all = state.viewer.airAll;
   det.append(el('p', { class: 'note', text: sphere
-    ? `Scattered draws the air itself: a thin limb that glows where the sun lights it and fades across the terminator, the haze over the disc, the sun reaching the ground through it (reddened toward the terminator, the night side dark), clouds lit as clouds with their shadows, the glint on water. Painted draws the look's own rim or halo as before; None, no air. Drawn now: ${drawn}${all !== 'own' ? ` (the Air choice over the stage says "${(AIR_ALL.find(([k]) => k === all) || [all, `${all} for all`])[1]}")` : ''}.`
+    ? `Scattered draws the air itself: a thin limb that glows where the sun lights it and fades across the terminator, the haze over the disc, the sun reaching the ground through it (reddened toward the terminator, the night side dark), clouds lit as clouds with their shadows, the glint on water. Painted draws the look's own rim or halo as before; None, no air. Drawn now: ${drawn}${all !== 'own' ? ` (Air, in the View box over the stage, says "${(AIR_ALL.find(([k]) => k === all) || [all, `${all} for all`])[1]}")` : ''}.`
     : `This look's light is painted in (a dome or a sheet${look.generated?.shape ? ', or a shaped body' : ''}): its air is Painted or None in this wave. Drawn now: ${drawn}.` }));
   const modes = sphere ? AIR_MODES : AIR_MODES.filter(([m]) => m !== 'scattered');
   det.append(control({
@@ -2254,7 +2295,7 @@ function airSection(look, id) {
   }, look, null, ''));
   if (sphere && (own === 'scattered' || drawn === 'scattered')) {
     const cur = state.current?.look === look ? airInfo(state.current) : null;
-    if (cur?.steps) det.append(el('p', { class: 'note gen-info', text: `The march: ${cur.steps} steps (the Air quality over the stage)${cur.tablesMs ? `; its tables made in ${cur.tablesMs.toFixed(0)} ms` : ''}. Units are the game's air record's: km, and per km.` }));
+    if (cur?.steps) det.append(el('p', { class: 'note gen-info', text: `The march: ${cur.steps} steps ("Air, steps", in the View box over the stage)${cur.tablesMs ? `; its tables made in ${cur.tablesMs.toFixed(0)} ms` : ''}. Units are the game's air record's: km, and per km.` }));
     for (const [g, title, note] of [['air', 'The air', 'Its numbers are the game\'s air record\'s, starting from Hillaire\'s Earth with a clear day of 40 km; the tables follow a moment after a dial stops.'], ['light', 'The light on it', 'What the light does at the surface and on the clouds.']]) {
       det.append(el('h4', { text: title }));
       det.append(el('p', { class: 'note', text: note }));
@@ -2317,6 +2358,8 @@ function deleteLook(id) {
   for (const [k, v] of Object.entries(state.uses)) if (v === id) state.uses[k] = null;
   // (and the bodies of his systems that wear it, or a look that is gone stood in the file)
   for (const e of Object.values(state.starSystems)) for (const b of (!e.system || e.system.future ? [] : e.system.bodies)) for (const x of [b, ...(b.members || [])]) if (x.look === id) x.look = null;
+  // (and in his space zones, where such a body follows its system's look again)
+  for (const [zone, z] of Object.entries(state.zoneWays)) for (const [key, own] of Object.entries(z.system?.bodies || {})) if (own.look === id) setOwn(state.zoneWays, zone, key, 'look', null);
   setDirty(true);
   renderLibrary();
   renderPlaces();
@@ -2453,28 +2496,37 @@ const loreAdded = (plan) => (plan.sun ? !!state.zoneEdits[plan.zone]?.sun && sta
 function addZone(id, title, lore, loreId = '') {
   if (!state.added.zones[id] && !state.skies.has(id)) state.added.zones[id] = { title: txt(title, 80) || worldName(id.replace(/^space_/, '')), lore: txt(lore), loreId };
 }
-function addPlace(p, look = '') {
+/** A place of the owner's own, with its look; `aim` turns the view to it (one hung where he looks is there already). */
+function addPlace(p, look = '', aim = true) {
   state.added.places = state.added.places.filter((q) => q.id !== p.id);
   state.added.places.push(p);
   if (look) state.uses[p.id] = look;
-  afterAdding(p.id);
+  afterAdding(p.id, aim);
 }
-function afterAdding(selectId = null) {
+function afterAdding(selectId = null, aim = true) {
   makePlaces();
   setDirty(true);
   renderPlaces();
   renderLibrary();
-  if (selectId && state.placesById.has(selectId)) selectPlace(selectId);
+  // (into the sky on show, that sky is built again with it)
+  const p = selectId && state.placesById.get(selectId);
+  if (p) selectPlace(p.id, state.mode === 'place' && placeView.zone === p.zone ? { rebuild: true, aim } : {});
 }
 function removeAdded(id) {
   state.added.places = state.added.places.filter((q) => q.id !== id);
   delete state.uses[id];
   delete state.placeEdits[id];
   const zone = id.split(':')[0];
-  if (state.added.zones[zone] && !state.added.places.some((q) => q.zone === zone)) { delete state.added.zones[zone]; delete state.zoneEdits[zone]; }
+  forgetPlace(state.zoneWays, zone, id);
+  if (state.added.zones[zone] && !state.added.places.some((q) => q.zone === zone)) { delete state.added.zones[zone]; delete state.zoneEdits[zone]; delete state.zoneWays[zone]; }
   makePlaces();
   setDirty(true);
   renderPlaces();
+  // (out of the sky on show; and that sky is left where nothing of it is left)
+  if (state.mode === 'place' && placeView.zone === zone) {
+    if (keepPick()) selectPlace(state.placeId, { rebuild: true, aim: false });
+    else show(state.currentId);
+  }
 }
 function addFromLore(e) {
   const plan = missingPlan(e);
@@ -2486,7 +2538,7 @@ function addFromLore(e) {
     state.zoneEdits[plan.zone] = { ...(state.zoneEdits[plan.zone] || {}), sun: { ...(state.zoneEdits[plan.zone]?.sun || {}), yaw: s.yaw, pitch: s.pitch } };
     if (state.added.zones[plan.zone]) state.added.zones[plan.zone].sunFrom = e.id;
     afterAdding();
-    setStatus(`${e.name}: the sun of ${plan.zone}, at yaw ${s.yaw}, pitch ${s.pitch} (on the page of any body of the zone, This body).`);
+    setStatus(`${e.name}: the sun of ${plan.zone}, at yaw ${s.yaw}, pitch ${s.pitch} (The sun, in the zone's list).`);
     return;
   }
   const space = plan.zone.startsWith('space_');
@@ -2676,6 +2728,7 @@ function worldPlaceOf(world) {
 function applyViewer() {
   const v = state.viewer;
   if ($('gameLook')) $('gameLook').checked = v.gameLook;
+  if ($('viewSays')) $('viewSays').textContent = v.gameLook ? 'as the game draws it' : 'plain';
   if ($('thunder')) $('thunder').checked = v.thunder;
   if ($('thunderVol')) { $('thunderVol').value = v.thunderVolume; $('thunderVolReset').disabled = Math.abs(v.thunderVolume - VIEWER_DEFAULTS.thunderVolume) < 1e-6; }
   if ($('volQuality')) { $('volQuality').value = v.volumes; $('volQualityReset').disabled = v.volumes === VIEWER_DEFAULTS.volumes; }
@@ -2810,8 +2863,8 @@ function worldOfPick(id) {
   if (p) return p.zone;
   if (typeof id !== 'string') return null;
   const system = id.split(':')[1];
-  if (isHeldKey(id)) return system;
-  if (state.skyWorld && !state.skySpace && systemIdOf(state.skyWorld) === system) return state.skyWorld;
+  if (isHeldKey(id) || isZoneSunKey(id)) return system;
+  if (state.skyWorld && (state.skySpace ? zoneNow(state.skyWorld).ids.has(id) : systemIdOf(state.skyWorld) === system)) return state.skyWorld;
   return starOf(system) ? standOf(system) : null;
 }
 /** The body an id names in a world's sky now, as a place; null where there is none any more. */
@@ -2819,7 +2872,8 @@ function placeNow(id = state.placeId, world = state.skyWorld) {
   if (!id) return null;
   const p = state.placesById.get(id);
   if (p) return p;
-  if (!world || world.startsWith('space_')) return null;
+  if (!world) return null;
+  if (isZone(world)) return zonePlaceNow(world, id);
   if (isHeldKey(id)) { const h = heldOfZone(world).find((x) => x.key === id); return h ? heldPlace(world, h) : null; }
   const c = skyModel(world);
   const at = c && findBody(c.model, systemKey(c, world), id);
@@ -2846,6 +2900,7 @@ function bodyAt(p) {
 const settingsOf = (p) => (p.systemBody || p.held ? p.swg : effective(p, state.placeEdits));
 /** The words a pick goes by: its body's own name, whatever slot of SWG's it stands in. */
 function nameOfPick(p) {
+  if (p.space) return zoneNameOf(p);
   const at = bodyAt(p);
   if (!at) return p.label;
   return at.b.kind === 'group' && at.b.drawn === false ? at.b.name : at.it?.name || at.b.name || at.b.id;
@@ -2876,7 +2931,9 @@ const ownIn = (sys, at) => { const b = at && sys?.bodies.find((x) => x.id === at
 const savedBody = (at) => (at?.id ? ownIn(state.saved.starSystems?.[at.id]?.system || draftSystem(at.id), at) : null);
 /** The look a pick has been given, by its place or its system; null where it wears a stand-in. */
 function givenLook(p, at = bodyAt(p)) {
-  if (p.held || p.stand) return null;
+  if (p.held || p.stand || p.zoneSun) return null;
+  // (a system's body in a zone: its own there, else the system's)
+  if (p.zoneBody) return chosenLook(null, p.zoneBody.own.look || tiedLookOf(p));
   return at ? chosenLook(placeHeld(at), (at.it || at.b).look) : chosenLook(p.id, null);
 }
 /**
@@ -2884,7 +2941,7 @@ function givenLook(p, at = bodyAt(p)) {
  * it is built from the choices as they are (`skyBuilt`): until a change is built it still holds the look before it.
  */
 function wornLook(p, at = bodyAt(p)) {
-  if (p.held || p.stand) return null;
+  if (p.held || p.stand || p.zoneSun) return null;
   const given = givenLook(p, at), own = given && wornLookId(given);
   if (own) return own;
   const drawn = state.skyBuilt === state.build && placeView?.active && placeView.zone === p.zone ? placeView.bodies.find((x) => x.place.id === p.id) : null;
@@ -2900,6 +2957,9 @@ function setPick(p) {
   state.pickBody = at ? at.own : null;
   const worn = wornLook(p, at);
   if (worn) state.currentId = worn;
+  // (a zone's body is the one the System tab opens on, where its system has it)
+  const inZone = p.space && zoneBodyOf(p);
+  if (inZone) { state.sysId = zoneNow(p.zone).over.system; state.sysSel = inZone.key.replace(/#\d+$/, ''); }
   if (!at?.id) return;
   state.sysId = at.id;
   state.sysSel = at.b.id;
@@ -2915,7 +2975,7 @@ function firstPick(world) {
     if (j >= 0) return rowKey(c.model, systemKey(c, world), c.model.items[j].body, j);
   }
   for (const id of [world + ':sun', groundPlaceOf(world)]) if (state.placesById.has(id)) return id;
-  return state.places.find((q) => q.zone === world && !q.unplaced)?.id ?? state.places.find((q) => q.zone === world)?.id ?? null;
+  return state.places.find((q) => q.zone === world && !q.unplaced)?.id ?? state.places.find((q) => q.zone === world)?.id ?? (isZone(world) && state.skies.has(world) ? zoneSunKey(world) : null);
 }
 /**
  * The pick after a change of the choices: the same body while the sky has it (by the id it goes by now), else the world's sun,
@@ -2929,7 +2989,8 @@ function keepPick() {
   const at = c && state.pickBody ? findBody(c.model, key, state.pickBody) : null;
   if (at) state.placeId = rowKey(c.model, key, at.i, at.j);
   else if (placeNow()?.zone !== world) {
-    const id = firstPick(world);
+    // (a zone's body that one of SWG's stands for now is that one)
+    const id = (state.skySpace && zoneNow(world).ids.get(state.placeId)?.pair) || firstPick(world);
     const p = id && placeNow(id);
     if (!p) return false;
     setPick(p);
@@ -2989,7 +3050,7 @@ function standsAt(p, at = bodyAt(p)) {
 function turnToPick() {
   const p = placeNow();
   if (!p) return;
-  if (p.space) { placeView.aim(); return; }
+  if (p.space) { const w = zoneStands(p); if (w) placeView.aimAt(w.dir, w.size, true); return; }
   const at = p.stand ? null : bodyAt(p), w = p.stand ? null : standsAt(p, at);
   // (a belt has no size of its own: the view takes in 24 degrees of sky about its nearest stretch, so its line and its name
   // stand clear of the buttons over the sky)
@@ -3075,7 +3136,8 @@ function setSeeThrough(on) {
 const pickMark = { id: '', name: '', dir: null, size: 1, belt: false, normal: null, drawnHere: false, under: '' };
 function markOfPick() {
   const p = placeNow();
-  if (!p || p.space || p.stand) return null;
+  if (!p || p.stand) return null;
+  if (p.space) return zoneBeltMark(p);
   const at = bodyAt(p), w = standsAt(p, at);
   if (!w) return null;
   const m = pickMark;
@@ -3090,18 +3152,385 @@ function markOfPick() {
   return m;
 }
 
-// ---- the list of every body of a ground sky, in the left column ----
+// ---------------------------------------------------------------------------------------------
+// a space zone: SWG's own bodies, the bodies of its star system round them, and the owner's. What he chose of each zone is
+// `state.zoneWays` (`zoneWays.js` says what a record holds and works out where everything stands, here and in the game;
+// `zoneChoices.js` changes one). A zone's numbers are the zone's alone: nothing here writes to a system or to a ground's sky.
 
-/** The left column: from the ground the sky's list or the looks, by its two tabs; the looks alone everywhere else. */
-function updateLeftColumn(ground) {
-  const pane = ground ? state.left : 'looks';
-  $('leftTabs').hidden = !ground;
+const isZone = (world) => typeof world === 'string' && world.startsWith('space_');
+const zoneTitle = (zone) => state.skies.get(zone)?.title || worldName(zone);
+/** A body of the zone as the pairing reads it: SWG's by the table, one of the owner's by its name. */
+const pairPlace = (p) => (p.invented ? { id: p.id, own: true, name: state.added.places.find((q) => q.id === p.id)?.what || p.what } : { id: p.id });
+/** The look a body of a system wears on the ground, as the game has it. */
+const lookOnGround = (it) => { const l = gameLookOf(it.place, it.look); return (l && wornLookId(l)) || ''; };
+
+/** The zones as last worked out, each until something is changed or the moment moves, and the belts' kit each was last drawn with. */
+const zonesKept = { key: '', made: new Map(), kits: new Map() };
+/**
+ * A zone at its moment: its record, its places, the ground worlds it may hang `under` and the one it is `over`; and with a system,
+ * that system as the zone has it (`at`, `zoneBodies`' answer): the bodies that are the zone's to show by id (`ids`, none while it is
+ * as SWG has it), and which of them each of the zone's own places stands for (`byPair`). Made once a change.
+ */
+function zoneNow(zone) {
+  const key = `${state.sysRev}|${state.zoneT}`;
+  if (zonesKept.key !== key) { zonesKept.key = key; zonesKept.made.clear(); }
+  const made = zonesKept.made.get(zone);
+  if (made) return made;
+  const record = state.zoneWays[zone] || {};
+  const places = state.places.filter((q) => q.zone === zone && !q.stand && !q.unplaced);
+  const under = worldsUnder(zone, systemList().map((id) => [id, starOf(id)]).filter(([, s]) => s?.version === 2), spaceOfWorld);
+  const over = worldOver(under, record.world);
+  const z = { zone, record, places, hide: new Set(record.hide || []), under, over, way: over && record.way === 'system' ? 'system' : 'swg', M: null, st: null, at: null, ids: new Map(), byPair: new Map(), belts: null, hung: null };
+  if (over) {
+    const M = (z.M = starModel(over.system, over.world).model);
+    const st = (z.st = skyAt(M, state.zoneT, makeSkyState(M)));
+    const mp = modelPoseOf(M, st, MOTION_TUNE.distanceSize), sun = zoneSun(zone);
+    const at = (z.at = zoneBodies({
+      system: over.system, M, st, poses: mp.poses, sizes: mp.sizes, spins: mp.kit.spinDeg, sun: skyDirection(sun.yaw, sun.pitch), record,
+      places: places.filter((p) => !z.hide.has(p.id)).map(pairPlace), lookOf: lookOnGround, lookById: (id) => state.looks[id] || null,
+    }));
+    for (const b of at.bodies) if (b.pair) z.byPair.set(b.pair, b);
+    if (z.way === 'system') {
+      for (const b of at.bodies) z.ids.set(b.id, b);
+      z.belts = zoneBelts(M, st, at.turn, at.bodies);
+      // (the band reads its looks again for a new kit: one that says the same is the one it has)
+      const was = zonesKept.kits.get(zone);
+      if (was && z.belts && JSON.stringify(was) === JSON.stringify(z.belts.beltKit)) z.belts.beltKit = was;
+      zonesKept.kits.set(zone, z.belts?.beltKit);
+    }
+  }
+  zonesKept.made.set(zone, z);
+  return z;
+}
+/** The body of the zone's system a pick is, or stands for; null for none. */
+const zoneBodyOf = (p) => p.zoneBody || (p.zoneSun ? null : zoneNow(p.zone).byPair.get(p.id)) || null;
+/** The body of the zone's system one of the zone's own places stands for, as the system has it: the world under the zone among them, which hangs in no ground's sky. */
+const pairedIn = (p) => { const z = zoneNow(p.zone), id = z.at?.pairs.get(p.id); return (id && z.over.sys.bodies.find((x) => x.id === id)) || null; };
+/** The look a system's body has in the system, which its look in a zone is tied to. */
+const tiedLookOf = (p) => (p.zoneBody.belt ? zoneNow(p.zone).M.sys.bodies[p.zoneBody.i].look : p.zoneBody.tied.look) || null;
+/** A zone's sun, or a body of its system, as a place of the moment (never saved); null where there is none now. */
+function zonePlaceNow(zone, id) {
+  const place = (more, swg) => ({
+    id, zone, space: true, picture: null, what: '', invented: true, cycle: 0, pdir: 1, fields: [], from: {}, ...more,
+    swg: { size: 1, yaw: 0, pitch: 0, distance: 1e9, tilt: 0, spin: 0, light: { source: 'zone-sun', azimuth: 150, elevation: 25 }, brightness: 1, ...swg },
+  });
+  if (id === zoneSunKey(zone)) {
+    const s = zoneSun(zone);
+    return state.skies.has(zone) ? place({ kind: 'sun', zoneSun: true, label: 'The sun', shortLabel: 'The sun' }, { size: 12, yaw: s.yaw, pitch: s.pitch, brightness: s.brightness }) : null;
+  }
+  const b = zoneNow(zone).ids.get(id);
+  if (!b || b.pair) return null;
+  const more = { kind: b.belt ? 'belt' : 'body', systemBody: true, zoneBody: b, itemIndex: b.j, label: b.name, shortLabel: b.name, lookId: null };
+  if (b.belt) return place(more, {});
+  return place({ ...more, lookId: (b.row.look && wornLookId(b.row.look)) || gamePresetLookId(b.kind) }, { ...yawPitch(b.row.dir), size: b.row.size, distance: b.row.distance, brightness: b.row.brightness });
+}
+/** What a body of a zone is called: the owner's by his word, SWG's by the body it stands for, else by the lore's name for it. */
+function zoneNameOf(p) {
+  if (p.zoneSun || p.zoneBody) return p.shortLabel;
+  const own = p.added && state.added.places.find((q) => q.id === p.id);
+  if (own) return own.what;
+  const b = pairedIn(p);
+  if (b) return b.name;
+  const lore = loreName(p.id);
+  if (lore && !/^unnamed/i.test(lore)) return lore;
+  if (p.invented) return p.shortLabel;
+  if (!/_moon/.test(p.id)) return capital(p.shortLabel.replace(/^planet_/, '').replace(/_/g, ' '));
+  const moons = zoneNow(p.zone).places.filter((q) => !q.invented && /_moon/.test(q.id) && !pairedIn(q));
+  return moons.length > 1 ? `Unnamed moon ${moons.indexOf(p) + 1}` : 'Unnamed moon';
+}
+/** The kind of body a look is of, for one of the owner's own. */
+function kindOfLook(look) {
+  if (look?.kind === 'model') return 'station';
+  if (look?.generated?.volume) return 'gas';
+  const recipe = look?.generated?.recipe;
+  return !recipe ? 'body' : recipe === 'gasgiant' ? 'giant' : recipe === 'moon' ? 'moon' : 'planet';
+}
+function zoneKindOf(p) {
+  if (p.zoneSun) return 'star';
+  const b = p.zoneBody || pairedIn(p);
+  if (b) return b.kind;
+  return p.invented ? kindOfLook(state.looks[wornLook(p)]) : /_moon/.test(p.id) ? 'moon' : 'planet';
+}
+/** The bodies a zone's sky is built of: SWG's and the owner's but those put away, then its system's that hang in it, each under its name. A belt is no body: the night's band draws it. */
+function zonePlacesOf(zone) {
+  const z = zoneNow(zone);
+  return [
+    ...z.places.filter((p) => !z.hide.has(p.id) && hangs(p)).map((p) => ({ ...p, shortLabel: zoneNameOf(p) })),
+    ...[...z.ids.values()].filter((b) => b.shown && !b.belt).map((b) => zonePlaceNow(zone, b.id)),
+  ];
+}
+/** What a sky on show was built of: when it is another, the view is built again. */
+const itemsKeyOf = (world) => (isZone(world) ? zonePlacesOf(world).map((p) => `${p.id}|${p.shortLabel}|${wornIn(p)}`).join(',') : skyItemsKey(world));
+const wornIn = (p) => (p.systemBody ? p.lookId : placeLookId(p.id)) || '';
+/** What hangs in a zone, each with its way, its size and its distance, for the words about which stands before which. */
+function hungIn(zone) {
+  const z = zoneNow(zone);
+  return (z.hung ||= zonePlacesOf(zone).map((p) => ({ id: p.id, name: p.shortLabel, ...zoneStands(p) })));
+}
+/** Where a body of a zone stands: its way, its size across and its distance. */
+function zoneStands(p) {
+  if (p.zoneBody?.belt) {
+    const z = zoneNow(p.zone);
+    return { dir: turnWay(z.at.turn, beltStretch(z.M, z.st, p.zoneBody.i, _stretch)), size: 24, distance: Infinity };
+  }
+  if (p.zoneBody) return p.zoneBody.row;
+  const e = settingsOf(p);
+  return { dir: skyDirection(e.yaw, e.pitch), size: e.size, distance: e.distance };
+}
+/** A picked belt of the zone's system, as the place view marks it: its name at its nearest stretch and a line along its plane. */
+function zoneBeltMark(p) {
+  if (!p.zoneBody?.belt || !p.zoneBody.shown) return null;
+  const z = zoneNow(p.zone), m = pickMark;
+  m.id = p.id;
+  m.name = p.shortLabel;
+  m.dir = zoneStands(p).dir;
+  m.size = 24;
+  m.belt = true;
+  m.normal = turnWay(z.at.turn, beltNormal(z.M, z.st, p.zoneBody.i));
+  m.drawnHere = false;
+  m.under = '';
+  return m;
+}
+
+/** A zone's record was changed: a step of the history; its sky, its list and its page follow. */
+function zoneEdited() {
+  setDirty(true);
+  refreshSkyIfNeeded();
+  renderBodyPages();
+}
+/** A body of a zone into its sky or out of it: of its system by its own word here, of the owner's put away or brought back. */
+function showInZone(zone, id, on) {
+  const b = zoneNow(zone).ids.get(id);
+  if (b) setOwn(state.zoneWays, zone, b.key, 'shown', on === b.ground ? null : on);
+  else setHidden(state.zoneWays, zone, id, !on);
+  zoneEdited();
+}
+const zoneRowsOf = (zone) => {
+  const z = zoneNow(zone);
+  return zoneRowsFor({ zone, places: z.places.filter(hangs), bodies: [...z.ids.values()], hide: z.record.hide, called: (p) => ({ name: zoneNameOf(p), kind: zoneKindOf(p) }) });
+};
+/** The ground world whose sky a zone's page leads to: the one the zone hangs over, else SWG's own under it; null for none. */
+const groundOfZone = (zone) => zoneNow(zone).over?.world || MAIN_WORLDS.find((w) => state.skies.has(w) && spaceOfWorld(planetOfWorld(w)) === zone) || null;
+const toGroundOf = (world) => selectPlace(firstPick(world), { world });
+const sunMoved = (zone) => Object.keys(state.zoneEdits[zone]?.sun || {}).length > 0;
+/** The zone's sun stands on this page where the game does not have it. */
+const sunKept = (zone) => !state.added.zones[zone] && sunMoved(zone) && !state.zoneWays[zone]?.sunInGame;
+
+/** The head of a zone's list: how it is filled, and what of it is not as in the game. */
+function renderZoneHead(zone) {
+  const z = zoneNow(zone), name = z.over && systemName(z.over.sys);
+  $('gameFrame').hidden = true;
+  $('skyHeadSystem').textContent = z.way === 'system' ? `With the ${name}'s bodies` : state.added.zones[zone] ? 'A zone of yours' : 'As SWG has it';
+  const out = [];
+  if (z.way === 'system' && !starApplied(z.over.system)) out.push(`the ${name} is not applied, so its bodies are here alone`);
+  if (sunKept(zone)) out.push('the sun is moved on this page alone');
+  $('skyHeadGame').hidden = !out.length;
+  const box = $('skyRule'), ground = groundOfZone(zone);
+  box.textContent = '';
+  if (out.length) box.append(el('span', { class: 'notgame', text: `Not as in the game: ${andList(out)}.` }));
+  if (ground) box.append(btn(`${worldName(ground)} from the ground`, 'The sky of the world under this zone', () => toGroundOf(ground)));
+  if (z.over) box.append(btn('Fly over the system', 'The whole system from outside, its orbits as lines', () => openSystemView(z.over.system, z.over.world)));
+}
+/** The list's chips and second lines in a zone, and the picked body's own line: only the words that changed. */
+function refreshZoneWords(zone, say) {
+  say($('skyHeadNow'), `${zoneTitle(zone)} · in orbit`);
+  const behind = (id) => { const row = hungIn(zone).find((x) => x.id === id); return row ? coveredBy(row, hungIn(zone)) : ''; };
+  const across = (v) => `${v >= 10 ? v.toFixed(0) : v >= 1 ? v.toFixed(1) : v.toPrecision(1)}°`;
+  const page = placeNow();
+  if (page && $('zoneSay')) {
+    const w = zoneStands(page), hid = behind(page.id), there = hungIn(zone).some((x) => x.id === page.id);
+    say($('zoneSay'), page.zoneSun ? 'Lights every body of the zone.' : page.zoneBody?.belt ? (page.zoneBody.shown ? 'A band round the sky.' : 'Not in this zone\'s sky.')
+      : `${across(w.size)} across${hid ? `, behind ${hid}` : ''}.${there ? '' : ' Not in this zone\'s sky.'}`);
+  }
+  if ($('skyPane').hidden) return;
+  for (const r of skyList.rows) {
+    const n = skyList.nodes.get(r.id);
+    if (!n) continue;
+    const p = placeNow(r.id);
+    let chip = '', cls = '', sub = r.kind;
+    if (r.section === 'off') { chip = r.why === 'hidden' ? 'Hidden' : 'Not drawn'; cls = ' out'; }
+    else if (p && !p.zoneSun && !r.belt) { chip = across(zoneStands(p).size); cls = ' up'; const hid = behind(r.id); if (hid) { cls = ''; sub += ` · behind ${hid}`; } }
+    if (p?.zoneBody && untied(p.zoneBody.own)) sub += ' · changed here';
+    if (p?.zoneSun && sunMoved(zone)) sub += sunKept(zone) ? ' · moved on this page' : ' · moved';
+    say(n.chip, chip);
+    n.chip.hidden = !chip;
+    if (n.chip.className !== 'hchip' + cls) n.chip.className = 'hchip' + cls;
+    say(n.sub, sub);
+  }
+}
+
+// ---- a body added to a zone ----
+
+/** How large a body added to a zone starts, in degrees across: large enough to know it by its look. One of the zone's own system starts as large as the system has it from there, where that is not too small to find. */
+const ADDED_SIZE = 8, ADDED_LEAST = 1;
+function zoneAddMenu(zone) {
+  const z = zoneNow(zone);
+  const groups = new Map(LIST_GROUPS.map((g) => [g, []]));
+  for (const [id, l] of Object.entries(state.looks)) groups.get(listGroupOf(id, l))?.push([id, l.name]);
+  return addMenu({
+    el, btn, add: (value) => addToZone(zone, value),
+    groups: addable({
+      systems: systemList().map((id) => [id, starOf(id)?.name, starOf(id)]).filter(([, , s]) => s?.version === 2),
+      own: z.over ? { id: z.over.system, bodies: z.at.bodies, pairs: z.at.pairs, hung: z.way === 'system' } : null,
+      looks: [['Models', groups.get('Models') || []], ...[...groups].filter(([g]) => g !== 'Models')],
+    }),
+  });
+}
+/** What was chosen in the add box, hung in the middle of the view, or beside what he added there before: a place of the owner's own in this zone, which changes nothing else. */
+function addToZone(zone, value) {
+  openAddMenu(false);
+  const z = zoneNow(zone), [what, a, ...b] = value.split(':');
+  if (what === 'hang') {
+    // (one of the zone's own system, which hangs here already: where the system has it)
+    state.placeId = `system:${z.over.system}:${a}`;
+    showInZone(zone, state.placeId, true);
+    turnToPick();
+    return;
+  }
+  let name = '', look = '', size = ADDED_SIZE;
+  if (what === 'look') { look = [a, ...b].join(':'); name = state.looks[look].name; }
+  else {
+    const [id, nth] = b.join(':').split('#'), body = starOf(a).bodies.find((x) => x.id === id), one = nth ? body.members[nth - 1] : body;
+    name = one.name || body.name;
+    const place = (one.places || []).find((q) => chosenLook(q, null)) || null;
+    look = gameLookOf(place, one.look) || placeholderFor(a, { id, name, place }) || gamePresetLookId(body.kind) || '';
+    const here = a === z.over?.system ? z.at.bodies.find((x) => x.key === b.join(':')) : null;
+    if (here?.tied) size = Math.max(ADDED_LEAST, Math.round(here.tied.size * 10) / 10);
+  }
+  const near = Math.min(...z.places.filter((p) => !p.invented).map((p) => settingsOf(p).distance));
+  const round = (v) => Math.round(v * 10) / 10;
+  const pitch = Math.max(-89, Math.min(89, placeView.view.pitch));
+  const yaw = clearSpot(placeView.view.yaw, pitch, size, z.places.filter((p) => p.added && !z.hide.has(p.id)).map(settingsOf));
+  addPlace({
+    id: addedId(zone, name, (id) => state.placesById.has(id)), zone, what: txt(name, 120), kind: 'body', lore: '', loreId: '',
+    // (before SWG's own bodies, so it is seen where it is hung)
+    start: { size, yaw: round(((yaw + 540) % 360 + 360) % 360 - 180), pitch: round(pitch), distance: Number.isFinite(near) ? Math.round(near * 0.7) : 600 },
+  }, look, false);
+}
+
+// ---- a zone's pages ----
+
+function zoneBoxOf(zone) {
+  const z = zoneNow(zone), ground = groundOfZone(zone), sun = !state.added.zones[zone];
+  const change = (fn) => { changeZone(state.zoneWays, zone, fn); zoneEdited(); };
+  return zoneBox({
+    el, btn, zone: zoneTitle(zone), own: !sun, system: z.over?.sys.name || '', way: z.way, adds: !!z.at?.bodies.some((b) => !b.pair),
+    under: z.under.map((w) => [w.world, worldName(w.world)]), over: z.over?.world || '',
+    moment: momentWords(msOfRealDays(state.zoneT)), applied: starApplied(z.over?.system), untied: ownCount(z.record),
+    sun: { swg: sun && !unconverted(zone), moved: sunMoved(zone), sent: !!z.record.sunInGame },
+    ground: ground ? worldName(ground) : '',
+    spaceOf: fold('spaceOf', 'Which worlds it is the space of…', (box) => box.append(spaceOfBox(zone))),
+    setWay: (way) => change((r) => { r.way = way; }),
+    setOver: (world) => change((r) => { if (world === z.under[0].world) delete r.world; else r.world = world; }),
+    now: () => { state.zoneT = realDays(Date.now()); updatePlaceBar(); renderPlacePanel(); refreshWordsSoon(); },
+    apply: () => applyStar(z.over.system),
+    sendSun: (on) => change((r) => { r.sunInGame = on; }),
+    toGround: () => toGroundOf(ground), toSystem: () => openSystemView(z.over.system, z.over.world),
+    tieAll: () => { tieAll(state.zoneWays, zone); zoneEdited(); },
+  });
+}
+const momentWords = (ms) => { const d = new Date(ms); return `${dayName(ms)}, ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+/** The page of a zone's sun, or of a body of the zone, under the box that says how the zone is filled. */
+function zonePage(panel, p) {
+  const zone = p.zone, z = zoneNow(zone), hidden = z.hide.has(p.id);
+  const kind = capital(kindWord(zoneKindOf(p)));
+  panel.append(zoneBoxOf(zone));
+  panel.append(el('p', { class: 'eyebrow', text: p.zoneSun ? 'The zone\'s star' : p.zoneBody ? `${kind} of the ${systemName(z.over.sys)}` : `${kind}, ${p.invented ? 'yours' : 'SWG\'s own'}` }), el('div', { class: 'big', title: p.id, text: zoneNameOf(p) }), el('p', { class: 'say', id: 'zoneSay' }));
+  const row = el('div', { class: 'row' }, btn('Turn to it', 'Turns the view to it (F)', turnToPick, ''));
+  if (p.invented && !p.zoneSun && !p.zoneBody) {
+    row.append(btn(hidden ? 'Put it back' : 'Put it away', hidden ? 'Back in this zone\'s sky' : 'Out of this zone\'s sky for now, with all its numbers kept', () => showInZone(zone, p.id, hidden), ''));
+    if (p.added) row.append(btn('Remove it', 'Taken out of this zone for good (a step you can undo)', () => removeAdded(p.id), ''));
+  }
+  panel.append(row);
+  if (p.zoneSun) zoneSunRows(panel, p);
+  else if (p.zoneBody) panel.append(...systemBodyRows(systemBodyContext(p)));
+  else {
+    if (z.over) panel.append(standsForRow(p));
+    lookRows(panel, p, null);
+    panel.append(el('h3', { text: 'In this zone' }));
+    placeSettings(panel, p);
+    panel.append(wordsFold(p));
+  }
+  refreshSkyWords();
+}
+/** Which body of the zone's system one of its own bodies is: that body then hangs here once, and gives it its name. */
+function standsForRow(p) {
+  const z = zoneNow(p.zone), who = { system: z.over.system, sys: z.over.sys, places: z.places.filter((q) => !z.hide.has(q.id)).map(pairPlace) };
+  const now = pairedIn(p)?.id || '', taken = new Set([...z.at.pairs].filter(([q, b]) => b && q !== p.id).map(([, b]) => b));
+  const sel = el('select', { 'aria-label': 'Stands for' }, el('option', { value: '', text: '(none of them)' }));
+  for (const x of z.over.sys.bodies) if (!['star', 'pair', 'belt', 'group'].includes(x.kind)) sel.append(el('option', { value: x.id, text: `${x.name || x.id}${taken.has(x.id) ? ' (now another body here)' : ''}` }));
+  sel.value = now;
+  const set = (key) => { setPair(state.zoneWays, p.zone, p.id, key, who); zoneEdited(); };
+  sel.addEventListener('change', () => set(sel.value));
+  const own = { ...z.record.pairs };
+  delete own[p.id];
+  const start = pairsOf(who.system, who.sys, who.places, own).get(p.id) || '';
+  const back = resetButton({ value: z.over.sys.bodies.find((x) => x.id === start)?.name || 'none of them', from: 'its start' }, null, () => set(start));
+  back.disabled = start === now;
+  return el('div', { class: 'ctl', title: `Which body of the ${systemName(z.over.sys)} this one is. That body is then not hung a second time` }, el('span', { text: 'Stands for' }), sel, el('span'), back);
+}
+/** What the page of a system's body in a zone is handed (`zonePage.js`' `systemBodyRows`). */
+function systemBodyContext(p) {
+  const zone = p.zone, key = p.zoneBody.key, z = zoneNow(zone);
+  return {
+    el, btn, resetButton, system: z.over.sys.name, saved: state.saved.zoneWays?.[zone]?.system?.bodies[key] || {},
+    body: () => zoneNow(zone).ids.get(p.id),
+    set: (field, value) => { setOwn(state.zoneWays, zone, key, field, value); setDirty(true); refreshWordsSoon(); },
+    again: zoneEdited, gameDrawn: !!state.viewer.gameLook, showAsGame: () => { setViewer('gameLook', true); renderPlacePanel(); turnToPick(); },
+    lookSelect, lookName: (id) => state.looks[id]?.name || id, tiedLook: tiedLookOf(p),
+    lookButtons: () => {
+      const worn = wornLook(p), row = el('div', { class: 'row' });
+      if (worn && !isModelLook(worn)) {
+        row.append(btn('Edit this look', 'Its layers, in the Look tab: everything that wears it changes', () => { state.currentId = worn; renderInspector(); markLibrary(); showTab('look'); }),
+          btn('Give it its own copy', 'A copy of the look for this body in this zone alone', () => ownCopy(p, null)));
+      }
+      return row;
+    },
+    inSystem: () => {
+      state.sysSel = key.replace(/#\d+$/, '');
+      openBodies.add(z.over.system + ':' + state.sysSel);
+      openSystemView(z.over.system, z.over.world);
+      $('systemPanel').querySelector('.sysbody.current')?.scrollIntoView({ block: 'start' });
+    },
+    wayOf: (dir) => { const at = yawPitch(dir); return { yaw: Math.round(at.yaw * 10) / 10, pitch: Math.round(at.pitch * 10) / 10 }; },
+  };
+}
+/** The zone's sun: where it stands, its colour and its strength, each from SWG's value. */
+function zoneSunRows(panel, p) {
+  // (with the zone not converted, SWG's own to measure from is not known)
+  if (p.space && unconverted(p.zone)) panel.append(unplacedNote(p.zone));
+  else {
+    const z = zoneSun(p.zone), swg = zoneSunSwg(p.zone);
+    const zEdits = state.zoneEdits[p.zone]?.sun || {}, zSaved = state.saved.zoneEdits[p.zone]?.sun || {};
+    panel.append(el('p', { class: 'note', text: state.added.zones[p.zone] ? 'This zone is yours: its sun goes to the game with it.' : 'Moved, it is moved on this page alone: "Use this sun in the game", above, sends it. The system and the ground keep their own sun.' }));
+    const zrow = (key, label, min, max, step, unit, title) => panel.append(settingRow({
+      label, value: z[key], swgValue: swg[key], savedValue: zSaved[key] ?? swg[key], min, max, step, unit, title, from: swg.from[key], changed: zEdits[key] !== undefined,
+      onSet: (v) => setZoneSunEdit(p.zone, key, v), onReset: () => setZoneSunEdit(p.zone, key, swg[key]),
+    }));
+    zrow('yaw', 'Sun: yaw', -360, 360, 0.5, '°', 'Round the zone: 0 ahead, 90 to the right');
+    zrow('pitch', 'Sun: pitch', -89, 89, 0.5, '°', 'Up or down');
+    panel.append(colourRow({
+      label: 'Sun: colour', value: z.colour, swgValue: swg.colour, savedValue: zSaved.colour ?? swg.colour, from: swg.from.colour, changed: zEdits.colour !== undefined,
+      onSet: (v) => setZoneSunEdit(p.zone, 'colour', v), onReset: () => setZoneSunEdit(p.zone, 'colour', swg.colour),
+    }));
+    zrow('brightness', 'Sun: brightness', 0, 3, 0.01, '', 'How strongly it lights the zone\'s bodies');
+    panel.append(el('p', { class: 'foot', text: `SWG's files never say which star is the sun: the game takes the brightest with a glow (${swg.sunGroup ? `yaw ${swg.sunGroup.yaw}, pitch ${swg.sunGroup.pitch}` : 'none here'}), and its colour is the zone's first light. It lights every body whose Light is "the zone's sun"; a look with its light painted in shows little of it.` }));
+  }
+}
+
+// ---- the list of every body of a sky, in the left column ----
+
+/** The left column: in a sky (a ground's or a zone's) its list or the looks, by its two tabs; the looks alone everywhere else. */
+function updateLeftColumn(sky) {
+  const pane = sky ? state.left : 'looks';
+  $('leftTabs').hidden = !sky;
   $('skyPane').hidden = pane !== 'sky';
   $('lookPane').hidden = pane === 'sky';
   $('leftSky').setAttribute('aria-pressed', pane === 'sky' ? 'true' : 'false');
   $('leftLooks').setAttribute('aria-pressed', pane === 'sky' ? 'false' : 'true');
   $('backToLook').hidden = state.mode !== 'place';
-  const back = state.mode !== 'place' && !!state.skyWorld;
+  // (a zone of his own is gone with the last body in it)
+  const back = state.mode !== 'place' && (state.skies.has(state.skyWorld) || state.places.some((p) => p.zone === state.skyWorld));
   $('backToSky').hidden = !back;
   if (back) $('backToSky').textContent = `← Back to ${state.skySpace ? state.skies.get(state.skyWorld)?.title || worldName(state.skyWorld) : `${possessiveName(state.skyWorld)} sky`}`;
 }
@@ -3137,10 +3566,13 @@ function stepPick(d) {
 }
 
 const SECTIONS = [['sky', 'In the sky'], ['held', 'Held still'], ['swg', 'SWG\'s own, not in the system'], ['added', 'Only on this page'], ['off', 'Hidden or not drawn']];
+/** A space zone's: SWG's own (the sun alone in a zone of his), its star system's (while they hang in it), his. */
+const zoneSections = (zone) => [['swg', state.added.zones[zone] ? 'Its star' : 'SWG\'s own'], ['system', zoneNow(zone).over ? `The ${systemName(zoneNow(zone).over.sys)}'s` : 'The system\'s'], ['added', 'Yours'], ['off', 'Hidden or not drawn']];
 /** What the list holds between two drawings of it: its rows, their nodes, and what it was made from. */
 const skyList = { key: '', rows: [], shown: [], nodes: new Map() };
-/** Every body of a world's sky as rows (skyList.ts), and the look each wears. */
+/** Every body of a world's sky, or of a space zone's, as rows (skyList.ts). */
 function skyRowsOf(world) {
+  if (isZone(world)) return zoneRowsOf(world);
   const c = skyModel(world);
   return rowsFor({
     model: c?.model ?? null, system: c ? systemKey(c, world) : null,
@@ -3149,11 +3581,11 @@ function skyRowsOf(world) {
 }
 /** The list drawn: its nodes only where a row came, went or changed its kind of row, else the pick, the chips and the words. */
 function renderSkyList() {
-  if (state.mode !== 'place' || state.skySpace || !state.skyWorld || $('skyPane').hidden) return;
+  if (state.mode !== 'place' || !state.skyWorld || $('skyPane').hidden) return;
   const world = state.skyWorld;
   const rows = skyRowsOf(world);
   const lookOf = (r) => {
-    if (r.held || r.belt) return '';
+    if (r.held || r.belt || isZoneSunKey(r.id)) return '';
     const p = placeNow(r.id);
     const given = p && givenLook(p);
     return given ? state.looks[given].name : r.star ? 'a sun of ours' : null;
@@ -3168,9 +3600,9 @@ function renderSkyList() {
     const box = $('skyRows'), scroll = box.scrollTop;
     box.textContent = '';
     skyList.shown = [];
-    for (const [section, title] of SECTIONS) {
+    for (const [section, title] of isZone(world) ? zoneSections(world) : SECTIONS) {
       const here = rows.filter((r, n) => r.section === section && (!q || `${r.name} ${r.kind} ${looks[n] || ''}`.toLowerCase().includes(q)));
-      if (!here.length && (section === 'swg' || section === 'added')) continue;
+      if (!here.length && (isZone(world) || section === 'swg' || section === 'added')) continue;
       box.append(el('div', { class: 'sec' }, title, el('span', { text: String(here.length) })));
       for (const r of here) {
         const n = skyRowNode(world, r, looks[rows.indexOf(r)]);
@@ -3200,8 +3632,9 @@ function skyRowNode(world, r, look) {
   let when = null;
   if (r.section !== 'off') {
     const go = (fn) => () => { if (state.placeId !== r.id) pickInSky(r.id); fn(); };
-    if (!r.held) when = btn(r.belt ? 'When it is best' : 'When it is up', 'Moves the clock to the hour it is seen best; a button under the sky brings this hour back', go(goWhenUp));
-    root.append(el('div', { class: 'go' }, btn('Turn to it', 'Turns the view to it; the clock stays', go(turnToPick)), when));
+    // (a zone's bodies stand still: there is no hour to go to)
+    if (!r.held && !isZone(world)) when = btn(r.belt ? 'When it is best' : 'When it is up', 'Moves the clock to the hour it is seen best; a button under the sky brings this hour back', go(goWhenUp));
+    root.append(el('div', { class: 'go' }, btn('Turn to it', `Turns the view to it${isZone(world) ? '' : '; the clock stays'}`, go(turnToPick)), when));
   } else {
     const tick = offTick(world, r);
     if (tick) root.append(tick);
@@ -3218,6 +3651,11 @@ function sayWhen(n, s) {
 }
 /** The tick of a row out of the sky: the body drawn again, or SWG's place shown again; none where another body has its place. */
 function offTick(world, r) {
+  if (isZone(world)) {
+    const cb = el('input', { type: 'checkbox' });
+    cb.addEventListener('change', () => showInZone(world, r.id, true));
+    return el('div', { class: 'go' }, el('label', { title: 'Back in this zone\'s sky (a step you can undo)' }, cb, ' Show'));
+  }
   const c = skyModel(world);
   if (!c?.id || r.why === 'taken' || r.why === 'empty') return null;
   const cb = el('input', { type: 'checkbox', disabled: !!r.hiddenOn });
@@ -3233,8 +3671,9 @@ function openAddMenu(open) {
   box.hidden = !open;
   $('skyAddBtn').setAttribute('aria-expanded', open ? 'true' : 'false');
   if (!open) return;
-  const world = state.skyWorld, c = skyModel(world), id = systemIdOf(world);
   box.textContent = '';
+  if (state.skySpace) { box.append(...zoneAddMenu(state.skyWorld)); return; }
+  const world = state.skyWorld, c = skyModel(world), id = systemIdOf(world);
   const done = (fn) => () => { openAddMenu(false); fn(); };
   if (c?.id && c.sys.bodies.length >= MAX_BODIES2) box.append(el('p', { class: 'foot', text: `The ${systemName(c.sys)} holds all the bodies it can.` }));
   else if (c?.id) {
@@ -3369,9 +3808,10 @@ const beltWords = (s) => (s.stand === 'outside' ? 'low, at dusk and dawn' : 'all
 
 /** The chips and the second lines, the head's two lines and the body's own line: their words alone, and only those that changed. */
 function refreshSkyWords() {
-  if (state.mode !== 'place' || state.skySpace || !state.skyWorld || !placeView.active) return;
+  if (state.mode !== 'place' || !state.skyWorld || !placeView.active) return;
   const say = (n, text) => { if (n && n.textContent !== text) n.textContent = text; };
   const world = state.skyWorld;
+  if (isZone(world)) { refreshZoneWords(world, say); return; }
   const page = placeNow();
   if (page && !$('placePanel').hidden) refreshBodySay(page);
   if ($('skyPane').hidden) return;
@@ -3452,7 +3892,7 @@ async function selectPlace(id, { rebuild = false, aim = true, world = null } = {
   state.skySpace = p.space;
   state.mode = 'place';
   state.dropper = null;
-  if (entered) { state.back = null; state.left = 'sky'; placeView.setSeeThrough(false); }
+  if (entered) { state.back = null; state.left = 'sky'; placeView.setSeeThrough(false); if (p.space) state.zoneT = realDays(Date.now()); }
   // the System tab opens on this world's own system, stood on this world
   const system = p.space ? null : systemIdOf(p.zone);
   if (system && zoneChanged) { state.sysId = system; state.sysStand[system] = p.zone; }
@@ -3505,6 +3945,11 @@ async function selectPlace(id, { rebuild = false, aim = true, world = null } = {
     worldLook: () => { const lid = worldPlace ? state.uses[worldPlace] : null; return lid ? state.looks[lid] || null : null; },
     // the pick, for what the view holds no body of (a belt, a sun of the game's dome) and the word under the horizon
     pick: markOfPick,
+    // in a zone, how a body of its star system hangs, and that system's belts: the very rows the game hangs
+    zoneRow: (pid) => (p.space ? zoneNow(p.zone).ids.get(pid)?.row || null : null),
+    zoneBelts: () => (p.space ? zoneNow(p.zone).belts : null),
+    // and the worlds the zone is the space of, SWG's own of it first
+    zoneWorlds: (zone) => [PLANETS.find((q) => q.id === zone)?.space ?? '', ...spaceWorlds().filter((w) => spaceOfWorld(w.id) === zone).map((w) => w.id)],
   };
   const worldPlace = p.space ? null : worldPlaceOf(p.zone);
   // (the GPU port's pass 2, wave 4b) drawn as the game does from the ground, the game's bodies alone: SWG's own places (none
@@ -3517,8 +3962,8 @@ async function selectPlace(id, { rebuild = false, aim = true, world = null } = {
     ctx.count = () => gameCountOf(p.zone);
   }
   // (a world of his's ground is never drawn: it is where its sky is seen from)
-  const places = asGame ? gamePlacesOf(p) : [...state.places.filter((q) => q.zone === p.zone && !q.stand && hangs(q)), ...(p.space ? [] : systemPlaces(p.zone))];
-  state.skyItemsKey = p.space ? '' : skyItemsKey(p.zone);
+  const places = p.space ? zonePlacesOf(p.zone) : asGame ? gamePlacesOf(p) : [...state.places.filter((q) => q.zone === p.zone && !q.stand && hangs(q)), ...systemPlaces(p.zone)];
+  state.skyItemsKey = itemsKeyOf(p.zone);
   const lookOfPlace = ctx.lookOf;
   ctx.lookOf = (pid) => { const sp = places.find((q) => q.id === pid && q.systemBody); if (!sp) return lookOfPlace(pid); return sp.lookId && state.looks[sp.lookId] ? { id: sp.lookId, look: state.looks[sp.lookId] } : null; };
   const effOf = ctx.effective;
@@ -3526,7 +3971,7 @@ async function selectPlace(id, { rebuild = false, aim = true, world = null } = {
   const sun = p.space ? zoneSunSwg(p.zone) : null;
   let ok;
   try {
-    ok = await placeView.open({ zone: p.zone, space: p.space, places, stars: sun ? { groups: sun.groups, sunGroup: sun.sunGroup } : null, selected: state.placeId, ctx, rebuild, aim: aim && p.space });
+    ok = await placeView.open({ zone: p.zone, space: p.space, places, stars: sun ? { groups: sun.groups, sunGroup: sun.sunGroup } : null, selected: state.placeId, ctx, rebuild });
   } catch (e) {
     console.error(e);
     if (token === state.build) setStatus(`Could not build ${p.zone}: ${e.message}`, true);
@@ -3539,7 +3984,7 @@ async function selectPlace(id, { rebuild = false, aim = true, world = null } = {
   if (worn && worn !== state.currentId) { state.currentId = worn; renderInspector(); markLibrary(); renderBodyPagesSoon(); }
   // (the GPU port's pass 2, wave 4b) the bodies held still in this ground sky, before the first frame of it
   placeView.setHeld(p.space ? [] : heldOfZone(p.zone));
-  if (aim && !p.space) turnToPick();
+  if (aim) turnToPick();
   placeView.frame(state.clock);
   try { await S.renderer.compileAsync(S.scene, S.camera); } catch (e) { console.warn('[viewer] compile:', e); }
   if (token !== state.build) return;
@@ -3598,13 +4043,16 @@ function savedButton(saved, current, step, unit, onBack) {
   return resetButton({ value: saved, from: 'as saved' }, current, () => { onBack(saved); renderPlacePanel(); renderPlaces(); refreshWordsSoon(); });
 }
 
-function settingRow({ label, value, swgValue, savedValue, min, max, step, unit = '', from, changed, onSet, onReset, title }) {
+// (`start`: a place of the owner's own, which has a start and none of SWG's)
+function settingRow({ label, value, swgValue, savedValue, min, max, step, unit = '', from, changed, onSet, onReset, title, start = false }) {
   const input = el('input', { type: 'range', min, max, step });
   input.value = value;
   const out = el('output', { text: fmt(value, step) + unit });
   const swgText = swgValue === null || swgValue === undefined ? '' : fmt(swgValue, step) + unit;
-  const reset = el('button', { type: 'button', class: 'small swg' + (changed ? ' changed' : ''), title: `Back to SWG's: ${swgText}${from ? ' (' + from + ')' : ''}` }, 'SWG\'s');
-  reset.disabled = !changed;
+  // (a value set to what it started from is no change to take back)
+  const off = changed && !same(+value, swgValue);
+  const reset = el('button', { type: 'button', class: 'small swg' + (off ? ' changed' : ''), title: start ? `Back to its start: ${swgText}` : `Back to SWG's: ${swgText}${from ? ' (' + from + ')' : ''}` }, start ? 'Start' : 'SWG\'s');
+  reset.disabled = !off;
   const back = savedValue === undefined ? el('span') : savedButton(savedValue, value, step, unit, onSet);
   input.addEventListener('input', () => {
     out.textContent = fmt(input.value, step) + unit;
@@ -3655,6 +4103,12 @@ function renderPlacePanel() {
     panel.append(el('p', { class: 'note', text: 'No body is open. Go to a sky with "View" in All skies, or from a look\'s page: every body of it is then in the list at the left, and the one you pick is here, with its own settings.' }));
     return;
   }
+  // (a space zone's: the zone's own box, and the body under it)
+  if (p.space && !p.unplaced) {
+    zonePage(panel, p);
+    panel.scrollTop = scroll;
+    return;
+  }
   const at = bodyAt(p);
   if (p.space || p.stand) panel.append(el('div', { class: 'place-head' }, el('strong', { text: p.label }), el('code', { text: p.id })));
   else bodyHead(panel, p, at);
@@ -3688,17 +4142,15 @@ function renderPlacePanel() {
     return;
   }
 
-  if (p.space) {
-    panel.append(wordsBox(p));
-    const lore = loreBox(p);
-    if (lore) panel.append(lore);
-  } else notInSystem(panel, p);
+  notInSystem(panel, p);
   lookRows(panel, p, at);
-  panel.append(el('h3', { text: p.space ? 'This place only' : `From ${worldName(p.zone)}` }));
+  panel.append(el('h3', { text: `From ${worldName(p.zone)}` }));
   placeSettings(panel, p);
-  if (!p.space) panel.append(fold('words', 'Its light, its lore, where it goes…', (box) => { box.append(wordsBox(p)); const lore = loreBox(p); if (lore) box.append(lore); }));
+  panel.append(wordsFold(p));
   panel.scrollTop = scroll;
 }
+/** Under a body's settings: its light and its lore, folded. */
+const wordsFold = (p) => fold('words', 'Its light, its lore, where it goes…', (box) => { box.append(wordsBox(p)); const lore = loreBox(p); if (lore) box.append(lore); });
 
 // ---- this body's page: its head, its look, and a body of the star system the sky follows ----
 
@@ -3781,9 +4233,12 @@ function lookRows(panel, p, at) {
   if (!given && !star) {
     // (the game leaves a body in one of SWG's places to SWG's picture, and gives one with no place its kind's first preset)
     const preset = p.systemBody ? gamePresetLookId(at.b.kind) : null;
-    panel.append(el('p', { class: 'note standin', text: `Wearing a stand-in${worn ? ` ("${state.looks[worn].name}")` : ''}. ${p.systemBody ? `The game draws ${preset ? `"${state.looks[preset].name}"` : 'a plain moon'} until you choose.` : 'The game draws SWG\'s own picture until you choose.'}` }));
+    const until = p.systemBody ? `The game draws ${preset ? `"${state.looks[preset].name}"` : 'a plain moon'} until you choose.` : p.space && p.invented ? 'The game leaves it out until you choose.' : 'The game draws SWG\'s own picture until you choose.';
+    panel.append(el('p', { class: 'note standin', text: `Wearing a stand-in${worn ? ` ("${state.looks[worn].name}")` : ''}. ${until}` }));
   }
   const row = el('div', { class: 'row' });
+  // (a model's look has nothing to edit, and no copy of it can be made)
+  if (worn && isModelLook(worn)) return;
   if (worn) row.append(btn('Edit this look', 'Its layers, in the Look tab: changes show here at once', () => { state.currentId = worn; renderInspector(); markLibrary(); showTab('look'); }));
   if (worn && !given && !star) row.append(btn('Keep this look', 'Chooses the stand-in it wears now, so the game draws it too', () => wearLookHere(p, worn, at)));
   if (worn) row.append(btn('Give it its own copy', 'A copy of the look for this body alone, named for it: then changing it changes nothing else', () => ownCopy(p, at)));
@@ -3836,16 +4291,16 @@ function systemBodyPage(panel, p, at) {
   panel.append(foot);
 }
 
-/** A place's own settings, each from SWG's value: its size, its place in the sky, its tilt, spin, brightness and light, and a space zone's sun. */
+/** A place's own settings, each from SWG's value: its size, its place in the sky, its tilt, spin, brightness and light. */
 function placeSettings(panel, p) {
   const e = effective(p, state.placeEdits);
   const edits = state.placeEdits[p.id] || {};
-  panel.append(el('p', { class: 'note', text: p.invented ? 'Not in SWG\'s files: every setting starts from our own starting value, and "SWG\'s" returns to it.' : 'Every setting starts from SWG\'s own value (hover "SWG\'s" to see it and where it comes from), and changes this place alone.' }));
+  panel.append(el('p', { class: 'note', text: p.invented ? 'Not in SWG\'s files: every setting starts from a value of ours, and "Start" returns to it.' : 'Every setting starts from SWG\'s own value (hover "SWG\'s" to see it and where it comes from), and changes this place alone.' }));
   const savedEdits = state.saved.placeEdits[p.id] || {};
   const num = (field, label, min, max, step, unit, title) => {
     if (!p.fields.includes(field)) return;
     panel.append(settingRow({
-      label, value: e[field], swgValue: p.swg[field], savedValue: savedEdits[field] ?? p.swg[field], min, max, step, unit, title, from: p.from?.[field], changed: edits[field] !== undefined,
+      label, value: e[field], swgValue: p.swg[field], savedValue: savedEdits[field] ?? p.swg[field], min, max, step, unit, title, from: p.from?.[field], changed: edits[field] !== undefined, start: p.invented,
       onSet: (v) => setPlaceEdit(p, field, v), onReset: () => setPlaceEdit(p, field, p.swg[field]),
     }));
   };
@@ -3874,6 +4329,8 @@ function placeSettings(panel, p) {
   if (held && !held.applied) panel.append(el('p', { class: 'note', text: `${heldWords} The direction here is SWG's rule's, which the game draws until you apply the system.` }));
   if (!p.space) panel.append(el('p', { class: 'note', text: 'Tilt, spin, brightness and light are for this page\'s own picture: the game reads none of them in a ground sky.' }));
   num('tilt', 'Tilt', -90, 90, 0.5, '°', 'A sphere\'s axis leans; a dome or picture turns in view. SWG\'s pictures do not lean: 0');
+  // (a model stands as it is hung: which side of it shows is one of its numbers)
+  if (isModelLook(placeLookId(p.id))) num('turn', 'Turn', -180, 180, 1, '°', 'Which side of it shows: round its own pole');
   num('spin', 'Spin', -20, 20, 0.1, '°/s', 'How fast it turns. SWG\'s sky pictures and zone planets do not turn: 0');
   num('brightness', 'Brightness', 0, 3, 0.01, '', 'This body\'s own brightness. SWG draws its pictures as they are: 1');
 
@@ -3886,7 +4343,7 @@ function placeSettings(panel, p) {
   // whole light back (source and angle), so nothing changed is left out of sight.
   const lchanged = !!edits.light;
   const swgLight = LIGHT_NAMES[p.swg.light.source] + (p.swg.light.source === 'fixed' ? ` from ${Math.round(p.swg.light.azimuth)}° round, ${Math.round(p.swg.light.elevation)}° toward you` : '');
-  const lreset = el('button', { type: 'button', class: 'small swg' + (lchanged ? ' changed' : ''), title: `Back to SWG's: ${swgLight}${p.from?.light ? ' (' + p.from.light + ')' : ''}` }, 'SWG\'s');
+  const lreset = el('button', { type: 'button', class: 'small swg' + (lchanged ? ' changed' : ''), title: p.invented ? `Back to its start: ${swgLight}` : `Back to SWG's: ${swgLight}${p.from?.light ? ' (' + p.from.light + ')' : ''}` }, p.invented ? 'Start' : 'SWG\'s');
   lreset.disabled = !lchanged;
   lsel.addEventListener('change', () => { setPlaceLightEdit(p, 'source', lsel.value); renderPlacePanel(); renderPlaces(); });
   lreset.addEventListener('click', () => { clearPlaceLight(p); renderPlacePanel(); renderPlaces(); });
@@ -3903,7 +4360,7 @@ function placeSettings(panel, p) {
   panel.append(el('div', { class: 'ctl pctl', title: 'Where the light on this body comes from' }, el('span', { text: 'Light' }), lsel, el('span'), lreset, lback));
   const keptAngle = edits.light && (edits.light.azimuth !== undefined || edits.light.elevation !== undefined);
   if (e.light.source !== 'fixed' && keptAngle) {
-    panel.append(el('p', { class: 'note', text: `A fixed angle you set (from ${Math.round(e.light.azimuth)}° round its disc, ${Math.round(e.light.elevation)}° toward you) is kept for when "${LIGHT_NAMES.fixed}" is chosen again, and is saved with this place. "SWG's" on the Light row clears it.` }));
+    panel.append(el('p', { class: 'note', text: `A fixed angle you set (from ${Math.round(e.light.azimuth)}° round its disc, ${Math.round(e.light.elevation)}° toward you) is kept for when "${LIGHT_NAMES.fixed}" is chosen again, and is saved with this place. "${p.invented ? 'Start' : 'SWG\'s'}" on the Light row clears it.` }));
   }
   if (e.light.source === 'fixed') {
     for (const [key, label, min, max, title] of [
@@ -3911,34 +4368,10 @@ function placeSettings(panel, p) {
       ['elevation', 'Light: toward you', -89, 89, 'How far toward you: 90 lights its whole face (full), 0 half of it, -90 lights only its far side (new)'],
     ]) {
       panel.append(settingRow({
-        label, value: e.light[key], swgValue: p.swg.light[key], savedValue: savedEdits.light?.[key] ?? p.swg.light[key], min, max, step: 1, unit: '°', title, changed: edits.light?.[key] !== undefined,
+        label, value: e.light[key], swgValue: p.swg.light[key], savedValue: savedEdits.light?.[key] ?? p.swg.light[key], min, max, step: 1, unit: '°', title, changed: edits.light?.[key] !== undefined, start: p.invented,
         onSet: (v) => setPlaceLightEdit(p, key, v), onReset: () => setPlaceLightEdit(p, key, p.swg.light[key]),
       }));
     }
-  }
-
-  // a zone's sun (with the zone not converted, SWG's own to measure from is not known)
-  if (p.space && unconverted(p.zone)) panel.append(unplacedNote(p.zone));
-  else if (p.space) {
-    const z = zoneSun(p.zone);
-    const swg = zoneSunSwg(p.zone);
-    const zEdits = state.zoneEdits[p.zone]?.sun || {};
-    panel.append(el('h3', { text: `The zone's sun (${p.zone})` }));
-    panel.append(el('p', { class: 'note', text: `One sun for the whole zone: every body here whose Light is "the zone's sun" is lit from it, and its star picture moves with it. SWG's files never say which star is the sun: the game takes the brightest with a glow (${swg.sunGroup ? `yaw ${swg.sunGroup.yaw}, pitch ${swg.sunGroup.pitch}` : 'none here'}), and its colour is the zone's first light. A body whose look carries its light painted in (a menu circle, or a painted shell over its lit layers) shows little or none of this sun: the words at the top say which of its layers take it.` }));
-    const zSaved = state.saved.zoneEdits[p.zone]?.sun || {};
-    const zrow = (key, label, min, max, step, unit, title) => panel.append(settingRow({
-      label, value: z[key], swgValue: swg[key], savedValue: zSaved[key] ?? swg[key], min, max, step, unit, title, from: swg.from[key], changed: zEdits[key] !== undefined,
-      onSet: (v) => setZoneSunEdit(p.zone, key, v), onReset: () => setZoneSunEdit(p.zone, key, swg[key]),
-    }));
-    zrow('yaw', 'Sun: yaw', -360, 360, 0.5, '°', 'Round the zone: 0 ahead, 90 to the right');
-    zrow('pitch', 'Sun: pitch', -89, 89, 0.5, '°', 'Up or down');
-    panel.append(colourRow({
-      label: 'Sun: colour', value: z.colour, swgValue: swg.colour, savedValue: zSaved.colour ?? swg.colour, from: swg.from.colour, changed: zEdits.colour !== undefined,
-      onSet: (v) => setZoneSunEdit(p.zone, 'colour', v), onReset: () => setZoneSunEdit(p.zone, 'colour', swg.colour),
-    }));
-    zrow('brightness', 'Sun: brightness', 0, 3, 0.01, '', 'How strongly it lights the zone\'s bodies');
-    // (row 23d) which ground worlds this zone is the space of
-    panel.append(spaceOfBox(p.zone));
   }
 }
 
@@ -3974,6 +4407,8 @@ function setWorldSpace(world, zone) {
   if (zone === (swgSpaceZoneId(world) || '')) delete state.grounds[world];
   else state.grounds[world] = zone;
   setDirty(true);
+  // (a zone's star system is that of the worlds under it)
+  refreshSkyIfNeeded();
   renderPlacePanel();
 }
 function spaceOfBox(zone) {
@@ -4096,7 +4531,7 @@ function heldRows(zone, h) {
   const row = el('div', { class: 'row' }, el('button', { type: 'button', class: 'small', title: 'Take it out of this sky', onclick: () => editHeld(zone, (b) => { delete b[h.id]; }) }, 'Remove it'));
   if (his) row.append(el('button', { type: 'button', class: 'small', title: 'All that is held still in this sky back to SWG\'s own (Endor: the Death Star at stage 1; elsewhere nothing)', onclick: () => { delete state.held[zone]; setDirty(true); heldChanged(); } }, 'All of them back to SWG\'s'));
   out.push(row);
-  out.push(el('p', { class: 'foot', text: `${his ? 'Yours. Save to game sends it.' : 'SWG\'s own, as its environment hangs it. The first change makes it yours.'} It is drawn from SWG's picture in the sky pack, a grey disc until this sky is converted with it.` }));
+  out.push(el('p', { class: 'foot', text: `${his ? 'Yours. Save to game sends it.' : 'SWG\'s own, as its environment hangs it. The first change makes it yours.'} It is drawn ${modelForPicture(h.picture) ? 'as our model of the station, here and in the game' : 'from SWG\'s picture in the sky pack, a grey disc until this sky is converted with it'}.` }));
   return out;
 }
 /** One of SWG's sky pictures hung still in a sky, at SWG's Death Star placement, and picked. */
@@ -4252,7 +4687,7 @@ function refreshNowLine() {
   if (n.textContent !== text) n.textContent = text;
 }
 
-/** Every body of the systems the tab lists that names a look itself, a group's member its own, with the id it is picked by where no place stands for it. */
+/** Every body of the systems the tab lists that names a look itself, a group's member its own, and one given a look of its own in a space zone (`zone`), with the id it is picked by where no place stands for it. */
 function bodyLooks() {
   const out = [];
   for (const system of systemList()) {
@@ -4261,15 +4696,24 @@ function bodyLooks() {
       (b.members || []).forEach((m, k) => { if (m.look) out.push({ look: m.look, system, name: m.name || b.name, places: m.places || [], id: bodyKey(system, b.id, k + 1) }); });
     }
   }
+  for (const [zone, z] of Object.entries(state.zoneWays)) {
+    for (const [key, own] of Object.entries(z.system?.bodies || {})) {
+      const over = own.look && zoneNow(zone).over, body = over && zoneNow(zone).at.bodies.find((x) => x.key === key);
+      if (body) out.push({ look: own.look, system: over.system, zone, name: body.name, places: [], id: body.id });
+    }
+  }
   return out;
 }
-/** Everything that wears a look: its places, and the bodies of the systems that name it with none of those places. */
+/** Everything that wears a look: its places, the bodies held still whose picture stands for the model it is, and the bodies of the systems that name it with none of those places. */
 function wearersList(lookId) {
   const using = state.places.filter((p) => state.uses[p.id] === lookId);
   const at = new Set(using.map((p) => p.id));
+  const model = isModelLook(lookId) ? state.looks[lookId].model : '';
+  const held = !model ? [] : [...new Set([...state.skies.keys(), ...Object.keys(state.held)])].flatMap((w) => heldOfZone(w).filter((h) => modelForPicture(h.picture) === model).map((h) => ({ world: w, h })));
   return [
     ...using.map((p) => ({ id: p.id, place: p, name: loreName(p.id) || p.label, world: p.zone, system: null })),
-    ...bodyLooks().filter((w) => w.look === lookId && !w.places.some((q) => at.has(q))).map((w) => ({ id: w.id, place: null, name: w.name, world: standOf(w.system), system: w.system, places: w.places })),
+    ...held.map(({ world, h }) => ({ id: h.key, place: null, name: h.name, world, held: true, system: null })),
+    ...bodyLooks().filter((w) => w.look === lookId && !w.places.some((q) => at.has(q))).map((w) => ({ id: w.id, place: null, name: w.name, world: w.zone || standOf(w.system), zone: w.zone, system: w.system, places: w.places })),
   ];
 }
 /** The names of what else wears a look, a body once however many places are its, the one asked for left out. */
@@ -4280,8 +4724,9 @@ function wearersOf(lookId, p, at = p ? bodyAt(p) : null) {
   // (a place of SWG's the system hides, by the same name, is this body's own from before it had a place in the system)
   const name = at?.id ? nameOfPick(p) : '';
   for (const q of at?.id ? starOf(at.id).hide : []) if (loreName(q) === name) mine.add(q);
-  // (a space zone's body with its zone, and by its own words where the lore has no name for it)
-  const named = (w) => (w.place?.space ? `${/^unnamed/.test(w.name) ? w.place.shortLabel : w.name} (${state.skies.get(w.world)?.title || w.world})` : w.name);
+  // (a space zone's body with its zone, and by its own words where the lore has no name for it; asked from a zone, whose body often
+  // has the very name, every other with where it is)
+  const named = (w) => (w.place?.space || w.zone ? `${/^unnamed/.test(w.name) ? w.place.shortLabel : w.name} (${state.skies.get(w.world)?.title || w.world}, in orbit)` : p?.space ? `${w.name} (${w.system ? starOf(w.system).name : worldName(w.world)})` : w.name);
   return [...new Set(wearersList(lookId).filter((w) => !mine.has(w.id)).map(named))];
 }
 /** A body of a system from its world's ground: the system previewed where it is not applied. */
@@ -4303,10 +4748,10 @@ function whereBox(id) {
     const p = w.place;
     const ln = p ? loreName(p.id) : '';
     box.append(el('div', { class: 'where-row' + (state.mode === 'place' && w.id === state.placeId ? ' current' : '') },
-      el('span', { class: 'where-name' }, el('span', { class: 'where-label' }, el('strong', { text: p ? p.label : w.name }), ln ? el('span', { class: 'lore-name', title: 'Its name in the lore (lore.js)', text: ln }) : null), el('code', { text: p ? p.id : `${starOf(w.system)?.name || w.system}, no place of SWG's` })),
-      el('button', { type: 'button', class: 'small', title: 'Show it where it will be, with its own page (This body) open', onclick: () => (p ? selectPlace(p.id) : seeBody(w.id, w.system, w.world)) }, p?.space ? 'View in orbit' : 'View from the ground')));
+      el('span', { class: 'where-name' }, el('span', { class: 'where-label' }, el('strong', { text: p ? p.label : w.name }), ln ? el('span', { class: 'lore-name', title: 'Its name in the lore (lore.js)', text: ln }) : null), el('code', { text: p ? p.id : w.held ? `held still in ${possessiveName(w.world)} sky` : w.zone ? `in ${zoneTitle(w.zone)} alone` : `${starOf(w.system)?.name || w.system}, no place of SWG's` })),
+      el('button', { type: 'button', class: 'small', title: 'Show it where it will be, with its own page (This body) open', onclick: () => (p ? selectPlace(p.id) : w.zone || w.held ? selectPlace(w.id, { world: w.world }) : seeBody(w.id, w.system, w.world)) }, p?.space || w.zone ? 'View in orbit' : 'View from the ground')));
   }
-  if (using.length > 1) box.append(el('p', { class: 'note', text: 'Editing this look changes everything above. To change one alone, open it and press "Give it its own copy".' }));
+  if (using.length > 1 && !isModelLook(id)) box.append(el('p', { class: 'note', text: 'Editing this look changes everything above. To change one alone, open it and press "Give it its own copy".' }));
   box.append(el('p', { class: 'note', text: state.mode === 'look'
     ? 'The stage shows this look close up: a preview. Its sun (the sliders under the stage) is not saved; each body has its own size and position on its page (This body).'
     : 'The stage shows the sky; what you change here shows there at once, and on everything else above.' }));
@@ -4328,6 +4773,13 @@ function placesWearing(p, at) {
  * last saved, `v` the look that comes to.
  */
 function wearLook(p, v, at = bodyAt(p), asSaved = false) {
+  // (a system's body in a space zone: its look there alone)
+  if (p.zoneBody) {
+    setOwn(state.zoneWays, p.zone, p.zoneBody.key, 'look', v || null);
+    if (v && p.id === state.placeId) state.currentId = v;
+    zoneEdited();
+    return;
+  }
   const places = placesWearing(p, at), was = asSaved ? savedBody(at) : null;
   if (at?.id) {
     const own = ownIn(editableStar(at.id), at);
@@ -4356,7 +4808,7 @@ function ownCopy(p, at = bodyAt(p)) {
   const srcId = givenLook(p, at) || wornLook(p, at);
   const src = state.looks[srcId];
   if (!src) return;
-  const name = nameOfPick(p);
+  const name = nameOfPick(p) + (p.zoneBody ? ` in ${zoneTitle(p.zone)}` : '');
   // (an id of the letters the game's file takes: bodiesFile.ts' KEY)
   let nid = 'own:' + p.id;
   for (let k = 2; state.looks[nid]; k++) nid = `own:${p.id}.${k}`;
@@ -4632,14 +5084,16 @@ function gameSaveBody() {
   for (const [zone, z] of Object.entries(state.added?.zones || {})) {
     const bodies = {};
     for (const p of state.places) {
-      if (p.zone !== zone || !p.added || !p.space) continue;
+      if (p.zone !== zone || !p.added || !p.space || state.zoneWays[zone]?.hide?.includes(p.id)) continue;
       const e = effective(p, state.placeEdits);
       bodies[p.id] = { name: state.added.places.find((q) => q.id === p.id)?.what || p.id.slice(zone.length + 1), yaw: e.yaw, pitch: e.pitch, size: e.size, distance: e.distance };
     }
     const sun = zoneSun(zone);
     addedZones[zone] = { name: z.title || '', sun: { yaw: sun.yaw, pitch: sun.pitch, colour: sun.colour, brightness: sun.brightness }, bodies };
   }
-  return { looks: state.looks, uses, starSystems: state.starSystems, systems: state.systems, pictures: cleanPictures(state.pictures), worlds: MAIN_WORLDS, twins, held: cleanHeldChoices(state.held), places: cleanPlaceEdits(state.placeEdits), worldAir: cleanWorldAir(state.worldAir), addedZones, grounds: cleanGrounds(state.grounds) };
+  // how his space zones are filled, with what he added to SWG's own and the sun he sends with one
+  const zoneWays = waysForWriter({ ways: state.zoneWays, places: state.places, edits: state.placeEdits, uses, suns: state.zoneEdits, ownZones: state.added?.zones || {}, nameOf: (p) => state.added.places.find((q) => q.id === p.id)?.what || p.what });
+  return { looks: state.looks, uses, starSystems: state.starSystems, systems: state.systems, pictures: cleanPictures(state.pictures), worlds: MAIN_WORLDS, twins, held: cleanHeldChoices(state.held), places: cleanPlaceEdits(state.placeEdits), worldAir: cleanWorldAir(state.worldAir), addedZones, zoneWays, grounds: cleanGrounds(state.grounds) };
 }
 
 /**
@@ -4744,7 +5198,7 @@ async function holdMatch(json) {
 // Version 1 (the first round's `systems`, one per world) still loads and still draws: a world he
 // applied then keeps that sky until he applies its shared system (system.js skyRuleFor). Applying it
 // sets the old one aside for that world: kept in his file, not applied (Undo brings it back). A file
-// without systems loads as it always did. Space zones never move.
+// without systems loads as it always did. A space zone stands still, its system's bodies with it (zoneWays.js).
 
 let orrery = null;
 const openBodies = new Set();
@@ -4946,7 +5400,7 @@ function refreshSkyIfNeeded() {
   // (the GPU port's pass 2, wave 5) drawn as the game does from the ground, an edit of a system the file applies moves the
   // game's motion (the file as it would be read now, made again)
   gameFollows();
-  if (skyItemsKey(placeView.zone) !== state.skyItemsKey) selectPlace(state.placeId, { rebuild: true, aim: false });
+  if (itemsKeyOf(placeView.zone) !== state.skyItemsKey) selectPlace(state.placeId, { rebuild: true, aim: false });
   else { updatePlaceBar(); refreshWordsSoon(); }
 }
 
@@ -5526,7 +5980,7 @@ function renderSystemPanel() {
   pick.value = id || '';
   pick.addEventListener('change', () => { state.sysId = pick.value || null; if (state.mode === 'system' && state.sysId) openSystemView(state.sysId); else renderSystemPanel(); });
   panel.append(el('div', { class: 'ctl' }, el('span', { text: 'System' }), pick, el('span'), el('span')));
-  panel.append(el('p', { class: 'note', text: 'One clockwork model per star, holding every body the lore gives it, on the real clock: every body you do not stand on moves at its own rates, the same for every player; the world you stand on turns once every few hours. A draft waits for every system; the skies of its ground worlds follow it only after you press Apply, which is for all of them at once. Space zones never move.' }));
+  panel.append(el('p', { class: 'note', text: 'One clockwork model per star, holding every body the lore gives it, on the real clock: every body you do not stand on moves at its own rates, the same for every player; the world you stand on turns once every few hours. A draft waits for every system; the skies of its ground worlds follow it only after you press Apply, which is for all of them at once. A space zone stands still: it shows these bodies where its own page says so (This zone\'s sky).' }));
   // a world on show that no system holds: make one of its own
   if (ground && !systemIdOf(ground)) panel.append(el('div', { class: 'row' }, el('span', { text: `${worldName(ground)} is in no system. ` }), btn('Make one of its own', 'Its sun and the world, to add to', () => openSystemView(startOwn(ground), ground))));
   if (!id) return;
@@ -6122,7 +6576,7 @@ window.__viewer = {
     }
   },
   // (the atmosphere brief's wave A) the air, for checks: what the look on show is drawn with, the choice for all and the
-  // quality (as the pill over the stage sets them), and the cost of each form and quality: the view on show drawn `n`
+  // quality (as the View box over the stage sets them), and the cost of each form and quality: the view on show drawn `n`
   // times at a given size and timed to the card's own finish, built again for each, then put back as it was
   airInfo: () => ({ ...airInfo(state.current), choice: { all: state.viewer.airAll, quality: state.viewer.airQuality } }),
   setAir: async (all = 'own', quality = null) => {

@@ -465,7 +465,9 @@ const bits = (v: THREE.Vector4): string => Buffer.from(new Float64Array([v.x, v.
   ok(plan[0].distanceKm === HELD_DISTANCE_KM && plan[1].distanceKm === 0 && plan[2].distanceKm === HELD_RANGE.distanceKm[1] && plan[3].distanceKm === 40000, "a file of before reads the start, nought stays nought (its light as before), a number past the range is held, the rest kept");
   ok(text('src/world/sky.ts').includes('distanceKm: p.distanceKm, dir, quaternion'), "the sky hangs each held card with its distance");
   const mb = text('src/sky/bodies/modelBody.ts');
-  ok(mb.includes('const lit = diffuse.add(spec).mul(nl).mul(sunThrough).mul(shadeU.xyz);') && /const below = diffuse\.mul\(downL\.w\)/.test(mb) && /lamp\.mul\(glowU\.xyz\)/.test(mb), "the model's star light takes the share; its light from below and its lamps keep theirs");
+  // (the model's materials are one drawing for the held station and for the looks: `modelRig.ts`, handed the held body's uniforms)
+  const rig = text('src/sky/bodies/modelRig.ts');
+  ok(rig.includes('const lit = diffuse.add(spec).mul(nl).mul(sunThrough).mul(Lt.shade);') && /const below = diffuse\.mul\(Lt\.below\)/.test(rig) && /const lamps = lamp\.mul\(Lt\.glow\);/.test(rig) && /shade: uniform\(U\.shade\)\.xyz/.test(rig) && mb.includes('modelMeshes(parts, () => uniformLight(this.U))'), "the model's star light takes the share; its light from below and its lamps keep theirs");
   ok(/sh\.heldLight\(MOTION_TUNE\);/.test(mb) && /const shadeMoved = lightMoved\(L, 6, U\.shade\);/.test(mb), 'its frame works the share off the motion and draws its picture again on a step');
   const app = text('viewer/app.js');
   ok(/\['distanceKm', 'Distance \(km\)', 0, 100000, 50,/.test(app), 'the viewer\'s held-body panel has "Distance (km)" among its rows, with their reset and the page\'s undo');

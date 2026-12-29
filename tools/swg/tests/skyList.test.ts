@@ -147,7 +147,7 @@ const cut = (head: string): string => {
   const did1 = (n: string) => (): void => { did.push(n); };
   const run = new Function('state', 'placeView', 'skyModel', 'L', 'heldOfZone', 'wornLook', 'updatePlaceBar', 'showTab', 'renderBodyPages', 'renderInspector', 'markLibrary', 'markPlaces', 'openBodies', `
     const { bodyKey, isHeldKey, findBody, rowKey, memberOf } = L, wornLookId = () => null, bodyPlaceholder = () => null, heldPlace = () => null;
-    ${cut('const systemKey = ')}${cut('function momentPlace(')}${cut('function bodyPlace(')}${cut('function placeNow(')}${cut('function bodyAt(')}${cut("let openedByPick = ")}${cut('function setPick(')}${cut('function pickInSky(')}
+    ${cut('const isZone = ')}${cut('const systemKey = ')}${cut('function momentPlace(')}${cut('function bodyPlace(')}${cut('function placeNow(')}${cut('function bodyAt(')}${cut("let openedByPick = ")}${cut('function setPick(')}${cut('function pickInSky(')}
     return pickInSky;`)(page, { selected: null }, () => at, L, () => [], () => null, did1('bar'), did1('tab'), did1('page'), did1('look'), did1('library'), did1('places'), new Set()) as (id: string) => void;
   for (const id of L.rowsFor({ model: M, system: 'made', places: PLACES as Any }).map((r) => r.id)) {
     run(id);

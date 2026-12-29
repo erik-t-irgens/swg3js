@@ -8,7 +8,7 @@
 // world the nose can never pick, so no world a zone is the space of is a way up with no way back (the fix pass: Talus and Rori).
 //
 // Pure: plain numbers, node runs it as it stands. `landingWorld` allocates nothing; `landingRows` makes the menu's rows (it is
-// asked twice a second while the menu is open, beside the rest of the menu's status).
+// asked twice a second while the menu is open, beside the rest of the menu's status); `homeBodyOf` runs as a zone is hung.
 
 /** A direction: the body's, from the zone's middle, and the ship's nose, both unit and in the game's frame. */
 export interface LandingDir {
@@ -51,6 +51,18 @@ export function landingRows(target: string | null, worlds: readonly { id: string
 export function bodyNamesWorld(name: string, world: string): boolean {
   if (name === world) return true;
   return name.length === world.length + 7 && name.startsWith('planet_') && name.endsWith(world);
+}
+
+/**
+ * The body of the world a zone hangs over, among those it hangs, or null: of `worlds` (SWG's own of the zone first, then every other
+ * it is the space of) the first with a body here. What a station of the zone is lit from below by, in the game and in the viewer.
+ */
+export function homeBodyOf<B extends { name: string }>(bodies: readonly B[], worlds: readonly string[]): B | null {
+  for (const w of worlds) {
+    const b = bodies.find((x) => bodyNamesWorld(x.name, w));
+    if (b) return b;
+  }
+  return null;
 }
 
 /**

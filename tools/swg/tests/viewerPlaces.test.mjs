@@ -40,7 +40,7 @@ const GROUND_SKY = {
   celestials: [{ shader: 'c', size: 1, yaw: 30, pitch: 150, pitchDirection: 1, cycleTime: 0, image: picture('sky/cels_giant.png') }], stars: { count: 5 }, nightSky: { image: picture('sky/nebula.png') }, space: null,
 };
 const EXTRAS = [
-  { id: 'space_here:station', zone: 'space_here', what: 'a station', start: { near: 'space_here:planet_here', right: 0, up: 0 } },
+  { id: 'space_here:station', zone: 'space_here', what: 'a station', start: { size: 2, yaw: 12, pitch: 3, distance: 500 } },
   { id: 'space_mine:giant', zone: 'space_mine', what: 'a giant', start: { size: 40, yaw: 50, pitch: -20, distance: 900 } },
 ];
 {
@@ -57,11 +57,11 @@ const EXTRAS = [
   ok(planet.label === 'Here System: here' && skies.get('space_here').planet === 'here', 'the zone\'s own title');
   ok([...at.keys()].filter((k) => k.startsWith('here:')).join() === 'here:sun,here:sun2,here:celestial:cels_giant', 'a ground\'s slots and celestials, none where the sky has none');
   ok(at.get('here:sun2').swg.yaw === -18 && at.get('here:celestial:cels_giant').swg.pitch === 150 && at.get('here:sun').glowSize === 0.8 && skies.get('here').nightSky === 'nebula', 'with the sky file\'s own numbers');
-  ok(near(at.get('space_here:station').swg.yaw, planet.swg.yaw) && !at.get('space_here:station').unplaced, 'a place of ours beside a planet stands beside it');
+  ok(at.get('space_here:station').swg.yaw === 12 && at.get('space_here:station').swg.distance === 500 && !at.get('space_here:station').unplaced, 'a place of ours in a zone stands where its row says');
 
-  // no pack: nothing is hung on a spot of its own making
-  const bare = new Map(buildPlaces(new Map(), EXTRAS).map((p) => [p.id, p]));
-  ok(bare.get('space_here:station').unplaced === true && bare.get('space_mine:giant').unplaced === false && bare.get('space_mine:giant').swg.yaw === 50, 'without the pack a place beside a planet has none; a zone of his own keeps its places');
+  // no pack: nothing is hung in a zone that is not there
+  const bare = new Map(buildPlaces(new Map([['space_mine', skyOfPack('space_mine', ZONE_SKY, ZONE)]]), EXTRAS).map((p) => [p.id, p]));
+  ok(bare.get('space_here:station').unplaced === true && bare.get('space_mine:giant').unplaced === false && bare.get('space_mine:giant').swg.yaw === 50, 'without its zone\'s pack a place of ours has nowhere to hang; a zone of his own keeps its places');
   ok(unknownPlace('space_here:planet_here').unplaced === true, 'nor has a saved place no pack here holds');
   const app = fs.readFileSync(path.join(ROOT, 'viewer/app.js'), 'utf8');
   // the page's own words about them, run as they stand over a made-up state
@@ -80,7 +80,7 @@ const EXTRAS = [
   ok(page.sizeOfPlace('there:sun') === null && page.sizeOfPlace('here:sun') === 10, 'the system\'s own size with it, never the unknown place\'s');
   state.placeEdits['there:sun'] = { size: 3 };
   ok(page.sizeOfPlace('there:sun') === 3, 'unless he chose one');
-  ok(/const places = asGame \? gamePlacesOf\(p\) : \[\.\.\.state\.places\.filter\(\(q\) => q\.zone === p\.zone && !q\.stand && hangs\(q\)\)/.test(app) && /const own = state\.places\.filter\(\(q\) => q\.zone === p\.zone && !q\.stand && !q\.unplaced &&/.test(app) && /const asGame = !p\.space && drawnAsGame\(p\.zone\);/.test(app), 'the page\'s own stage asks that, and the game\'s draws none');
+  ok(/const places = p\.space \? zonePlacesOf\(p\.zone\) : asGame \? gamePlacesOf\(p\) : \[\.\.\.state\.places\.filter\(\(q\) => q\.zone === p\.zone && !q\.stand && hangs\(q\)\)/.test(app) && /\.\.\.z\.places\.filter\(\(p\) => !z\.hide\.has\(p\.id\) && hangs\(p\)\)/.test(app) && /const own = state\.places\.filter\(\(q\) => q\.zone === p\.zone && !q\.stand && !q\.unplaced &&/.test(app) && /const asGame = !p\.space && drawnAsGame\(p\.zone\);/.test(app), 'the page\'s own stage asks that, and the game\'s draws none');
   ok(/if \(unconverted\(zone\)\) return \{ ok: false, zone,/.test(app) && /if \(unconverted\(id\)\) \{ setStatus\(/.test(app) && /if \(p\.space && unconverted\(p\.zone\)\) panel\.append\(unplacedNote\(p\.zone\)\);/.test(app), 'and such a zone is never made anew as one of his, nor its sun set from a made-up one');
   ok(/if \(p\.unplaced\) \{\s*panel\.append\(unplacedNote\(p\.zone\)\);\s*panel\.scrollTop = scroll;\s*return;/.test(app), 'and its page says so in place of dials that would move it from nowhere');
 }

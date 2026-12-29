@@ -13,14 +13,15 @@
 // climb out of the sky, the crossing up into the orbit it is reached through, a jump to the far
 // system (or a flight across the one system both worlds share), a turn toward the far world's disc,
 // the crossing down to a point high over the far pad's own approach, and the flight in to the landing.
-// Where the game puts a world in a zone, where its disc hangs and where the crossing down comes out
-// are worked out here from the packs; which of them a trip needs is worked out from the galaxy's own
-// tables (`RouteFacts`), handed in.
+// Where the game puts a world in a zone and where the crossing down comes out are worked out here from
+// the packs, where its disc hangs from what hangs in the zone's sky; which of them a trip needs is
+// worked out from the galaxy's own tables (`RouteFacts`), handed in.
 //
 // Pure: no three, no fetch, no DOM. Node runs it (`rideRoute.test.ts`): relative value imports carry
 // their extension, and there are no constructor parameter properties.
 
 import { arrivalPose, sceneOf, toGame } from '../space/hyperspaceMath.ts';
+import { bodyNamesWorld } from '../space/landingChoice.ts';
 import { arrivalAt, landmarksOf, type Destination, type SpacePack, type Vec3 } from '../space/spaceData.ts';
 import { portsOf, type Port, type PoiRow } from './shuttle.ts';
 import { rigTimes, travelPackReadable, travelThingsOf, tripOf, TRAVEL_TUNE, type ShuttleTimes, type Ticket, type TravelRig, type TravelRow, type TravelThing } from './travelTerminal.ts';
@@ -430,22 +431,17 @@ export function zonePlace(pack: SpacePack, dest: Pick<Destination, 'kind' | 'at'
 }
 
 /**
- * The way to a world's disc in a zone's sky, game frame and of unit length: the body drawn with the
- * world's own planet appearance (`planet_<id>`), its direction mirrored in X as the sky mirrors it and
- * passed over where the sky draws nothing (a direction shorter than a metre, as `World` skips it). Null
- * for a zone that hangs no such body (Talus and Rori have none of their own).
+ * The way to a world's disc in a zone's sky, game frame and of unit length: `bodies` is what hangs there
+ * now (`World.spaceBodyDirs`), so a body the owner moved in the space body viewer, or one a star system
+ * hangs, is where it is seen. Null for a zone that hangs no such body (Talus and Rori have none of their
+ * own among SWG's).
  */
-export function discDirection(pack: SpacePack, planet: string): Vec3 | null {
-  const want = `planet_${planet.toLowerCase()}`;
-  for (const b of pack.planets) {
-    const name = b.appearance.replace(/^.*\//, '').replace(/\.[^.]*$/, '').toLowerCase();
-    if (name !== want) continue;
-    const d = b.direction;
-    const x = -(Number(d[0]) || 0);
-    const y = Number(d[1]) || 0;
-    const z = Number(d[2]) || 0;
-    const l = Math.hypot(x, y, z);
-    if (l >= 1) return [x / l, y / l, z / l];
+export function discDirection(bodies: readonly { name: string; dir: { x: number; y: number; z: number } }[], planet: string): Vec3 | null {
+  const id = planet.toLowerCase();
+  for (const b of bodies) {
+    if (!bodyNamesWorld(b.name.toLowerCase(), id)) continue;
+    const l = Math.sqrt(b.dir.x * b.dir.x + b.dir.y * b.dir.y + b.dir.z * b.dir.z);
+    if (l > 0) return [b.dir.x / l, b.dir.y / l, b.dir.z / l];
   }
   return null;
 }

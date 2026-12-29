@@ -150,6 +150,94 @@ export function lightMoved(last: Float64Array, at: number, now: { readonly x: nu
   return (db < 0 ? -db : db) > (k * b > least ? k * b : least);
 }
 
+// ---------------------------------------------------------------- the model worn as a look (`build.js`, `lookBody.ts`, `placeview.js`)
+
+/** A direction or a colour as three numbers in a record's fields. */
+interface Three {
+  x: number;
+  y: number;
+  z: number;
+}
+
+/**
+ * The way from a station in space to the world it hangs over, both seen from the eye: the world's place less the station's
+ * (each its direction times its distance, in the zone's own file units, alone as a ratio), unit, into `out`. False (and `out`
+ * straight down) where they stand on one point. Worked as the zone is hung, never in a frame.
+ */
+export function shineWay(station: Three, stationAt: number, world: Three, worldAt: number, out: Three): boolean {
+  const x = world.x * worldAt - station.x * stationAt;
+  const y = world.y * worldAt - station.y * stationAt;
+  const z = world.z * worldAt - station.z * stationAt;
+  const l = Math.sqrt(x * x + y * y + z * z);
+  const ok = l > 1e-9;
+  out.x = ok ? x / l : 0;
+  out.y = ok ? y / l : -1;
+  out.z = ok ? z / l : 0;
+  return ok;
+}
+
+/**
+ * The world's own shine on a station in space: from `way` (unit, toward the world), as strong as the `fill` dial times the
+ * share of the world's face the station sees by day (half of one less the cosine between the way to the world and the way to the
+ * star: all of it with the star behind the station, none with the star behind the world). Into `below`'s fields, so a frame
+ * makes nothing. `fill` is the same share of the star's the forest moon's ground gives the station held over it.
+ */
+export function shineInto(below: Three & { w: number }, way: Three, star: Three): void {
+  const seen = 0.5 - 0.5 * (way.x * star.x + way.y * star.y + way.z * star.z);
+  below.x = way.x;
+  below.y = way.y;
+  below.z = way.z;
+  below.w = MODEL_BODY_TUNE.fill * (seen > 0 ? seen : 0);
+}
+
+/**
+ * The light from below on a station in a ground's sky, held there or worn as a look: straight up from the land, `fill` of the
+ * star's while the star is up over it (eased over its height round the horizon), times the world's own daylight where a system is
+ * applied (the share its eclipses leave the land: night-dark under a giant), all of it with none. Into `below`'s fields.
+ */
+export function groundShineInto(below: Three & { w: number }, star: Three, world: { readonly daylight?: number } | null): void {
+  const lift = star.y / 0.25 + 0.5;
+  const raised = lift < 0 ? 0 : lift > 1 ? 1 : lift;
+  below.x = 0;
+  below.y = -1;
+  below.z = 0;
+  if (world !== null && world.daylight !== undefined) below.w = MODEL_BODY_TUNE.fill * raised * world.daylight;
+  else below.w = MODEL_BODY_TUNE.fill * raised;
+}
+
+/** Lamps as bright as they are, for a drawing that lays the `glow` dial on them itself (`build.js`' look of a model). */
+const LAMPS_PLAIN = { glow: 1 };
+
+/**
+ * The lamps' colour under a light of colour `light` laid on the whole picture afterwards: what leaves them their own colour at the
+ * light's brightness, times `of.glow` (the held station hands the dials themselves, `MODEL_BODY_TUNE`). Each branch is written into
+ * the field itself: a dial's field merged with a worked number in one expression is a number made.
+ */
+export function lampTintInto(tint: Three, light: Three, of: { readonly glow: number } = LAMPS_PLAIN): void {
+  const lum = of.glow * (0.2126 * light.x + 0.7152 * light.y + 0.0722 * light.z);
+  if (light.x > 1e-6) tint.x = lum / light.x;
+  else tint.x = of.glow;
+  if (light.y > 1e-6) tint.y = lum / light.y;
+  else tint.y = of.glow;
+  if (light.z > 1e-6) tint.z = lum / light.z;
+  else tint.z = of.glow;
+}
+
+/**
+ * Whether what a station's picture holds besides the star's light has moved a step since it was last drawn: the light from below
+ * (`last[at]`) by 0.002 of the star's, or the lamps' red or blue (`last[at + 1]`, `last[at + 2]`) by a hundredth of itself. Under
+ * those nothing on the screen changes, and the picture is kept.
+ */
+export function shineMoved(last: Float64Array, at: number, below: { readonly w: number }, lamps: { readonly x: number; readonly z: number }): boolean {
+  const w = last[at];
+  const r = last[at + 1];
+  const b = last[at + 2];
+  const dw = below.w - w;
+  const dr = lamps.x - r;
+  const db = lamps.z - b;
+  return (dw < 0 ? -dw : dw) > 0.002 || (dr < 0 ? -dr : dr) > r * 0.01 + 1e-6 || (db < 0 ? -db : db) > b * 0.01 + 1e-6;
+}
+
 /** The dials set from the console's argument, each held to its range; words for anything held or refused. */
 export function tuneModelBodies(o: Record<string, unknown>): string[] {
   const said: string[] = [];

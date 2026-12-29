@@ -3312,8 +3312,7 @@ class App {
         return true;
       },
       discDirection: (world, out) => {
-        const pack = this.world.spaceData;
-        const d = pack ? discDirection(pack, world) : null;
+        const d = discDirection(this.world.spaceBodyDirs, world);
         if (!d) return false;
         out.set(d[0], d[1], d[2]);
         return true;

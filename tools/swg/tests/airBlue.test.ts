@@ -526,9 +526,8 @@ const rowOf = (s: Sky, name: string, weather = 0): number => s.blocks.findIndex(
   // The game hands the run the id by the pack stood on; the viewer's names for the zones are the same ids.
   const world = readFileSync(join(NEW, 'world', 'world.ts'), 'utf8');
   ok(world.includes('new AirRun(this.planet.id, sky.data, (file) => pack.url(file), blueIdOf(this.planet.id, this.packId))'), 'the game makes the run with the id of the pack it stands on');
-  const viewer = readFileSync(join(NEW, 'sky', 'look', 'gameAir.ts'), 'utf8');
-  const map = /export function gamePlanetOf\(world: string\): string \{\s*return world === 'kashyyyk_main' \? 'kashyyyk' : world;\s*\}/.test(viewer);
-  ok(map && zones.every((z, i) => (z.pack === 'kashyyyk_main' ? 'kashyyyk' : z.pack) === ids[i]), "and the space body viewer's name for each zone is that id, so one number is one zone's in both");
+  const { planetOfWorld } = await load(NEW, 'sky/system/zoneWays.js');
+  ok(zones.every((z, i) => planetOfWorld(z.pack) === ids[i]), "and the space body viewer's name for each zone is that id, so one number is one zone's in both");
 }
 
 console.log(`\nairBlue: ${checks} checks passed`);

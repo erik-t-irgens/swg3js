@@ -16,7 +16,7 @@
 // that touches the page at load.
 
 import { BODIES_PICTURES, type BodyLook } from './bodiesFile.ts';
-import { makeLook, usePrivateLooks } from './looks.js';
+import { drawnStationUnchosen, makeLook, usePrivateLooks } from './looks.js';
 
 /** What the last screen laid of his imported looks (development alone; `on` false in every build). */
 export const PRIVATE_SKY: { on: boolean; from: string; why: string; base: string; looks: Record<string, BodyLook>; uses: Record<string, string>; files: Set<string>; reads: number } = {
@@ -87,6 +87,8 @@ export function applyPrivateSky(raw: Record<string, unknown> | null, base: strin
   for (const [id, l] of Object.entries(raw.looks as Record<string, Record<string, unknown>>)) looks[id] = makeLook(l) as unknown as BodyLook;
   PRIVATE_SKY.looks = looks;
   PRIVATE_SKY.uses = { ...(raw.uses as Record<string, string>) };
+  // (a file from before the station over Endor had its model leaves the model there, as the viewer's page has it from such a file)
+  for (const place of drawnStationUnchosen(raw.looks as Record<string, unknown>, PRIVATE_SKY.uses)) delete PRIVATE_SKY.uses[place];
   PRIVATE_SKY.files = new Set(Array.isArray(raw.files) ? (raw.files as string[]) : []);
   PRIVATE_SKY.from = String(raw.from ?? '');
   PRIVATE_SKY.base = base;

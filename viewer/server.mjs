@@ -4,8 +4,8 @@
 // files from `viewer/`, its modules from `src/sky/look/` and `src/sky/system/`, three from the game's own `node_modules`.
 //
 // It serves, read only, the owner's imported meshes and pictures in place (never copied), the survey's notes and sky list,
-// each space zone's small converted sky.json, a ground world's colour ramp, and the converted packs the game's air reads
-// (`/assets-private/`, as the game's dev server serves them). POST /save writes the file of choices and keeps the one
+// each space zone's small converted sky.json, a ground world's colour ramp, the converted packs the game's air reads
+// (`/assets-private/`, as the game's dev server serves them) and the game's own models (`/models/`). POST /save writes the file of choices and keeps the one
 // before it as <name>.prev.json; POST /picture adds one PNG or JPEG the owner chose in the page to the imported folder,
 // never over a file already there; POST /save-game writes the game's own bodies file (`gameBodies.mjs`). Every path is
 // the owner's, from the process environment or the repo's `.env` (`viewerPaths`), never written into the repo but the
@@ -453,13 +453,19 @@ export function viewerMiddleware(P, log = (s) => console.log(s)) {
     if (!file.startsWith(path.resolve(P.packs) + path.sep)) return null;
     return file;
   }
+  /** A file of one of the game's own models (`public/models/<folder>/<file>`), read only: the look of kind `'model'` is drawn from it. */
+  function modelFile(rel) {
+    const parts = rel.split('/');
+    if (parts.length !== 2 || !/^[a-z0-9-]{1,40}$/.test(parts[0]) || !/^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}\.(glb|json|webp|png|jpg|bin)$/.test(parts[1]) || parts[1].includes('..')) return null;
+    return path.join(P.root, 'public', 'models', parts[0], parts[1]);
+  }
 
   return async function viewerServe(req, res, next) {
     try {
       const url = new URL(req.url, `http://${HOST}:${P.port}`);
       const p = decodeURIComponent(url.pathname);
       const ours = p === '/save' || p === '/save-game' || p === '/picture' || p === '/api/files' || p === '/api/our-worlds' || p === '/api/skies' || p === '/space-bodies.json' || p === '/private/looks.json'
-        || p.startsWith('/assets/') || p.startsWith('/survey/') || p.startsWith('/pack/') || p.startsWith('/assets-private/');
+        || p.startsWith('/assets/') || p.startsWith('/survey/') || p.startsWith('/pack/') || p.startsWith('/assets-private/') || p.startsWith('/models/');
       if (!ours) return next();
       if (!knownHost(req)) return send(res, 403, `Open the viewer as http://${HOST}:${P.port}/`);
       if (req.method === 'POST' && p === '/save') return await save(req, res);
@@ -498,6 +504,11 @@ export function viewerMiddleware(P, log = (s) => console.log(s)) {
       if (p.startsWith('/assets-private/')) {
         const file = await packFile(p.slice('/assets-private/'.length));
         if (!file) return send(res, 404, 'Not a file of a converted pack');
+        return await sendFile(res, file, false);
+      }
+      if (p.startsWith('/models/')) {
+        const file = modelFile(p.slice('/models/'.length));
+        if (!file) return send(res, 404, 'Not a file of one of the game\'s models');
         return await sendFile(res, file, false);
       }
       const rm = p.match(/^\/pack\/([^/]+)\/skyramp\.json$/);

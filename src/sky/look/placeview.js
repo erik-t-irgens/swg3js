@@ -8,11 +8,22 @@
 import * as THREE from 'three/webgpu';
 import { uniform, vec3, vec4, mix, smoothstep, pow, max, dot, normalize, positionLocal, float, exp, mx_noise_float } from 'three/tsl';
 import { buildLook, updateLook, syncLook, disposeLook, domeOutline } from './build.js';
-import { makeLook } from './looks.js';
+import { makeLook, modelLook } from './looks.js';
+// a station that is a model of ours: where the game stands it for SWG's picture, and what shines on it from below
+import { MODEL_BODY_TUNE, MODEL_FILL, groundShineInto, modelForPicture, modelRiseTan, shineInto, shineWay } from '../bodies/modelBodyMath.ts';
 import { placeDirection, placeLight, skyDirection, dayAt, yawPitchOf, bodyFrame } from '../system/places.js';
+import { zoneSunKey } from './skyList.ts';
+// a system's belts in a zone: the game's own band, and the eye in space it is lifted by
+import { BeltBand } from '../night/beltBand.ts';
+import { bandClip } from '../night/nightGpu.ts';
+import { spaceStarsRun } from '../night/spaceStars.ts';
+import { SPACE_EYE } from '../exposure/eyeRun.ts';
 import { Storms, STORM_SLOTS, stormDial } from './weather.js';
 // (the GPU port's pass 2, wave 4) "draw as the game does" with the game's own air, in place of the old gamelook.js
-import { GAME, spaceSource, stageSource, gamePlanetOf } from './gameAir.ts';
+import { GAME, spaceSource, stageSource } from './gameAir.ts';
+import { planetOfWorld as gamePlanetOf } from '../system/zoneWays.js';
+// which of a zone's bodies is that of the world it hangs over (what lights a station there from below), by the game's rule
+import { homeBodyOf } from '../../space/landingChoice.ts';
 import { gameFov, groundAim } from './gameFrame.ts';
 import { DAY_NIGHT_SPLIT as DAY_SPLIT } from '../system/places.js';
 import { volumeOccluders } from './volume.js';
@@ -116,10 +127,34 @@ const DEG = Math.PI / 180;
 const GROUND_SKY_R = 3000;
 const GROUND_R = 900;
 const GROUND_BODY_D = 1500;
+/** The bodies held still hang a little past the others. */
+const HELD_D = GROUND_BODY_D * 1.25;
+/** A held body's light, as a place's settings name it: this ground's own sun. */
+const HELD_SUN = { light: { source: 'world-sun' } };
 /** Space view: the stars and the zone's star pictures far behind every body. */
 const SPACE_STAR_R = 20000;
-/** A zone's bodies keep their true angle; their distance is squeezed into the camera's reach in order, nearer staying nearer. */
-const spaceDrawDistance = (d) => (8000 * Math.max(1, d)) / (Math.max(1, d) + 2000);
+/** Space view: where the nearest body begins to be drawn, and what no body is drawn past. */
+const SPACE_NEAR = 400;
+const SPACE_FAR = SPACE_STAR_R * 0.9;
+/**
+ * How far off each of a zone's bodies is drawn, every one keeping its angle on the sky. The game draws them whole, the farthest
+ * first by true distance, so a nearer one covers a farther one wherever they meet. Here they are balls in one depth, and a wide
+ * one's near face stands far in front of its middle: the giant over Endor, 86 degrees across, hid the station in front of it. So
+ * each begins behind where the nearer one ends, and all are drawn in together where that would run past the stars. (A ball of
+ * half-angle h whose middle is D off is seen from D (1 - sin h), its near face, to D cos h, its edge.)
+ * `bodies`: `{ far, sin }`, the true distance and the sine of half the angle; `at` is written on each. The list is left sorted.
+ */
+export function standApart(bodies) {
+  bodies.sort((a, b) => a.far - b.far);
+  let end = 0;
+  for (const b of bodies) {
+    b.at = Math.max(SPACE_NEAR, (end * 1.02) / (1 - b.sin));
+    end = b.at * Math.sqrt(1 - b.sin * b.sin);
+  }
+  if (end > SPACE_FAR) for (const b of bodies) b.at *= SPACE_FAR / end;
+}
+/** A zone's body's light, as a place's settings name it: the zone's sun. */
+const ZONE_SUN = { light: { source: 'zone-sun' } };
 
 /** What a place with no look shows: a lit grey sphere (the words read it too). */
 export const PLACEHOLDER = makeLook({
@@ -209,6 +244,7 @@ export class PlaceView {
     this.space = false;
     this.selected = null;
     this.bodies = [];
+    this.home = null;
     this.starQuads = [];
     this.view = { yaw: 0, pitch: 10, fov: 60 };
     this.saved = null;
@@ -255,6 +291,8 @@ export class PlaceView {
     // The ground taken away in the plain view, so what stands under the horizon is seen and can be clicked (`setSeeThrough`).
     this.seeThrough = false;
     this.heldQuads = [];
+    /** The bodies held still that a model of ours stands for, by their id (`hangHeldModel`). */
+    this.heldModels = new Map();
     /** How much of the stage's foot the page's bar covers, in pixels: the word about a body under the horizon stands over it. */
     this.foot = 0;
   }
@@ -404,7 +442,7 @@ export class PlaceView {
    * Show a zone or a sky. `places` are every place of it; `ctx` hands over the settings:
    * lookOf(id), effective(place), zoneSun(zone), hours(), onStatus(text).
    */
-  async open({ zone, space, places, stars, selected, ctx, rebuild = false, aim = true }) {
+  async open({ zone, space, places, stars, selected, ctx, rebuild = false }) {
     const S = this.S;
     if (!this.active) {
       this.saved = {
@@ -426,10 +464,7 @@ export class PlaceView {
     this.groundCap.visible = !space && !this.seeThrough;
     S.stars.scale.setScalar(space ? SPACE_STAR_R / 900 : 2.8);
     this.group.visible = true;
-    let ok = true;
-    if (changed) ok = await this.build(places, stars, ctx);
-    if (aim) this.aim();
-    return ok;
+    return changed ? this.build(places, stars, ctx) : true;
   }
 
   close() {
@@ -439,12 +474,15 @@ export class PlaceView {
     this.group.visible = false;
     if (this.nightGroup) { this.nightGroup.removeFromParent(); this.nightGroup = null; }
     this.disposeBodies();
+    this.home = null;
     this.clearStars();
     this.zone = null;
     for (const m of this.marks.values()) m.el.remove();
     this.marks.clear();
     this.pickNow = null;
     this.setHeld([]);
+    this.band?.dispose();
+    this.band = this._bandKit = null;
     if (this.lines) { this.lines.belt.setAttribute('d', ''); this.lines.horizon.setAttribute('d', ''); this.lines.word.hidden = true; }
     const s = this.saved;
     if (s) {
@@ -465,10 +503,12 @@ export class PlaceView {
     const token = ++this.token;
     const made = await Promise.all(places.map(async (p) => {
       const look = ctx.lookOf(p.id);
-      const body = { place: p, lookId: look ? look.id : null, look: look ? look.look : null, built: null, glow: null, error: null };
+      // (`name` the one the game knows a zone's body by: the world it is, else its place's)
+      const world = ctx.zoneRow(p.id)?.world;
+      const body = { place: p, name: world ? `planet_${world}` : p.id.slice(p.id.indexOf(':') + 1).replace(/#\d+$/, ''), row: null, lookId: look ? look.id : null, look: look ? look.look : null, built: null, glow: null, error: null };
       try {
         // (wave B, its critic: built for a place, so its rings and rocks are seen through the ground's air as its body is)
-        if (look) body.built = await buildLook(look.look, { onStatus: ctx.onStatus, place: true });
+        if (look) body.built = await buildLook(look.look, { onStatus: ctx.onStatus, place: true, amid: true });
         // (under a world's system, a star of it whose place has no picture of SWG's, as Dathomir's sun slot, is the drawn sun too)
         else if (!p.space && (isSunPicture(p.picture) || !!ctx.systemStar?.(p.id))) body.glow = this.sunGlow();
         else body.built = await buildLook(PLACEHOLDER, { onStatus: ctx.onStatus, place: true });
@@ -485,6 +525,8 @@ export class PlaceView {
     }
     this.disposeBodies();
     this.bodies = made;
+    // (the body of the world a zone hangs over, by the game's rule: a station there is lit from below by it)
+    this.home = this.space ? homeBodyOf(made, ctx.zoneWorlds(this.zone)) : null;
     for (const b of made) {
       if (b.built) {
         b.built.placeScale = 1;
@@ -534,8 +576,11 @@ export class PlaceView {
     for (const q of this.heldQuads) { q.removeFromParent(); q.material.dispose(); }
     this.heldQuads = [];
     this.heldGroup.visible = !this.space;
+    const kept = new Set();
+    for (const h of this.space ? [] : list || []) if (modelForPicture(h.picture)) kept.add(h.id);
+    for (const [id, m] of this.heldModels) if (!kept.has(id)) { m.gone = true; if (m.built) disposeLook(m.built); this.heldModels.delete(id); }
     if (this.space) return;
-    const D = GROUND_BODY_D * 1.25;
+    const D = HELD_D;
     for (const h of list || []) {
       const dir = skyDirection(+h.yawDeg || 0, +h.pitchDeg || 0);
       const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, blending: THREE.NormalBlending });
@@ -553,7 +598,157 @@ export class PlaceView {
       q.userData.held = h;
       this.heldGroup.add(q);
       this.heldQuads.push(q);
+      const model = modelForPicture(h.picture);
+      if (model) this.hangHeldModel(h, q, dir, model);
     }
+  }
+
+  /**
+   * A body held still whose picture stands for a model of ours (SWG's half-built station: `modelForPicture`, the game's rule) is
+   * the model, as the game draws it: at the picture's own place and turn, its middle raised to where the picture paints its
+   * station's, its size the painted station's. SWG's picture stands there until the model is read, and where it cannot be.
+   */
+  hangHeldModel(h, q, dir, model) {
+    let m = this.heldModels.get(h.id);
+    if (!m) {
+      m = { built: null, gone: false, dir: new THREE.Vector3(), at: new THREE.Vector3(), face: new THREE.Quaternion(), light: 1, half: 0.1, q: null };
+      this.heldModels.set(h.id, m);
+      const mine = m;
+      buildLook(modelLook(`model:${model}`), { onStatus: this.ctx?.onStatus, place: true, amid: true }).then((built) => {
+        if (mine.gone) { disposeLook(built); return; }
+        mine.built = built;
+        this.heldGroup.add(built.root);
+      }).catch((e) => console.warn('[viewer] the model held at', h.id, 'could not be read; SWG\'s picture stands there', e));
+    }
+    m.q = q;
+    m.light = Math.max(0, +h.light || 0);
+    // the picture's square is `size` half-wide 3 m out; the station fills its share of it and stands a little over its middle
+    const tanHalf = Math.max(0.01, +h.size || 0) / 3;
+    const rise = modelRiseTan(tanHalf);
+    m.half = Math.atan(MODEL_FILL * tanHalf);
+    _by.set(0, 1, 0).applyQuaternion(q.quaternion);
+    m.dir.set(dir.x, dir.y, dir.z).addScaledVector(_by, rise).normalize();
+    m.at.copy(m.dir).multiplyScalar(HELD_D);
+    m.face.setFromAxisAngle(_bx.set(1, 0, 0).applyQuaternion(q.quaternion), Math.atan(rise)).multiply(q.quaternion);
+  }
+
+  /** The held models for this frame: placed, lit by this ground's own sun and seen through its air as every body here is. */
+  heldFrame(day, sky, clock) {
+    for (const m of this.heldModels.values()) {
+      const b = m.built;
+      if (!b) continue;
+      m.q.visible = false;
+      const r = HELD_D * Math.sin(m.half);
+      b.placeScale = r;
+      b.root.position.copy(m.at);
+      b.root.scale.setScalar(r);
+      const L = placeLight(HELD_SUN, HELD_SUN, day, null, b.look, m.dir);
+      this.lightBody(m, m.dir, L, 'world-sun', 1);
+      // (the game holds the body to the screen's white first and then lays its own light on, `modelBody.ts`' card)
+      b.LU.gain.value *= m.light;
+      groundShineInto(b.LU.below.value, L.dir, sky ? { daylight: daylightOf(sky, gamePlanetOf(this.zone)) } : null);
+      const lw = b._light || (b._light = new THREE.Vector3());
+      lw.set(L.dir.x, L.dir.y, L.dir.z);
+      updateLook(b, { camera: this.S.camera, clock, sunWorld: lw, face: m.face, lightWorld: lw, tilt: 0, spin: 0, turn: MODEL_BODY_TUNE.turnDeg });
+    }
+  }
+
+  /**
+   * The light on a built body and the air in front of it, for this frame: its sun's power and colour (`L`, from `source`), its
+   * own brightness (`gain`), and from the ground what the air lets through and adds, by the day wash or, drawn as the game does,
+   * by the game's own air and its hold on a bright body.
+   */
+  lightBody(b, d, L, source, gain) {
+    const G = this.gameLook;
+    const LU = b.built.LU;
+    LU.sunPower.value = L.power;
+    // (read again only when it changes: a colour made or parsed each frame is garbage each frame)
+    // (pass 3, W2a) a body lit by the world's sun takes that world's star as the game's air takes it (`starLinear` through
+    // the `starWhite` dial, `GameLook.starColour`), so the viewer's own drawing and the game agree on a star's colour; a
+    // painted, zone or held light keeps its own colour
+    if (source === 'world-sun' && G && G.starColour(LU.sunColour.value)) b._lc = null;
+    else if (b._lc !== L.colour) { b._lc = L.colour; const c = new THREE.Color(L.colour); LU.sunColour.value.set(c.r, c.g, c.b); }
+    LU.gain.value = gain;
+    // Drawn as the game does from the ground: the body held as the game holds it, its
+    // white held to `seenMost` of the screen's white (below, once the air in front of it is known)
+    const heldAsGame = !this.space && G && G.on && this.airDrawn;
+    // the air in front of it, from the ground (none in orbit, or with the wash off)
+    if (!this.space && this.wash) {
+      // (seen through the ground, a body under the horizon stands in the air of the same height over it: the air down there
+      // is the ground's own, and would let nothing of it through)
+      let way = d;
+      if (this.seeThrough && d.y < 0) { way = this._washWay || (this._washWay = { x: 0, y: 0, z: 0 }); way.x = d.x; way.y = -d.y; way.z = d.z; }
+      // A body whose air is Scattered takes the ground world's own air for what comes through
+      const w = b.built.airMode === 'scattered' ? airWash(way, this.washSky(), this.groundAir(), this._wash, this.washNumbers) : skyWash(way, this.washSky(), this._wash, this.washNumbers);
+      LU.airLight.value.set(w.light.r, w.light.g, w.light.b);
+      LU.airTrans.value.set(w.trans.r, w.trans.g, w.trans.b);
+      // The drawn sun's glow in front of it is added once every sun of the frame is known (`frame`)
+      b._washed = true;
+      const wd = b._wd || (b._wd = { x: 0, y: 0, z: 0 });
+      wd.x = d.x; wd.y = d.y; wd.z = d.z;
+    } else {
+      LU.airLight.value.set(0, 0, 0);
+      LU.airTrans.value.set(1, 1, 1);
+    }
+    // Drawn as the game does, the body is seen through the game's own air as the game's card
+    // sees it (`gameAir.ts`' `bodySeen`): lit by the star's light at the top of the air over pi, what comes through and the
+    // air's light in front of it the twin's, in the scene's units the eye reads (the wash's own light, in its own units,
+    // under the game's eye made Yavin Prime a flat white disc at dusk)
+    const seen = heldAsGame ? (this._seen || (this._seen = { trans: new THREE.Vector3(), light: new THREE.Vector3(), star: new THREE.Vector3() })) : null;
+    const seenAsGame = !!seen && G.bodySeen(d.x, d.y, d.z, seen);
+    if (seenAsGame) {
+      b._lc = null;
+      LU.sunColour.value.copy(seen.star);
+      LU.airTrans.value.copy(seen.trans);
+      LU.airLight.value.copy(seen.light);
+      b._washed = false;
+    }
+    if (heldAsGame) {
+      // The game's rule (`skyBody.ts`, `BODY_TUNE.seenMost`): the light a white pixel of the body would send through the air,
+      // times the eye's exposure, held to `seenMost` of the screen's white by one factor for the whole disc, so a moon at
+      // dusk under an opening eye does not wash the frame white with its bloom and its features still read.
+      const tr = LU.airTrans.value;
+      const st = seenAsGame ? seen.star : null;
+      const lum = st ? 0.2126 * tr.x * st.x + 0.7152 * tr.y * st.y + 0.0722 * tr.z * st.z : 0.2126 * tr.x + 0.7152 * tr.y + 0.0722 * tr.z;
+      const white = L.power * lum * (LU.gain.value || 0) * G.U.exposure.value;
+      const most = BODY_TUNE.seenMost;
+      if (white > most) LU.gain.value *= most / white;
+    }
+  }
+
+  /**
+   * The system's belts in a zone, where the game hangs them and drawn by the same band (`beltBand.ts`), while the page draws as
+   * the game does. The game shows space at a steady exposure and lifts its band by the eye in the dark over it; this stage stands
+   * at an exposure of one, so the lift here is the two together and the band is as bright on the screen in both.
+   */
+  zoneBand() {
+    const zb = this.space && this.gameLook?.on ? this.ctx.zoneBelts?.() || null : null;
+    if (!zb || !zb.beltCount) {
+      this.band?.dispose();
+      this.band = this._bandKit = null;
+      return;
+    }
+    const looks = this.gameLook.fileNow?.looks ?? null;
+    if (!this.band) {
+      this.band = new BeltBand(zb.beltKit, bandClip(this.S.renderer?.reversedDepthBuffer === true), looks, true);
+      this.group.add(this.band.mesh);
+    } else if (this._bandKit !== zb.beltKit) this.band.take(zb.beltKit, looks);
+    this._bandKit = zb.beltKit;
+    spaceStarsRun();
+    this.band.lift = Math.pow(2, SPACE_EYE.stops);
+    this.band.frame(zb);
+  }
+
+  /**
+   * The way from a station of this zone to the world the zone hangs over (Endor in Endor's; `home`), for the light that world throws
+   * on it (`shineWay`, the game's rule), or null where that world is not on show.
+   */
+  shineOf(b, d, distance) {
+    const w = this.home;
+    if (!w || w === b) return null;
+    const e = w.row || this.ctx.effective(w.place);
+    const out = b._shine || (b._shine = { x: 0, y: -1, z: 0 });
+    return shineWay(d, distance, w.row ? w.row.dir : skyDirection(e.yaw ?? 0, e.pitch ?? 0), e.distance ?? 600, out) ? out : null;
   }
 
   disposeBody(b) {
@@ -578,20 +773,10 @@ export class PlaceView {
   }
 
   // ---- aiming ----
-  /** Turn the camera onto the selected body; from the ground keep the horizon in view. */
-  aim() {
-    const b = this.bodies.find((x) => x.place.id === this.selected);
-    if (!b) return;
-    const e = this.ctx.effective(b.place);
-    const sky = this.space ? null : this.ctx.sky?.() || null;
-    const day = this.space ? null : dayOfSky(sky, this.ctx.hours());
-    const at = this.where(b, e, day, sky);
-    this.aimAt(at.dir, e.size, at.shown);
-  }
-
   /**
    * Turn the camera to a direction: a body's, `size` degrees across, or that of one this view holds no body of (a body held
-   * still, a belt, one that is not drawn). One under the horizon (`shown` false) is looked for over its place on the compass.
+   * still, a belt, one that is not drawn); from the ground with the horizon kept in view. One under the horizon (`shown`
+   * false) is looked for over its place on the compass. The page knows where every pick stands, so it is the one that asks.
    */
   aimAt(dir, size, shown) {
     const { yaw, pitch } = yawPitchOf(dir);
@@ -622,6 +807,14 @@ export class PlaceView {
    */
   where(b, e, day, sky) {
     const p = b.place;
+    // a body hung in a zone besides SWG's own: where the game hangs it, the very same row (`zoneWays.js`)
+    const row = this.space ? b.row : null;
+    if (row) {
+      const r = b._zr || (b._zr = { dir: null, shown: true, why: '', alpha: 1, j: -1, row: null });
+      r.dir = row.dir;
+      r.row = row;
+      return r;
+    }
     // (the GPU port's pass 2, wave 5) a body only a system names stands nowhere until that system is read
     if (!sky && p.systemBody) return HIDDEN;
     if (sky) {
@@ -681,6 +874,7 @@ export class PlaceView {
       }
     }
 
+    this.zoneBand();
     // the zone's stars; its sun where the zone's sun is set
     const marks = [];
     for (const s of this.starQuads) {
@@ -694,9 +888,23 @@ export class PlaceView {
       const bright = s.isSun && zs ? zs.brightness : 1;
       if (s.glow) { s.glow.scale.setScalar(scale(s.g.glowSize)); s.glow.material.color.set(tint).multiplyScalar(bright); }
       if (s.disc) { s.disc.scale.setScalar(scale(s.g.discSize)); s.disc.material.color.set(tint).multiplyScalar(bright); }
-      if (s.isSun) marks.push({ id: '__sun', label: 'the zone\'s sun', pos: s.holder.position, rad: SPACE_STAR_R * 0.95 * (Math.max(s.g.glowSize, s.g.discSize) * 0.2 / 3), sun: true });
+      if (s.isSun) marks.push({ id: zoneSunKey(this.zone), label: 'the zone\'s sun', pos: s.holder.position, rad: SPACE_STAR_R * 0.95 * (Math.max(s.g.glowSize, s.g.discSize) * 0.2 / 3), sun: true });
     }
 
+    if (this.space) {
+      const list = this._apart || (this._apart = []);
+      list.length = 0;
+      for (const b of this.bodies) {
+        // (its row, where it hangs besides SWG's own)
+        b.row = ctx.zoneRow(b.place.id);
+        const own = b.row || ctx.effective(b.place);
+        const o = b._apart || (b._apart = { far: 0, sin: 0, at: SPACE_NEAR });
+        o.far = own.distance ?? 600;
+        o.sin = Math.sin(Math.min(89, Math.max(0.01, (own.size || 1) / 2)) * DEG);
+        list.push(o);
+      }
+      standApart(list);
+    }
     let order = 0;
     this._sunN = 0;
     for (const b of this.bodies) {
@@ -711,11 +919,13 @@ export class PlaceView {
       const label = (at.j >= 0 && sky.model.items[at.j]?.name) || p.shortLabel || p.label;
       if (!at.shown) { marks.push({ id: p.id, label, hidden: true }); continue; }
       const d = at.dir;
-      const dist = this.space ? spaceDrawDistance(e.distance ?? 600) : at.j >= 0 ? systemDrawDistance(sky.out.dist[at.j]) - order++ * 0.01 : GROUND_BODY_D - order++ * 0.5;
+      // a zone's body hung besides SWG's own has its numbers in its row, every other its place's
+      const row = at.row || null, own = row || e;
+      const dist = this.space ? b._apart.at : at.j >= 0 ? systemDrawDistance(sky.out.dist[at.j]) - order++ * 0.01 : GROUND_BODY_D - order++ * 0.5;
       // under a system, the size its model has (its own dial, else its place's), so what is drawn is what hides the sun
       // (the sky round's maker P, C and I: grown and shrunk by its true distance, as the game draws it)
       const sb = at.j >= 0 ? systemBodyOf(sky, at.j, SYSTEM_BODY, this.zone ? gamePlanetOf(this.zone) : null) : null;
-      const half = Math.max(0.01, ((sb ? sb.size : e.size) || 1) / 2) * DEG;
+      const half = Math.max(0.01, ((sb ? sb.size : own.size) || 1) / 2) * DEG;
       holder.position.set(d.x, d.y, d.z).multiplyScalar(dist);
       // The ring round it sits on its outline: the circle the camera's rays graze, `ringAt` along the
       // way to it and `ringRad` across (a flat picture's outline is its own edge).
@@ -727,7 +937,7 @@ export class PlaceView {
         // 2 asin(r / dist). A dome bulges toward the camera, so its outline is wider than its rim and
         // is read from its profile (domeOutline). A flat sheet fills 2 atan(r / dist).
         let r, sphereR = null;
-        if (kind === 'sphere') {
+        if (kind === 'sphere' || kind === 'model') {
           const h = Math.min(half, Math.PI / 2 - 0.01);
           r = dist * Math.sin(h);
           ringAt = dist * Math.cos(h) * Math.cos(h);
@@ -752,59 +962,19 @@ export class PlaceView {
           const o = sky.out, k = 3 * at.j, ld = b._sl || (b._sl = { x: 0, y: 0, z: 0 });
           ld.x = o.light[k]; ld.y = o.light[k + 1]; ld.z = o.light[k + 2];
           L = { dir: ld, power: 1, colour: '#ffffff', painted: false };
+        } else if (row) {
+          // lit by the zone's sun, from its own star's side where it is a body of a system (or as he holds its light)
+          L = placeLight(p, ZONE_SUN, day, zs, b.look || PLACEHOLDER, d);
+          if (row.light) L = { dir: row.light, power: L.power, colour: L.colour, painted: false };
         }
-        b.built.LU.sunPower.value = L.power;
-        // (read again only when it changes: a colour made or parsed each frame is garbage each frame)
-        // (pass 3, W2a) a body lit by the world's sun takes that world's star as the game's air takes it (`starLinear` through
-        // the `starWhite` dial, `GameLook.starColour`), so the viewer's own drawing and the game agree on a star's colour; a
-        // painted, zone or held light keeps its own colour
-        if (e.light.source === 'world-sun' && G && G.starColour(b.built.LU.sunColour.value)) b._lc = null;
-        else if (b._lc !== L.colour) { b._lc = L.colour; const c = new THREE.Color(L.colour); b.built.LU.sunColour.value.set(c.r, c.g, c.b); }
-        b.built.LU.gain.value = (e.brightness ?? 1) * (at.alpha ?? 1);
-        // (the GPU port's pass 2, wave 4b) drawn as the game does from the ground: the body held as the game holds it, its
-        // white held to `seenMost` of the screen's white (below, once the air in front of it is known)
-        const heldAsGame = !this.space && G && G.on && this.airDrawn;
-        // the air in front of it, from the ground (none in orbit, or with the wash off)
-        if (!this.space && this.wash) {
-          // (seen through the ground, a body under the horizon stands in the air of the same height over it: the air down there
-          // is the ground's own, and would let nothing of it through)
-          let way = d;
-          if (this.seeThrough && d.y < 0) { way = this._washWay || (this._washWay = { x: 0, y: 0, z: 0 }); way.x = d.x; way.y = -d.y; way.z = d.z; }
-          // (wave A) a body whose air is Scattered takes the ground world's own air for what comes through
-          const w = b.built.airMode === 'scattered' ? airWash(way, this.washSky(), this.groundAir(), this._wash, this.washNumbers) : skyWash(way, this.washSky(), this._wash, this.washNumbers);
-          b.built.LU.airLight.value.set(w.light.r, w.light.g, w.light.b);
-          b.built.LU.airTrans.value.set(w.trans.r, w.trans.g, w.trans.b);
-          // (wave B) the drawn sun's glow in front of it is added once every sun of the frame is known (below)
-          b._washed = true;
-          const wd = b._wd || (b._wd = { x: 0, y: 0, z: 0 });
-          wd.x = d.x; wd.y = d.y; wd.z = d.z;
-        } else {
-          b.built.LU.airLight.value.set(0, 0, 0);
-          b.built.LU.airTrans.value.set(1, 1, 1);
-        }
-        // (the fixer of pass 2, wave 5) drawn as the game does, the body is seen through the game's own air as the game's card
-        // sees it (`gameAir.ts`' `bodySeen`): lit by the star's light at the top of the air over pi, what comes through and the
-        // air's light in front of it the twin's, in the scene's units the eye reads (the wash's own light, in its own units,
-        // under the game's eye made Yavin Prime a flat white disc at dusk)
-        const seen = heldAsGame ? (this._seen || (this._seen = { trans: new THREE.Vector3(), light: new THREE.Vector3(), star: new THREE.Vector3() })) : null;
-        const seenAsGame = !!seen && G.bodySeen(d.x, d.y, d.z, seen);
-        if (seenAsGame) {
-          b._lc = null;
-          b.built.LU.sunColour.value.copy(seen.star);
-          b.built.LU.airTrans.value.copy(seen.trans);
-          b.built.LU.airLight.value.copy(seen.light);
-          b._washed = false;
-        }
-        if (heldAsGame) {
-          // The game's rule (`skyBody.ts`, `BODY_TUNE.seenMost`): the light a white pixel of the body would send through the air,
-          // times the eye's exposure, held to `seenMost` of the screen's white by one factor for the whole disc, so a moon at
-          // dusk under an opening eye does not wash the frame white with its bloom and its features still read.
-          const tr = b.built.LU.airTrans.value;
-          const st = seenAsGame ? seen.star : null;
-          const lum = st ? 0.2126 * tr.x * st.x + 0.7152 * tr.y * st.y + 0.0722 * tr.z * st.z : 0.2126 * tr.x + 0.7152 * tr.y + 0.0722 * tr.z;
-          const white = L.power * lum * (b.built.LU.gain.value || 0) * G.U.exposure.value;
-          const most = BODY_TUNE.seenMost;
-          if (white > most) b.built.LU.gain.value *= most / white;
+        this.lightBody(b, d, L, row ? 'zone-sun' : e.light.source, (own.brightness ?? 1) * (at.alpha ?? 1));
+        if (b.built.model) {
+          // a station's light from below, the game's own rules: a world's shine on one in space, the land's on one in a ground's sky
+          const below = b.built.LU.below.value;
+          const way = this.space ? this.shineOf(b, d, own.distance ?? 600) : null;
+          if (way) shineInto(below, way, L.dir);
+          else if (!this.space) groundShineInto(below, L.dir, sky ? { daylight: daylightOf(sky, gamePlanetOf(this.zone)) } : null);
+          else below.set(0, -1, 0, 0);
         }
         const face = faceTurn(d, b.built._face || (b.built._face = new THREE.Quaternion()));
         const lw = L.dir ? (b.built._light || (b.built._light = new THREE.Vector3())).set(L.dir.x, L.dir.y, L.dir.z) : null;
@@ -818,8 +988,9 @@ export class PlaceView {
         let ck = clock;
         if (spinDeg) { ck = sky.out.T; if (v2) { const span = (360 / spinDeg) * 64; ck -= Math.floor(ck / span) * span; } }
         // (the sky round's fixer, D) its casters' shadows in its own light, the game's rule (`build.js`' `shadeLight`)
-        updateLook(b.built, { camera, clock: ck, sunWorld: lw || camera.position, face, lightWorld: lw, tilt: sb ? 0 : e.tilt, spin: sb ? spinDeg : e.spin, sphereRadius: sphereR, shade: sb ? sb.shade : null });
+        updateLook(b.built, { camera, clock: ck, sunWorld: lw || camera.position, face, lightWorld: lw, tilt: sb ? 0 : own.tilt, spin: sb ? spinDeg : own.spin, turn: own.turn ?? null, sphereRadius: sphereR, shade: sb ? sb.shade : null });
         if (sb && sb.poses) poseQuatInto(sb.poses, at.j, b.built.axis.quaternion);
+        else if (row && row.pose) poseQuatInto(row.pose, 0, b.built.axis.quaternion);
       } else if (b.glow) {
         // (the GPU port's pass 2, wave 5) drawn as the game does from the ground, a sun is the air's own disc on the game's dome
         // (SWG's sun pictures are retired on WebGPU): its picture and glow are not drawn, nor laid in front of the bodies; its
@@ -868,10 +1039,17 @@ export class PlaceView {
       marks.push({ id: p.id, label, pos: ring, rad: ringRad, nolook: !b.lookId && !b.glow });
     }
     // the bodies held still, so they are picked from the sky as any other (the ring about the disc in SWG's square)
-    if (!this.space) for (const q of this.heldQuads) marks.push({ id: q.userData.held.key, label: q.userData.held.name, pos: q.position, rad: q.scale.x * 0.42 });
+    // (the model in its place where the picture names one: the ring about the station itself)
+    if (!this.space) {
+      this.heldFrame(day, sky, clock);
+      for (const q of this.heldQuads) {
+        const h = q.userData.held, m = q.visible ? null : this.heldModels.get(h.id);
+        marks.push({ id: h.key, label: h.name, pos: m ? m.at : q.position, rad: m ? HELD_D * Math.tan(m.half) : q.scale.x * 0.42 });
+      }
+    }
     // the pick this view holds no body of: a belt (its name at its nearest stretch and a line along its plane), a sun the
     // game's own dome draws; and the word about a pick that is under the horizon (the page's, `ctx.pick`)
-    const pick = this.space ? null : ctx.pick?.() || null;
+    const pick = ctx.pick?.() || null;
     if (pick && pick.dir && !marks.some((m) => m.id === pick.id && !m.hidden)) {
       const at = this._pickAt || (this._pickAt = new THREE.Vector3());
       at.set(pick.dir.x, pick.dir.y, pick.dir.z).multiplyScalar(GROUND_BODY_D);
@@ -907,7 +1085,7 @@ export class PlaceView {
         // a sphere fills its scale; a dome stands for the sphere of the place's angle
         // (out to its air, so its glow is never drawn over by gas behind it)
         const A = b.built.look.layers.atmosphere;
-        const r = k === 'sphere' ? b.built.root.scale.x * (A?.on && A.form === 'rim' ? Math.max(1, +A.height || 1) : 1) : k === 'dome' ? b._sphereR || 0 : 0;
+        const r = k === 'sphere' || k === 'model' ? b.built.root.scale.x * (A?.on && A.form === 'rim' ? Math.max(1, +A.height || 1) : 1) : k === 'dome' ? b._sphereR || 0 : 0;
         if (!(r > 0)) continue;
         occ[n++].set(b.built.root.position.x, b.built.root.position.y, b.built.root.position.z, r);
       }
@@ -1044,7 +1222,7 @@ export class PlaceView {
         const tag = document.createElement('span');
         tag.className = 'tag';
         elm.append(ring, tag);
-        if (it.id !== '__sun') elm.addEventListener('click', () => this.onPick?.(it.id));
+        elm.addEventListener('click', () => this.onPick?.(it.id));
         host.append(elm);
         m = { el: elm, ring, tag, text: '' };
         this.marks.set(it.id, m);
@@ -1100,8 +1278,8 @@ export class PlaceView {
       this.marksEl.append(svg, word);
     }
     const L = this.lines;
-    const belt = pick?.belt && this.active && !this.space ? pick.normal : null;
-    if (belt || L.beltOn) L.belt.setAttribute('d', belt ? this.ringPath(belt, W, H, v, fwd, !this.seeThrough) : '');
+    const belt = pick?.belt && this.active ? pick.normal : null;
+    if (belt || L.beltOn) L.belt.setAttribute('d', belt ? this.ringPath(belt, W, H, v, fwd, !this.space && !this.seeThrough) : '');
     L.beltOn = !!belt;
     const horizon = this.seeThrough && this.active && !this.space;
     if (horizon || L.horizonOn) L.horizon.setAttribute('d', horizon ? this.ringPath(UP, W, H, v, fwd, false) : '');
@@ -1155,7 +1333,7 @@ export class PlaceView {
     const x = cx - host.left, y = cy - host.top;
     let best = null;
     for (const [id, m] of this.marks) {
-      if (id === '__sun' || m.el.hidden || m.r === undefined) continue;
+      if (m.el.hidden || m.r === undefined) continue;
       const d = Math.hypot(x - m.x, y - m.y);
       if (d <= m.r + 6 && (!best || m.r < best.r)) best = { id, r: m.r };
     }
