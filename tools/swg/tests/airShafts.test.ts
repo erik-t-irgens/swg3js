@@ -175,8 +175,8 @@ const noneBack = ((held: Parameters<typeof murkOnCard>[0], K: Parameters<typeof 
   // Where the maps end (`HAZE_RAYS.far`): over their last quarter their word is let go, and air that lies wholly in shade is called half lit there
   // while the light is still put on, which makes a veil out of nothing. At nought all is as it was before the slider, to the bit; at 1 the light
   // put on goes out with their word, so shade is given none at any distance.
-  let before = fault(SRC, "mix(mix(float(1), about, keep), about, nearFrom.z).toVar('airNrO')", "mix(float(1), about, keep).toVar('airNrO')");
-  before = fault(before, 'putOn(mix(n, max(n.sub(1).add(keep), 0), nearFrom.z), o, own.div(dt))', 'putOn(n, o, own.div(dt))');
+  let before = fault(SRC, 'hazy.mul(laid(n, max(n.sub(1).add(keep), 0)))', 'hazy.mul(putOn(n, o, own.div(dt)))');
+  before = fault(before, 'hazy.mul(laid(float(1), float(1)))', 'hazy.mul(putOn(float(1), o, own.div(dt)))');
   // A crown over everything, or none, the sun straight overhead: what each near slice is given on top of the air's own light.
   const laidOn = (src: string, crown: boolean, raysFar?: number): number[] => {
     const of = (haze: number): number[] => {
@@ -192,6 +192,8 @@ const noneBack = ((held: Parameters<typeof murkOnCard>[0], K: Parameters<typeof 
   const share = Math.max(...all) / Math.max(...was);
   // (Not quite nought: a cell is told the maps' word over its whole depth, and the fade is worked at its middle.)
   ok(share >= 0 && share < 0.1, `at 1 air in shade is given next to none of it (${(share * 100).toFixed(0)} parts of 100)`);
+  const half = laidOn(SRC, true, 0.5);
+  ok(half.every((v, i) => Math.abs(v - (was[i] + all[i]) / 2) < 1e-6), 'and half way along the slider it is given half of it: the slider goes evenly');
   ok(laidOn(SRC, false, 1).every((v) => Math.abs(v) < 1e-9), 'and an open field gets nothing put on there either');
 }
 

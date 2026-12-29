@@ -2050,8 +2050,10 @@ function makeGraphs(t: Tables): { transmittance: NodeMaterial; multiScatter: Nod
         const keep = mapsKeep(mid).toVar('airNrKeep');
         const about = sunAbout(d.mul(mid)).toVar('airNrRoundIt');
         // Where the maps' word is let go, the light put on stays whole or goes out with it, as `HAZE_RAYS.far` says.
-        const o = mix(mix(float(1), about, keep), about, nearFrom.z).toVar('airNrO');
-        const put = hazy.mul(putOn(mix(n, max(n.sub(1).add(keep), 0), nearFrom.z), o, own.div(dt))).toVar('airNrPut');
+        // (Each worked whole and the slider laid between the two answers: mixed any earlier, the one's loss is the other's gain at the middle.)
+        const o = mix(float(1), about, keep).toVar('airNrO');
+        const laid = (all: Any, shaded: Any): Any => mix(putOn(all, o, own.div(dt)), putOn(shaded, about, own.div(dt)), nearFrom.z);
+        const put = hazy.mul(laid(n, max(n.sub(1).add(keep), 0))).toVar('airNrPut');
         If(own.greaterThan(0), () => {
           const here = murk.stretch(d, mid, sunCam.w.add(d.y.mul(mid)), to.sub(from));
           const q = murk.lit(here, sine, mieG);
@@ -2062,7 +2064,7 @@ function makeGraphs(t: Tables): { transmittance: NodeMaterial; multiScatter: Nod
         less.addAssign(took.sub(put.mul(sun)));
         // For the thin rays: what this slice would send for each km of it with all of the sun, and the share of the sun it was given.
         If(sent.on, () => {
-          sent.keep(i, Tr.mul(by).mul(left).mul(beam.add(hazy.mul(putOn(float(1), o, own.div(dt))))).mul(sun).mul(gain).div(dt), n, dt);
+          sent.keep(i, Tr.mul(by).mul(left).mul(beam.add(hazy.mul(laid(float(1), float(1))))).mul(sun).mul(gain).div(dt), n, dt);
         });
       });
       L.addAssign(Tr.mul(by).mul(lit).mul(left));
