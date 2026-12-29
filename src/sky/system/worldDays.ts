@@ -7,7 +7,8 @@
 // A world's day under its system is one steady turn every `dayHours` (2 to 6 real hours), its hour `frac(now / length +
 // phase)` of the shared clock with the phase its longitude and the system's epoch (`system.js`' `localHour`, the very sum),
 // and no anchor: an admin's change of the game's day length while the server runs is the day of the worlds no system
-// holds, never a system's. A world no applied system holds keeps the game's own day exactly.
+// holds, never a system's. A world no applied system holds keeps the game's own day exactly. A space zone in true orbit keeps
+// the day of the world it hangs over (`zoneDaysOf`).
 
 import { cleanSystem, groundOf, EPOCH_MS } from './system.js';
 
@@ -23,6 +24,18 @@ export interface WorldDay {
 }
 
 /**
+ * The star systems of the bodies file's `systems`, each with its id and made safe, one at a time: those of version 2 that this
+ * build can read. A first-round one-world sky (`v1:<world>`) is none of them.
+ */
+export function* systemsOf(systems: SystemsRecord | null | undefined): Generator<[string, Record<string, unknown>]> {
+  if (!systems || typeof systems !== 'object') return;
+  for (const [id, raw] of Object.entries(systems)) {
+    const sys = id.startsWith('v1:') ? null : (cleanSystem(raw) as Record<string, unknown> | null);
+    if (sys && sys.version === 2 && !(sys as { future?: boolean }).future) yield [id, sys];
+  }
+}
+
+/**
  * Which applied system a world follows, from the bodies file's `systems` (Save to game writes the applied ones alone: a star
  * system by its id, a first-round one-world sky as `v1:<world>`): the star system of version 2 whose grounds hold the world
  * (a copied sky, Otoh Gunga's, by its world), else the world's applied first-round sky, else none (SWG's sky, today's day).
@@ -30,10 +43,7 @@ export interface WorldDay {
  */
 export function appliedSystemOf(systems: SystemsRecord | null | undefined, world: string): { rule: 'system' | 'one-world'; id: string; sys: Record<string, unknown> } | null {
   if (!systems || typeof systems !== 'object' || !world) return null;
-  for (const [id, raw] of Object.entries(systems)) {
-    if (id.startsWith('v1:')) continue;
-    const sys = cleanSystem(raw) as Record<string, unknown> | null;
-    if (!sys || sys.version !== 2 || (sys as { future?: boolean }).future) continue;
+  for (const [id, sys] of systemsOf(systems)) {
     if ((sys.grounds as { world: string }[]).some((g) => g.world === world) && groundOf(sys, world)) return { rule: 'system', id, sys };
   }
   const one = (systems as Record<string, unknown>)['v1:' + world];
@@ -104,14 +114,66 @@ export function takeServerDays(raw: unknown): void {
   SERVER_WORLD_DAYS.table = out;
 }
 
+/** The game's planet for a world of a system: its own id, but for Kashyyyk, whose sky goes by the pack it stands in. */
+export const planetOfWorld = (world: string): string => (world === 'kashyyyk_main' ? 'kashyyyk' : world);
+
+/** A ground world a space zone hangs over, in the star system that holds it. */
+export interface WorldUnder {
+  /** The world as the system names it (its sky's), and the game's planet for it. */
+  world: string;
+  planet: string;
+  /** The body it is. */
+  body: string;
+  system: string;
+  sys: Record<string, unknown>;
+}
+
+/**
+ * The ground worlds a zone hangs over that a star system holds, SWG's own first: `systems` the systems ([id, system]), `spaceOf`
+ * the zone a world is paired with (by the game's planet id), so it goes by the pairing and never by the zone's name.
+ */
+export function worldsUnder(zone: string, systems: Iterable<readonly [string, Record<string, unknown>]>, spaceOf: (planet: string) => string | null): WorldUnder[] {
+  const out: WorldUnder[] = [];
+  for (const [system, sys] of systems) {
+    for (const g of (sys?.grounds ?? []) as { world: string; body?: string | null; copy?: string | null }[]) {
+      if (g.copy || !g.body || spaceOf(planetOfWorld(g.world)) !== zone) continue;
+      const w: WorldUnder = { world: g.world, planet: planetOfWorld(g.world), body: g.body, system, sys };
+      if (`space_${w.planet}` === zone) out.unshift(w);
+      else out.push(w);
+    }
+  }
+  return out;
+}
+/** The one of them the zone stands over: the owner's choice where it is one of them, else the first; null for a zone with none. */
+export function worldOver(under: readonly WorldUnder[], chosen?: string): WorldUnder | null {
+  return under.find((w) => w.world === chosen) || under[0] || null;
+}
+
+/**
+ * The space zones in true orbit, each with its day: the day of the world it hangs over, wherever round that world the owner
+ * moved it, so one zone has one hour in its sky, in a story read by a browser and in the same story read by the server. `file`
+ * is the bodies file as it was written (its `systems`, `zoneWays` and his pairings `grounds`), `swgZoneOf` the zone SWG has a
+ * planet's space in. A zone filled another way keeps the game's day, as it always has.
+ */
+export function zoneDaysOf(file: { systems?: SystemsRecord; zoneWays?: unknown; grounds?: unknown } | null | undefined, swgZoneOf: (planet: string) => string | null): Record<string, WorldDay & { system: string }> {
+  const out: Record<string, WorldDay & { system: string }> = {};
+  const ways = Object.entries((file?.zoneWays ?? {}) as Record<string, { way?: unknown; world?: unknown } | null>).filter(([, z]) => z?.way === 'orbit');
+  if (!ways.length) return out;
+  const systems = [...systemsOf(file?.systems)];
+  const his = (file?.grounds ?? {}) as Record<string, unknown>;
+  const spaceOf = (planet: string): string | null => (typeof his[planet] === 'string' ? (his[planet] as string) || null : swgZoneOf(planet));
+  for (const [zone, z] of ways) {
+    const over = worldOver(worldsUnder(zone, systems, spaceOf), typeof z?.world === 'string' ? z.world : undefined);
+    const day = over && worldDayOf(over.sys, over.world);
+    if (over && day) out[zone] = { ...day, system: over.system };
+  }
+  return out;
+}
+
 /** Every ground world each applied star system stands on, with its own day (the server's table). */
 export function worldDaysOf(systems: SystemsRecord | null | undefined): Record<string, WorldDay & { system: string }> {
   const out: Record<string, WorldDay & { system: string }> = {};
-  if (!systems || typeof systems !== 'object') return out;
-  for (const [id, raw] of Object.entries(systems)) {
-    if (id.startsWith('v1:')) continue;
-    const sys = cleanSystem(raw) as Record<string, unknown> | null;
-    if (!sys || sys.version !== 2 || (sys as { future?: boolean }).future) continue;
+  for (const [id, sys] of systemsOf(systems)) {
     for (const g of sys.grounds as { world: string }[]) {
       if (out[g.world]) continue;
       const d = worldDayOf(sys, g.world);

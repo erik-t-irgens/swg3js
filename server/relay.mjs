@@ -369,7 +369,8 @@ import { PAINT_VERSION } from './shipWire.mjs';
 import { WIRE, cleanClaim, cleanEmote, cleanHello, cleanPing, cleanSettle, cleanState } from './wire.mjs';
 import { Rooms, roomKey, roomLabel } from './rooms.mjs';
 import { WorldClock, WorldDays, DAY_MS, DAY_LIMITS, cleanDay, ownDayFraction } from './clock.mjs';
-import { worldDaysOf } from '../src/sky/system/worldDays.ts';
+import { worldDaysOf, zoneDaysOf } from '../src/sky/system/worldDays.ts';
+import { swgSpaceZoneId } from '../src/data/planets.ts';
 import { STORE_TUNING, openStore } from './store.mjs';
 import { Sessions, adminFor, checkClaim, firstRegistered, isAdmin, makeNonce, summaryOf } from './identity.mjs';
 import { OWN_TUNING, Ownership, cleanKeep, cleanSpawn, mayBlow, maySee, maySpawn } from './ownership.mjs';
@@ -541,7 +542,8 @@ const STORY_TESTS = flag('story-tests');
 const ASSETS = option('assets', '') || (existsSync(BESIDE('assets-private')) ? BESIDE('assets-private') : '');
 // Pass 2, wave 5 (maker S): the game's bodies file (the space body viewer's Save to game, which every browser reads behind its
 // loading screens), read for the star systems the owner applied and nothing else: each ground world they stand on keeps a day
-// of its own (`clock.mjs`' `WorldDays`), which the story's hour and the hail follow. `--bodies=<file>` names another file;
+// of its own (`clock.mjs`' `WorldDays`), which the story's hour and the hail follow, and each space zone in true orbit the day
+// of the world it hangs over (`zoneDaysOf`). `--bodies=<file>` names another file;
 // the file is read again when it changes on disk (looked at, at most every few seconds, when asked), so a Save to game reaches
 // the server's day at the same moment it reaches a browser's next loading screen.
 const BODIES = option('bodies', '') || BESIDE(join('public', 'sky', 'bodies.json'));
@@ -573,7 +575,8 @@ function worldDays() {
   ownDaysRead.mtime = mtime;
   let table = {};
   try {
-    if (mtime) table = worldDaysOf(JSON.parse(readFileSync(BODIES, 'utf8'))?.systems);
+    const file = mtime ? JSON.parse(readFileSync(BODIES, 'utf8')) : null;
+    table = { ...worldDaysOf(file?.systems), ...zoneDaysOf(file, swgSpaceZoneId) };
   } catch (e) {
     console.warn(`  the bodies file ${BODIES} could not be read for the worlds' own days (${e.message}); every world keeps the game's day`);
   }

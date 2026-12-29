@@ -143,8 +143,8 @@ export interface SkyRow {
   held: string | null;
   belt: boolean;
   star: boolean;
-  /** Why it is not in the sky: its Drawn tick is off, its place is hidden, another body takes its place, a group has no moon in it; '' where it is. */
-  why: '' | 'notDrawn' | 'hidden' | 'taken' | 'empty';
+  /** Why it is not in the sky: its Drawn tick is off, its place is hidden, another body takes its place, a group has no moon in it, SWG's own placements are put away; '' where it is. */
+  why: '' | 'notDrawn' | 'hidden' | 'taken' | 'empty' | 'swgAway';
   /** The world whose sky this one copies, where the hide comes from: it is taken back there. */
   hiddenOn: string | null;
 }
@@ -168,8 +168,9 @@ export const kindWord = (kind: string): string => KIND_WORD[kind] ?? kind;
  * A sky's rows in the list's order: the system's drawn bodies in the system's own order (never by height, so no row jumps), its
  * belts after them, what is held still, SWG's own places the system does not name, the owner's own places, and last what is
  * hidden or not drawn. With no system SWG's places are the sky. A group that is not drawn is one row: one tick draws it whole.
+ * `away` the places of SWG's put away with all its own.
  */
-export function rowsFor(o: { model: ListModel | null; system?: string | null; places?: readonly ListPlace[]; held?: readonly { id: string; world: string; name: string }[] }): SkyRow[] {
+export function rowsFor(o: { model: ListModel | null; system?: string | null; places?: readonly ListPlace[]; held?: readonly { id: string; world: string; name: string }[]; away?: ReadonlySet<string> | null }): SkyRow[] {
   const M = o.model;
   const system = o.system ?? '';
   const sky: SkyRow[] = [];
@@ -221,6 +222,7 @@ export function rowsFor(o: { model: ListModel | null; system?: string | null; pl
     const star = p.kind === 'sun' || p.kind === 'sun2';
     if (M?.hidden.has(p.id)) off.push(row(p.id, 'off', p.kind, name, { place: p.id, star, why: 'hidden', hiddenOn: M.hiddenFrom?.get(p.id) ?? null }));
     else if (p.invented) added.push(row(p.id, 'added', p.kind, name, { place: p.id, star }));
+    else if (o.away?.has(p.id)) off.push(row(p.id, 'off', p.kind, name, { place: p.id, star, why: 'swgAway' }));
     else (M ? swg : sky).push(row(p.id, M ? 'swg' : 'sky', p.kind, name, { place: p.id, star }));
   }
   return [...sky, ...belts, ...held, ...swg, ...added, ...off];
@@ -241,13 +243,15 @@ export interface ZoneListBody {
 /**
  * A space zone's rows: its sun and SWG's own bodies, its star system's where they hang in it (`bodies`; none for a zone hung as
  * SWG has it), the owner's own, and last what was put out of its sky. One of the system's that a body of SWG's or of the owner's
- * stands for is that body's row and has none of its own. `called` gives a place's name and kind in the list's words.
+ * stands for is that body's row and has none of its own. `away` SWG's own that do not hang in it: put away by the switch, or left
+ * out of a zone in true orbit. `called` gives a place's name and kind in the list's words.
  */
 export function zoneRowsFor(o: {
   zone: string;
   places: readonly ListPlace[];
   bodies?: readonly ZoneListBody[] | null;
   hide?: readonly string[] | null;
+  away?: ReadonlySet<string> | null;
   called?: (p: ListPlace) => { name: string; kind: string };
 }): SkyRow[] {
   const row = (id: string, section: Section, kind: string, name: string, more: Partial<SkyRow> = {}): SkyRow =>
@@ -262,6 +266,7 @@ export function zoneRowsFor(o: {
     if (p.unplaced) continue;
     const { name, kind } = o.called ? o.called(p) : { name: p.shortLabel || p.label || p.id, kind: p.kind };
     if (hidden.has(p.id)) off.push(row(p.id, 'off', kind, name, { place: p.id, why: 'hidden' }));
+    else if (o.away?.has(p.id)) off.push(row(p.id, 'off', kind, name, { place: p.id, why: 'swgAway' }));
     else (p.invented ? added : swg).push(row(p.id, p.invented ? 'added' : 'swg', kind, name, { place: p.id }));
   }
   for (const b of o.bodies ?? []) {

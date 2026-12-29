@@ -751,7 +751,7 @@ const spaceTicket = (from: string, to: string): Ticket => ({ id: `${from}>${to}`
       const place = dest ? zonePlace(pack, dest, [0, 0, 1000]) : null;
       const launch = arrivalAt(pack);
       const disc = discDirection(hung(pack), below.id);
-      if (!place || !launch || Math.hypot(place.at[0] - launch[0], place.at[1] - launch[1], place.at[2] - launch[2]) > 1e-6 || !disc || Math.abs(Math.hypot(...disc) - 1) > 1e-9) missing.push(z.id);
+      if (!place || !launch || Math.hypot(place.at[0] - launch[0], place.at[1] - launch[1], place.at[2] - launch[2]) > 1e-6 || !disc || Math.abs(Math.hypot(disc.x, disc.y, disc.z) - 1) > 1e-9) missing.push(z.id);
       else own.push(below.id);
       // Asked to face a point a kilometre along +Z from a launch point at the origin, it faces +Z.
       if (place && launch && launch[0] === 0 && launch[1] === 0 && launch[2] === 0 && place.forward[2] < 1 - 1e-9) missing.push(`${z.id} does not face where it was asked to`);
@@ -760,10 +760,11 @@ const spaceTicket = (from: string, to: string): Ticket => ({ id: `${from}>${to}`
     const talusSky = cat.pack('space_corellia');
     if (talusSky) ok(discDirection(hung(talusSky), 'talus') === null, "and Talus hangs no disc of its own among SWG's bodies in Corellia's sky");
     // The disc is turned toward where it hangs now, not where the zone's pack says: moved by the owner, hung by the zone's star
-    // system (`planet_talus`), or in a zone of his own, where a body goes by the world's plain id.
+    // system (`planet_talus`), or in a zone of his own, where a body goes by the world's plain id. It is the sky's own way to it,
+    // so a disc that moves (a zone in true orbit) is followed.
     const now = [{ name: 'planet_corellia_moon', dir: { x: 0, y: 1, z: 0 } }, { name: 'planet_corellia', dir: { x: 0.6, y: 0, z: 0.8 } }, { name: 'planet_talus', dir: { x: 0, y: 0, z: -2 } }, { name: 'mustafar', dir: { x: 1, y: 0, z: 0 } }];
     ok(
-      discDirection(now, 'corellia')?.join() === '0.6,0,0.8' && discDirection(now, 'talus')?.join() === '0,0,-1' && discDirection(now, 'mustafar')?.join() === '1,0,0' && discDirection(now, 'rori') === null && discDirection([], 'corellia') === null,
+      discDirection(now, 'corellia') === now[1].dir && discDirection(now, 'talus') === now[2].dir && discDirection(now, 'mustafar') === now[3].dir && discDirection(now, 'rori') === null && discDirection([], 'corellia') === null,
       'the disc is turned toward where the body hangs in the sky now, moved or hung by its star system; a world that hangs nowhere has none',
     );
 

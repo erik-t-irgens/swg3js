@@ -11,7 +11,7 @@ import { bakeable, lookOfPlace, toneLayer } from '../sky/look/lookPictures.ts';
 import { bodyRecord, type BodyAir } from '../sky/bodies/bodyAir.ts';
 import { appearanceName, lookRecordOf, rimProfile, spaceBodyAir, spacePlaceIds } from '../space/spaceAir.ts';
 // Pass 2, wave 5 (maker M): the opened systems' bodies (`galaxySystem.ts`).
-import { cleanSystem } from '../sky/system/system.js';
+import { systemsOf } from '../sky/system/worldDays.ts';
 import { SYSTEM_VIEW_TUNE, planetOfWorld } from './galaxySystem.ts';
 
 /**
@@ -191,10 +191,8 @@ export function systemLooks(): { id: string; look: BodyLook }[] {
   if (!f) return [];
   const out: { id: string; look: BodyLook }[] = [];
   const seen = new Set<string>();
-  for (const [key, raw] of Object.entries(f.systems)) {
-    if (key.startsWith('v1:')) continue;
-    const sys = cleanSystem(raw) as { version?: number; future?: boolean; bodies?: { id: string; look: string | null; places: string[] }[]; grounds?: { world: string; body: string | null; copy: string | null }[] } | null;
-    if (!sys || sys.version !== 2 || sys.future) continue;
+  for (const [, star] of systemsOf(f.systems)) {
+    const sys = star as { bodies?: { id: string; look: string | null; places: string[] }[]; grounds?: { world: string; body: string | null; copy: string | null }[] };
     const ground = new Map<string, string>();
     for (const g of sys.grounds ?? []) if (!g.copy && g.body) ground.set(g.body, planetOfWorld(g.world)?.id ?? g.world);
     for (const b of sys.bodies ?? []) {

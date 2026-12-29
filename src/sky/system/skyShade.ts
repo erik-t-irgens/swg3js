@@ -94,9 +94,25 @@ export const SHADE_GPU_FLOATS = 28;
  * `heldLight`, its place in the system's space in AU (`place`, three), its way there (`sys`, three), the share of the star's
  * light reaching it (`share`, r, g, b), the star's angular radius from it (`sunRad`), how many casters it took (`n`) and the
  * distance it stood at in km (`usedKm`: the one asked, held to at least the world's radius).
+ *
+ * `sees`, written by its drawer too, says what it takes the other bodies to be. 0, a station held in a ground's sky: each where
+ * the system has it. 1, a zone in orbit (`zoneOrbit.ts`): every body but the world, and the star, where that zone's sky draws
+ * them. A ground's sky gives a body's way from the world's middle and draws it from the eye on the surface, so what a zone draws
+ * stands the world's radius up from the system's place, and a moon hides the sun there exactly when it is seen to. 2, the same
+ * with the world alone: the moons hide nothing.
+ *
+ * `second`, its drawer's too (three): nought for the light of the star the system turns about, or where the sky draws its second
+ * sun, from the world's middle in the sky's frame (AU), for that one's: the pair is hung by its own dials, not by the system.
  */
-export const HELD_AT = { dir: 0, km: 3, place: 4, sys: 7, share: 10, sunRad: 13, n: 14, usedKm: 15 } as const;
-export const HELD_FLOATS = 16;
+export const HELD_AT = { dir: 0, km: 3, place: 4, sys: 7, share: 10, sunRad: 13, n: 14, usedKm: 15, sees: 16, second: 17 } as const;
+export const HELD_FLOATS = 20;
+/**
+ * The deepest band a body's air takes the light through on its way to a zone in orbit, over the body's radius. The looks draw
+ * their air to 1.003 to 1.022 of the body, so out there the light goes, and reddens, while the sun is seen behind the air.
+ * `SHADE_TUNE.band`'s own width is made for the slow eclipses of the ground: over a giant it is some seven tenths of the radius,
+ * and a ship would stand dark with the sun ten degrees clear of the edge.
+ */
+const HELD_BAND = 0.02;
 /** How far the card's march may look from the play area for a shadow's edge, km (a horizon ray's run through the air). */
 const MARCH_REACH_KM = 1500;
 /** The sunflower points the visible air is sampled at (equal areas), and the golden angle. */
@@ -313,6 +329,10 @@ export class SkyShade {
   /** Each item's body in the model, whether it takes and casts shadows (drawn, not a star, a sheet or a group's member). */
   private readonly bodyOf: Int16Array;
   private readonly eligible: Uint8Array;
+  /** Whether it is a body that can take and cast one at all, drawn or not (`setCasts`). */
+  private readonly solid: Uint8Array;
+  /** 1 for an item a zone in orbit draws elsewhere, or at another size, than the system has it: the zone works what that one hides itself (`zoneOrbit.ts`). */
+  readonly moved: Uint8Array;
   /** Each item's radius (AU), from its size at its mean distance; the world's own and the star's mean distance. */
   readonly radius: Float64Array;
   readonly meanDist: Float64Array;
@@ -330,6 +350,8 @@ export class SkyShade {
   private readonly sunI: number;
   /** Each item's casters this frame (D). */
   readonly items: ShadeOf[];
+  /** The casters of the world one stands on, for a zone that sees it from outside (`seeWorld`), or null: a ground never asks. */
+  world: ShadeOf | null = null;
   /** The light that reaches the play area straight from each sun, rgb (E), and the air's (F), each a share of the sun's own. */
   readonly direct1 = new Float64Array(3);
   readonly direct2 = new Float64Array(3);
@@ -387,7 +409,7 @@ export class SkyShade {
    * it and the console's numbers, written back. Kept, so no number crosses the call.
    */
   readonly held = new Float64Array(HELD_FLOATS);
-  /** The casters the held body took last (item index, -2 the world), for the console. */
+  /** The casters the held body took last (item index, -2 the world): the console's, and the names of what darkens a zone (`zoneOrbit.ts`). */
   readonly heldWho = new Int16Array(SHADE_CASTERS);
   /** The state the last frame worked from (the motion's own record, the same object every frame), or null before the first. */
   private stNow: ShadeState | null = null;
@@ -402,6 +424,8 @@ export class SkyShade {
     this.sunI = model.sunI;
     this.bodyOf = new Int16Array(m);
     this.eligible = new Uint8Array(m);
+    this.solid = new Uint8Array(m);
+    this.moved = new Uint8Array(m);
     this.radius = new Float64Array(m);
     this.meanDist = new Float64Array(m);
     this.air = new Float64Array(8 * m);
@@ -416,7 +440,8 @@ export class SkyShade {
       const it = motion.items[j];
       this.bodyOf[j] = model.itemBody[j];
       const member = model.itemMember ? model.itemMember[j] === 1 : it.kind === 'group';
-      this.eligible[j] = !it.star && !it.sheet && it.drawn && !member && it.kind !== 'belt' ? 1 : 0;
+      this.solid[j] = !it.star && !it.sheet && !member && it.kind !== 'belt' ? 1 : 0;
+      this.eligible[j] = this.solid[j] && it.drawn ? 1 : 0;
       const d = this.meanDist[j] > 0 ? this.meanDist[j] : 1;
       this.radius[j] = d * Math.tan(((it.sizeDeg > 0 ? it.sizeDeg : 1) * Math.PI) / 360);
       const rec = this.eligible[j] ? defaultAirOf(model, it) : null;
@@ -473,6 +498,28 @@ export class SkyShade {
       const u = ((i + 0.5) / AIR_POINTS) * c;
       this.ptR[i] = H * Math.sqrt(u / (1 - u));
     }
+  }
+
+  /**
+   * The state the next `heldLight` works from, for a reader that moves the bodies itself and asks for a held body's light alone
+   * (a zone's share of the day in the dark, `zoneOrbit.ts`): a whole frame's work is not needed for it.
+   */
+  workFrom(st: ShadeState): void {
+    this.stNow = st;
+  }
+
+  /**
+   * Whether item `j` hides the sun from the others and from a held body, where a zone hangs other bodies than its ground's sky
+   * draws: a body put away hides nothing, one brought in does. Never a star's, a sheet's, a belt's or a group's member's.
+   */
+  setCasts(j: number, on: boolean): void {
+    if (j < 0 || j >= this.m || !this.solid[j]) return;
+    this.eligible[j] = on ? 1 : 0;
+  }
+
+  /** From now on the world one stands on takes its moons' and its giant's shadows as they take one another's (`world`). */
+  seeWorld(): void {
+    this.world ??= new ShadeOf();
   }
 
   /** An item's air set from the look it wears (`build.js`' record of it), or none (null): its band and its ring's light. */
@@ -846,7 +893,9 @@ export class SkyShade {
 
   /**
    * D: for every drawn body, the four nearest of the others (and the world one stands on) whose shadow cones reach it from its
-   * star, each written in its radii in the sky's frame (`ShadeOf`). Allocates nothing.
+   * star, each written in its radii in the sky's frame (`ShadeOf`). Where a zone asks for the world too, it is the body before
+   * the first: seen from the zone every other body and the star stand its radius up from their own places (`HELD_AT.sees`), so
+   * it is worked from as far down, and a moon's shadow lies on it under the ship whose sun that moon hides. Allocates nothing.
    */
   private bodies(mo: ShadeMotion, st: ShadeState): void {
     const p = st.pos;
@@ -861,16 +910,24 @@ export class SkyShade {
     const bestV = this.bestV;
     const ringNow = SHADE_TUNE.ring;
     const strength = SHADE_TUNE.shadows;
-    for (let j = 0; j < this.m; j++) {
-      const out = this.items[j];
+    const world = this.world;
+    for (let j = world === null ? 0 : -1; j < this.m; j++) {
+      const out = j < 0 ? world! : this.items[j];
       out.n = 0;
       out.ring = ringNow;
       out.strength = strength;
-      if (!on || !this.eligible[j]) continue;
-      const b3 = 3 * this.bodyOf[j];
-      const pjx = p[b3];
-      const pjy = p[b3 + 1];
-      const pjz = p[b3 + 2];
+      if (!on || (j >= 0 && !this.eligible[j])) continue;
+      const own = j < 0 ? this.worldI : this.bodyOf[j];
+      const b3 = 3 * own;
+      let pjx = p[b3];
+      let pjy = p[b3 + 1];
+      let pjz = p[b3 + 2];
+      if (j < 0) {
+        const down = this.worldRad[0];
+        pjx -= R[3] * down;
+        pjy -= R[4] * down;
+        pjz -= R[5] * down;
+      }
       let sx = p[s3] - pjx;
       let sy = p[s3 + 1] - pjy;
       let sz = p[s3 + 2] - pjz;
@@ -881,7 +938,7 @@ export class SkyShade {
       sz /= sd;
       const rsj = Math.atan(sunR / sd);
       out.sunRad = rsj;
-      const Rj = this.radius[j];
+      const Rj = j < 0 ? this.worldRad[0] : this.radius[j];
       let n = 0;
       for (let q = 0; q < SHADE_CASTERS; q++) {
         bestK[q] = -1;
@@ -895,13 +952,14 @@ export class SkyShade {
         let Rk: number;
         let thickK: number;
         if (k < 0) {
+          if (j < 0) continue;
           kx = p[w3];
           ky = p[w3 + 1];
           kz = p[w3 + 2];
           Rk = worldR;
           thickK = this.worldAir[0] > 0 ? this.worldAir[1] * band : 0;
         } else {
-          if (k === j || !this.eligible[k] || this.bodyOf[k] === this.bodyOf[j]) continue;
+          if (k === j || !this.eligible[k] || this.bodyOf[k] === own) continue;
           const k3 = 3 * this.bodyOf[k];
           kx = p[k3];
           ky = p[k3 + 1];
@@ -909,6 +967,7 @@ export class SkyShade {
           Rk = this.radius[k];
           thickK = this.air[8 * k] > 0 ? this.air[8 * k + 1] * band : 0;
         }
+        if (j < 0 && thickK > HELD_BAND) thickK = HELD_BAND;
         const ux = kx - pjx;
         const uy = ky - pjy;
         const uz = kz - pjz;
@@ -967,7 +1026,8 @@ export class SkyShade {
         c[o] = R[0] * ux + R[1] * uy + R[2] * uz;
         c[o + 1] = R[3] * ux + R[4] * uy + R[5] * uz;
         c[o + 2] = R[6] * ux + R[7] * uy + R[8] * uz;
-        const thick = A[a0] > 0 ? A[a0 + 1] * band : 0;
+        let thick = A[a0] > 0 ? A[a0 + 1] * band : 0;
+        if (j < 0 && thick > HELD_BAND) thick = HELD_BAND;
         const rr = Rk / Rj;
         c[o + 3] = rr;
         c[o + 4] = rr * (1 + thick * SHADE_TUNE.innerShare);
@@ -985,11 +1045,12 @@ export class SkyShade {
   /**
    * The share of the star's light reaching a point of body `j` whose outward direction is (`nx`, `ny`, `nz`) in the sky's
    * frame (the light's direction `lx`, `ly`, `lz` toward the star): the look's own arithmetic (`build.js`' `shadeLight`)
-   * worked in node, for the tests and the console. Luminance-weighted, into `out` (r, g, b). Not a frame's.
+   * worked in node, for the tests and the console; `j` -1 for the world where it is seen. Luminance-weighted, into `out` (r, g,
+   * b). Not a frame's.
    */
   lightAt(j: number, nx: number, ny: number, nz: number, lx: number, ly: number, lz: number, out: Float64Array): void {
     out[0] = out[1] = out[2] = 1;
-    const it = this.items[j];
+    const it = j === -1 ? this.world : this.items[j];
     if (!it || it.n === 0) return;
     const ring = SHADE_TUNE.ring;
     for (let q = 0; q < it.n; q++) {
@@ -1074,16 +1135,36 @@ export class SkyShade {
     h[5] = py;
     h[6] = pz;
     h[15] = D * AU_KM;
-    // the star from there, its disc as D sizes it
-    let sx = p[s3] - px;
-    let sy = p[s3 + 1] - py;
-    let sz = p[s3 + 2] - pz;
+    // how far every body but the world, and the star, stand from the system's own places: nought but for a zone
+    const zone = h[HELD_AT.sees] > 0;
+    const alone = h[HELD_AT.sees] === 2;
+    const up = zone ? Rw : 0;
+    const ox = zx * up;
+    const oy = zy * up;
+    const oz = zz * up;
+    // the star (or the second sun, where the sky has it) from there, its disc as D sizes it
+    let ax = p[s3];
+    let ay = p[s3 + 1];
+    let az = p[s3 + 2];
+    let disc = this.discA;
+    const bx = h[HELD_AT.second];
+    const by = h[HELD_AT.second + 1];
+    const bz = h[HELD_AT.second + 2];
+    if (bx !== 0 || by !== 0 || bz !== 0) {
+      ax = p[w3] + R[0] * bx + R[3] * by + R[6] * bz;
+      ay = p[w3 + 1] + R[1] * bx + R[4] * by + R[7] * bz;
+      az = p[w3 + 2] + R[2] * bx + R[5] * by + R[8] * bz;
+      disc = this.discB;
+    }
+    let sx = ax + ox - px;
+    let sy = ay + oy - py;
+    let sz = az + oz - pz;
     const sd = Math.sqrt(sx * sx + sy * sy + sz * sz);
     if (!(sd > 1e-12)) return;
     sx /= sd;
     sy /= sd;
     sz /= sd;
-    const rsj = Math.atan((this.sunMean * Math.tan(this.discA * DISC_TUNE.size)) / sd);
+    const rsj = Math.atan((this.sunMean * Math.tan(disc * DISC_TUNE.size)) / sd);
     h[13] = rsj;
     // D draws no shadow at all with its strength at nought (`bodies`): the whole light
     if (!(SHADE_TUNE.shadows > 0)) return;
@@ -1109,19 +1190,22 @@ export class SkyShade {
         Rk = Rw;
         thickK = this.worldAir[0] > 0 ? this.worldAir[1] * band : 0;
       } else {
-        if (!this.eligible[k]) continue;
+        if (!this.eligible[k] || alone || (zone && this.moved[k])) continue;
         const k3 = 3 * this.bodyOf[k];
-        kx = p[k3];
-        ky = p[k3 + 1];
-        kz = p[k3 + 2];
+        kx = p[k3] + ox;
+        ky = p[k3 + 1] + oy;
+        kz = p[k3 + 2] + oz;
         Rk = this.radius[k];
         thickK = this.air[8 * k] > 0 ? this.air[8 * k + 1] * band : 0;
       }
+      if (zone && thickK > HELD_BAND) thickK = HELD_BAND;
       const vx = kx - px;
       const vy = ky - py;
       const vz = kz - pz;
       const ud = Math.sqrt(vx * vx + vy * vy + vz * vz);
       if (!(ud > 1e-12) || ud >= sd) continue;
+      // a zone draws a body at its size from there, a disc's (an arctangent): the ball that looks as wide, by the arcsine below
+      if (zone && k >= 0) Rk = (Rk * ud) / Math.sqrt(ud * ud + Rk * Rk);
       const cd = (vx * sx + vy * sy + vz * sz) / ud;
       if (!(cd > 0)) continue;
       const dlt = Math.acos(cd > 1 ? 1 : cd);
@@ -1167,9 +1251,9 @@ export class SkyShade {
         a0 = 0;
       } else {
         const k3 = 3 * this.bodyOf[k];
-        kx = p[k3];
-        ky = p[k3 + 1];
-        kz = p[k3 + 2];
+        kx = p[k3] + ox;
+        ky = p[k3 + 1] + oy;
+        kz = p[k3 + 2] + oz;
         Rk = this.radius[k];
         A = this.air;
         a0 = 8 * k;
@@ -1178,8 +1262,10 @@ export class SkyShade {
       const vy = ky - py;
       const vz = kz - pz;
       const ud = Math.sqrt(vx * vx + vy * vy + vz * vz);
+      if (zone && k >= 0) Rk = (Rk * ud) / Math.sqrt(ud * ud + Rk * Rk);
       const cd = (vx * sx + vy * sy + vz * sz) / ud;
-      const thick = A[a0] > 0 ? A[a0 + 1] * band : 0;
+      let thick = A[a0] > 0 ? A[a0 + 1] * band : 0;
+      if (zone && thick > HELD_BAND) thick = HELD_BAND;
       const r0 = Rk / ud;
       const rm = (Rk * (1 + thick * inner)) / ud;
       const r1 = (Rk * (1 + thick)) / ud;

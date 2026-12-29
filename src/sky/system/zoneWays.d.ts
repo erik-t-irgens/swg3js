@@ -2,6 +2,7 @@
 // viewer) as the game's TypeScript reads them. The compiled model and its state are `system.js`', typed loosely.
 
 import type { BeltKit } from './beltSky.ts';
+import type { PoseModel } from './bodyPose.ts';
 
 export interface Way {
   x: number;
@@ -45,13 +46,28 @@ export interface AddedBody {
   look?: string;
   light?: ChosenLight;
 }
+/** A zone in true orbit: only what was moved (`ORBIT_RANGE`, `ORBIT_START`). */
+export interface OrbitNumbers {
+  /** The world's radii above its ground; left out, the true height. */
+  height?: number;
+  east?: number;
+  north?: number;
+  lean?: number;
+  facing?: number;
+  bright?: number;
+  dark?: number;
+  moons?: false;
+  bring?: string[];
+  bodies?: Record<string, OwnNumbers>;
+}
 /** What is kept of a zone (the head of `zoneWays.js` says each). */
 export interface ZoneWay {
-  way?: 'system';
+  way?: 'system' | 'orbit';
   world?: string;
   sunInGame?: true;
   pairs?: Record<string, string>;
   system?: { bodies: Record<string, OwnNumbers> };
+  orbit?: OrbitNumbers;
   hide?: string[];
   added?: Record<string, AddedBody>;
   sun?: { yaw?: number; pitch?: number; colour?: string; brightness?: number };
@@ -111,13 +127,7 @@ export interface ZonePlace {
   own?: boolean;
   name?: string;
 }
-export interface WorldUnder {
-  world: string;
-  planet: string;
-  body: string;
-  system: string;
-  sys: Record<string, unknown>;
-}
+export { planetOfWorld, worldOver, worldsUnder, type WorldUnder } from './worldDays.ts';
 
 export const SPACE_PAIRS: Readonly<Record<string, string>>;
 export const OWN_RANGE: Readonly<Record<string, readonly [number, number]>>;
@@ -126,13 +136,23 @@ export const OWN_START: Readonly<Record<string, number>>;
 export const SPACE_LIGHTS: readonly string[];
 export const OWN_LIGHTS: readonly string[];
 export const ADDED_RANGE: Readonly<Record<'yaw' | 'pitch' | 'size' | 'distance' | 'tilt' | 'turn' | 'spin' | 'brightness', readonly [number, number]>>;
+export const ORBIT_RANGE: Readonly<Record<'height' | 'east' | 'north' | 'lean' | 'facing' | 'bright' | 'dark', readonly [number, number]>>;
+export const ORBIT_START: Readonly<Record<'east' | 'north' | 'lean' | 'facing' | 'bright' | 'dark', number>>;
 export const SYSTEM_FROM: number;
+export const PER_AU: number;
 export function pairsOf(system: string, sys: Record<string, unknown>, places: readonly ZonePlace[], own?: Record<string, string> | null): Map<string, string | null>;
-export function planetOfWorld(world: string): string;
-export function worldsUnder(zone: string, systems: Iterable<readonly [string, Record<string, unknown>]>, spaceOf: (planet: string) => string | null): WorldUnder[];
-export function worldOver(under: readonly WorldUnder[], chosen?: string): WorldUnder | null;
 export function cleanLight(raw: unknown, sources: readonly string[], count?: { dropped: number }): ChosenLight | null;
 export function cleanZoneWays(raw: unknown, count?: { dropped: number }): Record<string, ZoneWay>;
+/** SWG's own placements put away or not: every sky's, only where it is not `SWG_AWAY_START`, and one sky's own word over it. */
+export interface SwgAway {
+  all?: boolean;
+  skies?: Record<string, boolean>;
+}
+export const SWG_AWAY_START: boolean;
+export function cleanSwgAway(raw: unknown, count?: { dropped: number }): SwgAway | null;
+export function swgIsAway(away: SwgAway | null | undefined, sky: string): boolean;
+export function swgTakes(slot: string, picture: string | null | undefined): boolean;
+export function swgAlone(places: readonly ZonePlace[], pairs: ReadonlyMap<string, string | null>, planet: string): string[];
 export function ownKeyOf(body: string, nth?: number): string;
 export function zoneTurn(M: Record<string, unknown>, st: Record<string, unknown>, sun: Way): Float64Array;
 export function turnWay(turn: Float64Array, v: Way): Way;
@@ -151,6 +171,7 @@ export function zoneBodies(o: {
   lookById?: (id: string) => { kind?: string; adjust?: Record<string, unknown> } | null;
 }): { turn: Float64Array; pairs: Map<string, string | null>; bodies: ZoneBody[] };
 export function addedRow(id: string, a: AddedBody, look?: { kind?: string; adjust?: Record<string, unknown> } | null, below?: readonly { id: string; name: string }[]): ZoneRow;
+export function zoneBeltKit<M extends PoseModel>(M: M, bodies: readonly ZoneBody[]): { model: M; beltKit: BeltKit } | null;
 export function zoneBelts(M: Record<string, unknown>, st: Record<string, unknown>, turn: Float64Array, bodies: readonly ZoneBody[]): ZoneBelts | null;
 export function coveredBy(row: { id: string; dir: Way; size: number; distance: number }, others: readonly { id: string; name: string; dir: Way; size: number; distance: number }[]): string;
 export function plainColour(look: unknown): string;

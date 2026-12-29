@@ -267,32 +267,45 @@ export function sunDirection(yawDeg: number, pitchDeg: number): SunDirection {
  * camera while the sky it belongs to stays where it is.
  */
 export function starQuadTurn(dir: SunDirection, rollDegrees: number): [number, number, number, number] {
-  // Back along the way the star hangs, which is the way to the camera.
-  const nx = -dir.x;
-  const ny = -dir.y;
-  const nz = -dir.z;
-  // The turn from (0, 0, 1) onto that: the cross product, and one plus the dot.
-  let x = -ny;
-  let y = nx;
-  let z = 0;
-  let w = 1 + nz;
+  const q = { _x: 0.5, _y: 0.5, _z: 0.5, _w: 0.5 };
+  starQuadTurnInto(new Float64Array([dir.x, dir.y, dir.z]), 0, starQuadRoll(rollDegrees), q);
+  return [q._x, q._y, q._z, q._w];
+}
+
+/**
+ * That turn written in place, for a star that crosses the sky of a zone in true orbit: the way it hangs is `dir`'s three numbers from
+ * `at` on, `roll` the sine and cosine of half the file's roll (`starQuadRoll`, worked once), `out` a quaternion's own fields. A frame
+ * calls it: nothing is made.
+ */
+export function starQuadTurnInto(dir: Float64Array, at: number, roll: { readonly s: number; readonly c: number }, out: { _x: number; _y: number; _z: number; _w: number }): void {
+  // The turn from (0, 0, 1) back along the way the star hangs, which is the way to the camera: the cross product (none of it about
+  // z), and one plus the dot.
+  let x = dir[at + 1];
+  let y = -dir[at];
+  let w = 1 - dir[at + 2];
   if (w < 1e-8) {
     // Straight behind: half a turn, about an axis across the quad (the one three itself picks).
     x = 0;
     y = -1;
-    z = 0;
     w = 0;
   }
-  const len = Math.hypot(x, y, z, w) || 1;
+  const len = Math.sqrt(x * x + y * y + w * w);
   x /= len;
   y /= len;
-  z /= len;
   w /= len;
   // Times a turn about the quad's own Z, which that first turn has pointed at the camera.
+  const s = roll.s;
+  const c = roll.c;
+  out._x = x * c + y * s;
+  out._y = y * c - x * s;
+  out._z = w * s;
+  out._w = w * c;
+}
+
+/** Half a star's roll as `starQuadTurnInto` reads it. */
+export function starQuadRoll(rollDegrees: number): { readonly s: number; readonly c: number } {
   const half = (rollDegrees * Math.PI) / 360;
-  const s = Math.sin(half);
-  const c = Math.cos(half);
-  return [x * c + y * s, y * c - x * s, z * c + w * s, w * c - z * s];
+  return { s: Math.sin(half), c: Math.cos(half) };
 }
 
 /** Degrees between two yaw/pitch places on the sky. */
@@ -333,6 +346,29 @@ export function starGroups(sprites: readonly SunStarSprite[]): SunStarGroup[] {
   return out;
 }
 
+/** The star that keeps the sun company: the brightest with a glow that hangs within a few degrees of it (`SPACE_SKY_TUNE.companionDegrees`), or null. */
+export function companionOf<G extends { readonly yaw: number; readonly pitch: number; readonly glowSize: number; readonly score: number }>(groups: readonly G[], sun: G): G | null {
+  let companion: G | null = null;
+  for (const g of groups) {
+    if (g === sun || g.glowSize <= 0) continue;
+    if (degreesApart(sun.yaw, sun.pitch, g.yaw, g.pitch) > SPACE_SKY_TUNE.companionDegrees) continue;
+    if (!companion || g.score > companion.score) companion = g;
+  }
+  return companion;
+}
+
+/**
+ * Which of the suns of a zone in true orbit a star of SWG's draws, in the game and on the space body viewer's page: the star that lights
+ * the zone (`sun`) the first; the one that keeps it company the second, or, under one sun, the first's own disc where that has none
+ * (Endor's); any other none (-1), since it would be a sun that is not there.
+ */
+export function sunOfStar<G extends { readonly discSize: number }>(star: G, sun: G | null, companion: G | null, suns: number): -1 | 0 | 1 {
+  if (star === sun) return 0;
+  if (!sun || star !== companion) return -1;
+  if (suns > 1) return 1;
+  return sun.discSize <= 0 && star.discSize > 0 ? 0 : -1;
+}
+
 /**
  * Which star is this zone's sun, which star keeps it company, and which way the light comes from.
  *
@@ -361,12 +397,7 @@ export function pickSuns(sprites: readonly SunStarSprite[], lights: readonly Sun
   }
   // The flare's amplitudes, as the flare has always scaled them: the sun near full, the second in proportion.
   sun.weight = Math.min(1, Math.max(0.4, sun.score));
-  let companion: SunStarGroup | null = null;
-  for (const g of groups) {
-    if (g === sun || g.glowSize <= 0) continue;
-    if (degreesApart(sun.yaw, sun.pitch, g.yaw, g.pitch) > SPACE_SKY_TUNE.companionDegrees) continue;
-    if (!companion || g.score > companion.score) companion = g;
-  }
+  const companion = companionOf(groups, sun);
   // With no companion the next brightest star keeps the flare's second slot, as it had before, but
   // only when it is nearly as bright: a faint star has no business flaring beside a sun.
   let second: SunStarGroup | null = null;

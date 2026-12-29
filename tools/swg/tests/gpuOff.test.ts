@@ -93,6 +93,11 @@ GPU_SIDE_FILES.add('src/sky/clouds/cloudHeroFieldGpu.ts');
 GPU_SIDE_FILES.add('src/sky/bodies/modelBody.ts');
 // Its rig, which that drawing and the looks share (`modelRig.ts`), reached only through the two.
 GPU_SIDE_FILES.add('src/sky/bodies/modelRig.ts');
+// The plain sphere a body of a zone in true orbit is with no look ready (`plainBody.ts`), reached only through the runtime
+// (`GPU.rt.lookBodies.plain`); what writes its light each frame (`src/space/zoneFrame.ts`) is three's core alone.
+GPU_SIDE_FILES.add('src/sky/bodies/plainBody.ts');
+// A world seen from orbit drawn round (`roundBody.ts`), reached only through the looks' bodies (`lookBody.ts`) and the viewer's page.
+GPU_SIDE_FILES.add('src/sky/bodies/roundBody.ts');
 // The planet wave: the finished planets kept on this computer (`planetStore.ts`), their reads, writes and layers laid on the card,
 // reached only through the looks' bake (`lookBake.ts`), the bodies (`lookBody.ts`) and the runtime's start (`start.ts`).
 GPU_SIDE_FILES.add('src/sky/look/planetStore.ts');
@@ -804,7 +809,8 @@ const CODE = /\.(ts|tsx|mts|js|mjs)$/;
     ok(w[rings + 3] === 'const want = this.viewRadius * CHUNK_SIZE < this.shadowDistance;' && w[rings + 4] === 'if (s.patch.receiveShadow === want) return;', "world.ts: they look the near maps up only where those reach past the ground's own chunks");
     const taken = w.indexOf('this.ringsNearMaps(this.behindScreen);');
     ok(taken > 0 && w.filter((x) => /this\.ringsNearMaps\(/.test(x)).every((x) => x === 'this.ringsNearMaps(this.behindScreen);' || x === 'this.ringsNearMaps(false);'), "world.ts: the word is taken as it falls behind a loading screen alone; in play the rings' other program is built first");
-    ok(calls.length === 13 && calls.includes('if (GPU.webgpu && belts) this.gpuMadeNow([belts.mesh]);') && calls.includes('if (GPU.webgpu && belts) this.gpuMadeNow([belts]);') && calls.includes('if (GPU.webgpu) this.gpuMadeNow([built.group]);') && calls.includes('if (GPU.webgpu) this.gpuMadeNow([set.group]);') &&calls.every((x) => x.includes('GPU.webgpu') || x === 'this.gpuMadeNow([sky.group, sky.cloudGroup]);' || x === 'this.gpuSkyReady(sky);' || x === 'this.gpuMadeNow(twins);') && calls.filter((x) => x === 'this.gpuSkyReady(sky);').length === 1, `world.ts: the swap's builds, a turret's, the warm-up bolts' and the nebulae's are reached from WebGPU guards alone (and the sky's from within its own, our sky's from within airSky's): ${calls.join('; ')}`);
+    // And a second sun's pictures in a zone in true orbit, made as the zone is hung, guarded.
+    ok(calls.length === 14 && calls.includes('if (GPU.webgpu && made.length) this.gpuMadeNow(made);') && calls.includes('if (GPU.webgpu && belts) this.gpuMadeNow([belts.mesh]);') && calls.includes('if (GPU.webgpu && belts) this.gpuMadeNow([belts]);') && calls.includes('if (GPU.webgpu) this.gpuMadeNow([built.group]);') && calls.includes('if (GPU.webgpu) this.gpuMadeNow([set.group]);') &&calls.every((x) => x.includes('GPU.webgpu') || x === 'this.gpuMadeNow([sky.group, sky.cloudGroup]);' || x === 'this.gpuSkyReady(sky);' || x === 'this.gpuMadeNow(twins);') && calls.filter((x) => x === 'this.gpuSkyReady(sky);').length === 1, `world.ts: the swap's builds, a turret's, the warm-up bolts' and the nebulae's are reached from WebGPU guards alone (and the sky's from within its own, our sky's from within airSky's): ${calls.join('; ')}`);
     // The two hooks are the turret manager's and the bolts' own, unset unless the world sets them, each called only where set.
     const tu = lines('src/combat/turrets.ts');
     const bo = lines('src/combat/bolts.ts');
@@ -953,7 +959,10 @@ const CODE = /\.(ts|tsx|mts|js|mjs)$/;
     const fog = once('if (GPU.webgpu && this.skyAir) fog.density = L.fogDensity * this.userFog;');
     ok(w[fog + 1] === 'else fog.density = L.fogDensity * this.fogScale * this.userFog;', "world.ts: the fog object's density under the air is the WebGPU branch's, WebGL's the line 8a7de51 had");
     const sky = once('if (GPU.webgpu && this.skyAir) {');
-    const els = w.indexOf('} else this.applySwgLighting(this.swgSky.update(this.day, camPos, dt), playerPos);', sky);
+    // (a space zone in true orbit alone has its lights dimmed between the sky's writing them and the world's reading them)
+    const lit = w.indexOf('if (this.zoneSky !== null) this.zoneSky.lit(L);', sky);
+    const els = lit - 3;
+    ok(w[els] === '} else {' && w[els + 1] === 'const L = this.swgSky.update(this.day, camPos, dt);' && w[lit + 1] === 'this.applySwgLighting(L, playerPos);', "world.ts: with no air the sky's own lights are the frame's, as the line 8a7de51 had");
     // (pass 2, wave 4a: the bodies' frame, two lines, joins the WebGPU branch after the night's; pass 2, wave 5, maker L: the
     // bodies drawn whole in their looks, five lines, after it; pass 3, wave 1, maker V: the storm fade's rule where the clouds'
     // march draws, four lines more, before the twin's frame; the Death Star wave: the model's stations, two lines, after the

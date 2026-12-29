@@ -10,7 +10,8 @@ import { uniform, vec3, vec4, mix, smoothstep, pow, max, dot, normalize, positio
 import { buildLook, updateLook, syncLook, disposeLook, domeOutline } from './build.js';
 import { makeLook, modelLook } from './looks.js';
 // a station that is a model of ours: where the game stands it for SWG's picture, and what shines on it from below
-import { MODEL_BODY_TUNE, MODEL_FILL, groundShineInto, modelForPicture, modelRiseTan, shineInto, shineWay } from '../bodies/modelBodyMath.ts';
+import { MODEL_BODY_TUNE, MODEL_FILL, groundShineInto, heldInto, modelForPicture, modelRiseTan, shineInto, shineWay } from '../bodies/modelBodyMath.ts';
+import { airLit, roundBody } from '../bodies/roundBody.ts';
 import { placeDirection, placeLight, skyDirection, dayAt, yawPitchOf, bodyFrame } from '../system/places.js';
 import { zoneSunKey } from './skyList.ts';
 // a system's belts in a zone: the game's own band, and the eye in space it is lifted by
@@ -18,6 +19,10 @@ import { BeltBand } from '../night/beltBand.ts';
 import { bandClip } from '../night/nightGpu.ts';
 import { spaceStarsRun } from '../night/spaceStars.ts';
 import { SPACE_EYE } from '../exposure/eyeRun.ts';
+// a zone in true orbit: the game's own frame of it (its stars' turn, what the world's shadow leaves, the bodies' shadows on each
+// other), and which of SWG's stars stands beside the sun
+import { ZoneFrame } from '../../space/zoneFrame.ts';
+import { companionOf, sunOfStar } from '../../space/suns.ts';
 import { Storms, STORM_SLOTS, stormDial } from './weather.js';
 // (the GPU port's pass 2, wave 4) "draw as the game does" with the game's own air, in place of the old gamelook.js
 import { GAME, spaceSource, stageSource } from './gameAir.ts';
@@ -201,6 +206,7 @@ function glowQuad(tex, colour, order) {
 
 const _m = new THREE.Matrix4();
 const _bx = new THREE.Vector3(), _by = new THREE.Vector3(), _bz = new THREE.Vector3();
+const _turn = new THREE.Matrix4(), _sun = new THREE.Vector3(), _through = new THREE.Color();
 /** skyBodies.ts turnSkyBody: face the camera at the centre, upright to the horizon. */
 function faceTurn(d, out) {
   _bz.set(-d.x, -d.y, -d.z);
@@ -476,6 +482,7 @@ export class PlaceView {
     this.disposeBodies();
     this.home = null;
     this.clearStars();
+    this.orbitFrame(null);
     this.zone = null;
     for (const m of this.marks.values()) m.el.remove();
     this.marks.clear();
@@ -537,18 +544,56 @@ export class PlaceView {
     }
     this.clearStars();
     if (this.space && stars) {
-      for (const g of stars.groups) {
-        const isSun = stars.sunGroup && g.yaw === stars.sunGroup.yaw && g.pitch === stars.sunGroup.pitch;
-        const holder = new THREE.Group();
-        const glow = g.glowSize > 0 ? glowQuad(radialTexture('starglow', STAR_GLOW), 0xffffff, -8) : null;
-        const disc = g.discSize > 0 ? glowQuad(radialTexture('stardisc', STAR_DISC), 0xffffff, -7) : null;
-        if (glow) holder.add(glow);
-        if (disc) holder.add(disc);
-        this.starsGroup.add(holder);
-        this.starQuads.push({ g, isSun, holder, glow, disc });
-      }
+      const sun = stars.sunGroup && stars.groups.find((g) => g.yaw === stars.sunGroup.yaw && g.pitch === stars.sunGroup.pitch);
+      const mate = sun ? companionOf(stars.groups, sun) : null;
+      this.sunPair = { sun: sun || null, mate };
+      for (const g of stars.groups) this.hangStar(g, false);
+      // (a system's second sun over a zone whose star is alone: the first's pictures again, as the game has it; seen in true orbit)
+      if (sun && !mate) this.hangStar(sun, true);
     }
     return true;
+  }
+
+  /** One of SWG's stars of a zone, or (`copy`) a second picture of the one that lights it. */
+  hangStar(g, copy) {
+    const holder = new THREE.Group();
+    const glow = g.glowSize > 0 ? glowQuad(radialTexture('starglow', STAR_GLOW), 0xffffff, -8) : null;
+    const disc = g.discSize > 0 ? glowQuad(radialTexture('stardisc', STAR_DISC), 0xffffff, -7) : null;
+    if (glow) holder.add(glow);
+    if (disc) holder.add(disc);
+    this.starsGroup.add(holder);
+    this.starQuads.push({ g, isSun: !copy && g === this.sunPair.sun, copy, holder, glow, disc });
+  }
+
+  /** Which of the system's suns a star of SWG's draws in true orbit, by the game's rule (`suns.ts`' `sunOfStar`): the copy the second, where there is one. */
+  sunOf(s, suns) {
+    if (s.copy) return suns > 1 ? 1 : -1;
+    return sunOfStar(s.g, this.sunPair.sun, this.sunPair.mate, suns);
+  }
+
+  /** The game's own frame of a zone in true orbit, laid from the record as the page has it at its hour; null for any other view. */
+  orbitFrame(orbit) {
+    if (!orbit) this._orbit = null;
+    else {
+      // (none of its spheres is hung: the balls here are placed by the rows themselves)
+      if (this._orbit?.orbit !== orbit) this._orbit = new ZoneFrame(orbit, 1, 1, 1);
+      this._orbit.place();
+    }
+    this.turnStars(this._orbit);
+    return this._orbit;
+  }
+
+  /** The stage's stars turned with the galaxy in true orbit, and stood back as they were for every other view. */
+  turnStars(frame) {
+    const q = this.S.stars.quaternion;
+    if (!frame) {
+      if (this._turned) q.identity();
+      this._turned = false;
+      return;
+    }
+    const f = frame.sky.stars;
+    q.setFromRotationMatrix(_turn.set(f[0], f[3], f[6], 0, f[1], f[4], f[7], 0, f[2], f[5], f[8], 0, 0, 0, 0, 1));
+    this._turned = true;
   }
 
   sunGlow() {
@@ -875,19 +920,31 @@ export class PlaceView {
     }
 
     this.zoneBand();
-    // the zone's stars; its sun where the zone's sun is set
+    const orbit = (this.space && ctx.zoneOrbit?.()) || null;
+    const turning = this.orbitFrame(orbit);
+    // the zone's stars; its sun where the zone's sun is set, in true orbit where its system's suns are at this hour
     const marks = [];
     for (const s of this.starQuads) {
+      const k = orbit ? this.sunOf(s, orbit.suns) : -1;
+      s.holder.visible = orbit ? k >= 0 : !s.copy;
+      if (!s.holder.visible) continue;
+      const lit = zs && (s.isSun || k >= 0);
       const yaw = s.isSun && zs ? zs.yaw : s.g.yaw;
       const pitch = s.isSun && zs ? zs.pitch : s.g.pitch;
-      const d = skyDirection(yaw, pitch);
+      const d = k >= 0 ? _sun.fromArray(orbit.sun, 3 * k) : skyDirection(yaw, pitch);
       s.holder.position.set(d.x, d.y, d.z).multiplyScalar(SPACE_STAR_R * 0.95);
       faceTurn(d, s.holder.quaternion);
       const scale = (size) => 2 * SPACE_STAR_R * 0.95 * (size / 3); // a star's square is `size` half-wide 3 m out
-      const tint = s.isSun && zs ? zs.colour : '#ffffff';
-      const bright = s.isSun && zs ? zs.brightness : 1;
+      const tint = lit ? zs.colour : '#ffffff';
+      const bright = lit ? zs.brightness : 1;
       if (s.glow) { s.glow.scale.setScalar(scale(s.g.glowSize)); s.glow.material.color.set(tint).multiplyScalar(bright); }
       if (s.disc) { s.disc.scale.setScalar(scale(s.g.discSize)); s.disc.material.color.set(tint).multiplyScalar(bright); }
+      if (k >= 0) {
+        // (it dims and reddens as it goes down through the air at the world's edge, as in the game)
+        _through.fromArray(turning.sky.through, 3 * k);
+        s.glow?.material.color.multiply(_through);
+        s.disc?.material.color.multiply(_through);
+      }
       if (s.isSun) marks.push({ id: zoneSunKey(this.zone), label: 'the zone\'s sun', pos: s.holder.position, rad: SPACE_STAR_R * 0.95 * (Math.max(s.g.glowSize, s.g.discSize) * 0.2 / 3), sun: true });
     }
 
@@ -967,8 +1024,17 @@ export class PlaceView {
           L = placeLight(p, ZONE_SUN, day, zs, b.look || PLACEHOLDER, d);
           if (row.light) L = { dir: row.light, power: L.power, colour: L.colour, painted: false };
         }
-        this.lightBody(b, d, L, row ? 'zone-sun' : e.light.source, (own.brightness ?? 1) * (at.alpha ?? 1));
+        // (a station beside the ships goes as dark as they do in the world's shadow, its lamps lit: the game's rule, `heldInto`; its
+        // star's colour is read again each frame then, being taken from in place)
+        const shaded = turning && b.built.model ? turning.light.left : null;
+        if (shaded || b._held) b._lc = null;
+        b._held = !!shaded;
+        // (in true orbit the zone lights its bodies by its own word, and a station as it lights the ships)
+        const bright = turning && !b.built.model ? orbit.bright : 1;
+        this.lightBody(b, d, L, row ? 'zone-sun' : e.light.source, (own.brightness ?? 1) * (at.alpha ?? 1) * bright);
         if (b.built.model) {
+          b.built.model.tint.set(1, 1, 1);
+          if (shaded) heldInto(b.built.LU.sunColour.value, b.built.model.tint, shaded);
           // a station's light from below, the game's own rules: a world's shine on one in space, the land's on one in a ground's sky
           const below = b.built.LU.below.value;
           const way = this.space ? this.shineOf(b, d, own.distance ?? 600) : null;
@@ -982,15 +1048,23 @@ export class PlaceView {
         // spin (version 2: its own day in real time, degrees a real day, its clock held small)
         const v2 = at.j >= 0 && sky.model.version === 2;
         // (maker P, B and I) under a system its own spin from the system alone (none for a body locked to its parent), and its
-        // pose (axis and meridian held in the system's frame) laid on its axis after the frame's turn, the place's own tilt and
-        // spin left to SWG's rule, exactly as the game's frame does
+        // pose (axis and meridian held in the system's frame) in place of the frame's turn, the place's own tilt and spin left to
+        // SWG's rule, exactly as the game's frame does
         const spinDeg = sb ? sb.spin : 0;
         let ck = clock;
         if (spinDeg) { ck = sky.out.T; if (v2) { const span = (360 / spinDeg) * 64; ck -= Math.floor(ck / span) * span; } }
+        // in true orbit a body of the system turns by its own day on the clock every player shares, as a share of a turn
+        const z = turning && row ? orbit.rows.indexOf(row) : -1;
+        const shares = z >= 0 && orbit.item[z] >= 0;
+        if (shares) ck = orbit.spinTurn[z];
+        roundBody(b.built, shares);
+        airLit(b.built, turning ? turning.look.faces : null, z);
         // (the sky round's fixer, D) its casters' shadows in its own light, the game's rule (`build.js`' `shadeLight`)
-        updateLook(b.built, { camera, clock: ck, sunWorld: lw || camera.position, face, lightWorld: lw, tilt: sb ? 0 : own.tilt, spin: sb ? spinDeg : own.spin, turn: own.turn ?? null, sphereRadius: sphereR, shade: sb ? sb.shade : null });
-        if (sb && sb.poses) poseQuatInto(sb.poses, at.j, b.built.axis.quaternion);
-        else if (row && row.pose) poseQuatInto(row.pose, 0, b.built.axis.quaternion);
+        const shade = sb ? sb.shade : z >= 0 ? turning.look.shade?.items[z] ?? null : null;
+        const poses = sb ? sb.poses : row ? row.pose : null;
+        const pose = poses ? b._pose || (b._pose = new THREE.Quaternion()) : null;
+        if (pose) poseQuatInto(poses, sb ? at.j : 0, pose);
+        updateLook(b.built, { camera, clock: ck, sunWorld: lw || camera.position, face, lightWorld: lw, tilt: sb ? 0 : own.tilt, spin: sb ? spinDeg : shares ? 360 : own.spin, turn: own.turn ?? null, sphereRadius: sphereR, shade, pose });
       } else if (b.glow) {
         // (the GPU port's pass 2, wave 5) drawn as the game does from the ground, a sun is the air's own disc on the game's dome
         // (SWG's sun pictures are retired on WebGPU): its picture and glow are not drawn, nor laid in front of the bodies; its

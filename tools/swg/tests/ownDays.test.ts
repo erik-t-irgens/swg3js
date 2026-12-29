@@ -7,7 +7,7 @@
 // Run: node tools/swg/tests/ownDays.test.ts
 import assert from 'node:assert/strict';
 import { draftSystem } from '../../../src/sky/system/drafts.js';
-import { worldDaysOf, worldHourAt, SERVER_WORLD_DAYS, takeServerDays } from '../../../src/sky/system/worldDays.ts';
+import { worldDaysOf, worldHourAt, zoneDaysOf, SERVER_WORLD_DAYS, takeServerDays } from '../../../src/sky/system/worldDays.ts';
 import { WorldClock, WorldDays, ownDayFraction } from '../../../server/clock.mjs';
 import { storyWorlds } from '../../../server/storyWorlds.mjs';
 import { SharedClock } from '../../../src/world/sharedClock.ts';
@@ -67,6 +67,48 @@ const ownTable = worldDaysOf({ utapau: draftSystem('utapau') });
   const at = Date.UTC(2026, 10, 24, 9, 15);
   const sw = storyWorlds({ clock: new WorldClock({ now: () => at }), days: () => days });
   ok(sw.hourOf('ours_race_map_2') === hourOfDay(ownDayFraction(at, days.of('ours_race_map_2'))), `and the story's hour there is that day's (${sw.hourOf('ours_race_map_2')})`);
+}
+
+// A space zone in true orbit: the hour there is the hour of the world it hangs over, on the server and in every browser, wherever
+// round that world the owner moved the zone. The browser's half is the game's own: the zone's own door (`zoneHangOf`), its motion's
+// day and the shared clock.
+{
+  const { gameBodiesFile } = await import('../../../viewer/gameBodies.mjs');
+  const { cleanBodiesFile, SKY_BODIES } = await import('../../../src/sky/look/bodiesFile.ts');
+  const { zoneHangOf } = await import('../../../src/sky/bodies/lookWorld.ts');
+  const { swgSpaceZoneId, setSpaceGrounds } = await import('../../../src/data/planets.ts');
+  const all = { karthakk: draftSystem('karthakk'), corell: draftSystem('corell'), kashyyyk: draftSystem('kashyyyk') };
+  const starSystems = Object.fromEntries(Object.entries(all).map(([id, system]) => [id, { applied: true, system }]));
+  const zoneWays = { space_lok: { way: 'orbit', orbit: { east: 140, north: -70, height: 3 } }, space_corellia: { way: 'orbit', world: 'talus' }, space_kashyyyk: { way: 'orbit' }, space_naboo: { way: 'orbit' }, space_dantooine: { way: 'system' } };
+  const written = JSON.parse(JSON.stringify(gameBodiesFile({ looks: {}, uses: {}, starSystems, places: {}, zoneWays, worlds: [] }, { at: 'now' })));
+  const zones = zoneDaysOf(written, swgSpaceZoneId);
+  ok(Object.keys(zones).sort().join() === 'space_corellia,space_kashyyyk,space_lok', `each zone in true orbit over a world of an applied system keeps that world's day, and no other zone does (${Object.keys(zones).sort().join(', ')})`);
+  const days = new WorldDays({ ...worldDaysOf(written.systems), ...zones });
+  SKY_BODIES.file = cleanBodiesFile(written).file;
+  const browser = new SharedClock();
+  const own: Record<string, string> = { space_lok: 'lok', space_corellia: 'talus', space_kashyyyk: 'kashyyyk_main' };
+  let same = 0;
+  let apart = 0;
+  for (const [zone, world] of Object.entries(own)) {
+    const hang = await zoneHangOf(zone, { x: 0, y: 1, z: 0 }, Date.UTC(2026, 11, 29), { ground: async () => null, places: async () => [] });
+    for (let k = 0; k < 40; k++) {
+      const now = Date.UTC(2026, 11, 29) + k * 1_313_113.7;
+      browser.wall = () => now;
+      browser.hail(now);
+      const sw = storyWorlds({ clock: new WorldClock({ now: () => now }), days: () => days });
+      const here = hourOfDay(browser.ownTimeOfDay(hang!.orbit!.motion));
+      if (sw.hourOf(zone) === here && sw.hourOf(world) === here) same++;
+      else apart++;
+    }
+  }
+  ok(same === 120 && apart === 0, `the hour over Lok, over Talus (chosen in Corellia's zone) and over Kashyyyk is one in the browser, on the server and on the ground below, at 40 moments each (${apart} apart)`);
+  const plain = storyWorlds({ clock: new WorldClock({ now: () => Date.UTC(2026, 11, 29) }), days: () => days });
+  ok(plain.hourOf('space_dantooine') === storyWorlds({ clock: new WorldClock({ now: () => Date.UTC(2026, 11, 29) }) }).hourOf('space_dantooine'), 'a zone filled another way keeps the hour it had');
+  // his own pairing of a world and a zone, which the file carries, is what the server goes by too
+  const paired = zoneDaysOf({ ...written, zoneWays: { space_mine: { way: 'orbit' } }, grounds: { lok: 'space_mine' } }, swgSpaceZoneId);
+  ok(paired.space_mine?.lengthSeconds === zones.space_lok.lengthSeconds && Object.keys(zoneDaysOf({ ...written, grounds: { lok: '' } }, swgSpaceZoneId)).sort().join() === 'space_corellia,space_kashyyyk' && Object.keys(zoneDaysOf(null, swgSpaceZoneId)).length === 0, 'and a zone is over the world the owner paired it with, as in the browser');
+  setSpaceGrounds(null);
+  SKY_BODIES.file = null;
 }
 
 if (typeof WebSocket === 'undefined') {

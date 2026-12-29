@@ -394,8 +394,8 @@ export interface RideHost {
    * the zones' packs the first time.
    */
   spacePlace(aim: { zone: string; world: string }, towards: { zone: string; world: string } | null, out: { pos: THREE.Vector3; quaternion: THREE.Quaternion }): Promise<boolean>;
-  /** The way to `world`'s disc in the sky of the zone the game stands in now, written into `out`; false where that sky hangs none. */
-  discDirection(world: string, out: THREE.Vector3): boolean;
+  /** The way to `world`'s disc in the sky of the zone the game stands in now: the sky's own, written there as the disc moves; null where that sky hangs none. */
+  discDirection(world: string): { readonly x: number; readonly y: number; readonly z: number } | null;
   /** Begin a jump to where `world` is reached in `zone`, flown by the hull a jump leg names (`ShuttleRide.jumpHull`): null once it is counting down, else why not. */
   jump(zone: string, world: string): string | null;
   /** Where the jump is. */
@@ -533,6 +533,8 @@ export class ShuttleRide {
   private placing = false;
   private aimReady = false;
   private readonly aimAt = new THREE.Vector3();
+  /** The way to the disc a flight goes toward: the sky's own, so one that moves is followed; null for none. */
+  private disc: { readonly x: number; readonly y: number; readonly z: number } | null = null;
   private readonly placeOut = { pos: new THREE.Vector3(), quaternion: new THREE.Quaternion() };
   /** The speed a crossing was asked to come out at, taken up when it is over. */
   private crossSpeed = 0;
@@ -1008,8 +1010,8 @@ export class ShuttleRide {
             jumpTries: this.jumpTries,
             jumpedTo: this.jumpedTo || null,
             jumping: !!this.jumpHull,
-            aimReady: this.aimReady,
-            aim: this.aimReady ? this.aimAt.toArray().map(n2) : null,
+            aimReady: this.aimReady || this.disc !== null,
+            aim: this.disc ? [n2(this.disc.x), n2(this.disc.y), n2(this.disc.z)] : this.aimReady ? this.aimAt.toArray().map(n2) : null,
           }
         : null,
       forced: this.route.forced,
@@ -1629,10 +1631,11 @@ export class ShuttleRide {
    */
   private startSpaceFly(leg: RideLeg): void {
     this.aimReady = false;
+    this.disc = null;
     this.pilot.resetHand();
     const aim = leg.aim;
     if (aim?.to === 'disc') {
-      this.aimReady = this.host.discDirection(aim.world, this.aimAt);
+      this.disc = this.host.discDirection(aim.world);
       return;
     }
     if (aim?.to !== 'zonePlace') return;
@@ -1699,7 +1702,7 @@ export class ShuttleRide {
         this.next();
         return;
       }
-      pilot.along(this.aimReady ? this.aimAt : nose);
+      pilot.along(this.disc ?? nose);
     } else if (this.legClock >= RIDE_TUNE.acrossMaxSeconds) {
       // A place still being worked out is no longer waited on: its answer finds the leg gone (`placedAim`).
       this.placing = false;

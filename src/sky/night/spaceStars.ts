@@ -111,6 +111,8 @@ export const SPACE_STARS_IN = {
   sz: -1.5,
   sun: 1.5,
   dt: 0.016,
+  /** What the world's shadow leaves of the sun where a zone hangs in true orbit; one everywhere else (a hair under it here: a fraction from the start). */
+  left: 1 - 2 ** -52,
 };
 
 /**
@@ -128,7 +130,7 @@ const REG_ORDER = new Int32Array(SPACE_STARS_FIXED.most + 2);
 /** Kept scratch: `shareInView`'s answer (a number handed back from a call is a number made). */
 const SHARE = new Float64Array(1);
 /** Kept scratch: the dials and the eye's numbers as this frame's run read them (`spaceStarsRun`'s first lines). */
-const KEPT = new Float64Array(8);
+const KEPT = new Float64Array(9);
 
 /**
  * The share of a source in the view with the glare's margin, into `SHARE[0]`: wholly in it when its disc of angular radius `r`
@@ -165,6 +167,7 @@ export function spaceStarsRun(): void {
   K[5] = EYE_TUNE.intoDark;
   K[6] = SPACE_EYE.stops;
   K[7] = I.sun;
+  K[8] = I.left;
   const E = K[7] > 0 ? K[7] : 1e-30;
   const dz = K[0] > 0 ? K[0] : 0;
   const hx = Math.atan(I.tanX > 0 ? I.tanX : 1e-6);
@@ -177,7 +180,8 @@ export function spaceStarsRun(): void {
   const sy = I.sx * I.ux + I.sy * I.uy + I.sz * I.uz;
   const sz = I.sx * I.fx + I.sy * I.fy + I.sz * I.fz;
   shareInView(sx, sy, sz, F.sunRadius, hx, hy);
-  const sunIn = SHARE[0];
+  // (a sun behind the world an orbit goes round lights no eye; the bodies in its light still do)
+  const sunIn = SHARE[0] * K[8];
   const cosC = sz < -1 ? -1 : sz > 1 ? 1 : sz;
   let deg = (Math.acos(cosC) * 180) / Math.PI;
   if (deg < 1) deg = 1;

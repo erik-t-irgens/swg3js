@@ -794,16 +794,29 @@ export class NightSky {
     if (g.instanceCount !== T.count) g.instanceCount = T.count;
   }
 
+  /** The galaxy's frame in the sky of a zone in true orbit, kept by reference and read each frame; null where a zone's sky stands still. */
+  private turned: Float64Array | null = null;
+  turnBy(frame: Float64Array | null): void {
+    this.turned = frame;
+    if (frame === null && this.space) this.u.frame.identity();
+  }
+
   /**
    * Pass 3, row 23c: a space zone's frame, after the eye's (`spaceStarsRun`, which the world runs first): drawn while the zone's
    * own stars are asked for (`SPACE_STARS.ours`) and the band is baked; the frame stays the space frame (the identity written at
-   * the making); the look's numbers, the eye's gain and its limit written into the kept vectors' own fields; the stars drawn.
-   * Allocates nothing (but on the frame a dial or the map's numbers moved).
+   * the making) but where the zone hangs in true orbit, whose own turn of it is copied in (`turnBy`); the look's numbers, the
+   * eye's gain and its limit written into the kept vectors' own fields; the stars drawn. Allocates nothing (but on the frame a
+   * dial or the map's numbers moved).
    */
   private spaceFrame(): void {
     this.group.visible = this.baked && !this.off && SPACE_STARS.ours >= 0.5;
     if (this.dialSeen !== NIGHT_STATE.version) this.readDials();
     if (this.baked && this.bakeReady && this.sigMoved()) this.rebake();
+    const turned = this.turned;
+    if (turned !== null) {
+      const e = this.u.frame.elements;
+      for (let i = 0; i < 9; i++) e[i] = turned[i];
+    }
     const T = NIGHT_TUNE;
     const look = this.u.look;
     look.x = T.stars;

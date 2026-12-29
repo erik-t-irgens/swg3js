@@ -13,7 +13,7 @@ import type { SkyBodyCard } from './bodyCard.ts';
 import type { BodyCardState } from './skyBody.ts';
 import type { LookBodyPlan } from './lookBody.ts';
 import { bodyRecord } from './bodyAir.ts';
-import { SKY_BODIES, spacePlaceOf, type BodyLook, type SpacePlace } from '../look/bodiesFile.ts';
+import { SKY_BODIES, spacePlaceOf, swgPutAway, type BodyLook, type SpacePlace } from '../look/bodiesFile.ts';
 import { skyDirection, yawPitchOf } from '../system/places.js';
 import { bakeable, skyPlaceId } from '../look/lookPictures.ts';
 import { modelLook } from '../look/looks.js';
@@ -23,11 +23,13 @@ import { spaceBodyAir, spacePlaceIds } from '../../space/spaceAir.ts';
 import { loadSpacePack } from '../../space/spaceData.ts';
 import { packJson, siteBase } from '../../world/packFiles.ts';
 import { PLANETS, planetsBelow, spaceZoneIdOf } from '../../data/planets.ts';
-import { cleanSystem, compileSystem, makeSkyState, realDays, skyAt } from '../system/system.js';
+import { compileSystem, makeSkyState, realDays, skyAt } from '../system/system.js';
+import { systemsOf } from '../system/worldDays.ts';
 import { modelPoseOf, type PoseModel, type PoseState } from '../system/bodyPose.ts';
-import { MOTION_TUNE, skyPlacesOf } from '../system/skyMotion.ts';
+import { MOTION_TUNE, skyMotionFor, skyPlacesOf } from '../system/skyMotion.ts';
+import { makeOrbit, orbitStep, type ZoneOrbit } from '../system/zoneOrbit.ts';
 import { DEFAULT_USES, EXTRA_PLACES } from '../system/extraPlaces.js';
-import { addedRow, lightWay, plainColour, worldOver, worldsUnder, zoneBelts, zoneBodies, type Way, type ZoneBelts, type ZonePlace, type ZoneRow } from '../system/zoneWays.js';
+import { addedRow, lightWay, pairsOf, plainColour, swgAlone, worldOver, worldsUnder, zoneBelts, zoneBodies, type Way, type ZoneBelts, type ZonePlace, type ZoneRow } from '../system/zoneWays.js';
 import type { SkyData } from '../../world/sky.ts';
 
 // (The planet wave) What the world reads of the look bodies besides their plans: the plan's type, and the loading screen's one
@@ -242,12 +244,17 @@ export function spaceLookPlans(zone: string, appearances: readonly string[], pla
 
 // ---------------------------------------------------------------- what hangs in a zone besides its pack's own bodies
 
-/** What hangs in a zone besides the pack's own rows, in order, and its system's belts (`zoneWays.js` says how each comes to hang). */
+/**
+ * What hangs in a zone besides the pack's own rows, in order, and its system's belts (`zoneWays.js` says how each comes to hang);
+ * which of the pack's own rows do not hang (`gone`, by their places); and the record its bodies are moved by each frame where the
+ * zone is in true orbit (`zoneOrbit.ts`: `orbitStep`), whose first row is the world itself.
+ */
 export interface ZoneHang {
   readonly rows: ZoneRow[];
   readonly belts: ZoneBelts | null;
+  readonly gone: ReadonlySet<string>;
+  readonly orbit: ZoneOrbit | null;
 }
-export type { ZoneBelts, ZoneRow } from '../system/zoneWays.js';
 
 /** What `zoneHangOf` asks for besides the owner's file: a ground world's sky file, and the zone's own bodies' places. The game's; a test hands its own. */
 export interface ZoneAsk {
@@ -277,7 +284,8 @@ function groundLookId(item: { place: string | null; look: string | null }): stri
 /**
  * What hangs in `zone` besides the converted pack's own bodies, or null where nobody changed it (it then hangs as it always
  * has): the bodies he added, and the zone's star system where he hangs it (`zoneWays.js`). `sun` is the way toward the zone's
- * sun as the zone is lit, `nowMs` the shared clock's moment: the bodies stand where the system has them at that moment, and stay.
+ * sun as the zone is lit, `nowMs` the shared clock's moment: the bodies stand where the system has them at that moment, and stay,
+ * but in true orbit, where they are where the system has them at every moment (`orbitStep`).
  * The places every player's game has besides SWG's (`EXTRA_PLACES`: the station over Endor) hang with no word of his.
  */
 export async function zoneHangOf(zone: string, sun: Way, nowMs: number, ask: ZoneAsk = ASK): Promise<ZoneHang | null> {
@@ -301,17 +309,30 @@ export async function zoneHangOf(zone: string, sun: Way, nowMs: number, ask: Zon
   }
   for (const [id, a] of Object.entries(record?.added ?? {})) if (!hidden.has(id)) rowOf(id, a);
   let belts: ZoneBelts | null = null;
-  if (record?.way === 'system' && file) {
+  const gone = new Set<string>();
+  const away = swgPutAway(zone);
+  if (file && (record?.way || away)) {
     try {
-      const systems: [string, Record<string, unknown>][] = [];
-      for (const [id, raw] of Object.entries(file.systems)) {
-        const sys = id.startsWith('v1:') ? null : cleanSystem(raw);
-        if (sys && sys.version === 2 && !(sys as { future?: boolean }).future) systems.push([id, sys]);
-      }
-      const over = worldOver(worldsUnder(zone, systems, spaceZoneIdOf), record.world);
+      const over = worldOver(worldsUnder(zone, systemsOf(file.systems), spaceZoneIdOf), record?.world);
       if (over) {
         const own = file.zones[zone];
-        const [data, swg] = await Promise.all([ask.ground(over.world), own ? [] : ask.places(zone)]);
+        const [data, swg] = await Promise.all([record?.way ? ask.ground(over.world) : null, own ? [] : ask.places(zone)]);
+        const zonePlaces: ZonePlace[] = own ? Object.entries(own.bodies).map(([id, b]) => ({ id, own: true, name: b.name })) : [...swg];
+        const mine: ZonePlace[] = rows.map((r) => ({ id: r.id, own: true, name: r.name }));
+        const put = (b: { id: string; name: string; world: string; pair: string }): void => {
+          // (one he added that stands for a world of the system is that world's body)
+          const his = b.pair && b.world ? rows.find((r) => r.id === b.pair) : undefined;
+          if (his) his.world = b.world;
+        };
+        const motion = record?.way === 'orbit' ? skyMotionFor(file.systems, over.world, over.planet, groundAsDrawn(over.world, data)) : null;
+        if (motion && motion.version === 2 && motion.casterJ >= 0) {
+          const made = makeOrbit({ system: over.system, motion, record, places: zonePlaces, added: rows, lookOf: groundLookId, lookAt: (place) => fileLook(file.uses[place])?.id ?? '', lookById: (id) => fileLook(id)?.look ?? null });
+          for (const r of made.rows) if (!rows.includes(r)) r.colour = plainColour(fileLook(r.look)?.look);
+          orbitStep(made.orbit, { count: motion.countOf(realDays(nowMs)) });
+          return { rows: made.rows, belts: made.belts, gone: made.gone, orbit: made.orbit };
+        }
+        if (away) for (const id of swgAlone(zonePlaces, pairsOf(over.system, over.sys, [...zonePlaces, ...mine], record?.pairs ?? null), over.planet)) gone.add(id);
+        if (record?.way !== 'system') return rows.length || gone.size ? { rows, belts, gone, orbit: null } : null;
         const places = skyPlacesOf(over.world, groundAsDrawn(over.world, data));
         const M = compileSystem(over.sys, (id) => places.get(id)?.sizeDeg ?? null, (id) => places.get(id)?.sheet === true, { world: over.world, placeExists: (id) => places.has(id) });
         const st = skyAt(M, realDays(nowMs), makeSkyState(M));
@@ -319,14 +340,12 @@ export async function zoneHangOf(zone: string, sun: Way, nowMs: number, ask: Zon
         const at = zoneBodies({
           system: over.system, M, st, poses: mp.poses, sizes: mp.sizes, spins: mp.kit.spinDeg, sun, record,
           // (one he added that is a body of the system by its name is that body, which then hangs once)
-          places: [...(own ? Object.entries(own.bodies).map(([id, b]) => ({ id, own: true, name: b.name })) : swg), ...rows.map((r) => ({ id: r.id, own: true, name: r.name }))],
+          places: [...zonePlaces, ...mine],
           lookOf: groundLookId,
           lookById: (id) => fileLook(id)?.look ?? null,
         });
         for (const b of at.bodies) {
-          // (one he added that stands for a world of the system is that world's body)
-          const his = b.pair && b.world ? rows.find((r) => r.id === b.pair) : undefined;
-          if (his) his.world = b.world;
+          put(b);
           if (!b.shown || !b.row) continue;
           b.row.colour = plainColour(fileLook(b.row.look)?.look);
           rows.push(b.row);
@@ -338,7 +357,7 @@ export async function zoneHangOf(zone: string, sun: Way, nowMs: number, ask: Zon
       console.warn(`space: the star system could not be hung in ${zone}`, err);
     }
   }
-  return rows.length || belts ? { rows, belts } : null;
+  return rows.length || belts || gone.size ? { rows, belts, gone, orbit: null } : null;
 }
 
 /** The plans of those rows, as `spaceLookPlans` makes the pack's own: `hung[i].index` is the row's place in `rows`. */

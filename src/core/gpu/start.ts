@@ -81,6 +81,7 @@ import { SPACE_RIM_IN, SpaceRims } from '../../space/spaceRims.ts';
 import { NEBULA_NOW, SPACE_VOLUME_IN, SpaceVolumes, nebulaFormNow } from '../../space/spaceVolumes.ts';
 // Pass 2, wave 5 (maker L): bodies wearing his looks drawn whole, in a ground sky and in space (`src/sky/bodies/lookBody.ts`).
 import { LOOK_BODY_IN, LookBodies, presetFor } from '../../sky/bodies/lookBody.ts';
+import { plainBody } from '../../sky/bodies/plainBody.ts';
 import { ModelBodies, SCREEN_SEEN, modelBodiesConsole, modelBodyDialsFor } from '../../sky/bodies/modelBody.ts';
 // Pass 2, wave 5 (maker M): the viewer's ring profile handed to the galaxy map's opened system as bytes (`src/ui/galaxySystemView.ts`).
 import { ringProfile, ringScatter } from '../../sky/look/shapes.js';
@@ -467,6 +468,7 @@ export async function startWebGPU(canvas: HTMLCanvasElement, opts: { reversedDep
       warm: (plans) => LookBodies.warm(renderer, plans),
       lookIn: LOOK_BODY_IN,
       presetFor: (kind) => presetFor(kind),
+      plain: (colour, map) => plainBody(colour, map),
     },
     // The Death Star wave: the owner's bought model where a ground sky holds SWG's half-built station (`modelBody.ts`).
     modelBodies: {

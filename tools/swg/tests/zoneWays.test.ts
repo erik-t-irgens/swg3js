@@ -21,9 +21,8 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { gameBodiesFile } from '../../../viewer/gameBodies.mjs';
-import { systemBodyRows, zoneBox } from '../../../viewer/zonePage.js';
-import { addable, addedId, changeZone, clearSpot, forgetPlace, ownCount, setHidden, setOwn, setPair, tieAll, untied, waysForWriter } from '../../../viewer/zoneChoices.js';
-import * as L from '../../../src/sky/look/skyList.ts';
+import { orbitRows, systemBodyRows, zoneBox } from '../../../viewer/zonePage.js';
+import { addable, addedId, changeZone, clearSpot, forgetPlace, ownCount, setOwn, setPair, tieAll, untied, waysForWriter, zoneSums } from '../../../viewer/zoneChoices.js';
 import { cleanBodiesFile, SKY_BODIES, spacePlaceOf, zoneSunMix, type BodiesFile } from '../../../src/sky/look/bodiesFile.ts';
 import { spaceLookPlans, zoneHangOf, zoneLookPlans, type ZoneAsk } from '../../../src/sky/bodies/lookWorld.ts';
 import { DRAFT_SYSTEMS, draftSystem } from '../../../src/sky/system/drafts.js';
@@ -33,7 +32,7 @@ import { BELT_STRIDE, beltKitOf, beltsInto } from '../../../src/sky/system/beltS
 import { cleanPlaceEdits, effective, heldLight, PLACE_FIELDS, skyDirection, unknownPlace, yawPitchOf } from '../../../src/sky/system/places.js';
 import { makeLook } from '../../../src/sky/look/looks.js';
 import { homeBodyOf } from '../../../src/space/landingChoice.ts';
-import { SPACE_PAIRS, BELT_OWN, OWN_RANGE, SYSTEM_FROM, addedRow, cleanZoneWays, coveredBy, lightWay, pairsOf, planetOfWorld, plainColour, turnWay, worldOver, worldsUnder, zoneBelts, zoneBodies, type ZonePlace } from '../../../src/sky/system/zoneWays.js';
+import { SPACE_PAIRS, BELT_OWN, OWN_RANGE, SYSTEM_FROM, addedRow, cleanZoneWays, coveredBy, lightWay, pairsOf, planetOfWorld, plainColour, worldOver, worldsUnder, zoneBelts, zoneBodies, type ZonePlace } from '../../../src/sky/system/zoneWays.js';
 import { spaceZoneIdOf } from '../../../src/data/planets.ts';
 
 let checks = 0;
@@ -281,7 +280,7 @@ const SUN = skyDirection(50, -50);
   const d = choices();
   d.zoneWays = { space_endor: { hide: ['space_endor:death_star_2'] }, space_lok: { way: 'system', added: { 'space_lok:far_rock': { name: 'Far rock', yaw: 10, pitch: 5, size: 3, distance: 800, tilt: 12, turn: 34, spin: 1.5, brightness: 0.7, look: 'sea', light: { source: 'fixed', azimuth: 90, elevation: 10 } } } } };
   SKY_BODIES.file = asGame(d);
-  ok((await zoneHangOf('space_endor', SUN, NOW, ask)) === null, 'put away over Endor, the station is gone');
+  ok(!(await zoneHangOf('space_endor', SUN, NOW, ask))?.rows.length, 'put away over Endor, the station is gone');
   const l = (await zoneHangOf('space_lok', SUN, NOW, ask))!;
   ok(l.rows.map((r) => r.id).join() === 'space_lok:far_rock,system:karthakk:maramere,system:karthakk:nodkartha' && l.belts!.beltCount === 1, 'over Lok: his added body, then Maramere and Nod Kartha, and the Spine');
   const r = l.rows[0];
@@ -313,8 +312,10 @@ const SUN = skyDirection(50, -50);
 
 // ---------------------------------------------------------------- 7. through the writer and the reader
 {
-  const before = JSON.stringify(gameBodiesFile(choices(), { at: 'now' }));
-  const d0 = choices();
+  // (SWG's own placements shown: where they are put away the world and the pairs of a zone go too, which say what is SWG's alone)
+  const shown = (): Any => ({ ...choices(), swgAway: { all: false } });
+  const before = JSON.stringify(gameBodiesFile(shown(), { at: 'now' }));
+  const d0 = shown();
   d0.zoneWays = {};
   const same = JSON.stringify(gameBodiesFile(d0, { at: 'now' }));
   d0.zoneWays = { space_lok: { world: 'lok', system: { bodies: { maramere: { size: 2 } } } }, space_naboo: {} };
@@ -414,17 +415,12 @@ const SUN = skyDirection(50, -50);
     skies: new Map(Object.keys(SWG).map((z) => [z, { title: z }])), added: { zones: {}, places: [{ id: 'space_lok:rock', what: 'Rock' }] },
   };
   const suns: Any = { yaw: 50, pitch: -50, colour: '#ffffff', brightness: 1 };
-  const env: Any = {
-    state, L, systems, worldsUnder, worldOver, zoneBodies, zoneBelts, coveredBy, turnWay, skyDirection, modelPoseOf, skyAt, makeSkyState, MOTION_TUNE: { distanceSize: 1 }, setOwn, setHidden, planetOfWorld, spaceOfWorld: spaceZoneIdOf,
-    systemList: () => Object.keys(systems), starOf: (id: string) => systems[id], zoneSun: () => suns, yawPitch: yawPitchOf, systemName: (s: Any) => s.name, worldName: (w: string) => w, MAIN_WORLDS: [],
+  const page = zoneSums({
+    state, systemList: () => Object.keys(systems), starOf: (id: string) => systems[id], sunSet: () => suns, spaceOfWorld: spaceZoneIdOf, worldsOf: () => [], motionOf: () => null, starApplied: () => true,
     starModel: (system: string, world: string) => ({ model: compileSystem(systems[system], () => null, () => false, { world, placeExists: () => true }) }),
     gameLookOf: (place: string | null, l: string | null) => (place && state.uses[place]) || l || null, wornLookId: (id: string) => (state.looks[id] ? id : null), gamePresetLookId: () => 'preset', loreName: (id: string) => (id === 'space_naboo:planet_naboo_moon#1' ? 'Unnamed moon' : ''),
     placeLookId: (id: string) => state.uses[id] ?? null, wornLook: (p: Any) => p.lookId ?? state.uses[p.id] ?? null, settingsOf: (p: Any) => (p.systemBody ? p.swg : effective(p, state.placeEdits)), hangs: () => true,
-    skyItemsKey: () => 'ground', capital: (s: string) => s.charAt(0).toUpperCase() + s.slice(1), setDirty: () => { state.sysRev++; }, refreshSkyIfNeeded: () => {}, renderBodyPages: () => {}, starApplied: () => true,
-  };
-  const page = new Function('env', `const { ${Object.keys(env).join(', ')} } = env; const { zoneSunKey, isZoneSunKey, zoneRowsFor, beltStretch, beltNormal } = L; const pickMark = {}, _stretch = {};
-    ${between('const isZone = ', '// ---- a body added to a zone ----')}
-    return { zoneNow, zonePlaceNow, zonePlacesOf, zoneRowsOf, itemsKeyOf, zoneStands, zoneBeltMark, showInZone, hungIn, zoneNameOf };`)(env) as Any;
+  } as Any) as Any;
   const zone = 'space_lok';
   const ids = (z = zone): string => page.zonePlacesOf(z).map((p: Any) => p.id).join();
   const asSwg = zones[zone].map((p) => p.id).concat('space_lok:rock').join();
@@ -434,6 +430,7 @@ const SUN = skyDirection(50, -50);
   const other = Object.keys(SWG).filter((z) => z !== zone).map((z) => page.itemsKeyOf(z)).join('/');
   const kept = JSON.stringify([systems, state.uses, state.placeEdits, state.zoneEdits, state.added, state.starSystems]);
   const change = (fn: () => void): void => { fn(); state.sysRev++; };
+  const show = (id: string, on: boolean): void => change(() => page.showIn(zone, id, on));
   change(() => changeZone(state.zoneWays, zone, (r: Any) => { r.way = 'system'; }));
   ok(ids() === `${asSwg},system:karthakk:maramere,system:karthakk:nodkartha` && page.zoneRowsOf(zone).filter((r: Any) => r.section === 'system').map((r: Any) => r.name).join() === 'Maramere,Nod Kartha,The Spine of Lok', 'with the system\'s bodies: Maramere and Nod Kartha hang, the Spine is drawn by the night, all three are in the list');
   // the page hangs a body by the very numbers the game does
@@ -456,7 +453,7 @@ const SUN = skyDirection(50, -50);
   ok(JSON.stringify([systems, state.uses, state.placeEdits, state.zoneEdits, state.added, state.starSystems]) === kept && Object.keys(SWG).filter((z) => z !== zone).map((z) => page.itemsKeyOf(z)).join('/') === other && Object.keys(state.zoneWays).join() === zone, 'no system, no place, no ground, no other zone changed by it');
   change(() => tieAll(state.zoneWays, zone));
   ok(ownCount(state.zoneWays[zone]) === 0 && m().own.shown === false && JSON.stringify([m().row.dir, m().row.size]) === JSON.stringify(was), 'all tied again, it stands where the system has it, and stays out of the zone as he chose');
-  page.showInZone(zone, 'system:karthakk:maramere', true);
+  show('system:karthakk:maramere', true);
   ok(ids().includes('maramere') && state.zoneWays[zone].system === undefined, 'brought back, nothing is left of what was his');
   change(() => { setOwn(state.zoneWays, zone, 'maramere', 'across', 7); setOwn(state.zoneWays, zone, 'maramere', 'hold', { yaw: 5, pitch: 6 }); });
   ok(state.zoneWays[zone].system.bodies.maramere.across === undefined && Math.abs(page.zoneStands(page.zonePlaceNow(zone, 'system:karthakk:maramere')).dir.y - Math.sin(6 * DEG)) < 1e-9, 'held still, it is where it is held');
@@ -472,11 +469,11 @@ const SUN = skyDirection(50, -50);
   ok(!ids().includes('maramere') && page.zoneNameOf(his) === 'Rock' && page.zonePlaceNow(zone, 'system:karthakk:maramere') === null, 'one of his that stands for Maramere: Maramere hangs once');
   change(() => { setPair(state.zoneWays, zone, moon, stood, who); setPair(state.zoneWays, zone, 'space_lok:rock', '', who); });
   ok(JSON.stringify(state.zoneWays) === JSON.stringify({ [zone]: { way: 'system' } }), 'and as they were, no word of it is kept');
-  page.showInZone(zone, 'space_lok:rock', false);
+  show('space_lok:rock', false);
   ok(!ids().includes('rock') && page.zoneRowsOf(zone).find((r: Any) => r.id === 'space_lok:rock').section === 'off', 'his own body put away stands in the list, out of the sky');
   change(() => forgetPlace(state.zoneWays, zone, 'space_lok:rock'));
   ok(JSON.stringify(state.zoneWays) === JSON.stringify({ [zone]: { way: 'system' } }), 'taken away for good, nothing of it is left');
-  const mark = page.zoneBeltMark(page.zonePlaceNow(zone, 'system:karthakk:spine'));
+  const mark = page.beltMark(page.zonePlaceNow(zone, 'system:karthakk:spine'), {});
   ok(mark.belt && Math.abs(mark.dir.x * mark.normal.x + mark.dir.y * mark.normal.y + mark.dir.z * mark.normal.z) < 1e-9, 'the picked belt\'s line lies along it in the zone\'s own sky');
   change(() => changeZone(state.zoneWays, zone, (r: Any) => { r.way = 'swg'; }));
   ok(Object.keys(state.zoneWays).length === 0 && ids() === asSwg, 'back as SWG has it: the zone as it was, and no record of it');
@@ -505,6 +502,7 @@ const SUN = skyDirection(50, -50);
     n.append = (...more: Any[]) => { for (const k of more.flat()) if (k) { n.kids.push(k); if (k.tag === 'option') n.options.push(k); } };
     n.addEventListener = (what: string, fn: () => void) => { n.on[what] = fn; };
     n.setAttribute = () => {};
+    n.classList = { toggle: () => {} };
     n.append(...kids);
     return n;
   };
@@ -558,11 +556,18 @@ const SUN = skyDirection(50, -50);
   plain.flatMap(all).find((n) => n.textContent === 'Show it as the game draws it')!.on.click();
   ok(gameDrawn && !words(rows('spine')).includes('Only the game\'s drawing'), 'and turns to it');
   // the box over them
-  const box = (more: Any): string => words([zoneBox({ el, btn, zone: 'Lok', own: false, system: 'Karthakk', way: 'swg', adds: true, under: [['lok', 'Lok']], over: 'lok', moment: 'now', applied: true, untied: 2, sun: { swg: true, moved: false, sent: false }, ground: '', spaceOf: null, setWay: () => {}, ...more } as Any)]);
+  const box = (more: Any): string => words([zoneBox({ el, btn, zone: 'Lok', own: false, system: 'Karthakk', way: 'swg', adds: true, under: [['lok', 'Lok']], over: 'lok', moment: 'now', applied: true, untied: 2, sun: { swg: true, moved: false, sent: false }, ground: '', overName: 'Lok', swgOwn: null, away: [], where: null, every: null, spaceOf: null, setWay: () => {}, ...more } as Any)]);
   ok(!box({}).includes('Tie all to the system') && box({ way: 'system' }).includes('Tie all to the system'), 'the numbers of the system\'s bodies are tied again where those bodies hang');
   ok(box({}).includes('not moved') && !box({ sun: { swg: true, moved: true, sent: false } }).includes('not moved'), 'the sun\'s tick says why it cannot be ticked');
   ok(box({}).includes('As SWG has it') && !box({ own: true, sun: { swg: false } }).includes('SWG'), 'a zone of his own has none of SWG\'s words');
+  const wordsAndHints = (list: Any[]): string => `${words(list)}|${list.flatMap(all).map((n) => n.title).join('|')}`;
+  const hang = (his: boolean): string => wordsAndHints(orbitRows({
+    el, btn, resetButton: () => el('button'), world: 'Mustafar', day: 6, lat: 20, lowest: 0.2, truly: 1.6, saved: {}, swg: { wide: 22, yaw: 53, pitch: -20 }, his, heightOf: () => 4, turnTo: () => ({ lean: 0, facing: 0 }),
+    now: () => ({ o: {}, height: 1.6, wide: 45, km: 10370, at: { lat: 20, lon: 0 }, stands: { yaw: 0, pitch: -90 } }), set: () => {}, again: () => {}, toWorld: () => {},
+  } as Any));
+  ok(hang(false).includes('As wide as SWG\'s') && hang(false).includes('Put the planet where SWG has it') && !hang(true).includes('SWG') && hang(true).includes('As wide as you hung it') && hang(true).includes('Put the planet where you hung it'), 'nor have its rows in true orbit, whose planet he hung himself');
   ok(box({ adds: false }).includes('Every body of the Karthakk system hangs here already') && !box({ adds: false, way: 'system' }).includes('hangs round them') && !box({ way: 'system' }).includes('already'), 'and where the system adds nothing the box says so');
+  ok(!box({ way: 'orbit' }).includes('Put away') && box({ way: 'orbit', away: ['Unnamed moon'] }).includes('SWG\'s Unnamed moon. A tick in the list at the left brings it back'), 'in true orbit the box names what of SWG\'s is put away, and nothing where nothing is');
 }
 
 ok(plainColour(look('x')) !== '#8f8a84' && /^#[0-9a-f]{6}$/.test(plainColour(look('x'))) && plainColour(null) === '#8f8a84', 'a look not ready is a ball of its own colour');

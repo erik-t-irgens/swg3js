@@ -358,14 +358,16 @@ function makeHost(hull: FakeHull | (() => Promise<FakeHull | null>), rigs: RideR
     heights: { gate: 1100 },
     prefetchSpace: () => {},
     spacePlace: async () => false,
-    discDirection: () => false,
+    discDirection: () => null,
     jump: () => 'no jumps here',
     jumpPhase: () => 'idle',
     jumpDrives: () => false,
     jumpAbort: () => {},
     nearRange: () => 1700,
   };
-  return { host, clock, world, counts, late, passenger, current };
+  /** Where the far world's disc hangs, as the sky holds it: the very record a trip is handed (`spaceTrips`). */
+  const disc = { x: 1, y: 0, z: 0 };
+  return { host, clock, world, counts, late, passenger, current, disc };
 }
 
 /**
@@ -2101,11 +2103,7 @@ function spaceTrips(env: ReturnType<typeof makeHost>, jumper: FakeJump): { prefe
     out.quaternion.identity();
     return true;
   };
-  env.host.discDirection = (world, out) => {
-    if (world !== 'yonder') return false;
-    out.set(1, 0, 0);
-    return true;
-  };
+  env.host.discDirection = (world) => (world === 'yonder' ? env.disc : null);
   env.host.jump = (zone) => jumper.start(zone, jumper.ride?.jumpHull ?? null);
   env.host.jumpPhase = () => jumper.phase;
   env.host.jumpDrives = (h) => jumper.drives(h);
@@ -2276,6 +2274,12 @@ function spaceTrip(id: string) {
   await flyThrough(env, ride, x, jumper, () => {}, () => ride.route.legs[ride.index]?.aim?.to === 'disc' && !!ride.hull);
   const h = ride.hull as FakeHull;
   ok(!!h && env.host.inSpace(), 'out in space, turning toward the far world');
+  const want = (ride as unknown as { pilot: { spaceWant: { x: number; y: number; z: number } } }).pilot.spaceWant;
+  ride.update(DT);
+  const first = want.x;
+  Object.assign(env.disc, { x: 0, z: -1 });
+  ride.update(DT);
+  ok(first === 1 && want.x === 0 && want.z === -1, 'and after it as it moves across the sky');
   h.disposed = true;
   env.world.delete(h);
   for (let i = 0; i < 120; i++) ride.update(DT);

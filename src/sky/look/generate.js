@@ -3225,9 +3225,9 @@ const bakeKits = new Map();
 // carry it as their own, so a pipeline asked for ahead (`warm`, through `compileAsync`, which takes the material as it stands)
 // is the very one the bake's draws use: with the material's own vertex stage the warm built a program reading a position
 // buffer, keyed apart from the draw's, and on a cold shader cache the draws then built theirs for a minute behind the screen.
-// The draws are unchanged (three swaps in the same node and puts the same one back).
+// The draws are unchanged (three swaps in the same node and puts the same one back). A gas's bake carries it too (`volume.js`).
 let QUAD_VERTEX;
-function quadVertexNode() {
+export function quadVertexNode() {
   if (QUAD_VERTEX === undefined) {
     QUAD_VERTEX = null;
     const q = new THREE.QuadMesh(new THREE.NodeMaterial());

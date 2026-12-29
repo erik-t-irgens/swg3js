@@ -10,8 +10,9 @@
 // the weather's): a held light put back once would be moved off its map's pose again by the next render. So:
 //
 //   - the game's frame arms the node once (`_heldArm`, which `World.updateShadows` calls where WebGL decides);
-//   - the first render after that runs three's own fit (`super.updateBefore`) and asks `ShadowHold.decide` through an
-//     adapter that hands it this node's breaks, its light's direction and its reach (`decide` was written against the
+//   - the first render after that runs three's own fit (`super.updateBefore`), puts each light on the grid of dots that lies
+//     still on the land as the sun moves (`src/world/shadowGrid.ts`), and asks `ShadowHold.decide` through an adapter that
+//     hands it this node's breaks, its light's direction and its reach (`decide` was written against the
 //     classic `CSM`; these cascades are three's `LwLight`s, an `Object3D` with a target and a shadow, which is all it
 //     reads), and `decide` writes each light's `autoUpdate` and puts each held light and target back where its map was
 //     drawn, here with their world matrices;
@@ -32,6 +33,7 @@
 import * as THREE from 'three';
 import { CSMShadowNode } from 'three/addons/csm/CSMShadowNode.js';
 import type { HoldCsm, ShadowHold, ShadowMovers } from '../../world/shadowCadence.ts';
+import { ShadowGrid } from '../../world/shadowGrid.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -83,6 +85,8 @@ export class HeldCsmShadowNode extends CSMShadowNode {
   /** Whether a decision has been made: before the first, three's own fit runs at every render. */
   _heldDecided = false;
   readonly _heldCounts = new HeldCounts();
+  /** The cascades' dots kept on the same places of the land while the sun moves; null lays them as three does (to compare). */
+  _heldGrid: ShadowGrid | null = new ShadowGrid();
 
   /** Three's own, then a permanent wrap of each cascade's `updateShadow`, so every draw is told as three makes it. */
   _init(o: Any): void {
@@ -143,7 +147,7 @@ export class HeldCsmShadowNode extends CSMShadowNode {
     this._heldCounts.arms++;
   }
 
-  /** Each render that lights with the sun: the decision once a game frame, three's own fit before it, nothing after it. */
+  /** Each render that lights with the sun: the decision once a game frame, the fit before it, nothing after it. */
   updateBefore(frame: Any): boolean | undefined {
     const hold = this._held;
     if (hold === null) return super.updateBefore(frame);
@@ -161,12 +165,19 @@ export class HeldCsmShadowNode extends CSMShadowNode {
       return super.updateBefore(frame);
     }
     this._heldArmed = false;
-    super.updateBefore(frame);
+    this._heldFit(frame);
     this._heldDecide(hold);
     return undefined;
   }
 
-  /** The decision, straight after three's fit: the adapter written, `decide` asked, each held light's matrices put back. */
+  /** Three's own fit of every cascade light, then each put on the grid that lies still on the land. */
+  _heldFit(frame: Any): void {
+    super.updateBefore(frame);
+    const grid = this._heldGrid;
+    if (grid !== null) grid.lay(this.lights as unknown as THREE.DirectionalLight[], this.camera as THREE.Camera);
+  }
+
+  /** The decision, straight after the fit: the adapter written, `decide` asked, each held light's matrices put back. */
   _heldDecide(hold: ShadowHold): void {
     const v = this._heldView;
     v.breaks = this.breaks;
