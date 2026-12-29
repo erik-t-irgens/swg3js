@@ -238,8 +238,8 @@ class Tables implements AirTables {
   private readonly uNearLight = new THREE.Vector4(0.5, 0.5, 16.5, 0.5);
   /** Each map's sampling matrix, from a place off the camera. */
   private readonly uNearMaps = [new THREE.Matrix4(), new THREE.Matrix4(), new THREE.Matrix4()];
-  /** Where the two finer maps begin toward the sun, each as a depth in the widest: what stands before that they never drew. */
-  private readonly uNearFrom = new THREE.Vector2(1.5, 1.5);
+  /** Where the two finer maps begin toward the sun, each as a depth in the widest: what stands before that they never drew. And `HAZE_RAYS.far`. */
+  private readonly uNearFrom = new THREE.Vector3(1.5, 1.5, 0.5);
   /** The two grids of the shade round about (`SHAFT_ROUND`): each one's middle off the camera (metres) and its cell's edge. */
   private readonly uRound = SHAFT_ROUND.cells.map((edge) => new THREE.Vector4(0.5, 0.5, 0.5, edge));
   /** The whole cells of the world each of them stands at, metres; which of their four halves is worked next; and whether what they hold still stands. */
@@ -658,6 +658,7 @@ class Tables implements AirTables {
     const lack = ((KOSCHMIEDER * SHAFTS.strength) / SHAFT_SIGHT_KM - r[F.rayG] - r[F.mieS] - r[F.mieA]) * r[F.mieAlbedo];
     L.x = lack > 0 ? lack : 0;
     L.z = SHAFTS.looks;
+    this.uNearFrom.z = HAZE_RAYS.far;
     // The maps are drawn for the sun by day and for the moon by night: only the first sun's light is shaded here, by its own maps, and as
     // much as its disc stands over the horizon.
     let share = 0;
@@ -1092,7 +1093,7 @@ class Tables implements AirTables {
   }
 
   /** The uniform objects, for the graphs (built once). */
-  get u(): { u0: THREE.Vector4; u1: THREE.Vector4; u2: THREE.Vector4; u3: THREE.Vector4; u4: THREE.Vector4; u5: THREE.Vector3; u6: THREE.Vector4; u7: THREE.Vector4; u8: THREE.Vector4; view: THREE.Vector4; sun: THREE.Vector3; sun2: THREE.Vector3; moon: THREE.Vector3; sunTop: THREE.Vector3; sun2Top: THREE.Vector3; moonTop: THREE.Vector3; gain: THREE.Vector3; sunRadius: THREE.Vector2; store: THREE.Vector2; camTurn: THREE.Matrix4; projInv: THREE.Matrix4; volume: Storage3DTexture; cells: Storage3DTexture; shade: THREE.Vector4[]; sunAir: THREE.Vector3; sun2Air: THREE.Vector3; bodyTop: THREE.Vector3; ringDir: THREE.Vector4; ringTop: THREE.Vector4; sunCam: THREE.Vector4; haze: THREE.Vector4; rays: THREE.Vector4; whose: THREE.Vector4; murk: MurkHeld; flat: StorageTexture; volumeSize: THREE.Vector4; near: THREE.Vector4; nearCell: THREE.Vector4; nearLight: THREE.Vector4; nearMaps: THREE.Matrix4[]; nearFrom: THREE.Vector2; round: THREE.Vector4[]; pages: THREE.Vector2 } {
+  get u(): { u0: THREE.Vector4; u1: THREE.Vector4; u2: THREE.Vector4; u3: THREE.Vector4; u4: THREE.Vector4; u5: THREE.Vector3; u6: THREE.Vector4; u7: THREE.Vector4; u8: THREE.Vector4; view: THREE.Vector4; sun: THREE.Vector3; sun2: THREE.Vector3; moon: THREE.Vector3; sunTop: THREE.Vector3; sun2Top: THREE.Vector3; moonTop: THREE.Vector3; gain: THREE.Vector3; sunRadius: THREE.Vector2; store: THREE.Vector2; camTurn: THREE.Matrix4; projInv: THREE.Matrix4; volume: Storage3DTexture; cells: Storage3DTexture; shade: THREE.Vector4[]; sunAir: THREE.Vector3; sun2Air: THREE.Vector3; bodyTop: THREE.Vector3; ringDir: THREE.Vector4; ringTop: THREE.Vector4; sunCam: THREE.Vector4; haze: THREE.Vector4; rays: THREE.Vector4; whose: THREE.Vector4; murk: MurkHeld; flat: StorageTexture; volumeSize: THREE.Vector4; near: THREE.Vector4; nearCell: THREE.Vector4; nearLight: THREE.Vector4; nearMaps: THREE.Matrix4[]; nearFrom: THREE.Vector3; round: THREE.Vector4[]; pages: THREE.Vector2 } {
     return { u0: this.u0, u1: this.u1, u2: this.u2, u3: this.u3, u4: this.u4, u5: this.u5, u6: this.u6, u7: this.u7, u8: this.u8, view: this.uView, sun: this.uSun, sun2: this.uSun2, moon: this.uMoon, sunTop: this.uSunTop, sun2Top: this.uSun2Top, moonTop: this.uMoonTop, gain: this.uGain, sunRadius: this.uSunRadius, store: this.uStore, camTurn: this.camTurn, projInv: this.projInv, volume: this.volume, cells: this.cells, shade: this.uShade, sunAir: this.uSunAir, sun2Air: this.uSun2Air, bodyTop: this.uBodyTop, ringDir: this.uRingDir, ringTop: this.uRingTop, sunCam: this.uSunCam, haze: this.uHaze, rays: this.uRays, whose: this.uWhose, murk: this.murk, flat: this.flat, volumeSize: this.uVolume, near: this.uNear, nearCell: this.uNearCell, nearLight: this.uNearLight, nearMaps: this.uNearMaps, nearFrom: this.uNearFrom, round: this.uRound, pages: this.uPages };
   }
 
@@ -2046,8 +2047,11 @@ function makeGraphs(t: Tables): { transmittance: NodeMaterial; multiScatter: Nod
       If(shaded, () => {
         const sun = under.a.mul(nearLight.y).toVar('airNrSun');
         const n = float(t.keepShadeNode(texture3DLoad(shaftPictures.shade, ivec3(int(ix), int(iy), i))).x).toVar('airNrN');
-        const o = mix(float(1), sunAbout(d.mul(mid)), mapsKeep(mid)).toVar('airNrO');
-        const put = hazy.mul(putOn(n, o, own.div(dt))).toVar('airNrPut');
+        const keep = mapsKeep(mid).toVar('airNrKeep');
+        const about = sunAbout(d.mul(mid)).toVar('airNrRoundIt');
+        // Where the maps' word is let go, the light put on stays whole or goes out with it, as `HAZE_RAYS.far` says.
+        const o = mix(mix(float(1), about, keep), about, nearFrom.z).toVar('airNrO');
+        const put = hazy.mul(putOn(mix(n, max(n.sub(1).add(keep), 0), nearFrom.z), o, own.div(dt))).toVar('airNrPut');
         If(own.greaterThan(0), () => {
           const here = murk.stretch(d, mid, sunCam.w.add(d.y.mul(mid)), to.sub(from));
           const q = murk.lit(here, sine, mieG);

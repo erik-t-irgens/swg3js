@@ -171,6 +171,28 @@ const noneBack = ((held: Parameters<typeof murkOnCard>[0], K: Parameters<typeof 
   const bare = rgb({});
   const laid = rgb({ haze: 0.75, lit: 1, round: 0.3 }).map((x, c) => x - bare[c]);
   ok(bare[2] / bare[0] > 2 && laid.every((x) => x > 0) && laid[2] / laid[0] < 1.05, `the light put on a clear world's air is haze's, ${(laid[2] / laid[0]).toFixed(2)} times as blue as it is red where that air's own is ${(bare[2] / bare[0]).toFixed(1)}: no shade is filled with blue`);
+
+  // Where the maps end (`HAZE_RAYS.far`): over their last quarter their word is let go, and air that lies wholly in shade is called half lit there
+  // while the light is still put on, which makes a veil out of nothing. At nought all is as it was before the slider, to the bit; at 1 the light
+  // put on goes out with their word, so shade is given none at any distance.
+  let before = fault(SRC, "mix(mix(float(1), about, keep), about, nearFrom.z).toVar('airNrO')", "mix(float(1), about, keep).toVar('airNrO')");
+  before = fault(before, 'putOn(mix(n, max(n.sub(1).add(keep), 0), nearFrom.z), o, own.div(dt))', 'putOn(n, o, own.div(dt))');
+  // A crown over everything, or none, the sun straight overhead: what each near slice is given on top of the air's own light.
+  const laidOn = (src: string, crown: boolean, raysFar?: number): number[] => {
+    const of = (haze: number): number[] => {
+      const r = new HazeRun(src, { ...NOON, sun: [89, 0] }, SIZE, false, { ...NEAR, eye: [0, 1.7, 0], ground: { top: () => (crown ? 400 : -400), reachM: [24, 80, 320] }, haze, raysFar });
+      return r.shaftColumn(...COLUMN, clear).slices.slice(0, NEAR.slices).map((s) => s[1]);
+    };
+    const [lit, bare] = [of(0.6), of(0)];
+    return lit.map((v, i) => v - bare[i] - (i > 0 ? lit[i - 1] - bare[i - 1] : 0));
+  };
+  const [was, none, all] = [laidOn(before, true), laidOn(SRC, true, 0), laidOn(SRC, true, 1)];
+  const beyond = was.map((_, i) => i).filter((i) => nearEnd(i) > NEAR.endM * 0.75);
+  ok(JSON.stringify(none) === JSON.stringify(was) && beyond.some((i) => was[i] > 1e-6), 'under crowns everywhere the last quarter before the maps\' end is given light that comes from nowhere, and with the slider at nought it is what it was, to the bit');
+  const share = Math.max(...all) / Math.max(...was);
+  // (Not quite nought: a cell is told the maps' word over its whole depth, and the fade is worked at its middle.)
+  ok(share >= 0 && share < 0.1, `at 1 air in shade is given next to none of it (${(share * 100).toFixed(0)} parts of 100)`);
+  ok(laidOn(SRC, false, 1).every((v) => Math.abs(v) < 1e-9), 'and an open field gets nothing put on there either');
 }
 
 // ---------------------------------------------------------------- 4. the maps
