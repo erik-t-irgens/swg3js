@@ -1,6 +1,7 @@
 // A belt seen from the ground, drawn as one band of the night sky's own (the GPU port's sky round, maker P: the brief's J, the
 // owner's "Will I be able to see the Spine of Lok from Lok's surface?"). WebGPU's alone, made with the night (`NightSky`) behind
 // the loading screen where the applied system draws a belt (its Drawn tick), so a world with none builds and draws nothing new.
+// A space zone the system's bodies hang in draws it too, with no air before it and at the light the eye in space sees the stars by.
 //
 // It is drawn in the Milky Way's way: a sphere about the camera behind every solid (`bandClip`, after the opaque world on the far
 // plane, so the ground and anything in front hide it), added over the sky, times the air's transmittance toward each pixel so
@@ -28,6 +29,7 @@ import * as TSL from 'three/tsl';
 import { AIR, AIR_UNITS, type AirTables } from '../air/airApi.ts';
 import { markSkyBehind } from '../air/airHazeMath.ts';
 import { SUN_LUX } from './galaxyDensity.ts';
+import { SPACE_STARS_OUT } from './spaceStars.ts';
 import { SKY_BODIES } from '../look/bodiesFile.ts';
 import { BELT_MOST, BELT_PLAIN, BELT_STRIDE, BELT_TUNE, type BeltKit } from '../system/beltSky.ts';
 
@@ -39,6 +41,8 @@ const { Fn, If, abs, acos, asin, atan, clamp, cos, cross, dot, exp, float, floor
 const BELT_SPHERE = 4700;
 /** Its draw order: just after the Milky Way's (`BAND_ORDER` 900), before everything see-through. */
 export const BELT_ORDER = 901;
+/** In a space zone: just after its Milky Way (`SPACE_BAND_ORDER` -8), before its stars and every body of it. */
+export const SPACE_BELT_ORDER = -7.9;
 /** The rocks' cells across the belt's frame: 0.4 degrees a cell along it, 0.4 across. */
 const ROCK_CELLS = 900;
 /** A rock's spread on the sky (radians): some 0.03 degrees, about a pixel at 1440 lines and a 60-degree field. */
@@ -104,13 +108,17 @@ function beltUniforms(): BeltUniforms {
 /** A cheap hash of a cell to 0..1 (its two corners of the belt's frame). */
 const hash2 = (p: Any): Any => fract(sin(dot(p, vec2(12.9898, 78.233))).mul(43758.5453));
 
-/** The band's graph: every belt's dust and rocks along each pixel's ray, lit, through the air, added over the sky. */
-function beltMaterial(tables: AirTables, u: BeltUniforms, clip: Any): MeshBasicNodeMaterial {
+/**
+ * The band's graph: every belt's dust and rocks along each pixel's ray, lit, through the air, added over the sky. In a space zone
+ * (`tables` null) there is no air to come through, and it tests no depth, as the zone's Milky Way does not: it is drawn before the
+ * zone's bodies, which then cover it.
+ */
+function beltMaterial(tables: AirTables | null, u: BeltUniforms, clip: Any): MeshBasicNodeMaterial {
   const m = new MeshBasicNodeMaterial();
-  m.name = 'gpu: belts';
+  m.name = tables ? 'gpu: belts' : 'gpu: belts (space)';
   m.transparent = false;
   m.blending = THREE.AdditiveBlending;
-  m.depthTest = true;
+  m.depthTest = tables !== null;
   m.depthWrite = false;
   m.fog = false;
   m.side = THREE.BackSide;
@@ -128,7 +136,7 @@ function beltMaterial(tables: AirTables, u: BeltUniforms, clip: Any): MeshBasicN
   m.colorNode = Fn(() => {
     const d = normalize(positionLocal).toVar('beltDir');
     // every table read at the top
-    const T = vec3(tables.transmittanceToSpace(d)).toVar('beltTr');
+    const T = tables ? vec3(tables.transmittanceToSpace(d)).toVar('beltTr') : null;
     const sum = vec3(0).toVar('beltSum');
     const belt = (k: number): void => {
       const n = N[k].xyz;
@@ -199,8 +207,8 @@ function beltMaterial(tables: AirTables, u: BeltUniforms, clip: Any): MeshBasicN
     // The place of a belt that is not drawn is passed over, never worked out and multiplied away: its numbers are noughts, a radius
     // of nought divides nought in it, and what is no number stays none whatever it is multiplied by, for the whole pixel.
     for (let k = 0; k < BELT_MOST; k++) If(SH[k].w.greaterThan(0), () => belt(k));
-    // cd/m2 into the scene's units, through the air, faded by the storms
-    return vec4(sum.mul(ALL.x).mul(T).mul(ALL.z), 1);
+    // cd/m2 into the scene's units, through the air, faded by the storms (in space neither, the eye's gain in the first instead)
+    return vec4(T ? sum.mul(ALL.x).mul(T).mul(ALL.z) : sum.mul(ALL.x), 1);
   })();
   return m;
 }
@@ -213,15 +221,20 @@ export class BeltBand {
   private looks: BeltLook[] = [];
   count = 0;
   names: readonly string[] = [];
+  /** A space zone's: no air, drawn with its Milky Way, at the light the eye in space sees it by (`SPACE_STARS_OUT.gain`). */
+  private readonly space: boolean;
+  /** What else lifts it there: 1 in the game, whose exposure does the rest; the viewer's stage has an exposure of one and sets it. */
+  lift = 1;
   /** `looks`: the looks the belts wear by their ids, where they are not the file the game read (the viewer's page as it stands). */
-  constructor(kit: BeltKit, clip: Any, looks?: Readonly<Record<string, unknown>> | null) {
-    const tables = AIR.tables;
-    if (!tables) throw new Error("the belts' band needs the air's tables");
+  constructor(kit: BeltKit, clip: Any, looks?: Readonly<Record<string, unknown>> | null, space = false) {
+    const tables = space ? null : AIR.tables;
+    if (!tables && !space) throw new Error("the belts' band needs the air's tables");
+    this.space = space;
     this.kit = kit;
     this.mesh = new THREE.Mesh(new THREE.SphereGeometry(BELT_SPHERE, 48, 24), beltMaterial(tables, this.u, clip));
     this.mesh.name = 'night: belts';
     this.mesh.frustumCulled = false;
-    this.mesh.renderOrder = BELT_ORDER;
+    this.mesh.renderOrder = space ? SPACE_BELT_ORDER : BELT_ORDER;
     this.take(kit, looks);
   }
 
@@ -285,6 +298,8 @@ export class BeltBand {
     }
     const all = this.u.all;
     all.x = (B.lux * AIR_UNITS.scene) / SUN_LUX;
+    // Space is shown at one steady exposure, so its band takes the gain the zone's stars and Milky Way take, or it would be black.
+    if (this.space) all.x *= SPACE_STARS_OUT.gain * this.lift;
     all.y = B.surge;
     const oc = overcast > 0 ? (overcast < 1 ? overcast : 1) : 0;
     all.z = 1 - oc;

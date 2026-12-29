@@ -11,28 +11,19 @@
 // **Drawn into a picture of its own, laid on a card where the station hangs** (the look bodies' way, `lookBody.ts`): the model
 // stands in a scene of its own, its radius 1 at the distance that gives it its angular size, seen by a camera at the scene's
 // origin turned as the card is (its right, up and back), and is drawn into its own multisampled half-float picture with a depth
-// buffer of its own, so its triangles are depth-sorted among themselves and nothing of the world's is: the inside first
-// (opaque, its cut tested), then the far half of the shell (its inner face) and the near half, both blended by the share of
-// each texel that is built, never tested. The picture holds its light per unit of the star's (premultiplied by what it covers),
-// and the card (`skyCard`) lays it on the sky as the moons' cards are laid: times the star's light at the top of the air over
-// pi and what gets through the air along each pixel's ray, held as a whole to `BODY_TUNE.seenMost`, the sky's own light put
-// back where it covers, and times the held body's `light` and the storms' fade. Drawn in the sky's group with no depth, so the
-// clouds, the land and everything else pass in front of it.
+// buffer of its own, so its triangles are depth-sorted among themselves and nothing of the world's is (`modelRig.ts` holds the
+// model, its meshes and its materials, which the looks draw it with too). The picture holds its light per unit of the star's
+// (premultiplied by what it covers), and the card (`skyCard`) lays it on the sky as the moons' cards are laid: times the star's
+// light at the top of the air over pi and what gets through the air along each pixel's ray, held as a whole to
+// `BODY_TUNE.seenMost`, the sky's own light put back where it covers, and times the held body's `light` and the storms' fade.
+// Drawn in the sky's group with no depth, so the clouds, the land and everything else pass in front of it.
 //
-// **Lit**: by the star from where it really is (`AIR.frame.sunDir`), the hull by its own maps (its colour, its normal map on a
-// frame worked from the screen's derivatives, its roughness under a GGX highlight); the inside, and the shell's inner face
-// seen through the cut, take the star only where the line from them toward it leaves the shell through its cut (the shell's
-// cover by direction, the importer's `shell-cover.png`), which is as far as one draw goes toward the shell's shadow. Its own
-// lamps (`glow`) and the forest moon's light from below (`fill`) are dials. (The Death Star in Endor's eclipses, the brief
+// **Lit**: by the star from where it really is (`AIR.frame.sunDir`). Its own lamps (`glow`) and the forest moon's light from
+// below (`fill`) are dials. (The Death Star in Endor's eclipses, the brief
 // `A:\swg3js\port\DEATHSTAR-ECLIPSE.md`) Under an applied system a held body with a distance (`distanceKm`, the held card's)
 // stands where it really is, and the star's light on it is the share every eclipse leaves it there (`skyShade.ts`' `heldLight`:
 // the giant, the other moons and the world itself, by D's own rule, reddened through a caster's air), the light from below falls
 // with the world's own daylight, and the lamps keep theirs; with no distance or no applied system its light is today's.
-//
-// **The lattice at a distance**: an alpha-tested lattice thins out in its mipmaps (a thin strut averaged with the holes round
-// it falls under the test). Here the cut is blended by the opacity's own mipmapped mean, which is exactly the share of each
-// pixel's footprint that is built, so at any distance the lattice covers what it should; only where the map is magnified is
-// the edge sharpened by its screen derivative (`sharpen`). The inside is tested, its test eased by its mip level.
 //
 // **Built behind the loading screen**: the model loaded, its programs compiled against its own picture (`compileAsync` with
 // that target set), drawn once, and its card hung in the sky's group before the sky is built. **A frame allocates nothing**:
@@ -41,8 +32,6 @@
 import * as THREE from 'three';
 import { MeshBasicNodeMaterial, RenderTarget } from 'three/webgpu';
 import * as TSL from 'three/tsl';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { surfaces } from '../../world/surfaces.ts';
 import { AIR } from '../air/airApi.ts';
 import { eyeExposureNode } from '../exposure/eyeBuffer.ts';
 import { markMotion } from '../../core/gpu/motion.ts';
@@ -51,234 +40,20 @@ import { BODY_TUNE } from './bodyTier.ts';
 import { LOOK_BODY_TUNE } from './lookBodyMath.ts';
 import type { SkyBodyCard } from './bodyCard.ts';
 import type { BodyCardState } from './skyBody.ts';
-import { MODEL_BODY_STATE, MODEL_BODY_TUNE, MODEL_FILL, lightMoved, modelBodyDialsFor, modelForPicture, modelPicturePx, modelRiseTan, startTurnOf, stationCover, tuneModelBodies } from './modelBodyMath.ts';
+import { MODEL_BODY_STATE, MODEL_BODY_TUNE, MODEL_FILL, groundShineInto, lampTintInto, lightMoved, modelBodyDialsFor, modelForPicture, modelPicturePx, modelRiseTan, shineMoved, startTurnOf, stationCover, tuneModelBodies } from './modelBodyMath.ts';
+// the model itself: its parts, its materials and its meshes, one drawing with the looks' (`build.js`)
+import { loadModelParts, modelMapSizes, modelMeshes, uniformLight, type ModelLoader, type ModelParts, type ModelUniforms } from './modelRig.ts';
 // (the Death Star in Endor's eclipses) the applied system's motion, whose shade works the station's share of the star's light
 import { MOTION_TUNE, SKY_MOTION } from '../system/skyMotion.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
-const { Fn, If, Discard, asin, atan, clamp, cross, dFdx, dFdy, dot, float, fwidth, inverseSqrt, length, log2, max, min, mix, negateOnBackSide, normalGeometry, normalize, positionLocal, pow, smoothstep, sqrt, texture, uniform, uv, vec2, vec3, vec4 } = TSL as Any;
+const { Fn, clamp, dot, float, max, min, normalize, texture, uniform, uv, vec2, vec3, vec4 } = TSL as Any;
 
 const LUMA = [0.2126, 0.7152, 0.0722] as const;
 
 /** A picture drawn on WebGPU read on a card: its first row is the top of what its camera saw (`lookBody.ts`' `pictureAt`). */
 const pictureAt = (at: Any): Any => vec2(at.x, float(1).sub(at.y));
-
-// ---------------------------------------------------------------- the model as loaded
-
-/** One surface's maps: colour (sRGB, its alpha the built share), normal (glTF's), surface (green roughness, blue metal), lamps. */
-export interface SurfaceMaps {
-  color: THREE.Texture;
-  normal: THREE.Texture;
-  surface: THREE.Texture;
-  glow: THREE.Texture;
-}
-
-/** The model as the drawing takes it: both meshes at radius 1, their maps, the shell's cover by direction and the importer's numbers. */
-export interface ModelParts {
-  outside: THREE.BufferGeometry;
-  inside: THREE.BufferGeometry;
-  maps: { outside: SurfaceMaps; inside: SurfaceMaps };
-  /** Each surface's metal factor (the outside's map is nought everywhere and its picture is roughness alone). */
-  metal: { outside: number; inside: number };
-  cover: THREE.Texture;
-  /** The dish's and the unbuilt side's middles (unit directions in the model's axes). */
-  dish: readonly number[];
-  unbuilt: readonly number[];
-  dispose(): void;
-}
-
-/** Loads a model's parts from its folder's address (ending in `/`). */
-export type ModelLoader = (folder: string) => Promise<ModelParts>;
-
-/**
- * The shipped model read through three's glTF loader (its maps beside it by name, decoded straight by the game's own picture
- * plugin as every loader of the game's is: `surfaces.withPlugin`) and its cover picture.
- */
-export const loadModelParts: ModelLoader = async (folder) => {
-  const gltf = await surfaces.withPlugin(new GLTFLoader()).loadAsync(`${folder}death-star-2.glb`);
-  const x = (gltf.scene.userData ?? {}) as { cover?: string; dish?: number[]; unbuilt?: number[] };
-  const mesh = (name: string): THREE.Mesh => {
-    let found: THREE.Mesh | null = null;
-    gltf.scene.traverse((o) => {
-      if (!found && (o as THREE.Mesh).isMesh && (o.name === name || o.parent?.name === name)) found = o as THREE.Mesh;
-    });
-    if (!found) throw new Error(`the model has no ${name} mesh`);
-    return found;
-  };
-  const outside = mesh('outside');
-  const inside = mesh('inside');
-  const mapsOf = (m: THREE.Mesh): { maps: SurfaceMaps; metal: number } => {
-    const mat = m.material as THREE.MeshStandardMaterial;
-    if (!mat.map || !mat.normalMap || !mat.roughnessMap || !mat.emissiveMap) throw new Error(`the model's ${m.name} lacks a map`);
-    for (const t of [mat.map, mat.normalMap, mat.roughnessMap, mat.emissiveMap]) t.anisotropy = 8;
-    return { maps: { color: mat.map, normal: mat.normalMap, surface: mat.roughnessMap, glow: mat.emissiveMap }, metal: mat.metalness };
-  };
-  const o = mapsOf(outside);
-  const i = mapsOf(inside);
-  const cover = await new THREE.TextureLoader().loadAsync(`${folder}${x.cover ?? 'shell-cover.png'}`);
-  // its first row is the north pole (`v` 0), and its longitude wraps
-  cover.flipY = false;
-  cover.colorSpace = THREE.NoColorSpace;
-  cover.wrapS = THREE.RepeatWrapping;
-  cover.wrapT = THREE.ClampToEdgeWrapping;
-  cover.generateMipmaps = false;
-  cover.minFilter = cover.magFilter = THREE.LinearFilter;
-  cover.needsUpdate = true;
-  const mats = [outside.material as THREE.Material, inside.material as THREE.Material];
-  return {
-    outside: outside.geometry,
-    inside: inside.geometry,
-    maps: { outside: o.maps, inside: i.maps },
-    metal: { outside: o.metal, inside: i.metal },
-    cover,
-    dish: Array.isArray(x.dish) ? x.dish : [1, 0, 0],
-    unbuilt: Array.isArray(x.unbuilt) ? x.unbuilt : [0, 0, -1],
-    dispose() {
-      outside.geometry.dispose();
-      inside.geometry.dispose();
-      for (const t of [o.maps, i.maps]) for (const tex of Object.values(t)) tex.dispose();
-      cover.dispose();
-      for (const m of mats) m.dispose();
-    },
-  };
-};
-
-// ---------------------------------------------------------------- the model's own materials
-
-/** What a body's materials read: kept vectors written in place by the frame (a vector uniform's field is written in place). */
-interface ModelUniforms {
-  /** The star's direction in the model's axes; w unused. */
-  sunL: THREE.Vector4;
-  /** The eye's place in the model's axes; w unused. */
-  eyeL: THREE.Vector4;
-  /** The way down to the ground in the model's axes; w the light from below (a share of the star's). */
-  downL: THREE.Vector4;
-  /** The lamps' factor (the glow dial over the star's colour, so the card's star light leaves them their own colour). */
-  glow: THREE.Vector4;
-  /** The outside map's and the inside map's sizes, the sharpen switch. */
-  sizes: THREE.Vector4;
-  /**
-   * (The Death Star in Endor's eclipses) The share of the star's light reaching it, r, g, b (`skyShade.ts`' `heldLight`: every
-   * eclipse from where it really stands, reddened through a caster's air); 1, 1, 1 with no distance or no applied system. w unused.
-   */
-  shade: THREE.Vector4;
-}
-
-/**
- * One of the model's three materials: `front` the shell's near half, `back` its far half's inner face (seen through the cut),
- * `inside` the structure within. Its output is its light per unit of the star's, premultiplied by its cover.
- */
-function modelMaterial(kind: 'front' | 'back' | 'inside', maps: SurfaceMaps, metal: number, cover: THREE.Texture, U: ModelUniforms): THREE.Material {
-  const m = new MeshBasicNodeMaterial() as Any;
-  m.name = `gpu: death star (${kind})`;
-  m.fog = false;
-  m.side = kind === 'front' ? THREE.FrontSide : kind === 'back' ? THREE.BackSide : THREE.DoubleSide;
-  m.depthTest = true;
-  if (kind === 'inside') {
-    m.transparent = false;
-    m.depthWrite = true;
-  } else {
-    // blended over what is drawn before it by its built share (premultiplied over); the far half before the near (`renderOrder`)
-    m.transparent = true;
-    m.depthWrite = false;
-    m.blending = THREE.CustomBlending;
-    m.blendEquation = THREE.AddEquation;
-    m.blendSrc = THREE.OneFactor;
-    m.blendDst = THREE.OneMinusSrcAlphaFactor;
-    m.blendSrcAlpha = THREE.OneFactor;
-    m.blendDstAlpha = THREE.OneMinusSrcAlphaFactor;
-  }
-  // the alpha is the graph's own (three multiplies a node material's alpha by its opacity)
-  m.opacityNode = float(1);
-  m.userData.unlit = true;
-  const sunL = uniform(U.sunL);
-  const eyeL = uniform(U.eyeL);
-  const downL = uniform(U.downL);
-  const glowU = uniform(U.glow);
-  const sizes = uniform(U.sizes);
-  const shadeU = uniform(U.shade);
-  const shaded = kind !== 'front';
-  const PI = Math.PI;
-  m.colorNode = Fn(() => {
-    const at = uv().toVar('dsUv');
-    // every picture read at the top, before anything that branches
-    const base = texture(maps.color, at).toVar('dsBase');
-    const nt = texture(maps.normal, at).xyz.mul(2).sub(1).toVar('dsNt');
-    const surf = texture(maps.surface, at).toVar('dsSurf');
-    const lamp = texture(maps.glow, at).rgb.toVar('dsLamp');
-    const p = positionLocal.toVar('dsP');
-    const ng = normalize(negateOnBackSide(normalGeometry)).toVar('dsNg');
-    // the normal map on a frame worked from the screen's derivatives (no tangents in the file): glTF's coordinates run down the
-    // picture and its normal maps' green up it, so the green goes against the frame's second axis (three's loader's own rule)
-    const dp1 = dFdx(p);
-    const dp2 = dFdy(p);
-    const duv1 = dFdx(at);
-    const duv2 = dFdy(at);
-    const dp2perp = cross(dp2, ng);
-    const dp1perp = cross(ng, dp1);
-    const T = dp2perp.mul(duv1.x).add(dp1perp.mul(duv2.x));
-    const B = dp2perp.mul(duv1.y).add(dp1perp.mul(duv2.y));
-    const inv = inverseSqrt(max(max(dot(T, T), dot(B, B)), 1e-24));
-    const n = normalize(T.mul(inv.mul(nt.x)).sub(B.mul(inv.mul(nt.y))).add(ng.mul(nt.z))).toVar('dsN');
-    // the map's level where it is read (for the cut's edge): the larger footprint of a pixel in texels
-    const mapPx = kind === 'inside' ? sizes.y : sizes.x;
-    const lod = log2(max(max(length(duv1.mul(mapPx)), length(duv2.mul(mapPx))), 1e-6)).toVar('dsLod');
-    const L = sunL.xyz;
-    const v = normalize(eyeL.xyz.sub(p)).toVar('dsV');
-    // the bump never lights a face turned from the star
-    const nl = max(dot(n, L), 0).mul(smoothstep(-0.02, 0.05, dot(ng, L))).toVar('dsNl');
-    const nv = max(dot(n, v), 1e-4);
-    const h = normalize(L.add(v));
-    const nh = max(dot(n, h), 0);
-    const vh = max(dot(v, h), 0);
-    const rough = clamp(surf.g, 0.15, 1);
-    const a = rough.mul(rough);
-    const a2 = a.mul(a);
-    const met = surf.b.mul(metal);
-    const albedo = base.rgb;
-    const f0 = mix(vec3(0.04), albedo, met);
-    const fres = f0.add(vec3(1).sub(f0).mul(pow(float(1).sub(vh), 5)));
-    const dd = nh.mul(nh).mul(a2.sub(1)).add(1);
-    const D = a2.div(dd.mul(dd).mul(PI));
-    const vis = float(0.5).div(max(nl.mul(sqrt(nv.mul(nv).mul(float(1).sub(a2)).add(a2))).add(nv.mul(sqrt(nl.mul(nl).mul(float(1).sub(a2)).add(a2)))), 1e-5));
-    // pi times the surface's reflectance a unit of the star's light (the card multiplies by the star's light over pi)
-    const diffuse = albedo.mul(float(1).sub(met));
-    const spec = fres.mul(D.mul(vis).mul(PI));
-    // the inside and the shell's inner face take the star where the line toward it leaves the shell through its cut
-    const through = (dir: Any): Any => {
-      const pl = dot(p, dir);
-      const pp = dot(p, p);
-      const t = pl.negate().add(sqrt(max(pl.mul(pl).sub(pp.sub(1)), 0)));
-      const q = normalize(p.add(dir.mul(t)));
-      const lon = atan(q.x, q.z);
-      const lat = asin(clamp(q.y, -1, 1));
-      const cuv = vec2(lon.mul(1 / (2 * PI)).add(0.5), float(0.5).sub(lat.mul(1 / PI)));
-      return float(1).sub(texture(cover, cuv).level(0).r);
-    };
-    const sunThrough = shaded ? through(L) : float(1);
-    const downThrough = shaded ? through(downL.xyz) : float(1);
-    // (the Death Star in Endor's eclipses) the star's light through every eclipse from where it stands, reddened through a
-    // caster's air; the lamps and the light from below are their own
-    const lit = diffuse.add(spec).mul(nl).mul(sunThrough).mul(shadeU.xyz);
-    const below = diffuse.mul(downL.w).mul(max(dot(n, downL.xyz).mul(0.5).add(0.5), 0)).mul(downThrough);
-    const rgb = lit.add(below).add(lamp.mul(glowU.xyz)).toVar('dsRgb');
-    if (kind === 'inside') {
-      // the inside's cut tested, eased by its level so its struts do not thin away in the mipmaps
-      const kept = base.a.mul(float(1).add(max(lod, 0).mul(0.25)));
-      If(kept.lessThan(0.5), () => {
-        Discard();
-      });
-      return vec4(rgb, 1);
-    }
-    // the shell's cut by its built share (the mipmaps' mean far off); where the map is magnified, sharpened to its edge
-    const a0 = clamp(base.a, 0, 1);
-    const sharp = clamp(a0.sub(0.5).div(max(fwidth(a0), 1e-4)).add(0.5), 0, 1);
-    const cov = mix(a0, mix(sharp, a0, clamp(lod, 0, 1)), sizes.z).toVar('dsCov');
-    return vec4(rgb.mul(cov), cov);
-  })();
-  return m;
-}
 
 // ---------------------------------------------------------------- the card
 
@@ -363,6 +138,8 @@ class ModelBody {
   readonly rise: number;
   /** The model's turn in the card's frame, columns (written by `pose`). */
   private readonly M = new Float64Array(9);
+  /** The star's light at the top of the air, which the card lays over the whole picture (`lampTintInto`'s): a vector, whose fields take a fraction where a literal's would box it. */
+  private readonly over = new THREE.Vector3(1.5, 1.5, 1.5);
   /** What the picture was last drawn with (the star in the model's axes, the light below, the lamps, the eclipses' share). */
   private readonly last = new Float64Array(9);
   /**
@@ -401,19 +178,11 @@ class ModelBody {
     this.cam.matrixAutoUpdate = false;
     this.cam.matrixWorldAutoUpdate = false;
     this.cardV.x = this.tanC;
-    this.U.sizes.x = (parts.maps.outside.color.image as { width?: number } | undefined)?.width ?? 1024;
-    this.U.sizes.y = (parts.maps.inside.color.image as { width?: number } | undefined)?.width ?? 1024;
+    const [outPx, inPx] = modelMapSizes(parts);
+    this.U.sizes.x = outPx;
+    this.U.sizes.y = inPx;
     // the model: the inside first (opaque), then the shell's far half, then its near half
-    const inside = new THREE.Mesh(parts.inside, modelMaterial('inside', parts.maps.inside, parts.metal.inside, parts.cover, this.U));
-    const back = new THREE.Mesh(parts.outside, modelMaterial('back', parts.maps.outside, parts.metal.outside, parts.cover, this.U));
-    const front = new THREE.Mesh(parts.outside, modelMaterial('front', parts.maps.outside, parts.metal.outside, parts.cover, this.U));
-    inside.name = 'death star: inside';
-    back.name = 'death star: shell, far half';
-    front.name = 'death star: shell, near half';
-    back.renderOrder = 1;
-    front.renderOrder = 2;
-    for (const o of [inside, back, front]) {
-      o.frustumCulled = false;
+    for (const o of modelMeshes(parts, () => uniformLight(this.U))) {
       this.materials.push(o.material as THREE.Material);
       this.root.add(o);
     }
@@ -585,16 +354,10 @@ class ModelBody {
     U.eyeL.x = -D * (d.x * M[0] + d.y * M[1] + d.z * M[2]);
     U.eyeL.y = -D * (d.x * M[3] + d.y * M[4] + d.z * M[5]);
     U.eyeL.z = -D * (d.x * M[6] + d.y * M[7] + d.z * M[8]);
-    U.downL.x = -M[1];
-    U.downL.y = -M[4];
-    U.downL.z = -M[7];
-    // the forest moon's daylight from below while the sun is up over its ground (eased over the sun's height round the horizon)
-    const lift = s.y / 0.25 + 0.5;
-    const raised = lift < 0 ? 0 : lift > 1 ? 1 : lift;
     // (the Death Star in Endor's eclipses) where its world's system is applied and it has a distance: the star's light through
     // every eclipse from where it really stands (`heldLight`, its registers written first, so no number crosses the call), and
     // the ground's light from below falls with the world's own daylight (the motion's `daylight`, the air's share the eclipses
-    // leave the land: night-dark under the giant); else the whole of the star's light and today's light from below, to the bit
+    // leave the land); else the whole of the star's light, and the ground's by the star's height alone (`groundShineInto`)
     const mo = SKY_MOTION.now;
     const sh = mo !== null ? mo.shade : null;
     const held = this.card.held;
@@ -608,37 +371,35 @@ class ModelBody {
       U.shade.x = io[10];
       U.shade.y = io[11];
       U.shade.z = io[12];
-      U.downL.w = MODEL_BODY_TUNE.fill * raised * mo.daylight;
+      groundShineInto(U.downL, s, mo);
     } else {
       U.shade.x = 1;
       U.shade.y = 1;
       U.shade.z = 1;
-      U.downL.w = MODEL_BODY_TUNE.fill * raised;
+      groundShineInto(U.downL, s, null);
     }
+    // (that light comes straight up in the world: the way down as the model's axes have it, over the world's own just written)
+    U.downL.x = -M[1];
+    U.downL.y = -M[4];
+    U.downL.z = -M[7];
     // the lamps over the star's colour, so the card's star light leaves them their own colour at the star's brightness
     const top = AIR.frame.bodyTop;
-    const lum = LUMA[0] * top.r + LUMA[1] * top.g + LUMA[2] * top.b;
-    // (each branch written into the field itself: a dial's field merged with a worked number in one expression is a number made)
-    const gl = MODEL_BODY_TUNE.glow * lum;
-    if (top.r > 1e-6) U.glow.x = gl / top.r;
-    else U.glow.x = MODEL_BODY_TUNE.glow;
-    if (top.g > 1e-6) U.glow.y = gl / top.g;
-    else U.glow.y = MODEL_BODY_TUNE.glow;
-    if (top.b > 1e-6) U.glow.z = gl / top.b;
-    else U.glow.z = MODEL_BODY_TUNE.glow;
+    const over = this.over;
+    over.x = top.r;
+    over.y = top.g;
+    over.z = top.b;
+    lampTintInto(U.glow, over, MODEL_BODY_TUNE);
     U.sizes.z = MODEL_BODY_TUNE.sharpen;
-    // drawn again when the star moves in the model's axes, a dial moves, the light below or the lamps' colour change, or (the
-    // Death Star in Endor's eclipses) the eclipses' share moves a step (`lightMoved`, `MODEL_LIGHT_STEP`)
+    // drawn again when the star moves in the model's axes, a dial moves, the light below or the lamps' colour change
+    // (`shineMoved`), or (the Death Star in Endor's eclipses) the eclipses' share moves a step (`lightMoved`, `MODEL_LIGHT_STEP`)
     const L = this.last;
     const dx = U.sunL.x - L[0];
     const dy = U.sunL.y - L[1];
     const dz = U.sunL.z - L[2];
     const sm = LOOK_BODY_TUNE.stillMoves;
     const moved = dx * dx + dy * dy + dz * dz > sm * sm;
-    const fillMoved = Math.abs(U.downL.w - L[3]) > 0.002;
-    const glowMoved = Math.abs(U.glow.x - L[4]) > L[4] * 0.01 + 1e-6 || Math.abs(U.glow.z - L[5]) > L[5] * 0.01 + 1e-6;
     const shadeMoved = lightMoved(L, 6, U.shade);
-    if (moved || fillMoved || glowMoved || shadeMoved || MODEL_BODY_STATE.version !== this.lastVersion) this.due = true;
+    if (moved || shineMoved(L, 3, U.downL, U.glow) || shadeMoved || MODEL_BODY_STATE.version !== this.lastVersion) this.due = true;
   }
 
   /** What `pose` compares against next, taken as it is drawn. */

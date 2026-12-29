@@ -54,6 +54,7 @@ const tree = async (base: string): Promise<Any> => ({
   TB: await load(base, 'sky/clouds/cloudStormTable.ts'),
   SL: await load(base, 'sky/clouds/cloudStormSlice.ts'),
   RN: await load(base, 'sky/clouds/cloudRain.ts'),
+  TU: await load(base, 'sky/clouds/cloudTune.ts'),
   RUN: await load(base, 'sky/clouds/cloudRun.ts'),
   WS: await load(base, 'world/weatherSchedule.ts'),
 });
@@ -84,6 +85,11 @@ const attach = (T: Any, tau = 1_796_000_000.5): void => {
   T.RUN.CLOUD_RUN.attach({ planetId: 'dantooine', packId: 'dantooine', weights: N.WS.climateFor('dantooine', 5), groundY: GY, renderer: null });
   T.RUN.CLOUD_RUN.holdLevel(2);
   T.RUN.CLOUD_RUN.holdNow();
+};
+const REACH_KM = N.TU.CLOUD_TUNE.stormReach / 1000;
+/** The storm reach put out in every build given till each living storm stands within it, or put back: how far past the reach one is still counted is not what it was, and is `cloudStorms.test.ts`'. */
+const reachOf = (km: number, ...builds: Any[]): void => {
+  for (const T of builds) T.TU.CLOUD_TUNE.stormReach = km * 1000;
 };
 /** What a frame hands the card and the rain: the stack, the bands, the table, the slice's numbers, its twin at places round the camera and the storm, and the rain there. */
 const framed = (T: Any, at: number[]): number[] => {
@@ -125,6 +131,7 @@ const FILE: Uint8Array = Uint8Array.from(heroFile(PACKED));
   let off = 0;
   let numbers = 0;
   let storms = 0;
+  reachOf(1000, N, O);
   for (const [at, age, tau] of [[[CAM[0], CAM[2]], 0.3, 0], [[30_100.5, -300.25], 0.35, 40], [[-20_000, 60_000], 0.6, 90], [null, 0, 400]] as [number[] | null, number, number][]) {
     for (const T of [N, O]) {
       T.RUN.CLOUD_IN.tau = 1_796_000_000.5 + tau;
@@ -140,6 +147,7 @@ const FILE: Uint8Array = Uint8Array.from(heroFile(PACKED));
     if (at !== null && N.ST.STORM_COUNT[0] > 0.5) storms++;
   }
   ok(off === 0 && storms === 3, `with no hero stood, every number a frame hands the card and the rain is ${BASE}'s to the bit: the stack, the types, the bands, the plan, the storm table, the slice's numbers and its twin, the rain at the camera (${numbers} numbers, a storm stood over the camera, 30 and 63 km off, and none; ${off} differ)`);
+  reachOf(REACH_KM, N, O);
   const none = HR.heroReport();
   ok(HR.HERO_NOW[0] === 0 && N.LY.BAND_HERO[0] === -1 && none.asked === null && none.loaded === null && none.drawn === false, 'and nothing of a hero stands: no band held open for one, none asked for, none loaded');
 }
@@ -662,6 +670,7 @@ const HERE = [CAM[0] + 9000, CAM[2] - 4000];
   const FN = await load(NEW, 'sky/clouds/cloudHeroField.ts');
   const [pN, gN, tN, pA] = [HE.newHeroPoint(), {} as Any, {} as Any, HEA.newHeroPoint()];
   const said = Object.keys(pA);
+  reachOf(1000, N, A);
   for (const [at, age, tau] of [[HERE, 0.3, 0], [[CAM[0], CAM[2]], 0.35, 40], [[30_100.5, -300.25], 0.28, 90], [[-20_000, 40_000], 0.38, 400]] as [number[], number, number][]) {
     for (const M of [N, A]) {
       M.RUN.CLOUD_IN.tau = 1_796_000_000.5 + tau;
@@ -701,6 +710,7 @@ const HERE = [CAM[0] + 9000, CAM[2] - 4000];
   T.turns = turns;
   T.rainAside = rainAside;
   T.banding = banding;
+  reachOf(REACH_KM, N, A);
   N.RUN.CLOUD_IN.tau = 1_796_000_000.5;
   N.RUN.CLOUD_RUN.holdLevel(0);
   N.RUN.CLOUD_RUN.holdNow();

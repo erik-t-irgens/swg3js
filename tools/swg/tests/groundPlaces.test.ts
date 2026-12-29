@@ -75,6 +75,6 @@ ok([0.5, 5, 30, 120].every((d) => near(squareDegrees(sizeOfDegrees(d)), d)), "th
 }
 
 const world = readFileSync(new URL('../../../src/world/world.ts', import.meta.url), 'utf8');
-ok(world.includes('placed = groundPlacesMix(basePack);') && world.includes("const sky = await SwgSky.load(pack, placed ? (d) => placed!(mix ? mix(d) : d) : (mix ?? undefined));"), "the world lays them over its sky file before the sky is made, on WebGPU (the file's own path), over a sky of parts' mix");
+ok(world.includes('placed = groundPlacesMix(basePack) ?? zoneSunMix(basePack);') && world.includes("const sky = await SwgSky.load(pack, placed ? (d) => placed!(mix ? mix(d) : d) : (mix ?? undefined));"), "the world lays them over its sky file before the sky is made, on WebGPU (the file's own path), over a sky of parts' mix");
 
 console.log(`\ngroundPlaces: ${checks} checks passed`);

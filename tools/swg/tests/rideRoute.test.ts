@@ -736,6 +736,13 @@ const spaceTicket = (from: string, to: string): Ticket => ({ id: `${from}>${to}`
     }
     const own: string[] = [];
     const missing: string[] = [];
+    // What hangs in a zone's sky, as `World` lists it (`spaceBodyDirs`): each body along its pack direction with X mirrored, one
+    // shorter than a metre skipped.
+    const hung = (pack: SpacePack): { name: string; dir: THREE.Vector3 }[] =>
+      pack.planets
+        .map((b) => ({ name: b.appearance.replace(/^.*\//, '').replace(/\.[^.]*$/, ''), dir: new THREE.Vector3(-b.direction[0], b.direction[1], b.direction[2]) }))
+        .filter((b) => b.dir.lengthSq() >= 1)
+        .map((b) => ({ ...b, dir: b.dir.normalize() }));
     for (const z of zones) {
       const below = PLANETS.find((p) => p.id === z.space && !p.space);
       if (!below) continue;
@@ -743,7 +750,7 @@ const spaceTicket = (from: string, to: string): Ticket => ({ id: `${from}>${to}`
       const dest = destinationFor(systemOf(below.id)!, below, cat);
       const place = dest ? zonePlace(pack, dest, [0, 0, 1000]) : null;
       const launch = arrivalAt(pack);
-      const disc = discDirection(pack, below.id);
+      const disc = discDirection(hung(pack), below.id);
       if (!place || !launch || Math.hypot(place.at[0] - launch[0], place.at[1] - launch[1], place.at[2] - launch[2]) > 1e-6 || !disc || Math.abs(Math.hypot(...disc) - 1) > 1e-9) missing.push(z.id);
       else own.push(below.id);
       // Asked to face a point a kilometre along +Z from a launch point at the origin, it faces +Z.
@@ -751,28 +758,14 @@ const spaceTicket = (from: string, to: string): Ticket => ({ id: `${from}>${to}`
     }
     ok(missing.length === 0 && own.length > 0, `every orbit reaches its own world at its launch point, and hangs that world's disc in its sky (${own.join(', ')}${missing.length ? `; not: ${missing.join(', ')}` : ''})`);
     const talusSky = cat.pack('space_corellia');
-    if (talusSky) ok(discDirection(talusSky, 'talus') === null, "and Talus hangs no disc of its own in Corellia's sky");
-
-    // The disc is turned toward where the sky draws it: `World` hangs each body along its pack direction
-    // with X mirrored, and skips one shorter than a metre. Built that way here, never through the function
-    // under test, and at least one orbit's disc must stand off the X = 0 plane or the mirror is not tried.
-    const drawnOff: string[] = [];
-    let mirrored = 0;
-    for (const z of zones) {
-      const below = PLANETS.find((p) => p.id === z.space && !p.space);
-      if (!below) continue;
-      const pack = cat.pack(z.id)!;
-      const body = pack.planets.find((b) => b.appearance.replace(/^.*\//, '').replace(/\.[^.]*$/, '').toLowerCase() === `planet_${below.id}`);
-      const got = discDirection(pack, below.id);
-      if (!body || !got) continue;
-      const drawn = new THREE.Vector3(-body.direction[0], body.direction[1], body.direction[2]);
-      if (drawn.lengthSq() < 1) continue;
-      drawn.normalize();
-      if (Math.abs(drawn.x) > 1e-3) mirrored++;
-      const err = drawn.distanceTo(new THREE.Vector3(...got));
-      if (err > 1e-9) drawnOff.push(`${z.id} ${err.toExponential(1)}`);
-    }
-    ok(drawnOff.length === 0 && mirrored > 0, `every orbit's disc is turned toward where the sky draws that body, X mirrored (${mirrored} off the X = 0 plane${drawnOff.length ? `; off: ${drawnOff.join(', ')}` : ''})`);
+    if (talusSky) ok(discDirection(hung(talusSky), 'talus') === null, "and Talus hangs no disc of its own among SWG's bodies in Corellia's sky");
+    // The disc is turned toward where it hangs now, not where the zone's pack says: moved by the owner, hung by the zone's star
+    // system (`planet_talus`), or in a zone of his own, where a body goes by the world's plain id.
+    const now = [{ name: 'planet_corellia_moon', dir: { x: 0, y: 1, z: 0 } }, { name: 'planet_corellia', dir: { x: 0.6, y: 0, z: 0.8 } }, { name: 'planet_talus', dir: { x: 0, y: 0, z: -2 } }, { name: 'mustafar', dir: { x: 1, y: 0, z: 0 } }];
+    ok(
+      discDirection(now, 'corellia')?.join() === '0.6,0,0.8' && discDirection(now, 'talus')?.join() === '0,0,-1' && discDirection(now, 'mustafar')?.join() === '1,0,0' && discDirection(now, 'rori') === null && discDirection([], 'corellia') === null,
+      'the disc is turned toward where the body hangs in the sky now, moved or hung by its star system; a world that hangs nowhere has none',
+    );
 
     // Nothing stands in the way out of a crossing up. With nowhere to fly across to it is followed by a
     // jump, flown straight on along the nose through the countdown (at most the space cruise) and the

@@ -558,6 +558,7 @@ const STORM_WORDS: Record<StormDial | 'ceiling', readonly [label: string, note: 
   ringOut: ['Ring distance (× storm width)', 'How far out the ring of heaps round a storm stands. Lower crowds them against it.'],
   ringRain: ['Rain under the base and ring (share)', "How hard it rains under a storm's edges. 1 is as hard as under its middle; 0 is dry."],
   heaps: ['Heaps between storms', 'How much of the open sky between storms fills with tall heaps on a stormy day. 0 is none. It may cost more on stormy days.'],
+  nearing: ['Storms come in over (km)', 'How far past Heaps and storms reach a storm is made ready before any of it shows, so the sky never stirs as one draws near. Lower is cheaper with storms far off.'],
   fill: ['Storm core fill', "How solid a storm's tower is. 1 is one solid tower; 0 is a few separate ones."],
   hold: ['Storm takes hold (share of the life)', 'How slowly a new storm takes over from the cloud that stood there. 0 is at once.'],
   rainIn: ['Rain comes in (share of the life)', 'How slowly the rain begins once a storm is full grown. 0 is at once.'],
@@ -568,9 +569,9 @@ const FLASH_WORDS: Record<FlashDial, DialRow> = {
   often: ['Lightning: how often', 'How often the storms flash. Higher is more often, and never more than three flashes in any one second; 0 is never.', 'storms'],
   large: ['Lightning: how large', 'How much of its storm a flash lights, and how far over the land. Higher is larger: at 1 most fill the whole storm. Its middle is as bright at any size.', 'storms'],
 };
-const STORM_UNITS: Partial<Record<StormDial, string>> = { width: 'km', life: 'min', rise: 'm/s', spread: 'm/s', stream: 'm/s', baseWidth: '×', ringOut: '×' };
-/** The dials in the storms' own order: the life, the anvil, the broad base and the ring, the heaps between storms. */
-const STORM_DIAL_ORDER: readonly StormDial[] = ['most', 'differ', 'width', 'fill', 'life', 'hold', 'grow', 'rise', 'rainIn', 'rainOut', 'linger', 'spread', 'stream', 'upwind', 'anvilIn', 'anvilFade', 'baseWidth', 'baseHeight', 'ring', 'ringOut', 'ringRain', 'heaps'];
+const STORM_UNITS: Partial<Record<StormDial, string>> = { width: 'km', life: 'min', rise: 'm/s', spread: 'm/s', stream: 'm/s', baseWidth: '×', ringOut: '×', nearing: 'km' };
+/** The dials in the storms' own order: the life, the anvil, the broad base and the ring, the heaps between storms, how far off one is made ready. */
+const STORM_DIAL_ORDER: readonly StormDial[] = ['most', 'differ', 'width', 'fill', 'life', 'hold', 'grow', 'rise', 'rainIn', 'rainOut', 'linger', 'spread', 'stream', 'upwind', 'anvilIn', 'anvilFade', 'baseWidth', 'baseHeight', 'ring', 'ringOut', 'ringRain', 'heaps', 'nearing'];
 const STORM_PARTS: ReadonlySet<StormDial> = new Set<StormDial>(['grow', 'rainOut', 'linger']);
 
 /**
@@ -610,6 +611,8 @@ export function stormDialGroup(): DialGroup {
       return {
         kind: 'number',
         ...rowOf(k),
+        // (No look: it stands with the steps.)
+        ...(k === 'nearing' ? dialMarks('tune.storms.nearing', 'steps') : {}),
         min,
         max,
         step: k === 'life' || k === 'ring' ? 1 : k === 'most' ? 0.5 : stepOf(min, max),

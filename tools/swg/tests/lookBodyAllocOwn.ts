@@ -2,7 +2,8 @@
 // made by a stand-in renderer that draws nothing, over four looks every layer of which the frame steps: Naboo with its clouds'
 // own motion, storms and lightning and its scattered air (a ground sky's card of SWG's, its record moved as the bodies' frame
 // moves it), a ringed and belted desert world (a space planet, its sphere moved), a gas giant's banded depth (an extra body of an
-// applied system, at a motion's direction), and a moon inside its gas (a space planet); the star wheeling, the cards rising and
+// applied system, at a motion's direction), a moon inside its gas (a space planet), and a zone's bodies with a lean, a face, a spin,
+// a brightness and a light of their own, a star system's by its pose, and the station that is a model; the star wheeling, the cards rising and
 // setting, the bodies drawn into their pictures on the cadence and when their light moves (`draw`), over a window with no
 // collection, the least of three clean windows kept. Not a test itself: `lookBodyAlloc.test.ts` runs it in twelve processes
 // (`node --expose-gc --allow-natives-syntax`).
@@ -34,6 +35,12 @@ if (process.env.LB_NOAIR === '1') storm.air = { ...storm.air, mode: 'painted' };
 const gas = presetLook('v-veil-red') as Any;
 gas.layers.surface.on = true;
 const looks: Record<string, Any> = { 'proof:naboo-storms': storm, 'generated:w-geonosis': presetLook('w-geonosis'), 'generated:yavin-prime': presetLook('yavin-prime'), 'proof:gas-moon': gas };
+// The station's model stood in by two balls and one-texel maps (`modelRig.ts`' own hook).
+const { modelLook } = (await import('../../../src/sky/look/looks.js')) as Any;
+const { MODEL_LOOK_LOAD } = await import('../../../src/sky/bodies/modelRig.ts');
+const texel = () => new THREE.DataTexture(new Uint8Array([200, 200, 200, 255]), 1, 1);
+const maps = () => ({ color: texel(), normal: texel(), surface: texel(), glow: texel() });
+MODEL_LOOK_LOAD.load = async () => ({ outside: new THREE.SphereGeometry(1, 12, 8), inside: new THREE.SphereGeometry(0.9, 8, 6), maps: { outside: maps(), inside: maps() }, metal: { outside: 0, inside: 1 }, cover: texel(), dish: [0.6, 0.5, 0.62], unbuilt: [0, 0, -1], dispose() {} });
 // A renderer that draws nothing: the bakes, the compiles and the frame's draws ask it.
 const stand: Any = {
   getRenderTarget: () => null,
@@ -92,6 +99,10 @@ const plans: Any[] = [
   { place: 'space_tatooine:planet_tatooine', id: 'generated:w-geonosis', look: looks['generated:w-geonosis'], record: null, where: 'space', mesh: ringed, radius: 500, item: -1, group: zone, order: -4, halfRad: 0.2, fovDeg: 60 },
   { place: 'yavin4:system:Yavin Prime', id: 'generated:yavin-prime', look: looks['generated:yavin-prime'], record: null, where: 'sky', card: null, item: 1, group: sky, order: -5, halfRad: 0.2, fovDeg: 60 },
   { place: 'space_tatooine:planet_tatooine_moon', id: 'proof:gas-moon', look: looks['proof:gas-moon'], record: null, where: 'space', mesh: gassy, radius: 160, item: -1, group: zone, order: -4, halfRad: 0.07, fovDeg: 60 },
+  // a zone's body as its place sets it, one of a star system lying along its own axis, and the station that is a model, turning
+  { place: 'space_lok:rock', id: 'generated:w-geonosis', look: looks['generated:w-geonosis'], record: null, where: 'space', mesh: planet(300, 700, -2400, 120.4), radius: 120.4, item: -1, group: zone, order: -4, halfRad: 0.05, fovDeg: 60, tilt: 12.5, turn: 33.3, spin: 1.7, brightness: 0.73, lightDir: { x: 0.6, y: 0.1, z: 0.79 } },
+  { place: 'system:karthakk:maramere', id: 'generated:yavin-prime', look: looks['generated:yavin-prime'], record: null, where: 'space', mesh: planet(-300, -700, -2400, 60.3), radius: 60.3, item: -1, group: zone, order: -4, halfRad: 0.02, fovDeg: 60, pose: new Float64Array([0.6, 0.8, 0, -0.8, 0.6, 0, 0, 0, 1]), tilt: 0, turn: 0, spin: 2.4, brightness: 1, lightDir: { x: 0.1, y: 0.2, z: 0.97 } },
+  { place: 'space_endor:death_star_2', id: 'model:death-star-2', look: modelLook('model:death-star-2'), record: null, where: 'space', mesh: planet(900, -300, -2400, 48.7), radius: 48.7, item: -1, group: zone, order: -4, halfRad: 0.02, fovDeg: 60, tilt: 0, turn: 21.5, spin: 0.9, brightness: 1.1, shine: { x: 0.1, y: -0.99, z: 0.1 } },
 ];
 LOOK_BODY_IN.screenH = 1440;
 // (a bisect's knobs: LB_PLANS a comma list of the plans to make, LB_NODRAW=1 the frame alone, LB_NOSTORE=1 no planets' store)

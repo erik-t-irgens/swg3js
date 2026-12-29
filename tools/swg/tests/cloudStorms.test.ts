@@ -14,7 +14,7 @@
 //      to its storms near (the check of step 3);
 //   5. pure cumulonimbus stands from its base to the ceiling on every world, at scales 1 and 0.5, through the card's own wiring (the
 //      rain's gate takes the same rule, pinned); a storm deck is a storm layer only while a storm of its own is near, its band raised by
-//      how far inside the reach it stands (the check of step 3); the switch is numbers only.
+//      how near the nearest of that storm's cloud comes, whole within the reach (the check of step 3); the switch is numbers only.
 //
 // Run: node tools/swg/tests/cloudStorms.test.ts
 import assert from 'node:assert/strict';
@@ -581,8 +581,8 @@ const ASK = { light: 0.05, heavy: 0.1, storm: 0.2 } as const;
     return Array.from({ length: r.count }, (_, i) => ST.STORM_LAYERS[i * ST.STORM_LAYER_FLOATS]);
   };
   ST.STORM_TUNE.on = 1;
-  // The check of step 3: a layer is a storm layer while a storm of its own that can be drawn stands near (its core within the storm reach,
-  // its spot's radius and the band's ease), and no longer because the level the field spans holds cumulonimbus. Naboo's storm deck: with
+  // The check of step 3: a layer is a storm layer while cloud of a storm of its own stands near (within the storm reach and the ease past
+  // it), and no longer because the level the field spans holds cumulonimbus. Naboo's storm deck: with
   // the weather field still (its amplitude nought) and every storm let go, level 1 bears none, so it is no storm layer, drawn nowhere
   // (count nought) and left out of the march's count; held at level 4 (its lightning storm's, a share of 0.2) its storms stand near.
   const amp = N.MP.CLOUD_MAP_TUNE.weatherAmp;
@@ -600,11 +600,15 @@ const ASK = { light: 0.05, heavy: 0.1, storm: 0.2 } as const;
   const idleOff = r.stackF[SD * V + 7] === 0 && r.frameF[0] === SD;
   ST.STORM_TUNE.on = 1;
   ok(r.count === SD + 1 && still1.every((f) => f === 0) && idle1 && at4.join() === '0,0,1' && near4 > 0 && drawn4 && off4.every((f) => f === 0) && idleOff, `on Naboo the storm deck is a storm layer only while a storm of its own stands near: none at level 1 with the field still (drawn nowhere, the march's count ${SD}), at level 4 ${near4} near (flags ${at4.join(', ')}, drawn, the march's count ${SD + 1}), and with Storms off never (drawn nowhere, the march's count ${SD})`);
-  // A storm stood by hand where the level bears none: a storm layer while it is near and can be drawn, its band raised whole within the
-  // storm reach and its spot's radius, by less over the ease past them, and none past the ease or once it has rained out.
+  // A storm stood by hand where the level bears none, its ring of heaps let go: a storm layer while its cloud is near, its band raised whole
+  // while its broad base (or its anvil) comes within the storm reach, by less over the ease past it, and none past the ease.
   N.MP.CLOUD_MAP_TUNE.weatherAmp = 0;
   const T = ST.STORM_TUNE;
-  const reachM = N.TU.CLOUD_TUNE.stormReach + 500 * T.width;
+  const ring = T.ring;
+  T.ring = 0;
+  const EASE = 1000 * T.nearing;
+  const reachB = N.TU.CLOUD_TUNE.stormReach + 500 * T.width * T.baseWidth;
+  const reachM = N.TU.CLOUD_TUNE.stormReach;
   const TB6 = await load(NEW, 'sky/clouds/cloudStormTable.ts');
   const standAt = (dist: number, age: number, dir: number[] = [1, 0]): { flag: number; band: number; top: number; base: number; cs: number; strength: number; ceil: number; ax: number; az: number } => {
     // (The storm deck is the start's third, `SD`.)
@@ -618,12 +622,12 @@ const ASK = { light: 0.05, heavy: 0.1, storm: 0.2 } as const;
     const rec = TB6.stormSlotRecord(SD, Math.floor(TB6.STORM_STAND[2] / side), Math.floor(TB6.STORM_STAND[3] / side), 0);
     return { flag: ST.STORM_LAYERS[SD * ST.STORM_LAYER_FLOATS], band: ST.STORM_BAND[SD], top: rec.forced === 1 ? rec.top : Number.NaN, base, cs: rec.ceilShare, strength: rec.strength, ceil: ST.STORM_LAYERS[SD * ST.STORM_LAYER_FLOATS + 1], ax: rec.ax, az: rec.az };
   };
-  // Growing (before its top meets the ceiling, no anvil yet): part 2's rule, its band to its top within the reach and its spot's radius.
+  // Growing (before its top meets the ceiling, no anvil yet): its band to its top while its broad base comes within the reach.
   const young = 0.05;
   const atHere = standAt(0, young);
-  const atEdge = standAt(reachM - 1000, young);
-  const atEase = standAt(reachM + ST.STORM_BAND_EASE / 2, young);
-  const atPast = standAt(reachM + ST.STORM_BAND_EASE + 2000, young);
+  const atEdge = standAt(reachB - 1000, young);
+  const atEase = standAt(reachB + EASE / 2, young);
+  const atPast = standAt(reachB + EASE + 1000, young);
   // Step 3's part 5: mature, its anvil standing, the band to the ceiling and the strongest dome over it (the overshoot times its
   // strength), near by the egg's downwind length further on its downwind side (the storm stood upwind of the camera along its own axis),
   // by its upwind length only on the other; lingering (age 0.6, rained out) its anvil keeps the layer a storm layer.
@@ -633,19 +637,105 @@ const ASK = { light: 0.05, heavy: 0.1, storm: 0.2 } as const;
   const lid = atHereA.ceil + N.SC.CLOUD_SCALE[0] * ST.STORM_ANVIL[0] * atHereA.strength;
   const up = [-atHereA.ax, -atHereA.az];
   const atEdgeA = standAt(reachM + down - 1000, mature, up);
-  const atPastA = standAt(reachM + down + ST.STORM_BAND_EASE + 2000, mature, up);
-  // (Upwind its egg reaches "Anvil reaches upwind" times its strength times its downwind length: past that and the ease, none; as far off
-  // downwind, still a storm layer.)
-  const upM = Math.max(T.upwind * atHereA.strength * down, 1);
-  const atAgainst = standAt(reachM + upM + ST.STORM_BAND_EASE + 2000, mature, [atHereA.ax, atHereA.az]);
-  const atAlong = standAt(reachM + upM + ST.STORM_BAND_EASE + 2000, mature, up);
+  const atPastA = standAt(reachM + down + EASE + 1000, mature, up);
+  // (Upwind its egg reaches "Anvil reaches upwind" times its strength times its downwind length, less than its base there: past the base and
+  // the ease, none; as far off downwind, still a storm layer.)
+  const upM = T.upwind * atHereA.strength * down;
+  const atAgainst = standAt(reachB + EASE + 1000, mature, [atHereA.ax, atHereA.az]);
+  const atAlong = standAt(reachB + EASE + 1000, mature, up);
   const atLinger = standAt(0, 0.6);
+  T.ring = ring;
+  // What the rule is for, over the storm's own cloud as the card lays it (the storm slice's twin, every kilometre of it, its ring's heaps with it): no storm with cloud within
+  // the reach is ever left out, and none stays once its nearest cloud is past the ease. Stood round about, at every part of its life, the nearest of its cloud from well inside
+  // the reach to past the ease.
+  {
+    const SLT = await load(NEW, 'sky/clouds/cloudStormSlice.ts');
+    const REACH = N.TU.CLOUD_TUNE.stormReach;
+    /** How near the stood storm's nearest cloud is, metres: the layer counted whatever the rule says, by a reach that takes in the slice's whole width. */
+    const cloudAt = (dist: number, age: number, dir: number[]): number => {
+      N.TU.CLOUD_TUNE.stormReach = 150_000;
+      standAt(dist, age, dir);
+      N.TU.CLOUD_TUNE.stormReach = REACH;
+      const tex = SLT.STORM_SLICE_TEXEL;
+      let near = 1e9;
+      SLT.TEXEL_IN[0] = SD;
+      for (let z = -90.5; z < 91; z++)
+        for (let x = -90.5; x < 91; x++) {
+          const d = Math.sqrt(x * x + z * z) * tex;
+          if (d >= near) continue;
+          SLT.TEXEL_IN[1] = x * tex;
+          SLT.TEXEL_IN[2] = z * tex;
+          SLT.stormTexelKept();
+          if (SLT.TEXEL_LIFE[3] > 0 || SLT.TEXEL_OUT[0] > 0) near = d;
+        }
+      return near;
+    };
+    const lost: string[] = [];
+    const idle: string[] = [];
+    let inside = 0;
+    let outside = 0;
+    let ringed = 0;
+    for (const age of [0.02, 0.09, 0.2, 0.36, 0.45, 0.62, 0.85])
+      for (let a = 0; a < 5; a++) {
+        const dir = [Math.cos(a * 1.257 + age * 7), Math.sin(a * 1.257 + age * 7)];
+        for (const dist of [84_000, 91_000, 94_500, 97_000, 101_000, 104_000]) {
+          const near = cloudAt(dist, age, dir);
+          const s = standAt(dist, age, dir);
+          const at = `${(dist / 1000).toFixed(1)} km off at age ${age}, its nearest cloud ${(near / 1000).toFixed(1)} km`;
+          // (A kilometre either way for the slice's own squares.)
+          if (near < REACH - 1000) {
+            inside++;
+            if (dist > REACH + 500 * T.width * T.baseWidth) ringed++;
+            if (!(s.flag === 1 && s.band > s.base)) lost.push(at);
+          }
+          // (Five kilometres, where the ease starts at 3: a storm farther off than that costs nothing.)
+          if (near > REACH + 5000) {
+            outside++;
+            if (s.flag !== 0) idle.push(at);
+          }
+        }
+      }
+    ok(inside > 30 && outside > 20 && ringed > 3 && lost.length === 0 && idle.length === 0, `a storm is counted by its own cloud: of ${inside} stands with some of it within the reach (${ringed} of them the ring's heaps alone) none is left out (${lost.slice(0, 3).join('; ') || 'none'}), and of ${outside} with none of it within 5 km past the reach none is counted (${idle.slice(0, 3).join('; ') || 'none'})`);
+    // And with the anvil's sliders at their ends, broad and round or long and narrow, where the nearest of an anvil is far from the line to its storm: just past where the storm
+    // is counted whole, whichever way the camera stands from it, none of its anvil is within the reach.
+    const { spread, stream, upwind } = T;
+    const cut: string[] = [];
+    let ways = 0;
+    let least = 1e9;
+    for (const [sp, st, uw] of [[20, 0, 0], [2, 30, upwind], [spread, stream, upwind]]) {
+      T.spread = sp;
+      T.stream = st;
+      T.upwind = uw;
+      for (const age of [0.65, 0.8]) {
+        const here = standAt(0, age);
+        const lidA = here.ceil + N.SC.CLOUD_SCALE[0] * ST.STORM_ANVIL[0] * here.strength;
+        for (const deg of [0, 20, 45, 70, 90, 115, 135, 180]) {
+          const co = Math.cos((deg * Math.PI) / 180);
+          const si = Math.sin((deg * Math.PI) / 180);
+          const dir = [-(co * here.ax - si * here.az), -(co * here.az + si * here.ax)];
+          let lo = 0;
+          let hi = REACH + 400_000;
+          for (let i = 0; i < 12; i++) {
+            const m = (lo + hi) / 2;
+            if (standAt(m, age, dir).band > lidA - 1) lo = m;
+            else hi = m;
+          }
+          const near = cloudAt(hi + 1000, age, dir);
+          ways++;
+          if (near < least) least = near;
+          if (near < REACH - 1000) cut.push(`spread ${sp}, streaming ${st}, age ${age}, ${deg} degrees from downwind: ${(near / 1000).toFixed(1)} km`);
+        }
+      }
+    }
+    Object.assign(T, { spread, stream, upwind });
+    ok(ways === 48 && least < REACH + 5000 && cut.length === 0, `and so is its anvil, its sliders at their ends too: just past where a storm is counted whole, of ${ways} ways round none has any of it within the reach (${cut.length} have: ${cut.slice(0, 3).join('; ') || 'none'}; the nearest ${(least / 1000).toFixed(1)} km)`);
+  }
   N.RUN.cloudsDebug({ storm: null });
   N.MP.CLOUD_MAP_TUNE.weatherAmp = amp;
   const half = atEase.base + 0.5 * (atEase.top - atEase.base);
   console.log(`info the anvil storm stood: axis ${atHereA.ax.toFixed(3)}, ${atHereA.az.toFixed(3)}; at the camera flag ${atHereA.flag} band ${Math.round(atHereA.band)} (lid ${Math.round(lid)}); downwind edge flag ${atEdgeA.flag} band ${Math.round(atEdgeA.band)}; past ${atPastA.flag}; upwind ${atAgainst.flag} (downwind as far ${atAlong.flag}); lingering ${atLinger.flag}`);
-  ok(young < atHere.cs && atHere.flag === 1 && Math.abs(atHere.band - atHere.top) < 1e-6 && atEdge.flag === 1 && Math.abs(atEdge.band - atEdge.top) < 1e-6 && atEase.flag === 1 && Math.abs(atEase.band - half) < 1 && atPast.flag === 0, `a growing storm stood by hand on the storm deck: a storm layer with its band to the storm's top at the camera and ${((reachM - 1000) / 1000).toFixed(0)} km off (the reach and its spot's radius), half-way at ${((reachM + ST.STORM_BAND_EASE / 2) / 1000).toFixed(0)} km (${Math.round(atEase.band - atEase.base)} m over its base of ${Math.round(atEase.top - atEase.base)}), and no storm layer ${((reachM + ST.STORM_BAND_EASE + 2000) / 1000).toFixed(0)} km off`);
-  ok(Math.abs(Math.hypot(atHereA.ax, atHereA.az) - 1) < 1e-6 && atHereA.flag === 1 && Math.abs(atHereA.band - lid) < 1e-3 && atEdgeA.flag === 1 && Math.abs(atEdgeA.band - lid) < 1e-3 && atPastA.flag === 0 && atAgainst.flag === 0 && atAlong.flag === 1 && atLinger.flag === 1, `and mature (age ${mature}), its anvil standing: its band to the ceiling and the overshoot's dome (${Math.round(lid - atHereA.ceil)} m over the ceiling) at the camera and ${((reachM + down - 1000) / 1000).toFixed(0)} km off with the camera downwind (the egg's downwind ${(down / 1000).toFixed(1)} km past the reach), none ${((reachM + down + ST.STORM_BAND_EASE + 2000) / 1000).toFixed(0)} km off, none ${((reachM + upM + ST.STORM_BAND_EASE + 2000) / 1000).toFixed(0)} km off with the camera upwind (its upwind reach ${(upM / 1000).toFixed(1)} km) though a storm layer as far off downwind, and still a storm layer as its anvil lingers (age 0.6)`);
+  ok(young < atHere.cs && atHere.flag === 1 && Math.abs(atHere.band - atHere.top) < 1e-6 && atEdge.flag === 1 && Math.abs(atEdge.band - atEdge.top) < 1e-6 && atEase.flag === 1 && Math.abs(atEase.band - half) < 1 && atPast.flag === 0, `a growing storm stood by hand on the storm deck: a storm layer with its band to the storm's top at the camera and ${((reachB - 1000) / 1000).toFixed(1)} km off (the reach and its broad base's radius), half-way at ${((reachB + EASE / 2) / 1000).toFixed(1)} km (${Math.round(atEase.band - atEase.base)} m over its base of ${Math.round(atEase.top - atEase.base)}), and no storm layer ${((reachB + EASE + 1000) / 1000).toFixed(1)} km off`);
+  ok(Math.abs(Math.hypot(atHereA.ax, atHereA.az) - 1) < 1e-6 && atHereA.flag === 1 && Math.abs(atHereA.band - lid) < 1e-3 && atEdgeA.flag === 1 && Math.abs(atEdgeA.band - lid) < 1e-3 && atPastA.flag === 0 && atAgainst.flag === 0 && atAlong.flag === 1 && atLinger.flag === 1, `and mature (age ${mature}), its anvil standing: its band to the ceiling and the overshoot's dome (${Math.round(lid - atHereA.ceil)} m over the ceiling) at the camera and ${((reachM + down - 1000) / 1000).toFixed(0)} km off with the camera downwind (the egg's downwind ${(down / 1000).toFixed(1)} km past the reach), none ${((reachM + down + EASE + 1000) / 1000).toFixed(0)} km off, none ${((reachB + EASE + 1000) / 1000).toFixed(0)} km off with the camera upwind (its upwind reach ${(upM / 1000).toFixed(1)} km) though a storm layer as far off downwind, and still a storm layer as its anvil lingers (age 0.6)`);
   r.detach();
   // The switch is numbers only: read by the CPU's writers, never by a graph (moving it builds nothing).
   const march = src('src/sky/clouds/cloudMarch.ts');

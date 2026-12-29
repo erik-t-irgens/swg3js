@@ -166,7 +166,7 @@ function spacePlace(sky, b, id, n) {
     id, zone: sky.id, space: true, kind: 'body', picture: b.app,
     label: `${title}: ${b.app.replace(/^planet_/, '')}${n ? ' #' + n : ''}`,
     what: `${b.app}, ${size.toFixed(1)}° across`,
-    swg: { size, yaw, pitch, distance, tilt: 0, spin: 0, light: spaceLight(), brightness: 1 },
+    swg: { size, yaw, pitch, distance, tilt: 0, turn: 0, spin: 0, light: spaceLight(), brightness: 1 },
     from: {
       size: `2 asin(r / distance) = 2 asin(${b.r ?? '?'} / ${distance.toFixed(1)}): its radius over its distance, as the game sizes a zone's body`,
       yaw: `its direction ${b.dir.join(', ')} in the zone's file (X mirrored, as the game reads it)`,
@@ -174,7 +174,7 @@ function spacePlace(sky, b, id, n) {
       distance: `the length of its direction ${b.dir.join(', ')}`,
       line: b.line,
     },
-    fields: ['size', 'yaw', 'pitch', 'distance', 'tilt', 'spin', 'light', 'brightness'],
+    fields: ['size', 'yaw', 'pitch', 'distance', 'tilt', 'turn', 'spin', 'light', 'brightness'],
   };
 }
 
@@ -186,7 +186,7 @@ function slotPlace(sky, kind, s) {
     id: `${sky.id}:${kind}`, zone: sky.id, space: false, kind, picture: pictureName(s.img),
     label: `${possessive(name)} ${SLOT_WORDS[kind]}`,
     what: `${SLOT_WORDS[kind]}: ${pictureName(s.img) || '(no picture)'}, ${size.toFixed(1)}°`,
-    swg: { size, yaw: offset ? s.yaw ?? 0 : null, pitch: offset ? s.pitch ?? 0 : null, distance: null, tilt: 0, spin: 0, light: groundLight(), brightness: 1 },
+    swg: { size, yaw: offset ? s.yaw ?? 0 : null, pitch: offset ? s.pitch ?? 0 : null, distance: null, tilt: 0, turn: 0, spin: 0, light: groundLight(), brightness: 1 },
     glowSize: s.glowSize || 0,
     swgSize: s.size,
     from: {
@@ -195,7 +195,7 @@ function slotPlace(sky, kind, s) {
       pitch: offset ? `its pitch offset from the light, ${s.pitch ?? 0}` : null,
       line: s.line,
     },
-    fields: offset ? ['size', 'yaw', 'pitch', 'tilt', 'spin', 'light', 'brightness'] : ['size', 'tilt', 'spin', 'light', 'brightness'],
+    fields: offset ? ['size', 'yaw', 'pitch', 'tilt', 'turn', 'spin', 'light', 'brightness'] : ['size', 'tilt', 'turn', 'spin', 'light', 'brightness'],
   };
 }
 
@@ -206,7 +206,7 @@ function celPlace(sky, c, id, name) {
     id, zone: sky.id, space: false, kind: 'celestial', picture: pictureName(c.img),
     label: `${possessive(worldName(sky.id))} sky: ${name}`,
     what: `celestial ${name}, ${size.toFixed(1)}°${circles ? `, circles every ${(c.cycle / 3600).toFixed(2)} h` : ''}`,
-    swg: { size, yaw: c.yaw ?? 0, pitch: c.pitch ?? 45, distance: null, tilt: 0, spin: 0, light: groundLight(), brightness: 1 },
+    swg: { size, yaw: c.yaw ?? 0, pitch: c.pitch ?? 45, distance: null, tilt: 0, turn: 0, spin: 0, light: groundLight(), brightness: 1 },
     cycle: c.cycle || 0,
     pdir: c.pdir ?? 1,
     swgSize: c.size,
@@ -216,11 +216,12 @@ function celPlace(sky, c, id, name) {
       pitch: `its pitch in the sky file, ${c.pitch ?? '45 (none given: sky.ts\'s 45)'}`,
       line: c.line,
     },
-    fields: ['size', 'yaw', 'pitch', 'tilt', 'spin', 'light', 'brightness'],
+    fields: ['size', 'yaw', 'pitch', 'tilt', 'turn', 'spin', 'light', 'brightness'],
   };
 }
 
-function extraPlace(e, byId) {
+/** A place of ours: where its row says; `held`, whether this machine's packs hold the zone it hangs in. */
+function extraPlace(e, held) {
   const s = e.start || {};
   const space = e.zone.startsWith('space_');
   const base = {
@@ -228,27 +229,14 @@ function extraPlace(e, byId) {
     label: e.what ? `${space ? '' : possessive(worldName(e.zone)) + ' sky: '}${e.what[0].toUpperCase() + e.what.slice(1)}` : e.id,
     what: e.what || '', invented: true, cycle: 0, pdir: 1,
   };
-  let swg, unplaced = false;
-  if (space && s.near && byId.get(s.near)) {
-    const near = byId.get(s.near).swg;
-    const half = near.size / 2;
-    swg = {
-      size: near.size * (s.sizeShare ?? 0.3),
-      yaw: near.yaw + ((s.right ?? 0) * half) / Math.max(0.2, Math.cos(near.pitch * DEG)),
-      pitch: clamp(near.pitch + (s.up ?? 0) * half, -89, 89),
-      distance: near.distance * (s.distanceShare ?? 0.7),
-    };
-  } else {
-    unplaced = !!(space && s.near); // it hangs beside a body this machine's packs do not hold
-    swg = { size: s.size ?? 20, yaw: s.yaw ?? 0, pitch: s.pitch ?? 30, distance: space ? s.distance ?? 600 : null };
-  }
+  const swg = { size: s.size ?? 20, yaw: s.yaw ?? 0, pitch: s.pitch ?? 30, distance: space ? s.distance ?? 600 : null };
   const light = { source: s.light || (space ? 'zone-sun' : 'world-sun'), azimuth: s.azimuth ?? LIGHT_ANGLES.azimuth, elevation: s.elevation ?? LIGHT_ANGLES.elevation };
   const ours = 'not in SWG\'s files: our starting value';
   return {
-    ...base, unplaced,
-    swg: { ...swg, tilt: 0, spin: 0, light, brightness: 1 },
+    ...base, unplaced: space && !held,
+    swg: { ...swg, tilt: 0, turn: 0, spin: 0, light, brightness: 1 },
     from: { size: ours, yaw: ours, pitch: ours, distance: ours, light: ours, line: null },
-    fields: space ? ['size', 'yaw', 'pitch', 'distance', 'tilt', 'spin', 'light', 'brightness'] : ['size', 'yaw', 'pitch', 'tilt', 'spin', 'light', 'brightness'],
+    fields: space ? ['size', 'yaw', 'pitch', 'distance', 'tilt', 'turn', 'spin', 'light', 'brightness'] : ['size', 'yaw', 'pitch', 'tilt', 'turn', 'spin', 'light', 'brightness'],
   };
 }
 
@@ -278,7 +266,7 @@ export function buildPlaces(skies, extras = []) {
   const byId = new Map(places.map((p) => [p.id, p]));
   for (const e of extras) {
     if (byId.has(e.id)) continue;
-    const p = extraPlace(e, byId);
+    const p = extraPlace(e, skies.has(e.zone));
     places.push(p);
     byId.set(p.id, p);
   }
@@ -294,9 +282,9 @@ export function unknownPlace(id) {
   const space = zone.startsWith('space_');
   return {
     id, zone, space, kind: space ? 'body' : 'celestial', picture: null, label: id, what: '(no place known here)', unplaced: true, invented: true, cycle: 0, pdir: 1,
-    swg: { size: 10, yaw: 0, pitch: 30, distance: space ? 600 : null, tilt: 0, spin: 0, light: space ? spaceLight() : groundLight(), brightness: 1 },
+    swg: { size: 10, yaw: 0, pitch: 30, distance: space ? 600 : null, tilt: 0, turn: 0, spin: 0, light: space ? spaceLight() : groundLight(), brightness: 1 },
     from: {},
-    fields: space ? ['size', 'yaw', 'pitch', 'distance', 'tilt', 'spin', 'light', 'brightness'] : ['size', 'yaw', 'pitch', 'tilt', 'spin', 'light', 'brightness'],
+    fields: space ? ['size', 'yaw', 'pitch', 'distance', 'tilt', 'turn', 'spin', 'light', 'brightness'] : ['size', 'yaw', 'pitch', 'tilt', 'turn', 'spin', 'light', 'brightness'],
   };
 }
 
@@ -385,7 +373,7 @@ export function zoneSunDefaults(sky, skyJson) {
 // ---------------------------------------------------------------------------------------------
 // the owner's changes: only what differs from SWG's
 
-export const PLACE_FIELDS = ['size', 'yaw', 'pitch', 'distance', 'tilt', 'spin', 'light', 'brightness'];
+export const PLACE_FIELDS = ['size', 'yaw', 'pitch', 'distance', 'tilt', 'turn', 'spin', 'light', 'brightness'];
 export const LIGHT_SOURCES = ['world-sun', 'zone-sun', 'fixed', 'painted'];
 
 /** Which light sources a place may take: a ground sky's bodies the world's sun, a zone's the zone's. */
@@ -412,7 +400,10 @@ export function effective(place, edits) {
 
 const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 
-/** A saved file's `places`, kept to the fields the file describes and values that are numbers. */
+/**
+ * A saved file's `places`, kept to the fields the file describes and values that are numbers. `turn` is which face a body shows,
+ * degrees about its own axis: a body that stands still in a zone needs one.
+ */
 export function cleanPlaceEdits(raw) {
   const out = {};
   if (!isObj(raw)) return out;
@@ -503,15 +494,15 @@ export function heldLight(dir, azimuthDeg, elevationDeg) {
 
 /**
  * Where a place's light comes from: the world's sun at the hour, the zone's sun, a fixed light held
- * against the body, or the look's own painted light (`painted: true`; a sphere has none, so it takes
- * the look's painted angle as a held light). `power` and `colour` are the sun's.
+ * against the body, or the look's own painted light (`painted: true`; a sphere and a model have none, so they
+ * take the look's painted angle as a held light). `power` and `colour` are the sun's.
  */
 export function placeLight(place, eff, day, zoneSun, look, dir) {
   const src = eff.light.source;
   if (src === 'zone-sun' && zoneSun) return { dir: skyDirection(zoneSun.yaw, zoneSun.pitch), power: zoneSun.brightness, colour: zoneSun.colour, painted: false };
   if (src === 'world-sun' && day) return { dir: day.sun, power: 1, colour: '#ffffff', painted: false };
   if (src === 'painted') {
-    if (look && look.kind !== 'sphere') return { dir: null, power: 1, colour: '#ffffff', painted: true };
+    if (look && look.kind !== 'sphere' && look.kind !== 'model') return { dir: null, power: 1, colour: '#ffffff', painted: true };
     return { dir: heldLight(dir, +look?.adjust?.lightAngle || 150, +look?.adjust?.lightElev || 25), power: 1, colour: '#ffffff', painted: false };
   }
   return { dir: heldLight(dir, eff.light.azimuth ?? 150, eff.light.elevation ?? 25), power: 1, colour: '#ffffff', painted: false };

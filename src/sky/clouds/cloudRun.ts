@@ -900,9 +900,9 @@ export class CloudRun {
     stormSliceFrameInto(this.stackF, this.count);
     if (STORM_SLICE_MOVED[0] > 0.5 || this.stormVersion !== STORM_STATE.version) this.fullWant = true;
     this.stormVersion = STORM_STATE.version;
-    // A storm layer's band walked to its storms near (the check of step 3: to each one's top by how far inside the reach it stands, from
-    // the layer's own band top, a storm deck's from its base), never to the ceiling at once: a storm far off neither merges the decks'
-    // bands nor moves the march's walk over them as it comes into sight.
+    // A storm layer's band walked to its storms near (the check of step 3: to each one's top by how near the nearest of its own cloud comes,
+    // whole within the reach, from the layer's own band top, a storm deck's from its base), never to the ceiling at once: a storm far off
+    // neither merges the decks' bands nor moves the march's walk over them as it comes into sight.
     const SL = STORM_LAYERS;
     const tops = sf.bandTop;
     for (let i = 0; i < this.count; i++) {

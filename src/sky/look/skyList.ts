@@ -7,10 +7,11 @@
 // The ids. A body that stands in one of SWG's places is that place, so every choice kept by place still finds it. A body with no
 // place is `system:<system>:<body>`, a pair's or a group's member with `#1`, `#2`, counted within its body: never by an index of
 // the model, which moves when another body is added. A belt is its body the same way, and a body held still in a sky is
-// `held:<world>:<id>`.
+// `held:<world>:<id>`. In a space zone a body of the zone's star system goes by the same id, and the zone's sun is `sun:<zone>`.
 
 import { DIALS, dayOf, dayShare, hoursOf, localHour, makeSkyState, skyAt, timeAtHour } from '../system/system.js';
 import { BELT_STRIDE, beltNumbersInto } from '../system/beltSky.ts';
+import { ownKeyOf } from '../system/zoneWays.js';
 
 /** A compiled system (`compileSystem`), as far as the list reads it. */
 export interface ListModel {
@@ -62,8 +63,11 @@ type Loose = Record<string, unknown>;
 export const isBodyKey = (id: unknown): boolean => typeof id === 'string' && id.startsWith('system:');
 export const isHeldKey = (id: unknown): boolean => typeof id === 'string' && id.startsWith('held:');
 export const heldKey = (world: string, id: string): string => `held:${world}:${id}`;
+/** A space zone's sun, which every body of the zone is lit by. */
+export const zoneSunKey = (zone: string): string => `sun:${zone}`;
+export const isZoneSunKey = (id: unknown): boolean => typeof id === 'string' && id.startsWith('sun:space_');
 /** A system body's id where no place of SWG's stands for it: `nth` 1, 2, ... for a pair's or a group's member, 0 for a body that is one. */
-export const bodyKey = (system: string, body: string, nth = 0): string => `system:${system}:${body}${nth ? '#' + nth : ''}`;
+export const bodyKey = (system: string, body: string, nth = 0): string => `system:${system}:${ownKeyOf(body, nth)}`;
 
 /** Which member of its own body the item `j` is (1, 2, ...), or 0 where the body is one. `kind` is that body's. */
 export function memberOf(items: readonly { body: number | string }[], j: number, kind: string): number {
@@ -124,7 +128,7 @@ export function findBody(M: ListModel, system: string, id: string): { i: number;
 // ---------------------------------------------------------------------------------------------
 // the rows
 
-export type Section = 'sky' | 'held' | 'swg' | 'added' | 'off';
+export type Section = 'sky' | 'held' | 'swg' | 'system' | 'added' | 'off';
 export interface SkyRow {
   id: string;
   section: Section;
@@ -220,6 +224,53 @@ export function rowsFor(o: { model: ListModel | null; system?: string | null; pl
     else (M ? swg : sky).push(row(p.id, M ? 'swg' : 'sky', p.kind, name, { place: p.id, star }));
   }
   return [...sky, ...belts, ...held, ...swg, ...added, ...off];
+}
+
+/** A body of a zone's star system as the list reads it (`zoneWays.js`' `zoneBodies`). */
+export interface ZoneListBody {
+  id: string;
+  i: number;
+  j: number;
+  name: string;
+  kind: string;
+  belt: boolean;
+  /** SWG's place that stands for it, or ''. */
+  pair: string;
+  shown: boolean;
+}
+/**
+ * A space zone's rows: its sun and SWG's own bodies, its star system's where they hang in it (`bodies`; none for a zone hung as
+ * SWG has it), the owner's own, and last what was put out of its sky. One of the system's that a body of SWG's or of the owner's
+ * stands for is that body's row and has none of its own. `called` gives a place's name and kind in the list's words.
+ */
+export function zoneRowsFor(o: {
+  zone: string;
+  places: readonly ListPlace[];
+  bodies?: readonly ZoneListBody[] | null;
+  hide?: readonly string[] | null;
+  called?: (p: ListPlace) => { name: string; kind: string };
+}): SkyRow[] {
+  const row = (id: string, section: Section, kind: string, name: string, more: Partial<SkyRow> = {}): SkyRow =>
+    ({ id, section, kind: kindWord(kind), name, i: -1, j: -1, place: null, held: null, belt: false, star: false, why: '', hiddenOn: null, ...more });
+  const swg: SkyRow[] = [row(zoneSunKey(o.zone), 'swg', 'star', 'The sun', { star: true })];
+  const system: SkyRow[] = [];
+  const belts: SkyRow[] = [];
+  const added: SkyRow[] = [];
+  const off: SkyRow[] = [];
+  const hidden = new Set(o.hide ?? []);
+  for (const p of o.places) {
+    if (p.unplaced) continue;
+    const { name, kind } = o.called ? o.called(p) : { name: p.shortLabel || p.label || p.id, kind: p.kind };
+    if (hidden.has(p.id)) off.push(row(p.id, 'off', kind, name, { place: p.id, why: 'hidden' }));
+    else (p.invented ? added : swg).push(row(p.id, p.invented ? 'added' : 'swg', kind, name, { place: p.id }));
+  }
+  for (const b of o.bodies ?? []) {
+    if (b.pair) continue;
+    const more = { i: b.i, j: b.j, belt: b.belt };
+    if (b.shown) (b.belt ? belts : system).push(row(b.id, 'system', b.kind, b.name, more));
+    else off.push(row(b.id, 'off', b.kind, b.name, { ...more, why: 'notDrawn' }));
+  }
+  return [...swg, ...system, ...belts, ...added, ...off];
 }
 
 // ---------------------------------------------------------------------------------------------

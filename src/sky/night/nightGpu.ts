@@ -41,6 +41,7 @@ import { CITY_GLOW, NIGHT_STATE, NIGHT_TUNE, tiltOf } from './nightTune.ts';
 import { celestialFrameInto, nightFrameInto, tiltFrameInto } from './skyTurn.ts';
 import { SKY_MOTION } from '../system/skyMotion.ts';
 import type { BeltKit } from '../system/beltSky.ts';
+import type { ZoneBelts } from '../system/zoneWays.js';
 import { BeltBand } from './beltBand.ts';
 import { kelvinToLinear, starLinear } from '../stars.ts';
 import { GALAXY_TUNE } from '../../data/galaxy.ts';
@@ -551,6 +552,8 @@ export class NightSky {
   readonly cities = new CityGlow();
   /** (The sky round's maker P, J) the applied system's drawn belts, or null (none drawn: nothing made). */
   belts: BeltBand | null = null;
+  /** A space zone's belts where they stand (`standBelts`), or null. */
+  private still: ZoneBelts | null = null;
   /** The galaxy's frame at the day's angle nought (`tiltFrameInto`), worked when a tilt dial moves. */
   private readonly tilt = new Float64Array(9);
   /** What the band was baked under: the disc's and the layout's numbers, the shape's count, and whether it is baked at all. */
@@ -616,9 +619,19 @@ export class NightSky {
       this.belts = null;
     } else if (this.belts) this.belts.take(kit, looks);
     else {
-      this.belts = new BeltBand(kit, bandClip(this.renderer?.reversedDepthBuffer === true), looks);
+      this.belts = new BeltBand(kit, bandClip(this.renderer?.reversedDepthBuffer === true), looks, this.space);
       this.group.add(this.belts.mesh);
     }
+  }
+
+  /**
+   * A space zone's belts (`zoneHangOf`'s, in the zone's own frame), or null for none: they stand as they are for the zone's life, so
+   * the frame reads this one record and no motion. Answers the band made, for the world to build behind its screen, or null.
+   */
+  standBelts(still: ZoneBelts | null): THREE.Object3D | null {
+    this.still = still;
+    this.takeBelts(still ? still.beltKit : null);
+    return this.belts !== null ? this.belts.mesh : null;
   }
 
   /** The world's towns (`pois.json`'s rows about its layout's centre), at load and whenever the file lands. */
@@ -806,6 +819,7 @@ export class NightSky {
     const eye = this.u.eye;
     eye.x = O.gain;
     eye.y = O.limit + T.seeing;
+    if (this.belts !== null) this.belts.frame(this.still);
     const g = this.stars.geometry;
     if (g.instanceCount !== T.count) g.instanceCount = T.count;
   }

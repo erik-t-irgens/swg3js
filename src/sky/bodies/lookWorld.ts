@@ -13,11 +13,22 @@ import type { SkyBodyCard } from './bodyCard.ts';
 import type { BodyCardState } from './skyBody.ts';
 import type { LookBodyPlan } from './lookBody.ts';
 import { bodyRecord } from './bodyAir.ts';
-import { SKY_BODIES, type BodyLook, type SpacePlace } from '../look/bodiesFile.ts';
+import { SKY_BODIES, spacePlaceOf, type BodyLook, type SpacePlace } from '../look/bodiesFile.ts';
 import { skyDirection, yawPitchOf } from '../system/places.js';
 import { bakeable, skyPlaceId } from '../look/lookPictures.ts';
+import { modelLook } from '../look/looks.js';
+import { groundPlacesMix } from '../look/groundPlaces.ts';
 import { privateLookOf } from '../look/privateSky.ts';
 import { spaceBodyAir, spacePlaceIds } from '../../space/spaceAir.ts';
+import { loadSpacePack } from '../../space/spaceData.ts';
+import { packJson, siteBase } from '../../world/packFiles.ts';
+import { PLANETS, planetsBelow, spaceZoneIdOf } from '../../data/planets.ts';
+import { cleanSystem, compileSystem, makeSkyState, realDays, skyAt } from '../system/system.js';
+import { modelPoseOf, type PoseModel, type PoseState } from '../system/bodyPose.ts';
+import { MOTION_TUNE, skyPlacesOf } from '../system/skyMotion.ts';
+import { DEFAULT_USES, EXTRA_PLACES } from '../system/extraPlaces.js';
+import { addedRow, lightWay, plainColour, worldOver, worldsUnder, zoneBelts, zoneBodies, type Way, type ZoneBelts, type ZonePlace, type ZoneRow } from '../system/zoneWays.js';
+import type { SkyData } from '../../world/sky.ts';
 
 // (The planet wave) What the world reads of the look bodies besides their plans: the plan's type, and the loading screen's one
 // deadline for its looks (`lookBodyMath.ts`), begun with each pack's load and held by its settle, and the words for the bodies
@@ -36,12 +47,11 @@ export interface PlanMotion {
   readonly hides?: ReadonlyMap<string, unknown>;
 }
 
-/** A look by its id in the file: a generated one, else none. */
+/** A look by its id in the file: a generated one or a model of ours (which is there with no file too), else none. */
 function fileLook(id: string | null | undefined): { id: string; look: BodyLook } | null {
-  const f = SKY_BODIES.file;
-  if (!f || !id) return null;
-  const look = f.looks[id];
-  return look && bakeable(look) ? { id, look } : null;
+  if (!id) return null;
+  const look = SKY_BODIES.file?.looks[id] ?? (modelLook(id) as BodyLook | null);
+  return look && (look.kind === 'model' || bakeable(look)) ? { id, look } : null;
 }
 
 /** The look a place wears: his own of imported pictures in development where they are here, else the system's, else the file's. */
@@ -190,7 +200,8 @@ export interface SpacePlanetHung {
 
 /**
  * A space zone's plans: each planet whose place wears a look (`<zone>:<appearance>`, `#n` where it repeats), its air the
- * ground world's own record where it is one. `appearances` the zone's file's planets in order.
+ * ground world's own record where it is one, and its lean, turn, spin, brightness and light where he set them. `appearances`
+ * the zone's file's planets in order.
  */
 export function spaceLookPlans(zone: string, appearances: readonly string[], planets: readonly SpacePlanetHung[], group: THREE.Object3D, fovDeg: number): LookBodyPlan[] {
   const ids = spacePlaceIds(zone, appearances);
@@ -204,6 +215,8 @@ export function spaceLookPlans(zone: string, appearances: readonly string[], pla
     const mp = p.mesh.position;
     const d = Math.sqrt(mp.x * mp.x + mp.y * mp.y + mp.z * mp.z);
     const s = d > 1e-6 ? (p.radius * p.mesh.scale.x) / d : 0.1;
+    const set = spacePlaceOf(place);
+    const way = set?.light && d > 1e-6 ? lightWay(set.light, { x: mp.x / d, y: mp.y / d, z: mp.z / d }, hit.look) : null;
     plans.push({
       place,
       id: hit.id,
@@ -217,6 +230,145 @@ export function spaceLookPlans(zone: string, appearances: readonly string[], pla
       order: p.mesh.renderOrder,
       halfRad: Math.asin(s < 0.999 ? s : 0.999),
       fovDeg,
+      ...(set?.tilt !== undefined ? { tilt: set.tilt } : {}),
+      ...(set?.turn !== undefined ? { turn: set.turn } : {}),
+      ...(set?.spin !== undefined ? { spin: set.spin } : {}),
+      ...(set?.brightness !== undefined ? { brightness: set.brightness } : {}),
+      ...(way ? { lightDir: way } : {}),
+    });
+  }
+  return plans;
+}
+
+// ---------------------------------------------------------------- what hangs in a zone besides its pack's own bodies
+
+/** What hangs in a zone besides the pack's own rows, in order, and its system's belts (`zoneWays.js` says how each comes to hang). */
+export interface ZoneHang {
+  readonly rows: ZoneRow[];
+  readonly belts: ZoneBelts | null;
+}
+export type { ZoneBelts, ZoneRow } from '../system/zoneWays.js';
+
+/** What `zoneHangOf` asks for besides the owner's file: a ground world's sky file, and the zone's own bodies' places. The game's; a test hands its own. */
+export interface ZoneAsk {
+  ground(world: string): Promise<SkyData | null>;
+  places(zone: string): Promise<readonly ZonePlace[]>;
+}
+const ASK: ZoneAsk = {
+  // (read once a session with every other reader of it: a zone's ground is mostly where one came from)
+  ground: (world) => packJson<SkyData>(world, 'sky.json', siteBase(), { probe: false, shared: true }).catch(() => null),
+  places: async (zone) => {
+    const pack = await loadSpacePack(siteBase(), zone);
+    return spacePlaceIds(zone, (pack?.planets ?? []).map((p) => p.appearance)).map((id) => ({ id }));
+  },
+};
+
+/** A ground world's sky file with the places he sized laid over it, as that world's own screen lays them (`groundPlaces.ts`); the console's word stays that screen's. */
+function groundAsDrawn(world: string, data: SkyData | null): SkyData | null {
+  const mix = data ? groundPlacesMix(world, undefined, { world: '', places: {} }) : null;
+  return data && mix ? mix(data) : data;
+}
+
+/** The look a body of a ground's sky wears by the file, as that ground draws it: the system's, else the one its place wears there; '' for neither. */
+function groundLookId(item: { place: string | null; look: string | null }): string {
+  return (fileLook(item.look) ?? fileLook(item.place ? SKY_BODIES.file?.uses[item.place] : null))?.id ?? '';
+}
+
+/**
+ * What hangs in `zone` besides the converted pack's own bodies, or null where nobody changed it (it then hangs as it always
+ * has): the bodies he added, and the zone's star system where he hangs it (`zoneWays.js`). `sun` is the way toward the zone's
+ * sun as the zone is lit, `nowMs` the shared clock's moment: the bodies stand where the system has them at that moment, and stay.
+ * The places every player's game has besides SWG's (`EXTRA_PLACES`: the station over Endor) hang with no word of his.
+ */
+export async function zoneHangOf(zone: string, sun: Way, nowMs: number, ask: ZoneAsk = ASK): Promise<ZoneHang | null> {
+  const file = SKY_BODIES.file;
+  const record = file?.zoneWays?.[zone] ?? null;
+  const hidden = new Set(record?.hide ?? []);
+  const rows: ZoneRow[] = [];
+  const planet = PLANETS.find((p) => p.id === zone);
+  const below = planet ? planetsBelow(planet) : [];
+  const rowOf = (id: string, a: Parameters<typeof addedRow>[1]): void => {
+    const hit = fileLook(a.look);
+    const row = addedRow(id, a, hit?.look ?? null, below);
+    row.colour = plainColour(hit?.look);
+    rows.push(row);
+  };
+  for (const e of EXTRA_PLACES) {
+    if (e.zone !== zone || e.kind !== 'body' || hidden.has(e.id)) continue;
+    const s = e.start;
+    const look = file?.uses[e.id] ?? DEFAULT_USES[e.id] ?? '';
+    rowOf(e.id, { name: e.what, yaw: s.yaw ?? 0, pitch: s.pitch ?? 0, size: s.size ?? 1, distance: s.distance ?? 1000, look, ...(file?.places[e.id] ?? {}) });
+  }
+  for (const [id, a] of Object.entries(record?.added ?? {})) if (!hidden.has(id)) rowOf(id, a);
+  let belts: ZoneBelts | null = null;
+  if (record?.way === 'system' && file) {
+    try {
+      const systems: [string, Record<string, unknown>][] = [];
+      for (const [id, raw] of Object.entries(file.systems)) {
+        const sys = id.startsWith('v1:') ? null : cleanSystem(raw);
+        if (sys && sys.version === 2 && !(sys as { future?: boolean }).future) systems.push([id, sys]);
+      }
+      const over = worldOver(worldsUnder(zone, systems, spaceZoneIdOf), record.world);
+      if (over) {
+        const own = file.zones[zone];
+        const [data, swg] = await Promise.all([ask.ground(over.world), own ? [] : ask.places(zone)]);
+        const places = skyPlacesOf(over.world, groundAsDrawn(over.world, data));
+        const M = compileSystem(over.sys, (id) => places.get(id)?.sizeDeg ?? null, (id) => places.get(id)?.sheet === true, { world: over.world, placeExists: (id) => places.has(id) });
+        const st = skyAt(M, realDays(nowMs), makeSkyState(M));
+        const mp = modelPoseOf(M as unknown as PoseModel, st as unknown as PoseState & { T: number }, MOTION_TUNE.distanceSize);
+        const at = zoneBodies({
+          system: over.system, M, st, poses: mp.poses, sizes: mp.sizes, spins: mp.kit.spinDeg, sun, record,
+          // (one he added that is a body of the system by its name is that body, which then hangs once)
+          places: [...(own ? Object.entries(own.bodies).map(([id, b]) => ({ id, own: true, name: b.name })) : swg), ...rows.map((r) => ({ id: r.id, own: true, name: r.name }))],
+          lookOf: groundLookId,
+          lookById: (id) => fileLook(id)?.look ?? null,
+        });
+        for (const b of at.bodies) {
+          // (one he added that stands for a world of the system is that world's body)
+          const his = b.pair && b.world ? rows.find((r) => r.id === b.pair) : undefined;
+          if (his) his.world = b.world;
+          if (!b.shown || !b.row) continue;
+          b.row.colour = plainColour(fileLook(b.row.look)?.look);
+          rows.push(b.row);
+        }
+        belts = zoneBelts(M, st, at.turn, at.bodies);
+      }
+    } catch (err) {
+      // the zone keeps its own bodies and his: a system that cannot be worked out never stops a zone loading
+      console.warn(`space: the star system could not be hung in ${zone}`, err);
+    }
+  }
+  return rows.length || belts ? { rows, belts } : null;
+}
+
+/** The plans of those rows, as `spaceLookPlans` makes the pack's own: `hung[i].index` is the row's place in `rows`. */
+export function zoneLookPlans(rows: readonly ZoneRow[], hung: readonly SpacePlanetHung[], group: THREE.Object3D, fovDeg: number, presetFor: (kind: string) => BodyLook | null): LookBodyPlan[] {
+  const plans: LookBodyPlan[] = [];
+  for (const p of hung) {
+    const row = rows[p.index];
+    if (!row) continue;
+    const hit = (row.place ? lookForPlace(row.place, row.look || null) : fileLook(row.look)) ?? presetHit(row.kind, presetFor);
+    if (!hit) continue;
+    const air = row.world ? spaceBodyAir(`planet_${row.world}`) : null;
+    plans.push({
+      place: row.id,
+      id: hit.id,
+      look: hit.look,
+      record: air?.kind === 'world' ? bodyRecord(air) : null,
+      where: 'space',
+      mesh: p.mesh,
+      radius: p.radius,
+      item: -1,
+      group,
+      order: p.mesh.renderOrder,
+      halfRad: (row.size * Math.PI) / 360,
+      fovDeg,
+      pose: row.pose,
+      tilt: row.tilt,
+      turn: row.turn,
+      spin: row.spin,
+      brightness: row.brightness,
+      lightDir: row.light,
     });
   }
   return plans;

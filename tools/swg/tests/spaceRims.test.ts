@@ -147,7 +147,7 @@ const near = (a: number, b: number, tol: number): boolean => Math.abs(a - b) <= 
   // A volume worn by a planet's own place stands where the planet hangs, at its angle.
   const onPlanet = volumePlacesOf('space_light1', kessel, { 'space_light1:planet_kessel': 'gas' }, () => true);
   ok(onPlanet.length === 2 && near(onPlanet[0].sizeDeg, (2 * Math.asin((4.3622 * 240) / 2600) * 180) / Math.PI, 1e-9), "a planet's own place: its angle across as the game sizes it");
-  // Hung in the game: its angle kept; a planet in front of it stands where the viewer's stage has it, at its own angle.
+  // Hung in the game: its angle kept; a planet in front of it stands by its own distance, at its own angle.
   const v = none[0];
   const hang = volumeHang(v, VOLUME_FIXED.reach, { x: 0, y: 0, z: 0, w: 0 });
   const ang = Math.asin(hang.w / Math.hypot(hang.x, hang.y, hang.z));
@@ -155,7 +155,7 @@ const near = (a: number, b: number, tol: number): boolean => Math.abs(a - b) <= 
   ok(VOLUME_FIXED.reach + VOLUME_FIXED.reach * Math.sin(Math.PI / 2 - 0.01) < 9000, 'the widest ball stands inside the far plane');
   const o = occluderOf(v, VOLUME_FIXED.reach, { x: 1, y: 0, z: 0 }, 497, 0.4, { x: 0, y: 0, z: 0, w: 0 });
   ok(near(o.w / Math.hypot(o.x, o.y, o.z), 0.4, 1e-12), "a planet keeps its angle as the gas sees it");
-  ok(near(Math.hypot(o.x, o.y, o.z) / VOLUME_FIXED.reach, stageDistance(497) / stageDistance(2600), 1e-12), "and stands in front of the gas or behind it as the viewer's stage stands it");
+  ok(near(Math.hypot(o.x, o.y, o.z) / VOLUME_FIXED.reach, stageDistance(497) / stageDistance(2600), 1e-12), 'and stands in front of the gas or behind it by its distance in the zone');
 }
 
 // ---------------------------------------------------------------- 5. the volumes' mends (`volume.js`)
@@ -200,7 +200,7 @@ const near = (a: number, b: number, tol: number): boolean => Math.abs(a - b) <= 
 {
   const w = readFileSync(join(ROOT, 'src/world/world.ts'), 'utf8');
   const lines = w.split('\n').map((l) => l.trim());
-  const mine = ['if (GPU.webgpu) rimBodies.push(', 'if (GPU.webgpu && rimBodies.length) {', 'if (GPU.webgpu) this.dropSpaceRims();', 'if (GPU.webgpu && this.spaceRims && this.camera) this.spaceRimsFrame(this.spaceRims, this.camera);', 'if (GPU.webgpu) await this.loadVolumes(token);', 'if (GPU.webgpu) this.dropVolumes();', 'if (GPU.webgpu && this.spaceData) this.spaceNebulaFrame(camPos, dt);', 'if (GPU.webgpu && !(await bakeMapLooks(() => token !== this.loadToken))) return null;'];
+  const mine = ['if (GPU.webgpu) rimBodies.push(', 'if (GPU.webgpu && (rimBodies.length || added.length)) {', 'const hang = GPU.webgpu ? await zoneHangOf(', 'if (GPU.webgpu) this.dropSpaceRims();', 'if (GPU.webgpu && this.spaceRims && this.camera) this.spaceRimsFrame(this.spaceRims, this.camera);', 'if (GPU.webgpu) await this.loadVolumes(token);', 'if (GPU.webgpu) this.dropVolumes();', 'if (GPU.webgpu && this.spaceData) this.spaceNebulaFrame(camPos, dt);', 'if (GPU.webgpu && !(await bakeMapLooks(() => token !== this.loadToken))) return null;'];
   for (const m of mine) ok(lines.some((l) => l.startsWith(m)), `world.ts: "${m}" is a guard of WebGPU's alone`);
   ok(/import type \{ GpuSpaceRimSet, GpuSpaceVolumeSet \} from '\.\.\/core\/gpuSwitch\.ts';/.test(w), "world.ts takes the runtime's types alone");
   const air = w.indexOf('airFrame(camera: THREE.PerspectiveCamera): void {');
