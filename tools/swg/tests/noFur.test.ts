@@ -41,7 +41,7 @@ const near = (a: number, b: number, tol: number): boolean => Math.abs(a - b) <= 
   ok(/function plainKelvinColour[\s\S]{0,120}kelvinToLinear\(kelvin, c\);/.test(night) && /const gc = plainKelvinColour\(CITY_GLOW\.kelvin\);/.test(night) && !/kelvinColour\(CITY_GLOW/.test(night.replace(/plainKelvinColour/g, '')), "the towns' lamps keep their plain black body (`kelvinToLinear`), never white-balanced as a star");
   const game = src('sky/look/gameAir.ts');
   const place = src('sky/look/placeview.js');
-  ok(/starColour\(out: THREE\.Vector3\): boolean[\s\S]{0,400}casterOf\(run\.planet\)\.kelvin[\s\S]{0,200}starLinear\(k, this\.starRgb\)/.test(game) && /e\.light\.source === 'world-sun' && G && G\.starColour\(b\.built\.LU\.sunColour\.value\)/.test(place), "the viewer's own drawing lights a body by the world's star as the game takes it");
+  ok(/starColour\(out: THREE\.Vector3\): boolean[\s\S]{0,400}casterOf\(run\.planet\)\.kelvin[\s\S]{0,200}starLinear\(k, this\.starRgb\)/.test(game) && /source === 'world-sun' && G && G\.starColour\(LU\.sunColour\.value\)/.test(place), "the viewer's own drawing lights a body by the world's star as the game takes it");
   const a = [0, 0, 0];
   const b = [0, 0, 0];
   STAR_WHITE.share = 0;

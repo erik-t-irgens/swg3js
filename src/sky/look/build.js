@@ -15,6 +15,9 @@ import * as TSL from 'three/tsl';
 import { Fn, dFdx, dFdy, cross, sign, cos } from 'three/tsl';
 import { airShader, cleanAir, recordOf, recordKey, makeTables, stepsOf, airUniformValues, airStartFor, airless, hasSmoke } from './airProfile.js';
 import { MESHES, HALOS, RINGS } from './looks.js';
+// a look that is a model of ours: the model's own drawing and its rules
+import { acquireModel, modelDepthMesh, modelMapSizes, modelMeshes, releaseModel } from '../bodies/modelRig.ts';
+import { MODEL_BODY_TUNE, startTurnOf } from '../bodies/modelBodyMath.ts';
 import { GeneratedSet, sampleLatLong, hashBytes, glowKind, glowKinds, depthOn, blendedLavaColour, lightDialsOf, cycloneSites } from './generate.js';
 // (the GPU port's pass 2, wave 6, maker C) the ring cities drawn by the material, and the cities' own glint
 import { ringsOn, ringsSharp, metalOn, ringLayer, ringsVersion, ringLayoutOf } from './generate.js';
@@ -53,6 +56,7 @@ export function airOf(look) {
  */
 export function airModeOf(look) {
   if (!look) return 'painted';
+  if (look.kind === 'model') return 'none';
   const want = airChoice.all === 'own' ? (look.air?.mode === 'scattered' || look.air?.mode === 'none' ? look.air.mode : 'painted') : airChoice.all;
   if (want === 'none') return look.kind === 'sheet' ? 'painted' : 'none';
   if (want !== 'scattered') return 'painted';
@@ -1712,11 +1716,54 @@ function syncParts(state) {
 }
 
 // ---------------------------------------------------------------------------------------------
+// A look that is a model of ours (`looks.js`' MODEL_LOOKS): the model's own meshes and materials (`modelRig.ts`, the ones the
+// station held in Endor's sky is drawn with), lit by this look's light as every look is. Its pole is the look's axis and its
+// turn the look's spin, so everything that places, turns and lights a look does it to the model with no word of its own.
+
+/** The light the model's materials read, from the look's: directions carried from the view's frame and the world's into the model's own axes. */
+function modelLight(LU, sizes) {
+  const V3 = (v) => normalize(modelWorldMatrixInverse.mul(vec4(v, 0.0)).xyz);
+  const world = (v) => cameraWorldMatrix.mul(vec4(v, 0.0)).xyz;
+  // the other bodies' shadows at this point of it, for one built at a place (its point on the body, in the view's frame)
+  const SH = shadeLight(LU, normalize(TSL.modelViewMatrix.mul(vec4(positionLocal, 0.0)).xyz));
+  const star = LU.sunColour.mul(LU.sunPower);
+  return {
+    sun: V3(world(LU.light)), eye: modelWorldMatrixInverse.mul(vec4(cameraPosition, 1.0)).xyz,
+    down: V3(LU.below.xyz), below: LU.below.w, glow: LU.lamps.xyz, sizes, shade: SH || vec3(1.0),
+    // the light a white surface facing the star sends reads the sun's power, as every look's; its lamps keep their own colour
+    // under a coloured star, at that star's brightness
+    finish: (rgb, lamps, cover) => vec4(rgb.mul(star).add(lamps.mul(dot(star, LUMA))).mul(LU.gain).mul(LU.airTrans).add(LU.airLight).mul(cover), cover),
+  };
+}
+
+async function buildModel(look, state, onStatus, amid) {
+  const { LU } = state;
+  onStatus?.(`Reading ${look.name}`);
+  const parts = await acquireModel(look.model);
+  // the way to what shines on it from below (the world's axes; w how strongly, a share of the star's: none on the stage), and
+  // its lamps' strength in each colour
+  LU.below = uniform(new THREE.Vector4(0, -1, 0, 0));
+  LU.lamps = uniform(new THREE.Vector4(1, 1, 1, 0));
+  const [outPx, inPx] = modelMapSizes(parts);
+  const sizes = uniform(new THREE.Vector4(outPx, inPx, 1, 0));
+  for (const m of modelMeshes(parts, () => modelLight(LU, sizes))) state.spin.add(m);
+  if (amid) state.spin.add(modelDepthMesh(parts));
+  // `tint` what its lamps are multiplied by so a colour laid over the whole picture afterwards leaves them theirs (the game's
+  // cards write it); `start` the turn that shows the face SWG's picture of it shows
+  state.model = { name: look.model, start: startTurnOf(parts.dish), sizes, tint: new THREE.Vector3(1, 1, 1) };
+  state.radius = MODEL_REACH;
+}
+/** The shell's rim stands a little past the model's radius of one. */
+const MODEL_REACH = 1.005;
+
+// ---------------------------------------------------------------------------------------------
 // A look on the stage.
 
 const SPHERE_ORDER = { surface: 0, clouds: 2, overlay: 3, atmosphere: 4, rings: 5 };
 
-export async function buildLook(look, { onStatus, place = false } = {}) {
+// (`place`: drawn at a place, seen through what is in front of it and in the other bodies' shadows; `amid`: drawn among other bodies
+// in one scene, as the place view does, where a model's shell must hide what is behind it)
+export async function buildLook(look, { onStatus, place = false, amid = false } = {}) {
   const L = look.layers;
   const kind = look.kind;
   const root = new THREE.Group();
@@ -1771,6 +1818,13 @@ export async function buildLook(look, { onStatus, place = false } = {}) {
   if (place) LU.shade = shadeUniforms();
   const U = {};
   for (const s of Object.keys(L)) U[s] = layerUniforms();
+
+  if (kind === 'model') {
+    const state = { root, bill, axis, spin, cloudSpin, ringGroup, ringSpin, LU, U, look, radius: 1, keep: new Set(), textures: {}, profile: null, gen: null, shells: [], parts: null, vol: null, air: null, airMode: 'none', hasClouds: false };
+    await buildModel(look, state, onStatus, amid);
+    syncLook(state);
+    return state;
+  }
 
   // textures in use
   const T = {};
@@ -2033,8 +2087,9 @@ const _z = new THREE.Vector3(0, 0, 1);
 // stage's sun for a sphere, a dome's painted light on the dome's own normals.
 const _c = new THREE.Vector3();
 /** The page's frame call (the viewer's): its options made into the kept record `updateLookWith` reads. */
-export function updateLook(state, { camera, clock, sunWorld, face = null, lightWorld = null, tilt: tiltDeg = null, spin = null, sphereRadius = null, shade = null }) {
+export function updateLook(state, { camera, clock, sunWorld, face = null, lightWorld = null, tilt: tiltDeg = null, spin = null, turn = null, sphereRadius = null, shade = null }) {
   const a = lookFrameArgs;
+  a.turn = turn ?? NaN;
   a.camera = camera; a.clock = clock; a.sunWorld = sunWorld; a.face = face; a.lightWorld = lightWorld;
   // (the GPU port's sky round, its fixer: the brief's D and I) the body's casters, the place view's under a system, else none
   a.shade = shade;
@@ -2046,11 +2101,11 @@ export function updateLook(state, { camera, clock, sunWorld, face = null, lightW
  * (`sunWorld`), the place's own turn (`face`) and light (`lightWorld`), its tilt and spin in degrees (NaN: the look's own), the
  * radius of the sphere a dome stands for (0: none), and what the parts' rocks measure their pixels by (`sizer`: anything with
  * `getDrawingBufferSize(v)`, null: the bake's renderer). Numbers begin as fractions, so their fields hold doubles from the
- * first write.
+ * first write. `turn` is which face it shows: degrees about its own pole added to its spin (NaN: none).
  */
 export function lookFrameRecord() {
   // (the sky round, maker L, D) `shade`: the body's casters this frame (`skyShade.ts`' `ShadeOf`), null for none
-  return { camera: null, clock: 0.5, sunWorld: null, face: null, lightWorld: null, tilt: 0.5, spin: 0.5, sphereRadius: 0.5, sizer: null, shade: null };
+  return { camera: null, clock: 0.5, sunWorld: null, face: null, lightWorld: null, tilt: 0.5, spin: 0.5, turn: NaN, sphereRadius: 0.5, sizer: null, shade: null };
 }
 const lookFrameArgs = lookFrameRecord();
 /** The weather's clocks as the page last set them, for a drawer that writes them into the fields itself (a frame's). */
@@ -2082,13 +2137,21 @@ export function updateLookWith(state, a) {
   const aq = state.axis.quaternion, ae = state.axis.rotation;
   aq._x = 0; aq._y = 0; aq._z = st; aq._w = ct;
   ae._x = 0; ae._y = 0; ae._z = tilt;
+  // a model at a place hangs as a dome does, turned to the eye and rolled by its tilt, so the face it shows is the one picked
+  const mo = state.model;
+  if (mo && a.face) { aq._x = bq._x; aq._y = bq._y; aq._z = bq._z; aq._w = bq._w; }
   // the body, its clouds and its rings each about y by its own turn
-  const turns = (spinDeg * clock) / 360;
+  // (the face a place picks is added to its spin, for the body and its clouds alike; a model's own start turn too)
+  let shown = 0.0;
+  if (a.turn === a.turn) shown = a.turn / 360;
+  if (mo) shown += mo.start / (2 * Math.PI);
+  const spun = (spinDeg * clock) / 360;
+  const turns = spun + shown;
   const sa0 = turns * Math.PI;
   const sq = state.spin.quaternion, se = state.spin.rotation;
   sq._x = 0; sq._y = Math.sin(sa0); sq._z = 0; sq._w = Math.cos(sa0);
   se._x = 0; se._y = sa0 * 2; se._z = 0;
-  const cloudTurns = turns * (+look.layers.clouds.spin || 0);
+  const cloudTurns = spun * (+look.layers.clouds.spin || 0) + shown;
   const ca0 = cloudTurns * Math.PI;
   const cq = state.cloudSpin.quaternion, ce = state.cloudSpin.rotation;
   cq._x = 0; cq._y = Math.sin(ca0); cq._z = 0; cq._w = Math.cos(ca0);
@@ -2124,7 +2187,15 @@ export function updateLookWith(state, a) {
     c4.z = _c.z;
     c4.w = a.sphereRadius;
   }
-  if (lightWorld || look.kind === 'sphere') {
+  if (mo) {
+    // a model's own dials (the held station's own: its lamps and its cut's edge), its lamps under what is laid over its picture
+    const lv = LU.lamps.value, t = mo.tint;
+    lv.x = MODEL_BODY_TUNE.glow * t.x;
+    lv.y = MODEL_BODY_TUNE.glow * t.y;
+    lv.z = MODEL_BODY_TUNE.glow * t.z;
+    mo.sizes.value.z = MODEL_BODY_TUNE.sharpen;
+  }
+  if (lightWorld || mo || look.kind === 'sphere') {
     // (pass 2, wave 5) three's `transformDirection` written out (it normalises through calls that hand numbers back and forth)
     const Lw = lightWorld || sunWorld, me = camera.matrixWorldInverse.elements, Lv = LU.light.value;
     const lx = me[0] * Lw.x + me[4] * Lw.y + me[8] * Lw.z;
@@ -2222,6 +2293,7 @@ export function disposeLook(state) {
     state.air = null;
   }
   if (state.gen) { releaseGenerated(state.gen); state.gen = null; }
+  if (state.model) { releaseModel(state.model.name); state.model = null; }
   if (state.vol) { disposeVolume(state.vol); releaseVolume(state.vol.set); state.vol = null; }
   if (state.parts) {
     for (const f of state.parts.fields) f.dispose();

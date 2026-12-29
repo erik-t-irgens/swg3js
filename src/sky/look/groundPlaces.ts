@@ -29,11 +29,12 @@ type GroundEdit = { yaw?: number; pitch?: number; size?: number };
 
 /**
  * The file's ground places of `world` laid over its sky's data, or null where the file names none of them (the sky as SWG's
- * file has it, to the byte). `edits` is the file's `places` (the read file's by default).
+ * file has it, to the byte). `edits` is the file's `places` (the read file's by default); `laid` is told what was laid (the console's
+ * record by default: who reads a ground's sky for something else, as a space zone does, hands one of its own).
  */
-export function groundPlacesMix(world: string, edits: Record<string, GroundEdit> | null | undefined = SKY_BODIES.file?.places): ((d: SkyData) => SkyData) | null {
-  GROUND_PLACES_LAID.world = world;
-  GROUND_PLACES_LAID.places = {};
+export function groundPlacesMix(world: string, edits: Record<string, GroundEdit> | null | undefined = SKY_BODIES.file?.places, laid: typeof GROUND_PLACES_LAID = GROUND_PLACES_LAID): ((d: SkyData) => SkyData) | null {
+  laid.world = world;
+  laid.places = {};
   if (!edits) return null;
   const prefix = `${world}:`;
   const mine = Object.keys(edits).filter((id) => id.startsWith(prefix) && !id.startsWith('space_'));
@@ -53,7 +54,7 @@ export function groundPlacesMix(world: string, edits: Record<string, GroundEdit>
       }
       if (turns && typeof e.yaw === 'number') o.yaw = e.yaw;
       if (turns && typeof e.pitch === 'number') o.pitch = e.pitch;
-      GROUND_PLACES_LAID.places[id] = { yaw: o.yaw, pitch: o.pitch, size: o.size, sizeDeg: (2 * Math.atan(o.size / 3)) / DEG };
+      laid.places[id] = { yaw: o.yaw, pitch: o.pitch, size: o.size, sizeDeg: (2 * Math.atan(o.size / 3)) / DEG };
       return o;
     };
     out.sun = lay(d.sun, `${world}:sun`, false) as SkyData['sun'];
@@ -79,7 +80,7 @@ export function groundPlacesMix(world: string, edits: Record<string, GroundEdit>
       const e = edits[id];
       if (swgIds.has(id) || !e || typeof e.size !== 'number' || !(e.size > 0)) continue;
       sizes[id] = e.size;
-      GROUND_PLACES_LAID.places[id] = { sizeDeg: e.size };
+      laid.places[id] = { sizeDeg: e.size };
       any = true;
     }
     if (any) out.placeSizes = sizes;

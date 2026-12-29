@@ -60,6 +60,8 @@ import { NightSky, NIGHT_IN } from '../night/nightGpu.ts';
 import { nightPlaceOf } from '../night/nightPlace.ts';
 import { SKY_MOTION, skyMotionFor, type SkyMotion, type SkyPlaceSource } from '../system/skyMotion.ts';
 import { CLIENT_DAY_SECONDS } from '../system/places.js';
+// the game's planet for a sky's zone (`kashyyyk_main`'s is `kashyyyk`)
+import { planetOfWorld as gamePlanetOf } from '../system/zoneWays.js';
 import { applyFileAir, type BodiesFile } from './bodiesFile.ts';
 // (the sky round's fixer, the brief's H and I) the world's places as the game lays them, and its suns from the applied system
 import { groundPlacesMix } from './groundPlaces.ts';
@@ -960,14 +962,10 @@ export class GameLook {
   }
 }
 
-/** The viewer's sky names its worlds by their sky's zone (`kashyyyk_main`); the game by its planet (`kashyyyk`). */
 /** The steps of the march for a body's sky in front of it (`bodySeen`): the viewer's, a few bodies a frame. */
 const SEEN_STEPS = 48;
 
-export function gamePlanetOf(world: string): string {
-  return world === 'kashyyyk_main' ? 'kashyyyk' : world;
-}
-/** And back: the viewer's world for a game planet. */
+/** The viewer's world for a game planet (`planetOfWorld` the other way: its sky goes by its zone, the game by the planet). */
 export function viewerWorldOf(planet: string): string {
   return planet === 'kashyyyk' ? 'kashyyyk_main' : planet;
 }

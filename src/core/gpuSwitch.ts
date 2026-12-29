@@ -283,6 +283,8 @@ export interface GpuNightSky {
   /** The band's bake compiled behind the loading screen; then `drawBake` draws it (answers its milliseconds of the main thread). */
   warm(): Promise<void>;
   drawBake(): number;
+  /** A space zone's belts (`zoneHangOf`'s), or null for none: answers the band made of them, to be built before a frame meets it. */
+  standBelts(still: import('../sky/system/zoneWays.js').ZoneBelts | null): THREE.Object3D | null;
   /** Once a game frame after the air's (the camera's place written into `nightIn` first). */
   frame(): void;
   report(): Record<string, unknown>;

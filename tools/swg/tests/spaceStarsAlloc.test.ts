@@ -1,5 +1,5 @@
 // A space zone's own stars make nothing a frame (pass 3, row 23c): `spaceStarsAllocOwn.ts` (a real space night's frame and the
-// eye in space over nine bodies, the camera turning through the sun, the bodies and the dark, the switch thrown now and then)
+// eye in space over nine bodies, a system's belt hung with it, the camera turning through the sun, the bodies and the dark, the switch thrown now and then)
 // run in twelve fresh processes, two waves of six, each the least of three clean windows of 60,000 frames, every process
 // asserted under 0.05 bytes a frame with no collection in its window (`testing.md`). One copy of this suite at a time.
 //

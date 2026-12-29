@@ -33,6 +33,7 @@ export const GROUPS = [
   'Generated (a test)',
   'Our worlds',
   'Our moons and gas giants',
+  'Models',
   'Imported sets',
   'Menu circles',
   'Generic meshes',
@@ -123,7 +124,44 @@ export function makeLook(part) {
   // (the atmosphere brief's wave A) its Air setting and the air's dials (airProfile.js), only when it has them: a
   // look without them is Painted, as every look made before that wave was
   if (isObj(part.air)) look.air = deepMerge({}, part.air);
+  // A look that is a model of ours names the model (its folder under `public/models/`); it has no layer, no recipe and no air.
+  if (kind === 'model') look.model = String(part.model || '');
   return look;
+}
+
+// ---- the models ----
+
+/**
+ * The looks that are a model of ours and not layers on a sphere, by id: built in, the same for every player, and never written
+ * into a file of choices (a place names one by its id alone). Each is drawn by the model's own drawing (`build.js`' `buildLook`,
+ * `src/sky/bodies/modelRig.ts`), close up, in a ground's sky, in a space zone and in the game.
+ */
+export const MODEL_LOOKS = {
+  'model:death-star-2': makeLook({
+    name: 'Death Star II', group: 'Models', kind: 'model', model: 'death-star-2',
+    note: 'The model of the half-built station: its hull, the frame inside it and its own lights.',
+    // on the stage it stands still under the hand that turns it
+    adjust: { spin: 0, ambient: 0 },
+  }),
+};
+/** Whether an id is a model's look. */
+export const isModelLook = (id) => typeof id === 'string' && Object.prototype.hasOwnProperty.call(MODEL_LOOKS, id);
+/** A model's look by its id, or null. */
+export const modelLook = (id) => (isModelLook(id) ? MODEL_LOOKS[id] : null);
+
+/**
+ * The owner's own station, drawn from layers on a dome before there was a model to draw: kept beside the model under a name that
+ * says which it is. `was` is the name it was saved under; a name he typed himself is his.
+ */
+export const DRAWN_STATION = { id: 'death-star-2', was: 'Death Star II (over Endor)', name: 'Death Star II, the drawn one' };
+/**
+ * The places of a file of choices that name the drawn station as nobody's choice: a file saved before there was a model (its `looks`
+ * have the drawn one under the name it had then) knew no other, so where a model hangs unless something else is chosen, the model
+ * hangs. Chosen again since, the drawn one goes by its new name and none is answered.
+ */
+export function drawnStationUnchosen(looks, uses) {
+  if (looks?.[DRAWN_STATION.id]?.name !== DRAWN_STATION.was) return [];
+  return Object.keys(uses || {}).filter((place) => uses[place] === DRAWN_STATION.id && isModelLook(DEFAULT_USES[place]));
 }
 
 // ---- the private table (wave 4) ----
@@ -153,9 +191,13 @@ export function usePrivateLooks(table, from = '') {
 /** Where the private table came from, and how many looks it made (none: the page has his file's looks alone). */
 export const privateLooks = () => ({ from: PRIVATE.from, looks: PRIVATE.parts ? Object.keys(PRIVATE.parts).length : 0 });
 
+/** Every look there is before a file of choices is read: the models, then the private table's (the drawn station by its name now). */
 export function defaultLooks() {
   const out = {};
+  for (const [id, look] of Object.entries(MODEL_LOOKS)) out[id] = makeLook(look);
   for (const [id, part] of Object.entries(PRIVATE.parts || {})) out[id] = makeLook(part);
+  const drawn = out[DRAWN_STATION.id];
+  if (drawn && drawn.name === DRAWN_STATION.was) drawn.name = DRAWN_STATION.name;
   return out;
 }
 
@@ -168,8 +210,8 @@ export const MAIN_WORLDS = ['corellia', 'dantooine', 'dathomir', 'endor', 'kashy
 // so each carries a starting place of OURS (`start`), which its "back to SWG's" buttons return to:
 //   kind 'sheet' / 'celestial': fixed in a ground sky at yaw and pitch (the sky's own convention),
 //     `size` degrees across, lit as `light` says;
-//   kind 'body' with `near`: a space body set beside another place of its zone, `right` and `up` in
-//     that body's own radii, `sizeShare` of its angle across and `distanceShare` of its distance.
+//   kind 'body': a body of a space zone, its yaw, pitch and size the same way, `distance` in the zone's
+//     own units (what stands in front of what).
 export const EXTRA_PLACES = [
   { id: 'tatooine:nightsky', zone: 'tatooine', what: 'night sky (moon sheet)', kind: 'sheet', start: { yaw: 0, pitch: 35, size: 60, light: 'painted' } },
   { id: 'kashyyyk_main:nightsky', zone: 'kashyyyk_main', what: 'night sky (moon sheet)', kind: 'sheet', start: { yaw: 0, pitch: 35, size: 60, light: 'painted' } },
@@ -178,8 +220,8 @@ export const EXTRA_PLACES = [
   // light); the owner wants it fixed in the sky instead, lit by a sun of its own (the first round's
   // look had that sun at azimuth -75, elevation 12 from the front, which is this fixed light).
   { id: 'yavin4:celestial:yavin_prime', zone: 'yavin4', what: 'Yavin Prime, fixed in the sky', kind: 'celestial', start: { yaw: -60, pitch: 28, size: 30, light: 'fixed', azimuth: 167, elevation: 14 } },
-  // Up and to the right of Endor, as the first round's look drew Endor behind it.
-  { id: 'space_endor:death_star_2', zone: 'space_endor', what: 'Death Star II in orbit above Endor', kind: 'body', start: { near: 'space_endor:planet_endor', right: 0.6, up: 0.75, sizeShare: 0.3, distanceShare: 0.7 } },
+  // The owner's own place for it: up and to the right of Endor, in front of the gas giant's disc. Every player's game hangs it here.
+  { id: 'space_endor:death_star_2', zone: 'space_endor', what: 'Death Star II in orbit above Endor', kind: 'body', start: { yaw: -66.9, pitch: 22.8, size: 2.1, distance: 1023 } },
   { id: 'mustafar:celestial:jestefad', zone: 'mustafar', what: 'the gas giant Jestefad', kind: 'celestial', start: { yaw: 120, pitch: 25, size: 24 } },
   { id: 'mustafar:celestial:lefrani', zone: 'mustafar', what: 'the gas giant Lefrani', kind: 'celestial', start: { yaw: -140, pitch: 12, size: 14 } },
 ];
@@ -198,7 +240,7 @@ export const DEFAULT_USES = {
   'kashyyyk_main:nightsky': 'sky-kashyyyk',
   'hoth:nightsky': 'sky-hoth',
   'yavin4:celestial:yavin_prime': 'yavin-prime',
-  'space_endor:death_star_2': 'death-star-2',
+  'space_endor:death_star_2': 'model:death-star-2',
   'mustafar:celestial:jestefad': 'jestefad',
   'mustafar:celestial:lefrani': 'lefrani',
   // The owner, 20 Nov (see DEFAULT_USES_SINCE): Mustafar's moon wears Nur, Kashyyyk's second moon Trandosha.

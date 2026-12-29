@@ -8,7 +8,7 @@
 // Maelstrom round the Maw). The look's gas is the file's generated look's, or the viewer's preset (`presetLook`).
 // **What it sees**: the march is drawn as the viewer's stage draws it, the eye at the origin of a scene of its own (a camera
 // with the frame camera's turn and projection, standing nowhere), so no place measured from the world's middle reaches the
-// card; the zone's planets stand in it as the viewer's stage stands them, so the gas ends at one in front of it as there.
+// card; the zone's planets stand in it by their own distances (`nebulaForm.ts`' `stageDistance`), so the gas ends at one in front.
 // **Lit and read as the zone is**: the zone's star from its direction in its colour, the gas's own glow painted for an
 // exposure of 1 read through the eye (`withGlow`), the scene stored pre-exposed as every node material's is.
 // **Built behind the screen whatever the Nebulae row says** (the noise baked, the march's pipeline compiled against its own
@@ -58,7 +58,7 @@ export interface SpaceVolumePlanet {
 
 interface Hung {
   place: VolumePlace;
-  /** The game's reach over the viewer's stage distance of its place (`occluderOf`'s scale), worked at the screen. */
+  /** The game's reach over the stage distance of its place (`occluderOf`'s scale), worked at the screen. */
   stageK: number;
   gen: Any;
   set: Any;
@@ -241,8 +241,8 @@ export class SpaceVolumes {
       opts.lightWorld = lw;
       opts.sunColour = sc;
       updateVolume(h.vol, opts);
-      // The zone's planets the gas may end at, as the viewer's stage stands them about the eye (`occluderOf`'s rule written out
-      // with its stage distances worked at the screen: a number handed across a call is a number made).
+      // The zone's planets the gas may end at, stood about the eye (`occluderOf`'s rule written out with its stage distances
+      // worked at the screen: a number handed across a call is a number made).
       let n = 0;
       for (let k = 0; k < this.planets.length && n < 4; k++) {
         const p = this.planets[k];

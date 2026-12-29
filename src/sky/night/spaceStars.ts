@@ -60,9 +60,9 @@ export const SPACE_STARS_RANGE = { ours: [0, 1], nebula: [0, 4], dazzle: [0, 1] 
  *   - `veil` 10: Stiles and Holladay's veiling glare, `10 E / θ²` candelas a square metre for `E` lux at the eye from a source
  *     `θ` degrees off the line of sight (θ held to a degree at least): the sun's light scattered in the eye lies over all it
  *     sees, which is what hides the stars beside a sunlit view;
- *   - `most` 16: the zone's bodies counted (the busiest zone hangs nine).
+ *   - `most` 32: the zone's bodies counted (SWG's busiest zone hangs nine; one with its whole star system hung round them, twenty).
  */
-export const SPACE_STARS_FIXED = { albedo: 0.3, margin: (10 * Math.PI) / 180, sunRadius: (0.267 * Math.PI) / 180, veil: 10, most: 16 } as const;
+export const SPACE_STARS_FIXED = { albedo: 0.3, margin: (10 * Math.PI) / 180, sunRadius: (0.267 * Math.PI) / 180, veil: 10, most: 32 } as const;
 
 /** The zone's bodies hung on its sky (`World.loadSpaceBodies`' discs): each direction, its angular radius and solid angle. */
 export const SPACE_DISCS = {

@@ -46,6 +46,10 @@ import { fetchPublic } from '../../world/packFiles.ts';
 import { AIR_DIAL_RANGE, AIR_FILE_FIELD_NAMES, AIR_SAVED, airDialsOf, setAirFileFields, setClearDay, tuneAirDials, type AirFileFields } from '../air/airParams.ts';
 import { SMOKE_DIAL_NAMES } from './airProfile.js';
 import { HELD_DISTANCE_KM } from '../bodies/heldBodies.ts';
+import { ADDED_RANGE, SPACE_LIGHTS, cleanLight, cleanZoneWays, type ChosenLight, type ZoneWay } from '../system/zoneWays.js';
+import { linearToSrgb, pickZoneSun, srgbToLinear } from '../system/places.js';
+import { modelLook } from './looks.js';
+import type { SkyData } from '../../world/sky.ts';
 
 /** The version this reader knows (the viewer's `GAME_BODIES_VERSION`). */
 export const BODIES_VERSION = 1;
@@ -59,7 +63,9 @@ type Plain = number | boolean | string | null | Plain[] | { [k: string]: Plain }
 /** One look as the file keeps it: the viewer's look, numbers only. */
 export interface BodyLook {
   name: string;
-  kind: 'sphere' | 'dome' | 'sheet';
+  /** What it is drawn on; 'model' is a model of ours (`looks.js`' `MODEL_LOOKS`), which `model` names. */
+  kind: 'sphere' | 'dome' | 'sheet' | 'model';
+  model?: string;
   layers: Record<string, Record<string, Plain>>;
   adjust: Record<string, Plain>;
   generated: Record<string, Plain> | null;
@@ -96,13 +102,19 @@ export const HELD_RANGE = { yawDeg: [-360, 360], pitchDeg: [-90, 90], size: [0.0
  * A space place as his Save to game sets it (pass 2, wave 5, maker L; deferred from 4b): its direction's yaw and pitch and its
  * size across, degrees, as the space body viewer's places read a zone's planet (`places.js`' `spacePlace`: yaw 0 toward -Z, the
  * file's direction mirrored in X as the game reads it, the size twice the asin of its radius over its distance), and its distance
- * in the zone's file; each only where he moved it.
+ * in the zone's file; its lean on the sky and which face it shows (`tilt`, `turn`, degrees), its spin (degrees a second), its
+ * brightness (times its light) and where its light comes from (`light`); each only where he moved it.
  */
 export interface SpacePlace {
   yaw?: number;
   pitch?: number;
   size?: number;
   distance?: number;
+  tilt?: number;
+  turn?: number;
+  spin?: number;
+  brightness?: number;
+  light?: ChosenLight;
 }
 
 /** The file as kept. */
@@ -123,6 +135,8 @@ export interface BodiesFile {
   zones: Record<string, AddedZoneDesign>;
   /** Row 23d: his pairings, a ground world to the zone it is the ground of ('' for none), laid over SWG's (`setSpaceGrounds`). */
   grounds: Record<string, string>;
+  /** How each space zone he changed is filled besides SWG's own bodies (`zoneWays.js`); none for a zone nobody touched. */
+  zoneWays: Record<string, ZoneWay>;
 }
 
 /** Row 23d: one body of a zone of his, as its page of the viewer has it (its start with his edits over it) and its name. */
@@ -194,8 +208,8 @@ export function addedZoneOf(zone: string): AddedZoneDesign | null {
 const SPACE_PLACE = /^space_[a-z0-9_]{1,40}:[a-z0-9_]{1,60}(?:#\d{1,3})?$/;
 /** Pass 2, wave 6 (maker K): a ground sky's place of SWG's as the viewer names it (`viewer/gameBodies.mjs`' `GROUND_PLACE`). */
 export const GROUND_PLACE = /^(?!space_)[a-z0-9_]{1,40}:(?:sun|sun2|moon|moon2|celestial:[a-z0-9_]{1,60}(?:#\d{1,3})?)$/;
-/** Each space place number's range (yaw any turn, the size under a half turn across, the distance positive). */
-export const SPACE_PLACE_RANGE = { yaw: [-720, 720], pitch: [-90, 90], size: [0.01, 179], distance: [0.001, 1e7] } as const;
+/** Each space place number's range (yaw any turn, the size under a half turn across, the distance positive): `zoneWays.js`' own. */
+export const SPACE_PLACE_RANGE = ADDED_RANGE;
 
 /** A space place made safe: numbers only, each held to its range; null where none is left. */
 export function cleanSpacePlace(raw: unknown, count: { dropped: number } = { dropped: 0 }): SpacePlace | null {
@@ -204,7 +218,7 @@ export function cleanSpacePlace(raw: unknown, count: { dropped: number } = { dro
     return null;
   }
   const out: SpacePlace = {};
-  for (const k of ['yaw', 'pitch', 'size', 'distance'] as const) {
+  for (const k of Object.keys(SPACE_PLACE_RANGE) as (keyof typeof SPACE_PLACE_RANGE)[]) {
     const v = raw[k];
     if (v === undefined) continue;
     if (typeof v !== 'number' || !Number.isFinite(v)) {
@@ -214,8 +228,12 @@ export function cleanSpacePlace(raw: unknown, count: { dropped: number } = { dro
     const [lo, hi] = SPACE_PLACE_RANGE[k];
     out[k] = v < lo ? lo : v > hi ? hi : v;
   }
+  const light = cleanLight(raw.light, SPACE_LIGHTS, count);
+  if (light) out.light = light;
   return Object.keys(out).length ? out : null;
 }
+/** What a ground sky's place keeps of the same numbers (its lean, spin and light are the look's own page's). */
+const GROUND_KEEPS = ['yaw', 'pitch', 'size'];
 
 /**
  * A space place as the file sets it (pass 2, wave 5), or null: the zone's own. (Row 23d) A body of a zone of his own is where its
@@ -229,6 +247,39 @@ export function spacePlaceOf(id: string): SpacePlace | null {
   const body = colon > 0 ? f.zones[id.slice(0, colon)]?.bodies[id] : undefined;
   if (!body) return moved;
   return { yaw: body.yaw, pitch: body.pitch, size: body.size, distance: body.distance, ...(moved ?? {}) };
+}
+
+/**
+ * One of SWG's zones lit by the sun the owner moved, where he sends it to the game (`zoneWays`' `sun`): what he set of it laid over
+ * the zone's sky file as it is read, the star's own pictures and the light they stand for together, so the disc, the light, the
+ * shadows and the flare never part. Null for every other zone: its sky as SWG's file has it, to the byte.
+ */
+export function zoneSunMix(zone: string, sun: ZoneWay['sun'] | null = SKY_BODIES.file?.zoneWays?.[zone]?.sun ?? null): ((d: SkyData) => SkyData) | null {
+  if (!sun) return null;
+  return (d: SkyData): SkyData => {
+    const space = d.space;
+    if (!space) return d;
+    const was = pickZoneSun(space.celestials.map((c) => ({ shader: c.shader, size: c.size, yaw: c.yaw, pitch: c.pitch, img: c.image }))).sun;
+    const first = space.lights[0];
+    const at = was ?? first ?? { yaw: 0, pitch: 0 };
+    const yaw = sun.yaw ?? at.yaw;
+    const pitch = sun.pitch ?? at.pitch;
+    const lights = space.lights.map((l) => ({ ...l }));
+    if (first) {
+      lights[0].yaw = yaw;
+      lights[0].pitch = pitch;
+      if (sun.colour !== undefined || sun.brightness !== undefined) {
+        // the colour and brightness as the page has them: the light's largest linear part, one at least, and its colour over it
+        const lin = first.diffuse.map((c) => srgbToLinear(c > 0 ? c : 0));
+        const bright = Math.max(1, ...lin);
+        const n = sun.colour !== undefined ? parseInt(sun.colour.slice(1), 16) : 0;
+        const colour = sun.colour !== undefined ? [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((c) => srgbToLinear(c / 255)) : lin.map((c) => c / bright);
+        lights[0].diffuse = colour.map((c) => linearToSrgb(c * (sun.brightness ?? bright))) as typeof first.diffuse;
+      }
+    }
+    const celestials = was ? space.celestials.map((c) => (c.yaw === was.yaw && c.pitch === was.pitch ? { ...c, yaw, pitch } : c)) : space.celestials;
+    return { ...d, space: { ...space, lights, celestials } };
+  };
 }
 
 /**
@@ -364,9 +415,16 @@ export function cleanBodiesFile(raw: unknown): { file: BodiesFile | null; why: s
     }
     const generated = isObj(l.generated) ? objectOf(keep(l.generated, pictures, count)) : null;
     const air = isObj(l.air) ? objectOf(keep(l.air, pictures, count)) : null;
+    // (a model of ours is one of `looks.js`' own, by the look's id: the file never names another)
+    const model = l.kind === 'model' ? modelLook(id) : null;
+    if (l.kind === 'model' && !model) {
+      count.dropped++;
+      continue;
+    }
     looks[id] = {
       name: typeof l.name === 'string' ? l.name.slice(0, 120) : '',
-      kind: l.kind === 'dome' || l.kind === 'sheet' ? l.kind : 'sphere',
+      kind: model ? 'model' : l.kind === 'dome' || l.kind === 'sheet' ? l.kind : 'sphere',
+      ...(model ? { model: String(model.model) } : {}),
       layers,
       adjust: objectOf(keep(l.adjust, pictures, count)),
       generated,
@@ -418,7 +476,7 @@ export function cleanBodiesFile(raw: unknown): { file: BodiesFile | null; why: s
     // (pass 2, wave 6) a ground place keeps what its page of the viewer moves there: no distance, and a sun's or moon's size alone (its
     // direction is the day's)
     if (c && GROUND_PLACE.test(id)) {
-      delete c.distance;
+      for (const k of Object.keys(c)) if (!GROUND_KEEPS.includes(k)) delete c[k as keyof SpacePlace];
       if (/:(sun|moon)$/.test(id)) {
         delete c.yaw;
         delete c.pitch;
@@ -443,6 +501,7 @@ export function cleanBodiesFile(raw: unknown): { file: BodiesFile | null; why: s
     else count.dropped++;
   }
   const file: BodiesFile = {
+    zoneWays: cleanZoneWays(raw.zoneWays, count),
     version,
     made: typeof raw.made === 'string' && raw.made.length <= 40 ? raw.made : '',
     credits: typeof raw.credits === 'string' ? raw.credits.replace(/[\u0000-\u001f]/g, ' ').slice(0, 200) : '',
@@ -533,6 +592,7 @@ export function bodiesReport(): Record<string, unknown> {
           places: Object.keys(f.places),
           zones: Object.fromEntries(Object.entries(f.zones).map(([z, d]) => [z, Object.keys(d.bodies)])),
           grounds: { ...f.grounds },
+          zoneWays: Object.fromEntries(Object.entries(f.zoneWays).map(([z, w]) => [z, { way: w.way ?? 'swg', own: Object.keys(w.system?.bodies ?? {}), added: Object.keys(w.added ?? {}), hide: w.hide ?? [], sun: !!w.sun }])),
           dropped: SKY_BODIES.dropped,
         }
       : null,

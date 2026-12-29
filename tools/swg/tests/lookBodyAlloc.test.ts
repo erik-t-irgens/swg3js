@@ -1,6 +1,7 @@
 // The look bodies' frame makes nothing (the GPU port's pass 2, wave 5, maker L): `lookBodyAllocOwn.ts` (a real `LookBodies` over
 // four looks whose every layer the frame steps: clouds' own motion, storms played back, a scattered air, rings, a belt, a giant's
-// banded depth, a moon inside its gas; a ground sky's card, an extra body of an applied system and two space planets) run in
+// banded depth, a moon inside its gas; a ground sky's card, an extra body of an applied system, two space planets, and a zone's
+// bodies with numbers of their own, the station that is a model among them) run in
 // twelve fresh processes, three at a time, each the least of three clean windows of 60,000 frames, every process asserted under
 // 0.05 bytes a frame with no collection in its window (`testing.md`). One copy of this suite at a time: it starts its own dozen.
 //
@@ -53,7 +54,7 @@ const PROCESSES = 12;
 const AT_ONCE = Math.max(1, Math.min(6, Number(process.env.SWG_ALLOC_AT_ONCE) || 3));
 const all: Answer[] = [];
 while (all.length < PROCESSES) all.push(...(await Promise.all(Array.from({ length: Math.min(AT_ONCE, PROCESSES - all.length) }, () => run()))));
-ok(all.every((a) => a.bodies === 4), 'each child built the four looks (its stand-in renderer drawing nothing)');
+ok(all.every((a) => a.bodies === 7), "each child built the four looks, a zone's two bodies with numbers of their own and the station (its stand-in renderer drawing nothing)");
 ok(all.every((a) => a.air[0] === 'scattered'), "the living world's air scattered (its own form) at the High tier");
 ok(all.every((a) => a.drawn.every((n) => n > 50_000)), 'every body drawn into its picture through the windows (its light moving, its look moving of itself)');
 // (the planet wave) the set measured is the one laid from the finished planets' store, every bake of the first making handed to it

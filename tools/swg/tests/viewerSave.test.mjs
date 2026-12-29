@@ -213,7 +213,7 @@ try {
   ok(JSON.stringify(Object.keys(LOOKS.MESHES)) === '["planet_01_mesh","sheet"]' && Object.keys(LOOKS.HALOS).length === 0 && Object.keys(LOOKS.RINGS).length === 0, 'the shipped looks.js names only the sphere and the card');
   const src = fs.readFileSync(path.join(ROOT, 'src/sky/look/looks.js'), 'utf8');
   ok(!/T_[A-Za-z]+_[A-Za-z0-9_]*\.(png|jpg)|\.fbx/.test(src), 'and no picture or mesh file of his imports');
-  ok(Object.keys(LOOKS.defaultLooks()).length === 0, 'without the private table it makes none of his looks');
+  ok(Object.keys(LOOKS.defaultLooks()).join() === Object.keys(LOOKS.MODEL_LOOKS).join(), "without the private table it makes none of his looks, only those of the game's own models");
   const t = privateTableOf({ MESHES: { planet_01_mesh: {}, a_mesh: { kind: 'dome' }, sheet: {} }, HALOS: { h: {} }, RINGS: {}, defaultLooks: () => ({ x: { name: 'X' } }) });
   ok(Object.keys(t.meshes).join() === 'a_mesh' && t.parts.x.name === 'X', 'a private table from the old looks.js\'s shape: its own meshes and its looks');
   ok(LOOKS.usePrivateLooks(t, 'test') && JSON.stringify(Object.keys(LOOKS.MESHES)) === '["planet_01_mesh","a_mesh","sheet"]' && LOOKS.HALOS.h && LOOKS.defaultLooks().x.name === 'X' && LOOKS.privateLooks().looks === 1, 'handed in, its meshes stand between the sphere and the card and its looks are the defaults');

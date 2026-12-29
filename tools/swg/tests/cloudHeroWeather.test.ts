@@ -52,6 +52,7 @@ const tree = async (base: string): Promise<Any> => ({
   TB: await load(base, 'sky/clouds/cloudStormTable.ts'),
   SL: await load(base, 'sky/clouds/cloudStormSlice.ts'),
   RN: await load(base, 'sky/clouds/cloudRain.ts'),
+  TU: await load(base, 'sky/clouds/cloudTune.ts'),
   RUN: await load(base, 'sky/clouds/cloudRun.ts'),
   WS: await load(base, 'world/weatherSchedule.ts'),
 });
@@ -79,6 +80,11 @@ const attach = (T: Any, id: string, tau: number): void => {
   I.camZ = CAM[2];
   I.wFollow = 1;
   T.RUN.CLOUD_RUN.attach({ planetId: id, packId: id, weights: T.WS.climateFor(id, 5), rain: rainOn(id), groundY: 12.5, renderer: null });
+};
+const REACH_KM = N.TU.CLOUD_TUNE.stormReach / 1000;
+/** The storm reach put out in every build given till each living storm stands within it, or put back: how far past the reach one is still counted is not what it was, and is `cloudStorms.test.ts`'. */
+const reachOf = (km: number, ...builds: Any[]): void => {
+  for (const T of builds) T.TU.CLOUD_TUNE.stormReach = km * 1000;
 };
 /** The frame at a moment (twice: the second is a still frame's). */
 const at = (T: Any, tau: number): void => {
@@ -141,6 +147,7 @@ const ALONE = DANT.findIndex((s, i) => i > 1 && s.born - DANT[i - 1].gone > 7 * 
   let off = 0;
   let numbers = 0;
   let storms = 0;
+  reachOf(1000, N, O);
   const cases: [string, string, number, number][] = [
     ['dantooine', 'off', DANT[0].born, DANT[0].gone],
     ['endor', 'off', ...(([s]) => [s.born, s.gone])(HB.bigStormsBetween(ruleOf('endor'), NOW, NOW + 2000 * H)) as [number, number]],
@@ -162,6 +169,7 @@ const ALONE = DANT.findIndex((s, i) => i > 1 && s.born - DANT[i - 1].gone > 7 * 
   }
   ok(off === 0 && storms > 0, `"Big storms" off, and on a world that can have none, every number a frame hands the card and the rain is ${BASE}'s to the bit before, through and after the hours one would have lived: the stack, the bands, the plan, the whole storm table, the slice's numbers and its twin, the rain (four worlds, six moments each, over ${(numbers / 1e6).toFixed(1)} million numbers; ${off} differ)`);
   N.RUN.cloudsDebug({ tune: { hero: { weather: 'on' } } });
+  reachOf(REACH_KM, N, O);
 }
 
 // ------------------------------------------------------------------------------------------------ 2

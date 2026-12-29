@@ -395,7 +395,7 @@ if (!ALLOC) {
     ok(twice === 3 && twice2 === 2, "the sky view's and the haze's samples take each sun's shade, and the light shafts the first sun's, whose maps are the only ones they ask");
     ok(/select\(on\.greaterThan\(0\.5\), vec3\(1\)\.sub\(vec3\(1\)\.sub\(L\)\.mul\(sv1\.w\)\), vec3\(1\)\)/.test(tables), 'off, the card multiplies by exactly one');
     const build = readFileSync(new URL('../../../src/sky/look/build.js', import.meta.url), 'utf8');
-    ok(/if \(place\) LU\.shade = shadeUniforms\(\);/.test(build) && (build.match(/const SH = shadeLight\(LU, /g) ?? []).length === 4, "the look's own light takes the casters only when built for a place (the stage's programs as they were), in its four lit materials");
+    ok(/if \(place\) LU\.shade = shadeUniforms\(\);/.test(build) && (build.match(/const SH = shadeLight\(LU, /g) ?? []).length === 5, "the look's own light takes the casters only when built for a place (the stage's programs as they were), in its four lit materials and in a model's");
   }
 
   // ---------------------------------------------------------------- the dials

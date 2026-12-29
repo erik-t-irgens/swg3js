@@ -17,10 +17,16 @@
 //   - (row 23d) `zones`: each space zone of his own (Add your own places), its name, its sun and its bodies where the body's page
 //     hangs them, which the game flies with no pack; `grounds`: his pairings of ground worlds and zones (the zone pages' "Space
 //     of" lists), only where they differ from SWG's.
+//   - `zoneWays`: how each zone he changed is filled besides SWG's own bodies (`src/sky/system/zoneWays.js`): its star system hung
+//     in it and what of it he moved, each body he added to one of SWG's zones with its numbers whole, and that zone's sun only
+//     where he ticks it into the game.
 // A film or game still is never shipped, whatever its mark (`stillKind`), and a picture is shipped only from the pictures
 // he added from the page (`pictures` of his file), never one of the imported folder's own.
 //
 // Pure (no fs, no page), so the node test runs it as it stands (`tools/swg/tests/viewerSave.test.ts`).
+
+import { ADDED_RANGE, SPACE_LIGHTS, cleanLight, cleanZoneWays } from '../src/sky/system/zoneWays.js';
+import { isModelLook } from '../src/sky/look/looks.js';
 
 /** The bodies file's version: a reader refuses a file of a later version. */
 export const GAME_BODIES_VERSION = 1;
@@ -73,7 +79,8 @@ export function gameLookName(name) {
 
 /** Numbers only: a look's layers with every picture blanked unless shipped (named under `pictures/` then) and no mesh named. */
 function numbersOnly(look, shipped) {
-  const out = { name: gameLookName(look.name), kind: look.kind === 'sphere' || look.kind === 'dome' || look.kind === 'sheet' ? look.kind : 'sphere' };
+  const out = { name: gameLookName(look.name), kind: look.kind === 'sphere' || look.kind === 'dome' || look.kind === 'sheet' || look.kind === 'model' ? look.kind : 'sphere' };
+  if (out.kind === 'model') out.model = String(look.model);
   const layers = {};
   for (const [slot, L] of Object.entries(look.layers || {})) {
     if (!isObj(L)) continue;
@@ -111,7 +118,8 @@ export function gameBodiesFile(data, opts = {}) {
   const wearable = (id, seen = 0) => {
     const look = looks[id];
     if (!isObj(look) || seen > 2) return null;
-    if (isObj(look.generated)) return id;
+    // (a model of ours ships with the game: its look goes as it is)
+    if (isObj(look.generated) || (look.kind === 'model' && isModelLook(id))) return id;
     const wears = picturesOf(look);
     // a look of a mesh of his (a dome, its halo or rings) never ships: only a sphere or a flat card of shipped photos does
     const meshOk = look.kind === 'sphere' || look.kind === 'sheet';
@@ -192,6 +200,9 @@ export function gameBodiesFile(data, opts = {}) {
   if (Object.keys(zones).length) out.zones = zones;
   const grounds = groundsForGame(data.grounds);
   if (Object.keys(grounds).length) out.grounds = grounds;
+  // how each zone he changed is filled; a file without any is as before
+  const zoneWays = zoneWaysForGame(data.zoneWays, wearable, take);
+  if (Object.keys(zoneWays).length) out.zoneWays = zoneWays;
   for (const name of [...used].sort()) out.pictures[gamePictureName(name)] = { kind: String(pictures[name]?.kind || 'other') };
   const credit = typeof data.credit === 'string' ? data.credit.trim().slice(0, 120) : '';
   const photos = Object.keys(out.pictures).length;
@@ -247,17 +258,53 @@ export function heldForGame(held) {
 }
 
 /**
+ * How each zone he changed is filled, as the game's file carries it, from the page's records (`{ <zone>: { way, world, pairs,
+ * system, hide, sunInGame, added, sun } }`, the page's own with each added body's numbers whole): made safe by the game's own
+ * cleaner, then only what the game needs. What the page keeps for later (the system's numbers of a zone hung as SWG has it)
+ * stays the page's; a body put away is not written; the zone's sun goes only where he ticked it; and each look goes as every
+ * look does (`wearable`, `take`): an added body whose look cannot go is left out, a system's falls back to the system's look.
+ */
+export function zoneWaysForGame(ways, wearable, take) {
+  const out = {};
+  for (const [zone, z] of Object.entries(cleanZoneWays(ways))) {
+    if (z.way !== 'system') for (const k of ['way', 'world', 'pairs', 'system']) delete z[k];
+    if (!z.sunInGame) delete z.sun;
+    delete z.sunInGame;
+    for (const own of Object.values(z.system?.bodies || {})) {
+      if (!own.look) continue;
+      const w = wearable(own.look);
+      if (w) { take(w); own.look = w; } else delete own.look;
+    }
+    const added = {};
+    for (const [place, a] of Object.entries(z.added || {})) {
+      const w = a.look && !(z.hide || []).includes(place) ? wearable(a.look) : null;
+      if (!w) continue;
+      take(w);
+      added[place] = { ...a, look: w };
+    }
+    const hide = (z.hide || []).filter((p) => !z.added?.[p]);
+    if (Object.keys(added).length) z.added = added; else delete z.added;
+    if (hide.length) z.hide = hide; else delete z.hide;
+    if (Object.keys(z).length) out[zone] = z;
+  }
+  // (once more through the cleaner: a body of the system left with nothing of its own goes)
+  return cleanZoneWays(out);
+}
+
+/**
  * (pass 2, wave 5, maker L) The space places he moved or sized, as the game's file carries them: from the page's place edits
  * (`{ <place>: { yaw, pitch, size, distance, ... } }`), each space place's own yaw, pitch, size across and distance where he set
- * them (degrees, and the zone file's units), nothing of a ground sky's and nothing else. The game hangs the zone's planet there
- * (`src/sky/look/bodiesFile.ts`' `spacePlaceOf`).
+ * them (degrees, and the zone file's units), its lean, turn, spin, brightness and light likewise; nothing of a ground sky's. The
+ * game hangs the zone's planet there (`src/sky/look/bodiesFile.ts`' `spacePlaceOf`).
  */
 export function spacePlacesForGame(places) {
   const out = {};
   for (const [id, e] of Object.entries(isObj(places) ? places : {})) {
     if (!/^space_[a-z0-9_]{1,40}:[a-z0-9_]{1,60}(?:#\d{1,3})?$/.test(id) || !isObj(e)) continue;
     const o = {};
-    for (const k of ['yaw', 'pitch', 'size', 'distance']) if (typeof e[k] === 'number' && Number.isFinite(e[k])) o[k] = e[k];
+    for (const k of Object.keys(ADDED_RANGE)) if (typeof e[k] === 'number' && Number.isFinite(e[k])) o[k] = e[k];
+    const light = cleanLight(e.light, SPACE_LIGHTS);
+    if (light) o.light = light;
     if (Object.keys(o).length) out[id] = o;
   }
   return out;

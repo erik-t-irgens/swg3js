@@ -5,5 +5,7 @@ export const EXTRA_PLACES: readonly {
   zone: string;
   what: string;
   kind: string;
-  start: { size?: number; yaw?: number; pitch?: number; light?: string; [k: string]: unknown };
+  start: { size?: number; yaw?: number; pitch?: number; distance?: number; light?: string; [k: string]: unknown };
 }[];
+/** The look a place wears where the owner chose none, by place. */
+export const DEFAULT_USES: Readonly<Record<string, string>>;

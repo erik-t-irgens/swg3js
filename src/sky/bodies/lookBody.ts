@@ -58,6 +58,9 @@ import { poseQuatInto } from '../system/bodyPose.ts';
 import type { SkyBodyCard } from './bodyCard.ts';
 import type { BodyCardState } from './skyBody.ts';
 import type { BodyLook } from '../look/bodiesFile.ts';
+// a look that is a model of ours: the light from below it, its lamps and its dials
+import { MODEL_BODY_STATE, groundShineInto, lampTintInto, shineInto, shineMoved } from './modelBodyMath.ts';
+import { acquireModel, releaseModel } from './modelRig.ts';
 import { LOOK_BODY_TUNE, byDeadline, everyFor, lookAirChoiceFor, lookBodyPictureSize, lookScreenLeft, lookSizeFor, lookTierOf, notePutOff, screenShareOf, skyBakeNeedPx, tuneLookBodies } from './lookBodyMath.ts';
 
 /** A plan's bake size: in a ground sky by its need at its largest (`skyBakeNeedPx`), in space the use's as before. */
@@ -108,6 +111,20 @@ export interface LookBodyPlan {
   /** Its disc's half angle across (radians) and the camera's vertical field (degrees) at the screen, for its picture's size. */
   readonly halfRad: number;
   readonly fovDeg: number;
+  /**
+   * A space zone's body as the viewer's place sets it, each absent for a body that hangs as it always has: how it lies (its x, its
+   * axis and its meridian as columns, `bodyPose.ts`' nine numbers: a body of a star system), or its lean (`tilt`) and the face it
+   * shows (`turn`), degrees; its own turn (`spin`, degrees a second); what its light is multiplied by; the way toward what lights
+   * it where that is not the zone's sun.
+   */
+  readonly pose?: Float64Array | null;
+  readonly tilt?: number;
+  readonly turn?: number;
+  readonly spin?: number;
+  readonly brightness?: number;
+  readonly lightDir?: { readonly x: number; readonly y: number; readonly z: number } | null;
+  /** A station in space: the way to the world it hangs over, whose daylight falls on it (`modelBodyMath.ts`' `shineInto`); none, no such light. */
+  readonly shine?: { readonly x: number; readonly y: number; readonly z: number } | null;
 }
 
 /** The prover's switch (`__debug.lookBodies({ show })`): the bodies drawn in their looks, or neither their cards nor their pictures (a cost's A/B). */
@@ -146,6 +163,8 @@ export interface LookMotion {
   readonly locked?: Uint8Array;
   /** (The sky round's maker L, D) the light between the bodies (`skyShade.ts`): each item's casters this frame; absent, none. */
   readonly shade?: { readonly items: readonly ShadeOfLike[] } | null;
+  /** The share of the world's own daylight its eclipses leave (what the land throws up at a station over it); absent, all of it. */
+  readonly daylight?: number;
 }
 
 /** (Maker L, D) one body's casters as `skyShade.ts`' `ShadeOf` holds them (the look's frame record's `shade`). */
@@ -187,6 +206,14 @@ class LookBody {
   // each write of a fraction, `testing.md`)
   readonly poseQ = { _x: 0.5, _y: 0.5, _z: 0.5, _w: 0.5 };
   posed = false;
+  /**
+   * A zone's body as its plan has it: its sphere's radius, what its light is multiplied by and its own turn, degrees a second. Kept
+   * here because plans come in several shapes: a number read each frame from a field only some of them have is a number made each
+   * frame. (Each a fraction from the start, for the same reason.)
+   */
+  radius = 0.5;
+  ownLight = 0.5;
+  ownSpin = 0.5;
   private readonly lastA = new THREE.Vector3(9, 9, 9);
   private readonly lastM = new THREE.Vector3(9, 9, 9);
   lastSpin = -0.5;
@@ -196,6 +223,12 @@ class LookBody {
    */
   private lastShadeN = 0;
   private readonly lastShade = new Float64Array(16);
+  /** A model (`build.js`' look of kind 'model'): its picture holds lamps and a light from below, which move with more than the star. */
+  readonly model: BuiltLook['model'] | null;
+  /** The light laid on a model's whole picture afterwards (its card's); and the light from below, its lamps' red and blue and the dials when last drawn (`shineMoved`). */
+  readonly over = new THREE.Vector3(1.5, 1.5, 1.5);
+  private readonly lastModel = new Float64Array([9.5, 9.5, 9.5]);
+  private lastDials = -1;
   /** The light in the card's frame and the card's size when last drawn (a still body is drawn again only when they move). */
   private readonly lastL = new THREE.Vector3(9, 9, 9);
   lastTan = -1;
@@ -222,9 +255,19 @@ class LookBody {
     this.fr.face = this.turn;
     this.fr.lightWorld = this.lightW;
     this.fr.sunWorld = this.lightW;
-    this.fr.tilt = 0;
+    // (its lean and the face it shows as its place sets them; a body with a pose is turned by that alone, `turnAxis`)
+    this.fr.tilt = plan.tilt ?? 0;
+    this.fr.turn = plan.turn ?? Number.NaN;
     this.fr.spin = 0;
+    this.radius = plan.radius ?? 1;
+    this.ownLight = plan.brightness ?? 1;
+    this.ownSpin = plan.where === 'space' ? (plan.spin ?? 0) : 0;
     this.fr.sphereRadius = 0;
+    this.model = built.model ?? null;
+    if (plan.pose) {
+      poseQuatInto(plan.pose, 0, this.poseQ);
+      this.posed = true;
+    }
     const self = this;
     this.sizer = {
       getDrawingBufferSize(v: { x: number; y: number }) {
@@ -299,15 +342,28 @@ class LookBody {
       const m3 = -(mx * d.x + my * d.y + mz * d.z) - this.lastM.z;
       if (a1 * a1 + a2 * a2 + a3 * a3 > sm * sm || m1 * m1 + m2 * m2 + m3 * m3 > sm * sm) return true;
     }
-    // its own turn under a system (a share of its day, `spinFor`): its surface moved by the same angle as a light would
-    if (this.fr.spin === 360) {
-      let ds = this.fr.clock - this.lastSpin;
+    // its own turn (a share of its day under a system, its place's spin in a zone, `spinFor`): its surface moved by the same angle
+    // as a light would
+    if (this.fr.spin !== 0) {
+      let ds = (this.fr.spin * this.fr.clock) / 360 - this.lastSpin;
       ds -= Math.round(ds);
       if (ds * 6.283185307179586 > LOOK_BODY_TUNE.stillMoves || -ds * 6.283185307179586 > LOOK_BODY_TUNE.stillMoves) return true;
     }
     // (the sky round's maker L, D) a shadow on it came, went or moved as far as a light would
     if (this.shadeMoved(false)) return true;
+    // a model's light from below, what is laid over its lamps or a dial of its moved, by the held station's own steps
+    if (this.model && (shineMoved(this.lastModel, 0, this.built.LU.below.value, this.model.tint) || MODEL_BODY_STATE.version !== this.lastDials)) return true;
     return false;
+  }
+
+  /** A model's light from below and what its lamps are divided by, from the light on it and what its card lays over its picture (`over`). */
+  lightModel(motion: LookMotion | null): void {
+    const mo = this.model;
+    if (!mo) return;
+    const below = this.built.LU.below.value;
+    if (this.plan.where === 'sky') groundShineInto(below, this.lightW, motion);
+    else if (this.plan.shine) shineInto(below, this.plan.shine, this.lightW);
+    lampTintInto(mo.tint, this.over);
   }
 
   /**
@@ -385,7 +441,15 @@ class LookBody {
       this.lastM.y = mx * u.x + my * u.y + mz * u.z;
       this.lastM.z = -(mx * d.x + my * d.y + mz * d.z);
     }
-    this.lastSpin = this.fr.spin === 360 ? this.fr.clock : -0.5;
+    if (this.fr.spin !== 0) this.lastSpin = (this.fr.spin * this.fr.clock) / 360;
+    else this.lastSpin = -0.5;
+    if (this.model) {
+      const m = this.lastModel;
+      m[0] = this.built.LU.below.value.w;
+      m[1] = this.model.tint.x;
+      m[2] = this.model.tint.z;
+      this.lastDials = MODEL_BODY_STATE.version;
+    }
   }
 
   /** (The sky round's maker P, B) the look's axis group turned by its pose, after `updateLookWith` turned it by its tilt alone. */
@@ -784,6 +848,8 @@ export class LookBodies {
       const baked = !!gen && look.kind === 'sphere';
       void (async (): Promise<Answer> => {
         const left = lookScreenLeft(performance.now());
+        // (a model's files are waited on as a kit is: one still on its way at the deadline puts its body off)
+        if (look.kind === 'model' && look.model) return { i, kept: null, ok: await modelWithin(look.model, left), ms: performance.now() - t00 };
         const kept = reads[i] && left > 0 ? await byDeadline(reads[i]!.catch(() => null), left, null) : null;
         const ok = !baked || !!kept || (await kitWithin(renderer, look, Number(gen.size) || 1024, lookScreenLeft(performance.now())));
         return { i, kept, ok, ms: performance.now() - t00 };
@@ -800,7 +866,7 @@ export class LookBodies {
       const baked = !!look.generated && look.kind === 'sphere';
       if (!ok) {
         putOff.push(plan.place);
-        notePutOff(plan.place, "its kit not landed by the screen's deadline");
+        notePutOff(plan.place, look.kind === 'model' ? "its model not read by the screen's deadline" : "its kit not landed by the screen's deadline");
         continue;
       }
       if (kept) setStoredBake(look, kept);
@@ -812,6 +878,9 @@ export class LookBodies {
         setAirRecordFor(look, null);
         console.warn(`sky: the look ${plan.id} at ${plan.place} could not be built (${(err as Error).message}); SWG's picture there`);
         continue;
+      } finally {
+        // (a built look holds its model itself)
+        if (look.kind === 'model' && look.model) releaseModel(look.model);
       }
       // (the planet wave) its bake drew every layer, else baked again while the deadline lasts, else the body put off: a body is
       // never kept with a blank layer (a pass whose pipeline the card had not yet taken leaves its picture as cleared)
@@ -1156,7 +1225,7 @@ export class LookBodies {
     dv.x = mp.x / d;
     dv.y = mp.y / d;
     dv.z = mp.z / d;
-    const rad = (b.plan.radius ?? 1) * mesh.scale.x;
+    const rad = b.radius * mesh.scale.x;
     const sin = rad / d;
     b.half = Math.asin(sin < 0.999 ? sin : 0.999);
     b.cardV.y = 1;
@@ -1165,9 +1234,10 @@ export class LookBodies {
     // its own sphere stands down while its look draws it
     mesh.visible = false;
     const I = LOOK_BODY_IN;
-    b.lightV.x = I.lightR / Math.PI;
-    b.lightV.y = I.lightG / Math.PI;
-    b.lightV.z = I.lightB / Math.PI;
+    // (times its own brightness, one where its place sets none)
+    b.lightV.x = (I.lightR / Math.PI) * b.ownLight;
+    b.lightV.y = (I.lightG / Math.PI) * b.ownLight;
+    b.lightV.z = (I.lightB / Math.PI) * b.ownLight;
   }
 
   /** The light on a body: from where its star really is under an applied system, else the world's casting sun (space: the zone's). */
@@ -1175,10 +1245,24 @@ export class LookBodies {
     const L = b.lightW;
     const j = b.plan.item ?? -1;
     if (b.plan.where === 'space') {
-      const I = LOOK_BODY_IN;
-      L.x = I.sunX;
-      L.y = I.sunY;
-      L.z = I.sunZ;
+      const own = b.plan.lightDir;
+      if (own) {
+        L.x = own.x;
+        L.y = own.y;
+        L.z = own.z;
+      } else {
+        const I = LOOK_BODY_IN;
+        L.x = I.sunX;
+        L.y = I.sunY;
+        L.z = I.sunZ;
+      }
+      if (b.model) {
+        const o = b.over;
+        const l = b.lightV;
+        o.x = l.x;
+        o.y = l.y;
+        o.z = l.z;
+      }
     } else if (motion && j >= 0) {
       const k = 3 * j;
       L.x = motion.light[k];
@@ -1190,9 +1274,18 @@ export class LookBodies {
       L.y = s.y;
       L.z = s.z;
     }
+    if (!b.model) return;
+    if (b.plan.where === 'sky') {
+      const top = AIR.frame.bodyTop;
+      const o = b.over;
+      o.x = top.r;
+      o.y = top.g;
+      o.z = top.b;
+    }
+    b.lightModel(motion);
   }
 
-  /** Its own turn: the motion's (a share of its own day, its spin in degrees a real day) under a system, else none. */
+  /** Its own turn: the motion's (a share of its own day, its spin in degrees a real day) under a system, its place's in a zone, else none. */
   private spinFor(b: LookBody, motion: LookMotion | null): void {
     const j = b.plan.item ?? -1;
     const fr = b.fr;
@@ -1202,7 +1295,7 @@ export class LookBodies {
       fr.spin = 360;
       fr.clock = motion.spinTurn[j];
     } else {
-      fr.spin = 0;
+      fr.spin = b.ownSpin;
       fr.clock = this.motionClock;
     }
   }
@@ -1290,6 +1383,27 @@ export class LookBodies {
  * bodies put off for a bake still blank at the deadline, and for a first picture that never drew by it.
  */
 export const LOOK_SCREEN_STATS = { rebakes: 0, blankBakes: 0, blankPictures: 0 };
+
+/**
+ * A look's model read within `left` ms: true once it is, and held for the caller, who lets it go when its look is built (however
+ * long the other bodies' builds before it take); false where the deadline comes first or it cannot be read, and nothing is held.
+ */
+async function modelWithin(model: string, left: number): Promise<boolean> {
+  let late = left <= 0;
+  const read = acquireModel(model).then(
+    () => {
+      if (late) releaseModel(model);
+      return !late;
+    },
+    (err) => {
+      console.warn(`sky: the model ${model} did not load (${(err as Error).message}); its body is a plain sphere on this screen`);
+      return false;
+    },
+  );
+  const ok = !late && (await byDeadline(read, left, false));
+  late = true;
+  return ok;
+}
 
 /** A settled promise's answer of true, its value or its failure alike (`drawnWithin`'s landings). */
 const yes = (): boolean => true;

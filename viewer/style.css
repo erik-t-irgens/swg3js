@@ -104,33 +104,26 @@ canvas#view { display: block; width: 100%; height: 100%; outline: none; touch-ac
 .stage-right > * { pointer-events: auto; }
 .stage-right button, .stage-right .pill { white-space: nowrap; }
 .stage-buttons { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; align-items: center; }
-/* (the atmosphere brief's wave A) the air's choice for all looks and its quality: a line of its own under the compare line */
-.air-line { display: flex; gap: 6px; align-items: center; }
-.air-line > * { background: #0d1518e0; }
-body.noui .air-line { display: none; }
 .stage-buttons > * { background: #0d1518e0; }
 .pill { display: flex; align-items: center; border: 1px solid var(--line); border-radius: 5px; padding: 5px 9px; font-size: 12px; cursor: pointer; }
+/* how the stage is drawn, in one box that opens under its own button: side by side its choices covered one another on a narrow screen */
+.viewbox { position: relative; padding: 0; }
+.viewbox > summary { padding: 6px 10px; list-style: none; cursor: pointer; }
+.viewbox > summary::-webkit-details-marker { display: none; }
+.viewbox > summary::after { content: ' \25BE'; opacity: .6; }
+.viewpanel { position: absolute; right: 0; top: calc(100% + 4px); z-index: 5; width: 330px; max-height: calc(100vh - 220px); overflow-y: auto; background: #0d1518f5; border: 1px solid var(--line); border-radius: 7px; padding: 8px 10px; display: grid; gap: 7px; cursor: default; }
+.vrow { display: grid; grid-template-columns: 84px minmax(0, 1fr) 34px 20px; align-items: center; gap: 6px; }
+.vrow.wide { grid-template-columns: 1fr; }
+.vrow.whole { grid-template-columns: minmax(0, 1fr) 20px; }
+.vrow label { display: flex; align-items: center; cursor: pointer; }
+.vrow select { font-size: 11.5px; padding: 3px 5px; }
+.vrow output { font-size: 10px; opacity: .8; text-align: right; }
+.wash { border-top: 1px solid var(--line); padding-top: 6px; }
+.wash > summary { cursor: pointer; }
+.wash.off > summary { opacity: .6; }
+.wash .vrow { margin-top: 5px; }
 /* drawn as the game does, what is the game's own stands grey */
-.pill.own { opacity: .5; }
-.pill.thunder { gap: 6px; }
-.pill.thunder label { display: flex; align-items: center; cursor: pointer; }
-.pill.thunder input[type=range] { width: 64px; }
-.pill.volq { gap: 6px; }
-.pill.volq select { font: inherit; font-size: 11px; padding: 1px 2px; }
-.pill.volq output { font-size: 10px; opacity: 0.75; }
-.pill.volq output:empty { display: none; }
-/* (the atmosphere brief's wave B) the day wash's box: a pill that opens a small panel of sliders under the air line */
-.pill.wash { position: relative; padding: 0; }
-.pill.wash > summary { padding: 5px 9px; list-style: none; cursor: pointer; }
-.pill.wash > summary::-webkit-details-marker { display: none; }
-.pill.wash > summary::after { content: ' \25BE'; opacity: 0.6; }
-.pill.wash.off > summary { opacity: 0.6; }
-.pill.wash .washbox { position: absolute; right: 0; top: calc(100% + 4px); z-index: 5; background: #0d1518f0; border: 1px solid var(--line); border-radius: 5px; padding: 6px 8px; display: grid; gap: 4px; min-width: 300px; cursor: default; }
-.pill.wash .wrow { display: grid; grid-template-columns: 84px 1fr 34px 22px; align-items: center; gap: 6px; }
-.pill.wash .wrow:first-child { grid-template-columns: 1fr 0 22px; }
-.pill.wash .wrow label { display: flex; align-items: center; gap: 4px; cursor: pointer; }
-.pill.wash .wrow input[type=range] { width: 100%; }
-.pill.wash .wrow output { font-size: 10px; opacity: 0.8; text-align: right; }
+.gamesown.own { opacity: .5; }
 /* Compare: another look beside the previewed one */
 .compare-line { display: flex; gap: 6px; align-items: center; }
 .compare-line > * { background: #0d1518e0; }
@@ -249,6 +242,21 @@ details.sub > summary { cursor: pointer; font-size: 11.5px; color: var(--gold); 
 .where-name { display: flex; flex-direction: column; min-width: 0; }
 .where-name strong { font-size: 12px; font-weight: 600; }
 .ctl.pctl { grid-template-columns: 96px minmax(0, 1fr) 46px 44px 20px; }
+/* a space zone's pages: how the zone is filled over every one of them, and a number that follows the star system or is the zone's own */
+.zonebox { border: 1px solid #3c4f4a; background: #13221e; border-radius: 7px; padding: 2px 10px 6px; margin: 0 0 12px; }
+.zonebox h4 { margin: 8px 0 6px; font-size: 10.5px; letter-spacing: 1.2px; text-transform: uppercase; color: var(--mint); font-weight: 600; }
+.zonebox .fold { margin: 8px 0 4px; }
+.zonebox .ctl { grid-template-columns: 84px minmax(0, 1fr) 0 0; }
+.zonebox .ctl.check { grid-template-columns: 1fr; margin: 7px 0; }
+.zonebox .ctl.check .foot { margin-left: 5px; }
+.zonebox .ctl label:has(input:disabled) { color: var(--muted); cursor: default; }
+.ways { display: grid; gap: 4px; }
+.ways button { text-align: left; }
+.ways button:disabled { opacity: .5; cursor: default; }
+button.tie { justify-self: center; width: 26px; height: 20px; padding: 0; border-color: transparent; background: no-repeat center/18px 10px url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 10' fill='none' stroke='%23a7d5bd' stroke-width='1.5'%3E%3Crect x='1' y='2' width='9' height='6' rx='3'/%3E%3Crect x='8' y='2' width='9' height='6' rx='3'/%3E%3C/svg%3E"); }
+button.tie:disabled { cursor: default; opacity: .75; }
+button.tie.off { border-color: var(--gold); background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 10' fill='none' stroke='%23dfbc7d' stroke-width='1.5'%3E%3Cpath d='M7 2H4a3 3 0 0 0 0 6h3M11 2h3a3 3 0 0 1 0 6h-3'/%3E%3C/svg%3E"); }
+.ctl.tied-look { grid-template-columns: minmax(0, 1fr) 44px 20px; }
 button.swg { padding: 2px 4px; font-size: 10px; color: var(--muted); }
 button.swg.changed { color: #152b20; background: var(--gold); border-color: var(--gold); }
 button.swg:disabled { opacity: .35; }
