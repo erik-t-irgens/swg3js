@@ -269,7 +269,7 @@ function allStill(): { right: boolean; n: Record<string, number> } {
   // The files that hold these meshes or are handed them, and everything written in each that reads like a place: `mesh` in
   // the streamer is a room's, written once as it is made; the ghost's is its own group; a doorway's marks, the shadows'
   // probe and a shadow batch are meshes those files make for themselves; `v` is a corner of a box, `tmpS` a sphere,
-  // and the scene is only told when to walk.
+  // and the scene and the root the doorways' marks are drawn by are only told when to walk.
   const HOLD: Record<string, string[]> = {
     'world/layoutStream.ts': ['mesh', 'v'],
     'world/levelGroup.ts': [],
@@ -277,7 +277,7 @@ function allStill(): { right: boolean; n: Record<string, number> } {
     'world/shadowBatches.ts': ['mesh', 'tmpS'],
     'world/letGo.ts': [],
     'world/portalVis.ts': [],
-    'world/portalRender.ts': ['mesh', 'scene', 'this.shadowProbe'],
+    'world/portalRender.ts': ['mesh', 'scene', 'this.doorwayRoot', 'this.shadowProbe'],
     'core/gpu/bundles.ts': [],
     'core/gpu/stillMark.ts': [],
     'world/placeGhost.ts': ['this.group'],

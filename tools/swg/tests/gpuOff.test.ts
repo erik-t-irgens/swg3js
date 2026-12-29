@@ -589,7 +589,7 @@ const CODE = /\.(ts|tsx|mts|js|mjs)$/;
   // The doorways on WebGPU: their two ways of being drawn each wear a material of their own, the WebGL lines after the guard.
   {
     const l = lines('src/world/portalRender.ts');
-    const at = l.indexOf('if (GPU.webgpu) return this.drawPortalsGpu(meshes, n, camera, from, depthTest, restore);');
+    const at = l.indexOf('if (GPU.webgpu) return this.drawPortalsGpu(meshes, n, from, depthTest, restore);');
     ok(at > 0 && l[at + 1] === 'const m = this.portalMat;' && l[at + 2] === 'if (restore) {', 'portalRender.ts: the doorways are drawn as they were on WebGL after the WebGPU guard');
   }
   // The performance step: the frame report and the draw switches. Its modules are under src/core/gpu/ and reached only

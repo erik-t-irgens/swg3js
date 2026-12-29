@@ -18,7 +18,11 @@
 //  3. the frame report's counters (`framePerf.ts`): every call counted with its bytes, and every prototype and instance
 //     method put back after; and the draws, the things looked over and the refreshes by pass and by kind (`drawKinds.ts`),
 //     the report itself run over three's own walk of a street of every kind: the kinds add up to the renderer's own whole, and
-//     no frame outside the counting window has a wrapper over it.
+//     no frame outside the counting window has a wrapper over it;
+//  4. the doorways' passes (`portalRender.ts`): whole frames of the game's own portal renderer over a small card of pixels,
+//     three's own walk and sort between them: every opening with its depth reset in one call, every restore in one or along
+//     with the next house's openings, in that order and with those stencil numbers, and each pixel as WebGL's own calls,
+//     a polygon at a time, leave it.
 //
 // Run: node tools/swg/tests/gpuDraw.test.ts
 import assert from 'node:assert/strict';
@@ -42,6 +46,10 @@ import { DRAW_KINDS, kindOfDrawn, ROOMS_LAYER } from '../../../src/core/gpu/draw
 import type { DrawKind } from '../../../src/core/gpuSwitch.ts';
 import { FxMoverList } from '../../../src/core/fx/velocity.ts';
 import { PASS, perf, SEC } from '../../../src/core/perf.ts';
+import RenderList from '../../../node_modules/three/src/renderers/common/RenderList.js';
+import { GPU } from '../../../src/core/gpuSwitch.ts';
+import { PORTAL_REF } from '../../../src/world/stencilRef.ts';
+import { PortalRenderer } from '../../../src/world/portalRender.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 let checks = 0;
@@ -155,6 +163,23 @@ if (process.argv.includes('--alloc')) {
       if (!(key in out) || b < out[key]) out[key] = b;
     }
   }
+  // The doorways of two houses queued and passed as a frame does it, the pass itself (three's, and the log's line) left out.
+  GPU.webgpu = true;
+  const portals: Any = new PortalRenderer({ shadowMap: {}, state: {}, info: { render: {} } } as Any);
+  portals.pass = () => undefined;
+  const camera = new THREE.PerspectiveCamera();
+  const a = Array.from({ length: 5 }, () => new THREE.Mesh()), b = Array.from({ length: 3 }, () => new THREE.Mesh());
+  const doorways = (): void => {
+    portals.drawPortals(a, 5, camera, 1, true);
+    portals.resetDepth(2, camera);
+    portals.drawPortals(a, 5, camera, 1, false, true);
+    portals.drawPortals(b, 3, camera, 1, true);
+    portals.resetDepth(2, camera);
+    portals.drawPortals(b, 3, camera, 1, false, true);
+    portals.passDoorways(camera);
+  };
+  out.doorways = Infinity;
+  for (let i = 0; i < 3; i++) out.doorways = Math.min(out.doorways, await window_(doorways, 20000));
   console.log(JSON.stringify(out));
   process.exit(0);
 }
@@ -1108,7 +1133,160 @@ if (process.argv.includes('--alloc')) {
   ok(uses === 2 && others.length === 0, 'and they are put in by the report alone, in its one window');
 }
 
-// ---------------------------------------------------------------- 4. nothing more made a frame
+// ---------------------------------------------------------------- 4. the doorways' passes
+{
+  // The game's own portal renderer draws whole frames over a card of a few thousand pixels, once as WebGPU has it and once as
+  // WebGL has it (each polygon by a call of its own, in the order the picture is defined by). What a call draws is listed and
+  // sorted by three's own drawing pipeline and render list, and each thing's stencil and depth are done to the pixels as its
+  // material asks when it is drawn.
+  const W = 96, H = 60;
+  interface Call { what: string; items: { mesh: THREE.Mesh; is: string; ref: number; tests: boolean }[] }
+  const camera = new THREE.PerspectiveCamera(60, W / H, 0.05, 9000);
+  const rays: THREE.Vector3[] = [];
+  const card = () => {
+    const stencil = new Uint8Array(W * H), depth = new Float64Array(W * H), colour = new Uint16Array(W * H);
+    const calls: Call[] = [];
+    const lists = new Map<object, Any>();
+    const dp: Any = new StandardDrawingPipeline();
+    let rooms = 0;
+    const s: Any = {
+      calls, stencil, depth, colour, portals: null, world: null, backwards: false, sortObjects: true,
+      autoClear: true, info: { render: { calls: 0, triangles: 0 } }, shadowMap: { enabled: false }, renderBufferDirect: () => undefined,
+      state: { buffers: { stencil: { setClear: () => undefined } } },
+      getDrawingBufferSize: (v: THREE.Vector2) => v.set(W, H),
+      clear() { stencil.fill(1); depth.fill(Infinity); colour.fill(0); rooms = 0; calls.length = 0; },
+      render(target: Any, cam: THREE.Camera) {
+        s.info.render.calls++;
+        if (target.matrixWorldAutoUpdate === true) target.updateMatrixWorld();
+        if (target === s.world || target === s.portals.passScenes.rooms) {
+          // The world a wall forty metres off with a post before it at three; a building's rooms sixty off, behind the wall, so
+          // that they show where the depth was reset and nowhere else.
+          const world = target === s.world;
+          if (!world) rooms++;
+          for (let i = 0; i < W * H; i++) {
+            const d = !world ? 60 : i % W > 44 && i % W < 48 ? 3 : 40;
+            if (stencil[i] !== PORTAL_REF.value || d > depth[i]) continue;
+            depth[i] = d;
+            colour[i] = world ? 1 : 1 + rooms;
+          }
+          calls.push({ what: world ? 'world' : 'rooms', items: [] });
+          return;
+        }
+        let list = lists.get(target);
+        if (!list) lists.set(target, (list = new RenderList({ getNode: () => ({ setLights: () => undefined }), enabled: true } as Any, target, cam as Any)));
+        dp.begin(cam, { frustumArray: null });
+        dp.beginRenderList(list);
+        dp.project(target, cam, 0, list, null);
+        dp.finishRenderList(list);
+        list.sort(null, null);
+        const items: Call['items'] = [];
+        for (const { object, material: m } of s.backwards ? [...list.opaque].reverse() : list.opaque) {
+          const reset = m === s.portals.resetMat;
+          items.push({ mesh: object, is: reset ? 'reset' : m.stencilRef === 1 ? 'open' : 'restore', ref: m.stencilRef, tests: m.depthTest });
+          assert.ok(m.stencilWrite && m.stencilFunc === THREE.EqualStencilFunc && m.stencilFuncMask === 0xff && m.stencilZPass === (reset ? THREE.KeepStencilOp : THREE.IncrementStencilOp) && m.stencilFail === THREE.KeepStencilOp && m.stencilZFail === THREE.KeepStencilOp, 'each asks for one number of the stencil, and a doorway writes the next');
+          for (let i = 0; i < W * H; i++) {
+            if (stencil[i] !== m.stencilRef) continue;
+            const d = reset ? Infinity : reach(object, rays[i]);
+            if (d < 0 || (m.depthTest && m.depthFunc !== THREE.AlwaysDepth && d > depth[i])) continue;
+            if (m.stencilZPass === THREE.IncrementStencilOp) stencil[i]++;
+            if (m.depthWrite) depth[i] = d;
+          }
+        }
+        assert.ok(list.transparent.length === 0 && list.lightsArray.length === 0, 'nothing of it is drawn as see-through, and no light is met');
+        calls.push({ what: 'doorways', items });
+      },
+    };
+    dp.renderer = s;
+    return s;
+  };
+  const ray = new THREE.Ray(), at = new THREE.Vector3(), v = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+  /** How far off along a pixel's ray a polygon stands, or -1 where it does not cover the pixel. */
+  const reach = (mesh: THREE.Mesh, dir: THREE.Vector3): number => {
+    ray.set(camera.position, dir);
+    const p = mesh.geometry.getAttribute('position'), index = mesh.geometry.getIndex()!;
+    for (let k = 0; k < index.count; k += 3) {
+      for (let c = 0; c < 3; c++) v[c].fromBufferAttribute(p, index.getX(k + c)).applyMatrix4(mesh.matrixWorld);
+      if (ray.intersectTriangle(v[0], v[1], v[2], false, at)) return at.distanceTo(camera.position);
+    }
+    return -1;
+  };
+  /** A house of one room whose ways out are holes in the wall toward the street, the lower corners of each at `x0` and `x1`. */
+  const house = (id: string, x: number, z: number, doors: [number, number][]): Any => {
+    const def = { id, bounds: { min: [-6, 0, -5], max: [6, 3, 5] }, cells: [
+      { index: 0, name: 'r0', bounds: { min: [-6, 0, -5], max: [6, 3, 5] }, portals: doors.map((_, k) => ({ geometry: k, target: 1, passable: true })) },
+      { index: 1, name: 'room', bounds: { min: [-6, 0, -5], max: [6, 3, 5] }, portals: doors.map((_, k) => ({ geometry: k, target: 0, passable: true })) },
+    ] };
+    const portals = doors.map(([x0, x1], k) => {
+      const verts = [[x0, 0.2], [x1, 0.2], [x1, 2.6], [x0, 2.6]].map(([a, b]) => new THREE.Vector3(a, b, 5));
+      const normal = new THREE.Vector3(0, 0, 1);
+      return { verts, indices: [0, 1, 2, 0, 2, 3], normal, d: 5, links: [{ from: 0, to: 1 }, { from: 1, to: 0 }], passable: true, k };
+    });
+    const matrix = new THREE.Matrix4().makeTranslation(x, 0, z);
+    return { model: { portals, def }, matrix, inverse: matrix.clone().invert(), x, z, radius: 8, interior: [], interiorCell: [] };
+  };
+  // Two doorways of the first lap over one another, and the second's and third's stand behind the first's on the screen.
+  const near = house('near', 0, 0, [[-5, -3], [-3.5, -1], [0, 1.5], [3, 5]]);
+  const middle = house('middle', 1.5, -12, [[-5, -2], [-1, 2], [3, 5.5]]);
+  const far = house('far', -1, -20, [[-6, 0], [1, 6]]);
+  const world = new THREE.Scene();
+  const look = (z: number, toward: number): void => {
+    camera.position.set(0.3, 1.6, z);
+    camera.lookAt(0.3, 1.6, z + toward);
+    camera.updateMatrixWorld(true);
+    rays.length = 0;
+    for (let i = 0; i < W * H; i++) rays.push(new THREE.Vector3((((i % W) + 0.5) / W) * 2 - 1, 1 - ((Math.floor(i / W) + 0.5) / H) * 2, 0.5).unproject(camera).sub(camera.position).normalize());
+  };
+  const nothing = (): void => undefined;
+  const rtWas = GPU.rt;
+  /** One frame, or a few: the pixels and the calls the last one left. */
+  const frames = (gpu: boolean, view: Any, houses: Any[], n = 1, backwards = false): Any => {
+    GPU.webgpu = gpu;
+    GPU.rt = { bones: { frame: nothing }, motion: { frame: nothing }, morphBake: { frame: nothing }, bundles: { frame: nothing, pass: nothing }, standIns: { depthReset: () => new THREE.MeshBasicMaterial() } } as Any;
+    const s = card();
+    try {
+      s.portals = new PortalRenderer(s);
+      s.world = world;
+      s.backwards = backwards;
+      for (let i = 0; i < n; i++) s.portals.render(world, camera, view, houses);
+    } finally {
+      GPU.webgpu = false;
+      GPU.rt = rtWas;
+    }
+    return s;
+  };
+  const said = (s: Any): string => s.calls.map((c: Call) => (c.items.length ? c.items.map((i) => `${i.is} ${i.ref}`).join(' ') : c.what)).join(' | ');
+  const alike = (a: Any, b: Any): boolean => ['stencil', 'depth', 'colour'].every((k) => a[k].every((x: number, i: number) => x === b[k][i]));
+  const count = (s: Any, n: number): number => s.stencil.reduce((a: number, x: number) => a + (x === n ? 1 : 0), 0);
+
+  look(17, -1);
+  const one = frames(true, null, [near]), oneGl = frames(false, null, [near]);
+  ok(said(one) === 'world | open 1 open 1 open 1 open 1 reset 2 | rooms | restore 2 restore 2 restore 2 restore 2', `a house's four doorways and the depth reset behind them are one call, and their restore another (${said(one)})`);
+  ok(one.calls[1].items.every((i: Any) => i.tests) && one.calls[3].items.every((i: Any) => !i.tests), 'the openings and the reset ask the depth, the restore does not');
+  ok(oneGl.calls.filter((c: Call) => c.what === 'doorways').length === 9 && alike(one, oneGl) && count(one, 3) > 100 && count(one, 2) === 0, `the nine calls WebGL makes of it leave every pixel's stencil, depth and colour the same (${count(one, 3)} pixels of rooms)`);
+
+  const street = [near, middle, far];
+  const three = frames(true, null, street), threeGl = frames(false, null, street);
+  ok(said(three) === 'world | open 1 open 1 open 1 open 1 reset 2 | rooms | restore 2 restore 2 restore 2 restore 2 open 1 open 1 open 1 reset 2 | rooms | restore 2 restore 2 restore 2 open 1 open 1 reset 2 | rooms | restore 2 restore 2', `of three houses each restore goes along with the next one's openings, before them (${said(three)})`);
+  ok(threeGl.calls.filter((c: Call) => c.what === 'doorways').length === 21 && alike(three, threeGl) && new Set(three.colour).size === 4, `twenty-one calls are four, and every pixel is the same, with the rooms of all three seen (${[...new Set(three.colour)].sort()})`);
+  ok(!alike(frames(true, null, street, 1, true), threeGl), 'and drawn in the wrong order they would not be: the pixels tell');
+  const log = three.portals.passLog.map((p: Any) => p.label);
+  ok(log.join() === 'world,doorways,interior,doorways,interior,doorways,interior,doorways' && three.portals.passes === 8 && three.portals.passLog.every((p: Any) => p.calls === 1), `the log says every pass once (${log})`);
+
+  look(0, 1);
+  const inside = frames(true, near, [near]), insideGl = frames(false, near, [near]);
+  ok(said(inside) === 'rooms | open 1 open 1 open 1 open 1 reset 2 | world', `from inside the ways out are one call with their reset (${said(inside)})`);
+  ok(alike(inside, insideGl) && count(inside, 2) > 100 && insideGl.calls.length === inside.calls.length + inside.calls[1].items.length - 1, 'and every pixel is as WebGL leaves it');
+
+  // Kept from frame to frame: the one root and its slots, with nothing of a house in them between frames, no parent given to
+  // a doorway and its place left as it was written.
+  look(17, -1);
+  const kept = frames(true, null, street, 3), slots = kept.portals.doorwayRoot.children;
+  ok(alike(kept, three) && slots.length === 8 && slots.every((o: Any) => o === kept.portals.noDoorway && !o.visible), `after three frames the slots are the longest pass's (${slots.length}), and hold no doorway`);
+  const doors = [near, middle, far].flatMap((b) => kept.portals.portalMeshes.get(b).map((m: THREE.Mesh) => [b, m]));
+  ok(doors.length === 9 && doors.every(([b, m]: Any) => m.parent === null && m.matrixWorld.equals(b.matrix)), 'a doorway has no parent and stands where its house does');
+}
+
+// ---------------------------------------------------------------- 5. nothing more made a frame
 {
   const { spawnSync } = await import('node:child_process');
   const r = spawnSync(process.execPath, ['--expose-gc', new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1'), '--alloc'], { encoding: 'utf8', timeout: 300000 });
@@ -1124,6 +1302,7 @@ if (process.argv.includes('--alloc')) {
     ok(Number.isFinite(on) && Number.isFinite(off), `${k}: measured with no collection in the window (${on}, ${off})`);
     ok(on <= off + 0.5, `${k}: with it on a render makes no more than with it off (${on.toFixed(2)} bytes a render against ${off.toFixed(2)})`);
   }
+  ok(Number.isFinite(b.doorways) && b.doorways < 0.5, `the doorways of two houses are queued and passed with nothing made (${b.doorways?.toFixed(2)} bytes a frame)`);
 }
 
 console.log(`gpuDraw: ${checks} checks passed`);
