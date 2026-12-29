@@ -1,9 +1,10 @@
-// The garage: the gallery's vehicles and the animal mounts, by the kind each handles as, with a
-// button to stand one beside you, and a way to try a model as another kind. Beside each skinned pod,
-// the engines it is spawned on: its own, or any other skinned pod's (a pod put together from parts,
-// src/vehicles/podHybrid.ts), kept in this browser.
+// The garage: every ship, vehicle and animal to ride, in the groups of `GARAGE_SHELVES` (the ships by who
+// flew them), with a button to stand one beside you, and a way to try a model as another kind. Under each
+// skinned pod, the engines it is spawned on: its own, or any other skinned pod's (a pod put together from
+// parts, src/vehicles/podHybrid.ts), kept in this browser.
 import { SPAWNER_TABS, tabStrip, wireTabs } from './tabs';
-import { GroupState, escapeHtml, groupHtml } from './catalogue';
+import { answers, GroupState, chipsHtml, escapeHtml, groupHtml, sectionHtml, spawnRow, searchWords } from './catalogue';
+import { GARAGE_PARTS, GARAGE_SHELVES, byShelfOrder, shelfOf } from '../vehicles/garageNames.ts';
 import { OURS_NOTE } from './giveModel';
 import type { Garage, VehicleDef } from '../vehicles/garage';
 import type { VehicleKind } from '../vehicles/vehicle';
@@ -33,13 +34,19 @@ function writeEngines(chosen: Record<string, string>): void {
   }
 }
 
-const KINDS: { id: VehicleKind; label: string; blurb: string }[] = [
-  { id: 'podracer', label: 'Podracers', blurb: 'fast, drifting, banking; the boost heats and burns out' },
-  { id: 'speederbike', label: 'Speeder bikes', blurb: 'quick and grippy, a burst boost, a hop' },
-  { id: 'ground', label: 'Ground vehicles and mounts', blurb: 'walkers and animals: slow, turn in place, on their feet' },
-  { id: 'flyer', label: 'Flyers', blurb: 'flying cars and aircraft: look up and down, or Space and X, to climb and sink' },
-  { id: 'ship', label: 'Ships', blurb: 'the player ships: W builds speed, the mouse pitches and turns, A/D roll; a first flight model' },
+/** The kinds a model may be tried as, by the words of the menu under its row. */
+const AS_KINDS: { id: VehicleKind; label: string }[] = [
+  { id: 'podracer', label: 'a podracer' },
+  { id: 'speederbike', label: 'a speeder bike' },
+  { id: 'ground', label: 'a walker' },
+  { id: 'flyer', label: 'a flyer' },
+  { id: 'ship', label: 'a ship' },
 ];
+
+/** The quiet line under a row's name: what a ship is, that an animal is a wild one, whose a body of ours is. */
+function rowNote(v: VehicleDef): string {
+  return [v.class && v.class !== 'other' ? v.class : '', v.interior ? 'rooms inside' : '', v.wild ? 'wild' : '', v.ours ? 'ours' : '', v.inferred ? '' : 'kind guessed'].filter(Boolean).join(' · ');
+}
 
 export class VehiclesUi {
   readonly root: HTMLElement;
@@ -48,6 +55,8 @@ export class VehiclesUi {
   private garage: Garage | null = null;
   private readonly groups = new GroupState();
   private lastFind = '';
+  /** The part of the garage shown (`GARAGE_PARTS`), or 'all'. */
+  private part = 'all';
   /** The engines chosen for each skinned pod, by its garage id (absent: its own). */
   private readonly engines = readEngines();
   open = false;
@@ -81,9 +90,10 @@ export class VehiclesUi {
         <div class="wardrobe-header">
           ${tabStrip(SPAWNER_TABS, 'garage')}
           <span class="count"></span>
-          <input class="find" placeholder="find" />
-          <button class="clear">Remove all</button>
+          <input class="find" placeholder="find a ship, vehicle or animal" spellcheck="false" />
+          <button class="clear" title="take away everything stood from here">Remove all</button>
           <button class="close">Close <b>B</b></button>
+          <div class="mob-chips"></div>
         </div>
         <div class="wardrobe-main"><div class="wardrobe-body weapons-body"></div></div>
       </div>`;
@@ -97,6 +107,13 @@ export class VehiclesUi {
       this.count.textContent = `${n} removed`;
     });
     this.root.querySelector('.find')!.addEventListener('input', () => this.render());
+    this.root.querySelector('.mob-chips')!.addEventListener('click', (e) => {
+      const b = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-chip]');
+      if (!b) return;
+      this.part = b.dataset.chip ?? 'all';
+      this.groups.clear();
+      this.render();
+    });
     this.root.addEventListener('click', (e) => {
       if (e.target === this.root) this.dismiss();
     });
@@ -120,30 +137,36 @@ export class VehiclesUi {
     const find = (this.root.querySelector('.find') as HTMLInputElement).value.trim().toLowerCase();
     if (find !== this.lastFind) this.groups.clear();
     this.lastFind = find;
-    const groups = g.byKind();
+    this.root.querySelector('.mob-chips')!.innerHTML = chipsHtml([{ id: 'all', label: 'all' }, ...GARAGE_PARTS], this.part);
+    // What the garage does not offer (`npc`) is stood from the NPC tab alone, and a second row of an id already listed could only stand the first.
+    const offered = g.vehicles.filter((v, i) => !v.npc && g.vehicles.findIndex((o) => o.id === v.id) === i);
+    const words = searchWords(find);
+    const shelves = new Map<string, VehicleDef[]>();
+    let shown = 0;
+    for (const v of offered) {
+      const at = shelfOf(v);
+      const group = GARAGE_SHELVES.find((s) => s.id === at)?.label ?? '';
+      if (!answers(words, `${v.id.replace(/_/g, ' ')} ${v.id} ${v.label}`, `${rowNote(v)} ${group} ${v.source === 'creature' && !v.wild ? 'mount' : ''}`)) continue;
+      (shelves.get(at) ?? shelves.set(at, []).get(at)!).push(v);
+    }
     const halves = g.halves();
     const html: string[] = [];
-    let shown = 0;
-    for (const k of KINDS) {
-      const list = (groups.get(k.id) ?? []).filter((v) => !find || v.id.toLowerCase().includes(find) || v.label.toLowerCase().includes(find));
-      if (!list.length) continue;
+    let ships: boolean | null = null;
+    for (const s of GARAGE_SHELVES) {
+      const list = this.part !== 'all' && this.part !== s.part ? undefined : shelves.get(s.id);
+      if (!list) continue;
       shown += list.length;
-      const items = list.map((v) => {
-        const other = KINDS.filter((o) => o.id !== v.kind).map((o) => `<option value="${o.id}">as ${escapeHtml(o.label.toLowerCase())}</option>`).join('');
-        const tags = [v.ours ? 'ours' : '', v.source === 'ship' ? '' : v.source, v.inferred ? '' : 'kind guessed'].filter(Boolean).join(' · ');
-        // A ship the pack gave a fit has an edit page; one converted before shows the spawn button only. A
-        // speeder whose shaders take colours has the same page with its paint alone.
-        const edit = v.kind === 'ship' && v.fit ? `<button data-edit="${v.id}" title="components, droid and paint">edit</button>` : v.fit?.paint ? `<button data-edit="${v.id}" title="its colours">paint</button>` : '';
-        // A skinned pod's engines: its own, or any other skinned pod's, by the name the garage gives it.
-        const mine = this.enginesFor(v.id);
-        const engines = isHalf(v) && halves.length > 1 ? `<select data-engines="${v.id}" title="the engines it is spawned on"><option value="">own engines</option>${halves.filter((o) => o.id !== v.id).map((o) => `<option value="${o.id}"${o.id === mine ? ' selected' : ''}>${escapeHtml(o.label)} engines</option>`).join('')}</select>` : '';
-        return `<div class="cat-item" title="${escapeHtml(v.ours ? `${v.id}\n${OURS_NOTE}` : v.id)}"><span class="cat-name">${escapeHtml(v.label)}${tags ? ` <small>${escapeHtml(tags)}</small>` : ''}</span><span class="cat-hands">${edit}${engines}<button data-id="${v.id}" title="stand one beside you">spawn</button><select data-id="${v.id}" title="try it as another kind"><option value="">as…</option>${other}</select></span></div>`;
-      });
-      html.push(groupHtml(k.id, k.label, list.length, k.blurb, this.groups.isOpen(k.id, !!find), items.join('')));
+      if (ships !== (s.part === 'ships')) {
+        ships = s.part === 'ships';
+        html.push(ships ? sectionHtml('Ships', 'W builds speed, the mouse pitches and turns, A and D roll') : sectionHtml('On the ground and in the air'));
+      }
+      const items = list.sort(byShelfOrder).map((v) => this.rowHtml(v, halves));
+      html.push(groupHtml(s.id, s.label, list.length, s.note, this.groups.isOpen(s.id, !!find || this.part !== 'all'), items.join('')));
     }
+    if (!html.length) html.push(`<p class="hint">Nothing by that name ${this.part === 'all' ? 'in the garage' : `among the ${GARAGE_PARTS.find((p) => p.id === this.part)?.label ?? ''}: “all” looks everywhere`}.</p>`);
     this.body.innerHTML = html.join('');
     this.groups.wire(this.body);
-    this.count.textContent = `${shown} of ${g.vehicles.filter((v) => !v.npc).length}`;
+    this.count.textContent = `${shown} of ${offered.length}`;
     for (const b of this.body.querySelectorAll<HTMLButtonElement>('button[data-id]')) {
       b.addEventListener('click', () => {
         const def = g.vehicles.find((v) => v.id === b.dataset.id);
@@ -172,6 +195,26 @@ export class VehiclesUi {
         sel.value = '';
       });
     }
+  }
+
+  /** One row: spawn beside the name; its edit page, another kind to try it as and a pod's engines under it. */
+  private rowHtml(v: VehicleDef, halves: readonly VehicleDef[]): string {
+    const id = escapeHtml(v.id);
+    const other = AS_KINDS.filter((o) => o.id !== v.kind).map((o) => `<option value="${o.id}">${escapeHtml(o.label)}</option>`).join('');
+    // A ship the pack gave a fit has an edit page; one converted before shows the spawn button only. A
+    // speeder whose shaders take colours has the same page with its paint alone.
+    const edit = v.kind === 'ship' && v.fit ? `<button data-edit="${id}" title="its components, droid and paint">fit &amp; paint</button>` : v.fit?.paint ? `<button data-edit="${id}" title="its colours">paint</button>` : '';
+    // A skinned pod's engines: its own, or any other skinned pod's, by the name the garage gives it.
+    const mine = this.enginesFor(v.id);
+    const engines = isHalf(v) && halves.length > 1 ? `<select data-engines="${id}" title="the engines it is spawned on"><option value="">its own engines</option>${halves.filter((o) => o.id !== v.id).map((o) => `<option value="${o.id}"${o.id === mine ? ' selected' : ''}>engines of ${escapeHtml(o.label)}</option>`).join('')}</select>` : '';
+    return spawnRow({
+      title: v.ours ? `${v.id}\n${OURS_NOTE}` : v.id,
+      name: v.label,
+      note: rowNote(v),
+      main: `<button data-id="${id}" title="stand one beside you">Spawn</button>`,
+      more: `${edit}<select data-id="${id}" title="stand it to handle as another kind"><option value="">as…</option>${other}</select>`,
+      below: engines,
+    });
   }
 
   /** The engines chosen for a skinned pod in this browser ('' for its own), kept only while that pod is still a skinned pod of this garage. */

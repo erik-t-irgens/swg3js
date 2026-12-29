@@ -161,7 +161,7 @@ export function defaultLooks() {
 
 // ---- places ----
 
-// Ground worlds whose skies are listed first; the rest of skybodies.txt's skies go under "Other skies".
+// Ground worlds whose skies are listed first; the rest of SWG's skies go under "Other skies".
 export const MAIN_WORLDS = ['corellia', 'dantooine', 'dathomir', 'endor', 'kashyyyk_main', 'lok', 'mustafar', 'naboo', 'rori', 'talus', 'tatooine', 'yavin4', 'taanab'];
 
 // Places the owner named that the game's files do not list. None of them has a value in SWG's files,

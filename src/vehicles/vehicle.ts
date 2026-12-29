@@ -470,6 +470,10 @@ const STILL_HULLS: Vehicle[] = [];
 const STILL_CREEP = 0.01;
 /** Slower than this (m/s) a hull nobody flies, with walls against it, is being worked at by them and not going anywhere (`stepWedged`). */
 const WEDGED_SLOW = 2;
+/** Slower than this (m/s) a ship in the air hangs there and is going nowhere (`flyOn`). */
+const HANGS = 1;
+/** How far a ship left in flight goes on (m), past all one sees from where it was left: over open sea or out in space nothing else would end it. */
+const LEFT_FAR = 8000;
 /** What the engine writes a body's place, turn and speeds into for the still rule, every update of every hull: kept, so none is made. */
 const bodyAt = { x: 0.5, y: 0.5, z: 0.5 };
 const bodyTurn = { x: 0.5, y: 0.5, z: 0.5, w: 0.5 };
@@ -635,6 +639,8 @@ export class Vehicle {
   onWater = false;
   /** A ship: the speed the throttle has built (m/s), and its attitude in flight (free to roll and loop). */
   cruise = 0;
+  /** Metres it still goes on by itself, left in flight (`flyOn`); nought on every other. */
+  private leftFor = 0;
   /**
    * A ship: the plain top (m/s, space's doubling in) at its last step in flight, and the top it stood
    * at before its own numbers last lowered it (a nebula's hold on the engines, a part knocked down),
@@ -1227,6 +1233,18 @@ export class Vehicle {
     this.commandedValid = false;
     this.leftWith = Infinity;
     this.blowWith = null;
+    this.leftFor = 0;
+  }
+
+  /**
+   * Whoever flew it has got out. One in the air and going somewhere goes on as it goes, its speed and its course kept with nobody
+   * to brake it or to lift its nose over the ground, until somebody has its controls, it hits something, or `LEFT_FAR`. Whether
+   * it does.
+   */
+  flyOn(): boolean {
+    if (!this.airborne || this.cruise <= HANGS) return false;
+    this.leftFor = LEFT_FAR;
+    return true;
   }
 
   /** Write the held pose onto the body and the drawn group: the frame's matrix now, times the pose. */
@@ -3907,6 +3925,8 @@ export class Vehicle {
       if (this.blowWith) this.restOfBlow(physics);
     }
     this.commandedValid = false;
+    this.leftFor = drive || this.justHit > 0 ? 0 : Math.max(0, this.leftFor - this.cruise * dt);
+    const left = this.leftFor > 0;
     // Space has the room for twice the speed the ground shows.
     // With the wings open, a chassis with a wing_open_speed_factor pays it off the top (eased in as they open).
     const over = this.space ? 2 : 1;
@@ -3926,7 +3946,7 @@ export class Vehicle {
       this.cruise = this.cruise < want ? Math.min(want, this.cruise + s.accel * dt) : Math.max(want, this.cruise - s.brake * dt);
     } else if (throttle > 0) this.cruise = lowered ? Math.max(top, this.cruise - s.brake * dt) : Math.min(top, this.cruise + s.accel * dt);
     else if (throttle < 0) this.cruise = Math.max(0, this.cruise - s.brake * dt);
-    else if (!drive) this.cruise = Math.max(0, this.cruise - s.brake * 0.5 * dt);
+    else if (!drive && !left) this.cruise = Math.max(0, this.cruise - s.brake * 0.5 * dt);
     // Open wings cost their share of the top speed with W up as well (a ship launched at full speed, its wings then
     // opening): a cruise between the open top and the closed one eases down at the brake. A coast above the closed
     // top after a boost is left as it always was. A pilot's coast above a lowered top eases down the same way (an
@@ -4012,7 +4032,7 @@ export class Vehicle {
         const belly = this.pos.y + s.bounds.min[1] - this.wingBelow + fwd.y * ahead;
         if (gAhead + minH > belly) toGround = Math.min(toGround, THREE.MathUtils.clamp(((belly - gAhead) / minH) * 2.5, 0, 2.5));
       }
-      const tooLow = !this.space && (hw < minH || toGround < 2.5);
+      const tooLow = !this.space && !left && (hw < minH || toGround < 2.5);
       // Pass 3, wave 2 (maker B): a ship's ceiling is the dial over the low deck (`SHIP_CEILING.now`), read as a field.
       const tooHigh = !this.space && h > (s.fly!.deck === true ? SHIP_CEILING.now : s.fly!.ceiling);
       const slack = Math.abs(stick.y) < 0.15;
@@ -4037,6 +4057,7 @@ export class Vehicle {
     if (!this.groundByPilot && (inGround || (!this.space && h < s.fly!.floor * 0.5 && fwd.y < -0.05 && this.cruise > 8))) {
       this.crashed = this.invulnerable ? 0 : Math.max(this.cruise, inGround ? 8 : 0);
       this.cruise = 0;
+      this.leftFor = 0;
       this.airborne = false;
       body.setGravityScale(1, true);
       e.set(0, this.heading, 0, 'YXZ');
@@ -4063,7 +4084,7 @@ export class Vehicle {
     // out, and under the older springs rule, it sinks as it always did.
     const vtol = SHIP_GROUND.rule === 'landing' && this.powered ? (drive?.down ? -1.5 : drive?.up ? 1.5 : 0) : -1.5;
     if (this.cruise < 8 && !this.space) tmp.y += this.cruise < 2 ? vtol : THREE.MathUtils.clamp((minH - hw) * 1.5, -2, 4);
-    const noLower = !this.groundByPilot && !this.space && h < s.fly!.floor + 0.5;
+    const noLower = !this.groundByPilot && !this.space && !left && h < s.fly!.floor + 0.5;
     if (noLower && tmp.y < 0) tmp.y = 0;
     // Never ask the engine for more than it will move a body (a boost in space asks 440): the cut would read as a hit.
     if (tmp.lengthSq() > BODY_SPEED_CAP * BODY_SPEED_CAP) tmp.setLength(BODY_SPEED_CAP);

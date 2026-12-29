@@ -288,8 +288,7 @@ export class ShipContacts {
     const id = def?.id ?? v.spec.id;
     const family = familyOf(type?.hull ?? id);
     const b = v.spec.bounds;
-    // The manifest's class: VehicleDef.class, else the "(class)" the garage writes after a ship's label.
-    const cls = (def as { class?: string } | null)?.class ?? /\((\w+)\)\s*$/.exec(def?.label ?? '')?.[1];
+    const cls = def?.class;
     const fitDef = (type ? this.data?.chassis(type.chassis)?.fit : null) ?? def?.fit ?? null;
     const rows = this.data?.chassis(this.chassisNameOf(v, type))?.slots ?? {};
     const slots: StatInput['slots'] = {};

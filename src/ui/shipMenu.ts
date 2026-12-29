@@ -1,6 +1,6 @@
 // The ship menu: what a pilot or a passenger can do with the ship they are in that no key does.
-// Aboard a multi-crew ship E takes and leaves the controls and steps out, so the way into space
-// and back is chosen here, and the passengers' way off the ship in space; the pilot's jump to
+// Aboard a multi-crew ship E only takes and leaves the controls, so the way out of its rooms is here,
+// the way into space and back is chosen here, and the passengers' way off the ship in space; the pilot's jump to
 // hyperspace starts here (the System Map) and is cancelled here during its countdown; a station's
 // dock is asked for and left here, and where there is one, the ultra cruise is switched on here.
 //
@@ -58,6 +58,10 @@ export interface ShipStatus {
   aboard?: DockRow;
   /** The ultra cruise row, filled by whatever owns the cruise; absent where there is none. */
   cruise?: DockRow;
+  /** The way out of a ship with rooms, which the use key never is. Absent, and the row not shown, in a seat, which is left by that key. */
+  leave?: DockRow;
+  /** Aboard a ship another player flies: the way out is the only row that is this player's to press, so it is the only one shown. */
+  guest?: boolean;
   /** km/h. */
   speed: number;
 }
@@ -96,9 +100,13 @@ export interface ShipSource {
   aboard?(): void;
   /** The cruise row. */
   cruise?(): void;
+  /** The way out of the rooms. */
+  leave?(): void;
 }
 
-type Row = 'space' | 'land' | 'eject' | 'hyperspace' | 'dock' | 'board' | 'aboard' | 'cruise';
+type Row = 'leave' | 'space' | 'land' | 'eject' | 'hyperspace' | 'dock' | 'board' | 'aboard' | 'cruise';
+/** The rows a guest aboard another player's ship is not shown. */
+const CREW_ROWS: readonly Row[] = ['space', 'land', 'eject', 'hyperspace', 'dock', 'cruise'];
 
 export class ShipMenu {
   readonly root: HTMLElement;
@@ -106,6 +114,7 @@ export class ShipMenu {
   private timer: number | null = null;
   private readonly title: HTMLElement;
   private readonly status: HTMLElement;
+  private readonly hint: HTMLElement;
   private readonly rows: Record<Row, { button: HTMLButtonElement; why: HTMLElement }>;
   /** Where to land, when the planet below has landing places; the names it holds now, so it is written only when they change. */
   private readonly landing: HTMLSelectElement;
@@ -124,6 +133,7 @@ export class ShipMenu {
         </div>
         <div class="ship-body">
           <p class="ship-status"></p>
+          <div class="ship-action hidden"><button data-do="leave">Leave the ship</button><span class="why"></span></div>
           <div class="ship-action"><button data-do="space">Go to space</button><span class="why"></span></div>
           <div class="ship-action"><button data-do="land">Land</button><select class="ship-landing hidden" aria-label="Where to land"></select><span class="why"></span></div>
           <div class="ship-action"><button data-do="eject">Eject</button><span class="why"></span></div>
@@ -138,11 +148,12 @@ export class ShipMenu {
     parent.appendChild(this.root);
     this.title = this.root.querySelector('.ship-title')!;
     this.status = this.root.querySelector('.ship-status')!;
+    this.hint = this.root.querySelector('.menu-hint')!;
     const row = (key: Row) => {
       const button = this.root.querySelector<HTMLButtonElement>(`button[data-do="${key}"]`)!;
       return { button, why: button.parentElement!.querySelector<HTMLElement>('.why')! };
     };
-    this.rows = { space: row('space'), land: row('land'), eject: row('eject'), hyperspace: row('hyperspace'), dock: row('dock'), board: row('board'), aboard: row('aboard'), cruise: row('cruise') };
+    this.rows = { leave: row('leave'), space: row('space'), land: row('land'), eject: row('eject'), hyperspace: row('hyperspace'), dock: row('dock'), board: row('board'), aboard: row('aboard'), cruise: row('cruise') };
     this.rows.space.button.addEventListener('click', () => this.source.goToSpace());
     this.landing = this.root.querySelector<HTMLSelectElement>('.ship-landing')!;
     this.rows.land.button.addEventListener('click', () => this.source.land(this.landingNames ? Number(this.landing.value) : undefined));
@@ -157,7 +168,7 @@ export class ShipMenu {
       if (this.open) this.update();
     });
     // Docking, boarding and the cruise change what their own row says the moment they are pressed, as the jump does.
-    for (const key of ['dock', 'board', 'aboard', 'cruise'] as const) {
+    for (const key of ['dock', 'board', 'aboard', 'cruise', 'leave'] as const) {
       this.rows[key].button.addEventListener('click', () => {
         this.source[key]?.();
         if (this.open) this.update();
@@ -206,14 +217,17 @@ export class ShipMenu {
       r.button.disabled = why !== null;
       r.why.textContent = why ?? '';
     };
-    // The one row that comes and goes: with nothing clamped to this ship there is nothing to cross
-    // into, and a dead row saying so on every ship in a game played alone would be noise.
-    const showBoard = (row: DockRow | null, key: 'board' | 'aboard' = 'board') => {
+    // The rows that come and go: with nothing clamped to this ship there is nothing to cross into, and a dead
+    // row saying so on every ship in a game played alone would be noise.
+    const showBoard = (row: DockRow | null, key: 'board' | 'aboard' | 'leave' = 'board') => {
       this.rows[key].button.parentElement!.classList.toggle('hidden', !row);
       if (!row) return;
       set(key, row.label, row.why);
       if (row.why === null && row.note) this.rows[key].why.textContent = row.note;
     };
+    showBoard(s?.leave ?? null, 'leave');
+    for (const key of CREW_ROWS) this.rows[key].button.parentElement!.classList.toggle('hidden', !!s?.guest);
+    this.hint.classList.toggle('hidden', !!s?.guest);
     if (!s) {
       showBoard(null);
       showBoard(null, 'aboard');
@@ -226,6 +240,14 @@ export class ShipMenu {
       set('hyperspace', 'Hyperspace…', 'not in a ship');
       set('dock', 'Dock', 'not in a ship');
       set('cruise', 'Cruise', 'not in a ship');
+      return;
+    }
+    if (s.guest) {
+      showBoard(null);
+      showBoard(null, 'aboard');
+      this.showLandings([]);
+      this.title.textContent = `${s.ship} · aboard as a guest`;
+      this.status.textContent = 'Another player flies this ship.';
       return;
     }
     this.title.textContent = `${s.ship} · ${s.role === 'pilot' ? 'at the controls' : 'aboard as a passenger'}`;
@@ -246,7 +268,7 @@ export class ShipMenu {
     set(
       'eject',
       s.planetName ? (s.role === 'pilot' ? `Eject to ${s.planetName}, leaving the ship` : `Eject to ${s.planetName}`) : 'Eject',
-      !s.inSpace ? 'only in space: on a planet, step out' : s.planetName ? null : 'no planet below',
+      !s.inSpace ? 'only in space: on a planet, leave the ship' : s.planetName ? null : 'no planet below',
     );
     // The jump: the System Map to pick where, "Cancel the jump" while it counts down, nothing while it runs.
     const jump = s.jump ?? { canJump: s.inSpace ? (pilotOnly ?? 'not available in this build') : 'only in space', counting: null, busy: false };

@@ -255,8 +255,7 @@ export function buildOursWeapons(rows, weapons, deps) {
     out.push({
       id, template, class: like.class, model: r.model, file: r.file, bounds: r.bounds, length: Number(weaponLength(r.bounds).toFixed(2)),
       name: row.name, description: null, slots: like.slots ?? null, ...(r.icon !== undefined ? { icon: r.icon } : {}),
-      // The game's hilts are centred on the grip near enough for a blade to begin half a hilt up; one of ours need not be.
-      ...(like.blade ? { blade: { ...like.blade, from: Math.max(r.bounds.min[1], r.bounds.max[1]) } } : {}),
+      ...(like.blade ? { blade: like.blade } : {}),
       ...(like.fx ? { fx: like.fx } : {}), ours: true, like: like.template,
     });
   }

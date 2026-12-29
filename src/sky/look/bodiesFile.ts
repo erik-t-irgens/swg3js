@@ -125,7 +125,7 @@ export interface BodiesFile {
   grounds: Record<string, string>;
 }
 
-/** Row 23d: one body of a zone of his, as the viewer's Place tab has it (its start with his edits over it) and its name. */
+/** Row 23d: one body of a zone of his, as its page of the viewer has it (its start with his edits over it) and its name. */
 export interface AddedZoneBody {
   name: string;
   yaw: number;
@@ -149,7 +149,7 @@ export interface AddedZoneDesign {
 export const ADDED_ZONE = /^space_[a-z0-9_]{1,40}$/;
 /** The most zones and bodies a file is read with: far more than a page makes, few enough that a hand-edited file stays cheap. */
 export const ADDED_ZONE_LIMITS = { zones: 32, bodies: 64 } as const;
-/** His zone sun's ranges (the viewer's Place tab offers a yaw of a turn either way, a pitch short of straight up or down, 0 to 3). */
+/** His zone sun's ranges (the viewer offers a yaw of a turn either way, a pitch short of straight up or down, 0 to 3). */
 export const ADDED_SUN_RANGE = { yaw: [-720, 720], pitch: [-90, 90], brightness: [0, 8] } as const;
 
 /** One zone of his made safe, or null where nothing of it can be read. */
@@ -415,7 +415,7 @@ export function cleanBodiesFile(raw: unknown): { file: BodiesFile | null; why: s
       continue;
     }
     const c = cleanSpacePlace(p, count);
-    // (pass 2, wave 6) a ground place keeps what the Place tab moves there: no distance, and a sun's or moon's size alone (its
+    // (pass 2, wave 6) a ground place keeps what its page of the viewer moves there: no distance, and a sun's or moon's size alone (its
     // direction is the day's)
     if (c && GROUND_PLACE.test(id)) {
       delete c.distance;

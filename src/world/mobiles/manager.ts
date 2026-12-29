@@ -21,7 +21,7 @@ import type { Effects } from '../../combat/effects';
 import type { Hittable, Living } from '../../combat/kit';
 import { GUNS, gunTypeFor } from '../../combat/guns';
 import { Character } from '../../player/character';
-import type { WeaponCatalogue } from '../../player/weapons';
+import { bladeStart, type WeaponCatalogue } from '../../player/weapons.ts';
 import { Mobile, type MobileContext, type MobileEquipment, type MobileExtras, type MobileSpawn } from './mobile';
 import { loadsBehindScreen, MOBILE_CACHE, MobileAssets, wakeLoads, type ModelAsset, type PackAsset } from './assets';
 import { armedRoles, carryWeaponFor, chooseWeapon, decideArms, forcedArmsRefusal, SABER_SWINGS, type OwnArms } from './arms';
@@ -1051,7 +1051,6 @@ export class MobileManager {
     // A thing with no model of its own (a dancer's prop that is a particle effect) has nothing to
     // prepare: the group is empty, and preparing an empty group would key the cache on null.
     if (def.file) await this.weaponReady(def.file, model);
-    const b = def.bounds;
     const saber = decided.hold === 'saber';
     const color = saber ? (/sith|dark|inquisitor/.test(entry.id) ? DARK_BLADE : LIGHT_BLADES[Math.floor(rand() * LIGHT_BLADES.length)]) : 0xffffff;
     return {
@@ -1062,7 +1061,7 @@ export class MobileManager {
         kind: decided.hold,
         gun: decided.hold === 'gun' ? (GUNS[gunTypeFor(def, def.class)] ?? null) : null,
         length: def.length || 0.6,
-        hiltTop: b ? Math.abs(b.max[1] - b.min[1]) / 2 : 0.13,
+        hiltTop: bladeStart(def, 0.13),
         blade: saber && def.blade ? { length: def.blade.length, width: def.blade.width, open: def.blade.open, close: def.blade.close } : null,
         color,
         // The style it swings, drawn from the same seed after the colour (so a seed's colour is what it

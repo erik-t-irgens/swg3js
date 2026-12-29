@@ -1,0 +1,15 @@
+{
+ "note": "The escape hatches SOE's server stood in the rooms of the ships a player can walk about in: the room, the place and the two axes of the turn, in the hull's own frame. Numbers and names only.",
+ "template": "object/tangible/ship/interior_components/shared_escape_pod_hatch.iff",
+ "ships": {
+  "decimator": [{"cell":"storage2","place":[-8.9821,0.3025,-2.4989],"up":[0,1,0],"ahead":[1,0,0]},{"cell":"storage2","place":[10.2097,0.935,-1.5699],"up":[0,1,0],"ahead":[0,0,-1]},{"cell":"storage2","place":[8.8675,0.3025,-2.4911],"up":[0,1,0],"ahead":[1,0,0.00001]}],
+  "gunship_imperial": [{"cell":"techsb","place":[2.4698,3.3686,22.3119],"up":[1,-0.00218,-0.00002],"ahead":[0.00004,0.00649,0.99998]}],
+  "gunship_neutral": [{"cell":"hall2","place":[-8.0006,-1.6664,-23.0302],"up":[0,1,0],"ahead":[0.99994,0,0.01078]},{"cell":"hall2","place":[-7.9956,-1.6651,-17.0327],"up":[0,1,0],"ahead":[0.99996,0,-0.0092]},{"cell":"bridge","place":[5.9492,3.3356,-22.117],"up":[0,1,0],"ahead":[0,0,1]}],
+  "gunship_rebel": [{"cell":"hall4","place":[-1.9974,-2.1028,-15.7747],"up":[0,1,0],"ahead":[1,0,0.00079]},{"cell":"hall4","place":[1.9052,-2.0705,-15.6974],"up":[0,1,0],"ahead":[-0.99978,0,0.02079]}],
+  "sorosuub_space_yacht": [{"cell":"lobby","place":[6.8895,-3.3927,22.0257],"up":[-0.52269,0.85252,0],"ahead":[-0.85252,-0.52269,0]}],
+  "y8_mining_ship": [{"cell":"escape2","place":[-5.0883,19.5315,14.5182],"up":[0,1,0],"ahead":[0,0,1]},{"cell":"escape1","place":[5.1014,19.4998,14.5232],"up":[0,1,0],"ahead":[0,0,1]}],
+  "ykl37r": [{"cell":"airlock","place":[-19.391,-1.184,-3.955],"up":[0,1,0],"ahead":[1,0,0]}],
+  "yt1300": [{"cell":"hall1","place":[11.6066,-0.5881,1.0166],"up":[0,1,0],"ahead":[-0.03,0,-0.99955]}],
+  "yt2400": [{"cell":"hall3","place":[11.0616,1.0183,3.9949],"up":[0,1,0],"ahead":[-0.00841,0,-0.99996]}]
+ }
+}

@@ -1,4 +1,4 @@
-// A ground sky's place he moved or sized on the viewer's Place tab reaches the game (the GPU port's pass 2, wave 6, maker K):
+// A ground sky's place he moved or sized on its page of the viewer reaches the game (the GPU port's pass 2, wave 6, maker K):
 // the viewer's Save to game (`viewer/gameBodies.mjs`' `groundPlacesForGame`) writes SWG's slots' and celestials' sizes and a
 // celestial's (or a second body's) yaw and pitch, the game's reader keeps them (`bodiesFile.ts`, where the base's reader dropped
 // every place but a space one), and `groundPlaces.ts` lays them over the sky file before the sky is made (`World.loadSky`).

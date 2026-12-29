@@ -325,12 +325,13 @@ b { color: var(--accent); font-weight: 600; }
 .cat-group summary { display: flex; align-items: baseline; gap: 8px; padding: 7px 10px; cursor: pointer; list-style: none; user-select: none; }
 .cat-group summary::-webkit-details-marker { display: none; }
 .cat-group summary::before { content: '▸'; color: var(--muted); font-size: 10px; width: 10px; flex: none; }
-.cat-group[open] summary::before { content: '▾'; }
+.cat-group[open] > summary::before { content: '▾'; }
 .cat-group summary:hover .cat-label { color: var(--text); }
 .cat-label { font-size: 12px; letter-spacing: 0.1em; font-weight: 600; color: var(--accent); text-transform: uppercase; }
 .cat-count { font-size: 10px; color: var(--text); background: color-mix(in srgb, var(--pool) 30%, transparent); border-radius: 8px; padding: 1px 7px; }
 .cat-note { font-size: 11px; color: var(--muted); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#garage .wardrobe-panel, #npcs .wardrobe-panel { width: min(1040px, 96vw); }
+#garage .wardrobe-panel, #npcs .wardrobe-panel { width: min(1120px, 96vw); }
+#garage .wardrobe-body, #npcs .wardrobe-body { scrollbar-color: color-mix(in srgb, var(--pool) 70%, transparent) transparent; }
 .cat-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 3px; padding: 2px 8px 8px; }
 .cat-grid .cat-wide { grid-column: 1 / -1; }
 .cat-item { display: flex; align-items: center; gap: 6px; padding: 3px 6px; font-size: 12px; border-radius: 4px; background: color-mix(in srgb, var(--ink) 3%, transparent); min-width: 0; }
@@ -344,16 +345,36 @@ b { color: var(--accent); font-weight: 600; }
 .cat-hands button.on { background: color-mix(in srgb, var(--pool) 65%, transparent); border-color: var(--accent); }
 .cat-hands select { font-size: 10px; padding: 2px 2px; max-width: 46px; background: color-mix(in srgb, var(--void) 30%, transparent); color: var(--text); border: 1px solid var(--panel-border); border-radius: 3px; }
 .cat-badge { font-size: 10px; color: var(--accent); }
+/* The spawner's two tabs (`spawnRow`): the name over a quieter line, wrapped rather than cut, with nothing beside it but the button that stands one. */
+.cat-section { margin: 14px 2px 4px; font-size: 13px; font-weight: 600; letter-spacing: 0.04em; color: var(--text); }
+.cat-section:first-child { margin-top: 2px; }
+.cat-section small { margin-left: 8px; font-size: 11px; font-weight: 400; letter-spacing: 0; color: var(--muted); }
+#garage .cat-grid, #npcs .cat-grid { grid-template-columns: repeat(auto-fill, minmax(236px, 1fr)); gap: 5px; }
+#garage .cat-name, #npcs .cat-name { white-space: normal; overflow-wrap: anywhere; font-size: 13px; line-height: 1.25; }
+#npcs .cat-name small { font-size: 10px; }
+.spawn-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 3px 8px; align-items: center; padding: 6px 8px; align-content: start; }
+.spawn-row .cat-more { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; min-width: 0; }
+.spawn-row .cat-sub { flex: 1; min-width: 0; font-size: 11px; line-height: 1.25; color: var(--muted); }
+.spawn-row .cat-hands.below { grid-column: 1 / -1; min-width: 0; }
+.spawn-row .cat-hands button, .spawn-row .cat-hands select, .mob-row .cat-hands button { font-size: 11px; }
+.spawn-row .cat-hands select { max-width: 74px; }
+.spawn-row .cat-hands.below select { flex: 1; width: 100%; min-width: 0; max-width: none; }
+.spawn-row .cat-hands.main button, .mob-row .cat-hands button[data-spawn] { padding: 3px 10px; background: color-mix(in srgb, var(--pool) 50%, transparent); }
+/* Nothing out, nothing to clear: the button comes with the count. */
+.spawn-row:not(.held) .cat-hands button[data-ship-clear], .spawn-row:not(.held) .cat-hands button[data-hull-clear], .spawn-row:not(.held) .cat-hands button[data-eow-clear] { display: none; }
+.cat-under { margin: 6px 2px 0; font-size: 11px; font-weight: 600; color: var(--muted); }
+.cat-pick { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; padding: 6px 2px 2px; font-size: 12px; color: var(--muted); }
+.cat-pick select { margin-left: 4px; padding: 3px 5px; font-size: 12px; background: color-mix(in srgb, var(--void) 30%, transparent); color: var(--text); border: 1px solid var(--panel-border); border-radius: 4px; }
 /* The NPC tab: the find box, the category chips and the rows' states; group buttons in the heading. */
-#npcs .wardrobe-header { flex-wrap: wrap; row-gap: 6px; }
+#garage .wardrobe-header, #npcs .wardrobe-header { flex-wrap: wrap; row-gap: 6px; }
 #npcs .wardrobe-header .count { min-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#npcs .wardrobe-header .find { flex: none; width: 170px; padding: 4px 8px; font-size: 11px; background: color-mix(in srgb, var(--void) 30%, transparent); color: var(--text); border: 1px solid var(--panel-border); border-radius: 4px; }
+#npcs .wardrobe-header .find { flex: none; width: 200px; padding: 4px 8px; font-size: 11px; background: color-mix(in srgb, var(--void) 30%, transparent); color: var(--text); border: 1px solid var(--panel-border); border-radius: 4px; }
 #npcs .ready-only { flex: none; display: flex; align-items: center; gap: 4px; font-size: 11px; color: var(--muted); cursor: pointer; }
 .mob-chips { flex: 1 0 100%; display: flex; flex-wrap: wrap; gap: 3px; }
-#npcs .wardrobe-header .mob-chip { padding: 2px 9px; font-size: 10px; background: color-mix(in srgb, var(--void) 30%, transparent); border-radius: 10px; color: var(--muted); }
-#npcs .wardrobe-header .mob-chip.on { background: color-mix(in srgb, var(--pool) 55%, transparent); color: var(--text); border-color: var(--accent); }
+.wardrobe-header .mob-chip { padding: 3px 11px; font-size: 11px; background: color-mix(in srgb, var(--void) 30%, transparent); border-radius: 10px; color: var(--muted); }
+.wardrobe-header .mob-chip.on { background: color-mix(in srgb, var(--pool) 55%, transparent); color: var(--text); border-color: var(--accent); }
 .mob-missing { padding: 12px; font-size: 12px; color: var(--muted); }
-.cat-group summary .group-actions { flex: none; display: flex; align-items: center; gap: 4px; margin-left: auto; }
+.cat-group summary .group-actions { flex: none; align-self: center; display: flex; align-items: center; gap: 4px; margin-left: auto; }
 .cat-group summary .group-actions button { padding: 1px 7px; font-size: 10px; background: color-mix(in srgb, var(--pool) 20%, transparent); color: var(--text); border: 1px solid var(--panel-border); border-radius: 3px; cursor: pointer; }
 .cat-group summary .group-actions button:hover { border-color: var(--accent); }
 .mob-row.unavailable .cat-name { color: var(--muted); opacity: 0.6; }
@@ -525,7 +546,7 @@ b { color: var(--accent); font-weight: 600; }
 .force-name { font-weight: 600; }
 .force-name small { display: block; font-weight: 400; font-size: 10px; color: var(--muted); letter-spacing: 0.04em; }
 .force-blurb { color: var(--muted); font-size: 11px; line-height: 1.4; }
-#garage .wardrobe-header .find { flex: none; width: 140px; padding: 4px 8px; font-size: 11px; background: color-mix(in srgb, var(--void) 30%, transparent); color: var(--text); border: 1px solid var(--panel-border); border-radius: 4px; }
+#garage .wardrobe-header .find { flex: none; width: 200px; padding: 4px 8px; font-size: 11px; background: color-mix(in srgb, var(--void) 30%, transparent); color: var(--text); border: 1px solid var(--panel-border); border-radius: 4px; }
 #garage .weapons-row select { flex: none; font-size: 10px; padding: 3px 4px; background: color-mix(in srgb, var(--void) 30%, transparent); color: var(--text); border: 1px solid var(--panel-border); border-radius: 4px; }
 #garage .weapons-row em { color: var(--muted); font-style: normal; font-size: 10px; }
 #garage .hint { padding: 12px; font-size: 12px; color: var(--muted); }
@@ -746,9 +767,6 @@ b { color: var(--accent); font-weight: 600; }
 #ship-hud .comms-line { padding: 4px 12px; background: var(--panel); border: 1px solid var(--panel-border); border-radius: 5px; font-size: 13px; line-height: 1.4; text-align: center; text-shadow: 0 1px 2px var(--void); }
 #ship-hud .comms-line .who { font-weight: 600; }
 #ship-hud .status { position: absolute; left: 50%; bottom: 128px; transform: translateX(-50%); padding: 3px 10px; background: var(--panel); border: 1px solid var(--panel-border); border-radius: 5px; font-family: ui-monospace, Menlo, monospace; font-size: 11px; white-space: nowrap; }
-.cat-hands select.ship-tier { max-width: 40px; }
-.cat-hands select.ship-side { max-width: 92px; }
-.ship-row .cat-name small { color: var(--muted); }
 
 /* The Escape menu: a nav down the left, a page on the right. */
 #menu .menu-panel { width: min(1040px, 94vw); height: min(720px, 90vh); display: flex; background: var(--panel); border: 1px solid var(--panel-border); border-radius: 10px; overflow: hidden; }

@@ -157,7 +157,7 @@ export function skyPlacesOf(world: string, d: SkyPlaceSource | null): Map<string
       out.set(id, { id, slot: 'celestial', index: i, sizeDeg: squareDegrees(c.size), picture: name, sheet: false });
     });
   }
-  // (the sky round's fixer) an extra place's size his Place tab set (`placeSizes`, laid by `groundPlaces.ts`), else its start
+  // (the sky round's fixer) an extra place's size he set on its page of the viewer (`placeSizes`, laid by `groundPlaces.ts`), else its start
   const own = d?.placeSizes ?? null;
   for (const e of EXTRA_PLACES) {
     if (e.zone !== world || out.has(e.id) || e.kind === 'body') continue;

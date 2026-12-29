@@ -37,18 +37,18 @@ export interface BladeDef {
   open: number;
   close: number;
   light?: { color?: number[]; range?: number[]; time?: number[] };
-  /** The end of the hilt it leaves, up from the grip: on a hilt of ours alone, which may hang unevenly on its grip. */
-  from?: number;
 }
 
 /**
- * How far up from the grip a blade begins: where its hilt says, else half the hilt's own height, a hilt of the game's
- * being taken as centred on its grip. A box's corners are read componentwise, since a mesh's box chunk holds the larger
- * corner first and packs converted before that was learnt carry the two the other way about. `none` where it has no box.
+ * How far up from the grip a blade begins: at the hilt's end, or half the hilt's own height up where that is lower. Most
+ * hilts hang a little low on their grip, and half their height up is as much as 4 cm of air past their end. A few hang
+ * high, and there half their height is inside a raised rim, which is where such a hilt's blade comes from. A box's corners
+ * are read componentwise, since a mesh's box chunk holds the larger corner first and packs converted before that was
+ * learnt carry the two the other way about. `none` where it has no box.
  */
-export function bladeStart(def: { bounds?: { min: number[]; max: number[] }; blade?: { from?: number } }, none: number): number {
+export function bladeStart(def: { bounds?: { min: number[]; max: number[] } }, none: number): number {
   const b = def.bounds;
-  return def.blade?.from ?? (b ? Math.abs(b.max[1] - b.min[1]) / 2 : none);
+  return b ? Math.min(Math.max(b.min[1], b.max[1]), Math.abs(b.max[1] - b.min[1]) / 2) : none;
 }
 
 /** Whether a class is a lightsaber of any grip (one hand, two, or the double-bladed staff). */

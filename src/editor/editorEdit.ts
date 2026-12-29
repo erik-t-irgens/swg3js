@@ -30,6 +30,7 @@ import type { PlacedObject } from '../world/layoutStream.ts';
 import { PLACEMENT_LIMITS, scaleOf, toGame, mintPlacementId, placementKey, type BatchFileKind, type EditFileKind, type PlacementLayer, type PlacementRow } from '../story/placements.ts';
 import { rowMoved, followClear } from '../world/permanentEdit.ts';
 import { clearRadius, patchOfBounds } from '../world/housePlace.ts';
+import { houseGround } from '../world/deeds.ts';
 import { applyHoldManyIn, manyHoldAsk, manyHoldState, tumbleAxes, type HeldThing, type ManyHoldKind } from '../world/placeHold.ts';
 import type { BatchEdit, EditRow } from '../world/placementEdits.ts';
 import { EDITOR_TUNE } from './editorTune.ts';
@@ -1350,7 +1351,7 @@ export class EditorEdits {
   /** The flora a row keeps off by the placing rule at a size: a building's patch, nothing for a prop. */
   private ruleClear(row: PlacementRow, box: { min: number[]; max: number[] }, s: readonly [number, number, number]): number {
     if (row.kind !== 'building') return 0;
-    return clearRadius(patchOfBounds({ min: [box.min[0] * s[0], box.min[1] * s[1], box.min[2] * s[2]], max: [box.max[0] * s[0], box.max[1] * s[1], box.max[2] * s[2]] }));
+    return clearRadius(houseGround(row.model ?? '', patchOfBounds({ min: [box.min[0] * s[0], box.min[1] * s[1], box.min[2] * s[2]], max: [box.max[0] * s[0], box.max[1] * s[1], box.max[2] * s[2]] })));
   }
 
   /**

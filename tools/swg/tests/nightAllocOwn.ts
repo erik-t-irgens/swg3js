@@ -40,7 +40,8 @@ const renderer: Any = { getRenderTarget: () => null, setRenderTarget() {}, rende
 const { draftSystem: draftOf } = await import('../../../src/sky/system/drafts.js');
 const { skyMotionFor: motionFor, SKY_MOTION: MOTION_NOW } = await import('../../../src/sky/system/skyMotion.ts');
 const karthakk: Any = JSON.parse(JSON.stringify(draftOf('karthakk')));
-karthakk.bodies.find((b: Any) => b.id === 'spine').drawn = true;
+// (with a light and a width of its own, both fractions, which the band multiplies by each frame)
+Object.assign(karthakk.bodies.find((b: Any) => b.id === 'spine'), { drawn: true, brightness: 7.3, width: 0.07 });
 const beltMotion = motionFor({ karthakk }, 'lok', 'lok', { sun: { size: 0.6 }, moon: { size: 0.5 }, celestials: [] })!;
 beltMotion.at({ count: 1000.25 });
 MOTION_NOW.now = beltMotion;

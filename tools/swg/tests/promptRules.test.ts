@@ -424,9 +424,15 @@ const fill = (s: ReturnType<typeof newPromptState>) => fillActions(s, slots);
 
 {
   const out = fill(at({ aboard: true }));
-  ok(out === 1 && words(out)[0] === PROMPT_WORDS.stepOut, 'aboard a ship: step out');
+  ok(out === 0, 'aboard a ship, away from its controls: the use key is nothing, and never the way out');
+  const menu = fill(at({ aboard: true, shipMenu: 'here' }));
+  ok(menu === 1 && words(menu)[0] === PROMPT_WORDS.shipMenu, 'the ship menu, which has the way out, is what is offered');
   const controls = fill(at({ aboard: true, atControls: true }));
   ok(words(controls)[0] === PROMPT_WORDS.takeControls, 'aboard, at the controls: take them');
+  const hatch = fill(at({ aboard: true, atHatch: true }));
+  ok(hatch === 1 && words(hatch)[0] === PROMPT_WORDS.escapeHatch, 'aboard, beside an escape hatch: the way out by it');
+  const both = fill(at({ aboard: true, atControls: true, atHatch: true }));
+  ok(both === 1 && words(both)[0] === PROMPT_WORDS.takeControls, 'and where the controls are in reach as well, the controls');
 }
 
 {
@@ -492,11 +498,9 @@ const fill = (s: ReturnType<typeof newPromptState>) => fillActions(s, slots);
 // --- two things at once -------------------------------------------------------------------------------
 
 {
-  // A lift shaft inside a ship: both want the same key. The one underfoot wins, exactly as the long
-  // line decided it, and the way out is not offered under the same cap with other words.
+  // A lift shaft inside a ship: the one underfoot has the key.
   const n = fill(at({ lift: true, aboard: true }));
   ok(n === 1 && words(n)[0] === PROMPT_WORDS.lift, `a lift aboard a ship: the lift wins (${show(n).join(', ')})`);
-  ok(!words(n).includes(PROMPT_WORDS.stepOut), 'a lift aboard a ship: the way out is not shown twice on one key');
 }
 
 {
@@ -517,7 +521,8 @@ const fill = (s: ReturnType<typeof newPromptState>) => fillActions(s, slots);
     ['a starport', { travel: 'terminal' as const }, PROMPT_WORDS.ticketTerminal],
     ['a speeder', { near: 'mount' as const }, PROMPT_WORDS.mount],
     ['a ship with a room', { near: 'board' as const }, PROMPT_WORDS.board],
-    ['a ship aboard', { aboard: true }, PROMPT_WORDS.stepOut],
+    ["a ship's controls", { aboard: true, atControls: true }, PROMPT_WORDS.takeControls],
+    ["a ship's escape hatch", { aboard: true, atHatch: true }, PROMPT_WORDS.escapeHatch],
   ] as [string, Record<string, unknown>, string][]) {
     const n = fill(at({ gate: 'travel', ...fields }));
     ok(n === 1 && words(n)[0] === want, `a gate and ${what} at once: ${what} keeps the key (${show(n).join(', ')})`);

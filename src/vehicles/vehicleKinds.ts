@@ -16,21 +16,25 @@
 // Pure, so node loads it (`tools/swg/tests/vehicleKinds.test.ts`).
 import { vehicleKindOf, type VehicleKind } from './vehicle.ts';
 import { isPod } from './podSeat.ts';
+import { titleOf } from './garageNames.ts';
 import { RACE_BASE, RACE_BIKE_SIZES, RACE_TUNE } from './raceTune.ts';
 
 /** A row: the kind, and `air` for a flyer that is an aircraft rather than a hover car. */
 export interface VehicleKindRow {
   kind: VehicleKind;
   air?: true;
-  /** What the garage calls it, for one whose id says nothing to anybody; left out, the id with its underscores as spaces. */
-  name?: string;
+  /** A speeder sat in rather than astride (a landspeeder, a skiff, a transport): what the garage lists it among and nothing else. */
+  seated?: true;
+  /** What the player reads for it. */
+  name: string;
 }
 
-const POD: VehicleKindRow = { kind: 'podracer' };
-const BIKE: VehicleKindRow = { kind: 'speederbike' };
-const GROUND: VehicleKindRow = { kind: 'ground' };
-const HOVER: VehicleKindRow = { kind: 'flyer' };
-const AIR: VehicleKindRow = { kind: 'flyer', air: true };
+const pod = (name: string): VehicleKindRow => ({ kind: 'podracer', name });
+const bike = (name: string): VehicleKindRow => ({ kind: 'speederbike', name });
+const car = (name: string): VehicleKindRow => ({ kind: 'speederbike', seated: true, name });
+const walker = (name: string): VehicleKindRow => ({ kind: 'ground', name });
+const hover = (name: string): VehicleKindRow => ({ kind: 'flyer', name });
+const air = (name: string): VehicleKindRow => ({ kind: 'flyer', air: true, name });
 
 /**
  * The gallery's vehicles by their garage id (the gallery label), each with the kind it is: 65 of the game's and one
@@ -40,88 +44,89 @@ const AIR: VehicleKindRow = { kind: 'flyer', air: true };
  * Three more, the two Command Vehicles and the plain AT-RT, are found only by the body the client's own mount table names.
  */
 export const VEHICLE_KINDS: Readonly<Record<string, VehicleKindRow>> = {
-  a1_deluxe_floater: BIKE,
-  air2_swoop_speeder: BIKE,
-  barc_speeder: BIKE,
-  barc_speeder_imperial: { ...BIKE, name: 'Command Vehicle, Imperial' },
-  barc_speeder_rebel: { ...BIKE, name: 'Command Vehicle, Rebel' },
+  a1_deluxe_floater: car('A1 Deluxe Floater'),
+  air2_swoop_speeder: bike('Air-2 Racing Swoop'),
+  barc_speeder: bike('BARC Speeder'),
+  barc_speeder_imperial: bike('Command Vehicle, Imperial'),
+  barc_speeder_rebel: bike('Command Vehicle, Rebel'),
   // A war droid that walks on its own clips, as the walkers do.
-  basilisk_war_droid: GROUND,
-  fg_8t8_podracer: POD,
-  flare_s_swoop: BIKE,
-  flare_s_swoop_crafted: BIKE,
-  geonosian_speeder: BIKE,
-  gift_stap_speeder: BIKE,
+  basilisk_war_droid: walker('Basilisk War Droid'),
+  fg_8t8_podracer: pod('FG 8T8 Podracer'),
+  flare_s_swoop: bike('Flare-S Swoop'),
+  flare_s_swoop_crafted: bike('Flare-S Swoop (crafted)'),
+  geonosian_speeder: bike('Geonosian Speeder'),
+  gift_stap_speeder: bike('STAP'),
   // Two seats, but a wheel on the ground with its own clips, not a skiff, lifter or transport.
-  grievous_wheel_bike: GROUND,
-  hoth_at_st: GROUND,
+  grievous_wheel_bike: walker("Grievous's Wheel Bike"),
+  hoth_at_st: walker('AT-ST (Hoth)'),
   // A levitating chair, not a speeder.
-  hover_chair: HOVER,
-  hoverlifter_speeder: BIKE,
-  hoverlifter_speeder_crafted: BIKE,
-  jetpack: { ...AIR, name: 'Mandalorian jetpack' },
+  hover_chair: hover('Hover Chair'),
+  hoverlifter_speeder: car('Hover Lifter'),
+  hoverlifter_speeder_crafted: car('Hover Lifter (crafted)'),
+  jetpack: air('Mandalorian Jetpack'),
   // The owner: "more like flyers". It races when spawned as a bike.
-  koro2_speeder: HOVER,
-  landspeeder_ab1: BIKE,
-  landspeeder_av21: BIKE,
-  landspeeder_desert_skiff: BIKE,
-  landspeeder_lava_skiff: BIKE,
-  landspeeder_organa: HOVER,
-  landspeeder_tantive4: BIKE,
-  landspeeder_tantive4_adv: BIKE,
-  landspeeder_usv5: BIKE,
-  landspeeder_usv5_s02: BIKE,
-  landspeeder_v35: BIKE,
-  landspeeder_x31: BIKE,
-  landspeeder_x34: BIKE,
-  landspeeder_xp38: BIKE,
-  light_bending_barc: { ...BIKE, name: 'Light Bending BARC speeder' },
-  mechno_chair: GROUND,
+  koro2_speeder: hover('Koro-2 Airspeeder'),
+  landspeeder_ab1: car('AB-1 Landspeeder'),
+  landspeeder_av21: car('AV-21 Landspeeder'),
+  landspeeder_desert_skiff: car('Desert Skiff'),
+  landspeeder_lava_skiff: car('Lava Skiff'),
+  landspeeder_organa: hover('XJ-2 Airspeeder (Organa)'),
+  landspeeder_tantive4: car('Tantive IV Landspeeder'),
+  landspeeder_tantive4_adv: car('Tantive IV Landspeeder (advanced)'),
+  landspeeder_usv5: car('USV-5 Landspeeder'),
+  landspeeder_usv5_s02: car('USV-5 Landspeeder (modified)'),
+  landspeeder_v35: car('V-35 Landspeeder'),
+  landspeeder_x31: car('X-31 Landspeeder'),
+  landspeeder_x34: car('X-34 Landspeeder'),
+  landspeeder_xp38: car('XP-38 Landspeeder'),
+  light_bending_barc: bike('BARC Speeder (light bending)'),
+  mechno_chair: walker('Mechno Chair'),
   // A slow hover droid with walk clips; it races like every bike.
-  mustafar_panning_droid: BIKE,
-  pod_racer_balta_podracer: POD,
-  pod_racer_ipg_longtail: POD,
-  pod_racer_light_bending: POD,
-  pod_racer_one: POD,
-  pod_racer_two: POD,
-  podracer_anakin: POD,
+  mustafar_panning_droid: car('Mustafar Panning Droid'),
+  pod_racer_balta_podracer: pod('Balta Podracer'),
+  pod_racer_ipg_longtail: pod('IPG Longtail Podracer'),
+  pod_racer_light_bending: pod('Ord Pedrovia Podracer (light bending)'),
+  pod_racer_one: pod('Ord Pedrovia Podracer'),
+  pod_racer_two: pod('GPE-3130 Podracer'),
+  podracer_anakin: pod("Anakin's Podracer"),
   // Sebulba's pod: an exhibit of ours (the converter's `GALLERY_EXHIBITS`), the archives' one pod no template names.
-  podracer_sebulba: POD,
-  ric_920_speeder: BIKE,
+  podracer_sebulba: pod("Sebulba's Podracer"),
+  ric_920_speeder: car('RIC-920 Rickshaw (second)'),
   // A six-seat floating platform.
-  senate_pod: BIKE,
-  single_pod_airspeeder: AIR,
-  sith_speeder: BIKE,
+  senate_pod: car('Senate Pod'),
+  single_pod_airspeeder: air('Cloud City Pod Car'),
+  sith_speeder: bike('Sith Speeder'),
   // An airspeeder that takes off and lands: the name rule missed it only because it says "snowspeeder".
-  snowspeeder: AIR,
-  speeder_ric_920: BIKE,
-  speederbike: BIKE,
+  snowspeeder: air('T-47 Snowspeeder'),
+  speeder_ric_920: car('RIC-920 Rickshaw'),
+  speederbike: bike('Speeder Bike'),
   // Named a bike by the game: an open two-seater like the landspeeders.
-  speederbike_flash: BIKE,
-  speederbike_swoop: BIKE,
-  stap_speeder: BIKE,
-  swamp_speeder: BIKE,
-  tcg_8_air_speeder: AIR,
-  tcg_8_single_pod_airspeeder: AIR,
-  tcg_at_pt_walker: GROUND,
-  tcg_hk47_jetpack: { ...AIR, name: 'HK-47 jetpack' },
-  tcg_merr_sonn_jt12_jetpack: { ...AIR, name: 'Merr-Sonn JT-12 jetpack' },
+  speederbike_flash: car('Flash Speeder'),
+  speederbike_swoop: bike('Swoop Bike'),
+  stap_speeder: bike('STAP (advanced)'),
+  swamp_speeder: car('Swamp Speeder'),
+  tcg_8_air_speeder: air('Cloud City Pod Car (second)'),
+  tcg_8_single_pod_airspeeder: air('Cloud City Pod Car (third)'),
+  tcg_at_pt_walker: walker('AT-PT'),
+  tcg_hk47_jetpack: air('HK-47 Jetpack'),
+  tcg_merr_sonn_jt12_jetpack: air('Merr-Sonn JT-12 Jetpack'),
   // An eleven-seat transport.
-  tcg_military_transport: BIKE,
+  tcg_military_transport: car('RAM Military Transport'),
   // Eleven seats, but a flying gunship, not a ground transport.
-  tcg_republic_gunship: AIR,
-  temp_walker1: GROUND,
-  walker_at_rt_camo: GROUND,
-  walker_at_rt_reg: { ...GROUND, name: 'AT-RT walker, plain' },
-  walker_at_st: GROUND,
-  walker_at_xt: GROUND,
-  walker_at_xt_player: GROUND,
-  xj6_air_speeder: AIR,
+  tcg_republic_gunship: air('Republic Gunship'),
+  temp_walker1: walker('AT-RT, camouflaged (second)'),
+  walker_at_rt_camo: walker('AT-RT, camouflaged'),
+  walker_at_rt_reg: walker('AT-RT'),
+  walker_at_st: walker('AT-ST'),
+  walker_at_xt: walker('AT-XT'),
+  walker_at_xt_player: walker('AT-XT (second)'),
+  xj6_air_speeder: air('XJ-6 Airspeeder'),
 };
 
-/** What the garage calls a vehicle of the gallery's: the table's name for it, whatever the switch says of the kinds, else its id read as words. */
-export function vehicleName(id: string): string {
-  return (Object.hasOwn(VEHICLE_KINDS, id) ? VEHICLE_KINDS[id].name : undefined) ?? id.replace(/_/g, ' ');
+/** What the player reads for a vehicle of the gallery's and whether it is sat in: the table's row, whatever the switch says of the kinds, else its id read as a name. */
+export function vehicleName(id: string): { label: string; seated?: true } {
+  const row = Object.hasOwn(VEHICLE_KINDS, id) ? VEHICLE_KINDS[id] : null;
+  return { label: row?.name ?? titleOf(id), ...(row?.seated ? { seated: true } : {}) };
 }
 
 /** The kind by the old name rule: the label, then the template, then the model, else a speeder bike (marked as guessed). */

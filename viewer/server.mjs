@@ -21,6 +21,7 @@ import { spawnSync } from 'node:child_process';
 import { gameBodiesFile, gamePictureName, shippedPictures } from './gameBodies.mjs';
 import { firstRunCopy, keepOrder, keyPictures, resolvePictures } from './choices.mjs';
 import { ourWorldRows } from './ourWorlds.mjs';
+import { skyOfPack } from '../src/sky/system/places.js';
 
 /**
  * The viewer's paths and switches, from `env` (the process environment over the repo's `.env`; the names are the old
@@ -34,7 +35,7 @@ import { ourWorldRows } from './ourWorlds.mjs';
  *                 changing it); the one before it is kept beside it as <name>.prev.json
  *   SBV_CHOICES, SBV_OLD_CHOICES   the repo's file and the old one it first copies, moved (a test's scratch "machine")
  *   SBV_IMPORTED  his folder of .fbx, .png and .jpg files (default: `../Feature-requests/WebGPU Port - Imported Textures`)
- *   SBV_SURVEY    the survey folder holding textures.json and game-side/skybodies.txt (default: `../../imported`)
+ *   SBV_SURVEY    the survey folder holding textures.json, the notes on his imported pictures (default: `../../imported`)
  *   SBV_PACKS     the converted packs, read only (default: the repo's own `assets-private`)
  *   SBV_LOOKS     the private table of his looks (the pictures and meshes of his imports, `looks.js`'s private half): a
  *                 JSON file (default: `imports-private/sky/looks-private.json`, then `looks-private.json` in his imported
@@ -242,7 +243,6 @@ export function viewerMiddleware(P, log = (s) => console.log(s)) {
   };
   const SURVEY_FILES = {
     'textures.json': path.join(P.survey, 'textures.json'),
-    'skybodies.txt': path.join(P.survey, 'game-side', 'skybodies.txt'),
   };
 
   async function importedFile(name) {
@@ -401,6 +401,27 @@ export function viewerMiddleware(P, log = (s) => console.log(s)) {
     }
     return file;
   }
+  /**
+   * Every converted world's sky and zone, small (`skyOfPack`): where SWG hangs each sun, moon and planet, from the packs the
+   * game reads. A list of them beside the repo was read before, and a machine without it (his Mac) hung every planet of SWG's
+   * on one spot. A pack that cannot be read is left out and said.
+   */
+  async function packSkies() {
+    let names;
+    try { names = await fsp.readdir(P.packs); } catch { return []; }
+    const readJSON = async (file) => JSON.parse(await fsp.readFile(file, 'utf8'));
+    const skies = await Promise.all(names.filter((n) => /^[a-z0-9_]+$/.test(n)).sort().map(async (id) => {
+      const file = path.join(P.packs, id, 'sky.json');
+      if (!fs.existsSync(file)) return null;
+      try {
+        return skyOfPack(id, await readJSON(file), id.startsWith('space_') ? await readJSON(path.join(P.packs, id, 'space.json')) : null);
+      } catch (e) {
+        log(`[skies] ${id}: not read (${e.message}); convert it again`);
+        return null;
+      }
+    }));
+    return skies.filter(Boolean);
+  }
   const rampCache = new Map();
   async function worldRampOf(world) {
     if (!/^[a-z0-9_]+$/.test(world) || world.startsWith('space_')) return null;
@@ -437,7 +458,7 @@ export function viewerMiddleware(P, log = (s) => console.log(s)) {
     try {
       const url = new URL(req.url, `http://${HOST}:${P.port}`);
       const p = decodeURIComponent(url.pathname);
-      const ours = p === '/save' || p === '/save-game' || p === '/picture' || p === '/api/files' || p === '/api/our-worlds' || p === '/space-bodies.json' || p === '/private/looks.json'
+      const ours = p === '/save' || p === '/save-game' || p === '/picture' || p === '/api/files' || p === '/api/our-worlds' || p === '/api/skies' || p === '/space-bodies.json' || p === '/private/looks.json'
         || p.startsWith('/assets/') || p.startsWith('/survey/') || p.startsWith('/pack/') || p.startsWith('/assets-private/');
       if (!ours) return next();
       if (!knownHost(req)) return send(res, 403, `Open the viewer as http://${HOST}:${P.port}/`);
@@ -448,6 +469,7 @@ export function viewerMiddleware(P, log = (s) => console.log(s)) {
       if (p === '/api/files') return sendJSON(res, 200, { folder: P.imported, files: await listImported() });
       // (skies of his own worlds) his worlds file's rows (id, name, the sky each borrows), read as it stands; none without one
       if (p === '/api/our-worlds') return sendJSON(res, 200, { rows: fs.existsSync(P.worlds) ? ourWorldRows(await fsp.readFile(P.worlds, 'utf8')) : [] });
+      if (p === '/api/skies') return sendJSON(res, 200, { folder: P.packs, skies: await packSkies() });
       if (p === '/space-bodies.json') {
         if (!fs.existsSync(P.save)) return send(res, 204, '');
         if (!P.keyed) return await sendFile(res, P.save, false);
@@ -508,7 +530,7 @@ export function startWords(P) {
   }
   lines.push(`  imported folder (read; pictures you add from the page are written here, never over a file): ${P.imported}${fs.existsSync(P.imported) ? '' : '  (NOT FOUND)'}`);
   lines.push(`  survey (read only): ${P.survey}${fs.existsSync(P.survey) ? '' : '  (NOT FOUND)'}`);
-  lines.push(`  converted packs (read only): ${P.packs}${fs.existsSync(P.packs) ? '' : "  (NOT FOUND: every zone's sun is white, and the game's air has no world to read)"}`);
+  lines.push(`  converted packs (read only): ${P.packs}${fs.existsSync(P.packs) ? '' : "  (NOT FOUND: none of SWG's suns, moons and planets has a place here, and the game's air has no world to read)"}`);
   lines.push(`  choices saved to: ${P.save}${fs.existsSync(P.save) ? '' : '  (NOT FOUND)'}${P.keyed ? " (the repo's file: commit it as you do your maps; your pictures' names are kept out of it as keys)" : ''}`);
   // Said loudly (the fixer of pass 2, wave 4a): a viewer opened on the wrong file shows none of his looks and saves apart.
   if (!fs.existsSync(P.save)) {

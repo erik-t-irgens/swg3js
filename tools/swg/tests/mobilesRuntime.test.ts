@@ -221,7 +221,7 @@ function entry(id: string, over: Partial<MobileEntry> = {}): MobileEntry {
   const groupOf = (id: string) => tree.flatMap((k) => k.groups).find((g) => g.entries.some((e) => e.id === id));
   ok(groupOf('hologram/rancor')?.key === 'extras/hologram', 'a hologram lands in the extras');
   ok(!tree.find((k) => k.key === 'creature')!.groups.some((g) => g.entries.some((e) => e.id === 'hologram/rancor')), '... and not among the creatures');
-  ok(groupOf('dressed_thug_m')?.label === 'Dressed NPCs: Human male, hostile', 'a dressed entry groups by species and keyword');
+  ok(groupOf('dressed_thug_m')?.label === 'Human: male, hostile' && groupOf('dressed_thug_m')?.fold?.label === 'Human' && groupOf('dressed_farmer_f')?.fold?.key === groupOf('dressed_thug_m')?.fold?.key, 'a dressed entry groups by species and keyword, a species in one fold');
   ok(groupOf('dressed_farmer_m') !== groupOf('dressed_farmer_f') && groupOf('dressed_farmer_m') !== groupOf('dressed_thug_m'), 'each species and keyword is its own group');
   const creatures = tree.find((k) => k.key === 'creature')!;
   ok(creatures.total === 3, 'a category carries its count');

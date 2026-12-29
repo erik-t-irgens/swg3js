@@ -118,14 +118,19 @@ export function deedOfModel(model: string, planetId: string, deeds: readonly Dee
   return any;
 }
 
+/** How many times as far as its deed's ground a building's box must reach for the box to be a crown and not walls. */
+const CROWN_TIMES = 2;
+
 /**
- * The ground a house of ours stands on (`oursHouses` in the converter, whose deed goes by its model's own id): the patch its
- * deed asks for, which is the ground of the house it is like. Null for every other model, which stands on its own box. The tall
- * Wookiee tree house is a crown on a trunk: its box reaches 160 metres where its deed asks for 33, and by the box the ground
- * under the crown, and everything planted on it, would count as the house's.
+ * The ground a building stands on: its model's own box, which is where its walls are, unless the box reaches over
+ * `CROWN_TIMES` as far as the ground its deed asks for, and then that ground. The two Wookiee tree houses are crowns on a
+ * trunk: their boxes reach 86 and 162 metres where their deeds ask for 31, and by the box the ground under the crown, and
+ * everything planted on it, would count as the house's. The walls of every other house stand within one
+ * and three quarter times its deed's ground (the two witches' huts; the next is at its own size).
  */
-export function houseGround(model: string, deeds: readonly DeedRow[] = rows): Patch | null {
-  return deeds.find((d) => d.id === model && d.model === model)?.patch ?? null;
+export function houseGround(model: string, box: Patch, deeds: readonly DeedRow[] = rows): Patch {
+  const asked = deeds.find((d) => d.model === model && d.patch)?.patch;
+  return asked && Math.hypot(box.hx, box.hz) > CROWN_TIMES * Math.hypot(asked.hx, asked.hz) ? asked : box;
 }
 
 /** The deeds that can really be put down: the ones whose building this game has a model for. */

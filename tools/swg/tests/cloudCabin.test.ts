@@ -401,7 +401,7 @@ const kindOf = (k: Kit): string => (k.single ? 'f32' : 'f64');
   const furnAt = garage.indexOf('private async hangFurniture(');
   const furnBody = garage.slice(furnAt, garage.indexOf('\n  }\n', furnAt));
   const hungAt = garage.indexOf('if (def.furniture?.length) unresolved.push(...(await this.hangFurniture(def, model)));');
-  ok(furnAt > 0 && /node\.userData\.furniture = true;\n(\s*\/\/[^\n]*\n)*\s*node\.traverse\(\(o\) => \{\n\s*const m = o as THREE\.Mesh;\n\s*if \(m\.isMesh\) for \(const mat of Array\.isArray\(m\.material\) \? m\.material : \[m\.material\]\) markSeeInside\(mat\);/.test(furnBody) && hungAt > 0 && hungAt < prepAt, "a room's furniture is marked as its room is, hung before the assembly is prepared");
+  ok(furnAt > 0 && /node\.userData\.furniture = true;\n\s*if \(isEscapeHatch\(f\)\) node\.userData\.escapeHatch = true;\n(\s*\/\/[^\n]*\n)*\s*node\.traverse\(\(o\) => \{\n\s*const m = o as THREE\.Mesh;\n\s*if \(m\.isMesh\) for \(const mat of Array\.isArray\(m\.material\) \? m\.material : \[m\.material\]\) markSeeInside\(mat\);/.test(furnBody) && hungAt > 0 && hungAt < prepAt, "a room's furniture is marked as its room is, hung before the assembly is prepared");
   const interior = src('vehicles/interior.ts');
   const loadAt = interior.indexOf('static async load(');
   ok(loadAt > 0 && interior.indexOf('markSeeInside(mat);', loadAt) > loadAt && interior.indexOf('markSeeInside(mat);', loadAt) < interior.indexOf('if (opts.prepare) await opts.prepare([gltf.scene]);', loadAt), "an interior model's materials (its own load's alone) are marked before its preparation");

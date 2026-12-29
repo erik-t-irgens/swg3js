@@ -15,13 +15,14 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as THREE from 'three';
 import {
-  HULL_FITTED_RADIUS, HULL_NPC_TUNE, HULL_TIERS, NPC_SIDES, hullAhead, hullChassisOf, hullFamilyOf, hullLayout, hullNameOf, hullNpcPlan, hullRadiusOf, hullSize, hullSpread, hullWords,
+  HULL_FITTED_RADIUS, HULL_NPC_TUNE, HULL_TIERS, NPC_SIDES, hullAhead, hullChassisOf, hullFamilyOf, hullLayout, hullNameOf, hullNpcPlan, hullRadiusOf, hullSize, hullSpread,
   npcShipRoute, npcSideOf, npcTierOf, reachBeyond, slotOf, tauntTableFor, tuneHullNpc, typesOnHull, type HullLayout, type HullLayoutBase, type HullLike,
 } from '../../../src/space/hullNpc.ts';
 import type { NpcFaction, NpcTypeDef } from '../../../src/space/combatData.ts';
 import { PILOT_SKILL, formationPoint } from '../../../src/space/pilot.ts';
 import { pickLoadout, seeded } from '../../../src/space/loadout.ts';
 import { FACTION_FORMATION, GROUPS } from '../../../src/space/roster.ts';
+import { garageShip } from '../../../src/vehicles/garageShips.ts';
 import type { ComponentDef, FitDef } from '../../../src/vehicles/shipFit.ts';
 import { tauntTableOf } from '../npcships.mjs';
 
@@ -66,7 +67,7 @@ const typ = (family: string, tier: number, hull: string, chassisFit = true, extr
   return { id: `${family}_tier${tier}`, name: `TEST ${family}`, family, base: s ? s[1] : family, style: s ? s[2] : null, tier, hull, chassis: chassisFit ? `${family}_tier${tier}` : `nofit_${family}_tier${tier}`, faction: 'rebel', taunts: 'rebel', ...extra };
 };
 const fitted = (c: string) => !c.startsWith('nofit_');
-const hull = (id: string, extra: Partial<HullLike> = {}): HullLike => ({ id, label: `${id.replace(/_/g, ' ')} (fighter)`, fit: { chassis: `player_${id}` }, chassis: `player_${id}`, template: `object/ship/player/shared_player_${id}.iff`, bounds: { min: [-4, -2, -7], max: [4, 2, 7] }, ...extra });
+const hull = (id: string, extra: Partial<HullLike> = {}): HullLike => ({ id, label: `TEST ${id}`, fit: { chassis: `player_${id}` }, chassis: `player_${id}`, template: `object/ship/player/shared_player_${id}.iff`, bounds: { min: [-4, -2, -7], max: [4, 2, 7] }, ...extra });
 
 {
   const types = [1, 2, 3, 4, 5].map((t) => typ('xwing', t, 'xwing'));
@@ -106,14 +107,14 @@ const hull = (id: string, extra: Partial<HullLike> = {}): HullLike => ({ id, lab
 }
 {
   // Stock: no type on the hull, or none with a tier fit.
-  const yt = hull('yt1300', { label: 'yt1300 (freighter)', fit: { chassis: 'player_yt1300' } });
+  const yt = hull('yt1300', { fit: { chassis: 'player_yt1300' } });
   const plan = hullNpcPlan(yt, 'pirate', 3, [], fitted);
-  ok(plan.fit === 'stock' && plan.from === null && plan.type.chassis === 'player_yt1300' && plan.type.name === 'yt1300', 'a hull no NPC type draws flies its stock fit on its own chassis, named in the garage\'s words');
+  ok(plan.fit === 'stock' && plan.from === null && plan.type.chassis === 'player_yt1300' && plan.type.name === yt.label, 'a hull no NPC type draws flies its stock fit on its own chassis, by the garage\'s name for it');
   ok(plan.type.taunts === 'generic' && plan.type.family === 'yt1300', 'a pirate on a hull that is no Hutt\'s reads the generic table');
   const deco = hull('yt1300_decorated_01', { fit: { chassis: 'player_yt1300' } });
   ok(hullFamilyOf(deco) === 'yt1300' && hullNpcPlan(deco, 'rebel', 4, [], fitted).type.chassis === 'player_yt1300', "the decorated YT-1300's family and chassis are the YT-1300's");
-  const corv = hull('corellian_corvette', { label: 'corellian corvette (gunship)', fit: { chassis: 'player_corvette' } });
-  ok(hullFamilyOf(corv) === 'corvette' && hullWords(corv) === 'corellian corvette', "the corvette's family is its chassis's less player_, its words the garage's less the class");
+  const corv = hull('corellian_corvette', { label: 'TEST corvette (long)', fit: { chassis: 'player_corvette' } });
+  ok(hullFamilyOf(corv) === 'corvette' && hullNameOf(corv, []) === 'TEST corvette (long)', "the corvette's family is its chassis's less player_, its name the garage's whole");
   const unfit = [typ('xwing', 1, 'xwing', false), typ('xwing', 2, 'xwing', false)];
   ok(hullNpcPlan(hull('xwing'), 'rebel', 1, unfit, fitted).fit === 'stock', 'a family whose chassis has no tier fit leaves the hull its stock fit');
   ok(hullChassisOf({ id: 'q', label: 'q' }) === 'player_q' && hullChassisOf({ id: 'q', label: 'q', chassis: 'player_r' }) === 'player_r', 'a hull with no fit flies its manifest chassis, else the player row named after it');
@@ -255,8 +256,9 @@ else {
   const components: ComponentDef[] = comps?.components ?? [];
   const types: NpcTypeDef[] = combat.types;
   const hasTierFit = (c: string) => !!combat.chassis?.[c]?.fit;
-  // The garage's own defs of the pack's ships (Garage.load): the label with its class, the fit only with components.
-  const hulls: (HullLike & { fit: FitDef | null })[] = manifest.ships.map((sh: any) => ({ id: sh.id, label: `${sh.label} (${sh.class})`, template: sh.template, chassis: sh.chassis ?? null, fit: sh.fit && components.length ? sh.fit : null, bounds: sh.bounds ?? null }));
+  // The garage's own defs of the pack's ships (Garage.load): each as it lists it, the fit only with components.
+  const packed = new Set<string>(manifest.ships.map((sh: any) => sh.id));
+  const hulls: (HullLike & { fit: FitDef | null })[] = manifest.ships.filter((sh: any) => garageShip(sh, packed)).map((sh: any) => ({ id: sh.id, label: garageShip(sh, packed)!.label, template: sh.template, chassis: sh.chassis ?? null, fit: sh.fit && components.length ? sh.fit : null, bounds: sh.bounds ?? null }));
   // Whether a hull has a tier fit at all, worked out here on its own: a type drawn on it whose chassis has one.
   const hasTier = (h: HullLike): boolean => types.some((t) => t.hull === h.id && hasTierFit(t.chassis));
   let tierHulls = 0;
@@ -355,7 +357,7 @@ else {
   }
   tuneHullNpc(keptTune);
   ok(bad.length === 0, `every hull's lone ship and patrol of three, in each side's formation, stands apart and clear of the point, every member within its own draw distance and its leash, at the layout knob's start and its ends${bad.length ? `: ${bad.slice(0, 6).join('; ')}` : ` (${hulls.length} hulls)`}`);
-  note(`the game's names for the hulls: ${hulls.filter((h) => hullNameOf(h, types) !== hullWords(h)).length} of ${hulls.length} have one from an NPC type drawn on them`);
+  note(`the game's names for the hulls: ${hulls.filter((h) => hullNameOf(h, types) !== h.label).length} of ${hulls.length} have one from an NPC type drawn on them`);
 }
 
 // ---------------------------------------------------------------- the one way in, with the side and tier asked
@@ -376,20 +378,22 @@ else {
   const uiOne = uiSrc.match(/deps\.ships\.spawnHull\(/g)?.length ?? 0;
   ok(
     uiOne === 1 &&
-      uiSrc.includes('void deps.ships.spawnHull(hull, this.hullSide(hull), this.hullTier(hull), count).then(') &&
+      uiSrc.includes("const side = this.hullSide === OWN_SIDE ? (deps.ships.hulls()?.find((h) => h.hull === hull)?.side ?? 'neutral') : this.hullSide;") &&
+      uiSrc.includes('void deps.ships.spawnHull(hull, side, this.hullTierNow(), count).then(') &&
       uiSrc.includes('const hull = (d.hullOne ?? d.hullPatrol)!;') &&
       uiSrc.includes('const count: 1 | 3 = d.hullOne !== undefined ? 1 : 3;') &&
       uiSrc.includes('<button data-hull-one="${id}"') &&
       uiSrc.includes('<button data-hull-patrol="${id}"'),
-    "the tab's one and patrol buttons hand the spawner the row's hull, its side, its tier and one or three",
+    "the tab's spawn and three buttons hand the spawner the row's hull, the side picked (the ship's own until one is), the tier and one or three",
   );
   ok(
-    uiSrc.includes('<select class="ship-side" data-hull-side="${id}"') &&
-      uiSrc.includes("querySelectorAll<HTMLSelectElement>('select[data-hull-side]')) if (el.dataset.hullSide === hull) return el.value;") &&
-      uiSrc.includes('<select class="ship-tier" data-hull-tier="${id}"') &&
-      uiSrc.includes("querySelectorAll<HTMLSelectElement>('select[data-hull-tier]')") &&
-      uiSrc.includes('if (el.dataset.hullTier === hull) {'),
-    "a hull row's side and tier are read off its own selects",
+    uiSrc.includes('<select data-hull-side ') &&
+      /if \(sel\.dataset\.hullSide !== undefined\) \{\s*this\.hullSide = sel\.value;/.test(uiSrc) &&
+      uiSrc.includes('<select data-hull-tier ') &&
+      uiSrc.includes('else if (sel.dataset.hullTier !== undefined) this.hullTier = tier;') &&
+      spawner.includes('side: shipSide(d.id)') &&
+      spawner.includes('.filter((d) => !twice.has(d.id))'),
+    "the one side and the one tier over the list of any ship are what every row of it is stood at, and a ship the pack has twice is stood as the make with parts for each tier",
   );
   const standHull = shipsSrc.slice(shipsSrc.indexOf('async standHull('), shipsSrc.indexOf('async spawnType('));
   ok(
@@ -470,12 +474,12 @@ else {
       uiSrc.includes('<button data-eow-one="${id}"') &&
       uiSrc.includes('<button data-eow-patrol="${id}"') &&
       uiSrc.includes("this.say(`${deps.ships.clearEndOfWar(d.eowClear)} taken away`);") &&
-      uiSrc.includes("const n = ships.countEndOfWar?.(el.dataset.eowCount ?? '') ?? 0;"),
+      uiSrc.includes("this.badge(el, ships.countEndOfWar?.(el.dataset.eowCount ?? '') ?? 0);"),
     "the End of War row's one and patrol buttons hand the spawner its id and one or three, and its count and clear are its own",
   );
   ok(
     mainSrc.includes('countEndOfWar: (id) => this.world.npcShips?.countEndOfWar(id) ?? 0,') &&
-      mainSrc.includes("return { rows: endOfWarRows(list, g ? new Set(g.vehicles.filter((d) => d.source === 'ship').map((d) => d.id)) : null), tier: END_OF_WAR_TUNE.tier };") &&
+      mainSrc.includes("return { rows: named(endOfWarRows(list, g ? new Set(g.vehicles.filter((d) => d.source === 'ship').map((d) => d.id)) : null)), tier: END_OF_WAR_TUNE.tier };") &&
       mainSrc.includes("const e = this.world.ships.data?.endOfWar().find((x) => x.id === id);"),
     "the game counts the End of War's ships by their own id, and asks their readiness against every ship hull of the garage, the NPC-only ones among them",
   );

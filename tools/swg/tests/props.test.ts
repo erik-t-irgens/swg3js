@@ -5,7 +5,9 @@
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { PROPS_PACK_VERSION, buildProps, isProp, propCounts, propGroup, propId, propSize } from '../props.mjs';
+import { PROP_LOOKS, PROPS_PACK_VERSION, buildProps, isHangarShip, isProp, propCounts, propGroup, propId, propSize } from '../props.mjs';
+import { resolveTemplateString } from '../objtemplate.mjs';
+import { oursRows, oursTable } from '../oursEntries.mjs';
 import { atBase, traceHash } from './atBase.ts';
 import { mountRetail } from './materialsHarness.ts';
 
@@ -105,6 +107,31 @@ function note(what: string): void {
   ok(props[0].name === 'A thing', "the game's own name is carried");
   const c = propCounts({ props });
   ok(c.props === 2 && c.models === 1, 'two things on one model, because a template is a thing and an appearance is a model');
+}
+
+// ---------------------------------------------------------------- a thing drawn as another
+{
+  const cli = readFileSync(new URL('../cli.mjs', import.meta.url), 'utf8');
+  ok(/const right = P\.PROP_LOOKS\[template\]\?\.appearance;\s*return fromResolved\(right && vfs\.has\(right\) \? resolveAppearanceToMesh\(vfs, right\) : resolveTemplateMesh\(vfs, template, cache\), undefined, P\.isHangarShip\(template\) \|\| undefined\);/.test(cli), 'a template that names another thing\'s model is stood as its own, where the mount has it, and a hangar\'s ship is painted');
+  ok(/const modelOf = \(source, skinned, size, paint = !!size\) =>/.test(cli) && cli.includes('{ ...(size ? { size } : {}), ...(paint ? { paint: true } : {}) });'), 'the paint is asked for whatever the size is, and a ship brought to a table\'s size has it as before');
+  ok(Object.keys(PROP_LOOKS).every((t) => isHangarShip(t)) && isHangarShip('object\\tangible\\tcg\\series5\\hangar_ships\\shared_a_wing.iff') && !isHangarShip('object/tangible/furniture/all/shared_frn_all_chair_s1.iff') && !isHangarShip(null), 'a hangar\'s ship is known by its folder, and a chair is none');
+  ok(/const kind = skinned \? 'still' : \(size \?\? 0\);/.test(cli) && /const id = modelIdOf\(source, skinned, size\);/.test(cli), 'and one appearance stood at two sizes is two models, never the first of them twice');
+  const convert = () => ({ model: 'm', file: 'm.glb', bounds: { min: [0, 0, 0], max: [1, 1, 1] } });
+  const modified = Object.keys(PROP_LOOKS).find((t) => /tie_fighter_modified/.test(t))!;
+  ok(buildProps([modified], { convert, describe: () => ({ name: 'TIE Fighter', description: null }) }).props[0].name === 'TIE Fighter (modified)', 'two ships the client calls the same are told apart by name');
+  const vfs = await mountRetail();
+  if (!vfs) note('no SWG install on this machine: that every ship model stands under a name of its own is not checked');
+  else {
+    const appearance = (t: string) => String(resolveTemplateString(vfs, t, ['appearanceFilename']) ?? '').replace(/\\/g, '/').toLowerCase();
+    const hangar = vfs.list('object/tangible/tcg/series5/hangar_ships/').filter((t: string) => /\/shared_[^/]+\.iff$/.test(t));
+    const looks = PROP_LOOKS as Record<string, { appearance: string }>;
+    for (const [t, right] of Object.entries(looks)) assert.ok(hangar.includes(t) && vfs.has(right.appearance) && appearance(t) !== right.appearance, `${t} names another ship's model, and ${right.appearance} is there`);
+    const stood = new Set([...hangar.map((t: string) => looks[t]?.appearance ?? appearance(t)), ...oursRows(oursTable(), 'props').map((r: { appearance: string }) => r.appearance.toLowerCase())]);
+    const ships = vfs.list('appearance/').filter((p: string) => /^appearance\/[^/]+_model\.apt$/.test(p) && !/kash_treecity/.test(p));
+    const lost = ships.filter((p: string) => !stood.has(p));
+    ok(ships.length >= 56 && !lost.length, `every one of the ${ships.length} ship models SOE made stands under a name of its own${lost.length ? `; lost ${lost.join(', ')}` : ''}`);
+    (vfs as { close?: () => void }).close?.();
+  }
 }
 
 // ---------------------------------------------------------------- the real pack

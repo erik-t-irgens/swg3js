@@ -45,6 +45,8 @@ export const NGE_REF_FORMAT = 2;
 
 /** Where the reference lives: in the checkout, and in every release beside the converter. */
 export const NGE_REF_DIR = fileURLToPath(new URL('./ngeref/', import.meta.url));
+/** The ships' escape hatches, kept in the same folder and written by themselves (`shiphatches.mjs`): no part of the people's reference or its hash. */
+export const SHIP_HATCHES_FILE = 'ship-hatches.json';
 
 /** A buildout row's kind as one letter, and back. */
 const LETTER = { area: 'a', patrol: 'p', static: 's', corpse: 'c', gated: 'g', waypoint: 'w', other: 'o' };
@@ -501,7 +503,7 @@ export function writeNgeReference({ reader, fresh, build, modes = [false], zones
       log(`  ${mode ? 'with the archives' : 'without the archives'}: ${a.index.counts.rows} people, ${a.index.counts.areas} wild areas, ${a.index.counts.creatures} creatures${w ? `, ${w.gates} gates, ${w.liftDoors} lift doors, ${w.guides} guides with ${w.moves} moves, ${w.launchers} launchers, ${w.dungeons} dungeons over ${w.copies} copies, ${w.droids} clone droids, ${w.ports} starports` : ''}, the same from the copy and from the reference`);
     }
     mkdirSync(outDir, { recursive: true });
-    for (const name of readdirSync(outDir)) if (name.endsWith('.json') && !Object.prototype.hasOwnProperty.call(files, name) && name !== 'index.json') rmSync(join(outDir, name));
+    for (const name of readdirSync(outDir)) if (name.endsWith('.json') && !Object.prototype.hasOwnProperty.call(files, name) && name !== 'index.json' && name !== SHIP_HATCHES_FILE) rmSync(join(outDir, name));
     for (const [name, t] of Object.entries(files)) writeFileSync(join(outDir, name), t);
     writeFileSync(join(outDir, 'index.json'), `${JSON.stringify(index, null, 1)}\n`);
   } finally {

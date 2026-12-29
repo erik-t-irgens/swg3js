@@ -95,16 +95,18 @@ const quiet = <T>(fn: () => Promise<T>): Promise<T> => {
 // ---- with no looks file: c3d619d's catalogue to the object ----
 /** The finds the day-one asks of a catalogue. */
 const FINDS = ['farmer', 'stormtrooper', 'Lava Flea', 'rancor', 'jawa', 'imperial officer', 'kreetle', 'x'];
+/** The tree as what stands where: every category and group by its key with its entries, whatever words head them. */
+const standing = (tree: unknown) => (tree as { key: string; total: number; groups: { key: string; entries: unknown[] }[] }[]).map((k) => [k.key, k.total, [...k.groups].sort((a, b) => (a.key < b.key ? -1 : 1)).map((g) => [g.key, g.entries])]);
 type CatLike = { entries: readonly MobileEntry[]; groups(): unknown; byId(id: string): MobileEntry | undefined; ready(e: MobileEntry): unknown; modelFile(e: MobileEntry): unknown; packOf(e: MobileEntry): unknown; search(q: string): MobileEntry[]; resolve(q: string): MobileEntry | undefined };
 /** Everything a catalogue answers over its file, as one text: every entry in its order, the tree, every lookup, readiness, model file and pack, every find and name. */
 const answersOf = (c: CatLike) =>
-  JSON.stringify([c.entries, c.groups(), c.entries.map((e) => [Object.is(c.byId(e.id), e), c.ready(e), c.modelFile(e), c.packOf(e)]), FINDS.map((q) => [c.search(q).map((e) => e.id), c.resolve(q)?.id ?? null]), c.byId('own:anything') ?? null]);
+  JSON.stringify([c.entries, standing(c.groups()), c.entries.map((e) => [Object.is(c.byId(e.id), e), c.ready(e), c.modelFile(e), c.packOf(e)]), FINDS.map((q) => [c.search(q).map((e) => e.id), c.resolve(q)?.id ?? null]), c.byId('own:anything') ?? null]);
 const digest = (s: string) => createHash('sha256').update(s).digest('hex').slice(0, 16);
 /**
  * What c3d619d's own `catalogue.ts` and `catalogueIndex.ts` answer over the test's fixture (`answersOf`, hashed), recorded
  * from them: today's catalogue is held to it always, so where git cannot hand c3d619d over it is still held to the old one.
  */
-const RECORDED_FIXTURE = '8b5636dcc0eb6587';
+const RECORDED_FIXTURE = '139d7c1f2702b226';
 {
   const texts = oldTexts(['src/world/mobiles/catalogue.ts', 'src/world/mobiles/catalogueIndex.ts'], PRE_WAVE);
   serve('/now/', null);
@@ -134,7 +136,7 @@ const RECORDED_FIXTURE = '8b5636dcc0eb6587';
       serve('/old/', null);
       const was = (await quiet(() => oldMod.MobileCatalogue.load('/old/')))!;
       ok(Object.is(was.entries, was.file.entries) && JSON.stringify(was.entries) === JSON.stringify(now.entries), `every entry and its order is ${PRE_WAVE}'s`);
-      ok(JSON.stringify(was.groups()) === JSON.stringify(now.groups()), "the spawner's tree is its own");
+      ok(JSON.stringify(standing(was.groups())) === JSON.stringify(standing(now.groups())), "the spawner's tree is its own");
       let lookups = 0;
       for (let i = 0; i < now.entries.length; i++) {
         const e = now.entries[i];

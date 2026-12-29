@@ -40,7 +40,7 @@ import { CityGlow, CITY_MOST, GLOW_OVERHEAD } from './cityGlow.ts';
 import { CITY_GLOW, NIGHT_STATE, NIGHT_TUNE, tiltOf } from './nightTune.ts';
 import { celestialFrameInto, nightFrameInto, tiltFrameInto } from './skyTurn.ts';
 import { SKY_MOTION } from '../system/skyMotion.ts';
-// (the sky round's maker P, J)
+import type { BeltKit } from '../system/beltSky.ts';
 import { BeltBand } from './beltBand.ts';
 import { kelvinToLinear, starLinear } from '../stars.ts';
 import { GALAXY_TUNE } from '../../data/galaxy.ts';
@@ -524,6 +524,8 @@ export interface NightMake {
    * the space frame), and its look is the eye's adaptation to the view (`spaceStarsRun`, written before `frame`).
    */
   space?: boolean;
+  /** The looks the system's belts wear, by their ids, where they are not the file the game read: the viewer's page, as it stands. */
+  looks?: Readonly<Record<string, unknown>> | null;
 }
 
 /** The frame's numbers the world writes before `frame` (a number handed across a call is a number made). */
@@ -548,7 +550,7 @@ export class NightSky {
   private cat: StarCatalogue;
   readonly cities = new CityGlow();
   /** (The sky round's maker P, J) the applied system's drawn belts, or null (none drawn: nothing made). */
-  readonly belts: BeltBand | null;
+  belts: BeltBand | null = null;
   /** The galaxy's frame at the day's angle nought (`tiltFrameInto`), worked when a tilt dial moves. */
   private readonly tilt = new Float64Array(9);
   /** What the band was baked under: the disc's and the layout's numbers, the shape's count, and whether it is baked at all. */
@@ -593,15 +595,30 @@ export class NightSky {
     if (this.space) this.u.frame.identity();
     // (the sky round's maker P, J) the applied system's drawn belts, a band of the night's own (`beltBand.ts`), made only where
     // the system draws one, so a world with none builds nothing new
-    const mo = this.space ? null : SKY_MOTION.now;
-    this.belts = mo && mo.beltKit.count > 0 ? new BeltBand(mo.beltKit, bandClip(renderer?.reversedDepthBuffer === true)) : null;
-    if (this.belts) this.group.add(this.belts.mesh);
+    this.takeBelts(this.space ? null : (SKY_MOTION.now?.beltKit ?? null), make.looks);
     this.group.name = 'night sky';
     // The glow's colour and its height's start, fixed.
     const gc = plainKelvinColour(CITY_GLOW.kelvin);
     this.u.glow.set(gc.r, gc.g, gc.b, CITY_GLOW.height);
     this.readDials();
     NIGHT_STATS.made++;
+  }
+
+  /**
+   * The belts the system draws, taken at the making (the game's one time, behind the loading screen), and on the viewer's page again
+   * in the frame after the system or a look is edited: the band made where the first is drawn, let go where none is any more, and
+   * told the belts and their looks as they stand where it is there already, which builds no program. `looks`: `NightMake.looks`.
+   */
+  takeBelts(kit: BeltKit | null, looks?: Readonly<Record<string, unknown>> | null): void {
+    if (this.disposed) return;
+    if (!kit || kit.count === 0) {
+      this.belts?.dispose();
+      this.belts = null;
+    } else if (this.belts) this.belts.take(kit, looks);
+    else {
+      this.belts = new BeltBand(kit, bandClip(this.renderer?.reversedDepthBuffer === true), looks);
+      this.group.add(this.belts.mesh);
+    }
   }
 
   /** The world's towns (`pois.json`'s rows about its layout's centre), at load and whenever the file lands. */

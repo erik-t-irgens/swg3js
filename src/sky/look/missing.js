@@ -18,7 +18,7 @@ export const MISSING = [
     id: 'new:space_mustafar:priate',
     where: 'space_mustafar (a new zone; SWG has none): the zone\'s sun',
     placement: {
-      words: 'The zone\'s light and its one star, up and to the left of Mustafar (yaw -40, pitch 30): Mustafar is lit from above-left and shows about a third of its face, and both giants about half. A new zone has no sky in skybodies.txt, so the viewer has no star to read: set it as the zone\'s sun (the saved file\'s zones.space_mustafar.sun yaw and pitch).',
+      words: 'The zone\'s light and its one star, up and to the left of Mustafar (yaw -40, pitch 30): Mustafar is lit from above-left and shows about a third of its face, and both giants about half. A new zone has no sky in SWG, so the viewer has no star to read: set it as the zone\'s sun (the saved file\'s zones.space_mustafar.sun yaw and pitch).',
       zoneCentre: 'Mustafar',
       start: { kind: 'zone-sun', yaw: -40, pitch: 30 },
     },
@@ -724,7 +724,7 @@ export const MISSING = [
     id: 'new:hoth:hoth_star',
     where: 'hoth ground sky: its sun (SWG\'s files give Hoth no sky)',
     placement: {
-      words: 'Rides the light as a sun slot would; small, as befits the sixth planet out (SWG size 0.4, about 15 degrees square). skybodies.txt has no hoth sky, so the viewer has no slot to hang this on: it needs a sun place the viewer lacks today.',
+      words: 'Rides the light as a sun slot would; small, as befits the sixth planet out (SWG size 0.4, about 15 degrees square). SWG has no sky for Hoth, so the viewer has no slot to hang this on: it needs a sun place the viewer lacks today.',
       start: { slot: 'sun', swgSize: 0.4, squareDegrees: 15.19 },
     },
     name: 'Hoth (the star)',

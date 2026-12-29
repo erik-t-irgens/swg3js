@@ -221,7 +221,8 @@
 //                                                                  SOE's server data, kept as tools/swg/ngeref/ in the checkout and shipped with
 //                                                                  the converter; the overlay is built over <out-dir>'s converted packs from a
 //                                                                  fresh read of the copy and from the reference, which is kept only if the two
-//                                                                  agree (--swg checks the dungeon crews too). The copy is never named from .env
+//                                                                  agree (--swg checks the dungeon crews too). The copy is never named from .env;
+//                                                                  <copy> --hatches reads only the escape hatches of the ships with rooms
 //   node tools/swg/cli.mjs status <out-dir> [--json]               what the packs under <out-dir> hold and which commands would fill the gaps
 //                                                                  (--json: the same as steps in order, arguments split, for the launcher)
 //   node tools/swg/cli.mjs terrain-check <out-dir> [--limit=n] [--layers] [--at=x,z]
@@ -329,6 +330,7 @@ import { SPAWNS_FORMAT, spawnsStale } from './spawnpack.mjs';
 import { NGE_ZONES, ngeArg, ngeStatus, noneIndex, overlayTarget, sourceInside, stampOf } from './ngepack.mjs';
 import { ngePortsUnstood } from './ngeways.mjs';
 import { NGE_REF_DIR, readReferenceIndex } from './ngeref.mjs';
+import { hatchNodes, readHatches, shipsWithoutHatches, writeHatches } from './shiphatches.mjs';
 import { gitPlace } from './nge.mjs';
 import { OBJECT_EFFECTS_VERSION, readClientChildren } from './clientfx.mjs';
 import { paintRecipeMaker } from './paintrecipes.mjs';
@@ -342,7 +344,7 @@ import { readTemplate, stringParam } from './objtemplate.mjs';
 import { statusJson } from './statusplan.mjs';
 // Only `status` needs these two here; the `travel` command itself loads the whole module when it runs.
 import { rowsLost, TRAVEL_OWN_MODELS } from './travel.mjs';
-import { PROPS_INTERIOR_FORMAT, PROPS_PACK_VERSION, PROPS_SKELETAL_FORMAT, propCounts as propCountsOf } from './props.mjs';
+import { PROPS_INTERIOR_FORMAT, PROPS_LOOKS_FORMAT, PROPS_PACK_VERSION, PROPS_SKELETAL_FORMAT, propCounts as propCountsOf } from './props.mjs';
 import { INTERIORS_PACK_VERSION, readIlf } from './ilf.mjs';
 import { placementPackLines, placementRows, placementsFolder } from './placementsStatus.mjs';
 /** The shape of deeds.json. A pack written by an older run is asked for again rather than read. */
@@ -3595,6 +3597,7 @@ function packStatus(dir) {
     // The things the client's interior layout files stand outside the three roots (props.mjs `PROPS_INTERIOR_FORMAT`): its
     // own `if`, since a pack without the mark leaves a building's furniture with no model for them.
     if ((propsPack.interiorFormat ?? 0) < PROPS_INTERIOR_FORMAT) need(`props <swg-dir> ${dir} --retail-only`, "the things the client's interior layout files stand outside the props' own folders (Kashyyyk's cave columns, Endor's lake rails, armour on display) have no models: converted before the buildings' own furniture was read");
+    if ((propsPack.looksFormat ?? 0) < PROPS_LOOKS_FORMAT) need(`props <swg-dir> ${dir} --retail-only`, 'the ship models for a hangar stand in bare grey without their paint, or six of them are still drawn as other ships (the TIE advanced as the aggressor)');
     if (objEffectsStale(join(dir, 'props'), ['manifest.json'])) need(`objeffects <swg-dir> ${dir} --retail-only`, 'a brazier or a fountain put down from the Props tab has no fire or spray (props/objeffects.json)');
   }
   // The only music in this game is the music players make, and it is the one pack that was reported
@@ -3786,6 +3789,8 @@ function packStatus(dir) {
     // stood empty and its interior said it failed. Its own `if`.
     const unfurnished = ships.ships.filter((sh) => sh.interior?.failed && /\.ilf$/i.test(String(sh.interior.pob ?? '')));
     if (unfurnished.length) need(`ships <swg-dir> ${dir} --retail-only`, `${unfurnished.map((sh) => sh.id).join(', ')} read ${unfurnished.length === 1 ? 'its' : 'their'} interior layout file as an appearance: the rooms stand without the passenger chairs the client stood in them`);
+    const hatchless = shipsWithoutHatches(ships.ships, readHatches());
+    if (hatchless.length) need(`ships <swg-dir> ${dir} --retail-only`, `${hatchless.join(', ')} ${hatchless.length === 1 ? 'has' : 'have'} no escape hatch in the rooms: converted before the hatches were read`);
     // The rooms' walkable floors, on the hulls that have rooms at all.
     const roomy = (ships.models ?? []).filter((m) => m.cells && m.cells.length);
     const shipFloors = readJson(join(dir, 'ships/floors.json'));
@@ -6261,6 +6266,7 @@ switch (cmd) {
     // the game under the room (cell) it stands in, at its place and turn mirrored into the hull model's frame (X across, as
     // the GLBs are). A piece with no static model (a particle, a sound, a skeletal thing) is left out and said.
     const IL = await import('./ilf.mjs');
+    const hatches = readHatches();
     const furnitureOf = (template, r) => {
       let name = null;
       try {
@@ -6268,12 +6274,15 @@ switch (cmd) {
       } catch {
         name = null;
       }
-      if (!name || !/\.ilf$/.test(name) || !vfs.has(name)) return null;
+      const layout = name && /\.ilf$/.test(name) && vfs.has(name) ? IL.readIlf(vfs.read(name)).nodes : null;
+      // The escape hatches SOE's server stood in the same rooms (`shiphatches.mjs`), hung as the client's own pieces are.
+      const nodes = [...(layout ?? []), ...hatchNodes(shipsModule.shipLabelOf(template), hatches)];
+      if (!layout && !nodes.length) return null;
       const hull = models.get(r.model);
       const cells = new Map((hull?.cells ?? []).map((c) => [c.name, c.index]));
       const out = [];
       const left = [];
-      for (const n of IL.readIlf(vfs.read(name)).nodes) {
+      for (const n of nodes) {
         const cell = cells.get(n.cell);
         if (cell === undefined || cell <= 0) {
           left.push(`${n.template} (no room ${n.cell})`);
@@ -6293,7 +6302,7 @@ switch (cmd) {
         // Into the GLB's frame: X mirrored, the turn's y and z with it ([w, x, y, z] -> [w, x, -y, -z]).
         out.push({ file: got.file, template: n.template, cell, ...IL.hullFurniturePlace(n.m) });
       }
-      if (left.length) console.log(`  ${template}: of its interior layout file ${name}, ${left.length} left out: ${left.slice(0, 4).join(', ')}${left.length > 4 ? ', ...' : ''}`);
+      if (left.length) console.log(`  ${template}: of the things in its rooms, ${left.length} left out: ${left.slice(0, 4).join(', ')}${left.length > 4 ? ', ...' : ''}`);
       return out;
     };
     const convertInterior = (template, pob) => {
@@ -6736,7 +6745,7 @@ switch (cmd) {
     const { ships, skipped } = buildShips(templates, { convert, interiorOf, convertInterior, furnitureOf, extrasOf, weaponOf, chassisOf }, { log: console.log, limit });
     // The NPC-only hulls (npcships.mjs `npcOnlyHullPicks`): a hull for every appearance an NPC type flies that no player
     // hull shares, and for the End of War's ships that name no garage hull, converted as a player hull is but with no
-    // rooms, marked `npc` so the garage never lists them, and given to the NPC types and the NPC tab. Not with --limit,
+    // rooms, marked `npc` (the garage offers those of them `garageShips.ts` names), and given to the NPC types and the NPC tab. Not with --limit,
     // whose manifest is part of the pack; a --match run takes the ones it matches and keeps the rest.
     const npcTemplates = vfs.list('object/ship/shared_').filter((p) => /^object\/ship\/shared_[^/]+\.iff$/.test(p) && (/_tier\d+\.iff$/.test(p) || Object.hasOwn(END_OF_WAR, p.replace(/^.*\/shared_/, '').replace(/\.iff$/, ''))));
     const appearanceAt = (t) => resolveTemplateString(vfs, t, ['appearanceFilename'], cache);
@@ -8488,13 +8497,15 @@ switch (cmd) {
     const skeletalPose = (options['skeletal-pose'] ?? poseKept) === 'bind' ? 'bind' : 'idle';
     // A model's id is its source's family, a skeleton's with `_still` after it: a family drops the extension, so a
     // skeletal `at_st.sat` and a static `at_st.apt` were one model, and the Hoth AT-ST display (a `.apt`) wore the
-    // walker stood still. Should a clash be left even so (a static family that itself ends `_still`), it takes a number.
+    // walker stood still. Should a clash be left even so (a static family that itself ends `_still`, or one appearance
+    // stood both at its own size and at a size of ours), the later takes a number.
     const kindOfId = new Map();
-    const modelIdOf = (source, skinned) => {
+    const modelIdOf = (source, skinned, size) => {
+      const kind = skinned ? 'still' : (size ?? 0);
       const base = skinned ? `${familyOf(source)}_still` : familyOf(source);
       let id = base;
-      for (let n = 2; kindOfId.has(id) && kindOfId.get(id) !== skinned; n++) id = `${base}_${n}`;
-      kindOfId.set(id, skinned);
+      for (let n = 2; kindOfId.has(id) && kindOfId.get(id) !== kind; n++) id = `${base}_${n}`;
+      kindOfId.set(id, kind);
       return id;
     };
     // Three-quarters and a little from above, which is how a chair, a crate or a table reads: the weapon view is
@@ -8516,10 +8527,11 @@ switch (cmd) {
      * (`skinned`) stood still by `convertSat`'s `bake` -- at the first frame of its own table's idle where it has one,
      * at its bind pose otherwise, set down on its lowest point -- and written with no skin, so the streamer stands,
      * casts and culls it as it does every other prop and nothing compiles for it in play. `size` is a row of ours' own
-     * (a ship's model, brought to the size of a table and painted as the ships command paints the ship).
+     * (a ship's model, brought to the size of a table and painted as the ships command paints the ship); `paint` paints one
+     * at its own size the same way (a hangar's ship: no other template wears its model).
      */
-    const modelOf = (source, skinned, size) => {
-      const id = modelIdOf(source, skinned);
+    const modelOf = (source, skinned, size, paint = !!size) => {
+      const id = modelIdOf(source, skinned, size);
       if (!models.has(id)) {
         try {
           if (skinned) {
@@ -8536,7 +8548,7 @@ switch (cmd) {
             // file stood at the client's own place takes back off (`interiors`), since the client drew it where its file put it.
             models.set(id, { id, file: `${id}.glb`, bounds: info.bounds ?? { min: [0, 0, 0], max: [0, 0, 0] }, triangles: tris, icon, appearance: source, skeletal: info.baked.pose, lift: info.baked.lift, ...(tris ? {} : { failed: 'no triangles' }) });
           } else {
-            const conv = convertOne(vfs, source, join(outDir, `${id}.glb`), size ? { size, paint: true } : {});
+            const conv = convertOne(vfs, source, join(outDir, `${id}.glb`), { ...(size ? { size } : {}), ...(paint ? { paint: true } : {}) });
             const b = conv.mesh.bounds ?? { min: [0, 0, 0], max: [0, 0, 0] };
             const bounds = conv.flipX ? { min: [-b.max[0], b.min[1], b.min[2]], max: [-b.min[0], b.max[1], b.max[2]] } : b;
             const icon = icons && conv.tris ? iconOf(id, conv.mesh.groups, conv.textures, conv.flipX) : null;
@@ -8559,14 +8571,18 @@ switch (cmd) {
       return { model: id, file: def.file, bounds: def.bounds, icon: def.icon ?? null };
     };
     /** What an appearance (a template's, or a row of ours) stands as: its one mesh, its composite, or its skeleton. */
-    const fromResolved = (r, size) => {
+    const fromResolved = (r, size, paint) => {
       if (r.skip) return { skip: r.skip };
       if (r.particle) return { skip: 'particle effect' };
       if (r.skeletal) return modelOf(r.skeletal, true);
       const single = r.parts.length === 1 && !r.parts[0].transform && !r.effects?.length && !r.parts[0].hardpoints?.length;
-      return modelOf(single ? r.parts[0].mesh : r.appearance, false, size);
+      return modelOf(single ? r.parts[0].mesh : r.appearance, false, size, paint);
     };
-    const convert = (template) => fromResolved(resolveTemplateMesh(vfs, template, cache));
+    // A template's own appearance, or the right one of the few whose templates name another thing's (`PROP_LOOKS`).
+    const convert = (template) => {
+      const right = P.PROP_LOOKS[template]?.appearance;
+      return fromResolved(right && vfs.has(right) ? resolveAppearanceToMesh(vfs, right) : resolveTemplateMesh(vfs, template, cache), undefined, P.isHangarShip(template) || undefined);
+    };
     const templates = [...galleryTemplates(vfs, 'object/tangible/'), ...galleryTemplates(vfs, 'object/static/'), ...galleryTemplates(vfs, 'object/installation/')];
     console.log(`props: ${templates.length} templates under the three roots`);
     const appearanceCache = new Map();
@@ -8592,7 +8608,7 @@ switch (cmd) {
     const interiorBuilt = whole ? P.buildInteriorProps(ilfTemplatesOf(vfs), { convert, describe: (template, id) => describeItem(vfs, template, id, itemCaches), appearanceOf }) : { props: [], skipped: [], worn: 0 };
     props.push(...interiorBuilt.props);
     skipped.push(...interiorBuilt.skipped);
-    const manifest = withLate({ version: P.PROPS_PACK_VERSION, materialFormat: MATERIAL_FORMAT, surfaceFormat: SURFACE_FORMAT, skeletalFormat: P.PROPS_SKELETAL_FORMAT, skeletalPose, ...(whole ? { ours: oursStamp(ours, 'props', oursBuilt.props.length, oursBuilt.missing) ?? undefined, interiorFormat: P.PROPS_INTERIOR_FORMAT } : {}), props, models: [...models.values()].filter((m) => !m.failed), skipped }, vfs, 'props');
+    const manifest = withLate({ version: P.PROPS_PACK_VERSION, materialFormat: MATERIAL_FORMAT, surfaceFormat: SURFACE_FORMAT, skeletalFormat: P.PROPS_SKELETAL_FORMAT, looksFormat: P.PROPS_LOOKS_FORMAT, skeletalPose, ...(whole ? { ours: oursStamp(ours, 'props', oursBuilt.props.length, oursBuilt.missing) ?? undefined, interiorFormat: P.PROPS_INTERIOR_FORMAT } : {}), props, models: [...models.values()].filter((m) => !m.failed), skipped }, vfs, 'props');
     writeFileSync(join(outDir, 'manifest.json'), JSON.stringify(manifest, null, 1));
     const c = P.propCounts(manifest);
     console.log(`-> ${outDir}: ${c.props} props in ${c.models} models over ${c.groups} groups; ${c.named} named, ${c.iconed} with a picture, ${skipped.length} left out`);
@@ -9323,10 +9339,11 @@ switch (cmd) {
     // built from a fresh read of the copy and from the reference just written, and nothing is written over the old
     // reference unless the two agree in every row; with --swg they are built with the archives as well, which is
     // the only way the dungeons' crews are checked. Run it in a checkout when the copy changes, and commit what it
-    // writes.
+    // writes. With --hatches (and no <out-dir>) only the ships' escape hatches are read and written (`shiphatches.mjs`).
     const words = process.argv.slice(2).filter((a) => !a.startsWith('--'));
     const copyWord = words[1] ?? '';
-    if (!copyWord || copyWord.startsWith('@') || !pos[2]) {
+    const hatchesOnly = flags.has('--hatches');
+    if (!copyWord || copyWord.startsWith('@') || (!pos[2] && !hatchesOnly)) {
       console.error(`nge-reference: ${copyWord.startsWith('@') ? `${copyWord}: name the copy outright; it is never read from .env` : 'name the copy and the converted packs: nge-reference <the NGE copy> <out-dir> [--swg=<swg-dir>]'}`);
       process.exitCode = 1;
       break;
@@ -9335,6 +9352,15 @@ switch (cmd) {
     if (sourceInside(from, REPO_DIR)) {
       console.error(`nge-reference: ${from} is inside this repository; the copy is read where it stands and is never brought into it`);
       process.exitCode = 1;
+      break;
+    }
+    if (hatchesOnly) {
+      const n = writeHatches(from);
+      if (n) console.log(`nge-reference: the escape hatches of ${n} hulls -> tools/swg/ngeref/`);
+      else {
+        console.error(`nge-reference: ${from} holds no ships' rooms`);
+        process.exitCode = 1;
+      }
       break;
     }
     const N = await import('./nge.mjs');

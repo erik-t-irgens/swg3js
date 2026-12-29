@@ -1,7 +1,7 @@
-// A ground sky's places he moved or sized on the space body viewer's Place tab, in the game (the GPU port's pass 2, wave 6,
+// A ground sky's places he moved or sized on their page of the space body viewer, in the game (the GPU port's pass 2, wave 6,
 // maker K; waves 4b and 5 carried a space place's alone, and a ground place's size or direction never reached the game). Save
 // to game writes each of SWG's slots' and celestials' own numbers he set (`viewer/gameBodies.mjs`' `groundPlacesForGame`):
-// the size, as the Place tab shows it (degrees across the square SWG draws, `2 atan(size / 3)`), and for a celestial, a second
+// the size, as that page shows it (degrees across the square SWG draws, `2 atan(size / 3)`), and for a celestial, a second
 // sun and a second moon the yaw and pitch (a celestial's place in the sky, a second body's offset from the light, as SWG's file
 // has them). The game reads them at a loading screen (`bodiesFile.ts`' `places`) and lays them over SWG's sky file before the
 // sky is made (`World.loadSky`, through `SwgSky.load`'s own hook for a sky made of parts), so the cards, the looks they wear
@@ -18,7 +18,7 @@ const DEG = Math.PI / 180;
 /** What the last loading screen laid, for the console (`__debug.sky({ bodies: true })`'s `groundPlaces`): the world and each place's numbers. */
 export const GROUND_PLACES_LAID: { world: string; places: Record<string, { yaw?: number; pitch?: number; sizeDeg?: number; size?: number }> } = { world: '', places: {} };
 
-/** A square's degrees across (the Place tab's size) as SWG's size: the inverse of `2 atan(size / 3)`. */
+/** A square's degrees across (the size on the viewer's page of it) as SWG's size: the inverse of `2 atan(size / 3)`. */
 export function sizeOfDegrees(deg: number): number {
   const d = deg < 0.01 ? 0.01 : deg > 179 ? 179 : deg;
   return 3 * Math.tan((d * DEG) / 2);
@@ -71,8 +71,8 @@ export function groundPlacesMix(world: string, edits: Record<string, GroundEdit>
       return lay(c, id, true) as typeof c;
     });
     // (the sky round's fixer) his sizes for the world's own extra places (one SWG's file has no square for: Mustafar's Jestefad
-    // and Lefrani), which the motion's places take for their size (`skyMotion.ts`' `skyPlacesOf`), so a body he sized on the
-    // Place tab is that size in the game as in the viewer; a place's yaw and pitch stay the viewer's (the system places it)
+    // and Lefrani), which the motion's places take for their size (`skyMotion.ts`' `skyPlacesOf`), so a body he sized on
+    // its page is that size in the game as in the viewer; a place's yaw and pitch stay the viewer's (the system places it)
     const sizes: Record<string, number> = {};
     let any = false;
     for (const id of mine) {

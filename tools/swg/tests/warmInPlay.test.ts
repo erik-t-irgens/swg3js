@@ -251,6 +251,16 @@ const { plainFile } = await import('./listedPictures.ts');
     ok(s.drawn === 7 && s.stray.length === 0, `every one of a ship's room meshes drawn at a boarding is drawn as the spawn prepared it (${s.drawn} drawn; ${s.stray.join('; ') || 'none otherwise'})`);
     ok(sorted(look(v.group)) === sorted(WANT), `and casts and receives as the rooms always have: no look change (${JSON.stringify(look(v.group))})`);
   }
+  // A hull authored back to front, which the garage turns half round (`HULLS_FACING_BACK`): a lift's stops and the rooms' lamps, given
+  // in the model's own frame, are where the turned rooms are.
+  for (const id of ['roomed', 'star_destroyer']) {
+    const v = await quiet(() => garage.spawn({ ...def, id }, physics, new THREE.Scene(), 0, 0, 0, 0, 'ship', undefined, { prepare: note(new Map()) }));
+    const lit = cells.map((c, i) => ({ ...c, lights: [{ type: 2, position: [i ? 4 : -4, 2, 1], color: [1, 1, 1], attenuation: [1, 0, 0] }] }));
+    const rooms = quiet(() => ShipInterior.fromHull(v, 9.8, { cells: lit, portals: [] }));
+    const out = (at: [number, number, number]): number => rooms.cellAt(rooms.rideLift({ at: new THREE.Vector3(...at) }));
+    ok(out([-4, 1, 0]) === 1 && out([4, 1, 0]) === 2, `${id}: a lift's stop is in the room its doorway opens into`);
+    ok(rooms.lights.length === 2 && rooms.lights.every((l: Any) => rooms.cellAt(l.pos) === l.cell), `${id}: and each lamp in its own room`);
+  }
   // Another player's: the picture prepared, its rooms copied off it and prepared, then made a place.
   {
     const prepared: Flags = new Map();

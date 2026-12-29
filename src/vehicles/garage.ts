@@ -17,7 +17,7 @@ import { outermostShell, paintedWindows, trianglesUnder, withoutTriangles } from
 import { NozzleTable, type MachineNozzles } from './nozzles.ts';
 import { runEngines, standEngines } from './engineThrust.ts';
 import { planSeat, hangSaddle, type SaddleDef, type SeatPlan } from './saddle';
-import { PART_LIMIT, applyPlace, findHardpoint, furniturePassable, hangAttachments, hardpointName, markOn, partOf, placeFurniture, underPivot, wingDrop, type AttachmentDef, type Assembly, type FurnitureDef } from './shipAssembly';
+import { PART_LIMIT, applyPlace, findHardpoint, furniturePassable, hangAttachments, hardpointName, isEscapeHatch, markOn, partOf, placeFurniture, underPivot, wingDrop, type AttachmentDef, type Assembly, type FurnitureDef } from './shipAssembly';
 import { WING_DROP_MIN, WING_TIP_ROOM, WingSet, type Wing } from './wings';
 import { armGuns, changedSlots, componentIndex, droidShown, droidSink, paintOnlyFit, partsOf, resolveFit, samePaint, type ComponentDef, type DroidDef, type FitDef, type FitPaint, type PlacedPart, type ResolvedFit, type ShipFit } from './shipFit.ts';
 import { collectMounts, dropWingsUnder, fitTree, hangParts, onModel, recordHung, refitSwap, splitPartChildren, stageRefit, type Mounts, type PendingPart, type ShipBuild, type StandIn, type SwapResult } from './shipMounts';
@@ -27,6 +27,8 @@ import { lavaImmuneTemplate, setImmunityCatalogue } from '../world/lavaImmunity'
 import { RIG_HULL_TUNE, RigHull, assembleRigModel, hullJointOf, pieceVolumes } from './rigHull.ts';
 import { POD_COCKPIT_JOINT, POD_SEAT, isPod, podGait, seatPod, type PodGait } from './podSeat.ts';
 import type { TravelRig } from '../world/travelTerminal.ts';
+import { garageShip } from './garageShips.ts';
+import { animalName } from './garageNames.ts';
 import { markSeeInside } from '../sky/air/airHazeMath.ts';
 import { loadHullShapes, markShapes } from './hullShapes.ts';
 
@@ -126,6 +128,10 @@ export interface VehicleDef {
   paintDir?: string;
   /** The manifest's class for a ship ('fighter', 'bomber', 'freighter', 'gunship', 'shuttle', 'other'). */
   class?: string;
+  /** A speeder sat in, not astride (`VehicleKindRow.seated`). */
+  seated?: true;
+  /** An animal the game sold no saddle for, ridden all the same. */
+  wild?: true;
   /** A gallery model converted on a skeleton (its manifest entry's `skeletal`): a skinned pod may be either half of a hybrid. */
   skeletal?: boolean;
   /**
@@ -136,9 +142,9 @@ export interface VehicleDef {
   /** The garage vehicle whose client data this one sounds by, when it is not its own (a hybrid's engine pod). */
   soundFrom?: { id: string; template?: string } | null;
   /**
-   * A hull of the ships pack's NPC-only path (`npcOnlyHullPicks`, tools/swg/npcships.mjs): what an NPC type with no
-   * player hull flies (a gunboat, a freighter, the End of War's lancer), stood by the NPC types and the NPC tab and never
-   * in the garage's own list (`byKind`) or anything that asks for a hull a player flies.
+   * A hull of the ships pack's NPC-only path (`npcOnlyHullPicks`, tools/swg/npcships.mjs) the garage does not offer
+   * (`SHIPS_FLOWN_TOO` names those it does): the computer's own make of a ship it has already, a station, a turret. Stood
+   * by the NPC types and the NPC tab and never in the garage's own list.
    */
   npc?: boolean;
 }
@@ -225,7 +231,7 @@ export class Garage {
           const { kind, inferred } = kindFor({ id: it.label, template: it.template, model: it.model });
           // A speeder whose shaders take colours: a fit of its paint alone (`paintOnlyFit`), its recipes beside the gallery's manifest.
           const fit = paintOnlyFit(m.paint);
-          g.vehicles.push({ id: it.label, label: vehicleName(it.label), kind, inferred, source: 'gallery', file: `assets-private/gallery/${m.file}`, template: it.template, model: it.model, bounds: m.bounds, riderPose: it.riderPose ?? null, clipSpeeds: m.clipSpeeds, ...(m.skeletal === true ? { skeletal: true } : {}), ...(fit ? { fit, paintDir: 'assets-private/gallery/' } : {}) });
+          g.vehicles.push({ id: it.label, ...vehicleName(it.label), kind, inferred, source: 'gallery', file: `assets-private/gallery/${m.file}`, template: it.template, model: it.model, bounds: m.bounds, riderPose: it.riderPose ?? null, clipSpeeds: m.clipSpeeds, ...(m.skeletal === true ? { skeletal: true } : {}), ...(fit ? { fit, paintDir: 'assets-private/gallery/' } : {}) });
         }
       }
     } catch (err) {
@@ -239,7 +245,7 @@ export class Garage {
         g.late.creatures = manifest.late ?? null;
         // The mounts the game sold (the saddle map's creatures) come first; the planets' other creatures can be ridden too, as a wild thing.
         // A mount's saddle is the one the mount tables name; a pack converted before saddles has none.
-        for (const c of manifest.creatures) g.vehicles.push({ id: c.id, label: `${c.name ?? c.id.replace(/_/g, ' ')} (${c.mount ? 'mount' : 'wild'})`, ...(c.ours ? { ours: true } : {}), kind: 'ground', inferred: true, source: 'creature', file: `assets-private/${c.file}`, bounds: c.bounds, clipSpeeds: c.clipSpeeds, riderPose: c.riderPose ?? null, saddle: c.saddle ? { file: c.saddle.file ? `assets-private/${c.saddle.file}` : null, joint: c.saddle.joint ?? null, player: c.saddle.player ?? null } : null });
+        for (const c of manifest.creatures) g.vehicles.push({ id: c.id, label: animalName(c.id, c.name), ...(c.ours ? { ours: true } : {}), ...(c.mount ? {} : { wild: true }), kind: 'ground', inferred: true, source: 'creature', file: `assets-private/${c.file}`, bounds: c.bounds, clipSpeeds: c.clipSpeeds, riderPose: c.riderPose ?? null, saddle: c.saddle ? { file: c.saddle.file ? `assets-private/${c.saddle.file}` : null, joint: c.saddle.joint ?? null, player: c.saddle.player ?? null } : null });
       }
     } catch (err) {
       console.warn('garage: no creatures', err);
@@ -266,12 +272,15 @@ export class Garage {
         const manifest = (await res.json()) as { late?: unknown; ships: { id: string; label: string; template: string; file: string; bounds?: VehicleSpec['bounds']; class: string; interior: { file?: string; cells?: number; failed?: string } | null; furniture?: { file: string; template?: string; cell: number; place: number[]; turn: number[] }[]; attachments?: Attachment[]; cockpit?: Cockpit | null; thrusters?: string[]; weapon?: ShipWeapon | null; chassis?: string | null; wingOpenSpeedFactor?: number; fit?: FitDef | null; npc?: boolean }[]; models?: { file: string; bounds?: { min: number[]; max: number[] }; cells?: Cells; portals?: Portals }[] };
         g.late.ships = manifest.late ?? null;
         const modelByFile = new Map((manifest.models ?? []).map((m) => [m.file, m]));
+        const packed = new Set(manifest.ships.map((sh) => sh.id));
         for (const sh of manifest.ships) {
+          const listed = garageShip(sh, packed);
+          if (!listed) continue;
           const im = sh.interior?.file ? modelByFile.get(sh.interior.file) : undefined;
           const hull = modelByFile.get(sh.file);
           g.vehicles.push({
             id: sh.id,
-            label: `${sh.label} (${sh.class})`,
+            label: listed.label,
             kind: 'ship',
             inferred: true,
             source: 'ship',
@@ -294,7 +303,7 @@ export class Garage {
             riderPose: 'space_sitting',
             // Only with the components to resolve it against: a fit whose names cannot be looked up would hang nothing.
             fit: sh.fit && g.components.length ? sh.fit : null,
-            ...(sh.npc ? { npc: true } : {}),
+            ...(listed.npc ? { npc: true } : {}),
           });
         }
       }
@@ -441,13 +450,6 @@ export class Garage {
     const p = this.projectiles.get(index);
     if (!p) return null;
     return { effect: p.effect, reach: p.reach, hit: p.hit.metal ?? p.hit.other ?? null };
-  }
-
-  byKind(): Map<VehicleKind, VehicleDef[]> {
-    const out = new Map<VehicleKind, VehicleDef[]>();
-    // An NPC-only hull is flown by NPC types and stood from the NPC tab, never spawned from the garage's own list.
-    for (const v of this.vehicles) if (!v.npc) (out.get(v.kind) ?? out.set(v.kind, []).get(v.kind)!).push(v);
-    return out;
   }
 
   /** A saved fit checked against a ship's chassis (resolveFit with this pack's tables); null for a def without `fit`. */
@@ -628,6 +630,7 @@ export class Garage {
       }
       placeFurniture(node, f);
       node.userData.furniture = true;
+      if (isEscapeHatch(f)) node.userData.escapeHatch = true;
       // The cabin wave: a room's furniture is the ship's inside as its room is (`markSeeInside`; on a clone this marks the loaded
       // piece's shared materials, which only furniture draws), so no cloud is drawn in front of it while the camera is among the
       // rooms. Marked before the assembly's preparation builds its programs.

@@ -14,6 +14,7 @@ import { markActor } from '../world/portalRender';
 import { sharedImages, type PictureHold } from '../world/sharedImages';
 import { surfaces } from '../world/surfaces';
 import { LIFT_CELL, liftStops, stopAt, type LiftStop } from '../world/lifts';
+import { BRIDGE_ROOM } from './garageShips.ts';
 import type { Vehicle } from './vehicle';
 import { cellIndexOf, cellNameOf, ownCellIndex } from './cells.ts';
 import { markSeeInside } from '../sky/air/airHazeMath.ts';
@@ -111,6 +112,9 @@ function drawnAsNothing(m: THREE.Mesh): boolean {
   return mats.length > 0 && mats.every((mat) => mat.userData.invisible);
 }
 
+/** How near an escape hatch a figure's middle is for E to take it, metres: at arm's length, never from across a corridor. */
+const HATCH_REACH = 1.1;
+
 const inverse = new THREE.Matrix4();
 const localA = new THREE.Vector3();
 const localB = new THREE.Vector3();
@@ -133,6 +137,10 @@ export class ShipInterior {
   private readonly rooms: THREE.Object3D[] = [];
   /** Where the pilot stands to take the controls, in the hull's frame: the front of the bridge, when the rooms have one. */
   pilotSpot: THREE.Vector3 | null = null;
+  /** The escape hatches among the rooms' furniture, each its box in the hull's frame: E beside one leaves the ship. */
+  readonly hatches: THREE.Box3[] = [];
+  /** The room each of them is in, by its index. */
+  private readonly hatchCells: number[] = [];
   /** The rooms' point lights, in the hull's frame. */
   readonly lights: RoomLight[] = [];
   /** The rooms' hardpoints, in the hull's frame: seats, terminals and the way in, by name. */
@@ -143,6 +151,8 @@ export class ShipInterior {
   private readonly cellNames = new Map<number, string>();
   /** The manifest's frame to the hull's: the garage re-centres a hull model, so its rooms' portals sit off by this. */
   private readonly modelOffset = new THREE.Vector3();
+  /** The half turn the garage gave a hull authored back to front (`HULLS_FACING_BACK`); none for every other. */
+  private readonly modelTurn = new THREE.Quaternion();
 
   /**
    * @param frame the object whose frame the room's physics is in: the hull's group.
@@ -255,7 +265,7 @@ export class ShipInterior {
   }
 
   /**
-   * The pilot's place: the front of the bridge (a cell named for it), so the controls can be
+   * The pilot's place: the front of the bridge (a cell named for it; the Star Destroyer's is its `commandeck`), so the controls can be
    * taken there. Rooms without a bridge have none, and the ship is flown from its seat outside.
    */
   private findPilotSpot(): void {
@@ -270,7 +280,7 @@ export class ShipInterior {
       const box = m.geometry.boundingBox!.clone().applyMatrix4(new THREE.Matrix4().copy(this.host.group.matrixWorld).invert().multiply(m.matrixWorld));
       (boxes.get(cell) ?? boxes.set(cell, new THREE.Box3()).get(cell)!).union(box);
     });
-    const bridge = [...names.entries()].find(([, n]) => /bridge|cockpit|pilot|flight|control|helm/i.test(n))?.[0];
+    const bridge = [...names.entries()].find(([, n]) => BRIDGE_ROOM.test(n))?.[0];
     if (bridge === undefined) return;
     const box = boxes.get(bridge)!;
     // Toward the nose (+Z in the hull's frame), on the bridge's centre line.
@@ -282,6 +292,39 @@ export class ShipInterior {
     this.host.cockpit = [spot.x, spot.y + 1.55, spot.z];
     this.host.eyeSource = 'bridge';
     console.info(`ship interior: the controls are at the front of "${names.get(bridge)}", ${spot.toArray().map((n) => n.toFixed(1)).join(',')}`);
+  }
+
+  private findHatches(): void {
+    const frame = this.host.group;
+    const inv = new THREE.Matrix4().copy(frame.matrixWorld).invert();
+    this.group.traverse((o) => {
+      if (!o.userData.escapeHatch) return;
+      const box = new THREE.Box3();
+      o.traverse((c) => {
+        const m = c as THREE.Mesh;
+        if (!m.isMesh) return;
+        if (!m.geometry.boundingBox) m.geometry.computeBoundingBox();
+        box.union(m.geometry.boundingBox!.clone().applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, m.matrixWorld)));
+      });
+      if (box.isEmpty()) return;
+      this.hatches.push(box);
+      this.hatchCells.push(cellIndexOf(o));
+    });
+  }
+
+  /** Whether someone standing at `pos` (their feet, in the hull's frame) has an escape hatch in arm's reach of their middle. */
+  atHatch(pos: THREE.Vector3): boolean {
+    for (const box of this.hatches) if (box.distanceToPoint(localB.set(pos.x, pos.y + 1, pos.z)) < HATCH_REACH) return true;
+    return false;
+  }
+
+  /** The standing spot nearest the nth escape hatch, for the console; null where there is none or no floor is clear before it. */
+  beforeHatch(n: number): THREE.Vector3 | null {
+    const box = this.hatches[n];
+    if (!box) return null;
+    const near = box.clone().expandByVector(localA.set(1.5, 2.5, 1.5));
+    const room = this.cellBoxes.get(this.hatchCells[n]);
+    return this.findSpot(room ? near.intersect(room) : near, box.getCenter(new THREE.Vector3()));
   }
 
   /** A standing spot on a floor within a box, nearest a target point, with head and elbow room; null when there is none. */
@@ -409,6 +452,7 @@ export class ShipInterior {
     interior.rooms.push(...rooms);
     interior.readHardpointsAndLights(def);
     interior.findPilotSpot();
+    interior.findHatches();
     interior.reveal(false);
     return interior;
   }
@@ -437,17 +481,18 @@ export class ShipInterior {
     const v = this.host;
     v.group.updateMatrixWorld(true);
     const groupInverse = new THREE.Matrix4().copy(v.group.matrixWorld).invert();
-    let modelOffset = new THREE.Vector3();
     v.group.traverse((o) => {
       const cell = cellIndexOf(o);
       if (cell > 0) {
         const name = hardpointNameOf(o);
         if (name !== null) this.hardpoints.push({ cell, name, pos: o.getWorldPosition(new THREE.Vector3()).applyMatrix4(groupInverse) });
       }
-      // The model node the garage re-centred: its position is the offset from the manifest's frame.
-      if (cell === -1 && o.parent === v.group && o.children.some((c) => cellIndexOf(c) >= 0)) modelOffset = o.position.clone();
+      // The model node the garage re-centred, and turned where the hull faced back: how it stands is the way out of the manifest's frame.
+      if (cell === -1 && o.parent === v.group && o.children.some((c) => cellIndexOf(c) >= 0)) {
+        this.modelOffset.copy(o.position);
+        this.modelTurn.copy(o.quaternion);
+      }
     });
-    this.modelOffset.copy(modelOffset);
     const byCell = new Map<number, string[]>();
     for (const hp of this.hardpoints) (byCell.get(hp.cell) ?? byCell.set(hp.cell, []).get(hp.cell)!).push(hp.name);
     if (this.hardpoints.length) console.info(`ship interior hardpoints: ${[...byCell.entries()].map(([c, names]) => `cell ${c}: ${names.join(', ')}`).join('; ')}`);
@@ -473,7 +518,7 @@ export class ShipInterior {
             break;
           }
         }
-        this.lights.push({ pos: new THREE.Vector3(l.position[0], l.position[1], l.position[2]).add(modelOffset), color: new THREE.Color(l.color[0], l.color[1], l.color[2]).getHex(), intensity: 9 * at3 * ROOM_LIGHT_SCALE, distance: range, cell: c.index });
+        this.lights.push({ pos: this.fromModel(new THREE.Vector3(l.position[0], l.position[1], l.position[2])), color: new THREE.Color(l.color[0], l.color[1], l.color[2]).getHex(), intensity: 9 * at3 * ROOM_LIGHT_SCALE, distance: range, cell: c.index });
       }
     }
     if (this.lights.length) console.info(`ship interior: ${this.lights.length} room lights`);
@@ -554,7 +599,12 @@ export class ShipInterior {
 
   /** Ride to one of a lift's stops: the spot through that doorway, in the hull's frame. */
   rideLift(stop: LiftStop): THREE.Vector3 {
-    return stop.at.clone().add(this.modelOffset);
+    return this.fromModel(stop.at.clone());
+  }
+
+  /** A place of the manifest's frame carried into the hull's, in place. */
+  private fromModel(at: THREE.Vector3): THREE.Vector3 {
+    return at.applyQuaternion(this.modelTurn).add(this.modelOffset);
   }
 
   /** A world-space point in the hull's frame. */

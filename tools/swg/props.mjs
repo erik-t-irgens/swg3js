@@ -33,6 +33,37 @@ export const PROPS_PACK_VERSION = 1;
  */
 export const PROPS_SKELETAL_FORMAT = 1;
 
+/**
+ * The hangar's ship models whose templates name another ship's model, put right (the owner's word, on a picture of each).
+ * SOE made the right model for five of them and never named it: the TIE advanced stood as the aggressor, the Imperial
+ * Guard's interceptor and the modified TIE fighter as the plain ones, the first light Black Sun fighter as the second
+ * and the Hutt gunship as the Kimogila. The TIE/In has no model of its own and stood as the bomber: it stands as the TIE
+ * fighter, whose hull is the same size in every way. The models they stood as keep their own templates, so nothing is
+ * lost. `name` where the client calls two of them the same. An appearance the mount has not got is passed over.
+ */
+const HANGAR = 'object/tangible/tcg/series5/hangar_ships/shared_';
+export const PROP_LOOKS = {
+  [`${HANGAR}tie_advanced.iff`]: { appearance: 'appearance/tie_advanced_model.apt' },
+  [`${HANGAR}tie_interceptor_imperial_guard.iff`]: { appearance: 'appearance/tie_interceptor_imperial_guard_model.apt' },
+  [`${HANGAR}tie_fighter_modified.iff`]: { appearance: 'appearance/tie_fighter_modified_model.apt', name: 'TIE Fighter (modified)' },
+  [`${HANGAR}tie_fighter_in.iff`]: { appearance: 'appearance/tie_fighter_model.apt' },
+  [`${HANGAR}black_sun_fighter_light_01.iff`]: { appearance: 'appearance/blacksun_fighter_light_model.apt' },
+  [`${HANGAR}hutt_fighter_heavy_03.iff`]: { appearance: 'appearance/hutt_fighter_heavy_s03_model.apt' },
+};
+
+/**
+ * Whether a template is one of the hangar's ship models, which are painted as the ships command paints a ship nobody has
+ * painted: their shaders are the hulls' own, whose plain picture is the bare pattern and whose colours are two further
+ * passes at the shader's defaults, so that converted as furniture is, every one of them stood grey.
+ */
+export const isHangarShip = (template) => String(template ?? '').toLowerCase().replace(/\\/g, '/').startsWith(HANGAR);
+
+/**
+ * A pack carries this number once the hangar's ships are what their names say (1, `PROP_LOOKS`) and wear their paint (2,
+ * `isHangarShip`); `status` asks for one that is behind.
+ */
+export const PROPS_LOOKS_FORMAT = 2;
+
 /** The group the props of ours are shown under (oursEntries.mjs): one of their own, whatever folder their art is from. */
 export const OURS_PROP_GROUP = 'ours';
 
@@ -136,6 +167,7 @@ export function buildProps(templates, deps, { log = () => {}, limit = Infinity }
     const entry = { id, template, group, model: r.model, file: r.file, bounds: r.bounds ?? null, size: propSize(r.bounds) };
     const d = deps.describe?.(template, id);
     if (d) Object.assign(entry, { name: d.name, description: d.description });
+    if (PROP_LOOKS[template]?.name) entry.name = PROP_LOOKS[template].name;
     if (r.icon !== undefined) entry.icon = r.icon;
     props.push(entry);
     groups.set(group, (groups.get(group) ?? 0) + 1);

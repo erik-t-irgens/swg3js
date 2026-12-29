@@ -283,6 +283,8 @@ export class GameLook {
   private night: NightSky | null = null;
   private nightWorld = '';
   private nightMaking = '';
+  /** The motion the night's belts were last taken from: another one is the file moved. */
+  private nightMotion: SkyMotion | null = null;
   /** The ground's material drawn as the game does (made once the tables exist) and its numbers. */
   private groundMat: THREE.Material | null = null;
   readonly groundU: Record<string, Any>;
@@ -485,7 +487,7 @@ export class GameLook {
     if (!this.file || !a.data) return null;
     if (a.motionAt !== this.fileRev) {
       a.motionAt = this.fileRev;
-      // (the sky round's fixer, I) made over the world's places as the game lays them (`World.loadSky`: his Place tab's sizes over
+      // (the sky round's fixer, I) made over the world's places as the game lays them (`World.loadSky`: his own sizes of them over
       // SWG's sky, and an extra place's), its suns the applied system's first (`sunsOf`), so its sizes and eclipses are the game's
       this.sunsOf(a);
       // (skies of his own worlds) a world of his under its own system over the sky it borrows, as the game's screen makes it
@@ -659,7 +661,8 @@ export class GameLook {
       // (the sky round's maker P, J) the night is made under the world's own applied system, as the game's screen makes it, so
       // its drawn belts are hung with it (`beltBand.ts`)
       SKY_MOTION.now = this.motionOf(a);
-      const night = new NightSky(this.S.renderer, { planet, key: at.key, placeOf: at.placeOf });
+      this.nightMotion = SKY_MOTION.now;
+      const night = new NightSky(this.S.renderer, { planet, key: at.key, placeOf: at.placeOf, looks: this.file?.looks ?? null });
       night.setCities(((a as Any).pois ?? null) as Any, a.centre);
       await night.warm();
       night.drawBake();
@@ -767,6 +770,11 @@ export class GameLook {
     // a world's tables exist; and the ground's light and reach for its haze
     if (a.ready && this.nightWorld !== a.world && this.nightMaking !== a.world) void this.makeNight(a);
     if (this.night && this.nightWorld === a.world) {
+      // the file moved (a belt's dial, its Drawn tick, its look): the night's belts and what they wear taken again
+      if (this.nightMotion !== motion) {
+        this.nightMotion = motion;
+        this.night.takeBelts(motion?.beltKit ?? null, this.file?.looks ?? null);
+      }
       NIGHT_IN.camX = m?.stand ? m.stand.x : a.centre ? a.centre.x : 0;
       NIGHT_IN.camZ = m?.stand ? m.stand.z : a.centre ? a.centre.z : 0;
       this.night.frame();

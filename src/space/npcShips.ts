@@ -16,6 +16,7 @@ import type { Physics } from '../core/physics';
 import type { Garage, VehicleDef } from '../vehicles/garage';
 import type { ResolvedFit } from '../vehicles/shipFit';
 import type { Vehicle } from '../vehicles/vehicle';
+import { shipName } from '../vehicles/garageNames.ts';
 import { WING_AUTO } from '../vehicles/wings.ts';
 import { cellIndexOf } from '../vehicles/cells.ts';
 import type { FormationName, NpcTypeDef } from './combatData';
@@ -355,7 +356,7 @@ export class NpcShipManager {
     }
     if (!g.members.length && !g.pending) this.dropGroup(g);
     const got = g.members.length;
-    const what = `${type.name} (tier ${type.tier})`;
+    const what = `${shipName(type.hull) ?? type.name} (tier ${type.tier})`;
     if (!got) return `no ${what} could be stood: ${notes.join('; ') || 'unknown'}`;
     return `${got === 1 ? 'one' : got} ${what} ${Math.round(Math.max(50, ahead))} m ahead${this.simulating ? '' : ', held until the panel closes'}${notes.length ? ` (${notes.join('; ')})` : ''}`;
   }
@@ -428,8 +429,9 @@ export class NpcShipManager {
     if (!g.members.length && !g.pending) this.dropGroup(g);
     const got = g.members.length;
     const fit = plan.fit === 'tier' && plan.from ? `fitted as ${plan.from.id}` : 'on its stock fit';
-    const what = `${plan.type.name} flying for ${FACTION_LABEL[faction]} at tier ${t}${t > 5 ? ' (read through the ladder)' : ''}, ${fit}`;
-    if (!got) return `no ${plan.type.name} could be stood: ${notes.join('; ') || 'unknown'}`;
+    const called = shipName(hull.id) ?? hull.label;
+    const what = `${called} flying for ${FACTION_LABEL[faction]} at tier ${t}${t > 5 ? ' (read through the ladder)' : ''}, ${fit}`;
+    if (!got) return `no ${called} could be stood: ${notes.join('; ') || 'unknown'}`;
     return `${got === 1 ? 'one' : got} ${what}, ${Math.round(lay.reach)} m ahead${this.simulating ? '' : ', held until the panel closes'}${notes.length ? ` (${notes.join('; ')})` : ''}`;
   }
 

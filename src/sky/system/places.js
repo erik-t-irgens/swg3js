@@ -1,8 +1,7 @@
 // SWG's places and the rules the game places them by. Every ground sky's sun, moons and extra
-// bodies and every space zone's planets, moons and stars are read from the survey's skybodies.txt;
-// a space zone's light colour comes from that zone's converted sky.json (read only, through the
-// server). The arithmetic mirrors the port's own, read only, so a body is shown where the game will
-// put it:
+// bodies and every space zone's planets, moons and stars are read from the converted packs the game
+// itself reads (each world's sky.json, a zone's space.json), so any machine that runs the game has
+// them. The arithmetic mirrors the port's own, read only, so a body is shown where the game will put it:
 //   src/world/sky.ts      SwgSky.direction, SwgSky.offset, place(): the sun and moon slots ride the
 //                         light, a supplementary body is offset from it, a celestial is fixed or
 //                         circles once per cycle; a sky picture's square is `size` half-wide 3 m out.
@@ -96,81 +95,42 @@ export function clockText(hours) {
 export const skySquareDegrees = (size) => (2 * Math.atan(Math.max(0, size) / CELESTIAL_DISTANCE)) / DEG;
 
 // ---------------------------------------------------------------------------------------------
-// skybodies.txt
+// the converted packs' skies
 
-const num = (v, d = null) => (v === undefined || v === '' || v === '-' || !Number.isFinite(+v) ? d : +v);
-const pictureName = (img) => (!img || img === '-' ? null : img.replace(/^sky\//, '').replace(/^space\//, '').replace(/\.png$/, ''));
+const num = (v, d = null) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
+const pictureName = (img) => (img ? img.replace(/^sky\//, '').replace(/^space\//, '').replace(/\.png$/, '') : null);
 
-function fields(rest) {
-  const parts = rest.split('|');
-  const o = { shader: parts[0] };
-  for (const p of parts.slice(1)) {
-    const i = p.indexOf('=');
-    if (i > 0) o[p.slice(0, i)] = p.slice(i + 1);
-  }
-  return o;
+/** One of a sky file's bodies (a sun, a moon or a celestial) as the places read it; null where the sky has none. */
+function packBody(b, line) {
+  if (!b) return null;
+  return {
+    shader: b.shader || '', size: num(b.size, 0), img: b.image?.file || null, glowSize: num(b.glowSize, 0), glowImg: b.glowImage?.file || null,
+    yaw: num(b.yaw), pitch: num(b.pitch), cycle: num(b.cycleTime, 0), pdir: num(b.pitchDirection), line,
+  };
 }
 
-/** Every sky and zone skybodies.txt lists: its slots, extra bodies, stars and (space) bodies. */
-export function parseSkies(text) {
-  const skies = new Map();
-  let sky = null;
-  for (const raw of String(text || '').split(/\r?\n/)) {
-    const head = raw.match(/^== (\S+) sky:(.*)$/);
-    if (head) {
-      const meta = head[2];
-      sky = {
-        id: head[1],
-        // a space zone by its name: some ground skies (a dungeon's) have a skybox too
-        space: head[1].startsWith('space_'),
-        title: null,
-        planet: null,
-        sunElev: num((meta.match(/sunElev=([-\d.]+)/) || [])[1], SWG_LIGHT_ELEVATION),
-        starCount: num((meta.match(/stars=(\d+)/) || [])[1], 0),
-        nightSky: pictureName((meta.match(/nightSky=(\S+)/) || [])[1]),
-        slots: { sun: null, sun2: null, moon: null, moon2: null },
-        cels: [],
-        stars: [],
-        bodies: [],
-        lines: {},
-      };
-      skies.set(sky.id, sky);
-      continue;
-    }
-    if (!sky) continue;
-    const line = raw.trim();
-    let m = line.match(/^(sun|sun2|moon|moon2|cel|star):\s*(.*)$/);
-    if (m) {
-      const [, kind, rest] = m;
-      if (rest === 'null') continue;
-      const f = fields(rest);
-      if (kind === 'star') {
-        sky.stars.push({ shader: f.shader, size: num(f.size, 0), yaw: num(f.yaw, 0), pitch: num(f.pitch, 0), img: f.img || null });
-        continue;
-      }
-      const b = {
-        shader: f.shader, size: num(f.size, 0), img: f.img && f.img !== '-' ? f.img : null,
-        glowSize: num(f.glowSize, 0), glowImg: f.glowImg && f.glowImg !== '-' ? f.glowImg : null,
-        yaw: num(f.yaw, null), pitch: num(f.pitch, null), cycle: num(f.cycle, 0), pdir: num(f.pdir, null), line,
-      };
-      if (kind === 'cel') sky.cels.push(b);
-      else sky.slots[kind] = b;
-      continue;
-    }
-    m = line.match(/^space\.json: planet=(\S+) title=(.*?) stations=/);
-    if (m) {
-      sky.planet = m[1] === 'null' ? null : m[1];
-      sky.title = m[2];
-      continue;
-    }
-    m = line.match(/^body: appearance\/([^|]+)\.pln\|(.*)$/);
-    if (m) {
-      const f = fields('x|' + m[2]);
-      const dir = (f.dir || '0,0,-1').split(',').map(Number);
-      sky.bodies.push({ app: m[1], dir, size: num(f.size, 1), r: num(f.r, null), tex: f.tex || null, place: f.place || 'sky', line });
-    }
-  }
-  return skies;
+/**
+ * One world's sky as the places are built from it: its slots and extra bodies, or a space zone's stars and planets. `sky` is
+ * its pack's sky.json and `zone` its space.json (a space zone's alone). A zone's sky.json also carries a ground sky's sun and
+ * moons, which the game never hangs in space (`environmentBodies`), so they are left out here too.
+ */
+export function skyOfPack(id, sky, zone = null) {
+  const space = id.startsWith('space_'); // a zone by its name: some ground skies (a dungeon's) have a skybox too
+  const from = `${id}/sky.json`;
+  return {
+    id, space, title: zone?.title || null, planet: zone?.planet || null,
+    sunElev: num(sky.sunElevationDegrees, SWG_LIGHT_ELEVATION), starCount: num(sky.stars?.count, 0), nightSky: pictureName(sky.nightSky?.image?.file),
+    slots: space ? { sun: null, sun2: null, moon: null, moon2: null } : {
+      sun: packBody(sky.sun, `${from}: sun`), sun2: packBody(sky.supplementalSun, `${from}: supplementalSun`),
+      moon: packBody(sky.moon, `${from}: moon`), moon2: packBody(sky.supplementalMoon, `${from}: supplementalMoon`),
+    },
+    cels: space ? [] : (sky.celestials || []).map((c, i) => packBody(c, `${from}: celestials ${i + 1}`)),
+    stars: (space && sky.space?.celestials ? sky.space.celestials : []).map((s) => ({ shader: s.shader || '', size: num(s.size, 0), yaw: num(s.yaw, 0), pitch: num(s.pitch, 0), img: s.image?.file || null })),
+    bodies: (zone?.planets || []).map((b, i) => ({
+      app: b.appearance.replace(/^appearance\//, '').replace(/\.pln$/, ''), dir: b.direction, size: num(b.size, 1), r: num(b.radius), tex: b.texture || null, place: b.place || 'sky',
+      line: `${id}/space.json: planets ${i + 1}`,
+    })),
+  };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -268,7 +228,7 @@ function extraPlace(e, byId) {
     label: e.what ? `${space ? '' : possessive(worldName(e.zone)) + ' sky: '}${e.what[0].toUpperCase() + e.what.slice(1)}` : e.id,
     what: e.what || '', invented: true, cycle: 0, pdir: 1,
   };
-  let swg;
+  let swg, unplaced = false;
   if (space && s.near && byId.get(s.near)) {
     const near = byId.get(s.near).swg;
     const half = near.size / 2;
@@ -279,12 +239,13 @@ function extraPlace(e, byId) {
       distance: near.distance * (s.distanceShare ?? 0.7),
     };
   } else {
+    unplaced = !!(space && s.near); // it hangs beside a body this machine's packs do not hold
     swg = { size: s.size ?? 20, yaw: s.yaw ?? 0, pitch: s.pitch ?? 30, distance: space ? s.distance ?? 600 : null };
   }
   const light = { source: s.light || (space ? 'zone-sun' : 'world-sun'), azimuth: s.azimuth ?? LIGHT_ANGLES.azimuth, elevation: s.elevation ?? LIGHT_ANGLES.elevation };
   const ours = 'not in SWG\'s files: our starting value';
   return {
-    ...base,
+    ...base, unplaced,
     swg: { ...swg, tilt: 0, spin: 0, light, brightness: 1 },
     from: { size: ours, yaw: ours, pitch: ours, distance: ours, light: ours, line: null },
     fields: space ? ['size', 'yaw', 'pitch', 'distance', 'tilt', 'spin', 'light', 'brightness'] : ['size', 'yaw', 'pitch', 'tilt', 'spin', 'light', 'brightness'],
@@ -324,12 +285,15 @@ export function buildPlaces(skies, extras = []) {
   return places;
 }
 
-/** A place a saved file names that no sky lists: kept, with neutral starting values. */
+/**
+ * A place a saved file names that no pack on this machine holds: kept, so a save loses nothing of it, and `unplaced`. Its
+ * numbers stand for nothing: drawn, every such body hung on one spot of the sky, and one moved from there was saved from it.
+ */
 export function unknownPlace(id) {
   const zone = id.split(':')[0];
   const space = zone.startsWith('space_');
   return {
-    id, zone, space, kind: space ? 'body' : 'celestial', picture: null, label: id, what: '(not in skybodies.txt)', invented: true, cycle: 0, pdir: 1,
+    id, zone, space, kind: space ? 'body' : 'celestial', picture: null, label: id, what: '(no place known here)', unplaced: true, invented: true, cycle: 0, pdir: 1,
     swg: { size: 10, yaw: 0, pitch: 30, distance: space ? 600 : null, tilt: 0, spin: 0, light: space ? spaceLight() : groundLight(), brightness: 1 },
     from: {},
     fields: space ? ['size', 'yaw', 'pitch', 'distance', 'tilt', 'spin', 'light', 'brightness'] : ['size', 'yaw', 'pitch', 'tilt', 'spin', 'light', 'brightness'],

@@ -8,7 +8,7 @@
 //   - his pairings over SWG's (`setSpaceGrounds`), which `spaceZoneOf` and `planetBelow` read for launching, landing, the
 //     Hyperspace System Map and the galaxy map alike;
 //   - a zone's space pack made from the design (`addedSpacePack`, answered by `loadSpacePack` before any file is asked): its
-//     bodies where his Place tab hangs them, no station, no field, no nebula, a launch point for each world it is the space of
+//     bodies where their pages of the viewer hang them, no station, no field, no nebula, a launch point for each world it is the space of
 //     (or one point of its own where it is nobody's), so a jump finds it;
 //   - and its sky file made the same way (`addedSkyData`): no skybox, no star field of SWG's, no star picture; the light from
 //     his zone sun, a dim fill and dust (`ADDED_ZONE_TUNE`, ours), the stars and Milky Way its system's own (23c's night in space).
