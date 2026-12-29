@@ -637,7 +637,7 @@ export function stormDialGroup(): DialGroup {
 /** The hero storm's tab (the lab's and the debug menu's), named here because the lab stands a storm from it and leaves its dials out of a kept sky. */
 export const HERO_GROUP = 'The hero storm';
 /** The numbers on the tab, in its order: the storm's life, its rain and its turning first, then its shape and its cloud. */
-const HERO_DIAL_ORDER = ['grows', 'fades', 'rainAside', 'turns', 'banding', 'size', 'anvilWidth', 'baseWidth', 'skinOut', 'skinIn', 'fill', 'carving', 'wispy', 'density', 'turn', 'fullShape'] as const;
+const HERO_DIAL_ORDER = ['grows', 'fades', 'rainAside', 'turns', 'banding', 'size', 'anvilWidth', 'baseWidth', 'skinOut', 'skinIn', 'fill', 'carving', 'wispy', 'density', 'turn'] as const;
 /** Each dial's name, its note and its unit; why each starts where it does is beside the number (`cloudHero.ts`). The console's keys are `clouds({ tune: { hero: { carving: 0.3 } } })`. */
 const HERO_WORDS: Record<'weather' | 'chance' | 'tower' | 'anvil' | 'base' | 'leanDownwind' | (typeof HERO_DIAL_ORDER)[number], readonly [label: string, note: string, unit?: string]> = {
   weather: ['Big storms', 'Whether the weather brings a big storm with its rain, on the worlds where it rains. Off, only the small storms come.'],
@@ -661,7 +661,6 @@ const HERO_WORDS: Record<'weather' | 'chance' | 'tower' | 'anvil' | 'base' | 'le
   density: ['Hero density', 'How solid the storm is to the light. Higher is darker inside with crisper edges; lower is lighter and softer.'],
   turn: ['Hero turn (degrees)', 'Turns the tower and the skirt round, to see another side of the shape. The anvil stays along the wind.', '°'],
   leanDownwind: ['Tower leans with the wind', 'Leans the tower the way the wind blows. Off turns each storm its own way.'],
-  fullShape: ['Hero full shape', 'How far off its small heads still show. Higher keeps them farther out, and is dearer.', '×'],
 };
 const heroSet = (k: HeroDial, v: number | string): string[] => CLOUDS_TUNE_HOOK.tune({ hero: { [k]: v } });
 function heroChoice(k: 'weather' | 'tower' | 'anvil' | 'base' | 'leanDownwind', choices: readonly string[], get: () => string): Dial {

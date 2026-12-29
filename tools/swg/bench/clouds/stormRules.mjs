@@ -20,8 +20,12 @@ export const STORM_AGE = 0.35;
 /** The whole of the made shape's name in the game. */
 export const STORM_SHAPE = 'large-storm';
 
-/** How things stand where a step says nothing else. */
-export const FOOTING = { storm: null, view: 'ahead', tune: {}, clouds: true, trials: false, flash: null, rain: true, wet: 0, suns: true, give: false };
+/**
+ * How things stand where a step says nothing else. `shafts` the light shafts and smooth rays, which High draws. `drawing` by which of the
+ * clouds' drawings the sky is drawn: as the game picks it (`plays`); or, for a sky without the storm, held to the ordinary one that every
+ * sky with small storms has (`plain`), or to the storm's own, which holds the reading of its shape and finds no storm to read (`storms`).
+ */
+export const FOOTING = { storm: null, view: 'ahead', tune: {}, clouds: true, shafts: false, flash: null, rain: true, wet: 0, suns: true, give: false, drawing: 'plays' };
 const SKY = { km: STORM_KM, shape: true };
 const OURS = { km: STORM_KM, shape: false };
 const march = (m) => ({ march: m });
@@ -38,18 +42,18 @@ export const STEPS = [
   { id: 'before-small', say: 'no storm, a small clouds\' picture', is: { tune: march({ trace: 0.35 }) }, rank: 1, secs: 6 },
   { id: 'before-off', say: 'no storm, the clouds switched off', is: { clouds: false }, rank: 1, secs: 6 },
   { id: 'before-away', say: 'no storm, turned round', is: { view: 'away' }, rank: 1, secs: 8 },
-  { id: 'before-ground', say: 'no storm, looking at the ground', is: { view: 'ground' }, rank: 1, secs: 8 },
+  { id: 'before-ground', say: 'no storm, looking at the ground', is: { view: 'ground' }, rank: 2, secs: 8 },
   { id: 'minute', say: 'the storm put there, its first minute', is: { storm: SKY }, rank: 1, secs: 62, minute: true },
   { id: 'storm', say: 'the storm', is: { storm: SKY }, rank: 1, secs: 6, ref: true },
   { id: 'size-35', say: 'the clouds\' picture at 0.35 of its size', is: { storm: SKY, tune: march({ trace: 0.35 }) }, rank: 1, secs: 6 },
-  { id: 'size-50', say: 'the clouds\' picture at 0.5', is: { storm: SKY, tune: march({ trace: 0.5 }) }, rank: 1, secs: 6 },
-  { id: 'size-70', say: 'the clouds\' picture at 0.7', is: { storm: SKY, tune: march({ trace: 0.7 }) }, rank: 1, secs: 6 },
+  { id: 'size-50', say: 'the clouds\' picture at 0.5', is: { storm: SKY, tune: march({ trace: 0.5 }) }, rank: 2, secs: 6 },
+  { id: 'size-70', say: 'the clouds\' picture at 0.7', is: { storm: SKY, tune: march({ trace: 0.7 }) }, rank: 2, secs: 6 },
   { id: 'off', say: 'the clouds switched off, the storm still there', is: { storm: SKY, clouds: false }, rank: 1, secs: 6 },
   { id: 'storm-2', say: 'the storm again', is: { storm: SKY }, rank: 1, secs: 8, ref: true },
   { id: 'away', say: 'turned away from the storm', is: { storm: SKY, view: 'away' }, rank: 1, secs: 8 },
-  { id: 'ground', say: 'looking at the ground', is: { storm: SKY, view: 'ground' }, rank: 1, secs: 8 },
+  { id: 'ground', say: 'looking at the ground', is: { storm: SKY, view: 'ground' }, rank: 2, secs: 8 },
   { id: 'ours', say: 'our own storm in the same place', is: { storm: OURS }, rank: 1, secs: 9 },
-  { id: 'pieces', say: 'the new storm\'s drawing with our own storm\'s shape in it', is: { storm: SKY, tune: PIECES }, rank: 1, secs: 9 },
+  { id: 'pieces', say: 'the new storm\'s drawing with our own storm\'s shape in it', is: { storm: SKY, tune: PIECES }, rank: 2, secs: 9 },
   { id: 'storm-3', say: 'the storm again', is: { storm: SKY }, rank: 1, secs: 8, ref: true },
   { id: 'km-40', say: 'the storm 40 km off', is: { storm: { km: 40, shape: true } }, rank: 2, secs: 9 },
   { id: 'km-70', say: 'the storm 70 km off', is: { storm: { km: 70, shape: true } }, rank: 2, secs: 9 },
@@ -69,10 +73,15 @@ export const STEPS = [
   { id: 'live-1', say: 'the light near a point looked up once in place of three times', is: { storm: SKY, tune: march({ liveSteps: 1 }) }, rank: 3, secs: 14 },
   { id: 'light-off', say: 'the clouds\' light worked out at every point', is: { storm: SKY, tune: march({ lightBake: 0 }) }, rank: 2, secs: 14 },
   { id: 'storm-5', say: 'the storm again', is: { storm: SKY }, rank: 1, secs: 12, ref: true },
-  { id: 'trials', say: 'the light shafts and smooth rays as they start', is: { storm: SKY, trials: true }, rank: 1, secs: 6, trials: true },
-  { id: 'give', say: 'the clouds giving way under load', is: { storm: SKY, give: true }, rank: 1, secs: 15, give: true },
+  { id: 'shafts', say: 'the light shafts and smooth rays as they start', is: { storm: SKY, shafts: true }, rank: 2, secs: 6, shafts: true },
+  { id: 'give', say: 'the clouds giving way under load', is: { storm: SKY, give: true }, rank: 2, secs: 15, give: true },
   { id: 'after', say: 'the storm taken away again', is: {}, rank: 1, secs: 8, last: true },
-  { id: 'after-trials', say: 'no storm, the light shafts and smooth rays on', is: { trials: true }, rank: 1, secs: 6, trials: true },
+  // (The sky without the storm by two of the clouds' drawings, in turns, so that a computer that slows or quickens meanwhile does it to both.)
+  { id: 'plain', say: 'no storm, by the ordinary drawing', is: { drawing: 'plain' }, rank: 1, secs: 6 },
+  { id: 'storms', say: 'no storm, by the storm\'s own drawing', is: { drawing: 'storms' }, rank: 1, secs: 6, storms: true },
+  { id: 'plain-2', say: 'no storm, by the ordinary drawing again', is: { drawing: 'plain' }, rank: 1, secs: 6 },
+  { id: 'storms-2', say: 'no storm, by the storm\'s own drawing again', is: { drawing: 'storms' }, rank: 1, secs: 6, storms: true },
+  { id: 'after-shafts', say: 'no storm, the light shafts and smooth rays on', is: { shafts: true }, rank: 2, secs: 6, shafts: true },
   // (The sky without the big storm keeps small ones of its own, and is drawn as a sky with storms in it: only this look has a calm sky's plainer drawing.)
   { id: 'after-none', say: 'no storm, and no small ones either', is: { tune: { storms: { on: 0 } } }, rank: 1, secs: 6 },
 ];
@@ -111,7 +120,8 @@ export function movesFrom(now, want, starts) {
   const out = [];
   const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   if (now.give && !want.give) out.push(['give', false]);
-  if (now.trials !== want.trials) out.push(['trials', want.trials]);
+  if (now.shafts !== want.shafts) out.push(['shafts', want.shafts]);
+  if (now.drawing !== want.drawing) out.push(['drawing', want.drawing]);
   if (!now.clouds && want.clouds) out.push(['clouds', true]);
   const tune = {};
   const groups = new Set([...Object.keys(now.tune), ...Object.keys(want.tune)]);
@@ -134,7 +144,7 @@ export function movesFrom(now, want, starts) {
 }
 
 /** Everything put back to the footing whatever was moved, for after a step that failed half way (the camera and the storm are stood again by the next step). */
-export const allBack = (starts) => [['give', false], ['trials', false], ['clouds', true], ['tune', starts], ['flash', null], ['rain', true], ['wet', 0], ['suns', true]];
+export const allBack = (starts) => [['give', false], ['shafts', false], ['drawing', 'plays'], ['clouds', true], ['tune', starts], ['flash', null], ['rain', true], ['wet', 0], ['suns', true]];
 
 /**
  * The camera of a view over the arrival, and the storm by it, as `stand.js` takes them: noon, no weather, the clock held at `clock`. It
@@ -339,7 +349,7 @@ const passGrew = (a, b, test) => Object.entries(b ?? {}).filter(([k]) => test(k)
  *   lost     the run ended early, in the words of whoever knows: the page says the graphics card was taken away, the browser that its
  *            window was closed; where neither does, only that the page gave no answer.
  *   thin     the storm or the sky without it could not be read: nothing can be said.
- *   tries    the light shafts and smooth rays add more to a frame than the storm does (and 2 ms at the least), so more than half of what the
+ *   shafts   the light shafts and smooth rays add more to a frame than the storm does (and 2 ms at the least), so more than half of what the
  *            storm seems to cost with them on is theirs. Where the storm's own cost is under 0.35 of theirs that is all there is to say;
  *            else the rules go on for the storm.
  *   passes   two or more seconds on end of the storm's first minute, wherever in it, are slow beside how it stands later, and what is left
@@ -379,17 +389,17 @@ export function pointsTo(run) {
     : `The bench's page gave no answer any more during "${run.lost.during}", and why is not known`}; only what was read before that stands below.`);
   if (S === null || S0 === null) { if (!said.length) say('thin', 'Too little could be read to say anything.'); return end(); }
 
-  // The tries, before the storm is blamed for what they cost.
-  const withTries = T('trials');
-  const triesAlone = T('after-trials');
-  if (withTries !== null) {
+  // The light shafts, before the storm is blamed for what they cost.
+  const withShafts = T('shafts');
+  const shaftsAlone = T('after-shafts');
+  if (withShafts !== null) {
     const beside = run.readings.some((r) => r.id === 'storm-5') ? T('storm-5') : S;
-    const cost = withTries - beside;
-    const alone = triesAlone !== null && T('after') !== null ? triesAlone - T('after') : null;
+    const cost = withShafts - beside;
+    const alone = shaftsAlone !== null && T('after') !== null ? shaftsAlone - T('after') : null;
     if (cost > Math.max(2, 2 * noise) && cost > Math.max(0, extra)) {
       const both = alone !== null && alone > 0.6 * cost;
       const small = extra < 0.35 * cost;
-      say('tries', `${small ? 'It is the light shafts and smooth rays that are being tried out, not the storm' : 'More than half of it is the light shafts and smooth rays that are being tried out'}: they add ${f1(cost)} ms to a frame ${both ? `with the storm there, and ${f1(alone)} ms without it` : 'while the storm is there'}, and the storm alone adds ${f1(Math.max(0, extra))} ms.`, ['trials', 'after-trials', 'storm', 'before']);
+      say('shafts', `${small ? 'It is the light shafts and smooth rays, not the storm' : 'More than half of it is the light shafts and smooth rays'}: they add ${f1(cost)} ms to a frame ${both ? `with the storm there, and ${f1(alone)} ms without it` : 'while the storm is there'}, and the storm alone adds ${f1(Math.max(0, extra))} ms.`, ['shafts', 'after-shafts', 'storm', 'before']);
       if (small) return end();
     }
   }
@@ -525,6 +535,33 @@ export function shaky(run, said) {
   return said.some((s) => s.leans.some((id) => bad.has(id)));
 }
 
+/** The most the storm's own drawing may take over the ordinary one in a sky without the storm, ms a frame, for one drawing to serve both. */
+export const ONE_DRAWING_MS = 2;
+/**
+ * The sky without the storm by the ordinary drawing (`plain`) and by the storm's own (`storms`), each looked at twice in turns: their times by the
+ * run's clock, how much `more` the storm's own takes, by how much that may be `off` (half of what two looks at one thing lie apart, or a whole
+ * step of the screen where nothing but its steps is there to go by), and the answer: `one` drawing can serve both, the storm keeps `two`, or `again`,
+ * it cannot be told from this run. Null where either was not read, or only before its drawing stood.
+ */
+export function drawingsOf(run) {
+  const { R, T, clock, step } = readyRun(run);
+  const of = (...ids) => ids.filter((id) => T(id) !== null && !(R[id].waits ?? []).length).map(T);
+  const plain = of('plain', 'plain-2');
+  const storms = of('storms', 'storms-2');
+  if (!plain.length || !storms.length) return null;
+  const more = mean(storms) - mean(plain);
+  const apart = Math.max(...[plain, storms].map((xs) => Math.max(...xs) - Math.min(...xs)));
+  const hidden = clock === 'frame' && [...plain, ...storms].every((x) => onStep(x, step));
+  const off = hidden ? step : apart / 2;
+  return { plain, storms, more, apart, hidden, off, answer: more + off <= ONE_DRAWING_MS ? 'one' : more - off > ONE_DRAWING_MS ? 'two' : 'again' };
+}
+/** What the answer comes to, in words. */
+const DRAWINGS_SAY = {
+  one: () => `That is no more than ${ONE_DRAWING_MS} ms, so on this computer one drawing can serve both.`,
+  two: () => `That is over ${ONE_DRAWING_MS} ms, so on this computer the storm needs a drawing of its own.`,
+  again: ({ hidden, apart, off }) => `Whether that is over ${ONE_DRAWING_MS} ms cannot be told from this run (${hidden ? `the screen shows frames only every ${f1(off)} ms` : `looks at the very same thing lay up to ${f1(apart)} ms apart`}): the bench once more would help.`,
+};
+
 // ---- the packages the checkout asks for against those that are here
 
 /**
@@ -571,7 +608,8 @@ export function summaryOf(run) {
   const A = readyRun(run);
   const { R, T, S, S0, F, like, extra, clock, step } = A;
   const L = [];
-  const mark = (id) => (R[id]?.strays ? '*' : '');
+  const ranOut = (r) => (r?.waits ?? []).length > 0;
+  const mark = (id) => `${R[id]?.strays ? '*' : ''}${ranOut(R[id]) ? '^' : ''}`;
   const v = (id) => (T(id) === null ? '?' : `${f1(T(id))}${mark(id)}`);
   const beside = (id) => (like(id) === null ? '?' : `${f1(like(id))}${mark(id)}`);
   /** A line of numbers, left out where a run that ended early read none of them. */
@@ -583,7 +621,8 @@ export function summaryOf(run) {
   const card = run.card ? [run.card.description, run.card.vendor, run.card.architecture].filter(Boolean).join(' ') : null;
   L.push(`Computer: ${m.cpu ?? '?'}, ${m.memGb ?? '?'} GB, ${m.platform === 'darwin' ? 'macOS' : m.platform === 'win32' ? 'Windows' : m.platform ?? '?'} (system ${m.release ?? '?'}), ${run.browser ?? 'Chrome'}${card ? `; graphics: ${card}` : ''}`);
   const sc = run.screen;
-  if (sc) L.push(`Picture: ${sc.whole === false ? 'a part of the screen' : 'the whole screen'}, ${sc.css?.join(' x ')} at ${sc.dpr} (drawn at ${sc.canvas?.join(' x ') ?? '?'}), ${step ? `${Math.round(1000 / step)} a second at most` : 'its rate not read'}. Dantooine at noon from ${VIEW_UP_M} m up, Quality High, the storm ${STORM_KM} km ahead, the light shafts and smooth rays off, the clouds not giving way.`);
+  const slices = run.starts?.march?.raisedSteps;
+  if (sc) L.push(`Picture: ${sc.whole === false ? 'a part of the screen' : 'the whole screen'}, ${sc.css?.join(' x ')} at ${sc.dpr} (drawn at ${sc.canvas?.join(' x ') ?? '?'}), ${step ? `${Math.round(1000 / step)} a second at most` : 'its rate not read'}. Dantooine at noon from ${VIEW_UP_M} m up, Quality High${num(slices) ? ` with the clouds cut into ${slices} slices` : ''}, the storm ${STORM_KM} km ahead, the light shafts and smooth rays ${run.shaftsHere === false ? 'not in this build' : 'off'}, the clouds not giving way.`);
   const P = run.power ?? {};
   const state = [yes(P.battery, 'ON BATTERY', 'on mains power'), yes(P.saving, 'SAVING POWER (Low Power Mode)', 'not saving power'), yes(P.hot, 'HELD BACK BY HEAT', 'not held back by heat')].filter(Boolean);
   const off = [];
@@ -611,7 +650,10 @@ export function summaryOf(run) {
     const M = minuteOf(run.minute.rows);
     L.push(`  Its first minute, each five seconds, from frame to frame: ${five.join(' ')} ms; the longest single frame ${f1(Math.max(...rows.map((r) => r.worst ?? r.ms)))} ms${num(was) ? `, against ${f1(was)} in the few seconds before it came` : ''}.${M?.building > 1 ? ` The storm's drawing was being built until second ${M.building}.` : ''}`);
   }
-  if (run.shape?.drawn !== false) line(['ours', 'pieces'], `Our own storm in the same place ${beside('ours')} ms. The new storm's drawing with our own storm's shape in it ${beside('pieces')} ms.`);
+  const D = drawingsOf(run);
+  if (D !== null) L.push(`  The clouds' drawing three ways, the last two in turns: the storm by its own ${f1(S)} ms; the sky without it by the ordinary one ${['plain', 'plain-2'].map(v).join(' and ')}, by the storm's own ${['storms', 'storms-2'].map(v).join(' and ')}, ${f1(Math.abs(D.more))} ms ${D.more < 0 ? 'less' : 'more'}. ${DRAWINGS_SAY[D.answer](D)}`);
+  else if (run.stormsHere === false) L.push('  This build cannot draw a sky without the storm by the storm\'s own drawing, so what that takes was not read.');
+  if (run.shape?.drawn !== false) line(['ours', 'pieces'],`Our own storm in the same place ${beside('ours')} ms. The new storm's drawing with our own storm's shape in it ${beside('pieces')} ms.`);
   line(['away', 'ground', 'before-away', 'before-ground'], `Turned away from it ${beside('away')} ms (${v('before-away')} without a storm). Looking at the ground ${beside('ground')} ms (${v('before-ground')} without).`);
   line(['km-40', 'km-70', 'over'], `Overhead ${beside('over')} ms, ${STORM_KM} km off ${f1(S)}, 40 km ${beside('km-40')}, 70 km ${beside('km-70')}.`);
   line(['off', 'before-off'], `The clouds switched off with the storm still there ${beside('off')} ms (${v('before-off')} without a storm).`);
@@ -626,8 +668,7 @@ export function summaryOf(run) {
   // (Under the rain it can be the processor that sets the pace, which the card's time says nothing of: the frame's own length stands beside.)
   const under = [['rain', 'with its rain falling'], ['rain-dry', 'the rain not drawn'], ['rain-wet', 'the ground wet']].filter(([id]) => T(id) !== null).map(([id, w]) => `${w} ${v(id)}${clock === 'frame' ? '' : ` (${f1(R[id].frame)} from frame to frame)`}`);
   if (under.length) L.push(`  On the ground under it: ${under.join(', ')} ms${R.rain?.state?.sky?.falls < 0.5 ? '; hardly any rain fell there' : ''}.`);
-  if (T('trials') !== null) L.push(`  The light shafts and smooth rays on: ${v('trials')} ms with the storm (${v('storm-5')} just before), ${v('after-trials')} without it (${v('after')} just before).`);
-  else if (run.trialsHere === false) L.push('  This build holds no light shafts or smooth rays to try.');
+  if (T('shafts') !== null) L.push(`  The light shafts and smooth rays on: ${v('shafts')} ms with the storm (${v('storm-5')} just before), ${v('after-shafts')} without it (${v('after')} just before).`);
   if (R.give) L.push(`  The clouds giving way under load: they settle at ${!num(run.give?.picture) ? '? of their size' : run.give.picture > 0.99 ? 'their full size' : `${run.give.picture.toFixed(2)} of their size`}${run.give?.still === false ? ' (still moving after twelve seconds)' : ''}, and a frame is ${ms(R.give.frame)}${rate(R.give.frame)}.`);
   // (Without the big storm the sky is drawn as one that has storms, for its small ones: only with those gone too is it a calm sky.)
   line(['after', 'after-none'], `The storm taken away again ${v('after')} ms${rate(R.after?.frame)}${T('after-none') !== null ? `; the sky's own small storms switched off as well, a calm sky, ${v('after-none')}` : ''}.`);
@@ -649,8 +690,10 @@ export function summaryOf(run) {
   if (stray.length) notes.push(`* read twice and still not steady: ${stray.join('; ')}`);
   const built = (run.readings ?? []).filter((r) => r.built > 0).map((r) => STEPS.find((s) => s.id === r.id)?.say ?? r.id);
   if (built.length) notes.push(`drawings were being built during: ${built.join('; ')}`);
-  const early = (run.readings ?? []).filter((r) => (r.waits ?? []).length).map((r) => `${STEPS.find((s) => s.id === r.id)?.say ?? r.id} (${r.waits.join(', ')})`);
-  if (early.length) notes.push(`read before all was ready: ${early.join('; ')}`);
+  const early = (run.readings ?? []).filter(ranOut).map((r) => `${STEPS.find((s) => s.id === r.id)?.say ?? r.id} (after ${num(r.waitedMs) ? Math.round(r.waitedMs / 1000) : '?'} s ${r.waits.join(' and ')})`);
+  if (early.length) notes.push(`^ ran out of its waiting time and was read before all was ready: ${early.join('; ')}`);
+  const others = (run.readings ?? []).filter((r) => r.world === true).map((r) => STEPS.find((s) => s.id === r.id)?.say ?? r.id);
+  if (others.length) notes.push(`the game was still building other things as these were read: ${others.join('; ')}`);
   if (run.failed?.length) notes.push(`could not be read: ${run.failed.map((f) => `${STEPS.find((s) => s.id === f.id)?.say ?? f.id} (${f.why})`).join('; ')}`);
   if (run.skipped?.length) notes.push(`left out to end in time (a ? above): ${run.skipped.map((id) => STEPS.find((s) => s.id === id)?.say ?? id).join('; ')}`);
   if (run.slowStart || startWasOff(run.readings ?? [])) notes.push(`something else slowed the computer at first (${f1((run.slowStart ?? run.readings).find((r) => r.id === 'before')?.frame)} ms a frame before the storm came), so the first minute above is not the storm's alone; the looks without a storm are from the end`);

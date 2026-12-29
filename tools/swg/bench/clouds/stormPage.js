@@ -12,29 +12,30 @@
   const imp = async (p) => (mods[p] ??= await import(p));
   const r2 = (x) => Math.round(x * 100) / 100;
 
-  // The tries this build may hold, each with the value that turns it off. A build without one has no such file, and none is missed.
-  const TRIALS = [
-    ['/src/sky/air/nearRays.ts', 'NEAR_RAYS', 'on', false],
-    ['/src/sky/air/hazeRead.ts', 'HAZE_READ', 'way', 0],
-    ['/src/sky/air/thinRays.ts', 'THIN_RAYS', 'on', false],
-    ['/src/sky/air/longRays.ts', 'LONG_RAYS', 'on', false],
-  ];
-  const trials = [];
-  S.trials = (on) => { for (const t of trials) t.of[t.key] = on ? t.start : t.off; return trials.length; };
+  // The light shafts and the smooth rays, thin and long, that this quality draws: none of any laid, or the quality's own numbers again.
+  let shafts = false;
+  S.shafts = (on) => { const n = on ? null : 0; if (shafts) D.shafts({ cols: n, thin: n, long: n }); return shafts; };
+
+  /**
+   * By which of the clouds' drawings a sky is drawn: as the game picks it (`plays`), or, with no storm there, held to the ordinary one every
+   * sky with small storms has (`plain`: never the calm sky's, which has no code for any storm), or to the storm's own (`storms`). A build whose
+   * console knows no such choice answers `reading` with something else, and only the first two are to be had.
+   */
+  let knows = false;
+  let drawing = 'plays';
+  S.drawing = (which) => { D.clouds({ calm: which !== 'plain' }); if (knows) D.clouds({ reading: which === 'storms' }); drawing = which; return which; };
 
   /**
    * The bench's own footing: the weather brings no big storm of its own, no lightning by chance (a flash held is a reading of its own), the
-   * clouds keep their size, the tries are off. Answers what every number the steps move started at, so each can be put back.
+   * clouds keep their size, no light shafts stand. Answers what every number the steps move started at, so each can be put back.
    */
   S.begin = async () => {
-    for (const [file, name, key, off] of TRIALS) {
-      try { const of = (await imp(file))[name]; if (of && key in of) trials.push({ of, key, start: of[key], off }); } catch { /* this build has none */ }
-    }
-    S.trials(false);
+    const lit = typeof D.shafts === 'function' ? D.shafts() : null;
+    shafts = !!lit && lit.on === true && lit.cols > 0;
+    knows = typeof D.clouds({ reading: false })?.stands === 'boolean';
+    S.shafts(false);
     // (A held level is walked to over some seconds, from wherever the schedule stood: the clear day is taken at once.)
     D.weather({ kind: null, level: 0, snap: true });
-    const panel = document.getElementById('all-tries');
-    if (panel) panel.style.visibility = 'hidden';
     const march = (await imp('/src/sky/clouds/cloudTune.ts')).CLOUD_TUNE;
     const hero = (await imp('/src/sky/clouds/cloudHero.ts'));
     const shade = (await imp('/src/sky/clouds/cloudSun.ts')).CLOUD_SHADOW_TUNE;
@@ -47,7 +48,7 @@
     };
     const s = D.shadows().settings;
     const said = D.clouds({ tune: { hero: { weather: 'off' }, flash: { often: 0 }, give: { on: 0 } } })?.said ?? [];
-    return { starts, trials: trials.filter((t) => t.start !== t.off).length, suns: [s.shadowDistance, s.shadowCasterRadius], said };
+    return { starts, shafts, storms: knows, suns: [s.shadowDistance, s.shadowCasterRadius], said };
   };
 
   S.tune = (t) => D.clouds({ tune: t })?.said ?? [];
@@ -120,10 +121,16 @@
     const b = D.clouds().march?.pass?.bake;
     if (s.on && b && b.asked > 0 && !(b.program === b.asked && b.whole && b.drawing)) why.push("the clouds' light was still being worked out");
     if (s.on && b && b.asked === 0 && b.program !== 0) why.push('the plainer drawing was still being built');
+    if (s.on && drawing === 'storms' && !D.clouds().march?.pass?.hero?.readingAlone) why.push("the storm's own drawing did not stand");
+    if (s.on && drawing !== 'plays' && s.large) why.push('the storm was still there');
+    if (s.on && drawing === 'plain' && s.calm) why.push("the calm sky's drawing still stood");
     if (Math.abs(s.sky.level - (falling ? 3 : 0)) > 0.02 || s.sky.turning) why.push('the weather was still changing');
     return why;
   };
-  /** Waited until nothing of that is left (or `capMs`), then for the world's own building to stop (four seconds at the most), then a few frames. */
+  /**
+   * Waited until nothing of that is left (or `capMs`), then for the world's own building to stop (four seconds at the most), then a few frames.
+   * `why` what of it was left as the time ran out, `world` whether the world was still building then.
+   */
   S.ready = async (capMs = 20000, shape = false) => {
     const T = await imp('/src/sky/clouds/cloudTune.ts');
     const t0 = performance.now();
@@ -132,9 +139,11 @@
     let why = S.waits(shape);
     while (why.length && performance.now() - t0 < capMs && !B.lost()) { await frames(2); why = S.waits(shape); }
     const t1 = performance.now();
+    const waited = t1 - t0;
     while (!B.quiet() && performance.now() - t1 < 4000) await frames(2);
+    const world = !B.quiet();
     await frames(6);
-    return { ms: Math.round(performance.now() - t0), why };
+    return { ms: Math.round(waited), why, world };
   };
 
   /** The card's queue watched for a while: when each frame's first work was handed over, and the queue it went to. */

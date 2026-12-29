@@ -1684,6 +1684,12 @@ export function cloudsDebug(o: unknown): unknown {
     MARCH_ASK.calm = a.calm;
     return { calm: MARCH_ASK.calm };
   }
+  // The bench's alone (`MARCH_ASK.reading`): a sky with no storm in a made shape drawn by that storm's own programs, where they stand (`{ reading: true }`).
+  if (a.reading !== undefined) {
+    if (a.reading !== true && a.reading !== false) return { said: ["reading: true (a sky without a storm in a made shape drawn by that storm's programs, for the bench) or false (as the game draws it)"] };
+    MARCH_ASK.reading = a.reading;
+    return { reading: MARCH_ASK.reading, stands: (cloudPassNow()?.report() as { hero?: { built?: boolean } } | undefined)?.hero?.built === true };
+  }
   // Row 24a's item 8's check (debugging's): the clouds' shadow from the bake held to the truth on a level grid round the camera
   // (`{ shadowCheck: { spacing, y, steps, foot, frames, pictures, twin } }`): the numbers, and with `pictures` the truth's and the
   // bake's what-gets-through as bytes (base64), `n`² a picture.

@@ -85,6 +85,9 @@ GPU_SIDE_FILES.add('src/sky/clouds/cloudSunGpu.ts');
 // clouds' run (`cloudRun.ts`); their record (`cloudGlow.ts`), its rows (`cloudGlowRows.ts`) and a ship's outline (`shipOutline.ts`) are pure.
 GPU_SIDE_FILES.add('src/sky/clouds/cloudGlowGpu.ts');
 GPU_SIDE_FILES.add('src/sky/clouds/cloudGlowGrid.ts');
+// The big storm's field on the card, its picture and the compute that writes it, reached only through the march (`cloudMarch.ts`); where its
+// points lie, what they hold and when they are written (`cloudHeroField.ts`) are pure.
+GPU_SIDE_FILES.add('src/sky/clouds/cloudHeroFieldGpu.ts');
 // The Death Star wave: the bought model's drawing (`modelBody.ts`), reached only through the runtime (`GPU.rt.modelBodies`);
 // which pictures it stands for, its dials and its sizes (`modelBodyMath.ts`) are pure.
 GPU_SIDE_FILES.add('src/sky/bodies/modelBody.ts');

@@ -1509,39 +1509,60 @@ export function recipeCutWiredOf<N>(o: ShapeOps<N>, keep: (name: string, v: N) =
   let eL = U.re.x;
   let eH = U.re.y;
   let an: RecipeAnvil<N> | null = null;
+  let storm: StormMix<N> | null = null;
   if (U.ra && U.rb && place.egg !== undefined) {
     an = recipeAnvilOf(o, y, place.base, place.height, place.egg, U.ra, U.rb, (out.anvil ?? (ANVIL_AT as unknown as RecipeAnvil<N>)) as RecipeAnvil<N>);
     an.A = keep('AnvA', an.A);
-    col.height = keep('AnvH', coreMixOf(o, place.height, o.sub(an.lidTop, place.base), an.A));
-    // (a + (b - a) A, so a skin dial at the tower's own number is the tower's to the bit at any share.)
-    eL = o.add(eL, o.mul(o.sub(U.rb.z, eL), an.A));
-    eH = o.add(eH, o.mul(o.sub(U.rb.w, eH), an.A));
+    // The anvil's threshold, mixed from one toward the calibrated cut of "Anvil fill" by its share.
+    storm = { by: an.A, lid: an.lidTop, low: U.rb.z, high: U.rb.w, threshold: o.add(o.sub(o.k(1), an.A), o.mul(U.rb.y, an.A)) };
   }
-  // The hero storm: inside it the column runs from the base to its lid, and its own Carving and Wispy edges come in, all by H.
-  if (hero) {
-    col.height = keep('HeroC', coreMixOf(o, col.height, o.sub(hero.lid, place.base), hero.H));
-    eL = o.add(eL, o.mul(o.sub(hero.carve, eL), hero.H));
-    eH = o.add(eH, o.mul(o.sub(hero.wispy, eH), hero.H));
+  // A hero storm comes in the same way by its own share, H: the column from the base to its lid, its own Carving and Wispy edges, its own threshold.
+  if (hero) storm = stormMixOf(o, keep, storm, hero);
+  if (storm !== null) {
+    col.height = keep(hero ? 'HeroC' : 'AnvH', coreMixOf(o, place.height, o.sub(storm.lid, place.base), storm.by));
+    // (a + (b - a) A, so a skin dial at the tower's own number is the tower's to the bit at any share.)
+    eL = o.add(eL, o.mul(o.sub(storm.low, eL), storm.by));
+    eH = o.add(eH, o.mul(o.sub(storm.high, eH), storm.by));
   }
   recipeColumnAt(o, y, col);
   col.alt = keep('Alt', col.alt);
   col.below = keep('Below', col.below);
   const look: RecipeLook<N> = { erodeLow: eL, erodeHigh: eH, flatBase: U.rh.z, anvil: U.rk.x, anvilDepth: U.rk.y, wetFirms: U.rk.w };
   recipeCutFrameOf(o, col, place.W, place.gs, place.ge, place.typeV, place.wet, look, out.frame);
-  if (an !== null && U.rb) {
-    // The anvil's threshold, mixed from one toward the calibrated cut of "Anvil fill" by its share, and the point's the lower of the
-    // tower's and the anvil's (more cover is still more cloud: the tower's falls with the cover, the anvil's stands); at A nought it is one,
-    // and the tower's (never over one) stands to the bit. The lean: the anvil's share times the band's height squared (today's lean is
-    // nought with Storms on: no type value passes towering's, `cloudRecipeGpu.ts`' storm block), the anvil's weight its share.
-    const f = out.frame;
-    const thrA = o.add(o.sub(o.k(1), an.A), o.mul(U.rb.y, an.A));
-    f.threshold = o.min(f.threshold, thrA);
+  const f = out.frame;
+  // The point's threshold is the lower of the tower's and the storm's (more cover is still more cloud: the tower's falls with the cover, the storm's stands); at a
+  // share of nought the storm's is one, and the tower's (never over one) stands to the bit.
+  if (storm !== null) f.threshold = o.min(f.threshold, storm.threshold);
+  if (an !== null) {
+    // The lean: the anvil's share times the band's height squared (today's lean is nought with Storms on: no type value passes towering's,
+    // `cloudRecipeGpu.ts`' storm block), the anvil's weight its share.
     f.lean = o.add(f.lean, o.mul(an.A, o.mul(an.h, an.h)));
     f.anvilW = o.max(f.anvilW, an.A);
   }
-  // The hero's threshold, from one toward the calibrated cut of "Hero fill" by H, as the anvil's: the lower of the two stands.
-  if (hero) out.frame.threshold = o.min(out.frame.threshold, heroThresholdOf(o, hero));
   return out;
+}
+
+/** What a storm mixes into the cut at a point: how much of it, and toward what: the lid its column runs to (world y), its Carving and Wispy edges; and the threshold it asks for. */
+interface StormMix<N> {
+  by: N;
+  lid: N;
+  low: N;
+  high: N;
+  threshold: N;
+}
+/**
+ * A hero storm's mix, and with it our own storm anvil's (`own`, null where none is worked), so the cut mixes once for the two and comes out as with the hero's numbers
+ * mixed in over ours: with shares A and H what is left of the tower is (1 - A)(1 - H), of our anvil A (1 - H), and the hero has H. So where both stand whole the
+ * hero's numbers do, and no line runs where they meet. The threshold is the lower of the two, never a mean of them: where one storm's anvil reaches into another's the
+ * fuller stands, and no sky opens between them. With either share nought it is the other's alone, to the bit.
+ */
+function stormMixOf<N>(o: ShapeOps<N>, keep: (name: string, v: N) => N, own: StormMix<N> | null, hero: HeroCut<N>): StormMix<N> {
+  const asks = heroThresholdOf(o, hero);
+  if (own === null) return { by: hero.H, lid: hero.lid, low: hero.carve, high: hero.wispy, threshold: asks };
+  const by = keep('StormBy', o.add(own.by, o.mul(o.sub(o.k(1), own.by), hero.H)));
+  const its = keep('StormIts', o.div(hero.H, o.max(by, o.k(1e-20))));
+  const of = (a: N, b: N): N => coreMixOf(o, a, b, its);
+  return { by, lid: of(own.lid, hero.lid), low: of(own.low, hero.carve), high: of(own.high, hero.wispy), threshold: o.min(own.threshold, asks) };
 }
 
 /**

@@ -4,16 +4,17 @@
 // the calibrated cut of "Hero fill" (the lower of the two stands), brings in the hero's own Carving and Wispy edges, and measures the column from the base
 // to the storm's lid. So the light, the haze, the bake and the ground's shade are the clouds' own. At H nought every number is today's to the bit.
 //
-// Written once over the shape's operations (`ShapeOps`), so the card and node run one text; the block's read is handed in.
+// Written once over the shape's operations (`ShapeOps`), so the card and node run one text; the block's read is handed in. On the card the rule runs in one place, the
+// compute that writes the whole storm ahead into its field (`cloudHeroField.ts`); whoever draws a cloud reads that.
 //
-// The storm belongs to its own storm layer: its caller works it only where the layer carries the storm's mark, as our own anvil's egg is read, or every
+// The storm belongs to its own storm layer: a reader takes it only where the layer carries the storm's mark, as our own anvil's egg is read, or every
 // layer whose heights hold the point would lay it again.
 //
 // The storm's life is a handful of numbers (`HeroLife`), written each frame from its age (`heroLifeInto`): a lid that rises, an anvil that spreads from the
 // moment the lid meets the ceiling, a floor that rises under the dying tower. Full grown they are `HERO_GROWN`, which leaves the shape as it was made.
 //
-// Its turning is our noise's, not the shape's: the place the noise is read at goes round the storm's middle (`turnX`, `turnZ`), so the storm's outline stands and
-// its heads wind about it. A shape that turned as one piece would read as a model on a stand.
+// Its turning is our noise's, not the shape's: the place the noise is read at goes round the storm's middle (`cloudHeroField.ts`' `fieldTurnOf`), so the storm's outline
+// stands and its heads wind about it. A shape that turned as one piece would read as a model on a stand.
 import { SHAPE_NUM, type ShapeOps } from './cloudShape.ts';
 import type { Lanes } from './cloudRecipe.ts';
 
@@ -53,12 +54,6 @@ export const HERO_TUNE = {
   turn: 0,
   /** The tower's own lean laid downwind (1), or the storm turned any way, by its own seed (0); 1, since real towers lean with the wind. */
   leanDownwind: 1,
-  /**
-   * Hero full shape: how long a step may grow before a coarser copy of the shape is read, over the length at which that copy's own points are as far apart
-   * as the step. 2: the march's steps are 1.6% of the distance, so at 1 the tower's crumbs were gone from 13 km out and its heads from 25; at 2 the
-   * tower's half copy comes at 25 km, its quarter at 50, and the anvil's and the base's half at 50.
-   */
-  fullShape: 2,
   /** Turns an hour: how fast the tower's heads wind about its middle; 1.5, some twenty metres a second at its rim: half a real storm's pace (about three an hour), since the slower turn looks the heavier. */
   turns: 1.5,
   /** Hero bands (degrees for every km up the storm): how far round its heads are drawn for each km they stand higher, so they lie in slanting bands. 5: the heads lean round it and are still round; from 10 they are drawn out into streaks. */
@@ -91,7 +86,6 @@ export const HERO_RANGE: Readonly<Record<HeroDial, readonly [number, number, num
   density: [0.2, 4, 0.05],
   turn: [-180, 180, 5],
   leanDownwind: [0, 1, 1],
-  fullShape: [1, 8, 0.25],
   turns: [0, 6, 0.1],
   banding: [0, 45, 1],
   weather: [0, 1, 1],
@@ -101,10 +95,13 @@ export const HERO_RANGE: Readonly<Record<HeroDial, readonly [number, number, num
 });
 /** The dials that are a choice of words, by the numbers the words stand for (the copied line writes the word, and either is taken). */
 const HERO_CHOICES: Readonly<Partial<Record<HeroDial, readonly string[]>>> = Object.freeze({ tower: PIECE_WORDS, anvil: PIECE_WORDS, base: PIECE_WORDS, leanDownwind: ['off', 'on'], weather: ['off', 'on'] });
+/** How far off the storm's small heads still showed, gone since the whole of it is read at one fineness from anywhere: a kept sky or line may still name it, and it is passed over without a word. */
+const HERO_GONE: ReadonlySet<string> = new Set(['fullShape']);
 /** The dials' change (`clouds({ tune: { hero: { carving: 0.3, base: 'our own' } } })`): each held to its range; words for anything held or refused. */
 export function tuneHero(o: Record<string, unknown>): string[] {
   const words: string[] = [];
   for (const [k, v] of Object.entries(o)) {
+    if (HERO_GONE.has(k)) continue;
     if (!(k in HERO_TUNE)) {
       words.push(`hero: "${k}" is not one of ${Object.keys(HERO_TUNE).join(', ')}`);
       continue;
@@ -176,9 +173,9 @@ export interface HeroPiece {
   /** The heights its cloud starts and ends at, by the shape's own outline. */
   foot: number;
   top: number;
-  /** How far from the middle its cloud reaches, whichever copy is read; the tower's, how far its skin does. */
+  /** How far from the middle its cloud reaches; the tower's, how far its skin does. */
   reach: number;
-  /** Where the full, the half and the quarter copy start in the block. */
+  /** Where the full, the half and the quarter copy start in the block; the full one is read. */
   copies: number[][];
   /** The anvil's and the base's: the thickness from which a point is wholly cloud (their coarser copies are averaged by it). */
   whole?: number;
@@ -253,21 +250,21 @@ const TOWER = 0;
 const ANVIL = 1;
 const BASE = 2;
 /** Rows of a piece in the shape's table, and of the whole table: three pieces and the block's own row. */
-const ROWS = 5;
+const ROWS = 3;
 export const HERO_ROWS = 3 * ROWS + 1;
 /**
- * The shape's table (four numbers a row, written once when a shape is loaded): for each piece the first point's place and one over the metres between two;
- * the last point's number along each side and the step in metres from which the half copy is read (the quarter from twice it: a copy is read
- * once the step is as long as its points are apart, `HERO_TUNE.fullShape` times over); the middles of the three copies' first points, and beside the first
- * half the piece's width. Last, one over the block's sides.
+ * The shape's table (four numbers a row, written once when a shape is loaded): for each piece the first point's place and one over the metres between two; the last
+ * point's number along each side, and nought; the middle of its first point in the block, and half the piece's width. Last, one over the block's sides. (Of a piece's
+ * three copies in the file the full one alone is read: only the storm's field is written from the shape, and its points stand still.)
  */
 export function heroRowsOf(head: HeroHead): Float32Array {
   const out = new Float32Array(HERO_ROWS * 4);
   PIECES.forEach((name, p) => {
     const P = head.pieces[name];
+    const c = P.copies[0];
     out.set([P.lo[0], P.lo[1], P.lo[2], 1 / P.step], p * ROWS * 4);
-    out.set([P.points[0] - 1, P.points[1] - 1, P.points[2] - 1, P.step * 2], (p * ROWS + 1) * 4);
-    P.copies.forEach((c, l) => out.set([c[0] + 0.5, c[1] + 0.5, c[2] + 0.5, l === 0 ? ((P.points[0] - 1) * P.step) / 2 : 0], (p * ROWS + 2 + l) * 4));
+    out.set([P.points[0] - 1, P.points[1] - 1, P.points[2] - 1, 0], (p * ROWS + 1) * 4);
+    out.set([c[0] + 0.5, c[1] + 0.5, c[2] + 0.5, ((P.points[0] - 1) * P.step) / 2], (p * ROWS + 2) * 4);
   });
   out.set([1 / head.block[0], 1 / head.block[1], 1 / head.block[2], 0], (HERO_ROWS - 1) * 4);
   return out;
@@ -318,7 +315,52 @@ export const HERO_GROWN: Readonly<HeroLife> = Object.freeze({ lid: 2 * OPEN, rou
 export const HERO_VECS = 10;
 /** The vector whose x is the hero's own layer: a deck that holds storms and a storm deck may both carry the storm's mark, and the hero stands in one of them. */
 export const HERO_LAYER_AT = 9;
-/** What the stood storm covers, every copy of its shape: its circle about the core, its foot and its top (world y). Kept by the writer for the skip's bound and the layer's band; past it H is nought. */
+/**
+ * Where each of the storm's numbers stands in its list (`writeHero`, which says what each is; four a vector, in the vectors' order): the writer lays them by these names
+ * and whoever takes one out of the list, as the storm's field does, takes it by the same.
+ */
+export const HERO_AT = Object.freeze({
+  coreX: 0,
+  coreZ: 1,
+  lid: 2,
+  cut: 3,
+  turnCos: 4,
+  turnSin: 5,
+  up: 6,
+  band: 7,
+  windX: 8,
+  windZ: 9,
+  down: 10,
+  upwind: 11,
+  towerUp: 12,
+  anvilUp: 13,
+  baseUp: 14,
+  wide: 15,
+  whole: 16,
+  gone: 17,
+  anvilBy: 18,
+  baseBy: 19,
+  carving: 20,
+  wispy: 21,
+  density: 22,
+  hangs: 23,
+  dome: 24,
+  round: 25,
+  wear: 26,
+  under: 27,
+  reveal: 28,
+  ceiling: 30,
+  share: 31,
+  skirt: 32,
+  anvil: 33,
+  foot: 34,
+  top: 35,
+  layer: HERO_LAYER_AT * 4,
+  closed: 37,
+  closing: 38,
+  slow: 39,
+});
+/** What the stood storm covers: its circle about the core, its foot and its top (world y). Kept by the writer for the skip's bound and the layer's band; past it H is nought. */
 export const HERO_REACH = new Float64Array(3);
 /**
  * The stood storm's lengths for the storm list, as our own storms' stand there: [0] its lid (world y; under nought where neither its tower nor its anvil is the
@@ -331,7 +373,7 @@ export const HERO_SKIN = new Float64Array(4);
 /**
  * What a stand makes of the shape's heights and skins (`heroSpan`): [0] the shape's metres for a metre up; [1] the byte's share for a world metre of distance;
  * [2] the skin in and [3] the skin out, as such shares; [4] the most the skin out may be; [5] the foot it stands on, the same all its life; [6] the top and [7] the
- * lowest of what stands of it now (world y), whichever copy is read; [8] the low skirt's width over the shape's own.
+ * lowest of what stands of it now (world y); [8] the low skirt's width over the shape's own.
  */
 export const HERO_SPAN = new Float64Array(9);
 /**
@@ -498,12 +540,13 @@ export function heroLifeInto(s: HeroStand, shape: HeroHead, L: HeroLife): void {
  *   4: the tower's distance byte (as a share) where it is whole and where it is gone; how much of the anvil and the base stands, over the thickness that is whole
  *   5: Hero carving, Hero wispy edges, Hero density; the height the anvil hangs at (world y, for the sky's light under it)
  *   6: the middle of the rising lid's dome (world y) and its radius, the wear and the rising floor
- *   7: how far the anvil has spread, one over the size and "Hero full shape", the ceiling, the byte's share for a world metre of distance
+ *   7: how far the anvil has spread, nought, the ceiling, the byte's share for a world metre of distance
  *   8: one over the base's width; how much of the anvil stands; the storm's foot and its top (`HERO_REACH`'s, for the heights the march and the light look for cloud in)
  *   9: the storm layer it stands in, its place in the stack; where the tower's skin has closed under its flat foot (world y) and one over the way it closes in; half the slow turn (radians)
  */
 export function writeHero(s: HeroStand, life: HeroLife, shape: HeroHead, out: Float32Array): void {
   const T = HERO_TUNE;
+  const AT = HERO_AT;
   // (Whose each piece is, taken out by names of its own: read as `T.base`, a whole number, the compiler takes the storm's `s.base` below for the same field and
   // makes a number at each of its reads.)
   const { tower: whoseTower, anvil: whoseAnvil, base: whoseBase } = T;
@@ -537,61 +580,61 @@ export function writeHero(s: HeroStand, life: HeroLife, shape: HeroHead, out: Fl
   const more = (T.turn * Math.PI) / 180;
   const mc = Math.cos(more);
   const mn = Math.sin(more);
-  out[0] = s.x;
-  out[1] = s.z;
+  out[AT.coreX] = s.x;
+  out[AT.coreZ] = s.z;
   // (A column of some height always, or a storm just born would measure its few heaps' heights over nought.)
   const high = Math.max(Math.min(lid, life.lid), s.base + LEAST_COLUMN * s.scale);
-  out[2] = high;
-  out[3] = s.cut;
-  out[4] = (c * mc - n * mn) / size;
-  out[5] = (n * mc + c * mn) / size;
-  out[6] = iv;
-  out[7] = (T.banding * Math.PI) / 360 / 1000;
+  out[AT.lid] = high;
+  out[AT.cut] = s.cut;
+  out[AT.turnCos] = (c * mc - n * mn) / size;
+  out[AT.turnSin] = (n * mc + c * mn) / size;
+  out[AT.up] = iv;
+  out[AT.band] = (T.banding * Math.PI) / 360 / 1000;
   const wide = Math.max(T.anvilWidth, 0.05);
   const skirt = HERO_SPAN[8];
-  out[8] = s.ax / size;
-  out[9] = s.az / size;
-  out[10] = 1 / (life.down * wide);
-  out[11] = 1 / (life.up * wide);
+  out[AT.windX] = s.ax / size;
+  out[AT.windZ] = s.az / size;
+  out[AT.down] = 1 / (life.down * wide);
+  out[AT.upwind] = 1 / (life.up * wide);
   // The tower between the layer's base and the lid; the anvil's top at the ceiling, half a point over its last point with cloud; the base's foot at the layer's base.
   const hangs = anvil.top + anvil.step / 2;
   const stands = base.foot - base.step / 2;
-  out[12] = tower.foot - s.base * iv;
-  out[13] = hangs - s.ceiling * iv;
-  out[14] = stands - s.base * iv;
-  out[15] = 1 / wide;
+  out[AT.towerUp] = tower.foot - s.base * iv;
+  out[AT.anvilUp] = hangs - s.ceiling * iv;
+  out[AT.baseUp] = stands - s.base * iv;
+  out[AT.wide] = 1 / wide;
   // A piece that is not the made shape's stands nowhere: the tower's skin closed under every distance its bytes hold, the anvil and the base of no thickness.
   // (Plain branches into the kept slots: a choice between a whole nought and a fraction makes the fraction a number.)
-  out[16] = -2;
-  out[17] = -1;
-  out[18] = 0;
-  out[19] = 0;
-  out[33] = 0;
+  out[AT.whole] = -2;
+  out[AT.gone] = -1;
+  out[AT.anvilBy] = 0;
+  out[AT.baseBy] = 0;
+  out[AT.anvil] = 0;
   if (whoseTower === PIECE_MADE) {
-    out[16] = 0.5 - inner;
-    out[17] = 0.5 + outer;
+    out[AT.whole] = 0.5 - inner;
+    out[AT.gone] = 0.5 + outer;
   }
   if (whoseAnvil === PIECE_MADE) {
-    out[18] = life.anvil / (anvil.whole as number);
-    out[33] = life.anvil;
+    out[AT.anvilBy] = life.anvil / (anvil.whole as number);
+    out[AT.anvil] = life.anvil;
   }
-  if (whoseBase === PIECE_MADE) out[19] = life.base / (base.whole as number);
-  out[20] = T.carving;
-  out[21] = T.wispy;
-  out[22] = T.density;
-  out[23] = s.ceiling - (ROOF_DEPTH * (anvil.top - anvil.foot)) / iv;
-  out[24] = life.lid - life.round;
-  out[25] = life.round;
-  out[26] = life.wear * Math.min(WORN * s.scale * share, 0.5);
-  out[27] = life.under;
-  out[28] = life.reveal;
-  out[29] = 1 / (size * Math.max(T.fullShape, 0.1));
-  out[30] = s.ceiling;
-  out[31] = share;
-  out[32] = 1 / skirt;
+  if (whoseBase === PIECE_MADE) out[AT.baseBy] = life.base / (base.whole as number);
+  out[AT.carving] = T.carving;
+  out[AT.wispy] = T.wispy;
+  out[AT.density] = T.density;
+  out[AT.hangs] = s.ceiling - (ROOF_DEPTH * (anvil.top - anvil.foot)) / iv;
+  out[AT.dome] = life.lid - life.round;
+  out[AT.round] = life.round;
+  out[AT.wear] = life.wear * Math.min(WORN * s.scale * share, 0.5);
+  out[AT.under] = life.under;
+  out[AT.reveal] = life.reveal;
+  out[29] = 0;
+  out[AT.ceiling] = s.ceiling;
+  out[AT.share] = share;
+  out[AT.skirt] = 1 / skirt;
   // Its reach. The tower's cloud ends where its distance is the outer skin's, so nowhere past its skin's own farthest place and that much more (a distance
   // grows by no more than a metre a metre), nor past the rising lid's column at its foot; the anvil's and the base's where their boxes do, whose outermost points
-  // are empty in every copy, and no farther than each has spread. Only of what stands now: the march walks every metre of it that is empty air.
+  // are empty, and no farther than each has spread. Only of what stands now: the march walks every metre of it that is empty air.
   const skin = outer * 2 * (tower.clamp as number);
   const rim = (life.reveal * (anvil.points[0] - 1) * anvil.step) / 2;
   let far = 0.5;
@@ -599,16 +642,16 @@ export function writeHero(s: HeroStand, life: HeroLife, shape: HeroHead, out: Fl
   if (life.base > 0) far = Math.max(far, Math.min(base.reach * skirt, (SKIRT_ROUND * life.round) / size));
   if (life.under - outer / share < HERO_SPAN[6]) far = Math.max(far, Math.min(tower.reach + skin, (life.round + COLUMN_TAPER * Math.max(life.lid - life.round - HERO_SPAN[5], 0) + outer / share) / size));
   HERO_REACH[0] = far * size;
-  out[34] = HERO_SPAN[7];
-  HERO_REACH[1] = out[34];
+  out[AT.foot] = HERO_SPAN[7];
+  HERO_REACH[1] = out[AT.foot];
   HERO_REACH[2] = HERO_SPAN[6];
-  out[35] = HERO_REACH[2];
-  out[HERO_LAYER_AT * 4] = s.layer;
-  out[37] = HERO_SPAN[5];
-  out[38] = 1 / Math.max(s.base - HERO_SPAN[5], 1);
+  out[AT.top] = HERO_REACH[2];
+  out[AT.layer] = s.layer;
+  out[AT.closed] = HERO_SPAN[5];
+  out[AT.closing] = 1 / Math.max(s.base - HERO_SPAN[5], 1);
   // (Half the angle, and whole turns left out: the rule wants the half, and a number of some days' turning would step on the card.)
   const spun = T.turns * life.hours;
-  out[39] = (spun - Math.round(spun)) * Math.PI;
+  out[AT.slow] = (spun - Math.round(spun)) * Math.PI;
   // And its lengths, for the storm list.
   HERO_LENGTHS[0] = -1;
   HERO_LENGTHS[1] = 0;
@@ -637,82 +680,58 @@ export const HERO_NUM: HeroOps<number> = { ...SHAPE_NUM, sin: Math.sin, cos: Mat
 /** The block's read: smoothly between its points, at a place given in shares of its sides, as a share of a byte's 255; made only where `want` is over nought, and `none` elsewhere (a branch on the card). */
 export type HeroRead<N> = (u: N, v: N, w: N, want: N, none: N) => N;
 
-/** What the cut takes of the hero at a point. */
-export interface HeroCut<N> {
-  /** How much of the storm is there, nought to one: the largest of its three pieces'. */
+/** What the hero makes of a point. */
+export interface HeroPoint<N> {
+  /** How much of the storm is there, nought to one: the largest of its three pieces', which stand beside it. */
   H: N;
+  tower: N;
+  anvil: N;
+  base: N;
   /** The storm's own cloud over the point (metres), for the sky's light under it: counted as our own anvil's is. */
   above: N;
-  /** How far the place our noise is read at is moved, metres along x and z, for the storm's turn and its bands. */
-  turnX: N;
-  turnZ: N;
-  /** What H brings in, the same at every point (`heroGivenInto`): the lid the column runs to (world y), the threshold, the skin's two dials, the density. */
+}
+export function newHeroPoint(): HeroPoint<number> {
+  return { H: 0, tower: 0, anvil: 0, base: 0, above: 0 };
+}
+/** What the cut takes of the hero at a point (a reader of its field makes it, `cloudHeroField.ts`): how much of it is there and its cloud over the point (`HeroPoint`'s)... */
+export interface HeroCut<N> extends Pick<HeroPoint<N>, 'H' | 'above'> {
+  /** ...and what H brings in, the same at every point: the lid the column runs to (world y), the threshold, the skin's two dials, the density. */
   lid: N;
   cut: N;
   carve: N;
   wispy: N;
   density: N;
 }
-/** What the hero makes of a point: the cut's, and its three pieces apart. */
-export interface HeroPoint<N> extends HeroCut<N> {
-  tower: N;
-  anvil: N;
-  base: N;
-}
-export function newHeroPoint(): HeroPoint<number> {
-  return { H: 0, tower: 0, anvil: 0, base: 0, above: 0, turnX: 0, turnZ: 0, lid: 0, cut: 1, carve: 0, wispy: 0, density: 1 };
-}
 
-/** How far either way the pixel's own dither moves the step the copies are picked by, a share of it: from three quarters to five quarters of it. */
-const SMEAR = 0.5;
-/**
- * The step a point's copy is picked by: the march's own (metres to the next sample), moved by the pixel's own dither (nought to one, the far steps' fraction,
- * `jit`; a half leaves it as it is). So where one copy hands over to the next, neighbouring pixels, and one pixel's own frames, hand over at distances spread from
- * four fifths to four thirds of the place itself, and the history blends them: no line stands there.
- */
-export function heroStepOf<N>(o: Pick<ShapeOps<N>, 'k' | 'add' | 'mul'>, step: N, dither: N): N {
-  return o.mul(step, o.add(o.k(1 - SMEAR / 2), o.mul(o.k(SMEAR), dither)));
-}
-
-/** One piece's byte at a place of the shape (x, z, up), from the copy the step asks for; `none` outside the piece's box. */
-function pieceOf<N>(o: HeroOps<N>, rows: readonly Lanes<N>[], p: number, x: N, z: N, up: N, step: N, none: N, read: HeroRead<N>): N {
-  const one = o.k(1);
+/** One piece's byte at a place of the shape (x, z, up); `none` outside the piece's box. */
+function pieceOf<N>(o: HeroOps<N>, rows: readonly Lanes<N>[], p: number, x: N, z: N, up: N, none: N, read: HeroRead<N>): N {
   const a = rows[p * ROWS];
   const b = rows[p * ROWS + 1];
-  const c0 = rows[p * ROWS + 2];
-  const c1 = rows[p * ROWS + 3];
-  const c2 = rows[p * ROWS + 4];
+  const c = rows[p * ROWS + 2];
   const B = rows[HERO_ROWS - 1];
   const gx = o.mul(o.sub(x, a.x), a.w);
   const gz = o.mul(o.sub(z, a.y), a.w);
   const gu = o.mul(o.sub(up, a.z), a.w);
   const inside = o.min(o.min(o.min(gx, o.sub(b.x, gx)), o.min(gz, o.sub(b.y, gz))), o.min(gu, o.sub(b.z, gu)));
-  // (One read: the copy is picked whole, by three shares that are nought or one. The half copy's points are every second, the quarter's every fourth.)
-  const far = o.clamp01(o.mul(o.sub(step, o.mul(b.w, o.k(2))), o.k(1e20)));
-  const mid = o.sub(o.clamp01(o.mul(o.sub(step, b.w), o.k(1e20))), far);
-  const near = o.sub(o.sub(one, mid), far);
-  const scale = o.add(near, o.add(o.mul(mid, o.k(0.5)), o.mul(far, o.k(0.25))));
-  const at = (s0: N, s1: N, s2: N, g: N, over: N): N => o.mul(o.add(o.add(o.add(o.mul(s0, near), o.mul(s1, mid)), o.mul(s2, far)), o.mul(g, scale)), over);
-  return read(at(c0.x, c1.x, c2.x, gx, B.x), at(c0.y, c1.y, c2.y, gz, B.y), at(c0.z, c1.z, c2.z, gu, B.z), inside, none);
+  return read(o.mul(o.add(c.x, gx), B.x), o.mul(o.add(c.y, gz), B.y), o.mul(o.add(c.z, gu), B.z), inside, none);
 }
 
 /**
- * The hero at a world place: `X`, `Z` in the frame the core was written in, `y` the world height, `step` the metres to the next sample as `heroStepOf`
- * hands them (nought: the full copy). `h` the storm's vectors (`writeHero`), `rows` the shape's table (`heroRowsOf`). `keep` names a value on the card and is
- * the value itself over numbers. One read for a piece the place lies in the box of, none past it: two where two of them overlap. Into `out`.
+ * The hero at a world place: `X`, `Z` in the frame the core was written in, `y` the world height. `h` the storm's vectors (`writeHero`), `rows` the shape's table
+ * (`heroRowsOf`). `keep` names a value on the card and is the value itself over numbers. One read for a piece the place lies in the box of, none past it: two where
+ * two of them overlap. Into `out`.
  */
-export function heroPointOf<N>(o: HeroOps<N>, keep: (name: string, v: N) => N, X: N, y: N, Z: N, step: N, h: readonly Lanes<N>[], rows: readonly Lanes<N>[], read: HeroRead<N>, out: HeroPoint<N>): HeroPoint<N> {
+export function heroPointOf<N>(o: HeroOps<N>, keep: (name: string, v: N) => N, X: N, y: N, Z: N, h: readonly Lanes<N>[], rows: readonly Lanes<N>[], read: HeroRead<N>, out: HeroPoint<N>): HeroPoint<N> {
   const one = o.k(1);
   const zero = o.k(0);
   const dx = o.sub(X, h[0].x);
   const dz = o.sub(Z, h[0].y);
   const lift = keep('HeroY', o.mul(y, h[1].z));
-  const fine = keep('HeroS', o.mul(step, h[7].y));
   // The tower: the place turned back by "Hero turn", over the size.
   const rx = o.add(o.mul(dx, h[1].x), o.mul(dz, h[1].y));
   const rz = o.sub(o.mul(dz, h[1].x), o.mul(dx, h[1].y));
   const upT = o.add(lift, h[3].x);
-  const skin = pieceOf(o, rows, TOWER, rx, rz, upT, fine, one, read);
+  const skin = pieceOf(o, rows, TOWER, rx, rz, upT, one, read);
   // Its distance met by the rising column's (a dome on a round body, wider toward its foot) and the rising floor's, and worn from outside. (Full grown both stand a
   // thousand km off and the wear is nought.)
   const over = o.sub(y, h[6].x);
@@ -732,25 +751,16 @@ export function heroPointOf<N>(o: HeroOps<N>, keep: (name: string, v: N) => N, X
   const half = rows[ANVIL * ROWS + 2].w;
   const rim = o.div(o.pow(o.add(o.mul(u, u), o.mul(v, v)), o.k(0.5)), half);
   const spread = o.clamp01(o.mul(o.sub(h[7].x, rim), o.k(1 / REVEAL_EASE)));
-  out.anvil = keep('HeroA', o.min(one, o.mul(o.mul(pieceOf(o, rows, ANVIL, u, v, o.add(lift, h[3].y), fine, zero, read), h[4].z), spread)));
+  out.anvil = keep('HeroA', o.min(one, o.mul(o.mul(pieceOf(o, rows, ANVIL, u, v, o.add(lift, h[3].y), zero, read), h[4].z), spread)));
   // The base under it, turned with the tower, by its own width, and shown as far out as the column lets it (full grown, a column of a thousand km, all of it).
   const circle = o.mul(o.k(SKIRT_ROUND), h[6].y);
   const shown = o.clamp01(o.mul(o.sub(one, o.div(off, o.mul(circle, circle))), o.k(SKIRT_EASE)));
-  out.base = keep('HeroB', o.min(one, o.mul(o.mul(pieceOf(o, rows, BASE, o.mul(rx, h[8].x), o.mul(rz, h[8].x), o.add(lift, h[3].z), fine, zero, read), h[4].w), shown)));
-  out.H = keep('HeroH', o.max(o.max(out.tower, out.anvil), out.base));
+  out.base = keep('HeroB', o.min(one, o.mul(o.mul(pieceOf(o, rows, BASE, o.mul(rx, h[8].x), o.mul(rz, h[8].x), o.add(lift, h[3].z), zero, read), h[4].w), shown)));
+  // (Not kept by a name: the compute writes the three apart, and on the card a sum nobody reads is not written into the program.)
+  out.H = o.max(o.max(out.tower, out.anvil), out.base);
   // The storm's own cloud over the point: the anvil's depth where it hangs over it, the tower up to its lid where the tower stands.
   const roof = o.mul(o.sub(one, o.smoothstep(o.k(ROOF_IN), o.k(ROOF_OUT), rim)), o.mul(o.min(h[8].y, one), spread));
   out.above = keep('HeroUp', o.max(o.mul(roof, o.max(o.sub(h[7].z, o.max(y, h[5].w)), zero)), o.mul(out.tower, o.max(o.sub(h[0].z, y), zero))));
-  // The turn and the bands: how far off its own place the noise is read, so that it goes round the storm's middle by twice `phi`, from x toward z. The anvil streams and
-  // does not turn, so where it is the larger the noise stands. (`about` is one, and nought exactly with no turn: a card's sine of nought need not be.)
-  const phi = o.add(h[9].w, o.mul(h[1].w, upT));
-  const about = o.mul(o.clamp01(o.mul(o.mul(phi, phi), o.k(1e20))), o.sub(one, o.clamp01(o.mul(o.sub(out.anvil, o.max(out.tower, out.base)), o.k(1e20)))));
-  const sn = keep('HeroSn', o.mul(o.sin(phi), about));
-  const cn = keep('HeroCn', o.cos(phi));
-  const far = o.mul(sn, o.k(2));
-  out.turnX = o.mul(far, o.sub(o.mul(cn, dz), o.mul(sn, dx)));
-  out.turnZ = o.mul(far, o.sub(o.mul(o.sub(zero, cn), dx), o.mul(sn, dz)));
-  heroGivenInto(h, out);
   return out;
 }
 /** The threshold the hero asks of the cut at a point: from one, no cloud, toward the calibrated cut of "Hero fill" by H. */
@@ -761,16 +771,8 @@ export function heroThresholdOf<N>(o: Pick<ShapeOps<N>, 'k' | 'add' | 'sub' | 'm
  * Whether the hero's noise is what stands at a point: one where its threshold is the lower of the two, by which the cut went (`threshold`, `recipeCutWiredOf`'s), and
  * nought where the map's own cloud beside it is, whose noise must not turn.
  */
-export function heroLeadsOf<N>(o: Pick<ShapeOps<N>, 'k' | 'add' | 'sub' | 'mul' | 'clamp01'>, hero: HeroCut<N>, threshold: N): N {
+export function heroLeadsOf<N>(o: Pick<ShapeOps<N>, 'k' | 'add' | 'sub' | 'mul' | 'clamp01'>, hero: Pick<HeroCut<N>, 'H' | 'cut'>, threshold: N): N {
   return o.clamp01(o.mul(o.sub(threshold, o.sub(heroThresholdOf(o, hero), o.k(1e-4))), o.k(1e20)));
-}
-/** What the storm hands the cut whole, the same at every point of it, from its vectors. */
-export function heroGivenInto<N>(h: readonly Lanes<N>[], out: HeroCut<N>): void {
-  out.lid = h[0].z;
-  out.cut = h[0].w;
-  out.carve = h[5].x;
-  out.wispy = h[5].y;
-  out.density = h[5].z;
 }
 
 // ---------------------------------------------------------------------------------------------------------------------- over numbers

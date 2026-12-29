@@ -37,7 +37,7 @@ const all: Answer[] = [];
 while (all.length < 12) all.push(...(await Promise.all(Array.from({ length: Math.min(AT_ONCE, 12 - all.length) }, () => run()))));
 all.forEach((a, i) => {
   const per = a.made / a.frames;
-  ok(a.scavenges === 0 && a.made >= 0 && per < 0.05 && a.said, `process ${i + 1} of 12: a hero storm's numbers make ${a.made} bytes over ${a.frames} frames (${per.toFixed(3)} a frame), its life and its wind moving`);
+  ok(a.scavenges === 0 && a.made >= 0 && per < 0.05 && a.said, `process ${i + 1} of 12: a hero storm's numbers make ${a.made} bytes over ${a.frames} frames (${per.toFixed(3)} a frame), its life, its wind and its field moving`);
 });
 // And the clouds' whole frame with one living in it (`cloudAllocOwn.ts` with its word `hero`): its age from its minutes, the table's answer, the slot our own storm
 // steps aside in, the band, the map's upload with the skip's bound of it, the storm near and then past the reach.

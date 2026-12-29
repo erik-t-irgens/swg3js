@@ -88,7 +88,7 @@ function save() {
 const f1 = (x) => (typeof x === 'number' && Number.isFinite(x) ? x.toFixed(1) : '?');
 const WINDOW_MS = 3000;
 /** The steps a picture is kept of, after they are read. */
-const SHOWN = ['before', 'storm', 'away', 'ground', 'ours', 'over', 'rain'];
+const SHOWN = ['before', 'storm', 'away', 'ground', 'ours', 'over', 'rain', 'plain', 'storms'];
 let cdp = null;
 let starts = null;
 let suns = null;
@@ -166,8 +166,8 @@ async function take(step) {
   if (r.strays) r = steadier(r, await readOnce(step, want));
   // (What was looked at, kept beside the numbers.)
   if (SHOWN.includes(step.id)) { try { await cdp.jpeg(path.join(OUT, `${step.id}.jpg`)); } catch { /* the numbers do without it */ } }
-  run.readings.push({ id: step.id, at: Math.round((Date.now() - begun) / 1000), ...r, waits: ready.why, waitedMs: ready.ms, moves: answers.filter(([, a]) => a !== null).map(([w, a]) => [w, a]) });
-  log(`${step.say}: ${f1(r.frame)} ms a frame, ${Math.round(1000 / r.frame)} a second${exact(r) ? `, the card ${f1(r.card)} ms` : r.busy !== null ? `, the card some ${f1(r.busy)} ms` : ''}${r.strays ? ', not steady' : ''}${ready.why.length ? ` (${ready.why.join(', ')})` : ''}`);
+  run.readings.push({ id: step.id, at: Math.round((Date.now() - begun) / 1000), ...r, waits: ready.why, waitedMs: ready.ms, world: ready.world, moves: answers.filter(([, a]) => a !== null).map(([w, a]) => [w, a]) });
+  log(`${step.say}: ${f1(r.frame)} ms a frame, ${Math.round(1000 / r.frame)} a second${exact(r) ? `, the card ${f1(r.card)} ms` : r.busy !== null ? `, the card some ${f1(r.busy)} ms` : ''}${r.strays ? ', not steady' : ''}${ready.why.length ? ` (read before all was ready, ${Math.round(ready.ms / 1000)} s of waiting being all it has: ${ready.why.join(' and ')})` : ''}`);
 }
 
 /**
@@ -192,8 +192,9 @@ async function steps() {
   let real = 0;
   for (let i = 0; i < TAKEN.length; i++) {
     const s = TAKEN[i];
-    if (s.trials && run.trialsHere === false) continue;
-    if ((s.id === 'ours' || s.id === 'pieces') && run.shape?.drawn === false) continue;
+    if (s.shafts && run.shaftsHere === false) continue;
+    if (s.storms && run.stormsHere === false) continue;
+    if ((s.id === 'ours' || s.id === 'pieces' || s.storms) && run.shape?.drawn === false) continue;
     const pace = nominal > 0 ? Math.min(3, Math.max(0.6, real / nominal)) : 1;
     if (!stepFits(i, (Date.now() - begun) / 1000, CAP, pace, TAKEN)) { run.skipped.push(s.id); continue; }
     const t0 = Date.now();
@@ -260,7 +261,8 @@ async function main() {
   starts = b.starts;
   suns = b.suns;
   run.starts = starts;
-  run.trialsHere = b.trials > 0;
+  run.shaftsHere = b.shafts;
+  run.stormsHere = b.storms;
   run.boot = arrived;
   run.tier = arrived.tier?.after ?? 'something else';
   log(`there after ${((Date.now() - begun) / 1000).toFixed(0)} s; ${TAKEN.length} steps to go`);

@@ -101,15 +101,15 @@ const REVIEW: Readonly<Record<string, string>> = {
 const MERGED: Record<string, string> = { 'tune.look.glow': 'tune.look.innerGlow', 'tune.profile.todayGlow': 'tune.look.innerGlow' };
 for (const t of ['stratus', 'stratocumulus', 'cumulus', 'towering', 'cumulonimbus', 'nimbostratus']) for (const [end, k] of [['From', 'from'], ['To', 'to']]) MERGED[`tune.recipe.${t}${end}`] = `tune.sheets.${t}.base.${k}`;
 for (const k of ['anvil', 'anvilDepth', 'anvilLean']) MERGED[`tune.recipe.${k}`] = `tune.sheets.cumulonimbus.base.${k}`;
-/** Gone, with what they did at their start kept. (`give.farLeast` went with the review itself; a big storm's life is its rain's now, with what it grows and fades for.) */
-const GONE = ['tune.march.bakeRealClock', 'tune.march.bakeKeep', 'tune.give.farLeast', 'tune.hero.life', 'tune.hero.grown'];
+/** Gone, with what they did at their start kept. (`give.farLeast` went with the review itself; a big storm's life is its rain's now, with what it grows and fades for; its shape is drawn from its field, whose points are where they are.) */
+const GONE = ['tune.march.bakeRealClock', 'tune.march.bakeKeep', 'tune.give.farLeast', 'tune.hero.life', 'tune.hero.grown', 'tune.hero.fullShape'];
 /** Gone as sliders on the owner's word of 27 December, their numbers standing: no cloud reads them, only the rain under older heaps. */
 const SLIDER_GONE = MAP_NO_SLIDER.map((k) => `tune.map.${k}`);
 
 /** What the review never listed, by the heading each stands under (`CloudPlace`); the ice's rows are cirrus's page's. */
 const UNLISTED: Readonly<Record<string, string>> = {
   edges: 'tune.look: innerGlow',
-  bigStorm: 'tune.hero: weather chance grows fades rainAside turns banding tower anvil base size anvilWidth baseWidth skinOut skinIn fill carving wispy density turn fullShape leanDownwind',
+  bigStorm: 'tune.hero: weather chance grows fades rainAside turns banding tower anvil base size anvilWidth baseWidth skinOut skinIn fill carving wispy density turn leanDownwind',
   shipLight: 'tune.glow: light reach shade shadeSoft shadeLeast',
   storms: 'tune.flash: bright often large',
   high: 'ice: thickness deepest size oftenPlain oftenFibres oftenHooks oftenKnots oftenRipples fullSky fullFrom fullTo veilDepth iceSharp iceBroad iceEven bounce skyLight passFade',
