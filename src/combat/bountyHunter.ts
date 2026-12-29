@@ -3,6 +3,7 @@ import { combatSounds, COMBAT_TUNE } from '../audio/combatSounds';
 import { RAPIER } from '../core/physics';
 import { gunTypeFor, type FireMode, type GunProfile } from './guns';
 import { layScar, marksHold, scarFamilyOf } from './scars.ts';
+import { boltColour } from './boltLight.ts';
 import type { BoltFrame } from './bolts';
 import type { Hittable, Kit, KitContext, KitSlot, Living, Resource } from './kit';
 import type { EffectHandle, ParticleEffects } from '../world/particles';
@@ -509,7 +510,7 @@ export class BountyHunterKit implements Kit {
           }
           this.chargeTime += dt;
           player.muzzle(tmp);
-          effects.flash(tmp, mode.color, 2 + 10 * Math.min(1, this.chargeTime / mode.charge!.time), 4, 0.06);
+          effects.flash(tmp, this.shotColour(player, mode), 2 + 10 * Math.min(1, this.chargeTime / mode.charge!.time), 4, 0.06);
         } else if (this.charging === which) {
           this.charging = null;
           this.fire(ctx, gun, mode, Math.min(1, this.chargeTime / mode.charge!.time));
@@ -592,6 +593,11 @@ export class BountyHunterKit implements Kit {
     return ctx.player.aboard ? ctx.player.aboard.vehicle.body : ctx.player.body;
   }
 
+  /** The colour a mode's shot lights things in: the weapon's own bolt's where one flies, else the mode's (a line, a blast and our plain bolt are drawn in it). */
+  private shotColour(player: KitContext['player'], mode: FireMode): number {
+    return mode.ownShot && mode.speed > 0 ? boltColour(player.equipped.right?.fx?.shot, mode.color) : mode.color;
+  }
+
   /**
    * One shot of a mode: from the muzzle at the crosshair, scattered by the mode's spread (less aimed and
    * in a steadier posture), as many bolts as it fires at once, at the charge's damage; a hitscan mode
@@ -663,7 +669,7 @@ export class BountyHunterKit implements Kit {
     tmp2.copy(aimDir);
     if (player.aboard) tmp2.transformDirection(player.aboard.vehicle.group.matrixWorld);
     ctx.bolts.flash(fx?.fire, tmp, tmp2);
-    effects.flash(tmp, mode.color, 6 + 6 * mode.size, 6, 0.08);
+    effects.flash(tmp, this.shotColour(player, mode), 6 + 6 * mode.size, 6, 0.08);
     player.shotFired();
     void world;
   }

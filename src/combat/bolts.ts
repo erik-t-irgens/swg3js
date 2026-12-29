@@ -18,6 +18,7 @@ import { RAPIER, type Physics } from '../core/physics';
 import { markActor } from '../world/portalRender';
 import type { EffectHandle, ParticleEffects } from '../world/particles';
 import type { Effects } from './effects';
+import { BOLT_COLOURS, boltColour } from './boltLight.ts';
 import { ENGINE_UNIT, boltStretch, groundBoltSpeed } from './guns.ts';
 import { layScar, marksHold, type ScarFamily } from './scars.ts';
 import { strikeAs, type StrikeKind } from './strikeTag.ts';
@@ -73,6 +74,7 @@ export interface BoltOptions {
   inherit?: THREE.Vector3;
   /** Seconds the bolt flies before it fades (the blaster's four, or a ship gun's range over its speed). */
   life?: number;
+  /** The gun's own colour: what a plain bolt is drawn in. One drawn as an effect takes that effect's (`boltColour`). */
   color?: number;
   /** The shooter's body, which the bolt flies out through. */
   exclude?: RAPIER.RigidBody;
@@ -355,7 +357,9 @@ export class Bolts {
 
   /** Fire a bolt from `from` along `dir` (unit length). */
   fire(from: THREE.Vector3, dir: THREE.Vector3, o: BoltOptions): Bolt {
-    const { owner, damage = BLASTER.damage, speed = BLASTER.velocity, metresPerSecond, inherit, life = BLASTER.life, color = 0xff4a2a, exclude, projectile, size = 1, push = BLASTER.push, onHit, gravity = 0, bounces = 0, homing = null, frame = null, source = null, sound = null, inert = false, wire = 0, scar = 'bolt', kind = null } = o;
+    const { owner, damage = BLASTER.damage, speed = BLASTER.velocity, metresPerSecond, inherit, life = BLASTER.life, color: plain = 0xff4a2a, exclude, projectile, size = 1, push = BLASTER.push, onHit, gravity = 0, bounces = 0, homing = null, frame = null, source = null, sound = null, inert = false, wire = 0, scar = 'bolt', kind = null } = o;
+    // A bolt drawn as one of the game's own effects is that effect's colour to whatever it lights, and to the other players.
+    const color = boltColour(projectile?.effect, plain);
     const madeHere = this.onMade !== null && !this.materials.has(color);
     const [coreMat, glowMat] = this.materialsFor(color);
     const mesh = new THREE.Group();
@@ -416,7 +420,7 @@ export class Bolts {
   }
 
   /** A bolt of each colour far below the world, gone on the next update, so the first real shot finds its shaders compiled. */
-  warmUp(colors: number[] = [0xff4a2a, 0x3af06a]): void {
+  warmUp(colors: readonly number[] = BOLT_COLOURS): void {
     const made = this.onMade ? [] as THREE.Object3D[] : null;
     for (const color of colors) {
       // Not really a shot: the set that names nothing, so the warm-up is heard no more than it is seen.

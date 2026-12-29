@@ -432,6 +432,7 @@ import { peerBodies } from './net/remoteBodies.ts';
 // One creature stood by hand, as everything that talks about it says it.
 import { recordFor, sweptByList, type SpawnRecord } from './world/spawnSeed.ts';
 import type { Bolt } from './combat/bolts';
+import { boltColour } from './combat/boltLight.ts';
 import { applyAppearance, dress, lookKeep, packLook, putBackLook } from './player/look';
 import { CREATOR_TUNE, DYE_PALETTE, bareName, catalogueName, creatorTableNow, hairNone, itemSections, keptFromBald, loadCreatorTable, packColours, tuneCreator, type CreatorTable } from './ui/creatorModel.ts';
 import { HAIR_TUNE, defaultHair, hairCarryFor, hairCells, type HairItem } from './ui/hairGrid.ts';
@@ -23010,7 +23011,7 @@ class App {
     // The gun's own sound is the projectile table's row for the bolt this gun fires, which is the
     // ship's own gun (the X-wing's, the TIE's) and not the bolt's colour.
     this.world.bolts.fire(from, dir, { owner: 'player', damage: cw ? cw.damage : SHIP_GUN_DAMAGE, metresPerSecond: gunSpeed, inherit: new THREE.Vector3(own.x, own.y, own.z), life: gunRange / gunSpeed + 0.05, color: pilot.boltColor, exclude: pilot.body, projectile, source: this.world.ships.of(pilot), sound: combatSounds.shipGun(projectileIndex) });
-    this.effects.flash(from, pilot.boltColor, 5, 6, 0.06);
+    this.effects.flash(from, boltColour(projectile?.effect, pilot.boltColor), 5, 6, 0.06);
   }
 
   /**
