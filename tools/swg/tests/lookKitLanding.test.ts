@@ -320,7 +320,7 @@ const freshLook = (): Any => lookOf(kitsOwn[nextKit++]);
   ok(!M.lookScreenHolds(1000 + 10, true), 'nor with no screen open');
   const main = read('src/main.ts');
   const settle = main.slice(main.indexOf('  private async settle(timeoutMs = 30000)'), main.indexOf('    // Every shader compiles now, behind the screen'));
-  ok((settle.match(/while \(performance\.now\(\) - t0 < timeoutMs \|\| this\.world\.looksHeld\(\)\) \{\n\s+if \(this\.world\.settled\(this\.player\.worldPos\)\) break;/g) ?? []).length === 2, "`settle`'s two waits on the world go past its 30 s while the world's looks are held");
+  ok((settle.match(/while \(performance\.now\(\) - t0 < timeoutMs \|\| this\.world\.looksHeld\(\) \|\| \([^\n]*floorStillOwed\(\)\)\) \{\n\s+if \(this\.world\.settled\(this\.player\.worldPos\)\) break;/g) ?? []).length === 2, "`settle`'s two waits on the world go past its 30 s while the world's looks are held");
   const world = read('src/world/world.ts');
   ok(/looksHeld\(\): boolean \{\n\s+if \(!GPU\.webgpu\) return false;\n\s+return lookScreenHolds\(performance\.now\(\), this\.looksMaking > 0 \|\| \(!!this\.planet\?\.space && this\.packLoading\)\);/.test(world) && /if \(GPU\.webgpu\) beginLookScreen\(performance\.now\(\)\);/.test(world.slice(world.indexOf('  async loadPack('))) && (world.match(/this\.looksMaking\+\+;/g) ?? []).length === 2, "the world holds it through its looks' phases (a sky's and a zone's planets), a zone's while its pack loads, and begins the deadline with each pack's load");
   ok(/endLookScreen\(\);\n\s+this\.laterNextLooks\(\);/.test(main), 'the deadline closes as the screen goes, and the next zone\'s kits are put by to be asked then');

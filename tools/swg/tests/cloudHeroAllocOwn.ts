@@ -3,14 +3,16 @@
 // window with no collection, the least of three clean windows kept. Not a test itself: `cloudHeroAlloc.test.ts` runs it in twelve processes.
 // And the run's own two calls a frame (`cloudHeroRun.ts`' `heroAsk` and `heroRunStep`: the storm the table answers with, its stand, its life from its age, its band, its
 // vectors, its row in the storm list, the light bake's room for one), that storm living life after life; the age a storm of the weather's is told (`heroStandAge`); and
-// the skip's numbers of it (`jumpHeroKept`).
+// the skip's numbers of it (`jumpHeroKept`). And its field's part of a frame (`cloudHeroFieldGpu.ts`' `HeroField.frame` against a card that does nothing): one written
+// whole every frame, since everything about its storm moves, and one of a storm whose life alone moves, written in parts.
 import v8 from 'node:v8';
 import { PerformanceObserver, constants as perfConstants } from 'node:perf_hooks';
 import { packHero } from '../../clouds/heroPack.mjs';
 import { HERO_AGE, HERO_GROWN, HERO_REACH, HERO_TUNE, HERO_VECS, writeHero, type HeroHead, type HeroLife, type HeroStand } from '../../../src/sky/clouds/cloudHero.ts';
 import { BAKE_ROOM } from '../../../src/sky/clouds/cloudBake.ts';
 import { HERO_NOW, HERO_RUN, HERO_WANT, heroAsk, heroRunStep, heroStandAge } from '../../../src/sky/clouds/cloudHeroRun.ts';
-import { heroTableInto } from '../../../src/sky/clouds/cloudHeroGpu.ts';
+import { heroFrame, heroTableInto } from '../../../src/sky/clouds/cloudHeroGpu.ts';
+import { HeroField } from '../../../src/sky/clouds/cloudHeroFieldGpu.ts';
 import { JUMP_HERO, JUMP_HERO_IN, jumpHeroKept } from '../../../src/sky/clouds/cloudJump.ts';
 import { CLOUD_LAYER_VEC4, CLOUD_STACK_FLOATS } from '../../../src/sky/clouds/cloudLayers.ts';
 import { STORM_LAYERS, STORM_LAYER_FLOATS } from '../../../src/sky/clouds/cloudStorm.ts';
@@ -45,6 +47,14 @@ HERO_WANT.fill(1);
 heroTableInto(head);
 STORM_LAYERS[STORM_LAYER_FLOATS] = 1;
 STORM_IN[STORM_IN_FLOATS] = 1;
+// The field of the run's storm and that of a storm that stands still and grows, each with its own clock.
+const CARD = { sent: 0, compute(_node: unknown, size: number[]) { this.sent += size[2]; }, compileComputeAsync: () => Promise.resolve() };
+const whole = new HeroField(() => ({}));
+const parts = new HeroField(() => ({}));
+await whole.compile(CARD);
+await parts.compile(CARD);
+const calm: HeroStand = { ...stand, seed: 0.77 };
+const grows: HeroLife = { ...life };
 function frame(): void {
   st[0] += 0.016;
   const t = st[0];
@@ -97,6 +107,15 @@ function frame(): void {
   I[7] = 12.5 * stand.az;
   I[8] = 0.35;
   jumpHeroKept();
+  whole.clock.dt[0] = 0.016;
+  whole.frame(CARD);
+  T.leanDownwind = 1;
+  calm.x = stand.x;
+  grows.lid = 8000.5 + 3000.25 * Math.sin(t * 0.001);
+  grows.reveal = 1 + 0.5 * Math.sin(t * 0.0011);
+  heroFrame(calm, grows, head, true);
+  parts.clock.dt[0] = 0.0161;
+  parts.frame(CARD);
   st[1] += JUMP_HERO[0] + JUMP_HERO[2] + HERO_NOW[0] + BAKE_ROOM[2] + STORM_LIST[3 * STORM_LIST_FLOATS + 7];
 }
 function frames(n: number): void {
@@ -126,5 +145,5 @@ for (let attempt = 0; attempt < 7; attempt++) {
   if (made >= 0 && (scavenges < best.scavenges || (scavenges === best.scavenges && made < best.made))) best = { made, scavenges };
   if (best.scavenges === 0 && (best.made === 0 || attempt > 1)) break;
 }
-console.log(JSON.stringify({ frames: N, made: best.made, scavenges: best.scavenges, said: Number.isFinite(st[1]) && BAKE_ROOM[0] === 1 && STORM_LIST[3 * STORM_LIST_FLOATS + 7] > 1000 }));
+console.log(JSON.stringify({ frames: N, made: best.made, scavenges: best.scavenges, said: Number.isFinite(st[1]) && BAKE_ROOM[0] === 1 && STORM_LIST[3 * STORM_LIST_FLOATS + 7] > 1000 && whole.clock.wholes > 1000 && parts.clock.rounds > 1000 && parts.clock.wholes < 10 }));
 process.exit(0);

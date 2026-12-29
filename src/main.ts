@@ -267,7 +267,7 @@ import { ShuttleMenu } from './ui/shuttleMenu.ts';
 import { destinationFor, loadGalaxyFile, planetOfRouteId, routeFactsOf, systemOf, systemOfPack, systemsOfWorlds } from './data/galaxy';
 import { HOMES_MOVE_VERSION, homeKey, homes, routeHomeWord } from './net/homes.ts';
 import { NGE_OVERLAY_TUNE, ngeOverlay, serverHoldsFor, whereOf } from './world/ngeOverlay.ts';
-import { arrivalInGame, hasOwnArrival, portArrivesHome, type ArrivalPlace } from './world/arrival.ts';
+import { ARRIVAL_FLOOR, arrivalInGame, floorOwed, hasOwnArrival, portArrivesHome, type ArrivalPlace } from './world/arrival.ts';
 // A world's states (Restuss as the living launch city or its ruins), and Restuss's own rules and dials.
 import { WORLD_STATES, WORLD_STATE_TUNE, WORLD_STATE_WORDS, arrivalWait, cleanStates, fileInState, inState, localWorldState, serverKeptIn, serverWorldStates, setLocalWorldState, setServerStates, stateLink, stateNews, standsIn, stateNow, statesInForce, tuneWorldStateWait, waitForHail, worldStateOf, worldStateSource, worldStateStamp } from './world/worldState.ts';
 // SOE's earlier objects (a world state of its own), the holidays' dressing (each a state this browser rules by its switch
@@ -19716,8 +19716,10 @@ class App {
     // royal hangar's deck: back at a port's own place, it is stood in as an arrival there is.
     if (keptRoom > 0) this.standInKeptRoom(keptRoom);
     else if (c.pos && !planet.space && (await this.atPortPlace())) this.standInPort();
-    // A character new to a world whose arrival is a room stands in it now that its building is in.
+    // A character new to a world whose arrival is a room stands in it now that its building is in; one new to a world
+    // whose arrival is a place stays there, or on the land under it where its floor never came in.
     if (!c.pos && home?.room) this.standInHomeRoom(home);
+    else if (!c.pos && home) this.landWithNoFloor(home);
     // A character kept inside a dungeon copy comes back in it, its way out the one this browser kept.
     this.wayBack = this.keptWayBack();
     const inCopy = planet.instances || (keptRoom > 0 && !!instanceOfTemplate(this.world.buildingHere?.template ?? ''));
@@ -20211,7 +20213,8 @@ class App {
    * Hold the loading screen until the world around the player is in: the pack, the ground
    * chunks under and around the feet, and the placed objects within working range. The player
    * is not simulated meanwhile, so nothing falls through ground that is not there yet. A world
-   * that never settles (a pack missing) lets go after a while rather than never.
+   * that never settles (a pack missing) lets go after a while rather than never, and later where the
+   * player stands high over the land on a floor that has not come in (`floorStillOwed`).
    *
    * And the living are stood behind it, dressed and compiled before it lifts: the people at their posts, the
    * people of ours, the creatures round the arrival and the ticket collectors, waited for up to
@@ -20248,7 +20251,8 @@ class App {
     // The world position: aboard a hull's rooms `player.pos` is in the hull's frame, near its origin, not where the hull is.
     // (The planet wave) And past `timeoutMs` while the world's looks are being made within their screen's one deadline
     // (`looksHeld`): a cold first visit's planets were made after a 30 s settle had let its screen go.
-    while (performance.now() - t0 < timeoutMs || this.world.looksHeld()) {
+    const floorUntil = t0 + Math.max(timeoutMs, ARRIVAL_FLOOR.waitMs);
+    while (performance.now() - t0 < timeoutMs || this.world.looksHeld() || (performance.now() < floorUntil && this.floorStillOwed())) {
       if (this.world.settled(this.player.worldPos)) break;
       const { total, stage } = this.world.progress(this.player.worldPos);
       // The picture fills to 96% on the world's word; the last of it is the frame drawn below.
@@ -20293,13 +20297,14 @@ class App {
     // tiers' own state cannot say, and built after the screen lifts its programs would be built on the first
     // frames shown.
     this.loadingScreen.setWhat('what stands here');
-    const dressingUntil = performance.now() + Math.max(0, Math.min(DRESSING_TUNE.standWaitMs, timeoutMs - (performance.now() - t0)));
+    // The floor of an arrival high over the land can be one of these rows: while it is owed they are waited for within the floor's own bound.
+    const dressingUntil = this.floorStillOwed() ? floorUntil : performance.now() + Math.max(0, Math.min(DRESSING_TUNE.standWaitMs, timeoutMs - (performance.now() - t0)));
     await Promise.race([this.dressingStanding, new Promise((r) => setTimeout(r, Math.max(0, dressingUntil - performance.now())))]);
     await Promise.race([this.dressingBuilt, new Promise((r) => setTimeout(r, Math.max(0, dressingUntil - performance.now())))]);
     // The landmarks (the horizon pass's wave 5b), collected now that what this world stands for good is filed, their models
     // loaded by size while the rest of this screen goes on, waited for (bounded) just before the sweep below.
     const landmarksBuilt = this.world.standLandmarks();
-    while (performance.now() - t0 < timeoutMs || this.world.looksHeld()) {
+    while (performance.now() - t0 < timeoutMs || this.world.looksHeld() || (performance.now() < floorUntil && this.floorStillOwed())) {
       if (this.world.settled(this.player.worldPos)) break;
       const { total, stage } = this.world.progress(this.player.worldPos);
       this.loadingScreen.setProgress(0.04 + total * 0.92);
@@ -21235,6 +21240,7 @@ class App {
     if (opts?.into) await this.enterCopy(opts.into, copy, !!besideAt);
     else if (planet.instances) await this.enterCopy(null, null, true, opts?.back ?? leftFrom);
     else if (homeRoom && home && !arrived) this.standInHomeRoom(home);
+    else if (home && !crossing && !besideAt && !opts?.at) this.landWithNoFloor(home);
     else if (opts?.at && !besideAt && !arrived) {
       this.physics.stepOnce();
       const at = opts.at.clone();
@@ -23893,7 +23899,7 @@ class App {
     this.handBackMouse();
   }
 
-  /** The floor a hull is stood on at a place of a course: the ground, or the water over it. */
+  /** The floor a hull is stood on at a place of a course, and a player under an arrival whose own floor never came: the ground, or the water over it. */
   private courseFloor(x: number, z: number): number {
     const ground = this.world.terrain.heightAt(x, z);
     const water = this.world.terrain.waterHeightAt(x, z);
@@ -29972,6 +29978,37 @@ class App {
   }
 
   /**
+   * Whether the player waits behind a loading screen in the air over a floor that is still coming in: on foot, in no room
+   * and no hull, well over the land and any water on it with nothing solid under them (`floorOwed`). The physics is stepped
+   * for the question, since a ray finds nothing made since the last step; nobody is simulated behind the screen.
+   */
+  private floorStillOwed(): boolean {
+    const p = this.player;
+    if (this.world.planet.space || p.mounted || p.aboard || p.noclip || this.arriveIndoors) return false;
+    const land = this.courseFloor(p.pos.x, p.pos.z);
+    if (!floorOwed(p.pos.y, land, false)) return false;
+    this.physics.stepOnce();
+    return floorOwed(p.pos.y, land, this.floorUnder(p.pos));
+  }
+
+  /**
+   * An arrival at a world's own place once its screen has waited: left where it stands on its floor, and put down on the
+   * land or the water under it where that floor never came in (it is one of the owner's own models, which this player may
+   * not have). Left in the air they would fall: a pad of Utapau's hangs 1,480 m over its lake.
+   */
+  private landWithNoFloor(home: ArrivalPlace): void {
+    if (!this.floorStillOwed()) return;
+    this.standOnLandUnder(home, 'so you are put down under it');
+    this.physics.stepOnce();
+  }
+
+  /** Put down on the land under a place whose floor has not come in, or on the water over that land, which the line says, with `words` for what came of it. */
+  private standOnLandUnder(at: { readonly x: number; readonly z: number }, words: string): void {
+    this.player.reset(new THREE.Vector3(at.x, this.courseFloor(at.x, at.z) + 0.3, at.z));
+    this.messages.system(`the floor ${this.world.planet.name} brings you in on has not come in yet, ${words}`);
+  }
+
+  /**
    * Whether a plain respawn must move the world before it stands the player at the spawn: the spawn is this world's
    * own arrival (`arrivalHome`, Mustafar's deck about 125 m over the ground) and nothing solid is under it now, which
    * is the case whenever the death was far enough off for the facility's collision to have gone. A shuttle's rescue
@@ -30023,10 +30060,8 @@ class App {
       // A room arrival (Echo Base's hangar, the old tutorial's hall) is stood in its room, on its floor, as an arrival stands
       // it (`standInHomeRoom`): its place may be a point in the room's air, which no floor lies within a step of.
       onFloor = home?.room ? this.standInHomeRoom(home, true) : this.floorUnder(at);
-      if (!onFloor) {
-        p.reset(new THREE.Vector3(at.x, this.world.terrain.heightAt(at.x, at.z) + 0.3, at.z));
-        this.messages.system(`the floor ${planet.name} brings you in on has not come in yet, ${words}`);
-      } else if (!home?.room) {
+      if (!onFloor) this.standOnLandUnder(at, words);
+      else if (!home?.room) {
         // On the floor at the place itself (a room arrival was stood in its room by `standInHomeRoom` already).
         p.reset(at);
         this.reenterArrivalRoom(at);

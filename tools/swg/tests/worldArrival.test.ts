@@ -7,7 +7,7 @@
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { PLANETS } from '../../../src/data/planets.ts';
-import { arrivalInGame, hasOwnArrival } from '../../../src/world/arrival.ts';
+import { ARRIVAL_FLOOR, arrivalInGame, floorOwed, hasOwnArrival } from '../../../src/world/arrival.ts';
 
 let passed = 0;
 function ok(cond: boolean, what: string): void {
@@ -38,6 +38,12 @@ const DOOR = { x: -2961.6, z: -4411.9 };
   console.log(`note the door into the landing deck room is at ${face.toFixed(3)} rad from the arrival, ${g.heading === null ? 'no heading named' : `${Math.abs(face - g.heading).toFixed(3)} rad off the heading named`}`);
   const moved = arrivalInGame({ raw: { x: 10, z: 20 }, y: 5 }, { x: 100, z: -50 });
   ok(moved.x === 90 && moved.z === 70 && moved.y === 5 && moved.heading === null, "the teleport's own arithmetic: x mirrored about the centre, z moved by it, the height absolute, no heading where none is named");
+}
+
+// ------------------------------------------------------------------------------------------- the floor waited for
+{
+  ok(floorOwed(1467.37, -19.1, false) && !floorOwed(1467.37, -19.1, true), 'a place on a pad 1,480 m over the land is owed its floor until something solid is under it');
+  ok(!floorOwed(105, 104.8, false) && !floorOwed(104.8 + ARRIVAL_FLOOR.over, 104.8, false) && !floorOwed(90, 104.8, false), 'on the land, within a step of it or under it nothing is owed: the land catches whoever stands there');
 }
 
 // ------------------------------------------------------------------------------------------- which worlds
@@ -105,6 +111,11 @@ const DOOR = { x: -2961.6, z: -4411.9 };
   ok(/private spawnNeedsWorld\(\): boolean \{[\s\S]{0,400}return !this\.floorUnder\(s\);/.test(main) && /private floorUnder\(at: THREE\.Vector3\): boolean \{\s*return this\.physics\.groundDistance\(at\.x, at\.y \+ 0\.5, at\.z, 2, this\.player\.body\) !== null;/.test(main), 'which it takes exactly when the spawn is the arrival and nothing solid is under it now');
   ok(/private async standAtHome\([\s\S]{0,700}this\.loadingScreen\.show\([\s\S]{0,400}this\.world\.jumpTo\(at\);[\s\S]{0,200}await this\.settle\(\);[\s\S]{0,500}onFloor = home\?\.room \? this\.standInHomeRoom\(home, true\) : this\.floorUnder\(at\);/.test(main), 'the slow way: a loading screen, the world moved to the deck and waited for, and the floor read (or a room arrival stood in its room) before the player is stood on it');
   ok(/else if \(this\.floorUnder\(at\)\) \{[\s\S]{0,400}\} else if \(!\(await this\.standAtHome\(at, home,/.test(main), "and the console's go takes it too when the floor is not built where it is asked from");
+  // A first visit to a world of many placed models outlasts the screen's ordinary bound: let go then, the player fell past the pad.
+  ok((main.match(/while \(performance\.now\(\) - t0 < timeoutMs \|\| this\.world\.looksHeld\(\) \|\| \(performance\.now\(\) < floorUntil && this\.floorStillOwed\(\)\)\) \{/g) ?? []).length === 2 && /const dressingUntil = this\.floorStillOwed\(\) \? floorUntil : /.test(main), "a screen goes on waiting, within a bound, while the player's own floor has not come in, and for the rows it may be one of");
+  ok(/else if \(!c\.pos && home\) this\.landWithNoFloor\(home\);/.test(main) && /else if \(home && !crossing && !besideAt && !opts\?\.at\) this\.landWithNoFloor\(home\);/.test(main), 'and a first start and a travel put the player on the land where that floor never comes');
+  ok(/private standOnLandUnder\([\s\S]{0,120}this\.player\.reset\(new THREE\.Vector3\(at\.x, this\.courseFloor\(at\.x, at\.z\) \+ 0\.3, at\.z\)\);/.test(main), 'or on the water over that land, never on the bed of a lake');
+  ok(/private floorStillOwed\(\): boolean \{[\s\S]{0,260}const land = this\.courseFloor\(p\.pos\.x, p\.pos\.z\);/.test(main), 'and somebody left swimming in deep water is owed no floor: the height counts from the water');
   ok(/this\.world\.arrivalPoint = \(\) => this\.spawn;/.test(main), "so the NGE overlay's people who pick a fight keep clear of the deck, not of the old spot");
 }
 

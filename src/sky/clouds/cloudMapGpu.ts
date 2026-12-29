@@ -77,8 +77,8 @@ import { CLOUD_MAP_TUNE } from './cloudMap.ts';
 import { STORM_LAYERS, STORM_LAYER_FLOATS } from './cloudStorm.ts';
 import { RECIPE_U } from './cloudRecipeGpu.ts';
 // A hero storm stands where the map may hold no cloud: the empty-air jump's bound takes its circle and its heights.
-import { HERO_REACH } from './cloudHero.ts';
-import { HERO_U } from './cloudHeroGpu.ts';
+import { HERO_AT, HERO_REACH } from './cloudHero.ts';
+import { HERO_NUMBERS } from './cloudHeroGpu.ts';
 import { CLOUD_LOOK } from './cloudShape.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -1391,8 +1391,8 @@ export class CloudMapGpu {
     if (BAND_HERO[0] >= 0) {
       const s = (BAND_HERO[0] | 0) * V;
       const I = JUMP_HERO_IN;
-      I[0] = HERO_U.h[0].x;
-      I[1] = HERO_U.h[0].y;
+      I[0] = HERO_NUMBERS[HERO_AT.coreX];
+      I[1] = HERO_NUMBERS[HERO_AT.coreZ];
       I[2] = HERO_REACH[0];
       I[3] = HERO_REACH[1];
       I[4] = HERO_REACH[2];

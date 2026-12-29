@@ -73,7 +73,7 @@ const LIM = await import('../../../src/core/gpu/gpuLimits.ts');
 {
   const now = src('src/sky/clouds/cloudMarch.ts');
   const was = old('src/sky/clouds/cloudMarch.ts');
-  // (A hero storm's program reads the same list with the hero's vectors after it, `marchArrayListHero`: one array still.)
+  // (A hero storm's program reads the same list with what its field's reader is handed after it, `marchArrayListHero`: one array still.)
   ok(/const ARR = uniformArray\(withHero \? marchArrayListHero\(\) : marchArrayList0\(\), 'vec4'\)\.setGroup\(renderGroup\);/.test(now) && /const withHero = v\.hero === true;/.test(now), 'the march reads one uniform array, in the shared render group');
   const withHero = MA.marchArrayListHero();
   ok(withHero.length > MA.marchArrayList0().length && MA.marchArrayList0().every((x, i) => x === withHero[i]) && MA.marchArrayListHero() === withHero, "a hero storm's vectors stand after all the others, so every place the march reads by is where it was");

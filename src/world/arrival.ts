@@ -31,6 +31,21 @@ export interface ArrivalPlace {
   readonly room?: WorldArrival['room'];
 }
 
+/**
+ * What a place high over the land asks of a loading screen. Every number is ours and a technical bound.
+ *
+ * `over`: metres over the land past which somebody stands on something of its own there (a deck, a bridge, a landing pad)
+ * and not on the land; less than this and the land itself catches them. `waitMs`: how long a screen goes on waiting for
+ * that floor past its ordinary bound: the first visit to a world whose placed models come to hundreds of megabytes took
+ * 45 s here, and let go at 30 s the player fell 1,480 m past the pad they were meant to stand on.
+ */
+export const ARRIVAL_FLOOR = { over: 3, waitMs: 90000 };
+
+/** Whether somebody at height `y`, over land at `land`, is still owed the floor they are to stand on (`floor`: something solid is under them now). */
+export function floorOwed(y: number, land: number, floor: boolean): boolean {
+  return !floor && y - land > ARRIVAL_FLOOR.over;
+}
+
 /** The arrival in the game's frame, from the layout centre the world's places file carries. */
 export function arrivalInGame(a: WorldArrival, centre: { readonly x: number; readonly z: number }): ArrivalPlace {
   return { x: -(a.raw.x - centre.x), y: a.y, z: a.raw.z - centre.z, heading: typeof a.heading === 'number' && Number.isFinite(a.heading) ? a.heading : null, ...(a.room ? { room: a.room } : {}) };

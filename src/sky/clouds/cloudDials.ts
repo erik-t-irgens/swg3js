@@ -558,6 +558,7 @@ const STORM_WORDS: Record<StormDial | 'ceiling', readonly [label: string, note: 
   ringOut: ['Ring distance (× storm width)', 'How far out the ring of heaps round a storm stands. Lower crowds them against it.'],
   ringRain: ['Rain under the base and ring (share)', "How hard it rains under a storm's edges. 1 is as hard as under its middle; 0 is dry."],
   heaps: ['Heaps between storms', 'How much of the open sky between storms fills with tall heaps on a stormy day. 0 is none. It may cost more on stormy days.'],
+  nearing: ['Storms come in over (km)', 'How far past Heaps and storms reach a storm is made ready before any of it shows, so the sky never stirs as one draws near. Lower is cheaper with storms far off.'],
   fill: ['Storm core fill', "How solid a storm's tower is. 1 is one solid tower; 0 is a few separate ones."],
   hold: ['Storm takes hold (share of the life)', 'How slowly a new storm takes over from the cloud that stood there. 0 is at once.'],
   rainIn: ['Rain comes in (share of the life)', 'How slowly the rain begins once a storm is full grown. 0 is at once.'],
@@ -568,9 +569,9 @@ const FLASH_WORDS: Record<FlashDial, DialRow> = {
   often: ['Lightning: how often', 'How often the storms flash. Higher is more often, and never more than three flashes in any one second; 0 is never.', 'storms'],
   large: ['Lightning: how large', 'How much of its storm a flash lights, and how far over the land. Higher is larger: at 1 most fill the whole storm. Its middle is as bright at any size.', 'storms'],
 };
-const STORM_UNITS: Partial<Record<StormDial, string>> = { width: 'km', life: 'min', rise: 'm/s', spread: 'm/s', stream: 'm/s', baseWidth: '×', ringOut: '×' };
-/** The dials in the storms' own order: the life, the anvil, the broad base and the ring, the heaps between storms. */
-const STORM_DIAL_ORDER: readonly StormDial[] = ['most', 'differ', 'width', 'fill', 'life', 'hold', 'grow', 'rise', 'rainIn', 'rainOut', 'linger', 'spread', 'stream', 'upwind', 'anvilIn', 'anvilFade', 'baseWidth', 'baseHeight', 'ring', 'ringOut', 'ringRain', 'heaps'];
+const STORM_UNITS: Partial<Record<StormDial, string>> = { width: 'km', life: 'min', rise: 'm/s', spread: 'm/s', stream: 'm/s', baseWidth: '×', ringOut: '×', nearing: 'km' };
+/** The dials in the storms' own order: the life, the anvil, the broad base and the ring, the heaps between storms, how far off one is made ready. */
+const STORM_DIAL_ORDER: readonly StormDial[] = ['most', 'differ', 'width', 'fill', 'life', 'hold', 'grow', 'rise', 'rainIn', 'rainOut', 'linger', 'spread', 'stream', 'upwind', 'anvilIn', 'anvilFade', 'baseWidth', 'baseHeight', 'ring', 'ringOut', 'ringRain', 'heaps', 'nearing'];
 const STORM_PARTS: ReadonlySet<StormDial> = new Set<StormDial>(['grow', 'rainOut', 'linger']);
 
 /**
@@ -610,6 +611,8 @@ export function stormDialGroup(): DialGroup {
       return {
         kind: 'number',
         ...rowOf(k),
+        // (No look: it stands with the steps.)
+        ...(k === 'nearing' ? dialMarks('tune.storms.nearing', 'steps') : {}),
         min,
         max,
         step: k === 'life' || k === 'ring' ? 1 : k === 'most' ? 0.5 : stepOf(min, max),
@@ -637,7 +640,7 @@ export function stormDialGroup(): DialGroup {
 /** The hero storm's tab (the lab's and the debug menu's), named here because the lab stands a storm from it and leaves its dials out of a kept sky. */
 export const HERO_GROUP = 'The hero storm';
 /** The numbers on the tab, in its order: the storm's life, its rain and its turning first, then its shape and its cloud. */
-const HERO_DIAL_ORDER = ['grows', 'fades', 'rainAside', 'turns', 'banding', 'size', 'anvilWidth', 'baseWidth', 'skinOut', 'skinIn', 'fill', 'carving', 'wispy', 'density', 'turn', 'fullShape'] as const;
+const HERO_DIAL_ORDER = ['grows', 'fades', 'rainAside', 'turns', 'banding', 'size', 'anvilWidth', 'baseWidth', 'skinOut', 'skinIn', 'fill', 'carving', 'wispy', 'density', 'turn'] as const;
 /** Each dial's name, its note and its unit; why each starts where it does is beside the number (`cloudHero.ts`). The console's keys are `clouds({ tune: { hero: { carving: 0.3 } } })`. */
 const HERO_WORDS: Record<'weather' | 'chance' | 'tower' | 'anvil' | 'base' | 'leanDownwind' | (typeof HERO_DIAL_ORDER)[number], readonly [label: string, note: string, unit?: string]> = {
   weather: ['Big storms', 'Whether the weather brings a big storm with its rain, on the worlds where it rains. Off, only the small storms come.'],
@@ -661,7 +664,6 @@ const HERO_WORDS: Record<'weather' | 'chance' | 'tower' | 'anvil' | 'base' | 'le
   density: ['Hero density', 'How solid the storm is to the light. Higher is darker inside with crisper edges; lower is lighter and softer.'],
   turn: ['Hero turn (degrees)', 'Turns the tower and the skirt round, to see another side of the shape. The anvil stays along the wind.', '°'],
   leanDownwind: ['Tower leans with the wind', 'Leans the tower the way the wind blows. Off turns each storm its own way.'],
-  fullShape: ['Hero full shape', 'How far off its small heads still show. Higher keeps them farther out, and is dearer.', '×'],
 };
 const heroSet = (k: HeroDial, v: number | string): string[] => CLOUDS_TUNE_HOOK.tune({ hero: { [k]: v } });
 function heroChoice(k: 'weather' | 'tower' | 'anvil' | 'base' | 'leanDownwind', choices: readonly string[], get: () => string): Dial {

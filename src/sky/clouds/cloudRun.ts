@@ -900,9 +900,9 @@ export class CloudRun {
     stormSliceFrameInto(this.stackF, this.count);
     if (STORM_SLICE_MOVED[0] > 0.5 || this.stormVersion !== STORM_STATE.version) this.fullWant = true;
     this.stormVersion = STORM_STATE.version;
-    // A storm layer's band walked to its storms near (the check of step 3: to each one's top by how far inside the reach it stands, from
-    // the layer's own band top, a storm deck's from its base), never to the ceiling at once: a storm far off neither merges the decks'
-    // bands nor moves the march's walk over them as it comes into sight.
+    // A storm layer's band walked to its storms near (the check of step 3: to each one's top by how near the nearest of its own cloud comes,
+    // whole within the reach, from the layer's own band top, a storm deck's from its base), never to the ceiling at once: a storm far off
+    // neither merges the decks' bands nor moves the march's walk over them as it comes into sight.
     const SL = STORM_LAYERS;
     const tops = sf.bandTop;
     for (let i = 0; i < this.count; i++) {
@@ -1683,6 +1683,12 @@ export function cloudsDebug(o: unknown): unknown {
     if (a.calm !== true && a.calm !== false) return { said: ['calm: true (the calm twin while no storm layer stands) or false (the anvil\'s program in every sky)'] };
     MARCH_ASK.calm = a.calm;
     return { calm: MARCH_ASK.calm };
+  }
+  // The bench's alone (`MARCH_ASK.reading`): a sky with no storm in a made shape drawn by that storm's own programs, where they stand (`{ reading: true }`).
+  if (a.reading !== undefined) {
+    if (a.reading !== true && a.reading !== false) return { said: ["reading: true (a sky without a storm in a made shape drawn by that storm's programs, for the bench) or false (as the game draws it)"] };
+    MARCH_ASK.reading = a.reading;
+    return { reading: MARCH_ASK.reading, stands: (cloudPassNow()?.report() as { hero?: { built?: boolean } } | undefined)?.hero?.built === true };
   }
   // Row 24a's item 8's check (debugging's): the clouds' shadow from the bake held to the truth on a level grid round the camera
   // (`{ shadowCheck: { spacing, y, steps, foot, frames, pictures, twin } }`): the numbers, and with `pictures` the truth's and the

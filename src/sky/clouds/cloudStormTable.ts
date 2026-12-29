@@ -30,7 +30,7 @@
 import { CLOUD_LAYER_MAX, CLOUD_LAYER_VEC4, CLOUD_LEVELS, CLOUD_MAP_RINGS, CLOUD_TYPE_TUNE, levelMixInto, type CloudLayer } from './cloudLayers.ts';
 import { CLOUD_MAP_TUNE, FIELD_AT, FIELD_IN, weatherFieldKept } from './cloudMap.ts';
 import { CLOUD_SCALE, CLOUD_SCALE_RANGE } from './cloudScale.ts';
-import { CB_TYPE, DECK_TOP, STORM_ANVIL, STORM_BAND, STORM_BAND_EASE, STORM_BAND_IN, STORM_NEAR, STORM_ONLY, STORM_RANGE, STORM_SPEED_LIFE, STORM_TUNE, STORM_WORLD } from './cloudStorm.ts';
+import { CB_TYPE, DECK_TOP, STORM_ANVIL, STORM_BAND, STORM_BAND_IN, STORM_NEAR, STORM_ONLY, STORM_RANGE, STORM_SPEED_LIFE, STORM_TUNE, STORM_WORLD } from './cloudStorm.ts';
 import { STEP_SECONDS } from '../../world/weatherSchedule.ts';
 
 /** The read's reach in cells either side (part 3's slice: an egg longer than this fades over its last tenth): 6, 13 by 13 cells. */
@@ -234,15 +234,16 @@ const W_RISE = 11;
 const W_CSHARE = 12;
 const W_LEVEL = 13;
 const W_FRESH = 14;
-/** The check of step 3: the storm reach and a storm's spot's radius (world metres), within which a storm raises its layer's band whole. */
-const W_NEAR = 15;
+/** The ease past the storm reach ("Storms come in over"), world metres. */
+const W_EASE = 15;
 /** Part 5: the top a storm near raises its layer's band toward (its top now, or the ceiling and its dome where its anvil stands). */
 const W_TOPB = 16;
-/** Part 5: an anvil storm's near test, worked in kept slots (its along and across distances, the egg's length that side, the boundary). */
+/** Part 5: an anvil storm's near test, worked in kept slots (its along and across distances, the egg's length that side and then how far it reaches toward the camera). */
 const W_AL = 17;
 const W_AC = 18;
 const W_LEN = 19;
-const W_Q = 20;
+/** How near a storm's nearest cloud stands (one within the storm reach, nought past the ease), and how far off its core is, metres. */
+const W_CLOSE = 20;
 const W_DIST = 21;
 /** The strength a climb is worked for (`climbShare`). */
 const W_STRONG = 22;
@@ -398,8 +399,7 @@ export function stormTableStep(levels: StepLevels, heading: HeadingAt): void {
   if (T.most > 0) W[W_SIDE] = sc * Math.sqrt(2e10 / T.most);
   const side = W[W_SIDE];
   W[W_CEILY] = F.groundY + sc * STORM_WORLD[0];
-  // The check of step 3: within the storm reach and a storm's spot's radius (half "Storm width", the slice's), a storm near is whole.
-  W[W_NEAR] = LIST_REACH[0] + 500 * T.width * sc;
+  W[W_EASE] = 1000 * T.nearing;
   reachNow();
   for (let l = 0; l < CLOUD_LAYER_MAX; l++) {
     const io = l * STORM_IN_FLOATS;
@@ -436,7 +436,7 @@ function slotAgain(from: Float64Array, o: number): void {
 function heroBandInto(): void {
   const H = STORM_HERO;
   const l = H[0] | 0;
-  const w = Math.min(1, Math.max(0, (LIST_REACH[0] + STORM_HERO_IN[1] + STORM_BAND_EASE - H[9]) / STORM_BAND_EASE));
+  const w = Math.min(1, Math.max(0, (LIST_REACH[0] + STORM_HERO_IN[1] + W[W_EASE] - H[9]) / W[W_EASE]));
   if (!(w > 0)) return;
   STORM_NEAR[l] = Math.max(STORM_NEAR[l], 1);
   const top = Math.min(W[W_CEILY] + CLOUD_SCALE[0] * STORM_ANVIL[0] * H[4], STORM_HERO_IN[2]);
@@ -718,6 +718,66 @@ function eggInto(io: number, c: number): void {
   }
 }
 
+/** A heap of the ring's radius, a share of the storm's spot's radius (half "Storm width"): 0.35, a towering cumulus some 3.5 km across at the starts. Not a dial: the ring's count and distance are. */
+export const STORM_FEEDER_SHARE = 0.35;
+/**
+ * The ring of cumulus round a storm, heap by heap, in a kept record: one rule for how near a storm's cloud comes (`ringNear`) and for the slice's twin (`cloudStormSlice.ts`'
+ * `stormTexelKept`; the card's compute writes the same out). `stormRingKept` for a storm's slot, its cell in the table `sx`, `sz`, its slot there `s` and its floats at `g`:
+ * [0] its own draw. The caller writes [1], the ring's distance from the core, metres. Then `stormHeapKept` for heap `j`: [2] how far out it stands and [3] how far to one side,
+ * metres, [4] its radius, a share of a heap's, and [5] how late it comes in, a share of half the growing-and-mature part. The first stands upwind, each turned from the last by
+ * a whole turn over their count.
+ */
+export const STORM_RING = new Float64Array(6);
+export function stormRingKept(sx: number, sz: number, s: number, g: number): void {
+  let seed = sx * 0.7548776662 + sz * 0.569840291 + s * 0.5 + STORM_TABLE[g + 3] * 0.137;
+  seed -= Math.floor(seed);
+  STORM_RING[0] = seed;
+}
+export function stormHeapKept(j: number): void {
+  const R = STORM_RING;
+  let h1 = R[0] + j * 0.618034;
+  h1 -= Math.floor(h1);
+  let h2 = R[0] * 1.7 + j * 0.414214;
+  h2 -= Math.floor(h2);
+  R[2] = R[1] * (0.85 + 0.3 * h1);
+  R[3] = R[1] * 0.3 * (h2 - 0.5);
+  R[4] = 0.7 + 0.6 * h1;
+  R[5] = h2;
+}
+
+/**
+ * How near the ring of the storm in slot `k` (its floats at `g`) comes, into `W[W_CLOSE]` where a heap of it is nearer than the storm's other cloud: each heap by its own edge
+ * and by how far it has come in, so none that is drawn is left out, and none raises the walk at once as it is born.
+ */
+function ringNear(k: number, g: number): void {
+  const T = STORM_TUNE;
+  const n = Math.round(T.ring);
+  const rs = 500 * T.width * CLOUD_SCALE[0];
+  STORM_RING[1] = 2 * rs * T.ringOut;
+  // (None of its heaps stands farther out than this, nor is any wider: a storm whose whole ring is past the ease is done with here.)
+  if (n < 1 || W[W_DIST] > LIST_REACH[0] + W[W_EASE] + 1.2 * STORM_RING[1] + 2 * STORM_FEEDER_SHARE * rs) return;
+  const s = k % STORM_SLOTS;
+  const cell = ((k - s) / STORM_SLOTS) % (STORM_CELLS_MOST * STORM_CELLS_MOST);
+  const sx = cell % STORM_CELLS_MOST;
+  stormRingKept(sx, (cell - sx) / STORM_CELLS_MOST, s, g);
+  const cos = Math.cos((2 * Math.PI) / n);
+  const sin = Math.sin((2 * Math.PI) / n);
+  let ux = -STORM_TABLE[g + 5];
+  let uz = -STORM_TABLE[g + 6];
+  for (let j = 0; j < n; j++) {
+    stormHeapKept(j);
+    const fx = STORM_TABLE[g] + ux * STORM_RING[2] - uz * STORM_RING[3];
+    const fz = STORM_TABLE[g + 1] + uz * STORM_RING[2] + ux * STORM_RING[3];
+    const close = Math.min(1, 1 + (LIST_REACH[0] + STORM_FEEDER_SHARE * rs * STORM_RING[4] - Math.sqrt(fx * fx + fz * fz)) / W[W_EASE]);
+    // (Whole once the heap is half come in: over "Storm takes hold" from its own birth, the slice's.)
+    const come = Math.min(1, Math.max(0, (2 * (W[W_AGE] - 0.5 * W[W_G] * STORM_RING[5])) / Math.max(1e-6, T.hold)));
+    if (close * come > W[W_CLOSE]) W[W_CLOSE] = close * come;
+    const nx = ux * cos - uz * sin;
+    uz = ux * sin + uz * cos;
+    ux = nx;
+  }
+}
+
 /** A slot's storage for this frame (its place from the camera, age, top), and the list where it lives within the storm reach. */
 function writeSlot(l: number, io: number, k: number, c: number): void {
   const cx = SLOT_IO[0];
@@ -784,30 +844,34 @@ function writeSlot(l: number, io: number, k: number, c: number): void {
       H[13] = W[W_R];
     }
   }
-  // The check of step 3: a storm that can be drawn (short of the end of its raining out, so its core weight is over nought somewhere)
-  // near enough to be seen makes its layer a storm layer (`STORM_NEAR`), and raises the layer's band toward its top by how far inside it
-  // stands: whole within the storm reach and its spot's radius, by less over the ease past them (`STORM_BAND`, `cloudStorm.ts`).
-  // Step 3's part 5: and a storm whose anvil stands (past its ceiling moment, a lingering one too) where the camera stands within its egg
-  // grown by the reach and the spot's radius (the egg's downwind length on its downwind side, its upwind length on the other, its
-  // half-width across: the boundary along the line from the storm to the camera, eased past as before), its band to the ceiling and the
-  // strongest dome over it (the anvil's lid), so an anvil reaching toward the camera keeps its layer a storm layer and is walked. With no
-  // anvil (an egg of nought) the boundary is the circle of the reach and the spot's radius: part 2's rule to the bit.
+  // The check of step 3: a storm with cloud of its own near enough to be seen makes its layer a storm layer (`STORM_NEAR`), and raises the
+  // layer's band toward its top by how near its nearest cloud stands: whole within the storm reach, by less over the ease past it
+  // (`STORM_BAND`, `cloudStorm.ts`). Its cloud, while its core lives (short of the end of its raining out): its broad base, never narrower
+  // than the core's spot, and its ring's heaps (`ringNear`).
+  // Step 3's part 5: and its anvil, where it stands (past its ceiling moment, a lingering one too): the storm's distance less how far its egg
+  // reaches toward the camera at all (its downwind length on its downwind side, its upwind length on the other, its half-width across, each by
+  // its share of that way). No place of the egg lies nearer than that whatever its shape, so none within the reach is left out. Its band then
+  // to the ceiling and the strongest dome over it (the anvil's lid), so an anvil reaching toward the camera keeps its layer a storm layer and
+  // is walked.
   const anvil = EGG[3] > 0;
-  if (W[W_AGE] < W[W_G] + W[W_R] || anvil) {
+  const cored = W[W_AGE] < W[W_G] + W[W_R];
+  if (cored || anvil) {
+    const T = STORM_TUNE;
     W[W_DIST] = Math.sqrt(x * x + z * z);
-    W[W_Q] = W[W_NEAR];
+    W[W_CLOSE] = 0;
+    if (cored) W[W_CLOSE] = 1 + (LIST_REACH[0] + 500 * T.width * Math.max(1, T.baseWidth) * CLOUD_SCALE[0] - W[W_DIST]) / W[W_EASE];
     if (anvil) {
       W[W_AL] = -x * STORM_CPU[c + C_AX] - z * STORM_CPU[c + C_AZ];
       W[W_AC] = -z * STORM_CPU[c + C_AX] + x * STORM_CPU[c + C_AZ];
-      W[W_LEN] = W[W_NEAR] + Math.max(EGG[4], 1);
-      if (W[W_AL] > 0) W[W_LEN] = W[W_NEAR] + EGG[3];
-      // (The boundary's distance from the storm along its line to the camera: the distance over the grown egg's norm there.)
-      W[W_AC] = W[W_AC] / (W[W_NEAR] + EGG[2]);
-      W[W_AL] = W[W_AL] / W[W_LEN];
-      W[W_Q] = Math.sqrt(W[W_AC] * W[W_AC] + W[W_AL] * W[W_AL]);
-      W[W_Q] = W[W_Q] > 1e-9 ? W[W_DIST] / W[W_Q] : W[W_NEAR] + EGG[3];
+      W[W_LEN] = EGG[4];
+      if (W[W_AL] > 0) W[W_LEN] = EGG[3];
+      W[W_AL] = W[W_AL] * W[W_LEN];
+      W[W_AC] = W[W_AC] * EGG[2];
+      W[W_LEN] = Math.sqrt(W[W_AL] * W[W_AL] + W[W_AC] * W[W_AC]) / Math.max(1, W[W_DIST]);
+      W[W_CLOSE] = Math.max(W[W_CLOSE], 1 + (LIST_REACH[0] + W[W_LEN] - W[W_DIST]) / W[W_EASE]);
     }
-    const w = Math.min(1, Math.max(0, (W[W_Q] + STORM_BAND_EASE - W[W_DIST]) / STORM_BAND_EASE));
+    if (cored && W[W_CLOSE] < 1) ringNear(k, g);
+    const w = Math.min(1, Math.max(0, W[W_CLOSE]));
     if (w > 0) {
       STORM_NEAR[l] += 1;
       W[W_TOPB] = EGG[1];

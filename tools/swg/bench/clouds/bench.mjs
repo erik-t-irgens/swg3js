@@ -132,7 +132,7 @@ mkdirSync(OUT, { recursive: true });
 mkdirSync(CACHE, { recursive: true });
 const LOG = path.join(OUT, 'bench.log');
 function log(...m) {
-  const line = `${new Date().toISOString().slice(11, 19)} ${m.join(' ')}`;
+  const line = `${new Date().toTimeString().slice(0, 8)} ${m.join(' ')}`;
   console.log(line);
   try { appendFileSync(LOG, line + '\n'); } catch { /* the folder went */ }
 }
