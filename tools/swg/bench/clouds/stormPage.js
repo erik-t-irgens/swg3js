@@ -41,7 +41,7 @@
     const shade = (await imp('/src/sky/clouds/cloudSun.ts')).CLOUD_SHADOW_TUNE;
     const word = (k) => hero.PIECE_WORDS[Math.round(hero.HERO_TUNE[k])];
     const starts = {
-      march: { trace: march.trace, raisedSteps: march.raisedSteps, raisedStepsHorizon: march.raisedStepsHorizon, farSteps: march.farSteps, stormReach: march.stormReach, liveSteps: march.liveSteps, lightBake: march.lightBake, bakePeriod: march.bakePeriod },
+      march: { trace: march.trace, raisedSteps: march.raisedSteps, raisedStepsHorizon: march.raisedStepsHorizon, farSteps: march.farSteps, reach: march.reach, stormReach: march.stormReach, liveSteps: march.liveSteps, lightBake: march.lightBake, bakePeriod: march.bakePeriod },
       hero: { tower: word('tower'), anvil: word('anvil'), base: word('base') },
       shadow: { strength: shade.strength },
       storms: { on: (await imp('/src/sky/clouds/cloudStorm.ts')).STORM_TUNE.on },
