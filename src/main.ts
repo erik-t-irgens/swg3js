@@ -34039,7 +34039,7 @@ class App {
     this.stepHeldProps();
   }
 
-  /** The particle effect a dancer's prop is, one per hand, following the hand that holds it. */
+  /** The particle effect a dancer's prop is, or a weapon carries, one per hand, following the hand that holds it. */
   private readonly heldProps: { left: { fx: EffectHandle; id: string } | null; right: { fx: EffectHandle; id: string } | null } = { left: null, right: null };
 
   /**
@@ -34048,7 +34048,9 @@ class App {
    * Eighty-nine of the game's hundred and seven of them name a `.prt` and nothing else -- a ribbon,
    * a sparkler, a glowstick -- so what goes on the hand bone is an empty group and this puts the
    * effect where that group is, every frame. It is kept per hand and moved rather than replaced, or
-   * a sparkler would start again from nothing thirty times a second.
+   * a sparkler would start again from nothing thirty times a second. A weapon whose model hangs an
+   * effect on itself (the MagnaGuard's staff, sparks round its shaft) has it at the model's own
+   * origin, the same way.
    */
   private stepHeldProps(): void {
     const fxs = this.world.weaponFx;

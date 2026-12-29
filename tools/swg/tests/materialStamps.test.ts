@@ -23,10 +23,12 @@ import { buildGlb, glbSpecStamped } from '../glb.mjs';
 import { extractClips, replaceClips, writeGlb } from '../glbclips.mjs';
 import { readGlb } from '../glbclips.mjs';
 import { sandboxPack, sandboxStatus } from '../sandbox.mjs';
+import { MOUNTS_FORMAT } from '../mounts.mjs';
 import { SPAWNS_FORMAT, nestModels } from '../spawnpack.mjs';
 import { MATERIAL_FORMAT, materialStale } from '../surface.mjs';
 import { SURFACE_FORMAT } from '../surfacePacks.mjs';
 import { travelModelsToConvert } from '../travel.mjs';
+import { HUNG_EFFECTS_FORMAT } from '../weapons.mjs';
 
 let passed = 0;
 function ok(cond: boolean, what: string): void {
@@ -111,6 +113,20 @@ try {
   json('characters/index.json', index({ materialFormat: MATERIAL_FORMAT - 1 }));
   steps = asked(dir);
   ok(askedFor(steps, 'creatures') && askedFor(steps, 'species'), 'and an older stamp is asked for as an absent one is');
+
+  // The mounts and the effects the weapons hang on themselves: asked for by a stamp of their own, and never again once a run
+  // has written it, whatever that run found (an install without the tulrus, a run with --no-mounts, an effect that will not convert).
+  const why = (command: string, re: RegExp) => asked(dir).some((s) => s.command === command && s.reasons.some((r) => re.test(r)));
+  json('creatures/manifest.json', { materialFormat: MATERIAL_FORMAT, creatures: [{ id: 'bantha' }] });
+  json('weapons/manifest.json', { materialFormat: MATERIAL_FORMAT, weapons: [{ id: 'lance_staff_magna_guard' }] });
+  ok(why('creatures', /tulrus/) && why('weapons', /sparks/), 'creatures and weapons from before the tulrus and the electrostaff\'s sparks are asked for again');
+  json('creatures/manifest.json', { materialFormat: MATERIAL_FORMAT, mountsFormat: MOUNTS_FORMAT, creatures: [{ id: 'bantha' }] });
+  json('weapons/manifest.json', { materialFormat: MATERIAL_FORMAT, hungFormat: HUNG_EFFECTS_FORMAT, weapons: [{ id: 'lance_staff_magna_guard' }] });
+  ok(!why('creatures', /tulrus/) && !why('weapons', /sparks/), 'and neither once a run has looked, whatever it found');
+  {
+    const src = readFileSync(cli, 'utf8');
+    ok(/const creaturesMounts = match \? oldCreatures\?\.mountsFormat : MOUNTS_FORMAT;/.test(src) && /\.\.\.\(creaturesMounts \? \{ mountsFormat: creaturesMounts \} : \{\}\)/.test(src) && /surfaceFormat: SURFACE_FORMAT, hungFormat: HUNG_EFFECTS_FORMAT,/.test(src), 'both commands write the stamp they are read for, the creatures\' from a whole run');
+  }
 
   // The mobiles catalogue: planned before the format, its units still match the signatures it holds, so only
   // the catalogue's own stamp can say a run would find them stale.

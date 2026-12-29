@@ -12,7 +12,7 @@
 // enum, no namespace, no constructor parameter properties. The dev server's alone: reached only through the editor's own
 // dynamic import.
 
-import { bareVariable, chooseArrangement, fitFor, tintFromValues, type ItemFit } from '../core/inventory.ts';
+import { bareVariable, chooseArrangement, fitFor, itemOfRow, tintFromValues, type CutPiece, type ItemFit } from '../core/inventory.ts';
 import { lookMorph, lookValue, mintLookId, ownBodyOf, readLookRow, type LookRules, type OwnLookPiece, type OwnLookRow } from '../world/editFiles/looksFile.ts';
 
 /**
@@ -66,10 +66,9 @@ export function tuneDresser(o: unknown): string[] {
  * folder it came out of under `assets-private/` where that is not the figure's own wardrobe (an NPC's wearable a look was
  * started from: `mobiles/wearables/<folder>`).
  */
-export interface DresserItem {
+export interface DresserItem extends CutPiece {
   id: string;
   name?: string | null;
-  parts: readonly { name: string }[];
   fit?: ItemFit | null;
   wardrobe?: string;
   /** The body slots it takes: the game's arrangements, alternatives each a list of slots (null for none). */
@@ -283,7 +282,7 @@ export class DresserItems {
   addFolder(folder: string, items: readonly DresserItemSource[]): void {
     if (this.byFolder.has(folder)) return;
     const m = new Map<string, DresserItem>();
-    for (const i of items) m.set(i.id, { id: i.id, name: i.name, parts: i.parts, fit: i.fit ?? null, slots: i.slots ?? null, wardrobe: folder });
+    for (const i of items) m.set(i.id, { id: i.id, name: i.name, parts: i.parts, cuts: i.cuts, fit: i.fit ?? null, slots: i.slots ?? null, wardrobe: folder });
     this.byFolder.set(folder, m);
   }
 
@@ -298,13 +297,11 @@ export class DresserItems {
   }
 
   /**
-   * A look's piece put on (`dressLook`'s `wearItemFrom`, which keeps it under the id it finds, else the id of the item whose
-   * parts name its part): its folder noted under that id, unless a piece already stands under it.
+   * A look's piece put on: its folder noted under the id `Character.wearItemFrom` keeps it under (both find it by
+   * `itemOfRow`), unless a piece already stands under it.
    */
   notePiece(p: { item: string; part: string; wardrobe: string }): void {
-    const items = this.byFolder.get(p.wardrobe);
-    const found = items?.get(p.item) ?? (items ? [...items.values()].find((i) => i.parts.some((x) => x.name === p.part)) : undefined);
-    const key = found?.id ?? p.item;
+    const key = itemOfRow([...(this.byFolder.get(p.wardrobe)?.values() ?? [])], p.item, p.part)?.id ?? p.item;
     if (!this.from.has(key)) this.from.set(key, p.wardrobe);
   }
 
@@ -326,10 +323,9 @@ export class DresserItems {
 }
 
 /** A wardrobe catalogue's item as `DresserItems` reads one. */
-export interface DresserItemSource {
+export interface DresserItemSource extends CutPiece {
   id: string;
   name?: string | null;
-  parts: readonly { name: string }[];
   fit?: ItemFit | null;
   slots?: readonly (readonly string[])[] | null;
 }

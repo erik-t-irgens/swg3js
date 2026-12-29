@@ -62,8 +62,8 @@ const OURS_LIKE = /^[a-z0-9_]{1,64}$/;
 export const OURS_SPECIES = /^[a-z]+_(male|female)$/;
 
 /**
- * The appearance files no template names that are not rows, each with why [ours]: twenty of SOE's late ones and ten of
- * the older. Every one is either reached already (a body the game's own templates stand wears it, another command's
+ * The appearance files no template names that are not rows, each with why [ours]: twenty of SOE's late ones and twenty-six
+ * of the older. Every one is either reached already (a body the game's own templates stand wears it, another command's
  * file names it, or the very same model stands under another name), or has nothing a menu could draw.
  */
 export const OURS_LEFT_OUT = {
@@ -93,6 +93,10 @@ export const OURS_LEFT_OUT = {
   // Read in the archives: the thirty files of the composite armour's second set (the women's and each head's beside these)
   // hold the first set's own meshes, byte for byte, the gloves point for point.
   ...Object.fromEntries(['bicep_l', 'bicep_r', 'boots', 'bracer_l', 'bracer_r', 'chest_plate', 'gloves', 'helmet', 'leggings'].map((p) => [`appearance/armor_composite_s02_${p}_m.sat`, `the composite armour the game gives out (armor_composite_${p}) over again`])),
+  // Read in the archives: each holds the very mesh, byte for byte, of the piece the game's own templates dress a Wookiee in.
+  ...Object.fromEntries(['bicep_l', 'bicep_r', 'bracer_l', 'bracer_r', 'chestplate', 'leggings'].flatMap((p) => ['m', 'f'].map((g) => [`appearance/armor_kashyyykian_ceremonial_tcg_${p}_wke_${g}.sat`, `the Wookiees' ceremonial armour the game gives out (armor_kashyyykian_ceremonial_${p}) over again`]))),
+  ...Object.fromEntries(['wp_mle_polearm_magnaguard', 'wp_polearm_magnaguard'].map((n) => [`appearance/${n}.apt`, "the MagnaGuard's electrostaff the game gives out (lance_staff_magna_guard) over again, byte for byte, without the sparks round its shaft"])),
+  ...Object.fromEntries(['hooddown_f', 'hoodn_f'].map((n) => [`appearance/exar_cultist_robe_${n}.sat`, 'its mesh is not in the archives (the cultists\' robes are the four exar_cultist_hood_ items the game gives out)'])),
 };
 
 /** The table's identity: the first 12 hex of the SHA-1 of its text with `\r\n` folded to `\n` (one table, one key, CRLF or not). */
@@ -296,9 +300,10 @@ function inGender(path, g, has) {
  * `own` is the game's piece, `{ sat, arrangement, row }`: its template's appearance and arrangement and its appearance-table
  * row by species id (`{ rodian_male: 'appearance/...' }`, null with none). Answers null where the mount has not got the
  * plain cut, or the table blocks the folder's own species (`blocked`); else `{ sat, arrangement, cuts, block, hide }`,
- * `cuts` the other bodies' cuts, each `{ sat, species }`. Pure.
+ * `cuts` the cuts of the other bodies that dress from the folder (`dresses(species)`: a species with a folder of its own
+ * finds its cut there), each `{ sat, species }`. Pure.
  */
-export function oursLike(row, own, { gender, speciesId, speciesOfGender, has }) {
+export function oursLike(row, own, { gender, speciesId, speciesOfGender, has, dresses = () => true }) {
   const g = String(gender ?? '').toLowerCase().startsWith('f') ? 'f' : 'm';
   const word = g === 'f' ? '_female' : '_male';
   const plain = inGender(row.appearance, g, has);
@@ -327,7 +332,7 @@ export function oursLike(row, own, { gender, speciesId, speciesOfGender, has }) 
     else {
       const cut = cell && !cell.startsWith(':') ? cutOf(cell) : plain;
       if (s === speciesId) sat = cut;
-      cuts.set(cut, [...(cuts.get(cut) ?? []), s]);
+      else if (dresses(s)) cuts.set(cut, [...(cuts.get(cut) ?? []), s]);
     }
   }
   if (block.includes(speciesId)) return { blocked: true };
@@ -353,7 +358,7 @@ export const OURS_HAIR_ARRANGEMENT = 'abstract/slot/arrangement/wearables/hair.i
  * has not got does.
  * Whether the folder's skeleton can wear one is the wardrobe's own test, met as it converts (`oursPassedOver`). Pure.
  */
-export function oursWardrobePlan(table, { gender, kinds = ['wearables', 'hair'], has, match = null, speciesOfGender = [], speciesId = '', likeOf = () => null }) {
+export function oursWardrobePlan(table, { gender, kinds = ['wearables', 'hair'], has, match = null, speciesOfGender = [], speciesId = '', likeOf = () => null, dresses }) {
   const g = String(gender ?? '').toLowerCase().startsWith('f') ? 'f' : 'm';
   const word = g === 'f' ? '_female' : '_male';
   const rows = [];
@@ -364,7 +369,7 @@ export function oursWardrobePlan(table, { gender, kinds = ['wearables', 'hair'],
   for (const { row, kind } of rows) {
     if (match && !match.test(row.appearance)) continue;
     const own = row.like && (!row.fits || !row.slot) ? likeOf(row.like) : null;
-    const like = own && !row.fits ? oursLike(row, own, { gender: g, speciesId, speciesOfGender, has }) : null;
+    const like = own && !row.fits ? oursLike(row, own, { gender: g, speciesId, speciesOfGender, has, dresses }) : null;
     if (like?.blocked) continue;
     if (row.fits ? !has(row.appearance) || (!row.slot && kind !== 'hair' && !own) : !like) {
       missing++;

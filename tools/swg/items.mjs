@@ -208,31 +208,155 @@ export function appearanceFor(cell, ownSat, has) {
   return { verdict: 'own', sat: found, took: true };
 }
 
-/**
- * The table's verdict for one gender's columns: species that cannot wear it, species that wear it unseen, and species
- * that wear their own cut (only paths present in the archives, and only when different from `ownSat`, the appearance
- * this folder converted). Undefined when every species of that gender wears `ownSat` as it is.
- */
-export function fitFrom(row, gender, ownSat, has) {
-  if (!row) return undefined;
+/** A row's cells of one gender, by species id, in the order of the ids. */
+function cellsOf(row, gender) {
   const suffix = String(gender ?? '').toLowerCase().startsWith('f') ? '_female' : '_male';
+  return Object.keys(row ?? {})
+    .map((column) => [columnSpecies(column), row[column]])
+    .filter(([species]) => species?.endsWith(suffix))
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+}
+
+/**
+ * The table's verdict for one gender's columns, the `fit` of a converted wardrobe entry: the species that cannot wear the
+ * piece and those that wear it unseen. Undefined when every species of that gender wears it. A species with a cut of its
+ * own is not here: the cut stands on the entry itself (`tableCuts`).
+ */
+export function fitFrom(row, gender) {
   const block = [];
   const hide = [];
-  const own = {};
-  for (const column of Object.keys(row)) {
-    const species = columnSpecies(column);
-    if (!species || !species.endsWith(suffix)) continue;
-    const a = appearanceFor(row[column], ownSat, has);
-    if (a.verdict === 'block') block.push(species);
-    else if (a.verdict === 'hide') hide.push(species);
-    else if (a.verdict === 'own' && a.took) own[species] = a.sat;
+  for (const [species, cell] of cellsOf(row, gender)) {
+    const { verdict } = appearanceFor(cell, null, () => false);
+    if (verdict === 'block') block.push(species);
+    else if (verdict === 'hide') hide.push(species);
   }
-  const fit = {};
-  if (block.length) fit.block = block.sort();
-  if (hide.length) fit.hide = hide.sort();
-  const ownKeys = Object.keys(own).sort();
-  if (ownKeys.length) fit.own = Object.fromEntries(ownKeys.map((k) => [k, own[k]]));
+  const fit = { ...(block.length ? { block } : {}), ...(hide.length ? { hide } : {}) };
   return Object.keys(fit).length ? fit : undefined;
+}
+
+/**
+ * The wardrobe folder a species of a gender dresses from: its own where there is one, else the human one of its gender, else
+ * null (`there(folder)` says which there are), as `Character.catalogue` looks for one (src/player/character.ts).
+ */
+export function wardrobeFolder(species, gender, there) {
+  return [species, `human_${gender}`].find(there) ?? null;
+}
+
+/** Whether a species dresses from a wardrobe folder, where `folders` are the names a wardrobe is converted under. */
+export function dressesFrom(species, folder, folders) {
+  return wardrobeFolder(species, /_female$/.test(species) ? 'female' : 'male', (f) => f === folder || folders.includes(f)) === folder;
+}
+
+/**
+ * The cuts of one piece the table's row names for the other species that dress from a folder: `cuts`, a file each with the
+ * species that share it, and `lacking`, the cells that name a file the archives have not got, whose species wear the piece
+ * as it is. `sat` is the appearance converted for the folder's own species (`speciesId`), whose cell chose it and is passed
+ * over here, and `dresses(species)` answers `dressesFrom`.
+ */
+export function tableCuts(row, gender, sat, has, speciesId, dresses) {
+  const cuts = new Map();
+  const lacking = [];
+  for (const [species, cell] of cellsOf(row, gender)) {
+    if (species === speciesId || !dresses(species)) continue;
+    const a = appearanceFor(cell, sat, has);
+    if (a.missing) lacking.push({ species, cell: String(cell).trim() });
+    else if (a.took) (cuts.get(a.sat) ?? cuts.set(a.sat, []).get(a.sat)).push(species);
+  }
+  return { cuts: [...cuts].map(([cut, species]) => ({ sat: cut, species })), lacking };
+}
+
+/**
+ * When a cut is the piece it stands for. The table's rows for the war's assault gloves name a helmet for four species, and
+ * those of a Wookiee's marine bracers each name the other arm's, so a cut is held against the piece itself: `share` of up
+ * to `points` of the piece's points must have a point of the cut within `near` metres, both in the pose they were made in.
+ * Of all the table's cuts the wrong ones cover nothing at all and the least of the right ones four fifths (the chef's
+ * jacket for a pilot's suit), so half tells them apart. Neither the joints a piece hangs on nor the box about it does: a
+ * Wookiee's bracelet hangs on the other joint of its forearm. `near` is wider than a cut stands off the piece for a longer
+ * muzzle or a wider shoulder and narrower than the way from one piece to another: from 10 cm to 30 it tells the same ones
+ * apart, and at 5 a right one falls under half. `points` keeps the asking short: a piece has thousands, and a few hundred
+ * spread over it say a share to a hundredth or so.
+ */
+export const CUT_COVER = { near: 0.15, share: 0.5, points: 400 };
+
+/** How much of a piece a cut lies over, 0 to 1, by `CUT_COVER`: both as x, y, z after one another. */
+export function coverShare(piece, cut, { near, points } = CUT_COVER) {
+  const count = Math.floor(piece.length / 3);
+  if (!count || cut.length < 3) return 0;
+  const step = Math.max(1, Math.floor(count / points));
+  let asked = 0;
+  let met = 0;
+  for (let i = 0; i < count; i += step) {
+    asked++;
+    for (let j = 0; j + 2 < cut.length; j += 3) {
+      const dx = piece[i * 3] - cut[j];
+      const dy = piece[i * 3 + 1] - cut[j + 1];
+      const dz = piece[i * 3 + 2] - cut[j + 2];
+      if (dx * dx + dy * dy + dz * dz > near * near) continue;
+      met++;
+      break;
+    }
+  }
+  return met / asked;
+}
+
+/** The same appearance for the other side of the body (`bracer_r_m.sat` for `bracer_l_m.sat`), or null for one that names no side. */
+export function otherSide(sat) {
+  const other = String(sat).replace(/_([lr])(?=[_.][^/]*$)/, (_, side) => (side === 'l' ? '_r' : '_l'));
+  return other === sat ? null : other;
+}
+
+/**
+ * The file a species wears for a cut the table names: the file itself where it covers the piece, the same one for the other
+ * side where only that does (a pair of rows that name each other's), and null where neither does, which leaves the species
+ * the piece as it is. `cover(sat)` answers `coverShare` for a file.
+ */
+export function cutToWear(sat, has, cover) {
+  if (cover(sat) >= CUT_COVER.share) return sat;
+  const other = otherSide(sat);
+  return other && has(other) && cover(other) >= CUT_COVER.share ? other : null;
+}
+
+/**
+ * Points of a cut hung on the wrong side of the body, set right. In four of the Trandoshans' Jedi robes one point of the right
+ * trouser hem hangs on the left shin, and draws a spike of cloth out of the leg as soon as the legs part. A point that hangs
+ * mostly on one side's joint while every point it shares a triangle with hangs mostly on the other side's twin of it takes the
+ * twin. Mostly is over 0.6 of its weight: at anything from a half up the rule sets those four and no other point of any cut,
+ * and under a half a point of a Wookiee's jacket as well. `groups` are a mesh's as `skinnedPrimitives` gives them, written in
+ * place, `joints` the skeleton's joint names in order. Answers how many points it set.
+ */
+export function setStrayPoints(groups, joints) {
+  const twin = joints.map((n) => (/^[lr][A-Z]/.test(n) ? joints.indexOf((n[0] === 'l' ? 'r' : 'l') + n.slice(1)) : -1));
+  let set = 0;
+  for (const p of groups.flatMap((g) => g.primitives)) {
+    const main = Array.from({ length: p.joints.length / 4 }, (_, v) => {
+      for (let k = v * 4; k < v * 4 + 4; k++) if (p.weights[k] > 0.6) return p.joints[k];
+      return -1;
+    });
+    const near = new Map();
+    for (let t = 0; t + 2 < p.indices.length; t += 3) {
+      const corners = [p.indices[t], p.indices[t + 1], p.indices[t + 2]];
+      for (const v of corners) if (main[v] >= 0 && twin[main[v]] >= 0) (near.get(v) ?? near.set(v, []).get(v)).push(...corners.filter((o) => o !== v));
+    }
+    for (const [v, others] of near) {
+      if (!others.length || !others.every((o) => main[o] === twin[main[v]])) continue;
+      for (let k = v * 4; k < v * 4 + 4; k++) if (p.joints[k] === main[v]) p.joints[k] = twin[main[v]];
+      set++;
+    }
+  }
+  return set;
+}
+
+/** A wardrobe converted with the other species' cuts says so (`cutsFormat` in its `wardrobe.json`). */
+export const CUTS_FORMAT = 1;
+
+/**
+ * Why `status` asks for a wardrobe folder again for the cuts, or null: one other species dress from (`dressesFrom`), stamped
+ * before the cuts were converted, or stamped and holding none, so a broken run's stamp cannot pass for them.
+ */
+export function wardrobeCutStatus(wardrobe, folder) {
+  if (!/^human_/.test(folder)) return null;
+  if ((wardrobe?.cutsFormat ?? 0) < CUTS_FORMAT) return "was converted before the other species' own cuts were (their helmets, a Wookiee's robes and armour)";
+  return (wardrobe.items ?? []).some((i) => i?.cuts?.length && !i.ours) ? null : "holds none of the other species' own cuts";
 }
 
 /**
@@ -274,28 +398,10 @@ export function wardrobeChoice(cell, templateSat, ownChoice, has, wear) {
   return out;
 }
 
-/**
- * The `fit` written on a converted wardrobe entry: fitFrom for the appearance actually built, without the folder's own
- * species in `fit.own`. What the folder converted is what its species wears (the entry's `sat`); its own cell can only
- * differ from that when the cut did not convert and the template's was taken (wardrobeChoice's `fellBack`: six
- * Ithorian camouflage pieces) or when the gender swap picked the other suffix (a male Ithorian cell naming a `_f` cut
- * that also exists as `_m`), and either way the cell names a mesh this folder does not hold. Undefined when nothing is
- * left to say.
- */
-export function wardrobeFit(row, gender, sat, has, speciesId) {
-  const fit = fitFrom(row, gender, sat, has);
-  if (!fit || !fit.own || !(speciesId in fit.own)) return fit;
-  const own = Object.fromEntries(Object.entries(fit.own).filter(([k]) => k !== speciesId));
-  const out = { ...fit };
-  if (Object.keys(own).length) out.own = own;
-  else delete out.own;
-  return Object.keys(out).length ? out : undefined;
-}
-
-/** For status: how many entries carry name, slots (the key present, null allowed), icon, fit, and how many are worn-unseen (parts empty). */
+/** For status: how many entries carry name, slots (the key present, null allowed), icon, fit, cuts for other species, and how many are worn-unseen (parts empty). */
 export function itemPackStatus(items) {
   const list = Array.isArray(items) ? items : [];
-  let named = 0, slotted = 0, iconed = 0, fitted = 0, unseen = 0, missingKeys = false;
+  let named = 0, slotted = 0, iconed = 0, fitted = 0, cut = 0, unseen = 0, missingKeys = false;
   for (const it of list) {
     if (!it || typeof it !== 'object') continue;
     if (!('slots' in it)) missingKeys = true;
@@ -303,7 +409,8 @@ export function itemPackStatus(items) {
     if (Array.isArray(it.slots) && it.slots.length) slotted++;
     if (typeof it.icon === 'string' && it.icon) iconed++;
     if (it.fit && typeof it.fit === 'object') fitted++;
+    if (Array.isArray(it.cuts) && it.cuts.length) cut++;
     if (Array.isArray(it.parts) && it.parts.length === 0) unseen++;
   }
-  return { items: list.length, named, slotted, iconed, fitted, unseen, missingKeys };
+  return { items: list.length, named, slotted, iconed, fitted, cut, unseen, missingKeys };
 }

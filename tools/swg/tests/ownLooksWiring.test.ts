@@ -68,7 +68,9 @@ function glb(w: number, h: number, d: number, y0: number): Buffer {
     writeFileSync(join(root, 'characters', 'human_male', 'parts.json'), JSON.stringify({ id: 'human_male', parts: [{ name: 'test_body', file: 'body.glb', body: true, occlusionLayer: 0 }, { name: 'test_shirt', file: 'shirt.glb', occlusionLayer: 1 }] }));
     mkdirSync(join(root, 'wardrobe', 'human_male'), { recursive: true });
     writeFileSync(join(root, 'wardrobe', 'human_male', 'coat.glb'), glb(0.8, 1.1, 0.5, 0.5));
-    writeFileSync(join(root, 'wardrobe', 'human_male', 'wardrobe.json'), JSON.stringify({ items: [{ id: 'test_coat', kind: 'wearables', parts: [{ name: 'test_coat_m_l0', file: 'coat.glb' }] }] }));
+    writeFileSync(join(root, 'wardrobe', 'human_male', 'wardrobe.json'), JSON.stringify({ items: [{ id: 'test_coat', kind: 'wearables', parts: [{ name: 'test_coat_m_l0', file: 'coat.glb' }] }, { id: 'test_robe', kind: 'wearables', parts: [{ name: 'test_robe_m_l0', file: 'robe.glb' }], cuts: [{ species: ['wookiee_male'], sat: 'test_robe_wke.sat', parts: [{ name: 'test_robe_wke_m_l0', file: 'robe_wke.glb' }, { name: 'test_robe_wke_m_l1', file: 'robe_wke_hood.glb' }] }] }] }));
+    mkdirSync(join(root, 'characters', 'wookiee_male'), { recursive: true });
+    writeFileSync(join(root, 'characters', 'wookiee_male', 'parts.json'), JSON.stringify({ id: 'wookiee_male', parts: [] }));
     const look = (o: Partial<OwnLookRow> = {}) => readLookRow({ id: 'farmhand', from: 'dressed_test', species: 'human_male', outfit: [{ part: 'test_coat_m_l0', item: 'test_coat', wardrobe: 'wardrobe/human_male', values: { index_color_1: 3 } }], name: 'TEST farmhand', ...o }) as OwnLookRow;
     mkdirSync(join(pl, 'looks'), { recursive: true });
     const file = join(pl, 'looks', 'all.json');
@@ -77,6 +79,13 @@ function glb(w: number, h: number, d: number, y0: number): Buffer {
     const files = lookFiles(root, look());
     ok(files.files.join() === 'characters/human_male/body.glb,wardrobe/human_male/coat.glb' && !files.missing.length, `a look is drawn from its species' bare body (the clothes' layers left out) and its own pieces (${files.files.join(', ')})`);
     ok(lookFiles(root, missing).missing.some((m) => /gone/.test(m)) && lookFiles(root, look({ species: 'nobody_male' })).missing.some((m) => /no species pack/.test(m)), 'what is not here is named, never guessed at');
+    // A piece with a cut of its own for the look's species, in the rows the dresser writes for it (one a mesh of the cut) and in
+    // the one row of a look that names the plain piece's mesh, by its id or only by that mesh.
+    const cutRows = (part: string, item = 'test_robe') => ({ part, item, wardrobe: 'wardrobe/human_male', values: {} });
+    const cutFiles = 'wardrobe/human_male/robe_wke.glb,wardrobe/human_male/robe_wke_hood.glb';
+    const wookiee = [[cutRows('test_robe_wke_m_l0'), cutRows('test_robe_wke_m_l1')], [cutRows('test_robe_m_l0')], [cutRows('test_robe_m_l0', 'robe_by_another_name')]].map((outfit) => lookFiles(root, look({ species: 'wookiee_male', outfit })));
+    ok(wookiee.every((f) => f.files.join() === cutFiles && !f.missing.length), `a look is drawn in the cut its species wears, each piece whole and once, whichever of its meshes the rows name (${wookiee.map((f) => f.files.length + f.missing.length).join(', ')})`);
+    ok(lookFiles(root, look({ outfit: [cutRows('test_robe_m_l0')] })).files.join() === 'characters/human_male/body.glb,wardrobe/human_male/robe.glb', 'and a species with none in the piece as it stands');
     const none = buildLibrary({ root });
     ok(!none.index.entries.some((e: { s: string }) => e.s === 'looks') && !existsSync(join(root, 'library', 'icons', 'looks')), 'with no placements folder named, nothing of the looks is read');
     const logs: string[] = [];
@@ -223,7 +232,7 @@ function glb(w: number, h: number, d: number, y0: number): Buffer {
   ok(/import \{ dressLook \} from '\.\.\/world\/mobiles\/dressLook\.ts';/.test(dui) && /const missing = await dressLook\(character, entry, baseUrl\);/.test(read('src/world/mobiles/look.ts')), 'and the dresser and buildLook dress a body by the one function');
   const cli = read('tools/swg/cli.mjs');
   ok(/libraryStatus\(dir, placementsFolder\(\)\)/.test(cli) && /buildLibrary\(\{ root: pos\[1\], log: \(line\) => console\.log\(line\), placements: placementsFolder\(\) \}\)/.test(cli), "the command and status read this checkout's looks file");
-  ok(/'src\/world\/editFiles\/looksFile\.ts'/.test(read('tools/launcher/pack.mjs')), "the release carries the looks file's reader, which the library pass imports");
+  ok(/'src\/world\/editFiles\/looksFile\.ts', 'src\/core\/inventory\.ts'/.test(read('tools/launcher/pack.mjs')), "the release carries the looks file's reader and the rule of who wears which cut, which the library pass imports");
 }
 
 console.log(`\nownLooksWiring: ${checks} checks passed`);

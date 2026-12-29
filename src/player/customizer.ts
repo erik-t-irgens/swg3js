@@ -152,7 +152,7 @@ function renderTexture(img: NormalImg, normal: boolean): THREE.DataTexture {
 
 /**
  * Each pack folder's recipes, fetched and parsed once however many characters read them: a
- * wardrobe's customize.json is 5 MB, and every dressed NPC's look builds a customizer of its own.
+ * wardrobe's customize.json is 9 MB, and every dressed NPC's look builds a customizer of its own.
  * Nothing writes to a parsed recipe or palette (the customizer keys its own maps by them, and
  * renderRecipe writes only its own registers), so sharing one parse is safe. A failed fetch is
  * not kept, so a later character tries again.
@@ -178,6 +178,17 @@ export function loadCustomizeFile(dir: string): Promise<CustomizeFile | null> {
 /** A folder's recipes if their parse has landed, without waiting (null before, or with none); the parse is `loadCustomizeFile`'s own. */
 export function customizeFileNow(dir: string): CustomizeFile | null {
   return customizeLanded.get(dir) ?? null;
+}
+
+/**
+ * The variables each parsed recipe reads, worked out once for everybody: every body that dresses from a folder takes all of its
+ * recipes (a wardrobe's are over two thousand, the other species' cuts among them), and the parse is shared.
+ */
+const readBy = new WeakMap<Recipe, Set<string>>();
+function variablesOf(r: Recipe): Set<string> {
+  let set = readBy.get(r);
+  if (!set) readBy.set(r, (set = recipeVariables(r)));
+  return set;
 }
 
 export class Customizer {
@@ -275,7 +286,7 @@ export class Customizer {
         have.add(key);
         this.recipes.push(r);
         this.dirOf.set(r, `${dir}${file.images}`);
-        this.deps.set(r, recipeVariables(r));
+        this.deps.set(r, variablesOf(r));
       }
       this.invalidate();
       return true;

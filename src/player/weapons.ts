@@ -75,7 +75,7 @@ export interface WeaponDef {
    */
   model: string | null;
   file: string | null;
-  /** A prop that is a particle effect rather than a model: the file, relative to the weapons folder. */
+  /** A particle effect played at the hand: all there is of a dancer's sparkler, and the sparks round the shaft of the MagnaGuard's staff. The file, relative to the weapons folder. */
   effect?: string | null;
   bounds?: { min: number[]; max: number[] };
   length: number;

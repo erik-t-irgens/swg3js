@@ -180,9 +180,12 @@ export function wornOnABody(def) {
   return { ok: true, why: '' };
 }
 
+/** A rack converted with the effects its models hang on themselves says so (`hungFormat` in its manifest), whichever would not convert. */
+export const HUNG_EFFECTS_FORMAT = 1;
+
 /**
  * Build the weapons pack: every weapon template sorted into a class, converted by `deps.convert`
- * (returns { model, file, bounds, icon? } or { skip }), the unplayable ones listed with why.
+ * (returns { model, file, bounds, effect?, icon? } or { skip }), the unplayable ones listed with why.
  * `deps.describe(template, id)`, when given, answers { name, description, slots } (items.mjs).
  */
 export function buildWeapons(templates, deps, { log = () => {}, limit = Infinity } = {}) {
@@ -204,7 +207,8 @@ export function buildWeapons(templates, deps, { log = () => {}, limit = Infinity
     const cls = r.blade ? saberClassFor(template) : c.cls;
     const entry = { id: weaponLabel(template), template, class: cls, model: r.model, file: r.file, bounds: r.bounds, length: Number(weaponLength(r.bounds).toFixed(2)) };
     // A thing that is a particle effect and no model: a sparkler, a ribbon, a glowstick. It is held
-    // in the sense that it plays at the hand, and it has no bounds and nothing to measure.
+    // in the sense that it plays at the hand, and it has no bounds and nothing to measure. A weapon
+    // whose model hangs an effect on itself (the electrostaff's sparks) carries both.
     if (r.effect) entry.effect = r.effect;
     // What the backpack shows: the game's own name and description, the hands its arrangement takes, and the picture.
     const d = deps.describe?.(template, entry.id);
@@ -253,7 +257,7 @@ export function buildOursWeapons(rows, weapons, deps) {
       continue;
     }
     out.push({
-      id, template, class: like.class, model: r.model, file: r.file, bounds: r.bounds, length: Number(weaponLength(r.bounds).toFixed(2)),
+      id, template, class: like.class, model: r.model, file: r.file, bounds: r.bounds, length: Number(weaponLength(r.bounds).toFixed(2)), ...(r.effect ? { effect: r.effect } : {}),
       name: row.name, description: null, slots: like.slots ?? null, ...(r.icon !== undefined ? { icon: r.icon } : {}),
       ...(like.blade ? { blade: like.blade } : {}),
       ...(like.fx ? { fx: like.fx } : {}), ours: true, like: like.template,

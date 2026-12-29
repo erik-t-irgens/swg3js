@@ -13,10 +13,9 @@ import type { LookSources } from '../world/mobiles/lookShare.ts';
 import { WornPictures, sharedImages } from '../world/sharedImages.ts';
 import { markActor } from '../world/portalRender.ts';
 import { HeadSplitView, SHADOW_ONLY_MASK, countSet, cullIndex, headBoneFlags, headRule, headTriangleFlags, partitionHead, splitsMesh, type HeadRule, type HeadStatusRow } from './headHide.ts';
-import { fitFor, garmentMeshesOf, isHairKey, packPartOf, type ItemFit } from '../core/inventory.ts';
-import { garmentMeshesOn, pieceMeshes } from './pieceMeshes.ts';
+import { fitFor, garmentMeshesOf, isHairKey, itemOfRow, packPartOf, wardrobeFor, type ItemFit } from '../core/inventory.ts';
+import { garmentMeshesOn, pieceMeshes, skinNamesFor, skinPartOf } from './pieceMeshes.ts';
 import { pickMoodClip, type RigVariants } from '../world/mobiles/moodIdle.ts';
-import { wardrobeFor } from './items.ts';
 import { partsToLoad } from './partsShown.ts';
 import { partsFile } from './partsFile.ts';
 import { movesPlugin } from '../core/moveTurns.ts';
@@ -108,33 +107,9 @@ const wardrobes = new Map<string, Promise<(Wardrobe & { skeleton?: string }) | n
 /** The ones that have landed, by folder, for a report that must fetch nothing (`Character.wardrobesNow`). */
 const wardrobesLanded = new Map<string, Wardrobe & { skeleton?: string }>();
 
-/**
- * The shaders a garment's bare skin wears: the archives' own generic names, which carry no texture
- * because the client filled each in from whoever was wearing the garment.
- *
- * Measured over the whole wardrobe, every textureless material but one is one of exactly three:
- * `skin_body` (154), `skin_leccu` (13) and `skin_skull` (10). The part is what the name says, and
- * the wearer's own material for that part is the one whose name ends the same way -- `twk_f_leccu`
- * for a Twi'lek's head-tails, `hum_m_body` for a human's midriff.
- */
-const SKIN_SHADER = /(^|\/)skin_([a-z0-9]+)\.sht$/i;
-
-/**
- * Where a species names a part differently from the garment.
- *
- * One entry, and it is read off the packs rather than guessed: a human's head material is
- * `hum_f_head`, a Twi'lek's is `twk_f_skull`, and a garment asks for `skin_skull` either way.
- */
-const SKIN_PART_ALSO: Record<string, string[]> = { skull: ['skull', 'head'] };
-
 /** A mesh's material name, taking the first of a multi-material. */
 function materialName(m: THREE.Material | THREE.Material[]): string {
   return (Array.isArray(m) ? m[0]?.name : m.name) ?? '';
-}
-
-/** Which part of the body a generic skin material is, or null for a material that is not one. */
-function skinPartOf(name: string): string | null {
-  return SKIN_SHADER.exec(name)?.[2]?.toLowerCase() ?? null;
 }
 
 /** How a character is loaded when it is not a player species as the game ships it. */
@@ -267,8 +242,12 @@ export interface Wardrobe {
     fits?: string[];
     /** For an entry of ours that is another make of one of the game's pieces, that piece's id: worn and given, never drawn at random. */
     like?: string;
-    /** The cuts other bodies wear of an entry of ours, by species id: read through `wardrobeFor` (items.ts), never straight. */
-    cuts?: { species: string[]; sat: string; parts: PartDef[] }[];
+    /**
+     * The cuts other species wear of it, by species id (a helmet made for a Twi'lek's lekku, a Wookiee's robe): read through
+     * `wardrobeFor` (inventory.ts), never straight. Each says what colours it takes (absent on a pack converted before it did),
+     * and lists them only where they are others than the piece's.
+     */
+    cuts?: { species: string[]; sat: string | null; parts: PartDef[]; colour?: 'palette' | 'dye' | 'none'; dyeCover?: number; variables?: Wardrobe['items'][number]['variables'] }[];
   }[];
   /** The entries of ours this folder was converted with (the wardrobe's own key in the table, how many stood, how many the mount lacked). */
   ours?: { key: string; taken: number; missing: number };
@@ -468,16 +447,16 @@ export class Character {
 
   /**
    * Put on one item from a named wardrobe folder (a full URL ending in `/`): another species'
-   * wardrobe, or the wearables only NPCs wear. Found by its id, else by the part name it is worn
-   * under. The folder's colour recipes join the character's first, so a value set for the item
-   * after it is on renders it. False when the folder or the item is not there.
+   * wardrobe, or the wearables only NPCs wear. Found by its id, else by a mesh of it (`itemOfRow`), and
+   * put on in this species' own cut where it has one. The folder's colour recipes join the character's
+   * first, so a value set for the item after it is on renders it. Answers the id it is worn under, or null
+   * when the folder or the item is not there.
    */
-  async wearItemFrom(dir: string, id: string, partName?: string): Promise<boolean> {
+  async wearItemFrom(dir: string, id: string, partName?: string): Promise<string | null> {
     const found = await Character.wardrobeAt(dir);
-    if (!found) return false;
-    const w = wardrobeFor(found, this.manifest.id);
-    const item = w.items.find((i) => i.id === id) ?? (partName ? w.items.find((i) => i.parts.some((p) => p.name === partName)) : undefined);
-    if (!item || !item.parts.length) return false;
+    if (!found) return null;
+    const item = itemOfRow(wardrobeFor(found, this.manifest.id).items, id, partName);
+    if (!item || !item.parts.length) return null;
     const cz = this.customizer ?? this.pendingCustomizer;
     if (cz && (await cz.addSource(dir)) && !this.customizer) this.customizer = cz;
     const key = item.id;
@@ -485,7 +464,7 @@ export class Character {
     if (existing) existing.worn = true;
     else await this.addPart(key, item.parts, true, { kind: item.kind, template: item.template ?? undefined });
     this.applyOcclusion();
-    return true;
+    return key;
   }
 
   /** Put on a worn item by part name, loading it the first time. */
@@ -665,8 +644,7 @@ export class Character {
    * garment's generic one does, and never a generic one itself. Null before that part is on.
    */
   private skinMaterialFor(part: string): THREE.Material | null {
-    const names = SKIN_PART_ALSO[part] ?? [part];
-    for (const want of names) {
+    for (const want of skinNamesFor(part)) {
       const suffix = new RegExp(`_${want}\\.sht(@|$)`, 'i');
       for (const p of this.parts.values()) {
         for (const m of p.meshes) {

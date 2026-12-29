@@ -10,7 +10,7 @@ import type { Character } from '../../player/character.ts';
 import type { MobileEntry } from './types.ts';
 
 /** What dressing a body asks of it: its shape sliders, a piece put on out of a named wardrobe folder, and its colour recipes. */
-export type DressBody = Pick<Character, 'setMorph' | 'wearItemFrom' | 'customizer'>;
+export type DressBody = Pick<Character, 'setMorph' | 'wearItemFrom' | 'meshesOf' | 'customizer'>;
 
 /**
  * A loaded body dressed in an entry's look: the shape sliders, then each outfit piece from the wardrobe folder it names with
@@ -24,18 +24,21 @@ export async function dressLook(character: DressBody, entry: Pick<MobileEntry, '
   const itemValues: Record<string, number> = {};
   for (const o of entry.outfit ?? []) {
     const dir = `${baseUrl}assets-private/${o.wardrobe.replace(/\/?$/, '/')}`;
-    let on = false;
+    let key: string | null = null;
     try {
-      on = await character.wearItemFrom(dir, o.item, o.part);
+      key = await character.wearItemFrom(dir, o.item, o.part);
     } catch (err) {
       console.warn(`mobiles: ${entry.id}: ${o.item} would not go on`, err);
     }
-    if (!on) {
+    if (!key) {
       missing.push(o.item);
       continue;
     }
-    // Each piece's own colours are private to its meshes, which the recipes name as the part.
-    for (const [name, v] of Object.entries(o.values ?? {})) itemValues[`${o.part}|${name}`] = v;
+    // Each piece's own colours are private to its meshes, which the recipes name as the part. A species with a cut of its own
+    // wears other meshes than the row names, and every one of them takes the row's colours. Asked by the id it went on
+    // under, which is another than the row's where the piece was found by its mesh.
+    const worn = character.meshesOf(key);
+    for (const mesh of !worn.length || worn.includes(o.part) ? [o.part] : worn) for (const [name, v] of Object.entries(o.values ?? {})) itemValues[`${mesh}|${name}`] = v;
   }
   const cz = character.customizer;
   if (cz) {

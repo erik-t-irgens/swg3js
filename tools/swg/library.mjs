@@ -42,6 +42,7 @@ import { readGlb } from './sceneglb.mjs';
 import { readPicture } from './pictureRead.mjs';
 import { encodePng } from './png.mjs';
 import { renderThumbnail, thumbTexture } from './thumbnail.mjs';
+import { itemOfRow, wardrobeFor } from '../../src/core/inventory.ts';
 import { lookHash, readLooksFile } from '../../src/world/editFiles/looksFile.ts';
 
 /** The shape of `library/library.json` this writes; the game's `libraryModel.ts` reads it. */
@@ -465,8 +466,9 @@ export function lookPicturePath(row) {
 
 /**
  * The GLBs a look is drawn from, as places under `root`: its species pack's body parts (every part the pack loads bare, the
- * body's and every part under the clothes' layers: `partsToLoad`'s rule with nothing worn) and each outfit piece's own mesh
- * out of the wardrobe folder it names. What is missing is named, never guessed at.
+ * body's and every part under the clothes' layers: `partsToLoad`'s rule with nothing worn) and each outfit piece out of the
+ * wardrobe folder it names, whole and in the cut the look's species wears, as `Character.wearItemFrom` puts it on (a look
+ * has a row for every mesh of a piece, and the piece is drawn once). What is missing is named, never guessed at.
  */
 export function lookFiles(root, row, cache = new Map()) {
   const files = [];
@@ -478,17 +480,14 @@ export function lookFiles(root, row, cache = new Map()) {
   const parts = json(`characters/${row.species}/parts.json`);
   if (!parts?.parts) missing.push(`no species pack ${row.species}`);
   else for (const p of parts.parts) if ((p.body === true || p.occlusionLayer <= 0) && typeof p.file === 'string' && !p.dir) files.push(`characters/${row.species}/${p.file}`);
+  const pieces = new Set();
   for (const o of row.outfit ?? []) {
     const w = json(`${o.wardrobe}/wardrobe.json`);
-    const item = (w?.items ?? []).find((it) => it.id === o.item);
-    const part = item?.parts?.find((p) => p.name === o.part);
-    if (!part?.file) {
-      missing.push(`${o.item} (${o.part}) not in ${o.wardrobe}`);
-      continue;
-    }
-    files.push(`${o.wardrobe}/${part.file}`);
+    const item = w?.items ? itemOfRow(wardrobeFor(w, row.species).items, o.item, o.part) : null;
+    if (!item?.parts.length) missing.push(`${o.item} (${o.part}) not in ${o.wardrobe}`);
+    else for (const p of item.parts) pieces.add(`${o.wardrobe}/${p.file}`);
   }
-  return { files, missing };
+  return { files: [...files, ...pieces], missing };
 }
 
 /**

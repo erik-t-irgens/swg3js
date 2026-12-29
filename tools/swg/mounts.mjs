@@ -79,6 +79,9 @@ function mobilesByAppearance(vfs, mobiles, appearanceOf) {
   return map;
 }
 
+/** A creatures pack whose mounts were looked for by `mountCreatures` as it stands says so (`mountsFormat` in its manifest). */
+export const MOUNTS_FORMAT = 1;
+
 /**
  * Every creature the saddle map lists as mountable (a creature .sat, not a vehicle's pv_ one)
  * that has a mobile template in the archives, as { id, template, sat, saddle }: the banthas,
@@ -91,6 +94,9 @@ function mobilesByAppearance(vfs, mobiles, appearanceOf) {
  * and the trading card's armoured tauntaun), and a mount found that way takes its template's own label as its id
  * (`bm_whisper_bird_mount`), since the appearance's stem reads oddly and nothing keys on it. `appearanceOf(template)`
  * is how a template's appearance is read (its chain's `appearanceFilename`, unless a test hands in another).
+ *
+ * A template found by name counts only where it names an appearance: the archives keep a second `shared_tulrus.iff`
+ * under `object/mobile/skeleton/` that names none, sorted before Mustafar's own, and nothing can be drawn from it.
  */
 export function mountCreatures(vfs, { appearanceOf = null } = {}) {
   const params = new Map();
@@ -103,7 +109,7 @@ export function mountCreatures(vfs, { appearanceOf = null } = {}) {
     const stemName = sat.replace(/^appearance\//, '').replace(/\.sat$/, '');
     const base = stemName.replace(/_hue$/, '');
     let id = base;
-    let template = [`object/mobile/shared_${stemName}.iff`, `object/mobile/shared_${base}.iff`, ...mobiles.filter((m) => m.endsWith(`/shared_${stemName}.iff`) || m.endsWith(`/shared_${base}.iff`))].find((c) => vfs.has(c));
+    let template = [`object/mobile/shared_${stemName}.iff`, `object/mobile/shared_${base}.iff`, ...mobiles.filter((m) => m.endsWith(`/shared_${stemName}.iff`) || m.endsWith(`/shared_${base}.iff`))].find((c) => vfs.has(c) && appOf(c));
     if (!template) {
       const map = mobilesByAppearance(vfs, mobiles, appOf);
       template = (map.get(sat) ?? map.get(sat.replace(/_hue\.sat$/, '.sat')) ?? []).find((c) => !/\/vehicle\//.test(c)) ?? null;

@@ -3,12 +3,12 @@
 // character changing under an operation, no record (the creator), no wardrobe, a weapon prepared on every
 // hold, the blade left as it was on a restore, the species packs' own pieces for a Wookiee, a destroy and a
 // second use that wait their turn, several parts off in one step, a peer's dress (look.ts dressPrepared), and
-// a Sullustan's hair, which is no item however its id is spelt.
+// a Sullustan's hair, which is no item however its id is spelt, and a piece a species wears in a cut of its own.
 // Plain node; the module is node-loadable (type-only imports apart from the rules and the item facts).
 import assert from 'node:assert/strict';
 import { Equipment, HAIR_ELSEWHERE, ITEMS_TUNE, tuneItems, type EquipmentDeps } from '../../../src/player/equipment.ts';
 import { dressPrepared } from '../../../src/player/look.ts';
-import { ITEMS_MOST } from '../../../src/core/inventory.ts';
+import { ITEMS_MOST, garmentMeshesOf, itemMeshes, itemOfRow, wardrobeFor } from '../../../src/core/inventory.ts';
 import { Trade } from '../../../src/net/trade.ts';
 import { LEDGER_TUNING } from '../../../server/ledger.mjs';
 
@@ -845,6 +845,63 @@ function setup(opts: { species?: string; wardrobe?: Item[] | null; worn?: string
   const o1 = (old.items as { tint?: Record<string, number> }[])[0];
   const kept = (old.appearance as { values: Record<string, number> }).values;
   ok(JSON.stringify(o1.tint) === JSON.stringify({ index_color_dye: -9 }) && !(COPY in kept) && !(DYE in kept) && kept.index_color_1 === 1, `moved onto its things, the shirt's dye is the thing's and its copy of the fur left the look with nowhere to go (${JSON.stringify(o1.tint)}; ${Object.keys(kept).join(', ')})`);
+}
+
+// --- 24: a piece with a cut of its own for a species: worn in it, and its thing's colours go along ------------------
+{
+  const cutPart = (n: string) => [{ name: n, file: `${n}.glb`, triangles: 10, occlusionLayer: 2 }];
+  const palette = (name: string) => ({ name, private: true, kind: 'palette' as const, default: 0, palette: `palette/${name}.pal`, colors: [[0, 0, 0], [9, 9, 9]] });
+  const helmet = {
+    ...item('helmet', [['hat']]),
+    parts: part('helmet_m_l0'),
+    colour: 'palette',
+    variables: [palette('index_color_1'), palette('index_color_2')],
+    cuts: [
+      { species: ['rodian_male', 'twilek_male'], sat: 'helmet_twk', parts: cutPart('helmet_twk_m_l0'), colour: 'palette', variables: [palette('index_color_1')] },
+      { species: ['wookiee_male'], sat: 'helmet_wke', parts: cutPart('helmet_wke_m_l0'), colour: 'dye', dyeCover: 0.8, variables: [] },
+    ],
+  };
+  const raw = { species: 'human_male', gender: 'm', items: [item('hat_s04', [['hat']]), helmet] } as never as Parameters<typeof wardrobeFor>[0];
+  const twilek = wardrobeFor(raw, 'twilek_male');
+  const wookiee = wardrobeFor(raw, 'wookiee_male');
+  ok(wardrobeFor(raw, 'human_male') === raw && wardrobeFor(raw, 'zabrak_male') === raw, 'a species with no cut of anything reads the wardrobe as it stands');
+  ok(twilek.items[1].parts[0].name === 'helmet_twk_m_l0' && twilek.items[1].variables?.length === 1 && twilek.items[0] === raw.items[0] && twilek.items.length === 2, "a Twi'lek is handed its own cut with the colours that cut takes, in the same place of the same list");
+  ok(wookiee.items[1].colour === 'dye' && wookiee.items[1].dyeCover === 0.8 && !wookiee.items[1].variables?.length && raw.items[1].colour === 'palette', "a cut the game gave no colour says it takes ours, whatever the piece itself takes");
+  ok(wardrobeFor(raw, 'rodian_male') !== twilek && wardrobeFor(raw, 'twilek_male') === twilek && wardrobeFor(raw, 'rodian_male').items[1].parts === twilek.items[1].parts, 'and each species its own view, made once');
+  ok(itemMeshes(twilek.items[1]).join() === 'helmet_twk_m_l0,helmet_wke_m_l0,helmet_m_l0' && garmentMeshesOf(twilek).has('helmet_m_l0'), "every mesh of the piece is known for it, the one worn first and the piece's own still among them");
+  // A look's row: by the entry's id, else by a mesh of it in any cut; a row that names neither is nothing.
+  ok([['helmet', 'hat_s04_l0'], ['another_name', 'helmet_m_l0'], ['another_name', 'helmet_twk_m_l0'], ['another_name', 'helmet_wke_m_l0']].every(([id, part]) => [raw, twilek, wookiee].every((w) => itemOfRow(w.items, id, part)?.id === 'helmet')) && !itemOfRow(raw.items, 'another_name', 'gone_l0') && !itemOfRow(raw.items, 'another_name'), "a look's row is one piece whichever species reads it: by its id, else by the mesh it names in any cut");
+  // A pack from before a cut said its own colours: the piece's stand.
+  const old = wardrobeFor({ ...raw, items: [{ ...helmet, cuts: [{ species: ['twilek_male'], sat: 'x', parts: cutPart('helmet_twk_m_l0') }] }] } as never as typeof raw, 'twilek_male');
+  ok(old.items[0].parts[0].name === 'helmet_twk_m_l0' && old.items[0].colour === 'palette' && old.items[0].variables?.length === 2, 'a cut that says nothing of its colours takes the piece\'s');
+  const bare = { ...raw, items: [item('hat_s04', [['hat']])] } as never as typeof raw;
+  ok(wardrobeFor(bare, 'twilek_male') === bare, 'and a pack converted before the cuts is worn as it is');
+
+  // A human's helmet, coloured, and its owner made a Twi'lek and a human again.
+  const recipes = {
+    helmet_m_l0: [{ name: '/private/index_color_1', default: 11 }, { name: '/private/index_color_2', default: 3 }],
+    helmet_twk_m_l0: [{ name: '/private/index_color_1', default: 4 }],
+    helmet_wke_m_l0: [{ name: '/private/index_color_dye', default: 0 }],
+  };
+  const tint = { index_color_1: 7, index_color_2: 8, index_color_dye: -5 };
+  const rec = { id: 'r', name: 'R', species: 'human_male', class: 'jedi', outfit: ['helmet'], appearance: { morphs: {}, values: {}, height: 0.5 }, planet: 'tatooine', created: 0, played: 0, inv: 1, named: 1, tints: 1, items: [{ id: 'helmet', kind: 'wear', got: 1, thing: 'h1', tint: { ...tint } }] } as Record<string, unknown>;
+  const drawnAs: string[] = [];
+  for (const species of ['human_male', 'twilek_male', 'wookiee_male', 'human_male']) {
+    const w = setup({ species, wardrobe: wardrobeFor(raw, species).items as never, worn: ['helmet'], recipes });
+    w.setRecord(rec);
+    await w.eq.resync();
+    drawnAs.push(w.log.filter((l) => l.startsWith('setAll(')).join(' '));
+  }
+  ok(drawnAs[0] === 'setAll(helmet_m_l0|/private/index_color_1=7,helmet_m_l0|/private/index_color_2=8)' && drawnAs[3] === drawnAs[0], `a coloured helmet is drawn in its colours on a human, and again once its owner is one again (${drawnAs[3]})`);
+  ok(drawnAs[1] === 'setAll(helmet_twk_m_l0|/private/index_color_1=7)' && drawnAs[2] === 'setAll(helmet_wke_m_l0|/private/index_color_dye=-5)', `on another species its cut takes those of them it reads (${drawnAs[1]}; ${drawnAs[2]})`);
+  ok(JSON.stringify((rec.items as { tint?: object }[])[0].tint) === JSON.stringify(tint), 'and the thing keeps every one of them, those no cut reads among them');
+
+  // A record from when a piece's colours stood in the look, under the meshes everybody wore then.
+  const w = setup({ species: 'twilek_male', wardrobe: twilek.items as never, worn: ['helmet'], recipes });
+  const before = { ...rec, species: 'twilek_male', tints: undefined, appearance: { morphs: {}, values: { 'helmet_m_l0|/private/index_color_1': 9, index_color_skin: 2 }, height: 0.5 }, items: [{ id: 'helmet', kind: 'wear', got: 1, thing: 'h2' }] } as Record<string, unknown>;
+  w.setRecord(before);
+  await w.eq.load(before as never);
+  ok((before.items as { tint?: Record<string, number> }[])[0].tint?.index_color_1 === 9 && Object.keys((before.appearance as { values: object }).values).join() === 'index_color_skin', "a colour an old record held on the piece's own mesh moves onto the thing a Twi'lek now wears in another");
 }
 
 console.log(`${checks} checks passed`);

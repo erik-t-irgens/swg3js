@@ -28,7 +28,7 @@ import { DEED_PACK_VERSION } from '../../../src/world/deeds.ts';
 import { buildGallery, oursExhibits } from '../gallery.mjs';
 import { COMPARE_PAIRS } from '../../../src/world/compareRow.ts';
 import { gunSoundFrom } from '../../../src/audio/combatSounds.ts';
-import { itemInfo, wardrobeFor, OURS_DESCRIPTION } from '../../../src/player/items.ts';
+import { itemInfo, OURS_DESCRIPTION } from '../../../src/player/items.ts';
 import { bladeStart } from '../../../src/player/weapons.ts';
 import { chooseWeapon } from '../../../src/world/mobiles/arms.ts';
 import { buildCustomization } from '../customization.mjs';
@@ -37,7 +37,7 @@ import { planMobiles, wardrobeIndex } from '../mobiles.mjs';
 import { TEST, writeToc, writeTre } from './tocWriter.ts';
 import { buildWardrobeView, buildPropView, buildWeaponView, giveCellHtml, OURS_NOTE } from '../../../src/ui/giveModel.ts';
 import { hairCells } from '../../../src/ui/hairGrid.ts';
-import { garmentMeshesOf, hairOfSpecies } from '../../../src/core/inventory.ts';
+import { garmentMeshesOf, hairOfSpecies, wardrobeFor } from '../../../src/core/inventory.ts';
 import { placeOf, readinessOf } from '../../../src/world/mobiles/catalogueIndex.ts';
 
 let passed = 0;
@@ -65,6 +65,7 @@ const leftOut = Object.keys(OURS_LEFT_OUT);
 const lateOut = leftOut.filter((p) => lateSet.has(p));
 ok(!list.broken && leftOut.every((p) => !table.rows.some((r) => r.appearance === p)), 'every appearance left out is no row');
 ok(leftOut.filter((p) => /armor_composite_s02_/.test(p)).length === 9 && !table.rows.some((r) => /armor_composite_s02_/.test(String(r.appearance))), "the second set of composite armour, which is the first over again, is left out piece by piece");
+ok(leftOut.filter((p) => /kashyyykian_ceremonial_tcg_.*_wke_[mf]\.sat$/.test(p)).length === 12 && leftOut.filter((p) => /polearm_magnaguard\.apt$/.test(p)).length === 2 && !table.rows.some((r) => /ceremonial_tcg|magnaguard|exar_cultist/.test(String(r.appearance))), "the second files of the Wookiees' ceremonial armour and of the MagnaGuard's staff, each the game's own piece over again, are left out, and so are the cultists' robes, which templates of the game's name");
 ok(lateRows.length + lateOut.length === 66 && new Set([...lateRows.map((r) => r.appearance), ...lateOut]).size === 66, `the late rows and the late ones left out are the census's 66 late appearance files no template names, once each (${lateRows.length} + ${lateOut.length}); ${table.rows.length - lateRows.length} rows more are the tall tree house and what lies in the older archives`);
 ok(OURS_MENUS.every((m) => oursRows(table, m).length > 0), `every menu has rows (${OURS_MENUS.map((m) => `${m} ${oursRows(table, m).length}`).join(', ')})`);
 ok(new Set(Object.values(OURS_COMMANDS).flat()).size === OURS_MENUS.length, 'every menu is stood by some command');
@@ -80,6 +81,9 @@ ok(['props', 'wardrobe'].every((c) => oursAsk({ key: '9e0dc339b307' }, { state: 
   ok(ships.length === 20 && ships.every((r) => r.size === 0.8 && /^Ship model: /.test(String(r.name))), `every ship model is brought to a table's size and named as one (${ships.length})`);
   ok(trophies.length === 39 && trophies.every((r) => r.size === undefined && /'s head, on a board$|'s head, without a board$/.test(String(r.name)) && /_unmounted\.apt$/.test(String(r.appearance)) === /without a board$/.test(String(r.name))), `every trophy is as SOE sized it, named by its animal and by whether it is on a board (${trophies.length})`);
   ok(new Set(oursRows(table, 'props').map((r) => r.name)).size === oursRows(table, 'props').length, 'no two props of ours have one name');
+  // The robes cut for one species, each worn by that species and sex alone, in the slots of the robe the game gives everyone.
+  const cut = oursRows(table, 'clothes').filter((r) => /^appearance\/(ith_robe_|robe_jedi_.*_wke_)/.test(String(r.appearance)));
+  ok(cut.length === 10 && cut.every((r) => String(r.fits) === `${/ith_/.test(String(r.appearance)) ? 'ithorian' : 'wookiee'}_${/_m\.sat$/.test(String(r.appearance)) ? 'male' : 'female'}` && /cut for (a Wookiee|an Ithorian)$/.test(String(r.name)) && !!r.like && r.slot === undefined), `every robe cut for a Wookiee or an Ithorian is that body's alone, says so in its name, and takes the slots of a robe of the game's (${cut.length})`);
   ok(oursRows(table, 'house').length === 1 && oursRows(table, 'house')[0].like === 'tree_house_01_deed', 'the one house names the house it is like, whose ground it stands on');
   ok(oursRows(table, 'building').map((r) => oursId(r)).sort().join() === COMPARE_PAIRS.map((p) => p.rooms).sort().join(), 'the buildings to look at are the twelve the game stands in a row');
 }
@@ -281,6 +285,8 @@ try {
   const convertGun = (row: { appearance: string }) => ({ model: row.appearance.replace(/^.*\/|\.apt$/g, ''), file: 'x.glb', bounds: { min: [-0.1, 0, -0.2], max: [0.1, 0.2, 0.6] }, icon: 'icons/x.png' });
   const guns = buildOursWeapons(oursRows(kin, 'weapon'), rack, { has: everything, convert: convertGun }) as { weapons: Record<string, any>[]; missing: number; skipped: unknown[] };
   const [gunB, saberB] = guns.weapons;
+  const sparking = buildOursWeapons(oursRows(kin, 'weapon'), rack, { has: everything, convert: (row: { appearance: string }) => ({ ...convertGun(row), effect: 'particles/fx_test.json' }) }) as { weapons: Record<string, any>[] };
+  ok(sparking.weapons.every((w) => w.effect === 'particles/fx_test.json') && guns.weapons.every((w) => !('effect' in w)), 'one whose model hangs an effect on itself carries it, as a weapon of the game does');
   ok(guns.weapons.length === 2 && guns.missing === 0 && gunB.id === 'ours_test_gun_b' && gunB.class === 'rifle' && JSON.stringify(gunB.slots) === JSON.stringify([['hold_r', 'hold_l']]) && gunB.fx.index === 7 && gunB.ours === true && gunB.like === rack[0].template && gunB.length === 0.8 && !gunB.blade, 'a weapon of ours is held in the hands its like takes, fires its shot, and has a reach of its own');
   ok(saberB.class === 'lightsaber2h' && saberB.blade.length === 1.25 && !saberB.fx, "a lightsaber's hilt of ours has the blade of the one it is like");
   const starts = (lo: number, hi: number) => bladeStart({ bounds: { min: [0, lo, 0], max: [0, hi, 0] } }, 0.13);
@@ -309,6 +315,10 @@ try {
   const hatRow = kin.rows[3];
   const noBothan = (p: string) => p !== 'appearance/test_set_s02_hat_bth_m.sat';
   const hat = oursLike(hatRow, own, { gender: 'm', speciesId: 'human_male', speciesOfGender: bodies, has: noBothan }) as Record<string, any>;
+  const ithorian = ['ithorian_male', ...bodies];
+  const withIthorian = { ...own, row: { ...own.row, ithorian_male: 'appearance/test_set_s01_hat_ith_m.sat' } };
+  const speciesCut = (dresses?: (s: string) => boolean) => (oursLike(hatRow, withIthorian, { gender: 'm', speciesId: 'human_male', speciesOfGender: ithorian, has: noBothan, dresses }) as { cuts: { species: string[] }[] }).cuts.map((c) => c.species.join()).join(' ');
+  ok(speciesCut() === 'ithorian_male rodian_male' && speciesCut((s) => s !== 'ithorian_male') === 'rodian_male', 'a species with a wardrobe folder of its own has its cut there, and none in this one');
   ok(hat.sat === 'appearance/test_set_s02_hat_m.sat' && JSON.stringify(hat.cuts) === JSON.stringify([{ sat: 'appearance/test_set_s02_hat_rod_m.sat', species: ['rodian_male'] }]) && hat.block.join() === 'wookiee_male' && hat.hide.join() === 'trandoshan_male', "it blocks and hides whom the game's own piece does, has the cut the game's has for each body, and the plain one where the archives lack it");
   ok((oursLike(hatRow, own, { gender: 'f', speciesId: 'human_female', speciesOfGender: bodies, has: noBothan }) as { sat: string }).sat === 'appearance/test_set_s02_hat_f.sat', "a woman's folder takes the woman's cut");
   ok((oursLike(hatRow, own, { gender: 'm', speciesId: 'rodian_male', speciesOfGender: bodies, has: everything }) as { sat: string }).sat === 'appearance/test_set_s02_hat_rod_m.sat' && (oursLike(hatRow, own, { gender: 'm', speciesId: 'wookiee_male', speciesOfGender: bodies, has: everything }) as { blocked?: boolean }).blocked === true, "a folder of a species that has a cut takes that one, and one of a species that cannot wear the piece takes none");
@@ -473,8 +483,12 @@ try {
   const cli = readFileSync(new URL('../cli.mjs', import.meta.url), 'utf8');
   const mob = readFileSync(new URL('../mobiles.mjs', import.meta.url), 'utf8');
   const pin = (src: string, re: RegExp, what: string) => ok(re.test(src), what);
-  pin(cli, /const oursPlan = oursWardrobePlan\(ours, \{ gender, kinds, has, match, speciesOfGender, speciesId, likeOf \}\);\s*const sources = \[\.\.\.templates\.map\([^\n]*\.\.\.oursPlan\.take\.map\(/, "the wardrobe command takes the rows its plan names (oursWardrobePlan), after every template");
-  pin(cli, /const mark = oursItem \? \{ \.\.\.oursItem\.mark, [^\n]*cuts: cuts\.map\([^\n]*\} : \{\};[\s\S]{0,700}variables: customizationList\(vfs, info\), \.\.\.mark \}\);/, 'and writes each with the fields its plan marks it with, and the cuts it has for other bodies');
+  pin(cli, /const oursPlan = oursWardrobePlan\(ours, \{ gender, kinds, has, match, speciesOfGender, speciesId, likeOf, dresses \}\);\s*const sources = \[\.\.\.templates\.map\([^\n]*\.\.\.oursPlan\.take\.map\(/, "the wardrobe command takes the rows its plan names (oursWardrobePlan), after every template");
+  pin(cli, /const mark = oursItem\?\.mark \?\? \{\};\s*catalogue\.push\(\{[^\n]*variables: customizationList\(vfs, info\), \.\.\.mark \}\);/, 'and writes each with the fields its plan marks it with');
+  pin(cli, /const others = oursItem \? \{ cuts: oursItem\.cuts, lacking: \[\] \} : tableCuts\(row, gender, satPath, has, speciesId, dresses\);/, "and hands the cuts it has for other bodies to the one pass that converts them, beside those the client's table gives its own pieces");
+  pin(cli, /if \(others\.cuts\.length\) cutWork\.push\(\{ entry: catalogue\[catalogue\.length - 1\], cuts: others\.cuts \}\);[\s\S]*?for \(const \{ entry, cuts \} of cutWork\) \{/, "every piece with cuts among them, whether the game's or ours");
+  pin(cli, /const dresses = \(species\) => dressesFrom\(species, speciesId, folders\);/, "for the species that dress from the folder and no other");
+  pin(cli, /const wear = cutToWear\(sat, has, \(path\) => coverShare\(\(piece \?\?= pointsOf\(entry\.sat\)\), pointsOf\(path\)\)\);/, 'which takes a cut only where it covers what its piece covers');
   pin(cli, /const oursPlan = flags\.has\('--no-mounts'\) \? \{ take: \[\], missing: 0 \} : oursMounts\(ours, wanted, \(p\) => vfs\.has\(p\)\);[\s\S]{0,120}wanted\.push\(\.\.\.oursPlan\.take\);/, 'the creatures command stands the mounts of ours after every template\'s');
   pin(cli, /const creaturesOurs = match \|\| flags\.has\('--no-mounts'\) \? \(oldCreatures\?\.ours \?\? null\) : oursStamp\(ours, 'creatures', oursCount\.taken, oursCount\.missing\);/, 'and stamps its key, from a whole run only');
   pin(cli, /const oursBuilt = buildOursWeapons\(Number\.isFinite\(limit\) \? \[\] : oursRows\(ours, 'weapon'\), weapons, \{ convert: \(row\) => convert\(resolveAppearanceToMesh\(vfs, row\.appearance\)\), has: \(p\) => vfs\.has\(p\) \}\);/, 'the weapons command stands the weapons of ours through the very path a template takes');
