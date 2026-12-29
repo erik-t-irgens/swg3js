@@ -255,7 +255,7 @@ export const nd = (k: Kit, v: number[], flag = false): Nd => new Nd(v, k.single,
 // ------------------------------------------------------------------------------------------------ the walk
 /** The loop's lines a step runs, from the step's length to the cut sample's place. */
 export const STEP_LINES = graphSlice('const far = cs.greaterThanEqual(steps);', ".toVar('swgCloudTm');");
-const NAMES = [...MAKERS, 'JUMP_NODE', 'steadyShareOf', 'farStepOf', 'CLOUD_LAYER_MAX', 'T0', 'T11', 'T14', 'startAt', 'jit', 'iv', 'endT', 'ds', 'steps', 'farN', 'cs', 't', 'rest', 'dsNow', 'bandEnd', 'bandFrom', 'maxT'];
+const NAMES = [...MAKERS, 'JUMP_NODE', 'steadyShareOf', 'farStepOf', 'CLOUD_LAYER_MAX', 'T0', 'T11', 'T14', 'startAt', 'jit', 'iv', 'endT', 'ds', 'steps', 'farN', 'cs', 't', 'rest', 'dsNow', 'bandEnd', 'bandFrom', 'maxT', 'ownSteps'];
 const stepRun = new Function(...NAMES, `${STEP_LINES}\nreturn [tm, cut, over, stepFrom, len, lead];`) as (...a: unknown[]) => Nd[];
 
 /** A ray's numbers as the march takes them: its bands' stretches along it (sorted, apart), its steps and dials, its surface. */
@@ -324,7 +324,7 @@ export function walkRay(k: Kit, r: WalkRay): WalkSample[] {
   for (let c = 0; c < r.steps + r.farN; c++) {
     let s: Nd[];
     try {
-      s = stepRun(...k.mk, k.jn, steadyShareOf, farStepOf, CLOUD_LAYER_MAX, T0, T11, T14, startAt, jit, iv, endT, ds, steps, farN, nd(k, [c]), t, rest, dsNow, bandEnd, bandFrom, maxT);
+      s = stepRun(...k.mk, k.jn, steadyShareOf, farStepOf, CLOUD_LAYER_MAX, T0, T11, T14, startAt, jit, iv, endT, ds, steps, farN, nd(k, [c]), t, rest, dsNow, bandEnd, bandFrom, maxT, null);
     } catch (e) {
       if (e === BREAK) return out;
       throw e;

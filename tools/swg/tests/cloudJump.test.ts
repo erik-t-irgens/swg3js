@@ -80,7 +80,7 @@ function rngOf(seed: number): () => number {
   // so the step's index along the ray, `cs`, is the loop's plus the dry steps. Over the step's own text and the dry step's, with the
   // dry names read as the step's (`lenD` as `len`, `leadD` as `lead`, `farD` as `far`, its index `k` as `cs`).
   const m = src('src/sky/clouds/cloudMarch.ts');
-  const loop = m.slice(m.indexOf("Loop({ start: int(0), end: int(CLOUD_STEPS_MOST + FAR_STEPS_MOST), type: 'int', condition: '<', name: 'cs' }"));
+  const loop = m.slice(m.indexOf("Loop({ start: int(0), end: int(kept !== null ? KEPT_STEPS_MOST : CLOUD_STEPS_MOST + FAR_STEPS_MOST), type: 'int', condition: '<', name: 'cs' }"));
   const dry = loop.slice(loop.indexOf("name: 'jd'"), loop.indexOf("const cs = jump ? int(csL.add(skipped)).toVar('swgCloudCs') : csL;"));
   const stepText = loop.slice(loop.indexOf('const far = cs.greaterThanEqual(steps);'), loop.indexOf('dsNow.assign(len);') + 'dsNow.assign(len);'.length);
   const asStep = dry.replace(/lenD/g, 'len').replace(/leadD/g, 'lead').replace(/farD/g, 'far').replace(/\bk\b/g, 'cs');
@@ -927,7 +927,7 @@ function cloudAt(W: World, camY: number, dir: number[], t: number, wq: number[])
 // ------------------------------------------------------------------------------------------------ 5. the card's wiring as text
 {
   const m = src('src/sky/clouds/cloudMarch.ts');
-  const loop = m.slice(m.indexOf("Loop({ start: int(0), end: int(CLOUD_STEPS_MOST + FAR_STEPS_MOST), type: 'int', condition: '<', name: 'cs' }"));
+  const loop = m.slice(m.indexOf("Loop({ start: int(0), end: int(kept !== null ? KEPT_STEPS_MOST : CLOUD_STEPS_MOST + FAR_STEPS_MOST), type: 'int', condition: '<', name: 'cs' }"));
   const at = loop.indexOf('If(L12.x.greaterThan(1.5).and(t.greaterThanEqual(jumpAt)).and(csL.mod(int(JUMP_EVERY)).equal(int(0))).and(csL.add(skipped).lessThan(steps.add(farN))).and(T.greaterThanEqual(T1.w)), () => {');
   const head = loop.indexOf('If(cs.greaterThanEqual(steps.add(farN)).or(T.lessThan(T1.w)), () => {');
   ok(at > 0 && at < head && head < loop.indexOf('const far = cs.greaterThanEqual(steps);') && /if \(jump\)\s*If\(L12\.x\.greaterThan\(1\.5\)/.test(loop.slice(at - 40, at + 40)) && (m.match(/jumpWalkFn!\(t,/g) ?? []).length === 1, "the march tests the air at a step's head, only on a step the ray still takes and lets through, before the step's own end and its rule, under its lane, in the program with the jump alone");

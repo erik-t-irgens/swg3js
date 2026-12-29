@@ -63,6 +63,8 @@ import { GPU_LIMITS } from '../../core/gpu/gpuLimits.ts';
 // Row 24a's item 8: the clouds' shadow (the bake's, its frame, its check).
 import { CLOUD_SHADOW_TUNE, SUN_CHECK_REACH, SUN_IN, SUN_LIGHT_LEAST, SUN_TWIN, SUN_TWIN_IN, SUN_TWIN_OUT, SUN_U, cloudSunFrame, cloudSunNum, sunSpanFrame, sunSpanOf } from './cloudSun.ts';
 import { cloudSunUniformNodes, sunBakeLightNodes } from './cloudSunGpu.ts';
+// A kept picture of the clouds: how its dots lie and the numbers it is made by.
+import { KEPT_NODE, KEPT_OPEN, KEPT_STEPS_MOST, KEPT_U, keptHalfDepthOf, keptMeetOf, keptNodes } from './cloudKeptGpu.ts';
 
 /** Three's `GPUTimer` (r188's; not yet in the 0.187 type declarations), as `gpuTimer.ts` reaches it: step 6b's clouds' card time. */
 const GPU_TIMER = (WEBGPU as Any).GPUTimer as new (renderer: Any) => { begin(): void; end(): Promise<number | { delta: number } | null> };
@@ -2082,6 +2084,14 @@ export interface MarchVariant {
   readonly jump?: boolean;
   /** The hero storm's program (`cloudHero.ts`), drawn while one stands within the storm layer's reach. Absent or false: nothing of the hero in it, to the text. */
   readonly hero?: boolean;
+  /**
+   * The march for a kept picture (`cloudKeptGpu.ts`): one walk a dot, from the picture's own place along the dot's own way, between two distances
+   * along the ground, in steps of its own (`keptStepOf`) with a sample at one share of each, no scene in front and no jump over empty air. Everything a sample reads and
+   * how it is lit are the lines the sky's own march has. Absent or false: nothing of it in the program, to the text.
+   */
+  readonly kept?: boolean;
+  /** The march begun at a distance along the ground (`KEPT_U.walk.x`) from a kept picture's own place and else as it is: what such a picture is held against. Debugging's alone; absent or false: nothing of it, to the text. */
+  readonly past?: boolean;
 }
 
 /**
@@ -2165,8 +2175,11 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
   const tables = AIR.tables;
   if (!tables) throw new Error('the clouds march through the air: its tables must exist first');
   CLOUD_MARCH_STATS.built++;
+  // (A kept picture's program reads no scene: open sky stands for it, whatever it was handed.)
+  if (v.kept === true) s = { ...s, ...KEPT_OPEN };
   // (The frame's timers sum the march by this name; a hero's program has its own, so the count of a march without one, `countMarch`, stays that.)
   const m = chainMaterial(v.hero === true ? 'fx.gpu.clouds.march-hero' : 'fx.gpu.clouds.march');
+  if (v.kept === true) m.name = v.hero === true ? 'fx.gpu.clouds.kept-hero' : 'fx.gpu.clouds.kept';
   // Two outputs, carried through no output of three's (the haze's terms' way).
   (m as Any).swgRawOut = true;
   const g = (v: unknown): Any => uniform(v as never).setGroup(renderGroup);
@@ -2195,7 +2208,7 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
   const OFF2 = view(A.off2, u.off2);
   const STREAK = view(A.streak, u.streak);
   // Pass 3, wave 2 (maker T): the tier's steps, each layer's reach and band, the fill-in's frame (`CLOUD_RU.ru`, `qs`).
-  const ST = g(u.st);
+  const ST = v.kept === true ? vec4(0) : g(u.st);
   // The one model: the cut's own vectors (`RECIPE_U.rq`) ride after the layers' reaches in this one array (read by reference, so
   // each keeps its own writer): every uniform array is a binding, and ours' body beside the cut bound thirteen of the card's twelve.
   const RCH = view(A.rch, u.rch);
@@ -2248,6 +2261,10 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
   // from its cell's bound (`jumpFreeOf`, `jumpZoneOf`, `jumpCellOf`, `jumpLayerOf`), at most `JUMP_CELLS_MOST` cells: vec4(how far the air
   // is proven empty, where a test that failed could next pass, 0, 0). Built only in the program with the jump.
   const jump = v.jump === true;
+  // A kept picture's own numbers, and the distance a march past one begins at. (Neither with the jump: its walk is the lens's.)
+  if ((v.kept === true || v.past === true) && jump) throw new Error('a kept picture, and the march past one, take no jump over empty air');
+  const kept = v.kept === true ? keptNodes(g) : null;
+  const PAST = v.past === true ? { eye: g(KEPT_U.eye), walk: g(KEPT_U.walk) } : null;
   const jumpWalkOf = !jump
     ? null
     : (): Any => Fn((args: Any[]) => {
@@ -2377,6 +2394,10 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
     If(far.lessThan(T11.w), () => {
       inside.assign(select(float(see.load(farAt).w).lessThan(0), float(1), float(0)));
     });
+    // (A kept picture's look: the dot's own way in place of the lens's. Nothing stands in front of its clouds: the depth handed to its program is
+    // open sky, `KEPT_OPEN`.)
+    const own = kept === null ? null : kept.look();
+    if (own !== null) dir.assign(own.dir);
     const camY = P0.z;
     // A point's world height (the decks are flat: the look wave's curved decks, `curveRadius`, shipped off and were removed in
     // the shape rebuild's step 2).
@@ -2390,6 +2411,7 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
     // The ray's height step from its way.
     const dyOf = (d: Any, tag: string): Any => select(abs(d.y).lessThan(1e-5), select(d.y.lessThan(0), float(-1e-5), float(1e-5)), d.y).toVar(`swgCloudDy${tag}`);
     const dy = dyOf(dir, '');
+    const cutTo: { from: Any; to: Any } | null = own ?? (PAST === null ? null : { from: keptMeetOf(KEPT_NODE, PAST.eye.x.negate(), float(0), PAST.eye.z.negate(), dir.x, dir.y, dir.z, PAST.walk.x, float(0)).toVar('swgCloudPastFrom'), to: float(1e9) });
     // One band's stretch of the ray, worked before the loop and carried across it.
     const bandIvOf = (b: number, dyB: Any, tag: string): Any => {
       const band = vec4(face.band(int(b))).toVar(`swgCloudB${tag}${b}`);
@@ -2398,12 +2420,17 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
       // worked once a frame on the CPU from the same numbers, rounded as the card rounds them (`bandReachInto`), into the band's
       // third lane.
       const rb: Any = band.z;
+      // (A kept picture's looks set out from its own place: the band seen from there.)
+      if (kept !== null) band.assign(vec4(band.xy.sub(kept.eye.y), band.zw));
       const ta = band.x.sub(camY).div(dyB);
       const tb = band.y.sub(camY).div(dyB);
       const a0 = max(min(ta, tb), 0);
       const a1 = min(max(ta, tb), rb);
       const ok = int(b).lessThan(bands).and(a1.greaterThan(a0));
-      return vec2(select(ok, a0, float(1e9)), select(ok, a1, float(-1))).toVar(`swgCloudIv${tag}${b}`);
+      const at = vec2(select(ok, a0, float(1e9)), select(ok, a1, float(-1))).toVar(`swgCloudIv${tag}${b}`);
+      // (And of the band only what lies between its two distances; the march past one's, from its distance on.)
+      if (cutTo !== null) at.assign(select(min(at.y, cutTo.to).greaterThan(max(at.x, cutTo.from)), vec2(max(at.x, cutTo.from), min(at.y, cutTo.to)), vec2(1e9, -1)));
+      return at;
     };
     // The ray's in-band length within today's reach (the bands never overlap: merged where they touch, `packBands`).
     const inBand = float(0).toVar('swgCloudInBand');
@@ -2435,6 +2462,9 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
     const tile = floor(tp.mul(0.25));
     const tileBlue = float(blue.load(ivec2(tile.x.mod(BLUE_SIZE), tile.y.mod(BLUE_SIZE))).x);
     const startAt = T0.z.mul(tileShareOf(JUMP_NODE, select(quarter, RU.y, ownShare), tileBlue, T0.x)).mul(select(TR.w.greaterThan(0.5), float(1), float(0))).toVar('swgCloudStartAt');
+    // (A kept picture has none of these, `ST` being nought in its program: its steps are the ones past them, `farN`, each as long as its own
+    // numbers say (`keptStepsOf`), never by the far steps' rule, a sample at the same share of every one, `jit`.)
+    const ownSteps = kept === null ? null : kept.steps(inBand, tEnter, own!.from);
     // The light: the air's numbers this frame, the ambient about the sky at the camera, the multiple scattering at the camera.
     const Ldir = normalize(LIGHT.xyz).toVar('swgCloudLDir');
     // The clouds' consolidation, C2.4: the ray's light values the same at every pixel are read from the frame's compute
@@ -2465,8 +2495,13 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
     // moon by night), never the sun's under the horizon, whose multiple scattering is nought at night (the read-back's).
     const msCamL = lv0.w.toVar('swgCloudMsCam');
     const stored = storedOf().toVar('swgCloudStored');
+    // (A kept picture's own, the same for all its pieces.)
+    if (kept !== null) stored.assign(kept.stored());
     const T = float(1).toVar('swgCloudT');
     const L = vec3(0).toVar('swgCloudL');
+    // (A kept picture's depth and its middle layer's share, weighed as the haze's distance below; it has no history to find a place in.)
+    const deepSum = kept === null ? null : float(0).toVar('swgKeptDeep');
+    const middleSum = kept === null ? null : float(0).toVar('swgKeptMiddle');
     // His part 11: his reprojection point, each step's distance weighed by its own opacity (not by what of it reaches the eye), and the
     // drift beside it, weighed the same (the resolve's). The clouds' rebuild, waves 6 and 6b: the point from the steps past the near
     // cut alone (`nearCutOf`: the ray's first step, or the near fog's reach read from T14.x where the ray enters its first band within
@@ -2497,7 +2532,8 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
     // The one variable: the march's far steps and the skip's dry far steps read it alike, so the skip lands where the march without it
     // stands at every phase.
     const jit = select(TR.w.greaterThan(0.5), fract(float(blue.load(ivec2(tp.x.mod(BLUE_SIZE), tp.y.mod(BLUE_SIZE))).x).add(TR.z)), float(0.5)).toVar('swgCloudJit');
-    const farN = int(T1.x);
+    if (kept !== null) jit.assign(kept.share);
+    const farN = ownSteps !== null ? ownSteps.n : int(T1.x);
     const endT = min(maxT, iv.reduce((a: Any, v: Any) => max(a, v.y), float(0))).toVar('swgCloudEndT');
     // The sample along the ray (the entry to start), the rest of its step past it (in-band metres: the next step starts there), and
     // its step's length (the even step, then each far one's own); the end of the band it stands in, and its start (the entry, then
@@ -2518,7 +2554,7 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
     const jumpAt = jump ? float(0).toVar('swgCloudJumpAt') : null;
     const skipped = jump ? int(0).toVar('swgCloudSkipped') : null;
     If(tEnter.lessThan(maxT).and(evenLen.greaterThan(0)).and(inside.lessThan(0.5)), () => {
-      Loop({ start: int(0), end: int(CLOUD_STEPS_MOST + FAR_STEPS_MOST), type: 'int', condition: '<', name: 'cs' }, ({ cs: csL }: Any) => {
+      Loop({ start: int(0), end: int(kept !== null ? KEPT_STEPS_MOST : CLOUD_STEPS_MOST + FAR_STEPS_MOST), type: 'int', condition: '<', name: 'cs' }, ({ cs: csL }: Any) => {
         // The empty-air jump (3 December, `cloudJump.ts`; in the program with it written in alone): where the map's
         // bound proves the air ahead empty in every layer, the ray takes its own steps dry over it (no density read: the steps it skips
         // held empty samples, which change nothing but the ray's place), each by the very expressions its step takes below (the even step,
@@ -2574,6 +2610,7 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
         If(far, () => {
           len.assign(farStepOf(JUMP_NODE, t.add(rest), T0.w, T14.y, T14.z, dsNow, T14.w, endT, float(steps.add(farN).sub(cs))));
         });
+        if (ownSteps !== null) len.assign(ownSteps.next());
         const lead = len.mul(select(far, jit, steadyShareOf(JUMP_NODE, startAt, t.add(rest), T11.z))).toVar('swgCloudLead');
         t.addAssign(rest.add(lead));
         rest.assign(len.sub(lead));
@@ -2616,6 +2653,8 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
         const cut = dsNow.sub(over).toVar('swgCloudCut');
         const tm = max(t.sub(lead.mul(over).div(len)), bandFrom).toVar('swgCloudTm');
         const p = dir.mul(tm).toVar('swgCloudP');
+        // (Every place the march reads is metres from the camera: a kept picture's looks set out from its own.)
+        if (kept !== null) p.addAssign(kept.eye);
         const y = heightOf(p).toVar('swgCloudY');
         // The step's one full density call (part 4).
         const d = vec4(dens(p, y)).toVar('swgCloudDen');
@@ -2870,10 +2909,25 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
           vSum.addAssign(vec4(face.slot(int(d.w), 3)).zw.mul(a));
           // The haze's: what of the step reaches the eye.
           hSum.addAssign(tm.mul(T.mul(a)));
+          if (kept !== null) {
+            const km = tm.mul(DIST_UNIT);
+            deepSum!.addAssign(km.mul(km).mul(T.mul(a)));
+            middleSum!.addAssign(select(abs(d.w.sub(kept.middle)).lessThan(0.5), T.mul(a), float(0)));
+          }
           T.assign(T.mul(e));
         });
       });
     });
+    // A kept picture's dot (`cloudKeptGpu.ts`): what gets through is kept as it is, never eased to nothing at the walk's stop, and each number beside
+    // it times what the dot hides.
+    if (kept !== null) {
+      const hides = float(1).sub(T).toVar('swgKeptHides');
+      const middleKm = hSum.mul(DIST_UNIT).div(max(hides, 1e-9));
+      const half = keptHalfDepthOf(KEPT_NODE, deepSum!.div(max(hides, 1e-9)), middleKm);
+      const lightK = min(L.mul(stored), vec3(PRE_FIXED.cap));
+      const badK = notFinite(lightK.x).or(notFinite(lightK.y)).or(notFinite(lightK.z)).or(notFinite(T));
+      return TRACE_OUT(select(badK, vec4(0, 0, 0, 1), vec4(lightK, T)), select(badK, vec4(0), vec4(hSum.mul(DIST_UNIT), half.mul(hides), middleSum!, 0)));
+    }
     const endD = min(maxT, T1.y);
     // Where the summed opacity is under a thousandth, no drift (`vel`, below). His point is the steps' past the near cut, or the ray's
     // end where those hold under a thousandth (his: the shell's exit), signed under nought where the ray met fog within the cut and ends
