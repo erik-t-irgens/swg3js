@@ -73,7 +73,7 @@ function shadeOf(o: ShipOutline, light: number[], kept = false, fast = 0.01): { 
   const side = Math.hypot(light[0], light[2]), U = side > 1e-4 ? [light[2] / side, 0, -light[0] / side] : [1, 0, 0], V = [light[1] * U[2], light[2] * U[0] - light[0] * U[2], -light[1] * U[0]];
   const m = new THREE.Vector3(...(Array.from(o.mid) as [number, number, number])).applyMatrix4(o.riders[0].matrixWorld).toArray();
   const place = (a: number, t: number, b: number): number[] => [0, 1, 2].map((k) => m[k] + U[k] * a + V[k] * b - light[k] * t);
-  return { S, place, off, at: (a, t, b) => { const q = place(a, t, b); return G.shadeOnOf(N, q[0], q[1], q[2], light[0], light[1], light[2], SUN, S, read); } };
+  return { S, place, off, at: (a, t, b) => { const q = place(a, t, b); return G.shadeOnOf(N, q[0], q[1], q[2], light[0], light[1], light[2], SUN, 0, S, read); } };
 }
 /** Whether the light is held back at `a` across and `b` up that plane, by the ship's own triangles: a fine picture of them. */
 function trueOf(tris: number[], o: ShipOutline, light: number[], size: number, n = 800): (a: number, b: number) => boolean {
@@ -96,6 +96,15 @@ function trueOf(tris: number[], o: ShipOutline, light: number[], size: number, n
   const o = shipOutlineOf(slab.ship, slab.model)!, { at } = shadeOf(o, [0, 1, 0]);
   ok(at(0, 40, 0) > 0.95 && at(0, -40, 0) === 0 && at(12, 40, 0) === 0 && at(0, 0, 0) === 0, 'a ship shades what is behind it and nothing before it, beside it or at its own middle');
   ok(at(0, 200, 0) > 0.95 && at(0, 6000, 0) < 0.12 && at(0, 60000, 0) < 0.002, `its shade is whole behind it, and gone where the sun's own width has passed round it (${[40, 200, 1000, 6000].map((t) => at(0, t, 0).toFixed(2)).join(', ')} of it 40, 200, 1,000 and 6,000 m behind)`);
+  // In the cloud the ship itself is in there is none: whole from sixty metres behind it, none from a quarter of that in, no step between; a great ship's hull reaches farther than that.
+  {
+    const { S, place } = shadeOf(o, [0, 1, 0]), read = readOf(), from = C.GLOW_TUNE.shadeFrom;
+    const of = (t: number, far = from): number => { const q = place(0, t, 0); return G.shadeOnOf(N, q[0], q[1], q[2], 0, 1, 0, SUN, far, S, read); };
+    let step = 0, last = 0;
+    for (let t = 0; t < 90; t += 0.25) { const v = of(t); step = Math.max(step, Math.abs(v - last)); last = v; }
+    ok(from === 60 && of(10) === 0 && of(15) < 1e-6 && of(25) < 0.2 && of(50) > 0.8 && of(60) === of(60, 0) && of(200) === of(200, 0) && step < 0.01, `a ship lays no shade on the cloud it is in, and its whole shade on a deck ${from} m under it (${[10, 25, 50, 60].map((t) => of(t).toFixed(2)).join(', ')} of it 10, 25, 50 and 60 m behind)`);
+    ok(of(10, 0) > 0.9, '(the dial at nought keeps it there, as it was)');
+  }
   // What it takes from the whole deck does not grow with the distance: spread wider, and as much thinner. (Past its softest picture, six kilometres for one so small, where it is a twentieth and less, it only thins.)
   const taken = (t: number): number => {
     const e = 12 + 3 * SUN * t, k = 160;
@@ -135,7 +144,7 @@ function trueOf(tris: number[], o: ShipOutline, light: number[], size: number, n
   const plain = await withFault<typeof G>('src/sky/clouds/cloudGlowGpu.ts', 'return o.mix(o.mix(read(x0, y0), read(x1, y0), a.share), o.mix(read(x0, y1), read(x1, y1), a.share), b.share);', 'return read(o.add(held(x), from), o.add(held(y), o.k(0.5)));');
   const { S, place } = shadeOf(w, [0, 1, 0]), read = readOf();
   let corner = 0;
-  { let a = Number.NaN, b = Number.NaN; for (let i = 0; i < 1500; i++) { const q = place(24 + i * w.texel * 0.02, 30, 3), v = plain.shadeOnOf(N, q[0], q[1], q[2], 0, 1, 0, SUN, S, read); if (i > 1) corner = Math.max(corner, Math.abs(v - 2 * b + a)); [a, b] = [b, v]; } }
+  { let a = Number.NaN, b = Number.NaN; for (let i = 0; i < 1500; i++) { const q = place(24 + i * w.texel * 0.02, 30, 3), v = plain.shadeOnOf(N, q[0], q[1], q[2], 0, 1, 0, SUN, 0, S, read); if (i > 1) corner = Math.max(corner, Math.abs(v - 2 * b + a)); [a, b] = [b, v]; } }
   ok(corner > bend * 5, `(read by one tap its texels would show: a bend of ${corner.toExponential(1)})`);
   // How dark: what a great ship loses the sun by goes with how much of the sun is hidden, or nearly: its edge lies where the ship's own does.
   const dark = shadeOf(w, [0, 1, 0], false, R.GLOW_ROW_FIXED.shadeFast).at, half = (f: (x: number) => number): number => { let [a, b] = [0, 80]; for (let i = 0; i < 40; i++) { const m = (a + b) / 2; if (f(m) > f(0) / 2) a = m; else b = m; } return a; };
@@ -825,7 +834,7 @@ function trueOf(tris: number[], o: ShipOutline, light: number[], size: number, n
     for (let i = 0; i < 1500; i++) {
       // (A place somewhere under the one or the other, and the pixel that sees it there.)
       const s = S[i % 2], down = 40 + 120 * rnd(), at = [s.cx, s.cy, s.cz].map((x, k) => x - L[k] * down + 24 * (rnd() - 0.5)), m = Math.hypot(...at), ndc = [at[0] / -at[2] / 1.1, at[1] / -at[2] / 0.62], d = unit([ndc[0] * 1.1, ndc[1] * 0.62, -1]).map((x) => x * m);
-      const of = S.map((s, k) => G.shadeOnOf(N, d[0], d[1], d[2], L[0], L[1], L[2], SUN, s, reads[k])), most = Math.max(...of);
+      const of = S.map((s, k) => G.shadeOnOf(N, d[0], d[1], d[2], L[0], L[1], L[2], SUN, C.GLOW_TUNE.shadeFrom, s, reads[k])), most = Math.max(...of);
       if (most > 0.05) shaded++;
       if (Math.min(...of) > 0.05) both++;
       worst = Math.max(worst, Math.abs(over(QUICK, view([0.8, 0.8, 0.8, 0], m, 1e9, ndc)).n[0] - (0.8 - 0.7 * (most > 0.002 ? most : 0))));

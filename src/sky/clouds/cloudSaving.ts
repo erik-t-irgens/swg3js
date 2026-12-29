@@ -1,8 +1,7 @@
-// Three ways the sky can cost the card less that change what is seen at some moment, each off until the owner has looked at it, and the
-// frame's one word on whether any sky can be seen from the room.
+// Three ways the sky can cost the card less, and the frame's one word on whether any sky can be seen from the room.
 //
-// What the owner keeps becomes the way it is done and its switch goes with it; what is not kept goes with its code. With all three off
-// every frame is drawn as if none of them were here.
+// The owner has looked at `rooms` and `ground` and seen no change (29 December): both are on, and their switches go with the clouds' next
+// clean-up. `high` gave back less than a tenth of a millisecond and goes then, with its code.
 //
 // Pure: numbers alone, so the haze's tables and the clouds' pass read the same answer and a node test runs it as it stands.
 
@@ -14,7 +13,7 @@ export const SAVING = {
    * wall's pieces do not meet to the last millimetre: a few points of it, bare of cloud. The cloud map, the clouds' baked light and their
    * shadow go on, since they are slow to make and the ground outside reads them.
    */
-  rooms: 0,
+  rooms: 1,
   /**
    * Seconds both are still worked after the sky could last be seen. The clouds are filled in over sixteen frames, so a door that comes back
    * into view after they were left out shows them soft for that long; within this time nothing was left out, so turning the head in a
@@ -25,7 +24,7 @@ export const SAVING = {
    * The clouds' filling-in answers "no cloud" at once for whatever ends under the lowest cloud while the eye is under it too: ground,
    * walls, and sky so near the level that its ray never climbs to a cloud within the reach.
    */
-  ground: 0,
+  ground: 1,
   /**
    * On foot the high clouds' sheet takes the sky's own motion in the edge smoothing, in place of its drift and the camera's travel
    * worked out for every pixel.

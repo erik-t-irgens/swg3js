@@ -8497,7 +8497,7 @@ class App {
        */
       stars: (o?: Record<string, unknown>) => starsConsole({ webgpu: GPU.webgpu, ours: SKY_AT_LOAD.ours, space: !!this.world.planet?.space, planet: this.world.planet?.id ?? null, night: this.world.skyNight }, o),
       /**
-       * Three ways the sky costs the card less, each off until the owner has looked at it (`src/sky/clouds/cloudSaving.ts`):
+       * Three ways the sky costs the card less, the first two on (`src/sky/clouds/cloudSaving.ts`):
        * `saving({ rooms: 1 })`, `saving({ ground: 1 })`, `saving({ high: 1 })`, 0 to put one back, with `linger` (seconds) and
        * `slow` (metres a second) beside them; `saving()` says how they stand and whether this frame left anything out.
        */

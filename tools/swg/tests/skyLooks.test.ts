@@ -64,6 +64,8 @@ const SL = await load(NEW, 'sky/look/skyLooks.ts');
 const BC = await load(NEW, 'sky/bodies/bakeCache.ts');
 const V = await load(NEW, 'sky/look/airProfile.js');
 const THREE = await import('three');
+// (Kashyyyk's haze lights up evenly since 29 December, the owner's pick: the old code is told so, and all else of that world still has to be its own.)
+OP.AIR_WORLDS.kashyyyk.mieG = NP.AIR_WORLDS.kashyyyk.mieG;
 
 function sameBits(a: ArrayLike<number>, b: ArrayLike<number>, n = Math.max(a.length, b.length)): boolean {
   if (a.length < n || b.length < n) return false;

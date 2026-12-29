@@ -119,7 +119,11 @@ const THREE = (await import('three')) as typeof import('three');
   const size = rooms.hatches[0].getSize(new THREE.Vector3());
   ok(Math.abs(size.x - 0.4) < 1e-3 && Math.abs(size.z - 1.6) < 1e-3 && Math.abs(size.y - 2.4) < 1e-3, `its box is the hatch as it hangs, against the wall, wherever the ship stands and points (${size.toArray().map((n: number) => n.toFixed(2)).join(' x ')} m)`);
   const at = (off: number, along = 0): boolean => rooms.atHatch(new THREE.Vector3(mid.x - Math.sign(mid.x) * off, rooms.entry.y, mid.z + along));
-  ok(at(0.9) && at(0.9, 1) && !at(2) && !at(0.9, 2.5) && !at(8), 'E reaches it from an arm\'s length and from nowhere else in the room');
+  ok(at(0.9) && at(2) && at(0.9, 2.4) && !at(2.4) && !at(0.9, 3.2) && !at(8), 'E reaches it from two metres across the floor and from nowhere else in the room');
+  // The yacht's hangs over a person's head: its lower edge 2.3 m over the floor.
+  const lift = (up: number): boolean => { const b = rooms.hatches[0].clone(); rooms.hatches[0].translate(new THREE.Vector3(0, up - b.min.y + rooms.entry.y, 0)); const yes = at(1.5); rooms.hatches[0].copy(b); return yes; };
+  ok(lift(2.3) && !lift(3.4), 'also where it hangs over a person\'s head, and not from under one on the deck above');
+  ok(!rooms.atHatch(new THREE.Vector3(mid.x + Math.sign(mid.x) * 1.5, rooms.entry.y, mid.z)), 'nor through the wall it hangs on');
   ok(!rooms.atHatch(new THREE.Vector3(mid.x - Math.sign(mid.x) * 0.9, rooms.entry.y - 4, mid.z)), 'nor from the deck below');
   const stand = rooms.beforeHatch(0);
   ok(!!stand && rooms.atHatch(stand) && rooms.beforeHatch(1) === null, 'the console stands one before it, in reach; there is no second');

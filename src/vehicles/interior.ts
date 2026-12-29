@@ -112,8 +112,10 @@ function drawnAsNothing(m: THREE.Mesh): boolean {
   return mats.length > 0 && mats.every((mat) => mat.userData.invisible);
 }
 
-/** How near an escape hatch a figure's middle is for E to take it, metres: at arm's length, never from across a corridor. */
-const HATCH_REACH = 1.1;
+/** How far across the floor an escape hatch may be for E to take it, metres: a step and an arm, since it is a small panel and nobody should have to find the one spot. */
+const HATCH_REACH = 2;
+/** How high over the feet its lower edge may be: the yacht's hangs over a person's head, 2.3 m up. */
+const HATCH_HIGH = 3;
 
 const inverse = new THREE.Matrix4();
 const localA = new THREE.Vector3();
@@ -312,9 +314,18 @@ export class ShipInterior {
     });
   }
 
-  /** Whether someone standing at `pos` (their feet, in the hull's frame) has an escape hatch in arm's reach of their middle. */
+  /** Whether someone standing at `pos` (their feet, in the hull's frame) is by an escape hatch: near it across the floor, in the room it hangs in. */
   atHatch(pos: THREE.Vector3): boolean {
-    for (const box of this.hatches) if (box.distanceToPoint(localB.set(pos.x, pos.y + 1, pos.z)) < HATCH_REACH) return true;
+    for (let i = 0; i < this.hatches.length; i++) {
+      const { min, max } = this.hatches[i];
+      if (max.y < pos.y - 0.3 || min.y > pos.y + HATCH_HIGH) continue;
+      const x = Math.max(min.x - pos.x, pos.x - max.x, 0);
+      const z = Math.max(min.z - pos.z, pos.z - max.z, 0);
+      if (x * x + z * z > HATCH_REACH * HATCH_REACH) continue;
+      const room = this.cellBoxes.get(this.hatchCells[i]);
+      if (room && (pos.x < room.min.x - 0.3 || pos.x > room.max.x + 0.3 || pos.z < room.min.z - 0.3 || pos.z > room.max.z + 0.3)) continue;
+      return true;
+    }
     return false;
   }
 

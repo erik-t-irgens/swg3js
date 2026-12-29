@@ -265,7 +265,8 @@ export const AIR_WORLDS: Record<string, AirWorld> = {
   // Forest moons and worlds: a dark green ground under humid haze.
   endor: { ground: [0.09, 0.12, 0.07], mieAlbedo: 0.95, mieG: 0.8 },
   yavin4: { ground: [0.09, 0.12, 0.07], mieAlbedo: 0.95, mieG: 0.8 },
-  kashyyyk: { ground: [0.08, 0.11, 0.06], mieAlbedo: 0.95, mieG: 0.8 },
+  // (Kashyyyk's haze lights up evenly all round and not most toward the sun: the owner's pick by eye among its trees.)
+  kashyyyk: { ground: [0.08, 0.11, 0.06], mieAlbedo: 0.95, mieG: 0 },
   // Red rock and dust.
   dathomir: { ground: [0.25, 0.14, 0.1], mieAlbedo: 0.85, mieG: 0.75 },
   // Grey rock and lava fields.

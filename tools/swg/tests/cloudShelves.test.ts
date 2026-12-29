@@ -110,7 +110,7 @@ const SLIDER_GONE = MAP_NO_SLIDER.map((k) => `tune.map.${k}`);
 const UNLISTED: Readonly<Record<string, string>> = {
   edges: 'tune.look: innerGlow',
   bigStorm: 'tune.hero: weather chance grows fades rainAside turns banding tower anvil base size anvilWidth baseWidth skinOut skinIn fill carving wispy density turn leanDownwind',
-  shipLight: 'tune.glow: light reach shade shadeSoft shadeLeast',
+  shipLight: 'tune.glow: light reach shade shadeSoft shadeLeast shadeFrom',
   storms: 'tune.flash: bright often large',
   steps: 'tune.storms: nearing',
   high: 'ice: thickness deepest size oftenPlain oftenFibres oftenHooks oftenKnots oftenRipples fullSky fullFrom fullTo veilDepth iceSharp iceBroad iceEven bounce skyLight passFade',
