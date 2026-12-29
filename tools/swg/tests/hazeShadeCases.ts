@@ -206,6 +206,8 @@ export interface NearCells {
   /** The eye's own place in the world, metres. */
   eye?: readonly [number, number, number];
   looks?: number;
+  /** `HAZE_RAYS.far`: whether the light put on goes out with the maps' word. Nought with nothing said. */
+  raysFar?: number;
   /** Filled with what the sum writes down for the thin rays, slice by slice: what one sends for each km with all of the sun, the share it was given, and its length (km). */
   sent?: { slice: number; all: number[]; given: number; long: number }[];
 }
@@ -316,7 +318,7 @@ export class HazeRun {
         round: SHAFT_ROUND.cells.map((edge) => new THREE.Vector4(...eye.map((x) => Math.round(x / edge) * edge - x), edge)),
         // Each map lies flat over the land, its middle under the eye: across it east and south, its depth the height, more of it nearer the sun.
         nearMaps: (near.ground?.reachM ?? [1, 1, 1]).map((r, i) => new THREE.Matrix4().set(0.5 / r, 0, 0, 0.5, 0, 0, -0.5 / r, 0.5, 0, 1 / 1000, 0, 1 - begins[i] / 1000, 0, 0, 0, 1)),
-        nearFrom: new THREE.Vector2(1 + (begins[0] - begins[2]) / 1000, 1 + (begins[1] - begins[2]) / 1000),
+        nearFrom: new THREE.Vector3(1 + (begins[0] - begins[2]) / 1000, 1 + (begins[1] - begins[2]) / 1000, near.raysFar ?? 0),
       });
     const a = text.indexOf('function makeGraphs(');
     const open = text.indexOf('{\n', text.indexOf('GraphReads }', a)) + 2;

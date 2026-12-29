@@ -624,8 +624,17 @@ export const AIR_DIAL_STATE = { version: 0 };
  * cloud, a hill or a tower keeps that light from it. 1 to start, what the light itself does: the air in a shade then holds the light
  * that comes from all round and no more. Read by the haze each frame (`airTables.ts`), so moving it fits nothing again.
  */
-export const HAZE_RAYS = { strength: 1 };
+export const HAZE_RAYS = {
+  strength: 1,
+  /**
+   * How the light shafts end where the sun's shadow maps do (`{ all: { raysFar } }`). 0: over the maps' last quarter their shade is let go and
+   * the light put on stays, a bright veil before a low sun in which a great tree 300 m off goes under. 1: both go out together, so what
+   * stands there is seen, darker, between sharper rays. Starts at nought until the owner has seen it in play.
+   */
+  far: 0,
+};
 export const HAZE_RAYS_RANGE = [0, 2] as const;
+export const HAZE_RAYS_FAR_RANGE = [0, 1] as const;
 
 /**
  * The all-worlds row's dials (`{ all: { ... } }`): what each may be and the number it writes. Those that `fit` are part of every world's
@@ -639,6 +648,7 @@ const ALL_DIALS: Record<string, { range: readonly [number, number]; fit: boolean
   starWhite: { range: STAR_WHITE_RANGE, fit: true, set: (v) => void (STAR_WHITE.share = v) },
   farthestKm: { range: AIR_FARTHEST_RANGE, fit: true, set: (v) => void (AIR_FARTHEST.km = v) },
   rays: { range: HAZE_RAYS_RANGE, fit: false, set: (v) => void (HAZE_RAYS.strength = v) },
+  raysFar: { range: HAZE_RAYS_FAR_RANGE, fit: false, set: (v) => void (HAZE_RAYS.far = v) },
   murk: { range: MURK_RANGE.strength, fit: false, set: (v) => void (MURK.strength = v) },
   murkEdgeM: { range: MURK_RANGE.edgeM, fit: false, set: (v) => void (MURK.edgeM = v) },
   murkTornM: { range: MURK_RANGE.tornM, fit: false, set: (v) => void (MURK.tornM = v) },
