@@ -270,8 +270,8 @@ export function censusNow(renderer: Any): CensusRow[] {
  */
 export const HERO_END = '-hero';
 /**
- * What the names of the kept pictures' programs begin with (`cloudKeptGpu.ts`: `fx.gpu.clouds.kept`, `kept-hero`, and the computes `kept-lay` and `kept-light`): the clouds draw
- * without them, every one walked, so one of them refused sets the pictures alone down (`keptFailures`).
+ * What the names of the kept pictures' programs begin with (`cloudKeptGpu.ts`: `fx.gpu.clouds.kept`, `kept-hero`, the march's twins that lay them, `kept-march`, `kept-march-hero`, and the computes `kept-lay` and
+ * `kept-light`): the clouds draw without them, every one walked, so one of them refused sets the pictures alone down (`keptFailures`).
  */
 const KEPT_PROGRAM = 'fx.gpu.clouds.kept';
 
