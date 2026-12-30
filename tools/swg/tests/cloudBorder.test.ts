@@ -47,90 +47,137 @@ const rnd = (a: number, b: number): number => {
   seed = (seed * 48271) % 2147483647;
   return a + ((b - a) * seed) / 2147483647;
 };
-/** The border asked, its places from the camera and their shares. */
-const ask = (end: number, width = 0.2, a = [0, 0, 1], b = [0, 0, 0]): void => void BORDER_IN.set([end, width, ...a, ...b]);
+/** The border asked, its places from the camera and their shares; and each one's own: where it ends (nought: `end`), whether it is met along the look, how high its place stands over the camera. */
+const ask = (end: number, width = 0.2, a = [0, 0, 1], b = [0, 0, 0], own = [0, 0, 0, 0, 0, 0]): void => void BORDER_IN.set([end, width, ...a, ...b, ...own]);
 const see = (reach: number, eye: number, foot: number, land: number, lands: number): void => void BORDER_SEE.set([reach, eye, foot, land, lands]);
 const START_IN = [...BORDER_IN];
 const START_SEE = [...BORDER_SEE];
 const START_NOW = [...BORDER_NOW];
 /** The places as the march is handed them. */
 const placesNow = (): Any => {
-  const MU: Any = { bd: Array.from({ length: 4 }, () => new THREE.Vector4()) };
-  M.writeBorderInto(MU);
-  return { ax: MU.bd[0].x, az: MU.bd[0].y, bx: MU.bd[0].z, bz: MU.bd[0].w, from: MU.bd[1].x, to: MU.bd[1].y, a: MU.bd[1].z, b: MU.bd[1].w };
+  const bd = Array.from({ length: 5 }, () => new THREE.Vector4());
+  M.writeBorderInto({ bd });
+  return {
+    a: { x: bd[0].x, y: bd[4].x, z: bd[0].y, share: bd[1].z, from: bd[1].x, to: bd[1].y, tall: bd[2].w },
+    b: { x: bd[0].z, y: bd[4].y, z: bd[0].w, share: bd[1].w, from: bd[4].z, to: bd[4].w, tall: bd[3].w },
+  };
 };
 const M = await load('sky/clouds/cloudMarch.ts');
-/** The border asked of the running clouds: `end` metres off, nothing laid past it, so the one place all of it is asked by is the eye's own; nought, every cloud walked. */
+/** The border asked of the running clouds: `end` metres off, met along the ground, nothing shown past it; nought, every cloud walked. */
 const KEPT = await load('sky/clouds/cloudKept.ts');
 const askRun = (end: number): void => {
   KEPT.KEPT_TUNE.from = end / 1000;
+  KEPT.keptDialsTake();
   KEPT.KEPT_VIEW[0] = end > 0 ? 2 : 0;
+  KEPT.KEPT_VIEW[1] = end > 0 ? 1 : 0;
+  // (As the pass says it once the programs that end a walk at the border have come.)
+  KEPT.KEPT_SAYS[0] = end > 0 ? 1 : 0;
+};
+/** The run's frame with that border: a second one with a whole set held there, made from where the eye is, since the walk ends where a set stands and nowhere else. */
+const frameRun = (run: Any, end: number): void => {
+  run.frame();
+  if (!(end > 0)) return;
+  const { KEPT_IN: I, KEPT_STATE: S } = KEPT;
+  S.SEATS.fill(0);
+  for (const [lane, v] of [[S.S_X, I[KEPT.IN_X]], [S.S_Y, I[KEPT.IN_Y]], [S.S_Z, I[KEPT.IN_Z]], [S.S_TAU, I[KEPT.IN_TAU]], [S.S_LX, I[KEPT.IN_LOW]], [S.S_LZ, I[KEPT.IN_LOW + 1]], [S.S_SHARE, 1], [S.S_WHOLE, 1], [S.S_FROM, end], [S.S_WAY, 1000], [S.S_UP, 500]]) S.SEATS[lane] = v;
+  S.NOW[S.N_SEAT] = 0;
+  S.NOW[S.N_PHASE] = S.PHASE.ALONE;
+  run.frame();
+  assert.ok(BORDER_IN[4] === 1 && BORDER_IN[8] === end, 'the set stands');
 };
 
 // ---------------------------------------------------------------- 1. the parts of a cloud
 {
-  let sum = 0;
-  let out = 0;
-  let least = 1;
-  let n = 0;
-  for (let i = 0; i < 4000; i++) {
-    const end = rnd(2000, 60000);
-    const come = i % 5 === 0 ? 0 : i % 5 === 1 ? 1 : rnd(0, 1);
-    const a = [rnd(-900, 900), rnd(-900, 900), 1 - come];
-    const b = [rnd(-900, 900), rnd(-900, 900), come];
-    ask(end, rnd(0.05, 0.5), a, b);
-    see(80000, 500, 1000, 0, 0);
-    B.borderStep();
-    const P = placesNow();
-    const far = end * rnd(0.6, 1.3);
-    const w = rnd(-Math.PI, Math.PI);
-    const x = Math.sin(w) * far;
-    const z = Math.cos(w) * far;
-    const real = B.borderRealOf(O, P, x, z);
-    // (Each picture's own part: how far the cloud is from the place it is looked from, whatever the other does.)
-    const tA = a[2] * B.borderTakenOf(O, Math.sqrt((x - a[0]) ** 2 + (z - a[1]) ** 2), BORDER_NOW[0], BORDER_NOW[1]);
-    const tB = b[2] * B.borderTakenOf(O, Math.sqrt((x - b[0]) ** 2 + (z - b[1]) ** 2), BORDER_NOW[0], BORDER_NOW[1]);
-    sum = Math.max(sum, Math.abs(real + tA + tB - 1));
-    out = Math.max(out, -real, real - 1);
-    least = Math.min(least, real);
-    if (real > 0.01 && real < 0.99) n++;
-  }
-  ok(sum < 1e-12 && out < 1e-12 && least < 1e-12 && n > 500, `4000 places round a border (${n} of them within its change): what is walked and what two pictures take add to one at any point of a fade between them, from places up to 1.3 km apart (within ${sum.toExponential(1)})`);
+  /** Places round a border, two pictures at any point of a fade between them: `own` each one's own border and measure (two fractions of the end asked, two measures), else one for both, along the ground. */
+  const round = (own: ((i: number) => number[]) | null): { sum: number; out: number; least: number; n: number } => {
+    let sum = 0;
+    let out = 0;
+    let least = 1;
+    let n = 0;
+    for (let i = 0; i < 4000; i++) {
+      const end = rnd(2000, 60000);
+      const come = i % 5 === 0 ? 0 : i % 5 === 1 ? 1 : rnd(0, 1);
+      const a = [rnd(-900, 900), rnd(-900, 900), 1 - come];
+      const b = [rnd(-900, 900), rnd(-900, 900), come];
+      const width = rnd(0.05, 0.5);
+      const [ea, eb, ta, tb] = own === null ? [0, 0, 0, 0] : own(i);
+      const ya = rnd(-500, 500);
+      const yb = rnd(-500, 500);
+      ask(end, width, a, b, [ea * end, eb * end, ta, tb, ya, yb]);
+      see(80000, 500, 1000, 0, 0);
+      B.borderStep();
+      const P = placesNow();
+      const far = end * rnd(0.6, 1.3) * (own === null ? 1 : rnd(0, 1) < 0.5 ? ea : eb);
+      const w = rnd(-Math.PI, Math.PI);
+      const up = own === null ? 0 : rnd(-0.2, 1.5);
+      const x = Math.sin(w) * Math.cos(up) * far;
+      const y = Math.sin(up) * far;
+      const z = Math.cos(w) * Math.cos(up) * far;
+      const real = B.borderRealOf(O, P, x, y, z);
+      // (Each picture's own part: how far the cloud is from the place it is looked from, by its own measure and its own border, whatever the other does.)
+      const part = (p: number[], py: number, e: number, tall: number): number => {
+        const to = e > 0 ? e * end : end;
+        return p[2] * B.borderTakenOf(O, Math.sqrt((x - p[0]) ** 2 + tall * (y - py) ** 2 + (z - p[1]) ** 2), to * (1 - width), to);
+      };
+      sum = Math.max(sum, Math.abs(real + part(a, ya, ea, ta) + part(b, yb, eb, tb) - 1));
+      out = Math.max(out, -real, real - 1);
+      least = Math.min(least, real);
+      if (real > 0.01 && real < 0.99) n++;
+    }
+    return { sum, out, least, n };
+  };
+  const one = round(null);
+  ok(one.sum < 1e-12 && one.out < 1e-12 && one.least < 1e-12 && one.n > 500, `4000 places round a border (${one.n} of them within its change): what is walked and what two pictures take add to one at any point of a fade between them, from places up to 1.3 km apart (within ${one.sum.toExponential(1)})`);
+  const two = round((i) => [rnd(0.5, 1), rnd(0.5, 1), i & 1, (i >> 1) & 1]);
+  ok(two.sum < 1e-9 && two.out < 1e-12 && two.least < 1e-12 && two.n > 500, `and at 4000 places (${two.n} within a change) round two borders of two pictures, each at a distance of its own and each met along the ground or along the look, the places up to a kilometre apart in height (within ${two.sum.toExponential(1)})`);
   // Pictures that have a part of the far sky alone: the walk keeps what they have not taken, all the way out.
   ask(15000, 0.2, [0, 0, 0.3]);
   B.borderStep();
-  ok(Math.abs(B.borderRealOf(O, placesNow(), 0, 40000) - 0.7) < 1e-12 && BORDER_NOW[5] === 0 && BORDER_NOW[6] === BORDER_SEE[0], 'where the pictures have three tenths of the far sky, seven tenths of a far cloud are walked, no look ends at the border and every storm is the walk’s');
+  ok(Math.abs(B.borderRealOf(O, placesNow(), 0, 2000, 40000) - 0.7) < 1e-12 && BORDER_NOW[5] === 0 && BORDER_NOW[6] === BORDER_SEE[0], 'where the pictures have three tenths of the far sky, seven tenths of a far cloud are walked, no look ends at the border and every storm is the walk’s');
   const text = src('sky/clouds/cloudKeptGpu.ts');
-  ok(/taken: \(p\) => borderTakenOf\(KEPT_NODE, borderFarOf\(KEPT_NODE, p\.x, p\.z, EYE\.x, EYE\.z\), GROW\.y, GROW\.z\)/.test(text) && K.KEPT_U.grow.y === -2 && K.KEPT_U.grow.z === -1 && B.borderTakenOf(O, 0, -2, -1) === 1, "a kept picture's program takes its share by the same rule from its own place, and all it holds until it is told where it begins");
+  ok(/taken: \(p\) =>\s+borderTakenOf\(KEPT_NODE, borderFarOf\(KEPT_NODE, p\.x, p\.y, p\.z, EYE\.x, EYE\.y, EYE\.z, GROW\.w\), GROW\.y, GROW\.z\)\.mul\(\s+keptCutOf\(KEPT_NODE, borderFarOf\(KEPT_NODE, p\.x, p\.y, p\.z, EYE\.x, EYE\.y, EYE\.z, float\(0\)\), CUT\.x, CUT\.y, CUT\.z, CUT\.w\),/.test(text) && K.KEPT_U.grow.y === -2 && K.KEPT_U.grow.z === -1 && B.borderTakenOf(O, 0, -2, -1) === 1, "a kept picture's program takes its share by the same rule from its own place, and all it holds until it is told where it begins");
+  const { cut } = K.KEPT_U;
+  ok([0, 9000, 80000].every((d) => K.keptCutOf(O, d, cut.x, cut.y, cut.z, cut.w) === 1), 'and gives none of it to anything before or behind it until it is told of that');
 }
 
 // ---------------------------------------------------------------- 2. the ends of a look
 {
-  let early = 0;
-  let late = 0;
-  let looks = 0;
-  for (let i = 0; i < 3000; i++) {
-    const come = i % 4 === 0 ? 0 : i % 4 === 1 ? 1 : rnd(0, 1);
-    const end = rnd(3000, 40000);
-    const a = [rnd(-900, 900), rnd(-900, 900), 1 - come];
-    const b = [rnd(-900, 900), rnd(-900, 900), come];
-    ask(end, 0.2, a, b);
-    B.borderStep();
-    const P = placesNow();
-    const w = rnd(-Math.PI, Math.PI);
-    const up = rnd(-0.5, 1.4);
-    const d = [Math.sin(w) * Math.cos(up), Math.sin(up), Math.cos(w) * Math.cos(up)];
-    const L = { whole: BORDER_NOW[4], end: B.borderEndOf(O, P, d[0], d[1], d[2]) };
-    if (!(L.whole > 0)) continue;
-    looks++;
-    for (let k = 0; k < 40; k++) {
-      const t = (L.end * 1.2 * (k + 0.5)) / 40;
-      const real = B.borderRealOf(O, P, d[0] * t, d[2] * t);
-      if (t < L.whole - 0.01) early = Math.max(early, 1 - real);
-      if (t > L.end + 0.01) late = Math.max(late, real);
+  const ends = (own: ((i: number, end: number) => number[]) | null): { looks: number; early: number; late: number } => {
+    let early = 0;
+    let late = 0;
+    let looks = 0;
+    for (let i = 0; i < 3000; i++) {
+      const come = i % 4 === 0 ? 0 : i % 4 === 1 ? 1 : rnd(0, 1);
+      const end = rnd(3000, 40000);
+      const a = [rnd(-900, 900), rnd(-900, 900), 1 - come];
+      const b = [rnd(-900, 900), rnd(-900, 900), come];
+      ask(end, 0.2, a, b, own === null ? undefined : own(i, end));
+      B.borderStep();
+      const P = placesNow();
+      const w = rnd(-Math.PI, Math.PI);
+      const up = rnd(-0.5, 1.4);
+      const d = [Math.sin(w) * Math.cos(up), Math.sin(up), Math.cos(w) * Math.cos(up)];
+      const L = { whole: BORDER_NOW[4], end: B.borderEndOf(O, P, d[0], d[1], d[2]) };
+      if (!(L.whole > 0)) continue;
+      looks++;
+      for (let k = 0; k < 40; k++) {
+        const t = (L.end * 1.2 * (k + 0.5)) / 40;
+        const real = B.borderRealOf(O, P, d[0] * t, d[1] * t, d[2] * t);
+        if (t < L.whole - 0.01) early = Math.max(early, 1 - real);
+        if (t > L.end + 0.01) late = Math.max(late, real);
+      }
     }
-  }
-  ok(looks > 2000 && early === 0 && late < 1e-12, `${looks} looks, level, down and up: no picture has taken anything before the frame's one distance for that, and all is taken past where the walk ends`);
+    return { looks, early, late };
+  };
+  const same = ends(null);
+  ok(same.looks > 2000 && same.early === 0 && same.late < 1e-12, `${same.looks} looks, level, down and up: no picture has taken anything before the frame's one distance for that, and all is taken past where the walk ends`);
+  const each = ends((i, end) => [end * rnd(0.4, 1), end * rnd(0.4, 1), i & 1, (i >> 1) & 1, rnd(-300, 300), rnd(-300, 300)]);
+  ok(each.looks > 2000 && each.early === 0 && each.late < 1e-9, `the same of ${each.looks} looks past two pictures with a border each, met along the ground or along the look`);
+  // Along the look a cloud overhead stands past the border as one on the skyline does: a sky a kilometre up with a border of six hundred metres holds nothing of the walk's.
+  ask(600, 0.2, [0, 0, 1], [0, 0, 0], [0, 0, 1, 1, 0, 0]);
+  B.borderStep();
+  const over = [B.borderRealOf(O, placesNow(), 0, 1000, 0), B.borderRealOf(O, placesNow(), 0, 400, 100), B.borderEndOf(O, placesNow(), 0, 1, 0), B.borderEndOf(O, placesNow(), 0.6, 0.64, 0.48)];
+  ok(over[0] === 0 && over[1] === 1 && Math.abs(over[2] - 600) < 1e-6 && Math.abs(over[3] - 600) < 1e-6, 'met along the look, a border of 600 m ends every look there, the one straight up too: a cloud 1,000 m overhead is the pictures’, one 400 m up is walked');
   ask(1000, 0.2, [900, 0, 1]);
   B.borderStep();
   ok(BORDER_NOW[4] === 0, 'an eye farther from a picture’s place than its change begins has no such first stretch');
@@ -166,6 +213,25 @@ const askRun = (end: number): void => {
   ok(stormsTo(15000, 5, 500, 300, 16000) === 15000 && stormsTo(15000, 5, 500, 300, 16000, [300, 400, 1]) === 15500, "the walk's storms stand to the border's end, as far as the eye has gone from the picture's place farther");
   ok(stormsTo(3000, 5, 500, 900, 16000) === 16000 && stormsTo(3000, 900, 500, 300, 16000) === 16000 && stormsTo(20000, 900, 500, 900, 16000) === 20000, 'as far as land is drawn where that is farther and land, or the eye, stands over the lowest cloud: a look that ends on land is walked past the border');
   ok(stormsTo(90000, 5, 500, 300, 16000) === 80000, 'and never farther than storms are drawn at all');
+  /** The same with the border met along the look, its place `up` metres over the eye. */
+  const talls = (end: number, eye: number, foot: number, land: number, up = 0): number => {
+    ask(end, 0.2, [0, 0, 1], [0, 0, 0], [0, 0, 1, 1, up, up]);
+    see(80000, eye, foot, land, 16000);
+    B.borderStep();
+    return BORDER_NOW[6];
+  };
+  const under = talls(600, 5, 1000, 300);
+  ok(under < 0 && B.borderReport().stormsTo === 'none walked' && B.borderReport().met === 'along the look' && Math.abs(talls(5000, 5, 3005, 300) - 4000) < 1e-9 && talls(600, 5, 1000, 1200) === 16000 && talls(600, 1100, 1000, 300) === 16000 && talls(600, 5, 1000, 300, 300) < 0, 'met along the look: none is walked where the lowest cloud hangs farther over the eye than the border is, however near a storm stands along the ground; else as far as a cloud at that height stands within it; and to the end of the land as before where land or the eye stands over the lowest cloud');
+  // Two pictures with a border each: the farther of the two is what storms and looks go by, the nearer what the walk is whole to.
+  ask(15000, 0.2, [0, 0, 0.5], [300, 400, 0.5], [15000, 10000, 0, 0, 0, 0]);
+  see(80000, 5, 500, 300, 16000);
+  B.borderStep();
+  ok(BORDER_NOW[1] === 15000 && BORDER_NOW[8] === 10000 && BORDER_NOW[7] === 8000 && BORDER_NOW[4] === 7500 && BORDER_NOW[6] === 15000, 'a picture that ends at 15 km gives way to one that ends at 10: the walk is whole to the nearer’s change and its storms stand to the farther’s end');
+  // One without a share has the other's border, as it has its place.
+  ask(15000, 0.2, [0, 0, 0], [300, 400, 1], [15000, 10000, 0, 0, 0, 0]);
+  B.borderStep();
+  const lone = placesNow();
+  ok(BORDER_NOW[0] === 8000 && BORDER_NOW[1] === 10000 && lone.a.x === 300 && lone.a.to === 10000 && lone.b.to === 10000 && BORDER_NOW[6] === 10500, 'and a picture that has no share left moves nothing of it');
 }
 
 // ---------------------------------------------------------------- 4. storms in the running clouds
@@ -206,7 +272,7 @@ const GY = 12.5;
   const stood = (far: number, end: number, age = 0.05): { walked: number; layers: number; top: number; near: number } => {
     askRun(end);
     RUN.cloudsDebug({ storm: { at: [I.camX + far, I.camZ], age, layer: SD } });
-    r.frame();
+    frameRun(r, end);
     return { walked: ST.WALKED[3], layers: ST.WALKED[2], top: ST.WALKED[1], near: ST.STORM_COUNT[0] };
   };
   const half = 500 * T.width * Math.max(1, T.baseWidth);
@@ -221,7 +287,7 @@ const GY = 12.5;
   // Overhead: a storm twelve kilometres tall is the walk's to its top, since the border is met along the ground.
   const here = stood(0, 3000, 0.3);
   const upTo = B.borderEndOf(O, placesNow(), 0.06, 0.998, 0);
-  const upLeft = B.borderRealOf(O, placesNow(), (0.06 * here.top) / 0.998, 0);
+  const upLeft = B.borderRealOf(O, placesNow(), (0.06 * here.top) / 0.998, here.top, 0);
   ok(here.walked === 1 && here.top > 11000 && upTo * 0.998 > here.top && upLeft === 1, `a storm overhead with a border of 3 km: its top at ${Math.round(here.top)} m is the walk's, all of it (${upLeft}), and a look up at it goes on to ${Math.round((upTo * 0.998) / 1000)} km up`);
   // Its anvil counts: a storm is the walk's by its nearest cloud, whichever way its anvil lies, and never by its middle.
   let by = 0;
@@ -230,7 +296,7 @@ const GY = 12.5;
   for (const age of [0.05, 0.3, 0.5]) for (let far = 9000; far <= 45000; far += 1500) for (let w = 0; w < 8; w++) {
     askRun(15000);
     RUN.cloudsDebug({ storm: { at: [I.camX + far * Math.sin((w * Math.PI) / 4), I.camZ + far * Math.cos((w * Math.PI) / 4)], age, layer: SD } });
-    r.frame();
+    frameRun(r, 15000);
     const nearest = nearestOf(SD, TB);
     stoodN++;
     if ((ST.WALKED[3] === 1) !== nearest <= 15000) by++;
@@ -271,7 +337,7 @@ const GY = 12.5;
   const hero = (far: number, end: number): number[] => {
     askRun(end);
     RUN.cloudsDebug({ storm: { at: [I.camX + far, I.camZ], age: 0.5, layer: SD, shape: 'large-storm' } });
-    r.frame();
+    frameRun(r, end);
     return [HR.HERO_NOW[0], HR.HERO_NOW[1], ST.WALKED[3], ST.WALKED[4]];
   };
   const wideH = hero(40000, 0);
@@ -281,7 +347,8 @@ const GY = 12.5;
   ok(/this\.marchOne\(r, into, hero !== null && WALKED\[4\] > 0\.5 \? hero : null\);/.test(src('sky/clouds/cloudMarch.ts')), "the march takes the hero's program by that, and lights the storm and writes its field all the same");
   // No cloud for the walk at all.
   RUN.cloudsDebug({ storm: null });
-  BORDER_IN.set([3000, 0.2, 0, 0, 1, 0, 0, 0]);
+  ask(3000);
+  B.borderStep();
   const none = new Float32Array(r.stackF.length);
   ST.walkedInto(none, 0, new Float64Array(CLOUD_LAYER_MAX), HR.HERO_NOW);
   ok(ST.WALKED[0] === BORDER_SEE[1] && ST.WALKED[1] === BORDER_SEE[1] && ST.WALKED[2] === 0, 'with no cloud of its own the walk ends where it begins');
@@ -313,26 +380,34 @@ function nearestOf(l: number, T: Any): number {
   RUN.CLOUD_RUN.frame();
   M.writeBorderInto(M.CLOUD_U);
   const bd = M.CLOUD_U.bd;
-  const all = B.borderRealOf(O, placesNow(), 79000, 3000);
+  const all = B.borderRealOf(O, placesNow(), 79000, 9000, 3000);
   ok(START_IN[0] === 0 && START_NOW[1] === BORDER_NEVER && START_SEE[0] === 80000 && bd[1].x > 8e8 && bd[1].y === BORDER_NEVER && bd[1].z === 0 && bd[1].w === 0 && bd[2].x === -BORDER_NEVER && bd[2].y === BORDER_NEVER && bd[2].z === ST.MARCH_COUNT[0] && bd[2].z > 0 && /layers: BD === null \? undefined : \(\) => int\(BD\[2\]\.z\) \}/.test(src('sky/clouds/cloudMarch.ts')) && bd[3].x === bd[1].x && bd[3].y === 0 && all === 1, 'the game starts with every cloud walked, and the numbers handed to the card say so: no share, no end, no height, every layer');
   const { borderReport } = B;
   /** What the console answers to `kept`, and where the walk ends the frame after. */
   const word = (kept: Any): Any => {
     const said = (RUN.cloudsDebug({ kept }) as Any).said;
+    KEPT.keptDialsTake();
     RUN.CLOUD_RUN.frame();
     return { said, now: borderReport(), asked: BORDER_IN[0] };
   };
   const said = word({ from: 15 });
-  const shown = word({ show: 'nothing' });
+  // (Nothing shown hides what a set stands for, so nothing ends before one is there.)
+  const early = word({ show: 'nothing' });
+  const landed = KEPT.KEPT_SAYS[0];
+  KEPT.KEPT_SAYS[0] = 1;
+  const none = word({ show: 'nothing', hold: 'on' });
+  frameRun(RUN.CLOUD_RUN, 15000);
+  const shown = { now: borderReport() };
   const wrong = word({ from: 'far' });
-  const back = word({ from: 0, show: 'pictures' });
+  KEPT.KEPT_SAYS[0] = landed;
+  const back = word({ from: 0, show: 'pictures', hold: 'off' });
   // (With every cloud walked the pictures' timeline is stepped no more, once it has let go of them.)
   const stood = KEPT.KEPT_IN[KEPT.IN_NOW];
   KEPT.KEPT_IN[KEPT.IN_NOW] = -7;
   RUN.CLOUD_RUN.frame();
   const idle = KEPT.KEPT_IN[KEPT.IN_NOW] === -7;
   KEPT.KEPT_IN[KEPT.IN_NOW] = stood;
-  ok(said.said === undefined && said.asked === 15000 && said.now.ends === 'all of them walked' && shown.now.ends === 15 && shown.now.changesFrom === 12 && Array.isArray(wrong.said) && wrong.now.ends === 15 && back.asked === 0 && back.now.ends === 'all of them walked' && idle, "the console's word: 15 km asked, and with no pictures there every cloud still walked; nothing shown past it, the walk ends there and changes from 12; a word it does not know is answered in words and moves nothing; and all of them again, with nothing of the pictures stepped");
+  ok(said.said === undefined && said.asked === 15000 && said.now.ends === 'all of them walked' && early.now.ends === 'all of them walked' && none.now.ends === 'all of them walked' && shown.now.ends === 15 && shown.now.changesFrom === 12 && Array.isArray(wrong.said) && wrong.now.ends === 15 && back.asked === 0 && back.now.ends === 'all of them walked' && idle, "the console's word: 15 km asked, and with no pictures there every cloud still walked, with nothing shown past it too; the walk ends there and changes from 12 once a set stands; a word it does not know is answered in words and moves nothing; and all of them again, with nothing of the pictures stepped");
   RUN.CLOUD_RUN.detach();
 }
 
@@ -357,48 +432,97 @@ function nearestOf(l: number, T: Any): number {
     ['calm', { calm: true, jump: true }],
     ['with a big storm', { hero: true, jump: true }],
   ] as [string, Any][]) {
+    // The border and the step that lays the pictures past it: in programs of their own, since what is never taken still costs the march in every look.
     const sky = text(extra);
-    const whole = text({ ...extra, whole: true });
-    const lists = (t: string): number => count(t, /var<storage, ?read(_write)?>/g);
-    ok(sky.includes('swgCloudWalkEnd') && sky.includes('swgCloudLeft') && !/swgCloudWalkEnd|swgCloudLeft|swgKeptRec/.test(whole) && picturesOf(sky).length === picturesOf(whole).length && count(sky, /var<uniform>/g) === count(whole, /var<uniform>/g) && count(sky, /var<uniform>/g) <= 12, `the program drawn (${name}) holds the border, one made without it nothing of it, and it costs no picture (${picturesOf(sky).length}) and no uniform buffer (${count(sky, /var<uniform>/g)} of 12)`);
-    // The step that lays the pictures: in the programs only while pictures are asked for, since one that is never taken cost the march a quarter of a millisecond.
     const laid = text({ ...extra, laid: true });
-    ok(!sky.includes('swgKeptRec') && lists(sky) === lists(whole) && laid.includes('swgKeptRec') && lists(laid) === lists(whole) + 1 && lists(laid) <= 8 && !text({ ...extra, laid: true, whole: true }).includes('swgKeptRec'), `while no picture is asked for it holds nothing of their step; asked for, it reads what was laid of them for its look out of one storage buffer more (${lists(laid)} of the 8 every device has)`);
+    const lists = (t: string): number => count(t, /var<storage, ?read(_write)?>/g);
+    ok(!/swgCloudWalkEnd|swgCloudLeft|swgKeptRec/.test(sky) && ['swgCloudWalkEnd', 'swgCloudLeft', 'swgKeptRec'].every((w) => laid.includes(w)), `the program every cloud is walked by (${name}) holds nothing of the border nor of the pictures; its twin holds both`);
+    ok(picturesOf(sky).length === picturesOf(laid).length && count(sky, /var<uniform>/g) === count(laid, /var<uniform>/g) && count(laid, /var<uniform>/g) <= 12 && lists(laid) === lists(sky) + 1 && lists(laid) <= 8, `the twin costs no picture (${picturesOf(laid).length}) and no uniform buffer (${count(laid, /var<uniform>/g)} of 12), and reads what was laid for its look out of one storage buffer more (${lists(laid)} of the 8 every device has)`);
   }
-  // Whether they are asked for is a part of what the march's one set of programs is made for, as the light's reads are, and nothing is shown before every program that may be drawn has the step.
+  // Which program a frame is drawn by: one that lays them in a frame they are laid in and in no other, the pass's own being made without the step whatever is asked for.
   {
     const m = src('sky/clouds/cloudMarch.ts');
-    ok(count(m, /laidOf\(/g) === 11 && /this\.laid = this\.keptWanted\(\);\n/.test(m) && /this\.laid = next\.laid;/.test(m) && /&& this\.keptWanted\(\) === this\.laid\)\) return;/.test(m) && count(m, /&& laid === this\.laid/g) === 3 && /&& s\.laid === this\.laid;/.test(m) && /KEPT_SAYS\[0\] = wanted && made && this\.keptLaid\(\) &&/.test(m), 'the set is made again, off the frame, where the asking changes, the one before drawn until it has landed');
-    const { HERO_NOW } = await load('sky/clouds/cloudHeroRun.ts');
+    const P = (M.GpuCloudPass as Any).prototype;
+    const { KEPT_LAID, KEPT_SAYS, KEPT_TUNE } = KEPT;
+    const { HERO_NOW, HERO_RUN } = await load('sky/clouds/cloudHeroRun.ts');
+    const { WALKED } = await load('sky/clouds/cloudStorm.ts');
+    const graph = (name: string): Any => ({ mesh: name });
+    /** The frame's one march over programs that are names alone: which one is drawn. */
+    const drawnBy = (laid: boolean, bake: boolean, storms: boolean, jump: boolean, storm: boolean, lacks = false): string => {
+      const kinds = (tag: string): Any[] => Array.from({ length: 8 }, (_, i) => (lacks && i & 1 ? null : graph(`${tag} ${i & 1 ? 'bake' : 'plain'}${i & 2 ? ' calm' : ''}${i & 4 ? ' jump' : ''}`)));
+      const pass: Any = {
+        marchG: graph('plain'), marchJump: graph('plain jump'), calmG: graph('plain calm'), calmJump: graph('plain calm jump'), bakeG: graph('bake'), bakeJump: graph('bake jump'), bakeCalmG: graph('bake calm'), bakeCalmJump: graph('bake calm jump'),
+        bakeValid: bake, keptSet: { laid: kinds('laid') }, pprobe: null, probe: null, marchInBands: (_r: Any, _i: Any, mesh: string) => void (pass.drawn = mesh),
+      };
+      const set = { on: graph('storm plain'), jon: graph('storm plain jump'), bon: graph('storm bake'), bjon: graph('storm bake jump'), laid: kinds('storm laid') };
+      const was = [KEPT_LAID[0], WALKED[3], M.CLOUD_U.l12.x];
+      KEPT_LAID[0] = laid ? 1 : 0;
+      WALKED[3] = storms ? 1 : 0;
+      M.CLOUD_U.l12.x = jump ? 2 : 0;
+      P.marchOne.call(pass, stand, null, storm ? set : null);
+      [KEPT_LAID[0], WALKED[3], M.CLOUD_U.l12.x] = was;
+      return pass.drawn;
+    };
+    const wrong: string[] = [];
+    for (let k = 0; k < 32; k++) {
+      const [laid, bake, storms, jump, storm] = [16, 8, 4, 2, 1].map((b) => (k & b) !== 0);
+      const kind = `${bake ? 'bake' : 'plain'}${!storm && !storms ? ' calm' : ''}${jump ? ' jump' : ''}`;
+      const name = `${storm ? 'storm ' : ''}${laid ? 'laid ' : ''}${kind}`;
+      if (drawnBy(laid, bake, storms, jump, storm) !== name) wrong.push(name);
+    }
+    ok(wrong.length === 0 && drawnBy(true, true, false, true, false, true) === 'laid plain calm jump' && count(m, /laidOf\(/g) === 2 && !/laid/.test(m.slice(m.indexOf('  private followReads(): void {'), m.indexOf('  private bakeStep(')) + m.slice(m.indexOf('  private startReads(): '), m.indexOf('  private followHero(): '))), `a frame with pictures laid is drawn by the twin that lays them of the very program it would be drawn by without, and by nothing else in the one frame such a twin is not there yet but another that lays them; with none laid no program that knows of them is drawn${wrong.length ? `: ${wrong.join(', ')}` : ''}`);
     const was = HERO_NOW[0];
-    const laidNow = (laid: boolean, storm: boolean, set: Any): boolean => {
+    const laidNow = (storm: boolean, set: Any): boolean => {
       HERO_NOW[0] = storm ? 1 : 0;
-      return (M.GpuCloudPass as Any).prototype.keptLaid.call({ laid, heroSet: set });
+      return P.keptLaid.call({ heroSet: set });
     };
-    ok(!laidNow(false, false, null) && laidNow(true, false, null) && laidNow(true, false, { laid: false }) && !laidNow(true, true, { laid: false }) && laidNow(true, true, { laid: true }), "none is shown while the programs lack the step, nor while a big storm is drawn by a set that lacks it; a storm's set that is not drawn holds nothing up");
-    const taken = (laid: boolean, last: boolean, set: Any): number => {
-      const pass = { heroNext: null, heroSet: set, laid, heroLast: last };
-      (M.GpuCloudPass as Any).prototype.takeHero.call(pass);
-      return R.HERO_RUN.landed;
+    ok(laidNow(false, null) && laidNow(false, { laid: null }) && !laidNow(true, { laid: null }) && laidNow(true, { laid: [] }) && /KEPT_SAYS\[0\] = wanted && made && this\.keptLaid\(\) &&/.test(m), "none is shown while a big storm is drawn by a set that cannot lay them; a storm's set that is not drawn holds nothing up");
+    const taken = (wanted: boolean, last: boolean, set: Any): number => {
+      P.takeHero.call({ heroNext: null, heroSet: set, heroLast: last, keptWanted: () => wanted });
+      return HERO_RUN.landed;
     };
-    const { HERO_RUN } = await load('sky/clouds/cloudHeroRun.ts');
-    const R = { HERO_RUN };
-    ok(taken(true, false, { number: 7, laid: false }) === 0 && taken(true, true, { number: 7, laid: false }) === 7 && taken(true, false, { number: 7, laid: true }) === 7 && taken(false, false, { number: 7, laid: true }) === 7 && taken(false, false, { number: 7, laid: false }) === 7, 'and a storm is not taken up anew by a set that lacks the step while the others have it, so no frame ends the walk with nothing laid past it');
+    ok(taken(true, false, { number: 7, laid: null }) === 0 && taken(true, true, { number: 7, laid: null }) === 7 && taken(true, false, { number: 7, laid: [] }) === 7 && taken(false, false, { number: 7, laid: [] }) === 7 && taken(false, false, { number: 7, laid: null }) === 7, 'and a storm is not taken up anew by a set that cannot lay them while they are asked for, so no frame ends the walk with nothing laid past it');
     HERO_RUN.landed = 0;
     HERO_NOW[0] = was;
-    // The pictures' own programs: asked for once, not again while they are on their way, however many frames that takes, and no more once they are there; a storm's set made before
-    // pictures were asked for, its storm gone, asks for nothing. (The game's own look at them each frame, over a pass that makes nothing.)
-    const P = (M.GpuCloudPass as Any).prototype;
-    const { KEPT_SAYS, KEPT_TUNE } = KEPT;
+    // Their programs made: the dots' and the eight that lay them, one a turn; let go of on the way, the turns stop, and what was made is let go of too.
+    {
+      const made: string[] = [];
+      const gone: string[] = [];
+      let n = 0;
+      const shelf = { landed: true, compile: () => Promise.resolve() };
+      const pass: Any = { noise: sources.noise, rn: sources.recipe, renderer: stand, see: sources.see, sceneTarget: { depthTexture: sources.depth }, quarter: { width: 8, height: 8 }, keptShelf: shelf, keptSet: null, keptNext: null, reads: 6, bakeKey: 3, keptKeyNow: P.keptKeyNow, compiled: (_t: Any, g: Any) => (made.push(g.material.name), g.material.addEventListener('dispose', () => void gone.push(g.material.name)), n++, Promise.resolve()) };
+      const face = M.CLOUD_FACE.face;
+      M.CLOUD_FACE.face = sources.face;
+      K.keptSheetsOpen({ getRenderTarget: () => null, setRenderTarget() {}, clear() {}, autoClear: false }, 64);
+      await P.keptMade.call(pass);
+      const set = pass.keptNext;
+      const whole = set.landed && set.key === 6 * 8 + 3 && set.dots !== null && set.laid.length === 8 && set.laid.every((g: Any) => g !== null) && new Set(set.laid).size === 8 && n === 9;
+      const holds = set.laid.map((g: Any) => fragmentOf(g.mesh, { into: target })).every((t: string) => t.includes('swgKeptRec')) && !fragmentOf(set.dots.mesh, { into: target }).includes('swgKeptRec');
+      const second: Any = { ...pass, keptNext: null, keptSet: null };
+      n = 0;
+      const run = P.keptMade.call(second);
+      while (n < 3) await new Promise((done) => setTimeout(done, 5));
+      const half = second.keptNext;
+      second.keptNext = null;
+      gone.length = 0;
+      P.dropKeptSet(half);
+      await run;
+      const stopped = n;
+      K.keptSheetsShut();
+      M.CLOUD_FACE.face = face;
+      ok(whole && holds && stopped < 9 && !half.landed && gone.length === stopped, `the pictures' own programs are made with the eight that lay them (${made.length ? 9 : 0}), one a turn, and drawn once all have landed; let go of on the way they stop at ${stopped}, and those are let go of`);
+    }
+    // And asked for once, not again while they are on their way, however many frames that takes, and no more once they are there; a storm's set made before pictures were asked for,
+    // its storm gone, asks for nothing. (The game's own look at them each frame, over a pass that makes nothing.)
     let asks = 0;
     let there: () => void = () => {};
     const quick = globalThis.setTimeout;
     const fake: Any = {
-      keptNext: null, keptG: null, keptKey: 7, keptShelf: null, keptWhy: null, keptUnderWay: false, landed: true, readsNext: null, heroNext: null, laid: true, wholeNow: false, bakeKey: 3, bakeValid: true, reads: 6,
-      heroSet: { laid: false, kept: null }, keptWanted: P.keptWanted, keptKeyNow: () => 7, keptLaid: P.keptLaid, startKept: P.startKept, renderer: stand,
-      keptJobs: () => {
+      keptNext: null, keptSet: null, keptShelf: null, keptWhy: null, keptUnderWay: false, landed: true, readsNext: null, heroNext: null, wholeNow: false, bakeKey: 3, bakeValid: true, reads: 6,
+      heroSet: { laid: null, kept: null }, keptWanted: P.keptWanted, keptKeyNow: () => 7, keptThere: P.keptThere, keptLaid: P.keptLaid, startKept: P.startKept, renderer: stand,
+      keptMade: () => {
         asks++;
-        return [new Promise<void>((done) => void (there = done))];
+        return new Promise<void>((done) => void (there = done));
       },
     };
     fake.keptLater = () => void fake.startKept();
@@ -409,24 +533,27 @@ function nearestOf(l: number, T: Any): number {
       }
     };
     KEPT_TUNE.from = 15;
+    KEPT.keptDialsTake();
     await frames(40);
     const waiting = [asks, KEPT_SAYS[0]];
     K.keptSheetsOpen({ getRenderTarget: () => null, setRenderTarget() {}, clear() {}, autoClear: false }, 64);
-    fake.keptG = {};
+    fake.keptSet = { key: 7 };
     fake.keptShelf = { landed: true };
     there();
     await frames(40);
     const done = [asks, KEPT_SAYS[0]];
     KEPT_TUNE.from = 0;
+    KEPT.keptDialsTake();
     await frames(3);
-    ok(waiting.join() === '1,0' && done.join() === '1,1' && KEPT_SAYS[0] === 0 && !K.keptSheetsStand() && /\(laid\) turns\.push\(\(\) => void \(made\.kept = program\(/.test(m), `what is missing of the pictures is asked for once and not again in the 40 frames it takes, nor once it is there, with a storm's set of before beside it (${asks} times); asked for no more, their sheets are let go of; and a storm's own set brings theirs wherever it lays them`);
+    ok(waiting.join() === '1,0' && done.join() === '1,1' && KEPT_SAYS[0] === 0 && !K.keptSheetsStand() && /if \(laid !== null\) \{\n\s*turns\.push\(\(\) => void \(made\.kept = program\(/.test(m), `what is missing of the pictures is asked for once and not again in the 40 frames it takes, nor once it is there, with a storm's set of before beside it (${asks} times); asked for no more, their sheets are let go of; and a storm's own set brings theirs wherever it lays them`);
   }
   // The steps: where the walk ends moves none of them. The end stands in the entry's test, the jump's limit and the loop's own end, and nowhere the steps are worked.
   const g = src('sky/clouds/cloudMarch.ts');
   const walked = [...g.matchAll(/\bwalkEnd\b/g)].length;
   ok(walked === 4 && /If\(tEnter\.lessThan\(walkEnd\)/.test(g) && /min\(bandEnd, walkEnd\)\.sub\(1\)/.test(g) && /If\(stepFrom\.greaterThanEqual\(walkEnd\)/.test(g), 'where the walk ends is read by its start, by the leap over empty air and by its last step, and no step is longer, shorter or elsewhere for it');
   // What the pictures leave: asked past the frame's one distance, of a look at the sky, of a sample that is lit, and it changes what the sample lays and nothing before it.
-  ok(count(g, /borderRealOf\(/g) === 1 && /const left = walk === null \? sig : sig\.mul\(select\(tm\.greaterThan\(walk\.whole\)\.and\(walk\.sky\), borderRealOf\(KEPT_NODE, walk\.places, p\.x, p\.z\), float\(1\)\)\)/.test(g) && /const add = stepLightOf\(LIGHT_NODE, S, left, cut\);\n\s*const e = exp\(left\.mul\(cut\)\.negate\(\)\)/.test(g) && /const sky = sightIsSky\(maxT, T1\.y\);/.test(g), 'the share the walk has is asked where a sample is lit alone, of looks at the sky, past the one distance under which no picture takes anything');
+  ok(count(g, /borderRealOf\(/g) === 1 && /const left = walk === null \? sig : sig\.mul\(select\(tm\.greaterThan\(walk\.whole\)\.and\(walk\.sky\), borderRealOf\(KEPT_NODE, walk\.places, p\.x, p\.y, p\.z\), float\(1\)\)\)/.test(g) && /const add = stepLightOf\(LIGHT_NODE, S, left, cut\);\n\s*const e = exp\(left\.mul\(cut\)\.negate\(\)\)/.test(g) && /const sky = sightIsSky\(maxT, T1\.y\)\.and\(dir\.y\.greaterThanEqual\(BD\[3\]\.z\)\);/.test(g), 'the share the walk has is asked where a sample is lit alone, of looks at the sky, past the one distance under which no picture takes anything');
+  ok(/const open = sightIsSky\(min\(far, T1\.y\), T1\.y\)\.and\(dir\.y\.greaterThanEqual\(LOW\.z\)\)/.test(src('sky/clouds/cloudKeptGpu.ts')) && /e\.z = I\[14\];/.test(g) && /low: CLOUD_U\.bd\[3\]/.test(g), 'a look steeper down than the pictures have dots for is walked all the way, and no picture is laid in it: both by the one number');
   ok(/const ST = v\.kept === true \? vec4\(0, 0, stNow\.z, 0\) : stNow;/.test(g) && /const reachFar = \(R: Reads, p: Any\): Any => length\(R\.from === undefined \? p : p\.sub\(R\.from\)\);/.test(g) && /from: kept === null \? undefined : kept\.eye/.test(g) && count(g, /reachFar\(R, p\)/g) === 3 && !/length\(p\)\.toVar\(`swgCloud\$\{tag\}Far`\)|length\(p\)\.toVar\('swgCloudLCFar'\)/.test(g), "a kept picture is lit by as many light steps as the walk, and what a layer reaches is measured from the picture's own place, never from the eye");
   const kept = text({ kept: true });
   ok(!kept.includes('swgCloudWalkEnd') && kept.includes('smoothstep'), 'a kept picture’s own program ends nowhere at the border of the walk');

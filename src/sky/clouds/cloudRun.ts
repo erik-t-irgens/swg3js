@@ -86,7 +86,7 @@ import { LAT, LAYOUT_N, LAYOUT_ROT, LAYOUT_SALT0, RING_FLOATS, RING_LAT0, ensure
 import { CLOUD_MAP_PARTS, unwrapRing } from './cloudMap.ts';
 import { cloudMapGpu, type CloudMapGpu } from './cloudMapGpu.ts';
 // Pass 3, W2b part C: where rain falls, read from the twin at the camera for the weather.
-import { RainPlace, RainState, rainAtCamera, stepRain } from './cloudRain.ts';
+import { RAIN_OVER, RainPlace, RainState, rainAtCamera, rainCloses, stepRain } from './cloudRain.ts';
 import { RAIN_HERE, RAIN_KIND_WORDS, RAIN_ROWS, forgetRainHere } from '../../world/rainHere.ts';
 // Pass 3, W2b part D: the ground under the clouds, its span for the bands, and the map's type coordinate read back.
 import { CLOUD_GROUND, clearGround, groundAt, groundEdgeOf, makeGround, smoothGround, type GroundSource } from './cloudGround.ts';
@@ -96,6 +96,7 @@ import { iceOnly, mixDecodeInto, sheetLayerOf } from './cloudLayers.ts';
 // The high clouds' pictures, asked for and let go by the world's sky.
 import { SHEET_LOAD, sheetPictures, sheetPicturesSettled } from './cirrusSheetGpu.ts';
 import { LEVEL_RATE, seedOf } from '../../world/weatherSchedule.ts';
+import { sharedClock } from '../../world/sharedClock.ts';
 import { WIND_PROFILES, WIND_TUNE, windEntryNow, windWorldOf, windWorldTable } from '../../world/wind.ts';
 import { PACK_FLOATS, WindPattern, defaultWindTable } from '../../world/windMath.ts';
 import type { DialGroup, DialSet, Dial } from '../../ui/dials.ts';
@@ -113,7 +114,8 @@ import { STEP_SECONDS } from '../../world/weatherSchedule.ts';
 import { CB_TYPE, MARCH_COUNT, STORM_ANVIL, STORM_BAND, STORM_BAND_IN, STORM_COUNT, STORM_LAYERS, STORM_LAYER_FLOATS, STORM_NEAR, STORM_ONLY, STORM_TUNE, STORM_WORLD, WALKED, deckTopsBack, deckTopsKept, marchCountKept, standInTypesInto, stormLayersInto, tuneStorms, walkedInto } from './cloudStorm.ts';
 // Where the clouds that are walked end and the kept pictures of the far sky begin.
 import { BORDER_IN, BORDER_NEVER, BORDER_SEE, borderReport, borderStep } from './cloudBorder.ts';
-import { IN_ANY, IN_DAY, IN_FOOT, IN_HEAPS, IN_LOW, IN_MID, IN_MIDDLE, IN_NOW, IN_TAU, IN_TOP, IN_VERSION, IN_WARP, IN_X, IN_Y, IN_Z, KEPT_DECKS, KEPT_IN, KEPT_TUNE, keptReport, keptStep, keptStormJumped, tuneKept } from './cloudKept.ts';
+import { FAR_CLOCK, FAR_EYE, FAR_FOOT, FAR_IN, FAR_ITSELF, FAR_LEAST, FAR_LEVEL, FAR_MOST, FAR_NEEDS, FAR_RAIN, FAR_RAIN_AT, FAR_SPEED, FAR_TO, FAR_WET, farCloudStep, howFarAsk, howFarReport, howFarStep } from './cloudHowFar.ts';
+import { IN_ANY, IN_DAY, IN_FOOT, IN_HEAPS, IN_LEVEL, IN_LOW, IN_MID, IN_MIDDLE, IN_NOW, IN_TAU, IN_TOP, IN_VERSION, IN_WARP, IN_X, IN_Y, IN_Z, KEPT_CLOCK, KEPT_DECKS, KEPT_GREY, KEPT_IN, KEPT_TUNE, KEPT_USED, keptAsked, keptDialsStep, keptFlightInto, keptReport, keptStep, keptStormJumped, tuneKept } from './cloudKept.ts';
 import { HORIZON_TUNE, REACH_SLIDER_TOP } from '../../world/horizon/horizonMath.ts';
 // Step 3's part 3: the storm slice's numbers, its twin's read (the console's framing).
 import { READ_AGE, READ_IN, READ_LIFE, READ_OUT, READ_TWO, STORM_SLICE_MOVED, STORM_SLICE_TEXEL, STORM_SLICE_U, stormReadKept, stormSliceFrameInto, stormSliceTwin, stormSlotsPerTexel } from './cloudStormSlice.ts';
@@ -132,6 +134,9 @@ import { BAKE_SWEEPS_VALID } from './cloudBake.ts';
 import { recipeStormColumnOf } from './cloudRecipe.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
+
+/** How closed a rainy sky is for everybody on a server: the number the slider starts at. */
+const CLOSING_START = CLOUD_MAP_TUNE.rainClosed;
 
 // ------------------------------------------------------------------------------------------------ the frame's inputs
 
@@ -304,6 +309,8 @@ export class CloudRun {
   private stormVersion = -1;
   /** Whether the storm stood by hand was drawn in a made shape last frame (`keptIn`). */
   private handWorn = false;
+  /** The stack's version whose rain was last asked whether it closes the sky (`KEPT_GREY`). */
+  private greyAt = -1;
   readonly ringIdx = new Float64Array(CLOUD_LAYER_MAX * 4);
   private readonly lastIdx = new Float64Array(CLOUD_LAYER_MAX * 4);
   /** Pass 3, W2b part C: the rain's read under the clouds at the camera (`cloudRain.ts`). */
@@ -373,6 +380,7 @@ export class CloudRun {
     // Pass 3, W2b part C: the rain read at once at the first frame and its share snapped (no shower eased in over a world just come to).
     this.rain.snap = 1;
     this.rain.readAt = -1e12 + 0.5;
+    RAIN_OVER[0] = -1;
     // The W2b fixer (part C's checker, item 6): the last world's read is not this one's.
     forgetRainHere();
     // The places that force their weather, as the world's index has them now (its file may land later: `regionsMoved` again).
@@ -897,8 +905,29 @@ export class CloudRun {
     BS[4] = Math.max(REACH_SLIDER_TOP, HORIZON_TUNE.reach);
     // The kept pictures' step before it, since it says where they are looked from and what share of the far sky each has. (While every cloud is walked there are none to step, but
     // for the one frame that lets go of the last ones.)
-    if (KEPT_TUNE.from > 0 || BORDER_IN[0] > 0) {
+    KEPT_CLOCK[0] = CLOUD_CLOCK[1];
+    keptDialsStep();
+    if (keptAsked() || BORDER_IN[0] > 0) {
       this.keptIn();
+      // And how far off they are to be walked, of this sky.
+      const FI = FAR_IN;
+      FI[FAR_MOST] = KEPT_USED.from * 1000;
+      FI[FAR_LEAST] = KEPT_USED.nearest * 1000;
+      FI[FAR_ITSELF] = KEPT_USED.itself;
+      FI[FAR_CLOCK] = CLOUD_CLOCK[1];
+      FI[FAR_EYE] = I.camY;
+      FI[FAR_FOOT] = KEPT_IN[IN_FOOT];
+      FI[FAR_WET] = KEPT_USED.rain * KEPT_GREY[0];
+      FI[FAR_RAIN] = RAIN_OVER[0];
+      FI[FAR_RAIN_AT] = KEPT_TUNE.rainAt * 1000;
+      keptFlightInto(FI, FAR_SPEED, FAR_NEEDS);
+      // (Where the weather is going: a level held here, or the schedule's own step; a level this machine's weather has says nothing of it.)
+      FI[FAR_LEVEL] = lv;
+      FI[FAR_TO] = lv;
+      if (h !== null) FI[FAR_TO] = h;
+      else if (this.levelFrom === 0) FI[FAR_TO] = S.here;
+      howFarStep();
+      howFarAsk();
       keptStep();
     }
     borderStep();
@@ -972,6 +1001,9 @@ export class CloudRun {
       mf.groupF = 0;
     }
     mf.level = lv;
+    // (Who is rained on and who is seen goes by it, so where a server is there nobody has a closing of his own: the number it starts at, whatever the slider says.)
+    mf.closing = T.rainClosed;
+    if (sharedClock.shared) mf.closing = CLOSING_START;
     mf.worldSeed = this.seed & 0xffffff;
     // Step 2's part A: the weather field's frame drifts with the clouds, at the scale (as each layer's drift above).
     mf.aloftX = sc * D.x;
@@ -992,6 +1024,13 @@ export class CloudRun {
     }
     mf.regionCount = rn;
     packMapTune(T, mf, this.tuneF);
+    // How much cloud stands far off, for the next frame's border (`cloudHowFar.ts`; only while it moves by itself).
+    if (KEPT_USED.from > 0 && KEPT_USED.itself > 0.5) farCloudStep(this.stackF, this.typesF, this.planF, mf, T, this.count);
+    // And whether rain closes this world's sky at all, once a stack: no picture of such a sky is made ready where it never does.
+    if (KEPT_USED.rain > 0.5 && this.greyAt !== this.version) {
+      this.greyAt = this.version;
+      KEPT_GREY[0] = rainCloses(this.stackF, this.typesF, this.planF, mf, T, this.count) ? 1 : 0;
+    }
     // Pass 3, W2b part C (item 4b): the twin read at the camera and its ring a few times a second, the share of today's rain
     // the cloud over the camera rains eased, for the weather (`src/world/rainHere.ts`).
     const rs = this.rain;
@@ -1044,6 +1083,7 @@ export class CloudRun {
     K[IN_Z] = I.camZ;
     K[IN_DAY] = I.dayTime;
     K[IN_VERSION] = this.version;
+    K[IN_LEVEL] = this.level;
     K[IN_ANY] = 0;
     K[IN_FOOT] = BORDER_NEVER;
     K[IN_TOP] = -BORDER_NEVER;
@@ -1750,7 +1790,7 @@ export function cloudsReport(r: CloudRun): Record<string, unknown> {
     march: cloudMarchReport(),
     // The kept pictures of the far clouds (`{ kept: { from: 15 } }`), then where the clouds that are walked end, and what of the sky's they may meet: the band, the layers, the
     // storm layers with a storm there.
-    kept: keptReport(),
+    kept: { ...keptReport(), itself: howFarReport() },
     border: { ...borderReport(), walked: { band: [round(WALKED[0], 0), round(WALKED[1], 0)], layers: WALKED[2], stormLayers: WALKED[3], hero: WALKED[4] > 0.5 } },
     // Row 24a's item 8: the clouds' shadow (its strength, whether the bake's is drawn, the tile's give-way, the frames' counts, the stack's span).
     // (The span from the march's feed, the stack the shadow's check reads: none between worlds, where the run keeps the last world's.)
@@ -1758,7 +1798,7 @@ export function cloudsReport(r: CloudRun): Record<string, unknown> {
     // Pass 3, W2b part C (item 4b): the rain under the clouds at the camera, read from the twin a few times a second.
     rain: (() => {
       const R = RAIN_HERE;
-      return { rate: round(R.rate, 3), kind: RAIN_KIND_WORDS[R.kind] ?? 'none', parts: { showers: round(R.shower, 3), steady: round(R.steady, 3), drizzle: round(R.drizzle, 3) }, coming: { rate: round(R.coming, 3), kind: RAIN_KIND_WORDS[R.comingKind] ?? 'none', ringM: CLOUD_MAP_TUNE.rainRing }, share: round(R.share, 3), target: round(R.target, 3), factor: round(R.factor, 3), follows: CLOUD_MAP_TUNE.rainFollowsCloud, reads: R.reads, writes: R.writes, rowsWet: Array.from(r.mf.rowsWet, (v) => round(v, 2)), note: "factor is what the weather's falling strength (our rain's share, the game's rain and snow sheets) and the wet ground take; 1 is today's" };
+      return { rate: round(R.rate, 3), kind: RAIN_KIND_WORDS[R.kind] ?? 'none', parts: { showers: round(R.shower, 3), steady: round(R.steady, 3), drizzle: round(R.drizzle, 3) }, coming: { rate: round(R.coming, 3), kind: RAIN_KIND_WORDS[R.comingKind] ?? 'none', ringM: CLOUD_MAP_TUNE.rainRing }, share: round(R.share, 3), target: round(R.target, 3), factor: round(R.factor, 3), follows: CLOUD_MAP_TUNE.rainFollowsCloud, reads: R.reads, writes: R.writes, rowsWet: Array.from(r.mf.rowsWet, (v) => round(v, 2)), closed: round(r.mf.closing, 2), note: "factor is what the weather's falling strength (our rain's share, the game's rain and snow sheets) and the wet ground take; 1 is today's" };
     })(),
     tune: { map: { ...CLOUD_MAP_TUNE }, mixSoft: CLOUD_MIX_SOFT },
     keep: keepLine(r.layers),
@@ -1802,7 +1842,7 @@ export function cloudsDebug(o: unknown): unknown {
   // is shown past that distance (`{ kept: { show: 'real' } }`), and where they stand (`{ kept: true }`).
   if (a.kept !== undefined) {
     const words = typeof a.kept === 'object' && a.kept !== null ? tuneClouds({ kept: a.kept }) : [];
-    return { kept: { ...keptReport(), ...(KEPT_BLIND.shown.length ? { blind: KEPT_BLIND.shown } : {}) }, ...(words.length ? { said: words } : {}) };
+    return { kept: { ...keptReport(), itself: howFarReport(), ...(KEPT_BLIND.shown.length ? { blind: KEPT_BLIND.shown } : {}) }, ...(words.length ? { said: words } : {}) };
   }
   // Row 24a's item 8's check (debugging's): the clouds' shadow from the bake held to the truth on a level grid round the camera
   // (`{ shadowCheck: { spacing, y, steps, foot, frames, pictures, twin } }`): the numbers, and with `pictures` the truth's and the
@@ -1928,6 +1968,7 @@ function snapshot(r: CloudRun): { stack: Float32Array; types: Float32Array; plan
   // The W2b fixer: the weather's rows' wet levels the rate reads (left out, the check held a card that read the rows to a twin
   // that read none: 194/255 in the rain on Yavin 4 while every other channel agreed within 1/255).
   mf.rowsWet.set(r.mf.rowsWet);
+  mf.closing = r.mf.closing;
   return { stack: r.stackF.slice(), types: r.typesF.slice(), plan: r.planF.slice(), mf, tune: { ...CLOUD_MAP_TUNE } };
 }
 

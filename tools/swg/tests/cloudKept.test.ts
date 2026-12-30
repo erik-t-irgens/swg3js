@@ -212,8 +212,7 @@ const turn = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a));
     ['', {}],
     [", with a big storm's field", { hero: true }],
   ] as [string, Any][]) {
-    // (The sky's own with every cloud walked: with a border it goes through no layer the walk has none of, `cloudBorder.test.ts`.)
-    const sky = text({ ...M.bakeVariantOf(3), ...extra, whole: true });
+    const sky = text({ ...M.bakeVariantOf(3), ...extra });
     const kept = text({ ...M.bakeVariantOf(3), ...extra, kept: true });
     const a = functions(sky);
     const b = functions(kept);
