@@ -493,8 +493,9 @@ export const FX_TYPICAL_CPU_MS = 0.9;
  * named.
  *
  * `shadowOnly`: drawn into the shadow maps and in no view pass (the portal renderer's shadow camera
- * sees every layer; its view passes see 0 or 1 plus 31): what first person hides of the player
- * (`src/player/headHide.ts`).
+ * sees every layer, the sun's cascades on WebGPU 0, 31 and this one, `SUN_SEES` in `sun.ts`; its view passes
+ * see 0 or 1 plus 31): what first person hides of the player (`src/player/headHide.ts`), and a body's one shape
+ * for its shadow (`src/world/mobiles/shade.ts`).
  *
  * `shadowCast`: drawn into the shadow maps and in no view pass, as `shadowOnly` is, but warmed for no pass at all: a
  * region tier's still placed casters batched as one draw (`src/world/shadowBatches.ts`), whose colour program no frame

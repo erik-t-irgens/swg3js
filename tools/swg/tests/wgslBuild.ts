@@ -14,7 +14,14 @@ function builderHost(): Any {
   const canvas = { style: {}, width: 64, height: 64, addEventListener() {}, removeEventListener() {}, getContext: () => null };
   renderer = new WebGPURenderer({ canvas: canvas as never, reversedDepthBuffer: true, antialias: false } as never);
   renderer._initialized = true;
-  renderer._bindings = { getSharedBindGroup: (g: Any) => g };
+  // Three's bindings give the group written once a render out again to every program that has the same one, and find it by the number of the uniform behind each
+  // thing in it (`Bindings.getSharedBindGroup`). A picture has none: a program with one in that group is never made in the game, and it throws here as there.
+  renderer._bindings = {
+    getSharedBindGroup: (group: Any) => {
+      for (const b of group.bindings) if (!b.isNodeUniformsGroup) void b.nodeUniform.id;
+      return group;
+    },
+  };
   renderer.backend.renderer = renderer;
   renderer.backend.hasFeature = renderer.backend.hasCompatibility = () => true;
   renderer.backend.device = { limits: { maxUniformBufferBindingSize: 65536, maxStorageBufferBindingSize: 1 << 30 }, features: new Set() };
@@ -59,6 +66,11 @@ export function stagesOf(mesh: THREE.Mesh, under: DrawnUnder = {}): { vertex: st
     values: () => Object.fromEntries(slots.filter((u) => typeof u.value === 'number' || u.value?.toArray).map((u) => [u.name, typeof u.value === 'number' ? u.value : u.value.toArray()])),
     pictures: new Map(slots.filter((u) => u.value?.isTexture).map((u) => [u.name, u.value])),
   };
+}
+
+/** The groups of bindings that program is drawn with, as three's builder hands them to its bindings. */
+export function groupsOf(mesh: THREE.Mesh, under: DrawnUnder = {}): Any[] {
+  return built(mesh, under).getBindings();
 }
 
 function built(mesh: THREE.Mesh, under: DrawnUnder): Any {

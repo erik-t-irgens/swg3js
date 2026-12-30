@@ -69,7 +69,7 @@ function nativeCompileAsync(root: THREE.Object3D, camera: THREE.Camera, scene: T
 WARM_PATCH.applied = true;
 WARM_PATCH.on = true;
 WARM_TUNE.inFlight = 1;
-const warm = installWarm(r, nativeCompileAsync as never, { shadowNodes: () => [], loading: () => true });
+const warm = installWarm(r, nativeCompileAsync as never, { shadowNodes: () => [], lampRound: () => null, loading: () => true });
 const camera = new THREE.PerspectiveCamera();
 const tri = (): THREE.BufferGeometry => {
   const g = new THREE.BufferGeometry();

@@ -322,6 +322,8 @@ function frame(mix: number, move: boolean): number {
       if (/^(b\.group|blade\.group)/.test(target)) continue;
       // The manager's container takes a body's root and a blade's group; it is no node of a body.
       if (f === 'manager.ts' && target === 'this.group.add') continue;
+      // A look is given its shade as it is loaded, before any body is hung of it.
+      if (f === 'shade.ts' && target === 'scene.add') continue;
       const m = methodAt(lines, i);
       found.push(`${f} ${m.name} ${target}`);
       if (f === 'spineFold.ts') continue;

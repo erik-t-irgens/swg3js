@@ -12,8 +12,8 @@
 // gizmo's arrows and ground square (the grabbed point kept under the cursor), F held raises it and R held turns it (a spot's
 // cone and a directional's way follow the turn, Shift+R tips it) by the placing hand's own rates (`liftDelta`, `turnDelta`),
 // the arrows and Page Up/Down nudge it a grid step, Ctrl+D duplicates it beside itself, Delete takes it out, Escape lets it go;
-// one of the game's own is picked the same way and edited at the tool's scope (its brightness, colour, reach, off, a shadow
-// asked for; Delete switches it off). Every change is one write and one undo (`EditorEdits.putRows`), the world lands it by
+// one of the game's own is picked the same way and edited at the tool's scope (its brightness, colour, reach, off, its shadow
+// taken from it; Delete switches it off). Every change is one write and one undo (`EditorEdits.putRows`), the world lands it by
 // difference as the answer comes (`App.editorBatch`), and the room pool plans the lit room again: uniforms and places alone,
 // nothing compiles. While a light is moved the pool carries it where the hand has it (`LightsHost.live`), so what the editor
 // shows is what every browser will stand from the file.
@@ -40,7 +40,18 @@ import { PLACE_HOLD_TUNE } from '../world/placeHold.ts';
 import { ALL_ID_PREFIX, isCopyKey, mintLightId, specOfRow, type LightRow, type LightScope } from '../world/editFiles/lightsFile.ts';
 import { DEFAULT_CONE, DEFAULT_REACH, FLICKER_SHAPES, LIGHT_LIMITS, LIGHT_TYPES, coneOf, lightSpecFields, readLightSpec, type FlickerShape, type LightSpec, type LightType } from '../story/lightSpec.ts';
 import { pointLightAt3, pointLightRange, shineOf, type PoolShape, type RoomLightsPlanned } from '../world/roomLights.ts';
+import type { LampShadowSaid } from '../world/roomLightPool.ts';
 import type { AttachedLight } from '../world/rowAttach.ts';
+
+/** What a lit lamp has of a shadow, in words. */
+const SHADOW_WORDS: Record<LampShadowSaid, string> = {
+  has: 'with its shadow',
+  'no place': 'without a shadow now: brighter or nearer lamps have the places there are (Graphics: Shadows and distance, Room light shadows)',
+  waits: 'its shadow coming in a moment',
+  'in no room': 'without a shadow: it stands in no room of the house, or shut in, so a shadow would leave the room dark',
+  taken: 'its shadow taken from it by an edit',
+  'none may': 'without a shadow, as every lamp (Graphics: Shadows and distance, Room light shadows)',
+};
 
 /**
  * The lights tool's own numbers (ours, feel: the owner's, live through `__debug.roomLights({ tune: { tool } })` and the debug
@@ -132,6 +143,8 @@ export interface LightsHost {
   shape(): Readonly<PoolShape>;
   plan(): RoomLightsPlanned | null;
   planVersion(): number;
+  /** What a lit lamp has of a shadow now, by key. */
+  shadowOf(key: string): LampShadowSaid;
   /** The light the hand is moving written into the pool a frame (`key` '' lets go): nothing made. */
   live(l: LiveLight): void;
   /** The lights hung on rows standing now. */
@@ -451,7 +464,7 @@ export class EditorLights {
     const pv = this.host.planVersion();
     const att = this.host.attached();
     const s = this.host.shape();
-    const sk = s.spots * 100 + s.spotShadows * 10 + s.pointShadows;
+    const sk = s.spots * 10 + s.shadows;
     // The eye flown a tenth of the reach since the last layout: the outdoor lights near it laid out again.
     this.host.eye(this.eyeAt);
     const ex = this.eyeAt.x - this.seenEye[0];
@@ -477,7 +490,7 @@ export class EditorLights {
     const list: { src: MarkerSource; key: string; cell: number; game: number; type: number; x: number; y: number; z: number; dx: number; dy: number; dz: number; reach: number; angle: number; warn: boolean; row: LightRow | null }[] = [];
     const v = this.v1;
     const d = this.v2;
-    const noSpots = shape.spots + shape.spotShadows === 0;
+    const noSpots = shape.spots === 0;
     const offKeys = new Set<string>();
     if (b) {
       // The game's own, cell by cell (its parallel and its lamps; the fill has no place), and whether an edit switched one off.
@@ -1035,7 +1048,7 @@ export class EditorLights {
     const said = await this.write(`put ${p.name.toLowerCase()} down`, [{ file: fileOfScope(scope), id, before: null, after: row }]);
     this.pickedKey = id;
     this.pickedSrc = 'room';
-    if (p.spec.type === 'spot' && this.host.shape().spots + this.host.shape().spotShadows === 0) this.host.say(`${said}: a spot lights nothing until the Graphics page builds a spot slot (Shadows and distance, Room lamps)`, false);
+    if (p.spec.type === 'spot' && this.host.shape().spots === 0) this.host.say(`${said}: a spot lights nothing until the Graphics page builds a spot slot (Shadows and distance, Room lamps)`, false);
     if (scope !== this.scope) this.host.say(`${said} at every copy on this world: this building has no copy key of its own (a house put down in play)`, true);
     return said;
   }
@@ -1194,7 +1207,7 @@ export class EditorLights {
       return spec;
     }
     const after = { ...draft, ...lightSpecFields(spec) } as unknown as LightRow;
-    if (!lightSpecFields(spec).shadow) delete (after as unknown as Record<string, unknown>).shadow;
+    if (lightSpecFields(spec).shadow === undefined) delete (after as unknown as Record<string, unknown>).shadow;
     if (!lightSpecFields(spec).flicker) delete (after as unknown as Record<string, unknown>).flicker;
     if (!lightSpecFields(spec).cone) delete (after as unknown as Record<string, unknown>).cone;
     if (!lightSpecFields(spec).falloff) delete (after as unknown as Record<string, unknown>).falloff;
@@ -1407,13 +1420,11 @@ export class EditorLights {
     if (src === 'attached' && m.warn[i] && m.type[i] !== 1) return 'hung on a row standing outdoors: lights nothing this pass';
     const p = this.host.plan();
     if (p) {
-      if (p.parallel?.key === key) return p.parallel.asked ? "lit: the room's parallel light, without the shadow it asks for (a room's directional casts none: the sun's cascades would take it for one of theirs and light it only near the eye)" : "lit: the room's parallel light";
-      for (const l of p.points) if (l.key === key) return l.asked ? 'lit without the shadow it asks for: no casting slot free (Graphics: Shadows and distance, Room light shadows)' : 'lit: a round light of the pool';
-      for (const l of p.pointShadows) if (l.key === key) return 'lit, casting a shadow';
-      for (const l of p.spots) if (l.key === key) return l.asked ? 'lit without the shadow it asks for: no casting slot free' : 'lit: a spot of the pool';
-      for (const l of p.spotShadows) if (l.key === key) return 'lit, casting a shadow';
+      if (p.parallel?.key === key) return "lit: the room's parallel light, which never has a shadow";
+      for (const l of p.points) if (l.key === key) return `lit: a round light of the pool, ${SHADOW_WORDS[this.host.shadowOf(key)]}`;
+      for (const l of p.spots) if (l.key === key) return `lit: a spot of the pool, ${SHADOW_WORDS[this.host.shadowOf(key)]}`;
     }
-    if (m.warn[i] && m.type[i] === 1 && this.host.shape().spots + this.host.shape().spotShadows === 0) return 'lights nothing: no spot slot is built (Graphics: Shadows and distance, Room lamps)';
+    if (m.warn[i] && m.type[i] === 1 && this.host.shape().spots === 0) return 'lights nothing: no spot slot is built (Graphics: Shadows and distance, Room lamps)';
     if (m.warn[i]) return 'switched off at some scope';
     return 'not lit now: the pool lights the room you stand in and the rooms its doorways open on, at most its slots of each kind';
   }
@@ -1427,7 +1438,7 @@ export class EditorLights {
     return [
       {
         title: 'Lights',
-        note: `Click a light to pick it. ${this.adding ? `A click puts ${this.adding.name.toLowerCase()} down.` : 'Choose a preset to put one down.'} The pool: 8 round lights, ${s.spots + s.spotShadows} spots, ${s.pointShadows + s.spotShadows} casting (Graphics: Shadows and distance). ${b ? `This building: ${b.model}${b.copy ? '' : ' (no copy key: its narrowest scope is every copy on this world)'}.` : 'No building round the camera.'}${p ? ` Lit now: ${p.points.length + p.pointShadows.length} round, ${p.spots.length + p.spotShadows.length} spots${p.left.points + p.left.spots + p.left.shadowsRefused ? `; left out ${p.left.points} round, ${p.left.spots} spots, ${p.left.shadowsRefused} shadows` : ''}.` : ''}`,
+        note: `Click a light to pick it. ${this.adding ? `A click puts ${this.adding.name.toLowerCase()} down.` : 'Choose a preset to put one down.'} The pool: 8 round lights, ${s.spots} spots, ${s.shadows ? `shadows from ${s.shadows} of the round ones at once and from every spot` : 'none with a shadow'} (Graphics: Shadows and distance). ${b ? `This building: ${b.model}${b.copy ? '' : ' (no copy key: its narrowest scope is every copy on this world)'}.` : 'No building round the camera.'}${p ? ` Lit now: ${p.points.length} round, ${p.spots.length} spots${p.left.points + p.left.spots ? `; left out ${p.left.points} round, ${p.left.spots} spots` : ''}.` : ''}`,
         rows: [
           { words: `Scope: ${this.scope === 'copy' ? 'this copy' : this.scope === 'world' ? 'every copy on this world' : 'every copy everywhere'}`, buttons: (['copy', 'world', 'all'] as const).map((sc) => ({ label: sc === 'copy' ? 'This copy' : sc === 'world' ? 'This world' : 'Everywhere', act: `lights:scope:${sc}`, off: this.scope === sc })) },
           { words: 'Put down', buttons: [...LIGHT_PRESETS.map((pr) => ({ label: pr.name, act: `lights:add:${pr.id}`, off: this.adding?.id === pr.id })), { label: 'Nothing (pick only)', act: 'lights:add:', off: !this.adding }] },
@@ -1479,7 +1490,7 @@ export class EditorLights {
           { label: 'Brightness ×', value: e?.scale ?? 1, act: 'lights:set:scale', kind: 'number' },
           { label: 'Colour', value: e?.color ? hexOfColour(e.color) : '', act: 'lights:set:color', kind: 'colour' },
           { label: 'Reach (m)', value: e?.reach ?? '', act: 'lights:set:reach', kind: 'number' },
-          { label: 'Shadow', value: e?.shadow === true, act: 'lights:set:shadow', kind: 'check' },
+          { label: 'Shadow', value: e?.shadow !== false, act: 'lights:set:shadow', kind: 'check' },
         ],
         buttons: e ? [{ label: 'Clear its edit at this scope', act: 'lights:clearEdit' }] : [],
       };
@@ -1501,7 +1512,7 @@ export class EditorLights {
         fields.push({ label: 'Cone inner (°)', value: cone[0], act: 'lights:set:coneInner', kind: 'number' });
         fields.push({ label: 'Cone outer (°)', value: cone[1], act: 'lights:set:coneOuter', kind: 'number' });
       }
-      fields.push({ label: 'Shadow', value: !!spec.shadow, act: 'lights:set:shadow', kind: 'check' });
+      if (spec.type !== 'directional') fields.push({ label: 'Shadow', value: spec.shadow !== false, act: 'lights:set:shadow', kind: 'check' });
       fields.push({ label: 'Flicker rate (/s)', value: spec.flicker?.rate ?? 4, act: 'lights:set:flickerRate', kind: 'number' });
       fields.push({ label: 'Flicker depth', value: spec.flicker?.depth ?? 0, act: 'lights:set:flickerDepth', kind: 'number' });
     }
@@ -1514,7 +1525,7 @@ export class EditorLights {
     if (row && row.scope !== 'outdoor') rows.push({ words: `Scope: ${row.scope}`, buttons: (['copy', 'world', 'all'] as const).map((sc) => ({ label: sc === 'copy' ? 'This copy' : sc === 'world' ? 'This world' : 'Everywhere', act: `lights:moveScope:${sc}`, off: row.scope === sc })) });
     return {
       title: 'The light',
-      note: `${this.markerWords(i)}. ${this.litWords(i)}.${spec?.shadow && spec.type === 'directional' ? " Its shadow is kept in the file and drawn without one: a room's directional casts none." : spec?.shadow && this.host.shape().pointShadows + this.host.shape().spotShadows === 0 ? ' Its shadow is kept in the file and drawn without one: the Graphics page builds no room light shadow (Shadows and distance, Room light shadows).' : ''}`,
+      note: `${this.markerWords(i)}. ${this.litWords(i)}.`,
       fields,
       rows,
       buttons: row ? [{ label: 'Duplicate', act: 'lights:dup' }, { label: 'Take it out', act: 'lights:remove', danger: true }] : [],
@@ -1584,6 +1595,14 @@ export class EditorLights {
     return null;
   }
 
+  /** Whether an edit at another scope than the tool's took a game light's shadow: only then has this scope to say that it has one. */
+  private shadowTakenWider(i: number): boolean {
+    const b = this.building;
+    if (!b || this.m.src[i] !== 'game') return false;
+    const scope = this.scopeFor(b);
+    return this.editsFor(this.host.rows(), b).some((r) => r.kind === 'edit' && r.scope !== scope && r.cell === this.m.cell[i] && r.of === this.m.game[i] && r.shadow === false);
+  }
+
   /** One field of the Selected tab written (its words as typed). */
   private async setField(field: string, value: string): Promise<string> {
     const i = this.pickedIndex();
@@ -1594,7 +1613,7 @@ export class EditorLights {
       case 'off':
         return this.setPicked({ off: value === 'true' ? true : null });
       case 'shadow':
-        return this.setPicked({ shadow: value === 'true' ? true : this.m.src[i] === 'game' ? null : null });
+        return this.setPicked({ shadow: value !== 'true' ? false : this.shadowTakenWider(i) ? true : null });
       case 'scale':
         return this.setPicked({ scale: Number.isFinite(num) ? num : null });
       case 'color':

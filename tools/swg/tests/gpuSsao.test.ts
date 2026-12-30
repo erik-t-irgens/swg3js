@@ -10,7 +10,7 @@
 //  3. the materials: unlit, no depth (the water's coverage alone tests it), no fog; the region read tests the stencil as
 //     the WebGL region material does; the region target's two blends add one and one;
 //  4. what each graph binds (rule 4), each slot its own fallback, of the kind its real picture is;
-//  5. the GTAO takes the rooms' spots and casting points as `ssaoGtaoFrag` writes them for the pool at its most;
+//  5. the GTAO takes the rooms' spots as `ssaoGtaoFrag` writes them for the pool at its most;
 //  6. the inline output: three's `NodeMaterial.setupOutput` and `Renderer.needsFrameBufferTarget` as 0.187 wrote them
 //     (recorded hashes of their text), the switch left out at load touches nothing, and the renderer's own getter answers
 //     false only while the switch is on.
@@ -33,7 +33,7 @@ register(pathToFileURL(join(ROOT, 'tools', 'swg', 'tests', 'airLoader.mjs')).hre
 const at = (p: string): string => pathToFileURL(join(ROOT, 'src', p)).href;
 const { SSAO_APPLY_FRAG, SSAO_BLUR_FRAG, SSAO_PROBE_FRAG, SsaoPass, ssaoGtaoFrag } = await import(at('core/fx/ssao.ts'));
 const { FX_BILATERAL_UPSAMPLE, FX_IGN, FX_LUMA } = await import(at('core/fx/glsl.ts'));
-const { FX_MAX_ROOM_CAST, FX_MAX_ROOM_SPOTS } = await import(at('core/fx/lights.ts'));
+const { FX_MAX_ROOM_SPOTS } = await import(at('core/fx/lights.ts'));
 const { LinearDepthHalf, NormalsHalf } = await import(at('core/fx/products.ts'));
 const { DebugViewPass } = await import(at('core/fx/passes.ts'));
 const { GPU_FX_TRIANGLE } = await import(at('core/gpu/gpuChain.ts'));
@@ -133,11 +133,11 @@ function holdsMaterial(what: string, g: ChainGraph): void {
 
 // ---------------------------------------------------------------- 1, 3, 4, 5: the GTAO
 {
-  const full = ssaoGtaoFrag(FX_MAX_ROOM_SPOTS, FX_MAX_ROOM_CAST);
-  ok(full !== ssaoGtaoFrag(0, 0), "the GTAO's text for the pool at its most is not the plain one (its anchors stand)");
+  const full = ssaoGtaoFrag(FX_MAX_ROOM_SPOTS);
+  ok(full !== ssaoGtaoFrag(0), "the GTAO's text for the pool at its most is not the plain one (its anchors stand)");
   for (const [k, label] of [[0, 'half'], [1, 'full']] as const) {
     // The WebGL pass's own arrays as `setRoomLights` sizes them for the pool at its most.
-    pass.setRoomLights(FX_MAX_ROOM_SPOTS, FX_MAX_ROOM_CAST);
+    pass.setRoomLights(FX_MAX_ROOM_SPOTS);
     const g = gtaoGraph(U, k === 1, true, DEPTH);
     holdsMaterial(`gtao (${label})`, g);
     holdsNames(`gtao (${label})`, g, full);
@@ -159,7 +159,7 @@ function holdsMaterial(what: string, g: ChainGraph): void {
     ok(t.tLinear.fallback.type === THREE.FloatType && t.tLinear.fallback.format === THREE.RedFormat && t.tLinear.fallback.minFilter === THREE.NearestFilter, `gtao (${label}): the half distance's fallback is a 32-bit float red picture, nearest, as the product is`);
     const points = Object.keys(g.parts.uniforms).filter((n) => n.startsWith('uPointPos{')).length;
     ok(points === SSAO_GPU_POINTS, `gtao (${label}): every one of the ${SSAO_GPU_POINTS} points the WebGL arrays hold is read`);
-    ok(Object.keys(g.parts.uniforms).filter((n) => n.startsWith('uRoomSpotPos{')).length === FX_MAX_ROOM_SPOTS && Object.keys(g.parts.uniforms).filter((n) => n.startsWith('uRoomCastPos{')).length === FX_MAX_ROOM_CAST, `gtao (${label}): the rooms' spots and casting points at the pool's most`);
+    ok(Object.keys(g.parts.uniforms).filter((n) => n.startsWith('uRoomSpotPos{')).length === FX_MAX_ROOM_SPOTS, `gtao (${label}): the rooms' spots at the pool's most`);
   }
   // A text of the GTAO's every number that is not a uniform or the mirror's.
   const lit = literals(full + FX_IGN + FX_LUMA);

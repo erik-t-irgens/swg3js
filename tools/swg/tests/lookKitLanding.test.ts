@@ -122,7 +122,7 @@ function nativeCompileAsync(root: THREE.Object3D, camera: THREE.Camera, scene: T
 }
 PW.WARM_PATCH.applied = true;
 PW.WARM_PATCH.on = true;
-const warm = PW.installWarm(r, nativeCompileAsync as never, { shadowNodes: () => [], loading: () => true });
+const warm = PW.installWarm(r, nativeCompileAsync as never, { shadowNodes: () => [], lampRound: () => null, loading: () => true });
 // the game's runtime hands `compileAsync` to the warm-up (`start.ts`' `RT_HOOKS.compile`)
 r.compileAsync = (scene: THREE.Object3D, camera: THREE.Camera, target?: THREE.Scene | null) => warm.compile(scene, camera, target ?? null);
 

@@ -496,7 +496,7 @@ function lightsGroups(): DialGroup[] {
   return [
     {
       title: 'The lights tool',
-      note: "; arms it: a click picks a light, a preset (Tools tab, the library's Lights) is put down by the next click. The pool's own numbers (how bright a lamp, the ambient, the flicker, the shadows) are the debug menu's `roomLights`.",
+      note: "; arms it: a click picks a light, a preset (Tools tab, the library's Lights) is put down by the next click. The pool's own numbers (how bright a lamp, the ambient, the flicker) are the debug menu's `roomLights`, its lamps' shadows are in `lamps`.",
       dials: [
         extraDial('lightsTool', 'markerPx', 'Marker size', 3, 30, 0.5, 'px', "Half the size of a light's marker on the screen."),
         extraDial('lightsTool', 'pickPx', 'Marker reach', 3, 40, 1, 'px', 'How near the cursor must be to a marker to pick it.'),

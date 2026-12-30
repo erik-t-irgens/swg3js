@@ -126,6 +126,14 @@ const RECORDED: Record<string, string> = {
   'three.tsl.js TextureNode.generateNodeType': '3319e4eb6f89b23f',
   'three.tsl.js MaterialNode.setup': '3963a86a36b7c97a',
   'three.tsl.js NormalMapNode.setup': 'abdf19f658f584dd',
+  // The lamps' shadow sheet (`lampRound.ts`), read against the development commit 577fb27: the two methods its own drawing
+  // pipeline stands in for, the list they fill and the loop over it, the cameras' matrices, and the cameras in a thing's key.
+  'three.webgpu.js StandardDrawingPipeline.begin': 'eb0fe9a2bb72cb59',
+  'three.webgpu.js StandardDrawingPipeline.project': '9a65b317f4ed731a',
+  'three.webgpu.js Renderer._renderObjects': 'bf6d4af024ffe603',
+  'three.webgpu.js RenderList.push': '19144bbd804662a9',
+  'three.webgpu.js Renderer._updateCamera': '3bd201c71b79a776',
+  'three.webgpu.js RenderObject.getDynamicCacheKey': '69e5c33531ae47b2',
 };
 
 const files = new Map<string, string[]>();

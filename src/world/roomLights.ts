@@ -9,11 +9,13 @@
 // the cap (`INTERIOR_LIGHT_CAP`, the pool's size) and the floor the caller hands in.
 //
 // **The owner's edits** (Map-maker II's wave of the rooms' lights): `planRoomLights` is the same rule with the lights files'
-// edits laid on it (`roomLightEdits.ts` answers what a cell's are) and the pool's whole shape cut by type -- the plain point
-// slots, the point slots that cast, the spot slots and those that cast, and the one parallel light (which never casts) -- the
-// game's lights as edited and the lights added, in the same order of preference. With no edits and the default shape (no
-// spot and no shadow slot) it answers what `roomLightPlan` answers to the bit, which a node test holds over every converted
+// edits laid on it (`roomLightEdits.ts` answers what a cell's are) and the pool's shape cut by type -- the point slots, the
+// spot slots and the one parallel light -- the game's lights as edited and the lights added, in the same order of preference.
+// With no edits and no spot slot it answers what `roomLightPlan` answers to the bit, which a node test holds over every converted
 // building's rooms; the global dials that light a plan (`ROOM_LIGHT_TUNE`) start at the numbers the world held fixed.
+//
+// **Every lamp has a shadow** unless an edit says it has none (`shadow: false`); which of them get one of the places there are is
+// the sheet's to say as one walks (`lamps/lampSheet.ts`), so the plan is the same however many may cast.
 //
 // Rule for this file (node runs it with type stripping for the tests): every value import with its `.ts` extension, no
 // constructor parameter properties, nothing that touches the page at load.
@@ -47,18 +49,17 @@ export const ROOM_LIGHT_TUNE = {
 
 /** The pool's shape: how many of each slot the session built (the Graphics page's settings, `World.setRoomLightPool`). */
 export interface PoolShape {
-  /** Plain point slots: always the pool's eight. */
+  /** Point slots: always the pool's eight. */
   points: number;
-  /** Point slots that cast, and spot slots plain and casting. The room's parallel light never casts (`roomLightPool.ts` says why). */
-  pointShadows: number;
   spots: number;
-  spotShadows: number;
+  /** How many of them may have a shadow at once: 0, 2, 4 or 8. The room's parallel light never casts (`roomLightPool.ts` says why). */
+  shadows: number;
 }
 
-/** Today's shape: eight plain points and nothing else, every program the base commit's. */
-export const DEFAULT_POOL: Readonly<PoolShape> = { points: INTERIOR_LIGHT_CAP, pointShadows: 0, spots: 0, spotShadows: 0 };
+/** The shape at the start: eight points, no spot, no shadow. */
+export const DEFAULT_POOL: Readonly<PoolShape> = { points: INTERIOR_LIGHT_CAP, spots: 0, shadows: 0 };
 
-/** What an edit row does to one light (`lightsFile.ts`'s `edit`): switched off, its brightness scaled, its colour or reach put in place, a shadow asked for. */
+/** What an edit row does to one light (`lightsFile.ts`'s `edit`): switched off, its brightness scaled, its colour or reach put in place, its shadow taken from it. */
 export interface LightEditLike {
   off?: true;
   scale?: number;
@@ -110,9 +111,8 @@ export interface PlannedLamp {
   /** A spot's outer half-angle (radians, three's `angle`) and its penumbra (three's share). */
   angle: number;
   penumbra: number;
-  /** Whether it took a casting slot, and whether it asked for one. */
+  /** Whether it may have a shadow. */
   shadow: boolean;
-  asked: boolean;
   /** Its flicker (`FLICKER_CODE`), rate, depth and seed. */
   flicker: number;
   rate: number;
@@ -130,8 +130,6 @@ export interface PlannedParallel {
   pos: [number, number, number];
   /** The way its light travels, unit (the game's own `direction`). */
   dir: [number, number, number];
-  shadow: boolean;
-  asked: boolean;
   flicker: number;
   rate: number;
   depth: number;
@@ -143,11 +141,9 @@ export interface RoomLightsPlanned {
   ambient: [number, number, number];
   parallel: PlannedParallel | null;
   points: PlannedLamp[];
-  pointShadows: PlannedLamp[];
   spots: PlannedLamp[];
-  spotShadows: PlannedLamp[];
-  /** Points past every slot; spots with no spot slot built or past them; shadows asked for and lit without one. */
-  left: { points: number; spots: number; shadowsRefused: number };
+  /** Points past every slot; spots with no spot slot built or past them. */
+  left: { points: number; spots: number };
 }
 
 /** A turn (`[w, x, y, z]`, absent none) of straight down: the way a spot or a directional of ours shines. */
@@ -177,17 +173,16 @@ export const NO_ROOM_EDITS: RoomEditsFor = { edit: () => null, fill: () => null,
  * above); null for a room the building has not got. Per cell, in that order: its own fill (each type-0 light edited by its
  * index, the cell's fill row's colour in place of them and its scale over them), its parallel candidate (a directional added
  * to it, narrowest first, else its first type-1 light not switched off), and its points (the game's own as edited, then the
- * lights added, narrowest first), each taking a casting slot of its type where it asks for a shadow and one is free, else a
- * plain one (and counted where it asked), else left and counted. With no edits and the default shape it answers what
- * `roomLightPlan` answers.
+ * lights added, narrowest first), each taking a slot of its type, else left and counted. With no edits and no spot slot it
+ * answers what `roomLightPlan` answers.
  */
 export function planRoomLights(cells: readonly RoomLightCell[], cell: number, ambientFloor: number, shape: Readonly<PoolShape> = DEFAULT_POOL, edits: RoomEditsFor = NO_ROOM_EDITS): RoomLightsPlanned | null {
   const current = cells.find((c) => c.index === cell);
   if (!current) return null;
   const order = [cell, ...(current.portals ?? []).map((p) => p.target).filter((t) => t > 0 && t !== cell)];
   const ambient: [number, number, number] = [ambientFloor, ambientFloor, ambientFloor];
-  const out: RoomLightsPlanned = { ambient, parallel: null, points: [], pointShadows: [], spots: [], spotShadows: [], left: { points: 0, spots: 0, shadowsRefused: 0 } };
-  const lamp = (cellIndex: number, key: string, game: number, color: readonly [number, number, number], at3: number, range: number, decay: number, pos: readonly number[], asked: boolean, spec: LightSpec | null): PlannedLamp => {
+  const out: RoomLightsPlanned = { ambient, parallel: null, points: [], spots: [], left: { points: 0, spots: 0 } };
+  const lamp = (cellIndex: number, key: string, game: number, color: readonly [number, number, number], at3: number, range: number, decay: number, pos: readonly number[], shadow: boolean, spec: LightSpec | null): PlannedLamp => {
     const fl = spec?.flicker;
     return {
       cell: cellIndex,
@@ -201,8 +196,7 @@ export function planRoomLights(cells: readonly RoomLightCell[], cell: number, am
       dir: [0, -1, 0],
       angle: 0,
       penumbra: 0,
-      shadow: false,
-      asked,
+      shadow,
       flicker: fl ? (FLICKER_CODE[fl.shape] ?? 0) : 0,
       rate: fl ? fl.rate : 0,
       depth: fl ? fl.depth : 0,
@@ -210,30 +204,12 @@ export function planRoomLights(cells: readonly RoomLightCell[], cell: number, am
     };
   };
   const takePoint = (p: PlannedLamp): void => {
-    if (p.asked && out.pointShadows.length < shape.pointShadows) {
-      p.shadow = true;
-      out.pointShadows.push(p);
-      return;
-    }
-    if (out.points.length < shape.points) {
-      if (p.asked) out.left.shadowsRefused++;
-      out.points.push(p);
-      return;
-    }
-    out.left.points++;
+    if (out.points.length < shape.points) out.points.push(p);
+    else out.left.points++;
   };
   const takeSpot = (p: PlannedLamp): void => {
-    if (p.asked && out.spotShadows.length < shape.spotShadows) {
-      p.shadow = true;
-      out.spotShadows.push(p);
-      return;
-    }
-    if (out.spots.length < shape.spots) {
-      if (p.asked) out.left.shadowsRefused++;
-      out.spots.push(p);
-      return;
-    }
-    out.left.spots++;
+    if (out.spots.length < shape.spots) out.spots.push(p);
+    else out.left.spots++;
   };
   for (const index of order) {
     const c = cells.find((x) => x.index === index);
@@ -285,8 +261,6 @@ export function planRoomLights(cells: readonly RoomLightCell[], cell: number, am
           scale: e?.scale ?? 1,
           pos: [l.position[0], l.position[1], l.position[2]],
           dir: [l.direction[0], l.direction[1], l.direction[2]],
-          shadow: false,
-          asked: !!e?.shadow,
           flicker: 0,
           rate: 0,
           depth: 0,
@@ -298,7 +272,7 @@ export function planRoomLights(cells: readonly RoomLightCell[], cell: number, am
       // A game lamp as the pool always lit it, its edits laid on: its brightness scaled, its colour and reach in place.
       const at3 = e?.scale !== undefined ? pointLightAt3(l.attenuation) * e.scale : pointLightAt3(l.attenuation);
       const range = e?.reach ?? pointLightRange(l.attenuation);
-      takePoint(lamp(index, `g:${index}:${i}`, i, e?.color ?? (l.color as unknown as [number, number, number]), at3, range, 2, l.position, !!e?.shadow, null));
+      takePoint(lamp(index, `g:${index}:${i}`, i, e?.color ?? (l.color as unknown as [number, number, number]), at3, range, 2, l.position, e?.shadow !== false, null));
     }
     if (ownParallel && !out.parallel) {
       const a = ownParallel;
@@ -316,8 +290,6 @@ export function planRoomLights(cells: readonly RoomLightCell[], cell: number, am
           scale: a.spec.brightness * (e?.scale ?? 1),
           pos: [a.pos[0], a.pos[1], a.pos[2]],
           dir,
-          shadow: false,
-          asked: e?.shadow ?? !!a.spec.shadow,
           flicker: fl ? (FLICKER_CODE[fl.shape] ?? 0) : 0,
           rate: fl ? fl.rate : 0,
           depth: fl ? fl.depth : 0,
@@ -332,7 +304,7 @@ export function planRoomLights(cells: readonly RoomLightCell[], cell: number, am
       const col = e?.color ?? a.spec.color;
       const at3 = a.spec.brightness * (e?.scale ?? 1);
       const range = e?.reach ?? a.spec.reach ?? DEFAULT_REACH;
-      const p = lamp(index, a.key, -1, col, at3, range, a.spec.falloff ?? 2, a.pos, e?.shadow ?? !!a.spec.shadow, a.spec);
+      const p = lamp(index, a.key, -1, col, at3, range, a.spec.falloff ?? 2, a.pos, (e?.shadow ?? a.spec.shadow) !== false, a.spec);
       p.seed = flickerSeed(`${a.key}@${a.where}`);
       if (a.spec.type === 'spot') {
         shineOf(a.q, p.dir);
@@ -344,9 +316,6 @@ export function planRoomLights(cells: readonly RoomLightCell[], cell: number, am
       } else takePoint(p);
     }
   }
-  // The room's parallel light never casts (three's cascades would read a casting directional as one of the sun's and light it
-  // only within the near cascade's band): its shadow is kept in the file, lit without one and counted.
-  if (out.parallel && out.parallel.asked) out.left.shadowsRefused++;
   return out;
 }
 

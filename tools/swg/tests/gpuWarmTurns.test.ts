@@ -52,7 +52,7 @@ let cascades: Any[] = [];
 /** A fresh warm-up of a module's over the stand-in, everything it was told to time forgotten. */
 const warmOf = (mod: Any): Any => {
   mod.WARM_PATCH.applied = true;
-  return mod.installWarm(stand.renderer, stand.native, { shadowNodes: () => cascades, loading: () => screen });
+  return mod.installWarm(stand.renderer, stand.native, { shadowNodes: () => cascades, lampRound: () => null, loading: () => screen });
 };
 type Line = 'now' | 'rooms' | 'street';
 /** A set handed over as `World.gpuReady` does: whole today, a call an object in the code before. */

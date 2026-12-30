@@ -3,7 +3,7 @@
 // debug menu when `roomLights` is picked. Each is set through `tuneRoomLights`, exactly as `__debug.roomLights({ tune })` sets
 // it, so the clamps and the words are the console's own and the line the menu copies out is that helper's own argument
 // (`roomLights({ tune: { lightScale: 3.5 } })`). Feel, the owner's to judge by eye (CLAUDE.md, "Feel is the owner's"); a
-// slider's range is ours. The casting slots' biases and map sizes are technical and have no slider (the console moves them).
+// slider's range is ours. What the lamps' shadows look like is with the lamps' own dials (`lamps/lampDials.ts`).
 //
 // Pure: it imports the tunes and the dials' own types and nothing of the page, so a node test moves every dial through the
 // real tables.

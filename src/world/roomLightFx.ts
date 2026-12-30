@@ -1,8 +1,8 @@
 // The rooms' pool's lights as the effects read them (Map-maker II's wave of the rooms' lights): what `World.fillFxLights` hands
 // the ambient occlusion and the room's air of the room lit now -- its ambient, its parallel light, its eight lamps each with the
-// cell it came from, and the pool's other slots lit (the casting points as points, the spots as points the air glows round and
-// as spots with their cones, which the occlusion takes as spots where the session built any). Out of `world.ts`, so a node test
-// fills the very record from the very pool the world does.
+// cell it came from, and its spots lit (as points the air glows round and as spots with their cones, which the occlusion takes
+// as spots where the session built any). Out of `world.ts`, so a node test fills the very record from the very pool the world
+// does. A lamp's shadow is no part of it: the occlusion takes a shaded spot's light for direct, as it does every flash's.
 //
 // Allocates nothing: the record is the effects' own kept one, every light read by its world matrix.
 //
@@ -15,7 +15,8 @@ import type { RoomLightPool } from './roomLightPool.ts';
 
 /**
  * The lit room's lights from the pool into the effects' record (`rooms.lit`, its building and cell are the caller's): the
- * ambient, the parallel light, the plain lamps with `lampCells` (each lamp's cell, -1 unlit), and the pool's other slots.
+ * ambient, the parallel light, the round lamps with `lampCells` (each lamp's cell, -1 unlit), and the spots, each as a point and
+ * as a spot with the cell it came from (`RoomLightPool.cellsOfSpots`).
  */
 export function fillRoomLightFx(rooms: FxRoomLights, pool: RoomLightPool, lampCells: readonly number[]): void {
   const a = pool.ambient;
@@ -24,23 +25,8 @@ export function fillRoomLightFx(rooms: FxRoomLights, pool: RoomLightPool, lampCe
   setDirectional(rooms.parallel, pool.parallel);
   const points = pool.points;
   for (let i = 0; i < points.length; i++) rooms.pointCount = addPointLight(rooms.points, rooms.pointCount, points[i], lampCells[i]);
-  if (pool.pointShadows.length || pool.spots.length || pool.spotShadows.length) fillRoomExtras(rooms, pool);
-}
-
-/**
- * The pool's other slots lit into the record: the casting points first, as points (`extraPoints` of them), then the spots plain
- * and casting, each as a point and as a spot, every one with the cell it came from (`RoomLightPool.cellsOfExtra`).
- */
-export function fillRoomExtras(rooms: FxRoomLights, pool: RoomLightPool): void {
-  const cells = pool.cellsOfExtra;
-  let k = 0;
-  const ps = pool.pointShadows;
-  for (let i = 0; i < ps.length; i++, k++) rooms.extraCount = addPointLight(rooms.extra, rooms.extraCount, ps[i], cells[k]);
-  rooms.extraPoints = rooms.extraCount;
-  const sp = pool.spots;
-  for (let i = 0; i < sp.length; i++, k++) roomSpot(rooms, sp[i], cells[k]);
-  const ss = pool.spotShadows;
-  for (let i = 0; i < ss.length; i++, k++) roomSpot(rooms, ss[i], cells[k]);
+  const spots = pool.spots;
+  for (let i = 0; i < spots.length; i++) roomSpot(rooms, spots[i], pool.cellsOfSpots[i]);
 }
 
 function roomSpot(rooms: FxRoomLights, l: THREE.SpotLight, cell: number): void {

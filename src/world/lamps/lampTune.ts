@@ -18,8 +18,14 @@ export const LAMP_TUNE = {
   sunDeg: -2,
   /** Metres from the eye at which a lamp is no longer seen: half of a world across, so a town shows from the next hill and from the air. */
   far: 8000,
-  /** Frames a room lamp's shadow may be late by where several want theirs drawn in one frame: 0 is never. */
-  late: 0,
+  /** How dark the shadow of a room's lamp is: 1 takes the whole of the lamp's light away, as a thing in its way does, and what is left is the room's own light from all round and the other lamps. */
+  dark: 1,
+  /** How wide the edge of that shadow is, in texels of the picture it is drawn in: three is the least that shows no steps at any distance, four centimetres on a floor 3 m under its lamp. */
+  soft: 3,
+  /** Texels a side of each of the six pictures of a lamp: at 512 one is a little over a centimetre at 3 m, about a finger. */
+  sharp: 512,
+  /** The most of those pictures drawn anew in one frame, the others a frame or two late: 0 is all that something moved in. */
+  windows: 0,
   /** How much flames flicker, and the light about them with them: 1 is each kind of fire's own shape (`BURN_TUNE` of `world/lightFlicker.ts`), 0 is steady. */
   flames: 1,
 };
@@ -30,6 +36,12 @@ export const LAMP_RANGE = {
   lamp: [0, 4],
   sunDeg: [-12, 10],
   far: [100, 16000],
-  late: [0, 12],
+  dark: [0, 1],
+  soft: [1, 5],
+  sharp: [256, 1024],
+  windows: [0, 48],
   flames: [0, 2],
 } as const;
+
+/** What a number is a whole count of, where it cannot stand between two: pictures are made in these sizes, and there is no half of one. */
+export const LAMP_WHOLE: Partial<Record<keyof typeof LAMP_RANGE, number>> = { sharp: 256, windows: 1 };

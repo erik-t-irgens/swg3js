@@ -569,6 +569,14 @@ export interface GpuRuntime {
   };
   /** The card's half of the land's own long shadows (`gpu/landShadowGpu.ts`), one a session. */
   land(): LandCard;
+  /** How the rooms' lamps read their shadows (`gpu/lampShade.ts`): the sheet they are drawn in, what a light of the rooms' pool is multiplied by, by its row there, and the sheet's picture made again in play with nothing left reading the old one. */
+  readonly lampShades: {
+    read(sheet: import('../world/lamps/lampRead.ts').LampSheetRead | null): void;
+    node(row: number): unknown;
+    swap(old: THREE.DepthTexture, make: () => THREE.DepthTexture): void;
+  };
+  /** That sheet drawn, all its windows in one round (`gpu/lampRound.ts`). */
+  readonly lampRound: import('./gpu/lampRound.ts').LampRound;
   /** The moons and planets under our sky (pass 2, wave 4a, maker B). */
   readonly skyBodies: GpuSkyBodies;
   /** His looks' bakes (pass 2, wave 4b, maker A). */

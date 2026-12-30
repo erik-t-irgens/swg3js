@@ -4,7 +4,7 @@
 // the WebGL `SsaoPass` is made on WebGPU too (its `ShaderMaterial`s are never drawn there), its `prepare` writes its
 // uniforms exactly as on WebGL, and each graph here reads them once a render (`live`, `liveTexture`), a vector or matrix by
 // reference (`ref`), an array's element through its `Float32Array` (`fromArray` into a vector of the graph's own, read once a
-// render: the WebGL pass makes the spots' and casting points' arrays again when the rooms' pool changes shape, so the
+// render: the WebGL pass makes the spots' arrays again when the rooms' pool changes shape, so the
 // array is read through its uniform's `{ value }` at every render, never held). Every number that is not a uniform is the
 // mirror's own (`ssaoMath.ts`) or the WebGL text's literal (`SSAO_GPU_NUMBERS`, held to the text by `gpuSsao.test.ts`).
 //
@@ -33,7 +33,7 @@ import * as TSL from 'three/tsl';
 import { chainMaterial, graph, live, ref, storedOf, type ChainGraph } from './gpuChain.ts';
 import { asShownFB, liveTexture } from './gpuGround.ts';
 import { sunReach } from './sunReach.ts';
-import { FX_MAX_FLASH_LIGHTS, FX_MAX_ROOM_CAST, FX_MAX_ROOM_LIGHTS, FX_MAX_ROOM_SPOTS } from '../fx/lights.ts';
+import { FX_MAX_FLASH_LIGHTS, FX_MAX_ROOM_LIGHTS, FX_MAX_ROOM_SPOTS } from '../fx/lights.ts';
 import {
   SSAO_ALBEDO_CEILING,
   SSAO_CEILING_LOG_MIN,
@@ -235,10 +235,10 @@ export interface SsaoUniforms {
   pU: Record<string, { value: Any }>;
 }
 
-// ---------------------------------------------------------------- the GTAO (`ssao.ts`'s SSAO_GTAO_FRAG, with `ssaoGtaoFrag`'s spots and casting points)
+// ---------------------------------------------------------------- the GTAO (`ssao.ts`'s SSAO_GTAO_FRAG, with `ssaoGtaoFrag`'s spots)
 
 /**
- * The GTAO at half resolution (`full` false) or full. Takes the rooms' spots and casting points always, their counts nought
+ * The GTAO at half resolution (`full` false) or full. Takes the rooms' spots always, their count nought
  * until the pool has such slots (`fillRoomPoolUniforms` writes nothing else), which is the plain text's program then and
  * `ssaoGtaoFrag`'s once the pool has them: one graph for every shape of the pool, nothing built again when it moves.
  */
@@ -287,9 +287,6 @@ export function gtaoGraph(u: SsaoUniforms, full: boolean, reversed: boolean, dep
   const roomSpotDir = Array.from({ length: FX_MAX_ROOM_SPOTS }, (_, i) => element(g.uRoomSpotDir, i, 4));
   const roomSpotCone = Array.from({ length: FX_MAX_ROOM_SPOTS }, (_, i) => element(g.uRoomSpotCone, i, 3));
   const roomSpotCount = live(g.uRoomSpotCount);
-  const roomCastPos = Array.from({ length: FX_MAX_ROOM_CAST }, (_, i) => element(g.uRoomCastPos, i, 4));
-  const roomCastLum = Array.from({ length: FX_MAX_ROOM_CAST }, (_, i) => element(g.uRoomCastLum, i, 2));
-  const roomCastCount = live(g.uRoomCastCount);
 
   const PI = float(N.pi);
   const HALF_PI = float(N.halfPi);
@@ -474,7 +471,7 @@ export function gtaoGraph(u: SsaoUniforms, full: boolean, reversed: boolean, dep
         torch.assign(spotDir.w.mul(c).mul(cone).mul(lightFalloff(d, spotPos.w, spotCone.z)));
       });
     });
-    // The rooms' spots and casting points (`ssaoGtaoFrag`'s), counts nought until the pool has such slots.
+    // The rooms' spots (`ssaoGtaoFrag`'s), their count nought until the pool has such slots.
     const roomSpots = float(0).toVar('swgAoRoomSpots');
     for (let i = 0; i < FX_MAX_ROOM_SPOTS; i++) {
       If(float(i).lessThan(roomSpotCount), () => {
@@ -488,23 +485,12 @@ export function gtaoGraph(u: SsaoUniforms, full: boolean, reversed: boolean, dep
         });
       });
     }
-    const roomCast = float(0).toVar('swgAoRoomCast');
-    for (let i = 0; i < FX_MAX_ROOM_CAST; i++) {
-      If(float(i).lessThan(roomCastCount), () => {
-        const lv = roomCastPos[i].xyz.sub(pw);
-        const d = length(lv);
-        const c = dot(nw, lv).div(max(d, 1e-4));
-        If(c.greaterThan(0), () => {
-          roomCast.addAssign(roomCastLum[i].x.mul(c).mul(lightFalloff(d, roomCastPos[i].w, roomCastLum[i].y)));
-        });
-      });
-    }
     // Which set the pixel took, then the flash pool and the torch in either.
     const indirect = float(skyIndirect).toVar('swgAoIndirect');
     const direct = float(skyDirect).toVar('swgAoDirect');
     If(region.equal(1).and(regionHere.greaterThan(0.5)), () => {
       indirect.assign(roomAmbient);
-      direct.assign(roomParallel.w.mul(max(dot(nw, roomParallel.xyz), 0)).add(roomPoints).add(roomSpots).add(roomCast));
+      direct.assign(roomParallel.w.mul(max(dot(nw, roomParallel.xyz), 0)).add(roomPoints).add(roomSpots));
     });
     direct.addAssign(flashDirect);
     direct.addAssign(torch);
@@ -618,9 +604,6 @@ export function gtaoGraph(u: SsaoUniforms, full: boolean, reversed: boolean, dep
       ...Object.fromEntries(roomSpotDir.map((n, i) => [`uRoomSpotDir{${i}}`, n])),
       ...Object.fromEntries(roomSpotCone.map((n, i) => [`uRoomSpotCone{${i}}`, n])),
       uRoomSpotCount: roomSpotCount,
-      ...Object.fromEntries(roomCastPos.map((n, i) => [`uRoomCastPos{${i}}`, n])),
-      ...Object.fromEntries(roomCastLum.map((n, i) => [`uRoomCastLum{${i}}`, n])),
-      uRoomCastCount: roomCastCount,
     },
     textures: { tLinear, tDepth, tNormal, tRegion, tShadow0: tShadow[0], tShadow1: tShadow[1], tShadow2: tShadow[2] },
   };

@@ -110,6 +110,12 @@ const make = (o: { copy?: string | null; kind?: 'ground' | 'space' | 'copies'; s
       return planRoomLights(CELLS, 1, 0.18, w.shape, e);
     },
     planVersion: () => version,
+    // As the pool answers it, with a place for every lamp that may have one.
+    shadowOf: (key) => {
+      if (!w.shape.shadows) return 'none may';
+      const p = host.plan();
+      return [...(p?.points ?? []), ...(p?.spots ?? [])].find((l) => l.key === key)?.shadow ? 'has' : 'taken';
+    },
     live: (l) => lives.push({ ...l }),
     attached: () => [],
     // The row of ours the aim rests on, as the game's host answers it: the file's own row read back, its layer, and its
@@ -326,16 +332,22 @@ const file = (w: World, k: 'lights' | 'lightsAll') => (w.h.files as Record<strin
 // ---- 3. One of the game's own lights edited at the tool's scope. ----
 
 {
-  const w = make({ shape: roomPoolShape(0, 1) });
+  const w = make({ shape: roomPoolShape(0, 8) });
   w.t.pickKey('g:1:2');
   ok(w.t.pickedKey === 'g:1:2' && w.t.pickedSrc === 'game', "one of the game's own lamps is picked by its key");
+  ok(/, with its shadow$/.test(w.t.pickedLit() ?? ''), `the Selected tab says that it has a shadow (${w.t.pickedLit()})`);
   await w.t.setPicked({ scale: 2 });
-  await w.t.setPicked({ shadow: true });
+  w.t.act('lights:set:shadow', 'false');
+  await w.h.settle();
+  await w.h.settle();
   const e = w.read('lights');
-  ok(e.length === 1 && e[0].kind === 'edit' && e[0].of === 2 && e[0].scale === 2 && e[0].shadow === true && e[0].copy === 'place/house-1', 'scaled and a shadow asked for: one edit row of this copy, merged');
+  ok(e.length === 1 && e[0].kind === 'edit' && e[0].of === 2 && e[0].scale === 2 && e[0].shadow === false && e[0].copy === 'place/house-1', 'scaled and its shadow taken from it: one edit row of this copy, merged');
   const plan = w.host.plan()!;
-  ok(plan.pointShadows.some((l) => l.key === 'g:1:2' && l.shadow), 'the plan casts it in the casting slot built');
-  ok(/casting/.test(w.t.pickedLit() ?? ''), `the Selected tab says why it lights what it does (${w.t.pickedLit()})`);
+  ok(plan.points.some((l) => l.key === 'g:1:2' && !l.shadow) && /shadow taken from it/.test(w.t.pickedLit() ?? ''), `the plan lights it without one, and the Selected tab says why (${w.t.pickedLit()})`);
+  w.t.act('lights:set:shadow', 'true');
+  await w.h.settle();
+  await w.h.settle();
+  ok(w.read('lights')[0].shadow === undefined && w.read('lights')[0].scale === 2, 'given it back, the row says nothing of a shadow, for every lamp has one');
   await w.t.deleteNow();
   ok(w.read('lights')[0].off === true && w.read('lights').length === 1, "Delete on one of the game's own switches it off in the same row");
   w.t.act('lights:clearEdit');
@@ -363,12 +375,12 @@ const file = (w: World, k: 'lights' | 'lightsAll') => (w.h.files as Record<strin
     await v.t.setPicked({ scale: 1.5 });
     ok(warn() === false && v.host.plan()!.points.some((l) => l.key === 'g:1:2'), "a copy's own edit that leaves it lit decides for that copy, whole: marked lit, as the pool lights it");
   }
-  // With no casting slot the shadow is kept and drawn without, and the tool says so.
+  // Where the Graphics page gives no lamp a shadow, one put down with it taken away keeps that in the file, and the tool says how things stand.
   const z = make();
-  await z.t.putDown({ ...presetOf('ceiling-lamp')!, spec: { ...presetOf('ceiling-lamp')!.spec, shadow: true } }, 100, 2.7, -50);
-  ok(z.read('lights')[0].shadow === true, 'a light asking for a shadow keeps it in the file with no casting slot built');
+  await z.t.putDown({ ...presetOf('ceiling-lamp')!, spec: { ...presetOf('ceiling-lamp')!.spec, shadow: false } }, 100, 2.7, -50);
+  ok(z.read('lights')[0].shadow === false, 'a light with its shadow taken away keeps that in the file');
   const sec = z.t.selectedSections().map((s) => s.note ?? '').join(' ');
-  ok(/drawn without one/.test(sec), "the Selected tab says it is drawn without one, and why");
+  ok(/without a shadow, as every lamp \(Graphics/.test(sec), 'and the Selected tab says that no lamp has one now, and where that is set');
 }
 
 // ---- 3b. "Hang it on the row": a light put down over a row of ours hangs on that row, in the row's own frame. ----

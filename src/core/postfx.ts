@@ -273,12 +273,12 @@ export class PostFX {
   }
 
   /**
-   * How many spot slots and casting point slots the rooms' pool has (Map-maker II's wave of the rooms' lights): the ambient
-   * occlusion's program takes them as spots and as points of their own, built again by the next warm-up (behind the curtain
-   * that changed the pool). Nought for both leaves its program the one it always was.
+   * How many spot slots the rooms' pool has (Map-maker II's wave of the rooms' lights): the ambient occlusion's program takes
+   * them as spots, built again by the next warm-up (behind the curtain that changed the pool). Nought leaves its program the one
+   * it always was.
    */
-  setRoomLights(spots: number, cast: number): void {
-    (this.byPassId.get('ssao') as { setRoomLights?: (spots: number, cast: number) => void } | undefined)?.setRoomLights?.(spots, cast);
+  setRoomLights(spots: number): void {
+    (this.byPassId.get('ssao') as { setRoomLights?: (spots: number) => void } | undefined)?.setRoomLights?.(spots);
   }
 
   /**
