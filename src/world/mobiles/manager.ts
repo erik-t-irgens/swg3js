@@ -36,6 +36,7 @@ import { GAIT_LIMITS, moveSpeeds, type GaitLimits } from './gait';
 import { LOD_TUNE, lodTier, type LodInput, type LodTier, type LodTune } from './lod';
 // How much of the screen each body covers, and what that thins of how it is drawn (the performance pass's third wave).
 import { CROWD_PARTS, CROWD_SWITCHES, CrowdRecord, CrowdView, crowdInput, shareScale, smallPartsHidden } from './crowd.ts';
+import { castBody } from './shade.ts';
 import { reachesCascades } from '../bodyCull.ts';
 import { STEP_STATS, STEP_TUNE, tuneStep, type StepTune } from './stepUp.ts';
 import { keepsSpot, PERCH_TUNE, perchesAgain, perchNear, perchSpawn, perchStep, perchSurface, perchTimedOut, tunePerch, type PerchTune } from './perch.ts';
@@ -1328,13 +1329,8 @@ export class MobileManager {
       const cast = tier.castShadow && !m.hologram;
       if (ctx.now - held.lastShadow >= SHADOW_EVERY || held.cast === null || (cast && held.cast === false)) {
         held.lastShadow = ctx.now;
-        const meshes = m.meshes;
-        let differs = held.cast !== cast;
-        for (let k = 0; !differs && k < meshes.length; k++) if (meshes[k].castShadow !== cast) differs = true;
-        if (differs) {
-          for (let k = 0; k < meshes.length; k++) meshes[k].castShadow = cast;
-          held.cast = cast;
-        }
+        castBody(m.meshes, m.shade, cast);
+        held.cast = cast;
       }
       m.update(dt, ctx, tier);
     }
@@ -1800,7 +1796,7 @@ export class MobileManager {
         onScreen,
         nearScreen,
         visible: m.group.visible,
-        castShadow: m.meshes.some((x) => x.castShadow),
+        castShadow: m.casts,
         tier: m.tier?.name ?? null,
         // Its rooms as the portal renderer last saw them: 0 unseen, 1 seen, 2 one room past a seen one, -1 left to the frustum.
         room: this.deps.roomSeen ? this.deps.roomSeen(m.group) : -1,

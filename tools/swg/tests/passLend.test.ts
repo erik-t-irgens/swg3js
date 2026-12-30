@@ -33,7 +33,7 @@ const ACTOR = 31;
 const stand = standIn();
 const warmModule: Any = await import('../../../src/core/gpu/patchWarm.ts');
 warmModule.WARM_PATCH.applied = true;
-const warm: Any = warmModule.installWarm(stand.renderer, stand.native, { shadowNodes: () => [], loading: () => false });
+const warm: Any = warmModule.installWarm(stand.renderer, stand.native, { shadowNodes: () => [], lampRound: () => null, loading: () => false });
 
 /** The world as far as a compile goes: its own methods, off the text of `world.ts`, over a scene and a rooms' proxy. */
 function worldOf(src: string, lend: typeof lendLayer = lendLayer): { World: Any; scene: THREE.Scene; rooms: THREE.Scene } {

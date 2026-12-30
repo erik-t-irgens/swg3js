@@ -94,6 +94,8 @@ import { CLOUD_CLOCK, CLOUD_IN, CLOUD_RUN, cloudClockStep, cloudDialsFor, clouds
 // The sky and light fix round (maker L): the lights the player carries, their nodes registered with three as this module
 // loads, before any material is built (`carriedLights.ts`).
 import { CARRIED_LIGHTS } from './carriedLights.ts';
+import { LAMP_SHADES, swapSheet } from './lampShade.ts';
+import { LampRound } from './lampRound.ts';
 import { LandShadowCard } from './landShadowGpu.ts';
 // Pass 2, wave 6 (maker K): a lost device said on the screen.
 import { showDeviceLost } from '../../ui/deviceLost.ts';
@@ -306,8 +308,10 @@ export async function startWebGPU(canvas: HTMLCanvasElement, opts: { reversedDep
   }
   // Three's own compileAsync, kept before the runtime stands in for it, and the warm-up over it (item 9).
   const nativeCompileAsync = renderer.compileAsync.bind(renderer);
+  const lampRound = new LampRound(renderer);
   const warm = installWarm(renderer, nativeCompileAsync, {
     shadowNodes: () => ((sunNow?.node as Any)?._shadowNodes ?? []) as Any[],
+    lampRound: () => lampRound.pass(),
     loading: () => loadingNow,
   });
   RT_HOOKS.compile = (_r, scene, camera, target) => warm.compile(scene, camera, target);
@@ -426,6 +430,14 @@ export async function startWebGPU(canvas: HTMLCanvasElement, opts: { reversedDep
     },
     // The sky and light fix round (maker L): the effects' pool light and the flashlight, drawn times the eye's compensation.
     carried: CARRIED_LIGHTS,
+    lampShades: {
+      ...LAMP_SHADES,
+      swap(old, make) {
+        swapSheet(renderer, old, make, () => lampRound.refit());
+        bundles.relight();
+      },
+    },
+    lampRound,
     // The land's own long shadows (`landShadowGpu.ts`): one a session, whose one picture every lit program is bound to.
     land: () => (landNow ??= new LandShadowCard(renderer, () => bundles.relight())),
     // Pass 2, wave 4a (maker B): the moons and planets (`src/sky/bodies/skyBody.ts`), one set a sky, made behind its screen.

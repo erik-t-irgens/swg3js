@@ -20,7 +20,7 @@
 // `all` (the shared file alone) every copy anywhere; the narrowest wins (`src/world/roomLightEdits.ts`). Its kind says what it
 // does: **`edit`** one light of the room -- one of the game's own by its index in the cell's own list (`of`, a number), or one
 // added at a wider scope by its row's id (`of`, a string) -- switched `off`, its brightness `scale`d, its `color` or its
-// `reach` put in place of its own, a `shadow` asked for or taken back; **`fill`** the room's fill (its ambient): its own `color` in place of the cell's and a
+// `reach` put in place of its own, its `shadow` taken from it or given back; **`fill`** the room's fill (its ambient): its own `color` in place of the cell's and a
 // `scale`; **`light`** a light added (`src/story/lightSpec.ts`), at `pos` in the building's own frame (so every copy of its
 // scope gets it in its own place) and turned by `q` (`[w, x, y, z]`, a spot's or a directional's way, absent for straight
 // down). A light whose scope is `outdoor` stands at `pos` in the file's own frame (raw on a planet, the game's in space), `y`
@@ -91,7 +91,7 @@ export interface LightRow {
   brightness?: number;
   falloff?: number;
   cone?: [number, number];
-  /** A light's own (true, or absent); an edit's asked for or taken back. */
+  /** A light's own (false, or absent: it has one); an edit's taken from it, or given back where a wider scope took it. */
   shadow?: boolean;
   flicker?: LightSpec['flicker'];
   pos?: [number, number, number];
@@ -219,7 +219,7 @@ export function readLightRow(v: unknown, shared: boolean, unknown: string[] = []
       if (r === undefined || r < L.reachLeast || r > L.reachMost) return `its reach is ${L.reachLeast} to ${L.reachMost} m`;
       row.reach = r;
     }
-    // A shadow asked for (a game lamp's) or taken back (an added light's, for this scope alone): both are words of their own.
+    // A shadow taken from a lamp, or given back at this scope where a wider one took it: both are words of their own.
     if (o.shadow !== undefined) {
       if (o.shadow !== true && o.shadow !== false) return 'its shadow is true or false';
       row.shadow = o.shadow;
@@ -273,7 +273,7 @@ export function specOfRow(r: LightRow): LightSpec | null {
   if (r.reach !== undefined) s.reach = r.reach;
   if (r.falloff !== undefined) s.falloff = r.falloff;
   if (r.cone) s.cone = r.cone;
-  if (r.shadow) s.shadow = true;
+  if (r.shadow === false) s.shadow = false;
   if (r.flicker) s.flicker = r.flicker;
   return s;
 }

@@ -2,26 +2,23 @@
 // shape and never added to or taken from the scene in play, and what puts a plan on them (`apply`) and moves them a frame
 // (`step`). Out of `world.ts`, so a node test puts the very plan on the very lights the world does.
 //
-// **The one hard rule**: three keys every lit program on how many point, spot and directional lights a pass has and on how many
-// of each cast shadows. So the shape -- the eight plain points the pool always had, the point slots that cast, the spot slots
-// plain and casting -- is changed only by `setShape`, behind a loading screen or a curtain with the rebuild said in words, and
-// nothing else here ever adds a light, takes one away or flips a `castShadow`. Every edit the owner makes inside the shape
-// moves uniforms and places alone.
+// **The one hard rule**: three keys every lit program on how many point, spot and directional lights a pass has and on which of
+// them cast. So the shape -- the eight points the pool always had, the spot slots, and whether lamps may have shadows at all --
+// is changed only by `setShape`, behind a loading screen or a curtain with the rebuild said in words, and nothing else here
+// ever adds a light, takes one away or flips a `castShadow`. Every edit the owner makes inside the shape moves uniforms and
+// places alone.
 //
-// **A casting slot's map is drawn only when the portal renderer asks for it**: its `autoUpdate` is false from the moment it is
-// made and never written again. Of the slots a plan lit (`litCasters`) the lit building's own pass asks for those whose light
-// falls on something in the picture and has something new to show (`lamps/keptShadows.ts`), with its rooms and the bodies
-// standing in them shown; on WebGL the rooms' own shadow pass (`PortalRenderer.renderRoomShadows`) asks for every one. A slot
-// nothing lights stands at nought with its map kept. Every slot's map is made at the next shadow draw after it is
-// (`firstMaps`, and every warm-up's draw of the stand-ins, `drawShadowsOnly`), because a casting light's sampler with no map
-// behind it throws the whole draw away (the effects' lesson). Its shadow camera's far plane is never written here: three takes
-// it from the light's `distance` and works the projection out again only when the two differ, so a far written beside the
-// distance kept the projection of the first range the map was drawn at.
+// **Every lamp may have a shadow, and none has a map of its own**: all of them read the one sheet of the lamps' shadows
+// (`lamps/lampSheet.ts`) by a node this pool hangs on each light where three looks for one (`shadow.shadowNode`,
+// `core/gpu/lampShade.ts`), so three draws no map for any. As a plan is put on, each slot it lit is told to the sheet with its
+// light (`ask`), and the sheet says as one walks which of them have one of its places. What holds a lamp must not shade it, so
+// a lamp is told with where its shadow begins and from which place it is seen (`lamps/lampHold.ts`): worked out over the
+// house's own shapes in a worker, once a kind of house, and a lamp still waiting for it lights without a shadow till then. One
+// that stands in no room at all is never told: it lights as it always did.
 //
 // **The room's parallel light never casts**: three's cascades read every casting directional light in a pass as one of the
 // sun's (its `lights_fragment_begin` lights cascade i only within that cascade's band of depth), so a room's casting
-// directional would light only the near cascade's sixteen metres. A directional's `shadow` is kept in the file, and counted
-// where it asks (`left.shadowsRefused`).
+// directional would light only the near cascade's sixteen metres.
 //
 // With the default shape (`DEFAULT_POOL`) and a plan with no edits, `apply` writes exactly the values the world's own lines
 // wrote before the wave (held by a node test against them), and `step` writes nothing: no light flickers, none moves.
@@ -32,44 +29,46 @@
 import * as THREE from 'three';
 import { DEFAULT_POOL, ROOM_LIGHT_TUNE, type PlannedLamp, type PlannedParallel, type PoolShape, type RoomLightsPlanned } from './roomLights.ts';
 import { FLICKER_TUNE, flickerAsk, flickerIn } from './lightFlicker.ts';
+import type { Held } from './lamps/lampHolds.ts';
+import type { LampSheetAsk } from './lamps/lampRead.ts';
 
-/**
- * The casting slots' own numbers (ours, technical rather than feel, live through `__debug.roomLights({ tune: { shadow } })`):
- * a point's six faces and a spot's one map at this many texels a side (read as a slot is made, so a new size takes the next
- * time the Graphics page's two settings build the pool again), their biases, and the near plane.
- */
-export const ROOM_SHADOW_TUNE = {
-  pointMap: 512,
-  spotMap: 1024,
-  pointBias: -0.004,
-  spotBias: -0.0006,
-  normalBias: 0.02,
-  near: 0.1,
-};
+/** The most spot slots the Graphics page builds. */
+export const ROOM_POOL_SPOTS = 4;
+/** How many lamps may have a shadow at once, as the Graphics page offers it. */
+export const LAMP_SHADOWS: readonly number[] = [0, 2, 4, 8];
 
-/** How many casting slots of each kind the Graphics page's setting builds, and how many spot slots; `roomPoolShape` makes the shape. */
-export const ROOM_POOL_LIMITS = { spots: 4, shadows: 2 };
+/** The offered number nearest above what is asked: one kept from when there was a 1 is 2. */
+export function lampShadowsFor(asked: number): number {
+  for (const n of LAMP_SHADOWS) if (asked <= n) return n;
+  return LAMP_SHADOWS[LAMP_SHADOWS.length - 1];
+}
 
-/**
- * The pool's shape for the Graphics page's two settings: `spots` spot slots in all, of which as many as `shadows` cast (never
- * more than there are spots), and `shadows` casting point slots beside the eight plain points. "Room lamps 2, Room light
- * shadows 1" is one plain spot, one casting spot and a casting point.
- */
+/** The pool's shape for the Graphics page's two settings: `spots` spot slots beside the eight points, and `shadows` lamps with a shadow at once. */
 export function roomPoolShape(spots: number, shadows: number): PoolShape {
-  const s = Math.max(0, Math.min(ROOM_POOL_LIMITS.spots, Math.floor(spots)));
-  const c = Math.max(0, Math.min(ROOM_POOL_LIMITS.shadows, Math.floor(shadows)));
-  const sc = Math.min(c, s);
-  return { points: DEFAULT_POOL.points, pointShadows: c, spots: s - sc, spotShadows: sc };
+  return { points: DEFAULT_POOL.points, spots: Math.max(0, Math.min(ROOM_POOL_SPOTS, Math.floor(spots))), shadows: lampShadowsFor(shadows) };
 }
 
 /** Whether two shapes are one. */
 export function sameShape(a: Readonly<PoolShape>, b: Readonly<PoolShape>): boolean {
-  return a.points === b.points && a.pointShadows === b.pointShadows && a.spots === b.spots && a.spotShadows === b.spotShadows;
+  return a.points === b.points && a.spots === b.spots && a.shadows === b.shadows;
+}
+
+/** What the pool is handed to give its lamps shadows: the sheet they are drawn in, what a light is multiplied by to read it (by its row there), and what holds a lamp of the lit house. */
+export interface PoolShadows {
+  sheet: LampSheetAsk;
+  node(row: number): unknown;
+  /** What holds a lamp of a room of the lit house, by its place there and how far it shines: a record that says when it is ready. */
+  hold(cell: number, x: number, y: number, z: number, range: number): Held;
 }
 
 /** A slot lit by a plan: what it holds, so a frame can move it. */
 interface Slot {
   light: THREE.PointLight | THREE.SpotLight | THREE.DirectionalLight;
+  /** Its row in the sheet of the lamps' shadows: the points' first, the spots' after them, -1 for the parallel light. */
+  row: number;
+  /** What holds its lamp, null for a lamp that has no shadow to get; `waits` until that is known and told to the sheet. */
+  hold: Held | null;
+  waits: boolean;
   /** The key of what it holds ('' unlit), the cell it came from (-1 unlit). */
   key: string;
   cell: number;
@@ -99,29 +98,24 @@ export class RoomLightPool {
   readonly points: THREE.PointLight[];
   readonly parallel: THREE.DirectionalLight;
   readonly ambient: THREE.AmbientLight;
-  pointShadows: THREE.PointLight[] = [];
   spots: THREE.SpotLight[] = [];
-  spotShadows: THREE.SpotLight[] = [];
   shape: PoolShape = { ...DEFAULT_POOL };
-  /** Every slot that is not a plain point, in the order the plan fills them: casting points, spots, casting spots. */
-  private extra: Slot[] = [];
-  /** The plain points' and the parallel light's slots. */
+  /** The spots' slots, in the order the plan fills them. */
+  private spotSlots: Slot[] = [];
+  /** The points' and the parallel light's slots. */
   private readonly pointSlots: Slot[];
   private parallelSlot: Slot;
-  /**
-   * The casting slots (`casters()`, kept: it is walked every frame), and of them the ones the last plan lit, the first `litN` of
-   * `litCasters`, which are the ones the portal renderer may ask a map of. Made again by `setShape`; nothing is made a frame.
-   */
-  casterList: (THREE.PointLight | THREE.SpotLight)[] = [];
-  litCasters: (THREE.PointLight | THREE.SpotLight)[] = [];
-  litN = 0;
+  /** Where the lamps' shadows come from; null on WebGL and in a world with no portal renderer, where no lamp has one. */
+  private shadows: PoolShadows | null = null;
+  /** How many lit lamps still wait for what holds them to be worked out. */
+  private waiting = 0;
   /** Whether any lit slot flickers or follows something (a frame has work to do). */
   private moving = false;
   /** The building's matrix the last plan was put on with (a frame's move reads it). */
   private readonly matrix = new THREE.Matrix4();
   private readonly ask = flickerAsk();
-  /** The cell each of the other slots was lit from, in their order (casting points, spots, casting spots), -1 unlit: the effects' read. */
-  readonly cellsOfExtra = new Int32Array(16).fill(-1);
+  /** The cell each spot was lit from, in their order, -1 unlit: the effects' read. */
+  readonly cellsOfSpots = new Int32Array(ROOM_POOL_SPOTS).fill(-1);
   /** The light the world editor's hand is moving now, by key, and where it stands in the building's frame ('' for none). */
   liveKey = '';
   readonly livePos = new THREE.Vector3();
@@ -133,81 +127,62 @@ export class RoomLightPool {
     this.points = points;
     this.parallel = parallel;
     this.ambient = ambient;
-    this.pointSlots = points.map((l) => slot(l));
-    this.parallelSlot = slot(parallel);
+    this.pointSlots = points.map((l, i) => slot(l, i));
+    this.parallelSlot = slot(parallel, -1);
   }
 
   /** Every light of the pool (the shape's), for whatever must walk them all: the dimming, the console. */
   all(): THREE.Light[] {
-    return [...this.points, ...this.pointShadows, ...this.spots, ...this.spotShadows, this.parallel];
+    return [...this.points, ...this.spots, this.parallel];
   }
 
   /**
-   * The shape changed (the Graphics page's two settings), its lights added to or taken from `scene` on `layer`: **only behind
-   * a loading screen or a curtain**, whose sweep builds every program again. Answers whether anything changed.
+   * Where the lamps' shadows come from, handed in once as the world meets the portal renderer, before any program is built; null
+   * where there is none. The sheet is told how many lamps the shape gives a shadow.
+   */
+  useShadows(from: PoolShadows | null): void {
+    this.shadows = from;
+    from?.sheet.setLamps(this.shape.shadows);
+    this.hangShadows();
+  }
+
+  /** Each light told whether it casts, and given what it is multiplied by where it does: three draws no map for a light with a node of its own there. */
+  private hangShadows(): void {
+    const from = this.casting ? this.shadows : null;
+    const hang = (l: THREE.PointLight | THREE.SpotLight, row: number): void => {
+      l.castShadow = from !== null;
+      (l.shadow as unknown as { shadowNode: unknown }).shadowNode = from !== null ? from.node(row) : null;
+    };
+    for (let i = 0; i < this.points.length; i++) hang(this.points[i], i);
+    for (let i = 0; i < this.spots.length; i++) hang(this.spots[i], this.points.length + i);
+  }
+
+  /**
+   * The shape changed (the Graphics page's two settings), its spots added to or taken from `scene` on `layer` and its lamps'
+   * shadows begun or ended: **only behind a loading screen or a curtain**, whose sweep builds every program again. Answers
+   * whether anything changed.
    */
   setShape(shape: PoolShape, scene: THREE.Object3D, layer: number): boolean {
     if (sameShape(shape, this.shape)) return false;
     this.clear();
-    const resize = <L extends THREE.Light>(list: L[], n: number, make: () => L): L[] => {
-      while (list.length > n) {
-        const l = list.pop()!;
-        scene.remove(l);
-        if ((l as unknown as { target?: THREE.Object3D }).target) scene.remove((l as unknown as { target: THREE.Object3D }).target);
-        l.dispose();
-      }
-      while (list.length < n) {
-        const l = make();
-        l.layers.set(layer);
-        scene.add(l);
-        const target = (l as unknown as { target?: THREE.Object3D }).target;
-        if (target) {
-          target.layers.set(layer);
-          scene.add(target);
-        }
-        list.push(l);
-      }
-      return list;
-    };
-    const T = ROOM_SHADOW_TUNE;
-    resize(this.pointShadows, shape.pointShadows, () => {
-      const l = new THREE.PointLight(0xffffff, 0, 1, 2);
-      l.castShadow = true;
-      l.shadow.mapSize.set(T.pointMap, T.pointMap);
-      l.shadow.bias = T.pointBias;
-      l.shadow.normalBias = T.normalBias;
-      l.shadow.camera.near = T.near;
-      l.shadow.autoUpdate = false;
-      return l;
-    });
-    resize(this.spots, shape.spots, () => new THREE.SpotLight(0xffffff, 0, 1, Math.PI / 6, 0, 2));
-    resize(this.spotShadows, shape.spotShadows, () => {
+    const list = this.spots;
+    while (list.length > shape.spots) {
+      const l = list.pop()!;
+      scene.remove(l, l.target);
+      l.dispose();
+    }
+    while (list.length < shape.spots) {
       const l = new THREE.SpotLight(0xffffff, 0, 1, Math.PI / 6, 0, 2);
-      l.castShadow = true;
-      l.shadow.mapSize.set(T.spotMap, T.spotMap);
-      l.shadow.bias = T.spotBias;
-      l.shadow.normalBias = T.normalBias;
-      l.shadow.camera.near = T.near;
-      l.shadow.autoUpdate = false;
-      return l;
-    });
-    this.extra = [...this.pointShadows.map((l) => slot(l)), ...this.spots.map((l) => slot(l)), ...this.spotShadows.map((l) => slot(l))];
-    this.casterList = [...this.pointShadows, ...this.spotShadows];
-    this.litCasters = new Array(this.casterList.length);
-    this.litN = 0;
+      l.layers.set(layer);
+      l.target.layers.set(layer);
+      scene.add(l, l.target);
+      list.push(l);
+    }
+    this.spotSlots = list.map((l, i) => slot(l, this.points.length + i));
     this.shape = { ...shape };
-    this.firstMaps();
+    this.shadows?.sheet.setLamps(shape.shadows);
+    this.hangShadows();
     return true;
-  }
-
-  /** Every casting slot's map drawn once at the next shadow draw (the warm-up's), then held: a sampler with no map throws the draw away. */
-  firstMaps(): void {
-    for (const l of this.casterList) l.shadow.needsUpdate = true;
-  }
-
-  /** The casting slots. */
-  casters(): (THREE.PointLight | THREE.SpotLight)[] {
-    return [...this.casterList];
   }
 
   /**
@@ -234,25 +209,26 @@ export class RoomLightPool {
     return false;
   }
 
-  /** Whether a frame has anything to do: a lit slot flickers or follows something, or the editor's hand holds one. */
+  /** Whether a frame has anything to do: a lit slot flickers or follows something, the editor's hand holds one, or a lamp waits for its shadow. */
   get needsStep(): boolean {
-    return this.moving || this.liveKey !== '';
+    return this.moving || this.liveKey !== '' || this.waiting > 0;
   }
 
-  /** Whether any casting slot is lit now (the rooms' shadow pass then draws its map with the lit building's rooms): `litN` above nought. */
+  /** Whether lamps may have shadows now (the sheet is then drawn with the lit house's rooms): asked of the sheet, which has no windows where its round cannot be drawn. */
   get casting(): boolean {
-    return this.litN > 0;
+    return this.shadows !== null && this.shadows.sheet.windows > 0;
   }
 
   /** Every light at nought and every slot unlit: no room is lit. */
   clear(): void {
     for (const s of this.pointSlots) unlight(s);
     unlight(this.parallelSlot);
-    for (const s of this.extra) unlight(s);
-    this.cellsOfExtra.fill(-1);
+    for (const s of this.spotSlots) unlight(s);
+    this.cellsOfSpots.fill(-1);
     this.ambient.intensity = 0;
     this.moving = false;
-    this.litN = 0;
+    this.waiting = 0;
+    this.shadows?.sheet.askNone();
   }
 
   /**
@@ -273,13 +249,10 @@ export class RoomLightPool {
       cells[i] = pt.cell;
       this.putLamp(this.pointSlots[i], pt, matrix, 9 * pt.at3 * T.lightScale);
     }
-    let k = 0;
-    for (let i = 0; i < plan.pointShadows.length && i < this.pointShadows.length; i++) this.putLamp(this.extra[k + i], plan.pointShadows[i], matrix, 9 * plan.pointShadows[i].at3 * T.lightScale);
-    k += this.pointShadows.length;
-    for (let i = 0; i < plan.spots.length && i < this.spots.length; i++) this.putLamp(this.extra[k + i], plan.spots[i], matrix, 9 * plan.spots[i].at3 * T.lightScale);
-    k += this.spots.length;
-    for (let i = 0; i < plan.spotShadows.length && i < this.spotShadows.length; i++) this.putLamp(this.extra[k + i], plan.spotShadows[i], matrix, 9 * plan.spotShadows[i].at3 * T.lightScale);
-    for (let i = 0; i < this.extra.length && i < this.cellsOfExtra.length; i++) this.cellsOfExtra[i] = this.extra[i].cell;
+    for (let i = 0; i < plan.spots.length && i < this.spotSlots.length; i++) {
+      this.putLamp(this.spotSlots[i], plan.spots[i], matrix, 9 * plan.spots[i].at3 * T.lightScale);
+      this.cellsOfSpots[i] = plan.spots[i].cell;
+    }
     this.ambient.color.setRGB(plan.ambient[0], plan.ambient[1], plan.ambient[2]);
     this.ambient.intensity = T.ambientScale;
   }
@@ -316,16 +289,39 @@ export class RoomLightPool {
       spot.target.position.copy(light.position).add(tDir);
       spot.target.updateMatrixWorld();
     }
-    // A casting slot lit: its map is the portal renderer's to ask for from now on (`litCasters`). Its shadow camera's far plane is
-    // three's to set, from the `distance` above: written here beside it, three's own test of the two never found them apart and
-    // the projection kept the far of the first range the map was drawn at.
-    if (light.castShadow) this.litCasters[this.litN++] = light;
     s.key = pt.key;
     s.cell = pt.cell;
     s.base = intensity;
     s.pos.set(pt.pos[0], pt.pos[1], pt.pos[2]);
     s.dir.set(pt.dir[0], pt.dir[1], pt.dir[2]);
     this.motion(s, pt.flicker, pt.rate, pt.depth, pt.seed);
+    if (!pt.shadow || !this.casting) return;
+    s.hold = this.shadows!.hold(pt.cell, pt.pos[0], pt.pos[1], pt.pos[2], pt.range);
+    if (s.hold.ready) this.askShadow(s, false);
+    else {
+      s.waits = true;
+      this.waiting++;
+    }
+  }
+
+  /** A lit slot told to the sheet with what holds its lamp, but for a lamp that stands in no room; `late` where its light already burns. */
+  private askShadow(s: Slot, late: boolean): void {
+    const h = s.hold!;
+    if (h.none) return;
+    // The house's own axes turned to the world's.
+    const m = this.matrix.elements;
+    this.shadows!.sheet.ask(s.row, s.key, s.light as THREE.PointLight | THREE.SpotLight, h.near, m[0] * h.x + m[4] * h.y + m[8] * h.z, m[1] * h.x + m[5] * h.y + m[9] * h.z, m[2] * h.x + m[6] * h.y + m[10] * h.z, late);
+  }
+
+  /** The lamps that waited and whose hold is known by now, told to the sheet. */
+  private askWaiting(list: readonly Slot[]): void {
+    for (let i = 0; i < list.length; i++) {
+      const s = list[i];
+      if (!s.waits || !s.hold!.ready) continue;
+      s.waits = false;
+      this.waiting--;
+      this.askShadow(s, true);
+    }
   }
 
   private motion(s: Slot, flicker: number, rate: number, depth: number, seed: number): void {
@@ -345,7 +341,7 @@ export class RoomLightPool {
       found = true;
     };
     for (const s of this.pointSlots) visit(s);
-    for (const s of this.extra) visit(s);
+    for (const s of this.spotSlots) visit(s);
     if (m && found) this.moving = true;
     return found;
   }
@@ -359,9 +355,13 @@ export class RoomLightPool {
     // The shared clock's seconds in a kept record (`clock.t`, written by the world from its one read of the clock a frame,
     // `World.readWalk`), so no number crosses a call a frame; a number handed in (a test, the console) is written there first.
     if (seconds === seconds) this.clock.t = seconds;
+    if (this.waiting > 0) {
+      this.askWaiting(this.pointSlots);
+      this.askWaiting(this.spotSlots);
+    }
     if (!this.moving && !this.liveKey) return;
     for (let i = 0; i < this.pointSlots.length; i++) this.stepSlot(this.pointSlots[i]);
-    for (let i = 0; i < this.extra.length; i++) this.stepSlot(this.extra[i]);
+    for (let i = 0; i < this.spotSlots.length; i++) this.stepSlot(this.spotSlots[i]);
     this.stepSlot(this.parallelSlot);
   }
 
@@ -401,48 +401,58 @@ export class RoomLightPool {
     }
   }
 
-  /**
-   * The casting slots' biases and near plane written again from `ROOM_SHADOW_TUNE` (a console move of them): uniforms alone,
-   * nothing compiles. A map's size is read only as a slot is made (the next curtain).
-   */
-  retuneShadows(): void {
-    const T = ROOM_SHADOW_TUNE;
-    for (const l of this.pointShadows) {
-      l.shadow.bias = T.pointBias;
-      l.shadow.normalBias = T.normalBias;
-      l.shadow.camera.near = T.near;
-      l.shadow.camera.updateProjectionMatrix();
+  /** What the lit slot of `key` has of a shadow now: whether it has one, none of the places there are, or none at all because no lamp may, an edit took it, it stands in no room, or what holds it is not known yet. */
+  shadowOf(key: string): LampShadowSaid {
+    if (!this.casting) return 'none may';
+    for (const list of [this.pointSlots, this.spotSlots]) {
+      for (const s of list) {
+        if (s.key !== key) continue;
+        if (s.waits) return 'waits';
+        if (!s.hold) return 'taken';
+        if (s.hold.none) return 'in no room';
+        return this.shadows!.sheet.row[s.row * 4] >= 0 ? 'has' : 'no place';
+      }
     }
-    for (const l of this.spotShadows) {
-      l.shadow.bias = T.spotBias;
-      l.shadow.normalBias = T.normalBias;
-      l.shadow.camera.near = T.near;
-      l.shadow.camera.updateProjectionMatrix();
-    }
-    // A bias is read where a map is, so no map is drawn again for one; a new near plane is told by the portal renderer and has the lit ones' drawn again at the next frame, an unlit one's at its next.
+    return 'taken';
   }
 
-  /** What each slot holds, for the console: its kind, key, cell, intensity as planned and now, and whether it casts. */
-  report(): { kind: string; key: string; cell: number; base: number; now: number; casting: boolean }[] {
-    const out: { kind: string; key: string; cell: number; base: number; now: number; casting: boolean }[] = [];
+  /** What each slot holds, for the console: its kind, key, cell, intensity as planned and now, its shadow, and what holds its lamp. */
+  report(): PoolSlotSaid[] {
+    const out: PoolSlotSaid[] = [];
     const add = (kind: string, s: Slot): void => {
       if (!s.key) return;
-      const l = s.light as THREE.Light & { castShadow: boolean };
-      out.push({ kind, key: s.key, cell: s.cell, base: round(s.base), now: round(l.intensity), casting: !!l.castShadow });
+      const h = s.hold;
+      out.push({ kind, key: s.key, cell: s.cell, base: round(s.base), now: round(s.light.intensity), ...(s.row >= 0 ? { shadow: this.shadowOf(s.key) } : {}), ...(h?.ready ? { begins: h.near, seenFrom: [round(h.x), round(h.y), round(h.z)], letsThrough: [round(h.before), round(h.after)] } : {}) });
     };
     add('parallel', this.parallelSlot);
     for (const s of this.pointSlots) add('point', s);
-    for (const s of this.extra) add((s.light as THREE.SpotLight).isSpotLight ? 'spot' : 'point', s);
+    for (const s of this.spotSlots) add('spot', s);
     return out;
   }
+}
+
+/** What a lamp has of a shadow (`shadowOf`). */
+export type LampShadowSaid = 'has' | 'no place' | 'waits' | 'in no room' | 'taken' | 'none may';
+
+/** A lit slot as the console reads it: where its shadow begins (metres from its eye), how far off the lamp that eye is (the house's axes), and the share of its light on its room a shadow lets through from the lamp itself and from there. */
+export interface PoolSlotSaid {
+  kind: string;
+  key: string;
+  cell: number;
+  base: number;
+  now: number;
+  shadow?: LampShadowSaid;
+  begins?: number;
+  seenFrom?: number[];
+  letsThrough?: number[];
 }
 
 function round(v: number): number {
   return Math.round(v * 1000) / 1000;
 }
 
-function slot(light: THREE.PointLight | THREE.SpotLight | THREE.DirectionalLight): Slot {
-  return { light, key: '', cell: -1, base: 0.5, flicker: 0, rate: 0.5, depth: 0.5, seed: 0, pos: new THREE.Vector3(), dir: new THREE.Vector3(0, -1, 0), follow: null };
+function slot(light: THREE.PointLight | THREE.SpotLight | THREE.DirectionalLight, row: number): Slot {
+  return { light, row, hold: null, waits: false, key: '', cell: -1, base: 0.5, flicker: 0, rate: 0.5, depth: 0.5, seed: 0, pos: new THREE.Vector3(), dir: new THREE.Vector3(0, -1, 0), follow: null };
 }
 
 function unlight(s: Slot): void {
@@ -451,6 +461,8 @@ function unlight(s: Slot): void {
   s.cell = -1;
   s.flicker = 0;
   s.follow = null;
+  s.hold = null;
+  s.waits = false;
 }
 
 /** Each live number the console and the sliders may move, with the range it is held to (ours: no number past it reads sensibly). */
@@ -468,14 +480,6 @@ const FLICKER_RANGES: Record<string, [number, number]> = {
   brokenShare: [0, 1],
   brokenDrop: [0, 1],
   brokenStutter: [0, 30],
-};
-const SHADOW_RANGES: Record<string, [number, number]> = {
-  pointMap: [64, 4096],
-  spotMap: [64, 4096],
-  pointBias: [-0.1, 0.1],
-  spotBias: [-0.1, 0.1],
-  normalBias: [0, 1],
-  near: [0.01, 5],
 };
 
 /** One group of numbers moved: each key the target has, a number, held to its range; anything else said back. */
@@ -507,34 +511,22 @@ function tuneGroup(target: Record<string, number>, ranges: Record<string, [numbe
 
 /**
  * `__debug.roomLights({ tune })` (Map-maker II's wave of the rooms' lights): the rooms' global dials moved in memory, never
- * saved -- `lightScale`, `ambientScale`, `ambientFloor`, `parallel`, `parallelBack` (`ROOM_LIGHT_TUNE`), `flicker: { ... }`
- * (`FLICKER_TUNE`) and `shadow: { ... }` (`ROOM_SHADOW_TUNE`; the maps' sizes take the next curtain). Every move plans the lit
- * room again (`version`), uniforms and places alone; `pool` writes a moved shadow number onto the casting slots standing.
- * Answers what was said.
+ * saved -- `lightScale`, `ambientScale`, `ambientFloor`, `parallel`, `parallelBack` (`ROOM_LIGHT_TUNE`) and `flicker: { ... }`
+ * (`FLICKER_TUNE`). Every move plans the lit room again (`version`), uniforms and places alone. Answers what was said.
  */
-export function tuneRoomLights(partial: unknown, pool?: RoomLightPool | null): string[] {
+export function tuneRoomLights(partial: unknown): string[] {
   const said: string[] = [];
-  if (!partial || typeof partial !== 'object' || Array.isArray(partial)) return [`tune takes { ${Object.keys(ROOM_LIGHT_RANGES).join(', ')}, flicker: {...}, shadow: {...} }`];
+  if (!partial || typeof partial !== 'object' || Array.isArray(partial)) return [`tune takes { ${Object.keys(ROOM_LIGHT_RANGES).join(', ')}, flicker: {...} }`];
   const o = { ...(partial as Record<string, unknown>) };
   let moved = false;
   if ('flicker' in o) {
     if (tuneGroup(FLICKER_TUNE as unknown as Record<string, number>, FLICKER_RANGES, o.flicker, 'flicker', said)) moved = true;
     delete o.flicker;
   }
-  if ('shadow' in o) {
-    if (tuneGroup(ROOM_SHADOW_TUNE as unknown as Record<string, number>, SHADOW_RANGES, o.shadow, 'shadow', said)) {
-      moved = true;
-      pool?.retuneShadows();
-      const s = o.shadow as Record<string, unknown>;
-      if ('pointMap' in s || 'spotMap' in s) said.push("a shadow map's size is read as a slot is made: it takes the next time the Graphics page's Room lamps or Room light shadows builds the pool again");
-    }
-    delete o.shadow;
-  }
   if (Object.keys(o).length && tuneGroup(ROOM_LIGHT_TUNE as unknown as Record<string, number>, ROOM_LIGHT_RANGES, o, 'tune', said)) moved = true;
   if (moved) ROOM_LIGHT_TUNE.version++;
   return said;
 }
 
-/** The rooms' global dials and the casting slots' numbers as they shipped, for the sliders' "as shipped". */
+/** The rooms' global dials as they shipped, for the sliders' "as shipped". */
 export const ROOM_LIGHT_TUNE_SHIPPED: Readonly<Record<string, number>> = { ...ROOM_LIGHT_TUNE };
-export const ROOM_SHADOW_TUNE_SHIPPED: Readonly<Record<string, number>> = { ...ROOM_SHADOW_TUNE };

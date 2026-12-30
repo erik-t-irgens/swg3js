@@ -847,8 +847,8 @@ export class RoomAir {
           return;
         }
         const boxes = this.boxesFor(building.model);
-        // The lamps, then the pool's other slots lit (Map-maker II's wave of the rooms' lights: the casting points and the
-        // spots, each glowed round as a point), keyed past the lamps' own so a slot's sight is its own.
+        // The lamps, then the pool's spots lit (Map-maker II's wave of the rooms' lights: each glowed round as a point), keyed
+        // past the lamps' own so a slot's sight is its own.
         const lampN = rooms.pointCount;
         for (let j = 0; j < lampN + rooms.extraCount && n < MAX_LAMPS; j++) {
           const i = j;

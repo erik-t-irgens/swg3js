@@ -9,12 +9,12 @@
 //      refuses; the pool's default shape adds no light to the scene.
 //   2. The lights files: the reader's every refusal and keep, a file read and written byte for byte, ids minted, the scopes.
 //   3. The plan with edits: narrowest wins, an edit off, scaled, recoloured; a fill; lights added, a spot that takes only a spot
-//      slot, a shadow taking a casting slot where one is built and lit without where none is (counted), a directional in place
-//      of the room's parallel (its shadow never cast, counted), stale rows named, rows of one model reaching no other's rooms.
-//   4. The pool: its shape's lights, a casting slot's map drawn only when the rooms' shadow pass asks (`autoUpdate` false for
-//      good), the slots a plan lit listed for that pass, a shadow camera's far plane three's own to set (a map drawn at one
-//      range and again at another takes the second's projection), the flicker on the shared clock as `flickerAt` answers, a
-//      light the hand moves carried where the hand has it.
+//      slot, a shadow every lamp may have but one an edit took it from, a directional in place of the room's parallel (its
+//      shadow never cast), stale rows named, rows of one model reaching no other's rooms.
+//   4. The pool: its shape's lights, each told to cast and read by a node of its row where lamps may have shadows and neither
+//      where none may, no map of three's asked for; the lit slots told to the sheet with what holds their lamps, at once where
+//      that is known and as it comes where it is not, one that stands in no room never; the flicker on the shared clock as
+//      `flickerAt` answers, a light the hand moves carried where the hand has it.
 //   5. The dials: every one moved through the real tune, held to its range, the plan's version moved.
 //   6. Wiring the game makes and no behaviour test can (the world, the main app, the effects), pinned as text. The world's own
 //      lines are run in `roomLightsWorld.test.ts`.
@@ -29,7 +29,8 @@ import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import * as THREE from 'three';
 import { DEFAULT_POOL, NO_ROOM_EDITS, ROOM_LIGHT_TUNE, planRoomLights, roomLightPlan, type RoomLightCell } from '../../../src/world/roomLights.ts';
-import { LightClock, ROOM_SHADOW_TUNE, RoomLightPool, roomPoolShape, sameShape, tuneRoomLights } from '../../../src/world/roomLightPool.ts';
+import { LAMP_SHADOWS, LightClock, RoomLightPool, lampShadowsFor, roomPoolShape, sameShape, tuneRoomLights } from '../../../src/world/roomLightPool.ts';
+import type { Held } from '../../../src/world/lamps/lampHolds.ts';
 import { FLICKER_CODE, FLICKER_TUNE, flickerAt, flickerSeed, hash01, valueNoise } from '../../../src/world/lightFlicker.ts';
 import { RoomLightEdits } from '../../../src/world/roomLightEdits.ts';
 import { ALL_ID_PREFIX, isCopyKey, lightsFileText, mintLightId, readLightRow, readLightsFile, specOfRow, type LightRow } from '../../../src/world/editFiles/lightsFile.ts';
@@ -229,12 +230,12 @@ console.log(`     (the whole walk's trace: ${digest}${baseRan ? '' : ', not comp
     const a = roomLightPlan(v.b.cells, v.cell, 0.18);
     const b = planRoomLights(v.b.cells, v.cell, 0.18, DEFAULT_POOL, NO_ROOM_EDITS);
     if (!a || !b) continue;
-    const same = a.ambient.every((x, i) => Object.is(x, b.ambient[i])) && a.points.length === b.points.length && a.points.every((p, i) => Object.is(p.at3, b.points[i].at3) && Object.is(p.range, b.points[i].range) && p.cell === b.points[i].cell && p.light.position.every((x, k) => Object.is(x, b.points[i].pos[k]))) && (a.parallel === null) === (b.parallel === null) && b.spots.length === 0 && b.pointShadows.length === 0;
+    const same = a.ambient.every((x, i) => Object.is(x, b.ambient[i])) && a.points.length === b.points.length && a.points.every((p, i) => Object.is(p.at3, b.points[i].at3) && Object.is(p.range, b.points[i].range) && p.cell === b.points[i].cell && p.light.position.every((x, k) => Object.is(x, b.points[i].pos[k]))) && (a.parallel === null) === (b.parallel === null) && b.spots.length === 0;
     if (same) alike++;
   }
   ok(alike === visits.length, `the plan with no edits on the default shape is the rule's own plan in every one of ${visits.length} rooms (ambient, lamps, ranges, places, the parallel)`);
 }
-ok(sameShape(pool.shape, DEFAULT_POOL) && pool.all().length === 9 && pool.casters().length === 0, 'the default shape is the eight points and the parallel the world always had: no spot, no casting slot, nothing added to the scene');
+ok(sameShape(pool.shape, DEFAULT_POOL) && pool.all().length === 9 && !pool.all().some((l) => l.castShadow), 'the default shape is the eight points and the parallel the world always had: no spot, none of them casting, nothing added to the scene');
 ok(sameShape(roomPoolShape(0, 0), DEFAULT_POOL), "the Graphics page's two settings at nought build the default shape");
 
 // The SSAO program with no spot or casting slot is the base's own text to the byte; its variants are scanned for what a
@@ -249,23 +250,20 @@ const GTAO_TEXT = '82bf2961353ba248';
   if (was) ok(frag.length > 1000 && frag === (re.exec(was)?.[1] ?? null), `the ambient occlusion's GTAO text is ${BASE}'s to the byte`);
   const fragHash = createHash('sha256').update(frag).digest('hex').slice(0, 16);
   ok(fragHash === GTAO_TEXT, `and hashes to the one recorded from ${BASE}'s (${fragHash})${was ? '' : ' (git did not answer: this is the hold)'}`);
-  ok(/export function ssaoGtaoFrag\(roomSpots: number, roomCast = 0\): string \{\n  const n = [^\n]+\n  const c = [^\n]+\n  if \(n === 0 && c === 0\) return SSAO_GTAO_FRAG;/.test(now), 'with no spot and no casting slot the occlusion takes that very text (`ssaoGtaoFrag(0, 0)` answers the constant)');
+  ok(/export function ssaoGtaoFrag\(roomSpots: number\): string \{\n  const n = [^\n]+\n  if \(n === 0\) return SSAO_GTAO_FRAG;/.test(now), 'with no spot slot the occlusion takes that very text (`ssaoGtaoFrag(0)` answers the constant)');
   // The function's own text run over the raw template: its anchors found, each kind's function added once and called once.
-  const fnText = /export function ssaoGtaoFrag\(roomSpots: number, roomCast = 0\): string \{([\s\S]*?)\n\}\n/.exec(now)?.[1] ?? '';
-  const build = new Function('SSAO_GTAO_FRAG', 'SSAO_MAX_ROOM_SPOTS', 'SSAO_MAX_ROOM_CAST', `return function (roomSpots, roomCast = 0) {${fnText}};`)(frag, 6, 2) as (n: number, c?: number) => string;
-  ok(build(0) === frag && build(0, 0) === frag, 'run as written, nought spots and nought casting points hands back the template itself');
+  const fnText = /export function ssaoGtaoFrag\(roomSpots: number\): string \{([\s\S]*?)\n\}\n/.exec(now)?.[1] ?? '';
+  const build = new Function('SSAO_GTAO_FRAG', 'SSAO_MAX_ROOM_SPOTS', `return function (roomSpots) {${fnText}};`)(frag, 4) as (n: number) => string;
+  ok(build(0) === frag, 'run as written, nought spots hands back the template itself');
   const two = build(2);
-  ok(two !== frag && (two.match(/#define ROOM_SPOTS 2/g) ?? []).length === 1 && (two.match(/float roomSpotsDirect\(vec3 pw, vec3 nw\)/g) ?? []).length === 1 && (two.match(/\+ roomSpotsDirect\(pw, nw\);/g) ?? []).length === 1 && /uniform vec4 uRoomSpotPos\[ROOM_SPOTS\];/.test(two) && /uniform int uRoomSpotCount;/.test(two) && !/ROOM_CAST/.test(two), 'two spot slots: every anchor found, the spots read once, added to the rooms\' direct light once, and nothing of the casting points');
-  const cast = build(0, 1);
-  ok(cast !== frag && (cast.match(/#define ROOM_CAST 1/g) ?? []).length === 1 && (cast.match(/float roomCastDirect\(vec3 pw, vec3 nw\)/g) ?? []).length === 1 && (cast.match(/\+ roomCastDirect\(pw, nw\);/g) ?? []).length === 1 && /uniform vec4 uRoomCastPos\[ROOM_CAST\];/.test(cast) && /uniform vec2 uRoomCastLum\[ROOM_CAST\];/.test(cast) && !/ROOM_SPOTS/.test(cast), 'a casting point slot alone: its arrays and its function, added to the rooms\' direct light once, and nothing of the spots');
-  const both = build(6, 2);
-  ok(/\+ roomSpotsDirect\(pw, nw\) \+ roomCastDirect\(pw, nw\);/.test(both), "both: the spots' light and the casting points' added to the rooms' direct light");
-  ok(/float lightFalloff\(/.test(frag) && both.indexOf('float lightFalloff(') < both.indexOf('float roomSpotsDirect(') && both.indexOf('float lightFalloff(') < both.indexOf('float roomCastDirect('), 'each calls the falloff the template defines, and after it is defined');
+  ok(two !== frag && (two.match(/#define ROOM_SPOTS 2/g) ?? []).length === 1 && (two.match(/float roomSpotsDirect\(vec3 pw, vec3 nw\)/g) ?? []).length === 1 && (two.match(/\+ roomSpotsDirect\(pw, nw\);/g) ?? []).length === 1 && /uniform vec4 uRoomSpotPos\[ROOM_SPOTS\];/.test(two) && /uniform int uRoomSpotCount;/.test(two), 'two spot slots: every anchor found, the spots read once, added to the rooms\' direct light once');
+  const most = build(4);
+  ok(/float lightFalloff\(/.test(frag) && most.indexOf('float lightFalloff(') < most.indexOf('float roomSpotsDirect('), 'they call the falloff the template defines, after it is defined');
   // Scanned for what a compiler refuses, at half and full resolution: a name declared twice in a scope, a call to a function
   // the text does not define beyond the template's own (its chunks are spliced in at run time), a reserved word, a bracket.
   const baseCalls = new Set(undefinedCalls(frag));
   const baseReserved = new Set(reservedWords(frag));
-  for (const [name, v] of [['one spot', build(1)], ['six spots', build(6)], ['one casting point', build(0, 1)], ['six spots and two casting points', build(6, 2)]] as const) {
+  for (const [name, v] of [['one spot', build(1)], ['four spots', most]] as const) {
     let twice: string[] = [];
     for (const d of [new Set<string>(), new Set(['AO_FULL'])]) twice = twice.concat(redeclared(glslVariant(v, d)));
     const calls = undefinedCalls(v).filter((c) => !baseCalls.has(c));
@@ -365,14 +363,13 @@ const planWith = (world: LightRow[], all: LightRow[], shape = DEFAULT_POOL, copy
   const withSlot = planWith([spot], [], roomPoolShape(2, 0)).plan;
   const s1 = withSlot.spots.find((p) => p.key === 'spot-1');
   ok(!!s1 && Math.abs(s1.angle - (30 * Math.PI) / 180) < 1e-12 && Math.abs(s1.penumbra - 1 / 3) < 1e-12 && s1.dir[1] === -1, "with a spot slot it is lit, its cone three's angle and penumbra, shining straight down unturned");
-  // A shadow asked for takes a casting slot where one is built, else is lit without and counted.
-  const asks = row({ id: 'lamp-s', kind: 'light', type: 'point', color: [1, 1, 1], brightness: 1, reach: 8, pos: [0, 3, 0], shadow: true });
-  const s0 = planWith([asks], []).plan;
-  ok(s0.points.some((p) => p.key === 'lamp-s' && p.asked && !p.shadow) && s0.left.shadowsRefused === 1, 'a shadow asked for with no casting slot: lit without one, counted');
-  const s2 = planWith([asks], [], roomPoolShape(0, 1)).plan;
-  ok(s2.pointShadows.some((p) => p.key === 'lamp-s' && p.shadow) && !s2.points.some((p) => p.key === 'lamp-s'), 'with a casting slot it casts');
-  const gameShadow = planWith([row({ id: 'gs', kind: 'edit', of: 4, shadow: true })], [], roomPoolShape(0, 1)).plan;
-  ok(gameShadow.pointShadows.some((p) => p.key === 'g:1:4'), "one of the game's own lamps asked for a shadow by an edit casts in a casting slot");
+  // Every lamp may have a shadow, the game's own and ours, unless a row takes it away; how many may at once is no part of the plan.
+  const mine = row({ id: 'lamp-s', kind: 'light', type: 'point', color: [1, 1, 1], brightness: 1, reach: 8, pos: [0, 3, 0] });
+  const bare = row({ id: 'lamp-b', kind: 'light', type: 'point', color: [1, 1, 1], brightness: 1, reach: 8, pos: [0, 3, 0], shadow: false });
+  const shades = planWith([mine, bare, row({ id: 'gs', kind: 'edit', of: 4, shadow: false })], []).plan;
+  const has = (k: string): boolean | undefined => shades.points.find((p) => p.key === k)?.shadow;
+  ok(has('lamp-s') === true && has('lamp-b') === false && has('g:1:4') === false && shades.points.filter((p) => p.key !== 'lamp-b' && p.key !== 'g:1:4').every((p) => p.shadow), "every lamp may have a shadow, but one of ours whose row says it has none and one of the game's own an edit took it from");
+  ok(JSON.stringify(planWith([mine], [], roomPoolShape(0, 8)).plan) === JSON.stringify(planWith([mine], []).plan), 'and the plan is the same however many may have one at once');
   // A directional in place of the room's parallel; switched off, the game's comes back.
   const sun = row({ id: 'sun-1', kind: 'light', type: 'directional', color: [1, 0.5, 0.2], brightness: 0.5, pos: [0, 5, 0] });
   const ps = planWith([sun], []).plan;
@@ -391,14 +388,12 @@ const planWith = (world: LightRow[], all: LightRow[], shape = DEFAULT_POOL, copy
   const full = planWith(many, []).plan;
   ok(full.points.length === 8 && full.left.points > 0, 'past the eight point slots a lamp is left and counted');
   ok(specOfRow(cand)?.flicker?.depth === 0.5, "a light row's own light reads back");
-  // A directional asking for a shadow is lit without one on every shape and counted: a room's directional never casts.
+  // A shadow of its own is nothing a directional has: a room's parallel light never casts, whatever a row written when one could ask says.
   const sunS = row({ id: 'sun-s', kind: 'light', type: 'directional', color: [1, 1, 1], brightness: 1, pos: [0, 5, 0], shadow: true });
-  for (const [name, sh] of [['the default shape', DEFAULT_POOL], ['one casting slot', roomPoolShape(0, 1)], ['the most casting slots', roomPoolShape(4, 2)]] as const) {
+  for (const [name, sh] of [['the default shape', DEFAULT_POOL], ['eight shadows', roomPoolShape(4, 8)]] as const) {
     const p = planWith([sunS], [], sh).plan;
-    ok(p.parallel?.key === 'sun-s' && p.parallel.asked && !p.parallel.shadow && p.left.shadowsRefused === 1 && p.pointShadows.length === 0 && p.spotShadows.length === 0, `a directional asking for a shadow, on ${name}: the room's parallel, lit without one, counted, and no casting slot taken`);
+    ok(p.parallel?.key === 'sun-s' && !('shadow' in p.parallel) && p.spots.length === 0, `a directional of ours, on ${name}: the room's parallel, and no shadow in its plan`);
   }
-  const gameSun = planWith([row({ id: 'gp', kind: 'edit', of: 1, shadow: true })], [], roomPoolShape(0, 2)).plan;
-  ok(gameSun.parallel?.key === 'g:1:1' && gameSun.parallel.asked && !gameSun.parallel.shadow && gameSun.left.shadowsRefused === 1, "the game's own parallel light asked for a shadow by an edit: lit without one and counted");
   // Rows of one model reach no other model's rooms, though the other's cells share every index and name: this world's row and
   // the shared file's row of `ours`, and a copy row naming the very copy key but `ours`, leave a building of `other` exactly
   // as no lights file at all would.
@@ -418,60 +413,56 @@ const planWith = (world: LightRow[], all: LightRow[], shape = DEFAULT_POOL, copy
   const L = makeLights();
   const scene = new THREE.Scene();
   const p = new RoomLightPool(L.points, L.parallel, L.ambient);
-  ok(p.setShape(roomPoolShape(2, 1), scene, 1) && p.all().length === 9 + 1 + 1 + 1 && p.spots.length === 1 && p.spotShadows.length === 1 && p.casters().length === 2, 'a shape of two spots and one casting slot: a casting point, a plain spot and a casting spot');
-  ok(!scene.children.some((o) => (o as THREE.DirectionalLight).isDirectionalLight && (o as THREE.DirectionalLight).castShadow), "and no casting directional: the room's parallel light never casts");
-  ok(p.casters().every((l) => l.castShadow && l.shadow.autoUpdate === false && l.shadow.needsUpdate === true), "every casting slot casts at nought, its map drawn only when asked, and asks its map drawn once (the next shadow draw's)");
-  ok(!p.setShape(roomPoolShape(2, 1), scene, 1), 'the same shape again changes nothing');
-  const rows = [row({ id: 'lamp-s', kind: 'light', type: 'point', color: [1, 1, 1], brightness: 1, reach: 8, pos: [0, 3, 0], shadow: true }), row({ id: 'spot-1', kind: 'light', type: 'spot', color: [1, 0.5, 0], brightness: 2, reach: 6, pos: [1, 3, 1], cone: [20, 30], flicker: { shape: 'pulse', rate: 1, depth: 0.5 } })];
+  // What the world hands the pool, stood in for: the sheet as the pool asks it, a node a row, and what holds each lamp.
+  const said: string[] = [];
+  const sheet = {
+    row: new Float32Array(64).fill(-1),
+    windows: 0,
+    /** The most lamps it can hold: none where its round cannot be drawn. */
+    most: 8,
+    setLamps(n: number) {
+      this.windows = Math.min(n, this.most) * 8;
+      said.push(`lamps ${n}`);
+    },
+    askNone: () => void said.push('none'),
+    ask: (r: number, key: string, light: THREE.Light, near: number, x: number, y: number, z: number, late: boolean) => void said.push(`${r} ${key} ${light === (r < 8 ? p.points[r] : p.spots[r - 8])} ${near} ${[x, y, z].map((v) => v.toFixed(3)).join(' ')} ${late}`),
+  };
+  const holds = new Map<string, Held>();
+  const heldAt = (x: number, y: number, z: number): Held => {
+    const k = `${x} ${y} ${z}`;
+    let h = holds.get(k);
+    if (!h) holds.set(k, (h = { none: false, near: 0.1, x: 0, y: 0, z: 0, before: 1, after: 1, ready: true }));
+    return h;
+  };
+  p.useShadows({ sheet, node: (r) => `node ${r}`, hold: (_cell, x, y, z) => heldAt(x, y, z) });
+  const nodeOf = (l: THREE.PointLight | THREE.SpotLight): unknown => (l.shadow as unknown as { shadowNode?: unknown }).shadowNode ?? null;
+  ok(said.join() === 'lamps 0' && !p.casting && p.points.every((l) => !l.castShadow && nodeOf(l) === null), 'handed the sheet with no lamp to have a shadow, no light casts and none has a node of its own: the programs are what they were');
+  ok(p.setShape(roomPoolShape(2, 8), scene, 1) && p.all().length === 9 + 2 && p.spots.length === 2 && p.casting && said.at(-1) === 'lamps 8', 'a shape of two spots and eight shadows: two lights more, and the sheet told how many');
+  ok([...p.points, ...p.spots].every((l, i) => l.castShadow && nodeOf(l) === `node ${i}`), 'every lamp casts by a node that reads its own row, so three draws no map for any');
+  ok(!p.parallel.castShadow && !scene.children.some((o) => (o as THREE.DirectionalLight).isDirectionalLight && (o as THREE.DirectionalLight).castShadow), "and the room's parallel light never casts");
+  ok(!p.setShape(roomPoolShape(2, 8), scene, 1), 'the same shape again changes nothing');
+  const rows = [row({ id: 'lamp-s', kind: 'light', type: 'point', color: [1, 1, 1], brightness: 1, reach: 8, pos: [0, 3, 0] }), row({ id: 'lamp-b', kind: 'light', type: 'point', color: [1, 1, 1], brightness: 1, reach: 8, pos: [0, 3, 1], shadow: false }), row({ id: 'lamp-o', kind: 'light', type: 'point', color: [1, 1, 1], brightness: 1, reach: 8, pos: [0, 9, 0] }), row({ id: 'spot-1', kind: 'light', type: 'spot', color: [1, 0.5, 0], brightness: 2, reach: 6, pos: [1, 3, 1], cone: [20, 30], flicker: { shape: 'pulse', rate: 1, depth: 0.5 } })];
   const e = new RoomLightEdits(rows, []).forRoom('place/house-1', 'ours', NAMED);
   const plan = planRoomLights(NAMED, 1, 0.18, p.shape, e)!;
+  Object.assign(heldAt(0, 3, 0), { near: 0.35, x: 0.5, y: -0.25, z: 0 });
+  Object.assign(heldAt(0, 9, 0), { none: true });
+  Object.assign(heldAt(1, 3, 1), { ready: false });
+  said.length = 0;
   p.apply(plan, MATRIX, L.cells);
-  ok(p.casting && p.litN === 1 && p.litCasters[0] === p.pointShadows[0] && p.pointShadows[0].intensity === 9 * 1 * ROOM_LIGHT_TUNE.lightScale, "a lamp casting in its slot: lit as a game lamp of the same value at 3 m, and listed for the rooms' shadow pass");
-  ok(p.casters().every((l) => l.shadow.autoUpdate === false), "and no casting slot's autoUpdate is ever true: the rooms' own shadow pass asks for the lit ones' maps");
-  // Its shadow camera's far plane is three's to set, from the light's distance: the pool writes the distance alone. Three
-  // works a point light's far out again only where `distance || camera.far` differs from `camera.far` (WebGLShadowMap,
-  // its point face loop), and a spot's in `SpotLightShadow.updateMatrices` (run here, three's own); a far written beside
-  // the distance kept the projection of the first range the map was drawn at.
-  {
-    const pt = p.pointShadows[0];
-    const sp = p.spotShadows[0];
-    const pointFace = (l: THREE.PointLight): void => {
-      const cam = l.shadow.camera;
-      const far = l.distance || cam.far;
-      if (far !== cam.far) {
-        cam.far = far;
-        cam.updateProjectionMatrix();
-      }
-    };
-    const farOf = (cam: THREE.PerspectiveCamera): number => {
-      // A perspective projection's far plane from its matrix: m[10] = -(f + n) / (f - n), m[14] = -2 f n / (f - n), so
-      // f = m[14] / (m[10] + 1).
-      const m = cam.projectionMatrix.elements;
-      return m[14] / (m[10] + 1);
-    };
-    const spotDraw = (): void => {
-      sp.updateMatrixWorld();
-      sp.target.updateMatrixWorld();
-      sp.shadow.updateMatrices(sp);
-    };
-    const planAt = (pointReach: number, spotReach: number) => {
-      const r = [row({ id: 'lamp-s', kind: 'light', type: 'point', color: [1, 1, 1], brightness: 1, reach: pointReach, pos: [0, 3, 0], shadow: true }), row({ id: 'spot-s', kind: 'light', type: 'spot', color: [1, 1, 1], brightness: 1, reach: spotReach, pos: [1, 3, 1], cone: [20, 30], shadow: true })];
-      p.apply(planRoomLights(NAMED, 1, 0.18, p.shape, new RoomLightEdits(r, []).forRoom('place/house-1', 'ours', NAMED))!, MATRIX, L.cells);
-    };
-    // A first map at one range, then the plan moved to a far longer one (the cone the same): the projection follows.
-    planAt(8, 6);
-    pointFace(pt);
-    spotDraw();
-    const firstPoint = farOf(pt.shadow.camera);
-    const firstSpot = farOf(sp.shadow.camera);
-    planAt(30, 25);
-    pointFace(pt);
-    spotDraw();
-    ok(Math.abs(firstPoint - 8) < 1e-6 && Math.abs(farOf(pt.shadow.camera) - 30) < 1e-6 && pt.shadow.camera.far === 30, `a casting point drawn at 8 m then planned to 30 m: its shadow projection's far plane follows (${firstPoint.toFixed(3)} then ${farOf(pt.shadow.camera).toFixed(3)})`);
-    ok(Math.abs(firstSpot - 6) < 1e-6 && Math.abs(farOf(sp.shadow.camera) - 25) < 1e-6, `a casting spot drawn at 6 m then planned to 25 m, its cone the same: its projection follows by three's own update (${firstSpot.toFixed(3)} then ${farOf(sp.shadow.camera).toFixed(3)})`);
-    ok(p.litN === 2 && p.litCasters[0] === pt && p.litCasters[1] === sp, "both listed for the rooms' shadow pass");
-    ok(!/shadow\.camera\.far\s*=/.test(text('src/world/roomLightPool.ts')), "the pool never writes a shadow camera's far plane");
-  }
+  const rowOf = (key: string): number => p.report().findIndex((s) => s.key === key) - (p.report().some((s) => s.kind === 'parallel') ? 1 : 0);
+  const at = rowOf('lamp-s');
+  const off = new THREE.Vector3(0.5, -0.25, 0).transformDirection(MATRIX).multiplyScalar(Math.hypot(0.5, 0.25));
+  ok(said[0] === 'none' && said.includes(`${at} lamp-s true 0.35 ${off.x.toFixed(3)} ${off.y.toFixed(3)} ${off.z.toFixed(3)} false`), `a plan put on forgets what was asked and asks for each lamp with where its shadow begins and is seen from, turned to the world's axes (${said.find((s) => / lamp-s /.test(s))})`);
+  ok(!said.some((s) => / lamp-b | lamp-o | spot-1 /.test(s)) && p.points[at].intensity === 9 * 1 * ROOM_LIGHT_TUNE.lightScale, 'none for the lamp a row says has none, for one that stands in no room, or for one whose hold is not known yet; each is lit as ever');
+  ok(p.shadowOf('lamp-s') === 'no place' && p.shadowOf('lamp-b') === 'taken' && p.shadowOf('lamp-o') === 'in no room' && p.shadowOf('spot-1') === 'waits' && p.needsStep, 'and each is said so');
+  sheet.row[at * 4] = 6;
+  ok(p.shadowOf('lamp-s') === 'has', 'one the sheet gave a place is said to have it');
+  p.step(12.3);
+  ok(!said.some((s) => / spot-1 /.test(s)), 'a frame asks for no lamp still waiting');
+  heldAt(1, 3, 1).ready = true;
+  p.step(12.3);
+  p.step(12.3);
+  ok(said.filter((s) => / spot-1 /.test(s)).join() === '8 spot-1 true 0.1 0.000 0.000 0.000 true' && p.shadowOf('spot-1') === 'no place', 'once its hold is known it is asked for, once, as one whose light already burns');
   p.apply(plan, MATRIX, L.cells);
   const spot = p.spots[0];
   ok(spot.intensity === 9 * 2 * ROOM_LIGHT_TUNE.lightScale && Math.abs(spot.angle - Math.PI / 6) < 1e-12 && spot.color.g === 0.5, 'a spot lit in its slot');
@@ -484,13 +475,17 @@ const planWith = (world: LightRow[], all: LightRow[], shape = DEFAULT_POOL, copy
   p.liveKey = 'lamp-s';
   p.livePos.set(2, 2, 2);
   p.step(12.3);
-  const at = new THREE.Vector3(2, 2, 2).applyMatrix4(MATRIX);
-  ok(p.pointShadows[0].position.distanceTo(at) < 1e-9, 'the light the hand moves stands where the hand has it');
+  const hand = new THREE.Vector3(2, 2, 2).applyMatrix4(MATRIX);
+  ok(p.points[at].position.distanceTo(hand) < 1e-9, 'the light the hand moves stands where the hand has it');
   p.liveKey = '';
   p.clear();
-  ok(p.casters().every((l) => l.intensity === 0 && l.shadow.autoUpdate === false) && !p.casting, 'cleared, every casting slot is at nought and draws no shadow');
-  ok(p.setShape(DEFAULT_POOL, scene, 1) && p.all().length === 9 && scene.children.length === 0, 'back to the default shape every light it added is taken away');
-  ok(roomPoolShape(0, 2).spotShadows === 0 && roomPoolShape(4, 2).spotShadows === 2 && roomPoolShape(4, 2).spots === 2 && roomPoolShape(1, 2).spotShadows === 1 && roomPoolShape(1, 2).spots === 0 && roomPoolShape(9, 9).spots + roomPoolShape(9, 9).spotShadows === 4 && !('parallelShadow' in roomPoolShape(0, 1)), "the setting's spots are every spot slot, of which as many cast as the shadow setting (never more than the spots); the settings held to the pool's most; no casting slot for the parallel");
+  ok(said.at(-1) === 'none' && [...p.points, ...p.spots].every((l) => l.intensity === 0 && l.castShadow) && p.casting, 'cleared, every light is at nought, nothing is asked of the sheet, and which lights cast has not moved');
+  ok(p.setShape(DEFAULT_POOL, scene, 1) && p.all().length === 9 && scene.children.length === 0 && said.at(-1) === 'lamps 0' && p.points.every((l) => !l.castShadow && nodeOf(l) === null), 'back to the default shape every light it added is taken away and none casts');
+  sheet.most = 0;
+  ok(p.setShape(roomPoolShape(0, 8), scene, 1) && !p.casting && p.points.every((l) => !l.castShadow && nodeOf(l) === null), 'asked for eight where the sheet can hold none, no light casts and the programs stay what they were');
+  sheet.most = 8;
+  p.setShape(DEFAULT_POOL, scene, 1);
+  ok(roomPoolShape(9, 9).spots === 4 &&roomPoolShape(9, 9).shadows === 8 && roomPoolShape(0, 0).shadows === 0 && LAMP_SHADOWS.join() === '0,2,4,8' && [1, 2, 3, 5, 8].map(lampShadowsFor).join() === '2,2,4,8,8', "the two settings held to the pool's most, and a number of shadows not offered taken as the next that is");
   // A directional of ours lit at its share of the rooms' parallel; a game parallel at the tune's own number.
   const L2 = makeLights();
   const p2 = new RoomLightPool(L2.points, L2.parallel, L2.ambient);
@@ -571,8 +566,8 @@ const planWith = (world: LightRow[], all: LightRow[], shape = DEFAULT_POOL, copy
 
 {
   const v0 = ROOM_LIGHT_TUNE.version;
-  const said = tuneRoomLights({ lightScale: 4, flicker: { candleFine: 0.5 }, shadow: { pointBias: -0.01 } });
-  ok(said.length === 0 && ROOM_LIGHT_TUNE.lightScale === 4 && FLICKER_TUNE.candleFine === 0.5 && ROOM_SHADOW_TUNE.pointBias === -0.01 && ROOM_LIGHT_TUNE.version === v0 + 1, 'the tune moves the dials, the flicker and the shadows, and plans the lit room again');
+  const said = tuneRoomLights({ lightScale: 4, flicker: { candleFine: 0.5 } });
+  ok(said.length === 0 && ROOM_LIGHT_TUNE.lightScale === 4 && FLICKER_TUNE.candleFine === 0.5 && ROOM_LIGHT_TUNE.version === v0 + 1, 'the tune moves the dials and the flicker, and plans the lit room again');
   ok(tuneRoomLights({ lightScale: 1e9 }).some((w) => /held to 100/.test(w)) && ROOM_LIGHT_TUNE.lightScale === 100, 'a dial is held to its range and says so');
   ok(tuneRoomLights({ glow: 1 }).some((w) => /no glow/.test(w)) && tuneRoomLights('x').length === 1, 'a key it has not got, or no object, is said back');
   let moved = 0;
@@ -588,7 +583,7 @@ const planWith = (world: LightRow[], all: LightRow[], shape = DEFAULT_POOL, copy
   }
   const count = ROOM_LIGHT_DIALS.groups.reduce((n, g) => n + g.dials.length, 0);
   ok(moved === count && count >= 10, `every one of the ${count} sliders moves its number through the real tune and goes back`);
-  tuneRoomLights({ lightScale: 3, flicker: { candleFine: 0.35 }, shadow: { pointBias: -0.004 } });
+  tuneRoomLights({ lightScale: 3, flicker: { candleFine: 0.35 } });
 }
 
 // ---- 6. The wiring the game makes, as text. ----
@@ -599,11 +594,10 @@ const planWith = (world: LightRow[], all: LightRow[], shape = DEFAULT_POOL, copy
   ok(/if \(have && this\.roomPool\.needsStep\) this\.stepRoomLights\(\);\r?\n      return;/.test(world) && /private stepRoomLights\(\): void \{\r?\n\s*this\.readWalk\(\);\r?\n\s*this\.roomPool\.clock\.t = this\.frameWalk\.t;\r?\n\s*this\.roomPool\.step\(\);/.test(world), "a frame with nothing moved only flickers and moves what is lit, from the frame's one read of the shared clock");
   ok(/if \(this\.groundTilesMat\) \{\r?\n\s*this\.readWalk\(\);\r?\n\s*setGroundClock\(this\.frameWalk\.t\);/.test(world) && /^ {4}this\.walkTick\+\+;$/m.test(world) && (world.match(/sharedClock\.walkSecondsIn\(/g) ?? []).length === 1, "that one read a frame is shared with the cloud shadows' drift, read again only in a new frame (`walkTick`), and made nowhere else");
   ok(/this\.roomPool = new RoomLightPool\(this\.interiorPoints, this\.interiorParallel, this\.interiorAmbient\);/.test(world), 'the pool holds the very lights the world always had');
-  const portal = text('src/world/portalRender.ts');
-  ok(!/if \(!view && this\.roomShadowBuilding\) view = this\.roomShadowBuilding;/.test(portal) && /if \(this\.roomShadows && this\.roomShadows\.casterList\.length\) this\.renderRoomShadows\(scene, routes\);/.test(portal), "the lit building's rooms are drawn into the room lamps' maps by a pass of their own, never shown in the sun's (the pass itself is run in roomLightsWorld.test)");
+  ok(/this\.roomPool\.useShadows\(\{ sheet: portals\.lampSheet, node: \(row\) => shades\.node\(row\), hold: \(cell, x, y, z, range\) => this\.lampHolds\.of\(this\.interiorLightsFor!\.building\.model, \{ x, y, z, range, cell \}\) \}\);/.test(world), "the pool is handed the portal renderer's own sheet, the node that reads it and what holds the lit house's lamps");
   const main = text('src/main.ts');
-  ok(/this\.world\.setRoomLightPool\(roomPoolShape\(this\.settings\.roomLightSpots, this\.settings\.roomLightShadows\)\);/.test(main) && /fx\.setRoomLights\(shape\.spots \+ shape\.spotShadows, shape\.pointShadows\);/.test(main), "the session builds the pool and the occlusion's spots and casting points from the Graphics page's two settings");
-  ok(/const r = await this\.lightPoolCurtain\(words, async \(\) => \{\r?\n      this\.world\.setRoomLightPool\(shape\);\r?\n      this\.postfx\?\.setRoomLights\(shape\.spots \+ shape\.spotShadows, shape\.pointShadows\);\r?\n      await this\.postfx\?\.warmUp\(\);/.test(main), 'a shape moved in play is built behind a curtain, the effects warmed under it');
+  ok(/this\.world\.setRoomLightPool\(roomPoolShape\(this\.settings\.roomLightSpots, this\.settings\.roomLightShadows\)\);/.test(main) && /fx\.setRoomLights\(this\.world\.roomPoolShape\.spots\);/.test(main), "the session builds the pool and the occlusion's spots from the Graphics page's two settings");
+  ok(/const r = await this\.lightPoolCurtain\(words, async \(\) => \{\r?\n      this\.world\.setRoomLightPool\(shape\);\r?\n      this\.postfx\?\.setRoomLights\(shape\.spots\);\r?\n      await this\.postfx\?\.warmUp\(\);/.test(main), 'a shape moved in play is built behind a curtain, the effects warmed under it');
   ok(/case 'roomLightSpots':\r?\n      case 'roomLightShadows':\r?\n[^\n]*\n        void this\.applyRoomLightPool\(\);/.test(main), 'either setting moved builds the pool again');
   // While a screen is up for anything else the shape waits for it to lift, then takes a curtain of its own; only with no world
   // in at all is it set at once.
@@ -613,7 +607,7 @@ const planWith = (world: LightRow[], all: LightRow[], shape = DEFAULT_POOL, copy
   const curtain = apply.indexOf('await this.lightPoolCurtain(');
   ok(atOnce > 0 && waits > atOnce && curtain > waits && /this\.roomPoolWait \?\?= this\.waitForScreen\(\)\.then\(/.test(apply) && !/if \(!this\.inWorld \|\| this\.traveling\)/.test(apply), 'the pool is set at once only with no world in; under a screen up for anything else it waits for it to lift and then takes a curtain of its own');
   ok(/for \(let j = 0; j < lampN \+ rooms\.extraCount && n < MAX_LAMPS; j\+\+\) \{\r?\n\s+const i = j;\r?\n\s+const p = j < lampN \? rooms\.points\[j\] : rooms\.extra\[j - lampN\];/.test(text('src/world/roomAir.ts')), "the room's air reads the pool's other lamps too");
-  ok(/fillRoomPoolUniforms\(g as unknown as RoomPoolUniforms, R, useRegion, this\.roomSpots, this\.roomCast\);/.test(text('src/core/fx/ssao.ts')), "the occlusion hands the pool's spots and casting points to its own arrays (the filling is run in roomLightsWorld.test)");
+  ok(/fillRoomPoolUniforms\(g as unknown as RoomPoolUniforms, R, useRegion, this\.roomSpots\);/.test(text('src/core/fx/ssao.ts')), "the occlusion hands the pool's spots to its own arrays (the filling is run in roomLightsWorld.test)");
 }
 
 console.log(`\nroomLights: ${checks} checks passed`);
