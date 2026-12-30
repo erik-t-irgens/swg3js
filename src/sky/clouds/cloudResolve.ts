@@ -632,9 +632,9 @@ export function reuseNodes(u: CloudReuseUniforms): { ru: Any; qs: Any; dc: Any; 
  * the cloud's light and what gets through; its mean distance and ray end in kilometres and its drift).
  * Drawn into the history target not read. `o` is the card's operations (`cloudMarch.ts`' `JUMP_NODE`), which the rules above run on.
  *
- * With `low` it is the twin drawn while the eye stands under the lowest cloud (`dc.w` its height over the eye, over nought) and the
- * owner's switch asks for it (`cloudSaving.ts`' `ground`): a texel whose ray ends under that height met no band, so it is "no cloud,
- * ending there" at once, and everything below is worked for the rest alone.
+ * With `low` it is the twin drawn while the eye stands under the lowest cloud (`dc.w` its height over the eye, over nought): a texel
+ * whose ray ends under that height (ground, walls, and sky so near the level that its ray never climbs to a cloud within the reach) met
+ * no band, so it is "no cloud, ending there" at once, and everything below is worked for the rest alone.
  */
 export function resolveGraph(m0: MarchNodes, u: CloudReuseUniforms, s: ResolveSources, o: JumpOps<Any>, low = false): ChainGraph {
   const R = reuseNodes(u);

@@ -8,7 +8,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Cdp } from '../bench/clouds/driver.mjs';
 import { keepAwake, openBrowsers, powerState } from '../bench/clouds/platform.mjs';
-import { FOOTING, STEPS, STORM_KM, allBack, busyOf, clockOf, drawingsOf, exact, minuteOf, movesFrom, packagesOf, passSums, pointsTo, readingOf, readyRun, shaky, standOf, startWasOff, stateOf, steadier, stepFits, stepOf, stepsSecs, stormOf, summaryOf } from '../bench/clouds/stormRules.mjs';
+import { FOOTING, STEPS, STORM_KM, allBack, busyOf, clockOf, exact, minuteOf, movesFrom, packagesOf, passSums, pointsTo, readingOf, readyRun, shaky, standOf, startWasOff, stateOf, steadier, stepFits, stepOf, stepsSecs, stormOf, summaryOf } from '../bench/clouds/stormRules.mjs';
 
 let n = 0;
 function ok(c, m) {
@@ -23,10 +23,10 @@ const BENCH = path.resolve(HERE, '../bench/clouds');
 // ---- a computer made up: what a frame costs it, by how things stand in a step
 const REST = 6;
 const plain = (s) => (s.clouds ? 1.5 * (s.view === 'ground' ? 0.2 : 1) * (s.tune.march?.trace ?? 1) ** 2 : 0);
-/** A step's frame, `storm(state)` the storm's cost, `shafts(state)` the light shafts' and `own` what the storm's own drawing takes over the ordinary one with no storm there; `screen` the shortest frame the screen shows. */
-const costOf = (step, { storm = () => 0, shafts = () => 0, own = 0, screen = 0 }) => {
+/** A step's frame, `storm(state)` the storm's cost, `shafts(state)` the light shafts'; `screen` the shortest frame the screen shows. */
+const costOf = (step, { storm = () => 0, shafts = () => 0, screen = 0 }) => {
   const s = stateOf(step);
-  return Math.max(screen, REST + plain(s) + (s.storm ? storm(s) : 0) + (s.shafts ? shafts(s) : 0) + (s.drawing === 'storms' ? own : 0));
+  return Math.max(screen, REST + plain(s) + (s.storm ? storm(s) : 0) + (s.shafts ? shafts(s) : 0));
 };
 const points = (s) => (s.tune.march?.trace ?? 1) ** 2;
 const seen = (s) => (s.view === 'ahead' && s.clouds ? 1 : 0);
@@ -254,7 +254,7 @@ const words = (run) => pointsTo(run).map((s) => s.words).join(' ');
 // ---- 5. the steps: everything the bench must answer, each put back after, in time
 {
   const has = (id) => STEPS.some((s) => s.id === id);
-  ok(['minute', 'ours', 'away', 'ground', 'over', 'km-40', 'km-70', 'off', 'size-70', 'size-50', 'size-35', 'steps-128', 'steps-64', 'reach-40', 'live-1', 'light-slow', 'light-off', 'map-whole', 'shade-off', 'rain', 'rain-dry', 'flash', 'rain-wet', 'suns', 'shafts', 'after-shafts', 'give', 'after', 'near-only', 'plain', 'storms'].every(has), 'every question of the bench has its step');
+  ok(['minute', 'ours', 'away', 'ground', 'over', 'km-40', 'km-70', 'off', 'size-70', 'size-50', 'size-35', 'steps-128', 'steps-64', 'reach-40', 'live-1', 'light-slow', 'light-off', 'map-whole', 'shade-off', 'rain', 'rain-dry', 'flash', 'rain-wet', 'suns', 'shafts', 'after-shafts', 'give', 'after', 'near-only'].every(has), 'every question of the bench has its step');
   ok(new Set(STEPS.map((s) => s.id)).size === STEPS.length, 'no two of one name');
   ok(STEPS.every((s) => (stateOf(s).shafts ? s.shafts === true : true) && (stateOf(s).give ? s.give === true : true)), 'the shafts and the giving way are off in every step but their own');
   const order = STEPS.map((s) => s.id);
@@ -267,7 +267,7 @@ const words = (run) => pointsTo(run).map((s) => s.words).join(' ');
 
   // The page's own state carried through every step by the moves alone: it stands as each step says, and as it began at the end.
   const starts = { march: { trace: 1, raisedSteps: 256, raisedStepsHorizon: 256, farSteps: 128, reach: 50000, stormReach: 80000, liveSteps: 3, lightBake: 1, bakePeriod: 1 }, hero: { tower: 'made shape', anvil: 'made shape', base: 'made shape' }, shadow: { strength: 1 }, storms: { on: 1 } };
-  const page = { tune: structuredClone(starts), clouds: true, shafts: false, flash: null, rain: true, wet: 0, suns: true, give: false, drawing: 'plays', storm: null, view: null };
+  const page = { tune: structuredClone(starts), clouds: true, shafts: false, flash: null, rain: true, wet: 0, suns: true, give: false, storm: null, view: null };
   const move = ([what, v]) => { if (what === 'stand') { page.storm = v.storm; page.view = v.view; } else if (what === 'tune') for (const g of Object.keys(v)) Object.assign(page.tune[g], v[g]); else { if (!(what in page)) throw new Error(what); page[what] = v; } };
   const should = (st) => { const t = structuredClone(starts); for (const g of Object.keys(st.tune)) Object.assign(t[g], st.tune[g]); return { ...st, tune: t }; };
   let now = { ...FOOTING, view: null };
@@ -279,9 +279,9 @@ const words = (run) => pointsTo(run).map((s) => s.words).join(' ');
   walk([...STEPS].reverse());
   ok(wrong === null, `with steps left out, and in any order (${wrong ?? 'every step'})`);
   for (const s of STEPS) { for (const m of movesFrom(now, stateOf(s), starts)) move(m); now = stateOf(s); }
-  page.tune.march.trace = 0.35; page.clouds = false; page.give = true; page.drawing = 'storms';
+  page.tune.march.trace = 0.35; page.clouds = false; page.give = true;
   for (const m of allBack(starts)) move(m);
-  ok(JSON.stringify(page.tune) === JSON.stringify(starts) && page.drawing === 'plays' && page.clouds && !page.give && !page.shafts && page.flash === null && page.rain && page.wet === 0 && page.suns,'and after a step that failed half way all of it is put back');
+  ok(JSON.stringify(page.tune) === JSON.stringify(starts) && page.clouds && !page.give && !page.shafts && page.flash === null && page.rain && page.wet === 0 && page.suns,'and after a step that failed half way all of it is put back');
   ok(movesFrom(stateOf(STEPS.find((s) => s.id === 'off')), stateOf(STEPS.find((s) => s.id === 'away')), starts)[0][0] === 'clouds', 'the clouds are switched on again before the camera is stood');
   ok(stateOf(STEPS.find((s) => s.id === 'over'), { shape: false }).storm.shape === false, 'with no made shape to be had our own storm stands in every step');
 
@@ -292,7 +292,7 @@ const words = (run) => pointsTo(run).map((s) => s.words).join(' ');
   const mac = time(1.5, 150);
   ok(mac.t < 600 && mac.gone.length > 0 && mac.gone.every((id) => STEPS.find((s) => s.id === id).rank > 1), `on one that takes half as long again it still ends in ${(mac.t / 60).toFixed(1)} minutes, without ${mac.gone.length} steps that matter less`);
   const worst = time(2.2, 240);
-  ok(worst.t < 615 && !['after', 'plain', 'storms'].some((id) => worst.gone.includes(id)) && worst.gone.filter((id) => STEPS.find((s) => s.id === id).rank === 1).length <= 4, `on a very slow one in ${(worst.t / 60).toFixed(1)}, the storm taken away again always read`);
+  ok(worst.t < 615 && !worst.gone.includes('after') && worst.gone.filter((id) => STEPS.find((s) => s.id === id).rank === 1).length <= 4, `on a very slow one in ${(worst.t / 60).toFixed(1)}, the storm taken away again always read`);
   const stand = standOf({ storm: { km: 20, shape: true }, view: 'ahead' }, 5, [0.6, -0.8]);
   ok(near(stand.storm.at[0], 12000) && near(stand.storm.at[1], -16000) && stand.storm.shape === 'large-storm' && stand.level === 0 && stand.clock === 5 && !('shape' in stormOf({ km: 20, shape: false }, [0, 1])), 'the storm is put along the way the camera looks, the clock and the weather held');
 }
@@ -317,17 +317,6 @@ const words = (run) => pointsTo(run).map((s) => s.words).join(' ');
   ok(said === null, `no name of the program's own in it (${said?.[0] ?? 'none'})`);
   ok(!/undefined|NaN|null|\[object/.test(all), 'and no number left empty');
   ok([{ readings: [] }, { readings: [], lost: { during: 'the storm' } }, runOf({ storm: () => 5 }, { only: (s) => s.id === 'before' })].every((r) => !/undefined|NaN|\[object/.test(summaryOf(r))), 'a run that stopped early still reads');
-  // The sky without the storm by the ordinary drawing and by the storm's own: what the storm's own takes, and whether one drawing can serve both.
-  const three = (own, more = {}) => { const r = runOf({ storm: (s) => 40 * points(s) * seen(s), own }, more); return [drawingsOf(r)?.answer, summaryOf(r)]; };
-  const [few, many, turned] = [three(1), three(3.5), three(1.5, { over: (step, frame) => (step.id === 'plain' ? { frame: frame - 3 } : {}) })];
-  ok(few[0] === 'one' && /the storm by its own 47\.5 ms; the sky without it by the ordinary one 7\.5 and 7\.5, by the storm's own 8\.5 and 8\.5, 1\.0 ms more\. That is no more than 2 ms, so on this computer one drawing can serve both\./.test(few[1]), 'the clouds\' drawing three ways: a millisecond more, and one can serve both');
-  ok(many[0] === 'two' && /3\.5 ms more\. That is over 2 ms, so on this computer the storm needs a drawing of its own\./.test(many[1]), 'three and a half more, and the storm keeps its own');
-  ok(turned[0] === 'again' && /cannot be told from this run \(looks at the very same thing lay up to 3\.0 ms apart\)/.test(turned[1]), 'and looks at one thing that lie further apart than that name neither');
-  const late = three(9, { over: (step) => (step.id === 'storms' ? { waits: ["the storm's own drawing did not stand"], waitedMs: 20000 } : {}) });
-  ok(late[0] === 'two' && /by the storm's own 16\.5\^ and 16\.5/.test(late[1]), 'one read before its drawing stood does not count in it');
-  const cannot = runOf({ storm: () => 30 }, { only: (s) => !s.storms, stormsHere: false });
-  ok(drawingsOf(cannot) === null && /cannot draw a sky without the storm by the storm's own drawing/.test(summaryOf(cannot)), 'a build that has no such choice is said to');
-  ok(drawingsOf(runOf({ own: 0 }, { over: (step, frame) => ({ frame: 16.7, card: null, busy: null, coarse: 'edges' }), screen: { css: [1, 1], dpr: 1, canvas: [1, 1], ms: 8.33 } })).answer === 'again', 'nor is it told where the screen\'s own steps hide it');
   ok(/Quality High with the clouds cut into 192 slices, .* the light shafts and smooth rays off,/.test(summaryOf(runOf({ storm: () => 30 }, { starts: { march: { raisedSteps: 192 } } }))), 'and the picture\'s line says into how many slices the clouds were cut');
   const sums = passSums({ passes: { 'world pass': 3, 'chain: clouds.march-hero': 5, 'cascade 0': 1, 'cascade 1': 0.5 }, computes: { 'compute: fx.gpu.clouds': 0.2 } });
   ok(near(sums['the clouds\' drawing'], 5) && near(sums['the sun\'s shadows'], 1.5) && near(sums['the clouds\' map and light'], 0.2), 'passes are summed under names anyone reads');

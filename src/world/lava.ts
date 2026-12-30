@@ -301,7 +301,8 @@ export function createLavaMaterial(style: LavaStyle, shaderSize: number, texture
     unlit: true,
     far: { noise: textures.noiseData, ramp: textures.rampData, rampWidth: textures.rampWidth, style },
   };
-  // On WebGPU (the GPU port's step 3) the lava's program is a stand-in: its ramp's middle colour, unlit.
+  // On WebGPU a node program is drawn in this one's place: the client's lava as here, the noise, the ramp, the crust and the glow, off this material's own uniforms
+  // (`lavaNode` in `core/gpu/gpuPrograms.ts`). The ramp's middle colour is for the plain one drawn where that part is left out at load.
   if (GPU.webgpu) {
     const k = Math.max(0, Math.floor(textures.rampWidth / 2)) * 4;
     const d = textures.rampData;

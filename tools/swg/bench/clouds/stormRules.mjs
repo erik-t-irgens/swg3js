@@ -20,12 +20,8 @@ export const STORM_AGE = 0.35;
 /** The whole of the made shape's name in the game. */
 export const STORM_SHAPE = 'large-storm';
 
-/**
- * How things stand where a step says nothing else. `shafts` the light shafts and smooth rays, which High draws. `drawing` by which of the
- * clouds' drawings the sky is drawn: as the game picks it (`plays`); or, for a sky without the storm, held to the ordinary one that every
- * sky with small storms has (`plain`), or to the storm's own, which holds the reading of its shape and finds no storm to read (`storms`).
- */
-export const FOOTING = { storm: null, view: 'ahead', tune: {}, clouds: true, shafts: false, flash: null, rain: true, wet: 0, suns: true, give: false, drawing: 'plays' };
+/** How things stand where a step says nothing else. `shafts` the light shafts and smooth rays, which High draws. */
+export const FOOTING = { storm: null, view: 'ahead', tune: {}, clouds: true, shafts: false, flash: null, rain: true, wet: 0, suns: true, give: false };
 const SKY = { km: STORM_KM, shape: true };
 const OURS = { km: STORM_KM, shape: false };
 const march = (m) => ({ march: m });
@@ -76,11 +72,6 @@ export const STEPS = [
   { id: 'shafts', say: 'the light shafts and smooth rays as they start', is: { storm: SKY, shafts: true }, rank: 2, secs: 6, shafts: true },
   { id: 'give', say: 'the clouds giving way under load', is: { storm: SKY, give: true }, rank: 2, secs: 15, give: true },
   { id: 'after', say: 'the storm taken away again', is: {}, rank: 1, secs: 8, last: true },
-  // (The sky without the storm by two of the clouds' drawings, in turns, so that a computer that slows or quickens meanwhile does it to both.)
-  { id: 'plain', say: 'no storm, by the ordinary drawing', is: { drawing: 'plain' }, rank: 1, secs: 6 },
-  { id: 'storms', say: 'no storm, by the storm\'s own drawing', is: { drawing: 'storms' }, rank: 1, secs: 6, storms: true },
-  { id: 'plain-2', say: 'no storm, by the ordinary drawing again', is: { drawing: 'plain' }, rank: 1, secs: 6 },
-  { id: 'storms-2', say: 'no storm, by the storm\'s own drawing again', is: { drawing: 'storms' }, rank: 1, secs: 6, storms: true },
   { id: 'after-shafts', say: 'no storm, the light shafts and smooth rays on', is: { shafts: true }, rank: 2, secs: 6, shafts: true },
   // (The sky without the big storm keeps small ones of its own, and is drawn as a sky with storms in it: only this look has a calm sky's plainer drawing.)
   { id: 'after-none', say: 'no storm, and no small ones either', is: { tune: { storms: { on: 0 } } }, rank: 1, secs: 6 },
@@ -123,7 +114,6 @@ export function movesFrom(now, want, starts) {
   const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   if (now.give && !want.give) out.push(['give', false]);
   if (now.shafts !== want.shafts) out.push(['shafts', want.shafts]);
-  if (now.drawing !== want.drawing) out.push(['drawing', want.drawing]);
   if (!now.clouds && want.clouds) out.push(['clouds', true]);
   const tune = {};
   const groups = new Set([...Object.keys(now.tune), ...Object.keys(want.tune)]);
@@ -146,7 +136,7 @@ export function movesFrom(now, want, starts) {
 }
 
 /** Everything put back to the footing whatever was moved, for after a step that failed half way (the camera and the storm are stood again by the next step). */
-export const allBack = (starts) => [['give', false], ['shafts', false], ['drawing', 'plays'], ['clouds', true], ['tune', starts], ['flash', null], ['rain', true], ['wet', 0], ['suns', true]];
+export const allBack = (starts) => [['give', false], ['shafts', false], ['clouds', true], ['tune', starts], ['flash', null], ['rain', true], ['wet', 0], ['suns', true]];
 
 /**
  * The camera of a view over the arrival, and the storm by it, as `stand.js` takes them: noon, no weather, the clock held at `clock`. It
@@ -537,33 +527,6 @@ export function shaky(run, said) {
   return said.some((s) => s.leans.some((id) => bad.has(id)));
 }
 
-/** The most the storm's own drawing may take over the ordinary one in a sky without the storm, ms a frame, for one drawing to serve both. */
-export const ONE_DRAWING_MS = 2;
-/**
- * The sky without the storm by the ordinary drawing (`plain`) and by the storm's own (`storms`), each looked at twice in turns: their times by the
- * run's clock, how much `more` the storm's own takes, by how much that may be `off` (half of what two looks at one thing lie apart, or a whole
- * step of the screen where nothing but its steps is there to go by), and the answer: `one` drawing can serve both, the storm keeps `two`, or `again`,
- * it cannot be told from this run. Null where either was not read, or only before its drawing stood.
- */
-export function drawingsOf(run) {
-  const { R, T, clock, step } = readyRun(run);
-  const of = (...ids) => ids.filter((id) => T(id) !== null && !(R[id].waits ?? []).length).map(T);
-  const plain = of('plain', 'plain-2');
-  const storms = of('storms', 'storms-2');
-  if (!plain.length || !storms.length) return null;
-  const more = mean(storms) - mean(plain);
-  const apart = Math.max(...[plain, storms].map((xs) => Math.max(...xs) - Math.min(...xs)));
-  const hidden = clock === 'frame' && [...plain, ...storms].every((x) => onStep(x, step));
-  const off = hidden ? step : apart / 2;
-  return { plain, storms, more, apart, hidden, off, answer: more + off <= ONE_DRAWING_MS ? 'one' : more - off > ONE_DRAWING_MS ? 'two' : 'again' };
-}
-/** What the answer comes to, in words. */
-const DRAWINGS_SAY = {
-  one: () => `That is no more than ${ONE_DRAWING_MS} ms, so on this computer one drawing can serve both.`,
-  two: () => `That is over ${ONE_DRAWING_MS} ms, so on this computer the storm needs a drawing of its own.`,
-  again: ({ hidden, apart, off }) => `Whether that is over ${ONE_DRAWING_MS} ms cannot be told from this run (${hidden ? `the screen shows frames only every ${f1(off)} ms` : `looks at the very same thing lay up to ${f1(apart)} ms apart`}): the bench once more would help.`,
-};
-
 // ---- the packages the checkout asks for against those that are here
 
 /**
@@ -652,9 +615,6 @@ export function summaryOf(run) {
     const M = minuteOf(run.minute.rows);
     L.push(`  Its first minute, each five seconds, from frame to frame: ${five.join(' ')} ms; the longest single frame ${f1(Math.max(...rows.map((r) => r.worst ?? r.ms)))} ms${num(was) ? `, against ${f1(was)} in the few seconds before it came` : ''}.${M?.building > 1 ? ` The storm's drawing was being built until second ${M.building}.` : ''}`);
   }
-  const D = drawingsOf(run);
-  if (D !== null) L.push(`  The clouds' drawing three ways, the last two in turns: the storm by its own ${f1(S)} ms; the sky without it by the ordinary one ${['plain', 'plain-2'].map(v).join(' and ')}, by the storm's own ${['storms', 'storms-2'].map(v).join(' and ')}, ${f1(Math.abs(D.more))} ms ${D.more < 0 ? 'less' : 'more'}. ${DRAWINGS_SAY[D.answer](D)}`);
-  else if (run.stormsHere === false) L.push('  This build cannot draw a sky without the storm by the storm\'s own drawing, so what that takes was not read.');
   if (run.shape?.drawn !== false) line(['ours', 'pieces'],`Our own storm in the same place ${beside('ours')} ms. The new storm's drawing with our own storm's shape in it ${beside('pieces')} ms.`);
   line(['away', 'ground', 'before-away', 'before-ground'], `Turned away from it ${beside('away')} ms (${v('before-away')} without a storm). Looking at the ground ${beside('ground')} ms (${v('before-ground')} without).`);
   line(['km-40', 'km-70', 'over'], `Overhead ${beside('over')} ms, ${STORM_KM} km off ${f1(S)}, 40 km ${beside('km-40')}, 70 km ${beside('km-70')}.`);

@@ -1,16 +1,14 @@
 // What the sky leaves undone (`src/sky/clouds/cloudSaving.ts`, `cloudMarch.ts`' `render`, `cloudResolve.ts`' twin, `airTables.ts`), the
 // game's own code over a stand-in for the card (`cloudSizeRig.ts`):
-//   1. the record and its console's word: the two the owner kept on as shipped, what each word may be, and what is refused said;
-//   2. when a room counts as shut: off, on at once, on after a while, a door back in view, a journey;
-//   3. the pass on a shut frame: nothing marched, filled in, laid on or moved, no cloud told of, the map, the baked light and the shadow
+//   1. when a room counts as shut: after a second and a half with no way out in view, a door back in view, a journey;
+//   2. the pass on a shut frame: nothing marched, filled in, laid on or moved, no cloud told of, the map, the baked light and the shadow
 //      still made, the give-way sampling nothing; the first frame back begins the history again; a glance away changes nothing;
-//   4. the haze's grid: not filled on such a frame, but filled where it stands at another factor than the frame's or was made again;
-//   5. a sky of high cloud alone: one frame drawn whole, then neither march nor fill-in, and what is laid on and moved the same to the
+//   3. the haze's grid: not filled on such a frame, but filled where it stands at another factor than the frame's or was made again;
+//   4. a sky of high cloud alone: one frame drawn whole, then neither march nor fill-in, and what is laid on and moved the same to the
 //      bit as drawing them every frame; laid again at another size, and a layer that comes back begins the history again;
-//   6. the filling-in's twin for an eye under every cloud: the plain one to the bit wherever a ray climbs to a cloud, "no cloud, ending
-//      there" everywhere else; drawn only with its switch on and the eye under the lowest cloud;
-//   7. the plain movement of high clouds: only with its switch on, and only up to its pace;
-//   8. the page's size: asked when the chain is sized and never in a frame.
+//   5. the filling-in's twin for an eye under every cloud: the plain one to the bit wherever a ray climbs to a cloud, "no cloud, ending
+//      there" everywhere else; drawn only with the eye under the lowest cloud;
+//   6. the page's size: asked when the chain is sized and never in a frame.
 // Each way it could fail is planted, and the same check shown failing.
 //
 // Run: node tools/swg/tests/cloudSaving.test.ts
@@ -23,7 +21,7 @@ import { worldRecord } from '../../../src/sky/air/airParams.ts';
 import { CLOUD_BAND_FLOATS, CLOUD_STACK_FLOATS, STACK_DENSITY, newCloudLayer, newStackFrame, packBands, packStack } from '../../../src/sky/clouds/cloudLayers.ts';
 import { DYN_END, DYN_IN, DYN_STATE, DYN_TUNE, dynReset, tuneDyn } from '../../../src/sky/clouds/cloudDyn.ts';
 import { CLOUD_REUSE_STATS, CLOUD_RU, DIST_UNIT } from '../../../src/sky/clouds/cloudResolve.ts';
-import { SAVING, SHUT, savingReport, setSaving, shutStep } from '../../../src/sky/clouds/cloudSaving.ts';
+import { LINGER, SHUT, shutStep } from '../../../src/sky/clouds/cloudSaving.ts';
 import { CLOUD_DRAW, CLOUD_FEED } from '../../../src/sky/clouds/cloudTune.ts';
 import * as MARCH from '../../../src/sky/clouds/cloudMarch.ts';
 import { withFault } from './atBase.ts';
@@ -37,29 +35,15 @@ const ok = (cond: boolean, what: string): void => {
   console.log(`ok   ${what}`);
 };
 const MARCH_FILE = 'src/sky/clouds/cloudMarch.ts';
-const SHIPPED = { ...SAVING };
-const shipped = (): void => {
-  Object.assign(SAVING, SHIPPED);
+/** The word as the game starts with it. */
+const open = (): void => {
   SHUT.none = SHUT.held = SHUT.now = false;
   SHUT.gone = 0;
   SHUT.dt = 1 / 60;
 };
 const names = (rig: Rig): string => rig.drew.map((x) => x.split(' ')[0].replace('fx.gpu.clouds.', '')).join(',');
 
-// ------------------------------------------------------------------------------------------------ 1. the record
-{
-  ok(SAVING.rooms === 1 && SAVING.ground === 1 && SAVING.high === 0 && !SHUT.now, 'the two the owner saw no change from start on, the third off');
-  setSaving({ rooms: 0, ground: 0 });
-  const said = setSaving({ rooms: 1, ground: true, high: 'x', linger: 99, slow: 20, lamps: 1 });
-  ok(SAVING.rooms === 1 && SAVING.ground === 1 && SAVING.high === 0 && SAVING.linger === 30 && SAVING.slow === 20, 'the console sets what it knows');
-  ok(said.length === 3 && /high: x is not a number/.test(said.join()) && /linger: held to 30/.test(said.join()) && /no word 'lamps'/.test(said.join()), `and says what it did not take (${said.join('; ')})`);
-  const rep = savingReport() as Any;
-  ok(/^on/.test(rep.rooms) && /^on/.test(rep.ground) && rep.high === 'off' && rep.now.leftOut === false, 'and how all of it stands');
-  shipped();
-  ok(setSaving({}).length === 0 && SAVING.slow === SHIPPED.slow, 'nothing asked, nothing moved');
-}
-
-// ------------------------------------------------------------------------------------------------ 2. when a room counts as shut
+// ------------------------------------------------------------------------------------------------ 1. when a room counts as shut
 {
   /** A walk of frames, a letter each (d: a way out in view, r: none, j: none while a journey is on): which were left out. */
   const walk = (letters: string): string => {
@@ -73,27 +57,18 @@ const names = (rig: Rig): string => rig.drew.map((x) => x.split(' ')[0].replace(
     }
     return out;
   };
-  shipped();
-  setSaving({ rooms: 0 });
-  ok(!walk('r'.repeat(200)).includes('x'), 'off: a room with no way out in view is drawn as ever');
-  setSaving({ rooms: 1 });
-  walk('d');
-  ok(walk('r'.repeat(200)).indexOf('x') === Math.round(SHIPPED.linger * 60), `as shipped it is left out after ${SHIPPED.linger} s with no way out in view`);
-  walk('d');
-  setSaving({ rooms: 1, linger: 0 });
-  ok(walk('ddrrrdrr') === '..xxx.xx', 'on with no lingering: left out from the first frame no way out is in view to the last, and not the frame one is back');
-  ok(walk('rrjjrr') === 'xx..xx', 'a journey or a loading screen leaves nothing out');
-  setSaving({ linger: 0.5 });
-  walk('d');
-  const long = walk('r'.repeat(40));
-  ok(long.indexOf('x') === 30 && !long.slice(30).includes('.'), `lingering half a second at sixty frames: left out from frame ${long.indexOf('x') + 1} on`);
-  ok(!walk(`d${'r'.repeat(29)}d${'r'.repeat(29)}`).includes('x'), 'a door back in view starts the count again: glances shorter than that change nothing');
-  setSaving({ rooms: 0 });
-  ok(walk('rrrr') === '....', 'and switched off, the very next frame is whole');
-  shipped();
+  open();
+  const long = Math.round(LINGER * 60);
+  const shut = walk('r'.repeat(200));
+  ok(LINGER === 1.5 && shut.indexOf('x') === long && !shut.slice(long).includes('.'), `at sixty frames a second the sky is left out from frame ${long + 1} on with no way out in view, ${LINGER} s after one was`);
+  ok(walk('rrdrr') === 'xx...', 'and is back on the very frame a door is, for as long again');
+  walk('r'.repeat(200));
+  ok(walk('rrjjrr') === 'xx....', 'a journey or a loading screen leaves nothing out');
+  ok(!walk(`d${'r'.repeat(long - 1)}d${'r'.repeat(long - 1)}`).includes('x'), 'a door back in view starts the count again: glances shorter than that change nothing');
+  open();
 }
 
-// ------------------------------------------------------------------------------------------------ 3. the pass on a shut frame
+// ------------------------------------------------------------------------------------------------ 2. the pass on a shut frame
 {
   const rig = await new Rig(MARCH, 61, 37).ready();
   const pass = rig.pass;
@@ -116,7 +91,7 @@ const names = (rig: Rig): string => rig.drew.map((x) => x.split(' ')[0].replace(
   SHUT.now = true;
   const wrote = rig.frame();
   ok(!wrote && rig.drew.length === 0 && pass.enabled(rig.ctx) === true, 'a shut one: the pass is on, draws nothing and answers that the picture goes on as it came');
-  ok(!CLOUD_DRAW.drew && !pass.drewLast && /saving\(\{ rooms \}\)/.test(String(pass.report().whyNot)) && MARCH.CLOUD_MARCH_STATS.shut === shut0 + 1, `the flare is told no cloud was drawn, and the console why (${pass.report().whyNot})`);
+  ok(!CLOUD_DRAW.drew && !pass.drewLast && pass.report().whyNot === 'in a room no sky is seen from' && MARCH.CLOUD_MARCH_STATS.shut === shut0 + 1, `the flare is told no cloud was drawn, and the console why (${pass.report().whyNot})`);
   const step = (): void => {
     rig.camera.rotateY(0.01);
     rig.camera.position.x += 0.1;
@@ -151,35 +126,36 @@ const names = (rig: Rig): string => rig.drew.map((x) => x.split(' ')[0].replace(
   DYN_IN.held = true;
   Object.assign(DYN_TUNE, start);
   dynReset(DYN_STATE);
-  // The kinder rule end to end: a glance away and back, frame for frame what it is with the switch off; the plain one is not.
-  const glance = (word: Record<string, number>): { drew: string; resets: number } => {
-    shipped();
-    setSaving(word);
+  // The wait end to end: a glance away and back is frame for frame what looking on is; without the wait it is not.
+  const glance = (away: boolean, word: { SHUT: typeof SHUT; shutStep: () => void }): { drew: string; resets: number } => {
+    open();
     rig.frame();
     const r0 = CLOUD_REUSE_STATS.resets;
     let drew = '';
     for (let i = 0; i < 120; i++) {
-      SHUT.none = i >= 20 && i < 90;
-      SHUT.dt = 1 / 60;
-      shutStep();
+      word.SHUT.none = away && i >= 20 && i < 90;
+      word.SHUT.dt = 1 / 60;
+      word.shutStep();
+      SHUT.now = word.SHUT.now;
       rig.frame();
       drew += rig.drew.length === 0 ? 'x' : '.';
     }
     return { drew, resets: CLOUD_REUSE_STATS.resets - r0 };
   };
-  const today = glance({ rooms: 0 });
-  const kinder = glance({ rooms: 1 });
-  const plain = glance({ rooms: 1, linger: 0 });
-  ok(kinder.drew === today.drew && kinder.resets === today.resets && !today.drew.includes('x'), `a glance of 70 frames away from a door (${SHIPPED.linger} s linger): every frame drawn as with the switch off, no history begun again`);
-  ok(plain.drew.indexOf('x') === 20 && plain.drew.lastIndexOf('x') === 89 && plain.resets === today.resets + 1, `(without the linger ${plain.drew.split('x').length - 1} frames are left out and the history begins once more)`);
-  shipped();
+  const game = { SHUT, shutStep };
+  const stay = glance(false, game);
+  const away = glance(true, game);
+  const hasty = glance(true, await withFault<typeof game>('src/sky/clouds/cloudSaving.ts', 'S.now = S.gone > LINGER;', 'S.now = true;'));
+  ok(away.drew === stay.drew && away.resets === stay.resets && !stay.drew.includes('x'), `a glance of 70 frames away from a door: every frame drawn as if it had stayed in view, no history begun again`);
+  ok(hasty.drew.indexOf('x') === 20 && hasty.drew.lastIndexOf('x') === 89 && hasty.resets === stay.resets + 1, `(planted: no wait of ${LINGER} s, and ${hasty.drew.split('x').length - 1} frames are left out and the history begins once more)`);
+  open();
   pass.bakeStep = bake;
   pass.sunStep = sun;
   (MARCH.CLOUD_FACE as Any).frame = undefined;
   rig.dispose();
 }
 
-// ------------------------------------------------------------------------------------------------ 4. the haze's grid
+// ------------------------------------------------------------------------------------------------ 3. the haze's grid
 {
   const keep = AIR.tables;
   /** The haze's fillings over a walk of frames: shut or not, and the store's factor. */
@@ -224,7 +200,7 @@ const names = (rig: Rig): string => rig.drew.map((x) => x.split(' ')[0].replace(
   AIR.tables = keep;
 }
 
-// ------------------------------------------------------------------------------------------------ 5. a sky of high cloud alone
+// ------------------------------------------------------------------------------------------------ 4. a sky of high cloud alone
 {
   const places: [number, number][] = [[0.02, 0.03], [0.5, 0.2], [0.43, 0.6], [0.3, 0.44], [0.97, 0.95], [0.7, 0.71]];
   /** A sky whose low deck goes and comes: what each frame drew, and what the composite and the motion read at places of the screen. */
@@ -298,9 +274,9 @@ const names = (rig: Rig): string => rig.drew.map((x) => x.split(' ')[0].replace(
   ok(blind.drew[28] === 'composite', '(planted: the size not asked after, and the picture is read at a size it was not drawn at)');
 }
 
-// ------------------------------------------------------------------------------------------------ 6. the filling-in's twin
+// ------------------------------------------------------------------------------------------------ 5. the filling-in's twin
 {
-  shipped();
+  open();
   const rig = await new Rig(MARCH, 97, 55).ready();
   const P = rig.pass;
   // The camera level, so the ground's half of the screen and the sky at the horizon are both in it.
@@ -319,13 +295,8 @@ const names = (rig: Rig): string => rig.drew.map((x) => x.split(' ')[0].replace(
   assert.equal(packBands(stack, count, bands), 1);
   assert.equal(bands[0], low);
   CLOUD_FEED.bands = bands;
-  setSaving({ ground: 0 });
-  CLOUD_RU.dc.w = 0.5;
   rig.frame();
-  ok(CLOUD_RU.dc.w === 0.5 && names(rig) === 'march,resolve,composite', "off, the plain filling-in is drawn and the frame's word for it is not touched");
-  setSaving({ ground: 1 });
-  rig.frame();
-  ok(Math.abs(CLOUD_RU.dc.w - (low - 40) * DIST_UNIT) < 1e-12 && names(rig) === 'march,resolveLow,composite', `on, with the eye under the lowest cloud, its twin is, told how far up that is (${CLOUD_RU.dc.w.toFixed(4)} km)`);
+  ok(Math.abs(CLOUD_RU.dc.w - (low - 40) * DIST_UNIT) < 1e-12 && names(rig) === 'march,resolveLow,composite', `with the eye under the lowest cloud the twin is drawn, told how far up that is (${CLOUD_RU.dc.w.toFixed(4)} km)`);
   // One frame's inputs through both graphs, every texel of the picture.
   const src = { quarter: P.marchIn, history: P.histIn, depth: (rig as Any).depth, motion: (rig as Any).target.textures[1], reversed: true };
   const G = (rig as Any).G;
@@ -363,7 +334,7 @@ const names = (rig: Rig): string => rig.drew.map((x) => x.split(' ')[0].replace(
   rig.frame();
   const t = against();
   ok(t.wrong === 0 && t.early > 1000 && t.late > 1000, `${t.late} texels whose ray climbs to the lowest cloud are the plain filling-in's to the bit, and the ${t.early} below (ground, a post at arm's length, sky under the level) are no cloud, ending where they end`);
-  // The eye at the cloud's height or over it: the plain one, whatever the switch.
+  // The eye at the cloud's height or over it: the plain one.
   rig.camera.position.y = low + 1;
   rig.frame();
   ok(CLOUD_RU.dc.w === 0 && names(rig) === 'march,resolve,composite', 'with the eye level with the lowest cloud or over it the plain one is drawn');
@@ -373,31 +344,11 @@ const names = (rig: Rig): string => rig.drew.map((x) => x.split(' ')[0].replace(
   ok(CLOUD_RU.dc.w === 0 && names(rig) === 'march,resolve,composite', 'and with no layer in the sky to be under');
   const run = readFileSync(new URL('../../../src/sky/clouds/cloudRun.ts', import.meta.url), 'utf8');
   ok(run.includes('CLOUD_FEED.bands = this.bandsF;') && run.includes('this.bands = packBands(this.stackF, this.count, this.bandsF, sf.bandTop);'), "(the run hands over the very bands it packs for the march each frame)");
-  shipped();
+  open();
   rig.dispose();
 }
 
-// ------------------------------------------------------------------------------------------------ 7. the plain movement of high clouds
-{
-  shipped();
-  const rig = await new Rig(MARCH, 61, 37).ready();
-  const slowAt = (metres: number): boolean => {
-    CLOUD_RU.dc.set(metres, 0, 0, CLOUD_RU.dc.w);
-    return rig.pass.slowEye(rig.ctx);
-  };
-  ok(!slowAt(0) && !slowAt(0.1), 'off, the high clouds move by their own drift at any pace');
-  setSaving({ high: 1 });
-  const dt = rig.ctx.dt;
-  ok(slowAt(0) && slowAt(7 * dt) && slowAt(14 * dt) && !slowAt(15 * dt) && !slowAt(40 * dt), `on, the sky's own up to ${SAVING.slow} m/s (a stand, a sprint and the camera swung round with it) and their own past it`);
-  setSaving({ slow: 30 });
-  ok(slowAt(29 * dt) && !slowAt(31 * dt), 'and the pace is a number');
-  const src = readFileSync(new URL('../../../' + MARCH_FILE, import.meta.url), 'utf8');
-  ok(src.includes('r.render(sheet && this.motionSheetG !== null && !this.slowEye(ctx) ? this.motionSheetG.mesh : this.motionG.mesh, FX_CAMERA);') && src.includes('const laid = glow !== null ? glow : sheet && this.compSheetG !== null ? this.compSheetG : this.compG;'), 'the motion alone goes by it, the high clouds are laid on as ever');
-  shipped();
-  rig.dispose();
-}
-
-// ------------------------------------------------------------------------------------------------ 8. the page's size
+// ------------------------------------------------------------------------------------------------ 6. the page's size
 {
   /** The page asked for its size, over frames, a window made another size, and frames after. */
   const asked = async (M: Any): Promise<{ frames: number; sized: number; after: number; size: number[]; want: number[] }> => {

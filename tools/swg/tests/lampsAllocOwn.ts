@@ -1,6 +1,6 @@
-// The lamps' frames make nothing, one frame a process, named by its argument. `record`: a world of 1,200 lamps, a quarter of them blinking
+// The lamps' frames make nothing, one frame a process, named by its argument. `record`: a world of 1,600 lamps, a quarter of them blinking
 // and another burning, with the eye walking among them, the sun going down and up, the murk drawn and the clock on by a different share of a second each frame,
-// once with a place for all of them and once with a choice to be made. `shadows`: a scene of two thousand things and twelve people looked
+// once with a place for all that are in reach and once with a choice to be made. `shadows`: a scene of two thousand things and twelve people looked
 // over for two casting lamps (`KeptShadows.before` and `after`), somebody always moving, the eye turning, the maps now drawn and now kept.
 // `glow`: the pass that draws them (`GpuLampPass`'s `enabled`, `prepare` and `render`) over a renderer that draws nothing, the camera turning.
 // Each over a window of frames with no collection, the cleanest of three kept. Not a test itself: `lampsAlloc.test.ts` runs each in twelve
@@ -10,7 +10,7 @@ import { PerformanceObserver, constants as perfConstants } from 'node:perf_hooks
 import * as THREE from 'three';
 import { Lamps } from '../../../src/world/lamps/lamps.ts';
 import { lampOf } from '../../../src/world/lamps/lampEffects.ts';
-import { LAMP_TUNE } from '../../../src/world/lamps/lampTune.ts';
+import { LAMP_PLACES, LAMP_TUNE } from '../../../src/world/lamps/lampTune.ts';
 import { KeptShadows } from '../../../src/world/lamps/keptShadows.ts';
 import { newAirRecord } from '../../../src/sky/air/airParams.ts';
 import { MURK } from '../../../src/sky/air/murkApi.ts';
@@ -39,7 +39,7 @@ interface Path {
   set(v: number): void;
   between(attempt: number): void;
   frame(): void;
-  said(): { of: number; did: number };
+  said(): { of: number; did: number; over?: number };
 }
 
 function record(): Path {
@@ -48,7 +48,7 @@ function record(): Path {
   const fires = ['fx_pt_campfire_s01', 'fx_pt_candle_flame', 'fx_pt_flickering_light_electricblue'].map((n) => lampOf(n)!);
   const l = new Lamps(MURK);
   const owners: object[] = [];
-  for (let i = 0; i < 1200; i++) {
+  for (let i = 0; i < 1600; i++) {
     const owner = {};
     owners.push(owner);
     const p = (i * 5) & (POSES - 1);
@@ -62,11 +62,13 @@ function record(): Path {
   for (let i = 0; i < MURK.low.length; i++) MURK.low[i] = (i * 2654435761) & 65535;
   for (let i = 0; i < MURK.high.length; i++) MURK.high[i] = (i * 2246822519) & 65535;
   let rows = 0;
+  /** Frames with more lamps in reach than there are places. */
+  const over = new Float64Array(1);
   return {
     frames: 60_000,
-    settings: [1024, 200],
+    settings: [3000, 16000],
     set(v) {
-      LAMP_TUNE.most = v;
+      LAMP_TUNE.far = v;
     },
     between(attempt) {
       const owner = owners[attempt * 7];
@@ -85,8 +87,9 @@ function record(): Path {
       l.seconds += pd[p];
       l.step();
       rows += l.show.count;
+      if (l.wanted > LAMP_PLACES) over[0] += 1;
     },
-    said: () => ({ of: l.count, did: Math.round(rows / st[0]) }),
+    said: () => ({ of: l.count, did: Math.round(rows / st[0]), over: over[0] }),
   };
 }
 

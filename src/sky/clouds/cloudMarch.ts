@@ -51,7 +51,7 @@ import { LIT_IN, LIT_LANES, litPhasesInto, writeLitFrame, type LitOps } from './
 import { BAYER_SHARE, CLOUD_DRAW, CLOUD_FEED, CLOUD_STEPS_MOST, FAR_STEPS_MOST, CLOUD_READS, CLOUD_TUNE, LIGHT_READS_ALL, REACH_READ, bayerPlaceInto, cloudsWhyNot, fadeSineOf, farStepOf, handedOnOf, historyPointOf, horizonFadeOf, cloudsWouldDraw, lightPicksOf, lightReadsOf, nearCutOf, pastShareOf, quarterOf, seeFrontOf, steadyShareOf, tileShareOf, traceSizeAt, traceSizeOf } from './cloudTune.ts';
 import { CLOUD_GUARD, MARCH_BINDINGS, censusNow, cloudFailures, countMarch, deviceLimitsOf, dropCloudCheck, heroFailures, keptFailures, markCloudComputes, rowSaying, rowWords, type CensusRow } from '../../core/gpu/bindingCensus.ts';
 import { DYN_STATE, dynBands, dynCard, dynReport, dynStep } from './cloudDyn.ts';
-import { SAVING, SHUT } from './cloudSaving.ts';
+import { SHUT } from './cloudSaving.ts';
 import { QUALITY_NOW } from '../../ui/qualityStarts.ts';
 import * as WEBGPU from 'three/webgpu';
 import { timerMs } from '../../core/gpu/gpuTimer.ts';
@@ -2224,11 +2224,9 @@ export function lightValuesCompute(u: CloudMarchUniforms): Any {
 export const MARCH_PLAIN: MarchVariant = { bake: 0 };
 /**
  * Row 24a's item 7: whether the calm program is drawn while no storm layer stands (`MarchVariant.calm`, `__debug.clouds({ calm })`; on: off
- * holds the anvil's program in every sky, for the bench). `reading` is the bench's alone, off for good: with it on a sky that has no hero storm in it is drawn
- * by the hero's own programs too (`__debug.clouds({ reading })`), which hold the reading of its field and find no layer that has it, so what the reading costs
- * a sky without a storm can be read beside the program that holds none of it.
+ * holds the anvil's program in every sky, for the bench).
  */
-export const MARCH_ASK = { calm: true, reading: false };
+export const MARCH_ASK = { calm: true };
 /** Row 24a's item 7: a variant's calm twin (its program without the storm anvil's code). */
 const calmOf = (v: MarchVariant): MarchVariant => ({ ...v, calm: true });
 /** The empty-air jump: a variant's twin with the jump written in. */
@@ -3459,7 +3457,7 @@ export class GpuCloudPass implements FxPass {
   private readonly marchIn = { light: { value: null as THREE.Texture | null }, dist: { value: null as THREE.Texture | null } };
   private readonly sceneMotion: THREE.Texture | null;
   private resolveG: ChainGraph | null = null;
-  /** Its twin for an eye under every cloud (`resolveGraph`'s `low`), made ready with it and drawn while the owner's switch asks for it. */
+  /** Its twin for an eye under every cloud (`resolveGraph`'s `low`), made ready with it and drawn while the eye stands under the lowest cloud (`dc.w` over nought). */
   private resolveLowG: ChainGraph | null = null;
   private motionG: ChainGraph | null = null;
   /** The next resolve takes nothing from the history (made, resized, a frame not drawn). */
@@ -3765,8 +3763,8 @@ export class GpuCloudPass implements FxPass {
     I[15] = BAKE_QUICK.screen;
     // (The light with the high clouds' sheet in it, only while one stands.)
     c.sheet(SHEET_NOW.on);
-    // (And the hero storm's densities, only while its program is the one drawn: for the storm, or on the bench's asking, `MARCH_ASK.reading`.)
-    c.hero((this.heroLast || MARCH_ASK.reading) && this.heroSet !== null ? this.heroSet.dens : null);
+    // (And the hero storm's densities, only while its program is the one drawn.)
+    c.hero(this.heroLast && this.heroSet !== null ? this.heroSet.dens : null);
     // (The clouds' shadow's strength goes into each cell's light as it is baked, so it is written before the bake.)
     SUN_U.cs1.w = CLOUD_SHADOW_TUNE.strength;
     writeBakeFrame();
@@ -4093,6 +4091,7 @@ export class GpuCloudPass implements FxPass {
         () => void (made.bon = program(bakeVariantOf(bake))),
         () => void (made.bjon = program(jumpOf(bakeVariantOf(bake)))),
         () => {
+          // (A step of its own, as its march is: in the ordinary bake every sky would read the storm's shape, which costs a card even where no storm stands.)
           made.dens = bakeComputes(CLOUD_U, cut).dens;
           // (By a mark of its own: refused, it sets the hero alone down.)
           markCloudComputes([made.dens], 'bake-hero');
@@ -4719,14 +4718,11 @@ export class GpuCloudPass implements FxPass {
       R.pt.y = pc[4];
       for (let i = 0; i < 9; i++) pt[i] = pc[5 + i];
     }
-    // How far over the eye the lowest cloud's bottom stands, where the resolve is asked to be done at once with whatever ends under it
-    // (`cloudSaving.ts`); 0 with the eye at that height or over it, or with no layer to be under, where the plain resolve is drawn,
-    // which never reads it.
-    if (SAVING.ground > 0.5) {
-      const b = F.bands;
-      const up = b !== null && b[1] > b[0] ? b[0] - cam.y : 0;
-      dc.w = up > 0 ? up * DIST_UNIT : 0;
-    }
+    // How far over the eye the lowest cloud's bottom stands, for the resolve's twin, which is done at once with whatever ends under it;
+    // 0 with the eye at that height or over it, or with no layer to be under, where the plain resolve is drawn, which never reads it.
+    const b = F.bands;
+    const up = b !== null && b[1] > b[0] ? b[0] - cam.y : 0;
+    dc.w = up > 0 ? up * DIST_UNIT : 0;
     pc[0] = cam.x;
     pc[1] = cam.y;
     pc[2] = cam.z;
@@ -5017,7 +5013,7 @@ export class GpuCloudPass implements FxPass {
     // The far clouds' pictures laid for this frame's looks, for the march's last step to read.
     if (KEPT_LAID[0] > 0.5 && this.keptShelf !== null && this.keptShelf.landed) this.keptShelf.layOn(r, this.quarter.viewport.z, this.quarter.viewport.w);
     // (A hero past the border of the clouds that are walked is not met by any look's walk, so its program is not drawn: `WALKED`.)
-    if (!again) this.marchOne(r, into, hero === null ? (MARCH_ASK.reading ? this.heroSet : null) : WALKED[4] > 0.5 ? hero : null);
+    if (!again) this.marchOne(r, into, hero !== null && WALKED[4] > 0.5 ? hero : null);
     if (whole) CLOUD_REUSE_STATS.fullFrames++;
     if (whole) {
       // The fill-in off: the whole trace read as it is (wave 1's way, every pixel each frame); the history waits.
@@ -5043,7 +5039,7 @@ export class GpuCloudPass implements FxPass {
       R.pt.w = last.viewport.w;
       next.viewport.set(0, 0, this.size[0], this.size[1]);
       r.setRenderTarget(next);
-      r.render(SAVING.ground > 0.5 && R.dc.w > 0 && this.resolveLowG !== null ? this.resolveLowG.mesh : this.resolveG.mesh, FX_CAMERA);
+      r.render(R.dc.w > 0 && this.resolveLowG !== null ? this.resolveLowG.mesh : this.resolveG.mesh, FX_CAMERA);
       this.hLast = 1 - this.hLast;
       readL = next.textures[0];
       readD = next.textures[1];
@@ -5073,7 +5069,7 @@ export class GpuCloudPass implements FxPass {
     if (this.sceneMotion && taa && taa.canDraw()) {
       if (this.motionRT.width !== input.width || this.motionRT.height !== input.height) this.motionRT.setSize(input.width, input.height);
       r.setRenderTarget(this.motionRT);
-      r.render(sheet && this.motionSheetG !== null && !this.slowEye(ctx) ? this.motionSheetG.mesh : this.motionG.mesh, FX_CAMERA);
+      r.render(sheet && this.motionSheetG !== null ? this.motionSheetG.mesh : this.motionG.mesh, FX_CAMERA);
       TAA_MOTION_IN.value = this.motionRT.texture;
       TAA_MOTION_IN.frame = ctx.frame;
       CLOUD_REUSE_STATS.motionDrawn++;
@@ -5090,18 +5086,6 @@ export class GpuCloudPass implements FxPass {
     CLOUD_DRAW.drewFrame = ctx.frame;
     CLOUD_MARCH_STATS.drawn++;
     return true;
-  }
-
-  /**
-   * Whether the camera moved no faster this frame than the owner's switch lets the high clouds' sheet take the sky's own motion at
-   * (`cloudSaving.ts`' `high`): at that pace the sheet, kilometres off, moves a part of a pixel against the sky behind it. The two
-   * programs both stand ready, so going over builds nothing. Allocates nothing.
-   */
-  private slowEye(ctx: FxFrameContext): boolean {
-    if (!(SAVING.high > 0.5)) return false;
-    const d = CLOUD_RU.dc;
-    const far = SAVING.slow * ctx.dt;
-    return d.x * d.x + d.y * d.y + d.z * d.z <= far * far;
   }
 
   /**
@@ -5247,7 +5231,7 @@ export class GpuCloudPass implements FxPass {
     if (this.motionG) out.push({ material: this.motionG.material, object: this.motionG.mesh, where: 'target' });
     const both = (p: CompositePair | null): ChainGraph[] => (p === null ? [] : [p.shafts, p.still]);
     for (const g of both(this.compG)) out.push({ material: g.material, object: g.mesh, where: 'target' });
-    // (The resolve's twin for an eye under every cloud: climbing past the lowest, or the switch, builds nothing.)
+    // (The resolve's twin for an eye under every cloud: climbing past the lowest builds nothing.)
     if (this.resolveLowG) out.push({ material: this.resolveLowG.material, object: this.resolveLowG.mesh, where: 'target', into: WARM_TRACE });
     // (And the sheet's twins of those two: high ice coming or going builds nothing.)
     for (const g of [this.motionSheetG, ...both(this.compSheetG)]) if (g) out.push({ material: g.material, object: g.mesh, where: 'target' });
@@ -5262,7 +5246,7 @@ export class GpuCloudPass implements FxPass {
       drewLast: this.drewLast,
       // (C1.1: why the clouds stood down, a program of theirs refused by the card; null while they stand.)
       stoodDown: CLOUD_GUARD.why,
-      whyNot: this.drewLast ? null : CLOUD_GUARD.why !== null ? `stood down: ${CLOUD_GUARD.why}` : SHUT.now ? 'in a room no sky is seen from (saving({ rooms }))' : cloudsWhyNot(false, AIR.frame.on && AIR.tables !== null && AIR.tables.ready),
+      whyNot: this.drewLast ? null : CLOUD_GUARD.why !== null ? `stood down: ${CLOUD_GUARD.why}` : SHUT.now ? 'in a room no sky is seen from' : cloudsWhyNot(false, AIR.frame.on && AIR.tables !== null && AIR.tables.ready),
       // The clouds' picture as the last frame drew it, and the targets it is a part of (the same two numbers but under the give-way).
       trace: [this.size[0], this.size[1]],
       traceMade: [this.hist[0].width, this.hist[0].height],
@@ -5285,7 +5269,7 @@ export class GpuCloudPass implements FxPass {
       // Row 24a's item 7: the calm twins (no storm anvil's code): built, asked, and whether the last frame drew one.
       calm: { built: this.calmG !== null, asked: MARCH_ASK.calm, drawing: this.calmLast, stormLayers: STORM_COUNT[0], walked: WALKED[3] },
       // A hero storm's programs: whether the last frame drew one, and whether they were made with the light bake's.
-      hero: { fits: heroFits(), built: this.heroSet !== null, compiling: this.heroNext !== null, drawing: this.heroLast, readingAlone: MARCH_ASK.reading && !this.heroLast && this.heroSet !== null, bake: this.heroSet !== null ? this.heroSet.bake : null, settled: this.heroSettled(), screenMs: Math.round(CLOUD_READS.stormMs), field: this.heroSet !== null ? this.heroSet.field.report() : null },
+      hero: { fits: heroFits(), built: this.heroSet !== null, compiling: this.heroNext !== null, drawing: this.heroLast, bake: this.heroSet !== null ? this.heroSet.bake : null, settled: this.heroSettled(), screenMs: Math.round(CLOUD_READS.stormMs), field: this.heroSet !== null ? this.heroSet.field.report() : null },
       // The far clouds' kept pictures: their programs, their sheets, and whether they can be drawn now (`cloudKept.ts` says the rest).
       kept: { asked: KEPT_TUNE.from > 0, refused: this.keptWhy, step: this.keptLaid(), program: this.keptG !== null && this.keptKey === this.keptKeyNow(), compiling: this.keptNext !== null, withStorm: this.heroSet !== null && this.heroSet.kept !== null, laying: this.keptShelf !== null && this.keptShelf.landed, sheets: keptSheetsStand(), can: KEPT_SAYS[0] > 0.5, laid: KEPT_LAID[0] > 0.5 },
       // The high clouds' sheet: whether one stands, where, and its pictures' load.

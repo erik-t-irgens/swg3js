@@ -137,22 +137,22 @@ const rolls = (seed: number) => () => {
   const l = new Lamps();
   const roll = rolls(7);
   const at: number[][] = [];
-  for (let i = 0; i < 600; i++) {
-    const p = [roll() * 3000 - 1500, roll() * 20, roll() * 3000 - 1500];
-    at.push(p);
-    l.put({}, GOLD, p[0], p[1], p[2], 0.14, true, false);
-  }
   sun(l, -20);
   l.dt = 0;
   let right = true;
-  for (const most of [1, 2, 40, 255, 599, 600]) {
-    LAMP_TUNE.most = most;
+  for (const many of [1, 40, LAMP_PLACES - 1, LAMP_PLACES, LAMP_PLACES + 1, 1500, 2400]) {
+    // (Each lamp's glass is its number, so a row says whose it is.)
+    while (at.length < many) {
+      const p = [roll() * 3000 - 1500, roll() * 20, roll() * 3000 - 1500];
+      l.put({}, GOLD, p[0], p[1], p[2], at.length, true, false);
+      at.push(p);
+    }
     for (let k = 0; k < 6; k++) {
       const eye = [roll() * 2000 - 1000, 10, roll() * 2000 - 1000];
       l.show.eye.set(eye);
       l.step();
       const far = at.map((p) => (p[0] - eye[0]) ** 2 + (p[1] - eye[1]) ** 2 + (p[2] - eye[2]) ** 2).sort((a, b) => a - b);
-      if (l.show.count !== Math.min(most, 600) || l.wanted !== 600) right = false;
+      if (l.show.count !== Math.min(LAMP_PLACES, many) || l.wanted !== many) right = false;
       for (let i = 0; i < l.show.count; i++) {
         const o = i * LAMP_ROW;
         const s = l.show.data;
@@ -160,33 +160,27 @@ const rolls = (seed: number) => () => {
       }
     }
   }
-  ok(right, 'with places for only so many, the frame has just that many and they are the nearest, whatever the number');
+  ok(LAMP_PLACES === 1024 && right, `up to ${LAMP_PLACES} lamps the frame has them all, and of more it has just that many and they are the nearest`);
 
-  // A walk among them with 60 places: what a lamp gives never steps, though many come and go.
-  LAMP_TUNE.most = 60;
-  const last = new Float64Array(600);
-  const now = new Float64Array(600);
+  // A walk among them, more than twice as many as there are places: what a lamp gives never steps, though many come and go.
+  const last = new Float64Array(at.length);
+  const now = new Float64Array(at.length);
   let jump = 0;
   let swaps = 0;
   for (let f = 0; f <= 4000; f++) {
     l.show.eye.set([-1000 + f * 0.5, 2, 200 * Math.sin(f / 300)]);
     l.step();
     now.fill(0);
-    const { data, count, eye } = l.show;
-    for (let i = 0; i < count; i++) {
-      const o = i * LAMP_ROW;
-      const j = at.findIndex((p) => near(p[0], data[o] + eye[0], 0.01) && near(p[2], data[o + 2] + eye[2], 0.01));
-      now[j] = data[o + 7];
-    }
-    if (f > 0) for (let i = 0; i < 600; i++) {
+    const { data, count } = l.show;
+    for (let i = 0; i < count; i++) now[data[i * LAMP_ROW + 3]] = data[i * LAMP_ROW + 7];
+    if (f > 0) for (let i = 0; i < at.length; i++) {
       jump = Math.max(jump, Math.abs(now[i] - last[i]));
       if (now[i] > 0 !== last[i] > 0) swaps++;
     }
     last.set(now);
   }
-  ok(swaps > 200 && jump < 0.06, `over a walk of 2 km lamps came and went ${swaps} times, and none changed by more than ${jump.toFixed(3)} of itself in half a metre`);
+  ok(swaps > 1000 && jump < 0.02, `over a walk of 2 km lamps came and went ${swaps} times, and none changed by more than ${jump.toFixed(3)} of itself in half a metre`);
 
-  LAMP_TUNE.most = LAMP_PLACES;
   LAMP_TUNE.far = 500;
   let edge = 0;
   let prev = 0;
@@ -202,9 +196,6 @@ const rolls = (seed: number) => () => {
     if (x === 500) assert.equal(s, 0);
   }
   ok(prev === 1 && edge < 0.03, `at the end of its range a lamp comes in with the way toward it (at most ${edge.toFixed(3)} a metre)`);
-  LAMP_TUNE.most = 0;
-  one.step();
-  ok(one.show.count === 0, 'with no places there are none');
   reset();
 }
 
