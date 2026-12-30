@@ -138,7 +138,7 @@ function method(text: string, signature: string): string {
   ok(/this\.streamFar\(center, Infinity\);\s*this\.layoutStream\?\.update\(center\);/.test(method(world, '  jumpTo(center: THREE.Vector3)')) && /this\.layoutStream\.update\(spawn\);/.test(world), 'and with none where the world is moved under the player, or loaded');
   const compile = method(world, '  async compileCourse(');
   ok(/for \(const id of done\) warmed\.add\(id\);/.test(compile) && /const warmed = this\.courseWarmedIds\(\);/.test(compile), 'what a course curtain compiled is kept as warmed for the session, so the next start needs no curtain');
-  ok(/this\.layoutStream = null;\s*\/\/[^\n]*\n(\s*\/\/[^\n]*\n)*\s*this\.courseWarmed = \{ ls: null, ids: new Set\(\) \};/.test(world), 'and the memo goes with the streamer it was kept for when the world unloads');
+  ok(/this\.layoutStream = null;\s*this\.lamps\.clear\(\);\s*\/\/[^\n]*\n(\s*\/\/[^\n]*\n)*\s*this\.courseWarmed = \{ ls: null, ids: new Set\(\) \};/.test(world), 'and the memo goes with the streamer it was kept for when the world unloads');
   ok(/performance\.now\(\) - t0 < LOADING_TUNE\.gridSettleMs/.test(stand), 'its grid wait by gridSettleMs');
   ok(/if \(moved >= LOADING_TUNE\.courseNear\) this\.world\.jumpTo\(v\.pos\);/.test(stand), 'with no curtain the streamed world moves only for a hull that moved a chunk');
   ok(/await this\.loadingScreen\.hide\(\{ quick: LOADING_TUNE\.quickHide \}\);/.test(stand), 'and it goes without the reveal\'s glide');

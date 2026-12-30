@@ -101,7 +101,7 @@ export function rayLength(r: number, mu: number, bottom: number, top: number): n
 }
 
 /** The medium at a height `h` km above the surface, into `m`: [rayleigh density, mie density, ozone density]. */
-function densities(rec: AirRecord, h: number, m: Float64Array): void {
+export function densities(rec: ArrayLike<number>, h: number, m: Float64Array): void {
   const hh = h > 0 ? h : 0;
   m[0] = Math.exp(-hh / rec[F.rayH]);
   m[1] = Math.exp(-hh / rec[F.mieH]);

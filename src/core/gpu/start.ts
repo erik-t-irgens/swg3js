@@ -25,6 +25,8 @@ import { applyPatches, isPatchName, patchReport, setPatch } from './patches.ts';
 import { installWarm, WARM_NOW, WARM_PATCH, WARM_STATS, WARM_TUNE } from './patchWarm.ts';
 import { BUNDLE_TUNE, TierBundles } from './bundles.ts';
 import { installUsageHint, setUsageHint, USAGE_HINT } from './usageHint.ts';
+import { lampGlassPart } from './gpuLampGlass.ts';
+import { lampPassReport } from './gpuLamps.ts';
 import { installLooks, LOOK_PARTS, LOOKS_AT_LOAD, looksReport, setLooks } from './looks.ts';
 import { DETAIL_GPU_STATS, detailPart } from './gpuDetail.ts';
 import { SPEC_GPU_STATS, specPart } from './gpuSpec.ts';
@@ -61,6 +63,7 @@ import { SCENE_SIZE, sceneSizeNow } from './taa/taaSize.ts';
 import { hazeFogNode, hazeReport, roomsFogNode } from '../../sky/air/airHaze.ts';
 // Pass 2, wave 1 (maker A): the air's tables, reached by the game through the runtime (`GpuRuntime.airTables`).
 import { makeAirTables } from '../../sky/air/airTables.ts';
+import { hazeThick } from '../../sky/air/murkNodes.ts';
 // Pass 2, wave 2 (maker A): the eye (`src/sky/exposure/`), its glow part on the node copies and its frame and console.
 import { eyeGlowPart } from '../../sky/exposure/eyeBuffer.ts';
 import { eyeBegin, eyeFrameGpu, eyeReady, eyeReport, preSwitch } from '../../sky/exposure/eyeGpu.ts';
@@ -249,7 +252,7 @@ export async function startWebGPU(canvas: HTMLCanvasElement, opts: { reversedDep
   // wave 2: `gpuLightHold.ts`, which three's development commit 577fb27 changed), then the detail map's colour, then the
   // client's highlight, then the leaf cards' changes to that highlight's lighting (`gpuCard.ts`).
   // Pass 2, wave 2: last, the eye's glow on every lit material's emissive term and every unlit one's colour (`eyeBuffer.ts`).
-  LOOK_PARTS.push(lightHoldPart, detailPart, specPart, cardPart, eyeGlowPart);
+  LOOK_PARTS.push(lightHoldPart, detailPart, specPart, cardPart, lampGlassPart, eyeGlowPart);
   installLooks(renderer);
   // The Effects-off picture drawn the way WebGL draws it (step 6, item 5): every material's output tone-mapped and encoded
   // onto the canvas, before any material is built.
@@ -405,6 +408,8 @@ export async function startWebGPU(canvas: HTMLCanvasElement, opts: { reversedDep
     },
     // Pass 2, wave 1 (maker A): the air's four tables on the device (`src/sky/air/airTables.ts`), made once a session.
     airTables: (record: Float64Array) => makeAirTables(renderer as THREE.WebGLRenderer, record),
+    hazeThick,
+    lampsDrawn: lampPassReport,
     // Pass 2, wave 2 (maker A): the eye (`src/sky/exposure/eyeGpu.ts`): its frame before anything is drawn, and its console.
     eye: {
       frame: () => eyeFrameGpu(renderer),

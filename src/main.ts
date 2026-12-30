@@ -541,6 +541,8 @@ import { HIDE_TUNE, landRows, readRemovalsFile, type RemovalRow } from './story/
 import { readLightsFile, type LightRow } from './world/editFiles/lightsFile.ts';
 import { roomPoolShape, sameShape, tuneRoomLights } from './world/roomLightPool.ts';
 import { roomLightDialsFor } from './world/roomLightDials.ts';
+import { lampDialsFor, tuneLamps } from './world/lamps/lampDials.ts';
+import { LAMP_TUNE } from './world/lamps/lampTune.ts';
 import { readPeopleFile, type PlacedPersonRow } from './story/placedPeople.ts';
 import { ZONE_TUNE } from './world/mobiles/lairs.ts';
 import { makeRemovalEdits } from './world/removalEdits.ts';
@@ -4709,6 +4711,15 @@ class App {
        * to: [x, y, z], model, width } }`, `{ pick }`, `{ move: { id, dx, dz, dy } }`, `{ look: { id, color, opacity, ripple,
        * drift } }`, `{ remove }` and its own numbers in `{ tune }`.
        */
+      /**
+       * The lamps (`src/world/lamps/`): how many the world has, how many of them burn, how many the picture has and by what hour, and how many of
+       * the rooms' casting lamps' maps were drawn and kept since the start. `{ tune: { glow, lamp, sunDeg, far, most, flames, late } }` moves the
+       * sliders' numbers (never saved).
+       */
+      lamps: (opts?: { tune?: Record<string, unknown> }) => {
+        const said = opts?.tune ? tuneLamps(opts.tune) : [];
+        return { ...this.world.lamps.report(), tune: { ...LAMP_TUNE }, drawn: GPU.webgpu ? GPU.rt!.lampsDrawn() : null, shadows: this.portals.keptShadows.report(), ...(said.length ? { said } : {}) };
+      },
       /**
        * The rooms' lights (Map-maker II's wave of the rooms' lights): with nothing, the room lit (its model, cell, name and
        * copy key), the pool's shape, every slot lit (what it holds, its cell, its intensity planned and now, whether it casts),
@@ -13204,7 +13215,7 @@ class App {
       // the world's own dials (Restuss's state) when theirs is, and the moving air's numbers of feel when `air` is.
       // The world editor's dials once it is loaded (the dev server's alone; `editor()` loads it).
       // (The landmarks' switch dial is handed the app's own curtain just below, `LANDMARK_SWITCH`.)
-      dials: (helper) => vehicleDialsFor(helper) ?? shipDialsFor(helper) ?? animDialsFor(helper) ?? locoDialsFor(helper) ?? climbDialsFor(helper) ?? moveDialsFor(helper) ?? crowdDialsFor(helper) ?? shadowDialsFor(helper) ?? roomLightDialsFor(helper) ?? worldDialsFor(helper) ?? airDialsFor(helper) ?? skyDialsFor(helper) ?? eyeDialsFor(helper) ?? starsDialsFor(helper) ?? (GPU.webgpu ? captureDialsFor(helper) : null) ?? windDialsFor(helper) ?? horizonDialsFor(helper) ?? landmarkDialsFor(helper) ?? lodDialsFor(helper, (tune) => (window as unknown as { __debug: { lod(o: { tune: Partial<LodLevelTune> }): unknown } }).__debug.lod({ tune })) ?? (GPU.webgpu ? GPU.rt!.clouds.dials(helper) : null) ?? hudDialsFor(helper) ?? (GPU.webgpu ? GPU.rt!.modelBodies.dials(helper) : null) ?? this.editor?.dials(helper) ?? (GPU.webgpu ? GPU.rt!.taa.dials(helper) : null) ?? null,
+      dials: (helper) => vehicleDialsFor(helper) ?? shipDialsFor(helper) ?? animDialsFor(helper) ?? locoDialsFor(helper) ?? climbDialsFor(helper) ?? moveDialsFor(helper) ?? crowdDialsFor(helper) ?? shadowDialsFor(helper) ?? roomLightDialsFor(helper) ?? lampDialsFor(helper) ?? worldDialsFor(helper) ?? airDialsFor(helper) ?? skyDialsFor(helper) ?? eyeDialsFor(helper) ?? starsDialsFor(helper) ?? (GPU.webgpu ? captureDialsFor(helper) : null) ?? windDialsFor(helper) ?? horizonDialsFor(helper) ?? landmarkDialsFor(helper) ?? lodDialsFor(helper, (tune) => (window as unknown as { __debug: { lod(o: { tune: Partial<LodLevelTune> }): unknown } }).__debug.lod({ tune })) ?? (GPU.webgpu ? GPU.rt!.clouds.dials(helper) : null) ?? hudDialsFor(helper) ?? (GPU.webgpu ? GPU.rt!.modelBodies.dials(helper) : null) ?? this.editor?.dials(helper) ?? (GPU.webgpu ? GPU.rt!.taa.dials(helper) : null) ?? null,
       // And on the dev server the track editor's list of gates, when `track` is picked.
       // `bumps` shows its switch and its key.
       list: (helper) => (helper === 'bumps' ? bumpPage(() => this.bumpsOf()) : import.meta.env.DEV && helper === 'track' ? this.trackListOf() : null),

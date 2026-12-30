@@ -8,7 +8,7 @@
 //      nudged and duplicated: each one write and one undo, the hand's light handed to the pool while it moves.
 //   3. One of the game's own lights edited at the tool's scope (off, scaled, a shadow asked for), its edit merged, cleared.
 //   4. The room's fill, a type changed (a spot's cone, a directional's reach), a scope moved (two files, one action).
-//   5. Outdoors a light is a mark that lights nothing, said in words; the world of copies has no outdoors.
+//   5. Outdoors a light glows by night and lights nothing round it, said in words; the world of copies has no outdoors.
 //   6. The wiring only the game makes, pinned as text: the tool on the list, its key, the window's sections, the library's
 //      Lights source, the keys it claims.
 //
@@ -430,7 +430,7 @@ const file = (w: World, k: 'lights' | 'lightsAll') => (w.h.files as Record<strin
   ok(/brightness/.test(r) && w.read('lights')[0].brightness !== 999, `a field the reader refuses writes nothing and says why (${r})`);
 }
 
-// ---- 5. Outdoors a mark that lights nothing; the world of copies has no outdoors. ----
+// ---- 5. Outdoors a light that glows and lights nothing round it; the world of copies has no outdoors. ----
 
 {
   const w = make();
@@ -438,7 +438,7 @@ const file = (w: World, k: 'lights' | 'lightsAll') => (w.h.files as Record<strin
   const said = await w.t.putDown(presetOf('candle')!, 10, 0, 20);
   const r = w.read('lights')[0];
   ok(r.scope === 'outdoor' && r.pos![0] === -10 && r.pos![2] === 20 && r.model === undefined, `outdoors a light is an outdoor row in the file's raw frame (${r.pos?.join(', ')})`);
-  ok(w.said.some((s) => /lights nothing until the Light and shadow pass/.test(s)), `and it is said to light nothing (${said})`);
+  ok(w.said.some((s) => /glows by night and lights nothing round it yet/.test(s)), `and it is said to glow and to light nothing (${said})`);
   const c = make({ kind: 'copies' });
   c.inRoom = false;
   const no = await c.t.putDown(presetOf('candle')!, 10, 0, 20);

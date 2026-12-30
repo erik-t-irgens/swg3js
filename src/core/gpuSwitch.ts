@@ -565,6 +565,10 @@ export interface GpuRuntime {
    * `AIR.tables`, following `record` (the world's blended air record, read by reference); the same tables on a later call.
    */
   airTables(record: Float64Array): import('../sky/air/airApi.ts').AirTables & { warm(camera: THREE.PerspectiveCamera): Promise<void>; follow(record: Float64Array): void };
+  /** How thick the haze is at a place, by the rules the card draws it with (`src/sky/air/murkNodes.ts`): the record of lamps asks it. */
+  readonly hazeThick: import('../sky/air/murkApi.ts').HazeThick;
+  /** What the lamps' pass drew last (`gpu/gpuLamps.ts`), for the console; null without the effects' chain. */
+  lampsDrawn(): Record<string, unknown> | null;
   /** The morph bake (pass 1, wave 4). */
   readonly morphBake: GpuMorphBake;
   /** The bone pool (pass 1, wave 4). */

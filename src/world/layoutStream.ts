@@ -18,6 +18,9 @@ import { FURNITURE_TUNE, FurnitureIndex, HOST_FLAG, furnitureDraw, furnitureHost
 import { mirroredTransform, type EffectHandle, type ParticleEffects } from './particles.ts';
 import { LANDMARK_MIN_SIZE_FLOOR, isLandmark } from './landmarkMath.ts';
 import type { StandingModel } from './landShadow/stampBlockers.ts';
+import { drawnByLamps, glassAt, glassOf, glassShines, hasLampGlass, lampOf } from './lamps/lampEffects.ts';
+import { markLampGlass } from './lamps/lampGlass.ts';
+import type { Lamps } from './lamps/lamps.ts';
 import { castsShadow, drawsAfterWater, isBasinWater, isDecal } from './surfaces.ts';
 import { placedCasts } from './shadowCasters.ts';
 import { standStill } from './stillPlace.ts';
@@ -658,6 +661,7 @@ function regionNumber(rx: number, rz: number): number {
 }
 
 const tmpM = new THREE.Matrix4();
+const tmpLamp = new THREE.Matrix4();
 const tmpV = new THREE.Vector3();
 const ONE = new THREE.Vector3(1, 1, 1);
 const sfP = new THREE.Vector3();
@@ -1301,6 +1305,8 @@ export class LayoutStreamer {
     const first = model.primitives[0]?.material as THREE.Material | undefined;
     if (!first || this.modelOfMaterial.has(first)) return;
     for (const prim of model.primitives) this.modelOfMaterial.set(prim.material as THREE.Material, model);
+    // A street lamp's glass goes dark and bright by the hour, at every level it is drawn at (`lamps/lampGlass.ts`).
+    if (hasLampGlass(model.def.id)) for (const level of model.levels ?? [{ primitives: model.primitives }]) markLampGlass(level.primitives.map((q) => q.material as THREE.Material));
   }
 
   /**
@@ -1758,6 +1764,7 @@ export class LayoutStreamer {
     this.objects.push(placed);
     this.placedByKey.set(p.template, placed);
     this.noteLandmark(placed);
+    this.standLamps(placed);
     // A house can host what is put down in it, and a thing put down in a room is drawn with that room.
     let hosts = false;
     if (!placed.contained) {
@@ -1852,6 +1859,7 @@ export class LayoutStreamer {
     const i = this.objects.indexOf(placed);
     if (i >= 0) this.objects.splice(i, 1);
     this.noteLandmark(placed);
+    this.lamps?.drop(placed);
     // A house taken up hosts nothing more, and what stood in it is drawn as it was before anything was
     // drawn with its rooms: its building is going, and only that building's pass ever showed it.
     const hostId = this.hostIds.get(placed);
@@ -1887,6 +1895,7 @@ export class LayoutStreamer {
       if (!placed || going.has(placed)) continue;
       going.add(placed);
       this.noteLandmark(placed);
+      this.lamps?.drop(placed);
       this.placedByKey.delete(template);
       const circle = this.placedCircles.get(template);
       if (circle) {
@@ -2592,7 +2601,7 @@ export class LayoutStreamer {
       if (this.effects) {
         for (const f of r.fx) {
           if (f.h) continue;
-          f.h = this.effects.place(f.file, f.m, f.contained);
+          f.h = this.startFx(o, f.file, f.m, f.contained);
           r.tier.effects.push(f.h);
         }
       }
@@ -2688,6 +2697,7 @@ export class LayoutStreamer {
       if (this.hiddenLive.has(p)) continue;
       this.hiddenLive.add(p);
       this.noteLandmark(p);
+      this.lamps?.drop(p);
       n++;
       const region = this.regions.get(`${regionIndex(p.x)},${regionIndex(p.z)}`);
       if (region) {
@@ -2716,6 +2726,7 @@ export class LayoutStreamer {
     for (const p of with_) {
       if (!this.hiddenLive.delete(p)) continue;
       this.noteLandmark(p);
+      this.standLamps(p);
       n++;
       const region = this.regionFor(p.x, p.z);
       region.objects[p.tier].push(p);
@@ -2751,6 +2762,7 @@ export class LayoutStreamer {
       this.hiddenIn.delete(p);
       this.objects.push(p);
       this.noteLandmark(p);
+      this.standLamps(p);
       // The snapshot's own word on its building, as an index into this list (the furniture hosting of the arrival is not
       // made again: every pass draws it until the next arrival).
       const host = p === o ? ownHost : o;
@@ -3683,6 +3695,53 @@ export class LayoutStreamer {
   /** Moves whenever something that could be a landmark is put down, taken up, taken away or stood again (`noteLandmark`). */
   memberEpoch = 0;
 
+  // ---- The record of lamps' half (`lamps/lamps.ts`) ---------------------------------------------------------------------------
+
+  /** The world's record of lamps, told of every lamp a thing carries as the thing comes and goes, whether its tier is built or not: a lamp is seen from much farther than the post it hangs on. */
+  private lamps: Lamps | null = null;
+
+  /** The record handed over, once, as the world stands: every lamp of what is filed now goes into it, and from here on what comes and goes. */
+  tellLamps(lamps: Lamps): void {
+    this.lamps = lamps;
+    // The models that carry a lamp in themselves, by id: few or none. Everything else is asked by its template alone.
+    const carry = new Map<string, PackModelDef>();
+    for (const pack of [...this.guests, this.pack])
+      for (const list of Object.values(pack.manifest.categories))
+        for (const d of list) if (d.particle ? lampOf(d.file) : d.effects?.some((e) => lampOf(e.file))) carry.set(d.id, d);
+        else carry.delete(d.id);
+    for (const p of this.objects) if (!this.hiddenLive.has(p)) this.standLamps(p, p.pack ? undefined : (carry.get(p.model) ?? null));
+  }
+
+  /** The lamps a thing carries put into the record: the thing itself where it is an effect alone, its model's effects, and what its client data hangs on it. */
+  private standLamps(p: PlacedObject, def: PackModelDef | null = this.defOf(p.model, p.pack) ?? null): void {
+    if (!this.lamps || isToolOnly(p.template)) return;
+    if (def?.particle) this.standLamp(p, def.file, undefined, p.contained);
+    else for (const fx of def?.effects ?? NO_EFFECTS) this.standLamp(p, fx.file, fx.transform, p.contained || (fx.cell ?? 0) > 0);
+    for (const fx of this.templateEffects(p.effectsOf ?? p.template, p.pack)) this.standLamp(p, fx.file, fx.transform, p.contained);
+  }
+
+  /** One of them, in its glass by the foot of its effect (`placeFx`, `glassAt`), its glass as large as the thing's scale makes it. */
+  private standLamp(p: PlacedObject, file: string, transform: number[] | undefined, indoors: boolean): void {
+    const look = lampOf(file, p.model);
+    if (!look) return;
+    tmpM.compose(tmpV.set(p.x, p.y, p.z), p.q, p.scale ?? ONE);
+    const g = glassAt(p.model, look);
+    tmpV.setFromMatrixPosition(mirroredTransform(transform, tmpLamp));
+    tmpV.x += g[0];
+    tmpV.y += g[1];
+    tmpV.z += g[2];
+    tmpV.applyMatrix4(tmpM);
+    this.lamps!.put(p, look, tmpV.x, tmpV.y, tmpV.z, glassOf(p.model, look) * (p.scale ? Math.cbrt(p.scale.x * p.scale.y * p.scale.z) : 1), glassShines(p.model, look), indoors);
+  }
+
+  /** An effect begun for the thing that carries it. A fire is told what burns, since the thing says it better than the effect: the same small fire is a torch on a pole (`lampOf`). */
+  private startFx(p: PlacedObject, file: string, m: THREE.Matrix4, contained: boolean): EffectHandle {
+    const h = this.effects!.place(file, m, contained);
+    const burns = lampOf(file, p.model)?.burns;
+    if (burns) h.burns = burns;
+    return h;
+  }
+
   /** Something filed or let go: the index collects again only where it could be a landmark (its size tier the first, or a row's field). */
   private noteLandmark(p: PlacedObject): void {
     if (p.sizeTier === 0 || p.landmark || p.drawDistance !== undefined) this.memberEpoch++;
@@ -3933,9 +3992,11 @@ export class LayoutStreamer {
       return m;
     };
     // An effect placed for a copy; a folded row's kept with what places it again (`showInPlace`), and any other copy's for
-    // the same (Map-maker II's twelfth wave: the world's own object hidden live).
+    // the same (Map-maker II's twelfth wave: the world's own object hidden live). A lamp's flat picture never is: its light is
+    // drawn out of the world's record of lamps (`standLamps`).
     const placeFx = (p: PlacedObject, file: string, m: THREE.Matrix4, contained: boolean): void => {
-      const h = this.effects!.place(file, m, contained);
+      if (drawnByLamps(file)) return;
+      const h = this.startFx(p, file, m, contained);
       effects.push(h);
       if (p.folded) foldRec(p).fx.push({ file, m: m.clone(), contained, h });
       else madeOf(p).fx.push({ file, m: m.clone(), contained, h });
@@ -3943,10 +4004,10 @@ export class LayoutStreamer {
     if (this.effects) {
       for (const o of objects) {
         const def = this.defOf(o.model, o.pack);
-        if (!def?.particle) continue;
+        if (!def?.particle || drawnByLamps(def.file)) continue;
         const file = this.effectFile(def, def.file);
         tmpM.compose(tmpV.set(o.x, o.y, o.z), o.q, ONE);
-        const h = this.effects.place(file, tmpM, o.contained);
+        const h = this.startFx(o, file, tmpM, o.contained);
         effects.push(h);
         if (!o.folded) madeOf(o).fx.push({ file, m: tmpM.clone(), contained: o.contained, h });
       }
@@ -4367,8 +4428,9 @@ export class LayoutStreamer {
     loaded.instances++;
     const def = this.defOf(p.model, p.pack);
     if (def?.particle) {
-      if (this.effects) {
-        rec.effects.push(this.effects.place(this.effectFile(def, def.file), tmpM.compose(tmpV.set(p.x, p.y, p.z), p.q, ONE), false));
+      // (A lamp's picture is never started, here or below: `placeFx` in `instance`.)
+      if (this.effects && !drawnByLamps(def.file)) {
+        rec.effects.push(this.startFx(p, this.effectFile(def, def.file), tmpM.compose(tmpV.set(p.x, p.y, p.z), p.q, ONE), false));
         loaded.effects.push(...rec.effects);
       }
       return null;
@@ -4390,14 +4452,14 @@ export class LayoutStreamer {
     tmpM.compose(tmpV.set(p.x, p.y, p.z), p.q, scale);
     if (this.effects && model.def.effects?.length) {
       const localFx = new THREE.Matrix4();
-      for (const fx of model.def.effects) rec.effects.push(this.effects.place(this.effectFile(model.def, fx.file), scaleFree(localFx.multiplyMatrices(tmpM, mirroredTransform(fx.transform, localFx)), p.scale), (fx.cell ?? 0) > 0));
+      for (const fx of model.def.effects) if (!drawnByLamps(fx.file)) rec.effects.push(this.startFx(p, this.effectFile(model.def, fx.file), scaleFree(localFx.multiplyMatrices(tmpM, mirroredTransform(fx.transform, localFx)), p.scale), (fx.cell ?? 0) > 0));
     }
     // A thing put down in play carries what its own template's client data hangs on it: a brazier from
     // the Props tab burns, a server-placed torch among the fittings flames.
     const ownFx = this.effects ? this.templateEffects(p.effectsOf ?? p.template, p.pack) : NO_EFFECTS;
     if (this.effects && ownFx.length) {
       const localFx = new THREE.Matrix4();
-      for (const fx of ownFx) rec.effects.push(this.effects.place(fx.file, scaleFree(localFx.multiplyMatrices(tmpM, mirroredTransform(fx.transform, localFx)), p.scale), p.contained));
+      for (const fx of ownFx) if (!drawnByLamps(fx.file)) rec.effects.push(this.startFx(p, fx.file, scaleFree(localFx.multiplyMatrices(tmpM, mirroredTransform(fx.transform, localFx)), p.scale), p.contained));
     }
     loaded.effects.push(...rec.effects);
     let building: Building | null = null;
@@ -5726,6 +5788,9 @@ export class LayoutStreamer {
 
   dispose(): void {
     this.disposed = true;
+    // Every lamp it told of goes with it, and nothing of it reaches the record again.
+    if (this.lamps) for (const p of this.objects) this.lamps.drop(p);
+    this.lamps = null;
     if (this.editorOut.size) this.dropEditorCopies([...this.editorOut]);
     for (const b of this.buildings) this.dropInterior(b);
     for (const region of this.regions.values()) for (let t = 0; t < TIERS.length; t++) this.unloadTier(region, t);

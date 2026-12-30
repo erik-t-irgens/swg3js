@@ -268,10 +268,11 @@ function allStill(): { right: boolean; n: Record<string, number> } {
   ok(WRITE.test('      hit.object.position.set(1, 2, 3);') && WRITE.test('mesh.rotation.y += 0.1;') && WRITE.test('b.interior[i].matrix.copy(m)') && WRITE.test('o.matrixWorld = m;') && !WRITE.test('const y = mesh.position.y;') && !WRITE.test('if (o.scale === s)'), 'the search finds a write of a place, a turn, a size or a matrix, and no reading of one');
   // The files that hold these meshes or are handed them, and everything written in each that reads like a place: `mesh` in
   // the streamer is a room's, written once as it is made; the ghost's is its own group; a doorway's marks, the shadows'
-  // probe and a shadow batch are meshes those files make for themselves; `v` is a corner of a box, `tmpS` a sphere,
+  // probe and a shadow batch are meshes those files make for themselves; `v` is a corner of a box, `tmpV` a lamp's place on its
+  // way into the record, `tmpS` a sphere,
   // and the scene and the root the doorways' marks are drawn by are only told when to walk.
   const HOLD: Record<string, string[]> = {
-    'world/layoutStream.ts': ['mesh', 'v'],
+    'world/layoutStream.ts': ['mesh', 'tmpV', 'v'],
     'world/levelGroup.ts': [],
     'world/landmarks.ts': [],
     'world/shadowBatches.ts': ['mesh', 'tmpS'],

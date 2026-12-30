@@ -9,6 +9,8 @@
 // once a cycle; **strobe** full and dark for a share of each cycle each; **broken** a tube that holds, then on a share of
 // its cycles drops out for part of one and stutters back. Each answers a multiplier from `1 - depth` to 1.
 //
+// The game's own fires and lamps have shapes of their own, by what burns (`burnIn`).
+//
 // Pure, no imports. Rule for this file (node runs it with type stripping): no enum, no namespace, no constructor parameter
 // properties.
 
@@ -137,6 +139,124 @@ export function flickerIn(ask: FlickerAsk): void {
     } else v = 1;
   }
   ask.out = 1 - depth * (1 - v);
+}
+
+// ---- What burns ------------------------------------------------------------------------------------------------------------------
+//
+// The game's own lamps and fires (`lamps/lampEffects.ts`) waver by what they are, not by a rate and a depth of the owner's: a fire swells
+// slowly with quick licks over it and its light wanders a few centimetres, a torch does the same quicker and smaller, a small flame stands
+// nearly still and dips now and then, coals breathe. Electric light is steady; only a broken lamp drops out and stutters, by the shape
+// above. Unlike the shapes above these swing both ways about 1, so that a fire is as bright on the whole however much it flickers.
+
+/** What burns, by number: 0 is anything steady. */
+export const BURNS = { steady: 0, fire: 1, torch: 2, small: 3, coals: 4, broken: 5 } as const;
+
+/** One kind's numbers, all of them ours by feel: how often it swells and licks a second and how far its light goes with each, how often it may dip and how deep, how far the light wanders, metres, and how often. */
+export interface BurnShape {
+  swell: number;
+  swells: number;
+  lick: number;
+  licks: number;
+  dip: number;
+  dips: number;
+  wander: number;
+  sway: number;
+}
+export const BURN_TUNE: { fire: BurnShape; torch: BurnShape; small: BurnShape; coals: BurnShape; broken: { rate: number; depth: number } } = {
+  fire: { swell: 0.7, swells: 0.2, lick: 6.3, licks: 0.16, dip: 0, dips: 0, wander: 0.07, sway: 1.3 },
+  torch: { swell: 1.3, swells: 0.13, lick: 9.1, licks: 0.13, dip: 0, dips: 0, wander: 0.03, sway: 2.3 },
+  // A candle's flame is four centimetres wide: its light moves by a tenth of that.
+  small: { swell: 0.4, swells: 0.03, lick: 3.7, licks: 0.02, dip: 1.1, dips: 0.3, wander: 0.004, sway: 0.9 },
+  coals: { swell: 0.23, swells: 0.22, lick: 0, licks: 0, dip: 0, dips: 0, wander: 0, sway: 0 },
+  broken: { rate: 1.1, depth: 0.95 },
+};
+const SHAPE_OF: readonly (BurnShape | null)[] = [null, BURN_TUNE.fire, BURN_TUNE.torch, BURN_TUNE.small, BURN_TUNE.coals, null];
+/** A dip comes where its own wander stands over this, a fifth of the time. */
+const DIP_FROM = 0.7;
+
+/** What a frame asks of something that burns, one kept record: what it is (`BURNS`), its own number (`placeSeed`), the clock in seconds and how much of the wavering is wanted (1 the shape's own, 0 none); then its light, about 1, and how far that has wandered, metres. */
+export interface BurnAsk {
+  kind: number;
+  seed: number;
+  t: number;
+  much: number;
+  light: number;
+  x: number;
+  y: number;
+  z: number;
+}
+
+/** A record with nothing in it, its numbers fractions from the start. */
+export function burnAsk(): BurnAsk {
+  return { kind: 0, seed: 0.5, t: 0.5, much: 0.5, light: 1.5, x: 0.5, y: 0.5, z: 0.5 };
+}
+
+const wave = new Float64Array(5);
+const TUBE = flickerAsk();
+
+/**
+ * How something burns at the ask's moment, into the ask. The light in the air and the flame that is drawn both ask it with the same number of
+ * their own, so they waver as one. Nothing is made.
+ */
+export function burnIn(ask: BurnAsk): void {
+  const kind = ask.kind;
+  const much = ask.much;
+  ask.light = 1;
+  ask.x = 0;
+  ask.y = 0;
+  ask.z = 0;
+  if (kind === 0 || !(much > 0)) return;
+  // A whole number out of the fraction, told apart for each wave below.
+  const seed = Math.floor(ask.seed * 65536);
+  if (kind === BURNS.broken) {
+    TUBE.code = 4;
+    TUBE.rate = BURN_TUNE.broken.rate;
+    TUBE.depth = BURN_TUNE.broken.depth * (much < 1 ? much : 1);
+    TUBE.seed = seed;
+    TUBE.t = ask.t;
+    flickerIn(TUBE);
+    ask.light = TUBE.out;
+    return;
+  }
+  const S = SHAPE_OF[kind]!;
+  // Five wanders of value noise, written out here as in `flickerIn`: the swell, the licks, the dips, and the light's place both ways.
+  for (let k = 0; k < 5; k++) {
+    const rate = k === 0 ? S.swell : k === 1 ? S.lick : k === 2 ? S.dip : S.sway;
+    if (rate === 0) {
+      wave[k] = 0.5;
+      continue;
+    }
+    const x = ask.t * rate;
+    const i = Math.floor(x);
+    const f = x - i;
+    const sd = Math.imul(seed + 1, 0x5bd1e995 + k * 0x3c6ef372) >>> 0;
+    let h = (Math.imul(i | 0, 0x9e3779b1) ^ sd) >>> 0;
+    h = Math.imul(h ^ (h >>> 16), 0x85ebca6b) >>> 0;
+    h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35) >>> 0;
+    const a = ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+    let g = (Math.imul((i + 1) | 0, 0x9e3779b1) ^ sd) >>> 0;
+    g = Math.imul(g ^ (g >>> 16), 0x85ebca6b) >>> 0;
+    g = Math.imul(g ^ (g >>> 13), 0xc2b2ae35) >>> 0;
+    const b = ((g ^ (g >>> 16)) >>> 0) / 4294967296;
+    wave[k] = a + (b - a) * (f * f * (3 - 2 * f));
+  }
+  let dip = (wave[2] - DIP_FROM) / (1 - DIP_FROM);
+  dip = dip > 0 ? dip * (2 - dip) : 0;
+  const light = 1 + much * (S.swells * (2 * wave[0] - 1) + S.licks * (2 * wave[1] - 1) - S.dips * dip);
+  ask.light = light > 0.1 ? light : 0.1;
+  // A flame that swells stands higher.
+  const w = much * S.wander;
+  ask.x = w * (2 * wave[3] - 1);
+  ask.y = w * (2 * wave[0] - 1);
+  ask.z = w * (2 * wave[4] - 1);
+}
+
+/** A number of its own for a place, 0 to 1, by its decimetres: a whole share of 65,536, so it is the same whatever it was kept in. */
+export function placeSeed(x: number, y: number, z: number): number {
+  let h = Math.imul(Math.round(x * 10), 73856093) ^ Math.imul(Math.round(y * 10), 19349663) ^ Math.imul(Math.round(z * 10), 83492791);
+  h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d);
+  h = Math.imul(h ^ (h >>> 12), 0x297a2d39);
+  return ((h ^ (h >>> 15)) >>> 16) / 65536;
 }
 
 /** The multiplier as a plain answer (the tests' and the console's): `flickerIn` through a record of its own. */

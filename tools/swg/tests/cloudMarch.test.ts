@@ -392,7 +392,7 @@ AIR.tables = keepTables;
   const taa = FX_PASSES.findIndex((p) => p.id === 'taa');
   ok(at > haze && at < taa, "the clouds' pass stands after the haze and before the edge smoothing in the registry");
   const chain = src('core/gpu/gpuChainPasses.ts');
-  ok(/\['haze', null\],\n[^\n]*\n\s*\['clouds', null\],\n[^\n]*\n\s*\['taa', null\],/.test(chain), "the WebGPU chain ports it between the haze and the smoothing, the spine's own (`gpuChainPasses.ts` loads no node: held as its text)");
+  ok(/\['haze', null\],\n[^\n]*\n\s*\['clouds', null\],\n[^\n]*\n\s*\['lampGlow', null\],\n[^\n]*\n\s*\['taa', null\],/.test(chain), "the WebGPU chain ports it between the haze and the smoothing, the lamps' light after it,the spine's own (`gpuChainPasses.ts` loads no node: held as its text)");
   ok(/if \(skyOurs\(\)\) fx\.registerPass\(new GpuHazePass[^\n]*\n[^\n]*\n[^\n]*\n\s*if \(skyOurs\(\)\) fx\.registerPass\(new GpuCloudPass\(renderer, fx\.sceneTarget\)\);/.test(chain), "the spine registers it right after the haze, under our sky alone (SWG's Sky row has none)");
   const flare = src('sky/night/gpuFlare.ts');
   ok(flare.includes("clear.assign(select(marching.greaterThan(0.5), clamp(cloudT, 0, 1), sheets));"), "the flare reads the cloud's transmittance at the sun's pixel on a frame the march drew, the sheets otherwise");

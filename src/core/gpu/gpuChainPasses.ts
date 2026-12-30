@@ -50,6 +50,7 @@ import { markSceneTarget } from '../../sky/exposure/preExpose.ts';
 import { GpuLensFlarePass } from '../../sky/night/gpuFlare.ts';
 import { GpuMixBloomPass } from './gpuBloomMix.ts';
 import { installHeatHaze } from './gpuHeat.ts';
+import { GpuLampPass } from './gpuLamps.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -392,6 +393,8 @@ export const CHAIN_PASSES: ReadonlyMap<FxPassId, keyof typeof LOOKS_AT_LOAD | nu
   ['haze', null],
   // Pass 3, wave 1 (maker V): our sky's clouds (`src/sky/clouds/cloudMarch.ts`), the spine's own under our sky, on only while its switch is.
   ['clouds', null],
+  // The lamps' glow and the lamps themselves (`gpuLamps.ts`), our sky's.
+  ['lampGlow', null],
   // Pass 1, wave 6: the edge smoothing (`taa/`), the spine's own once the motion buffer is: no switch at load of its own.
   ['taa', null],
   // The shimmer of hot air (`gpuHeat.ts`), over lava, behind engines and before a flame thrower.
@@ -429,6 +432,7 @@ export const CHAIN_BINDS = {
   heatHaze: "while something hot is in sight: each source 2 (the half distance loaded, the noise volume sampled three times), added into the half-size heat; the bend 3 (the picture and the heat, each sampled twice, and the scene's depth loaded five times a place)",
   output: "1 texture (the chain buffer) and its sampler, drawn straight onto the canvas under the inline output (the start); with it left out, three's own output pass 1 more (its frame-buffer target)",
   clouds: "under our sky alone, while its switch is on (pass 3, wave 1): the march 8 and the map's (the scene's depth loaded, the shape and detail volumes and the curl picture at level 0, the air's transmittance, multiple scattering and sky view at level 0, and the map's rings), into its two-output trace; the composite 6 and the haze's (the picture sampled, the trace's two loaded, the scene's depth, the see-through layer and since row 16e its world share loaded, the haze volume and the sky view, what the shade keeps off the sky, and the thin rays' picture and the long ones', which are left out where the high sheet and the glow of far lights stand in the program and the card gives a stage no more than 16)",
+  lampGlow: "under our sky alone, while a lamp burns in reach: how near and how far 1 (the scene's depth loaded, sixteen times a place); the glow 3 and the haze volume's (its table sampled three times, how near and how far loaded, the clouds' trace sampled in the vertex stage), into its two-output picture; laid on 6 (the scene's depth, the see-through layer and its world share, how near and how far, and the two lights); the lamps themselves 4 and the haze volume's (the depth, the layer and its share, the clouds' trace)",
   lensFlare: "under our sky alone (pass 2, wave 3): the occlusion 7 (the scene's depth loaded, last frame's visibility loaded, the four cloud sheets sampled at their mip, and since pass 3, wave 1 the clouds' trace sampled at level 0, read in their place on a frame the march drew), the elements 1 (the visibility, loaded in the vertex stage), the composite 2 (the chain buffer and the flare's half-size target)",
 };
 
@@ -475,6 +479,8 @@ export function chainRuntime(renderer: Any): GpuChain {
       // Pass 3, wave 1 (maker V): our sky's clouds, after the haze and before the edge smoothing (the registry's place); never on
       // while their switch is off, so the chain draws as it did; SWG's sky registers none.
       if (skyOurs()) fx.registerPass(new GpuCloudPass(renderer, fx.sceneTarget));
+      // The lamps, after the clouds they may be seen through; drawn while one burns in reach (`gpuLamps.ts`).
+      if (skyOurs()) fx.registerPass(new GpuLampPass(renderer, fx.sceneTarget));
       // Pass 1, wave 6: the edge smoothing, after the occlusion and before the bloom (the registry's place), over this chain's scene target.
       fx.registerPass(new GpuTaaPass(renderer, fx.sceneTarget, settings));
       // Pass 2, wave 2: the eye, after everything that adds light and before the bloom (the registry's place); SWG's sky

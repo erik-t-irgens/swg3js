@@ -2,8 +2,8 @@
 // writes and every browser reads, shipped with the build as every placements file is.
 //
 //   public/placements/lights/<world>.json   one copy of a building, every copy of a building on this world, and lights put
-//                                            down outdoors (a mark this pass: they light nothing until the Light and shadow
-//                                            pass's outdoor pool)
+//                                            down outdoors (they glow by night with the street lamps, `world/lamps/outdoorLights.ts`,
+//                                            and light nothing round them yet)
 //   public/placements/lights.json           every copy of a building everywhere (one file every world shares, beside
 //                                            `solid.json`)
 //

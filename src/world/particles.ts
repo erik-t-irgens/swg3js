@@ -17,7 +17,10 @@ import { surfaces } from './surfaces.ts';
 import { projectedBehind } from '../core/depthMode.ts';
 // Whether an emitter draws anything, which decides whether it is made at all. Pure and node-tested,
 // because an emitter wrongly refused there is indistinguishable from an effect that never played.
-import { FOUNTAIN_SPRAY_TUNE, emitterKept, isFountainSpray, type DrawableEmitter } from './particleDraw.ts';
+import { CANDLE_FLAME_TUNE, FOUNTAIN_SPRAY_TUNE, emitterKept, isCandleFlame, isFountainSpray, isStarGlow, type DrawableEmitter } from './particleDraw.ts';
+import { burnAsk, burnIn, placeSeed, type BurnAsk } from './lightFlicker.ts';
+import { lampOf } from './lamps/lampEffects.ts';
+import { LAMP_TUNE } from './lamps/lampTune.ts';
 import { SWOOSH_TUNE, SwooshTrail, stripQuads, writeStrip, type SwooshDef } from './swooshTrail.ts';
 import { keepUploadRange, type UploadRange } from './uploadRange.ts';
 import { GPU } from '../core/gpuSwitch.ts';
@@ -204,6 +207,11 @@ export interface EffectHandle {
    * `ParticleEffects.resize`, which sizes the effect's emitters in place.
    */
   size?: number;
+  /**
+   * What burns in a fire's effect (`BURNS` of `lightFlicker.ts`), written by whoever placed it where the thing that carries it says better
+   * than the effect does: the small fire of a camp is a torch on a pole. Absent is the effect's own (`lampOf`).
+   */
+  burns?: number;
 }
 
 /**
@@ -663,6 +671,10 @@ class EmitterState {
   readonly solid: boolean;
   /** Part of a fountain's own water, whose quads are drawn at `FOUNTAIN_SPRAY_TUNE.alpha` of their alpha. */
   readonly spray: boolean;
+  /** How its fire burns now, its effect's own record, for what shines of it (its additive quads; smoke does not), or null for everything that is no fire. */
+  burn: BurnAsk | null = null;
+  /** Times as bright as its file says what shines of a fire is drawn: 1 but for a candle's flame. */
+  bright = 1;
   /**
    * Whether its quads keep their glow under the see-through light (its shader or picture named as a glow, `seeThrough.ts`'
    * `SEE_THROUGH_GLOW`), and the lists' version that choice was read at (-1: not yet read; `glowKept`).
@@ -1043,6 +1055,11 @@ class EffectInstance {
   loops = 0;
   /** Played out with no loops left (a one-shot hit): nothing more to draw. */
   finished = false;
+  /**
+   * How it burns, where it is one of the game's fires: asked each frame of the same law, with the same number of its own, as the light it
+   * sends into the air (`lamps/lamps.ts`), so that the flames and the light about them move as one.
+   */
+  readonly burn: BurnAsk | null = null;
 
   constructor(
     readonly handle: EffectHandle,
@@ -1050,6 +1067,12 @@ class EffectInstance {
     host: AttachmentHost | null = null,
   ) {
     this.position.setFromMatrixPosition(handle.matrix);
+    const look = lampOf(handle.file);
+    if (look?.flame) {
+      this.burn = burnAsk();
+      this.burn.kind = handle.burns ?? look.burns ?? 0;
+      this.burn.seed = placeSeed(this.position.x, this.position.y, this.position.z);
+    }
     let reach = 0;
     let life = 0;
     for (const g of def.groups) {
@@ -1061,7 +1084,10 @@ class EffectInstance {
         // effect that was never placed.
         const carries = !!host && !!e.particle.attachments?.some((a) => a.file);
         if (!emitterKept(e as DrawableEmitter, { solid: !!handle.solid, carries })) continue;
-        this.emitters.push(new EmitterState(e, def, handle, host));
+        const made = new EmitterState(e, def, handle, host);
+        made.burn = this.burn;
+        if (isCandleFlame(handle.file)) made.bright = CANDLE_FLAME_TUNE.light;
+        this.emitters.push(made);
         const [lo, hi] = e.lod;
         reach = Math.max(reach, (lo >= -1 && lo < 0) || (hi >= -1 && hi < 0) ? GLOBAL_LOD[1] : lo < 1 || hi < 1 ? GLOBAL_LOD[1] : hi);
         life = Math.max(life, waveMax(e.lifeTime));
@@ -1161,6 +1187,8 @@ export class ParticleEffects {
   private readonly sounding = new Set<EffectHandle>();
   /** What kills particles early (the weather's); null for placed effects, and never applied to a framed effect. */
   kill: ParticleKill | null = null;
+  /** The shared clock's seconds, by which the game's fires waver alike for every player; written before `update` by whoever steps a world's effects. */
+  seconds = 0.5;
 
   /** Whether batches draw in every portal pass (the actor layer) or only in the owner's own pass. */
   private readonly actorLayer: boolean;
@@ -1504,6 +1532,13 @@ export class ParticleEffects {
             return loaded;
           }
           const def = loaded;
+          if (isCandleFlame(file)) {
+            for (const g of def.groups) {
+              g.emitters = g.emitters.filter((e) => !isStarGlow(e));
+              // Its file has it come up over the first fifth of a life of 10,000 seconds: nobody would see a candle burn for half an hour.
+              for (const e of g.emitters) e.particle.alpha = { interp: 0, sample: 1, points: [[0, 1, 0, 0], [1, 1, 0, 0]] };
+            }
+          }
           // Everything the effect names is relative to **its own** pack, so where that is not this
           // world's pack the prefix travels with each of them: its quads' textures, the models its
           // mesh particles draw, and the effects its particles carry, which were left behind -- a
@@ -1719,6 +1754,12 @@ export class ParticleEffects {
       // `tmpWhere` is this effect's world place, worked out for the distance above.
       if (this.sounding.has(handle)) this.sounds?.move(handle, tmpWhere.x, tmpWhere.y, tmpWhere.z);
       inst.update(dt * (inst.def.playbackRate || 1), heightAt, distance, kill);
+      const burn = inst.burn;
+      if (burn !== null) {
+        burn.t = this.seconds;
+        burn.much = LAMP_TUNE.flames;
+        burnIn(burn);
+      }
       if (transient && inst.finished) {
         // A hit that has played out: gone, so a fight does not pile up spent effects.
         inst.clear();
@@ -1902,6 +1943,12 @@ export class ParticleEffects {
         tmpColor.b *= kl[2];
       }
       if (d.timeOfDayColor > 0) tmpColor.lerp(this.fogColor, d.timeOfDayColor);
+      if (e.burn !== null && b.blend === 'add') {
+        const k = e.burn.light * e.bright;
+        tmpColor.r *= k;
+        tmpColor.g *= k;
+        tmpColor.b *= k;
+      }
       alpha = clamp01(alpha) * (e.handle.alphaScale ?? 1);
       if (e.spray) alpha *= FOUNTAIN_SPRAY_TUNE.alpha;
       let rotation = (p.initialRotation + wave(quad.rotation, t, p.r2)) * TWO_PI;

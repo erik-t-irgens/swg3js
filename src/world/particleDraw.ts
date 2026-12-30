@@ -64,6 +64,23 @@ export function emitterKept(e: DrawableEmitter, { solid = false, carries = false
 export const FOUNTAIN_SPRAY_TUNE = { alpha: 0.45 };
 
 /**
+ * A candle's flame, whose file lays a flat star of light over it. The flame itself is the light here, so the star is not made and the
+ * flame burns whole from the start, this many times as bright as its file says: over white, as a flame is by night, and so what the eye
+ * and the picture's own glow about bright things take for one. Ours, to be moved.
+ */
+export const CANDLE_FLAME_TUNE = { light: 4 };
+
+/** Whether an effect is a candle's flame. */
+export function isCandleFlame(file: string): boolean {
+  return file.slice(file.lastIndexOf('/') + 1).startsWith('fx_pt_candle_flame.');
+}
+
+/** Whether an emitter is the flat star of light laid over a flame. */
+export function isStarGlow(e: DrawableEmitter): boolean {
+  return !!e.particle?.quad?.texture?.file?.includes('pt_star_glow');
+}
+
+/**
  * Whether an effect is a fountain's water: the game names them all `pt_fountain_*`, which is also the
  * name of one brazier's fire (`pt_fountain_corl_brazier_round_s01`), and that one is not water.
  */

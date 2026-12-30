@@ -146,7 +146,11 @@ const store = new Map<string, string>();
   // sixth new pass, under no master of the volumetrics' and on with the chain alone (its own switch is the pass's `enabled`).
   const cloudDef = newDefs.find((d) => d.id === 'clouds');
   ok(!!cloudDef && !cloudDef.requires?.length && cloudDef.toggles.length === 1 && cloudDef.toggles[0] === 'effects' && !cloudDef.typical, "our sky's clouds are new too, requiring no master, on with the chain, not typical");
-  ok(!!air && air.requires?.includes('volumetrics') === true && newPasses.length === 6 && newPasses.includes('airVolume') && newPasses.includes('airClouds') && newPasses.includes('taa') && newPasses.includes('haze') && newPasses.includes('exposure') && newPasses.includes('clouds') && newDefs.find((d) => d.id === 'airClouds')!.requires?.includes('volumetrics') === true, 'the volume and the clouds are the two new passes of the volumetrics, and each requires the master (the third new one the port\'s smoothing, the fourth our sky\'s haze, the fifth the eye, the sixth our sky\'s clouds)');
+  // The lamps' light (`lampGlow`), which WebGL never registers: the seventh new pass, under no master of the volumetrics' and on with
+  // the chain alone (whether a lamp burns is the pass's `enabled`).
+  const lampDef = newDefs.find((d) => d.id === 'lampGlow');
+  ok(!!lampDef && !lampDef.requires?.length && lampDef.toggles.length === 1 && lampDef.toggles[0] === 'effects' && !lampDef.typical, "the lamps' light is new too, requiring no master, on with the chain, not typical");
+  ok(!!air && air.requires?.includes('volumetrics') === true && newPasses.length === 7 && newPasses.includes('lampGlow') && newPasses.includes('airVolume') && newPasses.includes('airClouds') && newPasses.includes('taa') && newPasses.includes('haze') && newPasses.includes('exposure') && newPasses.includes('clouds') && newDefs.find((d) => d.id === 'airClouds')!.requires?.includes('volumetrics') === true, 'the volume and the clouds are the two new passes of the volumetrics, and each requires the master (the third new one the port\'s smoothing, the fourth our sky\'s haze, the fifth the eye, the sixth our sky\'s clouds, the seventh the lamps\' light)');
   // W7b's `yieldsTo` (the design's §4.1 item 6c): the September row alone names it, it names the clouds alone, and the
   // decision over every combination of the September switch, the clouds' switch, the master and the effects -- with the
   // registry's own answer for whether the clouds are wanted, so nothing is stood in -- is the old chain's wherever the

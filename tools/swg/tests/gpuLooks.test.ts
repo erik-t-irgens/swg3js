@@ -277,7 +277,8 @@ function wrapped(spec = { mode: 'phong', color: [0.5, 0.25, 0.125], power: 20 },
   const start = read('src/core/gpu/start.ts');
   // Pass 1, wave 2: three's indirect light held at 0.187's goes on before them all (`gpuLightHold.ts`), the model they build on.
   // Pass 2, wave 2: the eye's glow last (`src/sky/exposure/eyeBuffer.ts`), over whatever the parts before it made of the colour.
-  ok(/LOOK_PARTS\.push\(lightHoldPart, detailPart, specPart, cardPart, eyeGlowPart\);/.test(start), 'the game hands the node library the held indirect light first, then the detail, then the highlight, then the leaf cards (which change the highlight\'s model), then the eye\'s glow');
+  // The lamps' glass (`gpuLampGlass.ts`) changes a piece's own light alone, so the eye's glow is laid over it as over any other.
+  ok(/LOOK_PARTS\.push\(lightHoldPart, detailPart, specPart, cardPart, lampGlassPart, eyeGlowPart\);/.test(start), 'the game hands the node library the held indirect light first, then the detail, then the highlight, then the leaf cards (which change the highlight\'s model), then the lamps\' glass, then the eye\'s glow');
 }
 
 // ---------------------------------------------------------------- 5. step 3's stand-ins, mended here

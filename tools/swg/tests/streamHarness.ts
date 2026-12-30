@@ -2,13 +2,16 @@
 // anything stood in a world in play builds on (`placedColliders.test.ts`, and the permanent layer's after it).
 //
 // Nothing in the graph `layoutStream.ts` reaches touches a page global when it loads, so nothing here stands
-// one in. One module of it is served from a stub: the particle player carries a parameter property, which
+// one in. One module of it is served in part: the particle player carries a parameter property, which
 // node's type stripping refuses, and the streamer takes exactly one thing from it, `mirroredTransform`, which
-// only places an effect -- and these packs carry no effects at all.
-import { register } from 'node:module';
+// is cut out of the player's own file here.
+import { readFileSync } from 'node:fs';
+import { register, stripTypeScriptTypes } from 'node:module';
 import * as THREE from 'three';
 
-const particlesStub = 'export function mirroredTransform(t, out) { return out; }';
+const mirrored = /export function mirroredTransform\([\s\S]*?\n\}/.exec(readFileSync(new URL('../../../src/world/particles.ts', import.meta.url), 'utf8').replace(/\r/g, ''));
+if (!mirrored) throw new Error('src/world/particles.ts has no mirroredTransform');
+const particlesStub = stripTypeScriptTypes(mirrored[0]);
 const hook = `export async function resolve(s, c, next) {
   const r = await next(s, c);
   if (r.url.endsWith('/src/world/particles.ts')) return { url: 'data:text/javascript,' + encodeURIComponent(${JSON.stringify(particlesStub)}), shortCircuit: true };

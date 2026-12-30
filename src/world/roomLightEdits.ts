@@ -42,7 +42,7 @@ export class RoomLightEdits {
   private readonly byCopy = new Map<string, LightRow[]>();
   private readonly worldByModel = new Map<string, LightRow[]>();
   private readonly allByModel = new Map<string, LightRow[]>();
-  /** Every light standing outdoors (this pass a mark: nothing lights it). */
+  /** Every light standing outdoors: the record of lamps', and none of the rooms' pool. */
   readonly outdoor: readonly LightRow[];
 
   constructor(world: readonly LightRow[], all: readonly LightRow[]) {

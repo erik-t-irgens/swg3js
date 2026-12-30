@@ -78,13 +78,16 @@ export const ref = (u: { value: unknown }): Any => uniform(u.value as never).set
 export const liveVec2 = (u: { value: unknown }): Any => uniform(new THREE.Vector2()).setGroup(renderGroup).onRenderUpdate(() => u.value as THREE.Vector2);
 export const liveVec3 = (read: () => THREE.Vector3): Any => uniform(new THREE.Vector3()).setGroup(renderGroup).onRenderUpdate(read);
 
-/** A linear-filtered half-float texel, a slot's picture until the runner binds one. */
-function fallback(): THREE.DataTexture {
-  const t = new THREE.DataTexture(new Uint16Array(4), 1, 1, THREE.RGBAFormat, THREE.HalfFloatType);
+/** A linear-filtered half-float texel, a slot's picture until the runner binds one: `each` in every number, nought or the half float it is handed. */
+export function fallback(each = 0): THREE.DataTexture {
+  const t = new THREE.DataTexture(new Uint16Array(4).fill(each), 1, 1, THREE.RGBAFormat, THREE.HalfFloatType);
   t.minFilter = t.magFilter = THREE.LinearFilter;
   t.needsUpdate = true;
   return t;
 }
+
+/** What stands in the clouds' trace's slot until they have marched: one all through, so nothing of anything is hidden, in the trace's own kind. */
+export const traceFallback = (): THREE.DataTexture => fallback(0x3c00);
 
 /** A texture a WebGL uniform holds through `{ value }`, which the runner rebinds as it draws (step 5's `LiveTexture`). */
 export const tex = (u: { value: THREE.Texture | null }): Any => liveTexture(u as { value: THREE.Texture | null }, fallback());

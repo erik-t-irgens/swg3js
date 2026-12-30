@@ -196,6 +196,10 @@ import { cascadesUsable, fillCascades, luminanceOf, resetFxLights, setDirectiona
 import { fillRoomLightFx } from './roomLightFx.ts';
 import { ParticleEffects, type EffectHandle, type EffectSounds } from './particles';
 import { EngineLook } from '../vehicles/engineLook.ts';
+import { LAMP_FEED } from '../sky/air/lampAir.ts';
+import { lampOf } from './lamps/lampEffects.ts';
+import { Lamps } from './lamps/lamps.ts';
+import { standOutdoorLights } from './lamps/outdoorLights.ts';
 import type { EngineShow } from '../vehicles/engineThrust.ts';
 import { Ambience, type AmbienceContext, type BedRow, type RoomRow } from '../audio/ambience.ts';
 import { OUTSIDE, type SoundSpace } from '../audio/distance.ts';
@@ -500,6 +504,11 @@ const SHADOW_INTENSITY = 1;
  * memory (three cascades at 4096 is roughly 200 MB of depth) without costing draw calls.
  */
 const SHADOW_MAP_SIZE = 2048;
+
+/** What a nest or a camp has standing of one of its effects, and what its lamp is put in the record under: nothing is played of a lamp that stands for its picture. */
+interface StoodEffect {
+  fx: EffectHandle | null;
+}
 
 interface Chunk {
   key: string;
@@ -1428,6 +1437,10 @@ export class World {
   /** The light in every engine's nozzle and the plume behind it (`src/vehicles/engineLook.ts`): our vehicles' and, handed in once by the App, the other players' (`RemotePlayers.engineShows`). */
   readonly engineLook: EngineLook;
   peerEngines: readonly EngineShow[] = [];
+  /** Every lamp of this world, and those the frame's picture has (`lamps/lamps.ts`): the streamer tells of what its things carry, the lights file of the editor's lights outdoors. */
+  readonly lamps = new Lamps();
+  /** The editor's lights outdoors are to be put in again: the file landed, or a world came whose frame they were not yet laid in. */
+  private outdoorLightsStale = false;
   private readonly warmedFx = new Set<string>();
 
   /**
@@ -1491,6 +1504,7 @@ export class World {
     this.weaponFx = new ParticleEffects(scene, `${import.meta.env.BASE_URL}assets-private/weapons/`);
     // Every engine's light: in the scene from the start, so each loading screen makes its two programs.
     this.engineLook = new EngineLook(scene);
+    LAMP_FEED.lamps = this.lamps;
     this.bolts.weaponVisuals = this.weaponFx;
     this.bolts.visuals = this.shipFx;
     // The ships that fight: here, since shipFx and bolts are made just above. npcDeps is a field initialiser (so
@@ -2811,6 +2825,7 @@ export class World {
       // A placed object losing its collision while the world goes on: anybody standing raised on it is
       // held where they stand until it is solid again, rather than dropped through it (`perch.ts`).
       this.layoutStream.onFloorGone = (x, z, footprint) => this.mobiles?.perchOver(x, z, footprint);
+      this.layoutStream.tellLamps(this.lamps);
       // The models the old rule would have loaded round the arrival start loading now, behind the screen, so
       // the sweep there builds their programs (step 6): the loading screen's `settle` asks again for where
       // the player really stands.
@@ -2954,6 +2969,7 @@ export class World {
     this.layoutStream.doorHost = this.doors;
     this.layoutStream.onFloraCircle = (e) => this.grass?.circleChanged(e.x, e.z, e.r);
     this.layoutStream.onFloorGone = (x, z, footprint) => this.mobiles?.perchOver(x, z, footprint);
+    this.layoutStream.tellLamps(this.lamps);
     this.placeStandIn = { x: 0, z: 0 };
     if (!keepOff) return;
     const stream = this.layoutStream;
@@ -3209,6 +3225,7 @@ export class World {
     this.rowAttach.clear();
     this.layoutStream?.dispose();
     this.layoutStream = null;
+    this.lamps.clear();
     // The race courses' warm memo goes with the streamer it was kept for: held, it kept the world left behind's whole
     // region list and its pack's parsed layout reachable until the next race start's need test asked again.
     this.courseWarmed = { ls: null, ids: new Set() };
@@ -11851,9 +11868,15 @@ export class World {
               const fx = this.particles;
               return fx ? fx.prepare(this.spawnsEffect(file), this.renderer) : false;
             },
-            place: (file, matrix) => this.particles?.place(this.spawnsEffect(file), matrix, false) ?? null,
+            place: (file, matrix): StoodEffect => {
+              const stood: StoodEffect = { fx: null };
+              if (this.putLamp(stood, file, matrix, false, 1) !== 'instead') stood.fx = this.particles?.place(this.spawnsEffect(file), matrix, false) ?? null;
+              return stood;
+            },
             remove: (h) => {
-              if (h) this.particles?.remove(h as EffectHandle);
+              const stood = h as StoodEffect;
+              this.lamps.drop(stood);
+              if (stood.fx) this.particles?.remove(stood.fx);
             },
           },
         },
@@ -12788,6 +12811,7 @@ export class World {
   setRoomLightRows(world: readonly LightRow[], all: readonly LightRow[]): void {
     this.roomLightEdits = new RoomLightEdits(world, all);
     this.roomPlanStale = true;
+    this.outdoorLightsStale = true;
   }
 
   /**
@@ -12805,6 +12829,7 @@ export class World {
     const ask = ++this.lightsAsk;
     this.roomLightEdits = NO_LIGHT_EDITS;
     this.roomPlanStale = true;
+    this.outdoorLightsStale = true;
     this.lightsFileInfo = { world: 'none', all: 'none' };
     const src = this.lightsSource;
     if (!src || this.sceneOnly) return;
@@ -12816,6 +12841,41 @@ export class World {
         this.lightsFileInfo = got.info;
         if (got.world.length || got.all.length) this.setRoomLightRows(got.world, got.all);
       });
+  }
+
+  /** A frame of the world's lamps: the editor's lights outdoors laid once the file and the world's frame are both there, then the record's own step, told from the camera. */
+  private stepLamps(dt: number, camPos: THREE.Vector3): void {
+    const lamps = this.lamps;
+    if (this.outdoorLightsStale && (this.planet.space || this.placeFrame)) {
+      this.outdoorLightsStale = false;
+      standOutdoorLights(lamps, this.roomLightEdits.outdoor, this.planet.space ? null : this.placeFrame);
+    }
+    const eye = lamps.show.eye;
+    eye[0] = camPos.x;
+    eye[1] = camPos.y;
+    eye[2] = camPos.z;
+    lamps.dt = dt;
+    if (lamps.count > 0) {
+      this.readWalk();
+      lamps.seconds = this.frameWalk.t;
+    }
+    // The higher of the two suns where there are two.
+    const sky = AIR.frame;
+    const sun = this.day.sunDir;
+    lamps.sine = sky.on && sky.sun2 && sky.sun2Dir.y > sun.y ? sky.sun2Dir.y : sun.y;
+    lamps.dark = !!this.planet.space;
+    lamps.air = sky.on && this.skyAir ? this.skyAir.twin.record : null;
+    lamps.hazeThick = GPU.webgpu ? GPU.rt!.hazeThick : null;
+    lamps.step();
+  }
+
+  /** An effect that is one of the game's lamps put into the record under `owner`, where its matrix has it and as large as `size` makes it: what hangs on a permanent row, on a nest or in a camp. What it answers says whether the effect is placed as well (`AttachHost.lamp`). */
+  private putLamp(owner: object, file: string, m: THREE.Matrix4, contained: boolean, size: number): 'none' | 'beside' | 'instead' {
+    const look = lampOf(file);
+    if (!look) return 'none';
+    const e = m.elements;
+    this.lamps.put(owner, look, e[12], e[13], e[14], look.glass * size, false, contained);
+    return look.flame ? 'beside' : 'instead';
   }
 
   /** The lit room planned again on the next frame (an attachment carrying a light stood or taken away). */
@@ -13066,7 +13126,12 @@ export class World {
     perf.begin(SEC.particles);
     // What hangs on the permanent rows, looked at a few times a second (the seventh wave): nothing between looks.
     this.rowAttach.update(camPos, dt);
-    if (this.particles && this.camera) this.particles.update(dt, this.camera, this.scene.fog instanceof THREE.FogExp2 ? this.scene.fog : null);
+    if (this.particles && this.camera) {
+      // Its fires waver by the clock the lamps' light wavers by (`stepLamps`).
+      this.readWalk();
+      this.particles.seconds = this.frameWalk.t;
+      this.particles.update(dt, this.camera, this.scene.fog instanceof THREE.FogExp2 ? this.scene.fog : null);
+    }
     if (this.camera) {
       const fog = this.scene.fog instanceof THREE.FogExp2 ? this.scene.fog : null;
       this.shipFx.update(dt, this.camera, fog);
@@ -13133,6 +13198,10 @@ export class World {
       this.writeSeeThrough(null);
     }
     perf.end(SEC.sky);
+    // The lamps after the day and the air, by whose sun they burn and in whose haze they stand.
+    perf.begin(SEC.particles);
+    this.stepLamps(dt, camPos);
+    perf.end(SEC.particles);
     this.waterBodies.envLight = this.waterEnvLight();
     this.sky.position.copy(camPos);
     this.spaceBodies?.position.copy(camPos);
@@ -17543,6 +17612,9 @@ export class World {
     move: (h, m) => this.particles?.move(h, m),
     resize: (h, size) => this.particles?.resize(h, size.v),
     remove: (h) => this.particles?.remove(h),
+    lamp: (owner, file, m, contained, size) => this.putLamp(owner, file, m, contained, size),
+    lampMove: (owner, m) => this.lamps.follow(owner, m),
+    lampOff: (owner) => this.lamps.drop(owner),
     sound: (owner, template, x, y, z, inside) => {
       this.ambience?.sources.prepare([template]);
       this.ambience?.sources.attach(owner, template, x, y, z, inside);

@@ -8,9 +8,10 @@
 // nothing else here ever adds a light, takes one away or flips a `castShadow`. Every edit the owner makes inside the shape
 // moves uniforms and places alone.
 //
-// **A casting slot's map is drawn only by the rooms' own shadow pass** (`PortalRenderer.renderRoomShadows`): its `autoUpdate`
-// is false from the moment it is made and never written again, and that pass asks for the map of every casting slot a plan lit
-// (`litCasters`), with the lit building's rooms and the bodies standing in them shown, apart from the sun's pass. A slot
+// **A casting slot's map is drawn only when the portal renderer asks for it**: its `autoUpdate` is false from the moment it is
+// made and never written again. Of the slots a plan lit (`litCasters`) the lit building's own pass asks for those whose light
+// falls on something in the picture and has something new to show (`lamps/keptShadows.ts`), with its rooms and the bodies
+// standing in them shown; on WebGL the rooms' own shadow pass (`PortalRenderer.renderRoomShadows`) asks for every one. A slot
 // nothing lights stands at nought with its map kept. Every slot's map is made at the next shadow draw after it is
 // (`firstMaps`, and every warm-up's draw of the stand-ins, `drawShadowsOnly`), because a casting light's sampler with no map
 // behind it throws the whole draw away (the effects' lesson). Its shadow camera's far plane is never written here: three takes
@@ -108,8 +109,8 @@ export class RoomLightPool {
   private readonly pointSlots: Slot[];
   private parallelSlot: Slot;
   /**
-   * The casting slots (`casters()`, kept: the rooms' shadow pass walks it a frame), and of them the ones the last plan lit, the
-   * first `litN` of `litCasters` (the slots whose maps that pass draws). Made again by `setShape`; nothing is made a frame.
+   * The casting slots (`casters()`, kept: it is walked every frame), and of them the ones the last plan lit, the first `litN` of
+   * `litCasters`, which are the ones the portal renderer may ask a map of. Made again by `setShape`; nothing is made a frame.
    */
   casterList: (THREE.PointLight | THREE.SpotLight)[] = [];
   litCasters: (THREE.PointLight | THREE.SpotLight)[] = [];
@@ -315,9 +316,9 @@ export class RoomLightPool {
       spot.target.position.copy(light.position).add(tDir);
       spot.target.updateMatrixWorld();
     }
-    // A casting slot lit: its map drawn by the rooms' own shadow pass from now on (`litCasters`). Its shadow camera's far plane
-    // is three's to set, from the `distance` above: written here beside it, three's own test of the two never found them apart
-    // and the projection kept the far of the first range the map was drawn at.
+    // A casting slot lit: its map is the portal renderer's to ask for from now on (`litCasters`). Its shadow camera's far plane is
+    // three's to set, from the `distance` above: written here beside it, three's own test of the two never found them apart and
+    // the projection kept the far of the first range the map was drawn at.
     if (light.castShadow) this.litCasters[this.litN++] = light;
     s.key = pt.key;
     s.cell = pt.cell;
@@ -418,7 +419,7 @@ export class RoomLightPool {
       l.shadow.camera.near = T.near;
       l.shadow.camera.updateProjectionMatrix();
     }
-    // The lit ones' maps are drawn again by the rooms' shadow pass at the next frame whatever moved; an unlit one's at its next.
+    // A bias is read where a map is, so no map is drawn again for one; a new near plane is told by the portal renderer and has the lit ones' drawn again at the next frame, an unlit one's at its next.
   }
 
   /** What each slot holds, for the console: its kind, key, cell, intensity as planned and now, and whether it casts. */

@@ -5,7 +5,7 @@
 // Numbers are doubles, so the last bits differ from the card's. What is no number here is none there: a card may write anything
 // for it (three's own `max(colour, 0)` made it black, which is how one belt's band came to be drawn as nothing).
 
-type Value = number | boolean | number[];
+export type Value = number | boolean | number[];
 type Scope = Map<string, Value>;
 
 const VEC: Record<string, number> = { vec2: 2, vec3: 3, vec4: 4 };
@@ -27,6 +27,7 @@ const CALLS: Record<string, (...a: Value[]) => Value> = {
   exp: each(Math.exp),
   floor: each(Math.floor),
   fract: each((x) => x - Math.floor(x)),
+  log: each(Math.log),
   log2: each(Math.log2),
   max: each(Math.max),
   min: each(Math.min),
@@ -61,18 +62,22 @@ const BINARY: Record<string, (a: number, b: number) => number | boolean> = {
 };
 const LEVELS = [['||'], ['&&'], ['==', '!='], ['<', '>', '<=', '>='], ['+', '-'], ['*', '/']];
 
-/** What a run answered: the pixel's colour, how many calls of each name were worked out, and every number that was none, by the name it was kept under. */
+/** What a run answered: the pixel's colour, how many calls of each name were worked out, every number that was none, by the name it was kept under, and whatever else the text kept, by its name. */
 export interface Ran {
   colour: number[];
+  /** Whether the pixel was let go, and its colour is written nowhere. */
+  gone: boolean;
   calls: Record<string, number>;
   none: string[];
+  kept(name: string): Value;
 }
 
 /**
  * The fragment stage `wgsl` as a function of the pixel: `given` names what it is handed (its varyings, and each uniform by its own
- * name in its struct).
+ * name in its struct). `more` answers the calls this knows nothing of, a picture's reads above all: each is handed what the text
+ * hands it, a picture by what `given` says for its name.
  */
-export function pixelOf(wgsl: string): (given: Readonly<Record<string, Value>>) => Ran {
+export function pixelOf(wgsl: string, more: Readonly<Record<string, (...a: Value[]) => Value>> = {}): (given: Readonly<Record<string, Value>>) => Ran {
   const at = wgsl.search(/@fragment\b/);
   const body = wgsl.slice(wgsl.indexOf('{', at));
   const tokens = body.replace(/\/\/[^\n]*/g, '').match(/\d+\.?\d*(?:[eE][-+]?\d+)?[fu]?|[A-Za-z_]\w*(?:<[^<>;(){}]*>)?|<=|>=|==|!=|&&|\|\||[-+*/<>=!(){},;.]/g) ?? [];
@@ -80,6 +85,7 @@ export function pixelOf(wgsl: string): (given: Readonly<Record<string, Value>>) 
     const scope: Scope = new Map(Object.entries(given));
     const calls: Record<string, number> = {};
     const none: string[] = [];
+    let gone = false;
     let i = 0;
     const next = (): string => tokens[i++];
     const need = (t: string): void => {
@@ -102,6 +108,7 @@ export function pixelOf(wgsl: string): (given: Readonly<Record<string, Value>>) 
         const v = after();
         return Array.isArray(v) ? v.map((x) => -x) : -(v as number);
       }
+      if (t === '!') return !after();
       if (/^\d/.test(t)) return parseFloat(t);
       if (tokens[i] === '(') {
         next();
@@ -118,8 +125,9 @@ export function pixelOf(wgsl: string): (given: Readonly<Record<string, Value>>) 
           return all.length === 1 ? new Array(VEC[name]).fill(all[0]) : all;
         }
         if (name === 'f32') return a[0];
-        if (!CALLS[name]) throw new Error(`wgslEval: no ${name} here`);
-        return CALLS[name](...a);
+        const call = more[name] ?? CALLS[name];
+        if (!call) throw new Error(`wgslEval: no ${name} here`);
+        return call(...a);
       }
       // a uniform is `struct.name`, and goes by its own name
       if ((t === 'render' || t === 'object') && tokens[i] === '.') {
@@ -175,6 +183,12 @@ export function pixelOf(wgsl: string): (given: Readonly<Record<string, Value>>) 
         while (next() !== ';');
         return;
       }
+      // A pixel let go: the text runs on, and what it comes to is written nowhere.
+      if (t === 'discard') {
+        need(';');
+        gone = true;
+        return;
+      }
       if (t === 'if') {
         let done = !!tree(0);
         if (done) block();
@@ -210,6 +224,6 @@ export function pixelOf(wgsl: string): (given: Readonly<Record<string, Value>>) 
       }
     };
     block();
-    return { colour: kept('output.color') as number[], calls, none };
+    return { colour: scope.get('output.color') as number[], gone, calls, none, kept };
   };
 }

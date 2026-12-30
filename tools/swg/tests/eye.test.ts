@@ -346,7 +346,7 @@ ok(near(OFF_MEAN * OFF_LEVEL_REF, 0.39, 1e-12) && near(offStops(OFF_LEVEL_REF), 
   ok(/const c = weather \? t\.mul\(vColour\) : withGlow\(t\.mul\(vColour\)\);/.test(progs) && /withGlow\(vec4\(colour\.mul\(across\.mul\(along\)\.mul\(vFade\)\.mul\(bright\)\), 1\), true\)/.test(progs), "the client's particles and the saber take the glow (the saber's straight onto the canvas none), the weather's rain the eye");
   ok(/if \(skyOurs\(\)\) fx\.registerPass\(new GpuEyePass\(renderer\)\);/.test(text('src/core/gpu/gpuChainPasses.ts')), "the spine registers the eye under our sky alone, so SWG's sky's chain is the one it was");
   ok(/colour\.mul\(k\.bloomCap\.div\(lum\)\), colour\)\.div\(max\(eyeExposureNode\(\), f\.exposure\)\);/.test(text('src/core/gpu/gpuCard.ts')), "a leaf card drawn as shown (the 'client' curve) is over the eye's exposure, so a dark night's eye does not blow it white");
-  ok(/LOOK_PARTS\.push\(lightHoldPart, detailPart, specPart, cardPart, eyeGlowPart\);/.test(text('src/core/gpu/start.ts')), 'the glow part goes on last, after every look part');
+  ok(/LOOK_PARTS\.push\(lightHoldPart, detailPart, specPart, cardPart, lampGlassPart, eyeGlowPart\);/.test(text('src/core/gpu/start.ts')), 'the glow part goes on last, after every look part');
   const main = text('src/main.ts');
   ok((main.match(/if \(!GPU\.webgpu\) this\.renderer\.toneMappingExposure = S\.exposure;/g) ?? []).length === 2, "WebGL's exposure is its own row's, at boot and when the row moves, as before");
   ok(/GPU\.rt!\.eye\.frame\(\);\r?\n      \}\r?\n      perf\.end\(SEC\.prepare\);\r?\n      const screenHides = LOADING_TUNE\.screenDraws && this\.loadingScreen\.opaque;\r?\n      if \(!screenHides/.test(main), "the eye's frame runs on WebGPU just before the frame's draw");

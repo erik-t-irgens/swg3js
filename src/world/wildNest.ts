@@ -51,6 +51,8 @@ import { npcNow, type NpcEnd, type NpcRow, type NpcSubject } from '../net/npcNet
 import { rescaleBody, scaledByDifficulty } from './difficulty.ts';
 import { sharedImages, textureBytes, type PictureHold } from './sharedImages.ts';
 import { castsShadow, drawsAfterWater, surfaces } from './surfaces.ts';
+import { hasLampGlass } from './lamps/lampEffects.ts';
+import { markLampGlass } from './lamps/lampGlass.ts';
 
 /** The world's particle effects, as a nest or a camp uses them. Files are the spawns pack's own. */
 export interface NestEffects {
@@ -785,12 +787,12 @@ export class WildCamp {
       const files = [...new Set(pieces.map((p) => p.model))];
       const loaded = await Promise.all(files.map((f) => takeModel(f, deps, this.held)));
       if (this.disposed) return false;
-      const byFile = new Map<string, { model: THREE.Object3D; box: THREE.Box3; mats: Map<THREE.Material, THREE.Material> }>();
+      const byFile = new Map<string, { model: THREE.Object3D; box: THREE.Box3; mats: Map<THREE.Material, THREE.Material>; lamp: boolean }>();
       files.forEach((f, i) => {
         const model = loaded[i];
         if (!model) return;
         model.updateWorldMatrix(true, true);
-        byFile.set(f, { model, box: new THREE.Box3().setFromObject(model), mats: new Map() });
+        byFile.set(f, { model, box: new THREE.Box3().setFromObject(model), mats: new Map(), lamp: hasLampGlass(f.slice(f.lastIndexOf('/') + 1).replace(/\.glb$/, '')) });
       });
       const group = new THREE.Group();
       group.position.set(middle.x, 0, middle.z);
@@ -807,6 +809,8 @@ export class WildCamp {
             let mine = held.mats.get(m);
             if (!mine) {
               mine = m.clone();
+              // A street lamp's glass goes by the hour in a camp as in a town (`lamps/lampGlass.ts`).
+              if (held.lamp) markLampGlass([mine]);
               held.mats.set(m, mine);
               this.owned.push(mine);
             }

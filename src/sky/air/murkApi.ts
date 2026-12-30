@@ -109,6 +109,19 @@ export interface Murk {
   readonly drawn: MurkDrawn;
 }
 
+/** A question about the haze at one place and its answer, in one record its asker keeps: a fraction handed to a call, or back from one, may be made a number of, and a frame makes none. */
+export interface HazeHere {
+  /** Asked: how high the place is, metres. */
+  y: number;
+  /** The murk there: its extra air at the surface, per km, and the height that lies on, metres. */
+  extra: number;
+  surface: number;
+  /** All that a km of the haze there takes of a light. */
+  thick: number;
+}
+/** That question (`hazeThick` of `murkNodes.ts`), handed to whoever loads nothing of the card's side. `x` and `z` are whole metres: 64 of them lie between two points of the map. */
+export type HazeThick = (m: Murk, air: ArrayLike<number>, x: number, z: number, out: HazeHere) => void;
+
 /** The record in force. One for the page: a world that comes writes its own map over the last one's. */
 export const MURK: Murk = {
   on: false,

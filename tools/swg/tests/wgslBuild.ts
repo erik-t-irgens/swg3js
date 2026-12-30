@@ -49,6 +49,18 @@ export function fragmentWithValues(mesh: THREE.Mesh, under: DrawnUnder = {}): { 
   return { text: b.fragmentShader, values: () => Object.fromEntries(slots.filter((u) => typeof u.value === 'number' || u.value?.toArray).map((u) => [u.name, typeof u.value === 'number' ? u.value : u.value.toArray()])) };
 }
 
+/** Both stages of that program, every number or vector either reads by its name in the text as it stands when `values` is asked, and every picture by its. */
+export function stagesOf(mesh: THREE.Mesh, under: DrawnUnder = {}): { vertex: string; fragment: string; values(): Record<string, number | number[]>; pictures: Map<string, THREE.Texture> } {
+  const b = built(mesh, under);
+  const slots = [...b.uniforms.vertex, ...b.uniforms.fragment] as { name: string; value: Any }[];
+  return {
+    vertex: b.vertexShader,
+    fragment: b.fragmentShader,
+    values: () => Object.fromEntries(slots.filter((u) => typeof u.value === 'number' || u.value?.toArray).map((u) => [u.name, typeof u.value === 'number' ? u.value : u.value.toArray()])),
+    pictures: new Map(slots.filter((u) => u.value?.isTexture).map((u) => [u.name, u.value])),
+  };
+}
+
 function built(mesh: THREE.Mesh, under: DrawnUnder): Any {
   const r = builderHost();
   r.setRenderTarget(under.into ?? null);

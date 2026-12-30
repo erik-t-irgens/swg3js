@@ -23,7 +23,8 @@
 import * as THREE from 'three';
 import * as TSL from 'three/tsl';
 import { F, KOSCHMIEDER } from './airParams.ts';
-import { MURK, MURK_METRES, MURK_NO_LIMIT, MURK_NO_LIMIT_KM, MURK_POINTS, type Murk } from './murkApi.ts';
+import { densities } from './airTwin.ts';
+import { MURK, MURK_METRES, MURK_NO_LIMIT, MURK_NO_LIMIT_KM, MURK_POINTS, type HazeHere, type Murk } from './murkApi.ts';
 import { halfBits } from './murkMap.ts';
 import { PATCH_KM, PATCH_M, PATCH_POINTS, patchesPicture } from './murkNoise.ts';
 
@@ -61,38 +62,43 @@ const TOP_M = 60;
 /** The stretch the patches' largest size is read for, in points of it: a longer one reads the picture as much smaller, so no patch narrower than a cell of the haze comes and goes in it. */
 const STRETCH_POINTS = 2;
 
-/** One size of the patches' picture as the card holds it: half floats, four numbers a point, the first two of them read. */
+/** One size of the patches' picture as the card holds it: half floats, four numbers a point, the first two of them read; and those two as the numbers they stand for, for a frame that asks here (a half float told by a call is a number made). */
 interface PatchWords {
   data: Uint16Array;
   width: number;
   height: number;
+  read: Float32Array;
 }
 let words: PatchWords[] | null = null;
 /** The patches' picture in all its sizes (`patchesPicture`), made once for the page. */
 function patchWords(): PatchWords[] {
   return (words ??= patchesPicture().map(({ n, data }) => {
     const out = new Uint16Array(n * n * 4);
+    const read = new Float32Array(n * n * 2);
     for (let k = 0; k < n * n; k++) {
       out[k * 4] = halfBits(data[k * 2]);
       out[k * 4 + 1] = halfBits(data[k * 2 + 1]);
+      read[k * 2] = THREE.DataUtils.fromHalfFloat(out[k * 4]);
+      read[k * 2 + 1] = THREE.DataUtils.fromHalfFloat(out[k * 4 + 1]);
     }
-    return { data: out, width: n, height: n };
+    return { data: out, width: n, height: n, read };
   }));
 }
 
-const patch = { gap: 0.5, top: 0.5 };
-/** One size of the patches' picture at a place of it, between its four points, its edges joined: `share` of it into `patch`. */
-function patchAt(size: number, u: number, v: number, share: number): void {
-  const { width: n, data } = patchWords()[size];
-  const x = u * n - 0.5;
-  const y = v * n - 0.5;
+const patch = { gap: 0.5, top: 0.5, u: 0.5, v: 0.5, share: 0.5 };
+/** One size of the patches' picture at a place of it (`patch.u`, `patch.v`, which a call would make numbers of), between its four points, its edges joined: `patch.share` of it into `patch`. */
+function patchAt(size: number): void {
+  const { width: n, read } = patchWords()[size];
+  const share = patch.share;
+  const x = patch.u * n - 0.5;
+  const y = patch.v * n - 0.5;
   const i = Math.floor(x);
   const j = Math.floor(y);
   for (let q = 0; q < 4; q++) {
     const w = share * (q & 1 ? x - i : i + 1 - x) * (q & 2 ? y - j : j + 1 - y);
-    const at = (((((j + (q >> 1)) % n) + n) % n) * n + ((((i + (q & 1)) % n) + n) % n)) * 4;
-    patch.gap += w * THREE.DataUtils.fromHalfFloat(data[at]);
-    patch.top += w * THREE.DataUtils.fromHalfFloat(data[at + 1]);
+    const at = (((((j + (q >> 1)) % n) + n) % n) * n + ((((i + (q & 1)) % n) + n) % n)) * 2;
+    patch.gap += w * read[at];
+    patch.top += w * read[at + 1];
   }
 }
 
@@ -122,10 +128,24 @@ export function murkAt(m: Murk, x: number, z: number, out: { extra: number; surf
   const vp = (z - d.goneZ) * d.each;
   const low = Math.floor(size);
   patch.gap = patch.top = 0;
-  patchAt(low, up - Math.floor(up), vp - Math.floor(vp), low + 1 - size);
-  if (size > low) patchAt(low + 1, up - Math.floor(up), vp - Math.floor(vp), size - low);
+  patch.u = up - Math.floor(up);
+  patch.v = vp - Math.floor(vp);
+  patch.share = low + 1 - size;
+  patchAt(low);
+  patch.share = size - low;
+  if (size > low) patchAt(low + 1);
   out.extra *= 1 - m.patches * patch.gap;
   out.surface += TOP_M * m.patches * patch.top;
+}
+
+const atHeight = new Float64Array(3);
+/** How thick the haze is at a place `out.y` metres up, as the last frame drew it: the clear air's at that height, and the place's own murk. */
+export function hazeThick(m: Murk, air: ArrayLike<number>, x: number, z: number, out: HazeHere): void {
+  densities(air, out.y / 1000, atHeight);
+  out.thick = (air[F.mieS] + air[F.mieA]) * atHeight[1];
+  if (!m.on || m.underWater || !(m.strength > 0)) return;
+  murkAt(m, x, z, out);
+  out.thick += out.extra * murkShare(out.y - out.surface, m.heightM);
 }
 
 // ---------------------------------------------------------------- the pictures and the frame's numbers

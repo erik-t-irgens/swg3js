@@ -25,7 +25,7 @@ import { LensFlarePass } from '../../core/fx/lensFlare.ts';
 import type { FxFrameContext } from '../../core/fx/context.ts';
 import { FX_CAMERA, type FxWarmItem } from '../../core/fx/pass.ts';
 import { MAX_FLARE_SOURCES, SPIKE_PHASES } from '../../core/fx/flareMath.ts';
-import { chainMaterial, graph, live, ref, storedOf, tex, type ChainGraph } from '../../core/gpu/gpuChain.ts';
+import { chainMaterial, graph, live, ref, storedOf, tex, traceFallback, type ChainGraph } from '../../core/gpu/gpuChain.ts';
 import { liveTexture } from '../../core/gpu/gpuGround.ts';
 import { singleSampled } from '../../core/gpu/gpuSsao.ts';
 import { eyeExposureNode } from '../exposure/eyeBuffer.ts';
@@ -198,15 +198,6 @@ export function occlusionGraph(u: Record<string, { value: Any }>, reversed: bool
     return vec4(clamp(mix(was, raw, k), 0, 1), open, clear, 1);
   })();
   return graph(m, 7, { uniforms: { uViewport: viewport, uNearFar: nearFar, uTanHalfFov: tanHalf, uRate: rate, uCameraPos: cam, marching, cloudPart: part }, textures: { tDepth: depth, tPrev: prev, tCloud0: clouds[0], tCloud1: clouds[1], tCloud2: clouds[2], tCloud3: clouds[3], tCloudTrace: trace } });
-}
-
-/** The clouds' trace slot's own fallback: one half-float texel all through (alpha one), the trace's own kind. */
-function traceFallback(): THREE.DataTexture {
-  const one = 0x3c00;
-  const t = new THREE.DataTexture(new Uint16Array([one, one, one, one]), 1, 1, THREE.RGBAFormat, THREE.HalfFloatType);
-  t.minFilter = t.magFilter = THREE.LinearFilter;
-  t.needsUpdate = true;
-  return t;
 }
 
 /** 1 on a frame the clouds' march drew (it stands before the flare in the chain), read once a render; a small whole number, never boxed. */

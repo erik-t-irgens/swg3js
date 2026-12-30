@@ -68,6 +68,14 @@ export interface AttachHost<H> {
    */
   resize(h: H, size: { readonly v: number }): void;
   remove(h: H): void;
+  /**
+   * An effect that is one of the game's lamps (`lamps/lampEffects.ts`) put into the world's record of lamps under `owner`, as large as
+   * `size` makes it. 'instead': the lamp stands for the effect, which is never placed; 'beside': a fire, whose effect is placed as well;
+   * 'none' for every other effect. Then moved with its row, and taken out.
+   */
+  lamp?(owner: object, file: string, m: THREE.Matrix4, contained: boolean, size: number): 'none' | 'beside' | 'instead';
+  lampMove?(owner: object, m: THREE.Matrix4): void;
+  lampOff?(owner: object): void;
   /** A sound joined to the world's emitters under `owner`, moved, and let go of. */
   sound(owner: object, template: string, x: number, y: number, z: number, inside: boolean): void;
   soundMove(owner: object, x: number, y: number, z: number): void;
@@ -102,6 +110,8 @@ interface Item<H> {
   state: 0 | 1 | 2;
   /** The owner a sound is joined under: the item itself. */
   sounding: boolean;
+  /** Whether it is a lamp, which stands in the record of lamps under the item itself and at any distance. */
+  lamp: boolean;
 }
 
 /** One row's attachments: its key, whether it stands in a room, its place (and the place it was stood at), its scale's largest axis. */
@@ -233,7 +243,10 @@ export class RowAttachments<H> {
     for (const a of list) {
       const local = attachLocal(a, new THREE.Matrix4());
       const world = attachMatrix(base, local, new THREE.Matrix4());
-      const item: Item<H> = { a, local, world, file: a.fx ? this.host.fileOf(a.fx) : null, size: (a.size ?? 1) * s, h: null, state: 0, sounding: false };
+      const item: Item<H> = { a, local, world, file: a.fx ? this.host.fileOf(a.fx) : null, size: (a.size ?? 1) * s, h: null, state: 0, sounding: false, lamp: false };
+      const lamp = item.file === null ? 'none' : (this.host.lamp?.(item, item.file, world, held.inside, item.size) ?? 'none');
+      item.lamp = lamp !== 'none';
+      if (lamp === 'instead') item.file = null;
       if (a.snd) {
         tP.setFromMatrixPosition(world);
         this.host.sound(item, a.snd, tP.x, tP.y, tP.z, held.inside);
@@ -277,6 +290,7 @@ export class RowAttachments<H> {
       it.h = null;
       this.placed--;
     }
+    if (it.lamp) this.host.lampOff?.(it);
     if (it.sounding) {
       this.host.soundOff(it);
       it.sounding = false;
@@ -444,6 +458,7 @@ export class RowAttachments<H> {
 
   private moveItem(_held: Held<H>, it: Item<H>): void {
     if (it.h !== null) this.host.move(it.h, it.world);
+    if (it.lamp) this.host.lampMove?.(it, it.world);
     if (it.sounding) {
       const e = it.world.elements;
       this.host.soundMove(it, e[12], e[13], e[14]);
@@ -509,10 +524,13 @@ export class RowAttachments<H> {
   private prevGen = 0;
   private prevFile: string | null = null;
   private readonly prevM = new THREE.Matrix4();
+  /** Whether the effect in hand is a lamp, which stands in the record of lamps under `prevM` itself. */
+  private prevLamp = false;
 
   /**
    * The effect in the world editor's hand shown at `size` of its own (`ATTACH_TUNE.preview`; nought or none shows nothing),
-   * made ready first like any attachment's (never on a live frame), at the place `previewMove` last wrote.
+   * made ready first like any attachment's (never on a live frame), at the place `previewMove` last wrote. A lamp is shown as
+   * the lamp it will be once it is put down.
    */
   previewSet(fx: string | null, size: number): void {
     this.previewClear();
@@ -520,6 +538,9 @@ export class RowAttachments<H> {
     const file = this.host.fileOf(fx);
     if (!file) return;
     this.prevFile = file;
+    const lamp = this.host.lamp?.(this.prevM, file, this.prevM, false, size) ?? 'none';
+    this.prevLamp = lamp !== 'none';
+    if (lamp === 'instead') return;
     const gen = this.prevGen;
     const world = this.gen;
     const go = (): void => {
@@ -543,6 +564,7 @@ export class RowAttachments<H> {
   previewMove(m: THREE.Matrix4): void {
     this.prevM.copy(m);
     if (this.prevH !== null) this.host.move(this.prevH, this.prevM);
+    if (this.prevLamp) this.host.lampMove?.(this.prevM, this.prevM);
   }
 
   /** The preview taken away (the hand let go, the world gone). */
@@ -553,12 +575,14 @@ export class RowAttachments<H> {
       this.host.remove(this.prevH);
       this.prevH = null;
     }
+    if (this.prevLamp) this.host.lampOff?.(this.prevM);
+    this.prevLamp = false;
   }
 
   /** For the console: the rows, the effects placed and the sounds joined, the files and whether each loaded, the preview. */
   report(): { rows: number; items: number; placed: number; sounding: number; files: Record<string, boolean>; preview: string | null } {
     let items = 0;
     for (const held of this.list) items += held.items.length;
-    return { rows: this.list.length, items, placed: this.placed, sounding: this.sounding, files: Object.fromEntries(this.ready), preview: this.prevH !== null ? this.prevFile : null };
+    return { rows: this.list.length, items, placed: this.placed, sounding: this.sounding, files: Object.fromEntries(this.ready), preview: this.prevH !== null || this.prevLamp ? this.prevFile : null };
   }
 }

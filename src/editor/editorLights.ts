@@ -20,8 +20,8 @@
 //
 // **Putting one down**: a preset (the Tools tab's buttons, or the library's Lights source) is put down by the next click where
 // the aim meets the world: in a room, a light of that room at the tool's scope (one copy, every copy on this world, every copy
-// everywhere); outdoors, an outdoor light (a mark this pass, which lights nothing until the Light and shadow pass's outdoor
-// pool, said in words); or, with "hang it on the row" on and a row of ours under the aim, hung on that row (`attach`'s `light`,
+// everywhere); outdoors, an outdoor light (which glows by night as a street lamp does, `world/lamps/outdoorLights.ts`, and lights
+// nothing round it yet, said in words); or, with "hang it on the row" on and a row of ours under the aim, hung on that row (`attach`'s `light`,
 // so a lamp prop carries it). Its numbers are the preset's (`LIGHT_PRESETS`, the owner's to move).
 //
 // Rule for this file (node runs it with type stripping): every import with its `.ts` extension, no enum, no namespace, no
@@ -517,7 +517,7 @@ export class EditorLights {
         list.push({ src: 'room', key: r.id, cell: r.cell, game: -1, type: t, x: v.x, y: v.y, z: v.z, dx: d.x, dy: d.y, dz: d.z, reach: spec.reach ?? 0, angle: t === 1 ? (coneOf(spec)[1] * Math.PI) / 180 : 0, warn: offKeys.has(r.id) || (t === 1 && noSpots), row: r });
       }
     }
-    // Outdoors: every outdoor light near the eye, a mark that lights nothing this pass.
+    // Outdoors: every outdoor light near the eye, marked as one that lights nothing round it.
     this.host.eye(this.eyeAt);
     const near = LIGHTS_TOOL_TUNE.near;
     for (const r of rows.world) {
@@ -758,7 +758,7 @@ export class EditorLights {
     return best;
   }
 
-  /** The light being moved handed to the pool where the hand has it, in the building's frame (a room's light alone: an outdoor one lights nothing). */
+  /** The light being moved handed to the pool where the hand has it, in the building's frame (a room's light alone: an outdoor one has no slot of the pool). */
   private carryLive(i: number): void {
     const b = this.building;
     const r = this.liveRec;
@@ -1012,7 +1012,7 @@ export class EditorLights {
       const said = await this.write('put a light down outdoors', [{ file: 'lights', id, before: null, after: row }]);
       this.pickedKey = id;
       this.pickedSrc = 'outdoor';
-      this.host.say(`${said}: it stands outdoors, a mark that lights nothing until the Light and shadow pass's outdoor pool`, true);
+      this.host.say(`${said}: it stands outdoors, where it glows by night and lights nothing round it yet`, true);
       return said;
     }
     const b = room.building;
@@ -1394,7 +1394,7 @@ export class EditorLights {
     const room = this.building?.cells.find((c) => c.index === m.cell[i])?.name;
     if (m.src[i] === 'game') return `the game's own ${what} ${m.game[i]} of ${room ?? `room ${m.cell[i]}`}: the Selected tab edits it at ${this.scope} scope; Delete switches it off`;
     if (m.src[i] === 'attached') return `a ${what} hung on a row: its fields are the Selected tab's; it moves with its row (and its own handle)`;
-    if (m.src[i] === 'outdoor') return `an outdoor ${what} (${m.key[i]}): a mark that lights nothing until the Light and shadow pass's outdoor pool`;
+    if (m.src[i] === 'outdoor') return `an outdoor ${what} (${m.key[i]}): it glows by night and lights nothing round it yet`;
     return `the ${what} ${m.key[i]} of ${room ?? `room ${m.cell[i]}`}: drag its gizmo, F raises, R turns, arrows nudge, Ctrl+D duplicates, Delete takes it out`;
   }
 
@@ -1403,7 +1403,7 @@ export class EditorLights {
     const m = this.m;
     const key = m.key[i];
     const src = m.src[i];
-    if (src === 'outdoor') return 'outdoors: a mark that lights nothing until the Light and shadow pass builds an outdoor pool';
+    if (src === 'outdoor') return 'outdoors: it glows by night and lights nothing round it yet';
     if (src === 'attached' && m.warn[i] && m.type[i] !== 1) return 'hung on a row standing outdoors: lights nothing this pass';
     const p = this.host.plan();
     if (p) {

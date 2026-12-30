@@ -491,7 +491,7 @@ let walkOnce: (() => void) | null = null;
       }
     }
     // Every pass WebGPU's chain is made with, but the smoothing and what stands before it, is in one of those files.
-    const before = ['GpuHazePass', 'GpuCloudPass', 'GpuTaaPass'];
+    const before = ['GpuHazePass', 'GpuCloudPass', 'GpuLampPass', 'GpuTaaPass'];
     const made = [...`${text('src/core/gpu/gpuChainPasses.ts')}\n${text('src/core/gpu/gpuHeat.ts')}`.matchAll(/registerPass\(([^;]*)\);/g)].flatMap((m) => [...m[1].matchAll(/new (\w+)/g)].map((x) => x[1]));
     ok(made.length >= 9 && made.every((n) => before.includes(n) || read.has(n)), `the rule is read off every pass the chain is made with after the smoothing (${made.filter((n) => !before.includes(n)).join(', ')})`);
     ok(drawsInput.join() === 'GpuBloomPass', `three's bloom alone draws into the picture it is handed, and says so (${drawsInput.join(', ')})`);
