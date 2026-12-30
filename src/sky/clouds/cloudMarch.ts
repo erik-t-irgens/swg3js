@@ -49,7 +49,7 @@ import { CLOUD_LOOK, NIGHT_EASE, type ShapeOps } from './cloudShape.ts';
 import { DROPLET_FIT, FAR_LIGHT, LIGHT_STEPS, ambientShareOf, deckSkyOf, deepLightOf, depthLightOf, dropletFitInto, farDiffuseOf, farLightInto, octaveFallsOf, octavesWith, rayPhasesOf, skyLightOf, stepLightOf, sunLightsClouds, type LightOps } from './cloudLight.ts';
 import { LIT_IN, LIT_LANES, litPhasesInto, writeLitFrame, type LitOps } from './cloudLitPhase.ts';
 import { BAYER_SHARE, CLOUD_DRAW, CLOUD_FEED, CLOUD_STEPS_MOST, FAR_STEPS_MOST, CLOUD_READS, CLOUD_TUNE, LIGHT_READS_ALL, REACH_READ, bayerPlaceInto, cloudsWhyNot, fadeSineOf, farStepOf, handedOnOf, historyPointOf, horizonFadeOf, cloudsWouldDraw, lightPicksOf, lightReadsOf, nearCutOf, pastShareOf, quarterOf, seeFrontOf, steadyShareOf, tileShareOf, traceSizeAt, traceSizeOf } from './cloudTune.ts';
-import { CLOUD_GUARD, MARCH_BINDINGS, censusNow, cloudFailures, countMarch, deviceLimitsOf, dropCloudCheck, heroFailures, markCloudComputes, rowSaying, rowWords, type CensusRow } from '../../core/gpu/bindingCensus.ts';
+import { CLOUD_GUARD, MARCH_BINDINGS, censusNow, cloudFailures, countMarch, deviceLimitsOf, dropCloudCheck, heroFailures, keptFailures, markCloudComputes, rowSaying, rowWords, type CensusRow } from '../../core/gpu/bindingCensus.ts';
 import { DYN_STATE, dynBands, dynCard, dynReport, dynStep } from './cloudDyn.ts';
 import { SAVING, SHUT } from './cloudSaving.ts';
 import { QUALITY_NOW } from '../../ui/qualityStarts.ts';
@@ -63,6 +63,15 @@ import { GPU_LIMITS } from '../../core/gpu/gpuLimits.ts';
 // Row 24a's item 8: the clouds' shadow (the bake's, its frame, its check).
 import { CLOUD_SHADOW_TUNE, SUN_CHECK_REACH, SUN_IN, SUN_LIGHT_LEAST, SUN_TWIN, SUN_TWIN_IN, SUN_TWIN_OUT, SUN_U, cloudSunFrame, cloudSunNum, sunSpanFrame, sunSpanOf } from './cloudSun.ts';
 import { cloudSunUniformNodes, sunBakeLightNodes } from './cloudSunGpu.ts';
+// Where the clouds that are walked every frame end and the kept pictures of the far sky begin.
+import { BORDER_IN, BORDER_NEVER, BORDER_NOW, borderClimbOf, borderEndOf, borderRealOf, type BorderPlaces } from './cloudBorder.ts';
+// A look of the trace, as the march and the kept pictures' laying both take it.
+import { ndcOf, rayLengthOf, sightAt, sightFarInto, sightIsSky, sightWayOf, skyDepth, viewZ } from './cloudSight.ts';
+// A kept picture of the clouds: how its dots lie and the numbers it is made by.
+import { KEPT_LINES, KEPT_NODE, KEPT_OPEN, KEPT_STEPS_MOST, KEPT_U, KeptShelf, keptHalfDepthOf, keptLookNodes, keptMeetOf, keptNodes, keptSheetsOpen, keptSheetsRecord, keptSheetsShut, keptSheetsStand } from './cloudKeptGpu.ts';
+// And which pictures are kept, for which moment, and when the next is made.
+import { KEPT_LAID, KEPT_PIECE, KEPT_SAYS, KEPT_TUNE, keptLetGo } from './cloudKept.ts';
+import { LAYER_FLOATS, SHEET_LAYER } from './cloudSheets.ts';
 
 /** Three's `GPUTimer` (r188's; not yet in the 0.187 type declarations), as `gpuTimer.ts` reaches it: step 6b's clouds' card time. */
 const GPU_TIMER = (WEBGPU as Any).GPUTimer as new (renderer: Any) => { begin(): void; end(): Promise<number | { delta: number } | null> };
@@ -94,7 +103,7 @@ import { LOADING_TUNE } from '../../world/loadingTune.ts';
 // The far steps' fraction past the even part: the blue-noise mask's value, moved on by the far phase each march; and each four by
 // four tile's turn of its even steps' shares, from the mask's value at the tile (`tileShareOf`).
 import { BLUE_SIZE, blueNoiseRanks } from './blueNoise.ts';
-import { DECK_TOP, STORM_BAND, STORM_COUNT, STORM_LAYERS, STORM_LAYER_FLOATS, STORM_ONLY, STORM_STRETCH_KM } from './cloudStorm.ts';
+import { DECK_TOP, STORM_BAND, STORM_COUNT, STORM_LAYERS, STORM_LAYER_FLOATS, STORM_ONLY, STORM_STRETCH_KM, WALKED } from './cloudStorm.ts';
 // (The bake's operations keep the empty-air jump's form, `JumpOps`.)
 import { JUMP_BIG, JUMP_CELLS_MOST, JUMP_EVERY, JUMP_FAR_CELLS, JUMP_GRID, JUMP_STATE, JUMP_WARP_MOST, jumpCellOf, jumpFreeOf, jumpLayerOf, jumpZoneOf, type JumpOps } from './cloudJump.ts';
 
@@ -334,6 +343,13 @@ export interface CloudMarchUniforms {
    * Read by the march alone, in the render group's one uniform buffer beside the rest (no binding of its own).
    */
   lp: THREE.Vector4[];
+  /**
+   * The border of the clouds that are walked (`cloudBorder.ts`, written by `writeBorderInto`): (the first picture's place x and z, the second's, metres from the camera), (from
+   * and to, metres along the ground from a picture's place; the first picture's share of the far sky, the second's), (the lowest foot and the highest top of the walk's own
+   * layers, world y; how many layers its loops go through; free), (how far from the eye no picture has taken anything yet, metres; one where a look at the sky ends at the border;
+   * free). Read by the sky's own programs, in the same one buffer.
+   */
+  bd: THREE.Vector4[];
 }
 
 function newUniforms(): CloudMarchUniforms {
@@ -373,7 +389,44 @@ function newUniforms(): CloudMarchUniforms {
     pl4: v(),
     // The moon wave (M1): the gate (`lp[0].w`) nought until the first frame writes it, so nothing of the average runs before.
     lp: Array.from({ length: LIT_LANES }, (_, i) => (i === 0 ? new THREE.Vector4(0.5, 0.5, 0.5, 0) : v())),
+    // (No border until a frame says one: every number `cloudBorder.ts`' and `cloudStorm.ts`' own start.)
+    bd: [new THREE.Vector4(0, 0, 0, 0), new THREE.Vector4(BORDER_NOW[0], BORDER_NOW[1], 0, 0), new THREE.Vector4(WALKED[0], WALKED[1], WALKED[2], 0), new THREE.Vector4(BORDER_NOW[4], BORDER_NOW[5], 0, 0)],
   };
+}
+
+/**
+ * The frame's border into the march's numbers (`cloudBorder.ts`' `BORDER_NOW` and the places it is asked by, `cloudStorm.ts`' `WALKED`): a picture with no share stands where
+ * the other does, so a look's stretch is that one's alone. Allocates nothing.
+ */
+export function writeBorderInto(u: CloudMarchUniforms): void {
+  const I = BORDER_IN;
+  const N = BORDER_NOW;
+  const at = u.bd[0];
+  at.x = I[2];
+  at.y = I[3];
+  at.z = I[5];
+  at.w = I[6];
+  if (!(I[7] > 0)) {
+    at.z = I[2];
+    at.w = I[3];
+  } else if (!(I[4] > 0)) {
+    at.x = I[5];
+    at.y = I[6];
+  }
+  const s = u.bd[1];
+  s.x = N[0];
+  s.y = N[1];
+  s.z = N[2];
+  s.w = N[3];
+  const w = u.bd[2];
+  w.x = WALKED[0];
+  w.y = WALKED[1];
+  w.z = WALKED[2];
+  const e = u.bd[3];
+  e.x = N[4];
+  e.y = N[5];
+  // (Whether the kept pictures are laid under the walk this frame.)
+  e.z = KEPT_LAID[0];
 }
 
 /**
@@ -471,6 +524,40 @@ let marchArrayListH: THREE.Vector4[] | null = null;
 /** The same for a program that draws a hero storm: what a reader of its field is handed stands after all the others, so a program without one keeps its array, and its text. */
 export function marchArrayListHero(): THREE.Vector4[] {
   return (marchArrayListH ??= [...marchArrayList0(), ...HERO_FIELD_U.read]);
+}
+/** A kept picture's own of the vectors that say how far each layer's noise has risen (`RECIPE_U`'s ro and ro2): a set is of the clouds as they will stand a little later, so they are the frame's moved on (`keptRiseInto`). */
+const KEPT_RISE = { ro: RECIPE_U.ro.map((v) => v.clone()), ro2: RECIPE_U.ro2.map((v) => v.clone()) };
+const marchArrayListK: (THREE.Vector4[] | null)[] = [null, null];
+/** The same array for a kept picture's program: every vector the march's own but for those. */
+function marchArrayListKept(hero: boolean): THREE.Vector4[] {
+  const own = (v: THREE.Vector4): THREE.Vector4 => {
+    const a = RECIPE_U.ro.indexOf(v);
+    const b = RECIPE_U.ro2.indexOf(v);
+    return a >= 0 ? KEPT_RISE.ro[a] : b >= 0 ? KEPT_RISE.ro2[b] : v;
+  };
+  return (marchArrayListK[hero ? 1 : 0] ??= (hero ? marchArrayListHero() : marchArrayList0()).map(own));
+}
+/** The frame's noise, `ahead` seconds of the clouds' clock on: each layer's shape and detail risen by their own climb since (a share of their own tile's height, as `recipeFrameInto` writes them). Allocates nothing. */
+function keptRiseInto(): void {
+  const ahead = KEPT_PIECE[21];
+  for (let i = 0; i < CLOUD_LAYER_MAX; i++) {
+    const o = i * LAYER_FLOATS;
+    const climb = SHEET_LAYER[o + 7];
+    const a = RECIPE_U.ro[i];
+    const b = RECIPE_U.ro2[i];
+    const x = KEPT_RISE.ro[i];
+    const y = KEPT_RISE.ro2[i];
+    x.x = a.x;
+    x.z = a.z;
+    x.w = a.w;
+    y.x = b.x;
+    y.z = b.z;
+    y.w = b.w;
+    const u = a.y - ((climb + RECIPE_TUNE.shapeRise) * ahead) / Math.max(SHEET_LAYER[o + 4], 1);
+    const v = b.y - ((climb + RECIPE_TUNE.detailRise) * ahead) / Math.max(SHEET_LAYER[o + 5], 1);
+    x.y = u - Math.floor(u);
+    y.y = v - Math.floor(v);
+  }
 }
 
 /**
@@ -827,7 +914,18 @@ interface Reads {
   anvil?: boolean;
   /** A hero storm's field (`cloudHeroField.ts`): in a program that draws one alone. Absent, nothing of the hero is written into the program. */
   hero?: Any;
+  /**
+   * The place a layer's reach and its fade are measured from, metres from the camera: a kept picture's own (`cloudKeptGpu.ts`), so a cloud that fades out at the reach fades
+   * in a picture where it fades from the place it is looked from, however far the eye has gone since. Absent: the camera, where every place is measured from.
+   */
+  from?: Any;
+  /** How many layers the loops go through, made afresh at each: the sky's programs under a border (`WALKED`). Absent: the frame's own count. */
+  layers?: () => Any;
 }
+/** The layers a program's loops go through. */
+const layersOf = (R: Reads): Any => (R.layers === undefined ? int(R.face.frame.x) : R.layers());
+/** How far a point `p` (metres from the camera) is from where a layer's reach is measured. */
+const reachFar = (R: Reads, p: Any): Any => length(R.from === undefined ? p : p.sub(R.from));
 
 /** The shape proof: the light by depth's dials as the card reads them (`CLOUD_U.pl2` to `pl4`), for the light terms. */
 function profileLookNodes(P: Reads['prof']): ProfileLook<Any> {
@@ -868,12 +966,12 @@ function densityFn(R: Reads, Q: RecipeReads): Any {
     // The look wave, round 1: the optical depth of the cloud over the point in its own cells' columns.
     const upTau = float(0).toVar(`swgCloud${tag}Up`);
     // Pass 3, wave 2 (maker T): how far the point is, the most a layer gave and which.
-    const far = length(p).toVar(`swgCloud${tag}Far`);
+    const far = reachFar(R, p).toVar(`swgCloud${tag}Far`);
     const most = float(0).toVar(`swgCloud${tag}Most`);
     const mostL = float(0).toVar(`swgCloud${tag}MostL`);
     // The shape proof: the light's depth `dim` weighed by each layer's extinction (the light reads it).
     const dimW = float(0).toVar(`swgCloud${tag}DimW`);
-    const layers = int(face.frame.x);
+    const layers = layersOf(R);
     Loop({ start: int(0), end: layers, type: 'int', condition: '<', name: 'li' }, ({ li }: Any) => {
       const s0 = vec4(face.slot(li, 0)).toVar(`swgCloud${tag}S0`);
       const s1 = vec4(face.slot(li, 1)).toVar(`swgCloud${tag}S1`);
@@ -1407,7 +1505,7 @@ function cutLightFn(R: Reads, Q0: RecipeReads): Any {
     const out = float(0).toVar('swgCloudLCOut');
     const s0 = vec4(face.slot(li, 0)).toVar('swgCloudLCS0');
     const rc = vec4(R.rch.element(li)).toVar('swgCloudLCRc');
-    const far = length(p).toVar('swgCloudLCFar');
+    const far = reachFar(R, p).toVar('swgCloudLCFar');
     // (The hero in the lit sample's own layer, by the mark handed over, its field read at each step's own point.)
     const onH = R.hero === undefined ? null : pk.w.greaterThan(0.5);
     const span = layerSpanOf(Q0, onH, s0, R.t11.x);
@@ -1984,31 +2082,6 @@ export function bakeComputes(u: CloudMarchUniforms, s: BakeSources): { dens: Any
 
 // ---------------------------------------------------------------- the march's graph
 
-/** The scene's depth at a texel made a view distance (`airHazeMath.ts`'s `viewZOfDepth`), reversed or not. */
-function viewZ(d: Any, near: Any, far: Any, reversed: boolean): Any {
-  return reversed ? near.mul(far).div(near.add(d.mul(far.sub(near)))) : near.mul(far).div(far.sub(d.mul(far.sub(near))));
-}
-
-/**
- * Whether a depth texel is the clear: a pixel where nothing solid was drawn is the sky, never a surface at the far plane (the
- * September march's second bug: its deck 1.5 km up was already 8.6 km away at ten degrees, past a 9 km far plane).
- */
-function skyDepth(d: Any, reversed: boolean): Any {
-  return reversed ? d.lessThanEqual(0) : d.greaterThanEqual(1);
-}
-
-/** A texel's place on the screen in normalised device coordinates (x right, y up) from its texture coordinate (rows from the top). */
-function ndcOf(st: Any): Any {
-  return vec2(st.x.mul(2).sub(1), float(1).sub(st.y.mul(2)));
-}
-
-/** A view ray's length to a view depth `z` at a place `ndc`, for the view's extents `p1.xy`. */
-function rayLengthOf(z: Any, ndc: Any, p1: Any): Any {
-  const vx = ndc.x.mul(p1.x);
-  const vy = ndc.y.mul(p1.y);
-  return z.mul(sqrt(float(1).add(vx.mul(vx)).add(vy.mul(vy))));
-}
-
 /**
  * The march's two outputs: the light and what gets through (rgba; since the clouds' rebuild's wave 6 the alpha is what the ray hands
  * on, `handedOnOf`, eased to nothing at the march's stop); the distances in kilometres and the ray's drift (m/s, x and z, its clouds'
@@ -2082,6 +2155,21 @@ export interface MarchVariant {
   readonly jump?: boolean;
   /** The hero storm's program (`cloudHero.ts`), drawn while one stands within the storm layer's reach. Absent or false: nothing of the hero in it, to the text. */
   readonly hero?: boolean;
+  /**
+   * The march for a kept picture (`cloudKeptGpu.ts`): one walk a dot, from the picture's own place along the dot's own way, between two distances
+   * along the ground, in steps of its own (`keptStepOf`) with a sample at one share of each, no scene in front and no jump over empty air. Everything a sample reads and
+   * how it is lit are the lines the sky's own march has. Absent or false: nothing of it in the program, to the text.
+   */
+  readonly kept?: boolean;
+  /** The march begun at a distance along the ground (`KEPT_U.walk.x`) from a kept picture's own place and else as it is: what such a picture is held against. Debugging's alone; absent or false: nothing of it, to the text. */
+  readonly past?: boolean;
+  /**
+   * The march with no border in it (`cloudBorder.ts`): every cloud walked, whatever the border says. Debugging's alone: what the game's programs are held to at "All", and what
+   * the border costs them there. Absent or false: the border's numbers read.
+   */
+  readonly whole?: boolean;
+  /** The kept pictures past the border laid after the walk, for the march's programs while such pictures are asked for (`laidOf`). Absent or false: nothing of it, to the text. */
+  readonly laid?: boolean;
 }
 
 /**
@@ -2147,6 +2235,10 @@ const calmOf = (v: MarchVariant): MarchVariant => ({ ...v, calm: true });
 const jumpOf = (v: MarchVariant): MarchVariant => ({ ...v, jump: true });
 /** A variant's twin that draws a hero storm. */
 const heroOf = (v: MarchVariant): MarchVariant => ({ ...v, hero: true });
+/** A variant's twin that draws the kept pictures of the far clouds. */
+const keptOf = (v: MarchVariant): MarchVariant => ({ ...v, kept: true });
+/** A variant as it is, or the one that lays the kept pictures past its walk. */
+const laidOf = (v: MarchVariant, laid: boolean): MarchVariant => (laid ? { ...v, laid: true } : v);
 
 /** Pass 3, wave 2 (maker B): one over pi, the floor's light into a sky radiance. */
 const INV_PI = 1 / Math.PI;
@@ -2165,8 +2257,11 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
   const tables = AIR.tables;
   if (!tables) throw new Error('the clouds march through the air: its tables must exist first');
   CLOUD_MARCH_STATS.built++;
+  // (A kept picture's program reads no scene: open sky stands for it, whatever it was handed.)
+  if (v.kept === true) s = { ...s, ...KEPT_OPEN };
   // (The frame's timers sum the march by this name; a hero's program has its own, so the count of a march without one, `countMarch`, stays that.)
   const m = chainMaterial(v.hero === true ? 'fx.gpu.clouds.march-hero' : 'fx.gpu.clouds.march');
+  if (v.kept === true) m.name = v.hero === true ? 'fx.gpu.clouds.kept-hero' : 'fx.gpu.clouds.kept';
   // Two outputs, carried through no output of three's (the haze's terms' way).
   (m as Any).swgRawOut = true;
   const g = (v: unknown): Any => uniform(v as never).setGroup(renderGroup);
@@ -2190,12 +2285,14 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
   const A = MARCH_ARRAYS;
   const withHero = v.hero === true;
   if (withHero && (!s.hero || v.calm === true)) throw new Error('a program that draws a hero storm reads its field, and is never the calm one');
-  const ARR = uniformArray(withHero ? marchArrayListHero() : marchArrayList0(), 'vec4').setGroup(renderGroup);
+  const ARR = uniformArray(v.kept === true ? marchArrayListKept(withHero) : withHero ? marchArrayListHero() : marchArrayList0(), 'vec4').setGroup(renderGroup);
   const view = (base: number, _vs: THREE.Vector4[]): Any => ({ element: (i: Any): Any => ARR.element(int(i).add(int(base))) });
   const OFF2 = view(A.off2, u.off2);
   const STREAK = view(A.streak, u.streak);
   // Pass 3, wave 2 (maker T): the tier's steps, each layer's reach and band, the fill-in's frame (`CLOUD_RU.ru`, `qs`).
-  const ST = g(u.st);
+  // (A kept picture's steps are its own; Ultra's light step more, `st.z`, is every program's, so a cloud is lit alike on both sides of the border.)
+  const stNow = g(u.st);
+  const ST = v.kept === true ? vec4(0, 0, stNow.z, 0) : stNow;
   // The one model: the cut's own vectors (`RECIPE_U.rq`) ride after the layers' reaches in this one array (read by reference, so
   // each keeps its own writer): every uniform array is a binding, and ours' body beside the cut bound thirteen of the card's twelve.
   const RCH = view(A.rch, u.rch);
@@ -2228,7 +2325,10 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
   // The extinction and the light by depth's dials (the shape proof's).
   const prof = { pl0: g(u.pl0), pl2: g(u.pl2), pl3: g(u.pl3), pl4: g(u.pl4) };
   const face = s.face;
-  const R: Reads = { face, curl, off2: OFF2, streak: STREAK, l5: L5, rch: RCH, l8: L8, l9: L9, l11: L11, t11: T11, prof, anvil: v.calm !== true, hero: withHero ? texture3D(s.hero!) : undefined };
+  // The border of the clouds that are walked, in the sky's own programs alone.
+  const BD = v.kept === true || v.past === true || v.whole === true ? null : u.bd.map((x) => g(x));
+  const kept = v.kept === true ? keptNodes(g) : null;
+  const R: Reads = { face, curl, off2: OFF2, streak: STREAK, l5: L5, rch: RCH, l8: L8, l9: L9, l11: L11, t11: T11, prof, anvil: v.calm !== true, hero: withHero ? texture3D(s.hero!) : undefined, from: kept === null ? undefined : kept.eye, layers: BD === null ? undefined : () => int(BD[2].z) };
   // The cut's reads, and the density (the cut on our map, every layer).
   const Q = recipeReadsOf(s.recipe, g, RCH);
   // The light terms by depth read the look's dials (`ambientDepthOf`, `depthGlowOf`).
@@ -2248,6 +2348,9 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
   // from its cell's bound (`jumpFreeOf`, `jumpZoneOf`, `jumpCellOf`, `jumpLayerOf`), at most `JUMP_CELLS_MOST` cells: vec4(how far the air
   // is proven empty, where a test that failed could next pass, 0, 0). Built only in the program with the jump.
   const jump = v.jump === true;
+  // A kept picture's own numbers, and the distance a march past one begins at. (Neither with the jump: its walk is the lens's.)
+  if ((v.kept === true || v.past === true) && jump) throw new Error('a kept picture, and the march past one, take no jump over empty air');
+  const PAST = v.past === true ? { eye: g(KEPT_U.eye), walk: g(KEPT_U.walk) } : null;
   const jumpWalkOf = !jump
     ? null
     : (): Any => Fn((args: Any[]) => {
@@ -2262,7 +2365,7 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
           });
           const e = float(JUMP_BIG).toVar('swgJumpE');
           const blk = float(tA).toVar('swgJumpBlk');
-          Loop({ start: int(0), end: int(face.frame.x), type: 'int', condition: '<', name: 'jl' }, ({ jl }: Any) => {
+          Loop({ start: int(0), end: layersOf(R), type: 'int', condition: '<', name: 'jl' }, ({ jl }: Any) => {
             const s0 = vec4(face.slot(jl, 0)).toVar('swgJumpS0');
             const on = select(float(vec4(face.slot(jl, 1)).w).greaterThan(0.5), float(1), float(0)).toVar('swgJumpOn');
             const reach = float(vec4(RCH.element(jl)).x).toVar('swgJumpReach');
@@ -2345,25 +2448,14 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
     const tp = select(quarter, tq.mul(4).add(QS.zw), tq);
     // (After the round's check: each place's start offset share, for the fill-in off; below.)
     const BAYER_K = array(BAYER_SHARE.map((v) => float(v))).toConst('swgCloudBayer');
-    const st = tp.add(0.5).div(TR.xy).toVar('swgCloudSt');
-    // The ray: its way in the world (the camera's turn of its view direction), from the lens.
+    const st = sightAt(tp, TR.xy).toVar('swgCloudSt');
+    // The ray: its way in the world, from the lens.
     const ndc = ndcOf(st).toVar('swgCloudNdc');
-    const dir = normalize(TURN.mul(vec3(ndc.x.mul(P1.x), ndc.y.mul(P1.y), -1))).toVar('swgCloudDir');
-    // The scene under this trace pixel: the farthest of the four scene pixels round its middle (the sky's, if any), so a ray
-    // over a roof's edge is marched to the sky and the composite's depth match gives the roof its own. The cabin wave: and that
-    // farthest pixel's place (the last of equals), where the inside test below reads its mark.
-    const q = floor(st.mul(P1.zw).sub(0.5));
+    const dir = sightWayOf(ndc, P1, TURN).toVar('swgCloudDir');
+    // The scene under this trace pixel (`sightFarInto`). The cabin wave: and its farthest pixel's place, where the inside test below reads its mark.
     const far = float(0).toVar('swgCloudFar');
     const farAt = ivec2(0).toVar('swgCloudFarAt');
-    for (let j = 0; j <= 1; j++) {
-      for (let i = 0; i <= 1; i++) {
-        const at = ivec2(clamp(q.add(vec2(i, j)), vec2(0), P1.zw.sub(1)));
-        const dz = float(depth.load(at).x);
-        const dist = select(skyDepth(dz, s.reversed), float(1e9), rayLengthOf(viewZ(dz, P0.x, P0.y, s.reversed), ndc, P1));
-        farAt.assign(select(dist.greaterThanEqual(far), at, farAt));
-        far.assign(max(far, dist));
-      }
-    }
+    sightFarInto(far, farAt, st, ndc, { depth, p0: P0, p1: P1, reversed: s.reversed });
     const maxT = min(far, T1.y).toVar('swgCloudMaxT');
     // The cabin wave: a ray that ends on a surface signed inside (the see-through layer's sign under nought at that farthest pixel: a
     // building's rooms, a ship's rooms and its cockpit frame, `markSeeInside`, the people aboard, `markSeePerson`), within the inside's
@@ -2377,6 +2469,10 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
     If(far.lessThan(T11.w), () => {
       inside.assign(select(float(see.load(farAt).w).lessThan(0), float(1), float(0)));
     });
+    // (A kept picture's look: the dot's own way in place of the lens's. Nothing stands in front of its clouds: the depth handed to its program is
+    // open sky, `KEPT_OPEN`.)
+    const own = kept === null ? null : kept.look();
+    if (own !== null) dir.assign(own.dir);
     const camY = P0.z;
     // A point's world height (the decks are flat: the look wave's curved decks, `curveRadius`, shipped off and were removed in
     // the shape rebuild's step 2).
@@ -2390,6 +2486,7 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
     // The ray's height step from its way.
     const dyOf = (d: Any, tag: string): Any => select(abs(d.y).lessThan(1e-5), select(d.y.lessThan(0), float(-1e-5), float(1e-5)), d.y).toVar(`swgCloudDy${tag}`);
     const dy = dyOf(dir, '');
+    const cutTo: { from: Any; to: Any } | null = own ?? (PAST === null ? null : { from: keptMeetOf(KEPT_NODE, PAST.eye.x.negate(), float(0), PAST.eye.z.negate(), dir.x, dir.y, dir.z, PAST.walk.x, float(0)).toVar('swgCloudPastFrom'), to: float(1e9) });
     // One band's stretch of the ray, worked before the loop and carried across it.
     const bandIvOf = (b: number, dyB: Any, tag: string): Any => {
       const band = vec4(face.band(int(b))).toVar(`swgCloudB${tag}${b}`);
@@ -2398,12 +2495,17 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
       // worked once a frame on the CPU from the same numbers, rounded as the card rounds them (`bandReachInto`), into the band's
       // third lane.
       const rb: Any = band.z;
+      // (A kept picture's looks set out from its own place: the band seen from there.)
+      if (kept !== null) band.assign(vec4(band.xy.sub(kept.eye.y), band.zw));
       const ta = band.x.sub(camY).div(dyB);
       const tb = band.y.sub(camY).div(dyB);
       const a0 = max(min(ta, tb), 0);
       const a1 = min(max(ta, tb), rb);
       const ok = int(b).lessThan(bands).and(a1.greaterThan(a0));
-      return vec2(select(ok, a0, float(1e9)), select(ok, a1, float(-1))).toVar(`swgCloudIv${tag}${b}`);
+      const at = vec2(select(ok, a0, float(1e9)), select(ok, a1, float(-1))).toVar(`swgCloudIv${tag}${b}`);
+      // (And of the band only what lies between its two distances; the march past one's, from its distance on.)
+      if (cutTo !== null) at.assign(select(min(at.y, cutTo.to).greaterThan(max(at.x, cutTo.from)), vec2(max(at.x, cutTo.from), min(at.y, cutTo.to)), vec2(1e9, -1)));
+      return at;
     };
     // The ray's in-band length within today's reach (the bands never overlap: merged where they touch, `packBands`).
     const inBand = float(0).toVar('swgCloudInBand');
@@ -2435,6 +2537,9 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
     const tile = floor(tp.mul(0.25));
     const tileBlue = float(blue.load(ivec2(tile.x.mod(BLUE_SIZE), tile.y.mod(BLUE_SIZE))).x);
     const startAt = T0.z.mul(tileShareOf(JUMP_NODE, select(quarter, RU.y, ownShare), tileBlue, T0.x)).mul(select(TR.w.greaterThan(0.5), float(1), float(0))).toVar('swgCloudStartAt');
+    // (A kept picture has none of these, `ST` being nought in its program: its steps are the ones past them, `farN`, each as long as its own
+    // numbers say (`keptStepsOf`), never by the far steps' rule, a sample at the same share of every one, `jit`.)
+    const ownSteps = kept === null ? null : kept.steps(inBand, tEnter, own!.from);
     // The light: the air's numbers this frame, the ambient about the sky at the camera, the multiple scattering at the camera.
     const Ldir = normalize(LIGHT.xyz).toVar('swgCloudLDir');
     // The clouds' consolidation, C2.4: the ray's light values the same at every pixel are read from the frame's compute
@@ -2465,8 +2570,15 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
     // moon by night), never the sun's under the horizon, whose multiple scattering is nought at night (the read-back's).
     const msCamL = lv0.w.toVar('swgCloudMsCam');
     const stored = storedOf().toVar('swgCloudStored');
+    // (A kept picture's own, the same for all its pieces.)
+    if (kept !== null) stored.assign(kept.stored());
     const T = float(1).toVar('swgCloudT');
     const L = vec3(0).toVar('swgCloudL');
+    // (What gets through each of a kept picture's four lines, the next step's line first: each step takes the first and puts it back last.)
+    const through = kept === null ? null : vec4(1).toVar('swgKeptThrough');
+    // (A kept picture's depth and its middle layer's share, weighed as the haze's distance below; it has no history to find a place in.)
+    const deepSum = kept === null ? null : float(0).toVar('swgKeptDeep');
+    const middleSum = kept === null ? null : float(0).toVar('swgKeptMiddle');
     // His part 11: his reprojection point, each step's distance weighed by its own opacity (not by what of it reaches the eye), and the
     // drift beside it, weighed the same (the resolve's). The clouds' rebuild, waves 6 and 6b: the point from the steps past the near
     // cut alone (`nearCutOf`: the ray's first step, or the near fog's reach read from T14.x where the ray enters its first band within
@@ -2497,7 +2609,8 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
     // The one variable: the march's far steps and the skip's dry far steps read it alike, so the skip lands where the march without it
     // stands at every phase.
     const jit = select(TR.w.greaterThan(0.5), fract(float(blue.load(ivec2(tp.x.mod(BLUE_SIZE), tp.y.mod(BLUE_SIZE))).x).add(TR.z)), float(0.5)).toVar('swgCloudJit');
-    const farN = int(T1.x);
+    if (kept !== null) jit.assign(kept.share);
+    const farN = ownSteps !== null ? ownSteps.n : int(T1.x);
     const endT = min(maxT, iv.reduce((a: Any, v: Any) => max(a, v.y), float(0))).toVar('swgCloudEndT');
     // The sample along the ray (the entry to start), the rest of its step past it (in-band metres: the next step starts there), and
     // its step's length (the even step, then each far one's own); the end of the band it stands in, and its start (the entry, then
@@ -2512,13 +2625,28 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
         bandEnd.assign(v.y);
       });
     }
+    // Where this look's walk ends short of all that (`cloudBorder.ts`): at the border, on a look at the sky (one that ends on land, a roof or a ship is walked to it, since a
+    // kept picture holds no edge of theirs), and where it leaves the heights the walk's own layers stand between, which end under a far storm's top. Its steps are as long as
+    // with no border and stand where they stood, so a cloud that comes in over the border is met where it was, and nothing within moves as a storm comes or goes past it. With
+    // no border it is past every look's end, to the bit. (`sky`: asked of two numbers the loop holds already, since one more kept for each look through its every step costs a
+    // seventh of the march in a calm sky.)
+    const walk =
+      BD === null
+        ? null
+        : (() => {
+            const places: BorderPlaces<Any> = { ax: BD[0].x, az: BD[0].y, bx: BD[0].z, bz: BD[0].w, a: BD[1].z, b: BD[1].w, from: BD[1].x, to: BD[1].y };
+            const sky = sightIsSky(maxT, T1.y);
+            const ends = select(sky.and(BD[3].y.greaterThan(0.5)), borderEndOf(KEPT_NODE, places, dir.x, dir.y, dir.z), float(BORDER_NEVER));
+            return { places, sky, whole: BD[3].x, end: min(maxT, min(ends, borderClimbOf(KEPT_NODE, camY, BD[2].x, BD[2].y, dy))).toVar('swgCloudWalkEnd') };
+          })();
+    const walkEnd = walk === null ? maxT : walk.end;
     // The empty-air jump (in the program with it written in alone): the distance from which the next test of the air ahead may pass (a
     // test that fails says where), and the steps the dry landing has taken (each one of the ray's own, counted as the march counts it:
     // the step's index along the ray is the loop's plus these).
     const jumpAt = jump ? float(0).toVar('swgCloudJumpAt') : null;
     const skipped = jump ? int(0).toVar('swgCloudSkipped') : null;
-    If(tEnter.lessThan(maxT).and(evenLen.greaterThan(0)).and(inside.lessThan(0.5)), () => {
-      Loop({ start: int(0), end: int(CLOUD_STEPS_MOST + FAR_STEPS_MOST), type: 'int', condition: '<', name: 'cs' }, ({ cs: csL }: Any) => {
+    If(tEnter.lessThan(walkEnd).and(evenLen.greaterThan(0)).and(inside.lessThan(0.5)), () => {
+      Loop({ start: int(0), end: int(kept !== null ? KEPT_STEPS_MOST : CLOUD_STEPS_MOST + FAR_STEPS_MOST), type: 'int', condition: '<', name: 'cs' }, ({ cs: csL }: Any) => {
         // The empty-air jump (3 December, `cloudJump.ts`; in the program with it written in alone): where the map's
         // bound proves the air ahead empty in every layer, the ray takes its own steps dry over it (no density read: the steps it skips
         // held empty samples, which change nothing but the ray's place), each by the very expressions its step takes below (the even step,
@@ -2529,7 +2657,7 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
         // the far ones sized by the steps left, so each dry step is counted.
         if (jump)
           If(L12.x.greaterThan(1.5).and(t.greaterThanEqual(jumpAt)).and(csL.mod(int(JUMP_EVERY)).equal(int(0))).and(csL.add(skipped).lessThan(steps.add(farN))).and(T.greaterThanEqual(T1.w)), () => {
-            const jr = vec4(jumpWalkFn!(t, min(bandEnd, maxT).sub(1), dir, dy)).toVar('swgCloudJr');
+            const jr = vec4(jumpWalkFn!(t, min(bandEnd, walkEnd).sub(1), dir, dy)).toVar('swgCloudJr');
             jumpAt!.assign(jr.y);
             Loop({ start: int(0), end: int(CLOUD_STEPS_MOST + FAR_STEPS_MOST), type: 'int', condition: '<', name: 'jd' }, () => {
               const k = int(csL.add(skipped)).toVar('swgCloudDryK');
@@ -2559,9 +2687,10 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
         // them; the program without the jump reads the loop's index itself).
         const cs = jump ? int(csL.add(skipped)).toVar('swgCloudCs') : csL;
         // The ray's steps, the even ones and the far ones, and its end once it lets through under `minTransmittance` (0.001, his).
-        If(cs.greaterThanEqual(steps.add(farN)).or(T.lessThan(T1.w)), () => {
+        If(cs.greaterThanEqual(steps.add(farN)).or((through === null ? T : max(max(through.x, through.y), max(through.z, through.w))).lessThan(T1.w)), () => {
           Break();
         });
+        if (through !== null) T.assign(through.x);
         // The next step: in the even part the even step, its sample the start share into it (the k-th (k + share) steps into the bands),
         // faded by where the step starts (`steadyShareOf`: nought within the steady samples' reach, T11.z, whole from twice it; the step
         // itself unmoved, so the steps tile the ray); past it a far step, its length by where it starts along the ray (this sample and
@@ -2574,6 +2703,7 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
         If(far, () => {
           len.assign(farStepOf(JUMP_NODE, t.add(rest), T0.w, T14.y, T14.z, dsNow, T14.w, endT, float(steps.add(farN).sub(cs))));
         });
+        if (ownSteps !== null) len.assign(ownSteps.next());
         const lead = len.mul(select(far, jit, steadyShareOf(JUMP_NODE, startAt, t.add(rest), T11.z))).toVar('swgCloudLead');
         t.addAssign(rest.add(lead));
         rest.assign(len.sub(lead));
@@ -2609,19 +2739,24 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
         // however near the wall stood. (Nine operations a step, no branch and no read: the sample's place is its own less its lead's
         // share of the metres cut, the same as its step's start plus its share of the metres left.)
         const stepFrom = t.sub(lead).toVar('swgCloudFrom');
-        If(stepFrom.greaterThanEqual(maxT), () => {
+        If(stepFrom.greaterThanEqual(walkEnd), () => {
           Break();
         });
         const over = max(t.add(rest).sub(maxT), 0).toVar('swgCloudOver');
-        const cut = dsNow.sub(over).toVar('swgCloudCut');
+        // (A kept picture's step stands for its own line's next stretch, as long as every line's step together.)
+        const cut = (kept !== null ? dsNow.mul(KEPT_LINES) : dsNow.sub(over)).toVar('swgCloudCut');
         const tm = max(t.sub(lead.mul(over).div(len)), bandFrom).toVar('swgCloudTm');
         const p = dir.mul(tm).toVar('swgCloudP');
+        // (Every place the march reads is metres from the camera: a kept picture's looks set out from its own.)
+        if (kept !== null) p.addAssign(kept.eye.add(kept.aside(dir, csL, tm)));
         const y = heightOf(p).toVar('swgCloudY');
         // The step's one full density call (part 4).
         const d = vec4(dens(p, y)).toVar('swgCloudDen');
+        // (A picture's own: what it takes of it.)
+        if (kept !== null) d.x.mulAssign(kept.taken(p));
         const sig = d.x;
-        // Lit only where the density is not nought (part 4).
-        If(sig.greaterThan(1e-7), () => {
+        // Lit only where the density is not nought (part 4). (And, in a kept picture, where its line still lets something through: the others may go on.)
+        If(through === null ? sig.greaterThan(1e-7) : sig.greaterThan(1e-7).and(T.greaterThanEqual(T1.w)), () => {
           // The light march: six steps in a cone toward the light and one far, the cut's light steps at each. The look wave, round 1:
           // the depth over its first three steps (about a tenth of its reach) kept for the rims and the glow.
           const tau = float(0).toVar('swgCloudTau');
@@ -2702,7 +2837,7 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
           // several to tens of km), and handed to its light steps a few hundred metres toward the light (`cutLightFn`, which reads no map);
           // its fixer: each step reads its own cover and wetness (the third slice alone), since near a whole cover the calibrated cut is
           // steep. (The lit sample's density read its place too: one more read, not shared.) Only a layer the light's reach can meet.
-          Loop({ start: int(0), end: int(face.frame.x), type: 'int', condition: '<', name: 'lc' }, ({ lc }: Any) => {
+          Loop({ start: int(0), end: layersOf(R), type: 'int', condition: '<', name: 'lc' }, ({ lc }: Any) => {
             const s0 = vec4(face.slot(lc, 0)).toVar('swgCloudPCS0');
             const s1 = vec4(face.slot(lc, 1)).toVar('swgCloudPCS1');
             const rcP = vec4(RCH.element(lc));
@@ -2714,7 +2849,7 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
             const spanH = layerSpanOf(Q, onH, s0, T11.x);
             const meets = y.add(spanL).greaterThan(spanH.lo).and(y.sub(spanL).lessThan(spanH.top));
             // (Every layer.)
-            If(s1.w.greaterThan(0.5).and(meets).and(length(p).lessThan(rcP.x)), () => {
+            If(s1.w.greaterThan(0.5).and(meets).and(reachFar(R, p).lessThan(rcP.x)), () => {
               const pc = cutPlaceNodes(R, Q, 'PC', lc, p, y, s0, s1, hiP);
               const pl = pc.place;
               const pa = vec4(pl.base, pl.height, pl.W, pl.wet).toVar('swgCloudPCA');
@@ -2857,8 +2992,10 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
           // The colour wave: the ground's light up into the base, fading to none at the layer's top.
           const S = LsF.mul(dl).add(ambF).add(bounce.mul(float(1).sub(dY))).add(deep).mul(L2.w).toVar('swgCloudS');
           // (Over the metres the sample stands for: its step, cut at the scene's surface where it reaches past it.)
-          const add = stepLightOf(LIGHT_NODE, S, sig, cut);
-          const e = exp(sig.mul(cut).negate()).toVar('swgCloudE');
+          // (Past where all of it is the walk's, what the pictures leave of it. Asked of a lit sample alone: no other lays anything.)
+          const left = walk === null ? sig : sig.mul(select(tm.greaterThan(walk.whole).and(walk.sky), borderRealOf(KEPT_NODE, walk.places, p.x, p.z), float(1))).toVar('swgCloudLeft');
+          const add = stepLightOf(LIGHT_NODE, S, left, cut);
+          const e = exp(left.mul(cut).negate()).toVar('swgCloudE');
           L.addAssign(add.mul(T));
           // His reprojection point (part 11): the step's own opacity weighs its distance and its layer's drift (the contract's s3.zw, m/s);
           // past the near cut alone for the point (wave 6).
@@ -2870,10 +3007,44 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
           vSum.addAssign(vec4(face.slot(int(d.w), 3)).zw.mul(a));
           // The haze's: what of the step reaches the eye.
           hSum.addAssign(tm.mul(T.mul(a)));
+          if (kept !== null) {
+            const km = tm.mul(DIST_UNIT);
+            deepSum!.addAssign(km.mul(km).mul(T.mul(a)));
+            middleSum!.addAssign(select(abs(d.w.sub(kept.middle)).lessThan(0.5), T.mul(a), float(0)));
+          }
           T.assign(T.mul(e));
         });
+        if (through !== null) through.assign(vec4(through.yzw, T));
       });
     });
+    // A kept picture's dot (`cloudKeptGpu.ts`): what gets through is kept as it is, never eased to nothing at the walk's stop, and each number beside
+    // it times what the dot hides. Its four lines are a quarter of it each.
+    if (kept !== null) {
+      T.assign(dot(through, vec4(1 / KEPT_LINES)));
+      for (const s of [L, hSum, deepSum, middleSum]) s.mulAssign(1 / KEPT_LINES);
+      const hides = float(1).sub(T).toVar('swgKeptHides');
+      const middleKm = hSum.mul(DIST_UNIT).div(max(hides, 1e-9));
+      const half = keptHalfDepthOf(KEPT_NODE, deepSum!.div(max(hides, 1e-9)), middleKm);
+      const lightK = min(L.mul(stored), vec3(PRE_FIXED.cap));
+      const badK = notFinite(lightK.x).or(notFinite(lightK.y)).or(notFinite(lightK.z)).or(notFinite(T));
+      return TRACE_OUT(select(badK, vec4(0, 0, 0, 1), vec4(lightK, T)), select(badK, vec4(0), vec4(hSum.mul(DIST_UNIT), half.mul(hides), middleSum!, 0)));
+    }
+    // Past the walk, the kept pictures (`cloudKeptGpu.ts`), as they were laid for this look before the march: one more step of it, farther off than every other, with its own
+    // light, its own two distances (the haze's, weighed by what reaches the eye, and the history's, by what it hides) and its own drift. A look that ends on land, a roof or a
+    // ship was walked all the way and takes nothing of them; while none are laid, nothing here is read. (In the program at all only where pictures are asked for: written in and
+    // never taken it still costs the march a quarter of a millisecond.)
+    if (walk !== null && v.laid === true)
+      If(BD![3].z.greaterThan(0.5).and(walk.sky), () => {
+        const k = keptLookNodes(tq, QS.x);
+        const a = float(1).sub(k.through).toVar('swgCloudKeptA');
+        L.addAssign(k.light.div(stored).mul(T));
+        hSum.addAssign(k.haze.mul(T.mul(a)));
+        pastD.addAssign(k.past.mul(a));
+        pastW.addAssign(a);
+        wSum.addAssign(a);
+        vSum.addAssign(k.vel.mul(a));
+        T.mulAssign(k.through);
+      });
     const endD = min(maxT, T1.y);
     // Where the summed opacity is under a thousandth, no drift (`vel`, below). His point is the steps' past the near cut, or the ray's
     // end where those hold under a thousandth (his: the shell's exit), signed under nought where the ray met fog within the cut and ends
@@ -3178,17 +3349,20 @@ export function bakeVariantOf(key: number): MarchVariant {
   return key > 0 && key < BAKE_VARIANTS.length ? BAKE_VARIANTS[key] : MARCH_PLAIN;
 }
 
-/** A hero storm's programs, each made in a turn of its own (null until its turn, the bake's where it is off), what they are made for (the shape and its number, the light reads, the bake's number), and whether they have all landed: none is drawn before. And the shape's field, the same one in every set of a shape. */
+/** A hero storm's programs, each made in a turn of its own (null until its turn, the bake's where it is off), what they are made for (the shape and its number, the light reads, the bake's number, whether kept pictures are laid past the walk), and whether they have all landed: none is drawn before. And the shape's field, the same one in every set of a shape. */
 interface HeroSet {
   readonly number: number;
   readonly shape: HeroShape;
   readonly field: HeroField;
   readonly reads: number;
   readonly bake: number;
+  readonly laid: boolean;
   on: ChainGraph | null;
   jon: ChainGraph | null;
   bon: ChainGraph | null;
   bjon: ChainGraph | null;
+  /** The kept pictures' program with the storm in it, for the light the set is made for; null where no pictures were asked for. */
+  kept: ChainGraph | null;
   dens: Any;
   landed: boolean;
 }
@@ -3319,7 +3493,9 @@ export class GpuCloudPass implements FxPass {
    * and the set for another count while it compiles off the frame (`followReads`), the set before drawn until it has landed.
    */
   private reads = LIGHT_READS_ALL;
-  private readsNext: { reads: number; bake: number; on: ChainGraph; bon: ChainGraph | null; con: ChainGraph | null; bcon: ChainGraph | null; jon: ChainGraph; bjon: ChainGraph | null; cjon: ChainGraph | null; bcjon: ChainGraph | null; landed: boolean; done: Promise<void> } | null = null;
+  /** Whether the programs that stand lay the kept pictures of the far clouds past their walk (`MarchVariant.laid`): made so only while such pictures are asked for. */
+  private laid = false;
+  private readsNext: { reads: number; bake: number; laid: boolean; on: ChainGraph; bon: ChainGraph | null; con: ChainGraph | null; bcon: ChainGraph | null; jon: ChainGraph; bjon: ChainGraph | null; cjon: ChainGraph | null; bcjon: ChainGraph | null; landed: boolean; done: Promise<void> } | null = null;
   /**
    * Row 24a's item 7 (his decision of 6 December): each program's calm twin (`MarchVariant.calm`, no storm anvil's code), built and
    * compiled with it and drawn in its place while no storm layer stands (`STORM_COUNT` nought) and `MARCH_ASK.calm` holds.
@@ -3447,15 +3623,16 @@ export class GpuCloudPass implements FxPass {
     const depth = this.sceneTarget.depthTexture as THREE.Texture;
     // Step 6: the tier's light reads (every one at High and Ultra).
     this.reads = lightReadsOf(CLOUD_TUNE.lightCone);
-    this.marchG = marchGraph(CLOUD_U, { depth, see: this.see!, reversed, noise: this.noise, face: CLOUD_FACE.face, recipe: this.rn }, this.reads, MARCH_PLAIN);
+    this.laid = this.keptWanted();
+    this.marchG = marchGraph(CLOUD_U, { depth, see: this.see!, reversed, noise: this.noise, face: CLOUD_FACE.face, recipe: this.rn }, this.reads, laidOf(MARCH_PLAIN, this.laid));
     // The empty-air jump: the same march with the jump written in, drawn while its lane is on.
-    this.marchJump = marchGraph(CLOUD_U, { depth, see: this.see!, reversed, noise: this.noise, face: CLOUD_FACE.face, recipe: this.rn }, this.reads, jumpOf(MARCH_PLAIN));
+    this.marchJump = marchGraph(CLOUD_U, { depth, see: this.see!, reversed, noise: this.noise, face: CLOUD_FACE.face, recipe: this.rn }, this.reads, jumpOf(laidOf(MARCH_PLAIN, this.laid)));
     // Row 24a's item 3: the bake's program beside it where the dials ask for it, and its computes (none built in play).
     this.bakeKey = bakeWantOf();
     if (this.bakeKey > 0) {
       const bs = { depth, see: this.see!, reversed, noise: this.noise, face: CLOUD_FACE.face, recipe: this.rn, bake: BAKE_PICTURES };
-      this.bakeG = marchGraph(CLOUD_U, bs, this.reads, bakeVariantOf(this.bakeKey));
-      this.bakeJump = marchGraph(CLOUD_U, bs, this.reads, jumpOf(bakeVariantOf(this.bakeKey)));
+      this.bakeG = marchGraph(CLOUD_U, bs, this.reads, laidOf(bakeVariantOf(this.bakeKey), this.laid));
+      this.bakeJump = marchGraph(CLOUD_U, bs, this.reads, jumpOf(laidOf(bakeVariantOf(this.bakeKey), this.laid)));
     }
     this.compG = compositePair({ input: this.input, trace: this.traceIn, depth, see: this.see, world: this.seeWorld ?? WORLD_NONE, reversed });
     // Pass 3, wave 2 (maker T): the march and the resolve against the kind of the pictures they are drawn into (one kind: switching the
@@ -3481,12 +3658,14 @@ export class GpuCloudPass implements FxPass {
     jobs.push(
       new Promise<void>((done) => {
         setTimeout(() => {
-          const twins = this.calmTwinsOf(this.reads, key);
+          const twins = this.calmTwinsOf(this.reads, key, this.laid);
           this.calmG = twins.on;
           this.bakeCalmG = twins.bon;
           this.calmJump = twins.jon;
           this.bakeCalmJump = twins.bjon;
-          void Promise.all([...twins.jobs, ...this.sheetTwins(), ...this.glowTwins()]).then(() => done());
+          // (And the far clouds' kept pictures' programs and their sheets, where they are asked for.)
+          const kept = this.keptWanted() ? [this.startKept()] : [];
+          void Promise.all([...twins.jobs, ...this.sheetTwins(), ...this.glowTwins(), ...kept]).then(() => done());
         }, 0);
       }),
     );
@@ -3511,6 +3690,7 @@ export class GpuCloudPass implements FxPass {
       if (next.on !== this.marchG) this.marchG?.material.dispose();
       this.marchG = next.on;
       this.reads = next.reads;
+      this.laid = next.laid;
       if (next.bon !== this.bakeG) this.bakeG?.material.dispose();
       this.bakeG = next.bon;
       this.bakeKey = next.bake;
@@ -3532,7 +3712,7 @@ export class GpuCloudPass implements FxPass {
     }
     // A set to build is started outside the frame (a timer): built inside the frame's own calls, the graphs' making left the frame's
     // hot functions recompiled to make numbers (48 bytes a frame in the allocation suite's stand-in, ever after).
-    if (this.readsNext || this.readsQueued || !this.landed || (lightReadsOf(CLOUD_TUNE.lightCone) === this.reads && bakeWantOf() === this.bakeKey)) return;
+    if (this.readsNext || this.readsQueued || !this.landed || (lightReadsOf(CLOUD_TUNE.lightCone) === this.reads && bakeWantOf() === this.bakeKey && this.keptWanted() === this.laid)) return;
     this.readsQueued = true;
     setTimeout(this.startReadsLater, 0);
   }
@@ -3728,24 +3908,26 @@ export class GpuCloudPass implements FxPass {
     if (this.readsNext) return this.readsNext.done;
     const want = lightReadsOf(CLOUD_TUNE.lightCone);
     const wantBake = bakeWantOf();
-    if (!this.landed || (want === this.reads && wantBake === this.bakeKey) || !this.noise || !this.rn || !CLOUD_FACE.face) return null;
+    // (And whether kept pictures are laid past the walk: every program of the march is made again where that changes, and it changes with their own switch alone.)
+    const laid = this.keptWanted();
+    if (!this.landed || (want === this.reads && wantBake === this.bakeKey && laid === this.laid) || !this.noise || !this.rn || !CLOUD_FACE.face) return null;
     const r = this.renderer;
     const reversed = r.reversedDepthBuffer === true;
     const depth = this.sceneTarget.depthTexture as THREE.Texture;
     const jobs: Promise<unknown>[] = [];
     // Row 24a: only the programs that change are built (the bake moved alone keeps today's program, and the other way round).
-    const plainSame = want === this.reads && this.marchG !== null && this.marchJump !== null;
-    const on = plainSame ? this.marchG! : marchGraph(CLOUD_U, { depth, see: this.see!, reversed, noise: this.noise, face: CLOUD_FACE.face, recipe: this.rn }, want, MARCH_PLAIN);
+    const plainSame = want === this.reads && laid === this.laid && this.marchG !== null && this.marchJump !== null;
+    const on = plainSame ? this.marchG! : marchGraph(CLOUD_U, { depth, see: this.see!, reversed, noise: this.noise, face: CLOUD_FACE.face, recipe: this.rn }, want, laidOf(MARCH_PLAIN, laid));
     // (The empty-air jump: its twin made again with its program, the same rule.)
-    const jon = plainSame ? this.marchJump! : marchGraph(CLOUD_U, { depth, see: this.see!, reversed, noise: this.noise, face: CLOUD_FACE.face, recipe: this.rn }, want, jumpOf(MARCH_PLAIN));
+    const jon = plainSame ? this.marchJump! : marchGraph(CLOUD_U, { depth, see: this.see!, reversed, noise: this.noise, face: CLOUD_FACE.face, recipe: this.rn }, want, jumpOf(laidOf(MARCH_PLAIN, laid)));
     // (A bake program takes its live steps from the bake's number alone: the tier's light reads build nothing of it.)
-    const bakeSame = wantBake === this.bakeKey && (wantBake === 0 || (this.bakeG !== null && this.bakeJump !== null));
+    const bakeSame = wantBake === this.bakeKey && laid === this.laid && (wantBake === 0 || (this.bakeG !== null && this.bakeJump !== null));
     let bon: ChainGraph | null = bakeSame ? this.bakeG : null;
     let bjon: ChainGraph | null = bakeSame ? this.bakeJump : null;
     if (!bakeSame && wantBake > 0) {
       const bs = { depth, see: this.see!, reversed, noise: this.noise, face: CLOUD_FACE.face, recipe: this.rn, bake: BAKE_PICTURES };
-      bon = marchGraph(CLOUD_U, bs, want, bakeVariantOf(wantBake));
-      bjon = marchGraph(CLOUD_U, bs, want, jumpOf(bakeVariantOf(wantBake)));
+      bon = marchGraph(CLOUD_U, bs, want, laidOf(bakeVariantOf(wantBake), laid));
+      bjon = marchGraph(CLOUD_U, bs, want, jumpOf(laidOf(bakeVariantOf(wantBake), laid)));
       jobs.push(this.bakeComputesReady());
     }
     if (!plainSame) jobs.push(this.compiled(WARM_TRACE, on));
@@ -3760,7 +3942,7 @@ export class GpuCloudPass implements FxPass {
     let cjon: ChainGraph | null = twinsSame ? this.calmJump : null;
     let bcjon: ChainGraph | null = twinsSame ? this.bakeCalmJump : null;
     if (!twinsSame) {
-      const t = this.calmTwinsOf(want, wantBake);
+      const t = this.calmTwinsOf(want, wantBake, laid);
       con = t.on;
       bcon = t.bon;
       cjon = t.jon;
@@ -3768,7 +3950,7 @@ export class GpuCloudPass implements FxPass {
       jobs.push(...t.jobs);
     }
     CLOUD_MARCH_STATS.compiles++;
-    const made = { reads: want, bake: wantBake, on, bon, con, bcon, jon, bjon, cjon, bcjon, landed: false, done: Promise.resolve() };
+    const made = { reads: want, bake: wantBake, laid, on, bon, con, bcon, jon, bjon, cjon, bcjon, landed: false, done: Promise.resolve() };
     made.done = Promise.all(jobs).then(() => {
       made.landed = true;
       censusNow(this.renderer);
@@ -3781,16 +3963,18 @@ export class GpuCloudPass implements FxPass {
    * Row 24a's item 7: the calm twins (`MarchVariant.calm`) of today's program at `reads`, and of the bake's where `bake` names one, made
    * and their compiles asked. Called outside the frame alone (a timer).
    */
-  private calmTwinsOf(reads: number, bake: number): { on: ChainGraph; bon: ChainGraph | null; jon: ChainGraph; bjon: ChainGraph | null; jobs: Promise<unknown>[] } {
+  private calmTwinsOf(reads: number, bake: number, laid: boolean): { on: ChainGraph; bon: ChainGraph | null; jon: ChainGraph; bjon: ChainGraph | null; jobs: Promise<unknown>[] } {
     const r = this.renderer;
     const reversed = r.reversedDepthBuffer === true;
     const depth = this.sceneTarget.depthTexture as THREE.Texture;
     const s = { depth, see: this.see!, reversed, noise: this.noise!, face: CLOUD_FACE.face!, recipe: this.rn! };
-    const on = marchGraph(CLOUD_U, s, reads, calmOf(MARCH_PLAIN));
-    const bon = bake > 0 ? marchGraph(CLOUD_U, { ...s, bake: BAKE_PICTURES }, reads, calmOf(bakeVariantOf(bake))) : null;
+    const plain = laidOf(MARCH_PLAIN, laid);
+    const baked = laidOf(bakeVariantOf(bake), laid);
+    const on = marchGraph(CLOUD_U, s, reads, calmOf(plain));
+    const bon = bake > 0 ? marchGraph(CLOUD_U, { ...s, bake: BAKE_PICTURES }, reads, calmOf(baked)) : null;
     // (The empty-air jump: each calm twin's own twin with the jump.)
-    const jon = marchGraph(CLOUD_U, s, reads, jumpOf(calmOf(MARCH_PLAIN)));
-    const bjon = bake > 0 ? marchGraph(CLOUD_U, { ...s, bake: BAKE_PICTURES }, reads, jumpOf(calmOf(bakeVariantOf(bake)))) : null;
+    const jon = marchGraph(CLOUD_U, s, reads, jumpOf(calmOf(plain)));
+    const bjon = bake > 0 ? marchGraph(CLOUD_U, { ...s, bake: BAKE_PICTURES }, reads, jumpOf(calmOf(baked))) : null;
     const jobs: Promise<unknown>[] = [];
     for (const g of [on, bon, jon, bjon]) if (g) jobs.push(this.compiled(WARM_TRACE, g));
     return { on, bon, jon, bjon, jobs };
@@ -3820,7 +4004,9 @@ export class GpuCloudPass implements FxPass {
       this.heroSince = 0;
       if (was !== null) this.dropHero(was, was.shape !== next.shape, next.field);
     }
-    HERO_RUN.landed = this.heroSet !== null ? this.heroSet.number : 0;
+    // (A set that lays no pictures past its walk is drawn on where it is drawn, and none are shown; it is not taken up anew while the others lay them.)
+    const s = this.heroSet;
+    HERO_RUN.landed = s !== null && (s.laid || !this.laid || this.heroLast) ? s.number : 0;
   }
   /** Whether a set is to be begun now: one is wanted for the shape loaded, the light reads and the bake as they stand, none stands for them and none is on its way. */
   private heroDue(): boolean {
@@ -3865,7 +4051,7 @@ export class GpuCloudPass implements FxPass {
   /** Whether the set drawn is the one for the shape loaded, the light reads and the bake as they stand. */
   private heroStands(): boolean {
     const s = this.heroSet;
-    return s !== null && s.number === HERO_RUN.number && s.reads === this.reads && s.bake === this.bakeKey;
+    return s !== null && s.number === HERO_RUN.number && s.reads === this.reads && s.bake === this.bakeKey && s.laid === this.laid;
   }
   /**
    * A set begun: its picture handed to the card, then its programs laid out and their compiles asked one a turn, some frames between two (`HERO_TURN_MS`), so the
@@ -3877,6 +4063,7 @@ export class GpuCloudPass implements FxPass {
     const r = this.renderer;
     const reads = this.reads;
     const bake = this.bakeKey;
+    const laid = this.laid;
     // (Its picture onto the card now, not in the first frame its field is written from it.)
     r.initTexture?.(shape.picture);
     // (Its field, which every program of the set reads: the one that stands, or one made now, its compute a small program beside the others and written whole by the first
@@ -3891,12 +4078,12 @@ export class GpuCloudPass implements FxPass {
     }
     const cut = { noise: this.noise, face: CLOUD_FACE.face, recipe: this.rn, hero: field.picture };
     const s = { ...cut, depth: this.sceneTarget.depthTexture as THREE.Texture, see: this.see!, reversed: r.reversedDepthBuffer === true };
-    const made: HeroSet = { number: HERO_RUN.number, shape, field, reads, bake, on: null, jon: null, bon: null, bjon: null, dens: null, landed: false };
+    const made: HeroSet = { number: HERO_RUN.number, shape, field, reads, bake, laid, on: null, jon: null, bon: null, bjon: null, kept: null, dens: null, landed: false };
     this.heroNext = made;
     const t0 = performance.now();
     const jobs: Promise<unknown>[] = [field.compile(r).catch(() => {})];
     const program = (v: MarchVariant): ChainGraph => {
-      const g = marchGraph(CLOUD_U, v.bake > 0 ? { ...s, bake: BAKE_PICTURES } : s, reads, heroOf(v));
+      const g = marchGraph(CLOUD_U, v.bake > 0 ? { ...s, bake: BAKE_PICTURES } : s, reads, heroOf(laidOf(v, laid)));
       jobs.push(this.compiled(WARM_TRACE, g));
       return g;
     };
@@ -3913,6 +4100,8 @@ export class GpuCloudPass implements FxPass {
         },
       );
     }
+    // (And the kept pictures of the far clouds with the storm in them, for the programs that lay them.)
+    if (laid) turns.push(() => void (made.kept = program(keptOf(bakeVariantOf(bake)))));
     CLOUD_MARCH_STATS.compiles++;
     const turn = (): void => {
       if (this.heroNext !== made) return;
@@ -3951,10 +4140,122 @@ export class GpuCloudPass implements FxPass {
   }
   /** A set let go of: its programs, its shape's picture where `picture` says so, and its field but where another set goes on with it (`kept`). */
   private dropHero(s: HeroSet, picture: boolean, kept: HeroField | null = null): void {
-    for (const g of [s.on, s.jon, s.bon, s.bjon]) g?.material.dispose();
+    for (const g of [s.on, s.jon, s.bon, s.bjon, s.kept]) g?.material.dispose();
     s.dens?.dispose?.();
     if (s.field !== kept) s.field.dispose();
     if (picture) s.shape.picture.dispose();
+  }
+
+  /**
+   * The kept pictures of the far clouds (`cloudKept.ts` says which, `cloudKeptGpu.ts` draws and lays them): their program at the march's own light and the laying (`keptShelf`). Made
+   * behind the loading screen where pictures are asked for as the world loads, else from a timer once they are; and while anything of it is not there, `KEPT_SAYS` tells the timeline
+   * and every cloud is walked. (Their program with a big storm in it is the storm's own set's, made with the rest of that set wherever its programs lay pictures: `HeroSet.kept`.)
+   */
+  private keptShelf: KeptShelf | null = null;
+  private keptG: ChainGraph | null = null;
+  private keptKey = -1;
+  private keptNext: { key: number; g: ChainGraph; landed: boolean } | null = null;
+  /** Whether what is missing of them is asked for, from the asking until all of it is there. */
+  private keptUnderWay = false;
+  /** Why the card would not have them, in words; none are made after. */
+  private keptWhy: string | null = null;
+  /** Whether pictures are asked for at all. */
+  private keptWanted(): boolean {
+    return KEPT_TUNE.from > 0 && this.keptWhy === null;
+  }
+  /** The program they have to be drawn by, as one number: the light reads and the bake's. */
+  private keptKeyNow(): number {
+    return this.reads * 8 + this.bakeKey;
+  }
+  /** Whether the programs drawn this frame, a big storm's where one is, lay them past their walk: until they do, none is shown. */
+  private keptLaid(): boolean {
+    return this.laid && (HERO_NOW[0] < 0.5 || this.heroSet === null || this.heroSet.laid);
+  }
+  /** The frame's look at them: a program that has landed taken up, what is missing asked for (from a timer: `followReads`' rule), and whether they can be drawn and laid told to the timeline. Allocates nothing while nothing moves. */
+  private followKept(): void {
+    const next = this.keptNext;
+    if (next !== null && next.landed) {
+      this.keptG?.material.dispose();
+      this.keptG = next.g;
+      this.keptKey = next.key;
+      this.keptNext = null;
+    }
+    const wanted = this.keptWanted();
+    const stands = keptSheetsStand();
+    const made = this.keptG !== null && this.keptKey === this.keptKeyNow() && this.keptShelf !== null && this.keptShelf.landed && stands;
+    KEPT_SAYS[0] = wanted && made && this.keptLaid() && !this.wholeNow && (this.bakeKey === 0 || this.bakeValid) ? 1 : 0;
+    // (Nor while the march's own programs or a storm's are on their way, one set of programs after the other.)
+    if (this.keptUnderWay || this.keptNext !== null || !this.landed || this.readsNext !== null || this.heroNext !== null) return;
+    if (wanted ? made : !stands) return;
+    this.keptUnderWay = true;
+    setTimeout(this.keptLater, 0);
+  }
+  private readonly keptLater = (): void => void this.startKept();
+  /** What is missing of them made, and their compiles asked: the sheets for the dials as they stand, the laying, the program; or, none asked for any more, the sheets let go of. Called outside the frame alone. Answers all of it there. */
+  private async startKept(): Promise<void> {
+    this.keptUnderWay = true;
+    try {
+      if (this.keptWanted()) {
+        await Promise.all(this.keptJobs());
+        censusNow(this.renderer);
+      } else {
+        keptLetGo(2);
+        keptSheetsShut();
+      }
+    } catch (err) {
+      this.keptDown(err instanceof Error ? err.message : String(err));
+    } finally {
+      this.keptUnderWay = false;
+    }
+  }
+  private keptJobs(): Promise<unknown>[] {
+    if (!this.noise || !this.rn || !CLOUD_FACE.face) return [];
+    const r = this.renderer;
+    const reversed = r.reversedDepthBuffer === true;
+    const depth = this.sceneTarget.depthTexture as THREE.Texture;
+    if (!keptSheetsStand()) {
+      keptLetGo(7);
+      keptSheetsOpen(r, this.quarter.width * this.quarter.height);
+    }
+    this.keptShelf ??= new KeptShelf({ p0: CLOUD_U.p0, p1: CLOUD_U.p1, t1: CLOUD_U.t1, turn: CLOUD_U.turn, tr: CLOUD_U.tr, qs: CLOUD_RU.qs, depth, reversed });
+    const jobs: Promise<unknown>[] = [this.keptShelf.compile(r)];
+    const key = this.keptKeyNow();
+    const s = { depth, see: this.see!, reversed, noise: this.noise, face: CLOUD_FACE.face, recipe: this.rn, bake: this.bakeKey > 0 ? BAKE_PICTURES : undefined };
+    if (this.keptNext === null && (this.keptG === null || this.keptKey !== key)) {
+      const made = { key, g: marchGraph(CLOUD_U, s, this.reads, keptOf(bakeVariantOf(this.bakeKey))), landed: false };
+      this.keptNext = made;
+      CLOUD_MARCH_STATS.compiles++;
+      jobs.push(this.compiled(WARM_TRACE, made.g).then(() => void (made.landed = true)));
+    }
+    return jobs;
+  }
+  /** The strip of the next set the timeline asks for, drawn, once the frame's own clouds are: outside what the clouds' own card time is read over, so no give-way of theirs answers for it. Allocates nothing. */
+  private keptStrip(r: Any): void {
+    if (KEPT_PIECE[0] < 0.5 || KEPT_SAYS[0] < 0.5 || this.keptShelf === null) return;
+    const g = HERO_NOW[0] > 0.5 && this.heroSet !== null ? this.heroSet.kept : this.keptG;
+    if (g === null) return;
+    keptRiseInto();
+    this.keptShelf.draw(r, g.mesh, FX_CAMERA);
+  }
+  /** The pictures alone set down, a program of theirs refused by the card: every cloud is walked from here on. */
+  private keptDown(why: string): void {
+    this.keptWhy = why;
+    KEPT_SAYS[0] = 0;
+    keptLetGo(8);
+    console.warn(`[clouds] the far clouds are not kept as pictures, ${why}; every cloud is walked`);
+  }
+  /** All of it let go of with the pass; the sheets with the last one, since another pass goes on with the sets that stand in them. */
+  private dropKept(last: boolean): void {
+    this.keptG?.material.dispose();
+    this.keptNext?.g.material.dispose();
+    this.keptShelf?.dispose();
+    this.keptG = null;
+    this.keptNext = null;
+    this.keptShelf = null;
+    if (!last) return;
+    KEPT_SAYS[0] = 0;
+    keptLetGo(8);
+    keptSheetsShut();
   }
 
   /** The high clouds' sheet's twins of the composite and the motion, made and their compiles asked. Called outside the frame alone (`build`'s timer). */
@@ -4122,6 +4423,9 @@ export class GpuCloudPass implements FxPass {
     // (A hero storm's own refused: the hero alone is set down, and the clouds go on with our own storm in its place.)
     const hero = heroFailures(rows);
     if (hero.length > 0 && !HERO_RUN.refused) this.heroDown(rowWords(rowSaying(hero), deviceLimitsOf(this.renderer)));
+    // (And one of the kept pictures': they alone are.)
+    const kept = keptFailures(rows);
+    if (kept.length > 0 && this.keptWhy === null) this.keptDown(rowWords(rowSaying(kept), deviceLimitsOf(this.renderer)));
     if (CLOUD_GUARD.why !== null) return;
     const bad = cloudFailures(rows);
     if (bad.length === 0) return;
@@ -4321,6 +4625,7 @@ export class GpuCloudPass implements FxPass {
     dynStep(DYN_STATE, giveWayActs(cut) && !SHUT.now);
     writeReachInto(u, F.stack, F.count);
     writeWayInto(u);
+    writeBorderInto(u);
     // Step 2's part A: the clouds' one scale, which the history's drift below is multiplied by.
     const sc = CLOUD_SCALE[0];
     const whole = CLOUD_TUNE.reuse < 0.5;
@@ -4676,11 +4981,17 @@ export class GpuCloudPass implements FxPass {
     // Row 24a's item 8 and its close: the clouds' shadow's frame after the bake's (drawn from the bake where its grids are whole, the
     // client's tile given way to it), nothing dispatched.
     this.sunStep(ctx);
+    this.followKept();
     // In a room no sky is seen from (`cloudSaving.ts`) no pixel of the frame holds a cloud: none is marched, filled in, laid on or
     // moved, and the picture goes on as it came. What is slow to make, or read by the ground outside, is done by now. The next frame drawn
     // takes nothing from the history but moves the clouds by the camera's own last frame, which was followed here all the same; and the
     // flare is told that no cloud was drawn.
     if (SHUT.now) {
+      // (The far clouds' next set is made on, for the door that opens.)
+      if (KEPT_PIECE[0] > 0.5) {
+        if (this.lightC !== null) r.compute(this.lightC, LIGHT_DISPATCH);
+        this.keptStrip(r);
+      }
       this.leftOut = true;
       this.drewLast = false;
       CLOUD_DRAW.drew = false;
@@ -4703,7 +5014,10 @@ export class GpuCloudPass implements FxPass {
     // Nothing is taken from a history that is of no such sky as this one's, or that frames were left out since. Last frame's camera stands
     // (`prepareReuse`), so what moves is moved as on any other frame.
     if (!again && (bare || this.bareLaid || this.leftOut)) R.ru.z = 1;
-    if (!again) this.marchOne(r, into, hero === null && MARCH_ASK.reading ? this.heroSet : hero);
+    // The far clouds' pictures laid for this frame's looks, for the march's last step to read.
+    if (KEPT_LAID[0] > 0.5 && this.keptShelf !== null && this.keptShelf.landed) this.keptShelf.layOn(r, this.quarter.viewport.z, this.quarter.viewport.w);
+    // (A hero past the border of the clouds that are walked is not met by any look's walk, so its program is not drawn: `WALKED`.)
+    if (!again) this.marchOne(r, into, hero === null ? (MARCH_ASK.reading ? this.heroSet : null) : WALKED[4] > 0.5 ? hero : null);
     if (whole) CLOUD_REUSE_STATS.fullFrames++;
     if (whole) {
       // The fill-in off: the whole trace read as it is (wave 1's way, every pixel each frame); the history waits.
@@ -4769,6 +5083,7 @@ export class GpuCloudPass implements FxPass {
       this.cardOn = false;
       this.cardTimer.end().then(this.cardAnswer, this.cardLost);
     }
+    this.keptStrip(r);
     this.drewLast = true;
     this.whyNot = null;
     CLOUD_DRAW.drew = true;
@@ -4801,9 +5116,9 @@ export class GpuCloudPass implements FxPass {
     const jumping = CLOUD_U.l12.x > 1.5 && this.marchJump !== null;
     if (jumping) CLOUD_MARCH_STATS.jumpFrames++;
     const baking = this.bakeValid && (hero !== null ? hero.bon : this.bakeG) !== null;
-    // The calm twin while no storm layer stands this frame (every egg nought: the same picture to the byte), built and compiled with its
-    // program.
-    const calm = hero === null && MARCH_ASK.calm && STORM_COUNT[0] < 0.5 && (baking ? this.bakeCalmG !== null : this.calmG !== null);
+    // The calm twin while no storm layer stands this frame that the walk may meet a storm of (every egg nought where it goes: the same picture to the byte), built and
+    // compiled with its program. With no border that is every storm layer (`WALKED`).
+    const calm = hero === null && MARCH_ASK.calm && WALKED[3] < 0.5 && (baking ? this.bakeCalmG !== null : this.calmG !== null);
     this.calmLast = calm;
     const march = (hero !== null ? (baking ? hero.bon! : hero.on!) : calm ? (baking ? this.bakeCalmG! : this.calmG!) : baking ? this.bakeG! : this.marchG).mesh;
     const marchJ = !jumping ? null : hero !== null ? (baking ? hero.bjon : hero.jon) : calm ? (baking ? this.bakeCalmJump : this.calmJump) : baking ? this.bakeJump : this.marchJump;
@@ -4849,7 +5164,10 @@ export class GpuCloudPass implements FxPass {
     }
     const qaw = quarterOf(aw);
     const qah = quarterOf(ah);
-    if (this.quarter.width !== qaw || this.quarter.height !== qah) this.quarter.setSize(qaw, qah);
+    if (this.quarter.width !== qaw || this.quarter.height !== qah) {
+      this.quarter.setSize(qaw, qah);
+      keptSheetsRecord(qaw * qah);
+    }
     if (this.whole.width !== aw || this.whole.height !== ah) this.whole.setSize(aw, ah);
     // The rung's own size, never past the targets (a budget's cut to whole tiles can leave them a texel or two under a smaller share's).
     if (DYN_STATE.trace < CLOUD_TUNE.trace) {
@@ -4965,9 +5283,11 @@ export class GpuCloudPass implements FxPass {
       // cleared; else how far off a surface marked inside may stand and carry no cloud in front of it).
       inside: { reach: +CLOUD_U.t11.w.toFixed(1), on: CLOUD_U.t11.w > 0 },
       // Row 24a's item 7: the calm twins (no storm anvil's code): built, asked, and whether the last frame drew one.
-      calm: { built: this.calmG !== null, asked: MARCH_ASK.calm, drawing: this.calmLast, stormLayers: STORM_COUNT[0] },
+      calm: { built: this.calmG !== null, asked: MARCH_ASK.calm, drawing: this.calmLast, stormLayers: STORM_COUNT[0], walked: WALKED[3] },
       // A hero storm's programs: whether the last frame drew one, and whether they were made with the light bake's.
       hero: { fits: heroFits(), built: this.heroSet !== null, compiling: this.heroNext !== null, drawing: this.heroLast, readingAlone: MARCH_ASK.reading && !this.heroLast && this.heroSet !== null, bake: this.heroSet !== null ? this.heroSet.bake : null, settled: this.heroSettled(), screenMs: Math.round(CLOUD_READS.stormMs), field: this.heroSet !== null ? this.heroSet.field.report() : null },
+      // The far clouds' kept pictures: their programs, their sheets, and whether they can be drawn now (`cloudKept.ts` says the rest).
+      kept: { asked: KEPT_TUNE.from > 0, refused: this.keptWhy, step: this.keptLaid(), program: this.keptG !== null && this.keptKey === this.keptKeyNow(), compiling: this.keptNext !== null, withStorm: this.heroSet !== null && this.heroSet.kept !== null, laying: this.keptShelf !== null && this.keptShelf.landed, sheets: keptSheetsStand(), can: KEPT_SAYS[0] > 0.5, laid: KEPT_LAID[0] > 0.5 },
       // The high clouds' sheet: whether one stands, where, and its pictures' load.
       sheet: sheetReport(CLOUD_DRAW.drew),
       // Row 24a's item 3: the light bake: what the dials ask, what is built and drawn, its cadence and its card memory.
@@ -5022,6 +5342,7 @@ export class GpuCloudPass implements FxPass {
     for (const s of [this.heroSet, this.heroNext]) if (s !== null) this.dropHero(s, s.shape !== HERO_RUN.shape);
     this.heroSet = null;
     this.heroNext = null;
+    this.dropKept(LIVE.length <= 1);
     this.lightC?.dispose?.();
     for (const p of [this.compG, this.compSheetG, this.compGlowG, this.compSheetGlowG]) {
       p?.shafts.material.dispose();
@@ -5067,7 +5388,7 @@ export interface MarchProgramSpec {
 /**
  * Row 24a's program probe (`__debug.clouds({ programs: { a: {...}, b: {...} } })`): two march programs drawn at one frame's numbers
  * into both targets and read back, every byte compared. Each side names `reads` (the tier's) and the variant's fields (`bake`, `calm`,
- * `jump`). Debugging's alone: it builds the two it is asked for. A field it does not know, or a value no program is built with, is
+ * `jump`, `hero`, `whole`). Debugging's alone: it builds the two it is asked for. A field it does not know, or a value no program is built with, is
  * refused in words before anything is built (`long` among them: since wave 7 every bake program reads the far part, its strength a
  * lane). `jump` true builds the side with the jump written in and draws it with the jump's lane on where the bound is whole; absent or
  * false, the program without the jump.
@@ -5076,10 +5397,12 @@ export function cloudProgramsProbe(o: Record<string, unknown>): Promise<Record<s
   const spec = (x: unknown, side: string): MarchProgramSpec | string => {
     if (x !== undefined && (x === null || typeof x !== 'object')) return `${side}: an object of { reads, bake, calm, jump }, or nothing for the game's`;
     const s = (x ?? {}) as Record<string, unknown>;
-    for (const k of Object.keys(s)) if (k !== 'reads' && k !== 'bake' && k !== 'calm' && k !== 'jump' && k !== 'hero') return `${side}.${k}: no such field (reads, bake, calm, jump, hero)`;
+    for (const k of Object.keys(s)) if (k !== 'reads' && k !== 'bake' && k !== 'calm' && k !== 'jump' && k !== 'hero' && k !== 'whole' && k !== 'laid') return `${side}.${k}: no such field (reads, bake, calm, jump, hero, whole, laid)`;
+    // The march with no border in it (`MarchVariant.whole`): what the game's own programs are held to with every cloud walked.
+    if (s.whole !== undefined && typeof s.whole !== 'boolean') return `${side}.whole: true (no border in the program) or false, not ${JSON.stringify(s.whole)}`;
     // A hero storm's program: only while one is drawn (its numbers are the frame's), and never the calm one.
     if (s.hero !== undefined && typeof s.hero !== 'boolean') return `${side}.hero: true or false, not ${JSON.stringify(s.hero)}`;
-    if (s.hero === true && !(HERO_NOW[0] > 0.5)) return `${side}.hero: no hero storm is drawn now (clouds({ storm: { shape: 'large-storm' } }) stands one)`;
+    if (s.hero === true && !(HERO_NOW[1] > 0.5)) return `${side}.hero: no hero storm is drawn now (clouds({ storm: { shape: 'large-storm' } }) stands one)`;
     if (s.hero === true && s.calm === true) return `${side}.hero: a storm stands, so its program is never the calm one`;
     if (s.calm !== undefined && typeof s.calm !== 'boolean') return `${side}.calm: true (the calm program, no storm anvil's code) or false, not ${JSON.stringify(s.calm)}`;
     if (s.jump !== undefined && typeof s.jump !== 'boolean') return `${side}.jump: true or false, not ${JSON.stringify(s.jump)}`;
@@ -5087,7 +5410,7 @@ export function cloudProgramsProbe(o: Record<string, unknown>): Promise<Record<s
     // Row 24a's item 3: the bake's program, its live steps (0 none, 1 to 3).
     if (s.bake !== undefined && s.bake !== 0 && s.bake !== 1 && s.bake !== 2 && s.bake !== 3) return `${side}.bake: 0 (no bake) or its live steps 1, 2 or 3, not ${JSON.stringify(s.bake)}`;
     if (Number(s.bake) > 0 && !bakeFits()) return `${side}.bake: this device does not draw the bake (no room for it: the march's ${MARCH_BINDINGS.tex} textures and ${MARCH_BINDINGS.smp} samplers and the bake's ${MARCH_BINDINGS.bakeTex} and ${MARCH_BINDINGS.bakeSmp}, against ${GPU_LIMITS.maxSampledTexturesPerShaderStage} and ${GPU_LIMITS.maxSamplersPerShaderStage} a stage)`;
-    const variant: MarchVariant = { bake: Number(s.bake) > 0 ? Number(s.bake) : 0, calm: s.calm === true, jump: s.jump === true, ...(s.hero === true ? { hero: true } : {}) };
+    const variant: MarchVariant = { bake: Number(s.bake) > 0 ? Number(s.bake) : 0, calm: s.calm === true, jump: s.jump === true, ...(s.hero === true ? { hero: true } : {}), ...(s.whole === true ? { whole: true } : {}), ...(s.laid === true ? { laid: true } : {}) };
     const out: MarchProgramSpec = { reads: Number.isFinite(s.reads) ? lightReadsOf(Number(s.reads)) : lightReadsOf(CLOUD_TUNE.lightCone), variant };
     return out;
   };

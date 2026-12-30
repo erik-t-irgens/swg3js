@@ -262,7 +262,7 @@ const stackOf = (ly: Any): { stack: Float32Array; count: number } => {
   TU.setCloudsOn(false);
   pass.dispose();
   const m = src('src/sky/clouds/cloudMarch.ts');
-  ok(/writeReachInto\(u, F\.stack, F\.count\);\n\s*writeWayInto\(u\);\s*\/\/ Step 2's part A/.test(m) && (m.match(/writeWayInto\(/g) ?? []).length === 2 && !/CLOUD_FLIGHT|flightStep/.test(m.replace(/\/\/[^\n]*|\/\*[\s\S]*?\*\//g, '')), "the frame writes the reach and the way together, before anything else of the frame reads them, and nowhere else; no flight mode decides it");
+  ok(/writeReachInto\(u, F\.stack, F\.count\);\n\s*writeWayInto\(u\);\n\s*writeBorderInto\(u\);\s*\/\/ Step 2's part A/.test(m) && (m.match(/writeWayInto\(/g) ?? []).length === 2 && !/CLOUD_FLIGHT|flightStep/.test(m.replace(/\/\/[^\n]*|\/\*[\s\S]*?\*\//g, '')), "the frame writes the reach, the way and the border of the walked clouds together, before anything else of the frame reads them, and nowhere else; no flight mode decides it");
   ok(!/t10\.x = /.test(m.slice(m.indexOf('export function writeDials('), m.indexOf('export function writeReach('))), "the march's dials no longer write the jump's lane (the way does)");
 }
 

@@ -35,6 +35,7 @@ export type CloudPlace =
   | 'rain'
   | 'weather'
   // Debugging.
+  | 'farPictures'
   | 'steps'
   | 'history'
   | 'giving'
@@ -145,6 +146,13 @@ export const CLOUD_SHELVES: readonly CloudShelf[] = [
     shut: true,
     note: 'How the clouds are worked out. No look needs these.',
     parts: [
+      {
+        id: 'farPictures',
+        title: 'Far clouds as pictures',
+        shut: true,
+        note: 'Clouds past a distance are pictures of themselves, kept for a few seconds, instead of being worked out every frame.',
+        sections: [{ id: 'farPictures' }],
+      },
       { id: 'steps', title: 'Steps and grain', shut: true, sections: [{ id: 'steps' }] },
       { id: 'history', title: 'From frame to frame', shut: true, note: 'How much of the last frames is kept, and when it is thrown away.', sections: [{ id: 'history' }] },
       { id: 'giving', title: 'Giving way', shut: true, note: 'How the clouds decide to be drawn smaller, and what guards a stuck frame.', sections: [{ id: 'giving' }] },

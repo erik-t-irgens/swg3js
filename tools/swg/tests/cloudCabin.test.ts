@@ -51,15 +51,16 @@ const kindOf = (k: Kit): string => (k.single ? 'f32' : 'f64');
   // its share into the metres left (its own place less its lead's share of the metres cut), held to the band it was carried into.
   ok(/const lead = len\.mul\(select\(far, jit, steadyShareOf\(JUMP_NODE, startAt, t\.add\(rest\), T11\.z\)\)\)\.toVar\('swgCloudLead'\);\n\s*t\.addAssign\(rest\.add\(lead\)\);\n\s*rest\.assign\(len\.sub\(lead\)\);\n\s*dsNow\.assign\(len\);/.test(STEP_LINES), "the step's lead and its advance, as the loop writes them (`cloud2016.test.ts` section 2c runs the lead's share)");
   ok(/t\.assign\(select\(none, float\(1e9\), nx\.add\(t\.sub\(bandEnd\)\)\)\);\n\s*bandEnd\.assign\(select\(none, float\(2e9\), ne\)\);\n\s*bandFrom\.assign\(nx\);\n\s*\}\);/.test(STEP_LINES) && /const bandFrom = float\(tEnter\)\.toVar\('swgCloudBandFrom'\);/.test(code) && (code.match(/\bbandFrom\b/g) ?? []).length === 3, "the gap's carry takes the start of the band the sample is carried into with its end (the entry's to start)");
-  ok(/const stepFrom = t\.sub\(lead\)\.toVar\('swgCloudFrom'\);\n\s*If\(stepFrom\.greaterThanEqual\(maxT\), \(\) => \{\n\s*Break\(\);\n\s*\}\);\n\s*const over = max\(t\.add\(rest\)\.sub\(maxT\), 0\)\.toVar\('swgCloudOver'\);\n\s*const cut = dsNow\.sub\(over\)\.toVar\('swgCloudCut'\);\n\s*const tm = max\(t\.sub\(lead\.mul\(over\)\.div\(len\)\), bandFrom\)\.toVar\('swgCloudTm'\);$/.test(STEP_LINES), 'after the step and the carry: the ray ends once its step starts at the surface, a step that reaches past it is cut there, and its sample stands its share into the metres left, never before its band');
+  // (The walk's end is the surface's, or nearer where the clouds that are walked end short of it on a look at the sky: `cloudBorder.test.ts`.)
+  ok(/const walkEnd = walk === null \? maxT : walk\.end;/.test(code) && /end: min\(maxT, min\(ends, /.test(code) && /const stepFrom = t\.sub\(lead\)\.toVar\('swgCloudFrom'\);\n\s*If\(stepFrom\.greaterThanEqual\(walkEnd\), \(\) => \{\n\s*Break\(\);\n\s*\}\);\n\s*const over = max\(t\.add\(rest\)\.sub\(maxT\), 0\)\.toVar\('swgCloudOver'\);\n\s*const cut = \(kept !== null \? dsNow\.mul\(KEPT_LINES\) : dsNow\.sub\(over\)\)\.toVar\('swgCloudCut'\);\n\s*const tm = max\(t\.sub\(lead\.mul\(over\)\.div\(len\)\), bandFrom\)\.toVar\('swgCloudTm'\);$/.test(STEP_LINES), 'after the step and the carry: the ray ends once its step starts at the surface, a step that reaches past it is cut there, and its sample stands its share into the metres left, never before its band');
   const carryAt = code.indexOf("const nx = float(1e9).toVar('swgCloudNx');");
   ok(code.indexOf('dsNow.assign(len);', code.indexOf('const far = cs.greaterThanEqual(steps);')) < carryAt && carryAt < code.indexOf("const stepFrom = t.sub(lead).toVar('swgCloudFrom');") && code.indexOf(".toVar('swgCloudTm');") < code.indexOf('const p = dir.mul(tm)'), 'in that order in the loop: the step, the gap carried, the cut, and the sample read at `tm`');
   // The sample is lit over `cut`, never the whole step, and nothing else of the loop reads the step's length for its light.
-  ok(code.includes('const add = stepLightOf(LIGHT_NODE, S, sig, cut);') && code.includes("const e = exp(sig.mul(cut).negate()).toVar('swgCloudE');") && !/stepLightOf\([^)]*dsNow\)|sig\.mul\(dsNow\)/.test(code), "the sample's light and what it lets through are worked over the cut metres");
+  ok(code.includes('const add = stepLightOf(LIGHT_NODE, S, left, cut);') && code.includes("const e = exp(left.mul(cut).negate()).toVar('swgCloudE');") && !/stepLightOf\([^)]*dsNow\)|(sig|left)\.mul\(dsNow\)/.test(code), "the sample's light and what it lets through are worked over the cut metres");
   // The march before the wave, held by its lines' hashes (a3d4a1b): its light over the whole step, and the same lines with `cut` read
   // as `dsNow` are its own; its sample was `float(t)`, the place the walk reads as `t`.
-  const lightNow = ['const add = stepLightOf(LIGHT_NODE, S, sig, cut);', "const e = exp(sig.mul(cut).negate()).toVar('swgCloudE');"].join('\n');
-  ok(hashOf(lightNow.split('cut').join('dsNow')) === 'B00FW3XSn/8VpxPk', "the light's two lines, with `cut` read as the step's length, are a3d4a1b's (B00FW3XSn/8VpxPk)");
+  const lightNow = ['const add = stepLightOf(LIGHT_NODE, S, left, cut);', "const e = exp(left.mul(cut).negate()).toVar('swgCloudE');"].join('\n');
+  ok(hashOf(lightNow.split('cut').join('dsNow').split('left').join('sig')) === 'B00FW3XSn/8VpxPk', "the light's two lines, with `cut` read as the step's length and what is left to the walk as the whole density, are a3d4a1b's (B00FW3XSn/8VpxPk)");
 
   const R = (() => {
     let a = 20261220 >>> 0;
@@ -201,16 +202,24 @@ const kindOf = (k: Kit): string => (k.single ? 'f32' : 'f64');
 // (Cause 2: the clouds had no idea of inside. The scene's farthest pixel under the trace pixel, its place kept; whether it is marked
 // inside, the see-through layer's sign under nought read there once, only for a ray that ends within the frame's inside reach, t11.w.)
 {
-  const TEXEL = graphSlice('for (let j = 0; j <= 1; j++) {', "const maxT = min(far, T1.y).toVar('swgCloudMaxT');");
+  // (The loop over the four is `sightFarInto`'s, `cloudSight.ts`, which the program that lays the far clouds' pictures calls too: read there, its own names put back to the march's.)
+  const sight = src('sky/clouds/cloudSight.ts');
+  const from = sight.indexOf('  for (let j = 0; j <= 1; j++) {', sight.indexOf('export function sightFarInto('));
+  const loop = sight.slice(from, sight.indexOf('\n}\n', from));
+  const named = ([['const p = ivec2(', 'const at = ivec2('], ['s.depth.load(p)', 'depth.load(at)'], ['if (at !== null) at.assign(select(dist.greaterThanEqual(far), p, at));', 'farAt.assign(select(dist.greaterThanEqual(far), at, farAt));']] as const).reduce((t, [a, b]) => t.replace(a, b), loop).replaceAll('s.p0', 'P0').replaceAll('s.p1', 'P1');
+  const CALL = graphSlice('sightFarInto(far, farAt, st, ndc, {', "const maxT = min(far, T1.y).toVar('swgCloudMaxT');").split('\n');
+  ok(CALL.length === 2 && CALL[0] === 'sightFarInto(far, farAt, st, ndc, { depth, p0: P0, p1: P1, reversed: s.reversed });', 'the march asks for its look with its own depth, planes and extents, and for the place');
+  const TEXEL = [...named.split('\n').map((l) => `  ${l}`), CALL[1]].join('\n').trimStart();
   ok(/const farAt = ivec2\(0\)\.toVar\('swgCloudFarAt'\);/.test(code) && TEXEL.includes("farAt.assign(select(dist.greaterThanEqual(far), at, farAt));\n        far.assign(max(far, dist));"), 'the four texels: the farthest so far takes its own place (the last of equals), then the distance');
   // Without the place's line, the texels' loop is a3d4a1b's to the hash.
   const before = TEXEL.split('\n').filter((l) => !l.includes('farAt.assign(')).join('\n');
   ok(hashOf(`    ${before}`) === 'D9lwBCre+Y/WpAJj', "and with that line out it is a3d4a1b's (D9lwBCre+Y/WpAJj)");
-  const PLACE = tslLines(code, ['farAt.assign(select(dist.greaterThanEqual(far)', 'far.assign(max(far, dist));']);
+  const PLACE = tslLines(TEXEL, ['farAt.assign(select(dist.greaterThanEqual(far)', 'far.assign(max(far, dist));']);
   const INSIDE = graphSlice("const inside = float(0).toVar('swgCloudInside');", '});');
   ok(/^const inside = float\(0\)\.toVar\('swgCloudInside'\);\n\s*If\(far\.lessThan\(T11\.w\), \(\) => \{\n\s*inside\.assign\(select\(float\(see\.load\(farAt\)\.w\)\.lessThan\(0\), float\(1\), float\(0\)\)\);\n\s*\}\);$/.test(INSIDE), 'inside: a ray that ends within the reach reads the mark of its farthest texel, once; every other is not inside');
-  const guard = 'If(tEnter.lessThan(maxT).and(evenLen.greaterThan(0)).and(inside.lessThan(0.5)), () => {';
-  ok(code.split(guard).length === 2 && hashOf(guard.replace('.and(inside.lessThan(0.5))', '')) === 'm9u/p5LKsRX0YCQU' && (code.match(/\binside\b/g) ?? []).length === 3, "an inside ray takes no step at all, and nothing else reads it: the loop's guard is a3d4a1b's with the test added (m9u/p5LKsRX0YCQU)");
+  // (By the walk's end, which is the ray's own with every cloud walked.)
+  const guard = 'If(tEnter.lessThan(walkEnd).and(evenLen.greaterThan(0)).and(inside.lessThan(0.5)), () => {';
+  ok(code.split(guard).length === 2 && hashOf(guard.replace('.and(inside.lessThan(0.5))', '').replace('walkEnd', 'maxT')) === 'm9u/p5LKsRX0YCQU' && (code.match(/\binside\b/g) ?? []).length === 3, "an inside ray takes no step at all, and nothing else reads it: the loop's guard is a3d4a1b's with the test added (m9u/p5LKsRX0YCQU)");
   ok(/const maxT = min\(far, T1\.y\)\.toVar\('swgCloudMaxT'\);/.test(code) && !/maxT\.assign\(/.test(code) && /const endD = min\(maxT, T1\.y\);/.test(code) && /const pointD = float\(historyPointOf\(JUMP_NODE, pastD, pastW, wSum, endD, nearCut\)\)\.toVar\('swgCloudPoint'\);/.test(code), "an inside ray's end is still its surface's (its depth match and its history point the wall's, as a ray that met no cloud): the history and the composite are unchanged");
   const placeRun = new Function(...MAKERS, 'at', 'dist', 'far', 'farAt', `${PLACE}\nreturn 0;`) as Run;
   const insideRun = new Function(...MAKERS, 'far', 'farAt', 'T11', 'see', `${INSIDE}\nreturn inside;`) as Run;

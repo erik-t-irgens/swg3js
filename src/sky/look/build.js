@@ -79,9 +79,8 @@ function tablesFor(rec) {
 }
 /** A look's air as tables (the place view's day wash reads the ground world's): its record's, made or shared. */
 export function airTablesOf(air) { return tablesFor(recordOf(cleanAir(air))); }
-// (the GPU port's pass 2, wave 5) The game hands a look worn by a ground world's body that world's own record (the one its
-// ground sky, its rim from a moon and its rim from orbit are drawn with: the design's 2.6), so the look's air is the world's
-// and its dials still shape the light (limb, twilight); the viewer hands none, and draws every look from its own air as before.
+// (the GPU port's pass 2, wave 5) The game hands a look worn by a ground world's body that world's own record with this look's
+// air laid over it (`bodyAir.ts`' `bodyRecord`), and its dials still shape the light (limb, twilight); the viewer hands none, and draws every look from its own air as before.
 const AIR_RECORDS = new WeakMap();
 /** A look's air record set by its drawer (a `Float64Array` of airProfile's `F`), or put back to the look's own (null). */
 export function setAirRecordFor(look, rec) {

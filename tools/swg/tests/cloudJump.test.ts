@@ -35,7 +35,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import * as THREE from 'three';
 import { REPO } from './airTrees.ts';
 import { JUMP_BASE } from './cloudJumpBase.ts';
-import { DEEP_LANES, DROPLET_LANES, FAR_LANES, MOON_LANES, glowOfTwo, leanStartsHeld } from './leanLanes.ts';
+import { BORDER_LANES, DEEP_LANES, DROPLET_LANES, FAR_LANES, MOON_LANES, glowOfTwo, leanStartsHeld } from './leanLanes.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 let checks = 0;
@@ -80,7 +80,7 @@ function rngOf(seed: number): () => number {
   // so the step's index along the ray, `cs`, is the loop's plus the dry steps. Over the step's own text and the dry step's, with the
   // dry names read as the step's (`lenD` as `len`, `leadD` as `lead`, `farD` as `far`, its index `k` as `cs`).
   const m = src('src/sky/clouds/cloudMarch.ts');
-  const loop = m.slice(m.indexOf("Loop({ start: int(0), end: int(CLOUD_STEPS_MOST + FAR_STEPS_MOST), type: 'int', condition: '<', name: 'cs' }"));
+  const loop = m.slice(m.indexOf("Loop({ start: int(0), end: int(kept !== null ? KEPT_STEPS_MOST : CLOUD_STEPS_MOST + FAR_STEPS_MOST), type: 'int', condition: '<', name: 'cs' }"));
   const dry = loop.slice(loop.indexOf("name: 'jd'"), loop.indexOf("const cs = jump ? int(csL.add(skipped)).toVar('swgCloudCs') : csL;"));
   const stepText = loop.slice(loop.indexOf('const far = cs.greaterThanEqual(steps);'), loop.indexOf('dsNow.assign(len);') + 'dsNow.assign(len);'.length);
   const asStep = dry.replace(/lenD/g, 'len').replace(/leadD/g, 'lead').replace(/farD/g, 'far').replace(/\bk\b/g, 'cs');
@@ -851,8 +851,8 @@ function cloudAt(W: World, camY: number, dir: number[], t: number, wq: number[])
   // `leanLanes.ts`' `MOON_LANES`), a writer the recorded build did not have, held by `cloudLitPhase.test.ts`; wave 7's far part's
   // seven lanes (`leanLanes.ts`' `FAR_LANES`, free in the recorded build), and wave 7c's deep light's gain in l13.z (`DEEP_LANES`, free
   // there too), held by `cloudFar.test.ts`. The inner glow's share stood in pl4.w, written by nothing now that the glow is one dial: the
-  // recorded two are read as their product (`glowOfTwo`).
-  const live = (a: [string, number][]): [string, number][] => a.filter(([k]) => k !== 'u.t0.x' && k !== 'u.t11.z' && k !== 'u.t14.x' && k !== 'u.pl4.w' && !DROPLET_LANES.has(k) && !FAR_LANES.has(k) && !DEEP_LANES.has(k) && !MOON_LANES.test(k));
+  // recorded two are read as their product (`glowOfTwo`). And the border of the clouds that are walked (`u.bd`), which that build had none of, held by `cloudBorder.test.ts`.
+  const live = (a: [string, number][]): [string, number][] => a.filter(([k]) => !BORDER_LANES.test(k) && k !== 'u.t0.x' && k !== 'u.t11.z' && k !== 'u.t14.x' && k !== 'u.pl4.w' && !DROPLET_LANES.has(k) && !FAR_LANES.has(k) && !DEEP_LANES.has(k) && !MOON_LANES.test(k));
   const numbersOf = (u: Any): [string, number][] => {
     const out: [string, number][] = [];
     for (const k of Object.keys(u).sort()) {
@@ -927,19 +927,20 @@ function cloudAt(W: World, camY: number, dir: number[], t: number, wq: number[])
 // ------------------------------------------------------------------------------------------------ 5. the card's wiring as text
 {
   const m = src('src/sky/clouds/cloudMarch.ts');
-  const loop = m.slice(m.indexOf("Loop({ start: int(0), end: int(CLOUD_STEPS_MOST + FAR_STEPS_MOST), type: 'int', condition: '<', name: 'cs' }"));
+  const loop = m.slice(m.indexOf("Loop({ start: int(0), end: int(kept !== null ? KEPT_STEPS_MOST : CLOUD_STEPS_MOST + FAR_STEPS_MOST), type: 'int', condition: '<', name: 'cs' }"));
   const at = loop.indexOf('If(L12.x.greaterThan(1.5).and(t.greaterThanEqual(jumpAt)).and(csL.mod(int(JUMP_EVERY)).equal(int(0))).and(csL.add(skipped).lessThan(steps.add(farN))).and(T.greaterThanEqual(T1.w)), () => {');
-  const head = loop.indexOf('If(cs.greaterThanEqual(steps.add(farN)).or(T.lessThan(T1.w)), () => {');
+  // (`through`: a kept picture's dot, which ends once nothing gets through any of its lines; the sky's own look has the one, `T`.)
+  const head = loop.indexOf('If(cs.greaterThanEqual(steps.add(farN)).or((through === null ? T : max(max(through.x, through.y), max(through.z, through.w))).lessThan(T1.w)), () => {');
   ok(at > 0 && at < head && head < loop.indexOf('const far = cs.greaterThanEqual(steps);') && /if \(jump\)\s*If\(L12\.x\.greaterThan\(1\.5\)/.test(loop.slice(at - 40, at + 40)) && (m.match(/jumpWalkFn!\(t,/g) ?? []).length === 1, "the march tests the air at a step's head, only on a step the ray still takes and lets through, before the step's own end and its rule, under its lane, in the program with the jump alone");
   ok(J.JUMP_EVERY === 4, 'the test runs on every fourth step of every ray together (the loop\'s own index, the same for every ray)');
   const block = loop.slice(at, loop.indexOf("const cs = jump ? int(csL.add(skipped)).toVar('swgCloudCs') : csL;"));
-  ok(/jumpWalkFn!\(t, min\(bandEnd, maxT\)\.sub\(1\), dir, dy\)/.test(block) && /jumpAt!\.assign\(jr\.y\)/.test(block) && !/dens\(|\bsig\b|\bL\.addAssign|\bT\.assign/.test(block), "the jump moves the ray by its dry steps alone (no density read, no light, nothing let through), the walk's limit a metre short of the band's end and the ray's");
+  ok(/jumpWalkFn!\(t, min\(bandEnd, walkEnd\)\.sub\(1\), dir, dy\)/.test(block) && /const walkEnd = walk === null \? maxT : walk\.end;/.test(m) && /jumpAt!\.assign\(jr\.y\)/.test(block) && !/dens\(|\bsig\b|\bL\.addAssign|\bT\.assign/.test(block), "the jump moves the ray by its dry steps alone (no density read, no light, nothing let through), the walk's limit a metre short of the band's end and the ray's");
   // The program without the jump: nothing of the jump is built where the variant does not ask for it, and its loop reads the loop's own
   // index.
   ok(/const jump = v\.jump === true;/.test(m) && /const jumpWalkOf = !jump\s*\? null/.test(m) && /const jumpWalkFn = jumpWalkOf === null \? null : jumpWalkOf\(\);/.test(m) && /const jumpAt = jump \? float\(0\)\.toVar\('swgCloudJumpAt'\) : null;/.test(m) && /const skipped = jump \? int\(0\)\.toVar\('swgCloudSkipped'\) : null;/.test(m) && /const cs = jump \? int\(csL\.add\(skipped\)\)\.toVar\('swgCloudCs'\) : csL;/.test(m), "the program without the jump builds none of its nodes and reads the loop's own index (the PC half's program-text gate holds it to the byte)");
   const walk = m.slice(m.indexOf('const jumpWalkOf = !jump'), m.indexOf('const out = Fn(() => {'));
   const order = ['jumpFreeOf(JUMP_NODE', 'jumpZoneOf(JUMP_NODE', 'jumpCellOf(JUMP_NODE', 'jumpLayerOf(JUMP_NODE'].map((s) => walk.indexOf(s));
-  ok(order.every((v, i) => v > 0 && (i === 0 || v > order[i - 1])) && /end: int\(JUMP_CELLS_MOST\)/.test(walk) && /end: int\(face\.frame\.x\)/.test(walk) && /e\.assign\(min\(e, tLim\)\)/.test(walk) && /const lk = L9\.x\.mul\(min\(wl\.mul\(0\.1\), 2\)\)/.test(walk), "the march's walk is this test's: each layer free, its zone, its cells and its stretch, cell after cell to the limit, its lean the density's");
+  ok(order.every((v, i) => v > 0 && (i === 0 || v > order[i - 1])) && /end: int\(JUMP_CELLS_MOST\)/.test(walk) && /end: layersOf\(R\)/.test(walk) && /const layersOf = \(R: Reads\): Any => \(R\.layers === undefined \? int\(R\.face\.frame\.x\) : R\.layers\(\)\);/.test(m) && /e\.assign\(min\(e, tLim\)\)/.test(walk) && /const lk = L9\.x\.mul\(min\(wl\.mul\(0\.1\), 2\)\)/.test(walk), "the march's walk is this test's: each layer free, its zone, its cells and its stretch, cell after cell to the limit, its lean the density's");
   // (The clouds' consolidation, C1.5 with C1.7(a): the skip's bounds named by `WAY_SKIP`, the same 0.5 and 1.5; the rule is the slots
   // and the warp alone, on foot and in flight alike.)
   ok(/u\.l12\.x = JUMP_STATE\.valid && CLOUD_SCALE\[0\] \* CLOUD_LOOK\.warp <= JUMP_WARP_MOST \? 2 : 0\.5;/.test(m) && !('WAY_SKIP' in TU), "the jump's lane is on, on foot and in flight, where the map's slots are valid and the warp within the borders");

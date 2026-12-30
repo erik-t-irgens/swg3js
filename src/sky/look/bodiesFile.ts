@@ -10,8 +10,8 @@
 //
 // **What draws from it** (pass 2, wave 4b, maker A): a place's look is what its body wears (`lookPictures.ts`'s `lookOfPlace`,
 // baked on the card behind the screen, `skyLooks.ts`), and a ground world's saved air is that world's air (`applyFileAir`,
-// behind the screen before the world's air is made), so its ground sky, its rim seen from another world and its rim from
-// orbit change together. The applied systems wait for wave 5.
+// behind the screen before the world's air is made): the sky from its ground, and the world seen from space where the look it wears
+// there names no air of its own. The applied systems wait for wave 5.
 //
 // **How the viewer's air dials reach the game** (`gameAirOf`; the README says it for the owner too). A viewer dial with a twin
 // among the game's own air dials sets that dial exactly as the live dial would (`tuneAirDials`):

@@ -4,7 +4,8 @@
 // `skyMotion.ts`' `lent`), its own day the server's and the story's too; the lender's cards stand down but its sun card
 // (`SwgSky.useMotion`, `skyLookPlans`); his worlds' air by their own id first and the lender's second (`applyFileAir`'s
 // `lends`, the viewer's `worldAir` through Save to game); the viewer lists his worlds as grounds (`viewer/ourWorlds.mjs`); the
-// Utapau draft stands on his Utapau world. Every world of the game's, and his with no system of its own, as before.
+// Utapau draft stands on his Utapau world. Every world of the game's, and his with no system of its own, as before. A planet's look
+// from space and the sky from its ground have an air each (`bodyRecord`'s look air, `worldAir` in the writer), linked only on his tick.
 //
 // Run: node tools/swg/tests/ownSkies.test.ts
 import assert from 'node:assert/strict';
@@ -16,7 +17,8 @@ import { skyMotionFor, skyPlacesOf } from '../../../src/sky/system/skyMotion.ts'
 import { systemSunsOf } from '../../../src/sky/system/systemSuns.ts';
 import { skyLookPlans } from '../../../src/sky/bodies/lookWorld.ts';
 import { applyFileAir, cleanBodiesFile } from '../../../src/sky/look/bodiesFile.ts';
-import { airDialsOf, AIR_FILE_FIELDS } from '../../../src/sky/air/airParams.ts';
+import { airDialsOf, AIR_FILE_FIELDS, F, tuneAirDials, worldRecord } from '../../../src/sky/air/airParams.ts';
+import { bodyRecord } from '../../../src/sky/bodies/bodyAir.ts';
 import { PLANETS } from '../../../src/data/planets.ts';
 // @ts-ignore a plain module of the viewer's
 import { gameBodiesFile } from '../../../viewer/gameBodies.mjs';
@@ -117,6 +119,47 @@ console.log('\n== his worlds\' air: their own first, the lender\'s second');
   ok(some.air.ours_race_map_2?.visibilityKm === 18 && !some.air['Bad Key'], "his Utapau world's own air written by its id, a key that is no world dropped");
   const read = cleanBodiesFile(JSON.parse(JSON.stringify(some))).file!;
   ok((read.air.ours_race_map_2 as Any)?.visibilityKm === 18, "and the game's reader keeps it");
+}
+
+console.log('\n== a planet\'s look from space and the sky from its ground: an air each');
+{
+  const read = (f: string): string => readFileSync(new URL(`../../../${f}`, import.meta.url), 'utf8').replaceAll('\r\n', '\n');
+  const same = (a: ArrayLike<number>, b: ArrayLike<number>): boolean => a.length === b.length && Array.from(a).every((v, i) => Object.is(v, b[i]));
+  const airFile = (air: Any): Any => cleanBodiesFile({ version: 1, looks: {}, uses: {}, systems: {}, air, pictures: {} }).file!;
+  const from = (world: string, look: Any = null): Float64Array => bodyRecord({ kind: 'world', world }, look)!;
+  // Every air a look of the owner's has, on a world whose ground has the same: from space it is what it was while the two were one.
+  const saved = JSON.parse(read('public/sky/bodies.json'));
+  const airs = Object.values(saved.looks as Record<string, Any>).map((l) => l.air).filter(Boolean);
+  let odd = 0;
+  for (const air of airs) for (const world of ['tatooine', 'naboo', 'mustafar']) {
+    applyFileAir(airFile({ [world]: air }), null);
+    if (!same(from(world), from(world, air))) odd++;
+  }
+  ok(airs.length > 10 && odd === 0, `with one air for both, a planet from space is drawn as it was, to the bit (${airs.length} airs of his looks on three worlds)`);
+  const thick = { mode: 'scattered', visibilityKm: 155, thicknessKm: 973, hazeColour: '#fff3db' }, thin = { ...thick, thicknessKm: 100, rayleighHeightKm: 0.5, visibilityKm: 60 };
+  applyFileAir(airFile({ tatooine: thick }), null);
+  const ground = worldRecord('tatooine'), wore = from('tatooine', thin);
+  ok(Math.abs(wore[F.top] - wore[F.bottom] - 100) < 1e-9 && wore[F.rayH] === 0.5, 'a look given a thin air is thin from space');
+  ok(ground[F.top] - ground[F.bottom] === 973 && ground[F.rayH] === 8 && airDialsOf('tatooine').visibilityKm === 155 && same(from('tatooine'), from('tatooine', thick)), "and the sky from the ground, with the haze it had, has not moved");
+  applyFileAir(airFile({ tatooine: thin }), null);
+  ok(same(from('tatooine', thick), (applyFileAir(airFile({ tatooine: thick }), null), from('tatooine', thick))) && !same(from('tatooine', thick), wore), 'nor does the ground move the look from space');
+  applyFileAir(airFile({ tatooine: { mode: 'scattered', smokeDepth: 1, hazeAlbedo: 0.3 } }), null);
+  const bare = from('tatooine', { mode: 'scattered' });
+  applyFileAir(null, null);
+  ok(same(bare, from('tatooine')), "a look that names no number has the world's own from space, not what its ground was given");
+  tuneAirDials({ naboo: { blue: 2.5 } });
+  const bluer = from('naboo', { mode: 'scattered', visibilityKm: 50 });
+  tuneAirDials({ naboo: { blue: 0 } });
+  ok(!same(bluer, from('naboo', { mode: 'scattered', visibilityKm: 50 })), "the blue he gives a world's clear sky, which no look has a number for, is in its rim as before");
+  for (const [file, text, times] of [['src/sky/bodies/lookWorld.ts', "=== 'world' ? bodyRecord(card.air, hit.look.air) : null", 2], ['src/sky/bodies/lookWorld.ts', "=== 'world' ? bodyRecord(air, hit.look.air) : null", 2], ['src/space/spaceRims.ts', "=== 'world' ? bodyRecord(air, lookAir) : lookRecordOf(air, lookAir)", 1], ['src/ui/galaxyLooks.ts', "=== 'world' ? bodyRecord(air, lookAir) : lookRecordOf(air, lookAir)", 1]] as const) ok(read(file).split(text).length - 1 === times, `${file} hands the look's air (${text.slice(13, 48)}...)`);
+  // Save to game: the ground's own where the page keeps one, the look's where the two are linked.
+  const data = { looks: { 'generated:a': { kind: 'sphere', generated: { recipe: 'desert', seed: 1, dials: {} }, layers: {}, adjust: {}, air: thin } }, uses: { 'space_tatooine:planet_tatooine': 'generated:a' }, pictures: {}, worlds: ['tatooine'], twins: {} };
+  const apart = gameBodiesFile({ ...data, worldAir: { tatooine: thick } }, { at: 'x' }), linked = gameBodiesFile(data, { at: 'x' });
+  ok(JSON.stringify(apart.air) === JSON.stringify({ tatooine: thick }) && JSON.stringify(apart.looks['generated:a'].air) === JSON.stringify(thin), 'Save to game writes the ground its own air and leaves the look its own');
+  ok(JSON.stringify(linked.air) === JSON.stringify({ tatooine: thin }), "and, linked, the look's air for the ground too");
+  const page = read('viewer/app.js');
+  ok(page.includes('if (!state.airLinks[world]) state.worldAir[world] ??= cleanWorldAir({ [world]: air })[world];') && page.includes('  keepGroundAirs();\n  state.madeLooks = {};'), 'a file from before the link opens with every ground keeping the air it had, none linked');
+  ok(page.includes('if (cb.checked) { state.airLinks[key] = true; delete state.worldAir[key]; }') && page.includes('else { delete state.airLinks[key]; keepGroundAirs(); }'), "the tick hands the ground over to the look, and off again leaves it the air it then has");
 }
 
 console.log('\n== the viewer lists his worlds as grounds');

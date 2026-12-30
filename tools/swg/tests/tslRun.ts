@@ -61,6 +61,13 @@ export class TslV {
   lessThan(o: TslV | number): TslV {
     return this.op(o, (a, b) => (a < b ? 1 : 0));
   }
+  /** The two with the equal in them. */
+  greaterThanEqual(o: TslV | number): TslV {
+    return this.op(o, (a, b) => (a >= b ? 1 : 0));
+  }
+  lessThanEqual(o: TslV | number): TslV {
+    return this.op(o, (a, b) => (a <= b ? 1 : 0));
+  }
   /** One where both this and `o` hold, else nought. */
   and(o: TslV): TslV {
     return this.op(o, (a, b) => (a !== 0 && b !== 0 ? 1 : 0));

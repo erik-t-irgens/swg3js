@@ -7,6 +7,7 @@
 import { tuneSheets } from '../../../src/sky/clouds/cloudSheets.ts';
 import v8 from 'node:v8';
 import { PerformanceObserver, constants as perfConstants } from 'node:perf_hooks';
+import { KEPT_SAYS, KEPT_TUNE, keptPieceDrawn } from '../../../src/sky/clouds/cloudKept.ts';
 import { CLOUD_CLOCK, CLOUD_IN, CLOUD_RUN, cloudClockStep, cloudsDebug } from '../../../src/sky/clouds/cloudRun.ts';
 import { CLOUD_TUNE } from '../../../src/sky/clouds/cloudTune.ts';
 import { CloudMapGpu } from '../../../src/sky/clouds/cloudMapGpu.ts';
@@ -118,6 +119,10 @@ const drew = new Float64Array(1);
 /** The hero's minutes since its birth. */
 const old = new Float64Array(1);
 
+// The clouds that are walked end 15 km off, sets of pictures past it made strip by strip (drawn by nobody here, and said to be) and giving way one to the next, over and over: their
+// timeline, the border's rule, the storms' second distance and the walk's bands run in every frame, storms standing on both sides of it.
+KEPT_TUNE.from = 15.0005;
+KEPT_SAYS[0] = 1;
 /** One frame: the clock a second on, the camera along, the day on, the weather's own level now and then, the run, the upload. */
 function frame(): void {
   st[0] += 1;
@@ -140,6 +145,7 @@ function frame(): void {
     }
   }
   run.frame();
+  keptPieceDrawn();
   // The upload and the dispatch's choice (pass 3, wave 2, maker B: `dispatch` writes the map's numbers, as `map.write` did here).
   run.dispatch();
   drew[0] += HERO_NOW[0];

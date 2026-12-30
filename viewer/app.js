@@ -82,7 +82,7 @@ import { placeholderLooks, placeholderFor, placeholderOfPlace } from '../src/sky
 // (the GPU port's pass 2, wave 4b) the bodies held still in a ground sky: the game's file's own rule for them
 import { heldBody, HELD_PICTURES, HELD_START } from './gameBodies.mjs';
 // (the GPU port's pass 2, wave 5) drawn as the game does, the very file Save to game would write, read by the game's own reader
-import { gameBodiesFile, GAME_WORLD } from './gameBodies.mjs';
+import { gameBodiesFile, GAME_WORLD, worldOfPlanetPlace } from './gameBodies.mjs';
 import { cleanBodiesFile } from '../src/sky/look/bodiesFile.ts';
 // (looks run 2) a placeholder he never touched stays a default: not written on Save, and an unchanged copy in his file is read as untouched
 import { isUntouchedPlaceholder } from '../src/sky/look/placeholders.js';
@@ -284,10 +284,10 @@ function snapshot() {
   // `at`: the look on show, to go back to when an undo takes away the one on show (a copy, say)
   // (the owner's own zones and places are in each step too: left out, an undo back to the saved step
   // called the page saved while a place added since was not, and undid its look or sun without it)
-  return { looks, uses: JSON.stringify(state.uses), places: JSON.stringify(state.placeEdits), zones: JSON.stringify(state.zoneEdits), added: JSON.stringify(state.added || null), systems: JSON.stringify(state.systems), starSystems: JSON.stringify(state.starSystems), viewer: JSON.stringify(state.viewer), held: JSON.stringify(state.held || {}), worldAir: JSON.stringify(state.worldAir || {}), grounds: JSON.stringify(state.grounds || {}), zoneWays: JSON.stringify(state.zoneWays), swgAway: JSON.stringify(state.swgAway), at: state.currentId };
+  return { looks, uses: JSON.stringify(state.uses), places: JSON.stringify(state.placeEdits), zones: JSON.stringify(state.zoneEdits), added: JSON.stringify(state.added || null), systems: JSON.stringify(state.systems), starSystems: JSON.stringify(state.starSystems), viewer: JSON.stringify(state.viewer), held: JSON.stringify(state.held || {}), worldAir: JSON.stringify(state.worldAir || {}), airLinks: JSON.stringify(state.airLinks || {}), grounds: JSON.stringify(state.grounds || {}), zoneWays: JSON.stringify(state.zoneWays), swgAway: JSON.stringify(state.swgAway), at: state.currentId };
 }
 function sameSnap(a, b) {
-  if (a.uses !== b.uses || a.places !== b.places || a.zones !== b.zones || a.added !== b.added || a.systems !== b.systems || a.starSystems !== b.starSystems || a.viewer !== b.viewer || a.held !== b.held || a.worldAir !== b.worldAir || a.grounds !== b.grounds || a.zoneWays !== b.zoneWays || a.swgAway !== b.swgAway || a.looks.size !== b.looks.size) return false;
+  if (a.uses !== b.uses || a.places !== b.places || a.zones !== b.zones || a.added !== b.added || a.systems !== b.systems || a.starSystems !== b.starSystems || a.viewer !== b.viewer || a.held !== b.held || a.worldAir !== b.worldAir || a.airLinks !== b.airLinks || a.grounds !== b.grounds || a.zoneWays !== b.zoneWays || a.swgAway !== b.swgAway || a.looks.size !== b.looks.size) return false;
   for (const [id, s] of a.looks) if (b.looks.get(id) !== s) return false;
   return true;
 }
@@ -403,8 +403,8 @@ async function applySnap(to) {
     if (from.viewer !== to.viewer && to.viewer) { state.viewer = cleanViewer(JSON.parse(to.viewer)); applyViewer(); }
     // (the GPU port's pass 2, wave 4b) the bodies held still in a ground sky
     if (from.held !== to.held) { state.held = cleanHeldChoices(JSON.parse(to.held || '{}')); heldChanged(); }
-    // (skies of his own worlds) the air of his own worlds
-    if (from.worldAir !== to.worldAir) { state.worldAir = cleanWorldAir(JSON.parse(to.worldAir || '{}')); systemsChanged = true; }
+    // the air of the sky from each ground, and which grounds follow their planet's look from space
+    if (from.worldAir !== to.worldAir || from.airLinks !== to.airLinks) { state.worldAir = cleanWorldAir(JSON.parse(to.worldAir || '{}')); state.airLinks = cleanAirLinks(JSON.parse(to.airLinks || '{}')); systemsChanged = true; }
     // (row 23d) his pairings of worlds and zones
     if (from.grounds !== to.grounds) state.grounds = cleanGrounds(JSON.parse(to.grounds || '{}'));
     // how his space zones are filled
@@ -607,19 +607,43 @@ function standPlace(w) {
     invented: true, cycle: 0, pdir: 1, fields: [], from: {}, swg: { size: 1, yaw: 0, pitch: 0, distance: null, tilt: 0, spin: 0, light: { source: 'world-sun', azimuth: 150, elevation: 25 }, brightness: 1 }, stand: true,
   };
 }
-/** His worlds' air the air box set (`{ <world>: air }`, each a look's air record, `cleanAir`'s), worlds of his alone. */
+/**
+ * The air of the sky from each ground (`{ <the game's world>: air }`): a world of his that the air box gave one, and each of SWG's
+ * worlds whose ground does not follow its planet's look from space. Only the numbers it names are kept, each held to its range: the
+ * game has its own for the rest.
+ */
 function cleanWorldAir(raw) {
   const out = {};
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
-  for (const [w, a] of Object.entries(raw)) if (/^[a-z0-9_]{1,40}$/.test(w) && a && typeof a === 'object' && !Array.isArray(a)) out[w] = { ...cleanAir({ ...a, mode: 'scattered' }) };
+  for (const [w, a] of Object.entries(raw)) {
+    if (!/^[a-z0-9_]{1,40}$/.test(w) || !a || typeof a !== 'object' || Array.isArray(a)) continue;
+    const whole = cleanAir(a);
+    out[w] = { mode: 'scattered' };
+    for (const k of Object.keys(a)) if (k !== 'mode' && k in whole) out[w][k] = whole[k];
+  }
   return out;
 }
-/** The air a world of his starts from: the air its lender's planet wears in its space zone (the game's air of that world), else the start. */
+/** The worlds whose ground takes its planet's look's air (`{ <the game's world>: true }`). */
+function cleanAirLinks(raw) {
+  const out = {};
+  if (raw && typeof raw === 'object' && !Array.isArray(raw)) for (const [w, on] of Object.entries(raw)) if (/^[a-z0-9_]{1,40}$/.test(w) && on === true) out[w] = true;
+  return out;
+}
+/** A world as its ground's air is kept: the game's own name for it. */
+const groundKey = (world) => GAME_WORLD[world] ?? world;
+/** The air each of SWG's worlds' planets wears in space, by the game's world, as Save to game reads it off the looks. */
+function spaceAirs() {
+  const uses = Object.fromEntries(Object.entries(state.uses).filter(([, id]) => id && state.looks[id]));
+  return gameBodiesFile({ looks: state.looks, uses, pictures: cleanPictures(state.pictures), worlds: MAIN_WORLDS, twins: twinsNow() }).air;
+}
+/** Every ground not linked to its planet's look has an air of its own from here on: where the file names none, the one it has had. */
+function keepGroundAirs() {
+  for (const [world, air] of Object.entries(spaceAirs())) if (!state.airLinks[world]) state.worldAir[world] ??= cleanWorldAir({ [world]: air })[world];
+}
+/** The air a world of his starts from: the one the sky from its lender's ground has, else the start. */
 function lenderAirOf(world) {
-  const w = ourWorld(world);
-  const at = w?.lender ? worldPlaceOf(w.lender) : null;
-  const look = at ? state.looks[state.uses[at]] : null;
-  return cleanAir({ ...(look?.air || {}), mode: 'scattered' });
+  const from = ourWorld(world)?.lender;
+  return cleanAir({ ...((from && (state.worldAir[groundKey(from)] || spaceAirs()[groundKey(from)])) || {}), mode: 'scattered' });
 }
 
 /** Every place of every sky and zone, the owner's extra ones, and any a saved file names that no sky lists. */
@@ -726,6 +750,7 @@ async function loadSaved() {
   state.starSystems = {};
   state.held = {};
   state.worldAir = {};
+  state.airLinks = {};
   state.grounds = {};
   state.zoneWays = {};
   state.swgAway = null;
@@ -770,8 +795,9 @@ async function loadSaved() {
       state.viewer = cleanViewer(saved.viewer);
       // (the GPU port's pass 2, wave 4b) the bodies he held still in a ground sky (a file without them holds none)
       state.held = cleanHeldChoices(saved.held);
-      // (skies of his own worlds) the air he gave his own worlds (a file without it gives none)
+      // the air of the sky from each ground, and the grounds he linked to their planet's look (a file without them: `keepGroundAirs`)
       state.worldAir = cleanWorldAir(saved.worldAir);
+      state.airLinks = cleanAirLinks(saved.airLinks);
       // (row 23d) his pairings of worlds and zones (a file without them pairs as SWG did)
       state.grounds = cleanGrounds(saved.grounds);
       // how his space zones are filled (a file without it has each as SWG does)
@@ -786,6 +812,7 @@ async function loadSaved() {
     setStatus('Could not read space-bodies.json: ' + e.message + ' (the defaults are shown)', true);
   }
   setAddedPictures(state.pictures);
+  keepGroundAirs();
   state.madeLooks = {};
   state.madeSystems = JSON.parse(JSON.stringify(state.systems));
   state.madeStar = JSON.parse(JSON.stringify(state.starSystems));
@@ -801,7 +828,7 @@ async function loadSaved() {
 
 /** The places' choices as the file now has them: what a place setting's reset goes back to. */
 function noteSaved() {
-  state.saved = JSON.parse(JSON.stringify({ uses: state.uses, placeEdits: state.placeEdits, zoneEdits: state.zoneEdits, systems: state.systems, starSystems: state.starSystems, grounds: state.grounds || {}, held: state.held || {}, zoneWays: state.zoneWays }));
+  state.saved = JSON.parse(JSON.stringify({ uses: state.uses, placeEdits: state.placeEdits, zoneEdits: state.zoneEdits, systems: state.systems, starSystems: state.starSystems, grounds: state.grounds || {}, held: state.held || {}, zoneWays: state.zoneWays, worldAir: state.worldAir }));
 }
 
 /** lore.js, read once at start: missing or broken, the page simply shows no lore. */
@@ -859,9 +886,11 @@ async function save() {
   // is as it was)
   const held = cleanHeldChoices(state.held);
   if (Object.keys(held).length) out.held = held;
-  // (skies of his own worlds) the air of his own worlds, only when one has any (a file without it is as it was)
+  // the air of the sky from each ground, and the grounds linked to their planet's look, only when there are any
   const worldAir = cleanWorldAir(state.worldAir);
   if (Object.keys(worldAir).length) out.worldAir = worldAir;
+  const airLinks = cleanAirLinks(state.airLinks);
+  if (Object.keys(airLinks).length) out.airLinks = airLinks;
   // (row 23d) his pairings of worlds and zones, only where any differ from SWG's (a file without them is as it was)
   const grounds = cleanGrounds(state.grounds);
   if (Object.keys(grounds).length) out.grounds = grounds;
@@ -2308,6 +2337,8 @@ function airSection(look, id) {
       if (v === 'painted' && !def?.air && look.air) delete look.air;
     },
   }, look, null, ''));
+  const ground = groundOfLook(id);
+  if (ground) det.append(airLinkRow(ground));
   if (sphere && (own === 'scattered' || drawn === 'scattered')) {
     const cur = state.current?.look === look ? airInfo(state.current) : null;
     if (cur?.steps) det.append(el('p', { class: 'note gen-info', text: `The march: ${cur.steps} steps ("Air, steps", in the View box over the stage)${cur.tablesMs ? `; its tables made in ${cur.tablesMs.toFixed(0)} ms` : ''}. Units are the game's air record's: km, and per km.` }));
@@ -2320,10 +2351,46 @@ function airSection(look, id) {
   return [det];
 }
 
+/** The ground world whose planet in space wears a look, as the viewer names it, or null. */
+function groundOfLook(id) {
+  for (const [place, lid] of Object.entries(state.uses)) if (lid === id || (state.looks[lid] && wornLookId(lid) === id)) { const w = worldOfPlanetPlace(place, MAIN_WORLDS); if (w) return MAIN_WORLDS.find((x) => groundKey(x) === w) ?? w; }
+  return null;
+}
+/** The link between a planet's look from space and the sky from its ground: one tick, on the look's page and on the ground's. */
+function airLinkRow(world) {
+  const cb = el('input', { type: 'checkbox' }), key = groundKey(world), name = worldName(world);
+  cb.checked = !!state.airLinks[key];
+  cb.addEventListener('change', () => {
+    if (cb.checked) { state.airLinks[key] = true; delete state.worldAir[key]; }
+    else { delete state.airLinks[key]; keepGroundAirs(); }
+    setDirty(true);
+    renderPlacePanel();
+    renderInspectorSoon();
+    worldAirMoved();
+  });
+  return el('div', { class: 'ctl check words' }, el('label', { title: `On: ${name}'s sky from the ground takes the air of its look from space, and follows it. Off: each has its own, the ground's on the page of any body seen from there, and neither moves the other` }, cb, ` Link the sky from ${name}'s ground to its look from space (one air for both)`));
+}
+/** On the page of any body seen from one of SWG's worlds, folded: the air it is seen through. */
+const groundAirFold = (p) => (MAIN_WORLDS.includes(p.zone) ? [fold('groundAir', `The air, from ${worldName(p.zone)}'s ground`, (box) => groundAirBox(box, p.zone))] : []);
+/** One of SWG's worlds: the air of the sky from its ground, apart from its planet's look from space unless the two are linked. */
+function groundAirBox(box, world) {
+  const key = groundKey(world), name = worldName(world), space = spaceAirs()[key];
+  if (space) box.append(airLinkRow(world));
+  if (space && state.airLinks[key]) { box.append(el('p', { class: 'note', text: `Linked: it has the air of ${name}'s look from space, and is set on that look's page.` })); return; }
+  const start = cleanAir({ mode: 'scattered' });
+  if (!state.worldAir[key]) {
+    box.append(el('p', { class: 'note', text: `None set here: the game's own air for ${name}.` }),
+      el('div', { class: 'row' }, el('button', { type: 'button', class: 'small', title: 'Its sliders, each at the game\'s own number until you move it', onclick: () => { state.worldAir[key] = { mode: 'scattered' }; setDirty(true); renderPlacePanel(); } }, 'Set it here')));
+    return;
+  }
+  box.append(el('p', { class: 'note', text: `The sky from ${name}'s ground alone; its look from space keeps its own. A slider you have not moved changes nothing: the game then has its own number for ${name}.` }));
+  const kept = state.saved?.worldAir?.[key] || {};
+  for (const d of AIR_DIALS.filter((x) => x.group === 'air')) box.append(control({ ...d, k: d.k, unset: start[d.k], reset: kept[d.k] ?? start[d.k], resetFrom: kept[d.k] === undefined ? 'the start' : 'the saved', struct: false, after: worldAirMoved }, state.worldAir[key], null, ''));
+}
+
 /**
  * (Skies of his own worlds) A world of his's own air: none to start (the game then draws its lender's saved air, else the
- * world's start), or, once given, the air box's dials, starting from its lender's numbers (the air its lender's planet wears in
- * its space zone), which Save to game writes by the world's own id and the game reads before its lender's.
+ * world's start), or, once given, the air box's dials, starting from its lender's numbers, which Save to game writes by the world's own id and the game reads before its lender's.
  */
 let worldAirTimer = 0;
 /** A world's own air moved: drawn as the game does, the file the game would read laid again and the sky built again (a moment after a drag stops). */
@@ -2339,7 +2406,7 @@ function worldAirBox(world) {
   const own = state.worldAir[world];
   const redraw = () => { renderPlacePanel(); worldAirMoved(); };
   if (!own) {
-    box.append(el('p', { class: 'note', text: `None of its own: the game draws ${lender ? `${lender}'s saved air (the air ${lender}'s planet wears in orbit)` : 'the start'} over it. Give it its own to set its haze, its thickness and the rest here; it starts from ${lender ? lender + '\'s numbers' : 'the start'}.` }));
+    box.append(el('p', { class: 'note', text: `None of its own: the game draws ${lender ? `the air of the sky from ${lender}'s ground` : 'the start'} over it. Give it its own to set its haze, its thickness and the rest here; it starts from ${lender ? lender + '\'s numbers' : 'the start'}.` }));
     box.append(el('div', { class: 'row' }, el('button', { type: 'button', class: 'small primary', title: `This world's own air, starting from ${lender ? lender + '\'s' : 'the start'} (Save to game writes it by its own id)`, onclick: () => { state.worldAir[world] = lenderAirOf(world); setDirty(true); redraw(); } }, 'Give it its own air')));
     return box;
   }
@@ -4176,12 +4243,13 @@ function renderPlacePanel() {
   else bodyHead(panel, p, at);
   // a body held still, and a body of the star system this sky follows: each its own page
   if (p.held) {
-    panel.append(...heldRows(p.zone, heldOfZone(p.zone).find((h) => h.key === p.id)));
+    panel.append(...heldRows(p.zone, heldOfZone(p.zone).find((h) => h.key === p.id)), ...groundAirFold(p));
     panel.scrollTop = scroll;
     return;
   }
   if (at?.id) {
     systemBodyPage(panel, p, at);
+    panel.append(...groundAirFold(p));
     panel.scrollTop = scroll;
     return;
   }
@@ -4208,7 +4276,7 @@ function renderPlacePanel() {
   lookRows(panel, p, at);
   panel.append(el('h3', { text: `From ${worldName(p.zone)}` }));
   placeSettings(panel, p);
-  panel.append(wordsFold(p));
+  panel.append(wordsFold(p), ...groundAirFold(p));
   panel.scrollTop = scroll;
 }
 /** Under a body's settings: its light and its lore, folded. */
@@ -5116,6 +5184,16 @@ function setPictureShip(name, ship) {
   renderInspectorSoon();
 }
 
+/** Each look of his pictures with the generated look that goes to the game in its place. */
+function twinsNow() {
+  const twins = {};
+  for (const [id, l] of Object.entries(state.looks)) {
+    const t = l && !l.generated ? twinOfLook(id, l) : null;
+    if (t && state.looks[t]) twins[id] = t;
+  }
+  return twins;
+}
+
 /**
  * Save to game: the choices made into the game's own bodies file by the server (`viewer/gameBodies.mjs`): his generated
  * looks, the systems he applied, each ground world's air dials and which place wears which look, numbers only; his own
@@ -5129,11 +5207,7 @@ function setPictureShip(name, ship) {
  * GPU port's pass 2, wave 5, maker L's ask) the places he moved or sized, of which the writer keeps the space places'.
  */
 function gameSaveBody() {
-  const twins = {};
-  for (const [id, l] of Object.entries(state.looks)) {
-    const t = l && !l.generated ? twinOfLook(id, l) : null;
-    if (t && state.looks[t]) twins[id] = t;
-  }
+  const twins = twinsNow();
   const uses = {};
   for (const p of state.places) {
     const lid = state.uses[p.id];

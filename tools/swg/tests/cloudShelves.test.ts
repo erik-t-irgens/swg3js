@@ -368,13 +368,14 @@ const TOGETHER = ['cloudRecipe', 'cloudSheets', 'cirrusSheet'];
     ok(off.length === 0, `every start of the clouds' ${TABLES.length} tables as it stood, but for the ones by quality (${off.slice(0, 5).join('; ')})`);
     // Every slider of the clouds' starts from one of them, or from a page, a layer or a world, which are held below.
     // (The storms' ceiling and the big storms' chance are each world's own, held with its layers; the ships' light and shade on the clouds and
-    // the lightning stood in no table there: `cloudGlow.test.ts` and `cloudFlash.test.ts` hold their starts.)
+    // the lightning stood in no table there: `cloudGlow.test.ts` and `cloudFlash.test.ts` hold their starts; nor did the far clouds' kept pictures, which start with every cloud
+    // walked: `cloudKeptSets.test.ts`.)
     const heads = [...new Set(dials.flatMap((d) => {
       const m = /^(tune\.\w+)\.(\w+)/.exec(d.key);
       const table = m && TABLES.find(([x]) => x === m[1]);
       return !m ? [d.key.replace(/\..*/, '')] : !table ? [m[1]] : m[2] in table[3] ? [] : [`${m[1]}.${m[2]}`];
     }))].filter((h) => h !== 'layer');
-    ok(heads.sort().join() === 'keep,reset,set,ship,tune,tune.flash,tune.glow,tune.hero.chance,tune.sheets,tune.storms.ceiling', `and no slider of theirs starts from a table that is not here (${heads.join(', ')})`);
+    ok(heads.sort().join() === 'keep,reset,set,ship,tune,tune.flash,tune.glow,tune.hero.chance,tune.kept,tune.sheets,tune.storms.ceiling', `and no slider of theirs starts from a table that is not here (${heads.join(', ')})`);
     const pagesOff: string[] = [];
     let onPages = 0;
     for (const [t, type] of SHEET_TYPES.entries()) for (const [k, key] of (S.SHEET_KEYS as string[]).entries()) {

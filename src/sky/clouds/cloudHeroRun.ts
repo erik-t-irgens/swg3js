@@ -13,6 +13,7 @@
 //
 // A frame allocates nothing here: kept records, typed arrays.
 import { BAKE_ROOM } from './cloudBake.ts';
+import { BORDER_NOW } from './cloudBorder.ts';
 import { HERO_AGE, HERO_GROWN, HERO_LENGTHS, HERO_REACH, HERO_SPAN, HERO_TUNE, heroLifeInto, heroMinutesInto, heroShareInto, heroSpan, type HeroLife, type HeroStand } from './cloudHero.ts';
 import { heroFrame, heroNone, heroTableInto, openHero, type HeroShape } from './cloudHeroGpu.ts';
 import { CLOUD_LAYER_MAX, CLOUD_LAYER_VEC4 } from './cloudLayers.ts';
@@ -54,8 +55,11 @@ export const HERO_IO = {
     return new Uint8Array(await got.arrayBuffer());
   },
 };
-/** [0] 1 while the hero's program is the one to draw: one stands within its storm layer's reach, its shape and its programs here. */
-export const HERO_NOW = new Float64Array(1);
+/**
+ * [0] 1 while a hero is drawn: one stands within its storm layer's reach, its shape and its programs here. [1] 1 while the clouds that are walked may meet it, by their own
+ * storm distance (`cloudBorder.ts`): the march then takes the hero's program. One past the border is the kept pictures': its field is written and its cloud lit all the same.
+ */
+export const HERO_NOW = new Float64Array(2);
 
 const CUT_ROW = new Float64Array(RECIPE_CUT_N);
 const CUT_AT = new Float64Array([-1.5]);
@@ -177,6 +181,7 @@ export function heroRunStep(stack: Float32Array, count: number): void {
   const H = STORM_HERO;
   const shape = HERO_RUN.shape;
   HERO_NOW[0] = 0;
+  HERO_NOW[1] = 0;
   heroRoomInto(stack, count);
   if (shape === null || !(H[0] >= 0) || !(H[0] < count)) {
     heroNone();
@@ -196,6 +201,7 @@ export function heroRunStep(stack: Float32Array, count: number): void {
   STAND.scale = sc;
   cutInto();
   if (H[9] < LIST_REACH[0] + STORM_HERO_IN[1] && STORM_LAYERS[l * STORM_LAYER_FLOATS] > 0.5) HERO_NOW[0] = 1;
+  if (HERO_NOW[0] > 0.5 && H[9] < BORDER_NOW[6] + STORM_HERO_IN[1]) HERO_NOW[1] = 1;
   heroAgeInto();
   heroLifeInto(STAND, shape.head, LIFE);
   heroFrame(STAND, LIFE, shape.head, HERO_NOW[0] > 0.5);

@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "savedAt": "2026-12-08T16:50:12.398Z",
+  "savedAt": "2026-12-29T23:26:36.566Z",
   "looks": {
     "naboo": {
       "name": "Naboo",
@@ -5503,7 +5503,7 @@
       }
     },
     "death-star-2": {
-      "name": "Death Star II (over Endor)",
+      "name": "Death Star II, the drawn one",
       "group": "Our moons and gas giants",
       "note": "Its own dome and atmosphere, in orbit above Endor: Endor is drawn behind it (the \"Drawn behind\" settings).",
       "kind": "dome",
@@ -25533,7 +25533,7 @@
         "normal": {
           "on": true,
           "tex": "",
-          "opacity": 2.61,
+          "opacity": 1.04,
           "tint": "#ffffff",
           "hue": 0,
           "sat": 1,
@@ -25620,11 +25620,11 @@
         "clouds": {
           "on": true,
           "tex": "",
-          "opacity": 1,
+          "opacity": 0.6,
           "tint": "#ffffff",
-          "hue": 0,
+          "hue": 20,
           "sat": 1,
-          "bright": 1,
+          "bright": 1.23,
           "contrast": 1,
           "replace": {
             "on": false,
@@ -25645,7 +25645,7 @@
           "flipV": false,
           "source": "alpha",
           "spin": 1.15,
-          "height": 1,
+          "height": 1.0015,
           "lit": true,
           "uv": "latlong",
           "flow": {
@@ -25656,10 +25656,13 @@
             "bias": 0.72
           },
           "motion": {
-            "on": false,
+            "on": true,
             "swirl": 0.25,
             "churn": 0.3,
             "drift": 8
+          },
+          "storm": {
+            "on": false
           }
         },
         "overlay": {
@@ -25784,29 +25787,29 @@
           "sandDark": "#94766e",
           "rock": "#4f4047",
           "salt": "#9c8f7f",
-          "duneScale": 1.01,
-          "duneDir": 21,
-          "duneStrength": 1,
-          "badlands": 0.44,
-          "saltFlats": 0.71,
+          "duneScale": 0.4,
+          "duneDir": 47,
+          "duneStrength": 0.59,
+          "badlands": 0.65,
+          "saltFlats": 1,
           "variety": 1.5,
           "sinkholes": 0,
           "sinkSize": 1,
           "sinkFloor": "#5a7a3a",
           "sinkWall": "#3c3a2c",
-          "canyons": 0,
-          "canyonSize": 1,
-          "canyonColour": "#6a3e2a",
+          "canyons": 1,
+          "canyonSize": 0.3,
+          "canyonColour": "#60544d",
           "craterField": 0,
           "craterFieldSize": 1,
-          "cloudCover": 0.24,
-          "cloudScale": 2.5,
+          "cloudCover": 0.25,
+          "cloudScale": 1.17,
           "cloudSwirl": 1.5,
-          "cloudStorms": 3,
+          "cloudStorms": 2,
           "cloudBands": 0.6,
-          "cloudSpots": 0,
-          "cloudSpotScale": 0.3,
-          "cloudStreaks": 0.65,
+          "cloudSpots": 0.49,
+          "cloudSpotScale": 2.87,
+          "cloudStreaks": 0.9,
           "cloudStreakScale": 3,
           "haze": 0.25,
           "limbDark": 0,
@@ -25826,13 +25829,13 @@
           "atollCoast": 0,
           "atollColour": "#36d6cc",
           "atollIsleColour": "#7a8a58",
-          "lines": 0,
-          "lineScale": 1,
-          "lineWidth": 0.3,
+          "lines": 1,
+          "lineScale": 0.3,
+          "lineWidth": 0,
           "lineStraight": 0,
-          "lineBranch": 0.4,
+          "lineBranch": 1,
           "lineGlow": 0,
-          "lineColour": "#4a1c1a",
+          "lineColour": "#5a3629",
           "star": 0,
           "starRays": 12,
           "starReach": 24,
@@ -25857,15 +25860,15 @@
           "regionSize": 0.35,
           "regionColour": "#1f4a1c",
           "speckHalo": 0,
-          "lace": 0,
-          "laceScale": 1,
-          "laceDetail": 0.6,
+          "lace": 0.43,
+          "laceScale": 0.43,
+          "laceDetail": 0.7,
           "laceSea": 0,
-          "laceColour": "#72676c",
+          "laceColour": "#87776e",
           "laceGround": 0,
           "laceTwoTone": 1,
           "laceTwoShare": 0.71,
-          "laceColour2": "#54404b",
+          "laceColour2": "#96908d",
           "mottle": 0,
           "mottleScale": 1,
           "mottleSoft": 0.5,
@@ -25875,17 +25878,17 @@
           "mottleRimWidth": 0.4,
           "mottleRimColour": "#a8301c",
           "fineSpecks": 0,
-          "fineDark": 0.5,
-          "fineSize": 1,
-          "fineGrain": 0,
+          "fineDark": 0,
+          "fineSize": 0.5,
+          "fineGrain": 0.68,
           "greatStorm": 0,
           "greatStormSize": 1,
           "greatStormLat": 30,
           "greatStormLon": -30,
           "greatStormArms": 0.5,
-          "cloudSoft": 0,
+          "cloudSoft": 0.29,
           "cloudHaze": 0,
-          "softEdges": 0.41,
+          "softEdges": 0,
           "softWidth": 0.2,
           "gradeHold": 0,
           "gradePickHue": 220,
@@ -25906,11 +25909,12 @@
         "skyStrength": 0.18,
         "skyColour": "#ffffff",
         "radiusKm": 6360,
-        "thicknessKm": 973,
+        "thicknessKm": 100,
         "limbDark": 0.46,
         "glintRough": 0.6,
         "cloudRelief": 1,
-        "cloudShadow": 1
+        "cloudShadow": 1,
+        "rayleighHeightKm": 0.5
       }
     },
     "generated:twin-endor": {
@@ -52688,23 +52692,23 @@
         },
         "size": 4096,
         "belt": {
-          "kind": "field",
+          "kind": "belt",
           "version": 1,
           "dials": {
             "count": 12000,
-            "sizeMin": 0.003,
-            "sizeMax": 0.1,
-            "colour": "#8a8e94",
-            "colour2": "#5a5e66",
+            "sizeMin": 0.002,
+            "sizeMax": 0.03,
+            "colour": "#7a6e62",
+            "colour2": "#4e4a4a",
             "variety": 0.5,
-            "inner": 1.1,
-            "outer": 6,
-            "thickness": 0.35,
-            "gaps": 0,
+            "inner": 2,
+            "outer": 3,
+            "thickness": 0.06,
+            "gaps": 2,
             "gapWidth": 0.06,
-            "clumps": 0.45,
-            "dust": 0.35,
-            "dustColour": "#9aa4b0"
+            "clumps": 0.3,
+            "dust": 0.6,
+            "dustColour": "#9a8e80"
           }
         }
       },
@@ -53422,7 +53426,7 @@
       "adjust": {
         "size": 1,
         "tilt": 0,
-        "spin": 1.5,
+        "spin": 2,
         "ambient": 0.008,
         "glow": "#ff3418",
         "glowStrength": 0,
@@ -53558,9 +53562,9 @@
           "style": "icy",
           "version": 1,
           "dials": {
-            "inner": 1.4,
-            "outer": 1.75,
-            "bands": 0.4,
+            "inner": 1.35,
+            "outer": 2.3,
+            "bands": 0.6,
             "fine": 0.7,
             "gaps": 1,
             "gapWidth": 0.04,
@@ -59864,7 +59868,7 @@
     "kashyyyk_main:nightsky": "sky-kashyyyk",
     "hoth:nightsky": "sky-hoth",
     "yavin4:celestial:yavin_prime": "generated:twin-yavin-prime-map",
-    "space_endor:death_star_2": "death-star-2",
+    "space_endor:death_star_2": "model:death-star-2",
     "mustafar:celestial:jestefad": "ph:mustafar-jestefad",
     "mustafar:celestial:lefrani": "ph:mustafar-lefrani",
     "space_mustafar:mustafar": "ph:mustafar-mustafar",
@@ -59907,10 +59911,7 @@
       "tilt": 90
     },
     "space_endor:death_star_2": {
-      "size": 2.1,
-      "yaw": -66.9,
-      "pitch": 22.8,
-      "distance": 1023
+      "brightness": 3
     },
     "space_yavin4:planet_yavin": {
       "size": 91.3,
@@ -60430,16 +60431,6 @@
             "note": ""
           },
           {
-            "world": "adventure2",
-            "body": null,
-            "copy": "tatooine",
-            "lat": null,
-            "lon": null,
-            "dayHours": null,
-            "season": null,
-            "note": ""
-          },
-          {
             "world": "gallery",
             "body": null,
             "copy": "tatooine",
@@ -60571,7 +60562,9 @@
             "node": 140,
             "start": 160,
             "size": null,
-            "sizes": {},
+            "sizes": {
+              "naboo": 3
+            },
             "spinHours": 0,
             "axialTilt": 0,
             "brightness": 1,
@@ -60744,7 +60737,9 @@
             "node": 0,
             "start": 0,
             "size": 1.2,
-            "sizes": {},
+            "sizes": {
+              "talus": 3.1
+            },
             "spinHours": 25,
             "axialTilt": 22,
             "brightness": 1,
@@ -60900,7 +60895,9 @@
             "node": 0,
             "start": -60,
             "size": 0.9,
-            "sizes": {},
+            "sizes": {
+              "talus": 14.9
+            },
             "spinHours": 24,
             "axialTilt": 18,
             "brightness": 1,
@@ -61017,7 +61014,9 @@
             "node": 60,
             "start": 60,
             "size": 0.3,
-            "sizes": {},
+            "sizes": {
+              "talus": 1.5
+            },
             "spinHours": 0,
             "axialTilt": 0,
             "brightness": 1,
@@ -61040,12 +61039,14 @@
             "look": "ph:corell-talus-m2",
             "drawn": true,
             "period": 24,
-            "radius": 0.0012,
-            "tilt": 7,
+            "radius": 0.0005,
+            "tilt": -33,
             "node": -160,
             "start": -130,
             "size": 0.3,
-            "sizes": {},
+            "sizes": {
+              "talus": 2.9
+            },
             "spinHours": 0,
             "axialTilt": 0,
             "brightness": 1,
@@ -61528,10 +61529,10 @@
             "places": [],
             "look": "generated:twin-endor",
             "drawn": true,
-            "period": 0,
+            "period": 2.494,
             "radius": 0.01,
-            "tilt": 0,
-            "node": 0,
+            "tilt": 15,
+            "node": 32,
             "start": 0,
             "size": null,
             "sizes": {},
@@ -61539,8 +61540,8 @@
             "axialTilt": 3,
             "brightness": 1,
             "colour": null,
-            "locked": true,
-            "wobble": 2,
+            "locked": false,
+            "wobble": 0,
             "follows": null,
             "share": 0.5,
             "src": {
@@ -61564,7 +61565,9 @@
             "node": 40,
             "start": 120,
             "size": null,
-            "sizes": {},
+            "sizes": {
+              "endor": 6.6
+            },
             "spinHours": 0,
             "axialTilt": 0,
             "brightness": 1,
@@ -61770,7 +61773,7 @@
             "places": [],
             "look": "generated:twin-yavin4",
             "drawn": true,
-            "period": 0,
+            "period": 2.648,
             "radius": 0.012,
             "tilt": 0,
             "node": 0,
@@ -61781,8 +61784,8 @@
             "axialTilt": 2,
             "brightness": 1,
             "colour": null,
-            "locked": true,
-            "wobble": 2,
+            "locked": false,
+            "wobble": 0,
             "follows": null,
             "share": 0.5,
             "src": {
@@ -61806,7 +61809,9 @@
             "node": 60,
             "start": -160,
             "size": null,
-            "sizes": {},
+            "sizes": {
+              "yavin4": 12.7
+            },
             "spinHours": 0,
             "axialTilt": 0,
             "brightness": 1,
@@ -61836,7 +61841,9 @@
             "node": 160,
             "start": 40,
             "size": null,
-            "sizes": {},
+            "sizes": {
+              "yavin4": 3.5
+            },
             "spinHours": 0,
             "axialTilt": 0,
             "brightness": 1,
@@ -61866,7 +61873,9 @@
             "node": -80,
             "start": -60,
             "size": null,
-            "sizes": {},
+            "sizes": {
+              "yavin4": 5.2
+            },
             "spinHours": 0,
             "axialTilt": 0,
             "brightness": 1,
@@ -62544,7 +62553,9 @@
             "node": 0,
             "start": 15,
             "size": null,
-            "sizes": {},
+            "sizes": {
+              "mustafar": 62.8
+            },
             "spinHours": 10,
             "axialTilt": 10,
             "brightness": 1,
@@ -62603,7 +62614,9 @@
             "node": 60,
             "start": 100,
             "size": null,
-            "sizes": {},
+            "sizes": {
+              "mustafar": 6.2
+            },
             "spinHours": 0,
             "axialTilt": 0,
             "brightness": 1,
@@ -62777,12 +62790,12 @@
             "parent": "hoth",
             "places": [],
             "look": "ph:hoth-m1",
-            "drawn": false,
+            "drawn": true,
             "period": 6,
             "radius": 0.00053,
             "tilt": 6,
             "node": 0,
-            "start": 20,
+            "start": -3.6999999999999886,
             "size": 6,
             "sizes": {},
             "spinHours": 0,
@@ -62805,7 +62818,7 @@
             "parent": "hoth",
             "places": [],
             "look": "ph:hoth-m2",
-            "drawn": false,
+            "drawn": true,
             "period": 3,
             "radius": 0.0005,
             "tilt": 4,
@@ -62833,7 +62846,7 @@
             "parent": "hoth",
             "places": [],
             "look": "ph:hoth-m3",
-            "drawn": false,
+            "drawn": true,
             "period": 15,
             "radius": 0.00097,
             "tilt": 8,
@@ -62861,7 +62874,7 @@
             "parent": "sun",
             "places": [],
             "look": "ph:hoth-belt",
-            "drawn": false,
+            "drawn": true,
             "period": 600,
             "radius": 1.9,
             "tilt": 0,
@@ -62983,7 +62996,9 @@
             "node": 30,
             "start": 80,
             "size": null,
-            "sizes": {},
+            "sizes": {
+              "taanab": 15.2
+            },
             "spinHours": 0,
             "axialTilt": 0,
             "brightness": 1,
@@ -63248,7 +63263,7 @@
             "parent": "utapau",
             "places": [],
             "look": null,
-            "drawn": false,
+            "drawn": true,
             "period": 70,
             "radius": 0.005,
             "tilt": 0,
@@ -63329,11 +63344,24 @@
     }
   },
   "viewer": {
-    "gameLook": true,
+    "gameLook": false,
     "thunder": false,
     "thunderVolume": 0.5,
     "volumes": "auto",
     "airQuality": "high"
+  },
+  "held": {
+    "endor": {
+      "deathstar": {
+        "picture": "moon_deathstar1",
+        "yawDeg": 140,
+        "pitchDeg": 30,
+        "size": 0.49,
+        "rollDeg": 0,
+        "light": 1,
+        "distanceKm": 17500
+      }
+    }
   },
   "worldAir": {
     "ours_race_map_2": {
@@ -63368,10 +63396,90 @@
       "smokeG": 0.7,
       "glowLux": 0,
       "glowKelvin": 1250
+    },
+    "tatooine": {
+      "mode": "scattered",
+      "visibilityKm": 155,
+      "hazeHeightKm": 1.6,
+      "hazeG": 0.7,
+      "hazeAlbedo": 0.85,
+      "hazeColour": "#fff3db",
+      "groundAlbedo": 0.35,
+      "skyStrength": 0.18,
+      "skyColour": "#ffffff",
+      "radiusKm": 6360,
+      "thicknessKm": 973,
+      "limbDark": 0.46,
+      "glintRough": 0.6,
+      "cloudRelief": 1,
+      "cloudShadow": 1
     }
   },
   "grounds": {
     "mustafar": "space_mustafar",
     "ours_race_map_2": "space_utapau"
+  },
+  "zoneWays": {
+    "space_corellia": {
+      "way": "orbit",
+      "orbit": {
+        "height": 0.4202,
+        "bodies": {
+          "gus": {
+            "size": 2.844
+          },
+          "talon": {
+            "size": 3.881
+          },
+          "drall": {
+            "size": 1.242
+          }
+        }
+      }
+    },
+    "space_dantooine": {
+      "way": "orbit",
+      "orbit": {
+        "height": 0.2763
+      }
+    },
+    "space_dathomir": {
+      "way": "orbit",
+      "orbit": {
+        "height": 0.5314
+      }
+    },
+    "space_endor": {
+      "way": "orbit",
+      "orbit": {
+        "height": 0.1372,
+        "bodies": {
+          "kefbir": {
+            "size": 2.312
+          }
+        }
+      }
+    },
+    "space_kashyyyk": {
+      "way": "orbit"
+    },
+    "space_lok": {
+      "way": "orbit"
+    },
+    "space_naboo": {
+      "way": "orbit"
+    },
+    "space_tatooine": {
+      "way": "orbit"
+    },
+    "space_yavin4": {
+      "way": "orbit"
+    },
+    "space_mustafar": {
+      "way": "orbit"
+    },
+    "space_utapau": {
+      "way": "orbit"
+    }
   }
 }

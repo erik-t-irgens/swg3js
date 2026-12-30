@@ -73,8 +73,9 @@ const LIM = await import('../../../src/core/gpu/gpuLimits.ts');
 {
   const now = src('src/sky/clouds/cloudMarch.ts');
   const was = old('src/sky/clouds/cloudMarch.ts');
-  // (A hero storm's program reads the same list with what its field's reader is handed after it, `marchArrayListHero`: one array still.)
-  ok(/const ARR = uniformArray\(withHero \? marchArrayListHero\(\) : marchArrayList0\(\), 'vec4'\)\.setGroup\(renderGroup\);/.test(now) && /const withHero = v\.hero === true;/.test(now), 'the march reads one uniform array, in the shared render group');
+  // (A hero storm's program reads the same list with what its field's reader is handed after it, `marchArrayListHero`; a kept picture's, of the clouds as they will stand a
+  // little later, either list with its own of the vectors that say how far the noise has risen, `marchArrayListKept`: one array still.)
+  ok(/const ARR = uniformArray\(v\.kept === true \? marchArrayListKept\(withHero\) : withHero \? marchArrayListHero\(\) : marchArrayList0\(\), 'vec4'\)\.setGroup\(renderGroup\);/.test(now) && /const withHero = v\.hero === true;/.test(now), 'the march reads one uniform array, in the shared render group');
   const withHero = MA.marchArrayListHero();
   ok(withHero.length > MA.marchArrayList0().length && MA.marchArrayList0().every((x, i) => x === withHero[i]) && MA.marchArrayListHero() === withHero, "a hero storm's vectors stand after all the others, so every place the march reads by is where it was");
   ok(/const view = \(base: number, _vs: THREE\.Vector4\[\]\): Any => \(\{ element: \(i: Any\): Any => ARR\.element\(int\(i\)\.add\(int\(base\)\)\) \}\);/.test(now), "a view reads its array's base plus the index it read before (the six arrays' build, the probe's alone, out)");

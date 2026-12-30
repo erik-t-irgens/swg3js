@@ -82,8 +82,8 @@ const ok = (cond: boolean, what: string): void => {
   console.log(`ok   ${what}`);
 };
 const read = (p: string): string => readFileSync(join(REPO, p), 'utf8').replace(/\r\n/g, '\n');
-/** The rows that follow the quality and stood somewhere before the table held them; the light shafts' began in it (`airShafts.test.ts` holds those). */
-const FOLLOW = (Object.keys(TIER_TABLE).slice(TIER_KEYS.length) as StartKey[]).filter((k) => !k.startsWith('shafts.'));
+/** The rows that follow the quality and stood somewhere before the table held them; the light shafts' and the far clouds' pictures' began in it (`airShafts.test.ts` and `cloudKeptSets.test.ts` hold those). */
+const FOLLOW = (Object.keys(TIER_TABLE).slice(TIER_KEYS.length) as StartKey[]).filter((k) => !k.startsWith('shafts.') && !k.startsWith('kept.'));
 /** The rows a setting stands in for. */
 const rowsOf = (k: OwnKey): readonly StartKey[] => {
   const o = QS.OWN_SETTINGS[k];
