@@ -39,7 +39,7 @@ const THREE = (await import('three')) as typeof import('three');
 const { DRAFT_SYSTEMS, draftSystem } = await load('sky/system/drafts.js');
 const { skyMotionFor } = await load('sky/system/skyMotion.ts');
 const { HELD_AT } = await load('sky/system/skyShade.ts');
-const { planetOfWorld, addedRow, ORBIT_START } = await load('sky/system/zoneWays.js');
+const { planetOfWorld, addedRow, brightStart, ORBIT_START } = await load('sky/system/zoneWays.js');
 const { makeOrbit } = await load('sky/system/zoneOrbit.ts');
 const { SPACE_DISCS } = await load('sky/night/spaceStars.ts');
 const { ZoneFrame, standCap } = await load('space/zoneFrame.ts');
@@ -106,7 +106,7 @@ const lights = (): Any => ({ main: new THREE.Color(1, 0.9, 0.8), mainScale: 1, a
       worst = Math.max(worst, Math.abs(L.main.g - w.main.g * left[1]), Math.abs(L.ambient.b - w.ambient.b * left[2]), Math.abs(L.bounce.r - w.bounce.r * left[0]));
       shine = Math.max(shine, Math.abs(L.fillScale - (1 - 0.7 * (1 - z.o.worldLit[0] * z.zone.light.face[0]))));
       face = Math.min(face, z.zone.light.face[0]);
-      for (const b of z.bodies) whole = Math.max(whole, Math.abs(b.plain.light.y - (w.main.g * 2.4 * ORBIT_START.bright) / Math.PI));
+      for (const b of z.bodies) whole = Math.max(whole, Math.abs(b.plain.light.y - (w.main.g * 2.4 * brightStart(world)) / Math.PI));
       assert.equal(L.mainScale, 1, "the sun's own strength is left as it is");
     }
   }

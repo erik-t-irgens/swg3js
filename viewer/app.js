@@ -44,7 +44,7 @@ import {
 import { beltPage } from './beltPage.js';
 // how a space zone is filled besides SWG's own bodies: what is kept of a zone, where everything then stands in it (the game's own
 // sums), and its part of the page
-import { ORBIT_RANGE, cleanSwgAway, cleanZoneWays, coveredBy, pairsOf, planetOfWorld, swgIsAway, swgTakes } from '../src/sky/system/zoneWays.js';
+import { ORBIT_RANGE, brightStart, cleanSwgAway, cleanZoneWays, coveredBy, pairsOf, planetOfWorld, swgIsAway, swgTakes } from '../src/sky/system/zoneWays.js';
 import { DarkShare, heightOfWidth, placeUnder, standWorldAt, trueHeight, widthAt, worldStands } from '../src/sky/system/zoneOrbit.ts';
 import { AU_KM } from '../src/sky/system/skyShade.ts';
 import { SkyMotion } from '../src/sky/system/skyMotion.ts';
@@ -3505,7 +3505,7 @@ function orbitContext(zone) {
   const { orbit, motion, over, M } = zoneNow(zone), day = motion.dayDays * 24, lat = (M.lat * 180) / Math.PI, radius = motion.shade ? motion.shade.worldRadius * AU_KM : 6360;
   const swg = worldPlaceIn(zone), stand = (height) => Math.max(orbit.lowest, Math.min(ORBIT_RANGE.height[1], height));
   return {
-    el, btn, resetButton, world: worldName(over.world), day, lat, lowest: orbit.lowest, truly: stand(trueHeight(day)),
+    el, btn, resetButton, world: worldName(over.world), day, lat, lowest: orbit.lowest, truly: stand(trueHeight(day)), bright: brightStart(over.world),
     saved: state.saved.zoneWays?.[zone]?.orbit || {}, swg: swg && { wide: swg.size, yaw: swg.yaw, pitch: swg.pitch }, his: !!state.added.zones[zone],
     now: () => {
       const z = zoneNow(zone), o = z.record.orbit || {};

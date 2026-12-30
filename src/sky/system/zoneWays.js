@@ -134,12 +134,16 @@ export const ADDED_RANGE = {
  */
 export const ORBIT_RANGE = { height: [0.05, 10], east: [-180, 180], north: [-180, 180], lean: [-180, 180], facing: [-180, 180], bright: [0, 2], dark: [0, 1] };
 /**
- * What each is where nobody moved it. The bodies take half: space is seen at one steady exposure, set for SWG's planets, which hang
- * lit from the side, and from over its day side a world is seen lit full in the face, its middle some twice as bright, where cloud and
- * sand are one white. The dark takes nine tenths: the light a ship is seen by in a shadow is the stars' and the planet's own dark
+ * What each is where nobody moved it. The bodies take three tenths, the owner's number: space is seen at one steady exposure, set for
+ * SWG's planets, which hang lit from the side, and from over its day side a world is seen lit full in the face, its middle some twice as
+ * bright, where cloud and sand are one white (a half was still too much). The dark takes nine tenths: the light a ship is seen by in a shadow is the stars' and the planet's own dark
  * face, some millionths of the sun's, and at all of it nothing of a ship is left to fly by.
  */
-export const ORBIT_START = { east: 0, north: 0, lean: 0, facing: 0, bright: 0.5, dark: 0.9 };
+export const ORBIT_START = { east: 0, north: 0, lean: 0, facing: 0, bright: 0.3, dark: 0.9 };
+/** The worlds whose zone starts at another brightness than the rest: his eye, over each. */
+const BRIGHT_OVER = { tatooine: 0.4 };
+/** How brightly a zone's bodies are lit where nobody moved it, by the world it hangs over. */
+export const brightStart = (world) => BRIGHT_OVER[world] ?? ORBIT_START.bright;
 const ANGLES = { azimuth: [-360, 360], elevation: [-90, 90] };
 /** The most bodies a zone's record is read with. */
 const MOST = 64;

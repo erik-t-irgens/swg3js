@@ -46,6 +46,8 @@ export interface AddedBody {
   look?: string;
   light?: ChosenLight;
 }
+/** How brightly a zone's bodies are lit where nobody moved it, by the world it hangs over. */
+export function brightStart(world: string): number;
 /** A zone in true orbit: only what was moved (`ORBIT_RANGE`, `ORBIT_START`). */
 export interface OrbitNumbers {
   /** The world's radii above its ground; left out, the true height. */

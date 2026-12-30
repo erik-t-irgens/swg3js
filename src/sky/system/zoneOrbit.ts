@@ -27,6 +27,7 @@ import {
   OWN_RANGE,
   PER_AU,
   SYSTEM_FROM,
+  brightStart,
   lightWay,
   ownKeyOf,
   pairsOf,
@@ -373,7 +374,7 @@ export function makeOrbit(o: OrbitAsk): OrbitMade {
     dir: f(3), size: f(1), dist: f(1), light: f(3), pose: f(9), spinTurn: new Float64Array(n),
     suns: motion.secondJ >= 0 ? 2 : 1, sun: new Float64Array(6).fill(0.5), celestial: new Float64Array(9).fill(0.5), share: new Float64Array(motion.secondJ >= 0 ? 6 : 3).fill(1), worldLit: new Float64Array(1).fill(0.5),
     largest: new Float64Array(n), turn, height, lowest,
-    bright: say.bright ?? ORBIT_START.bright, dark: say.dark ?? ORBIT_START.dark, moons: say.moons !== false, work,
+    bright: say.bright ?? brightStart(worldBody.id), dark: say.dark ?? ORBIT_START.dark, moons: say.moons !== false, work,
   };
   for (let i = 0; i < n; i++) {
     const r = rows[i];

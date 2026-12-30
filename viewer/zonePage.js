@@ -320,7 +320,7 @@ export function orbitRows(c) {
   }));
   if (c.swg) out.push(el('div', { class: 'row' }, btn(`Put the planet where ${hung}`, `The lean and the facing that hang ${c.world} just where ${hung}; the sun and the moons turn with it`, () => { c.set(c.turnTo(c.swg.yaw, c.swg.pitch)); c.again(); c.toWorld(); })));
 
-  out.push(row({ field: 'bright', label: 'How bright', min: ORBIT_RANGE.bright[0], max: ORBIT_RANGE.bright[1], step: 0.01, words: (v) => `×${v.toFixed(2)}`, title: 'How much of the sun\'s light the planets and the moons are drawn by, all of them at once. Over the day side you see them lit from in front, and at 1 a bright one is near white in the game. The ships and the stations keep their light' }));
+  out.push(row({ field: 'bright', start: c.bright, label: 'How bright', min: ORBIT_RANGE.bright[0], max: ORBIT_RANGE.bright[1], step: 0.01, words: (v) => `×${v.toFixed(2)}`, title: 'How much of the sun\'s light the planets and the moons are drawn by, all of them at once. Over the day side you see them lit from in front, and at 1 a bright one is near white in the game. The ships and the stations keep their light' }));
   out.push(row({ field: 'dark', label: 'How dark', min: ORBIT_RANGE.dark[0], max: ORBIT_RANGE.dark[1], step: 0.01, words: (v) => v.toFixed(2), title: 'How much of the light the shadow takes from the ships and the stations. At 1 nothing is left but the planet\'s own glow and the lamps' }));
   out.push(el('p', { class: 'foot', text: 'Both are judged in the game, on a ship: its picture is brighter than this page\'s, and this page has no ship to go dark.' }));
   const cb = el('input', { type: 'checkbox' });

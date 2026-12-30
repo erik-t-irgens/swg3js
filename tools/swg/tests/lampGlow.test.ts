@@ -31,6 +31,9 @@ const { LAMP_RANGE, LAMP_TUNE } = await import(at('world/lamps/lampTune.ts'));
 const { LAMP_ROW } = await import(at('world/lamps/lamps.ts'));
 const { LAMP_DIALS, tuneLamps } = await import(at('world/lamps/lampDials.ts'));
 const N = G.LAMP_NUMBERS;
+// The sums below are the light the air gives at a glow of 1; the owner's start stands over that.
+assert.equal(LAMP_TUNE.glow, 2, 'the glow starts at the owner\'s number');
+LAMP_TUNE.glow = 1;
 
 let checks = 0;
 const ok = (cond: unknown, msg: string): void => {

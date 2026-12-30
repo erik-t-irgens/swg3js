@@ -10,8 +10,11 @@
 export const LAMP_PLACES = 1024;
 
 export const LAMP_TUNE = {
-  /** How strongly a lamp glows in the air about it: 1 is what the haze that stands there gives by the light shafts' rule. */
-  glow: 1,
+  /**
+   * How strongly a lamp glows in the air about it: 1 is what the haze that stands there gives by the light shafts' rule. Starts at 2, the
+   * owner's pick among 0.5, 1, 2 and 4: at 1 a lamp more than 25 m off is a dot with hardly a halo, at 2 the halo shows down a street.
+   */
+  glow: 2,
   /** How bright the lamp itself is. */
   lamp: 1,
   /** Degrees the sun stands over the horizon when the lamps begin to burn: two under it the street is dark enough to want them and the sky still shows its colours. */

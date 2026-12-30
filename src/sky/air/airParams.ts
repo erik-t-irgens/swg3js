@@ -642,9 +642,9 @@ export const HAZE_RAYS = {
   /**
    * How the light shafts end where the sun's shadow maps do (`{ all: { raysFar } }`). 0: over the maps' last quarter their shade is let go and
    * the light put on stays, a bright veil before a low sun in which a great tree 300 m off goes under. 1: both go out together, so what
-   * stands there is seen, darker, between sharper rays. Starts at nought until the owner has seen it in play.
+   * stands there is seen, darker, between sharper rays. Starts at the owner's number, found in play in Kashyyyk's grove.
    */
-  far: 0,
+  far: 0.95,
 };
 export const HAZE_RAYS_RANGE = [0, 2] as const;
 export const HAZE_RAYS_FAR_RANGE = [0, 1] as const;
