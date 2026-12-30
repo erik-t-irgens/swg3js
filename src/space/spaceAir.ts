@@ -4,8 +4,8 @@
 // Pure: no three, no page, so the node tests read the very rules the drawing reads.
 //
 // **Which record.** A planet that is a ground world of the game (Tatooine, Naboo, Endor's forest moon and the rest) takes that
-// world's own record at its dials (`bodyAir.ts`'s `bodyRecord`, the very record its ground sky is fitted from and its rim from
-// a moon is drawn with), so its ground sky, its rim from a moon and its rim from orbit change together. A planet with no ground
+// world's own record (`bodyAir.ts`'s `bodyRecord`, the one its rim from a moon is drawn with), the air of the look it wears laid over
+// it; the sky from its ground has its own air, which the viewer's link makes the same or not. A planet with no ground
 // of ours takes its look's own record where the owner's Save to game gives the place a look with air, else the viewer's start
 // for its kind: Yavin Prime and Endor's gas giant a giant's, Kessel and Ord Mantell a temperate world's. A moon has none.
 //

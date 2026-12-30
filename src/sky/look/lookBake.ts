@@ -24,6 +24,7 @@ import { LOOK_BAKE_TUNE, lookBakeSize, lookHasClouds, lookPicturesKey, type Look
 import { LOOK_BODY_TUNE, byDeadline, lookScreenLeft, lookSizesFor } from '../bodies/lookBodyMath.ts';
 import { landingOf } from '../../core/gpu/patchWarm.ts';
 import { PLANET_STORE_STATS, planetKeptAt } from './planetStore.ts';
+import { warmVolumeBake } from './volume.js';
 import type { BodyLook } from './bodiesFile.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -196,6 +197,19 @@ export function warmKit(renderer: Any, look: BodyLook, size: number): boolean {
   askKit(renderer, key, genOf(look, size), size, lookHasClouds(look));
   return true;
 }
+
+/**
+ * Whether the program that bakes a look's gas has landed, waiting for it at most `waitMs` (true at once for a look with no gas, and
+ * once it has landed): asked ahead as a kit is, by its own material's landing, so a comet's or a nebula's bake builds nothing in its
+ * draw. One not landed by then puts its body off, as a kit does: a bake drawn without its program leaves a blank gas.
+ */
+export async function gasWithin(renderer: Any, look: BodyLook, waitMs: number): Promise<boolean> {
+  if (!(look?.generated as Any)?.volume || gasLanded) return true;
+  if (!(waitMs > 0)) return false;
+  await byDeadline(warmVolumeBake(renderer).then((m) => landingOf(m)).then(() => { gasLanded = true; }), waitMs, undefined);
+  return gasLanded;
+}
+let gasLanded = false;
 
 /**
  * Whether a read-back holds a drawn picture. (The planet wave) A pass whose pipeline has not landed is not drawn, and its target

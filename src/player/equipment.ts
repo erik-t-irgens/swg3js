@@ -18,7 +18,7 @@
 import type * as THREE from 'three';
 import type { ClassId } from '../combat/kit';
 import type { SavedCharacter } from '../core/characters';
-import { GRAPPLE_RIG, ITEMS_MOST, OFF_HAND_CLASSES, chooseArrangement, cleanTint, collapseOwned, fitFor, garmentMeshesOf, grantRig, heldThingsOf, holdsRig, isHairKey, mintThing, moveTints, normalizeOwned, occupancy, packPartOf, pairOwned, partToItemId, planHold, pruneHeld, pruneThings, resolveKit, slotGroupOf, speciesWords, migrateInventory, thingOf, tintValues, wornThingOf, type Fit, type Hand, type HandThings, type HeldRef, type ListedItem, type OwnedItem, type OwnedKind } from '../core/inventory.ts';
+import { GRAPPLE_RIG, ITEMS_MOST, OFF_HAND_CLASSES, chooseArrangement, cleanTint, collapseOwned, fitFor, garmentMeshesOf, grantRig, heldThingsOf, holdsRig, isHairKey, itemMeshes, mintThing, moveTints, normalizeOwned, occupancy, packPartOf, pairOwned, partToItemId, planHold, pruneHeld, pruneThings, resolveKit, slotGroupOf, speciesWords, migrateInventory, thingOf, tintValues, wornThingOf, type Fit, type Hand, type HandThings, type HeldRef, type ListedItem, type OwnedItem, type OwnedKind } from '../core/inventory.ts';
 import { itemInfo, wardrobeIndex, type ItemContext } from './items.ts';
 import type { Character } from './character';
 import type { Player } from './player';
@@ -323,9 +323,12 @@ export class Equipment {
     }
   }
 
-  /** The meshes a wardrobe item is drawn with: the catalogue's parts, and the species pack's own part that is it. */
+  /**
+   * The meshes a wardrobe item is drawn with: the catalogue's parts, this species' own cut first and the others after it (a
+   * colour held since before the species had its cut stands on the plain piece's), and the species pack's own part that is it.
+   */
   private meshesOfItem(id: string, ctx: ItemContext): string[] {
-    const out = ctx.wardrobe ? (wardrobeIndex(ctx.wardrobe).get(id)?.parts ?? []).map((p) => p.name) : [];
+    const out = ctx.wardrobe ? itemMeshes(wardrobeIndex(ctx.wardrobe).get(id)) : [];
     const pack = packPartOf(id, ctx.packParts);
     if (pack && !out.includes(pack)) out.push(pack);
     return out;

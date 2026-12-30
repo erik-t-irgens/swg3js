@@ -61,6 +61,8 @@ const GD = await load(NEW, 'sky/night/galaxyDensity.ts');
 // noon hold); against the old air they are held at its values here (the star's share 0, the top 4, no floor), so what this file
 // proves stays the smoke and ash's own layout.
 STARS.STAR_WHITE.share = 0;
+// (Kashyyyk's haze lights up evenly since 29 December, the owner's pick: the old code is told so, and all else of that world still has to be its own.)
+OP.AIR_WORLDS.kashyyyk.mieG = NP.AIR_WORLDS.kashyyyk.mieG;
 
 /** Two arrays the same to the bit over their first `n` numbers (every number by `Object.is`). */
 function sameBits(a: ArrayLike<number>, b: ArrayLike<number>, n = Math.max(a.length, b.length)): boolean {

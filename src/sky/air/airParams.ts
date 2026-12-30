@@ -265,7 +265,8 @@ export const AIR_WORLDS: Record<string, AirWorld> = {
   // Forest moons and worlds: a dark green ground under humid haze.
   endor: { ground: [0.09, 0.12, 0.07], mieAlbedo: 0.95, mieG: 0.8 },
   yavin4: { ground: [0.09, 0.12, 0.07], mieAlbedo: 0.95, mieG: 0.8 },
-  kashyyyk: { ground: [0.08, 0.11, 0.06], mieAlbedo: 0.95, mieG: 0.8 },
+  // (Kashyyyk's haze lights up evenly all round and not most toward the sun: the owner's pick by eye among its trees.)
+  kashyyyk: { ground: [0.08, 0.11, 0.06], mieAlbedo: 0.95, mieG: 0 },
   // Red rock and dust.
   dathomir: { ground: [0.25, 0.14, 0.1], mieAlbedo: 0.85, mieG: 0.75 },
   // Grey rock and lava fields.
@@ -281,8 +282,11 @@ export function airWorldOf(planetId: string): AirWorld {
   return AIR_WORLDS[planetId] ?? DEFAULT_WORLD;
 }
 
-/** A world's base record before any fit: Hillaire's Earth with the world's ground, haze and casting star. */
-export function worldRecord(planetId: string, out: AirRecord = newAirRecord()): AirRecord {
+/**
+ * A world's base record before any fit: Hillaire's Earth with the world's ground, haze and casting star. `saved`: the fields laid over
+ * it, its ground's saved air's where none are handed (a body seen from space hands its look's own, null for none).
+ */
+export function worldRecord(planetId: string, out: AirRecord = newAirRecord(), saved: AirFileFields | null = AIR_FILE_FIELDS[planetId] ?? null): AirRecord {
   const w = airWorldOf(planetId);
   const fresh = newAirRecord();
   copyRecord(fresh, out);
@@ -293,8 +297,7 @@ export function worldRecord(planetId: string, out: AirRecord = newAirRecord()): 
   out[F.mieG] = w.mieG;
   setStar(out, casterOf(planetId));
   // Pass 2, wave 4b (maker A): the fields his saved air names for this world (none with no file: the record as before).
-  const ff = AIR_FILE_FIELDS[planetId];
-  if (ff) applyAirFileFields(out, ff);
+  if (saved) applyAirFileFields(out, saved);
   return out;
 }
 
@@ -549,8 +552,7 @@ export function setClearDay(planetId: string, km: number | null): void {
 }
 
 /** A world's floor on the hold's thinning in force: its own where set, else the all-worlds one. */
-export function rayleighFloorOf(planetId: string): number {
-  const d = airDialsOf(planetId);
+export function rayleighFloorOf(planetId: string, d: AirDialRow = airDialsOf(planetId)): number {
   return d.rayleighFloor > 0 ? d.rayleighFloor : AIR_RAYLEIGH.floor;
 }
 
@@ -589,6 +591,18 @@ export function airStartOf(planetId: string, key: keyof AirDialRow): number {
   return AIR_SAVED[planetId]?.[key] ?? rowStartOf(planetId)[key];
 }
 
+/**
+ * A world's dials as a body showing it from space takes them, where its look names an air (`named`, the dials that air sets): the
+ * look's own numbers over the world's dials as they stand, less what the ground's saved air put there. So the ground's sky and the
+ * look from space move apart, and what a look has no number for (the blue of the clear sky) is still the world's.
+ */
+export function bodyDialsOf(planetId: string, named: Readonly<Partial<AirDialRow>>): AirDialRow {
+  const d = { ...airDialsOf(planetId) };
+  const start = rowStartOf(planetId);
+  for (const k of Object.keys(AIR_SAVED[planetId] ?? {}) as (keyof AirDialRow)[]) d[k] = start[k];
+  return Object.assign(d, named);
+}
+
 /** The dials' ranges (the sliders'), and what a value outside is held to. */
 export const AIR_DIAL_RANGE = { visibilityKm: [0.2, 300] as const, steer: [0, 1] as const, blue: AIR_BLUE_RANGE, rayleighFloor: AIR_RAYLEIGH_RANGE.own, hazeR: [0, 1] as const, hazeG: [0, 1] as const, hazeB: [0, 1] as const, glow: [0, 0.95] as const, ...SMOKE_DIAL_RANGE };
 
@@ -609,8 +623,7 @@ export function setHazeGlow(r: AirRecord, g: number): void {
  * and (pass 2, wave 6) its smoke and ash and its glow from below, so a body showing the world (`bodyAir.ts`) and the viewer's
  * drawing of its ground sky carry them as its own sky does.
  */
-export function applyHazeDials(planetId: string, r: AirRecord): void {
-  const d = airDialsOf(planetId);
+export function applyHazeDials(planetId: string, r: AirRecord, d: AirDialRow = airDialsOf(planetId)): void {
   setHazeTint(r, d.hazeR, d.hazeG, d.hazeB);
   setHazeGlow(r, d.glow);
   smokeInto(r, d);
@@ -624,8 +637,17 @@ export const AIR_DIAL_STATE = { version: 0 };
  * cloud, a hill or a tower keeps that light from it. 1 to start, what the light itself does: the air in a shade then holds the light
  * that comes from all round and no more. Read by the haze each frame (`airTables.ts`), so moving it fits nothing again.
  */
-export const HAZE_RAYS = { strength: 1 };
+export const HAZE_RAYS = {
+  strength: 1,
+  /**
+   * How the light shafts end where the sun's shadow maps do (`{ all: { raysFar } }`). 0: over the maps' last quarter their shade is let go and
+   * the light put on stays, a bright veil before a low sun in which a great tree 300 m off goes under. 1: both go out together, so what
+   * stands there is seen, darker, between sharper rays. Starts at nought until the owner has seen it in play.
+   */
+  far: 0,
+};
 export const HAZE_RAYS_RANGE = [0, 2] as const;
+export const HAZE_RAYS_FAR_RANGE = [0, 1] as const;
 
 /**
  * The all-worlds row's dials (`{ all: { ... } }`): what each may be and the number it writes. Those that `fit` are part of every world's
@@ -639,6 +661,7 @@ const ALL_DIALS: Record<string, { range: readonly [number, number]; fit: boolean
   starWhite: { range: STAR_WHITE_RANGE, fit: true, set: (v) => void (STAR_WHITE.share = v) },
   farthestKm: { range: AIR_FARTHEST_RANGE, fit: true, set: (v) => void (AIR_FARTHEST.km = v) },
   rays: { range: HAZE_RAYS_RANGE, fit: false, set: (v) => void (HAZE_RAYS.strength = v) },
+  raysFar: { range: HAZE_RAYS_FAR_RANGE, fit: false, set: (v) => void (HAZE_RAYS.far = v) },
   murk: { range: MURK_RANGE.strength, fit: false, set: (v) => void (MURK.strength = v) },
   murkEdgeM: { range: MURK_RANGE.edgeM, fit: false, set: (v) => void (MURK.edgeM = v) },
   murkTornM: { range: MURK_RANGE.tornM, fit: false, set: (v) => void (MURK.tornM = v) },

@@ -62,6 +62,8 @@ const treeOf = async (root: string): Promise<Tree> => ({
 });
 const O = await treeOf(OLD);
 const N = await treeOf(NEW);
+// (Kashyyyk's haze lights up evenly since 29 December, the owner's pick: the old code is told so, and all else of that world still has to be its own.)
+O.Par.AIR_WORLDS.kashyyyk.mieG = N.Par.AIR_WORLDS.kashyyyk.mieG;
 const F = N.Par.F;
 
 function sameBits(a: ArrayLike<number>, b: ArrayLike<number>): boolean {

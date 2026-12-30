@@ -15,6 +15,7 @@ const young = (): number => v8.getHeapSpaceStatistics().find((x) => x.space_name
 const tick = () => new Promise((r) => setImmediate(r));
 
 const st = new Float64Array(2);
+const LEFT = new Float64Array(3);
 let onFrames = 0;
 /** One frame: the lighting fields of the hour into the record, field by field, and the frame's answer. */
 function frame(): void {
@@ -25,6 +26,11 @@ function frame(): void {
   const i = SEE_THROUGH_IN;
   const day = c > 0;
   i.none = (st[0] & 3072) === 3072;
+  // (half of those in a zone in true orbit: what the world's shadow leaves, moving)
+  LEFT[0] = 0.5 + 0.4 * s;
+  LEFT[1] = 0.45 + 0.4 * s;
+  LEFT[2] = 0.41 + 0.4 * s;
+  i.left = (st[0] & 1024) === 0 ? null : (st[0] & 4096) === 0 ? null : LEFT;
   i.floor = (st[0] & 512) === 0 ? 0 : 0.01 + 0.01 * s * s;
   i.ambient[0] = 0.9 + 0.05 * s;
   i.ambient[1] = 1;

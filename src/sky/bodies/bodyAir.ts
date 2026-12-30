@@ -1,10 +1,11 @@
 // Which air a body in the sky has (the GPU port's pass 2, wave 4a; the design's 2.6, "which record wins"): a body that is a
-// ground world uses that world's own record (the game's, `src/sky/air/airParams.ts`, at its own dials, so its ground sky and
-// its rim change together), a body with no ground (a gas giant, Tralus) its look's own record (the viewer's starts,
+// ground world uses that world's own record (the game's, `src/sky/air/airParams.ts`, at its own dials), with the air of the look it
+// wears laid over it where the look names one (the sky from its ground has its own, `bodiesFile.ts`' `air`), a body with no ground (a gas giant, Tralus) its look's own record (the viewer's starts,
 // `src/sky/look/airProfile.js`'s `airStartFor`), and a moon none. Until the owner's looks name each place's bodies (Save to
 // game, the viewer's `bodies.json`), SWG's own sky pictures are told apart by the world they show. Pure: no three, no page.
-import { AIR_FARTHEST, AIR_FIELD_COUNT, applyHazeDials, airDialsOf, clearDayOf, rayleighFloorOf, setSight, setVisibility, worldRecord } from '../air/airParams.ts';
+import { AIR_DIAL_START, AIR_FARTHEST, AIR_FIELD_COUNT, applyHazeDials, airDialsOf, bodyDialsOf, clearDayOf, newAirRecord, rayleighFloorOf, setSight, setVisibility, worldRecord } from '../air/airParams.ts';
 import { layBlue } from '../air/airFit.ts';
+import { gameAirOf } from '../look/bodiesFile.ts';
 import { airStartFor, makeTables, recordKey, recordLength, recordOf, type AirProfileTables } from '../look/airProfile.js';
 
 /** What a sky picture shows: a ground world (its id), a body of air but no ground, a moon, or no body at all (a sun, a ship). */
@@ -40,19 +41,21 @@ export function hasAir(b: BodyAir): boolean {
 /**
  * A body's air record (`AIR_FIELD_COUNT` numbers, the game's layout and the viewer's alike), or null for none: a ground world's
  * own at its dials (its clear-day visibility and haze colour: the world's base record, unfitted, since the fit reads the sky of
- * the world one stands on; and, where the owner chose the blue of its clear sky, that blue, laid as the fit lays it, so its rim
- * and its ground sky are one air), a giant's or a temperate world's from the viewer's starts.
+ * the world one stands on; and, where the owner chose the blue of its clear sky, that blue, laid as the fit lays it), a giant's or
+ * a temperate world's from the viewer's starts. `lookAir`: the air of the look a ground world wears there, which is its air from
+ * space whatever the sky from its ground has; none named, the world's as its ground has it.
  */
-export function bodyRecord(b: BodyAir): Float64Array | null {
+export function bodyRecord(b: BodyAir, lookAir: Record<string, unknown> | null = null): Float64Array | null {
   if (b.kind === 'world') {
-    const r = worldRecord(b.world);
-    const d = airDialsOf(b.world);
+    const own = lookAir ? gameAirOf(lookAir as Parameters<typeof gameAirOf>[0]) : null;
+    const d = own ? bodyDialsOf(b.world, own.dials) : airDialsOf(b.world);
+    const r = own ? worldRecord(b.world, newAirRecord(), Object.keys(own.fields).length ? own.fields : null) : worldRecord(b.world);
     if (d.blue > 0) {
-      setVisibility(r, clearDayOf(b.world));
-      layBlue(r, d.blue, rayleighFloorOf(b.world));
+      setVisibility(r, own ? (own.dials.visibilityKm ?? AIR_DIAL_START.visibilityKm) : clearDayOf(b.world));
+      layBlue(r, d.blue, rayleighFloorOf(b.world, d));
     }
     setSight(r, d.visibilityKm, 1, AIR_FARTHEST.km);
-    applyHazeDials(b.world, r);
+    applyHazeDials(b.world, r, d);
     return r;
   }
   if (b.kind === 'giant') return recordOf(airStartFor('gasgiant'));

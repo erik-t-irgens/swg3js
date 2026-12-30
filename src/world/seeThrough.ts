@@ -25,9 +25,10 @@
 //     it their program keeps (at `glow` 1, none: at least `floor`).
 //
 // With no lighting fields to read (a space zone, a sky with none) both answers are exactly one and the particles multiply by
-// nothing. Quads inside a building's room or a hull's frame, a modulate batch, the client's batches that add (fire, sparks,
-// glows), its flat-colour batch and any effect whose shader is named as a glow (`SEE_THROUGH_GLOW`) are drawn as painted (the
-// weather's quads take the light whatever their blend but modulate: its program has no glow rule of its own).
+// nothing; in a zone in true orbit alone they are what the world's shadow leaves the ships (`left`). Quads inside a building's
+// room or a hull's frame, a modulate batch, the client's batches that add (fire, sparks, glows), its flat-colour batch and any
+// effect whose shader is named as a glow (`SEE_THROUGH_GLOW`) are drawn as painted (the weather's quads take the light whatever
+// their blend but modulate: its program has no glow rule of its own).
 //
 // Pure: no three, no DOM; the node test runs it. A frame allocates nothing (every number in kept records).
 import { LUMA_B as LB, LUMA_G as LG, LUMA_R as LR } from '../sky/air/airParams.ts';
@@ -65,6 +66,8 @@ export const SEE_THROUGH_IN = {
   upTo: 0.1,
   /** No lighting fields this frame (a space zone, no sky): the answers stand at one. */
   none: false,
+  /** Where a zone hangs in true orbit, what the world's shadow leaves of the light on what flies there (r, g, b); null elsewhere. */
+  left: null as Float64Array | null,
 };
 
 /** The frame's answers: the weather's and the alpha quads' factors (linear rgb), whether they act, and the eye's make-up. */
@@ -104,6 +107,17 @@ export function seeThroughFrame(): void {
   const o = SEE_THROUGH;
   const w = o.weather;
   const a = o.alpha;
+  const left = i.left;
+  if (i.none && left !== null) {
+    // the eye in space stands still, so smoke goes dark by just what the hulls beside it do
+    o.on = true;
+    w[0] = a[0] = left[0];
+    w[1] = a[1] = left[1];
+    w[2] = a[2] = left[2];
+    o.share = LR * left[0] + LG * left[1] + LB * left[2];
+    o.eye = 1;
+    return;
+  }
   if (i.none) {
     o.on = false;
     w[0] = w[1] = w[2] = 1;

@@ -10,22 +10,23 @@
 //     a layer's picture is blanked unless shipped, every layer's mesh is left to the game's own defaults, notes are left out.
 //   - `uses`: which place wears which of those looks (a place whose look cannot go is left out: SWG's picture there).
 //   - `systems`: the star systems he has applied (`starSystems` and the first round's `systems`, `applied` true), as saved.
-//   - `air`: each ground world's air dials, from the look its own planet wears in its space zone (the look's air edits the
-//     world's record: its ground sky and its rim from orbit together, the design's 2.6).
+//   - `air`: each ground world's air dials, for the sky from its ground: the ones the page keeps for that ground (`worldAir`), else,
+//     where he linked the two, the air of the look its own planet wears in its space zone.
 //   - `pictures`: each photo of his marked to ship and worn by a look here, by its file name under `pictures/`.
 //   - `credits`: a line naming him, from the page (`credit`).
 //   - (row 23d) `zones`: each space zone of his own (Add your own places), its name, its sun and its bodies where the body's page
 //     hangs them, which the game flies with no pack; `grounds`: his pairings of ground worlds and zones (the zone pages' "Space
 //     of" lists), only where they differ from SWG's.
 //   - `zoneWays`: how each zone he changed is filled besides SWG's own bodies (`src/sky/system/zoneWays.js`): its star system hung
-//     in it and what of it he moved, each body he added to one of SWG's zones with its numbers whole, and that zone's sun only
-//     where he ticks it into the game.
+//     in it and what of it he moved, or the zone in true orbit over its world with its height and its place, each body he added to
+//     one of SWG's zones with its numbers whole, and that zone's sun only where he ticks it into the game.
+//   - `swgAway`: the skies whose placements of SWG's own he put away or brought back, only where that is not how a sky starts.
 // A film or game still is never shipped, whatever its mark (`stillKind`), and a picture is shipped only from the pictures
 // he added from the page (`pictures` of his file), never one of the imported folder's own.
 //
 // Pure (no fs, no page), so the node test runs it as it stands (`tools/swg/tests/viewerSave.test.ts`).
 
-import { ADDED_RANGE, SPACE_LIGHTS, cleanLight, cleanZoneWays } from '../src/sky/system/zoneWays.js';
+import { ADDED_RANGE, SPACE_LIGHTS, cleanLight, cleanSwgAway, cleanZoneWays, swgIsAway } from '../src/sky/system/zoneWays.js';
 import { isModelLook } from '../src/sky/look/looks.js';
 
 /** The bodies file's version: a reader refuses a file of a later version. */
@@ -172,15 +173,16 @@ export function gameBodiesFile(data, opts = {}) {
       if (Array.isArray(sys.bodies)) sys.bodies.forEach(wearLook);
     }
   }
-  // each ground world's air dials, from the look its planet wears in its space zone
+  // each ground world's air dials: its ground's own, else (linked, or a page that keeps none) the look's its planet wears in its zone
+  const groundAirs = isObj(data.worldAir) ? data.worldAir : {};
   for (const [place, id] of Object.entries(out.uses)) {
     const world = worldOfPlanetPlace(place, worlds);
-    const air = out.looks[id]?.air;
+    const air = world && isObj(groundAirs[world]) ? groundAirs[world] : out.looks[id]?.air;
     if (world && isObj(air) && !out.air[world]) out.air[world] = JSON.parse(JSON.stringify(air));
   }
   // (skies of his own worlds) the air he gave a world of his own in the air box (`worldAir`, by its own id: no space zone holds
-  // its planet), which the game reads before the air of the world whose sky it borrows; none set, the file as before
-  for (const [world, air] of Object.entries(isObj(data.worldAir) ? data.worldAir : {})) {
+  // its planet), which the game reads before the air of the world whose sky it borrows, and SWG's worlds with no planet in space
+  for (const [world, air] of Object.entries(groundAirs)) {
     if (/^[a-z0-9_]{1,40}$/.test(world) && isObj(air) && !out.air[world]) out.air[world] = JSON.parse(JSON.stringify(air));
   }
   // (pass 2, wave 4b) the bodies held still in a ground sky (the Death Star over Endor, any of SWG's sky sprites he places):
@@ -200,8 +202,10 @@ export function gameBodiesFile(data, opts = {}) {
   if (Object.keys(zones).length) out.zones = zones;
   const grounds = groundsForGame(data.grounds);
   if (Object.keys(grounds).length) out.grounds = grounds;
-  // how each zone he changed is filled; a file without any is as before
-  const zoneWays = zoneWaysForGame(data.zoneWays, wearable, take);
+  // his word on SWG's own placements, and how each zone he changed is filled; a file without any is as before
+  const swgAway = cleanSwgAway(data.swgAway);
+  if (swgAway) out.swgAway = swgAway;
+  const zoneWays = zoneWaysForGame(data.zoneWays, wearable, take, swgAway);
   if (Object.keys(zoneWays).length) out.zoneWays = zoneWays;
   for (const name of [...used].sort()) out.pictures[gamePictureName(name)] = { kind: String(pictures[name]?.kind || 'other') };
   const credit = typeof data.credit === 'string' ? data.credit.trim().slice(0, 120) : '';
@@ -259,18 +263,22 @@ export function heldForGame(held) {
 
 /**
  * How each zone he changed is filled, as the game's file carries it, from the page's records (`{ <zone>: { way, world, pairs,
- * system, hide, sunInGame, added, sun } }`, the page's own with each added body's numbers whole): made safe by the game's own
- * cleaner, then only what the game needs. What the page keeps for later (the system's numbers of a zone hung as SWG has it)
- * stays the page's; a body put away is not written; the zone's sun goes only where he ticked it; and each look goes as every
- * look does (`wearable`, `take`): an added body whose look cannot go is left out, a system's falls back to the system's look.
+ * system, orbit, hide, sunInGame, added, sun } }`, the page's own with each added body's numbers whole): made safe by the game's
+ * own cleaner, then only what the game needs. What the page keeps for later (the numbers of a way the zone is not filled by) stays
+ * the page's, and so do the world and the pairing of a zone hung as SWG has it, but where SWG's own placements are put away
+ * (`swgAway`), which asks them which are SWG's alone; a body put away is not written; the zone's sun goes only where he ticked it;
+ * and each look goes as every look does (`wearable`, `take`): an added body whose look cannot go is left out, a system's falls
+ * back to the system's look.
  */
-export function zoneWaysForGame(ways, wearable, take) {
+export function zoneWaysForGame(ways, wearable, take, swgAway = null) {
   const out = {};
   for (const [zone, z] of Object.entries(cleanZoneWays(ways))) {
-    if (z.way !== 'system') for (const k of ['way', 'world', 'pairs', 'system']) delete z[k];
+    if (z.way !== 'system') delete z.system;
+    if (z.way !== 'orbit') delete z.orbit;
+    if (!z.way && !swgIsAway(swgAway, zone)) for (const k of ['world', 'pairs']) delete z[k];
     if (!z.sunInGame) delete z.sun;
     delete z.sunInGame;
-    for (const own of Object.values(z.system?.bodies || {})) {
+    for (const own of [...Object.values(z.system?.bodies || {}), ...Object.values(z.orbit?.bodies || {})]) {
       if (!own.look) continue;
       const w = wearable(own.look);
       if (w) { take(w); own.look = w; } else delete own.look;

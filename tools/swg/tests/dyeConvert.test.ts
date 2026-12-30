@@ -18,6 +18,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DYE_FORMAT, DYE_PALETTE, DYE_PALETTE_COLOURS, DYE_VARIABLE, EXTRA_GARMENT_PALETTES, dyeCoverage } from '../dye.mjs';
 import { readGlb } from '../glbclips.mjs';
+import { CUTS_FORMAT } from '../items.mjs';
 import { oursStamp, oursTable } from '../oursEntries.mjs';
 import { decodePng } from '../png.mjs';
 import { MATERIAL_FORMAT } from '../surface.mjs';
@@ -35,10 +36,11 @@ const note = (s: string) => console.log(`note ${s}`);
 
 type Img = { width: number; height: number; rgba: Uint8Array };
 type Recipe = { mesh: string; material: string; invented?: string; glow?: { maskTag: string; channel: string; keepAlpha: boolean }; shader: { effect: string | null; passes: unknown[]; textures: Record<string, string>; palettes: { tag: string; palette: string; variable: string; private: boolean; default: number }[]; choices: unknown[] }; slots: unknown[] };
-type Item = { id: string; kind: string; parts: { name: string; file: string }[]; cuts?: { parts: { name: string; file: string }[] }[]; icon?: string | null; colour?: string; dyeCover?: number; variables?: { name: string; kind: string; meshes?: string[] }[] };
+type Worn = { id: string; parts: { name: string; file: string }[]; colour?: string; dyeCover?: number; variables?: { name: string; kind: string; meshes?: string[] }[] };
+type Item = Worn & { kind: string; cuts?: (Omit<Worn, 'id'> & { species: string[] })[]; icon?: string | null };
 
-/** Every mesh of a piece: its own, and those of the cuts other bodies wear it in. */
-const partsOf = (i: Item): Item['parts'] => [...(i.parts ?? []), ...(i.cuts ?? []).flatMap((c) => c.parts)];
+/** What is worn of an item, each a thing of its own with its own meshes and its own word on its colour: the piece, and every cut other species wear it in. */
+const wornOf = (i: Item): Worn[] => [i, ...(i.cuts ?? []).map((c) => ({ ...c, id: `${i.id} (${c.species.join(', ')})` }))].filter((w) => (w.parts ?? []).length);
 
 // ---------------------------------------------------------------- what status asks
 
@@ -48,9 +50,9 @@ const partsOf = (i: Item): Item['parts'] => [...(i.parts ?? []), ...(i.cuts ?? [
   try {
     const folder = join(dir, 'wardrobe', 'human_male');
     mkdirSync(folder, { recursive: true });
-    const wear = { id: 'shirt', kind: 'wearables', parts: [{ name: 'shirt_m_l0', file: 'shirt_m_l0.glb' }], slots: [['chest1']], name: 'A shirt', icon: 'icons/shirt.png', colour: 'dye', dyeCover: 0.9 };
+    const wear = { id: 'shirt', kind: 'wearables', parts: [{ name: 'shirt_m_l0', file: 'shirt_m_l0.glb' }], slots: [['chest1']], name: 'A shirt', icon: 'icons/shirt.png', colour: 'dye', dyeCover: 0.9, cuts: [{ species: ['wookiee_male'], sat: 'appearance/shirt_wke_m.sat', parts: [{ name: 'shirt_wke_m_l0', file: 'shirt_wke_m_l0.glb' }], colour: 'dye', dyeCover: 0.9 }] };
     const hair = { id: 'hair_x', kind: 'hair', parts: [{ name: 'hair_m_l0', file: 'hair_m_l0.glb' }], slots: [['hair']], name: 'hair', icon: 'icons/hair_x.png', colour: 'palette' };
-    const write = (w: object) => writeFileSync(join(folder, 'wardrobe.json'), JSON.stringify({ species: 'human_male', gender: 'm', materialFormat: MATERIAL_FORMAT, ours: oursStamp(oursTable(), 'wardrobe', 0, 0) ?? undefined, ...w }));
+    const write = (w: object) => writeFileSync(join(folder, 'wardrobe.json'), JSON.stringify({ species: 'human_male', gender: 'm', materialFormat: MATERIAL_FORMAT, ours: oursStamp(oursTable(), 'wardrobe', 0, 0) ?? undefined, cutsFormat: CUTS_FORMAT, ...w }));
     const reasons = (): string => {
       const run = spawnSync(process.execPath, [cli, 'status', dir], { encoding: 'utf8', maxBuffer: 16 * 1048576, env: { ...process.env, SWG: '', SWG3JS_PLACEMENTS: '' } });
       const out = run.stdout ?? '';
@@ -127,7 +129,7 @@ const WHOLE_LATE: Record<string, { back: number; dyed: number; glowing: number }
 
 for (const folder of folders) {
   const dir = join(wardrobeRoot, folder);
-  const wardrobe = JSON.parse(readFileSync(join(dir, 'wardrobe.json'), 'utf8')) as { dyeFormat?: number; noDye?: boolean; items: Item[] };
+  const wardrobe = JSON.parse(readFileSync(join(dir, 'wardrobe.json'), 'utf8')) as { dyeFormat?: number; noDye?: boolean; cutsFormat?: number; items: Item[] };
   // A folder this run's code made: stamped with the dye, or stamped as left without it on purpose. Anything else
   // was converted before the colours, has none of what is read here and is asked for again by `status`.
   const dyed = (wardrobe.dyeFormat ?? 0) >= DYE_FORMAT;
@@ -148,7 +150,7 @@ for (const folder of folders) {
   };
   // Every mesh's GLB, read once: its materials by name with the base and glow images it embeds.
   const fileOf = new Map<string, string>();
-  for (const it of wardrobe.items) for (const p of partsOf(it)) fileOf.set(p.name, p.file);
+  for (const it of wardrobe.items) for (const w of wornOf(it)) for (const p of w.parts) fileOf.set(p.name, p.file);
   type Embedded = { base: GlbImg | null; emissive: GlbImg | null; cutout: boolean };
   type GlbMaterial = { name: string; alphaMode?: string; pbrMetallicRoughness?: { baseColorTexture?: { index: number } }; emissiveTexture?: { index: number } };
   const glbs = new Map<string, Map<string, Embedded>>();
@@ -163,6 +165,12 @@ for (const folder of folders) {
   const dyeRecipes = cz.recipes.filter((r) => r.invented === 'dye');
   const dyedItems = wardrobe.items.filter((i) => i.colour === 'dye');
   const meshed = wardrobe.items.filter((i) => (i.parts ?? []).length);
+  // A cut says its own colour and coverage from the format on that has them: in a folder without it a piece with cuts speaks
+  // for all of them together, so those few are left out of what is read of one thing worn.
+  const told = (wardrobe.cutsFormat ?? 0) >= CUTS_FORMAT;
+  if (!told) note(`wardrobe/${folder} was converted before the other species' own cuts were (run the wardrobe again), so a piece with cuts is not read here`);
+  const worn = wardrobe.items.filter((i) => told || !i.cuts?.length).flatMap(wornOf);
+  const cuts = told ? worn.length - meshed.length : 0;
   note(`wardrobe/${folder}: ${dyeRecipes.length} dye recipes on ${dyedItems.length} pieces; ${meshed.filter((i) => i.colour === 'palette').length} pieces take the game's own colours, ${meshed.filter((i) => i.colour === 'none').length} none${whole ? '' : '; not a whole folder, so held to no count'}`);
 
   // Our palette and the pack's word on it; the palettes kept beside the recipes' own.
@@ -170,7 +178,7 @@ for (const folder of folders) {
   else ok(!cz.dye && !(DYE_PALETTE in cz.palettes) && !dyeRecipes.length && !dyedItems.length, `wardrobe/${folder}: converted with --no-dye, it carries no dye, no palette of ours and no word of one`);
   ok(EXTRA_GARMENT_PALETTES.every((p) => (cz.palettes[p]?.length ?? 0) > 0), `wardrobe/${folder}: the three garment palettes no piece names are kept beside the rest`);
   ok(!Object.keys(cz.palettes).some((p) => /^palette\/ui(_|\.)/.test(p)), `wardrobe/${folder}: and no interface palette is among them`);
-  ok(meshed.every((i) => i.colour === 'palette' || i.colour === 'dye' || i.colour === 'none'), `wardrobe/${folder}: every piece says what colour it takes`);
+  ok(worn.every((i) => i.colour === 'palette' || i.colour === 'dye' || i.colour === 'none'), `wardrobe/${folder}: every piece says what colour it takes, and each of the ${cuts} cuts for other species of itself`);
 
   if (dyed) {
     // Dye off: at every index of our palette a dye recipe gives back the base its GLB embeds, byte for byte.
@@ -209,7 +217,7 @@ for (const folder of folders) {
         }
         const sum = [0, 0, 0];
         let weight = 0;
-        for (const r of dyeRecipes.filter((x) => partsOf(item).some((p) => p.name === x.mesh))) {
+        for (const r of dyeRecipes.filter((x) => item.parts.some((p) => p.name === x.mesh))) {
           const after = renderRecipe(r as never, new Map(), red, image) as Img;
           const mask = image(r.shader.textures.DYEB)!;
           const glb = embedded(r.mesh, r.material);
@@ -225,16 +233,17 @@ for (const folder of folders) {
       }
     }
 
-    // Coverage: each dyed piece's figure, counted again from the dye images as written; and none under half.
+    // Coverage: each dyed piece's figure and each dyed cut's, counted again from the dye images as written; and none under half.
     {
       const wrong: string[] = [];
       let min = 1;
-      for (const item of dyedItems) {
+      const dyedWorn = worn.filter((w) => w.colour === 'dye');
+      for (const item of dyedWorn) {
         let shown = 0, covered = 0;
         let packed = false;
         const seen = new Set<string>();
         for (const r of dyeRecipes) {
-          if (!partsOf(item).some((p) => p.name === r.mesh) || seen.has(`${r.mesh}|${r.material}`)) continue;
+          if (!item.parts.some((p) => p.name === r.mesh) || seen.has(`${r.mesh}|${r.material}`)) continue;
           seen.add(`${r.mesh}|${r.material}`);
           const glb = embedded(r.mesh, r.material)!;
           const c = dyeCoverage(image(r.shader.textures.DYEB)!, glb.base!, glb.cutout);
@@ -247,8 +256,8 @@ for (const folder of folders) {
         if (Math.abs(cover - (item.dyeCover ?? -1)) > (packed ? 0.01 : 1e-4)) wrong.push(`${item.id} ${cover.toFixed(4)} against ${item.dyeCover}`);
         min = Math.min(min, cover);
       }
-      ok(wrong.length === 0, `wardrobe/${folder}: every dyed piece's coverage is what its dye images hold${wrong.length ? `; not: ${wrong.slice(0, 4).join(', ')}` : ''}`);
-      ok(!dyedItems.length || min >= 0.5, `wardrobe/${folder}: and no dyed piece is covered under half (least ${(min * 100).toFixed(0)}%)`);
+      ok(wrong.length === 0, `wardrobe/${folder}: every dyed piece's coverage, and every dyed cut's, is what its dye images hold (${dyedWorn.filter((w) => !('species' in w)).length} and ${dyedWorn.filter((w) => 'species' in w).length})${wrong.length ? `; not: ${wrong.slice(0, 4).join(', ')}` : ''}`);
+      ok(!dyedWorn.length || min >= 0.5, `wardrobe/${folder}: and none of them is covered under half (least ${(min * 100).toFixed(0)}%)`);
       if (whole && want) ok(dyedItems.length >= want.dyed, `wardrobe/${folder}: ${dyedItems.length} pieces the game gave no colour carry a dye of ours (at least ${want.dyed}, as measured)`);
     }
   }
@@ -257,13 +266,17 @@ for (const folder of folders) {
   {
     const readers = new Map<string, Set<string>>();
     for (const r of cz.recipes) for (const p of r.shader?.palettes ?? []) (readers.get(r.mesh) ?? readers.set(r.mesh, new Set()).get(r.mesh)!).add(p.variable.replace(/^.*\//, ''));
-    const lost = meshed.filter((i) => (i.variables ?? []).some((v) => v.kind === 'palette' && (v.meshes ?? []).some((m) => !readers.get(m)?.has(v.name.replace(/^.*\//, '')))));
-    ok(lost.length === 0, `wardrobe/${folder}: no piece names a palette that no recipe of it reads${lost.length ? ` (${lost.length}: ${lost.slice(0, 4).map((i) => i.id).join(', ')})` : ''}`);
+    const reads = (mesh: string, name: string): boolean => !!readers.get(mesh)?.has(name.replace(/^.*\//, ''));
+    const lost = worn.filter((i) => (i.variables ?? []).some((v) => v.kind === 'palette' && (v.meshes ?? []).some((m) => !reads(m, v.name))));
+    ok(lost.length === 0, `wardrobe/${folder}: no piece, and no cut, names a palette that no recipe of it reads${lost.length ? ` (${lost.length}: ${lost.slice(0, 4).map((i) => i.id).join(', ')})` : ''}`);
+    // A cut that lists no colours of its own takes the piece's: each of those is read on one of the cut's own meshes.
+    const without = !told ? [] : wardrobe.items.flatMap((i) => (i.cuts ?? []).filter((c) => !c.variables && (i.variables ?? []).some((v) => v.kind === 'palette' && v.meshes?.length && !c.parts.some((p) => reads(p.name, v.name)))).map((c) => `${i.id} (${c.species.join(', ')})`));
+    ok(without.length === 0, `wardrobe/${folder}: and a cut that says nothing of its colours takes every one of its piece's${without.length ? ` (${without.length}: ${without.slice(0, 4).join(', ')})` : ''}`);
     // The family the first-pass rule dropped: each at its defaults is the base its GLB embeds. One whose GLB carries
     // its glow split out says so (`glow`) and is rendered as the game renders it, split (paintJob.ts): its lit half
     // is the base and its glow the GLB's own glow.
     const family = cz.recipes.filter((r) => /h_color2w/.test(r.shader?.effect ?? '') && (r.shader?.palettes ?? []).length);
-    const pieces = meshed.filter((i) => family.some((r) => partsOf(i).some((p) => p.name === r.mesh)));
+    const pieces = meshed.filter((i) => family.some((r) => i.parts.some((p) => p.name === r.mesh)));
     let worst = 0;
     const off: string[] = [];
     for (const r of family) {

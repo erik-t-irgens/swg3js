@@ -432,6 +432,7 @@ import { peerBodies } from './net/remoteBodies.ts';
 // One creature stood by hand, as everything that talks about it says it.
 import { recordFor, sweptByList, type SpawnRecord } from './world/spawnSeed.ts';
 import type { Bolt } from './combat/bolts';
+import { boltColour } from './combat/boltLight.ts';
 import { applyAppearance, dress, lookKeep, packLook, putBackLook } from './player/look';
 import { CREATOR_TUNE, DYE_PALETTE, bareName, catalogueName, creatorTableNow, hairNone, itemSections, keptFromBald, loadCreatorTable, packColours, tuneCreator, type CreatorTable } from './ui/creatorModel.ts';
 import { HAIR_TUNE, defaultHair, hairCarryFor, hairCells, type HairItem } from './ui/hairGrid.ts';
@@ -511,6 +512,7 @@ import { LANDMARK_SWITCH, landmarkDialsFor } from './world/landmarkDials.ts';
 import { lodDialsFor } from './world/lodDials.ts';
 import { CARD_FIELD_TUNE, tuneCardField } from './world/horizon/cardField.ts';
 import { shipDialsFor } from './space/tierDials.ts';
+import { orbitConsole } from './space/orbitDials.ts';
 import { ENGINE_TUNE, damagePart, mendEngines, tuneEngines, type EngineTune } from './vehicles/drivetrain.ts';
 import { hardpointName } from './vehicles/shipAssembly.ts';
 import { EngineFx } from './vehicles/engineFx.ts';
@@ -3311,12 +3313,7 @@ class App {
         out.quaternion.set(q[0], q[1], q[2], q[3]);
         return true;
       },
-      discDirection: (world, out) => {
-        const d = discDirection(this.world.spaceBodyDirs, world);
-        if (!d) return false;
-        out.set(d[0], d[1], d[2]);
-        return true;
-      },
+      discDirection: (world) => discDirection(this.world.spaceBodyDirs, world),
       jump: (zone, world) => {
         const cat = this.loadedCatalogue;
         if (!cat) return 'the space zones are not read yet';
@@ -8450,7 +8447,10 @@ class App {
             : // Pass 2, wave 5 (maker S): `sky({ motion: true })` says the applied star system this world follows now (its day, every
               // body's place, phase and cover, the night light); `sky({ motion: { giantshine, tint, eclipse } })` moves its dials.
               // (the sky round's maker L) `sky({ shade: true })` says the light between the bodies now; `{ shade: { ...dials } }` moves them
-              o && typeof o === 'object' && 'shade' in o
+              // `sky({ orbit: true })` says the zone in true orbit one flies in (its sun, its bodies, how much of the sun is left); `{ orbit: { bright, dark } }` sets how bright its bodies are and how dark its night is
+              o && typeof o === 'object' && 'orbit' in o
+              ? orbitConsole(o.orbit)
+              : o && typeof o === 'object' && 'shade' in o
               ? shadeConsole(o.shade, SKY_MOTION.now)
               : o && typeof o === 'object' && 'motion' in o
               ? { ...motionConsole(o.motion, SKY_MOTION.now), dayLengthSeconds: this.world.day.lengthNow, time: Number(this.world.day.time.toFixed(5)), count: Number(this.world.day.count.toFixed(6)), clock: this.world.day.clock(), held: this.world.day.held, storyHour: this.world.planet ? hourOfDay(this.world.day.time) : null, server: serverDayWord(SKY_MOTION.now, SKY_MOTION.now?.world ?? this.world.packId, SERVER_WORLD_DAYS.table, sharedClock.now(), this.world.day.time) }
@@ -8497,7 +8497,7 @@ class App {
        */
       stars: (o?: Record<string, unknown>) => starsConsole({ webgpu: GPU.webgpu, ours: SKY_AT_LOAD.ours, space: !!this.world.planet?.space, planet: this.world.planet?.id ?? null, night: this.world.skyNight }, o),
       /**
-       * Three ways the sky costs the card less, each off until the owner has looked at it (`src/sky/clouds/cloudSaving.ts`):
+       * Three ways the sky costs the card less, the first two on (`src/sky/clouds/cloudSaving.ts`):
        * `saving({ rooms: 1 })`, `saving({ ground: 1 })`, `saving({ high: 1 })`, 0 to put one back, with `linger` (seconds) and
        * `slow` (metres a second) beside them; `saving()` says how they stand and whether this frame left anything out.
        */
@@ -23011,7 +23011,7 @@ class App {
     // The gun's own sound is the projectile table's row for the bolt this gun fires, which is the
     // ship's own gun (the X-wing's, the TIE's) and not the bolt's colour.
     this.world.bolts.fire(from, dir, { owner: 'player', damage: cw ? cw.damage : SHIP_GUN_DAMAGE, metresPerSecond: gunSpeed, inherit: new THREE.Vector3(own.x, own.y, own.z), life: gunRange / gunSpeed + 0.05, color: pilot.boltColor, exclude: pilot.body, projectile, source: this.world.ships.of(pilot), sound: combatSounds.shipGun(projectileIndex) });
-    this.effects.flash(from, pilot.boltColor, 5, 6, 0.06);
+    this.effects.flash(from, boltColour(projectile?.effect, pilot.boltColor), 5, 6, 0.06);
   }
 
   /**
@@ -34038,7 +34038,7 @@ class App {
     this.stepHeldProps();
   }
 
-  /** The particle effect a dancer's prop is, one per hand, following the hand that holds it. */
+  /** The particle effect a dancer's prop is, or a weapon carries, one per hand, following the hand that holds it. */
   private readonly heldProps: { left: { fx: EffectHandle; id: string } | null; right: { fx: EffectHandle; id: string } | null } = { left: null, right: null };
 
   /**
@@ -34047,7 +34047,9 @@ class App {
    * Eighty-nine of the game's hundred and seven of them name a `.prt` and nothing else -- a ribbon,
    * a sparkler, a glowstick -- so what goes on the hand bone is an empty group and this puts the
    * effect where that group is, every frame. It is kept per hand and moved rather than replaced, or
-   * a sparkler would start again from nothing thirty times a second.
+   * a sparkler would start again from nothing thirty times a second. A weapon whose model hangs an
+   * effect on itself (the MagnaGuard's staff, sparks round its shaft) has it at the model's own
+   * origin, the same way.
    */
   private stepHeldProps(): void {
     const fxs = this.world.weaponFx;

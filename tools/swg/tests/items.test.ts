@@ -148,14 +148,88 @@ const row: Record<string, string> = {
   'Male MonCal': 'appearance/missing_m.sat', 'Male Wookiee': ':block', 'Female Wookiee': ':hide',
   'Male Ithorian': 'appearance/ith_robe_m.sat', 'Female Ithorian': 'appearance/ith_robe_m.satx',
 };
-const male = I.fitFrom(row, 'm', own, has);
-ok(JSON.stringify(male) === JSON.stringify({ block: ['wookiee_male'], own: { ithorian_male: 'appearance/ith_robe_m.sat' } }), 'only the male columns count; default, own-equal and missing paths drop out');
-const female = I.fitFrom(row, 'female', own, has);
-ok(JSON.stringify(female) === JSON.stringify({ block: ['human_female'], hide: ['wookiee_female'], own: { twilek_female: 'appearance/hat_s04_rod_m.sat' } }), 'the female columns: a .satx drops out, block and hide land in their lists');
-ok(I.fitFrom({ 'Object Template Name': 'shared_x', 'Male Human': ':default', 'Male Wookiee': '' }, 'm', own, has) === undefined, 'every species wearing it as it is gives undefined');
-ok(I.fitFrom(undefined, 'm', own, has) === undefined, 'no row gives undefined');
-const sorted = I.fitFrom({ 'Male Wookiee': ':block', 'Male Human': ':block', 'Male Bothan': ':block' }, 'm', own, has);
+ok(JSON.stringify(I.fitFrom(row, 'm')) === JSON.stringify({ block: ['wookiee_male'] }), 'only the male columns count, and a species with a cut of its own is not among those that cannot wear the piece');
+ok(JSON.stringify(I.fitFrom(row, 'female')) === JSON.stringify({ block: ['human_female'], hide: ['wookiee_female'] }), 'the female columns: block and hide land in their lists');
+ok(I.fitFrom({ 'Object Template Name': 'shared_x', 'Male Human': ':default', 'Male Wookiee': '' }, 'm') === undefined, 'every species wearing it as it is gives undefined');
+ok(I.fitFrom(undefined, 'm') === undefined, 'no row gives undefined');
+const sorted = I.fitFrom({ 'Male Wookiee': ':block', 'Male Human': ':block', 'Male Bothan': ':block' }, 'm');
 ok(JSON.stringify(sorted?.block) === '["bothan_male","human_male","wookiee_male"]', 'the species lists are sorted');
+
+// The cuts other species wear of a piece, for the folder converting it.
+{
+  const folders = ['human_male', 'human_female', 'ithorian_male', 'ithorian_female'];
+  ok(I.dressesFrom('rodian_male', 'human_male', folders) && I.dressesFrom('human_male', 'human_male', folders), 'a species with no wardrobe of its own dresses from the human one of its gender');
+  ok(!I.dressesFrom('ithorian_male', 'human_male', folders) && !I.dressesFrom('rodian_female', 'human_male', folders) && !I.dressesFrom('rodian_male', 'ithorian_male', folders) && I.dressesFrom('ithorian_male', 'ithorian_male', folders), 'an Ithorian does not, nor the other gender, and nobody else dresses from the Ithorians\'');
+  const converted = (f: string) => ['human_male', 'human_female', 'ithorian_male'].includes(f);
+  ok(I.wardrobeFolder('ithorian_male', 'male', converted) === 'ithorian_male' && I.wardrobeFolder('rodian_female', 'female', converted) === 'human_female' && I.wardrobeFolder('rodian_male', 'male', () => false) === null, 'the folder itself: its own where there is one, else the human one of its gender, else none');
+  const files = new Set(['appearance/hat_m.sat', 'appearance/hat_rod_m.sat', 'appearance/hat_ith_m.sat', 'appearance/hat_hum_m.sat', 'appearance/hat_rod_f.sat']);
+  const there = (p: string) => files.has(p);
+  const hat: Record<string, string> = {
+    'Object Template Name': 'shared_hat', 'Male Human': 'appearance/hat_hum_m.sat', 'Male Rodian': 'appearance/hat_rod_m.sat', "Male Twi'lek": 'appearance\\hat_rod_m.sat', 'Male Bothan': 'appearance/hat_m.sat',
+    'Male Sullustan': 'appearance/hat_sul_m.sat', 'Male Trandoshan': 'appearance/hat_trn_m.satx', 'Male Wookiee': ':block', 'Male Zabrak': ':default', 'Male MonCal': ':hide', 'Male Ithorian': 'appearance/hat_ith_m.sat', 'Female Rodian': 'appearance/hat_rod_f.sat',
+  };
+  const dresses = (s: string) => I.dressesFrom(s, 'human_male', folders);
+  const got = I.tableCuts(hat, 'm', 'appearance/hat_m.sat', there, 'human_male', dresses);
+  ok(JSON.stringify(got.cuts) === JSON.stringify([{ sat: 'appearance/hat_rod_m.sat', species: ['rodian_male', 'twilek_male'] }]), `two species that name one file share it; the folder's own species, one that names the piece itself, one of the other gender and one with a wardrobe of its own have none (${JSON.stringify(got.cuts)})`);
+  ok(got.lacking.map((l: { species: string }) => l.species).join() === 'sullustan_male,trandoshan_male', 'a cut the archives lack, or whose name is misspelt, leaves its species the piece as it is and is named');
+  ok(I.tableCuts(undefined, 'm', 'appearance/hat_m.sat', there, 'human_male', dresses).cuts.length === 0, 'a piece the table has no row for has no cuts');
+  ok(!I.tableCuts(hat, 'm', 'appearance/hat_ith_m.sat', there, 'ithorian_male', (s: string) => I.dressesFrom(s, 'ithorian_male', folders)).cuts.length, "and the Ithorians' folder has none for anybody");
+}
+
+// Whether a cut is the piece it stands for, by the points of both.
+{
+  /** A small ball of points about (x, y, z). */
+  const ball = (x: number, y: number, z: number, n = 60): number[] => Array.from({ length: n }, (_, i) => [x + 0.1 * Math.cos(i), y + 0.1 * Math.sin(i * 1.7), z + 0.1 * Math.sin(i)]).flat();
+  const hands = [...ball(0.7, 1, 0), ...ball(-0.7, 1, 0)];
+  const bodies: Record<string, number[]> = {
+    'appearance/gloves_m.sat': hands,
+    'appearance/gloves_wke_m.sat': [...ball(0.74, 1.05, 0), ...ball(-0.74, 1.05, 0)],
+    'appearance/helmet_rod_m.sat': ball(0, 1.75, 0),
+    'appearance/bracer_l_m.sat': ball(0.6, 1.2, 0),
+    'appearance/bracer_r_m.sat': ball(-0.6, 1.2, 0),
+    'appearance/wke_bracer_l_m.sat': ball(0.62, 1.22, 0),
+    'appearance/wke_bracer_r_m.sat': ball(-0.62, 1.22, 0),
+  };
+  const known = (p: string) => p in bodies;
+  const wear = (piece: string, cut: string, hasIt = known) => I.cutToWear(cut, hasIt, (p: string) => I.coverShare(bodies[piece], bodies[p]));
+  ok(I.coverShare(hands, bodies['appearance/gloves_wke_m.sat']) > 0.9 && I.coverShare(hands, bodies['appearance/helmet_rod_m.sat']) === 0, "a cut lies over the piece it stands for, and a helmet over no glove");
+  ok(wear('appearance/gloves_m.sat', 'appearance/gloves_wke_m.sat') === 'appearance/gloves_wke_m.sat', 'a cut that covers the piece is worn');
+  ok(wear('appearance/gloves_m.sat', 'appearance/helmet_rod_m.sat') === null, 'gloves whose row names a helmet stay the gloves they are');
+  ok(wear('appearance/bracer_l_m.sat', 'appearance/wke_bracer_r_m.sat') === 'appearance/wke_bracer_l_m.sat' && wear('appearance/bracer_r_m.sat', 'appearance/wke_bracer_l_m.sat') === 'appearance/wke_bracer_r_m.sat', "a pair of rows that name each other's arm are each given their own");
+  ok(wear('appearance/bracer_l_m.sat', 'appearance/wke_bracer_r_m.sat', (p) => p !== 'appearance/wke_bracer_l_m.sat' && known(p)) === null, 'and one whose own arm the archives lack stays the piece it is');
+  ok(I.coverShare([], hands) === 0 && I.coverShare(hands, []) === 0, 'nothing covers nothing');
+  ok(I.otherSide('appearance/a_l_x/bracer_m.sat') === null && I.otherSide('appearance/bracelet_m_s02_r.sat') === 'appearance/bracelet_m_s02_l.sat', "a side is read off a file's own name alone");
+}
+
+// A point of a cut hung on the other side of the body.
+{
+  const joints = ['root', 'lShin', 'rShin', 'lThigh', 'rThigh'];
+  /** Two triangles over four points, each point on its joints with their weights. */
+  const strip = (...on: [number, number][][]) => {
+    const p = { joints: new Uint16Array(16), weights: new Float32Array(16), indices: Uint32Array.from([0, 1, 2, 1, 3, 2]) };
+    on.forEach((l, v) => l.forEach(([j, w], k) => { p.joints[v * 4 + k] = j; p.weights[v * 4 + k] = w; }));
+    return [{ primitives: [p] }];
+  };
+  const mains = (g: ReturnType<typeof strip>) => [0, 1, 2, 3].map((v) => joints[g[0].primitives[0].joints[v * 4]]).join();
+  const hem = strip([[2, 1]], [[2, 1]], [[1, 1]], [[2, 0.7], [4, 0.3]]);
+  ok(I.setStrayPoints(hem, joints) === 1 && mains(hem) === 'rShin,rShin,rShin,rShin', 'one point of a right hem hung on the left shin goes to the right one');
+  const middle = strip([[2, 1]], [[1, 1]], [[1, 1]], [[1, 1]]);
+  ok(I.setStrayPoints(middle, joints) === 1 && mains(middle) === 'lShin,lShin,lShin,lShin', 'and one of a left hem to the left, its neighbours staying where they are');
+  const skirt = strip([[2, 0.5], [1, 0.5]], [[2, 1]], [[1, 1]], [[1, 1]]);
+  ok(I.setStrayPoints(skirt, joints) === 0, 'cloth that runs from one leg to the other is left as it is');
+  const knee = strip([[4, 1]], [[2, 1]], [[2, 1]], [[2, 1]]);
+  ok(I.setStrayPoints(knee, joints) === 0, 'and so is a point on another joint of its own side');
+}
+
+// What status asks for them.
+{
+  const piece = (x: object) => ({ id: 'hat', kind: 'wearables', parts: [{}], ...x });
+  const cuts = [{ species: ['rodian_male'], sat: 'x', parts: [{}] }];
+  ok(/before the other species' own cuts/.test(I.wardrobeCutStatus({ items: [piece({})] }, 'human_male') ?? ''), 'a human wardrobe from before the cuts is asked for again');
+  ok(/holds none/.test(I.wardrobeCutStatus({ cutsFormat: I.CUTS_FORMAT, items: [piece({}), piece({ ours: true, cuts })] }, 'human_male') ?? ''), "so is one stamped but holding none of the game's own");
+  ok(I.wardrobeCutStatus({ cutsFormat: I.CUTS_FORMAT, items: [piece({ cuts })] }, 'human_male') === null, 'a whole one is not');
+  ok(I.wardrobeCutStatus({ items: [piece({})] }, 'ithorian_male') === null, "nor is the Ithorians', whom nobody else dresses from");
+}
 
 // The table itself, read from a datatable.
 files.set(I.APPEARANCE_TABLE, datatable(['Object Template Name', 'Male Human', 'Male Wookiee'], [['shared_shirt_s03', ':default', ':block'], ['shared_pants_s01', 'appearance/pants_s01_m.sat', ':hide']]));
@@ -168,9 +242,9 @@ ok(I.readAppearanceTable({ has: () => false, read: () => Buffer.alloc(0) }).size
 const st = I.itemPackStatus([
   { id: 'a', name: 'A', slots: [['chest1']], icon: 'icons/a.png', fit: { block: ['wookiee_male'] }, parts: [{}] },
   { id: 'b', name: null, slots: null, icon: null, parts: [] },
-  { id: 'c', name: 'C', slots: [['hat']], icon: null, parts: [{}] },
+  { id: 'c', name: 'C', slots: [['hat']], icon: null, parts: [{}], cuts: [{ species: ['rodian_male'], sat: 'x', parts: [{}] }] },
 ]);
-ok(st.items === 3 && st.named === 2 && st.slotted === 2 && st.iconed === 1 && st.fitted === 1 && st.unseen === 1 && !st.missingKeys, 'the counts: named, with slots, with icons, with species rules, worn unseen');
+ok(st.items === 3 && st.named === 2 && st.slotted === 2 && st.iconed === 1 && st.fitted === 1 && st.cut === 1 && st.unseen === 1 && !st.missingKeys, 'the counts: named, with slots, with icons, with species rules, with cuts for other species, worn unseen');
 ok(I.itemPackStatus([{ id: 'old', parts: [{}] }, { id: 'new', slots: null, parts: [] }]).missingKeys === true, 'an entry without a slots key marks the pack as converted before items');
 ok(I.itemPackStatus(undefined as unknown as unknown[]).items === 0, 'no list counts nothing');
 
@@ -210,17 +284,5 @@ c = I.wardrobeChoice(undefined, 'appearance/bracelet_f_s02_l.sat', 'appearance/b
 ok(c.made?.satPath === 'appearance/bracelet_m_s02_l.sat' && !c.took, 'what the template alone gives, after the gender swap, is not counted as taken');
 c = I.wardrobeChoice('appearance/bracelet_m_s02_l.sat', 'appearance/bracelet_f_s02_l.sat', 'appearance/bracelet_f_s02_l.sat', has, wear);
 ok(c.made?.satPath === 'appearance/bracelet_m_s02_l.sat' && c.took, 'the men\'s bracelet from the table counts as taken against the template\'s women\'s mesh');
-
-// The fit written with the entry: the folder's own species wears the entry's sat, so it is never in fit.own (a cut
-// that did not convert and was replaced by the template's, or a cell the gender swap turned to the other suffix).
-const ithRow: Record<string, string> = { 'Object Template Name': 'shared_camo', 'Male Human': ':default', 'Male Ithorian': 'appearance/hat_s04_rod_m.sat', 'Male Wookiee': ':block' };
-ok(JSON.stringify(I.fitFrom(ithRow, 'm', own, has)) === JSON.stringify({ block: ['wookiee_male'], own: { ithorian_male: 'appearance/hat_s04_rod_m.sat' } }), 'fitFrom alone records the folder\'s stripped cut as its own');
-ok(JSON.stringify(I.wardrobeFit(ithRow, 'm', own, has, 'ithorian_male')) === JSON.stringify({ block: ['wookiee_male'] }), 'wardrobeFit leaves the folder\'s own species out of fit.own');
-ok(JSON.stringify(I.wardrobeFit(ithRow, 'm', own, has, 'human_male')) === JSON.stringify(I.fitFrom(ithRow, 'm', own, has)), 'for another folder the Ithorian cut stays in fit.own');
-ok(I.wardrobeFit({ 'Male Ithorian': 'appearance/hat_s04_rod_m.sat' }, 'm', own, has, 'ithorian_male') === undefined, 'a fit left empty by that is undefined, never {}');
-const twoOwn = { 'Male Ithorian': 'appearance/hat_s04_rod_m.sat', "Male Twi'lek": 'appearance/ith_robe_m.sat', 'Male Wookiee': ':block' };
-ok(JSON.stringify(I.wardrobeFit(twoOwn, 'm', own, has, 'ithorian_male')) === JSON.stringify({ block: ['wookiee_male'], own: { twilek_male: 'appearance/ith_robe_m.sat' } }), 'the other species\' own cuts and the block list stay');
-const blockedSelf = { 'Male Human': ':block', 'Male Wookiee': ':hide' };
-ok(JSON.stringify(I.wardrobeFit(blockedSelf, 'm', own, has, 'human_male')) === JSON.stringify({ block: ['human_male'], hide: ['wookiee_male'] }), 'the folder\'s own block or hide verdict is kept');
 
 console.log(`${checks} checks passed`);

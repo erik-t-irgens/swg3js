@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { AssetPack } from './assetPack';
 import type { DayCycle } from './daycycle';
 import { angularRadius, isFlareBody, tintScale, DISC_FILL, GLOW_FILL, MAX_FLARE_SOURCES, STAR_DISC_FILL, STAR_GLOW_FILL } from '../core/fx/flareMath';
-import { environmentBodies, pickSuns, starQuadTurn, sunDirection, type SunPick, type SunRule, type SunStarSprite } from '../space/suns';
+import { environmentBodies, pickSuns, starQuadRoll, starQuadTurn, starQuadTurnInto, sunDirection, sunOfStar, type SunPick, type SunRule, type SunStarGroup, type SunStarSprite } from '../space/suns';
 import type { FxCloudLayer, FxSkyLight } from '../core/fx/lensFlare';
 import { blockShadow, driftScroll, heaviestTwo, MIX_ROWS, type ForcedKind, type WeatherKind } from './weatherSchedule';
 import { CARD_ROWS, readCardRows, type CardSkyRows, type RampRead } from './cardLight.ts';
@@ -359,6 +359,28 @@ interface FlareBody {
   readonly night: boolean;
   /** A space star group whose direction lies inside a planet's disc (setSpaceOccluders): never flares. */
   occluded: boolean;
+  /** Which of the suns it is in a zone in true orbit (`orbitSuns`), whose bodies pass before it: absent everywhere else. */
+  readonly sun?: number;
+}
+
+/** A star of a zone as the lens flare has it, by its pictures. */
+const starFlare = (g: SunStarGroup, sprites: FlareBody['sprites'], color: FlareBody['color']): FlareBody => ({
+  sprites, discRadius: angularRadius(Math.max(g.discSize, g.glowSize), STAR_DISC_FILL), glowRadius: angularRadius(g.glowSize, STAR_GLOW_FILL), weight: g.weight, star: true, color, night: false, occluded: false,
+});
+
+/** What a zone in true orbit turns its sky by (`src/space/zoneFrame.ts`), every array its own and written by it each frame. */
+export interface OrbitSky {
+  /** How many suns light it, and the way to each. */
+  readonly suns: number;
+  readonly sun: Float64Array;
+  /** How much of each sun's picture no body covers, 0 to 1. */
+  readonly seen: Float64Array;
+  /** How much of each sun's light comes through, r, g, b: it dims and reddens as the sun goes down through the air at a world's edge, as on the ships. */
+  readonly through: Float64Array;
+  /** The galaxy's frame in the zone's sky, nine numbers column after column. */
+  readonly stars: Float64Array;
+  /** Written here as the zone is hung: each sun's bright disc, from its middle to its edge, radians. */
+  readonly sunRadius: Float64Array;
 }
 
 export class SwgSky {
@@ -490,6 +512,9 @@ export class SwgSky {
   readonly spaceLightDir: THREE.Vector3 | null = null;
   /** A space zone's stars, each turned once at build time; the group never turns, so they never roll with the camera. */
   private readonly starQuads: { data: SpaceEnvironment['celestials'][number]; quad: StarQuad }[] = [];
+  /** What this zone's sky turns by where it hangs in true orbit, and the star pictures its suns are drawn by (`orbitSuns`); null elsewhere. */
+  private orbit: OrbitSky | null = null;
+  private readonly orbitStars: { readonly quad: StarQuad; readonly at: number; readonly roll: { readonly s: number; readonly c: number } }[] = [];
   /** Which star is the sun here, by which rule, with its companion: null over a planet. Assigned by applySunPick(). */
   private sunPick: SunPick | null = null;
   private sunRule: SunRule = 'glow';
@@ -1549,7 +1574,9 @@ export class SwgSky {
     const alpha = Math.max(L.sunMoonAlpha, THREE.MathUtils.clamp(lightDir.y / 0.08, 0, 1)) * (1 - this.overcast);
     if (space) {
       // Nothing to place: the environment file's bodies were never built here (the constructor), and
-      // the zone's own stars are quads that have stood where the file turns them since it loaded.
+      // the zone's own stars are quads that have stood where the file turns them since it loaded. In true orbit alone they cross
+      // the sky.
+      if (this.orbit !== null) this.placeOrbit(this.orbit);
     } else if (day.isDay) {
       // Pass 2, wave 1: under our sky on WebGPU the sun's pictures are retired (the owner's decision): the air draws each
       // star of the system as a disc (`airSky.ts`), so the sun's two slots are placed unseen; the moons stay.
@@ -1850,6 +1877,8 @@ export class SwgSky {
       // place() put it at dir x SKY_RADIUS in the camera-following group.
       if (lit) o.dir.copy(lit.position).multiplyScalar(1 / SKY_RADIUS);
       o.alpha = lit && this.group.visible && !b.occluded && !(b.night && !nightSuns) ? lit.material.opacity : 0;
+      // In true orbit a sun goes behind a body as its picture does, a part at a time.
+      if (this.orbit !== null && b.sun !== undefined) o.alpha *= this.orbit.seen[b.sun];
       o.discRadius = b.discRadius;
       o.glowRadius = b.glowRadius;
       o.weight = b.weight;
@@ -1857,6 +1886,7 @@ export class SwgSky {
       o.skyDistance = this.flareSkyDistance;
       if (b.color) o.color.copy(b.color);
       else o.color.copy(main).multiplyScalar(k);
+      if (this.orbit !== null && lit) o.color.multiply((lit as StarQuad).material.color);
     }
     return n;
   }
@@ -1871,6 +1901,8 @@ export class SwgSky {
   setSpaceOccluders(discs: readonly { readonly dir: THREE.Vector3; readonly cos: number }[]): void {
     // Kept, so that changing which star is the sun can judge the new sources against them again.
     this.spaceDiscs = discs;
+    // (in true orbit the bodies move, and what they cover of a sun is worked each frame)
+    if (this.orbit !== null) return;
     for (const b of this.flareBodies) {
       if (!b.star || b.sprites.length === 0) continue;
       const d = tmpVec.copy(b.sprites[0].position).normalize();
@@ -1904,9 +1936,9 @@ export class SwgSky {
     for (const g of [pick.sun, pick.companion ?? pick.second]) {
       // A star with no glow lights the zone but has nothing for the flare to draw.
       if (!g || g.glowSize <= 0 || this.flareBodies.length >= MAX_FLARE_SOURCES) continue;
-      const pieces = this.starQuads.filter((s) => s.data.yaw === g.yaw && s.data.pitch === g.pitch).map((s) => s.quad);
+      const pieces = this.quadsOf(g).map((s) => s.quad);
       if (!pieces.length) continue;
-      this.flareBodies.push({ sprites: pieces, discRadius: angularRadius(Math.max(g.discSize, g.glowSize), STAR_DISC_FILL), glowRadius: angularRadius(g.glowSize, STAR_GLOW_FILL), weight: g.weight, star: true, color: color.clone(), night: false, occluded: false });
+      this.flareBodies.push(starFlare(g, pieces, color.clone()));
     }
     this.setSpaceOccluders(this.spaceDiscs);
   }
@@ -1918,9 +1950,109 @@ export class SwgSky {
    */
   setSunRule(rule: SunRule): SunPick | null {
     if (!this.data.space) return null;
+    // (a zone in true orbit is lit by its system's own sun, wherever that stands now: no rule chooses it)
+    if (this.orbit !== null) return this.sunPick;
     this.sunRule = rule;
     this.applySunPick();
     return this.sunPick;
+  }
+
+  /** The pictures a star of the zone is drawn by: those hung where it is. */
+  private quadsOf(g: SunStarGroup): SwgSky['starQuads'] {
+    return this.starQuads.filter((s) => s.data.yaw === g.yaw && s.data.pitch === g.pitch);
+  }
+
+  /**
+   * This zone hangs in true orbit (`src/space/zoneFrame.ts`): from now on its suns cross the sky, and its stars and its painted box
+   * turn with the galaxy. The star that lights the zone is drawn by the pictures it has, moved to where the system's sun is; a
+   * second sun by those of the zone's own companion, else by copies of the first's; no other star of SWG's is drawn, since it
+   * would be a sun that is not there. A sun of SWG's with no disc of its own (Endor's) takes the disc its companion has. Answers
+   * the copies made, for the world to build before a frame meets them. Space only, once a zone, behind its screen.
+   */
+  orbitSuns(sky: OrbitSky): THREE.Object3D[] {
+    const made: THREE.Object3D[] = [];
+    const pick = this.sunPick;
+    if (!this.data.space || !pick) return made;
+    this.orbit = sky;
+    const suns: SwgSky['starQuads'][] = [[], []];
+    for (const g of [pick.sun, pick.companion]) {
+      const k = g ? sunOfStar(g, pick.sun, pick.companion, sky.suns) : -1;
+      if (g && k >= 0) suns[k].push(...this.quadsOf(g));
+    }
+    if (sky.suns > 1 && !suns[1].length) {
+      suns[1] = suns[0].map((s) => {
+        // (a material of its own, since each sun reddens as it goes down)
+        const own = s.quad.material.clone();
+        own.userData.unlit = true;
+        markSkyBehind(own);
+        const quad: StarQuad = new THREE.Mesh(s.quad.geometry, own);
+        quad.renderOrder = s.quad.renderOrder;
+        this.group.add(quad);
+        made.push(quad);
+        return { data: s.data, quad };
+      });
+    }
+    for (const s of this.starQuads) s.quad.visible = false;
+    this.orbitStars.length = 0;
+    const flared = this.flareBodies[0];
+    this.flareBodies.length = 0;
+    suns.forEach((pieces, k) => {
+      for (const s of pieces) {
+        s.quad.visible = true;
+        this.orbitStars.push({ quad: s.quad, at: 3 * k, roll: starQuadRoll(s.data.roll) });
+      }
+      const g = k > 0 ? pick.companion ?? pick.sun : pick.sun;
+      if (!g || !pieces.length || !flared) return;
+      const flare = { ...starFlare(g, pieces.map((s) => s.quad), flared.color), sun: k };
+      sky.sunRadius[k] = flare.discRadius;
+      if (g.glowSize > 0) this.flareBodies.push(flare);
+    });
+    for (const o of [this.skybox, this.stars]) if (o) o.matrixAutoUpdate = false;
+    this.placeOrbit(sky);
+    return made;
+  }
+
+  /** The suns' pictures where they are now, and SWG's painted box and star field turned with the galaxy. A frame makes nothing. */
+  private placeOrbit(sky: OrbitSky): void {
+    for (let i = 0; i < this.orbitStars.length; i++) {
+      const s = this.orbitStars[i];
+      const at = s.at;
+      const p = s.quad.position;
+      p.x = sky.sun[at] * SKY_RADIUS;
+      p.y = sky.sun[at + 1] * SKY_RADIUS;
+      p.z = sky.sun[at + 2] * SKY_RADIUS;
+      // its light as it comes here: how much of it the picture's strength (the flare goes by that too), which colour of it its own
+      const r = sky.through[at];
+      const g = sky.through[at + 1];
+      const b = sky.through[at + 2];
+      const most = r > g ? (r > b ? r : b) : g > b ? g : b;
+      const m = s.quad.material;
+      m.opacity = most;
+      if (most > 0) {
+        const c = m.color;
+        c.r = r / most;
+        c.g = g / most;
+        c.b = b / most;
+      }
+      starQuadTurnInto(sky.sun, at, s.roll, s.quad.quaternion as unknown as { _x: number; _y: number; _z: number; _w: number });
+    }
+    if (this.skybox !== null) this.turnByStars(this.skybox, sky.stars);
+    if (this.stars !== null) this.turnByStars(this.stars, sky.stars);
+  }
+
+  /** One thing about the sky's middle turned by nine numbers, a column after a column. */
+  private turnByStars(o: THREE.Object3D, f: Float64Array): void {
+    const e = o.matrix.elements;
+    e[0] = f[0];
+    e[1] = f[1];
+    e[2] = f[2];
+    e[4] = f[3];
+    e[5] = f[4];
+    e[6] = f[5];
+    e[8] = f[6];
+    e[9] = f[7];
+    e[10] = f[8];
+    o.matrixWorldNeedsUpdate = true;
   }
 
   /** Which star lights this zone and how it was chosen; null over a planet. */

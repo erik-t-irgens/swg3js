@@ -1,6 +1,6 @@
 // What the sky leaves undone (`src/sky/clouds/cloudSaving.ts`, `cloudMarch.ts`' `render`, `cloudResolve.ts`' twin, `airTables.ts`), the
 // game's own code over a stand-in for the card (`cloudSizeRig.ts`):
-//   1. the record and its console's word: all off as shipped, what each word may be, and what is refused said;
+//   1. the record and its console's word: the two the owner kept on as shipped, what each word may be, and what is refused said;
 //   2. when a room counts as shut: off, on at once, on after a while, a door back in view, a journey;
 //   3. the pass on a shut frame: nothing marched, filled in, laid on or moved, no cloud told of, the map, the baked light and the shadow
 //      still made, the give-way sampling nothing; the first frame back begins the history again; a glance away changes nothing;
@@ -48,7 +48,8 @@ const names = (rig: Rig): string => rig.drew.map((x) => x.split(' ')[0].replace(
 
 // ------------------------------------------------------------------------------------------------ 1. the record
 {
-  ok(SAVING.rooms === 0 && SAVING.ground === 0 && SAVING.high === 0 && !SHUT.now, 'every saving that changes what is seen starts off');
+  ok(SAVING.rooms === 1 && SAVING.ground === 1 && SAVING.high === 0 && !SHUT.now, 'the two the owner saw no change from start on, the third off');
+  setSaving({ rooms: 0, ground: 0 });
   const said = setSaving({ rooms: 1, ground: true, high: 'x', linger: 99, slow: 20, lamps: 1 });
   ok(SAVING.rooms === 1 && SAVING.ground === 1 && SAVING.high === 0 && SAVING.linger === 30 && SAVING.slow === 20, 'the console sets what it knows');
   ok(said.length === 3 && /high: x is not a number/.test(said.join()) && /linger: held to 30/.test(said.join()) && /no word 'lamps'/.test(said.join()), `and says what it did not take (${said.join('; ')})`);
@@ -73,7 +74,12 @@ const names = (rig: Rig): string => rig.drew.map((x) => x.split(' ')[0].replace(
     return out;
   };
   shipped();
-  ok(!walk('rrrrrrrrrr').includes('x'), 'off: a room with no way out in view is drawn as ever');
+  setSaving({ rooms: 0 });
+  ok(!walk('r'.repeat(200)).includes('x'), 'off: a room with no way out in view is drawn as ever');
+  setSaving({ rooms: 1 });
+  walk('d');
+  ok(walk('r'.repeat(200)).indexOf('x') === Math.round(SHIPPED.linger * 60), `as shipped it is left out after ${SHIPPED.linger} s with no way out in view`);
+  walk('d');
   setSaving({ rooms: 1, linger: 0 });
   ok(walk('ddrrrdrr') === '..xxx.xx', 'on with no lingering: left out from the first frame no way out is in view to the last, and not the frame one is back');
   ok(walk('rrjjrr') === 'xx..xx', 'a journey or a loading screen leaves nothing out');
@@ -313,6 +319,8 @@ const names = (rig: Rig): string => rig.drew.map((x) => x.split(' ')[0].replace(
   assert.equal(packBands(stack, count, bands), 1);
   assert.equal(bands[0], low);
   CLOUD_FEED.bands = bands;
+  setSaving({ ground: 0 });
+  CLOUD_RU.dc.w = 0.5;
   rig.frame();
   ok(CLOUD_RU.dc.w === 0.5 && names(rig) === 'march,resolve,composite', "off, the plain filling-in is drawn and the frame's word for it is not touched");
   setSaving({ ground: 1 });

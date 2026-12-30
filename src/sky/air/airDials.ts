@@ -12,7 +12,7 @@
 import { PLANETS } from '../../data/planets.ts';
 import type { DialGroup, NumberDial } from '../../ui/dials.ts';
 import { SKY_DIAL_GROUPS } from '../skyDials.ts';
-import { AIR_BLUE_RANGE, AIR_DIAL_RANGE, AIR_FARTHEST, AIR_FARTHEST_RANGE, AIR_OZONE, AIR_OZONE_RANGE, AIR_PAINTED_BLUE, AIR_RAYLEIGH, AIR_RAYLEIGH_RANGE, ALL_DIAL_NAMES, EARTH_POWER, HAZE_RAYS, HAZE_RAYS_RANGE, STAR_WHITE_RANGE, airDialsOf, airStartOf, tuneAirDials } from './airParams.ts';
+import { AIR_BLUE_RANGE, AIR_DIAL_RANGE, AIR_FARTHEST, AIR_FARTHEST_RANGE, AIR_OZONE, AIR_OZONE_RANGE, AIR_PAINTED_BLUE, AIR_RAYLEIGH, AIR_RAYLEIGH_RANGE, ALL_DIAL_NAMES, EARTH_POWER, HAZE_RAYS, HAZE_RAYS_FAR_RANGE, HAZE_RAYS_RANGE, STAR_WHITE_RANGE, airDialsOf, airStartOf, tuneAirDials } from './airParams.ts';
 import { MURK, MURK_NO_LIMIT_KM, MURK_RANGE } from './murkApi.ts';
 import { STAR_WHITE } from '../stars.ts';
 import type { SmokeDials } from '../look/airProfile.js';
@@ -247,6 +247,7 @@ export function hazeGroup(): DialGroup {
       one('murkPatches', 'Patches', MURK_RANGE.patches, 0.05, '', () => MURK.patches, "How much of the murk a gap between two patches takes away; its top rises and sinks with them. 0 is one even sheet, 1 has gaps with nothing in them."),
       one('murkSizeKm', 'Size of the patches', MURK_RANGE.sizeKm, 0.1, 'km', () => MURK.sizeKm, "How far it is from one patch to the next. Small ones fade and wander as you fly: some km off, the haze is worked in cells a quarter of a km wide."),
       one('murkDrift', 'Drift', MURK_RANGE.drift, 0.05, '×', () => MURK.drift, "How fast the patches go by. 1 is the wind the lowest clouds go by, 0 holds them where they are. With the clouds switched off they stand still."),
+      one('raysFar', 'Far trees out of the light', HAZE_RAYS_FAR_RANGE, 0.05, '', () => HAZE_RAYS.far, "What a low sun does to things near the end of the Shadow distance, a great tree 300 m off among them. 0 lays a golden veil over them in which they go under. 1 lets the veil go: they stand clear and dark, and the rays between them are sharper. It works where the God rays do, so not at Low."),
       one('rays', 'Rays in the haze', HAZE_RAYS_RANGE, 0.05, '×', () => HAZE_RAYS.strength, "How strongly shade shows in the air. 1 is real light: the air in the shade of a cloud, a hill or a tower holds only the light that comes from all round, so the sunlit air beside it stands out as rays. 0 is no shade in the air at all, as if nothing stood in the sun's way. 2 takes twice as much out, darker than real air gets. The shade on the ground stays as it is, and a clear day with nothing in the way looks the same at any number."),
     ],
   };

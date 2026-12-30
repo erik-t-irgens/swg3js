@@ -127,9 +127,15 @@ export const GLOW_TUNE = {
   shadeSoft: 1,
   /** The smallest ship that casts one, its longest side in metres: under a landspeeder's, over a person's. */
   shadeLeast: 3,
+  /**
+   * How far behind a ship its shade is whole, metres; from a quarter of that inward there is none. In a cloud one sees some forty metres of it, all of that near the ship, so the shade goes
+   * as the ship sinks in and is back as it climbs out (the owner's word: inside a cloud it can be off). A start for a fighter: from 50 m over a deck its shade is nearly whole. A great ship's
+   * hull reaches farther than this and never comes to it. Nought keeps the shade in the cloud too.
+   */
+  shadeFrom: 60,
 };
 export type GlowDial = keyof typeof GLOW_TUNE;
-export const GLOW_RANGE: Readonly<Record<GlowDial, readonly [number, number]>> = { light: [0, 400], reach: [0.2, 6], shade: [0, 30], shadeSoft: [0, 6], shadeLeast: [0, 200] };
+export const GLOW_RANGE: Readonly<Record<GlowDial, readonly [number, number]>> = { light: [0, 400], reach: [0.2, 6], shade: [0, 30], shadeSoft: [0, 6], shadeLeast: [0, 200], shadeFrom: [0, 300] };
 
 /** The sliders set by their names (`clouds({ tune: { glow: { light: 120 } } })`), each held to its range; words come back for what was refused. */
 export function tuneGlow(o: Record<string, unknown>): string[] {

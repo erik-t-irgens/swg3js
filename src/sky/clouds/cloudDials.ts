@@ -345,13 +345,14 @@ const GLOW_WORDS: Record<GlowDial, DialRow> = {
   shade: ["Ships' shadows on clouds: how dark", 'How dark the shadow of a ship is on the clouds under it. 1 is as dark as in life; 0 is none.', 'shipLight'],
   shadeSoft: ["Ships' shadows on clouds: how soft", "How soft the edge of a ship's shadow on the clouds gets as the ship climbs away from them. 1 is as soft as in life; 0 stays sharp.", 'shipLight'],
   shadeLeast: ["Ships' shadows on clouds: smallest ship", 'How long a ship must be to lay a shadow on the clouds.', 'shipLight'],
+  shadeFrom: ["Ships' shadows on clouds: whole from", 'How far behind the ship its shadow is whole. Nearer it fades, so none is seen inside a cloud. 0 keeps it there too.', 'shipLight'],
 };
 export function glowDialGroup(): DialGroup {
   const dials = (Object.keys(GLOW_TUNE) as GlowDial[]).map((k): NumberDial => {
     const [min, max] = GLOW_RANGE[k];
     const [label, note, place] = GLOW_WORDS[k];
     const key = `tune.glow.${k}`;
-    return { kind: 'number', key, label, note, ...dialMarks(key, place), min, max, step: stepOf(min, max), unit: k === 'shadeLeast' ? 'm' : k === 'reach' ? 'km' : '', get: () => GLOW_TUNE[k], set: (v: number) => tuneGlow({ [k]: v }) };
+    return { kind: 'number', key, label, note, ...dialMarks(key, place), min, max, step: stepOf(min, max), unit: k === 'shadeLeast' || k === 'shadeFrom' ? 'm' : k === 'reach' ? 'km' : '', get: () => GLOW_TUNE[k], set: (v: number) => tuneGlow({ [k]: v }) };
   });
   return { title: 'Ships and bolts on the clouds', dials };
 }

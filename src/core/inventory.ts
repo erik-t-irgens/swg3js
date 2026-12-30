@@ -136,7 +136,6 @@ export function cleanTint(tint: unknown, most = 255, least = TINT_LEAST): Record
 export interface ItemFit {
   block?: string[];
   hide?: string[];
-  own?: Record<string, string>;
 }
 
 /**
@@ -804,23 +803,83 @@ export function lookWithoutGarments(values: Readonly<Record<string, number>>, ga
   return out;
 }
 
+/** A wardrobe entry's meshes: its own, and those of the cuts other species wear it in. */
+export interface CutPiece {
+  parts: readonly { name: string }[];
+  cuts?: readonly { parts: readonly { name: string }[] }[];
+}
+
+/** What `wardrobeFor` reads of a catalogue's entry, and of each of its cuts. */
+interface CutEntry extends CutPiece {
+  id: string;
+  sat?: string | null;
+  cuts?: readonly { species: readonly string[]; sat: string | null; parts: readonly { name: string }[]; colour?: string; dyeCover?: number; variables?: unknown }[];
+}
+
+const views = new WeakMap<object, Map<string, object>>();
+
+/**
+ * A wardrobe as one species reads it: a piece that has a cut of its own for that body (`cuts`: the game's own cuts of a
+ * helmet for a Rodian's head or of a robe for a Wookiee, and those of an entry of ours) carries that cut's meshes and the
+ * colours the cut takes, and everything else is the catalogue's own item, in the same order. The cut it leaves aside,
+ * the piece's own, stays among the entry's `cuts` for no species, so a colour once held on its meshes is still known for
+ * that piece's (`itemMeshes`). Built once a catalogue and species; a catalogue with no such piece is answered as it stands.
+ */
+export function wardrobeFor<W extends { items: readonly CutEntry[] }>(w: W, species: string): W {
+  let bySpecies = views.get(w);
+  if (!bySpecies) views.set(w, (bySpecies = new Map()));
+  let view = bySpecies.get(species) as W | undefined;
+  if (!view) {
+    let own = false;
+    const items = w.items.map((i) => {
+      const cut = i.cuts?.find((c) => c.species.includes(species));
+      if (!cut) return i;
+      own = true;
+      const plain = { species: [], sat: i.sat ?? null, parts: i.parts };
+      return {
+        ...i,
+        sat: cut.sat,
+        parts: cut.parts,
+        ...(cut.colour ? { colour: cut.colour, dyeCover: cut.dyeCover } : {}),
+        ...(cut.variables ? { variables: cut.variables } : {}),
+        cuts: [...i.cuts!, plain],
+      };
+    });
+    bySpecies.set(species, (view = own ? { ...w, items } : w));
+  }
+  return view;
+}
+
+/** Every mesh an item is drawn with on any body: those it is worn in first (`wardrobeFor`), then its other cuts'. */
+export function itemMeshes(item: CutPiece | undefined): string[] {
+  return item ? [...new Set([...item.parts, ...(item.cuts ?? []).flatMap((c) => c.parts)].map((p) => p.name))] : [];
+}
+
+/**
+ * The entry a look's row means among a folder's: the one of its id, else the one drawn with the mesh the row names, in the
+ * cut of any species. Every reader of a look's rows asks here, so a piece found by its mesh is the same piece to all of
+ * them, and goes by that entry's id from there on, never by the row's.
+ */
+export function itemOfRow<T extends CutPiece & { id: string }>(items: readonly T[], id: string, part?: string | null): T | undefined {
+  return items.find((i) => i.id === id) ?? (part ? items.find((i) => itemMeshes(i).includes(part)) : undefined);
+}
+
 /** Every catalogue's garment meshes, worked out once per wardrobe (a wardrobe is one object for the session). */
 const garmentMeshCache = new WeakMap<object, ReadonlySet<string>>();
 
 /**
- * Every mesh a garment is drawn with: every wardrobe item that is not a hairstyle, by its parts' names and those of
- * the cuts other bodies wear it in (the converter's mesh names, which the recipes key a private colour by), and the species pack's own pieces
+ * Every mesh a garment is drawn with: every wardrobe item that is not a hairstyle, on any body (`itemMeshes`: the
+ * converter's mesh names, which the recipes key a private colour by), and the species pack's own pieces
  * (`packParts`, its shirt, trousers and shoes). Neither the body's meshes nor any hair's are among them. A
  * new set each call, which the caller may add to.
  */
-export function garmentMeshesOf(wardrobe: { items: readonly { id: string; kind: string; parts: readonly { name: string }[]; cuts?: readonly { parts: readonly { name: string }[] }[] }[] } | null | undefined, packParts: readonly string[] = []): Set<string> {
+export function garmentMeshesOf(wardrobe: { items: readonly (CutPiece & { id: string; kind: string })[] } | null | undefined, packParts: readonly string[] = []): Set<string> {
   let base = wardrobe ? garmentMeshCache.get(wardrobe.items) : undefined;
   if (wardrobe && !base) {
     const made = new Set<string>();
     for (const it of wardrobe.items) {
       if (it.kind === 'hair' || isHairKey(it.id)) continue;
-      for (const p of it.parts) made.add(p.name);
-      for (const c of it.cuts ?? []) for (const p of c.parts) made.add(p.name);
+      for (const mesh of itemMeshes(it)) made.add(mesh);
     }
     garmentMeshCache.set(wardrobe.items, made);
     base = made;

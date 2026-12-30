@@ -30,7 +30,7 @@ import { dropSkyLooks, warmZoneLooks, wearSkyLooks, type SkyLooksWorn } from '..
 // Pass 2, wave 5 (maker L): bodies wearing his looks drawn whole (`src/sky/bodies/lookBody.ts` through the runtime), which ones
 // (`lookWorld.ts`), and his imported looks in development alone (`privateSky.ts`).
 import { SKY_CARD_REACH, beginLookScreen, lookPlaces, lookScreenHolds, markLookDrawn, motionLookPlaces, placeSpaceBody, putOffWords, skyLookPlans, spaceBodyRadiusOf, spaceLookPlans, zoneHangOf, zoneLookPlans, type LookBodyPlan } from '../sky/bodies/lookWorld.ts';
-import { addedZoneOf, BODIES_PATH, spacePlaceOf, zoneSunMix } from '../sky/look/bodiesFile.ts';
+import { addedZoneOf, BODIES_PATH, spacePlaceOf, swgPutAway, zoneSunMix } from '../sky/look/bodiesFile.ts';
 import { shineWay } from '../sky/bodies/modelBodyMath.ts';
 import { appearanceName, spacePlaceIds } from '../space/spaceAir.ts';
 import { homeBodyOf } from '../space/landingChoice.ts';
@@ -227,6 +227,8 @@ import { joinsTheFight } from '../space/shipCombat.ts';
 import { NpcShipManager } from '../space/npcShips';
 import { ZONE_TIER } from '../space/roster';
 import { SPACE_SKY_TUNE, spaceBodyOrders, spaceBodyStandIn, standingBodyMaxDepth, standingBodyPlace, type StandingBodyPlace } from '../space/suns';
+import { ZoneFrame, standCap } from '../space/zoneFrame.ts';
+import { flyInOrbit } from '../space/orbitDials.ts';
 import { CSM } from 'three/examples/jsm/csm/CSM.js';
 import { ACTOR_LAYER, INTERIOR_LAYER, markActor, type PortalRenderer } from './portalRender';
 import { cullOn, markNarrowRoot } from './portalVis.ts';
@@ -349,6 +351,8 @@ const WATER_SEGMENTS = 200;
 const SWG_MAIN_LIGHT = 2.4;
 const SWG_AMBIENT = 1.3;
 const SWG_FILL = 1.0;
+/** The whole sun, red, green and blue (`World.sunBack`). */
+const WHOLE_SUN = new Float64Array([1, 1, 1]);
 /** The client's fog densities read far thicker here than in the game; planets can override this. */
 const DEFAULT_SWG_FOG_SCALE = 0.08;
 // Interior lights: how many point lights may be live at once (`INTERIOR_LIGHT_CAP`, `roomLights.ts`, which works the room's
@@ -3466,6 +3470,7 @@ export class World {
 
   /** Pass 2, wave 4b (maker C): the planets' air let go (its shells leave the sky group before the group is freed). */
   private dropSpaceRims(): void {
+    this.dropOrbit();
     this.spacePlanetsHung = [];
     // Pass 2, wave 5 (maker L): the planets drawn in their looks let go with their air (their cards leave the group first).
     if (this.spaceLookBodies) {
@@ -3538,9 +3543,10 @@ export class World {
     at.sunY = d.y;
     at.sunZ = d.z;
     const c = this.sun.color;
-    at.sunR = c.r;
-    at.sunG = c.g;
-    at.sunB = c.b;
+    const back = this.sunBack;
+    at.sunR = c.r * back[0];
+    at.sunG = c.g * back[1];
+    at.sunB = c.b * back[2];
     at.dt = dt;
     v.frame(camPos, rt.now.tier);
   }
@@ -3562,11 +3568,17 @@ export class World {
     at.sunZ = d.z;
     const k = this.sun.intensity;
     const c = this.sun.color;
-    at.lightR = c.r * k;
-    at.lightG = c.g * k;
-    at.lightB = c.b * k;
+    const back = this.sunBack;
+    at.lightR = c.r * k * back[0];
+    at.lightG = c.g * k * back[1];
+    at.lightB = c.b * k * back[2];
     at.dt = dt;
-    set.frame(null);
+    set.frame(this.zoneSky !== null ? this.zoneSky.look : null);
+  }
+
+  /** What gives a zone's bodies the whole sun back where the shadow took a part of the ships' light (`ZoneLight.back`): one, where none did. */
+  private get sunBack(): Float64Array {
+    return this.zoneSky !== null ? this.zoneSky.light.back : WHOLE_SUN;
   }
 
   private spaceRimsFrame(rims: GpuSpaceRimSet, camera: THREE.PerspectiveCamera): void {
@@ -3575,20 +3587,22 @@ export class World {
     at.sunX = d.x;
     at.sunY = d.y;
     at.sunZ = d.z;
-    const k = this.sun.intensity;
+    // (a zone in true orbit lights its bodies by its own word: SWG's that the owner brought back have their shells)
+    const k = this.zoneSky !== null ? this.sun.intensity * this.zoneSky.orbit.bright : this.sun.intensity;
     const c = this.sun.color;
-    at.lightR = c.r * k;
-    at.lightG = c.g * k;
-    at.lightB = c.b * k;
+    const back = this.sunBack;
+    at.lightR = c.r * k * back[0];
+    at.lightG = c.g * k * back[1];
+    at.lightB = c.b * k * back[2];
     const h = this.hemi.intensity;
     const s = this.hemi.color;
     const g = this.hemi.groundColor;
-    at.skyR = s.r * h;
-    at.skyG = s.g * h;
-    at.skyB = s.b * h;
-    at.groundR = g.r * h;
-    at.groundG = g.g * h;
-    at.groundB = g.b * h;
+    at.skyR = s.r * h * back[0];
+    at.skyG = s.g * h * back[1];
+    at.skyB = s.b * h * back[2];
+    at.groundR = g.r * h * back[0];
+    at.groundG = g.g * h * back[1];
+    at.groundB = g.b * h * back[2];
     // The fill light as it shines: from its place toward its target, its colour times its intensity.
     const fp = this.fill.position;
     const ft = this.fill.target.position;
@@ -3804,15 +3818,16 @@ export class World {
      * a cap of a sphere centred where this group is, which is the camera: every point of it is the same distance off in every
      * direction, and it covers exactly the body's own angle and nothing else on the screen. `distance` its true distance (the
      * owner's, set in the space body viewer, else the length of its direction in the zone's file), which ranks its draw order among
-     * the zone's bodies below (`spaceBodyOrders`).
+     * the zone's bodies below (`spaceBodyOrders`). `shared` the one cap of the bodies that move (`standCap`), which is placed and
+     * stretched each frame; none, and the body has one cut to its own width.
      */
-    const hangOnSky = (mesh: THREE.Mesh, dir: THREE.Vector3, radius: number, distance: number, name: string): void => {
+    const hangOnSky = (mesh: THREE.Mesh, dir: THREE.Vector3, radius: number, distance: number, name: string, shared: THREE.BufferGeometry | null = null): THREE.Mesh => {
       hungAt.push({ mesh, distance, dir, name });
       const stand = spaceBodyStandIn(radius, SPACE_BODY_DISTANCE);
       standAt = stand.distance;
       const rings = Math.max(4, Math.round(STAND_IN_SEGMENTS / 4));
       const angle = Math.min(Math.PI, stand.halfAngle / Math.cos(Math.PI / STAND_IN_SEGMENTS));
-      const cap = new THREE.Mesh(new THREE.SphereGeometry(stand.distance, STAND_IN_SEGMENTS, rings, 0, Math.PI * 2, 0, angle), depthStandIn);
+      const cap = new THREE.Mesh(shared ?? new THREE.SphereGeometry(stand.distance, STAND_IN_SEGMENTS, rings, 0, Math.PI * 2, 0, angle), depthStandIn);
       // The cap is built about +Y and turned onto the body's direction; it stands at the group's
       // own origin, which every frame puts back on the camera.
       cap.quaternion.setFromUnitVectors(capAxis, dir);
@@ -3822,12 +3837,23 @@ export class World {
       // The disc it covers on the sky, for the lens flare (SwgSky.setSpaceOccluders).
       const sin = Math.min(1, radius / SPACE_BODY_DISTANCE);
       discs.push({ dir: dir.clone(), cos: Math.sqrt(1 - sin * sin) });
+      return cap;
     };
     // Pass 2, wave 5 (maker L): the owner's Save to game read first on WebGPU, for a space place he moved or sized (`spacePlaceOf`).
     if (GPU.webgpu && !(await this.awaitBodiesRead(token))) return;
     const placeIds = GPU.webgpu ? spacePlaceIds(this.packId, data.planets.map((q) => q.appearance)) : null;
+    // What hangs in this zone besides the pack's own bodies (`zoneHangOf`): those the owner added in the space body viewer, those of
+    // the zone's star system where he hangs them, and the station every player's game has over Endor. They are this load's own list,
+    // never the pack's (`data` is the System Map's too), hung after its rows so those keep their order to the last. Asked before
+    // those rows hang, since it says which of them do not (`gone`: SWG's own that the owner put away).
+    const hang = GPU.webgpu ? await zoneHangOf(this.packId, this.day.fixed ?? this.day.lightDir, sharedClock.now()) : null;
+    if (token !== this.loadToken) return;
+    // A zone in true orbit: what moves its sky, and the one cap every moving body's depth is written by (`src/space/zoneFrame.ts`).
+    const zone = hang?.orbit ? new ZoneFrame(hang.orbit, SPACE_BODY_DISTANCE, spaceBodyStandIn(0, SPACE_BODY_DISTANCE).distance, SWG_MAIN_LIGHT) : null;
+    const zoneCap = zone ? standCap() : null;
     const bodyDirs: { name: string; dir: THREE.Vector3 }[] = [];
     for (const p of data.planets) {
+      if (hang && placeIds && hang.gone.has(placeIds[data.planets.indexOf(p)])) continue;
       // The direction is in the game's own coordinates, mirrored in X like everything converted.
       const dir = new THREE.Vector3(-p.direction[0], p.direction[1], p.direction[2]);
       if (dir.lengthSq() < 1) continue;
@@ -3849,7 +3875,9 @@ export class World {
       // frame; one hung on the sky is built at the sky's reach and never moves again.
       const stands = p.place === 'world' && Array.isArray(p.at) && typeof p.radius === 'number' && p.radius > 0;
       const radius = stands ? (p.radius as number) : moved?.size !== undefined ? spaceBodyRadiusOf(moved.size, SPACE_BODY_DISTANCE) : SPACE_BODY_SIZE * p.size;
-      const mesh = new THREE.Mesh(new THREE.SphereGeometry(radius, 48, 32), new THREE.MeshLambertMaterial({ map: tex ?? undefined, color: tex ? 0xffffff : 0x8a97a6, fog: false, depthWrite: false }));
+      const plain = zone ? GPU.rt!.lookBodies.plain(tex ? 0xffffff : 0x8a97a6, tex) : null;
+      if (plain) zone!.hangStill(plain);
+      const mesh = new THREE.Mesh(new THREE.SphereGeometry(radius, 48, 32), plain ? plain.material : new THREE.MeshLambertMaterial({ map: tex ?? undefined, color: tex ? 0xffffff : 0x8a97a6, fog: false, depthWrite: false }));
       mesh.position.copy(dir).multiplyScalar(SPACE_BODY_DISTANCE);
       mesh.renderOrder = -4;
       mesh.frustumCulled = false;
@@ -3885,27 +3913,29 @@ export class World {
       }
       hangOnSky(mesh, dir, radius, moved?.distance ?? Math.sqrt(p.direction[0] ** 2 + p.direction[1] ** 2 + p.direction[2] ** 2), bodyDirs[bodyDirs.length - 1].name);
     }
-    // What hangs in this zone besides the pack's own bodies (`zoneHangOf`): those the owner added in the space body viewer, those of
-    // the zone's star system where he hangs them, and the station every player's game has over Endor. They are this load's own list,
-    // never the pack's (`data` is the System Map's too), hung after its rows so those keep their order to the last; a sphere in its
-    // look's own colour is what each is until its look is drawn, and all of one whose look is not ready on this screen.
-    const hang = GPU.webgpu ? await zoneHangOf(this.packId, this.day.fixed ?? this.day.lightDir, sharedClock.now()) : null;
-    if (token !== this.loadToken) {
-      this.disposeSpaceBodies(group);
-      return;
-    }
+    // The zone's own list after them: a sphere in its look's own colour is what each is until its look is drawn, and all of one
+    // whose look is not ready on this screen. In true orbit it is built as wide as it is ever seen and scaled to what it is now,
+    // and lit by its own star, since the scene's lamp there is what the world's shadow leaves the ships (`plainBody.ts`).
     const added: typeof rimBodies = [];
     hang?.rows.forEach((row, index) => {
       const dir = new THREE.Vector3(row.dir.x, row.dir.y, row.dir.z).normalize();
-      const radius = spaceBodyRadiusOf(row.size, SPACE_BODY_DISTANCE);
-      const mesh = new THREE.Mesh(new THREE.SphereGeometry(radius, 48, 32), new THREE.MeshLambertMaterial({ color: row.colour, fog: false, depthWrite: false }));
+      const wide = zone ? zone.orbit.largest[index] : row.size;
+      const radius = spaceBodyRadiusOf(wide, SPACE_BODY_DISTANCE);
+      const plain = zone ? GPU.rt!.lookBodies.plain(row.colour, null) : null;
+      // (a body that fills the view shows the corners of a ball that serves a small one)
+      const fine = zone && wide > 20 ? 2 : 1;
+      const mesh = new THREE.Mesh(new THREE.SphereGeometry(radius, 48 * fine, 32 * fine), plain ? plain.material : new THREE.MeshLambertMaterial({ color: row.colour, fog: false, depthWrite: false }));
       mesh.position.copy(dir).multiplyScalar(SPACE_BODY_DISTANCE);
       mesh.frustumCulled = false;
       group.add(mesh);
       const name = row.world ? `planet_${row.world}` : row.id;
-      bodyDirs.push({ name, dir: dir.clone() });
-      added.push({ mesh, radius, index, distance: row.distance });
-      hangOnSky(mesh, dir, radius, row.distance, name);
+      const way = dir.clone();
+      bodyDirs.push({ name, dir: way });
+      const hung = { mesh, radius, index, distance: row.distance };
+      added.push(hung);
+      const moves = zone !== null && zone.moves(index);
+      const stand = hangOnSky(mesh, dir, radius, row.distance, name, moves ? zoneCap : null);
+      if (zone) zone.hang(index, { mesh, dir: way, disc: discs.length - 1, stand: moves ? stand : null, plain, brightness: row.brightness, hung });
     });
     // The system's belts among the zone's own stars, their band built before a frame meets it as the bodies are below.
     const belts = hang?.belts ? this.skyNight?.standBelts(hang.belts) : null;
@@ -3915,6 +3945,11 @@ export class World {
     // looks' cards and the air's shells made below take their body's order.
     const orders = spaceBodyOrders(hungAt.map((h) => h.distance));
     for (let i = 0; i < hungAt.length; i++) hungAt[i].mesh.renderOrder = orders[i];
+    // In true orbit what stands still is drawn after what moves, and what moves is ordered again each frame.
+    if (zone) {
+      zone.rank(hungAt);
+      zone.place();
+    }
     // Pass 2, wave 4b (maker C): on WebGPU each planet with air gains it round it (`src/space/spaceRims.ts`), its two shells
     // hung beside it in this group before the group is built below; the owner's Save to game read first (a look's own air).
     // Its shells leave the group before the group is freed (the shells' geometry and graphs are the session's).
@@ -3936,7 +3971,8 @@ export class World {
       try {
         const fov = this.camera?.fov ?? 60;
         const planned = spaceLookPlans(this.packId, appearances, rimBodies, group, fov);
-        if (hang) planned.push(...zoneLookPlans(hang.rows, added, group, fov, (k) => GPU.rt!.lookBodies.presetFor(k)));
+        const own = hang ? zoneLookPlans(hang.rows, added, group, fov, (k) => GPU.rt!.lookBodies.presetFor(k)) : [];
+        planned.push(...(zone ? zone.plans(own) : own));
         // A station takes the light of the world it hangs over: the zone's own (Endor in Endor's zone), where it hangs one.
         const home = homeBodyOf(hungAt, [this.planet.space ?? '', ...planetsBelow(this.planet).map((p) => p.id)]);
         for (let i = 0; i < planned.length && home; i++) {
@@ -3982,6 +4018,10 @@ export class World {
     for (const b of standing) this.spaceWorldBodies.push(b);
     this.scene.add(group);
     markActor(group);
+    // Pass 3, row 23c: the eye in space meters the view by them (`spaceStars.ts`: each lit body's share of what is seen), and a zone
+    // in true orbit writes them anew each frame, from its first step on.
+    setSpaceDiscs(discs);
+    if (zone) this.flyOrbit(zone);
     // On WebGPU the planets are built as they are hung, before a frame meets them (a jump's swap has no screen over them).
     if (GPU.webgpu) this.gpuMadeNow([group]);
     // A star behind a planet must not flare through it: the body itself writes no depth, and its
@@ -3990,8 +4030,53 @@ export class World {
     // Pass 2, wave 2 (maker B): on WebGPU the reflections' capture draws the planets too, its copies of them built as they hang.
     if (GPU.webgpu) this.gpuCaptureMore();
     console.info(`space: ${discs.length} planets and moons in the sky, each writing its depth ${Math.round(standAt)} m out`);
-    // Pass 3, row 23c: and the eye in space meters the view by them (`spaceStars.ts`: each lit body's share of what is seen).
-    setSpaceDiscs(discs);
+  }
+
+  /**
+   * What moves this zone's sky where it hangs in true orbit (`src/space/zoneFrame.ts`): its world turning under it, its sun rising
+   * and setting behind it, its moons going round. Null in every other zone and on every ground.
+   */
+  zoneSky: ZoneFrame | null = null;
+
+  /**
+   * A zone in true orbit flown in from here on, behind its screen: the day is its world's own, on the clock every player reads (the
+   * zone's motion alone, never the ground's record `SKY_MOTION`), the sky stands at this moment, and its suns, its stars and its
+   * painted box are the zone's to turn.
+   */
+  private flyOrbit(zone: ZoneFrame): void {
+    this.zoneSky = zone;
+    this.day.follow(zone.orbit.motion);
+    // (twice: the day's count, which the zone is stepped to, and then the sun that step has just moved)
+    this.day.update(0, false);
+    this.stepOrbit(zone);
+    this.day.update(0, false);
+    const made = this.swgSky?.orbitSuns(zone.sky) ?? [];
+    if (GPU.webgpu && made.length) this.gpuMadeNow(made);
+    this.skyNight?.turnBy(zone.sky.stars);
+    flyInOrbit(this.planet.name, zone.orbit);
+    console.info(`space: ${this.planet.name} hangs in true orbit ${zone.orbit.height.toFixed(2)} radii over ${zone.orbit.rows[0].name}, ${zone.orbit.n} bodies`);
+  }
+
+  /** The zone left: its light, its day and its stars are nobody's. */
+  private dropOrbit(): void {
+    const zone = this.zoneSky;
+    if (!zone) return;
+    this.zoneSky = null;
+    SEE_THROUGH_IN.left = null;
+    this.skyNight?.turnBy(null);
+    if (this.day.motion === zone.orbit.motion) this.day.follow(null);
+    flyInOrbit('', null);
+  }
+
+  /** Once a frame before the day reads its light: everything moved to the day's moment, the way to the sun written into the very vector the day holds. */
+  private stepOrbit(zone: ZoneFrame): void {
+    zone.step(this.day);
+    const to = this.swgSky?.spaceLightDir;
+    if (!to) return;
+    const from = zone.orbit.sun;
+    to.x = from[0];
+    to.y = from[1];
+    to.z = from[2];
   }
 
   /**
@@ -4232,7 +4317,7 @@ export class World {
       const systems = sky.data.space ? null : (SKY_BODIES.file as { systems?: SystemsRecord } | null)?.systems;
       const stand = skyOurs() ? systemWorldOf(systems, this.editKey, basePack) : { world: basePack, lent: null };
       useSystemSuns(systems, stand.world, this.planet.id, sky.data);
-      this.followMotion(sky.data.space ? null : skyMotionFor(systems, stand.world, this.planet.id, sky.data, stand.lent), sky);
+      this.followMotion(sky.data.space ? null : skyMotionFor(systems, stand.world, this.planet.id, sky.data, stand.lent, swgPutAway(basePack)), sky);
       // (the sky round's fixer) the applied system's bodies' bake kits asked now, never awaited, so they compile beside the
       // world's loading (the air's fit, the clouds, the night) rather than after it: the screen's start warms the looks of SWG's
       // places alone, and Mustafar's giants' kits were asked only once the bodies were planned, near the screen's end
@@ -4579,6 +4664,8 @@ export class World {
     }
     I.sun = AIR_UNITS.scene;
     I.dt = dt;
+    if (this.zoneSky !== null) I.left = this.zoneSky.light.sun;
+    else I.left = 1;
     spaceStarsRun();
     night.frame();
     sky.spaceSkyOurs(night.group.visible, SPACE_STARS.nebula);
@@ -6124,6 +6211,7 @@ export class World {
     const i = SEE_THROUGH_IN;
     i.floor = AIR_TUNE.seeThrough.floor;
     i.none = L === null || !!this.planet?.space;
+    i.left = this.zoneSky !== null ? this.zoneSky.light.left : null;
     if (L !== null) {
       i.ambient[0] = L.ambient.r;
       i.ambient[1] = L.ambient.g;
@@ -6254,6 +6342,14 @@ export class World {
     const s2 = AIR.frame.sun2Dir;
     if (GPU.webgpu && this.secondSunUp) this.fill.position.set(playerPos.x + s2.x * 200, playerPos.y + s2.y * 200, playerPos.z + s2.z * 200);
     else this.fill.position.set(playerPos.x - (d.x / h) * 140, playerPos.y + 140, playerPos.z - (d.z / h) * 140);
+    // In true orbit the fill is the world's own shine, from where the world hangs (its strength by the lit part of it, `ZoneLight`).
+    if (this.zoneSky !== null) {
+      const w = this.zoneSky.orbit.dir;
+      const p = this.fill.position;
+      p.x = playerPos.x + w[0] * 200;
+      p.y = playerPos.y + w[1] * 200;
+      p.z = playerPos.z + w[2] * 200;
+    }
     this.fill.target.position.copy(playerPos);
     const fog = this.scene.fog as THREE.FogExp2;
     fog.color.copy(L.fog);
@@ -12980,6 +13076,7 @@ export class World {
     perf.end(SEC.particles);
     this.updateInterior(playerPos);
     perf.begin(SEC.sky);
+    if (this.zoneSky !== null) this.stepOrbit(this.zoneSky);
     this.day.update(dt, fastTime);
     // The cloud shadows' drift, on the clock the weather reads, so everybody's clouds stand over the same ground.
     // The frame's one read of it, shared with the rooms' flickering lights (`readWalk`).
@@ -13021,7 +13118,12 @@ export class World {
           this.lookBodies.frame(SKY_MOTION.now);
         }
         this.applySwgLighting(L, playerPos);
-      } else this.applySwgLighting(this.swgSky.update(this.day, camPos, dt), playerPos);
+      } else {
+        const L = this.swgSky.update(this.day, camPos, dt);
+        // In true orbit: what the world's shadow leaves the ships of it.
+        if (this.zoneSky !== null) this.zoneSky.lit(L);
+        this.applySwgLighting(L, playerPos);
+      }
       // Pass 3, row 23c: a space zone's own stars and Milky Way after its sky's frame (no air: the eye's adaptation to the view).
       if (this.skyNight !== null && this.skyAir === null && this.planet.space) this.spaceNightFrame(dt);
       this.refreshEnvironment(dt);

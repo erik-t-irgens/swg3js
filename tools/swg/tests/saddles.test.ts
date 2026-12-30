@@ -512,7 +512,10 @@ else {
     const o = saddleStatus(own, has);
     ok(o.onHardpoint === own.filter((c) => c.mount).length && o.stale.length === 0 && o.missingFiles.length === 0, `${o.onHardpoint} of ours, each on its own saddle hardpoint, its file in the pack`);
     const s = saddleStatus(creatures.filter((c) => !c.id.startsWith('ours_')), has);
-    const onHardpoint = late ? 36 : 22;
+    // The tulrus is one more, in a pack converted since its template is the one that names its body.
+    const tulrus = creatures.find((c) => c.id === 'tulrus');
+    if (tulrus) ok(tulrus.saddle?.joint === 'spine' && tulrus.saddle.from === 'appearance/tulrus.sat' && tulrus.riderPose === 'saddle_body3_wide', `the tulrus wears its saddle on its own hardpoint and is ridden in the wide seat (${tulrus.saddle?.joint}, ${tulrus.riderPose})`);
+    const onHardpoint = (late ? 36 : 22) + (tulrus ? 1 : 0);
     ok(s.onHardpoint === onHardpoint && s.guessed === 25 && s.rider === 1 && s.none === 4 && s.wild === 5 && s.stale.length === 0, `status: ${s.onHardpoint} on the hardpoint, ${s.guessed} guessed, ${s.rider} rider, ${s.none} none, ${s.wild} wild, ${s.stale.length} stale (${onHardpoint}/25/1/4, 5, 0)`);
     ok(s.missingFiles.length === 0, 'every saddle file is in the pack');
     // 12. Every hp:saddle and hp:player composed at the idle's first keys stands upright, faces the nose and is above the floor.

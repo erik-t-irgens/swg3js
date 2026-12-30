@@ -224,18 +224,20 @@ const PRE_WAVE = 'c3d619d';
         { variable: 'index_color_skin', private: true, default: 0 },
         { variable: 'index_color_lips', private: true, default: 1 },
       ]),
-      recipe('jacket_m_l0', [
-        { variable: 'index_color_1', private: true, default: 0 },
-        { variable: 'index_color_2', private: true, default: 0 },
-      ]),
+      ...['jacket_m_l0', 'jacket_rod_m_l0'].map((mesh) =>
+        recipe(mesh, [
+          { variable: 'index_color_1', private: true, default: 0 },
+          { variable: 'index_color_2', private: true, default: 0 },
+        ]),
+      ),
     ],
   };
   const gl = globalThis as unknown as Record<string, unknown>;
   const wasFetch = gl.fetch;
   gl.fetch = async (url: string) =>
     /customize\.json$/.test(String(url)) ? { ok: true, status: 200, headers: { get: () => 'application/json' }, json: async () => JSON.parse(JSON.stringify(file)) } : { ok: false, status: 404, headers: { get: () => 'text/html' }, json: async () => null };
-  /** A body of the test's: the real customizer over the recipes above, its meshes active as it wears them. */
-  const body = async (dir: string) => {
+  /** A body of the test's: the real customizer over the recipes above, its meshes active as it wears them, the jacket by the mesh its species wears it in. */
+  const body = async (dir: string, mesh = 'jacket_m_l0') => {
     const cz = new Customizer(async () => null);
     await cz.addSource(dir);
     const mats = new Set(['test_body_l0_mat', 'test_head_l0_mat']);
@@ -252,15 +254,16 @@ const PRE_WAVE = 'c3d619d';
         status: () => [
           { name: 'test_body_l0', worn: true, body: true, meshNames: ['test_body_l0'] },
           { name: 'test_head_l0', worn: true, body: true, meshNames: ['test_head_l0'] },
-          ...(jacket ? [{ name: 'test_jacket', worn: true, body: false, meshNames: ['jacket_m_l0'] }] : []),
+          ...(jacket ? [{ name: 'test_jacket', worn: true, body: false, meshNames: [mesh] }] : []),
         ],
         setMorph: () => true,
         wearItemFrom: async () => {
           jacket = true;
-          mats.add('jacket_m_l0_mat');
+          mats.add(`${mesh}_mat`);
           cz.invalidate();
-          return true;
+          return 'test_jacket';
         },
+        meshesOf: (key: string) => (jacket && key === 'test_jacket' ? [mesh] : []),
       },
     };
   };
@@ -287,6 +290,13 @@ const PRE_WAVE = 'c3d619d';
   const c = await body('/three/');
   await dressLook(c.fig as never, { id: 'own:test', ...rested }, '/');
   ok(eyes(c.cz) === 0 && jacketCol(c.cz, 'index_color_2') === 5, `and dressed again the eyes stand at their own colour, the jacket untouched (eyes ${eyes(c.cz)})`);
+  // The same entry on a body whose species has a cut of its own of the jacket: the row names the human mesh, and the colours
+  // go onto the mesh really worn, whether the row names the jacket or only its mesh.
+  for (const [dir, item] of [['/four/', 'test_jacket'], ['/five/', 'a_name_no_folder_has']]) {
+    const d = await body(dir, 'jacket_rod_m_l0');
+    await dressLook(d.fig as never, { ...entry, outfit: [{ ...entry.outfit[0], item }] }, '/');
+    ok(valueOf(d.cz.values, 'index_color_1', 0, true, 'jacket_rod_m_l0') === 1 && jacketCol(d.cz, 'index_color_1') === 0, `a species' own cut of a piece takes the colours the row gives the piece (${item})`);
+  }
   gl.fetch = wasFetch;
 }
 
@@ -294,7 +304,7 @@ const PRE_WAVE = 'c3d619d';
 // folder it was put on from, its own meshes and colours, never the own wardrobe's cut of the same id.
 {
   const own = [{ id: 'robe_s04', name: 'Robe', parts: [{ name: 'robe_s04_m_l0' }], fit: { block: ['human_male'] } as ItemFit }];
-  const female = [{ id: 'robe_s04', name: 'Robe', parts: [{ name: 'robe_s04_f_l0' }], fit: null }, { id: 'veil', parts: [{ name: 'veil_f_l0' }] }];
+  const female = [{ id: 'robe_s04', name: 'Robe', parts: [{ name: 'robe_s04_f_l0' }], fit: null }, { id: 'veil', parts: [{ name: 'veil_twk_f_l0' }], cuts: [{ parts: [{ name: 'veil_f_l0' }] }] }];
   const items = new DresserItems('wardrobe/human_male', own);
   items.addFolder('wardrobe/human_female', female);
   items.notePiece({ item: 'robe_s04', part: 'robe_s04_f_l0', wardrobe: 'wardrobe/human_female' });

@@ -10,8 +10,8 @@
 //
 // **What draws from it** (pass 2, wave 4b, maker A): a place's look is what its body wears (`lookPictures.ts`'s `lookOfPlace`,
 // baked on the card behind the screen, `skyLooks.ts`), and a ground world's saved air is that world's air (`applyFileAir`,
-// behind the screen before the world's air is made), so its ground sky, its rim seen from another world and its rim from
-// orbit change together. The applied systems wait for wave 5.
+// behind the screen before the world's air is made): the sky from its ground, and the world seen from space where the look it wears
+// there names no air of its own. The applied systems wait for wave 5.
 //
 // **How the viewer's air dials reach the game** (`gameAirOf`; the README says it for the owner too). A viewer dial with a twin
 // among the game's own air dials sets that dial exactly as the live dial would (`tuneAirDials`):
@@ -46,7 +46,7 @@ import { fetchPublic } from '../../world/packFiles.ts';
 import { AIR_DIAL_RANGE, AIR_FILE_FIELD_NAMES, AIR_SAVED, airDialsOf, setAirFileFields, setClearDay, tuneAirDials, type AirFileFields } from '../air/airParams.ts';
 import { SMOKE_DIAL_NAMES } from './airProfile.js';
 import { HELD_DISTANCE_KM } from '../bodies/heldBodies.ts';
-import { ADDED_RANGE, SPACE_LIGHTS, cleanLight, cleanZoneWays, type ChosenLight, type ZoneWay } from '../system/zoneWays.js';
+import { ADDED_RANGE, SPACE_LIGHTS, cleanLight, cleanSwgAway, cleanZoneWays, swgIsAway, type ChosenLight, type SwgAway, type ZoneWay } from '../system/zoneWays.js';
 import { linearToSrgb, pickZoneSun, srgbToLinear } from '../system/places.js';
 import { modelLook } from './looks.js';
 import type { SkyData } from '../../world/sky.ts';
@@ -137,6 +137,13 @@ export interface BodiesFile {
   grounds: Record<string, string>;
   /** How each space zone he changed is filled besides SWG's own bodies (`zoneWays.js`); none for a zone nobody touched. */
   zoneWays: Record<string, ZoneWay>;
+  /** SWG's own placements put away or brought back, in every sky or in one (`swgPutAway`); absent where he said nothing of them. */
+  swgAway?: SwgAway;
+}
+
+/** Whether SWG's own placements are put away in a sky: a ground's by its sky's id (its pack), a zone's by its own. */
+export function swgPutAway(sky: string): boolean {
+  return swgIsAway(SKY_BODIES.file?.swgAway, sky);
 }
 
 /** Row 23d: one body of a zone of his, as its page of the viewer has it (its start with his edits over it) and its name. */
@@ -500,8 +507,10 @@ export function cleanBodiesFile(raw: unknown): { file: BodiesFile | null; why: s
     if (/^[a-z0-9_]{1,40}$/.test(world) && !world.startsWith('space_') && typeof zone === 'string' && (zone === '' || ADDED_ZONE.test(zone))) grounds[world] = zone;
     else count.dropped++;
   }
+  const swgAway = cleanSwgAway(raw.swgAway, count);
   const file: BodiesFile = {
     zoneWays: cleanZoneWays(raw.zoneWays, count),
+    ...(swgAway ? { swgAway } : {}),
     version,
     made: typeof raw.made === 'string' && raw.made.length <= 40 ? raw.made : '',
     credits: typeof raw.credits === 'string' ? raw.credits.replace(/[\u0000-\u001f]/g, ' ').slice(0, 200) : '',
@@ -592,7 +601,8 @@ export function bodiesReport(): Record<string, unknown> {
           places: Object.keys(f.places),
           zones: Object.fromEntries(Object.entries(f.zones).map(([z, d]) => [z, Object.keys(d.bodies)])),
           grounds: { ...f.grounds },
-          zoneWays: Object.fromEntries(Object.entries(f.zoneWays).map(([z, w]) => [z, { way: w.way ?? 'swg', own: Object.keys(w.system?.bodies ?? {}), added: Object.keys(w.added ?? {}), hide: w.hide ?? [], sun: !!w.sun }])),
+          zoneWays: Object.fromEntries(Object.entries(f.zoneWays).map(([z, w]) => [z, { way: w.way ?? 'swg', own: Object.keys((w.way === 'orbit' ? w.orbit?.bodies : w.system?.bodies) ?? {}), ...(w.way === 'orbit' ? { orbit: { ...w.orbit, bodies: undefined } } : {}), added: Object.keys(w.added ?? {}), hide: w.hide ?? [], sun: !!w.sun }])),
+          swgAway: f.swgAway ?? null,
           dropped: SKY_BODIES.dropped,
         }
       : null,

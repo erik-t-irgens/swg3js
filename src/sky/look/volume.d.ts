@@ -22,6 +22,9 @@ export class VolumeSet {
   static keyOf(gen: Record<string, unknown>): string;
 }
 
+/** The bake's program asked for ahead of its first draw, once a session; answers its material, whose landing is waited on, once asked. */
+export function warmVolumeBake(renderer: unknown): Promise<object>;
+
 /** One volume on a stage: its sphere, its two materials (live and baked), its storm clock. */
 export interface BuiltVolume {
   V: Record<string, any>;

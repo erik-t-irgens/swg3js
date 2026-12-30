@@ -152,8 +152,10 @@ export interface GlowShape<N> {
  *
  * What is lost of the light goes with how much of the sun is hidden, a little fast at first (`fast`): that is how a small ship's shade is seen at all. For a great ship, whose shade is whole
  * long before the sun is, it would put the edge a good way outside the ship's own outline and make it hard, so it is held to a small ship's.
+ *
+ * `from` is how far behind the ship its shade is whole, metres, and from a quarter of that inward there is none (`GLOW_TUNE.shadeFrom`).
  */
-export function shadeOnOf<N>(o: SheetOps<N>, px: N, py: N, pz: N, lx: N, ly: N, lz: N, wide: N, S: GlowShape<N>, read: (x: N, y: N) => N): N {
+export function shadeOnOf<N>(o: SheetOps<N>, px: N, py: N, pz: N, lx: N, ly: N, lz: N, wide: N, from: N, S: GlowShape<N>, read: (x: N, y: N) => N): N {
   const K = OUTLINE;
   const qx = o.keep(o.sub(px, S.cx));
   const qy = o.keep(o.sub(py, S.cy));
@@ -178,8 +180,9 @@ export function shadeOnOf<N>(o: SheetOps<N>, px: N, py: N, pz: N, lx: N, ly: N, 
   };
   const share = o.clamp01(o.mul(o.sub(o.mul(over, o.mul(size, size)), o.k(1)), o.k(1 / 3)));
   const hidden = o.mul(o.mix(picture(level, size), picture(o.add(level, o.k(1)), o.mul(size, o.k(0.5))), share), o.min(o.div(o.k(4 ** (K.levels - 1)), over), o.k(1)));
-  // (Nothing before the ship, toward the light.)
-  return o.mul(o.mul(S.dark, o.sub(o.k(1), o.exp(o.mul(o.sub(o.k(0), S.fast), hidden)))), o.clamp01(o.div(behind, o.mul(S.texel, o.k(GLOW_FIXED.shadeWhole)))));
+  // (Nothing before the ship, toward the light, nor in the cloud the ship itself is in.)
+  const past = o.smoothstep(o.mul(from, o.k(0.25)), o.max(from, o.k(1e-3)), behind);
+  return o.mul(o.mul(o.mul(S.dark, o.sub(o.k(1), o.exp(o.mul(o.sub(o.k(0), S.fast), hidden)))), o.clamp01(o.div(behind, o.mul(S.texel, o.k(GLOW_FIXED.shadeWhole))))), past);
 }
 
 /** A flash as the rules read it: its middle and one over its radius, the way it is stretched and one over how far, less one, and the foot and head of its storm. */
@@ -248,7 +251,7 @@ export const GLOW_U = {
   count: new THREE.Vector4(0.5, 0.5, 0.5, 0.5),
   /** (how many slices the grid has this frame, how much a shade's edge widens a metre, how far the light in the clouds has come in: nought with no grid, how many slices out the farthest lit place lies). */
   how: new THREE.Vector4(0.5, 0.5, 0, 0.5),
-  /** The clouds' light's way, as the ships are seen along it. */
+  /** The clouds' light's way, as the ships are seen along it, and (the fourth number) how far behind a ship its shade is whole, metres. */
   way: new THREE.Vector4(0.5, 0.5, 0.5, 0.5),
   lights: fours(GLOW_LIGHTS * LIGHT_VECS),
   flash: fours(FLASH_VECS),
@@ -376,6 +379,7 @@ export function writeGlow(): void {
   U.way.x = I[3];
   U.way.y = I[4];
   U.way.z = I[5];
+  U.way.w = GLOW_TUNE.shadeFrom;
   // (A ship keeps its own number, which is its pictures' too.)
   for (let i = 0; i < G.shapes; i++) {
     const k = i * SHAPE_FLOATS;
@@ -508,7 +512,7 @@ export function glowOver(s: GlowSource, v: { tr: Any; mean: Any; end: Any; ndc: 
           const m = shape(gs, 0).toVar('swgGlowSm');
           const a = shape(gs, 1).toVar('swgGlowSa');
           const b = shape(gs, 2).toVar('swgGlowSb');
-          dark.assign(max(dark, shadeOnOf(o, p.x, p.y, p.z, WAY.x, WAY.y, WAY.z, HOW.y, { cx: m.x, cy: m.y, cz: m.z, dark: m.w, ux: a.x, uy: a.y, uz: a.z, texel: a.w, vx: b.x, vy: b.y, vz: b.z, fast: b.w }, outline(gs))));
+          dark.assign(max(dark, shadeOnOf(o, p.x, p.y, p.z, WAY.x, WAY.y, WAY.z, HOW.y, WAY.w, { cx: m.x, cy: m.y, cz: m.z, dark: m.w, ux: a.x, uy: a.y, uz: a.z, texel: a.w, vx: b.x, vy: b.y, vz: b.z, fast: b.w }, outline(gs))));
         });
       });
       If(dark.greaterThan(0.002), () => {

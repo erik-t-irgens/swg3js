@@ -8,6 +8,7 @@
 // Nothing is allocated per frame: module scratch vectors, and each brain's own kept objects.
 import * as THREE from 'three';
 import { NOBODY, PLAYER_KEY, type Living } from '../combat/kit';
+import { boltColour } from '../combat/boltLight.ts';
 import type { Bolts, ProjectileVisual } from '../combat/bolts';
 import type { Effects } from '../combat/effects';
 import { RAPIER, type Physics } from '../core/physics';
@@ -546,6 +547,7 @@ export class NpcBrain {
     shotFrom.addScaledVector(shotDir, 1.2);
     velocityOf(v, inherit);
     const onFoot = !(target instanceof ShipContact);
+    const projectile = ctx.projectileFor(w.projectile);
     ctx.bolts.fire(shotFrom, shotDir, {
       owner: 'enemy',
       damage: w.damage * (onFoot ? TUNE.onFootShare : 1),
@@ -554,14 +556,14 @@ export class NpcBrain {
       life: w.range / w.speed + 0.05,
       color: v.boltColor,
       exclude: v.body,
-      projectile: ctx.projectileFor(w.projectile),
+      projectile,
       source: this.ship.contact,
       // Its own gun's sounds, not the bolt's: three of the projectile table's bolt effects are shared
       // by several hulls, each with a shot of its own, and without this row a red bolt would be heard
       // as whichever hull fires that effect first.
       sound: combatSounds.shipGun(w.projectile),
     });
-    ctx.effects()?.flash(shotFrom, v.boltColor, 5, 6, 0.06);
+    ctx.effects()?.flash(shotFrom, boltColour(projectile?.effect, v.boltColor), 5, 6, 0.06);
     this.shots++;
   }
 }

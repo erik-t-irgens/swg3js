@@ -505,6 +505,11 @@ const near4 = (x: number[], y: number[]): boolean => apart(x, y) < 1e-12;
   ok(HAZE_RAYS.strength === 2 && said.length === 1 && /rays/.test(said[0]) && /2/.test(said[0]), `a number past its end is held to it, with a word (${said[0]})`);
   skyAirArgument({ all: { rays: 1 } });
   ok(HAZE_RAYS.strength === 1 && /y\.x = HAZE_RAYS\.strength;/.test(SRC), 'and back at its start; the frame writes the number to the card itself');
+  const far = group.dials.find((q) => q.key === 'air.all.raysFar') as Any;
+  ok(far.kind === 'number' && far.min === 0 && far.max === 1 && far.get() === 0, '"Far trees out of the light" stands beside it, 0 to 1, and starts at nought: the picture as it was');
+  far.set(0.5);
+  ok((HAZE_RAYS.far as number) === 0.5 && AIR_DIAL_STATE.version === was && /this\.uNearFrom\.z = HAZE_RAYS\.far;/.test(SRC), 'moved, the next frame reads it and nothing is fitted again');
+  skyAirArgument({ all: { raysFar: 0 } });
 }
 
 console.log(`\nhazeShade: ${checks} checks passed`);

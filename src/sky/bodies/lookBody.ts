@@ -43,7 +43,7 @@ import { makeLook } from '../look/looks.js';
 import { SKY_BODIES } from '../look/bodiesFile.ts';
 import { GeneratedSet, PRESETS, hashBytes, presetLook } from '../look/generate.js';
 import { STORM_TAPE } from '../look/weather.js';
-import { bakeDrew, kitWithin, warmKit } from '../look/lookBake.ts';
+import { bakeDrew, gasWithin, kitWithin, warmKit } from '../look/lookBake.ts';
 import { landingOf } from '../../core/gpu/patchWarm.ts';
 import { askPlanetStore, bakeWidthOf, labelPlanet, planetKept, planetStoreHook, planetStoreOn, readPlanet, setPlanetStoreCard, writePlanet, type PlanetLayers } from '../look/planetStore.ts';
 import { setVolumeQuality } from '../look/volume.js';
@@ -59,8 +59,9 @@ import type { SkyBodyCard } from './bodyCard.ts';
 import type { BodyCardState } from './skyBody.ts';
 import type { BodyLook } from '../look/bodiesFile.ts';
 // a look that is a model of ours: the light from below it, its lamps and its dials
-import { MODEL_BODY_STATE, groundShineInto, lampTintInto, shineInto, shineMoved } from './modelBodyMath.ts';
+import { MODEL_BODY_STATE, groundShineInto, heldInto, lampTintInto, shineInto, shineMoved } from './modelBodyMath.ts';
 import { acquireModel, releaseModel } from './modelRig.ts';
+import { airLit, roundBody } from './roundBody.ts';
 import { LOOK_BODY_TUNE, byDeadline, everyFor, lookAirChoiceFor, lookBodyPictureSize, lookScreenLeft, lookSizeFor, lookTierOf, notePutOff, screenShareOf, skyBakeNeedPx, tuneLookBodies } from './lookBodyMath.ts';
 
 /** A plan's bake size: in a ground sky by its need at its largest (`skyBakeNeedPx`), in space the use's as before. */
@@ -162,9 +163,18 @@ export interface LookMotion {
   readonly pose?: Float64Array;
   readonly locked?: Uint8Array;
   /** (The sky round's maker L, D) the light between the bodies (`skyShade.ts`): each item's casters this frame; absent, none. */
-  readonly shade?: { readonly items: readonly ShadeOfLike[] } | null;
+  readonly shade?: { readonly items: readonly (ShadeOfLike | null)[] } | null;
+  /** How much of each item's face those casters leave in the sun, for its line of air (`airLit`): a zone's in true orbit; absent, all of it. */
+  readonly faces?: Float64Array;
   /** The share of the world's own daylight its eclipses leave (what the land throws up at a station over it); absent, all of it. */
   readonly daylight?: number;
+  /**
+   * What the world's shadow leaves of the sun's light where a zone in true orbit hangs (r, g, b): a station beside the ships goes
+   * dark with them, its lamps staying lit. Absent, all of it.
+   */
+  readonly held?: Float64Array;
+  /** What the sun's light on every body but a station is multiplied by, where a zone hangs in true orbit (one number); absent, one. */
+  readonly bright?: Float64Array;
 }
 
 /** (Maker L, D) one body's casters as `skyShade.ts`' `ShadeOf` holds them (the look's frame record's `shade`). */
@@ -198,14 +208,13 @@ class LookBody {
   readonly lightW = new THREE.Vector3(0, 1, 0);
   readonly turn = new THREE.Quaternion();
   /**
-   * (The sky round's maker P, B) its pose under an applied system: the look's axis group's turn in the sky's frame (written
-   * into the axis's quaternion after each `updateLookWith`, which turns it by the look's own tilt alone), whether it has one,
-   * and its axis and meridian in the card's frame and its own turn when last drawn (a still body is drawn again when they move).
+   * (The sky round's maker P, B) its pose under an applied system: the look's axis group's turn in the sky's frame, handed to the
+   * look's frame in its record (`fr.pose`, null for a body that has none), and its axis and meridian in the card's frame and its own
+   * turn when last drawn (a still body is drawn again when they move).
    */
   // (its fields begun as fractions, so they hold doubles from the first write: a field begun as a small integer makes a number at
   // each write of a fraction, `testing.md`)
-  readonly poseQ = { _x: 0.5, _y: 0.5, _z: 0.5, _w: 0.5 };
-  posed = false;
+  private readonly poseQ = { _x: 0.5, _y: 0.5, _z: 0.5, _w: 0.5 };
   /**
    * A zone's body as its plan has it: its sphere's radius, what its light is multiplied by and its own turn, degrees a second. Kept
    * here because plans come in several shapes: a number read each frame from a field only some of them have is a number made each
@@ -255,7 +264,7 @@ class LookBody {
     this.fr.face = this.turn;
     this.fr.lightWorld = this.lightW;
     this.fr.sunWorld = this.lightW;
-    // (its lean and the face it shows as its place sets them; a body with a pose is turned by that alone, `turnAxis`)
+    // (its lean and the face it shows as its place sets them; a body with a pose is turned by that alone)
     this.fr.tilt = plan.tilt ?? 0;
     this.fr.turn = plan.turn ?? Number.NaN;
     this.fr.spin = 0;
@@ -264,10 +273,10 @@ class LookBody {
     this.ownSpin = plan.where === 'space' ? (plan.spin ?? 0) : 0;
     this.fr.sphereRadius = 0;
     this.model = built.model ?? null;
-    if (plan.pose) {
-      poseQuatInto(plan.pose, 0, this.poseQ);
-      this.posed = true;
-    }
+    // (the look's own size is the viewer's preview's: a body's is its place's, which `pose` writes on the look's root each frame. Told
+    // once: a fraction written each frame into looks built in several shapes is a number made each frame)
+    built.placeScale = 1;
+    if (plan.pose) this.stand(plan.pose, 0);
     const self = this;
     this.sizer = {
       getDrawingBufferSize(v: { x: number; y: number }) {
@@ -317,7 +326,7 @@ class LookBody {
     const grew = this.lastTan < 0 || Math.abs(tan - this.lastTan) > this.lastTan * 0.01 || (this.fixedHalf > 0 && Math.abs(this.half - this.lastHalf) > this.lastHalf * 0.01);
     if (moved || grew) return true;
     // (the sky round's maker P, B) its axis or its meridian moved in the card's frame, or its own turn, by as much as its light
-    if (this.posed) {
+    if (this.fr.pose !== null) {
       const q = this.poseQ;
       const sm = LOOK_BODY_TUNE.stillMoves;
       const qx = q._x;
@@ -364,6 +373,14 @@ class LookBody {
     if (this.plan.where === 'sky') groundShineInto(below, this.lightW, motion);
     else if (this.plan.shine) shineInto(below, this.plan.shine, this.lightW);
     lampTintInto(mo.tint, this.over);
+    const held = motion ? motion.held : undefined;
+    if (held === undefined) return;
+    // (its star is one here: its colour and strength are laid on the whole picture by its card)
+    const star = this.built.LU.sunColour.value;
+    star.x = 1;
+    star.y = 1;
+    star.z = 1;
+    heldInto(star, mo.tint, held);
   }
 
   /**
@@ -419,7 +436,7 @@ class LookBody {
     this.lastHalf = this.half;
     this.lastDrawn = frame;
     // (the sky round's maker P, B) its axis and meridian in the card's frame and its own turn, as drawn
-    if (this.posed) {
+    if (this.fr.pose !== null) {
       const q = this.poseQ;
       const qx = q._x;
       const qy = q._y;
@@ -452,15 +469,10 @@ class LookBody {
     }
   }
 
-  /** (The sky round's maker P, B) the look's axis group turned by its pose, after `updateLookWith` turned it by its tilt alone. */
-  turnAxis(): void {
-    if (!this.posed) return;
-    const aq = this.built.axis.quaternion as unknown as { _x: number; _y: number; _z: number; _w: number };
-    const q = this.poseQ;
-    aq._x = q._x;
-    aq._y = q._y;
-    aq._z = q._z;
-    aq._w = q._w;
+  /** (The sky round's maker P, B) stood by a pose of its system: the `j`th of `poses` (`bodyPose.ts`), into the kept turn's fields. */
+  stand(poses: Float64Array, j: number): void {
+    poseQuatInto(poses, j, this.poseQ);
+    this.fr.pose = this.poseQ;
   }
 
   /** Its disc's half angle across (radians) and its card's distance from the eye in its group: written by the frame. */
@@ -575,7 +587,6 @@ class LookBody {
       root.scale.y = sc;
       root.scale.z = sc;
     }
-    b.placeScale = sc;
     // its camera at its scene's origin turned as the card is
     const c = this.cam;
     const e = c.matrixWorld.elements;
@@ -852,7 +863,9 @@ export class LookBodies {
         if (look.kind === 'model' && look.model) return { i, kept: null, ok: await modelWithin(look.model, left), ms: performance.now() - t00 };
         const kept = reads[i] && left > 0 ? await byDeadline(reads[i]!.catch(() => null), left, null) : null;
         const ok = !baked || !!kept || (await kitWithin(renderer, look, Number(gen.size) || 1024, lookScreenLeft(performance.now())));
-        return { i, kept, ok, ms: performance.now() - t00 };
+        // (its gas has a program of its own, whether its ground was kept or is baked)
+        const gas = ok && (await gasWithin(renderer, look, lookScreenLeft(performance.now())));
+        return { i, kept, ok: gas, ms: performance.now() - t00 };
       })()
         .catch((): Answer => ({ i, kept: null, ok: false, ms: performance.now() - t00 }))
         .then(answer);
@@ -871,9 +884,12 @@ export class LookBodies {
       }
       if (kept) setStoredBake(look, kept);
       setAirRecordFor(look, plan.record);
+      // a body of a zone in true orbit takes the other bodies' shadows in its own light, as one of a ground's sky does (built for a
+      // place, `build.js`' `shadeLight`): without them a moon stays in full sun behind its giant while the ships over it go dark
+      const turning = plan.where === 'space' && (plan.item ?? -1) >= 0;
       let built: BuiltLook;
       try {
-        built = await buildLook(look, { place: plan.where === 'sky' });
+        built = await buildLook(look, { place: plan.where === 'sky' || turning });
       } catch (err) {
         setAirRecordFor(look, null);
         console.warn(`sky: the look ${plan.id} at ${plan.place} could not be built (${(err as Error).message}); SWG's picture there`);
@@ -896,6 +912,8 @@ export class LookBodies {
       }
       // its added layers add light to its picture and cover nothing (`addedCoverNothing`), before its programs are compiled
       addedCoverNothing(built.root);
+      // and it is seen from close by, so it is drawn round
+      if (turning) roundBody(built, true);
       const size = lookBodyPictureSize(screenShareOf(plan.halfRad, Math.max(1, Number(built.radius) || 1), plan.fovDeg), LOOK_BODY_IN.screenH, plan.where, tier);
       const target = new RenderTarget(size, size, { type: THREE.HalfFloatType, format: THREE.RGBAFormat, depthBuffer: true, samples: LOOK_BODY_TUNE.samples, generateMipmaps: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
       target.texture.name = `look body ${plan.id}`;
@@ -1062,7 +1080,7 @@ export class LookBodies {
   /** A body stood where its plan first puts it (a sky card straight up until the bodies' frame places it). */
   private placeFirst(b: LookBody): void {
     const p = b.plan;
-    if (p.where === 'space' && p.mesh) this.placeSpace(b);
+    if (p.where === 'space' && p.mesh) this.placeSpace(b, null);
     else {
       b.dirV.x = 0;
       b.dirV.y = 1;
@@ -1073,7 +1091,6 @@ export class LookBodies {
     }
     this.lightFor(b, null);
     updateLookWith(b.built, b.fr);
-    b.turnAxis();
   }
 
   /** The look's programs compiled against its own picture (its format, its samples, its depth), behind the screen. */
@@ -1104,7 +1121,7 @@ export class LookBodies {
       const b = this.bodies[i];
       const p = b.plan;
       if (p.where === 'space') {
-        this.placeSpace(b);
+        this.placeSpace(b, motion);
       } else if (p.byMotion && motion && p.item !== undefined && p.item >= 0) {
         // (the sky round's maker P, A) one route under an applied system: the motion's place, size, light and pose
         this.placeExtra(b, motion, p.item);
@@ -1132,14 +1149,17 @@ export class LookBodies {
       } else b.up = false;
       b.card.visible = b.up && LOOK_BODY_SHOW.on;
       if (!b.up) continue;
-      // its draw order: its SWG card's as the sky's frame left it, an extra's by its distance (the nearer drawn later, `nearOrder`)
-      b.card.renderOrder = p.card && !p.byMotion ? p.card.disc.renderOrder : motion && motion.dist && p.item !== undefined && p.item >= 0 ? p.order + nearOrder(motion.dist[p.item]) : p.order;
+      // its draw order: its SWG card's as the sky's frame left it, an extra's by its distance (the nearer drawn later, `nearOrder`),
+      // in a zone in true orbit its own sphere's, which moves as the zone's bodies pass before and behind each other
+      if (p.where === 'space' && motion) b.card.renderOrder = p.mesh!.renderOrder;
+      else b.card.renderOrder = p.card && !p.byMotion ? p.card.disc.renderOrder : motion && motion.dist && p.item !== undefined && p.item >= 0 ? p.order + nearOrder(motion.dist[p.item]) : p.order;
       b.cardV.w = BODY_TUNE.seenMost;
       this.lightFor(b, motion);
       this.spinFor(b, motion);
       // (the sky round's maker L, D) its casters this frame, the light between the bodies' (`skyShade.ts`), by reference
       const sj = p.item ?? -1;
-      b.fr.shade = motion && motion.shade && sj >= 0 && p.where !== 'space' ? (motion.shade.items[sj] ?? null) : null;
+      b.fr.shade = motion && motion.shade && sj >= 0 ? (motion.shade.items[sj] ?? null) : null;
+      if (motion !== null && motion.faces !== undefined) airLit(b.built, motion.faces, sj);
     }
   }
 
@@ -1158,7 +1178,6 @@ export class LookBodies {
       const due = b.moving ? this.frames - b.lastDrawn >= every : false;
       if (!due && !b.changed()) continue;
       updateLookWith(b.built, b.fr);
-      b.turnAxis();
       this.draw1(b);
       b.took(this.frames);
     }
@@ -1206,16 +1225,17 @@ export class LookBodies {
     b.cardV.y = presence;
     b.cardR = LOOK_BODY_TUNE.extraReach;
     b.pose(false);
-    // (maker P, B) its pose in the sky's frame: the system's, turned by its turn (`bodyPose.ts`), into the kept turn's fields
+    // (maker P, B) its pose in the sky's frame: the system's, turned by its turn (`bodyPose.ts`)
     const P = motion.pose;
-    if (P) {
-      poseQuatInto(P, j, b.poseQ);
-      b.posed = true;
-    }
+    if (P) b.stand(P, j);
   }
 
-  /** A space planet: where its own sphere stands in the zone's group (which rides the camera), its size its sphere's. */
-  private placeSpace(b: LookBody): void {
+  /**
+   * A space planet: where its own sphere stands in the zone's group (which rides the camera), its size its sphere's. `motion` is a
+   * zone's in true orbit (`src/space/zoneFrame.ts`), whose bodies grow, shrink and turn: a body of its system (`plan.item`) is framed
+   * as at the widest it is drawn (`plan.halfRad`) and turned by its pose there.
+   */
+  private placeSpace(b: LookBody, motion: LookMotion | null): void {
     const mesh = b.plan.mesh!;
     const mp = mesh.position;
     const d = Math.sqrt(mp.x * mp.x + mp.y * mp.y + mp.z * mp.z);
@@ -1228,6 +1248,12 @@ export class LookBodies {
     const rad = b.radius * mesh.scale.x;
     const sin = rad / d;
     b.half = Math.asin(sin < 0.999 ? sin : 0.999);
+    const j = b.plan.item ?? -1;
+    const P = motion ? motion.pose : undefined;
+    if (P !== undefined && j >= 0) {
+      if (b.fixedHalf === 0) b.fixedHalf = b.plan.halfRad;
+      b.stand(P, j);
+    }
     b.cardV.y = 1;
     b.cardR = d;
     b.pose(false);
@@ -1238,6 +1264,12 @@ export class LookBodies {
     b.lightV.x = (I.lightR / Math.PI) * b.ownLight;
     b.lightV.y = (I.lightG / Math.PI) * b.ownLight;
     b.lightV.z = (I.lightB / Math.PI) * b.ownLight;
+    // (a zone's in true orbit lights its bodies by its own word, and a station as it lights the ships)
+    const bright = motion ? motion.bright : undefined;
+    if (bright === undefined || b.model) return;
+    b.lightV.x *= bright[0];
+    b.lightV.y *= bright[0];
+    b.lightV.z *= bright[0];
   }
 
   /** The light on a body: from where its star really is under an applied system, else the world's casting sun (space: the zone's). */
@@ -1290,7 +1322,7 @@ export class LookBodies {
     const j = b.plan.item ?? -1;
     const fr = b.fr;
     // (the sky round's maker P, B) a body locked to its parent keeps the face its pose turns to it: no turn of its own
-    if (motion && j >= 0 && motion.items[j] && motion.items[j].spinDeg !== 0 && !(b.posed && motion.locked && motion.locked[j])) {
+    if (motion && j >= 0 && motion.items[j] && motion.items[j].spinDeg !== 0 && !(fr.pose !== null && motion.locked && motion.locked[j])) {
       // `updateLookWith` turns by spin × clock / 360: a spin of 360 with the clock the share of its day
       fr.spin = 360;
       fr.clock = motion.spinTurn[j];

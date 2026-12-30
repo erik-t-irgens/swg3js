@@ -118,28 +118,6 @@ export function itemSwatch(kind: OwnedKind, id: string, tint: Readonly<Record<st
   return null;
 }
 
-const views = new WeakMap<object, Map<string, object>>();
-
-/**
- * A wardrobe as one species reads it: a piece that has a cut of its own for that body (`cuts`, an entry of ours made
- * for several kinds of head) carries that cut's meshes, and everything else is the catalogue's own item. Built once a
- * catalogue and species; a catalogue with no such piece is answered as it stands, so nothing is made for it.
- */
-export function wardrobeFor<W extends Wardrobe>(w: W, species: string): W {
-  if (!w.items.some((i) => i.cuts?.some((c) => c.species.includes(species)))) return w;
-  let bySpecies = views.get(w);
-  if (!bySpecies) views.set(w, (bySpecies = new Map()));
-  let view = bySpecies.get(species) as W | undefined;
-  if (!view) {
-    const items = w.items.map((i) => {
-      const cut = i.cuts?.find((c) => c.species.includes(species));
-      return cut ? { ...i, sat: cut.sat, parts: cut.parts } : i;
-    });
-    bySpecies.set(species, (view = { ...w, items }));
-  }
-  return view;
-}
-
 /** What an entry of ours says of itself where the game wrote no words for it. */
 export const OURS_DESCRIPTION = 'Made by SOE and never given out.';
 

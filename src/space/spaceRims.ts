@@ -7,8 +7,8 @@
 // zone's loading screen (or a jump's closed tunnel, `World.gpuMadeNow`) builds both and the frame only shows one:
 //   - **Scattered** (High and Ultra; Medium where the planet takes under a quarter of the screen): the viewer's march
 //     (`airProfile.js`'s `airShader`, the body path the sky's moons and planets draw with, one file the viewer and the game
-//     import) through the planet's own air, from its ground world's record at its dials (`bodyAir.ts`' `bodyRecord`, so its
-//     ground sky, its rim from a moon and its rim from orbit change together) or its look's own; and the planet itself drawn
+//     import) through the planet's own air, from its ground world's record with its look's air over it (`bodyAir.ts`' `bodyRecord`),
+//     or its look's own; and the planet itself drawn
 //     by the same pixel (its picture, its own look's where one is worn, lit by the star through its air), since the planet's own
 //     sphere is a polygon whose edge stands up to half a percent inside the true one, which the march's limb would show as a
 //     bright saw-toothed seam. The planet's own sphere stands down while it draws.
@@ -462,7 +462,7 @@ export class SpaceRims {
       // the planet's own picture put away; SWG's space picture where none is had (`wearLook`).
       const worn = await wearLook(place, mat);
       if (worn) s.worn.push(worn);
-      const rec = air.kind === 'world' ? bodyRecord(air) : lookRecordOf(air, lookAir);
+      const rec = air.kind === 'world' ? bodyRecord(air, lookAir) : lookRecordOf(air, lookAir);
       if (!rec) continue;
       const state = new SpaceRimState(mat.map ?? f.pic, f);
       state.s1.z = mat.map ? 1 : 0;

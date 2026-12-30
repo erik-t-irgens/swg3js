@@ -138,6 +138,11 @@ export function markActor(o: THREE.Object3D): void {
  */
 export const LOOSE_DOORWAY = 0.35;
 
+/** The order of what shares one doorway pass on WebGPU, as each mesh's `renderOrder` (`PortalRenderer.passDoorways`). */
+const DOORWAY_RESTORE = 0;
+const DOORWAY_OPEN = 1;
+const DOORWAY_RESET = 2;
+
 /** A doorway's corners moved out from its middle by `by` metres along both of its own directions, so a polygon stepped back still fills its opening from the side. */
 export function widenDoorway(verts: readonly THREE.Vector3[], normal: THREE.Vector3, by: number): number[] {
   const mid = new THREE.Vector3();
@@ -482,6 +487,9 @@ export class PortalRenderer {
     this.resetQuad.frustumCulled = false;
     // Drawn on its own whatever layer the camera is set to for the current pass.
     this.resetQuad.layers.enableAll();
+    this.resetQuad.renderOrder = DOORWAY_RESET;
+    this.doorwayRoot.matrixWorldAutoUpdate = false;
+    this.noDoorway.visible = false;
     // A doorway's polygon stood in for, to warm its program by: a building's own are made as it is first
     // drawn, and each is a position-only mesh of the one material, which is all its program is keyed on.
     this.portalStandIn = new THREE.Mesh(g, this.portalMat);
@@ -635,7 +643,7 @@ export class PortalRenderer {
    */
   private drawPortals(meshes: THREE.Mesh[], n: number, camera: THREE.Camera, from: number, depthTest: boolean, restore = false): void {
     // On WebGPU each of the two ways a doorway is drawn wears a material of its own (`drawPortalsGpu`).
-    if (GPU.webgpu) return this.drawPortalsGpu(meshes, n, camera, from, depthTest, restore);
+    if (GPU.webgpu) return this.drawPortalsGpu(meshes, n, from, depthTest, restore);
     const m = this.portalMat;
     if (restore) {
       // Leave the doors' rooms region at 3 instead of writing 1 back: a later building's doors
@@ -662,8 +670,12 @@ export class PortalRenderer {
    * renderer keeps one pipeline a render object and lets a pipeline go the moment nothing uses it, so one material whose
    * depth test flipped between the two draws made both pipelines again, synchronously, on every frame a doorway was drawn
    * (288 a second for the cantina's two doors, measured). Its stencil fields are written as `drawPortals` writes them.
+   *
+   * Nothing is drawn here: the polygons wait for the one pass that takes them (`passDoorways`), since every `render` on
+   * WebGPU is a render pass of its own, which loads and stores the whole of its targets however little it draws. A building's
+   * restore waits for the next building's openings, or for the end of the frame's rooms.
    */
-  private drawPortalsGpu(meshes: THREE.Mesh[], n: number, camera: THREE.Camera, from: number, depthTest: boolean, restore: boolean): void {
+  private drawPortalsGpu(meshes: THREE.Mesh[], n: number, from: number, depthTest: boolean, restore: boolean): void {
     let m = this.portalMat;
     if (restore || !depthTest) m = this.portalOpenNoDepth ??= this.portalMat.clone();
     m.stencilFunc = THREE.EqualStencilFunc;
@@ -674,15 +686,61 @@ export class PortalRenderer {
     for (let i = 0; i < n; i++) {
       const mesh = meshes[i];
       if (mesh.material !== m) mesh.material = m;
-      this.pass('portal', mesh, camera, PASS.doorways);
+      mesh.renderOrder = restore ? DOORWAY_RESTORE : DOORWAY_OPEN;
+      this.queueDoorway(mesh);
     }
   }
 
   /** The doorways' material for the draws that test no depth (the restore), on WebGPU alone (`drawPortalsGpu`). */
   private portalOpenNoDepth: THREE.MeshBasicMaterial | null = null;
 
+  /**
+   * On WebGPU alone, what the next doorway pass draws: the first `doorwaysQueued` of the root's children, written by index
+   * and never through `add` (which would give the meshes a parent and tell everybody); the slots past them hold
+   * `noDoorway`, which is never shown. A plain object rather than a group or a scene, so three lights the pass as it lights a
+   * mesh drawn alone and as it lit the warm-up's stand-ins (`Lighting.getNode`): with nothing, and with their pipelines. Its
+   * walk of matrices is off, each mesh's own being written by hand (`meshesFor`, `stepBack`).
+   */
+  private readonly doorwayRoot = new THREE.Object3D();
+  private readonly noDoorway = new THREE.Object3D();
+  private doorwaysQueued = 0;
+
+  private queueDoorway(mesh: THREE.Mesh): void {
+    const slots = this.doorwayRoot.children;
+    if (this.doorwaysQueued < slots.length) slots[this.doorwaysQueued] = mesh;
+    else slots.push(mesh);
+    this.doorwaysQueued++;
+  }
+
+  /**
+   * Every doorway polygon waiting, in one render pass. What decides the picture is the order of the three kinds, which three
+   * sorts by (`DOORWAY_RESTORE`): a building's restore takes its region from 2 to 3 before the next one's openings make a 2 of
+   * their own, and those are all made before the depth is reset where the stencil says 2. Among the openings, or among the
+   * restores, no order matters: each asks for one number and writes the next, so a pixel is moved once whatever covers it, and
+   * none of them writes a depth another tests. Three reads a material's reference as it encodes the draw, after all of them are
+   * queued, so one material holds one reference a pass: the openings', the reset's and the restores' are three materials.
+   */
+  private passDoorways(camera: THREE.Camera): void {
+    if (this.doorwaysQueued === 0) return;
+    this.pass('doorways', this.doorwayRoot, camera, PASS.doorways);
+    this.dropDoorways();
+  }
+
+  /** Nothing waits any more, and nothing of a building is held here. */
+  private dropDoorways(): void {
+    const slots = this.doorwayRoot.children;
+    for (let i = 0; i < this.doorwaysQueued; i++) slots[i] = this.noDoorway;
+    this.doorwaysQueued = 0;
+  }
+
   private resetDepth(ref: number, camera: THREE.Camera): void {
     this.resetMat.stencilRef = ref;
+    // On WebGPU it closes the pass its openings wait for (`passDoorways`).
+    if (GPU.webgpu) {
+      this.queueDoorway(this.resetQuad);
+      this.passDoorways(camera);
+      return;
+    }
     this.pass('depth reset', this.resetQuad, camera, PASS.doorways);
   }
 
@@ -1081,6 +1139,8 @@ export class PortalRenderer {
     beginSkeletonFrame();
     try {
       this.passes = 0;
+      // (Nothing waits here but after a frame that threw between a building's restore and the pass that takes it.)
+      this.dropDoorways();
       this.strays = 0;
       this.passLog.length = 0;
       projView.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
@@ -1161,6 +1221,8 @@ export class PortalRenderer {
         this.setRef(1);
         this.drawPortals(this.exitList, doors, camera, 1, false, true);
       }
+      // The last building's restore, which no other building's openings came to take along.
+      if (GPU.webgpu) this.passDoorways(camera);
     } finally {
       scene.matrixWorldAutoUpdate = auto;
       endSkeletonFrame();

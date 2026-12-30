@@ -16,6 +16,7 @@
 
 import type * as THREE from 'three';
 import { Character, loadSpeciesIndex, type SpeciesEntry, type Wardrobe } from '../player/character.ts';
+import { wardrobeFor } from '../core/inventory.ts';
 import { CharacterPreview } from './characterPreview.ts';
 import { WardrobeUi, type WardrobeFigure } from './wardrobeUi.ts';
 import { AppearanceUi } from './appearanceUi.ts';
@@ -175,8 +176,9 @@ export class DresserUi {
     // read for its pieces, each piece's folder noted under the id it goes on under.
     for (const folder of new Set((look?.outfit ?? []).map((p) => p.wardrobe))) {
       if (items.hasFolder(folder)) continue;
+      // As this species wears them (`wardrobeFor`), which is how `dressLook` puts them on.
       const got = await Character.wardrobeAt(`${base}assets-private/${folder}/`);
-      items.addFolder(folder, got?.items ?? []);
+      items.addFolder(folder, got ? wardrobeFor(got, c.manifest.id).items : []);
     }
     for (const p of look?.outfit ?? []) items.notePiece(p);
     const { rest, missing } = await dressFigure(c, look, (f) => dressLook(f, { id: `dresser:${species}`, morphs: look!.morphs, custom: look!.custom, outfit: look!.outfit }, base));

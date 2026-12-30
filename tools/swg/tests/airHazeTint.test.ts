@@ -58,6 +58,8 @@ const V = await load(NEW, 'sky/look/airProfile.js');
 // proves stays the haze colour's own path.
 const NS = await load(NEW, 'sky/stars.ts');
 NS.STAR_WHITE.share = 0;
+// (Kashyyyk's haze lights up evenly since 29 December, the owner's pick: the old code is told so, and all else of that world still has to be its own.)
+OP.AIR_WORLDS.kashyyyk.mieG = NP.AIR_WORLDS.kashyyyk.mieG;
 // (pass 2, wave 6 appended the smoke and ash after the haze's colour: the tree's record is 40 numbers, its first 28 this wave's)
 ok(OP.AIR_FIELD_COUNT === 25 && NP.AIR_FIELD_COUNT === 40 && NP.HAZE_FIELD_COUNT === 28, `the code before the wave (${BASE}) is written out of git beside the tree's: its record of 25 numbers, the tree's of 28 and (since wave 6) the smoke and ash after them`);
 

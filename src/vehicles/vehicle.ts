@@ -823,7 +823,7 @@ export class Vehicle {
   /** Seconds until the guns can fire again, and which gun fires next. */
   gunCooldown = 0;
   gunNext = 0;
-  /** The colour of the ship's bolts: green for the Empire's, red for everyone else's. */
+  /** The colour of the ship's plain bolts: green for the Empire's, red for everyone else's. One drawn as the game's own effect has that effect's (`boltColour`). */
   boltColor = 0xff4a2a;
   /** How the rider sits, the game's rider pose (vehicle_speeder_bike, saddle_body2_wide, space_sitting): the riding clip's selector value. */
   riderPose: string | null = null;

@@ -285,6 +285,8 @@ export interface GpuNightSky {
   drawBake(): number;
   /** A space zone's belts (`zoneHangOf`'s), or null for none: answers the band made of them, to be built before a frame meets it. */
   standBelts(still: import('../sky/system/zoneWays.js').ZoneBelts | null): THREE.Object3D | null;
+  /** A space zone's stars and Milky Way turned by nine numbers it keeps (a zone in true orbit, `zoneFrame.ts`), or null: standing still. */
+  turnBy(frame: Float64Array | null): void;
   /** Once a game frame after the air's (the camera's place written into `nightIn` first). */
   frame(): void;
   report(): Record<string, unknown>;
@@ -459,6 +461,8 @@ export interface GpuLookBodies {
   readonly lookIn: typeof import('../sky/bodies/lookBody.ts').LOOK_BODY_IN;
   /** The look an extra body of an applied system wears when it names none: the viewer's preset of its kind's recipe. */
   presetFor(kind: string): import('../sky/look/bodiesFile.ts').BodyLook | null;
+  /** The sphere a body of a zone in true orbit is until its look is drawn (`src/sky/bodies/plainBody.ts`), lit by its own star. */
+  plain(colour: string | number, map: THREE.Texture | null): import('../sky/bodies/plainBody.ts').PlainBody;
 }
 
 /**

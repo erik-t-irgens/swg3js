@@ -271,7 +271,7 @@ import { defaultJkaClips, importJkaClips } from './jka.mjs';
 import { extractClips, readGlb, replaceClips, skinJoints } from './glbclips.mjs';
 import { packClips, retargetClips, unpackClips } from './clipbundle.mjs';
 import { decodePng, encodePng } from './png.mjs';
-import { arrangementSlots, columnSpecies, describeItem, itemPackStatus, newItemCaches, parseSlotDescriptor, readAppearanceTable, speciesColumn, wardrobeChoice, wardrobeFit, PLAYER_SLOTS } from './items.mjs';
+import { CUTS_FORMAT, arrangementSlots, columnSpecies, coverShare, cutToWear, describeItem, dressesFrom, fitFrom, itemPackStatus, newItemCaches, parseSlotDescriptor, readAppearanceTable, setStrayPoints, speciesColumn, tableCuts, wardrobeChoice, wardrobeCutStatus, wardrobeFolder, PLAYER_SLOTS } from './items.mjs';
 import { OURS_COMMANDS, oursAsk, oursCommandKey, oursLine, oursMounts, oursPassedOver, oursRows, oursRowsOf, oursStamp, oursTable, oursWardrobePlan } from './oursEntries.mjs';
 import { iconMeshes, renderThumbnail, thumbTexture } from './thumbnail.mjs';
 import { effectAlphaMode, shaderTextures } from './sht.mjs';
@@ -286,7 +286,7 @@ import { galaxyData, galaxyStatus, SPACE_PACK_VERSION, SPACE_ZONES, spaceZoneSta
 import { SANDBOX_ZONE, buildSandbox, pickSkyZone, sandboxStatus } from './sandbox.mjs';
 import { buildLibrary, libraryStatus } from './library.mjs';
 import { importsStatus } from './imports.mjs';
-import { mountCreatures, riderPoseFor } from './mounts.mjs';
+import { MOUNTS_FORMAT, mountCreatures, riderPoseFor } from './mounts.mjs';
 import { GALLERY_BODY_FORMAT, galleryBodyStatus, inTheCoatOf, vehicleBody } from './vehicleBody.mjs';
 import { borrowedHardpoint, engineRearPoint, gallerySatOptions, galleryPaintStatus, podSeatStatus, sebulbaStatus, skeletalModelEntry } from './gallery.mjs';
 import { pickSaddleHardpoint, saddleEntry, saddleStatus, satHardpoints } from './saddles.mjs';
@@ -318,7 +318,7 @@ import { convertSoundPlaces, placesStatus } from './soundplaces.mjs';
 import { clipEventStatus, clipTiming, convertClipEvents, parseClipMessages } from './clipevents.mjs';
 import { convertJkaSounds, jkaSoundStatus } from './jkasound.mjs';
 import { convertShipSounds, shipSoundStatus } from './shipsounds.mjs';
-import { extraEffectsStatus, forcePowersStatus } from './weapons.mjs';
+import { HUNG_EFFECTS_FORMAT, extraEffectsStatus, forcePowersStatus } from './weapons.mjs';
 import { nameLocomotion } from './clipnames.mjs';
 import { moodEntries } from './moods.mjs';
 import { CORE3_REF_DIR, core3SourceFor, writeCore3Reference } from './core3ref.mjs';
@@ -1844,7 +1844,7 @@ function writeSpeciesIndex(outRoot) {
       }
       lateOfPack.set(id, m.late ?? null);
       const gender = m.gender ?? (/female/i.test(id) ? 'female' : 'male');
-      const wardrobeDir = [id, `human_${gender}`].find((w) => existsSync(join(outRoot, 'wardrobe', w, 'wardrobe.json')));
+      const wardrobeDir = wardrobeFolder(id, gender, (w) => existsSync(join(outRoot, 'wardrobe', w, 'wardrobe.json')));
       species.push({
         id,
         species: m.species ?? id.replace(/_(male|female)$/, ''),
@@ -1856,7 +1856,7 @@ function writeSpeciesIndex(outRoot) {
         morphs: [...new Set((m.parts ?? []).flatMap((p) => p.morphs ?? []))],
         variables: m.variables ?? [],
         jkaClips: Object.keys(m.jkaClips ?? {}).length,
-        wardrobe: wardrobeDir ?? null,
+        wardrobe: wardrobeDir,
       });
     }
   }
@@ -1873,20 +1873,26 @@ function writeSpeciesIndex(outRoot) {
 }
 
 /**
- * One worn mesh (a .lmg's finest present level, or a .mgn) as a wardrobe part GLB in outDir, with
+ * A worn mesh read out of the archives, `{ file, mgn }`: a .mgn, or a .lmg's finest level with geometry (a level the game's
+ * own archives hold stripped is passed over); null when the archives have it not.
+ */
+function wornMesh(vfs, path) {
+  if (!vfs.has(path)) return null;
+  const load = (file) => parseMgn(readIff(vfs, file));
+  if (!/\.lmg$/i.test(path)) return { file: path, mgn: load(path) };
+  const { file, mgn } = finestLevelWithGeometry(parseLmg(readIff(vfs, path)), { has: (l) => vfs.has(l), load });
+  return file && vfs.has(file) ? { file, mgn: mgn ?? load(file) } : null;
+}
+
+/**
+ * One worn mesh (`wornMesh`) as a wardrobe part GLB in outDir, with
  * the live colour recipe for a shader whose look a colour changes; null when the mesh is missing
  * or draws nothing.
  */
 function convertWearableMesh(vfs, meshPath, { skeleton, skin, outDir, ctx, info, recipes, recipeKeys, registry, onMesh }) {
-  let name = meshPath;
-  let parsed = null;
-  if (/\.lmg$/i.test(name)) {
-    if (!vfs.has(name)) return null;
-    // The finest level with geometry: a level the game's own archives hold stripped is passed over.
-    ({ file: name, mgn: parsed } = finestLevelWithGeometry(parseLmg(readIff(vfs, name)), { has: (l) => vfs.has(l), load: (l) => parseMgn(readIff(vfs, l)) }));
-  }
-  if (!name || !vfs.has(name)) return null;
-  const mgn = parsed ?? parseMgn(readIff(vfs, name));
+  const worn = wornMesh(vfs, meshPath);
+  if (!worn) return null;
+  const { file: name, mgn } = worn;
   const { groups } = skinnedPrimitives(mgn, skeleton);
   const meshName = basename(name).replace(/\.[^.]+$/, '');
   const textures = new Map();
@@ -3494,6 +3500,7 @@ function packStatus(dir) {
     if (missing.length) need(`creatures <swg-dir> ${dir} --retail-only`, `creatures missing: ${missing.join(', ')}`);
     // Its own `if`: the creatures carried no material stamp before format 6, so an absent one reads as old.
     if ((creatures.materialFormat ?? 1) < MATERIAL_FORMAT) need(`creatures <swg-dir> ${dir} --retail-only`, `the creatures' models were ${MATERIAL_WHY}`);
+    if ((creatures.mountsFormat ?? 0) < MOUNTS_FORMAT) need(`creatures <swg-dir> ${dir} --retail-only`, "a mount of the client's tables is not among them (the tulrus): converted before its template was told from another of the same name that draws nothing");
     // The mounts' saddles: hung on the creature's own saddle hardpoint, on the back where it is guessed, on its own rider point, or none in the tables.
     const saddles = saddleStatus(creatures.creatures, (f) => existsSync(join(dir, f)));
     console.log(`  saddles: ${saddles.onHardpoint} on the creature's own hardpoint, ${saddles.guessed} where the back is guessed, ${saddles.rider} on its own rider point, ${saddles.none} with none in the tables`);
@@ -3638,6 +3645,7 @@ function packStatus(dir) {
       const alight = fx.missing.includes('onfire') ? '; a body set alight is drawn with no fire at all until it is there' : '';
       need(`weapons <swg-dir> ${dir} --retail-only`, `the pack has no ${fx.missing.join(', ')} effect${fx.missing.length > 1 ? 's' : ''}${alight}`);
     }
+    if ((weapons.hungFormat ?? 0) < HUNG_EFFECTS_FORMAT) need(`weapons <swg-dir> ${dir} --retail-only`, "a weapon's model was converted without the effect it hangs on itself (the sparks round the MagnaGuard's electrostaff)");
     // The Force's own effects travel in the same pack. A pack converted before them has no `powers`
     // block at all and every power throws the same spark; an older block is asked for again too.
     const force = forcePowersStatus(weapons.powers);
@@ -3667,7 +3675,7 @@ function packStatus(dir) {
       const list = Array.isArray(wardrobe.items) ? wardrobe.items : [];
       const dyedPieces = list.filter((i) => i?.colour === 'dye').length;
       const hairPictured = list.filter((i) => i?.kind === 'hair' && i.icon).length;
-      console.log(`  wardrobe ${folder}: ${items.items} items (${items.named} named, ${items.slotted} with slots, ${items.iconed} icons, ${items.fitted} with species rules, ${items.unseen} worn unseen, ${dyedPieces} dyed, ${hairPictured} hairstyles pictured)`);
+      console.log(`  wardrobe ${folder}: ${items.items} items (${items.named} named, ${items.slotted} with slots, ${items.iconed} icons, ${items.fitted} with species rules, ${items.cut} with cuts for other species, ${items.unseen} worn unseen, ${dyedPieces} dyed, ${hairPictured} hairstyles pictured)`);
       if (items.missingKeys && folder in M.WARDROBE_RUNS) need(`wardrobe <swg-dir> ${dir} --retail-only${M.WARDROBE_RUNS[folder]}`, `wardrobe/${folder} has no item names, slots or icons (the backpack needs them)`);
       // A wardrobe converted before a baked shader carried its surface fields has no gloss maps and
       // draws its glass as a cut-out. It stamped nothing at all until now, so an old one reads as
@@ -3677,7 +3685,8 @@ function packStatus(dir) {
       // above, so a stamp an earlier check is satisfied by can never hide them: the dye's stamp, a dyed
       // garment the run must have made (a stamp from a broken run cannot pass for one), and the hairstyles'
       // pictures. `need` gathers every reason under the folder's one command.
-      if (folder in M.WARDROBE_RUNS) for (const why of wardrobeColourStatus(wardrobe)) need(`wardrobe <swg-dir> ${dir} --retail-only${M.WARDROBE_RUNS[folder]}`, `wardrobe/${folder} ${why}`);
+      // The other species' own cuts (items.mjs) are asked for in the same way.
+      if (folder in M.WARDROBE_RUNS) for (const why of [...wardrobeColourStatus(wardrobe), wardrobeCutStatus(wardrobe, folder)]) if (why) need(`wardrobe <swg-dir> ${dir} --retail-only${M.WARDROBE_RUNS[folder]}`, `wardrobe/${folder} ${why}`);
     }
   }
   const speciesIndex = readJson(join(dir, 'characters/index.json'));
@@ -5271,9 +5280,12 @@ switch (cmd) {
     const creaturesFormat = match ? Math.min(MATERIAL_FORMAT, oldCreatures?.materialFormat ?? 1) : MATERIAL_FORMAT;
     // And its late stamp the same way: a matched run keeps the one the list had (`lateFor`).
     const creaturesLate = lateFor(vfs, 'creatures', { partial: !!match, old: oldCreatures });
+    // And that the mounts were looked for as they are now (`mountCreatures`), by any whole run: one that left them out on
+    // purpose (--no-mounts) is not asked for them again.
+    const creaturesMounts = match ? oldCreatures?.mountsFormat : MOUNTS_FORMAT;
     // And the entries of ours it stood, by its own key in the table: a matched run keeps the one the list had.
     const creaturesOurs = match || flags.has('--no-mounts') ? (oldCreatures?.ours ?? null) : oursStamp(ours, 'creatures', oursCount.taken, oursCount.missing);
-    writeFileSync(join(outDir, 'manifest.json'), JSON.stringify({ materialFormat: creaturesFormat, ...(creaturesLate ? { late: creaturesLate } : {}), ...(creaturesOurs ? { ours: creaturesOurs } : {}), creatures: list }, null, 2));
+    writeFileSync(join(outDir, 'manifest.json'), JSON.stringify({ materialFormat: creaturesFormat, ...(creaturesMounts ? { mountsFormat: creaturesMounts } : {}), ...(creaturesLate ? { late: creaturesLate } : {}), ...(creaturesOurs ? { ours: creaturesOurs } : {}), creatures: list }, null, 2));
     console.log(`creatures: ${list.length} (${list.filter((c) => c.mount).length} mounts) -> ${join(outDir, 'manifest.json')}`);
     console.log(`   ${oursLine(ours, oursCount.taken, oursCount.missing)}`);
     printEffectSummary();
@@ -5470,7 +5482,8 @@ switch (cmd) {
     });
     // What the backpack shows of each item (its name, description, body slots and picture) and who may wear it:
     // the client's appearance table, a column per species and gender, read for this folder's own column (a
-    // species' own cut of an item is converted for it) and recorded for the others as `fit`.
+    // species' own cut of an item is converted for it) and for the other species that dress from the folder: who
+    // cannot wear it or wears it unseen is its `fit`, and who has a cut of their own finds it among its `cuts`.
     const itemCaches = newItemCaches();
     const appearanceTable = readAppearanceTable(vfs);
     const column = speciesColumn(Object.keys(appearanceTable.values().next().value ?? {}), speciesId);
@@ -5489,6 +5502,81 @@ switch (cmd) {
     const slotNamesSeen = new Set();
     let took = 0, tableMissing = 0, unconverted = 0, unseen = 0, duplicates = 0;
     let done = 0;
+    const openSat = (path) => {
+      const sat = parseSat(readIff(vfs, path));
+      if (!sat.skeletons.some((k) => allowed.has(k.file.toLowerCase()))) throw new Error(`built for ${sat.skeletons.map((k) => basename(k.file)).join(', ') || 'no skeleton'}`);
+      return sat;
+    };
+    // One appearance converted for this folder: the gender swap, the skeleton test, every mesh. `draw` keeps its groups and
+    // textures for the picture, and `mend(name, groups)` may set a mesh right before it is written.
+    const wearFrom = (path, draw = false, mend = null) => {
+      let satPath = path;
+      // A template names one gender's appearance; the client swaps the suffix for the other.
+      // Take the wearer's if it exists, and note when only the other was authored.
+      const wanted = satPath.replace(/_[fm](\.sat)$/i, `_${gender}$1`);
+      let usedOtherGender = false;
+      if (wanted !== satPath && vfs.has(wanted)) satPath = wanted;
+      else if (/_[fm]\.sat$/i.test(satPath) && !satPath.toLowerCase().endsWith(`_${gender}.sat`)) usedOtherGender = true;
+      if (!vfs.has(satPath)) throw new Error(`${satPath} not in archives`);
+      const sat = openSat(satPath);
+      const entries = [];
+      // The item's variables (a shirt's colour 1 and 2), noted per mesh as its shaders are read.
+      const info = { missing: [], skipped: [], customization: new Set(), variables: new Map(), textureRenderers: [], shaderNotes: new Set() };
+      // Every mesh's groups and textures, for the picture (hair's as much as a garment's), and each mesh's
+      // own with the texture entries its GLB was built from, for the dye.
+      const drawn = { groups: [], textures: new Map() };
+      const meshes = [];
+      const onMesh = (name, kept, textures) => {
+        meshes.push({ name, kept, textures });
+        mend?.(name, kept);
+        if (!draw) return;
+        drawn.groups.push(...kept);
+        for (const [shader, t] of textures) drawn.textures.set(shader, t);
+      };
+      for (const name of sat.meshes) {
+        const entry = convertWearableMesh(vfs, name, { skeleton, skin, outDir, ctx, info, recipes, recipeKeys, registry, onMesh });
+        if (entry) entries.push(entry);
+      }
+      if (!entries.length) throw new Error('no mesh survived');
+      return { satPath, usedOtherGender, entries, info, drawn, meshes };
+    };
+    // What a converted appearance takes: a colour of the game's wherever a recipe on it reads one; failing that, a dye of
+    // ours on every material that can take one (dye.mjs), worked out from the images its GLBs embed. Hair
+    // takes none: the four styles the game gave no colour (the Singing Mountain Clan's) are left as they are.
+    // `leave` names meshes that are not to be touched.
+    const dyeMeshes = (id, kind, made, leave = null) => {
+      const meshNames = new Set(made.entries.map((e) => e.name));
+      if (!dyeOn || kind === 'hair' || recipes.some((r) => meshNames.has(r.mesh) && readsVariable(r))) return;
+      for (const m of made.meshes) {
+        if (dyedMeshes.has(m.name) || leave?.has(m.name)) continue;
+        const targets = [];
+        for (const material of new Set(m.kept.map((g) => g.shader))) {
+          const tex = m.textures.get(material) ?? null;
+          const skip = dyeSkip(material, tex);
+          if (skip) {
+            dyed.skipped.set(skip, (dyed.skipped.get(skip) ?? 0) + 1);
+            continue;
+          }
+          targets.push({ material, tex, recipe: recipes.find((r) => r.mesh === m.name && r.material === material) ?? null });
+        }
+        const result = targets.length ? dyeMesh(m.name, targets, registry, DYE_TUNE) : null;
+        let shown = 0, covered = 0;
+        for (const x of result?.made ?? []) {
+          if (x.replaces) recipes[recipes.indexOf(x.replaces)] = x.recipe;
+          else recipes.push(x.recipe);
+          dyed.recipes++;
+          dyed.materials.add(x.material.toLowerCase());
+          shown += x.shown;
+          covered += x.covered;
+        }
+        if (result?.capped) dyed.capped.push(`${id} ${m.name} (wanted ${result.wanted.toFixed(1)})`);
+        dyedMeshes.set(m.name, { shown, covered });
+      }
+    };
+    // The pieces with cuts other species wear, met as their entries are made and converted after every one of them.
+    const cutWork = [];
+    const folders = Object.keys(M.WARDROBE_RUNS);
+    const lacking = [];
     // The garments and hairstyles of ours (oursEntries.mjs `oursWardrobePlan`), after every template: appearance files no
     // template names, each stood as a template's entry is and marked ours. A row is taken in a folder of a gender its fits
     // name, or that the piece it is like is worn by; a row built for another skeleton (an Ithorian's halo in a human
@@ -5506,7 +5594,9 @@ switch (cmd) {
       const clean = (p) => String(p ?? '').replace(/\\/g, '/').replace(/^\//, '');
       return { sat: clean(sat), arrangement: clean(resolveTemplateString(vfs, tpl, ['arrangementDescriptorFilename'], new Map())), row: row && Object.fromEntries(Object.entries(row).map(([c, v]) => [columnSpecies(c), v]).filter(([s]) => s)) };
     };
-    const oursPlan = oursWardrobePlan(ours, { gender, kinds, has, match, speciesOfGender, speciesId, likeOf });
+    // Which other species dress from this folder, whose cuts it holds.
+    const dresses = (species) => dressesFrom(species, speciesId, folders);
+    const oursPlan = oursWardrobePlan(ours, { gender, kinds, has, match, speciesOfGender, speciesId, likeOf, dresses });
     const sources = [...templates.map((tpl) => ({ tpl, oursItem: null, kind: tpl.split('/')[2] })), ...oursPlan.take.map((o) => ({ tpl: null, oursItem: o, kind: o.kind }))];
     const oursCount = { taken: 0, missing: oursPlan.missing, otherSkeleton: 0 };
     for (const { tpl, oursItem, kind } of sources) {
@@ -5527,43 +5617,11 @@ switch (cmd) {
         const ownChoice = ownWanted !== satPath && vfs.has(ownWanted) ? ownWanted : satPath;
         // Hair has its picture too now: the Appearance tab lays the styles out as a grid of them.
         const wantIcon = icons && !seenIds.has(id);
-        // One appearance converted for this folder: the gender swap, the skeleton test, every mesh.
-        const wearFrom = (path) => {
-          let satPath = path;
-          // A template names one gender's appearance; the client swaps the suffix for the other.
-          // Take the wearer's if it exists, and note when only the other was authored.
-          const wanted = satPath.replace(/_[fm](\.sat)$/i, `_${gender}$1`);
-          let usedOtherGender = false;
-          if (wanted !== satPath && vfs.has(wanted)) satPath = wanted;
-          else if (/_[fm]\.sat$/i.test(satPath) && !satPath.toLowerCase().endsWith(`_${gender}.sat`)) usedOtherGender = true;
-          if (!vfs.has(satPath)) throw new Error(`${satPath} not in archives`);
-          const sat = parseSat(readIff(vfs, satPath));
-          if (!sat.skeletons.some((k) => allowed.has(k.file.toLowerCase()))) throw new Error(`built for ${sat.skeletons.map((k) => basename(k.file)).join(', ') || 'no skeleton'}`);
-          const entries = [];
-          // The item's variables (a shirt's colour 1 and 2), noted per mesh as its shaders are read.
-          const info = { missing: [], skipped: [], customization: new Set(), variables: new Map(), textureRenderers: [], shaderNotes: new Set() };
-          // Every mesh's groups and textures, for the picture (hair's as much as a garment's), and each mesh's
-          // own with the texture entries its GLB was built from, for the dye.
-          const drawn = { groups: [], textures: new Map() };
-          const meshes = [];
-          const onMesh = (name, kept, textures) => {
-            meshes.push({ name, kept, textures });
-            if (!wantIcon) return;
-            drawn.groups.push(...kept);
-            for (const [shader, t] of textures) drawn.textures.set(shader, t);
-          };
-          for (const name of sat.meshes) {
-            const entry = convertWearableMesh(vfs, name, { skeleton, skin, outDir, ctx, info, recipes, recipeKeys, registry, onMesh });
-            if (entry) entries.push(entry);
-          }
-          if (!entries.length) throw new Error('no mesh survived');
-          return { satPath, usedOtherGender, entries, info, drawn, meshes };
-        };
         // The table's verdict for this folder's own column (items.mjs wardrobeChoice): a species' own cut wins over the
         // template (the men's bracelets, the Ithorian pieces); a path the archives lack, or misspelt, is the template's
         // own; a cut that will not convert (six Ithorian camouflage pieces whose meshes the archives hold stripped) is
         // worn as the template names it; an item that cannot be built where the column says ':hide' is worn unseen.
-        const choice = wardrobeChoice(column ? row?.[column] : undefined, satPath, ownChoice, has, wearFrom);
+        const choice = wardrobeChoice(column ? row?.[column] : undefined, satPath, ownChoice, has, (path) => wearFrom(path, wantIcon));
         if (choice.missing) tableMissing++;
         if (choice.unseen) {
           // Worn unseen: this species takes the item's slots and nothing is drawn (the Ithorians' 172, built for the
@@ -5582,49 +5640,7 @@ switch (cmd) {
         if (choice.took) took++;
         const { entries, info, drawn, usedOtherGender } = made;
         satPath = made.satPath;
-        // The cuts of a piece of ours that other bodies wearing from this folder have (`oursLike`): each converted beside it,
-        // and one built for another skeleton is a body that wears from a folder of its own, blocked here.
-        const cuts = [];
-        const elsewhere = [];
-        for (const cut of oursItem?.cuts ?? []) {
-          try {
-            cuts.push({ species: cut.species, sat: cut.sat, made: wearFrom(cut.sat) });
-          } catch (err) {
-            if (oursPassedOver(err)) elsewhere.push(...cut.species);
-            else failed.push(`${id} (${basename(cut.sat)}): ${err.message}`);
-          }
-        }
-        // What the piece takes: a colour of the game's wherever a recipe on it reads one; failing that, a dye of
-        // ours on every material that can take one (dye.mjs), worked out from the images its GLBs embed. Hair
-        // takes none: the four styles the game gave no colour (the Singing Mountain Clan's) are left as they are.
-        const meshNames = new Set([made, ...cuts.map((c) => c.made)].flatMap((x) => x.entries.map((e) => e.name)));
-        if (dyeOn && kind !== 'hair' && !recipes.some((r) => meshNames.has(r.mesh) && readsVariable(r))) {
-          for (const m of [made, ...cuts.map((c) => c.made)].flatMap((x) => x.meshes)) {
-            if (dyedMeshes.has(m.name)) continue;
-            const targets = [];
-            for (const material of new Set(m.kept.map((g) => g.shader))) {
-              const tex = m.textures.get(material) ?? null;
-              const skip = dyeSkip(material, tex);
-              if (skip) {
-                dyed.skipped.set(skip, (dyed.skipped.get(skip) ?? 0) + 1);
-                continue;
-              }
-              targets.push({ material, tex, recipe: recipes.find((r) => r.mesh === m.name && r.material === material) ?? null });
-            }
-            const result = targets.length ? dyeMesh(m.name, targets, registry, DYE_TUNE) : null;
-            let shown = 0, covered = 0;
-            for (const x of result?.made ?? []) {
-              if (x.replaces) recipes[recipes.indexOf(x.replaces)] = x.recipe;
-              else recipes.push(x.recipe);
-              dyed.recipes++;
-              dyed.materials.add(x.material.toLowerCase());
-              shown += x.shown;
-              covered += x.covered;
-            }
-            if (result?.capped) dyed.capped.push(`${id} ${m.name} (wanted ${result.wanted.toFixed(1)})`);
-            dyedMeshes.set(m.name, { shown, covered });
-          }
-        }
+        dyeMeshes(id, kind, made);
         // One picture per id: a repeated id (five templates are appearance_invisible_s01) keeps the first entry's.
         let icon = null;
         if (seenIds.has(id)) duplicates++;
@@ -5640,20 +5656,17 @@ switch (cmd) {
           }
         }
         seenIds.add(id);
-        // The rest of the gender's species; this folder's own wears the entry's `sat`, whatever its cell names. A row of
-        // ours carries what its plan marks it with instead (`oursWardrobePlan`'s `mark`): `ours`, the `fit` that blocks
-        // the gender's bodies its fits leave out, and a hairstyle's own fits (`hairOfSpecies`).
-        const fit = oursItem ? undefined : wardrobeFit(row, gender, satPath, has, speciesId);
-        // One item whatever body wears it: the cuts go on the entry with the bodies they are for, and what their shaders
-        // take joins the item's own variables.
-        for (const c of cuts) for (const [k, v] of c.made.info.variables) {
-          const have = info.variables.get(k);
-          if (!have) info.variables.set(k, v);
-          else for (const mesh of v.meshes) if (!have.meshes.includes(mesh)) have.meshes.push(mesh);
-        }
-        const mark = oursItem ? { ...oursItem.mark, ...(elsewhere.length ? { fit: { ...oursItem.mark.fit, block: [...(oursItem.mark.fit?.block ?? []), ...elsewhere].sort() } } : {}), ...(cuts.length ? { cuts: cuts.map((c) => ({ species: c.species, sat: c.sat, parts: c.made.entries })) } : {}) } : {};
+        // Who of the gender's species cannot wear it. A row of ours carries what its plan marks it with instead
+        // (`oursWardrobePlan`'s `mark`): `ours`, the `fit` that blocks the gender's bodies its fits leave out, and a
+        // hairstyle's own fits (`hairOfSpecies`).
+        const fit = oursItem ? undefined : fitFrom(row, gender);
+        // The cuts of it other species wear: a row of ours has its own list (`oursLike`), a piece of the game's the table's.
+        const others = oursItem ? { cuts: oursItem.cuts, lacking: [] } : tableCuts(row, gender, satPath, has, speciesId, dresses);
         // `colour` (and `dyeCover`) are written once every piece is converted, from the recipes the run ends with.
+        const mark = oursItem?.mark ?? {};
         catalogue.push({ id, template: tpl, kind, sat: satPath, gender: usedOtherGender ? (gender === 'm' ? 'f' : 'm') : gender, name: desc.name, description: desc.description, slots: desc.slots, icon, ...(fit ? { fit } : {}), parts: entries, variables: customizationList(vfs, info), ...mark });
+        if (others.cuts.length) cutWork.push({ entry: catalogue[catalogue.length - 1], cuts: others.cuts });
+        for (const l of others.lacking) lacking.push({ id, ...l });
         if (oursItem) oursCount.taken++;
         done++;
         if (done % 50 === 0) console.log(`  ${done} converted...`);
@@ -5662,32 +5675,89 @@ switch (cmd) {
         else failed.push(`${id}: ${err.message}`);
       }
     }
-    const bytes = catalogue.reduce((a, c) => a + c.parts.reduce((b, p) => b + p.bytes, 0), 0);
+    // The cuts other species wear, each converted by the very path its piece took and named on the piece's entry (`cuts`):
+    // one item whatever body wears it. After every piece, so a piece and its pictures are what they would be with no cuts
+    // at all; a file several pieces name is converted once. What the archives lack, what is not the piece at all
+    // (`cutToWear`) and what will not convert leaves its species the piece as it is, and each is named below.
+    const cutFiles = new Map();
+    const turned = [];
+    const swapped = [];
+    const cutFailed = [];
+    const strays = [];
+    // No picture is drawn of a cut, so none of its textures keeps the reduced copy one is drawn from.
+    wantThumbs = false;
+    {
+      const pointsOf = (path) => openSat(path).meshes.flatMap((name) => [...(wornMesh(vfs, name)?.mgn.positions ?? [])]);
+      const pieceMeshes = new Set(catalogue.flatMap((c) => c.parts.map((p) => p.name)));
+      const joints = skeleton.joints.map((j) => j.name);
+      const mend = (name, groups) => {
+        const n = pieceMeshes.has(name) ? 0 : setStrayPoints(groups, joints);
+        if (n) strays.push(`${name}${n > 1 ? ` (${n})` : ''}`);
+      };
+      const convertCut = (sat, entry) => {
+        let cut = cutFiles.get(sat);
+        if (!cut) {
+          const made = wearFrom(sat, false, mend);
+          // A mesh a piece wears too is coloured as that piece is.
+          dyeMeshes(entry.id, entry.kind, made, pieceMeshes);
+          cut = { sat: made.satPath, parts: made.entries, variables: customizationList(vfs, made.info) };
+          cutFiles.set(sat, cut);
+          if (cutFiles.size % 50 === 0) console.log(`  ${cutFiles.size} cuts converted...`);
+        }
+        return cut;
+      };
+      for (const { entry, cuts } of cutWork) {
+        const made = [];
+        let piece = null;
+        for (const { sat, species } of cuts) {
+          try {
+            const wear = cutToWear(sat, has, (path) => coverShare((piece ??= pointsOf(entry.sat)), pointsOf(path)));
+            if (!wear) {
+              turned.push(`${entry.id} names ${basename(sat)} (${species.join(', ')})`);
+              continue;
+            }
+            if (wear !== sat) swapped.push(`${entry.id} names ${basename(sat)} (${species.join(', ')})`);
+            made.push({ species, ...convertCut(wear, entry) });
+          } catch (err) {
+            cutFailed.push(`${entry.id} ${basename(sat)} (${species.join(', ')}): ${err.message}`);
+          }
+        }
+        if (made.length) entry.cuts = made;
+      }
+    }
+    const cutParts = [...new Set([...cutFiles.values()].flatMap((c) => c.parts))];
+    const bytes = [...catalogue.flatMap((c) => c.parts), ...cutParts].reduce((a, p) => a + p.bytes, 0);
     // What each piece takes (dye.mjs colourOf), from the recipes the run ends with rather than the ones there were
     // when the piece was met: a mesh two templates wear is dyed by whichever reaches it first (the two
     // `appearance_invisible` bracelets wear the bracelets' own meshes). `dyeCover`, for a dyed piece, is how much
-    // of what is drawn of it the dye reaches, counted from the dye images as written.
+    // of what is drawn of it the dye reaches, counted from the dye images as written. Each cut says it of itself, since a
+    // species' cut of a piece may take other colours than the piece does.
     {
       const byMesh = new Map();
       for (const r of recipes) (byMesh.get(r.mesh) ?? byMesh.set(r.mesh, []).get(r.mesh)).push(r);
-      for (const c of catalogue) {
+      for (const c of catalogue.flatMap((x) => [x, ...(x.cuts ?? [])])) {
         if (!c.parts.length) continue;
-        const parts = [...c.parts, ...(c.cuts ?? []).flatMap((x) => x.parts)];
-        c.colour = colourOf(parts.flatMap((p) => byMesh.get(p.name) ?? []));
+        c.colour = colourOf(c.parts.flatMap((p) => byMesh.get(p.name) ?? []));
         if (c.colour !== 'dye') continue;
-        const share = parts.reduce((a, p) => ({ shown: a.shown + (dyedMeshes.get(p.name)?.shown ?? 0), covered: a.covered + (dyedMeshes.get(p.name)?.covered ?? 0) }), { shown: 0, covered: 0 });
+        const share = c.parts.reduce((a, p) => ({ shown: a.shown + (dyedMeshes.get(p.name)?.shown ?? 0), covered: a.covered + (dyedMeshes.get(p.name)?.covered ?? 0) }), { shown: 0, covered: 0 });
         if (share.shown) c.dyeCover = Math.round((share.covered / share.shown) * 1e4) / 1e4;
       }
-      // A garment of ours names only the palettes a recipe of it reads: the Kubaz goggles' lens shader carries a
+      // A garment of ours, and a cut, names only the palettes a recipe of it reads: the Kubaz goggles' lens shader carries a
       // palette its passes lay on no picture a recipe can render, so a colour row for it would move nothing. Every
-      // piece of the game's own already holds to this (dyeConvert.test.ts), so the rule reaches only the entries of ours.
+      // piece of the game's own already holds to this (dyeConvert.test.ts).
+      const readOnes = (variables) => variables.flatMap((v) => {
+        if (v.kind !== 'palette' || !v.meshes?.length) return [v];
+        const meshes = v.meshes.filter((m) => (byMesh.get(m) ?? []).some((r) => (r.shader?.palettes ?? []).some((p) => p.variable.replace(/^.*\//, '') === v.name)));
+        return meshes.length ? [{ ...v, meshes }] : [];
+      });
+      // And a cut lists its colours only where they are others than the piece's, palettes' colours and all.
+      const said = (variables) => JSON.stringify(variables.map(({ sources, meshes, ...v }) => v));
       for (const c of catalogue) {
-        if (!c.ours) continue;
-        c.variables = c.variables.flatMap((v) => {
-          if (v.kind !== 'palette' || !v.meshes?.length) return [v];
-          const meshes = v.meshes.filter((m) => (byMesh.get(m) ?? []).some((r) => (r.shader?.palettes ?? []).some((p) => p.variable.replace(/^.*\//, '') === v.name)));
-          return meshes.length ? [{ ...v, meshes }] : [];
-        });
+        if (c.ours) c.variables = readOnes(c.variables);
+        for (const cut of c.cuts ?? []) {
+          cut.variables = readOnes(cut.variables);
+          if (said(cut.variables) === said(c.variables)) delete cut.variables;
+        }
       }
     }
     // Stamped, so `status` can tell a wardrobe converted before a change to how a surface is read
@@ -5702,7 +5772,7 @@ switch (cmd) {
     const wardrobeLate = lateFor(vfs, 'wardrobe', { partial: wardrobePartial });
     // The entries of ours it stood (oursEntries.mjs), by the wardrobe's own key in the table: written by a whole run only, as the late stamp is.
     const wardrobeOurs = wardrobePartial ? null : oursStamp(ours, 'wardrobe', oursCount.taken, oursCount.missing);
-    writeFileSync(join(outDir, 'wardrobe.json'), JSON.stringify({ species: speciesId, gender, skeleton: baseSkeletonFile, materialFormat: MATERIAL_FORMAT, ...(wardrobeLate ? { late: wardrobeLate } : {}), ...(wardrobeOurs ? { ours: wardrobeOurs } : {}), ...(dyeOn ? { dyeFormat: DYE_FORMAT } : { noDye: true }), items: catalogue }, null, 2));
+    writeFileSync(join(outDir, 'wardrobe.json'), JSON.stringify({ species: speciesId, gender, skeleton: baseSkeletonFile, materialFormat: MATERIAL_FORMAT, ...(wardrobeLate ? { late: wardrobeLate } : {}), ...(wardrobeOurs ? { ours: wardrobeOurs } : {}), ...(dyeOn ? { dyeFormat: DYE_FORMAT } : { noDye: true }), cutsFormat: CUTS_FORMAT, items: catalogue }, null, 2));
     if (recipes.length) {
       // The palettes the recipes name, and the three garment palettes no piece names, kept for a picker. Ours is
       // set after: `exportPalettes` writes `[]` for a palette the archives have not got, and an empty palette
@@ -5723,14 +5793,15 @@ switch (cmd) {
       }
       if (stale) console.log(`   ${stale} images an earlier run left in customize/ removed`);
     }
-    console.log(`-> ${outDir}: ${catalogue.length} items, ${catalogue.reduce((a, c) => a + c.parts.length, 0)} meshes, ${(bytes / 1e6).toFixed(1)} MB${recipes.length ? `; ${recipes.length} live colour recipes over ${registry.ids.size} images` : ''}`);
+    console.log(`-> ${outDir}: ${catalogue.length} items, ${catalogue.reduce((a, c) => a + c.parts.length, 0) + cutParts.length} meshes, ${(bytes / 1e6).toFixed(1)} MB${recipes.length ? `; ${recipes.length} live colour recipes over ${registry.ids.size} images` : ''}`);
     {
       // The colours: the dye of ours, the palettes the every-pass rule kept, and the hairstyles' pictures.
       const covers = catalogue.filter((c) => c.colour === 'dye').map((c) => c.dyeCover ?? 0);
+      const cutsDyed = new Set(catalogue.flatMap((c) => c.cuts ?? []).filter((c) => c.colour === 'dye').map((c) => c.sat)).size;
       const pct = (x) => `${Math.round(x * 100)}%`;
       const late = catalogue.filter((c) => c.parts.some((p) => [...ctx.lateBakes].some((k) => k.endsWith(`|${p.name}`)))).length;
       const hairPictures = catalogue.filter((c) => c.kind === 'hair' && c.icon).length;
-      const dyeLine = dyeOn ? `${dyed.recipes} recipes over ${dyed.materials.size} materials on ${covers.length} pieces, coverage mean ${covers.length ? pct(covers.reduce((a, b) => a + b, 0) / covers.length) : '-'}, min ${covers.length ? pct(Math.min(...covers)) : '-'}` : 'left out (--no-dye)';
+      const dyeLine = dyeOn ? `${dyed.recipes} recipes over ${dyed.materials.size} materials on ${covers.length} pieces${cutsDyed ? ` and ${cutsDyed} cuts` : ''}, the pieces' coverage mean ${covers.length ? pct(covers.reduce((a, b) => a + b, 0) / covers.length) : '-'}, min ${covers.length ? pct(Math.min(...covers)) : '-'}` : 'left out (--no-dye)';
       console.log(`   dye: ${dyeLine}; every-pass palettes: ${late} pieces (${ctx.lateBakes.size} recipes); hair pictures: ${hairPictures}`);
       if (dyed.skipped.size) console.log(`   left undyed: ${[...dyed.skipped].map(([why, n]) => `${n} ${why}`).join(', ')}`);
       if (dyed.capped.length) console.log(`   dye brightness capped at ${DYE_TUNE.gainMax}x on ${dyed.capped.length}: ${dyed.capped.join('; ')}`);
@@ -5740,6 +5811,20 @@ switch (cmd) {
     console.log(`   ${withMorphs} carry body-shape morphs; ${otherGender} exist only in the other gender's mesh`);
     const counted = itemPackStatus(catalogue);
     console.log(`   ${counted.named} named, ${counted.slotted} with slots, ${counted.iconed} icons, ${counted.fitted} with species rules, ${unseen} worn unseen, ${took} took the table's appearance (${tableMissing} of its paths missing, ${unconverted} would not convert), ${duplicates} repeated ids`);
+    {
+      // The cuts: how many each species has, and every cell of the table that gives none, by name.
+      const bySpecies = new Map();
+      for (const c of catalogue) for (const cut of c.cuts ?? []) for (const s of cut.species) bySpecies.set(s, (bySpecies.get(s) ?? 0) + 1);
+      if (cutFiles.size) console.log(`   ${counted.cut} pieces with cuts for other species: ${cutFiles.size} files, ${cutParts.length} meshes, ${(cutParts.reduce((a, p) => a + p.bytes, 0) / 1e6).toFixed(1)} MB; ${[...bySpecies].sort().map(([s, n]) => `${s} ${n}`).join(', ')}`);
+      const lacks = new Map();
+      for (const { id, species } of lacking) (lacks.get(id) ?? lacks.set(id, []).get(id)).push(species);
+      const tell = (list, words) => list.length && console.log(`   ${words}: ${list.join('; ')}`);
+      tell([...lacks].map(([id, s]) => `${id} (${s.join(', ')})`), `${lacking.length} cuts not in the archives, the piece worn as it is`);
+      tell(turned, 'cuts that are not the piece at all, turned away');
+      tell(swapped, "cuts of the other side, the piece's own side taken");
+      tell(strays, 'cuts with a point hung on the other side of the body, set on its own');
+      tell(cutFailed, 'cuts that would not convert, the piece worn as it is');
+    }
     console.log(`   ${oursLine(ours, oursCount.taken, oursCount.missing, [[oursCount.otherSkeleton, 'built for another skeleton passed over']])}`);
     // Slots the arrangements name that the player has not (a door or a strut in a file that is no garment).
     try {
@@ -6046,7 +6131,12 @@ switch (cmd) {
       }
       const def = models.get(id);
       if (!def || def.failed) return { skip: def?.failed ?? 'failed' };
-      return { model: id, file: def.file, bounds: def.bounds, blade: r.saber ?? null, icon: def.icon ?? null };
+      // The effect the model hangs on itself (the MagnaGuard's electrostaff, sparks round its shaft) is written beside it, and
+      // the game plays it at the hand as it plays a prop's: where the model is held, which is where the model's own origin is.
+      const hung = r.effects?.length ? particleFile(r.effects[0].particle) : null;
+      // One effect a weapon, at that origin: a second, or one the model hangs elsewhere on itself, is said rather than drawn wrong unsaid.
+      if (r.effects?.length > 1 || r.effects?.some((e) => e.transform?.some((v, i) => v !== (i % 5 ? 0 : 1)))) console.log(`   ${id}: hangs ${r.effects.length} effects on itself, not all at its own origin; the game plays the first, there`);
+      return { model: id, file: def.file, bounds: def.bounds, blade: r.saber ?? null, icon: def.icon ?? null, ...(hung ? { effect: hung } : {}) };
     };
     // The client's weapon effects: each gun's template names a family (bolt, rocket, projectile_rifle,
     // ...) and an index into datatables/weapon/weapon.iff, whose row names the shot's particle
@@ -6203,7 +6293,7 @@ switch (cmd) {
       { log: console.log },
     );
     const weaponsOurs = Number.isFinite(limit) ? null : oursStamp(ours, 'weapons', oursBuilt.weapons.length, oursBuilt.missing);
-    const manifest = withLate({ classes: WEAPON_CLASSES, weapons, skipped, saberColors, effects, powers, materialFormat: MATERIAL_FORMAT, surfaceFormat: SURFACE_FORMAT, ...(weaponsOurs ? { ours: weaponsOurs } : {}) }, vfs, 'weapons');
+    const manifest = withLate({ classes: WEAPON_CLASSES, weapons, skipped, saberColors, effects, powers, materialFormat: MATERIAL_FORMAT, surfaceFormat: SURFACE_FORMAT, hungFormat: HUNG_EFFECTS_FORMAT, ...(weaponsOurs ? { ours: weaponsOurs } : {}) }, vfs, 'weapons');
     writeFileSync(join(outDir, 'manifest.json'), JSON.stringify(manifest, null, 2));
     console.log(`-> ${outDir}: ${weapons.length} weapons in ${models.size} models, ${skipped.length} left out (listed in manifest.json; I in game opens the rack, the Weapons tab); ${fxCache.size} weapon effect rows, ${particleCountFor(outDir)} particle effects; ${weapons.filter((w) => w.name).length} named, ${weapons.filter((w) => w.icon).length} with icons`);
     if (powers.skipped.length) console.log(`   the Force's files left out:\n${powers.skipped.map((s) => `     ${s.file}  (${s.why})`).join('\n')}`);

@@ -1,4 +1,4 @@
-// The bare skin a garment leaves showing, and the one shader it is always written with.
+// The bare skin a garment leaves showing, and the generic shaders it is always written with.
 //
 // A bikini's midriff, a bustier's shoulders and the Ithorian trousers' legs are triangles of the
 // garment's own mesh that the client drew with the **wearer's** body shader -- which is how a
@@ -6,16 +6,17 @@
 // that material generically and give it no texture, so converted as it stands it is a material with
 // no map: a flat pale grey that reads as a missing texture.
 //
-// This pins the two things the runtime fix depends on: that every textureless material in the whole
-// wardrobe is that one shader and nothing else (so swapping on the name can never catch a garment
-// whose texture merely failed to convert), and that a species body really carries a material the
-// name rule will find to take the skin from.
+// This pins the two things the game's rule (`skinPartOf`) depends on: that every textureless material in
+// the whole wardrobe, the pieces' other cuts included, is one it knows (so swapping on the name can never
+// catch a garment whose texture merely failed to convert), and that a species body really carries a
+// material the rule will find to take the skin from.
 //
 // Run: node tools/swg/tests/bareSkin.test.ts
 
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { skinNamesFor, skinPartOf } from '../../../src/player/pieceMeshes.ts';
 
 let passed = 0;
 function ok(cond: boolean, what: string): void {
@@ -42,8 +43,10 @@ function glbJson(file: string): { materials?: { name?: string; pbrMetallicRoughn
   return json;
 }
 
-const SKIN = /(^|\/)skin_([a-z0-9]+)\.sht$/i;
-const ALSO: Record<string, string[]> = { skull: ['skull', 'head'] };
+ok(skinPartOf('shader/skin_body.sht') === 'body' && skinPartOf('shader/skin_leccu.sht') === 'leccu', 'a generic skin says its part in its name');
+ok(skinPartOf('shader/skin.sht') === 'leccu', "and the one without a part in its name is a Twi'lek's head-tails, as its file says");
+ok(skinPartOf('shader/twk_m_leccu.sht') === null && skinPartOf('shader/armor_marine_helmet.sht') === null, "a wearer's own skin and a garment's cloth are no generic skin");
+ok(skinNamesFor('skull').join() === 'skull,head' && skinNamesFor('body').join() === 'body', "a skull is a human's head, and every other part goes by its own name");
 
 {
   const root = join('assets-private', 'wardrobe');
@@ -67,7 +70,7 @@ const ALSO: Record<string, string[]> = { skull: ['skull', 'head'] };
           materials++;
           if (m.pbrMetallicRoughness?.baseColorTexture !== undefined) continue;
           const name = m.name ?? '';
-          const part = SKIN.exec(name)?.[2]?.toLowerCase();
+          const part = skinPartOf(name);
           if (part) {
             bare++;
             parts.add(part);
@@ -99,10 +102,10 @@ const ALSO: Record<string, string[]> = { skull: ['skull', 'head'] };
           if (!existsSync(file)) continue;
           for (const r of (JSON.parse(readFileSync(file, 'utf8')) as { recipes?: { material?: string }[] }).recipes ?? []) {
             const m = /_([a-z0-9]+)\.sht(@|$)/i.exec(r.material ?? '');
-            if (m && !SKIN.test(r.material ?? '')) covered.add(m[1].toLowerCase());
+            if (m && !skinPartOf(r.material ?? '')) covered.add(m[1].toLowerCase());
           }
         }
-        for (const p of parts) assert.ok((ALSO[p] ?? [p]).some((n) => covered.has(n)), `a species really renders the ${p} a garment asks for`);
+        for (const p of parts) assert.ok(skinNamesFor(p).some((n) => covered.has(n)), `a species really renders the ${p} a garment asks for`);
         passed++;
         console.log(`ok   and every part they ask for (${[...parts].sort().join(', ')}) is one a species renders`);
       }
@@ -124,7 +127,7 @@ const ALSO: Record<string, string[]> = { skull: ['skull', 'head'] };
       const recipes = (JSON.parse(readFileSync(file, 'utf8')) as { recipes?: { material?: string }[] }).recipes ?? [];
       // The body's own shader, which is what a garment's bare skin is given: it must not itself be
       // the generic name, or the swap would point a garment at another garment.
-      if (recipes.some((r) => /_body\.sht$/i.test(r.material ?? '') && !SKIN.test(r.material ?? ''))) found++;
+      if (recipes.some((r) => /_body\.sht$/i.test(r.material ?? '') && !skinPartOf(r.material ?? ''))) found++;
       else without.push(species);
     }
     if (!looked) note('no species carries a customize.json');

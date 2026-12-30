@@ -223,6 +223,26 @@ export function lampTintInto(tint: Three, light: Three, of: { readonly glow: num
   else tint.z = of.glow;
 }
 
+/** The least of the star's light left on a station in a world's shadow: under it nothing is seen, and its lamps can still be divided by it. */
+const HELD_LEAST = 1e-4;
+
+/**
+ * A station beside the ships in a zone in true orbit: the world's shadow takes the star's light (`star`, its colour as it would be
+ * whole, left times `held`, r, g, b) and with it what the world throws up of it, never the lamps. Those are lit at the star's
+ * brightness (`build.js`' `modelLight`), so `tint`, what they are multiplied by, gives back what the shadow takes.
+ */
+export function heldInto(star: Three, tint: Three, held: Float64Array): void {
+  const whole = 0.2126 * star.x + 0.7152 * star.y + 0.0722 * star.z;
+  star.x *= held[0] > HELD_LEAST ? held[0] : HELD_LEAST;
+  star.y *= held[1] > HELD_LEAST ? held[1] : HELD_LEAST;
+  star.z *= held[2] > HELD_LEAST ? held[2] : HELD_LEAST;
+  const back = whole / (0.2126 * star.x + 0.7152 * star.y + 0.0722 * star.z);
+  if (!(back > 0)) return;
+  tint.x *= back;
+  tint.y *= back;
+  tint.z *= back;
+}
+
 /**
  * Whether what a station's picture holds besides the star's light has moved a step since it was last drawn: the light from below
  * (`last[at]`) by 0.002 of the star's, or the lamps' red or blue (`last[at + 1]`, `last[at + 2]`) by a hundredth of itself. Under

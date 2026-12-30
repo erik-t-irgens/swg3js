@@ -431,17 +431,16 @@ export function zonePlace(pack: SpacePack, dest: Pick<Destination, 'kind' | 'at'
 }
 
 /**
- * The way to a world's disc in a zone's sky, game frame and of unit length: `bodies` is what hangs there
- * now (`World.spaceBodyDirs`), so a body the owner moved in the space body viewer, or one a star system
- * hangs, is where it is seen. Null for a zone that hangs no such body (Talus and Rori have none of their
- * own among SWG's).
+ * The way to a world's disc in a zone's sky, in the game's frame: `bodies` is what hangs there now
+ * (`World.spaceBodyDirs`), so a body the owner moved in the space body viewer, or one a star system hangs,
+ * is where it is seen. What comes back is the sky's own way to that body, written as it moves (a zone in true
+ * orbit has moons that rise), so whoever keeps it goes on aiming at the body. Null for a zone that hangs no
+ * such body (Talus and Rori have none of their own among SWG's).
  */
-export function discDirection(bodies: readonly { name: string; dir: { x: number; y: number; z: number } }[], planet: string): Vec3 | null {
+export function discDirection<D extends { readonly x: number; readonly y: number; readonly z: number }>(bodies: readonly { name: string; dir: D }[], planet: string): D | null {
   const id = planet.toLowerCase();
   for (const b of bodies) {
-    if (!bodyNamesWorld(b.name.toLowerCase(), id)) continue;
-    const l = Math.sqrt(b.dir.x * b.dir.x + b.dir.y * b.dir.y + b.dir.z * b.dir.z);
-    if (l > 0) return [b.dir.x / l, b.dir.y / l, b.dir.z / l];
+    if (bodyNamesWorld(b.name.toLowerCase(), id) && (b.dir.x !== 0 || b.dir.y !== 0 || b.dir.z !== 0)) return b.dir;
   }
   return null;
 }

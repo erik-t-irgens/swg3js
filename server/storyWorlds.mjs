@@ -94,7 +94,8 @@ export function storyWorlds({ assets = '', clock = null, days = null } = {}) {
      */
     hourOf(world) {
       // Pass 2, wave 5 (maker S): a world under an applied star system keeps its own day (`clock.mjs`' `WorldDays`, read from
-      // the bodies file every browser reads), so its hour is that day's, whatever the game's day or its anchor.
+      // the bodies file every browser reads), so its hour is that day's, whatever the game's day or its anchor; and a space zone
+      // in true orbit keeps its world's (the table names it too), so "only at night" is one hour here and in the browser.
       const own = clock && days ? days().of(world) : null;
       if (own) return hourOfDay(ownDayFraction(clock.now(), own));
       const p = clock && typeof world === 'string' ? planetOfPack(world) : null;

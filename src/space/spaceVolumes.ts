@@ -52,7 +52,7 @@ export const SPACE_VOLUME_IN = {
 export interface SpaceVolumePlanet {
   readonly mesh: THREE.Mesh;
   readonly radius: number;
-  /** Its distance in the zone's file (which planet stands in front of the gas). */
+  /** Its distance in the zone's file (which planet stands in front of the gas); in true orbit where it is now, written each frame. */
   readonly distance: number;
 }
 
@@ -81,8 +81,9 @@ export class SpaceVolumes {
   private readonly hung: Hung[] = [];
   private readonly planets: SpaceVolumePlanet[] = [];
   private readonly occ: THREE.Vector4[] = [new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4()];
-  /** Each planet's stage distance (`stageDistance` of its file distance), worked at the screen. */
+  /** Each planet's stage distance (`stageDistance`), and the distance it was worked from: worked again only when that has moved. */
   private planetStage = new Float64Array(0);
+  private planetAt = new Float64Array(0);
   private readonly lightWorld = new THREE.Vector3(0, 1, 0);
   private readonly sunColour = new THREE.Vector3(1, 1, 1);
   private readonly size = new THREE.Vector2(2, 2);
@@ -119,7 +120,7 @@ export class SpaceVolumes {
     CURRENT = s;
     for (const p of planets) s.planets.push(p);
     s.planetStage = new Float64Array(planets.length);
-    for (let i = 0; i < planets.length; i++) s.planetStage[i] = stageDistance(planets[i].distance);
+    s.planetAt = new Float64Array(planets.length).fill(Number.NaN);
     const file = SKY_BODIES.file;
     const lookOf = (id: string): { generated: Record<string, unknown> | null } | null => file?.looks[id] ?? null;
     // Pass 2, wave 5 (maker L): a planet drawn whole in its look (`lookBody.ts`) carries its own gas round it; none hung here for it.
@@ -242,7 +243,7 @@ export class SpaceVolumes {
       opts.sunColour = sc;
       updateVolume(h.vol, opts);
       // The zone's planets the gas may end at, stood about the eye (`occluderOf`'s rule written out with its stage distances
-      // worked at the screen: a number handed across a call is a number made).
+      // kept: a number handed across a call is a number made).
       let n = 0;
       for (let k = 0; k < this.planets.length && n < 4; k++) {
         const p = this.planets[k];
@@ -251,6 +252,7 @@ export class SpaceVolumes {
         if (!(d > 1e-6)) continue;
         const rr = p.radius * p.mesh.scale.x;
         const sin = rr / d;
+        if (p.distance !== this.planetAt[k]) this.stage(k);
         const s = this.planetStage[k] * h.stageK;
         const o = this.occ[n++];
         o.x = (mp.x / d) * s;
@@ -260,6 +262,13 @@ export class SpaceVolumes {
       }
       volumeOccluders(h.vol, this.occ, n);
     }
+  }
+
+  /** Planet `k`'s stage distance from where it is now. */
+  private stage(k: number): void {
+    const d = this.planets[k].distance;
+    this.planetAt[k] = d;
+    this.planetStage[k] = stageDistance(d);
   }
 
   /**

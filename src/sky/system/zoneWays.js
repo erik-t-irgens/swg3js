@@ -5,12 +5,15 @@
 //
 // **What is kept** (`zoneWays` in the owner's file of choices, and in the game's file): one record a zone, and none for a zone
 // nobody touched, which then hangs exactly as SWG has it. A record:
-//   way     'system' where the zone's star system is hung round SWG's bodies; left out, as SWG has it (and the owner's own added
-//           bodies either way)
+//   way     'system' where the zone's star system is hung round SWG's bodies, 'orbit' where the zone is in true orbit
+//           (`zoneOrbit.ts`); left out, as SWG has it (and the owner's own added bodies in every one)
 //   world   the ground world the zone hangs over, where the zone serves several (Corellia's serves Talus too); left out, its own
 //   pairs   SWG's place to the system's body it stands for, only where it differs from the table below; '' for none
 //   system  { bodies: { <body>: its own numbers } }, only what was moved away from the system's: a number that is not there is
 //           TIED, and follows the system. Nothing here is ever written back to a system or a ground
+//   orbit   the same for a zone in true orbit, with numbers of its own, so that going from one way to another and back loses
+//           nothing: { height, east, north, lean, facing, bright, dark } (`ORBIT_RANGE`), each only where he moved it; `moons`
+//           false where only the world hides the sun; `bring`, SWG's bodies that hang there after all; `bodies`, as `system`'s
 //   hide    bodies of the owner's own put out of this zone's sky for now
 //   sunInGame  the zone's sun as the page has it goes to the game
 // The game's file has besides: `added` (each body the owner added to one of SWG's zones, its numbers whole) and `sun` (what he
@@ -24,6 +27,7 @@
 import { lightSourcesFor, offsetDir, placeLight, skyDirection, yawPitchOf } from './places.js';
 import { BELT_STRIDE, beltKitOf, beltsInto } from './beltSky.ts';
 import { DIALS } from './system.js';
+import { planetOfWorld, worldOver, worldsUnder } from './worldDays.ts';
 
 const DEG = Math.PI / 180;
 const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -89,29 +93,8 @@ export function pairsOf(system, sys, places, own = null) {
   return out;
 }
 
-/** The game's planet for a world of a system: its own id, but for Kashyyyk, whose sky goes by the pack it stands in. */
-export const planetOfWorld = (world) => (world === 'kashyyyk_main' ? 'kashyyyk' : world);
-
-/**
- * The ground worlds a zone hangs over that a star system holds, SWG's own first: `systems` the systems ([id, system]), `spaceOf`
- * the zone a world is paired with (by the game's planet id), so it goes by the pairing and never by the zone's name.
- */
-export function worldsUnder(zone, systems, spaceOf) {
-  const out = [];
-  for (const [system, sys] of systems) {
-    for (const g of sys?.grounds || []) {
-      if (g.copy || !g.body || spaceOf(planetOfWorld(g.world)) !== zone) continue;
-      const w = { world: g.world, planet: planetOfWorld(g.world), body: g.body, system, sys };
-      if (`space_${w.planet}` === zone) out.unshift(w);
-      else out.push(w);
-    }
-  }
-  return out;
-}
-/** The one of them the zone stands over: the owner's choice where it is one of them, else the first; null for a zone with none. */
-export function worldOver(under, chosen) {
-  return under.find((w) => w.world === chosen) || under[0] || null;
-}
+// (which world a zone hangs over is the server's to know too: `worldDays.ts`)
+export { planetOfWorld, worldOver, worldsUnder };
 
 // ---------------------------------------------------------------------------------------------
 // the record made safe
@@ -142,6 +125,21 @@ export const OWN_LIGHTS = ['star', ...SPACE_LIGHTS];
 export const ADDED_RANGE = {
   yaw: [-720, 720], pitch: [-90, 90], size: [0.01, 179], distance: [0.001, 1e7], tilt: [-180, 180], turn: [-180, 180], spin: [-20, 20], brightness: [0, 8],
 };
+/**
+ * A zone in true orbit (`zoneOrbit.ts`): how high over its world's ground, in the world's own radii; how far east and north of the
+ * play area it stands, degrees; how far the world is leaned up out of the straight below, and the way the whole sky faces, degrees;
+ * how brightly the sun lights the bodies of the sky, the world first, times what lights a ship; how much of the light the world's
+ * shadow takes. A height left out is the true one, a zone goes no lower than the look of its world lets it, and a latitude stops at
+ * the pole.
+ */
+export const ORBIT_RANGE = { height: [0.05, 10], east: [-180, 180], north: [-180, 180], lean: [-180, 180], facing: [-180, 180], bright: [0, 2], dark: [0, 1] };
+/**
+ * What each is where nobody moved it. The bodies take half: space is seen at one steady exposure, set for SWG's planets, which hang
+ * lit from the side, and from over its day side a world is seen lit full in the face, its middle some twice as bright, where cloud and
+ * sand are one white. The dark takes nine tenths: the light a ship is seen by in a shadow is the stars' and the planet's own dark
+ * face, some millionths of the sun's, and at all of it nothing of a ship is left to fly by.
+ */
+export const ORBIT_START = { east: 0, north: 0, lean: 0, facing: 0, bright: 0.5, dark: 0.9 };
 const ANGLES = { azimuth: [-360, 360], elevation: [-90, 90] };
 /** The most bodies a zone's record is read with. */
 const MOST = 64;
@@ -181,6 +179,17 @@ function cleanOwn(raw, count) {
   if (light) out.light = light;
   return Object.keys(out).length ? out : null;
 }
+/** The bodies of the system with numbers of their own in a zone, or null for none. */
+function cleanBodies(raw, count) {
+  if (!isObj(raw)) return null;
+  const bodies = {};
+  for (const [b, own] of Object.entries(raw)) {
+    if (!BODY.test(b) || Object.keys(bodies).length >= MOST) { count.dropped++; continue; }
+    const o = cleanOwn(own, count);
+    if (o) bodies[b] = o;
+  }
+  return Object.keys(bodies).length ? bodies : null;
+}
 function cleanAdded(id, raw, count) {
   if (!isObj(raw)) { count.dropped++; return null; }
   const out = { name: typeof raw.name === 'string' && NAME.test(raw.name) && !/\.(png|jpe?g|fbx|dds|tga)$/i.test(raw.name) ? raw.name : id.slice(id.indexOf(':') + 1), yaw: 0, pitch: 0, size: 1, distance: 1000 };
@@ -201,7 +210,7 @@ export function cleanZoneWays(raw, count = { dropped: 0 }) {
   for (const [zone, z] of Object.entries(raw)) {
     if (!ZONE.test(zone) || !isObj(z)) { count.dropped++; continue; }
     const r = {};
-    if (z.way === 'system') r.way = 'system';
+    if (z.way === 'system' || z.way === 'orbit') r.way = z.way;
     if (typeof z.world === 'string' && /^[a-z0-9_]{1,40}$/.test(z.world)) r.world = z.world;
     if (z.sunInGame === true) r.sunInGame = true;
     if (isObj(z.pairs)) {
@@ -212,14 +221,18 @@ export function cleanZoneWays(raw, count = { dropped: 0 }) {
       }
       if (Object.keys(pairs).length) r.pairs = pairs;
     }
-    if (isObj(z.system) && isObj(z.system.bodies)) {
-      const bodies = {};
-      for (const [b, own] of Object.entries(z.system.bodies)) {
-        if (!BODY.test(b) || Object.keys(bodies).length >= MOST) { count.dropped++; continue; }
-        const o = cleanOwn(own, count);
-        if (o) bodies[b] = o;
+    const system = isObj(z.system) ? cleanBodies(z.system.bodies, count) : null;
+    if (system) r.system = { bodies: system };
+    if (isObj(z.orbit)) {
+      const o = numbers(z.orbit, ORBIT_RANGE, count);
+      if (z.orbit.moons === false) o.moons = false;
+      if (Array.isArray(z.orbit.bring)) {
+        const bring = [...new Set(z.orbit.bring.filter((p) => typeof p === 'string' && PLACE.test(p) && p.startsWith(zone + ':')))];
+        if (bring.length) o.bring = bring;
       }
-      if (Object.keys(bodies).length) r.system = { bodies };
+      const bodies = cleanBodies(z.orbit.bodies, count);
+      if (bodies) o.bodies = bodies;
+      if (Object.keys(o).length) r.orbit = o;
     }
     if (Array.isArray(z.hide)) {
       const hide = [...new Set(z.hide.filter((p) => typeof p === 'string' && PLACE.test(p) && p.startsWith(zone + ':')))];
@@ -244,6 +257,47 @@ export function cleanZoneWays(raw, count = { dropped: 0 }) {
   return out;
 }
 
+/** Whether SWG's own placements are put away in a sky nobody has said a word about, on the page and in every player's game alike: they are, by the owner's word (29 December). */
+export const SWG_AWAY_START = true;
+/**
+ * The switch for SWG's own placements (`swgAway` in the owner's file of choices and in the game's), made safe: `all`, every sky's,
+ * only where it is not what every sky starts as (`SWG_AWAY_START`); `skies`, one sky's own word over it, a ground's by its sky's id
+ * and a zone's by its own. Null where nothing was said.
+ */
+export function cleanSwgAway(raw, count = { dropped: 0 }) {
+  if (!isObj(raw)) return null;
+  const all = typeof raw.all === 'boolean' ? raw.all : SWG_AWAY_START;
+  const out = all === SWG_AWAY_START ? {} : { all };
+  if (isObj(raw.skies)) {
+    const skies = {};
+    for (const [id, on] of Object.entries(raw.skies)) {
+      if (!/^[a-z0-9_]{1,40}$/.test(id) || typeof on !== 'boolean') count.dropped++;
+      else if (on !== all) skies[id] = on;
+    }
+    if (Object.keys(skies).length) out.skies = skies;
+  }
+  return Object.keys(out).length ? out : null;
+}
+/** Whether a sky's own placements of SWG's are put away; asked of no sky in particular (''), whether every sky's are. */
+export const swgIsAway = (away, sky) => away?.skies?.[sky] ?? away?.all ?? SWG_AWAY_START;
+
+/** SWG's pictures of ships among the pictures it hangs in a ground's sky. */
+const SHIPS = new Set(['cels_star_destroyer', 'cels_moncal_cruiser']);
+/**
+ * Whether a place of a ground's sky that no body of its star system stands in goes with the switch, by its slot and its picture:
+ * a moon or a picture of one does. A sun never does, nor a place of the owner's own, nor a ship, which stands over the fight under it
+ * and is no body of a system.
+ */
+export const swgTakes = (slot, picture) => (slot === 'moon' || slot === 'moon2' || slot === 'celestial') && !SHIPS.has(picture);
+
+/**
+ * Which of a zone's places are SWG's alone, and so go with the switch: those no body of the zone's star system stands for. The
+ * world the zone hangs over is never one of them, whatever it is paired with, and neither is a body of a zone of the owner's own.
+ */
+export function swgAlone(places, pairs, planet) {
+  return places.filter((p) => !p.own && !pairs.get(p.id) && p.id.slice(p.id.indexOf(':') + 1).replace(/#\d+$/, '') !== `planet_${planet}`).map((p) => p.id);
+}
+
 // ---------------------------------------------------------------------------------------------
 // where the system stands in the zone
 
@@ -252,7 +306,7 @@ export const ownKeyOf = (body, nth = 0) => (nth ? `${body}#${nth}` : body);
 
 /** Draw orders only: the system's bodies are always behind SWG's, whose distances are made-up numbers, nearest last among themselves. */
 export const SYSTEM_FROM = 2e7;
-const PER_AU = 1e6;
+export const PER_AU = 1e6;
 
 const dot = (a, b) => a.x * b.x + a.y * b.y + a.z * b.z;
 const unit = (v) => { const l = Math.sqrt(dot(v, v)) || 1; return { x: v.x / l, y: v.y / l, z: v.z / l }; };
@@ -295,7 +349,7 @@ export function zoneTurn(M, st, sun) {
 }
 const turned = (Q, a, o) => ({ x: Q[0] * a[o] + Q[1] * a[o + 1] + Q[2] * a[o + 2], y: Q[3] * a[o] + Q[4] * a[o + 1] + Q[5] * a[o + 2], z: Q[6] * a[o] + Q[7] * a[o + 1] + Q[8] * a[o + 2] });
 
-/** A way of the ground's sky (a belt's nearest stretch, its pole) as the zone has it. */
+/** A way of the ground's sky (a belt's nearest stretch, its pole, straight up) as the zone has it. */
 export const turnWay = (Q, v) => turned(Q, [v.x, v.y, v.z], 0);
 
 /** The three columns of a pose (the look's x, its axis, its meridian) turned by `deg` about `axis` (a unit). */
@@ -399,22 +453,28 @@ export function addedRow(id, a, look = null, below = []) {
 }
 
 /**
- * The system's belts in the zone: the same numbers the ground's band is drawn from (`beltSky.ts`), turned as the bodies are.
- * `bodies` is `zoneBodies`' answer, whose belts say which are shown and what is their own. Null for none.
+ * The system's belts as a zone wants them: its model with each belt shown, worn and lit as the zone's `bodies` say (`zoneBodies`' or
+ * `makeOrbit`'s, whose belts carry what is their own), and that model's kit (`beltSky.ts`). Null for none.
  */
-export function zoneBelts(M, st, Q, bodies) {
+export function zoneBeltKit(M, bodies) {
   const mine = new Map(bodies.filter((b) => b.belt).map((b) => [b.i, b]));
   if (![...mine.values()].some((b) => b.shown)) return null;
   const list = M.sys.bodies.map((b, i) => {
     const z = mine.get(i);
-    if (!z) return b;
-    return { ...b, drawn: z.shown, look: z.own.look || b.look, brightness: Math.min((b.brightness ?? 1) * (z.own.brightness ?? 1), BELT_OWN[1]) };
+    return z ? { ...b, drawn: z.shown, look: z.own.look || b.look, brightness: Math.min((b.brightness ?? 1) * (z.own.brightness ?? 1), BELT_OWN[1]) } : b;
   });
-  const as = { ...M, sys: { ...M.sys, bodies: list } };
-  const beltKit = beltKitOf(as);
-  if (!beltKit.count) return null;
+  const model = { ...M, sys: { ...M.sys, bodies: list } };
+  const beltKit = beltKitOf(model);
+  return beltKit.count ? { model, beltKit } : null;
+}
+
+/** The system's belts in a zone that stands still: the same numbers the ground's band is drawn from, turned as the bodies are. Null for none. */
+export function zoneBelts(M, st, Q, bodies) {
+  const kit = zoneBeltKit(M, bodies);
+  if (!kit) return null;
+  const beltKit = kit.beltKit;
   const belts = new Float64Array(BELT_STRIDE * beltKit.count);
-  const beltCount = beltsInto(as, st, beltKit, belts);
+  const beltCount = beltsInto(kit.model, st, beltKit, belts);
   for (let k = 0; k < beltCount; k++) {
     for (const o of [0, 3, 8]) {
       const v = turned(Q, belts, k * BELT_STRIDE + o);

@@ -324,7 +324,7 @@ if (!existsSync(new URL('wardrobe/human_male/wardrobe.json', packs))) {
     cache.set(file, r);
     return r;
   };
-  type Item = { id: string; kind?: string; template?: string; parts: { file: string; occludes?: string[]; zoneCombinations?: string[][]; body?: boolean }[] };
+  type Item = { id: string; kind?: string; template?: string; parts: { file: string; occludes?: string[]; zoneCombinations?: string[][]; body?: boolean }[]; cuts?: { sat: string; parts: Item['parts'] }[] };
   const judge = (dir: URL, item: Item, body: boolean) => {
     let triangles = 0;
     let headTriangles = 0;
@@ -352,7 +352,9 @@ if (!existsSync(new URL('wardrobe/human_male/wardrobe.json', packs))) {
   for (const w of wardrobeDirs) {
     const dir = new URL(`wardrobe/${w}/`, packs);
     const cat = JSON.parse(readFileSync(new URL('wardrobe.json', dir), 'utf8')) as { items: Item[] };
-    for (const item of cat.items) {
+    // Every piece, and every cut of it another species wears, which must leave the view as the piece does.
+    const worn = cat.items.flatMap((item) => [item, ...(item.cuts ?? []).map((c) => ({ ...item, id: `${item.id} as ${c.sat.replace(/^.*\//, '')}`, parts: c.parts }))]);
+    for (const item of worn) {
       if (!item.parts?.length) continue;
       const r = judge(dir, item, false);
       judged++;
