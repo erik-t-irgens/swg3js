@@ -17,6 +17,7 @@ import { markMotionTarget } from '../../../src/core/gpu/motion.ts';
 import { CLOUD_LAYER_MAX, CLOUD_STACK_FLOATS, newCloudLayer, newStackFrame, packStack } from '../../../src/sky/clouds/cloudLayers.ts';
 import { CLOUD_FEED, setCloudsOn } from '../../../src/sky/clouds/cloudTune.ts';
 import { CLOUD_RU, historyUvInto } from '../../../src/sky/clouds/cloudResolve.ts';
+import { sightAt } from '../../../src/sky/clouds/cloudSight.ts';
 import { DYN_IN, DYN_STATE } from '../../../src/sky/clouds/cloudDyn.ts';
 import { KITS, RESOLVE_TEXT, graphsOf, kept, tapsRunner, type Graphs, type Pic, type TapsOut, type Tex } from './resolveRun.ts';
 import { graphSlice, standInMakers, type Nd } from './marchWalk.ts';
@@ -88,11 +89,11 @@ export class Rig {
     this.home();
     this.G = graphsOf(resolveText, KIT, (t) => this.texOf(t));
     // The march's own lines from the screen's place to the ray's (`cloudMarch.ts`' `tq`, `tp` and `st`).
-    const lines = graphSlice('const quarter = RU.x.greaterThan(0.5);', "const tp = select(quarter, tq.mul(4).add(QS.zw), tq);") + '\n' + graphSlice('const st = tp.add(0.5).div(TR.xy)', ".toVar('swgCloudSt');");
+    const lines = graphSlice('const quarter = RU.x.greaterThan(0.5);', "const tp = select(quarter, tq.mul(4).add(QS.zw), tq);") + '\n' + graphSlice('const st = sightAt(tp, TR.xy)', ".toVar('swgCloudSt');");
     const E = standInMakers(true) as Record<string, (...a: unknown[]) => Nd>;
-    const run = new Function('RU', 'QS', 'TR', 'uv', 'floor', 'select', `${lines}\nreturn { tp, st };`) as (...a: unknown[]) => { tp: Nd; st: Nd };
+    const run = new Function('RU', 'QS', 'TR', 'uv', 'floor', 'select', 'sightAt', `${lines}\nreturn { tp, st };`) as (...a: unknown[]) => { tp: Nd; st: Nd };
     this.placeOf = (u, v) => {
-      const o = run(kept(KIT, CLOUD_RU.ru), kept(KIT, CLOUD_RU.qs), kept(KIT, M.CLOUD_U.tr), () => KIT.nv([u, v]), E.floor, E.select);
+      const o = run(kept(KIT, CLOUD_RU.ru), kept(KIT, CLOUD_RU.qs), kept(KIT, M.CLOUD_U.tr), () => KIT.nv([u, v]), E.floor, E.select, sightAt);
       return { tp: o.tp.n, st: o.st.n };
     };
     AIR.tables = { nodes: {}, ready: true } as Any;

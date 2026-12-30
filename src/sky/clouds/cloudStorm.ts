@@ -14,7 +14,8 @@
 // through the clouds' one scale where they are handed over (`cloudScale.ts`), lives never.
 //
 // Pure: no three, no DOM.
-import { CLOUD_LAYER_MAX, CLOUD_LAYER_VEC4, CLOUD_LEVELS, CLOUD_TYPES, CLOUD_TYPE_VEC4 } from './cloudLayers.ts';
+import { BORDER_NEVER, BORDER_NOW, BORDER_SEE } from './cloudBorder.ts';
+import { BAND_HERO, BAND_UNDER, CLOUD_LAYER_MAX, CLOUD_LAYER_VEC4, CLOUD_LEVELS, CLOUD_TYPES, CLOUD_TYPE_VEC4 } from './cloudLayers.ts';
 import { CLOUD_SCALE } from './cloudScale.ts';
 
 /** Cumulonimbus's index in `CLOUD_TYPES` (the storm type). */
@@ -253,6 +254,13 @@ export const STORM_NEAR = new Float64Array(CLOUD_LAYER_MAX);
 export const STORM_BAND = new Float64Array(CLOUD_LAYER_MAX);
 export const STORM_BAND_IN = new Float64Array(CLOUD_LAYER_MAX);
 /**
+ * The same two said by the storm distance of the clouds that are walked (`cloudBorder.ts`' `BORDER_NOW`), nearer than the storm reach where a border ends the walk:
+ * `STORM_WALKED[l]`, how many of a layer's storms have cloud the walk may meet, and `STORM_WALKED_BAND[l]`, how far up it stands. The map, the light, the shade, the rain
+ * and the kept pictures go by the two above, whatever the walk leaves to the pictures.
+ */
+export const STORM_WALKED = new Float64Array(CLOUD_LAYER_MAX);
+export const STORM_WALKED_BAND = new Float64Array(CLOUD_LAYER_MAX);
+/**
  * Each layer that is a STORM DECK (the check of step 3): cumulonimbus alone laying no cloud of its own at any level and no swing by the
  * hour (`cloudClimate.ts`' `thunderDecks`: its covers nought, its share by level its storms' potential), 1, else 0; written when the
  * stack is packed (`cloudStormTable.ts`' `stormLayerRowsInto`). Idle (no storm of its near) it is drawn nowhere and walked by no loop of
@@ -353,6 +361,56 @@ export function marchCountKept(stack: Float32Array, count: number): void {
   let n = count < CLOUD_LAYER_MAX ? count : CLOUD_LAYER_MAX;
   while (n > 0 && STORM_ONLY[n - 1] > 0.5 && !(stack[(n - 1) * V + 7] > 0)) n--;
   MARCH_COUNT[0] = n;
+}
+
+/**
+ * What the clouds that are walked every frame may meet (`cloudBorder.ts`): [0] the lowest foot of their layers and [1] the highest top, world y; [2] how many layers their
+ * loops go through, never more than `MARCH_COUNT` (the smaller of the two is worked out here, once a frame, so every loop's own test asks the card one number);
+ * [3] how many storm layers have a storm of their own there: with none the calm program draws them; [4] one where a storm in a made shape stands there, and its program
+ * does. Wherever no border leaves a storm to the pictures, all that the march's own numbers say, its bands not cut at all.
+ */
+export const WALKED = Float64Array.of(-BORDER_NEVER, BORDER_NEVER, 0, 0, 0);
+/**
+ * The frame's `WALKED`, after its bands are packed and its layers counted: `tops` the layers' band tops as they were packed (a storm layer's raised to its storms), `hero` the made shape's say
+ * (`cloudHeroRun.ts`' `HERO_NOW`: [0] drawn at all, [1] by the walk). A storm deck with none of its storms in the walk lays nothing there and is left out; any other storm
+ * layer with none stands as high as its own cloud does. Allocates nothing.
+ */
+export function walkedInto(stack: Float32Array, count: number, tops: Float64Array, hero: Float64Array): void {
+  const O = WALKED;
+  O[0] = -BORDER_NEVER;
+  O[1] = BORDER_NEVER;
+  O[2] = MARCH_COUNT[0];
+  O[3] = STORM_COUNT[0];
+  O[4] = hero[0];
+  if (!(BORDER_NOW[6] < BORDER_SEE[0])) return;
+  const V = CLOUD_LAYER_VEC4 * 4;
+  let any = 0;
+  O[2] = 0;
+  O[3] = 0;
+  O[4] = hero[1];
+  for (let i = 0; i < CLOUD_LAYER_MAX; i++) {
+    const o = i * V;
+    if (!(i < count) || !(stack[o + 7] > 0) || !(stack[o + 2] > 0) || stack[o + 27] > 0.5) continue;
+    const storm = STORM_LAYERS[i * STORM_LAYER_FLOATS] > 0.5;
+    if (storm && STORM_WALKED[i] > 0) O[3] += 1;
+    else if (STORM_ONLY[i] > 0.5) continue;
+    const foot = stack[o] - BAND_UNDER[0];
+    if (any === 0 || foot < O[0]) O[0] = foot;
+    if (storm) {
+      if (any === 0 || STORM_WALKED_BAND[i] > O[1]) O[1] = STORM_WALKED_BAND[i];
+    } else if (any === 0 || tops[i] > O[1]) O[1] = tops[i];
+    any = 1;
+    O[2] = i + 1;
+  }
+  if (O[4] > 0.5) {
+    if (BAND_HERO[1] < O[0]) O[0] = BAND_HERO[1];
+    if (BAND_HERO[2] > O[1]) O[1] = BAND_HERO[2];
+  }
+  // (No cloud at all for the walk: a band of no height at the eye, which every look leaves where it begins.)
+  if (any === 0) {
+    O[0] = BORDER_SEE[1];
+    O[1] = BORDER_SEE[1];
+  }
 }
 
 /**

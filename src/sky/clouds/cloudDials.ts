@@ -64,6 +64,7 @@ import { STORM_STAND, STORM_WORN } from './cloudStormTable.ts';
 import { STORM_CEILING_RANGE, STORM_RANGE, STORM_TUNE, STORM_WORLD, stormPartMinutes, type StormDial } from './cloudStorm.ts';
 import { HERO_RANGE, HERO_SKIN, HERO_TUNE, PIECE_WORDS, type HeroDial } from './cloudHero.ts';
 import { BIG_WORLD } from './cloudHeroWeather.ts';
+import { KEPT_RANGE, KEPT_SHOWS, KEPT_STARTS, KEPT_TUNE, KEPT_VIEW, type KeptDial } from './cloudKept.ts';
 
 /** A slider's step from its range: whole numbers over a hundred, halves over ten, hundredths below, thousandths under one. */
 function stepOf(min: number, max: number): number {
@@ -712,6 +713,39 @@ export function heroDialGroup(): DialGroup {
     note: "A great storm whose shape was made outside the game. The weather brings one with each rain: clouds({ storm: 'next' }) on the console shows this world's next at once, and the lab's Shape and Stand it stands one by hand.",
     dials: [weather, chanceDial(), pieceDial('tower'), pieceDial('anvil'), pieceDial('base'), ...numbers, lean],
   };
+}
+
+const KEPT_WORDS: Record<KeptDial, readonly [label: string, note: string, unit: string]> = {
+  from: ['Clouds are walked as far as', 'Past this distance the clouds are kept pictures, made anew every few seconds, and the frame gets faster. Nearer is faster still. At 0 no cloud is a picture.', 'km'],
+  width: ['Width of the change', 'Over how much of that distance the clouds turn into pictures. Higher is a softer change; lower is faster.', ''],
+  dots: ['Dots a degree, near rings', 'How fine the nearer pictures are. Higher is sharper and slower.', ''],
+  dotsFar: ['Dots a degree, far ring', 'How fine the farthest pictures are. Higher is sharper and slower.', ''],
+  life: ['How long a picture set lasts', 'At a standstill, past 15 km. Longer is faster, but the clouds then change in steps.', 's'],
+  ease: ['Part spent easing, slow', 'How gently one set gives way to the next on foot. Higher is gentler and slower.', ''],
+  easeFast: ['Part spent easing, fast', 'The same in fast flight.', ''],
+  cap: ['Most dots a frame', 'How much of a set is made in one frame. Lower is steadier; too low and the sets grow old.', ''],
+  rise: ["How far pictures follow the clouds' climb", 'How much a set moves up as its clouds boil. At the wrong number the clouds twitch each time a set changes.', ''],
+};
+/** What may be shown past the distance, in the menu's words, in the order of `KEPT_SHOWS`. */
+const KEPT_SHOW_WORDS = ['pictures', 'real clouds', 'nothing'] as const;
+/** The kept pictures' sliders (the debug menu's alone: a page of its Advanced group). `blind` the key that shows one or the other without saying which (`cloudRun.ts`). */
+export function keptDials(blind: { get(): boolean; set(on: boolean): string[] }): Dial[] {
+  const page = ['far'];
+  const place: CloudPlace = 'farPictures';
+  const set = (o: Record<string, unknown>): string[] => CLOUDS_TUNE_HOOK.tune({ kept: o });
+  const idle = (): string | null => (KEPT_TUNE.from > 0 ? null : 'needs Clouds are walked as far as above 0');
+  const choice = (key: string, label: string, note: string, choices: readonly string[], get: () => string, put: (v: string) => string[]): Dial => ({ kind: 'choice', key: `tune.kept.${key}`, label, note, place, idle, choices: [...choices], page, get, set: put });
+  return [
+    ...(Object.keys(KEPT_WORDS) as KeptDial[]).map((k): NumberDial => {
+      const [label, note, unit] = KEPT_WORDS[k];
+      const [min, max, step] = KEPT_RANGE[k];
+      return joinNumber({ kind: 'number', key: `tune.kept.${k}`, label, note, place, ...(k === 'from' ? {} : { idle }), min, max, step, unit, page, get: () => KEPT_TUNE[k], set: (v: number) => set({ [k]: v }) }, KEPT_STARTS, k);
+    }),
+    choice('show', 'Past that distance show', 'The kept pictures, the clouds themselves, or no cloud at all, to look at one against the other.', KEPT_SHOW_WORDS, () => KEPT_SHOW_WORDS[KEPT_VIEW[0]], (v) => set({ show: KEPT_SHOWS[KEPT_SHOW_WORDS.indexOf(v as never)] })),
+    choice('hold', 'Hold this set', 'The set that stands now stays, and no new one is made.', ['off', 'on'], () => (KEPT_VIEW[1] > 0.5 ? 'on' : 'off'), (v) => set({ hold: v })),
+    { kind: 'number', key: 'tune.kept.tint', label: 'Colour the rings', note: 'Each ring of pictures and each set gets a colour of its own. Higher is stronger; 0 is none.', place, idle, min: 0, max: 1, step: 0.05, unit: '', page, get: () => KEPT_VIEW[2], set: (v: number) => set({ tint: v }) },
+    { ...choice('blind', 'Blind test with the F9 key', 'Each press shows pictures or real clouds, whichever it happens to pick, and does not say which. The console tells the answers: clouds({ kept: true }).', ['off', 'on'], () => (blind.get() ? 'on' : 'off'), (v) => blind.set(v === 'on')), line: false } as Dial,
+  ];
 }
 
 /** The group the debug menu adds after the shared list: what the game reads and the lab does not show (`cloudRun.ts`). */

@@ -9,7 +9,7 @@
 import { CLOUD_DRAW, CLOUD_FEED, CLOUD_READS, setCloudsOn, tuneMarch } from './cloudTune.ts';
 // Pass 3, wave 1 (maker V): the march's own views ({ view: 'distance' }, 'transmittance').
 import { setMarchView } from './cloudTune.ts';
-import { CLOUDS_TUNE_HOOK, CLOUD_ADVANCED, MAP_NO_SLIDER, MAP_WORDS, SHIP_CEILING_WORDS, cloudDialGroups, dialMarks, needsStorms, needsWarp } from './cloudDials.ts';
+import { CLOUDS_TUNE_HOOK, CLOUD_ADVANCED, MAP_NO_SLIDER, MAP_WORDS, SHIP_CEILING_WORDS, cloudDialGroups, dialMarks, keptDials, needsStorms, needsWarp } from './cloudDials.ts';
 import { CLOUD_SHELVES, type CloudPlace } from './cloudShelves.ts';
 import { CLOUD_FACE, CLOUD_U, MARCH_ASK, cloudBandsProbe, cloudMarchReport, cloudPassNow, cloudProgramsProbe, recipeAsk } from './cloudMarch.ts';
 // Row 24a's item 8: the clouds' shadow's dials, report and check.
@@ -20,7 +20,7 @@ import { tuneDyn } from './cloudDyn.ts';
 import { NOISE_KIT_NUM, RECIPE_CUT_N, RECIPE_TUNE, newRecipeColumn, recipeAllowanceOf, recipeBandOf, recipeColumnOf, recipeCutOf, recipeCutRowInto, recipeShapeAtInto, shapeTexelOf, tuneRecipe } from './cloudRecipe.ts';
 import { SHAPE_NUM } from './cloudShape.ts';
 import { TexelOut, cutTexelInto, evalTexel, texelLeastInto } from './cloudMap.ts';
-import { tuneLook } from './cloudShape.ts';
+import { CLOUD_LOOK, tuneLook } from './cloudShape.ts';
 // The shape proof: the extinction and the light by depth's dials on the console and the menu.
 import { tuneProfile } from './cloudProfile.ts';
 // Ships' and bolts' light on the clouds, and a ship's shade on them.
@@ -110,13 +110,17 @@ import { CLOUD_SCALE, CLOUD_SCALE_RANGE, cloudScaleHeld } from './cloudScale.ts'
 import { SHEET_IN, SHEET_KEY_COUNT, SHEET_STORM, SHEET_STRENGTH, SHEET_TUNE, SHEET_VALUE, SITUATIONS, SK, setSituationPreview, sheetsMoved, stepSheets, tuneSheets, tuneSituations, type SheetFeed } from './cloudSheets.ts';
 import { STEP_SECONDS } from '../../world/weatherSchedule.ts';
 // Step 3 (storms): the world's ceiling, the switch and the storm layers' numbers (part 1).
-import { CB_TYPE, MARCH_COUNT, STORM_ANVIL, STORM_BAND, STORM_BAND_IN, STORM_COUNT, STORM_LAYERS, STORM_LAYER_FLOATS, STORM_NEAR, STORM_ONLY, STORM_TUNE, STORM_WORLD, deckTopsBack, deckTopsKept, marchCountKept, standInTypesInto, stormLayersInto, tuneStorms } from './cloudStorm.ts';
+import { CB_TYPE, MARCH_COUNT, STORM_ANVIL, STORM_BAND, STORM_BAND_IN, STORM_COUNT, STORM_LAYERS, STORM_LAYER_FLOATS, STORM_NEAR, STORM_ONLY, STORM_TUNE, STORM_WORLD, WALKED, deckTopsBack, deckTopsKept, marchCountKept, standInTypesInto, stormLayersInto, tuneStorms, walkedInto } from './cloudStorm.ts';
+// Where the clouds that are walked end and the kept pictures of the far sky begin.
+import { BORDER_IN, BORDER_NEVER, BORDER_SEE, borderReport, borderStep } from './cloudBorder.ts';
+import { IN_ANY, IN_DAY, IN_FOOT, IN_HEAPS, IN_LOW, IN_MID, IN_MIDDLE, IN_NOW, IN_TAU, IN_TOP, IN_VERSION, IN_WARP, IN_X, IN_Y, IN_Z, KEPT_DECKS, KEPT_IN, KEPT_TUNE, keptReport, keptStep, keptStormJumped, tuneKept } from './cloudKept.ts';
+import { HORIZON_TUNE, REACH_SLIDER_TOP } from '../../world/horizon/horizonMath.ts';
 // Step 3's part 3: the storm slice's numbers, its twin's read (the console's framing).
 import { READ_AGE, READ_IN, READ_LIFE, READ_OUT, READ_TWO, STORM_SLICE_MOVED, STORM_SLICE_TEXEL, STORM_SLICE_U, stormReadKept, stormSliceFrameInto, stormSliceTwin, stormSlotsPerTexel } from './cloudStormSlice.ts';
 // Step 3 (storms), part 2: the storm table.
 import { LIST_REACH, STOOD_BY_HAND, STORM_ALIVE, STORM_FRAME_IN, STORM_IN, STORM_IN_FLOATS, STORM_STAND, STORM_STATE, STORM_TABLE, stormLayerRowsInto, stormLayersFrameInto, stormLetGo, stormTableReport, stormTableStep } from './cloudStormTable.ts';
 // A hero storm: which storm wears a made shape, its loading, and the frame's hero.
-import { HERO_SHAPES, HERO_RUN, HERO_WANT, handLifeInto, heroAsk, heroReport, heroRoomLeft, heroRunStep, heroShapeAsk, heroShapeOf, heroStandAge } from './cloudHeroRun.ts';
+import { HERO_NOW, HERO_SHAPES, HERO_RUN, HERO_WANT, handLifeInto, heroAsk, heroReport, heroRoomLeft, heroRunStep, heroShapeAsk, heroShapeOf, heroStandAge } from './cloudHeroRun.ts';
 import { HERO_AGE, tuneHero } from './cloudHero.ts';
 // The big storms the weather brings.
 import { BIG_WORLD, BigStorms } from './cloudHeroWeather.ts';
@@ -124,6 +128,7 @@ import { BIG_WORLD, BigStorms } from './cloudHeroWeather.ts';
 import { FLASH_IN, FLASH_LAND, flashByHand, flashNone, flashReport, flashStep, tuneFlash } from './cloudFlash.ts';
 import { clearDayOf } from '../air/airParams.ts';
 import { CLOUD_TUNE } from './cloudTune.ts';
+import { BAKE_SWEEPS_VALID } from './cloudBake.ts';
 import { recipeStormColumnOf } from './cloudRecipe.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -297,6 +302,8 @@ export class CloudRun {
   private lastDispatchFrame = -2;
   /** Step 3's part 3: the storm table's version the storm slice was last written whole at (`STORM_STATE.version`). */
   private stormVersion = -1;
+  /** Whether the storm stood by hand was drawn in a made shape last frame (`keptIn`). */
+  private handWorn = false;
   readonly ringIdx = new Float64Array(CLOUD_LAYER_MAX * 4);
   private readonly lastIdx = new Float64Array(CLOUD_LAYER_MAX * 4);
   /** Pass 3, W2b part C: the rain's read under the clouds at the camera (`cloudRain.ts`). */
@@ -876,6 +883,25 @@ export class CloudRun {
       if (STORM_ONLY[i] > 0.5) STORM_BAND_IN[i] = this.stackF[i * V];
     }
     LIST_REACH[0] = CLOUD_TUNE.stormReach;
+    // Where the clouds that are walked end this frame, and how far their own storms stand (`cloudBorder.ts`), from the eye, the lowest foot any drawn layer may have, the
+    // world's highest land (its ground's grid; a world without one may have any) and the farthest land is drawn, a high eye's too.
+    const BS = BORDER_SEE;
+    BS[0] = CLOUD_TUNE.stormReach;
+    BS[1] = I.camY;
+    BS[2] = BORDER_NEVER;
+    for (let i = 0; i < this.count; i++) {
+      if (this.stackF[i * V] - BASE_IO[2] < BS[2]) BS[2] = this.stackF[i * V] - BASE_IO[2];
+    }
+    BS[3] = BORDER_NEVER;
+    if (G.on > 0) BS[3] = G.hMax;
+    BS[4] = Math.max(REACH_SLIDER_TOP, HORIZON_TUNE.reach);
+    // The kept pictures' step before it, since it says where they are looked from and what share of the far sky each has. (While every cloud is walked there are none to step, but
+    // for the one frame that lets go of the last ones.)
+    if (KEPT_TUNE.from > 0 || BORDER_IN[0] > 0) {
+      this.keptIn();
+      keptStep();
+    }
+    borderStep();
     // Step 3's part 5: cumulonimbus's sheet's overshoot now (its situations' too), which the storm layers' top and the slice's dome read.
     STORM_ANVIL[0] = SHEET_VALUE[SHEET_STORM * SHEET_KEY_COUNT + SK.overshoot];
     STORM_ANVIL[1] = SHEET_VALUE[SHEET_STORM * SHEET_KEY_COUNT + SK.overshootWidth];
@@ -912,6 +938,8 @@ export class CloudRun {
     const fr = this.frameF;
     // The march's layer count: the stack's but a storm deck idle at its end (the check of step 3: `marchCountKept`).
     marchCountKept(this.stackF, this.count);
+    // And what of it the clouds that are walked may meet.
+    walkedInto(this.stackF, this.count, tops, HERO_NOW);
     fr[0] = MARCH_COUNT[0];
     fr[1] = this.bands;
     fr[2] = lv;
@@ -994,6 +1022,77 @@ export class CloudRun {
     // detail by a part of its tile every 18.2 hours.
     CLOUD_FEED.seconds = tau;
     this.frames++;
+  }
+
+  /**
+   * The kept pictures' inputs for this frame (`cloudKept.ts`): the clocks, the eye, the heights the clouds stand between but for their storms, and the winds of the lowest
+   * layer and of the one over it. From the stack as packed, each layer's drift and the clouds' one scale, which it reads itself: a fraction handed to it was a number made
+   * every frame. Allocates nothing.
+   */
+  private keptIn(): void {
+    const sc = CLOUD_SCALE[0];
+    const K = KEPT_IN;
+    const I = CLOUD_IN;
+    const S = this.stackF;
+    const tops = this.sf.bandTop;
+    const fd = this.fullDrift;
+    const V = CLOUD_LAYER_VEC4 * 4;
+    K[IN_TAU] = I.tau;
+    K[IN_NOW] = CLOUD_CLOCK[1];
+    K[IN_X] = I.camX;
+    K[IN_Y] = I.camY;
+    K[IN_Z] = I.camZ;
+    K[IN_DAY] = I.dayTime;
+    K[IN_VERSION] = this.version;
+    K[IN_ANY] = 0;
+    K[IN_FOOT] = BORDER_NEVER;
+    K[IN_TOP] = -BORDER_NEVER;
+    K[IN_HEAPS] = -BORDER_NEVER;
+    K[IN_WARP] = sc * CLOUD_LOOK.warp;
+    // (A storm stood by hand puts on its made shape once that shape's programs are here, whole, in one frame.)
+    const worn = STORM_STAND[0] === STOOD_BY_HAND && HERO_NOW[0] > 0.5;
+    if (worn !== this.handWorn) {
+      this.handWorn = worn;
+      handStormJumped();
+    }
+    let low = 0;
+    let mid = 0;
+    for (let i = this.count - 1; i >= 0; i--) {
+      const o = i * V;
+      // (Its lean a metre up, as the walk works it: the look's by the wind aloft, twice that at the most.)
+      const wx = S[o + 14];
+      const wz = S[o + 15];
+      const wl = Math.sqrt(wx * wx + wz * wz);
+      const lean = (CLOUD_LOOK.lean * Math.min(wl * 0.1, 2)) / Math.max(wl, 1e-3);
+      KEPT_DECKS[i * 4] = S[o];
+      KEPT_DECKS[i * 4 + 1] = wx * lean;
+      KEPT_DECKS[i * 4 + 2] = wz * lean;
+      KEPT_DECKS[i * 4 + 3] = STORM_BAND[i];
+      // (A layer of no cloud, a storm deck with no storm, and the high clouds' sheets, which no program walks, are not among them.)
+      const storms = STORM_ONLY[i] > 0.5;
+      if (storms ? !(STORM_ALIVE[i] > 0) : !(S[o + 7] > 0) || S[o + 27] > 0.5) continue;
+      if (!(S[o + 2] > 0)) continue;
+      K[IN_ANY] = 1;
+      if (S[o] - BASE_IO[2] < K[IN_FOOT]) K[IN_FOOT] = S[o] - BASE_IO[2];
+      if (storms) {
+        if (tops[i] > K[IN_HEAPS]) K[IN_HEAPS] = tops[i];
+        continue;
+      }
+      if (tops[i] > K[IN_TOP]) K[IN_TOP] = tops[i];
+      mid = low;
+      low = i;
+    }
+    if (I.space > 0.5) K[IN_ANY] = 0;
+    // (Storms alone: rows as high as their own heaps.)
+    if (K[IN_TOP] < K[IN_FOOT]) K[IN_TOP] = Math.max(K[IN_HEAPS], K[IN_FOOT] + 100);
+    if (mid < low) mid = low;
+    K[IN_MIDDLE] = mid;
+    for (let k = 0; k < 2; k++) {
+      K[IN_LOW + k] = fd[low * 4 + k];
+      K[IN_LOW + 2 + k] = sc * fd[low * 4 + 2 + k];
+      K[IN_MID + k] = fd[mid * 4 + k];
+      K[IN_MID + 2 + k] = sc * fd[mid * 4 + 2 + k];
+    }
   }
 
   /**
@@ -1398,6 +1497,8 @@ function tuneClouds(o: Record<string, unknown>): string[] {
   if (o.glow && typeof o.glow === 'object') words.push(...tuneGlow(o.glow as Record<string, unknown>));
   // The storms' lightning, how bright and how often (`{ flash: { bright: 2, often: 0.5 } }`).
   if (o.flash && typeof o.flash === 'object') words.push(...tuneFlash(o.flash as Record<string, unknown>));
+  // The kept pictures of the far clouds (`{ kept: { from: 15 } }`, `{ kept: { show: 'real' } }`).
+  if (o.kept && typeof o.kept === 'object') words.push(...tuneKept(o.kept as Record<string, unknown>));
   // Step 6b: the clouds giving way under load (`{ give: { on: 0 } }`, `{ give: { fps: 50 } }`).
   if (o.give && typeof o.give === 'object') words.push(...tuneDyn(o.give as Record<string, number>));
   if (o.look && typeof o.look === 'object') words.push(...tuneLook(o.look as Record<string, unknown>));
@@ -1481,6 +1582,11 @@ function stormSliceReport(): Record<string, unknown> {
   };
 }
 
+/** A storm stood by hand came, went, moved or put on its shape: the kept pictures of the far sky are made again, once the light kept for the clouds has swept all of them with it. */
+function handStormJumped(): void {
+  keptStormJumped(BAKE_SWEEPS_VALID * CLOUD_TUNE.bakePeriod);
+}
+
 /**
  * Step 3's part 2: one storm stood by hand (`clouds({ storm: { at: 'here' | [x, z], age, layer } })`, the lab's Shape, Stand it and
  * Storm age): slot 0 of the cell holding the place (world metres; 'here' the camera's), in the first layer holding cumulonimbus unless one is
@@ -1498,7 +1604,10 @@ function standStorm(r: CloudRun, spec: unknown): string[] {
   if (spec === 'next') return lookAtBigStorm(r);
   if (spec === null || spec === false) {
     const hand = STORM_STAND[0] === STOOD_BY_HAND;
-    if (hand) stormLetGo();
+    if (hand) {
+      stormLetGo();
+      handStormJumped();
+    }
     return [hand || STORM_STAND[0] < 0.5 ? 'the storm stood by hand let go' : 'no storm stands by hand; the one there is the weather\'s own (clouds({ tune: { hero: { weather: \'off\' } } }) for none)'];
   }
   if (!spec || typeof spec !== 'object') return ['storm: give { at: "here" | [x, z], age } (age a share of its life, 0 born, 1 gone), or null'];
@@ -1539,6 +1648,7 @@ function standStorm(r: CloudRun, spec: unknown): string[] {
   STORM_STAND[6] = az;
   STORM_STAND[7] = shape;
   STORM_STAND[8] = 1;
+  handStormJumped();
   // A made storm asked for by its minutes: they stand as the share its own clock makes of them.
   if (shape > 0 && Number(o.minutes) >= 0) {
     HERO_AGE[4] = Number(o.minutes);
@@ -1638,6 +1748,10 @@ export function cloudsReport(r: CloudRun): Record<string, unknown> {
       ? { warmed: map.warmed, warmMs: round(map.warmMs, 0), dispatches: map.dispatches, rings: { near: `${CLOUD_MAP_RINGS.near.size}² over ±${CLOUD_MAP_RINGS.near.span / 2000} km`, far: `${CLOUD_MAP_RINGS.far.size}² over ±${CLOUD_MAP_RINGS.far.span / 2000} km` }, slices: CLOUD_LAYER_MAX, regions: r.mf.regionCount, mainThreadUs: round(r.cpuUs, 1) }
       : { made: false, why: 'made the first time the switch is on' },
     march: cloudMarchReport(),
+    // The kept pictures of the far clouds (`{ kept: { from: 15 } }`), then where the clouds that are walked end, and what of the sky's they may meet: the band, the layers, the
+    // storm layers with a storm there.
+    kept: keptReport(),
+    border: { ...borderReport(), walked: { band: [round(WALKED[0], 0), round(WALKED[1], 0)], layers: WALKED[2], stormLayers: WALKED[3], hero: WALKED[4] > 0.5 } },
     // Row 24a's item 8: the clouds' shadow (its strength, whether the bake's is drawn, the tile's give-way, the frames' counts, the stack's span).
     // (The span from the march's feed, the stack the shadow's check reads: none between worlds, where the run keeps the last world's.)
     shadow: cloudSunReport(CLOUD_FEED.stack, CLOUD_FEED.count, CLOUD_FEED.baseScale),
@@ -1683,6 +1797,12 @@ export function cloudsDebug(o: unknown): unknown {
     if (a.calm !== true && a.calm !== false) return { said: ['calm: true (the calm twin while no storm layer stands) or false (the anvil\'s program in every sky)'] };
     MARCH_ASK.calm = a.calm;
     return { calm: MARCH_ASK.calm };
+  }
+  // How far the clouds are walked every frame, km along the ground (`cloudKept.ts`; `{ kept: { from: 15 } }`, 0 for all of them, as it starts), the kept pictures' other dials, what
+  // is shown past that distance (`{ kept: { show: 'real' } }`), and where they stand (`{ kept: true }`).
+  if (a.kept !== undefined) {
+    const words = typeof a.kept === 'object' && a.kept !== null ? tuneClouds({ kept: a.kept }) : [];
+    return { kept: { ...keptReport(), ...(KEPT_BLIND.shown.length ? { blind: KEPT_BLIND.shown } : {}) }, ...(words.length ? { said: words } : {}) };
   }
   // The bench's alone (`MARCH_ASK.reading`): a sky with no storm in a made shape drawn by that storm's own programs, where they stand (`{ reading: true }`).
   if (a.reading !== undefined) {
@@ -2485,6 +2605,35 @@ function keepSky(r: CloudRun, o: unknown): string[] {
 }
 
 /**
+ * The blind test of the far clouds' pictures: while it is on, each press of F9 shows the pictures or the clouds themselves, whichever chance picks, and says nothing; what
+ * was shown, press by press, is told by the console alone (`__debug.clouds({ kept: true })`). Off, it hears no key.
+ */
+const KEPT_BLIND = {
+  shown: [] as string[],
+  hears: null as ((e: KeyboardEvent) => void) | null,
+  get(): boolean {
+    return KEPT_BLIND.hears !== null;
+  },
+  set(on: boolean): string[] {
+    if (on === KEPT_BLIND.get() || typeof window === 'undefined') return [];
+    if (on) {
+      KEPT_BLIND.shown = [];
+      KEPT_BLIND.hears = (e) => {
+        if (e.code !== 'F9' || e.repeat) return;
+        const show = Math.random() < 0.5 ? 'pictures' : 'real';
+        tuneKept({ show });
+        KEPT_BLIND.shown.push(show);
+      };
+      window.addEventListener('keydown', KEPT_BLIND.hears);
+      return [];
+    }
+    window.removeEventListener('keydown', KEPT_BLIND.hears!);
+    KEPT_BLIND.hears = null;
+    return tuneKept({ show: 'pictures' });
+  },
+};
+
+/**
  * The debug menu's Advanced group, after the one list the lab shares (`cloudDialGroups`): what the game reads and the lab does not show, a
  * page each. The stack (whether the sky is a kept one, a layer added, the world's start put back), each layer's own sliders, the map's tune,
  * the ships' ceiling and each type's own row. The keys are the console's (`set.0.base`, `tune.map.regionK`).
@@ -2530,6 +2679,8 @@ function advancedGroup(): DialGroup {
     const [min, max] = SHIP_CEILING_RANGE[k];
     dials.push({ kind: 'number', key: `ship.${k}`, label: SHIP_CEILING_WORDS[k][0], note: SHIP_CEILING_WORDS[k][1], ...dialMarks(`ship.${k}`, 'ships'), min, max, step: 50, unit: 'm', page: ['ship'], get: () => SHIP_CEILING[k], set: (v: number) => tuneShipCeiling({ [k]: v }) });
   }
+  // The far clouds' kept pictures (`cloudKept.ts`).
+  dials.push(...keptDials(KEPT_BLIND));
   // What the game reads of each type's own row (`tune.types.<type>.<slot>`, packed for the card and read by the map, the mixes and a new
   // layer) and the mix's soft borders (`tune.mixSoft`); a page each type, through the console's own setter, so the copied line is the
   // console's.
@@ -2542,7 +2693,7 @@ function advancedGroup(): DialGroup {
   }
   return {
     title: CLOUD_ADVANCED,
-    facets: [{ label: 'Which', choices: [{ id: 'stack', label: 'The stack' }, ...Array.from({ length: CLOUD_LAYER_MAX }, (_, i) => ({ id: `layer${i}`, label: `Layer ${i}` })), { id: 'map', label: 'The map' }, { id: 'ship', label: "Ships' ceiling" }, ...CLOUD_TYPES.map((t) => ({ id: `type-${t}`, label: CLOUD_TYPE_WORDS[t] }))] }],
+    facets: [{ label: 'Which', choices: [{ id: 'stack', label: 'The stack' }, ...Array.from({ length: CLOUD_LAYER_MAX }, (_, i) => ({ id: `layer${i}`, label: `Layer ${i}` })), { id: 'map', label: 'The map' }, { id: 'ship', label: "Ships' ceiling" }, { id: 'far', label: 'Far clouds as pictures' }, ...CLOUD_TYPES.map((t) => ({ id: `type-${t}`, label: CLOUD_TYPE_WORDS[t] }))] }],
     pageNotes: (page) => advancedNotes(page[0] ?? ''),
     dials,
   };

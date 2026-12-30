@@ -126,6 +126,20 @@ const turn = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a));
     [24500, 80000, 90, 10.7],
   ];
   const most = Math.max(...rows.map(([from, to, step, up]) => (to - from) / Math.cos((up * Math.PI) / 180) / step));
+  // The four lines a dot is walked along, a step in turn: a step's own line holds its place all the way out, and a shred over a share of the dot hides that share of it.
+  const lines = Array.from({ length: K.KEPT_STEPS_MOST }, (_, k) => K.keptLineOf(O, k, { u: 0, v: 0 }));
+  const own = lines.slice(0, K.KEPT_LINES);
+  const same = Math.max(...lines.map((l, k) => Math.abs(l.u - own[k % K.KEPT_LINES].u) + Math.abs(l.v - own[k % K.KEPT_LINES].v)));
+  const quarters = (v: number[]): string => v.map((x) => ((x + 0.5) * 8 - 1) / 2).sort().join();
+  ok(same < 1e-12 && quarters(own.map((l) => l.u)) === '0,1,2,3' && quarters(own.map((l) => l.v)) === '0,1,2,3', 'a dot is walked along four lines, each at one place in it all the way out, no two in one column or one row');
+  let wide = 0;
+  for (const lay of [80, 300, 2000]) for (const part of own.map((_, k) => own.filter((l) => l.u <= own[k].u))) {
+    // (A dense shred over those lines and no other, `lay` metres deep, met by steps of 90 m: summed as the march sums them, each line for itself.)
+    let through = [1, 1, 1, 1];
+    for (let k = 0; k < 64; k++) through = [...through.slice(1), through[0] * Math.exp(-(k * 90 < lay && part.includes(own[k % K.KEPT_LINES]) ? 0.05 : 0) * 90 * K.KEPT_LINES)];
+    wide = Math.max(wide, 1 - (through[0] + through[1] + through[2] + through[3]) / 4 - part.length / 4);
+  }
+  ok(wide < 1e-9, 'and a thick shred over a quarter, a half or three quarters of a dot hides no more than that of it, however deep it is');
   ok(most <= K.KEPT_STEPS_MOST, `the longest walk of the three rings takes ${Math.ceil(most)} steps, within the ${K.KEPT_STEPS_MOST} the loop holds`);
   // Walked out step by step, even and growing: the stretch filled to its end, no step longer than its number at its own distance, and every growing one the same share of the way.
   const walk = (inBand: number, enter: number, from: number, step: number, grow: number): { n: number; end: number; over: number; share: number } => {
@@ -198,13 +212,17 @@ const turn = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a));
     ['', {}],
     [", with a big storm's field", { hero: true }],
   ] as [string, Any][]) {
-    const sky = text({ ...M.bakeVariantOf(3), ...extra });
+    // (The sky's own with every cloud walked: with a border it goes through no layer the walk has none of, `cloudBorder.test.ts`.)
+    const sky = text({ ...M.bakeVariantOf(3), ...extra, whole: true });
     const kept = text({ ...M.bakeVariantOf(3), ...extra, kept: true });
     const a = functions(sky);
     const b = functions(kept);
     const cloud = [...a.keys()].filter((k) => /^swgCloud/.test(k));
-    const apart = cloud.filter((k) => a.get(k) !== b.get(k));
-    ok(cloud.length >= 2 && cloud.includes('swgCloudDensity') && apart.length === 0, `the picture's program${name}: ${cloud.length} functions of the clouds (${cloud.join(', ')}), each the sky's own march's to the letter`);
+    // What a layer reaches is measured from the picture's own place and not from the eye's (`reachFar`): that one place apart, and it in each of them.
+    const fromEye = /length\( p \)/g;
+    const fromPlace = /length\( \( p - render\.nodeUniform\.xyz \) \)/g;
+    const apart = cloud.filter((k) => (a.get(k)!.match(fromEye) ?? []).length !== 1 || (b.get(k)!.match(fromPlace) ?? []).length !== 1 || a.get(k) !== b.get(k)!.replace(fromPlace, 'length( p )'));
+    ok(cloud.length >= 2 && cloud.includes('swgCloudDensity') && apart.length === 0, `the picture's program${name}: ${cloud.length} functions of the clouds (${cloud.join(', ')}), each the sky's own march's to the letter, but that a layer's reach is measured from the picture's own place`);
     const had = picturesOf(sky).length;
     const has = picturesOf(kept).length;
     ok(has <= had && has <= 16 && /texture_depth/.test(sky) && !/texture_depth/.test(kept), `it reads ${has} pictures of the 16 a card gives, no more than the march's ${had}, and the scene's depth is not among them`);

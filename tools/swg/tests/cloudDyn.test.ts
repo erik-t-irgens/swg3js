@@ -722,7 +722,10 @@ const ok = (cond: boolean, what: string) => {
     M.writeDials(M.CLOUD_U);
     M.writeReachInto(M.CLOUD_U, count ? mine.stack : null, count);
     M.writeWayInto(M.CLOUD_U);
-    return numbersOf(M.CLOUD_U);
+    const out = numbersOf(M.CLOUD_U);
+    // (The border of the clouds that are walked has numbers of its own, which that build had none of; `cloudBorder.test.ts` holds that none asked leaves the march as it was.)
+    for (const k of [...out.keys()]) if (/^bd\[/.test(k)) out.delete(k);
+    return out;
   };
   /** What the ladder's rungs move of them, against its top. */
   const movedBy = (M: Writers = MARCH): string[] => {

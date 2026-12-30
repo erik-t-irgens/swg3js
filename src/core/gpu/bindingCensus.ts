@@ -269,18 +269,27 @@ export function censusNow(renderer: Any): CensusRow[] {
  * them, our own storm in the hero's place, so one of them refused sets the hero alone down (`heroFailures`) and never the clouds.
  */
 export const HERO_END = '-hero';
+/**
+ * What the names of the kept pictures' programs begin with (`cloudKeptGpu.ts`: `fx.gpu.clouds.kept`, `kept-hero`, and the computes `kept-lay` and `kept-light`): the clouds draw
+ * without them, every one walked, so one of them refused sets the pictures alone down (`keptFailures`).
+ */
+const KEPT_PROGRAM = 'fx.gpu.clouds.kept';
 
 /**
  * The clouds' failed programs among `rows`: a program's own name (its fragment's or its compute's) is the clouds' (`fx.gpu.clouds…`), a hero
- * storm's own left out (`heroFailures`). Never a vertex stage's name alone: one shared by text with another program carries the first
+ * storm's own left out (`heroFailures`), and the kept pictures' (`keptFailures`). Never a vertex stage's name alone: one shared by text with another program carries the first
  * material's, so another's failure would read as theirs.
  */
 export function cloudFailures(rows: readonly CensusRow[]): CensusRow[] {
-  return rows.filter((r) => r.failed && r.program.startsWith(CLOUD_PROGRAM) && !r.program.endsWith(HERO_END));
+  return rows.filter((r) => r.failed && r.program.startsWith(CLOUD_PROGRAM) && !r.program.endsWith(HERO_END) && !r.program.startsWith(KEPT_PROGRAM));
 }
 /** A hero storm's failed programs among `rows`, by the same rule. */
 export function heroFailures(rows: readonly CensusRow[]): CensusRow[] {
-  return rows.filter((r) => r.failed && r.program.startsWith(CLOUD_PROGRAM) && r.program.endsWith(HERO_END));
+  return rows.filter((r) => r.failed && r.program.startsWith(CLOUD_PROGRAM) && r.program.endsWith(HERO_END) && !r.program.startsWith(KEPT_PROGRAM));
+}
+/** The kept pictures' failed programs among `rows`, by the same rule. */
+export function keptFailures(rows: readonly CensusRow[]): CensusRow[] {
+  return rows.filter((r) => r.failed && r.program.startsWith(KEPT_PROGRAM));
 }
 /** The row that says why a set of failed programs failed: a stage at or over a limit first, else a fragment's or a compute's (a refused pipeline marks both its stages). */
 export function rowSaying(bad: readonly CensusRow[]): CensusRow {

@@ -352,7 +352,7 @@ AIR.tables = { nodes: {}, ready: true } as Any;
   // 2. A sky pixel is the sky, never a surface at the far plane.
   ok(rayEndM(0, 0.05, 9000, true, 1, 50_000) === 50_000 && rayEndM(1, 0.05, 9000, false, 1, 50_000) === 50_000, '2. a depth texel that holds the clear runs the ray to the reach (50 km), never the far plane (9 km)');
   ok(near(rayEndM(0.05 / 30, 0.05, 9000, true, 1, 50_000), 30, 0.5) && rayEndM(0.5, 0.05, 9000, false, 1.2, 50_000) < 0.2, '2. a solid stops the ray at its own distance');
-  ok(march.includes('select(skyDepth(dz, s.reversed), float(1e9), rayLengthOf(') && march.includes('select(skyDepth(dz, s.reversed), T1.y, rayLengthOf('), '2. the march and the composite both read the clear as the sky (the reach), by the same test');
+  ok(march.includes('sightFarInto(far, farAt, st, ndc, { depth, p0: P0, p1: P1, reversed: s.reversed });') && src('sky/clouds/cloudSight.ts').includes('select(skyDepth(dz, s.reversed), float(1e9), rayLengthOf(') && march.includes('select(skyDepth(dz, s.reversed), T1.y, rayLengthOf('), '2. the march and the composite both read the clear as the sky (the reach), by the same test');
   // 3. The trace is read at its own size, whatever share of the display it is marched at.
   for (const share of [0.25, 0.5, 1]) {
     const w = Math.ceil(1600 * share);
@@ -435,7 +435,7 @@ AIR.tables = keepTables;
   // The colour wave (pass 3, W1): the dial's steps and those the fine walk added, so a walked surface never shortens a ray's reach.
   // (Now the loop has room for the far steps past the even ones, `FAR_STEPS_MOST`, and walks the dial's steps and `farSteps`' far
   // ones.)
-  ok(march.includes('Loop({ start: int(0), end: int(kept !== null ? KEPT_STEPS_MOST : CLOUD_STEPS_MOST + FAR_STEPS_MOST)') && march.includes('If(cs.greaterThanEqual(steps.add(farN)).or(T.lessThan(T1.w)), () => {'), "the march's loop is built to its most and walks the dial's steps and the far ones (a change of steps builds nothing; no walk adds to them)");
+  ok(march.includes('Loop({ start: int(0), end: int(kept !== null ? KEPT_STEPS_MOST : CLOUD_STEPS_MOST + FAR_STEPS_MOST)') && march.includes('If(cs.greaterThanEqual(steps.add(farN)).or((through === null ? T : max(max(through.x, through.y), max(through.z, through.w))).lessThan(T1.w)), () => {'), "the march's loop is built to its most and walks the dial's steps and the far ones (a change of steps builds nothing; no walk adds to them)");
   // (The density is the cut's, `cutLayerOf`, for every layer.)
   ok(march.includes('cutLayerOf(R, Q, tag, { li, p, y, far, s0, s1, rc, hi: hiL }, { sigma, hw, upTau, most, mostL, dimW });') && !/profileAt\(/.test(march.replace(/\/\/[^\n]*/g, '')) && !march.includes('shapeOf('), "the march's density is the cut's for every layer (ours' `profileAt` out)");
 }

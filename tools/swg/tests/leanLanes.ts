@@ -72,6 +72,8 @@ const NOT_WRITTEN: ReadonlySet<string> = new Set(['u.t11.y', 'u.t11.z', 'u.pl4.z
 const FRAME_LANES: ReadonlySet<string> = new Set(['u.tr.z', 'u.t11.w']);
 /** The moon wave's records of the night body's lit part (`writeLitFrame`), a writer the older commits did not have. */
 export const MOON_LANES = /^u\.lp\[\d+\]\./;
+/** The border of the clouds that are walked (`writeBorderInto`), a writer the older commits did not have; that none asked leaves the march as it was is `cloudBorder.test.ts`'. */
+export const BORDER_LANES = /^u\.bd\[\d+\]\./;
 /** The steps the march reads, written by `writeWayInto` alone. */
 const WAY_LANES: ReadonlySet<string> = new Set(['u.st.x', 'u.st.y']);
 /** The light's lanes the droplets' fit writes, a writer the older commits did not have (l2.xyz, l13.x). */
@@ -113,7 +115,7 @@ export function typeLaneUnread(k: number): boolean {
 export function leanDropped(name: string): boolean {
   const t = TYPES_FLOAT.exec(name);
   if (t && typeLaneUnread(Number(t[2]))) return true;
-  return GONE_WHOLE.test(name) || NOT_WRITTEN.has(name) || FRAME_LANES.has(name) || DROPLET_LANES.has(name) || FAR_LANES.has(name) || DEEP_LANES.has(name) || MOON_LANES.test(name) || LAYERS_GONE.test(name) || LAYERS_NOT_WRITTEN.has(name) || LAYERS_TUNE.test(name) || LAYERS_TEXEL.has(name);
+  return GONE_WHOLE.test(name) || NOT_WRITTEN.has(name) || FRAME_LANES.has(name) || DROPLET_LANES.has(name) || FAR_LANES.has(name) || DEEP_LANES.has(name) || MOON_LANES.test(name) || BORDER_LANES.test(name) || LAYERS_GONE.test(name) || LAYERS_NOT_WRITTEN.has(name) || LAYERS_TUNE.test(name) || LAYERS_TEXEL.has(name);
 }
 
 /** The stack's s6.w by its float (a layer's 40 floats, `CLOUD_LAYER_VEC4` 10, its 28th), under any prefix the tests give the stack. */

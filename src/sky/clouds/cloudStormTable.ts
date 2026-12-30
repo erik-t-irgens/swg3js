@@ -27,10 +27,11 @@
 //     and makes every number). Kept arrays; nothing made.
 //
 // Pure: no three, no DOM.
+import { BORDER_NOW } from './cloudBorder.ts';
 import { CLOUD_LAYER_MAX, CLOUD_LAYER_VEC4, CLOUD_LEVELS, CLOUD_MAP_RINGS, CLOUD_TYPE_TUNE, levelMixInto, type CloudLayer } from './cloudLayers.ts';
 import { CLOUD_MAP_TUNE, FIELD_AT, FIELD_IN, weatherFieldKept } from './cloudMap.ts';
 import { CLOUD_SCALE, CLOUD_SCALE_RANGE } from './cloudScale.ts';
-import { CB_TYPE, DECK_TOP, STORM_ANVIL, STORM_BAND, STORM_BAND_IN, STORM_NEAR, STORM_ONLY, STORM_RANGE, STORM_SPEED_LIFE, STORM_TUNE, STORM_WORLD } from './cloudStorm.ts';
+import { CB_TYPE, DECK_TOP, STORM_ANVIL, STORM_BAND, STORM_BAND_IN, STORM_NEAR, STORM_ONLY, STORM_RANGE, STORM_SPEED_LIFE, STORM_TUNE, STORM_WALKED, STORM_WALKED_BAND, STORM_WORLD } from './cloudStorm.ts';
 import { STEP_SECONDS } from '../../world/weatherSchedule.ts';
 
 /** The read's reach in cells either side (part 3's slice: an egg longer than this fades over its last tenth): 6, 13 by 13 cells. */
@@ -218,7 +219,7 @@ export const STORM_STATE = new StormTableState();
 export const STORM_WALK_PER_FRAME = 64;
 
 /** A storm's draws and its clock (the walk's kept record: no number crosses a call). */
-const W = new Float64Array(24);
+const W = new Float64Array(26);
 const W_LIFE = 0;
 const W_G = 1;
 const W_R = 2;
@@ -249,6 +250,13 @@ const W_DIST = 21;
 const W_STRONG = 22;
 /** The shared seconds a storm is born at (`makeWay`). */
 const W_BIRTH = 23;
+/**
+ * How much nearer than the storm reach the clouds that are walked have their storms (`cloudBorder.ts`' `BORDER_NOW`), in eases (nought with no border: the walk's storms are then
+ * all of them); and `W_CLOSE` said by that distance: one and more where some cloud of the storm stands within it. There is no ease past it: the walk draws nothing there, so a
+ * storm that comes over it shows no more than it did.
+ */
+const W_GAP = 24;
+const W_WALKED = 25;
 /** A slot's cell handed to the walk's helpers (a kept record: no number crosses a call). */
 const SLOT_IO = new Float64Array(2);
 /** The hashes' words (the map's PCG on 32-bit words in place, pcgU: no hash crosses a call). */
@@ -357,6 +365,9 @@ export function stormTableStep(levels: StepLevels, heading: HeadingAt): void {
   // The check of step 3: each layer's storms near and its band's top from its own (the run's `STORM_BAND_IN`), raised by `writeSlot`.
   STORM_NEAR.fill(0);
   STORM_BAND.set(STORM_BAND_IN);
+  // (And the same by the storm distance of the clouds that are walked.)
+  STORM_WALKED.fill(0);
+  STORM_WALKED_BAND.set(STORM_BAND_IN);
   lifeParts();
   // A change in anything the presences are worked from re-works every slot in the window (a moved dial's cost, never a steady frame's).
   let fresh = 0;
@@ -400,6 +411,8 @@ export function stormTableStep(levels: StepLevels, heading: HeadingAt): void {
   const side = W[W_SIDE];
   W[W_CEILY] = F.groundY + sc * STORM_WORLD[0];
   W[W_EASE] = 1000 * T.nearing;
+  W[W_GAP] = Math.max(0, LIST_REACH[0] - BORDER_NOW[6]) / W[W_EASE];
+  stormWideInto();
   reachNow();
   for (let l = 0; l < CLOUD_LAYER_MAX; l++) {
     const io = l * STORM_IN_FLOATS;
@@ -436,12 +449,17 @@ function slotAgain(from: Float64Array, o: number): void {
 function heroBandInto(): void {
   const H = STORM_HERO;
   const l = H[0] | 0;
-  const w = Math.min(1, Math.max(0, (LIST_REACH[0] + STORM_HERO_IN[1] + W[W_EASE] - H[9]) / W[W_EASE]));
+  const far = (LIST_REACH[0] + STORM_HERO_IN[1] + W[W_EASE] - H[9]) / W[W_EASE];
+  const w = Math.min(1, Math.max(0, far));
   if (!(w > 0)) return;
   STORM_NEAR[l] = Math.max(STORM_NEAR[l], 1);
   const top = Math.min(W[W_CEILY] + CLOUD_SCALE[0] * STORM_ANVIL[0] * H[4], STORM_HERO_IN[2]);
   const b = STORM_BAND_IN[l] + w * (top - STORM_BAND_IN[l]);
   if (b > STORM_BAND[l]) STORM_BAND[l] = b;
+  // (And for the clouds that are walked, by their own storm distance.)
+  if (!(far - W[W_GAP] >= 1)) return;
+  STORM_WALKED[l] = Math.max(STORM_WALKED[l], 1);
+  if (top > STORM_WALKED_BAND[l]) STORM_WALKED_BAND[l] = top;
 }
 
 /** One layer's step (`stormTableStep`'s). */
@@ -746,16 +764,33 @@ export function stormHeapKept(j: number): void {
 }
 
 /**
+ * How far round its core a storm's low cloud comes while the core lives, metres: one rule for whoever asks it, how near a storm's cloud stands (`writeSlot`, `ringNear`) and how
+ * high the far clouds' pictures have to reach (`cloudKept.ts`). [0] its broad base, never narrower than its core's spot; [1] its ring, nought with none: no heap stands farther
+ * out than 1.15 of the ring's distance with 0.15 of it to one side, nor is wider than 1.3 of a heap's radius (`stormHeapKept`). Worked once a frame, by the table's step.
+ */
+export const STORM_WIDE = new Float64Array(2);
+export function stormWideInto(): void {
+  const T = STORM_TUNE;
+  const rs = 500 * T.width * CLOUD_SCALE[0];
+  STORM_WIDE[0] = 500 * T.width * Math.max(1, T.baseWidth) * CLOUD_SCALE[0];
+  STORM_WIDE[1] = 0;
+  if (Math.round(T.ring) > 0) STORM_WIDE[1] = 1.16 * (2 * rs * T.ringOut) + 1.3 * STORM_FEEDER_SHARE * rs;
+}
+
+/**
  * How near the ring of the storm in slot `k` (its floats at `g`) comes, into `W[W_CLOSE]` where a heap of it is nearer than the storm's other cloud: each heap by its own edge
- * and by how far it has come in, so none that is drawn is left out, and none raises the walk at once as it is born.
+ * and by how far it has come in, so none that is drawn is left out, and none raises the walk at once as it is born. And into `W[W_WALKED]` by the walked clouds' own distance, a
+ * heap that has begun to come in whole.
  */
 function ringNear(k: number, g: number): void {
   const T = STORM_TUNE;
   const n = Math.round(T.ring);
   const rs = 500 * T.width * CLOUD_SCALE[0];
   STORM_RING[1] = 2 * rs * T.ringOut;
-  // (None of its heaps stands farther out than this, nor is any wider: a storm whose whole ring is past the ease is done with here.)
-  if (n < 1 || W[W_DIST] > LIST_REACH[0] + W[W_EASE] + 1.2 * STORM_RING[1] + 2 * STORM_FEEDER_SHARE * rs) return;
+  // (A storm whose whole ring is past the ease is done with here, and so is one whose other cloud is near enough already where its whole ring is past the walked clouds'
+  // distance.)
+  const ring = STORM_WIDE[1];
+  if (n < 1 || W[W_DIST] > LIST_REACH[0] + W[W_EASE] + ring || (W[W_CLOSE] >= 1 && W[W_DIST] > LIST_REACH[0] - W[W_GAP] * W[W_EASE] + ring)) return;
   const s = k % STORM_SLOTS;
   const cell = ((k - s) / STORM_SLOTS) % (STORM_CELLS_MOST * STORM_CELLS_MOST);
   const sx = cell % STORM_CELLS_MOST;
@@ -768,10 +803,12 @@ function ringNear(k: number, g: number): void {
     stormHeapKept(j);
     const fx = STORM_TABLE[g] + ux * STORM_RING[2] - uz * STORM_RING[3];
     const fz = STORM_TABLE[g + 1] + uz * STORM_RING[2] + ux * STORM_RING[3];
-    const close = Math.min(1, 1 + (LIST_REACH[0] + STORM_FEEDER_SHARE * rs * STORM_RING[4] - Math.sqrt(fx * fx + fz * fz)) / W[W_EASE]);
+    const off = 1 + (LIST_REACH[0] + STORM_FEEDER_SHARE * rs * STORM_RING[4] - Math.sqrt(fx * fx + fz * fz)) / W[W_EASE];
+    const close = Math.min(1, off);
     // (Whole once the heap is half come in: over "Storm takes hold" from its own birth, the slice's.)
     const come = Math.min(1, Math.max(0, (2 * (W[W_AGE] - 0.5 * W[W_G] * STORM_RING[5])) / Math.max(1e-6, T.hold)));
     if (close * come > W[W_CLOSE]) W[W_CLOSE] = close * come;
+    if (come > 0 && off - W[W_GAP] > W[W_WALKED]) W[W_WALKED] = off - W[W_GAP];
     const nx = ux * cos - uz * sin;
     uz = ux * sin + uz * cos;
     ux = nx;
@@ -856,10 +893,9 @@ function writeSlot(l: number, io: number, k: number, c: number): void {
   const anvil = EGG[3] > 0;
   const cored = W[W_AGE] < W[W_G] + W[W_R];
   if (cored || anvil) {
-    const T = STORM_TUNE;
     W[W_DIST] = Math.sqrt(x * x + z * z);
     W[W_CLOSE] = 0;
-    if (cored) W[W_CLOSE] = 1 + (LIST_REACH[0] + 500 * T.width * Math.max(1, T.baseWidth) * CLOUD_SCALE[0] - W[W_DIST]) / W[W_EASE];
+    if (cored) W[W_CLOSE] = 1 + (LIST_REACH[0] + STORM_WIDE[0] - W[W_DIST]) / W[W_EASE];
     if (anvil) {
       W[W_AL] = -x * STORM_CPU[c + C_AX] - z * STORM_CPU[c + C_AZ];
       W[W_AC] = -z * STORM_CPU[c + C_AX] + x * STORM_CPU[c + C_AZ];
@@ -870,7 +906,10 @@ function writeSlot(l: number, io: number, k: number, c: number): void {
       W[W_LEN] = Math.sqrt(W[W_AL] * W[W_AL] + W[W_AC] * W[W_AC]) / Math.max(1, W[W_DIST]);
       W[W_CLOSE] = Math.max(W[W_CLOSE], 1 + (LIST_REACH[0] + W[W_LEN] - W[W_DIST]) / W[W_EASE]);
     }
-    if (cored && W[W_CLOSE] < 1) ringNear(k, g);
+    // (By the walked clouds' storm distance the same, so much farther off as that one is nearer. A ring no nearer than the storm's other cloud moves neither, so it is
+    // worked where either may still be raised.)
+    W[W_WALKED] = W[W_CLOSE] - W[W_GAP];
+    if (cored && W[W_WALKED] < 1) ringNear(k, g);
     const w = Math.min(1, Math.max(0, W[W_CLOSE]));
     if (w > 0) {
       STORM_NEAR[l] += 1;
@@ -878,6 +917,10 @@ function writeSlot(l: number, io: number, k: number, c: number): void {
       if (anvil) W[W_TOPB] = W[W_CEILY] + CLOUD_SCALE[0] * STORM_ANVIL[0] * STORM_CPU[c + C_STRENGTH];
       const b = STORM_BAND_IN[l] + w * (W[W_TOPB] - STORM_BAND_IN[l]);
       if (b > STORM_BAND[l]) STORM_BAND[l] = b;
+    }
+    if (W[W_WALKED] >= 1) {
+      STORM_WALKED[l] += 1;
+      if (W[W_TOPB] > STORM_WALKED_BAND[l]) STORM_WALKED_BAND[l] = W[W_TOPB];
     }
   }
   // The list: every living storm within the storm reach of the camera (the list's most holds them all at the dials' ends).
