@@ -99,7 +99,7 @@ export function skyLookPlans(sky: string, cards: readonly SkyBodyCard[], group: 
       if (!hit) continue;
       used.add(place);
       const deg = motion.largestDeg ? motion.largestDeg[j] : it.sizeDeg;
-      plans.push({ place, id: hit.id, look: hit.look, record: card && card.air.kind === 'world' ? bodyRecord(card.air) : null, where: 'sky', card, item: j, byMotion: true, group, order: -5, halfRad: ((deg > 0 ? deg : 1) * Math.PI) / 360, fovDeg });
+      plans.push({ place, id: hit.id, look: hit.look, record: card && card.air.kind === 'world' ? bodyRecord(card.air, hit.look.air) : null, where: 'sky', card, item: j, byMotion: true, group, order: -5, halfRad: ((deg > 0 ? deg : 1) * Math.PI) / 360, fovDeg });
     }
   }
   // SWG's cards the system does not draw by look (no system, or a place it does not name: SWG's rule there, as before), but for
@@ -124,7 +124,7 @@ export function skyLookPlans(sky: string, cards: readonly SkyBodyCard[], group: 
       place,
       id: hit.id,
       look: hit.look,
-      record: card.air.kind === 'world' ? bodyRecord(card.air) : null,
+      record: card.air.kind === 'world' ? bodyRecord(card.air, hit.look.air) : null,
       where: 'sky',
       card,
       item,
@@ -223,7 +223,7 @@ export function spaceLookPlans(zone: string, appearances: readonly string[], pla
       place,
       id: hit.id,
       look: hit.look,
-      record: air.kind === 'world' ? bodyRecord(air) : null,
+      record: air.kind === 'world' ? bodyRecord(air, hit.look.air) : null,
       where: 'space',
       mesh: p.mesh,
       radius: p.radius,
@@ -373,7 +373,7 @@ export function zoneLookPlans(rows: readonly ZoneRow[], hung: readonly SpacePlan
       place: row.id,
       id: hit.id,
       look: hit.look,
-      record: air?.kind === 'world' ? bodyRecord(air) : null,
+      record: air?.kind === 'world' ? bodyRecord(air, hit.look.air) : null,
       where: 'space',
       mesh: p.mesh,
       radius: p.radius,

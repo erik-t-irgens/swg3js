@@ -63396,6 +63396,23 @@
       "smokeG": 0.7,
       "glowLux": 0,
       "glowKelvin": 1250
+    },
+    "tatooine": {
+      "mode": "scattered",
+      "visibilityKm": 155,
+      "hazeHeightKm": 1.6,
+      "hazeG": 0.7,
+      "hazeAlbedo": 0.85,
+      "hazeColour": "#fff3db",
+      "groundAlbedo": 0.35,
+      "skyStrength": 0.18,
+      "skyColour": "#ffffff",
+      "radiusKm": 6360,
+      "thicknessKm": 973,
+      "limbDark": 0.46,
+      "glintRough": 0.6,
+      "cloudRelief": 1,
+      "cloudShadow": 1
     }
   },
   "grounds": {

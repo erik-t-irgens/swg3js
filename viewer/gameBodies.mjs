@@ -10,8 +10,8 @@
 //     a layer's picture is blanked unless shipped, every layer's mesh is left to the game's own defaults, notes are left out.
 //   - `uses`: which place wears which of those looks (a place whose look cannot go is left out: SWG's picture there).
 //   - `systems`: the star systems he has applied (`starSystems` and the first round's `systems`, `applied` true), as saved.
-//   - `air`: each ground world's air dials, from the look its own planet wears in its space zone (the look's air edits the
-//     world's record: its ground sky and its rim from orbit together, the design's 2.6).
+//   - `air`: each ground world's air dials, for the sky from its ground: the ones the page keeps for that ground (`worldAir`), else,
+//     where he linked the two, the air of the look its own planet wears in its space zone.
 //   - `pictures`: each photo of his marked to ship and worn by a look here, by its file name under `pictures/`.
 //   - `credits`: a line naming him, from the page (`credit`).
 //   - (row 23d) `zones`: each space zone of his own (Add your own places), its name, its sun and its bodies where the body's page
@@ -173,15 +173,16 @@ export function gameBodiesFile(data, opts = {}) {
       if (Array.isArray(sys.bodies)) sys.bodies.forEach(wearLook);
     }
   }
-  // each ground world's air dials, from the look its planet wears in its space zone
+  // each ground world's air dials: its ground's own, else (linked, or a page that keeps none) the look's its planet wears in its zone
+  const groundAirs = isObj(data.worldAir) ? data.worldAir : {};
   for (const [place, id] of Object.entries(out.uses)) {
     const world = worldOfPlanetPlace(place, worlds);
-    const air = out.looks[id]?.air;
+    const air = world && isObj(groundAirs[world]) ? groundAirs[world] : out.looks[id]?.air;
     if (world && isObj(air) && !out.air[world]) out.air[world] = JSON.parse(JSON.stringify(air));
   }
   // (skies of his own worlds) the air he gave a world of his own in the air box (`worldAir`, by its own id: no space zone holds
-  // its planet), which the game reads before the air of the world whose sky it borrows; none set, the file as before
-  for (const [world, air] of Object.entries(isObj(data.worldAir) ? data.worldAir : {})) {
+  // its planet), which the game reads before the air of the world whose sky it borrows, and SWG's worlds with no planet in space
+  for (const [world, air] of Object.entries(groundAirs)) {
     if (/^[a-z0-9_]{1,40}$/.test(world) && isObj(air) && !out.air[world]) out.air[world] = JSON.parse(JSON.stringify(air));
   }
   // (pass 2, wave 4b) the bodies held still in a ground sky (the Death Star over Endor, any of SWG's sky sprites he places):

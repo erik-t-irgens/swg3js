@@ -35497,12 +35497,11 @@
    "skyStrength": 0.18,
    "skyColour": "#ffffff",
    "radiusKm": 6360,
-   "thicknessKm": 100,
+   "thicknessKm": 973,
    "limbDark": 0.46,
    "glintRough": 0.6,
    "cloudRelief": 1,
-   "cloudShadow": 1,
-   "rayleighHeightKm": 0.5
+   "cloudShadow": 1
   },
   "yavin4": {
    "mode": "scattered",

@@ -127,14 +127,14 @@ function halvedGlobe(place: string, look: string, pics: { width: number; height:
 }
 
 /**
- * A globe's painted rim's table (`spaceAir.ts`' `rimProfile`): its world's own record where the place is a ground world's, else
+ * A globe's painted rim's table (`spaceAir.ts`' `rimProfile`): its world's own record, its look's air over it, where the place is a ground world's, else
  * its look's air or the start for its kind; null for a body with no air (a moon). A few milliseconds once a record.
  */
 export function globeRim(place: string, appearance: string): Float32Array | null {
   const air = spaceBodyAir(appearance);
   const look: BodyLook | null = lookOfPlace(place)?.look ?? null;
   const lookAir = (look?.air ?? null) as Record<string, unknown> | null;
-  const rec = air.kind === 'world' ? bodyRecord(air) : lookRecordOf(air, lookAir);
+  const rec = air.kind === 'world' ? bodyRecord(air, lookAir) : lookRecordOf(air, lookAir);
   return rec ? rimProfile(rec) : null;
 }
 
