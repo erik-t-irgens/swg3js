@@ -1624,11 +1624,12 @@ ok(/capsuleDrop\(\), 0\)\.setSolverGroups\(ON_FOOT_SOLVER\), this\.body\)/.test(
   }
   // The look ahead for a shell, alone. What it makes is the engine's own answers (a speed read, a face met and its three places),
   // so it is a number and not nothing, and it is made only within reach of a very big ship. One quaternion made and thrown away
-  // at each look that meets the shell is 152 bytes more, which is what the two bounds are set to tell.
+  // at each look that meets the shell is 152 bytes more, which is what the bounds are set to tell. With no shell a ship makes 85 or,
+  // compiled the other way, 101, which is nine processes in ten: all twelve may well be of that kind.
   for (const [how, what, most] of [['past', 'along a very big ship and clear of it', 400], ['onto', 'down onto one, cut at every look,', 1900]] as const) {
     const without = sorted(all.map((a) => a[how].old));
     const now = sorted(all.map((a) => a[how].now));
-    ok(without[0] < 100 && now[0] < most, `11: the look ahead of a ship flying ${what} makes ${now[0].toFixed(0)} bytes, ${without[0].toFixed(0)} by the same ship with no shell (the least of twelve processes; the most ${now[11].toFixed(0)} and ${without[11].toFixed(0)}), ${most} at most`);
+    ok(without[0] < 120 && now[0] < most, `11: the look ahead of a ship flying ${what} makes ${now[0].toFixed(0)} bytes, ${without[0].toFixed(0)} by the same ship with no shell (the least of twelve processes; the most ${now[11].toFixed(0)} and ${without[11].toFixed(0)}), ${most} at most`);
   }
   // Scraping along a wall, the same ship asks the engine what it touches, and the answer is what it makes more of: some 285 bytes. A
   // quaternion made and thrown away at each step is over the bound.
