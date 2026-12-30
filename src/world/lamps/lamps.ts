@@ -17,7 +17,7 @@
 // **A fire** is a row like any other: it burns at every hour, its light wavers by what burns (`burnIn` of `lightFlicker.ts`) and wanders a few
 // centimetres, and the flames drawn there ask the same law with the same number of their own, so they and the light move as one.
 //
-// **The frame** (`step`) picks at most so many lamps as the owner asks for, the ones that matter most to the eye: bright and near. Nothing
+// **The frame** (`step`) picks at most so many lamps as there are places for (`LAMP_PLACES`), the ones that matter most to the eye: bright and near. Nothing
 // jumps as one comes in or goes out. A lamp's weight is nought at the far end of the range, and a lamp is laid at as much of itself as its
 // weight stands over that of the first one left out, which is nought for the last one taken; both change only as the eye moves. Told from the
 // eye in doubles, so a lamp far from the world's middle stands as still as one beside it.
@@ -233,10 +233,9 @@ export class Lamps {
       wanted++;
     }
     this.wanted = wanted;
-    const most = Math.min(LAMP_PLACES, Math.max(0, Math.round(LAMP_TUNE.most)));
-    if (wanted === 0 || most === 0) return;
+    if (wanted === 0) return;
     this.cut[0] = 0;
-    if (wanted > most) this.leftOut(n, most);
+    if (wanted > LAMP_PLACES) this.leftOut(n);
     const cut = this.cut[0];
 
     const d = show.data;
@@ -246,7 +245,7 @@ export class Lamps {
     const ease = 1 - Math.exp(-this.dt / AIR_EASE);
     let row = 0;
     let glows = 0;
-    for (let i = 0; i < n && row < most; i++) {
+    for (let i = 0; i < n && row < LAMP_PLACES; i++) {
       const w = weight[i];
       if (!(w > cut)) continue;
       let x = at[i * 3] - ex;
@@ -316,8 +315,8 @@ export class Lamps {
     }
   }
 
-  /** The weight of the first lamp left out where only `most` have a place, into `cut`: found by halving what is looked through, as a sort would without sorting the rest. */
-  private leftOut(n: number, most: number): void {
+  /** The weight of the first lamp there is no place for, into `cut`: found by halving what is looked through, as a sort would without sorting the rest. */
+  private leftOut(n: number): void {
     const { weight, sift } = this;
     let m = 0;
     for (let i = 0; i < n; i++) if (weight[i] > 0) sift[m++] = weight[i];
@@ -337,11 +336,11 @@ export class Lamps {
         i++;
         j--;
       }
-      if (most <= j) hi = j;
-      else if (most >= i) lo = i;
+      if (LAMP_PLACES <= j) hi = j;
+      else if (LAMP_PLACES >= i) lo = i;
       else break;
     }
-    this.cut[0] = sift[most];
+    this.cut[0] = sift[LAMP_PLACES];
   }
 
   /** For the console: how many lamps the world has, how many burn in reach of the eye, how many the picture has, and the hour's number. */

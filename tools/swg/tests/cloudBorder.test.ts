@@ -278,7 +278,7 @@ const GY = 12.5;
   const pastH = hero(60000, 15000);
   const nearH = hero(10000, 15000);
   ok(wideH.join() === '1,1,1,1' && pastH.join() === '1,0,0,0' && nearH.join() === '1,1,1,1', `a storm in a made shape: with no border the walk draws it (${wideH.join(', ')}); 60 km off and past a border of 15 km it is still drawn, and the walk takes the ordinary program (${pastH.join(', ')}); 10 km off the walk draws it again (${nearH.join(', ')})`);
-  ok(/\? this\.heroSet : null\) : WALKED\[4\] > 0\.5 \? hero : null\);/.test(src('sky/clouds/cloudMarch.ts')), "the march takes the hero's program by that, and lights the storm and writes its field all the same");
+  ok(/this\.marchOne\(r, into, hero !== null && WALKED\[4\] > 0\.5 \? hero : null\);/.test(src('sky/clouds/cloudMarch.ts')), "the march takes the hero's program by that, and lights the storm and writes its field all the same");
   // No cloud for the walk at all.
   RUN.cloudsDebug({ storm: null });
   BORDER_IN.set([3000, 0.2, 0, 0, 1, 0, 0, 0]);

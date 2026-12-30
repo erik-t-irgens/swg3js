@@ -2,7 +2,7 @@
 // (`enabled`, `prepare`, `render` over a stand-in renderer that draws nothing), its camera turning and moving a thousand km
 // from the world's middle, the stack's feed moving its drift, and the world's storm fade and the sheets' word beside it
 // (`stormFadeOf`, `cloudsMarching`); and with the switch off, the pass's `enabled` alone (the base frame's whole cost of it);
-// and the give-way's ladder walked down and up by its own load, the picture's size moving with it; and the three savings on. Each the least of three clean
+// and the give-way's ladder walked down and up by its own load, the picture's size moving with it; and with what the sky leaves undone. Each the least of three clean
 // windows of 60,000 frames. Not a test itself: `cloudMarchAlloc.test.ts` runs it in twelve processes
 // (`node --expose-gc --allow-natives-syntax`), and in two more with a leak planted below the ladder's top (`leak` its one word).
 import { tuneSheets } from '../../../src/sky/clouds/cloudSheets.ts';
@@ -15,7 +15,7 @@ import { markMotionTarget } from '../../../src/core/gpu/motion.ts';
 import { DYN_CLOCK, DYN_IN, DYN_STATE, DYN_TUNE, tuneDyn } from '../../../src/sky/clouds/cloudDyn.ts';
 import { withFault } from './atBase.ts';
 import { CLOUD_FEED, cloudsMarching, setCloudsOn, stormFadeOf } from '../../../src/sky/clouds/cloudTune.ts';
-import { SAVING, SHUT, shutStep } from '../../../src/sky/clouds/cloudSaving.ts';
+import { SHUT, shutStep } from '../../../src/sky/clouds/cloudSaving.ts';
 import { standAtQuality } from '../../../src/ui/qualityStarts.ts';
 import { GpuTaaPass } from '../../../src/core/gpu/taa/taaPass.ts';
 import { CLOUD_REUSE_STATS, CLOUD_RU } from '../../../src/sky/clouds/cloudResolve.ts';
@@ -92,7 +92,7 @@ const inBand = (stack[0] + stack[1]) / 2 + 0.5;
 const ice = new Float32Array(CLOUD_STACK_FLOATS);
 const iceCount = packStack([newCloudLayer('cirrus')], newStackFrame(), ice);
 const bands = new Float32Array(CLOUD_BAND_FLOATS);
-/** The last window: the three savings on, a room with no way out in view on some of its frames and the sky of high cloud alone on others. */
+/** The last window: a room with no way out in view on some of its frames and the sky of high cloud alone on others, the lowest cloud over the eye handed on. */
 let saving = false;
 const fade ={ overcast: 0.5, dust: 0.25, kept: 0.5, sheets: 0.5 };
 const st = new Float64Array(4);
@@ -115,7 +115,6 @@ let load = false;
  */
 let sized = 0;
 let begun = 0;
-let slow = 0;
 
 /** One frame: the camera turned and moved, the drift moved, the fade and the sheets' word, the pass as the chain runs it. */
 function frame(): void {
@@ -152,7 +151,7 @@ function frame(): void {
   // Small fixes 2, item 4: the camera under water half of every 900 frames (the clouds draw on, the composite's lane written).
   ctx.cameraSubmerged = st[0] % 900 < 450;
   if (saving) {
-    SHUT.none = (st[0] & 255) < 96;
+    SHUT.none = (st[0] & 255) < 160;
     SHUT.dt = 0.0166;
     shutStep();
     const high = (st[0] & 1023) >= 512;
@@ -164,8 +163,6 @@ function frame(): void {
   if (pass.enabled(ctx)) {
     pass.prepare(ctx);
     pass.render(ctx, input, output);
-    // (The sheet has no pictures in node, so the pass asks no question about its motion: asked here.)
-    if (saving && (pass as Any).slowEye(ctx)) slow++;
     if (load && CLOUD_RU.pt.z !== CLOUD_RU.ct.x) {
       sized++;
       if (CLOUD_RU.ru.z > 0.5 && k % 300 !== 0) begun++;
@@ -246,12 +243,11 @@ const rung = await measure(20_000);
 load = false;
 const rungs = { sized, lowered: DYN_STATE.lowered, raised: DYN_STATE.raised, panics: DYN_STATE.panics, made, begun, moves: Math.round(((DYN_STATE.lowered + DYN_STATE.raised + DYN_STATE.panics) * N) / (st[0] - from)) };
 standAtQuality('high');
-// The three savings on (`cloudSaving.ts`): frames left without clouds, frames of the high clouds alone, the resolve's twin, and the pace asked.
-Object.assign(SAVING, { rooms: 1, linger: 0.5, ground: 1, high: 1, slow: 60.5 });
+// What the sky leaves undone: frames without clouds (`cloudSaving.ts`), frames of the high clouds alone, and the resolve's twin.
 saving = true;
 const shut0 = CLOUD_MARCH_STATS.shut;
 const bare0 = CLOUD_MARCH_STATS.bare;
 const saved = await measure(20_000);
-const left = { shut: CLOUD_MARCH_STATS.shut - shut0, bare: CLOUD_MARCH_STATS.bare - bare0, slow };
+const left = { shut: CLOUD_MARCH_STATS.shut - shut0, bare: CLOUD_MARCH_STATS.bare - bare0 };
 console.log(JSON.stringify({ frames: N, savedMade: saved.made, savedScavenges: saved.scavenges, left, offMade: off.made, offScavenges: off.scavenges, onMade: on.made, onScavenges: on.scavenges, lowMade: low.made, lowScavenges: low.scavenges, rungMade: rung.made, rungScavenges: rung.scavenges, rungs, lowReads, drew, kept: fade.kept, reuse: { ...CLOUD_REUSE_STATS }, drawn: CLOUD_MARCH_STATS.drawn }));
 process.exit(0);

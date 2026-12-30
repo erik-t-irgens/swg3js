@@ -1,4 +1,4 @@
-// The lamps' frames make nothing: `lampsAllocOwn.ts`'s two, the record's step over 1,200 lamps and the look over a room's things for the
+// The lamps' frames make nothing: `lampsAllocOwn.ts`'s two, the record's step over 1,600 lamps and the look over a room's things for the
 // casting lamps, each run in twelve processes at once, each process asserted under 0.05 bytes a frame with no collection.
 //
 // Run: node tools/swg/tests/lampsAlloc.test.ts
@@ -19,6 +19,7 @@ interface Answer {
   scavenges: number;
   of: number;
   did: number;
+  over?: number;
   ms: number;
 }
 const run = (path: string) =>
@@ -43,7 +44,7 @@ const run = (path: string) =>
     });
   });
 for (const [path, says, fair] of [
-  ['record', (a: Answer) => `the record's frame over ${a.of} lamps, ${a.did} of them in the picture`, (a: Answer) => a.of === 1200 && a.did > 50],
+  ['record', (a: Answer) => `the record's frame over ${a.of} lamps, ${a.did} of them in the picture, more in reach than there are places on ${a.over} frames`, (a: Answer) => a.of === 1600 && a.did > 50 && a.over! > 1000],
   ['shadows', (a: Answer) => `the look over ${a.of} things for two casting lamps, ${a.did} maps drawn in a hundred frames`, (a: Answer) => a.of > 900 && a.did > 20 && a.did < 180],
   ['glow', (a: Answer) => `the pass that draws them, ${a.of} lamps in the picture, ${a.did} frames of a hundred`, (a: Answer) => a.of > 300 && a.did === 100],
 ] as const) {

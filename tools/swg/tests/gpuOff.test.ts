@@ -982,6 +982,9 @@ const CODE = /\.(ts|tsx|mts|js|mjs)$/;
     const frame = m.flatMap((x, i) => (x === 'if (GPU.webgpu) this.world.airFrame(cam);' ? [i] : []));
     // (Between the two, whether any way out of the room is in view: five lines, asked before the haze is filled by it.)
     ok(frame.length === 1 && m[frame[0] - 7] === 'this.feedClouds();' && m[frame[0] - 2] === 'shutStep();' && m[frame[0] + 4] === 'if (GPU.webgpu && postfx) GPU.rt!.taa.begin(cam, postfx);', "main.ts: the air's tables are drawn for the camera on WebGPU alone, after the clouds are fed and before the smoothing's nudge");
+    // (A journey or a loading screen, asked once a frame: no room is shut then, and the clouds' giving way takes the same answer later in the frame.)
+    const gives = m.flatMap((x, i) => (x === 'DYN_IN.held = SHUT.held;' ? [i] : []));
+    ok(m[frame[0] - 4] === 'SHUT.held = this.traveling || this.loadingScreen.opaque;' && gives.length === 1 && gives[0] > frame[0], 'main.ts: whether a journey or a loading screen is on is written before the room is judged, and handed to the giving way after it');
     const run = readFileSync(join(SRC, 'sky', 'air', 'airRun.ts'), 'utf8');
     ok(!/import\(/.test(run.replace(/\/\/.*$/gm, '')) && run.includes('const t = GPU.rt.airTables(this.twin.record);'), 'airRun.ts: the tables are reached through the runtime, with no dynamic import of their own');
     for (const f of ['airApi.ts', 'airParams.ts', 'airTwin.ts', 'airFit.ts', 'airRun.ts', 'airDials.ts']) ok(!/from 'three\/(webgpu|tsl)'/.test(readFileSync(join(SRC, 'sky', 'air', f), 'utf8')), `${f} imports nothing of three's WebGPU build (the WebGL path loads it)`);

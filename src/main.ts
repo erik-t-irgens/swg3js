@@ -452,7 +452,7 @@ import { CLOUD_ROWS } from './ui/ownRows.ts';
 import { displayFrame } from './core/displayRate.ts';
 import { LOST_LOWER } from './ui/deviceLost.ts';
 import { DYN_IN, dynWatchPage } from './sky/clouds/cloudDyn.ts';
-import { SHUT, savingReport, setSaving, shutStep } from './sky/clouds/cloudSaving.ts';
+import { SHUT, shutStep } from './sky/clouds/cloudSaving.ts';
 import { readSkyMode, skyRowState, SKY_AT_LOAD } from './sky/skyMode.ts';
 import { isSkyHour, skyHourTime, sunSineAt, SKY_HOURS } from './sky/skyHours.ts';
 import { DISC_TUNE, skyDialsFor, tuneSky } from './sky/skyDials.ts';
@@ -4715,7 +4715,7 @@ class App {
        */
       /**
        * The lamps (`src/world/lamps/`): how many the world has, how many of them burn, how many the picture has and by what hour, and how many of
-       * the rooms' casting lamps' maps were drawn and kept since the start. `{ tune: { glow, lamp, sunDeg, far, most, flames, late } }` moves the
+       * the rooms' casting lamps' maps were drawn and kept since the start. `{ tune: { glow, lamp, sunDeg, far, flames, late } }` moves the
        * sliders' numbers (never saved).
        */
       lamps: (opts?: { tune?: Record<string, unknown> }) => {
@@ -8509,15 +8509,6 @@ class App {
        * density's own sums. WebGPU's under our sky.
        */
       stars: (o?: Record<string, unknown>) => starsConsole({ webgpu: GPU.webgpu, ours: SKY_AT_LOAD.ours, space: !!this.world.planet?.space, planet: this.world.planet?.id ?? null, night: this.world.skyNight }, o),
-      /**
-       * Three ways the sky costs the card less, the first two on (`src/sky/clouds/cloudSaving.ts`):
-       * `saving({ rooms: 1 })`, `saving({ ground: 1 })`, `saving({ high: 1 })`, 0 to put one back, with `linger` (seconds) and
-       * `slow` (metres a second) beside them; `saving()` says how they stand and whether this frame left anything out.
-       */
-      saving: (o?: Record<string, unknown>) => {
-        const said = o && typeof o === 'object' ? setSaving(o) : [];
-        return { ...(said.length ? { said } : {}), ...savingReport() };
-      },
       /**
        * The light shafts near you (`src/sky/air/airShafts.ts`): how they are laid and what the last frame made of them, whose switch and
        * strength are the Graphics page's God rays. `shafts({ slices: 48, looks: 24 })` sets a count over the quality's, for a price or a
@@ -26053,7 +26044,7 @@ class App {
       f.inside = this.world.inside;
       f.aboard = !!this.player.aboard;
       // A journey's frames and a loading screen's say nothing of play's load (the clouds giving way, `cloudDyn.ts`).
-      DYN_IN.held = this.traveling || this.loadingScreen.opaque;
+      DYN_IN.held = SHUT.held;
       f.space = !!this.world.planet?.space;
       f.fog = this.scene.fog instanceof THREE.FogExp2 ? this.scene.fog : null;
       f.daylight = this.world.day.daylight;

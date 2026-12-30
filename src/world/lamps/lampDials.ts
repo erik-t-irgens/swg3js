@@ -38,7 +38,6 @@ const LAMP_GROUPS: DialGroup[] = [
       dial('lamp', 'The lamp itself', 0.05, '×', "How bright the lamp's own glass is, and the light of it seen from afar."),
       dial('sunDeg', 'They burn from a sun at', 0.5, '°', 'How high the sun stands over the horizon when the lamps begin to burn; they burn whole four degrees lower. Under nought is after sunset.'),
       dial('far', 'Seen from', 100, 'm', 'How far off a lamp is still seen. They come in over the last fifth of it, one by one.'),
-      dial('most', 'How many at once', 1, '', 'The most lamps drawn, the near and bright ones first. Fewer darkens the far end of a large town and buys no time one can measure.'),
       dial('flames', 'How much flames flicker', 0.05, '×', 'Campfires, torches, braziers and candles, the flame and its light together. 1 is each kind in its own way; 0 burns perfectly still. Electric lamps never flicker.'),
       dial('late', 'Shadows may be late by', 1, 'frames', "How long a lamp's shadow in a room may wait where several want theirs drawn at once. 0: never."),
     ],

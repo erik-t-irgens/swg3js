@@ -48,8 +48,9 @@ export interface LookTune {
 }
 
 /**
- * Every number the head's look has. All of them are ours: nothing in the archives says how far a
- * head may turn, and the skeleton that would have to answer stops at `Head` with no face in it.
+ * Every number the head's look has. All of them are ours: a skeleton says where its joints stand and
+ * how they are turned at rest, and nothing we read of it says how far one may turn. Most species have a
+ * face of joints under `Head`, the eyes among them (`rig.ts` finds them); nothing here moves those.
  * Live through `__debug.headLook({ ... })`.
  */
 export const LOOK: LookTune = {

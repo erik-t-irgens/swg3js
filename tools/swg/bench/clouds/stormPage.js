@@ -17,22 +17,12 @@
   S.shafts = (on) => { const n = on ? null : 0; if (shafts) D.shafts({ cols: n, thin: n, long: n }); return shafts; };
 
   /**
-   * By which of the clouds' drawings a sky is drawn: as the game picks it (`plays`), or, with no storm there, held to the ordinary one every
-   * sky with small storms has (`plain`: never the calm sky's, which has no code for any storm), or to the storm's own (`storms`). A build whose
-   * console knows no such choice answers `reading` with something else, and only the first two are to be had.
-   */
-  let knows = false;
-  let drawing = 'plays';
-  S.drawing = (which) => { D.clouds({ calm: which !== 'plain' }); if (knows) D.clouds({ reading: which === 'storms' }); drawing = which; return which; };
-
-  /**
    * The bench's own footing: the weather brings no big storm of its own, no lightning by chance (a flash held is a reading of its own), the
    * clouds keep their size, no light shafts stand. Answers what every number the steps move started at, so each can be put back.
    */
   S.begin = async () => {
     const lit = typeof D.shafts === 'function' ? D.shafts() : null;
     shafts = !!lit && lit.on === true && lit.cols > 0;
-    knows = typeof D.clouds({ reading: false })?.stands === 'boolean';
     S.shafts(false);
     // (A held level is walked to over some seconds, from wherever the schedule stood: the clear day is taken at once.)
     D.weather({ kind: null, level: 0, snap: true });
@@ -48,7 +38,7 @@
     };
     const s = D.shadows().settings;
     const said = D.clouds({ tune: { hero: { weather: 'off' }, flash: { often: 0 }, give: { on: 0 } } })?.said ?? [];
-    return { starts, shafts, storms: knows, suns: [s.shadowDistance, s.shadowCasterRadius], said };
+    return { starts, shafts, suns: [s.shadowDistance, s.shadowCasterRadius], said };
   };
 
   S.tune = (t) => D.clouds({ tune: t })?.said ?? [];
@@ -121,9 +111,6 @@
     const b = D.clouds().march?.pass?.bake;
     if (s.on && b && b.asked > 0 && !(b.program === b.asked && b.whole && b.drawing)) why.push("the clouds' light was still being worked out");
     if (s.on && b && b.asked === 0 && b.program !== 0) why.push('the plainer drawing was still being built');
-    if (s.on && drawing === 'storms' && !D.clouds().march?.pass?.hero?.readingAlone) why.push("the storm's own drawing did not stand");
-    if (s.on && drawing !== 'plays' && s.large) why.push('the storm was still there');
-    if (s.on && drawing === 'plain' && s.calm) why.push("the calm sky's drawing still stood");
     if (Math.abs(s.sky.level - (falling ? 3 : 0)) > 0.02 || s.sky.turning) why.push('the weather was still changing');
     return why;
   };

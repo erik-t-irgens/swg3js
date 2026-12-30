@@ -88,7 +88,7 @@ function save() {
 const f1 = (x) => (typeof x === 'number' && Number.isFinite(x) ? x.toFixed(1) : '?');
 const WINDOW_MS = 3000;
 /** The steps a picture is kept of, after they are read. */
-const SHOWN = ['before', 'storm', 'away', 'ground', 'ours', 'over', 'rain', 'plain', 'storms'];
+const SHOWN = ['before', 'storm', 'away', 'ground', 'ours', 'over', 'rain'];
 let cdp = null;
 let starts = null;
 let suns = null;
@@ -193,8 +193,7 @@ async function steps() {
   for (let i = 0; i < TAKEN.length; i++) {
     const s = TAKEN[i];
     if (s.shafts && run.shaftsHere === false) continue;
-    if (s.storms && run.stormsHere === false) continue;
-    if ((s.id === 'ours' || s.id === 'pieces' || s.storms) && run.shape?.drawn === false) continue;
+    if ((s.id === 'ours' || s.id === 'pieces') && run.shape?.drawn === false) continue;
     const pace = nominal > 0 ? Math.min(3, Math.max(0.6, real / nominal)) : 1;
     if (!stepFits(i, (Date.now() - begun) / 1000, CAP, pace, TAKEN)) { run.skipped.push(s.id); continue; }
     const t0 = Date.now();
@@ -262,7 +261,6 @@ async function main() {
   suns = b.suns;
   run.starts = starts;
   run.shaftsHere = b.shafts;
-  run.stormsHere = b.storms;
   run.boot = arrived;
   run.tier = arrived.tier?.after ?? 'something else';
   log(`there after ${((Date.now() - begun) / 1000).toFixed(0)} s; ${TAKEN.length} steps to go`);
