@@ -428,6 +428,39 @@ export interface GpuSpaceVolumes {
   readonly volumeIn: { sunX: number; sunY: number; sunZ: number; sunR: number; sunG: number; sunB: number; dt: number };
 }
 
+/** The sun's rays in the thin dust of a space zone (`src/sky/air/spaceRays.ts`), one a session. */
+export interface GpuSpaceRays {
+  /** The zone's dust (`src/space/spaceDust.ts`): the world lays each zone's and hands it each frame's seconds. */
+  readonly dust: import('../space/spaceDust.ts').SpaceDust;
+  /** Whether the page, the quality and the shadows let them stand at all: where they do, the sun's shadows reach farther (`World.fitShadowReach`). */
+  readonly wanted: boolean;
+  /** Every program built, once a session, behind the loading screen of the first zone come to. */
+  stand(): Promise<void>;
+  /** Once a frame in a zone, before the scene's passes, for the camera it is drawn from. */
+  frame(camera: THREE.PerspectiveCamera): void;
+  /** The zone goes, and its dust with it: none until the next is laid. */
+  rest(): void;
+  /** No zone comes after: their pictures given back. */
+  letGo(): void;
+  report(): SpaceRaysReport;
+}
+export interface SpaceRaysReport {
+  /** Whether the last frame worked them, and whether anything keeps them from standing. */
+  worked: boolean;
+  wanted: boolean;
+  /** Columns, rows and slices, or null while no pictures are laid; ways along a line of the thin rays, and lines. */
+  cells: [number, number, number] | null;
+  thinWays: number;
+  lines: number;
+  /** Metres the sun's shadows, and so the rays, end at. */
+  mapsEnd: number;
+  /** The light a kilometre of the dust sends on, before its share this way, and how much of it stands with no shade about. */
+  sends: [number, number, number];
+  open: number;
+  /** What their pictures take of the card's memory, MB. */
+  mb: number;
+}
+
 /**
  * Pass 2, wave 5 (maker L): a world's bodies wearing his looks, drawn whole by the viewer's own drawing of each look
  * (`src/sky/bodies/lookBody.ts`): one set a sky or a zone, made behind its loading screen.
@@ -544,6 +577,8 @@ export interface GpuRuntime {
   readonly spaceRims: GpuSpaceRims;
   /** A space zone's gas as true volumes, and the Nebulae row (pass 2, wave 4b, maker C). */
   readonly spaceVolumes: GpuSpaceVolumes;
+  /** The sun's rays in a space zone's thin dust: made at the first call, the same ones on a later. */
+  spaceRays(): GpuSpaceRays;
   /** Bodies wearing his looks drawn whole, in a ground sky and in space (pass 2, wave 5, maker L). */
   readonly lookBodies: GpuLookBodies;
   /** The owner's bought Death Star model where a ground sky holds SWG's half-built station (the Death Star wave). */
@@ -740,7 +775,7 @@ export interface GpuSun {
   /** Once a game frame, where WebGL's `updateShadows` decides: the next render that lights with the sun decides, once. */
   arm(now: number): void;
   /** Every frame after the classic cascades' `update`: direction, colour, intensity, shadow intensity, bias, softness, reach. */
-  sync(cascades: { lightDirection: THREE.Vector3; lights: THREE.DirectionalLight[]; maxFar: number }, camera: THREE.PerspectiveCamera): void;
+  sync(cascades: { lightDirection: THREE.Vector3; lights: THREE.DirectionalLight[]; maxFar: number; lightMargin: number }, camera: THREE.PerspectiveCamera): void;
   /** The camera's projection or the splits moved: the cascades refitted. */
   frustums(): void;
   /** What the console says of it (`__debug.gpu()`): the light, the breaks and each cascade's box, depth, bias and map. */

@@ -26,6 +26,23 @@ export function foldedCubic(f: Any, K: Any): { a: Any; b: Any; share: Any } {
   return { a: w1.div(first).sub(1), b: w3.div(share).add(1), share };
 }
 
+/**
+ * How a picture of `size` columns and rows is read at `at` across the screen (0 to 1) through that reading's four places: answers what takes
+ * `one`, which reads it, so that several pages read at one place ask for the places once.
+ */
+export function smoothRead(at: Any, size: Any, K: Any): (one: (at: Any) => Any) => Any {
+  const { float, floor, mix, vec2, vec4 } = K;
+  const p = at.mul(size).sub(0.5).toVar();
+  const i = floor(p).toVar();
+  const x = foldedCubic(p.x.sub(i.x), { float });
+  const y = foldedCubic(p.y.sub(i.y), { float });
+  const x0 = i.x.add(x.a).add(0.5).div(size.x).toVar();
+  const x1 = i.x.add(x.b).add(0.5).div(size.x).toVar();
+  const y0 = i.y.add(y.a).add(0.5).div(size.y).toVar();
+  const y1 = i.y.add(y.b).add(0.5).div(size.y).toVar();
+  return (one) => mix(mix(vec4(one(vec2(x0, y0))), vec4(one(vec2(x1, y0))), x.share), mix(vec4(one(vec2(x0, y1))), vec4(one(vec2(x1, y1))), x.share), y.share);
+}
+
 /** Whether `x` is no number or endless, by a 32 bit fraction's own exponent, which only then is full. */
 export function notFinite(x: Any, K: Any): Any {
   const { floatBitsToUint, uint } = K;

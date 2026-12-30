@@ -593,7 +593,7 @@ function sceneTarget(w: number, h: number, see: boolean): THREE.RenderTarget {
     ok(!/positionWorld|cameraPosition|modelWorldMatrix|cameraWorldMatrix/.test(src), `${f} reads no place measured from the world's middle`);
   }
   const haze = text('src/sky/air/airHaze.ts');
-  const body = haze.slice(haze.indexOf('m.fragmentNode = Fn(() => {'), haze.indexOf('HAZE_STATS.built++;'));
+  const body = haze.slice(haze.indexOf('const composed = ('), haze.indexOf('HAZE_STATS.built++;'));
   const ifAt = body.indexOf('If(hazed');
   const reads = ['input.sample(', 'see.load(', 'depth.load(', 'tl.load(', 'td.load('];
   ok(ifAt > 0 && reads.every((r) => body.indexOf(r) > 0 && body.indexOf(r) < ifAt), "every picture the haze reads by its own neighbours is read before the haze branches (three writes a `select` out as an `if`)");

@@ -67,6 +67,20 @@ function cascades(distance: number, tune: ShadowSplitTune | 'three'): { breaks: 
   ok(Math.abs(mid[1] - 100) < 1e-9, 'a middle reach given is where the middle map ends');
 }
 
+// ---- 2b. taken farther than the player asked (a space zone's shadows, for its rays): the widest alone is spread ----
+{
+  const at = (reach: number, asked: number): number[] => {
+    const t: number[] = [];
+    splitBreaks(3, 0.05, reach, near, t, asked);
+    return t.map((v) => v * reach);
+  };
+  for (const asked of [160, 320, 560]) {
+    const [plain, long] = [at(asked, asked), at(700, asked)];
+    ok(Math.abs(plain[0] - long[0]) < 1e-9 && Math.abs(plain[1] - long[1]) < 1e-9 && long[2] === 700 && splitEnds(3, 0.05, 700, near, asked).join() === long.join(), `at ${asked} m asked for and 700 taken the two nearer maps end where they did (${long.map((v) => v.toFixed(0)).join(', ')} m)`);
+  }
+  ok(at(320, 320).every((v, i) => v === splitEnds(3, 0.05, 320, near)[i]) && at(320, 900).every((v, i) => v === at(320, 320)[i]), 'and with nothing farther taken every end is the same number');
+}
+
 // ---- 3. the breaks stay in order whatever the knobs say, and a longer reach never ends the near map nearer ----
 {
   const bad: string[] = [];
@@ -156,13 +170,14 @@ function cascades(distance: number, tune: ShadowSplitTune | 'three'): { breaks: 
 // ---- 6. the game's wiring (text: the world does not load under node) ----
 {
   const world = readFileSync(new URL('../../../src/world/world.ts', import.meta.url), 'utf8');
-  ok(/mode: 'custom', customSplitsCallback: \(amount: number, near: number, far: number, target: number\[\]\) => splitBreaks\(amount, near, far, SHADOW_SPLIT_TUNE, target\)/.test(world), "the game's cascades are built with the split rule and the live tune");
+  ok(/mode: 'custom', customSplitsCallback: \(amount: number, near: number, far: number, target: number\[\]\) => splitBreaks\(amount, near, far, SHADOW_SPLIT_TUNE, target, this\.shadowDistance\)/.test(world), "the game's cascades are built with the split rule and the live tune, and told the player's own distance");
   const upd = world.slice(world.indexOf('updateShadows(now: number): void {'));
   const refit = upd.indexOf('if (this.splitsApplied !== shadowSplitsVersion())');
   ok(refit > 0 && refit < upd.indexOf('csm.update();') && /csm\.updateFrustums\(\);\s*this\.applyShadowQuality\(\);/.test(upd.slice(refit, refit + 300)), 'a moved tune refits the cascades once, before the frame\'s fit, and draws every map whole');
   ok(/l\.shadow\.radius = this\.shadowRadius \* softShare\(/.test(world), "each map's blur is the page's softness times its own share");
   const main = readFileSync(new URL('../../../src/main.ts', import.meta.url), 'utf8');
   ok(/opts\?\.splits \? tuneShadowSplits\(opts\.splits\)/.test(main), "`__debug.shadowPass({ splits })` moves the tune through the one setter");
+  ok(main.includes('const { shadowReachNow: reach, shadowDistance: asked } = this.world;') && main.includes('splitEnds(3, this.cam.camera.near, reach, SHADOW_SPLIT_TUNE, asked)') && /get shadowReachNow\(\): number \{\s*return this\.shadowReach;/.test(world), "and says each map's end from the reach in force, not from the page's distance");
   ok(/const ridden = player\.mounted \?\? player\.piloting;\s*(?:\/\/[^\n]*\n\s*)*rideShadows\(ridden !== null && !ridden\.spec\.animal, this\.cockpitLookedOutOf\(\) !== null\);\s*(?:\/\/[^\n]*\n\s*)*ridden\?\.setFromSeat\(this\.cockpitLookedOutOf\(\) === ridden\);\s*this\.world\.updateShadows\(performance\.now\(\)\);/.test(main), 'the frame says whether you ride a machine (never a mount) and whether you look out of its cockpit, to the shadows and to the ship itself, just before the shadows are decided');
 }
 

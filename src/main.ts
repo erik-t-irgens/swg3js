@@ -513,6 +513,8 @@ import { lodDialsFor } from './world/lodDials.ts';
 import { CARD_FIELD_TUNE, tuneCardField } from './world/horizon/cardField.ts';
 import { shipDialsFor } from './space/tierDials.ts';
 import { orbitConsole } from './space/orbitDials.ts';
+import { SPACE_RAYS, tuneSpaceRays } from './space/spaceDust.ts';
+import { spaceRaysDialsFor } from './space/spaceRaysDials.ts';
 import { ENGINE_TUNE, damagePart, mendEngines, tuneEngines, type EngineTune } from './vehicles/drivetrain.ts';
 import { hardpointName } from './vehicles/shipAssembly.ts';
 import { EngineFx } from './vehicles/engineFx.ts';
@@ -8526,6 +8528,23 @@ class App {
         return { ...(said.length ? { said } : {}), ...shaftsReport() };
       },
       /**
+       * The sun's rays in the thin dust of space (`src/space/spaceDust.ts`, `src/sky/air/spaceRays.ts`): how much of it there is where you are, what
+       * the last frame made of it and which of it is nearest, whose switch and strength are the Graphics page's Space rays.
+       * `spaceRays({ much: { stations: 1.5 }, ends: { fields: 2.5 }, forward: 0.8, reach: 900 })` moves the numbers its sliders move.
+       */
+      spaceRays: (o?: Record<string, unknown>) => {
+        const said = o && typeof o === 'object' ? tuneSpaceRays(o) : [];
+        const rays = this.world.spaceRaysNow;
+        const n = (v: number): number => Number(v.toFixed(3));
+        const now = rays ? Array.from(rays.dust.now.subarray(5), n) : null;
+        return {
+          ...(said.length ? { said } : {}),
+          numbers: structuredClone(SPACE_RAYS),
+          here: now === null ? 'not in a space zone' : { dust: now[0], colour: now.slice(1, 4), inNebula: now[4], places: rays!.dust.size, nearest: rays!.dust.near(this.cam.camera.position) },
+          ...(rays ? { rays: rays.report() } : {}),
+        };
+      },
+      /**
        * The moons and planets (pass 2, wave 4a, `src/sky/bodies/`): `skyBodies()` says each body's picture, what it shows, its
        * air form this frame (the tier's rule: Low Painted, Medium Scattered under a quarter of the screen, High and Ultra
        * Scattered at 12 and 16 steps), its tables and how they were had (baked, from storage, or put off to the next screen);
@@ -11437,7 +11456,8 @@ class App {
        * soft, scheme } }` moves where each map ends and how soft each is (`src/world/shadowSplits.ts`: the near map at a reach of its
        * own, `nearReachRiding` while you ride a ship or a speeder and `nearReachSeat` from the pilot's seat (the answer's `nearNow` says which is in force), whatever the
        * shadow distance, so near shadows stay sharp at any range; `scheme: 'practical'` is three's old split, to compare),
-       * refitting the cascades on the next frame; the answer's `splits` says each map's reach in metres. `{ land: { on, soft,
+       * refitting the cascades on the next frame; the answer's `splits` says each map's reach in metres (`distance` the widest's, farther
+       * than the `asked` of the Graphics page in a space zone with rays). `{ land: { on, soft,
        * landmarks, least } }` moves the land's own long shadows (`src/world/landShadow/`): drawn or not, how soft, whether
        * towers throw them and how high the least of those stands; the answer's `land` says what stands and what it is about.
        * None of it is saved.
@@ -11448,8 +11468,8 @@ class App {
         if (opts?.redraw) this.world.shadowHold.dirtyAll();
         if (opts?.farDepth || opts?.groundShadows) this.world.setShadowSwitches({ farDepth: opts.farDepth, groundShadows: opts.groundShadows });
         const compared = opts?.compare ? this.shadowCompare(opts.compare) : null;
-        const reach = this.settings.shadowDistance;
-        const splits = { ...SHADOW_SPLIT_TUNE, soft: [...SHADOW_SPLIT_TUNE.soft], nearNow: nearReachNow(), endsMetres: splitEnds(3, this.cam.camera.near, reach).map((m) => Math.round(m * 10) / 10), distance: reach };
+        const { shadowReachNow: reach, shadowDistance: asked } = this.world;
+        const splits = { ...SHADOW_SPLIT_TUNE, soft: [...SHADOW_SPLIT_TUNE.soft], nearNow: nearReachNow(), endsMetres: splitEnds(3, this.cam.camera.near, reach, SHADOW_SPLIT_TUNE, asked).map((m) => Math.round(m * 10) / 10), distance: reach, asked };
         return { ...(words.length ? { words } : {}), ...(compared ? { compared } : {}), splits, land: this.world.landShadow?.report() ?? null, ...this.shadowPassReport() };
       },
       /** The volumetrics pass's moving air (`src/world/volumetrics/`): see the README's Debugging rows. */
@@ -13215,7 +13235,7 @@ class App {
       // the world's own dials (Restuss's state) when theirs is, and the moving air's numbers of feel when `air` is.
       // The world editor's dials once it is loaded (the dev server's alone; `editor()` loads it).
       // (The landmarks' switch dial is handed the app's own curtain just below, `LANDMARK_SWITCH`.)
-      dials: (helper) => vehicleDialsFor(helper) ?? shipDialsFor(helper) ?? animDialsFor(helper) ?? locoDialsFor(helper) ?? climbDialsFor(helper) ?? moveDialsFor(helper) ?? crowdDialsFor(helper) ?? shadowDialsFor(helper) ?? roomLightDialsFor(helper) ?? lampDialsFor(helper) ?? worldDialsFor(helper) ?? airDialsFor(helper) ?? skyDialsFor(helper) ?? eyeDialsFor(helper) ?? starsDialsFor(helper) ?? (GPU.webgpu ? captureDialsFor(helper) : null) ?? windDialsFor(helper) ?? horizonDialsFor(helper) ?? landmarkDialsFor(helper) ?? lodDialsFor(helper, (tune) => (window as unknown as { __debug: { lod(o: { tune: Partial<LodLevelTune> }): unknown } }).__debug.lod({ tune })) ?? (GPU.webgpu ? GPU.rt!.clouds.dials(helper) : null) ?? hudDialsFor(helper) ?? (GPU.webgpu ? GPU.rt!.modelBodies.dials(helper) : null) ?? this.editor?.dials(helper) ?? (GPU.webgpu ? GPU.rt!.taa.dials(helper) : null) ?? null,
+      dials: (helper) => vehicleDialsFor(helper) ?? shipDialsFor(helper) ?? animDialsFor(helper) ?? locoDialsFor(helper) ?? climbDialsFor(helper) ?? moveDialsFor(helper) ?? crowdDialsFor(helper) ?? shadowDialsFor(helper) ?? roomLightDialsFor(helper) ?? lampDialsFor(helper) ?? worldDialsFor(helper) ?? airDialsFor(helper) ?? skyDialsFor(helper) ?? (GPU.webgpu ? spaceRaysDialsFor(helper) : null) ?? eyeDialsFor(helper) ?? starsDialsFor(helper) ?? (GPU.webgpu ? captureDialsFor(helper) : null) ?? windDialsFor(helper) ?? horizonDialsFor(helper) ?? landmarkDialsFor(helper) ?? lodDialsFor(helper, (tune) => (window as unknown as { __debug: { lod(o: { tune: Partial<LodLevelTune> }): unknown } }).__debug.lod({ tune })) ?? (GPU.webgpu ? GPU.rt!.clouds.dials(helper) : null) ?? hudDialsFor(helper) ?? (GPU.webgpu ? GPU.rt!.modelBodies.dials(helper) : null) ?? this.editor?.dials(helper) ?? (GPU.webgpu ? GPU.rt!.taa.dials(helper) : null) ?? null,
       // And on the dev server the track editor's list of gates, when `track` is picked.
       // `bumps` shows its switch and its key.
       list: (helper) => (helper === 'bumps' ? bumpPage(() => this.bumpsOf()) : import.meta.env.DEV && helper === 'track' ? this.trackListOf() : null),
@@ -15689,8 +15709,8 @@ class App {
     if (key === 'eyeAdapt' && !SKY_AT_LOAD.ours) return { off: "SWG's sky keeps today's exposure" };
     if (key === 'hazeResolution') return !GPU.webgpu ? { hide: true } : SKY_AT_LOAD.ours ? null : { off: "SWG's sky draws no haze of the air" };
     // The light shafts stand in our sky's haze, are the sun's own shadows seen in the air, and Low quality works none (`qualityTiers.ts`'
-    // `shafts` rows).
-    if (key === 'godRays' || key === 'rayStrength') {
+    // `shafts` rows); so in space, whose dust is lit in the same cells by the same shadows.
+    if (key === 'godRays' || key === 'rayStrength' || key === 'spaceRays' || key === 'spaceRayStrength') {
       if (!GPU.webgpu) return { hide: true };
       if (!SKY_AT_LOAD.ours) return { off: "SWG's sky draws no haze of the air" };
       return !shaftsCounted() ? { off: 'Low quality draws none' } : this.settings.shadows ? null : { off: 'Shadows are off' };
@@ -20339,6 +20359,8 @@ class App {
     // coming on screen for the first time never compiles on a live frame.
     if (this.postfx) {
       this.loadingScreen.setWhat('the effects');
+      // A zone's rays first: the haze pass's graph that lays them on is built over them.
+      await this.world.spaceRaysReady();
       const warmed = await this.postfx.warmUp();
       if (warmed) console.info(`effects: ${warmed} programs warmed`);
       // Every wisps mode's march is built now, behind the screen: the in-play warm's "only the mode in force" is over.

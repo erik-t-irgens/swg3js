@@ -202,7 +202,7 @@ const near = (a: number, b: number, tol: number): boolean => Math.abs(a - b) <= 
   const lines = w.split('\n').map((l) => l.trim());
   const mine = ['if (GPU.webgpu) rimBodies.push(', 'if (GPU.webgpu && (rimBodies.length || added.length)) {', 'const hang = GPU.webgpu ? await zoneHangOf(', 'if (GPU.webgpu) this.dropSpaceRims();', 'if (GPU.webgpu && this.spaceRims && this.camera) this.spaceRimsFrame(this.spaceRims, this.camera);', 'if (GPU.webgpu) await this.loadVolumes(token);', 'if (GPU.webgpu) this.dropVolumes();', 'if (GPU.webgpu && this.spaceData) this.spaceNebulaFrame(camPos, dt);', 'if (GPU.webgpu && !(await bakeMapLooks(() => token !== this.loadToken))) return null;'];
   for (const m of mine) ok(lines.some((l) => l.startsWith(m)), `world.ts: "${m}" is a guard of WebGPU's alone`);
-  ok(/import type \{ GpuSpaceRimSet, GpuSpaceVolumeSet \} from '\.\.\/core\/gpuSwitch\.ts';/.test(w), "world.ts takes the runtime's types alone");
+  ok(/import type \{ GpuSpaceRays, GpuSpaceRimSet, GpuSpaceVolumeSet \} from '\.\.\/core\/gpuSwitch\.ts';/.test(w), "world.ts takes the runtime's types alone");
   const air = w.indexOf('airFrame(camera: THREE.PerspectiveCamera): void {');
   // Read in the method's own body (pass 3 wave 1's clouds hook stands before it in `airFrame`, past a window of 600 characters).
   const airBody = air > 0 ? w.slice(air, w.indexOf('\n  }\n', air)) : '';

@@ -16,7 +16,8 @@
 // Plain type stripping.
 import * as THREE from 'three';
 import { stripTypeScriptTypes } from 'node:module';
-import { foldedCubic } from '../../../src/sky/air/hazeRead.ts';
+import { SHAFT_FROM_M, lawNodes, nearSliceAt } from '../../../src/sky/air/airShafts.ts';
+import { smoothRead } from '../../../src/sky/air/hazeRead.ts';
 import { tslLines } from './tslRun.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -205,7 +206,7 @@ export function hazeTexts(src: string): { light: string; body: string; shared: s
     if (i < 0 || t.indexOf(from, i + 1) >= 0) throw new Error(`hazeFloorCases: ${i < 0 ? 'no' : 'more than one'} ${JSON.stringify(from)}`);
     return t.slice(i, t.indexOf(to, i) + to.length);
   };
-  const read = `${block('  const smoothly = (', '\n  };')}\n${block('  const either = (', '\n  };')}\n${block('  const deepAt = (', '\n  };')}\n${block('  const screenRead = (', ';\n')}\nconst reads = {\n${block('    hazeAt(ndc: Any, distanceM: Any, shafts?: boolean): Any {', '\n    },')}\n};\nreturn reads.hazeAt;`;
+  const read = `${block('  const smoothly = (', ';\n')}\n${block('  const either = (', '\n  };')}\n${block('  const deepAt = (', '\n  };')}\n${block('  const screenRead = (', ';\n')}\nconst reads = {\n${block('    hazeAt(ndc: Any, distanceM: Any, shafts?: boolean): Any {', '\n    },')}\n};\nreturn reads.hazeAt;`;
   return { light: t.slice(l, t.indexOf('})().compute(', l)), body: t.slice(a, b), shared: t.slice(r0, l), medium: t.slice(m0, m1), smokeAt: tslLines(t, ['const smokeAt = (h: Any): Any =>']), unitToTexel: tslLines(t, ['const unitToTexel =']), read };
 }
 
@@ -377,7 +378,7 @@ export function marchProgram(src: string, I: MarchIn): MarchProgram {
   };
   const near = new HV([0, 0.5, 320, 6.5], S);
   const volumeSize = new HV([I.size.width, I.size.height, I.size.depth, (0.5 / I.size.depth) ** 2 * I.reachM], S);
-  const readEnv: Record<string, Any> = { ...M, foldedCubic, near, hz: env.hz, volumeSize, HAZE_REACH_M: I.reachM, SHAFT_FROM_M: 0.5, storeK: sc(1), t: { keepVolumeNode: (x: Any) => x, volumeNow: null }, texture3D: (_: Any, q: HV) => ({ level: () => filtered(q) }) };
+  const readEnv: Record<string, Any> = { ...M, TSL: M, smoothRead, near, hz: env.hz, volumeSize, HAZE_REACH_M: I.reachM, LAW: lawNodes(M), nearSliceAt, SHAFT_FROM_M, storeK: sc(1), t: { keepVolumeNode: (x: Any) => x, volumeNow: null }, texture3D: (_: Any, q: HV) => ({ level: () => filtered(q) }) };
   const hazeAt = new Function(...Object.keys(readEnv), `${stripTypeScriptTypes(`function g() {\n${T.read}\n}`)}\nreturn g();`)(...Object.values(readEnv)) as (ndc: HV, distanceM: HV) => HV;
   return {
     column(ix, iy, out) {

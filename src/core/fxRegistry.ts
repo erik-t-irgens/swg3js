@@ -44,6 +44,9 @@ export interface FxSettings {
    */
   godRays: boolean;
   rayStrength: number;
+  /** The same in space, in the thin dust round stations, among asteroids and in nebulae, and how strong (`src/space/spaceDust.ts`). */
+  spaceRays: boolean;
+  spaceRayStrength: number;
   /** Under a water surface: the picture graded by how much water each pixel is seen through, and a shimmer to the view. */
   underwater: boolean;
   underwaterStrength: number;
@@ -250,6 +253,8 @@ export const FX_DEFAULTS: FxSettings = {
   roomMoteAmount: 1,
   godRays: true,
   rayStrength: 1,
+  spaceRays: true,
+  spaceRayStrength: 1,
   underwater: true,
   underwaterStrength: 1,
   underwaterShimmerStrength: 1,
@@ -328,6 +333,8 @@ export const FX_KNOBS: readonly FxKnobDef[] = [
   { key: 'roomMoteAmount', pass: null, label: 'Dust mote amount', kind: 'range', min: 0.25, max: 2, step: 0.05, format: (v) => `${Math.round(v * 1500)}`, requires: ['roomMotes'], hint: 'How many motes hang in the air around you.' },
   { key: 'godRays', pass: 'haze', label: 'God rays', kind: 'toggle', requires: ['effects'], hint: "Sunlight you can see in the air: between trunks and leaves, under an arch, past a roof or a hill, and the shade they throw through it. Only where something stands in the sun's way: an open field stays clear." },
   { key: 'rayStrength', pass: 'haze', label: 'God ray strength', kind: 'range', min: 0, max: 2, step: 0.05, format: (v) => `${Math.round(v * 100)}%`, requires: ['effects', 'godRays'], hint: "How bright they are, on every world alike: 100% as in air you can see 5 km through, 200% as in air you can see 2.5 km through. Air that is hazier than that already gets nothing on top. At 0% only the shade is left, in the air's own haze." },
+  { key: 'spaceRays', pass: 'haze', label: 'Space rays', kind: 'toggle', requires: ['effects'], hint: "Sunlight you can see in space, where there is thin dust for it to show in: round a station, among asteroids, in a nebula. The rays come up as you fly in and go as you leave. Open space stays black and clear, and no star goes out. While they are on, the sun's shadows in space reach 700 m from you at least." },
+  { key: 'spaceRayStrength', pass: 'haze', label: 'Space ray strength', kind: 'range', min: 0, max: 2, step: 0.05, format: (v) => `${Math.round(v * 100)}%`, requires: ['effects', 'spaceRays'], hint: 'How bright they are, round stations, among asteroids and in nebulae alike. At 0% there are none, and shadows in space reach as far as Shadow distance says.' },
   { key: 'underwater', pass: 'underwater', label: 'Underwater look', kind: 'toggle', requires: ['effects'], hint: 'Under a lake or the sea the picture takes the water\'s own colour, thicker the further off a thing is, and darker the deeper you go; the view shimmers a little and specks drift past. Off, being under water looks exactly as it did before.' },
   { key: 'underwaterStrength', pass: 'underwater', label: 'Underwater strength', kind: 'range', min: 0, max: 2, step: 0.05, format: two, requires: ['effects', 'underwater'], hint: '0.5 clear water you can see a long way through, 1 a lake, 2 half as far again as murky. 0 leaves the colour alone and keeps the shimmer.' },
   { key: 'underwaterShimmerStrength', pass: 'underwater', label: 'Underwater shimmer', kind: 'range', min: 0, max: 2, step: 0.05, format: two, requires: ['effects', 'underwater'], hint: 'The whole view wavering gently, as through a lens, where the light bends through the ripples overhead, and the specks drifting past to show you are moving. 1 is a shimmer you notice without watching for it, 2 twice as far. 0 turns both off without losing the colour.' },

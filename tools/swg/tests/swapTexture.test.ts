@@ -358,11 +358,14 @@ const ok = (cond: unknown, msg: string): void => {
   // Every node made over a volume that is ever made again is kept: the haze's reader, the sums' store and the probe's inside
   // `keepVolumeNode(`, the cells' store and the sums' reads of them inside `keepCellNode(`, the shafts' shade inside `keepShadeNode(`. The
   // two grids of the shade round about have one size for good, and are the only volumes a node stands over bare.
-  const reads = [...src.matchAll(/(\w+)\((?:storageTexture3D|texture3D|texture3DLoad)\(([\w.]+),/g)].map((m) => `${m[1]} ${m[2]}`).filter((s) => s.startsWith('keep')).sort();
-  const all = [...src.matchAll(/\b(?:storageTexture3D|texture3D|texture3DLoad)\(([\w.]+),/g)].map((m) => m[1]);
-  const bare = all.filter((s) => s === 'into' || s === 'shaftPictures.looks' || s === 'shaftPictures.round');
-  ok(all.length === 14 && bare.length === 3 && reads.length === all.length - bare.length && reads.join() === 'keepCellNode U.cells,keepCellNode U.cells,keepCellNode U.cells,keepCellNode t.cellsNow,keepCellNode t.cellsNow,keepShadeNode shaftPictures.shade,keepShadeNode shaftPictures.shade,keepVolumeNode U.volume,keepVolumeNode t.volumeNow,keepVolumeNode t.volumeNow,keepVolumeNode this.volume', `every node over a volume is kept with that volume's own (${reads.join(', ')})`);
-  ok(!/this\.(?:looks|round) = /.test(src) && (src.match(/keepRound\(shaftPictures\.(?:looks|round), /g) ?? []).length === 2, 'but the two pictures of the shade round about, which nothing makes again');
+  // The question at the sun's maps is asked in a file of its own (`mapShade.ts`), whose shade's node is kept by whoever holds the picture.
+  const asks = readFileSync(join(ROOT, 'src', 'sky', 'air', 'mapShade.ts'), 'utf8').replace(/\r\n?/g, '\n');
+  const both = src + asks;
+  const reads = [...both.matchAll(/(\w+)\((?:storageTexture3D|texture3D|texture3DLoad)\(([\w.]+),/g)].map((m) => `${m[1]} ${m[2]}`).filter((s) => s.startsWith('keep')).sort();
+  const all = [...both.matchAll(/\b(?:storageTexture3D|texture3D|texture3DLoad)\(([\w.]+),/g)].map((m) => m[1]);
+  const bare = all.filter((s) => s === 'into' || s === 'pictures.looks' || s === 'pictures.round');
+  ok(all.length === 14 && bare.length === 3 && reads.length === all.length - bare.length && reads.join() === 'keepCellNode U.cells,keepCellNode U.cells,keepCellNode U.cells,keepCellNode t.cellsNow,keepCellNode t.cellsNow,keepShade pictures.shade,keepShadeNode shaftPictures.shade,keepVolumeNode U.volume,keepVolumeNode t.volumeNow,keepVolumeNode t.volumeNow,keepVolumeNode this.volume', `every node over a volume is kept with that volume's own (${reads.join(', ')})`);
+  ok(src.includes('keepShade: (n) => t.keepShadeNode(n)') && !/this\.(?:looks|round) = /.test(src) && (asks.match(/keepRound\(pictures\.(?:looks|round), /g) ?? []).length === 2, 'but the two pictures of the shade round about, which nothing makes again');
   // The thin rays' two pictures and the long ones' are made again with the volumes, their nodes kept by the fans themselves.
   for (const [file, want] of [['thinFan.ts', 'sentNodes sent,sentNodes sent,nodes picture,nodes picture'], ['longFan.ts', 'nodes picture,nodes picture']] as const) {
     const fan = readFileSync(join(ROOT, 'src', 'sky', 'air', file), 'utf8');
@@ -370,6 +373,19 @@ const ok = (cond: unknown, msg: string): void => {
     const bareFan = [...fan.matchAll(/\b(?:storageTexture3D|storageTexture|texture3D|texture)\(/g)].length;
     ok(over.join() === want && bareFan === over.length && over.every((o) => fan.includes(`this.${o.split(' ')[0]}.setAll(this.${o.split(' ')[1]});`)), `every node over a picture of ${file}'s is kept with that picture's own (${over.join(', ')})`);
   }
+  // The rays of a space zone's thin dust stand over pictures of their own, made again as a zone is come to and left; its two grids are made once.
+  const dust = readFileSync(join(ROOT, 'src', 'sky', 'air', 'spaceRays.ts'), 'utf8').replace(/\r\n?/g, '\n');
+  const overDust = (code: string): { kept: string[]; all: number } => ({
+    kept: [...code.matchAll(/this\.(\w+)\.keep\((?:storageTexture3D|texture3D|texture3DLoad)\(this\.(\w+),/g)].map((m) => `${m[1]} ${m[2]}`),
+    all: [...code.matchAll(/\b(?:storageTexture3D|storageTexture|texture3D|texture3DLoad|texture)\(/g)].length,
+  });
+  const mine = overDust(dust);
+  const relaid = dust.slice(dust.indexOf('  private lay(slices: number): void {'));
+  const when = (s: string): number => relaid.indexOf(s);
+  ok(mine.kept.join() === 'shadeNodes shade,volumeNodes volume,volumeNodes volume' && mine.all === 3 && dust.includes('keepShade: (n) => this.shadeNodes.keep(n)') && dust.includes('this.maps.keep(i, textureLoad(this.maps.pictures[i]))') && (dust.match(/\btextureLoad\(/g) ?? []).length === 1 && !/this\.(?:looks|round) = /.test(dust), `every node over a picture of the rays in space is kept with that picture's own (${mine.kept.join(', ')})`);
+  ok(when('this.volumeNodes.setAll(this.volume);') > 0 && when('this.shadeNodes.setAll(this.shade);') > 0 && when('rebindTextures(this.renderer, old, () => now)') > when('const now = [this.volume, this.shade, ...this.thin.lay(') && when('const now = [') > when('this.shadeNodes.setAll(') && when('if (rebound !== null) for (const t of old) t.dispose();') > when('rebindTextures('), 'and laid anew each is handed the new one, then the groups are made again, and only then the old ones let go');
+  const loose = dust.replace('this.shadeNodes.keep(texture3DLoad(this.shade, ivec3(int(ix), int(iy), i)))', 'texture3DLoad(this.shade, ivec3(int(ix), int(iy), i))');
+  ok(loose !== dust && overDust(loose).kept.length === 2 && overDust(loose).all === 3, 'the check catches one that nobody keeps');
   // And it is the node made over the picture that is kept, never what a call on it answers: `depth` and `level` each answer another node that only
   // points at the first, the keeper holds what it is handed weakly, and a node let go hands no new picture on.
   const chained = (code: string): string[] => {
@@ -385,10 +401,10 @@ const ok = (cond: unknown, msg: string): void => {
     }
     return out;
   };
-  const kept = ['thinFan.ts', 'longFan.ts', 'airTables.ts'].map((f) => readFileSync(join(ROOT, 'src', 'sky', 'air', f), 'utf8'));
+  const kept = ['thinFan.ts', 'longFan.ts', 'airTables.ts', 'mapShade.ts', 'spaceRays.ts'].map((f) => readFileSync(join(ROOT, 'src', 'sky', 'air', f), 'utf8'));
   ok(kept.every((code) => chained(code).length === 0) && chained(kept[0].replace('texture(fan.sent, q)).depth(k)', 'texture(fan.sent, q).depth(k))')).length === 1, `what is kept is the node over the picture itself (${kept.flatMap(chained).join(' | ') || 'none of them another'}), and the check catches one kept past its page`);
   // The sun's maps are the world's to make and let go: the shafts read them through nodes of their own, handed over as a map changes.
-  ok(src.includes('t.keepMapNode(i, textureLoad(shaftPictures.maps[i]))') && (src.match(/\btextureLoad\(/g) ?? []).length === 1 && src.includes('this.mapNodes[i].setAll(map);'), "and the sun's three maps' nodes follow the maps that stand");
+  ok(src.includes('t.sunMaps.keep(i, textureLoad(shaftPictures.maps[i]))') && (both.match(/\btextureLoad\(/g) ?? []).length === 1 && asks.includes('this.nodes[i].setAll(map);'), "and the sun's three maps' nodes follow the maps that stand");
   ok(src.includes('texture3D(t.volumeNow,') && !src.includes('texture3D(U.volume'), 'a reader built after a swap is made over the volume standing then');
   // The flat picture of the shade likewise: the sum's store of it and the sky's readers, and no other.
   const flat = [...src.matchAll(/(\w+)\((?:storageTexture|texture)\(((?:U\.flat|t\.flatNow|this\.flat)\b)/g)].map((m) => `${m[1]} ${m[2]}`).sort();

@@ -49,6 +49,9 @@ export class N {
   div(o: N | number): N {
     return this.with(o, (a, b) => a / b);
   }
+  mod(o: N | number): N {
+    return this.with(o, (a, b) => a - b * Math.floor(a / b));
+  }
   pow(o: N | number): N {
     return this.with(o, Math.pow);
   }
@@ -117,7 +120,8 @@ export class N {
     this.assign(this.mul(o));
   }
 }
-for (const s of ['x', 'y', 'z', 'w', 'r', 'g', 'b', 'a', 'xy', 'xz', 'zw', 'xyz', 'rgb'])
+const SOME = ['x', 'y', 'z', 'w', 'r', 'g', 'b', 'a', 'xy', 'xz', 'zw', 'xyz', 'rgb'];
+for (const s of SOME)
   Object.defineProperty(N.prototype, s, {
     get(this: N) {
       return new N([...s].map((c) => {
@@ -157,6 +161,10 @@ export interface CardHands {
   /** A picture that is filtered read at `at` (0 to 1 each way), `page` of it where it has pages. */
   read?(picture: Any, at: number[], page: number): number[];
   store?(picture: Any, at: number[], v: number[]): void;
+  /** One texel of a picture: a flat one's by its column and row, one with depth by its three places. */
+  load?(picture: Any, at: number[]): number[];
+  /** How many texels a flat picture has each way. */
+  size?(picture: Any): number;
 }
 
 export interface CardModule {
@@ -164,6 +172,8 @@ export interface CardModule {
   readonly out: Record<string, Any>;
   /** One group of a compute's threads. */
   group(compute: Any, id: number): void;
+  /** One thread of a compute whose threads wait for nobody. */
+  thread(compute: Any, id: number): void;
 }
 
 /** The module at `path` under `src/`, run from its text. `hands` for its pictures, `instead` for names it imports that the test stands in for. */
@@ -171,6 +181,7 @@ export async function cardModule(path: string, hands: CardHands, instead: Record
   const file = resolve(ROOT, 'src', path);
   const me = { x: 0 };
   const group = { x: 0 };
+  const alone = { x: 0 };
   let waited = false;
   let table = new Uint32Array(0);
   const whole = (o: Any) => {
@@ -223,6 +234,14 @@ export async function cardModule(path: string, hands: CardHands, instead: Record
     renderGroup: 0,
     uniform: (v: Any) => ({ setGroup: () => (v.isMatrix4 ? new M4(v) : new Live(v)) }),
     texture: filtered, texture3D: filtered, storageTexture: write, storageTexture3D: write,
+    normalize: (a: N) => a.div(Math.hypot(...a.n)),
+    texture3DLoad: (picture: Any, at: N) => new N(hands.load!(picture, at.n)),
+    // (By the picture its node holds now, for one may be handed another after the program is written.)
+    textureLoad: (picture: Any) => {
+      const node = { value: picture, get size() { return hands.size!(node.value); }, load: (at: N) => new N(hands.load!(node.value, at.n)) };
+      return node;
+    },
+    instanceIndex: new Live({ toArray: () => [alone.x] }, 'u'),
     textureSize: (m: Any) => new N([m.size, m.size], 'u'),
     workgroupArray: (_: string, size: number) => {
       table = new Uint32Array(size);
@@ -261,6 +280,13 @@ export async function cardModule(path: string, hands: CardHands, instead: Record
   const out = new Function(...Object.keys(env), `"use strict";\n${js}\nreturn { ${names.join(', ')} };`)(...Object.values(env)) as Record<string, Any>;
   return {
     out,
+    thread(compute, id) {
+      // (One may be asked for while another runs, by what that one reads.)
+      const was = alone.x;
+      alone.x = id;
+      compute.run();
+      alone.x = was;
+    },
     group(compute, id) {
       group.x = id;
       table.fill(0);
@@ -279,10 +305,11 @@ export async function cardModule(path: string, hands: CardHands, instead: Record
   };
 }
 
-/** A uniform's numbers, read where they stand each time they are asked for. */
+/** A uniform's numbers, read where they stand each time they are asked for, and some of them likewise. */
 class Live extends N {
-  constructor(v: Any) {
-    super([0]);
-    Object.defineProperty(this, 'n', { get: () => (v.toArray() as number[]).map(Math.fround), set() {} });
+  constructor(v: Any, kind: Kind = 'f') {
+    super([0], kind);
+    Object.defineProperty(this, 'n', { get: () => (v.toArray() as number[]).map(FIT[kind]), set() {} });
+    for (const s of SOME) Object.defineProperty(this, s, { get: () => new Live({ toArray: () => [...s].map((c) => (v.toArray() as number[])[PARTS[c]]) }, kind) });
   }
 }

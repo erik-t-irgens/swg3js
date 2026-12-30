@@ -60,18 +60,23 @@ export interface LawOps<N> {
   sqrt(a: N): N;
   exp(a: N): N;
   log(a: N): N;
+  /** The greater of the two, and a number held between nought and one. */
+  max(a: N, b: N | number): N;
+  share(a: N): N;
+  /** A plain number as one of these. */
+  of(a: number): N;
   /** The number kept, where it is asked for more than once. */
   kept(a: N): N;
 }
 export const LAW_NUM: LawOps<number> = {
   add: (a, b) => a + b, sub: (a, b) => a - b, mul: (a, b) => a * b, div: (a, b) => a / b, neg: (a) => -a,
-  abs: Math.abs, sign: Math.sign, floor: Math.floor, sqrt: Math.sqrt, exp: Math.exp, log: Math.log, kept: (a) => a,
+  abs: Math.abs, sign: Math.sign, floor: Math.floor, sqrt: Math.sqrt, exp: Math.exp, log: Math.log, max: Math.max, share: (a) => Math.min(Math.max(a, 0), 1), of: (a) => a, kept: (a) => a,
 };
 /** The same out of the shading language `K`. */
 export const lawNodes = (K: Any): LawOps<Any> => ({
   add: (a, b) => a.add(b), sub: (a, b) => a.sub(b), mul: (a, b) => a.mul(b), div: (a, b) => a.div(b), neg: (a) => a.negate(),
   abs: (a) => K.abs(a), sign: (a) => a.sign(), floor: (a) => K.floor(a), sqrt: (a) => K.sqrt(a), exp: (a) => K.exp(a), log: (a) => K.log(a),
-  kept: (a) => a.toVar(),
+  max: (a, b) => K.max(a, b), share: (a) => K.clamp(a, 0, 1), of: (a) => K.float(a), kept: (a) => a.toVar(),
 });
 
 /**
@@ -79,11 +84,19 @@ export const lawNodes = (K: Any): LawOps<Any> => ({
  * first's.
  */
 export const nearSliceEnd = <N>(o: LawOps<N>, i: N, slices: N, law: N): N => o.mul(o.exp(o.div(o.mul(law, i), o.sub(slices, 1))), SHAFT_FROM_M);
+/** The other way round: among which of those ends `metres` lies, a fraction, from the first one's (0) to the last one's. */
+export const nearSliceAt = <N>(o: LawOps<N>, metres: N, slices: N, law: N): N => o.mul(o.sub(slices, 1), o.share(o.div(o.log(o.div(o.max(metres, SHAFT_FROM_M), SHAFT_FROM_M)), law)));
 /**
  * Metres to the end of a far slice, `f` its place among them (1 the last), `end` the maps' end and `span` from there to the volume's reach: by
  * the square of the place.
  */
 export const farSliceEnd = <N>(o: LawOps<N>, f: N, end: N, span: N): N => o.add(end, o.mul(o.mul(span, f), f));
+/** Cornette and Shanks' phase: the share of its light a haze throws on by the cosine `c` between the two ways, `g` how far forward it throws it. */
+export const hazePhase = <N>(o: LawOps<N>, c: N, g: N): N => {
+  const g2 = o.mul(g, g);
+  const den = o.sub(o.add(g2, 1), o.mul(o.mul(g, c), 2));
+  return o.div(o.mul(o.mul(o.of(3 / (8 * Math.PI)), o.sub(o.of(1), g2)), o.add(o.mul(c, c), 1)), o.mul(o.mul(o.add(g2, 2), den), o.sqrt(den)));
+};
 
 /**
  * How near a map's edge a place is no longer asked there but in the next wider map, a share of its width: some eight dots of 2,048, well over

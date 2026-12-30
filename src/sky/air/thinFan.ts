@@ -2,7 +2,8 @@
 // too little or too much of in the haze's near cells, at the last three quarters of those cells' own distances. A workgroup of 128 threads does a
 // line. The first 64 each take one of 64 stretches of ground aside of the sun, look at the maps once a dot of theirs over it, and count for every
 // way of the line how much of the stretch the sun gets through to. Then each of the 128 takes a way and walks out along it over the stretches,
-// adding up what they say less what the cells said, times the light the air there sends (`airTables.ts`' `shaftSum` writes both down). A thread to
+// adding up what they say less what the cells said, times the light the air there sends (the sum down the cells writes both down, `airTables.ts`'
+// `shaftSum` on the ground and `spaceRays.ts`' own in space). A thread to
 // a way: few lines are on the screen at once, so what a line takes is how long its longest thread is at it, not how much there is to do.
 //
 // Every place in reach is looked at and none is picked by chance, so there is no grain in the answer; the lines stand round the sun and not on
@@ -27,7 +28,7 @@ const live = (v: unknown): Any => uniform(v).setGroup(renderGroup);
 /** The fan's laws on the card. */
 const LAW = lawNodes(TSL);
 
-/** What the fan is worked over, all of it the near cells' own (`airTables.ts`). */
+/** What the fan is worked over, all of it the own of the near cells it puts right: the ground's (`airTables.ts`) or space's (`spaceRays.ts`). */
 export interface FanOver {
   /** The sun's three maps, finest first, each a node to `load` a texel of, and each one's sampling matrix from a place off the camera. */
   maps: Any[];
@@ -52,14 +53,14 @@ const pagesOf = (slices: number): number => Math.ceil(slices / 2) + 1;
 /** The fan: its two pictures, and where it stands this frame, written in place. */
 export class ThinFan {
   /** What each way has gathered: a texel while the fan is not to stand. */
-  picture = halfPicture(new Storage3DTexture(1, 1, 1), 'air-thin-fan');
+  picture: Storage3DTexture;
   readonly nodes = new HeldNodes();
   /**
    * What each near slice would send with all of the sun, for each km of way, dimmed on its way to the eye, the mean of its three colours, and how
-   * much of the sun the cells let to it: two slices a texel. The colour itself, which hardly turns over 320 m, is told once a column on the last
-   * page, against its own mean. A page a pair, since only whole slices are read: a page is read for half of what a place in a volume costs.
+   * much of the sun the cells let to it: two slices a texel. The colour itself, which hardly turns as far as the maps reach, is told once a column
+   * on the last page, against its own mean. A page a pair, since only whole slices are read: a page is read for half of what a place in a volume costs.
    */
-  sent = halfPicture(new StorageArrayTexture(1, 1, 1), 'air-near-sent');
+  sent: StorageArrayTexture;
   readonly sentNodes = new HeldNodes();
   /** Ways on each line; none, no fan. */
   ways = 0;
@@ -75,11 +76,15 @@ export class ThinFan {
   readonly law = new THREE.Vector4(96.5, 24.5, 4.5, 2.5);
   /** One dot of the widest map in metres (x). */
   readonly wide = new THREE.Vector2(0.5, 0.5);
-  /** What the haze's light is stored times (`airTables.ts`' `uStore`), kept by reference. */
+  /** What its holder's light is stored times (in x), kept by reference; and its holder's word before its pictures' names. */
   readonly store: THREE.Vector2;
+  private readonly whose: string;
 
-  constructor(store: THREE.Vector2) {
+  constructor(store: THREE.Vector2, whose = 'air') {
     this.store = store;
+    this.whose = whose;
+    this.picture = halfPicture(new Storage3DTexture(1, 1, 1), `${whose}-thin-fan`);
+    this.sent = halfPicture(new StorageArrayTexture(1, 1, 1), `${whose}-near-sent`);
     this.picture.wrapS = THREE.RepeatWrapping;
     this.sun.w = 0;
   }
@@ -89,10 +94,10 @@ export class ThinFan {
     this.ways = ways;
     this.slices = slices;
     const on = ways > 0;
-    this.picture = halfPicture(on ? new Storage3DTexture(FAN.lines, ways, fanKept(slices)) : new Storage3DTexture(1, 1, 1), 'air-thin-fan');
+    this.picture = halfPicture(on ? new Storage3DTexture(FAN.lines, ways, fanKept(slices)) : new Storage3DTexture(1, 1, 1), `${this.whose}-thin-fan`);
     // The last line lies beside the first.
     this.picture.wrapS = THREE.RepeatWrapping;
-    this.sent = halfPicture(on ? new StorageArrayTexture(cols, rows, pagesOf(slices)) : new StorageArrayTexture(1, 1, 1), 'air-near-sent');
+    this.sent = halfPicture(on ? new StorageArrayTexture(cols, rows, pagesOf(slices)) : new StorageArrayTexture(1, 1, 1), `${this.whose}-near-sent`);
     this.nodes.setAll(this.picture);
     this.sentNodes.setAll(this.sent);
     this.law.x = ways > 0 ? ways : 1.5;
@@ -115,7 +120,7 @@ export class ThinFan {
     this.sun.w = 0;
   }
 
-  /** The fan laid for this frame. `lights` are the sun's maps' own, as each was last drawn; they end at `near`'s z (`airTables.ts`' `uNear`). Makes nothing. */
+  /** The fan laid for this frame. `lights` are the sun's maps' own, as each was last drawn; they end at `near`'s z (`SunMaps.tell`). Makes nothing. */
   tell(lights: readonly { position: THREE.Vector3; target: { position: THREE.Vector3 }; shadow: Any }[], near: THREE.Vector4): void {
     const s = this.sun;
     const a = lights[0].position;

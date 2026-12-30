@@ -485,8 +485,8 @@ export function destinationsOf(pack: SpacePack, planetName: string | null): Dest
 /** A client-frame position in the game's frame: X mirrored (never a negative zero). */
 const game = (x: number, y: number, z: number): Vec3 => [x === 0 ? 0 : -x, y, z];
 
-/** The places an arriving ship faces toward: the zone's stations and scenery, GAME frame. */
-export function landmarksOf(pack: SpacePack): { at: Vec3; radius: number }[] {
+/** The zone's stations and scenery, GAME frame: what an arriving ship faces toward, and what the thin dust hangs about (`spaceDust.ts`). */
+export function landmarksOf(pack: Pick<SpacePack, 'stations' | 'scenery'>): { at: Vec3; radius: number }[] {
   const out: { at: Vec3; radius: number }[] = [];
   for (const s of pack.stations) out.push({ at: game(s.x, s.y, s.z), radius: s.radius });
   for (const s of pack.scenery) out.push({ at: game(s.x, s.y, s.z), radius: s.radius });

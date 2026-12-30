@@ -5,7 +5,7 @@ import { GPU, type DrawKind, type GpuModelBodySet, type GpuNightSky, type GpuSky
 import { keeperLike, letGoDrawn } from './letGo.ts';
 // Pass 2, wave 4b (maker C): a space zone's planets' air and nebula volumes, the runtime's (types alone); the map's globes'
 // looks baked behind the screen (`galaxyLooks.ts`, pure but for the runtime's bake, asked on WebGPU alone).
-import type { GpuSpaceRimSet, GpuSpaceVolumeSet } from '../core/gpuSwitch.ts';
+import type { GpuSpaceRays, GpuSpaceRimSet, GpuSpaceVolumeSet } from '../core/gpuSwitch.ts';
 import { bakeMapLooks } from '../ui/galaxyLooks.ts';
 // Pass 2, wave 1, what draws from the air (maker B): the Sky row read at load, and the air's frame record (pure; no WebGPU build).
 import { skyOurs } from '../sky/skyMode.ts';
@@ -233,6 +233,7 @@ import { ZONE_TIER } from '../space/roster';
 import { SPACE_SKY_TUNE, spaceBodyOrders, spaceBodyStandIn, standingBodyMaxDepth, standingBodyPlace, type StandingBodyPlace } from '../space/suns';
 import { ZoneFrame, standCap } from '../space/zoneFrame.ts';
 import { flyInOrbit } from '../space/orbitDials.ts';
+import { SPACE_RAYS } from '../space/spaceDust.ts';
 import { CSM } from 'three/examples/jsm/csm/CSM.js';
 import { ACTOR_LAYER, INTERIOR_LAYER, markActor, type PortalRenderer } from './portalRender';
 import { cullOn, markNarrowRoot } from './portalVis.ts';
@@ -1002,8 +1003,15 @@ export class World {
   private readonly hiddenGround: THREE.Object3D[] = [];
   private groundHiddenFor: Building | null = null;
   private csm: CSM | null = null;
-  /** How far the cascades reach; `__debug.shadows(m)` rebuilds them at a new distance. */
+  /** How far the player asked the cascades to reach; `__debug.shadows(m)` rebuilds them at a new distance. */
   shadowDistance = SHADOW_DISTANCE;
+  /** How far they reach now, and how far toward the sun they look for what throws a shade, metres (`fitShadowReach`). */
+  private shadowReach = SHADOW_DISTANCE;
+  private shadowMargin = LIGHT_MARGIN;
+  /** The reach in force, for `__debug.shadowPass()`. */
+  get shadowReachNow(): number {
+    return this.shadowReach;
+  }
   /**
    * Model radius below which a placed object does not cast (the casters' rule's `placedMinRadius`, `shadowCasters.ts`):
    * a shrub's shadow is a smudge under the shrub, and paying a draw call per cascade for it is the single biggest
@@ -2866,10 +2874,14 @@ export class World {
         // Nebulae row says, so moving the row builds nothing.
         if (GPU.webgpu) await this.loadVolumes(token);
         if (token !== this.loadToken) return null;
+        // The sun's rays in the zone's thin dust, whatever their switch says.
+        if (GPU.webgpu) await this.loadSpaceRays(token);
+        if (token !== this.loadToken) return null;
       }
       // Pass 2, wave 4b (maker B): a ground world's distant appearances (Mustafar's four volcano plumes), prepared and stood
       // behind the screen once the particles exist, on WebGPU alone (`src/sky/bodies/groundDistant.ts`).
       else if (GPU.webgpu) {
+        this.spaceRays?.letGo();
         await this.loadGroundDistant(token, spawn);
         if (token !== this.loadToken) return null;
       }
@@ -3401,6 +3413,7 @@ export class World {
     this.gallery?.dispose();
     this.gallery = null;
     this.spaceData = null;
+    this.spaceRays?.rest();
     // The NPC ships go with the world: the manager forgets them (its spawns still being built throw theirs
     // away), the contacts are dropped, and the loop below disposes their vehicles with every other one.
     this.npcShips?.dispose();
@@ -3511,6 +3524,31 @@ export class World {
   /** The scene's size the volumes' half-size picture follows (kept: a frame makes no vector). */
   private readonly volumeSize = new THREE.Vector2();
 
+  /** The sun's rays in a space zone's thin dust (`src/sky/air/spaceRays.ts`): the session's one, from the first zone come to on WebGPU. */
+  private spaceRays: GpuSpaceRays | null = null;
+  /** What `__debug.spaceRays()` says of them. */
+  get spaceRaysNow(): GpuSpaceRays | null {
+    return this.planet?.space ? this.spaceRays : null;
+  }
+
+  /**
+   * The rays' programs built behind the screen of the first zone come to: a jump to another has none. The arrival asks this just before it warms the
+   * effects, for the haze pass builds its graph over the rays only where they are there by then, and a zone's pack can still be on its way.
+   */
+  async spaceRaysReady(): Promise<void> {
+    if (!GPU.webgpu || !this.planet?.space) return;
+    this.spaceRays ??= GPU.rt!.spaceRays();
+    await this.spaceRays.stand();
+  }
+
+  /** The zone's thin dust laid, once its pack is in. */
+  private async loadSpaceRays(token: number): Promise<void> {
+    await this.spaceRaysReady();
+    const rays = this.spaceRays;
+    if (token !== this.loadToken || rays === null) return;
+    rays.dust.lay(this.spaceData);
+  }
+
   /** Pass 2, wave 4b (maker C): the zone's volumes made behind its screen, their lay-overs hung and built there. */
   private async loadVolumes(token: number): Promise<void> {
     this.dropVolumes();
@@ -3544,6 +3582,8 @@ export class World {
    * Sheets and Volumes, the volumes for Volumes alone; written only when it changes), and the volumes' frame. Allocates nothing.
    */
   private spaceNebulaFrame(camPos: THREE.Vector3, dt: number): void {
+    // The zone's dust is stepped as its rays are (`airFrame`), by the seconds this and any frame between were long.
+    if (this.spaceRays !== null) this.spaceRays.dust.time[0] += dt;
     const rt = GPU.rt!.spaceVolumes;
     const form = rt.form();
     const n = this.nebulae;
@@ -4554,6 +4594,8 @@ export class World {
     // Pass 2, wave 4b (maker C): the zone's volumes marched at half the scene's size for this camera, before its nudge.
     const v = this.spaceVolumes;
     if (v && v.shown) v.draw(camera, GPU.rt!.taa.sceneSize(this.volumeSize));
+    // A zone's rays, by the sun's shadow maps as they were last drawn.
+    if (this.spaceData !== null) this.spaceRays?.frame(camera);
     // Pass 2, wave 5 (maker L): each shown body's look drawn into its own picture where it is due.
     this.lookBodies?.draw();
     this.spaceLookBodies?.draw();
@@ -7467,7 +7509,7 @@ export class World {
     const b = csm.breaks[i];
     if (b === undefined) return Number.POSITIVE_INFINITY;
     const near = this.camera?.near ?? 0.1;
-    return near + (this.shadowDistance - near) * b;
+    return near + (this.shadowReach - near) * b;
   }
 
   /**
@@ -8160,7 +8202,7 @@ export class World {
   }
 
   /**
-   * Cascaded shadow maps: three cascades that follow the camera out to SHADOW_DISTANCE instead
+   * Cascaded shadow maps: three cascades that follow the camera out to `shadowReach` instead
    * of one 280 m box around the player. Every lit material must be set up for it, so materials
    * are scanned as objects appear.
    */
@@ -8208,7 +8250,7 @@ export class World {
     // The near map ends at a reach of its own whatever the shadow distance, so the shadows round the player stay sharp
     // however far the far map reaches (`shadowSplits.ts`; `scheme: 'practical'` is three's own split, as it was).
     this.splitsApplied = shadowSplitsVersion();
-    this.csm = new CSM({ camera, parent: this.scene, cascades: 3, maxFar: this.shadowDistance, mode: 'custom', customSplitsCallback: (amount: number, near: number, far: number, target: number[]) => splitBreaks(amount, near, far, SHADOW_SPLIT_TUNE, target), shadowMapSize: this.shadowMapSize, lightDirection: new THREE.Vector3(0.3, -1, 0.2).normalize(), lightIntensity: 2, lightMargin: LIGHT_MARGIN, lightNear: LIGHT_NEAR, lightFar: LIGHT_MARGIN + this.shadowDistance });
+    this.csm = new CSM({ camera, parent: this.scene, cascades: 3, maxFar: this.shadowReach, mode: 'custom', customSplitsCallback: (amount: number, near: number, far: number, target: number[]) => splitBreaks(amount, near, far, SHADOW_SPLIT_TUNE, target, this.shadowDistance), shadowMapSize: this.shadowMapSize, lightDirection: new THREE.Vector3(0.3, -1, 0.2).normalize(), lightIntensity: 2, lightMargin: this.shadowMargin, lightNear: LIGHT_NEAR, lightFar: this.shadowMargin + this.shadowReach });
     this.csm.fade = true;
     // Three's cascades lose the camera's frustum once it is reversed (csmDepth.ts): its depths follow the camera.
     followCameraDepth(this.csm, camera);
@@ -8225,7 +8267,7 @@ export class World {
     // copying from them every frame (`updateShadows`).
     if (GPU.webgpu) {
       for (const l of this.csm.lights) l.visible = false;
-      this.gpuSun = GPU.rt!.makeSun(this.scene, camera, { maxFar: this.shadowDistance, mapSize: this.shadowMapSize, lightMargin: LIGHT_MARGIN, splits: (amount, near, far, target) => splitBreaks(amount, near, far, SHADOW_SPLIT_TUNE, target), second: this.fill });
+      this.gpuSun = GPU.rt!.makeSun(this.scene, camera, { maxFar: this.shadowReach, mapSize: this.shadowMapSize, lightMargin: this.shadowMargin, splits: (amount, near, far, target) => splitBreaks(amount, near, far, SHADOW_SPLIT_TUNE, target, this.shadowDistance), second: this.fill });
       // Pass 1, wave 3: the world's holds handed to three's own cascades (`heldCsm.ts`), with the frame's movers and the
       // frame report's two counts; every `dirtyAll` of the world's, the console's and the debug menu's reaches them so.
       this.gpuSun.hold(this.shadowHold, this.shadowMovers, (drawn, refused) => {
@@ -8251,13 +8293,7 @@ export class World {
     // updateFrustums() re-splits the cascades and refreshes their uniforms without either.
     if (distance !== undefined && distance !== this.shadowDistance) {
       this.shadowDistance = distance;
-      if (this.csm) {
-        this.csm.maxFar = distance;
-        this.csm.lightFar = LIGHT_MARGIN + distance;
-        this.csm.updateFrustums();
-        // The cascade boxes just changed size, so the texel-relative biases have to follow.
-        this.applyShadowQuality();
-      }
+      this.fitShadowReach(true);
       this.ringsNearMaps(false);
     }
     if (minRadius !== undefined && Number.isFinite(minRadius) && minRadius >= 0 && minRadius !== SHADOW_CASTER_TUNE.placedMinRadius) {
@@ -8273,6 +8309,32 @@ export class World {
       else notCasting++;
     });
     return { distance: this.shadowDistance, minRadius: this.shadowMinRadius, casters, notCasting };
+  }
+
+  /**
+   * How far the cascades reach and how far toward the sun they look, for where we are: the player's distance and `LIGHT_MARGIN`,
+   * and in a space zone whose rays can stand (`GpuSpaceRays.wanted`) the longer two of `SPACE_RAYS`, for a ray ends where the
+   * shadows do and a station that throws one is a kilometre long. Asked every frame, and only a move of either fits anything
+   * again; `asked` says the player's distance moved, which places the nearer maps even where the reach stays.
+   */
+  private fitShadowReach(asked = false): void {
+    const rays = this.planet?.space ? this.spaceRays : null;
+    const long = rays !== null && rays.wanted;
+    const reach = long && SPACE_RAYS.reach > this.shadowDistance ? SPACE_RAYS.reach : this.shadowDistance;
+    const margin = long && SPACE_RAYS.toward > LIGHT_MARGIN ? SPACE_RAYS.toward : LIGHT_MARGIN;
+    if (!asked && reach === this.shadowReach && margin === this.shadowMargin) return;
+    this.shadowReach = reach;
+    this.shadowMargin = margin;
+    const csm = this.csm;
+    if (!csm) return;
+    csm.maxFar = reach;
+    csm.lightMargin = margin;
+    csm.lightFar = margin + reach;
+    csm.updateFrustums();
+    // The cascade boxes just changed size, so the texel-relative biases have to follow.
+    this.applyShadowQuality();
+    // On WebGPU the sun's own cascades refit as they are handed a reach that moved (`sync`), and here where only the nearer ends did.
+    this.gpuSun?.frustums();
   }
 
   /**
@@ -8322,7 +8384,7 @@ export class World {
       cam.near = LIGHT_NEAR;
       // `farDepth` 'whole' (the owner's Q8, what ships): the range made long enough to reach every receiver of the
       // cascade's own slice, which its box's width (the slice's diameter) does; 'slice' the old depth, for comparing.
-      cam.far = shadowCameraFar(this.shadowFarDepth, LIGHT_MARGIN, this.shadowDistance, cam.right - cam.left);
+      cam.far = shadowCameraFar(this.shadowFarDepth, this.shadowMargin, this.shadowReach, cam.right - cam.left);
       cam.updateProjectionMatrix();
       // One texel of this cascade, in metres: its map covers the whole cascade box.
       const texel = (cam.right - cam.left) / size;
@@ -8379,7 +8441,7 @@ export class World {
       const near = this.camera?.near ?? 0.1;
       let from = near;
       csm.breaks.forEach((b, i) => {
-        const to = near + (this.shadowDistance - near) * b;
+        const to = near + (this.shadowReach - near) * b;
         const l = csm.lights[i];
         const cam = l?.shadow.camera;
         // The map covers the cascade's bounding box, which is wider than the slice it is fitted
@@ -10803,6 +10865,7 @@ export class World {
     if (this.camera) setSwayEye(this.camera.position);
     const csm = this.csm;
     if (csm) {
+      this.fitShadowReach();
       // The splits or the maps' softness moved (a slider, a console line): the cascades refitted once, every map drawn whole.
       if (this.splitsApplied !== shadowSplitsVersion()) {
         this.splitsApplied = shadowSplitsVersion();

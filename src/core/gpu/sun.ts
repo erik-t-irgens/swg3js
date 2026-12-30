@@ -121,6 +121,8 @@ export function makeSun(renderer: Any, scene: THREE.Scene, camera: THREE.Perspec
       // The light at the camera, standing back along the direction the light comes from.
       light.target.position.copy(cam.position);
       light.position.copy(cam.position).addScaledVector(cascades.lightDirection, -SUN_BACK);
+      // How far toward the sun the maps look for what throws a shade: read at each frame's fit of the boxes, so it asks for no other.
+      node.lightMargin = cascades.lightMargin;
       // The reach moved (the shadow distance), or the camera's projection turned since the fit: the cascades fitted again.
       if (node.maxFar !== cascades.maxFar || (cam.reversedDepth === true) !== fittedReversed) {
         node.maxFar = cascades.maxFar;

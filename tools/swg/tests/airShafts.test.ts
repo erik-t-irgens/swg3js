@@ -28,6 +28,8 @@ import { computeOf, fragmentOf } from './wgslBuild.ts';
 import { AIR, HAZE_PASS, HAZE_REACH_M, HAZE_SIZES, setHazeTier } from '../../../src/sky/air/airApi.ts';
 import { AirRun } from '../../../src/sky/air/airRun.ts';
 import { makeAirTables } from '../../../src/sky/air/airTables.ts';
+import { mapShade } from '../../../src/sky/air/mapShade.ts';
+import { withFault } from './atBase.ts';
 import { AIR_FARTHEST, F, setSight, setVisibility, tuneAirDials, visibilityOf, worldRecord } from '../../../src/sky/air/airParams.ts';
 import { MurkHeld, murkOnCard } from '../../../src/sky/air/murkNodes.ts';
 import { LAW_NUM, SHAFTS, SHAFTS_NOW, SHAFT_FROM_M, SHAFT_ROUND, SHAFT_SIGHT_KM, SHAFT_SUN, farSliceEnd, nearSliceEnd, shaftsCounted, tuneShafts } from '../../../src/sky/air/airShafts.ts';
@@ -218,12 +220,13 @@ const noneBack = ((held: Parameters<typeof murkOnCard>[0], K: Parameters<typeof 
   // The great mass is higher than the finer maps begin, as a tall tree's crown is by a low sun: only the widest has it, and its shade stands
   // in what the finer ones answer for as it did, in the cells and round about; the wall, which they have, is as it was too.
   const low = { ...NEAR, cols: 32, rows: 18, ground: { top, reachM: [24, 300, 320] as const, fromM: [40, 60, 500] as const } };
-  const crown = (src: string): { cells: number[]; about: number } => {
-    const r = new HazeRun(src, { ...look, look: [4, 90] }, SIZE, false, { ...low, eye: [0, 1.7, 0] });
-    const g = new HazeRun(src, look, SIZE, false, { ...low, eye: [200, 1.7, 0] });
+  const crown = (asked: typeof mapShade): { cells: number[]; about: number } => {
+    const r = new HazeRun(SRC, { ...look, look: [4, 90], mapShade: asked }, SIZE, false, { ...low, eye: [0, 1.7, 0] });
+    const g = new HazeRun(SRC, { ...look, mapShade: asked }, SIZE, false, { ...low, eye: [200, 1.7, 0] });
     return { cells: told.map((_, i) => r.shade(16, 9, i)), about: g.roundCell('looks', 14, 6, 12)[0] };
   };
-  const [whole, blind] = [crown(SRC), crown(fault(SRC, 'texel.sub(i === 0 ? nearFrom.x : nearFrom.y).mul(nearLight.w).greaterThan(0)', 'float(0).greaterThan(1)'))];
+  const alone = await withFault<{ mapShade: typeof mapShade }>('src/sky/air/mapShade.ts', 'texel.sub(i === 0 ? begins.x : begins.y).mul(light.w).greaterThan(0)', 'float(0).greaterThan(1)');
+  const [whole, blind] = [crown(mapShade), crown(alone.mapShade)];
   const under = told.map(([e], i) => [e, i] as const).filter(([e]) => e > 235 && e < 300).map(([, i]) => i);
   ok(whole.cells.every((s, i) => Math.abs(s - told[i][1]) < 0.12) && under.length > 0 && under.every((i) => whole.cells[i] < 0.2) && whole.about < 0.01, `what stands higher than the finer maps begin throws its shade in them too: ${under.map((i) => whole.cells[i].toFixed(2)).join(', ')} of the sun under the great mass`);
   ok(under.every((i) => blind.cells[i] > 0.9) && blind.about > 0.99, 'the check catches a finer map asked by itself, which says there is sun there');

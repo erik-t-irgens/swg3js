@@ -9,8 +9,9 @@ import { stripTypeScriptTypes } from 'node:module';
 import { F, setVisibility, worldRecord } from '../../../src/sky/air/airParams.ts';
 import * as TWIN from '../../../src/sky/air/airTwin.ts';
 import { AIR_SIZES, AIR_UNITS, HAZE_REACH_M, HAZE_SUB } from '../../../src/sky/air/airApi.ts';
-import { SHAFTS, SHAFT_EDGE, SHAFT_FROM_M, SHAFT_LOOKS, SHAFT_ROUND, SHAFT_WIDE, farSliceEnd, lawNodes, nearSliceEnd } from '../../../src/sky/air/airShafts.ts';
-import { foldedCubic } from '../../../src/sky/air/hazeRead.ts';
+import { SHAFTS, SHAFT_FROM_M, SHAFT_ROUND, farSliceEnd, hazePhase, lawNodes, nearSliceAt, nearSliceEnd } from '../../../src/sky/air/airShafts.ts';
+import { smoothRead } from '../../../src/sky/air/hazeRead.ts';
+import { GROUND_JOINS, mapShade } from '../../../src/sky/air/mapShade.ts';
 import { MURK_STORE, MurkHeld, murkOnCard } from '../../../src/sky/air/murkNodes.ts';
 import * as PROFILE from '../../../src/sky/look/airProfile.js';
 import { readSized } from './tslRun.ts';
@@ -173,6 +174,8 @@ export interface Look {
   murk?: MurkHeld;
   /** The murk's own lines, where a test hands a faulty copy of them. */
   murkOnCard?: typeof murkOnCard;
+  /** The question at the sun's maps, where a test hands a faulty copy of it. */
+  mapShade?: typeof mapShade;
 }
 
 /** A column's answer, slice by slice (the light and the share through), its flat picture's three numbers and the fourth, what the murk lets through, and its cells' light and what is kept out of them. */
@@ -330,7 +333,7 @@ export class HazeRun {
     const last = near ? text.indexOf(', [64]);', text.indexOf('const shaftSum = Fn(', summed)) + 8 : summed;
     if (a < 0 || summed < 8 || last < summed || (near && (law < last || readers < lawEnd || lawEnd < law))) throw new Error("hazeShadeCases: not the haze's computes in the source");
     const more = near ? `${text.slice(law, lawEnd)}const readers: any = {\n${text.slice(readers, text.indexOf(readersEnd, readers) + readersEnd.length)}};\nreturn { hazeLight, hazeSum, shafts: { shade: shaftShade, looks: shaftLooks, round: shaftRound, sum: shaftSum }, readers };` : 'return { hazeLight, hazeSum };';
-    const consts = [...text.slice(0, a).matchAll(/^(?:export )?(const (?:AIR_STORE_MOST|ROUND_READS)\b[^=]*= [^;]*;)/gm)].map((m) => stripTypeScriptTypes(m[1])).join('\n');
+    const consts = [...text.slice(0, a).matchAll(/^(?:export )?(const AIR_STORE_MOST\b[^=]*= [^;]*;)/gm)].map((m) => stripTypeScriptTypes(m[1])).join('\n');
     const js = stripTypeScriptTypes(`function g(t: any) {\n${text.slice(open, last)}\n${more}\n}`);
     const sized = (k: number) => (...q: (V | number)[]): V => {
       const n = q.flatMap((x) => lift(x).n);
@@ -404,7 +407,8 @@ export class HazeRun {
       },
       // What the sum writes down for the thin rays, kept as it is handed over (`thinFan.ts`' `sentWriter`).
       sentWriter: () => ({ on: new V([near?.sent ? 1 : 0]), keep: (i: V, all: V, given: V, long: V) => near!.sent!.push({ slice: i.n[0], all: all.n.slice(), given: given.n[0], long: long.n[0] }) }),
-      foldedCubic, SHAFTS: near ? { ...SHAFTS, ...near } : SHAFTS, SHAFT_EDGE, SHAFT_FROM_M, SHAFT_LOOKS, SHAFT_ROUND, SHAFT_WIDE, nearSliceEnd, farSliceEnd,
+      smoothRead, SHAFTS: near ? { ...SHAFTS, ...near } : SHAFTS, SHAFT_FROM_M, SHAFT_ROUND, nearSliceAt, nearSliceEnd, farSliceEnd, hazePhase,
+      mapShade: (over: Any) => (v.mapShade ?? mapShade)(over, env), GROUND_JOINS,
       sunReach: (place: Any, _: null, which = 1) => {
         const [x, , z] = place.offset.n;
         const said = this.inTheWay(x, place.height.n[0], z);
@@ -413,10 +417,11 @@ export class HazeRun {
       murkOnCard: (held: MurkHeld) => (v.murkOnCard ?? murkOnCard)(held, env), MURK_STORE,
       PI: Math.PI, AIR_SIZES, AIR_UNITS, HAZE_REACH_M, HAZE_SUB, TABLE_STEPS: {}, chainMaterial: () => ({}), chainMesh: () => ({}), THREE, ...PROFILE,
     };
+    env.TSL = env;
     env.LAW = lawNodes(env);
     const made = new Function(...Object.keys(env), `${consts}\n${js}\nreturn g;`)(...Object.values(env));
     const keeps = Object.fromEntries(['Volume', 'Cell', 'Flat', 'Shade'].map((k) => [`keep${k}Node`, (x: Any) => x]));
-    const out = made({ u: U, targets: { t, ms: T.ms }, ...keeps, keepMapNode: (_: number, x: Any) => x, cellsNow: 'cells', volumeNow: 'volume', flatNow: 'flat', shaftPictures: { shade: 'shade', looks: 'looks', round: 'round', maps: [0, 1, 2] } });
+    const out = made({ u: U, targets: { t, ms: T.ms }, ...keeps, sunMaps: { keep: (_: number, x: Any) => x }, cellsNow: 'cells', volumeNow: 'volume', flatNow: 'flat', shaftPictures: { shade: 'shade', looks: 'looks', round: 'round', maps: [0, 1, 2] } });
     this.light = out.hazeLight;
     this.sum = out.hazeSum;
     this.shafts = out.shafts ?? null;

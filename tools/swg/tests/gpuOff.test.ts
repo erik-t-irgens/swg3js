@@ -56,6 +56,10 @@ const GPU_SIDE_FILES = new Set(['src/sky/night/beltBand.ts', 'src/sky/air/airTab
 // The thin rays' and the long rays' work on the card, reached only through the air's tables (`airTables.ts`); their counts and laws
 // (`thinRays.ts`, `longRays.ts`) are pure.
 for (const f of ['thinFan.ts', 'longFan.ts']) GPU_SIDE_FILES.add(`src/sky/air/${f}`);
+// What the sun's maps say of a place, for the ground's shafts and for the rays in a space zone's dust: reached through the air's tables and
+// the rays, and those through the runtime (`GPU.rt.spaceRays`) and the haze pass; the dust itself and its dials (`src/space/spaceDust.ts`,
+// `spaceRaysDials.ts`) are pure.
+for (const f of ['mapShade.ts', 'spaceRays.ts']) GPU_SIDE_FILES.add(`src/sky/air/${f}`);
 // Pass 3, wave 1 (maker V): the clouds' march, composite and noise, reached only through the chain's spine (`gpuChainPasses.ts`)
 // and the clouds' run on the runtime (`start.ts`); their switch and dials (`cloudTune.ts`, `cloudShape.ts`, `cloudLight.ts`)
 // are pure and loaded by the WebGL boot as plain numbers.

@@ -17,6 +17,8 @@
 //     into a scene target that carries the layer it leaves as it is. The rooms' pass draws through a scene of its own that
 //     takes a fog node of no haze (`ROOMS_FOG`).
 //
+// In space there is no air, and the pass lays the see-through layer back alone, but for a zone's thin dust by the sun (`dustGraph`).
+//
 // The haze volume's place is the frame camera's own (the screen's normalised place and the distance), so a pixel's place is
 // worked out of its texel and the depth, and a see-through thing's out of its view place and the camera's projection.
 //
@@ -34,6 +36,8 @@ import { AIR, HAZE_PASS, HAZE_REACH_M, type AirAsk } from './airApi.ts';
 import { buildsLayer, seeTextureOf } from './airSee.ts';
 import { seeKindOf } from './airHazeMath.ts';
 import { SHAFTS } from './airShafts.ts';
+import { spaceRaysNow, type SpaceRays } from './spaceRays.ts';
+import { SPACE_RAYS } from '../../space/spaceDust.ts';
 import { skyOurs } from '../skyMode.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -48,7 +52,7 @@ const { Fn, If, abs, cameraProjectionMatrix, cameraViewMatrix, clamp, float, flo
 export const HAZE_NUMBERS = { exponent: 0x7f800000, tFloor: 1e-6 } as const;
 
 /** What the haze has done, for `__debug.sky()` and the tests. */
-export const HAZE_STATS = { drawn: 0, plain: 0, built: 0, fogBuilt: { solid: 0, seeThrough: 0, none: 0 } };
+export const HAZE_STATS = { drawn: 0, plain: 0, dust: 0, built: 0, fogBuilt: { solid: 0, seeThrough: 0, none: 0 } };
 
 /** Every pass made and not yet let go of, newest last: the console's word on what draws. */
 const LIVE_PASSES: GpuHazePass[] = [];
@@ -183,26 +187,23 @@ export function airTerms(tables: NonNullable<typeof AIR.tables>, ndc: Any, dist:
   return { t: h.a, l };
 }
 
+/** What every graph of the pass reads: the picture, the depth and the see-through layer, and the frame's numbers. */
+const readsOf = (u: HazeInputs): { input: Any; depth: Any; see: Any; p0: Any; p1: Any; turn: Any } => ({
+  input: liveTexture(u.input, halfFallback()),
+  depth: texture(u.depth),
+  see: texture(u.see),
+  p0: uniform(u.p0).setGroup(renderGroup),
+  p1: uniform(u.p1).setGroup(renderGroup),
+  turn: uniform(u.turn).setGroup(renderGroup),
+});
+
 /**
- * The haze pass's graph at full resolution. `air` false builds the plain composite alone (`c + s.rgb` everywhere), drawn while
- * the air's tables are not there (before the air's maker made them, a world with no air, space): the see-through layer is laid
- * back all the same. `terms` (the half-resolution mode's) takes the air's terms from the half-size picture `hazeTermsGraph`
- * drew, each pixel from the one of its four nearest half texels whose distance is nearest its own (so a pole before a far
- * ridge keeps its own air), in place of working them out a pixel.
+ * One pixel of the pass: the picture (`c`) with the see-through layer (`s`) laid back over it, in `out`, and there what `lay` makes of it; `st` is the
+ * pixel's place on the screen, 0 to 1, and `px` itself.
  */
-export function hazeGraph(u: HazeInputs, air: boolean, terms: HazeTerms | null = null): ChainGraph {
-  const m = chainMaterial(terms ? 'fx.gpu.haze.half' : air ? 'fx.gpu.haze' : 'fx.gpu.haze.plain');
-  const input = liveTexture(u.input, halfFallback());
-  const depth = texture(u.depth);
-  const see = texture(u.see);
-  const p0 = uniform(u.p0).setGroup(renderGroup);
-  const p1 = uniform(u.p1).setGroup(renderGroup);
-  const turn = uniform(u.turn).setGroup(renderGroup);
-  const tables = air ? AIR.tables : null;
-  const tl = terms ? texture(terms.target.textures[0]) : null;
-  const td = terms ? texture(terms.target.textures[1]) : null;
-  const hs = terms ? uniform(terms.size).setGroup(renderGroup) : null;
-  m.fragmentNode = Fn(() => {
+const composed = (reads: ReturnType<typeof readsOf>, lay: ((at: { st: Any; px: Any; c: Any; s: Any; out: Any }) => void) | null): Any =>
+  Fn(() => {
+    const { input, see, p1 } = reads;
     const st = uv();
     const px = ivec2(st.mul(p1.zw));
     // What the pass is handed is read at the top, before anything branches (three writes a `select` out as an `if`); the air's own pictures,
@@ -213,7 +214,37 @@ export function hazeGraph(u: HazeInputs, air: boolean, terms: HazeTerms | null =
       s.assign(vec4(0, 0, 0, 1));
     });
     const out = c.rgb.add(s.rgb).toVar('swgHazeOut');
-    if (tables) {
+    if (lay) {
+      lay({ st, px, c, s, out });
+      // The pass stands after the sanitize: a value of the air's that is not a number (a table not yet drawn, a ray the tables
+      // cannot reach) would be spread by the bloom into a black box, so such a pixel takes the composite alone.
+      If(notFinite(out.x).or(notFinite(out.y)).or(notFinite(out.z)), () => {
+        out.assign(c.rgb.add(s.rgb));
+      });
+    }
+    // The ceiling is the sanitize's under our sky (`CHAIN_NUMBERS.sanitize.stored`, in the stored
+    // picture's own units), so the sun's disc and a hazy aureole keep their shape past this pass into the bloom.
+    return vec4(clamp(out, vec3(0), vec3(CHAIN_NUMBERS.sanitize.stored)), 1);
+  })();
+
+/**
+ * The haze pass's graph at full resolution. `air` false builds the plain composite alone (`c + s.rgb` everywhere), drawn while
+ * the air's tables are not there (before the air's maker made them, a world with no air, space): the see-through layer is laid
+ * back all the same. `terms` (the half-resolution mode's) takes the air's terms from the half-size picture `hazeTermsGraph`
+ * drew, each pixel from the one of its four nearest half texels whose distance is nearest its own (so a pole before a far
+ * ridge keeps its own air), in place of working them out a pixel.
+ */
+export function hazeGraph(u: HazeInputs, air: boolean, terms: HazeTerms | null = null): ChainGraph {
+  const m = chainMaterial(terms ? 'fx.gpu.haze.half' : air ? 'fx.gpu.haze' : 'fx.gpu.haze.plain');
+  const reads = readsOf(u);
+  const { input, depth, see, p0, p1, turn } = reads;
+  const tables = air ? AIR.tables : null;
+  const tl = terms ? texture(terms.target.textures[0]) : null;
+  const td = terms ? texture(terms.target.textures[1]) : null;
+  const hs = terms ? uniform(terms.size).setGroup(renderGroup) : null;
+  m.fragmentNode = composed(
+    reads,
+    tables && (({ st, px, c, s, out }) => {
       const d = float(depth.load(px).x).toVar('swgHazeD');
       const sky = skyDepth(d, u.reversed);
       const ndc = ndcOf(st).toVar('swgHazeNdc');
@@ -264,20 +295,36 @@ export function hazeGraph(u: HazeInputs, air: boolean, terms: HazeTerms | null =
         const lines = tables.raysTo(normalize(turn.mul(vec3(ndc.x.mul(p1.x), ndc.y.mul(p1.y), -1))).toVar('swgHazeWay'), float(1e6), 'Sky');
         out.assign(skyLeft(c.rgb, gone, near, seen).add(vec3(lines).mul(seen)).add(s.rgb));
       });
-      // The pass stands after the sanitize: a value of the air's that is not a number (a table not yet drawn, a ray the tables
-      // cannot reach) would be spread by the bloom into a black box, so such a pixel takes the composite alone.
-      If(notFinite(out.x).or(notFinite(out.y)).or(notFinite(out.z)), () => {
-        out.assign(c.rgb.add(s.rgb));
-      });
-    }
-    // The ceiling is the sanitize's under our sky (the sky and light fix round: `CHAIN_NUMBERS.sanitize.stored`, in the stored
-    // picture's own units), so the sun's disc and a hazy aureole keep their shape past this pass into the bloom.
-    return vec4(clamp(out, vec3(0), vec3(CHAIN_NUMBERS.sanitize.stored)), 1);
-  })();
+    }),
+  );
   HAZE_STATS.built++;
   const textures: Record<string, Any> = { input, depth, see };
   if (tl && td) Object.assign(textures, { terms: tl, termsDistance: td });
   return graph(m, Object.keys(textures).length, { uniforms: { p0, p1, turn, ...(hs ? { termsSize: hs } : {}) }, textures });
+}
+
+/**
+ * The pass's graph in a space zone whose thin dust the sun shows (`spaceRays.ts`). There is no air: the picture stays whole, and what the dust sends on
+ * the eye's way to each pixel is put over it. A pixel nothing solid was drawn in lies at the far plane, past every ray. A graph by itself, for a program
+ * pays for the ways it does not take: the plain one is drawn wherever there is no dust.
+ */
+export function dustGraph(u: HazeInputs, rays: SpaceRays): ChainGraph {
+  const m = chainMaterial('fx.gpu.haze.dust');
+  const reads = readsOf(u);
+  const { input, depth, see, p0, p1, turn } = reads;
+  m.fragmentNode = composed(reads, ({ st, px, s, out }) => {
+    // A room's own pixels take none, seen from inside the hull it is in (`hazeGraph`).
+    If(s.a.lessThan(0).and(p0.z.greaterThan(0.5)).not(), () => {
+      const ndc = ndcOf(st).toVar('swgDustNdc');
+      const dist = rayLength(viewZ(float(depth.load(px).x), p0.x, p0.y, u.reversed), ndc, p1).toVar('swgDustDist');
+      const way = normalize(turn.mul(vec3(ndc.x.mul(p1.x), ndc.y.mul(p1.y), -1))).toVar('swgDustWay');
+      const light = vec3(rays.lit(ndc.mul(0.5).add(0.5), way, dist)).toVar('swgDustLight');
+      out.addAssign(light.mul(storedOf()).mul(abs(s.a)));
+    });
+  });
+  HAZE_STATS.built++;
+  const textures: Record<string, Any> = { input, depth, see };
+  return graph(m, Object.keys(textures).length, { uniforms: { p0, p1, turn }, textures });
 }
 
 /**
@@ -358,7 +405,10 @@ export class GpuHazePass implements FxPass {
   private halfG: ChainGraph | null = null;
   private half = false;
   /** What drew last, for the console. */
-  private drew: 'air' | 'half' | 'plain' | 'none' = 'none';
+  private drew: 'air' | 'half' | 'dust' | 'plain' | 'none' = 'none';
+  /** The graph of a space zone's dust, and the rays it is built over. */
+  private dust: ChainGraph | null = null;
+  private rays: SpaceRays | null = null;
 
   constructor(renderer: Any, sceneTarget: THREE.RenderTarget, settings?: FxSettings) {
     this.half = (settings?.hazeResolution ?? 1) < 1;
@@ -366,6 +416,8 @@ export class GpuHazePass implements FxPass {
     if (settings) {
       SHAFTS.on = settings.godRays;
       SHAFTS.strength = settings.rayStrength;
+      SPACE_RAYS.on = settings.spaceRays;
+      SPACE_RAYS.strength = settings.spaceRayStrength;
     }
     const t = new THREE.RenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false, stencilBuffer: false, samples: 0, count: 2 });
     t.textures[0].name = 'fx.gpu.haze.terms';
@@ -425,6 +477,8 @@ export class GpuHazePass implements FxPass {
     // The light shafts are the haze's, and the page's two rows of them are read here with the rest of the frame (`airShafts.ts`).
     SHAFTS.on = ctx.settings.godRays;
     SHAFTS.strength = ctx.settings.rayStrength;
+    SPACE_RAYS.on = ctx.settings.spaceRays;
+    SPACE_RAYS.strength = ctx.settings.spaceRayStrength;
     u.p0.x = ctx.near;
     u.p0.y = ctx.far;
     u.p0.z = ctx.inside ? 1 : 0;
@@ -469,11 +523,14 @@ export class GpuHazePass implements FxPass {
       HAZE_STATS.drawn++;
       return true;
     }
-    const g = air ? this.air! : this.plain!;
+    // In space, only where the frame worked the dust's rays: with none the picture is the plain graph's to the last bit.
+    const dust = !air && this.dust !== null && ctx.space && this.rays!.worked;
+    const g = air ? this.air! : dust ? this.dust! : this.plain!;
     r.setRenderTarget(output);
     r.render(g.mesh, FX_CAMERA);
-    this.drew = air ? 'air' : 'plain';
+    this.drew = air ? 'air' : dust ? 'dust' : 'plain';
     if (air) HAZE_STATS.drawn++;
+    else if (dust) HAZE_STATS.dust++;
     else HAZE_STATS.plain++;
     return true;
   }
@@ -504,6 +561,13 @@ export class GpuHazePass implements FxPass {
     // a pipeline on its target's outputs' formats), the half mode's lay-on against a chain buffer as the full mode's.
     if (this.termsG) out.push({ material: this.termsG.material, object: this.termsG.mesh, where: 'target', into: this.terms.target });
     if (this.halfG) out.push({ material: this.halfG.material, object: this.halfG.mesh, where: 'target' });
+    // The dust's from the first zone come to, whether its rays are on or not and whether dust is by: nothing after builds it.
+    const rays = this.inputs !== null ? spaceRaysNow() : null;
+    if (rays !== null && this.dust === null) {
+      this.dust = dustGraph(this.inputs!, rays);
+      this.rays = rays;
+    }
+    if (this.dust) out.push({ material: this.dust.material, object: this.dust.mesh, where: 'target' });
     return out;
   }
 
@@ -517,6 +581,7 @@ export class GpuHazePass implements FxPass {
     this.air?.material.dispose();
     this.termsG?.material.dispose();
     this.halfG?.material.dispose();
+    this.dust?.material.dispose();
     this.terms.target.dispose();
     const at = LIVE_PASSES.indexOf(this);
     if (at >= 0) LIVE_PASSES.splice(at, 1);

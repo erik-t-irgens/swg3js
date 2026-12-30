@@ -64,6 +64,7 @@ import { hazeFogNode, hazeReport, roomsFogNode } from '../../sky/air/airHaze.ts'
 // Pass 2, wave 1 (maker A): the air's tables, reached by the game through the runtime (`GpuRuntime.airTables`).
 import { makeAirTables } from '../../sky/air/airTables.ts';
 import { hazeThick } from '../../sky/air/murkNodes.ts';
+import { spaceRaysOf } from '../../sky/air/spaceRays.ts';
 // Pass 2, wave 2 (maker A): the eye (`src/sky/exposure/`), its glow part on the node copies and its frame and console.
 import { eyeGlowPart } from '../../sky/exposure/eyeBuffer.ts';
 import { eyeBegin, eyeFrameGpu, eyeReady, eyeReport, preSwitch } from '../../sky/exposure/eyeGpu.ts';
@@ -467,6 +468,7 @@ export async function startWebGPU(canvas: HTMLCanvasElement, opts: { reversedDep
       now: NEBULA_NOW,
       volumeIn: SPACE_VOLUME_IN,
     },
+    spaceRays: () => spaceRaysOf(renderer),
     // Pass 2, wave 5 (maker L): bodies wearing his looks drawn whole (`src/sky/bodies/lookBody.ts`), one set a sky or a zone.
     lookBodies: {
       make: (plans, tier, putOff) => LookBodies.make(renderer, plans, tier, putOff),

@@ -52,7 +52,7 @@ ok(world.includes('air: AirField | null = null;') && count(world, 'new AirField(
 ok(main.includes("air: VOL_TUNE.on ? () => new AirVolumePass(() => this.world.air) : undefined"), "makePostFX hands the volume's factory only with the master on");
 ok(install.includes('if (deps.air) postfx.registerPass(deps.air());'), 'and installEffects registers it only when handed one');
 ok(/private async prepareAir\(\): Promise<void> \{\n\s+if \(!VOL_TUNE\.on \|\| VOL_HATCH_OFF\) return;\n\s+const air = this\.world\.ensureAir\(\);/.test(main) && main.includes("if (this.postfx && !this.postfx.pass('airVolume')) this.postfx.registerPass(new AirVolumePass(() => this.world.air));"), "an arrival registers the volume only with the master on and the pass missing");
-ok(after(main, 'this.prepareAir();', 'const warmed = await this.postfx.warmUp();', 5), "and does it before the effects' warm-up compiles every pass, behind the loading screen");
+ok(after(main, 'this.prepareAir();', 'const warmed = await this.postfx.warmUp();', 7), "and does it before the effects' warm-up compiles every pass, behind the loading screen");
 ok(count(main, 'this.prepareAir();') === 1, 'and nowhere else: never in play');
 ok(world.includes('if (this.air && VOL_TUNE.on) await this.air.warm();'), "the sweep compiles the field's own materials only with the master on");
 

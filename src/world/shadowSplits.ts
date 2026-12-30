@@ -97,20 +97,24 @@ export function nearReachNow(tune: ShadowSplitTune = SHADOW_SPLIT_TUNE): number 
 /**
  * The cascades' breaks as three's `CSM` keeps them: each map's far end as a share of `far` (the lesser of the camera's far
  * plane and the shadow distance), ascending, the last always 1. `target` is three's own array, written in place.
+ *
+ * `asked` is the distance the player asked for where the maps are taken farther than that (a space zone's, `World.fitShadowReach`): all
+ * but the widest end where they would at that distance, so what is near keeps its sharpness and the widest alone is spread.
  */
-export function splitBreaks(amount: number, near: number, far: number, tune: ShadowSplitTune, target: number[]): void {
+export function splitBreaks(amount: number, near: number, far: number, tune: ShadowSplitTune, target: number[], asked = far): void {
   target.length = 0;
   if (tune.scheme === 'near') {
-    const reach = Math.min(nearReachNow(tune), far / 2);
+    const whole = Math.min(asked, far);
+    const reach = Math.min(nearReachNow(tune), whole / 2);
     let prev = 0;
     for (let i = 1; i < amount; i++) {
       let d: number;
       if (i === 1) d = reach;
       else if (i === 2 && amount === 3 && tune.midReach > 0) d = tune.midReach;
-      else d = reach * (far / reach) ** ((i - 1) / (amount - 1));
+      else d = reach * (whole / reach) ** ((i - 1) / (amount - 1));
       // In order, and short of the next: each break at least a share past the last, the last before the far end.
       const least = prev * ORDER_GAP;
-      const most = far / ORDER_GAP ** (amount - i);
+      const most = whole / ORDER_GAP ** (amount - i);
       d = Math.min(Math.max(d, least), most);
       prev = d;
       target.push(d / far);
@@ -127,10 +131,10 @@ export function splitBreaks(amount: number, near: number, far: number, tune: Sha
   target.push(1);
 }
 
-/** Each map's far end in metres for a shadow distance (the far plane assumed beyond it), for the console and the tests. */
-export function splitEnds(amount: number, near: number, distance: number, tune: ShadowSplitTune = SHADOW_SPLIT_TUNE): number[] {
+/** Each map's far end in metres for maps that reach `distance` (the far plane assumed beyond it) where `asked` was asked for, for the console and the tests. */
+export function splitEnds(amount: number, near: number, distance: number, tune: ShadowSplitTune = SHADOW_SPLIT_TUNE, asked = distance): number[] {
   const breaks: number[] = [];
-  splitBreaks(amount, near, distance, tune, breaks);
+  splitBreaks(amount, near, distance, tune, breaks, asked);
   return breaks.map((b) => b * distance);
 }
 

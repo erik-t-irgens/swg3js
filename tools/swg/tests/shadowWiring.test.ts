@@ -146,17 +146,18 @@ const indexOf = (lines: string[], needle: string | RegExp): number => lines.find
   const quality = body(world, /^ {2}private applyShadowQuality\(\): void \{/, 'applyShadowQuality');
   ok(quality.some((l) => l.includes('this.shadowHold.dirtyAll()')), 'applyShadowQuality (every frustum refit, a map made anew, farDepth moved) marks every cascade dirty');
   // Q8's depth, by the one formula the tests model (`shadowCameraFar`), and 'whole' as the world starts.
-  ok(quality.some((l) => l.includes('cam.far = shadowCameraFar(this.shadowFarDepth, LIGHT_MARGIN, this.shadowDistance, cam.right - cam.left);')), "applyShadowQuality sets each shadow camera's depth by shadowCameraFar, the formula the cadence's tests run");
+  ok(quality.some((l) => l.includes('cam.far = shadowCameraFar(this.shadowFarDepth, this.shadowMargin, this.shadowReach, cam.right - cam.left);')), "applyShadowQuality sets each shadow camera's depth by shadowCameraFar, the formula the cadence's tests run");
   ok(world.some((l) => /^ {2}shadowFarDepth: FarDepth = 'whole';$/.test(l)), "and the far depth ships 'whole' (the owner's Q8), 'slice' only the switch's other value");
   const leaf = body(world, /^ {2}private applySwgLighting\(L/, 'applySwgLighting');
   ok(leaf.some((l) => l.includes('r[i] = c.far - c.near;')) && leaf.some((l) => l.includes('updateCardLight(L.card, this.day.lightDir, r);')), "the leaf cards' skip is handed every cascade's own depth range, not the near cascade's for all");
   for (const [name, decl] of [
     ['onCameraResized', /^ {2}onCameraResized\(\): void \{/],
-    ['setShadows', /^ {2}setShadows\(distance\?/],
+    ['fitShadowReach', /^ {2}private fitShadowReach\(asked = false\): void \{/],
   ] as const) {
     const b = body(world, decl, name);
     ok(b.some((l) => l.includes('this.applyShadowQuality()')), `${name} refits through applyShadowQuality, which marks every cascade dirty`);
   }
+  ok(body(world, /^ {2}setShadows\(distance\?/, 'setShadows').some((l) => l.includes('this.fitShadowReach(true);')), 'and a shadow distance moved on the page goes that way');
   for (const [name, decl] of [
     ['unload', /^ {2}private unload\(same = false\): void \{/],
     ['jumpTo', /^ {2}jumpTo\(center/],
