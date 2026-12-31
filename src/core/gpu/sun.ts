@@ -26,6 +26,7 @@ import { HeldCsmShadowNode, heldCsmApplies } from './heldCsm.ts';
 import { LOOKS_AT_LOAD } from './looks.ts';
 import { rebindTextures, type RebindWords } from './swapTexture.ts';
 import { fillCascades, luminanceOf } from '../fx/lights.ts';
+import { FX_LAYERS } from '../fxRegistry.ts';
 import type { GpuSun, GpuSunOptions } from '../gpuSwitch.ts';
 // The sun as it reaches what it lights (its node registered as the module loads) and the clouds' shadow's own frame.
 import { CloudSunLight, throughLand } from './cloudSunLight.ts';
@@ -36,6 +37,14 @@ type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
 /** How far the sun stands back from its target along its direction: any distance, a directional light's place is its direction. */
 const SUN_BACK = 100;
+
+/**
+ * The layers each cascade's camera sees: the world's (0) and the actors' (31, `ACTOR_LAYER` in `portalRender.ts`), which is what
+ * the world's own pass sees, and with them what is drawn into shadow maps and in no view (`FX_LAYERS.shadowOnly`): a body's one
+ * shape for its shadow, and the head that first person hides. Said here because three hands a shadow's camera the layers of the
+ * camera it draws for wherever it has none of its own, and no view's camera may see that last one.
+ */
+export const SUN_SEES = 1 | (1 << 31) | (1 << FX_LAYERS.shadowOnly);
 
 /**
  * Each cascade's map made again at its own shadow's size, all in one go, and every bind group that held one's depth (the one
@@ -83,6 +92,7 @@ export function makeSun(renderer: Any, scene: THREE.Scene, camera: THREE.Perspec
     camera.updateProjectionMatrix();
   }
   if (typeof node._init === 'function') node._init({ camera, renderer });
+  for (const l of node.lights as { shadow: THREE.DirectionalLightShadow }[]) l.shadow.camera.layers.mask = SUN_SEES;
   // Each cascade's bias raised by the leaf cards' acne floor where a card asks for it (`gpuCard.ts`, step 4): nought, and so
   // the cascade's own bias to the bit, in every other material's lookup. Only with the leaf cards' part taken in at load.
   if (LOOKS_AT_LOAD.card) for (const l of node.lights as { shadow: Any }[]) l.shadow.biasNode = leafBiasNode(reference('bias', 'float', l.shadow).setGroup(renderGroup));

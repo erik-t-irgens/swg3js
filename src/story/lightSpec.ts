@@ -1,8 +1,8 @@
 // A light of the owner's own, as a row of the lights file and a light hung on a placed row both carry it (Map-maker II's wave of
-// the rooms' lights): its type, colour, brightness, reach, falloff, a spot's cone, whether it asks for a shadow, and how it
-// flickers. Read here once for both, so a lamp prop's own light and a lamp of the lights file can never read two ways.
+// the rooms' lights): its type, colour, brightness, reach, falloff, a spot's cone, whether its shadow is taken from it, and how
+// it flickers. Read here once for both, so a lamp prop's own light and a lamp of the lights file can never read two ways.
 //
-//   { "type": "spot", "color": [1, 0.8, 0.6], "brightness": 1, "reach": 12, "cone": [25, 35], "shadow": true,
+//   { "type": "spot", "color": [1, 0.8, 0.6], "brightness": 1, "reach": 12, "cone": [25, 35], "shadow": false,
 //     "flicker": { "shape": "candle", "rate": 6, "depth": 0.3 } }
 //
 // **The units are the room pool's own** (`src/world/roomLights.ts`): a point's or a spot's brightness is its value at 3 m in
@@ -12,9 +12,10 @@
 // distance in metres, the falloff three's decay (absent: 2, the game's lamps'), a spot's cone its inner and outer half-angles
 // in degrees (absent: 25 and 35). A colour is linear, each channel 0 to `LIGHT_LIMITS.color`.
 //
-// **A shadow is asked for, never promised**: `shadow: true` takes a shadow slot of the pool only where the session built
-// any (the Graphics page's "Room light shadows", nought to begin with), else the light is lit without one and the editor says
-// why; a directional's is kept and never drawn (three's cascades would read a room's casting directional as one of the sun's).
+// **A light has a shadow, as every lamp of a room**, wherever the session gives lamps any (the Graphics page's "Room light
+// shadows", nought to begin with), and `shadow: false` takes it from this one: a light put down to brighten a corner, that no
+// lamp stands for. `true` says nothing more than a light's own way and is written absent. A directional never has one (three's
+// cascades would read a room's casting directional as one of the sun's).
 // A flicker is worked out from the shared clock and the light's own key (`src/world/lightFlicker.ts`), so every browser
 // flickers alike with nothing sent.
 //
@@ -45,7 +46,8 @@ export interface LightSpec {
   reach?: number;
   falloff?: number;
   cone?: [number, number];
-  shadow?: true;
+  /** Its shadow taken from it; absent, it has one as every lamp has. */
+  shadow?: false;
   flicker?: LightFlicker;
 }
 
@@ -129,7 +131,7 @@ export function readLightSpec(o: Record<string, unknown>): LightSpec | string {
   }
   if (o.shadow !== undefined) {
     if (o.shadow !== true && o.shadow !== false) return 'its shadow is true or false';
-    if (o.shadow) out.shadow = true;
+    if (!o.shadow) out.shadow = false;
   }
   if (o.flicker !== undefined) {
     const f = o.flicker as Record<string, unknown> | null;
@@ -152,7 +154,7 @@ export function lightSpecFields(s: LightSpec): Record<string, unknown> {
   if (s.reach !== undefined) out.reach = s.reach;
   if (s.falloff !== undefined) out.falloff = s.falloff;
   if (s.cone) out.cone = [...s.cone];
-  if (s.shadow) out.shadow = true;
+  if (s.shadow === false) out.shadow = false;
   if (s.flicker) out.flicker = { ...s.flicker };
   return out;
 }

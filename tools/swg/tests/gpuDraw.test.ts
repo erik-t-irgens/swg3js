@@ -165,6 +165,7 @@ if (process.argv.includes('--alloc')) {
   }
   // The doorways of two houses queued and passed as a frame does it, the pass itself (three's, and the log's line) left out.
   GPU.webgpu = true;
+  GPU.rt = { lampRound: { may: false } } as Any;
   const portals: Any = new PortalRenderer({ shadowMap: {}, state: {}, info: { render: {} } } as Any);
   portals.pass = () => undefined;
   const camera = new THREE.PerspectiveCamera();
@@ -1241,7 +1242,7 @@ if (process.argv.includes('--alloc')) {
   /** One frame, or a few: the pixels and the calls the last one left. */
   const frames = (gpu: boolean, view: Any, houses: Any[], n = 1, backwards = false): Any => {
     GPU.webgpu = gpu;
-    GPU.rt = { bones: { frame: nothing }, motion: { frame: nothing }, morphBake: { frame: nothing }, bundles: { frame: nothing, pass: nothing }, standIns: { depthReset: () => new THREE.MeshBasicMaterial() } } as Any;
+    GPU.rt = { bones: { frame: nothing }, motion: { frame: nothing }, morphBake: { frame: nothing }, bundles: { frame: nothing, pass: nothing }, lampRound: { may: false }, standIns: { depthReset: () => new THREE.MeshBasicMaterial() } } as Any;
     const s = card();
     try {
       s.portals = new PortalRenderer(s);

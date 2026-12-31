@@ -54,6 +54,7 @@ import type { AimLine } from './evade.ts';
 import { MobileManager } from './mobiles/manager';
 import type { Mobile } from './mobiles/mobile';
 import { MobileAssets } from './mobiles/assets';
+import { standsAside } from './mobiles/shade.ts';
 import { MobileCatalogue } from './mobiles/catalogue';
 import { scratchWanted } from './spawnSeed.ts';
 import { DayCycle } from './daycycle';
@@ -154,7 +155,7 @@ import { cellOfLiving, doorwayNav } from './nav/doorway.ts';
 import { LEDGER_WORLD, PLAYER_SHOT_FROM, noteLanded, playerMiddle } from './aiLedger.ts';
 import { Doors, galleryDoorStyles, type DoorView } from './doors.ts';
 import { DEFAULT_POOL, INTERIOR_LIGHT_CAP, ROOM_LIGHT_TUNE, planRoomLights, type PoolShape, type RoomLightsPlanned } from './roomLights.ts';
-import { LightClock, RoomLightPool, sameShape } from './roomLightPool.ts';
+import { LightClock, ROOM_POOL_SPOTS, RoomLightPool, sameShape } from './roomLightPool.ts';
 import { NO_LIGHT_EDITS, RoomLightEdits, type AttachedRoomLight } from './roomLightEdits.ts';
 import type { LightRow } from './editFiles/lightsFile.ts';
 import { InstanceLocks } from './instances.ts';
@@ -197,8 +198,11 @@ import { fillRoomLightFx } from './roomLightFx.ts';
 import { ParticleEffects, type EffectHandle, type EffectSounds } from './particles';
 import { EngineLook } from '../vehicles/engineLook.ts';
 import { LAMP_FEED } from '../sky/air/lampAir.ts';
+import { lampSolid } from './lamps/casters.ts';
 import { lampOf } from './lamps/lampEffects.ts';
+import { LampHolds } from './lamps/lampHolds.ts';
 import { Lamps } from './lamps/lamps.ts';
+import { LAMP_TUNE } from './lamps/lampTune.ts';
 import { standOutdoorLights } from './lamps/outdoorLights.ts';
 import type { EngineShow } from '../vehicles/engineThrust.ts';
 import { Ambience, type AmbienceContext, type BedRow, type RoomRow } from '../audio/ambience.ts';
@@ -1402,7 +1406,7 @@ export class World {
   private interiorLightsFor: { building: Building; cell: number } | null = null;
   /**
    * The pool those lights are (Map-maker II's wave of the rooms' lights, `roomLightPool.ts`): its eight points, parallel and
-   * ambient are the ones above, its other slots the Graphics page's two settings', made only behind a screen or a curtain.
+   * ambient are the ones above, its spots and its lamps' shadows the Graphics page's two settings', made only behind a screen or a curtain.
    */
   readonly roomPool: RoomLightPool;
   /** The lights files in force (this world's and the shared one, `roomLightEdits.ts`), as the last landing left them. */
@@ -8215,9 +8219,13 @@ export class World {
     // A plant standing in a room wears the materials its model wears outdoors: each rooms pass puts the leaf cards on
     // the rooms' own light and holds the flora still (`setCardRoomPass`, `setSwayRoomPass`).
     portals.roomPass = roomPassLeaves;
-    // The rooms' pool's casting slots (Map-maker II's wave of the rooms' lights): their maps drawn by a shadow pass of their
-    // own with the lit building's rooms (`renderRoomShadows`), and every one of them drawn into by the warm-up's stand-ins.
-    portals.roomShadows = this.roomPool;
+    // The rooms' lamps read their shadows off the portal renderer's one sheet, which only WebGPU draws.
+    if (GPU.webgpu) {
+      const shades = GPU.rt!.lampShades;
+      shades.read(portals.lampSheet);
+      portals.lampSheet.swap = shades.swap;
+      this.roomPool.useShadows({ sheet: portals.lampSheet, node: (row) => shades.node(row), hold: (cell, x, y, z, range) => this.lampHolds.of(this.interiorLightsFor!.building.model, { x, y, z, range, cell }) });
+    }
     // The world pass drawn from inside a building may leave out what these hold when it misses the
     // exits: the placed objects' instanced meshes hang off the scene, the ground's chunks and far tiles off its root.
     if (!portals.narrowParents.includes(this.scene)) portals.narrowParents.push(this.scene, this.chunkRoot);
@@ -8242,9 +8250,6 @@ export class World {
         }
       },
     };
-    // And round the rooms' own shadow pass (Map-maker II's wave of the rooms' lights): the batches alone, so a source a batch
-    // takes is drawn into a room lamp's map by the batch and never both; the sun's holds are told nothing (none of theirs drew).
-    portals.roomShadowHooks = { before: () => batches.around(), after: () => batches.restore() };
     // The sun, sky light and their shadows stay on the world layer: rooms are lit by their own
     // lights, as in the client, and never by sunlight through the walls.
     if (!shadows || this.csm) return;
@@ -9273,7 +9278,8 @@ export class World {
    * the shadow cascades now rather than at the next quarter-second scan, its textures are
    * uploaded a few a frame, and its programs are compiled for every pass that draws it.
    *
-   * Every mesh under `root` is left casting and receiving, and never frustum-culled on its own:
+   * Every mesh under `root` is left casting (a body's pieces through the one shape they are poured into,
+   * `mobiles/shade.ts`) and receiving, and never frustum-culled on its own:
    * a converted actor's meshes sit wherever their GLB put them under the model root, so three's
    * per-mesh sphere is not what anyone wants; the whole actor is culled as one group instead.
    */
@@ -9283,7 +9289,7 @@ export class World {
     root.traverse((o) => {
       const mesh = o as THREE.Mesh;
       if (!mesh.isMesh || !mesh.material) return;
-      mesh.castShadow = true;
+      mesh.castShadow = !standsAside(mesh);
       mesh.receiveShadow = true;
       mesh.frustumCulled = false;
     });
@@ -11579,9 +11585,9 @@ export class World {
 
   /**
    * The rooms' pool's intensities while `dimRoomLights` holds them at nought: the lamps, then the parallel light and the ambient,
-   * then (Map-maker II's wave of the rooms' lights) every other slot of the shape and the parallel's casting twin.
+   * then the spots.
    */
-  private readonly roomLightsKept = new Float32Array(INTERIOR_LIGHT_CAP + 2 + 16);
+  private readonly roomLightsKept = new Float32Array(INTERIOR_LIGHT_CAP + 2 + ROOM_POOL_SPOTS);
 
   /**
    * The rooms' one pool of lights dimmed to nought (`on`) for one pass, and put back as it was (`!on`): what
@@ -11601,35 +11607,26 @@ export class World {
       kept[INTERIOR_LIGHT_CAP + 1] = this.interiorAmbient.intensity;
       this.interiorParallel.intensity = 0;
       this.interiorAmbient.intensity = 0;
-      this.dimExtra(true);
+      this.dimSpots(true);
       return;
     }
     for (let i = 0; i < n; i++) lamps[i].intensity = kept[i];
     this.interiorParallel.intensity = kept[INTERIOR_LIGHT_CAP];
     this.interiorAmbient.intensity = kept[INTERIOR_LIGHT_CAP + 1];
-    this.dimExtra(false);
+    this.dimSpots(false);
   };
 
-  /** The pool's other slots dimmed and put back with the rest (`dimRoomLights`): by index into the kept intensities, nothing made. */
-  private dimExtra(on: boolean): void {
-    const pool = this.roomPool;
-    if (!pool.pointShadows.length && !pool.spots.length && !pool.spotShadows.length) return;
-    let k = INTERIOR_LIGHT_CAP + 2;
-    k = this.dimList(pool.pointShadows, k, on);
-    k = this.dimList(pool.spots, k, on);
-    this.dimList(pool.spotShadows, k, on);
-  }
-
-  private dimList(list: readonly THREE.Light[], from: number, on: boolean): number {
+  /** The pool's spots dimmed and put back with the rest (`dimRoomLights`): by index into the kept intensities, nothing made. */
+  private dimSpots(on: boolean): void {
     const kept = this.roomLightsKept;
-    let k = from;
-    for (let i = 0; i < list.length && k < kept.length; i++, k++) {
+    const spots = this.roomPool.spots;
+    for (let i = 0; i < spots.length; i++) {
+      const k = INTERIOR_LIGHT_CAP + 2 + i;
       if (on) {
-        kept[k] = list[i].intensity;
-        list[i].intensity = 0;
-      } else list[i].intensity = kept[k];
+        kept[k] = spots[i].intensity;
+        spots[i].intensity = 0;
+      } else spots[i].intensity = kept[k];
     }
-    return k;
   }
 
   /** The room the rooms' lights are lit for now, for the console: the player's own, the hint's, or none. */
@@ -12802,6 +12799,8 @@ export class World {
     // Lit for a hint, the pool is the hinted building's alone: every other building's rooms seen through a
     // door are drawn with it dimmed (`PortalRenderer.hintedLights`), as they were drawn with no hint.
     if (this.portals) this.portals.hintedLights.building = state !== null && state === hint ? state.building : null;
+    // The slider of how sharp a lamp's shadow is, moved: the sheet is made anew at that size, and no program with it.
+    if (this.portals && this.portals.lampSheet.side !== LAMP_TUNE.sharp) this.portals.lampSheet.setSide(LAMP_TUNE.sharp);
     const have = this.interiorLightsFor;
     // Planned again when the room changes, when an edit of the lights files lands or the tune moves (`roomPlanStale`,
     // `ROOM_LIGHT_TUNE.version`): an event's work, never a frame's. A frame only flickers and moves what is lit (`step`).
@@ -12840,6 +12839,9 @@ export class World {
     for (const a of attached) this.roomPool.follow(a.key, this.rowAttach.matrixOf(a.rowKey, a.index));
     if (this.roomPool.needsStep) this.stepRoomLights();
   }
+
+  /** What holds the lamps of the houses walked through (`lamps/lampHold.ts`): a lamp's own body or the ceiling it hangs in must not shade it. */
+  readonly lampHolds = new LampHolds(lampSolid);
 
   /**
    * A frame of the lit room's lights: the shared clock (the weather's own walked clock, so every browser flickers alike) written
@@ -12918,6 +12920,8 @@ export class World {
     eye[0] = camPos.x;
     eye[1] = camPos.y;
     eye[2] = camPos.z;
+    // (What the shadows of a room's lamps come and go by.)
+    if (this.portals) this.portals.lampSheet.step[0] += dt;
     lamps.dt = dt;
     if (lamps.count > 0) {
       this.readWalk();
@@ -12964,8 +12968,8 @@ export class World {
 
   /**
    * The rooms' lights as the console reads them (`__debug.roomLights()`): the room lit (its model, cell and name, its copy key),
-   * the pool's shape, every slot lit (its kind, what it holds, its cell, its intensity planned and now, whether it casts), the
-   * plan (the ambient, the parallel, the lamps by slot and what was left out and why), the rows of the lit copy that name a
+   * the pool's shape, every slot lit (its kind, what it holds, its cell, its intensity planned and now, its shadow and what holds
+   * its lamp), the plan (the ambient, the parallel, the lamps by slot and what was left out and why), the rows of the lit copy that name a
    * room no longer there, and the files as read.
    */
   roomLightsReport(): Record<string, unknown> {
@@ -12973,7 +12977,7 @@ export class World {
     const p = this.roomPlan;
     const r3 = (v: number): number => Math.round(v * 1000) / 1000;
     const cells = lit?.building.model.def.cells ?? [];
-    const lamp = (l: { key: string; cell: number; at3: number; range: number; shadow: boolean; asked: boolean; flicker: number }) => ({ key: l.key, cell: l.cell, at3: r3(l.at3), range: r3(l.range), ...(l.asked ? { shadow: l.shadow ? 'cast' : 'asked, none free' } : {}), ...(l.flicker ? { flicker: l.flicker } : {}) });
+    const lamp = (l: { key: string; cell: number; at3: number; range: number; shadow: boolean; flicker: number }) => ({ key: l.key, cell: l.cell, at3: r3(l.at3), range: r3(l.range), ...(l.shadow ? {} : { shadow: false }), ...(l.flicker ? { flicker: l.flicker } : {}) });
     const e = this.roomLightEdits;
     return {
       room: lit ? { model: lit.building.model.def.id, cell: lit.cell, name: cells.find((c) => c.index === lit.cell)?.name ?? '', copy: this.copyKeyOf(lit.building), template: lit.building.template } : null,
@@ -12982,14 +12986,13 @@ export class World {
       plan: p
         ? {
             ambient: p.ambient.map(r3),
-            parallel: p.parallel ? { key: p.parallel.key, cell: p.parallel.cell, scale: r3(p.parallel.scale), ...(p.parallel.asked ? { shadow: p.parallel.shadow ? 'cast' : 'asked, none free' } : {}) } : null,
+            parallel: p.parallel ? { key: p.parallel.key, cell: p.parallel.cell, scale: r3(p.parallel.scale) } : null,
             points: p.points.map(lamp),
-            pointShadows: p.pointShadows.map(lamp),
             spots: p.spots.map(lamp),
-            spotShadows: p.spotShadows.map(lamp),
             left: { ...p.left },
           }
         : null,
+      holds: { ...this.lampHolds.stats },
       stale: this.roomPlanStaleRows.map((r) => `${r.id}: names room ${r.cell} "${r.room}", which this building's cell ${r.cell} is not`),
       files: { world: { said: this.lightsFileInfo.world, rows: e.world.length, outdoor: e.outdoor.length }, all: { said: this.lightsFileInfo.all, rows: e.all.length } },
       tune: { ...ROOM_LIGHT_TUNE },
@@ -13937,11 +13940,8 @@ export class World {
     if (this.interiorLightsFor) {
       e += lumOf(this.interiorAmbient.color) * this.interiorAmbient.intensity + lumOf(this.interiorParallel.color) * this.interiorParallel.intensity;
       for (const l of this.interiorPoints) if (l.intensity > 0) e += pointIrradiance(lumOf(l.color), l.intensity, l.position.distanceTo(p), reach, l.decay);
-      // The pool's other slots (Map-maker II's wave of the rooms' lights), a spot taken as a point: an estimate that errs high.
-      const pool = this.roomPool;
-      for (const l of pool.pointShadows) if (l.intensity > 0) e += pointIrradiance(lumOf(l.color), l.intensity, l.position.distanceTo(p), reach, l.decay);
-      for (const l of pool.spots) if (l.intensity > 0) e += pointIrradiance(lumOf(l.color), l.intensity, l.position.distanceTo(p), reach, l.decay);
-      for (const l of pool.spotShadows) if (l.intensity > 0) e += pointIrradiance(lumOf(l.color), l.intensity, l.position.distanceTo(p), reach, l.decay);
+      // The spots, each taken as a point: an estimate that errs high.
+      for (const l of this.roomPool.spots) if (l.intensity > 0) e += pointIrradiance(lumOf(l.color), l.intensity, l.position.distanceTo(p), reach, l.decay);
     }
     return e;
   }

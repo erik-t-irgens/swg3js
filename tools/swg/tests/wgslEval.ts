@@ -1,6 +1,7 @@
 // A fragment program's own text run in node, a pixel at a time: the WGSL three writes for one of the game's graphs (`wgslBuild.ts`),
 // read by its own grammar and worked out over plain numbers, vectors and matrices, as `wgslRun.ts` does for the land shadow's few
-// lines. For a program of arithmetic alone: a picture is what the test answers for it. Not a test itself.
+// lines. For a program of arithmetic alone: a picture is what the test answers for it. The functions a program carries beside its
+// entry are run too, called by it or by the test (`functionOf`), their loops with them. Not a test itself.
 //
 // Numbers are doubles, so the last bits differ from the card's. What is no number here is none there: a card may write anything
 // for it (three's own `max(colour, 0)` made it black, which is how one belt's band came to be drawn as nothing).
@@ -33,10 +34,14 @@ const CALLS: Record<string, (...a: Value[]) => Value> = {
   min: each(Math.min),
   mix: each((a, b, t) => a * (1 - t) + b * t),
   pow: each(Math.pow),
+  sign: each(Math.sign),
   sin: each(Math.sin),
   sqrt: each(Math.sqrt),
+  step: each((edge, x) => (x >= edge ? 1 : 0)),
   clamp: each((x, a, b) => Math.min(Math.max(x, a), b)),
   dot,
+  i32: each(Math.trunc),
+  u32: each(Math.trunc),
   cross: (a, b) => {
     const [p, q] = [a as number[], b as number[]];
     return [p[1] * q[2] - p[2] * q[1], p[2] * q[0] - p[0] * q[2], p[0] * q[1] - p[1] * q[0]];
@@ -62,6 +67,27 @@ const BINARY: Record<string, (a: number, b: number) => number | boolean> = {
 };
 const LEVELS = [['||'], ['&&'], ['==', '!='], ['<', '>', '<=', '>='], ['+', '-'], ['*', '/']];
 
+const TOKENS = /\d+\.?\d*(?:[eE][-+]?\d+)?[fu]?|[A-Za-z_]\w*(?:<[^<>;(){}]*>)?|<=|>=|==|!=|&&|\|\||\+\+|[-+*/<>=!(){},;.:[\]]/g;
+const tokensOf = (text: string): string[] => text.replace(/\/\/[^\n]*/g, '').match(TOKENS) ?? [];
+
+/** A function a program carries: what it is handed, by name, and its body. */
+interface Carried {
+  names: string[];
+  body: string[];
+}
+
+/** Every function of `wgsl` with a name of its own, the entry aside. */
+function carriedBy(wgsl: string): Map<string, Carried> {
+  const out = new Map<string, Carried>();
+  for (const m of wgsl.matchAll(/^fn (\w+) ?\(([^)]*)\)[^{]*\{/gm)) {
+    let deep = 1;
+    let end = m.index + m[0].length;
+    for (; deep > 0 && end < wgsl.length; end++) deep += wgsl[end] === '{' ? 1 : wgsl[end] === '}' ? -1 : 0;
+    out.set(m[1], { names: [...m[2].matchAll(/(\w+) ?:/g)].map((n) => n[1]), body: tokensOf(wgsl.slice(m.index + m[0].length - 1, end)) });
+  }
+  return out;
+}
+
 /** What a run answered: the pixel's colour, how many calls of each name were worked out, every number that was none, by the name it was kept under, and whatever else the text kept, by its name. */
 export interface Ran {
   colour: number[];
@@ -79,12 +105,32 @@ export interface Ran {
  */
 export function pixelOf(wgsl: string, more: Readonly<Record<string, (...a: Value[]) => Value>> = {}): (given: Readonly<Record<string, Value>>) => Ran {
   const at = wgsl.search(/@fragment\b/);
-  const body = wgsl.slice(wgsl.indexOf('{', at));
-  const tokens = body.replace(/\/\/[^\n]*/g, '').match(/\d+\.?\d*(?:[eE][-+]?\d+)?[fu]?|[A-Za-z_]\w*(?:<[^<>;(){}]*>)?|<=|>=|==|!=|&&|\|\||[-+*/<>=!(){},;.]/g) ?? [];
+  const tokens = tokensOf(wgsl.slice(wgsl.indexOf('{', at)));
+  const carried = carriedBy(wgsl);
   return (given) => {
-    const scope: Scope = new Map(Object.entries(given));
     const calls: Record<string, number> = {};
     const none: string[] = [];
+    const r = run(tokens, given, null, carried, more, calls, none);
+    return { colour: r.scope.get('output.color') as number[], gone: r.gone, calls, none, kept: r.kept };
+  };
+}
+
+/**
+ * The function `name` that the program `wgsl` carries, run by itself: handed its own arguments in their order, and `given` for
+ * whatever else its text reads (its uniforms, by their own names).
+ */
+export function functionOf(wgsl: string, name: string, more: Readonly<Record<string, (...a: Value[]) => Value>> = {}): (given: Readonly<Record<string, Value>>, ...a: Value[]) => Value {
+  const carried = carriedBy(wgsl);
+  const f = carried.get(name);
+  if (!f) throw new Error(`wgslEval: the program carries no ${name}`);
+  return (given, ...a) => run(f.body, given, Object.fromEntries(f.names.map((n, k) => [n, a[k]])), carried, more, {}, []).answer!;
+}
+
+/** One body run, the entry's (`own` null) or that of a function the program carries, with its own arguments in `own`. */
+function run(tokens: string[], given: Readonly<Record<string, Value>>, own: Readonly<Record<string, Value>> | null, carried: Map<string, Carried>, more: Readonly<Record<string, (...a: Value[]) => Value>>, calls: Record<string, number>, none: string[]): { scope: Scope; gone: boolean; answer: Value | null; kept(name: string): Value } {
+  {
+    const scope: Scope = new Map(Object.entries({ ...given, ...own }));
+    let answer: Value | null = null;
     let gone = false;
     let i = 0;
     const next = (): string => tokens[i++];
@@ -125,6 +171,10 @@ export function pixelOf(wgsl: string, more: Readonly<Record<string, (...a: Value
           return all.length === 1 ? new Array(VEC[name]).fill(all[0]) : all;
         }
         if (name === 'f32') return a[0];
+        // (A matrix is its columns.)
+        if (name === 'mat4x4') return a as unknown as Value;
+        const f = more[name] ? undefined : carried.get(name);
+        if (f) return run(f.body, given, Object.fromEntries(f.names.map((n, k) => [n, a[k]])), carried, more, calls, none).answer!;
         const call = more[name] ?? CALLS[name];
         if (!call) throw new Error(`wgslEval: no ${name} here`);
         return call(...a);
@@ -143,9 +193,16 @@ export function pixelOf(wgsl: string, more: Readonly<Record<string, (...a: Value
     };
     const after = (): Value => {
       let v = atom();
-      while (tokens[i] === '.') {
-        next();
-        v = parts(v, next());
+      while (tokens[i] === '.' || tokens[i] === '[') {
+        if (next() === '[') {
+          v = (v as unknown as Value[])[tree(0) as number];
+          if (v === undefined) throw new Error('wgslEval: read past the end of an array');
+          need(']');
+          continue;
+        }
+        const name = next();
+        // (An array of numbers goes by its uniform's name.)
+        if (name !== 'value') v = parts(v, name);
       }
       return v;
     };
@@ -173,14 +230,52 @@ export function pixelOf(wgsl: string, more: Readonly<Record<string, (...a: Value
     };
     const block = (): void => {
       need('{');
-      while (tokens[i] !== '}') line();
+      while (tokens[i] !== '}') {
+        line();
+        if (answer !== null) return;
+      }
       next();
     };
     const line = (): void => {
       const t = next();
       if (t === ';') return;
       if (t === 'return') {
+        // (The entry's own answer is its colour, which is read by its name.)
+        if (own === null) while (next() !== ';');
+        else answer = tree(0);
+        return;
+      }
+      if (t === 'var') {
+        const name = next();
+        need(':');
+        while (tokens[i] !== '=' && tokens[i] !== ';') next();
+        if (next() === '=') {
+          keep(name, tree(0));
+          need(';');
+        }
+        return;
+      }
+      if (t === 'for') {
+        need('(');
+        line();
+        const asks = i;
         while (next() !== ';');
+        const steps = i;
+        while (tokens[i] !== '{') next();
+        const body = i;
+        for (;;) {
+          i = asks;
+          if (!tree(0)) break;
+          i = body;
+          block();
+          if (answer !== null) return;
+          i = steps;
+          const name = next();
+          need('++');
+          scope.set(name, (kept(name) as number) + 1);
+        }
+        i = body;
+        skip();
         return;
       }
       // A pixel let go: the text runs on, and what it comes to is written nowhere.
@@ -193,6 +288,7 @@ export function pixelOf(wgsl: string, more: Readonly<Record<string, (...a: Value
         let done = !!tree(0);
         if (done) block();
         else skip();
+        if (answer !== null) return;
         while (tokens[i] === 'else') {
           next();
           const asks = tokens[i] === 'if';
@@ -201,6 +297,7 @@ export function pixelOf(wgsl: string, more: Readonly<Record<string, (...a: Value
           if (asks && done) while (tokens[i] !== '{') next();
           if (yes) block();
           else skip();
+          if (answer !== null) return;
           done ||= yes;
         }
         return;
@@ -210,6 +307,10 @@ export function pixelOf(wgsl: string, more: Readonly<Record<string, (...a: Value
       if (tokens[i] === '.') {
         next();
         part = next();
+      } else if (tokens[i] === '[') {
+        next();
+        part = 'xyzw'[tree(0) as number];
+        need(']');
       }
       need('=');
       const v = tree(0);
@@ -224,6 +325,6 @@ export function pixelOf(wgsl: string, more: Readonly<Record<string, (...a: Value
       }
     };
     block();
-    return { colour: scope.get('output.color') as number[], gone, calls, none, kept };
-  };
+    return { scope, gone, answer, kept };
+  }
 }

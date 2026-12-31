@@ -17,6 +17,7 @@ import { resetWindows } from './drag.ts';
 import { compilerVerdict, verdictNote } from '../core/shaderWatch.ts';
 import { shapeDetailTopKm } from '../world/horizon/shapeWindow.ts';
 import { MOVE_TUNE } from '../anim/moveTune.ts';
+import { LAMP_SHADOWS } from '../world/lamps/lampTune.ts';
 
 // The Interface page's knobs and the rebind note live in `hudPage.ts` so that a node test can read
 // them without a browser; they are theirs to change and everything else's to import from here. The
@@ -243,7 +244,7 @@ const GRAPHICS: { title: string; knobs: readonly Knob[] }[] = [
       { key: 'shadowSoftness', label: 'Shadow softness', hint: 'Blur in map texels: 1 crisp, 3 soft.', kind: 'range', min: 1, max: 3, step: 0.1, format: (v) => v.toFixed(1) },
       { key: 'shadowCasterRadius', label: 'Smallest shadow caster', hint: 'Placed buildings and props at least this big (radius, metres) cast, what players put down included; trees and plants follow the Flora switches. Larger leaves out the small props, saving a draw call per cascade each.', kind: 'range', min: 0.5, max: 8, step: 0.1, format: (v) => `${v.toFixed(1)} m` },
       { key: 'roomLightSpots', label: 'Room lamps (spots)', hint: 'How many lamps with a cone a room can light beside its eight round lights: what the world editor puts down as a spot needs one. Every room shader is longer for each, and moving this builds them all again behind a short loading screen. 0 is the rooms as the game lit them.', kind: 'select', options: [{ value: 0, label: 'None' }, { value: 1, label: '1' }, { value: 2, label: '2' }, { value: 4, label: '4' }] },
-      { key: 'roomLightShadows', label: 'Room light shadows', hint: 'How many of a room\'s round lights and spots may cast a shadow, where the world editor asked one to (a room\'s sunlight never casts). A round light casting draws the room six times a frame, a spot once, so each is costly; moving this builds every room shader again behind a short loading screen. 0: none cast, the light lit all the same.', kind: 'select', options: [{ value: 0, label: 'None' }, { value: 1, label: '1' }, { value: 2, label: '2' }] },
+      { key: 'roomLightShadows', label: 'Room light shadows', hint: 'How many of the lamps in a room have a shadow at once: people, tables, pillars and walls then stop their light. The brightest near you come first, and the others light as they did. In a cantina full of guests 8 lamps cost about 1.6 ms of the processor and 0.9 ms of the graphics card a frame, 2 lamps 1.2 and 0.4; in a small house 0.4 and 0.2. They take 16, 32 or 56 MB. Needs Shadows on. Moving this builds the rooms\' shaders again behind a loading screen: up to two minutes the first time, seconds after that.', kind: 'select', options: LAMP_SHADOWS.map((n) => ({ value: n, label: n === 0 ? 'None' : String(n) })) },
     ],
   },
   {

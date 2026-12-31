@@ -699,6 +699,9 @@ async function applyLayers(target: AnimatedSurfaces, m: THREE.Material, says: Sw
   m.userData.swgLayers = id;
 }
 
+/** What a water shader is named by. Beside the function and not in it: a pattern written in a function is made at every call, and the lamps' shadows ask of every piece of a room every frame. */
+const BLENDED_WATER = /(^|[/_])wter_|water/i;
+
 /**
  * A blended surface of water on an ordinary model: a statue fountain's basin (`wter_aqua`, drawn by
  * `water.eft`), the Nightsister dungeon's pool. The converter gives `noShadow` to additive and
@@ -707,7 +710,7 @@ async function applyLayers(target: AnimatedSurfaces, m: THREE.Material, says: Sw
  * shadow, and so must an opaque prop that merely has "water" in its name (a canister of it).
  */
 export function isBlendedWater(m: THREE.Material): boolean {
-  return m.transparent && /(^|[/_])wter_|water/i.test(m.name);
+  return m.transparent && BLENDED_WATER.test(m.name);
 }
 
 /**

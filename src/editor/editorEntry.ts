@@ -1487,6 +1487,7 @@ export class Editor {
       shape: () => w.roomPoolShape,
       plan: () => w.roomPlan,
       planVersion: () => w.roomPlanVersion,
+      shadowOf: (key) => w.roomPool.shadowOf(key),
       // The record handed whole: six numbers across a call a frame of a hold would each be boxed wherever it is left out.
       live: (l) => w.roomLightLive(l),
       attached: () => w.rowAttach.lightList(),

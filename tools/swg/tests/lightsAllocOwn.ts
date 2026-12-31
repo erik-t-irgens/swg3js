@@ -6,7 +6,7 @@
 // cleanest of three kept.
 //
 // The paths: `pool` (the world's frame of the lit room's lights: its clock taken from the frame's one read of the shared
-// clock, four flickers, a light following a matrix, the hand's light), and the lights tool's frame --
+// clock, four flickers, a light following a matrix, the hand's light, a lamp whose shadow waits), and the lights tool's frame --
 // `tool` (its markers, a light picked and its gizmo), `lift` (F held raising it), `turn` (R held turning it), `tip` (Shift+R
 // held tipping it), `drag` (the gizmo's ground square dragged) and `spotLive` (F held on a spot, the pool carrying a spot
 // live, its target moved a frame).
@@ -20,6 +20,8 @@ import { LightClock, RoomLightPool, roomPoolShape } from '../../../src/world/roo
 import { planRoomLights, type PoolShape, type RoomLightsPlanned } from '../../../src/world/roomLights.ts';
 import { RoomLightEdits } from '../../../src/world/roomLightEdits.ts';
 import { readLightRow, type LightRow } from '../../../src/world/editFiles/lightsFile.ts';
+import type { Held } from '../../../src/world/lamps/lampHolds.ts';
+import { LampSheet } from '../../../src/world/lamps/lampSheet.ts';
 import { EditorLights, type LightsBuilding, type LightsHost } from '../../../src/editor/editorLights.ts';
 import { toolFrame, type ToolDraw } from '../../../src/editor/tools.ts';
 import { screenView } from '../../../src/editor/gizmo.ts';
@@ -75,7 +77,7 @@ const ROWS = {
   ] as LightRow[],
   all: [] as LightRow[],
 };
-const SHAPE: PoolShape = roomPoolShape(2, 1);
+const SHAPE: PoolShape = roomPoolShape(2, 2);
 
 // ---- The pool, lit by that plan in a scene of its own. ----
 
@@ -83,6 +85,11 @@ const scene = new THREE.Scene();
 const points = Array.from({ length: 8 }, () => new THREE.PointLight(0xffffff, 0, 1, 2));
 const pool = new RoomLightPool(points, new THREE.DirectionalLight(0xffffff, 0), new THREE.AmbientLight(0xffffff, 0));
 pool.setShape(SHAPE, scene, 1);
+// Its lamps' shadows as the world hands them in, the sheet the game's own. One lamp's hold is never worked out, so every frame looks at those that wait.
+const sheet = new LampSheet();
+const HELD: Held = { ready: true, none: false, near: 0.1, x: 0, y: 0, z: 0, before: 1, after: 1 };
+const LATE: Held = { ready: false, none: false, near: 0.1, x: 0, y: 0, z: 0, before: 0, after: 0 };
+pool.useShadows({ sheet, node: () => null, hold: (_cell, x) => (x === 3 ? LATE : HELD) });
 const edits = new RoomLightEdits(ROWS.world, ROWS.all).forRoom(B.copy, B.model, CELLS);
 const plan = planRoomLights(CELLS, 1, 0.18, pool.shape, edits) as RoomLightsPlanned;
 const cells = new Array(8).fill(-1);

@@ -1,5 +1,6 @@
-// The lamps' frames make nothing: `lampsAllocOwn.ts`'s two, the record's step over 1,600 lamps and the look over a room's things for the
-// casting lamps, each run in twelve processes at once, each process asserted under 0.05 bytes a frame with no collection.
+// The lamps' frames make nothing: `lampsAllocOwn.ts`'s three, the record's step over 1,600 lamps, the look over a room's things for the lamps
+// that have shadows with the round that draws their windows, and the pass that draws the lamps, each run in twelve processes at once, each
+// process asserted under 0.05 bytes a frame with no collection.
 //
 // Run: node tools/swg/tests/lampsAlloc.test.ts
 import assert from 'node:assert/strict';
@@ -45,7 +46,7 @@ const run = (path: string) =>
   });
 for (const [path, says, fair] of [
   ['record', (a: Answer) => `the record's frame over ${a.of} lamps, ${a.did} of them in the picture, more in reach than there are places on ${a.over} frames`, (a: Answer) => a.of === 1600 && a.did > 50 && a.over! > 1000],
-  ['shadows', (a: Answer) => `the look over ${a.of} things for two casting lamps, ${a.did} maps drawn in a hundred frames`, (a: Answer) => a.of > 900 && a.did > 20 && a.did < 180],
+  ['shadows', (a: Answer) => `the look over ${a.of} things for four lamps' windows and a spot's, ${a.did} windows drawn in a hundred frames`, (a: Answer) => a.of > 900 && a.did > 100 && a.did < 1000],
   ['glow', (a: Answer) => `the pass that draws them, ${a.of} lamps in the picture, ${a.did} frames of a hundred`, (a: Answer) => a.of > 300 && a.did === 100],
 ] as const) {
   const all = await Promise.all(Array.from({ length: 12 }, () => run(path)));

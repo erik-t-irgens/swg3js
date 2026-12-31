@@ -544,7 +544,7 @@ import { readLightsFile, type LightRow } from './world/editFiles/lightsFile.ts';
 import { roomPoolShape, sameShape, tuneRoomLights } from './world/roomLightPool.ts';
 import { roomLightDialsFor } from './world/roomLightDials.ts';
 import { lampDialsFor, tuneLamps } from './world/lamps/lampDials.ts';
-import { LAMP_TUNE } from './world/lamps/lampTune.ts';
+import { LAMP_TUNE, lampShadowsFor } from './world/lamps/lampTune.ts';
 import { readPeopleFile, type PlacedPersonRow } from './story/placedPeople.ts';
 import { ZONE_TUNE } from './world/mobiles/lairs.ts';
 import { makeRemovalEdits } from './world/removalEdits.ts';
@@ -4714,9 +4714,9 @@ class App {
        * drift } }`, `{ remove }` and its own numbers in `{ tune }`.
        */
       /**
-       * The lamps (`src/world/lamps/`): how many the world has, how many of them burn, how many the picture has and by what hour, and how many of
-       * the rooms' casting lamps' maps were drawn and kept since the start. `{ tune: { glow, lamp, sunDeg, far, flames, late } }` moves the
-       * sliders' numbers (never saved).
+       * The lamps (`src/world/lamps/`): how many the world has, how many of them burn, how many the picture has and by what hour, and the sheet
+       * of the rooms' lamps' shadows with who holds its pictures. `{ tune: { glow, lamp, sunDeg, far, flames, dark, soft, sharp, windows } }`
+       * moves the sliders' numbers (never saved).
        */
       lamps: (opts?: { tune?: Record<string, unknown> }) => {
         const said = opts?.tune ? tuneLamps(opts.tune) : [];
@@ -4724,21 +4724,21 @@ class App {
       },
       /**
        * The rooms' lights (Map-maker II's wave of the rooms' lights): with nothing, the room lit (its model, cell, name and
-       * copy key), the pool's shape, every slot lit (what it holds, its cell, its intensity planned and now, whether it casts),
-       * the plan (the ambient, the parallel, the lamps by slot and what was left out and why), the rows naming a room no longer
-       * there, the files as read and the dials. `{ tune: { lightScale, ambientScale, ambientFloor, parallel, parallelBack,
-       * flicker: {...}, shadow: {...} } }` moves the dials (never saved); `{ pool: { spots, shadows } }` builds the pool again
+       * copy key), the pool's shape, every slot lit (what it holds, its cell, its intensity planned and now, its shadow and what
+       * holds its lamp), the plan (the ambient, the parallel, the lamps by slot and what was left out and why), the rows naming a
+       * room no longer there, the files as read and the dials. `{ tune: { lightScale, ambientScale, ambientFloor, parallel,
+       * parallelBack, flicker: {...} } }` moves the dials (never saved); `{ pool: { spots, shadows } }` builds the pool again
        * behind a curtain (the Graphics page's two settings, in memory). On the dev server every other key is the world editor's
        * lights tool (`arm`, `scope`, `preset`, `hang`, `put`, `pick`, `move`, `turn`, `tip`, `set`, `fill`, `dup`, `remove`).
        */
       roomLights: async (opts?: Record<string, unknown>) => {
         const o = opts ?? {};
         const said: string[] = [];
-        if (o.tune !== undefined) said.push(...tuneRoomLights(o.tune, this.world.roomPool));
+        if (o.tune !== undefined) said.push(...tuneRoomLights(o.tune));
         const pool = o.pool as { spots?: unknown; shadows?: unknown } | undefined;
         if (pool && typeof pool === 'object') {
           if (typeof pool.spots === 'number') this.settings.roomLightSpots = Math.max(0, Math.min(4, Math.round(pool.spots)));
-          if (typeof pool.shadows === 'number') this.settings.roomLightShadows = Math.max(0, Math.min(2, Math.round(pool.shadows)));
+          if (typeof pool.shadows === 'number') this.settings.roomLightShadows = lampShadowsFor(pool.shadows);
           said.push(await this.applyRoomLightPool());
           this.menu.redrawGraphics();
         }
@@ -14462,7 +14462,8 @@ class App {
         this.player.rig?.character?.customizer?.setNormalScale(S.normalStrength, S.normalStrength);
         break;
       case 'shadows':
-        this.world.setShadowsEnabled(S.shadows);
+        // (Behind the rooms' lights' curtain while a room's lamps may have shadows, at once else.)
+        void this.applyRoomLightPool();
         break;
       case 'shadowMapSize':
       case 'shadowSoftness':
@@ -25398,7 +25399,7 @@ class App {
       untouched: st.unhideable,
       inTwoRooms: st.doorway,
       shown: { shadows: st.shownShadows, world: st.shownWorld, rooms: st.shownRooms },
-      passes: { shadows: st.passes[0], world: st.passes[1], rooms: st.passes[2], roomShadows: st.passes[3] },
+      passes: { shadows: st.passes[0], world: st.passes[1], rooms: st.passes[2] },
     };
     return {
       on: PORTAL_CULL.on,
@@ -26328,10 +26329,9 @@ class App {
     // compile (keyed on the empty light set of their own draws), never compiled synchronously on the frame that met
     // them nor by the world's own compile, which would key them on a pass's lights.
     fx.product<VelocityProduct>('velocity')?.setQueue((objects, label, urgent, own) => this.world.programJob(objects, label, urgent, own));
-    // The ambient occlusion takes the room pool's spots as spots and its casting points as points of their own where the
-    // session built any (Map-maker II's wave of the rooms' lights); with neither its program is the one it always was.
-    const shape = this.world.roomPoolShape;
-    fx.setRoomLights(shape.spots + shape.spotShadows, shape.pointShadows);
+    // The ambient occlusion takes the room pool's spots as spots where the session built any (Map-maker II's wave of the rooms'
+    // lights); with none its program is the one it always was.
+    fx.setRoomLights(this.world.roomPoolShape.spots);
     return fx;
   }
 
@@ -33454,14 +33454,18 @@ class App {
    * it), never on a live frame; with no world in (the select screen) at once, for the next arrival's screen to build with.
    * While a screen is up for anything else (an arrival, a travel, another curtain) its sweep may have built its programs
    * already, so the shape waits for it to lift and is then built behind a curtain of its own: set under a sweep that had
-   * run, every room program was rebuilt on the first frame after it.
+   * run, every room program was rebuilt on the first frame after it. The page's Shadows comes the same way while a room's lamps
+   * may have any, for it takes theirs with the sun's and every room program with them; with none it is moved at once, as ever.
    */
   private async applyRoomLightPool(): Promise<string> {
     const shape = roomPoolShape(this.settings.roomLightSpots, this.settings.roomLightShadows);
-    if (sameShape(shape, this.world.roomPoolShape)) return 'the rooms\' lights are built that way already';
+    const { shadows } = this.settings;
+    if (shape.shadows === 0 && this.world.roomPoolShape.shadows === 0) this.world.setShadowsEnabled(shadows);
+    if (sameShape(shape, this.world.roomPoolShape) && this.renderer.shadowMap.enabled === shadows) return 'the rooms\' lights are built that way already';
     if (!this.inWorld) {
+      this.world.setShadowsEnabled(shadows);
       this.world.setRoomLightPool(shape);
-      this.postfx?.setRoomLights(shape.spots + shape.spotShadows, shape.pointShadows);
+      this.postfx?.setRoomLights(shape.spots);
       return 'the rooms\' lights take it at the next arrival';
     }
     if (this.traveling) {
@@ -33473,13 +33477,15 @@ class App {
       void this.roomPoolWait;
       return 'the rooms\' lights are built again behind a screen of their own once the one up now lifts';
     }
-    const words = `${shape.spots + shape.spotShadows} spot slots, ${shape.pointShadows + shape.spotShadows} casting`;
+    const words = `${shape.spots} spots, ${shadows && shape.shadows > 0 ? `shadows from ${shape.shadows} lamps at once` : 'no lamp with a shadow'}`;
+    const made = this.madeProgramCount();
     const r = await this.lightPoolCurtain(words, async () => {
+      this.world.setShadowsEnabled(shadows);
       this.world.setRoomLightPool(shape);
-      this.postfx?.setRoomLights(shape.spots + shape.spotShadows, shape.pointShadows);
+      this.postfx?.setRoomLights(shape.spots);
       await this.postfx?.warmUp();
     });
-    const said = `the rooms' lights built again (${words}): ${r.compiled} programs built behind the screen, ${r.ms} ms`;
+    const said = `the rooms' lights built again (${words}): ${this.madeProgramCount() - made} programs built behind the screen, ${r.ms} ms`;
     this.messages.note(said);
     return said;
   }

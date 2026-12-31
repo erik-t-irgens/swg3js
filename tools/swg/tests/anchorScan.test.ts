@@ -83,6 +83,9 @@ const ALLOW: { file: string; has: string; why: string }[] = [
   // and besides only ages, strengths, shares of a life, a unit axis and a top's height over the ground.
   { file: 'src/sky/clouds/cloudMapGpu.ts', has: 'queue.writeBuffer(buf, (page + s0 * row) * 4, STORM_TABLE, page + s0 * row, first * row)', why: "the storm table's slots are camera-relative (each storm's core x and z from the camera, worked in doubles before the float, `writeSlot`), the rest ages, strengths, shares of a life, a unit axis and a top's height: no place measured from the world's middle reaches the card" },
   { file: 'src/sky/clouds/cloudMapGpu.ts', has: 'queue.writeBuffer(buf, page * 4, STORM_TABLE, page, (rows - first) * row)', why: "the storm table's wrapped second range, the same camera-relative slots as its first (each storm's core from the camera in doubles before the float, `writeSlot`): no place measured from the world's middle reaches the card" },
+  // The rooms' lamps' shadows: the camera less the eye of the first lamp with a window, the difference taken in doubles, and every other eye on the list less that same one.
+  { file: 'src/core/gpu/lampShade.ts', has: 'self.value.set(c[12] - sheet.eye[home]', why: "the camera less the place the list's eyes are told from, taken in doubles before the float (held by `lampShade.test.ts` ten kilometres from the middle): no place measured from the world's middle reaches the card" },
+  { file: 'src/core/gpu/lampShade.ts', has: '.onRenderUpdate((frame: Any, self: Any) => {', why: 'the same uniform, filled by the line above' },
   { file: 'src/core/gpu/gpuEngines.ts', has: 'self.value.set(c[12] - m[12], c[13] - m[13], c[14] - m[14])', why: "the eye less the place the engines' rows are told from, taken in doubles before the float (`eyeFromMesh`, held by `engineGraph.test.ts`), the rows themselves told from the eye: no place measured from the world's middle reaches the card" },
 ];
 

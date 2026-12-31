@@ -5,15 +5,14 @@
 //      `stepRoomLights`, `readWalk`, `setRoomLightPool`, `roomLightLive`, read out of `world.ts` as text and run over a stand-in
 //      world holding a real pool of real lights): a building of one of the world's own objects lit by its content key's copy
 //      rows, a permanent row's by `place/<id>`, a house put down in play by its model's rows alone, a building of another model
-//      by none of them; nothing planned again on a frame with nothing moved; the lit building handed to the rooms' shadow pass
-//      while a lamp casts; a light hung on a row lit in its own building's room alone and following its row; the frame's one
+//      by none of them; nothing planned again on a frame with nothing moved; the lit building handed to the lamps' round while
+//      lamps may have shadows; a light hung on a row lit in its own building's room alone and following its row; the frame's one
 //      read of the shared clock; a shared file landing with no world file; the pool's lights on the rooms' layer.
-//   2. The rooms' own shadow pass, run in a real `PortalRenderer` on a recording stand-in renderer: the lit building's rooms
-//      shown in it and never in the sun's, the lit casting slots' maps asked for and the sun's cascades held out of it and put
-//      back, run whatever the sun's pass did (a storm, inside with no exit in view), and every casting slot drawn into by the
-//      warm-up's shadow-only draw.
+//   2. The sun's shadow pass and what is in view, in a real `PortalRenderer` on a recording stand-in renderer: the lit
+//      building's rooms never shown in the sun's pass, no pass of three's for a room lamp, and whether any way out or any sky
+//      is in view from inside. (The lamps' own round is run in `lampShadows.test.ts`.)
 //   3. The effects' read of the pool (`fillRoomLightFx`) and the occlusion's uniforms (`fillRoomPoolUniforms`), from a pool lit
-//      with a casting point, a plain spot and a casting spot.
+//      with a point and two spots.
 //   4. A light hung on a row: the row reader keeps it (its place and turn, no size), `RowAttachments.lightList` lists it as its
 //      row stands and takes it away as its row goes, telling the world each time.
 //   5. The hand-overs only the page makes, pinned as text.
@@ -28,6 +27,7 @@ import * as THREE from 'three';
 import { DEFAULT_POOL, ROOM_LIGHT_TUNE, planRoomLights, type RoomLightCell } from '../../../src/world/roomLights.ts';
 import { LightClock, RoomLightPool, roomPoolShape } from '../../../src/world/roomLightPool.ts';
 import { NO_LIGHT_EDITS, RoomLightEdits } from '../../../src/world/roomLightEdits.ts';
+import { LAMP_TUNE } from '../../../src/world/lamps/lampTune.ts';
 import { readLightRow, type LightRow } from '../../../src/world/editFiles/lightsFile.ts';
 import { INTERIOR_LAYER, PortalRenderer } from '../../../src/world/portalRender.ts';
 import { fillRoomLightFx } from '../../../src/world/roomLightFx.ts';
@@ -75,7 +75,7 @@ const clock: Clock = {
     out.t = this.t;
   },
 };
-const WorldLines = new Function('ROOM_LIGHT_TUNE', 'planRoomLights', 'RoomLightEdits', 'NO_LIGHT_EDITS', 'sharedClock', 'THREE', 'INTERIOR_LAYER', `${js}\nreturn WorldLines;`)(ROOM_LIGHT_TUNE, planRoomLights, RoomLightEdits, NO_LIGHT_EDITS, clock, THREE, INTERIOR_LAYER) as { prototype: object };
+const WorldLines = new Function('ROOM_LIGHT_TUNE', 'LAMP_TUNE', 'planRoomLights', 'RoomLightEdits', 'NO_LIGHT_EDITS', 'sharedClock', 'THREE', 'INTERIOR_LAYER', `${js}\nreturn WorldLines;`)(ROOM_LIGHT_TUNE, LAMP_TUNE, planRoomLights, RoomLightEdits, NO_LIGHT_EDITS, clock, THREE, INTERIOR_LAYER) as { prototype: object };
 ok(NAMES.every((n) => typeof (WorldLines.prototype as Record<string, unknown>)[n] === 'function'), `the world's own ${NAMES.length} methods of the rooms' lights are read out of world.ts and run (${NAMES.join(', ')})`);
 
 const lamp = (x: number, y: number, z: number, col: [number, number, number] = [1, 0.9, 0.7]) => ({ type: 2, color: col, position: [x, y, z], direction: [0, 0, 1], attenuation: [1, 0.2, 0.01] });
@@ -153,7 +153,7 @@ type Self = Record<string, unknown> & {
 const attached: { key: string; rowKey: string; index: number; world: THREE.Matrix4; spec: object; inside: boolean }[] = [];
 const L0 = makeLights();
 const w = Object.create(WorldLines.prototype) as Self;
-const portalsStub = { hintedLights: { building: null as unknown }, roomShadowBuilding: null as unknown };
+const portalsStub = { hintedLights: { building: null as unknown }, roomShadowBuilding: null as unknown, lampSheet: { side: 0, setSide(n: number) { this.side = n; } } };
 Object.assign(w, {
   lightHint: { state: null },
   cellState: null,
@@ -230,22 +230,28 @@ const enter = (b: B): void => {
   ok(same(trace(L0), trace(want.L)), 'the candle flickered as the plan and its seed say at that moment');
 }
 
-// The pool's shape, its lights on the rooms' layer; the lit building handed to the rooms' shadow pass while a lamp casts.
+// The pool's shape, its lights on the rooms' layer; the lit building handed to the lamps' round while lamps may have shadows.
 {
   const before = (w.scene as THREE.Scene).children.length;
-  ok(w.setRoomLightPool(roomPoolShape(2, 1)) && (w.scene as THREE.Scene).children.length > before, "a shape with spots and a casting slot adds its lights to the world's scene");
+  const pool = w.roomPool as RoomLightPool;
+  const asked: string[] = [];
+  const held = { ready: true, none: false, near: 0.1, x: 0, y: 0, z: 0, before: 1, after: 1 };
+  const small = { row: new Float32Array(64), windows: 0, setLamps: (n: number) => void (small.windows = n * 8), askNone: () => void (asked.length = 0), ask: (_row: number, key: string) => void asked.push(key) };
+  pool.useShadows({ sheet: small, node: () => null, hold: () => held });
+  ok(w.setRoomLightPool(roomPoolShape(2, 0)) && (w.scene as THREE.Scene).children.length > before, "a shape with spots adds its lights to the world's scene");
+  ok(portalsStub.lampSheet.side === LAMP_TUNE.sharp, "the slider of how sharp a lamp's shadow is reaches the sheet");
   const added = (w.scene as THREE.Scene).children.filter((o) => (o as THREE.Light).isLight) as THREE.Light[];
-  ok(added.length === 3 && added.every((l) => l.layers.mask === 1 << INTERIOR_LAYER), `every light the shape adds is on the rooms' layer alone (${added.map((l) => l.layers.mask).join(', ')})`);
+  ok(added.length === 2 && added.every((l) => l.layers.mask === 1 << INTERIOR_LAYER), `every light the shape adds is on the rooms' layer alone (${added.map((l) => l.layers.mask).join(', ')})`);
   enter(W);
-  ok(portalsStub.roomShadowBuilding === null, 'with no light asking for a shadow no building is handed to the rooms\' shadow pass');
-  const asks = row({ id: 'lamp-s', kind: 'light', type: 'point', color: [1, 1, 1], brightness: 1, reach: 8, pos: [0, 3, 0], shadow: true });
-  w.setRoomLightRows([...ROWS_WORLD, asks], ROWS_ALL);
-  w.updateInteriorLights();
-  ok(portalsStub.roomShadowBuilding === W && (w.roomPool as RoomLightPool).litN === 1, "a lamp casting: the lit building is handed to the rooms' shadow pass, the lamp's slot listed for it");
-  w.setRoomLightRows(ROWS_WORLD, ROWS_ALL);
-  w.updateInteriorLights();
-  ok(portalsStub.roomShadowBuilding === null && (w.roomPool as RoomLightPool).litN === 0, 'and taken back once none casts');
+  ok(portalsStub.roomShadowBuilding === null && asked.length === 0, 'where no lamp may have a shadow no building is handed to their round and none is asked for');
+  w.setRoomLightPool(roomPoolShape(2, 4));
+  enter(W);
+  const lit = pool.report().filter((s) => s.kind !== 'parallel').map((s) => s.key);
+  ok(portalsStub.roomShadowBuilding === W && lit.length > 0 && asked.join() === lit.join(), `where they may, the lit building is handed over and every lamp lit is asked for (${asked.join(', ')})`);
   w.setRoomLightPool(DEFAULT_POOL);
+  enter(W);
+  ok(portalsStub.roomShadowBuilding === null, 'and taken back once none may');
+  pool.useShadows(null);
   ok((w.scene as THREE.Scene).children.length === before, 'the default shape again takes every light it added away');
 }
 
@@ -297,14 +303,13 @@ const enter = (b: B): void => {
   ok((w.roomLightEdits as RoomLightEdits).world.length === 4 && (w.roomLightEdits as RoomLightEdits).all.length === 0, "a world's own file in the world's place, the shared one's empty");
 }
 
-// ---- 2. The rooms' own shadow pass, in a real portal renderer. ----
+// ---- 2. The sun's shadow pass and what is in view, in a real portal renderer. ----
 
 interface Snap {
   scene: THREE.Object3D;
   shadow: boolean;
   /** The lights whose map this draw would make (three's own skip: `autoUpdate` or `needsUpdate`). */
   drew: THREE.Light[];
-  sunAuto: boolean[];
   interiorShown: boolean;
 }
 const sun = [0, 1, 2].map(() => {
@@ -338,11 +343,7 @@ const portalBuilding = (withDoor: boolean): Record<string, unknown> & { interior
 };
 {
   const snaps: Snap[] = [];
-  const L = makeLights();
-  const pool = new RoomLightPool(L.points, L.parallel, L.ambient);
   const scene = new THREE.Scene();
-  pool.setShape(roomPoolShape(2, 1), scene, INTERIOR_LAYER);
-  const allLights = (): THREE.Light[] => [...sun, ...pool.casterList];
   let watch: THREE.Mesh[] = [];
   const stub = {
     autoClear: true,
@@ -354,13 +355,12 @@ const portalBuilding = (withDoor: boolean): Record<string, unknown> & { interior
     getDrawingBufferSize: (v: THREE.Vector2) => v.set(1920, 1080),
     render: (s: THREE.Object3D, camera: THREE.Camera) => {
       const shadow = s === portals.passScenes.shadow;
-      const drew = shadow ? allLights().filter((l) => (l as THREE.DirectionalLight).shadow.autoUpdate || (l as THREE.DirectionalLight).shadow.needsUpdate) : [];
-      snaps.push({ scene: s, shadow, drew, sunAuto: sun.map((l) => l.shadow.autoUpdate), interiorShown: watch.some((m) => m.visible) });
+      const drew = shadow ? sun.filter((l) => l.shadow.autoUpdate || l.shadow.needsUpdate) : [];
+      snaps.push({ scene: s, shadow, drew, interiorShown: watch.some((m) => m.visible) });
       // Three draws each such map and clears its `needsUpdate`, and makes its map where it has none.
       for (const l of drew) {
-        const sh = (l as THREE.DirectionalLight).shadow;
-        sh.needsUpdate = false;
-        if (sh.map === null) sh.map = new THREE.WebGLRenderTarget(1, 1);
+        l.shadow.needsUpdate = false;
+        if (l.shadow.map === null) l.shadow.map = new THREE.WebGLRenderTarget(1, 1);
       }
       void camera;
     },
@@ -368,9 +368,6 @@ const portalBuilding = (withDoor: boolean): Record<string, unknown> & { interior
   };
   const portals = new PortalRenderer(stub as unknown as THREE.WebGLRenderer);
   portals.shadowLights = sun;
-  portals.roomShadows = pool;
-  const hooks: string[] = [];
-  portals.roomShadowHooks = { before: () => hooks.push('before'), after: () => hooks.push('after') };
   const camera = new THREE.PerspectiveCamera(60, 1920 / 1080, 0.05, 9000);
   const look = (x: number, y: number, z: number, tx: number, ty: number, tz: number) => {
     camera.position.set(x, y, z);
@@ -379,13 +376,9 @@ const portalBuilding = (withDoor: boolean): Record<string, unknown> & { interior
   };
   const near = portalBuilding(true);
   watch = near.interior;
-  // A plan lit with a lamp casting in its slot (the casting spot unlit), as the world plans the lit room.
-  const rows = [row({ id: 'lamp-s', kind: 'light', type: 'point', color: [1, 1, 1], brightness: 1, reach: 8, pos: [0, 2, 0], shadow: true })];
-  pool.apply(planRoomLights(CELLS, 1, 0.18, pool.shape, new RoomLightEdits(rows, []).forRoom('place/house-1', 'ours_house', CELLS))!, new THREE.Matrix4(), new Array(8).fill(-1));
   portals.roomShadowBuilding = near as never;
   const frame = (view: unknown, buildings: unknown[]): Snap[] => {
     snaps.length = 0;
-    hooks.length = 0;
     for (const l of sun) {
       l.shadow.autoUpdate = true;
       l.shadow.needsUpdate = false;
@@ -393,17 +386,10 @@ const portalBuilding = (withDoor: boolean): Record<string, unknown> & { interior
     portals.render(scene, camera, view as never, buildings as never);
     return snaps.filter((s) => s.shadow);
   };
-  // The first frame makes every casting slot's map (its `firstMaps`); the second is a frame like any other.
   look(0, 1.6, 20, 0, 1.6, 0);
-  const first = frame(null, [near]);
-  ok(first.some((s) => pool.casterList.every((c) => s.drew.includes(c))), "a shape just made: every casting slot's map is made at the first shadow draw (a sampler with no map throws the draw away)");
-  const two = frame(null, [near]);
-  ok(two.length === 2, `outside, a frame draws the sun's shadow pass and the rooms' own (${two.length} shadow draws)`);
-  const [sunPass, roomPass] = two;
-  ok(sunPass.drew.length === 3 && sun.every((l) => sunPass.drew.includes(l)) && !sunPass.interiorShown, "the sun's pass draws the sun's three cascades and nothing of the lit building's rooms (the street seen through a door reads those maps)");
-  ok(roomPass.drew.length === 1 && roomPass.drew[0] === pool.pointShadows[0] && roomPass.interiorShown && roomPass.sunAuto.every((a) => !a), "the rooms' own pass draws the lit casting lamp's map alone, with the building's rooms shown and the sun's cascades held out of it");
-  ok(sun.every((l) => l.shadow.autoUpdate === true) && near.interior.every((m) => !m.visible) && hooks.join() === 'before,after', "and puts the cascades back as it found them, hides the rooms again, and runs the batches' hooks round it");
-  // Inside a building with no exit in view: no world and no sun's pass, the rooms' own pass all the same.
+  const outside = frame(null, [near]);
+  ok(outside.length === 1 && outside[0].drew.length === 3 && !outside[0].interiorShown, "outside, a frame has the sun's shadow pass alone: its three cascades, and nothing of the lit building's rooms (the street seen through a door reads those maps)");
+  // Inside a building with no exit in view: no world and no sun's pass.
   const shut = portalBuilding(false);
   watch = shut.interior;
   portals.roomShadowBuilding = shut as never;
@@ -428,17 +414,12 @@ const portalBuilding = (withDoor: boolean): Record<string, unknown> & { interior
   ok(portals.noSky(null) === false && portals.noSky(near as never) === false, 'and never outside, nor of another building');
   const inside = frame(shut, [shut]);
   ok(told.join() === 'true,false,false' && portals.worldSkipped && portals.noWayOut(shut as never) === false, "asked before the draw whether any way out is in view the renderer says none, and only for the building the camera is in and the frame worked out; a frame later the answer is worked out again");
-  ok(portals.worldSkipped && inside.length === 1 && inside[0].drew[0] === pool.pointShadows[0] && inside[0].interiorShown, `inside with no exit in view (the world skipped: ${portals.worldSkipped}), the rooms' own pass still draws the lamp's map with the rooms shown`);
-  // Nothing lit casts: no rooms' pass at all.
-  pool.clear();
+  ok(portals.worldSkipped && inside.length === 0, `inside with no exit in view (the world skipped: ${portals.worldSkipped}), no shadow pass at all`);
+  // The warm-up's shadow-only draw.
   portals.roomShadowBuilding = null;
-  const quiet = frame(null, [near]);
-  ok(quiet.length === 1 && quiet[0].drew.every((l) => sun.includes(l as THREE.DirectionalLight)), 'with nothing casting, the sun\'s pass alone');
-  // The warm-up's shadow-only draw asks every casting slot's map, lit or not, so the stand-ins build a point slot's own depth
-  // programs (three's distance material's) behind the screen.
   snaps.length = 0;
   portals.drawShadowsOnly(scene);
-  ok(snaps.length === 1 && pool.casterList.every((c) => snaps[0].drew.includes(c)) && sun.every((l) => snaps[0].drew.includes(l)), "the warm-up's shadow-only draw draws into every cascade and every casting slot of the pool, lit or not");
+  ok(snaps.length === 1 && sun.every((l) => snaps[0].drew.includes(l)), "the warm-up's shadow-only draw draws into every cascade");
 }
 
 // ---- 3. The effects' read of the pool, and the occlusion's uniforms. ----
@@ -447,38 +428,33 @@ const portalBuilding = (withDoor: boolean): Record<string, unknown> & { interior
   const L = makeLights();
   const pool = new RoomLightPool(L.points, L.parallel, L.ambient);
   const scene = new THREE.Scene();
-  pool.setShape(roomPoolShape(2, 1), scene, INTERIOR_LAYER);
+  pool.setShape(roomPoolShape(2, 8), scene, INTERIOR_LAYER);
   const rows = [
-    row({ id: 'lamp-s', kind: 'light', type: 'point', color: [1, 1, 1], brightness: 1, reach: 8, pos: [0, 2, 0], shadow: true }),
+    row({ id: 'lamp-s', kind: 'light', type: 'point', color: [1, 1, 1], brightness: 1, reach: 8, pos: [0, 2, 0] }),
     row({ id: 'spot-p', kind: 'light', type: 'spot', color: [1, 0.5, 0], brightness: 2, reach: 6, pos: [1, 3, 1], cone: [20, 30] }),
-    row({ id: 'spot-s', kind: 'light', type: 'spot', color: [0.5, 1, 0], brightness: 1.5, reach: 7, pos: [-1, 3, 1], cone: [10, 40], shadow: true }),
+    row({ id: 'spot-s', kind: 'light', type: 'spot', color: [0.5, 1, 0], brightness: 1.5, reach: 7, pos: [-1, 3, 1], cone: [10, 40] }),
   ];
   const cells = new Array(8).fill(-1);
   pool.apply(planRoomLights(CELLS, 1, 0.18, pool.shape, new RoomLightEdits(rows, []).forRoom('place/house-1', 'ours_house', CELLS))!, M, cells);
   for (const l of pool.all()) l.updateMatrixWorld();
-  for (const l of [...pool.spots, ...pool.spotShadows]) l.target.updateMatrixWorld();
+  for (const l of pool.spots) l.target.updateMatrixWorld();
   const fx = createFxLights();
   resetFxLights(fx);
   fillRoomLightFx(fx.rooms, pool, cells);
   const R = fx.rooms;
-  ok(R.pointCount === 4 && R.ambient.r > 0 && R.parallel.luminance > 0, `the room's own lamps, its ambient and its parallel are read off the pool (${R.pointCount} lamps)`);
-  ok(R.extraPoints === 1 && R.extraCount === 3 && R.extra[0].position.distanceTo(pool.pointShadows[0].position) < 1e-9, 'the casting point is the first of the other slots, as a point; the two spots after it, as points the air glows round');
-  ok(R.spotCount === 2 && R.spots[0].position.distanceTo(pool.spots[0].position) < 1e-9 && R.spots[1].position.distanceTo(pool.spotShadows[0].position) < 1e-9 && Math.abs(R.spots[0].coneCos - Math.cos(pool.spots[0].angle)) < 1e-12, 'the spots with their cones, plain then casting');
-  ok(R.extra.slice(0, 3).every((p) => p.cell === 1) && R.spots.slice(0, 2).every((s) => s.cell === 1), 'each with the cell it was lit from');
+  ok(R.pointCount === 5 && R.ambient.r > 0 && R.parallel.luminance > 0, `the room's lamps, the one added among them, its ambient and its parallel are read off the pool (${R.pointCount} lamps)`);
+  ok(R.spotCount === 2 && R.spots[0].position.distanceTo(pool.spots[0].position) < 1e-9 && R.spots[1].position.distanceTo(pool.spots[1].position) < 1e-9 && Math.abs(R.spots[0].coneCos - Math.cos(pool.spots[0].angle)) < 1e-12, 'the two spots with their cones, in their order');
+  ok(R.spots.slice(0, 2).every((s) => s.cell === 1), 'each with the cell it was lit from');
   const g = {
     uRoomSpotPos: { value: new Float32Array(8) },
     uRoomSpotDir: { value: new Float32Array(8) },
     uRoomSpotCone: { value: new Float32Array(6) },
     uRoomSpotCount: { value: 0 },
-    uRoomCastPos: { value: new Float32Array(4) },
-    uRoomCastLum: { value: new Float32Array(2) },
-    uRoomCastCount: { value: 0 },
   };
-  fillRoomPoolUniforms(g, R, true, 2, 1);
+  fillRoomPoolUniforms(g, R, true, 2);
   ok(g.uRoomSpotCount.value === 2 && Math.abs(g.uRoomSpotPos.value[0] - R.spots[0].position.x) < 1e-4 && Math.abs(g.uRoomSpotPos.value[4] - R.spots[1].position.x) < 1e-4 && Math.abs(g.uRoomSpotDir.value[3] - R.spots[0].luminance) < 1e-4, "the occlusion is handed both spots lit, each its place, way, light and cone");
-  ok(g.uRoomCastCount.value === 1 && Math.abs(g.uRoomCastPos.value[0] - R.extra[0].position.x) < 1e-4 && Math.abs(g.uRoomCastLum.value[0] - R.extra[0].luminance) < 1e-4, 'and the casting point in arrays of its own, never behind the flash pool and the plain lamps');
-  fillRoomPoolUniforms(g, R, false, 2, 1);
-  ok(g.uRoomSpotCount.value === 0 && g.uRoomCastCount.value === 0, "where the rooms' set does not apply, none");
+  fillRoomPoolUniforms(g, R, false, 2);
+  ok(g.uRoomSpotCount.value === 0, "where the rooms' set does not apply, none");
 }
 
 // ---- 4. A light hung on a row. ----
@@ -524,7 +500,6 @@ const portalBuilding = (withDoor: boolean): Record<string, unknown> & { interior
   ok(/this\.world\.setRoomLightRows\(pack === null \? e\.world : rows, pack === null \? rows : e\.all\);/.test(reload), 'a file read again for the dev server\'s word goes in its own slot, the other kept');
   ok(/const lgf = files\.lights;/.test(main) && /landRows\(e\.world as LightRow\[\], lgf\.put as unknown as LightRow\[\], lgf\.deleted\)/.test(main) && /landRows\(e\.all as LightRow\[\], gf\.put as unknown as LightRow\[\], gf\.deleted\)/.test(main), "the editor's own write lands each file's rows over that file's rows in force");
   const world = text('src/world/world.ts');
-  ok(/portals\.roomShadows = this\.roomPool;/.test(world) && /portals\.roomShadowHooks = \{ before: \(\) => batches\.around\(\), after: \(\) => batches\.restore\(\) \};/.test(world), "the world hands the portal renderer its pool's casting slots and the batches' hooks for the rooms' own shadow pass");
   ok(/fillRoomLightFx\(rooms, this\.roomPool, this\.fxLampCells\);/.test(world), "the effects' rooms are filled from the pool by `fillRoomLightFx`, run above");
   ok(/live: \(l\) => w\.roomLightLive\(l\),/.test(text('src/editor/editorEntry.ts')), "the editor hands the world the hand's light as one record");
 }
