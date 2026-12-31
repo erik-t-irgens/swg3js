@@ -26,6 +26,7 @@ import type { AnimPack, MobileEntry, Vec3 } from './types';
 import type { MobileCatalogue } from './catalogue';
 import { makeAdditiveOnce, missingCarries, missingRoles, rolesFor, type PackClipSource } from './packClips.ts';
 import { makeHologram } from './hologram.ts';
+import { SHADE_MATERIAL, dropShade, pourShade } from './shade.ts';
 import { buildLook, isLook, lookFolder, lookKey } from './look.ts';
 import { FreeTally, LOOK_SHARE, LookShare, geometryBytes, texturesOf, type LookHold } from './lookShare.ts';
 import { roomJob, type RoomJob } from '../roomDefer.ts';
@@ -36,9 +37,10 @@ import { roomJob, type RoomJob } from '../roomDefer.ts';
  * its morph targets to the ladder's rungs at load (`skinnedLoad.ts`), which the same people's models measure 3.1% the
  * bigger for (Bestine's square, the two hatches off and then on with the budget out of the way: 264.0 against 272.3 MB
  * referenced); 3.1% of the 180 the town filled is 5.7 MB, rounded up to the next five, 10 MB, so the same town stands the
- * same people.
+ * same people. And 10 MB more by the same rule for the shape each look throws its shadow through (`shade.ts`): 5.4 of the
+ * 185.5 MB that Mos Eisley wears round its cantina.
  */
-export const MOBILE_CACHE = { budget: 190e6, concurrency: 2, failFor: 30_000, screenConcurrency: 6 };
+export const MOBILE_CACHE = { budget: 200e6, concurrency: 2, failFor: 30_000, screenConcurrency: 6 };
 
 /**
  * `MOBILE_CACHE.screenConcurrency` (the GPU port's pass 1, wave 8, cut 4): the loads at once while a loading screen covers
@@ -390,9 +392,11 @@ export class MobileAssets {
   /**
    * A fresh asset around a parsed scene: its meshes, materials and textures, and the GPU bytes they hold.
    * A geometry or texture that is one of the shared pieces is neither counted nor listed as the asset's
-   * own: the share counts it, once, and it goes when the last to hold it lets go.
+   * own: the share counts it, once, and it goes when the last to hold it lets go. Its shade is poured here
+   * (`shade.ts`), its geometry the asset's own like any other's and its material everybody's.
    */
   private static measure(file: string, scene: THREE.Group, bounds: { min: Vec3; max: Vec3 } | undefined, shared: LookShare): ModelAsset {
+    pourShade(scene);
     const meshes: THREE.Mesh[] = [];
     const materials = new Set<THREE.Material>();
     const textures = new Set<THREE.Texture>();
@@ -405,6 +409,7 @@ export class MobileAssets {
       meshes.push(m);
       if (!shared.owns(m.geometry)) geometries.add(m.geometry);
       for (const mat of Array.isArray(m.material) ? m.material : [m.material]) {
+        if (mat === SHADE_MATERIAL) continue;
         materials.add(mat);
         texturesOf(mat, textures);
       }
@@ -485,6 +490,7 @@ export class MobileAssets {
     const base = await this.acquireModel(file, { hologram: false, bounds, estimate, look, indoors: !roomsLater });
     // One skeleton for the meshes that shared one (commit 3a), so every body cloned from this shares one too.
     const scene = cloneShared(base.scene) as THREE.Group;
+    dropShade(scene);
     const materials = makeHologram(scene);
     const meshes: THREE.Mesh[] = [];
     scene.traverse((o) => {

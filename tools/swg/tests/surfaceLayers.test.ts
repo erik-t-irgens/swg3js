@@ -435,6 +435,23 @@ const keyOf = (m: THREE.Material): string => m.customProgramCacheKey().split('|f
   ok(places.length === attributes.length && ['uv', 'uv1', 'uv2', 'uv3', 'normal', 'color', 'position'].every((p) => places.includes(p)) && buffers.length <= 8, `its corners bring ${places.length} things each in ${buffers.length} buffers, of the 8 a card takes`);
   const handed = [...vertex.slice(vertex.indexOf('struct VaryingsStruct')).split('}')[0].matchAll(/@location\( \d+ \)/g)].length;
   ok(handed <= 15, `and hand ${handed} on to the points between, of the 16 a card takes`);
+  // The same with every room lamp's shadow (`lampShade.ts`): one picture and one sampler more, however many lamps.
+  {
+    const { LAMP_SHADES } = (await import(at('core/gpu/lampShade.ts'))) as Any;
+    const { LampSheet } = (await import(at('world/lamps/lampSheet.ts'))) as Any;
+    const sheet = new LampSheet();
+    sheet.setLamps(8);
+    LAMP_SHADES.read(sheet);
+    lamps.forEach((l, i) => {
+      l.castShadow = true;
+      (l.shadow as Any).shadowNode = LAMP_SHADES.node(i);
+    });
+    const all = textOf(mesh, { scene, camera, lights: new LightsNode().setLights([sun.light, new THREE.HemisphereLight(0xffffff, 0x444444, 1), new THREE.AmbientLight(0xffffff, 0.2), fill, ...lamps] as Any) });
+    const s = countBindings(all.fragment);
+    ok(s.smp === n.smp + 1 && s.tex === n.tex + 1 && s.smp <= 14 && s.tex <= 16, `with ${lamps.length} lamps' shadows it reads ${s.tex} pictures through ${s.smp} samplers`);
+    const passed = [...all.vertex.slice(all.vertex.indexOf('struct VaryingsStruct')).split('}')[0].matchAll(/@location\( \d+ \)/g)].length;
+    ok(passed === handed, 'and nothing more is handed on from its corners');
+  }
   mesh.geometry.dispose();
   m.dispose();
 }

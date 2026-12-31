@@ -60,7 +60,9 @@
 import * as THREE from 'three';
 import { withTargetDepth } from './warmDepth.ts';
 import { pooledFor, pooledWith } from './bonePool.ts';
+import { ROOMS_LAYER } from './drawKinds.ts';
 import type { SweepList, WarmLine } from '../gpuSwitch.ts';
+import type { RoundPass } from './lampRound.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -231,6 +233,8 @@ interface Item {
 export interface WarmDeps {
   /** The shadow nodes of the sun's cascades as they stand (three's `CSMShadowNode._shadowNodes`), or none. */
   shadowNodes(): Any[];
+  /** What the rooms' lamps draw their shadows with, null while none may have one (`lampRound.ts`). */
+  lampRound(): RoundPass | null;
   /** Whether a loading screen is up now (pipelines a draw makes then are not "in play"). */
   loading(): boolean;
 }
@@ -745,13 +749,18 @@ export function installWarm(renderer: Any, nativeCompileAsync: (scene: Any, came
     }
   };
 
-  /** One walk of three's own: what this pass would draw of `root` (a scene, or a stand-in holding the objects as children), each item a job's to build. */
-  const list = (root: Any, camera: Any, targetScene: Any, override: Any, shadow: boolean, out: Item[], job: Job): void => {
+  /** What the sun's shadow pass draws: casters alone (three's own render object function for it). */
+  const casts = (o: Any): boolean => o?.castShadow === true;
+
+  /**
+   * One walk of three's own: what this pass would draw of `root` (a scene, or a stand-in holding the objects as children), each item a job's
+   * to build; of them only what `drawn` says, where it is given.
+   */
+  const list = (root: Any, camera: Any, targetScene: Any, override: Any, shadow: boolean, out: Item[], job: Job, drawn: ((o: Any) => boolean) | null = null): void => {
     const sceneRef = root.isScene === true ? root : targetScene?.isScene === true ? targetScene : null;
     const prev = { override: sceneRef?.overrideMaterial ?? null, background: sceneRef?.background ?? null, create: r._createObjectPipeline };
     r._createObjectPipeline = function (this: Any, ...a: Any[]) {
-      // The shadow pass draws casters alone (three's own render object function for it).
-      if (shadow && a[0]?.castShadow !== true) return;
+      if (drawn !== null && !drawn(a[0])) return;
       builtFor.add(a[0]);
       const c = this._currentRenderContext;
       out.push({ a, ctx: c, tweak: override ? TWEAKS.map((k) => a[1][k]) : null, side: a[1].side, src: this._currentSourceMaterial, scene: sceneRef, rt: this._renderTarget ?? null, tex: c ? c.textures : null, depthTex: c ? c.depthTexture : null, job });
@@ -906,13 +915,28 @@ export function installWarm(renderer: Any, nativeCompileAsync: (scene: Any, came
           const mip = r.getActiveMipmapLevel();
           r.setRenderTarget(sn.shadowMap);
           try {
-            list(walkRoot, sc, shadowScene, sn.getShadowMaterial(), true, items, job);
+            list(walkRoot, sc, shadowScene, sn.getShadowMaterial(), true, items, job, casts);
           } finally {
             r.setRenderTarget(target, face, mip);
             sc.layers.mask = mask;
           }
         }
         WARM_STATS.shadowListed += items.length - sceneItems;
+      }
+      // The lamps' own shadows, where this pass is the rooms' and a lamp may have one: drawn before it, as deep as it, in a scene of their own.
+      const round = !isScene && r.shadowMap?.enabled && camera.layers.test(ROOM_LAYERS) ? deps.lampRound() : null;
+      if (round !== null) {
+        const target = r.getRenderTarget();
+        const face = r.getActiveCubeFace();
+        const mip = r.getActiveMipmapLevel();
+        if (round.first !== null) drawables.push(round.first);
+        r.setRenderTarget(round.target);
+        try {
+          list(walkRoot, round.camera, round.scene, round.material, false, items, job, round.casts);
+        } finally {
+          r.setRenderTarget(target, face, mip);
+          if (round.first !== null) drawables.pop();
+        }
       }
     } finally {
       if (!isScene) putBack();
@@ -1058,3 +1082,6 @@ export function installWarm(renderer: Any, nativeCompileAsync: (scene: Any, came
 /** The sun's layer: a pass whose camera sees it draws with the sun, and three draws the sun's maps in it. */
 const SUN_LAYERS = new THREE.Layers();
 SUN_LAYERS.set(0);
+/** The rooms' layer: a pass whose camera sees it is lit by lamps that may have shadows. */
+const ROOM_LAYERS = new THREE.Layers();
+ROOM_LAYERS.set(ROOMS_LAYER);

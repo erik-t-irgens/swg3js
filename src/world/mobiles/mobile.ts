@@ -93,6 +93,7 @@ import type { RoomJob } from '../roomDefer.ts';
 // and what of it is drawn by its share of the screen: the meshes that draw nothing and its small parts (`crowd.ts`).
 import { BodyGroup } from './bodyGroup.ts';
 import { CROWD_SWITCHES, emptiesOf, hideSmallParts, relistSmallParts } from './crowd.ts';
+import { isShade } from './shade.ts';
 import type { CarryWeapon, Gait, MobileEntry, MobileState, Roles, Vec3 } from './types';
 
 export type { MobileState };
@@ -599,8 +600,9 @@ export class Mobile implements Living, NpcSubject {
    * one whose perch ended when another browser took it over (its keeper's rows say where it stands).
    */
   perchOutcome: 'held' | 'landed' | 'fell' | 'timed out' | 'driven' | null = null;
-  /** The model's meshes, whose shadow flag the manager sets. */
+  /** The model's meshes, and the one shape most of them throw their shadow through (`shade.ts`; null where it has none): the manager sets their shadow flags. */
   meshes: THREE.Mesh[] = [];
+  shade: THREE.Mesh | null = null;
   model: THREE.Object3D | null = null;
   animator: MobileAnimator | null = null;
   /**
@@ -1107,6 +1109,11 @@ export class Mobile implements Living, NpcSubject {
     return !this.driven && this.sharedLive;
   }
 
+  /** Whether anything of it is told to throw a shadow just now, for the console. */
+  get casts(): boolean {
+    return this.shade?.castShadow === true || this.meshes.some((m) => m.castShadow);
+  }
+
   /** Its meshes that draw nothing turned off or back on, by the switch (`CROWD_SWITCHES.emptyMeshes`). */
   showEmpties(): void {
     const on = !CROWD_SWITCHES.emptyMeshes;
@@ -1588,7 +1595,8 @@ export class Mobile implements Living, NpcSubject {
       names.add(o.name);
       const m = o as THREE.Mesh;
       if (m.isMesh) {
-        this.meshes.push(m);
+        if (isShade(m)) this.shade = m;
+        else this.meshes.push(m);
         // Culled as a whole by the manager, and mesh by mesh only through the sphere set below.
         m.frustumCulled = false;
       }
@@ -4605,7 +4613,7 @@ export class Mobile implements Living, NpcSubject {
       driven: this.driven,
       told: this.driven ? { posture: this.posture, cover: this.toldCover, rolling: this.rollLeft > 0, inAir: this.hopping } : null,
       companion: this.companion,
-      shadow: this.meshes.some((m) => m.castShadow),
+      shadow: this.casts,
       visible: this.group.visible,
       inside: this.inside,
       room: this.room,
@@ -4705,6 +4713,7 @@ export class Mobile implements Living, NpcSubject {
       this.wornBody = null;
     }
     this.meshes.length = 0;
+    this.shade = null;
     this.cullMeshes.length = 0;
   }
 }

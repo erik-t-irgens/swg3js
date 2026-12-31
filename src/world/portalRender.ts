@@ -25,7 +25,7 @@
 import { REVERSED_DEPTH } from '../core/depthMode.ts';
 import * as THREE from 'three';
 import type { Building, CellState } from './layoutStream';
-import { isShadowOnly } from '../core/fxRegistry.ts';
+import { FX_LAYERS, isShadowOnly } from '../core/fxRegistry.ts';
 import { CNT, PASS, PERF, perf, SEC } from '../core/perf.ts';
 import { cullOn, ExitNarrowing, exitFrustum, isQuarantined, markQuarantined, MAX_BUILDINGS, PORTAL_CULL, PortalVisibility, walkCameraCell, type CameraCell } from './portalVis.ts';
 import { ActorRoutes, ROUTE_PASS } from './portalCull.ts';
@@ -36,20 +36,12 @@ import { setPortalRef, setSharedRef as shareEveryRef, shareRef, unshareRef } fro
 import { PassScenes } from './passScenes.ts';
 import { GPU } from '../core/gpuSwitch.ts';
 
-/**
- * What the rooms' pool hands the portal renderer (Map-maker II's wave of the rooms' lights, `RoomLightPool`): its casting slots,
- * and the first `litN` of `litCasters`, the ones the last plan lit.
- */
-export interface RoomShadowSource {
-  readonly casterList: readonly (THREE.PointLight | THREE.SpotLight)[];
-  readonly litCasters: readonly (THREE.PointLight | THREE.SpotLight)[];
-  readonly litN: number;
-}
-
 export { crossing } from './portalVis.ts';
 
 export const ACTOR_LAYER = 31;
 export const INTERIOR_LAYER = 1;
+/** What a lamp of a room sees: what the rooms' pass does, and what first person hides of the player's own body. */
+export const LAMP_MASK = (1 << INTERIOR_LAYER) | (1 << ACTOR_LAYER) | (1 << FX_LAYERS.shadowOnly);
 
 /** The shadow pass's stray draws: whether they are made, and what the last pass met. */
 export interface ShadowStrays {
@@ -250,29 +242,11 @@ export class PortalRenderer {
   readonly hintedLights: { building: Building | null; dim: (on: boolean) => void } = { building: null, dim: () => {} };
 
   /**
-   * The building whose rooms a casting slot of the rooms' pool lights now (Map-maker II's wave of the rooms' lights,
-   * `RoomLightPool.casting`): its rooms, and the bodies standing in them, are shown through the rooms' own shadow pass
-   * (`renderRoomShadows`), never the sun's, so they cast into the lamps' maps and into no cascade the street seen through a
-   * doorway reads. Null -- every session that builds no room shadow slot -- draws no such pass. Written by the world as it plans
-   * the lit room.
+   * The building whose rooms are lit by lamps that may have shadows (`RoomLightPool.casting`): its rooms, its furniture and the
+   * people standing in it stop the light of its lamps (`drawLampShadows`), and no cascade of the sun's reads any of them. Null
+   * -- every session in which no lamp may have a shadow -- draws none. Written by the world as it plans the lit room.
    */
   roomShadowBuilding: Building | null = null;
-
-  /**
-   * The rooms' pool's casting slots (the world's `RoomLightPool`): all of them, which every draw of the warm-up's stand-ins
-   * draws into (`drawShadowsOnly`, so a point slot's own depth programs, three's distance material's, are built behind the
-   * screen), and the ones the last plan lit, whose maps the rooms' own shadow pass draws. Null with no world.
-   */
-  roomShadows: RoomShadowSource | null = null;
-
-  /**
-   * Round the rooms' own shadow pass (the world's: the shadow batches take over their sources' casting for it and put it back),
-   * never the sun's holds, which that pass leaves as it found them. Null: nothing done round it.
-   */
-  roomShadowHooks: { before(): void; after(): void } | null = null;
-
-  /** The sun's cascades' `autoUpdate` and `needsUpdate`, kept while the rooms' shadow pass holds them out of its draw. */
-  private readonly sunKept = new Uint8Array(16);
 
   /**
    * Told as each building's rooms pass begins (true) and ends (false), for what a room's things must draw apart
@@ -311,14 +285,13 @@ export class PortalRenderer {
     this.passScenes.prime(this.renderer, scene, this.shadowProbe, camera, (1 << INTERIOR_LAYER) | (1 << ACTOR_LAYER));
   }
 
-  /** On WebGPU, which of the casting lamps' maps a frame draws again, and which stand as they were (`lamps/keptShadows.ts`). */
+  /** The shadows of the lit building's lamps, all in one sheet, and which windows of it a frame draws again (`lamps/keptShadows.ts`); drawn on WebGPU alone. */
   readonly keptShadows = new KeptShadows();
+  /** That sheet: with no windows until the rooms' pool says how many lamps may have a shadow. */
+  readonly lampSheet = this.keptShadows.sheet;
 
-  /**
-   * One building's interior pass, with the hinted pool dimmed for any building it was not lit for (`hintedLights`). `seen` is what
-   * `showInterior` was told of its rooms.
-   */
-  private renderRooms(scene: THREE.Scene, camera: THREE.Camera, b: Building, routed: boolean, seen: Uint8Array | null): void {
+  /** One building's interior pass, with the hinted pool dimmed for any building it was not lit for (`hintedLights`). */
+  private renderRooms(scene: THREE.Scene, camera: THREE.Camera, b: Building, routed: boolean): void {
     const h = this.hintedLights;
     const dim = h.building !== null && h.building !== b;
     if (dim) h.dim(true);
@@ -332,9 +305,7 @@ export class PortalRenderer {
       o.visible = false;
     }
     try {
-      const kept = this.askLampMaps(scene, b, seen);
       this.renderLayer(this.passScenes.forRooms(scene), camera, INTERIOR_LAYER);
-      if (kept !== null) kept.after();
     } finally {
       for (let i = 0; i < hide; i++) this.roomPending[i].visible = was[i];
       this.roomPass(false);
@@ -343,17 +314,43 @@ export class PortalRenderer {
   }
 
   /**
-   * Which of the lit casting lamps' maps three draws again inside this building's pass. Asked with everything the pass draws shown
-   * and nothing else, which is what three draws into them. Answers the keeper, to be told once the pass is drawn, or null.
+   * The shadows of the lit building's lamps brought up to this frame, before the pass that draws its rooms, `seen` the ones of them
+   * it shows: nothing where no lamp may have one, and no draw where nothing in any lamp's light moved. Asked while its rooms are
+   * hidden still and its people are routed, those who stand in a room nobody sees among them, for the length of the look: they
+   * stop a lamp's light like anybody. In a scene of its own (`core/gpu/lampRound.ts`), so no light set of another pass is touched.
    */
-  private askLampMaps(scene: THREE.Scene, b: Building, seen: Uint8Array | null): KeptShadows | null {
-    const src = this.roomShadows;
-    if (!GPU.webgpu || src === null || src.litN === 0 || b !== this.roomShadowBuilding) return null;
+  private drawLampShadows(scene: THREE.Scene, camera: THREE.Camera, b: Building, routes: ActorRoutes | null, seen: Uint8Array | null): void {
+    if (this.lampSheet.windows === 0 || b !== this.roomShadowBuilding || !GPU.webgpu || !this.renderer.shadowMap.enabled) return;
     const kept = this.keptShadows;
-    perf.begin(SEC.interiors);
-    kept.before(scene, (1 << INTERIOR_LAYER) | (1 << ACTOR_LAYER), frustum, b, seen, src.litCasters, src.litN);
-    perf.end(SEC.interiors);
-    return kept;
+    let any = false;
+    perf.begin(SEC.shadowHooks);
+    routes?.standing(b, true);
+    try {
+      any = kept.look(scene, LAMP_MASK, camera, frustum, b, seen);
+    } finally {
+      routes?.standing(b, false);
+      perf.end(SEC.shadowHooks);
+    }
+    if (!any) return;
+    const round = GPU.rt!.lampRound;
+    const info = this.renderer.info.render;
+    const c0 = info.calls;
+    const t0 = info.triangles;
+    perf.passBegin(PASS.shadows);
+    // (What grows in a pot stands in no wind here either.)
+    this.roomPass(true);
+    try {
+      kept.draw(round);
+    } catch (err) {
+      this.drawing = round.at;
+      this.quarantine(scene, camera, err);
+      this.drawing = null;
+    } finally {
+      this.roomPass(false);
+    }
+    perf.passEnd(PASS.shadows, info.triangles - t0);
+    this.passLog.push({ label: 'lamp shadows', calls: info.calls - c0, triangles: info.triangles - t0 });
+    this.passes++;
   }
 
   /** Objects hidden because they failed to draw, with why, for the console and the stats. */
@@ -452,8 +449,8 @@ export class PortalRenderer {
       const m = culprit as THREE.Mesh;
       const geo = m.geometry as THREE.BufferGeometry | undefined;
       const mat = (Array.isArray(m.material) ? m.material[0] : m.material) as THREE.Material | undefined;
-      // The renderer's own record of the material: the uniforms its program will read, and which of them have no value.
-      const props = mat ? (this.renderer.properties.get(mat) as { uniforms?: Record<string, { value: unknown }> }) : null;
+      // The renderer's own record of the material: the uniforms its program will read, and which of them have no value (WebGPU keeps none).
+      const props = mat ? (this.renderer.properties?.get(mat) as { uniforms?: Record<string, { value: unknown }> } | undefined) : null;
       const valueless = Object.entries(props?.uniforms ?? {}).filter(([, u]) => u && u.value === undefined).map(([k]) => k);
       const detail = { name: culprit.name || '(unnamed)', type: culprit.type, parent: culprit.parent?.name || culprit.parent?.type, layers: culprit.layers.mask, attributes: geo ? Object.keys(geo.attributes) : [], index: geo ? !!geo.index : false, groups: geo?.groups?.length ?? 0, drawRange: geo ? [geo.drawRange.start, geo.drawRange.count] : null, material: mat?.type, materialName: mat?.name, defines: mat?.defines ? Object.keys(mat.defines) : [], ownHook: !!mat && mat.onBeforeCompile.toString().length > 40 ? 'yes' : 'no', uniforms: (mat as THREE.ShaderMaterial | undefined)?.uniforms ? Object.keys((mat as THREE.ShaderMaterial).uniforms) : undefined, valueless, userData: culprit.userData };
       this.broken.push({ name: detail.name, type: detail.type, why });
@@ -474,6 +471,9 @@ export class PortalRenderer {
     if (!GPU.webgpu) this.hookDraws();
     // And nobody hands the frame report its draws there, so its pass rows say so rather than nought.
     PERF.drawsCounted = !GPU.webgpu;
+    // Nothing else draws the lamps' shadows, so no lamp may have one where this cannot.
+    if (GPU.webgpu && GPU.rt!.lampRound.may) GPU.rt!.lampRound.sheet = this.lampSheet;
+    else this.lampSheet.most = 0;
     // A skeleton is worked out once a frame inside `render`, not once a pass (commit 3b, `skeletonOnce.ts`).
     installSkeletonOnce();
     this.portalMat = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false, depthTest: true, side: THREE.DoubleSide });
@@ -581,13 +581,9 @@ export class PortalRenderer {
     if (!r.shadowMap.enabled) return;
     r.shadowMap.needsUpdate = true;
     // Every map asked for here, outside any hook: the stand-ins are drawn into every cascade and key their programs
-    // whatever the cascades' holds decided last (a held light's own `autoUpdate` is false). And into every casting slot of
-    // the rooms' pool (Map-maker II's wave of the rooms' lights), lit or not: a point slot casts through three's distance
-    // material, whose programs no cascade's draw builds, and its first draw in play would build them on a live frame.
+    // whatever the cascades' holds decided last (a held light's own `autoUpdate` is false).
     const lights = this.shadowLights;
     for (let i = 0; i < lights.length; i++) lights[i].shadow.needsUpdate = true;
-    const pool = this.roomShadows?.casterList;
-    if (pool) for (let i = 0; i < pool.length; i++) pool[i].shadow.needsUpdate = true;
     this.shadingShadows = true;
     const strays = this.strays;
     const hooks = this.shadowPassHooks;
@@ -1003,86 +999,6 @@ export class PortalRenderer {
   }
 
   /**
-   * The rooms' pool's casting lamps' maps drawn (Map-maker II's wave of the rooms' lights): a shadow pass of their own, after the
-   * sun's or in place of it, whatever the sun's pass did -- it is skipped inside a building with no exit in view and in a storm
-   * that has put the sun's shadows out, neither of which says anything of a room lamp's. Each slot the last plan lit is drawn
-   * (its `needsUpdate`, three clearing it), and a slot whose map was never made is drawn once whether lit or not (a casting
-   * light's sampler with no map behind it throws the whole draw away). The lit building's rooms, its furniture and doors are
-   * shown and the bodies standing in its rooms routed in (`ROUTE_PASS.roomShadows`, which marks nothing drawn), and nothing of
-   * them is shown in the sun's pass, which the street seen through the exits reads. The sun's cascades are held out of this
-   * draw (their `autoUpdate` and `needsUpdate` kept and put back as they were), and the shadow batches take their sources'
-   * casting for it as they do for the sun's. Through the shadow pass's own scene and probe, so every depth program it asks for
-   * is keyed on the set the warm-up keyed it on. Nothing is made.
-   *
-   * All of that is WebGL's. On WebGPU there is no such pass: three draws a lamp's map inside the lit building's own, and which
-   * lamps' it draws is told there (`renderRooms`, `keptShadows`).
-   */
-  private renderRoomShadows(scene: THREE.Scene, routes: ActorRoutes | null): void {
-    const src = this.roomShadows;
-    const r = this.renderer;
-    if (!src || !r.shadowMap.enabled) return;
-    // On WebGPU three draws a casting lamp's map itself in the rooms pass that lights with it, and that pass says which (`renderRooms`).
-    if (GPU.webgpu) {
-      this.keptShadows.begin();
-      return;
-    }
-    const all = src.casterList;
-    if (all.length === 0) return;
-    let any = false;
-    for (let i = 0; i < all.length; i++) {
-      const s = all[i].shadow;
-      if (s.map === null) {
-        s.needsUpdate = true;
-        any = true;
-      } else if (s.needsUpdate) any = true;
-    }
-    const b = this.roomShadowBuilding;
-    const lit = src.litCasters;
-    if (b) {
-      for (let i = 0; i < src.litN; i++) {
-        lit[i].shadow.needsUpdate = true;
-        any = true;
-      }
-    }
-    if (!any) return;
-    const sun = this.shadowLights;
-    const kept = this.sunKept;
-    const n = Math.min(sun.length, kept.length >> 1);
-    for (let i = 0; i < n; i++) {
-      const s = sun[i].shadow;
-      kept[i * 2] = s.autoUpdate ? 1 : 0;
-      kept[i * 2 + 1] = s.needsUpdate ? 1 : 0;
-      s.autoUpdate = false;
-      s.needsUpdate = false;
-    }
-    if (b) {
-      routes?.route(ROUTE_PASS.roomShadows, b, null);
-      this.showInterior(b, true);
-    }
-    const hooks = this.roomShadowHooks;
-    r.shadowMap.needsUpdate = true;
-    this.shadingShadows = true;
-    try {
-      hooks?.before();
-      this.pass('room shadows', this.passScenes.forShadows(scene), this.shadowProbe, PASS.shadows);
-    } finally {
-      this.shadingShadows = false;
-      // The frame's strays, this pass's with the sun's.
-      SHADOW_STRAYS.seen = this.strays;
-      try {
-        hooks?.after();
-      } finally {
-        for (let i = 0; i < n; i++) {
-          const s = sun[i].shadow;
-          s.autoUpdate = kept[i * 2] === 1;
-          s.needsUpdate = kept[i * 2 + 1] === 1;
-        }
-        if (b) this.showInterior(b, false);
-      }
-    }
-  }
-
-  /**
    * Walk the scene's matrices once a frame rather than once a pass. `renderer.render` begins by
    * recomposing every node of the scene it is given, and a frame here is up to eight calls that
    * take the whole scene (the shadows, the world, one interior per near building; three inside).
@@ -1192,9 +1108,7 @@ export class PortalRenderer {
         this.walkOnce(scene);
         this.renderShadows(scene, view);
       }
-      // The rooms' pool's casting lamps (Map-maker II's wave of the rooms' lights): a pass of their own, whatever the sun's did.
-      // Nothing at all in a session that builds no room shadow slot.
-      if (this.roomShadows && this.roomShadows.casterList.length) this.renderRoomShadows(scene, routes);
+      if (this.lampSheet.windows > 0) this.keptShadows.begin();
       r.state.buffers.stencil.setClear(1);
       r.clear(true, true, true);
       this.setRef(1);
@@ -1202,8 +1116,10 @@ export class PortalRenderer {
       if (view) {
         // Inside: the whole building fills the screen; the world only through its exits.
         routes?.route(ROUTE_PASS.building, view, null);
-        this.roomMeshes += this.showInterior(view, true, seenRooms ? this.vis.seenOf(view) : null);
-        this.renderRooms(scene, camera, view, routes !== null, seenRooms ? this.vis.seenOf(view) : null);
+        const seen = seenRooms ? this.vis.seenOf(view) : null;
+        this.drawLampShadows(scene, camera, view, routes, seen);
+        this.roomMeshes += this.showInterior(view, true, seen);
+        this.renderRooms(scene, camera, view, routes !== null);
         if (this.matrixOnce) scene.matrixWorldAutoUpdate = false;
         this.showInterior(view, false);
         if (skipWorld) return;
@@ -1241,8 +1157,10 @@ export class PortalRenderer {
         this.setRef(2);
         // What stands in this building's rooms, and nothing else.
         routes?.route(ROUTE_PASS.building, b, null);
-        this.roomMeshes += this.showInterior(b, true, seenRooms ? this.vis.seenOf(b) : null);
-        this.renderRooms(scene, camera, b, routes !== null, seenRooms ? this.vis.seenOf(b) : null);
+        const seen = seenRooms ? this.vis.seenOf(b) : null;
+        this.drawLampShadows(scene, camera, b, routes, seen);
+        this.roomMeshes += this.showInterior(b, true, seen);
+        this.renderRooms(scene, camera, b, routes !== null);
         this.showInterior(b, false);
         this.setRef(1);
         this.drawPortals(this.exitList, doors, camera, 1, false, true);

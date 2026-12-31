@@ -5,7 +5,7 @@
 // Pure: it imports the numbers and the dials' own types and nothing of the page, so a node test moves every one of them.
 import type { DialGroup, DialSet, NumberDial } from '../../ui/dials.ts';
 import { readDials } from '../../ui/dials.ts';
-import { LAMP_RANGE, LAMP_TUNE } from './lampTune.ts';
+import { LAMP_RANGE, LAMP_TUNE, LAMP_WHOLE } from './lampTune.ts';
 
 type LampKey = keyof typeof LAMP_RANGE;
 
@@ -18,8 +18,9 @@ export function tuneLamps(o: Readonly<Record<string, unknown>>): string[] {
       continue;
     }
     const [least, most] = LAMP_RANGE[key as LampKey];
-    const held = v < least ? least : v > most ? most : v;
-    if (held !== v) words.push(`${key} is held to ${least} to ${most}`);
+    const whole = LAMP_WHOLE[key as LampKey];
+    const held = v < least ? least : v > most ? most : whole ? Math.round(v / whole) * whole : v;
+    if (held !== v) words.push(`${key} is held to ${least} to ${most}${whole && whole > 1 ? ` in steps of ${whole}` : ''}`);
     LAMP_TUNE[key as LampKey] = held;
   }
   return words;
@@ -32,14 +33,17 @@ function dial(key: LampKey, label: string, step: number, unit: string, note: str
 const LAMP_GROUPS: DialGroup[] = [
   {
     title: 'Lamps',
-    note: 'Street lamps, the small blinking lights and fires: what they give the air and how they look. What they light on the ground is not theirs yet.',
+    note: 'Street lamps, the small blinking lights and fires: what they give the air and how they look (what they light on the ground is not theirs yet). The last four are of the lamps in rooms, and move something once the Graphics page lets lamps have shadows (Shadows and distance, Room light shadows).',
     dials: [
       dial('glow', 'Glow in the air', 0.05, '×', 'How strongly a lamp glows in the air about it. 1 is what a haze one sees 5 km through gives, as for the light shafts; more in fog by itself; 0 no glow at all.'),
       dial('lamp', 'The lamp itself', 0.05, '×', "How bright the lamp's own glass is, and the light of it seen from afar."),
       dial('sunDeg', 'They burn from a sun at', 0.5, '°', 'How high the sun stands over the horizon when the lamps begin to burn; they burn whole four degrees lower. Under nought is after sunset.'),
       dial('far', 'Seen from', 100, 'm', 'How far off a lamp is still seen. They come in over the last fifth of it, one by one.'),
       dial('flames', 'How much flames flicker', 0.05, '×', 'Campfires, torches, braziers and candles, the flame and its light together. 1 is each kind in its own way; 0 burns perfectly still. Electric lamps never flicker.'),
-      dial('late', 'Shadows may be late by', 1, 'frames', "How long a lamp's shadow in a room may wait where several want theirs drawn at once. 0: never."),
+      dial('dark', 'How dark a room lamp\'s shadow is', 0.05, '', "1: the lamp's light does not get through at all, as it is in truth. 0.5 lets half of it through; 0 shows no shadow."),
+      dial('soft', 'How soft its edge is', 0.25, 'texels', 'How wide the edge of the shadow is, in the small squares its picture is made of. Under 2 the squares begin to show; 5 is a wide soft edge. A sharper shadow (below) makes the same number half as wide in the room.'),
+      dial('sharp', 'How sharp it is', 256, 'texels', "How many small squares a side each picture of a lamp's shadow has. 256 loses the legs of a chair; 1024 shows fingers and takes four times the memory of 512 (224 MB with 8 lamps)."),
+      dial('windows', 'Shadows drawn in a frame', 1, 'pictures', "A lamp has six pictures of its shadow, one a side, and a picture is drawn again when something in it moved. This is the most of them drawn in one frame; the others follow a frame or two later. 0: all of them, none late."),
     ],
   },
 ];

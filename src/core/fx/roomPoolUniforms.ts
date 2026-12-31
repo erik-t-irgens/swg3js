@@ -1,29 +1,25 @@
-// The ambient occlusion's uniforms for the rooms' pool's other slots (Map-maker II's wave of the rooms' lights): the spots and the
-// casting points the frame lit, into the GTAO program's own arrays (`ssaoGtaoFrag`'s variant, built only where the session built
-// such slots). Out of `ssao.ts` so a node test fills the very uniforms from a record the pool filled.
+// The ambient occlusion's uniforms for the rooms' pool's spots (Map-maker II's wave of the rooms' lights): those the frame lit,
+// into the GTAO program's own arrays (`ssaoGtaoFrag`'s variant, built only where the session built such slots). Out of `ssao.ts`
+// so a node test fills the very uniforms from a record the pool filled.
 //
 // Rule for this file (node runs it with type stripping): every value import with its `.ts` extension, nothing that touches the
 // page at load.
 
 import type { FxRoomLights } from './lights.ts';
 
-/** The GTAO program's uniforms for the rooms' pool's spots and casting points. */
+/** The GTAO program's uniforms for the rooms' pool's spots. */
 export interface RoomPoolUniforms {
   uRoomSpotPos: { value: Float32Array };
   uRoomSpotDir: { value: Float32Array };
   uRoomSpotCone: { value: Float32Array };
   uRoomSpotCount: { value: number };
-  uRoomCastPos: { value: Float32Array };
-  uRoomCastLum: { value: Float32Array };
-  uRoomCastCount: { value: number };
 }
 
 /**
- * The rooms' pool's spots and casting points the frame lit (`FxLights.rooms`) into the GTAO program's own arrays, as many as its
- * text takes (`spots`, `cast`; nought writes nothing of that kind), and only where the rooms' set applies (`useRegion`): the
- * spots with their cones, the casting points (the first `extraPoints` of `extra`) as points. Nothing is made.
+ * The rooms' pool's spots the frame lit (`FxLights.rooms`) with their cones into the GTAO program's own arrays, as many as its
+ * text takes (`spots`; nought writes nothing), and only where the rooms' set applies (`useRegion`). Nothing is made.
  */
-export function fillRoomPoolUniforms(g: RoomPoolUniforms, R: FxRoomLights, useRegion: boolean, spots: number, cast: number): void {
+export function fillRoomPoolUniforms(g: RoomPoolUniforms, R: FxRoomLights, useRegion: boolean, spots: number): void {
   if (spots > 0) {
     const sp = g.uRoomSpotPos.value;
     const sd = g.uRoomSpotDir.value;
@@ -46,22 +42,5 @@ export function fillRoomPoolUniforms(g: RoomPoolUniforms, R: FxRoomLights, useRe
       }
     }
     g.uRoomSpotCount.value = m;
-  }
-  if (cast > 0) {
-    const cp = g.uRoomCastPos.value;
-    const cl = g.uRoomCastLum.value;
-    let m = 0;
-    if (useRegion) {
-      for (let i = 0; i < R.extraPoints && m < cast; i++, m++) {
-        const p = R.extra[i];
-        cp[m * 4] = p.position.x;
-        cp[m * 4 + 1] = p.position.y;
-        cp[m * 4 + 2] = p.position.z;
-        cp[m * 4 + 3] = p.distance;
-        cl[m * 2] = p.luminance;
-        cl[m * 2 + 1] = p.decay;
-      }
-    }
-    g.uRoomCastCount.value = m;
   }
 }

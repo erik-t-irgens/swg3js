@@ -30,6 +30,9 @@
 // And an eighth, the packed pictures' (`patchNormals.ts`):
 //   normals a material's program keyed on whether its normal map holds two channels, which three writes another way and leaves
 //           out of the key; and every map of two read as a pair, blocks or plain, so they are one program's.
+// And a ninth, which changes nothing of three's and stands on it all the same (`lampRound.ts`):
+//   sheet   the lamps' shadow sheet drawn in one round through a camera a window, by a drawing pipeline of our own that three is
+//           handed for the length of it, each camera's layers answering for the thing now drawn.
 
 /** One method of three's: its class, its name, and the build file its class ships in. */
 export interface ThreeMethod {
@@ -43,7 +46,7 @@ export interface ThreeMethod {
 
 export interface PatchEntry {
   /** The patch's name: the console's word for it and the key of its switch. */
-  name: 'shadow' | 'still' | 'warm' | 'stencil' | 'replay' | 'bones' | 'motion' | 'normals';
+  name: 'shadow' | 'still' | 'warm' | 'stencil' | 'replay' | 'bones' | 'motion' | 'normals' | 'sheet';
   /** The file under `src/core/gpu/` that holds it. */
   file: string;
   /** What it does, in a line, for the console. */
@@ -77,6 +80,8 @@ export const PATCH_REVISIONS: Readonly<Record<PatchEntry['name'], string>> = {
   motion: '188dev',
   // Read against the development commit 577fb27 alone.
   normals: '188dev',
+  // Read against the development commit 577fb27 alone.
+  sheet: '188dev',
 };
 
 export const PATCH_TABLE: readonly PatchEntry[] = [
@@ -261,6 +266,31 @@ export const PATCH_TABLE: readonly PatchEntry[] = [
       { cls: 'NormalMapNode', method: 'setup', file: 'three.tsl.js' },
     ],
   },
+  {
+    name: 'sheet',
+    file: 'lampRound.ts',
+    does: "the rooms' lamps' shadows drawn in one round: one camera a window of their sheet, each thing looked up, refreshed and bound once and drawn into the windows it stands in, by a drawing pipeline of our own in place of three's walk for the length of it",
+    // On a pipeline of our own, which takes the place of three's for that one render.
+    replaces: [
+      { cls: 'StandardDrawingPipeline', method: 'begin', file: 'three.webgpu.js' },
+      { cls: 'StandardDrawingPipeline', method: 'project', file: 'three.webgpu.js' },
+    ],
+    relies: [
+      // The render: which of the pipeline's methods it asks and when, the opaque list drawn first and in the order it was filled
+      // where nothing is sorted, each thing handed to our own function; and what three hands on from there.
+      { cls: 'Renderer', method: '_renderScene', file: 'three.webgpu.js' },
+      { cls: 'Renderer', method: '_renderObjects', file: 'three.webgpu.js' },
+      { cls: 'RenderList', method: 'push', file: 'three.webgpu.js' },
+      { cls: 'Renderer', method: 'renderObject', file: 'three.webgpu.js' },
+      // The cameras' matrices left as they are written where a camera says it stands in the page's own depth already.
+      { cls: 'Renderer', method: '_updateCamera', file: 'three.webgpu.js' },
+      // A draw for every camera whose layers see the thing, in that camera's own part of the picture.
+      { cls: 'WebGPUBackend', method: 'draw', file: 'three.webgpu.js' },
+      // The number of cameras in a thing's key, and the render context of a picture with depth alone.
+      { cls: 'RenderObject', method: 'getDynamicCacheKey', file: 'three.webgpu.js' },
+      { cls: 'RenderContexts', method: 'get', file: 'three.webgpu.js' },
+    ],
+  },
 ];
 
 /** The private fields and methods each patch reaches on a live renderer, checked before it is applied (`patchApplies`). */
@@ -273,6 +303,7 @@ export const PATCH_NEEDS: Readonly<Record<PatchEntry['name'], readonly string[]>
   bones: ['_nodes.getForRenderCacheKey', '_nodes._createNodeBuilderState', '_nodes.needsRefresh', 'library.fromMaterial', 'backend.get', 'backend.device.queue.writeBuffer'],
   motion: ['setRenderTarget', 'getRenderTarget', 'setMRT', 'getMRT', 'backend.pipelineUtils.createRenderPipeline'],
   normals: ['_nodes.getCustomProgramCacheKey'],
+  sheet: ['drawingPipeline.begin', 'drawingPipeline.project', 'setRenderObjectFunction', 'getRenderObjectFunction', 'renderObject', 'render'],
 };
 
 /**

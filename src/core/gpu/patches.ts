@@ -19,6 +19,7 @@ import { GPU_KEYS } from './gpuKeys.ts';
 import { installMotionPatch } from './patchMotion.ts';
 import { GPU_MOTION, MOTION } from './motion.ts';
 import { NORMALS_PATCH, installNormalsPatch } from './patchNormals.ts';
+import { LAMP_ROUND_PATCH } from './lampRound.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 type Name = PatchEntry['name'];
@@ -108,6 +109,7 @@ const STATE: Record<Name, { on: boolean; applied: boolean; why: string }> = {
   bones: BONES_PATCH,
   motion: MOTION_PATCH,
   normals: NORMALS_PATCH,
+  sheet: LAMP_ROUND_PATCH,
 };
 
 function readSwitch(name: Name): boolean {
@@ -146,6 +148,8 @@ export function applyPatches(renderer: Any): void {
     else if (e.name === 'bones') installBonePatch(renderer);
     else if (e.name === 'motion') installMotionPatch(renderer);
     else if (e.name === 'normals') installNormalsPatch(renderer);
+    // (Drawn by the runtime's own round: here only its verdict is set, as the warm-up's is.)
+    else if (e.name === 'sheet') LAMP_ROUND_PATCH.applied = true;
     st.why = '';
   }
 }
@@ -159,7 +163,7 @@ export function setPatch(name: Name, on: boolean): boolean {
 }
 
 export function isPatchName(n: string): n is Name {
-  return n === 'shadow' || n === 'still' || n === 'warm' || n === 'stencil' || n === 'replay' || n === 'bones' || n === 'motion' || n === 'normals';
+  return n === 'shadow' || n === 'still' || n === 'warm' || n === 'stencil' || n === 'replay' || n === 'bones' || n === 'motion' || n === 'normals' || n === 'sheet';
 }
 
 /** What `__debug.gpu()` says of the patches. */
@@ -185,6 +189,7 @@ export function patchReport(): Record<string, unknown> {
   (out.replay as Record<string, unknown>).switch = "__debug.gpu({ draw: { replay: false } }), or localStorage['swg.gpu.draw.replay'] = '0' and a reload";
   (out.replay as Record<string, unknown>).stats = { asked: DRAW_STATS.replayAsked, skipped: DRAW_STATS.replaySkipped, fullReplays: DRAW_STATS.replayFull };
   (out.bones as Record<string, unknown>).switch = "__debug.gpu({ bones: false }) live, or localStorage['swg.gpu.keys.boneStorage'] = '0' and a reload (the pool itself: __debug.gpu().bones)";
+  (out.sheet as Record<string, unknown>).switch = "localStorage['swg.gpu.patch.sheet'] = '0' and a reload: no lamp of a room has a shadow";
   (out.motion as Record<string, unknown>).switch = "__debug.gpu({ motion: false }) live (the effects chain made again), or localStorage['swg.gpu.motion'] = '0' and a reload (the output itself: __debug.gpu().motion)";
   return out;
 }

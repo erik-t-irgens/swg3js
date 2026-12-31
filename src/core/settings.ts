@@ -2,6 +2,7 @@
 // Every value has a default, a range and a live effect; the menu shows them, the game applies them.
 // The effects' own keys live in `fxRegistry.ts`, which the menu and a plain node test read as well.
 import { FX_DEFAULTS, type FxSettings } from './fxRegistry.ts';
+import { lampShadowsFor } from '../world/lamps/lampTune.ts';
 import { volFillQuality, volStampQuality } from '../world/volumetrics/volSettings.ts';
 
 export interface Settings extends FxSettings {
@@ -29,8 +30,8 @@ export interface Settings extends FxSettings {
   shadowCasterRadius: number;
   /**
    * The rooms' lights (Map-maker II's wave of the rooms' lights): how many spot lamps the room pool can light beside its eight
-   * points, and how many of its lights of each kind can cast a shadow. Both build the pool's shape, which every room program is
-   * keyed on, so moving either builds every program again behind a short loading screen. Nought each: today's rooms.
+   * points, and how many of all its lamps may have a shadow at once (0, 2, 4 or 8). Every room program is built for both, so
+   * moving either builds them again behind a short loading screen. Nought each: the rooms as SOE lit them.
    */
   roomLightSpots: number;
   roomLightShadows: number;
@@ -442,8 +443,8 @@ export const DEFAULT_SETTINGS: Settings = {
   shadowDistance: 320,
   shadowSoftness: 1.4,
   shadowCasterRadius: 1.2,
-  // Nought, both (the wave of the rooms' lights): the pool's shape is today's, every room's program the one it always was; a
-  // spot added by the owner lights nothing and a shadow asked for is lit without one until these are moved.
+  // Nought, both: every room's program is the one it always was. A spot put down in the world editor lights nothing until the
+  // first is moved, and no lamp has a shadow until the second is.
   roomLightSpots: 0,
   roomLightShadows: 0,
   // The flora's: every default is what the game drew before the page had a Flora section, but the two the wave
@@ -732,6 +733,8 @@ export function migrateSettings(saved: Record<string, unknown>): Record<string, 
   // God rays switched off while they were a streak laid over the finished picture say nothing of the light in the air that carries the name:
   // it starts on. A choice made since is saved with its strength beside it (`saveSettings`), which no file from before holds.
   if (out.godRays === false && out.rayStrength === undefined) delete out.godRays;
+  // A number of lamps' shadows the page no longer offers.
+  if (typeof out.roomLightShadows === 'number') out.roomLightShadows = lampShadowsFor(out.roomLightShadows);
   return out;
 }
 
