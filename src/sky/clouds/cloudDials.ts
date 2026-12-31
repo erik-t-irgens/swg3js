@@ -64,7 +64,7 @@ import { STORM_STAND, STORM_WORN } from './cloudStormTable.ts';
 import { STORM_CEILING_RANGE, STORM_RANGE, STORM_TUNE, STORM_WORLD, stormPartMinutes, type StormDial } from './cloudStorm.ts';
 import { HERO_RANGE, HERO_SKIN, HERO_TUNE, PIECE_WORDS, type HeroDial } from './cloudHero.ts';
 import { BIG_WORLD } from './cloudHeroWeather.ts';
-import { KEPT_RANGE, KEPT_SHOWS, KEPT_STARTS, KEPT_TUNE, KEPT_VIEW, type KeptDial } from './cloudKept.ts';
+import { KEPT_NEAR_SHEET, KEPT_RANGE, KEPT_SHOWS, KEPT_STARTS, KEPT_TUNE, KEPT_VIEW, type KeptDial } from './cloudKept.ts';
 
 /** A slider's step from its range: whole numbers over a hundred, halves over ten, hundredths below, thousandths under one. */
 function stepOf(min: number, max: number): number {
@@ -716,17 +716,28 @@ export function heroDialGroup(): DialGroup {
   };
 }
 
-const KEPT_WORDS: Record<KeptDial, readonly [label: string, note: string, unit: string]> = {
-  from: ['Clouds are walked as far as', 'Past this distance the clouds are kept pictures, made anew every few seconds, and the frame gets faster. Nearer is faster still. At 0 no cloud is a picture.', 'km'],
+const KEPT_WORDS: Record<Exclude<KeptDial, 'itself' | 'rain'>, readonly [label: string, note: string, unit: string]> = {
+  from: ['Clouds are walked as far as', 'Past this distance the clouds are kept pictures; at 0 none is. Nearer is faster, but at 30 frames a second nothing more is gained under 6, and under 10 takes more memory. High up among the clouds or over them pictures save nothing.', 'km'],
+  nearest: ['By itself no nearer than', 'How near that distance may come by itself. Nearer is faster, but not in fast flight at few frames a second; too near and the clouds there look coarse.', 'km'],
   width: ['Width of the change', 'Over how much of that distance the clouds turn into pictures. Higher is a softer change; lower is faster.', ''],
   dots: ['Dots a degree, near rings', 'How fine the nearer pictures are. Higher is sharper and slower.', ''],
   dotsFar: ['Dots a degree, far ring', 'How fine the farthest pictures are. Higher is sharper and slower.', ''],
   life: ['How long a picture set lasts', 'At a standstill, past 15 km. Longer is faster, but the clouds then change in steps.', 's'],
+  flight: ['Way before a new set, in flight', 'How far you fly from one set to the next: 1 is 1,000 m at 15 km. Higher makes them less often, and they are more wrong by then. Lower is truer and slower.', ''],
   ease: ['Part spent easing, slow', 'How gently one set gives way to the next on foot. Higher is gentler and slower.', ''],
   easeFast: ['Part spent easing, fast', 'The same in fast flight.', ''],
   cap: ['Most dots a frame', 'How much of a set is made in one frame. Lower is steadier; too low and the sets grow old.', ''],
   rise: ["How far pictures follow the clouds' climb", 'How much a set moves up as its clouds boil. At the wrong number the clouds twitch each time a set changes.', ''],
+  rainAt: ['In rain, walked as far as', 'Under a closed sky of rain the clouds past this distance are pictures. Nearer is faster.', 'km'],
+  near: ['Dots a degree, near pictures', 'How fine the pictures of clouds under 15 km are. Rain takes two thirds of it. Higher is sharper, slower and takes more memory.', ''],
+  nearLife: ['How long a near set lasts', 'At a standstill, in a fair sky. Longer is faster, but the clouds then change in steps.', 's'],
+  rainLife: ['How long a near set lasts in rain', 'The same under a sky of rain.', 's'],
+  nearWay: ['Way before a new near set', 'How far you may go before the near clouds are made anew. Lower is truer; higher is faster.', 'm'],
+  nearSooner: ['Sooner near a cloud', 'And no more metres of way than this for each 100 m to the nearest cloud that is a picture. Lower is truer; higher is faster.', 'm'],
 };
+/** Those of them that are the near pictures' own, and those that count only in a sky of rain. */
+const KEPT_NEAR_DIALS: ReadonlySet<string> = new Set(['rainAt', 'near', 'nearLife', 'rainLife', 'nearWay', 'nearSooner']);
+const KEPT_RAIN_DIALS: ReadonlySet<string> = new Set(['rainAt', 'rainLife']);
 /** What may be shown past the distance, in the menu's words, in the order of `KEPT_SHOWS`. */
 const KEPT_SHOW_WORDS = ['pictures', 'real clouds', 'nothing'] as const;
 /** The kept pictures' sliders (the debug menu's alone: a page of its Advanced group). `blind` the key that shows one or the other without saying which (`cloudRun.ts`). */
@@ -734,14 +745,21 @@ export function keptDials(blind: { get(): boolean; set(on: boolean): string[] })
   const page = ['far'];
   const place: CloudPlace = 'farPictures';
   const set = (o: Record<string, unknown>): string[] => CLOUDS_TUNE_HOOK.tune({ kept: o });
-  const idle = (): string | null => (KEPT_TUNE.from > 0 ? null : 'needs Clouds are walked as far as above 0');
-  const choice = (key: string, label: string, note: string, choices: readonly string[], get: () => string, put: (v: string) => string[]): Dial => ({ kind: 'choice', key: `tune.kept.${key}`, label, note, place, idle, choices: [...choices], page, get, set: put });
+  const idle = (): string | null => (KEPT_TUNE.from > 0 || KEPT_TUNE.rain > 0.5 ? null : 'needs Clouds are walked as far as above 0, or Rain skies are pictures on');
+  const idleRain = (): string | null => (KEPT_TUNE.rain > 0.5 ? null : 'needs Rain skies are pictures on');
+  const idleNear = (): string | null => (KEPT_NEAR_SHEET[2] > 0 ? null : 'needs Rain skies are pictures on, or Clouds are walked as far as under 10');
+  const choice = (key: string, label: string, note: string, choices: readonly string[], get: () => string, put: (v: string) => string[], always = false): Dial => ({ kind: 'choice', key: `tune.kept.${key}`, label, note, place, ...(always ? {} : { idle }), choices: [...choices], page, get, set: put });
+  const [from, ...numbers] = (Object.keys(KEPT_WORDS) as (keyof typeof KEPT_WORDS)[]).map((k): NumberDial => {
+    const [label, note, unit] = KEPT_WORDS[k];
+    const [min, max, step] = KEPT_RANGE[k];
+    return joinNumber({ kind: 'number', key: `tune.kept.${k}`, label, note, place, ...(k === 'from' ? {} : { idle: KEPT_RAIN_DIALS.has(k) ? idleRain : KEPT_NEAR_DIALS.has(k) ? idleNear : idle }), min, max, step, unit, page, get: () => KEPT_TUNE[k], set: (v: number) => set({ [k]: v }) }, KEPT_STARTS, k);
+  });
   return [
-    ...(Object.keys(KEPT_WORDS) as KeptDial[]).map((k): NumberDial => {
-      const [label, note, unit] = KEPT_WORDS[k];
-      const [min, max, step] = KEPT_RANGE[k];
-      return joinNumber({ kind: 'number', key: `tune.kept.${k}`, label, note, place, ...(k === 'from' ? {} : { idle }), min, max, step, unit, page, get: () => KEPT_TUNE[k], set: (v: number) => set({ [k]: v }) }, KEPT_STARTS, k);
-    }),
+    from,
+    choice('itself', 'Lets itself nearer or farther', 'Where much cloud stands far off, that distance comes nearer by itself. Where pictures would save nothing, no cloud is one. Off keeps it where the slider says.', ['off', 'on'], () => (KEPT_TUNE.itself > 0.5 ? 'on' : 'off'), (v) => set({ itself: v })),
+    // (The one way in beside the slider: it waits for nothing.)
+    choice('rain', 'Rain skies are pictures', 'Under a closed sky of rain all but the nearest clouds are kept pictures, whatever the distance above says. Not on the worlds whose rain keeps its gaps, nor while a rain comes or goes.', ['off', 'on'], () => (KEPT_TUNE.rain > 0.5 ? 'on' : 'off'), (v) => set({ rain: v }), true),
+    ...numbers,
     choice('show', 'Past that distance show', 'The kept pictures, the clouds themselves, or no cloud at all, to look at one against the other.', KEPT_SHOW_WORDS, () => KEPT_SHOW_WORDS[KEPT_VIEW[0]], (v) => set({ show: KEPT_SHOWS[KEPT_SHOW_WORDS.indexOf(v as never)] })),
     choice('hold', 'Hold this set', 'The set that stands now stays, and no new one is made.', ['off', 'on'], () => (KEPT_VIEW[1] > 0.5 ? 'on' : 'off'), (v) => set({ hold: v })),
     { kind: 'number', key: 'tune.kept.tint', label: 'Colour the rings', note: 'Each ring of pictures and each set gets a colour of its own. Higher is stronger; 0 is none.', place, idle, min: 0, max: 1, step: 0.05, unit: '', page, get: () => KEPT_VIEW[2], set: (v: number) => set({ tint: v }) },
@@ -791,8 +809,9 @@ export const MAP_WORDS: Readonly<Record<string, DialRow>> = {
   groupCells: [MAP_CELL_LABELS.groupCells, 'How wide a group of clouds is.', 'gather'],
   groupK: ['Groups gather the cover (map)', 'How strongly the map itself gathers clouds into groups. 0 leaves them even.', 'older'],
   groupLife: ["A group's life (s)", 'How long a group of clouds lasts before another forms. 0 is for ever.', 'drift'],
-  gapFade: ['Gap fade when wet', 'How much the gaps close when it rains. Higher is a closed grey sky; 0 keeps every gap.', 'gather'],
+  gapFade: ['Gap fade when wet', 'How much the wide clear stretches between two fields of cloud fill when it rains. Higher is evener. The small gaps within a field are the slider How closed a rainy sky is.', 'gather'],
   gapShowers: ['Gap fade for showers', 'How much the gaps close on a showery day too. 0 keeps the sun between showers.', 'gather'],
+  rainClosed: ['How closed a rainy sky is', 'How much of the open sky between the clouds closes in steady rain and in a downpour. Showers keep their gaps, and so do the worlds of single towering storms. On a server it stays as it starts.', 'rain'],
   heapCells: [MAP_CELL_LABELS.heapCells, 'How far apart the map lays its heaps.', 'older'],
   peakJitter: ['Heap placing jitter', 'How unevenly heaps are placed. 0 stands them in rows.', 'older'],
   peakFall: ["Heap's cone fall", 'How narrow a heap is. Higher is smaller, steeper heaps.', 'older'],

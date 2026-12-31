@@ -553,7 +553,7 @@ export function packagesOf(lockText, installedText, has) {
 
 /** A pass by its name in the game, in words anyone reads. */
 const PASS_WORDS = [
-  [/^chain: clouds\.march/, 'the clouds\' drawing'], [/^chain: clouds\.resolve/, 'the clouds\' smoothing'], [/^chain: clouds\.composite/, 'the clouds laid over the land'], [/^chain: clouds/, 'the clouds\' other steps'],
+  [/^chain: clouds\.(kept-)?march/, 'the clouds\' drawing'], [/^chain: clouds\.resolve/, 'the clouds\' smoothing'], [/^chain: clouds\.composite/, 'the clouds laid over the land'], [/^chain: clouds/, 'the clouds\' other steps'],
   [/clouds\.bake/, 'the clouds\' light'], [/clouds\.(map|storm|slice)/, 'the clouds\' map'], [/^compute: fx\.gpu\.clouds/, 'the clouds\' map and light'], [/air\.haze/, 'the haze\'s light'], [/^compute: fx\.gpu\.eye/, 'the eye\'s adjusting'], [/^compute/, 'other computing'],
   [/^cascade|shadows/, 'the sun\'s shadows'], [/^world pass/, 'the land and what stands on it'], [/^weather/, 'the rain'], [/^air/, 'the haze and the sky'], [/ssao/, 'the shade in corners'], [/bloom/, 'the glow round lights'], [/^chain/, 'the picture\'s last steps'],
 ];

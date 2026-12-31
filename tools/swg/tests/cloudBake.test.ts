@@ -511,7 +511,7 @@ const frameAt = (dt: number, x: number, z: number, o: { reset?: boolean; floor?:
     B.bakeReset();
   }
   const follow = now.slice(now.indexOf('  private followReads()'), now.indexOf('  readsReady(): Promise<void>'));
-  ok(/bakeWantOf\(\) === this\.bakeKey && this\.keptWanted\(\) === this\.laid\)\) return;/.test(follow) && /setTimeout\(this\.startReadsLater, 0\);/.test(follow) && /const bakeSame = /.test(follow) && /jobs\.push\(this\.bakeComputesReady\(\)\);/.test(follow), "a moved bake switch or live steps builds its pair (and the computes) from a timer off the frame, today's pair kept as it is");
+  ok(/bakeWantOf\(\) === this\.bakeKey\)\) return;/.test(follow) && /setTimeout\(this\.startReadsLater, 0\);/.test(follow) && /const bakeSame = /.test(follow) && /jobs\.push\(this\.bakeComputesReady\(\)\);/.test(follow), "a moved bake switch or live steps builds its pair (and the computes) from a timer off the frame, today's pair kept as it is");
   ok(/const baking = this\.bakeValid && \(hero !== null \? hero\.bon : this\.bakeG\) !== null;/.test(now),"the bake's program is drawn only while its grids are whole, today's meanwhile");
   // Row 24a's close: the quick first sweep's wiring, the app's frame saying whether the screen stands, the bake's frame baking whole on
   // the cadence's word, and the settle waiting for it within its bound, drawing a frame each time it looks.

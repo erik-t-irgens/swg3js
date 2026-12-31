@@ -97,6 +97,12 @@ export const CLOUD_MAP_TUNE = {
    * level's wetness (Yavin 4 at level 2.5 laid its low deck whole: 93% of the "sun between" still was grey cloud).
    */
   gapShowers: 0,
+  /**
+   * How closed a rainy sky is: the share of what a deck leaves open that is closed where it rains steadily (`CLOSING` says from which level on, and under which
+   * decks). 0, a rainy sky with the gaps its level's cover leaves it, by night above all; 1, none but the heaps' own. Showers keep theirs whatever it says. It lays
+   * cloud, so it decides who is rained on and who is seen: where a server is there everybody has the number this starts at (`cloudRun.ts`).
+   */
+  rainClosed: 0,
   // ---- the heaps (items 2 and 3)
   /** The candidate heaps' lattice, cells: 1.2 (1.9 km apart; the judge's, from the trial's 1.4), heaps 1 to 10 km across and a size slope of 2.9. */
   heapCells: 1.2,
@@ -333,6 +339,7 @@ export const CLOUD_MAP_TUNE_RANGE: Record<keyof CloudMapTune, [number, number]> 
   groupLife: [0, 43200],
   gapFade: [0, 1],
   gapShowers: [0, 1],
+  rainClosed: [0, 1],
   heapCells: [0.3, 6],
   // Jitter to the whole square and a cone as flat as half a level a unit: the floor's proof holds over all of it (`peakFloor`).
   peakJitter: [0, 1],
@@ -851,6 +858,8 @@ export class CloudMapFrame {
    * (`wetFromRows` at a level whose rows rain or snow, else nought: the run's, from `RAIN_ROWS`; all nought with no rows).
    */
   readonly rowsWet = new Float64Array(5);
+  /** How closed a rainy sky is, the run's (`rainClosed`, or with a server the number that starts at). */
+  closing = 0.5 - 0.5;
 }
 
 /** A level's rows count as wet for the clouds' rain where they fall at least this hard (a thousandth: any rain or snow at all). Not a dial: where a row falls. */
@@ -1212,6 +1221,20 @@ export function showeryOf(cells: number): number {
 /** Part C: a sheet type at or over this wetness rains steadily (nimbostratus), under it drizzles (stratus, stratocumulus). Not a dial: the kind's line. */
 export const STEADY_WET = 0.5;
 /**
+ * What is a rain sky, for `rainClosed`: nought up to the level `from`, `mostBy` of one at `most`, all of it from `full` on, by the schedule's level at the place, the noise by
+ * place left out of it; and only under a deck with steady rain in it, all of it from a share of `steady` of the deck on. So a showery day (level 2) keeps every gap, a day of
+ * steady rain is nearly closed and a downpour closed; and a world whose rain falls from single towers (Dantooine, Yavin 4, Dathomir) has none of it at any level.
+ */
+export const CLOSING = { from: 2, most: 3, mostBy: 0.9, full: 4, steady: 0.2 } as const;
+/** How much of a rain sky a level is, whatever stands there: of the one in [0] into [1]. (Kept, not handed over: a fraction handed to a call and back is a number made.) */
+export const RAINY_LEVEL = new Float64Array(2);
+export function rainyLevel(): void {
+  const R = RAINY_LEVEL;
+  R[1] = CLOSING.mostBy * Math.min(1, Math.max(0, (R[0] - CLOSING.from) / (CLOSING.most - CLOSING.from))) + (1 - CLOSING.mostBy) * Math.min(1, Math.max(0, (R[0] - CLOSING.most) / (CLOSING.full - CLOSING.most)));
+}
+/** How much of a rain sky the place `evalTexel` last worked has in that layer, 0 to 1, whatever `rainClosed` makes of it; nought where the layer lays nothing. */
+export const RAIN_SKY = new Float64Array(1);
+/**
  * Part C: the cover at the level, and the heaps' share, under which a texel's numbers ease to the empty texel's (`evalTexel`'s
  * end): a ten-thousandth and a thousandth, far under anything drawn, far over a single's rounding. Not dials: where the card's
  * float32 and the twin's doubles must agree.
@@ -1272,6 +1295,7 @@ function emptyTexel(out: TexelOut): void {
   out.towerSoft = 0;
   out.cutShower = 0;
   out.cutDrizzle = 0;
+  RAIN_SKY[0] = 0;
 }
 
 /**
@@ -1336,6 +1360,9 @@ const K_DECKST = 35;
 const K_STORM = 36;
 // Pass 3, W2b fix 2: the deck's share at the place's level that is a sheet (what closes its gaps on a wet day).
 const K_SHEETDECK = 37;
+// The schedule's level at the place, and how much of a rain sky that makes it (`CLOSING`).
+const K_HERE = 38;
+const K_RAINSKY = 39;
 // The third slice's inputs: the heaps' rank, the cover before the places that force their weather.
 const K_US = 43;
 const K_COVPRE = 46;
@@ -1428,7 +1455,12 @@ export function evalTexel(
   //    the world is the run's level exactly (a level-0 day's clearer places stand under 0).
   //    Then (pass 1) the layout's value noises: the region's two octaves, the field, the rough octave, the towers' spots and
   //    the bases, each on its own rotated lattice from the plan (`latAt`, `vnLat`), its salt the layer's (`saltOf`).
-  K[K_LEVEL] = frame.level;
+  //    THE SCHEDULE'S LEVEL AT THIS PLACE is this one line, and the card's `scheduleHere` its twin: one for the whole world. Whatever has weather come over the land
+  //    by place changes those two, and all that goes by it follows (the closing of a rainy sky here, and who asks `RAIN_SKY`).
+  K[K_HERE] = frame.level;
+  // (`rainyLevel`, written here, as every helper is that a texel would call.)
+  K[K_RAINSKY] = CLOSING.mostBy * Math.min(1, Math.max(0, (K[K_HERE] - CLOSING.from) / (CLOSING.most - CLOSING.from))) + (1 - CLOSING.mostBy) * Math.min(1, Math.max(0, (K[K_HERE] - CLOSING.most) / (CLOSING.full - CLOSING.most)));
+  K[K_LEVEL] = K[K_HERE];
   K[K_DLEVEL] = 0;
   for (let pass = 0; pass < 2; pass++) {
     const qa = pass === 0 ? 0 : 2;
@@ -1489,8 +1521,8 @@ export function evalTexel(
       // Pass 3, W2b part D (part B's checker, item 2): less the shift that holds the deck's mean over the field (s6.z,
       // `meanShiftInto`), so a deck's cover on average is its cover at the schedule's level.
       K[K_C0] = Math.min(1, Math.max(0, ca + (lv - lo) * (stack[s + 21 + lo] - ca) + stack[s + 25] - stack[s + 26]));
-      // No cover here and no place forcing its weather: nothing to lay.
-      if (!(K[K_C0] > 0) && frame.regionCount === 0) {
+      // No cover here, no place forcing its weather and no gap to close: nothing to lay.
+      if (!(K[K_C0] > 0) && frame.regionCount === 0 && !(frame.closing * K[K_RAINSKY] > 0)) {
         emptyTexel(out);
         out.level = lv;
         return;
@@ -1499,7 +1531,6 @@ export function evalTexel(
   }
   const level = K[K_LEVEL];
   const dLevel = K[K_DLEVEL];
-  const c0 = K[K_C0];
   const edge = stack[s + 3];
   const texel = plan[o + 18];
   const TV = CLOUD_TYPE_VEC4 * 4;
@@ -1620,6 +1651,17 @@ export function evalTexel(
         p1 * (1 - Math.min(1, Math.max(0, 2 * types[t1 * TV + 4] - 1))) +
         p2 * (1 - Math.min(1, Math.max(0, 2 * types[t2 * TV + 4] - 1)));
     }
+  }
+  // The gaps of a rainy sky closed (`rainClosed`), the deck having steady rain in it here: before the region and all after it, which leave a whole cover whole.
+  const sk = Math.min(1, K[K_DECKST] / CLOSING.steady);
+  K[K_RAINSKY] *= sk * sk * (3 - 2 * sk);
+  K[K_C0] += frame.closing * K[K_RAINSKY] * (1 - K[K_C0]);
+  const c0 = K[K_C0];
+  // (A layer the level lays nowhere and no steady rain is in, a storm's own: still nothing to lay.)
+  if (!(c0 > 0) && frame.regionCount === 0) {
+    emptyTexel(out);
+    out.level = level;
+    return;
   }
   const m = K[K_MIX];
   const cells = K[K_CELLS];
@@ -2024,6 +2066,7 @@ export function evalTexel(
   out.wetPlace = Math.min(1, Math.max(0, K[K_WETP])) * keep;
   out.cutShower = Math.min(1, Math.max(0, K[K_CSH]));
   out.cutDrizzle = Math.min(1 - out.cutShower, Math.max(0, K[K_CDR]));
+  RAIN_SKY[0] = K[K_RAINSKY] * keep;
 }
 
 /**
@@ -2334,7 +2377,8 @@ export function packMapTune(T: CloudMapTune, f: CloudMapFrame, out: Float32Array
   out[59] = T.gapShowers;
   // The role swap: t17.z is the cut's "Groups gather the cover" (`RECIPE_TUNE.groupsGather`, the living group's say in a low layer's
   // local cover, `cutPlaceOf`). (It gated the third slice's work on the density model drawn until the shape rebuild's step 2; t17.w
-  // is free.) t15, t16 and t17.xy are written by nothing, so nought as the record was made, and read by nothing.
+  // is free.) t15.x is how closed a rainy sky is. The rest of t15, t16 and t17.xy are written by nothing, so nought as the record was made, and read by nothing.
+  out[60] = f.closing;
   out[70] = RECIPE_TUNE.groupsGather;
   out[71] = 0;
 }
@@ -2370,7 +2414,8 @@ export class CloudSchedule {
   /** The τ asked (a field: the frame's form). */
   tau = 0.5;
   private stepKept = Number.NaN;
-  private here = 0;
+  /** The step's own level, which `level` is on its way to. */
+  here = 0;
   private before = 0;
   private ls = 0;
   private lsStep = 0.5;

@@ -550,7 +550,7 @@
     try { const m = await D.clouds({ time: { frames: n, full: true } }); mapFull = r4(m?.map?.medianMs ?? null); } catch {}
     const num = (x) => (typeof x === 'number' ? x : 0);
     // (The march by the program drawn: a hero storm's is named its own.)
-    const parts = { march: v('chain: clouds.march') ?? v('chain: clouds.march-hero'), resolve: v('chain: clouds.resolve'), motion: v('chain: clouds.motion'), composite: v('chain: clouds.composite') };
+    const parts = { march: v('chain: clouds.march') ?? v('chain: clouds.march-hero') ?? v('chain: clouds.kept-march') ?? v('chain: clouds.kept-march-hero'), resolve: v('chain: clouds.resolve'), motion: v('chain: clouds.motion'), composite: v('chain: clouds.composite') };
     const sum = g.gpu?.sums?.clouds ?? null;
     const r = D.clouds().march?.pass?.reuse ?? {};
     // Where the give-way stood after the reading (held off by the boot; a dial set may turn it on): its rung and the share of the display it draws the picture at.

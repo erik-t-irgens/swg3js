@@ -30,7 +30,7 @@ import {
   CLOUD_TYPE_VEC4,
   type CloudMapFace,
 } from './cloudLayers.ts';
-import { CLOUD_MAP_PARTS, CLOUD_REGION_MAX, EMPTY_FROM, FAR_SAMPLES, HEAP_FROM, MAP_TUNE_FLOATS, MIX_OCTAVES, PLAN_FLOATS, REGION_DUST, RING_VEC4, SALT_TURRETS, SHEET_OCTAVES, STORM_TYPE_A, STORM_TYPE_B, TURRET_SHIFT } from './cloudMap.ts';
+import { CLOSING, CLOUD_MAP_PARTS, CLOUD_REGION_MAX, EMPTY_FROM, FAR_SAMPLES, HEAP_FROM, MAP_TUNE_FLOATS, MIX_OCTAVES, PLAN_FLOATS, REGION_DUST, RING_VEC4, SALT_TURRETS, SHEET_OCTAVES, STEADY_WET, STORM_TYPE_A, STORM_TYPE_B, TURRET_SHIFT } from './cloudMap.ts';
 import { censusNow, markCloudComputes } from '../../core/gpu/bindingCensus.ts';
 // Pass 3, W2b part B: the layout's lattices, salts and rank tables.
 import { LAT, LAYOUT_N, LAYOUT_SALT0, LUT_FLOATS, LUT_HEAP, LUT_LIFE, LUT_N, LUT_ONE, LUT_TWO, MAP_LUTS, MAP_LUT_STATE, RING_LAT0, RING_STEP0 } from './cloudMap.ts';
@@ -1008,7 +1008,11 @@ export class CloudMapGpu {
         const seed = uint(int(s4.w)).toVar();
         const wetNow = s4.z;
         // 1. The level here: the run's moved by the world-fixed weather field (item 4), narrowed and one-sided on a wet day.
-        const level = float(t3v.w).toVar();
+        // The schedule's level at this place, the twin's line of the same name: one for the whole world; and how much of a rain sky that makes it (`CLOSING`).
+        const scheduleHere = float(t3v.w);
+        const rainy = float(CLOSING.mostBy).mul(scheduleHere.sub(CLOSING.from).div(CLOSING.most - CLOSING.from).clamp(0, 1)).add(float(1 - CLOSING.mostBy).mul(scheduleHere.sub(CLOSING.most).div(CLOSING.full - CLOSING.most).clamp(0, 1)));
+        const closing = tune.element(int(15)).x.mul(rainy).toVar();
+        const level = scheduleHere.toVar();
         const dLevel = float(0).toVar();
         If(t9v.x.greaterThan(0), () => {
           const wSeed = uint(int(t3v.z));
@@ -1030,8 +1034,8 @@ export class CloudMapGpu {
         // Part D (part B's checker, item 2): less the shift that holds the deck's mean over the field (s6.z).
         const c0 = ca.add(level.sub(lo).mul(cb.sub(ca))).add(s6.y).sub(s6.z).clamp(0, 1).toVar();
         out2.w.assign(level.sub(LEVEL_ENC_LO).div(LEVEL_ENC_SPAN).clamp(0, 1));
-        // `evalTexel`'s early answer: no cover here and no place forcing its weather lays nothing.
-        If(c0.greaterThan(0).or(extra.y.greaterThan(0.5)), () => {
+        // `evalTexel`'s early answer: no cover here, no place forcing its weather and no gap to close lays nothing.
+        If(c0.greaterThan(0).or(extra.y.greaterThan(0.5)).or(closing.greaterThan(0)), () => {
           const edge = s0.w;
           const texel = r4.z;
           // The mix and the weights.
@@ -1072,6 +1076,10 @@ export class CloudMapGpu {
           const p1 = cut1.sub(cut0);
           const p2 = float(1).sub(cut1);
           const deck = cut0.mul(q0).add(p1.mul(q1)).add(p2.mul(q2)).toVar();
+          // The gaps of a rainy sky closed (`rainClosed`, t15.x) where the deck has steady rain in it, as the twin closes them.
+          const falls = (q: Any): Any => select(q.y.greaterThanEqual(STEADY_WET), float(1), float(0));
+          const steady = cut0.mul(q0).mul(falls(qT0)).add(p1.mul(q1).mul(falls(qT1))).add(p2.mul(q2).mul(falls(qT2)));
+          c0.assign(c0.add(closing.mul(smN(steady.div(CLOSING.steady))).mul(float(1).sub(c0))));
           // The W2b fix 2: the deck's sheet share at the place's level (each type's one less its shower share), the twin's `K_SHEETDECK`.
           const ss = (p: Any): Any => float(1).sub(p.x.mul(2).sub(1).clamp(0, 1));
           const sheetDeck = cut0.mul(ss(pT0)).add(p1.mul(ss(pT1))).add(p2.mul(ss(pT2))).toVar();
@@ -1243,13 +1251,16 @@ export class CloudMapGpu {
           const hk = keep.mul(min(cells.div(HEAP_FROM), 1));
           // Part D (part B's checker, item 3): the mix channel the weights' type coordinate (`mixCodeOf`) at the place's own cuts.
           const tau = w.y.mul(0.5).add(w.z);
-          out.assign(vec4(cov.clamp(0, 1), tau.mul(keep), float(0.5).add(base.mul(keep).mul(0.5).div(t6v.w)).clamp(0, 1), float(1).add(top.sub(1).mul(keep)).clamp(0, 1)));
-          out2.assign(vec4(wet.clamp(0, 1), core.mul(hk), tower.mul(hk), level.sub(LEVEL_ENC_LO).div(LEVEL_ENC_SPAN).clamp(0, 1)));
-          // The third slice, the cut's four (the local cover with the group's say by "Groups gather the cover" (t17.z), the rank, the
-          // wetness, the towers' soft spot: the role swap's `cutPlaceOf`, the twin's `cutTexelInto`), every layer's.
-          const t17v = tune.element(int(17));
-          const cp = cutPlaceOf(MAP_NODE, c2, c3, cov.clamp(0, 1), covPre, pSheet, pRank, cells, towerSoft.mul(hk).mul(cells.clamp(0, 1)), t17v.z, {} as CutPlace<Any>);
-          out3.assign(vec4(cp.cover, cp.rank, wetP.clamp(0, 1).mul(keep), cp.tower));
+          // (A layer the level lays nowhere and no steady rain is in, a storm's own: the empty texel's numbers stand, as the twin's second answer.)
+          If(c0.greaterThan(0).or(extra.y.greaterThan(0.5)), () => {
+            out.assign(vec4(cov.clamp(0, 1), tau.mul(keep), float(0.5).add(base.mul(keep).mul(0.5).div(t6v.w)).clamp(0, 1), float(1).add(top.sub(1).mul(keep)).clamp(0, 1)));
+            out2.assign(vec4(wet.clamp(0, 1), core.mul(hk), tower.mul(hk), level.sub(LEVEL_ENC_LO).div(LEVEL_ENC_SPAN).clamp(0, 1)));
+            // The third slice, the cut's four (the local cover with the group's say by "Groups gather the cover" (t17.z), the rank, the
+            // wetness, the towers' soft spot: the role swap's `cutPlaceOf`, the twin's `cutTexelInto`), every layer's.
+            const t17v = tune.element(int(17));
+            const cp = cutPlaceOf(MAP_NODE, c2, c3, cov.clamp(0, 1), covPre, pSheet, pRank, cells, towerSoft.mul(hk).mul(cells.clamp(0, 1)), t17v.z, {} as CutPlace<Any>);
+            out3.assign(vec4(cp.cover, cp.rank, wetP.clamp(0, 1).mul(keep), cp.tower));
+          });
         });
       });
       // Step 3's part 3: in a storm layer (s6.w the storm mark, minus one) the cut's cover the larger of its own and a storm core's least

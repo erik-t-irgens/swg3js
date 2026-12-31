@@ -512,8 +512,8 @@ export function lightPicksOf(reads: number): readonly number[] {
 /**
  * Step 6: the march's programs at the light reads the dials now ask for, built and landed (`GpuCloudPass.readsReady`, handed in by the
  * march's module): what the quality tier's curtain waits out after its own compiles. Null with no clouds' pass.
- * `storm`: whether a big storm's programs leave the loading screen nothing to wait for (`GpuCloudPass.heroSettled`): made and in the picture, or none wanted on
- * this world. `stormMs`: how long the last screen that waited for them held for it, ms (nought where none did).
+ * `storm`: whether a big storm's programs, and the kept pictures', leave the loading screen nothing to wait for (`GpuCloudPass.heroSettled`, `keptSettled`): made and in the
+ * picture, or none wanted on this world. `stormMs`: how long the last screen that waited for them held for it, ms (nought where none did).
  */
 export const CLOUD_READS: { ready: (() => Promise<void>) | null; storm: (() => boolean) | null; stormMs: number } = { ready: null, storm: null, stormMs: 0 };
 
