@@ -57,6 +57,7 @@ export interface StartRows {
   'clouds.liveSteps': number;
   'clouds.marchBands': number;
   'kept.dots': number;
+  'kept.near': number;
   'give.on': number;
   'give.fps': number;
   'shafts.cols': number;
@@ -141,6 +142,8 @@ export const TIER_TABLE: { readonly [K in TierKey]: Row<Settings[K]> } & { reado
   // ---- The pictures kept of the far clouds (`cloudKept.ts`' `KEPT_TUNE`), where a distance is set to walk the clouds to: their dots a degree,
   // which are the card's memory they take while they stand, 202 MB at 17 and half of that at Low's 12, whose clouds are drawn softer already.
   'kept.dots': [12, 17, 17, 17],
+  // And of the near ones, which are made only where they can be asked for: 150 MB for a fair sky's at 12, 60 for a rain's, and under half of either at Low's 8.
+  'kept.near': [8, 12, 12, 12],
 
   // ---- The clouds giving way (`cloudDyn.ts`' `DYN_TUNE`): on everywhere, 1 on and 0 off; and the frames a second they make room for,
   // 60 for everyone, the owner's aim for every computer. 30, which keeps the clouds sharp until the game is truly behind, is one press

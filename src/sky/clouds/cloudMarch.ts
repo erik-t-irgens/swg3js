@@ -70,7 +70,7 @@ import { ndcOf, rayLengthOf, sightAt, sightFarInto, sightIsSky, sightWayOf, skyD
 // A kept picture of the clouds: how its dots lie and the numbers it is made by.
 import { KEPT_LINES, KEPT_NODE, KEPT_OPEN, KEPT_STEPS_MOST, KEPT_U, KeptShelf, keptHalfDepthOf, keptLookNodes, keptMeetOf, keptNodes, keptSheetsOpen, keptSheetsRecord, keptSheetsShut, keptSheetsStand } from './cloudKeptGpu.ts';
 // And which pictures are kept, for which moment, and when the next is made.
-import { KEPT_LAID, KEPT_PIECE, KEPT_SAYS, KEPT_TUNE, keptLetGo } from './cloudKept.ts';
+import { KEPT_LAID, KEPT_PIECE, KEPT_SAYS, keptAsked, keptDialsTake, keptLetGo } from './cloudKept.ts';
 import { LAYER_FLOATS, SHEET_LAYER } from './cloudSheets.ts';
 
 /** Three's `GPUTimer` (r188's; not yet in the 0.187 type declarations), as `gpuTimer.ts` reaches it: step 6b's clouds' card time. */
@@ -345,9 +345,10 @@ export interface CloudMarchUniforms {
   lp: THREE.Vector4[];
   /**
    * The border of the clouds that are walked (`cloudBorder.ts`, written by `writeBorderInto`): (the first picture's place x and z, the second's, metres from the camera), (from
-   * and to, metres along the ground from a picture's place; the first picture's share of the far sky, the second's), (the lowest foot and the highest top of the walk's own
-   * layers, world y; how many layers its loops go through; free), (how far from the eye no picture has taken anything yet, metres; one where a look at the sky ends at the border;
-   * free). Read by the sky's own programs, in the same one buffer.
+   * and to, metres from either's place; the first's share of the far sky, the second's), (the lowest foot and the highest top of the walk's own layers, world y; how many layers
+   * its loops go through; one where the border is met along the look, nought along the ground), (how far from the eye no picture has taken anything yet, metres; one
+   * where a look at the sky ends at the border; the steepest look down the pictures have dots for, its way's y; free), (how high over the camera the first picture's place stands and the
+   * second's, metres; two free). Read by the sky's own programs, in the same one buffer.
    */
   bd: THREE.Vector4[];
 }
@@ -390,7 +391,7 @@ function newUniforms(): CloudMarchUniforms {
     // The moon wave (M1): the gate (`lp[0].w`) nought until the first frame writes it, so nothing of the average runs before.
     lp: Array.from({ length: LIT_LANES }, (_, i) => (i === 0 ? new THREE.Vector4(0.5, 0.5, 0.5, 0) : v())),
     // (No border until a frame says one: every number `cloudBorder.ts`' and `cloudStorm.ts`' own start.)
-    bd: [new THREE.Vector4(0, 0, 0, 0), new THREE.Vector4(BORDER_NOW[0], BORDER_NOW[1], 0, 0), new THREE.Vector4(WALKED[0], WALKED[1], WALKED[2], 0), new THREE.Vector4(BORDER_NOW[4], BORDER_NOW[5], 0, 0)],
+    bd: [new THREE.Vector4(0, 0, 0, 0), new THREE.Vector4(BORDER_NOW[0], BORDER_NOW[1], 0, 0), new THREE.Vector4(WALKED[0], WALKED[1], WALKED[2], 0), new THREE.Vector4(BORDER_NOW[4], BORDER_NOW[5], -1, 0), new THREE.Vector4(0, 0, 0, 0)],
   };
 }
 
@@ -401,18 +402,14 @@ function newUniforms(): CloudMarchUniforms {
 export function writeBorderInto(u: CloudMarchUniforms): void {
   const I = BORDER_IN;
   const N = BORDER_NOW;
+  // (Whose place each of the two is: its own, or the other's where it has no share.)
+  const a = !(I[4] > 0) && I[7] > 0 ? 1 : 0;
+  const b = !(I[7] > 0) ? 0 : 1;
   const at = u.bd[0];
-  at.x = I[2];
-  at.y = I[3];
-  at.z = I[5];
-  at.w = I[6];
-  if (!(I[7] > 0)) {
-    at.z = I[2];
-    at.w = I[3];
-  } else if (!(I[4] > 0)) {
-    at.x = I[5];
-    at.y = I[6];
-  }
+  at.x = I[2 + 3 * a];
+  at.y = I[3 + 3 * a];
+  at.z = I[2 + 3 * b];
+  at.w = I[3 + 3 * b];
   const s = u.bd[1];
   s.x = N[0];
   s.y = N[1];
@@ -422,11 +419,14 @@ export function writeBorderInto(u: CloudMarchUniforms): void {
   w.x = WALKED[0];
   w.y = WALKED[1];
   w.z = WALKED[2];
+  w.w = I[8];
   const e = u.bd[3];
   e.x = N[4];
   e.y = N[5];
-  // (Whether the kept pictures are laid under the walk this frame.)
-  e.z = KEPT_LAID[0];
+  e.z = I[11];
+  const h = u.bd[4];
+  h.x = I[9 + a];
+  h.y = I[9 + b];
 }
 
 /**
@@ -2164,11 +2164,9 @@ export interface MarchVariant {
   /** The march begun at a distance along the ground (`KEPT_U.walk.x`) from a kept picture's own place and else as it is: what such a picture is held against. Debugging's alone; absent or false: nothing of it, to the text. */
   readonly past?: boolean;
   /**
-   * The march with no border in it (`cloudBorder.ts`): every cloud walked, whatever the border says. Debugging's alone: what the game's programs are held to at "All", and what
-   * the border costs them there. Absent or false: the border's numbers read.
+   * The walk ended at the border (`cloudBorder.ts`) and the kept pictures past it laid after (`laidOf`): drawn in place of its twin without them while a set of them is laid, and
+   * only then. Absent or false: every cloud walked and nothing of either in the program, to the text.
    */
-  readonly whole?: boolean;
-  /** The kept pictures past the border laid after the walk, for the march's programs while such pictures are asked for (`laidOf`). Absent or false: nothing of it, to the text. */
   readonly laid?: boolean;
 }
 
@@ -2235,8 +2233,8 @@ const jumpOf = (v: MarchVariant): MarchVariant => ({ ...v, jump: true });
 const heroOf = (v: MarchVariant): MarchVariant => ({ ...v, hero: true });
 /** A variant's twin that draws the kept pictures of the far clouds. */
 const keptOf = (v: MarchVariant): MarchVariant => ({ ...v, kept: true });
-/** A variant as it is, or the one that lays the kept pictures past its walk. */
-const laidOf = (v: MarchVariant, laid: boolean): MarchVariant => (laid ? { ...v, laid: true } : v);
+/** A variant's twin that lays the kept pictures past its walk. */
+const laidOf = (v: MarchVariant): MarchVariant => ({ ...v, laid: true });
 
 /** Pass 3, wave 2 (maker B): one over pi, the floor's light into a sky radiance. */
 const INV_PI = 1 / Math.PI;
@@ -2260,6 +2258,8 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
   // (The frame's timers sum the march by this name; a hero's program has its own, so the count of a march without one, `countMarch`, stays that.)
   const m = chainMaterial(v.hero === true ? 'fx.gpu.clouds.march-hero' : 'fx.gpu.clouds.march');
   if (v.kept === true) m.name = v.hero === true ? 'fx.gpu.clouds.kept-hero' : 'fx.gpu.clouds.kept';
+  // (Its twin that lays the pictures is one of theirs: refused, every cloud is walked by the one that stands.)
+  if (v.laid === true) m.name = v.hero === true ? 'fx.gpu.clouds.kept-march-hero' : 'fx.gpu.clouds.kept-march';
   // Two outputs, carried through no output of three's (the haze's terms' way).
   (m as Any).swgRawOut = true;
   const g = (v: unknown): Any => uniform(v as never).setGroup(renderGroup);
@@ -2323,8 +2323,8 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
   // The extinction and the light by depth's dials (the shape proof's).
   const prof = { pl0: g(u.pl0), pl2: g(u.pl2), pl3: g(u.pl3), pl4: g(u.pl4) };
   const face = s.face;
-  // The border of the clouds that are walked, in the sky's own programs alone.
-  const BD = v.kept === true || v.past === true || v.whole === true ? null : u.bd.map((x) => g(x));
+  // The border of the clouds that are walked, in the programs that lay the pictures past it alone.
+  const BD = v.laid === true ? u.bd.map((x) => g(x)) : null;
   const kept = v.kept === true ? keptNodes(g) : null;
   const R: Reads = { face, curl, off2: OFF2, streak: STREAK, l5: L5, rch: RCH, l8: L8, l9: L9, l11: L11, t11: T11, prof, anvil: v.calm !== true, hero: withHero ? texture3D(s.hero!) : undefined, from: kept === null ? undefined : kept.eye, layers: BD === null ? undefined : () => int(BD[2].z) };
   // The cut's reads, and the density (the cut on our map, every layer).
@@ -2625,15 +2625,20 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
     }
     // Where this look's walk ends short of all that (`cloudBorder.ts`): at the border, on a look at the sky (one that ends on land, a roof or a ship is walked to it, since a
     // kept picture holds no edge of theirs), and where it leaves the heights the walk's own layers stand between, which end under a far storm's top. Its steps are as long as
-    // with no border and stand where they stood, so a cloud that comes in over the border is met where it was, and nothing within moves as a storm comes or goes past it. With
-    // no border it is past every look's end, to the bit. (`sky`: asked of two numbers the loop holds already, since one more kept for each look through its every step costs a
-    // seventh of the march in a calm sky.)
+    // with no border and stand where they stood, so a cloud that comes in over the border is met where it was, and nothing within moves as a storm comes or goes past it.
+    // (`sky`: asked of two numbers the loop holds already, since one more kept for each look through its every step costs a seventh of the march in a calm sky.)
     const walk =
       BD === null
         ? null
         : (() => {
-            const places: BorderPlaces<Any> = { ax: BD[0].x, az: BD[0].y, bx: BD[0].z, bz: BD[0].w, a: BD[1].z, b: BD[1].w, from: BD[1].x, to: BD[1].y };
-            const sky = sightIsSky(maxT, T1.y);
+            const places: BorderPlaces<Any> = {
+              a: { x: BD[0].x, y: BD[4].x, z: BD[0].y, share: BD[1].z },
+              b: { x: BD[0].z, y: BD[4].y, z: BD[0].w, share: BD[1].w },
+              from: BD[1].x,
+              to: BD[1].y,
+              tall: BD[2].w,
+            };
+            const sky = sightIsSky(maxT, T1.y).and(dir.y.greaterThanEqual(BD[3].z));
             const ends = select(sky.and(BD[3].y.greaterThan(0.5)), borderEndOf(KEPT_NODE, places, dir.x, dir.y, dir.z), float(BORDER_NEVER));
             return { places, sky, whole: BD[3].x, end: min(maxT, min(ends, borderClimbOf(KEPT_NODE, camY, BD[2].x, BD[2].y, dy))).toVar('swgCloudWalkEnd') };
           })();
@@ -2991,7 +2996,7 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
           const S = LsF.mul(dl).add(ambF).add(bounce.mul(float(1).sub(dY))).add(deep).mul(L2.w).toVar('swgCloudS');
           // (Over the metres the sample stands for: its step, cut at the scene's surface where it reaches past it.)
           // (Past where all of it is the walk's, what the pictures leave of it. Asked of a lit sample alone: no other lays anything.)
-          const left = walk === null ? sig : sig.mul(select(tm.greaterThan(walk.whole).and(walk.sky), borderRealOf(KEPT_NODE, walk.places, p.x, p.z), float(1))).toVar('swgCloudLeft');
+          const left = walk === null ? sig : sig.mul(select(tm.greaterThan(walk.whole).and(walk.sky), borderRealOf(KEPT_NODE, walk.places, p.x, p.y, p.z), float(1))).toVar('swgCloudLeft');
           const add = stepLightOf(LIGHT_NODE, S, left, cut);
           const e = exp(left.mul(cut).negate()).toVar('swgCloudE');
           L.addAssign(add.mul(T));
@@ -3029,10 +3034,10 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
     }
     // Past the walk, the kept pictures (`cloudKeptGpu.ts`), as they were laid for this look before the march: one more step of it, farther off than every other, with its own
     // light, its own two distances (the haze's, weighed by what reaches the eye, and the history's, by what it hides) and its own drift. A look that ends on land, a roof or a
-    // ship was walked all the way and takes nothing of them; while none are laid, nothing here is read. (In the program at all only where pictures are asked for: written in and
-    // never taken it still costs the march a quarter of a millisecond.)
-    if (walk !== null && v.laid === true)
-      If(BD![3].z.greaterThan(0.5).and(walk.sky), () => {
+    // ship was walked all the way and takes nothing of them. (In a program of its own, drawn only while pictures are laid: written in and never taken it still costs the march a
+    // quarter of a millisecond.)
+    if (walk !== null)
+      If(walk.sky, () => {
         const k = keptLookNodes(tq, QS.x);
         const a = float(1).sub(k.through).toVar('swgCloudKeptA');
         L.addAssign(k.light.div(stored).mul(T));
@@ -3347,14 +3352,29 @@ export function bakeVariantOf(key: number): MarchVariant {
   return key > 0 && key < BAKE_VARIANTS.length ? BAKE_VARIANTS[key] : MARCH_PLAIN;
 }
 
-/** A hero storm's programs, each made in a turn of its own (null until its turn, the bake's where it is off), what they are made for (the shape and its number, the light reads, the bake's number, whether kept pictures are laid past the walk), and whether they have all landed: none is drawn before. And the shape's field, the same one in every set of a shape. */
+/** The march's programs that lay the kept pictures past their walk, each where `laidAt` says; null where there is none of its kind (a storm's own have no calm one, and none is by the light bake where that is off). */
+type LaidPrograms = (ChainGraph | null)[];
+const LAID_KINDS = 8;
+/** Which of them: by the light bake or by today's light, without the storm anvil's code or with it, with the empty-air jump or without. */
+const laidAt = (bake: boolean, calm: boolean, jump: boolean): number => (bake ? 1 : 0) + (calm ? 2 : 0) + (jump ? 4 : 0);
+
+/** The kept pictures' programs at one light: what they are made for (`keptKeyNow`), the one their dots are drawn by, those of the march that lay them, and whether all have landed: none is drawn before. */
+interface KeptSet {
+  readonly key: number;
+  dots: ChainGraph | null;
+  readonly laid: LaidPrograms;
+  landed: boolean;
+}
+
+/** A hero storm's programs, each made in a turn of its own (null until its turn, the bake's where it is off), what they are made for (the shape and its number, the light reads, the bake's number), and whether they have all landed: none is drawn before. And the shape's field, the same one in every set of a shape. */
 interface HeroSet {
   readonly number: number;
   readonly shape: HeroShape;
   readonly field: HeroField;
   readonly reads: number;
   readonly bake: number;
-  readonly laid: boolean;
+  /** Its programs that lay kept pictures past their walk; null where no pictures were asked for. */
+  readonly laid: LaidPrograms | null;
   on: ChainGraph | null;
   jon: ChainGraph | null;
   bon: ChainGraph | null;
@@ -3370,6 +3390,11 @@ interface HeroSet {
  * storm they are made behind the loading screen, `materials`, and in play only for one stood by hand elsewhere or a slider that lets the first one come.)
  */
 const HERO_TURN_MS = 60;
+/** The rest between two programs: twice the wait, since the first timer comes late, behind the program's own long work, and the second leaves the frames. None behind the loading screen, where no frame is seen. */
+const turnRest = (next: () => void): void => {
+  const rest = BAKE_QUICK.screen > 0.5 ? 0 : HERO_TURN_MS;
+  setTimeout(() => setTimeout(next, rest), rest);
+};
 
 /** Every pass made and not yet let go of, newest last: the console's word on what draws. */
 const LIVE: GpuCloudPass[] = [];
@@ -3377,8 +3402,11 @@ const LIVE: GpuCloudPass[] = [];
 CLOUD_READS.ready = () => cloudPassNow()?.readsReady() ?? Promise.resolve();
 // Row 24a's close: the loading screen's wait for the light bake's grids whole (`BAKE_QUICK`).
 BAKE_QUICK.settled = () => cloudPassNow()?.bakeSettled() ?? true;
-// And for a big storm's programs, on a world whose weather may bring one.
-CLOUD_READS.storm = () => cloudPassNow()?.heroSettled() ?? true;
+// And for a big storm's programs, on a world whose weather may bring one, and for the kept pictures', where some are asked for.
+CLOUD_READS.storm = () => {
+  const pass = cloudPassNow();
+  return pass === null || (pass.heroSettled() && pass.keptSettled());
+};
 export function cloudPassNow(): GpuCloudPass | null {
   return LIVE.length > 0 ? LIVE[LIVE.length - 1] : null;
 }
@@ -3491,9 +3519,7 @@ export class GpuCloudPass implements FxPass {
    * and the set for another count while it compiles off the frame (`followReads`), the set before drawn until it has landed.
    */
   private reads = LIGHT_READS_ALL;
-  /** Whether the programs that stand lay the kept pictures of the far clouds past their walk (`MarchVariant.laid`): made so only while such pictures are asked for. */
-  private laid = false;
-  private readsNext: { reads: number; bake: number; laid: boolean; on: ChainGraph; bon: ChainGraph | null; con: ChainGraph | null; bcon: ChainGraph | null; jon: ChainGraph; bjon: ChainGraph | null; cjon: ChainGraph | null; bcjon: ChainGraph | null; landed: boolean; done: Promise<void> } | null = null;
+  private readsNext: { reads: number; bake: number; on: ChainGraph; bon: ChainGraph | null; con: ChainGraph | null; bcon: ChainGraph | null; jon: ChainGraph; bjon: ChainGraph | null; cjon: ChainGraph | null; bcjon: ChainGraph | null; landed: boolean; done: Promise<void> } | null = null;
   /**
    * Row 24a's item 7 (his decision of 6 December): each program's calm twin (`MarchVariant.calm`, no storm anvil's code), built and
    * compiled with it and drawn in its place while no storm layer stands (`STORM_COUNT` nought) and `MARCH_ASK.calm` holds.
@@ -3621,16 +3647,15 @@ export class GpuCloudPass implements FxPass {
     const depth = this.sceneTarget.depthTexture as THREE.Texture;
     // Step 6: the tier's light reads (every one at High and Ultra).
     this.reads = lightReadsOf(CLOUD_TUNE.lightCone);
-    this.laid = this.keptWanted();
-    this.marchG = marchGraph(CLOUD_U, { depth, see: this.see!, reversed, noise: this.noise, face: CLOUD_FACE.face, recipe: this.rn }, this.reads, laidOf(MARCH_PLAIN, this.laid));
+    this.marchG = marchGraph(CLOUD_U, { depth, see: this.see!, reversed, noise: this.noise, face: CLOUD_FACE.face, recipe: this.rn }, this.reads, MARCH_PLAIN);
     // The empty-air jump: the same march with the jump written in, drawn while its lane is on.
-    this.marchJump = marchGraph(CLOUD_U, { depth, see: this.see!, reversed, noise: this.noise, face: CLOUD_FACE.face, recipe: this.rn }, this.reads, jumpOf(laidOf(MARCH_PLAIN, this.laid)));
+    this.marchJump = marchGraph(CLOUD_U, { depth, see: this.see!, reversed, noise: this.noise, face: CLOUD_FACE.face, recipe: this.rn }, this.reads, jumpOf(MARCH_PLAIN));
     // Row 24a's item 3: the bake's program beside it where the dials ask for it, and its computes (none built in play).
     this.bakeKey = bakeWantOf();
     if (this.bakeKey > 0) {
       const bs = { depth, see: this.see!, reversed, noise: this.noise, face: CLOUD_FACE.face, recipe: this.rn, bake: BAKE_PICTURES };
-      this.bakeG = marchGraph(CLOUD_U, bs, this.reads, laidOf(bakeVariantOf(this.bakeKey), this.laid));
-      this.bakeJump = marchGraph(CLOUD_U, bs, this.reads, jumpOf(laidOf(bakeVariantOf(this.bakeKey), this.laid)));
+      this.bakeG = marchGraph(CLOUD_U, bs, this.reads, bakeVariantOf(this.bakeKey));
+      this.bakeJump = marchGraph(CLOUD_U, bs, this.reads, jumpOf(bakeVariantOf(this.bakeKey)));
     }
     this.compG = compositePair({ input: this.input, trace: this.traceIn, depth, see: this.see, world: this.seeWorld ?? WORLD_NONE, reversed });
     // Pass 3, wave 2 (maker T): the march and the resolve against the kind of the pictures they are drawn into (one kind: switching the
@@ -3656,7 +3681,7 @@ export class GpuCloudPass implements FxPass {
     jobs.push(
       new Promise<void>((done) => {
         setTimeout(() => {
-          const twins = this.calmTwinsOf(this.reads, key, this.laid);
+          const twins = this.calmTwinsOf(this.reads, key);
           this.calmG = twins.on;
           this.bakeCalmG = twins.bon;
           this.calmJump = twins.jon;
@@ -3688,7 +3713,6 @@ export class GpuCloudPass implements FxPass {
       if (next.on !== this.marchG) this.marchG?.material.dispose();
       this.marchG = next.on;
       this.reads = next.reads;
-      this.laid = next.laid;
       if (next.bon !== this.bakeG) this.bakeG?.material.dispose();
       this.bakeG = next.bon;
       this.bakeKey = next.bake;
@@ -3710,7 +3734,7 @@ export class GpuCloudPass implements FxPass {
     }
     // A set to build is started outside the frame (a timer): built inside the frame's own calls, the graphs' making left the frame's
     // hot functions recompiled to make numbers (48 bytes a frame in the allocation suite's stand-in, ever after).
-    if (this.readsNext || this.readsQueued || !this.landed || (lightReadsOf(CLOUD_TUNE.lightCone) === this.reads && bakeWantOf() === this.bakeKey && this.keptWanted() === this.laid)) return;
+    if (this.readsNext || this.readsQueued || !this.landed || (lightReadsOf(CLOUD_TUNE.lightCone) === this.reads && bakeWantOf() === this.bakeKey)) return;
     this.readsQueued = true;
     setTimeout(this.startReadsLater, 0);
   }
@@ -3906,26 +3930,24 @@ export class GpuCloudPass implements FxPass {
     if (this.readsNext) return this.readsNext.done;
     const want = lightReadsOf(CLOUD_TUNE.lightCone);
     const wantBake = bakeWantOf();
-    // (And whether kept pictures are laid past the walk: every program of the march is made again where that changes, and it changes with their own switch alone.)
-    const laid = this.keptWanted();
-    if (!this.landed || (want === this.reads && wantBake === this.bakeKey && laid === this.laid) || !this.noise || !this.rn || !CLOUD_FACE.face) return null;
+    if (!this.landed || (want === this.reads && wantBake === this.bakeKey) || !this.noise || !this.rn || !CLOUD_FACE.face) return null;
     const r = this.renderer;
     const reversed = r.reversedDepthBuffer === true;
     const depth = this.sceneTarget.depthTexture as THREE.Texture;
     const jobs: Promise<unknown>[] = [];
     // Row 24a: only the programs that change are built (the bake moved alone keeps today's program, and the other way round).
-    const plainSame = want === this.reads && laid === this.laid && this.marchG !== null && this.marchJump !== null;
-    const on = plainSame ? this.marchG! : marchGraph(CLOUD_U, { depth, see: this.see!, reversed, noise: this.noise, face: CLOUD_FACE.face, recipe: this.rn }, want, laidOf(MARCH_PLAIN, laid));
+    const plainSame = want === this.reads && this.marchG !== null && this.marchJump !== null;
+    const on = plainSame ? this.marchG! : marchGraph(CLOUD_U, { depth, see: this.see!, reversed, noise: this.noise, face: CLOUD_FACE.face, recipe: this.rn }, want, MARCH_PLAIN);
     // (The empty-air jump: its twin made again with its program, the same rule.)
-    const jon = plainSame ? this.marchJump! : marchGraph(CLOUD_U, { depth, see: this.see!, reversed, noise: this.noise, face: CLOUD_FACE.face, recipe: this.rn }, want, jumpOf(laidOf(MARCH_PLAIN, laid)));
+    const jon = plainSame ? this.marchJump! : marchGraph(CLOUD_U, { depth, see: this.see!, reversed, noise: this.noise, face: CLOUD_FACE.face, recipe: this.rn }, want, jumpOf(MARCH_PLAIN));
     // (A bake program takes its live steps from the bake's number alone: the tier's light reads build nothing of it.)
-    const bakeSame = wantBake === this.bakeKey && laid === this.laid && (wantBake === 0 || (this.bakeG !== null && this.bakeJump !== null));
+    const bakeSame = wantBake === this.bakeKey && (wantBake === 0 || (this.bakeG !== null && this.bakeJump !== null));
     let bon: ChainGraph | null = bakeSame ? this.bakeG : null;
     let bjon: ChainGraph | null = bakeSame ? this.bakeJump : null;
     if (!bakeSame && wantBake > 0) {
       const bs = { depth, see: this.see!, reversed, noise: this.noise, face: CLOUD_FACE.face, recipe: this.rn, bake: BAKE_PICTURES };
-      bon = marchGraph(CLOUD_U, bs, want, laidOf(bakeVariantOf(wantBake), laid));
-      bjon = marchGraph(CLOUD_U, bs, want, jumpOf(laidOf(bakeVariantOf(wantBake), laid)));
+      bon = marchGraph(CLOUD_U, bs, want, bakeVariantOf(wantBake));
+      bjon = marchGraph(CLOUD_U, bs, want, jumpOf(bakeVariantOf(wantBake)));
       jobs.push(this.bakeComputesReady());
     }
     if (!plainSame) jobs.push(this.compiled(WARM_TRACE, on));
@@ -3940,7 +3962,7 @@ export class GpuCloudPass implements FxPass {
     let cjon: ChainGraph | null = twinsSame ? this.calmJump : null;
     let bcjon: ChainGraph | null = twinsSame ? this.bakeCalmJump : null;
     if (!twinsSame) {
-      const t = this.calmTwinsOf(want, wantBake, laid);
+      const t = this.calmTwinsOf(want, wantBake);
       con = t.on;
       bcon = t.bon;
       cjon = t.jon;
@@ -3948,7 +3970,7 @@ export class GpuCloudPass implements FxPass {
       jobs.push(...t.jobs);
     }
     CLOUD_MARCH_STATS.compiles++;
-    const made = { reads: want, bake: wantBake, laid, on, bon, con, bcon, jon, bjon, cjon, bcjon, landed: false, done: Promise.resolve() };
+    const made = { reads: want, bake: wantBake, on, bon, con, bcon, jon, bjon, cjon, bcjon, landed: false, done: Promise.resolve() };
     made.done = Promise.all(jobs).then(() => {
       made.landed = true;
       censusNow(this.renderer);
@@ -3961,18 +3983,16 @@ export class GpuCloudPass implements FxPass {
    * Row 24a's item 7: the calm twins (`MarchVariant.calm`) of today's program at `reads`, and of the bake's where `bake` names one, made
    * and their compiles asked. Called outside the frame alone (a timer).
    */
-  private calmTwinsOf(reads: number, bake: number, laid: boolean): { on: ChainGraph; bon: ChainGraph | null; jon: ChainGraph; bjon: ChainGraph | null; jobs: Promise<unknown>[] } {
+  private calmTwinsOf(reads: number, bake: number): { on: ChainGraph; bon: ChainGraph | null; jon: ChainGraph; bjon: ChainGraph | null; jobs: Promise<unknown>[] } {
     const r = this.renderer;
     const reversed = r.reversedDepthBuffer === true;
     const depth = this.sceneTarget.depthTexture as THREE.Texture;
     const s = { depth, see: this.see!, reversed, noise: this.noise!, face: CLOUD_FACE.face!, recipe: this.rn! };
-    const plain = laidOf(MARCH_PLAIN, laid);
-    const baked = laidOf(bakeVariantOf(bake), laid);
-    const on = marchGraph(CLOUD_U, s, reads, calmOf(plain));
-    const bon = bake > 0 ? marchGraph(CLOUD_U, { ...s, bake: BAKE_PICTURES }, reads, calmOf(baked)) : null;
+    const on = marchGraph(CLOUD_U, s, reads, calmOf(MARCH_PLAIN));
+    const bon = bake > 0 ? marchGraph(CLOUD_U, { ...s, bake: BAKE_PICTURES }, reads, calmOf(bakeVariantOf(bake))) : null;
     // (The empty-air jump: each calm twin's own twin with the jump.)
-    const jon = marchGraph(CLOUD_U, s, reads, jumpOf(calmOf(plain)));
-    const bjon = bake > 0 ? marchGraph(CLOUD_U, { ...s, bake: BAKE_PICTURES }, reads, jumpOf(calmOf(baked))) : null;
+    const jon = marchGraph(CLOUD_U, s, reads, jumpOf(calmOf(MARCH_PLAIN)));
+    const bjon = bake > 0 ? marchGraph(CLOUD_U, { ...s, bake: BAKE_PICTURES }, reads, jumpOf(calmOf(bakeVariantOf(bake)))) : null;
     const jobs: Promise<unknown>[] = [];
     for (const g of [on, bon, jon, bjon]) if (g) jobs.push(this.compiled(WARM_TRACE, g));
     return { on, bon, jon, bjon, jobs };
@@ -4002,9 +4022,9 @@ export class GpuCloudPass implements FxPass {
       this.heroSince = 0;
       if (was !== null) this.dropHero(was, was.shape !== next.shape, next.field);
     }
-    // (A set that lays no pictures past its walk is drawn on where it is drawn, and none are shown; it is not taken up anew while the others lay them.)
+    // (A set that can lay no pictures past its walk is drawn on where it is drawn, and none are shown; it is not taken up anew while pictures are asked for.)
     const s = this.heroSet;
-    HERO_RUN.landed = s !== null && (s.laid || !this.laid || this.heroLast) ? s.number : 0;
+    HERO_RUN.landed = s !== null && (s.laid !== null || this.heroLast || !this.keptWanted()) ? s.number : 0;
   }
   /** Whether a set is to be begun now: one is wanted for the shape loaded, the light reads and the bake as they stand, none stands for them and none is on its way. */
   private heroDue(): boolean {
@@ -4046,10 +4066,10 @@ export class GpuCloudPass implements FxPass {
     this.heroQueued = false;
     this.startHero();
   };
-  /** Whether the set drawn is the one for the shape loaded, the light reads and the bake as they stand. */
+  /** Whether the set drawn is the one for the shape loaded, the light reads and the bake as they stand, and can lay kept pictures where such are asked for. */
   private heroStands(): boolean {
     const s = this.heroSet;
-    return s !== null && s.number === HERO_RUN.number && s.reads === this.reads && s.bake === this.bakeKey && s.laid === this.laid;
+    return s !== null && s.number === HERO_RUN.number && s.reads === this.reads && s.bake === this.bakeKey && (s.laid !== null || !this.keptWanted());
   }
   /**
    * A set begun: its picture handed to the card, then its programs laid out and their compiles asked one a turn, some frames between two (`HERO_TURN_MS`), so the
@@ -4061,7 +4081,7 @@ export class GpuCloudPass implements FxPass {
     const r = this.renderer;
     const reads = this.reads;
     const bake = this.bakeKey;
-    const laid = this.laid;
+    const laid: LaidPrograms | null = this.keptWanted() ? Array.from({ length: LAID_KINDS }, () => null) : null;
     // (Its picture onto the card now, not in the first frame its field is written from it.)
     r.initTexture?.(shape.picture);
     // (Its field, which every program of the set reads: the one that stands, or one made now, its compute a small program beside the others and written whole by the first
@@ -4081,7 +4101,7 @@ export class GpuCloudPass implements FxPass {
     const t0 = performance.now();
     const jobs: Promise<unknown>[] = [field.compile(r).catch(() => {})];
     const program = (v: MarchVariant): ChainGraph => {
-      const g = marchGraph(CLOUD_U, v.bake > 0 ? { ...s, bake: BAKE_PICTURES } : s, reads, heroOf(laidOf(v, laid)));
+      const g = marchGraph(CLOUD_U, v.bake > 0 ? { ...s, bake: BAKE_PICTURES } : s, reads, heroOf(v));
       jobs.push(this.compiled(WARM_TRACE, g));
       return g;
     };
@@ -4099,8 +4119,14 @@ export class GpuCloudPass implements FxPass {
         },
       );
     }
-    // (And the kept pictures of the far clouds with the storm in them, for the programs that lay them.)
-    if (laid) turns.push(() => void (made.kept = program(keptOf(bakeVariantOf(bake)))));
+    // (And where kept pictures of the far clouds are asked for, those with the storm in them, and each program's twin that lays them.)
+    if (laid !== null) {
+      turns.push(() => void (made.kept = program(keptOf(bakeVariantOf(bake)))));
+      for (const baked of bake > 0 ? [false, true] : [false]) {
+        const v = laidOf(baked ? bakeVariantOf(bake) : MARCH_PLAIN);
+        turns.push(() => void (laid[laidAt(baked, false, false)] = program(v)), () => void (laid[laidAt(baked, false, true)] = program(jumpOf(v))));
+      }
+    }
     CLOUD_MARCH_STATS.compiles++;
     const turn = (): void => {
       if (this.heroNext !== made) return;
@@ -4122,10 +4148,7 @@ export class GpuCloudPass implements FxPass {
         this.heroDown(err instanceof Error ? err.message : String(err));
         return;
       }
-      // (Twice the wait: the first timer comes late, behind the program's own long work, and the second leaves the frames. None behind the loading screen, where
-      // no frame is seen.)
-      const rest = BAKE_QUICK.screen > 0.5 ? 0 : HERO_TURN_MS;
-      setTimeout(() => setTimeout(turn, rest), rest);
+      turnRest(turn);
     };
     turn();
   }
@@ -4139,63 +4162,64 @@ export class GpuCloudPass implements FxPass {
   }
   /** A set let go of: its programs, its shape's picture where `picture` says so, and its field but where another set goes on with it (`kept`). */
   private dropHero(s: HeroSet, picture: boolean, kept: HeroField | null = null): void {
-    for (const g of [s.on, s.jon, s.bon, s.bjon, s.kept]) g?.material.dispose();
+    for (const g of [s.on, s.jon, s.bon, s.bjon, s.kept, ...(s.laid ?? [])]) g?.material.dispose();
     s.dens?.dispose?.();
     if (s.field !== kept) s.field.dispose();
     if (picture) s.shape.picture.dispose();
   }
 
   /**
-   * The kept pictures of the far clouds (`cloudKept.ts` says which, `cloudKeptGpu.ts` draws and lays them): their program at the march's own light and the laying (`keptShelf`). Made
-   * behind the loading screen where pictures are asked for as the world loads, else from a timer once they are; and while anything of it is not there, `KEPT_SAYS` tells the timeline
-   * and every cloud is walked. (Their program with a big storm in it is the storm's own set's, made with the rest of that set wherever its programs lay pictures: `HeroSet.kept`.)
+   * The kept pictures of the far clouds (`cloudKept.ts` says which, `cloudKeptGpu.ts` draws and lays them): their programs at the march's own light (`KeptSet`) and the laying
+   * (`keptShelf`). Made behind the loading screen where pictures are asked for as the world loads, else from a timer once they are; and while anything of it is not there, `KEPT_SAYS`
+   * tells the timeline and every cloud is walked. (Those with a big storm in them are the storm's own set's, made with the rest of it: `HeroSet`.)
    */
   private keptShelf: KeptShelf | null = null;
-  private keptG: ChainGraph | null = null;
-  private keptKey = -1;
-  private keptNext: { key: number; g: ChainGraph; landed: boolean } | null = null;
+  private keptSet: KeptSet | null = null;
+  private keptNext: KeptSet | null = null;
   /** Whether what is missing of them is asked for, from the asking until all of it is there. */
   private keptUnderWay = false;
   /** Why the card would not have them, in words; none are made after. */
   private keptWhy: string | null = null;
   /** Whether pictures are asked for at all. */
   private keptWanted(): boolean {
-    return KEPT_TUNE.from > 0 && this.keptWhy === null;
+    return keptAsked() && this.keptWhy === null;
   }
-  /** The program they have to be drawn by, as one number: the light reads and the bake's. */
+  /** The light their programs have to be made for, as one number: the light reads and the bake's. */
   private keptKeyNow(): number {
     return this.reads * 8 + this.bakeKey;
   }
-  /** Whether the programs drawn this frame, a big storm's where one is, lay them past their walk: until they do, none is shown. */
-  private keptLaid(): boolean {
-    return this.laid && (HERO_NOW[0] < 0.5 || this.heroSet === null || this.heroSet.laid);
+  /** Whether all of them is there for the march as it stands: the programs, the laying, the sheets. */
+  private keptThere(): boolean {
+    return this.keptSet !== null && this.keptSet.key === this.keptKeyNow() && this.keptShelf !== null && this.keptShelf.landed && keptSheetsStand();
   }
-  /** The frame's look at them: a program that has landed taken up, what is missing asked for (from a timer: `followReads`' rule), and whether they can be drawn and laid told to the timeline. Allocates nothing while nothing moves. */
+  /** Whether a big storm's programs, where such a one is drawn, can lay them past their walk: until they can, none is shown. */
+  private keptLaid(): boolean {
+    return HERO_NOW[0] < 0.5 || this.heroSet === null || this.heroSet.laid !== null;
+  }
+  /** The frame's look at them: programs that have landed taken up, what is missing asked for (from a timer: `followReads`' rule), and whether they can be drawn and laid told to the timeline. Allocates nothing while nothing moves. */
   private followKept(): void {
     const next = this.keptNext;
     if (next !== null && next.landed) {
-      this.keptG?.material.dispose();
-      this.keptG = next.g;
-      this.keptKey = next.key;
+      this.dropKeptSet(this.keptSet);
+      this.keptSet = next;
       this.keptNext = null;
     }
     const wanted = this.keptWanted();
-    const stands = keptSheetsStand();
-    const made = this.keptG !== null && this.keptKey === this.keptKeyNow() && this.keptShelf !== null && this.keptShelf.landed && stands;
+    const made = this.keptThere();
     KEPT_SAYS[0] = wanted && made && this.keptLaid() && !this.wholeNow && (this.bakeKey === 0 || this.bakeValid) ? 1 : 0;
     // (Nor while the march's own programs or a storm's are on their way, one set of programs after the other.)
     if (this.keptUnderWay || this.keptNext !== null || !this.landed || this.readsNext !== null || this.heroNext !== null) return;
-    if (wanted ? made : !stands) return;
+    if (wanted ? made : !keptSheetsStand()) return;
     this.keptUnderWay = true;
     setTimeout(this.keptLater, 0);
   }
   private readonly keptLater = (): void => void this.startKept();
-  /** What is missing of them made, and their compiles asked: the sheets for the dials as they stand, the laying, the program; or, none asked for any more, the sheets let go of. Called outside the frame alone. Answers all of it there. */
+  /** What is missing of them made, and their compiles asked: the sheets for the dials as they stand, the laying, the programs; or, none asked for any more, the sheets let go of. Called outside the frame alone. Answers all of it there. */
   private async startKept(): Promise<void> {
     this.keptUnderWay = true;
     try {
       if (this.keptWanted()) {
-        await Promise.all(this.keptJobs());
+        await this.keptMade();
         censusNow(this.renderer);
       } else {
         keptLetGo(2);
@@ -4207,8 +4231,9 @@ export class GpuCloudPass implements FxPass {
       this.keptUnderWay = false;
     }
   }
-  private keptJobs(): Promise<unknown>[] {
-    if (!this.noise || !this.rn || !CLOUD_FACE.face) return [];
+  /** Their programs one a turn, as a big storm's are (`turnRest`): the dots', then for the light bake and today's light, with the storm anvil's code and without, with the empty-air jump and without, the march's that lays them. */
+  private async keptMade(): Promise<void> {
+    if (!this.noise || !this.rn || !CLOUD_FACE.face) return;
     const r = this.renderer;
     const reversed = r.reversedDepthBuffer === true;
     const depth = this.sceneTarget.depthTexture as THREE.Texture;
@@ -4216,39 +4241,72 @@ export class GpuCloudPass implements FxPass {
       keptLetGo(7);
       keptSheetsOpen(r, this.quarter.width * this.quarter.height);
     }
-    this.keptShelf ??= new KeptShelf({ p0: CLOUD_U.p0, p1: CLOUD_U.p1, t1: CLOUD_U.t1, turn: CLOUD_U.turn, tr: CLOUD_U.tr, qs: CLOUD_RU.qs, depth, reversed });
+    this.keptShelf ??= new KeptShelf({ p0: CLOUD_U.p0, p1: CLOUD_U.p1, t1: CLOUD_U.t1, turn: CLOUD_U.turn, tr: CLOUD_U.tr, qs: CLOUD_RU.qs, low: CLOUD_U.bd[3], depth, reversed });
     const jobs: Promise<unknown>[] = [this.keptShelf.compile(r)];
     const key = this.keptKeyNow();
-    const s = { depth, see: this.see!, reversed, noise: this.noise, face: CLOUD_FACE.face, recipe: this.rn, bake: this.bakeKey > 0 ? BAKE_PICTURES : undefined };
-    if (this.keptNext === null && (this.keptG === null || this.keptKey !== key)) {
-      const made = { key, g: marchGraph(CLOUD_U, s, this.reads, keptOf(bakeVariantOf(this.bakeKey))), landed: false };
+    if (this.keptNext === null && (this.keptSet === null || this.keptSet.key !== key)) {
+      const made: KeptSet = { key, dots: null, laid: Array.from({ length: LAID_KINDS }, () => null), landed: false };
       this.keptNext = made;
+      const s = { depth, see: this.see!, reversed, noise: this.noise, face: CLOUD_FACE.face, recipe: this.rn };
+      const reads = this.reads;
+      const bake = this.bakeKey;
+      const program = (v: MarchVariant): ChainGraph => {
+        const g = marchGraph(CLOUD_U, v.bake > 0 ? { ...s, bake: BAKE_PICTURES } : s, reads, v);
+        jobs.push(this.compiled(WARM_TRACE, g));
+        return g;
+      };
+      const turns: (() => void)[] = [() => void (made.dots = program(keptOf(bakeVariantOf(bake))))];
+      for (const baked of bake > 0 ? [true, false] : [false]) {
+        for (const calm of [true, false]) {
+          const plain = laidOf(baked ? bakeVariantOf(bake) : MARCH_PLAIN);
+          const v = calm ? calmOf(plain) : plain;
+          turns.push(() => void (made.laid[laidAt(baked, calm, false)] = program(v)), () => void (made.laid[laidAt(baked, calm, true)] = program(jumpOf(v))));
+        }
+      }
       CLOUD_MARCH_STATS.compiles++;
-      jobs.push(this.compiled(WARM_TRACE, made.g).then(() => void (made.landed = true)));
+      for (const turn of turns) {
+        turn();
+        await new Promise<void>(turnRest);
+        // (Let go of on the way, the pass with them.)
+        if (this.keptNext !== made) return;
+      }
+      await Promise.all(jobs);
+      made.landed = true;
+      return;
     }
-    return jobs;
+    await Promise.all(jobs);
   }
-  /** The strip of the next set the timeline asks for, drawn, once the frame's own clouds are: outside what the clouds' own card time is read over, so no give-way of theirs answers for it. Allocates nothing. */
+  private dropKeptSet(s: KeptSet | null): void {
+    if (s !== null) for (const g of [s.dots, ...s.laid]) g?.material.dispose();
+  }
+  /**
+   * The strip of the next set the timeline asks for, drawn, once the frame's own clouds are: outside what the clouds' own card time is read over, so no give-way of theirs answers for it.
+   * (Of a first set with half its dots it may ask for more than one.) Allocates nothing.
+   */
   private keptStrip(r: Any): void {
-    if (KEPT_PIECE[0] < 0.5 || KEPT_SAYS[0] < 0.5 || this.keptShelf === null) return;
-    const g = HERO_NOW[0] > 0.5 && this.heroSet !== null ? this.heroSet.kept : this.keptG;
+    if (KEPT_PIECE[0] < 0.5 || KEPT_SAYS[0] < 0.5 || this.keptShelf === null || this.keptSet === null) return;
+    const g = HERO_NOW[0] > 0.5 && this.heroSet !== null ? this.heroSet.kept : this.keptSet.dots;
     if (g === null) return;
     keptRiseInto();
-    this.keptShelf.draw(r, g.mesh, FX_CAMERA);
+    while (KEPT_PIECE[0] > 0.5) this.keptShelf.draw(r, g.mesh, FX_CAMERA);
   }
   /** The pictures alone set down, a program of theirs refused by the card: every cloud is walked from here on. */
   private keptDown(why: string): void {
     this.keptWhy = why;
+    this.dropKeptSet(this.keptNext);
+    this.dropKeptSet(this.keptSet);
+    this.keptNext = null;
+    this.keptSet = null;
     KEPT_SAYS[0] = 0;
     keptLetGo(8);
     console.warn(`[clouds] the far clouds are not kept as pictures, ${why}; every cloud is walked`);
   }
   /** All of it let go of with the pass; the sheets with the last one, since another pass goes on with the sets that stand in them. */
   private dropKept(last: boolean): void {
-    this.keptG?.material.dispose();
-    this.keptNext?.g.material.dispose();
+    this.dropKeptSet(this.keptSet);
+    this.dropKeptSet(this.keptNext);
     this.keptShelf?.dispose();
-    this.keptG = null;
+    this.keptSet = null;
     this.keptNext = null;
     this.keptShelf = null;
     if (!last) return;
@@ -4300,7 +4358,19 @@ export class GpuCloudPass implements FxPass {
    * then swaps them in); at once where they stand already or the clouds are not built. And then a hero storm's, where a storm wears one.
    */
   readsReady(): Promise<void> {
-    return (this.startReads() ?? Promise.resolve()).then(() => this.heroReady());
+    return (this.startReads() ?? Promise.resolve()).then(() => this.heroReady()).then(() => this.keptReady());
+  }
+  /** And the kept pictures' at that light, where pictures are asked for: the same wait, for the dials as they stand now. */
+  private keptReady(): Promise<void> {
+    keptDialsTake();
+    return this.heroWaited(() => this.keptSettled());
+  }
+  /**
+   * Whether the kept pictures leave a screen nothing to wait for: none asked for, or all of them there and taken up; and where no frame draws the clouds. (Whether the rain of a world come
+   * to is one that closes its sky, and so asks for them, is known once a frame there is drawn: `KEPT_GREY`. So the loading screen asks after its first.)
+   */
+  keptSettled(): boolean {
+    return !this.keptWanted() || !this.drewLast || (this.readsNext === null && this.keptThere());
   }
   /**
    * A hero storm's programs at the march's own light and bake, landed and swapped in by a frame, where they are asked for (nothing to wait for else, nor where no
@@ -5106,7 +5176,14 @@ export class GpuCloudPass implements FxPass {
     this.calmLast = calm;
     const march = (hero !== null ? (baking ? hero.bon! : hero.on!) : calm ? (baking ? this.bakeCalmG! : this.calmG!) : baking ? this.bakeG! : this.marchG).mesh;
     const marchJ = !jumping ? null : hero !== null ? (baking ? hero.bjon : hero.jon) : calm ? (baking ? this.bakeCalmJump : this.calmJump) : baking ? this.bakeJump : this.marchJump;
-    const drawn = marchJ ? marchJ.mesh : march;
+    let drawn = marchJ ? marchJ.mesh : march;
+    // With the far clouds' pictures laid this frame, its twin that ends its walk at the border and lays them past it. (By today's light in the one frame the bake's have just been
+    // asked for.)
+    if (KEPT_LAID[0] > 0.5) {
+      const laid = hero !== null ? hero.laid : this.keptSet !== null ? this.keptSet.laid : null;
+      const g = laid !== null ? (laid[laidAt(baking, calm, jumping)] ?? laid[laidAt(false, calm, jumping)]) : null;
+      if (g !== null) drawn = g.mesh;
+    }
     // The program probe's two programs drawn and read back first, where asked and built (debugging's alone).
     if (this.pprobe !== null && this.pprobe.ready) this.probePrograms(r, into);
     // The march in its bands (`marchBands`), each its own submission, only while the frame runs long (`dynBands`: each band costs
@@ -5271,7 +5348,7 @@ export class GpuCloudPass implements FxPass {
       // A hero storm's programs: whether the last frame drew one, and whether they were made with the light bake's.
       hero: { fits: heroFits(), built: this.heroSet !== null, compiling: this.heroNext !== null, drawing: this.heroLast, bake: this.heroSet !== null ? this.heroSet.bake : null, settled: this.heroSettled(), screenMs: Math.round(CLOUD_READS.stormMs), field: this.heroSet !== null ? this.heroSet.field.report() : null },
       // The far clouds' kept pictures: their programs, their sheets, and whether they can be drawn now (`cloudKept.ts` says the rest).
-      kept: { asked: KEPT_TUNE.from > 0, refused: this.keptWhy, step: this.keptLaid(), program: this.keptG !== null && this.keptKey === this.keptKeyNow(), compiling: this.keptNext !== null, withStorm: this.heroSet !== null && this.heroSet.kept !== null, laying: this.keptShelf !== null && this.keptShelf.landed, sheets: keptSheetsStand(), can: KEPT_SAYS[0] > 0.5, laid: KEPT_LAID[0] > 0.5 },
+      kept: { asked: keptAsked(), refused: this.keptWhy, program: this.keptSet !== null && this.keptSet.key === this.keptKeyNow(), compiling: this.keptNext !== null, withStorm: this.heroSet !== null && this.heroSet.laid !== null, laying: this.keptShelf !== null && this.keptShelf.landed, sheets: keptSheetsStand(), can: KEPT_SAYS[0] > 0.5, laid: KEPT_LAID[0] > 0.5 },
       // The high clouds' sheet: whether one stands, where, and its pictures' load.
       sheet: sheetReport(CLOUD_DRAW.drew),
       // Row 24a's item 3: the light bake: what the dials ask, what is built and drawn, its cadence and its card memory.
@@ -5372,7 +5449,7 @@ export interface MarchProgramSpec {
 /**
  * Row 24a's program probe (`__debug.clouds({ programs: { a: {...}, b: {...} } })`): two march programs drawn at one frame's numbers
  * into both targets and read back, every byte compared. Each side names `reads` (the tier's) and the variant's fields (`bake`, `calm`,
- * `jump`, `hero`, `whole`). Debugging's alone: it builds the two it is asked for. A field it does not know, or a value no program is built with, is
+ * `jump`, `hero`, `laid`). Debugging's alone: it builds the two it is asked for. A field it does not know, or a value no program is built with, is
  * refused in words before anything is built (`long` among them: since wave 7 every bake program reads the far part, its strength a
  * lane). `jump` true builds the side with the jump written in and draws it with the jump's lane on where the bound is whole; absent or
  * false, the program without the jump.
@@ -5381,9 +5458,9 @@ export function cloudProgramsProbe(o: Record<string, unknown>): Promise<Record<s
   const spec = (x: unknown, side: string): MarchProgramSpec | string => {
     if (x !== undefined && (x === null || typeof x !== 'object')) return `${side}: an object of { reads, bake, calm, jump }, or nothing for the game's`;
     const s = (x ?? {}) as Record<string, unknown>;
-    for (const k of Object.keys(s)) if (k !== 'reads' && k !== 'bake' && k !== 'calm' && k !== 'jump' && k !== 'hero' && k !== 'whole' && k !== 'laid') return `${side}.${k}: no such field (reads, bake, calm, jump, hero, whole, laid)`;
-    // The march with no border in it (`MarchVariant.whole`): what the game's own programs are held to with every cloud walked.
-    if (s.whole !== undefined && typeof s.whole !== 'boolean') return `${side}.whole: true (no border in the program) or false, not ${JSON.stringify(s.whole)}`;
+    for (const k of Object.keys(s)) if (k !== 'reads' && k !== 'bake' && k !== 'calm' && k !== 'jump' && k !== 'hero' && k !== 'laid') return `${side}.${k}: no such field (reads, bake, calm, jump, hero, laid)`;
+    // The twin that ends its walk at the border and lays the pictures past it (`MarchVariant.laid`).
+    if (s.laid !== undefined && typeof s.laid !== 'boolean') return `${side}.laid: true (the border and the pictures past it in the program) or false, not ${JSON.stringify(s.laid)}`;
     // A hero storm's program: only while one is drawn (its numbers are the frame's), and never the calm one.
     if (s.hero !== undefined && typeof s.hero !== 'boolean') return `${side}.hero: true or false, not ${JSON.stringify(s.hero)}`;
     if (s.hero === true && !(HERO_NOW[1] > 0.5)) return `${side}.hero: no hero storm is drawn now (clouds({ storm: { shape: 'large-storm' } }) stands one)`;
@@ -5394,7 +5471,7 @@ export function cloudProgramsProbe(o: Record<string, unknown>): Promise<Record<s
     // Row 24a's item 3: the bake's program, its live steps (0 none, 1 to 3).
     if (s.bake !== undefined && s.bake !== 0 && s.bake !== 1 && s.bake !== 2 && s.bake !== 3) return `${side}.bake: 0 (no bake) or its live steps 1, 2 or 3, not ${JSON.stringify(s.bake)}`;
     if (Number(s.bake) > 0 && !bakeFits()) return `${side}.bake: this device does not draw the bake (no room for it: the march's ${MARCH_BINDINGS.tex} textures and ${MARCH_BINDINGS.smp} samplers and the bake's ${MARCH_BINDINGS.bakeTex} and ${MARCH_BINDINGS.bakeSmp}, against ${GPU_LIMITS.maxSampledTexturesPerShaderStage} and ${GPU_LIMITS.maxSamplersPerShaderStage} a stage)`;
-    const variant: MarchVariant = { bake: Number(s.bake) > 0 ? Number(s.bake) : 0, calm: s.calm === true, jump: s.jump === true, ...(s.hero === true ? { hero: true } : {}), ...(s.whole === true ? { whole: true } : {}), ...(s.laid === true ? { laid: true } : {}) };
+    const variant: MarchVariant = { bake: Number(s.bake) > 0 ? Number(s.bake) : 0, calm: s.calm === true, jump: s.jump === true, ...(s.hero === true ? { hero: true } : {}), ...(s.laid === true ? { laid: true } : {}) };
     const out: MarchProgramSpec = { reads: Number.isFinite(s.reads) ? lightReadsOf(Number(s.reads)) : lightReadsOf(CLOUD_TUNE.lightCone), variant };
     return out;
   };

@@ -9,7 +9,7 @@
 // the ring's the nearest texel at each of eight bearings. The frame's path (`stepRain`) allocates nothing: every place handed
 // to the twin is a whole texel (a whole number crosses a call as itself), every answer is written into a kept record.
 import { CLOUD_LAYER_VEC4, CLOUD_TYPE_VEC4, STACK_COUNT, STACK_MARK } from './cloudLayers.ts';
-import { RING_FLOATS, TexelOut, evalTexel, texelLeastInto, type CloudMapFrame, type CloudMapTune } from './cloudMap.ts';
+import { RAIN_SKY, RING_FLOATS, TexelOut, evalTexel, texelLeastInto, type CloudMapFrame, type CloudMapTune } from './cloudMap.ts';
 import { RAIN_DRIZZLE, RAIN_HERE, RAIN_NONE, RAIN_SHOWERS, RAIN_STEADY } from '../../world/rainHere.ts';
 // The role swap's fixer: the rain asks whether the cut draws cloud over a place (his red over the place's own cut).
 import { RECIPE_CUT_N, RECIPE_TUNE, recipeCutRowInto, shapeTexelInto } from './cloudRecipe.ts';
@@ -82,6 +82,8 @@ export class RainState {
 export const RAIN_SPREAD = new Float64Array([1]);
 
 const OUT = new TexelOut();
+/** [0] how closed steady rain has made the sky over the camera, nought to one, as last read there (`RAIN_SKY` of the raining layers, the most); under nought: not read yet. [1] the read's own working of it. */
+export const RAIN_OVER = Float64Array.of(-1, 0);
 /** The sums over the layers, kept (rate, shower, steady, drizzle), and the weight the next texel is added by. */
 const SUM = new Float64Array(4);
 const W = new Float64Array(1);
@@ -113,6 +115,7 @@ export const RAIN_CUT_EDGE = 0.2;
 /** One layer's texel (whole tx, tz on the near ring's plan) added into `LSUM` by `W[0]`, and its cut's place into `CUT_IN`. */
 function addTexel(stack: Float32Array, types: Float32Array, plan: Float64Array, frame: CloudMapFrame, T: CloudMapTune, l: number, tx: number, tz: number): void {
   evalTexel(stack, types, plan, frame, T, l, 0, tx, tz, OUT);
+  if (RAIN_SKY[0] > RAIN_OVER[1]) RAIN_OVER[1] = RAIN_SKY[0];
   // Step 3's part 3: a storm layer's least allowance at the texel (nought elsewhere), which the cut's cover takes.
   texelLeastInto(stack, plan, l, 0, tx, tz, OUT);
   const w = W[0];
@@ -452,6 +455,7 @@ export function rainAtCamera(stack: Float32Array, types: Float32Array, plan: Flo
   SUM[1] = 0;
   SUM[2] = 0;
   SUM[3] = 0;
+  RAIN_OVER[1] = 0;
   for (let l = 0; l < count; l++) {
     if (!rains(stack, types, frame, l)) continue;
     const o = l * 2 * RING_FLOATS;
@@ -478,8 +482,24 @@ export function rainAtCamera(stack: Float32Array, types: Float32Array, plan: Flo
     cutGate(stack, T, l, st);
     layerAdd();
   }
+  RAIN_OVER[0] = RAIN_OVER[1];
   STORM_WHOLE[0] = 0;
   placeOf(out);
+}
+
+/** Whether this world's steady rain closes its sky when it pours: `RAIN_SKY` at the schedule's highest level, over the camera. Once a stack, never every frame. */
+export function rainCloses(stack: Float32Array, types: Float32Array, plan: Float64Array, frame: CloudMapFrame, T: CloudMapTune, count: number): boolean {
+  const level = frame.level;
+  frame.level = 4;
+  let most = 0;
+  for (let l = 0; l < count; l++) {
+    if (!rains(stack, types, frame, l)) continue;
+    const o = l * 2 * RING_FLOATS;
+    evalTexel(stack, types, plan, frame, T, l, 0, Math.floor(plan[o] / plan[o + 18]), Math.floor(plan[o + 1] / plan[o + 18]), OUT);
+    most = Math.max(most, RAIN_SKY[0]);
+  }
+  frame.level = level;
+  return most > 0.5;
 }
 
 /**

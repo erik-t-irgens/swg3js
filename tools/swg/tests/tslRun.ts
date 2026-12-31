@@ -113,8 +113,15 @@ export class TslV {
   get xy(): TslV {
     return this.pick([0, 1]);
   }
+  get zw(): TslV {
+    return this.pick([2, 3]);
+  }
   toVar(): TslV {
     return this;
+  }
+  /** A var multiplied in place. */
+  mulAssign(o: TslV | number): TslV {
+    return this.assign(this.mul(o));
   }
   /** A var given a new value of its own size, in place (TSL's `.assign` on a `toVar`: small fixes 2's under-water lines). */
   assign(o: TslV | number): TslV {
