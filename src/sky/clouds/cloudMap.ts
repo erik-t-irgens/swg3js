@@ -1226,6 +1226,12 @@ export const STEADY_WET = 0.5;
  * steady rain is nearly closed and a downpour closed; and a world whose rain falls from single towers (Dantooine, Yavin 4, Dathomir) has none of it at any level.
  */
 export const CLOSING = { from: 2, most: 3, mostBy: 0.9, full: 4, steady: 0.2 } as const;
+/** How much of a rain sky a level is, whatever stands there: of the one in [0] into [1]. (Kept, not handed over: a fraction handed to a call and back is a number made.) */
+export const RAINY_LEVEL = new Float64Array(2);
+export function rainyLevel(): void {
+  const R = RAINY_LEVEL;
+  R[1] = CLOSING.mostBy * Math.min(1, Math.max(0, (R[0] - CLOSING.from) / (CLOSING.most - CLOSING.from))) + (1 - CLOSING.mostBy) * Math.min(1, Math.max(0, (R[0] - CLOSING.most) / (CLOSING.full - CLOSING.most)));
+}
 /** How much of a rain sky the place `evalTexel` last worked has in that layer, 0 to 1, whatever `rainClosed` makes of it; nought where the layer lays nothing. */
 export const RAIN_SKY = new Float64Array(1);
 /**
@@ -1452,6 +1458,7 @@ export function evalTexel(
   //    THE SCHEDULE'S LEVEL AT THIS PLACE is this one line, and the card's `scheduleHere` its twin: one for the whole world. Whatever has weather come over the land
   //    by place changes those two, and all that goes by it follows (the closing of a rainy sky here, and who asks `RAIN_SKY`).
   K[K_HERE] = frame.level;
+  // (`rainyLevel`, written here, as every helper is that a texel would call.)
   K[K_RAINSKY] = CLOSING.mostBy * Math.min(1, Math.max(0, (K[K_HERE] - CLOSING.from) / (CLOSING.most - CLOSING.from))) + (1 - CLOSING.mostBy) * Math.min(1, Math.max(0, (K[K_HERE] - CLOSING.most) / (CLOSING.full - CLOSING.most)));
   K[K_LEVEL] = K[K_HERE];
   K[K_DLEVEL] = 0;

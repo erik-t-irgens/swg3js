@@ -113,9 +113,9 @@ import { STEP_SECONDS } from '../../world/weatherSchedule.ts';
 // Step 3 (storms): the world's ceiling, the switch and the storm layers' numbers (part 1).
 import { CB_TYPE, MARCH_COUNT, STORM_ANVIL, STORM_BAND, STORM_BAND_IN, STORM_COUNT, STORM_LAYERS, STORM_LAYER_FLOATS, STORM_NEAR, STORM_ONLY, STORM_TUNE, STORM_WORLD, WALKED, deckTopsBack, deckTopsKept, marchCountKept, standInTypesInto, stormLayersInto, tuneStorms, walkedInto } from './cloudStorm.ts';
 // Where the clouds that are walked end and the kept pictures of the far sky begin.
-import { BORDER_IN, BORDER_NEVER, BORDER_SEE, borderReport, borderStep } from './cloudBorder.ts';
-import { FAR_CLOCK, FAR_EYE, FAR_FOOT, FAR_IN, FAR_ITSELF, FAR_LEAST, FAR_LEVEL, FAR_MOST, FAR_NEEDS, FAR_RAIN, FAR_RAIN_AT, FAR_SPEED, FAR_TO, FAR_WET, farCloudStep, howFarAsk, howFarReport, howFarStep } from './cloudHowFar.ts';
-import { IN_ANY, IN_DAY, IN_FOOT, IN_HEAPS, IN_LEVEL, IN_LOW, IN_MID, IN_MIDDLE, IN_NOW, IN_TAU, IN_TOP, IN_VERSION, IN_WARP, IN_X, IN_Y, IN_Z, KEPT_CLOCK, KEPT_DECKS, KEPT_GREY, KEPT_IN, KEPT_TUNE, KEPT_USED, keptAsked, keptDialsStep, keptFlightInto, keptReport, keptStep, keptStormJumped, tuneKept } from './cloudKept.ts';
+import { BORDER_NEVER, BORDER_SEE, borderReport, borderStep } from './cloudBorder.ts';
+import { FAR_IN, FAR_RAIN, FAR_TO, farCloudStep, howFarFrame, howFarReport } from './cloudHowFar.ts';
+import { IN_ANY, IN_DAY, IN_FOOT, IN_HEAPS, IN_LEVEL, IN_LOW, IN_MID, IN_MIDDLE, IN_NOW, IN_TAU, IN_TOP, IN_VERSION, IN_WARP, IN_X, IN_Y, IN_Z, KEPT_CLOCK, KEPT_DECKS, KEPT_GREY, KEPT_IN, KEPT_USED, keptAsked, keptDialsStep, keptReport, keptStands, keptStep, keptStormJumped, tuneKept } from './cloudKept.ts';
 import { HORIZON_TUNE, REACH_SLIDER_TOP } from '../../world/horizon/horizonMath.ts';
 // Step 3's part 3: the storm slice's numbers, its twin's read (the console's framing).
 import { READ_AGE, READ_IN, READ_LIFE, READ_OUT, READ_TWO, STORM_SLICE_MOVED, STORM_SLICE_TEXEL, STORM_SLICE_U, stormReadKept, stormSliceFrameInto, stormSliceTwin, stormSlotsPerTexel } from './cloudStormSlice.ts';
@@ -143,7 +143,7 @@ const CLOSING_START = CLOUD_MAP_TUNE.rainClosed;
 /**
  * What the world hands the clouds each frame, written field by field (a number handed across a call is a number made): the
  * shared seconds the weather walks on (`Weather.windClock`), the day's time (0 midnight) and its length in seconds (the world's
- * own day, `DayCycle.lengthNow`), the camera, the weather's own continuous level and whether it follows the shared schedule (1)
+ * own day, `DayCycle.lengthNow`), the camera, the weather's own continuous level, the whole one it is on its way to (under nought: nobody says) and whether it follows the shared schedule (1)
  * or is held or forced on this machine (0), whether the world is a space zone, and whether the storms may flash (`cloudFlash.ts`).
  */
 export class CloudInput {
@@ -154,6 +154,7 @@ export class CloudInput {
   camY = 0.5;
   camZ = 0.5;
   wLevel = 0.5;
+  wTo = -0.5;
   wFollow = 1;
   space = 0;
   flashes = 1;
@@ -907,27 +908,16 @@ export class CloudRun {
     // for the one frame that lets go of the last ones.)
     KEPT_CLOCK[0] = CLOUD_CLOCK[1];
     keptDialsStep();
-    if (keptAsked() || BORDER_IN[0] > 0) {
+    if (keptAsked() || keptStands()) {
       this.keptIn();
-      // And how far off they are to be walked, of this sky.
-      const FI = FAR_IN;
-      FI[FAR_MOST] = KEPT_USED.from * 1000;
-      FI[FAR_LEAST] = KEPT_USED.nearest * 1000;
-      FI[FAR_ITSELF] = KEPT_USED.itself;
-      FI[FAR_CLOCK] = CLOUD_CLOCK[1];
-      FI[FAR_EYE] = I.camY;
-      FI[FAR_FOOT] = KEPT_IN[IN_FOOT];
-      FI[FAR_WET] = KEPT_USED.rain * KEPT_GREY[0];
-      FI[FAR_RAIN] = RAIN_OVER[0];
-      FI[FAR_RAIN_AT] = KEPT_TUNE.rainAt * 1000;
-      keptFlightInto(FI, FAR_SPEED, FAR_NEEDS);
-      // (Where the weather is going: a level held here, or the schedule's own step; a level this machine's weather has says nothing of it.)
-      FI[FAR_LEVEL] = lv;
-      FI[FAR_TO] = lv;
-      if (h !== null) FI[FAR_TO] = h;
-      else if (this.levelFrom === 0) FI[FAR_TO] = S.here;
-      howFarStep();
-      howFarAsk();
+      // And how far off they are to be walked, of this sky: how closed the rain has made it, and where the weather is going (a level held here, the schedule's own step, or the one
+      // this machine's weather is forced to).
+      FAR_IN[FAR_RAIN] = RAIN_OVER[0];
+      FAR_IN[FAR_TO] = lv;
+      if (h !== null) FAR_IN[FAR_TO] = h;
+      else if (this.levelFrom === 0) FAR_IN[FAR_TO] = S.here;
+      else if (I.wTo >= 0) FAR_IN[FAR_TO] = I.wTo;
+      howFarFrame();
       keptStep();
     }
     borderStep();

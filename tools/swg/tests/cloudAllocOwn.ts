@@ -122,6 +122,8 @@ const old = new Float64Array(1);
 // The clouds that are walked end 15 km off, sets of pictures past it made strip by strip (drawn by nobody here, and said to be) and giving way one to the next, over and over: their
 // timeline, the border's rule, the storms' second distance and the walk's bands run in every frame, storms standing on both sides of it.
 KEPT_TUNE.from = 15.0005;
+// And a closed sky of rain's, near and far, wherever the level comes to one.
+KEPT_TUNE.rain = 1;
 KEPT_SAYS[0] = 1;
 /** One frame: the clock a second on, the camera along, the day on, the weather's own level now and then, the run, the upload. */
 function frame(): void {
@@ -134,6 +136,8 @@ function frame(): void {
   I.camZ -= 0.9 * TICK[0];
   I.wLevel = 1.5 + Math.sin(st[0] * 0.001);
   I.wFollow = (st[0] & 1023) < 900 ? 1 : 0;
+  // (Where this machine's weather is on its way to, said in half of the frames it is its own: the pictures come and go with it.)
+  I.wTo = (st[0] & 63) < 32 ? 2.25 : -0.5;
   if (WEATHER) I.wFollow = 1;
   else if (HERO) {
     old[0] += 0.0301;

@@ -483,7 +483,7 @@ const patchAt = (s: number, r: number, k: number): number => (s * K.KEPT_LAY_ROW
       sum += seat(s, S.S_SHARE);
       const id = seat(s, S.S_TAU);
       // (Its own end as the walk is handed it, nought standing for the one asked of both.)
-      own.set(id, (own.get(id) ?? new Set()).add(BORDER_IN[8 + s] > 0 ? BORDER_IN[8 + s] : BORDER_IN[0]).add(seat(s, S.S_FROM)));
+      own.set(id, (own.get(id) ?? new Set()).add(BORDER_IN[0]).add(seat(s, S.S_FROM)));
     }
     least = Math.min(least, sum);
     if (seat(0, S.S_SHARE) > 0 && seat(1, S.S_SHARE) > 0) {
@@ -846,5 +846,5 @@ function storm(far: number, bearing: number, top: number): void {
   } else console.log('     (run with --expose-gc for the frame\'s own making of things)');
 }
 
-ok(BORDER_NOW.length === 9 && BORDER_IN.length === 15,'the border is asked and answered by as many numbers as it says');
+ok(BORDER_NOW.length === 7 && BORDER_IN.length === 12,'the border is asked and answered by as many numbers as it says');
 console.log(`\ncloudKeptSets: ${checks} checks passed`);

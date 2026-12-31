@@ -345,10 +345,10 @@ export interface CloudMarchUniforms {
   lp: THREE.Vector4[];
   /**
    * The border of the clouds that are walked (`cloudBorder.ts`, written by `writeBorderInto`): (the first picture's place x and z, the second's, metres from the camera), (from
-   * and to, metres from the first picture's place; its share of the far sky, the second's), (the lowest foot and the highest top of the walk's own layers, world y; how many layers
-   * its loops go through; one where the first picture's border is met along the look, nought along the ground), (how far from the eye no picture has taken anything yet, metres; one
-   * where a look at the sky ends at the border; free; the second's measure), (how high over the camera the first picture's place stands and the second's, metres;
-   * from and to, metres from the second's). Read by the sky's own programs, in the same one buffer.
+   * and to, metres from either's place; the first's share of the far sky, the second's), (the lowest foot and the highest top of the walk's own layers, world y; how many layers
+   * its loops go through; one where the border is met along the look, nought along the ground), (how far from the eye no picture has taken anything yet, metres; one
+   * where a look at the sky ends at the border; the steepest look down the pictures have dots for, its way's y; free), (how high over the camera the first picture's place stands and the
+   * second's, metres; two free). Read by the sky's own programs, in the same one buffer.
    */
   bd: THREE.Vector4[];
 }
@@ -391,7 +391,7 @@ function newUniforms(): CloudMarchUniforms {
     // The moon wave (M1): the gate (`lp[0].w`) nought until the first frame writes it, so nothing of the average runs before.
     lp: Array.from({ length: LIT_LANES }, (_, i) => (i === 0 ? new THREE.Vector4(0.5, 0.5, 0.5, 0) : v())),
     // (No border until a frame says one: every number `cloudBorder.ts`' and `cloudStorm.ts`' own start.)
-    bd: [new THREE.Vector4(0, 0, 0, 0), new THREE.Vector4(BORDER_NOW[0], BORDER_NOW[1], 0, 0), new THREE.Vector4(WALKED[0], WALKED[1], WALKED[2], 0), new THREE.Vector4(BORDER_NOW[4], BORDER_NOW[5], -1, 0), new THREE.Vector4(0, 0, BORDER_NOW[7], BORDER_NOW[8])],
+    bd: [new THREE.Vector4(0, 0, 0, 0), new THREE.Vector4(BORDER_NOW[0], BORDER_NOW[1], 0, 0), new THREE.Vector4(WALKED[0], WALKED[1], WALKED[2], 0), new THREE.Vector4(BORDER_NOW[4], BORDER_NOW[5], -1, 0), new THREE.Vector4(0, 0, 0, 0)],
   };
 }
 
@@ -419,17 +419,14 @@ export function writeBorderInto(u: CloudMarchUniforms): void {
   w.x = WALKED[0];
   w.y = WALKED[1];
   w.z = WALKED[2];
-  w.w = I[10 + a];
+  w.w = I[8];
   const e = u.bd[3];
   e.x = N[4];
   e.y = N[5];
-  e.z = I[14];
-  e.w = I[10 + b];
+  e.z = I[11];
   const h = u.bd[4];
-  h.x = I[12 + a];
-  h.y = I[12 + b];
-  h.z = N[7];
-  h.w = N[8];
+  h.x = I[9 + a];
+  h.y = I[9 + b];
 }
 
 /**
@@ -2635,8 +2632,11 @@ export function marchGraph(u: CloudMarchUniforms, s: MarchSources, reads = LIGHT
         ? null
         : (() => {
             const places: BorderPlaces<Any> = {
-              a: { x: BD[0].x, y: BD[4].x, z: BD[0].y, share: BD[1].z, from: BD[1].x, to: BD[1].y, tall: BD[2].w },
-              b: { x: BD[0].z, y: BD[4].y, z: BD[0].w, share: BD[1].w, from: BD[4].z, to: BD[4].w, tall: BD[3].w },
+              a: { x: BD[0].x, y: BD[4].x, z: BD[0].y, share: BD[1].z },
+              b: { x: BD[0].z, y: BD[4].y, z: BD[0].w, share: BD[1].w },
+              from: BD[1].x,
+              to: BD[1].y,
+              tall: BD[2].w,
             };
             const sky = sightIsSky(maxT, T1.y).and(dir.y.greaterThanEqual(BD[3].z));
             const ends = select(sky.and(BD[3].y.greaterThan(0.5)), borderEndOf(KEPT_NODE, places, dir.x, dir.y, dir.z), float(BORDER_NEVER));
@@ -3402,8 +3402,11 @@ const LIVE: GpuCloudPass[] = [];
 CLOUD_READS.ready = () => cloudPassNow()?.readsReady() ?? Promise.resolve();
 // Row 24a's close: the loading screen's wait for the light bake's grids whole (`BAKE_QUICK`).
 BAKE_QUICK.settled = () => cloudPassNow()?.bakeSettled() ?? true;
-// And for a big storm's programs, on a world whose weather may bring one.
-CLOUD_READS.storm = () => cloudPassNow()?.heroSettled() ?? true;
+// And for a big storm's programs, on a world whose weather may bring one, and for the kept pictures', where some are asked for.
+CLOUD_READS.storm = () => {
+  const pass = cloudPassNow();
+  return pass === null || (pass.heroSettled() && pass.keptSettled());
+};
 export function cloudPassNow(): GpuCloudPass | null {
   return LIVE.length > 0 ? LIVE[LIVE.length - 1] : null;
 }
@@ -4291,7 +4294,9 @@ export class GpuCloudPass implements FxPass {
   private keptDown(why: string): void {
     this.keptWhy = why;
     this.dropKeptSet(this.keptNext);
+    this.dropKeptSet(this.keptSet);
     this.keptNext = null;
+    this.keptSet = null;
     KEPT_SAYS[0] = 0;
     keptLetGo(8);
     console.warn(`[clouds] the far clouds are not kept as pictures, ${why}; every cloud is walked`);
@@ -4358,7 +4363,14 @@ export class GpuCloudPass implements FxPass {
   /** And the kept pictures' at that light, where pictures are asked for: the same wait, for the dials as they stand now. */
   private keptReady(): Promise<void> {
     keptDialsTake();
-    return this.heroWaited(() => !this.keptWanted() || !this.drewLast || (this.readsNext === null && this.keptThere()));
+    return this.heroWaited(() => this.keptSettled());
+  }
+  /**
+   * Whether the kept pictures leave a screen nothing to wait for: none asked for, or all of them there and taken up; and where no frame draws the clouds. (Whether the rain of a world come
+   * to is one that closes its sky, and so asks for them, is known once a frame there is drawn: `KEPT_GREY`. So the loading screen asks after its first.)
+   */
+  keptSettled(): boolean {
+    return !this.keptWanted() || !this.drewLast || (this.readsNext === null && this.keptThere());
   }
   /**
    * A hero storm's programs at the march's own light and bake, landed and swapped in by a frame, where they are asked for (nothing to wait for else, nor where no

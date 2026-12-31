@@ -4587,6 +4587,7 @@ export class World {
       I.camY = e[13];
       I.camZ = e[14];
       I.wLevel = ws.level;
+      I.wTo = ws.target;
       I.wFollow = ws.enabled && ws.forced === null && ws.target === ws.scheduled ? 1 : 0;
       // (No storm flashes while a loading screen stands over the picture or a new chain begins: the eye is then taken at once, and a flash would be taken with it.)
       I.flashes = this.weather.flashes && EYE_FRAME.snap === 0 ? 1 : 0;

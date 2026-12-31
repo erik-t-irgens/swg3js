@@ -9,6 +9,7 @@
 //   5. the first set on a slow frame: half the dots, more than one strip a frame but no more dots than one may have, a fine one after it; and at a fast one all the dots at once
 //   6. a slider dragged is taken up once it stands; the sets that stand are let go of once
 //   7. nothing shown past the border hides nothing where no set stands, and at every place of the slider sets do stand
+//   8. at the edge of what sets keep up with, on frames as uneven as a screen gives them: sets are begun once and go on, or none is, and hardly one is put aside
 //
 // Run: node tools/swg/tests/cloudFlight.test.ts
 import assert from 'node:assert/strict';
@@ -45,6 +46,11 @@ interface Flight {
   /** From when on it is counted. */
   from?: number;
   each?: (t: number, drawn: number, strips: number) => void;
+  /** How high the lowest cloud's foot stands (none said: 1,100 m in rain, 900 else). */
+  foot?: number;
+  /** How long the next frame takes, seconds (none said: all alike), and how far before or behind its place the eye stands in it, seconds of its way. */
+  frame?: () => number;
+  late?: () => number;
 }
 interface Told {
   frames: number;
@@ -73,17 +79,20 @@ const fly = (o: Flight): Told => {
   K.KEPT_GREY[0] = 1;
   K.keptSheetLay();
   FAR_NOW.set(START_NOW);
-  const dt = 1 / o.fps;
+  let dt = 1 / o.fps;
+  let late = 0;
   const told: Told = { frames: 0, far: 0, near: 0, strips: 0, both: 0, begun: 0, aside: 0, least: Infinity, most: 0, off: 0 };
   let [now, tau, x, z] = [100, 5000, 0, 0];
   let [began, put] = [0, 0];
-  for (let t = dt; t < o.secs; t += dt) {
+  for (let t = dt; t < o.secs; dt = o.frame?.() ?? dt, t += dt) {
     const [vx, vz] = o.way(t);
     now += dt;
     tau += dt;
-    x += vx * dt;
-    z += vz * dt;
-    const foot = wet ? 1100 : 900;
+    const was = late;
+    late = o.late?.() ?? 0;
+    x += vx * (dt + late - was);
+    z += vz * (dt + late - was);
+    const foot = o.foot ?? (wet ? 1100 : 900);
     KEPT_IN.fill(0);
     KEPT_IN[K.IN_TAU] = tau;
     KEPT_IN[K.IN_NOW] = now;
@@ -104,20 +113,10 @@ const fly = (o: Flight): Told => {
     KEPT_IN[K.IN_LEVEL] = wet ? 4 : 2;
     K.KEPT_CLOCK[0] = now;
     K.keptDialsStep();
-    FAR_IN[H.FAR_MOST] = K.KEPT_USED.from * 1000;
-    FAR_IN[H.FAR_LEAST] = K.KEPT_USED.nearest * 1000;
-    FAR_IN[H.FAR_ITSELF] = K.KEPT_USED.itself;
-    FAR_IN[H.FAR_CLOCK] = now;
-    FAR_IN[H.FAR_EYE] = 60;
-    FAR_IN[H.FAR_FOOT] = foot;
     FAR_IN[H.FAR_CLOUD] = 0.8;
-    FAR_IN[H.FAR_WET] = K.KEPT_USED.rain;
     FAR_IN[H.FAR_RAIN] = wet ? 0.9 : 0;
-    FAR_IN[H.FAR_RAIN_AT] = KEPT_TUNE.rainAt * 1000;
-    FAR_IN[H.FAR_LEVEL] = FAR_IN[H.FAR_TO] = wet ? 4 : 2;
-    K.keptFlightInto(FAR_IN, H.FAR_SPEED, H.FAR_NEEDS);
-    H.howFarStep();
-    H.howFarAsk();
+    FAR_IN[H.FAR_TO] = wet ? 4 : 2;
+    H.howFarFrame();
     K.keptStep();
     let drawn = 0;
     let strips = 0;
@@ -169,6 +168,67 @@ const PLACES: Record<string, number>[] = [{ from: 5 }, { from: 10 }, { from: 15 
   ok(wrong.length === 0 && there + none === flights && there > 0.7 * flights && none > 10 && nears > 60, `${flights} flights, 15 to 144 frames a second and up to 900 m/s: in ${there} the far pictures are there all the while (in ${nears} the near ones too), in ${none} nothing is made at all; in rain both kinds are there or neither; none draws a strip while every cloud is walked, and none throws a set away${wrong.length ? `: ${wrong[0]}` : ''}`);
 }
 
+// In a rain, at every speed by tens and from the first frame on (somebody comes to it in flight), under a deck that hangs low and one that hangs high: pictures up to a speed, and none past
+// it. The rule that says where the border is and the sum a set is begun by are one, so there is no slower speed at which none are.
+{
+  const rows: string[] = [];
+  for (const foot of [604, 1100])
+    for (const fps of [24, 30, 40, 60]) {
+      const none: number[] = [];
+      let last = 0;
+      for (let v = 20; v <= 300; v += 10) {
+        const r = fly({ fps, foot, set: { from: 0, rain: 1 }, secs: 45, from: 25, way: () => [v, 0] });
+        assert.ok(r.both === 0 && (r.near === r.frames || (r.near === 0 && r.strips === 0)), `${foot} m, ${fps} a second, ${v} m/s: ${JSON.stringify(r)}`);
+        if (r.near > 0) last = v;
+        else none.push(v);
+      }
+      rows.push(`${foot} m up, ${fps} a second: to ${last} m/s`);
+      assert.ok(none.every((v) => v > last) && last > 4 * fps, `${rows[rows.length - 1]}, none at ${none.join(', ')}`);
+    }
+  // And past a quarter turn in three seconds: they are there again soon after.
+  let least = 1;
+  for (const [fps, top] of [[30, 120], [60, 240]])
+    for (let v = 40; v <= top; v += 10) {
+      const turned = (t: number): number => (Math.PI / 2) * Math.min(1, Math.max(0, (t - 40) / 3));
+      const r = fly({ fps, foot: 604, set: { from: 0, rain: 1 }, secs: 100, from: 40, way: (t) => [v * Math.cos(turned(t)), v * Math.sin(turned(t))] });
+      least = Math.min(least, r.near / r.frames);
+    }
+  ok(least > 0.85, `in a rain pictures up to a speed and none past it, no gap below (${rows.join('; ')}); and with a quarter turn in three seconds, up to 120 m/s at 30 frames a second and 240 at 60, near pictures in ${Math.floor(100 * least)} of a hundred frames of the minute from the turn on at the least`);
+}
+
+// At the edge of what sets can keep up with, on frames as a screen gives them: held to a rate by whole beats of 144 a second, one in a hundred twice as long, the eye three thousandths of a
+// second of its way before or behind its place. The speed is read now over the limit and now under it there, and still no set is begun and put aside by turns, at any speed by tens.
+{
+  let worst = 0;
+  let asides = 0;
+  let whose = '';
+  let flights = 0;
+  let there = 0;
+  const tops: string[] = [];
+  for (const [fps, from, to] of [[27.7, 100, 220], [55.4, 200, 420], [100, 400, 560]])
+    for (const foot of [604, 1100]) {
+      let last = 0;
+      for (let v = from; v <= to; v += 10) {
+        let seed = 11;
+        let owed = 0;
+        const chance = (): number => (seed = (seed * 48271) % 2147483647) / 2147483647;
+        const frame = (): number => {
+          owed += 1 / fps;
+          const beats = Math.max(1, Math.round(owed * 144 + 0.6 * (chance() - 0.5)));
+          owed -= beats / 144;
+          return beats / 144 + (chance() < 0.01 ? 1 / fps : 0);
+        };
+        const r = fly({ fps, foot, set: { from: 0, rain: 1 }, secs: 72, from: 12, way: () => [v, 0], frame, late: () => 0.003 * (2 * chance() - 1) });
+        flights++;
+        if (r.near > 0.95 * r.frames) [there, last] = [there + 1, v];
+        if (r.both / r.frames > worst) [worst, whose] = [r.both / r.frames, `${fps} a second, ${v} m/s, ${foot} m`];
+        asides = Math.max(asides, r.aside);
+      }
+      tops.push(`${foot} m up, ${fps} a second: to ${last} m/s`);
+    }
+  ok(worst < 0.02 && asides <= 4 && there > 0.25 * flights && there < 0.75 * flights, `${flights} flights in rain about the edge of what sets keep up with, on uneven frames: at the most ${(100 * worst).toFixed(1)} frames in the hundred draw a strip while every cloud is walked (${whose || 'none does'}), and at the most ${asides} sets a minute are put aside (${tops.join('; ')})`);
+}
+
 // ---------------------------------------------------------------- 2. turns, speeding up, stopping
 {
   let most = 0;
@@ -212,7 +272,7 @@ const PLACES: Record<string, number>[] = [{ from: 5 }, { from: 10 }, { from: 15 
   const wet: [number, number][] = [];
   let alone = 0;
   was = -1;
-  fly({ fps: 30, set: { from: 0, rain: 1 }, secs: 80, way: (t) => [t < 15 ? 0 : t < 30 ? 160 : t < 45 ? 300 : 0, 0], each: (t) => {
+  fly({ fps: 30, set: { from: 0, rain: 1 }, secs: 80, way: (t) => [t < 15 ? 0 : t < 30 ? Math.min(120, 40 * (t - 15)) : t < 45 ? 300 : 0, 0], each: (t) => {
     if (t > 33 && t < 45 && (shareOf(S.SEATS) > 0 || shareOf(NEAR.seats) > 0)) alone++;
     if (FAR_NOW[4] === was) return;
     was = FAR_NOW[4];
@@ -281,6 +341,25 @@ const PLACES: Record<string, number>[] = [{ from: 5 }, { from: 10 }, { from: 15 
     }
   } });
   ok(used === 12 && K.KEPT_USED.dots === START.dots - 4 && took - last > 0.49 && took - last < 0.55 && S.NOW[S.N_LETS] - begun === 1 && sheets > 0, `a slider dragged over eight places in ${(last - 15).toFixed(1)} s is taken up ${(took - last).toFixed(2)} s after it stood still, all of it at once, and the sets that stood are let go of once`);
+}
+
+// Each of the dials a set is made by waits so: moved in one frame, all of them as they were for half a second, then taken up. The rest are in force at once, and none of them waits.
+{
+  const moved: Record<string, number> = { from: 12, itself: 0, nearest: 7, width: 0.35, dots: 12, near: 8, rain: 1 };
+  const waits: string[] = [];
+  for (const [key, to] of Object.entries(moved)) {
+    let last = -1;
+    let took = -1;
+    fly({ fps: 60, set: { from: 20 }, secs: 6, way: () => [0, 0], each: (t) => {
+      if (t >= 4 && last < 0) {
+        assert.ok(K.KEPT_USED[key] === KEPT_TUNE[key] && KEPT_TUNE[key] !== to, key);
+        KEPT_TUNE[key] = to;
+        last = t;
+      } else if (last > 0 && took < 0 && K.KEPT_USED[key] === to) took = t;
+    } });
+    if (took - last > 0.49 && took - last < 0.55) waits.push(key);
+  }
+  ok(waits.length === 7 && Object.keys(K.KEPT_USED).sort().join() === Object.keys(moved).sort().join(), `so does each of the ${waits.length} dials a set is made by, moved alone (${waits.join(', ')})`);
 }
 
 // ---------------------------------------------------------------- 7. nothing shown, and every place of the slider
