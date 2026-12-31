@@ -335,7 +335,7 @@ const RING_TINT = [
   [0.6, 0.85, 2.2],
 ] as const;
 
-/** What the laying reads of the frame: the march's own numbers of its looks (`CLOUD_U`, `CLOUD_RU`) and of the border (`low`'s third: `BORDER_IN[14]`), and the scene's depth. */
+/** What the laying reads of the frame: the march's own numbers of its looks (`CLOUD_U`, `CLOUD_RU`) and of the border (`low`'s third: `BORDER_IN[11]`), and the scene's depth. */
 export interface KeptLaySources {
   p0: unknown;
   p1: unknown;

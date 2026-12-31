@@ -20413,9 +20413,10 @@ class App {
     }
     // And a big storm's programs, where this world's weather may bring one: begun with the clouds' others in the effects' warm-up above, so
     // this waits out only what is left of them, a frame drawn each time it looks (the frame takes them up), and none is ever made in play.
+    // And the kept pictures', where the frame just drawn has found a rain here that asks for them.
     CLOUD_READS.stormMs = 0;
     if (CLOUD_READS.storm && !CLOUD_READS.storm()) {
-      this.loadingScreen.setWhat("a big storm's clouds");
+      this.loadingScreen.setWhat('the last of the clouds');
       const tStorm = performance.now();
       while (!CLOUD_READS.storm() && performance.now() - tStorm < LOADING_TUNE.stormWaitMs) {
         await new Promise((r) => setTimeout(r, 20));

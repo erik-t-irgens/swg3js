@@ -73,7 +73,7 @@ const fresh = (o: Record<string, number>): void => {
   FAR_NOW.set(START_NOW);
   K.keptSheetLay();
 };
-/** The run's own frame of it (`cloudRun.ts`): the inputs, how far, the sets, the border. */
+/** What the run says of a frame (`cloudRun.ts`): the clocks, the eye, the heights, the winds, the rain and where the weather goes. */
 const feed = (r: Run): void => {
   KEPT_IN[K.IN_TAU] = r.tau;
   KEPT_IN[K.IN_NOW] = r.now;
@@ -94,23 +94,13 @@ const feed = (r: Run): void => {
   KEPT_IN[K.IN_MID + 2] = 6;
   KEPT_IN[K.IN_MID + 3] = 20;
   KEPT_IN[K.IN_LEVEL] = r.level;
-  FAR_IN[H.FAR_MOST] = KEPT_TUNE.from * 1000;
-  FAR_IN[H.FAR_LEAST] = KEPT_TUNE.nearest * 1000;
-  FAR_IN[H.FAR_ITSELF] = KEPT_TUNE.itself;
-  FAR_IN[H.FAR_CLOCK] = r.now;
-  FAR_IN[H.FAR_EYE] = r.y;
-  FAR_IN[H.FAR_FOOT] = FOOT;
-  FAR_IN[H.FAR_CLOUD] = 0.2;
-  FAR_IN[H.FAR_WET] = KEPT_TUNE.rain * K.KEPT_GREY[0];
+  FAR_IN[H.FAR_CLOUD] = 0.4;
   FAR_IN[H.FAR_RAIN] = r.rain;
-  FAR_IN[H.FAR_RAIN_AT] = KEPT_TUNE.rainAt * 1000;
-  K.keptFlightInto(FAR_IN, H.FAR_SPEED, H.FAR_NEEDS);
-  FAR_IN[H.FAR_LEVEL] = r.level;
   FAR_IN[H.FAR_TO] = r.to;
 };
+/** The frame's own steps: how far, the sets, the border. */
 const step = (): void => {
-  H.howFarStep();
-  H.howFarAsk();
+  H.howFarFrame();
   K.keptStep();
   B.borderStep();
 };
@@ -262,7 +252,7 @@ const FAR_TAKES = [0, 0];
     let least = 1e9;
     for (let i = 0; i < 60 * 120; i++) {
       frame(r, w);
-      least = Math.min(least, BORDER_IN[8] > 0 ? BORDER_IN[8] : 1e9, BORDER_IN[9] > 0 ? BORDER_IN[9] : 1e9);
+      if (both(near) > 0) least = Math.min(least, BORDER_IN[0]);
       r.x += v * DT * 0.8;
       r.z += v * DT * 0.6;
     }
@@ -303,7 +293,7 @@ const FAR_TAKES = [0, 0];
       was = now;
       if (now && on < 0) on = i / 60;
     }
-    const wet = turned === 1 && FAR_NOW[4] === 600 && BORDER_IN[0] === 600 && BORDER_IN[10] === 1;
+    const wet = turned === 1 && FAR_NOW[4] === 600 && BORDER_IN[0] === 600 && BORDER_IN[8] === 1;
     // And off again.
     let off = -1;
     let back = -1;
@@ -394,6 +384,44 @@ const FAR_TAKES = [0, 0];
   frame(r, o);
   ok(stood && both(near) === 0, 'and a level put there from one frame to the next lets go of every set at once');
 }
+// The slider's own pictures, far and near, with "Lets itself" on and off: a set shows the sky it was made of, so none is seen while the weather goes from one level to another. The walk has
+// every cloud in the first moment of it, and the pictures come again once it has arrived.
+{
+  const rows: string[] = [];
+  for (const set of [{ from: 15, itself: 0 }, { from: 15, itself: 1 }, { from: 6, itself: 0 }, { from: 15, itself: 0, rain: 1 }] as Record<string, number>[]) {
+    fresh(set);
+    const r = run();
+    r.rain = 0;
+    r.level = r.to = 1;
+    const o = seen();
+    const shown = (): boolean => both(far) + both(near) > 0;
+    /** So many seconds, the weather on its way where it has one to go: when the pictures went, when they were there again, seconds, and how far the sky was from theirs, levels. */
+    const go = (secs: number): { gone: number; back: number; behind: number } => {
+      const out = { gone: -1, back: -1, behind: 0 };
+      const from = r.level;
+      for (let i = 0; i < 60 * secs; i++) {
+        r.level += Math.sign(r.to - r.level) * Math.min(Math.abs(r.to - r.level), DT / 40);
+        frame(r, o);
+        if (out.gone < 0 && !shown()) out.gone = i / 60;
+        if (out.gone >= 0 && out.back < 0 && shown()) out.back = i / 60;
+        // (How far the sky has moved on while a set is seen: past the one it was made of, or short of the one it goes to.)
+        if (shown() && r.level !== r.to) out.behind = Math.max(out.behind, out.back < 0 ? Math.abs(r.level - from) : Math.abs(r.to - r.level));
+      }
+      return out;
+    };
+    const near0 = go(20);
+    const [up, down] = [2, 1].map((to) => {
+      r.to = to;
+      return go(70);
+    });
+    const said = `${JSON.stringify(set)}: gone ${up.gone.toFixed(2)} and ${down.gone.toFixed(2)} s after it sets out, there again ${up.back.toFixed(1)} and ${down.back.toFixed(1)} s, ${Math.max(up.behind, down.behind).toFixed(3)} of a level behind`;
+    rows.push(said);
+    assert.ok(near0.gone < 0.1 && shown() && o.early + o.bare + o.parts === 0, said);
+    for (const w of [up, down]) assert.ok(w.gone >= 0 && w.gone < 0.1 && w.back > 39.5 && w.back < 48 && w.behind < 0.011, said);
+  }
+  console.log(rows.map((x) => `     ${x}`).join('\n'));
+  ok(true, 'at 15 km and at 6, moving by itself or not, and beside the rain’s: while the weather goes from one level to another every cloud is walked, from its first moment till it has arrived');
+}
 // The eye over the clouds, its looks going down past the end of the land into open sky: the steepest the pictures are read for has its dots, from an eye as far under the set's place as one
 // may be too, and a steeper one is said to the walk.
 {
@@ -411,13 +439,14 @@ const FAR_TAKES = [0, 0];
   });
   // (The nearest a picture has a share of a cloud is where the border's change begins.)
   const t = 3000 * (1 - KEPT_TUNE.width);
-  const seenAt = Math.atan2(t * BORDER_IN[14] - near(s, S.S_WAY), t * Math.sqrt(1 - BORDER_IN[14] ** 2));
+  const seenAt = Math.atan2(t * BORDER_IN[11] - near(s, S.S_WAY), t * Math.sqrt(1 - BORDER_IN[11] ** 2));
   const deg = (a: number): number => Math.round((a * 180) / Math.PI);
-  ok(both(near) === 1 && Math.abs(deg(Math.asin(BORDER_IN[14])) + 14) < 1 && Math.max(dome, ...rings) < seenAt, `an eye at 4,800 m over clouds from 600 m on: its pictures are read down to ${deg(Math.asin(BORDER_IN[14]))} degrees and have dots down to ${deg(Math.max(dome, ...rings))}; from ${Math.round(near(s, S.S_WAY))} m under the set's place the lowest needed stands at ${deg(seenAt)}`);
+  ok(both(near) === 1 && Math.abs(deg(Math.asin(BORDER_IN[11])) + 14) < 1 && Math.max(dome, ...rings) < seenAt, `an eye at 4,800 m over clouds from 600 m on: its pictures are read down to ${deg(Math.asin(BORDER_IN[11]))} degrees and have dots down to ${deg(Math.max(dome, ...rings))}; from ${Math.round(near(s, S.S_WAY))} m under the set's place the lowest needed stands at ${deg(seenAt)}`);
   KEPT_TUNE.from = 15;
+  K.keptDialsTake();
   for (let i = 0; i < 60 * 30 && both(near) > 0; i++) frame(r, o);
   frame(r, o);
-  ok(o.early + o.bare + o.parts === 0 && both(near) === 0 && BORDER_IN[14] === -1, 'what is shown is whole there too; and the far pictures alone are read all the way down, since they are as high and as low as every cloud there is');
+  ok(o.early + o.bare + o.parts === 0 && both(near) === 0 && BORDER_IN[11] === -1, 'what is shown is whole there too; and the far pictures alone are read all the way down, since they are as high and as low as every cloud there is');
 }
 
 // ---------------------------------------------------------------- 5. read from where it was not made
@@ -541,13 +570,10 @@ const FAR_TAKES = [0, 0];
       for (let i = 0; i < n; i++) {
         KEPT_IN[K.IN_TAU] += DT;
         KEPT_IN[K.IN_NOW] += DT;
-        FAR_IN[H.FAR_CLOCK] += DT;
         KEPT_IN[K.IN_X] += 12.5 * DT;
         KEPT_IN[K.IN_LOW] += 9.5 * DT;
         KEPT_IN[K.IN_MID] += 6.5 * DT;
-        K.keptFlightInto(FAR_IN, H.FAR_SPEED, H.FAR_NEEDS);
-        H.howFarStep();
-        H.howFarAsk();
+        H.howFarFrame();
         K.keptStep();
         B.borderStep();
         while (KEPT_PIECE[0] > 0.5) K.keptPieceDrawn();

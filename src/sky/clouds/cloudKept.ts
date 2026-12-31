@@ -21,6 +21,8 @@
 //   - A set is made a strip a frame, so on a slow frame it takes long, and a fast eye leaves its place meanwhile. Whether sets can keep up is worked
 //     out before one is begun (`paceKept`): where they cannot, none is, no strip is drawn and every cloud is walked, never both. The border goes out
 //     first, as far as it may (`cloudHowFar.ts`), since what stands farther off lasts for a longer way.
+//   - A set shows the sky of its making. While the weather is on its way to another the clouds grow and go, so every cloud is walked, and the sets come back once it has
+//     come (`cloudHowFar.ts`' word too). Between two skies of steady rain, closed the both of them, the near sets stay and are made the oftener (`GROWN`).
 //   - With no whole set there, or none that fits (a new sky, a jump, another hour, a gap in which no frame was drawn), the walk draws
 //     everything, as without a border. The first set takes its clouds from it in one frame, as soon as it is whole; where that would be long, it has
 //     half the dots a degree, a quarter of the work, and a fine one is eased in after it.
@@ -31,7 +33,7 @@
 //     was made for, when the two are most alike.
 //
 // Two seats a shelf, so two of its sets at most are in memory; a set keeps its seat for its life, and a seat is drawn into only while nothing is
-// read from it. One strip a frame for the two shelves together, shared by what each asks for. Pure: no three, no DOM. All of it is stepped by the run once a frame (`keptStep`)
+// read from it. One strip a frame for the two shelves together, shared by what each asks for (of a first set of half the dots several, no more dots than one may have). Pure: no three, no DOM. All of it is stepped by the run once a frame (`keptStep`)
 // and allocates nothing.
 import { BORDER_IN, BORDER_NEVER, BORDER_NOW } from './cloudBorder.ts';
 import { CLOUD_LAYER_MAX } from './cloudLayers.ts';
@@ -196,6 +198,8 @@ export const KEPT_FAR = 80000;
 /** Under this border the clouds nearer than the far shelf's own are the near shelf's, metres; and the border the far sets are made for while near ones stand before them, metres, whose change is where a near set ends. */
 export const NEAR_UNDER = 10000;
 export const NEAR_END = 15000;
+/** Whether a border of so many metres is the near shelf's. */
+export const nearsBorder = (m: number): boolean => m > 0 && m < NEAR_UNDER;
 /** Where a near set's parts begin and end, metres along the ground: the dome, which gives way to the ring behind it over the last `NEAR_FADE` of its own, then the two rings. (Two of them, so that what stands at six kilometres and at three shift past each other as they do.) */
 export const NEAR_DOME = 3000;
 const NEAR_FADE = 300;
@@ -247,7 +251,7 @@ export const keptAsked = (): boolean => KEPT_USED.from > 0 || (KEPT_USED.rain > 
 function nearRoomOf(): number {
   const T = KEPT_USED;
   const least = T.itself > 0.5 ? Math.min(T.from, T.nearest) : T.from;
-  if (T.from > 0 && 1000 * least < NEAR_UNDER) return 2;
+  if (nearsBorder(1000 * least)) return 2;
   return T.rain > 0.5 && KEPT_GREY[0] > 0.5 ? 1 : 0;
 }
 /** A near ring's dots a degree in a fair sky or in rain, and the dome's for so many of the rings'. */
@@ -394,7 +398,7 @@ const shelfOf = (k: number, sheet: Float64Array): Shelf => ({
   k,
   seats: new Float64Array(KEPT_SEATS * SEAT),
   regions: new Float64Array(KEPT_SEATS * PATCHES * REGION),
-  now: new Float64Array(48),
+  now: new Float64Array(52),
   sheet,
   from: new Float64Array(KEPT_RINGS),
   to: new Float64Array(KEPT_RINGS),
@@ -481,6 +485,8 @@ const N_PART = 42; // How long the easing in the present stretch.
 const N_WORST = 43; // How far off its place, in ways, the eye would come to be at the worst while sets follow one another at this speed: by the one time and by the other.
 const N_WORST_BOTH = 44;
 const N_KEEPS = 45; // One while sets can keep up with the eye.
+const N_TURN = 46; // How much farther off than that, in ways, a set just begun would be for an eye that turns or changes its speed.
+const N_TRY = 47; // A border somebody asks about (`keptKeepsUp`), and the same three by it.
 export const KEPT_LET_WORDS = ['', 'no cloud', 'all of them walked', 'another sky', 'the eye went too far', 'the hour jumped', "the clouds' clock runs too fast", 'the sheet was laid again', 'the pictures cannot be drawn', 'a storm was put there or taken away', "the clouds' clock went on without it", 'pictures would cost more here than they save', 'the far ones behind them are not there', 'the eye goes too fast for sets to be made in time'];
 
 /** A shelf's sets let go of: the walk draws everything of theirs from this frame on. (The reason as a whole number: `KEPT_LET_WORDS`.) */
@@ -516,13 +522,14 @@ export function keptStormJumped(light: number): void {
 }
 
 /**
- * How long a set may stand and how far the eye may go in that time, by the border in lane `at` (`N_LEAST` or `N_FOR`), into the three lanes after it. The far ones: what the clouds' climb
+ * How long a set may stand and how far the eye may go in that time, by the border in lane `at` (`N_LEAST`, `N_FOR` or `N_TRY`), into the three lanes after it. The far ones: what the clouds' climb
  * allows (`life` seconds at 15 km, longer as the border is farther), 1,000 m aside at 15 km (3.8 degrees) and half that up. The near ones: their dials, the way no more than
- * its share of how near a cloud there is in them, which is the border, or the lowest foot where that hangs higher over the eye. (Each way times `flight`.)
+ * its share of how near a cloud there is in them, which is the border, or the lowest foot where that hangs higher over the eye. (Each way times `flight`.) `wet`: in a closed sky of
+ * rain.
  */
 const FAR_WAY = 1000 / 15000;
 const FAR_UP = 500 / 15000;
-function limitsOf(H: Shelf, at: number): void {
+function limitsOf(H: Shelf, at: number, wet: boolean): void {
   const N = H.now;
   const T = KEPT_TUNE;
   if (H.k < 1) {
@@ -533,8 +540,7 @@ function limitsOf(H: Shelf, at: number): void {
     return;
   }
   const near = Math.max(N[at] * (1 - KEPT_USED.width), KEPT_IN[IN_FOOT] - KEPT_IN[IN_Y]);
-  N[at + 1] = T.nearLife;
-  if (KEPT_IN[IN_WET] > 0.5) N[at + 1] = T.rainLife;
+  N[at + 1] = wet ? T.rainLife : T.nearLife;
   N[at + 2] = Math.max(10, Math.min(T.nearWay, 0.01 * T.nearSooner * near)) * T.flight;
   N[at + 3] = N[at + 2];
 }
@@ -545,15 +551,15 @@ const NEAR_EASE_FAST = 0.5;
 /** The least a near set stands, seconds: in fast flight the sets follow each other as quickly as they are made, and no quicker. */
 const NEAR_SHORTEST = 0.5;
 /**
- * How far the weather may move while a set stands, levels, by shelf: a sky that closes or opens grows its clouds or takes them away, and a set shows them as they stood when it was made.
- * A level takes the weather forty seconds, so a near set lasts 2.4 of them then. (A far cloud's growth is seen at some five times the distance.)
+ * How far the weather may move while a near set stands, levels: the clouds of a rain that grows or slackens grow or shrink, and a set shows them as they stood when it was made. A level
+ * takes the weather forty seconds, so a near set lasts 2.4 of them then. (None else stands while the weather moves: `cloudHowFar.ts`. The far ones behind it are hidden by the closed deck.)
  */
-const GROWN = Float64Array.of(0.3, 0.06);
+const GROWN = 0.06;
 /** The weather was put to another level from one frame to the next, levels: no set is of this sky. */
 const GROWN_LEAP = 0.25;
 /**
  * The frame's stretch, into the shelf's state: the shortest of what `limitsOf` allows (its lanes at `at`) by the clouds' clock and by the eye's speed, what the weather's own change allows
- * (`GROWN`), and thirty seconds, past which a new set is seen to breathe; and how it is parted into making and easing.
+ * a near one (`GROWN`), and thirty seconds, past which a new set is seen to breathe; and how it is parted into making and easing.
  */
 function stretchKept(H: Shelf, at: number): void {
   const N = H.now;
@@ -565,8 +571,10 @@ function stretchKept(H: Shelf, at: number): void {
   if (N[N_RATE] > 1e-4) life = Math.min(life, N[at + 1] / N[N_RATE]);
   if (flat > 1e-3) life = Math.min(life, N[at + 2] / flat);
   if (up > 1e-3) life = Math.min(life, N[at + 3] / up);
-  if (N[N_GROW] > 1e-4) life = Math.min(life, GROWN[H.k] / N[N_GROW]);
-  if (H.k > 0 && life < NEAR_SHORTEST) life = NEAR_SHORTEST;
+  if (H.k > 0) {
+    if (N[N_GROW] > 1e-4) life = Math.min(life, GROWN / N[N_GROW]);
+    if (life < NEAR_SHORTEST) life = NEAR_SHORTEST;
+  }
   const fast = Math.min(1, Math.max(0, (all - 60) / 60));
   let share = T.ease + (T.easeFast - T.ease) * fast;
   if (H.k > 0) share = NEAR_EASE + (NEAR_EASE_FAST - NEAR_EASE) * fast;
@@ -584,37 +592,70 @@ const EASE_LEAST = 1 / 3;
 /** The longest a first set may take with all its dots, seconds: where it would take longer it has half of them a degree, and is there in a third of the time or less. */
 const FIRST_WAIT = 2.5;
 /**
- * Whether sets for the border in `N_FOR` can keep up with the eye, worked every frame. A set takes a strip a frame (`N_ALONE`). The two shelves share the frames by what each asks for:
- * where that is more than there are, both are late alike. The eye passes over a set's place in the middle of the time it is seen, so what it is off by at the ends is the whole of an
- * easing and half a making. (The near sets are nothing without the far ones, so they are made only where both keep up.)
+ * How far off their places sets of a shelf come to be for the border in lane `at`, by what the other shelf asks for besides. A set takes a strip a frame (`N_ALONE`). The two shelves share
+ * the frames by what each asks for: where that is more than there are, both are late alike. The eye passes over a set's place in the middle of the time it is seen, so what it is off by at
+ * the ends is the whole of an easing and half a making.
  */
-function paceKept(H: Shelf): void {
+function paceKept(H: Shelf, at: number): void {
   const N = H.now;
   const alone = N[N_ALONE] + 0;
-  stretchKept(H, N_FOR);
+  stretchKept(H, at);
   const life = N[N_STRETCH];
   const asks = alone / life;
   const other = H.k > 0 ? FAR.now[N_ASKS] : NEAR.now[N_ASKS];
-  const both = alone / Math.max(asks / (asks + other), 1 - other);
+  // (In a session's first frame nothing takes any time yet.)
+  const both = alone / Math.max(asks / Math.max(asks + other, 1e-9), 1 - other);
   N[N_ASKS] = asks;
   N[N_BOTH] = both;
   const flat = Math.sqrt(N[N_VX] * N[N_VX] + N[N_VZ] * N[N_VZ]);
-  const pace = Math.max(flat / N[N_FOR + 2], Math.abs(N[N_VY]) / N[N_FOR + 3]);
+  const pace = Math.max(flat / N[at + 2], Math.abs(N[N_VY]) / N[at + 3]);
   let part = Math.min(N[N_PART], Math.max(EASE_LEAST * life, life - alone));
   N[N_WORST] = pace * (part + 0.5 * Math.max(alone, life - part));
   part = Math.min(N[N_PART], Math.max(EASE_LEAST * life, life - both));
   N[N_WORST_BOTH] = pace * (part + 0.5 * Math.max(both, life - part));
+  const x = N[N_VX] - N[N_SVX];
+  const z = N[N_VZ] - N[N_SVZ];
+  N[N_TURN] = (Math.sqrt(x * x + z * z) * (part + 1.5 * alone)) / N[at + 2];
+}
+/** Whether any set of a shelf is seen. */
+const isSeen = (H: Shelf): boolean => H.seats[S_SHARE] > 0 || H.seats[SEAT + S_SHARE] > 0;
+/**
+ * Whether sets at the pace just worked can keep up with the eye: `going`, where some are seen, or the rain's border has come on for them, and need only go on; else where one is to be begun. `turns`: with what the eye's turning and
+ * speeding up adds to it, as a set that is begun always has it, or it would be put aside half made, and the next one too. (The near sets are nothing without the far ones, so they are made
+ * only where both keep up.)
+ */
+function keepsKept(H: Shelf, going: boolean, turns: boolean): boolean {
+  const N = H.now;
   let worst = N[N_WORST] + 0;
   if (H.k > 0) worst = Math.max(N[N_WORST_BOTH], FAR.now[N_WORST_BOTH]);
-  let most = STAYS + 0;
-  if (!(H.seats[S_SHARE] > 0 || H.seats[SEAT + S_SHARE] > 0)) {
-    // (None is seen: one is begun only where the eye goes on as it goes, or it would be put aside half made for one that turns, and the next one too.)
-    const x = N[N_VX] - N[N_SVX];
-    const z = N[N_VZ] - N[N_SVZ];
-    worst += (Math.sqrt(x * x + z * z) * (part + 1.5 * alone)) / N[N_FOR + 2];
-    most = COMES;
+  if (turns) worst += N[N_TURN];
+  return worst <= (going ? STAYS : COMES);
+}
+/** The border asked about, metres (kept, not handed over: a fraction handed to a call the frame does not build in is a number made). */
+export const KEPT_TRY = Float64Array.of(0);
+/**
+ * Whether sets for the border in `KEPT_TRY` could keep up with the eye as it went in the last frame: the very sum by which a set is begun or not, so the rule that says how far off they are
+ * to begin (`cloudHowFar.ts`) never asks for one that is then not made. `rain`: near ones under a closed sky of rain, with the far ones behind them; else far ones alone. `fresh`: as if none
+ * were seen yet, which is the narrower of the two limits (in rain the rule says so as its border comes on, and never after); `turns`: with what a turning eye adds, for those that are seen too. Asked before the frame's step.
+ */
+export function keptKeepsUp(rain: boolean, fresh: boolean, turns: boolean): boolean {
+  const had = NEAR.now[N_ASKS] + 0;
+  FAR.now[N_TRY] = rain ? NEAR_END : KEPT_TRY[0];
+  limitsOf(FAR, N_TRY, false);
+  NEAR.now[N_ASKS] = 0;
+  if (rain) {
+    NEAR.now[N_TRY] = KEPT_TRY[0];
+    limitsOf(NEAR, N_TRY, true);
+    stretchKept(NEAR, N_TRY);
+    NEAR.now[N_ASKS] = NEAR.now[N_ALONE] / NEAR.now[N_STRETCH];
   }
-  N[N_KEEPS] = worst <= most ? 1 : 0;
+  paceKept(FAR, N_TRY);
+  if (rain) paceKept(NEAR, N_TRY);
+  const of = rain ? NEAR : FAR;
+  const going = !fresh && (rain || isSeen(of));
+  const keeps = keepsKept(of, going, turns || !going);
+  NEAR.now[N_ASKS] = had;
+  return keeps;
 }
 /** The plan being worked: by part, the angles its own clouds stand between; by patch, how high it has to reach; and by column of patches in the sheet, where it begins, how wide it is and how far down it is taken. */
 const PLAN_FOOT = new Float64Array(KEPT_RINGS);
@@ -1043,9 +1084,10 @@ function farStands(): boolean {
   }
   return has > 0.9999;
 }
-/** Whether any near set has a share. */
-const nearShown = (): boolean => NEAR.seats[S_SHARE] > 0 || NEAR.seats[SEAT + S_SHARE] > 0;
-
+/** Whether any near set is seen. */
+export const nearShown = (): boolean => isSeen(NEAR);
+/** Whether there is any set at all, whole or in the making. */
+export const keptStands = (): boolean => FAR.now[N_PHASE] !== NONE || NEAR.now[N_PHASE] !== NONE;
 
 /** One shelf's frame: the eye's speed, whether its sets still stand for this sky, what is made, how far a change of sets has come; and the strip it asks for. Allocates nothing. */
 function stepShelf(H: Shelf): void {
@@ -1058,7 +1100,7 @@ function stepShelf(H: Shelf): void {
   // The border the next set is to be made for (nought: none is wanted), and the nearest one of the sets there are, or of the first to come. (The far ones begin where the near ones
   // end for as long as any of those stands.)
   let want = I[IN_BORDER + H.k];
-  let asked = from > 0 || T.rain > 0.5;
+  let asked = keptAsked();
   if (H.k > 0) asked = asked && H.sheet[2] > 0;
   else if (I[IN_NEAR] > 0 || nearShown()) want = NEAR_END;
   N[N_LEAST] = BORDER_NEVER;
@@ -1069,9 +1111,10 @@ function stepShelf(H: Shelf): void {
       if (A[s * SEAT + S_WHOLE] > 0.5 || s === (N[N_SEAT] | 0)) N[N_LEAST] = Math.min(N[N_LEAST], A[s * SEAT + S_FROM]);
     }
   }
-  limitsOf(H, N_LEAST);
+  const wet = I[IN_WET] > 0.5;
+  limitsOf(H, N_LEAST, wet);
   N[N_FOR] = want;
-  limitsOf(H, N_FOR);
+  limitsOf(H, N_FOR, wet);
   // The clock, and how fast the eye goes.
   let dt = I[IN_NOW] - N[N_NOW];
   const mx = I[IN_X] - N[N_X];
@@ -1130,7 +1173,7 @@ function stepShelf(H: Shelf): void {
   else if (leapt && KEPT_VIEW[1] < 0.5) letGo(H, 10);
   else if (hour > 0.0007 + 0.001 * dt) letGo(H, 5);
   else if (N[N_LIFE] < N[N_RATE]) letGo(H, 6);
-  // (No longer wanted, and the weather on its way to another sky: the walk has its clouds again while they are still those of the pictures, not once the last set is used up.)
+  // (No longer wanted, and the weather on its way to another sky: the walk has its clouds again in the first frame of it, while they are still those of the pictures.)
   else if (!(want > 0) && N[N_GROW] > 0) letGo(H, 11);
   N[N_FROM] = from;
   N[N_WIDTH] = T.width;
@@ -1143,7 +1186,13 @@ function stepShelf(H: Shelf): void {
   N[N_ALONE] = strips * N[N_FRAME];
   N[N_ASKS] = 0;
   N[N_KEEPS] = 1;
-  if (want > 0) paceKept(H);
+  if (want > 0) {
+    paceKept(H, N_FOR);
+    // (Whether sets can be begun for the rain's border was asked as it came on, and they go on by the wider limit from there, seen or not: the far ones first and the near ones after them take
+    // seconds, and asked anew by the narrower in each frame of those, sets would be begun and put aside by turns.)
+    const going = wet || isSeen(H);
+    N[N_KEEPS] = keepsKept(H, going, !going) ? 1 : 0;
+  }
   const keeps = N[N_KEEPS] > 0.5;
   if (can) {
     const s = N[N_SEAT] | 0;
@@ -1303,7 +1352,7 @@ function stepShelf(H: Shelf): void {
   if (N[N_STARTED] < 4) N[N_STARTED] += 1;
 }
 
-/** One shelf's sets into the laying's rows; and, where it is the `first` to be met along a look, into the border's two places, which go with the low wind as the pictures' clouds do. */
+/** One shelf's sets into the laying's rows; and, where it is the `first` to be met along a look, into the border and its two places, which go with the low wind as the pictures' clouds do. */
 function layShelf(H: Shelf, first: boolean): void {
   const I = KEPT_IN;
   const A = H.seats;
@@ -1322,9 +1371,7 @@ function layShelf(H: Shelf, first: boolean): void {
       B[b] = 0;
       B[b + 1] = 0;
       B[b + 2] = share;
-      B[8 + s] = 0;
-      B[10 + s] = 0;
-      B[12 + s] = 0;
+      B[9 + s] = 0;
     }
     if (!(share > 0)) continue;
     KEPT_LAID[0] = 1;
@@ -1346,18 +1393,17 @@ function layShelf(H: Shelf, first: boolean): void {
     if (!first) continue;
     B[b] = x;
     B[b + 1] = z;
-    B[8 + s] = A[seat + S_FROM];
-    B[10 + s] = H.k;
-    B[12 + s] = A[seat + S_Y] + (H.k > 0 ? climb : up) - I[IN_Y];
+    // (Two of a shelf are seen together only while they have one border: `stepShelf`.)
+    B[0] = A[seat + S_FROM];
+    B[9 + s] = A[seat + S_Y] + (H.k > 0 ? climb : up) - I[IN_Y];
   }
 }
 
 /**
- * The frame: both shelves stepped; then the border's two places and shares (`BORDER_IN`, so before `borderStep`), the strip asked for and what the laying reads. Allocates
+ * The frame: both shelves stepped; then the border, its two places and their shares (`BORDER_IN`, so before `borderStep`), the strip asked for and what the laying reads. Allocates
  * nothing.
  */
 export function keptStep(): void {
-  const T = KEPT_USED;
   const B = BORDER_IN;
   const P = KEPT_PIECE;
   P[0] = 0;
@@ -1371,59 +1417,27 @@ export function keptStep(): void {
   if (NEAR.piece[0] > 0.5 && (FAR.piece[0] < 0.5 || AHEAD[0] > 0)) of = NEAR;
   if (of.piece[0] > 0.5) {
     // (A first set asks for all of them: until it is whole every cloud is walked.)
-    const each = 1 / (of.seats[S_SHARE] > 0 || of.seats[SEAT + S_SHARE] > 0 ? Math.max(of.now[N_ASKS], 1e-3) : 1);
+    const each = 1 / (isSeen(of) ? Math.max(of.now[N_ASKS], 1e-3) : 1);
     if (of.k > 0) AHEAD[0] -= each;
     else AHEAD[0] += each;
   }
   if (NEAR.piece[0] < 0.5 && AHEAD[0] > 0) AHEAD[0] = 0;
   if (FAR.piece[0] < 0.5 && AHEAD[0] < 0) AHEAD[0] = 0;
   if (of.piece[0] > 0.5) for (let i = 0; i < PIECE_LANES; i++) P[i] = of.piece[i];
-  // Where the walk ends: at the near sets where any stands, else at the far ones.
-  B[0] = T.from * 1000;
-  B[1] = T.width;
+  // Where the walk ends: at the near sets where any stands, else at the far ones, else nowhere.
   const near = nearShown();
-  if (!(B[0] > 0) || near) {
-    B[0] = KEPT_IN[IN_BORDER];
-    if (KEPT_IN[IN_NEAR] > 0 || near) B[0] = Math.max(KEPT_IN[IN_NEAR], 1);
-    else if (!(B[0] > 0) && FAR.now[N_PHASE] !== NONE) B[0] = NEAR_END;
-  }
-  B[14] = near ? NEAR_LOOK : -1;
+  B[0] = 0;
+  B[1] = KEPT_USED.width;
+  B[8] = near ? 1 : 0;
+  B[11] = near ? NEAR_LOOK : -1;
   layShelf(FAR, !near);
   layShelf(NEAR, near);
 }
 
-/**
- * How fast the eye goes, metres a second, as the sets' own places are worked out by it, into `out[at]`; and how far off a border has to be at that speed for sets to keep up with the eye,
- * metres, into the lanes from `needs` on: the far sets' for one to be begun where none stands, and for them to follow one another; then the same two of the rain's near ones, along the look
- * (`BORDER_NEVER`: too fast for them, wherever they begin).
- *
- * (`paceKept`'s own sum turned round: at the worst a set is off by a third of a way and by half of what the two shelves ask for together, so the near ones have of twice the rest what the
- * far ones behind them leave.)
- */
-export function keptFlightInto(out: Float64Array, at: number, needs: number): void {
+/** How fast the eye goes, metres a second, as the sets' own places are worked out by it, into `out[at]`. */
+export function keptSpeedInto(out: Float64Array, at: number): void {
   const N = FAR.now;
-  const T = KEPT_TUNE;
-  const flat = Math.sqrt(N[N_VX] * N[N_VX] + N[N_VZ] * N[N_VZ]);
-  const up = Math.abs(N[N_VY]);
-  out[at] = Math.sqrt(flat * flat + up * up);
-  const by = (0.5 * N[N_ALONE] * Math.max(flat / FAR_WAY, up / FAR_UP)) / T.flight;
-  out[needs] = by / (COMES - EASE_LEAST);
-  out[needs + 1] = by / (STAYS - EASE_LEAST);
-  const far = N[N_ALONE] * Math.max(1 / T.life, Math.max(flat / FAR_WAY, up / FAR_UP) / (NEAR_END * T.flight));
-  const near = NEAR.now[N_ALONE] + 0;
-  const speed = out[at];
-  const hangs = KEPT_IN[IN_FOOT] - KEPT_IN[IN_Y];
-  for (let k = 0; k < 2; k++) {
-    const most = k < 1 ? COMES : STAYS;
-    // How far the eye has to be let go while a set stands: where that is what ends it; and where its whole time is over first.
-    let way = (near * speed) / Math.max(2 * (most - EASE_LEAST) - far, 1e-6);
-    if (way > T.rainLife * speed) way = (speed / most) * (EASE_LEAST * T.rainLife + 0.5 * (near + far * T.rainLife));
-    way = Math.max(way, (k < 1 ? 1 : 0.8) * NEAR_SHORTEST * speed) / T.flight;
-    // And how near a cloud may be for that.
-    const cloud = (100 * way) / T.nearSooner;
-    out[needs + 2 + k] = cloud <= hangs ? 0 : cloud / (1 - KEPT_USED.width);
-    if (way > Math.max(10, T.nearWay)) out[needs + 2 + k] = BORDER_NEVER;
-  }
+  out[at] = Math.sqrt(N[N_VX] * N[N_VX] + N[N_VY] * N[N_VY] + N[N_VZ] * N[N_VZ]);
 }
 
 /** The pictures as the console says them (`__debug.clouds().kept`). */

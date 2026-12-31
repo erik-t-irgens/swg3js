@@ -33,14 +33,15 @@ import {
   farCloudForget,
   farCloudStep,
   howFarAsk,
+  howFarFrame,
   howFarReport,
   howFarStep,
 } from '../../../src/sky/clouds/cloudHowFar.ts';
 import { BORDER_NEVER } from '../../../src/sky/clouds/cloudBorder.ts';
-import { IN_BORDER, IN_NEAR, IN_TAU, IN_VERSION, IN_WET, IN_X, KEPT_IN, KEPT_TUNE, keptDialsTake, tuneKept } from '../../../src/sky/clouds/cloudKept.ts';
+import { IN_BORDER, IN_FOOT, IN_LEVEL, IN_NEAR, IN_NOW, IN_TAU, IN_VERSION, IN_WET, IN_X, IN_Y, KEPT_GREY, KEPT_IN, KEPT_STATE, KEPT_TUNE, KEPT_USED, keptAsked, keptDialsTake, tuneKept } from '../../../src/sky/clouds/cloudKept.ts';
 import { CLOUD_LAYER_VEC4, STACK_MARK, cleanLayer } from '../../../src/sky/clouds/cloudLayers.ts';
 import { CLOUD_MAP_TUNE } from '../../../src/sky/clouds/cloudMap.ts';
-import { CLOUD_IN, CLOUD_RUN } from '../../../src/sky/clouds/cloudRun.ts';
+import { CLOUD_CLOCK, CLOUD_IN, CLOUD_RUN } from '../../../src/sky/clouds/cloudRun.ts';
 import { STEP_SECONDS, climateFor, levelAtStep } from '../../../src/world/weatherSchedule.ts';
 
 let checks = 0;
@@ -211,9 +212,30 @@ const priceAt = (look: (typeof LOOKS)[number], m: number): number => {
   const OFF = '0/0/0';
   ok([rain(0, 1, 2, 0, 0), rain(1, -1), rain(2, 0.59), rain(3, 0.61), rain(4, 0.3), rain(62, 0.36), rain(64, 0.34), rain(65, 1), rain(123, 1), rain(125, 1)].join() === [OFF, OFF, OFF, ON, ON, ON, OFF, OFF, OFF, ON].join(), 'a closed sky of rain has its border 600 m along the look with the slider at every cloud walked, the far pictures from 15 km behind it: on past six tenths closed, off under three and a half, a minute at the least between, never with the switch off nor before the sky was looked at');
   ok([rain(200, 1, 550), rain(201, 1, 601), rain(202, 1, 500), rain(212, 1, 550), rain(213, 1, 499)].join() === [ON, OFF, OFF, OFF, ON].join(), 'an eye at the deck’s foot has it walked at once, and its pictures again only from a hundred metres under it');
-  ok([rain(300, 1, 2, 150), rain(301, 1, 2, 170), rain(302, 1, 2, 330), rain(303, 1, 2, 270), rain(304, 1, 2, 130), rain(305, 1, 2, 60), rain(306, 1, 2, 5000), rain(307, 1, 2, 0), rain(308, 1, 2, 0, 1, 1000)].map((x) => x.split('/')[0]).join() === '600,1200,2400,2400,1200,600,9600,600,1000', 'its border is ahead of the eye by its seconds, twice as far and twice again, and comes back past a margin; the dial moved is answered at once');
+  const at = (...speeds: number[]): string => speeds.map((v, i) => rain(300 + i, 1, 2, v).split('/')[0]).join();
+  const fast = [150, 170, 330, 270, 130, 60, 5000, 0];
+  const unseen = at(...fast);
+  // (With a near set seen, as the sets' own state says it.)
+  KEPT_STATE.NEAR.seats[KEPT_STATE.S_SHARE] = 1;
+  const shown = at(...fast);
+  const moved = rain(310, 1, 2, 0, 1, 1000).split('/')[0];
+  KEPT_STATE.NEAR.seats[KEPT_STATE.S_SHARE] = 0;
+  ok(unseen === '600,1200,2400,2400,1200,600,9600,600' && shown === unseen && moved === '1000', `its border is ahead of the eye by its seconds, twice as far and twice again, and back past a margin alone, whether a set is seen yet or not (${shown}); the dial moved is answered at once`);
   const on = (t: number, closed: number, level: number, to: number): string => rain(t, closed, 2, 0, 1, 600, level, to);
   ok([on(500, 0.2, 2, 2), on(601, 0.7, 2.75, 3), on(602, 0.89, 2.985, 3), on(603, 0.9, 2.995, 3), on(604, 0.93, 3.3, 4), on(605, 1, 3.99, 3), on(606, 0.9, 3, 2), on(660, 0.9, 3, 3), on(667, 0.9, 3, 3)].join() === [OFF, OFF, OFF, ON, ON, ON, OFF, OFF, ON].join(), 'its pictures come only as the weather has all but come to its level, stay on its way between two that rain steadily, and go as it sets out for one that does not');
+  // The slider's own pictures and the weather: none while it goes from one level to another, whichever, and at once again as it has all but come to it; nothing of that is a change of mind.
+  for (const itself of [0, 1]) {
+    fresh(15, itself);
+    FAR_IN[FAR_WET] = 0;
+    const by = (t: number, level: number, to: number): number => {
+      FAR_IN[FAR_LEVEL] = level;
+      FAR_IN[FAR_TO] = to;
+      return step(t, 11, 604, 0.87);
+    };
+    const place = itself > 0 ? 10000 : 15000;
+    const said = [by(1, 1, 1), by(2, 1, 2), by(3, 1.02, 2), by(20, 1.5, 2), by(41, 1.985, 2), by(41.3, 1.992, 2), by(42, 2, 2), by(300, 2, 1), by(300.1, 1.998, 1), by(341, 1, 1), by(342, 1, 1.005)];
+    ok(said.join() === [place, 0, 0, 0, 0, place, place, 0, 0, place, place].join(), `with "Lets itself" ${itself > 0 ? 'on' : 'off'}: every cloud walked from the frame the weather sets out for another level till it is within a hundredth of it, and the slider's pictures at once again (${said.join(', ')})`);
+  }
   // A slider nearer than the far pictures begin is a border of the near ones'.
   const asked = (most: number, itself: number, cloud = 0.9): string => {
     fresh(most, itself);
@@ -284,9 +306,19 @@ const T = CLOUD_MAP_TUNE;
       R.frame();
       if (going && FAR_IN[FAR_TO] === b && FAR_IN[FAR_LEVEL] === b) right++;
     }
+    // Forced on this machine (its weather no longer the schedule's): the level it is forced to, where the world says one.
+    I.wFollow = 0;
+    I.wLevel = 1.25;
+    I.wTo = 3;
+    R.frame();
+    const forced = FAR_IN[FAR_TO] === 3 && FAR_IN[FAR_LEVEL] === 1.25 && FAR_NOW[0] === 0;
+    I.wTo = -0.5;
+    R.frame();
+    const nobody = FAR_IN[FAR_TO] === 1.25;
+    I.wFollow = 1;
     [KEPT_TUNE.from, I.tau] = kept;
     keptDialsTake();
-    ok(held && right === turns, `where the weather goes: a level held is its own; and over ${turns} changes of the schedule's, ten seconds in it says the level it goes to and a quarter of the way there, and forty on that it stands`);
+    ok(held && right === turns && forced && nobody, `where the weather goes: a level held is its own; over ${turns} changes of the schedule's, ten seconds in it says the level it goes to and a quarter of the way there, and forty on that it stands; and forced on this machine, the level it is forced to`);
   }
   const amp = T.weatherAmp;
   T.weatherAmp = 0;
@@ -365,6 +397,31 @@ const T = CLOUD_MAP_TUNE;
   keptDialsTake();
   I.camY = 14;
   T.weatherAmp = amp;
+  // And the rain's switch, through the run's own frame, the slider at every cloud walked. A world held at a downpour under a deck that rain closes: it is found to be one, how closed the sky
+  // stands over the eye is what the rain says, and both kinds of pictures are asked for. One of single towers: nothing is asked for. Asking puts the frame's own level back.
+  const wet = (layers: Record<string, unknown>[]): { grey: number; level: number } => {
+    R.setLayers(layers.map((l) => cleanLayer(l as never, null)));
+    R.holdLevel(4);
+    I.tau += 1000;
+    for (let i = 0; i < 240; i++) {
+      // (The first frame of a stack still goes by what the last one was found to be; what is asked is told apart from there on.)
+      if (i === 2) KEPT_IN[IN_BORDER] = KEPT_IN[IN_NEAR] = 0;
+      I.tau += 1 / 60;
+      CLOUD_CLOCK[1] += 1 / 60;
+      R.frame();
+    }
+    return { grey: KEPT_GREY[0], level: R.mf.level };
+  };
+  KEPT_TUNE.rain = 1;
+  keptDialsTake();
+  const pours = wet([deck(['nimbostratus'], 0.95, { base: 600, thickness: 2500 })]);
+  const asks = keptAsked() && KEPT_USED.from === 0 && KEPT_IN[IN_NEAR] === 600 && KEPT_IN[IN_BORDER] === 15000 && KEPT_IN[IN_WET] === 1;
+  const over = FAR_IN[FAR_RAIN];
+  const single = wet([deck(['cumulonimbus'], 0.4, { base: 900, thickness: 9000 })]);
+  ok(pours.grey === 1 && pours.level === 4 && asks && over > FAR_RULE.wet && single.grey === 0 && single.level === 4 && !keptAsked() && KEPT_IN[IN_NEAR] === 0, `with "Rain skies are pictures" on, by the run's own frame: under a rain deck held at a downpour, ${over.toFixed(2)} closed over the eye, near pictures are asked for from 600 m and far ones from 15 km; on a world of single towers nothing is; and the frame's level is its own after the asking`);
+  KEPT_TUNE.rain = 0;
+  keptDialsTake();
+  R.holdLevel(null);
 }
 
 // ---------------------------------------------------------------- 5. nothing made a frame
@@ -372,15 +429,24 @@ const T = CLOUD_MAP_TUNE;
   const gc = (globalThis as Record<string, unknown>).gc as ((o?: unknown) => void) | undefined;
   if (gc) {
     fresh();
+    KEPT_TUNE.from = 15.5;
+    KEPT_TUNE.rain = 1;
+    keptDialsTake();
+    KEPT_GREY[0] = 1;
     KEPT_IN[IN_TAU] = 5000.5;
+    KEPT_IN[IN_Y] = 14.5;
+    KEPT_IN[IN_FOOT] = 900.5;
     const run = (n: number): void => {
       for (let i = 0; i < n; i++) {
         KEPT_IN[IN_TAU] += 1 / 60;
+        KEPT_IN[IN_NOW] += 1 / 60;
         KEPT_IN[IN_X] += 2.25;
-        FAR_IN[FAR_CLOCK] += 1 / 60;
-        FAR_IN[FAR_EYE] = 14.5;
-        FAR_IN[FAR_FOOT] = 900.5;
-        howFarStep();
+        // (The rain comes and goes, the weather with it: every way through the rule within a window.)
+        const k = i % 100;
+        FAR_IN[FAR_RAIN] = k < 50 ? 0.95 : 0.15;
+        KEPT_IN[IN_LEVEL] = k < 20 ? 2.55 : 2.95;
+        FAR_IN[FAR_TO] = 2.95;
+        howFarFrame();
         farCloudStep(R.stackF, R.typesF, R.planF, R.mf, T, R.count);
       }
     };
@@ -395,6 +461,9 @@ const T = CLOUD_MAP_TUNE;
     const idle = Math.min(...Array.from({ length: 5 }, () => window(0)));
     const own = Math.min(...Array.from({ length: 30 }, () => window(200))) - idle;
     ok(own < 800, `a frame of it makes nothing (${own} bytes in 200 frames)`);
+    KEPT_TUNE.from = 0;
+    KEPT_TUNE.rain = 0;
+    keptDialsTake();
   } else console.log("     (run with --expose-gc for the frame's own making of things)");
 }
 ok(BORDER_NEVER > 1e6, 'and a sky with no cloud at all has none near');

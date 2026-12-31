@@ -47,8 +47,8 @@ const rnd = (a: number, b: number): number => {
   seed = (seed * 48271) % 2147483647;
   return a + ((b - a) * seed) / 2147483647;
 };
-/** The border asked, its places from the camera and their shares; and each one's own: where it ends (nought: `end`), whether it is met along the look, how high its place stands over the camera. */
-const ask = (end: number, width = 0.2, a = [0, 0, 1], b = [0, 0, 0], own = [0, 0, 0, 0, 0, 0]): void => void BORDER_IN.set([end, width, ...a, ...b, ...own]);
+/** The border asked, the two places from the camera and their shares; whether it is met along the look, and how high each place stands over the camera. */
+const ask = (end: number, width = 0.2, a = [0, 0, 1], b = [0, 0, 0], tall = 0, up = [0, 0]): void => void BORDER_IN.set([end, width, ...a, ...b, tall, ...up]);
 const see = (reach: number, eye: number, foot: number, land: number, lands: number): void => void BORDER_SEE.set([reach, eye, foot, land, lands]);
 const START_IN = [...BORDER_IN];
 const START_SEE = [...BORDER_SEE];
@@ -57,10 +57,7 @@ const START_NOW = [...BORDER_NOW];
 const placesNow = (): Any => {
   const bd = Array.from({ length: 5 }, () => new THREE.Vector4());
   M.writeBorderInto({ bd });
-  return {
-    a: { x: bd[0].x, y: bd[4].x, z: bd[0].y, share: bd[1].z, from: bd[1].x, to: bd[1].y, tall: bd[2].w },
-    b: { x: bd[0].z, y: bd[4].y, z: bd[0].w, share: bd[1].w, from: bd[4].z, to: bd[4].w, tall: bd[3].w },
-  };
+  return { a: { x: bd[0].x, y: bd[4].x, z: bd[0].y, share: bd[1].z }, b: { x: bd[0].z, y: bd[4].y, z: bd[0].w, share: bd[1].w }, from: bd[1].x, to: bd[1].y, tall: bd[2].w };
 };
 const M = await load('sky/clouds/cloudMarch.ts');
 /** The border asked of the running clouds: `end` metres off, met along the ground, nothing shown past it; nought, every cloud walked. */
@@ -83,13 +80,13 @@ const frameRun = (run: Any, end: number): void => {
   S.NOW[S.N_SEAT] = 0;
   S.NOW[S.N_PHASE] = S.PHASE.ALONE;
   run.frame();
-  assert.ok(BORDER_IN[4] === 1 && BORDER_IN[8] === end, 'the set stands');
+  assert.ok(BORDER_IN[4] === 1 && BORDER_IN[0] === end, 'the set stands');
 };
 
 // ---------------------------------------------------------------- 1. the parts of a cloud
 {
-  /** Places round a border, two pictures at any point of a fade between them: `own` each one's own border and measure (two fractions of the end asked, two measures), else one for both, along the ground. */
-  const round = (own: ((i: number) => number[]) | null): { sum: number; out: number; least: number; n: number } => {
+  /** Places round a border, two pictures at any point of a fade between them, met along the ground (`tall` nought) or along the look. */
+  const round = (tall: number): { sum: number; out: number; least: number; n: number } => {
     let sum = 0;
     let out = 0;
     let least = 1;
@@ -100,36 +97,32 @@ const frameRun = (run: Any, end: number): void => {
       const a = [rnd(-900, 900), rnd(-900, 900), 1 - come];
       const b = [rnd(-900, 900), rnd(-900, 900), come];
       const width = rnd(0.05, 0.5);
-      const [ea, eb, ta, tb] = own === null ? [0, 0, 0, 0] : own(i);
       const ya = rnd(-500, 500);
       const yb = rnd(-500, 500);
-      ask(end, width, a, b, [ea * end, eb * end, ta, tb, ya, yb]);
+      ask(end, width, a, b, tall, [ya, yb]);
       see(80000, 500, 1000, 0, 0);
       B.borderStep();
       const P = placesNow();
-      const far = end * rnd(0.6, 1.3) * (own === null ? 1 : rnd(0, 1) < 0.5 ? ea : eb);
+      const far = end * rnd(0.6, 1.3);
       const w = rnd(-Math.PI, Math.PI);
-      const up = own === null ? 0 : rnd(-0.2, 1.5);
+      const up = tall > 0 ? rnd(-0.2, 1.5) : 0;
       const x = Math.sin(w) * Math.cos(up) * far;
       const y = Math.sin(up) * far;
       const z = Math.cos(w) * Math.cos(up) * far;
       const real = B.borderRealOf(O, P, x, y, z);
-      // (Each picture's own part: how far the cloud is from the place it is looked from, by its own measure and its own border, whatever the other does.)
-      const part = (p: number[], py: number, e: number, tall: number): number => {
-        const to = e > 0 ? e * end : end;
-        return p[2] * B.borderTakenOf(O, Math.sqrt((x - p[0]) ** 2 + tall * (y - py) ** 2 + (z - p[1]) ** 2), to * (1 - width), to);
-      };
-      sum = Math.max(sum, Math.abs(real + part(a, ya, ea, ta) + part(b, yb, eb, tb) - 1));
+      // (Each picture's own part: how far the cloud is from the place it is looked from, whatever the other does.)
+      const part = (p: number[], py: number): number => p[2] * B.borderTakenOf(O, Math.sqrt((x - p[0]) ** 2 + tall * (y - py) ** 2 + (z - p[1]) ** 2), end * (1 - width), end);
+      sum = Math.max(sum, Math.abs(real + part(a, ya) + part(b, yb) - 1));
       out = Math.max(out, -real, real - 1);
       least = Math.min(least, real);
       if (real > 0.01 && real < 0.99) n++;
     }
     return { sum, out, least, n };
   };
-  const one = round(null);
+  const one = round(0);
   ok(one.sum < 1e-12 && one.out < 1e-12 && one.least < 1e-12 && one.n > 500, `4000 places round a border (${one.n} of them within its change): what is walked and what two pictures take add to one at any point of a fade between them, from places up to 1.3 km apart (within ${one.sum.toExponential(1)})`);
-  const two = round((i) => [rnd(0.5, 1), rnd(0.5, 1), i & 1, (i >> 1) & 1]);
-  ok(two.sum < 1e-9 && two.out < 1e-12 && two.least < 1e-12 && two.n > 500, `and at 4000 places (${two.n} within a change) round two borders of two pictures, each at a distance of its own and each met along the ground or along the look, the places up to a kilometre apart in height (within ${two.sum.toExponential(1)})`);
+  const two = round(1);
+  ok(two.sum < 1e-9 && two.out < 1e-12 && two.least < 1e-12 && two.n > 500, `and at 4000 places (${two.n} within the change) round one met along the look, the pictures' places up to a kilometre apart in height (within ${two.sum.toExponential(1)})`);
   // Pictures that have a part of the far sky alone: the walk keeps what they have not taken, all the way out.
   ask(15000, 0.2, [0, 0, 0.3]);
   B.borderStep();
@@ -142,7 +135,7 @@ const frameRun = (run: Any, end: number): void => {
 
 // ---------------------------------------------------------------- 2. the ends of a look
 {
-  const ends = (own: ((i: number, end: number) => number[]) | null): { looks: number; early: number; late: number } => {
+  const ends = (tall: number): { looks: number; early: number; late: number } => {
     let early = 0;
     let late = 0;
     let looks = 0;
@@ -151,7 +144,7 @@ const frameRun = (run: Any, end: number): void => {
       const end = rnd(3000, 40000);
       const a = [rnd(-900, 900), rnd(-900, 900), 1 - come];
       const b = [rnd(-900, 900), rnd(-900, 900), come];
-      ask(end, 0.2, a, b, own === null ? undefined : own(i, end));
+      ask(end, 0.2, a, b, tall, [rnd(-300, 300), rnd(-300, 300)]);
       B.borderStep();
       const P = placesNow();
       const w = rnd(-Math.PI, Math.PI);
@@ -169,12 +162,12 @@ const frameRun = (run: Any, end: number): void => {
     }
     return { looks, early, late };
   };
-  const same = ends(null);
+  const same = ends(0);
   ok(same.looks > 2000 && same.early === 0 && same.late < 1e-12, `${same.looks} looks, level, down and up: no picture has taken anything before the frame's one distance for that, and all is taken past where the walk ends`);
-  const each = ends((i, end) => [end * rnd(0.4, 1), end * rnd(0.4, 1), i & 1, (i >> 1) & 1, rnd(-300, 300), rnd(-300, 300)]);
-  ok(each.looks > 2000 && each.early === 0 && each.late < 1e-9, `the same of ${each.looks} looks past two pictures with a border each, met along the ground or along the look`);
+  const along = ends(1);
+  ok(along.looks > 2000 && along.early === 0 && along.late < 1e-9, `the same of ${along.looks} looks past a border met along the look`);
   // Along the look a cloud overhead stands past the border as one on the skyline does: a sky a kilometre up with a border of six hundred metres holds nothing of the walk's.
-  ask(600, 0.2, [0, 0, 1], [0, 0, 0], [0, 0, 1, 1, 0, 0]);
+  ask(600, 0.2, [0, 0, 1], [0, 0, 0], 1);
   B.borderStep();
   const over = [B.borderRealOf(O, placesNow(), 0, 1000, 0), B.borderRealOf(O, placesNow(), 0, 400, 100), B.borderEndOf(O, placesNow(), 0, 1, 0), B.borderEndOf(O, placesNow(), 0.6, 0.64, 0.48)];
   ok(over[0] === 0 && over[1] === 1 && Math.abs(over[2] - 600) < 1e-6 && Math.abs(over[3] - 600) < 1e-6, 'met along the look, a border of 600 m ends every look there, the one straight up too: a cloud 1,000 m overhead is the pictures’, one 400 m up is walked');
@@ -215,23 +208,23 @@ const frameRun = (run: Any, end: number): void => {
   ok(stormsTo(90000, 5, 500, 300, 16000) === 80000, 'and never farther than storms are drawn at all');
   /** The same with the border met along the look, its place `up` metres over the eye. */
   const talls = (end: number, eye: number, foot: number, land: number, up = 0): number => {
-    ask(end, 0.2, [0, 0, 1], [0, 0, 0], [0, 0, 1, 1, up, up]);
+    ask(end, 0.2, [0, 0, 1], [0, 0, 0], 1, [up, up]);
     see(80000, eye, foot, land, 16000);
     B.borderStep();
     return BORDER_NOW[6];
   };
   const under = talls(600, 5, 1000, 300);
   ok(under < 0 && B.borderReport().stormsTo === 'none walked' && B.borderReport().met === 'along the look' && Math.abs(talls(5000, 5, 3005, 300) - 4000) < 1e-9 && talls(600, 5, 1000, 1200) === 16000 && talls(600, 1100, 1000, 300) === 16000 && talls(600, 5, 1000, 300, 300) < 0, 'met along the look: none is walked where the lowest cloud hangs farther over the eye than the border is, however near a storm stands along the ground; else as far as a cloud at that height stands within it; and to the end of the land as before where land or the eye stands over the lowest cloud');
-  // Two pictures with a border each: the farther of the two is what storms and looks go by, the nearer what the walk is whole to.
-  ask(15000, 0.2, [0, 0, 0.5], [300, 400, 0.5], [15000, 10000, 0, 0, 0, 0]);
+  // Two pictures, each from a place of its own: the farther place is what storms and looks go by, and what the walk is whole to.
+  ask(15000, 0.2, [0, 0, 0.5], [300, 400, 0.5]);
   see(80000, 5, 500, 300, 16000);
   B.borderStep();
-  ok(BORDER_NOW[1] === 15000 && BORDER_NOW[8] === 10000 && BORDER_NOW[7] === 8000 && BORDER_NOW[4] === 7500 && BORDER_NOW[6] === 15000, 'a picture that ends at 15 km gives way to one that ends at 10: the walk is whole to the nearer’s change and its storms stand to the farther’s end');
-  // One without a share has the other's border, as it has its place.
-  ask(15000, 0.2, [0, 0, 0], [300, 400, 1], [15000, 10000, 0, 0, 0, 0]);
+  ok(BORDER_NOW[0] === 12000 && BORDER_NOW[1] === 15000 && BORDER_NOW[4] === 11500 && BORDER_NOW[6] === 15500, 'two pictures looked from places 500 m apart: the walk is whole to 500 m short of the change, and its storms stand to 500 m past the end');
+  // One without a share is met where the other is.
+  ask(15000, 0.2, [0, 0, 0], [300, 400, 1], 1, [70, 90]);
   B.borderStep();
   const lone = placesNow();
-  ok(BORDER_NOW[0] === 8000 && BORDER_NOW[1] === 10000 && lone.a.x === 300 && lone.a.to === 10000 && lone.b.to === 10000 && BORDER_NOW[6] === 10500, 'and a picture that has no share left moves nothing of it');
+  ok(lone.a.x === 300 && lone.a.z === 400 && lone.a.y === 90 && lone.b.x === 300 && lone.b.y === 90 && lone.a.share === 0 && Math.abs(BORDER_NOW[4] - (12000 - Math.sqrt(300 ** 2 + 400 ** 2 + 90 ** 2))) < 1e-9, 'and a picture that has no share left moves nothing of it');
 }
 
 // ---------------------------------------------------------------- 4. storms in the running clouds
@@ -352,6 +345,8 @@ const GY = 12.5;
   const none = new Float32Array(r.stackF.length);
   ST.walkedInto(none, 0, new Float64Array(CLOUD_LAYER_MAX), HR.HERO_NOW);
   ok(ST.WALKED[0] === BORDER_SEE[1] && ST.WALKED[1] === BORDER_SEE[1] && ST.WALKED[2] === 0, 'with no cloud of its own the walk ends where it begins');
+  // (The border written here by hand, which no set stands for, taken out again.)
+  BORDER_IN.set(START_IN);
   amp.weatherAmp = 1;
   T.ring = ring;
 }
@@ -388,7 +383,7 @@ function nearestOf(l: number, T: Any): number {
     const said = (RUN.cloudsDebug({ kept }) as Any).said;
     KEPT.keptDialsTake();
     RUN.CLOUD_RUN.frame();
-    return { said, now: borderReport(), asked: BORDER_IN[0] };
+    return { said, now: borderReport(), asked: 1000 * KEPT.KEPT_USED.from };
   };
   const said = word({ from: 15 });
   // (Nothing shown hides what a set stands for, so nothing ends before one is there.)
@@ -536,15 +531,24 @@ function nearestOf(l: number, T: Any): number {
     KEPT.keptDialsTake();
     await frames(40);
     const waiting = [asks, KEPT_SAYS[0]];
+    // (And what the loading screen asks of it, `CLOUD_READS.storm`, beside a big storm's: held while they are on their way, let go once they are there, once none is asked for, or where no frame draws a cloud.)
+    const held = (drew: boolean): boolean => !P.keptSettled.call(Object.assign(fake, { drewLast: drew }));
+    const screen = [held(true), held(false)];
     K.keptSheetsOpen({ getRenderTarget: () => null, setRenderTarget() {}, clear() {}, autoClear: false }, 64);
     fake.keptSet = { key: 7 };
     fake.keptShelf = { landed: true };
     there();
     await frames(40);
     const done = [asks, KEPT_SAYS[0]];
+    screen.push(held(true));
+    fake.readsNext = {};
+    screen.push(held(true));
+    fake.readsNext = null;
     KEPT_TUNE.from = 0;
     KEPT.keptDialsTake();
     await frames(3);
+    screen.push(held(true));
+    ok(screen.join() === 'true,false,false,true,false' && /return pass === null \|\| \(pass\.heroSettled\(\) && pass\.keptSettled\(\)\);/.test(m), `a loading screen waits for the pictures' programs while they are on their way or their light's, and for nothing once they are there, not asked for, or drawn by no frame (${screen.join(', ')})`);
     ok(waiting.join() === '1,0' && done.join() === '1,1' && KEPT_SAYS[0] === 0 && !K.keptSheetsStand() && /if \(laid !== null\) \{\n\s*turns\.push\(\(\) => void \(made\.kept = program\(/.test(m), `what is missing of the pictures is asked for once and not again in the 40 frames it takes, nor once it is there, with a storm's set of before beside it (${asks} times); asked for no more, their sheets are let go of; and a storm's own set brings theirs wherever it lays them`);
   }
   // The steps: where the walk ends moves none of them. The end stands in the entry's test, the jump's limit and the loop's own end, and nowhere the steps are worked.
@@ -553,7 +557,7 @@ function nearestOf(l: number, T: Any): number {
   ok(walked === 4 && /If\(tEnter\.lessThan\(walkEnd\)/.test(g) && /min\(bandEnd, walkEnd\)\.sub\(1\)/.test(g) && /If\(stepFrom\.greaterThanEqual\(walkEnd\)/.test(g), 'where the walk ends is read by its start, by the leap over empty air and by its last step, and no step is longer, shorter or elsewhere for it');
   // What the pictures leave: asked past the frame's one distance, of a look at the sky, of a sample that is lit, and it changes what the sample lays and nothing before it.
   ok(count(g, /borderRealOf\(/g) === 1 && /const left = walk === null \? sig : sig\.mul\(select\(tm\.greaterThan\(walk\.whole\)\.and\(walk\.sky\), borderRealOf\(KEPT_NODE, walk\.places, p\.x, p\.y, p\.z\), float\(1\)\)\)/.test(g) && /const add = stepLightOf\(LIGHT_NODE, S, left, cut\);\n\s*const e = exp\(left\.mul\(cut\)\.negate\(\)\)/.test(g) && /const sky = sightIsSky\(maxT, T1\.y\)\.and\(dir\.y\.greaterThanEqual\(BD\[3\]\.z\)\);/.test(g), 'the share the walk has is asked where a sample is lit alone, of looks at the sky, past the one distance under which no picture takes anything');
-  ok(/const open = sightIsSky\(min\(far, T1\.y\), T1\.y\)\.and\(dir\.y\.greaterThanEqual\(LOW\.z\)\)/.test(src('sky/clouds/cloudKeptGpu.ts')) && /e\.z = I\[14\];/.test(g) && /low: CLOUD_U\.bd\[3\]/.test(g), 'a look steeper down than the pictures have dots for is walked all the way, and no picture is laid in it: both by the one number');
+  ok(/const open = sightIsSky\(min\(far, T1\.y\), T1\.y\)\.and\(dir\.y\.greaterThanEqual\(LOW\.z\)\)/.test(src('sky/clouds/cloudKeptGpu.ts')) && /e\.z = I\[11\];/.test(g) && /low: CLOUD_U\.bd\[3\]/.test(g), 'a look steeper down than the pictures have dots for is walked all the way, and no picture is laid in it: both by the one number');
   ok(/const ST = v\.kept === true \? vec4\(0, 0, stNow\.z, 0\) : stNow;/.test(g) && /const reachFar = \(R: Reads, p: Any\): Any => length\(R\.from === undefined \? p : p\.sub\(R\.from\)\);/.test(g) && /from: kept === null \? undefined : kept\.eye/.test(g) && count(g, /reachFar\(R, p\)/g) === 3 && !/length\(p\)\.toVar\(`swgCloud\$\{tag\}Far`\)|length\(p\)\.toVar\('swgCloudLCFar'\)/.test(g), "a kept picture is lit by as many light steps as the walk, and what a layer reaches is measured from the picture's own place, never from the eye");
   const kept = text({ kept: true });
   ok(!kept.includes('swgCloudWalkEnd') && kept.includes('smoothstep'), 'a kept picture’s own program ends nowhere at the border of the walk');

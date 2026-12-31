@@ -14,8 +14,8 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { CLOSING, CLOUD_MAP_TUNE, CLOUD_MAP_TUNE_RANGE, CloudMapFrame, RAIN_SKY, TexelOut, evalTexel, packMapTune, MAP_TUNE_FLOATS } from '../../../src/sky/clouds/cloudMap.ts';
-import { CLOUD_LAYER_VEC4, STACK_COUNT, STACK_MARK } from '../../../src/sky/clouds/cloudLayers.ts';
+import { CLOSING, CLOUD_MAP_TUNE, CLOUD_MAP_TUNE_RANGE, CloudMapFrame, RAINY_LEVEL, RAIN_SKY, TexelOut, evalTexel, packMapTune, rainyLevel, MAP_TUNE_FLOATS } from '../../../src/sky/clouds/cloudMap.ts';
+import { CLOUD_LAYER_VEC4, STACK_MARK } from '../../../src/sky/clouds/cloudLayers.ts';
 import { CLOUD_IN, CLOUD_RUN } from '../../../src/sky/clouds/cloudRun.ts';
 import { climateFor } from '../../../src/world/weatherSchedule.ts';
 import { sharedClock } from '../../../src/world/sharedClock.ts';
@@ -195,7 +195,6 @@ const cover = (k: number): number => {
   const a = pick(0);
   const b = pick(1);
   ok(rows.length > 0 && a.every((x, i) => Object.is(x, b[i])), `in a downpour a storm's own row of the map (${rows.length} of ${R.count}) is the same to the bit, closed or not: a storm keeps its shape`);
-  void STACK_COUNT;
 }
 
 // ---------------------------------------------------------------- 4. what is a rain sky
@@ -215,6 +214,18 @@ const cover = (k: number): number => {
   const towers = TOWERS.flatMap((w) => [3, 4].map((l) => ask(w, l)));
   const shut = ask('naboo', 3, 1);
   ok(naboo[0][1] === 0 && Math.abs(naboo[1][1] - 0.45) < 1e-9 && Math.abs(naboo[2][0] - 0.9) < 1e-9 && naboo[2][1] === naboo[2][0] && naboo[3][0] === 1 && towers.every((r) => r[1] === 0) && shut[0] === naboo[2][0], `how much of a rain sky a place has is told whatever the number says: Naboo at levels 2, 2.5, 3 and 4 ${naboo.map((r) => r[1].toFixed(2)).join(', ')}, the worlds of single towers none (from level ${CLOSING.from} on, ${CLOSING.mostBy} at ${CLOSING.most}, whole at ${CLOSING.full}, under a deck with ${CLOSING.steady} of it steady rain)`);
+  // The texel calls nothing, so the sum by the level stands in it a second time: the one asked from outside (the border's, for the level the weather goes to) is held to it.
+  const apart: string[] = [];
+  let part = 0;
+  for (let k = 0; k <= 16; k++) {
+    const level = 1.5 + k / 6;
+    RAINY_LEVEL[0] = level;
+    rainyLevel();
+    if (RAINY_LEVEL[1] > 0 && RAINY_LEVEL[1] < 1) part++;
+    const [, most] = ask('naboo', level);
+    if (most !== RAINY_LEVEL[1]) apart.push(`${level.toFixed(2)}: ${most} and ${RAINY_LEVEL[1]}`);
+  }
+  ok(part > 6 && apart.length === 0, `what a level makes a rain sky (rainyLevel) is what the map has there, to the bit, at 17 levels from 1.5 to 4.17 (${apart.slice(0, 3).join('; ') || 'none apart'})`);
 }
 
 // ---------------------------------------------------------------- 5. on a server
