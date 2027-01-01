@@ -18,7 +18,12 @@
 // each call so a caller cannot forget it.
 //
 // Angles are degrees, clockwise from twelve o'clock, as everywhere else in the interface.
-import { COL, COLOURS, colourOf, initPalette } from '../core/palette';
+//
+// The soft shapes near the end (`shape`, `disc`, `pool`, `beam`, `image`) are the hologram display's (`src/ui/holo/`). They
+// keep every rule above: numbers and colour indices in, nothing built, the union taken. They are filled and not stroked,
+// with a soft dark under them in place of the under-stroke, and a light of their own where asked. Words reach them as
+// pictures drawn once when they change (`src/ui/holo/holoWords.ts`), so the rule about text in a frame stands.
+import { COL, COLOURS, colourOf, initPalette, onPaletteChange, parseColour } from '../core/palette';
 
 /**
  * The overlay's own invented numbers, all three of them, kept together and left mutable so they can be
@@ -41,6 +46,19 @@ export const OVERLAY_TUNE = {
 const DEG = Math.PI / 180;
 /** Canvas angles run anticlockwise from three o'clock; ours run clockwise from twelve. */
 const toCanvas = (deg: number) => (deg - 90) * DEG;
+
+/** The sides of the two soft pictures every pool and beam of light is drawn from, one pair a colour. Ours. */
+const POOL_PX = 64;
+const BEAM_PX = 96;
+/** How dark the soft shadow under a shape is, and how strong its light, at a whole alpha. Ours, by eye. */
+const SHADE_ALPHA = 0.62;
+const GLOW_ALPHA = 0.66;
+
+/** A palette entry as `rgba()` at an alpha: a string, so only ever built when the palette is read. */
+function withAlpha(colour: string, alpha: number): string {
+  const n = parseColour(colour) ?? 0xffffff;
+  return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${alpha})`;
+}
 
 /** How many drawn frames the overlay's own milliseconds are averaged over. Invented. */
 const MS_WINDOW = 60;
@@ -93,6 +111,24 @@ export class HudCanvas {
   private msAvg = 0;
   private readonly onResize = () => this.resize();
 
+  /** Everything the soft shapes draw is multiplied by this: a whole group of them fading together. Put back to 1 after. */
+  fade = 1;
+  /** One unit of the soft shapes' shadows, in the canvas's own pixels (a shadow's blur takes no transform). */
+  private soft = 1;
+  /** The shadow's dark, and each colour's light, as ready strings; the pools' and beams' pictures, made the first time a colour asks. */
+  private shade = '';
+  private readonly glows: string[] = [];
+  private readonly pools: (HTMLCanvasElement | null)[] = [];
+  private readonly beams: (HTMLCanvasElement | null)[] = [];
+  private rimPic: HTMLCanvasElement | null = null;
+  private rimOf = -1;
+  private stopPalette: (() => void) | null = null;
+  /** The corners of the shape now being traced. */
+  private bx0 = 0.5;
+  private by0 = 0.5;
+  private bx1 = 0.5;
+  private by1 = 0.5;
+
   readonly stats: HudCanvasStats = { ms: 0, ops: 0, clearX: 0, clearY: 0, clearW: 0, clearH: 0, dpr: 1, scale: 1, enabled: true };
 
   /**
@@ -111,12 +147,26 @@ export class HudCanvas {
     this.ctx = ctx;
     this.ctx.lineCap = 'round';
     this.ctx.lineJoin = 'round';
+    this.readSoft();
+    this.stopPalette = onPaletteChange(() => this.readSoft());
     this.resize();
     window.addEventListener('resize', this.onResize);
   }
 
+  /** The soft shapes' colours out of the palette: at boot and when a theme is switched, never in a frame. */
+  private readSoft(): void {
+    this.shade = withAlpha(COLOURS[COL.void], SHADE_ALPHA);
+    for (let i = 0; i < COLOURS.length; i++) {
+      this.glows[i] = withAlpha(COLOURS[i], GLOW_ALPHA);
+      this.pools[i] = null;
+      this.beams[i] = null;
+    }
+    this.rimPic = null;
+  }
+
   dispose(): void {
     window.removeEventListener('resize', this.onResize);
+    this.stopPalette?.();
     this.el.remove();
   }
 
@@ -137,6 +187,8 @@ export class HudCanvas {
     this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     this.ctx.lineCap = 'round';
     this.ctx.lineJoin = 'round';
+    // A picture laid down smaller than it is (a hologram off the projector) is smoothed rather than picked from.
+    this.ctx.imageSmoothingQuality = 'medium';
     if (reallocated) {
       // A new backing store comes up empty, so what was on it is gone and nothing is owed a clear.
       this.lastW = 0;
@@ -364,6 +416,227 @@ export class HudCanvas {
     c.fill();
     this.ops++;
     this.markCircle(cx, cy, r, 2);
+  }
+
+  // --- the soft shapes -----------------------------------------------------------------------------
+  // Filled polygons with no line round them. `dark` and `glow` are how far the shadow under a shape and the light it gives
+  // off reach, in the units `setSoft` was told; nought is none. A shape with a glow is filled twice, so its middle is
+  // denser than its alpha says.
+
+  /** How many canvas pixels one of the hologram display's units is (`HoloHud.setSize`). */
+  setSoft(unit: number): void {
+    this.soft = unit * this.dpr;
+  }
+
+  /** One polygon from a flat array of x, y pairs the caller owns. */
+  shape(pts: ArrayLike<number>, n: number, colour: number, alpha: number, dark: number, glow: number): void {
+    if (!this.drawing || n < 3 || alpha * this.fade <= 0.012) return;
+    this.shapesBegin();
+    this.shapeAdd(pts, n);
+    this.shapesEnd(colour, alpha, dark, glow);
+  }
+
+  /** Many polygons as one shape of one colour: a ring of forty ticks then costs what one does. */
+  shapesBegin(): void {
+    this.ctx.beginPath();
+    this.bx0 = Infinity;
+    this.by0 = Infinity;
+    this.bx1 = -Infinity;
+    this.by1 = -Infinity;
+  }
+
+  shapeAdd(pts: ArrayLike<number>, n: number): void {
+    const c = this.ctx;
+    for (let i = 0; i < n; i++) {
+      const x = pts[i * 2];
+      const y = pts[i * 2 + 1];
+      if (i) c.lineTo(x, y);
+      else c.moveTo(x, y);
+      if (x < this.bx0) this.bx0 = x;
+      if (x > this.bx1) this.bx1 = x;
+      if (y < this.by0) this.by0 = y;
+      if (y > this.by1) this.by1 = y;
+    }
+    c.closePath();
+  }
+
+  shapesEnd(colour: number, alpha: number, dark: number, glow: number): void {
+    const a = alpha * this.fade;
+    if (!this.drawing || a <= 0.012 || this.bx0 > this.bx1) return;
+    this.pour(colour, a, dark, glow);
+  }
+
+  /** A filled disc. */
+  disc(cx: number, cy: number, r: number, colour: number, alpha: number, dark: number, glow: number): void {
+    const a = alpha * this.fade;
+    if (!this.drawing || a <= 0.012 || r <= 0) return;
+    const c = this.ctx;
+    c.beginPath();
+    c.arc(cx, cy, r, 0, Math.PI * 2);
+    this.bx0 = cx - r;
+    this.by0 = cy - r;
+    this.bx1 = cx + r;
+    this.by1 = cy + r;
+    this.pour(colour, a, dark, glow);
+  }
+
+  private pour(colour: number, a: number, dark: number, glow: number): void {
+    const c = this.ctx;
+    c.globalAlpha = a < 1 ? a : 1;
+    c.fillStyle = colourOf(colour);
+    if (dark > 0) {
+      c.shadowColor = this.shade;
+      c.shadowBlur = dark * this.soft;
+    }
+    c.fill();
+    this.ops++;
+    if (glow > 0) {
+      c.shadowColor = this.glows[colour] ?? this.shade;
+      c.shadowBlur = glow * this.soft;
+      c.fill();
+      this.ops++;
+    }
+    c.shadowBlur = 0;
+    const pad = ((dark > glow ? dark : glow) * this.soft) / this.dpr + 1;
+    this.mark(this.bx0 - pad, this.by0 - pad, this.bx1 + pad, this.by1 + pad);
+  }
+
+  /** A soft pool of light: brightest in the middle and nothing at its edge, `turn` radians round. */
+  pool(x: number, y: number, rx: number, ry: number, colour: number, alpha: number, turn = 0): void {
+    const a = alpha * this.fade;
+    if (!this.drawing || a <= 0.008 || rx <= 0 || ry <= 0) return;
+    const pic = this.pools[colour] ?? this.makePool(colour);
+    const c = this.ctx;
+    c.globalAlpha = a < 1 ? a : 1;
+    if (turn !== 0) {
+      const d = this.dpr;
+      const k = Math.cos(turn) * d;
+      const q = Math.sin(turn) * d;
+      c.setTransform(k, q, -q, k, x * d, y * d);
+      c.drawImage(pic, -rx, -ry, rx * 2, ry * 2);
+      c.setTransform(d, 0, 0, d, 0, 0);
+      const r = rx > ry ? rx : ry;
+      this.mark(x - r, y - r, x + r, y + r);
+    } else {
+      c.drawImage(pic, x - rx, y - ry, rx * 2, ry * 2);
+      this.mark(x - rx, y - ry, x + rx, y + ry);
+    }
+    this.ops++;
+  }
+
+  /** A beam from a point, `turn` radians from pointing right: whole where it starts and run out by its end. */
+  beam(x: number, y: number, turn: number, length: number, wide: number, colour: number, alpha: number): void {
+    const a = alpha * this.fade;
+    if (!this.drawing || a <= 0.008 || length <= 0) return;
+    const pic = this.beams[colour] ?? this.makeBeam(colour);
+    const c = this.ctx;
+    const d = this.dpr;
+    const k = Math.cos(turn) * d;
+    const q = Math.sin(turn) * d;
+    c.globalAlpha = a < 1 ? a : 1;
+    c.setTransform(k, q, -q, k, x * d, y * d);
+    c.drawImage(pic, 0, -wide / 2, length, wide);
+    c.setTransform(d, 0, 0, d, 0, 0);
+    this.ops++;
+    const r = length + wide;
+    this.mark(x - r, y - r, x + r, y + r);
+  }
+
+  /** Part of a picture onto the screen, in CSS pixels: a hologram's square off the projector, or a word. */
+  image(pic: CanvasImageSource, sx: number, sy: number, sw: number, sh: number, x: number, y: number, w: number, h: number, alpha: number): void {
+    const a = alpha * this.fade;
+    if (!this.drawing || a <= 0.008 || sw <= 0 || sh <= 0) return;
+    const c = this.ctx;
+    c.globalAlpha = a < 1 ? a : 1;
+    c.drawImage(pic, sx, sy, sw, sh, x, y, w, h);
+    this.ops++;
+    this.mark(x, y, x + w, y + h);
+  }
+
+  /** A whole picture laid on a slant: its middle at x, y, one of its pixels along (ax, ay) across and (bx, by) down. */
+  imageOn(pic: CanvasImageSource, pw: number, ph: number, x: number, y: number, ax: number, ay: number, bx: number, by: number, alpha: number): void {
+    const a = alpha * this.fade;
+    if (!this.drawing || a <= 0.008) return;
+    const c = this.ctx;
+    const d = this.dpr;
+    c.globalAlpha = a < 1 ? a : 1;
+    c.setTransform(ax * d, ay * d, bx * d, by * d, x * d, y * d);
+    c.drawImage(pic, -pw / 2, -ph / 2);
+    c.setTransform(d, 0, 0, d, 0, 0);
+    this.ops++;
+    const r = (Math.abs(ax) + Math.abs(ay)) * pw + (Math.abs(bx) + Math.abs(by)) * ph;
+    this.mark(x - r, y - r, x + r, y + r);
+  }
+
+  /** A colour gathering at the window's edges, for a body nearly done for. It takes the whole window into the clear while it shows. */
+  rimLight(colour: number, alpha: number): void {
+    const a = alpha * this.fade;
+    if (!this.drawing || a <= 0.008) return;
+    if (!this.rimPic || this.rimOf !== colour) this.makeRim(colour);
+    if (!this.rimPic) return;
+    this.ctx.globalAlpha = a < 1 ? a : 1;
+    this.ctx.drawImage(this.rimPic, 0, 0, this.w, this.h);
+    this.ops++;
+    this.mark(0, 0, this.w, this.h);
+  }
+
+  private makeRim(colour: number): void {
+    const el = document.createElement('canvas');
+    el.width = 128;
+    el.height = 72;
+    const g = el.getContext('2d');
+    if (g) {
+      const f = g.createRadialGradient(64, 36, 36, 64, 36, 76);
+      f.addColorStop(0, withAlpha(colourOf(colour), 0));
+      f.addColorStop(1, withAlpha(colourOf(colour), 1));
+      g.fillStyle = f;
+      g.fillRect(0, 0, 128, 72);
+    }
+    this.rimPic = el;
+    this.rimOf = colour;
+  }
+
+  private makePool(colour: number): HTMLCanvasElement {
+    const el = document.createElement('canvas');
+    el.width = POOL_PX;
+    el.height = POOL_PX;
+    const g = el.getContext('2d');
+    if (g) {
+      const m = POOL_PX / 2;
+      const f = g.createRadialGradient(m, m, 0, m, m, m);
+      f.addColorStop(0, withAlpha(colourOf(colour), 1));
+      f.addColorStop(0.5, withAlpha(colourOf(colour), 0.42));
+      f.addColorStop(1, withAlpha(colourOf(colour), 0));
+      g.fillStyle = f;
+      g.fillRect(0, 0, POOL_PX, POOL_PX);
+    }
+    this.pools[colour] = el;
+    return el;
+  }
+
+  private makeBeam(colour: number): HTMLCanvasElement {
+    const el = document.createElement('canvas');
+    el.width = BEAM_PX;
+    el.height = 16;
+    const g = el.getContext('2d');
+    if (g) {
+      const along = g.createLinearGradient(0, 0, BEAM_PX, 0);
+      along.addColorStop(0, withAlpha(colourOf(colour), 1));
+      along.addColorStop(0.35, withAlpha(colourOf(colour), 0.72));
+      along.addColorStop(1, withAlpha(colourOf(colour), 0));
+      g.fillStyle = along;
+      g.fillRect(0, 0, BEAM_PX, 16);
+      // And soft across, so a wide beam is a glow and a narrow one a line.
+      const across = g.createLinearGradient(0, 0, 0, 16);
+      across.addColorStop(0, 'rgba(0, 0, 0, 0)');
+      across.addColorStop(0.5, 'rgba(0, 0, 0, 1)');
+      across.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      g.globalCompositeOperation = 'destination-in';
+      g.fillStyle = across;
+      g.fillRect(0, 0, BEAM_PX, 16);
+    }
+    this.beams[colour] = el;
+    return el;
   }
 
   /** The two strokes of rule 2, on whatever path is current. */

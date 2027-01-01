@@ -131,7 +131,7 @@ import { PaintRows, cellsOfTile, copyRecipes, paintTileOfId, tileCells, type Pai
 import { PaintFloraSource, appearancesNamed, recipeClassesMoved, recipesLead } from './paintFlora.ts';
 import { Wash } from './demWash.ts';
 import type { GroundRules } from './demShader';
-import { COLLIDER_RANGE, LayoutStreamer, arrivalSlope, nearTierRange, openGroundAt, type Building, type CellState, type FloorUnder, type PlacedObject, type RoomAnswer, type WaterSurfaceHandle } from './layoutStream';
+import { COLLIDER_RANGE, LayoutStreamer, arrivalSlope, nearTierRange, openGroundAt, type Building, type CellState, type FloorUnder, type PlacedObject, type RoomAnswer, type SolidBox, type WaterSurfaceHandle } from './layoutStream';
 import { clearAir, clearInRoom, clearSpot, noClearAir, noClearGround } from './clearGround.ts';
 import { LandmarkIndex } from './landmarks.ts';
 import { LandFrame, LandShadow } from './landShadow/landShadow.ts';
@@ -1079,6 +1079,13 @@ export class World {
    */
   groundIfCached(x: number, z: number): number | null {
     return this.groundAtCached(x, z);
+  }
+  /**
+   * Every solid placed thing whose middle is in a square, a turned box at a time (`LayoutStreamer.forEachSolidBox`), for the
+   * map that stands the land up: walked once a square read and never in a steady frame.
+   */
+  standingBoxes(x0: number, z0: number, x1: number, z1: number, box: SolidBox, visit: (box: SolidBox) => boolean): void {
+    this.layoutStream?.forEachSolidBox(x0, z0, x1, z1, box, visit);
   }
   /**
    * What a race-driven hull reads of the ground ahead (`src/vehicles/raceDrive.ts`): a built block only, the far grid

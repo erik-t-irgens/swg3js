@@ -1,0 +1,243 @@
+// The ground round you as a small square of heights, for the map that stands up.
+//
+// It is read from what the world already holds (`World.groundIfCached`, which never makes a block on the spot), a few
+// hundred points a frame into a second square, and the two change places when it is whole, so no frame reads it all and
+// the picture never shows half of one. Buildings are stamped on top from the streamer's own footprints, once a square.
+//
+// It is kept in the game's own frame and covers more than the map shows, so it is read again only when you have gone some
+// way, when the map's reach is changed, or while part of it was not there to read.
+//
+// Pure: no page, no three. Rule for this file (node runs it with type stripping): every value import with its `.ts`.
+
+export const LAND_TUNE = {
+  /** Points along each side. Ours: at a reach of 200 m it is one every 3.9 m. */
+  side: 160,
+  /** How much of the map's reach the square covers from its middle: the rest is room to move in before it is read again. */
+  cover: 1.56,
+  /** Points read in a second, so a square is whole in about one whatever the frame rate, and at most in one frame. */
+  perSecond: 25600,
+  perFrame: 2400,
+  /** Read again after going this share of the reach. */
+  again: 0.16,
+  /** And at least this often (seconds) while some of it was not there to read, or things are still being streamed in. */
+  missingAfter: 2.5,
+  wholeAfter: 14,
+};
+
+/** Something standing on the land: a turned box, its middle, half sizes, which way its own X points, and its top over its foot. */
+export interface LandBox {
+  x: number;
+  z: number;
+  hx: number;
+  hz: number;
+  cos: number;
+  sin: number;
+  top: number;
+}
+
+export type GroundRead = (x: number, z: number) => number | null;
+/** Walk what stands in a square; `visit` is handed a box at a time and answers whether to go on. */
+export type BoxesRead = (x0: number, z0: number, x1: number, z1: number, visit: (b: LandBox) => boolean) => void;
+
+export class HoloLand {
+  /** The square being shown: heights in metres, `n` a side, from (x0, z0) and `span` across. */
+  readonly n: number;
+  data: Float32Array;
+  x0 = 0;
+  z0 = 0;
+  span = 1;
+  /** Counts up each time a new square is shown: nought is none yet. */
+  version = 0;
+  /** The share of it that was there to read, and the map's reach it was read for. */
+  whole = 0;
+  reach = 0;
+
+  private next: Float32Array;
+  private at = -1;
+  private nx0 = 0;
+  private nz0 = 0;
+  private nspan = 1;
+  private nreach = 1;
+  private had = 0;
+  private carried = 0;
+  private cx = 0;
+  private cz = 0;
+  private age = 0;
+  private readonly stampBox = (b: LandBox): boolean => {
+    this.stamp(b);
+    return true;
+  };
+
+  constructor() {
+    this.n = LAND_TUNE.side;
+    this.data = new Float32Array(this.n * this.n);
+    this.next = new Float32Array(this.n * this.n);
+  }
+
+  /** Another world, or a jump across this one: what is shown belongs to somewhere else. */
+  clear(): void {
+    this.version = 0;
+    this.at = -1;
+    this.reach = 0;
+  }
+
+  /** One frame: begin a square if one is owed and read a few hundred points of it. */
+  step(x: number, z: number, reach: number, dt: number, ground: GroundRead, boxes: BoxesRead | null): void {
+    this.age += dt;
+    if (this.at < 0) {
+      const far = Math.hypot(x - this.cx, z - this.cz);
+      const old = this.age > (this.whole < 0.995 ? LAND_TUNE.missingAfter : LAND_TUNE.wholeAfter);
+      if (this.version > 0 && reach === this.reach && far < reach * LAND_TUNE.again && !old) return;
+      this.at = 0;
+      this.nreach = reach;
+      this.nspan = reach * LAND_TUNE.cover * 2;
+      this.nx0 = x - this.nspan / 2;
+      this.nz0 = z - this.nspan / 2;
+      this.had = 0;
+      this.carried = Number.NaN;
+    }
+    const n = this.n;
+    const all = n * n;
+    const s = this.nspan / n;
+    const to = Math.min(all, this.at + Math.max(64, Math.min(LAND_TUNE.perFrame, Math.ceil(LAND_TUNE.perSecond * dt))));
+    const out = this.next;
+    for (let i = this.at; i < to; i++) {
+      const c = i % n;
+      const h = ground(this.nx0 + (c + 0.5) * s, this.nz0 + ((i - c) / n + 0.5) * s);
+      if (h !== null && h === h) {
+        this.had++;
+        this.carried = h;
+        out[i] = h;
+      } else out[i] = Number.NaN;
+    }
+    this.at = to;
+    if (to < all) return;
+    this.fill();
+    this.soften();
+    if (boxes) boxes(this.nx0, this.nz0, this.nx0 + this.nspan, this.nz0 + this.nspan, this.stampBox);
+    const was = this.data;
+    this.data = this.next;
+    this.next = was;
+    this.x0 = this.nx0;
+    this.z0 = this.nz0;
+    this.span = this.nspan;
+    this.reach = this.nreach;
+    this.cx = this.nx0 + this.nspan / 2;
+    this.cz = this.nz0 + this.nspan / 2;
+    this.whole = this.had / all;
+    this.version++;
+    this.at = -1;
+    this.age = 0;
+  }
+
+  /** The ground at a point of what is shown, or the nearest of it; 0 with nothing shown. */
+  tallAt(x: number, z: number): number {
+    if (!this.version) return 0;
+    const n = this.n;
+    const s = this.span / n;
+    let i = Math.round((x - this.x0) / s - 0.5);
+    let j = Math.round((z - this.z0) / s - 0.5);
+    i = i < 0 ? 0 : i >= n ? n - 1 : i;
+    j = j < 0 ? 0 : j >= n ? n - 1 : j;
+    return this.data[j * n + i];
+  }
+
+  /** What was not there to read takes the nearest height beside it, along its row and then from the rows round it. */
+  private fill(): void {
+    const n = this.n;
+    const d = this.next;
+    if (this.had === n * n) return;
+    const any = Number.isNaN(this.carried) ? 0 : this.carried;
+    let lastRow = -1;
+    for (let j = 0; j < n; j++) {
+      const o = j * n;
+      let seen = Number.NaN;
+      for (let i = 0; i < n; i++) {
+        const v = d[o + i];
+        if (v === v) seen = v;
+        else if (seen === seen) d[o + i] = seen;
+      }
+      if (seen !== seen) {
+        // Nothing at all in this row: the last whole one again, and the first of them is filled from below afterwards.
+        if (lastRow >= 0) for (let i = 0; i < n; i++) d[o + i] = d[lastRow + i];
+        continue;
+      }
+      seen = Number.NaN;
+      for (let i = n - 1; i >= 0; i--) {
+        const v = d[o + i];
+        if (v === v) seen = v;
+        else d[o + i] = seen;
+      }
+      if (lastRow < 0) for (let q = 0; q < o; q++) d[q] = d[o + (q % n)];
+      lastRow = o;
+    }
+    if (lastRow < 0) d.fill(any);
+  }
+
+  /** Two passes of a small blur, so the lines of equal height run smooth. */
+  private soften(): void {
+    const n = this.n;
+    const d = this.next;
+    for (let p = 0; p < 2; p++) {
+      for (let j = 0; j < n; j++) {
+        const o = j * n;
+        let was = d[o];
+        for (let i = 1; i < n - 1; i++) {
+          const v = d[o + i];
+          d[o + i] = (was + 2 * v + d[o + i + 1]) / 4;
+          was = v;
+        }
+      }
+      for (let i = 0; i < n; i++) {
+        let was = d[i];
+        for (let j = 1; j < n - 1; j++) {
+          const k = j * n + i;
+          const v = d[k];
+          d[k] = (was + 2 * v + d[k + n]) / 4;
+          was = v;
+        }
+      }
+    }
+  }
+
+  /** One thing stood on the land. */
+  private stamp(b: LandBox): void {
+    const n = this.n;
+    const s = this.nspan / n;
+    // Small things would be one lone point of a height nobody could read.
+    if (b.hx < s * 0.4 && b.hz < s * 0.4) return;
+    const r = Math.abs(b.hx * b.cos) + Math.abs(b.hz * b.sin);
+    const q = Math.abs(b.hx * b.sin) + Math.abs(b.hz * b.cos);
+    const i0 = Math.max(0, Math.floor((b.x - r - this.nx0) / s));
+    const i1 = Math.min(n - 1, Math.ceil((b.x + r - this.nx0) / s));
+    const j0 = Math.max(0, Math.floor((b.z - q - this.nz0) / s));
+    const j1 = Math.min(n - 1, Math.ceil((b.z + q - this.nz0) / s));
+    const ci = Math.max(0, Math.min(n - 1, Math.round((b.x - this.nx0) / s - 0.5)));
+    const cj = Math.max(0, Math.min(n - 1, Math.round((b.z - this.nz0) / s - 0.5)));
+    const top = this.next[cj * n + ci] + b.top;
+    for (let j = j0; j <= j1; j++) {
+      for (let i = i0; i <= i1; i++) {
+        const dx = this.nx0 + (i + 0.5) * s - b.x;
+        const dz = this.nz0 + (j + 0.5) * s - b.z;
+        const a = dx * b.cos + dz * b.sin;
+        const c = -dx * b.sin + dz * b.cos;
+        if (Math.abs(a) > b.hx || Math.abs(c) > b.hz) continue;
+        const k = j * n + i;
+        if (top > this.next[k]) this.next[k] = top;
+      }
+    }
+  }
+}
+
+/** The step between two lines of equal height, so a map of any reach over any land has a readable few of them. */
+export function contourStep(reach: number): number {
+  const want = reach / 70;
+  const p = Math.pow(10, Math.floor(Math.log10(want)));
+  const q = want / p;
+  return (q < 1.5 ? 1 : q < 3.5 ? 2.5 : q < 7.5 ? 5 : 10) * p;
+}
+
+/** How much taller than it is the land is drawn: near maps stand it up, far ones would be all spikes. */
+export function landLift(reach: number): number {
+  return reach < 300 ? 2 : reach < 800 ? 1.7 : 1.4;
+}

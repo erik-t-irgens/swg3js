@@ -226,6 +226,27 @@ export class Nameplates {
     }
   }
 
+  /**
+   * Quiet while another display draws the name itself (the hologram one, `src/ui/holo/holoHud.ts`): who the crosshair is on
+   * is still worked out, and no plate is put up.
+   */
+  setQuiet(on: boolean): void {
+    if (on === this.quiet) return;
+    this.quiet = on;
+    for (const p of this.pool) this.hide(p);
+  }
+  private quiet = false;
+
+  /** Who the crosshair is on, or was a moment ago; null for nobody. */
+  get looking(): PlateThing | null {
+    return this.held;
+  }
+
+  /** Whether it is on them now, as the last pick had it. */
+  get on(): boolean {
+    return !!this.held && this.heldFor > PLATE_TUNE.hold - 1.5 / Math.max(1, PLATE_TUNE.pickHz);
+  }
+
   /** Off in the Interface page: every plate goes and nothing is walked. */
   setEnabled(on: boolean): void {
     if (on === this.enabled) return;
@@ -323,6 +344,7 @@ export class Nameplates {
       this.heldFor -= dt;
       if (this.heldFor <= 0 || this.held.dead) this.held = null;
     }
+    if (this.quiet) return;
     const t = this.held;
     if (t) {
       const dx = t.pos.x - eyeX;

@@ -45,3 +45,13 @@ Cloud shapes generated with **"Sky" by Wolf**: the large storm's tower, anvil an
 light, noise and haze (`src/sky/clouds/cloudHero.ts`), and which ship with the game with this credit. Nothing of the tool
 itself is part of it. The same credit stands beside the shape, in `public/clouds/storms/CREDITS.txt`, and in the file's
 own header.
+
+## The hologram display's lettering (`src/ui/holo/fonts/`)
+
+Words are set in **Chakra Petch** (Copyright 2018 The Chakra Petch Project Authors,
+<https://github.com/m4rc1e/Chakra-Petch>) and a race's numbers in **News Cycle** (Copyright (c) 2010-2011, Nathan Willis,
+with Reserved Font Name "News Cycle"), both under the SIL Open Font License 1.1: `LICENSES/chakra-petch-OFL-1.1.txt` and
+`LICENSES/news-cycle-OFL-1.1.txt`. They are the Latin sets as Fontsource packs them, unchanged.
+
+The five hands of Aurebesh are by **AurekFonts**, each released into the public domain (CC0) by its author:
+Aurebesh AF (Canon), Aurebesh Racer AF (Fast), Droidobesh Depot (Vamplify and AurekFonts), Mando AF and Outer Rim AF.

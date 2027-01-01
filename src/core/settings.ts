@@ -278,6 +278,22 @@ export interface Settings extends FxSettings {
   hudPromptBlur: boolean;
   /** The interface's colour theme, by its word in `THEMES` (`src/core/themes.ts`): 'default' is the palette as it stands. */
   hudTheme: string;
+  /** Which display is up: the hologram one with one of its three maps (`src/ui/holo/holoPlate.ts`), or `classic`, the one before it. */
+  hudLook: string;
+  /** The hologram display's titles a second time in Aurebesh: under the word, over it, or not at all. */
+  hudAurebesh: string;
+  /** Where its slots stand on foot: beside the map, or in the middle. */
+  hudSlotsAt: string;
+  /** How far from you its map's rim is, in metres: on foot, and at any controls. */
+  hudMapReach: number;
+  hudMapReachAboard: number;
+  /** How strong the land on its map is, and how strong its sights are: 1 is as they were drawn. */
+  hudMapStrength: number;
+  hudSightStrength: number;
+  /** The land standing up and the models beside it, which take a small drawing surface of their own on the graphics card. */
+  hudHolograms: boolean;
+  /** Whoever means you harm marked on its map on foot. */
+  hudMapHostiles: boolean;
   // Gameplay.
   /**
    * How hard the world's own people and creatures are: one scale on their health and their blows,
@@ -583,6 +599,18 @@ export const DEFAULT_SETTINGS: Settings = {
   // The Colours switch (the second wave, item 11): Default, the palette as it stands (the wave's default, not yet
   // answered), kept with the other settings in this browser.
   hudTheme: 'default',
+  // The hologram display (the owner's pick of 1 January 2027): its round map, which lies down into an oval as you take any
+  // controls; titles with their Aurebesh under them; the slots beside the map.
+  hudLook: 'round',
+  hudAurebesh: 'under',
+  hudSlotsAt: 'beside',
+  hudMapReach: 200,
+  hudMapReachAboard: 900,
+  hudMapStrength: 1,
+  hudSightStrength: 1,
+  hudHolograms: true,
+  // Off: who is near you is yours to find out.
+  hudMapHostiles: false,
   // Ours, and one: every body stands at its own numbers until the player says otherwise.
   difficulty: 1,
   // The owner's (2026-10-19, the pass's design §10 Q1): Restuss stands as its ruins, how SOE's live game ended.
@@ -694,6 +722,13 @@ export const HUD_MINIMAP_RANGE = { min: 300, max: 3200 } as const;
 export const HUD_BLOCK_ALIGNS = ['left', 'middle', 'right'] as const;
 export const HUD_FORCE_LOOKS = ['over', 'inside'] as const;
 export const HUD_FORCE_EDGES = ['lower', 'upper'] as const;
+/** The hologram display's: which map (or the display before it), its Aurebesh, its slots, and its four numbers' ends. */
+export const HUD_LOOKS = ['round', 'oval', 'compass', 'classic'] as const;
+export const HUD_AUREBESH = ['under', 'over', 'none'] as const;
+export const HUD_SLOTS_AT = ['beside', 'middle'] as const;
+export const HUD_MAP_REACH = { min: 100, max: 800 };
+export const HUD_MAP_REACH_ABOARD = { min: 300, max: 2400 };
+export const HUD_STRENGTH_RANGE = { min: 0.3, max: 1.5 };
 /** The words the action bar's lines take (the interface rewrite's second wave): a share of the bar's height, or all of it. */
 export const HUD_SLOT_LINES = ['short', 'full'] as const;
 

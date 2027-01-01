@@ -1041,6 +1041,16 @@ export class Hud {
   }
 
   /**
+   * Quiet while the hologram display is the one in use (`src/ui/holo/holoHud.ts`), which shows everything this one does but
+   * the frame rate: its frames are counted and its line written, as on the two screens of `stageFrame`, and nothing else is.
+   * Put back, whoever does so asks for a `refresh`, as the hide key does.
+   */
+  setQuiet(on: boolean): void {
+    this.quiet = on;
+  }
+  private quiet = false;
+
+  /**
    * A frame on the character list or in the creator (item 9; `HUD_STAGE_CLASS`): nothing of play is shown or written
    * there, but the frame rate is, while its switch is on, so its frames are counted and its line written at its own
    * quarter second as `update` writes it (one write by design, a few times a second). The second of writes is closed
@@ -1323,6 +1333,10 @@ export class Hud {
    * the clock's line is up and the words have changed, which is once a minute of the world's day.
    */
   update(dt: number, x: number, y: number, z: number, kit: Kit, hp: number, maxHp: number, clock: string, creatureName: string, saberOn: boolean, breath?: BarReadout | null): void {
+    if (this.quiet) {
+      this.stageFrame();
+      return;
+    }
     this.frames++;
     this.frameDt = dt;
     const now = performance.now();
@@ -1655,6 +1669,7 @@ export class Hud {
    * wears the warning colour while tired: no run until the pool is back).
    */
   setStamina(pool: { readonly value: number; readonly tired: boolean }, max: number, show: boolean, on: boolean): void {
+    if (this.quiet) return;
     if (on !== this.staminaOn) {
       this.staminaOn = on;
       this.staminaBar.classList.toggle('gone', !on);
@@ -1851,6 +1866,7 @@ export class Hud {
    * Nothing is allocated: every call takes numbers and a colour index.
    */
   draw(): void {
+    if (this.quiet) return;
     const c = this.canvas;
     const col = this.colours;
     this.out.ops = 0;

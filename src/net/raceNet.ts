@@ -12,7 +12,7 @@
 // before it is used and never allowed to throw in the middle of a message. With no server, against a relay that came
 // before, or one whose hail says nothing of races, nothing is sent and no race is called.
 
-import { RACE_GROUP_TUNE, joinCheck, newStanding, standingLines, trackDigest, type GroupStanding } from '../race/raceGroup.ts';
+import { RACE_GROUP_TUNE, joinCheck, newStanding, standingLines, standingsOf, trackDigest, type GroupStanding } from '../race/raceGroup.ts';
 import { raceTime } from '../race/raceRun.ts';
 import type { TrackDef } from '../race/trackFile.ts';
 import type { Authority } from './session.ts';
@@ -356,6 +356,14 @@ export class RaceTogether {
         this.version++;
       }
     }
+  }
+
+  /** This browser's place among those who joined the race under way, and how many they are; 0 when it is in none. Makes a list: not for a frame. */
+  place(): { place: number; of: number } {
+    const race = this.race;
+    if (!race || !this.active) return { place: 0, of: 0 };
+    const list = standingsOf(race.rows.values());
+    return { place: list.findIndex((r) => r.me) + 1, of: list.length };
   }
 
   /** The race block's standings lines, or none when this browser is in no race or the run under way is not its. */

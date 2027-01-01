@@ -1169,3 +1169,126 @@
   from { opacity: 0; }
   to { opacity: 1; }
 }
+
+/* --- the hologram display (`src/ui/holo/`) -----------------------------------------------------------
+ * `#ui` wears `holo` while it is the display in use, `holo-round`, `holo-oval` or `holo-compass` for its map, `holo-aboard`
+ * at any controls and `holo-slots-middle` with the abilities in the middle. Everything of it that is a shape or a short word
+ * is on the overlay. What stays on the page is what is a sentence or a list -- the news, what you can press, the jobs, the
+ * group, a race's standings -- and it loses its plates here and takes the display's own lettering. `--holo-u` is one unit
+ * of the display (`HoloHud.onUnit`), and `--holo-above` how many of them up the news begins (`onAbove`); each is written
+ * when it changes, which is on a resize and as the map says something. */
+#ui.holo {
+  --hud-font: 'Chakra Petch', Bahnschrift, 'Segoe UI Variable Display', 'Segoe UI', system-ui, sans-serif;
+  --hud-stretch: 100%;
+  /* The soft dark round a letter that a plate used to be. */
+  --holo-edge: 0 0 calc(1.5px * var(--hud-scale)) var(--shade), 0 0 calc(3px * var(--hud-scale)) var(--shade);
+  --holo-foot: 42;
+}
+#ui.holo.holo-compass,
+#ui.holo.holo-slots-middle { --holo-foot: 96; }
+#ui.holo.holo-aboard { --holo-foot: 142; }
+/* The classic display's own pieces: nothing writes them while this is up, and nothing of them shows. */
+#ui.holo #hud .bottom,
+#ui.holo #hud .top-left,
+#ui.holo .hud-cond,
+#ui.holo .hud-tgt,
+#ui.holo .hud-tgt-edge,
+#ui.holo .hud-num,
+#ui.holo .hud-plates { display: none; }
+/* What you can press: the key lit, on a soft pool of its own light, and the word beside it. No bar behind them. */
+#ui.holo .hud-acts,
+#ui.holo .hud-acts.quiet {
+  --hud-acts-s: 1;
+  bottom: calc((var(--holo-foot) - 11) * var(--holo-u, 1px));
+  background: none;
+  border-radius: 0;
+  font-size: calc(10.5 * var(--holo-u, 1px));
+  font-weight: 500;
+  text-shadow: var(--holo-edge);
+}
+#ui.holo .hud-acts.on { opacity: 0.92; }
+#ui.holo .hud-acts.on.quiet { opacity: 0.8; }
+#ui.holo .hud-acts-in { padding: calc(4 * var(--holo-u, 1px)) calc(6 * var(--holo-u, 1px)); }
+#ui.holo .hud-act { padding: 0 calc(10 * var(--holo-u, 1px)); }
+#ui.holo .hud-act.none { padding: 0; }
+#ui.holo .hud-act > .face { gap: calc(6 * var(--holo-u, 1px)); }
+#ui.holo .hud-act > .face.b,
+#ui.holo .hud-act.flip > .face.a,
+#ui.holo .hud-act.none > .face { left: calc(10 * var(--holo-u, 1px)); }
+#ui.holo .hud-act + .hud-act:not(.none)::before { display: none; }
+#ui.holo .hud-acts .hud-cap,
+#ui.holo .prompt b {
+  min-width: 0;
+  height: auto;
+  line-height: inherit;
+  padding: 0 calc(5 * var(--holo-u, 1px));
+  border-radius: 0;
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--accent) 34%, transparent), transparent) center 78% / 100% 62% no-repeat;
+  font-size: calc(10.5 * var(--holo-u, 1px));
+  font-weight: 600;
+  color: var(--accent);
+}
+#ui.holo .prompt {
+  bottom: calc((var(--holo-foot) + 18) * var(--holo-u, 1px));
+  padding: 0;
+  background: none;
+  font-size: calc(11.5 * var(--holo-u, 1px));
+  font-weight: 500;
+  line-height: 1.4;
+  color: var(--ink);
+  text-shadow: var(--holo-edge);
+}
+/* The news, over the map on foot and in the corner at any controls: a short upright in the kind's colour and the line. */
+#ui.holo .hud-msgs {
+  left: calc(26 * var(--holo-u, 1px));
+  bottom: calc(var(--holo-above, 189) * var(--holo-u, 1px));
+  gap: calc(3 * var(--holo-u, 1px));
+  font-size: calc(11.5 * var(--holo-u, 1px));
+  font-weight: 500;
+  transition: bottom 0.5s ease;
+}
+#ui.holo .hud-msg {
+  padding: 0 0 0 calc(6 * var(--holo-u, 1px));
+  border-left-width: calc(2 * var(--holo-u, 1px));
+  background: none;
+  text-shadow: var(--holo-edge);
+}
+#ui.holo .hud-msgs.right { left: calc(26 * var(--holo-u, 1px)); right: auto; }
+/* The jobs followed and the group, down the right edge. */
+#ui.holo .hud-tracker,
+#ui.holo .hud-roster {
+  right: calc(24 * var(--holo-u, 1px));
+  font-size: calc(11 * var(--holo-u, 1px));
+  font-weight: 500;
+  letter-spacing: 0;
+  text-shadow: var(--holo-edge);
+}
+#ui.holo .hud-trk-note,
+#ui.holo .hud-trk-doc,
+#ui.holo .hud-trk-job,
+#ui.holo .hud-rrow {
+  padding: 0 0 calc(3 * var(--holo-u, 1px));
+  background: none;
+  border: 0;
+  border-radius: 0;
+}
+#ui.holo .hud-trk-job { opacity: 0.86; text-align: right; }
+#ui.holo .hud-trk-title { color: var(--ink); font-size: calc(12.5 * var(--holo-u, 1px)); text-shadow: var(--holo-edge); }
+#ui.holo .hud-trk-title::after { content: ' \2726'; color: var(--component); }
+#ui.holo .hud-trk-line { justify-content: flex-end; margin-top: calc(1 * var(--holo-u, 1px)); }
+#ui.holo .hud-trk-line .value { color: var(--ink); }
+/* A race's standings and best laps, under the course at the top left: the rest of it is on the overlay. */
+#ui.holo .hud-race {
+  top: calc(172 * var(--holo-u, 1px));
+  left: calc(26 * var(--holo-u, 1px));
+  transform: none;
+  min-width: 0;
+  padding: 0;
+  background: none;
+  border: 0;
+  font: 700 calc(11 * var(--holo-u, 1px))/1.4 'News Cycle', 'News Gothic MT', 'Franklin Gothic Medium', sans-serif;
+  text-align: left;
+  text-shadow: var(--holo-edge);
+}
+#ui.holo .hud-race .rc-row,
+#ui.holo .hud-race .rc-board { color: var(--ink); font: inherit; border: 0; margin: 0; padding: 0; white-space: pre-line; }
