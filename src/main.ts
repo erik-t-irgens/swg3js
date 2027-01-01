@@ -392,6 +392,7 @@ import { RACE_OUT, RACE_OVERHEATED, RACE_RACING, RACE_READY, RACE_REPAIRING, STA
 import { TargetFx } from './space/targetFx';
 import { FACTION_COLOR, FACTION_LABEL, shipStanding, type ShipFaction } from './space/factions';
 import { NpcBrain } from './space/npcBrain';
+import { SHIP_FLIGHT, handAway, holdOn, leadTurning, lookBehind, lookFromSeat, markAtNose, moveMark, newShipHand, shakeOf, shipFlightTune, type ShipFlightTune, type ShipLook } from './space/shipHand.ts';
 import { MOUSE_FLIGHT, aimCursor, circleRadius, coneClamp, flightTune, gunAim, hullRay, insideCircle, moveCursor, ringRadius, stickFromCursor, type Cursor, type FlightStick, type FlightTuneInput } from './space/mouseFlight';
 import { ZONE_TIER } from './space/roster';
 import { fillTaunt, pickLine } from './space/taunts';
@@ -718,6 +719,8 @@ import { censusOf, CNT, PASS, PERF, perf, PERF_SWITCHES, PERF_TUNE, PERF_WAIT_MS
 // The race drive's hatch, read before anything spawns or the garage sorts a vehicle: `localStorage['swg.race'] = '0'`
 // starts the session with the pass switched off, so nothing is built differently (src/vehicles/raceTune.ts).
 readRaceHatch(() => (typeof localStorage === 'undefined' ? null : localStorage.getItem('swg.race')));
+// How the player's ship is flown (src/space/shipHand.ts), read once the same way: 'mark' or 'cursor'.
+if (typeof localStorage !== 'undefined' && localStorage.getItem('swg.ship') === 'mark') SHIP_FLIGHT.handling = 'mark';
 // The landmarks' size rule at load: what this browser remembers of its switch (`landmarksKept`: on or off, as it was last set by hand),
 // read once, before any world is collected; with nothing remembered it is the quality's.
 try {
@@ -1770,6 +1773,24 @@ class App {
   private readonly flightCursor: Cursor = { x: 0, y: 0 };
   private readonly flightStick: FlightStick = { x: 0, y: 0, turn: 0 };
   private flightCursorOf: Vehicle | null = null;
+  /**
+   * The ship flown by pointing instead (`SHIP_FLIGHT.handling` 'mark', src/space/shipHand.ts): the pilot's hands and the flight
+   * under them, the views of it, and the target's turning, which the lead follows. Kept and written in place.
+   */
+  private readonly shipHand = newShipHand();
+  private readonly shipLook: ShipLook = { way: { x: 0, y: 0, z: 1 }, up: { x: 0, y: 1, z: 0 } };
+  private readonly shipShake = { x: 0, y: 0 };
+  private readonly shipBehind = new THREE.Quaternion();
+  private readonly shipSeat = new THREE.Quaternion();
+  private readonly shipLookM = new THREE.Matrix4();
+  private readonly shipLookX = new THREE.Vector3();
+  private readonly shipLookY = new THREE.Vector3();
+  private readonly shipLookZ = new THREE.Vector3();
+  private shipLookBack = 1;
+  private readonly leadVel = new THREE.Vector3();
+  private readonly leadAcc = new THREE.Vector3();
+  private readonly leadRel = new THREE.Vector3();
+  private leadVelOf: Vehicle | null = null;
   /** The guns aim through the cursor this frame (a ship in flight, the pointer locked, Alt not held). */
   private flightAiming = false;
   /**
@@ -9332,6 +9353,17 @@ class App {
        * all, with the cursor (half-heights from the boresight), the stick, and whether the guns aim through the cursor and
        * sit on the lead now.
        */
+      /**
+       * How the ship you fly is flown (src/space/shipHand.ts): `shipFlight({ handling: 'mark' })` for the mouse moving a mark in
+       * the world that the ship brings its nose to, over the flight in src/space/shipFlight.ts; `'cursor'` puts it back. Any dial
+       * with it by name (`bankDeg`, `tiltDeg`, `hold`, `keen`, `shake`...). `localStorage['swg.ship'] = 'mark'` starts a session so.
+       */
+      shipFlight: (opts: Partial<ShipFlightTune> = {}) => {
+        const tune = shipFlightTune(opts);
+        const h = this.shipHand;
+        const f = h.flight;
+        return { ...tune, flying: h.on, speed: Math.round(f.speed), lever: Number(f.lever.toFixed(2)), load: Number(f.load.toFixed(1)), leanDeg: Number((h.neck * 57.3).toFixed(1)) };
+      },
       flight: (opts: FlightTuneInput = {}) => ({ ...flightTune(opts), cursor: { ...this.flightCursor }, stick: { ...this.flightStick }, aiming: this.flightAiming, onLead: this.flightOnLead, range: Math.round(this.flightRange) }),
       /** Show an NPC pilot's line: `taunt('imperial', 'entercombat')` (a table that names you), `taunt('pirate', 'death')`. */
       taunt: (faction: ShipFaction = 'imperial', event: 'entercombat' | 'gothit' | 'hityou' | 'death' = 'entercombat') => {
@@ -22139,6 +22171,13 @@ class App {
       return;
     }
     this.altLooking = false;
+    if (ship?.airborne && this.shipHand.on && ship === (player.mounted ?? player.piloting) && !jumpView && !this.ride?.riding) {
+      this.placeFlownCamera(ship, dt);
+      this.showHull(ship, !this.cam.firstPerson || !!ship.cockpitFrame || (player.piloting === ship && this.bridgeHullInFlight));
+      this.followView = this.cam.firstPerson || this.jumpTunnel.shown ? 'other' : 'chase';
+      return;
+    }
+    if (this.shipLookBack !== 1 || this.shipWide) this.letGoFlownCamera();
     if (ship?.airborne) {
       this.cam.chase(input, dt, ship.pos, ship.attitude, ship.heading, 6 + ship.radius * 2.2, this.shipEyeLocal(ship, this.shipEye));
       // Seated in the cockpit the hull would fill the view unless a frame is drawn there; a bridge pilot keeps the rooms
@@ -22222,6 +22261,81 @@ class App {
     // The race view from outside takes the mask, any other view from outside is 'third'; first person and a conversation
     // over the shoulder keep the cut.
     if (!this.cam.firstPerson && !(this.talkNow || this.talkCam.blend > 0)) this.followView = raced ? 'race' : 'third';
+  }
+
+  /** A view's frame (its nose +Z, as a hull's) from the way it looks and its up, into `out`. */
+  private frameOfLook(look: ShipLook, out: THREE.Quaternion): THREE.Quaternion {
+    const z = this.shipLookZ.copy(look.way as THREE.Vector3);
+    const x = this.shipLookX.copy(look.up as THREE.Vector3).cross(z).normalize();
+    return out.setFromRotationMatrix(this.shipLookM.makeBasis(x, this.shipLookY.copy(z).cross(x), z));
+  }
+
+  /** The view has been widened by a ship flown by pointing, and is let back when it is flown no more. */
+  private shipWide = false;
+  private shipWider = 0;
+  private shipCloser = 0;
+  /**
+   * The view of a ship flown by pointing (src/space/shipHand.ts): from behind, near level while the ship leans in it and looking
+   * part of the way to the mark; from the seat, the hull's own frame with the pilot's head on a neck.
+   */
+  private placeFlownCamera(ship: Vehicle, dt: number): void {
+    const h = this.shipHand;
+    const look = this.shipLook;
+    lookBehind(h, look);
+    this.frameOfLook(look, this.shipBehind);
+    lookFromSeat(h, dt, look);
+    this.frameOfLook(look, this.shipSeat);
+    const eye = this.shipEyeW.copy(this.shipEyeLocal(ship, this.shipEye) ?? this.shipEye.set(0, 1, 0)).add(h.sway as THREE.Vector3).applyQuaternion(ship.attitude).add(ship.pos);
+    // A little further off on the boost, and a little wider with the speed.
+    this.shipLookBack += (1 + 0.16 * h.flight.burn - this.shipLookBack) * (1 - Math.exp(-dt / 0.25));
+    const wide = 5 * Math.min(1.2, h.flight.speed / Math.max(1, h.frame.top)) + 8 * h.flight.burn;
+    this.shipWider += (wide - this.shipWider) * (1 - Math.exp(-dt / 0.2));
+    // Looking closer, held: the right button, as an aim on foot.
+    this.shipCloser += ((this.input.held('altAttack') && this.input.locked ? SHIP_FLIGHT.closer : 0) - this.shipCloser) * (1 - Math.exp(-dt / 0.07));
+    const open = this.cam.baseFov + this.shipWider;
+    this.cam.speedFov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(open) / 2) / (1 + this.shipCloser))) - this.cam.baseFov;
+    this.shipWide = true;
+    shakeOf(h, dt, this.shipShake);
+    if (this.cam.flown(this.input, dt, ship.pos, this.shipBehind, this.shipSeat, eye, ship.heading, 6 + ship.radius * 2.2, 0.17, this.shipLookBack, this.shipShake.x, this.shipShake.y)) this.world.onCameraResized();
+  }
+  private letGoFlownCamera(): void {
+    this.shipLookBack = 1;
+    this.shipWide = false;
+    this.shipWider = this.shipCloser = 0;
+    this.cam.speedFov = 0;
+    const cam = this.cam.camera;
+    if (Math.abs(cam.fov - this.cam.baseFov) > 0.01) {
+      cam.fov = this.cam.baseFov;
+      cam.updateProjectionMatrix();
+      this.world.onCameraResized();
+    }
+  }
+
+  /**
+   * Where to aim at a target that is turning, for a ship flown by pointing: its turn is taken from how its velocity has changed,
+   * eased over a tenth of a second. Fills `shipAim`, `shipLead` and `shipLeadValid` as the plain lead does.
+   */
+  private leadOnTurn(t: Vehicle, pilot: Vehicle, own: { x: number; y: number; z: number }, speed: number, range: number, dt: number): void {
+    const v = t.body.linvel();
+    if (this.leadVelOf !== t) {
+      this.leadVelOf = t;
+      this.leadAcc.set(0, 0, 0);
+    } else if (dt > 0) {
+      const k = Math.min(1, dt / 0.1);
+      const a = this.leadAcc;
+      const was = this.leadVel;
+      a.x += ((v.x - was.x) / dt - a.x) * k;
+      a.y += ((v.y - was.y) / dt - a.y) * k;
+      a.z += ((v.z - was.z) / dt - a.z) * k;
+      // A hull that hits something, or is put down elsewhere, is not turning.
+      if (a.lengthSq() > 400 * 400) a.set(0, 0, 0);
+    }
+    this.leadVel.set(v.x, v.y, v.z);
+    const time = leadTurning(this.leadRel.copy(t.pos).sub(pilot.pos), this.leadVel, this.leadAcc, own, speed, SHIP_FLIGHT.leadTurn, this.shipAim);
+    if (time === null || time * speed >= range * 1.5) return;
+    this.shipLead.copy(this.shipAim).add(pilot.pos);
+    this.shipAim.normalize();
+    this.shipLeadValid = true;
   }
 
   /** How the passenger's view frames the hull of the trip it last framed, kept and written in place, and that trip. */
@@ -22655,9 +22769,24 @@ class App {
         this.flightCursor.x = 0;
         this.flightCursor.y = 0;
         this.flightCursorOf = pilot;
+        markAtNose(this.shipHand, pilot.attitude);
       }
       const steering = shipFlying && !this.hyperspace.drives(pilot);
-      if (steering) {
+      // Flown by pointing: the mouse moves a mark across the view, a pixel for a pixel. Looking round with Alt, it waits on the nose.
+      const byMark = SHIP_FLIGHT.handling === 'mark' && inFlight && !this.hyperspace.drives(pilot);
+      if (byMark) {
+        if (steering) {
+          const cam = this.cam.camera;
+          const k = (THREE.MathUtils.degToRad(cam.fov) / window.innerHeight) * this.cam.sensitivity * SHIP_FLIGHT.mouse;
+          moveMark(this.shipHand, input.mouseDX * k, (this.cam.invertY ? -input.mouseDY : input.mouseDY) * k, this.shipLookX.set(-1, 0, 0).applyQuaternion(cam.quaternion), this.shipLookY.set(0, 1, 0).applyQuaternion(cam.quaternion));
+        } else markAtNose(this.shipHand, pilot.attitude);
+        // Where the stick stands, for whoever asks: the hands' own, or, with a dock flying the ship, how hard they pull at it.
+        const away = this.shipHand.stepped ? -1 : handAway(this.shipHand, pilot.attitude, dt);
+        this.shipHand.stepped = false;
+        this.flightStick.x = away < 0 ? this.shipHand.input.stickX : away;
+        this.flightStick.y = away < 0 ? this.shipHand.input.stickY : 0;
+        this.flightStick.turn = Math.hypot(this.flightStick.x, this.flightStick.y);
+      } else if (steering) {
         const tanHalf = Math.tan(THREE.MathUtils.degToRad(this.cam.camera.fov) / 2);
         moveCursor(this.flightCursor, input.mouseDX, input.mouseDY, window.innerHeight / 2, this.cam.sensitivity, this.cam.invertY, tanHalf);
         stickFromCursor(this.flightCursor, tanHalf, this.flightStick);
@@ -22708,6 +22837,11 @@ class App {
         stickX: inFlight ? this.flightStick.x : undefined,
         stickY: inFlight ? this.flightStick.y : undefined,
       };
+      if (byMark) {
+        drive.hand = this.shipHand;
+        drive.pull = (input.held('jump') ? 1 : 0) - (input.held('crouch') ? 1 : 0);
+        drive.drift = input.held('brake');
+      }
       // A pod, or a bike in racing mode (the race drive, src/vehicles/raceDrive.ts). U switches a bike's mode (a pod has
       // none and says nothing; nothing else reads the key, and a ship's wings read it only for a ship). Space slides, the
       // roll keys lean, and in the race view the mouse moves a heading target held within a lead of the nose rather than
@@ -22961,7 +23095,9 @@ class App {
     const own = pilot.body.linvel();
     this.shipLeadValid = false;
     const t = this.shipTarget;
-    if (t) {
+    const byMark = SHIP_FLIGHT.handling === 'mark' && pilot.airborne;
+    if (byMark && t) this.leadOnTurn(t, pilot, own, speed, range, dt);
+    else if (t) {
       const tv = t.body.linvel();
       const rel = tmp2.copy(t.pos).sub(pilot.pos);
       const relVel = boltFrom.set(tv.x - own.x, tv.y - own.y, tv.z - own.z);
@@ -22982,12 +23118,15 @@ class App {
     // the hull), and cross where the target's lead is, or where the target is, or MOUSE_FLIGHT.convergeM out; within
     // MOUSE_FLIGHT.snapDeg of the lead they take it exactly. Allocates nothing. (The eye first: `eyes()` spends `tmp`.)
     this.flightOnLead = false;
+    // Near the lead, the mark goes along with it.
+    if (byMark) holdOn(this.shipHand, this.shipLeadValid && this.flightAiming ? t : null, this.shipAim);
     if (this.flightAiming) {
       const tanHalf = Math.tan(THREE.MathUtils.degToRad(this.cam.camera.fov) / 2);
       const eye = this.shipEyeWorld(pilot, this.flightEye) ?? this.flightEye.copy(pilot.pos);
       this.flightNose.set(0, 0, 1).applyQuaternion(pilot.group.quaternion);
       aimCursor(this.flightCursor, tanHalf, this.flightAimCursor);
       hullRay(this.flightAimCursor, tanHalf, this.flightRay).applyQuaternion(pilot.group.quaternion);
+      if (byMark) this.flightRay.copy(this.shipHand.mark as THREE.Vector3);
       const far = this.shipLeadValid ? eye.distanceTo(this.shipLead) : t ? eye.distanceTo(t.pos) : MOUSE_FLIGHT.convergeM;
       this.flightRange = Math.max(MOUSE_FLIGHT.nearestM, far);
       if (this.shipLeadValid) {
@@ -38469,7 +38608,9 @@ class App {
         const s = centred ? 1 : scale;
         fv.circle = circleRadius(tanHalf) * half * s;
         fv.ring = ringRadius(tanHalf) * half * s;
-        hullRay(this.flightCursor, tanHalf, p).applyQuaternion(q).multiplyScalar(range).add(eye).project(cam);
+        fv.free = SHIP_FLIGHT.handling === 'mark';
+        if (fv.free) p.copy(this.shipHand.mark as THREE.Vector3).multiplyScalar(range).add(eye).project(cam);
+        else hullRay(this.flightCursor, tanHalf, p).applyQuaternion(q).multiplyScalar(range).add(eye).project(cam);
         if (centred || projectedBehind(p.z, cam) || !Number.isFinite(p.x)) {
           fv.cx = this.flightCursor.x * half * s;
           fv.cy = this.flightCursor.y * half * s;
@@ -38477,7 +38618,7 @@ class App {
           fv.cx = p.x * halfW - fv.ox;
           fv.cy = -p.y * half - fv.oy;
         }
-        fv.inside = insideCircle(this.flightCursor, tanHalf);
+        fv.inside = fv.free ? Math.hypot(fv.cx, fv.cy) <= fv.circle : insideCircle(this.flightCursor, tanHalf);
         fv.turn = this.flightStick.turn;
         fv.onLead = this.flightOnLead && this.world.simulating;
         // The lead marker, in pixels from the middle of the window, and the hull's own numbers.

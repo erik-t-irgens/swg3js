@@ -234,6 +234,8 @@ export interface FlightView {
   onLead: boolean;
   /** The hull's own reckoning that the cursor is inside the aim circle. */
   inside: boolean;
+  /** The ship is flown by pointing (src/space/shipHand.ts): the cursor is a place to fly to, drawn where it is however far out. */
+  free: boolean;
   /** Where the lead marker shows, in pixels from the middle of the window, and whether it does. */
   leadX: number;
   leadY: number;
@@ -287,6 +289,7 @@ export function newFlightView(): FlightView {
     turn: 0,
     onLead: false,
     inside: true,
+    free: false,
     leadX: 0,
     leadY: 0,
     leadOn: false,
@@ -920,6 +923,7 @@ export class ShipHud {
     v.turn = view.turn;
     v.onLead = view.onLead;
     v.inside = view.inside;
+    v.free = view.free;
     v.leadX = view.leadX;
     v.leadY = view.leadY;
     v.leadOn = view.leadOn;
@@ -1136,7 +1140,14 @@ export class ShipHud {
     const d = (S.cursorSize / 2) * s;
     let px = bx + cx;
     let py = by + cy;
-    if (!inside) {
+    if (!inside && v.free) {
+      // A line from the circle out to where the nose is being sent.
+      const l = Math.max(1e-3, Math.hypot(cx, cy));
+      const ux = cx / l;
+      const uy = cy / l;
+      if (l > r + d + 9) c.line(bx + ux * (r + 4), by + uy * (r + 4), px - ux * (d + 4), py - uy * (d + 4), S.aimWidth * s, col.accent, 0.45);
+      this.op(1);
+    } else if (!inside) {
       const len2 = Math.max(1e-3, Math.hypot(cx, cy));
       const ux = cx / len2;
       const uy = cy / len2;

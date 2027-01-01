@@ -217,6 +217,44 @@ export class ThirdPersonCamera {
   }
 
   /**
+   * The view of a ship flown by pointing (src/space/shipHand.ts): behind it, in the frame `behind` eased over `lag` seconds and
+   * `back` times as far off, or from its seat at `eye`, looking as `seat` does. The widening with its speed is `speedFov`'s;
+   * answers whether the view's width changed, for the cascades to be fitted again.
+   */
+  flown(input: Input, dt: number, target: THREE.Vector3, behind: THREE.Quaternion, seat: THREE.Quaternion, eye: THREE.Vector3, heading: number, reach: number, lag: number, back: number, shakeX: number, shakeY: number): boolean {
+    this.orbitDistance = 0;
+    this.aimBlend += (0 - this.aimBlend) * 0.15;
+    this.zoom(input, dt);
+    this.yaw = heading + Math.PI;
+    this.pitch = this.firstPerson ? 0 : 0.32;
+    if (!this.chasing) {
+      this.chaseFrame.copy(behind);
+      this.chasing = true;
+    }
+    this.chaseFrame.slerp(behind, 1 - Math.exp(-dt / lag)).normalize();
+    this.chaseClear = Infinity;
+    if (this.firstPerson) {
+      this.camera.position.copy(eye);
+      this.camera.quaternion.copy(seat).multiply(FLIP);
+    } else {
+      const distance = reach * (0.35 + this.distance / 12) * back;
+      this.camera.position.copy(target).add(chaseOffset.set(0, distance * CHASE_RISE, -distance).applyQuaternion(this.chaseFrame));
+      this.camera.quaternion.copy(this.chaseFrame).multiply(FLIP).multiply(chaseTilt);
+    }
+    if (shakeX || shakeY) this.camera.quaternion.multiply(shakeQuat.setFromEuler(shakeEuler.set(shakeX, shakeY, 0)));
+    this.focus.copy(target);
+    const fov = this.baseFov + this.speedFov;
+    const wider = Math.abs(this.camera.fov - fov) > 0.01;
+    if (wider) {
+      this.camera.fov = fov;
+      this.camera.updateProjectionMatrix();
+    }
+    this.speedFovShown = this.speedFov > 0;
+    this.applyShake(dt);
+    return wider;
+  }
+
+  /**
    * Seated in a ship's cockpit, not flying: at the eye, looking down the hull's nose and turned with it. The wheel still
    * zooms out, unless `zoom` is false (the frame on which the orbit has just zoomed in, drawn here instead).
    */

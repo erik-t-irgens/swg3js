@@ -18,6 +18,8 @@ import { HIT_CRASH, HIT_SCRAPE } from './raceMath.ts';
 import { shellOf, solidParts, type SolidPart } from './hullShapes.ts';
 import { forgetShell, insideShell, SHELL_FLAGS, SHELL_STILL, SHELLED, shellOn, shutIn, shutInBy, type Shelled } from './shells.ts';
 import { WAY_ROW, WayIn } from './wayIn.ts';
+import { FLIGHT_TUNE, airframe, stepFlight } from '../space/shipFlight.ts';
+import { SHIP_FLIGHT, leanShare, markAtNose, slowHand, stepHand, stepHandSlow, takeShip, tellHand, turnHand, type ShipHand } from '../space/shipHand.ts';
 
 /**
  * A vehicle's hull meets everything but the ground: the springs hold it off the terrain from
@@ -109,6 +111,14 @@ export interface DriveInput {
   pitch?: number;
   /** The repair key held (a race-driven hull's engines, src/vehicles/drivetrain.ts). */
   repair?: boolean;
+  /**
+   * A ship flown by pointing (src/space/shipHand.ts): the pilot's hands, whose mark the ship brings its nose to, over the
+   * flight in src/space/shipFlight.ts. The stick is then theirs and `stickX` and `stickY` are not read; `pull` is the stick
+   * hard back (1) or hard forward (-1), and `drift` lets the tail go. Absent, `flyShip` flies as it always has.
+   */
+  hand?: ShipHand;
+  pull?: number;
+  drift?: boolean;
 }
 
 export interface VehicleSpec {
@@ -3885,6 +3895,71 @@ export class Vehicle {
     this.onUpdate?.(dt, this, drive);
   }
 
+  /** Who flies this hull by pointing this step, and the last who did, let go of when nobody does. */
+  private handOn: ShipHand | null = null;
+  private handNow(drive: DriveInput | null): ShipHand | null {
+    const hand = drive?.hand ?? null;
+    if (this.handOn !== hand) {
+      if (this.handOn) this.handOn.on = false;
+      if (hand) hand.on = false;
+      this.handOn = hand;
+    }
+    return hand;
+  }
+
+  /**
+   * A step of the flight of src/space/shipFlight.ts under the pilot's hands, or of their hands alone over the flight below.
+   * Slow, hovering, landing, in a jump, in a hit's moment or let out of a tight place, the flight below has the ship and the
+   * hands only hold its stick; past `SHIP_FLIGHT.slow` the new one takes it up at the speed and the attitude it has. Whether
+   * it flew: then `attitude`, `spin`, `cruise` and `speed` are its, and its velocity is the hands' `flight.vel`.
+   */
+  private flyByHand(hand: ShipHand, drive: DriveInput, dt: number): boolean {
+    const s = this.spec;
+    const a = this.attitude;
+    const pull = drive.pull ?? 0;
+    const numbers = this.handNumbers;
+    const fast = this.cruise > SHIP_FLIGHT.slow * (hand.on ? 0.7 : 1) && this.jumpCruise === null && this.hitCooldown <= 0 && !this.outTurn;
+    if (!fast) {
+      hand.on = false;
+      // Space and X pitch it as they always have, and the mark goes with the nose.
+      if (pull) markAtNose(hand, a);
+      stepHandSlow(hand, a, this.spin, s.turnRate * 1.5, s.inertia ?? 0.5, dt);
+      return false;
+    }
+    const wing = wingTopFactor(this.wingOpenFactor, this.wings.progress);
+    numbers.maxSpeed = s.maxSpeed * wing;
+    numbers.boostSpeed = s.boostSpeed * wing;
+    numbers.accel = s.accel;
+    numbers.brake = s.brake;
+    numbers.turnRate = s.turnRate;
+    numbers.inertia = s.inertia ?? 0.5;
+    const frame = airframe(numbers, this.space, hand.frame);
+    const f = hand.flight;
+    const air = this.space ? 0 : 1;
+    if (!hand.on) takeShip(hand, a, tmp2.set(0, 0, 1).applyQuaternion(a).multiplyScalar(this.cruise), this.spin, this.cruise / Math.max(1, frame.top), (drive.throttle ?? 0) > 0);
+    // Whatever took speed off the hull since (a hit, a wall scraped) took it off the way it goes.
+    else if (this.cruise < hand.told - 0.01) slowHand(hand, this.cruise / Math.max(0.01, hand.told));
+    const i = hand.input;
+    i.throttle = drive.throttle;
+    i.boost = drive.boost;
+    i.drift = drive.drift ?? false;
+    const lean = (SHIP_FLIGHT.bankDeg * Math.PI / 180) * leanShare(s.bounds.max[2] - s.bounds.min[2], (s.maxSpeed < 120));
+    // In small steps whatever the frame's length, so it flies the same at any frame rate.
+    const n = Math.max(1, Math.ceil(dt * 120));
+    const d = dt / n;
+    for (let k = 0; k < n; k++) {
+      stepHand(hand, d, air, pull, drive.steer, FLIGHT_TUNE.grip);
+      stepFlight(f, frame, i, d, air, lean);
+    }
+    a.set(f.q.x, f.q.y, f.q.z, f.q.w);
+    this.spin.set(f.spin.x, f.spin.y, f.spin.z);
+    this.cruise = f.speed;
+    this.speed = f.speed;
+    hand.on = true;
+    return true;
+  }
+  private readonly handNumbers = { maxSpeed: 0.5, boostSpeed: 0.5, accel: 0.5, brake: 0.5, turnRate: 0.5, inertia: 0.5 };
+
   /**
    * A ship's flight, a first model: W builds speed and S bleeds it, the stick (the mouse's cursor)
    * turns and pitches the ship, A/D roll; the body is flown by hand (no gravity, its velocity
@@ -3925,6 +4000,9 @@ export class Vehicle {
       if (this.blowWith) this.restOfBlow(physics);
     }
     this.commandedValid = false;
+    // A ship flown by pointing (src/space/shipHand.ts): what it goes at is that flight's own, so the keys below do not write it.
+    const hand = this.handNow(drive);
+    const handCruise = this.cruise;
     this.leftFor = drive || this.justHit > 0 ? 0 : Math.max(0, this.leftFor - this.cruise * dt);
     const left = this.leftFor > 0;
     // Space has the room for twice the speed the ground shows.
@@ -3955,6 +4033,7 @@ export class Vehicle {
     else if (throttle === 0 && drive && drive.cruise === undefined && lowered) this.cruise = Math.max(top, this.cruise - s.brake * dt);
     // Down to the top: nothing left to ease.
     if (this.cruise <= top) this.easeFrom = 0;
+    if (hand && (hand.on || handCruise > SHIP_FLIGHT.slow)) this.cruise = handCruise;
     if (this.outTurn) {
       // Let out of a tight place with the stick still over: it comes a quarter round first, or it would fly straight in again.
       const same = this.attitude.dot(this.nowhereTurn);
@@ -3992,7 +4071,9 @@ export class Vehicle {
     // pitch, and nothing levels it out: it can fly on its back and loop.
     const rate = s.turnRate;
     const stick = this.stick;
-    if (drive?.stickX !== undefined) {
+    const byHand = hand !== null && this.flyByHand(hand, drive!, dt);
+    if (hand) stick.set(hand.input.stickX, byHand && hand.input.pull ? -hand.input.pull : hand.input.stickY);
+    else if (drive?.stickX !== undefined) {
       stick.set(THREE.MathUtils.clamp(drive.stickX, -1, 1), THREE.MathUtils.clamp(drive.stickY ?? 0, -1, 1));
     } else {
       const centre = Math.min(1, 2.5 * dt);
@@ -4006,16 +4087,18 @@ export class Vehicle {
     // A roll answers twice as quickly as a turn: the hull spins about its long axis more readily than it swings.
     const easeRoll = Math.min(1, (2 * dt) / Math.max(0.05, s.inertia ?? 0.5));
     const spin = this.spin;
-    spin.y += (wantYaw - spin.y) * ease;
-    spin.x += (wantPitch - spin.x) * ease;
-    spin.z += (wantRoll - spin.z) * easeRoll;
-    const yawDelta = spin.y * dt;
-    const pitchDelta = spin.x * dt;
-    const rollDelta = spin.z * dt;
     const a = this.attitude;
-    if (yawDelta) a.multiply(qTmp.setFromAxisAngle(AXIS_Y, yawDelta));
-    if (pitchDelta) a.multiply(qTmp.setFromAxisAngle(AXIS_X, pitchDelta));
-    if (rollDelta) a.multiply(qTmp.setFromAxisAngle(AXIS_Z, rollDelta));
+    if (!byHand) {
+      spin.y += (wantYaw - spin.y) * ease;
+      spin.x += (wantPitch - spin.x) * ease;
+      spin.z += (wantRoll - spin.z) * easeRoll;
+      const yawDelta = spin.y * dt;
+      const pitchDelta = spin.x * dt;
+      const rollDelta = spin.z * dt;
+      if (yawDelta) a.multiply(qTmp.setFromAxisAngle(AXIS_Y, yawDelta));
+      if (pitchDelta) a.multiply(qTmp.setFromAxisAngle(AXIS_X, pitchDelta));
+      if (rollDelta) a.multiply(qTmp.setFromAxisAngle(AXIS_Z, rollDelta));
+    }
     fwd.set(0, 0, 1).applyQuaternion(a);
     // A light hand near the ground and the ceiling: within a few seconds of the ground on the
     // present course the nose is eased toward the horizon, gently and only while the stick is
@@ -4045,6 +4128,8 @@ export class Vehicle {
           qTmp.setFromAxisAngle(axis.normalize(), angle);
           a.premultiply(qTmp);
           fwd.set(0, 0, 1).applyQuaternion(a);
+          // The light hand turns the way a pointed ship goes, and the mark with it, or its pilot's hand would bring it back.
+          if (hand) turnHand(hand, qTmp, byHand);
         }
       }
     }
@@ -4073,7 +4158,8 @@ export class Vehicle {
       return false;
     }
     a.normalize();
-    tmp.copy(fwd).multiplyScalar(this.cruise);
+    if (byHand) tmp.copy(hand.flight.vel as THREE.Vector3);
+    else tmp.copy(fwd).multiplyScalar(this.cruise);
     // Slow, the ship holds a few metres up; with the throttle off it settles down and lands.
     // Space has no ground: its procedural ground is a plane at the zone's base, 3 km down, never built but still what
     // `groundAt` answers, and holding a slow ship over it or stopping a sinking one there made an invisible floor with
@@ -4106,6 +4192,8 @@ export class Vehicle {
       this.commanded.copy(tmp);
       this.commandedValid = true;
       this.leftWith = Math.sqrt(tmp.x * tmp.x + tmp.y * tmp.y + tmp.z * tmp.z);
+      // What was asked of the engine is what the flight goes on from: a wall it is held along, a floor, the most a body moves.
+      if (byHand) tellHand(hand, a, tmp, this.cruise);
     }
     body.setAngvel({ x: 0, y: 0, z: 0 }, true);
     this.keepOffShells(dt, physics);
