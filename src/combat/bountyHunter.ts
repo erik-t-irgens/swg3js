@@ -1,10 +1,12 @@
 import * as THREE from 'three';
 import { combatSounds, COMBAT_TUNE } from '../audio/combatSounds';
 import { RAPIER } from '../core/physics';
-import { gunTypeFor, type FireMode, type GunProfile } from './guns';
+import { ENGINE_UNIT, groundBoltSpeed, gunTypeFor, type FireMode, type GunProfile } from './guns';
+import { GUN_RULES, GunHand, GunKick, headWorth, isHead, newGunFor, newSight, worth, type Feel, type GunSight, type NewGun } from './gunRules.ts';
 import { layScar, marksHold, scarFamilyOf } from './scars.ts';
 import { boltColour } from './boltLight.ts';
-import type { BoltFrame } from './bolts';
+import type { Bolt, BoltFrame } from './bolts';
+import type { WeaponDef } from '../player/weapons';
 import type { Hittable, Kit, KitContext, KitSlot, Living, Resource } from './kit';
 import type { EffectHandle, ParticleEffects } from '../world/particles';
 import { plumeNoiseFrequency, type HeatPlumeSink } from '../world/heatSources';
@@ -235,6 +237,7 @@ export class BountyHunterKit implements Kit {
 
   /** How charged the held shot is, 0 to 1, for the HUD; 0 when nothing charges. */
   charge(): number {
+    if (this.fresh && this.hand) return this.hand.charging ? this.hand.charge : 0;
     if (!this.charging || !this.lastProfile) return 0;
     const mode = this.charging === 'primary' ? this.lastProfile.primary : this.lastProfile.alt;
     return mode?.charge ? Math.min(1, this.chargeTime / mode.charge.time) : 0;
@@ -248,7 +251,151 @@ export class BountyHunterKit implements Kit {
   profile(ctx: KitContext): GunProfile {
     const def = ctx.player.equipped.right;
     const cls = def ? def.class : ctx.player.gunClass;
+    const fresh = this.freshOf(def, cls);
+    if (fresh) return ctx.player.stats.gunFrom(fresh.profile);
     return ctx.player.stats.gun(gunTypeFor(def, cls));
+  }
+
+  // --- the new gun rules (`gunRules.ts`, `GUN_RULES.on`): nothing below is asked anything with the switch off ---------
+  /** The new gun in hand, or null for one under the game's own rules; what it keeps of itself, as every gun used does on the back. */
+  private fresh: NewGun | null = null;
+  private hand: GunHand | null = null;
+  private readonly hands = new Map<NewGun, GunHand>();
+  private readonly kick = new GunKick();
+  private readonly seen = newSight();
+  private readonly refire = { primary: 1, alt: 1 };
+  /** Where a guided rocket is steered to, and how many frames it is still told for. */
+  private readonly guide = { pos: new THREE.Vector3(), dead: true };
+  private guided: Bolt | null = null;
+  /** The last answer, by what was asked: a name is not read again every frame. */
+  private askedDef: WeaponDef | null = null;
+  private askedCls = '';
+  private askedGen = -1;
+  private answer: NewGun | null = null;
+  private freshOf(def: WeaponDef | null, cls: Parameters<typeof newGunFor>[1]): NewGun | null {
+    if (!GUN_RULES.on) return null;
+    if (def !== this.askedDef || cls !== this.askedCls || this.askedGen !== GUN_RULES.gen) {
+      this.askedDef = def;
+      this.askedCls = cls;
+      this.askedGen = GUN_RULES.gen;
+      this.answer = newGunFor(def, cls);
+    }
+    return this.answer;
+  }
+
+  /** What the display shows of a new gun; null under the game's own rules. */
+  sight(): GunSight | null {
+    return this.fresh && this.hand && !this.fistsWanted ? this.seen : null;
+  }
+
+  /** The new gun in hand taken up or put away, and every gun used cooled `dt` seconds on. */
+  private stepHands(ctx: KitContext): void {
+    const { dt, player, cam } = ctx;
+    const def = player.equipped.right;
+    const fresh = this.freshOf(def, def ? def.class : player.gunClass);
+    if (fresh !== this.fresh) {
+      this.hand?.putAway();
+      this.fresh = fresh;
+      this.hand = null;
+      if (fresh) {
+        this.hand = this.hands.get(fresh) ?? new GunHand(fresh);
+        this.hands.set(fresh, this.hand);
+        this.hand.takeUp();
+      }
+      cam.aimZoom = fresh ? fresh.zoom : 1;
+    }
+    if (this.hands.size === 0) return;
+    for (const h of this.hands.values()) h.step(dt);
+    this.kick.step(dt);
+    if (this.kick.lift !== 0 || this.kick.turn !== 0) {
+      cam.pitch -= this.kick.lift;
+      cam.yaw += this.kick.turn;
+    }
+    // A guided rocket goes where the view points for as long as its launcher is in hand, and straight on without it.
+    const g = this.guided;
+    if (g) {
+      if (!this.fresh?.primary.guided || g.age >= g.life || player.aboard) {
+        this.guide.dead = true;
+        this.guided = null;
+      } else {
+        this.aim(ctx);
+        // (A bolt turns to 0.8 m over the place it is given.)
+        this.guide.pos.copy(end).y -= 0.8;
+      }
+    }
+  }
+
+  /** The two triggers of a new gun this frame, and what the display is told of it. */
+  private shootNew(ctx: KitContext, gun: GunProfile, primary: boolean, alt: boolean, onFoot: boolean): void {
+    const { dt, player, cam, effects, input } = ctx;
+    const h = this.hand!;
+    const f = this.fresh!;
+    h.aim += ((player.aiming ? 1 : 0) - h.aim) * (1 - Math.exp(-dt / 0.07));
+    h.still += ((player.moving ? 0 : 1) - h.still) * (1 - Math.exp(-dt / 0.15));
+    // (The saber throw's key, which nothing reads with a gun in hand, as the saber's style key sorts the placeholder blaster.)
+    if (onFoot && input.pressedAction('saberThrow')) h.coolNow();
+    this.refire.primary = gun.primary.fireTime;
+    this.refire.alt = gun.alt?.fireTime ?? 1;
+    for (let i = 0; i < 8; i++) {
+      const which = h.pull(i === 0 ? dt : 0, primary, alt, this.refire);
+      if (!which) break;
+      const mode = which === 'primary' ? gun.primary : gun.alt!;
+      const feel = which === 'primary' ? f.primary : f.alt!;
+      const level = mode.kind === 'charge' ? h.charge : 0;
+      h.charge = 0;
+      this.fire(ctx, gun, mode, level, feel);
+      h.fired(feel);
+      this.kick.add(feel.kick * (mode.kind === 'charge' ? 0.55 + 0.45 * level : 1) * (0.5 + 0.5 * player.postureSpread), Math.random());
+      if (feel.shove) player.vel.addScaledVector(tmp2.copy(aimDir).setY(0).normalize(), -feel.shove);
+    }
+    if (h.charging) {
+      const mode = h.charging === 'primary' ? gun.primary : gun.alt!;
+      player.muzzle(tmp);
+      effects.flash(tmp, this.shotColour(ctx.player, mode), 2 + 10 * h.charge, 4, 0.06);
+    }
+    const s = this.seen;
+    const open = h.stray(f.primary, gun.primary.spread, gun.primary.aimSpread, player.postureSpread) + (gun.primary.pellets ? (gun.primary.pelletSpread ?? 0) : 0);
+    s.open = Math.tan((open * Math.PI) / 180) / Math.tan((cam.camera.fov * Math.PI) / 360);
+    s.heat = h.heat;
+    s.vent = h.ventT >= 0 ? h.vented : -1;
+    s.from = h.from;
+    s.to = h.to;
+    s.rounds = h.rounds;
+    s.most = f.rounds;
+    s.load = h.load > 0 ? 1 - h.load / Math.max(0.01, f.reload) : -1;
+  }
+
+  /** How much harder or softer a shot of a new gun lands on what it struck: how far it came, a head, a droid. */
+  private landed(feel: Feel, target: Hittable | null, x: number, y: number, z: number, left: THREE.Vector3): number {
+    let k = worth(feel, Math.hypot(x - left.x, y - left.y, z - left.z));
+    if (!target) return k;
+    const t = target as Hittable & { key?: number; humanoid?: boolean; entry?: { kind?: string } };
+    // A head is a person's: a fighter's, or a body's on the humanoid skeleton. (A turret and a hull have no key, and no head.)
+    if (typeof t.key === 'number' && t.humanoid !== false && isHead(y, t.pos.y, t.halfHeight)) k *= headWorth(feel);
+    if (feel.droid && t.entry?.kind === 'droid') k *= feel.droid;
+    return k;
+  }
+
+  /** An ion bolt that has met a droid jumps on to the next one near it. */
+  private ionJump(ctx: KitContext, feel: Feel, mode: FireMode, struck: Hittable): void {
+    const droid = (t: Hittable) => (t as { entry?: { kind?: string } }).entry?.kind === 'droid';
+    if (!feel.jump || !droid(struck)) return;
+    let next: Living | null = null;
+    let best = feel.jump;
+    for (const c of this.targets(ctx)) {
+      if (c === struck || c.dead || !droid(c)) continue;
+      const d = c.pos.distanceTo(struck.pos);
+      if (d < best) {
+        best = d;
+        next = c;
+      }
+    }
+    if (!next) return;
+    tmp.copy(struck.pos).y += struck.halfHeight;
+    tmp2.copy(next.pos).y += next.halfHeight;
+    ctx.bolts.beam(tmp, tmp2, mode.color, 0.2, 0.8);
+    strikeAs('gun', next, mode.damage * (feel.droid ?? 1), struck.pos, 0, ctx.world.playerTarget);
+    if (mode.stun) next.stun?.(mode.stun);
   }
 
   /** What a grenade's cooldown is times, as the player's progress makes it; written every update, read by the display between them. */
@@ -292,6 +439,7 @@ export class BountyHunterKit implements Kit {
     this.grenadeCooldown = player.stats.grenadeCooldown;
     this.aimStill = player.aiming && !player.moving ? this.aimStill + dt : 0;
 
+    this.stepHands(ctx);
     const gun = this.profile(ctx);
     if (gun !== this.lastProfile) {
       this.charging = null;
@@ -312,8 +460,11 @@ export class BountyHunterKit implements Kit {
       const primary = onFoot && input.held('attack');
       const alt = onFoot && input.held('altFire');
       let heldNow = false;
-      heldNow = this.trigger(ctx, gun, gun.primary, primary, 'primary') || heldNow;
-      if (gun.alt) heldNow = this.trigger(ctx, gun, gun.alt, alt && !primary, 'alt') || heldNow;
+      if (this.fresh) this.shootNew(ctx, gun, primary, alt, onFoot);
+      else {
+        heldNow = this.trigger(ctx, gun, gun.primary, primary, 'primary') || heldNow;
+        if (gun.alt) heldNow = this.trigger(ctx, gun, gun.alt, alt && !primary, 'alt') || heldNow;
+      }
       if (!heldNow) this.stopHeld(ctx);
     }
 
@@ -602,9 +753,9 @@ export class BountyHunterKit implements Kit {
    * One shot of a mode: from the muzzle at the crosshair, scattered by the mode's spread (less aimed and
    * in a steadier posture), as many bolts as it fires at once, at the charge's damage; a hitscan mode
    * lands at once, a bolt flies with its drop, bounces or homing, and where it lands its blast and its
-   * burn, stun or freeze reach what it struck.
+   * burn, stun or freeze reach what it struck. `feel` is a new gun's (`gunRules.ts`), whose stray, reach and heads are its own.
    */
-  private fire(ctx: KitContext, gun: GunProfile, mode: FireMode, charge: number): void {
+  private fire(ctx: KitContext, gun: GunProfile, mode: FireMode, charge: number, feel: Feel | null = null): void {
     const { player, effects, world } = ctx;
     this.aim(ctx);
     // The pistol's charge climbs in five steps, as the game's does; a sniper's climbs smoothly.
@@ -614,6 +765,9 @@ export class BountyHunterKit implements Kit {
     // Aimed and still for a breath, a shot's aimed spread takes the steady share (Marksmanship 25; exactly 1 until then).
     const steady = player.aiming && this.aimStill >= PROGRESS_RULES.core.marksmanship.steadyAfter ? player.stats.steady : 1;
     const base = ((player.aiming ? mode.aimSpread : mode.spread) * player.postureSpread * steady * Math.PI) / 180;
+    const strayed = feel ? (this.hand!.stray(feel, mode.spread, mode.aimSpread, player.postureSpread, steady) * Math.PI) / 180 : base;
+    // Where a new gun's shot left from: how far it has come is asked where it lands.
+    const left = feel ? muzzle.clone() : null;
     side.crossVectors(aimDir, UP).normalize();
     lift.crossVectors(side, aimDir);
     const fx = player.equipped.right?.fx;
@@ -627,12 +781,17 @@ export class BountyHunterKit implements Kit {
     for (let i = 0; i < count; i++) {
       shotDir.copy(aimDir);
       if (mode.fan && count > 1) shotDir.addScaledVector(side, Math.tan(((i - (count - 1) / 2) * (mode.pelletSpread ?? 4) * Math.PI) / 180));
-      const s = base + (mode.pellets && !mode.fan ? ((mode.pelletSpread ?? 0) * Math.PI) / 180 : 0);
-      if (s > 0) shotDir.addScaledVector(side, Math.tan((Math.random() * 2 - 1) * s)).addScaledVector(lift, Math.tan((Math.random() * 2 - 1) * s));
+      const s = strayed + (mode.pellets && !mode.fan ? ((mode.pelletSpread ?? 0) * Math.PI) / 180 : 0);
+      if (feel && s > 0) {
+        // Evenly over a disc, and a scatter gun's shards spread out over theirs rather than bunched where chance has them.
+        const r = count > 1 ? s * Math.sqrt((i + Math.random()) / count) : s * Math.sqrt(Math.random());
+        const a = count > 1 ? i * 2.4 + Math.random() : Math.random() * Math.PI * 2;
+        shotDir.addScaledVector(side, Math.tan(r * Math.cos(a))).addScaledVector(lift, Math.tan(r * Math.sin(a)));
+      } else if (s > 0) shotDir.addScaledVector(side, Math.tan((Math.random() * 2 - 1) * s)).addScaledVector(lift, Math.tan((Math.random() * 2 - 1) * s));
       shotDir.normalize();
-      if (mode.speed <= 0) this.hitscan(ctx, gun, mode, muzzle, shotDir, damage, level);
+      if (mode.speed <= 0) this.hitscan(ctx, gun, mode, muzzle, shotDir, damage, level, feel);
       else {
-        ctx.bolts.fire(muzzle, shotDir, {
+        const bolt: Bolt = ctx.bolts.fire(muzzle, shotDir, {
           owner: 'player',
           source: ctx.world.playerTarget,
           exclude: this.excludeOf(ctx),
@@ -642,11 +801,13 @@ export class BountyHunterKit implements Kit {
           color: mode.color,
           size: mode.size * (mode.charge && !mode.charge.bolts ? 0.8 + level * 0.6 : 1),
           push: mode.push,
-          life: 8,
+          // (A shot that does no harm is a stun's, and goes no further than it reaches.)
+          life: feel && mode.damage <= 0 ? feel.far / Math.max(1, groundBoltSpeed(mode.speed, ENGINE_UNIT)) : 8,
+          solid: feel?.solid,
           projectile: own,
           gravity: mode.gravity,
           bounces: mode.bounces,
-          homing: mark ? { pos: mark.pos, dead: mark.dead } : null,
+          homing: feel?.guided ? this.guide : mark ? { pos: mark.pos, dead: mark.dead } : null,
           sound: gunSound,
           // The mark it leaves where it stops: the gun's own type first, its weapon effect family
           // second (`scarFamilyOf`). A rocket leaves a char, a slugthrower a pit, a flame gun soot
@@ -656,8 +817,18 @@ export class BountyHunterKit implements Kit {
           onHit: (p, target) => {
             if (mode.splash) this.blast(ctx, p, mode.splash.damage, mode.splash.radius, kind, mode);
             if (target) this.afflict(ctx, target, mode);
+            if (feel) {
+              // Written on the bolt before its blow is struck, once: one a blade has turned is the blade's.
+              if (!bolt.reflected) bolt.damage *= this.landed(feel, target, p.x, p.y, p.z, left!);
+              if (target) this.ionJump(ctx, feel, mode, target);
+            }
           },
         });
+        if (feel?.guided) {
+          this.guide.pos.copy(end).y -= 0.8;
+          this.guide.dead = false;
+          this.guided = bolt;
+        }
       }
     }
     // The client's own muzzle flash when the pack has it, and the pooled light either way (at the muzzle in the world).
@@ -675,7 +846,7 @@ export class BountyHunterKit implements Kit {
   }
 
   /** A shot that lands the instant it is fired: what the line meets is hurt, and the line is drawn as a fading beam. */
-  private hitscan(ctx: KitContext, profile: GunProfile, mode: FireMode, at: THREE.Vector3, along: THREE.Vector3, damage: number, level: number): void {
+  private hitscan(ctx: KitContext, profile: GunProfile, mode: FireMode, at: THREE.Vector3, along: THREE.Vector3, damage: number, level: number, feel: Feel | null = null): void {
     const { player, world, physics, effects } = ctx;
     const room = player.aboard;
     const ray = new RAPIER.Ray(at, along);
@@ -701,6 +872,7 @@ export class BountyHunterKit implements Kit {
     // Where the line landed, by the same rules a bolt's landing takes.
     const gun = combatSounds.gunOf(player.equipped.right);
     if (target) {
+      if (feel) damage *= this.landed(feel, target, end.x, end.y, end.z, at);
       tmp.copy(at);
       strikeAs(strikeKindOf(profile), target, damage, tmp, mode.push * (1 + level), world.playerTarget);
       this.afflict(ctx, target, mode);

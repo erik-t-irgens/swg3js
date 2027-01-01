@@ -104,6 +104,15 @@ export class ThirdPersonCamera {
    */
   aimRate = 0.15;
   private aimBlend = 0;
+  /** How much closer the gun in hand sees when it is aimed (`gunRules.ts`), or 1: fourteen degrees narrower over the shoulder, as it always was. */
+  aimZoom = 1;
+  private zoomShown = false;
+  /** How much narrower the view is for aiming just now (degrees). */
+  private aimNarrow(): number {
+    if (this.aimZoom <= 1) return 14 * this.aimBlend;
+    const half = (this.baseFov * Math.PI) / 360;
+    return (this.baseFov - (Math.atan(Math.tan(half) / this.aimZoom) * 360) / Math.PI) * this.aimBlend;
+  }
   /** How far the aimed camera has eased in, 0 to 1: the effects narrow with it, not with the key. */
   get aimAmount(): number {
     return this.aimBlend;
@@ -426,7 +435,8 @@ export class ThirdPersonCamera {
    */
   update(input: Input, target: THREE.Vector3, blocked: CameraBlocker | null, dt = 1 / 60, eyes: THREE.Vector3 | null = null, scale = 1, eyeHeight = EYE_HEIGHT, eyeAhead = 0.12): void {
     if (input.locked) {
-      const k = 0.0025 * this.sensitivity;
+      // (Seen closer, the mouse turns the view by as much less, so a thing is as easy to stay on.)
+      const k = 0.0025 * this.sensitivity * (this.aimZoom > 1 ? 1 + (1 / this.aimZoom - 1) * this.aimBlend : 1);
       this.yaw -= input.mouseDX * k;
       this.pitch = clamp(this.pitch + input.mouseDY * k * (this.invertY ? -1 : 1), this.firstPerson ? -1.4 : -1.25, 1.4);
     }
@@ -472,8 +482,11 @@ export class ThirdPersonCamera {
       this.orbitDistance = 0;
       // The race view's widening, here too, and the base written back once it has gone: with none ever (anything but
       // a vehicle racing) this writes nothing, as first person never has.
-      if (this.speedFov > 0 || this.speedFovShown) {
-        const fov = this.baseFov + this.speedFov;
+      // (And a gun's own narrowing, `aimZoom`, which is as good through the eyes as over the shoulder.)
+      const closer = this.aimZoom > 1 && this.aimBlend > 0.001;
+      if (this.speedFov > 0 || this.speedFovShown || closer || this.zoomShown) {
+        const fov = this.baseFov + this.speedFov - (closer ? this.aimNarrow() : 0);
+        this.zoomShown = closer;
         if (Math.abs(this.camera.fov - fov) > 0.01) {
           this.camera.fov = fov;
           this.camera.updateProjectionMatrix();
@@ -485,7 +498,7 @@ export class ThirdPersonCamera {
     }
 
     // Narrowed while aiming, and widened by the race view at speed (`speedFov`, nought everywhere else).
-    const fov = this.baseFov + this.speedFov - 14 * this.aimBlend;
+    const fov = this.baseFov + this.speedFov - this.aimNarrow();
     this.speedFovShown = this.speedFov > 0;
     if (Math.abs(this.camera.fov - fov) > 0.01) {
       this.camera.fov = fov;

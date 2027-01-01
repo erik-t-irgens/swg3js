@@ -76,6 +76,7 @@ import { BLOCK_EYE, JKA_UNIT, LUNGE_PUSH, NPC_SABER_TUNE, NpcSaber, alongFacing,
 import { keepNearestGlow } from '../combat/bladeLights';
 import { Ragdoll } from '../combat/ragdoll';
 import { GUNS, gunTypeFor, type GunProfile } from '../combat/guns';
+import { npcGun } from '../combat/gunRules.ts';
 import { scarFamilyOf } from '../combat/scars.ts';
 import type { Bolt, Bolts } from '../combat/bolts';
 import type { Effects } from '../combat/effects';
@@ -1258,7 +1259,7 @@ export class Npc implements Living, ErrandBody, NpcSubject {
       this.blades = blades;
       this.blade.onClash = this.bladeClashed;
     } else if (this.arm === 'gun') {
-      this.gun = GUNS[gunTypeFor(def, def.class)];
+      this.gun = npcGun(GUNS[gunTypeFor(def, def.class)], def.id);
       this.findGunPoses(rig, def);
     } else {
       // A sword, an axe or a club: its reach is the far end of the model's longest extent, which is

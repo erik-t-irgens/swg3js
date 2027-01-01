@@ -14,6 +14,7 @@
 // encounter's payout that crosses no whole rating moves no stat, makes no object and bumps no version.
 
 import { GUNS, type FireMode, type GunProfile, type GunType } from '../combat/guns.ts';
+import { GUN_RULES } from '../combat/gunRules.ts';
 import type { GrenadeSpec } from '../combat/gadgets.ts';
 import { ratingsOf } from '../progress/core.ts';
 import type { ProgressRecord } from '../progress/record.ts';
@@ -104,6 +105,26 @@ export class PlayerStats {
       this.guns.set(type, c);
     }
     return c;
+  }
+
+  /** One of the new guns (`gunRules.ts`): its own profile until a gun stat has an entry, then its one kept copy, made again when its numbers move. */
+  private readonly newGuns = new Map<GunProfile, { copy: GunProfile; gen: number; version: number }>();
+  gunFrom(base: GunProfile): GunProfile {
+    if (!this.gunsLive) return base;
+    let c = this.newGuns.get(base);
+    if (!c) {
+      c = { copy: { ...base, primary: { ...base.primary }, alt: base.alt ? { ...base.alt } : null }, gen: -1, version: -1 };
+      this.newGuns.set(base, c);
+    }
+    if (c.gen !== GUN_RULES.gen || c.version !== this.version) {
+      c.gen = GUN_RULES.gen;
+      c.version = this.version;
+      Object.assign(c.copy.primary, base.primary);
+      if (c.copy.alt && base.alt) Object.assign(c.copy.alt, base.alt);
+      this.writeMode(c.copy.primary, base.primary, base.type);
+      if (c.copy.alt && base.alt) this.writeMode(c.copy.alt, base.alt, base.type);
+    }
+    return c.copy;
   }
 
   /** A grenade's spec: the gadget's own until a grenade stat has an entry, then that spec's one kept copy. */

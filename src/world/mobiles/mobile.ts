@@ -33,6 +33,7 @@ import { afloatVelocity } from '../afloat.ts';
 import type { Bolts } from '../../combat/bolts';
 import type { Effects } from '../../combat/effects';
 import { GUNS, type GunProfile } from '../../combat/guns';
+import { npcGun } from '../../combat/gunRules.ts';
 import { scarFamilyOf } from '../../combat/scars.ts';
 import { Ragdoll } from '../../combat/ragdoll';
 import { SaberBlade } from '../../combat/saberBlade';
@@ -1909,7 +1910,7 @@ export class Mobile implements Living, NpcSubject {
       // is not. It has no blade to draw, so its blow lands as a body's own blow does.
       this.rangedRange = 0;
     } else {
-      this.gun = e.gun;
+      this.gun = e.gun ? npcGun(e.gun, e.id) : null;
       const muzzle = new THREE.Object3D();
       muzzle.name = 'muzzle';
       muzzle.position.set(0, 0, e.length * 0.55);

@@ -43,7 +43,7 @@
     "test:blades": "node tools/swg/tests/bladeSwing.test.ts",
     "test:clash": "node tools/swg/tests/clash.test.ts",
     "test:marks": "node tools/swg/tests/marks.test.ts",
-    "test:scars": "node tools/swg/tests/scars.test.ts && node tools/swg/tests/boltLight.test.ts",
+    "test:scars": "node tools/swg/tests/scars.test.ts && node tools/swg/tests/boltLight.test.ts && node tools/swg/tests/gunRules.test.ts",
     "test:footprints": "node tools/swg/tests/footprints.test.ts && node tools/swg/tests/skyFeet.test.ts",
     "test:look": "node tools/swg/tests/lookAt.test.ts",
     "test:ragdoll": "node tools/swg/tests/ragdollFall.test.ts",

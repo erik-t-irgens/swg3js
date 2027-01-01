@@ -129,6 +129,8 @@ export interface Kit {
   slotCooldown(index: number): number;
   /** How charged a held shot or power is, 0 to 1, for the HUD's ring under the crosshair. */
   charge?(): number;
+  /** What the display shows of a gun under the new rules (`gunRules.ts`): its stray, its heat, its rounds; null for none. One record, written in place. */
+  sight?(): import('./gunRules').GunSight | null;
   update(ctx: KitContext): void;
   /** Put the kit's own visuals in the scene, hidden, so their shaders compile behind the loading screen. */
   warmUp?(): void;

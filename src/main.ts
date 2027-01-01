@@ -99,6 +99,7 @@ import { collectBlades, lightAt, litCeiling, type LitSources } from './combat/bl
 import { CLASH, clashes } from './combat/clash.ts';
 import { SCARS, scarReport, setScars, tuneScars } from './combat/scars.ts';
 import { GUNS, gunSpeedReport, gunTypeFor, type GunSpeedTune } from './combat/guns.ts';
+import { GUN_RULES, newGunFor, readGunRules, tuneGunRules } from './combat/gunRules.ts';
 import { footprints } from './world/footprints.ts';
 import { hookablePropAhead, hookablePropAt, loosePropsGroup, propsDebug } from './world/looseProps.ts';
 import { saberHitReport, type SaberHitTune } from './combat/saberHit.ts';
@@ -729,6 +730,8 @@ try {
 } catch {
   // A page that refuses storage keeps the quality's.
 }
+// The new gun rules at load: `localStorage['swg.guns'] = 'new'` starts the session with them (src/combat/gunRules.ts).
+readGunRules(() => (typeof localStorage === 'undefined' ? null : localStorage.getItem('swg.guns')));
 
 /** A race-driven hull's engine part as the flight display's condition block reads one (`ShipPartState`), written in place. */
 interface RacePartView {
@@ -10550,8 +10553,17 @@ class App {
        * exactly the speed its own weapon data gives it, to the last bit, and draws its bolt exactly
        * the length it always was. A ship's guns are not here and are not touched: 600 m/s over
        * 512 m is the game's own number out of its own table.
+       * `guns({ rules: 'new' })` takes the new gun rules (`src/combat/gunRules.ts`: eleven kinds, each with its own rate, stray,
+       * kick, heat, reach and heads), `'old'` puts the game's own back, and `localStorage['swg.guns'] = 'new'` starts a session with
+       * them; `{ kick, heat, head, fade }` go over every gun, `{ npcs: false }` leaves the others theirs, and
+       * `{ tune: { heavy: { damage: 60, alt: { rate: 6 } } } }` moves one gun's numbers. The answer says what the gun in hand is.
        */
-      guns: (opts?: Partial<GunSpeedTune> & { speed?: number }) => gunSpeedReport(opts),
+      guns: (opts?: Partial<GunSpeedTune> & { speed?: number; rules?: 'new' | 'old'; npcs?: boolean; npcMost?: number; kick?: number; heat?: number; head?: number; fade?: number; tune?: Record<string, Record<string, unknown>> }) => {
+        const words = opts && ['rules', 'npcs', 'npcMost', 'kick', 'heat', 'head', 'fade', 'tune'].some((k) => k in opts) ? tuneGunRules(opts) : [];
+        const def = this.player.equipped.right;
+        const g = newGunFor(def, def ? def.class : this.player.gunClass);
+        return { rules: { ...GUN_RULES }, inHand: { weapon: def?.id ?? 'the placeholder', is: GUN_RULES.on ? (g ? g.name : "the game's own rules") : gunTypeFor(def, def ? def.class : this.player.gunClass), numbers: GUN_RULES.on && g ? structuredClone({ gun: g.profile, first: g.primary, second: g.alt }) : null }, words, ...gunSpeedReport(opts) };
+      },
       /**
        * The mark a bolt leaves: whether anything is laying them at all, whether they are switched
        * on, and how many of each family have been laid and refused. `__debug.scars({ on: 0 })` is

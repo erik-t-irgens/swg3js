@@ -567,6 +567,8 @@ export class Hud {
   private chargeShown = false;
   private chargeDrawn = NaN;
   private charge = 0;
+  /** What a gun under the new rules shows at the crosshair (`GunSight`), or null. */
+  private sight: import('../combat/gunRules').GunSight | null = null;
   private hurtLevel = 0;
   private hurtDrawn = NaN;
   private lastFps = performance.now();
@@ -1421,6 +1423,7 @@ export class Hud {
     // A charging shot: a ring round the crosshair, drawn on the overlay; with no overlay, the bar
     // the display has always had.
     this.charge = kit.charge?.() ?? 0;
+    this.sight = kit.sight?.() ?? null;
     if (!this.canvas) this.writeChargeBar();
     // The blade's cell lights while the blade is out (its on and off words went with the numbers). One write a toggle.
     const saber = this.saberEl;
@@ -1865,7 +1868,8 @@ export class Hud {
       // for; drawn as a hollow circle of that radius the middle was empty and it read as a doughnut
       // twice the size.
       const dot = S.dotRadius * s * (aim ? 0.8 : 1);
-      const from = S.footTickFrom * s * (aim ? 0.7 : 1);
+      // A new gun's stray opens the ticks out to where its shots may go.
+      const from = S.footTickFrom * s * (aim ? 0.7 : 1) + (this.sight ? Math.min(0.3, this.sight.open) * 0.5 * window.innerHeight : 0);
       const len = S.footTickLen * s;
       const alpha = aim ? HUD_TUNE.aimTickAlpha : HUD_TUNE.tickAlpha;
       const width = S.boresightWidth * s;
@@ -1884,8 +1888,36 @@ export class Hud {
         c.arc(cx, cy, r, 0, 360 * Math.min(1, this.charge), w, this.charge >= 1 ? col.hot : col.accent, S.chargeArcAlpha);
         this.out.ops += 2;
       }
+      if (this.sight) this.drawSight(c, this.sight, cx, cy, s);
     }
     this.drawGrappleMark(this.grappleMark);
+  }
+
+  /**
+   * A new gun's heat round the crosshair, clockwise from twelve; while it cools, how far that has come, with the stretch of it
+   * in which a press ends it at once; while it loads, the same with none; and under the crosshair a tick for each round left.
+   */
+  private drawSight(c: HudOverlay, g: import('../combat/gunRules').GunSight, cx: number, cy: number, s: number): void {
+    const S = HUD_SIZES;
+    const col = this.colours!;
+    const r = (S.chargeRadius + S.chargeWidth * 1.8) * s;
+    const w = S.chargeWidth * s;
+    const turning = g.vent >= 0 ? g.vent : g.load;
+    if (turning >= 0) {
+      c.ring(cx, cy, r, w, col.muted, S.chargeTrackAlpha);
+      if (g.vent >= 0) c.arc(cx, cy, r, 360 * g.from, 360 * g.to, w * 1.6, col.good, S.chargeArcAlpha);
+      c.arc(cx, cy, r, 0, 360 * Math.min(1, turning), w, g.vent >= 0 ? col.hot : col.accent, S.chargeArcAlpha);
+      this.out.ops += 3;
+    } else if (g.heat > 0.02) {
+      c.ring(cx, cy, r, w, col.muted, S.chargeTrackAlpha);
+      c.arc(cx, cy, r, 0, 360 * Math.min(1, g.heat), w, g.heat > 0.75 ? col.hot : col.warn, S.chargeArcAlpha);
+      this.out.ops += 2;
+    }
+    for (let i = 0; i < g.most && g.most > 1; i++) {
+      const x = cx + (i - (g.most - 1) / 2) * 5 * s;
+      c.line(x, cy + r + 5 * s, x, cy + r + 11 * s, S.boresightWidth * s, i < g.rounds ? col.ink : col.muted, i < g.rounds ? 1 : 0.4);
+      this.out.ops++;
+    }
   }
 
   /**

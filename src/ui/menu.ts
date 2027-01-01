@@ -88,7 +88,7 @@ const ACTION_LABELS: Record<Action, string> = {
   attack: 'Attack / fire',
   altAttack: 'Rapid fire (blaster)',
   block: 'Block (saber)',
-  saberThrow: 'Throw saber / kick',
+  saberThrow: 'Throw saber / kick / cool or load the gun',
   saberToggle: 'Saber on and off',
   saberStyle: 'Next saber style / blaster',
   mount: 'Mount, dismount, elevator, climb (grab a lip, a bar, a rope or a pole, start a wall climb)',

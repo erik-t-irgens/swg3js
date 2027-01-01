@@ -133,6 +133,8 @@ export interface BoltOptions {
    * Held for the length of the blow it lands, so whatever hears the blow knows what struck. Left out, nobody's.
    */
   kind?: StrikeKind | null;
+  /** A solid slug (`gunRules.ts`): a blade cannot send it back, only melt some of it, and what is left goes on through. */
+  solid?: boolean;
 }
 
 export interface BoltFrame {
@@ -198,6 +200,8 @@ export interface Bolt {
   kind: StrikeKind | null;
   /** It has already gone by a rolling player close enough to count as a dodge, so it counts once. */
   dodged: boolean;
+  /** A solid slug, which no blade sends back (`BoltOptions.solid`). */
+  solid: boolean;
 }
 
 /** A shot that landed the instant it was fired: its line, fading over its life. */
@@ -238,6 +242,9 @@ export interface BoltWorld {
    */
   dodge?: { rolling: boolean; reach: number; onDodge(source: Living | null): void } | null;
 }
+
+/** What is left of a solid slug a blade has melted. Invented. */
+const MELTED = 0.55;
 
 const tmp = new THREE.Vector3();
 /** Where a shot or a strike is heard; a module vector, so firing ten times a second allocates nothing. */
@@ -355,9 +362,17 @@ export class Bolts {
   /** Whether the last `fire` made its colour's materials (`onMade`). */
   private madeLast = false;
 
+  /** A solid slug at a lit blade: it is not turned, but some of it is gone. Says whether it was one, and where it struck. */
+  private melted(b: Bolt, w: BoltWorld): boolean {
+    if (!b.solid) return false;
+    b.damage *= MELTED;
+    w.effects.burst(hitPoint, 0xffb070, 0.6, 0.15);
+    return true;
+  }
+
   /** Fire a bolt from `from` along `dir` (unit length). */
   fire(from: THREE.Vector3, dir: THREE.Vector3, o: BoltOptions): Bolt {
-    const { owner, damage = BLASTER.damage, speed = BLASTER.velocity, metresPerSecond, inherit, life = BLASTER.life, color: plain = 0xff4a2a, exclude, projectile, size = 1, push = BLASTER.push, onHit, gravity = 0, bounces = 0, homing = null, frame = null, source = null, sound = null, inert = false, wire = 0, scar = 'bolt', kind = null } = o;
+    const { owner, damage = BLASTER.damage, speed = BLASTER.velocity, metresPerSecond, inherit, life = BLASTER.life, color: plain = 0xff4a2a, exclude, projectile, size = 1, push = BLASTER.push, onHit, gravity = 0, bounces = 0, homing = null, frame = null, source = null, sound = null, inert = false, wire = 0, solid = false, scar = 'bolt', kind = null } = o;
     // A bolt drawn as one of the game's own effects is that effect's colour to whatever it lights, and to the other players.
     const color = boltColour(projectile?.effect, plain);
     const madeHere = this.onMade !== null && !this.materials.has(color);
@@ -399,7 +414,7 @@ export class Bolts {
     // ship's bolt fired by something that does not carry one, the set of the projectile it draws,
     // and failing both the plain blaster, so a bolt is never silent leaving and loud landing.
     const gun = sound ?? (projectile ? combatSounds.projectileGun(projectile.effect) : null) ?? GENERIC_GUN;
-    const bolt: Bolt = { pos: from.clone(), dir: heading, speed: s, damage, owner, exclude, age: 0, life, lead: fx && projectile ? projectile.reach : (LENGTH / 2) * mesh.scale.z, reflected: 0, mesh, fx, hitFx: fx ? (projectile?.hit ?? null) : null, fxPack: fx ? fxPlayer : null, push, onHit: onHit ?? null, gravity, bounces, homing, vel: gravity || homing ? vel.clone().multiplyScalar(s) : null, frame, source, sound: gun, flew: false, color, size, projectile: projectile ?? null, inert, wire, scar: scar ?? null, kind, dodged: false };
+    const bolt: Bolt = { pos: from.clone(), dir: heading, speed: s, damage, owner, exclude, age: 0, life, lead: fx && projectile ? projectile.reach : (LENGTH / 2) * mesh.scale.z, reflected: 0, mesh, fx, hitFx: fx ? (projectile?.hit ?? null) : null, fxPack: fx ? fxPlayer : null, push, onHit: onHit ?? null, gravity, bounces, homing, vel: gravity || homing ? vel.clone().multiplyScalar(s) : null, frame, source, sound: gun, flew: false, color, size, projectile: projectile ?? null, inert, wire, solid, scar: scar ?? null, kind, dodged: false };
     if (frame) this.settle(bolt);
     this.bolts.push(bolt);
     this.fired[owner]++;
@@ -570,7 +585,7 @@ export class Bolts {
         continue;
       }
       if (hit.collider.handle === w.player.collider.handle) {
-        if (b.owner !== 'player' && w.block(b, hitPoint, bounce)) {
+        if (b.owner !== 'player' && w.block(b, hitPoint, bounce) && !this.melted(b, w)) {
           // A bolt somebody else fired cannot simply become this player's: the browser that fired it
           // is watching its own copy fly, and the blade is not in that world at all. It is a word
           // instead -- that shot stops here, on every screen including the shooter's, and the one who
@@ -630,7 +645,10 @@ export class Bolts {
       // which is `src/world/npcSaber.ts` on the pure blocking maths the player's own block runs on):
       // it flies on from the block as the blocker's own shot, so it may now strike the player it came
       // from. Never a picture of somebody else's bolt, whose fate is the browser's that fired it.
-      if (struck && !b.inert && struck.blockBolt?.(b, hitPoint, bounce)) {
+      // (A solid slug meets the blade as well, which only melts some of it: what is left strikes below.)
+      if (b.solid) {
+        if (struck && !b.inert && struck.blockBolt?.(b, hitPoint, bounce)) this.melted(b, w);
+      } else if (struck && !b.inert && struck.blockBolt?.(b, hitPoint, bounce)) {
         // A shot on the wire turned away here: every picture of it ends at the blade, as a shot that
         // landed does, and what flies on is a shot of the blocker's own -- which crosses if the
         // blocker's do (a creature this browser keeps), so the other screens see it fly back rather
