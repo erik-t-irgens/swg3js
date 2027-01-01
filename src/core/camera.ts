@@ -275,6 +275,39 @@ export class ThirdPersonCamera {
   }
 
   /**
+   * The race's close view (src/vehicles/raceView.ts, `stepCloseView`), begun for a frame: the wheel's zoom taken, the mouse's
+   * pitch handed back (rad) for that view to swing by, and its sideways movement turning the orbit's yaw only while Alt looks
+   * round. Whether the wheel has just brought the view in to the eyes is `firstPerson`, as ever.
+   */
+  closeInput(input: Input, dt: number, alt: boolean): number {
+    const k = input.locked ? 0.0025 * this.sensitivity : 0;
+    if (alt) this.yaw -= input.mouseDX * k;
+    const lift = input.mouseDY * k * (this.invertY ? -1 : 1);
+    input.mouseDX = 0;
+    input.mouseDY = 0;
+    this.zoom(input, dt);
+    return lift;
+  }
+  /** The race's close view placed: the eye, what it looks at, its tip and its shake, how wide it sees; the orbit's yaw kept behind it, so leaving it is seamless. */
+  closePlace(eye: THREE.Vector3, look: THREE.Vector3, roll: number, shakeX: number, shakeY: number, fov: number, yaw: number, dt: number): void {
+    this.aimBlend += (0 - this.aimBlend) * 0.15;
+    this.yaw = yaw + Math.PI;
+    this.camera.position.copy(eye);
+    this.camera.lookAt(look);
+    this.camera.rotateZ(roll);
+    this.camera.rotateX(shakeX);
+    this.camera.rotateY(shakeY);
+    if (Math.abs(this.camera.fov - fov) > 0.01) {
+      this.camera.fov = fov;
+      this.camera.updateProjectionMatrix();
+    }
+    this.speedFovShown = true;
+    this.focus.copy(look);
+    this.orbitDistance = eye.distanceTo(look);
+    this.applyShake(dt);
+  }
+
+  /**
    * Climbing II, Smoothness II, item 7 (`blockOut` over nought, the player's while it climbs under `climb.camera` 'eased'):
    * a wall's pull-in taken at once, its letting out eased over `blockOut` seconds, as the race view's chase lets out.
    * Reads its ask from kept fields (`orbitWant`, `orbitDt`), so no number crosses a call; answers whether the orbit is

@@ -30,11 +30,13 @@ export interface RaceViewState {
   fitFov: number;
   /** What blocks the view: the clearance it is let out to, eased out and taken in at once (Infinity while clear). */
   clear: number;
+  /** The grip handling's: the keys steered last, and their turn has not died away yet. */
+  keysWere: boolean;
 }
 
 export function newRaceView(): RaceViewState {
   // Every number a fraction first, so each field holds a number of its own and a frame writes it in place; then its start.
-  const st = { on: false, target: Number.NaN, yaw: Math.PI, pull: 1.5, focusY: 0.5, fov: 0.5, fitFov: 0.5, clear: Infinity };
+  const st = { on: false, target: Number.NaN, yaw: Math.PI, pull: 1.5, focusY: 0.5, fov: 0.5, fitFov: 0.5, clear: Infinity, keysWere: false };
   st.pull = 1;
   st.focusY = 0;
   st.fov = 0;
@@ -62,6 +64,14 @@ export interface RaceViewInput {
   seatY: number;
   /** The frame's seconds (the camera half's eases). */
   dt: number;
+  /** Under the grip handling, how the hull goes: the view then points the way (`steerByWay`). Null, or left out, under the other. */
+  aim?: GripAim | null;
+}
+/** The way the hull goes (rad), how fast that turns (rad/s), and the keys' steer still in hand (-1 to 1). */
+export interface GripAim {
+  way: number;
+  turning: number;
+  stick: number;
 }
 
 /** The numbers the race view reads (`RACE_TUNE`'s). */
@@ -77,6 +87,8 @@ export interface RaceViewTune {
   fovFrom: number;
   fovEase: number;
   fovRefit: number;
+  /** Which view from outside stands (`RACE_TUNE.chase`). */
+  chase?: 'trail' | 'close';
 }
 
 /** What a frame of the race view gives back. Written in place. */
@@ -159,6 +171,7 @@ function takeOver(st: RaceViewState, input: RaceViewInput, tune: RaceViewTune): 
  */
 export function steerRaceView(st: RaceViewState, input: RaceViewInput, tune: RaceViewTune, out: RaceViewOut): RaceViewOut {
   takeOver(st, input, tune);
+  if (input.aim) return steerByWay(st, input, input.aim, tune, out);
   const heading = input.heading;
   if (input.alt) st.target = Number.NaN;
   else if (input.keys) st.target = heading;
@@ -176,6 +189,42 @@ export function steerRaceView(st: RaceViewState, input: RaceViewInput, tune: Rac
     const l = st.target - heading;
     out.lead = Math.atan2(Math.sin(l), Math.cos(l));
   }
+  return out;
+}
+
+/** How far off the way it goes the close view may look (rad). */
+export const LOOK_MOST = 1.9;
+/** The way the hull goes, for the eye and the mouse. Hardly moving it is the nose's: a wall's nudges swing the other about. */
+export function steadyWay(heading: number, way: number, speed: number): number {
+  const f = clamp((Math.abs(speed) - 3) / 9, 0, 1);
+  const d = way - heading;
+  return f === 1 ? way : heading + Math.atan2(Math.sin(d), Math.cos(d)) * f * f * (3 - 2 * f);
+}
+/**
+ * The steering half under the grip handling: the mouse points the way to go, as far off the way the hull goes as the view may
+ * look (the close view) or as the nose's lead allows (the other). The keys take the view round with them, and until their turn
+ * has died away after they are let go the drive is handed no heading, so it stops where they left it.
+ */
+function steerByWay(st: RaceViewState, input: RaceViewInput, aim: GripAim, tune: RaceViewTune, out: RaceViewOut): RaceViewOut {
+  const way = steadyWay(input.heading, aim.way, input.speed);
+  const most = tune.chase === 'close' ? LOOK_MOST : tune.steerLead;
+  let hand = false;
+  if (input.alt) {
+    st.target = Number.NaN;
+    st.keysWere = false;
+  } else if (input.keys || (st.keysWere && Math.abs(aim.stick) > 0.02)) {
+    st.target = way + aim.turning * 0.22;
+    st.keysWere = true;
+    hand = true;
+  } else {
+    st.keysWere = false;
+    let d = (Number.isNaN(st.target) ? way : st.target) - input.mouseDX * input.k - way;
+    d = Math.atan2(Math.sin(d), Math.cos(d));
+    st.target = way + clamp(d, -most, most);
+  }
+  out.target = hand ? Number.NaN : st.target;
+  const l = Number.isNaN(st.target) ? 0 : st.target - input.heading;
+  out.lead = Math.atan2(Math.sin(l), Math.cos(l));
   return out;
 }
 
@@ -210,7 +259,7 @@ export function frameRaceView(st: RaceViewState, input: RaceViewInput, tune: Rac
   let refit = false;
   if (!(wantFov === 0 && st.fov === 0 && st.fitFov === 0)) {
     st.fov += (wantFov - st.fov) * (1 - Math.exp(-dt / Math.max(1e-6, tune.fovEase)));
-    if (wantFov === 0 && st.fov < 0.01) st.fov = 0;
+    if (wantFov === 0 && Math.abs(st.fov) < 0.01) st.fov = 0;
     refit = Math.abs(st.fov - st.fitFov) >= tune.fovRefit || (st.fov === 0 && st.fitFov !== 0);
     if (refit) st.fitFov = st.fov;
   }
@@ -241,6 +290,7 @@ export function releaseRaceView(st: RaceViewState): void {
   st.on = false;
   st.target = Number.NaN;
   st.clear = Infinity;
+  st.keysWere = false;
 }
 
 /** The horizontal speed's share of the ceiling. */
@@ -256,7 +306,7 @@ export function shareOf(input: Pick<RaceViewInput, 'speed' | 'ceiling'>): number
 export function easeFov(st: RaceViewState, want: number, dt: number, tune: Pick<RaceViewTune, 'fovEase' | 'fovRefit'>): boolean {
   if (want === 0 && st.fov === 0 && st.fitFov === 0) return false;
   st.fov += (want - st.fov) * easeK(dt, tune.fovEase);
-  if (want === 0 && st.fov < 0.01) st.fov = 0;
+  if (want === 0 && Math.abs(st.fov) < 0.01) st.fov = 0;
   const refit = Math.abs(st.fov - st.fitFov) >= tune.fovRefit || (st.fov === 0 && st.fitFov !== 0);
   if (refit) st.fitFov = st.fov;
   return refit;
@@ -316,4 +366,138 @@ export function raceTurnOf(hull: Quaternion, fpRoll: number, euler: Euler, out: 
   euler.setFromQuaternion(out, 'YXZ');
   euler.z *= fpRoll;
   return out.setFromEuler(euler);
+}
+
+// --- the close view (`RACE_TUNE.chase` 'close') ------------------------------------------------------------------------
+// Low and close behind the way the hull goes, and not behind its nose; narrow standing still and wide flat out, so that speed is
+// seen; drawn back as it gathers speed, dropped by a landing and shaken by it, tipped a fifth of the bank. The mouse's own pitch
+// swings it over or under the hull, and the wheel takes it nearer and further, both from where it stands by itself.
+
+/** Its numbers, a pod's and a bike's: metres behind the hull's middle and over its underside (`back`, `high` of them), degrees across standing, and added flat out. */
+export const CLOSE_VIEW = {
+  pod: { behind: 14, over: 4.8, back: 0.8, high: 0.51, fov: 45, widen: 40, sink: 0.08 },
+  bike: { behind: 6.2, over: 2.2, back: 1, high: 1, fov: 62, widen: 20, sink: 0.14 },
+};
+export interface CloseState {
+  on: boolean;
+  yaw: number;
+  back: number;
+  fov: number;
+  y: number;
+  roll: number;
+  boom: number;
+  /** The mouse's pitch off where it stands by itself (rad), and the wheel's distance as it took over. */
+  swing: number;
+  zoom: number;
+  clock: number;
+}
+export function newCloseView(): CloseState {
+  return { on: false, yaw: 0.5, back: 1.5, fov: 60.5, y: 0.5, roll: 0.5, boom: 0.5, swing: 0.5, zoom: 7.5, clock: 0.5 };
+}
+/** What a frame of it is handed: where the hull is drawn, how it goes, and what it feels. Angles rad. */
+export interface CloseInput {
+  dt: number;
+  pod: boolean;
+  x: number;
+  z: number;
+  low: number;
+  heading: number;
+  way: number;
+  turning: number;
+  bank: number;
+  pitch: number;
+  /** Its speed, its plain top and its ceiling (m/s), how hard it gains speed (m/s2), and whether it boosts. */
+  speed: number;
+  top: number;
+  cap: number;
+  gain: number;
+  boosting: boolean;
+  /** The view's own drop (m), and a landing, a rub, rough ground and a slide, each 1 at its most. */
+  dip: number;
+  landed: number;
+  scraped: number;
+  rough: number;
+  loose: number;
+  /** The mouse's pitch this frame (rad), and the wheel's distance now. */
+  lift: number;
+  distance: number;
+  /** Alt looking round: where it looks (the view's yaw, the way it faces), or NaN. */
+  look: number;
+}
+export function newCloseInput(): CloseInput {
+  return { dt: 0.5, pod: false, x: 0.5, z: 0.5, low: 0.5, heading: 0.5, way: 0.5, turning: 0.5, bank: 0.5, pitch: 0.5, speed: 0.5, top: 0.5, cap: 0.5, gain: 0.5, boosting: false, dip: 0.5, landed: 0.5, scraped: 0.5, rough: 0.5, loose: 0.5, lift: 0.5, distance: 0.5, look: Number.NaN };
+}
+/** Where the camera stands and looks, how it's tipped and shaken (rad), and how wide it sees (degrees). */
+export interface ClosePlace {
+  ex: number;
+  ey: number;
+  ez: number;
+  tx: number;
+  ty: number;
+  tz: number;
+  roll: number;
+  shakeX: number;
+  shakeY: number;
+  fov: number;
+  reach: number;
+}
+export function newClosePlace(): ClosePlace {
+  return { ex: 0.5, ey: 0.5, ez: 0.5, tx: 0.5, ty: 0.5, tz: 0.5, roll: 0.5, shakeX: 0.5, shakeY: 0.5, fov: 60.5, reach: 0.5 };
+}
+/** How much of the line from the hull to the eye is clear (0 to 1), and the ground under the eye. */
+export interface CloseWorld {
+  clear(fx: number, fy: number, fz: number, tx: number, ty: number, tz: number): number;
+  ground(x: number, z: number): number;
+}
+
+/** One frame of the close view. `target` is the way the mouse points, NaN while the keys steer. */
+export function stepCloseView(st: CloseState, c: CloseInput, target: number, world: CloseWorld, out: ClosePlace, view = CLOSE_VIEW): ClosePlace {
+  const V = c.pod ? view.pod : view.bike;
+  const fresh = !st.on;
+  const E = (t: number): number => (fresh ? 1 : 1 - Math.exp(-c.dt / t));
+  const turn = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a));
+  if (fresh) {
+    st.on = true;
+    st.swing = 0;
+    st.zoom = c.distance > 2 ? c.distance : 7;
+    st.clock = 0;
+    st.boom = 1;
+  }
+  const share = clamp(Math.abs(c.speed) / Math.max(1, c.cap), 0, 1.2), own = clamp(Math.abs(c.speed) / Math.max(1, c.top), 0, 1.15), burn = c.boosting ? 1 : 0;
+  // Behind the way it goes, looking a little into the bend; or where the mouse points.
+  const way = steadyWay(c.heading, c.way, c.speed);
+  const want = !Number.isNaN(c.look) ? c.look : Number.isNaN(target) ? way + turn(c.heading - way) * 0.22 + clamp(c.turning * 0.24, -0.34, 0.34) : target;
+  st.yaw = turn(st.yaw + turn(want - st.yaw) * (Number.isNaN(c.look) ? E(0.11) : 1));
+  st.back += (1 + 0.1 * share + 0.14 * burn - 0.05 * clamp(-c.gain / 40, 0, 1) - st.back) * E(0.25);
+  // (A pod's widens with the share of its own top, a bike's with the share of its ceiling.)
+  st.fov += (V.fov + V.widen * (c.pod ? own : share) ** 1.4 + 6 * burn - st.fov) * E(0.25);
+  st.roll += (-c.bank * 0.2 - st.roll) * E(0.14);
+  st.y += (c.low - st.y) * E(0.09);
+  st.swing = clamp(st.swing + c.lift, -0.3, 1.3);
+  const up = V.over * V.high * (1 - V.sink * share);
+  const d = V.behind * V.back * st.back * clamp(c.distance / st.zoom, 0.45, 3);
+  const sx = Math.sin(st.yaw), sz = Math.cos(st.yaw);
+  // The mouse's pitch swings the eye about the hull, and the look with it.
+  const a = Math.atan2(up + 0.4, d) + st.swing, r = Math.hypot(up + 0.4, d);
+  const reach = st.swing === 0 ? d : r * Math.cos(a), rise = st.swing === 0 ? up + 0.4 : r * Math.sin(a);
+  const clear = Math.max(0.22, world.clear(c.x, st.y + 1.1, c.z, c.x - sx * reach, st.y + rise + 0.7, c.z - sz * reach));
+  st.boom += (clear - st.boom) * E(clear < st.boom ? 0.05 : 0.5);
+  const dip = c.dip * (c.pod ? 1.5 : 1);
+  out.ex = c.x - sx * reach * st.boom;
+  out.ez = c.z - sz * reach * st.boom;
+  out.ey = st.y + rise * (0.55 + 0.45 * st.boom) + dip;
+  const g = Math.min(world.ground(out.ex, out.ez) + 0.8, out.ey + 4);
+  if (out.ey < g) out.ey = g;
+  const ahead = d * 1.2 * Math.cos(Math.min(1.2, Math.abs(st.swing)));
+  out.tx = c.x + sx * ahead;
+  out.ty = st.y + up * 0.34 + 1.2 * c.pitch + dip * 0.35 - Math.sin(st.swing) * d * 0.9;
+  out.tz = c.z + sz * ahead;
+  out.roll = st.roll;
+  st.clock += c.dt;
+  const shake = 0.0016 * share ** 3 + 0.014 * c.landed + 0.0055 * c.scraped + (c.boosting ? 0.0016 : 0) + 0.0022 * clamp(c.rough, 0, 1.5) * share + 0.003 * clamp(c.loose, 0, 1) * share;
+  out.shakeX = shake * Math.sin(st.clock * 67);
+  out.shakeY = shake * Math.sin(st.clock * 53 + 1);
+  out.fov = st.fov;
+  out.reach = reach * st.boom;
+  return out;
 }

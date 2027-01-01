@@ -130,6 +130,8 @@ export function standInRun(kind: 'pod' | 'bike', levels: 'max' | 'stock', speed:
       if (n === 4) clock.acc = 0;
     },
     topSurface: () => null,
+    // (Nothing stands on its ground for the grip handling's feelers.)
+    world: { intersectionWithShape: () => null },
   } as unknown as Physics;
   const water = liquid.water ?? null;
   const lava = liquid.lava ?? null;

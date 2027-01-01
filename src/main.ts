@@ -523,7 +523,8 @@ import { ENGINE_LOOK, tuneEngineLook } from './vehicles/engineTune.ts';
 import { LEAVE, shipLeave, shipReach, shipReachAfloat, type HeightBelow, type ReachedShip } from './vehicles/garageShips.ts';
 import { GARAGE_SHELVES, SHIP_DOUBLES, byShelfOrder, npcShipNames, shelfOf, shipSide } from './vehicles/garageNames.ts';
 import { raceNote, raceRoute } from './vehicles/vehicleKinds.ts';
-import { RACE_BLOCK_MARGIN, easeFovOut, frameRaceView, newRaceView, newRaceViewOut, raceBlocked, raceEyeOf, raceTurnOf, releaseRaceView, steerRaceView, widenRaceView, type RaceViewInput } from './vehicles/raceView.ts';
+import { tuneGrip } from './vehicles/gripDrive.ts';
+import { RACE_BLOCK_MARGIN, easeFovOut, frameRaceView, newCloseInput, newClosePlace, newCloseView, newRaceView, newRaceViewOut, raceBlocked, stepCloseView, raceEyeOf, raceTurnOf, releaseRaceView, steerRaceView, widenRaceView, type CloseWorld, type GripAim, type RaceViewInput } from './vehicles/raceView.ts';
 import type { RaceLevels } from './vehicles/raceMath.ts';
 import { RACE_KINDS, corridorCircles, corridorHits, courseLegs, isTrackId, landedTracks, lapLength, legName, readTrackFile, trackInGame, trackSync, tracksPath, type CourseThing, type RaceKind, type TrackDef, type TrackRead } from './race/trackFile.ts';
 import { GATE_STRIDE, bakeGate, gateCorners, headingTurn, turnHeading } from './race/gates.ts';
@@ -9567,15 +9568,18 @@ class App {
        * U does; `race({ steer: radians })` sets the heading target that far off the nose (positive turns left, as the
        * heading counts; held within the lead), since a driven tab has no mouse; `race({ upgrades: 'max' | 'stock' |
        * { … }, condition })`; and `race({ tune })`, `race({ base: { podracer: { … } } })` and `race({ upgradeTune })`
-       * move any number live, the ceiling among them.
+       * move any number live, the ceiling among them. `race({ handling: 'grip', chase: 'close' })` takes the other handling and
+       * the close view (`'lag'`, `'trail'` put each back), `localStorage['swg.race'] = 'grip'` starts a session with both, and
+       * `race({ numbers: { drive, ride, grind, wreck, view } })` moves the numbers they go by (src/vehicles/gripDrive.ts).
        */
-      race: (opts: { on?: boolean; drive?: string; kinds?: string; hull?: string; podBox?: string; bikeBox?: string; bike?: string; bikeHeights?: string; view?: string; bridge?: string; hold?: string; offCourse?: string; mode?: RaceMode; steer?: number; upgrades?: 'max' | 'stock' | Partial<RaceLevels>; condition?: number; tune?: Partial<Record<keyof RaceTune, unknown>>; base?: Parameters<typeof tuneBase>[0]; upgradeTune?: Parameters<typeof tuneUpgrades>[0] } = {}) => {
+      race: (opts: { on?: boolean; drive?: string; kinds?: string; hull?: string; podBox?: string; bikeBox?: string; bike?: string; bikeHeights?: string; view?: string; bridge?: string; hold?: string; handling?: string; chase?: string; numbers?: Record<string, unknown>; offCourse?: string; mode?: RaceMode; steer?: number; upgrades?: 'max' | 'stock' | Partial<RaceLevels>; condition?: number; tune?: Partial<Record<keyof RaceTune, unknown>>; base?: Parameters<typeof tuneBase>[0]; upgradeTune?: Parameters<typeof tuneUpgrades>[0] } = {}) => {
         const words: string[] = [];
         const switches: Partial<Record<keyof RaceTune, unknown>> = {};
-        for (const k of ['on', 'drive', 'kinds', 'hull', 'podBox', 'bikeBox', 'bike', 'bikeHeights', 'view', 'bridge', 'hold', 'offCourse'] as const) if (opts[k] !== undefined) switches[k] = opts[k];
+        for (const k of ['on', 'drive', 'kinds', 'hull', 'podBox', 'bikeBox', 'bike', 'bikeHeights', 'view', 'bridge', 'hold', 'handling', 'chase', 'offCourse'] as const) if (opts[k] !== undefined) switches[k] = opts[k];
         if (Object.keys(switches).length) words.push(...tuneRace(switches));
         if (opts.tune) words.push(...tuneRace(opts.tune));
         if (opts.base) words.push(...tuneBase(opts.base));
+        if (opts.numbers) words.push(...tuneGrip(opts.numbers));
         if (opts.upgradeTune) words.push(...tuneUpgrades(opts.upgradeTune));
         // The kinds follow the switch as well as `kinds` (with the pass off the table is not read and the name rule sorts
         // the gallery, as it always did), so either sorts the garage's list again for the next spawn.
@@ -9588,7 +9592,7 @@ class App {
         const v = mounted?.race ? mounted : ([...this.world.vehicles].filter((o) => o.race).sort((a, b) => a.pos.distanceTo(me) - b.pos.distanceTo(me))[0] ?? null);
         const n2 = (n: number) => Number(n.toFixed(2));
         const deg = (r: number) => Number(THREE.MathUtils.radToDeg(r).toFixed(1));
-        const tune = { on: RACE_TUNE.on, drive: RACE_TUNE.drive, kinds: RACE_TUNE.kinds, hull: RACE_TUNE.hull, podBox: RACE_TUNE.podBox, bikeBox: RACE_TUNE.bikeBox, bike: RACE_TUNE.bike, bikeHeights: RACE_TUNE.bikeHeights, view: RACE_TUNE.view, bridge: RACE_TUNE.bridge, hold: RACE_TUNE.hold, offCourse: RACE_TUNE.offCourse, pitchFrom: RACE_TUNE.pitchFrom, holdLiving: RACE_TUNE.holdLiving };
+        const tune = { on: RACE_TUNE.on, drive: RACE_TUNE.drive, kinds: RACE_TUNE.kinds, hull: RACE_TUNE.hull, podBox: RACE_TUNE.podBox, bikeBox: RACE_TUNE.bikeBox, bike: RACE_TUNE.bike, bikeHeights: RACE_TUNE.bikeHeights, view: RACE_TUNE.view, bridge: RACE_TUNE.bridge, handling: RACE_TUNE.handling, chase: RACE_TUNE.chase, hold: RACE_TUNE.hold, offCourse: RACE_TUNE.offCourse, pitchFrom: RACE_TUNE.pitchFrom, holdLiving: RACE_TUNE.holdLiving };
         const ceiling = { podKmh: RACE_TUNE.ceiling, bikeKmh: Math.round(RACE_TUNE.ceiling * BIKE_SCALE), most: CEILING_MOST, moves: RACE_TUNE.ceilingMoves };
         if (!v?.race) {
           const near = mounted ?? null;
@@ -22223,6 +22227,7 @@ class App {
     if (raced) this.placeRaceView(raced, blocked, dt, eyes);
     else {
       if (this.raceView.on) releaseRaceView(this.raceView);
+      this.closeView.on = false;
       this.raceAltLooking = false;
       // The hull last measured is let go of, so a pod raced and then taken away is not kept from the collector.
       this.raceBehindOf = null;
@@ -22359,7 +22364,22 @@ class App {
   private readonly engineFx = new EngineFx();
   private readonly raceView = newRaceView();
   private readonly raceOut = newRaceViewOut();
-  private readonly raceIn: RaceViewInput = { heading: 0.5, mouseDX: 0.5, k: 0.5, keys: false, alt: false, orbitYaw: 0.5, speed: 0.5, ceiling: 0.5, seatY: 0.5, dt: 0.5 };
+  private readonly raceIn: RaceViewInput = { heading: 0.5, mouseDX: 0.5, k: 0.5, keys: false, alt: false, orbitYaw: 0.5, speed: 0.5, ceiling: 0.5, seatY: 0.5, dt: 0.5, aim: null };
+  /** How the hull goes, handed to the view under the grip handling; the close view's state, what it is handed and where it stands. */
+  private readonly raceAim: GripAim = { way: 0.5, turning: 0.5, stick: 0.5 };
+  private readonly closeView = newCloseView();
+  private readonly closeIn = newCloseInput();
+  private readonly closeAt = newClosePlace();
+  private readonly closeEye = new THREE.Vector3();
+  private readonly closeLook = new THREE.Vector3();
+  private readonly closeWorld: CloseWorld = {
+    clear: (fx, fy, fz, tx, ty, tz) => {
+      const d = this.physics.blockDistance(fx, fy, fz, tx, ty, tz, this.world.inside);
+      const len = Math.hypot(tx - fx, ty - fy, tz - fz);
+      return d === Infinity || !(len > 0) ? 1 : Math.max(0, d - RACE_BLOCK_MARGIN) / len;
+    },
+    ground: (x, z) => this.world.groundIfCached(x, z) ?? -Infinity,
+  };
   /** The hull the race view last measured how far its box reaches behind the seat for, and that reach (m). */
   private raceBehindOf: Vehicle | null = null;
   private raceBehind = 0;
@@ -22401,6 +22421,12 @@ class App {
     ri.orbitYaw = this.cam.yaw;
     ri.speed = race.active ? Math.abs(race.h) : Math.abs(v.speed);
     ri.ceiling = race.handling.cap;
+    // Under the grip handling the view points the way to go, and is held by the way the hull goes.
+    const aim = this.raceAim;
+    aim.way = race.active ? Math.atan2(race.u.x, race.u.z) : v.heading;
+    aim.turning = race.grip.on ? race.grip.drive.turning : (race.w * Math.PI) / 180;
+    aim.stick = race.grip.on ? race.grip.drive.stick : 0;
+    ri.aim = race.grip.on ? aim : null;
     // The seat's height in the hull's frame: what the third person's focus eases while a pod's cockpit stands up and sits down.
     this.raceUp.set(0, 1, 0).applyQuaternion(v.group.quaternion);
     ri.seatY = this.raceSeat.copy(this.player.worldPos).sub(v.group.position).dot(this.raceUp);
@@ -22444,6 +22470,8 @@ class App {
       this.cam.update(input, player.followAt, blocked, dt, eyes, player.grapple.camScaleNow, player.eyeHeight);
       return widened;
     }
+    if (RACE_TUNE.chase === 'close' && !this.cam.firstPerson) return this.placeCloseCamera(v, race, ri, dt, alt);
+    this.closeView.on = false;
     const out = frameRaceView(this.raceView, ri, RACE_TUNE, this.raceOut);
     this.cam.speedFov = out.speedFov;
     const refit = out.refit;
@@ -22460,6 +22488,59 @@ class App {
     this.cam.update(input, this.raceFocus, blocked ? this.raceBlock : null, dt, null, scale, player.eyeHeight);
     // The frame on which the wheel has just brought the view in is drawn from the eyes, never from inside the skull.
     if (this.cam.firstPerson) this.raceFirstPerson(v, dt, alt, false);
+    return refit;
+  }
+
+  /**
+   * The close view from outside (`RACE_TUNE.chase` 'close', src/vehicles/raceView.ts): low behind the way the hull goes, and
+   * widening with its speed. It writes the camera whole, and keeps the orbit's yaw and the race view's widening as they would
+   * be, so that whatever has the camera next eases on from it. Whether the cascades want fitting again.
+   */
+  private placeCloseCamera(v: Vehicle, race: RaceDrive, ri: RaceViewInput, dt: number, alt: boolean): boolean {
+    const c = this.closeIn;
+    const g = race.grip;
+    const cam = this.cam;
+    const st = this.raceView;
+    c.lift = cam.closeInput(this.input, dt, alt);
+    this.raceAltLooking = false;
+    cam.release();
+    cam.setFrame(null);
+    // The wheel has just brought the view in: this frame is drawn from the eyes.
+    if (cam.firstPerson) {
+      this.closeView.on = false;
+      this.raceFirstPerson(v, dt, alt, false);
+      return false;
+    }
+    c.dt = dt;
+    c.pod = race.kind === 'pod';
+    c.x = v.pos.x;
+    c.z = v.pos.z;
+    c.low = g.on ? race.drawnLow : race.active ? race.low : v.pos.y;
+    c.heading = ri.heading;
+    c.way = this.raceAim.way;
+    c.turning = this.raceAim.turning;
+    c.bank = g.on ? g.drive.bank : (race.bank * Math.PI) / 180;
+    c.pitch = g.on ? g.ride.pitch : (race.pitch * Math.PI) / 180;
+    c.speed = ri.speed;
+    c.top = race.plainTop();
+    c.cap = race.handling.cap;
+    c.gain = g.on ? g.gain : 0;
+    c.boosting = race.boosting;
+    c.dip = g.on ? g.dip : 0;
+    c.landed = g.on ? g.landed : 0;
+    c.scraped = g.on ? g.scraped : 0;
+    c.rough = g.on ? g.ride.rough : 0;
+    c.loose = g.on ? g.drive.loose : 0;
+    c.distance = cam.distance;
+    c.look = alt ? cam.yaw - Math.PI : Number.NaN;
+    const at = stepCloseView(this.closeView, c, st.keysWere ? Number.NaN : st.target, this.closeWorld, this.closeAt);
+    cam.closePlace(this.closeEye.set(at.ex, at.ey, at.ez), this.closeLook.set(at.tx, at.ty, at.tz), at.roll, at.shakeX, at.shakeY, at.fov, this.closeView.yaw, dt);
+    st.yaw = cam.yaw;
+    st.pull = 1;
+    st.fov = at.fov - cam.baseFov;
+    cam.speedFov = st.fov;
+    const refit = Math.abs(st.fov - st.fitFov) >= RACE_TUNE.fovRefit;
+    if (refit) st.fitFov = st.fov;
     return refit;
   }
 

@@ -35,6 +35,12 @@ export type RaceDriveRule = 'racer' | 'springs';
  * 'firm' is the first ride's rule, held hard and falling fifteen times our gravity, kept to compare.
  */
 export type RaceHoldRule = 'loose' | 'firm';
+/**
+ * How the hull is driven: 'lag', the nose turned and the travel trailing it, held over its line; or 'grip' (`gripDrive.ts`),
+ * the travel steered and held by grip, riding a cushion of a limited strength, rubbing along walls. 'lag' is the drive as it
+ * was to the bit.
+ */
+export type RaceHandlingRule = 'lag' | 'grip';
 
 export const RACE_TUNE = {
   /** The pass's one switch: off, every vehicle drives, shows, sorts and is followed by the camera exactly as before. */
@@ -55,6 +61,10 @@ export const RACE_TUNE = {
   bikeHeights: 'own' as 'own' | 'pod',
   /** The race view and the mouse's heading target, or the orbit as it was (widened with speed). */
   view: 'race' as 'race' | 'orbit',
+  /** How the hull is driven (`RaceHandlingRule`). */
+  handling: 'lag' as RaceHandlingRule,
+  /** Where the race view stands from outside: 'trail' as it was; 'close', low behind the hull and widening with speed (`raceView.ts`, `CLOSE_VIEW`). */
+  chase: 'trail' as 'trail' | 'close',
   /** The ground under the hull bridged over pits, or read as it is. */
   bridge: 'on' as 'on' | 'off',
   /** The hull held to its line loosely (crests jumped, dips carried over), or as firmly as the first ride held it. */
@@ -368,6 +378,8 @@ const CHOICES: Partial<Record<keyof RaceTune, readonly (string | boolean)[]>> = 
   view: ['race', 'orbit'],
   bridge: ['on', 'off'],
   hold: ['loose', 'firm'],
+  handling: ['lag', 'grip'],
+  chase: ['trail', 'close'],
   offCourse: ['crash', 'stop'],
   pitchFrom: ['off', 'view'],
   surfaces: ['none'],
@@ -497,7 +509,7 @@ export function tuneUpgrades(patch: Partial<RaceUpgrades>): string[] {
 
 /**
  * The hatch at load: `localStorage['swg.race'] = '0'` starts the session with the switch off, so nothing is built
- * differently. The storage is handed in and read in a try (a private window can refuse it); true when it turned off.
+ * differently; `'grip'` starts it with the grip handling and the close view on. The storage is handed in and read in a try (a private window can refuse it); true when it turned off.
  */
 export function readRaceHatch(get: () => string | null): boolean {
   let value: string | null = null;
@@ -505,6 +517,11 @@ export function readRaceHatch(get: () => string | null): boolean {
     value = get();
   } catch {
     return false;
+  }
+  if (value === 'grip') {
+    RACE_TUNE.handling = 'grip';
+    RACE_TUNE.chase = 'close';
+    RACE_GEN.n++;
   }
   if (value !== '0') return false;
   RACE_TUNE.on = false;
