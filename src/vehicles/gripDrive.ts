@@ -12,7 +12,7 @@
 // `GRIP_DT`, and none on a frame that the physics takes none, so it drives alike at every frame rate.
 //
 // Pure: no three, no rapier, no DOM, so node runs it (`tools/swg/tests/gripDrive.test.ts`).
-import { DRIVE_TUNE, newDrive, raceChassis, type Chassis, type DriveInput as SteerInput, type DriveState } from './driveModel.ts';
+import { DRIVE_TUNE, TRAVEL_KMH, newDrive, raceChassis, type Chassis, type DriveInput as SteerInput, type DriveState } from './driveModel.ts';
 import { GRINDS, GRIND_TUNE, grindCost, headOn, newGrind, stepGrind, type GrindHull, type GrindState } from './grindModel.ts';
 import { CUSHIONS, NEAR, NEAR_MOST, RIDE_TUNE, boxPoints, landingCost, newRide, type Cushion, type RideInput, type RideState } from './rideModel.ts';
 import type { RaceBase } from './raceMath.ts';
@@ -36,8 +36,20 @@ export const GRIP_TUNE = {
 };
 export type GripTune = typeof GRIP_TUNE;
 
+/**
+ * Getting about in traversal mode (`RACE_TUNE.travel` 'grip'): one sat astride, and one sat in (a landspeeder, a skiff). `kmh` is
+ * the plain top it may reach, or its stock race top where that is lower; `fast`, `turns` and `banks` are shares of a stock racing
+ * bike's handling; `ride` is the height it rides at (m); under `hop` m/s Space hops, and slides over it.
+ */
+export const TRAVELS = {
+  bike: { kmh: TRAVEL_KMH.speederbike, fast: 1, turns: 1, banks: 0.9, ride: 0.65, hop: 4 },
+  seated: { kmh: TRAVEL_KMH.landspeeder, fast: 0.85, turns: 0.75, banks: 0.45, ride: 0.5, hop: 4 },
+};
+/** How hard a hop throws it up (m/s), and the seconds to the next. */
+export const HOP = { up: 7.5, wait: 0.9 };
+
 /** The numbers it goes by, by the name each part is moved under: a pod's view among them. */
-const PARTS: Record<string, Record<string, number>> = { drive: DRIVE_TUNE, ride: RIDE_TUNE, grind: GRIND_TUNE, wreck: GRIP_TUNE, view: CLOSE_VIEW.pod };
+const PARTS: Record<string, Record<string, number>> = { drive: DRIVE_TUNE, ride: RIDE_TUNE, grind: GRIND_TUNE, wreck: GRIP_TUNE, view: CLOSE_VIEW.pod, bike: TRAVELS.bike, seated: TRAVELS.seated };
 /** Any of them moved live, each finite and not below nought; words for what none of them is called. */
 export function tuneGrip(patch: Record<string, unknown>): string[] {
   const words: string[] = [];
@@ -128,6 +140,13 @@ export class GripState {
     this.cushion = { ...CUSHIONS[kind], length: s.length, half: s.half, tail: s.tail, ride: 0.5, points: kind === 'pod' ? podFeelers() : boxPoints(s.length, s.half) };
     this.hull = { ...GRINDS[kind], length: s.length, half: s.half };
     this.still();
+  }
+  /** The sizes and the cushion it goes by: its kind's own, or a landspeeder's (`long`, `half` its box) while one is getting about. */
+  shape(seated: boolean, long: number, half: number): void {
+    const s = SIZES[this.kind], as = seated ? 'car' : this.kind;
+    const length = seated ? Math.max(3, long) : s.length, wide = seated ? Math.max(0.8, half) : s.half;
+    Object.assign(this.cushion, CUSHIONS[as], { length, half: wide, tail: s.tail, points: this.kind === 'pod' ? podFeelers() : boxPoints(length, wide) });
+    Object.assign(this.hull, GRINDS[as], { length, half: wide });
   }
   /** The handling worked out again: the parts, a dial or the engines' share of the top moved. `stock` is the plain top on stock parts. */
   fit(h: RaceBase, stock: number): void {

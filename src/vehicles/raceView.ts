@@ -406,6 +406,8 @@ export interface CloseInput {
   turning: number;
   bank: number;
   pitch: number;
+  /** How much further back it stands for a hull longer than a bike (m). */
+  more: number;
   /** Its speed, its plain top and its ceiling (m/s), how hard it gains speed (m/s2), and whether it boosts. */
   speed: number;
   top: number;
@@ -425,7 +427,7 @@ export interface CloseInput {
   look: number;
 }
 export function newCloseInput(): CloseInput {
-  return { dt: 0.5, pod: false, x: 0.5, z: 0.5, low: 0.5, heading: 0.5, way: 0.5, turning: 0.5, bank: 0.5, pitch: 0.5, speed: 0.5, top: 0.5, cap: 0.5, gain: 0.5, boosting: false, dip: 0.5, landed: 0.5, scraped: 0.5, rough: 0.5, loose: 0.5, lift: 0.5, distance: 0.5, look: Number.NaN };
+  return { dt: 0.5, pod: false, x: 0.5, z: 0.5, low: 0.5, heading: 0.5, way: 0.5, turning: 0.5, bank: 0.5, pitch: 0.5, more: 0, speed: 0.5, top: 0.5, cap: 0.5, gain: 0.5, boosting: false, dip: 0.5, landed: 0.5, scraped: 0.5, rough: 0.5, loose: 0.5, lift: 0.5, distance: 0.5, look: Number.NaN };
 }
 /** Where the camera stands and looks, how it's tipped and shaken (rad), and how wide it sees (degrees). */
 export interface ClosePlace {
@@ -474,8 +476,8 @@ export function stepCloseView(st: CloseState, c: CloseInput, target: number, wor
   st.roll += (-c.bank * 0.2 - st.roll) * E(0.14);
   st.y += (c.low - st.y) * E(0.09);
   st.swing = clamp(st.swing + c.lift, -0.3, 1.3);
-  const up = V.over * V.high * (1 - V.sink * share);
-  const d = V.behind * V.back * st.back * clamp(c.distance / st.zoom, 0.45, 3);
+  const up = (V.over * V.high + c.more * 0.44) * (1 - V.sink * share);
+  const d = (V.behind * V.back + c.more) * st.back * clamp(c.distance / st.zoom, 0.45, 3);
   const sx = Math.sin(st.yaw), sz = Math.cos(st.yaw);
   // The mouse's pitch swings the eye about the hull, and the look with it.
   const a = Math.atan2(up + 0.4, d) + st.swing, r = Math.hypot(up + 0.4, d);

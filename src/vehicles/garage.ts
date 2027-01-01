@@ -1454,7 +1454,9 @@ export class Garage {
     const v = new Vehicle(spec, model, physics, scene, x, y - bounds.min[1] + spec.hover, z, heading);
     // The race drive, attached at once (a bike in traversal until U), by the same answer its spec was built from: none
     // with the switch off at the spawn, so a vehicle spawned with it off drives as before until it is spawned again.
-    attachRace(v, race.drive, opts.race ?? { ground: null });
+    const drive = attachRace(v, race.drive, opts.race ?? { ground: null });
+    // Sat in rather than astride: it gets about as a landspeeder (`RACE_TUNE.travel`).
+    if (drive) drive.seated = vehicleName(def.id).seated === true;
     // The wings, for every kind (a vehicle that is not a ship never flies, so its stay shut unless the console forces them).
     v.wings = a.wings;
     v.wingDrop = drop > WING_DROP_MIN ? drop : 0;

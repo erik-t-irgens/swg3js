@@ -87,8 +87,8 @@ import { CourseTracker, trackAsk } from '../race/courseTrack.ts';
 import { COURSE_TUNE } from '../race/courseTune.ts';
 import type { CourseCarve } from '../swg/terrain/courseCarve.ts';
 import { wallCross, wallRay, type RaceWallSet, type WallCross } from '../race/raceWalls.ts';
-import { GRIP_DT, GRIP_STEPS, GRIP_TUNE, GripState, addNear, boxFeelers, crawl, feelStep, landStep, pushed, rubStep, struckCost, thinNose, unpushed } from './gripDrive.ts';
-import { stepDrive } from './driveModel.ts';
+import { GRIP_DT, GRIP_STEPS, GRIP_TUNE, GripState, HOP, TRAVELS, addNear, boxFeelers, crawl, feelStep, landStep, pushed, rubStep, struckCost, thinNose, unpushed } from './gripDrive.ts';
+import { atPace, paceFor, stepDrive } from './driveModel.ts';
 import { climbDrag, onSlope, stepRide } from './rideModel.ts';
 
 /**
@@ -476,13 +476,44 @@ export class RaceDrive {
   wants(v: Vehicle): boolean {
     if (!RACE_TUNE.on || RACE_TUNE.drive !== 'racer') return false;
     if (v.spec.ship || v.drift || v.held || v.holding || v.ghosted || v.destroyed || v.disposed) return false;
-    return this.kind === 'pod' || this.mode === 'racing';
+    if (this.kind === 'pod' || this.mode === 'racing') return true;
+    // Getting about, only what the player rides is its own; let go of at speed, it is kept until it has rolled to a stand.
+    return this.travels && (this.ridden || (this.active && Math.abs(this.h) > 0.5));
+  }
+
+  /** What the player rides, as the game says before each step (only getting about asks), and one sat in rather than astride, as the garage says. */
+  ridden = false;
+  seated = false;
+  /** A bike or a landspeeder in traversal mode, got about by the grip handling (`RACE_TUNE.travel`) and not by its springs. */
+  get travels(): boolean {
+    return this.modes && this.mode === 'traversal' && RACE_TUNE.travel === 'grip' && RACE_TUNE.handling === 'grip';
+  }
+  private get travelSet(): (typeof TRAVELS)['bike'] {
+    return this.seated ? TRAVELS.seated : TRAVELS.bike;
+  }
+  /** Whether Space hops it now, rather than sliding it: getting about, and slow. */
+  get hops(): boolean {
+    return this.travels && Math.abs(this.h) < this.travelSet.hop;
+  }
+  /** A stock bike's handling as this one gets about by it, before its pace: the stock top the grip is made from. */
+  private travelBase(out: RaceBase): void {
+    const t = this.travelSet;
+    resolveRace(this.baseNow, this.stockLevels, 1, RACE_UPGRADES, out);
+    out.V *= t.fast;
+    out.BT *= t.fast;
+    out.cap *= t.fast;
+    out.maxTurn *= t.turns;
+    out.bankMax *= t.banks;
+    out.ride = t.ride;
   }
 
   /** The handling made again from the base, the ceiling and the levels; a speed the new handling can no longer hold is shared out again. */
   private resolve(v: Vehicle | null): void {
     baseFor(this.kind, this.baseNow);
-    resolveRace(this.baseNow, this.levels, this.condition, RACE_UPGRADES, this.handling);
+    if (this.travels) {
+      this.travelBase(this.handling);
+      atPace(this.handling, paceFor(this.handling.V, Math.max(5, this.travelSet.kmh)), this.handling);
+    } else resolveRace(this.baseNow, this.levels, this.condition, RACE_UPGRADES, this.handling);
     // The engines' share of the top laid on the resolved one, kept whole beside it for the next change of share.
     this.vFull = this.handling.V;
     this.handling.V = this.vFull * this.topNow;
@@ -630,12 +661,20 @@ export class RaceDrive {
     if (mode === 'traversal') {
       const l = v.body.linvel();
       const speed = this.active ? Math.abs(this.h) : Math.hypot(l.x, l.z);
+      // Got about by the same handling, it keeps the hull and its speed, and eases down to the lower top.
+      if (RACE_TUNE.travel === 'grip' && RACE_TUNE.handling === 'grip' && this.ridden) {
+        this.mode = 'traversal';
+        this.resolve(v);
+        return '';
+      }
       if (speed > this.traversalTop(v)) return 'slow down to leave racing mode';
       this.mode = 'traversal';
       this.release(v);
       return '';
     }
+    const travelled = this.travels;
     this.mode = 'racing';
+    if (travelled) this.resolve(v);
     return '';
   }
 
@@ -993,6 +1032,10 @@ export class RaceDrive {
   private gripGen = -1;
   private gripTop = 0.5;
   private readonly gripStock: RaceBase = newBase();
+  /** Whether it goes on a landspeeder's cushion now; seconds a hop asked for is still waiting, and to the next one. */
+  private gripSeat = false;
+  private hopFor = 0;
+  private hopWait = 0;
   /** The plan's start, its way, and how far along it the first race wall stands (the ground past it is read at its foot). */
   private gX = 0.5;
   private gZ = 0.5;
@@ -1029,6 +1072,8 @@ export class RaceDrive {
     this.hold = 0;
     this.engineStep(v, drive);
     if (this.gripGen !== this.gen || this.gripTop !== this.topNow) this.gripFit(v);
+    // (A press lasts one frame, and a fast frame may have no step of its own.)
+    if (drive?.hop && this.hops && v.spec.hop) this.hopFor = 0.12;
     this.planned = this.pN;
     if (this.pN > 0 && this.gripPlan(v, drive)) return;
     this.gripCommand(v, drive);
@@ -1037,7 +1082,13 @@ export class RaceDrive {
   /** The chassis made again from the handling as it stands: the parts, a dial, or the engines' share of the top moved. */
   private gripFit(v: Vehicle): void {
     baseFor(this.kind, this.baseNow);
-    resolveRace(this.baseNow, this.stockLevels, 1, RACE_UPGRADES, this.gripStock);
+    if (this.travels) this.travelBase(this.gripStock);
+    else resolveRace(this.baseNow, this.stockLevels, 1, RACE_UPGRADES, this.gripStock);
+    const seat = this.travels && this.seated;
+    if (seat !== this.gripSeat) {
+      this.gripSeat = seat;
+      this.grip.shape(seat, v.spec.raceBox ? v.spec.raceBox[2] : this.lengthOf(v), this.widthOf(v) / 2);
+    }
     this.grip.fit(this.handling, this.gripStock.V);
     this.gripGen = this.gen;
     this.gripTop = this.topNow;
@@ -1164,7 +1215,8 @@ export class RaceDrive {
       l.at = this.steps;
       if (met > this.handling.strikeSpark) v.justHit = Math.max(v.justHit, Math.min(20, met));
     }
-    if (dead && RACE_TUNE.offCourse !== 'stop') {
+    const about = this.travels;
+    if (dead && (about ? RACE_TUNE.travelCrash : RACE_TUNE.offCourse) !== 'stop') {
       v.justHit = Math.max(v.justHit, met);
       v.raceWreck();
       this.boosting = false;
@@ -1172,6 +1224,8 @@ export class RaceDrive {
     }
     if (!(cost > 0)) return false;
     v.raceHurt(Math.min(1, cost) * GRIP_TUNE.hull, RACE_TUNE.wearFloor);
+    // (The engines' parts are a race's.)
+    if (about) return false;
     if (kind === 'strike') damageAny(this.engines, Math.min(ENGINE_TUNE.strikeMost, cost * GRIP_TUNE.part), this.rng);
     else damagePart(this.engines, hitSide(nx, nz, -Math.cos(this.heading), Math.sin(this.heading), this.rng), Math.min(1, cost) * GRIP_TUNE.part, this.rng);
     return false;
@@ -1236,6 +1290,14 @@ export class RaceDrive {
     this.thrustStep(q);
     this.boostStep(q);
     if (drive?.slide && Math.abs(g.slip) > 0.2 && !this.boosting && !this.locked) this.heat = Math.min(100, this.heat + (200 / h.coolSeconds) * dt);
+    if (this.hopFor > 0 && this.hopWait <= 0 && !r.air) {
+      r.vy = Math.max(r.vy, 0) + HOP.up;
+      r.air = true;
+      this.hopWait = HOP.wait;
+      this.hopFor = 0;
+    }
+    this.hopFor = Math.max(0, this.hopFor - dt);
+    this.hopWait = Math.max(0, this.hopWait - dt);
     this.slopeTheta = Math.atan(r.slope);
     const c = speedOf(this.T, h.V, thrustA(h.t75));
     this.p = ease(this.p, c > 0 ? slopePush(this.slopeTheta, c, r.air, tune) : 0, tune.slopeEase, dt);
@@ -1251,7 +1313,7 @@ export class RaceDrive {
     this.sBraking = brake && speed > 0.6;
     // The steering: the keys, or the way the view points, with what a hurt engine and a pod close by put on it.
     // (As the other handling has it: the turn goes by the square of the stick, and a heading steered for is held off by `aimLock`.)
-    const aside = this.engines.pull + this.nudged;
+    const aside = (this.travels ? 0 : this.engines.pull) + this.nudged;
     const i = g.steerIn;
     const keys = drive ? drive.steer : 0;
     const to = drive ? (drive.heading ?? null) : null;
@@ -1259,7 +1321,7 @@ export class RaceDrive {
     i.keys = keys === 0 && to !== null ? 0 : Math.max(-1, Math.min(1, keys + aside * Math.abs(aside)));
     i.wheel = 0;
     i.brake = this.sBraking && !r.air;
-    i.slide = !!drive && drive.slide === true;
+    i.slide = !!drive && drive.slide === true && !this.hops;
     i.air = r.air;
     const left = stepDrive(s, g.chassis, i, speed, dt);
     this.heading = s.heading;
@@ -1638,8 +1700,9 @@ export class RaceDrive {
     v.speed = this.h;
     v.steer = this.stick;
     v.boosting = this.boosting;
-    v.meter = 1 - this.heat / 100;
-    v.overheated = this.locked ? Math.max(0.01, ((RACE_TUNE.readyAt - this.heat) / 100) * h.coolSeconds) : 0;
+    // (Getting about, it is a bike's own meter: full when the boost is ready.)
+    v.meter = this.travels ? this.heat / 100 : 1 - this.heat / 100;
+    v.overheated = this.locked && !this.travels ? Math.max(0.01, ((RACE_TUNE.readyAt - this.heat) / 100) * h.coolSeconds) : 0;
     v.groundedPoints = this.onBand ? 4 : 0;
     v.onWater = this.sOverWater && !this.airborne;
     v.upsideDown = false;
@@ -1716,6 +1779,16 @@ export class RaceDrive {
    */
   private engineStep(v: Vehicle, drive: DriveInput | null): void {
     const e = this.engines;
+    if (this.travels) {
+      // Getting about, the engines are whole: nothing breaks them, burns or mends, and what a race did to them waits for the next.
+      if (this.topNow !== 1) {
+        this.topNow = 1;
+        this.handling.V = this.vFull;
+        this.share(this.h);
+        this.writeSpec(v);
+      }
+      return;
+    }
     e.dt = this.sDt;
     e.wantRepair = !!drive && drive.repair === true;
     e.rate = this.handling.repairRate;
@@ -1781,7 +1854,7 @@ export class RaceDrive {
     const th = this.sTh;
     const now = Math.abs(this.h);
     // A part out or burning, or a repair under way, refuses it (`boostOk`).
-    const wantBoost = !!drive && drive.boost && th > 0 && this.cut <= 0 && !this.locked && !this.sBraking && this.engines.boostOk;
+    const wantBoost = !!drive && drive.boost && th > 0 && this.cut <= 0 && !this.locked && !this.sBraking && (this.engines.boostOk || this.travels);
     if (this.boosting && !wantBoost) {
       this.boosting = false;
       this.charge = 0;
@@ -1806,7 +1879,7 @@ export class RaceDrive {
     // dry ground as much as anywhere, so the column answered yes everywhere.
     const lava = this.stepLava;
     const sv = this.stepVehicle;
-    if (lava && sv && this.sOverWater && this.low - this.sWetTop <= LAVA_HARM.rideReach && lava(sv.pos.x, sv.pos.z)) this.heat -= ENGINE_TUNE.lavaHeat * dt;
+    if (lava && sv && !this.travels && this.sOverWater && this.low - this.sWetTop <= LAVA_HARM.rideReach && lava(sv.pos.x, sv.pos.z)) this.heat -= ENGINE_TUNE.lavaHeat * dt;
     if (this.heat <= 0) {
       this.heat = 0;
       if (!this.locked) {
@@ -1814,8 +1887,10 @@ export class RaceDrive {
         this.boosting = false;
         this.locked = true;
         this.charge = 0;
-        this.note = 'engines overheated';
-        overheat(this.engines, this.rng);
+        if (!this.travels) {
+          this.note = 'engines overheated';
+          overheat(this.engines, this.rng);
+        }
       }
     }
     if (this.locked && this.heat >= tune.readyAt) this.locked = false;

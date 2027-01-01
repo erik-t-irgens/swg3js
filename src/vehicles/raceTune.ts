@@ -65,6 +65,14 @@ export const RACE_TUNE = {
   handling: 'lag' as RaceHandlingRule,
   /** Where the race view stands from outside: 'trail' as it was; 'close', low behind the hull and widening with speed (`raceView.ts`, `CLOSE_VIEW`). */
   chase: 'trail' as 'trail' | 'close',
+  /**
+   * How a bike or a landspeeder gets about in traversal mode: on its hover springs as it did, or by the grip handling too
+   * ('grip', which wants `handling` 'grip' as well), at the speeds of its own that `TRAVELS` gives it (`gripDrive.ts`), with
+   * no engine parts to break, no fires and no race display.
+   */
+  travel: 'springs' as 'springs' | 'grip',
+  /** What a fast head-on is while getting about: a dead 'stop' that dents the hull, or the 'crash' a race makes of it. */
+  travelCrash: 'stop' as 'stop' | 'crash',
   /** The ground under the hull bridged over pits, or read as it is. */
   bridge: 'on' as 'on' | 'off',
   /** The hull held to its line loosely (crests jumped, dips carried over), or as firmly as the first ride held it. */
@@ -380,6 +388,8 @@ const CHOICES: Partial<Record<keyof RaceTune, readonly (string | boolean)[]>> = 
   hold: ['loose', 'firm'],
   handling: ['lag', 'grip'],
   chase: ['trail', 'close'],
+  travel: ['springs', 'grip'],
+  travelCrash: ['stop', 'crash'],
   offCourse: ['crash', 'stop'],
   pitchFrom: ['off', 'view'],
   surfaces: ['none'],
@@ -509,7 +519,7 @@ export function tuneUpgrades(patch: Partial<RaceUpgrades>): string[] {
 
 /**
  * The hatch at load: `localStorage['swg.race'] = '0'` starts the session with the switch off, so nothing is built
- * differently; `'grip'` starts it with the grip handling and the close view on. The storage is handed in and read in a try (a private window can refuse it); true when it turned off.
+ * differently; `'grip'` starts it with the grip handling and the close view on, `'all'` with both and the speeders getting about by it too. The storage is handed in and read in a try (a private window can refuse it); true when it turned off.
  */
 export function readRaceHatch(get: () => string | null): boolean {
   let value: string | null = null;
@@ -518,7 +528,8 @@ export function readRaceHatch(get: () => string | null): boolean {
   } catch {
     return false;
   }
-  if (value === 'grip') {
+  if (value === 'grip' || value === 'all') {
+    if (value === 'all') RACE_TUNE.travel = 'grip';
     RACE_TUNE.handling = 'grip';
     RACE_TUNE.chase = 'close';
     RACE_GEN.n++;

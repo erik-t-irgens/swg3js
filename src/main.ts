@@ -9571,11 +9571,14 @@ class App {
        * move any number live, the ceiling among them. `race({ handling: 'grip', chase: 'close' })` takes the other handling and
        * the close view (`'lag'`, `'trail'` put each back), `localStorage['swg.race'] = 'grip'` starts a session with both, and
        * `race({ numbers: { drive, ride, grind, wreck, view } })` moves the numbers they go by (src/vehicles/gripDrive.ts).
+       * `race({ travel: 'grip' })` has bikes and landspeeders get about by it in traversal mode too (`'springs'` puts them back,
+       * `localStorage['swg.race'] = 'all'` starts a session with the lot), and `race({ numbers: { bike: { kmh: 75 }, seated: { kmh: 75 } } })`
+       * sets how fast.
        */
-      race: (opts: { on?: boolean; drive?: string; kinds?: string; hull?: string; podBox?: string; bikeBox?: string; bike?: string; bikeHeights?: string; view?: string; bridge?: string; hold?: string; handling?: string; chase?: string; numbers?: Record<string, unknown>; offCourse?: string; mode?: RaceMode; steer?: number; upgrades?: 'max' | 'stock' | Partial<RaceLevels>; condition?: number; tune?: Partial<Record<keyof RaceTune, unknown>>; base?: Parameters<typeof tuneBase>[0]; upgradeTune?: Parameters<typeof tuneUpgrades>[0] } = {}) => {
+      race: (opts: { on?: boolean; drive?: string; kinds?: string; hull?: string; podBox?: string; bikeBox?: string; bike?: string; bikeHeights?: string; view?: string; bridge?: string; hold?: string; handling?: string; chase?: string; travel?: string; travelCrash?: string; numbers?: Record<string, unknown>; offCourse?: string; mode?: RaceMode; steer?: number; upgrades?: 'max' | 'stock' | Partial<RaceLevels>; condition?: number; tune?: Partial<Record<keyof RaceTune, unknown>>; base?: Parameters<typeof tuneBase>[0]; upgradeTune?: Parameters<typeof tuneUpgrades>[0] } = {}) => {
         const words: string[] = [];
         const switches: Partial<Record<keyof RaceTune, unknown>> = {};
-        for (const k of ['on', 'drive', 'kinds', 'hull', 'podBox', 'bikeBox', 'bike', 'bikeHeights', 'view', 'bridge', 'hold', 'handling', 'chase', 'offCourse'] as const) if (opts[k] !== undefined) switches[k] = opts[k];
+        for (const k of ['on', 'drive', 'kinds', 'hull', 'podBox', 'bikeBox', 'bike', 'bikeHeights', 'view', 'bridge', 'hold', 'handling', 'chase', 'travel', 'travelCrash', 'offCourse'] as const) if (opts[k] !== undefined) switches[k] = opts[k];
         if (Object.keys(switches).length) words.push(...tuneRace(switches));
         if (opts.tune) words.push(...tuneRace(opts.tune));
         if (opts.base) words.push(...tuneBase(opts.base));
@@ -9592,7 +9595,7 @@ class App {
         const v = mounted?.race ? mounted : ([...this.world.vehicles].filter((o) => o.race).sort((a, b) => a.pos.distanceTo(me) - b.pos.distanceTo(me))[0] ?? null);
         const n2 = (n: number) => Number(n.toFixed(2));
         const deg = (r: number) => Number(THREE.MathUtils.radToDeg(r).toFixed(1));
-        const tune = { on: RACE_TUNE.on, drive: RACE_TUNE.drive, kinds: RACE_TUNE.kinds, hull: RACE_TUNE.hull, podBox: RACE_TUNE.podBox, bikeBox: RACE_TUNE.bikeBox, bike: RACE_TUNE.bike, bikeHeights: RACE_TUNE.bikeHeights, view: RACE_TUNE.view, bridge: RACE_TUNE.bridge, handling: RACE_TUNE.handling, chase: RACE_TUNE.chase, hold: RACE_TUNE.hold, offCourse: RACE_TUNE.offCourse, pitchFrom: RACE_TUNE.pitchFrom, holdLiving: RACE_TUNE.holdLiving };
+        const tune = { on: RACE_TUNE.on, drive: RACE_TUNE.drive, kinds: RACE_TUNE.kinds, hull: RACE_TUNE.hull, podBox: RACE_TUNE.podBox, bikeBox: RACE_TUNE.bikeBox, bike: RACE_TUNE.bike, bikeHeights: RACE_TUNE.bikeHeights, view: RACE_TUNE.view, bridge: RACE_TUNE.bridge, handling: RACE_TUNE.handling, chase: RACE_TUNE.chase, travel: RACE_TUNE.travel, travelCrash: RACE_TUNE.travelCrash, hold: RACE_TUNE.hold, offCourse: RACE_TUNE.offCourse, pitchFrom: RACE_TUNE.pitchFrom, holdLiving: RACE_TUNE.holdLiving };
         const ceiling = { podKmh: RACE_TUNE.ceiling, bikeKmh: Math.round(RACE_TUNE.ceiling * BIKE_SCALE), most: CEILING_MOST, moves: RACE_TUNE.ceilingMoves };
         if (!v?.race) {
           const near = mounted ?? null;
@@ -16286,9 +16289,10 @@ class App {
       // A pod or a bike, by the kind it was spawned as: a bike's mode, and whether Space slides. Nothing with the pass off.
       const race = RACE_TUNE.on && flown === p.mounted ? flown.race : null;
       v.mode = race?.modes ? race.mode : '';
-      v.slide = !!race && race.wants(flown);
+      // (Getting about by the grip handling, Space hops it while it is slow.)
+      v.slide = !!race && race.wants(flown) && !race.hops;
       // An engine part damaged or burning, raced: the repair key mends it.
-      v.repair = v.slide && (race!.engines.mean > 0 || race!.engines.burnBits !== 0);
+      v.repair = v.slide && !race!.travels && (race!.engines.mean > 0 || race!.engines.burnBits !== 0);
       v.cutKey = CUT_ENGINES_KEY;
       // A speeder or a mount has no ship menu of its own to offer.
       if (!v.ship) s.shipMenu = '';
@@ -22521,6 +22525,7 @@ class App {
     c.turning = this.raceAim.turning;
     c.bank = g.on ? g.drive.bank : (race.bank * Math.PI) / 180;
     c.pitch = g.on ? g.ride.pitch : (race.pitch * Math.PI) / 180;
+    c.more = race.travels ? Math.max(0, Math.abs(v.spec.bounds.max[2] - v.spec.bounds.min[2]) - 4) * 1.15 : 0;
     c.speed = ri.speed;
     c.top = race.plainTop();
     c.cap = race.handling.cap;
@@ -22981,6 +22986,8 @@ class App {
       v.wings.dockHold = WING_AUTO.dockCloses && this.docking.holdsWings(v);
       // A jetpack stands by whoever wears it, and lies on the ground when nobody does.
       v.wear(v === player.mounted ? (player.rig?.root ?? player.group) : null);
+      // Of the bikes in traversal mode, the grip handling has only the one the player rides (`RACE_TUNE.travel`).
+      if (v.race) v.race.ridden = v === player.mounted;
       // An NPC ship flies on its brain's drive while play runs (held, it goes nowhere anyway); a hull
       // whose autopilot says it flies on with play paused (a shuttle keeping its timetable) is given its
       // drive with a panel open too. The seventh is the swell-aware sea reader, which only the hover
@@ -38711,8 +38718,10 @@ class App {
         } else fv.leadOn = false;
         this.fillFlightNumbers(flownShip, fv, flownStatus);
       }
-      // A pod, or a bike in racing mode: the race display, the flight display's arcs alone (src/ui/shipHud.ts).
-      const racing = !flying ? this.racedHull() : null;
+      // A pod, or a bike in racing mode: the race display, the flight display's arcs alone (src/ui/shipHud.ts). A bike getting
+      // about by the grip handling shows what it always did.
+      const hull = !flying ? this.racedHull() : null;
+      const racing = hull?.race?.travels ? null : hull;
       if (racing) this.fillRaceNumbers(racing, racing.race!, this.flightView);
       const aimed = flownShip;
       if (!hudOff) this.shipHud.setFlight((flying || !!racing) && this.settings.hudArcs ? this.flightView : null);
