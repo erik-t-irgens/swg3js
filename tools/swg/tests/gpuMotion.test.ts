@@ -19,7 +19,8 @@
 //  4. The arithmetic, the game's own code on the CPU (`motionFrame`, `moverDelta`, `moverStamp`) with the card's modelled in
 //     32-bit floats: still things by the camera's change, a mover by its own, the sky by the turn alone, a body's delta turned
 //     into view space, all within a hundredth of a pixel of the exact motion and as steady 8 and 16 km from the world's middle
-//     as at it; the stamp that takes a change only on its own frame (a stop, a start, a return after hiding); the ropes laid
+//     as at it; the stamp that takes a change only on its own frame (a stop, a start, a return after hiding); a cockpit of many
+//     pieces riding a ship that steps on some frames and stands on others, asked by three's own observer; the ropes laid
 //     on the CPU, the game's own strips made as on WebGPU, each vertex's change and its motion, and the frames that read still.
 //  5. Nothing allocated in a frame (the camera's change, the movers' changes at their refreshes, the last-frame copies), in
 //     twelve fresh processes (`--alloc`), the least of three clean windows (`testing.md`).
@@ -31,6 +32,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as THREE from 'three';
+import * as THREEGPU from 'three/webgpu';
 import { NodeMaterial, StackNode, WebGPUBackend } from 'three/webgpu';
 import * as TSL from 'three/tsl';
 import { LAID_ATTRIBUTE, MOTION, MOTION_BLENDS, MOTION_STATS, PIPELINE_NOW, adoptMotion, isMotionTarget, laidMotion, markMotion, markMotionTarget, motionFrame, motionFrameNo, motionMatrices, motionMrt, motionPlan, motionPrevious, motionTextureOf, moverDelta, moverStamp, previousUniform, resetMotionForTests, seeThrough, withMotionOutput } from '../../../src/core/gpu/motion.ts';
@@ -266,6 +268,7 @@ ok(plan("an engine's glow").writes === 'behind' && plan("an engine's glow").reac
   // A stand-in renderer the patch is installed on: its target and node as three's renderer keeps them.
   const renderer: Any = {
     backend: be,
+    _nodes: { needsRefresh: () => 0 },
     _target: null,
     _mrt: null,
     setRenderTarget(t: Any) {
@@ -347,6 +350,7 @@ ok(plan("an engine's glow").writes === 'behind' && plan("an engine's glow").reac
   const node = motionMrt();
   const renderer: Any = {
     backend: { pipelineUtils: { createRenderPipeline: () => undefined } },
+    _nodes: { needsRefresh: () => 0 },
     _target: null,
     _mrt: null,
     setRenderTarget(t: Any) {
@@ -571,34 +575,51 @@ ok(plan("an engine's glow").writes === 'behind' && plan("an engine's glow").reac
     ok(s5 === motionFrameNo() && cardStamp !== s5, 'and its change is taken again from the next');
     ok(w.equals(new THREE.Matrix4().makeTranslation(-1, 0, 0)), "the change takes this frame's place back to last frame's (a step of one along x; the camera at its default, the view the identity)");
   }
-  // A ship moved in 60 Hz steps while the page draws faster, its camera riding in it (first person), 16 km out and at the middle.
-  // Three 0.187 asks a drawn object's updates at every render it is drawn in (at the least a shared refresh,
-  // `NodeMaterialObserver.needsRefresh`, whose `NodeManager.updateForRender` runs every object update) and writes them to the card
-  // only at a full refresh (its matrix moved since its last draw, its first draw, or a material of nodes: every frame). Its record is
-  // then taken on every frame, a step frame's change is known, and a cockpit point's motion is nought on every frame, the step frames
-  // among them: the clouds' history reads the cockpit at its own place (`cloudResolve.ts`' `historyPlaceOf`). Asked only on the
-  // frames it moved, the change of a step frame would be lost and the cockpit would carry the camera's whole move.
-  for (const far of [0, 16000]) {
-    const worst = { shared: 0, full: 0, askedOnMove: 0 };
-    const taken = { shared: 0, full: 0, askedOnMove: 0 };
+  // A ship moved in 60 Hz steps while the page draws faster, its camera riding in it (first person), 16 km out and at the middle:
+  // landed and lifting off it turns on the steps alone, and on every other frame nothing of it moves. Its cockpit is many pieces
+  // drawn with one program, and three's observer is the program's, not the piece's: on a frame nothing moved it has the first of
+  // them asked its updates and the others nothing at all (three's own class, below). So each piece's draw tells its record it
+  // stood (the patch's word round three's question, `moverStood`), and every piece's motion is nought on every frame. Without
+  // that word a step frame read as the first move of a thing met afresh: every piece but one carried the camera's whole move,
+  // and the edge smoothing and the clouds' history looked for last frame's cockpit where a wall would have been.
+  for (const far of [0, 16000]) for (const every of [2, 3]) {
+    const worst = { told: [0, 0, 0], untold: [0, 0, 0] };
+    const answers = { told: [0, 0, 0], untold: [0, 0, 0] };
     let stepFrames = 0;
-    for (const mode of ['shared', 'full', 'askedOnMove'] as const) {
+    for (const mode of ['told', 'untold'] as const) {
       resetMotionForTests();
+      const node = motionMrt();
+      const observer = new (THREEGPU as Any).NodeMaterialObserver({ material: new THREE.MeshStandardMaterial(), object: new THREE.Mesh(), context: {} });
+      const target = {};
+      const nodeFrame = { renderId: 0, renderer: null as Any };
+      const renderer: Any = {
+        _nodes: { needsRefresh: (ro: Any): number => observer.needsRefresh(ro, nodeFrame) },
+        backend: { pipelineUtils: { createRenderPipeline: () => undefined } },
+        setRenderTarget: () => undefined,
+        getRenderTarget: () => target,
+        getMRT: () => node,
+      };
+      nodeFrame.renderer = renderer;
+      const plain = renderer._nodes.needsRefresh;
+      installMotionPatch(renderer);
+      const ask = mode === 'told' ? renderer._nodes.needsRefresh.bind(renderer._nodes) : plain;
       const ship = new THREE.Object3D();
       ship.position.set(far, 1900, -far);
       const eye = new THREE.PerspectiveCamera(70, W / H, 0.05, 20000);
       eye.position.set(0, 1.1, 0.2);
       ship.add(eye);
-      // The panel, the cowl and a side frame, in the ship's own space before the seat.
-      const cockpit = [new THREE.Vector3(0, 0.75, -0.6), new THREE.Vector3(0.35, 0.95, -1.6), new THREE.Vector3(-0.5, 0.6, -0.4)];
+      // The panel, the cowl and a side frame, in the ship's own space before the seat: three pieces, one program.
+      const paint = new THREE.MeshStandardMaterial();
+      const pieces = [new THREE.Vector3(0, 0.75, -0.6), new THREE.Vector3(0.35, 0.95, -1.6), new THREE.Vector3(-0.5, 0.6, -0.4)].map((at) => {
+        const object = new THREE.Mesh(new THREE.BufferGeometry(), paint);
+        ship.add(object);
+        const ro = { object, material: paint, geometry: object.geometry, scene: new THREE.Scene(), bundle: null, renderer, context: { mrt: node, width: 8, height: 8 }, lightsNode: { getBuiltinLights: () => [] }, _geometries: { attributes: { disposeVersion: 0, has: () => true } }, getVertexBuffers: () => [], getIndex: () => null };
+        return { at, ro, cardW: new THREE.Matrix4(), cardStamp: 0 };
+      });
       const w = new THREE.Matrix4();
-      const cardW = new THREE.Matrix4();
-      const was = new THREE.Matrix4();
-      let cardStamp = 0;
-      let drawn = false;
       stepFrames = 0;
       for (let fr = 0; fr < 30; fr++) {
-        const stepNow = fr % 2 === 1;
+        const stepNow = fr % every === 1;
         if (stepNow) {
           // 0.274 m forward (59 km/h at 60 Hz), and a little turn.
           ship.translateZ(-0.274);
@@ -608,35 +629,32 @@ ok(plan("an engine's glow").writes === 'behind' && plan("an engine's glow").reac
         ship.updateMatrixWorld(true);
         motionFrame(eye);
         motionMatrices(mats);
-        const moved = !drawn || !was.equals(ship.matrixWorld);
-        const asked = mode !== 'askedOnMove' || moved;
-        const full = mode === 'full' || moved;
-        if (asked) {
-          moverDelta(ship, w);
-          const stamp = moverStamp(ship);
-          if (full) {
-            cardW.copy(w);
-            cardStamp = stamp;
+        nodeFrame.renderId++;
+        if (stepNow) stepFrames++;
+        pieces.forEach((p, i) => {
+          // As `Renderer._renderObjectDirect`: refreshed in full (2) the object uniforms are worked and written to the card,
+          // in the shared part (1) worked and not written, else (0) neither.
+          const say = ask(p.ro);
+          if (say > 0) {
+            moverDelta(p.ro.object, w);
+            const stamp = moverStamp(p.ro.object);
+            if (say === 2) {
+              p.cardW.copy(w);
+              p.cardStamp = stamp;
+            }
           }
-        }
-        drawn = true;
-        was.copy(ship.matrixWorld);
-        const on = cardStamp === motionFrameNo();
-        if (fr < 2) continue;
-        const mv = mulMF(eye.matrixWorldInverse.elements, ship.matrixWorld.elements);
-        for (const c of cockpit) {
-          const [cx, cy] = card(mulF(mv, [c.x, c.y, c.z, 1]), on ? cardW : null);
-          worst[mode] = Math.max(worst[mode], px(cx, cy));
-        }
-        if (stepNow) {
-          stepFrames++;
-          if (on) taken[mode]++;
-        }
+          if (fr >= every && !stepNow) answers[mode][say]++;
+          if (fr <= every) return;
+          const mv = mulMF(eye.matrixWorldInverse.elements, p.ro.object.matrixWorld.elements);
+          const [cx, cy] = card(mulF(mv, [p.at.x, p.at.y, p.at.z, 1]), p.cardStamp === motionFrameNo() ? p.cardW : null);
+          worst[mode][i] = Math.max(worst[mode][i], px(cx, cy));
+        });
       }
     }
-    ok(stepFrames >= 14 && taken.shared === stepFrames && taken.full === stepFrames && worst.shared < 0.01 && worst.full < 0.01, `a cockpit riding a ship stepped on every other frame, ${far} m out: its motion nought on every frame (${worst.shared.toFixed(5)} px, ${worst.full.toFixed(5)} px with a full refresh each frame), each step frame's change taken`);
-    ok(taken.askedOnMove === 0 && worst.askedOnMove > 1, `asked only on the frames it moved, each step frame would read as still and the cockpit carry the camera's move (${worst.askedOnMove.toFixed(1)} px): three's every-render ask is what the clouds' history rests on`);
-    console.log(`  riding cockpit, ${String(far).padStart(5)} m out: ${worst.shared.toFixed(5)} px asked each render, ${worst.full.toFixed(5)} px written each frame, ${worst.askedOnMove.toFixed(1)} px asked only when moved (${taken.shared} of ${stepFrames} step frames taken)`);
+    ok(answers.untold[2] === 0 && answers.untold[0] === 2 * answers.untold[1] && answers.told.join() === answers.untold.join(), `three's own observer on a frame nothing moved: the first piece of a program refreshed in its shared part, the others not at all (${answers.untold.join(', ')}), the patch's word changing no answer`);
+    ok(stepFrames >= 9 && Math.max(...worst.told) < 0.01, `a cockpit of three pieces riding a ship stepped on one frame of ${every}, ${far} m out: each piece's motion nought on every frame (${worst.told.map((x) => x.toFixed(5)).join(', ')} px)`);
+    ok(worst.untold[0] < 0.01 && worst.untold[1] > 1 && worst.untold[2] > 1, `its records not told, every piece but the first would carry the camera's move on each step's frame (${worst.untold.map((x) => x.toFixed(1)).join(', ')} px)`);
+    console.log(`  riding cockpit, ${String(far).padStart(5)} m out, a step every ${every} frames: ${worst.told.map((x) => x.toFixed(5)).join(', ')} px; untold ${worst.untold.map((x) => x.toFixed(1)).join(', ')} px`);
   }
   // The sky: the camera's turn alone, its place a direction: the camera's walk adds nothing.
   {

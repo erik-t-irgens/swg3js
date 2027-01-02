@@ -5,7 +5,12 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { GUNS, groundBoltSpeed, ENGINE_UNIT } from '../../../src/combat/guns.ts';
-import { GUN_RULES, GunHand, GunKick, NEW_GUNS, headWorth, isHead, newGunFor, npcGun, readGunRules, tuneGunRules, worth, type NewGun } from '../../../src/combat/gunRules.ts';
+import { GUN_FRAME, GUN_RULES, GunHand, GunKick, NEW_GUNS, headWorth, isHead, newGunFor, npcGun, readGunRules, tuneGunRules, worth, type NewGun } from '../../../src/combat/gunRules.ts';
+/** Whatever goes by the frame, so many seconds on. */
+const go = (o: { step(): void }, dt: number): void => {
+  GUN_FRAME.dt = dt;
+  o.step();
+};
 import { shareShots } from '../../../src/combat/gunShots.ts';
 
 let checks = 0;
@@ -26,9 +31,9 @@ function shoot(g: NewGun, secs: number, o: { fps?: number; click?: number; alt?:
   for (let k = 0; k < secs * fps; k++) {
     const t = k * dt;
     const down = o.hold !== undefined ? t < o.hold : o.click ? t % o.click < o.click / 2 : true;
-    hand.step(dt);
+    go(hand, dt);
     for (let i = 0; i < 8; i++) {
-      const w = hand.pull(i === 0 ? dt : 0, down && !o.alt, down && !!o.alt, refire);
+      const w = hand.pull(i > 0, down && !o.alt, down && !!o.alt, refire);
       if (!w) break;
       at.push(t);
       by.push(w);
@@ -105,8 +110,8 @@ for (const [id, secs] of [['carbine', 3], ['light', 2]] as const) {
   let got = -1;
   const refire = { primary: 1, alt: 1 };
   for (let k = 0; k < 120; k++) {
-    h.step(1 / 60);
-    const w = h.pull(1 / 60, k < 40, false, refire);
+    go(h, 1 / 60);
+    const w = h.pull(false, k < 40, false, refire);
     if (w) {
       got = h.charge;
       assert.equal(k, 40);
@@ -126,7 +131,7 @@ console.log('--- heat and rounds');
   const gap = Math.max(...at.slice(1).map((t, i) => t - at[i]));
   ok(at.findIndex((t, i) => i > 0 && t - at[i - 1] > 1) === 8 && near(gap, 1.5 * 1.25, 0.5), `eight shots of the heavy pistol overheat it, and it is ${gap.toFixed(1)} s before the ninth`);
   hand.putAway();
-  for (let k = 0; k < 400; k++) hand.step(1 / 60);
+  for (let k = 0; k < 400; k++) go(hand, 1 / 60);
   ok(hand.heat === 0, '...and put away it goes on cooling');
 }
 {
@@ -134,13 +139,13 @@ console.log('--- heat and rounds');
   for (let i = 0; i < 4; i++) h.fired(NEW_GUNS.heavy.primary);
   ok(near(h.heat, 0.5, 1e-9) && !h.coolNow() && h.ventT === 0, 'the key cools it by hand');
   const of = (NEW_GUNS.heavy.vent * (0.55 + 0.45 * 0.5));
-  h.step(of * ((h.from + h.to) / 2));
+  go(h, of * ((h.from + h.to) / 2));
   ok(h.coolNow() && h.heat === 0 && h.ventT < 0, '...and again at the right moment has it cold at once');
   for (let i = 0; i < 4; i++) h.fired(NEW_GUNS.heavy.primary);
   h.coolNow();
-  h.step(of * 0.1);
+  go(h, of * 0.1);
   const miss = h.coolNow();
-  h.step(of * 0.9 + 0.01);
+  go(h, of * 0.9 + 0.01);
   ok(!miss && h.ventT >= 0, '...but too soon costs half a second more');
   const before = h.ventT;
   ok(!h.coolNow() && h.ventT === before, '...and there is the one try');
@@ -151,7 +156,7 @@ console.log('--- heat and rounds');
   hand.rounds = 3;
   hand.load = 0;
   hand.coolNow();
-  for (let k = 0; k < 150; k++) hand.step(1 / 60);
+  for (let k = 0; k < 150; k++) go(hand, 1 / 60);
   ok(hand.rounds === 5, '...or loaded by the key before it is empty');
 }
 
@@ -166,7 +171,7 @@ console.log('--- where it goes and what it does');
   h.still = 1;
   for (let i = 0; i < 6; i++) h.fired(g.primary);
   const sprayed = h.stray(g.primary, m.spread, m.aimSpread, 1);
-  for (let k = 0; k < 90; k++) h.step(1 / 60);
+  for (let k = 0; k < 90; k++) go(h, 1 / 60);
   ok(hip === 0.9 && near(aimed, 0.3, 1e-9) && walking > aimed * 1.6 && sprayed > 1 && near(h.stray(g.primary, m.spread, m.aimSpread, 1), aimed, 1e-6), `a carbine strays ${hip} degrees from the hip, ${aimed.toFixed(1)} aimed, ${sprayed.toFixed(1)} after six quick shots, and is steady again in a second and a half`);
   ok(h.stray(g.primary, m.spread, m.aimSpread, 0.5) === aimed * 0.5, 'a knee halves it, as it always has');
 }
@@ -185,7 +190,7 @@ console.log('--- where it goes and what it does');
     let most = 0, sum = 0;
     k.add(3.2, 0.5);
     for (let i = 0; i < fps; i++) {
-      k.step(1 / fps);
+      go(k, 1 / fps);
       sum += k.lift;
       most = Math.max(most, sum);
     }

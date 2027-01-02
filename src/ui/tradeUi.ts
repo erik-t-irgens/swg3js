@@ -19,6 +19,7 @@ import { COL, PALETTE_FALLBACK } from '../core/palette.ts';
 import { GROUP_RANGE, pickLookedAt, type LookCandidate, type PointOut } from '../net/groups.ts';
 import { TRADE_TUNE, type Trade, type TradeAsk, type TradeItem, type TradeWindow } from '../net/trade.ts';
 import type { OwnedKind } from '../core/inventory.ts';
+import { askButton, type AskKeys, type Question } from './askKeys.ts';
 
 /**
  * What this panel invents, live through `__debug.trade({ ui: { ... } })`. The distance a trade
@@ -91,17 +92,14 @@ export interface TradeUiDeps {
   peersHere: (out: LookCandidate[]) => number;
   /** Whether a window may take the screen here: in the world, not travelling, no menu up. */
   canOpen: () => boolean;
-  /** The panel wants the mouse (and gives it back): the game's own free-the-mouse. */
-  freeMouse: (free: boolean) => void;
   /**
-   * Whether something else on the page is holding the mouse now (the backpack, the map, the menu).
-   * It is what tells "another panel took the screen, and it will give the mouse back itself" from
-   * "the game took the screen away" -- a travel, a jump, a death, going to space -- where nobody
-   * will, and this panel handing it back is the only thing between the player and a game with every
-   * key dead. It is also what keeps the trade ending from taking the cursor off the backpack the
-   * Trade button was pressed on. With none handed in, the mouse is always handed back.
+   * The panel wants the mouse, or is done with it. Done with it is said every time the panel shuts, whatever shut it: who has
+   * the mouse then -- the backpack the Trade button was pressed on, the death card, or the game -- is the game's own to say
+   * (src/core/mouseRule.ts), and said by nobody it would leave every key dead.
    */
-  elseHasMouse?: () => boolean;
+  freeMouse: (free: boolean) => void;
+  /** Where the question of a trade is told of, for its two keys (src/ui/askKeys.ts); with none it has its buttons alone. */
+  asks?: AskKeys;
 }
 
 /** One cell in one of the three panes. */
@@ -233,7 +231,11 @@ const CSS = `
   z-index: 8;
 }
 .trade-ask.hidden { display: none; }
+/* Under the group's question where both stand, clear of its buttons. */
+#ui:has(.group-ask:not(.hidden)) .trade-ask { top: calc(245px * var(--hud-scale, 1)); }
 .trade-ask .acts { display: flex; gap: 6px; justify-content: center; margin-top: 6px; }
+.trade-ask .ask-cap { margin-left: 7px; padding: 0 5px; border-radius: 3px; background: color-mix(in srgb, ${INK} 14%, transparent); font-weight: 600; }
+.trade-ask .ask-cap[hidden] { display: none; }
 `;
 
 export class TradeUi {
@@ -253,6 +255,11 @@ export class TradeUi {
   private readonly askText: HTMLElement;
   private readonly askYes: HTMLButtonElement;
   private readonly askNo: HTMLButtonElement;
+  private readonly askCaps: readonly HTMLElement[];
+  private readonly question: Question = {
+    answer: (yes) => (yes ? this.deps.trade.accept() : this.deps.trade.decline()),
+    wear: (yes, no) => this.wear(yes, no),
+  };
   private readonly eye: PointOut = { x: 0, y: 0, z: 0 };
   private readonly dir: PointOut = { x: 0, y: 0, z: 0 };
   private readonly candidates: LookCandidate[] = [];
@@ -354,13 +361,17 @@ export class TradeUi {
 
     this.ask = document.createElement('div');
     this.ask.className = 'trade-ask hidden';
-    this.ask.innerHTML = '<div class="what"></div><div class="acts"><button type="button" class="yes">Trade</button><button type="button" class="no">No thanks</button></div>';
+    this.ask.innerHTML = `<div class="what"></div><div class="acts">${askButton('yes', 'Trade')}${askButton('no', 'No thanks')}</div>`;
     this.root.appendChild(this.ask);
+    // A press here leaves the keyboard with an open chat line: taken from it, the line would shut and the mouse go back to the
+    // game before the button heard the click.
+    this.ask.addEventListener('mousedown', (e) => e.preventDefault());
     this.askText = this.ask.querySelector<HTMLElement>('.what')!;
     this.askYes = this.ask.querySelector<HTMLButtonElement>('.yes')!;
     this.askNo = this.ask.querySelector<HTMLButtonElement>('.no')!;
-    this.askYes.addEventListener('click', () => this.deps.trade.accept());
-    this.askNo.addEventListener('click', () => this.deps.trade.decline());
+    this.askCaps = [this.ask.querySelector<HTMLElement>('.yes > .ask-cap')!, this.ask.querySelector<HTMLElement>('.no > .ask-cap')!];
+    this.askYes.addEventListener('click', () => this.question.answer(true));
+    this.askNo.addEventListener('click', () => this.question.answer(false));
 
     // The window moved, or somebody asked: each writes to the page once. Whatever was listening
     // before still is, so a display that grows a trade line of its own is not silently unplugged.
@@ -389,7 +400,8 @@ export class TradeUi {
 
     this.onKey = (e) => this.key(e);
     window.addEventListener('keydown', this.onKey);
-    // Clicking the world asks for the pointer back, and this panel holds the mouse while it is up.
+    // This panel holds the mouse while it is up, and a click on the world beside it asks for none of it back (`clickTakes`); where the
+    // game has the pointer all the same (an arrival asks for it) it stands aside until its next step.
     this.onLock = () => this.lockTaken();
     document.addEventListener?.('pointerlockchange', this.onLock);
     LIVE.add(this);
@@ -417,7 +429,7 @@ export class TradeUi {
         nameText: '',
         icon: '',
         use: '',
-        shown: true,
+        shown: false,
       };
       el.addEventListener('click', () => this.clicked(pane, cell));
       out.push(cell);
@@ -544,21 +556,10 @@ export class TradeUi {
     this.handBack();
   }
 
-  /**
-   * Give the mouse back, where this panel is what took it and nothing else is holding it now.
-   *
-   * Both halves matter. Not handing it back is how the game is left with every key and the wheel
-   * dead: `freeMouse(true)` sets the input's `captured`, and nothing else clears it -- so a window
-   * shut because the game took the screen (a travel, a jump, a death, going up to space) would
-   * leave the player unable to walk, look or press anything, with nothing on the screen to say why.
-   * Handing it back over another panel's head is the other side of the same coin: the Trade button
-   * is on the backpack, so a trade that ends while the backpack is still up must leave the cursor
-   * where it is rather than locking the pointer back to the game under an open panel.
-   */
+  /** Done with the mouse, said once for each time this panel took it. */
   private handBack(): void {
     if (!this.heldMouse) return;
     this.heldMouse = false;
-    if (this.deps.elseHasMouse?.()) return;
     this.deps.freeMouse(false);
   }
 
@@ -585,11 +586,20 @@ export class TradeUi {
     this.wake();
   }
 
+  private wear(yes: string, no: string): void {
+    this.askCaps[0].textContent = yes;
+    this.askCaps[0].hidden = !yes;
+    this.askCaps[1].textContent = no;
+    this.askCaps[1].hidden = !no;
+    this.stat.writes++;
+  }
+
   private showAsk(text: string): void {
     if (!text) {
       if (!this.ask.classList.contains('hidden')) {
         this.ask.classList.add('hidden');
         this.stat.writes++;
+        this.deps.asks?.stand(this.question, false);
       }
       this.askText0 = '';
       return;
@@ -602,6 +612,7 @@ export class TradeUi {
     if (this.ask.classList.contains('hidden')) {
       this.ask.classList.remove('hidden');
       this.stat.writes++;
+      this.deps.asks?.stand(this.question, true);
     }
   }
 
@@ -783,10 +794,8 @@ export class TradeUi {
     this.lastTick = now;
     this.stat.ticks++;
     // The menu, the map or another panel has taken the screen, or the game has taken it away
-    // (travelling, dead, up to space): stand aside. `shut` hands the mouse back unless something
-    // else is holding it, which is what keeps the keyboard alive when it was the game rather than a
-    // panel that said no -- there is nobody else to give it back in that case. The trade itself is
-    // untouched: it is the server's, not the panel's.
+    // (travelling, dead, up to space): stand aside, and say so. The trade itself is untouched: it is
+    // the server's, not the panel's.
     if (this.open && !this.deps.canOpen()) this.shut();
     // And back up again the moment a window may take the screen once more, unless the player put it
     // aside themselves. A trade that opened during a travel is not lost with the loading screen.

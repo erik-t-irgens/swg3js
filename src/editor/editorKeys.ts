@@ -90,14 +90,15 @@ export const CHORD_CODES: readonly string[] = ['KeyD', 'KeyC', 'KeyX', 'KeyZ'];
  * What the editor reads of the game's own actions in their own sense, kept unmuted: the move keys fly, `walk` (Shift)
  * is fast, `freeLook` (Alt) is slow (read before the mutes, which take it), the speed keys step the speed, R and F hold
  * the hand, O, Delete and L, and the panels a developer still wants (the map, the backpack, the waypoints, the journal,
- * the group, the debug menu) and the day's fast-forward, useful for judging light.
+ * the group, the debug menu) and the day's fast-forward, useful for judging light. And the two that answer another player,
+ * which the game reads before the editor's block and only while a question stands, taking that press out of the frame.
  */
-export const EDITOR_READS: readonly Action[] = ['forward', 'back', 'left', 'right', 'speedUp', 'freeLook', 'noclipFaster', 'noclipSlower', 'placeTurn', 'placeLift', 'takeProp', 'putAway', 'placeLayer', 'attack', 'altFire', 'map', 'inventory', 'waypoints', 'journal', 'group', 'debugMenu', 'fastForward'];
+export const EDITOR_READS: readonly Action[] = ['forward', 'back', 'left', 'right', 'speedUp', 'freeLook', 'noclipFaster', 'noclipSlower', 'placeTurn', 'placeLift', 'takeProp', 'putAway', 'placeLayer', 'attack', 'altFire', 'map', 'inventory', 'waypoints', 'journal', 'group', 'debugMenu', 'fastForward', 'answerYes', 'answerNo'];
 
 /**
  * What the editor mutes while it is on, for the whole frame after its block has read what it borrows (research5 §5.3,
- * and noclip's down): everything that fights, mounts, jumps, crouches, rolls, opens the ship's menu or the spawner,
- * swings the grapple, plays an emote or a slot, turns the torch or noclip, the wings, a race and a repair. 43 actions.
+ * and noclip's down): everything that fights, mounts, jumps, crouches, rolls, opens the ship's menu, the garage, Skills or the developer's tools,
+ * swings the grapple, plays an emote or a slot, turns the torch or noclip, the wings, a race and a repair. 45 actions.
  * `attack` and `freeLook` are among them although the editor reads both (the click, slow flight): it reads them first.
  */
 export const EDITOR_MUTES: readonly Action[] = [
@@ -116,6 +117,9 @@ export const EDITOR_MUTES: readonly Action[] = [
   'ship',
   'switchClass',
   'hideHud',
+  // Read before the editor's block, as the hide key is, so the game asks whether the editor is on rather than trust to these.
+  'skills',
+  'datapad',
   'spawner',
   'freeLook',
   'target',

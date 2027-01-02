@@ -8,11 +8,17 @@
 // follows the heads is started when the first bubble goes up and stopped when the last one goes down,
 // so a screen with nobody talking costs nothing.
 //
+// While the line is up the mouse is yours: everything said and done stands above it (`chatLog.ts`), to scroll back through with
+// the wheel. Enter sends and gives the mouse back to the game; so does a click on the world, and Escape. Whether the game has it
+// then is not asked here: whoever hears `typing` knows what else is on the screen (src/core/mouseRule.ts).
+//
 // Words from another player are data. They are written with `textContent` and are never HTML, never a
 // selector and never a key.
 
 import { GROUP_TUNE, Groups, parseLine, type ChatLine, type ChatScope, type PointOut } from '../net/groups.ts';
 import { moodTag } from '../player/moods.ts';
+import type { ChatLog } from './chatLog.ts';
+import { longerFor } from './messages.ts';
 
 /** Where a world point landed on the screen, in pixels from the top left. Filled in place. */
 export interface ChatScreenPoint {
@@ -47,14 +53,6 @@ export const CHAT_TUNE = {
   fadeSteps: 8,
   /** Invented: metres past which a bubble is not drawn at all; a shout from across the valley is in the log. */
   bubbleRange: 60,
-  /**
-   * Invented: milliseconds the game's keys are kept standing aside after Escape has shut the line.
-   * Escape is also the browser's own way out of a pointer lock, so the same press drops the lock and
-   * the change that follows would otherwise read as "the player pressed Escape while playing" and
-   * open the game's menu behind the closed line. Holding the keys aside until that change has gone by
-   * is what stops it; the game's own menu guard is 300 ms, and this is a little over it.
-   */
-  escapeHoldMs: 400,
   /** Whether a line also goes to the message line, which is the log until the display grows one of its own. */
   toMessageLine: true,
   /**
@@ -80,7 +78,6 @@ export function tuneChat(o: Partial<typeof CHAT_TUNE>): typeof CHAT_TUNE {
   if (typeof o.bubbleLift === 'number') CHAT_TUNE.bubbleLift = Math.max(0, Math.min(20, o.bubbleLift));
   if (typeof o.fade === 'number') CHAT_TUNE.fade = Math.max(0, Math.min(0.9, o.fade));
   if (typeof o.fadeSteps === 'number') CHAT_TUNE.fadeSteps = Math.max(1, Math.min(64, Math.round(o.fadeSteps)));
-  if (typeof o.escapeHoldMs === 'number') CHAT_TUNE.escapeHoldMs = Math.max(0, Math.min(2000, Math.round(o.escapeHoldMs)));
   if (typeof o.bubbleRange === 'number') CHAT_TUNE.bubbleRange = Math.max(1, Math.min(2000, o.bubbleRange));
   if (typeof o.toMessageLine === 'boolean') CHAT_TUNE.toMessageLine = o.toMessageLine;
   if (typeof o.aloneOpens === 'boolean') CHAT_TUNE.aloneOpens = o.aloneOpens;
@@ -103,6 +100,8 @@ export interface ChatStats {
 export interface ChatDeps {
   /** The group and the chat as this browser holds them. */
   groups: Groups;
+  /** Everything said and done, which opens above the line while it is up (`chatLog.ts`); without one there is the line alone. */
+  log?: ChatLog;
   /** A line for the message line: who said it, what they said, and the colour their name wears. */
   say: (speaker: string, text: string, colour: string) => void;
   /** A world point onto this frame's screen; false when it is behind the camera. */
@@ -113,15 +112,8 @@ export interface ChatDeps {
   meAt: (out: PointOut) => boolean;
   /** Whether Enter should open the line here: in the world, no panel up, not travelling. */
   canOpen: () => boolean;
-  /** The keyboard is being typed into (or is free again): the game's input stands aside. */
+  /** The line has opened, and has the keyboard and the mouse, or has shut: the game frees both, and takes back what nothing else has. */
   typing: (on: boolean) => void;
-  /**
-   * Ask for the pointer back. Escape shuts this line, and it is also the browser's own way out of a
-   * pointer lock, so the game loses the mouse on the press that closes the line and has to ask for it
-   * again. The game's own `requestLock` already knows that a browser refuses one asked for straight
-   * after Escape and tries again a moment later.
-   */
-  relock?: () => void;
   /**
    * `/mood <name>`, or `/mood` on its own for the list. The answer is what to tell the player, in
    * words; a mood the pack has no body branch for is still set and still says so, because "not yet"
@@ -158,7 +150,7 @@ interface Bubble {
 const CSS = `
 .chat-line {
   position: absolute;
-  left: calc(14px * var(--hud-scale, 1));
+  left: var(--chat-left, calc(14px * var(--hud-scale, 1)));
   display: flex;
   align-items: center;
   gap: calc(6px * var(--hud-scale, 1));
@@ -172,7 +164,7 @@ const CSS = `
   z-index: 6;
 }
 .chat-line.hidden { display: none; }
-.chat-line > .scope { color: var(--accent); white-space: nowrap; }
+.chat-line > .scope { color: var(--accent); white-space: nowrap; cursor: pointer; }
 .chat-line > input {
   width: calc(360px * var(--hud-scale, 1));
   background: transparent;
@@ -220,10 +212,12 @@ export class ChatUi {
   private readonly layer: HTMLElement;
   private readonly bubbles: Bubble[] = [];
   private scope: ChatScope = 'say';
+  /** What has been sent, for the up and down arrows, which of them is in the field, and what was being typed before the first of them was. */
+  private readonly sent: string[] = [];
+  private recall = 0;
+  private draft = '';
   private raf = 0;
   private last = 0;
-  /** The timer that gives the game its keys back after Escape; 0 when there is none outstanding. */
-  private hold = 0;
   /**
    * The bubble loop's callback, made once and used for every frame: a fresh closure per frame is an
    * allocation per frame, which is the one thing nothing in this game is allowed to do.
@@ -237,6 +231,8 @@ export class ChatUi {
   private readonly me: PointOut = { x: 0, y: 0, z: 0 };
   private readonly stat: ChatStats = { open: false, scope: 'say', bubbles: 0, writes: 0, frames: 0, running: false };
   private readonly onKey: (e: KeyboardEvent) => void;
+  private readonly onKeyFirst: (e: KeyboardEvent) => void;
+  private readonly onAway: () => void;
   /**
    * What the chat line needs of the game. It is assigned in the body rather than written as a
    * parameter property, because a node test runs this file as it is -- node strips the types and
@@ -262,17 +258,28 @@ export class ChatUi {
 
     this.bar = document.createElement('div');
     this.bar.className = 'chat-line hidden';
-    this.bar.style.bottom = `calc(${CHAT_TUNE.bottomPx}px * var(--hud-scale, 1))`;
+    this.bar.style.bottom = this.bottom();
     this.bar.innerHTML = '<span class="scope"></span><input type="text" autocomplete="off" spellcheck="false" />';
     this.root.appendChild(this.bar);
     this.scopeEl = this.bar.querySelector<HTMLElement>('.scope')!;
     this.field = this.bar.querySelector<HTMLInputElement>('input')!;
     this.field.maxLength = GROUP_TUNE.chars;
     this.field.addEventListener('keydown', (e) => this.fieldKey(e));
-    // Clicking away closes rather than leaving a field with the keyboard and no sign of it.
+    // Clicking away closes rather than leaving a field with the keyboard and no sign of it; but not into the log, whose words
+    // can be marked and copied with the line still up.
     this.field.addEventListener('blur', () => {
-      if (this.open) this.close();
+      if (this.open && !this.deps.log?.reading) this.close();
     });
+    // The channel's own word is a button, and the log above is part of the line: neither takes the keyboard from the field.
+    this.scopeEl.addEventListener('mousedown', (e) => {
+      e.preventDefault();
+      this.swapScope();
+    });
+    if (deps.log) {
+      // Before the line, so that the dark under the log, which reaches down behind the line in the glass look, is behind its words.
+      this.root.insertBefore(deps.log.root, this.bar);
+      deps.log.onPressed = () => this.field.focus();
+    }
 
     // A fixed pool, made once: a bubble is borrowed and given back, and none is ever made in a frame.
     for (let i = 0; i < CHAT_TUNE.pool; i++) {
@@ -288,6 +295,11 @@ export class ChatUi {
 
     this.onKey = (e) => this.worldKey(e);
     window.addEventListener('keydown', this.onKey);
+    // While words are marked in the log the field has no keyboard: heard first, so that the game hears none of it.
+    this.onKeyFirst = (e) => this.readingKey(e);
+    window.addEventListener('keydown', this.onKeyFirst, true);
+    this.onAway = () => this.close();
+    window.addEventListener('blur', this.onAway);
 
     // Everything anyone says arrives here: the log, the message line and a bubble over their head.
     // Whatever was listening before still is -- the display may grow a log of its own, and a panel
@@ -312,7 +324,8 @@ export class ChatUi {
   /** Enter in the world opens the line; nothing else here touches the game's keys. */
   private worldKey(e: KeyboardEvent): void {
     if (e.code !== 'Enter' && e.code !== 'NumpadEnter') return;
-    if (this.open) return;
+    // A press held a little long is one press: the line it just sent must not open again under it.
+    if (this.open || e.repeat) return;
     const t = e.target as HTMLElement | null;
     // Something else is being typed into (a name in the creator, an address in the menu): not ours.
     if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
@@ -327,6 +340,18 @@ export class ChatUi {
     this.show();
   }
 
+  /**
+   * A key while words are marked in the log. Copying them is the page's own and is left to it; any other key goes back to the
+   * line, and to the field with it, which is where the browser then puts the letter.
+   */
+  private readingKey(e: KeyboardEvent): void {
+    if (!this.open || !this.deps.log?.reading) return;
+    e.stopImmediatePropagation();
+    if (e.ctrlKey || e.metaKey || e.key === 'Control' || e.key === 'Meta' || e.key === 'Shift' || e.key === 'Alt') return;
+    this.deps.log.letGo();
+    this.fieldKey(e);
+  }
+
   private fieldKey(e: KeyboardEvent): void {
     // The game never sees these: the field has the keyboard, and `Input` stands aside for a field.
     if (e.code === 'Escape') {
@@ -335,13 +360,27 @@ export class ChatUi {
       this.close(true);
       return;
     }
+    const page = e.code === 'PageUp' ? -1 : e.code === 'PageDown' ? 1 : 0;
+    const back = e.code === 'ArrowUp' ? -1 : e.code === 'ArrowDown' ? 1 : 0;
+    if (e.code === 'Tab' || page || (back && this.sent.length)) {
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.code === 'Tab') this.swapScope();
+      else if (page) this.deps.log?.page(page);
+      else this.goBack(back);
+      return;
+    }
     if (e.code !== 'Enter' && e.code !== 'NumpadEnter') return;
     e.preventDefault();
     e.stopPropagation();
+    // The press that opened the line, still held, sends nothing.
+    if (e.repeat) return;
     const typed = this.field.value;
     this.field.value = '';
     this.close();
     if (!typed.trim()) return;
+    if (this.sent[this.sent.length - 1] !== typed) this.sent.push(typed);
+    if (this.sent.length > 40) this.sent.shift();
     // The channel sticks: a group having a conversation does not type /g on every line. Which channel
     // the line named is the group module's reading of it, not a guess at the raw string here: `/group
     // on my way` and `/gtell on my way` are both lines to the group, and sniffing for `/g ` missed
@@ -360,7 +399,20 @@ export class ChatUi {
     // What the line meant is the group module's to decide: a command does its work there, and words go
     // on whichever channel they named or on the one this line is set to.
     const answer = this.deps.groups.type(typed, this.scope);
-    if (answer) this.deps.say('', answer, SAY_COLOUR);
+    if (!answer) return;
+    // (News: the message line says it, and the log keeps it whole, since some of them are long.)
+    this.deps.say('', answer, SAY_COLOUR);
+    // Words that were refused (too many in a second, no group to hear them) are still yours, and are in the line when it next opens.
+    if (line.kind === 'chat' && this.deps.groups.active) this.field.value = typed;
+  }
+
+  /** The line sent before this one, or after it; past the last of them is what was being typed. */
+  private goBack(way: number): void {
+    const at = Math.max(0, Math.min(this.sent.length, this.recall + way));
+    if (at === this.recall) return;
+    if (this.recall === this.sent.length) this.draft = this.field.value;
+    this.recall = at;
+    this.field.value = at === this.sent.length ? this.draft : this.sent[at];
   }
 
   /** Open the line, on the channel it was last left on (the group's, if you are still in one). */
@@ -369,7 +421,7 @@ export class ChatUi {
     if (this.scope === 'group' && !this.deps.groups.roster) this.scope = 'say';
     // Where the line sits and how long it takes are read here rather than only at build time, so that
     // both are worth setting from the console while the game is running.
-    const bottom = `calc(${CHAT_TUNE.bottomPx}px * var(--hud-scale, 1))`;
+    const bottom = this.bottom();
     if (this.bar.style.bottom !== bottom) {
       this.bar.style.bottom = bottom;
       this.stat.writes++;
@@ -378,49 +430,52 @@ export class ChatUi {
       this.field.maxLength = GROUP_TUNE.chars;
       this.stat.writes++;
     }
-    this.write(this.scopeEl, 'textContent', this.scope === 'group' ? 'group:' : 'say:');
+    this.showScope();
     this.bar.classList.remove('hidden');
+    this.recall = this.sent.length;
     this.stat.open = true;
     this.stat.scope = this.scope;
-    this.cancelHold();
     this.deps.typing(true);
+    this.deps.log?.up(bottom);
     this.field.focus();
+    // Words left behind are marked, so that what is typed now takes their place and never runs on from them.
+    if (this.field.value) this.field.select();
   }
 
   /**
-   * Shut the line. Escape is the one way out that also costs the pointer lock, because the browser
-   * takes it back on that press: the mouse is asked for again, and the game's keys are held aside
-   * until the lock change that follows has gone by, so that one press does not both close this line
-   * and open the game's menu behind it. Every other way out gives the keys back at once.
+   * How far up the line sits: over the round map where there is one (`--chat-foot`, the display's own), else the table's. On a low
+   * screen with a large display the log over it would reach into the classic display's corner map, which with the words under it is
+   * 215 pixels of the display's high: there the line sits lower, as far as the log's least height asks.
+   */
+  private bottom(): string {
+    return `var(--chat-foot, clamp(12px, calc(100vh - 120px - 275px * var(--hud-scale, 1)), calc(${CHAT_TUNE.bottomPx}px * var(--hud-scale, 1))))`;
+  }
+
+  private showScope(): void {
+    this.write(this.scopeEl, 'textContent', this.scope === 'group' ? 'group:' : 'say:');
+    this.bar.classList.toggle('to-group', this.scope === 'group');
+  }
+
+  /** The other channel: the group's only while you are in one. */
+  private swapScope(): void {
+    this.scope = this.scope === 'say' && this.deps.groups.roster ? 'group' : 'say';
+    this.stat.scope = this.scope;
+    this.showScope();
+  }
+
+  /**
+   * Shut the line. Escape throws what was typed away; a click away, or something taking the screen, keeps it for the next time
+   * the line opens. The mouse was a plain cursor all the while, so Escape costs no pointer lock here and the game has its keys
+   * back at once.
    */
   close(byEscape = false): void {
     if (!this.open) return;
     this.bar.classList.add('hidden');
     this.stat.open = false;
+    if (byEscape) this.field.value = '';
+    this.deps.log?.down();
     this.field.blur();
-    if (byEscape && this.deps.relock && this.deps.canOpen()) {
-      this.deps.relock();
-      this.holdKeys(CHAT_TUNE.escapeHoldMs);
-    } else this.holdKeys(0);
-  }
-
-  private cancelHold(): void {
-    if (!this.hold) return;
-    window.clearTimeout(this.hold);
-    this.hold = 0;
-  }
-
-  /** Give the game its keys back, now or after a moment. Only ever one hold is outstanding. */
-  private holdKeys(ms: number): void {
-    this.cancelHold();
-    if (ms <= 0) {
-      this.deps.typing(false);
-      return;
-    }
-    this.hold = window.setTimeout(() => {
-      this.hold = 0;
-      if (!this.open) this.deps.typing(false);
-    }, ms);
+    this.deps.typing(false);
   }
 
   // ---- what people said ----------------------------------------------------------------------------
@@ -447,6 +502,7 @@ export class ChatUi {
       const who = `${line.mine ? 'you' : line.name}${mood}`;
       this.deps.say(line.scope === 'group' ? `[group] ${who}` : who, line.text, line.scope === 'group' ? GROUP_COLOUR : SAY_COLOUR);
     }
+    this.deps.log?.said(line.mine ? 'You' : `${line.name}${mood}`, line.text, line.scope, line.mine);
     // Your own words are in the line you typed them on; a bubble over your own head is for nobody.
     if (line.mine || line.id <= 0) return;
     this.bubble(line);
@@ -468,7 +524,7 @@ export class ChatUi {
       for (const x of this.bubbles) if (x.left < b.left) b = x;
     }
     b.id = line.id;
-    b.left = GROUP_TUNE.bubbleSeconds;
+    b.left = GROUP_TUNE.bubbleSeconds + longerFor(line.text.length);
     // The name over their head wears their mood, as the line in the log does; written only when it
     // has changed, so a speaker who has not changed their mood writes nothing.
     const named = `${line.name}${this.moodOf(line)}`;
@@ -582,11 +638,17 @@ export class ChatUi {
     this.stat.writes++;
   }
 
-  /** Everything down: the line closed and every bubble taken away (a travel, the select screen). */
+  /** Everything down and forgotten, for whoever plays next: the line, the bubbles, what was typed and sent, and the log. */
   clearAll(): void {
-    this.close();
+    this.close(true);
+    this.field.value = '';
+    this.draft = '';
+    this.sent.length = 0;
+    this.recall = 0;
+    this.scope = 'say';
     for (const b of this.bubbles) this.hideBubble(b);
     this.stat.bubbles = 0;
+    this.deps.log?.forget();
   }
 
   /** What the chat line is doing, in the object it always answers with. */
@@ -598,8 +660,9 @@ export class ChatUi {
 
   dispose(): void {
     window.removeEventListener('keydown', this.onKey);
+    window.removeEventListener('keydown', this.onKeyFirst, true);
+    window.removeEventListener('blur', this.onAway);
     if (this.deps.groups.onChat === this.mineChat) this.deps.groups.onChat = this.hadChat;
-    this.cancelHold();
     if (this.raf) cancelAnimationFrame(this.raf);
     this.raf = 0;
     this.stat.running = false;

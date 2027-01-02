@@ -6,7 +6,8 @@
 // picture and buffer the game made belonged to the device that is gone. WebGPU's alone: `start.ts` hands three's
 // `onDeviceLost` here after three's own; WebGL's context loss is left as it was.
 //
-// Colours only from the palette's names (`src/style.css`), nothing of the client's interface.
+// Colours only from the palette's names (`src/style.css`), nothing of the client's interface. The styles are on the elements, so the
+// box can be read whatever became of the page's sheets; in the glass look `windows.css` dresses it over them as the other windows.
 
 /** The overlay, made at the first loss: one a page (by its document, so the test's own stands apart). */
 const shownIn = new WeakMap<Document, HTMLElement>();
@@ -67,9 +68,11 @@ export function showDeviceLost(info: LostInfo | null | undefined, doc: Document 
   root.setAttribute('aria-modal', 'true');
   root.style.cssText = 'position:fixed;inset:0;z-index:2147483000;display:flex;align-items:center;justify-content:center;background:var(--void);color:var(--ink);font:15px/1.5 system-ui,sans-serif;pointer-events:auto;';
   const box = doc.createElement('div');
+  box.className = 'lost-box';
   box.style.cssText = 'max-width:520px;margin:0 16px;padding:22px 24px;background:var(--panel);border:1px solid var(--edge);border-radius:6px;';
   const h = doc.createElement('div');
   h.textContent = w.title;
+  h.className = 'lost-title';
   h.style.cssText = 'font-size:20px;color:var(--warn);margin-bottom:10px;';
   const p1 = doc.createElement('p');
   p1.textContent = w.why;

@@ -373,8 +373,10 @@ const fill = (s: ReturnType<typeof newPromptState>) => fillActions(s, slots);
   ok(/input\.dropPresses\(\);/.test(step) && step.indexOf('input.dropPresses();') > step.indexOf('this.answerTalk(n)'), 'a conversation reads its answers and then takes every other press, so nothing else in the frame sees a key');
   ok(/this\.cam\.yaw \+=/.test(step), "and turns the view to the one spoken to with the body, so the player's own turning rules agree with it");
   ok(/DIGIT_CODES\[n - 1\]/.test(step) && !/consumeKey\(`Digit/.test(step), 'reading the number keys out of one table, with no string made a frame');
-  // A window that opens from its own key listener must not open hidden behind a conversation.
-  for (const what of ['const chatUi = new ChatUi(', 'const tradeUi = new TradeUi(', 'this.debugMenu = new DebugMenu(']) {
+  // A window that opens from its own key listener must not open hidden behind a conversation. (The chat line asks who has the mouse,
+  // and a conversation is one of them: mouseRule.test.ts.)
+  ok(/canOpen: \(\) => lineMayStand\(this\.whoHasMouse\(\)\),/.test(main) && /s\.talk = this\.talkNow !== null \|\| this\.commNow !== null;/.test(main), 'the chat line does not open over a conversation or a call');
+  for (const what of ['const tradeUi = new TradeUi(', 'this.debugMenu = new DebugMenu(']) {
     const at = main.indexOf(what);
     const can = /canOpen: \(\) => [^\n]*/.exec(main.slice(at))?.[0] ?? '';
     ok(at > 0 && /!this\.talkNow/.test(can), `${what.replace(/^(const |this\.)/, '').replace(/ = new .*/, '')} does not open over a conversation`);

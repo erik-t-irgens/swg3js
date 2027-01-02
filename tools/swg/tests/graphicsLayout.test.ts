@@ -17,10 +17,10 @@
 // `folds.ts` reads each key once a session, so in the process that wrote it every later read is its cache, never storage.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync, writeSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { readFileSync, writeSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { loadMenu } from './menuLoad.ts';
 import { StandInEvent, StandInPage, storage, type Element0 } from './standInPage.ts';
 import { oldTexts, REPO } from './oldModules.ts';
 
@@ -42,23 +42,6 @@ const { GRAPHICS_TABS, GRAPHICS_TAB_OF, GRAPHICS_FOLDED, GRAPHICS_TAB_KEY, GRAPH
 const { FoldStore } = await import('../../../src/ui/folds.ts');
 const PRE_WAVE = '90d089a';
 
-/** `menu.ts`'s text made a module node can load, its relative imports pointed at today's files. */
-async function loadMenu(text: string, tag: string): Promise<{ Menu: new (parent: unknown, input: unknown, settings: unknown) => MenuLike }> {
-  const from = join(REPO, 'src', 'ui');
-  const out = text
-    .replace(/import\.meta\.env\b/g, '({ DEV: true, BASE_URL: "/" })')
-    .replace('constructor(parent: HTMLElement, private readonly input: Input, private readonly settings: Settings) {', 'constructor(parent: HTMLElement, input: Input, settings: Settings) {\n    this.input = input;\n    this.settings = settings;')
-    .replace(/from '(\.\.?\/[^']+)'/g, (_m, p: string) => `from '${pathToFileURL(resolve(from, /\.[a-z]+$/.test(p) ? p : `${p}.ts`)).href}'`);
-  const dir = mkdtempSync(join(tmpdir(), 'ui-menu-'));
-  try {
-    const file = join(dir, `menu-${tag}.ts`);
-    writeFileSync(file, out);
-    return (await import(pathToFileURL(file).href)) as never;
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-}
-
 interface MenuLike {
   root: Element0;
   onSetting: (k: string, v: unknown) => void;
@@ -69,9 +52,9 @@ interface MenuLike {
   redrawGraphics(): void;
 }
 
-const today = await loadMenu(readFileSync(join(REPO, 'src/ui/menu.ts'), 'utf8').replace(/\r\n/g, '\n'), 'now');
+const today = await loadMenu<MenuLike>(readFileSync(join(REPO, 'src/ui/menu.ts'), 'utf8').replace(/\r\n/g, '\n'), 'now');
 const oldText = RELOAD ? null : (oldTexts(['src/ui/menu.ts'], PRE_WAVE)?.get('src/ui/menu.ts') ?? null);
-const before = oldText ? await loadMenu(oldText, 'before') : null;
+const before = oldText ? await loadMenu<MenuLike>(oldText, 'before') : null;
 
 const input = { bindings: new Proxy({}, { get: () => ['Backquote'] }), resetBindings() {}, assignKey() {} };
 

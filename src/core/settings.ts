@@ -228,8 +228,9 @@ export interface Settings extends FxSettings {
   hudRaceBlock: boolean;
   /** The bottom-left line where everything that happens is said. */
   hudMessages: boolean;
-  /** How many of those lines stand at once, 3 to 8. */
+  /** How many of those lines stand at once in the classic display, 3 to 8; and in the hologram one, 1 to 8. */
   hudMessageLines: number;
+  hudNewsLines: number;
   /** The long line under the display that names every key. Off: the action bar names the keys now. */
   hudFullPrompts: boolean;
   /** The arc on the side a blow came from. The red flash underneath it is not switched off by this. */
@@ -254,6 +255,8 @@ export interface Settings extends FxSettings {
   hudWaypointMarksInFlight: boolean;
   /** The jobs followed, down the right edge under the group's roster. */
   hudTracker: boolean;
+  /** In the hologram display they step aside a few seconds after anything on them changed; one with a clock running stays. */
+  hudTrackerFade: boolean;
   /** The same while flying a ship. */
   hudTrackerInFlight: boolean;
   /** The frame rate alone at the top right, no box, as `62 fps`. */
@@ -294,7 +297,17 @@ export interface Settings extends FxSettings {
   hudHolograms: boolean;
   /** Whoever means you harm marked on its map on foot. */
   hudMapHostiles: boolean;
+  /** How the windows look, one of `HUD_WINDOWS`, and whether the world goes soft behind them (`src/ui/windowFrames.ts`). */
+  hudWindows: string;
+  hudWindowBlur: boolean;
+  /** How dark it is under the words that stand over the world with no window round them in the glass look: the chat's log and the emote wheel (`HUD_WORDS_DARK`). */
+  hudWordsDark: number;
   // Gameplay.
+  /**
+   * The developer's tools (`src/ui/devTools.ts`): their key, their button in the Escape menu and their strip of windows. Off, none of
+   * the three is there. A server may keep them to its admin whatever this says.
+   */
+  devTools: boolean;
   /**
    * How hard the world's own people and creatures are: one scale on their health and their blows,
    * 1 their own numbers (`src/world/difficulty.ts`). Never the player's or another player's.
@@ -549,6 +562,7 @@ export const DEFAULT_SETTINGS: Settings = {
   hudRaceBlock: true,
   hudMessages: true,
   hudMessageLines: 8,
+  hudNewsLines: 3,
   // Invented, and off: the short action bar now puts the key you have bound on every action it
   // offers, so the long line is no longer the only place a key is named. It stays as a switch so
   // that the short bar can be judged against it -- turn it on, and whatever the bar has hidden is
@@ -576,6 +590,7 @@ export const DEFAULT_SETTINGS: Settings = {
   // Ours, both: the jobs followed stand on the screen on foot, and stand aside at a ship's controls, where
   // the flight display has the right edge's attention.
   hudTracker: true,
+  hudTrackerFade: true,
   hudTrackerInFlight: false,
   // The interface rewrite's first wave (the owner's, 19 November 2026): the frame rate and the clock are switches that
   // start off, the weather's word one that starts on. The block stands in the middle, where it always stood; the Force
@@ -611,6 +626,13 @@ export const DEFAULT_SETTINGS: Settings = {
   hudHolograms: true,
   // Off: who is near you is yours to find out.
   hudMapHostiles: false,
+  // The owner's pick of 1 January 2027: the curved glass, with the world soft behind it.
+  hudWindows: 'glass',
+  hudWindowBlur: true,
+  // Where the smallest words of the log are five to one against sand at noon, and the sand still seen; the owner's to move.
+  hudWordsDark: 0.74,
+  // On for everybody: until a ride can be bought or found, a game without them has none but the garage's.
+  devTools: true,
   // Ours, and one: every body stands at its own numbers until the player says otherwise.
   difficulty: 1,
   // The owner's (2026-10-19, the pass's design §10 Q1): Restuss stands as its ruins, how SOE's live game ended.
@@ -716,6 +738,8 @@ export const DEFAULT_SETTINGS: Settings = {
 export const HUD_SCALE_RANGE = { min: 0.75, max: 1.5 } as const;
 export const HUD_DPR_RANGE = { min: 1, max: 2 } as const;
 export const HUD_LINES_RANGE = { min: 3, max: 8 } as const;
+/** The hologram display's own count of lines, which may be as few as one. */
+export const HUD_NEWS_RANGE = { min: 1, max: 8 } as const;
 /** The minimap's reach, in metres from its middle to its rim: the menu and `__debug.minimap` clamp to it. */
 export const HUD_MINIMAP_RANGE = { min: 300, max: 3200 } as const;
 /** The words the block's three switches take; the menu offers these and `__debug.hud` refuses anything else. */
@@ -726,9 +750,13 @@ export const HUD_FORCE_EDGES = ['lower', 'upper'] as const;
 export const HUD_LOOKS = ['round', 'oval', 'compass', 'classic'] as const;
 export const HUD_AUREBESH = ['under', 'over', 'none'] as const;
 export const HUD_SLOTS_AT = ['beside', 'middle'] as const;
+/** How the windows look: dark glass with a curved edge over the ground you stand on, or the plain panels. */
+export const HUD_WINDOWS = ['glass', 'classic'] as const;
 export const HUD_MAP_REACH = { min: 100, max: 800 };
 export const HUD_MAP_REACH_ABOARD = { min: 300, max: 2400 };
 export const HUD_STRENGTH_RANGE = { min: 0.3, max: 1.5 };
+/** How dark it may be under the chat's log and the emote wheel: from barely to black. */
+export const HUD_WORDS_DARK = { min: 0.2, max: 1 };
 /** The words the action bar's lines take (the interface rewrite's second wave): a share of the bar's height, or all of it. */
 export const HUD_SLOT_LINES = ['short', 'full'] as const;
 
@@ -768,6 +796,9 @@ export function migrateSettings(saved: Record<string, unknown>): Record<string, 
   // God rays switched off while they were a streak laid over the finished picture say nothing of the light in the air that carries the name:
   // it starts on. A choice made since is saved with its strength beside it (`saveSettings`), which no file from before holds.
   if (out.godRays === false && out.rayStrength === undefined) delete out.godRays;
+  // The hologram display's lines had no count of their own: one chosen by hand before is taken for it. The count is saved beside
+  // the older one from then on (`saveSettings`), so a three chosen since is not read for none.
+  if (typeof out.hudMessageLines === 'number') out.hudNewsLines ??= out.hudMessageLines;
   // A number of lamps' shadows the page no longer offers.
   if (typeof out.roomLightShadows === 'number') out.roomLightShadows = lampShadowsFor(out.roomLightShadows);
   return out;
@@ -823,6 +854,8 @@ export function saveSettings(s: Settings): void {
     if ('exposure' in changed && !('exposureStops' in changed)) changed.exposureStops = s.exposureStops;
     // The same for the god rays: off is saved with their strength, by which the migration knows the choice for one of today's.
     if ('godRays' in changed) changed.rayStrength = s.rayStrength;
+    // And the hologram display's count of lines beside the classic one's, by which the migration knows it was chosen.
+    if ('hudMessageLines' in changed) changed.hudNewsLines = s.hudNewsLines;
     // The volumetrics' wave the file was written in, where it holds a quality key, so a quality key a later wave adds is
     // filled only in a file from before it (`volFillQuality`), never in one that left it out for being at its default.
     volStampQuality(changed);

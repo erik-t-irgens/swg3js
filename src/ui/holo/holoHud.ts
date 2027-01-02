@@ -10,20 +10,23 @@
 // of the display uses (`HudCanvas`): soft shapes with no outlines, words as kept pictures (`holoWords.ts`), and the
 // projector's holograms where there is one (`holoProjector.ts`). A steady frame makes no object, array or string: every number
 // it remembers is in a kept array, every shape goes through one (`PTS`), and a string is built only when what it says has
-// changed. What is left is fractions boxed as they are handed from one function to another (`holoHud.test.ts` holds them).
+// changed. Nor does it make a number: a fraction handed to, or back from, a call the engine does not build into its caller is a
+// number made. So what one part of it hands another is written in a kept field first -- the pen (`PEN`), the overlay's own
+// (`c.at`), the plate's (`P.to`), the words' (`W.at`) and the few under "what one part hands another" here -- and only whole
+// numbers, constants, flags and things are handed over. `holoHud.test.ts` holds every seat of it to nothing.
 //
 // Every colour is one of the interface's eighteen, by index. Nothing a player has to read is ever set in Aurebesh.
 //
 // Rule for this file (node runs it with type stripping): every value import with its `.ts`, no parameter properties.
 import { COL } from '../../core/palette.ts';
 import type { HudCanvas } from '../hudCanvas.ts';
-import { makeProjected, projectPoint, type PlateCamera } from '../nameplate.ts';
+import { PlaceAsk, projectOf, type PlateCamera } from '../nameplate.ts';
 import { markColour, waypointStep, waypointWords } from '../waypointHud.ts';
-import { PTS, arch, barb, barbOf, blade, claw, crescent, dart, jaw, square, star, strokeEnd, strokePoint, triangle } from './holoShapes.ts';
-import { GAUGES, G_AFT, G_FORE, G_HEAT, G_LIFE, G_SPEND, G_WIND, PLANS, Plate, SEAT_FOOT, SEAT_RIDE, SEAT_SHIP, arcOf, craftShare, easeOut, footShare, holoUnit, seatStep, type HoloLook } from './holoPlate.ts';
+import { PEN, PTS, arch, barb, barbOf, blade, claw, crescent, dart, jaw, square, star, strokeEnd, strokePoint, triangle, type Pen } from './holoShapes.ts';
+import { GAUGES, G_AFT, G_FORE, G_HEAT, G_LIFE, G_SPEND, G_WIND, PLANS, Plate, SEAT_FOOT, SEAT_RIDE, SEAT_SHIP, Seats, arcOf, type HoloLook } from './holoPlate.ts';
 import type { HoloProjector, ShotLook } from './holoProjector.ts';
 import { signFor } from './holoSigns.ts';
-import { DOT_FOE, DOT_FRIEND, DOT_RIDER, DOT_STRIDE, DOTS_MOST, PLACE_BANK, PLACE_PORT, PLACE_STRIDE, ROAD_STRIDE, SCOPE_DISRUPTOR, SCOPE_DOT, SCOPE_LONG, SCOPE_RIFLE, SIGHT_CARBINE, SIGHT_FORCE, SIGHT_HEAVY, SIGHT_NONE, SIGHT_RIFLE, SIGHT_SCATTER, makeHoloView, type HoloHook, type HoloView } from './holoView.ts';
+import { DOT_FOE, DOT_FRIEND, DOT_RIDER, DOT_STRIDE, DOTS_MOST, PLACE_BANK, PLACE_PORT, PLACE_STRIDE, ROAD_STRIDE, SCOPE_DISRUPTOR, SCOPE_DOT, SCOPE_LONG, SCOPE_RIFLE, SIGHT_CARBINE, SIGHT_FORCE, SIGHT_HEAVY, SIGHT_NONE, SIGHT_RIFLE, SIGHT_SCATTER, makeHoloView, type HoloHook, type HoloMark, type HoloView } from './holoView.ts';
 import { Etched, HoloWords, Word, runeText } from './holoWords.ts';
 
 /** Numbers of the display's own, live from the console (`__debug.hud({ holo: { ... } })`). Ours, by eye, each settled on the study page. */
@@ -54,8 +57,11 @@ const wrap = (a: number) => {
   const q = a % TAU;
   return q > Math.PI ? q - TAU : q < -Math.PI ? q + TAU : q;
 };
-/** How much of the way an ease with time constant `t` covers in `dt`. */
-const near = (dt: number, t: number) => 1 - Math.exp(-dt / t);
+/** How strong a gauge stands so long after it was last taken from. */
+const firm = (since: number) => {
+  const k = since > 1.7 ? 0 : since < 0.7 ? 1 : 1.7 - since;
+  return HOLO_TUNE.gaugeRest + (HOLO_TUNE.gaugeFirm - HOLO_TUNE.gaugeRest) * k;
+};
 
 // The eases, by index into one kept array: how much of a thing is there now. Each comes quickly and goes slowly.
 const E_QUIET = 0;
@@ -94,6 +100,56 @@ const STIRS = 11;
 
 const DOT_COLOURS = [COL.bad, COL.good, COL.component, COL.bad] as const;
 const GAUGE_NAMES = ['', 'Force', 'Stamina', '', '', ''] as const;
+
+/** No end to it. (A name of this file's: a choice between a fraction and the bare word makes the fraction anew.) */
+const INF = Infinity;
+/** How much of a slot's square stands over the foot of what is in it. */
+const THING_FOOT = 0.87;
+
+/** A fan of blades, written before `HoloHud.fan` draws it (see `Pen`): about where and how far out, which way it faces and how far round, how much of it is lit and how strong, and how long and thick its blades are. */
+class Fan {
+  x = 0.5;
+  y = 0.5;
+  r = 0.5;
+  mid = 0.5;
+  wide = 0.5;
+  of = 0.5;
+  alpha = 0.5;
+  rest = 0.5;
+  thick = 0.5;
+  l0 = 0.5;
+  l1 = 0.5;
+  about(x: number, y: number, r: number): this {
+    this.x = x;
+    this.y = y;
+    this.r = r;
+    return this;
+  }
+  /** The way it faces (radians from the right), how far round it goes, and how much of it is lit. */
+  open(mid: number, wide: number, of: number): this {
+    this.mid = mid;
+    this.wide = wide;
+    this.of = of;
+    return this;
+  }
+  /** How strong it is, what share of that the unlit ones have, and how thick they all are. */
+  strong(alpha: number, rest: number, thick: number): this {
+    this.alpha = alpha;
+    this.rest = rest;
+    this.thick = thick;
+    return this;
+  }
+  /** How long the first is and how long the last. */
+  long(first: number, last: number): this {
+    this.l0 = first;
+    this.l1 = last;
+    return this;
+  }
+}
+
+/** What the projector has ready to be laid: its four squares by their own numbers, the land and the slots. */
+const LIT_LAND = 16;
+const LIT_THINGS = 32;
 
 /** One blow's own mark: which way it came from (the game's frame) and how long ago, in rows of a kept array. */
 const BLOWS = 6;
@@ -138,7 +194,7 @@ export class HoloHud {
   private dt = 0.016;
   private boot = 0.5;
   /** How far you have gone from standing on your feet to sitting at the controls. */
-  private craftAt = 0;
+  private readonly seat = new Seats();
   private started = false;
   /** Called when the size of a unit changes, which is how the page's own pieces keep in step. */
   onUnit: ((u: number) => void) | null = null;
@@ -177,10 +233,56 @@ export class HoloHud {
   /** What stands on the plate this frame, sorted far to near before it is drawn. */
   private readonly order = new Int16Array(DOTS_MOST + 96);
   private readonly depth = new Float64Array(DOTS_MOST + 96);
-  private readonly pr = makeProjected();
-  private ex = 0;
-  private ey = 0;
-  private ea = 0;
+  private readonly pr = new PlaceAsk();
+
+  // --- what one part hands another, written before the call and read after it
+  /** What an ease goes toward, a number `sinceNumber` is told, and how long ago it or a word last changed (s). */
+  private want = 0.5;
+  private told = 0.5;
+  private since = 0.5;
+  /** A direction in the game's frame and the angle it lies at on the screen (`bearing`). */
+  private dx = 0.5;
+  private dz = 0.5;
+  private ba = 0.5;
+  private best = 0.5;
+  /** A place on the screen and how far in from its edge an arrow stands; where the arrow goes and which way it points (`edgeFor`). */
+  private ex = 0.5;
+  private ey = 0.5;
+  private ea = 0.5;
+  private inset = 0.5;
+  /** A place in the world; where it is on the plate, right and away, how far out, and how high the land stands over it there (`place`, `rise`). */
+  private wx = 0.5;
+  private wz = 0.5;
+  private rx = 0.5;
+  private rz = 0.5;
+  private rl = 0.5;
+  private hi = 0.5;
+  /** How much of the foot's own things, of the craft's and of everything is up, how far the gauges stand out of the quiet, and how strong the map is. */
+  private foot = 0.5;
+  private craft = 0.5;
+  private all = 0.5;
+  private out = 0.5;
+  private most = 0.5;
+  /** A gauge: how full, how full it was, how strong, its second share, its tick, and the piece of it being drawn. */
+  private gv = 0.5;
+  private gw = 0.5;
+  private ga = 0.5;
+  private g2 = 0.5;
+  private gt = 0.5;
+  private gs = 0.5;
+  private gk = 0.5;
+  /** How much of its way to where it is to lie a gauge goes in this frame. */
+  private ride = 0.5;
+  /** How much Force there is to spend, as a share. */
+  private force = 0.5;
+  /** What the next fan of blades is. */
+  private readonly f = new Fan();
+  /** How far out from the sight's middle its fans stand, and how much room the hook's petals have inside it. */
+  private sr = 0.5;
+  private room = 0.5;
+  /** Where a list of words or a row of bars has come to, and how high up that row is. */
+  private at = 0.5;
+  private row = 0.5;
   private readonly look1: ShotLook = { colour: COL.accent, hot: COL.hot, lean: 0.3, mark: 0, jolt: 0, body: 0.36, line: 0.8, rake: 0.26 };
   /** Which of the kit's slots stand: all but the saber's, which is in your hand and lit for you to see. */
   private things = 0;
@@ -208,7 +310,7 @@ export class HoloHud {
   private readonly wFarOff = new Word(13, 'plain');
   private readonly wZoom = new Word(11, 'plain');
   private readonly wHold = [new Word(8, 'plain'), new Word(8, 'plain'), new Word(8, 'plain'), new Word(8, 'plain')];
-  /** The scope's middle, for its lines. */
+  /** The middle of the sight, for what is drawn about it. */
   private sx = 0.5;
   private sy = 0.5;
   private readonly wRope = new Word(9.5, 'plain');
@@ -279,9 +381,11 @@ export class HoloHud {
     this.blowAngle[i] = Math.atan2(dx, dz);
     this.blowAt[i] = this.t;
     // The knock runs the way the blow did.
-    const a = this.bearingOf(dx, dz);
-    this.m.joltX = -Math.sin(a);
-    this.m.joltY = Math.cos(a);
+    this.dx = dx;
+    this.dz = dz;
+    this.bearing();
+    this.m.joltX = -Math.sin(this.ba);
+    this.m.joltY = Math.cos(this.ba);
   }
 
   /** A blow of yours that told. */
@@ -291,63 +395,60 @@ export class HoloHud {
     this.tickKill = killed;
   }
 
-  /** The angle on the screen of a direction in the game's frame: 0 ahead, growing to the right. */
-  private bearingOf(dx: number, dz: number): number {
+  /** The angle on the screen of a direction in the game's frame (`dx`, `dz`), into `ba`: 0 ahead, growing to the right. */
+  private bearing(): void {
+    const { dx, dz } = this;
     const s = Math.sin(this.view.heading);
     const c = Math.cos(this.view.heading);
-    return Math.atan2(-dx * c + dz * s, dx * s + dz * c);
+    this.ba = Math.atan2(-dx * c + dz * s, dx * s + dz * c);
   }
 
   // ------------------------------------------------------------------------------------------------------ small things
 
-  /** How much of a thing there is, going toward `want`. */
-  private ease(i: number, want: number, quick = 0.1, slow = 0.35): number {
+  /** How much of a thing there is (`e`), going toward `want`: an ease with a time constant of `t` seconds covers `1 - exp(-dt / t)` of what is left. */
+  private ease(i: number, quick = 0.1, slow = 0.35): void {
     const v = this.e[i];
-    return (this.e[i] = v + (want - v) * near(this.dt, want > v ? quick : slow));
+    this.e[i] = v + (this.want - v) * (1 - Math.exp(-this.dt / (this.want > v ? quick : slow)));
   }
 
-  /** Seconds since a number last moved by more than `by`, or a word changed. */
-  private sinceNumber(i: number, v: number, by: number): number {
+  /** Seconds since a number (`told`) last moved by more than `by`, or a word changed, into `since`. */
+  private sinceNumber(i: number, by: number): void {
+    const v = this.told;
     if (!(Math.abs(this.stirV[i] - v) <= by)) {
       // The first it is ever told is not a change.
       this.stirAt[i] = Number.isNaN(this.stirV[i]) ? -99 : this.t;
       this.stirV[i] = v;
     }
-    return this.t - this.stirAt[i];
+    this.since = this.t - this.stirAt[i];
   }
-  private sinceWord(i: number, v: string): number {
+  private sinceWord(i: number, v: string): void {
     if (this.stirS[i] !== v) {
       this.stirS[i] = v;
       this.stirAt[i] = this.t;
     }
-    return this.t - this.stirAt[i];
+    this.since = this.t - this.stirAt[i];
   }
 
-  /** What the last maker wrote, filled. */
-  private fill(n: number, colour: number, alpha: number, dark = 4.5, glow = 0): void {
-    this.c!.shape(PTS, n, colour, alpha, dark, glow);
+  /** The arrow at the screen's edge: the pen has its point, its size and the way it points, and the overlay its strength. */
+  private pointer(colour: number): void {
+    const c = this.c!;
+    const alpha = c.alpha;
+    PEN.swell(1.25 * this.u, 0);
+    c.lit(alpha, 4.5, 4).shape(PTS, barbOf(PEN, 1), colour);
+    c.lit(alpha, 4.5, 4).shape(PTS, barbOf(PEN, -1), colour);
   }
 
-  private spark(x: number, y: number, r: number, colour: number, alpha: number, glow: number): void {
-    this.c!.disc(x, y, r * this.u, colour, alpha, 3.5, glow);
-  }
-
-  /** The arrow at the screen's edge. */
-  private pointer(x: number, y: number, a: number, r: number, colour: number, alpha: number): void {
-    this.fill(barbOf(x, y, a, r, 1, 1.25 * this.u), colour, alpha, 4.5, 4);
-    this.fill(barbOf(x, y, a, r, -1, 1.25 * this.u), colour, alpha, 4.5, 4);
-  }
-
-  /** Where the arrow for something out of sight goes, clear of the instruments at the foot; false when it is in sight. */
-  private edgeFor(x: number, y: number, behind: boolean, inset: number): boolean {
+  /** Where the arrow for something out of sight (`ex`, `ey`) goes, clear of the instruments at the foot; false when it is in sight. */
+  private edgeFor(behind: boolean): boolean {
     const { w, h, u } = this;
-    let dx = x - w / 2;
+    const y = this.ey;
+    let dx = this.ex - w / 2;
     let dy = y - h / 2;
     if (behind) {
       dx = -dx;
       dy = -dy;
     }
-    const side = w / 2 - inset;
+    const side = w / 2 - this.inset;
     const tall = h / 2 - (dy > 0 ? 120 : 62) * u;
     if (!behind && Math.abs(dx) < side && y > 16 * u && y < h - 16 * u) return false;
     const s = Math.min(side / Math.max(1, Math.abs(dx)), tall / Math.max(1, Math.abs(dy)));
@@ -357,15 +458,16 @@ export class HoloHud {
     return true;
   }
 
-  /** A word with its own Aurebesh under it or over it. Answers how much room it took below its line. */
-  private title(main: Word, rune: Word, text: string, colour: number, x: number, y: number, side: number, alpha: number): number {
+  /** A word with its own Aurebesh under it or over it, where the words were told (`W.at`). */
+  private title(main: Word, rune: Word, text: string, colour: number, side: number): void {
     const c = this.c!;
     const W = this.words;
     const u = this.u;
+    const { x, y, alpha } = W;
     W.say(main, text, colour);
     if (!this.runes) {
-      W.put(c, main, x, y, side, alpha);
-      return 0;
+      W.put(c, main, side);
+      return;
     }
     if (rune.num !== text.length || this.runeOf.get(rune) !== text) {
       this.runeOf.set(rune, text);
@@ -374,54 +476,53 @@ export class HoloHud {
     }
     const drop = (rune.size * 0.95 + 1.5) * u;
     if (this.runes === 2) {
-      W.put(c, rune, x, y - main.size * 0.86 * u, side, alpha * 0.85);
-      W.put(c, main, x, y, side, alpha);
-      return 0;
+      W.at(x, y - main.size * 0.86 * u, alpha * 0.85).put(c, rune, side);
+      W.at(x, y, alpha).put(c, main, side);
+      return;
     }
-    W.put(c, main, x, y, side, alpha);
-    W.put(c, rune, x, y + drop, side, alpha * 0.72);
-    return drop;
+    W.at(x, y, alpha).put(c, main, side);
+    W.at(x, y + drop, alpha * 0.72).put(c, rune, side);
   }
   private readonly runeOf = new Map<Word, string>();
 
   // ------------------------------------------------------------------------------------------------------------ a frame
 
+  /** The frame's own seconds, written before it is drawn. */
+  seconds = 0.016;
+
   /** One frame, after the world is drawn: everything the record says, on the overlay. */
-  draw(camera: PlateCamera, w: number, h: number, dt: number): void {
+  draw(camera: PlateCamera, w: number, h: number): void {
     const c = this.c;
     if (!c) return;
     const v = this.view;
-    this.dt = dt > 0.05 ? 0.05 : dt > 0 ? dt : 0;
-    this.t += this.dt;
     this.w = w;
     this.h = h;
-    const u = holoUnit(w, h) * this.scale;
-    if (u !== this.u) {
-      this.u = u;
-      this.onUnit?.(u);
-    }
-    this.words.setSize(u, c.stats.dpr);
-    this.words.tick(this.t);
+    this.begin();
+    const { u } = this;
     c.setSoft(u);
+    this.words.frame(u, c.stats.dpr, this.t).begin();
     if (!this.started) {
       this.started = true;
       this.boot = 0;
-      this.craftAt = v.seat === SEAT_FOOT ? 0 : 1;
+      this.seat.craft = v.seat === SEAT_FOOT ? 0 : 1;
       this.settle();
     }
-    this.boot = Math.min(2, this.boot + this.dt);
-    this.craftAt = seatStep(this.craftAt, v.seat === SEAT_FOOT ? 0 : 1, this.dt);
+    this.seats();
     const P = this.plate;
-    P.stand(this.look, this.craftAt, w, h, u);
+    P.ring(this.seat.craft, u).standing(this.look, w, h);
     this.watch();
     P.cx += this.m.joltX * this.m.jolt * 3.2 * u;
     P.cy += this.m.joltY * this.m.jolt * 3.2 * u;
-    const all = easeOut(this.boot * 2.4);
+    const all = this.all;
     c.fade = all;
-    this.projector?.begin();
-    const foot = footShare(this.craftAt);
-    const craft = craftShare(this.craftAt);
+    if (this.projector) {
+      this.projector.now = this.t;
+      this.projector.begin();
+    }
+    const { foot, craft } = this;
     const onFoot = v.seat === SEAT_FOOT;
+    this.calm();
+    this.project();
     if (onFoot) this.dread();
     if (this.showWaypoints) this.waypoints(camera, onFoot);
     if (this.look !== 'compass' && foot > 0.02 && v.ground) {
@@ -429,14 +530,16 @@ export class HoloHud {
       this.compassStrip();
       c.fade = all;
     }
-    const calm = this.calm();
     if (this.showMap) this.map(onFoot);
-    this.rim(onFoot ? calm : 1);
+    this.out = onFoot ? this.e[E_QUIET] : 1;
+    this.rim();
     this.breath(onFoot);
-    this.slots(foot * easeOut(calm));
-    if (foot > 0.02) this.hands(foot);
-    if (craft > 0.02 && this.showCraft) this.mine(craft);
-    if (this.showTarget) this.theirs(craft);
+    if (foot > 0.02) {
+      this.slots();
+      this.hands();
+    }
+    if (craft > 0.02 && this.showCraft) this.mine();
+    if (this.showTarget) this.theirs();
     if (onFoot) {
       if (this.showWho) this.whoever();
       this.sights();
@@ -447,11 +550,55 @@ export class HoloHud {
         c.fade = all;
       } else {
         this.blows();
-        this.ticks(w / 2, h / 2);
+        this.sx = w / 2;
+        this.sy = h / 2;
+        this.ticks();
       }
-      if (v.racing) this.race(craft);
+      if (v.racing) this.race();
     }
     c.fade = 1;
+  }
+
+  /**
+   * Everything the projector is asked for this frame, all of it before any of it is laid on the overlay. Its one canvas is
+   * copied whole by the browser whenever a picture is taken off it after something new was drawn on it: drawn and laid by
+   * turns -- the land, the slots, each hand, the craft, whoever you have picked -- it was copied up to six times a frame.
+   * What there is to lay is in `lit`, a bit a square and one each for the land and the slots.
+   */
+  private project(): void {
+    this.lit = 0;
+    if (this.showMap) this.projectLand();
+    if (this.foot > 0.02) {
+      this.projectSlots();
+      this.projectHands();
+    }
+    if (this.craft > 0.02 && this.showCraft) this.projectMine();
+    if (this.showTarget) this.projectTheirs();
+  }
+  private lit = 0;
+
+  /** Its clock and its unit. These two are small sums in methods of their own, so that what they are worked out by is sure to be built in. */
+  private begin(): void {
+    const dt = this.seconds;
+    this.dt = dt > 0.05 ? 0.05 : dt > 0 ? dt : 0;
+    this.ride = 1 - Math.exp(-this.dt / 0.2);
+    this.t += this.dt;
+    // A unit is a pixel at 1280 by 760, never under six tenths of one nor over one and a half, and then as large as the player has the display.
+    const u = Math.max(0.6, Math.min(1.5, Math.min(this.w / 1280, this.h / 760))) * this.scale;
+    if (u === this.u) return;
+    this.u = u;
+    this.onUnit?.(u);
+  }
+  /** How far it is there at all, how far you have gone over from one seat to another, and what of each is up. */
+  private seats(): void {
+    this.boot = Math.min(2, this.boot + this.dt);
+    const S = this.seat;
+    S.dt = this.dt;
+    S.step(this.view.seat === SEAT_FOOT ? 0 : 1);
+    this.foot = S.foot;
+    this.craft = S.aboard;
+    const k0 = 1 - Math.min(1, this.boot * 2.4);
+    this.all = 1 - k0 * k0 * k0;
   }
 
   /** What is remembered set to what is, with nothing to ease from: the first frame, and after a travel. */
@@ -462,7 +609,8 @@ export class HoloHud {
     m.fight = this.t;
     m.hp = m.hpTrail = v.hp;
     m.hull = m.hullTrail = v.hull;
-    m.force = this.forceShare();
+    this.forceShare();
+    m.force = this.force;
     m.stamina = Number.isNaN(v.stamina) ? 1 : v.stamina;
     m.speed = v.speed;
     m.spread = v.spread;
@@ -474,9 +622,10 @@ export class HoloHud {
     }
   }
 
-  private forceShare(): number {
+  private forceShare(): void {
     const r = this.view.kit?.resource;
-    return r ? clamp(r.value / Math.max(1e-6, r.max), 0, 1) : 1;
+    this.force = 1;
+    if (r) this.force = Math.max(0, Math.min(1, r.value / Math.max(1e-6, r.max)));
   }
 
   /** What has changed since the last frame: the trail a loss leaves, when things last happened, and the eased numbers. */
@@ -486,14 +635,17 @@ export class HoloHud {
     const { t, dt } = this;
     if (v.hp < m.hp - 0.004) m.hpAt = t;
     m.hp = v.hp;
-    m.hpTrail = m.hpTrail < v.hp ? v.hp : t - m.hpAt > 0.55 ? Math.max(v.hp, m.hpTrail - dt * 0.55) : m.hpTrail;
+    // (Written as ifs: a choice one side of which never runs hands the other side on as a number made.)
+    if (m.hpTrail < v.hp) m.hpTrail = v.hp;
+    else if (t - m.hpAt > 0.55) m.hpTrail = Math.max(v.hp, m.hpTrail - dt * 0.55);
     if (v.hull < m.hull - 0.004) {
       m.hullAt = t;
       m.joltV += 5;
       m.tear = 1;
     }
     m.hull = v.hull;
-    m.hullTrail = m.hullTrail < v.hull ? v.hull : t - m.hullAt > 0.5 ? Math.max(v.hull, m.hullTrail - dt * 0.5) : m.hullTrail;
+    if (m.hullTrail < v.hull) m.hullTrail = v.hull;
+    else if (t - m.hullAt > 0.5) m.hullTrail = Math.max(v.hull, m.hullTrail - dt * 0.5);
     for (let i = 0; i < 2; i++) {
       const s = v.shield[i];
       const a = v.armour[i];
@@ -507,13 +659,14 @@ export class HoloHud {
       if (s === s) this.shieldWas[i] = s;
       if (a === a) this.armourWas[i] = a;
     }
-    m.force += (this.forceShare() - m.force) * near(dt, 0.07);
-    m.stamina += ((v.stamina === v.stamina ? v.stamina : 1) - m.stamina) * near(dt, 0.07);
-    m.speed += (v.speed - m.speed) * near(dt, 0.09);
-    m.heat += ((v.heat === v.heat ? v.heat : 0) - m.heat) * near(dt, 0.05);
-    m.spread += (v.spread - m.spread) * near(dt, 0.045);
-    m.blade += (v.blade - m.blade) * near(dt, 0.07);
-    m.tilt += (v.tilt - m.tilt) * near(dt, 0.1);
+    this.forceShare();
+    m.force += (this.force - m.force) * (1 - Math.exp(-dt / 0.07));
+    m.stamina += ((v.stamina === v.stamina ? v.stamina : 1) - m.stamina) * (1 - Math.exp(-dt / 0.07));
+    m.speed += (v.speed - m.speed) * (1 - Math.exp(-dt / 0.09));
+    m.heat += ((v.heat === v.heat ? v.heat : 0) - m.heat) * (1 - Math.exp(-dt / 0.05));
+    m.spread += (v.spread - m.spread) * (1 - Math.exp(-dt / 0.045));
+    m.blade += (v.blade - m.blade) * (1 - Math.exp(-dt / 0.07));
+    m.tilt += (v.tilt - m.tilt) * (1 - Math.exp(-dt / 0.1));
     if (v.who && v.whoKey !== m.who) {
       m.who = v.whoKey;
       m.whoTrail = v.whoHp === v.whoHp ? v.whoHp : 1;
@@ -529,7 +682,7 @@ export class HoloHud {
       if (key) m.targetAt = t;
     }
     const good = v.seat === SEAT_FOOT ? v.who && v.whoAimed && v.whoFoe : v.onLead;
-    m.lock += ((good ? 1 : 0) - m.lock) * near(dt, 0.07);
+    m.lock += ((good ? 1 : 0) - m.lock) * (1 - Math.exp(-dt / 0.07));
     // A knock: the plate jumps and is sprung back.
     m.joltV += (-m.jolt * 420 - m.joltV * 24) * dt;
     m.jolt += m.joltV * dt;
@@ -548,7 +701,7 @@ export class HoloHud {
   }
 
   /** Whether there is anything to say on foot. Full, unhurt and out of a fight for a while, the gauges and slots fold. */
-  private calm(): number {
+  private calm(): void {
     const v = this.view;
     const m = this.m;
     const { t } = this;
@@ -556,22 +709,27 @@ export class HoloHud {
     let busy = false;
     for (let i = 0; i < this.things; i++) if (this.slotWas[i] > 0 || v.kit!.slotActive(this.thing[i])) busy = true;
     const fold = !this.kept && t - m.fight > HOLO_TUNE.quiet && v.hp > 0.995 && m.force > 0.99 && m.stamina > 0.98 && !busy;
-    return this.ease(E_QUIET, fold ? 0 : 1, 0.14, 0.7);
+    this.want = fold ? 0 : 1;
+    this.ease(E_QUIET, 0.14, 0.7);
   }
 
   private dread(): void {
     const v = this.view;
-    const low = v.hp < 0.3 ? (0.3 - v.hp) * 1.6 : 0;
-    const a = this.ease(E_DREAD, low, 0.2, 0.6) * (0.8 + 0.2 * Math.sin(this.t * 5));
-    if (a > 0.01) this.c!.rimLight(COL.health, a);
+    this.want = v.hp < 0.3 ? (0.3 - v.hp) * 1.6 : 0;
+    this.ease(E_DREAD, 0.2, 0.6);
+    const a = this.e[E_DREAD] * (0.8 + 0.2 * Math.sin(this.t * 5));
+    if (a > 0.01) this.c!.faint(a).rimLight(COL.health);
   }
 
   // ---------------------------------------------------------------------------------------------------- finding your way
 
-  private glyph(kind: number, x: number, y: number, r: number, colour: number, alpha: number): void {
-    if (kind === DOT_FOE) this.fill(barb(x, y, r), colour, alpha, 4, 6);
-    else if (kind === DOT_FRIEND) this.c!.disc(x, y, r * 0.72, colour, alpha, 4, 4);
-    else this.fill(star(x, y, r * 0.95), colour, alpha, 4, 4);
+  /** One of the three marks, where the overlay was told and as strong (`c.at`, `faint`). */
+  private glyph(kind: number, colour: number): void {
+    const c = this.c!;
+    const { px, py, pr, alpha } = c;
+    if (kind === DOT_FOE) c.lit(alpha, 4, 6).shape(PTS, barb(PEN.at(px, py, pr)), colour);
+    else if (kind === DOT_FRIEND) c.at(px, py, pr * 0.72).lit(alpha, 4, 4).disc(colour);
+    else c.lit(alpha, 4, 4).shape(PTS, star(PEN.at(px, py, pr * 0.95)), colour);
   }
 
   /** Every waypoint where it stands in the world, and the arrow when the tracked one is out of sight. */
@@ -584,19 +742,26 @@ export class HoloHud {
     for (let i = 0; i < src.count; i++) {
       const p = src.marks[i];
       const colour = markColour(p.colour);
-      projectPoint(p.x, p.y, p.z, camera, w, h, this.pr);
+      projectOf(this.pr.of(p.x, p.y, p.z), camera, w, h);
       const { x, y } = this.pr;
-      if (this.edgeFor(x, y, this.pr.behind, 36 * u)) {
-        if (p.tracked) this.pointer(this.ex + Math.cos(this.ea) * 6 * u, this.ey + Math.sin(this.ea) * 6 * u, this.ea, 10 * u, colour, 1);
+      this.ex = x;
+      this.ey = y;
+      this.inset = 36 * u;
+      if (this.edgeFor(this.pr.behind)) {
+        if (!p.tracked) continue;
+        PEN.at(this.ex + Math.cos(this.ea) * 6 * u, this.ey + Math.sin(this.ea) * 6 * u, 10 * u).face(this.ea);
+        c.faint(1);
+        this.pointer(colour);
         continue;
       }
       // The compass has the top of the screen on foot, and says the same.
       if (strip && y < 66 * u && Math.abs(x - w / 2) < 200 * u) continue;
-      this.glyph(DOT_RIDER, x, y, (p.tracked ? 6.4 : 4.6) * u, colour, p.tracked ? 1 : 0.8);
+      c.at(x, y, (p.tracked ? 6.4 : 4.6) * u).faint(p.tracked ? 1 : 0.8);
+      this.glyph(DOT_RIDER, colour);
       const up = p.y - this.view.y;
       if (up > 12 || up < -12) {
         const s = up > 0 ? 1 : -1;
-        this.fill(blade(x, y - s * 9 * u, x, y - s * 15 * u, 2.4 * u, 0.2 * u, 0), colour, 0.9);
+        c.lit(0.9, 4.5, 0).shape(PTS, blade(PEN.from(x, y - s * 9 * u).to(x, y - s * 15 * u).wide(2.4 * u, 0.2 * u, 0)), colour);
       }
       if (p.tracked) {
         const step = waypointStep(p.d);
@@ -604,7 +769,7 @@ export class HoloHud {
           this.farStep = step;
           this.words.say(this.wFar, waypointWords(p.d), COL.ink);
         }
-        this.words.put(c, this.wFar, x, y + 17 * u, 0, 0.9);
+        this.words.at(x, y + 17 * u, 0.9).put(c, this.wFar, 0);
       }
     }
   }
@@ -633,16 +798,17 @@ export class HoloHud {
         const q = (a / span) * half;
         const y = y0 + R - Math.sqrt(R * R - q * q);
         const l = (big ? 4.4 : even ? 2.6 : 1.2) * u;
-        c.shapeAdd(PTS, blade(w / 2 + q, y - l, w / 2 + q, y + l * 0.7, 0.3 * u, 0.3 * u, (big ? 1.6 : 1.1) * u));
+        c.shapeAdd(PTS, blade(PEN.from(w / 2 + q, y - l).to(w / 2 + q, y + l * 0.7).wide(0.3 * u, 0.3 * u, (big ? 1.6 : 1.1) * u)));
       }
-      c.shapesEnd(COL.ink, b / 4 - 0.1, 3, 0);
+      c.lit(b / 4 - 0.1, 3, 0).shapesEnd(COL.ink);
     }
     for (let i = 0; i < 4; i++) {
       const a = wrap(i * 90 * D2R - bearing);
       if (a > span || a < -span) continue;
       const q = (a / span) * half;
       const y = y0 + R - Math.sqrt(R * R - q * q);
-      this.letter(i, w / 2 + q, y + 3.6 * u, 1 - (a / span) * (a / span), 12.5 / 11.5);
+      this.words.at(w / 2 + q, y + 3.6 * u, 1 - (a / span) * (a / span)).k = 12.5 / 11.5;
+      this.letter(i);
     }
     const src = v.marks;
     let said = -1;
@@ -653,7 +819,10 @@ export class HoloHud {
       for (let i = 0; i < src.count; i++) {
         const p = src.marks[i];
         if (this.showMap && p.d <= v.reach) continue;
-        const a0 = this.bearingOf(p.x - v.x, p.z - v.z);
+        this.dx = p.x - v.x;
+        this.dz = p.z - v.z;
+        this.bearing();
+        const a0 = this.ba;
         const out = a0 > span || a0 < -span;
         if (out && !p.tracked) continue;
         const a = clamp(a0, -span, span);
@@ -662,10 +831,13 @@ export class HoloHud {
         const y = y0 + R - Math.sqrt(R * R - q * q);
         const colour = markColour(p.colour);
         if (out) {
-          this.pointer(x + (a > 0 ? 14 : -14) * u, y, a > 0 ? 0 : Math.PI, 6 * u, colour, 1);
+          PEN.at(x + (a > 0 ? 14 : -14) * u, y, 6 * u).face(a > 0 ? 0 : Math.PI);
+          c.faint(1);
+          this.pointer(colour);
           continue;
         }
-        this.glyph(DOT_RIDER, x, y + 13 * u, (p.tracked ? 5 : 3.9) * u, colour, mix(0.5, 1, 1 - Math.abs(a) / span));
+        c.at(x, y + 13 * u, (p.tracked ? 5 : 3.9) * u).faint(mix(0.5, 1, 1 - Math.abs(a) / span));
+        this.glyph(DOT_RIDER, colour);
         if (Math.abs(a) < best) {
           best = Math.abs(a);
           said = i;
@@ -674,12 +846,14 @@ export class HoloHud {
         }
       }
     }
-    this.sayMark(said, sx, sy + 31 * u);
+    this.words.at(sx, sy + 31 * u, 1);
+    this.sayMark(said);
   }
 
-  /** The name of the place you are facing, and how far off it is unless its mark in the world is saying so already. */
-  private sayMark(i: number, x: number, y: number): void {
-    const al = this.ease(E_SAID, i >= 0 ? 1 : 0);
+  /** The name of the place you are facing, and how far off it is unless its mark in the world is saying so already: where the words were told. */
+  private sayMark(i: number): void {
+    this.want = i >= 0 ? 1 : 0;
+    this.ease(E_SAID);
     if (i < 0) return;
     const p = this.view.marks!.marks[i];
     const step = p.tracked ? -2 : waypointStep(p.d);
@@ -689,73 +863,105 @@ export class HoloHud {
       this.saidStep = step;
       this.words.say(w, p.tracked ? p.name : `${p.name}  ${waypointWords(p.d)}`, COL.ink);
     }
-    this.words.put(this.c!, w, x, y, 0, al);
+    this.words.alpha = this.e[E_SAID];
+    this.words.put(this.c!, w, 0);
   }
   private saidOf = '';
   private saidStep = -1;
 
-  private letter(i: number, x: number, y: number, alpha: number, k: number): void {
+  /** One of the four letters, where the words were told. */
+  private letter(i: number): void {
     const w = this.wNorth[i];
     if (!w.text) this.words.say(w, 'NESW'[i], COL.ink);
-    this.words.put(this.c!, w, x, y, 0, alpha, k);
+    this.words.put(this.c!, w, 0);
   }
 
   // ------------------------------------------------------------------------------------------------------------- the map
 
-  /** A place on the land as the plate has it: answers how far out it is, with where it is in `rx` (right) and `rz` (away). */
-  private rx = 0;
-  private rz = 0;
-  private place(x: number, z: number): number {
+  /** A place on the land (`wx`, `wz`) as the plate has it: how far out it is in `rl`, and where it is in `rx` (right) and `rz` (away). */
+  private place(): void {
     const v = this.view;
     const s = Math.sin(v.heading);
     const c = Math.cos(v.heading);
-    const dx = x - v.x;
-    const dz = z - v.z;
+    const dx = this.wx - v.x;
+    const dz = this.wz - v.z;
     this.rx = (-dx * c + dz * s) / v.reach;
     this.rz = (dx * s + dz * c) / v.reach - this.plate.off;
-    return Math.sqrt(this.rx * this.rx + this.rz * this.rz);
+    this.rl = Math.sqrt(this.rx * this.rx + this.rz * this.rz);
   }
 
-  /** How high the land stands over the plate at a place on it. */
-  private rise(x: number, z: number): number {
+  /** How high the land stands over the plate at that place, into `hi`. */
+  private rise(): void {
     const v = this.view;
-    if (!v.land?.version || !this.projector) return 0;
+    this.hi = 0;
+    const land = v.land;
+    if (!land || !land.version || !this.projector) return;
     const lift = v.reach < 300 ? 2 : v.reach < 800 ? 1.7 : 1.4;
-    return clamp(((v.land.tallAt(x, z) - this.m.base) * lift) / v.reach, -0.3, 0.3);
+    land.askX = this.wx;
+    land.askZ = this.wz;
+    const q = ((land.data[land.nearest()] - this.m.base) * lift) / v.reach;
+    this.hi = q < -0.3 ? -0.3 : q > 0.3 ? 0.3 : q;
+  }
+
+  /** How strong the whole map stands: the player's own, coming up as the display does. */
+  private mapMost = 0.5;
+  /** The land for the map to lay, where there is any: it comes up out of the bare rings the first time there is, and goes back into them. */
+  private projectLand(): void {
+    const v = this.view;
+    const m = this.m;
+    const k0 = 1 - Math.min(1, this.boot * 1.2);
+    this.mapMost = this.landStrength * (1 - k0 * k0 * k0);
+    const land = v.land;
+    const pr = this.projector;
+    if (!land || !land.version || !v.ground || !pr || pr.failed) {
+      this.e[E_LAND] = 0;
+      return;
+    }
+    this.want = 1;
+    this.ease(E_LAND, 0.35);
+    land.askX = v.x;
+    land.askZ = v.z;
+    const b = land.data[land.nearest()];
+    m.base = Number.isNaN(m.base) || Math.abs(m.base - b) > v.reach ? b : m.base + (b - m.base) * (1 - Math.exp(-this.dt / 0.35));
+    const q = pr.asked;
+    q.x = v.x;
+    q.z = v.z;
+    q.heading = v.heading;
+    q.base = m.base;
+    q.reach = v.reach;
+    q.most = this.mapMost * this.e[E_LAND];
+    q.tear = m.tear * m.tear;
+    pr.drawLand(land, this.plate, v.houses);
+    this.lit |= LIT_LAND;
   }
 
   private map(onFoot: boolean): void {
     const v = this.view;
     const c = this.c!;
     const P = this.plate;
-    const m = this.m;
-    const { u, t } = this;
+    const { u } = this;
     const flat = P.flat;
     const still = P.still;
     const low = this.look === 'compass';
     this.roomAbove(onFoot);
-    const most = this.landStrength * easeOut(this.boot * 1.2);
+    const most = this.mapMost;
     // A breath of dark behind it, with no edge to it.
     const r = P.r * u * 1.14;
-    c.pool(P.cx, P.cy, r, r * P.sin * (1 + 0.15 * P.cos), COL.void, 0.34 * most);
-    const land = v.land;
-    const pr = this.projector;
-    const lit = !!land && land.version > 0 && v.ground && !!pr && !pr.failed;
-    // The land comes up out of the bare rings the first time there is any, and goes back into them.
-    const up = lit ? this.ease(E_LAND, 1, 0.35) : (this.e[E_LAND] = 0);
-    if (lit) {
-      const b = land.tallAt(v.x, v.z);
-      m.base = Number.isNaN(m.base) || Math.abs(m.base - b) > v.reach ? b : m.base + (b - m.base) * near(this.dt, 0.35);
-      pr.drawLand(land, P, v.x, v.z, v.heading, m.base, v.reach, most * up, t, m.tear * m.tear, v.houses);
-      pr.layLand(c, P);
-    }
+    c.at(P.cx, P.cy, r).tall(r * P.sin * (1 + 0.15 * P.cos), 0).faint(0.34 * most).pool(COL.void);
+    const up = this.e[E_LAND];
+    if (this.lit & LIT_LAND) this.projector!.layLand(c, P);
     if (up < 0.98) {
-      this.thread(0.34, 0.42 * most * (1 - up));
-      this.thread(0.67, 0.34 * most * (1 - up));
-      this.spokes(0.16 * most * (1 - up));
+      this.most = 0.42 * most * (1 - up);
+      this.thread(0.34);
+      this.most = 0.34 * most * (1 - up);
+      this.thread(0.67);
+      this.most = 0.16 * most * (1 - up);
+      this.spokes();
     }
-    this.thread(1, 0.52 * most);
-    this.sightLine(0.055 * most);
+    this.most = 0.52 * most;
+    this.thread(1);
+    this.most = 0.055 * most;
+    this.sightLine();
     if (v.ground) this.outlines();
     if (v.roadN > 1) this.road();
     this.standing(flat, onFoot);
@@ -774,17 +980,24 @@ export class HoloHud {
       const top = f.tip > 62;
       n = top ? 189 : Math.round(f.y + f.r * Math.sin(f.tip * D2R) + 41);
       if (v.held) n += 14;
-      if (v.weather && this.sinceWord(S_WEATHER, v.weather) < 6) n += 14;
-      if (v.city && this.sinceWord(S_CITY, v.city) < 6) n += top ? 24 : 14;
+      if (v.weather) {
+        this.sinceWord(S_WEATHER, v.weather);
+        if (this.since < 6) n += 14;
+      }
+      if (v.city) {
+        this.sinceWord(S_CITY, v.city);
+        if (this.since < 6) n += top ? 24 : 14;
+      }
     }
     if (n === this.aboveAt) return;
     this.aboveAt = n;
     this.onAbove?.(n);
   }
 
-  /** A circle round the plate, stronger on its far side. */
-  private thread(r: number, alpha: number): void {
+  /** A circle round the plate, stronger on its far side: as strong as `most`, as the spokes and the fan after it are. */
+  private thread(r: number): void {
     const c = this.c!;
+    const alpha = this.most;
     const P = this.plate;
     for (let b = 1; b <= 3; b++) {
       c.shapesBegin();
@@ -792,46 +1005,48 @@ export class HoloHud {
         const s = 0.5 + 0.5 * Math.cos((i * 15 + 7.5) * D2R);
         if (Math.min(3, 1 + Math.floor(s * 3)) !== b) continue;
         for (let k = 0; k < 4; k++) {
-          P.orbit(i * 15 + k * 5, r);
-          strokePoint(k, P.x, P.y, 0.45 * this.u);
+          P.ring(i * 15 + k * 5, r).orbit();
+          strokePoint(PEN.at(P.x, P.y, 0.45 * this.u), k);
         }
         c.shapeAdd(PTS, strokeEnd(4));
       }
-      c.shapesEnd(COL.accent, alpha * (0.3 + b * 0.22), 0, 0);
+      c.lit(alpha * (0.3 + b * 0.22), 0, 0).shapesEnd(COL.accent);
     }
   }
 
-  private spokes(alpha: number): void {
+  private spokes(): void {
     const c = this.c!;
     const P = this.plate;
     const turn = degrees(-this.view.heading);
     c.shapesBegin();
     for (let i = 0; i < 12; i++) {
-      P.orbit(i * 30 - turn, 0.12);
+      P.ring(i * 30 - turn, 0.12).orbit();
       const x = P.x;
       const y = P.y;
-      P.orbit(i * 30 - turn, 1);
-      c.shapeAdd(PTS, blade(x, y, P.x, P.y, 0.8 * this.u, 0.8 * this.u, 0));
+      P.ring(i * 30 - turn, 1).orbit();
+      c.shapeAdd(PTS, blade(PEN.from(x, y).to(P.x, P.y).wide(0.8 * this.u, 0.8 * this.u, 0)));
     }
-    c.shapesEnd(COL.accent, alpha, 0, 0);
+    c.lit(this.most, 0, 0).shapesEnd(COL.accent);
   }
 
   /** What you can see from here: a fan of light ahead of you, going out with distance. */
-  private sightLine(alpha: number): void {
+  private sightLine(): void {
+    const c = this.c!;
     const P = this.plate;
+    const alpha = this.most;
     const far = 0.92 + P.off * 0.9;
     for (let k = 1; k <= 7; k++) {
       const l = (far * k) / 7;
-      P.over(0, 0, -P.off);
+      P.to(0, 0, -P.off).over();
       PTS[0] = P.x;
       PTS[1] = P.y;
       for (let i = 0; i <= 8; i++) {
         const a = mix(-26, 26, i / 8) * D2R;
-        P.over(Math.sin(a) * l, 0, Math.cos(a) * l - P.off);
+        P.to(Math.sin(a) * l, 0, Math.cos(a) * l - P.off).over();
         PTS[2 + i * 2] = P.x;
         PTS[3 + i * 2] = P.y;
       }
-      this.fill(10, COL.ink, alpha * 0.45, 0, 0);
+      c.lit(alpha * 0.45, 0, 0).shape(PTS, 10, COL.ink);
     }
   }
 
@@ -848,16 +1063,20 @@ export class HoloHud {
       let y0 = 0;
       for (let i = 0; i <= n; i++) {
         const q = (i % n) * 2;
-        const inside = this.place(o.pts[q], o.pts[q + 1]) < 0.97;
+        this.wx = o.pts[q];
+        this.wz = o.pts[q + 1];
+        this.place();
+        const inside = this.rl < 0.97;
         if (inside) {
-          P.over(this.rx, this.rise(o.pts[q], o.pts[q + 1]), this.rz);
-          if (was) c.shapeAdd(PTS, blade(x0, y0, P.x, P.y, 0.9 * this.u, 0.9 * this.u, 0));
+          this.rise();
+          P.to(this.rx, this.hi, this.rz).over();
+          if (was) c.shapeAdd(PTS, blade(PEN.from(x0, y0).to(P.x, P.y).wide(0.9 * this.u, 0.9 * this.u, 0)));
           x0 = P.x;
           y0 = P.y;
         }
         was = inside;
       }
-      c.shapesEnd(o.bad ? COL.warn : COL.ink, 0.5, 2, 0);
+      c.lit(0.5, 2, 0).shapesEnd(o.bad ? COL.warn : COL.ink);
     }
   }
 
@@ -879,28 +1098,35 @@ export class HoloHud {
       let w0 = 0;
       for (let i = 0; i <= to; i += step) {
         const q = (i % n) * ROAD_STRIDE;
-        const inside = this.place(v.road[q], v.road[q + 1]) < 0.97;
+        this.wx = v.road[q];
+        this.wz = v.road[q + 1];
+        this.place();
+        const inside = this.rl < 0.97;
         if (inside) {
-          P.over(this.rx, 0.004, this.rz);
+          P.to(this.rx, 0.004, this.rz).over();
           const wide = pass ? 1 * u : Math.max(1.6 * u, ((v.road[q + 2] * 2) / v.reach) * P.r * u * P.n);
-          if (was) c.shapeAdd(PTS, blade(x0, y0, P.x, P.y, w0, wide, 0));
+          if (was) c.shapeAdd(PTS, blade(PEN.from(x0, y0).to(P.x, P.y).wide(w0, wide, 0)));
           x0 = P.x;
           y0 = P.y;
           w0 = wide;
         }
         was = inside;
       }
-      c.shapesEnd(pass ? COL.ink : COL.accent, pass ? 0.85 : 0.2, pass ? 2 : 0, pass ? 3 : 0);
+      c.lit(pass ? 0.85 : 0.2, pass ? 2 : 0, pass ? 3 : 0).shapesEnd(pass ? COL.ink : COL.accent);
     }
-    if (v.gateX === v.gateX && this.place(v.gateX, v.gateZ) < 0.95) {
+    if (v.gateX !== v.gateX) return;
+    this.wx = v.gateX;
+    this.wz = v.gateZ;
+    this.place();
+    if (this.rl < 0.95) {
       const a = this.rx;
       const b = this.rz;
       const half = Math.max(0.07, (v.gateHalf / v.reach) * 1.7);
-      P.over(a - half, 0, b);
+      P.to(a - half, 0, b).over();
       const x = P.x;
       const y = P.y;
-      P.over(a + half, 0, b);
-      this.fill(blade(x, y, P.x, P.y, 0.4 * u, 0.4 * u, 2.6 * u), COL.component, 1, 4.5, 5);
+      P.to(a + half, 0, b).over();
+      c.lit(1, 4.5, 5).shape(PTS, blade(PEN.from(x, y).to(P.x, P.y).wide(0.4 * u, 0.4 * u, 2.6 * u)), COL.component);
     }
   }
 
@@ -911,25 +1137,42 @@ export class HoloHud {
     const places = Math.min(48, v.placeN);
     const marks = v.marks ? Math.min(40, v.marks.count) : 0;
     let n = 0;
-    if (v.ground) for (let i = 0; i < places; i++) if (this.place(v.places[i * PLACE_STRIDE], v.places[i * PLACE_STRIDE + 1]) < 0.96) this.stand(n++, i, this.rz);
+    if (v.ground) {
+      for (let i = 0; i < places; i++) {
+        this.wx = v.places[i * PLACE_STRIDE];
+        this.wz = v.places[i * PLACE_STRIDE + 1];
+        this.place();
+        if (this.rl < 0.96) this.stand(n++, i);
+      }
+    }
     for (let i = 0; i < marks; i++) {
       const p = v.marks!.marks[i];
-      const l = this.place(p.x, p.z);
+      this.wx = p.x;
+      this.wz = p.z;
+      this.place();
+      const l = this.rl;
       if (l > 0.97 && (flat || !onFoot) && !p.tracked) continue;
-      this.stand(n++, 100 + i, l > 0.97 ? this.rz / l : this.rz);
+      if (l > 0.97) this.rz /= l;
+      this.stand(n++, 100 + i);
     }
     for (let i = 0; i < v.dotN; i++) {
-      const l = this.place(v.dots[i * DOT_STRIDE], v.dots[i * DOT_STRIDE + 2]);
+      this.wx = v.dots[i * DOT_STRIDE];
+      this.wz = v.dots[i * DOT_STRIDE + 2];
+      this.place();
+      const l = this.rl;
       if (l > 0.97 && v.dots[i * DOT_STRIDE + 3] !== DOT_FOE) continue;
       if (l > 0.97 && onFoot) continue;
-      this.stand(n++, 200 + i, l > 0.97 ? this.rz / l : this.rz);
+      if (l > 0.97) this.rz /= l;
+      this.stand(n++, 200 + i);
     }
-    this.stand(n++, 1000, -P.off);
+    this.rz = -P.off;
+    this.stand(n++, 1000);
     for (let i = 0; i < n; i++) this.standOne(this.order[i], flat);
   }
 
-  /** One more on the plate, put in its place far to near. */
-  private stand(n: number, what: number, away: number): void {
+  /** One more on the plate, `rz` away, put in its place far to near. */
+  private stand(n: number, what: number): void {
+    const away = this.rz;
     let i = n;
     while (i > 0 && this.depth[i - 1] < away) {
       this.depth[i] = this.depth[i - 1];
@@ -940,80 +1183,129 @@ export class HoloHud {
     this.order[i] = what;
   }
 
+  /**
+   * One of them, by what it is. Each kind has a method of its own: a call on a way through that is taken one time in seven or
+   * fewer is never built into its caller, however short, and every fraction it is handed is then a number made.
+   */
   private standOne(what: number, flat: boolean): void {
+    if (what === 1000) this.standYou(flat);
+    else if (what < 100) this.standPlace(what);
+    else if (what < 200) this.standMark(what - 100, flat);
+    else if (this.view.dots[(what - 200) * DOT_STRIDE + 3] === DOT_RIDER) this.standRider(what - 200);
+    else this.standDot(what - 200, flat);
+  }
+
+  private standYou(flat: boolean): void {
+    const v = this.view;
+    const P = this.plate;
+    P.to(0, 0, -P.off).over();
+    const turn = v.facing - v.heading;
+    this.c!.lit(1, 4.5, 5).shape(PTS, dart(PEN.at(P.x, P.y, 5.4 * 1.15 * this.u * (flat ? 1 : P.n)).face(-wrap(turn))), COL.ink);
+  }
+
+  private standPlace(i: number): void {
+    const v = this.view;
+    const P = this.plate;
+    const c = this.c!;
+    const o = i * PLACE_STRIDE;
+    this.wx = v.places[o];
+    this.wz = v.places[o + 1];
+    this.place();
+    this.rise();
+    P.to(this.rx, this.hi, this.rz).over();
+    const kind = v.places[o + 2];
+    c.at(P.x, P.y, 2.7 * this.u).lit(0.85, 3, 0);
+    PEN.at(P.x, P.y, 2.7 * this.u);
+    if (kind === PLACE_PORT) c.shape(PTS, triangle(PEN, 1), COL.accent);
+    else if (kind === PLACE_BANK) c.shape(PTS, square(PEN), COL.accent);
+    else c.disc(COL.accent);
+  }
+
+  private standMark(i: number, flat: boolean): void {
     const v = this.view;
     const P = this.plate;
     const c = this.c!;
     const u = this.u;
-    if (what === 1000) {
-      P.over(0, 0, -P.off);
-      this.fill(dart(P.x, P.y, 5.4 * 1.15 * u * (flat ? 1 : P.n), -wrap(v.facing - v.heading)), COL.ink, 1, 4.5, 5);
-      return;
+    const p = v.marks!.marks[i];
+    this.wx = p.x;
+    this.wz = p.z;
+    this.place();
+    const l = this.rl;
+    const out = l > 0.97;
+    const a = out ? this.rx / l : this.rx;
+    const b = out ? this.rz / l : this.rz;
+    if (out) this.hi = 0;
+    else this.rise();
+    const up = this.hi;
+    const colour = markColour(p.colour);
+    P.to(a, up, b).over();
+    const r = (p.tracked ? 5 : 3.8) * u * (flat ? 1 : mix(0.85, P.n, 0.5));
+    if (!flat && !out) {
+      const x = P.x;
+      const y = P.y;
+      P.to(a, up + 0.11, b).over();
+      c.lit(0.8, 2, 0).shape(PTS, blade(PEN.from(x, y).to(P.x, P.y).wide(0.5 * u, u, 0)), colour);
     }
-    if (what < 100) {
-      const o = what * PLACE_STRIDE;
-      this.place(v.places[o], v.places[o + 1]);
-      P.over(this.rx, this.rise(v.places[o], v.places[o + 1]), this.rz);
-      const kind = v.places[o + 2];
-      const r = 2.7 * u;
-      if (kind === PLACE_PORT) this.fill(triangle(P.x, P.y, r, 1), COL.accent, 0.85, 3, 0);
-      else if (kind === PLACE_BANK) this.fill(square(P.x, P.y, r), COL.accent, 0.85, 3, 0);
-      else c.disc(P.x, P.y, r, COL.accent, 0.85, 3, 0);
-      return;
-    }
-    if (what < 200) {
-      const p = v.marks!.marks[what - 100];
-      const l = this.place(p.x, p.z);
-      const out = l > 0.97;
-      const a = out ? this.rx / l : this.rx;
-      const b = out ? this.rz / l : this.rz;
-      const up = out ? 0 : this.rise(p.x, p.z);
-      const colour = markColour(p.colour);
-      P.over(a, up, b);
-      const r = (p.tracked ? 5 : 3.8) * u * (flat ? 1 : mix(0.85, P.n, 0.5));
-      if (flat || out) this.glyph(DOT_RIDER, P.x, P.y, r, colour, 1);
-      else {
-        const x = P.x;
-        const y = P.y;
-        P.over(a, up + 0.11, b);
-        this.fill(blade(x, y, P.x, P.y, 0.5 * u, u, 0), colour, 0.8, 2, 0);
-        this.glyph(DOT_RIDER, P.x, P.y, r, colour, 1);
-      }
-      return;
-    }
-    const o = (what - 200) * DOT_STRIDE;
-    const x = v.dots[o];
-    const z = v.dots[o + 2];
-    const kind = v.dots[o + 3];
-    const picked = v.dots[o + 4] > 0;
-    const colour = DOT_COLOURS[kind] ?? COL.ink;
-    const l = this.place(x, z);
+    c.at(P.x, P.y, r).faint(1);
+    this.glyph(DOT_RIDER, colour);
+  }
+
+  /** Somebody racing you: small, with more light than body. */
+  private standRider(i: number): void {
+    const v = this.view;
+    const P = this.plate;
+    const c = this.c!;
+    const u = this.u;
+    const o = i * DOT_STRIDE;
+    this.wx = v.dots[o];
+    this.wz = v.dots[o + 2];
+    this.place();
+    const l = this.rl;
     const a = l > 0.97 ? this.rx / l : this.rx;
     const b = l > 0.97 ? this.rz / l : this.rz;
-    if (kind === DOT_RIDER) {
-      // Somebody racing you: small, with more light than body.
-      P.over(a, v.ground ? this.rise(x, z) : 0, b);
-      c.pool(P.x, P.y, 6.5 * u * P.n, 3.4 * u * P.n, colour, 0.42);
-      c.disc(P.x, P.y, 1.75 * u * P.n, colour, 1, 2, 6);
-      return;
-    }
+    this.hi = 0;
+    if (v.ground) this.rise();
+    P.to(a, this.hi, b).over();
+    const colour = DOT_COLOURS[DOT_RIDER];
+    c.at(P.x, P.y, 6.5 * u * P.n).tall(3.4 * u * P.n, 0).faint(0.42).pool(colour);
+    c.at(P.x, P.y, 1.75 * u * P.n).lit(1, 2, 6).disc(colour);
+  }
+
+  private standDot(i: number, flat: boolean): void {
+    const v = this.view;
+    const P = this.plate;
+    const c = this.c!;
+    const u = this.u;
+    const o = i * DOT_STRIDE;
+    const kind = v.dots[o + 3] | 0;
+    const picked = v.dots[o + 4] > 0;
+    const colour = DOT_COLOURS[kind] ?? COL.ink;
+    this.wx = v.dots[o];
+    this.wz = v.dots[o + 2];
+    this.place();
+    const l = this.rl;
+    const a = l > 0.97 ? this.rx / l : this.rx;
+    const b = l > 0.97 ? this.rz / l : this.rz;
     // In the air a contact stands on a stalk from the plate to where it is, over you or under you.
     const high = (v.dots[o + 1] - v.y) / v.reach;
     const air = v.seat === SEAT_SHIP;
-    const hi = air ? clamp(high * 1.4, -0.5, 0.5) : v.ground ? this.rise(x, z) : 0;
-    P.over(a, air ? 0 : hi, b);
+    this.hi = air ? Math.max(-0.5, Math.min(0.5, high * 1.4)) : 0;
+    if (!air && v.ground) this.rise();
+    const hi = this.hi;
+    P.to(a, air ? 0 : hi, b).over();
     const r = (picked ? 5.4 : 4) * u * (flat ? 1 : mix(0.85, P.n, 0.5));
-    let gx = P.x;
-    let gy = P.y;
     if (air && !flat) {
-      c.pool(gx, gy, 5 * u, 2 * u, colour, 0.6);
-      P.over(a, hi, b);
-      this.fill(blade(gx, gy, P.x, P.y, 0.4 * u, 1.2 * u, 0), colour, 0.75, 2, 0);
-      gx = P.x;
-      gy = P.y;
+      const gx = P.x;
+      const gy = P.y;
+      c.at(gx, gy, 5 * u).tall(2 * u, 0).faint(0.6).pool(colour);
+      P.to(a, hi, b).over();
+      c.lit(0.75, 2, 0).shape(PTS, blade(PEN.from(gx, gy).to(P.x, P.y).wide(0.4 * u, 1.2 * u, 0)), colour);
     }
-    this.glyph(kind, gx, gy, r, colour, 1);
-    if (picked) for (let s = 0; s < 2; s++) this.fill(crescent(gx, gy, 9.5 * u, s * Math.PI - 0.7, s * Math.PI + 0.7, 1.5 * u, 0.75), colour, 1);
+    c.at(P.x, P.y, r).faint(1);
+    this.glyph(kind, colour);
+    if (!picked) return;
+    PEN.at(P.x, P.y, 9.5 * u).swell(1.5 * u, 0.75);
+    for (let s = 0; s < 2; s++) c.lit(1, 4.5, 0).shape(PTS, crescent(PEN.turn(s * Math.PI - 0.7, s * Math.PI + 0.7)), colour);
   }
 
   /** The way round it: a letter for north (all four on the compass), and ticks where there is room for them. */
@@ -1026,8 +1318,9 @@ export class HoloHud {
     const turn = degrees(-v.heading);
     for (let i = 0; i < (low ? 4 : 1); i++) {
       const a = i * 90 - turn;
-      P.orbit(a, flat ? 0.87 : 1);
-      this.letter(i, P.x, P.y + 3.6 * u, flat ? 0.95 : mix(0.45, 1, 0.5 + 0.5 * Math.cos(a * D2R)), (i ? 10 / 11.5 : 1) * (flat ? 1 : mix(0.95, P.n, 0.4)));
+      P.ring(a, flat ? 0.87 : 1).orbit();
+      this.words.at(P.x, P.y + 3.6 * u, flat ? 0.95 : mix(0.45, 1, 0.5 + 0.5 * Math.cos(a * D2R))).k = (i ? 10 / 11.5 : 1) * (flat ? 1 : mix(0.95, P.n, 0.4));
+      this.letter(i);
     }
     if (!low && !flat) return;
     if (!still) return;
@@ -1038,13 +1331,13 @@ export class HoloHud {
         const a = i * 10 - turn;
         const f = 0.5 + 0.5 * Math.cos(a * D2R);
         if (Math.max(1, Math.ceil(f * 4)) !== b) continue;
-        P.orbit(a, 0.975);
+        P.ring(a, 0.975).orbit();
         const x = P.x;
         const y = P.y;
-        P.orbit(a, i % 3 ? 1.01 : 1.035);
-        c.shapeAdd(PTS, blade(x, y, P.x, P.y, u, 0.5 * u, 0));
+        P.ring(a, i % 3 ? 1.01 : 1.035).orbit();
+        c.shapeAdd(PTS, blade(PEN.from(x, y).to(P.x, P.y).wide(u, 0.5 * u, 0)));
       }
-      c.shapesEnd(COL.ink, mix(0.16, 0.75, (b - 0.5) / 4) * (low ? 1 : 0.75), 2, 0);
+      c.lit(mix(0.16, 0.75, (b - 0.5) / 4) * (low ? 1 : 0.75), 2, 0).shapesEnd(COL.ink);
     }
   }
 
@@ -1058,28 +1351,29 @@ export class HoloHud {
     const px = P.r * u;
     this.cutFar.set(v.planet, 'rim', this.stamp);
     if (flat) {
-      this.cutFar.draw(c, P, 180, 0.915, 6.6, px, u, 0.75, -1);
+      this.cutFar.place(180, px, u).draw(c, P, 0.915, 6.6, 0.75, -1);
       return;
     }
     const turn = degrees(-v.heading);
     this.cutNear.set(v.region || v.planet, 'rim', this.stamp);
-    this.cutFar.draw(c, P, 45 - turn, 0.84, 11, px, u, 0.62, 1);
-    this.cutNear.draw(c, P, 225 - turn, 0.84, 11, px, u, 0.62, 1);
+    this.cutFar.place(45 - turn, px, u).draw(c, P, 0.84, 11, 0.62, 1);
+    this.cutNear.place(225 - turn, px, u).draw(c, P, 0.84, 11, 0.62, 1);
   }
 
   /** A stroke of red on the rim toward each blow. */
   private hurtRim(): void {
     if (!this.showBlows) return;
+    const c = this.c!;
     const P = this.plate;
     for (let k = 0; k < BLOWS; k++) {
       const f = 1 - (this.t - this.blowAt[k]) / HOLO_TUNE.blowSeconds;
       if (f <= 0) continue;
       const a = wrap(this.blowAngle[k] - this.view.heading) * -1;
       for (let i = 0; i <= 16; i++) {
-        P.orbit(a / D2R + mix(-26, 26, i / 16) * f, 0.97);
-        strokePoint(i, P.x, P.y, 1.5 * this.u * Math.sin((i / 16) * Math.PI));
+        P.ring(a / D2R + mix(-26, 26, i / 16) * f, 0.97).orbit();
+        strokePoint(PEN.at(P.x, P.y, 1.5 * this.u * Math.sin((i / 16) * Math.PI)), i);
       }
-      this.fill(strokeEnd(17), COL.bad, 0.5 * f, 2, 5);
+      c.lit(0.5 * f, 2, 5).shape(PTS, strokeEnd(17), COL.bad);
     }
   }
 
@@ -1092,19 +1386,24 @@ export class HoloHud {
     // What a place is called when you face it, where there is no strip along the top to say it.
     if (!flat && still && v.marks && v.ground && (low || !onFoot)) {
       let said = -1;
-      let best = 0.3;
+      // (The nearest so far is kept in a field: one now and then written over by a mark is made anew each time otherwise.)
+      this.best = 0.3;
       for (let i = 0; i < v.marks.count; i++) {
         const p = v.marks.marks[i];
         if (p.d <= v.reach) continue;
-        const a = Math.abs(this.bearingOf(p.x - v.x, p.z - v.z));
-        if (a >= best) continue;
-        best = a;
+        this.dx = p.x - v.x;
+        this.dz = p.z - v.z;
+        this.bearing();
+        const a = Math.abs(this.ba);
+        if (a >= this.best) continue;
+        this.best = a;
         said = i;
       }
-      if (said >= 0) P.orbit(this.bearingOf(v.marks.marks[said].x - v.x, v.marks.marks[said].z - v.z) / D2R, 1);
+      if (said >= 0) this.toward(v.marks.marks[said]);
       const x = P.x;
-      P.orbit(0, 1);
-      this.sayMark(said, x, P.y - 18 * u);
+      P.ring(0, 1).orbit();
+      W.at(x, P.y - 18 * u, 1);
+      this.sayMark(said);
     }
     if (!still) return;
     const here = v.locX === v.locX;
@@ -1124,45 +1423,74 @@ export class HoloHud {
     if (flat) {
       if (v.ground) {
         W.say(this.wPlanet, v.planet, COL.ink);
-        W.put(c, this.wPlanet, P.cx, P.cy - 38 * u, 0, 0.95);
-        if (here) W.put(c, this.wPlace, P.cx, P.cy + 44 * u, 0, 0.85);
+        W.at(P.cx, P.cy - 38 * u, 0.95).put(c, this.wPlanet, 0);
+        if (here) W.at(P.cx, P.cy + 44 * u, 0.85).put(c, this.wPlace, 0);
         if (v.clock) {
           W.say(this.wClock, v.clock, COL.ink);
-          W.put(c, this.wClock, P.cx, P.cy + 33 * u, 0, 0.85);
+          W.at(P.cx, P.cy + 33 * u, 0.85).put(c, this.wClock, 0);
         }
       }
-      let y = P.cy - 84 * u;
-      y = this.over(E_HELD, this.wHeld, v.held, COL.warn, y, v.held ? 1 : 0);
-      const sky = this.sinceWord(S_WEATHER, v.weather) < 6 && v.weather ? 1 : 0;
-      y = this.over(E_WEATHER, this.wWeather, v.weather, COL.ink, y, sky);
-      const a = this.ease(E_CITY, v.city && this.sinceWord(S_CITY, v.city) < 6 ? 1 : 0);
-      if (v.city && a > 0.02) this.title(this.wCity, this.wCityRune, v.city, COL.ink, P.cx, y - 9 * u, 0, a);
+      this.at = P.cy - 84 * u;
+      this.want = v.held ? 1 : 0;
+      this.over(E_HELD, this.wHeld, v.held, COL.warn);
+      this.sinceWord(S_WEATHER, v.weather);
+      this.want = this.since < 6 && v.weather ? 1 : 0;
+      this.over(E_WEATHER, this.wWeather, v.weather, COL.ink);
+      this.cityUp();
+      const a = this.e[E_CITY];
+      if (v.city && a > 0.02) {
+        W.at(P.cx, this.at - 9 * u, a);
+        this.title(this.wCity, this.wCityRune, v.city, COL.ink, 0);
+      }
       return;
     }
     if (here && v.ground) {
-      P.orbit(180, low ? 0.7 : onFoot ? 1.13 : 1.24);
-      W.put(c, this.wPlace, P.cx, low ? P.y + 3 * u : Math.min(h - 6 * u, P.y + 12 * u), 0, low ? 0.9 : 0.8);
+      P.ring(180, low ? 0.7 : onFoot ? 1.13 : 1.24).orbit();
+      W.at(P.cx, low ? P.y + 3 * u : Math.min(h - 6 * u, P.y + 12 * u), low ? 0.9 : 0.8).put(c, this.wPlace, 0);
     }
     if (!onFoot) return;
-    let y = P.cy - P.r * P.sin * u - 36 * u;
-    y = this.over(E_HELD, this.wHeld, v.held, COL.warn, y, v.held ? 1 : 0);
-    const a = this.ease(E_CITY, v.city && this.sinceWord(S_CITY, v.city) < 6 ? 1 : 0);
+    this.at = P.cy - P.r * P.sin * u - 36 * u;
+    this.want = v.held ? 1 : 0;
+    this.over(E_HELD, this.wHeld, v.held, COL.warn);
+    this.cityUp();
+    const a = this.e[E_CITY];
     if (v.city && a > 0.02) {
       W.say(this.wCityLine, v.city, COL.ink);
-      W.put(c, this.wCityLine, P.cx, y, 0, a);
-      y -= 14 * u * a;
+      W.at(P.cx, this.at, a).put(c, this.wCityLine, 0);
+      this.at -= 14 * u * a;
     }
-    this.over(E_WEATHER, this.wWeather, v.weather, COL.ink, y, this.sinceWord(S_WEATHER, v.weather) < 6 && v.weather ? 1 : 0);
+    this.sinceWord(S_WEATHER, v.weather);
+    this.want = this.since < 6 && v.weather ? 1 : 0;
+    this.over(E_WEATHER, this.wWeather, v.weather, COL.ink);
   }
   private locClock = '';
+  /** The point of the plate's rim toward a mark. */
+  private toward(p: HoloMark): void {
+    this.dx = p.x - this.view.x;
+    this.dz = p.z - this.view.z;
+    this.bearing();
+    this.plate.ring(this.ba / D2R, 1).orbit();
+  }
 
-  /** One of the lines that stand over the map while they have something to say. Answers where the next one goes. */
-  private over(ease: number, w: Word, text: string, colour: number, y: number, want: number): number {
-    const a = this.ease(ease, want);
-    if (a < 0.02) return y;
+  /** How much of a town's name is up: for six seconds after you come into one. */
+  private cityUp(): void {
+    const city = this.view.city;
+    this.want = 0;
+    if (city) {
+      this.sinceWord(S_CITY, city);
+      if (this.since < 6) this.want = 1;
+    }
+    this.ease(E_CITY);
+  }
+
+  /** One of the lines that stand over the map while they have something to say (`want`). `at` is where it goes, and then where the next one does. */
+  private over(ease: number, w: Word, text: string, colour: number): void {
+    this.ease(ease);
+    const a = this.e[ease];
+    if (a < 0.02) return;
     if (text) this.words.say(w, text, colour);
-    this.words.put(this.c!, w, this.plate.cx, y, 0, a);
-    return y - 14 * this.u;
+    this.words.at(this.plate.cx, this.at, a).put(this.c!, w, 0);
+    this.at -= 14 * this.u;
   }
 
   // ---------------------------------------------------------------------------------------------- what you are made of
@@ -1172,10 +1500,22 @@ export class HoloHud {
    * from nothing to a point of light, and what has just gone in red. Where it lies is only ever a place to move to, so when
    * you change seats they travel.
    */
-  private gauge(k: number, v: number, was: number, colour: number, alpha: number, colour2 = -1, v2 = 0, tick = 0): void {
+  /** How full the next gauge is, how full it was, and how strong it stands (none at all: it is going). `g2` and `gt` are its second share and its tick, where it has one. */
+  private full(v: number, was: number, alpha: number): this {
+    this.gv = v;
+    this.gw = was;
+    this.ga = alpha;
+    return this;
+  }
+  private gauge(k: number, colour: number, colour2 = -1): void {
     const view = this.view;
-    const want = alpha > 0 ? arcOf(this.look, view.seat, k, !!view.kit?.resource) : null;
-    const al = this.ease(E_GAUGE + k, want ? alpha : 0, 0.18, 0.3);
+    let { gv: v, gw: was, g2: v2, gt: tick } = this;
+    this.g2 = 0;
+    this.gt = 0;
+    const want = this.ga > 0 ? arcOf(this.look, view.seat, k, !!view.kit?.resource) : null;
+    this.want = want ? this.ga : 0;
+    this.ease(E_GAUGE + k, 0.18, 0.3);
+    const al = this.e[E_GAUGE + k];
     const o = k * 4;
     const s = k * 6;
     const A = this.arcs;
@@ -1185,8 +1525,7 @@ export class HoloHud {
         this.arcSet[k] = 1;
         for (let i = 0; i < 4; i++) A[o + i] = want[i];
       }
-      const q = near(this.dt, 0.2);
-      for (let i = 0; i < 4; i++) A[o + i] += (want[i] - A[o + i]) * q;
+      for (let i = 0; i < 4; i++) A[o + i] += (want[i] - A[o + i]) * this.ride;
       S[s] = v;
       S[s + 1] = was;
       S[s + 2] = colour;
@@ -1197,8 +1536,8 @@ export class HoloHud {
       // Going: it goes as it last was.
       v = S[s];
       was = S[s + 1];
-      colour = S[s + 2];
-      colour2 = S[s + 3];
+      colour = S[s + 2] | 0;
+      colour2 = S[s + 3] | 0;
       v2 = S[s + 4];
       tick = S[s + 5];
     }
@@ -1214,47 +1553,63 @@ export class HoloHud {
     const r = A[o + 2];
     const wide = A[o + 3];
     for (let i = 0; i <= 26; i++) {
-      P.orbit(mix(from, to, i / 26), r);
-      strokePoint(i, P.x, P.y, 0.42 * u * Math.pow(Math.sin(clamp(i / 26, 0.02, 0.98) * Math.PI), 0.4));
+      P.ring(mix(from, to, i / 26), r).orbit();
+      strokePoint(PEN.at(P.x, P.y, 0.42 * u * Math.pow(Math.sin(clamp(i / 26, 0.02, 0.98) * Math.PI), 0.4)), i);
     }
-    this.fill(strokeEnd(27), colour, 0.5 * al, 3, 0);
+    c.lit(0.5 * al, 3, 0).shape(PTS, strokeEnd(27), colour);
     for (let i = 1; i < 4; i++) {
-      P.orbit(mix(from, to, i / 4), r);
-      c.disc(P.x, P.y, 0.85 * u, colour, 0.75 * al, 0, 0);
+      P.ring(mix(from, to, i / 4), r).orbit();
+      c.at(P.x, P.y, 0.85 * u).lit(0.75 * al, 0, 0).disc(colour);
     }
-    if (was > v + 0.004) this.fill(this.gaugeStroke(from, to, r, wide * 0.8, clamp(was, 0, 1)), COL.bad, 0.85 * al, 4.5, 4);
-    if (v2 > 0.004 && colour2 >= 0) this.fill(this.gaugeStroke(from, to, r, wide, clamp(v2, 0, 1)), colour2, al * (v > 0.02 ? 0.5 : 1), 4.5, 0);
+    if (was > v + 0.004) {
+      this.gk = wide * 0.8;
+      this.gs = Math.max(0, Math.min(1, was));
+      c.lit(0.85 * al, 4.5, 4).shape(PTS, this.gaugeStroke(o), COL.bad);
+    }
+    this.gk = wide;
+    if (v2 > 0.004 && colour2 >= 0) {
+      this.gs = Math.max(0, Math.min(1, v2));
+      c.lit(al * (v > 0.02 ? 0.5 : 1), 4.5, 0).shape(PTS, this.gaugeStroke(o), colour2);
+    }
     if (v > 0.004) {
-      const q = clamp(v, 0, 1);
+      const q = Math.max(0, Math.min(1, v));
+      this.gs = q;
       // A shape with a glow is filled twice: this is the alpha that comes out as the one asked for.
-      this.fill(this.gaugeStroke(from, to, r, wide, q), colour, 1 - Math.sqrt(1 - Math.min(0.99, al)), 3.5, 3);
-      P.orbit(mix(from, to, q), r);
-      this.spark(P.x, P.y, wide * 0.34 * P.n, COL.ink, al * 0.7, 4);
+      c.lit(1 - Math.sqrt(1 - Math.min(0.99, al)), 3.5, 3).shape(PTS, this.gaugeStroke(o), colour);
+      P.ring(mix(from, to, q), r).orbit();
+      c.at(P.x, P.y, (wide * 0.34 * P.n) * u).lit(al * 0.7, 3.5, 4).disc(COL.ink);
     }
     if (tick > 0 && tick < 0.995) {
-      P.orbit(mix(from, to, tick), r - 0.045);
+      P.ring(mix(from, to, tick), r - 0.045).orbit();
       const x = P.x;
       const y = P.y;
-      P.orbit(mix(from, to, tick), r + 0.05);
-      this.fill(blade(x, y, P.x, P.y, 1.5 * u, 1.5 * u, 0), COL.ink, al);
+      P.ring(mix(from, to, tick), r + 0.05).orbit();
+      c.lit(al, 4.5, 0).shape(PTS, blade(PEN.from(x, y).to(P.x, P.y).wide(1.5 * u, 1.5 * u, 0)), COL.ink);
     }
   }
 
-  private gaugeStroke(from: number, to: number, r: number, wide: number, share: number): number {
+  /** A piece of the gauge in row `o`: `gk` units wide and `gs` of its length. */
+  private gaugeStroke(o: number): number {
     const P = this.plate;
+    const from = this.arcs[o];
+    const to = this.arcs[o + 1];
+    const r = this.arcs[o + 2];
+    const { gk: wide, gs: share } = this;
     for (let i = 0; i <= 26; i++) {
       const s = i / 26;
-      P.orbit(mix(from, to, s * share), r);
-      strokePoint(i, P.x, P.y, (wide * P.n * this.u * clamp(s * 9 * share + 0.12, 0, 1)) / 2);
+      P.ring(mix(from, to, s * share), r).orbit();
+      strokePoint(PEN.at(P.x, P.y, (wide * P.n * this.u * clamp(s * 9 * share + 0.12, 0, 1)) / 2), i);
     }
     return strokeEnd(27);
   }
 
-  /** What a gauge is, said for a moment when it moves. */
-  private named(k: number, text: string, value: number, colour: number, alpha = 1): void {
-    const since = this.sinceNumber(S_NAME + k, value, 0.012);
+  /** What a gauge is, said for a moment when it (`told`) moves. */
+  private named(k: number, text: string, colour: number): void {
+    this.sinceNumber(S_NAME + k, 0.012);
     if (!this.arcSet[k] || !this.plate.still) return;
-    const a = this.ease(E_NAME + k, since < 1.8 ? 1 : 0, 0.1, 0.4) * alpha;
+    this.want = this.since < 1.8 ? 1 : 0;
+    this.ease(E_NAME + k, 0.1, 0.4);
+    const a = this.e[E_NAME + k];
     if (a < 0.02) return;
     const P = this.plate;
     const u = this.u;
@@ -1263,63 +1618,65 @@ export class HoloHud {
     W.say(this.wGauge[k], text, colour);
     if (k === G_LIFE) {
       const flat = P.flat;
-      P.orbit(flat ? 180 : 218, this.arcs[o + 2] + (flat ? 0.16 : 0.26));
-      W.put(this.c!, this.wGauge[k], Math.max(P.x, flat ? 0 : 34 * u), P.y + (flat ? 9 : 5) * u, flat ? 0 : 1, a * 0.9);
+      P.ring(flat ? 180 : 218, this.arcs[o + 2] + (flat ? 0.16 : 0.26)).orbit();
+      W.at(Math.max(P.x, flat ? 0 : 34 * u), P.y + (flat ? 9 : 5) * u, a * 0.9).put(this.c!, this.wGauge[k], flat ? 0 : 1);
     } else {
-      P.orbit(this.arcs[o + 1], this.arcs[o + 2] + 0.12);
-      W.put(this.c!, this.wGauge[k], P.x, P.y, P.x > P.cx ? -1 : 1, a * 0.9);
+      P.ring(this.arcs[o + 1], this.arcs[o + 2] + 0.12).orbit();
+      W.at(P.x, P.y, a * 0.9).put(this.c!, this.wGauge[k], P.x > P.cx ? -1 : 1);
     }
   }
 
-  /** How strong a gauge stands so long after it was last taken from. */
-  private firm(since: number): number {
-    return mix(HOLO_TUNE.gaugeRest, HOLO_TUNE.gaugeFirm, clamp(1.7 - since, 0, 1));
-  }
-
-  private rim(calm: number): void {
+  private rim(): void {
     const v = this.view;
     const m = this.m;
-    const { t } = this;
+    const { t, out } = this;
     const foot = v.seat === SEAT_FOOT;
     const life = foot ? v.hp : v.hull;
     const low = life < 0.3;
     const blink = low ? 0.72 + 0.28 * Math.sin(t * 7) : 1;
     if (foot) {
       const forced = !!v.kit?.resource;
-      this.gauge(G_LIFE, v.hp, m.hpTrail, low ? COL.bad : COL.ink, blink * (low ? 0.9 : this.firm(t - m.hpAt)) * calm);
-      this.gauge(G_SPEND, m.force, 0, COL.accent, forced ? 0.66 * calm : 0);
+      this.full(v.hp, m.hpTrail, blink * (low ? 0.9 : firm(t - m.hpAt)) * out).gauge(G_LIFE, low ? COL.bad : COL.ink);
+      this.full(m.force, 0, forced ? 0.66 * out : 0).gauge(G_SPEND, COL.accent);
       const has = v.stamina === v.stamina;
-      this.gauge(G_WIND, m.stamina, 0, v.tired ? COL.bad : COL.muted, has && (m.stamina < 0.99 || this.kept) ? (v.tired ? 0.9 : 0.7) * calm : 0);
-      this.gauge(G_FORE, 0, 0, COL.shield, 0);
-      this.gauge(G_AFT, 0, 0, COL.shield, 0);
-      this.gauge(G_HEAT, 0, 0, COL.hot, 0);
-      this.named(G_LIFE, 'Health', v.hp, low ? COL.bad : COL.ink);
-      if (forced) this.named(G_SPEND, GAUGE_NAMES[1], m.force, COL.accent);
-      if (has) this.named(G_WIND, v.tired ? 'Out of breath' : GAUGE_NAMES[2], m.stamina, COL.muted);
+      this.full(m.stamina, 0, has && (m.stamina < 0.99 || this.kept) ? (v.tired ? 0.9 : 0.7) * out : 0).gauge(G_WIND, v.tired ? COL.bad : COL.muted);
+      this.full(0, 0, 0).gauge(G_FORE, COL.shield);
+      this.full(0, 0, 0).gauge(G_AFT, COL.shield);
+      this.full(0, 0, 0).gauge(G_HEAT, COL.hot);
+      this.told = v.hp;
+      this.named(G_LIFE, 'Health', low ? COL.bad : COL.ink);
+      this.told = m.force;
+      if (forced) this.named(G_SPEND, GAUGE_NAMES[1], COL.accent);
+      this.told = m.stamina;
+      if (has) this.named(G_WIND, v.tired ? 'Out of breath' : GAUGE_NAMES[2], COL.muted);
       return;
     }
     const most = Math.max(1, v.most);
-    this.gauge(G_LIFE, v.hull, m.hullTrail, low ? COL.bad : COL.ink, v.hull === v.hull ? blink * (low ? 0.9 : this.firm(t - m.hullAt)) : 0);
-    this.gauge(G_SPEND, clamp(m.speed / most, 0, 1), 0, v.boosting ? COL.hot : COL.accent, v.boosting ? 0.76 : 0.64, -1, 0, v.top / most);
+    this.full(v.hull, m.hullTrail, v.hull === v.hull ? blink * (low ? 0.9 : firm(t - m.hullAt)) : 0).gauge(G_LIFE, low ? COL.bad : COL.ink);
+    this.gt = v.top / most;
+    this.full(Math.max(0, Math.min(1, m.speed / most)), 0, v.boosting ? 0.76 : 0.64).gauge(G_SPEND, v.boosting ? COL.hot : COL.accent);
     const has = v.boost === v.boost;
-    this.gauge(G_WIND, has ? v.boost : 0, 0, COL.hot, has ? (v.boost > 0.99 ? 0.4 : 0.66) : 0);
+    this.full(has ? v.boost : 0, 0, has ? (v.boost > 0.99 ? 0.4 : 0.66) : 0).gauge(G_WIND, COL.hot);
     const warm = v.engineHeat;
     const bad = warm > 0.7 || v.locked;
-    if (warm === warm) this.gauge(G_HEAT, warm, 0, bad ? COL.bad : COL.hot, bad ? 0.9 : warm < 0.03 ? 0.3 : 0.66);
+    if (warm === warm) this.full(warm, 0, bad ? 0.9 : warm < 0.03 ? 0.3 : 0.66).gauge(G_HEAT, bad ? COL.bad : COL.hot);
     else {
       // With no engine to overheat the same place under the hull's is the rider's own health, while there is any to win back.
       const sore = v.seat === SEAT_RIDE && v.hp < 0.995;
       const dying = v.hp < 0.3;
-      this.gauge(G_HEAT, v.hp, m.hpTrail, dying ? COL.bad : COL.ink, sore ? (dying ? 0.9 : this.firm(t - m.hpAt)) : 0);
-      if (sore) this.named(G_HEAT, 'Health', v.hp, dying ? COL.bad : COL.ink);
+      this.full(v.hp, m.hpTrail, sore ? (dying ? 0.9 : firm(t - m.hpAt)) : 0).gauge(G_HEAT, dying ? COL.bad : COL.ink);
+      this.told = v.hp;
+      if (sore) this.named(G_HEAT, 'Health', dying ? COL.bad : COL.ink);
     }
     for (let i = 0; i < 2; i++) {
       const s = v.shield[i];
       const a = v.armour[i];
       const any = s === s || a === a;
-      this.gauge(i ? G_AFT : G_FORE, s === s ? s : 0, 0, COL.shield, any ? Math.min(1, this.firm(t - this.sideAt[i]) * 1.04) : 0, COL.armour, a === a ? a : 0);
+      this.g2 = a === a ? a : 0;
+      this.full(s === s ? s : 0, 0, any ? Math.min(1, firm(t - this.sideAt[i]) * 1.04) : 0).gauge(i ? G_AFT : G_FORE, COL.shield, COL.armour);
     }
-    this.named(G_LIFE, 'Hull', v.hull, COL.ink);
+    this.told = v.hull;
+    this.named(G_LIFE, 'Hull', COL.ink);
   }
 
   /** What is left of a breath: a still row of small lights over the prompts, going out one at a time. */
@@ -1328,7 +1685,8 @@ export class HoloHud {
     const on = onFoot && v.breath === v.breath;
     if (!on) {
       this.m.under = -99;
-      this.ease(E_BREATH, 0);
+      this.want = 0;
+      this.ease(E_BREATH);
       return;
     }
     if (this.m.under < 0) this.m.under = this.t;
@@ -1338,9 +1696,11 @@ export class HoloHud {
     const colour = v.breath < 0.25 && Math.sin(this.t * 9) > 0 ? COL.bad : COL.shield;
     const y = this.h - (this.footRoom() + 24) * u;
     const full = Math.ceil(v.breath * n);
-    for (let i = 0; i < n; i++) c.disc(this.w / 2 + (i - (n - 1) / 2) * 6.5 * u, y, 1.15 * u, colour, i < full ? 0.85 : 0.2, 2.5, i < full ? 2 : 0);
+    for (let i = 0; i < n; i++) c.at(this.w / 2 + (i - (n - 1) / 2) * 6.5 * u, y, 1.15 * u).lit(i < full ? 0.85 : 0.2, 2.5, i < full ? 2 : 0).disc(colour);
     this.words.say(this.wBreath, 'Breath', v.breath < 0.25 ? COL.bad : COL.shield);
-    this.words.put(c, this.wBreath, this.w / 2, y - 7 * u, 0, 0.7 * this.ease(E_BREATH, this.t - this.m.under < 2.5 ? 1 : 0));
+    this.want = this.t - this.m.under < 2.5 ? 1 : 0;
+    this.ease(E_BREATH);
+    this.words.at(this.w / 2, y - 7 * u, 0.7 * this.e[E_BREATH]).put(c, this.wBreath, 0);
   }
 
   /** How many units up from the foot of the screen the prompts stand (`hud.css` has the same three). */
@@ -1350,9 +1710,11 @@ export class HoloHud {
 
   // ------------------------------------------------------------------------------------------------- what stands beside it
 
-  private sign(id: string, x: number, y: number, k: number, colour: number, alpha: number): void {
+  /** A slot's drawn shape, its middle and its size where the overlay was told (`c.at`), and as strong. */
+  private sign(id: string, colour: number): void {
     const c = this.c!;
     const s = signFor(id);
+    const { px: x, py: y, pr: k, alpha } = c;
     c.shapesBegin();
     for (let i = 0; i < s.length; i++) {
       const p = s[i];
@@ -1362,33 +1724,53 @@ export class HoloHud {
       }
       c.shapeAdd(PTS, p.length / 2);
     }
-    c.shapesEnd(colour, alpha, 0, 0);
+    c.lit(alpha, 0, 0).shapesEnd(colour);
   }
 
-  /** What you can do, as small things of light, each on its own patch of it. `show` is how far they have come up. */
-  private slots(show: number): void {
+  /** How far the slots are up: as far as the foot's things are and the quiet lets them be. Nought with none. */
+  private show = 0.5;
+  /** Each slot's thing for them to lay, come up or gone down. */
+  private projectSlots(): void {
     const v = this.view;
+    // (Quick at first and slow to its end, as everything here that comes up does: written out, since a call for it would be just too long to be sure of being built in.)
+    const k0 = 1 - this.e[E_QUIET];
+    this.show = this.foot * (1 - k0 * k0 * k0);
     const kit = v.kit;
     const n = this.things;
-    if (!kit || !n || show < 0.02) return;
-    const c = this.c!;
+    if (!kit || !n) this.show = 0;
+    if (!kit || this.show < 0.02) return;
     const pr = this.projector && !this.projector.failed ? this.projector : null;
+    for (let i = 0; i < n; i++) {
+      const cold = this.slotWas[i] > 0;
+      const k = E_SLOT + i;
+      this.e[k] += ((cold ? 0 : 1) - this.e[k]) * (1 - Math.exp(-this.dt / (cold ? 0.05 : 0.11)));
+      const at = this.thing[i];
+      if (!pr) continue;
+      pr.up = this.e[k] * this.show;
+      pr.setThing(i, v.slotIcons[at] ?? '', kit.slotActive(at), this.slotModel?.(at, kit.slots[at].name) ?? null);
+    }
+    if (!pr) return;
+    pr.drawThings(n);
+    this.lit |= LIT_THINGS;
+  }
+
+  /** What you can do, as small things of light, each on its own patch of it. */
+  private slots(): void {
+    const v = this.view;
+    const show = this.show;
+    const kit = v.kit;
+    const n = this.things;
+    if (!kit || show < 0.02) return;
+    const c = this.c!;
+    const pr = this.lit & LIT_THINGS ? this.projector : null;
     const { u, t, h, w } = this;
     const gap = 34 * u;
     const z = 36 * u;
     const foot = PLANS[this.look].foot;
     const x0 = this.slotsMiddle ? w / 2 - ((n - 1) * gap) / 2 : (foot.x + PLANS[this.look].side) * u;
     const y = h - 40 * u;
-    const pool = kit.resource ? kit.resource.value : Infinity;
+    const pool = kit.resource ? kit.resource.value : INF;
     const was = c.fade;
-    for (let i = 0; i < n; i++) {
-      const cold = this.slotWas[i] > 0;
-      const k = E_SLOT + i;
-      this.e[k] += ((cold ? 0 : 1) - this.e[k]) * near(this.dt, cold ? 0.05 : 0.11);
-      const at = this.thing[i];
-      if (pr) pr.setThing(i, v.slotIcons[at] ?? '', this.e[k] * show, kit.slotActive(at), t, this.slotModel?.(at, kit.slots[at].name) ?? null);
-    }
-    pr?.drawThings(n, t);
     c.fade = was * clamp(show * 1.4, 0, 1);
     for (let i = 0; i < n; i++) {
       const at = this.thing[i];
@@ -1408,135 +1790,193 @@ export class HoloHud {
       const ry = rx * 0.3;
       const colour = on ? COL.hot : COL.accent;
       const id = v.slotIcons[at] ?? '';
-      c.pool(x, y, rx * (1.15 + fresh), ry * (1.15 + fresh), fresh > 0.05 ? COL.ink : colour, on ? 0.75 : wait ? 0.16 : 0.42 + fresh * 0.4);
+      c.at(x, y, rx * (1.15 + fresh)).tall(ry * (1.15 + fresh), 0).faint(on ? 0.75 : wait ? 0.16 : 0.42 + fresh * 0.4).pool(fresh > 0.05 ? COL.ink : colour);
       if (wait) {
         // What is left to wait, run round its patch, and the thing itself laid flat and faint where it will be.
-        const share = cold ? 1 - clamp(this.slotWas[i], 0, 1) : clamp(pool / Math.max(1e-6, cost), 0, 1);
+        const share = cold ? 1 - Math.max(0, Math.min(1, this.slotWas[i])) : Math.max(0, Math.min(1, pool / Math.max(1e-6, cost)));
         for (let j = 0; j <= 24; j++) {
           const a = -Math.PI / 2 + (j / 24) * TAU * share;
-          strokePoint(j, x + Math.cos(a) * rx, y + Math.sin(a) * ry, (mix(0.3, 1.05, j / 24) * u) / 2 + 0.2);
+          strokePoint(PEN.at(x + Math.cos(a) * rx, y + Math.sin(a) * ry, (mix(0.3, 1.05, j / 24) * u) / 2 + 0.2), j);
         }
-        if (share > 0.01) this.fill(strokeEnd(25), COL.ink, 0.95, 3, 3);
-        this.sign(id, x, y - z * 0.34, (z / 27) * 0.8, COL.ink, 0.26);
+        if (share > 0.01) c.lit(0.95, 3, 3).shape(PTS, strokeEnd(25), COL.ink);
+        c.at(x, y - z * 0.34, (z / 27) * 0.8).faint(0.26);
+        this.sign(id, COL.ink);
       }
       const up = this.e[E_SLOT + i];
-      if (pr) pr.putThing(c, i, x, y + 1.5 * u, z, dear ? 0.28 : 1);
-      else if (up > 0.05 && !wait) this.sign(id, x, y - z * 0.36, z / 27, colour, up);
+      if (pr) {
+        c.at(x - z / 2, y + 1.5 * u - z * THING_FOOT, z).tall(z, 0).faint(dear ? 0.28 : 1);
+        pr.putThing(c, i);
+      } else if (up > 0.05 && !wait) {
+        c.at(x, y - z * 0.36, z / 27).faint(up);
+        this.sign(id, colour);
+      }
       this.words.say(this.wKeys[i], v.slotKeys[at] ?? slot.key, COL.ink);
-      this.words.put(c, this.wKeys[i], x, y + 15 * u, 0, wait ? 0.3 : 0.55);
+      this.words.at(x, y + 15 * u, wait ? 0.3 : 0.55).put(c, this.wKeys[i], 0);
     }
     c.fade = was;
   }
 
+  /** How a hilt lies (rad over level): the stance by it, the strong one raised, the fast one low. The second of a pair crosses the first. */
+  private hilt = 0.5;
+  /** What you hold, for the hands to lay. */
+  private projectHands(): void {
+    const v = this.view;
+    const m = this.m;
+    const pair = !!v.left && v.left !== v.right;
+    this.hilt = (0.62 - (m.tilt * 0.425) / 45) * (pair ? 1.25 : 1);
+    const pr = this.projector && !this.projector.failed ? this.projector : null;
+    if (!pr) return;
+    const look = this.look1;
+    look.colour = COL.accent;
+    look.hot = COL.hot;
+    look.mark = 0;
+    look.jolt = 0;
+    look.lean = v.saber ? 0 : 0.16;
+    look.body = v.saber ? 0.6 : 0.36;
+    look.line = v.saber ? 0.5 : 0.75;
+    look.rake = v.saber ? 0.16 : 0.26;
+    if (!v.saber && m.heat > 0.6) look.mark = (m.heat - 0.6) * 1.6;
+    const cs = Math.cos(this.hilt);
+    const sn = -Math.sin(this.hilt);
+    for (let k = pair ? 1 : 0; k >= 0; k--) {
+      const root = k ? v.left : (v.right ?? v.left ?? (v.saber ? pr.hilt : null));
+      if (!root) continue;
+      if (v.saber) pr.along(k ? cs : -cs, sn, 0.5 + this.t * 0.12);
+      else pr.along(-1, 0, 0.32 + Math.sin(this.t * 0.8) * 0.1);
+      if (pr.shot(2 + k, root, pr.turnAlong(root, v.saber), look)) this.lit |= 4 << k;
+    }
+  }
+
   /** What you hold, as itself: the gun turning a little, or a saber's hilt with the start of a thin beam while it is lit. */
-  private hands(show: number): void {
+  private hands(): void {
     const v = this.view;
     const c = this.c!;
-    const { u, w, h, t } = this;
-    const m = this.m;
+    const { u, w, h, t, foot: show } = this;
     const pr = this.projector && !this.projector.failed ? this.projector : null;
     const was = c.fade;
     c.fade = was * clamp(show, 0, 1);
     const x = w - 76 * u;
     const y = h - 46 * u + (1 - show) * 22 * u;
     const pair = !!v.left && v.left !== v.right;
-    const look = this.look1;
-    look.colour = COL.accent;
-    look.hot = COL.hot;
-    look.mark = 0;
-    look.jolt = 0;
     if (v.saber) {
-      look.lean = 0;
-      look.body = 0.6;
-      look.line = 0.5;
-      look.rake = 0.16;
-      // The stance by how the hilt lies: the strong stance raised, the fast one low. The second of a pair crosses the first.
-      const a = (0.62 - (m.tilt * 0.425) / 45) * (pair ? 1.25 : 1);
+      const a = this.hilt;
       const z = 42 * u;
       const out = z * 0.455;
-      const l = 47 * u * clamp(m.blade, 0, 1);
+      const l = 47 * u * clamp(this.m.blade, 0, 1);
       for (let k = 0; k < (pair ? 2 : 1); k++) {
         const X = x + (k ? -38 : 20) * u;
         const dx = k ? Math.cos(a) : -Math.cos(a);
         const dy = -Math.sin(a);
         if (l > 1) {
-          this.edgeOfLight(X + dx * out, y + dy * out, dx, dy, l);
-          if (v.staff) this.edgeOfLight(X - dx * out, y - dy * out, -dx, -dy, l * 0.8);
+          PEN.at(X + dx * out, y + dy * out, l).to(dx, dy);
+          this.edgeOfLight();
+          if (v.staff) {
+            PEN.at(X - dx * out, y - dy * out, l * 0.8).to(-dx, -dy);
+            this.edgeOfLight();
+          }
         }
         const root = k ? v.left : (v.right ?? v.left ?? pr?.hilt ?? null);
         if (pr && root) {
-          if (pr.shot(2 + k, root, pr.turnAlong(root, t, dx, dy, 0.5 + t * 0.12, true), look, t)) pr.put(c, 2 + k, X, y, z * 1.12, 1);
-        } else this.fill(blade(X - dx * out, y - dy * out, X + dx * out, y + dy * out, 3.4 * u, 4.2 * u, 0.6 * u), COL.accent, 0.8, 3, 0);
+          const wide = z * 1.12;
+          c.at(X - wide / 2, y - wide / 2, wide).tall(wide, 0).faint(1);
+          if (this.lit & (4 << k)) pr.put(c, 2 + k);
+        } else c.lit(0.8, 3, 0).shape(PTS, blade(PEN.from(X - dx * out, y - dy * out).to(X + dx * out, y + dy * out).wide(3.4 * u, 4.2 * u, 0.6 * u)), COL.accent);
       }
     } else if (pr) {
-      look.lean = 0.16;
-      look.body = 0.36;
-      look.line = 0.75;
-      look.rake = 0.26;
-      look.mark = m.heat > 0.6 ? (m.heat - 0.6) * 1.6 : 0;
       for (let k = pair ? 1 : 0; k >= 0; k--) {
-        const root = k ? v.left : (v.right ?? v.left);
-        if (root && pr.shot(2 + k, root, pr.turnAlong(root, t, -1, 0, 0.32 + Math.sin(t * 0.8) * 0.1, false), look, t)) pr.put(c, 2 + k, x - (k ? 20 : 0) * u, y - (k ? 16 : 0) * u, 108 * u, k ? 0.5 : 0.86);
+        if (!(this.lit & (4 << k))) continue;
+        const wide = 108 * u;
+        c.at(x - (k ? 20 : 0) * u - wide / 2, y - (k ? 16 : 0) * u - wide / 2, wide).tall(wide, 0).faint(k ? 0.5 : 0.86);
+        pr.put(c, 2 + k);
       }
     }
-    const since = Math.min(this.sinceWord(S_WEAPON, v.weapon), this.sinceStyle(v.style));
-    const a = this.ease(E_WEAPON, since < 2.6 ? 1 : 0);
-    if (v.weapon && a > 0.02) this.title(this.wWeapon, this.wWeaponRune, v.weapon, COL.ink, w - 26 * u, h - 84 * u, 1, a);
+    if (v.style !== this.styleWas) {
+      this.styleWas = v.style;
+      this.styleAt = t;
+    }
+    this.sinceWord(S_WEAPON, v.weapon);
+    this.want = Math.min(this.since, t - this.styleAt) < 2.6 ? 1 : 0;
+    this.ease(E_WEAPON);
+    const a = this.e[E_WEAPON];
+    if (v.weapon && a > 0.02) {
+      this.words.at(w - 26 * u, h - 84 * u, a);
+      this.title(this.wWeapon, this.wWeaponRune, v.weapon, COL.ink, 1);
+    }
     if (v.style && a > 0.02) {
       this.words.say(this.wStyle, v.style, COL.ink);
-      this.words.put(c, this.wStyle, w - 26 * u, h - 22 * u, 1, a * 0.8);
+      this.words.at(w - 26 * u, h - 22 * u, a * 0.8).put(c, this.wStyle, 1);
     }
     c.fade = was;
   }
-  /** The start of a lit blade: a soft light round a thin one, whole at the hilt and run out a little way along. */
-  private edgeOfLight(x: number, y: number, dx: number, dy: number, l: number): void {
+  /** The start of a lit blade: a soft light round a thin one, whole at the hilt and run out a little way along. The pen has where it starts, how long it is and the way it goes. */
+  private edgeOfLight(): void {
     const c = this.c!;
     const u = this.u;
-    const turn = Math.atan2(dy, dx);
-    c.beam(x, y, turn, l, 9 * u, COL.accent, 0.24);
-    c.beam(x, y, turn, l, 4.4 * u, COL.accent, 0.46);
-    c.beam(x, y, turn, l, 2.2 * u, COL.ink, 1);
+    const { x, y, r: l } = PEN;
+    const turn = Math.atan2(PEN.y1, PEN.x1);
+    c.at(x, y, l).tall(9 * u, turn).faint(0.24).beam(COL.accent);
+    c.at(x, y, l).tall(4.4 * u, turn).faint(0.46).beam(COL.accent);
+    c.at(x, y, l).tall(2.2 * u, turn).faint(1).beam(COL.ink);
   }
   private styleWas = '';
   private styleAt = -99;
-  private sinceStyle(s: string): number {
-    if (s !== this.styleWas) {
-      this.styleWas = s;
-      this.styleAt = this.t;
-    }
-    return this.t - this.styleAt;
-  }
 
-  /** How far to either side of the middle the two models stand, in units. */
-  private aside(): number {
-    return PLANS[this.look].craft.r * 1.22 + 102;
+  /** Your craft, for `mine` to lay, and whoever you have picked, for `theirs`. */
+  private projectMine(): void {
+    const v = this.view;
+    const m = this.m;
+    const pr = this.projector && !this.projector.failed ? this.projector : null;
+    if (!pr || !v.own || !v.ownTurn) return;
+    const look = this.look1;
+    look.colour = COL.accent;
+    look.hot = COL.bad;
+    look.mark = v.hull < 0.35 ? 0.55 : 0;
+    look.jolt = 0;
+    if (m.tear > 0.05) look.jolt = 0.08 * m.tear;
+    look.lean = v.seat === SEAT_RIDE ? 0.5 : 0.34;
+    look.body = 0.36;
+    look.line = 0.85;
+    look.rake = 0.26;
+    if (pr.shot(0, v.own, v.ownTurn, look)) this.lit |= 1;
+  }
+  private projectTheirs(): void {
+    const v = this.view;
+    this.want = v.target ? 1 : 0;
+    this.ease(E_TARGET, 0.12, 0.2);
+    if (!v.target || this.e[E_TARGET] * this.craft < 0.02) return;
+    const pr = this.projector && !this.projector.failed ? this.projector : null;
+    if (!pr || !v.targetModel || !v.targetTurn) return;
+    const look = this.look1;
+    look.colour = v.targetFriend ? COL.good : COL.bad;
+    look.hot = COL.hot;
+    look.mark = 0;
+    look.jolt = this.t - this.tickAt < 0.2 ? 0.07 : 0;
+    look.lean = 0.16;
+    look.body = 0.36;
+    look.line = 0.8;
+    look.rake = 0.26;
+    if (pr.shot(1, v.targetModel, v.targetTurn, look)) this.lit |= 2;
   }
 
   /** Your craft on the left of the land, turned as it is turned, with its speed by the gauge and whatever is wrong with it. */
-  private mine(show: number): void {
+  private mine(): void {
     const v = this.view;
     const c = this.c!;
     const P = this.plate;
     const W = this.words;
-    const { u, w, h, t } = this;
-    const m = this.m;
-    const x = w / 2 - this.aside() * u;
+    const { u, w, h } = this;
+    const show = this.craft;
+    const x = w / 2 - (PLANS[this.look].craft.r * 1.22 + 102) * u;
     const y = h - 54 * u;
     const was = c.fade;
     c.fade = was * show;
     const pr = this.projector && !this.projector.failed ? this.projector : null;
     if (pr && v.own && v.ownTurn) {
-      c.pool(x, y + 24 * u, 52 * u, 13 * u, COL.accent, 0.4);
-      const look = this.look1;
-      look.colour = COL.accent;
-      look.hot = COL.bad;
-      look.mark = v.hull < 0.35 ? 0.55 : 0;
-      look.jolt = m.tear > 0.05 ? 0.08 * m.tear : 0;
-      look.lean = v.seat === SEAT_RIDE ? 0.5 : 0.34;
-      look.body = 0.36;
-      look.line = 0.85;
-      look.rake = 0.26;
-      if (pr.shot(0, v.own, v.ownTurn, look, t)) pr.put(c, 0, x, y + (1 - easeOut(show)) * 30 * u, 124 * u, 1);
+      c.at(x, y + 24 * u, 52 * u).tall(13 * u, 0).faint(0.4).pool(COL.accent);
+      const wide = 124 * u;
+      const k0 = 1 - show;
+      c.at(x - wide / 2, y + (1 - (1 - k0 * k0 * k0)) * 30 * u - wide / 2, wide).tall(wide, 0).faint(1);
+      if (this.lit & 1) pr.put(c, 0);
     }
     let b = y - 50 * u;
     for (let i = 0; i < v.parts && i < 3; i++) {
@@ -1549,24 +1989,30 @@ export class HoloHud {
         this.partAt[i] = pct;
         W.say(word, gone ? `${v.partName[i]} down` : `${v.partName[i]} ${pct}%`, gone ? COL.bad : COL.warn);
       }
-      W.put(c, word, x, b, 0, 1);
+      W.at(x, b, 1).put(c, word, 0);
       b -= 14 * u;
     }
     const arc = arcOf(this.look, v.seat === SEAT_FOOT ? SEAT_SHIP : v.seat, G_SPEND, false);
     if (arc && v.seat !== SEAT_FOOT) {
-      P.orbit(mix(arc[0], arc[1], 0.56), arc[2] + 0.085);
-      W.count(this.wSpeed, Math.round(m.speed * 3.6), '', v.boosting ? COL.hot : COL.ink);
-      W.put(c, this.wSpeed, P.x - 2 * u, P.y + 3 * u, 1, 0.68);
+      P.ring(mix(arc[0], arc[1], 0.56), arc[2] + 0.085).orbit();
+      W.count(this.wSpeed, Math.round(this.m.speed * 3.6), '', v.boosting ? COL.hot : COL.ink);
+      W.at(P.x - 2 * u, P.y + 3 * u, 0.68).put(c, this.wSpeed, 1);
     }
-    const a = this.ease(E_STATE, v.state && this.sinceWord(S_STATE, v.state) < 2.4 ? 1 : v.stateBad && v.state ? 1 : 0);
+    this.want = v.stateBad && v.state ? 1 : 0;
+    if (v.state) {
+      this.sinceWord(S_STATE, v.state);
+      if (this.since < 2.4) this.want = 1;
+    }
+    this.ease(E_STATE);
+    const a = this.e[E_STATE];
     if (v.state) W.say(this.wState, v.state, v.stateBad ? COL.bad : COL.ink);
-    W.put(c, this.wState, x, h - 11 * u, 0, a);
+    W.at(x, h - 11 * u, a).put(c, this.wState, 0);
     if (this.runes && v.craft) {
       if (this.craftOf !== v.craft) {
         this.craftOf = v.craft;
         W.say(this.wCraft, runeText(v.craft), COL.accent);
       }
-      W.put(c, this.wCraft, x, h - 11 * u, 0, 0.55 * (1 - a));
+      W.at(x, h - 11 * u, 0.55 * (1 - a)).put(c, this.wCraft, 0);
     }
     c.fade = was;
   }
@@ -1575,59 +2021,63 @@ export class HoloHud {
   private craftOf = '';
 
   /** Whoever you have picked, on the right of the land, turned the way they are turned, with their one line of health under them. */
-  private theirs(show: number): void {
+  private theirs(): void {
     const v = this.view;
     const c = this.c!;
     const W = this.words;
-    const { u, w, h, t } = this;
-    const a = this.ease(E_TARGET, v.target ? 1 : 0, 0.12, 0.2) * show;
+    const { u, w, h } = this;
+    const a = this.e[E_TARGET] * this.craft;
     if (!v.target || a < 0.02) return;
-    const x = w / 2 + this.aside() * u;
+    const x = w / 2 + (PLANS[this.look].craft.r * 1.22 + 102) * u;
     const y = h - 54 * u;
     const colour = v.targetFriend ? COL.good : COL.bad;
     const was = c.fade;
     c.fade = was * a;
     const pr = this.projector && !this.projector.failed ? this.projector : null;
     if (pr && v.targetModel && v.targetTurn) {
-      c.pool(x, y + 20 * u, 48 * u, 12 * u, colour, 0.38);
-      const look = this.look1;
-      look.colour = colour;
-      look.hot = COL.hot;
-      look.mark = 0;
-      look.jolt = this.t - this.tickAt < 0.2 ? 0.07 : 0;
-      look.lean = 0.16;
-      look.body = 0.36;
-      look.line = 0.8;
-      look.rake = 0.26;
-      if (pr.shot(1, v.targetModel, v.targetTurn, look, t)) pr.put(c, 1, x, y - 4 * u, 116 * u, v.targetActive ? 1 : 0.5);
+      c.at(x, y + 20 * u, 48 * u).tall(12 * u, 0).faint(0.38).pool(colour);
+      const wide = 116 * u;
+      c.at(x - wide / 2, y - 4 * u - wide / 2, wide).tall(wide, 0).faint(v.targetActive ? 1 : 0.5);
+      if (this.lit & 2) pr.put(c, 1);
     }
-    this.title(this.wTarget, this.wTargetRune, v.targetName, COL.ink, x, y - 60 * u, 0, 1);
+    W.at(x, y - 60 * u, 1);
+    this.title(this.wTarget, this.wTargetRune, v.targetName, COL.ink, 0);
     const step = Math.round(v.targetRange / 5) * 5;
     if (step !== this.rangeStep) {
       this.rangeStep = step;
       W.say(this.wRange, step < 10000 ? `${step} m` : `${(step / 1000).toFixed(1)} km`, COL.ink);
     }
-    W.put(c, this.wRange, x, y - 37 * u, 0, 0.85);
+    W.at(x, y - 37 * u, 0.85).put(c, this.wRange, 0);
     if (!v.targetActive) {
       W.say(this.wNot, 'Can’t be fired on', COL.warn);
-      W.put(c, this.wNot, x, y - 74 * u, 0, 1);
+      W.at(x, y - 74 * u, 1).put(c, this.wNot, 0);
     } else {
       // Shields, armour and hull are lost in that order, so they share one line, which shortens through its colours.
       const wide = 92 * u;
       const X0 = x - wide / 2;
       const Y = y + 34 * u;
-      this.fill(blade(X0, Y, X0 + wide, Y, 0.4 * u, 0.4 * u, 0.5 * u), colour, 0.5, 3, 0);
-      let X = this.bar(X0, Y, wide * 0.44, v.targetHull, colour);
-      X = this.bar(X, Y, wide * 0.24, v.targetArmour, COL.armour);
-      this.bar(X, Y, wide * 0.32, v.targetShield, COL.shield);
+      c.lit(0.5, 3, 0).shape(PTS, blade(PEN.from(X0, Y).to(X0 + wide, Y).wide(0.4 * u, 0.4 * u, 0.5 * u)), colour);
+      this.at = X0;
+      this.row = Y;
+      this.gk = wide * 0.44;
+      this.gs = v.targetHull;
+      this.bar(colour);
+      this.gk = wide * 0.24;
+      this.gs = v.targetArmour;
+      this.bar(COL.armour);
+      this.gk = wide * 0.32;
+      this.gs = v.targetShield;
+      this.bar(COL.shield);
     }
     c.fade = was;
   }
 
-  private bar(x: number, y: number, wide: number, share: number, colour: number): number {
-    const l = wide * (share === share ? clamp(share, 0, 1) : 0);
-    if (l > 0.5) this.fill(blade(x, y, x + l, y, 2.6 * this.u, 2.6 * this.u, 0), colour, 1, 4.5, 3);
-    return x + l;
+  /** The next of the bars in a row, `gs` of `gk` pixels long from `at`, which goes on to its end. */
+  private bar(colour: number): void {
+    const { at: x, row: y, gs: share } = this;
+    const l = this.gk * (share === share ? Math.max(0, Math.min(1, share)) : 0);
+    if (l > 0.5) this.c!.lit(1, 4.5, 3).shape(PTS, blade(PEN.from(x, y).to(x + l, y).wide(2.6 * this.u, 2.6 * this.u, 0)), colour);
+    this.at = x + l;
   }
 
   // ----------------------------------------------------------------------------------------------------------- the sights
@@ -1638,25 +2088,27 @@ export class HoloHud {
     const c = this.c!;
     const u = this.u;
     const m = this.m;
-    const a = this.ease(E_WHO, v.who ? 1 : 0, 0.07, 0.15);
+    this.want = v.who ? 1 : 0;
+    this.ease(E_WHO, 0.07, 0.15);
     if (!v.who) return;
+    const a = this.e[E_WHO];
     const y = v.whoY - 10 * u;
     const colour = v.whoFriend ? COL.good : v.whoAimed && v.whoFoe ? COL.bad : COL.ink;
     if (v.whoHp === v.whoHp) {
       const wide = 44 * u;
-      this.fill(arch(v.whoX, y, wide, 1, 0.45 * u, true), colour, 0.5 * a, 3, 0);
-      if (m.whoTrail > m.whoHp + 0.003) this.fill(arch(v.whoX, y, wide, m.whoTrail, 0.9 * u, false), COL.bad, 0.9 * a);
-      if (m.whoHp > 0.01) this.fill(arch(v.whoX, y, wide, m.whoHp, 1.25 * u, false), colour, a, 4.5, 4);
+      c.lit(0.5 * a, 3, 0).shape(PTS, arch(PEN.at(v.whoX, y, wide).swell(1, 0.45 * u), true), colour);
+      if (m.whoTrail > m.whoHp + 0.003) c.lit(0.9 * a, 4.5, 0).shape(PTS, arch(PEN.at(v.whoX, y, wide).swell(m.whoTrail, 0.9 * u), false), COL.bad);
+      if (m.whoHp > 0.01) c.lit(a, 4.5, 4).shape(PTS, arch(PEN.at(v.whoX, y, wide).swell(m.whoHp, 1.25 * u), false), colour);
     }
     this.words.say(this.wWho, v.whoName, COL.ink);
-    this.words.put(c, this.wWho, v.whoX, y - 9.5 * u, 0, a);
+    this.words.at(v.whoX, y - 9.5 * u, a).put(c, this.wWho, 0);
   }
 
   /**
-   * A few short blades fanned round a point, for a count or a level: lit from the first, each a little longer than the last.
-   * `mid` is the way it faces (radians from the right) and `wide` how far round it goes.
+   * A few short blades fanned round a point (`f`), for a count or a level: `n` of them, lit from the first, each a little longer than the last.
    */
-  private fan(x: number, y: number, r: number, mid: number, wide: number, n: number, of: number, alpha: number, lit: number, late: number, l0: number, l1: number, rest: number, thick: number): void {
+  private fan(n: number, lit: number, late: number): void {
+    const { x, y, r, mid, wide, of, alpha, l0, l1, rest, thick } = this.f;
     if (alpha < 0.02 || n < 1) return;
     const c = this.c!;
     const u = this.u;
@@ -1669,23 +2121,24 @@ export class HoloHud {
       for (let i = 0; i < n; i++) {
         const q = n > 1 ? i / (n - 1) : 0.5;
         if ((late !== lit && q > 0.72) !== tail) continue;
-        const f = clamp(of * n - i, 0, 1);
+        const f = Math.max(0, Math.min(1, of * n - i));
         if (f > 0.5 !== on) continue;
         const b = mid + wide * (q - 0.5);
         const l = mix(l0, l1, q) * u;
         const cs = Math.cos(b);
         const sn = Math.sin(b);
-        c.shapeAdd(PTS, blade(x + cs * r, y + sn * r, x + cs * (r + l), y + sn * (r + l), thick * (0.35 + f * 0.25) * u, thick * (0.9 + f * 1.1) * u, 0));
+        c.shapeAdd(PTS, blade(PEN.from(x + cs * r, y + sn * r).to(x + cs * (r + l), y + sn * (r + l)).wide(thick * (0.35 + f * 0.25) * u, thick * (0.9 + f * 1.1) * u, 0)));
       }
-      c.shapesEnd(tail ? late : lit, alpha * (on ? 1 : rest), 2.8, on ? 2.4 : 0);
+      c.lit(alpha * (on ? 1 : rest), 2.8, on ? 2.4 : 0).shapesEnd(tail ? late : lit);
     }
   }
 
-  /** The four strokes of a blow that told; red and longer for a kill. */
-  private ticks(x: number, y: number): void {
+  /** The four strokes of a blow that told, about the sight's middle; red and longer for a kill. */
+  private ticks(): void {
     const T = HOLO_TUNE;
     const since = this.t - this.tickAt;
     if (since > T.tickSeconds) return;
+    const { sx: x, sy: y } = this;
     const c = this.c!;
     const u = this.u;
     const f = 1 - since / T.tickSeconds;
@@ -1696,9 +2149,9 @@ export class HoloHud {
       const r = 0.79 + i * 1.5708;
       const cs = Math.cos(r);
       const sn = Math.sin(r);
-      c.shapeAdd(PTS, blade(x + cs * a, y + sn * a, x + cs * (a + l), y + sn * (a + l), (this.tickKill ? 2.3 : 1.6) * u, 0.2 * u, 0));
+      c.shapeAdd(PTS, blade(PEN.from(x + cs * a, y + sn * a).to(x + cs * (a + l), y + sn * (a + l)).wide((this.tickKill ? 2.3 : 1.6) * u, 0.2 * u, 0)));
     }
-    c.shapesEnd(this.tickKill ? COL.bad : COL.ink, 0.9 * f, 3, this.tickKill ? 6 : 3);
+    c.lit(0.9 * f, 3, this.tickKill ? 6 : 3).shapesEnd(this.tickKill ? COL.bad : COL.ink);
   }
 
   /** Where a blow came from: a blush of red that way, with no edge to it. */
@@ -1715,7 +2168,7 @@ export class HoloHud {
       const a = -wrap(this.blowAngle[k] - this.view.heading);
       for (let i = -1; i <= 1; i++) {
         const b = a + i * 0.3;
-        c.pool(w / 2 + Math.sin(b) * R, h / 2 - Math.cos(b) * R, 76 * u, 24 * u, COL.bad, T.blush * (i ? 0.55 : 1) * f, b);
+        c.at(w / 2 + Math.sin(b) * R, h / 2 - Math.cos(b) * R, 76 * u).tall(24 * u, b).faint(T.blush * (i ? 0.55 : 1) * f).pool(COL.bad);
       }
     }
   }
@@ -1729,7 +2182,7 @@ export class HoloHud {
     const v = this.view;
     if (v.scoped && v.scope > SCOPE_DOT) {
       this.scope();
-      this.ticks(Math.round(this.w / 2), Math.round(this.h / 2));
+      this.ticks();
       this.blows();
       return;
     }
@@ -1739,6 +2192,8 @@ export class HoloHud {
     const S = HOLO_TUNE.sight;
     const X = Math.round(w / 2);
     const Y = Math.round(h / 2);
+    this.sx = X;
+    this.sy = Y;
     const lock = m.lock;
     const colour = lock > 0.5 ? COL.bad : v.who && v.whoAimed && v.whoFriend ? COL.good : COL.ink;
     const al = mix(0.66, 0.92, lock) * this.sightStrength;
@@ -1755,7 +2210,7 @@ export class HoloHud {
         case SIGHT_NONE:
           break;
         case SIGHT_FORCE:
-          for (let i = -1; i <= 1; i += 2) c.shapeAdd(PTS, crescent(X, Y, 11 * s, i * 1.571 - 0.62, i * 1.571 + 0.62, 1.5 * fat, 0.75));
+          for (let i = -1; i <= 1; i += 2) c.shapeAdd(PTS, crescent(PEN.at(X, Y, 11 * s).turn(i * 1.571 - 0.62, i * 1.571 + 0.62).swell(1.5 * fat, 0.75)));
           wide = low = 12 * s;
           break;
         case SIGHT_RIFLE:
@@ -1764,26 +2219,26 @@ export class HoloHud {
             const l = (i === 1 ? 24 : 17) * s;
             const cs = Math.cos(a);
             const sn = Math.sin(a);
-            c.shapeAdd(PTS, blade(X + cs * r, Y + sn * r, X + cs * (r + l), Y + sn * (r + l), 0.7 * s, 1.4 * s, 1.5 * s));
+            c.shapeAdd(PTS, blade(PEN.from(X + cs * r, Y + sn * r).to(X + cs * (r + l), Y + sn * (r + l)).wide(0.7 * s, 1.4 * s, 1.5 * s)));
           }
           for (let i = 1; i <= 3; i++) {
             const q = r + (i * 6 - 1) * s;
             const l = (5 - i) * s;
-            c.shapeAdd(PTS, blade(X - l, Y + q, X + l, Y + q, 0.2 * s, 0.2 * s, 1.7 * s));
+            c.shapeAdd(PTS, blade(PEN.from(X - l, Y + q).to(X + l, Y + q).wide(0.2 * s, 0.2 * s, 1.7 * s)));
           }
           wide = r + 17 * s;
           low = r + 24 * s;
           break;
         case SIGHT_SCATTER:
-          for (let i = 0; i < 4; i++) c.shapeAdd(PTS, crescent(X, Y, r + s, Math.PI / 4 + (i * Math.PI) / 2 - 0.5, Math.PI / 4 + (i * Math.PI) / 2 + 0.5, 2.5 * fat, 0.75));
+          for (let i = 0; i < 4; i++) c.shapeAdd(PTS, crescent(PEN.at(X, Y, r + s).turn(Math.PI / 4 + (i * Math.PI) / 2 - 0.5, Math.PI / 4 + (i * Math.PI) / 2 + 0.5).swell(2.5 * fat, 0.75)));
           wide = low = r + 3 * s;
           break;
         case SIGHT_HEAVY:
-          for (let i = -1; i <= 1; i += 2) c.shapeAdd(PTS, blade(X + i * r, Y, X + i * (r + 11 * s), Y, 0.8 * s, 3.2 * fat, 0));
+          for (let i = -1; i <= 1; i += 2) c.shapeAdd(PTS, blade(PEN.from(X + i * r, Y).to(X + i * (r + 11 * s), Y).wide(0.8 * s, 3.2 * fat, 0)));
           for (let i = 1; i <= 3; i++) {
             const q = (5 + i * 7) * s;
             const l = (9 - i * 1.8) * s;
-            c.shapeAdd(PTS, blade(X - l, Y + q, X + l, Y + q, 0.2 * s, 0.2 * s, 1.5 * fat));
+            c.shapeAdd(PTS, blade(PEN.from(X - l, Y + q).to(X + l, Y + q).wide(0.2 * s, 0.2 * s, 1.5 * fat)));
           }
           wide = r + 11 * s;
           low = 27 * s;
@@ -1791,48 +2246,68 @@ export class HoloHud {
         default: {
           const long = kind === SIGHT_CARBINE;
           const deep = (long ? 4 : 3.3) * s;
-          for (let i = -1; i <= 1; i += 2) c.shapeAdd(PTS, jaw(X, Y, i, r, (long ? 6.4 : 5) * s, deep, 2.3 * fat));
+          for (let i = -1; i <= 1; i += 2) c.shapeAdd(PTS, jaw(PEN.at(X, Y, r).wide((long ? 6.4 : 5) * s, deep, 2.3 * fat), i));
           wide = r + deep + 4 * s;
           low = r;
           if (long) {
-            c.shapeAdd(PTS, blade(X, Y + r + s, X, Y + r + 10 * s, 2.3 * fat, 0.3 * s, 0));
+            c.shapeAdd(PTS, blade(PEN.from(X, Y + r + s).to(X, Y + r + 10 * s).wide(2.3 * fat, 0.3 * s, 0)));
             low = r + 10 * s;
           }
         }
       }
-      c.shapesEnd(colour, al, 2.6, glow);
+      c.lit(al, 2.6, glow).shapesEnd(colour);
     }
     const R = Math.max(11.5 * u, wide + 3.5 * u);
-    const bite = this.showHook && v.hook ? this.hook(v.hook, X, Y, Math.max(12.5 * u, low + 4.5 * u), kind === SIGHT_NONE ? 4 * u : r) : false;
-    if (kind !== SIGHT_NONE && !bite) this.spark(X, Y, kind === SIGHT_RIFLE ? 0.6 : 0.75, colour, al, 2);
+    this.sr = Math.max(12.5 * u, low + 4.5 * u);
+    this.room = kind === SIGHT_NONE ? 4 * u : r;
+    const bite = this.showHook && v.hook ? this.hook(v.hook) : false;
+    if (kind !== SIGHT_NONE && !bite) c.at(X, Y, (kind === SIGHT_RIFLE ? 0.6 : 0.75) * u).lit(al, 3.5, 2).disc(colour);
     // A dot sight, aimed: the dot itself, lit, in a thin ring.
-    const dot = this.ease(E_DOT, v.scope === SCOPE_DOT && v.zoom > 1.01 && v.spread < 30 * u ? 1 : 0, 0.05, 0.1);
+    this.want = v.scope === SCOPE_DOT && v.zoom > 1.01 && v.spread < 30 * u ? 1 : 0;
+    this.ease(E_DOT, 0.05, 0.1);
+    const dot = this.e[E_DOT];
     if (dot > 0.02) {
-      c.arc(X, Y, 15 * s, 0, 360, 0.8 * u, colour, 0.4 * dot * this.sightStrength);
-      this.spark(X, Y, 1.5, lock > 0.5 ? COL.bad : COL.hot, dot * this.sightStrength, 5);
+      c.at(X, Y, 15 * s).slant(0, 360, 0.8 * u, 0).faint(0.4 * dot * this.sightStrength).arcAsked(colour);
+      c.at(X, Y, 1.5 * u).lit(dot * this.sightStrength, 3.5, 5).disc(lock > 0.5 ? COL.bad : COL.hot);
     }
     const vent = v.vent === v.vent;
-    const warm = this.ease(E_HEAT, vent || m.heat > 0.05 ? 1 : 0, 0.08, 0.3);
+    this.want = vent || m.heat > 0.05 ? 1 : 0;
+    this.ease(E_HEAT, 0.08, 0.3);
+    const warm = this.e[E_HEAT];
+    const F = this.f;
+    this.sr = R;
     if (warm > 0.02) {
       const wd = -Math.min(1.6, (19 * u) / R);
-      this.fan(X, Y, R, 0, wd, 10, vent ? 1 - v.vent : m.heat, 0.85 * warm, COL.hot, COL.bad, 2.4, 5.4, 0.2, 0.66);
+      F.about(X, Y, R).open(0, wd, vent ? 1 - v.vent : m.heat).strong(0.85 * warm, 0.2, 0.66).long(2.4, 5.4);
+      this.fan(10, COL.hot, COL.bad);
       if (vent) {
         // The good moment of a vent, and the hand running down to it.
         for (let i = 0; i < 10; i++) {
           const q = i / 9;
           if (q < 1 - v.ventTo || q > 1 - v.ventFrom) continue;
-          this.ray(X, Y, wd * (q - 0.5), R, R + 7 * u, 0.9, 2, COL.ink, 0.85 * warm, 2.4);
+          PEN.from(R, R + 7 * u).face(wd * (q - 0.5)).swell(0.9, 2);
+          c.lit(0.85 * warm, 3, 2.4);
+          this.ray(COL.ink);
         }
-        this.ray(X, Y, wd * (0.5 - v.vent), R - 1.5 * u, R + 9.5 * u, 0.5, 2, COL.bad, 0.85 * warm, 5);
+        PEN.from(R - 1.5 * u, R + 9.5 * u).face(wd * (0.5 - v.vent)).swell(0.5, 2);
+        c.lit(0.85 * warm, 3, 5);
+        this.ray(COL.bad);
       }
     }
     const busy = v.reload === v.reload;
     if (v.rounds === v.rounds || busy) {
       const n = Math.max(1, Math.round(v.roundsMost === v.roundsMost ? v.roundsMost : 5));
-      const lately = this.sinceNumber(S_ROUNDS, v.rounds, 0.5) < 2.4;
-      const a = this.ease(E_ROUNDS, busy || lately ? 1 : 0.62);
-      this.fan(X, Y, R, Math.PI, Math.min(1.5, (Math.min(9, n) * 3.1 * u) / R), n, busy ? v.reload : v.rounds / n, 0.85 * a, busy ? COL.hot : COL.ink, busy ? COL.hot : COL.ink, 4.2, 4.2, 0.2, 0.85);
-    } else this.ease(E_ROUNDS, 0);
+      this.told = v.rounds;
+      this.sinceNumber(S_ROUNDS, 0.5);
+      this.want = busy || this.since < 2.4 ? 1 : 0.62;
+      this.ease(E_ROUNDS);
+      F.about(X, Y, R).open(Math.PI, Math.min(1.5, (Math.min(9, n) * 3.1 * u) / R), v.rounds / n).strong(0.85 * this.e[E_ROUNDS], 0.2, 0.85).long(4.2, 4.2);
+      if (busy) F.of = v.reload;
+      this.fan(n, busy ? COL.hot : COL.ink, busy ? COL.hot : COL.ink);
+    } else {
+      this.want = 0;
+      this.ease(E_ROUNDS);
+    }
     if (v.charge > 0.01) {
       const full = v.charge > 0.97;
       const q = Math.max(8 * u, wide + u);
@@ -1840,18 +2315,18 @@ export class HoloHud {
       for (let i = -1; i <= 1; i += 2) {
         for (let k = 0; k <= 20; k++) {
           const a = Math.PI / 2 + i * (k / 20) * Math.PI * v.charge;
-          strokePoint(k, X + Math.cos(a) * q, Y + Math.sin(a) * q, mix(0.2, 0.75, k / 20) * u);
+          strokePoint(PEN.at(X + Math.cos(a) * q, Y + Math.sin(a) * q, mix(0.2, 0.75, k / 20) * u), k);
         }
         c.shapeAdd(PTS, strokeEnd(21));
       }
-      c.shapesEnd(full ? COL.hot : COL.ink, 0.85, 2.6, full ? 6 : 2);
+      c.lit(0.85, 2.6, full ? 6 : 2).shapesEnd(full ? COL.hot : COL.ink);
     }
-    this.ticks(X, Y);
+    this.ticks();
     this.blows();
   }
 
   /**
-   * Through a scope. The dark round it is the page's own (`.hud-scope`, `SCOPE_ROUND` of the screen's shorter side across, which costs a frame
+   * Through a scope. The dark round it is the page's own (`#ui.scoped` in hud.css, `SCOPE_ROUND` of the screen's shorter side across, which costs a frame
    * nothing); here are its lines: a rifle's chevron on a level, a long one's cross with a mark for each hundred metres a slug falls short by, and a
    * disruptor's closing brackets with its charge between them. Under them the metres, how much closer it sees, and the breath while it is held.
    */
@@ -1870,81 +2345,97 @@ export class HoloHud {
     const px = v.focal;
     c.shapesBegin();
     if (v.scope === SCOPE_RIFLE) {
-      this.hair(-11 * u, 11 * u, 0, 0, 1.5);
-      this.hair(0, 0, 11 * u, 11 * u, 1.5);
+      this.hair(PEN.from(-11 * u, 11 * u).to(0, 0), 1.5);
+      this.hair(PEN.from(0, 0).to(11 * u, 11 * u), 1.5);
       for (let i = -1; i <= 1; i += 2) {
-        this.hair(i * R * 0.3, 0, i * R * 0.82, 0, 1.1);
-        for (let k = 1; k <= 3; k++) this.hair(i * R * (0.3 + k * 0.13), 0, i * R * (0.3 + k * 0.13), 5 * u, 1);
+        this.hair(PEN.from(i * R * 0.3, 0).to(i * R * 0.82, 0), 1.1);
+        for (let k = 1; k <= 3; k++) this.hair(PEN.from(i * R * (0.3 + k * 0.13), 0).to(i * R * (0.3 + k * 0.13), 5 * u), 1);
       }
-      for (let k = 1; k <= 3; k++) this.hair(-(9 - k * 2) * u, (16 + k * 10) * u, (9 - k * 2) * u, (16 + k * 10) * u, 1.1);
+      for (let k = 1; k <= 3; k++) this.hair(PEN.from(-(9 - k * 2) * u, (16 + k * 10) * u).to((9 - k * 2) * u, (16 + k * 10) * u), 1.1);
     } else if (v.scope === SCOPE_LONG) {
       for (let i = -1; i <= 1; i += 2) {
-        this.hair(i * 7 * u, 0, i * R * 0.94, 0, 0.9);
-        this.hair(0, i * 7 * u, 0, i * R * 0.94, 0.9);
-        this.hair(i * R * 0.6, 0, i * R * 0.94, 0, 2.6);
-        this.hair(0, i * R * 0.6, 0, i * R * 0.94, 2.6);
+        this.hair(PEN.from(i * 7 * u, 0).to(i * R * 0.94, 0), 0.9);
+        this.hair(PEN.from(0, i * 7 * u).to(0, i * R * 0.94), 0.9);
+        this.hair(PEN.from(i * R * 0.6, 0).to(i * R * 0.94, 0), 2.6);
+        this.hair(PEN.from(0, i * R * 0.6).to(0, i * R * 0.94), 2.6);
       }
       for (let k = 1; k <= 4; k++) {
         const y = v.drop * k * 100 * px;
         if (y > R * 0.56) break;
-        this.hair(-(14 - k * 2) * u, y, (14 - k * 2) * u, y, 1.5);
+        this.hair(PEN.from(-(14 - k * 2) * u, y).to((14 - k * 2) * u, y), 1.5);
       }
     } else {
       const q = Math.round((26 - 12 * v.charge) * u);
       for (let i = -1; i <= 1; i += 2) {
-        this.hair(i * q, -11 * u, i * q, 11 * u, 1.7);
-        this.hair(i * q, -11 * u, i * (q - 6 * u), -11 * u, 1.7);
-        this.hair(i * q, 11 * u, i * (q - 6 * u), 11 * u, 1.7);
-        this.hair(i * R * 0.42, 0, i * R * 0.9, 0, 1);
+        this.hair(PEN.from(i * q, -11 * u).to(i * q, 11 * u), 1.7);
+        this.hair(PEN.from(i * q, -11 * u).to(i * (q - 6 * u), -11 * u), 1.7);
+        this.hair(PEN.from(i * q, 11 * u).to(i * (q - 6 * u), 11 * u), 1.7);
+        this.hair(PEN.from(i * R * 0.42, 0).to(i * R * 0.9, 0), 1);
       }
     }
-    c.shapesEnd(colour, al, 2.4, lock > 0.5 ? 4 : 1.6);
-    if (v.scope !== SCOPE_LONG || v.charge > 0.01) this.spark(X, Y, 0.6, colour, al, 2);
+    c.lit(al, 2.4, lock > 0.5 ? 4 : 1.6).shapesEnd(colour);
+    if (v.scope !== SCOPE_LONG || v.charge > 0.01) c.at(X, Y, 0.6 * u).lit(al, 3.5, 2).disc(colour);
     if (v.scope === SCOPE_LONG) for (let k = 1; k <= 4; k++) {
       const y = v.drop * k * 100 * px;
       if (y > R * 0.56) break;
       const q = this.wHold[k - 1];
       if (!q.text) this.words.count(q, k * 100, '', COL.ink);
-      this.words.put(c, q, X + 20 * u, Y + y + 3.5 * u, -1, 0.55 * al);
+      this.words.at(X + 20 * u, Y + y + 3.5 * u, 0.55 * al).put(c, q, -1);
     }
     if (v.range === v.range) this.words.count(this.wFarOff, Math.round(v.range), ' m', colour);
     else this.words.say(this.wFarOff, '', colour);
-    if (this.wFarOff.text) this.words.put(c, this.wFarOff, X + R * 0.34, Y + R * 0.66, 0, al);
+    if (this.wFarOff.text) this.words.at(X + R * 0.34, Y + R * 0.66, al).put(c, this.wFarOff, 0);
     this.words.say(this.wZoom, ZOOMS[Math.max(0, Math.min(ZOOMS.length - 1, Math.round(v.zoom) - 1))], COL.ink);
-    this.words.put(c, this.wZoom, X - R * 0.34, Y + R * 0.66, 0, 0.7 * al);
+    this.words.at(X - R * 0.34, Y + R * 0.66, 0.7 * al).put(c, this.wZoom, 0);
     const busy = v.reload === v.reload;
     const vent = v.vent === v.vent;
     // Left of the foot: its heat, or what is loaded. Right of it: the breath, once some of it has gone.
-    if (v.rounds === v.rounds || busy) this.scopeBar(R, 193, busy ? v.reload : v.rounds / Math.max(1, v.roundsMost), busy ? COL.hot : COL.ink, 0.85 * al);
-    else this.scopeBar(R, 193, vent ? 1 - v.vent : this.m.heat, this.m.heat > 0.75 || vent ? COL.hot : COL.warn, 0.85 * al);
-    if (v.breathHeld < 0.995) this.scopeBar(R, 103, v.breathHeld, v.breathHeld < 0.35 ? COL.bad : COL.shield, 0.8 * al);
-    if (v.charge > 0.01) c.arc(X, Y, 34 * u, -150 * v.charge, 150 * v.charge, 2 * u, v.charge > 0.97 ? COL.hot : COL.ink, 0.85 * al);
+    this.sr = R;
+    this.ga = 0.85 * al;
+    if (v.rounds === v.rounds || busy) {
+      this.gs = busy ? v.reload : v.rounds / Math.max(1, v.roundsMost);
+      this.scopeBar(193, busy ? COL.hot : COL.ink);
+    } else {
+      this.gs = vent ? 1 - v.vent : this.m.heat;
+      this.scopeBar(193, this.m.heat > 0.75 || vent ? COL.hot : COL.warn);
+    }
+    if (v.breathHeld < 0.995) {
+      this.ga = 0.8 * al;
+      this.gs = v.breathHeld;
+      this.scopeBar(103, v.breathHeld < 0.35 ? COL.bad : COL.shield);
+    }
+    if (v.charge > 0.01) c.at(X, Y, 34 * u).slant(-150 * v.charge, 150 * v.charge, 2 * u, 0).faint(0.85 * al).arcAsked(v.charge > 0.97 ? COL.hot : COL.ink);
   }
 
-  /** One line of a scope, from its middle. */
-  private hair(x0: number, y0: number, x1: number, y1: number, t: number): void {
-    this.c!.shapeAdd(PTS, blade(this.sx + x0, this.sy + y0, this.sx + x1, this.sy + y1, t * this.u, t * this.u, 0));
+  /** One line of a scope, the pen's from and to being off its middle, `t` units thick. */
+  private hair(p: Pen, t: number): void {
+    this.c!.shapeAdd(PTS, blade(p.from(this.sx + p.x, this.sy + p.y).to(this.sx + p.x1, this.sy + p.y1).wide(t * this.u, t * this.u, 0)));
   }
-  /** How much there is of something, along the scope's rim. */
-  private scopeBar(R: number, from: number, much: number, of: number, alpha: number): void {
+  /** How much there is of something (`gs`), along the scope's rim (`sr` out) from an angle, as strong as `ga`. */
+  private scopeBar(from: number, of: number): void {
     const c = this.c!;
-    c.arc(this.sx, this.sy, R * 0.955, from, from + 64, 2.4 * this.u, COL.ink, 0.13 * this.sightStrength);
-    if (much > 0.01) c.arc(this.sx, this.sy, R * 0.955, from, from + 64 * Math.min(1, much), 2.4 * this.u, of, alpha);
+    const { sr: R, gs: much, ga: alpha } = this;
+    c.at(this.sx, this.sy, R * 0.955).slant(from, from + 64, 2.4 * this.u, 0).faint(0.13 * this.sightStrength).arcAsked(COL.ink);
+    if (much > 0.01) c.at(this.sx, this.sy, R * 0.955).slant(from, from + 64 * Math.min(1, much), 2.4 * this.u, 0).faint(alpha).arcAsked(of);
   }
 
-  private ray(x: number, y: number, a: number, r0: number, r1: number, w0: number, w1: number, colour: number, alpha: number, glow: number): void {
+  /** A short blade out from the sight's middle: the pen has from how far out to how far, the way it points and its two widths in units, and the overlay its strength. */
+  private ray(colour: number): void {
+    const { x: r0, y: r1, a0: a, w0, w1 } = PEN;
+    const { sx: x, sy: y, u } = this;
     const cs = Math.cos(a);
     const sn = Math.sin(a);
-    this.fill(blade(x + cs * r0, y + sn * r0, x + cs * r1, y + sn * r1, w0 * this.u, w1 * this.u, 0), colour, alpha, 3, glow);
+    this.c!.shape(PTS, blade(PEN.from(x + cs * r0, y + sn * r0).to(x + cs * r1, y + sn * r1).wide(w0 * u, w1 * u, 0)), colour);
   }
 
   /**
    * The grapple, inside the sight. The dot in the middle opens into three petals when there is something there to bite:
    * green when a press fires, the caution colour on a hull, fainter while it holds the last place, thrown open and red when
    * it is refused, grey for the next one while you hang from this. Claws shut on the anchor once it has hold, and the rope
-   * pays out in a fan under the sight, in caution past half. Answers whether the petals have the dot's place.
+   * pays out in a fan under the sight (`sr` out from its middle), in caution past half. Answers whether the petals have the dot's place.
    */
-  private hook(q: HoloHook, x: number, y: number, R: number, room: number): boolean {
+  private hook(q: HoloHook): boolean {
+    const { sx: x, sy: y, sr: R, room } = this;
     const T = HOLO_TUNE;
     const c = this.c!;
     const m = this.m;
@@ -1954,37 +2445,39 @@ export class HoloHud {
     const shows = q.enabled && q.onScreen && (q.shows || no);
     // Somebody in the sight is what the sight is for; the hook's mark stands aside for them.
     // And bare ground is bitten like anything else, but is not worth a mark that would stand there all day.
-    const want = !shows ? 0 : no ? 0.8 : this.view.hookGround && !q.next ? 0 : q.next ? 0.4 : q.held ? 0.35 : this.view.who && this.view.whoAimed ? 0 : T.petalAlpha;
-    const a = this.ease(E_BITE, want, 0.06, 0.16) * this.sightStrength;
-    m.claw += ((no ? 1 : 0) - m.claw) * near(this.dt, 0.07);
+    this.want = !shows ? 0 : no ? 0.8 : this.view.hookGround && !q.next ? 0 : q.next ? 0.4 : q.held ? 0.35 : this.view.who && this.view.whoAimed ? 0 : T.petalAlpha;
+    this.ease(E_BITE, 0.06, 0.16);
+    const a = this.e[E_BITE] * this.sightStrength;
+    m.claw += ((no ? 1 : 0) - m.claw) * (1 - Math.exp(-this.dt / 0.07));
     if (shows && a > 0.03) {
-      const on = Math.hypot(q.x - x, q.y - y) < 24 * u;
+      const on = (q.x - x) * (q.x - x) + (q.y - y) * (q.y - y) < 24 * u * 24 * u;
       const px = on ? x : q.x;
       const py = on ? y : q.y;
       const colour = no ? COL.bad : q.next ? COL.muted : q.vehicle ? COL.warn : COL.good;
       const r0 = (0.9 + m.claw * 2.6) * u;
-      const r1 = clamp(room - 0.5 * u, 3 * u, T.petal * u) + m.claw * 2.4 * u;
+      const r1 = Math.max(3 * u, Math.min(T.petal * u, room - 0.5 * u)) + m.claw * 2.4 * u;
       c.shapesBegin();
       for (let i = 0; i < 3; i++) {
         const b = m.claw * 0.5 - Math.PI / 2 + (i * TAU) / 3;
         const cs = Math.cos(b);
         const sn = Math.sin(b);
-        c.shapeAdd(PTS, blade(px + cs * r0, py + sn * r0, px + cs * r1, py + sn * r1, 0.5 * u, 0.3 * u, 1.5 * u));
+        c.shapeAdd(PTS, blade(PEN.from(px + cs * r0, py + sn * r0).to(px + cs * r1, py + sn * r1).wide(0.5 * u, 0.3 * u, 1.5 * u)));
       }
-      c.shapesEnd(colour, a, 2.4, 2.5);
+      c.lit(a, 2.4, 2.5).shapesEnd(colour);
       said = on && a > 0.2;
     }
     if (q.anchorOn) {
       c.shapesBegin();
-      for (let i = 0; i < 3; i++) c.shapeAdd(PTS, claw(q.ax, q.ay, 1.8 * u, u, t * 0.4, i));
-      c.shapesEnd(COL.accent, 0.9, 3, 5);
-      this.spark(q.ax, q.ay, 1, COL.ink, 0.9, 4);
+      for (let i = 0; i < 3; i++) c.shapeAdd(PTS, claw(PEN.at(q.ax, q.ay, 1.8 * u).face(t * 0.4).swell(u, 0), i));
+      c.lit(0.9, 3, 5).shapesEnd(COL.accent);
+      c.at(q.ax, q.ay, 1 * u).lit(0.9, 3.5, 4).disc(COL.ink);
     }
     if (q.ropeUsed > 0) {
       const late = q.ropeUsed > 0.5;
-      this.fan(x, y, R, Math.PI / 2, -1.25, 9, q.ropeUsed, 0.85, late ? COL.warn : COL.ink, late ? COL.warn : COL.ink, 3.2, 3.2, 0.25, 0.8);
+      this.f.about(x, y, R).open(Math.PI / 2, -1.25, q.ropeUsed).strong(0.85, 0.25, 0.8).long(3.2, 3.2);
+      this.fan(9, late ? COL.warn : COL.ink, late ? COL.warn : COL.ink);
       this.words.count(this.wRope, Math.round(this.view.rope), ' m', late ? COL.warn : COL.ink);
-      this.words.put(c, this.wRope, x, y + R + 14 * u, 0, 0.75);
+      this.words.at(x, y + R + 14 * u, 0.75).put(c, this.wRope, 0);
     }
     return said;
   }
@@ -2007,72 +2500,106 @@ export class HoloHud {
     const lx = w / 2 + v.leadX;
     const ly = h / 2 + v.leadY;
     const hot = m.lock > 0.5;
-    const off = v.leadOn ? clamp(Math.hypot(lx - mx, ly - my) / (90 * u), 0, 1) : 1;
-    m.gate += ((hot ? 0 : mix(0.16, 1, Math.pow(off, 0.7))) - m.gate) * near(this.dt, 0.09);
+    const ax = lx - mx;
+    const ay = ly - my;
+    // (As `Math.hypot` has it, which makes a number of each side it is handed.)
+    const far = Math.max(Math.abs(ax), Math.abs(ay));
+    const off = v.leadOn && far > 0 ? Math.min(1, (Math.sqrt((ax / far) * (ax / far) + (ay / far) * (ay / far)) * far) / (90 * u)) : v.leadOn ? 0 : 1;
+    this.want = 0;
+    if (!hot) this.want = mix(0.16, 1, Math.pow(off, 0.7));
+    m.gate += (this.want - m.gate) * (1 - Math.exp(-this.dt / 0.09));
     const str = this.sightStrength;
     for (let s = -1; s <= 1; s += 2) {
       const down = (v.gunsDown & (s > 0 ? 0b01010101 : 0b10101010)) !== 0;
       const cs = Math.cos(-v.roll) * s;
       const sn = Math.sin(-v.roll) * s;
-      this.fill(blade(cx + cs * 11 * u, cy + sn * 11 * u, cx + cs * 23 * u, cy + sn * 23 * u, 1.5 * u, 0.1 * u, 0), down ? COL.bad : COL.ink, (down ? 0.4 + 0.3 * Math.sin(t * 7) : 0.27) * str, 2, 0);
+      c.lit((down ? 0.4 + 0.3 * Math.sin(t * 7) : 0.27) * str, 2, 0).shape(PTS, blade(PEN.from(cx + cs * 11 * u, cy + sn * 11 * u).to(cx + cs * 23 * u, cy + sn * 23 * u).wide(1.5 * u, 0.1 * u, 0)), down ? COL.bad : COL.ink);
     }
-    if (v.cx * v.cx + v.cy * v.cy > 81 * u * u) this.spark(cx, cy, 0.7, COL.ink, 0.3 * str, 0);
-    if (v.target && this.showTarget) {
-      const colour = v.targetFriend ? COL.good : COL.bad;
-      if (this.edgeFor(v.targetX, v.targetY, v.targetBehind, 42 * u)) this.pointer(this.ex + Math.cos(this.ea) * 9 * u, this.ey + Math.sin(this.ea) * 9 * u, this.ea, 11 * u, colour, 0.85);
-      else {
-        const age = t - m.targetAt;
-        const q = Math.max(12 * u, v.targetSize / 2 + 6 * u);
-        const o = mix(q * 1.8, q, easeOut(age * 3.2));
-        const a = (v.targetActive ? 0.62 : 0.35) + 0.35 * clamp(1.5 - age, 0, 1);
-        const half = Math.min(0.34, (17 * u) / o);
-        c.shapesBegin();
-        for (let i = 0; i < 3; i++) c.shapeAdd(PTS, crescent(v.targetX, v.targetY, o, t * 0.24 + (i * TAU) / 3 - half, t * 0.24 + (i * TAU) / 3 + half, 1.7 * u, 0.6));
-        c.shapesEnd(colour, a, 3, 4);
-      }
-    }
-    if (v.leadOn) {
-      if (v.onLead) this.spark(lx, ly, 1.2, COL.hot, 0.95, 5);
-      else {
-        c.shapesBegin();
-        for (let s = 0; s < 2; s++) c.shapeAdd(PTS, crescent(lx, ly, 3.3 * u, s * Math.PI - 1.45, s * Math.PI + 1.45, 1.3 * u, 0.4));
-        c.shapesEnd(COL.hot, 0.85, 2.6, 3);
-      }
-    }
+    if (v.cx * v.cx + v.cy * v.cy > 81 * u * u) c.at(cx, cy, 0.7 * u).lit(0.3 * str, 3.5, 0).disc(COL.ink);
+    if (v.target && this.showTarget) this.aimTarget();
+    if (v.leadOn) this.aimLead();
     const R = (mix(5, 5.8, m.gate) + (1 - v.gunReady) * 1.1) * u;
     const half = mix(1.5, 0.62, m.gate);
     c.shapesBegin();
-    for (let s = 0; s < 2; s++) c.shapeAdd(PTS, crescent(mx, my, R, s * Math.PI - half - v.roll, s * Math.PI + half - v.roll, mix(1.9, 1.7, m.gate) * u, 0.55));
-    c.shapesEnd(hot ? COL.bad : COL.ink, (hot ? 0.95 : 0.74) * str, 2.8, hot ? 6 : 2);
-    this.ticks(mx, my);
+    for (let s = 0; s < 2; s++) c.shapeAdd(PTS, crescent(PEN.at(mx, my, R).turn(s * Math.PI - half - v.roll, s * Math.PI + half - v.roll).swell(mix(1.9, 1.7, m.gate) * u, 0.55)));
+    c.lit((hot ? 0.95 : 0.74) * str, 2.8, hot ? 6 : 2).shapesEnd(hot ? COL.bad : COL.ink);
+    this.sx = mx;
+    this.sy = my;
+    this.ticks();
     this.blows();
+  }
+
+  /** Whoever you have picked, or the arrow to them. */
+  private aimTarget(): void {
+    const v = this.view;
+    const c = this.c!;
+    const { u, t } = this;
+    const m = this.m;
+    const colour = v.targetFriend ? COL.good : COL.bad;
+    this.ex = v.targetX;
+    this.ey = v.targetY;
+    this.inset = 42 * u;
+    if (this.edgeFor(v.targetBehind)) {
+      PEN.at(this.ex + Math.cos(this.ea) * 9 * u, this.ey + Math.sin(this.ea) * 9 * u, 11 * u).face(this.ea);
+      c.faint(0.85);
+      this.pointer(colour);
+    } else {
+      const age = t - m.targetAt;
+      const q = Math.max(12 * u, v.targetSize / 2 + 6 * u);
+      const k0 = 1 - Math.max(0, Math.min(1, age * 3.2));
+      const o = mix(q * 1.8, q, 1 - k0 * k0 * k0);
+      const a = (v.targetActive ? 0.62 : 0.35) + 0.35 * clamp(1.5 - age, 0, 1);
+      const half = Math.min(0.34, (17 * u) / o);
+      c.shapesBegin();
+      for (let i = 0; i < 3; i++) c.shapeAdd(PTS, crescent(PEN.at(v.targetX, v.targetY, o).turn(t * 0.24 + (i * TAU) / 3 - half, t * 0.24 + (i * TAU) / 3 + half).swell(1.7 * u, 0.6)));
+      c.lit(a, 3, 4).shapesEnd(colour);
+    }
+  }
+
+  /** The spot ahead of them where your shots would meet them. */
+  private aimLead(): void {
+    const v = this.view;
+    const c = this.c!;
+    const u = this.u;
+    const lx = this.w / 2 + v.leadX;
+    const ly = this.h / 2 + v.leadY;
+    if (v.onLead) c.at(lx, ly, 1.2 * u).lit(0.95, 3.5, 5).disc(COL.hot);
+    else {
+      c.shapesBegin();
+      for (let s = 0; s < 2; s++) c.shapeAdd(PTS, crescent(PEN.at(lx, ly, 3.3 * u).turn(s * Math.PI - 1.45, s * Math.PI + 1.45).swell(1.3 * u, 0.4)));
+      c.lit(0.85, 2.6, 3).shapesEnd(COL.hot);
+    }
   }
 
   // ------------------------------------------------------------------------------------------------------------- a race
 
   /** The place, the lap and the clock beside the land, a split as it is made, the count at the start, and the course itself. */
-  private race(show: number): void {
+  private race(): void {
     const v = this.view;
     const c = this.c!;
     const W = this.words;
     const { u, w, h } = this;
     const was = c.fade;
-    c.fade = was * show;
+    c.fade = was * this.craft;
     const X = w / 2 + (PLANS[this.look].craft.r * 1.22 + 24) * u;
     const y = h - 27 * u;
     let x = X;
     if (v.place > 0) {
-      const n = W.put(c, W.count(this.wPos, v.place, '', COL.ink), X, y, -1, 0.92);
-      W.put(c, W.count(this.wOf, v.placeOf, '', COL.ink), X + n + 6 * u, y, -1, 0.62);
-      this.fill(blade(X + n + 1.5 * u, y + 1 * u, X + n + 4.5 * u, y - 9 * u, 1.1 * u, 1.1 * u, 0), COL.ink, 0.62, 2, 0);
+      W.at(X, y, 0.92).put(c, W.count(this.wPos, v.place, '', COL.ink), -1);
+      const n = W.wide;
+      W.at(X + n + 6 * u, y, 0.62).put(c, W.count(this.wOf, v.placeOf, '', COL.ink), -1);
+      c.lit(0.62, 2, 0).shape(PTS, blade(PEN.from(X + n + 1.5 * u, y + 1 * u).to(X + n + 4.5 * u, y - 9 * u).wide(1.1 * u, 1.1 * u, 0)), COL.ink);
       x = X + n + 34 * u;
     }
-    W.put(c, W.say(this.wTime, v.time, COL.ink), x, y, -1, 0.88);
-    const lap = W.put(c, W.say(this.wLap, v.lap, COL.ink), x, y - 15.5 * u, -1, 0.66);
-    const a = this.ease(E_SPLIT, v.split ? 1 : 0);
-    if (v.split) W.put(c, W.say(this.wSplit, v.split, v.splitGood ? COL.good : COL.bad), x + Math.max(44 * u, lap + 10 * u), y - 15.5 * u, -1, a);
-    if (v.note) W.put(c, W.say(this.wNote, v.note, COL.warn), w / 2, h * 0.24, 0, 1);
-    if (v.count) W.put(c, W.say(this.wCount, v.count, COL.ink), w / 2, h * 0.36, 0, 1);
+    W.at(x, y, 0.88).put(c, W.say(this.wTime, v.time, COL.ink), -1);
+    W.at(x, y - 15.5 * u, 0.66).put(c, W.say(this.wLap, v.lap, COL.ink), -1);
+    const lap = W.wide;
+    this.want = v.split ? 1 : 0;
+    this.ease(E_SPLIT);
+    const a = this.e[E_SPLIT];
+    if (v.split) W.at(x + Math.max(44 * u, lap + 10 * u), y - 15.5 * u, a).put(c, W.say(this.wSplit, v.split, v.splitGood ? COL.good : COL.bad), -1);
+    if (v.note) W.at(w / 2, h * 0.24, 1).put(c, W.say(this.wNote, v.note, COL.warn), 0);
+    if (v.count) W.at(w / 2, h * 0.36, 1).put(c, W.say(this.wCount, v.count, COL.ink), 0);
     if (v.roadN > 2) this.course();
     c.fade = was;
   }
@@ -2089,8 +2616,14 @@ export class HoloHud {
     if (after >= 0 && after < n && after !== next) this.gate(corners, after, camera, 0.4);
     if (next < 0 || next >= n || this.gate(corners, next, camera, 0.95)) return;
     const b = next * 12;
-    projectPoint((corners[b] + corners[b + 6]) / 2, (corners[b + 1] + corners[b + 7]) / 2, (corners[b + 2] + corners[b + 8]) / 2, camera, w, h, this.pr);
-    if (this.edgeFor(this.pr.x, this.pr.y, this.pr.behind, 36 * this.u)) this.pointer(this.ex, this.ey, this.ea, 12 * this.u, COL.component, 1);
+    projectOf(this.pr.of((corners[b] + corners[b + 6]) / 2, (corners[b + 1] + corners[b + 7]) / 2, (corners[b + 2] + corners[b + 8]) / 2), camera, w, h);
+    this.ex = this.pr.x;
+    this.ey = this.pr.y;
+    this.inset = 36 * this.u;
+    if (!this.edgeFor(this.pr.behind)) return;
+    PEN.at(this.ex, this.ey, 12 * this.u).face(this.ea);
+    this.c.faint(1);
+    this.pointer(COL.component);
   }
 
   private readonly gateAt = new Float64Array(8);
@@ -2104,7 +2637,7 @@ export class HoloHud {
     let x1 = -Infinity;
     let y1 = -Infinity;
     for (let k = 0; k < 4; k++) {
-      projectPoint(corners[b + k * 3], corners[b + k * 3 + 1], corners[b + k * 3 + 2], camera, w, h, this.pr);
+      projectOf(this.pr.of(corners[b + k * 3], corners[b + k * 3 + 1], corners[b + k * 3 + 2]), camera, w, h);
       if (this.pr.behind) return false;
       const { x, y } = this.pr;
       g[k * 2] = x;
@@ -2126,10 +2659,10 @@ export class HoloHud {
         const l = Math.sqrt(dx * dx + dy * dy);
         // A third of the way to the next corner, and never so far that a near gate is a box again.
         const f = l > 0 ? Math.min(0.3, (70 * u) / l) : 0;
-        c.shapeAdd(PTS, blade(x, y, x + dx * f, y + dy * f, 2.6 * u, 0.3 * u, 0));
+        c.shapeAdd(PTS, blade(PEN.from(x, y).to(x + dx * f, y + dy * f).wide(2.6 * u, 0.3 * u, 0)));
       }
     }
-    c.shapesEnd(COL.component, alpha, 4, 5);
+    c.lit(alpha, 4, 5).shapesEnd(COL.component);
     return true;
   }
 
@@ -2169,21 +2702,22 @@ export class HoloHud {
       const q = (i + step > to ? to % n : i % n) * ROAD_STRIDE;
       const x = x0 + (-v.road[q] - b[0]) * k;
       const y = y0 + (-v.road[q + 1] - b[1]) * k;
-      if (px === px) c.shapeAdd(PTS, blade(px, py, x, y, 1.3 * u, 1.3 * u, 0));
+      if (px === px) c.shapeAdd(PTS, blade(PEN.from(px, py).to(x, y).wide(1.3 * u, 1.3 * u, 0)));
       px = x;
       py = y;
     }
-    c.shapesEnd(COL.accent, 0.9, 3, 0);
+    c.lit(0.9, 3, 0).shapesEnd(COL.accent);
     for (let i = 0; i < v.dotN; i++) {
       const o = i * DOT_STRIDE;
       if (v.dots[o + 3] !== DOT_RIDER) continue;
       const x = x0 + (-v.dots[o] - b[0]) * k;
       const y = y0 + (-v.dots[o + 2] - b[1]) * k;
-      c.pool(x, y, 4 * u, 4 * u, COL.bad, 0.4);
-      c.disc(x, y, 1.15 * u, COL.bad, 1, 2, 4);
+      c.at(x, y, 4 * u).tall(4 * u, 0).faint(0.4).pool(COL.bad);
+      c.at(x, y, 1.15 * u).lit(1, 2, 4).disc(COL.bad);
     }
-    this.fill(star(x0 + (-v.x - b[0]) * k, y0 + (-v.z - b[1]) * k, 4.4 * u), COL.ink, 1, 4, 4);
-    this.title(this.wCourse, this.wCourseRune, v.course, COL.ink, x0, y0 + (b[3] - b[1]) * k + 16 * u, -1, 0.95);
+    c.lit(1, 4, 4).shape(PTS, star(PEN.at(x0 + (-v.x - b[0]) * k, y0 + (-v.z - b[1]) * k, 4.4 * u)), COL.ink);
+    this.words.at(x0, y0 + (b[3] - b[1]) * k + 16 * u, 0.95);
+    this.title(this.wCourse, this.wCourseRune, v.course, COL.ink, -1);
   }
   private courseIn: Float64Array | null = null;
   private readonly courseBox = new Float64Array(4);

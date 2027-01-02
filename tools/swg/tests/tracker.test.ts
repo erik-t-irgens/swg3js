@@ -10,10 +10,13 @@
 //     under it; a timer that finishes a step is no limit;
 //   - a line shows what it counts, how far its place is (or which world it is on) and how long it has;
 //   - an update that would show what is already shown writes nothing, and a hidden tracker writes nothing;
-//   - its place under the roster is written once when it is told where to stand, and not again unchanged.
+//   - its place under the roster is written once when it is told where to stand, and not again unchanged;
+//   - in the hologram display it steps aside a few seconds after the last change, and comes back at the next: a job, a step, a
+//     count, a document or another world is one, walking and a clock are none, and a job whose clock runs stays.
 //
 // Synthetic: a stand-in for the page and views made up here.
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 
 let checks = 0;
 const ok = (cond: boolean, what: string) => {
@@ -167,6 +170,70 @@ const viewOf = (quests: QuestView[], tracked: string[] = [], waypoints: View['wa
   const n = (t.report() as { writesNow: number }).writesNow;
   t.follow(roster, 96, 6);
   ok((t.report() as { writesNow: number }).writesNow === n, 'and told the same place again, it writes nothing');
+}
+
+// ---- stepping aside ------------------------------------------------------------------------------------------------
+{
+  const t = new Tracker(makeEl());
+  t.text = (r) => (typeof r === 'string' ? r : r.en);
+  const now = 5_000_000;
+  const at = (x: number) => ({ world: 'tatooine', x, z: 0 });
+  const wp = (world = 'tatooine'): View['waypoints'] => [{ id: 'w', name: 'x', world, f: 'raw', p: [100, 0, null], colour: 'component', on: true, quest: 'test:k', step: 'go' }];
+  const job = (o: Record<string, unknown> = {}) => quest('test:k', { at: 9, lines: [{ quest: 'test:k', step: 'go', text: 'TEST: go there', wp: 'w', n: 1, of: 3, ...o }] as QuestView['lines'] });
+  const away = () => t.root.classList.contains('away');
+  let ms = 0;
+  let walked = 0;
+  const pass = (v: View, seconds: number, clock = now) => {
+    for (let i = 0; i < seconds * 4; i++) t.update(v, at((walked += 13)), clock + i * 250, true, '', (ms += 250));
+  };
+  pass(viewOf([job()], [], wp()), 30);
+  ok(!away(), 'the classic display keeps the list up');
+  t.setFades(true);
+  pass(viewOf([job()], [], wp()), 4);
+  ok(!away(), 'told to step aside, it is up first');
+  pass(viewOf([job()], [], wp()), 2);
+  ok(away(), `and gone ${TRACKER_TUNE.stand} s later, though you have walked all the while`);
+  const still = writes;
+  pass(viewOf([job()], [], wp()), 20);
+  ok(writes === still, 'out of sight it writes nothing, however far you walk');
+  for (const [what, v] of [
+    ['a count', viewOf([job({ n: 2 })], [], wp())],
+    ['a step done', viewOf([job({ n: 2, done: true })], [], wp())],
+    ['another step', viewOf([job({ step: 'back', text: 'TEST: come back' })], [], wp())],
+    ['its place on another world', viewOf([job({ step: 'back', text: 'TEST: come back' })], [], wp('naboo'))],
+    ['a job more', viewOf([job({ step: 'back', text: 'TEST: come back' }), quest('test:two', { at: 1 })], ['test:k', 'test:two'], wp('naboo'))],
+    ['a document to read', { ...viewOf([job({ step: 'back', text: 'TEST: come back' }), quest('test:two', { at: 1 })], ['test:k', 'test:two'], wp('naboo')), docs: [{ id: 'd', title: 'TEST: a page' }] } as unknown as View],
+  ] as const) {
+    pass(v, 1);
+    const up = !away();
+    pass(v, 6);
+    ok(up && away(), `${what}: it comes up, and goes again`);
+  }
+  // A clock: that job alone stays, at the head, and its clock is written.
+  const timed = viewOf([job(), quest('test:t', { at: 1, lines: [{ quest: 'test:t', step: 'race', text: 'TEST: race', deadline: now + 900_000, limit: true }] as QuestView['lines'] })], ['test:k', 'test:t'], wp());
+  pass(timed, 8);
+  const blocks = (t.root as unknown as { children: any[] }).children.filter((c) => c.className === 'hud-trk-job');
+  ok(away() && !blocks[0].classList.contains('timed') && blocks[1].classList.contains('timed'), 'the job whose clock runs is marked to stay, and the one without goes');
+  // The page's own sheet has rules for bare words (`.clock` is the time of day's, in letters of its own), and a mark of the list must be none of them.
+  const sheets = ['src/style.css', 'src/ui/hud.css', 'src/ui/windows.css'].map((f) => readFileSync(new URL(`../../../${f}`, import.meta.url), 'utf8')).join('\n');
+  ok(['timed', 'away', 'fades'].every((c) => !new RegExp(`(^|,|\\})\\s*\\.${c}\\s*[,{]`, 'm').test(sheets)) && /^\.clock \{/m.test(sheets), 'by a word that no rule of the page takes for its own');
+  const ticking = writes;
+  pass(timed, 10, now + 400_000);
+  ok(writes > ticking && /\[(8:\d\d|7:\d\d)\]/.test((t.report() as { jobs: { lines: string[] }[] }).jobs[1].lines[0]), 'and its clock goes on');
+  // Taken in a conversation, which hides the whole display: its time up begins when it can be seen.
+  const more = viewOf([job({ n: 3 })], [], wp());
+  t.seen = false;
+  pass(more, 30);
+  t.seen = true;
+  pass(more, 4);
+  ok(!away(), 'something that changed while nobody could see it is up when they can');
+  pass(more, 3);
+  ok(away(), 'and goes as ever');
+  t.update(more, at(0), now, true, 'TEST: held by the server', (ms += 250));
+  ok(!away(), 'a word that the jobs are held stays up');
+  t.setFades(false);
+  pass(more, 30);
+  ok(!away(), 'and switched off, all of it is back for good');
 }
 
 Object.assign(TRACKER_TUNE, DEFAULTS);

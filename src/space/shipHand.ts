@@ -8,9 +8,12 @@
 // Here besides: Space and X as the stick hard back and hard forward along the ship's own up, the lean that goes with a turn,
 // the view from behind and from the seat, and the lead on a ship that is turning.
 //
-// INVENTED, every dial of it. Pure: no three, no DOM, nothing allocated. Directions are unit vectors in the world; stick
+// INVENTED, every dial of it. Pure: no three, no DOM. A step makes nothing: a number handed to a call the compiler did not build
+// into its caller, or back from one, is a number made, so what its parts hand one another goes through kept records, and the plain
+// forms beside them (`stepHand`, `leadTurning`) are for whoever isn't stepped every frame. Directions are unit vectors in the world; stick
 // x > 0 turns right, y > 0 noses down, as `flyShip` has them.
-import { newFlight, turnRateAt, type Airframe, type FlightInput, type FlightState, type Q4, type V3 } from './shipFlight.ts';
+import { Kept3 } from '../core/keptRecords.ts';
+import { LEN, RATE, flat, long, newFlight, turnRate, type Airframe, type FlightInput, type FlightNow, type FlightState, type Q4, type V3 } from './shipFlight.ts';
 
 /** The switch and the dials, live through `__debug.shipFlight({...})`. */
 export const SHIP_FLIGHT = {
@@ -49,31 +52,62 @@ export type ShipFlightTune = typeof SHIP_FLIGHT;
 
 const RAD = Math.PI / 180;
 const clamp = (v: number, a: number, b: number): number => (v < a ? a : v > b ? b : v);
-const dot = (a: V3, b: V3): number => a.x * b.x + a.y * b.y + a.z * b.z;
 const set = (o: V3, x: number, y: number, z: number): V3 => {
   o.x = x;
   o.y = y;
   o.z = z;
   return o;
 };
-const copy = (o: V3, a: V3): V3 => set(o, a.x, a.y, a.z);
+function copy(o: V3, a: V3): V3 {
+  o.x = a.x;
+  o.y = a.y;
+  o.z = a.z;
+  return o;
+}
 function unit(o: V3): V3 {
-  const n = Math.hypot(o.x, o.y, o.z) || 1;
-  return set(o, o.x / n, o.y / n, o.z / n);
+  LEN.x = o.x;
+  LEN.y = o.y;
+  LEN.z = o.z;
+  long();
+  const l = LEN.out;
+  const n = l > 0 ? l : 1;
+  o.x /= n;
+  o.y /= n;
+  o.z /= n;
+  return o;
 }
 /** One of a turn's own axes (0 left, 1 up, 2 the nose), in the world. */
 function axisOf(q: Q4, k: 0 | 1 | 2, out: V3): V3 {
-  const { x, y, z, w } = q;
-  if (k === 0) return set(out, 1 - 2 * (y * y + z * z), 2 * (x * y + z * w), 2 * (x * z - y * w));
-  if (k === 1) return set(out, 2 * (x * y - z * w), 1 - 2 * (x * x + z * z), 2 * (y * z + x * w));
-  return set(out, 2 * (x * z + y * w), 2 * (y * z - x * w), 1 - 2 * (x * x + y * y));
+  const x = q.x, y = q.y, z = q.z, w = q.w;
+  if (k === 0) {
+    out.x = 1 - 2 * (y * y + z * z);
+    out.y = 2 * (x * y + z * w);
+    out.z = 2 * (x * z - y * w);
+  } else if (k === 1) {
+    out.x = 2 * (x * y - z * w);
+    out.y = 1 - 2 * (x * x + z * z);
+    out.z = 2 * (y * z + x * w);
+  } else {
+    out.x = 2 * (x * z + y * w);
+    out.y = 2 * (y * z - x * w);
+    out.z = 1 - 2 * (x * x + y * y);
+  }
+  return out;
 }
-/** `v` turned about the unit `k` by `a` (rad), in place. */
-function turn(v: V3, k: V3, a: number): V3 {
-  const c = Math.cos(a);
-  const s = Math.sin(a);
-  const d = dot(k, v) * (1 - c);
-  return unit(set(v, v.x * c + (k.y * v.z - k.z * v.y) * s + k.x * d, v.y * c + (k.z * v.x - k.x * v.z) * s + k.y * d, v.z * c + (k.x * v.y - k.y * v.x) * s + k.z * d));
+/** What the helpers below are asked and answer: an angle (rad), a share; the most the mark may be off the nose and how far it is. */
+const BY = { a: 0.5, share: 0.5, most: 0.5, off: 0.5 };
+/** `v` turned about the unit `k` by `BY.a`, in place. */
+function turn(v: V3, k: V3): V3 {
+  const c = Math.cos(BY.a);
+  const s = Math.sin(BY.a);
+  const d = (k.x * v.x + k.y * v.y + k.z * v.z) * (1 - c);
+  const x = v.x * c + (k.y * v.z - k.z * v.y) * s + k.x * d;
+  const y = v.y * c + (k.z * v.x - k.x * v.z) * s + k.y * d;
+  const z = v.z * c + (k.x * v.y - k.y * v.x) * s + k.z * d;
+  v.x = x;
+  v.y = y;
+  v.z = z;
+  return unit(v);
 }
 
 /** What a pilot's hands are doing, and the flight under them. Kept by the ship they fly, one for as long as they fly it. */
@@ -88,6 +122,8 @@ export interface ShipHand {
   /** How far the mouse has lately moved the mark (rad), dying away: whether the pilot is steering. */
   push: number;
   input: FlightInput;
+  /** What a step is handed (`stepHandOf`): its seconds and the air, the lean and the grip; for the old flight, full stick's rate and how late it answers. And how far the mouse goes across the view (`moveMarkOf`, rad). */
+  now: FlightNow & { grip: number; rate: number; inertia: number; right: number; down: number };
   /** The speed the last step left, so what takes speed off a ship from outside (a wall, a hit) is known. */
   told: number;
   /** Whether the hands were on the stick in the last step: not while a dock's autopilot or a jump has the ship. */
@@ -107,18 +143,19 @@ export interface ShipHand {
 
 const noFrame = (): Airframe => ({ top: 1, boostTop: 1, push: 0, boostPush: 0, brake: 0, corner: 1, turn: 1, pull: 1, wing: 0, hull: 0, airThrust: 0, spaceThrust: 0, lag: 0.3, rollLag: 0.2, roll: 1, limit: 0.4 });
 export const newShipHand = (): ShipHand => ({
-  flight: newFlight(), frame: noFrame(), mark: { x: 0, y: 0, z: 1 }, was: { x: 0, y: 0, z: 1 }, goX: 0, goY: 0, push: 0,
+  flight: newFlight(), frame: noFrame(), mark: new Kept3(0, 0, 1), was: new Kept3(0, 0, 1), goX: 0, goY: 0, push: 0,
   input: { throttle: 0, stickX: 0, stickY: 0, pull: 0, roll: 0, boost: false, drift: false, bank: 0, steer: false },
-  told: 0, stepped: false, on: false, neck: 0, peekX: 0, peekY: 0, sway: { x: 0, y: 0, z: 0 }, shakeT: 0, leadWas: { x: 0, y: 0, z: 1 }, leadOf: null,
+  now: { dt: 0.5, air: 0.5, lean: 0.5, grip: 0.5, rate: 0.5, inertia: 0.5, right: 0.5, down: 0.5 },
+  told: 0, stepped: false, on: false, neck: 0, peekX: 0, peekY: 0, sway: new Kept3(), shakeT: 0, leadWas: new Kept3(0, 0, 1), leadOf: null,
 });
 
-const nose: V3 = { x: 0, y: 0, z: 1 };
-const left: V3 = { x: 1, y: 0, z: 0 };
-const up: V3 = { x: 0, y: 1, z: 0 };
-const spun: V3 = { x: 0, y: 0, z: 0 };
-const a1: V3 = { x: 0, y: 0, z: 0 };
-const a2: V3 = { x: 0, y: 0, z: 0 };
-const a3: V3 = { x: 0, y: 0, z: 0 };
+const nose: V3 = new Kept3(0, 0, 1);
+const left: V3 = new Kept3(1, 0, 0);
+const up: V3 = new Kept3(0, 1, 0);
+const spun: V3 = new Kept3();
+const a1: V3 = new Kept3();
+const a2: V3 = new Kept3();
+const a3: V3 = new Kept3();
 
 /** The mark put on the nose, and everything about it still: a ship taken over, a pointer caught, a jump come out of. */
 export function markAtNose(h: ShipHand, q: Q4): void {
@@ -189,9 +226,21 @@ export function tellHand(h: ShipHand, q: Q4, vel: V3, cruise: number): void {
 
 /** The mouse, in radians across the view: `viewLeft` and `viewUp` are the view's own axes in the world. */
 export function moveMark(h: ShipHand, right: number, down: number, viewLeft: V3, viewUp: V3): void {
-  turn(h.mark, viewUp, -right);
-  turn(h.mark, viewLeft, down);
-  h.push += Math.hypot(right, down);
+  h.now.right = right;
+  h.now.down = down;
+  moveMarkOf(h, viewLeft, viewUp);
+}
+/** The same by what `h.now` holds. */
+export function moveMarkOf(h: ShipHand, viewLeft: V3, viewUp: V3): void {
+  const right = h.now.right, down = h.now.down;
+  BY.a = -right;
+  turn(h.mark, viewUp);
+  BY.a = down;
+  turn(h.mark, viewLeft);
+  LEN.x = right;
+  LEN.y = down;
+  flat();
+  h.push += LEN.out;
 }
 
 /** Near a target's lead, `dir` from the ship, the mark goes along with it. `of`: whose lead it is; null for none. */
@@ -201,44 +250,67 @@ export function holdOn(h: ShipHand, of: unknown, dir: V3, t: ShipFlightTune = SH
     return;
   }
   if (h.leadOf === of && t.hold > 0) {
-    const off = Math.acos(clamp(dot(dir, h.mark), -1, 1)) / RAD;
-    const k = t.hold * clamp((t.holdDeg - off) / Math.max(0.1, t.holdDeg * 0.5), 0, 1);
-    if (k > 0) unit(set(h.mark, h.mark.x + (dir.x - h.leadWas.x) * k, h.mark.y + (dir.y - h.leadWas.y) * k, h.mark.z + (dir.z - h.leadWas.z) * k));
+    const m = h.mark, was = h.leadWas;
+    const off = Math.acos(Math.max(-1, Math.min(1, dir.x * m.x + dir.y * m.y + dir.z * m.z))) / RAD;
+    const k = t.hold * Math.max(0, Math.min(1, (t.holdDeg - off) / Math.max(0.1, t.holdDeg * 0.5)));
+    if (k > 0) {
+      m.x += (dir.x - was.x) * k;
+      m.y += (dir.y - was.y) * k;
+      m.z += (dir.z - was.z) * k;
+      unit(m);
+    }
   }
   copy(h.leadWas, dir);
   h.leadOf = of;
 }
 
-/** The mark kept within the pilot's reach of the nose. */
-function keepNear(h: ShipHand, most: number): number {
+/** The mark kept within the pilot's reach of the nose (`BY.most`), and how far off it that leaves it (`BY.off`). */
+function keepNear(h: ShipHand): void {
   const m = h.mark;
-  const c = clamp(dot(m, nose), -1, 1);
+  const most = BY.most;
+  const c = Math.max(-1, Math.min(1, m.x * nose.x + m.y * nose.y + m.z * nose.z));
   const off = Math.acos(c);
-  if (off <= most) return off;
-  unit(set(a1, m.x - nose.x * c, m.y - nose.y * c, m.z - nose.z * c));
+  BY.off = off;
+  if (off <= most) return;
+  BY.off = most;
+  a1.x = m.x - nose.x * c;
+  a1.y = m.y - nose.y * c;
+  a1.z = m.z - nose.z * c;
+  unit(a1);
   const s = Math.sin(most);
   const k = Math.cos(most);
-  set(m, a1.x * s + nose.x * k, a1.y * s + nose.y * k, a1.z * s + nose.z * k);
-  return most;
+  m.x = a1.x * s + nose.x * k;
+  m.y = a1.y * s + nose.y * k;
+  m.z = a1.z * s + nose.z * k;
 }
 
 /**
- * The stick that brings the nose onto the mark, into `h.input`. `rate` is how fast full stick turns the ship (rad/s), `lag`
- * how late it answers (s), `damp` how firmly it is held back as the nose arrives; `nose`, `left` and `up` are this step's.
+ * The stick that brings the nose onto the mark, into `h.input`. What it is asked (`TO`): how fast the nose goes round to the right
+ * and down now (rad/s), how fast full stick turns the ship, how late it answers (s), how firmly it is held back as the nose
+ * arrives; `nose`, `left` and `up` are this step's, and its seconds are `h.now.dt`.
  */
-function stickTo(h: ShipHand, goRight: number, goDown: number, rate: number, lag: number, damp: number, dt: number, t: ShipFlightTune): void {
+const TO = { right: 0.5, down: 0.5, rate: 0.5, lag: 0.5, damp: 0.5 };
+function stickTo(h: ShipHand, t: ShipFlightTune): void {
+  const goRight = TO.right, goDown = TO.down, rate = TO.rate, lag = TO.lag, damp = TO.damp, dt = h.now.dt;
   const m = h.mark;
-  const r = -dot(m, left);
-  const d = -dot(m, up);
-  const side = Math.hypot(r, d);
-  const off = Math.atan2(side, dot(m, nose));
-  const ux = side > 1e-6 ? r / side : 1;
-  const uy = side > 1e-6 ? d / side : 0;
+  const r = -(m.x * left.x + m.y * left.y + m.z * left.z);
+  const d = -(m.x * up.x + m.y * up.y + m.z * up.z);
+  LEN.x = r;
+  LEN.y = d;
+  flat();
+  const side = LEN.out;
+  const off = Math.atan2(side, m.x * nose.x + m.y * nose.y + m.z * nose.z);
+  let ux = 1;
+  let uy = 0;
+  if (side > 1e-6) {
+    ux = r / side;
+    uy = d / side;
+  }
   // How fast the mark itself is going round, eased.
   const k = Math.min(1, dt / 0.07);
-  set(a1, (m.x - h.was.x) / dt, (m.y - h.was.y) / dt, (m.z - h.was.z) / dt);
-  h.goX += (-dot(a1, left) - h.goX) * k;
-  h.goY += (-dot(a1, up) - h.goY) * k;
+  const gx = (m.x - h.was.x) / dt, gy = (m.y - h.was.y) / dt, gz = (m.z - h.was.z) / dt;
+  h.goX += (-(gx * left.x + gy * left.y + gz * left.z) - h.goX) * k;
+  h.goY += (-(gx * up.x + gy * up.y + gz * up.z) - h.goY) * k;
   copy(h.was, m);
   // As fast as it can go and still stop on the mark; close in, a share of what is left.
   const far = Math.sqrt(2 * 0.62 * (rate / lag) * off);
@@ -250,7 +322,10 @@ function stickTo(h: ShipHand, goRight: number, goDown: number, rate: number, lag
   const g = damp * t.keen;
   let x = (wx + (wx - goRight) * g) / rate;
   let y = (wy + (wy - goDown) * g) / rate;
-  const n = Math.hypot(x, y);
+  LEN.x = x;
+  LEN.y = y;
+  flat();
+  const n = LEN.out;
   if (n > 1) {
     x /= n;
     y /= n;
@@ -264,44 +339,78 @@ function stickTo(h: ShipHand, goRight: number, goDown: number, rate: number, lag
  * held (`pull` 1 or -1), the mark going round with the nose. The ship's attitude is `h.flight.q`. `roll` is A and D.
  */
 export function stepHand(h: ShipHand, dt: number, air: number, pull: number, roll: number, grip: number, t: ShipFlightTune = SHIP_FLIGHT): void {
+  h.now.dt = dt;
+  h.now.air = air;
+  h.now.grip = grip;
+  h.input.pull = pull;
+  h.input.roll = roll;
+  stepHandOf(h, t);
+}
+/** The same by what `h.now` and `h.input`'s `pull` and `roll` hold. */
+export function stepHandOf(h: ShipHand, t: ShipFlightTune = SHIP_FLIGHT): void {
   const s = h.flight;
   const f = h.frame;
   const i = h.input;
+  const dt = h.now.dt, air = h.now.air, pull = i.pull, roll = i.roll;
   h.stepped = true;
   axisOf(s.q, 2, nose);
-  i.pull = pull;
-  i.roll = roll;
   if (pull) {
     // The stick hard over along the ship's own up. The mark is carried to where the nose would come to rest, and what of it
     // was off to a side dies away, so letting go leaves the ship pointing where it is.
     axisOf(s.q, 1, up);
     axisOf(s.q, 0, left);
     const m = h.mark;
-    const side = clamp(Math.atan2(-dot(m, left), dot(m, nose)), -0.6, 0.6) * Math.exp(-dt / 0.5);
-    const on = Math.tan(clamp(s.spin.x * (f.lag * 0.6 + 0.05), -0.6, 0.6));
+    const side = Math.max(-0.6, Math.min(0.6, Math.atan2(-(m.x * left.x + m.y * left.y + m.z * left.z), m.x * nose.x + m.y * nose.y + m.z * nose.z))) * Math.exp(-dt / 0.5);
+    const on = Math.tan(Math.max(-0.6, Math.min(0.6, s.spin.x * (f.lag * 0.6 + 0.05))));
     const ts = Math.tan(side);
-    unit(set(m, nose.x - left.x * ts - up.x * on, nose.y - left.y * ts - up.y * on, nose.z - left.z * ts - up.z * on));
+    m.x = nose.x - left.x * ts - up.x * on;
+    m.y = nose.y - left.y * ts - up.y * on;
+    m.z = nose.z - left.z * ts - up.z * on;
+    unit(m);
     copy(h.was, m);
     h.goX = h.goY = h.push = 0;
-    i.stickX = clamp(side * 3, -1, 1);
+    i.stickX = Math.max(-1, Math.min(1, side * 3));
     i.stickY = 0;
     i.bank = 0;
     i.steer = false;
     return;
   }
   // The stick is read in the view's own directions, which the ship leans in.
-  const d = dot(s.up, nose);
-  unit(set(up, s.up.x - nose.x * d, s.up.y - nose.y * d, s.up.z - nose.z * d));
-  set(left, up.y * nose.z - up.z * nose.y, up.z * nose.x - up.x * nose.z, up.x * nose.y - up.y * nose.x);
-  const off = keepNear(h, t.reachDeg * RAD);
-  const rate = Math.max(0.15, turnRateAt(f, Math.max(20, Math.hypot(s.vel.x, s.vel.y, s.vel.z)), air, grip));
+  const u = s.up;
+  const d = u.x * nose.x + u.y * nose.y + u.z * nose.z;
+  up.x = u.x - nose.x * d;
+  up.y = u.y - nose.y * d;
+  up.z = u.z - nose.z * d;
+  unit(up);
+  left.x = up.y * nose.z - up.z * nose.y;
+  left.y = up.z * nose.x - up.x * nose.z;
+  left.z = up.x * nose.y - up.y * nose.x;
+  BY.most = t.reachDeg * RAD;
+  keepNear(h);
+  const off = BY.off;
+  LEN.x = s.vel.x;
+  LEN.y = s.vel.y;
+  LEN.z = s.vel.z;
+  long();
+  RATE.v = Math.max(20, LEN.out);
+  RATE.air = air;
+  RATE.grip = h.now.grip;
+  turnRate(f);
+  const rate = Math.max(0.15, RATE.out);
   axisOf(s.q, 0, a2);
   axisOf(s.q, 1, a3);
-  set(spun, a2.x * s.spin.x + a3.x * s.spin.y, a2.y * s.spin.x + a3.y * s.spin.y, a2.z * s.spin.x + a3.z * s.spin.y);
-  stickTo(h, -dot(spun, up), dot(spun, left), rate, f.lag + 0.14 + Math.max(0, f.lag - 0.25) * 1.6, air > 0.5 ? 2.4 : 1.6, dt, t);
+  spun.x = a2.x * s.spin.x + a3.x * s.spin.y;
+  spun.y = a2.y * s.spin.x + a3.y * s.spin.y;
+  spun.z = a2.z * s.spin.x + a3.z * s.spin.y;
+  TO.right = -(spun.x * up.x + spun.y * up.y + spun.z * up.z);
+  TO.down = spun.x * left.x + spun.y * left.y + spun.z * left.z;
+  TO.rate = rate;
+  TO.lag = f.lag + 0.14 + Math.max(0, f.lag - 0.25) * 1.6;
+  TO.damp = air > 0.5 ? 2.4 : 1.6;
+  stickTo(h, t);
   // It leans by how far there is still to turn, and a roll by hand stays until the mouse is used.
   const m = h.mark;
-  const r = Math.atan2(-dot(m, left), dot(m, nose));
+  const r = Math.atan2(-(m.x * left.x + m.y * left.y + m.z * left.z), m.x * nose.x + m.y * nose.y + m.z * nose.z);
   if (roll) h.push = 0;
   h.push *= Math.exp(-dt / 1.5);
   i.steer = h.push > 3 * RAD && off > 2.5 * RAD;
@@ -310,13 +419,26 @@ export function stepHand(h: ShipHand, dt: number, air: number, pull: number, rol
 
 /** The same hand over the old flight, which has a slow ship: the nose to the mark by its own yaw and pitch. Full stick is `rate`. */
 export function stepHandSlow(h: ShipHand, q: Q4, spin: V3, rate: number, inertia: number, dt: number, t: ShipFlightTune = SHIP_FLIGHT): void {
+  h.now.rate = rate;
+  h.now.inertia = inertia;
+  h.now.dt = dt;
+  stepHandSlowOf(h, q, spin, t);
+}
+/** The same by what `h.now` holds. */
+export function stepHandSlowOf(h: ShipHand, q: Q4, spin: V3, t: ShipFlightTune = SHIP_FLIGHT): void {
   h.stepped = true;
   axisOf(q, 2, nose);
   axisOf(q, 0, left);
   axisOf(q, 1, up);
-  keepNear(h, t.reachDeg * RAD);
+  BY.most = t.reachDeg * RAD;
+  keepNear(h);
   h.push = 0;
-  stickTo(h, -spin.y, spin.x, rate, Math.max(0.05, inertia), 1.05, dt, t);
+  TO.right = -spin.y;
+  TO.down = spin.x;
+  TO.rate = h.now.rate;
+  TO.lag = Math.max(0.05, h.now.inertia);
+  TO.damp = 1.05;
+  stickTo(h, t);
 }
 
 /** How much of `bankDeg` a hull takes: one with people walking about in it keeps nearer level. `length` in metres. */
@@ -327,64 +449,116 @@ export const leanShare = (length: number, heavy: boolean): number => (length > 6
 /** A view: its place from the ship's in the world (m), and the way it looks and its up in the world. */
 export interface ShipLook { way: V3; up: V3 }
 
-/** Looks from `n` part of the way (0..1) toward the mark. */
-function toward(h: ShipHand, n: V3, share: number, out: V3): V3 {
-  const c = clamp(dot(n, h.mark), -1, 1);
-  const off = Math.acos(c);
+/** Looks from `n` part of the way (`BY.share`, 0..1) toward the mark. */
+function toward(h: ShipHand, n: V3, out: V3): V3 {
+  const m = h.mark;
+  const off = Math.acos(Math.max(-1, Math.min(1, n.x * m.x + n.y * m.y + n.z * m.z)));
   copy(out, n);
   if (off < 1e-4 || off > 3.1) return out;
-  unit(set(a1, n.y * h.mark.z - n.z * h.mark.y, n.z * h.mark.x - n.x * h.mark.z, n.x * h.mark.y - n.y * h.mark.x));
-  return turn(out, a1, off * share);
+  a1.x = n.y * m.z - n.z * m.y;
+  a1.y = n.z * m.x - n.x * m.z;
+  a1.z = n.x * m.y - n.y * m.x;
+  unit(a1);
+  BY.a = off * BY.share;
+  return turn(out, a1);
 }
 
 /** Where the view from behind wants to look: partly the way the ship goes, partly at the mark, near level while the ship leans in it. */
 export function lookBehind(h: ShipHand, out: ShipLook, t: ShipFlightTune = SHIP_FLIGHT): void {
   const s = h.flight;
   axisOf(s.q, 2, nose);
-  const v = Math.hypot(s.vel.x, s.vel.y, s.vel.z);
-  copy(out.way, nose);
-  if (v > 15) unit(set(out.way, nose.x + (s.vel.x / v) * 0.35, nose.y + (s.vel.y / v) * 0.35, nose.z + (s.vel.z / v) * 0.35));
-  copy(a2, out.way);
-  toward(h, a2, t.lead, out.way);
+  LEN.x = s.vel.x;
+  LEN.y = s.vel.y;
+  LEN.z = s.vel.z;
+  long();
+  const v = LEN.out;
+  const way = out.way;
+  copy(way, nose);
+  if (v > 15) {
+    way.x = nose.x + (s.vel.x / v) * 0.35;
+    way.y = nose.y + (s.vel.y / v) * 0.35;
+    way.z = nose.z + (s.vel.z / v) * 0.35;
+    unit(way);
+  }
+  copy(a2, way);
+  BY.share = t.lead;
+  toward(h, a2, way);
   axisOf(s.q, 1, a3);
-  unit(set(out.up, s.up.x + (a3.x - s.up.x) * 0.28, s.up.y + (a3.y - s.up.y) * 0.28, s.up.z + (a3.z - s.up.z) * 0.28));
+  out.up.x = s.up.x + (a3.x - s.up.x) * 0.28;
+  out.up.y = s.up.y + (a3.y - s.up.y) * 0.28;
+  out.up.z = s.up.z + (a3.z - s.up.z) * 0.28;
+  unit(out.up);
 }
 
 /**
  * The seat's view: the hull's own frame, with the head on a neck. It tilts a little toward the horizon as a pilot's does,
- * looks a little into the turn, and is pushed to the outside of it (`h.sway`, metres in the hull's frame, x left).
+ * looks a little into the turn, and is pushed to the outside of it (`h.sway`, metres in the hull's frame, x left). Where the
+ * hands have let the ship go (`flying` false, `restHead`) all three ease back to nothing at the same rates, so the view never
+ * jumps where one flight hands it to the other.
  */
-export function lookFromSeat(h: ShipHand, dt: number, out: ShipLook, t: ShipFlightTune = SHIP_FLIGHT): void {
+export function lookFromSeat(h: ShipHand, dt: number, out: ShipLook, t: ShipFlightTune = SHIP_FLIGHT, flying = true): void {
   const s = h.flight;
+  const look = flying ? t.look : 0;
   axisOf(s.q, 2, nose);
   axisOf(s.q, 1, up);
   axisOf(s.q, 0, left);
   // How far the hull is rolled from the view's own up.
-  const d = dot(s.up, nose);
-  unit(set(a2, s.up.x - nose.x * d, s.up.y - nose.y * d, s.up.z - nose.z * d));
-  const rolled = Math.atan2(-dot(a2, left), dot(a2, up));
+  const u = s.up;
+  const d = u.x * nose.x + u.y * nose.y + u.z * nose.z;
+  a2.x = u.x - nose.x * d;
+  a2.y = u.y - nose.y * d;
+  a2.z = u.z - nose.z * d;
+  unit(a2);
+  const rolled = Math.atan2(-(a2.x * left.x + a2.y * left.y + a2.z * left.z), a2.x * up.x + a2.y * up.y + a2.z * up.z);
   const most = t.tiltDeg * RAD;
-  const want = most > 0 && Math.abs(rolled) < 1.9 ? most * Math.tanh((rolled * 0.55) / most) : 0;
+  const want = flying && most > 0 && Math.abs(rolled) < 1.9 ? most * Math.tanh((rolled * 0.55) / most) : 0;
   h.neck += (want - h.neck) * (1 - Math.exp(-dt / 0.14));
   // The look is eased in the hull's own frame, so the ship's turning doesn't drag it.
   const m = h.mark;
   const e = 1 - Math.exp(-dt / 0.1);
-  const mz = dot(m, nose);
-  const mx = Math.atan2(dot(m, left), mz);
-  const my = Math.atan2(dot(m, up), Math.hypot(dot(m, left), mz));
-  h.peekX += (mx * t.look - h.peekX) * e;
-  h.peekY += (my * t.look - h.peekY) * e;
+  const mz = m.x * nose.x + m.y * nose.y + m.z * nose.z;
+  const ml = m.x * left.x + m.y * left.y + m.z * left.z;
+  const mx = Math.atan2(ml, mz);
+  LEN.x = ml;
+  LEN.y = mz;
+  flat();
+  const my = Math.atan2(m.x * up.x + m.y * up.y + m.z * up.z, LEN.out);
+  h.peekX += (mx * look - h.peekX) * e;
+  h.peekY += (my * look - h.peekY) * e;
   const tx = Math.tan(clamp(h.peekX, -1, 1));
   const ty = Math.tan(clamp(h.peekY, -1, 1));
-  unit(set(out.way, nose.x + left.x * tx + up.x * ty, nose.y + left.y * tx + up.y * ty, nose.z + left.z * tx + up.z * ty));
+  out.way.x = nose.x + left.x * tx + up.x * ty;
+  out.way.y = nose.y + left.y * tx + up.y * ty;
+  out.way.z = nose.z + left.z * tx + up.z * ty;
+  unit(out.way);
   copy(out.up, up);
-  turn(out.up, nose, h.neck);
+  BY.a = h.neck;
+  turn(out.up, nose);
   const pull = Math.max(1, h.frame.pull);
   const g = 1 - Math.exp(-dt / 0.16);
-  h.sway.x += (clamp((-dot(s.acc, left) / pull) * t.sway * 1.7, -2 * t.sway, 2 * t.sway) - h.sway.x) * g;
-  h.sway.y += (clamp((-dot(s.acc, up) / pull) * t.sway * 0.9, -t.sway, t.sway * 0.7) - h.sway.y) * g;
+  if (!flying) {
+    h.sway.x -= h.sway.x * g;
+    h.sway.y -= h.sway.y * g;
+    h.sway.z -= h.sway.z * g;
+    return;
+  }
+  const a = s.acc;
+  h.sway.x += (clamp((-(a.x * left.x + a.y * left.y + a.z * left.z) / pull) * t.sway * 1.7, -2 * t.sway, 2 * t.sway) - h.sway.x) * g;
+  h.sway.y += (clamp((-(a.x * up.x + a.y * up.y + a.z * up.z) / pull) * t.sway * 0.9, -t.sway, t.sway * 0.7) - h.sway.y) * g;
   h.sway.z += (clamp(-s.burn * t.sway * 0.9, -t.sway, t.sway) - h.sway.z) * g;
 }
+
+/** The view's own frame where the hands do not fly the ship (slow, in a hit's moment): the hull's, at the attitude `q`. */
+export function restHead(h: ShipHand, q: Q4): void {
+  const s = h.flight;
+  s.q.x = q.x;
+  s.q.y = q.y;
+  s.q.z = q.z;
+  s.q.w = q.w;
+  axisOf(q, 1, s.up);
+}
+/** Whether the seat's view still stands off the hull's own frame by anything an eye would see (a tenth of a degree, a millimetre). */
+export const headTurned = (h: ShipHand): boolean => Math.abs(h.neck) + Math.abs(h.peekX) + Math.abs(h.peekY) > 0.0017 || Math.abs(h.sway.x) + Math.abs(h.sway.y) + Math.abs(h.sway.z) > 0.001;
 
 /** The shake, as two small turns of the view (rad, about its own right and up): at the edge of the hull's pull, and on the boost. */
 export function shakeOf(h: ShipHand, dt: number, out: { x: number; y: number }, t: ShipFlightTune = SHIP_FLIGHT): void {
@@ -403,27 +577,54 @@ export function shakeOf(h: ShipHand, dt: number, out: { x: number; y: number }, 
  * The point from the shooter goes into `out`; answers the seconds a bolt takes, or null when it never gets there.
  */
 export function leadTurning(rel: V3, vel: V3, acc: V3, own: V3, speed: number, share: number, out: V3): number | null {
-  const v2 = dot(vel, vel);
+  LEAD.speed = speed;
+  LEAD.share = share;
+  leadTurningOf(rel, vel, acc, own, out);
+  return Number.isNaN(LEAD.time) ? null : LEAD.time;
+}
+/** The bolt's speed and how much of the turn is followed, and the seconds the bolt takes: NaN when it never gets there. */
+export const LEAD = { speed: 0.5, share: 0.5, time: 0.5 };
+/** `leadTurning` through that record. */
+export function leadTurningOf(rel: V3, vel: V3, acc: V3, own: V3, out: V3): void {
+  const speed = LEAD.speed, share = LEAD.share;
+  const v2 = vel.x * vel.x + vel.y * vel.y + vel.z * vel.z;
   const v = Math.sqrt(v2);
   // What of its acceleration turns it, and how fast that takes it round.
-  const k = v2 > 1 ? dot(acc, vel) / v2 : 0;
+  const k = v2 > 1 ? (acc.x * vel.x + acc.y * vel.y + acc.z * vel.z) / v2 : 0;
   const ax = acc.x - vel.x * k;
   const ay = acc.y - vel.y * k;
   const az = acc.z - vel.z * k;
-  const a = Math.hypot(ax, ay, az) * share;
+  LEN.x = ax;
+  LEN.y = ay;
+  LEN.z = az;
+  long();
+  const a = LEN.out * share;
   const w = v > 1 ? a / v : 0;
   const n = a > 1e-3 ? (v * share) / a : 0;
-  let t = Math.hypot(rel.x, rel.y, rel.z) / speed;
+  LEN.x = rel.x;
+  LEN.y = rel.y;
+  LEN.z = rel.z;
+  long();
+  let t = LEN.out / speed;
   for (let i = 0; i < 9; i++) {
     const r = Math.min(w * t, 2.2);
     const on = w > 1e-3 ? Math.sin(r) / w : t;
     const aside = w > 1e-3 ? (1 - Math.cos(r)) / w : 0;
-    set(out, rel.x + vel.x * on + ax * n * aside - own.x * t, rel.y + vel.y * on + ay * n * aside - own.y * t, rel.z + vel.z * on + az * n * aside - own.z * t);
-    const s = Math.hypot(out.x, out.y, out.z) / speed;
-    if (s > 8) return null;
+    out.x = rel.x + vel.x * on + ax * n * aside - own.x * t;
+    out.y = rel.y + vel.y * on + ay * n * aside - own.y * t;
+    out.z = rel.z + vel.z * on + az * n * aside - own.z * t;
+    LEN.x = out.x;
+    LEN.y = out.y;
+    LEN.z = out.z;
+    long();
+    const s = LEN.out / speed;
+    if (s > 8) {
+      LEAD.time = Number.NaN;
+      return;
+    }
     t += (s - t) * 0.85;
   }
-  return t;
+  LEAD.time = t;
 }
 
 /** What `__debug.shipFlight` sets: any of the dials, by name; numbers must be finite. Answers them all. */

@@ -41,6 +41,7 @@ const HUD_KEYS = [
   ['hudArcs', 'boolean'],
   ['hudMessages', 'boolean'],
   ['hudMessageLines', 'number'],
+  ['hudNewsLines', 'number'],
   ['hudFullPrompts', 'boolean'],
   // The story's: the minimap, its reach and which way is up, and the waypoints' marks on foot and in flight.
   ['hudMinimap', 'boolean'],
@@ -50,6 +51,7 @@ const HUD_KEYS = [
   ['hudWaypointMarksInFlight', 'boolean'],
   // The jobs followed, on foot and in flight.
   ['hudTracker', 'boolean'],
+  ['hudTrackerFade', 'boolean'],
   ['hudTrackerInFlight', 'boolean'],
   // The interface rewrite's first wave: the corner's three readouts, and where the block stands and how Force meets health.
   ['hudFps', 'boolean'],
@@ -126,6 +128,14 @@ const HUD_KEYS = [
   const written = JSON.parse(bag.get('swg.settings') ?? '{}') as Record<string, unknown>;
   ok(!('hudDpr' in written), 'a key at its default is not written to storage');
   ok(written.hudScale === 1.25, 'a key away from its default is');
+
+  // The hologram display's own count of lines: three, unless a count was chosen by hand while there was one for both.
+  ok(DEFAULT_SETTINGS.hudNewsLines === 3 && back.hudNewsLines === 3, 'the new display has three lines, whatever the classic one is set to since');
+  bag.set('swg.settings', JSON.stringify({ hudMessageLines: 5 }));
+  const older = loadSettings();
+  ok(older.hudNewsLines === 5, "a count set by hand before the new display had its own is the player's, and stands there too");
+  saveSettings({ ...older, hudNewsLines: 3 });
+  ok(loadSettings().hudNewsLines === 3 && loadSettings().hudMessageLines === 5, 'and three chosen after that stays three, though it is what it starts at');
 
   // A value of the wrong kind is dropped rather than taken: this is the failure the type check is for.
   bag.set('swg.settings', JSON.stringify({ hudScale: 'large', hudArcs: 1, hudMessages: 'yes' }));

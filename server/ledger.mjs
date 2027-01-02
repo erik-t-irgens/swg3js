@@ -89,6 +89,8 @@ export const GEAR_VERSION = 1;
  * rack, and carried gear (the grapple's rig), which is ours and comes out of no pack.
  */
 const KINDS = ['wear', 'weapon', 'gear'];
+/** The grapple's rig, the one piece of carried gear there is (`src/core/inventory.ts` names it for the browser). */
+const GRAPPLE_RIG = 'grapple_rig';
 /** What a browser may ask about its own list. */
 const DOES = ['list', 'get', 'add', 'drop', 'using', 'tint'];
 /** The steps of a trade a browser may ask for. */
@@ -655,8 +657,12 @@ export class Ledger {
    * this character already has is the same thing (`already`, `same`), never a second row. Unnamed --
    * a browser built before things had names, or a job's reward paid here -- it is today's rule: make
    * sure there is one, so a second of something the character already has is not a second row.
+   *
+   * `shut` is why nothing new may be made this way (a server that keeps the developer's tools to its admin, tools.mjs): the
+   * refusal's words. The grapple's rig alone is let through, for somebody who has none, since that is how an honest browser asks for
+   * the one a newcomer starts with (`Equipment.gearFromList`).
    */
-  add(character, kind, what, got = 0, { thing = '', tint = undefined, tintAt = 0 } = {}) {
+  add(character, kind, what, got = 0, { thing = '', tint = undefined, tintAt = 0, shut = '' } = {}) {
     if (!character || !KINDS.includes(kind) || !cleanItemId(what)) return { ok: false, why: 'that is not a thing to own' };
     const mine = this.owned(character);
     const name = cleanThing(thing);
@@ -667,6 +673,7 @@ export class Ledger {
       const had = this.rowFor(character, kind, what);
       if (had) return { ok: true, row: rowOf(had), already: true };
     }
+    if (shut && (kind !== 'gear' || what !== GRAPPLE_RIG || this.rowFor(character, kind, what))) return { ok: false, why: shut };
     if ((mine?.size ?? 0) >= this.tuning.items) return { ok: false, why: `a character carries ${this.tuning.items} things` };
     if (this.rows.size >= this.tuning.rows) return { ok: false, why: 'this server is holding as many things as it can' };
     const id = this.mint();

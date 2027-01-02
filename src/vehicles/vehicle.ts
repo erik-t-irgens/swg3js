@@ -18,8 +18,9 @@ import { HIT_CRASH, HIT_SCRAPE } from './raceMath.ts';
 import { shellOf, solidParts, type SolidPart } from './hullShapes.ts';
 import { forgetShell, insideShell, SHELL_FLAGS, SHELL_STILL, SHELLED, shellOn, shutIn, shutInBy, type Shelled } from './shells.ts';
 import { WAY_ROW, WayIn } from './wayIn.ts';
-import { FLIGHT_TUNE, airframe, stepFlight } from '../space/shipFlight.ts';
-import { SHIP_FLIGHT, leanShare, markAtNose, slowHand, stepHand, stepHandSlow, takeShip, tellHand, turnHand, type ShipHand } from '../space/shipHand.ts';
+import { FLIGHT_TUNE, airframe, stepFlightOf } from '../space/shipFlight.ts';
+import { SHIP_FLIGHT, leanShare, markAtNose, slowHand, stepHandOf, stepHandSlowOf, takeShip, tellHand, turnHand, type ShipFlightTune, type ShipHand } from '../space/shipHand.ts';
+import { BIG_SHIP } from './shipSize.ts';
 
 /**
  * A vehicle's hull meets everything but the ground: the springs hold it off the terrain from
@@ -119,6 +120,9 @@ export interface DriveInput {
   hand?: ShipHand;
   pull?: number;
   drift?: boolean;
+  /** A computer pilot's (src/space/pilotHand.ts): the share of the hull's turn it dares (absent: all of it), and the dials it flies by (absent: the player's, `SHIP_FLIGHT`). */
+  share?: number;
+  tune?: ShipFlightTune;
 }
 
 export interface VehicleSpec {
@@ -151,6 +155,8 @@ export interface VehicleSpec {
   animal: boolean;
   /** A starship: flies free of the ground once it has speed (a first flight model), lands as a flyer. */
   ship?: boolean;
+  /** A big ship, by `isBigShip` (shipSize.ts): it handles, and is strong, as a freighter and not as a fighter. */
+  big?: boolean;
   /** A ship's turning inertia: seconds for a turn to build up or die away after the stick moves. */
   inertia?: number;
   /** Where the rider sits, in the model's frame. */
@@ -228,9 +234,9 @@ export function isHoverCar(name: string): boolean {
 /**
  * The handling for a kind, sized to a model's bounds; `animal` marks a ground vehicle that is a mount rather than a
  * machine, and `hoverCar` says whether a flyer is a hover car or an aircraft (the garage's table, `vehicleKinds.ts`;
- * left out, the name decides, as it always did).
+ * left out, the name decides, as it always did). `big` says whether a ship is a big one (`isBigShip`; left out, its length does).
  */
-export function specFor(kind: VehicleKind, id: string, label: string, bounds: VehicleSpec['bounds'], { animal = false, hoverCar: hoverCarSaid }: { animal?: boolean; hoverCar?: boolean } = {}): VehicleSpec {
+export function specFor(kind: VehicleKind, id: string, label: string, bounds: VehicleSpec['bounds'], { animal = false, hoverCar: hoverCarSaid, big: bigSaid }: { animal?: boolean; hoverCar?: boolean; big?: boolean } = {}): VehicleSpec {
   const length = bounds.max[2] - bounds.min[2];
   const height = bounds.max[1] - bounds.min[1];
   const seat: [number, number, number] = [0, bounds.min[1] + height * 0.62, -length * 0.08];
@@ -270,12 +276,13 @@ export function specFor(kind: VehicleKind, id: string, label: string, bounds: Ve
     case 'ship': {
       // Sized by length: a fighter is nimble, a freighter ponderous. Speeds are what the ground can
       // show; space flight is for later.
-      const big = length > 18;
+      const big = bigSaid ?? length > BIG_SHIP;
       // A pack's bounds may carry their corners swapped (the BOX lesson), so the size is taken as a magnitude.
       const turnShare = big ? bigShipTurnShare(Math.max(Math.abs(length), Math.abs(height))) : 1;
       return {
         ...base,
         ship: true,
+        big,
         inertia: big ? 1.4 : 0.55,
         mass: big ? 40000 : 9000,
         hover: 1.5,
@@ -386,6 +393,8 @@ const AIR_DRAG = 0.12;
  */
 const SCRAPE_LEAST = 1;
 const AIR_TAKES = AIR_DRAG * FIXED_DT;
+/** Further than this between two frames (m) a hovering ship was put there and did not go there: the most steps a frame takes (4) at 90 m/s. */
+const DRAWN_ON = 6;
 /**
  * A ship is held short (`heldShort`) when it went less than this share of what it was told to in a step (it meets the thing somewhere
  * along that step, and by the next has none of it left), and its turn waits so many steps before it is turned for one again: the
@@ -978,8 +987,17 @@ export class Vehicle {
   private readonly holdQuat = new THREE.Quaternion();
   /** The speed a held hull is said to move at, for whatever reads `speed` (the camera, the sounds): 0 for a hull held still. */
   private holdSpeed = 0;
-  /** Drawn this frame between the physics' steps and not at its body's place (the race drive's grip handling). */
+  /** Drawn this frame between the physics' steps and not at its body's place (the race drive's grip handling, a hovering ship). */
   between = false;
+  /** The last two places the steps put a hovering ship's body at, how many steps apart, and the step of the later (`drawBetween`). */
+  private readonly stepFrom = new THREE.Vector3();
+  private readonly stepFromQ = new THREE.Quaternion();
+  private readonly stepTo = new THREE.Vector3();
+  private readonly stepToQ = new THREE.Quaternion();
+  private stepsApart = 1;
+  private stepOf = -1;
+  /** It was drawn so on the last frame. */
+  private wasBetween = false;
   /** Whether something holds the hull at a pose of its own (a landing, and later a dock or a carrier). */
   get holding(): boolean {
     return this.holdOn;
@@ -1625,6 +1643,18 @@ export class Vehicle {
   /** The middle of the hull in the world, as it is drawn: `pos` is the model's own nought, which is at its underside. */
   middle(out: THREE.Vector3): THREE.Vector3 {
     return out.copy(this.centre).applyQuaternion(this.group.quaternion).add(this.group.position);
+  }
+
+  /**
+   * The way it goes and how fast, in the world (m/s), which is not the way its nose points: a ship flown by pointing slides up to
+   * thirty degrees off it in a hard turn, and one that was struck goes where the blow sent it. A ship in flight goes as it was last
+   * told to, which is read here and not asked of the engine, whose answer makes three numbers a call (a fight asks for every ship
+   * about every ship). A hull held at a pose stands still to the engine, and is going at the speed its holder says.
+   */
+  going(out: THREE.Vector3): THREE.Vector3 {
+    if (this.commandedValid) return out.copy(this.commanded);
+    if (this.holdOn) return out.set(0, 0, 1).applyQuaternion(this.group.quaternion).multiplyScalar(this.speed);
+    return this.body.linvel(out) as THREE.Vector3;
   }
 
   /** The foot's place in the world now (the hull's pose times the foot), with the hull's turn `q`. */
@@ -3115,6 +3145,8 @@ export class Vehicle {
     body.setAngvel(tmp2.multiplyScalar(share), true);
     this.pos.set(t.x, t.y, t.z);
     q.copy(r as THREE.Quaternion);
+    // The attitude goes with the hull: the view from a ship in the air is placed by it, and would stand in the cabin as it was held.
+    this.attitude.copy(q);
     this.speed = tmp.dot(fwd.set(0, 0, 1).applyQuaternion(q));
     this.cruise = 0;
     this.endScrape();
@@ -3273,6 +3305,7 @@ export class Vehicle {
     body.setAngvel({ x: 0, y: 0, z: 0 }, true);
     this.attitude.copy(quaternion);
     this.pos.copy(pos);
+    this.between = false;
     // The drawn hull, its rooms and anything framed on it follow at once, not on the next update.
     this.group.position.copy(pos);
     this.group.quaternion.copy(quaternion);
@@ -3353,6 +3386,11 @@ export class Vehicle {
     return out.set(r.x, r.y, r.z, r.w);
   }
 
+  /** The turn it is drawn at: its body's, but where it is drawn between the physics' steps (`between`). For whoever is seated in the picture of it. */
+  drawnTurn(out: THREE.Quaternion): THREE.Quaternion {
+    return this.between ? out.copy(this.group.quaternion) : this.quaternion(out);
+  }
+
   /**
    * Turn a standing hull to face a heading, upright: the body, the flight attitude and the drawn group
    * together. For the moment a vehicle is stood (a ship turned along the room it was spawned in); it is
@@ -3365,6 +3403,7 @@ export class Vehicle {
     this.body.setRotation({ x: q.x, y: q.y, z: q.z, w: q.w }, true);
     this.body.setAngvel(STILL, true);
     this.attitude.copy(q);
+    this.between = false;
     this.group.quaternion.copy(q);
     this.group.updateMatrixWorld(true);
   }
@@ -3415,6 +3454,7 @@ export class Vehicle {
     this.scraped = keptScrape;
     this.keptHit = 0;
     this.keptScrape = false;
+    this.wasBetween = this.between;
     this.between = false;
     this.idle = physics.steps === this.steppedAt;
     this.ran = Math.max(1, physics.steps - this.steppedAt);
@@ -3907,9 +3947,58 @@ export class Vehicle {
       if (HOVER_TUNE.easeCap) this.prevVel.set(lv.x * sc, lv.y, lv.z * sc);
     }
 
-    this.group.position.copy(this.pos);
-    this.group.quaternion.copy(q);
+    if (s.ship) this.drawBetween(physics);
+    else {
+      this.group.position.copy(this.pos);
+      this.group.quaternion.copy(q);
+    }
     this.onUpdate?.(dt, this, drive);
+  }
+
+  /**
+   * A hovering ship drawn between the last two places the physics' steps put its body at. Hovering, lifting off and coming down
+   * its springs and its turn are the engine's, which moves it on whole sixtieths of a second, while in flight it is turned on
+   * every frame; and its pilot's eye is fixed in it. So on a screen faster than sixty the whole world outside the glass stood
+   * still on every other frame and jumped by two frames' worth on the next (0.9 degrees in a turn), which an eye sees as
+   * everything twice. Drawn one step behind, from place to place by the time the steps have left over, it goes evenly at any rate.
+   * `pos` and the body stay the engine's. Not drawn so on the last frame, it begins where it stands.
+   */
+  private drawBetween(physics: Physics): void {
+    const g = this.group;
+    const at = physics.steps;
+    const from = this.stepFrom;
+    const to = this.stepTo;
+    const apart = at - this.stepOf;
+    const dx = this.pos.x - to.x;
+    const dy = this.pos.y - to.y;
+    const dz = this.pos.z - to.z;
+    // Put somewhere else between two frames, or not stepped for longer than a slow frame takes: nothing to go on from.
+    if (!this.wasBetween || apart < 0 || apart > 8 || dx * dx + dy * dy + dz * dz > DRAWN_ON * DRAWN_ON) {
+      from.copy(this.pos);
+      this.stepFromQ.copy(q);
+      to.copy(this.pos);
+      this.stepToQ.copy(q);
+      this.stepsApart = 1;
+    } else if (apart > 0) {
+      from.copy(to);
+      this.stepFromQ.copy(this.stepToQ);
+      to.copy(this.pos);
+      this.stepToQ.copy(q);
+      this.stepsApart = apart;
+    }
+    this.stepOf = at;
+    this.between = true;
+    const k = (this.stepsApart - 1 + physics.behind / FIXED_DT) / this.stepsApart;
+    // (At rest it is left at the very numbers of its body, so nothing of it is taken for moved.)
+    if (k >= 1 || (from.equals(to) && this.stepFromQ.equals(this.stepToQ))) {
+      g.position.copy(to);
+      g.quaternion.copy(this.stepToQ);
+      return;
+    }
+    g.position.x = from.x + (to.x - from.x) * k;
+    g.position.y = from.y + (to.y - from.y) * k;
+    g.position.z = from.z + (to.z - from.z) * k;
+    g.quaternion.copy(this.stepFromQ).slerp(this.stepToQ, k);
   }
 
   /** Who flies this hull by pointing this step, and the last who did, let go of when nobody does. */
@@ -3933,14 +4022,20 @@ export class Vehicle {
   private flyByHand(hand: ShipHand, drive: DriveInput, dt: number): boolean {
     const s = this.spec;
     const a = this.attitude;
-    const pull = drive.pull ?? 0;
+    const pull = drive.pull === undefined ? 0 : drive.pull;
+    const inertia = s.inertia === undefined ? 0.5 : s.inertia;
     const numbers = this.handNumbers;
-    const fast = this.cruise > SHIP_FLIGHT.slow * (hand.on ? 0.7 : 1) && this.jumpCruise === null && this.hitCooldown <= 0 && !this.outTurn;
+    const now = hand.now;
+    const tune = drive.tune ?? SHIP_FLIGHT;
+    const fast = this.cruise > tune.slow * (hand.on ? 0.7 : 1) && this.jumpCruise === null && this.hitCooldown <= 0 && !this.outTurn;
     if (!fast) {
       hand.on = false;
       // Space and X pitch it as they always have, and the mark goes with the nose.
       if (pull) markAtNose(hand, a);
-      stepHandSlow(hand, a, this.spin, s.turnRate * 1.5, s.inertia ?? 0.5, dt);
+      now.rate = s.turnRate * 1.5;
+      now.inertia = inertia;
+      now.dt = dt;
+      stepHandSlowOf(hand, a, this.spin, tune);
       return false;
     }
     const wing = wingTopFactor(this.wingOpenFactor, this.wings.progress);
@@ -3948,8 +4043,8 @@ export class Vehicle {
     numbers.boostSpeed = s.boostSpeed * wing;
     numbers.accel = s.accel;
     numbers.brake = s.brake;
-    numbers.turnRate = s.turnRate;
-    numbers.inertia = s.inertia ?? 0.5;
+    numbers.turnRate = s.turnRate * (drive.share ?? 1);
+    numbers.inertia = inertia;
     const frame = airframe(numbers, this.space, hand.frame);
     const f = hand.flight;
     const air = this.space ? 0 : 1;
@@ -3960,16 +4055,22 @@ export class Vehicle {
     i.throttle = drive.throttle;
     i.boost = drive.boost;
     i.drift = drive.drift ?? false;
-    const lean = (SHIP_FLIGHT.bankDeg * Math.PI / 180) * leanShare(s.bounds.max[2] - s.bounds.min[2], (s.maxSpeed < 120));
+    now.air = air;
+    now.grip = FLIGHT_TUNE.grip;
+    i.pull = pull;
+    i.roll = drive.steer;
+    // (A long fighter leans as a fighter does.)
+    const length = s.bounds.max[2] - s.bounds.min[2];
+    now.lean = (tune.bankDeg * Math.PI / 180) * leanShare(s.big ? length : Math.min(length, BIG_SHIP), (s.maxSpeed < 120));
     // In small steps whatever the frame's length, so it flies the same at any frame rate.
     const n = Math.max(1, Math.ceil(dt * 120));
-    const d = dt / n;
+    now.dt = dt / n;
     for (let k = 0; k < n; k++) {
-      stepHand(hand, d, air, pull, drive.steer, FLIGHT_TUNE.grip);
-      stepFlight(f, frame, i, d, air, lean);
+      stepHandOf(hand, tune);
+      stepFlightOf(f, frame, i, now);
     }
-    a.set(f.q.x, f.q.y, f.q.z, f.q.w);
-    this.spin.set(f.spin.x, f.spin.y, f.spin.z);
+    a.copy(f.q as unknown as THREE.Quaternion);
+    this.spin.copy(f.spin as THREE.Vector3);
     this.cruise = f.speed;
     this.speed = f.speed;
     hand.on = true;
@@ -4050,7 +4151,7 @@ export class Vehicle {
     else if (throttle === 0 && drive && drive.cruise === undefined && lowered) this.cruise = Math.max(top, this.cruise - s.brake * dt);
     // Down to the top: nothing left to ease.
     if (this.cruise <= top) this.easeFrom = 0;
-    if (hand && (hand.on || handCruise > SHIP_FLIGHT.slow)) this.cruise = handCruise;
+    if (hand && (hand.on || handCruise > (drive!.tune ?? SHIP_FLIGHT).slow)) this.cruise = handCruise;
     if (this.outTurn) {
       // Let out of a tight place with the stick still over: it comes a quarter round first, or it would fly straight in again.
       const same = this.attitude.dot(this.nowhereTurn);
@@ -4076,7 +4177,8 @@ export class Vehicle {
     }
     if (!wasAirborne) {
       body.setGravityScale(0, true);
-      this.attitude.copy(q);
+      // On from the turn it was last drawn at, a step behind its body's: taken up in a turn, the view would else jump by that step.
+      this.attitude.copy(this.wasBetween ? this.group.quaternion : q);
       this.stick.set(0, 0);
       this.spin.set(0, 0, 0);
     }

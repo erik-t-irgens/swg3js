@@ -14,6 +14,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { runInNewContext } from 'node:vm';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { checkJka, checkOut, checkSwg, formatBytes, isInside, roomFor, FULL_CONVERSION_BYTES } from '../checks.mjs';
 import { labelOf, nextStep, planSteps, readStatus, setAside } from '../plan.mjs';
@@ -764,6 +765,86 @@ process.on('exit', () => rmSync(scratch, { recursive: true, force: true }));
   const literals = rest.match(/#[0-9a-fA-F]{3,8}\b|rgba?\(/g) ?? [];
   ok(literals.length === 0, `no colour is typed anywhere else on the page${literals.length ? `: ${literals.join(', ')}` : ''}`);
   ok(!/\bui_[a-z]+|\.dds\b|<img|url\(/.test(html), 'and no picture at all is drawn on it, least of all the client\'s own interface');
+}
+
+// ---- Play, in every state the launcher can be in ------------------------------------------------
+//
+// The page's own script on a stand-in page, handed each answer the launcher gives. Play was dead unless the check said that
+// every single step was made, which shut out a player whose new version asked for one step more, one without Jedi Academy for
+// good, and everybody while the check ran, when it failed, or once the SWG folder had moved. And the game goes to the last server
+// it joined unless its address says otherwise, so "On your own" has to say it.
+{
+  const html = readFileSync(join(root, 'tools', 'launcher', 'page.html'), 'utf8');
+  const script = html.slice(html.indexOf('<script>') + 8, html.lastIndexOf('</script>'));
+  /** What the page says and offers for a state, with a way of playing picked and typed by hand. */
+  const pageAt = async (state, { how = null, server = '', word = '' } = {}) => {
+    const els = new Map();
+    const make = (id, tag = 'DIV') => {
+      const on = new Map();
+      return {
+        id, tagName: tag, value: '', textContent: '', dataset: {}, style: { setProperty() {} }, className: '', hidden: false, disabled: false, childNodes: [],
+        classList: { add() {}, toggle: () => false, contains: () => false },
+        appendChild() {}, setAttribute() {}, focus() {}, closest: () => make('need'), querySelector: () => make('i'),
+        addEventListener: (type, fn) => void on.set(type, fn),
+        fire: (type) => on.get(type)?.(),
+      };
+    };
+    const get = (id) => els.get(id) ?? els.set(id, make(id)).get(id);
+    const ways = ['alone', 'friend', 'host'].map((w) => Object.assign(make(`with-${w}`, 'BUTTON'), { dataset: { with: w } }));
+    const body = make('body');
+    runInNewContext(script, {
+      document: { hidden: false, body, documentElement: make('html'), fonts: { add() {} }, querySelector: () => ({ content: 't' }), getElementById: get, createElement: () => make('x'), querySelectorAll: (sel) => (/data-with/.test(sel) ? ways : []) },
+      location: { href: 'http://127.0.0.1:47031/launcher/' }, URL, localStorage: { getItem: () => null }, FontFace: class {}, Uint8Array, atob: () => '',
+      fetch: async (u) => ({ status: 200, json: async () => (String(u).includes('state') ? structuredClone(state) : { lines: [], last: 0 }) }),
+      setInterval: () => 0, clearInterval() {}, setTimeout, console, Date, Math, String, Number, JSON, Object, Set, Error,
+    });
+    await new Promise((r) => setTimeout(r, 15));
+    get('joinServer').value = server;
+    get('joinWord').value = word;
+    if (how) ways.find((w) => w.dataset.with === how).fire('click');
+    return { state: body.dataset.state, said: get('statusSay').textContent, tone: get('statusSay').className, play: get('playSay').textContent, link: get('playLink').href, title: get('setupTitle').textContent, make: !get('convertBtn').hidden && !get('convertBtn').disabled };
+  };
+  const good = { ok: true, sentence: 'found' };
+  const at = (status, checks = {}, more = {}) => ({ now: 1, version: {}, settings: { swg: 'a', jka: '', out: 'b' }, checks: { swg: good, jka: { ok: false, optional: true, sentence: 'not chosen' }, out: { ...good, empty: false }, ...checks }, status: { ran: 1, running: false, error: '', done: false, steps: [], lines: [], ...status }, job: null, relay: null, game: { built: true }, sizes: {}, canUpdate: true, ...more });
+  const step = (o = {}) => ({ label: 'Sounds', reason: 'an older converter wrote them', skip: null, ...o });
+  const skip = step({ skip: 'needs a Jedi Academy folder' });
+
+  ok(!/#playLink \{[^}]*pointer-events/.test(html) && /<a class="button primary" id="playLink"[^>]*href="\/"/.test(html), 'nothing on the page ever takes Play out of reach of the mouse');
+  const all = await pageAt(at({ done: true }));
+  ok(all.state === 'ready' && all.title === 'Ready to play' && /^Everything is made\. You’re ready\.$/.test(all.said) && all.play === '', 'everything made: ready, and nothing more said');
+  const newer = await pageAt(at({ steps: [step(), skip] }, {}, { update: { updated: true } }));
+  ok(newer.state === 'playable' && newer.said.startsWith('1 step the new version asks for. You can play meanwhile') && newer.play === '' && newer.make, 'one step more for a new version: one, not two, to be made while you play');
+  const noJka = await pageAt(at({ steps: [skip] }));
+  ok(noJka.state === 'ready' && noJka.said === 'Everything that can be made here is made. You’re ready. One step more needs a Jedi Academy folder.' && !noJka.make, 'with no Jedi Academy and only its step left: ready, for good, and told what it would take');
+  const opening = await pageAt(at({ ran: null, running: true }));
+  ok(opening.state === 'playable' && opening.play === '', 'the check still running: the files are there, so Play is as ever');
+  const failed = await pageAt(at({ error: 'The converter\'s status could not be read' }));
+  ok(failed.state === 'playable' && /could not be read/.test(failed.said), 'the check failed: so it is');
+  const moved = await pageAt(at({ done: true }, { swg: { ok: false, sentence: 'no .tre files there' } }));
+  ok(moved.state === 'playable' && moved.title === 'What it needs' && moved.play === '', 'all made and the SWG folder moved since: so it is, and the folder is asked for beside it');
+  ok(/so you can play/.test(moved.said) && !/ready/.test(moved.said) && moved.tone === '', 'and the line under the red one agrees with it: what is made is made, and nothing is called ready');
+  ok(all.tone === 'good' && failed.tone === 'bad', 'green is for ready alone, and red for a check that failed');
+  const first = await pageAt(at({ steps: [step(), step(), skip] }, { out: { ...good, empty: true } }));
+  ok(first.state === 'setup' && first.said.startsWith('2 steps to go. The first time takes several hours.') && /little to see/.test(first.play), 'nothing made yet: the button is quiet, and says what it would open on');
+
+  ok(new URL(all.link, 'http://h').searchParams.get('server') === '', 'on your own the link says that there is no server, rather than nothing about one');
+  const friend = new URL((await pageAt(at({ done: true }), { how: 'friend', server: ' ws://10.0.0.2:8787 ', word: 'kessel' })).link, 'http://h').searchParams;
+  ok(friend.get('server') === 'ws://10.0.0.2:8787' && friend.get('word') === 'kessel', "a friend's server and its word go on it");
+  const nobody = await pageAt(at({ done: true }), { how: 'friend' });
+  ok(new URL(nobody.link, 'http://h').searchParams.get('server') === '' && /on your own/.test(nobody.play), 'with no address typed it says none, and the page says so');
+  const host = new URL((await pageAt(at({ done: true }, {}, { relay: { running: true, port: 8787, word: 'hoth', addresses: [], lines: [] } }))).link, 'http://h').searchParams;
+  ok(host.get('server') === 'ws://127.0.0.1:8787' && host.get('word') === 'hoth', 'and hosting, your own');
+
+  // The steps a player is told to take, in the README and in the launcher's own sentences, name what is on the page.
+  const words = html.slice(0, html.indexOf('<script>')).replace(/<[^>]+>/g, '\n').replace(/’/g, "'");
+  const readme = readFileSync(join(root, 'README.md'), 'utf8').replace(/\r\n/g, '\n');
+  const told = readme.slice(readme.indexOf('## The launcher'), readme.indexOf('Everything the launcher keeps is in'));
+  const steps = told.slice(told.indexOf('4. **Pick your folders**')).replace(/Windows Defender Firewall asks[\s\S]*/, '');
+  const named = [...steps.matchAll(/\*\*([^*]+?)\.?\*\*/g)].map((m) => m[1]).filter((w) => !['Pick your folders', 'Playing together'].includes(w));
+  const gone = [...new Set(named)].filter((w) => !words.includes(w));
+  ok(named.length >= 12 && gone.length === 0, `each of the ${named.length} names the README's steps give stands on the page${gone.length ? `; not ${gone.join(', ')}` : ''}`);
+  const said = ['plan.mjs', 'main.mjs', 'checks.mjs'].map((f) => readFileSync(join(root, 'tools', 'launcher', f), 'utf8')).join('\n');
+  ok(!/press Convert|Convert again\./.test(said), 'and no sentence of the launcher names a button that is gone');
 }
 
 // ---- Every command status can ask for has words on the page and a place in the plan --------------

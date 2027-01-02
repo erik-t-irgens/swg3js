@@ -184,7 +184,7 @@ const said = (): string => Array.from({ length: out.n }, (_, j) => `${out.kind[j
   };
   const now = timed(RULE);
   ok(now.exact, `a hull the physics moves, and one posed every frame, read their own speed exactly on every frame at every frame rate (${now.words})`);
-  const wrong = timed(await withFault<Rule>(FILE, "listMoved(out, v.group, 'vehicle', true, !v.holding);", "listMoved(out, v.group, 'vehicle', true, true);"));
+  const wrong = timed(await withFault<Rule>(FILE, "listMoved(out, v.group, 'vehicle', true, !v.holding && !v.between);", "listMoved(out, v.group, 'vehicle', true, true);"));
   ok(!wrong.exact, `and with the one posed every frame timed in the physics' steps the same check fails (${wrong.words})`);
 }
 

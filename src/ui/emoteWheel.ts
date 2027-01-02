@@ -1,6 +1,7 @@
 // The emote wheel: held open on a key, eight sectors round the middle of the screen, the mouse
 // picks one by direction, and letting the key go plays it.
 import { EMOTE_SLOTS, prettyEmote } from '../core/emotes';
+import { wheelRing } from './wheelRing.ts';
 
 export class EmoteWheel {
   readonly root: HTMLElement;
@@ -14,7 +15,7 @@ export class EmoteWheel {
     this.root = document.createElement('div');
     this.root.id = 'emote-wheel';
     this.root.className = 'hidden';
-    this.root.innerHTML = `<div class="wheel">${Array.from({ length: EMOTE_SLOTS }, (_, i) => `<div class="sector" data-i="${i}"><span></span></div>`).join('')}<div class="hub"></div></div><div class="wheel-hint">move the mouse to a slot · let go of the key to play · the Escape menu's Emotes page fills the slots</div>`;
+    this.root.innerHTML = `<div class="wheel">${wheelRing(EMOTE_SLOTS)}${Array.from({ length: EMOTE_SLOTS }, (_, i) => `<div class="sector" data-i="${i}"><span></span></div>`).join('')}<div class="hub"></div></div><div class="wheel-hint">move the mouse to a slot · let go of the key to play · the Escape menu's Emotes page fills the slots</div>`;
     parent.appendChild(this.root);
   }
 
@@ -31,10 +32,14 @@ export class EmoteWheel {
       const r = 118;
       el.style.left = `calc(50% + ${Math.sin(a) * r}px)`;
       el.style.top = `calc(50% - ${Math.cos(a) * r}px)`;
+      // Which way it lies, for a stylesheet that stands the words off the ring at a distance of its own.
+      el.style.setProperty('--sx', Math.sin(a).toFixed(4));
+      el.style.setProperty('--sy', (-Math.cos(a)).toFixed(4));
       el.querySelector('span')!.textContent = slots[i] ? prettyEmote(slots[i]!) : '—';
       el.classList.toggle('empty', !slots[i]);
       el.classList.remove('on');
     });
+    for (const el of this.root.querySelectorAll('.ring-length')) el.classList.remove('on');
     this.root.querySelector<HTMLElement>('.hub')!.textContent = '';
     this.root.classList.remove('hidden');
   }
@@ -53,6 +58,7 @@ export class EmoteWheel {
     if (pick === this.current) return;
     this.current = pick;
     this.root.querySelectorAll<HTMLElement>('.sector').forEach((el, i) => el.classList.toggle('on', i === pick));
+    this.root.querySelectorAll('.ring-length').forEach((el, i) => el.classList.toggle('on', i === pick));
     this.root.querySelector<HTMLElement>('.hub')!.textContent = pick >= 0 && this.slots[pick] ? prettyEmote(this.slots[pick]!) : '';
   }
 

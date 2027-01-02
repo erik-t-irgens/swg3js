@@ -50,7 +50,7 @@ export class ForceUi {
         <div class="wardrobe-header">
           ${tabStrip(INVENTORY_TABS, 'force')}
           <span class="count">your progress, and the number keys 1 to 6 use what is in their slot</span>
-          <button class="close">Close <b>I</b></button>
+          <button class="close">Close</button>
         </div>
         <div class="wardrobe-main"><div class="wardrobe-body weapons-body"></div></div>
       </div>`;

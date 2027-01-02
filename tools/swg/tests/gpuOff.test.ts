@@ -778,8 +778,11 @@ const CODE = /\.(ts|tsx|mts|js|mjs)$/;
     const onAt = cp.flatMap((x, i) => (x === 'if (GPU.webgpu) this.foreignEnv.on(model);' || x === 'if (GPU.webgpu) this.foreignEnv.on(copy);' ? [i] : []));
     const offAt = cp.flatMap((x, i) => (x === 'if (GPU.webgpu) this.foreignEnv.off();' ? [i] : []));
     ok(onAt.length === 2 && cp[onAt[0] - 2] === 'this.envSwap.on(model, this.studio.textureFor(model));' && cp[onAt[0] + 1] === 'try {' && cp[onAt[1] - 1] === 'this.envSwap.on(copy, this.studio.textureFor(copy));' && cp[onAt[1] + 1] === 'try {', "characterPreview.ts: the environment is held off on WebGPU alone, after the studio's swap and before the draw, in the draw and in the test picture");
-    ok(offAt.length === 2 && offAt.every((i) => cp[i - 1] === '} finally {' && cp[i + 1] === 'this.envSwap.off();'), "characterPreview.ts: and put back on WebGPU alone in each finally, the studio's put-back after it as 499c5d5 had it");
-    ok(cp.filter((x) => x.includes('this.foreignEnv.')).length === 4, 'characterPreview.ts: the hold is reached from those four guards alone');
+    // And as a mesh's program is made ahead of the first draw (`makeReady`), the same way round.
+    const aheadAt = cp.indexOf('if (GPU.webgpu) this.foreignEnv.on(o);');
+    ok(aheadAt > 0 && cp[aheadAt - 1] === 'this.envSwap.on(o, studio);' && cp[aheadAt + 2] === 'try {', 'characterPreview.ts: and as a program is made ahead of the draw');
+    ok(offAt.length === 3 && offAt.every((i) => cp[i - 1] === '} finally {' && cp[i + 1] === 'this.envSwap.off();'), "characterPreview.ts: and put back on WebGPU alone in each finally, the studio's put-back after it as 499c5d5 had it");
+    ok(cp.filter((x) => x.includes('this.foreignEnv.')).length === 6, 'characterPreview.ts: the hold is reached from those six guards alone');
     // Wave 4's fixer, the jump's older stutters: on WebGPU the scene keeps its one fog (the WebGL branch the line 499c5d5 had),
     // and what a world swap hangs (whatever the swap made, the sky and its reflection capture, the planets) is built as it is
     // hung, each a guard with no WebGL branch before the line 499c5d5 had there.

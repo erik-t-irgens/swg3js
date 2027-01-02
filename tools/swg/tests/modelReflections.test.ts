@@ -25,6 +25,7 @@
 // Run: node tools/swg/tests/modelReflections.test.ts
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { stripTypeScriptTypes } from 'node:module';
 import * as THREE from 'three';
 import {
   EnvironmentSwap,
@@ -354,6 +355,17 @@ setEnvironment(sky, 1);
     ok(choice.textureFor(plainClone) === target.texture && choice.textureFor(dressed) === target.texture && makes === 1, 'and keeps it for every clone after, made once');
     const first = new StudioChoice(make, true);
     ok(first.textureFor(dressed) === target.texture && makes === 2, 'a doll whose first clone has a cube makes its studio for that first draw');
+    // Asked for ahead of the draw: two figures that ask while it is on its way have the one, and plain cloth asks for none.
+    const ahead = new StudioChoice(make, true);
+    let soons = 0;
+    const soon = async () => {
+      soons++;
+      await new Promise((r) => setTimeout(r, 1));
+      return target;
+    };
+    ok((await ahead.ready(plainClone, soon)) === null && soons === 0, 'made ready ahead, a doll in plain cloth still makes none');
+    const both = await Promise.all([ahead.ready(dressed, soon), ahead.ready(dressed, soon)]);
+    ok(both.every((t) => t === target.texture) && soons === 1 && makes === 2 && ahead.textureFor(dressed) === target.texture, 'and one in armour has it once, however many ask meanwhile, and its draws find it made');
     const hatched = new StudioChoice(make, false);
     ok(hatched.textureFor(dressed) === null && hatched.textureFor(new THREE.Mesh(geo, armour)) === null && makes === 2, 'with the load-time hatch set no doll ever makes one');
     for (const m of [cloth, armour]) m.dispose();
@@ -371,6 +383,22 @@ setEnvironment(sky, 1);
   const calls = (s: string) => (s.match(/this\.renderer\.render\(|dof\.render\(|dof\.warm\(/g) ?? []).length;
   ok(calls(doll) === calls(drawWith) && calls(drawWith) >= 3, 'every render and every warm-up the doll makes is in that one draw');
   ok((doll.match(/this\.draw\(/g) ?? []).length >= 2 && !/renderer\.compile/.test(doll), 'and it compiles nothing anywhere else');
+  ok(/this\.envSwap\.on\(o, studio\);\s*if \(GPU\.webgpu\) this\.foreignEnv\.on\(o\);\s*let job[^\n]*\n\s*try \{[\s\S]*?r\.compile\(soloRoot\(o\)[\s\S]*?r\.compileAsync\(soloRoot\(o\)[\s\S]*?\} finally \{\s*if \(GPU\.webgpu\) this\.foreignEnv\.off\(\);\s*this\.envSwap\.off\(\);/.test(bodyOf(doll, 'private async makeReady(model: THREE.Object3D): Promise<void> {')) && /const studio = await this\.studio\.ready\(model, \(\) => studioEnvironmentSoon\(this\.renderer\)\);/.test(doll), 'but what it makes ahead of a copy\'s first draw, a mesh at a time inside the very same swap');
+  {
+    // The frame, run from its own text: a figure is not drawn until it has been made ready, which is asked for once.
+    const at = doll.indexOf('private frame = (): void => {');
+    const frame = new Function('requestAnimationFrame', stripTypeScriptTypes(`return function () { ${doll.slice(doll.indexOf('{', at) + 1, doll.indexOf('\n  };', at))} }`.replace('return function', 'const f = function')) + '; return f;')(() => 0) as (this: unknown) => void;
+    const did: string[] = [];
+    const figure = {};
+    const host = { running: true, model: figure, ready: null as unknown, making: null as unknown, lastFrameAt: 0, frames: 0, lens: false, dof: null, envSwap: { last: 0 }, renderer: { info: { render: { calls: 1, triangles: 1 } } }, camera: { position: { toArray: () => [0, 0, 0] } },
+      makeReady: (m: unknown) => { host.making = m; did.push('made ready'); }, follow() {}, placeCamera() {}, draw: () => void did.push('drawn'), answer: () => void did.push('told') };
+    for (let i = 0; i < 3; i++) frame.call(host);
+    ok(did.join() === 'made ready', 'a figure come to a doll is made ready once, over as many frames as it takes, and not drawn meanwhile');
+    host.ready = figure;
+    frame.call(host);
+    ok(did.join() === 'made ready,drawn,told', 'then it is drawn, and whoever waits for it is told');
+    ok(/if \(this\.running && this\.model && this\.ready === this\.model\) \{\s*this\.placeCamera\(\);\s*this\.draw\(this\.model\);/.test(doll), 'nor does a window being sized draw one that is not ready');
+  }
   const stage = text('src/ui/shipPreview.ts');
   ok((stage.match(/this\.renderer\.render\(/g) ?? []).length === 1 && /private draw\(holder: THREE\.Object3D\): void \{[^}]*?this\.envSwap\.on\(holder, this\.envTarget\.texture, PREVIEW_REFLECTIONS\.strength, true\);\s*try \{\s*this\.renderer\.render\(this\.scene, this\.camera\);\s*\} finally \{\s*this\.envSwap\.off\(\);/.test(stage), "the ship edit page draws only inside its swap, handing its room to the hull it draws at the previews' share with the plain ones too, the world's back in a finally");
   ok(/this\.envSwap\.on\(o, this\.envTarget\.texture, PREVIEW_REFLECTIONS\.strength, true\);\s*let job[^\n]*\n\s*try \{[\s\S]*?r\.compile\(soloRoot\(o\)[\s\S]*?r\.compileAsync\(soloRoot\(o\)[\s\S]*?\} finally \{\s*this\.envSwap\.off\(\);\s*restore\?\.\(\);/.test(stage), 'and compiles a drawable only inside it, with the very same swap its draw makes, beside the shadow records it puts back');

@@ -94,10 +94,16 @@ type Trigger = Partial<FireMode> & Partial<Feel> & { damage: number; rate: numbe
 const FEEL: Feel = { auto: false, head: 2, bloom: 0, bloomMost: 3, settle: 5, kick: 1, heat: 0.05, near: 30, far: 60, least: 0.5 };
 const FEEL_KEYS: readonly (keyof Feel)[] = ['auto', 'head', 'bloom', 'bloomMost', 'settle', 'kick', 'heat', 'near', 'far', 'least', 'burst', 'gap', 'from', 'spin', 'calm', 'shove', 'solid', 'guided', 'droid', 'jump'];
 
+/**
+ * Every `Feel` has the same names in the same order, whatever a trigger leaves out, and its numbers begin as fractions: read off one
+ * shape, a number of any gun's is read as it lies, where a few shapes that hold it differently have it made anew at every read.
+ */
+const SHAPE = { auto: false, head: 0.5, bloom: 0.5, bloomMost: 0.5, settle: 0.5, kick: 0.5, heat: 0.5, near: 0.5, far: 0.5, least: 0.5, burst: undefined, gap: undefined, from: undefined, spin: undefined, calm: undefined, shove: undefined, solid: undefined, guided: undefined, droid: undefined, jump: undefined };
+
 function split(t: Trigger): { mode: FireMode; feel: Feel } {
   const { rate, mps, hip, aimed, ...rest } = t;
   const mode = { kind: 'shot', push: 2.5, size: 1, color: 0xff3a2a, ownShot: true, ...rest, speed: mps * MPS, fireTime: 1 / rate, spread: hip, aimSpread: aimed } as FireMode & Partial<Feel>;
-  const feel: Record<string, unknown> = { ...FEEL };
+  const feel = Object.assign({ ...SHAPE }, FEEL) as unknown as Record<string, unknown>;
   for (const k of FEEL_KEYS) {
     if (mode[k] !== undefined) feel[k] = mode[k];
     delete mode[k];
@@ -258,7 +264,13 @@ export const SCOPE_TUNE = {
 };
 
 /** A scope: put to the eye while a gun that has one is aimed, stepped closer and back by the wheel, swaying a little, and held still for a breath. */
+/** The frame's own seconds, which the hands, the kick and the scope all go by: written once a frame, since a fraction handed to each of them is a number made each time. */
+export const GUN_FRAME = { dt: 0.5 };
+
 export class GunScope {
+  /** What a frame of it goes by, written first: how far up the aim is (0 to 1), and the wheel's clicks (toward you positive). */
+  aim = 0.5;
+  wheel = 0;
   up = false;
   /** Which of the gun's `zooms`, and how much closer it sees just now. */
   step = 0;
@@ -279,9 +291,11 @@ export class GunScope {
     this.lift = this.turn = this.clock = this.still = this.wasX = this.wasY = 0;
   }
 
-  /** One frame: `aim` how far the aim is up (0 to 1), `wheel` the wheel's clicks (toward you positive), `hold` the breath's key. Answers whether it took the wheel. */
-  frame(dt: number, g: NewGun | null, aiming: boolean, aim: number, wheel: number, hold: boolean, moving: boolean, low: boolean): boolean {
+  /** One frame: `hold` is the breath's key. Answers whether it took the wheel. */
+  frame(g: NewGun | null, aiming: boolean, hold: boolean, moving: boolean, low: boolean): boolean {
     const T = SCOPE_TUNE;
+    const { dt } = GUN_FRAME;
+    const { aim, wheel } = this;
     if (g !== this.of) {
       this.of = g;
       this.step = 0;
@@ -337,8 +351,9 @@ export class GunHand {
   private left = 0;
   private gap = 0;
   private again = 0;
-  private presses = { primary: 0, alt: 0 };
-  private was = { primary: false, alt: false };
+  /** How long each trigger's press still counts, and whether each was down. (Names of their own: two records with the same names are one shape to the engine, and numbers kept in a shape that holds flags elsewhere are made anew at every write.) */
+  private readonly presses = { primary: 0.5, alt: 0.5 };
+  private readonly was = { mainDown: false, otherDown: false };
   /** The cooling: seconds in, of how many, the heat it began with, and the stretch a press catches it in (shares), once. */
   ventT = -1;
   private ventOf = 1;
@@ -356,6 +371,7 @@ export class GunHand {
     this.gun = g;
     this.rounds = g.rounds;
     this.rng = rng;
+    this.presses.primary = this.presses.alt = 0;
   }
 
   /** Put away: nothing held, and it goes on cooling. */
@@ -365,7 +381,7 @@ export class GunHand {
     this.left = 0;
     this.spin = 0;
     this.load = 0;
-    this.was.primary = this.was.alt = false;
+    this.was.mainDown = this.was.otherDown = false;
     this.presses.primary = this.presses.alt = 0;
   }
   /** In the hands again: a moment before it can fire. */
@@ -374,8 +390,9 @@ export class GunHand {
     if (this.gun.rounds && this.rounds <= 0) this.load = this.gun.reload;
   }
 
-  /** The heat, the stray, the cooling and the loading, `dt` seconds on. */
-  step(dt: number): void {
+  /** The heat, the stray, the cooling and the loading, a frame on. */
+  step(): void {
+    const { dt } = GUN_FRAME;
     const g = this.gun;
     // (What a shot was late by is carried to the next, so a rate holds whatever the frames are; a gun at rest owes nothing.)
     this.next = this.next > 0 ? this.next - dt : 0;
@@ -389,13 +406,14 @@ export class GunHand {
     }
     if (this.ventT >= 0) {
       this.ventT += dt;
-      this.heat = this.ventFrom * (1 - clamp(this.ventT / this.ventOf, 0, 1));
+      // (`clamp` written out, here and in `pull`: a branch that seldom runs, `rideModel.ts`.)
+      this.heat = this.ventFrom * (1 - Math.max(0, Math.min(1, this.ventT / this.ventOf)));
       if (this.ventT >= this.ventOf) this.cold();
     } else if ((this.wait -= dt) <= 0) this.heat = Math.max(0, this.heat - g.cool * dt);
   }
   /** How much of a cooling is done, 0 to 1. */
   get vented(): number {
-    return clamp(this.ventT / this.ventOf, 0, 1);
+    return Math.max(0, Math.min(1, this.ventT / this.ventOf));
   }
   private cold(): void {
     this.ventT = -1;
@@ -436,20 +454,21 @@ export class GunHand {
 
   /**
    * The two triggers this frame: which fires a shot now (`'primary'`, `'alt'` or null), with `charge` what it was charged
-   * to. Asked again with a `dt` of nought until it answers null, so a slow frame fires every shot it has room for. `refire` is the seconds between
-   * shots as the player's progress has them.
+   * to. Asked `again` in the same frame, with no time gone, until it answers null, so a slow frame fires every shot it has room for. `refire` is
+   * the seconds between shots as the player's progress has them.
    */
-  pull(dt: number, primary: boolean, alt: boolean, refire: { primary: number; alt: number }): 'primary' | 'alt' | null {
+  pull(again: boolean, primary: boolean, alt: boolean, refire: { primary: number; alt: number }): 'primary' | 'alt' | null {
+    const dt = again ? 0 : GUN_FRAME.dt;
     const g = this.gun;
     const main = g.profile.primary;
     const other = g.profile.alt;
-    for (const k of ['primary', 'alt'] as const) {
-      const now = k === 'primary' ? primary : alt;
-      if (now && !this.was[k]) this.presses[k] = 0.18;
-      this.was[k] = now;
-    }
+    const was = this.was;
+    if (primary && !was.mainDown) this.presses.primary = 0.18;
+    if (alt && !was.otherDown) this.presses.alt = 0.18;
+    was.mainDown = primary;
+    was.otherDown = alt;
     const open = this.ventT < 0 && this.load <= 0 && (!g.rounds || this.rounds > 0);
-    if (g.primary.spin) this.spin = clamp(this.spin + (primary && open ? dt / g.primary.spin : -dt * 1.3), 0, 1);
+    if (g.primary.spin) this.spin = Math.max(0, Math.min(1, this.spin + (primary && open ? dt / g.primary.spin : -dt * 1.3)));
     if (!open) return null;
     // A burst finishes itself.
     if (this.left > 0) {
@@ -518,10 +537,28 @@ export class GunHand {
 
   /** How far a shot of a trigger may stray now (degrees). `posture` is the player's own share (1 standing), `steady` that of a held breath. */
   stray(f: Feel, hip: number, aimed: number, posture: number, steady = 1): number {
-    let s = hip + (aimed * steady - hip) * this.aim;
-    if (f.calm) s *= 1 + (f.calm - 1) * this.spin;
-    return (s + this.bloom * (1 - 0.45 * this.aim)) * (1 + 0.7 * (1 - this.still)) * posture;
+    this.hip = hip;
+    this.aimed = aimed * steady;
+    this.posture = posture;
+    this.strayOf(f);
+    return this.open;
   }
+  /** The same every frame for the sight, into `open`: a trigger, its own numbers, and whoever holds the gun. */
+  strayNow(f: Feel, m: Pick<FireMode, 'spread' | 'aimSpread'>, who: { readonly postureSpread: number }): void {
+    this.hip = m.spread;
+    this.aimed = m.aimSpread;
+    this.posture = who.postureSpread;
+    this.strayOf(f);
+  }
+  private strayOf(f: Feel): void {
+    let s = this.hip + (this.aimed - this.hip) * this.aim;
+    if (f.calm) s *= 1 + (f.calm - 1) * this.spin;
+    this.open = (s + this.bloom * (1 - 0.45 * this.aim)) * (1 + 0.7 * (1 - this.still)) * this.posture;
+  }
+  open = 0.5;
+  private hip = 0.5;
+  private aimed = 0.5;
+  private posture = 0.5;
 }
 
 /** The view kicked and brought back: a spring each way, and a little of every kick kept. */
@@ -538,8 +575,9 @@ export class GunKick {
     this.upV += k * 22;
     this.sideV += (rng * 2 - 1) * k * 7;
   }
-  /** `dt` seconds on: writes `lift` and `turn`. */
-  step(dt: number): void {
+  /** A frame on: writes `lift` and `turn`. */
+  step(): void {
+    const { dt } = GUN_FRAME;
     const was = this.up, wasSide = this.side;
     let kept = 0;
     const n = Math.max(1, Math.ceil(dt * 120));

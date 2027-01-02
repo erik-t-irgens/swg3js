@@ -3160,7 +3160,7 @@ export class Player {
       // the view's own offset is now (__debug.cockpit({ offset: false }) moves the view alone).
       const f = v.cockpitFrame ? v.def?.cockpit?.firstOffset : null;
       if (f && f.length >= 3) eyeLocal.set(eyeLocal.x - v.cockpitOffset[0] - f[0], eyeLocal.y - v.cockpitOffset[1] + f[1], eyeLocal.z - v.cockpitOffset[2] + f[2]);
-      v.quaternion(tmpQ);
+      v.drawnTurn(tmpQ);
       const rig = this.rig;
       const scale = rig ? rig.root.scale.y : 1;
       const clip = this.seatedClip();
@@ -3187,7 +3187,7 @@ export class Player {
     this.mounted.seat.getWorldPosition(this.pos);
     // A seat riding an animal's back turns with it: the rider sways with the gait.
     if (this.mounted.seatFollows) this.mounted.seat.getWorldQuaternion(tmpQ);
-    else this.mounted.quaternion(tmpQ);
+    else this.mounted.drawnTurn(tmpQ);
     // A seat that names where the pelvis goes: the riding clip's own root offset comes off, in
     // the vehicle's frame, so the pelvis lands on the seat whatever pose is playing.
     const clip = this.rig?.currentClip;

@@ -16,6 +16,8 @@ import type { ComponentDef, FitDef, FitSlot } from '../../../src/vehicles/shipFi
 import { PASS_BASE, atBase, traceHash } from './atBase.ts';
 import { readFileSync } from 'node:fs';
 import { TIER_DIALS, shipDialsFor } from '../../../src/space/tierDials.ts';
+import { NPC_FIGHT, tuneNpcFight, type NpcFightInput } from '../../../src/space/npcTune.ts';
+import { PILOT_HAND } from '../../../src/space/pilotHand.ts';
 import { allDials, dialMoved, movedArgs, movedLine, resetDials, snapDial } from '../../../src/ui/dials.ts';
 import { evaluateArgs } from '../../../src/ui/debugModel.ts';
 
@@ -103,13 +105,13 @@ const BASE_TRACE = 'c828f8690df2';
 // read as they always did whatever the dials say.
 {
   const saved = JSON.parse(JSON.stringify(TIER_LADDER_TUNE));
-  ok(shipDialsFor('npcShips') === TIER_DIALS && shipDialsFor('race') === null, 'npcShips has the ladder\'s dials, and nothing else here does');
+  ok(shipDialsFor('npcShips') === TIER_DIALS && shipDialsFor('race') === null, 'npcShips has these dials, and nothing else here does');
   const field = (key: string): unknown => {
     const [head, row, tier] = key.split('.');
     assert.equal(head, 'ladder');
     return row === 'top' ? TIER_LADDER_TUNE.top : (TIER_LADDER_TUNE as unknown as Record<string, Record<string, number>>)[row][tier];
   };
-  const dials = allDials(TIER_DIALS);
+  const dials = allDials(TIER_DIALS).filter((d) => d.key.startsWith('ladder.'));
   ok(dials.length === 16 && new Set(dials.map((d) => d.key)).size === 16, `three rows of five tiers and the top, each one dial (${dials.length})`);
   for (const d of dials) {
     assert.ok(d.kind === 'number');
@@ -137,8 +139,48 @@ const BASE_TRACE = 'c828f8690df2';
   tuneTierLadder((back.args[0] as { ladder: Parameters<typeof tuneTierLadder>[0] }).ladder);
   ok(TIER_LADDER_TUNE.grade[8] === 3 && TIER_LADDER_TUNE.top === 9 && dials.filter((d) => dialMoved(TIER_DIALS, d)).length === 2, 'read back as npcShips reads its ladder, the line sets those two again and nothing else');
   Object.assign(TIER_LADDER_TUNE, saved);
+  resetDials(TIER_DIALS);
+  // How they fly and how hard they are to fight (src/space/npcTune.ts), the same way: each moves the number its key names, as the
+  // helper would, and the line sets it again.
+  const fight = allDials(TIER_DIALS).filter((d) => !d.key.startsWith('ladder.'));
+  const where = (key: string): unknown => {
+    if (key === 'flight') return NPC_FIGHT.flight;
+    const [head, row, tier, of] = key.split('.');
+    assert.equal(head, 'fight');
+    if (row === 'hand') return (PILOT_HAND as unknown as Record<string, Record<string, number>>)[tier][of];
+    const at = (NPC_FIGHT as unknown as Record<string, unknown>)[row];
+    return tier ? (at as Record<string, number>)[tier] : at;
+  };
+  ok(fight.length === 24 && new Set(fight.map((d) => d.key)).size === 24 && fight.every((d) => d.note.length > 20), `by which flight, what one with you on its tail does, how many at once, when it lets go, and four rows of five tiers (${fight.length})`);
+  NPC_FIGHT.flight = 'hand';
+  for (const d of fight) {
+    for (const v of d.kind === 'number' ? [d.min, d.max, snapDial((d.min + d.max) / 2, d.min, d.max, d.step)] : d.choices) {
+      const words = (d.set as (v: number | string) => string[])(v);
+      assert.ok(where(d.key) === v && d.get() === v && words.length === 0, `${d.key} at ${v}`);
+    }
+    resetDials(TIER_DIALS);
+    NPC_FIGHT.flight = 'hand';
+    assert.ok(d.key === 'flight' || where(d.key) === TIER_DIALS.shipped.get(d.key), d.key);
+  }
+  ok(true, 'each moves the number its key names to either end and the middle, and goes back');
+  const tough = fight.find((d) => d.key === 'fight.tough.2')!;
+  const speed = fight.find((d) => d.key === 'fight.hand.4.speedDeg')!;
+  assert.ok(tough.kind === 'number' && speed.kind === 'number');
+  ok(tough.idle?.() === null, 'they say nothing while the ships fly by the new hand');
+  tough.set(0.7);
+  speed.set(200);
+  const said = movedLine(TIER_DIALS);
+  ok(said === "__debug.npcShips({ flight: 'hand', fight: { tough: { 2: 0.7 }, hand: { 4: { speedDeg: 200 } } } })", `the line is the helper's own (${said})`);
+  const again = evaluateArgs(movedArgs(TIER_DIALS));
+  resetDials(TIER_DIALS);
+  ok(tough.idle?.() === 'needs the new flight' && NPC_FIGHT.tough[2] === 0.5, 'by the stick they say what they need; reset, they stand where they shipped');
+  assert.ok(again.ok);
+  tuneNpcFight((again.args[0] as { fight: NpcFightInput }).fight);
+  ok(NPC_FIGHT.tough[2] === 0.7 && PILOT_HAND[4].speedDeg === 200, 'and read back as npcShips reads it, it sets those two again');
+  resetDials(TIER_DIALS);
   const main = readFileSync(new URL('../../../src/main.ts', import.meta.url), 'utf8');
   ok(/if \(opts\.ladder !== true\) tuneTierLadder\(opts\.ladder\);/.test(main), '__debug.npcShips takes its ladder through tuneTierLadder, as the line is written');
+  ok(/if \(opts\.fight && opts\.fight !== true\) tuneNpcFight\(opts\.fight\);/.test(main), 'and its fight through tuneNpcFight');
   ok(/dials: \(helper\) => vehicleDialsFor\(helper\) \?\? shipDialsFor\(helper\)/.test(main), 'and the game hands the debug menu these dials');
 }
 

@@ -275,6 +275,51 @@ const TIMES = '×';
   reset();
 }
 
+// --- the record of it: everything, whole ------------------------------------------------------------
+{
+  const m = build();
+  const kept: string[] = [];
+  m.onSaid = (kind, text, who) => void kept.push(`${kind}|${who}|${text}`);
+  const long = `${'word '.repeat(60)}end`;
+  m.system(long);
+  ok(kept[0] === `system||${long}`, 'whoever keeps a record of it is told a long line whole, though the line on the screen is cut');
+  m.spatial('a pilot', 'you are outmatched', '#ff9a6a');
+  ok(kept[1] === 'spatial|a pilot|you are outmatched', 'and who said what');
+  m.setEnabled(false);
+  m.system('the relay is gone');
+  ok(kept[2] === 'system||the relay is gone' && m.debug().lines === 0, 'and with the line switched off, what would have been on it');
+  reset();
+}
+
+// --- the hologram display's quieter manner ------------------------------------------------------------
+{
+  const m = build();
+  ok(!MESSAGES.quiet, 'the classic display says what it always said');
+  tuneMessages({ quiet: true, kept: 3, spoken: 14, seconds: 8, perChar: 0.04, briefChars: 70 });
+  m.youHit('bantha: 34');
+  ok(m.debug().lines === 0, 'your own blows are not said: the sight marks them');
+  const long = `${'word '.repeat(60)}end`;
+  m.system(long);
+  ok(m.textAt(0) === long, 'a long line is never cut');
+  m.clear();
+  m.system('the relay is back');
+  m.spatial('Han', 'over here', '');
+  run(m, 9);
+  ok(m.debug().lines === 1 && m.textAt(0) === 'Han: over here', "what somebody says stands when the news said with it has gone");
+  run(m, 6);
+  ok(m.debug().lines === 0, 'and goes in its turn');
+  m.system('x'.repeat(170));
+  run(m, 11);
+  ok(m.debug().lines === 1, 'a line a hundred letters over a row stands four seconds longer');
+  run(m, 1.5);
+  ok(m.debug().lines === 0, 'and no longer');
+  reset();
+  m.system('y'.repeat(130));
+  run(m, 8.1);
+  ok(m.debug().lines === 0, 'in the classic display every line stands the same eight seconds');
+  reset();
+}
+
 // --- the knobs are live -----------------------------------------------------------------------------
 {
   const m = build();

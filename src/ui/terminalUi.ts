@@ -176,7 +176,7 @@ export class TerminalUi {
         <div class="ship-header">
           <h2>Travel</h2>
           <span class="ship-title"></span>
-          <button class="close">Close (Esc)</button>
+          <button class="close">Close <b>Esc</b></button>
         </div>
         <div class="terminal-body">
           <div class="terminal-map"></div>

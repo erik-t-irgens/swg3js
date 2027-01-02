@@ -36,6 +36,8 @@ export class PropsUi {
   open = false;
   /** The prop in hand now, so its cell can be marked. */
   held: string | null = null;
+  /** Why none may be put down here, said beside the button in its place, or ''. */
+  why = '';
   onTab: (id: string) => void = () => {};
   /** A double-click, Enter, or the Place button: take this prop in hand. */
   onPlace: (id: string) => void = () => {};
@@ -57,7 +59,7 @@ export class PropsUi {
           ${tabStrip(INVENTORY_TABS, 'props')}
           <span class="count"></span>
           <input class="find" placeholder="find" spellcheck="false" />
-          <button class="close">Close <b>I</b></button>
+          <button class="close">Close</button>
         </div>
         <div class="wardrobe-main"><div class="wardrobe-body props-body give-body"></div></div>
         <div class="bp-examine"></div>
@@ -229,7 +231,7 @@ export class PropsUi {
   }
 
   private take(id: string): void {
-    this.onPlace(id);
+    if (!this.why) this.onPlace(id);
   }
 
   private drawExamine(): void {
@@ -240,7 +242,7 @@ export class PropsUi {
     }
     const def: PropDef | null = this.catalogue?.find(c.id) ?? null;
     const bits = [c.note, def ? def.group : ''].filter(Boolean).join(' · ');
-    this.examine.innerHTML = `<b>${escapeHtml(c.name)}</b>${bits ? ` <span class="bp-sub">${escapeHtml(bits)}</span>` : ''}${c.description ? `<span class="bp-desc">${escapeHtml(c.description)}</span>` : ''}<button data-place="${escapeHtml(c.id)}">Place</button>`;
+    this.examine.innerHTML = `<b>${escapeHtml(c.name)}</b>${bits ? ` <span class="bp-sub">${escapeHtml(bits)}</span>` : ''}${c.description ? `<span class="bp-desc">${escapeHtml(c.description)}</span>` : ''}<button data-place="${escapeHtml(c.id)}"${this.why ? ' disabled' : ''}>Place</button>${this.why ? `<span class="bp-note">${escapeHtml(this.why)}</span>` : ''}`;
   }
 
   show(): void {

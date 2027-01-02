@@ -9,6 +9,9 @@
 // made once and reused, a line's text is written only when it differs from what that element already
 // holds, and the fade writes an opacity only when the value shown changes by a step. In a second with
 // nothing fading the whole module writes nothing at all.
+//
+// The hologram display has it quieter (`MESSAGES.quiet`): your own blows are not said, since the sight marks them; what people
+// say stands longer, and a long line longer still; and no line is cut, since there it goes on into a second row.
 
 /** What a line is about. The colour of its left rule follows it; nothing else does. */
 export type MessageKind = 'system' | 'youHit' | 'hitYou' | 'spatial' | 'note' | 'story';
@@ -68,12 +71,20 @@ export const MESSAGES = {
   merge: 2,
   /** Invented: steps the fade is written in. */
   steps: 8,
-  /** Invented: characters a line is cut to. */
+  /** Invented: characters a line is cut to; never while `quiet`. */
   maxChars: 140,
   /** Invented: where the count stops counting and reads "×99+", so the plate cannot widen without end. */
   maxCount: 99,
   /** Invented: seconds between two writes of one line's count, however often the words are repeated. */
   countEvery: 0.25,
+  /** The hologram display's manner, set with the display: none of your own blows, the three numbers below, and no line cut. */
+  quiet: false,
+  /** Ours: seconds somebody's words stand while `quiet`. Nearly twice the news, since they are read by whoever is busy and were meant for them. */
+  spoken: 14,
+  /** Ours: seconds more for each letter past `briefChars` while `quiet`: about twenty-five letters a second, so a line of two hundred stands five seconds longer. */
+  perChar: 0.04,
+  /** Ours: letters a line has read for it within the plain time: one row of it. */
+  briefChars: 70,
 };
 
 /**
@@ -106,7 +117,21 @@ export function tuneMessages(o: Partial<typeof MESSAGES>): typeof MESSAGES {
   if (typeof o.maxChars === 'number') MESSAGES.maxChars = Math.max(8, Math.round(o.maxChars));
   if (typeof o.maxCount === 'number') MESSAGES.maxCount = Math.max(1, Math.round(o.maxCount));
   if (typeof o.countEvery === 'number') MESSAGES.countEvery = Math.max(0, o.countEvery);
+  if (typeof o.quiet === 'boolean') MESSAGES.quiet = o.quiet;
+  if (typeof o.spoken === 'number') MESSAGES.spoken = Math.max(0.1, o.spoken);
+  if (typeof o.perChar === 'number') MESSAGES.perChar = Math.max(0, o.perChar);
+  if (typeof o.briefChars === 'number') MESSAGES.briefChars = Math.max(0, Math.round(o.briefChars));
   return MESSAGES;
+}
+
+/** Seconds more a line of this many letters stands in the quiet manner, here and over a speaker's head (`ChatUi`). */
+export function longerFor(chars: number): number {
+  return MESSAGES.quiet ? Math.max(0, chars - MESSAGES.briefChars) * MESSAGES.perChar : 0;
+}
+
+/** Seconds a line of this kind and length stands: `seconds`, and in the quiet manner longer for people's words and for long ones. */
+export function lineSeconds(kind: MessageKind, chars: number): number {
+  return (MESSAGES.quiet && kind === 'spatial' ? MESSAGES.spoken : MESSAGES.seconds) + longerFor(chars);
 }
 
 /**
@@ -133,9 +158,9 @@ export function plain(text: string): string {
     .trim();
 }
 
-/** A line cut to `maxChars`, with an ellipsis where it was cut. */
+/** A line cut to `maxChars`, with an ellipsis where it was cut; whole in the quiet manner. */
 function cut(text: string): string {
-  const max = MESSAGES.maxChars;
+  const max = MESSAGES.quiet ? Infinity : MESSAGES.maxChars;
   return text.length <= max ? text : `${text.slice(0, max - 1).trimEnd()}…`;
 }
 
@@ -155,6 +180,8 @@ interface Line {
   age: number;
   step: number;
   live: boolean;
+  /** Seconds it stands (`lineSeconds`), worked out as it is said. */
+  life: number;
   /** Seconds since the words were first said, which is what stops a repeat keeping the line alive for ever. */
   first: number;
   /** Seconds since the count was written, and whether a repeat is waiting to be written. */
@@ -174,6 +201,8 @@ export class MessageLine {
   private builtSteps = 0;
   private on = true;
   private rootHidden = false;
+  /** Told everything said, whole and before anything is cut, folded or left out, and with the line switched off as well: what keeps a record of it. */
+  onSaid: (kind: MessageKind, text: string, speaker: string) => void = () => {};
   /** True when the HUD stylesheet is not loaded and the line has had to style itself. */
   readonly styleless: boolean;
 
@@ -199,7 +228,7 @@ export class MessageLine {
       el.appendChild(said);
       el.appendChild(count);
       this.root.appendChild(el);
-      const line: Line = { el, who, said, count, kind: '', text: '', speaker: '', colour: '', countText: '', n: 0, age: 0, step: -1, live: false, first: 0, countAge: COUNT_READY, countDue: false };
+      const line: Line = { el, who, said, count, kind: '', text: '', speaker: '', colour: '', countText: '', n: 0, age: 0, step: -1, live: false, life: 0, first: 0, countAge: COUNT_READY, countDue: false };
       this.pool.push(line);
       this.free.push(line);
     }
@@ -229,10 +258,12 @@ export class MessageLine {
    * `merge` seconds bump a count on the line already there rather than adding another.
    */
   say(kind: MessageKind, text: string, speaker?: string, colour?: string): void {
-    if (!this.on) return;
-    const words = cut(String(text ?? '').trim());
-    if (!words) return;
+    const whole = String(text ?? '').trim();
+    if (!whole) return;
     const who = speaker ? String(speaker) : '';
+    this.onSaid(kind, whole, who);
+    if (!this.on || (MESSAGES.quiet && kind === 'youHit')) return;
+    const words = cut(whole);
     const tint = colour ? String(colour) : '';
     for (let i = this.live.length - 1; i >= 0; i--) {
       const l = this.live[i];
@@ -240,7 +271,7 @@ export class MessageLine {
         l.n++;
         // A repeat restarts the clock, but only while the line is still inside its own first life: words
         // repeated from a per-frame branch would otherwise keep one line on the screen for ever.
-        if (l.first < MESSAGES.seconds) l.age = 0;
+        if (l.first < l.life) l.age = 0;
         this.stat.merged++;
         this.bumpCount(l);
         this.fadeTo(l);
@@ -274,6 +305,7 @@ export class MessageLine {
     line.n = 1;
     line.age = 0;
     line.first = 0;
+    line.life = lineSeconds(kind, words.length + who.length);
     line.live = true;
     if (line.kind !== kind) {
       if (line.kind) this.classOff(line.el, KIND_CLASS[line.kind]);
@@ -348,13 +380,13 @@ export class MessageLine {
       l.age += step;
       l.first += step;
       l.countAge += step;
-      if (l.age >= MESSAGES.seconds) {
+      if (l.age >= l.life) {
         // A count still waiting is not written: the line is going, and nothing would see it.
         this.retire(l);
         continue;
       }
       if (l.countDue && l.countAge >= MESSAGES.countEvery) this.writeCount(l);
-      if (MESSAGES.seconds - l.age < MESSAGES.fade) fading++;
+      if (l.life - l.age < MESSAGES.fade) fading++;
       this.fadeTo(l);
       this.live[n++] = l;
     }
@@ -375,7 +407,7 @@ export class MessageLine {
   debug(): MessageStats {
     let fading = 0;
     for (let i = 0; i < this.live.length; i++) {
-      if (MESSAGES.seconds - this.live[i].age < MESSAGES.fade) fading++;
+      if (this.live[i].life - this.live[i].age < MESSAGES.fade) fading++;
     }
     this.stat.lines = this.live.length;
     this.stat.fading = fading;
@@ -427,7 +459,7 @@ export class MessageLine {
     if (this.builtSteps !== Math.max(1, Math.round(MESSAGES.steps))) this.buildOpacity();
     const steps = this.builtSteps;
     const fade = MESSAGES.fade > 0 ? MESSAGES.fade : 0;
-    const left = MESSAGES.seconds - l.age;
+    const left = l.life - l.age;
     let step = steps;
     // Down, not up: the last step a line takes is 0, so it is already invisible when it is hidden. With
     // the rounding the other way the smallest opacity ever written was one step, and every line popped.

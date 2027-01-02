@@ -32,7 +32,7 @@ export class ShuttleMenu {
         <div class="ship-header">
           <h2>Shuttle</h2>
           <span class="ship-title"></span>
-          <button class="close">Close (Esc)</button>
+          <button class="close">Close <b>Esc</b></button>
         </div>
         <div class="ship-body">
           <div class="shuttle-stops"></div>

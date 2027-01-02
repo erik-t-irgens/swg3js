@@ -21,8 +21,9 @@ export class TargetFx {
   /** Whether the combat file was there at the last select: a target picked before it landed is placed again once it does. */
   private hadData = false;
   private bracket: EffectHandle | null = null;
-  /** The one matrix every placement and move is made with. */
+  /** The one matrix every placement and move is made with, and the place in it. */
   private readonly m = new THREE.Matrix4();
+  private readonly at = new THREE.Vector3();
 
   constructor(private readonly shipFx: ParticleEffects) {}
 
@@ -71,8 +72,9 @@ export class TargetFx {
     return { target: this.target?.spec.id ?? null, hostile: this.hostile, bracket: !!this.bracket };
   }
 
+  /** Round the middle of the hull: its `pos` is its underside. */
   private placeOn(v: Vehicle): THREE.Matrix4 {
-    return this.m.compose(v.pos, v.group.quaternion, ONE);
+    return this.m.compose(v.middle(this.at), v.group.quaternion, ONE);
   }
 
   private removeBracket(): void {

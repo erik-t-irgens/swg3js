@@ -20,6 +20,7 @@ import { DEFAULT_SABER_COLOR } from '../player/player.ts';
 import { CharacterPreview } from './characterPreview.ts';
 import { installIcons } from './hudIcons.ts';
 import { agoWords, classGlyph, cleanName, initialIndex, keyAction, NAME_MAX, placeWords, safeColour, slotsFor, stepIndex, type Slot } from './selectModel.ts';
+import { SelectStage } from './selectStage.ts';
 
 /** The figure the game hands back for a character: its own rig, dressed, and the idle it stands in. */
 export interface SelectFigure {
@@ -93,6 +94,8 @@ export class CharacterSelect {
   private idle: THREE.AnimationClip | null = null;
   private mixer: THREE.AnimationMixer | null = null;
   private mixerRoot: THREE.Object3D | null = null;
+  /** The world behind whoever is chosen and the plate they stand on: the glass look's (`windows.css` hides it in the plain one). */
+  readonly backdrop: SelectStage;
   private loadsStarted = 0;
   private loadsDropped = 0;
 
@@ -125,7 +128,7 @@ export class CharacterSelect {
         </div>
         <footer class="cs-foot">
           <div class="cs-keys"><b>↑ ↓</b> choose · <b>Enter</b> play · <b>F2</b> rename · <b>Delete</b> delete</div>
-          <div class="cs-controls"><b>WASD</b> move · <b>Mouse</b> look · <b>Wheel</b> zoom (all the way in: first person) · <b>Space</b> jump · <b>Ctrl</b> crouch · <b>Shift</b> walk · <b>LMB</b> attack · <b>RMB</b> block or rapid fire · <b>I</b> inventory · <b>B</b> spawner · <b>M</b> galaxy map · <b>H</b> hide the interface · <b>Esc</b> release mouse</div>
+          <div class="cs-controls"></div>
         </footer>
       </div>`;
     parent.appendChild(this.root);
@@ -134,6 +137,7 @@ export class CharacterSelect {
     this.countEl = q('.cs-count');
     this.stage = q('.cs-stage');
     this.figureBox = q('.cs-figure');
+    this.backdrop = new SelectStage(q('.cs'), this.figureBox);
     this.stateEl = q('.cs-state');
     this.card = q('.cs-card');
     this.go = q('.cs-go');
@@ -221,9 +225,15 @@ export class CharacterSelect {
     this.mixer = null;
     this.mixerRoot = null;
     this.idle = null;
-    // The doll stops drawing, and the clone goes: its buffers in the preview's own context are the one
-    // thing here worth giving back while the world is played.
+    // The doll stops drawing, and the clone goes: its buffers in the preview's own context, and the picture behind it, are
+    // what is worth giving back while the world is played.
     this.preview?.release();
+    this.backdrop.release();
+  }
+
+  /** The line of keys along the foot (`firstKeys`), told as the game starts and whenever one is moved. */
+  setKeys(line: string): void {
+    this.root.querySelector('.cs-controls')!.innerHTML = line;
   }
 
   get open(): boolean {
@@ -346,9 +356,9 @@ export class CharacterSelect {
     preview.refresh(answer.character);
     preview.start();
     this.figureFor = c.id;
-    // The first frame of a new clone links its programs in the preview's own context: the figure is
-    // shown on the frame after, so it fades in rather than popping in half drawn.
-    requestAnimationFrame(() =>
+    // Its programs are made in the preview's own context before it is first drawn: the figure is shown on
+    // the frame after that, so it fades in rather than popping in.
+    void preview.whenDrawn().then(() =>
       requestAnimationFrame(() => {
         if (alive()) this.setFigure('ready');
       }),
@@ -393,6 +403,10 @@ export class CharacterSelect {
     else if (state === 'error') text = words;
     else if (state === 'none') text = this.slots.length && this.index >= 0 && this.slots[this.index]?.kind === 'empty' ? 'a new character will stand here' : '';
     if (this.stateEl.textContent !== text) this.stateEl.textContent = text;
+    const c = this.chosen;
+    const planet = c?.planet ? PLANETS.find((p) => p.id === c.planet) : undefined;
+    const at = c?.pos ? `${Math.round(c.pos[0])}, ${Math.round(c.pos[2])}` : '';
+    this.backdrop.show(c ? { world: c.planet ?? '', name: planet?.name ?? '', at } : null, state === 'waiting' || state === 'loading');
   }
 
   // ---- the details ---------------------------------------------------------------------------------

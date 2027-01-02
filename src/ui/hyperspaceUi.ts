@@ -9,6 +9,7 @@
 // compile): the countdown line in the middle of the screen. The move itself is covered by the tunnel
 // (hyperspaceTunnel.ts), drawn in the world.
 
+import { closeWords } from './closeWords.ts';
 import type * as THREE from 'three';
 import type { HyperspaceUiPort } from '../space/hyperspace';
 import type { Destination, HyperspaceCatalogue, HyperspaceSystem } from '../space/spaceData';
@@ -107,7 +108,7 @@ export class HyperspaceUi implements HyperspaceUiPort {
     this.ctx = ctx;
     const gen = ++this.generation;
     this.root.classList.remove('hidden');
-    this.closeEl.textContent = `Close (${this.keyLabel()})`;
+    closeWords(this.closeEl, this.keyLabel());
     this.refusal = null;
     // Opened afresh in the system flown in, whatever was picked last time.
     this.system = ctx.here;

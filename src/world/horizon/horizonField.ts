@@ -4,6 +4,7 @@
 // its uniforms and its two meshes are the session's (`RingSession`), made once and handed each world's textures, so a
 // travel builds no ring program. W1: no overlay is laid (the owner's heights, the carve and the paint are W2 and W4's);
 // what is drawn is the raw bake, behind a switch that starts at `'tiles'`.
+import { KeptGround } from '../../core/keptRecords.ts';
 import * as THREE from 'three';
 import type { CSM } from 'three/examples/jsm/csm/CSM.js';
 import { GENERATOR_REVISION } from '../../swg/terrain/generator.ts';
@@ -239,9 +240,9 @@ function tintTex(data: Uint8Array, T: number): THREE.DataTexture {
 }
 
 /** A lattice's bilinear at fractional sample (fx, fz), as `bakeLerp` works it (its clamps, the last cell's own corner), allocating nothing. */
-function lerpIn(h: Float32Array, nx: number, fx: number, fz: number, nz: number): number {
-  const cx = Math.min(Math.max(fx, 0), nx - 1);
-  const cz = Math.min(Math.max(fz, 0), nz - 1);
+function lerpIn(h: Float32Array, nx: number, nz: number): void {
+  const cx = Math.min(Math.max(LERP.fx, 0), nx - 1);
+  const cz = Math.min(Math.max(LERP.fz, 0), nz - 1);
   const ix = Math.min(Math.floor(cx), nx - 2);
   const iz = Math.min(Math.floor(cz), nz - 2);
   const ax = cx - ix;
@@ -249,8 +250,13 @@ function lerpIn(h: Float32Array, nx: number, fx: number, fz: number, nz: number)
   const k = iz * nx + ix;
   const h0 = h[k] * (1 - ax) + h[k + 1] * ax;
   const h1 = h[k + nx] * (1 - ax) + h[k + nx + 1] * ax;
-  return h0 * (1 - az) + h1 * az;
+  LERP.out = h0 * (1 - az) + h1 * az;
 }
+/** Where `lerpIn` is asked, and its answer: kept, since a fraction handed to a call or back from it is a number made wherever the call is not built in. */
+const LERP = { fx: 0.5, fz: 0.5, out: 0.5 };
+
+/** What `heightRaw` asks `heightRawInto` by. */
+const RAW = new KeptGround();
 
 /** The fetch the field uses: the pack's own files, through `packFiles.ts` (a 404 remembered for the session). */
 export interface FieldFetch {
@@ -1135,19 +1141,39 @@ export class HorizonField {
    * call is an object made). The heights as laid, never dropped.
    */
   heightRaw(rx: number, rz: number): number {
+    RAW.x = rx;
+    RAW.z = rz;
+    this.heightRawInto(RAW);
+    return RAW.y;
+  }
+
+  /** The same through a kept record, for whoever reads a whole square of it (a number handed over or back is a number made): the height at its `x`, `z` into `y`. */
+  heightRawInto(q: { x: number; z: number; y: number }): void {
+    const { x: rx, z: rz } = q;
     const h = this.header;
     const f = this.fineH;
     const c = this.coarseH;
-    if (!h || !f || !c) return Number.NaN;
+    q.y = Number.NaN;
+    if (!h || !f || !c) return;
     const L = h.fine;
     const fx = (rx - L.x0) / L.step;
     const fz = (rz - L.z0) / L.step;
-    if (fx >= 0 && fz >= 0 && fx <= L.nx - 1 && fz <= L.nz - 1) return lerpIn(f, L.nx, fx, fz, L.nz);
+    if (fx >= 0 && fz >= 0 && fx <= L.nx - 1 && fz <= L.nz - 1) {
+      LERP.fx = fx;
+      LERP.fz = fz;
+      lerpIn(f, L.nx, L.nz);
+      q.y = LERP.out;
+      return;
+    }
     const C = h.coarse;
     const cx = (rx - C.x0) / C.step;
     const cz = (rz - C.z0) / C.step;
-    if (cx >= 0 && cz >= 0 && cx <= C.nx - 1 && cz <= C.nz - 1) return lerpIn(c, C.nx, cx, cz, C.nz);
-    return Number.NaN;
+    if (cx >= 0 && cz >= 0 && cx <= C.nx - 1 && cz <= C.nz - 1) {
+      LERP.fx = cx;
+      LERP.fz = cz;
+      lerpIn(c, C.nx, C.nz);
+      q.y = LERP.out;
+    }
   }
 
   /** Both lattices' heights as they stand, for the land's own shadow to lay out again (`landShadow/landHeights.ts`): the arrays themselves. */

@@ -83,6 +83,13 @@ const ok = (cond: boolean, what: string) => {
   ok(!Object.hasOwn(WINDOW_MIN, 'group') && !Object.hasOwn(WINDOW_MIN, 'waypoints'), 'and the table of minimums names neither');
   // A waypoint's row -- a swatch, a name, where it is, two switches and three buttons -- is now laid out in
   // the map, so the map's own minimum is the width that row wanted as a window of its own.
+  // The plain panels keep the least sizes they have always had; the glass look, whose words are larger, has its own where it needs them.
+  const plain = { ship: [420, 220], wardrobe: [680, 320], weapons: [680, 300], garage: [520, 280], npcs: [600, 320], housing: [680, 340], menu: [600, 360], lift: [340, 200], document: [420, 320] };
+  const moved = Object.entries(plain).filter(([id, [w, h]]) => minFor(id).w !== w || minFor(id).h !== h);
+  ok(moved.length === 0, `a plain panel goes as small as it ever did${moved.length ? `: not ${moved.map(([id]) => id).join(', ')}` : ''}`);
+  ok(Object.keys(plain).every((id) => minFor(id, true).w >= minFor(id).w && minFor(id, true).h > minFor(id).h) && minFor('map', true).w === minFor('map').w, 'and wants more in glass, where it wants anything else at all');
+  // The corner is never given up to a scrollbar under it, as an edge is: in a small window with a list to its foot it was all of it.
+  ok(/if \(el !== grip\) passOverScrollbars\(win, el\);/.test(readFileSync(new URL('ui/drag.ts', src), 'utf8')) && !/\.win-grip\.win-pass/.test(readFileSync(new URL('style.css', src), 'utf8')), "a window's corner can always be taken, whatever scrolls beneath it");
   ok(WINDOW_MIN.map.w >= 600, `the map is at least as wide as a waypoint's row (${WINDOW_MIN.map.w} px)`);
   // The select screen is a whole screen, not a window: it is never moved or sized.
   ok(!wired.has('start') && !wired.has('select') && !calls.some((c) => /\bselect\b|#start/.test(c)), 'the select screen is never made a window');

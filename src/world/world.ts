@@ -1080,6 +1080,10 @@ export class World {
   groundIfCached(x: number, z: number): number | null {
     return this.groundAtCached(x, z);
   }
+  /** The same through a kept record, for whoever reads a whole square of it: NaN where it is not there to read. */
+  groundInto(q: { x: number; z: number; y: number }): void {
+    this.terrain.cachedInto(q, FAR_TILE, FAR_RES);
+  }
   /**
    * Every solid placed thing whose middle is in a square, a turned box at a time (`LayoutStreamer.forEachSolidBox`), for the
    * map that stands the land up: walked once a square read and never in a steady frame.
@@ -1103,6 +1107,9 @@ export class World {
     farX: () => this.terrain.groundShift.x,
     farZ: () => this.terrain.groundShift.z,
     water: (x, z) => this.terrain.waterHeightAt(x, z),
+    nearInto: (q) => this.terrain.nearInto(q),
+    farInto: (q) => this.terrain.farSampleInto(q, FAR_TILE, FAR_RES),
+    waterInto: (q) => this.terrain.waterInto(q),
   };
   /**
    * The drawn courses a race-driven hull tracks itself on (the race drawer's second wave, `courseTrack.ts`): the world's

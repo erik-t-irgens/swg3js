@@ -1,3 +1,4 @@
+import { KeptGround } from '../../core/keptRecords.ts';
 // The ground round you as a small square of heights, for the map that stands up.
 //
 // It is read from what the world already holds (`World.groundIfCached`, which never makes a block on the spot), a few
@@ -35,7 +36,13 @@ export interface LandBox {
   top: number;
 }
 
-export type GroundRead = (x: number, z: number) => number | null;
+/** A place to read the ground at, and its height: NaN where it is not there to read. One kept record, since a height handed back is a number made, and a square of land is some twenty-five thousand of them. */
+export interface GroundAsk {
+  x: number;
+  z: number;
+  y: number;
+}
+export type GroundRead = (at: GroundAsk) => void;
 /** Walk what stands in a square; `visit` is handed a box at a time and answers whether to go on. */
 export type BoxesRead = (x0: number, z0: number, x1: number, z1: number, visit: (b: LandBox) => boolean) => void;
 
@@ -54,15 +61,17 @@ export class HoloLand {
 
   private next: Float32Array;
   private at = -1;
-  private nx0 = 0;
-  private nz0 = 0;
-  private nspan = 1;
-  private nreach = 1;
+  private readonly ask: GroundAsk = new KeptGround();
+  // (Each of these holds a fraction, and begins as one: begun as a whole number it is made anew at every write.)
+  private nx0 = 0.5;
+  private nz0 = 0.5;
+  private nspan = 1.5;
+  private nreach = 1.5;
   private had = 0;
-  private carried = 0;
-  private cx = 0;
-  private cz = 0;
-  private age = 0;
+  private carried = 0.5;
+  private cx = 0.5;
+  private cz = 0.5;
+  private age = 0.5;
   private readonly stampBox = (b: LandBox): boolean => {
     this.stamp(b);
     return true;
@@ -72,6 +81,8 @@ export class HoloLand {
     this.n = LAND_TUNE.side;
     this.data = new Float32Array(this.n * this.n);
     this.next = new Float32Array(this.n * this.n);
+    this.nx0 = this.nz0 = this.cx = this.cz = this.age = this.carried = 0;
+    this.nspan = this.nreach = 1;
   }
 
   /** Another world, or a jump across this one: what is shown belongs to somewhere else. */
@@ -81,11 +92,22 @@ export class HoloLand {
     this.reach = 0;
   }
 
+  /** What the next frame goes by: where you are, how far the map is to reach and the frame's own seconds. Written first, as the display's all are. */
+  from(x: number, z: number, reach: number): this {
+    this.askX = x;
+    this.askZ = z;
+    this.want = reach;
+    return this;
+  }
+  dt = 0.5;
+  private want = 0.5;
+
   /** One frame: begin a square if one is owed and read a few hundred points of it. */
-  step(x: number, z: number, reach: number, dt: number, ground: GroundRead, boxes: BoxesRead | null): void {
+  step(ground: GroundRead, boxes: BoxesRead | null): void {
+    const { askX: x, askZ: z, want: reach, dt } = this;
     this.age += dt;
     if (this.at < 0) {
-      const far = Math.hypot(x - this.cx, z - this.cz);
+      const far = Math.sqrt((x - this.cx) * (x - this.cx) + (z - this.cz) * (z - this.cz));
       const old = this.age > (this.whole < 0.995 ? LAND_TUNE.missingAfter : LAND_TUNE.wholeAfter);
       if (this.version > 0 && reach === this.reach && far < reach * LAND_TUNE.again && !old) return;
       this.at = 0;
@@ -101,10 +123,14 @@ export class HoloLand {
     const s = this.nspan / n;
     const to = Math.min(all, this.at + Math.max(64, Math.min(LAND_TUNE.perFrame, Math.ceil(LAND_TUNE.perSecond * dt))));
     const out = this.next;
+    const q = this.ask;
     for (let i = this.at; i < to; i++) {
       const c = i % n;
-      const h = ground(this.nx0 + (c + 0.5) * s, this.nz0 + ((i - c) / n + 0.5) * s);
-      if (h !== null && h === h) {
+      q.x = this.nx0 + (c + 0.5) * s;
+      q.z = this.nz0 + ((i - c) / n + 0.5) * s;
+      ground(q);
+      const h = q.y;
+      if (h === h) {
         this.had++;
         this.carried = h;
         out[i] = h;
@@ -132,15 +158,22 @@ export class HoloLand {
 
   /** The ground at a point of what is shown, or the nearest of it; 0 with nothing shown. */
   tallAt(x: number, z: number): number {
-    if (!this.version) return 0;
+    this.askX = x;
+    this.askZ = z;
+    return this.version ? this.data[this.nearest()] : 0;
+  }
+  /** Which of `data` lies nearest a place (`askX`, `askZ`). */
+  nearest(): number {
     const n = this.n;
     const s = this.span / n;
-    let i = Math.round((x - this.x0) / s - 0.5);
-    let j = Math.round((z - this.z0) / s - 0.5);
+    let i = Math.round((this.askX - this.x0) / s - 0.5);
+    let j = Math.round((this.askZ - this.z0) / s - 0.5);
     i = i < 0 ? 0 : i >= n ? n - 1 : i;
     j = j < 0 ? 0 : j >= n ? n - 1 : j;
-    return this.data[j * n + i];
+    return j * n + i;
   }
+  askX = 0.5;
+  askZ = 0.5;
 
   /** What was not there to read takes the nearest height beside it, along its row and then from the rows round it. */
   private fill(): void {

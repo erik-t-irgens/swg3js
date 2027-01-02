@@ -25,6 +25,18 @@ export function studioEnvironment(renderer: THREE.WebGLRenderer): THREE.WebGLRen
   return target;
 }
 
+/** The same studio, its programs made beside the frame first: what a preview opened in play asks for. In a hidden tab, which never says that a program is linked, at once. */
+export async function studioEnvironmentSoon(renderer: THREE.WebGLRenderer): Promise<THREE.WebGLRenderTarget> {
+  if (document.hidden) return studioEnvironment(renderer);
+  const pmrem = new PMREMGenerator185(renderer);
+  const room = new RoomEnvironment();
+  await pmrem.prepareScene(room, STUDIO_CUBE);
+  const target = pmrem.fromScene(room, 0.04, 0.1, 100, { size: STUDIO_CUBE });
+  room.dispose();
+  pmrem.dispose();
+  return target;
+}
+
 /**
  * Which studio a doll's draw hands over (`CharacterPreview`): the one it made, once it has made one. Until then it
  * asks once a model and not once a frame, since each change of dress is a new clone and a figure first seen in plain
@@ -35,6 +47,8 @@ export function studioEnvironment(renderer: THREE.WebGLRenderer): THREE.WebGLRen
 export class StudioChoice {
   private target: THREE.WebGLRenderTarget | null = null;
   private askedOf: THREE.Object3D | null = null;
+  /** The one being made by `ready`, which every figure that asks meanwhile waits for. */
+  private coming: Promise<THREE.WebGLRenderTarget> | null = null;
   private readonly make: () => THREE.WebGLRenderTarget;
   private readonly atLoad: boolean;
 
@@ -51,6 +65,21 @@ export class StudioChoice {
     if (!this.atLoad || !takesEnvironment(model)) return null;
     this.target = this.make();
     return this.target.texture;
+  }
+
+  /** As `textureFor`, but where a studio has to be made it is had from `soon`, which may take some frames over it. */
+  async ready(model: THREE.Object3D, soon: () => Promise<THREE.WebGLRenderTarget>): Promise<THREE.Texture | null> {
+    if (!this.target && this.atLoad && takesEnvironment(model)) {
+      this.coming ??= soon();
+      try {
+        const made = await this.coming;
+        if (!this.target) this.target = made;
+        else if (this.target !== made) made.dispose();
+      } finally {
+        this.coming = null;
+      }
+    }
+    return this.textureFor(model);
   }
 
   /** Whether the studio has been made, for the console. */

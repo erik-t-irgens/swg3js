@@ -83,11 +83,29 @@ export const WINDOW_MIN: Readonly<Record<string, Readonly<Size>>> = Object.freez
   editor: { w: 520, h: 420 },
 });
 
-/** The minimum of a window this table does not name. */
+/**
+ * The windows that want more in the glass look, whose words and rows are larger than the plain panels' (`windows.css`): at the
+ * sizes above their headers took three lines and left two rows of what they list.
+ */
+export const GLASS_MIN: Readonly<Record<string, Readonly<Size>>> = Object.freeze({
+  ship: { w: 460, h: 300 },
+  wardrobe: { w: 680, h: 420 },
+  weapons: { w: 680, h: 420 },
+  garage: { w: 560, h: 360 },
+  npcs: { w: 620, h: 380 },
+  housing: { w: 720, h: 400 },
+  menu: { w: 680, h: 420 },
+  lift: { w: 340, h: 240 },
+  document: { w: 440, h: 360 },
+});
+
+/** The minimum of a window neither table names. */
 export const DEFAULT_MIN: Readonly<Size> = Object.freeze({ w: 280, h: 160 });
 
-export function minFor(id: string): Size {
-  const m = Object.prototype.hasOwnProperty.call(WINDOW_MIN, id) ? WINDOW_MIN[id] : DEFAULT_MIN;
+/** The smallest a window may be, in the look it is wearing. */
+export function minFor(id: string, glass = false): Size {
+  const own = (table: Readonly<Record<string, Readonly<Size>>>): Readonly<Size> | null => (Object.prototype.hasOwnProperty.call(table, id) ? table[id] : null);
+  const m = (glass ? own(GLASS_MIN) : null) ?? own(WINDOW_MIN) ?? DEFAULT_MIN;
   return { w: m.w, h: m.h };
 }
 

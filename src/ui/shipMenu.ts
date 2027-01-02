@@ -7,6 +7,8 @@
 // The menu itself knows nothing about any of them: every row is a label, a reason it cannot be
 // pressed and a line of its own from `ShipStatus`, and one call back on `ShipSource`.
 
+import { closeWords } from './closeWords.ts';
+
 /** Where the player stands with the ship, read afresh every half second while the menu is open. */
 export interface ShipStatus {
   ship: string;
@@ -183,7 +185,7 @@ export class ShipMenu {
 
   show(): void {
     this.root.classList.remove('hidden');
-    this.root.querySelector('.close')!.textContent = `Close (${this.keyLabel()})`;
+    closeWords(this.root.querySelector<HTMLElement>('.close')!, this.keyLabel());
     this.update();
     if (this.timer === null) this.timer = window.setInterval(() => this.update(), 500);
   }

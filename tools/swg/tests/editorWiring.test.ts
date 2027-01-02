@@ -34,15 +34,15 @@ function after(src: string, marker: string, n = 2000): string {
 }
 
 {
-  const lock = after(main, "document.addEventListener('pointerlockchange', () => {", 1500);
-  ok(/const lost = [^;]*&& !\(this\.editor\?\.on && this\.editor\.takesLockLoss\(\)\);/.test(lock), "the lock's `lost` needs the editor not to take the loss (Fly drops to Point, Point's release was its own)");
+  const lock = after(main, "document.addEventListener('pointerlockchange', () => {", 1700);
+  ok(/if \(!this\.input\.lockLost [^;]*\|\| \(this\.editor\?\.on && this\.editor\.takesLockLoss\(\)\)\) return;/.test(lock), "a lost lock is the editor's first while it is on, and nobody's after that (Fly drops to Point)");
   const click = after(main, "this.canvas.addEventListener('click', () => {", 600);
   ok(/if \(this\.editor\?\.on && this\.editor\.point\) \{\s*this\.editor\.canvasClick\(\);\s*return;\s*\}/.test(click), 'the canvas click asks no lock in Point mode and hands the click to the editor');
-  ok(main.includes('this.mouseHeldElsewhere = () => tradeUi.open || this.debugMenu.open || this.talkNow !== null || !!this.editor?.point;'), 'Point mode holds the mouse, so a panel closing leaves its cursor free');
+  ok(main.includes('s.point = !!this.editor?.point;'), 'Point mode holds the mouse, so a panel closing leaves its cursor free');
   ok(/const ed = this\.editor\?\.on \? this\.editor : null;\s*if \(ed\) \{\s*if \(ed\.point\) input\.wheel = 0;\s*ed\.keys\(dt, this\.isPlacing \|\| this\.isPlacingProp\);/.test(main), "the key block drains the game's wheel in Point mode and reads the editor's keys first");
   const esc = after(main, "if (e.code !== 'Escape' || !this.inWorld || !this.started || this.traveling) return;", 2400);
   ok(esc.includes('const panelUp = this.anyPanelOpen() || this.map.open;') && esc.includes('if (this.editor?.on && !this.menu.open && !panelUp && this.editor.escape()) return;'), "Escape is the editor's first while it is on, but never while a panel or the map is up: that press shuts them");
-  ok(/else if \(panelUp\) \{\s*this\.closePanels\(\);\s*this\.map\.hide\(\);[\s\S]{0,140}if \(this\.editor\?\.on && this\.editor\.point\) this\.input\.captured = false;\s*else this\.freeMouse\(false\);/.test(esc), "and a panel shut in Point keeps the editor's cursor: only Fly takes the lock back");
+  ok(/else if \(panelUp\) \{\s*this\.closePanels\(\);\s*this\.map\.hide\(\);[\s\S]{0,140}this\.handBackMouse\(\);/.test(esc), "and a panel shut in Point keeps the editor's cursor, by the one rule (mouseRule.test.ts): only Fly takes the lock back");
 }
 
 {
@@ -100,7 +100,7 @@ function after(src: string, marker: string, n = 2000): string {
   const send = after(main, '  private stepNet(dt: number, frameAt: number): void {', 9000);
   ok(/const edRet = this\.editor\?\.returnPlace \?\? null;\s*const at = edRet \? leanedAt\.set\(edRet\.x, edRet\.y, edRet\.z\)/.test(send), "the state sent carries the return point's place");
   ok(/const hidden = [^;]*\|\| !!edRet;/.test(send), 'and the hidden flag (`j`)');
-  ok(main.includes('if (!this.editor?.on) player.group.visible = true;'), "the frame's figure line is skipped while the editor is on");
+  ok(main.includes('if (!this.editor?.on) player.group.visible = !this.cam.scoped;'), "the frame's figure line is skipped while the editor is on");
   ok(main.includes('player.group.visible = !this.cam.firstPerson && !this.editor?.on;'), 'and so is the placeholder body\'s');
   ok(main.includes('let at = edRet ? this.keptAt.set(edRet.x, edRet.y, edRet.z) : flying ? this.spawn : p.worldPos;'), "the character's saved place is the return point while the editor flies, never the camera");
   ok(main.includes('|| !!this.editor?.holdsLiving;') && main.includes('this.world.livingStill = !!this.editor?.livingStill;'), 'the living are held past the eye\'s speed and stilled by Pause');
@@ -114,7 +114,7 @@ function after(src: string, marker: string, n = 2000): string {
   const step = main.indexOf('if (simulate && this.editor?.on) this.editor.afterCamera(dt);');
   ok(frame > 0 && step > frame && step - frame < 400, "the editor's step runs straight after the frame's camera is placed");
   ok(/if \(this\.editor\?\.on\) \{\s*this\.editor\.placeCamera\(\);\s*return;/.test(after(main, '  private placeCamera(', 500)), 'the camera is placed from the eye while the editor is on');
-  ok(/if \(import\.meta\.env\.DEV && input\.pressedAction\('editor'\)\) void this\.loadEditor\(\)\.then\(\(ed\) => ed\?\.toggle\(\)\);/.test(main), 'F2 loads the editor and turns it on and off, on the dev server alone');
+  ok(/if \(import\.meta\.env\.DEV && input\.pressedAction\('editor'\)\) void this\.loadEditor\(\)\.then\(\(ed\) => \{\s*ed\?\.toggle\(\);\s*this\.dressStrip\(\);\s*\}\);/.test(main), 'F2 loads the editor and turns it on and off, on the dev server alone, and whatever window is up is told of it');
   // (Map-maker II's third wave: never at a curtain, which is a moment and not a journey -- `editorCurtain.test.ts`.)
   ok(main.includes('if (this.editor?.on && ((this.traveling && !this.curtainOnly) || !this.inWorld)) this.editor.worldGone();'), 'the editor goes with its world');
 }

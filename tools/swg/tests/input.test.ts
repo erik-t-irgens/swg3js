@@ -188,13 +188,31 @@ const KEY = 'swg3js.bindings';
 
   // Driven through the class's own key handling, as the page's events would.
   store.clear();
-  const handlers = new Map<string, (e: unknown) => void>();
+  const handlers = new Map<string, ((e: unknown) => void)[]>();
+  const hear = (t: string, e: object) => handlers.get(t)!.forEach((f) => f(e));
   const prevWindow = g.window;
-  g.window = { addEventListener: (t: string, f: (e: unknown) => void) => handlers.set(t, f), removeEventListener() {}, setTimeout: () => 0, clearTimeout: () => {} };
+  g.window = { addEventListener: (t: string, f: (e: unknown) => void) => void handlers.set(t, [...(handlers.get(t) ?? []), f]), removeEventListener() {}, setTimeout: () => 0, clearTimeout: () => {} };
   const input = new Input(canvas);
   g.window = prevWindow;
-  const down = (code: string) => handlers.get('keydown')!({ code, repeat: false, target: null, preventDefault() {} });
-  const up = (code: string) => handlers.get('keyup')!({ code });
+  const down = (code: string) => hear('keydown', { code, repeat: false, target: null, preventDefault() {} });
+  const up = (code: string) => hear('keyup', { code });
+
+  // With the keyboard in a field: which keys the field keeps, and which a window of a strip lets the game have, since it says on its
+  // way out that one of them shuts it.
+  const field = (tagName: string, type: string, strip: boolean) => ({ tagName, type, isContentEditable: false, closest: (sel: string) => (strip && sel === '[data-strip]' ? {} : null) });
+  const heard = (code: string, target: unknown): boolean => {
+    hear('keydown', { code, repeat: false, target, preventDefault() {} });
+    const had = input.justPressed(code);
+    up(code);
+    input.endFrame();
+    return had;
+  };
+  const search = field('INPUT', 'search', true);
+  ok(heard('F8', search) && !heard('KeyG', search) && !heard('Space', search) && !heard('Digit8', search), 'F8 is heard from the search box of a window of a strip, and nothing that types');
+  const slider = field('INPUT', 'range', true);
+  ok(heard('KeyI', slider) && heard('F8', slider) && !heard('ArrowLeft', slider) && !heard('Home', slider) && !heard('PageUp', slider) && !heard('Tab', slider), 'a letter is heard from a slider there, which keeps the keys that move it');
+  ok(heard('KeyI', field('INPUT', 'checkbox', true)) && !heard('Space', field('INPUT', 'checkbox', true)) && !heard('KeyI', field('SELECT', 'select-one', true)), 'and from a tick box, never from a list, which goes to an entry by its letters');
+  ok(!heard('F8', field('INPUT', 'text', false)) && !heard('KeyI', field('INPUT', 'range', false)) && !heard('F8', field('TEXTAREA', '', false)), 'a field anywhere else, the chat line first, keeps every key');
 
   down('KeyR');
   ok(input.held('placeTurn') && input.held('saberThrow') && input.pressedAction('saberThrow'), 'R down reads as both the placing turn and the throw');
@@ -357,7 +375,7 @@ const KEY = 'swg3js.bindings';
   // are the dev server's alone, so a release neither lists the action nor carries what it would say.
   const menu = (await import('node:fs')).readFileSync(new URL('../../../src/ui/menu.ts', import.meta.url), 'utf8');
   const keyRows = /private keyRows\(\): string \{([\s\S]*?)\n  \}/.exec(menu)?.[1] ?? '';
-  ok(/return controlsActions\(import\.meta\.env\.DEV\)\s*\.map\(/.test(keyRows) && !/Object\.keys\(DEFAULT_BINDINGS\)/.test(keyRows), "the Controls page lists `controlsActions` for the build it is in, never the whole table");
+  ok(/return keyGroups\(controlsActions\(import\.meta\.env\.DEV\)\)\s*\.map\(/.test(keyRows) && !/Object\.keys\(DEFAULT_BINDINGS\)/.test(keyRows), "the Controls page lists `controlsActions` for the build it is in, never the whole table");
   ok(/placeLayer: import\.meta\.env\.DEV \? '[^']+' : '',/.test(menu), "and the action's label is words on the dev server and none in a release");
 }
 

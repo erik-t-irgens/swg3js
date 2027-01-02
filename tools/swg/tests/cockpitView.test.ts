@@ -1,9 +1,12 @@
 // The cockpit view: hovering and flying put the camera at the same point, Alt looks from the eye itself, and the
-// hovering cockpit spends the mouse so nothing reaches the orbit.
+// hovering cockpit spends the mouse so nothing reaches the orbit. And the view from a hovering ship, flown by the game's own
+// `Vehicle`: it rises and turns by even shares a frame on a screen faster than the physics' sixtieths.
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { ThirdPersonCamera } from '../../../src/core/camera.ts';
 import type { Input } from '../../../src/core/input';
+import { Physics } from '../../../src/core/physics.ts';
+import { PUSH, Yard, fighter } from './hullYard.ts';
 
 let checks = 0;
 const ok = (cond: boolean, what: string) => {
@@ -188,6 +191,84 @@ const quatNear = (a: THREE.Quaternion, b: THREE.Quaternion, eps: number) => Math
   cam.release();
   cam.chase(asInput(makeInput()), dt, target, turn, 0.8, reach, null, () => null);
   ok(Math.abs(cam.camera.position.distanceTo(target) - full) < 1e-6, 'and a chase begun afresh has nothing in its way from its first frame');
+}
+
+// ---- a hovering ship is drawn between the physics' steps -------------------------------------------
+await Physics.create();
+{
+  const D = 180 / Math.PI;
+  const unevenness = (fps: number, jitter: number): { turn: number; rise: number; lag: number; lagTurn: number; locked: number; rest: number; jump: number; seat: number } => {
+    const y = new Yard();
+    const v = y.put(fighter());
+    const cam = inFirstPerson();
+    const input = makeInput();
+    const eyeAt = new THREE.Vector3(0, 1.1, 1);
+    const eye = new THREE.Vector3();
+    const d = { ...PUSH, throttle: 0 };
+    let n = 0;
+    // A frame as the game takes it: every hull stepped, then the physics, then the camera at the eye the drawn hull carries.
+    const frame = (): void => {
+      const dt = (1 + (n++ % 2 ? jitter : -jitter)) / fps;
+      v.update(dt, y.physics, d, y.floor, () => -Infinity);
+      y.physics.step(dt);
+      v.group.updateMatrixWorld(true);
+      eye.copy(eyeAt).applyMatrix4(v.group.matrixWorld);
+      cam.cockpit(asInput(input), dt, eye, v.group.quaternion, v.heading);
+      cam.camera.updateMatrixWorld();
+    };
+    const q = new THREE.Quaternion();
+    const body = new THREE.Quaternion();
+    const p = new THREE.Vector3();
+    const go = (secs: number, skip: number): { turn: number; rise: number; lag: number; lagTurn: number; locked: number } => {
+      const o = { turn: 0, rise: 0, lag: 0, lagTurn: 0, locked: 0 };
+      let t0 = Number.NaN;
+      let r0 = Number.NaN;
+      for (let k = 0; k < secs * fps; k++) {
+        q.copy(cam.camera.quaternion);
+        p.copy(cam.camera.position);
+        frame();
+        const t = q.angleTo(cam.camera.quaternion) * D;
+        const r = cam.camera.position.y - p.y;
+        if (k > skip * fps) {
+          o.turn = Math.max(o.turn, Math.abs(t - t0));
+          o.rise = Math.max(o.rise, Math.abs(r - r0));
+          const b = v.body.translation();
+          o.lag = Math.max(o.lag, Math.hypot(b.x - v.group.position.x, b.y - v.group.position.y, b.z - v.group.position.z));
+          o.lagTurn = Math.max(o.lagTurn, v.quaternion(body).angleTo(v.group.quaternion) * D);
+          // The cockpit against the glass: where a place on the panel stands from the eye, which nothing may move.
+          o.locked = Math.max(o.locked, eye.set(0.2, 0.9, 1.7).applyMatrix4(v.group.matrixWorld).applyMatrix4(cam.camera.matrixWorldInverse).distanceTo(new THREE.Vector3(-0.2, -0.2, -0.7)));
+        }
+        t0 = t;
+        r0 = r;
+      }
+      return o;
+    };
+    go(1, 1);
+    const rest = v.group.position.distanceTo(new THREE.Vector3(v.pos.x, v.pos.y, v.pos.z));
+    d.up = true;
+    const up = go(2, 1);
+    d.up = false;
+    go(1, 1);
+    (d as { heading: number | null }).heading = v.heading + 2.4;
+    const round = go(1.2, 0.5);
+    // Its pilot is seated by the turn it is drawn at, not the engine's.
+    const seat = v.drawnTurn(body).angleTo(v.group.quaternion) * D;
+    // Put somewhere else between two frames: drawn there at once, never carried across.
+    v.teleport(new THREE.Vector3(300, 40, -200), new THREE.Quaternion(), 0);
+    frame();
+    const jump = v.group.position.distanceTo(new THREE.Vector3(300, 40, -200));
+    y.free();
+    return { turn: round.turn, rise: up.rise, lag: Math.max(up.lag, round.lag), lagTurn: round.lagTurn, locked: Math.max(up.locked, round.locked), rest, jump, seat };
+  };
+  for (const [fps, jitter] of [[60, 0], [120, 0], [144, 0], [60, 0.2], [240, 0]] as const) {
+    const e = unevenness(fps, jitter);
+    const shares = jitter ? 2 * jitter : 0;
+    const turnA = (1.1 * D) / fps;
+    const riseA = 10.5 / fps;
+    ok(e.turn < turnA * (0.08 + shares) && e.rise < riseA * (0.08 + shares), `${fps} frames a second${jitter ? ', uneven ones' : ''}: lifting off and turning at a hover the view goes evenly (${e.turn.toFixed(3)} degrees and ${(e.rise * 1000).toFixed(1)} mm at the most between one frame's share and the next, of ${turnA.toFixed(2)} and ${(riseA * 1000).toFixed(0)})`);
+    ok(e.locked < 1e-6 && e.seat < 1e-4, 'the cockpit stands still against the eye all the while, and its pilot is seated by the same turn');
+    ok(e.rest < 0.01 && e.lag < 0.45 && e.lagTurn < 2.6 && e.jump < 0.4, `and it is drawn where its body is at rest, no more than two steps behind it on the move (${e.lag.toFixed(2)} m, ${e.lagTurn.toFixed(1)} degrees), and at once where it is put`);
+  }
 }
 
 console.log(`${checks} checks passed`);

@@ -52,6 +52,22 @@ interface Waiting {
   worth: number;
   m: Float64Array;
 }
+/** The first `n` rows with the most worth first, where they stand (the page's own sort hands numbers about and keeps a copy). */
+function dearest(rows: Waiting[], n: number): void {
+  let gap = 1;
+  while (gap < n / 3) gap = gap * 3 + 1;
+  for (; gap > 0; gap = (gap - 1) / 3) {
+    for (let i = gap; i < n; i++) {
+      const w = rows[i];
+      let j = i;
+      while (j >= gap && rows[j - gap].worth < w.worth) {
+        rows[j] = rows[j - gap];
+        j -= gap;
+      }
+      rows[j] = w;
+    }
+  }
+}
 
 /** Whether a piece is a wall rather than glass, a leaf or a grating. */
 function solid(p: Primitive): boolean {
@@ -79,11 +95,33 @@ export function shapeFor(model: Pick<LoadedModel, 'primitives' | 'levels'>, each
   return best && pointsOf(best) <= HOUSES_TUNE.tooMany ? best : null;
 }
 
+/** A model's shape as it was worked out: with how many points a house it was, and how many points and corners it came to. */
+interface Shape {
+  each: number;
+  parts: readonly Primitive[] | null;
+  points: number;
+  corners: number;
+}
+/** Kept for each model, whose levels never change once it is loaded: a town is hundreds of houses of a few dozen kinds, asked for again with every square of land. */
+const shapes = new WeakMap<object, Shape>();
+function shapeOf(model: Pick<LoadedModel, 'primitives' | 'levels'>): Shape {
+  const kept = shapes.get(model);
+  if (kept && kept.each === HOUSES_TUNE.each) return kept;
+  const parts = shapeFor(model);
+  let corners = 0;
+  if (parts) for (const p of parts) corners += cornersOf(p.geometry);
+  const made = { each: HOUSES_TUNE.each, parts, points: parts ? pointsOf(parts) : 0, corners };
+  shapes.set(model, made);
+  return made;
+}
+
 export class HoloHouses {
   /** The list being shown; its `version` is nought before there is one. */
   shown: HouseSet = newSet();
   private next: HouseSet = newSet();
-  private wait: Waiting[] = [];
+  /** What is to be merged: the first `many` rows, the rest being kept to be written over the next time. */
+  private readonly wait: Waiting[] = [];
+  private many = 0;
   private gathering = false;
   /** Where the merge has come to: the house, its piece, the point or the corner within it. */
   private house = -1;
@@ -99,13 +137,14 @@ export class HoloHouses {
     this.shown.points = this.shown.corners = this.shown.houses = 0;
     this.shown.version++;
     this.wait.length = 0;
+    this.many = 0;
     this.gathering = false;
     this.house = -1;
   }
 
   /** A new square of land is whole: what stands on it is asked for next (`add`), from this corner. */
   begin(x0: number, z0: number, x1: number, z1: number, reach: number): void {
-    this.wait.length = 0;
+    this.many = 0;
     this.house = -1;
     this.gathering = true;
     this.next.x0 = x0;
@@ -122,13 +161,17 @@ export class HoloHouses {
     const half = Math.max(hx, hz);
     // (A speck is neither: no block for it either.)
     if (half < Math.max(T.least, this.reach * T.share) || top < T.tall) return half < T.least;
-    const parts = shapeFor(model);
-    if (!parts) return false;
-    let corners = 0;
-    for (const p of parts) corners += cornersOf(p.geometry);
+    const shape = shapeOf(model);
+    if (!shape.parts) return false;
     const e = at.elements;
-    const d = Math.hypot(e[12] - this.mx, e[14] - this.mz);
-    this.wait.push({ parts, points: pointsOf(parts), corners, worth: (half * Math.sqrt(top)) / (this.reach * 0.1 + d), m: Float64Array.from(e) });
+    const dx = e[12] - this.mx;
+    const dz = e[14] - this.mz;
+    const w = (this.wait[this.many++] ??= { parts: shape.parts, points: 0, corners: 0, worth: 0.5, m: new Float64Array(16) });
+    w.parts = shape.parts;
+    w.points = shape.points;
+    w.corners = shape.corners;
+    w.worth = (half * Math.sqrt(top)) / (this.reach * 0.1 + Math.sqrt(dx * dx + dz * dz));
+    for (let k = 0; k < 16; k++) w.m[k] = e[k];
     return true;
   }
 
@@ -136,16 +179,16 @@ export class HoloHouses {
   gathered(): void {
     if (!this.gathering) return;
     this.gathering = false;
-    this.wait.sort((a, b) => b.worth - a.worth);
+    dearest(this.wait, this.many);
     let points = 0;
     let corners = 0;
     let n = 0;
-    for (; n < this.wait.length; n++) {
+    for (; n < this.many; n++) {
       if (points + this.wait[n].points > HOUSES_TUNE.most) break;
       points += this.wait[n].points;
       corners += this.wait[n].corners;
     }
-    this.wait.length = n;
+    this.many = n;
     const s = this.next;
     if (s.at.length < points * 4 || s.index.length < corners) {
       s.at = new Float32Array(Math.ceil(points * 1.3) * 4);
@@ -163,7 +206,7 @@ export class HoloHouses {
     if (this.house < 0) return;
     const s = this.next;
     let left = budget;
-    while (this.house < this.wait.length) {
+    while (this.house < this.many) {
       const w = this.wait[this.house];
       const g = w.parts[this.part].geometry;
       const pos = g.attributes.position as BufferAttribute | InterleavedBufferAttribute;
@@ -196,7 +239,7 @@ export class HoloHouses {
     s.version++;
     this.next = this.shown;
     this.shown = s;
-    this.wait.length = 0;
+    this.many = 0;
     this.house = -1;
   }
 

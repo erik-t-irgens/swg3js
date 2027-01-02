@@ -279,7 +279,7 @@ GUN_RULES.gen++;
 {
   const main = readFileSync(join(SRC, 'main.ts'), 'utf8').replace(/\r\n/g, '\n');
   const has = (s: string): boolean => main.includes(s);
-  ok(has("if (input.pressedAction('saberToggle') && this.kit.id === 'jedi' && !player.driving) player.toggleSaber();") && has("if (input.pressedAction('switchClass') && !player.atControls) this.setClass("), "the saber's key and the class's are not read at the controls");
+  ok(has("if (input.pressedAction('saberToggle') && this.kit.id === 'jedi' && !player.driving) player.toggleSaber();") && has("if (input.pressedAction('switchClass')) this.swapClass();") && /private swapClass\(\): void \{\n\s*\/\/[^\n]*\n\s*if \(this\.player\.atControls\) \{\n\s*this\.messages\.system\(CONTROLS_WORDS\);\n\s*return;/.test(main), "the saber's key is not read at the controls, and the class is not swapped there, by key or from the developer's tools");
   ok(has("if (input.pressedAction('noclip') && !player.driving && ") && has("if (input.pressedAction('emoteWheel') && !player.driving) this.emoteWheel.show(this.emotes);") && has('if (!clip || !rig || this.player.driving || ') && has("input.held('attack') || player.driving)) this.endEmote();"), "nor noclip's or the emotes', and an emote under way ends");
   ok(has('if (!instrument || !this.bandOpen || this.player.atControls) {\n      this.stopBand();') && /private stepBandKeys\(\): void \{\n(\s*\/\/[^\n]*\n)*\s*if \(this\.player\.atControls\) return;/.test(main), 'and nobody plays music there');
   ok(has("|| (player.mounted.seatAlone.length > 0 && !this.cockpitLookedOutOf())"), 'the pilot of a ship whose cockpit is for its seat alone is drawn by that seat alone');

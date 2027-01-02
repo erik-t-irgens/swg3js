@@ -16,6 +16,7 @@
 // Nothing here decides anything: the server holds the group and this page shows what it was handed
 // and asks for what the player pressed. With no server the map offers no Group tab at all.
 
+import { askButton, type AskKeys, type Question } from './askKeys.ts';
 import { GROUP_RANGE, GROUP_TUNE, Groups, type GroupInvite, type GroupMember, type GroupRoster, type GroupTrip, type LookCandidate, type PointOut, pickLookedAt } from '../net/groups.ts';
 
 /** Where a world point landed on the screen, in pixels from the top left. Filled in place. */
@@ -99,6 +100,8 @@ export interface GroupUiDeps {
    * for the map to be gone.
    */
   trade?: (id: number, name: string) => string;
+  /** Where the question standing here is told of, for its two keys (src/ui/askKeys.ts); with none it has its buttons alone. */
+  asks?: AskKeys;
 }
 
 interface Row {
@@ -186,6 +189,20 @@ const CSS = `
 }
 .group-ask.hidden { display: none; }
 .group-ask .acts { display: flex; gap: 6px; justify-content: center; margin-top: 6px; }
+/* With a window up it is one row at the edge of the screen, clear of the window's head and its tabs (App.stepAsks), and the trade's
+   question with it, under this one where both stand. */
+#ui.asked-over :is(.group-ask, .trade-ask):not(.hidden) {
+  top: 6px;
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: 96vw;
+  padding: 7px 22px !important;
+}
+#ui.asked-over :is(.group-ask, .trade-ask):not(.hidden) .acts { flex: none; margin-top: 0; }
+#ui.asked-over:has(.group-ask:not(.hidden)) .trade-ask:not(.hidden) { top: calc(12px + 46px * var(--hud-scale, 1)); }
 .group-ask button {
   background: var(--plate);
   color: inherit;
@@ -195,6 +212,8 @@ const CSS = `
   font: inherit;
   cursor: pointer;
 }
+.group-ask .ask-cap { margin-left: 7px; padding: 0 5px; border-radius: 3px; background: color-mix(in srgb, var(--ink) 14%, transparent); font-weight: 600; }
+.group-ask .ask-cap[hidden] { display: none; }
 .group-marks { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 5; }
 .group-mark {
   position: absolute;
@@ -224,6 +243,8 @@ export class GroupUi {
   private readonly askText: HTMLElement;
   private readonly askYes: HTMLButtonElement;
   private readonly askNo: HTMLButtonElement;
+  private readonly askCaps: readonly HTMLElement[];
+  private readonly question: Question = { answer: (yes) => this.answer(yes), wear: (yes, no) => this.wear(yes, no) };
   private readonly marks: HTMLElement;
   private readonly rows: Row[] = [];
   private readonly chevrons: Chevron[] = [];
@@ -325,7 +346,7 @@ export class GroupUi {
         hp: -2,
         buttons: true,
         canTrade: true,
-        shown: true,
+        shown: false,
       };
       row.trade.addEventListener('click', () => {
         if (!row.id || !this.deps.trade) return;
@@ -342,11 +363,15 @@ export class GroupUi {
 
     this.ask = document.createElement('div');
     this.ask.className = 'group-ask hidden';
-    this.ask.innerHTML = '<div class="what"></div><div class="acts"><button type="button" class="yes">Accept</button><button type="button" class="no">Decline</button></div>';
+    this.ask.innerHTML = `<div class="what"></div><div class="acts">${askButton('yes', 'Accept')}${askButton('no', 'Decline')}</div>`;
     this.root.appendChild(this.ask);
+    // A press here leaves the keyboard with an open chat line: taken from it, the line would shut and the mouse go back to the
+    // game before the button heard the click.
+    this.ask.addEventListener('mousedown', (e) => e.preventDefault());
     this.askText = this.ask.querySelector<HTMLElement>('.what')!;
     this.askYes = this.ask.querySelector<HTMLButtonElement>('.yes')!;
     this.askNo = this.ask.querySelector<HTMLButtonElement>('.no')!;
+    this.askCaps = [this.ask.querySelector<HTMLElement>('.yes > .ask-cap')!, this.ask.querySelector<HTMLElement>('.no > .ask-cap')!];
     this.askYes.addEventListener('click', () => this.answer(true));
     this.askNo.addEventListener('click', () => this.answer(false));
 
@@ -460,6 +485,14 @@ export class GroupUi {
     }
   }
 
+  private wear(yes: string, no: string): void {
+    this.askCaps[0].textContent = yes;
+    this.askCaps[0].hidden = !yes;
+    this.askCaps[1].textContent = no;
+    this.askCaps[1].hidden = !no;
+    this.stat.writes++;
+  }
+
   // ---- what the server said ------------------------------------------------------------------------
 
   private roster(g: GroupRoster | null): void {
@@ -493,6 +526,7 @@ export class GroupUi {
       if (!this.ask.classList.contains('hidden')) {
         this.ask.classList.add('hidden');
         this.stat.writes++;
+        this.deps.asks?.stand(this.question, false);
       }
       this.askText0 = '';
       return;
@@ -505,6 +539,7 @@ export class GroupUi {
     if (this.ask.classList.contains('hidden')) {
       this.ask.classList.remove('hidden');
       this.stat.writes++;
+      this.deps.asks?.stand(this.question, true);
     }
   }
 

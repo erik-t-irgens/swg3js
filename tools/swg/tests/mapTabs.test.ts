@@ -280,11 +280,16 @@ const shown = () => (['here', 'waypoints', 'group'] as const).filter((t) => !bod
   // The keys written on the window follow the bindings: the close button names the map's own key, and each
   // tab's title the key that opens the window on it.
   map.setKeys('M', 'Y', '.');
-  ok(map.root.querySelector('.close').textContent === 'Close (M)', "the close button names the map's own key");
+  /** What the close button says, its key in a cap of its own (`closeWords.ts`); the stand-in keeps a cap as a child and not as words. */
+  const wayOut = (): string => {
+    const b = map.root.querySelector('.close');
+    return b.textContent + (b.children[b.children.length - 1]?.textContent ?? '');
+  };
+  ok(wayOut() === 'Close M', "the close button names the map's own key");
   const titles = () => (map.root.querySelectorAll('.tabs .tab') as any[]).map((b) => b.title).join(' | ');
   ok(titles() === 'Here (M) | Galaxy (M) | Waypoints (Y) | Group (.)', `each tab's title names its key (${titles()})`);
   map.setKeys('N', 'K', 'Comma');
-  ok(map.root.querySelector('.close').textContent === 'Close (N)', 'and the close button follows a rebind');
+  ok(wayOut() === 'Close N', 'and the close button follows a rebind');
   ok(titles() === 'Here (N) | Galaxy (N) | Waypoints (K) | Group (Comma)', `and so do the titles (${titles()})`);
   map.setKeys('M', 'Y', '.');
 }
@@ -398,7 +403,8 @@ const shown = () => (['here', 'waypoints', 'group'] as const).filter((t) => !bod
   ok(close.includes('this.journalUi.hide()') && !/waypointsUi\.hide|groupUi\.hide/.test(close), 'nor does closePanels hide either: they go with the map');
   // A panel opened over the map takes the map down with it, on whichever tab it shows, or its own key
   // again would take the pointer with the map still on the screen.
-  for (const head of ['  private toggleInventory(tab?: InventoryTab): void {', "  private toggleSpawner(tab?: 'garage' | 'npcs'): void {", '  private toggleJournal(', '  private toggleShipMenu(): void {']) {
+  // (The inventory's windows and the developer's tools all come up through `turnStrip`.)
+  for (const head of ['  private turnStrip({ tab, how }: Turn): void {', '  private toggleJournal(', '  private toggleShipMenu(): void {']) {
     ok(/this\.closePanels\(\);\s*(?:\/\/[^\n]*\n\s*)*this\.map\.hide\(\);/.test(body(head)), `${head.trim().replace(/^private /, '').replace(/\(.*/, '')} shuts the map with the other panels`);
   }
 }
