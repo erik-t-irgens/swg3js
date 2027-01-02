@@ -580,6 +580,8 @@ export class RemoteBodies implements PeerWatcher, PeerHittables {
   private moveFigure(w: Physics, f: PeerBody, p: PeerView): void {
     const g = p.group;
     f.pos.copy(g.position);
+    // (A rider's is where they sit, which their riding clip may put metres from the figure's own place.)
+    if (p.seated) f.pos.add(this.up.copy(p.seated).applyQuaternion(g.quaternion));
     // The capsule they are wearing on their own screen (the AI handoff's step 2): the low one while the state they sent
     // says they crouch, kneel or lie prone, as the player's own is (`peerLow`); `AI_FIX.posture` off stands them.
     f.low = !!p.low;
@@ -593,9 +595,9 @@ export class RemoteBodies implements PeerWatcher, PeerHittables {
     // The capsule stands along the figure's own up, not the world's: a peer aboard a banked hull or
     // adrift in space is not upright, and their whole turn is what the relay carries for them.
     this.up.set(0, f.lying ? lyingR : PEER_BODY_TUNE.radius + half, 0).applyQuaternion(g.quaternion);
-    this.at.x = g.position.x + this.up.x;
-    this.at.y = g.position.y + this.up.y;
-    this.at.z = g.position.z + this.up.z;
+    this.at.x = f.pos.x + this.up.x;
+    this.at.y = f.pos.y + this.up.y;
+    this.at.z = f.pos.z + this.up.z;
     this.turn.x = g.quaternion.x;
     this.turn.y = g.quaternion.y;
     this.turn.z = g.quaternion.z;

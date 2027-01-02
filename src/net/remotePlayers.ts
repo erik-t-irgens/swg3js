@@ -12,6 +12,8 @@ import type { WingSet } from '../vehicles/wings';
 import { runPeerEngines, showOf, type EngineShow } from '../vehicles/engineThrust.ts';
 import type { MachineNozzles } from '../vehicles/nozzles.ts';
 import { stepPodPicture, type PodGait } from '../vehicles/podSeat.ts';
+import { PIECES_REACH } from '../vehicles/podRig.ts';
+import { PeerPod, type GroundUnder } from './peerPod.ts';
 import { disposePodHybrid, parseHybridId } from '../vehicles/podHybrid.ts';
 import { changedSlots, fitFromWire, fitKey, type ResolvedFit, type WireFit } from '../vehicles/shipFit.ts';
 import type { ShipBuild } from '../vehicles/shipMounts';
@@ -88,6 +90,11 @@ export interface PeerView {
   shown: boolean;
   /** The group their figure is drawn under: its origin is their feet, its turn is theirs. */
   group: THREE.Object3D;
+  /**
+   * How far from the group's origin they sit rather than stand (m, in the group's frame): a riding clip puts the pelvis off the figure's
+   * place, on Anakin's pod by twelve metres, and their name and the body a shot meets go with the rider. Nought on foot.
+   */
+  seated?: THREE.Vector3;
   /** Their rig, once it has loaded and dressed; null before. */
   rig: CharacterRig | null;
   /** The picture of the ride they are on, and its box in that picture's own frame; null for neither. */
@@ -236,6 +243,12 @@ interface RemoteVehicle {
    * for anything else, and before the picture is in.
    */
   gait: PodGait | null;
+  /** A pod's engines and cockpit on springs of their own here, and its pilot's seat on its cockpit (`peerPod.ts`); null for anything else, and before the picture is in. */
+  pod: PeerPod | null;
+  /** How far past its box it may be drawn now (m): a pod's pieces. */
+  swing: number;
+  /** And how far they moved against it since the frame before. */
+  stir: number;
   /** Its engines as they are drawn (`src/vehicles/engineLook.ts`), stepped by its speed; null before the picture is in, or for what shows none. */
   engineShow: EngineShow | null;
   /** A creature they ride (the garage def's `source`), known once the picture is in: a creature to the grapple's rope. */
@@ -471,6 +484,8 @@ export class RemotePlayers {
    * peer floats, which says how much of the treading sink they take (`SwimSink`). Null takes every one at the surface.
    */
   surfaceAt: ((x: number, z: number) => number) | null = null;
+  /** The ground of this world at a place, as far as it is known here: what keeps another player's pod's engines out of it. */
+  groundAt: GroundUnder | null = null;
   /**
    * Wave 3: the world the figures stand on (the game hands its physics' own in), for their feet's rays and their stairs'
    * samples; null places no feet (a test, a world not up yet). And where the camera stood last frame, which says whose
@@ -599,12 +614,12 @@ export class RemotePlayers {
     const group = new THREE.Group();
     group.visible = this.sameWorld(hello);
     const label = makeLabel(hello.name);
-    label.position.y = 2.15;
+    label.position.y = NAME_OVER;
     group.add(label);
     this.scene.add(group);
     markActor(group);
     const rope = newPeerRope();
-    const view: PeerView = { id, name: hello.name, shown: group.visible, group, rig: null, ship: null, shipBox: null, shipTarget: new THREE.Vector3(), shipTargetQ: new THREE.Quaternion(), shipVel: new THREE.Vector3(), shipHeardAt: 0, shipReck: NO_RECKON, shipMount: false, shipDocked: false, hp: 100, maxHp: 100, down: false, low: false, saber: false, saberColor: DEFAULT_PEER_SABER, hands: [], saberThrown: null, hullFrame: null, rope };
+    const view: PeerView = { id, name: hello.name, shown: group.visible, group, seated: new THREE.Vector3(), rig: null, ship: null, shipBox: null, shipTarget: new THREE.Vector3(), shipTargetQ: new THREE.Quaternion(), shipVel: new THREE.Vector3(), shipHeardAt: 0, shipReck: NO_RECKON, shipMount: false, shipDocked: false, hp: 100, maxHp: 100, down: false, low: false, saber: false, saberColor: DEFAULT_PEER_SABER, hands: [], saberThrown: null, hullFrame: null, rope };
     const remote: Remote = { id, hello, group, rig: null, label, target: new THREE.Vector3(0, -1000, 0), heading: 0, targetQ: null, turned: false, state: 'idle', speed: 0, saber: false, silent: 0, dance: null, vehicle: null, aboard: null, ride: { at: new THREE.Vector3(), q: new THREE.Quaternion(), yaw: 0, first: true }, lookApplied: null, lookPending: null, heldApplied: null, heldModels: [], vel: new THREE.Vector3(), heardAt: 0, jumping: false, hp: 100, maxHp: 100, down: false, headPitch: 0, lookAllowed: false, loco: new PeerLoco(), locoState: null, carryRig: null, carryState: null, carryClip: null, gunClass: -1, pistolCarry: new PeerPistolCarry(), swimSink: new SwimSink(), feet: new FootIk(LOCO_TUNE.ik, makeFootRay), stairs: new StairSense(), saberColor: DEFAULT_PEER_SABER, thrown: null, rope, view };
     this.remotes.set(id, remote);
     // Told before the rig is fetched: what hangs on a peer decides for itself how much of them it
@@ -997,7 +1012,7 @@ export class RemotePlayers {
     }
     if (!r.vehicle || r.vehicle.id !== veh.id) {
       this.dropVehicle(r);
-      const rv: RemoteVehicle = { id: veh.id, obj: null, target: new THREE.Vector3(veh.p[0], veh.p[1], veh.p[2]), targetQ: new THREE.Quaternion(veh.q[0], veh.q[1], veh.q[2], veh.q[3]), pose: veh.pose ?? null, role: veh.role, vel: new THREE.Vector3(), heardAt: 0, reck: newReckonState(), reckoned: false, sentVel: new THREE.Vector3(), wings: null, wingsWant: veh.w === 1, wingsMoved: false, landed: veh.landed === 1, dock: null, size: null, box: null, build: null, paint: null, fit: null, busy: null, want: null, gait: null, engineShow: null, mount: false, airKind: 0, airFloor: 0 };
+      const rv: RemoteVehicle = { id: veh.id, obj: null, target: new THREE.Vector3(veh.p[0], veh.p[1], veh.p[2]), targetQ: new THREE.Quaternion(veh.q[0], veh.q[1], veh.q[2], veh.q[3]), pose: veh.pose ?? null, role: veh.role, vel: new THREE.Vector3(), heardAt: 0, reck: newReckonState(), reckoned: false, sentVel: new THREE.Vector3(), wings: null, wingsWant: veh.w === 1, wingsMoved: false, landed: veh.landed === 1, dock: null, size: null, box: null, build: null, paint: null, fit: null, busy: null, want: null, gait: null, pod: null, swing: 0, stir: 0, engineShow: null, mount: false, airKind: 0, airFloor: 0 };
       r.vehicle = rv;
       r.ride.first = true;
       void this.bringVehicle(r, rv);
@@ -1054,13 +1069,14 @@ export class RemotePlayers {
       const asked = r.hello.ship?.id === def.id ? r.hello.ship.fit : null;
       const fit = def.fit ? g.resolve(def, fitFromWire(asked)) : null;
       // Prepared (and painted) before it is shown, so the first sight of it compiles nothing.
-      const { holder: obj, wings, build, paint, gait, engines } = await g.visualParts(def, { fit, prepare: this.prepareVehicle ?? undefined, forget: this.forget ?? undefined });
+      const { holder: obj, wings, build, paint, gait, engines, pod } = await g.visualParts(def, { fit, prepare: this.prepareVehicle ?? undefined, forget: this.forget ?? undefined });
       if (r.vehicle !== rv) {
         paint?.dispose();
         disposePodHybrid(obj);
         return;
       }
       rv.gait = gait;
+      rv.pod = pod ? new PeerPod(pod.rig, pod.seat) : null;
       // A creature they ride (the very test `Garage` sets `spec.animal` by): a creature to the grapple's rope, as every mount is.
       rv.mount = def.source === 'creature';
       rv.airKind = rideKindOf(def);
@@ -1251,6 +1267,7 @@ export class RemotePlayers {
         ab.turn = easeInHull(ab.at, ab.target, ab.turn, ab.heading, dt, ABOARD_TUNE.glideSeconds);
       }
       const rv = r.vehicle;
+      const seated = r.view.seated!.set(0, 0, 0);
       if (rv?.obj) {
         // Clamped onto another ship: placed from that ship's own pose after this pass, so the hull it
         // rides has been moved first whatever order the peers come in.
@@ -1298,12 +1315,32 @@ export class RemotePlayers {
         // placed where their game seated it, on that game's pod, so this picture has to stand the same way.
         // Its speed is read along the nose as that game reads its own, or a slide or a fall would play the
         // run here while the rider's game holds the idle, and the pilot would hang 4 m under the cockpit.
+        const pod = rv.pod;
+        const pieces = pod !== null && pod.begin(rv.obj, this.cameraAt);
+        if (rv.gait) rv.gait.rises = pieces;
         if (rv.gait) stepPodPicture(rv.gait, dt, rv.reckoned ? rv.sentVel : rv.vel, rv.obj.quaternion, rv.landed);
+        if (pieces) {
+          pod.dt = dt;
+          pod.yaw = rv.reckoned ? rv.reck.yaw : 0;
+          pod.draw(rv.obj, rv.reckoned ? rv.sentVel : rv.vel, this.groundAt);
+        }
+        rv.swing = pieces ? PIECES_REACH : 0;
+        rv.stir = pieces ? pod.rig.stirred[0] : 0;
         if (rv.engineShow) runPeerEngines(rv.engineShow, rv, dt);
+        const clip = rv.role === 'ride' ? (r.rig?.currentClip ?? null) : null;
+        const root = clip ? r.rig!.rootOffset(clip, rideRoot) : null;
+        if (root) seated.copy(root).y -= PELVIS_STANDING * r.rig!.root.scale.y;
+        // A pod's pilot sits in the cockpit drawn here, wherever its clips and its springs have it on this screen.
+        if (pod && rv.role === 'ride' && !rv.dock) {
+          pod.sit(r.group, root);
+          r.turned = true;
+          r.ride.first = true;
+        }
         // The figure rides the reckoned picture in its own frame; any other picture leaves it to its glide, as before.
-        if (rv.reckoned && !rv.dock) this.rideOn(r, rv, k);
+        else if (rv.reckoned && !rv.dock) this.rideOn(r, rv, k);
         else r.ride.first = true;
       } else r.ride.first = true;
+      r.label.position.set(seated.x, NAME_OVER + seated.y, seated.z);
       const rig = r.rig;
       // Wave 3: the drop the feet put on the figure's root last frame comes off it before anything writes the root again.
       if (rig) r.feet.undrop(rig);
@@ -1954,6 +1991,10 @@ const reckQ = new THREE.Quaternion();
 const NO_RECKON = newReckonState();
 /** Scratch for a figure riding a reckoned picture. */
 const rideInv = new THREE.Quaternion();
+const rideRoot = new THREE.Vector3();
+/** How high a name stands over the figure's feet, and how high the pelvis of one that stands is (m, at a scale of 1). */
+const NAME_OVER = 2.15;
+const PELVIS_STANDING = 1;
 const rideLocal = new THREE.Vector3();
 const rideRel = new THREE.Quaternion();
 const rideTurn = new THREE.Quaternion();

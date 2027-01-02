@@ -27,7 +27,9 @@ import { ShipPaint } from './shipPaint';
 import { renderPaint } from './paintRender';
 import { lavaImmuneTemplate, setImmunityCatalogue } from '../world/lavaImmunity';
 import { RIG_HULL_TUNE, RigHull, assembleRigModel, hullJointOf, pieceVolumes } from './rigHull.ts';
-import { POD_COCKPIT_JOINT, POD_SEAT, isPod, podGait, seatPod, type PodGait } from './podSeat.ts';
+import { POD_COCKPIT_JOINT, POD_SEAT, isPod, seatPod, type PodGait, type PodSeatTarget } from './podSeat.ts';
+import { PodRig, hangPieces, measurePod, type MeasuredPod } from './podRig.ts';
+import { boxShape, type PodShape } from './podShape.ts';
 import type { TravelRig } from '../world/travelTerminal.ts';
 import { garageShip } from './garageShips.ts';
 import { animalName } from './garageNames.ts';
@@ -812,6 +814,17 @@ export class Garage {
   /** Every machine's nozzles, worked out the first time one of its kind is made (`nozzles.ts`): the garage's own, another player's and the ship page's alike. */
   readonly nozzles = new NozzleTable();
 
+  /** Each pod's pieces as its model has them (`measurePod`), measured the first time one of its kind is made; null for one that has none. */
+  private readonly measuredPods = new Map<string, MeasuredPod | null>();
+  /** How many pods have been hung in pieces: each flies to its own time. */
+  private podsHung = 0;
+  private podOf(def: VehicleDef, model: THREE.Object3D, animations: readonly THREE.AnimationClip[]): MeasuredPod | null {
+    if (!isPod(def)) return null;
+    let m = this.measuredPods.get(def.id);
+    if (m === undefined) this.measuredPods.set(def.id, (m = measurePod(model, animations)));
+    return m;
+  }
+
   /** Each hull's cockpit (`cockpitOf`), by the two files' names: worked out once a pair and kept as the models are. */
   private readonly cockpits = new Map<string, Promise<{ frame: THREE.Group; windows: Set<THREE.BufferGeometry>; skin: Set<THREE.BufferGeometry> }>>();
 
@@ -1013,15 +1026,16 @@ export class Garage {
    * Prepared (`opts.prepare`) and painted (`opts.fit`'s paint, waited for up to `opts.paintWait`) before
    * it is handed back, so it compiles nothing once shown.
    */
-  async visualParts(def: VehicleDef, opts: BuildOptions = {}): Promise<{ holder: THREE.Object3D; wings: WingSet; unresolved: string[]; build: ShipBuild; paint: ShipPaint | null; fit: ResolvedFit | null; gait: PodGait | null; engines: MachineNozzles }> {
+  async visualParts(def: VehicleDef, opts: BuildOptions = {}): Promise<{ holder: THREE.Object3D; wings: WingSet; unresolved: string[]; build: ShipBuild; paint: ShipPaint | null; fit: ResolvedFit | null; gait: PodGait | null; engines: MachineNozzles; pod: PicturePod | null }> {
     // Another player's pod put together from parts is built as the rider's own is (`instance`), from the id that names both halves.
     const [{ model, animations }, saddle] = await Promise.all([this.instance(def), this.saddleFor(def)]);
     const fit = def.fit ? (opts.fit ?? this.resolve(def, null)) : null;
     const a = await this.assemble(def, model, fit);
     const paint = this.paintFor(def, opts);
     paint?.track(model);
-    this.frameModel(def, model, animations);
+    const framed = this.frameModel(def, model, animations);
     const engines = this.nozzles.hang(model, def, a.wings.list);
+    const measured = this.podOf(def, model, animations);
     model.traverse((o) => {
       if (cellIndexOf(o) > 0) o.visible = false;
     });
@@ -1054,8 +1068,15 @@ export class Garage {
       hangSaddle(model, planSeat(hardpoints, def.saddle), saddle, findHardpoint, holder, null);
     }
     // A pod plays its own idle and run on the picture too, by its glided speed (`RemotePlayers` steps it), so the
-    // pilot its rider's own game seated in the cockpit sits in the cockpit drawn here; posed in the idle to start.
-    const gait = isPod(def) && animations.length ? podGait(model, animations, def.clipSpeeds) : null;
+    // pilot its rider's own game seated in the cockpit sits in the cockpit drawn here; posed in the idle to start. Its seat is hung on
+    // its cockpit's joint as the rider's own game hangs theirs, for a pilot who rides a cockpit that swings here as it likes.
+    let gait: PodGait | null = null;
+    let pod: PicturePod | null = null;
+    if (isPod(def)) {
+      const target: PodSeatTarget<{ speed: number }, null> = { seat: new THREE.Object3D(), group: holder, onUpdate: null, seatBind: null, seatPelvis: false, seatFollows: false, seatRule: null };
+      gait = seatPod(target, { id: def.id, model, clips: animations, speeds: def.clipSpeeds, find: findHardpoint, guess: () => guessCockpit(model, framed), cockpit: hybridSeatCockpit(def, model) }).gait;
+      if (measured) pod = { rig: new PodRig(model, measured, framed, (this.podsHung++ * 2.399) % 9), seat: target.seat };
+    }
     // Compiled before it is shown, saddle and parts included (the holder carries everything).
     try {
       if (opts.prepare) await opts.prepare([holder]);
@@ -1066,7 +1087,7 @@ export class Garage {
       disposePodHybrid(holder);
       throw err;
     }
-    return { holder, wings: a.wings, unresolved: a.unresolved, build: a.build, paint, fit, gait, engines };
+    return { holder, wings: a.wings, unresolved: a.unresolved, build: a.build, paint, fit, gait, engines, pod };
   }
 
   /**
@@ -1282,6 +1303,8 @@ export class Garage {
   private async finishSpawn(def: VehicleDef, model: THREE.Object3D, a: Assembly & { build: ShipBuild }, drop: number, bounds: VehicleSpec['bounds'], hardpoints: string[], animations: THREE.AnimationClip[], saddle: THREE.Object3D | null, physics: Physics, scene: THREE.Scene, x: number, y: number, z: number, heading: number, kind: VehicleKind, place?: (bounds: VehicleSpec['bounds']) => [number, number, number], opts: BuildOptions = {}, fit: ResolvedFit | null = null, paint: ShipPaint | null = null): Promise<Vehicle> {
     // Its nozzles, each on whatever carries it, and the game's own "on" pieces out of sight before anything is prepared.
     const engines = this.nozzles.hang(model, def, a.wings.list);
+    // And a pod's engines and cockpit, while it stands at rest: their sizes are what its drive feels for the ground with.
+    const measured = this.podOf(def, model, animations);
     const seat = { point: null as THREE.Vector3 | null, cockpit: null as THREE.Vector3 | null };
     let cockpitName = '';
     // The game's hardpoints ride along as hp:<name> nodes; a rider's, saddle's or seat's places the seat.
@@ -1466,7 +1489,8 @@ export class Garage {
     const v = new Vehicle(spec, model, physics, scene, x, y - bounds.min[1] + spec.hover, z, heading);
     // The race drive, attached at once (a bike in traversal until U), by the same answer its spec was built from: none
     // with the switch off at the spawn, so a vehicle spawned with it off drives as before until it is spawned again.
-    const drive = attachRace(v, race.drive, opts.race ?? { ground: null });
+    const sizes: PodShape | undefined = race.drive === 'pod' && isPod(def) ? (measured?.shape ?? boxShape(bounds.min, bounds.max)) : undefined;
+    const drive = attachRace(v, race.drive, opts.race ?? { ground: null }, sizes);
     // Sat in rather than astride: it gets about as a landspeeder (`RACE_TUNE.travel`).
     if (drive) drive.seated = vehicleName(def.id).seated === true;
     // The wings, for every kind (a vehicle that is not a ship never flies, so its stay shut unless the console forces them).
@@ -1547,6 +1571,12 @@ export class Garage {
       const { pelvis, rule, joint, gait } = seatPod(v, { id: def.id, model, clips: animations, speeds: def.clipSpeeds, find: findHardpoint, guess: () => guessCockpit(model, bounds), cockpit });
       const why = { table: cockpit && !Object.hasOwn(POD_SEAT, def.id) ? `the owner's own place for the ${cockpit.id}` : "the owner's own place for it", hardpoint: "the game's own player point", joint: `its ${POD_COCKPIT_JOINT} joint's origin (a gallery converted before the player point was kept)`, guess: 'the cockpit guessed from the mesh' }[rule];
       console.info(`garage: ${def.id} seats its pilot's pelvis at ${pelvis.map((n) => n.toFixed(2)).join(',')} from ${why}${joint ? `, riding its ${joint.name || 'unnamed'} joint${gait ? ' through its own clips' : ''}` : ', fixed to the pod'}`);
+      // Its engines and its cockpit each on springs of its own, over its clips, while the grip handling has it.
+      if (measured && drive?.kind === 'pod') {
+        const rig = new PodRig(model, measured, bounds, (this.podsHung++ * 2.399) % 9);
+        drive.pieces = rig.pieces;
+        hangPieces(v, rig, gait, () => drive.inPieces);
+      }
       const built = def.hybrid ? this.hybridBuilds.get(def.id) : undefined;
       if (built) console.info(`garage: ${def.id}: the ${built.cockpit.id}'s cockpit (${built.cockpit.kept} of its ${built.cockpit.total} triangles) on the ${built.engines.id}'s engines (${built.engines.kept} of ${built.engines.total}, the ${built.engines.straddle} reaching into its own cockpit among them); its engines' points ${built.pointsOn.join(' ') || 'none'} hung on the cockpit's joints, the cockpit pod's ${built.pointsOff.join(' ') || 'none'} taken off; ${built.own} geometries its own, ${built.shared} the pods' own`);
     }
@@ -1590,6 +1620,12 @@ export class Garage {
     }
     return v;
   }
+}
+
+/** Another player's pod in its pieces: what moves its joints, and its pilot's seat on its cockpit. */
+export interface PicturePod {
+  rig: PodRig;
+  seat: THREE.Object3D;
 }
 
 /**

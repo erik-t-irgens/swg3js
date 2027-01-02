@@ -71,6 +71,13 @@ export const RACE_TUNE = {
    * no engine parts to break, no fires and no race display.
    */
   travel: 'springs' as 'springs' | 'grip',
+  /**
+   * A pod drawn as three pieces, its engines and its cockpit each on springs of its own (`podPieces.ts`), or in one as it was. It goes
+   * with the grip handling and does nothing without it; how it drives is the same either way.
+   */
+  pieces: 'on' as 'on' | 'off',
+  /** Of the cockpit's own turn on its springs, how much the view from inside takes: all of it makes the land swing about, none of it the cockpit alone. */
+  fpCabin: 0.5,
   /** What a fast head-on is while getting about: a dead 'stop' that dents the hull, or the 'crash' a race makes of it. */
   travelCrash: 'stop' as 'stop' | 'crash',
   /** The ground under the hull bridged over pits, or read as it is. */
@@ -390,6 +397,7 @@ const CHOICES: Partial<Record<keyof RaceTune, readonly (string | boolean)[]>> = 
   chase: ['trail', 'close'],
   travel: ['springs', 'grip'],
   travelCrash: ['stop', 'crash'],
+  pieces: ['on', 'off'],
   offCourse: ['crash', 'stop'],
   pitchFrom: ['off', 'view'],
   surfaces: ['none'],
@@ -408,6 +416,7 @@ const RANGES: Partial<Record<keyof RaceTune, [number, number]>> = {
   aheadSteepCap: [5, 90],
   camLook: [0, 1],
   fpRoll: [0, 1],
+  fpCabin: [0, 1],
   pullFrom: [0, 0.99],
   fovFrom: [0, 0.99],
   fovAdd: [0, 40],
