@@ -3,7 +3,9 @@
 //
 // One hull a process, named by the argument: `pod` and `bike` racing over hills with cliffs and ditches, rising, falling, landing
 // and rubbing along the cliffs; `travel` and `seated`, a speeder and a landspeeder getting about; `stones`, a pod among rocks that
-// its feelers find; `walls`, a pod down a winding lane of race walls; `view`, the steering by the way it goes and the close view.
+// its feelers find; `walls`, a pod down a winding lane of race walls; `held`, the rubbing model alone, a hull hardly moving at a wall with
+// the steer over once the compiler has seen that seldom; `view`, the steering by the way it goes and the close view.
+// A pod is in its pieces, as the game's are: a made-up one of the stock pod's sizes, its pieces stepped with it and its joints moved every frame.
 // The body and the physics are stand-ins with kept answers, as in `raceAllocOwn.ts` (Rapier's own wrapper makes an object for every
 // vector it hands back, which is the engine's), and the ground is whole metres, which the engine hands back without making a number:
 // what is measured is the drive's own code between those answers. With `world` after the hull the ground is a real one instead, half a
@@ -13,14 +15,17 @@
 import * as THREE from 'three';
 import { tell } from './allocLoop.ts';
 import { Kept3, KeptGround, KeptTurn } from '../../../src/core/keptRecords.ts';
+import { GRINDS, TOUCH, newGrind, newGrindAsk, stepGrindOf } from '../../../src/vehicles/grindModel.ts';
+import { PodRig, measurePod } from '../../../src/vehicles/podRig.ts';
 import { RaceDrive, type RaceDeps } from '../../../src/vehicles/raceDrive.ts';
 import { RACE_TUNE } from '../../../src/vehicles/raceTune.ts';
 import { COURSE_TUNE } from '../../../src/race/courseTune.ts';
 import { buildWallSet } from '../../../src/race/raceWalls.ts';
-import { newCloseInput, newClosePlace, newCloseView, newRaceView, newRaceViewOut, steerRaceView, stepCloseViewOf, type CloseAsk, type RaceViewInput } from '../../../src/vehicles/raceView.ts';
+import { closeSeatOf, newCloseInput, newClosePlace, newCloseView, newRaceView, newRaceViewOut, steerRaceView, stepCloseViewOf, type CloseAsk, type RaceViewInput } from '../../../src/vehicles/raceView.ts';
 import type { DriveInput, Vehicle } from '../../../src/vehicles/vehicle.ts';
 import type { Physics } from '../../../src/core/physics.ts';
 import { Terrain } from '../../../src/world/terrain.ts';
+import { jointBox, madeUpPod } from './podFixtures.ts';
 
 const HULL = process.argv[2] ?? 'pod';
 const FIXED = 1 / 60;
@@ -226,7 +231,10 @@ if (HULL === 'walls') {
   }, 2) };
 }
 const water = (): number => -Infinity;
-const race = new RaceDrive(POD ? 'pod' : 'bike', deps);
+const model = madeUpPod({ triangles: [...jointBox('lft_engine', 2.05, 0.95, 3.1, 1.9, 1.9, 6.7), ...jointBox('rght_engine', -2.05, 0.95, 3.1, 1.9, 1.9, 6.7), ...jointBox('body', 0, 0.85, -5.4, 1.7, 1.7, 3.5)], points: [] }).scene;
+const rig = new PodRig(model, measurePod(model)!, { min: SIZE.min, max: SIZE.max }, 1);
+const race = new RaceDrive(POD ? 'pod' : 'bike', deps, POD ? rig.pod.shape : undefined);
+if (POD) race.pieces = rig.pieces;
 race.rng = () => 0.4;
 race.seated = HULL === 'seated';
 race.ridden = true;
@@ -236,7 +244,7 @@ const drive: DriveInput = { throttle: 1, steer: 0, heading: 0.5, boost: true, ho
 const DTS: unknown[] = [1 / 144, 1 / 75, 1 / 40, 'not a number'];
 const BRAKE: unknown[] = [1, 0, -1, 0.5, 'not a number'];
 let k = 0;
-const counts = { planned: 0, landed: 0, rubbed: 0, near: 0, aired: 0, hopped: 0 };
+const counts = { planned: 0, landed: 0, rubbed: 0, near: 0, aired: 0, hopped: 0, pieced: 0, held: 0 };
 function frame(): void {
   const dt = DTS[k++ % 3] as number;
   drive.heading = Math.sin(k / 400) * 0.6;
@@ -253,6 +261,12 @@ function frame(): void {
   if (g.rub.press > 0.05) counts.rubbed++;
   if (g.ride.nears > 0) counts.near++;
   if (g.ride.air) counts.aired++;
+  // (As `hangPieces` does round the pod's clips.)
+  if (race.inPieces) {
+    rig.undo();
+    rig.draw();
+    counts.pieced++;
+  }
   physics.step(dt);
 }
 
@@ -282,6 +296,12 @@ const sticks = row((i) => ((i & 511) < 80 ? 0.5 : 0.001));
 const speeds = row((i) => 75 + 75 * Math.sin(i / 200));
 const looks = row((i) => ((i & 1023) < 200 ? Math.sin(i / 300) + Math.PI : Number.NaN));
 const dts = row((i) => [1 / 144, 1 / 75, 1 / 40][i % 3]);
+const seats = row((i) => 4 + 3 * Math.sin(i / 90));
+const hull = new THREE.Group();
+const seat = new THREE.Matrix4();
+const seatAt = new THREE.Vector3();
+const seatTurn = new THREE.Quaternion();
+rig.draw();
 function viewFrame(): void {
   k = (k + 1) & (SHOWN - 1);
   vin.heading = heads[k];
@@ -315,11 +335,38 @@ function viewFrame(): void {
   cin.rough = (k & 127) / 100;
   cin.loose = (k & 63) / 64;
   cin.lift = 0.01 * Math.sin(k / 40);
-  cin.distance = 7 + Math.sin(k / 200);
+  cin.wheel = 7 + Math.sin(k / 200);
+  if (cin.pod) {
+    cin.tail = 8.1;
+    hull.position.y = cin.low;
+    hull.quaternion.z = 0.3 * ways[k];
+    hull.quaternion.w = Math.sqrt(1 - hull.quaternion.z * hull.quaternion.z);
+    seat.elements[13] = cin.low + seats[k];
+    closeSeatOf(cin, seat, hull, rig, seatAt, seatTurn);
+  }
   cin.look = looks[k];
   cin.target = view.target;
   stepCloseViewOf(close, cin, behind, at);
 }
 
-const step = HULL === 'view' ? viewFrame : frame;
+// Fourteen walls about a hull, touched now and then as it drives by; then it stands at them for good, turning, and they slide it off.
+const rubbing = newGrind();
+const rubbed = { ...GRINDS.pod, length: 15, half: 3.4 };
+const rubIn = newGrindAsk();
+const sides = new Float64Array(14 * TOUCH);
+for (let j = 0; j < 14; j++) sides.set([0.05 + 0.01 * j, j & 1 ? -1 : 1, 0.02 * (j % 5), j & 1 ? 3.1 : -3.1, (j >> 1) - 3], j * TOUCH);
+function heldFrame(): void {
+  k++;
+  const held = k > 50_000 || k % 400 === 0;
+  if (k > 50_000) counts.held++;
+  rubIn.n = held ? 14 : k & 7 ? 0 : 6;
+  rubIn.vx = held ? 0.3 : 4 * Math.sin(k * 0.01);
+  rubIn.vz = held ? 1.5 : 60.5;
+  rubIn.w = held ? 0.5 : 0.1;
+  rubIn.heading = 0.1;
+  rubIn.steer = held ? 0.9 : 0;
+  stepGrindOf(rubbing, rubbed, sides, rubIn, 1 / 120);
+}
+
+const step = HULL === 'view' ? viewFrame : HULL === 'held' ? heldFrame : frame;
 await tell(step, () => ({ hits: clock.hits, ...counts }));

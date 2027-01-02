@@ -12,7 +12,10 @@ import { ENGINE_TUNE, tuneEngines, type EngineTune } from './drivetrain.ts';
 import { COCKPIT_DIALS } from './cockpitDials.ts';
 import { ENGINE_LOOK_DIALS } from './engineDials.ts';
 import { HULL_RULE, tuneHull } from './hullRule.ts';
+import { tuneGrip } from './gripDrive.ts';
+import { FLIGHT_TUNE, PARTS_TUNE, POD_RISE } from './podPieces.ts';
 import type { RaceNumber } from './raceMath.ts';
+import { CLOSE_VIEW } from './raceView.ts';
 import { CEILING_LEAST, CEILING_MOST, RACE_BASE, RACE_TUNE, tuneBase, tuneRace, type RaceTune } from './raceTune.ts';
 import { TRACK_DIALS } from '../race/trackDials.ts';
 import { MOTION_DIALS } from '../core/fx/motionDials.ts';
@@ -35,6 +38,13 @@ function choice(k: keyof RaceTune, label: string, choices: readonly string[], no
 function pod(k: RaceNumber, label: string, min: number, max: number, step: number, unit: string, note: string, text?: (v: number) => string): NumberDial {
   const b = RACE_BASE.podracer as unknown as Record<string, number>;
   return { kind: 'number', key: `base.podracer.${k}`, label, note, min, max, step, unit, get: () => b[k], set: (v) => tuneBase({ podracer: { [k]: v } }), text };
+}
+
+/** A number of a pod's pieces or of the close view behind them, set through `tuneGrip` as `race({ numbers })` sets it. */
+const PIECES = { parts: PARTS_TUNE, flight: FLIGHT_TUNE, rise: POD_RISE, view: CLOSE_VIEW.pod };
+function piece(of: keyof typeof PIECES, k: string, label: string, min: number, max: number, step: number, unit: string, note: string, text?: (v: number) => string): NumberDial {
+  const t = PIECES[of] as Record<string, number>;
+  return { kind: 'number', key: `numbers.${of}.${k}`, label, note, min, max, step, unit, get: () => t[k], set: (v) => tuneGrip({ [of]: { [k]: v } }), text };
 }
 
 /** A number of the engines, set through `tuneEngines`. */
@@ -86,6 +96,27 @@ const RACE_GROUPS: DialGroup[] = [
       rule('slide', 'Slide (Space)', 1, 10, 0.1, '×', 'How much more it drifts while Space is held.'),
       pod('bankMax', 'Bank', 0, 80, 1, '°', 'How far it rolls into a turn.'),
       pod('leanMax', 'Lean (Z, V)', 0, 85, 1, '°', 'How far Z and V lean it onto its side.'),
+    ],
+  },
+  {
+    title: 'A pod in its pieces',
+    note: 'With the grip handling (handling: grip). The engines and the cockpit hang on springs of their own, for the eye alone: how the pod drives is the same with them or without.',
+    dials: [
+      choice('pieces', 'Pieces', ['on', 'off'], 'On: the engines and the cockpit move by themselves. Off: the pod is drawn in one piece, as it was.'),
+      piece('flight', 'rise', 'Rise in a bend', 0, 5, 0.05, '×', 'How far the outer engine rises in a bend and the inner one sinks. 1 is the film as you measured it by eye.'),
+      piece('flight', 'wander', 'Drift', 0, 6, 0.1, '×', 'How much each engine drifts up and down by itself, standing and on the straight.'),
+      piece('flight', 'close', 'Draw together', 0, 3, 0.05, '×', 'How much closer the two engines come in a bend.'),
+      piece('flight', 'roll', 'Engines roll', 0, 3, 0.05, '×', 'How far both engines roll into a bend over the pod\'s own bank.'),
+      piece('parts', 'hold', 'Hold', 0.2, 3, 0.05, '×', 'How stiffly the engines and the cockpit are held. Lower is looser: the cockpit swings out further and comes back later.'),
+      piece('parts', 'play', 'Furthest', 0.2, 3, 0.05, '×', 'How far a piece may ever go from its place.'),
+      piece('parts', 'strain', 'Tremble', 0, 10, 0.1, '×', 'How much the engines strain and tremble under power.'),
+      piece('parts', 'ground', 'Own bumps', 0, 2, 0.05, '×', 'How much each engine follows the ground under it alone.'),
+      piece('parts', 'level', 'Cockpit over its engines', 0, 1, 0.05, '', 'While the pod banks: 1 keeps the cockpit above and behind its engines, tilting where it hangs; 0 takes it with the bank, which throws a high one into the bend.'),
+      piece('rise', 'to', 'Cockpit up by', 2, 120, 1, 'm/s', 'On the pods whose cockpit hangs low standing and high racing: the speed by which it is all the way up.', kmh),
+      piece('rise', 'ease', 'Cockpit trails', 0.05, 2, 0.05, 's', 'How long the cockpit takes to follow the speed up and down.'),
+      piece('view', 'raise', 'View up with the cockpit', 0, 1.5, 0.05, '×', 'From outside (chase: close): a pod whose cockpit flies high is seen from as much higher as its pilot sits over Anakin\'s. 0 keeps the view low behind the engines, with a high cockpit out of the picture in bends.'),
+      piece('view', 'slack', 'View lets the cockpit go', 0, 6, 0.1, 'm', 'How far the cockpit may rise or sink from its place, in a bend or on a steep hill, before that view goes along. Lower and the eye goes up and down with it.'),
+      rule('fpCabin', 'View swings with the cockpit', 0, 1, 0.05, '', 'From inside: how much of the cockpit\'s own turning the view takes. 1 turns it all with it, 0 leaves the view on the pod.'),
     ],
   },
   {

@@ -16,6 +16,9 @@ import { ENGINE_LOOK, FAMILY_COLOURS, MOST_PLACES, tuneEngineLook } from '../../
 import { FAMILIES } from '../../../src/vehicles/nozzles.ts';
 import { HULL_RULE } from '../../../src/vehicles/hullRule.ts';
 import { ENGINE_DIALS, HULL_DIALS, RACE_DIALS, vehicleDialsFor } from '../../../src/vehicles/raceDials.ts';
+import { tuneGrip } from '../../../src/vehicles/gripDrive.ts';
+import { FLIGHT_TUNE, PARTS_TUNE, POD_RISE } from '../../../src/vehicles/podPieces.ts';
+import { CLOSE_VIEW } from '../../../src/vehicles/raceView.ts';
 import { RACE_BASE, RACE_GEN, RACE_TUNE, tuneBase, tuneRace } from '../../../src/vehicles/raceTune.ts';
 import { TRACK_DIALS } from '../../../src/race/trackDials.ts';
 import { TRACK_TUNE, tuneTrack } from '../../../src/race/trackTune.ts';
@@ -99,6 +102,7 @@ function fieldOf(set: DialSet, key: string): unknown {
     return (TRACK_TUNE as unknown as Record<string, unknown>)[p[1]];
   }
   if (p[0] === 'tune') return (RACE_TUNE as unknown as Record<string, unknown>)[p[1]];
+  if (p[0] === 'numbers') return ({ parts: PARTS_TUNE, flight: FLIGHT_TUNE, rise: POD_RISE, view: CLOSE_VIEW.pod } as Record<string, Record<string, unknown>>)[p[1]][p[2]];
   assert.equal(p[0], 'base');
   return ((RACE_BASE as unknown as Record<string, Record<string, unknown>>)[p[1]] ?? {})[p[2]];
 }
@@ -152,25 +156,27 @@ for (const set of sets) {
   move(RACE_DIALS, 'tune.looseFall', 12.5);
   move(RACE_DIALS, 'base.podracer.maxTurn', 80);
   move(RACE_DIALS, 'tune.ceiling', 750);
+  move(RACE_DIALS, 'numbers.flight.rise', 1.5);
   move(ENGINE_DIALS, 'tune.fireRate', 0.3);
   const raceArgs = movedArgs(RACE_DIALS);
   const engineArgs = movedArgs(ENGINE_DIALS);
   ok(movedLine(RACE_DIALS).startsWith('__debug.race({') && movedLine(ENGINE_DIALS) === '__debug.engines({ tune: { fireRate: 0.3 } })', `the lines name their helpers (${movedLine(RACE_DIALS)})`);
   const wantRace = new Map(allDials(RACE_DIALS).filter((d) => dialMoved(RACE_DIALS, d)).map((d) => [d.key, d.get()]));
-  ok(wantRace.size === 4, 'four racing dials moved');
+  ok(wantRace.size === 5, 'five racing dials moved');
   resetDials(RACE_DIALS);
   resetDials(ENGINE_DIALS);
   // Read back as `__debug.race` reads its argument: its `tune` through `tuneRace`, its `base` through `tuneBase`.
   const r = evaluateArgs(raceArgs);
   const e = evaluateArgs(engineArgs);
   assert.ok(r.ok && e.ok);
-  const ro = r.args[0] as { tune?: Record<string, unknown>; base?: Parameters<typeof tuneBase>[0] };
+  const ro = r.args[0] as { tune?: Record<string, unknown>; base?: Parameters<typeof tuneBase>[0]; numbers?: Record<string, unknown> };
   if (ro.tune) tuneRace(ro.tune);
   if (ro.base) tuneBase(ro.base);
+  if (ro.numbers) tuneGrip(ro.numbers);
   tuneEngines((e.args[0] as { tune: Record<string, unknown> }).tune);
   ok([...wantRace].every(([k, v]) => fieldOf(RACE_DIALS, k) === v), 'the race line, read back through the helper\'s own setters, sets every moved dial again');
   ok(ENGINE_TUNE.fireRate === 0.3, 'and the engines line, the engines\' number');
-  ok(allDials(RACE_DIALS).filter((d) => dialMoved(RACE_DIALS, d)).length === 4, 'and nothing else');
+  ok(allDials(RACE_DIALS).filter((d) => dialMoved(RACE_DIALS, d)).length === 5, 'and nothing else');
   resetDials(RACE_DIALS);
   resetDials(ENGINE_DIALS);
 }
@@ -180,6 +186,7 @@ for (const set of sets) {
 {
   const main = readFileSync(new URL('../../../src/main.ts', import.meta.url), 'utf8');
   ok(/if \(opts\.tune\) words\.push\(\.\.\.tuneRace\(opts\.tune\)\);\s*if \(opts\.base\) words\.push\(\.\.\.tuneBase\(opts\.base\)\);/.test(main), '__debug.race takes `tune` through tuneRace and `base` through tuneBase, as the line is written');
+  ok(/if \(opts\.numbers\) words\.push\(\.\.\.tuneGrip\(opts\.numbers\)\);/.test(main), "and `numbers`, a pod's pieces among them, through tuneGrip");
   ok(/if \(opts\.tune\) words\.push\(\.\.\.tuneEngines\(opts\.tune\)\);/.test(main), '__debug.engines takes `tune` through tuneEngines');
   ok(/dials: \(helper\) => vehicleDialsFor\(helper\)/.test(main), 'the game hands the debug menu these dials');
   ok(/if \(opts\.tune\) words\.push\(\.\.\.tuneTrack\(opts\.tune\)\);/.test(main), '__debug.track takes `tune` through tuneTrack');

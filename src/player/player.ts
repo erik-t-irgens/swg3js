@@ -3193,9 +3193,8 @@ export class Player {
     const clip = this.rig?.currentClip;
     const root = clip ? this.rig?.rootOffset(clip, seatOffset) : null;
     // A pod's seat is one of these (the garage hangs it under the cockpit's joint, src/vehicles/podSeat.ts), so its
-    // pilot rides the cockpit through the pod's own clips and a nudge from the console moves them on every pod. The pods' places
-    // were set by hand with the offset at the species' size, whatever the figure's height, and are held to that.
-    if (this.mounted.seatPelvis && root && this.rig) this.pos.sub(seatOffset.multiplyScalar(this.mounted.seatRule ? this.rig.scale / this.rig.root.scale.y : 1).applyQuaternion(tmpQ));
+    // pilot rides the cockpit through the pod's own clips and a nudge from the console moves them on every pod.
+    if (this.mounted.seatPelvis && root) this.pos.sub(seatOffset.applyQuaternion(tmpQ));
     this.group.position.copy(this.pos);
     this.group.quaternion.copy(tmpQ);
     this.heading = 2 * Math.atan2(tmpQ.y, tmpQ.w);

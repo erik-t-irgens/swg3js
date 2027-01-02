@@ -106,10 +106,12 @@ const ASK = newGrindAsk();
 
 /** (Where a branch seldom runs the two are written out instead: `rideModel.ts`'s says why.) */
 const clamp = (v: number, a: number, b: number): number => (v < a ? a : v > b ? b : v);
-/** The fastest it may be nearing a wall at this gap (m/s); below 0, how fast it's to be let out. (Down to nothing a hand's breadth off, which is as good as touching.) */
-function nearing(h: GrindHull, gap: number, t: GrindTune): number {
-  return gap > 0 ? Math.sqrt(2 * h.brake * t.shove * Math.max(0, gap - 0.08)) : -Math.min(2.5, -gap * 5);
-}
+/**
+ * The fastest it may be nearing each wall of a step (m/s), by the gap to it; below 0, how fast it's to be let out. (Down to nothing a hand's
+ * breadth off, which is as good as touching.) Worked out for them all as the step begins and kept: asked for wall by wall on the way a hull
+ * goes only while it is held slow at one, each answer was a number made, a kilobyte and a half a step for as long as it stood there.
+ */
+let nearing = new Float64Array(24);
 /** What meeting a wall at `into` m/s costs: 0 nothing, 1 the whole of the hull. `grace` divides it, and then no one glancing blow takes it all. */
 export function grindCost(h: GrindHull, into: number, grace = 1): number {
   return into <= h.hurt ? 0 : Math.min(clamp(1 - 0.16 * (grace - 1), 0.5, 1), ((into - h.hurt) / (h.wreck - h.hurt)) ** 1.6 / Math.max(0.1, grace));
@@ -141,6 +143,12 @@ export function stepGrindOf(s: GrindState, h: GrindHull, touch: Float64Array, q0
   const spread = (h.length * h.length + 4 * h.half * h.half) / 12;
   const give = h.give * t.give;
   s.moveX = s.moveZ = s.turn = s.cost = s.met = 0; s.dead = false;
+  if (n > nearing.length) nearing = new Float64Array(n);
+  const near = nearing;
+  for (let k = 0; k < n; k++) {
+    const gap = touch[k * TOUCH];
+    near[k] = gap > 0 ? Math.sqrt(2 * h.brake * t.shove * Math.max(0, gap - 0.08)) : -Math.min(2.5, -gap * 5);
+  }
   let turn = 0, pressed = 0, deepest = Infinity, hardest = 0, touching = false;
   // How square the hardest meeting is, by the way the hull was going when it came.
   const speed0 = Math.sqrt(vx * vx + vz * vz), vx0 = vx, vz0 = vz;
@@ -154,7 +162,7 @@ export function stepGrindOf(s: GrindState, h: GrindHull, touch: Float64Array, q0
       const q = k * TOUCH, gap = touch[q], ox = touch[q + 1], oz = touch[q + 2];
       if (gap > h.feel) continue;
       const arm = touch[q + 4] * (lx * ox + lz * oz) - touch[q + 3] * (nx * ox + nz * oz);
-      const over = -(offX * ox + offZ * oz + w * arm) - nearing(h, gap, t);
+      const over = -(offX * ox + offZ * oz + w * arm) - near[k];
       if (over > 0) { offX += ox * over; offZ += oz * over; }
     }
     const much = Math.sqrt(offX * offX + offZ * offZ), most = free * Math.min(1, t.slide / Math.max(1e-6, much));
@@ -168,7 +176,7 @@ export function stepGrindOf(s: GrindState, h: GrindHull, touch: Float64Array, q0
       // How a turn to the left moves this point along the wall's way out.
       const arm = b * (lx * ox + lz * oz) - a * (nx * ox + nz * oz);
       const into = -((vx + offX) * ox + (vz + offZ) * oz + (w + turn) * arm);
-      const most = nearing(h, gap, t);
+      const most = near[k];
       if (gap < 0.12) touching = true;
       if (pass === 0 && gap < 0.12 && into > hardest) { hardest = into; square = speed0 > 1 ? -(vx0 * ox + vz0 * oz) / speed0 : 0; }
       if (pass === 0 && gap < deepest) { deepest = gap; s.left = a; s.forward = b; s.outX = ox; s.outZ = oz; }

@@ -546,6 +546,9 @@ import type { Vehicle, VehicleKind } from './vehicles/vehicle';
 import { HEAD_TO_EYE, SEATED_EYE_FALLBACK, SEAT_RULE, cockpitYawStep, frameFileName, mirroredOffset, seatDropUsed } from './vehicles/cockpitSeat';
 import { POD_GAIT, nudgeSeat, seatInVehicle } from './vehicles/podSeat.ts';
 import { wireVehicleId } from './vehicles/podHybrid.ts';
+import { yawOf } from './net/peerTurn.ts';
+import { riderOnBody } from './net/peerPod.ts';
+import { DRAWN } from './vehicles/podPieces.ts';
 import { BIKE_SCALE, CEILING_MOST, RACE_BASE, RACE_TUNE, RACE_UPGRADES, readRaceHatch, tuneBase, tuneRace, tuneUpgrades, type RaceTune } from './vehicles/raceTune.ts';
 import { RACE_CLOCK, enginePartName, holdsLiving, raceFling, type RaceDrive, type RaceMode } from './vehicles/raceDrive.ts';
 import { vehicleDialsFor } from './vehicles/raceDials.ts';
@@ -568,7 +571,7 @@ import { LEAVE, shipLeave, shipReach, shipReachAfloat, type HeightBelow, type Re
 import { GARAGE_SHELVES, SHIP_DOUBLES, byShelfOrder, npcShipNames, shelfOf, shipSide } from './vehicles/garageNames.ts';
 import { CABIN, raceNote, raceRoute, tuneCabin } from './vehicles/vehicleKinds.ts';
 import { tuneGrip } from './vehicles/gripDrive.ts';
-import { RACE_BLOCK_MARGIN, easeFovOut, frameRaceView, newCloseInput, newClosePlace, newCloseView, newRaceView, newRaceViewOut, raceBlocked, stepCloseViewOf, raceEyeOf, raceTurnOf, releaseRaceView, steerRaceView, widenRaceView, type CloseAsk, type GripAim, type RaceViewInput } from './vehicles/raceView.ts';
+import { RACE_BLOCK_MARGIN, closeSeatOf, easeFovOut, frameRaceView, newCloseInput, newClosePlace, newCloseView, newRaceView, newRaceViewOut, raceBlocked, stepCloseViewOf, raceEyeOf, raceTurnOf, releaseRaceView, steerRaceView, widenRaceView, type CloseAsk, type GripAim, type RaceViewInput } from './vehicles/raceView.ts';
 import type { RaceLevels } from './vehicles/raceMath.ts';
 import { RACE_KINDS, corridorCircles, corridorHits, courseLegs, isTrackId, landedTracks, lapLength, legName, readTrackFile, trackInGame, trackSync, tracksPath, type CourseThing, type RaceKind, type TrackDef, type TrackRead } from './race/trackFile.ts';
 import { GATE_STRIDE, bakeGate, gateCorners, headingTurn, turnHeading } from './race/gates.ts';
@@ -1118,6 +1121,7 @@ function wayBackNowhere(back: WayBack): boolean {
 const thrownAt = new THREE.Vector3();
 /** Where a figure leaning into the grapple's rope is drawn from, for the state that carries its whole turn. */
 const leanedAt = new THREE.Vector3();
+const riderAt = new THREE.Vector3();
 /** Climbing II, phase 6: a vaulting figure's hips in the world, for the state that carries its flight's nearest pose. */
 const vaultHips = new THREE.Vector3();
 /** Where the view looks, for the head that follows it; written once a frame and never made. */
@@ -9739,12 +9743,14 @@ class App {
        * `race({ numbers: { drive, ride, grind, wreck, view } })` moves the numbers they go by (src/vehicles/gripDrive.ts).
        * `race({ travel: 'grip' })` has bikes and landspeeders get about by it in traversal mode too (`'springs'` puts them back,
        * `localStorage['swg.race'] = 'all'` starts a session with the lot), and `race({ numbers: { bike: { kmh: 75 }, seated: { kmh: 75 } } })`
-       * sets how fast.
+       * sets how fast. With the grip handling a pod is drawn in three pieces on springs of their own (`race({ pieces: 'off' })` puts it
+       * back in one, src/vehicles/podPieces.ts); `race({ numbers: { parts, flight } })` moves theirs, and `race({ tune: { fpCabin: 0.5 } })`
+       * how much of the cockpit's swinging the view from inside takes.
        */
-      race: (opts: { on?: boolean; drive?: string; kinds?: string; hull?: string; podBox?: string; bikeBox?: string; bike?: string; bikeHeights?: string; view?: string; bridge?: string; hold?: string; handling?: string; chase?: string; travel?: string; travelCrash?: string; numbers?: Record<string, unknown>; offCourse?: string; mode?: RaceMode; steer?: number; upgrades?: 'max' | 'stock' | Partial<RaceLevels>; condition?: number; tune?: Partial<Record<keyof RaceTune, unknown>>; base?: Parameters<typeof tuneBase>[0]; upgradeTune?: Parameters<typeof tuneUpgrades>[0] } = {}) => {
+      race: (opts: { on?: boolean; drive?: string; kinds?: string; hull?: string; podBox?: string; bikeBox?: string; bike?: string; bikeHeights?: string; view?: string; bridge?: string; hold?: string; handling?: string; chase?: string; travel?: string; travelCrash?: string; pieces?: string; numbers?: Record<string, unknown>; offCourse?: string; mode?: RaceMode; steer?: number; upgrades?: 'max' | 'stock' | Partial<RaceLevels>; condition?: number; tune?: Partial<Record<keyof RaceTune, unknown>>; base?: Parameters<typeof tuneBase>[0]; upgradeTune?: Parameters<typeof tuneUpgrades>[0] } = {}) => {
         const words: string[] = [];
         const switches: Partial<Record<keyof RaceTune, unknown>> = {};
-        for (const k of ['on', 'drive', 'kinds', 'hull', 'podBox', 'bikeBox', 'bike', 'bikeHeights', 'view', 'bridge', 'hold', 'handling', 'chase', 'travel', 'travelCrash', 'offCourse'] as const) if (opts[k] !== undefined) switches[k] = opts[k];
+        for (const k of ['on', 'drive', 'kinds', 'hull', 'podBox', 'bikeBox', 'bike', 'bikeHeights', 'view', 'bridge', 'hold', 'handling', 'chase', 'travel', 'travelCrash', 'pieces', 'offCourse'] as const) if (opts[k] !== undefined) switches[k] = opts[k];
         if (Object.keys(switches).length) words.push(...tuneRace(switches));
         if (opts.tune) words.push(...tuneRace(opts.tune));
         if (opts.base) words.push(...tuneBase(opts.base));
@@ -9761,7 +9767,7 @@ class App {
         const v = mounted?.race ? mounted : ([...this.world.vehicles].filter((o) => o.race).sort((a, b) => a.pos.distanceTo(me) - b.pos.distanceTo(me))[0] ?? null);
         const n2 = (n: number) => Number(n.toFixed(2));
         const deg = (r: number) => Number(THREE.MathUtils.radToDeg(r).toFixed(1));
-        const tune = { on: RACE_TUNE.on, drive: RACE_TUNE.drive, kinds: RACE_TUNE.kinds, hull: RACE_TUNE.hull, podBox: RACE_TUNE.podBox, bikeBox: RACE_TUNE.bikeBox, bike: RACE_TUNE.bike, bikeHeights: RACE_TUNE.bikeHeights, view: RACE_TUNE.view, bridge: RACE_TUNE.bridge, handling: RACE_TUNE.handling, chase: RACE_TUNE.chase, travel: RACE_TUNE.travel, travelCrash: RACE_TUNE.travelCrash, hold: RACE_TUNE.hold, offCourse: RACE_TUNE.offCourse, pitchFrom: RACE_TUNE.pitchFrom, holdLiving: RACE_TUNE.holdLiving };
+        const tune = { on: RACE_TUNE.on, drive: RACE_TUNE.drive, kinds: RACE_TUNE.kinds, hull: RACE_TUNE.hull, podBox: RACE_TUNE.podBox, bikeBox: RACE_TUNE.bikeBox, bike: RACE_TUNE.bike, bikeHeights: RACE_TUNE.bikeHeights, view: RACE_TUNE.view, bridge: RACE_TUNE.bridge, handling: RACE_TUNE.handling, chase: RACE_TUNE.chase, travel: RACE_TUNE.travel, travelCrash: RACE_TUNE.travelCrash, pieces: RACE_TUNE.pieces, hold: RACE_TUNE.hold, offCourse: RACE_TUNE.offCourse, pitchFrom: RACE_TUNE.pitchFrom, holdLiving: RACE_TUNE.holdLiving };
         const ceiling = { podKmh: RACE_TUNE.ceiling, bikeKmh: Math.round(RACE_TUNE.ceiling * BIKE_SCALE), most: CEILING_MOST, moves: RACE_TUNE.ceilingMoves };
         if (!v?.race) {
           const near = mounted ?? null;
@@ -9811,6 +9817,10 @@ class App {
           has: race.active,
           whyNot,
           ...race.report(v),
+          // Its pieces as they stand: each off its place (left, up, forward, m) and how high its lowest corner is over the ground.
+          pieces: race.pieces
+            ? { drawn: race.inPieces, engines: v.podRig?.pod.engines, ...Object.fromEntries(['left', 'right', 'cockpit'].map((name, k) => [name, { off: [0, 1, 2].map((c) => n2(race.pieces!.now[k * DRAWN + c])), over: n2(race.pieces!.gap[k]) }])) }
+            : 'in one piece',
           livingHold: this.world.livingHold,
           view: {
             on: st.on,
@@ -12322,6 +12332,8 @@ class App {
       const flat = this.world.waterColumnAt(x, z);
       return flat + this.world.seaSwellOverFlat(x, z, flat);
     };
+    // And the ground under another player's pod, whose engines follow it here by themselves: what is built of it, never a block made for it.
+    this.remotes.groundAt = (q) => this.world.groundInto(q);
     // The moving air's sixth wave: other players' rides stir it from where this screen draws them, and a stood shuttle's
     // engines while a flame its clip lights is in its window. Nothing of anybody's is sent for either.
     this.world.airPeerRides = (out) => {
@@ -20231,6 +20243,11 @@ class App {
     const motion = own && turn && !own.landed && !dock ? this.motionForWire(own, frameAt, dt, turn) : null;
     // A pod put together from parts goes out by the id that names both its halves (`wireVehicleId`), so the others build the same pod.
     const veh: PeerVehicle | undefined = own && turn ? { id: own.def ? wireVehicleId(own.def) : own.spec.id, p: [n2(own.pos.x), n2(own.pos.y), n2(own.pos.z)], q: turn.toArray().map(n3) as [number, number, number, number], role: p.mounted ? 'ride' : p.piloting ? 'pilot' : 'aboard', pose: own.riderPose ?? undefined, ...(own.wings.length ? { w: own.wings.target ? 1 : 0 } as const : {}), ...(own.landed ? { landed: 1 } as const : {}), ...(dock ? { dock } : {}), ...(motion ?? {}) } : undefined;
+    // A rider on a hull drawn between the physics' steps is sent where they sit on its body, as the hull is: drawn places sent beside the
+    // body's had them slide along it, most of a metre at a racing pod's speed (`riderOnBody`).
+    const between = own && turn && own === p.mounted && own.between && !edRet ? own : null;
+    const place = between && turn ? riderOnBody(between, at, turn, riderAt) : at;
+    const facing = edRet ? (this.editor?.returnHeading ?? p.heading) : between && turn ? yawOf(turn) : p.heading;
     const q = p.aboard || p.eva || leans ? (p.group.quaternion.toArray().map(n3) as [number, number, number, number]) : undefined;
     // In a jump, from its start until the tunnel opens, the others do not see this player or the ship
     // (`j`). An ultra cruise is hidden the same way and for the same reason: at kilometres a second a
@@ -20254,7 +20271,7 @@ class App {
     // in that vehicle's own frame. Never while hidden: a figure nobody is shown has no rope to be seen with.
     const rope = hidden ? null : this.ropeForWire(now);
     // One or the other, never both: the hull a passenger stands in is sent by whoever flies it.
-    this.net.sendState({ p: [n2(at.x), n2(at.y), n2(at.z)], h: n3(edRet ? (this.editor?.returnHeading ?? p.heading) : p.heading), s: p.mounted ? 'seated' : (vaultWire ?? rig?.describe().state ?? 'idle'), v: n2(p.vault.holding ? p.vault.speed : Math.hypot(p.vel.x, p.vel.z)), m: !!p.mounted, sab: p.saberOn, q, ...(pt === undefined ? {} : { pt }), ...(tb ? { tb } : {}), ...(rope ? { gr: rope.gr } : {}), ...(rope?.grf ? { grf: rope.grf } : {}), ...(inHull ? { in: inHull } : { veh }), ...(hidden ? { j: 1 as const } : {}) });
+    this.net.sendState({ p: [n2(place.x), n2(place.y), n2(place.z)], h: n3(facing), s: p.mounted ? 'seated' : (vaultWire ?? rig?.describe().state ?? 'idle'), v: n2(p.vault.holding ? p.vault.speed : Math.hypot(p.vel.x, p.vel.z)), m: !!p.mounted, sab: p.saberOn, q, ...(pt === undefined ? {} : { pt }), ...(tb ? { tb } : {}), ...(rope ? { gr: rope.gr } : {}), ...(rope?.grf ? { grf: rope.grf } : {}), ...(inHull ? { in: inHull } : { veh }), ...(hidden ? { j: 1 as const } : {}) });
   }
 
   /**
@@ -23598,20 +23615,20 @@ class App {
     c.turning = this.raceAim.turning;
     c.bank = g.on ? g.drive.bank : (race.bank * Math.PI) / 180;
     c.pitch = g.on ? race.drawnPitch : (race.pitch * Math.PI) / 180;
-    const box = v.spec.bounds;
-    c.more = race.travels ? Math.max(0, Math.abs(box.max[2] - box.min[2]) - 4) * 1.15 : 0;
-    c.rear = Math.max(0, -Math.min(box.min[2], box.max[2]));
+    c.more = race.travels ? Math.max(0, Math.abs(v.spec.bounds.max[2] - v.spec.bounds.min[2]) - 4) * 1.15 : 0;
+    c.tail = c.pod ? -race.grip.pod.tail : 0;
+    if (c.pod) closeSeatOf(c, v.seat.matrixWorld, v.group, v.podRig, this.raceSeat, this.raceTurnQ);
     c.speed = ri.speed;
     c.top = race.plainTop();
     c.cap = race.handling.cap;
     c.gain = g.on ? g.gain : 0;
     c.boosting = race.boosting;
-    c.dip = g.on ? g.dip : 0;
+    c.dip = g.on ? race.drawnDip : 0;
     c.landed = g.on ? g.landed : 0;
     c.scraped = g.on ? g.scraped : 0;
     c.rough = g.on ? g.ride.rough : 0;
     c.loose = g.on ? g.drive.loose : 0;
-    c.distance = cam.distance;
+    c.wheel = cam.zoomTarget;
     c.look = alt ? cam.yaw - Math.PI : Number.NaN;
     c.target = st.keysWere ? Number.NaN : st.target;
     const at = stepCloseViewOf(this.closeView, c, this.closeWorld, this.closeAt);
@@ -23668,9 +23685,10 @@ class App {
     return raceEyeOf(found ? out : null, SEATED_EYE_FALLBACK, rig ? rig.root.scale.y : 1, p.group.matrixWorld, out);
   }
 
-  /** The first person's turn (`raceTurnOf`): the hull's, with `fpRoll` of its roll. */
+  /** The first person's turn (`raceTurnOf`): the hull's, with `fpRoll` of its roll, and of a pod's cockpit swinging on its springs `fpCabin`. */
   private raceTurn(v: Vehicle, out: THREE.Quaternion): THREE.Quaternion {
-    return raceTurnOf(v.group.quaternion, RACE_TUNE.fpRoll, this.raceEuler, out);
+    raceTurnOf(v.group.quaternion, RACE_TUNE.fpRoll, this.raceEuler, out);
+    return v.podRig ? v.podRig.cabinTurn(out, RACE_TUNE.fpCabin) : out;
   }
 
   /**

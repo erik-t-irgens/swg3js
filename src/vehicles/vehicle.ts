@@ -872,6 +872,8 @@ export class Vehicle {
    * frame (`nudgeSeat`, `seatInVehicle` in podSeat.ts). Null for every other seat.
    */
   seatBind: THREE.Matrix4 | null = null;
+  /** A pod's engines and cockpit on springs of their own, on its model's joints (`podRig.ts`, the garage hangs it); null for anything else. */
+  podRig: import('./podRig').PodRig | null = null;
   /** Which rule placed a pod's seat (the owner's table, the game's player point, the cockpit joint, the mesh guess); null for anything else. */
   seatRule: import('./podSeat').PodSeatRule | null = null;
   /** A mount's saddle model, hung on the creature (hidden by the world until its shaders are ready). */
@@ -1004,6 +1006,10 @@ export class Vehicle {
   private stepOf = -1;
   /** It was drawn so on the last frame. */
   private wasBetween = false;
+  /** How far past its box what is drawn of it may stand now (m): a pod's pieces on their springs. */
+  swing = 0;
+  /** How far what is drawn of it moved against its group since the frame before (m), for its shade: a pod's pieces. */
+  stir = 0;
   /** Whether something holds the hull at a pose of its own (a landing, and later a dock or a carrier). */
   get holding(): boolean {
     return this.holdOn;

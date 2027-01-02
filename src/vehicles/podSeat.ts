@@ -14,8 +14,9 @@
 // 0.45 to 0.59 m from that point on every skinned pod; else, for a pod with no such joint, the old
 // guess from the mesh.
 //
-// No browser API and no value import but three, so the node test loads it.
+// No browser API and no value import but three and a table of ours, so the node test loads it.
 import * as THREE from 'three';
+import { POD_RISE } from './podPieces.ts';
 
 export type Vec3 = [number, number, number];
 
@@ -200,6 +201,10 @@ export interface PodGait {
   readonly natural: number;
   current: THREE.AnimationAction | null;
   running: boolean;
+  /** Set by whoever draws the pod in its pieces: the two clips are then laid over each other by its speed (`POD_RISE`), not changed over. */
+  rises: boolean;
+  /** How far it has come up, 0 its idle to 1 its run; below nought while it goes by the band. */
+  rise: number;
 }
 
 /**
@@ -213,7 +218,7 @@ export function podGait(model: THREE.Object3D, clips: readonly THREE.AnimationCl
   if (!idleClip && !runClip) return null;
   const mixer = new THREE.AnimationMixer(model);
   const action = (c: THREE.AnimationClip | null) => (c ? mixer.clipAction(c).setLoop(THREE.LoopRepeat, Infinity) : null);
-  const g: PodGait = { mixer, idle: action(idleClip), run: action(runClip), natural: (runClip && speeds?.[runClip.name]) || 8, current: null, running: false };
+  const g: PodGait = { mixer, idle: action(idleClip), run: action(runClip), natural: (runClip && speeds?.[runClip.name]) || 8, current: null, running: false, rises: false, rise: -1 };
   g.current = g.idle ?? g.run;
   g.current?.reset().setEffectiveWeight(1).play();
   mixer.update(0);
@@ -222,6 +227,19 @@ export function podGait(model: THREE.Object3D, clips: readonly THREE.AnimationCl
 
 /** A frame of a pod's clips at its speed (m/s): the run or the idle by `podRuns`, faded across, the run kept to the pace. Allocates nothing. */
 export function stepPodGait(g: PodGait, dt: number, speed: number): void {
+  if (g.rises && g.idle && g.run) {
+    stepPodRise(g, g.idle, g.run, dt, speed);
+    return;
+  }
+  // Back from rising: one clip whole again, and the other let go.
+  if (g.rise >= 0) {
+    g.rise = -1;
+    g.running = podRuns(speed, g.running);
+    g.idle?.stop();
+    g.run?.stop();
+    g.current = (g.running ? g.run : g.idle) ?? g.idle ?? g.run;
+    g.current?.reset().setEffectiveWeight(1).play();
+  }
   g.running = podRuns(speed, g.running);
   const next = (g.running ? g.run : g.idle) ?? g.current;
   if (next && next !== g.current) {
@@ -230,6 +248,26 @@ export function stepPodGait(g: PodGait, dt: number, speed: number): void {
     g.current = next;
   }
   if (g.current && g.current === g.run && g.running) g.current.timeScale = THREE.MathUtils.clamp(speed / g.natural, 0.5, 2.5);
+  g.mixer.update(dt);
+}
+
+/** The same under the pieces: both clips at once, the run's share of them grown with the speed, so that the cockpit rises as the pod gathers way. */
+function stepPodRise(g: PodGait, idle: THREE.AnimationAction, run: THREE.AnimationAction, dt: number, speed: number): void {
+  const a = Math.max(0, Math.min(1, (speed - POD_RISE.from) / Math.max(1e-3, POD_RISE.to - POD_RISE.from)));
+  const want = a * a * (3 - 2 * a);
+  if (g.rise < 0) {
+    g.rise = g.current === run ? 1 : 0;
+    for (const c of [idle, run]) {
+      c.stopFading();
+      if (!c.isRunning()) c.reset().play();
+    }
+  }
+  g.rise += (want - g.rise) * (1 - Math.exp(-dt / POD_RISE.ease));
+  g.running = g.rise > 0.5;
+  g.current = g.running ? run : idle;
+  idle.weight = 1 - g.rise;
+  run.weight = g.rise;
+  run.timeScale = Math.max(0.5, Math.min(2.5, speed / g.natural));
   g.mixer.update(dt);
 }
 

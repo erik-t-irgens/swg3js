@@ -226,9 +226,9 @@ const KINDS: VehicleKind[] = ['podracer', 'speederbike', 'flyer', 'ground', 'shi
   // The garage writes that answer and nothing else, into the spec and at the attach (text pins: the garage loads models).
   const garage = readFileSync(new URL('../../../src/vehicles/garage.ts', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
   const writes = /const race = raceSpecFor\(def, kind, bounds\);\s*\n\s*if \(race\.hull\) spec\.hull = race\.hull;\s*\n\s*if \(race\.raceBox\) spec\.raceBox = race\.raceBox;/.test(garage);
-  const attaches = /attachRace\(v, race\.drive, opts\.race \?\? \{ ground: null \}\);/.test(garage);
+  const attaches = /attachRace\(v, race\.drive, opts\.race \?\? \{ ground: null \}, sizes\);/.test(garage);
   const only = (garage.match(/attachRace\(/g) ?? []).length === 1 && !/spec\.raceBox = (?!race\.raceBox)/.test(garage) && !/spec\.hull = (?!race\.hull)/.test(garage);
-  ok(writes && attaches && only, "(garage.ts: the spawn writes raceSpecFor's hull and box into the spec and attaches its drive, and nothing else does)");
+  ok(writes && attaches && only, "(garage.ts: the spawn writes raceSpecFor's hull and box into the spec and attaches its drive, a pod's with its own sizes, and nothing else does)");
 }
 
 restore();
