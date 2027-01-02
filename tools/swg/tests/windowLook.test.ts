@@ -98,6 +98,13 @@ for (const dev of [true, false]) {
 // ---------------------------------------------------------------- the sheet
 {
   const css = read('src/ui/windows.css').replace(/\/\*[\s\S]*?\*\//g, '');
+  // Behind the map, the terminal and the System Map the world stays sharp and is only a little darker.
+  const clear = css.match(/html\.rim-up\.rim-clear #game,\s*html\.rim-up\.rim-clear #ui > canvas \{\s*filter: brightness\(([\d.]+)\);\s*\}/);
+  const dim = css.match(/html\.rim-up:not\(\.rim-soft\) #game,[^{]*\{\s*filter: brightness\(([\d.]+)\);/);
+  ok(!!clear && !!dim && Number(clear[1]) > Number(dim[1]) && Number(clear[1]) < 1, `the world behind the map is sharp and a little darker (${clear?.[1]}), lighter than behind a window of words (${dim?.[1]})`);
+  const frames = read('src/ui/windowFrames.ts');
+  ok(/const CLEAR = \['worldmap', 'terminal', 'hyperspace'\];/.test(frames) && /'rim-soft', soft && this\.soften\)/.test(frames) && /'rim-clear', clear && !soft\)/.test(frames), 'for those three alone, and not while another window stands beside them');
+  for (const [file, id] of [['src/ui/mapUi.ts', 'worldmap'], ['src/ui/terminalUi.ts', 'terminal'], ['src/ui/hyperspaceUi.ts', 'hyperspace']]) ok(read(file).includes(`this.root.id = '${id}'`), `${id} is that window's own name`);
   // Selectors at the top level: each is under the one class, or is one of the two canvases that only exist while it is on.
   const tops: string[] = [];
   let depth = 0;

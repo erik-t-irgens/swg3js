@@ -13,7 +13,7 @@ import { closeWords } from './closeWords.ts';
 import type * as THREE from 'three';
 import type { HyperspaceUiPort } from '../space/hyperspace';
 import type { Destination, HyperspaceCatalogue, HyperspaceSystem } from '../space/spaceData';
-import { distanceText, toGame } from '../space/hyperspaceMath';
+import { distanceText, toGame } from '../space/hyperspaceMath.ts';
 
 /** What the panel is opened with: where the player is, the catalogue (loaded on first open), the ship's place, and the jump's own refusals. */
 export interface SystemMapContext {
@@ -24,6 +24,9 @@ export interface SystemMapContext {
   shipAt: () => THREE.Vector3 | null;
   /** Why a destination cannot be jumped to now (`Hyperspace.why`), or null. */
   why: (d: Destination) => string | null;
+  /** The place picked on the map (`<zone>:<id>`), or ''; and one picked here, which the map then shows as picked. */
+  picked?: () => string;
+  onPick?: (key: string) => void;
 }
 
 const GLYPH: Record<Destination['kind'], string> = { point: '◇', station: '▣', launch: '○' };
@@ -110,9 +113,10 @@ export class HyperspaceUi implements HyperspaceUiPort {
     this.root.classList.remove('hidden');
     closeWords(this.closeEl, this.keyLabel());
     this.refusal = null;
-    // Opened afresh in the system flown in, whatever was picked last time.
+    // Opened afresh in the system flown in, with the place last picked in it, here or on the map.
     this.system = ctx.here;
-    this.pick = null;
+    const key = ctx.picked?.() ?? '';
+    this.pick = key.startsWith(`${ctx.here}:`) ? key : null;
     if (this.timer === null) this.timer = window.setInterval(() => this.refresh(), REFRESH_MS);
     this.titleEl.textContent = '';
     if (!this.catalogue) {
@@ -332,6 +336,7 @@ export class HyperspaceUi implements HyperspaceUiPort {
   }
 
   private pickDestination(key: string): void {
+    this.ctx?.onPick?.(key);
     if (key === this.pick) return;
     this.pick = key;
     this.refusal = null;

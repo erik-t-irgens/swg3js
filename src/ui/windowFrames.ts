@@ -28,6 +28,8 @@ const PANELS: readonly (readonly [string, string])[] = [
   ['.trade-root', '.trade-panel'],
   ['#death', '.death-card'],
 ];
+/** Windows the world stays sharp behind, and only a little darker: you look past them at where you are. */
+const CLEAR = ['worldmap', 'terminal', 'hyperspace'];
 /** What the light may lie beside when you point at it, and what it goes back to. */
 const POINTED = 'button, input, select, summary, .knob, .key-row';
 const PICKED = '[aria-current="true"], .on:not(.tab, .win), .sel';
@@ -156,7 +158,7 @@ export class WindowFrames {
     this.seen.clear();
     this.stop();
     this.front = null;
-    this.page.classList.remove('rim-up', 'rim-soft');
+    this.page.classList.remove('rim-up', 'rim-soft', 'rim-clear');
   }
 
   /** The switches changed: what is up is looked at again. */
@@ -214,6 +216,7 @@ export class WindowFrames {
       this.sized.observe(panel);
     }
     let soft = false;
+    let clear = false;
     let any = false;
     for (const w of this.windows.values()) {
       // The character creator is laid along the edges of the place it looks out on and has no glass of its own; and the card for
@@ -231,10 +234,13 @@ export class WindowFrames {
       if (!up) continue;
       this.place(w);
       any = true;
-      soft ||= w.root.id !== 'death';
+      if (w.root.id === 'death') continue;
+      if (CLEAR.includes(w.root.id)) clear = true;
+      else soft = true;
     }
-    this.page.classList.toggle('rim-up', soft);
+    this.page.classList.toggle('rim-up', soft || clear);
     this.page.classList.toggle('rim-soft', soft && this.soften);
+    this.page.classList.toggle('rim-clear', clear && !soft);
     if (any || this.front) this.settle();
   }
 

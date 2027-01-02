@@ -117,6 +117,8 @@ function busy(seat: number, look: 'round' | 'oval' | 'compass'): Any {
   V.addDot(v, -20, 0, 30, V.DOT_FRIEND, false);
   V.addDot(v, 50, 0, 60, V.DOT_RIDER, false);
   Object.assign(v, { racing: seat === P.SEAT_RIDE, place: 3, placeOf: 8, lap: 'lap 1/3', time: '1:02.3', split: '-0.4', count: '2', note: 'wrong way', course: 'Test loop', gateX: 30, gateZ: 60, gateHalf: 15 });
+  v.guideX = -420;
+  v.guideZ = 260;
   v.road = Float64Array.from({ length: 180 }, (_, i) => (i % 3 === 2 ? 20 : i % 3 ? Math.sin((Math.floor(i / 3) / 60) * 6.283) * 300 : Math.cos((Math.floor(i / 3) / 60) * 6.283) * 300 - 300));
   v.roadN = 60;
   v.roadLoop = true;
@@ -267,6 +269,52 @@ if (ALLOC) {
       for (let i = 0; i < 5; i++) frame(h);
       ok(!bad, `${look}, seat ${seat}: nor on the way from one seat to another, or after a travel${bad ? ` (${bad})` : ''}`);
     }
+  }
+  // What the map guides you to: dashes over the land toward it, as far as the plate goes, lying still as you walk along them.
+  {
+    const h = busy(P.SEAT_FOOT, 'round');
+    Object.assign(h.view, { racing: false, roadN: 0, placeN: 0, outlines: [], marks: null, dotN: 0, x: 0, z: 0, heading: 0.4, guideX: 1000, guideZ: 0 });
+    for (let i = 0; i < 200; i++) h.draw(camera, 1280, 760, 1 / 60);
+    /** Where along the way each dash begins and ends, in metres of the ground, read back off the plate's own projection. */
+    const ends = (x: number): number[] => {
+      const quads: number[][] = [];
+      const add = overlay.shapeAdd;
+      const end = overlay.shapesEnd;
+      let held: number[][] = [];
+      overlay.shapeAdd = (p: ArrayLike<number>, n: number) => void held.push(Array.from({ length: n * 2 }, (_, i) => p[i]));
+      overlay.shapesEnd = (c: number) => { if (c === COL.component) quads.push(...held.filter((q) => q.length === 8)); held = []; };
+      h.view.x = x;
+      h.draw(camera, 1280, 760, 1 / 60);
+      overlay.shapeAdd = add;
+      overlay.shapesEnd = end;
+      const p = h.plate;
+      const on = (d: number): [number, number] => {
+        h.place(x + d, 0);
+        p.over(h.rx, 0, h.rz);
+        return [p.x, p.y];
+      };
+      const back = (sx: number, sy: number): number => {
+        let best = 0;
+        let bestD = Infinity;
+        for (let d = 0; d <= h.view.reach * 1.5; d += 0.05) {
+          const [a, b] = on(d);
+          const e = Math.hypot(a - sx, b - sy);
+          if (e < bestD) [best, bestD] = [d, e];
+        }
+        assert.ok(bestD < 0.1, `a dash lies on the way (${bestD.toFixed(2)} px off it)`);
+        return x + best;
+      };
+      return quads.flatMap((q) => [back((q[0] + q[6]) / 2, (q[1] + q[7]) / 2), back((q[2] + q[4]) / 2, (q[3] + q[5]) / 2)]);
+    };
+    const at0 = ends(0);
+    const reach = h.view.reach;
+    ok(at0.length >= 8 && at0.every((d) => d > 0 && d <= reach * 1.01), `guided somewhere, dashes lie on the way to it and stop at the rim (${at0.length / 2} of them, from ${at0[0].toFixed(0)} m to ${at0.at(-1)!.toFixed(0)} m of ${reach})`);
+    const at7 = ends(7);
+    const same = at7.filter((a) => at0.some((b) => Math.abs(a - b) < 0.2)).length;
+    ok(same >= at7.length - 3, `seven metres on they lie where they lay (${same} of ${at7.length} ends)`);
+    ok(ends(1000 - reach * 0.05).length === 0, 'and all but there, there are none');
+    h.view.guideX = NaN;
+    ok(ends(0).length === 0, 'nor with no guide');
   }
   const quiet = new HoloHud() as Any;
   quiet.attach(overlay);

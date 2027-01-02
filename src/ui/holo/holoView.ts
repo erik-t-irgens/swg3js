@@ -238,6 +238,9 @@ export interface HoloView {
   clock: string;
   held: string;
   marks: { readonly count: number; readonly marks: readonly HoloMark[] } | null;
+  /** What the map window guides you to, or NaN: a dashed line over the ground to it. */
+  guideX: number;
+  guideZ: number;
   places: Float64Array;
   placeN: number;
   /** City outlines: each a closed line of x, z pairs, and whether players may not build in it. */
@@ -278,7 +281,7 @@ export function makeHoloView(): HoloView {
     craft: '', own: null, ownTurn: null, hull: 1, shield: new Float64Array(2).fill(NaN), armour: new Float64Array(2).fill(NaN), speed: 0.5, top: 1.5, most: 1.5, boosting: false, boost: NaN, engineHeat: NaN, locked: false, state: '', stateBad: false,
     parts: 0, partName: ['', '', ''], partLeft: new Float64Array(3), flying: false, ox: 0.5, oy: 0.5, cx: 0.5, cy: 0.5, roll: 0.5, leadOn: false, leadX: 0.5, leadY: 0.5, onLead: false, gunReady: 1, gunsDown: 0,
     target: false, targetKey: 0, targetName: '', targetModel: null, targetTurn: null, targetX: 0.5, targetY: 0.5, targetBehind: false, targetSize: 0.5, targetRange: 0, targetFriend: false, targetActive: true, targetShield: NaN, targetArmour: NaN, targetHull: NaN,
-    ground: false, land: null, houses: null, reach: 200, planet: '', region: '', locX: NaN, locZ: NaN, city: '', weather: '', clock: '', held: '', marks: null, places: NONE, placeN: 0, outlines: [], dots: new Float64Array(DOTS_MOST * DOT_STRIDE), dotN: 0,
+    ground: false, land: null, houses: null, reach: 200, planet: '', region: '', locX: NaN, locZ: NaN, city: '', weather: '', clock: '', held: '', marks: null, guideX: NaN, guideZ: NaN, places: NONE, placeN: 0, outlines: [], dots: new Float64Array(DOTS_MOST * DOT_STRIDE), dotN: 0,
     racing: false, place: 0, placeOf: 0, lap: '', time: '', split: '', splitGood: true, count: '', note: '', course: '', road: NONE, roadN: 0, roadLoop: false, gateX: NaN, gateZ: NaN, gateHalf: NaN,
   };
 }

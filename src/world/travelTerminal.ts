@@ -256,7 +256,7 @@ export interface Ticket {
   /**
    * What kind of trip it is: about one world, to another world with the flight between them skipped,
    * or to another world through space. Absent on a ticket that says nothing, which is read from where it
-   * goes (`tripOf`). Tickets are not saved, so nothing older has to be read.
+   * goes (`tripOf`).
    */
   trip?: TripKind;
   /** Whether the flight through space was skipped when it was bought: the terminal's box. */

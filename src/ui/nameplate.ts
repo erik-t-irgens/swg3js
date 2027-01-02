@@ -79,8 +79,9 @@ export function makeProjected(): Projected {
 /**
  * A world point to a place on the screen, through a camera's own two matrices. three's elements are
  * in column order, which is what the indices below read. Behind the camera the clip w is zero or
- * less; the place is still filled (mirrored through the middle by whoever clamps it), so a caller
- * that wants an arrow at the edge has something to work with.
+ * less; the place is still filled, and it is a real projection's: mirrored through the middle, what
+ * stands at your left landing at the right. Whoever wants an arrow at the edge mirrors it back
+ * (`edgeMark`, the hologram display's `edgeFor`), which is why it must not come here put right already.
  *
  * Pure arithmetic: no vector is made, nothing is read back off a renderer.
  */
@@ -94,9 +95,8 @@ export function projectPoint(x: number, y: number, z: number, camera: PlateCamer
   const cy = p[1] * vx + p[5] * vy + p[9] * vz + p[13];
   const cw = p[3] * vx + p[7] * vy + p[11] * vz + p[15];
   const behind = cw <= 1e-6;
-  const d = behind ? -cw : cw;
-  const ndcX = d > 1e-6 ? cx / d : 0;
-  const ndcY = d > 1e-6 ? cy / d : 0;
+  const ndcX = cw > 1e-6 || cw < -1e-6 ? cx / cw : 0;
+  const ndcY = cw > 1e-6 || cw < -1e-6 ? cy / cw : 0;
   out.behind = behind;
   out.x = (ndcX * 0.5 + 0.5) * w;
   out.y = (-ndcY * 0.5 + 0.5) * h;

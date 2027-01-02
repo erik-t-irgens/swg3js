@@ -44,6 +44,10 @@ export const HOLO_TUNE = {
   /** How far a hit's four strokes stand from the middle, in units, and for how long (s). */
   tick: 5.5,
   tickSeconds: 0.28,
+  /** The line to what you are guided to: how many dashes reach across the plate, what share of a dash and its gap is drawn, and how wide it is. */
+  guideDashes: 14,
+  guideShare: 0.56,
+  guideWide: 1.5,
 };
 
 const TAU = Math.PI * 2;
@@ -758,6 +762,7 @@ export class HoloHud {
     this.sightLine(0.055 * most);
     if (v.ground) this.outlines();
     if (v.roadN > 1) this.road();
+    if (v.guideX === v.guideX) this.guide();
     this.standing(flat, onFoot);
     this.round(flat, low, still);
     if (still && v.ground) this.cut(flat);
@@ -902,6 +907,81 @@ export class HoloHud {
       P.over(a + half, 0, b);
       this.fill(blade(x, y, P.x, P.y, 0.4 * u, 0.4 * u, 2.6 * u), COL.component, 1, 4.5, 5);
     }
+  }
+
+  /**
+   * The way to what you are guided to: dashes over the ground, straight, out to the plate's rim. They are counted from the far
+   * end, so they lie still on the land while you walk along them. A straight line on the ground is one on the plate, so a point
+   * of it is its distance times two numbers; worked out here and not through `place` and `over`, nothing is made for a dash.
+   */
+  private guide(): void {
+    const v = this.view;
+    const c = this.c!;
+    const P = this.plate;
+    const dx = v.guideX - v.x;
+    const dz = v.guideZ - v.z;
+    const far = Math.sqrt(dx * dx + dz * dz);
+    // Nothing under your own arrow, and nothing once you are all but there.
+    const from = v.reach * 0.08;
+    if (!(far > from)) return;
+    const sin = Math.sin(v.heading);
+    const cos = Math.cos(v.heading);
+    const gx = dx / far;
+    const gz = dz / far;
+    const right = (-gx * cos + gz * sin) / v.reach;
+    const ahead = (gx * sin + gz * cos) / v.reach;
+    // How far along it the rim lies: you may stand nearer one side of the plate than the other.
+    const w = ahead * P.off;
+    const l = right * right + ahead * ahead;
+    const rim = (w + Math.sqrt(w * w + l * (0.94 - P.off * P.off))) / l;
+    const to = far < rim ? far : rim;
+    const step = (v.reach * 2) / HOLO_TUNE.guideDashes;
+    const long = step * HOLO_TUNE.guideShare;
+    const half = (HOLO_TUNE.guideWide * this.u) / 2;
+    const land = v.ground && this.projector && v.land?.version ? v.land : null;
+    const lift = (v.reach < 300 ? 2 : v.reach < 800 ? 1.7 : 1.4) / v.reach;
+    c.shapesBegin();
+    for (let end = far - Math.floor((far - from) / step) * step; end - long < to; end += step) {
+      let x0 = 0;
+      let y0 = 0;
+      for (let i = 0; i < 2; i++) {
+        let d = i ? end : end - long;
+        d = d < from ? from : d > to ? to : d;
+        // The land's height there, as `rise` has it.
+        let up = 0;
+        if (land) {
+          const cell = land.span / land.n;
+          let ci = Math.round((v.x + gx * d - land.x0) / cell - 0.5);
+          let cj = Math.round((v.z + gz * d - land.z0) / cell - 0.5);
+          ci = ci < 0 ? 0 : ci >= land.n ? land.n - 1 : ci;
+          cj = cj < 0 ? 0 : cj >= land.n ? land.n - 1 : cj;
+          up = (land.data[cj * land.n + ci] - this.m.base) * lift;
+          up = up < -0.3 ? -0.3 : up > 0.3 ? 0.3 : up;
+        }
+        const z = ahead * d - P.off;
+        const n = P.away - (up * P.sin - z * P.cos);
+        const x = P.cx + (P.k * right * d) / n;
+        const y = P.cy - (P.k * (up * P.cos + z * P.sin)) / n;
+        if (!i) {
+          x0 = x;
+          y0 = y;
+          continue;
+        }
+        const q = half / (Math.sqrt((x - x0) * (x - x0) + (y - y0) * (y - y0)) || 1);
+        const nx = (y0 - y) * q;
+        const ny = (x - x0) * q;
+        PTS[0] = x0 + nx;
+        PTS[1] = y0 + ny;
+        PTS[2] = x + nx;
+        PTS[3] = y + ny;
+        PTS[4] = x - nx;
+        PTS[5] = y - ny;
+        PTS[6] = x0 - nx;
+        PTS[7] = y0 - ny;
+        c.shapeAdd(PTS, 4);
+      }
+    }
+    c.shapesEnd(COL.component, 0.95, 3, 3);
   }
 
   /** Everything that stands on the plate, the far ones first: services, waypoints, people and ships, and you. */

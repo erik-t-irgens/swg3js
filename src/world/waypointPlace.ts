@@ -24,8 +24,9 @@
 // Which marks are worked out at all is the nearest `marksMax` that are switched on, and the tracked
 // one whatever its distance, since it is the one whose arrow points off the screen.
 //
-// It also says when a waypoint of your own is reached -- within `reachSay` of the mark as it stands,
-// once per approach -- which is the one thing in this wave said on the message line about a waypoint.
+// It also says when a waypoint is reached -- within `reachSay` of the mark as it stands, and in its very
+// room where it names one, once per approach. Of one of your own that goes on the message line, the one
+// thing said there about a waypoint; a guide to any of them ends by it (`src/ui/mapGuide.ts`).
 //
 // Pure: the world is asked through `PlaceDeps`, so the node test hands it a ground and a building of its
 // own. Nothing is allocated once its pools have grown to what a world asks of them.
@@ -201,8 +202,8 @@ export class WaypointPlaces {
   count = 0;
   /** Each waypoint's ground as last found, by id. */
   private readonly grounds = new Map<string, Grounded>();
-  /** Whether each waypoint of yours may be said to be reached when you next come within reach of it. */
-  private readonly armed = new Map<string, boolean>();
+  /** How far off you must first have been, in metres, before each waypoint may be said to be reached; 0 once you were. */
+  private readonly leave = new Map<string, number>();
   private order = new Int32Array(16);
   private used = new Uint8Array(128);
   private dist = new Float64Array(128);
@@ -212,8 +213,8 @@ export class WaypointPlaces {
 
   /**
    * One gather. `px, py, pz` is where you stand in the world, `eyeY` the height a mark with no ground yet
-   * stands at, `now` seconds on any clock that runs. `onReached` is told of a waypoint of your own you
-   * have just come within reach of, once per approach.
+   * stands at, `now` seconds on any clock that runs. `onReached` is told of a waypoint, your own
+   * or a job's (its `kind` says), you have just come within reach of, once per approach.
    */
   gather(spots: WaypointSpots, px: number, py: number, pz: number, eyeY: number, now: number, deps: PlaceDeps, onReached?: (m: PlacedMark) => void): void {
     const T = WAYPOINT_TUNE;
@@ -281,7 +282,7 @@ export class WaypointPlaces {
         }
         if (!placed) probes += this.ground(m, s, eyeY, now, deps, probes);
       }
-      if (!s.quest && onReached) this.reach(m, px, py, pz, s.cell ? inRoom : true, onReached);
+      if (onReached) this.reach(m, px, py, pz, s.cell ? inRoom : true, onReached);
     }
     this.count = picked;
     this.stats.probesLast = probes;
@@ -352,22 +353,30 @@ export class WaypointPlaces {
     const T = WAYPOINT_TUNE;
     const d = m.how === 'ground' || m.how === 'room' || m.how === 'given' ? Math.hypot(m.x - px, m.y - py, m.z - pz) : m.d;
     const near = d <= T.reachSay && roomOk;
-    const was = this.armed.get(m.id);
+    const was = this.leave.get(m.id);
     if (was === undefined) {
-      this.armed.set(m.id, d > T.reachSay * REARM);
+      this.leave.set(m.id, d > T.reachSay * REARM ? 0 : T.reachSay * REARM);
       return;
     }
-    if (was && near) {
-      this.armed.set(m.id, false);
+    if (was === 0 && near) {
+      this.leave.set(m.id, T.reachSay * REARM);
       this.stats.reached++;
       onReached(m);
-    } else if (!was && d > T.reachSay * REARM) this.armed.set(m.id, true);
+    } else if (was > 0 && d > was) this.leave.set(m.id, 0);
+  }
+
+  /**
+   * Somebody led to a waypoint (`src/ui/mapGuide.ts`): begun, with 0, it is said to be reached as you come to it even from a few
+   * steps away; ended from as far off as `from`, its arrival has been said, and is not said again on the way in.
+   */
+  arrival(id: string, from: number): void {
+    this.leave.set(id, from > 0 ? Math.max(from, WAYPOINT_TUNE.reachSay) * REARM : 0);
   }
 
   /** Another world, or another character: every ground found and every approach forgotten. */
   reset(): void {
     this.grounds.clear();
-    this.armed.clear();
+    this.leave.clear();
     this.count = 0;
   }
 }

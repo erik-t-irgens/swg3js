@@ -170,8 +170,10 @@ import { readLocationsFile, sheetMultipliers, type LocationGrade, type LocationR
 import { DemMapMaker, MAP_PICTURE_TUNE, demMapSourceOf, remakeDue, tuneMapPicture } from './world/demMap.ts';
 import { SERVICE_TUNE, tuneServices } from './ui/serviceMarks.ts';
 import { MapUi } from './ui/mapUi';
+import { MapGuide } from './ui/mapGuide.ts';
+import { GUIDE_TUNE, findThings, makeThing, townAt, tuneGuide, wordsOf, worldThings, type MapThing, type MapYou, type ThingKind } from './ui/mapRules.ts';
 import { isMapTab, pressTabKey, type MapTab } from './ui/mapTabs.ts';
-import { groupMapFeed, mapFrame, waypointMapFeed, WaypointList, type MapFrame } from './ui/spaceMapLayers.ts';
+import { GroupList, groupMapFeed, mapFrame, waypointMapFeed, WaypointList, type MapFrame } from './ui/spaceMapLayers.ts';
 import { madePicture, mapMeta, mapPictureNow, setMadePicture } from './ui/mapImages.ts';
 import { Minimap, MINIMAP_TUNE, tuneMinimap } from './ui/minimap.ts';
 import { WaypointHud, waypointWords } from './ui/waypointHud.ts';
@@ -183,7 +185,7 @@ import { cleanDocView, docLinesOf } from './story/doc.ts';
 import type { DocWord } from './story/docRules.ts';
 import { JOURNAL_TUNE, NOT_KEPT, journalHashes, tuneJournal, type JournalEntry } from './story/journal.ts';
 import { FILE_KINDS, FILE_TUNE, fileOf, levelAt, tuneFile } from './story/file.ts';
-import { WaypointPlaces, WaypointSpots, makeRoomAnswer, wayIn, type PlaceDeps, type RoomAnswer } from './world/waypointPlace.ts';
+import { MARK_QUEST, WaypointPlaces, WaypointSpots, makeRoomAnswer, wayIn, type PlaceDeps, type RoomAnswer } from './world/waypointPlace.ts';
 import type { RoomDoor } from './world/nav/navRooms.ts';
 import { CITY_TUNE, CityWatch, tuneCities } from './story/cities.ts';
 import { BookClient, STORY_TUNE, tuneStory, type StoryResult } from './story/bookClient.ts';
@@ -291,6 +293,7 @@ import { worldDialsFor } from './world/restussDials.ts';
 import { LOCATION_DIALS } from './world/locationsDials.ts';
 import { PROPS_KEEPER_TUNE, SERVER_NOT_ANSWERING, arrivalCircles, arrivalHolds, arrivalKeeper, keeperNews, keeperOf, keeperState, keeperStateOf, keptDepsOf, keptKey, keptProps, keptRefusal, routePropWord, switchSets, type Keeper, type KeeperState, type KeptRow, type KeptSets } from './net/propsKept.ts';
 import { creditText, purse } from './net/purse.ts';
+import { TICKETS_VERSION, TicketBook } from './net/tickets.ts';
 import { BAND_TUNE, FLOOR_TUNE, animFor, band, loadMusic, musicPack, partsFor, songsFor, standsOnGround, stemFor } from './audio/band.ts';
 import { BandBar } from './ui/bandBar.ts';
 // Speaking to somebody, and the people who follow you (`src/world/talk.ts`, `src/world/followers.ts`).
@@ -306,7 +309,7 @@ import { wholeRef, type LineView, type NodeView, type ReplyView } from './story/
 import type { ShotKind } from './story/talkSet.ts';
 import { FOLLOW_TUNE, isFollowerSource, tuneFollow } from './world/followers.ts';
 import { levelSamples, statsAtLevel, type LevelSample } from './world/levelStats.ts';
-import { TRAVEL_TUNE, addTicket, canBoard, collectorWords, pickTicket, rigTimes, shuttleAt, shuttleWords, ticketText, travelPackReadable, travelThingAt, travelThingsOf, type ShuttleState, type ShuttleTimes, type Ticket, type TravelRig, type TravelRow, type TravelThing } from './world/travelTerminal.ts';
+import { TRAVEL_TUNE, canBoard, collectorWords, pickTicket, rigTimes, shuttleAt, shuttleWords, ticketText, travelPackReadable, travelThingAt, travelThingsOf, type ShuttleState, type ShuttleTimes, type Ticket, type TravelRig, type TravelRow, type TravelThing } from './world/travelTerminal.ts';
 import { SHUTTLE_RIG_TUNE, ShuttleRigs } from './world/shuttleRigs.ts';
 import { RIG_HULL_TUNE, rigDef } from './vehicles/rigHull.ts';
 import { RIG_PATH_TUNE, onPad, vehicleFromJoint } from './world/rigPath.ts';
@@ -3333,8 +3336,7 @@ class App {
         const t = this.rideTicket;
         if (!t || t.id !== id) return;
         this.rideTicket = null;
-        this.tickets = addTicket(this.tickets, t);
-        this.usingTicket = t.id;
+        this.tickets.add(t);
       },
       // On this world or another: the port by name, as a ticket always put somebody down.
       walkOff: (pack, port) => this.putDownAtPort(pack, port, true),
@@ -3715,18 +3717,32 @@ class App {
       group: (out) => groupMapFeed.fill?.(out),
       pack: () => this.world.spaceData,
       piloting: () => !!this.world.planet.space && !!this.pilotedShip(),
-      // The map's Hyperspace button: the map closes and the System Map opens on this system, where
-      // the place picked on the map is in the list. The System Map has no "pick this one" of its
-      // own yet, so it opens with the first place in that list picked and the map's pick is not
-      // carried. Closing the map asks for the mouse back and the System Map frees it again in the
-      // same click: that is deliberate, because the Hyperspace row refuses the jump in several
-      // cases (a countdown, no ship's controls) and the mouse must be right either way.
-      onHyperspace: () => {
+      // The map's Hyperspace button: the map closes and the System Map opens on this system with the
+      // place picked on the map picked there. Closing the map asks for the mouse back and the System
+      // Map frees it again in the same click: that is deliberate, because the Hyperspace row refuses
+      // the jump in several cases (a countdown, no ship's controls) and the mouse must be right either way.
+      onHyperspace: (key) => {
+        this.spacePick = key;
         if (this.map.open) this.toggleMap();
         this.hyperspaceButton();
       },
+      pickedJump: () => this.spacePick,
+      onPickJump: (key) => {
+        this.spacePick = key;
+      },
+      // A card's Travel, free and at once, until a fare and where one has been stand behind it.
       onTeleport: (poi) => void this.teleport(this.world.planet, poi, this.zone),
-      // A right-click on the planet's map sets a waypoint where it fell; a left-click still travels.
+      // Play stands still under the open map, and the waypoints' gather with it: what you are led to is looked at here meanwhile.
+      yours: () => {
+        this.guide.step();
+        return this.mapYours();
+      },
+      guide: () => this.mapGuideNow(),
+      onGuide: (t) => this.guideTo(t),
+      onMarkThing: (t) => this.markThing(t),
+      markWhy: (t) => this.markWhyNow(t),
+      nothingFound: (text) => this.nothingFound(text),
+      // A right-click on the planet's map sets a waypoint where it fell.
       onMark: (x, z, near, metres) => this.markOnMap(x, z, near, metres),
       // The Group tab, while a server holds a group for this browser; with none the tab is not there.
       groupTab: () => this.groupHeld(),
@@ -5265,7 +5281,8 @@ class App {
               .slice(0, 3),
           },
           shipTerminal: this.shipTerminalNear() ? { away: Number(Math.hypot(this.shipTerminalNear()!.x - this.player.worldPos.x, this.shipTerminalNear()!.z - this.player.worldPos.z).toFixed(1)), state: this.shipTerminalState() } : null,
-          tickets: this.tickets.map((t) => `${t.to} (${creditText(t.price)})${pickTicket(this.tickets, this.usingTicket, here) === t ? ' ← the one that would be used' : ''}`),
+          tickets: this.tickets.list.map((t) => `${t.to} (${creditText(t.price)})${pickTicket(this.tickets.list, this.tickets.using, here) === t ? ' ← the one that would be used' : ''}`),
+          ticketsKept: this.tickets.report(),
           credits: creditText(purse.credits),
           shuttles: ports.map((p) => {
             const shuttle = things.find((t) => t.kind === 'shuttle' && this.portOfBuilding(t)?.name === p.name);
@@ -12334,11 +12351,16 @@ class App {
         if (msg?.t !== 'propNo' && this.propsKeeper === 'server' && !this.props.loaded && keptProps.rows.size) void this.standKeptProps();
       }
       if (msg?.t === 'purse') purse.word(msg);
+      if (msg?.t === 'tickets') this.tickets.word(msg);
     };
     // The purse is asked for on arriving, which on a first world comes before the line is open, so with
     // a server the number read nought until a fare happened to be paid; it is asked again the moment a
     // server has the claim, and on every line that comes back.
     this.net.session.onClaimed(() => purse.ask());
+    // The travel tickets in hand, which a server whose greeting says `tickets` keeps beside the purse: what it has not heard
+    // of is said once it has this character, and said again while it does not answer.
+    this.net.session.onClaimed(() => this.tickets.claimed());
+    window.setInterval(() => this.tickets.step(), 1000);
     // The character's story book. A server whose greeting says it holds a story holds the book while this
     // browser plays there, and the book is settled once the claim is answered -- or, when two copies of
     // the character tie, once the player has said which stands, by whichever way that is answered. Its
@@ -12518,6 +12540,12 @@ class App {
       // `__debug.waypoints(...)`: set, list, change and take away the character's own waypoints from the
       // console, exactly as the map and its Waypoints tab do -- applied at once when this browser
       // holds the book, asked of the server when it does.
+      /**
+       * The map's guide and its search, from the console: `guide()` says what you are led to, `guide({ find: 'bank' })` what
+       * the map's box would find, `guide({ to: 'bank' })` leads you to the first of it, `guide({ stop: true })` stops, and
+       * `guide({ tune: { near: 12, place: 40, over: 120 } })` moves how near counts as there.
+       */
+      debugRoot.guide = (o?: { find?: string; to?: string; stop?: boolean; tune?: Partial<Record<keyof typeof GUIDE_TUNE, number>> }) => this.debugGuide(o ?? {});
       debugRoot.waypoints = (o?: { add?: 'here' | { name?: string; x: number; z: number; y?: number; world?: string; f?: 'raw' | 'game'; cell?: string; template?: string }; list?: boolean; clear?: boolean; colour?: string; id?: string; name?: string; on?: boolean; remove?: string; track?: string | null; marks?: boolean; tune?: Parameters<typeof tuneWaypointView>[0] }) => this.debugWaypoints(o ?? { list: true });
       // `__debug.minimap(...)`: the minimap at the top left and the city name under it -- whether it is
       // showing and why not, how many times it has been drawn (which a still player must not move), the
@@ -14442,6 +14470,10 @@ class App {
     this.dropHairChanges();
     // A new character has a purse of its own; the last one's number must not be read as this one's.
     purse.reset();
+    // And tickets of its own, kept as each was bought; nobody is led anywhere, and nothing is picked out in space.
+    this.tickets.use('');
+    this.guide.stop();
+    this.spacePick = '';
     // Nobody's music carries to the next character.
     band.clear();
     this.map.hide();
@@ -18148,8 +18180,11 @@ class App {
     }
     return m.pack;
   }
-  /** A waypoint of your own reached: said once per approach, the one thing about a waypoint the message line says. */
-  private readonly onWaypointReached = (m: { name: string }): void => this.messages.note(`Waypoint reached: ${m.name}`);
+  /** A waypoint reached: one of your own is said, once per approach, the one thing about a waypoint the message line says. A job's is the job's to say. */
+  private readonly onWaypointReached = (m: { id: string; name: string; kind: number }): void => {
+    if (m.kind !== MARK_QUEST) this.messages.note(`Waypoint reached: ${m.name}`);
+    this.guide.reached(m.id);
+  };
 
   /**
    * The Waypoints tab's page, what the marks ask of the world, and the book's changes reaching both. Once, in
@@ -18218,6 +18253,10 @@ class App {
    * places worked out from it; nothing is made once the lists have grown to what the world asks of them.
    */
   private gatherWaypoints(): void {
+    // What you are guided to is the one followed while it stands: its mark is the filled one with the arrow at the screen's
+    // edge, and the waypoint you track has that back when the guide ends. A waypoint or a job's mark is its own.
+    const led = this.guide.here ? this.guide.to!.thing : null;
+    let marked = !led;
     const spots = this.waypointSpots;
     spots.begin();
     const book = this.story.book;
@@ -18229,27 +18268,272 @@ class App {
       const cx = c ? c.x : 0;
       const cz = c ? c.z : 0;
       for (const w of book.waypoints) {
-        if (!w.on || w.world !== here) continue;
+        const follow = led !== null && led.key === w.id;
+        if ((!w.on && !follow) || w.world !== here) continue;
+        if (follow) marked = true;
         const raw = w.f === 'raw';
-        spots.add(w.id, this.waypointWords(w), w.colour, book.trackWp === w.id, false, raw ? rawToGameX(cx, w.p[0]) : w.p[0], raw ? rawToGameZ(cz, w.p[1]) : w.p[1], raw || w.p[2] === null ? Number.NaN : w.p[2], w.room?.cell ?? '', w.room?.template ?? '');
+        spots.add(w.id, this.waypointWords(w), w.colour, led ? follow : book.trackWp === w.id, false, raw ? rawToGameX(cx, w.p[0]) : w.p[0], raw ? rawToGameZ(cz, w.p[1]) : w.p[1], raw || w.p[2] === null ? Number.NaN : w.p[2], w.room?.cell ?? '', w.room?.template ?? '');
       }
       // The jobs' own waypoints, which the book never holds: worked out from the step each belongs to, and
       // shown as the player last switched them.
       const view = this.jobs.view();
       if (view) {
         for (const w of view.waypoints) {
-          if (!w.on || w.world !== here) continue;
+          const follow = led !== null && led.key === w.id;
+          if ((!w.on && !follow) || w.world !== here) continue;
+          if (follow) marked = true;
           const raw = w.f === 'raw';
-          spots.add(w.id, this.storyText(w.name), w.colour, book.trackWp === w.id, true, raw ? rawToGameX(cx, w.p[0]) : w.p[0], raw ? rawToGameZ(cz, w.p[1]) : w.p[1], Number.NaN, w.room?.cell ?? '', w.room?.template ?? '');
+          spots.add(w.id, this.storyText(w.name), w.colour, led ? follow : book.trackWp === w.id, true, raw ? rawToGameX(cx, w.p[0]) : w.p[0], raw ? rawToGameZ(cz, w.p[1]) : w.p[1], Number.NaN, w.room?.cell ?? '', w.room?.template ?? '');
         }
       }
+    }
+    if (led && !marked) {
+      const c = this.world.layoutCenter;
+      const space = !!planet?.space;
+      spots.add('guide', led.name, 'component', true, true, space ? led.x : rawToGameX(c ? c.x : 0, led.x), space ? led.z : rawToGameZ(c ? c.z : 0, led.z), led.y, '', '');
     }
     // A mark with no ground yet stands at the eye: the camera's own height, as the last frame left it.
     const eyeY = this.cam.camera.matrixWorld.elements[13];
     // While the world editor flies the marks are drawn and measured from the camera, and nothing is "reached".
     this.gatherHolo();
     this.waypointPlaces.gather(spots, at.x, at.y, at.z, eyeY, performance.now() / 1000, this.placeDeps, this.editor?.on ? undefined : this.onWaypointReached);
+    this.guide.step();
+    this.showGuide();
     this.stepCities();
+  }
+
+  // ---- The map window's own: what is yours on this world, the guide, and one pick for the two space windows. ----
+
+  /** The place last picked on the map in space or on the System Map, by the jump's own key (`<zone>:<id>`), '' for none. */
+  private spacePick = '';
+  /** What the map guides you to (`src/ui/mapGuide.ts`): begun and stopped on the map, looked at again at the waypoints' gather. */
+  private readonly guide = new MapGuide({
+    world: () => (this.inWorld && this.world.planet ? this.packHere(this.world.planet) : ''),
+    you: () => this.guideYou(),
+    up: () => {
+      const at = this.mapPlace();
+      if (this.world.planet?.space || this.world.cellState) return Number.NaN;
+      const ground = this.world.groundIfCached(at.x, at.z);
+      return ground === null ? Number.NaN : at.y - ground;
+    },
+    find: (key, kind, out) => this.guideFind(key, kind, out),
+    arrival: (key, from) => this.waypointPlaces.arrival(key, from),
+    say: (text) => this.messages.system(text),
+    changed: () => {
+      // The marks at the next gather, and the map's own card and line on its next frame.
+      this.promptClock = 0;
+      this.map.lookAgain();
+    },
+  });
+  private readonly guideAt: MapYou = { x: 0.5, y: 0.5, z: 0.5, space: false };
+  /** The group as the maps' own layer has it, read for the guide and the map's search. */
+  private readonly mapMates = new GroupList();
+  /** What the map is told of the guide: one record, refilled. */
+  private readonly guideSaid: { thing: MapThing; here: boolean; worldName: string } = { thing: makeThing({ key: '', kind: 'place', name: '', x: 0, z: 0 }), here: false, worldName: '' };
+
+  /** Where you are, in the map's own frame: the map window's own point (`mapPlace`). */
+  private guideYou(): MapYou {
+    const at = this.mapPlace();
+    const you = this.guideAt;
+    you.space = !!this.world.planet?.space;
+    const c = this.world.layoutCenter;
+    you.x = you.space ? at.x : gameToRawX(c ? c.x : 0, at.x);
+    you.y = at.y;
+    you.z = you.space ? at.z : gameToRawZ(c ? c.z : 0, at.z);
+    return you;
+  }
+
+  /** Where something that moves, or can go, stands now, in the map's own frame. Makes nothing. */
+  private guideFind(key: string, kind: ThingKind, out: { x: number; y: number; z: number }): 'here' | 'gone' {
+    const space = !!this.world.planet?.space;
+    const c = this.world.layoutCenter;
+    const cx = c ? c.x : 0;
+    const cz = c ? c.z : 0;
+    if (kind === 'waypoint' || kind === 'job') {
+      const list = kind === 'job' ? this.jobs.view()?.waypoints : this.story.book?.waypoints;
+      const here = this.packHere(this.world.planet);
+      if (list) {
+        for (let i = 0; i < list.length; i++) {
+          const w = list[i];
+          if (w.id !== key || w.world !== here) continue;
+          out.x = w.p[0];
+          out.z = w.p[1];
+          out.y = w.p[2] ?? Number.NaN;
+          return 'here';
+        }
+      }
+      return 'gone';
+    }
+    if (kind === 'mate') {
+      this.mapMates.begin();
+      groupMapFeed.fill?.(this.mapMates);
+      for (let i = 0; i < this.mapMates.length; i++) {
+        const m = this.mapMates.items[i];
+        if (!m.here || !key.endsWith(m.key) || key.length !== m.key.length + 5) continue;
+        out.x = space ? m.x : gameToRawX(cx, m.x);
+        out.y = m.y;
+        out.z = space ? m.z : gameToRawZ(cz, m.z);
+        return 'here';
+      }
+      return 'gone';
+    }
+    const id = Number(key.slice(key.indexOf(':') + 1));
+    for (const v of this.world.vehicles) {
+      if (v.group.id !== id || v.destroyed || v.disposed) continue;
+      out.x = space ? v.pos.x : gameToRawX(cx, v.pos.x);
+      out.y = v.pos.y;
+      out.z = space ? v.pos.z : gameToRawZ(cz, v.pos.z);
+      return 'here';
+    }
+    return 'gone';
+  }
+
+  /** The guide's line handed to the two round maps, at the waypoints' gather. */
+  private showGuide(): void {
+    const V = this.holo.view;
+    if (!this.guide.here) {
+      V.guideX = Number.NaN;
+      V.guideZ = Number.NaN;
+      this.minimap.setGuide(Number.NaN, Number.NaN);
+      return;
+    }
+    const t = this.guide.to!.thing;
+    const space = !!this.world.planet?.space;
+    const c = this.world.layoutCenter;
+    V.guideX = space ? t.x : rawToGameX(c ? c.x : 0, t.x);
+    V.guideZ = space ? t.z : rawToGameZ(c ? c.z : 0, t.z);
+    this.minimap.setGuide(t.x, t.z);
+  }
+
+  /** The guide as the map window asks for it, or null. */
+  private mapGuideNow(): { readonly thing: MapThing; readonly here: boolean; readonly worldName: string } | null {
+    const g = this.guide.to;
+    if (!g) return null;
+    const s = this.guideSaid;
+    s.thing = g.thing;
+    s.here = this.guide.here;
+    s.worldName = g.worldName;
+    return s;
+  }
+
+  /** "Guide me there", or stopped with null. */
+  private guideTo(t: MapThing | null): void {
+    if (!t) this.guide.stop();
+    else if (this.inWorld && this.world.planet) {
+      const key = this.packHere(this.world.planet);
+      this.guide.start(t, key, worldNameOf(key));
+    }
+  }
+
+  /**
+   * What is yours on this world, for the map's search, its cards and its marks, in the map's own frame: your waypoints (those
+   * switched off too, which the map does not draw), the jobs', the people in your group, what you have parked, what you have
+   * built, and the nearest trainer. Asked a few times a second while the map is open, and never in a frame.
+   */
+  private mapYours(): MapThing[] {
+    const out: MapThing[] = [];
+    const planet = this.world.planet;
+    if (!this.inWorld || !planet) return out;
+    const space = !!planet.space;
+    const c = this.world.layoutCenter;
+    const cx = c ? c.x : 0;
+    const cz = c ? c.z : 0;
+    const mapX = (x: number) => (space ? x : gameToRawX(cx, x));
+    const mapZ = (z: number) => (space ? z : gameToRawZ(cz, z));
+    const facts = (x: number, z: number) => `${Math.round(space ? -x : x)}, ${Math.round(z)}`;
+    const here = this.packHere(planet);
+    for (const w of this.story.book?.waypoints ?? []) {
+      if (w.world !== here) continue;
+      out.push(makeThing({ key: w.id, kind: 'waypoint', name: this.waypointWords(w), what: w.on ? 'Your waypoint' : 'Your waypoint, switched off', about: w.room ? 'It is indoors.' : '', facts: facts(w.p[0], w.p[1]), x: w.p[0], y: w.p[2] ?? Number.NaN, z: w.p[1], colour: w.colour, quiet: !w.on }));
+    }
+    for (const w of this.jobs.view()?.waypoints ?? []) {
+      if (w.world !== here) continue;
+      out.push(makeThing({ key: w.id, kind: 'job', name: this.storyText(w.name), what: 'For a job of yours', facts: facts(w.p[0], w.p[1]), x: w.p[0], y: w.p[2] ?? Number.NaN, z: w.p[1], colour: w.colour, quiet: !w.on }));
+    }
+    this.mapMates.begin();
+    groupMapFeed.fill?.(this.mapMates);
+    for (let i = 0; i < this.mapMates.length; i++) {
+      const m = this.mapMates.items[i];
+      out.push(makeThing({ key: `mate:${m.key}`, kind: 'mate', name: m.name, what: m.leader ? 'Leads your group' : 'In your group', facts: m.here ? facts(mapX(m.x), mapZ(m.z)) : '', x: mapX(m.x), y: m.y, z: mapZ(m.z), colour: 'armour', elsewhere: m.here ? '' : 'On another world' }));
+    }
+    const p = this.player;
+    const under = p.mounted ?? p.piloting ?? p.aboard?.vehicle ?? null;
+    for (const v of this.world.vehicles) {
+      if (v === under || v.autopilot || v.destroyed || v.disposed || v.ghosted) continue;
+      const x = mapX(v.pos.x);
+      const z = mapZ(v.pos.z);
+      out.push(makeThing({ key: `ride:${v.group.id}`, kind: v.spec.ship ? 'ship' : 'ride', name: v.spec.label, what: v.spec.ship ? 'Your ship' : 'Your ride', facts: facts(x, z), x, y: v.pos.y, z, colour: 'chassis' }));
+    }
+    if (space) return out;
+    for (const b of this.myBuildingsHere()) {
+      const x = mapX(b.x);
+      const z = mapZ(b.z);
+      out.push(makeThing({ key: `house:${b.id}`, kind: 'house', name: b.name, what: 'Your building', facts: facts(x, z), x, z, colour: 'chassis' }));
+    }
+    const near = this.nearestTrainer();
+    if (near) {
+      const x = mapX(near.x);
+      const z = mapZ(near.z);
+      const called = TRAINER_NAMES[near.who] ?? 'trainer';
+      const taught = DISCIPLINES.filter((d) => TRAINERS[near.who]?.includes(d.id)).map((d) => d.name).join(' and ');
+      const town = townAt(this.placeNames.filter((r) => r.kind === 'city'), x, z)?.name ?? '';
+      const name = called.charAt(0).toUpperCase() + called.slice(1);
+      out.push(makeThing({ key: `trainer:${near.key}`, kind: 'trainer', name: town ? `${name}, ${town}` : name, what: 'Trainer', about: `${taught ? `Teaches ${taught}. ` : ''}${near.inside ? 'Stands indoors.' : ''}`.trim(), facts: facts(x, z), x, z, town, colour: 'good' }, name));
+    }
+    return out;
+  }
+
+  /** Why no waypoint can be set now, at that very thing of the map where one is named, or ''. */
+  private markWhyNow(at?: MapThing): string {
+    const book = this.story.book;
+    if (!book || !this.inWorld) return 'there is no world to stand in';
+    if (this.story.host === 'held') return 'the story is being settled with the server';
+    if (at) {
+      const here = this.packHere(this.world.planet);
+      const space = !!this.world.planet?.space;
+      for (const w of book.waypoints) {
+        if (w.world === here && Math.hypot(w.p[0] - at.x, w.p[1] - at.z) < 1 && (!space || Math.abs((w.p[2] ?? 0) - (at.y || 0)) < 1)) return `one of yours stands there already: ${this.waypointWords(w)}`;
+      }
+    }
+    return book.waypoints.length >= WAYPOINT_TUNE.max ? `${WAYPOINT_TUNE.max} is as many as a character keeps` : '';
+  }
+
+  /** A card's "Set a waypoint": one of your own at that very thing, called after it. */
+  private markThing(t: MapThing): void {
+    const why = this.markWhyNow(t);
+    if (why) {
+      this.messages.system(`No waypoint: ${why}`);
+      return;
+    }
+    const space = !!this.world.planet.space;
+    const name = t.name.slice(0, WAYPOINT_TUNE.nameMax);
+    const out = this.story.addWaypoint({ name, world: this.editKey(), f: space ? 'game' : 'raw', p: [t.x, t.z, space && Number.isFinite(t.y) ? t.y : null], on: true });
+    this.messages.system(out.ok ? `Waypoint set: ${name}` : `No waypoint: ${out.why}`);
+  }
+
+  /** A search of the map that found nothing: for a trainer, which worlds have one; for another world, where that is shown. */
+  private nothingFound(text: string): string {
+    const typed = wordsOf(text);
+    if (typed.length && typed[0].length > 2 && 'trainer'.startsWith(typed[0]) && !this.world.planet?.space) return this.trainerLine().text;
+    const called = typed.join(' ');
+    const world = called.length > 2 ? PLANETS.find((p) => !p.space && wordsOf(p.name).join(' ').startsWith(called)) : undefined;
+    if (world && world !== this.world.planet) return `${world.name} is another world: it is on the Galaxy tab.`;
+    return `Nothing ${this.world.planet?.space ? 'in this zone' : 'on this world'} is called that. Other worlds and their towns are on the Galaxy tab.`;
+  }
+
+  /** What `__debug.guide` does. */
+  private debugGuide(o: { find?: string; to?: string; stop?: boolean; tune?: Partial<Record<keyof typeof GUIDE_TUNE, number>> }): Record<string, unknown> {
+    if (o.tune) tuneGuide(o.tune);
+    if (o.stop) this.guideTo(null);
+    const ask = o.to ?? o.find;
+    let found: { name: string; what: string; far: string }[] | undefined;
+    if (ask) {
+      const hits = findThings(ask, [...worldThings(this.placeNames, this.placesFile ? inState(this.placesFile.services) : []), ...this.mapYours()], this.guideYou());
+      if (o.to && hits.length) this.guideTo(hits[0].thing);
+      found = hits.map((h) => ({ name: h.thing.name, what: h.thing.what, far: h.far }));
+    }
+    const g = this.guide.to;
+    return { to: g ? { name: g.thing.name, kind: g.thing.kind, world: g.world, here: this.guide.here, at: [Math.round(g.thing.x), Math.round(g.thing.z)] } : null, ...(found ? { found } : {}), tune: { ...GUIDE_TUNE } };
   }
 
   /**
@@ -18413,7 +18697,7 @@ class App {
     });
     const count = book?.waypoints.length ?? 0;
     const host = this.story.host;
-    const markWhy = !book || !this.inWorld ? 'there is no world to stand in' : host === 'held' ? 'the story is being settled with the server' : count >= WAYPOINT_TUNE.max ? `${WAYPOINT_TUNE.max} is as many as a character keeps` : '';
+    const markWhy = this.markWhyNow();
     const note =
       host === 'server'
         ? 'Held by the server, and shown here as it answers.'
@@ -18460,6 +18744,7 @@ class App {
     // the map is the zone's own view and follows the ship as it always does.
     if (w.f === 'raw') this.map.showAt(w.p[0], w.p[1]);
     else this.map.show('here');
+    this.map.pickKey(id);
     this.input.captured = true;
     this.input.releaseLock();
   }
@@ -20287,6 +20572,8 @@ class App {
     this.story.use(c.id);
     // And its progress, the same way and for the same reason, which also works the player's stats out from it.
     this.progress.use(c.id);
+    // And its travel tickets.
+    this.tickets.use(c.id);
     // The NPC pilots' taunts name the character played.
     this.world.ships.playerName = c.name;
     this.traveling = true;
@@ -22225,6 +22512,11 @@ class App {
       catalogue: () => this.catalogue(),
       shipAt: () => this.pilotedShip()?.pos ?? null,
       why: (d) => this.hyperspace.why(d),
+      // One pick for this window and the map's picture of the zone.
+      picked: () => this.spacePick,
+      onPick: (key) => {
+        this.spacePick = key;
+      },
     });
     // The ship menu freed the mouse; the map keeps it free.
     this.freeMouse(true);
@@ -28554,8 +28846,7 @@ class App {
     if (!from.rig) return false;
     const there = await this.padsOf(ticket.pack);
     if (packIdOf(this.world.planet, this.zone) !== here || this.traveling || this.dying) {
-      this.tickets = addTicket(this.tickets, ticket);
-      this.usingTicket = ticket.id;
+      this.tickets.add(ticket);
       this.messages.system(`the ticket to ${ticket.to} is back in hand`);
       return true;
     }
@@ -30231,16 +30522,32 @@ class App {
   /** The ports of the world picked on the galaxy side, once fetched. */
   private terminalThere: { pack: string; ports: Poi[] } = { pack: '', ports: [] };
   /**
-   * The tickets in hand, newest last, and which one the collector would take.
+   * The tickets in hand, newest last, and which one the collector would take (`src/net/tickets.ts`).
    *
    * A list rather than one, because a ticket is a thing you buy and keep: several may be held and
-   * the player says which is being handed over. Nothing carries them across a logout yet, which is
-   * said in the panel.
+   * the player says which is being handed over. They are the character's own, kept as each is bought,
+   * used or thrown away, in this browser and by a server that keeps them.
    */
-  private tickets: Ticket[] = [];
-  private usingTicket = '';
-  /** The next ticket's number, so two bought in the same millisecond are still two tickets. */
-  private ticketNo = 0;
+  private readonly tickets = new TicketBook({
+    server: () => (this.net.session.ticketsVersion >= TICKETS_VERSION ? this.net.session.worldMade : ''),
+    send: (msg) => this.net.sendWord(msg),
+    get: (key) => this.homeStore().get(key),
+    set: (key, value) => {
+      try {
+        this.homeStore().set(key, value);
+      } catch (err) {
+        // Said once: from here on they last as long as the page does.
+        if (!this.ticketsUnkept) this.messages.system('Your tickets cannot be written down: this browser has no room left for the game.');
+        this.ticketsUnkept = true;
+        console.warn('tickets: not kept', err);
+      }
+    },
+    // The server's list came in while the terminal shows it.
+    changed: () => {
+      if (this.terminalUi.open) this.showTerminal(null);
+    },
+  });
+  private ticketsUnkept = false;
 
   /** Fill the terminal window for the port it stands in. */
   private showTerminal(port: Port | null): void {
@@ -30292,7 +30599,7 @@ class App {
         picked: this.terminalWorld,
         credits: `you have ${creditText(purse.credits)}`,
         note: from ? '' : 'this terminal names no port this world knows, so a fare cannot be worked out',
-        tickets: this.tickets.map((t) => ({ id: t.id, text: ticketText(t, here), using: t === pickTicket(this.tickets, this.usingTicket, here) })),
+        tickets: this.tickets.list.map((t) => ({ id: t.id, text: ticketText(t, here), using: t === pickTicket(this.tickets.list, this.tickets.using, here) })),
         ship: this.shipSide(from),
         // A picked world's ports carry the box that skips the flight through space: locked on, for now.
         skip: this.terminalStage === 'there' && this.terminalThere.pack ? skipOffer(here, this.terminalThere.pack, this.routeFacts, SPACE_LEG_BUILT) : null,
@@ -30441,6 +30748,11 @@ class App {
   private buyTicket(): void {
     const name = this.terminalUi.picked;
     if (!name) return;
+    // A second press before the server has answered the first would be paid for too, and its ticket alone would come.
+    if (purse.busy()) {
+      this.messages.system('the last fare is still being paid');
+      return;
+    }
     const here = packIdOf(this.world.planet, this.zone);
     if (this.terminalStage === 'there' && this.terminalThere.pack) {
       const pack = this.terminalThere.pack;
@@ -30450,19 +30762,14 @@ class App {
       const offer = skipOffer(here, pack, this.routeFacts, SPACE_LEG_BUILT);
       const skip = offer.locked ? offer.checked : this.terminalUi.skip;
       void this.padsOf(pack);
-      purse.spend(price, `a ticket to ${name}`, () => this.keepTicket({ id: this.newTicketId(), from: here, pack, to: name, at: null, price, bought: Date.now(), trip: skip ? 'skip' : 'space', skipSpace: skip }));
+      purse.spend(price, `a ticket to ${name}`, () => this.keepTicket({ id: this.tickets.newId(), from: here, pack, to: name, at: null, price, bought: Date.now(), trip: skip ? 'skip' : 'space', skipSpace: skip }));
       return;
     }
     const row = this.placeNames.find((p) => p.name === name);
     const c = this.world.layoutCenter;
     if (!row || !c) return;
     const price = Math.max(0, Math.round(this.fares?.local?.[here] ?? 0));
-    purse.spend(price, `a ticket to ${name}`, () => this.keepTicket({ id: this.newTicketId(), from: here, pack: here, to: name, at: { x: -(row.x - c.x), z: row.z - c.z }, price, bought: Date.now(), trip: 'local' }));
-  }
-
-  private newTicketId(): string {
-    this.ticketNo++;
-    return `t${this.ticketNo}`;
+    purse.spend(price, `a ticket to ${name}`, () => this.keepTicket({ id: this.tickets.newId(), from: here, pack: here, to: name, at: { x: -(row.x - c.x), z: row.z - c.z }, price, bought: Date.now(), trip: 'local' }));
   }
 
   /**
@@ -30472,22 +30779,21 @@ class App {
    * one in, and a player who never opens the list is then served in the order they bought.
    */
   private keepTicket(ticket: Ticket): void {
-    this.tickets = addTicket(this.tickets, ticket);
-    this.usingTicket = ticket.id;
-    this.messages.system(`a ticket to ${ticket.to}: it is taken at the collector outside${this.tickets.length > 1 ? `, and you now hold ${this.tickets.length}` : ''}`);
+    this.tickets.add(ticket);
+    this.messages.system(`a ticket to ${ticket.to}: it is taken at the collector outside${this.tickets.list.length > 1 ? `, and you now hold ${this.tickets.list.length}` : ''}`);
     this.terminalUi.hide();
     this.freeMouse(false);
   }
 
   /** A ticket picked as the one to hand in, or thrown away. */
   private pickedTicket(id: string, drop: boolean): void {
-    const t = this.tickets.find((x) => x.id === id);
+    const t = this.tickets.list.find((x) => x.id === id);
     if (!t) return;
     if (drop) {
-      this.tickets = this.tickets.filter((x) => x.id !== id);
+      this.tickets.drop(id);
       // Nothing is refunded: the game's own shuttle never gave anything back either.
       this.messages.system(`the ticket to ${t.to} is thrown away`);
-    } else this.usingTicket = id;
+    } else this.tickets.pick(id);
     this.showTerminal(null);
   }
 
@@ -30506,7 +30812,7 @@ class App {
   /** What standing at a collector says: the ticket that would be handed in, and where the shuttle is. */
   private collectorLine(collector: TravelThing): string {
     const here = packIdOf(this.world.planet, this.zone);
-    return collectorWords(pickTicket(this.tickets, this.usingTicket, here), here, this.shuttleOf(collector)).text;
+    return collectorWords(pickTicket(this.tickets.list, this.tickets.using, here), here, this.shuttleOf(collector)).text;
   }
 
   /**
@@ -30518,7 +30824,7 @@ class App {
   private boardShuttle(collector: TravelThing): void {
     const here = packIdOf(this.world.planet, this.zone);
     const state = this.shuttleOf(collector);
-    const ticket = pickTicket(this.tickets, this.usingTicket, here);
+    const ticket = pickTicket(this.tickets.list, this.tickets.using, here);
     const can = canBoard(ticket, here, state);
     if (!can.ok) {
       this.messages.system(can.why);
@@ -30529,9 +30835,8 @@ class App {
       this.messages.system('you are already boarding a shuttle');
       return;
     }
-    this.tickets = this.tickets.filter((t) => t !== ticket);
-    if (this.usingTicket === ticket!.id) this.usingTicket = this.tickets[this.tickets.length - 1]?.id ?? '';
     if (!ticket) return;
+    this.tickets.drop(ticket.id);
     // A ticket about this world is flown there by the shuttle itself, where its pad has a rig to fly;
     // anywhere else it is what it always was.
     if (ticket.pack === here && ticket.at && this.rideFrom(collector, ticket)) return;

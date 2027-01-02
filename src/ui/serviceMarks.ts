@@ -121,6 +121,10 @@ const GLYPHS: Record<string, string> = {
   terminal_mission: 'M12 3l8 8-8 8-8-8z M12 8v6',
   imperial: 'M19 12a7 7 0 1 1-14 0a7 7 0 1 1 14 0 M12 5v14 M5 12h14',
   rebel: 'M19 12a7 7 0 1 1-14 0a7 7 0 1 1 14 0 M12 7l3 9-6-6h6l-6 6z',
+  // What is yours on the map window: a speeder from the side, a ship from above, a house.
+  ride: 'M3 13h14l4-3 M5 13v4h11l2-4 M8 13V9h4l2 4',
+  ship: 'M12 3l3 9 5 6-8-3-8 3 5-6z',
+  house: 'M4 12l8-7 8 7 M6 11v8h12v-8 M10 19v-5h4v5',
 };
 
 /** A kind's mark as a path on the 24 box: its own, else a ring. */

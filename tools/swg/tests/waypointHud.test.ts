@@ -168,7 +168,8 @@ const mark = (o: Partial<Record<string, unknown>>) => ({ id: 'w1', name: 'a plac
 
   // Behind the camera: the tracked one rides the ring as an arrow pointing back down the screen.
   c.calls.length = 0;
-  const behind = mark({ id: 'w3', tracked: true, x: 0, y: 5, z: 40 });
+  // Below the eye, as the ground behind somebody on foot is.
+  const behind = mark({ id: 'w3', tracked: true, x: 0, y: -5, z: 40 });
   hud.draw(source([behind]), camera, W, H, 0, 0, 0, false);
   const arrow = c.calls.find((x) => x.op === 'poly' && x.n === 3 && x.fill);
   ok(!!arrow && c.calls.some((x) => x.op === 'line'), 'the tracked one behind you is the edge arrow and its tail');
@@ -183,6 +184,15 @@ const mark = (o: Partial<Record<string, unknown>>) => ({ id: 'w1', name: 'a plac
   ok(tip.y > base.y && Math.abs(tip.x - base.x) < 1, `pointing down the screen, toward behind (tip ${Math.round(tip.y)} below its base ${Math.round(base.y)})`);
   ok(fromMiddle(tip.x, tip.y) > fromMiddle(base.x, base.y), "and outward, away from the screen's middle");
   ok(hud.labelTexts().length === 1 && hud.labelTexts()[0].startsWith('w3'), 'its distance is labelled beside the arrow');
+  // Behind and to one side: the arrow stands on that side, which is the way to turn.
+  for (const [x, side] of [[-60, 'left'], [60, 'right']] as const) {
+    c.calls.length = 0;
+    hud.draw(source([mark({ id: 'w3', tracked: true, x, y: -5, z: 40 })]), camera, W, H, 0, 0, 0, false);
+    const a = c.calls.find((q) => q.op === 'poly' && q.n === 3 && q.fill)!;
+    ok(x < 0 ? a.pts![0] < W / 4 : a.pts![0] > (W * 3) / 4, `one behind you at the ${side} is pointed at from the ${side} edge (${Math.round(a.pts![0])} of ${W})`);
+  }
+  c.calls.length = 0;
+  hud.draw(source([behind]), camera, W, H, 0, 0, 0, false);
   // The label stands inboard of the arrow: between it and the middle, on the screen.
   const labelAt = (i: number) => {
     const m = /translate3d\(\s*(-?[0-9.]+)px,\s*(-?[0-9.]+)px/.exec(hud.root.children[i].style.transform);
@@ -445,6 +455,37 @@ const mark = (o: Partial<Record<string, unknown>>) => ({ id: 'w1', name: 'a plac
   ok(said.length === 4, 'flying three hundred metres over a marked spot does not reach it');
   at(0, 16, R * 0.5);
   ok(said.length === 5, 'coming down to within the reach of it does');
+  // Somebody led there from inside twice the reach (the map's guide), and somebody the guide has already told.
+  at(R * 1.6, 17);
+  places.arrival('w1', 0);
+  at(R * 1.6, 18);
+  at(R * 0.6, 19);
+  ok(said.length === 6, `led to it from ${(R * 1.6).toFixed(0)} m, which is no way off, it is reached all the same`);
+  at(R * 50, 20);
+  places.arrival('w1', R * 50);
+  at(R * 40, 21);
+  at(R * 0.5, 22);
+  ok(said.length === 6, 'an arrival told from far out is not told again on the way in');
+  at(R * 101, 23);
+  at(R * 0.5, 24);
+  ok(said.length === 7, 'and is from as far off again');
+  // A job's place in a room: told as well, for whoever is led there, and only from inside that room.
+  const indoors = { found: true, inside: false, inRoom: false };
+  const jobs = new WaypointSpots();
+  jobs.begin();
+  jobs.add('q:t:a#in', 'the cantina', 'pool', true, true, 0, 0, Number.NaN, 'cantina', '');
+  const told: string[] = [];
+  const to = (z: number, t: number) => places.gather(jobs, 0, 0, z, 1.6, t, { ...deps, room: (_c: string, _t: string, _x: number, _z: number, o: any) => Object.assign(o, indoors) }, (m: any) => told.push(`${m.id} ${m.kind === MARK_QUEST}`));
+  to(50, 25);
+  to(3, 26);
+  ok(told.length === 0, "a job's place in a room is not reached from the street beside it");
+  Object.assign(indoors, { inside: true, inRoom: true });
+  to(3, 27);
+  ok(told.join() === 'q:t:a#in true', "but in the room, and it is known for a job's");
+  places.arrival('new', 0);
+  places.reset();
+  at(R * 0.5, 25);
+  ok(said.length === 7, 'on another world all of it is forgotten');
 }
 
 // The knob takes the view's numbers and never the data's.

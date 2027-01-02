@@ -122,6 +122,10 @@ const near = (a: number, b: number, eps = 1e-6) => Math.abs(a - b) <= eps;
     beginPath() {},
     clip() {},
     fillRect() {},
+    lineDashOffset: 0,
+    setLineDash(d: number[]) {
+      ops.push({ op: 'dash', d: d.slice(), off: ctx.lineDashOffset });
+    },
     moveTo(x: number, y: number) {
       ops.push({ op: 'moveTo', x, y });
     },
@@ -258,6 +262,53 @@ const near = (a: number, b: number, eps = 1e-6) => Math.abs(a - b) <= eps;
   view.heading = h + ((MINIMAP_TUNE.turnDeg * 1.5) * Math.PI) / 180;
   mm.update(view);
   ok(mm.redraws === 4, 'and one past it draws once');
+
+  // What the map guides you to: dashes from it to your arrow, cut at the rim, lying still on the ground as you go.
+  {
+    const n0 = mm.redraws;
+    const old = { ...view };
+    Object.assign(view, { northUp: true, heading: 0 });
+    ops.length = 0;
+    mm.setGuide(view.x + 300, view.z);
+    mm.update(view);
+    const i = ops.findIndex((o) => o.op === 'dash' && o.d.length === 2);
+    const from = ops.slice(0, i).reverse().find((o) => o.op === 'moveTo');
+    const to = ops.slice(0, i).reverse().find((o) => o.op === 'lineTo');
+    ok(mm.redraws === n0 + 1 && i > 0 && Math.abs(from.x - (half + 300 * k)) < 1e-6 && Math.abs(from.y - half) < 1e-6 && to.x === half && to.y === half, 'guided somewhere, a dashed line runs from it to you');
+    ok(ops.slice(i).some((o) => o.op === 'dash' && o.d.length === 0), 'and nothing drawn after it is dashed');
+    for (let j = 0; j < 60; j++) {
+      mm.setGuide(view.x + 300, view.z + 0.3);
+      mm.update(view);
+    }
+    ok(mm.redraws === n0 + 1, 'told of it again and again, standing still, it draws nothing more');
+    // Past the rim: cut there, and the dashes counted from the far end, so a walk of a dash and a gap leaves them where they lay.
+    const beyond = (x: number): number => {
+      ops.length = 0;
+      view.x = x;
+      mm.setGuide(old.x + 9000, old.z);
+      mm.update(view);
+      const d = ops.find((o) => o.op === 'moveTo')!;
+      ok(Math.abs(Math.hypot(d.x - half, d.y - half) - (half - MINIMAP_TUNE.rimInsetPx - 1)) < 1e-6, 'further off than the circle it is cut at the rim');
+      return ctx.lineDashOffset;
+    };
+    const seen: number[] = [];
+    const real = ctx.setLineDash;
+    ctx.setLineDash = (d: number[]) => real(d);
+    Object.defineProperty(ctx, 'lineDashOffset', { configurable: true, get: () => seen[seen.length - 1] ?? 0, set: (v: number) => void (v && seen.push(v)) });
+    beyond(old.x);
+    const a = seen[seen.length - 1];
+    beyond(old.x + 3 / k);
+    const b = seen[seen.length - 1];
+    const period = MINIMAP_TUNE.guidePx * 2;
+    ok(Math.abs((((a - b - 3) % period) + period) % period) < 1e-6 || Math.abs((((a - b - 3) % period) + period) % period - period) < 1e-6, 'and three pixels walked move its dashes three pixels back, so they lie still on the ground');
+    Object.defineProperty(ctx, 'lineDashOffset', { configurable: true, writable: true, value: 0 });
+    mm.setGuide(Number.NaN, Number.NaN);
+    Object.assign(view, old);
+    ops.length = 0;
+    mm.update(view);
+    ok(!ops.some((o) => o.op === 'dash'), 'and stopped, it is gone');
+    mm.redraws = 4;
+  }
   view.northUp = true;
   view.heading = h;
   mm.update(view);

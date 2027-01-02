@@ -73,8 +73,11 @@ export const MINIMAP_TUNE = {
   /** The mark for north: from its tip on the rim to its base, and half its base across, in pixels at scale 1. */
   northPx: 6,
   northHalfPx: 4,
+  /** The line to what you are guided to: a dash and a gap, in pixels at scale 1. */
+  guidePx: 5,
 };
 
+const NO_DASH: number[] = [];
 /** The coordinates' rate is never let under this, so a rate tried at nought cannot stop them for good. */
 const LOC_HZ_FLOOR = 0.5;
 
@@ -339,6 +342,22 @@ export class Minimap {
     this.version++;
   }
 
+  /**
+   * What you are guided to, in the map's own frame, or NaN for nothing: a dashed line to it from your arrow. Told a few times a
+   * second; only one that has moved a metre is drawn again.
+   */
+  setGuide(x: number, z: number): void {
+    const none = x !== x;
+    if (none ? this.guideX !== this.guideX : Math.abs(x - this.guideX) < 1 && Math.abs(z - this.guideZ) < 1) return;
+    this.guideX = x;
+    this.guideZ = z;
+    this.version++;
+  }
+  private guideX = Number.NaN;
+  private guideZ = Number.NaN;
+  /** The dash and the gap as the canvas takes them: one list, written when the scale moves. */
+  private readonly dash: number[] = [0, 0];
+
   /** The places changed (a world arrived, a place of ours landed, a services switch moved): drawn again with these, or none. */
   setPlaces(p: MinimapPlaces | null): void {
     this.places = p;
@@ -530,6 +549,7 @@ export class Minimap {
     c.restore();
     // The places (Map-maker II's eighth wave): each city of ours's outline and the game's own services, inside the circle.
     this.drawPlaces(c, v, k, turn, half, rim);
+    if (this.guideX === this.guideX) this.drawGuide(c, v, k, turn, half, rim);
     // The rim.
     c.beginPath();
     c.arc(half, half, rim, 0, Math.PI * 2);
@@ -598,6 +618,31 @@ export class Minimap {
     c.fillStyle = colourOf(COL.ink);
     c.fill();
     c.restore();
+  }
+
+  /** The way to what you are guided to: dashes from its end toward you, so they lie still on the ground as you go, cut at the rim. */
+  private drawGuide(c: CanvasRenderingContext2D, v: MinimapView, k: number, turn: number, half: number, rim: number): void {
+    const pt = this.pt;
+    minimapPoint(this.guideX - v.x, this.guideZ - v.z, k, turn, rim - 1, pt);
+    const dx = (this.guideX - v.x) * k;
+    const dz = (this.guideZ - v.z) * k;
+    const beyond = pt.clamped ? Math.sqrt(dx * dx + dz * dz) - (rim - 1) : 0;
+    const d = MINIMAP_TUNE.guidePx * this.scale;
+    this.dash[0] = d;
+    this.dash[1] = d;
+    c.beginPath();
+    c.moveTo(half + pt.x, half + pt.y);
+    c.lineTo(half, half);
+    c.setLineDash(this.dash);
+    c.lineDashOffset = beyond % (d * 2);
+    c.strokeStyle = colourOf(COL.void);
+    c.lineWidth = 4 * this.scale;
+    c.stroke();
+    c.strokeStyle = colourOf(COL.component);
+    c.lineWidth = 2 * this.scale;
+    c.stroke();
+    c.setLineDash(NO_DASH);
+    c.lineDashOffset = 0;
   }
 
   /**

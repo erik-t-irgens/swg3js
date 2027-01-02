@@ -47,6 +47,15 @@ html.rim-up:not(.rim-soft) #game,
 html.rim-up:not(.rim-soft) #ui > canvas {
   filter: brightness(0.42);
 }
+/* Behind the map, the travel terminal and the System Map it stays sharp and is only a little darker (`CLEAR` in windowFrames.ts):
+   a fifth, enough that the window is the brightest thing and the street behind it can still be read. */
+html.rim-up.rim-clear #game,
+html.rim-up.rim-clear #ui > canvas {
+  filter: brightness(0.8);
+}
+html.rim-up.rim-clear #ui > :is(#worldmap, #terminal, #hyperspace).overlay {
+  background: none;
+}
 html.rim-up #ui > :is(#hud, #ship-hud, #band-bar, .hud-msgs, .hud-tracker, .hud-roster, .hud-minimap-wrap, .hud-wp-labels, .hud-race) {
   opacity: 0.3;
 }
@@ -1441,6 +1450,81 @@ html.rim #ui {
     border: 0;
     border-radius: 0;
     background: color-mix(in srgb, var(--void) 88%, transparent);
+  }
+  .map-left {
+    left: 14px;
+    top: 12px;
+    width: clamp(200px, 31%, 270px);
+    max-height: calc(100% - 24px);
+  }
+  :is(.map-find-box, .map-found, .map-layers, .map-card, .map-guide) {
+    border: 0;
+    border-radius: 0;
+    background: color-mix(in srgb, var(--void) 86%, transparent);
+    box-shadow: inset 1px 0 0 var(--hair2);
+  }
+  .map-find-box:not(.x) {
+    padding: 9px 12px;
+    font-size: 14px;
+    border-radius: 0;
+    background: color-mix(in srgb, var(--void) 86%, transparent);
+  }
+  .map-find-box:not(.x):focus {
+    background: color-mix(in srgb, var(--void) 94%, transparent);
+    box-shadow: inset 2px 0 0 var(--accent);
+  }
+  .map-layers label {
+    font-size: 13px;
+  }
+  .map-row:not(.x) {
+    padding: 7px 8px;
+    font-size: 14px;
+    background: none;
+  }
+  .map-row:not(.x):is(:hover, .on) {
+    background: linear-gradient(90deg, var(--lit), transparent 92%);
+  }
+  .map-row em,
+  .map-found p {
+    font-size: 13px;
+  }
+  .map-card {
+    right: 14px;
+    top: 12px;
+    width: clamp(220px, 33%, 290px);
+    max-height: calc(100% - 24px);
+    padding: 14px 16px 12px;
+    font-size: 14px;
+  }
+  .map-card h4 {
+    font-size: 18px;
+    font-weight: 500;
+    color: var(--ink);
+  }
+  .map-card .shut:not(.x) {
+    padding: 0;
+    font-size: 17px;
+    color: var(--muted);
+    background: none;
+  }
+  .map-card :is(.facts, .note) {
+    font-size: 12.5px;
+  }
+  .map-card .acts button:not(.x) {
+    padding: 9px 12px;
+    font-size: 14px;
+  }
+  .map-card .acts button.stop:not(.x),
+  .map-guide button:not(.x) {
+    color: var(--component);
+  }
+  .map-guide {
+    box-shadow: inset 2px 0 0 var(--component);
+    font-size: 14px;
+  }
+  .map-guide button:not(.x) {
+    padding: 5px 10px;
+    font-size: 13px;
   }
   .galaxy-bar {
     padding: 4px 22px 8px;

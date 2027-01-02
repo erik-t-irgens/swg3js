@@ -21,8 +21,13 @@
 //
 // The character's own waypoints are another such layer, read from `waypointMapFeed`: a diamond in the
 // waypoint's own palette colour and its name where each one switched on stands, the tracked one ringed
-// on the planet and larger in space. A right-click on the planet's map sets one where it fell (a
-// left-click still travels), named for the place nearest it; its box shows only while there are any.
+// on the planet and larger in space. A right-click on the planet's map sets one where it fell, named for
+// the place nearest it; its box shows only while there are any.
+//
+// A click never takes you anywhere: on either picture it opens the card of what it fell on (`mapSide.ts`,
+// its words in `mapRules.ts`), and going there, being guided there and marking it are the card's buttons.
+// The search box at the left finds by name and by what a thing is; `/` puts you in it. What you are guided
+// to is joined to you by a dashed line on both pictures.
 //
 // The space view holds its own follow flag: it follows your ship until you slide the view, and F or
 // the Follow button puts it back. Nothing three draws is made during a frame: every mark, shell,
@@ -40,6 +45,9 @@ import { WAYPOINT_COLOURS } from '../story/waypoints.ts';
 import { mapCopyAt, mapCopyPicture, mapPicture } from './mapImages.ts';
 import { isListTab, recallTab, rememberTab, tabShown, type MapTab } from './mapTabs.ts';
 import { SERVICE_LAYERS, SERVICE_TUNE, drawServiceMark, serviceColour, serviceLabel, serviceLayerOf, type ServiceLayer } from './serviceMarks.ts';
+import { MapSide } from './mapSide.ts';
+import { MINE, makeThing, placeKey, townAt, worldThings, type CardAct, type MapThing, type MapYou } from './mapRules.ts';
+import { waypointWords } from './waypointHud.ts';
 import type { ServiceRow } from './galaxyMap';
 
 /** Where the player is and what is round them, read fresh every time the map draws. */
@@ -59,14 +67,30 @@ export interface MapSource {
   pack(): MapPack | null;
   /** Whether the player is at a ship's controls in space, so a place on the map can be jumped to. */
   piloting(): boolean;
-  /**
-   * Open the System Map to jump; `destination` is the place picked on the map (`<zone>:<id>`).
-   * Nothing carries that pick into the System Map's own choice yet — it opens on the system flown
-   * in with the first place in its list picked — so nothing built on this may assume it arrives
-   * picked until the System Map takes one.
-   */
+  /** Open the System Map to jump, with the place picked on the map (`<zone>:<id>`) picked there. */
   onHyperspace(destination: string): void;
+  /**
+   * The place last picked on the System Map or here, by the jump's own key, '' for none; and one picked here. The two
+   * windows show one pick. Optional: with nothing here each keeps its own.
+   */
+  pickedJump?(): string;
+  onPickJump?(destination: string): void;
+  /** The card's button for going to a place at once. */
   onTeleport(poi: Poi): void;
+  /**
+   * What is yours on this world, in the map's own frame: your waypoints and the jobs', the people in your group, what you
+   * have parked and built, and the nearest trainer. Asked as the window opens and a few times a second after, never in a
+   * frame. Optional: with nothing here the map knows the world's own places alone.
+   */
+  yours?(): MapThing[];
+  /** What you are being guided to, and whether it is on this world; and a guide begun, or ended with null. */
+  guide?(): { readonly thing: MapThing; readonly here: boolean; readonly worldName: string } | null;
+  onGuide?(thing: MapThing | null): void;
+  /** A waypoint wanted at a thing of the map; and why none can be set there now, or ''. */
+  onMarkThing?(thing: MapThing): void;
+  markWhy?(thing: MapThing): string;
+  /** What to say when a search finds nothing. */
+  nothingFound?(text: string): string;
   /**
    * The people you are grouped with, written into the list the map owns, in the game's coordinates.
    * Optional: with nothing here the map reads `groupMapFeed` instead, and with neither it draws no
@@ -103,8 +127,20 @@ interface MapImage {
 /** The frame drawn while no picture is converted: the planet-wide 16384 m about the origin, as a grid. */
 const NO_PICTURE: MapFrame = mapFrame(null);
 
-/** Ours: metres to the pixel the planet's map opens at when it is asked to show a point (`showAt`). */
+/** Ours: metres to the pixel the planet's map opens at when it is asked to show a point (`showAt`), or a thing is picked from a list. */
 const FOCUS_SCALE = 4;
+/** Ours: a town picked from a list is shown this many times its own reach across. */
+const FOCUS_TOWN = 3;
+/** Ours: how near the cursor a mark on the planet's map must be to be the one clicked, in pixels; a name is as good as its mark. */
+const PICK_PX = 12;
+/** Ours: names of places are written from this many metres to the pixel on. */
+const LABELS_FROM = 20;
+/** Ours: milliseconds between two looks at what is yours, and at how far the picked thing is. */
+const LOOK_EVERY = 250;
+/** Ours: the line of a guide on the planet's map, a dash and a gap in pixels. */
+const GUIDE_DASH: number[] = [9, 7];
+const NO_DASH: number[] = [];
+const NOTHING: MapThing[] = [];
 
 type Tab = MapTab;
 
@@ -114,8 +150,8 @@ interface ListPage {
   shown: (on: boolean) => void;
 }
 
-/** A label from the pool, with the pixels it was last placed at: a mark that has not moved writes nothing. */
-type LabelEl = HTMLElement & { placedX?: number; placedY?: number };
+/** A label from the pool, with the key of the mark it names and the pixels it was last placed at: a mark that has not moved writes nothing. */
+type LabelEl = HTMLElement & { placedX?: number; placedY?: number; names?: string };
 
 /** A place drawn no larger than this (metres) is a dot; larger ones get a ring of their own size. */
 const POI_RING_MIN = 200;
@@ -157,7 +193,7 @@ const MARK_TUNE = {
   hoverMove: 0.002,
   /** Frames between tries at reading a zone's placed objects while none have arrived. */
   rockRetry: 30,
-  /** Frames between writings of the picked mark's distance. */
+  /** Frames between looks at what stands under a still cursor while the picture moves. */
   selectEvery: 15,
 };
 
@@ -216,9 +252,10 @@ function waypointCol(name: string): number {
 
 /** The space view's own styles, added once so nothing outside this file has to carry them. */
 const SPACE_MAP_CSS = `
-/* The bar takes no clicks of its own: on a planet the map under it is dragged, wheeled and clicked
-   to travel, and the bar's own corner must not swallow a place. Its boxes and its button take theirs. */
-.map-layers { position: absolute; left: 10px; top: 10px; display: flex; flex-direction: column; gap: 3px; padding: 8px 10px; font-size: 11px; color: var(--text); background: color-mix(in srgb, var(--void) 72%, transparent); border: 1px solid var(--panel-border); border-radius: 6px; pointer-events: none; }
+/* The bar takes no clicks of its own: on a planet the map under it is dragged, wheeled and clicked,
+   and the bar's own corner must not swallow a place. Its boxes and its button take theirs. It stands
+   under the search box, in that column (mapSide.ts). */
+.map-layers { flex: 0 1 auto; min-height: 0; overflow: hidden; display: flex; flex-direction: column; gap: 3px; padding: 8px 10px; font-size: 11px; color: var(--text); background: color-mix(in srgb, var(--void) 72%, transparent); border: 1px solid var(--panel-border); border-radius: 6px; pointer-events: none; }
 .map-layers[hidden] { display: none; }
 .map-layers label { display: flex; align-items: center; gap: 6px; cursor: pointer; white-space: nowrap; pointer-events: auto; }
 /* A box with nothing behind it is taken out of the bar: the rule above would otherwise lay out a
@@ -228,18 +265,15 @@ const SPACE_MAP_CSS = `
 .map-layers .follow.on { background: color-mix(in srgb, var(--pool) 70%, transparent); }
 .map-labels { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
 .map-labels[hidden] { display: none; }
+/* Every element of a window takes the mouse unless it says it does not (style.css, .overlay *), and a name that took it kept every
+   click, drag and turn of the wheel from the picture under it, which knows what each name stands for (namesAt). */
+.map-labels .map-label, .map-labels .map-label * { pointer-events: none; }
 .map-label { position: absolute; left: 0; top: 0; display: flex; align-items: center; gap: 4px; padding: 1px 5px 1px 3px; font-size: 11px; color: var(--text); text-shadow: 0 1px 2px var(--void); white-space: nowrap; }
 .map-label[hidden] { display: none; }
 .map-label i { display: block; width: 14px; height: 14px; background: no-repeat center / contain; border-radius: 2px; }
 .map-label i.plain { width: 6px; height: 6px; margin: 0 4px; background: currentColor; }
 /* A waypoint's own mark beside its name: a diamond of ours in the waypoint's colour, never the client's icon. */
 .map-label i.wp { width: 7px; height: 7px; margin: 0 4px; background: currentColor; transform: rotate(45deg); border-radius: 1px; }
-.map-select { position: absolute; right: 10px; top: 10px; width: 230px; padding: 9px 11px; font-size: 11px; color: var(--text); background: color-mix(in srgb, var(--void) 82%, transparent); border: 1px solid var(--panel-border); border-radius: 6px; }
-.map-select[hidden] { display: none; }
-.map-select h4 { margin: 0 0 3px; font-size: 13px; color: var(--accent); }
-.map-select p { margin: 0 0 6px; color: var(--muted); line-height: 1.45; max-height: 7.5em; overflow: hidden; }
-.map-select button { margin-right: 5px; padding: 3px 8px; font-size: 11px; background: color-mix(in srgb, var(--pool) 35%, transparent); color: var(--text); border: 1px solid var(--accent); border-radius: 4px; cursor: pointer; }
-.map-select button[disabled] { opacity: 0.4; cursor: default; }
 `;
 
 /** What the names on the map are set in: the display's own letters, a little larger, while the windows are glass. */
@@ -274,7 +308,7 @@ export class MapUi {
    * A point of the map's own frame to open on (`showAt`), held until the world's picture has answered --
    * arrived, or turned out not to exist -- and let go by the first fit made after that.
    */
-  private focus: { x: number; z: number } | null = null;
+  private focus: { x: number; z: number; scale: number } | null = null;
   private imageFor = '';
   /** Which copy of a zone of copies the picture is (`mapCopyAt`), -1 for the world's own picture. */
   private imageCopy = -1;
@@ -339,9 +373,23 @@ export class MapUi {
   /** The pack the marks were read from: a zone's pack arrives after the zone does, and never changes after. */
   private packSeen: MapPack | null = null;
   private selected: MapMark | null = null;
-  private selectedShown = '';
-  /** False while the picked mark's distance line has not been written since the pick changed. */
-  private selectFresh = true;
+  /** The search, the card and the guide's line beside the picture, and everything they can name: the world's own, and yours. */
+  private readonly side: MapSide;
+  private things: MapThing[] = NOTHING;
+  private ofWorld: MapThing[] = NOTHING;
+  private ofWorldFrom: { pois: Poi[]; services: ServiceRow[] } | null = null;
+  private ofZone: MapThing[] = NOTHING;
+  private mine: MapThing[] = NOTHING;
+  private lookedAt = -Infinity;
+  /** Where you are in the map's frame: one record, refilled. */
+  private readonly you: MapYou = { x: 0, y: 0, z: 0, space: false };
+  /** The keys of everything that lay under the last click, the picked one first: its card names the others. */
+  private under: string[] = [];
+  /** A thing to open the card of as soon as it is known (`pickKey`), and whether the System Map's pick is still to be taken. */
+  private wantKey = '';
+  private takeJump = false;
+  /** The dashed line to what you are guided to, in space. */
+  private readonly guideLine: THREE.Line;
   private readonly layersOn = new Set<LayerId>(LAYERS_ON);
   // The lists the game fills each frame, and the pools that draw them.
   private readonly shipList = new ShipList();
@@ -386,7 +434,6 @@ export class MapUi {
   /** The layer bar, the labels over the canvas, and the panel for what is picked. */
   private readonly layerBar = document.createElement('div');
   private readonly labelLayer = document.createElement('div');
-  private readonly selectBox = document.createElement('div');
   private followButton!: HTMLButtonElement;
   /** Each layer's zone-map icon as a CSS background, '' while it is still loading or the pack has none. */
   private readonly icons = new Map<LayerId, string>();
@@ -433,8 +480,16 @@ export class MapUi {
     this.labelLayer.className = 'map-labels';
     this.labelLayer.hidden = true;
     this.hereBody.appendChild(this.labelLayer);
+    this.side = new MapSide(this.hereBody, {
+      things: () => this.things,
+      you: () => this.youNow(),
+      ask: (t) => ({ guiding: this.source.guide?.()?.thing.key ?? '', markWhy: this.source.onMarkThing ? (this.source.markWhy?.(t) ?? '') : 'No waypoint can be set here.', travel: !this.you.space && t.key.startsWith('place:'), jumpWhy: this.source.piloting() ? '' : 'Only from a ship’s controls.', also: this.underClick(t) }),
+      onPick: (t, look) => this.pick(t, look),
+      onAct: (act, t) => this.act(act, t),
+      nothing: (text) => this.source.nothingFound?.(text) ?? 'Nothing here is called that.',
+    });
+    this.side.onStop = () => this.act('stop', null);
     this.buildLayerBar();
-    this.buildSelectBox();
     this.hereBody.appendChild(this.tip);
     this.ctx = this.canvas2d.getContext('2d')!;
     // The galaxy tab's body, made by the galaxy map into the panel. The 3D canvas is shared with the
@@ -453,7 +508,12 @@ export class MapUi {
     // and the far end's distance is written straight into it each frame.
     drop.setAttribute('lineDistance', new THREE.BufferAttribute(new Float32Array(2), 1));
     this.drop = new THREE.Line(drop, new THREE.LineDashedMaterial({ color: colourHex(MAP_YOU), dashSize: 40, gapSize: 25 }));
-    this.scene3d.add(this.markGroup, this.shellGroup, this.splineGroup, this.shipMarks, this.groupMarks, this.drop);
+    const way = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]);
+    way.setAttribute('lineDistance', new THREE.BufferAttribute(new Float32Array(2), 1));
+    this.guideLine = new THREE.Line(way, new THREE.LineDashedMaterial({ color: colourHex('component'), dashSize: 40, gapSize: 25 }));
+    this.guideLine.frustumCulled = false;
+    this.guideLine.visible = false;
+    this.scene3d.add(this.markGroup, this.shellGroup, this.splineGroup, this.shipMarks, this.groupMarks, this.drop, this.guideLine);
     this.pickGroups.push(this.markGroup, this.shellGroup, this.splineGroup);
     this.buildGrid();
     this.scene3d.add(new THREE.AxesHelper(MAP_BUILD.axes));
@@ -461,10 +521,20 @@ export class MapUi {
     this.buildPools();
     // A colour theme switched (item 11): every colour this view keeps of its own is read again. Never in a frame.
     onPaletteChange(() => this.repaint());
-    // F follows the ship again. The window has the mouse while the map is open, so the game reads no
-    // key of its own meanwhile; this listener does nothing unless the space view is the one showing.
+    // `/` puts you in the search box, from any tab; F follows the ship again. The window has the mouse while
+    // the map is open, so the game reads no key of its own meanwhile; F does nothing unless the space view is
+    // the one showing. Neither is heard while something is being typed.
     window.addEventListener('keydown', (e) => {
-      if (e.code !== 'KeyF' || !this.open || this.tab !== 'here' || this.canvas3d.hidden) return;
+      if (!this.open) return;
+      const at = e.target as HTMLElement | null;
+      if (at && (at.tagName === 'INPUT' || at.tagName === 'TEXTAREA')) return;
+      if (e.key === '/' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        if (this.tab !== 'here') this.showTab('here');
+        this.side.focusBox();
+        e.preventDefault();
+        return;
+      }
+      if (e.code !== 'KeyF' || this.tab !== 'here' || this.canvas3d.hidden) return;
       this.view.followShip();
       e.preventDefault();
     });
@@ -481,19 +551,27 @@ export class MapUi {
     }
     this.layerBar.className = 'map-layers';
     this.layerBar.hidden = true;
-    for (const layer of LAYERS) {
+    const row = (words: string, on: boolean, moved: (on: boolean) => void): HTMLElement => {
       const label = document.createElement('label');
       const box = document.createElement('input');
       box.type = 'checkbox';
-      box.checked = this.layersOn.has(layer.id);
+      box.checked = on;
       box.addEventListener('change', () => {
-        if (box.checked) this.layersOn.add(layer.id);
-        else this.layersOn.delete(layer.id);
-        if (this.selected && !this.layersOn.has(this.selected.layer)) this.select(null);
+        // A box that keeps the focus is an input being typed into as far as every key is concerned, the map's and the game's.
+        box.blur();
+        moved(box.checked);
       });
       label.appendChild(box);
-      label.appendChild(document.createTextNode(layer.label));
+      label.appendChild(document.createTextNode(words));
       this.layerBar.appendChild(label);
+      return label;
+    };
+    for (const layer of LAYERS) {
+      const label = row(layer.label, this.layersOn.has(layer.id), (on) => {
+        if (on) this.layersOn.add(layer.id);
+        else this.layersOn.delete(layer.id);
+        if (this.selected && !this.layersOn.has(this.selected.layer)) this.pick(null, false);
+      });
       this.layerBoxes.set(layer.id, label);
       // A layer the client never drew (the group) has no zone-map icon to ask a pack for.
       if (layer.icon) void this.loadIcon(layer.id, layer.icon);
@@ -501,15 +579,8 @@ export class MapUi {
     // The game's own services on a planet (Map-maker II's eighth wave): two switches of their own, shown only while the world
     // has any, each mark ours (`serviceMarks.ts`).
     for (const layer of SERVICE_LAYERS) {
-      const label = document.createElement('label');
-      const box = document.createElement('input');
-      box.type = 'checkbox';
-      box.checked = SERVICE_TUNE[layer.id];
-      box.addEventListener('change', () => this.setServiceLayer(layer.id, box.checked));
-      label.appendChild(box);
-      label.appendChild(document.createTextNode(layer.label));
+      const label = row(layer.label, SERVICE_TUNE[layer.id], (on) => this.setServiceLayer(layer.id, on));
       label.hidden = true;
-      this.layerBar.appendChild(label);
       this.serviceBoxes.set(layer.id, label);
     }
     this.followButton = document.createElement('button');
@@ -517,23 +588,124 @@ export class MapUi {
     this.followButton.textContent = 'Follow (F)';
     this.followButton.addEventListener('click', () => this.view.followShip());
     this.layerBar.appendChild(this.followButton);
-    this.hereBody.appendChild(this.layerBar);
+    this.side.left.appendChild(this.layerBar);
   }
 
-  /** The panel for what is picked on the space map, made once; its text is written when the pick changes. */
-  private buildSelectBox(): void {
-    this.selectBox.className = 'map-select';
-    this.selectBox.hidden = true;
-    this.selectBox.innerHTML = '<h4></h4><p class="where"></p><p class="desc"></p><button class="centre">Centre</button><button class="jump">Hyperspace…</button>';
-    this.selectBox.querySelector<HTMLButtonElement>('.centre')!.addEventListener('click', () => {
-      const m = this.selected;
-      if (m) this.view.centreOn(m.x, m.y, m.z);
-    });
-    this.selectBox.querySelector<HTMLButtonElement>('.jump')!.addEventListener('click', () => {
-      const d = this.selected?.destination;
-      if (d && this.source.piloting()) this.source.onHyperspace(d);
-    });
-    this.hereBody.appendChild(this.selectBox);
+  // ---- What is picked, found and guided to. ----
+
+  /** Where you are, in the map's frame, into the one record. */
+  private youNow(): MapYou {
+    const p = this.source.player();
+    const y = this.you;
+    y.space = this.source.here().space;
+    if (y.space) {
+      y.x = p.x;
+      y.z = p.z;
+    } else {
+      const c = this.source.center();
+      y.x = mapFromGameX(c ? c.x : 0, p.x);
+      y.z = mapFromGameZ(c ? c.z : 0, p.z);
+    }
+    y.y = p.y;
+    return y;
+  }
+
+  /** What the search and the cards know, looked at again every `LOOK_EVERY`: what is yours, how far off things are, and the guide. */
+  private stepSide(space: boolean): void {
+    const now = performance.now();
+    if (now - this.lookedAt < LOOK_EVERY) return;
+    this.lookedAt = now;
+    this.you.space = space;
+    if (!space && (this.ofWorldFrom?.pois !== this.pois || this.ofWorldFrom?.services !== this.services)) {
+      this.ofWorldFrom = { pois: this.pois, services: this.services };
+      this.ofWorld = worldThings(this.pois, this.services);
+    }
+    this.mine = this.source.yours?.() ?? NOTHING;
+    this.things = [...(space ? this.ofZone : this.ofWorld), ...this.mine];
+    if (this.wantKey) {
+      const t = this.things.find((x) => x.key === this.wantKey);
+      if (t) {
+        this.wantKey = '';
+        this.side.show(t);
+      }
+    }
+    this.side.refresh();
+    const g = this.source.guide?.() ?? null;
+    if (!g) this.side.guide('');
+    else {
+      const t = g.here ? this.live(g.thing) : g.thing;
+      const you = this.youNow();
+      const d = g.here && !t.elsewhere ? waypointWords(Math.hypot(t.x - you.x, space && Number.isFinite(t.y) ? t.y - you.y : 0, t.z - you.z)) : '';
+      this.side.guide(g.here ? `Guiding you to ${t.name}${d ? `, ${d}` : ''}` : `Guiding you to ${t.name}, on ${g.worldName}`);
+    }
+  }
+
+  /** A thing as it was last seen: somebody in the group walks on under the open map. */
+  private live(t: MapThing): MapThing {
+    for (let i = 0; i < this.mine.length; i++) if (this.mine[i].key === t.key) return this.mine[i];
+    return t;
+  }
+
+  /** Look at everything afresh on the next frame: something was begun, ended or set. */
+  lookAgain(): void {
+    this.lookedAt = -Infinity;
+  }
+
+  /** Open the card of a thing by its key, as soon as the map knows it (a waypoint shown from its list). */
+  pickKey(key: string): void {
+    this.wantKey = key;
+    this.lookAgain();
+  }
+
+  /** What lay under the last click, as it stands now, for the card of any of it. */
+  private underClick(t: MapThing): readonly MapThing[] {
+    if (this.under.length < 2 || !this.under.includes(t.key)) return NOTHING;
+    const out: MapThing[] = [];
+    for (const key of this.under) {
+      const o = this.things.find((x) => x.key === key);
+      if (o) out.push(o);
+    }
+    return out;
+  }
+
+  /** A click on either picture: the card of the first of what it fell on, which names the rest. */
+  private clicked(on: readonly MapThing[]): void {
+    this.under = on.map((t) => t.key);
+    this.pick(on[0] ?? null, false);
+  }
+
+  /** A thing picked, or none: its card beside the picture, and, where it was picked from a list, the picture brought to it. */
+  private pick(t: MapThing | null, look: boolean): void {
+    if (look) this.under = [];
+    this.selected = t && this.you.space ? (this.marks.find((m) => m.key === t.key) ?? null) : null;
+    this.side.show(t);
+    if (this.you.space) this.source.onPickJump?.(t?.jump ?? '');
+    if (!t || !look || t.elsewhere) return;
+    if (this.you.space) {
+      this.view.centreOn(t.x, Number.isFinite(t.y) ? t.y : 0, t.z);
+      return;
+    }
+    const side = Math.min(this.canvas2d.clientWidth || 900, this.canvas2d.clientHeight || 560);
+    const wide = t.kind === 'town' || t.kind === 'area' ? (t.r * FOCUS_TOWN) / side : 0;
+    this.focus = { x: t.x, z: t.z, scale: Math.max(FOCUS_SCALE, wide) };
+    this.followed = false;
+  }
+
+  /** A button of a card, or of the guide's line. */
+  private act(act: CardAct, t: MapThing | null): void {
+    if (act === 'stop') this.source.onGuide?.(null);
+    else if (!t) return;
+    else if (act === 'guide') this.source.onGuide?.(t);
+    else if (act === 'mark') this.source.onMarkThing?.(t);
+    else if (act === 'list') this.showTab('waypoints');
+    else if (act === 'centre') this.view.centreOn(t.x, t.y, t.z);
+    else if (act === 'jump') {
+      if (t.jump && this.source.piloting()) this.source.onHyperspace(t.jump);
+    } else if (act === 'travel') {
+      const poi = this.pois.find((p) => placeKey(p) === t.key);
+      if (poi) this.source.onTeleport(poi);
+    }
+    this.lookAgain();
   }
 
   /**
@@ -582,6 +754,7 @@ export class MapUi {
     this.shipMine.color.setHex(colourHex(MAP_YOU));
     this.shipOther.color.setHex(colourHex('accent'));
     (this.drop.material as THREE.LineDashedMaterial).color.setHex(colourHex(MAP_YOU));
+    (this.guideLine.material as THREE.LineDashedMaterial).color.setHex(colourHex('component'));
     this.memberMaterial?.color.setHex(this.layerHex.group);
     for (const [name, mat] of this.waypointMaterials) mat.color.setHex(colourHex(name as PaletteName));
     for (const line of this.splinePool?.items ?? []) (line.material as THREE.LineBasicMaterial).color.setHex(this.layerHex.fields);
@@ -783,6 +956,13 @@ export class MapUi {
   show(tab?: Tab): void {
     this.root.classList.remove('hidden');
     this.followed = false;
+    this.wantKey = '';
+    this.under = [];
+    this.side.reset();
+    this.lookAgain();
+    // What was picked on the System Map is picked here too, once the zone's marks are in.
+    this.selected = null;
+    this.takeJump = true;
     // Opened the ordinary way, it opens on you: a point asked for by an earlier "Show on map" that never
     // found its picture is not this opening's. `showAt` sets its own after this.
     this.focus = null;
@@ -1067,13 +1247,11 @@ export class MapUi {
       this.groupDrawn.space = 0;
       this.waypointDrawn.space = 0;
     }
-    if (!here.space) {
-      this.selectBox.hidden = true;
-      this.tip.hidden = true;
-    }
+    if (!here.space) this.tip.hidden = true;
     // The world is asked once a frame and handed on, rather than asked again by the space view.
     if (here.space) this.draw3d(here.packId, here.name);
     else this.draw2d(here.packId, here.name);
+    this.stepSide(here.space);
   }
 
   /**
@@ -1142,7 +1320,7 @@ export class MapUi {
    */
   showAt(mapX: number, mapZ: number): void {
     this.show('here');
-    this.focus = { x: mapX, z: mapZ };
+    this.focus = { x: mapX, z: mapZ, scale: FOCUS_SCALE };
     this.followed = false;
   }
 
@@ -1162,7 +1340,7 @@ export class MapUi {
     // it draws, so `imageDone` is this world's answer and never the last world's.
     const f = this.focus;
     if (f) {
-      this.scale = Math.min(this.scale, FOCUS_SCALE);
+      this.scale = Math.min(this.scale, f.scale);
       this.look.x = f.x;
       this.look.z = f.z;
       if (this.imageDone) this.focus = null;
@@ -1198,11 +1376,8 @@ export class MapUi {
     const up = (e: PointerEvent) => {
       if (!this.dragging) return;
       this.dragging = false;
-      // A click, not a drag: on a place, jump there.
-      if (!this.dragMoved) {
-        const hit = this.poiAt(e.offsetX, e.offsetY);
-        if (hit) this.source.onTeleport(hit);
-      }
+      // A click, not a drag: the card of what it fell on, or none. It takes you nowhere.
+      if (!this.dragMoved) this.clicked(this.thingsAt(e.offsetX, e.offsetY));
     };
     c.addEventListener('pointerup', up);
     c.addEventListener('pointercancel', () => (this.dragging = false));
@@ -1255,18 +1430,38 @@ export class MapUi {
     this.source.onMark(mx, mz, near?.name ?? null, past);
   }
 
-  private poiAt(x: number, y: number): Poi | null {
-    let best: Poi | null = null;
-    let bestD = 10;
-    for (const p of this.pois) {
-      const s = this.toScreen(p.x, p.z);
-      const d = Math.hypot(s.x - x, s.y - y);
-      if (d < bestD) {
-        bestD = d;
-        best = p;
-      }
+  /** Whether a thing has a mark on the planet's map just now, which is what a click can fall on. */
+  private drawn2d(t: MapThing): boolean {
+    if (t.elsewhere || t.quiet) return false;
+    if (t.kind === 'service') return SERVICE_TUNE[t.key.startsWith('service:terminal') ? 'terminals' : 'services'];
+    if (t.kind === 'mate') return this.layersOn.has('group');
+    if (t.kind === 'waypoint' || t.kind === 'job') return this.layersOn.has('waypoints');
+    return t.kind !== 'trainer';
+  }
+
+  /**
+   * What a click on the planet's map fell on: every mark within reach of it, the nearest first, with a name as good as its mark
+   * and your own things and the group's before the places they stand in; else the town whose ring it is inside; else nothing.
+   */
+  private thingsAt(x: number, y: number): MapThing[] {
+    const hits: { t: MapThing; d: number }[] = [];
+    // Too far out to tell one from another, a town's own ports and services are the town's: the whole of it is a few pixels.
+    const heaped = this.scale >= LABELS_FROM;
+    this.ctx.font = nameFont();
+    for (const t of this.things) {
+      if (!this.drawn2d(t) || (heaped && t.town && (t.kind === 'service' || t.kind === 'port'))) continue;
+      const s = this.toScreen(t.x, t.z);
+      let d = Math.hypot(s.x - x, s.y - y);
+      const named = t.kind === 'town' || t.what === 'Place' || t.kind === 'waypoint' || t.kind === 'job' || t.kind === 'mate' || (t.kind === 'service' ? this.scale < SERVICE_TUNE.labelScale : this.scale < LABELS_FROM);
+      if (named && d > PICK_PX / 2 && x > s.x && Math.abs(y - s.y) < 8 && x < s.x + 10 + this.ctx.measureText(t.kind === 'service' ? t.what : t.name).width) d = PICK_PX / 2;
+      if (MINE.includes(t.kind)) d -= 3;
+      if (d < PICK_PX) hits.push({ t, d });
     }
-    return best;
+    if (hits.length) return hits.sort((a, b) => a.d - b.d).map((h) => h.t);
+    const mx = mapFromScreenX(x, this.look.x, this.scale, this.canvas2d.clientWidth);
+    const mz = mapFromScreenY(y, this.look.z, this.scale, this.canvas2d.clientHeight);
+    const town = townAt(this.pois.filter((p) => p.kind === 'city' && Math.hypot(p.x - mx, p.z - mz) <= Math.max(p.r, 1)), mx, mz);
+    return town ? this.things.filter((t) => t.key === placeKey(town)) : [];
   }
 
   private draw2d(packId: string, name: string): void {
@@ -1346,7 +1541,6 @@ export class MapUi {
     ctx.globalAlpha = 1;
     // The places: cities as rings the size of their reach with their names, the rest as dots
     // named once the map is close enough to read them.
-    const labelsFrom = 20;
     ctx.font = nameFont();
     ctx.textBaseline = 'middle';
     for (const p of this.pois) {
@@ -1384,7 +1578,7 @@ export class MapUi {
       // A city's name always, and the client's own named places too: on the lava world and the tree
       // world's zones they are every name there is, and a map of unnamed dots would be no map at
       // all. A port's or a landmark's once the map is close enough that it does not sit on a city's.
-      if (city || p.kind === 'place' || this.scale < labelsFrom) {
+      if (city || p.kind === 'place' || this.scale < LABELS_FROM) {
         // The name's shadow in the palette's dark at 0.7, as it always was in black.
         ctx.globalAlpha = alpha * 0.7;
         ctx.fillStyle = colourOf(COL.void);
@@ -1395,12 +1589,16 @@ export class MapUi {
       }
     }
     ctx.globalAlpha = 1;
-    // The game's own services (Map-maker II's eighth wave), under every mark of yours and theirs.
+    // The game's own services (Map-maker II's eighth wave), under every mark of yours and theirs; then the line to what you
+    // are guided to, and what you have parked and built.
     this.drawServices2d(w, h);
+    this.drawGuide2d();
+    this.drawYours2d(w, h);
     // Your waypoints, then the people you are grouped with, both under your own mark so yours is never
     // hidden by one of theirs.
     this.drawWaypoints2d(w, h);
     this.drawGroup2d(w, h);
+    this.drawPicked2d();
     // The player: an arrow the way they face (the map's X runs the other way from the game's).
     const p = this.source.player();
     const m = this.toMap(p.x, p.z);
@@ -1436,7 +1634,82 @@ export class MapUi {
       ctx.fillText(text, s.x, s.y + 16);
       ctx.textAlign = 'left';
     }
-    this.readout.textContent = `${name} · ${Math.round(m.x)}, ${Math.round(m.z)}${p.altitude !== null ? ` · ${Math.round(p.altitude)} m up` : ''} · ${(this.scale * 100).toFixed(0)} m per 100 px · drag, wheel, double-click to centre, click a place to go, right-click to mark`;
+    this.readout.textContent = `${name} · ${Math.round(m.x)}, ${Math.round(m.z)}${p.altitude !== null ? ` · ${Math.round(p.altitude)} m up` : ''} · ${(this.scale * 100).toFixed(0)} m per 100 px · click for a card, right-click to mark, double-click back to you`;
+  }
+
+  /** The way to what you are guided to: a dashed line from you, straight, its dashes lying still at the far end as you go. */
+  private drawGuide2d(): void {
+    const g = this.source.guide?.();
+    if (!g || !g.here) return;
+    const t = this.live(g.thing);
+    if (t.elsewhere) return;
+    const you = this.youNow();
+    const a = this.toScreen(you.x, you.z);
+    const b = this.toScreen(t.x, t.z);
+    const ctx = this.ctx;
+    ctx.beginPath();
+    ctx.moveTo(b.x, b.y);
+    ctx.lineTo(a.x, a.y);
+    ctx.setLineDash(GUIDE_DASH);
+    ctx.globalAlpha = 0.8;
+    ctx.strokeStyle = colourOf(COL.void);
+    ctx.lineWidth = 4.5;
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+    ctx.strokeStyle = colourOf(COL.component);
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.setLineDash(NO_DASH);
+  }
+
+  /** What is yours on this world and has a place: a ride, a ship, a house, each with a mark of ours and, near enough, its name. */
+  private drawYours2d(w: number, h: number): void {
+    const ctx = this.ctx;
+    const shade = colourOf(COL.void);
+    const half = SERVICE_TUNE.markPx + 1;
+    for (const t of this.mine) {
+      if (t.kind !== 'ride' && t.kind !== 'ship' && t.kind !== 'house') continue;
+      const sx = screenFromMapX(t.x, this.look.x, this.scale, w);
+      const sy = screenFromMapY(t.z, this.look.z, this.scale, h);
+      if (sx < -60 || sy < -20 || sx > w + 60 || sy > h + 20) continue;
+      const colour = colourOf(COL[t.colour as PaletteName] ?? COL.ink);
+      drawServiceMark(ctx, t.kind, sx, sy, half, colour, shade);
+      if (this.scale >= LABELS_FROM) continue;
+      ctx.fillStyle = shade;
+      ctx.fillText(t.name, sx + half + 4, sy + 1);
+      ctx.fillStyle = colour;
+      ctx.fillText(t.name, sx + half + 3, sy);
+    }
+  }
+
+  /** The picked thing ringed, and drawn and named where the map would not draw it: a terminal with its switch off, a trainer. */
+  private drawPicked2d(): void {
+    const t = this.side.picked;
+    if (!t || t.elsewhere) return;
+    const ctx = this.ctx;
+    const s = this.toScreen(t.x, t.z);
+    const colour = colourOf(COL[t.colour as PaletteName] ?? COL.ink);
+    if (!this.drawn2d(t)) {
+      if (t.kind === 'service') drawServiceMark(ctx, t.key.split(':')[1], s.x, s.y, SERVICE_TUNE.markPx, colour, colourOf(COL.void));
+      else {
+        ctx.beginPath();
+        ctx.arc(s.x, s.y, 3, 0, Math.PI * 2);
+        ctx.fillStyle = colour;
+        ctx.fill();
+      }
+      ctx.fillStyle = colourOf(COL.void);
+      ctx.fillText(t.name, s.x + 15, s.y + 1);
+      ctx.fillStyle = colour;
+      ctx.fillText(t.name, s.x + 14, s.y);
+    }
+    ctx.beginPath();
+    ctx.arc(s.x, s.y, 11, 0, Math.PI * 2);
+    ctx.strokeStyle = colourOf(COL.void);
+    ctx.lineWidth = 4;
+    ctx.stroke();
+    ctx.strokeStyle = colourOf(COL.ink);
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
   }
 
   /** A place of ours's rectangle or outline as the canvas's path, in the map's own frame through the view. */
@@ -1683,7 +1956,7 @@ export class MapUi {
       this.dragging = false;
       this.panning3d = false;
       // A click, not a drag: what is under it is picked, and empty space clears the pick.
-      if (clicked) this.select(this.markAt(e.offsetX, e.offsetY));
+      if (clicked) this.clicked(this.thingsAt3d(e.offsetX, e.offsetY));
     };
     c.addEventListener('pointerup', up);
     c.addEventListener('pointercancel', () => {
@@ -1701,11 +1974,8 @@ export class MapUi {
       this.view.zoomToward(steps, this.scratch.x, this.scratch.y, this.scratch.z);
     }, { passive: false });
     c.addEventListener('dblclick', (e) => {
-      const m = this.markAt(e.offsetX, e.offsetY);
-      if (m) {
-        this.select(m);
-        this.view.centreOn(m.x, m.y, m.z);
-      }
+      const t = this.thingsAt3d(e.offsetX, e.offsetY)[0];
+      if (t) this.pick(t, true);
     });
   }
 
@@ -1717,28 +1987,33 @@ export class MapUi {
     this.raycaster.setFromCamera(this.scratchNdc, this.camera3d);
   }
 
+  /** How many pixels a point of the zone stands from a place on the space canvas; Infinity behind the camera. */
+  private pixelsTo(at: { readonly x: number; readonly y: number; readonly z: number }, x: number, y: number): number {
+    const v = this.scratch.set(at.x, Number.isFinite(at.y) ? at.y : 0, at.z).project(this.camera3d);
+    if (v.z > 1) return Infinity;
+    return Math.hypot((v.x * 0.5 + 0.5) * (this.canvas3d.clientWidth || 1) - x, (-v.y * 0.5 + 0.5) * (this.canvas3d.clientHeight || 1) - y);
+  }
+
   /** The mark under a point on the space canvas, nearest first, or null. */
   private markAt(x: number, y: number): MapMark | null {
     // A mark is small on screen — a hyperspace point is a few pixels tall at any zoom — so the pick
     // is made in screen space first: the nearest mark's middle within `pickPixels` of the cursor
     // wins, whatever it is drawn as. (The ray's own `params` are per shape and did nothing here.)
-    const w = this.canvas3d.clientWidth || 1;
-    const h = this.canvas3d.clientHeight || 1;
     let best: MapMark | null = null;
     let bestD = MARK_TUNE.pickPixels;
-    for (let i = 0; i < this.marks.length; i++) {
-      const mk = this.marks[i];
+    for (const mk of this.marks) {
       if (!this.layersOn.has(mk.layer)) continue;
-      this.scratch.set(mk.x, mk.y, mk.z).project(this.camera3d);
-      if (this.scratch.z > 1) continue;
-      const d = Math.hypot((this.scratch.x * 0.5 + 0.5) * w - x, (-this.scratch.y * 0.5 + 0.5) * h - y);
+      const d = this.pixelsTo(mk, x, y);
       if (d < bestD) {
         bestD = d;
         best = mk;
       }
     }
-    if (best) return best;
-    // Then the ray, for the big things one clicks anywhere on: a shell's wall, or a belt's line.
+    return best ?? this.bigAt(x, y);
+  }
+
+  /** The big things one points at anywhere on, by a ray: a shell's wall, or a belt's line. */
+  private bigAt(x: number, y: number): MapMark | null {
     this.rayThrough(x, y);
     this.raycaster.params.Line.threshold = this.view.orbit.distance * MARK_TUNE.pickLine;
     for (const group of this.pickGroups) {
@@ -1752,21 +2027,57 @@ export class MapUi {
     return null;
   }
 
-  /** Pick a mark (or nothing): the panel beside the map says what it is and what can be done with it. */
-  private select(mark: MapMark | null): void {
-    this.selected = mark;
-    this.selectBox.hidden = !mark;
-    this.selectFresh = false;
-    if (!mark) {
-      this.selectedShown = '';
-      return;
+  /** The keys of whatever has its name or its icon under a point on the space canvas. */
+  private namesAt(x: number, y: number): Set<string> {
+    const out = new Set<string>();
+    for (const pool of [this.labelPool, this.groupLabelPool, this.waypointLabelPool]) {
+      for (let i = 0; i < pool.used; i++) {
+        const el = pool.items[i] as LabelEl;
+        const dx = x - (el.placedX ?? Infinity);
+        const dy = y - (el.placedY ?? Infinity);
+        if (el.names && dx >= 0 && dy >= 0 && dx <= el.offsetWidth && dy <= el.offsetHeight) out.add(pool === this.groupLabelPool ? `mate:${el.names}` : el.names);
+      }
     }
-    if (this.selectedShown === mark.key) return;
-    this.selectedShown = mark.key;
-    this.selectBox.querySelector('h4')!.textContent = mark.name + (mark.invented ? ' (made up)' : '');
-    this.selectBox.querySelector('.desc')!.textContent = mark.description;
-    const jump = this.selectBox.querySelector<HTMLButtonElement>('.jump')!;
-    jump.hidden = !mark.destination;
+    return out;
+  }
+
+  /**
+   * What a click on the space map fell on: every mark within reach of it, yours and the group's first and then the zone's own,
+   * the nearest first, with a name or an icon as good as the mark it stands beside; else the shell or the belt it is on.
+   */
+  private thingsAt3d(x: number, y: number): MapThing[] {
+    const named = this.namesAt(x, y);
+    const reach = MARK_TUNE.pickPixels;
+    const hits: { t: MapThing; d: number }[] = [];
+    const look = (t: MapThing, before: number): void => {
+      const d = Math.min(this.pixelsTo(t, x, y), named.has(t.key) ? reach / 2 : Infinity);
+      if (d < reach) hits.push({ t, d: d - before });
+    };
+    for (const t of this.mine) if (this.drawn2d(t)) look(t, reach);
+    this.marks.forEach((mk, i) => this.layersOn.has(mk.layer) && look(this.ofZone[i], 0));
+    if (hits.length) return hits.sort((a, b) => a.d - b.d).map((h) => h.t);
+    const big = this.bigAt(x, y);
+    return big ? this.ofZone.filter((t) => t.key === big.key) : [];
+  }
+
+  /** A mark of the zone as the search and the cards know it. A field of rocks or a nebula has a card and is not searched for: the files give them no name a player could type. */
+  private thingOf(mk: MapMark): MapThing {
+    const made = mk.invented ? ', placed by us: the game kept it on its servers' : '';
+    const size = mk.radius > 0 ? ` · ${distanceText(mk.radius)} across at its middle` : '';
+    const lanes = mk.lanes > 0 ? ` · ${mk.lanes} docking ${mk.lanes === 1 ? 'lane' : 'lanes'}` : '';
+    const [kind, what] = mk.layer === 'stations' ? (mk.key.startsWith('scenery:') ? (['station', 'It stands in this zone'] as const) : (['station', 'Station'] as const)) : mk.layer === 'points' ? (['point', 'Hyperspace point'] as const) : mk.layer === 'launch' ? (['launch', 'Launch point'] as const) : (['cloud', mk.layer === 'fields' ? 'Asteroid field' : 'Nebula'] as const);
+    return makeThing({ key: mk.key, kind, name: mk.name, what: `${what}${made}`, about: mk.description, facts: `${Math.round(-mk.x)}, ${Math.round(mk.y)}, ${Math.round(mk.z)}${size}${lanes}`, x: mk.x, y: mk.y, z: mk.z, r: mk.radius, colour: LAYER_PALETTE[mk.layer], jump: mk.destination ?? '' });
+  }
+
+  /** The place picked on the System Map, picked here as well: once, when the zone's marks are in and nothing is picked yet. */
+  private takePickedJump(): void {
+    if (!this.takeJump || !this.marks.length) return;
+    this.takeJump = false;
+    const key = this.source.pickedJump?.() ?? '';
+    const mark = key && !this.side.picked ? this.marks.find((m) => m.destination === key) : undefined;
+    if (!mark) return;
+    this.selected = mark;
+    this.side.show(this.ofZone.find((t) => t.key === mark.key) ?? null);
   }
 
   /** The zone's rocks as one cloud of points; its stations and the rest are marks from its pack. */
@@ -1812,8 +2123,12 @@ export class MapUi {
     this.shellPool.grow(wants.shells);
     this.splinePool.grow(wants.splines);
     this.labelPool.grow(wants.labels);
+    this.ofZone = this.marks.map((m) => this.thingOf(m));
+    this.lookAgain();
     // Whatever was picked belonged to the zone left behind.
-    this.select(null);
+    this.selected = null;
+    this.side.show(null);
+    this.takeJump = true;
   }
 
   /** How many of the zone's placed objects are a station's hull: what stands in while the pack has none. */
@@ -1886,15 +2201,12 @@ export class MapUi {
     // the marks are laid out rather than by the render that follows them.
     this.camera3d.updateMatrixWorld(true);
     this.camera3d.matrixWorldInverse.copy(this.camera3d.matrixWorld).invert();
+    this.takePickedJump();
     this.drawMarks(w, h);
+    this.drawGuide3d(me);
     this.followButton.classList.toggle('on', this.view.follow);
     r.render(this.scene3d, this.camera3d);
     this.hover3d();
-    // The picked mark's distance is written four times a second, and at once when the pick changes.
-    if (this.frame % Math.max(1, MARK_TUNE.selectEvery) === 0 || !this.selectFresh) {
-      this.refreshSelect(me);
-      this.selectFresh = true;
-    }
     this.sayWhere(name);
     this.frame++;
   }
@@ -1916,7 +2228,27 @@ export class MapUi {
     s.objects = this.objectCount;
     s.follow = this.view.follow;
     const follow = this.view.follow ? 'following' : 'free (F follows)';
-    this.readout.textContent = `${name} · ${x}, ${y}, ${z} · heading ${heading}° · ${this.objectCount} objects · ${follow} · drag turns, right-drag slides, wheel zooms, click names`;
+    this.readout.textContent = `${name} · ${x}, ${y}, ${z} · heading ${heading}° · ${this.objectCount} objects · ${follow} · click for a card, drag turns, right-drag slides`;
+  }
+
+  /** The dashed line from your mark to what you are guided to, its dashes as long on the screen at any zoom. */
+  private drawGuide3d(me: ShipMark | null): void {
+    const g = this.source.guide?.();
+    const t = g && g.here ? this.live(g.thing) : null;
+    const line = this.guideLine;
+    line.visible = !!me && !!t && !t.elsewhere;
+    if (!me || !t || !line.visible) return;
+    const ty = Number.isFinite(t.y) ? t.y : me.y;
+    const p = line.geometry.getAttribute('position') as THREE.BufferAttribute;
+    p.setXYZ(0, t.x, ty, t.z);
+    p.setXYZ(1, me.x, me.y, me.z);
+    p.needsUpdate = true;
+    const along = line.geometry.getAttribute('lineDistance') as THREE.BufferAttribute;
+    along.setX(1, Math.hypot(t.x - me.x, ty - me.y, t.z - me.z));
+    along.needsUpdate = true;
+    const mat = line.material as THREE.LineDashedMaterial;
+    mat.dashSize = this.view.orbit.distance * 0.016;
+    mat.gapSize = this.view.orbit.distance * 0.011;
   }
 
   /** Every mark of every layer that is on: its shape from a pool, and its name beside it. */
@@ -2022,7 +2354,8 @@ export class MapUi {
     const py = Math.round((-this.scratch.y * 0.5 + 0.5) * h) - 8;
     const write = this.waypointLabels.place(slot, m.name, px, py);
     if (write & LABEL_TEXT) (el.lastElementChild as HTMLElement).textContent = m.name;
-    if (write & LABEL_MOVE) el.style.transform = `translate(${px}px, ${py}px)`;
+    if (write & LABEL_MOVE) this.moveLabel(el, px, py);
+    (el as LabelEl).names = m.key;
     if (this.waypointLabelColours[slot] !== m.colour) {
       this.waypointLabelColours[slot] = m.colour;
       el.style.color = `var(--${m.colour})`;
@@ -2069,7 +2402,8 @@ export class MapUi {
     const py = Math.round((-this.scratch.y * 0.5 + 0.5) * h) - 8;
     const write = this.groupLabels.place(slot, m.label, px, py);
     if (write & LABEL_TEXT) (el.lastElementChild as HTMLElement).textContent = m.label;
-    if (write & LABEL_MOVE) el.style.transform = `translate(${px}px, ${py}px)`;
+    if (write & LABEL_MOVE) this.moveLabel(el, px, py);
+    (el as LabelEl).names = m.key;
   }
 
   /** The member under a point on the space canvas, nearest first, or null: what the cursor names. */
@@ -2091,6 +2425,13 @@ export class MapUi {
       }
     }
     return best;
+  }
+
+  /** A label put at its pixels, which are kept: a click on it is one on what it names (`namesAt`). */
+  private moveLabel(el: LabelEl, px: number, py: number): void {
+    el.placedX = px;
+    el.placedY = py;
+    el.style.transform = `translate(${px}px, ${py}px)`;
   }
 
   /** A mark's name and icon over the canvas, while it is on screen and the labels are not all taken. */
@@ -2115,23 +2456,8 @@ export class MapUi {
     const at = el as LabelEl;
     const px = Math.round((this.scratch.x * 0.5 + 0.5) * w) + 8;
     const py = Math.round((-this.scratch.y * 0.5 + 0.5) * h) - 8;
-    if (at.placedX !== px || at.placedY !== py) {
-      at.placedX = px;
-      at.placedY = py;
-      el.style.transform = `translate(${px}px, ${py}px)`;
-    }
-  }
-
-  /** What is picked: where it is, how far off, and whether it can be jumped to from here. */
-  private refreshSelect(me: ShipMark | null): void {
-    const mk = this.selected;
-    if (!mk) return;
-    const away = me ? distanceText(Math.hypot(mk.x - me.x, mk.y - me.y, mk.z - me.z)) : '';
-    const size = mk.radius > 0 ? ` · ${distanceText(mk.radius)} across at its middle` : '';
-    const lanes = mk.lanes > 0 ? ` · ${mk.lanes} docking ${mk.lanes === 1 ? 'lane' : 'lanes'}` : '';
-    this.selectBox.querySelector('.where')!.textContent = `${Math.round(-mk.x)}, ${Math.round(mk.y)}, ${Math.round(mk.z)}${away ? ` · ${away} off` : ''}${size}${lanes}`;
-    const jump = this.selectBox.querySelector<HTMLButtonElement>('.jump')!;
-    if (!jump.hidden) jump.disabled = !this.source.piloting();
+    at.names = mk.key;
+    if (at.placedX !== px || at.placedY !== py) this.moveLabel(at, px, py);
   }
 
   /** Name what the cursor rests on: a rock, a mark, a ship. Asked again only once the cursor has moved. */

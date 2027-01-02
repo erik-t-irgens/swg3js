@@ -188,6 +188,8 @@ interface ServerWord {
   gear?: number;
   /** How a server's hail says it passes a vehicle on (2: with its motion); a server before it says nothing. */
   veh?: number;
+  /** Whether a server's hail says it keeps a character's travel tickets (1); a server before it says nothing. */
+  tickets?: number;
   /** Whether a server's hail says it carries the group's race word (1); a server before it says nothing. */
   race?: number;
   /**
@@ -552,7 +554,7 @@ export class Net {
         sharedClock.hail(Number(server.now), Number(server.dayMs) || undefined, Number(server.dayAt) || undefined, Number(server.dayFrom) || 0);
         // Pass 2, wave 5 (maker S): the worlds the server says keep their own day (an applied star system's), for the console.
         takeServerDays(server.days);
-        this.session.hail({ v: Number(server.v) || 0, now: Number(server.now) || 0, epoch: Number(server.epoch) || 0, dayMs: Number(server.dayMs) || 0, nonce: String(server.nonce ?? ''), word: server.word === 1 ? 1 : 0, ff: server.ff === 1 ? 1 : 0, story: storyHailVersion(server.story), items: Number(server.items) > 0 ? Math.floor(Number(server.items)) : 0, paint: Number(server.paint) > 0 ? Math.floor(Number(server.paint)) : 0, props: Number(server.props) > 0 ? Math.floor(Number(server.props)) : 0, homes: Number(server.homes) > 0 ? Math.floor(Number(server.homes)) : 0, progress: Number(server.progress) > 0 ? Math.floor(Number(server.progress)) : 0, gear: Number(server.gear) > 0 ? Math.floor(Number(server.gear)) : 0, veh: Number(server.veh) > 0 ? Math.floor(Number(server.veh)) : 0, race: Number(server.race) > 0 ? Math.floor(Number(server.race)) : 0, states: cleanStates(server.states) });
+        this.session.hail({ v: Number(server.v) || 0, now: Number(server.now) || 0, epoch: Number(server.epoch) || 0, dayMs: Number(server.dayMs) || 0, nonce: String(server.nonce ?? ''), word: server.word === 1 ? 1 : 0, ff: server.ff === 1 ? 1 : 0, story: storyHailVersion(server.story), items: Number(server.items) > 0 ? Math.floor(Number(server.items)) : 0, paint: Number(server.paint) > 0 ? Math.floor(Number(server.paint)) : 0, props: Number(server.props) > 0 ? Math.floor(Number(server.props)) : 0, homes: Number(server.homes) > 0 ? Math.floor(Number(server.homes)) : 0, progress: Number(server.progress) > 0 ? Math.floor(Number(server.progress)) : 0, gear: Number(server.gear) > 0 ? Math.floor(Number(server.gear)) : 0, veh: Number(server.veh) > 0 ? Math.floor(Number(server.veh)) : 0, race: Number(server.race) > 0 ? Math.floor(Number(server.race)) : 0, tickets: Number(server.tickets) > 0 ? Math.floor(Number(server.tickets)) : 0, states: cleanStates(server.states) });
         // The world states it keeps, which an arrival on a world with states was waiting on (null: a server before them).
         this.onStates(this.session.worldStates, 'hail');
         // A hail that came in after the wait had already run out: this browser said hello ahead of its
@@ -776,6 +778,9 @@ export class Net {
       // the purse has existed, so every spend with a server waited for ever and the balance read nought;
       // `tools/swg/tests/netRoutes.test.ts` now fails for any word the server sends that has no case here.
       case 'purse':
+      // The travel tickets this character holds, with a server whose hail says it keeps them: the whole list, in answer to
+      // what this browser said of it. What they mean belongs to src/net/tickets.ts.
+      case 'tickets':
       // The character's story book: the server's copy coming down in pieces, a request for this browser's,
       // a batch of changes and a refusal. What they mean belongs to src/story/bookClient.ts.
       case 'story':

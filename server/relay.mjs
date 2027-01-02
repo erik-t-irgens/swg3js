@@ -170,6 +170,10 @@
 //                                                          asked for and never announced -- the answer is what the
 //                                                          browser may act on -- and one that would go below zero
 //                                                          moves nothing at all rather than going as far as it can
+//   { t: 'tickets', n, add?, gone? }                         the travel tickets this character bought and those it used or
+//                                                          threw away since it was last answered (tickets.mjs), neither
+//                                                          to only ask; only to a server whose hail says `tickets`.
+//                                                          Said again until answered, and saying it twice does nothing
 //   { t: 'story', do: 'sync', has, base, local, known }      the character's story book (stories.mjs): what this browser's
 //                                                          copy holds, said once the claim is answered (or the tie is):
 //                                                          whether it has anything in it, the server revision it last
@@ -327,6 +331,8 @@
 //                                                          about, which its browser stands again where it stood. Every
 //                                                          word about a prop not acted on is answered so, never dropped)
 //   { t: 'purse', credits?, spent?, given?, what?, why? }   (to whoever asked, and to nobody else)
+//   { t: 'tickets', n, list }   (the whole list this character holds, newest last, in answer to the word numbered `n`, to
+//                                                          whoever said it)
 //   { t: 'story', do: 'book', id, n, of, part, take }   (the server's book, in pieces, and whose copy stands: `browser`
 //                                                          when the browser's was just taken, `server` otherwise)
 //   { t: 'story', do: 'want', chunk }   (send your copy, in pieces of this many characters)
@@ -384,6 +390,7 @@ import { SPOT_TUNING, Spots, cleanSpot, mayClaim } from './spots.mjs';
 import { HOMES_VERSION, HOME_SAYS, HOME_TUNING, Homes, cleanHome, cleanHomeMove, cleanRemove, mayPlace } from './homes.mjs';
 import { PROPS_VERSION, PROP_SAYS, PROP_TUNING, PropsKept, cleanPropMove, cleanPropPlace, cleanPropRemove, mayProp } from './propsKept.mjs';
 import { PURSE_TUNING, Purses, credits, mayPurse } from './purse.mjs';
+import { TICKETS_VERSION, TICKET_TUNING, Tickets, mayTickets } from './tickets.mjs';
 import { STORY_TUNING, Stories } from './stories.mjs';
 import { PROGRESS_TUNING, Progress, setProgressTuning } from './progress.mjs';
 import { readLevels } from './progressData.mjs';
@@ -509,6 +516,7 @@ for (let i = 0; i < args.length; i++) {
   else if (name.startsWith('home.') && has(HOME_TUNING, name.slice(5))) HOME_TUNING[name.slice(5)] = value;
   else if (name.startsWith('prop.') && has(PROP_TUNING, name.slice(5))) PROP_TUNING[name.slice(5)] = value;
   else if (name.startsWith('purse.') && has(PURSE_TUNING, name.slice(6))) PURSE_TUNING[name.slice(6)] = value;
+  else if (name.startsWith('tickets.') && has(TICKET_TUNING, name.slice(8))) TICKET_TUNING[name.slice(8)] = value;
   else if (name.startsWith('story.') && has(STORY_TUNING, name.slice(6))) STORY_TUNING[name.slice(6)] = value;
   // Progress's own numbers, its copy of the rules (`progress.rules.<name>`, a nested one `progress.rules.band.grey`)
   // and the limits its batches are made under (`progress.limits.<name>`, never past the backstop nothing moves).
@@ -650,6 +658,9 @@ propsKept.load(store.data);
 // rest: a balance only in memory would be a different number after every restart.
 const purses = new Purses({ tuning: PURSE_TUNING, write: (rec) => store.change(rec) });
 purses.load(store.data);
+// The travel tickets each character holds (tickets.mjs), bought with what is in that purse and written down beside it.
+const tickets = new Tickets({ tuning: TICKET_TUNING, write: (rec) => store.change(rec) });
+tickets.load(store.data);
 // Each character's progress (progress.mjs), written down like the purses: the records are the store's own, so a
 // batch goes through the store, which applies it and puts it in the log before anybody is told. The server is the
 // only one that pays into it while a browser plays here: a browser claims what happened, and this works the amount
@@ -1781,6 +1792,14 @@ function onMessage(c, text, trimmed = false) {
       if (amount === null) return;
       deliverTo(purses.give(c.character, amount, c.id));
     }
+  } else if (msg.t === 'tickets') {
+    // The character's travel tickets: what it bought and what it used since it was last answered. The character's and not
+    // the line's, as the purse is, and a line a newer browser has taken over no longer speaks for it.
+    if (!c.hello || !c.character) return;
+    if (sessions.holder(c.character) !== c.id) return;
+    c.ticketing ??= { at: 0, lines: 0 };
+    if (!mayTickets(c.ticketing, Date.now(), TICKET_TUNING)) return;
+    deliverTo(tickets.hear(c.character, c.id, msg));
   } else if (msg.t === 'story') {
     // The character's story book: what its copy holds, its copy handed up when it is asked for, and the
     // waypoints changed. It is the character's and not the line's, so a browser that has not said which
@@ -1907,6 +1926,7 @@ const server = createServer((req, res) => {
         homes: homes.describe(),
         props: propsKept.describe(),
         purses: purses.describe(),
+        tickets: tickets.describe(),
         stories: stories.describe(),
         progress: progress.describe(),
         // How each world with states stands for everybody here (worldState.mjs): the admin's last word, else its default.
@@ -1987,7 +2007,7 @@ server.on('upgrade', (req, socket) => {
   // `props` that it keeps a player's props, so a browser hands its own to it rather than keeping them itself;
   // `progress` that it holds each character's progress, so a browser claims rather than paying itself.
   // `states` the world states it keeps (worldState.mjs), which a browser stands at its next arrival on that world.
-  send(c, { t: 'hail', v: WIRE_VERSION, ...clock.hand(), ...ownDaysHand(), nonce: c.nonce, word: WORD ? 1 : 0, ff: FRIENDLY_FIRE ? 1 : 0, story: stories.hail(), items: ITEMS_VERSION, paint: PAINT_VERSION, props: PROPS_VERSION, homes: HOMES_VERSION, progress: progress.hail(), gear: GEAR_VERSION, veh: VEHICLE_WIRE_VERSION, race: RACE_VERSION, states: worldStates.hail() });
+  send(c, { t: 'hail', v: WIRE_VERSION, ...clock.hand(), ...ownDaysHand(), nonce: c.nonce, word: WORD ? 1 : 0, ff: FRIENDLY_FIRE ? 1 : 0, story: stories.hail(), items: ITEMS_VERSION, paint: PAINT_VERSION, props: PROPS_VERSION, homes: HOMES_VERSION, progress: progress.hail(), gear: GEAR_VERSION, veh: VEHICLE_WIRE_VERSION, race: RACE_VERSION, tickets: TICKETS_VERSION, states: worldStates.hail() });
   if (WORD) {
     const grace = setTimeout(() => {
       if (!c.player && clients.has(c.id)) deny(c, 'this server has a join word and none was given');

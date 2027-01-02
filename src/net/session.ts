@@ -99,6 +99,8 @@ export interface Hail {
   veh?: number;
   /** Whether the server carries the group's race word: 1 does; 0 or absent, and no race is called. */
   race?: number;
+  /** Whether the server keeps a character's travel tickets: 1 does; 0 or absent leaves them this browser's alone. */
+  tickets?: number;
   /**
    * The world states the server keeps (`{ restuss: 'living' }`), cleaned (src/world/worldState.ts); null or absent for
    * a server before them, whose browsers each keep their own setting.
@@ -342,6 +344,10 @@ export interface SessionStats {
   veh: number;
   /** Whether the far end's greeting said it carries the group's race word: 1 it does, 0 it does not. */
   race: number;
+  /** Whether the far end's greeting said it keeps a character's travel tickets: 1 it does, 0 this browser alone does. */
+  tickets: number;
+  /** When the world the far end holds was made, as its greeting said; 0 before it has. */
+  epoch: number;
   /** The world states the far end's greeting said it keeps, as its admin has since changed them; null for none. */
   states: Record<string, string> | null;
 }
@@ -385,7 +391,7 @@ export class Session {
   private ffHeard = false;
   /** Said once per line: a server speaking a language newer than this browser's. */
   private saidNewer = false;
-  private stat: SessionStats = { mode: 'off', authority: 'me', player: '', character: '', id: 0, counter: 0, keep: '', ask: null, denied: '', refused: '', taken: false, friendlyFire: false, admin: false, serverVersion: 0, story: 0, items: 0, paint: 0, props: 0, homes: 0, progress: 0, gear: 0, veh: 0, race: 0, states: null };
+  private stat: SessionStats = { mode: 'off', authority: 'me', player: '', character: '', id: 0, counter: 0, keep: '', ask: null, denied: '', refused: '', taken: false, friendlyFire: false, admin: false, serverVersion: 0, story: 0, items: 0, paint: 0, props: 0, homes: 0, progress: 0, gear: 0, veh: 0, race: 0, tickets: 0, epoch: 0, states: null };
 
   /** What the game tells the player: joining, being taken over, a character settled. The message line takes it. */
   onNote: (text: string) => void = () => {};
@@ -716,6 +722,8 @@ export class Session {
     this.stat.gear = 0;
     this.stat.veh = 0;
     this.stat.race = 0;
+    this.stat.tickets = 0;
+    this.stat.epoch = 0;
     this.stat.states = null;
     this.saidNewer = false;
     // A line being opened again is the player asking for this character back, so what was true of the
@@ -781,6 +789,9 @@ export class Session {
     // And how it passes a vehicle on, and whether it carries the group's race word (`vehVersion`, `raceVersion`).
     this.stat.veh = Number(h.veh) > 0 ? Math.floor(Number(h.veh)) : 0;
     this.stat.race = Number(h.race) > 0 ? Math.floor(Number(h.race)) : 0;
+    // And whether it keeps a character's travel tickets (`ticketsVersion`).
+    this.stat.tickets = Number(h.tickets) > 0 ? Math.floor(Number(h.tickets)) : 0;
+    this.stat.epoch = Number(h.epoch) > 0 ? Number(h.epoch) : 0;
     // And the world states it keeps, which the world reads at its next arrival whether or not the claim is answered:
     // one Restuss for everybody on that server (`worldStates`).
     this.stat.states = h.states ? { ...h.states } : null;
@@ -1078,6 +1089,23 @@ export class Session {
    */
   get raceVersion(): number {
     return this.stat.authority === 'server' ? this.stat.race : 0;
+  }
+
+  /**
+   * Whether the server holding the world keeps a character's travel tickets, as its greeting said: 1 does, so its list is the
+   * one that counts and what is bought and used here is told it (src/net/tickets.ts); anything less leaves them this
+   * browser's. Nought with no server, against the relay that came before and on a line that has dropped.
+   */
+  get ticketsVersion(): number {
+    return this.stat.authority === 'server' ? this.stat.tickets : 0;
+  }
+
+  /**
+   * A name for the world this line is to, which no other server's has: the moment it was made, kept with it for good. For what
+   * this browser keeps apart for each server; '' with none.
+   */
+  get worldMade(): string {
+    return this.stat.epoch ? String(this.stat.epoch) : '';
   }
 
   /** The world states the server keeps as this line last heard them (its hail, its admin's word since), or null for none. */
