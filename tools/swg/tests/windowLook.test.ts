@@ -246,8 +246,8 @@ const share = (value: string | undefined): number => Number(/var\(--void\) ([\d.
   const { PLANS, holoUnit } = await import('../../../src/ui/holo/holoPlate.ts');
   // Your craft as the display draws it: how far left of the middle, and how large.
   const holo = read('src/ui/holo/holoHud.ts');
-  const aside = /return PLANS\[this\.look\]\.craft\.r \* ([\d.]+) \+ (\d+);/.exec(holo)!;
-  const craft = /pr\.shot\(0, v\.own, v\.ownTurn[^\n]*\) pr\.put\(c, 0, x, [^,]+, (\d+) \* u, 1\);/.exec(holo)!;
+  const aside = /const x = w \/ 2 - \(PLANS\[this\.look\]\.craft\.r \* ([\d.]+) \+ (\d+)\) \* u;/.exec(holo)!;
+  const craft = /const wide = (\d+) \* u;[^}]*?c\.at\(x - wide \/ 2, [^\n]*\n\s*if \(this\.lit & 1\) pr\.put\(c, 0\);/.exec(holo)!;
   ok(!!aside && !!craft, 'where your craft stands is read out of the display');
   const wrong: string[] = [];
   let corner = 0;

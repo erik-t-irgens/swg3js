@@ -201,7 +201,7 @@ const KEY = 'swg3js.bindings';
   // way out that one of them shuts it.
   const field = (tagName: string, type: string, strip: boolean) => ({ tagName, type, isContentEditable: false, closest: (sel: string) => (strip && sel === '[data-strip]' ? {} : null) });
   const heard = (code: string, target: unknown): boolean => {
-    handlers.get('keydown')!({ code, repeat: false, target, preventDefault() {} });
+    hear('keydown', { code, repeat: false, target, preventDefault() {} });
     const had = input.justPressed(code);
     up(code);
     input.endFrame();
