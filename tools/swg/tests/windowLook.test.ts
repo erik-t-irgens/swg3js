@@ -243,9 +243,11 @@ const share = (value: string | undefined): number => Number(/var\(--void\) ([\d.
     js = js.replace(/([\d.]+)vw/g, (_m, n: string) => String((Number(n) * W) / 100)).replace(/([\d.]+)px/g, '$1').replace(/\bcalc\(/g, '(').replace(/\b(min|max)\(/g, 'Math.$1(').replace(/\bclamp\(/g, 'between(');
     return new Function('between', `return ${js};`)((a: number, b: number, c: number) => Math.max(a, Math.min(b, c))) as number;
   };
-  const { PLANS, holoUnit } = await import('../../../src/ui/holo/holoPlate.ts');
+  const { PLANS } = await import('../../../src/ui/holo/holoPlate.ts');
   // Your craft as the display draws it: how far left of the middle, and how large.
   const holo = read('src/ui/holo/holoHud.ts');
+  const unit = /const u = (Math\.max\([^\n]*\)) \* this\.scale;/.exec(holo)!;
+  const holoUnit = new Function('w', 'h', `return ${unit[1].replace(/this\.([wh])\b/g, '$1')};`) as (w: number, h: number) => number;
   const aside = /const x = w \/ 2 - \(PLANS\[this\.look\]\.craft\.r \* ([\d.]+) \+ (\d+)\) \* u;/.exec(holo)!;
   const craft = /const wide = (\d+) \* u;[^}]*?c\.at\(x - wide \/ 2, [^\n]*\n\s*if \(this\.lit & 1\) pr\.put\(c, 0\);/.exec(holo)!;
   ok(!!aside && !!craft, 'where your craft stands is read out of the display');
