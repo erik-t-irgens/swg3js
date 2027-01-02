@@ -124,17 +124,13 @@ export class ThirdPersonCamera {
   scoped = false;
   private readonly scopeEye = new THREE.Vector3();
   private scopeWas = false;
-  /** How far up the aim is, 0 to 1. */
-  get aimed(): number {
-    return this.aimBlend;
-  }
   /** How much narrower the view is for aiming just now (degrees). */
   private aimNarrow(): number {
     if (this.aimZoom <= 1) return 14 * this.aimBlend;
     const half = (this.baseFov * Math.PI) / 360;
     return (this.baseFov - (Math.atan(Math.tan(half) / this.aimZoom) * 360) / Math.PI) * this.aimBlend;
   }
-  /** How far the aimed camera has eased in, 0 to 1: the effects narrow with it, not with the key. */
+  /** How far the aimed camera has eased in, 0 to 1: the effects narrow with it, and a scope goes to the eye by it, not with the key. */
   get aimAmount(): number {
     return this.aimBlend;
   }

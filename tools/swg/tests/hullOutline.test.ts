@@ -583,7 +583,7 @@ function glb(tris: number[], spots: Spot[] = []): Buffer {
   ok(cut === 2, '5: which it is only because the shape is filed as an outline');
   // Each of the rest asks by the shape itself, and never by naming a group: that would hide every other player's body.
   ok(/passable = \(c: RAPIER\.Collider\): boolean => c\.collisionGroups\(\) !== 0 && !this\.peers\?\.isOutline\(c\.handle\)/.test(src('src/combat/bolts.ts')), '5: a bolt flies through an outline and still finds another player');
-  ok((src('src/combat/bountyHunter.ts').match(/physics\.world\.castRay\(ray, \d+, true, undefined, undefined, undefined, player\.body, physics\.notOutline\)/g) ?? []).length === 2, "5: the hunter's aim and shot pass over it");
+  ok((src('src/combat/bountyHunter.ts').match(/physics\.world\.castRay\(ray, (?:\d+|most), true, undefined, undefined, undefined, player\.body, physics\.notOutline\)/g) ?? []).length === 2, "5: the hunter's aim and shot pass over it");
   ok(/solidOnly = .*!this\.rayWorld\?\.isOutline\(c\.handle\)/.test(src('src/space/npcBrain.ts')), '5: and a ship looking where it flies sees the hull ahead by its plating');
 }
 console.log(`hullOutline: ${checks} checks passed`);

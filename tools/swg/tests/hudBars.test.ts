@@ -515,8 +515,8 @@ const bottom = (b: BarBox) => (b.clipBottom ? b.y + b.h / 2 : b.y + b.h);
   const { HUD_DIALS, HUD_DIALS_HOST } = await import('../../../src/ui/hudDials.ts');
   let applied = 0;
   HUD_DIALS_HOST.apply = () => void applied++;
-  // (How long the news and the jobs stand are the message line's and the tracker's own numbers, through their own doors.)
-  const others = HUD_DIALS.groups.flatMap((gr) => gr.dials).filter((d) => !d.key.startsWith('sizes.'));
+  // (How long the news and the jobs stand are the message line's and the tracker's own numbers, through their own doors. The hologram display's stand beside them and are `holoHud.test.ts`'s.)
+  const others = HUD_DIALS.groups.flatMap((gr) => gr.dials).filter((d) => /^(messages|jobs)\./.test(d.key));
   for (const d of others) {
     assert.ok(d.kind === 'number');
     const start = d.get();

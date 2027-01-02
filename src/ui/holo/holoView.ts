@@ -7,6 +7,7 @@
 // Rule for this file (node runs it with type stripping): every value import with its `.ts`.
 import type { Object3D, Quaternion } from 'three';
 import type { HoloHouses } from './holoHouses.ts';
+import type { HurtPlaces } from './holoHurt.ts';
 import type { HoloLand } from './holoLand.ts';
 
 /** The sights: which gun you hold is read off the shape round the middle of the screen. */
@@ -148,6 +149,8 @@ export class HoloView {
   breathHeld = 1.5;
   drop = 0.5;
   range = NaN;
+  /** The keys it is worked by, in words, while they are still being said; or ''. */
+  scopeKeys = '';
   hook: HoloHook | null = null;
   /** What it would bite is bare ground, which counts nearly everywhere out of doors and so goes unsaid. */
   hookGround = false;
@@ -173,6 +176,8 @@ export class HoloView {
   own: Object3D | null = null;
   /** The craft as the eye sees it turned, and the target the same. */
   ownTurn: Quaternion | null = null;
+  /** Where it is hurt, for a craft that has parts. */
+  ownHurt: HurtPlaces | null = null;
   hull = 1;
   /** Fore and aft. */
   shield: Float64Array = new Float64Array(2).fill(NaN);
@@ -214,12 +219,15 @@ export class HoloView {
   targetName = '';
   targetModel: Object3D | null = null;
   targetTurn: Quaternion | null = null;
+  targetHurt: HurtPlaces | null = null;
   targetX = 0.5;
   targetY = 0.5;
   targetBehind = false;
   targetSize = 0.5;
   targetRange = 0;
   targetFriend = false;
+  /** Somebody to fight; neither that nor a friend is whoever you look at from a saddle, going about their day. */
+  targetFoe = true;
   targetActive = true;
   targetShield = NaN;
   targetArmour = NaN;
@@ -229,6 +237,8 @@ export class HoloView {
   /** Whether there is ground to show: none in space or in a dungeon. */
   ground = false;
   land: HoloLand | null = null;
+  /** How bright the ground about you is, by day and by what it is made of: 0 at night or under a roof, 1 for sand at noon. */
+  bright = 0.5;
   /** What stands on it, by its own shape. */
   houses: HoloHouses | null = null;
   /** Metres to its rim. */
@@ -266,10 +276,20 @@ export class HoloView {
   road: Float64Array = NONE;
   roadN = 0;
   roadLoop = false;
+  /** How far along it each of its points is, the whole of it last (m), and how far along each gate is, in their order. */
+  roadAlong: Float64Array = NONE;
+  roadGates: Float64Array = NONE;
+  /** Whether it is a road somebody drew, and not the straight ways from gate to gate; and the gate to cross next, -1 for none. */
+  roadDrawn = false;
+  roadNext = -1;
   /** The next gate: its middle and half its width, or NaN. */
   gateX = NaN;
   gateZ = NaN;
   gateHalf = NaN;
+
+  constructor() {
+    this.bright = 0;
+  }
 }
 
 export function makeHoloView(): HoloView {

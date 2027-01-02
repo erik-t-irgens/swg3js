@@ -401,7 +401,7 @@ export class CombatSounds {
   private projectiles: ProjectileRow[] | null = null;
   private projectileState = 'not fetched';
   /** A gun's set, built once. Keyed by the weapon's own record, so nothing is held after it goes. */
-  private readonly built = new WeakMap<object, { at: number; sound: GunSound }>();
+  private readonly built = new WeakMap<object, { at: number; fx: unknown; like: string | undefined; sound: GunSound }>();
   private readonly byIndex = new Map<number, GunSound | null>();
   private readonly byEffect = new Map<string, GunSound | null>();
   private readonly byId = new Map<string, GunSound | null>();
@@ -521,9 +521,10 @@ export class CombatSounds {
   gunOf(gun: GunLike | null | undefined): GunSound | null {
     if (!gun) return null;
     const had = this.built.get(gun as object);
-    if (had && had.at === this.version) return had.sound;
+    // (A copy of another gun is heard as itself or as that one, by the gun rules in force: `gunShots.ts` changes its row and its `like`.)
+    if (had && had.at === this.version && had.fx === gun.fx && had.like === gun.like) return had.sound;
     const sound = gunSoundFrom(gun, this.tables);
-    this.built.set(gun as object, { at: this.version, sound });
+    this.built.set(gun as object, { at: this.version, fx: gun.fx, like: gun.like, sound });
     this.prepareOf(sound);
     return sound;
   }

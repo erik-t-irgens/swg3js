@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 import * as THREE from 'three';
 import { readGlb } from '../glbclips.mjs';
 import { FX_LAYERS, isShadowOnly } from '../../../src/core/fxRegistry.ts';
-import { HEAD_WEAR_TEMPLATE, HEAD_ZONES, HeadHider, HeadSplitView, SHADOW_ONLY_MASK, countSet, cullIndex, headBoneFlags, headRule, headTriangleFlags, partitionHead, splitsMesh, type HeadFacts } from '../../../src/player/headHide.ts';
+import { BodyHider, HEAD_WEAR_TEMPLATE, HEAD_ZONES, HeadHider, HeadSplitView, SHADOW_ONLY_MASK, countSet, cullIndex, headBoneFlags, headRule, headTriangleFlags, partitionHead, splitsMesh, type HeadFacts } from '../../../src/player/headHide.ts';
 
 let checks = 0;
 const ok = (cond: boolean, what: string) => {
@@ -264,6 +264,42 @@ function skeletonTree() {
 }
 
 // --- 8: the converted packs ------------------------------------------------------------------
+// Through a scope: the whole figure and the gun in the shadows only, and everything back as it was, the head by its own rule.
+{
+  const seen = 1 | (1 << 1);
+  const root = new THREE.Group();
+  const mesh = (into: THREE.Object3D, mask = seen) => {
+    const m = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial());
+    m.layers.mask = mask;
+    into.add(m);
+    return m;
+  };
+  const body = mesh(root), head = mesh(root), hand = new THREE.Group();
+  root.add(hand);
+  const gun = mesh(hand, 1), line = new THREE.Line(), lamp = new THREE.PointLight();
+  hand.add(line, lamp);
+  // (First person has the head already, as the game asks them in that order.)
+  head.layers.mask = SHADOW_ONLY_MASK;
+  const h = new BodyHider();
+  ok(!h.hidden, 'nothing is hidden to begin with');
+  h.set(root, true);
+  ok(h.hidden && [body, head, gun, line].every((o) => isShadowOnly(o.layers.mask)) && lamp.layers.mask === 1 && root.visible, 'at a scope the body, what it holds and the head draw into the shadows only; a lamp is left, and nothing is made invisible, which would take the shadow too');
+  const late = mesh(hand, 1);
+  const other = mesh(root, 1);
+  h.set(root, true);
+  ok(isShadowOnly(late.layers.mask) && isShadowOnly(other.layers.mask), 'what is put in a hand meanwhile goes the same way at the next frame');
+  other.layers.mask = 1 | (1 << 5);
+  h.set(root, true);
+  h.set(root, false);
+  ok(!h.hidden && body.layers.mask === seen && gun.layers.mask === 1 && line.layers.mask === 1 && late.layers.mask === 1 && other.layers.mask === (1 | (1 << 5)), 'lowered, each has its own layers again, and one given others meanwhile keeps those');
+  ok(isShadowOnly(head.layers.mask), 'the head stays as first person has it');
+  h.set(root, false);
+  ok(body.layers.mask === seen, 'and asked again it does nothing');
+  const main = readFileSync(new URL('../../../src/main.ts', import.meta.url), 'utf8');
+  const at = main.indexOf('player.rig.setHeadHidden(');
+  ok(at > 0 && main.indexOf('this.bodyHider.set(player.group, this.cam.scoped);', at) > at && !/player\.group\.visible = !this\.cam\.scoped/.test(main), 'the game asks it after the head, and never hides the figure by `visible`');
+}
+
 const packs = new URL('../../../assets-private/', import.meta.url);
 if (!existsSync(new URL('wardrobe/human_male/wardrobe.json', packs))) {
   console.log('skip the converted-pack checks: assets-private/wardrobe/human_male/wardrobe.json is not on this machine');

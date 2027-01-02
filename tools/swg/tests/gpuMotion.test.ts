@@ -212,16 +212,17 @@ ok(plan("an engine's glow").writes === 'behind' && plan("an engine's glow").reac
     // drawn). Its pixels are marked reactive by the glow, which wraps the core whole and is drawn after it (see-through after
     // opaque) in front of it, keeping the motion under it (the core's own) and taking the larger reactive.
     const bolts = text('src/combat/bolts.ts');
+    const beams = text('src/combat/beams.ts');
     ok(/new THREE\.MeshBasicMaterial\(\{ color: c\.clone\(\)\.lerp\(new THREE\.Color\(0xffffff\), 0\.7\)\.multiplyScalar\(1\.6\), toneMapped: false \}\),\n\s+new THREE\.MeshBasicMaterial\(\{ color: c\.clone\(\)\.multiplyScalar\(1\.3\), transparent: true, opacity: 0\.55, blending: THREE\.AdditiveBlending, depthWrite: false, toneMapped: false \}\),/.test(bolts), "bolts.ts: a bolt's core is opaque and its glow additive, as listed (`materialsFor`, the core first)");
-    ok(bolts.includes('mesh.add(new THREE.Mesh(this.core, coreMat), new THREE.Mesh(this.glow, glowMat), new THREE.Mesh(this.head, glowMat));') && bolts.includes('mesh.add(new THREE.Mesh(this.beamCore, coreMat.clone()), new THREE.Mesh(this.beamGlow, glowMat.clone()));'), "bolts.ts: a bolt's core and its glow are one group, and a beam's");
+    ok(bolts.includes('mesh.add(new THREE.Mesh(this.core, coreMat), new THREE.Mesh(this.glow, glowMat), new THREE.Mesh(this.head, glowMat));') && beams.includes('mesh.add(new THREE.Mesh(this.coreShape, core), new THREE.Mesh(this.glowShape, glow));') && beams.includes('const core = new THREE.MeshBasicMaterial({ toneMapped: false });') && beams.includes('const glow = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });'), "bolts.ts, beams.ts: a bolt's core and its glow are one group, and a beam's, its materials as a bolt's");
     /** A cylinder of the bolt's, by its field: its top and bottom radii, its length in the bolt's lengths, and what is done to it after. */
     const cyl = (name: string): { top: number; bottom: number; h: number; then: string } => {
-      const m = new RegExp(String.raw`private readonly ${name} = new THREE\.CylinderGeometry\(([\d.]+), ([\d.]+), (LENGTH \* [\d.]+|LENGTH|[\d.]+), \d+, \d+\)(.*);`).exec(bolts);
+      const m = new RegExp(String.raw`private readonly ${name} = new THREE\.CylinderGeometry\(([\d.]+), ([\d.]+), (LENGTH \* [\d.]+|LENGTH|[\d.]+), \d+, \d+\)(.*);`).exec(/Shape$/.test(name) ? beams : bolts);
       assert.ok(m, `bolts.ts: the ${name} cylinder is read`);
       const h = m[3] === 'LENGTH' ? 1 : m[3].startsWith('LENGTH') ? Number(m[3].split('*')[1]) : Number(m[3]);
       return { top: Number(m[1]), bottom: Number(m[2]), h, then: m[4] };
     };
-    for (const [coreName, glowName] of [['core', 'glow'], ['beamCore', 'beamGlow']]) {
+    for (const [coreName, glowName] of [['core', 'glow'], ['coreShape', 'glowShape']]) {
       const c = cyl(coreName);
       const g = cyl(glowName);
       // Both turned and moved alike, so one axis and one middle; the glow's radius along the core's length, at the core's ends.

@@ -3,7 +3,8 @@
 // The land (`holoLand.ts`) is a square of heights, and a house stamped into one is a block with the ground's own lines of equal
 // height run over it: it read as a hill. So whatever has a model standing in the world is taken from that model instead, by the
 // simplest of its levels that still looks like it: its points turned into the world once, a few thousand a frame, into one long
-// list for the projector to draw in one call. What has no model loaded yet is stamped as before.
+// list for the projector to draw in one call. What is built and has no model loaded yet is stamped; what is not built, or is all
+// leaves, is not on the map at all.
 //
 // It is gathered each time a new square of land is read, and the two lists change places when one is whole, so no frame gathers it
 // all and the map never shows half a town.
@@ -69,6 +70,26 @@ function dearest(rows: Waiting[], n: number): void {
   }
 }
 
+/**
+ * What a thing standing in the world is to the map, by its object template: something built, something that is not (a creature that
+ * stands as scenery, a parked machine, a sign, furniture, a tool, a decal: in the game's own list of templates each has a folder of its
+ * own), or greenery by its name, which is asked of a thing only while its model is not there to say so.
+ */
+export const BUILT = 0;
+export const NO_HOUSE = 1;
+export const GREEN = 2;
+const OTHER_THINGS = /^object\/(?:tangible|mobile|creature|weapon|ship)\/|\/(?:item|creature|vehicles?|sign|flora|organic|decal|particle|nobuild|furniture|camping|terminal|halloween|asteroid|debris)\//;
+const LEAVES = /tree_?wall|orchard|fern|bush|_plant_|_plant\.|canopy|shrb|grass|weed|waterfall|_web_|camo_net/;
+const kinds = new Map<string, number>();
+export function kindOf(template: string): number {
+  let k = kinds.get(template);
+  if (k === undefined) {
+    k = OTHER_THINGS.test(template) ? NO_HOUSE : LEAVES.test(template) ? GREEN : BUILT;
+    kinds.set(template, k);
+  }
+  return k;
+}
+
 /** Whether a piece is a wall rather than glass, a leaf or a grating. */
 function solid(p: Primitive): boolean {
   const m = p.material;
@@ -98,6 +119,8 @@ export function shapeFor(model: Pick<LoadedModel, 'primitives' | 'levels'>, each
 /** A model's shape as it was worked out: with how many points a house it was, and how many points and corners it came to. */
 interface Shape {
   each: number;
+  /** Nothing of it is solid at any of its levels: an orchard, a wall of trees, a net. */
+  bare: boolean;
   parts: readonly Primitive[] | null;
   points: number;
   corners: number;
@@ -110,7 +133,7 @@ function shapeOf(model: Pick<LoadedModel, 'primitives' | 'levels'>): Shape {
   const parts = shapeFor(model);
   let corners = 0;
   if (parts) for (const p of parts) corners += cornersOf(p.geometry);
-  const made = { each: HOUSES_TUNE.each, parts, points: parts ? pointsOf(parts) : 0, corners };
+  const made = { each: HOUSES_TUNE.each, bare: !parts && !(model.levels ? model.levels.some((l) => l.primitives.some(solid)) : model.primitives.some(solid)), parts, points: parts ? pointsOf(parts) : 0, corners };
   shapes.set(model, made);
   return made;
 }
@@ -154,7 +177,7 @@ export class HoloHouses {
     this.reach = reach;
   }
 
-  /** One thing standing there, by its model and where it stands. False where it is no house for this: the land stamps it then. */
+  /** One thing standing there, by its model and where it stands. False where it is no house for this: the land stamps it then. (One that is all leaves is neither: as a block it stood on the map as a hill.) */
   add(model: Pick<LoadedModel, 'primitives' | 'levels'>, at: Matrix4, hx: number, hz: number, top: number): boolean {
     const T = HOUSES_TUNE;
     if (!this.gathering) return false;
@@ -162,7 +185,7 @@ export class HoloHouses {
     // (A speck is neither: no block for it either.)
     if (half < Math.max(T.least, this.reach * T.share) || top < T.tall) return half < T.least;
     const shape = shapeOf(model);
-    if (!shape.parts) return false;
+    if (!shape.parts) return shape.bare;
     const e = at.elements;
     const dx = e[12] - this.mx;
     const dz = e[14] - this.mz;

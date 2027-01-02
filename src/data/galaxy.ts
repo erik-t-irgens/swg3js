@@ -18,6 +18,9 @@ import { PLANETS, hisSpaceZoneId, pairedWithNone, planetBelow, planetsBelow, spa
 import type { Destination, HyperspaceCatalogue, SpacePack } from '../space/spaceData.ts';
 import type { RouteFacts } from '../world/rideRoute.ts';
 
+/** The galaxy's regions our worlds lie in, from its middle outward. */
+export type GalaxyRegion = 'Core Worlds' | 'Inner Rim' | 'Mid Rim' | 'Outer Rim' | 'Unknown Regions';
+
 /** How sure we are of where a system hangs. `ours` and `invented` are said on the map. */
 export type GalaxyConfidence = 'good' | 'fair' | 'ours' | 'invented';
 
@@ -31,6 +34,8 @@ export interface GalaxyWorldDef {
 export interface GalaxySystemDef {
   id: string;
   name: string;
+  /** Which part of the galaxy it lies in, canon as the squares are; absent for a place of our own. */
+  region?: GalaxyRegion;
   /** The canon grid square ("M-11"), or null for a place the grid does not cover. */
   grid: string | null;
   /** Where a system with no grid square stands, in grid columns and rows. Ours. */
@@ -51,19 +56,19 @@ export interface GalaxySystemDef {
  * ours entirely: the game kept it off any map, so it stands west of the grid, in the Unknown Regions.
  */
 export const GALAXY_SYSTEMS: GalaxySystemDef[] = [
-  { id: 'corellian', name: 'Corellian system', grid: 'M-11', confidence: 'good', zone: 'space_corellia', worlds: [{ planet: 'corellia' }, { planet: 'talus' }] },
-  { id: 'naboo', name: 'Naboo system', grid: 'O-17', confidence: 'good', zone: 'space_naboo', worlds: [{ planet: 'naboo' }, { planet: 'rori' }] },
-  { id: 'tatoo', name: 'Tatoo system', grid: 'R-16', confidence: 'good', zone: 'space_tatooine', worlds: [{ planet: 'tatooine' }] },
-  { id: 'kashyyyk', name: 'Kashyyyk system', grid: 'P-9', confidence: 'good', zone: 'space_kashyyyk', worlds: [{ planet: 'kashyyyk' }] },
-  { id: 'dathomir', name: 'Dathomir system', grid: 'O-6', confidence: 'good', zone: 'space_dathomir', worlds: [{ planet: 'dathomir' }] },
-  { id: 'yavin', name: 'Yavin system', grid: 'P-6', confidence: 'good', zone: 'space_yavin4', worlds: [{ planet: 'yavin4' }] },
-  { id: 'endor', name: 'Endor system', grid: 'H-16', confidence: 'good', zone: 'space_endor', worlds: [{ planet: 'endor' }] },
-  { id: 'dantooine', name: 'Dantooine system', grid: 'L-4', confidence: 'fair', zone: 'space_dantooine', worlds: [{ planet: 'dantooine' }] },
-  { id: 'karthakk', name: 'Karthakk system', grid: 'N-18', confidence: 'ours', note: 'Placed by us: the world is canon, its square is not.', zone: 'space_lok', worlds: [{ planet: 'lok' }] },
-  { id: 'kessel', name: 'Kessel system', grid: 'T-10', confidence: 'good', zone: 'space_light1', worlds: [{ planet: 'space_light1' }] },
-  { id: 'ord_mantell', name: 'Ord Mantell system', grid: 'L-7', confidence: 'good', zone: 'space_ord_mantell', worlds: [{ planet: 'space_ord_mantell' }] },
-  { id: 'mustafar', name: 'Mustafar system', grid: 'L-19', confidence: 'good', zone: null, worlds: [{ planet: 'mustafar', noOrbit: 'There is no orbit over Mustafar to fly: it is reached by travelling there.' }] },
-  { id: 'deep_space', name: 'Deep Space', grid: null, at: { col: -2, row: 12 }, confidence: 'invented', note: 'Made up: the Unknown Regions, west of the grid.', zone: 'space_heavy1', worlds: [{ planet: 'space_heavy1' }] },
+  { id: 'corellian', name: 'Corellian system', region: 'Core Worlds', grid: 'M-11', confidence: 'good', zone: 'space_corellia', worlds: [{ planet: 'corellia' }, { planet: 'talus' }] },
+  { id: 'naboo', name: 'Naboo system', region: 'Mid Rim', grid: 'O-17', confidence: 'good', zone: 'space_naboo', worlds: [{ planet: 'naboo' }, { planet: 'rori' }] },
+  { id: 'tatoo', name: 'Tatoo system', region: 'Outer Rim', grid: 'R-16', confidence: 'good', zone: 'space_tatooine', worlds: [{ planet: 'tatooine' }] },
+  { id: 'kashyyyk', name: 'Kashyyyk system', region: 'Mid Rim', grid: 'P-9', confidence: 'good', zone: 'space_kashyyyk', worlds: [{ planet: 'kashyyyk' }] },
+  { id: 'dathomir', name: 'Dathomir system', region: 'Outer Rim', grid: 'O-6', confidence: 'good', zone: 'space_dathomir', worlds: [{ planet: 'dathomir' }] },
+  { id: 'yavin', name: 'Yavin system', region: 'Outer Rim', grid: 'P-6', confidence: 'good', zone: 'space_yavin4', worlds: [{ planet: 'yavin4' }] },
+  { id: 'endor', name: 'Endor system', region: 'Outer Rim', grid: 'H-16', confidence: 'good', zone: 'space_endor', worlds: [{ planet: 'endor' }] },
+  { id: 'dantooine', name: 'Dantooine system', region: 'Outer Rim', grid: 'L-4', confidence: 'fair', zone: 'space_dantooine', worlds: [{ planet: 'dantooine' }] },
+  { id: 'karthakk', name: 'Karthakk system', region: 'Outer Rim', grid: 'N-18', confidence: 'ours', note: 'Placed by us: the world is canon, its square is not.', zone: 'space_lok', worlds: [{ planet: 'lok' }] },
+  { id: 'kessel', name: 'Kessel system', region: 'Outer Rim', grid: 'T-10', confidence: 'good', zone: 'space_light1', worlds: [{ planet: 'space_light1' }] },
+  { id: 'ord_mantell', name: 'Ord Mantell system', region: 'Mid Rim', grid: 'L-7', confidence: 'good', zone: 'space_ord_mantell', worlds: [{ planet: 'space_ord_mantell' }] },
+  { id: 'mustafar', name: 'Mustafar system', region: 'Outer Rim', grid: 'L-19', confidence: 'good', zone: null, worlds: [{ planet: 'mustafar', noOrbit: 'There is no orbit over Mustafar to fly: it is reached by travelling there.' }] },
+  { id: 'deep_space', name: 'Deep Space', region: 'Unknown Regions', grid: null, at: { col: -2, row: 12 }, confidence: 'invented', note: 'Made up: the Unknown Regions, west of the grid.', zone: 'space_heavy1', worlds: [{ planet: 'space_heavy1' }] },
   // The sandbox is a world of our own with no place in the galaxy; it is drawn only once it exists.
   { id: 'sandbox', name: 'Sandbox', grid: null, at: { col: -2, row: 16 }, confidence: 'invented', note: 'Made up: a quiet corner of our own.', zone: 'space_sandbox', worlds: [{ planet: 'space_sandbox' }] },
 ];
@@ -79,6 +84,19 @@ export const GALAXY_LEFT_OUT: readonly string[] = ['gallery', 'dungeon1', 'canyo
   'kashyyyk_early', 'tuskan_raid_encounter', 'taanab', '09', 'simple', 'floratest', 'rivertest', 'terrain_test',
   'watertabletest', 'creature_test', 'godclient_test', 'cinco_city_test_m5', 'endor_asommers', 'umbra', 'otoh_gunga', 'tutorial',
   '10', '11', 'test_wearables', 'character_farm', 'runtimerules', 'space_npe_falcon', 'space_npe_falcon_2', 'space_npe_falcon_3'];
+
+/** Worlds in no system here that canon has a place for all the same: an early or an unreleased piece of one that is in one, or a name of its own. */
+const REGIONS: Readonly<Record<string, GalaxyRegion>> = { taanab: 'Inner Rim', adventure2: 'Outer Rim', adventure1: 'Outer Rim', kashyyyk_early: 'Mid Rim', tuskan_raid_encounter: 'Outer Rim', otoh_gunga: 'Mid Rim' };
+const regions = new Map<string, string>();
+/** Which part of the galaxy a world lies in, by its PLANETS id, or a space zone's: '' for one of our own, a test or a box of copies. */
+export function regionOf(planet: string): string {
+  let r = regions.get(planet);
+  if (r === undefined) {
+    r = systemOf(planet)?.region ?? REGIONS[planet] ?? '';
+    regions.set(planet, r);
+  }
+  return r;
+}
 
 /**
  * Invented: how the galaxy is laid out, in the map's own units (one unit is one metre to three, and

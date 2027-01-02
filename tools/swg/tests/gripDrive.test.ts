@@ -9,6 +9,7 @@
 // with the switch off nothing of it runs. The view stands where the hull goes, points where the mouse does, and lets go cleanly.
 // Nothing is game data: boxes of the game's sizes, invented ground, round numbers.
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
 import { Physics, RAPIER } from '../../../src/core/physics.ts';
 import { Vehicle, specFor, type DriveInput, type VehicleSpec } from '../../../src/vehicles/vehicle.ts';
@@ -332,7 +333,7 @@ console.log('--- the view');
 }
 {
   const st = newCloseView(), c = newCloseInput(), at = newClosePlace(), open = { clear: () => 1, ground: () => -Infinity };
-  Object.assign(c, { dt: 1 / 60, pod: true, x: 10, z: 20, low: 5, heading: 0, way: 0, turning: 0, bank: 0, pitch: 0, speed: 0, top: 130, cap: 166, gain: 0, boosting: false, dip: 0, landed: 0, scraped: 0, rough: 0, loose: 0, lift: 0, distance: 7, look: Number.NaN });
+  Object.assign(c, { dt: 1 / 60, pod: true, x: 10, z: 20, low: 5, heading: 0, way: 0, turning: 0, bank: 0, pitch: 0, more: 0, rear: 0, speed: 0, top: 130, cap: 166, gain: 0, boosting: false, dip: 0, landed: 0, scraped: 0, rough: 0, loose: 0, lift: 0, distance: 7, look: Number.NaN });
   stepCloseView(st, c, Number.NaN, open, at);
   const V = CLOSE_VIEW.pod;
   ok(Math.abs(at.ez - (20 - V.behind * V.back)) < 1e-9 && Math.abs(at.ey - (5 + V.over * V.high + 0.4)) < 1e-9 && at.fov === V.fov, `it stands ${r1(V.behind * V.back)} m behind and ${r1(V.over * V.high + 0.4)} over, ${V.fov} degrees wide`);
@@ -356,6 +357,46 @@ console.log('--- the view');
   stepCloseView(st, c, 1, { clear: () => 0.3, ground: () => 30 }, at);
   for (let k = 0; k < 60; k++) stepCloseView(st, c, 1, { clear: () => 0.3, ground: () => at.ey - 0.2 }, at);
   ok(at.reach < far * 0.35, 'a wall behind it brings it in');
+}
+{
+  // A landspeeder: U puts it in racing mode and out of it on the move, and the view goes over to the other place and never there at once.
+  const open = { clear: () => 1, ground: () => -Infinity };
+  for (const hz of [60, 144]) {
+    for (const [what, more, cap] of [['racing mode taken', 0, 100], ['and left', 2.3, 60]] as const) {
+      const st = newCloseView(), c = newCloseInput(), at = newClosePlace();
+      const travels = what === 'racing mode taken';
+      Object.assign(c, { dt: 1 / hz, pod: false, x: 0, z: 0, low: 1, heading: 0, way: 0, turning: 0, bank: 0, pitch: 0, more: travels ? 2.3 : 0, rear: 2.6, speed: 44, top: 100, cap: travels ? 60 : 100, gain: 0, boosting: false, dip: 0, landed: 0, scraped: 0, rough: 0, loose: 0, lift: 0, distance: 7, look: Number.NaN });
+      for (let k = 0; k < hz * 3; k++) stepCloseView(st, c, Number.NaN, open, at);
+      const from = { y: at.ey, z: at.ez, fov: at.fov };
+      c.more = more;
+      c.cap = cap;
+      let most = 0;
+      for (let k = 0; k < hz * 3; k++) {
+        const y = at.ey, z = at.ez;
+        stepCloseView(st, c, Number.NaN, open, at);
+        most = Math.max(most, Math.hypot(at.ey - y, at.ez - z));
+      }
+      const all = Math.hypot(at.ey - from.y, at.ez - from.z);
+      ok(all > 1 && most < all * (7 / hz), `${what} at ${hz} frames a second: the view goes ${all.toFixed(2)} m, and never more than ${(most * 100).toFixed(1)} cm of it in a frame`);
+    }
+  }
+}
+{
+  // The wheel drawn in behind a pod whose cockpit trails six metres behind its middle: the view stays behind it, and stands where it stood from the start on.
+  const st = newCloseView(), c = newCloseInput(), at = newClosePlace(), open = { clear: () => 1, ground: () => -Infinity };
+  Object.assign(c, { dt: 1 / 60, pod: true, x: 0, z: 0, low: 1, heading: 0, way: 0, turning: 0, bank: 0, pitch: 0, more: 0, rear: 6, speed: 0, top: 130, cap: 166, gain: 0, boosting: false, dip: 0, landed: 0, scraped: 0, rough: 0, loose: 0, lift: 0, distance: 7, look: Number.NaN });
+  stepCloseView(st, c, Number.NaN, open, at);
+  const V = CLOSE_VIEW.pod;
+  ok(Math.abs(at.ez + V.behind * V.back) < 1e-9, 'a long pod is seen from where any is');
+  c.distance = 1;
+  stepCloseView(st, c, Number.NaN, open, at);
+  ok(at.ez < -6 - V.clear + 1e-9 && at.ez > -6 - V.clear - 0.01, `the wheel drawn in brings the view to ${V.clear} m behind its cockpit and no nearer (${at.ez.toFixed(1)})`);
+  c.rear = 30;
+  c.distance = 7;
+  stepCloseView(st, c, Number.NaN, open, at);
+  ok(Math.abs(at.ez + V.behind * V.back) < 1e-6, 'and nothing holds it off further than it stands by itself');
+  const src = readFileSync(new URL('../../../src/main.ts', import.meta.url), 'utf8');
+  ok(/c\.rear = Math\.max\(0, -Math\.min\(box\.min\[2\], box\.max\[2\]\)\);/.test(src), "the hull's own end is handed to it");
 }
 tuneRace({ handling: 'lag', chase: 'trail' });
 console.log(`\n${checks} checks`);
