@@ -16,6 +16,7 @@ import {
   chainPoint,
   clipLinks,
   cockpitYawStep,
+  pilotUnseen,
   frameAt,
   frameFileName,
   isEyeHardpoint,
@@ -204,7 +205,16 @@ ok(nearV(viewEye([1, 2, 3], mirroredOffset([0, 0.14, 0.1]), 0.5), [1, 2.07, 3.05
 
 // Where a frame hangs: the N-1's 0.3 m back, under its painted window; every other as its file has it.
 ok(nearV(frameAt('assets-private/ships/naboo_starfighter_cockpit_cockpit.glb'), [0, 0, -0.3], 1e-12) && nearV(frameAt('xwing_cockpit_cockpit.glb'), [0, 0, 0]) && nearV(frameAt(null), [0, 0, 0]), "the Naboo N-1's frame hangs 0.3 m back of where its file has it, any other where its own has it");
-ok(Object.values(COCKPIT_FRAME_AT).every((p) => p.length === 3 && p.every((n) => Math.abs(n) <= 0.5)), 'no frame is moved more than half a metre: past that it is another hull it was made for');
+ok(Object.entries(COCKPIT_FRAME_AT).every(([k, p]) => p.length === 3 && (k.includes(' ') || p.every((n) => Math.abs(n) <= 0.5))), 'no frame is moved more than half a metre for every hull that wears it: past that it is another hull it was made for');
+// A frame SOE gave to a hull it was not made for hangs in that hull alone elsewhere.
+ok(nearV(frameAt('assets-private/ships/xwing_cockpit_cockpit.glb', 'assets-private/ships/twing_body.glb'), [0, -0.2, 0]) && nearV(frameAt('xwing_cockpit_cockpit.glb', 'assets-private/ships/xwing_body.glb'), [0, 0, 0]), "the X-wing's frame hangs 0.2 m down in the T-wing, and in the X-wing where it was made to");
+ok(nearV(frameAt('hutt_fighter_light_cockpit_cockpit.glb', 'snowspeeder_ship.glb'), [0, -0.6, -2]) && nearV(frameAt('hutt_fighter_light_cockpit_cockpit.glb', 'hutt_fighter_light_body_s01.glb'), [0, 0, 0]), "the Hutt fighter's hangs under the snowspeeder's own windows, and in its own hull where it was made to");
+ok(nearV(frameAt('naboo_starfighter_cockpit_cockpit.glb', 'naboo_n1.glb'), [0, 0, -0.3]), "a hull with no row of its own takes the frame's");
+{
+  const cockpit = { file: 'hutt_fighter_light_cockpit_cockpit.glb' };
+  const unseen = (source: string, file: string, c: unknown): boolean => pilotUnseen({ source, file, cockpit: c });
+  ok(unseen('ship', 'assets-private/ships/droid_fighter.glb', cockpit) && unseen('ship', 'lambda.glb', null) && !unseen('ship', 'xwing_body.glb', cockpit) && !unseen('gallery', 'snowspeeder.glb', null), 'nobody is to be seen in the droid fighter, which has no room for its cockpit, nor in a ship with none; in any other ship, and on a speeder, they are');
+}
 
 // The seat rule: the eyes on the eye leave no cushion to place the body by; the cushion rule keeps the measured one.
 ok(seatDropUsed(0.7, 'eyes') === null && seatDropUsed(0.7, 'cushion') === 0.7 && seatDropUsed(null, 'cushion') === null, "the 'eyes' rule places by no cushion, the 'cushion' rule by the one measured");

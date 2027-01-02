@@ -375,6 +375,9 @@ export function controlsActions(dev: boolean): Action[] {
  */
 export const FIGHT_ACTIONS: readonly Action[] = ['attack', 'altAttack', 'altFire', 'block', 'saberThrow', 'saberStyle', 'slot1', 'slot2', 'slot3', 'slot4', 'slot5', 'slot6', 'grappleFire'];
 
+/** What a body hears whose hands are a ship's (`Player.atControls`): no key held and none pressed. Only what a body's own frame reads is answered. */
+export const NO_KEYS = { held: () => false, pressedAction: () => false } as unknown as Input;
+
 /** The four actions that move: the keys a Ctrl held with is cancelled while the pointer is locked. */
 const MOVE_ACTIONS: readonly Action[] = ['forward', 'back', 'left', 'right'];
 

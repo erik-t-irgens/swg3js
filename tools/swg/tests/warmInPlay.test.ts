@@ -440,7 +440,9 @@ const { plainFile } = await import('./listedPictures.ts');
       const inside = w.linings as Any[];
       const metal = ['plate', 'belly', 'nose'].map((n) => w.group.getObjectByName(n));
       const lined = (): boolean[] => inside.map((q: Any) => q.visible);
-      ok(inside.length > 0 && inside.every((q: Any) => metal.some((m) => q.geometry === m.geometry && q.parent === m.parent && q.position.equals(m.position)) && q.geometry !== skin.geometry && q.material.side === THREE.BackSide && !q.castShadow && q.userData.noCollider && q.userData.shared), `the metal round it has its inside drawn, dark, casting nothing and nothing to walk into (${inside.length} parts)`);
+      /** A part's own shape, whatever of it is left out while somebody flies (the next part). */
+      const wholeOf = (m: Any): Any => w.cockpitCuts.find((c: Any) => c.mesh === m)?.whole ?? m.geometry;
+      ok(inside.length > 0 && inside.every((q: Any) => metal.some((m) => q.geometry === wholeOf(m) && q.parent === m.parent && q.position.equals(m.position)) && q.geometry !== skin.geometry && q.material.side === THREE.BackSide && !q.castShadow && q.userData.noCollider && q.userData.shared), `the metal round it has its inside drawn, dark, casting nothing and nothing to walk into (${inside.length} parts)`);
       ok(lined().every(Boolean), 'flown and seen from outside, it shows');
       w.setFromSeat(true);
       ok(!lined().some(Boolean) && pane.visible, "from the pilot's own seat it does not: they look out over the hull as before");
@@ -458,6 +460,55 @@ const { plainFile } = await import('./listedPictures.ts');
       ok(alike(plain) && read(plain.group).unmade.length === 0, `painted from the seat, the pane takes the paint with the skin, prepared as it is drawn (${read(plain.group).unmade.join(', ') || 'none otherwise'})`);
       await quiet(() => garage.refit(plain, fitted(0), prepare));
       ok(!plain.paint.custom && plain.paintedWindows[0].pane.material === stock && read(plain.group).unmade.length === 0, `put back to stock, it wears its own again (${read(plain.group).unmade.join(', ') || 'none otherwise'})`);
+    }
+
+    // ---- 7. what of the hull stands in the cockpit ------------------------------------------------------------------------
+    // The same ship with a shelf of its own across the pilot's lap, over the cushion of the cockpit, and a hull one looks through.
+    {
+      files.shelved = () => files.flyer().add(box('shelf', [0.5, 0.02, 0.4], [0, 1.52, 1.1], std()));
+      const shelved: Any = { ...flyer, id: 'shelved', file: 'shelved' };
+      const s = await quiet(() => garage.spawn(shelved, physics, new THREE.Scene(), 0, 0, 0, 0, 'ship', undefined, { prepare }));
+      const shelf = s.group.getObjectByName('shelf');
+      const tris = (o: Any): number => (o.geometry.getIndex()?.count ?? o.geometry.getAttribute('position').count) / 3;
+      const whole = tris(shelf);
+      const at = shelf.geometry.getAttribute('position');
+      ok(s.cockpitCuts.some((c: Any) => c.mesh === shelf) && whole === 12, 'a part of the hull with faces between the pilot and their cockpit is known for one');
+      s.setGlassClear(true);
+      ok(tris(shelf) < whole && shelf.geometry.getAttribute('position') === at && read(s.group).unmade.length === 0, `flown, those faces are not drawn: the same points under a shorter index (${whole} triangles, ${tris(shelf)} drawn)`);
+      s.setGlassClear(false);
+      ok(tris(shelf) === whole, 'left, the hull is whole');
+      const { inCockpit } = (await load('vehicles/cockpitShell.ts')) as Any;
+      const eye = [0, 1, 0];
+      /** A level patch of `r` metres round the way ahead, `y` high, drawn from above or from below. */
+      const patch = (y: number, r: number, up = true, z = 0.3): number[] => { const f = [-r, y, z - r, -r, y, z + r, r, y, z + r, -r, y, z - r, r, y, z + r, r, y, z - r]; return up ? f : [3, 4, 5, 0, 1, 2, 6, 7, 8, 12, 13, 14, 9, 10, 11, 15, 16, 17].map((k) => f[k]); };
+      const marks = (t: number[], frame = patch(0.2, 1), shut = false): string => inCockpit([t], frame, eye, shut)[0].join('');
+      ok(marks(patch(0.6, 0.2)) === '11' && marks(patch(0.6, 0.2, false)) === '00', 'a face over the floor of the cockpit that looks at the pilot is in it; one drawn from below alone is not seen, and stays');
+      ok(marks(patch(0.28, 0.2)) === '00' && marks(patch(0.1, 0.2)) === '00', 'one just over the floor is skin the floor came out through, and one under it is hidden already');
+      ok(marks(patch(0.6, 0.2), patch(0.2, 0.01, true, 3)) === '00' && marks(patch(-1.4, 0.2), patch(-2, 3)) === '00', 'with nothing of the cockpit behind it a face is the ship seen past the cockpit, and two metres off it is no part of it');
+      const far = patch(0.2, 0.01, true, 3);
+      ok(marks(patch(0.6, 0.2), far, true) === '11' && marks(patch(0.6, 0.2, false), far, true) === '00' && marks(patch(-1.4, 0.2), far, true) === '00', 'but of a hull shut round its pilot it is a ledge hanging in the sky, and goes; not one drawn from below, nor one past the canopy');
+    }
+    // A hull with no room for its cockpit: drawn to its own pilot's eye alone, and the hull to every other.
+    {
+      const { HULLS_LINED } = (await load('vehicles/cockpitSeat.ts')) as Any;
+      files['droid_fighter.glb'] = files.flyer;
+      files['a_havoc_nyms.glb'] = files.flyer;
+      const d = await quiet(() => garage.spawn({ ...flyer, id: 'droid', file: 'droid_fighter.glb' }, physics, new THREE.Scene(), 0, 0, 0, 0, 'ship', undefined, { prepare }));
+      const shown = (o: Any): boolean => { for (let p = o; p; p = p.parent) if (!p.visible) return false; return true; };
+      const seen = (): string => { const got = new Set<string>(); d.group.traverse((o: Any) => { if (o.isMesh && shown(o)) got.add(o.userData.cockpit ? 'cockpit' : 'hull'); }); return [...got].sort().join(); };
+      const fly = (on: boolean): void => { d.onUpdate(1 / 60, d, on ? {} : null); };
+      fly(true);
+      const outside = seen();
+      d.setFromSeat(true);
+      ok(d.cockpitFrame !== null && d.eyeSeat && d.eyeSource === 'hp:camera' && outside === 'hull' && seen() === 'cockpit' && read(d.group).unmade.length === 0, `the droid fighter's cockpit is there from its own seat, with the hull out of the way, and from nowhere else (${seen()}; ${outside}), all prepared as it is drawn`);
+      fly(false);
+      ok(seen() === 'hull', 'and left from the seat the droid stands there by itself again');
+      const h = await quiet(() => garage.spawn({ ...flyer, id: 'havoc', file: 'a_havoc_nyms.glb' }, physics, new THREE.Scene(), 0, 0, 0, 0, 'ship', undefined, { prepare }));
+      const dark = (): boolean[] => h.linings.map((q: Any) => q.visible);
+      h.setGlassClear(true);
+      ok(HULLS_LINED.has('a_havoc_nyms.glb') && h.panes.length === 1 && dark().length === 3 && dark().every(Boolean) && read(h.group).unmade.length === 0, 'a hull one looks right through has its metal dark inside behind its glass, for whoever looks in');
+      h.setFromSeat(true);
+      ok(!dark().some(Boolean), 'and never from the seat');
     }
 
     const theirs = await quiet(() => garage.visualParts(flyer, { fit: painted, prepare }));

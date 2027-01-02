@@ -174,6 +174,9 @@ function use(T: Any, how: How): Seen {
     pos: me.pos,
     worldPos: how.where === 'aboard' ? new THREE.Vector3().applyMatrix4(hull) : me.pos,
     mounted: how.where === 'mounted' ? mine : null,
+    // The player's own answers, which the code before asked `mounted` for: nobody is at a ship's controls in these.
+    driving: how.where === 'mounted',
+    atControls: false,
     aboard: how.where === 'aboard' ? { vehicle: mine, physics: {}, frame: () => hull } : null,
     saberBlades: [],
     blocks: 0,

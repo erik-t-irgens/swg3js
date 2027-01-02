@@ -13,6 +13,8 @@
 // (its own shader, so its own mesh) it can be told by its shape: every face of the part, and no more, is what the pilot's eye
 // meets through the frame's openings (`paintedWindows`). Those parts are the ship's windows, and are treated as its glass is.
 // Where one part holds window and metal both, a triangle of it can hold both too, and nothing here can tell them apart.
+//
+// The other way about, a hull may have faces of its own inside the cockpit, which nobody saw for the same reason (`inCockpit`).
 import * as THREE from 'three';
 
 /** The numbers of `outermostShell`'s rule, set by looking at the ships from outside, with their pilots in them. */
@@ -237,6 +239,56 @@ export function paintedWindows(parts: readonly ArrayLike<number>[], frame: Array
       if (!met) return false;
     }
     return t.length > 0;
+  });
+}
+
+/** How near the pilot's eye a face of the hull is in the cockpit, metres: a canopy's own frame is further, or has nothing of the cockpit behind it. */
+const IN_COCKPIT = 1;
+/** The same for a hull that is shut round its pilot: its canopy's ledges, and not the guns beside them. */
+const IN_SHUT = 2;
+/** A face that reaches less far than this, metres along the three axes together, is asked at its middle alone: most of a canopy's are. */
+const SMALL = 0.5;
+const MIDDLE: [number, number][] = [[1 / 3, 1 / 3]];
+
+/**
+ * Which faces of a hull's solid `parts` stand in its cockpit, 1 for each triangle of each: those the pilot's eye meets on their
+ * drawn side, within reach of it, before anything of the `frame` and with the frame behind them, a large one asked at places all
+ * over it. A frame just behind a face is no cockpit it stands in but a frame that comes out through the skin there (`outMost`).
+ * The V-wing's hull has four such faces, two flat rails beside the pilot's thighs, and no other hull has any.
+ *
+ * `shut`: a hull whose windows are paint and stay so. Of its canopy the pilot meets the ledges round the panes alone, strips that
+ * hang in an open sky, so with nothing of the frame behind it a face goes too, as far as the canopy reaches.
+ */
+export function inCockpit(parts: readonly ArrayLike<number>[], frame: ArrayLike<number>, eye: ArrayLike<number>, shut = false): Uint8Array[] {
+  const most = shut ? IN_SHUT : IN_COCKPIT;
+  const clear = shut ? 0 : SHELL_RULE.outMost;
+  const d = new Float64Array(3);
+  const n = new Float64Array(3);
+  const box = new Float64Array(6);
+  return parts.map((t) => {
+    const marks = new Uint8Array(t.length / 9);
+    for (let i = 0; i < t.length; i += 9) {
+      if (!facing(t, i, n)) continue;
+      if ((eye[0] - t[i]) * n[0] + (eye[1] - t[i + 1]) * n[1] + (eye[2] - t[i + 2]) * n[2] <= 0) continue;
+      reach(t, i, 0, box);
+      const places = box[3] - box[0] + box[4] - box[1] + box[5] - box[2] > SMALL ? PLACES : MIDDLE;
+      const stands = places.some(([u, v]) => {
+        for (let c = 0; c < 3; c++) d[c] = t[i + c] + (t[i + 3 + c] - t[i + c]) * u + (t[i + 6 + c] - t[i + c]) * v - eye[c];
+        const l = Math.sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+        if (l > most) return false;
+        for (let c = 0; c < 3; c++) d[c] /= l;
+        let behind = Infinity;
+        for (let j = 0; j < frame.length; j += 9) {
+          const m = meets(frame, j, eye[0], eye[1], eye[2], d);
+          if (!(m > 0.001 && m < behind)) continue;
+          if (m < l + clear) return false;
+          behind = m;
+        }
+        return shut || behind < Infinity;
+      });
+      if (stands) marks[i / 9] = 1;
+    }
+    return marks;
   });
 }
 

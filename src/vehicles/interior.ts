@@ -15,6 +15,8 @@ import { sharedImages, type PictureHold } from '../world/sharedImages';
 import { surfaces } from '../world/surfaces';
 import { LIFT_CELL, liftStops, stopAt, type LiftStop } from '../world/lifts';
 import { BRIDGE_ROOM } from './garageShips.ts';
+import { EYE_OVER_PELVIS, SEATED_PELVIS_FALLBACK } from './cockpitSeat.ts';
+import { shapeFromOutside } from './roomCut.ts';
 import type { Vehicle } from './vehicle';
 import { cellIndexOf, cellNameOf, ownCellIndex } from './cells.ts';
 import { markSeeInside } from '../sky/air/airHazeMath.ts';
@@ -44,6 +46,12 @@ export interface RoomLight {
   distance: number;
   /** The room the light belongs to, for keeping its glow inside that room; absent on the world-space copies `roomLights` returns. */
   cell?: number;
+}
+
+/** The chair a ship with rooms is flown from, in the hull's frame: where its pilot's hips go, and the way they face. */
+export interface PilotSeat {
+  readonly hips: THREE.Vector3;
+  readonly heading: number;
 }
 
 /**
@@ -121,6 +129,7 @@ const inverse = new THREE.Matrix4();
 const localA = new THREE.Vector3();
 const localB = new THREE.Vector3();
 const sizeTmp = new THREE.Vector3();
+const UP = new THREE.Vector3(0, 1, 0);
 export { LIFT_CELL };
 
 export class ShipInterior {
@@ -137,8 +146,17 @@ export class ShipInterior {
   private colliders: RAPIER.Collider[] = [];
   /** The room nodes, to show only from inside when they are part of the hull model (a room drawn through the hull's skin looks wrong from outside). */
   private readonly rooms: THREE.Object3D[] = [];
-  /** Where the pilot stands to take the controls, in the hull's frame: the front of the bridge, when the rooms have one. */
+  /** The parts of them that stand out through the hull, each as it is and as it is drawn from outside (`cutRooms`): without that, or not at all. */
+  private readonly cuts: { readonly mesh: THREE.Mesh; readonly whole: THREE.BufferGeometry; readonly within: THREE.BufferGeometry | null }[] = [];
+  /** Every room's box, for asking once a frame whether the eye is in one. */
+  private readonly boxes: THREE.Box3[] = [];
+  /** Somebody is aboard, and the eye is out of every room: what was last shown by. */
+  private shown = false;
+  private eyeOut = false;
+  /** Where the pilot stands to take the controls, in the hull's frame: by the pilot's chair, else the front of the bridge, when the rooms have one. */
   pilotSpot: THREE.Vector3 | null = null;
+  /** The pilot's chair among the rooms' furniture, which whoever has the controls sits in; null where the ship has none, and they stand. */
+  pilotSeat: PilotSeat | null = null;
   /** The escape hatches among the rooms' furniture, each its box in the hull's frame: E beside one leaves the ship. */
   readonly hatches: THREE.Box3[] = [];
   /** The room each of them is in, by its index. */
@@ -224,6 +242,7 @@ export class ShipInterior {
     if (b) this.bounds.set(new THREE.Vector3(b.min[0], b.min[1], b.min[2]), new THREE.Vector3(b.max[0], b.max[1], b.max[2]));
     else this.bounds.copy(measured);
     this.bounds.expandByScalar(1.5);
+    this.boxes.push(...cellBoxes.values());
     this.cells = Math.max(cellBoxes.size, (def.cells ?? []).filter((c) => c.index > 0).length);
     // The entry: a spot on the floor of the first room (an entry, lobby or airlock by name when
     // there is one, else the lowest-numbered), found in the room's own physics.
@@ -267,10 +286,14 @@ export class ShipInterior {
   }
 
   /**
-   * The pilot's place: the front of the bridge (a cell named for it; the Star Destroyer's is its `commandeck`), so the controls can be
-   * taken there. Rooms without a bridge have none, and the ship is flown from its seat outside.
+   * The pilot's place. First SOE's own chair, where the rooms have it (`isPilotChair`, hung with their furniture): its pilot sits in
+   * it and looks out from there, and takes the controls from the clear floor behind it. Else the front of the bridge (a cell
+   * named for it; the Star Destroyer's is its `commandeck`), standing, which is a guess: where a bridge has two decks or a wall in
+   * front, as the gunships' and the Decimator's have, it is a wall one looks at. Rooms with neither have none, and the ship is flown
+   * from its seat outside.
    */
   private findPilotSpot(): void {
+    if (this.findPilotSeat()) return;
     const boxes = new Map<number, THREE.Box3>();
     const names = new Map<number, string>();
     this.group.traverse((o) => {
@@ -294,6 +317,38 @@ export class ShipInterior {
     this.host.cockpit = [spot.x, spot.y + 1.55, spot.z];
     this.host.eyeSource = 'bridge';
     console.info(`ship interior: the controls are at the front of "${names.get(bridge)}", ${spot.toArray().map((n) => n.toFixed(1)).join(',')}`);
+  }
+
+  /** The pilot's chair among the furniture: the seat, the floor beside it and the seated eyes; false where there is none. */
+  private findPilotSeat(): boolean {
+    let chair: THREE.Object3D | null = null;
+    this.group.traverse((o) => {
+      if (o.userData.pilotChair) chair ??= o;
+    });
+    const node = chair as THREE.Object3D | null;
+    if (!node) return false;
+    const inv = new THREE.Matrix4().copy(this.host.group.matrixWorld).invert();
+    const at = node.getWorldPosition(new THREE.Vector3()).applyMatrix4(inv);
+    const ahead = new THREE.Vector3(0, 0, 1).transformDirection(new THREE.Matrix4().multiplyMatrices(inv, node.matrixWorld));
+    const heading = Math.atan2(ahead.x, ahead.z);
+    // The chair's own `player` point is the sitter's hips, as a vehicle's is.
+    let hips: THREE.Vector3 | null = null;
+    node.traverse((o) => {
+      if (!hips && hardpointNameOf(o) === 'player') hips = o.getWorldPosition(new THREE.Vector3()).applyMatrix4(inv);
+    });
+    const seat = (hips as THREE.Vector3 | null) ?? at.clone().add(localA.set(0, SEATED_PELVIS_FALLBACK[1], 0));
+    this.pilotSeat = { hips: seat, heading };
+    // Behind the chair, a step from it, on the deck it stands on and in its room; a cockpit too close for that is stood up in where the chair is.
+    const behind = at.clone().addScaledVector(ahead.setY(0).normalize(), -0.9);
+    const near = new THREE.Box3(new THREE.Vector3(at.x - 1.8, at.y - 0.2, at.z - 1.8), new THREE.Vector3(at.x + 1.8, at.y + 1, at.z + 1.8));
+    const room = this.cellBoxes.get(cellIndexOf(node));
+    this.pilotSpot = this.findSpot(room ? near.intersect(room) : near, behind) ?? at.clone().add(localA.set(0, 0.15, 0));
+    const [x, y, z] = EYE_OVER_PELVIS;
+    const eye = new THREE.Vector3(x, y, z).applyAxisAngle(UP, heading).add(seat);
+    this.host.cockpit = [eye.x, eye.y, eye.z];
+    this.host.eyeSource = 'chair';
+    console.info(`ship interior: the controls are at the pilot's chair, ${at.toArray().map((n) => n.toFixed(1)).join(',')}, taken from ${this.pilotSpot.toArray().map((n) => n.toFixed(1)).join(',')}`);
+    return true;
   }
 
   private findHatches(): void {
@@ -461,6 +516,10 @@ export class ShipInterior {
     if (!meshes.length) return null;
     const interior = new ShipInterior(vehicle, vehicle.group, vehicle.group, meshes, def, gravity, false);
     interior.rooms.push(...rooms);
+    for (const m of meshes) {
+      const within = m.visible ? shapeFromOutside(m) : m.geometry;
+      if (within !== m.geometry) interior.cuts.push({ mesh: m, whole: m.geometry, within });
+    }
     interior.readHardpointsAndLights(def);
     interior.findPilotSpot();
     interior.findHatches();
@@ -475,12 +534,44 @@ export class ShipInterior {
    * it is: it fits its hull.
    */
   reveal(aboard: boolean): void {
+    this.shown = aboard;
+    this.cutOff(false);
     for (const r of this.rooms) r.visible = aboard;
     // The hull's glass is the game's own solid pane while the rooms are hidden (nothing behind it
     // to see) and clear while someone is aboard, so those outside see them in (the vehicle's own
     // panes, shared with a pilot at the controls).
     this.host.occupied = aboard;
     this.host.setGlassClear(aboard);
+  }
+
+  /**
+   * Told every frame by the view, for whoever is aboard: where the eye is, or null where it is somebody's own eyes in here. Some of
+   * the game's rooms are larger than the ship and stand out through its skin: a lounge on top of the YT-1300, a hall beside the
+   * corvette's neck, the walls of a gunship's bridge. What stands out is for whoever looks from among the rooms; from outside, as
+   * from the view behind the ship, only what lies within the skin is drawn, so a bridge stays lit behind its windows.
+   */
+  seenFrom(eye: THREE.Vector3 | null): void {
+    if (this.shown) this.cutOff(eye !== null && !this.holds(eye));
+  }
+
+  /** What stands out through the hull taken off the rooms, or put back. */
+  private cutOff(out: boolean): void {
+    if (out === this.eyeOut) return;
+    this.eyeOut = out;
+    for (const c of this.cuts) {
+      if (c.within) c.mesh.geometry = out ? c.within : c.whole;
+      else c.mesh.visible = !out;
+    }
+  }
+
+  /** Whether a place in the world is in one of the rooms, by their boxes and a hand's breadth round them. */
+  private holds(world: THREE.Vector3): boolean {
+    const p = localA.copy(world).applyMatrix4(inverse.copy(this.host.group.matrixWorld).invert());
+    for (let i = 0; i < this.boxes.length; i++) {
+      const { min, max } = this.boxes[i];
+      if (p.x > min.x - 0.1 && p.x < max.x + 0.1 && p.y > min.y - 0.1 && p.y < max.y + 0.1 && p.z > min.z - 0.1 && p.z < max.z + 0.1) return true;
+    }
+    return false;
   }
 
   /**
@@ -535,10 +626,13 @@ export class ShipInterior {
     if (this.lights.length) console.info(`ship interior: ${this.lights.length} room lights`);
   }
 
-  /** The `count` room lights nearest a point in the hull's frame, their positions in the world, for the flash pool each frame. */
+  /**
+   * The `count` room lights nearest a point in the hull's frame, their positions in the world, for the flash pool each frame. None while
+   * the eye is outside the ship: a lamp of the pool knows nothing of the hull round it, and lay on its skin in bright white spots.
+   */
   roomLights(near: THREE.Vector3, count: number, out: RoomLight[] = []): RoomLight[] {
     out.length = 0;
-    if (!this.lights.length) return out;
+    if (!this.lights.length || this.eyeOut) return out;
     const sorted = this.lights.map((l) => ({ l, d: l.pos.distanceToSquared(near) })).sort((a, b) => a.d - b.d).slice(0, count);
     this.host.group.updateMatrixWorld(true);
     for (const { l } of sorted) out.push({ pos: l.pos.clone().applyMatrix4(this.host.group.matrixWorld), color: l.color, intensity: l.intensity, distance: l.distance });
@@ -648,7 +742,10 @@ export class ShipInterior {
         if (m.isMesh) m.geometry.dispose();
       });
       this.pictures?.give();
-    } else this.reveal(true);
+    } else {
+      this.reveal(true);
+      for (const c of this.cuts) c.within?.dispose();
+    }
     this.physics.world.free();
     this.colliders = [];
   }

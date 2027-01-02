@@ -289,11 +289,11 @@ export class BountyHunterKit implements Kit {
     return this.fresh && this.hand && !this.fistsWanted ? this.seen : null;
   }
 
-  /** The new gun in hand taken up or put away, and every gun used cooled `dt` seconds on. */
-  private stepHands(ctx: KitContext): void {
+  /** The new gun in hand taken up or put away (put away too by whoever is not on foot), and every gun used cooled `dt` seconds on. */
+  private stepHands(ctx: KitContext, onFoot: boolean): void {
     const { dt, player, cam } = ctx;
     const def = player.equipped.right;
-    const fresh = this.freshOf(def, def ? def.class : player.gunClass);
+    const fresh = onFoot ? this.freshOf(def, def ? def.class : player.gunClass) : null;
     if (fresh !== this.fresh) {
       this.hand?.putAway();
       this.fresh = fresh;
@@ -438,7 +438,7 @@ export class BountyHunterKit implements Kit {
 
   update(ctx: KitContext): void {
     const { dt, input, player, world, effects, physics } = ctx;
-    const onFoot = !player.mounted && !player.eva;
+    const onFoot = !player.driving && !player.eva;
     // K switches the kind of blaster, as it switches the saber styles: the pistol's carries or the rifle's.
     if (input.pressedAction('saberStyle') && onFoot) {
       if (player.equipped.right) this.gunNote = `${player.equipped.right.id} is a ${player.gunClass}; I opens the rack`;
@@ -457,7 +457,9 @@ export class BountyHunterKit implements Kit {
     this.grenadeCooldown = player.stats.grenadeCooldown;
     this.aimStill = player.aiming && !player.moving ? this.aimStill + dt : 0;
 
-    this.stepHands(ctx);
+    this.stepHands(ctx, onFoot);
+    // A charge half built is let go of by whoever gets on something, never fired by it.
+    if (!onFoot) this.charging = null;
     const gun = this.profile(ctx);
     if (gun !== this.lastProfile) {
       this.charging = null;
@@ -489,7 +491,7 @@ export class BountyHunterKit implements Kit {
     // The gadgets in the slots.
     for (let i = 0; i < SLOT_COUNT; i++) {
       const id = this.loadout[i];
-      if (!id || !input.pressedAction(SLOT_ACTIONS[i])) continue;
+      if (!id || player.atControls || !input.pressedAction(SLOT_ACTIONS[i])) continue;
       const g = gadgetById(id);
       if (!g) continue;
       const ready = (this.cds.get(id) ?? 0) <= 0;

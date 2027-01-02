@@ -200,7 +200,7 @@ export class JediKit implements Kit {
     const { dt, input, player, world, cam } = ctx;
     const planet = world.planet;
     const res = this.resource;
-    const onFoot = !player.mounted;
+    const onFoot = !player.driving;
     // Where the player's own sounds are heard, and which blades in the world are the player's: the
     // move machine and the parries know when something happens but not where the body is, and the
     // blades in other hands hum as somebody else's. The figure's world place, not `pos`, because
@@ -350,8 +350,9 @@ export class JediKit implements Kit {
       const id = this.loadout[i];
       if (!id) continue;
       const action = SLOT_ACTIONS[i];
-      const pressed = input.pressedAction(action);
-      const held = input.held(action);
+      // (At a ship's controls no power answers, not even those that do in a saddle.)
+      const pressed = !player.atControls && input.pressedAction(action);
+      const held = !player.atControls && input.held(action);
       switch (id) {
         case 'jump':
           if (onFoot && pressed && player.grounded && !player.swimming && res.value >= 20) {
@@ -437,6 +438,8 @@ export class JediKit implements Kit {
       }
     }
 
+    // And none that is kept up goes on there, where no key could end it.
+    if (player.atControls) this.speedActive = this.protectActive = false;
     // Speed: a toggle that drains while it lasts.
     if (this.speedActive) {
       res.value -= 6 * dt;

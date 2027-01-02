@@ -162,6 +162,23 @@ const treeOk = (defs: Def[]) => defs.every((d, i) => d.parent === null || (typeo
   ok(a[1].owner === 0 && a[2].owner === 0 && a[3].owner === 0, 'every node the base\'s client data produced names the base as its owner');
 }
 
+// ---- 4b. the TIE Aggressor's turret: its barrels name a hardpoint only other turrets' bodies carry, and it has no body ----
+{
+  const base = T('aggressor_weapon_s01');
+  const barrel: Child = { source: 'HOBJ', appearance: 'appearance/tie_aggressor_turret_barrel.apt', hardpoint: 'turretbarrel1', place: null };
+  const make = (baseHas: string[], children: Child[], models: Record<string, string[]> = {}) =>
+    world({ models: { [base]: baseHas, 'appearance/tie_aggressor_turret_barrel.apt': ['muzzle1', 'muzzle2'], ...models }, children: { [base]: children }, templates: { aggressor: base } }).deps;
+  const stock = [{ slot: 'weapon_1', attachment: 'aggressor', hardpoint: 'turretyaw1' }];
+  const r = assembleShip({ hardpoints: ['turretyaw1'] }, [], stock, make(['turretpitch1'], [barrel]));
+  const a: Def[] = r.attachments;
+  ok(a.length === 2 && a[1].file === 'tie_aggressor_turret_barrel.glb' && a[1].parent === 0 && a[1].hardpoint === 'turretpitch1' && a[1].owner === 0 && !r.notes.some((n: string) => n.includes('left off')), 'barrels on a hardpoint nothing carries hang on the point their turret tilts about, and nothing is left off');
+  const sub = expandPart(base, ['turretpitch1'], make(['turretpitch1'], [barrel]), { slot: 'weapon_1', hardpoint: 'turretyaw1', shipHardpoints: ['turretyaw1', 'turretpitch1'] });
+  ok(sub.attachments.length === 1 && sub.attachments[0].parent === null && sub.attachments[0].hardpoint === 'turretpitch1', 'and so they do on that turret swapped in by hand');
+  const bodied = assembleShip({ hardpoints: ['turretyaw1'] }, [], stock, make(['turretpitch1'], [{ source: 'IHOB', appearance: 'appearance/body.apt', hardpoint: 'turretpitch1', place: null }, barrel], { 'appearance/body.apt': [] }));
+  ok(bodied.attachments.length === 2 && bodied.notes.some((n: string) => n.includes('turretbarrel1 carried by nothing, left off')), 'never where a body hangs there already and has no place for them');
+  ok(assembleShip({ hardpoints: ['turretyaw1'] }, [], stock, make([], [barrel])).attachments.length === 1, 'nor on a turret with no such point');
+}
+
 // ---- 5. on/off appearances: found on the ship as a whole, and the booster's ----
 {
   const eng = T('ywing_engine_s01');
@@ -327,7 +344,7 @@ const treeOk = (defs: Def[]) => defs.every((d, i) => d.parent === null || (typeo
   const light = g.find((d) => d.appearance === 'appearance/pod_light.apt')!;
   ok(podIdx >= 0 && g[podIdx].parent === undefined && g[podIdx].hardpoint === 'hull_pod1' && same(g[podIdx].place, [0, 1, 0, 0, 0, 0]) && light.parent === podIdx && light.hardpoint === 'pod_light1', 'expandPart: a by-name child\'s own children hang on it as usual, after it in the list');
   ok(g.every((d, i) => d.parent === undefined || d.parent === null || (typeof d.parent === 'number' && d.parent < i)), 'expandPart: every numbered parent still comes before its child');
-  // Given the ship's hardpoints, one nothing on the ship carries is left off (the TIE Aggressor's barrel).
+  // Given the ship's hardpoints, one nothing on the ship carries is left off.
   const known = expandPart(veng, ['engine_glow1'], byName.deps, { slot: 'engine', shipHardpoints: ['engine1', 'wing1'] });
   ok(known.attachments.length === 1 && known.attachments[0].hardpoint === 'wing1' && known.attachments[0].parent === undefined && known.notes.includes('CHL2 x_pod.iff: hardpoint hull_pod1 carried by nothing on the ship, left off'), 'expandPart with the ship\'s hardpoints: a child none of them carries is left off, the rest by name');
   // The part itself again (the rebel gunship's engine lists its own model as its ONOF on engine_on1).

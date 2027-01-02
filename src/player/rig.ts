@@ -872,7 +872,8 @@ export class CharacterRig {
 
   /**
    * Where a clip puts the skeleton's root at its first frame, in the rig's own frame (a riding
-   * clip's is the pelvis over the vehicle's origin: a speeder bike's 1.16 m up, a chair's 0.5 m).
+   * clip's is the pelvis over the vehicle's origin: a speeder bike's 1.16 m up, a chair's 0.5 m), at the size the figure is
+   * drawn at, its height and all: a gunship pilot's clip is eight metres long, and a tall figure's hips go a metre further.
    * Null when the rig lacks the clip or the clip leaves the root where the bind pose has it.
    */
   rootOffset(clip: string, out: THREE.Vector3): THREE.Vector3 | null {
@@ -883,7 +884,7 @@ export class CharacterRig {
     if (!root) return null;
     const track = a.getClip().tracks.find((t) => t.name === `${root!.name}.position`);
     if (!track || track.values.length < 3) return null;
-    return out.set(track.values[0], track.values[1], track.values[2]).multiplyScalar(this.scale);
+    return out.set(track.values[0], track.values[1], track.values[2]).multiplyScalar(this.root.scale.y);
   }
 
   /**

@@ -102,11 +102,13 @@ export function placeFurniture(node: THREE.Object3D, f: Pick<FurnitureDef, 'plac
  */
 export function furniturePassable(f: Pick<FurnitureDef, 'file' | 'template'>): boolean {
   const t = f.template ?? '';
-  return isSeat(t) || isTableTemplate(t) || /chair|seat|stool/i.test(f.file.replace(/^.*\//, ''));
+  return isSeat(t) || isTableTemplate(t) || isPilotChair(f) || /chair|seat|stool/i.test(f.file.replace(/^.*\//, ''));
 }
 
 /** Whether a piece of a ship's furniture is an escape hatch (`tools/swg/shiphatches.mjs`): the way out beside the ship menu's. */
 export const isEscapeHatch = (f: Pick<FurnitureDef, 'template'>): boolean => /escape_pod_hatch/.test(f.template ?? '');
+/** And whether it is the chair the ship is flown from (the same file): its pilot sits in it. */
+export const isPilotChair = (f: Pick<FurnitureDef, 'template'>): boolean => /\/shipcontrol\/shared_(shipcontrol_|pilot_chair)/.test(f.template ?? '');
 
 /** Signs taking the client's yaw and roll into three's mirrored frame (the V-wing's yaw and the B-wing's roll are the only uses). */
 export const PLACE_SIGN = { yaw: -1, roll: -1 };

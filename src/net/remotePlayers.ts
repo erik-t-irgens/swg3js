@@ -36,6 +36,7 @@ import { newPeerRope, readPeerRope, type PeerRope } from './peerRope.ts';
 import { RECKON_TUNE, newReckonState, readReckon, reckonStepIn, reckonsIn, type ReckonState } from './peerReckon.ts';
 import { nearRidesIn, rideKindOf, RIDE_KIND, type NearRides } from './nearRides.ts';
 import { specFor } from '../vehicles/vehicle.ts';
+import { pilotUnseen } from '../vehicles/cockpitSeat.ts';
 import { sharedClock } from '../world/sharedClock.ts';
 import { listPeerMover, type ShadowMovers } from '../world/shadowCadence.ts';
 import { Group, RAPIER, groups } from '../core/physics.ts';
@@ -240,6 +241,8 @@ interface RemoteVehicle {
   engineShow: EngineShow | null;
   /** A creature they ride (the garage def's `source`), known once the picture is in: a creature to the grapple's rope. */
   mount: boolean;
+  /** A ship nobody is to be seen in (`pilotUnseen`), known once the picture is in: whoever sits in it is not drawn, as their own game does not draw them. */
+  unseen: boolean;
   /** What the ride is to the moving air (`rideKindOf`: nothing, or a speeder's, a pod's, a flyer's or a ship's thrust), known once the picture is in. */
   airKind: number;
   /** The floor its kind flies from (a hull of ours of that kind's own `spec.fly.floor`, `rideFloorOf`), nought for one that does not fly: what the air holds its underside to. */
@@ -270,6 +273,8 @@ interface Remote {
   hello: Hello;
   group: THREE.Group;
   rig: CharacterRig | null;
+  /** The rig has its look on and its shaders built: it may be seen. */
+  dressed: boolean;
   label: THREE.Sprite;
   target: THREE.Vector3;
   heading: number;
@@ -605,7 +610,7 @@ export class RemotePlayers {
     markActor(group);
     const rope = newPeerRope();
     const view: PeerView = { id, name: hello.name, shown: group.visible, group, rig: null, ship: null, shipBox: null, shipTarget: new THREE.Vector3(), shipTargetQ: new THREE.Quaternion(), shipVel: new THREE.Vector3(), shipHeardAt: 0, shipReck: NO_RECKON, shipMount: false, shipDocked: false, hp: 100, maxHp: 100, down: false, low: false, saber: false, saberColor: DEFAULT_PEER_SABER, hands: [], saberThrown: null, hullFrame: null, rope };
-    const remote: Remote = { id, hello, group, rig: null, label, target: new THREE.Vector3(0, -1000, 0), heading: 0, targetQ: null, turned: false, state: 'idle', speed: 0, saber: false, silent: 0, dance: null, vehicle: null, aboard: null, ride: { at: new THREE.Vector3(), q: new THREE.Quaternion(), yaw: 0, first: true }, lookApplied: null, lookPending: null, heldApplied: null, heldModels: [], vel: new THREE.Vector3(), heardAt: 0, jumping: false, hp: 100, maxHp: 100, down: false, headPitch: 0, lookAllowed: false, loco: new PeerLoco(), locoState: null, carryRig: null, carryState: null, carryClip: null, gunClass: -1, pistolCarry: new PeerPistolCarry(), swimSink: new SwimSink(), feet: new FootIk(LOCO_TUNE.ik, makeFootRay), stairs: new StairSense(), saberColor: DEFAULT_PEER_SABER, thrown: null, rope, view };
+    const remote: Remote = { id, hello, group, rig: null, dressed: false, label, target: new THREE.Vector3(0, -1000, 0), heading: 0, targetQ: null, turned: false, state: 'idle', speed: 0, saber: false, silent: 0, dance: null, vehicle: null, aboard: null, ride: { at: new THREE.Vector3(), q: new THREE.Quaternion(), yaw: 0, first: true }, lookApplied: null, lookPending: null, heldApplied: null, heldModels: [], vel: new THREE.Vector3(), heardAt: 0, jumping: false, hp: 100, maxHp: 100, down: false, headPitch: 0, lookAllowed: false, loco: new PeerLoco(), locoState: null, carryRig: null, carryState: null, carryClip: null, gunClass: -1, pistolCarry: new PeerPistolCarry(), swimSink: new SwimSink(), feet: new FootIk(LOCO_TUNE.ik, makeFootRay), stairs: new StairSense(), saberColor: DEFAULT_PEER_SABER, thrown: null, rope, view };
     this.remotes.set(id, remote);
     // Told before the rig is fetched: what hangs on a peer decides for itself how much of them it
     // needs, and a body is made on the first frame they are drawn, not here at the origin.
@@ -765,6 +770,7 @@ export class RemotePlayers {
       remote.group.add(rig.root);
       markActor(rig.root);
       remote.rig = rig;
+      remote.dressed = false;
       // A new rig wears nothing of the old one's: its look goes on afresh, even when the look is the same.
       remote.lookApplied = null;
       remote.lookPending = null;
@@ -784,6 +790,7 @@ export class RemotePlayers {
         rig.root.visible = true;
       }
       if (remote.rig !== rig) return;
+      remote.dressed = true;
       this.onDressed?.(rig.root);
       await this.applyHeld(remote);
       // They died while their rig was still on its way: it lands playing the death clip rather than
@@ -997,7 +1004,7 @@ export class RemotePlayers {
     }
     if (!r.vehicle || r.vehicle.id !== veh.id) {
       this.dropVehicle(r);
-      const rv: RemoteVehicle = { id: veh.id, obj: null, target: new THREE.Vector3(veh.p[0], veh.p[1], veh.p[2]), targetQ: new THREE.Quaternion(veh.q[0], veh.q[1], veh.q[2], veh.q[3]), pose: veh.pose ?? null, role: veh.role, vel: new THREE.Vector3(), heardAt: 0, reck: newReckonState(), reckoned: false, sentVel: new THREE.Vector3(), wings: null, wingsWant: veh.w === 1, wingsMoved: false, landed: veh.landed === 1, dock: null, size: null, box: null, build: null, paint: null, fit: null, busy: null, want: null, gait: null, engineShow: null, mount: false, airKind: 0, airFloor: 0 };
+      const rv: RemoteVehicle = { id: veh.id, obj: null, target: new THREE.Vector3(veh.p[0], veh.p[1], veh.p[2]), targetQ: new THREE.Quaternion(veh.q[0], veh.q[1], veh.q[2], veh.q[3]), pose: veh.pose ?? null, role: veh.role, vel: new THREE.Vector3(), heardAt: 0, reck: newReckonState(), reckoned: false, sentVel: new THREE.Vector3(), wings: null, wingsWant: veh.w === 1, wingsMoved: false, landed: veh.landed === 1, dock: null, size: null, box: null, build: null, paint: null, fit: null, busy: null, want: null, gait: null, engineShow: null, mount: false, unseen: false, airKind: 0, airFloor: 0 };
       r.vehicle = rv;
       r.ride.first = true;
       void this.bringVehicle(r, rv);
@@ -1063,6 +1070,7 @@ export class RemotePlayers {
       rv.gait = gait;
       // A creature they ride (the very test `Garage` sets `spec.animal` by): a creature to the grapple's rope, as every mount is.
       rv.mount = def.source === 'creature';
+      rv.unseen = pilotUnseen(def);
       rv.airKind = rideKindOf(def);
       // The floor its kind flies from, as a hull of ours of that kind is specified (`specFor`'s own `fly.floor`): the air
       // takes a ship or a flyer of theirs to hold itself up only above it, as `aboveFloor` takes a hull of ours.
@@ -1305,6 +1313,8 @@ export class RemotePlayers {
         else r.ride.first = true;
       } else r.ride.first = true;
       const rig = r.rig;
+      // In a ship nobody is to be seen in, its pilot is not.
+      if (rig && r.dressed) rig.root.visible = !(rv?.unseen && rv.role === 'ride');
       // Wave 3: the drop the feet put on the figure's root last frame comes off it before anything writes the root again.
       if (rig) r.feet.undrop(rig);
       // Wave 4: and the hang's offset, the same way.

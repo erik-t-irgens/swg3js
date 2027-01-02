@@ -37,6 +37,53 @@ const hover = (name: string): VehicleKindRow => ({ kind: 'flyer', name });
 const air = (name: string): VehicleKindRow => ({ kind: 'flyer', air: true, name });
 
 /**
+ * The machines whose rider sits with the hips on the client's own `player` point, by garage id. The client names the driver's seat
+ * on 64 of its machines (and every passenger's beside it, `passenger_1` on), and the riding clip's own seat, from the machine's
+ * origin, is that place to 25 cm on most. On these it is 85 cm off and more: a landspeeder's clip on a machine half again as
+ * long, a hover chair's in a walker six metres high, whose rider stood between its feet. Those between, 36 to 58 cm off, sit as
+ * they always have. `shipInside.test.ts` measures them on a converted pack.
+ */
+export const RIDERS_ON_POINT: ReadonlySet<string> = new Set([
+  'hoth_at_st',
+  'walker_at_st',
+  'walker_at_xt',
+  'walker_at_xt_player',
+  'tcg_at_pt_walker',
+  'landspeeder_desert_skiff',
+  'landspeeder_lava_skiff',
+  'landspeeder_tantive4',
+  'landspeeder_tantive4_adv',
+  'landspeeder_usv5',
+  'landspeeder_usv5_s02',
+  'a1_deluxe_floater',
+  'swamp_speeder',
+  'senate_pod',
+  'tcg_military_transport',
+  'tcg_republic_gunship',
+  'single_pod_airspeeder',
+  'tcg_8_air_speeder',
+  'tcg_8_single_pod_airspeeder',
+]);
+
+/**
+ * The speeders one sits inside of with no inside modelled, by garage id, and where their driver's hips go in the model's own frame.
+ * The client has no cockpit for any and names no seat, and their metal is drawn from outside alone, so from the driver's own eyes there
+ * was no machine: one sat in its belly in the open air among a few loose ledges. The T-47 alone is one: its driver goes up under the
+ * front of its canopy, whose windows are paint that the converter cuts out (`windowcut.mjs`). The pod cars and the Republic gunship
+ * are closed too, but have an inside and glass of their own.
+ */
+export const CLOSED_CABINS: Readonly<Record<string, readonly [number, number, number]>> = { snowspeeder: [-0.19, 1.49, 1.9] };
+
+/** Their inside, a try: plain and dark round the driver, with the windows to look out by; or none, as before. Read as one is called up. */
+export const CABIN = { dark: false };
+/** The switch, from the console or the debug menu (`__debug.cockpit({ darkCabin: 'on' })`): words for what it refuses. */
+export function tuneCabin(v: unknown): string[] {
+  if (v !== 'on' && v !== 'off' && typeof v !== 'boolean') return [`darkCabin is 'on' or 'off', not ${String(v)}`];
+  CABIN.dark = v === true || v === 'on';
+  return [];
+}
+
+/**
  * The gallery's vehicles by their garage id (the gallery label), each with the kind it is: 65 of the game's and one
  * exhibit of ours. Five came with SOE's last publishes, each at the kind the name rule already gives it, so the table
  * moves nothing: the single-pod airspeeder and its two trading-card templates fly, and SOE's own player AT-ST and

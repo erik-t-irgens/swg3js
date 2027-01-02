@@ -535,7 +535,7 @@ import { EngineFx } from './vehicles/engineFx.ts';
 import { ENGINE_LOOK, tuneEngineLook } from './vehicles/engineTune.ts';
 import { LEAVE, shipLeave, shipReach, shipReachAfloat, type HeightBelow, type ReachedShip } from './vehicles/garageShips.ts';
 import { GARAGE_SHELVES, SHIP_DOUBLES, byShelfOrder, npcShipNames, shelfOf, shipSide } from './vehicles/garageNames.ts';
-import { raceNote, raceRoute } from './vehicles/vehicleKinds.ts';
+import { CABIN, raceNote, raceRoute, tuneCabin } from './vehicles/vehicleKinds.ts';
 import { tuneGrip } from './vehicles/gripDrive.ts';
 import { RACE_BLOCK_MARGIN, easeFovOut, frameRaceView, newCloseInput, newClosePlace, newCloseView, newRaceView, newRaceViewOut, raceBlocked, stepCloseView, raceEyeOf, raceTurnOf, releaseRaceView, steerRaceView, widenRaceView, type CloseWorld, type GripAim, type RaceViewInput } from './vehicles/raceView.ts';
 import type { RaceLevels } from './vehicles/raceMath.ts';
@@ -10070,9 +10070,11 @@ class App {
        * `cockpit({ share: 0.5 })` sets the share of that offset the view and the seated eyes take (COCKPIT_OFFSET_SHARE, this
        * ship until it is spawned again), `cockpit({ cushion: true })` seats every ship's pilot on the cushion under the eye as
        * before (false: the eyes on the eye), `cockpit({ bridgeHull: false })` hides the hull around a bridge pilot flying in
-       * first person (true shows it again).
+       * first person (true shows it again). `cockpit({ darkCabin: 'on' })`, in a ship or not, gives the T-47s called up from then
+       * on a plain dark inside with their windows to look out by ('off', the start: none, as before).
        */
-      cockpit: (opts: { offset?: boolean; share?: number; cushion?: boolean; bridgeHull?: boolean } = {}) => {
+      cockpit: (opts: { offset?: boolean; share?: number; cushion?: boolean; bridgeHull?: boolean; darkCabin?: 'on' | 'off' | boolean } = {}) => {
+        if (opts.darkCabin !== undefined) return [...tuneCabin(opts.darkCabin), `the inside of a closed speeder is ${CABIN.dark ? 'dark, in those called up from now on' : 'not drawn'}`].join('; ');
         const p = this.player;
         const v = p.mounted ?? p.piloting;
         if (!v || !v.spec.ship) return 'not seated in a ship';
@@ -19952,8 +19954,8 @@ class App {
   private playEmote(clip: string | null): void {
     const rig = this.player.rig;
     // No emote or dance while the grapple is out: the rope holds the arm and the body. Nor hanging from a ledge or climbing
-    // a wall (the animations' wave 4): the hands are full and the hang's own pose is the body's.
-    if (!clip || !rig || this.player.mounted || this.player.grapple.out || this.player.climbHolds) return;
+    // a wall (the animations' wave 4): the hands are full and the hang's own pose is the body's. Nor at a ship's controls.
+    if (!clip || !rig || this.player.driving || this.player.grapple.out || this.player.climbHolds) return;
     if (rig.play(clip, { fadeIn: 0.15, loop: loopsEmote(clip) }) === null) {
       this.messages.system(`the rig has no clip ${clip}`);
       return;
@@ -19983,7 +19985,7 @@ class App {
   /** Moving, jumping, attacking or mounting ends an emote; a dance or a sit would otherwise loop for good. */
   private stepEmoteEnd(): void {
     const { input, player } = this;
-    if (this.emoting && (input.held('forward') || input.held('back') || input.held('left') || input.held('right') || input.held('jump') || input.held('attack') || player.mounted)) this.endEmote();
+    if (this.emoting && (input.held('forward') || input.held('back') || input.held('left') || input.held('right') || input.held('jump') || input.held('attack') || player.driving)) this.endEmote();
   }
 
   /**
@@ -34814,7 +34816,7 @@ class App {
    */
   private stepBand(): void {
     const instrument = this.instrumentHeld();
-    if (!instrument || !this.bandOpen) {
+    if (!instrument || !this.bandOpen || this.player.atControls) {
       this.stopBand();
       if (this.bandBar.open) this.bandBar.hide();
       this.bandOpen = this.bandOpen && !!instrument;
@@ -34917,6 +34919,8 @@ class App {
    * exactly how a dance takes 1 to 8 while it runs.
    */
   private stepBandKeys(): void {
+    // (Nobody plays at a ship's controls: `stepBand` has stopped whatever was playing.)
+    if (this.player.atControls) return;
     const input = this.input;
     const i = this.bandSlot();
     if (i >= 0 && input.pressedAction(`slot${i + 1}` as Action)) {
@@ -38842,8 +38846,8 @@ class App {
         // placing hand up): its mutes first, so the torch, the walk and a swinging jump are already muted below.
         if (!this.map.open && !this.anyPanelOpen() && !this.placing && !this.propPlacing) this.stepGrappleKeys();
         if (!this.map.open && !this.anyPanelOpen() && !this.placing && !this.propPlacing) {
-          if (input.pressedAction('saberToggle') && this.kit.id === 'jedi' && !player.mounted) player.toggleSaber();
-          if (input.pressedAction('switchClass')) this.setClass(this.kit.id === 'jedi' ? 'bounty_hunter' : 'jedi');
+          if (input.pressedAction('saberToggle') && this.kit.id === 'jedi' && !player.driving) player.toggleSaber();
+          if (input.pressedAction('switchClass') && !player.atControls) this.setClass(this.kit.id === 'jedi' ? 'bounty_hunter' : 'jedi');
           // Locked from the jump's enter stage until control returns, but for the crew in the tunnel (`pressJumpE`); the key only:
           // leaving for the select screen and the map's teleport abort the jump first.
           if (input.pressedAction('mount') && !player.noclip) {
@@ -38864,7 +38868,7 @@ class App {
           player.climbAsk.hold(input.held('mount'));
           // The key still held beside the companion lying down: the hold that gets them up goes on.
           this.stepRevive(dt);
-          if (input.pressedAction('noclip') && !player.mounted && !this.hyperspace.locksControls) player.toggleNoclip();
+          if (input.pressedAction('noclip') && !player.driving && !this.hyperspace.locksControls) player.toggleNoclip();
           if (player.noclip && input.pressedAction('noclipFaster')) player.noclipSpeed = Math.min(2000, player.noclipSpeed * 1.5);
           if (player.noclip && input.pressedAction('noclipSlower')) player.noclipSpeed = Math.max(2, player.noclipSpeed / 1.5);
           if (input.pressedAction('flashlight')) this.torchOn = !this.torchOn;
@@ -38888,7 +38892,7 @@ class App {
           if (input.justPressed(CRUISE_KEY) && wingsOf?.spec.ship && !this.hyperspace.locksControls && !riding) this.ultraCruise.toggle();
           dropPilotChoices(this.world.vehicles, wingsOf);
           // The emote wheel: held open, the mouse picks, the key's release plays; the arrows play the first four outright.
-          if (input.pressedAction('emoteWheel') && !player.mounted) this.emoteWheel.show(this.emotes);
+          if (input.pressedAction('emoteWheel') && !player.driving) this.emoteWheel.show(this.emotes);
           this.stepEmoteKeys();
           // The band's own key and its flourishes, after the emotes so that a dance keeps first
           // claim on the digits: a dancer has already consumed them by here.
@@ -39095,8 +39099,9 @@ class App {
           rig.lookToward(wrapAngle(Math.atan2(headLook.x, headLook.z) - player.heading), player.headPitchFor(this.cam.pitch), dt, simulate && !this.dying && player.hp > 0 && !still);
         }
       } else player.group.visible = !this.cam.firstPerson && !this.editor?.on; // the primitive placeholder body, before any rig
-      // Seated in a ship without a cockpit frame the game drew no pilot: the whole figure, shadow included, is hidden.
-      if (player.mounted?.riderHidden) player.group.visible = false;
+      // Seated in a ship without a cockpit frame the game drew no pilot: the whole figure, shadow included, is hidden. So is the
+      // pilot of one whose cockpit is for the seat alone, but from the seat.
+      if (player.mounted && (player.mounted.riderHidden || (player.mounted.seatAlone.length > 0 && !this.cockpitLookedOutOf()))) player.group.visible = false;
       // After the physics step and the camera: the falling weather around this frame's camera.
       this.world.updateWeatherView(dt);
       // The far ground's rings for this frame's camera, chosen again only as it leaves the kept choice: nothing at the switch's 'tiles'.
@@ -39111,6 +39116,8 @@ class App {
       // The far plane follows the reach the rings answered above (W5), through the jump's tunnel's own writer, before the
       // cascades are decided below (the air's step reads no far plane).
       this.followHorizonFar();
+      // The rooms that stand out through a ship's skin are for whoever looks from among them, never for the view from behind it.
+      player.aboard?.seenFrom?.(this.cam.firstPerson ? null : this.cam.camera.position);
       // What has moved since a held shadow map was drawn, and would be shown in it where it no longer is: after `stepAudio`
       // above, which poses the shuttles, and before the cascades are decided.
       this.fillShadowMovers(dt);

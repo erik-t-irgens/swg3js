@@ -91,7 +91,7 @@ function kitNamed(id: string, name: string): Any {
   ok(!/<select class="class">|Class <select|>Jedi<|>Bounty Hunter</.test(creator) && /onCreate: \(name: string, planet: string\) => void/.test(creator), "the creator's bar offers no class: a name and a world");
   const main = text('src/main.ts');
   ok(/const NEW_CHARACTER_KIT: ClassId = 'jedi';/.test(main) && /this\.creatorBar\.onCreate = \(name, planet\) => void this\.finishCreation\(name, NEW_CHARACTER_KIT, planet\)/.test(main), 'a new character is made with the Jedi kit');
-  ok(/if \(input\.pressedAction\('switchClass'\)\) this\.setClass\(this\.kit\.id === 'jedi' \? 'bounty_hunter' : 'jedi'\);/.test(main), 'C still switches the kit, for testing');
+  ok(/if \(input\.pressedAction\('switchClass'\) && !player\.atControls\) this\.setClass\(this\.kit\.id === 'jedi' \? 'bounty_hunter' : 'jedi'\);/.test(main), 'C still switches the kit, for testing');
   ok(/    this\.setClass\(c\.class\);\n/.test(main) && /class: cls,\n/.test(main), "a character keeps the kit it was saved with, the Bounty Hunter's included, and a new one's record carries the kit it was made with");
   const select = text('src/ui/characterSelect.ts');
   ok(!/classWords|cs-classline|\['Class',/.test(select), "the select screen's list line and its card name no class, and its card has no Class row");

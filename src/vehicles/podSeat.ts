@@ -142,6 +142,19 @@ export function hangPodSeat(seat: THREE.Object3D, joint: THREE.Object3D | null, 
   return bind;
 }
 
+/**
+ * Seat the rider of a machine that is no pod with their hips on the client's own `player` point (`RIDERS_ON_POINT`, vehicleKinds.ts):
+ * hung as a pod's seat is, under the joint that carries the point, so a walker's rider rides the walk, else on the machine itself.
+ * The skeleton must stand as the idle's first frame has it. Answers where the hips are in `target.group`'s space.
+ */
+export function seatOnPoint(target: Pick<PodSeatTarget<{ readonly speed: number }, never>, 'seat' | 'group' | 'seatBind' | 'seatPelvis' | 'seatFollows'>, point: THREE.Object3D): Vec3 {
+  const pelvis = placeIn(target.group, point)!;
+  target.seatBind = hangPodSeat(target.seat, boneOver(point), target.group, pelvis);
+  target.seatPelvis = true;
+  target.seatFollows = !!target.seatBind;
+  return pelvis;
+}
+
 /** A seat's place in the vehicle's frame as the idle's first frame stands it: through its bind when it rides a joint, else its own place. */
 export function seatInVehicle(seat: THREE.Object3D, bind: THREE.Matrix4 | null, out: THREE.Vector3): THREE.Vector3 {
   out.copy(seat.position);

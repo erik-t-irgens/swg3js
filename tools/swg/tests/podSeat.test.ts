@@ -639,6 +639,12 @@ else {
   }
 }
 
+// --- the rider's height: the seats that name the hips take the clip's root off at the figure's own size (animRig.test.ts), a pod's as its rows were set.
+{
+  const mount = readFileSync(new URL('../../../src/player/player.ts', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  ok(mount.includes('if (this.mounted.seatPelvis && root && this.rig) this.pos.sub(seatOffset.multiplyScalar(this.mounted.seatRule ? this.rig.scale / this.rig.root.scale.y : 1).applyQuaternion(tmpQ));'), "(player.ts: every seat that names the hips takes that off; a pod's, whose places were set by hand, at the species' size)");
+}
+
 // --- the race drive's routing (the racer pass): a pod's seat and clips follow what it is, never the kind it is spawned as.
 {
   const pod = { id: 'some_pod', kind: 'podracer', source: 'gallery' };

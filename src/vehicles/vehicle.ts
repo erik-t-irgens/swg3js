@@ -812,7 +812,7 @@ export class Vehicle {
   cockpitShare = 1;
   /** A ship from the ships pack: the pilot's eyes go to the cockpit eye (cockpitEye()) and the body sits on the seat under it. */
   eyeSeat = false;
-  /** Where the cockpit eye came from, for the console: 'hp:camera', 'frame middle', 'bridge', 'hardpoint <name>' or 'hull'. */
+  /** Where the cockpit eye came from, for the console: 'hp:camera', 'frame middle', 'chair', 'bridge', 'hardpoint <name>' or 'hull'. */
   eyeSource = 'hull';
   /** How far under the cockpit eye the frame's seat cushion is (metres) as the body is placed by it: null under SEAT_RULE's 'eyes' (the eyes on the eye), or with no cushion found. */
   seatDrop: number | null = null;
@@ -910,8 +910,13 @@ export class Vehicle {
   readonly panes: { mesh: THREE.Mesh; index: number; solid: THREE.Material; clear: THREE.Material }[] = [];
   /** The windows painted on the hull's skin where it has no glass: the skin's own part, and the clear pane drawn in its place, casting nothing, whenever the glass is clear. */
   readonly paintedWindows: { skin: THREE.Mesh; pane: THREE.Mesh }[] = [];
+  /** The hull's own parts that have faces standing in the cockpit (`inCockpit`, cockpitShell.ts), each as it is and without them: drawn without while the cockpit is there. */
+  readonly cockpitCuts: { mesh: THREE.Mesh; whole: THREE.BufferGeometry; cut: THREE.BufferGeometry }[] = [];
   /** The inside of the metal round such a window (`makeLinings`, garage.ts): shown while the window is clear, to whoever looks in. */
   readonly linings: THREE.Mesh[] = [];
+  /** A cockpit its hull has no room for (`HULLS_WITHOUT_ROOM`): what is drawn to the pilot's own eye alone, and what of the hull to every other. Empty for any other ship. */
+  readonly seatAlone: THREE.Object3D[] = [];
+  readonly outsideAlone: THREE.Object3D[] = [];
   private glassClear = false;
   /** Whether the picture is taken from the seat behind the glass: its pilot looks out through the metal, as always. */
   private fromSeat = false;
@@ -3307,7 +3312,11 @@ export class Vehicle {
     return out.set(this.cockpit[0] + this.cockpitOffset[0] * k, this.cockpit[1] + this.cockpitOffset[1] * k, this.cockpit[2] + this.cockpitOffset[2] * k);
   }
 
-  /** Swap the hull's glass between the game's solid pane and the clear copy (a material swap, nothing to compile), and a window painted on the skin between that skin and its pane. */
+  /**
+   * Swap the hull's glass between the game's solid pane and the clear copy (a material swap, nothing to compile), a window painted on
+   * the skin between that skin and its pane, and what of the hull stands in the cockpit between there and gone (its own points under
+   * another index, nothing to compile either).
+   */
   setGlassClear(on: boolean): void {
     if (on === this.glassClear) return;
     this.glassClear = on;
@@ -3320,18 +3329,23 @@ export class Vehicle {
       w.skin.visible = !on;
       w.pane.visible = on;
     }
-    this.showLinings();
+    for (const c of this.cockpitCuts) c.mesh.geometry = on ? c.cut : c.whole;
+    this.showInside();
   }
 
   /** Told every frame by the view, for the vehicle ridden: whether it is seen from its own pilot's eye. */
   setFromSeat(on: boolean): void {
     if (on === this.fromSeat) return;
     this.fromSeat = on;
-    this.showLinings();
+    this.showInside();
   }
 
-  private showLinings(): void {
-    for (const m of this.linings) m.visible = this.glassClear && !this.fromSeat;
+  /** What is for whoever looks in, and what for the pilot looking out; nobody in it, it is seen from outside whatever the view was last told. */
+  private showInside(): void {
+    const seat = this.glassClear && this.fromSeat;
+    for (const m of this.linings) m.visible = this.glassClear && !seat;
+    for (const o of this.seatAlone) o.visible = seat;
+    for (const o of this.outsideAlone) o.visible = !seat;
   }
 
   quaternion(out: THREE.Quaternion): THREE.Quaternion {
