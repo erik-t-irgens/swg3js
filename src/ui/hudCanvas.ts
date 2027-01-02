@@ -23,7 +23,7 @@
 // keep every rule above: numbers and colour indices in, nothing built, the union taken. They are filled and not stroked,
 // with a soft dark under them in place of the under-stroke, and a light of their own where asked. Words reach them as
 // pictures drawn once when they change (`src/ui/holo/holoWords.ts`), so the rule about text in a frame stands.
-import { COL, COLOURS, colourOf, initPalette, onPaletteChange, parseColour } from '../core/palette';
+import { COL, COLOURS, colourOf, initPalette, onPaletteChange, parseColour } from '../core/palette.ts';
 
 /**
  * The overlay's own invented numbers, all three of them, kept together and left mutable so they can be
@@ -123,7 +123,7 @@ export class HudCanvas {
   private rimPic: HTMLCanvasElement | null = null;
   private rimOf = -1;
   private stopPalette: (() => void) | null = null;
-  /** The corners of the shape now being traced. */
+  /** The corners of the shape now being traced, or of whatever else was just drawn. */
   private bx0 = 0.5;
   private by0 = 0.5;
   private bx1 = 0.5;
@@ -271,7 +271,7 @@ export class HudCanvas {
       this.ctx.lineWidth = 1;
       this.ctx.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
       this.ops++;
-      this.mark(x - 2, y - 2, x + w + 2, y + h + 2);
+      this.box(x - 2, y - 2, x + w + 2, y + h + 2).mark();
     }
     if (this.dirty) {
       this.lastX = Math.max(0, Math.floor(this.x0));
@@ -333,7 +333,7 @@ export class HudCanvas {
     c.lineTo(x2, y2);
     this.stroke(width, colour, alpha);
     const pad = width / 2 + OVERLAY_TUNE.widen * this.scale + OVERLAY_TUNE.clearSlop;
-    this.mark(Math.min(x1, x2) - pad, Math.min(y1, y2) - pad, Math.max(x1, x2) + pad, Math.max(y1, y2) + pad);
+    this.box(Math.min(x1, x2) - pad, Math.min(y1, y2) - pad, Math.max(x1, x2) + pad, Math.max(y1, y2) + pad).mark();
   }
 
   /**
@@ -341,12 +341,17 @@ export class HudCanvas {
    * draws nothing, which is what an empty bar on a rail wants.
    */
   arc(cx: number, cy: number, r: number, from: number, to: number, width: number, colour: number, alpha: number): void {
-    if (!this.drawing || alpha <= 0 || r <= 0 || from === to) return;
+    this.at(cx, cy, r).slant(from, to, width, 0).faint(alpha).arcAsked(colour);
+  }
+  /** The same with everything written first: `at` its middle and how far out, `slant` from, to and how wide, `faint`. */
+  arcAsked(colour: number): void {
+    const { px, py, pr, ax: from, ay: to, bx: width, alpha } = this;
+    if (!this.drawing || alpha <= 0 || pr <= 0 || from === to) return;
     const c = this.ctx;
     c.beginPath();
-    c.arc(cx, cy, r, toCanvas(from), toCanvas(to), to < from);
+    c.arc(px, py, pr, toCanvas(from), toCanvas(to), to < from);
     this.stroke(width, colour, alpha);
-    this.markCircle(cx, cy, r, width);
+    this.markCircle(px, py, pr, width);
   }
 
   /** A whole circle. */
@@ -397,7 +402,7 @@ export class HudCanvas {
       this.stroke(width, colour, alpha);
     }
     const pad = wide / 2 + OVERLAY_TUNE.clearSlop;
-    this.mark(minX - pad, minY - pad, maxX + pad, maxY + pad);
+    this.box(minX - pad, minY - pad, maxX + pad, maxY + pad).mark();
   }
 
   /**
@@ -422,6 +427,58 @@ export class HudCanvas {
   // Filled polygons with no line round them. `dark` and `glow` are how far the shadow under a shape and the light it gives
   // off reach, in the units `setSoft` was told; nought is none. A shape with a glow is filled twice, so its middle is
   // denser than its alpha says.
+  //
+  // Where a thing goes, how large and how strong it is are written first, by the five calls below, and never handed to the one
+  // that draws it: a fraction handed to a call the engine does not build into its caller is a number made, and the hologram
+  // display draws some hundreds of things a frame. Each of the five is short enough to be built in wherever it stands, and a
+  // longer one would not be. So: `c.at(x, y, r).lit(alpha, dark, glow).disc(colour)`.
+
+  /** The soft things' place, size, strength and so on, for the next of them. */
+  px = 0.5;
+  py = 0.5;
+  pr = 0.5;
+  tallness = 0.5;
+  turned = 0.5;
+  alpha = 0.5;
+  private dark = 0.5;
+  private glow = 0.5;
+  private ax = 0.5;
+  private ay = 0.5;
+  private bx = 0.5;
+  private by = 0.5;
+
+  /** Where it is, and how far it reaches (a radius, half a width, a length; a picture's left top corner and its width). */
+  at(x: number, y: number, reach: number): this {
+    this.px = x;
+    this.py = y;
+    this.pr = reach;
+    return this;
+  }
+  /** How tall it is beside that (half a height, a beam's width, a picture's height), and how many radians round. */
+  tall(height: number, turn: number): this {
+    this.tallness = height;
+    this.turned = turn;
+    return this;
+  }
+  lit(alpha: number, dark: number, glow: number): this {
+    this.alpha = alpha;
+    this.dark = dark;
+    this.glow = glow;
+    return this;
+  }
+  /** The strength alone, for what has neither a shadow nor a light round it. */
+  faint(alpha: number): this {
+    this.alpha = alpha;
+    return this;
+  }
+  /** One of a slanted picture's pixels across, and one down, on the screen. */
+  slant(ax: number, ay: number, bx: number, by: number): this {
+    this.ax = ax;
+    this.ay = ay;
+    this.bx = bx;
+    this.by = by;
+    return this;
+  }
 
   /** How many canvas pixels one of the hologram display's units is (`HoloHud.setSize`). */
   setSoft(unit: number): void {
@@ -429,11 +486,11 @@ export class HudCanvas {
   }
 
   /** One polygon from a flat array of x, y pairs the caller owns. */
-  shape(pts: ArrayLike<number>, n: number, colour: number, alpha: number, dark: number, glow: number): void {
-    if (!this.drawing || n < 3 || alpha * this.fade <= 0.012) return;
+  shape(pts: ArrayLike<number>, n: number, colour: number): void {
+    if (!this.drawing || n < 3 || this.alpha * this.fade <= 0.012) return;
     this.shapesBegin();
     this.shapeAdd(pts, n);
-    this.shapesEnd(colour, alpha, dark, glow);
+    this.shapesEnd(colour);
   }
 
   /** Many polygons as one shape of one colour: a ring of forty ticks then costs what one does. */
@@ -460,28 +517,29 @@ export class HudCanvas {
     c.closePath();
   }
 
-  shapesEnd(colour: number, alpha: number, dark: number, glow: number): void {
-    const a = alpha * this.fade;
-    if (!this.drawing || a <= 0.012 || this.bx0 > this.bx1) return;
-    this.pour(colour, a, dark, glow);
+  shapesEnd(colour: number): void {
+    if (!this.drawing || this.alpha * this.fade <= 0.012 || this.bx0 > this.bx1) return;
+    this.pour(colour);
   }
 
   /** A filled disc. */
-  disc(cx: number, cy: number, r: number, colour: number, alpha: number, dark: number, glow: number): void {
-    const a = alpha * this.fade;
-    if (!this.drawing || a <= 0.012 || r <= 0) return;
+  disc(colour: number): void {
+    const { px, py, pr } = this;
+    if (!this.drawing || this.alpha * this.fade <= 0.012 || pr <= 0) return;
     const c = this.ctx;
     c.beginPath();
-    c.arc(cx, cy, r, 0, Math.PI * 2);
-    this.bx0 = cx - r;
-    this.by0 = cy - r;
-    this.bx1 = cx + r;
-    this.by1 = cy + r;
-    this.pour(colour, a, dark, glow);
+    c.arc(px, py, pr, 0, Math.PI * 2);
+    this.bx0 = px - pr;
+    this.by0 = py - pr;
+    this.bx1 = px + pr;
+    this.by1 = py + pr;
+    this.pour(colour);
   }
 
-  private pour(colour: number, a: number, dark: number, glow: number): void {
+  private pour(colour: number): void {
     const c = this.ctx;
+    const a = this.alpha * this.fade;
+    const { dark, glow } = this;
     c.globalAlpha = a < 1 ? a : 1;
     c.fillStyle = colourOf(colour);
     if (dark > 0) {
@@ -498,12 +556,13 @@ export class HudCanvas {
     }
     c.shadowBlur = 0;
     const pad = ((dark > glow ? dark : glow) * this.soft) / this.dpr + 1;
-    this.mark(this.bx0 - pad, this.by0 - pad, this.bx1 + pad, this.by1 + pad);
+    this.box(this.bx0 - pad, this.by0 - pad, this.bx1 + pad, this.by1 + pad).mark();
   }
 
-  /** A soft pool of light: brightest in the middle and nothing at its edge, `turn` radians round. */
-  pool(x: number, y: number, rx: number, ry: number, colour: number, alpha: number, turn = 0): void {
-    const a = alpha * this.fade;
+  /** A soft pool of light: brightest in the middle and nothing at its edge. `at` its middle and half its width, `tall` half its height and its turn. */
+  pool(colour: number): void {
+    const a = this.alpha * this.fade;
+    const { px: x, py: y, pr: rx, tallness: ry, turned: turn } = this;
     if (!this.drawing || a <= 0.008 || rx <= 0 || ry <= 0) return;
     const pic = this.pools[colour] ?? this.makePool(colour);
     const c = this.ctx;
@@ -516,17 +575,18 @@ export class HudCanvas {
       c.drawImage(pic, -rx, -ry, rx * 2, ry * 2);
       c.setTransform(d, 0, 0, d, 0, 0);
       const r = rx > ry ? rx : ry;
-      this.mark(x - r, y - r, x + r, y + r);
+      this.box(x - r, y - r, x + r, y + r).mark();
     } else {
       c.drawImage(pic, x - rx, y - ry, rx * 2, ry * 2);
-      this.mark(x - rx, y - ry, x + rx, y + ry);
+      this.box(x - rx, y - ry, x + rx, y + ry).mark();
     }
     this.ops++;
   }
 
-  /** A beam from a point, `turn` radians from pointing right: whole where it starts and run out by its end. */
-  beam(x: number, y: number, turn: number, length: number, wide: number, colour: number, alpha: number): void {
-    const a = alpha * this.fade;
+  /** A beam from a point (`at`, with its length; `tall`, its width and how far round from pointing right): whole where it starts and run out by its end. */
+  beam(colour: number): void {
+    const a = this.alpha * this.fade;
+    const { px: x, py: y, pr: length, tallness: wide, turned: turn } = this;
     if (!this.drawing || a <= 0.008 || length <= 0) return;
     const pic = this.beams[colour] ?? this.makeBeam(colour);
     const c = this.ctx;
@@ -539,24 +599,26 @@ export class HudCanvas {
     c.setTransform(d, 0, 0, d, 0, 0);
     this.ops++;
     const r = length + wide;
-    this.mark(x - r, y - r, x + r, y + r);
+    this.box(x - r, y - r, x + r, y + r).mark();
   }
 
-  /** Part of a picture onto the screen, in CSS pixels: a hologram's square off the projector, or a word. */
-  image(pic: CanvasImageSource, sx: number, sy: number, sw: number, sh: number, x: number, y: number, w: number, h: number, alpha: number): void {
-    const a = alpha * this.fade;
+  /** Part of a picture onto the screen, its left top corner and its size in CSS pixels `at` and `tall`: a hologram's square off the projector, or a word. */
+  image(pic: CanvasImageSource, sx: number, sy: number, sw: number, sh: number): void {
+    const a = this.alpha * this.fade;
     if (!this.drawing || a <= 0.008 || sw <= 0 || sh <= 0) return;
+    const { px: x, py: y, pr: w, tallness: h } = this;
     const c = this.ctx;
     c.globalAlpha = a < 1 ? a : 1;
     c.drawImage(pic, sx, sy, sw, sh, x, y, w, h);
     this.ops++;
-    this.mark(x, y, x + w, y + h);
+    this.box(x, y, x + w, y + h).mark();
   }
 
-  /** A whole picture laid on a slant: its middle at x, y, one of its pixels along (ax, ay) across and (bx, by) down. */
-  imageOn(pic: CanvasImageSource, pw: number, ph: number, x: number, y: number, ax: number, ay: number, bx: number, by: number, alpha: number): void {
-    const a = alpha * this.fade;
+  /** A whole picture laid on a slant: its middle `at` a place, one of its pixels along (ax, ay) across and (bx, by) down (`slant`). */
+  imageOn(pic: CanvasImageSource, pw: number, ph: number): void {
+    const a = this.alpha * this.fade;
     if (!this.drawing || a <= 0.008) return;
+    const { px: x, py: y, ax, ay, bx, by } = this;
     const c = this.ctx;
     const d = this.dpr;
     c.globalAlpha = a < 1 ? a : 1;
@@ -565,19 +627,19 @@ export class HudCanvas {
     c.setTransform(d, 0, 0, d, 0, 0);
     this.ops++;
     const r = (Math.abs(ax) + Math.abs(ay)) * pw + (Math.abs(bx) + Math.abs(by)) * ph;
-    this.mark(x - r, y - r, x + r, y + r);
+    this.box(x - r, y - r, x + r, y + r).mark();
   }
 
   /** A colour gathering at the window's edges, for a body nearly done for. It takes the whole window into the clear while it shows. */
-  rimLight(colour: number, alpha: number): void {
-    const a = alpha * this.fade;
+  rimLight(colour: number): void {
+    const a = this.alpha * this.fade;
     if (!this.drawing || a <= 0.008) return;
     if (!this.rimPic || this.rimOf !== colour) this.makeRim(colour);
     if (!this.rimPic) return;
     this.ctx.globalAlpha = a < 1 ? a : 1;
     this.ctx.drawImage(this.rimPic, 0, 0, this.w, this.h);
     this.ops++;
-    this.mark(0, 0, this.w, this.h);
+    this.box(0, 0, this.w, this.h).mark();
   }
 
   private makeRim(colour: number): void {
@@ -655,10 +717,20 @@ export class HudCanvas {
 
   private markCircle(cx: number, cy: number, r: number, width: number): void {
     const pad = r + width / 2 + OVERLAY_TUNE.widen * this.scale + OVERLAY_TUNE.clearSlop;
-    this.mark(cx - pad, cy - pad, cx + pad, cy + pad);
+    this.box(cx - pad, cy - pad, cx + pad, cy + pad).mark();
   }
 
-  private mark(x0: number, y0: number, x1: number, y1: number): void {
+  /** What was just drawn lies between two corners; `mark` takes it into what the next frame clears. */
+  private box(x0: number, y0: number, x1: number, y1: number): this {
+    this.bx0 = x0;
+    this.by0 = y0;
+    this.bx1 = x1;
+    this.by1 = y1;
+    return this;
+  }
+
+  private mark(): void {
+    const { bx0: x0, by0: y0, bx1: x1, by1: y1 } = this;
     if (!this.dirty) {
       this.dirty = true;
       this.x0 = x0;

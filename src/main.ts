@@ -7,6 +7,7 @@ import * as THREE from 'three';
 // (src/core/threeHolds.ts), so the library's upgrade changes nothing a surface looks like.
 import './core/threeHolds.ts';
 import { REVERSED_DEPTH, projectedBehind } from './core/depthMode.ts';
+import { Kept2 } from './core/keptRecords.ts';
 // Which renderer the game draws with, read once at boot (the GPU port's step 3): WebGL unless asked otherwise. The WebGPU
 // side is one dynamic import (`./core/gpu/start.ts`) made by the boot only with the switch at WebGPU.
 import { GPU, readRendererSwitch, type DrawKind } from './core/gpuSwitch.ts';
@@ -35,7 +36,7 @@ import { findRackWeapon, forcedArmsRefusal } from './world/mobiles/arms.ts';
 import { Effects } from './combat/effects';
 import { JediKit } from './combat/jedi';
 import type { ClassId, Kit, KitContext, Living } from './combat/kit';
-import { setViewShake, ThirdPersonCamera, viewShakeAmount } from './core/camera.ts';
+import { setViewShake, ThirdPersonCamera, viewShakeAmount, type FlownView } from './core/camera.ts';
 import { markActor, passesSeeing, PortalRenderer, SHADOW_STRAYS } from './world/portalRender.ts';
 import { cullOn, NARROW_STATS, PORTAL_CULL, type PortalCullTune, type VisBuilding } from './world/portalVis.ts';
 import { ROUTE_KIND, ROUTE_KIND_NAMES, ROUTE_TUNE } from './world/portalCull.ts';
@@ -405,7 +406,7 @@ import { RACE_OUT, RACE_OVERHEATED, RACE_RACING, RACE_READY, RACE_REPAIRING, STA
 import { TargetFx } from './space/targetFx';
 import { FACTION_COLOR, FACTION_LABEL, shipStanding, type ShipFaction } from './space/factions';
 import { NpcBrain } from './space/npcBrain';
-import { SHIP_FLIGHT, handAway, holdOn, leadTurning, lookBehind, lookFromSeat, markAtNose, moveMark, newShipHand, shakeOf, shipFlightTune, type ShipFlightTune, type ShipLook } from './space/shipHand.ts';
+import { LEAD, SHIP_FLIGHT, handAway, holdOn, leadTurningOf, lookBehind, lookFromSeat, markAtNose, moveMarkOf, newShipHand, shakeOf, shipFlightTune, type ShipFlightTune, type ShipLook } from './space/shipHand.ts';
 import { MOUSE_FLIGHT, aimCursor, circleRadius, coneClamp, flightTune, gunAim, hullRay, insideCircle, moveCursor, ringRadius, stickFromCursor, type Cursor, type FlightStick, type FlightTuneInput } from './space/mouseFlight';
 import { ZONE_TIER } from './space/roster';
 import { fillTaunt, pickLine } from './space/taunts';
@@ -537,7 +538,7 @@ import { LEAVE, shipLeave, shipReach, shipReachAfloat, type HeightBelow, type Re
 import { GARAGE_SHELVES, SHIP_DOUBLES, byShelfOrder, npcShipNames, shelfOf, shipSide } from './vehicles/garageNames.ts';
 import { raceNote, raceRoute } from './vehicles/vehicleKinds.ts';
 import { tuneGrip } from './vehicles/gripDrive.ts';
-import { RACE_BLOCK_MARGIN, easeFovOut, frameRaceView, newCloseInput, newClosePlace, newCloseView, newRaceView, newRaceViewOut, raceBlocked, stepCloseView, raceEyeOf, raceTurnOf, releaseRaceView, steerRaceView, widenRaceView, type CloseWorld, type GripAim, type RaceViewInput } from './vehicles/raceView.ts';
+import { RACE_BLOCK_MARGIN, easeFovOut, frameRaceView, newCloseInput, newClosePlace, newCloseView, newRaceView, newRaceViewOut, raceBlocked, stepCloseViewOf, raceEyeOf, raceTurnOf, releaseRaceView, steerRaceView, widenRaceView, type CloseAsk, type GripAim, type RaceViewInput } from './vehicles/raceView.ts';
 import type { RaceLevels } from './vehicles/raceMath.ts';
 import { RACE_KINDS, corridorCircles, corridorHits, courseLegs, isTrackId, landedTracks, lapLength, legName, readTrackFile, trackInGame, trackSync, tracksPath, type CourseThing, type RaceKind, type TrackDef, type TrackRead } from './race/trackFile.ts';
 import { GATE_STRIDE, bakeGate, gateCorners, headingTurn, turnHeading } from './race/gates.ts';
@@ -1795,7 +1796,7 @@ class App {
    */
   private readonly shipHand = newShipHand();
   private readonly shipLook: ShipLook = { way: { x: 0, y: 0, z: 1 }, up: { x: 0, y: 1, z: 0 } };
-  private readonly shipShake = { x: 0, y: 0 };
+  private readonly shipShake = new Kept2();
   private readonly shipBehind = new THREE.Quaternion();
   private readonly shipSeat = new THREE.Quaternion();
   private readonly shipLookM = new THREE.Matrix4();
@@ -16035,12 +16036,13 @@ class App {
   private holoSeat = -1;
   /** The map's reach now, easing toward what the seat wants. */
   private holoReach = 0;
-  /** The frame's own step, kept for the drawing after the world's. */
-  private holoDt = 0;
   private holoCity = '';
   /** This world's outlines and services as the minimap was last given them, turned into the game's frame once its centre is known. */
   private holoShown: ReturnType<typeof minimapPlacesOf> | null = null;
-  private holoShownAt = '';
+  private readonly holoShownAt = { stamp: 0, pack: '', x: 0.5, z: 0.5 };
+  /** What the slots' marks and keys were last made from: each slot's name and the code it is bound to. */
+  private readonly holoSlotOf: string[] = [];
+  private readonly holoSlotCode: string[] = [];
   /** Whoever is marked on the map on foot, gathered a few times a second and followed every frame. */
   private readonly holoFriends: Living[] = [];
   private readonly holoHostiles: Living[] = [];
@@ -16054,7 +16056,7 @@ class App {
   private readonly holoTargetTurn = new THREE.Quaternion();
   private readonly holoUp = new THREE.Vector3();
   private readonly holoBox = { x: 0, z: 0, hx: 0, hz: 0, cos: 1, sin: 0, top: 0, room: false };
-  private readonly holoGround: GroundRead = (x, z) => this.world.groundIfCached(x, z);
+  private readonly holoGround: GroundRead = (q) => this.world.groundInto(q);
   /** What stands in a square just read: a house by its own shape where its model is loaded, and what is not as a block on the land. */
   private readonly holoBoxes: BoxesRead = (x0, z0, x1, z1, visit) => {
     const H = this.holoHouses;
@@ -16164,8 +16166,12 @@ class App {
     V.slotIcons.length = slots.length;
     V.slotKeys.length = slots.length;
     for (let i = 0; i < slots.length; i++) {
+      const code = (this.input.bindings as Record<string, string[] | undefined>)[`slot${slots[i].key}`]?.[0] ?? '';
+      if (this.holoSlotOf[i] === slots[i].name && this.holoSlotCode[i] === code && V.slotKeys[i]) continue;
+      this.holoSlotOf[i] = slots[i].name;
+      this.holoSlotCode[i] = code;
       V.slotIcons[i] = glyphFor(slots[i].name);
-      V.slotKeys[i] = keyLabel((this.input.bindings as Record<string, string[] | undefined>)[`slot${slots[i].key}`]?.[0] ?? '');
+      V.slotKeys[i] = keyLabel(code);
     }
     this.placeHolo();
   }
@@ -16174,14 +16180,18 @@ class App {
   private placeHolo(): void {
     const V = this.holo.view;
     const c = this.world.layoutCenter;
-    const key = this.holoShown && c ? `${this.placesShownStamp} ${this.packHere(this.world.planet)} ${c.x} ${c.z}` : '';
-    if (key === this.holoShownAt) return;
-    this.holoShownAt = key;
-    if (!key || !this.holoShown || !c) {
+    const was = this.holoShownAt;
+    const pack = this.holoShown && c ? this.packHere(this.world.planet) : '';
+    if (pack === was.pack && (!c || !pack || (was.stamp === this.placesShownStamp && was.x === c.x && was.z === c.z))) return;
+    was.pack = pack;
+    was.stamp = this.placesShownStamp;
+    if (!pack || !this.holoShown || !c) {
       V.outlines = [];
       V.placeN = 0;
       return;
     }
+    was.x = c.x;
+    was.z = c.z;
     V.outlines = this.holoShown.outlines.map((o) => ({ pts: outlinePoints(o.shape, c.x, c.z), bad: o.bad }));
     V.places = servicePlaces(this.holoShown.services, c.x, c.z);
     V.placeN = V.places.length / PLACE_STRIDE;
@@ -16216,7 +16226,8 @@ class App {
     // A gun that strays, heats or is loaded says so itself, where the kit's guns do.
     gunReading(V, (this.kit as Kit & { sight?(): GunReading | null }).sight?.() ?? null, p.aiming ? 0 : 7, window.innerHeight);
     V.scoped = this.cam.scoped;
-    V.range = V.scoped ? this.scopeRange() : Number.NaN;
+    V.range = Number.NaN;
+    if (V.scoped) V.range = this.scopeRange();
     V.focal = window.innerHeight / 2 / Math.tan((this.cam.camera.fov * Math.PI) / 360);
     V.charge = this.kit.charge?.() ?? 0;
   }
@@ -16276,7 +16287,7 @@ class App {
     const S = this.settings;
     const p = this.player;
     const planet = this.world.planet;
-    this.holoDt = dt;
+    this.holo.seconds = dt;
     const seat = !craft ? SEAT_FOOT : craft.spec.ship ? SEAT_SHIP : SEAT_RIDE;
     if (seat !== this.holoSeat) {
       this.holoSeat = seat;
@@ -16292,13 +16303,16 @@ class App {
     V.facing = craft ? craft.heading : p.heading;
     V.heading = craft ? craft.heading : Math.atan2(-eye[8], -eye[10]);
     V.hp = Math.max(0, p.hp / Math.max(1, p.maxHp));
-    V.stamina = p.loco.on ? p.loco.stamina.value / Math.max(1, p.staminaPool) : Number.NaN;
+    // (What may have no number is written as none first and then written over: chosen between, each is a number made.)
+    V.stamina = V.breath = V.locX = V.locZ = Number.NaN;
+    if (p.loco.on) V.stamina = p.loco.stamina.value / Math.max(1, p.staminaPool);
     V.tired = p.loco.on && p.loco.stamina.tired;
-    V.breath = p.breath ? p.breath.value / Math.max(1e-6, p.breath.max) : Number.NaN;
+    if (p.breath) V.breath = p.breath.value / Math.max(1e-6, p.breath.max);
     V.kit = this.kit;
     this.holdHolo();
     V.hookGround = p.grapple.mark.kind === 'terrain';
-    V.rope = p.grapple.attached || p.grapple.holding ? p.grapple.rope.length : 0;
+    V.rope = 0;
+    if (p.grapple.attached || p.grapple.holding) V.rope = p.grapple.rope.length;
 
     // Whoever the crosshair is on, as the plates pick them (`Nameplates.looking`).
     const who = this.plates.looking as Living | null;
@@ -16335,7 +16349,8 @@ class App {
     }
     const readable = V.ground && S.hudMinimap;
     if (!this.holoReach) this.holoReach = want;
-    if (readable) L.step(V.x, V.z, want >= L.reach || this.holoReach < want * 1.05 ? want : L.reach, dt, this.holoGround, this.holoBoxes);
+    L.dt = dt;
+    if (readable) L.from(V.x, V.z, want >= L.reach || this.holoReach < want * 1.05 ? want : L.reach).step(this.holoGround, this.holoBoxes);
     if (readable) this.holoHouses.step();
     const to = readable && L.version && L.reach < want ? L.reach : want;
     this.holoReach += (to - this.holoReach) * (1 - Math.exp(-dt / 0.3));
@@ -16343,8 +16358,10 @@ class App {
     V.reach = this.holoReach;
     const c = this.world.layoutCenter;
     const loc = this.mapPlace();
-    V.locX = V.ground ? gameToRawX(c ? c.x : 0, loc.x) : Number.NaN;
-    V.locZ = V.ground ? gameToRawZ(c ? c.z : 0, loc.z) : Number.NaN;
+    if (V.ground) {
+      V.locX = gameToRawX(c ? c.x : 0, loc.x);
+      V.locZ = gameToRawZ(c ? c.z : 0, loc.z);
+    }
     V.planet = planet?.name ?? '';
     V.region = 'Outer Rim';
     V.city = V.ground ? this.holoCity : '';
@@ -16393,8 +16410,10 @@ class App {
     V.hull = fight ? fight.hull : v.maxHp > 0 ? Math.max(0, v.hp / v.maxHp) : 1;
     const stats = v.combat?.stats;
     for (let i = 0; i < 2; i++) {
-      V.shield[i] = fight && stats && (stats.shieldMax[i] ?? 0) > 0 ? fight.shield[i] : Number.NaN;
-      V.armour[i] = fight && stats && (stats.armourMax[i] ?? 0) > 0 ? fight.armour[i] : Number.NaN;
+      V.shield[i] = V.armour[i] = Number.NaN;
+      if (!fight || !stats) continue;
+      if ((stats.shieldMax[i] ?? 0) > 0) V.shield[i] = fight.shield[i];
+      if ((stats.armourMax[i] ?? 0) > 0) V.armour[i] = fight.armour[i];
     }
     if (!flying && !racing) {
       // Landed, or riding something with neither display of its own: the hull's plain numbers.
@@ -16403,16 +16422,20 @@ class App {
       V.top = v.spec.maxSpeed * over;
       V.most = Math.max(V.top, v.spec.boostSpeed * over);
       V.boosting = v.boosting;
-      V.boost = v.spec.boost === 'none' ? Number.NaN : v.spec.boost === 'heat' && HUD_WIRING.heatIsHeadroom ? 1 - v.meter : v.meter;
+      V.boost = v.meter;
+      if (v.spec.boost === 'none') V.boost = Number.NaN;
+      else if (v.spec.boost === 'heat' && HUD_WIRING.heatIsHeadroom) V.boost = 1 - v.meter;
     } else {
       V.speed = fv.speed;
       V.top = fv.topSpeed;
       V.most = Math.max(fv.topSpeed, fv.fullSpeed > 0 ? fv.fullSpeed : fv.boostTop);
       V.boosting = fv.boosting;
-      V.boost = fv.hasBooster ? fv.boostShare : Number.NaN;
+      V.boost = Number.NaN;
+      if (fv.hasBooster) V.boost = fv.boostShare;
     }
     // The race drive counts what coolness is left; the gauge shows the heat there is.
-    V.engineHeat = racing ? 1 - Math.max(0, Math.min(1, fv.heat)) : Number.NaN;
+    V.engineHeat = Number.NaN;
+    if (racing) V.engineHeat = 1 - Math.max(0, Math.min(1, fv.heat));
     V.locked = racing ? fv.raceWord === RACE_OVERHEATED : false;
     V.state = racing ? RACE_STATE[fv.raceWord] ?? '' : flying ? WING_STATE[fv.wings] ?? '' : '';
     V.stateBad = racing ? RACE_BAD[fv.raceWord] ?? false : false;
@@ -16434,9 +16457,10 @@ class App {
       for (const s of this.world.ships.list) {
         const o = s.vehicle;
         if (o === v || o.destroyed || o.ghosted) continue;
-        const far = Math.hypot(o.pos.x - v.pos.x, o.pos.z - v.pos.z);
+        const dx = o.pos.x - v.pos.x;
+        const dz = o.pos.z - v.pos.z;
         const picked = o === this.shipTarget;
-        if (far > V.reach && !picked) continue;
+        if (dx * dx + dz * dz > V.reach * V.reach && !picked) continue;
         addDot(V, o.pos.x, o.pos.y, o.pos.z, this.shipHostileToPilot(v, o) ? DOT_FOE : shipStanding(s.faction) === 'friend' ? DOT_FRIEND : DOT_OTHER, picked);
       }
     } else if (racing && this.raceRun?.live) {
@@ -16462,7 +16486,9 @@ class App {
       const q = this.gateShapes;
       V.gateX = (q[g] + q[g + 3]) / 2;
       V.gateZ = (q[g + 2] + q[g + 5]) / 2;
-      V.gateHalf = Math.hypot(q[g + 3] - q[g], q[g + 5] - q[g + 2]) / 2;
+      const dx = q[g + 3] - q[g];
+      const dz = q[g + 5] - q[g + 2];
+      V.gateHalf = Math.sqrt(dx * dx + dz * dz) / 2;
     } else V.gateX = Number.NaN;
   }
 
@@ -16922,7 +16948,7 @@ class App {
     // A race run's gates ahead and its block, or a track's gates while it is laid or edited on the dev server.
     this.drawRace();
     this.shipHud.draw();
-    if (holo) this.holo.draw(this.cam.camera, window.innerWidth, window.innerHeight, this.holoDt);
+    if (holo) this.holo.draw(this.cam.camera, window.innerWidth, window.innerHeight);
     this.feedback.draw();
     if (this.cullShow) this.drawCullRects(o);
     // The world editor's aim, its ghost's box and the box of what the aim rests on.
@@ -22841,8 +22867,15 @@ class App {
     this.cam.speedFov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(open) / 2) / (1 + this.shipCloser))) - this.cam.baseFov;
     this.shipWide = true;
     shakeOf(h, dt, this.shipShake);
-    if (this.cam.flown(this.input, dt, ship.pos, this.shipBehind, this.shipSeat, eye, ship.heading, 6 + ship.radius * 2.2, 0.17, this.shipLookBack, this.shipShake.x, this.shipShake.y)) this.world.onCameraResized();
+    const at = this.shipView;
+    at.heading = ship.heading;
+    at.reach = 6 + ship.radius * 2.2;
+    at.back = this.shipLookBack;
+    at.shakeX = this.shipShake.x;
+    at.shakeY = this.shipShake.y;
+    if (this.cam.flown(this.input, dt, ship.pos, this.shipBehind, this.shipSeat, eye, at)) this.world.onCameraResized();
   }
+  private readonly shipView: FlownView = { heading: 0.5, reach: 0.5, lag: 0.17, back: 1.5, shakeX: 0.5, shakeY: 0.5 };
   private letGoFlownCamera(): void {
     this.shipLookBack = 1;
     this.shipWide = false;
@@ -22876,8 +22909,11 @@ class App {
       if (a.lengthSq() > 400 * 400) a.set(0, 0, 0);
     }
     this.leadVel.set(v.x, v.y, v.z);
-    const time = leadTurning(this.leadRel.copy(t.pos).sub(pilot.pos), this.leadVel, this.leadAcc, own, speed, SHIP_FLIGHT.leadTurn, this.shipAim);
-    if (time === null || time * speed >= range * 1.5) return;
+    LEAD.speed = speed;
+    LEAD.share = SHIP_FLIGHT.leadTurn;
+    leadTurningOf(this.leadRel.copy(t.pos).sub(pilot.pos), this.leadVel, this.leadAcc, own, this.shipAim);
+    // (NaN when a bolt never gets there.)
+    if (!(LEAD.time * speed < range * 1.5)) return;
     this.shipLead.copy(this.shipAim).add(pilot.pos);
     this.shipAim.normalize();
     this.shipLeadValid = true;
@@ -22910,15 +22946,23 @@ class App {
   private readonly closeView = newCloseView();
   private readonly closeIn = newCloseInput();
   private readonly closeAt = newClosePlace();
-  private readonly closeEye = new THREE.Vector3();
-  private readonly closeLook = new THREE.Vector3();
-  private readonly closeWorld: CloseWorld = {
-    clear: (fx, fy, fz, tx, ty, tz) => {
-      const d = this.physics.blockDistance(fx, fy, fz, tx, ty, tz, this.world.inside);
-      const len = Math.hypot(tx - fx, ty - fy, tz - fz);
-      return d === Infinity || !(len > 0) ? 1 : Math.max(0, d - RACE_BLOCK_MARGIN) / len;
+  private readonly closeWorld: CloseAsk = {
+    fx: 0.5, fy: 0.5, fz: 0.5, tx: 0.5, ty: 0.5, tz: 0.5, clear: 0.5, x: 0.5, z: 0.5, y: 0.5,
+    line: () => {
+      const q = this.closeWorld;
+      const d = this.physics.blockDistance(q.fx, q.fy, q.fz, q.tx, q.ty, q.tz, this.world.inside);
+      const x = q.tx - q.fx;
+      const y = q.ty - q.fy;
+      const z = q.tz - q.fz;
+      const len = Math.sqrt(x * x + y * y + z * z);
+      q.clear = 1;
+      if (d !== Infinity && len > 0) q.clear = Math.max(0, d - RACE_BLOCK_MARGIN) / len;
     },
-    ground: (x, z) => this.world.groundIfCached(x, z) ?? -Infinity,
+    under: () => {
+      const q = this.closeWorld;
+      if (this.world.terrain.nearInto(q) && q.y === q.y) return;
+      q.y = this.world.groundIfCached(q.x, q.z) ?? -Infinity;
+    },
   };
   /** The hull the race view last measured how far its box reaches behind the seat for, and that reach (m). */
   private raceBehindOf: Vehicle | null = null;
@@ -23045,7 +23089,8 @@ class App {
     const g = race.grip;
     const cam = this.cam;
     const st = this.raceView;
-    c.lift = cam.closeInput(this.input, dt, alt);
+    cam.closeInput(this.input, dt, alt);
+    c.lift = cam.closeLift;
     this.raceAltLooking = false;
     cam.release();
     cam.setFrame(null);
@@ -23079,8 +23124,9 @@ class App {
     c.loose = g.on ? g.drive.loose : 0;
     c.distance = cam.distance;
     c.look = alt ? cam.yaw - Math.PI : Number.NaN;
-    const at = stepCloseView(this.closeView, c, st.keysWere ? Number.NaN : st.target, this.closeWorld, this.closeAt);
-    cam.closePlace(this.closeEye.set(at.ex, at.ey, at.ez), this.closeLook.set(at.tx, at.ty, at.tz), at.roll, at.shakeX, at.shakeY, at.fov, this.closeView.yaw, dt);
+    c.target = st.keysWere ? Number.NaN : st.target;
+    const at = stepCloseViewOf(this.closeView, c, this.closeWorld, this.closeAt);
+    cam.closePlace(at, dt);
     st.yaw = cam.yaw;
     st.pull = 1;
     st.fov = at.fov - cam.baseFov;
@@ -23405,7 +23451,9 @@ class App {
         if (steering) {
           const cam = this.cam.camera;
           const k = (THREE.MathUtils.degToRad(cam.fov) / window.innerHeight) * this.cam.sensitivity * SHIP_FLIGHT.mouse;
-          moveMark(this.shipHand, input.mouseDX * k, (this.cam.invertY ? -input.mouseDY : input.mouseDY) * k, this.shipLookX.set(-1, 0, 0).applyQuaternion(cam.quaternion), this.shipLookY.set(0, 1, 0).applyQuaternion(cam.quaternion));
+          this.shipHand.now.right = input.mouseDX * k;
+          this.shipHand.now.down = (this.cam.invertY ? -input.mouseDY : input.mouseDY) * k;
+          moveMarkOf(this.shipHand, this.shipLookX.set(-1, 0, 0).applyQuaternion(cam.quaternion), this.shipLookY.set(0, 1, 0).applyQuaternion(cam.quaternion));
         } else markAtNose(this.shipHand, pilot.attitude);
         // Where the stick stands, for whoever asks: the hands' own, or, with a dock flying the ship, how hard they pull at it.
         const away = this.shipHand.stepped ? -1 : handAway(this.shipHand, pilot.attitude, dt);
@@ -27461,7 +27509,7 @@ class App {
     }
     // The hologram display's map has the same rows, turned into the game's own frame at its next gather.
     this.holoShown = f ? minimapPlacesOf(f, standsIn) : null;
-    this.holoShownAt = '\u0000';
+    this.holoShownAt.pack = '\u0000';
     if (!f) {
       this.minimap.setPlaces(null);
       return;

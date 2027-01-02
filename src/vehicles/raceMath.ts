@@ -302,6 +302,11 @@ export function newShareAsk(): ShareAsk {
 }
 
 const SQ = newShareAsk();
+/**
+ * `Infinity` as the module's own. The bare word is looked up as any global is, and where a choice has never yet come out at it the
+ * compiler knows nothing of what the word gives: it then makes a number of the other side, every time (16 bytes a choice, measured).
+ */
+const INF = Infinity;
 
 /** `shareSpeed` through a record: the same arithmetic, the numbers read off `q`. */
 export function shareSpeedOf(q: ShareAsk, h: Pick<RaceBase, 'V' | 'BT' | 't75' | 'reverseTop'>, out: SpeedParts): SpeedParts {
@@ -317,10 +322,10 @@ export function shareSpeedOf(q: ShareAsk, h: Pick<RaceBase, 'V' | 'BT' | 't75' |
   const A = h.t75 / 3;
   if (v < 0) {
     const rv = -h.reverseTop;
-    const tr = rv >= 0 ? (rv >= V ? Infinity : (A * rv) / (V - rv)) : -rv >= V ? -Infinity : -(A * -rv) / (V - -rv);
+    const tr = rv >= 0 ? (rv >= V ? INF : (A * rv) / (V - rv)) : -rv >= V ? -INF : -(A * -rv) / (V - -rv);
     const reverseT = -tr;
     const w = Math.max(v, -h.reverseTop);
-    const tw = w >= 0 ? (w >= V ? Infinity : (A * w) / (V - w)) : -w >= V ? -Infinity : -(A * -w) / (V - -w);
+    const tw = w >= 0 ? (w >= V ? INF : (A * w) / (V - w)) : -w >= V ? -INF : -(A * -w) / (V - -w);
     out.T = Math.max(-reverseT, tw);
     out.B = 0;
     out.p = 0;
@@ -332,10 +337,10 @@ export function shareSpeedOf(q: ShareAsk, h: Pick<RaceBase, 'V' | 'BT' | 't75' |
   const BT = h.BT;
   const b = B > 0 ? (BT * B) / (B + boostHalf) : 0;
   const keep = Math.min(b, Math.max(0, left));
-  out.B = keep === b ? B : !(keep > 0) ? 0 : keep >= BT ? Infinity : (boostHalf * keep) / (BT - keep);
+  out.B = keep === b ? B : !(keep > 0) ? 0 : keep >= BT ? INF : (boostHalf * keep) / (BT - keep);
   left -= keep;
   const r = Math.min(Math.max(0, left), thrustCap * V);
-  const tr = r >= 0 ? (r >= V ? Infinity : (A * r) / (V - r)) : -r >= V ? -Infinity : -(A * -r) / (V - -r);
+  const tr = r >= 0 ? (r >= V ? INF : (A * r) / (V - r)) : -r >= V ? -INF : -(A * -r) / (V - -r);
   out.T = Math.min((thrustCap / (1 - thrustCap)) * A, tr);
   out.over = Math.max(0, left - r);
   out.p = push;

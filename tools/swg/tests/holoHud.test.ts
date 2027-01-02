@@ -6,9 +6,9 @@
 // node tools/swg/tests/holoHud.test.ts
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { spawn } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { dozen, tell, type Made } from './allocLoop.ts';
 
 type Any = any;
 let checks = 0;
@@ -24,9 +24,34 @@ let shaped = 0;
 const ctx = () => ({
   font: '', textAlign: '', textBaseline: '', lineJoin: '', lineWidth: 1, globalAlpha: 1, strokeStyle: '', fillStyle: '',
   measureText: (s: string) => (shaped++, { width: s.length * 6.5 }),
-  clearRect() {}, strokeText() {}, fillText() {},
+  clearRect() {}, strokeText() {}, fillText() {}, fillRect() {},
+  createRadialGradient: () => ({ addColorStop() {} }), createLinearGradient: () => ({ addColorStop() {} }),
 });
 (globalThis as Any).document = { createElement: () => { const c = ctx(); return { width: 0, height: 0, getContext: () => c }; }, documentElement: null };
+/** And for what a frame makes, the overlay itself on a canvas that takes every call and draws nothing. */
+class Paper {
+  beginPath() {}
+  moveTo() {}
+  lineTo() {}
+  closePath() {}
+  arc() {}
+  fill() {}
+  stroke() {}
+  clearRect() {}
+  drawImage() {}
+  setTransform() {}
+}
+const overlayItself = async (): Promise<Any> => {
+  const g = globalThis as Any;
+  g.window = { innerWidth: 1280, innerHeight: 760, addEventListener() {}, removeEventListener() {} };
+  const made = g.document.createElement;
+  const paper = new Paper();
+  g.document.createElement = () => ({ width: 0, height: 0, getContext: () => paper });
+  const { HudCanvas } = await import('../../../src/ui/hudCanvas.ts');
+  const c = new HudCanvas({ insertBefore() {}, firstChild: null } as Any);
+  g.document.createElement = made;
+  return c;
+};
 
 const { HoloHud } = await import('../../../src/ui/holo/holoHud.ts');
 const { HoloLand, LAND_TUNE, contourStep } = await import('../../../src/ui/holo/holoLand.ts');
@@ -44,24 +69,41 @@ const num = (what: string, a: ArrayLike<number>, n = a.length) => {
   for (let i = 0; i < n; i++) if (!Number.isFinite(a[i])) bad ||= `${what} ${i}: ${a[i]}`;
 };
 const overlay: Any = ALLOC
-  ? { fade: 1, stats: { dpr: 1 }, setSoft() {}, shape() { ops++; }, shapesBegin() {}, shapeAdd() {}, shapesEnd() { ops++; }, disc() { ops++; }, pool() { ops++; }, beam() { ops++; }, rimLight() { ops++; }, image() { ops++; }, imageOn() { ops++; } }
+  ? await overlayItself()
   : {
       fade: 1,
       stats: { dpr: 1 },
       setSoft: (u: number) => num('setSoft', [u]),
-      shape(p: ArrayLike<number>, n: number, c: number, a: number, d: number, g: number) { ops++; seen.add(c); num('shape', p, n * 2); num('shape args', [c, a, d, g]); },
+      // What is written before a thing is drawn (`HudCanvas.at` and the four beside it).
+      px: 0, py: 0, pr: 0, alpha: 0,
+      at(x: number, y: number, r: number) { num('at', [x, y, r]); this.px = x; this.py = y; this.pr = r; return this; },
+      tall(h: number, t: number) { num('tall', [h, t]); return this; },
+      lit(a: number, d: number, g: number) { num('lit', [a, d, g]); this.alpha = a; return this; },
+      faint(a: number) { num('faint', [a]); this.alpha = a; return this; },
+      slant(...a: number[]) { num('slant', a); return this; },
+      shape(p: ArrayLike<number>, n: number, c: number) { ops++; seen.add(c); num('shape', p, n * 2); num('its colour', [c]); },
       shapesBegin() {},
       shapeAdd(p: ArrayLike<number>, n: number) { num('shapeAdd', p, n * 2); },
-      shapesEnd(c: number, a: number, d: number, g: number) { ops++; seen.add(c); num('shapesEnd', [c, a, d, g]); },
-      disc(...a: number[]) { ops++; num('disc', a); },
-      pool(...a: number[]) { ops++; num('pool', a); },
-      beam(...a: number[]) { ops++; num('beam', a); },
-      rimLight(...a: number[]) { ops++; num('rimLight', a); },
+      shapesEnd(c: number) { ops++; seen.add(c); num('shapesEnd', [c]); },
+      disc(c: number) { ops++; seen.add(c); num('disc', [c]); },
+      pool(c: number) { ops++; seen.add(c); num('pool', [c]); },
+      beam(c: number) { ops++; seen.add(c); num('beam', [c]); },
+      arcAsked(c: number) { ops++; seen.add(c); num('arc', [c]); },
+      rimLight(c: number) { ops++; seen.add(c); num('rimLight', [c]); },
       image(_p: unknown, ...a: number[]) { ops++; num('image', a); },
       imageOn(_p: unknown, ...a: number[]) { ops++; num('imageOn', a); },
     };
 
 const ground = (x: number, z: number) => 9 * Math.sin(x / 47) * Math.cos(z / 61);
+/** The ground as the land is handed it, out of a plain height. */
+const reader = (f: (x: number, z: number) => number | null) => (q: { x: number; z: number; y: number }) => {
+  q.y = f(q.x, q.z) ?? NaN;
+};
+/** One frame of the land's reading. */
+const readLand = (l: Any, x: number, z: number, reach: number, dt: number, f: (x: number, z: number) => number | null, boxes: Any) => {
+  l.dt = dt;
+  l.from(x, z, reach).step(reader(f), boxes);
+};
 /** A camera at the origin's own eye: three's two matrices, a plain 60 degree view down -Z. */
 const camera = { matrixWorldInverse: { elements: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, -2, 0, 1] }, projectionMatrix: { elements: [1, 0, 0, 0, 0, 1.73, 0, 0, 0, 0, -1, -1, 0, 0, -0.2, 0] } };
 const cds = [0, 0.4, 0, 0];
@@ -124,33 +166,84 @@ function busy(seat: number, look: 'round' | 'oval' | 'compass'): Any {
 }
 const corners = new Float64Array([-10, 0, -60, 10, 0, -60, 10, 12, -60, -10, 12, -60, 900, 0, 60, 920, 0, 60, 920, 12, 60, 900, 12, 60]);
 function frame(h: Any, dt = 1 / 60): void {
-  h.view.land.step(0, 0, h.view.reach, dt, ground, null);
+  readLand(h.view.land, 0, 0, h.view.reach, dt, ground, null);
   if (h.view.racing) h.gates(corners, 2, 0, 1, camera, 1280, 760);
-  h.draw(camera, 1280, 760, dt);
+  h.seconds = dt;
+  h.draw(camera, 1280, 760);
 }
 
 // ---------------------------------------------------------------- the allocation child
 if (ALLOC) {
-  const v8 = await import('node:v8');
-  const gc = (globalThis as Any).gc as (o?: unknown) => void;
-  const young = (): number => v8.getHeapSpaceStatistics().find((s) => s.space_name === 'new_space')!.space_used_size;
-  const h = busy(Number(process.argv[process.argv.indexOf('--alloc') + 1]), 'round');
-  // A land already read, so what is measured is the drawing of a steady frame.
-  for (let i = 0; i < 200; i++) frame(h);
-  const step = () => h.draw(camera, 1280, 760, 1 / 60);
-  for (let k = 0; k < 8; k++) {
-    for (let i = 0; i < 2500; i++) step();
-    await new Promise((r) => setImmediate(r));
+  const way = process.argv[process.argv.indexOf('--alloc') + 1];
+  const MANY = 4096;
+  const row = (f: (i: number) => number): Float64Array => Float64Array.from({ length: MANY }, (_, i) => f(i));
+  const turns = row((i) => Math.sin(i / 300) * 2.5);
+  // A frame's seconds as the game hands them on: the engine's own numbers (the list holds something that is no number too).
+  const DTS: unknown[] = [1 / 144, 1 / 120, 1 / 60, 'not a number'];
+  let k = 0;
+  const done = { drawn: 0, squares: 0 };
+  let step: () => void;
+  if (way === 'land') {
+    // Somebody riding: the ground read on and on, three squares of it a second of the way, as it is there and where it is not.
+    const land = new HoloLand();
+    const at = { x: 0.5 };
+    const read = (q: { x: number; z: number; y: number }) => {
+      q.y = (q.x | 0) & 64 ? NOTHING : HEIGHTS[((q.z | 0) & 63) * 64 + ((q.x | 0) & 63)];
+    };
+    const HEIGHTS = Float64Array.from({ length: 4096 }, (_, i) => 9 * Math.sin(i / 47));
+    const NOTHING = Number.NaN;
+    // And a street of eighty houses of five kinds on it, gathered with every square as the game gathers them and merged a few points a frame.
+    const kinds = [1, 2, 3, 4, 5].map((many) => ({ primitives: [{ geometry: new THREE.BoxGeometry(12, 9, 8, many * 4, many, many), material: new THREE.MeshStandardMaterial(), cell: -1 }], levels: null }));
+    const houses = new HoloHouses();
+    const stands = Array.from({ length: 80 }, (_, i) => new THREE.Matrix4().makeRotationY(i * 0.7).setPosition(at.x + (i % 10) * 15.5, 3.5, Math.floor(i / 10) * 15.5));
+    const boxes = (x0: number, z0: number, x1: number, z1: number) => {
+      houses.begin(x0, z0, x1, z1, 200);
+      for (let i = 0; i < 80; i++) houses.add(kinds[i % 5] as never, stands[i], 6, 4, 9);
+      houses.gathered();
+    };
+    step = () => {
+      k = (k + 1) & (MANY - 1);
+      at.x += 1.5;
+      if (at.x > 1e5) at.x = 0.5;
+      land.dt = DTS[k % 3] as number;
+      land.from(at.x, 40.5, 200).step(read, boxes);
+      houses.step();
+      done.squares = Math.min(land.version, houses.shown.version);
+    };
+  } else {
+    const h = busy(way === 'scope' ? P.SEAT_FOOT : Number(way), 'round');
+    const v = h.view;
+    // (The overlay times itself by the browser's own clock, which hands back a number made each time it is asked: that is the clock's.)
+    performance.now = () => 1;
+    if (way === 'scope') Object.assign(v, { scoped: true, scope: V.SCOPE_LONG, zoom: 4.5, drop: 0.0004, range: 212.5, breathHeld: 0.4, rounds: NaN, roundsMost: NaN });
+    // A land already read and every word drawn, so what is measured is a frame that says what the last one said, while you turn.
+    // (Every frame between the overlay's own begin and end, as the game's are: one drawn with the overlay shut turns back at every call's
+    // first line, and teaches the compiler that the rest of it is seldom run.)
+    for (let i = 0; i < 200; i++) {
+      overlay.begin();
+      frame(h);
+      overlay.end();
+    }
+    step = () => {
+      k = (k + 1) & (MANY - 1);
+      v.heading = turns[k];
+      v.facing = turns[(k * 3) & (MANY - 1)];
+      // (A window whose unit is no whole number, as nearly every one's is.)
+      if (v.racing) h.gates(corners, 2, 0, 1, camera, 1600, 1000);
+      h.seconds = DTS[k % 3] as number;
+      h.draw(camera, 1600, 1000);
+      done.drawn = overlay.stats.ops;
+    };
   }
-  let least = Infinity;
-  for (let k = 0; k < 10; k++) {
-    gc({ type: 'minor' });
-    const a = young();
-    for (let i = 0; i < 200; i++) step();
-    least = Math.min(least, (young() - a) / 200);
+  if (way !== 'land') {
+    const draw = step;
+    step = () => {
+      overlay.begin();
+      draw();
+      overlay.end();
+    };
   }
-  console.log(JSON.stringify({ bytes: Math.round(least), ops }));
-  process.exit(0);
+  await tell(step, () => done);
 }
 
 // ---------------------------------------------------------------- 1. the plate
@@ -161,9 +254,9 @@ if (ALLOC) {
     ok(p.cx < 1280 * 0.2 && p.still, `${look}: on foot it stands at the left`);
     p.stand(look, 1, 1280, 760, 1);
     ok(Math.abs(p.cx - 640) < 1e-9 && p.still && !p.flat, `${look}: at the controls it lies in the middle`);
-    p.orbit(0, 1);
+    p.ring(0, 1).orbit();
     const far = p.y;
-    p.orbit(180, 1);
+    p.ring(180, 1).orbit();
     ok(far < p.cy && p.y > p.cy && p.n > 1, `${look}: lying down, its far side is higher up the screen than its near one and smaller`);
     for (const seat of [P.SEAT_FOOT, P.SEAT_SHIP, P.SEAT_RIDE]) {
       const life = P.arcOf(look, seat, P.G_LIFE, true)!;
@@ -173,16 +266,27 @@ if (ALLOC) {
   ok(P.arcOf('round', P.SEAT_FOOT, P.G_SPEND, false) === null && P.arcOf('round', P.SEAT_SHIP, P.G_HEAT, false) === null && P.arcOf('round', P.SEAT_RIDE, P.G_FORE, false) === null, 'a seat has no gauge for what it has none of');
   p.stand('round', 0, 1280, 760, 1);
   ok(p.flat, 'the round map is looked at from above on foot');
-  let at = 0;
+  const S = new P.Seats();
+  const at = (craft: number, to = craft, dt = 0) => {
+    S.craft = craft;
+    S.dt = dt;
+    S.step(to);
+    return S;
+  };
   let n = 0;
-  while (at < 1 && n < 1000) {
-    at = P.seatStep(at, 1, 1 / 60);
+  at(0);
+  ok(S.foot === 1 && S.aboard === 0, 'on your feet only the foot\'s things are up');
+  while (S.craft < 1 && n < 1000) {
+    at(S.craft, 1, 1 / 60);
     n++;
   }
   ok(Math.abs(n / 60 - P.SEAT_SECONDS) < 0.03, `it takes ${P.SEAT_SECONDS} s to lie down`);
-  ok(P.footShare(0) === 1 && P.footShare(1) === 0 && P.craftShare(0) === 0 && P.craftShare(1) === 1 && P.footShare(0.5) * P.craftShare(0.5) === 0, "the foot's things are down before the craft's come up");
+  ok(S.foot === 0 && S.aboard === 1 && at(0.5).foot * at(0.5).aboard === 0, "the foot's things are down before the craft's come up");
   ok(P.holoLook('nonsense') === 'round', 'a word nobody offers is the round one');
-  ok(P.holoUnit(1280, 760) === 1 && P.holoUnit(200, 200) === 0.6 && P.holoUnit(9000, 9000) === 1.5, 'a unit is a pixel at 1280 by 760, and has two ends');
+  const size = new HoloHud() as Any;
+  size.attach(overlay);
+  const unit = (w: number, h: number) => (size.draw(camera, w, h), size.report().unit);
+  ok(unit(1280, 760) === 1 && unit(200, 200) === 0.6 && unit(9000, 9000) === 1.5 && unit(1600, 1000) === 1.25, 'a unit is a pixel at 1280 by 760, and has two ends');
 }
 
 // ---------------------------------------------------------------- 2. the ground
@@ -193,27 +297,27 @@ if (ALLOC) {
   let frames = 0;
   while (!land.version && frames < 1000) {
     const was = reads;
-    land.step(100, 200, 200, 1 / 60, read, null);
+    readLand(land, 100, 200, 200, 1 / 60, read, null);
     frames++;
     if (reads - was > LAND_TUNE.perFrame) bad ||= 'too many reads in a frame';
   }
   ok(land.version === 1 && frames > 30 && frames < 90 && !bad, `a square is whole in about a second, ${Math.ceil(reads / frames)} points a frame (${frames} frames)`);
   ok(Math.abs(land.tallAt(130, 240) - ground(130, 240)) < 0.4, 'and holds the ground that is there');
   reads = 0;
-  for (let i = 0; i < 300; i++) land.step(101, 201, 200, 1 / 60, read, null);
+  for (let i = 0; i < 300; i++) readLand(land, 101, 201, 200, 1 / 60, read, null);
   ok(reads === 0, 'standing still reads nothing more');
-  land.step(100 + 200 * (LAND_TUNE.again + 0.02), 200, 200, 1 / 60, read, null);
+  readLand(land, 100 + 200 * (LAND_TUNE.again + 0.02), 200, 200, 1 / 60, read, null);
   ok(reads > 0, 'going far enough begins another');
 
   const holes = new HoloLand();
-  while (!holes.version) holes.step(0, 0, 200, 1 / 60, (x, z) => (x > 40 ? null : ground(x, z)), null);
+  while (!holes.version) readLand(holes, 0, 0, 200, 1 / 60, (x, z) => (x > 40 ? null : ground(x, z)), null);
   ok(holes.data.every((h) => Number.isFinite(h)) && holes.whole > 0.4 && holes.whole < 0.8, 'ground that is not there to read takes the height beside it');
   const none = new HoloLand();
-  while (!none.version) none.step(0, 0, 200, 1 / 60, () => null, null);
+  while (!none.version) readLand(none, 0, 0, 200, 1 / 60, () => null, null);
   ok(none.data.every((h) => h === 0) && none.whole === 0, 'and with none of it there the map is flat');
 
   const built = new HoloLand();
-  while (!built.version) built.step(0, 0, 200, 1 / 60, () => 5, (_a, _b, _c, _d, visit) => void visit({ x: 30, z: 40, hx: 20, hz: 8, cos: Math.SQRT1_2, sin: Math.SQRT1_2, top: 12 }));
+  while (!built.version) readLand(built, 0, 0, 200, 1 / 60, () => 5, (_a: number, _b: number, _c: number, _d: number, visit: Any) => void visit({ x: 30, z: 40, hx: 20, hz: 8, cos: Math.SQRT1_2, sin: Math.SQRT1_2, top: 12 }));
   ok(Math.abs(built.tallAt(30, 40) - 17) < 1e-3 && Math.abs(built.tallAt(40, 50) - 17) < 1e-3 && Math.abs(built.tallAt(40, 30) - 5) < 1e-3, 'a building stands on it, turned as it is turned');
   // A house with a model is taken by its own shape, and is no block on the land.
   const box = (w: number, h: number, l: number, many = 1) => ({ geometry: new THREE.BoxGeometry(w, h, l, many, 1, 1).translate(0, h / 2, 0), material: new THREE.MeshStandardMaterial(), cell: -1 });
@@ -271,7 +375,7 @@ if (ALLOC) {
   const quiet = new HoloHud() as Any;
   quiet.attach(overlay);
   bad = '';
-  for (let i = 0; i < 30; i++) quiet.draw(camera, 1280, 760, 1 / 60);
+  for (let i = 0; i < 30; i++) quiet.draw(camera, 1280, 760);
   ok(!bad, 'a record nothing has filled yet draws without a number that is not one');
   ok([...seen].every((c) => Number.isInteger(c) && c >= 0 && c < Object.keys(COL).length), "every colour is one of the interface's own, by index");
 
@@ -336,41 +440,23 @@ if (ALLOC) {
   const credits = text('CREDITS.md');
   ok(fonts.length === 8 && fonts.every((f) => existsSync(new URL(`../../../src/ui/holo/${f}`, import.meta.url))), 'every face it asks for is in the repository');
   ok(['Chakra Petch', 'News Cycle', 'Aurebesh AF'].every((n) => credits.includes(n)), 'and credited');
+  const beam = text('src/ui/holo/holoProjector.ts');
+  ok(!/vec3\(\s*[\d.]+\s*\)|0x[0-9a-f]{6}(?!f)|#[0-9a-f]{6}|rgba?\(/i.test(beam.replace(/0xffffff|setClearColor\(0x000000, 0\)/g, '')) && !/#[0-9a-f]{3,8}\b|rgba?\(/i.test((text('src/ui/hud.css').split('the hologram display (')[1] ?? '').replace(/\/\*[\s\S]*?\*\//g, '')), 'and the models and the page\'s own pieces take their light from the same eighteen: no colour of their own in either');
   const hud = text('src/ui/holo/holoHud.ts');
   const runes = [...hud.matchAll(/(w\w+) = new Word\([\d.]+, '(?:basic|racer|droid|mando|rim)'/g)].map((m) => m[1]);
   ok(runes.length > 3 && runes.every((n) => n.endsWith('Rune') || n === 'wCraft'), `nothing but a title's own second copy is ever set in Aurebesh alone (${runes.join(', ')})`);
 }
 
 // ---------------------------------------------------------------- 6. what a frame makes, in fresh processes
-{
-  const me = fileURLToPath(import.meta.url);
-  const runs = await Promise.all(
-    [P.SEAT_FOOT, P.SEAT_SHIP, P.SEAT_RIDE].map(
-      (seat) =>
-        new Promise<{ bytes: number; ops: number } | string>((res) => {
-          const ch = spawn(process.execPath, ['--expose-gc', me, '--alloc', String(seat)], { stdio: ['ignore', 'pipe', 'pipe'] });
-          let out = '';
-          let err = '';
-          ch.stdout.on('data', (b) => (out += b));
-          ch.stderr.on('data', (b) => (err += b));
-          ch.on('close', () => {
-            try {
-              res(JSON.parse(out.trim().split('\n').pop() ?? ''));
-            } catch {
-              res(`child failed: ${err.slice(0, 400)}`);
-            }
-          });
-        }),
-    ),
-  );
-  for (let i = 0; i < runs.length; i++) {
-    const r = runs[i];
-    console.log(`     seat ${i}: ${typeof r === 'string' ? r : `${r.bytes} bytes a frame`}`);
-    // No object, array or string is made by a steady frame. What is left is fractions boxed on their way between functions too
-    // big to be built into each other, sixteen bytes each: about four kilobytes with everything up at once, which fills the
-    // engine's nursery once in a minute or so. This holds it there.
-    ok(typeof r !== 'string' && r.bytes < 6000, `seat ${i}: a steady frame with everything up makes only the few hundred fractions it hands about`);
-  }
+for (const [way, says, fair] of [
+  [String(P.SEAT_FOOT), 'on foot, with everything up at once', (a: Made) => a.drawn > 100],
+  [String(P.SEAT_SHIP), 'in a ship in a fight', (a: Made) => a.drawn > 100],
+  [String(P.SEAT_RIDE), 'in a race', (a: Made) => a.drawn > 100],
+  ['scope', 'through a scope', (a: Made) => a.drawn > 40],
+  ['land', 'the ground and the houses read for the map as you ride over it', (a: Made) => a.squares > 50],
+] as const) {
+  const { good, words } = await dozen(fileURLToPath(import.meta.url), ['--alloc', way], fair);
+  ok(good, `${says}: ${words}`);
 }
 
 console.log(`\nholoHud: ${checks} checks`);

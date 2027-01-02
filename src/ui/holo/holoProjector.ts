@@ -14,6 +14,7 @@
 // depth, and then once more as light with their edges found, over the land.
 //
 // Its few small programs are the only ones there are and are compiled behind the loading screen (`warm`).
+import { KeptSpot } from '../../core/keptRecords.ts';
 import * as THREE from 'three';
 import { COL, COLOURS, parseColour } from '../../core/palette.ts';
 import type { HoloHouses, HouseSet } from './holoHouses.ts';
@@ -71,7 +72,7 @@ const LIGHT_FRAG = /* glsl */ `
 varying vec2 uv2;
 uniform sampler2D seen;
 uniform vec2 dot1;
-uniform vec3 lit, hot;
+uniform vec3 lit, hot, ink;
 uniform float rake, body, line, t, high;
 void main() {
   vec4 c = texture2D(seen, uv2);
@@ -86,9 +87,9 @@ void main() {
   float s = clamp((c.a - 0.3) / 0.7, 0.0, 1.0);
   float l = 1.0 - rake + rake * smoothstep(0.3, 0.6, abs(fract(uv2.y * high - t * 1.1) - 0.5) * 2.0);
   vec3 q = mix(lit, hot, s);
-  q = mix(q, vec3(1.0), f * 0.25);
+  q = mix(q, ink, f * 0.25);
   float w = min(1.0, body + 0.62 * f + 0.28 * s) * l;
-  q = mix(q, mix(lit, vec3(1.0), 0.45 * (1.0 - s)), edge * (1.0 - 0.6 * s));
+  q = mix(q, mix(lit, ink, 0.45 * (1.0 - s)), edge * (1.0 - 0.6 * s));
   w = max(w, edge * 0.92) * on;
   gl_FragColor = vec4(q * w, w);
 }`;
@@ -235,12 +236,28 @@ const tmpTo = new THREE.Vector3();
 const tmpQ = new THREE.Quaternion();
 const UPRIGHT = new THREE.Vector3(0, 1, 0);
 
+/** The first `n` numbers of a list are to be handed to the card again. */
+function rewrite(a: THREE.BufferAttribute, n: number): void {
+  a.clearUpdateRanges();
+  a.addUpdateRange(0, n);
+  a.needsUpdate = true;
+}
+
 /** Raw numbers as the page has them: the canvas is laid on the page, so nothing here is in the renderer's linear light. */
 function paint(c: THREE.Color, colour: number): void {
   const n = parseColour(COLOURS[colour]) ?? 0xffffff;
   c.r = ((n >> 16) & 255) / 255;
   c.g = ((n >> 8) & 255) / 255;
   c.b = (n & 255) / 255;
+}
+
+/** What the land is asked to be drawn by (`drawLand`): where, which way, its height there, how far, how strong and how torn. */
+class LandAsked extends KeptSpot {
+  heading = 0.5;
+  base = 0.5;
+  reach = 0.5;
+  most = 0.5;
+  tear = 0.5;
 }
 
 export class HoloProjector {
@@ -277,7 +294,8 @@ export class HoloProjector {
   /** How many of the strip's dots one length of the plate makes at one length off, as it was last drawn. */
   private landF = 900;
   /** What the land was last drawn from, so a still frame draws it not at all. */
-  private readonly landKey = new Float64Array(14);
+  private readonly landKey = new Float64Array(12).fill(Number.NaN);
+  private readonly landNext = new Float64Array(12);
   private landDirty = true;
   /** The houses on it: a mesh for each of their two lists, the normals they are first drawn as, and the light those are made. */
   private readonly houseScene = new THREE.Scene();
@@ -321,7 +339,7 @@ export class HoloProjector {
     this.seen.scissorTest = true;
     this.normals = new THREE.ShaderMaterial({ uniforms: { mark: { value: 0 }, jolt: { value: 0 }, t: { value: 0 } }, vertexShader: NORMAL_VERT, fragmentShader: NORMAL_FRAG, side: THREE.DoubleSide, blending: THREE.NoBlending });
     this.light = new THREE.ShaderMaterial({
-      uniforms: { seen: { value: this.seen.texture }, dot1: { value: new THREE.Vector2(1.15 / WIDE, 1.15 / (SIDE + ROW)) }, area: { value: this.quadArea }, lit: { value: new THREE.Color() }, hot: { value: new THREE.Color() }, rake: { value: 0.26 }, body: { value: 0.36 }, line: { value: 0.8 }, t: { value: 0 }, high: { value: 46 } },
+      uniforms: { seen: { value: this.seen.texture }, dot1: { value: new THREE.Vector2(1.15 / WIDE, 1.15 / (SIDE + ROW)) }, area: { value: this.quadArea }, lit: { value: new THREE.Color() }, hot: { value: new THREE.Color() }, ink: { value: new THREE.Color() }, rake: { value: 0.26 }, body: { value: 0.36 }, line: { value: 0.8 }, t: { value: 0 }, high: { value: 46 } },
       vertexShader: QUAD_VERT,
       fragmentShader: LIGHT_FRAG,
       depthTest: false,
@@ -391,8 +409,9 @@ export class HoloProjector {
     this.repaint();
   }
 
-  /** A theme switched: the land's three colours are read again, and it is drawn again. */
+  /** A theme switched: the land's three colours are read again, and it is drawn again; and the light in a model's edges, which is the interface's own ink and never white. */
   repaint(): void {
+    paint(this.light.uniforms.ink.value as THREE.Color, COL.ink);
     paint(this.landU.lit.value, COL.accent);
     paint(this.landU.ink.value, COL.ink);
     paint(this.landU.dark.value, COL.void);
@@ -424,18 +443,26 @@ export class HoloProjector {
     }
   }
 
+  /** A frame: the display's own clock is in `now`, and everything here goes by it. */
   begin(): void {
     this.draws = 0;
   }
+  now = 0.5;
+  /** How far the slot's thing now being set has risen, 0 to 1. */
+  up = 0.5;
+  /** Where you are on the land, which way the map is turned, the height it is drawn about, how far its rim is, how strong the player has it and how hard you were just struck: written before `drawLand`. */
+  readonly asked = new LandAsked();
 
   // --- the land ------------------------------------------------------------------------------------------------------
 
   /**
-   * The land seen as the plate is held. `most` is how strong the player has it, `tear` how hard you were just struck.
-   * Nothing is drawn while nothing it is drawn from has moved far enough to show.
+   * The land seen as the plate is held, from `asked`. Nothing is drawn while nothing it is drawn from has moved far enough
+   * to show.
    */
-  drawLand(land: HoloLand, plate: Plate, x: number, z: number, heading: number, base: number, reach: number, most: number, t: number, tear: number, houses: HoloHouses | null = null): void {
+  drawLand(land: HoloLand, plate: Plate, houses: HoloHouses | null = null): void {
     if (this.failed || !land.version) return;
+    const { x, z, heading, base, reach, most, tear } = this.asked;
+    const t = this.now;
     if (land !== this.tallOf || land.version !== this.tallVersion) this.takeLand(land);
     this.takeHouses(houses);
     const s = Math.sin(heading);
@@ -445,20 +472,26 @@ export class HoloProjector {
     const mz = z + c * plate.off * reach;
     const torn = tear > 0.01 ? Math.floor(t * 26) + 1 : 0;
     const q = reach / 1400;
-    const k = this.landKey;
+    const k = this.landNext;
+    k[0] = Math.round(mx / q);
+    k[1] = Math.round(mz / q);
+    k[2] = Math.round(heading * 900);
+    k[3] = Math.round(base / q);
+    k[4] = reach;
+    k[5] = Math.round(most * 200);
+    k[6] = torn;
+    k[7] = Math.round(tear * 30);
+    k[8] = plate.tip;
+    k[9] = plate.away;
+    k[10] = plate.near;
+    k[11] = plate.far;
+    const was = this.landKey;
     let same = !this.landDirty;
-    same = this.key(k, 0, Math.round(mx / q)) && same;
-    same = this.key(k, 1, Math.round(mz / q)) && same;
-    same = this.key(k, 2, Math.round(heading * 900)) && same;
-    same = this.key(k, 3, Math.round(base / q)) && same;
-    same = this.key(k, 4, reach) && same;
-    same = this.key(k, 5, Math.round(most * 200)) && same;
-    same = this.key(k, 6, torn) && same;
-    same = this.key(k, 7, Math.round(tear * 30)) && same;
-    same = this.key(k, 8, plate.tip) && same;
-    same = this.key(k, 9, plate.away) && same;
-    same = this.key(k, 10, plate.near) && same;
-    same = this.key(k, 11, plate.far) && same;
+    for (let i = 0; i < k.length; i++) {
+      if (was[i] === k[i]) continue;
+      was[i] = k[i];
+      same = false;
+    }
     if (same) return;
     this.landDirty = false;
     const u = this.landU;
@@ -522,11 +555,9 @@ export class HoloProjector {
       if (h.version !== s.version) {
         h.version = s.version;
         const g = h.mesh.geometry;
-        for (const [a, n] of [[g.attributes.stand, s.points * 4], [g.attributes.face, s.points * 4], [g.index, s.corners]] as [THREE.BufferAttribute, number][]) {
-          a.clearUpdateRanges();
-          a.addUpdateRange(0, n);
-          a.needsUpdate = true;
-        }
+        rewrite(g.attributes.stand as THREE.BufferAttribute, s.points * 4);
+        rewrite(g.attributes.face as THREE.BufferAttribute, s.points * 4);
+        rewrite(g.index!, s.corners);
         g.setDrawRange(0, s.corners);
         this.houseFrom.set(s.x0, s.z0);
         this.landDirty = true;
@@ -541,12 +572,6 @@ export class HoloProjector {
     }
     this.houseShown = mesh;
     this.landDirty = true;
-  }
-
-  private key(k: Float64Array, i: number, v: number): boolean {
-    if (k[i] === v) return true;
-    k[i] = v;
-    return false;
   }
 
   private takeLand(land: HoloLand): void {
@@ -572,17 +597,18 @@ export class HoloProjector {
     const k = plate.k / this.landF;
     const w = WIDE * k;
     const h = LAND_H * k;
-    c.image(this.canvas, 0, 0, WIDE, LAND_H, plate.cx - w / 2, plate.cy - h / 2, w, h, 1);
+    c.at(plate.cx - w / 2, plate.cy - h / 2, w).tall(h, 0).faint(1).image(this.canvas, 0, 0, WIDE, LAND_H);
   }
 
   // --- the slots -----------------------------------------------------------------------------------------------------
 
   /**
-   * One slot's thing for this frame: `up` 0 to 1 is how far it has risen, `hot` whether it is switched on. `model` is any
-   * loaded model to show in place of the drawn shape (the real item, where there is one).
+   * One slot's thing for this frame, risen as far as `up`: `hot` is whether it is switched on, and `model` any loaded
+   * model to show in place of the drawn shape (the real item, where there is one).
    */
-  setThing(i: number, id: string, up: number, hot: boolean, t: number, model: THREE.Object3D | null = null): void {
+  setThing(i: number, id: string, hot: boolean, model: THREE.Object3D | null = null): void {
     if (i >= MOST_THINGS) return;
+    const { up, now: t } = this;
     let q = this.things[i];
     if (!q) {
       const mat = this.normals.clone();
@@ -627,7 +653,7 @@ export class HoloProjector {
     q.mat.uniforms.t.value = t % 64;
   }
 
-  drawThings(n: number, t: number): void {
+  drawThings(n: number): void {
     if (this.failed) return;
     for (let i = n; i < this.things.length; i++) this.things[i].mesh.visible = false;
     const rt = this.seen;
@@ -644,11 +670,12 @@ export class HoloProjector {
     u.body.value = 0.58;
     u.line.value = 0.9;
     u.high.value = 60;
-    this.finish(0, SIDE, wide, ROW, t);
+    this.finish(0, SIDE, wide, ROW);
   }
 
-  putThing(c: ProjectorCanvas, i: number, x: number, y: number, wide: number, alpha: number): void {
-    c.image(this.canvas, i * ROW, LAND_H, ROW, ROW, x - wide / 2, y - wide * 0.87, wide, wide, alpha);
+  /** A slot's thing onto the overlay, where that was told (`HudCanvas.at`). */
+  putThing(c: ProjectorCanvas, i: number): void {
+    c.image(this.canvas, i * ROW, LAND_H, ROW, ROW);
   }
 
   // --- whole models --------------------------------------------------------------------------------------------------
@@ -658,9 +685,9 @@ export class HoloProjector {
    * it stands; flames, glass, effects and anything drawn many times over are left out. Answers whether there was anything to
    * draw yet.
    */
-  shot(i: number, root: THREE.Object3D, turn: THREE.Quaternion, look: ShotLook, t: number): boolean {
+  shot(i: number, root: THREE.Object3D, turn: THREE.Quaternion, look: ShotLook): boolean {
     if (this.failed) return false;
-    const m = this.of(root, t);
+    const m = this.of(root);
     if (!m.pieces.length) return false;
     if (this.shown !== m) {
       if (this.shown) this.holder.remove(this.shown.group);
@@ -694,7 +721,7 @@ export class HoloProjector {
     const n = this.normals.uniforms;
     n.mark.value = look.mark;
     n.jolt.value = look.jolt;
-    n.t.value = t % 64;
+    n.t.value = this.now % 64;
     const rt = this.seen;
     rt.viewport.set(i * SIDE, 0, SIDE, SIDE);
     rt.scissor.set(i * SIDE, 0, SIDE, SIDE);
@@ -708,33 +735,44 @@ export class HoloProjector {
     u.body.value = look.body;
     u.line.value = look.line;
     u.high.value = 68;
-    this.finish(i * SIDE, 0, SIDE, SIDE, t);
+    this.finish(i * SIDE, 0, SIDE, SIDE);
     return true;
   }
 
-  put(c: ProjectorCanvas, i: number, x: number, y: number, wide: number, alpha: number): void {
-    c.image(this.canvas, i * SIDE, LAND_H + ROW, SIDE, SIDE, x - wide / 2, y - wide / 2, wide, wide, alpha);
+  /** A square onto the overlay, where that was told. */
+  put(c: ProjectorCanvas, i: number): void {
+    c.image(this.canvas, i * SIDE, LAND_H + ROW, SIDE, SIDE);
   }
 
   /**
-   * How a held thing is turned to lie along the screen, its far end toward (dx, dy) as the page has them. A hilt stands along
-   * its own Y with the blade's end up, as the rack's all do; anything else lies along its own longest side, and the end
-   * farther from the grip it is held at is the far one. `sway` turns it about the screen's upright. One kept turn.
+   * How a held thing is turned to lie along the screen, its far end toward (dx, dy) as the page has them, with `sway` turning
+   * it about the screen's upright: those first (`along`), then the turn for a thing. A hilt stands along its own Y with the
+   * blade's end up, as the rack's all do; anything else lies along its own longest side, and the end farther from the grip it
+   * is held at is the far one. One kept turn.
    */
-  turnAlong(root: THREE.Object3D, t: number, dx: number, dy: number, sway: number, hilt: boolean): THREE.Quaternion {
-    const m = this.of(root, t);
+  along(dx: number, dy: number, sway: number): this {
+    this.dx = dx;
+    this.dy = dy;
+    this.sway = sway;
+    return this;
+  }
+  private dx = 0.5;
+  private dy = 0.5;
+  private sway = 0.5;
+  turnAlong(root: THREE.Object3D, hilt: boolean): THREE.Quaternion {
+    const m = this.of(root);
     if (hilt) tmpV.set(0, 1, 0);
     else tmpV.copy(m.long).multiplyScalar(m.mid.dot(m.long) < 0 ? -1 : 1);
-    tmpTo.set(dx, -dy, 0).normalize();
-    this.along.setFromUnitVectors(tmpV, tmpTo);
-    return this.along.premultiply(tmpQ.setFromAxisAngle(hilt ? tmpTo : UPRIGHT, sway));
+    tmpTo.set(this.dx, -this.dy, 0).normalize();
+    this.lies.setFromUnitVectors(tmpV, tmpTo);
+    return this.lies.premultiply(tmpQ.setFromAxisAngle(hilt ? tmpTo : UPRIGHT, this.sway));
   }
-  private readonly along = new THREE.Quaternion();
+  private readonly lies = new THREE.Quaternion();
 
   /** The normals of one region made light, onto the same region of the canvas. */
-  private finish(x: number, y: number, w: number, h: number, t: number): void {
+  private finish(x: number, y: number, w: number, h: number): void {
     this.quadArea.set(x / WIDE, y / (SIDE + ROW), w / WIDE, h / (SIDE + ROW));
-    this.light.uniforms.t.value = t % 64;
+    this.light.uniforms.t.value = this.now % 64;
     this.gl.setRenderTarget(null);
     this.gl.setViewport(x, y, w, h);
     this.gl.setScissor(x, y, w, h);
@@ -743,7 +781,8 @@ export class HoloProjector {
   }
 
   /** The model as it is known here, looked over again now and then for what has been hung on it or taken off. */
-  private of(root: THREE.Object3D, t: number): Known {
+  private of(root: THREE.Object3D): Known {
+    const t = this.now;
     let m = this.known.get(root);
     if (m && t - m.looked < LOOK_AGAIN && t >= m.looked) return m;
     const sign = signOf(root);
@@ -807,7 +846,10 @@ function measure(m: Known): void {
 
 /** What it lays its pictures on: the part of `HudCanvas` this needs. */
 export interface ProjectorCanvas {
-  image(pic: CanvasImageSource, sx: number, sy: number, sw: number, sh: number, x: number, y: number, w: number, h: number, alpha: number): void;
+  at(x: number, y: number, reach: number): this;
+  tall(height: number, turn: number): this;
+  faint(alpha: number): this;
+  image(pic: CanvasImageSource, sx: number, sy: number, sw: number, sh: number): void;
 }
 
 /** Whether a mesh is part of the solid thing: not a flame, a pane, a glow, a shadow's stand-in or one of many. */
@@ -842,8 +884,9 @@ const tmpB = new THREE.Matrix4();
 /** A number that changes when what is hung under a root, or whether it shows, does. */
 function signOf(o: THREE.Object3D): number {
   let s = 0;
-  if (solidMesh(o)) s = o.geometry.id * 31 + 1;
-  for (const c of o.children) if (c.visible) s = (s * 33 + signOf(c)) % 4294967291;
+  // (Kept to thirty bits: a whole number no larger is handed back as it is, and a larger one is a number made at every piece of a ship.)
+  if (solidMesh(o)) s = (Math.imul(o.geometry.id, 31) + 1) & 0x3fffffff;
+  for (const c of o.children) if (c.visible) s = (Math.imul(s, 33) + signOf(c)) & 0x3fffffff;
   return s;
 }
 

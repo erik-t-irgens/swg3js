@@ -23,8 +23,9 @@ import { chunk, encode, form, ihdr, mfrc, W } from './iffWriter.ts';
 // The horizon pass's wave 3b moved the text (trn.ts's `copyInnerHeights` and `layBlockHeights`, which the rings' shape window
 // reads a cached block and lays a generated one by; neither is run by the generator) and not the output: the revision stays.
 // Its review moved it again (the sampler's cache kept by block number beside its string keys, for the window's probe) and
-// not the output.
-const RECORDED = { revision: 1, text: '7858343986c45eee', output: 'fa29364a18a48ad2', made: 'f2a2a6ea73e28b08' };
+// not the output. And a height read through a kept record (trn.ts's `heightInto`, the block found by its number in `blockAt`), which the
+// generator never runs, moved it once more and not the output.
+const RECORDED = { revision: 1, text: '8cd42e1e69ea2d60', output: 'fa29364a18a48ad2', made: 'f2a2a6ea73e28b08' };
 
 let checks = 0;
 const ok = (cond: boolean, what: string) => {
