@@ -3,6 +3,8 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { SETTLE_LEAST, Vehicle, specFor, type VehicleKind, type VehicleSpec } from './vehicle';
+import { BIG_SHIP, flownFromSeat, isBigShip } from './shipSize.ts';
+import { SHIP_FLIGHT } from '../space/shipHand.ts';
 import { garageGalleryRows, hoverCarFor, kindFor, raceSpecFor, vehicleName } from './vehicleKinds.ts';
 import { attachRace, type RaceDeps } from './raceDrive.ts';
 import { RACE_TUNE } from './raceTune.ts';
@@ -17,7 +19,7 @@ import { outermostShell, paintedWindows, trianglesUnder, withoutTriangles } from
 import { NozzleTable, type MachineNozzles } from './nozzles.ts';
 import { runEngines, standEngines } from './engineThrust.ts';
 import { planSeat, hangSaddle, type SaddleDef, type SeatPlan } from './saddle';
-import { PART_LIMIT, applyPlace, findHardpoint, furniturePassable, hangAttachments, hardpointName, isEscapeHatch, markOn, partOf, placeFurniture, underPivot, wingDrop, type AttachmentDef, type Assembly, type FurnitureDef } from './shipAssembly';
+import { PART_LIMIT, applyPlace, findHardpoint, furniturePassable, hangAttachments, hardpointName, isEscapeHatch, markOn, partOf, placeFurniture, underPivot, wingDrop, frameExtents, type AttachmentDef, type Assembly, type FurnitureDef } from './shipAssembly';
 import { WING_DROP_MIN, WING_TIP_ROOM, WingSet, type Wing } from './wings';
 import { armGuns, changedSlots, componentIndex, droidShown, droidSink, paintOnlyFit, partsOf, resolveFit, samePaint, type ComponentDef, type DroidDef, type FitDef, type FitPaint, type PlacedPart, type ResolvedFit, type ShipFit } from './shipFit.ts';
 import { collectMounts, dropWingsUnder, fitTree, hangParts, onModel, recordHung, refitSwap, splitPartChildren, stageRefit, type Mounts, type PendingPart, type ShipBuild, type StandIn, type SwapResult } from './shipMounts';
@@ -128,6 +130,11 @@ export interface VehicleDef {
   paintDir?: string;
   /** The manifest's class for a ship ('fighter', 'bomber', 'freighter', 'gunship', 'shuttle', 'other'). */
   class?: string;
+  /**
+   * A ship a computer flies: whether it counts as a fighter however long it is (`isBigShip`). Its def is a copy with no cockpit
+   * to tell that by, so whoever stands it says. Absent: by the def's own cockpit, in the flight the player has switched on.
+   */
+  fighter?: boolean;
   /** A speeder sat in, not astride (`VehicleKindRow.seated`). */
   seated?: true;
   /** An animal the game sold no saddle for, ridden all the same. */
@@ -1264,6 +1271,8 @@ export class Garage {
         model.updateMatrixWorld(true);
         bounds = { min: [-f.halfW, 0, -f.halfL], max: [f.halfW, f.h, f.halfL] };
         model.userData.reach = f.reach;
+        // A ship too long for a fighter is measured again without its boosters, which make no freighter of one (`isBigShip`).
+        if (def.source === 'ship' && l > BIG_SHIP) model.userData.bare = bareLength(model, include) ?? l;
         if (Math.max(w, f.h, l) > 40) console.warn(`garage: ${def.id} measures ${w.toFixed(1)}×${f.h.toFixed(1)}×${l.toFixed(1)} m, more than a vehicle should; its model may carry an effect plane or a far part`);
       }
     }
@@ -1293,7 +1302,10 @@ export class Garage {
       }
     });
     if (hardpoints.length) console.info(`garage: ${def.id} hardpoints: ${hardpoints.join(', ')}`);
-    const spec = specFor(kind, def.id, def.label, bounds, { animal: def.source === 'creature', hoverCar: hoverCarFor(def.id) });
+    // A big ship or a fighter. A long ship flown from a seat is a fighter in the new flight.
+    const fighter = def.fighter ?? (SHIP_FLIGHT.handling === 'mark' && flownFromSeat(def));
+    const big = def.source === 'ship' ? isBigShip((model.userData.bare as number | undefined) ?? bounds.max[2] - bounds.min[2], fighter) : undefined;
+    const spec = specFor(kind, def.id, def.label, bounds, { animal: def.source === 'creature', hoverCar: hoverCarFor(def.id), big });
     // What the rider's own game runs follows the kind it is spawned as (`raceRoute`): a vehicle raced as a pod or a
     // bike carries a race box beside its own hull, swapped in only while it races. The seat and the clips below still
     // follow what it is.
@@ -1828,6 +1840,20 @@ function wireEngines(v: Vehicle, nozzles: MachineNozzles): void {
     if (self.cockpitFrame) self.cockpitFrame.visible = piloted;
     self.setGlassClear(piloted || self.occupied);
   };
+}
+
+/** How long a ship is without its boosters (m), of the meshes `include` takes; null for a ship that has none hung on it. */
+function bareLength(model: THREE.Object3D, include: (o: THREE.Object3D) => boolean): number | null {
+  const booster = (o: THREE.Object3D): boolean => {
+    for (let n: THREE.Object3D | null = o; n && n !== model; n = n.parent) if (typeof n.userData.slot === 'string') return n.userData.slot.startsWith('booster');
+    return false;
+  };
+  let has = false;
+  model.traverse((o) => {
+    has ||= booster(o);
+  });
+  const f = has ? frameExtents(model, (o) => include(o) && !booster(o)) : null;
+  return f ? f.halfL * 2 : null;
 }
 
 /** A part file's name, for the console. */

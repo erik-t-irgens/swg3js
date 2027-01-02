@@ -196,7 +196,7 @@ export const GUNNERS: Record<'rookie' | 'good' | 'ace', GunnerSkill> = {
   good: { late: 0.19, hand: 4.5, shakyDeg: 0.55, guess: 0.06, notice: 0.45, closeDeg: 1.9, topDeg: 190, match: 0.94 },
   ace: { late: 0.16, hand: 5.6, shakyDeg: 0.32, guess: 0.03, notice: 0.28, closeDeg: 1.5, topDeg: 230, match: 1 },
 };
-/** What a gunner sees of a ship: its place, its velocity and how that is changing, and which way it is pointed. */
+/** What a gunner sees of a ship: its middle (`Vehicle.middle`; `pos` is a hull's underside), its velocity (`Vehicle.going`) and how that is changing, and which way it is pointed. */
 export interface Seen { pos: V3; vel: V3; acc: V3; nose: V3 }
 const KEPT = 64;
 export interface Gunner {
