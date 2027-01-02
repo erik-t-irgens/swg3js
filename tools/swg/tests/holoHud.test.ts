@@ -54,12 +54,14 @@ const overlayItself = async (): Promise<Any> => {
 };
 
 const { HoloHud } = await import('../../../src/ui/holo/holoHud.ts');
-const { HoloLand, LAND_TUNE, contourStep } = await import('../../../src/ui/holo/holoLand.ts');
-const { HOUSES_TUNE, HoloHouses, shapeFor } = await import('../../../src/ui/holo/holoHouses.ts');
+const { Beat, HoloLand, LAND_MOST, LAND_TUNE, Strip, TALLEST, TRUE_TO, contourStep } = await import('../../../src/ui/holo/holoLand.ts');
+const { BUILT, GREEN, HOUSES_TUNE, HoloHouses, NO_HOUSE, kindOf, shapeFor } = await import('../../../src/ui/holo/holoHouses.ts');
 const P = await import('../../../src/ui/holo/holoPlate.ts');
 const V = await import('../../../src/ui/holo/holoView.ts');
 const { signFor, SIGNED } = await import('../../../src/ui/holo/holoSigns.ts');
 const { COL } = await import('../../../src/core/palette.ts');
+const F = await import('../../../src/ui/holo/holoFeed.ts');
+const { HoloRoad, STRETCH } = await import('../../../src/ui/holo/holoRoad.ts');
 
 // ---------------------------------------------------------------- the stand-in overlay: it counts, and refuses a number that is not one
 let ops = 0;
@@ -159,9 +161,41 @@ function busy(seat: number, look: 'round' | 'oval' | 'compass'): Any {
   V.addDot(v, -20, 0, 30, V.DOT_FRIEND, false);
   V.addDot(v, 50, 0, 60, V.DOT_RIDER, false);
   Object.assign(v, { racing: seat === P.SEAT_RIDE, place: 3, placeOf: 8, lap: 'lap 1/3', time: '1:02.3', split: '-0.4', count: '2', note: 'wrong way', course: 'Test loop', gateX: 30, gateZ: 60, gateHalf: 15 });
-  v.road = Float64Array.from({ length: 180 }, (_, i) => (i % 3 === 2 ? 20 : i % 3 ? Math.sin((Math.floor(i / 3) / 60) * 6.283) * 300 : Math.cos((Math.floor(i / 3) / 60) * 6.283) * 300 - 300));
-  v.roadN = 60;
-  v.roadLoop = true;
+  const round = (i: number, k: number) => ({ x: Math.cos((i / k) * Math.PI * 2) * 300 - 300, z: Math.sin((i / k) * Math.PI * 2) * 300 });
+  F.courseInto(v, Array.from({ length: 60 }, (_, i) => ({ ax: round(i, 60).x, az: round(i, 60).z, bx: round(i + 1, 60).x, bz: round(i + 1, 60).z, half: 20, path: 0 })), true, [1, 2, 3, 4].map((i) => round(i, 4)));
+  return h;
+}
+/** What the display asks of its projector, by one that draws nothing: what there is of a model or a slot it says it has. */
+class Beam {
+  failed = false;
+  ready = true;
+  now = 0.5;
+  up = 0.5;
+  houses = 1.5;
+  dim = 0.5;
+  draws = 0;
+  readonly beat = new Beat();
+  readonly asked = { x: 0.5, z: 0.5, heading: 0.5, base: 0.5, reach: 0.5, most: 0.5, tear: 0.5 };
+  readonly hilt = {};
+  readonly lies = new THREE.Quaternion();
+  begin() { this.beat.now = this.now; this.beat.step(); }
+  drawLand() {}
+  layLand() {}
+  setThing() {}
+  drawThings() {}
+  putThing() {}
+  shot() { return true; }
+  put() {}
+  repaint() {}
+  along() { return this; }
+  turnAlong() { return this.lies; }
+}
+/** The same display with its holograms: the land under everything, a craft, somebody looked at, both with something hurt. */
+function litUp(h: Any): Any {
+  h.projector = new Beam();
+  const v = h.view;
+  const turn = new THREE.Quaternion();
+  Object.assign(v, { own: new THREE.Object3D(), ownTurn: turn, targetModel: new THREE.Object3D(), targetTurn: turn, right: new THREE.Object3D(), houses: new HoloHouses(), bright: 0.7 });
   return h;
 }
 const corners = new Float64Array([-10, 0, -60, 10, 0, -60, 10, 12, -60, -10, 12, -60, 900, 0, 60, 920, 0, 60, 920, 12, 60, 900, 12, 60]);
@@ -211,7 +245,8 @@ if (ALLOC) {
       done.squares = Math.min(land.version, houses.shown.version);
     };
   } else {
-    const h = busy(way === 'scope' ? P.SEAT_FOOT : Number(way), 'round');
+    const h = busy(way === 'scope' ? P.SEAT_FOOT : Number(way.replace('lit', '')), 'round');
+    if (way.startsWith('lit')) litUp(h);
     const v = h.view;
     // (The overlay times itself by the browser's own clock, which hands back a number made each time it is asked: that is the clock's.)
     performance.now = () => 1;
@@ -224,8 +259,14 @@ if (ALLOC) {
       frame(h);
       overlay.end();
     }
+    const { HurtPlaces } = await import('../../../src/ui/holo/holoHurt.ts');
+    const hurt = new HurtPlaces();
+    const craft = { group: new THREE.Group(), spec: { bounds: { min: [-2, 0, -4], max: [2, 2, 4] } }, engines: [] };
+    const parts = ['reactor', 'engine', 'weapon_0'].map((slot) => ({ slot, hp: 0.5, max: 1.5, down: false }));
     step = () => {
       k = (k + 1) & (MANY - 1);
+      parts[k % 3].hp = turns[k] * turns[k] * 0.1;
+      if (v.ownTurn) v.ownHurt = hurt.read(craft as never, parts);
       v.heading = turns[k];
       v.facing = turns[(k * 3) & (MANY - 1)];
       // (A window whose unit is no whole number, as nearly every one's is.)
@@ -345,7 +386,122 @@ if (ALLOC) {
   ok(took && speck && !low && s.houses === 1 && s.points === 24 && s.corners === 36 && taken > 4, `it is taken up a few points a frame (${taken} frames of 7), a speck is nothing at all, and what is too low is the land's`);
   ok(near(Math.min(...col(0)), 125) && near(Math.max(...col(0)), 135) && near(Math.min(...col(2)), 230) && near(Math.max(...col(2)), 250) && near(Math.min(...col(1)), 0) && near(Math.max(...col(1)), 12) && col(3).every((y) => near(y, 7)) && Array.from(s.index.subarray(0, s.corners)).every((i) => i < s.points), 'it stands where the house stands, turned as it is turned, as tall over its foot as it is');
   ok(Array.from({ length: s.points }, (_, i) => Math.hypot(s.normal[i * 4], s.normal[i * 4 + 1], s.normal[i * 4 + 2])).every((l) => l > 125 && l < 129) && HOUSES_TUNE.each < HOUSES_TUNE.tooMany, '...with its faces turned too');
+  // What is all leaves is no house and no block; and what is not built at all is told by its template.
+  const leaf = { geometry: new THREE.BoxGeometry(9, 9, 9), material: new THREE.MeshStandardMaterial({ alphaTest: 0.5 }), cell: -1 };
+  const trees = { primitives: [leaf, leaf], levels: [{ primitives: [leaf, leaf] }, { primitives: [leaf] }] } as never;
+  const huge = { primitives: [box(40, 30, 40, 9000)], levels: null } as never;
+  const G = new HoloHouses();
+  G.begin(0, 0, 400, 400, 128);
+  ok(G.add(trees, at, 10, 5, 12) && !G.add(huge, at, 10, 5, 12), 'what is all leaves is not stamped as a block either; what has too many points is');
+  G.gathered();
+  G.step();
+  ok(G.shown.houses === 0, '...nor is it a house');
+  const is = (k: number, ...names: string[]) => names.every((n) => kindOf(`object/${n}.iff`) === k);
+  ok(is(NO_HOUSE, 'static/creature/shared_tatooine_ronto', 'static/vehicle/shared_static_swoop_bike', 'static/vehicle/e3/shared_landspeeder', 'static/worldbuilding/sign/shared_thm_sign_bank', 'tangible/crafting/station/shared_public_food_station', 'tangible/furniture/tatooine/shared_frn_tato_fruit_stand_large_style_01', 'static/item/shared_item_music_drum', 'mobile/vehicle/shared_speederbike'), 'a beast that stands as scenery, a parked machine, a sign and a workbench are no houses');
+  ok(is(BUILT, 'building/corellia/shared_bank_corellia', 'building/player/shared_player_house_generic_small_style_01', 'static/structure/tatooine/shared_stone_hovel_tatooine_style_01', 'static/structure/general/shared_planter_generic_style_1', 'static/installation/shared_mockup_mining_gas_harvester_style_1') && kindOf('') === BUILT && is(GREEN, 'static/structure/tatooine/shared_orchard_tatooine_style_02', 'building/kashyyyk/shared_poi_kash_all_treewall_lg_s01'), 'a bank, a hovel, a planter and a harvester are, and greenery not yet loaded is known by its name');
   ok([100, 200, 400, 900, 2400].every((r) => r / contourStep(r) > 30 && r / contourStep(r) < 160), 'the lines of equal height stay readable at every reach');
+}
+
+// ---------------------------------------------------------------- the picture the land is drawn on, and how often the models are drawn
+{
+  // As the projector's own programs have it: how far over its foot a thing is drawn, and where that lands on the strip.
+  const tall = (foot: number, h: number) => {
+    const y = Math.max(-LAND_MOST, Math.min(LAND_MOST, foot)) + h;
+    return Math.min(y, TRUE_TO) + (TALLEST - TRUE_TO) * (1 - Math.exp(-Math.max(0, y - TRUE_TO) / (TALLEST - TRUE_TO)));
+  };
+  const strip = new Strip(1056, 400);
+  const p = new P.Plate();
+  let out = '';
+  let room = Infinity;
+  for (const look of P.HOLO_LOOKS) {
+    for (let k = 0; k <= 50; k++) {
+      p.stand(look, k / 50, 1600, 1000, 1.25);
+      strip.set(p);
+      const a = (p.tip * Math.PI) / 180;
+      room = Math.min(room, strip.f);
+      for (let d = 0; d < 360; d += 5) {
+        for (const h of [0, 0.1, 0.5, 1, 3]) {
+          for (const foot of [-0.1, 0, 0.3]) {
+            const q = Math.cos((d * Math.PI) / 180);
+            const y = tall(foot, h);
+            const n = p.away - (y * Math.sin(a) - q * Math.cos(a));
+            const over = (strip.f * (y * Math.cos(a) + q * Math.sin(a))) / n;
+            const side = (strip.f * Math.sin((d * Math.PI) / 180)) / n;
+            if (over > strip.up || over < strip.up - 400 || Math.abs(side) > 528) out ||= `${look} at ${k / 50}: ${h} tall on ${foot}, ${d} degrees round`;
+          }
+        }
+      }
+    }
+  }
+  ok(!out && tall(0, 0.3) === 0.3 && tall(0, 9) <= TALLEST + 1e-9 && tall(0, 0.9) > tall(0, 0.8), `however tall a tower is and wherever on the map it stands, its top is on the picture, on every map and on the way from your feet to the controls${out ? ` (${out})` : ''}; and one no taller than most is as tall as it is`);
+  ok(room > 700, `and the map keeps its sharpness (${Math.round(room)} dots to a length at the least)`);
+  const beats = (fps: number, each: number) => {
+    const b = new Beat();
+    b.each = each;
+    let n = 0;
+    let worst = 0;
+    let last = 0;
+    for (let i = 1; i <= fps * 10; i++) {
+      b.now = 5 + i / fps;
+      b.step();
+      if (!b.due) continue;
+      if (n++) worst = Math.max(worst, b.now - last);
+      last = b.now;
+    }
+    return { rate: n / 10, worst };
+  };
+  ok([60, 90, 120, 144, 240].every((f) => Math.abs(beats(f, 30).rate - 30) <= 0.3 && beats(f, 30).worst < 1 / 30 + 1 / f + 0.002) && Math.abs(beats(24, 30).rate - 24) < 0.2 && Math.abs(beats(144, 0).rate - 144) < 0.2, 'the models are drawn thirty times a second at any frame rate, evenly, in every frame where there are fewer, and in every one where that is asked for');
+}
+
+// ---------------------------------------------------------------- where a craft is hurt
+{
+  const { HurtPlaces, PLACES_MOST } = await import('../../../src/ui/holo/holoHurt.ts');
+  const mesh = (w: number, h: number, l: number, x: number, y: number, z: number) => {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, l, 6, 9, 6), new THREE.MeshStandardMaterial());
+    m.position.set(x, y, z);
+    return m;
+  };
+  // Whoever is looked at: whole and well is the whole line, with shields and armour or without, and what keeps no health has no line at all.
+  {
+    const h = busy(P.SEAT_RIDE, 'round');
+    for (let i = 0; i < 40; i++) frame(h);
+    const own = overlay.shape;
+    const long = (hull: number, armour: number, shield: number): number => {
+      let sum = 0;
+      Object.assign(h.view, { targetActive: true, targetHull: hull, targetArmour: armour, targetShield: shield });
+      overlay.shape = (p: ArrayLike<number>, n: number) => {
+        if (overlay.alpha !== 1) return;
+        const x = Array.from({ length: n }, (_, i) => p[i * 2]);
+        sum += Math.max(...x) - Math.min(...x);
+      };
+      h.theirs();
+      overlay.shape = own;
+      return sum / h.u;
+    };
+    const is = (a: number, b: number) => Math.abs(a - b) < 0.5;
+    ok(is(long(1, 1, 1), 92) && is(long(1, NaN, NaN), 92) && is(long(0.5, NaN, NaN), 46) && is(long(1, 0, 0), 92 * 0.44) && long(NaN, NaN, NaN) === 0, "a whole craft, beast or person beside the map has its whole line of health, and a ship that has lost its shields and armour hull's share of it");
+  }
+  // A pod: a cockpit behind, two engines before it, three high and three across, each blowing from its rear; standing somewhere, turned.
+  const pod = { group: new THREE.Group(), spec: { bounds: { min: [-3.5, 0, -12], max: [3.5, 3, 6] } }, engines: [new THREE.Object3D(), new THREE.Object3D()].map((object, i) => (object.position.set(i ? -2 : 2, 1.5, -4), { object })) };
+  pod.group.add(mesh(2, 2, 3, 0, 1, -10.5), mesh(3, 3, 9, 2, 1.5, 1), mesh(3, 3, 9, -2, 1.5, 1), pod.engines[0].object, pod.engines[1].object);
+  pod.group.position.set(4000, 50, -3000);
+  pod.group.rotation.y = 1.1;
+  const six = ['left', 'right'].flatMap((s) => [0, 1, 2].map((i) => ({ slot: `race_${s}_${i}`, hp: 1, max: 1, down: false })));
+  six[1].hp = 0.25;
+  six[5].down = true;
+  const H = new HurtPlaces().read(pod as never, six);
+  const near = (a: number, b: number) => Math.abs(a - b) < 0.02;
+  ok(H.n === 6 && near(H.at[0], 2) && near(H.at[1], 2.5) && near(H.at[2], 1) && near(H.at[5], 1.5) && near(H.at[9], 0.5) && near(H.at[12], -2) && near(H.half[1], 0.5) && near(H.half[2], 4.5), "a pod's six parts are its two engines, each in three from the top down, and not its cockpit");
+  ok(H.at[3] === 0 && near(H.at[7], 0.75) && H.at[23] === 1, '...each as red as it is hurt, whole ones not at all');
+  const ship = { group: new THREE.Group(), spec: { bounds: { min: [-6, -2, -6], max: [6, 2, 6] } }, engines: [{ object: new THREE.Object3D() }] };
+  ship.engines[0].object.position.set(0, 0, -5);
+  const gun = mesh(0.4, 0.4, 2, 5, 0, 1);
+  gun.userData.slot = 'weapon_0';
+  ship.group.add(mesh(3, 2, 10, 0, 0, 0), gun, ship.engines[0].object);
+  const parts = ['weapon_0', 'engine', 'reactor'].map((slot) => ({ slot, hp: 50, max: 100, down: false }));
+  const S = new HurtPlaces().read(ship as never, parts);
+  ok(S.n === 3 && near(S.at[0], 5) && near(S.at[2], 1) && near(S.at[6], -5) && near(S.at[8], 0) && near(S.at[10], 0) && near(S.at[3], 0.5), "a ship's gun is where it hangs, its engine where it blows, and its reactor the hull's middle");
+  ok(new HurtPlaces().read(ship as never, Array.from({ length: 30 }, () => parts[0])).n === PLACES_MOST && S.read(null, null).n === 0, 'no more places than the picture takes, and none without parts');
 }
 
 // ---------------------------------------------------------------- 3. the whole of it, in every seat and every map
@@ -360,6 +516,11 @@ if (ALLOC) {
       h.blow(0, 0);
       h.hit(true);
       for (let i = 0; i < 40; i++) frame(h);
+      const lit = litUp(busy(seat, look));
+      for (let i = 0; i < 90; i++) {
+        if (i === 40) lit.blow(3, 4);
+        frame(lit);
+      }
       ok(!bad && ops > 0, `${look}, seat ${seat}: every number it draws with is one${bad ? ` (${bad})` : ''}, ${Math.round(ops / 80)} calls a frame`);
       // Getting in and out of everything, with nothing said twice.
       for (const to of [P.SEAT_SHIP, P.SEAT_FOOT, P.SEAT_RIDE, P.SEAT_FOOT]) {
@@ -379,6 +540,27 @@ if (ALLOC) {
   ok(!bad, 'a record nothing has filled yet draws without a number that is not one');
   ok([...seen].every((c) => Number.isInteger(c) && c >= 0 && c < Object.keys(COL).length), "every colour is one of the interface's own, by index");
 
+  // A line over the map too long for the room it has is broken in two, and no part of it is off the screen.
+  const long = busy(P.SEAT_FOOT, 'round');
+  const line = 'weather, hour and draw distance held by the console until they are let go again';
+  long.view.held = line;
+  let left = Infinity;
+  const plain = overlay.image;
+  overlay.image = function (pic: unknown, ...a: number[]) {
+    left = Math.min(left, this.px);
+    return plain.call(this, pic, ...a);
+  };
+  for (let i = 0; i < 30; i++) frame(long);
+  ok(long.wHeld2.text.length > 10 && `${long.wHeld.text} ${long.wHeld2.text}` === line && Math.abs(long.wHeld.text.length - long.wHeld2.text.length) < 12 && left >= 0, `a long line over the map is broken in two ("${long.wHeld.text}" / "${long.wHeld2.text}") and none of it is off the screen`);
+  long.view.held = 'hour held';
+  for (let i = 0; i < 5; i++) frame(long);
+  ok(long.wHeld.text === 'hour held' && !long.wHeld2.text, 'and a short one is whole');
+  overlay.image = plain;
+  const land = { cleared: 0, clear() { this.cleared++; } };
+  long.view.land = long.view.houses = land;
+  long.clear();
+  ok(land.cleared === 2, 'an arrival clears the land and what stands on it');
+
   const h = busy(P.SEAT_FOOT, 'round');
   for (let i = 0; i < 200; i++) frame(h);
   const was = shaped;
@@ -391,7 +573,6 @@ if (ALLOC) {
 
 // ---------------------------------------------------------------- what the game's own records become on the way in
 {
-  const F = await import('../../../src/ui/holo/holoFeed.ts');
   const v = V.makeHoloView();
   F.gunReading(v, null, 7, 760);
   ok(v.spread === 7 && [v.heat, v.vent, v.rounds, v.reload].every(Number.isNaN), 'a gun that says nothing of itself leaves its places empty');
@@ -405,7 +586,79 @@ if (ALLOC) {
   const places = F.servicePlaces([{ kind: 'bank', x: 1, z: 2 }, { kind: 'starport', x: 3, z: 4 }, { kind: 'cantina', x: 5, z: 6 }], 0, 0);
   ok([places[2], places[5], places[8]].join() === [V.PLACE_BANK, V.PLACE_PORT, V.PLACE_OTHER].join(), 'and a bank, a port and anything else have a mark each');
   const road = F.roadOf([{ ax: 0, az: 0, bx: 1, bz: 0, half: 9 }, { ax: 1, az: 0, bx: 2, bz: 0, half: 8 }, { ax: 50, az: 50, bx: 51, bz: 50, half: 5, path: 1 }]);
-  ok(road.length === 2 * V.ROAD_STRIDE && road[5] === 8, 'a course is its main road alone');
+  ok(road.length === 3 * V.ROAD_STRIDE && road[5] === 8 && road[6] === 2, 'a course is its main road alone, its end with it');
+
+  // The road on the map: a round of a few gates a kilometre apart, as some tracks are, and a drawn road of short pieces.
+  const gates = Array.from({ length: 18 }, (_, i) => ({ x: Math.cos(i * 0.349) * (i % 3 ? 2400 : 1500), z: Math.sin(i * 0.349) * (i % 2 ? 2100 : 1300) }));
+  const grid = { x: gates[17].x + 200, z: gates[17].z - 40 };
+  const legsOf = (p: { x: number; z: number }[], path?: number) => p.slice(1).map((b, i) => ({ ax: p[i].x, az: p[i].z, bx: b.x, bz: b.z, half: 12, ...(path === undefined ? {} : { path }) }));
+  const bare = V.makeHoloView();
+  F.courseInto(bare, legsOf([grid, ...gates, gates[0]]), true, gates);
+  ok(bare.roadN === 18 && !bare.roadDrawn && bare.road[0] === gates[0].x && Math.abs(bare.roadAlong[18] - legsOf([...gates, gates[0]]).reduce((s, l) => s + Math.hypot(l.bx - l.ax, l.bz - l.az), 0)) < 1e-6 && gates.every((_, i) => Math.abs(bare.roadGates[i] - bare.roadAlong[i]) < 1e-6), 'a round of gates alone is the way from gate to gate and back to the first, without the way from the grid');
+  const bend = (s: number) => ({ x: Math.cos(s / 900) * (900 + 260 * Math.sin(s / 150)), z: Math.sin(s / 900) * (900 + 260 * Math.sin(s / 150)) });
+  const lap = Array.from({ length: 707 }, (_, i) => bend((i % 706) * 8.0097));
+  const drawn = V.makeHoloView();
+  F.courseInto(drawn, legsOf(lap, 0), true, [100, 230, 400, 560, 690].map((i) => lap[i]));
+  ok(drawn.roadDrawn && drawn.roadN === 706 && [100, 230, 400, 560, 690].every((i, k) => Math.abs(drawn.roadGates[k] - drawn.roadAlong[i]) < 9), 'and along a drawn road each gate is found where it stands');
+  /** Round a course by its own line, `off` metres to one side of it: how often no road is on the map, how often none of it by you, and the worst of what is drawn. */
+  const walk = (v: Any, reach: number, off: number) => {
+    const way: Any = new HoloRoad();
+    const out = { at: 0, none: 0, far: 0, outside: 0, behind: 0, loose: 0, most: 0 };
+    const along = v.roadAlong as Float64Array;
+    let next = 0;
+    while (next < v.roadGates.length - 1 && v.roadGates[next] < 1) next++;
+    for (let i = 0; i + 1 < along.length; i++) {
+      const a = i * 3;
+      const b = ((i + 1) % v.roadN) * 3;
+      const l = along[i + 1] - along[i];
+      v.heading = Math.atan2(v.road[b] - v.road[a], v.road[b + 1] - v.road[a + 1]);
+      for (let d = 0; d < l; d += l > 30 ? 20 : l) {
+        const s = along[i] + d;
+        while (v.roadGates.some((g: number) => g > s) && v.roadGates[next] <= s) next = (next + 1) % v.roadGates.length;
+        if (!v.roadGates.some((g: number) => g > s)) next = 0;
+        v.roadNext = next;
+        v.reach = reach;
+        v.x = v.road[a] + (v.road[b] - v.road[a]) * (d / l) + Math.cos(v.heading) * off;
+        v.z = v.road[a + 1] + (v.road[b + 1] - v.road[a + 1]) * (d / l) - Math.sin(v.heading) * off;
+        way.back(0.34).lay(v);
+        out.at++;
+        out.most = Math.max(out.most, way.n);
+        if (!way.n) {
+          out.none++;
+          continue;
+        }
+        let near = Infinity;
+        for (let k = 0; k < way.n; k++) {
+          const r = way.rows.subarray(k * STRETCH, (k + 1) * STRETCH);
+          for (const e of [0, 2]) {
+            if (Math.hypot(r[e], r[e + 1]) > 0.9701) out.outside++;
+            near = Math.min(near, Math.hypot(r[e], r[e + 1] + 0.34) * reach);
+            // What is on the plate is where the world has it.
+            const dx = r[4 + e] - v.x;
+            const dz = r[5 + e] - v.z;
+            if (Math.abs((-dx * Math.cos(v.heading) + dz * Math.sin(v.heading)) / reach - r[e]) > 1e-9 || Math.abs((dx * Math.sin(v.heading) + dz * Math.cos(v.heading)) / reach - 0.34 - r[e + 1]) > 1e-9) out.loose++;
+          }
+          if (k && r[8] < way.rows[(k - 1) * STRETCH + 9] - 1e-9) out.behind++;
+        }
+        if (near > Math.abs(off) + 41) out.far++;
+      }
+    }
+    return out;
+  };
+  for (const [v, name] of [[bare, 'a round of gates a kilometre apart'], [drawn, 'a drawn road that winds']] as const) {
+    for (const reach of [240, 900, 3000]) {
+      const on = walk(v, reach, 0);
+      const beside = walk(v, reach, 70);
+      ok(!on.none && !beside.none && !on.far && !beside.far && !on.outside && !on.behind && !on.loose && !beside.loose && on.most > 5, `${name}, the map reaching ${reach} m: the road is on it all the way round, begins by you, is cut at the rim and lies where it is (${on.at} places, ${on.most} stretches at the most)`);
+    }
+  }
+  const sprint = V.makeHoloView();
+  F.courseInto(sprint, legsOf([grid, ...gates.slice(0, 4)]), false, gates.slice(0, 4));
+  sprint.roadNext = 3;
+  Object.assign(sprint, { reach: 900, x: gates[3].x - 50, z: gates[3].z, heading: Math.PI / 2 });
+  const last = new HoloRoad();
+  last.back(0.34).lay(sprint);
+  ok(sprint.roadN === 5 && last.n > 0 && Math.abs(last.rows[(last.n - 1) * STRETCH + 6] - gates[3].x) < 1e-6, 'one that does not go round ends at its last gate');
 }
 
 // ---------------------------------------------------------------- 4. the slots' shapes
@@ -440,6 +693,24 @@ if (ALLOC) {
   const credits = text('CREDITS.md');
   ok(fonts.length === 8 && fonts.every((f) => existsSync(new URL(`../../../src/ui/holo/${f}`, import.meta.url))), 'every face it asks for is in the repository');
   ok(['Chakra Petch', 'News Cycle', 'Aurebesh AF'].every((n) => credits.includes(n)), 'and credited');
+  const { HUD_DIALS } = await import('../../../src/ui/hudDials.ts');
+  const { HOLO_TUNE } = await import('../../../src/ui/holo/holoHud.ts');
+  const dial = (k: string) => HUD_DIALS.groups.flatMap((g: Any) => g.dials).find((d: Any) => d.key === k) as Any;
+  const turned = ['holo.houses', 'holo.darkDay', 'holo.roadSeconds', 'holo.modelRate', 'houses.each', 'houses.share'].every((k) => {
+    const d = dial(k);
+    const was = d.get();
+    d.set(d.max);
+    const moved = d.get() === d.max && (k.startsWith('holo.') ? (HOLO_TUNE as Any)[k.slice(5)] : (HOUSES_TUNE as Any)[k.slice(7)]) === d.max;
+    d.set(was);
+    return moved && d.get() === was && was >= d.min && was <= d.max;
+  });
+  ok(turned, 'the debug menu has sliders for the houses, the dark behind, the road and how often the models are drawn');
+  ok(/if \(!lit && this\.holoProjector\) \{[^}]*H\.projector = null;\s*this\.holoProjector\.dispose\(\);\s*this\.holoProjector = null;/.test(main) && /p\.repaint\(\);\s*this\.holo\.projector = p;/.test(main) && /forceContextLoss\(\)/.test(text('src/ui/holo/holoProjector.ts')), 'with Classic up the projector and its surface are let go, and a new one has the colours of the moment it is handed over');
+  ok(/const wrecked = !craft && !!run && run\.phase === 'down';/.test(main) && /const seat = wrecked \? SEAT_RIDE :/.test(main) && !/o\.race && !o\.destroyed/.test(main), 'a wreck keeps the race on the screen, and a parked speeder is nobody racing you');
+  const { regionOf } = await import('../../../src/data/galaxy.ts');
+  const { PLANETS } = await import('../../../src/data/planets.ts');
+  const lies = { tatooine: 'Outer Rim', naboo: 'Mid Rim', rori: 'Mid Rim', corellia: 'Core Worlds', talus: 'Core Worlds', kashyyyk: 'Mid Rim', endor: 'Outer Rim', space_ord_mantell: 'Mid Rim', space_naboo: 'Mid Rim', space_heavy1: 'Unknown Regions', gallery: '' };
+  ok(Object.entries(lies).every(([p, r]) => regionOf(p) === r) && ['dantooine', 'lok', 'dathomir', 'yavin4', 'mustafar'].every((p) => regionOf(p) === 'Outer Rim') && PLANETS.every((p: Any) => typeof regionOf(p.id) === 'string') && /V\.region = planet \? regionOf\(planet\.id\) : ''/.test(main), 'every world has its own region cut into the map');
   const beam = text('src/ui/holo/holoProjector.ts');
   ok(!/vec3\(\s*[\d.]+\s*\)|0x[0-9a-f]{6}(?!f)|#[0-9a-f]{6}|rgba?\(/i.test(beam.replace(/0xffffff|setClearColor\(0x000000, 0\)/g, '')) && !/#[0-9a-f]{3,8}\b|rgba?\(/i.test((text('src/ui/hud.css').split('the hologram display (')[1] ?? '').replace(/\/\*[\s\S]*?\*\//g, '')), 'and the models and the page\'s own pieces take their light from the same eighteen: no colour of their own in either');
   const hud = text('src/ui/holo/holoHud.ts');
@@ -452,6 +723,8 @@ for (const [way, says, fair] of [
   [String(P.SEAT_FOOT), 'on foot, with everything up at once', (a: Made) => a.drawn > 100],
   [String(P.SEAT_SHIP), 'in a ship in a fight', (a: Made) => a.drawn > 100],
   [String(P.SEAT_RIDE), 'in a race', (a: Made) => a.drawn > 100],
+  [`lit${P.SEAT_FOOT}`, 'on foot with its holograms', (a: Made) => a.drawn > 100],
+  [`lit${P.SEAT_RIDE}`, 'in a race with its holograms, the road on the land', (a: Made) => a.drawn > 100],
   ['scope', 'through a scope', (a: Made) => a.drawn > 40],
   ['land', 'the ground and the houses read for the map as you ride over it', (a: Made) => a.squares > 50],
 ] as const) {

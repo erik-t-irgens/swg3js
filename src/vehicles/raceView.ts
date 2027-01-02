@@ -379,10 +379,13 @@ export function raceTurnOf(hull: Quaternion, fpRoll: number, euler: Euler, out: 
 // seen; drawn back as it gathers speed, dropped by a landing and shaken by it, tipped a fifth of the bank. The mouse's own pitch
 // swings it over or under the hull, and the wheel takes it nearer and further, both from where it stands by itself.
 
-/** Its numbers, a pod's and a bike's: metres behind the hull's middle and over its underside (`back`, `high` of them), degrees across standing, and added flat out. */
+/**
+ * Its numbers, a pod's and a bike's: metres behind the hull's middle and over its underside (`back`, `high` of them), degrees across standing, and
+ * added flat out; and `clear`, how far behind the hull's own end (m) the wheel may bring it, since a pod's cockpit trails well behind the middle.
+ */
 export const CLOSE_VIEW = {
-  pod: { behind: 14, over: 4.8, back: 0.8, high: 0.51, fov: 45, widen: 40, sink: 0.08 },
-  bike: { behind: 6.2, over: 2.2, back: 1, high: 1, fov: 62, widen: 20, sink: 0.14 },
+  pod: { behind: 14, over: 4.8, back: 0.8, high: 0.51, fov: 45, widen: 40, sink: 0.08, clear: 1.5 },
+  bike: { behind: 6.2, over: 2.2, back: 1, high: 1, fov: 62, widen: 20, sink: 0.14, clear: 1 },
 };
 export interface CloseState {
   on: boolean;
@@ -396,9 +399,12 @@ export interface CloseState {
   swing: number;
   zoom: number;
   clock: number;
+  /** How much further back it stands for a longer hull, and the ceiling its speed is a share of, each eased: a change of handling on the move changes both at once. */
+  more: number;
+  cap: number;
 }
 export function newCloseView(): CloseState {
-  return { on: false, yaw: 0.5, back: 1.5, fov: 60.5, y: 0.5, roll: 0.5, boom: 0.5, swing: 0.5, zoom: 7.5, clock: 0.5 };
+  return { on: false, yaw: 0.5, back: 1.5, fov: 60.5, y: 0.5, roll: 0.5, boom: 0.5, swing: 0.5, zoom: 7.5, clock: 0.5, more: 0.5, cap: 0.5 };
 }
 /** What a frame of it is handed: where the hull is drawn, how it goes, and what it feels. Angles rad. */
 export interface CloseInput {
@@ -412,8 +418,9 @@ export interface CloseInput {
   turning: number;
   bank: number;
   pitch: number;
-  /** How much further back it stands for a hull longer than a bike (m). */
+  /** How much further back it stands for a hull longer than a bike (m), and how far behind its middle the hull reaches. */
   more: number;
+  rear: number;
   /** Its speed, its plain top and its ceiling (m/s), how hard it gains speed (m/s2), and whether it boosts. */
   speed: number;
   top: number;
@@ -435,7 +442,7 @@ export interface CloseInput {
   target: number;
 }
 export function newCloseInput(): CloseInput {
-  return { dt: 0.5, pod: false, x: 0.5, z: 0.5, low: 0.5, heading: 0.5, way: 0.5, turning: 0.5, bank: 0.5, pitch: 0.5, more: 0, speed: 0.5, top: 0.5, cap: 0.5, gain: 0.5, boosting: false, dip: 0.5, landed: 0.5, scraped: 0.5, rough: 0.5, loose: 0.5, lift: 0.5, distance: 0.5, look: Number.NaN, target: Number.NaN };
+  return { dt: 0.5, pod: false, x: 0.5, z: 0.5, low: 0.5, heading: 0.5, way: 0.5, turning: 0.5, bank: 0.5, pitch: 0.5, more: 0.5, rear: 0.5, speed: 0.5, top: 0.5, cap: 0.5, gain: 0.5, boosting: false, dip: 0.5, landed: 0.5, scraped: 0.5, rough: 0.5, loose: 0.5, lift: 0.5, distance: 0.5, look: Number.NaN, target: Number.NaN };
 }
 /** Where the camera stands and looks, how it's tipped and shaken (rad), and how wide it sees (degrees). */
 export interface ClosePlace {
@@ -508,8 +515,14 @@ export function stepCloseViewOf(st: CloseState, c: CloseInput, world: CloseAsk, 
     st.zoom = c.distance > 2 ? c.distance : 7;
     st.clock = 0;
     st.boom = 1;
+    st.more = c.more;
+    st.cap = c.cap;
   }
-  const share = clamp(Math.abs(c.speed) / Math.max(1, c.cap), 0, 1.2), own = clamp(Math.abs(c.speed) / Math.max(1, c.top), 0, 1.15), burn = c.boosting ? 1 : 0;
+  const e25 = fresh ? 1 : 1 - Math.exp(-dt / 0.25);
+  // (Nothing while neither has changed: what is added is then nought.)
+  st.more += (c.more - st.more) * e25;
+  st.cap += (c.cap - st.cap) * e25;
+  const share = clamp(Math.abs(c.speed) / Math.max(1, st.cap), 0, 1.2), own = clamp(Math.abs(c.speed) / Math.max(1, c.top), 0, 1.15), burn = c.boosting ? 1 : 0;
   // Behind the way it goes, looking a little into the bend; or where the mouse points.
   // (`steadyWay`, written in.)
   const f0 = clamp((Math.abs(c.speed) - 3) / 9, 0, 1), d0 = c.way - c.heading;
@@ -521,15 +534,16 @@ export function stepCloseViewOf(st: CloseState, c: CloseInput, world: CloseAsk, 
   const more = want - st.yaw;
   const yaw = st.yaw + Math.atan2(Math.sin(more), Math.cos(more)) * (looks === looks || fresh ? 1 : 1 - Math.exp(-dt / 0.11));
   st.yaw = Math.atan2(Math.sin(yaw), Math.cos(yaw));
-  const e25 = fresh ? 1 : 1 - Math.exp(-dt / 0.25);
   st.back += (1 + 0.1 * share + 0.14 * burn - 0.05 * clamp(-c.gain / 40, 0, 1) - st.back) * e25;
   // (A pod's widens with the share of its own top, a bike's with the share of its ceiling.)
   st.fov += (V.fov + V.widen * (c.pod ? own : share) ** 1.4 + 6 * burn - st.fov) * e25;
   st.roll += (-c.bank * 0.2 - st.roll) * (fresh ? 1 : 1 - Math.exp(-dt / 0.14));
   st.y += (c.low - st.y) * (fresh ? 1 : 1 - Math.exp(-dt / 0.09));
   st.swing = clamp(st.swing + c.lift, -0.3, 1.3);
-  const up = (V.over * V.high + c.more * 0.44) * (1 - V.sink * share);
-  const d = (V.behind * V.back + c.more) * st.back * clamp(c.distance / st.zoom, 0.45, 3);
+  const up = (V.over * V.high + st.more * 0.44) * (1 - V.sink * share);
+  // The wheel brings it no nearer than just behind the hull's own end, and never holds it off further than it stands by itself.
+  const by = (V.behind * V.back + st.more) * st.back;
+  const d = Math.max(Math.min(by, c.rear + V.clear), by * clamp(c.distance / st.zoom, 0.45, 3));
   const sx = Math.sin(st.yaw), sz = Math.cos(st.yaw);
   // The mouse's pitch swings the eye about the hull, and the look with it.
   // (Its length as `Math.hypot` reckons it, to the last bit.)

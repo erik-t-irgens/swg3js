@@ -100,7 +100,7 @@ function after(src: string, marker: string, n = 2000): string {
   const send = after(main, '  private stepNet(dt: number, frameAt: number): void {', 9000);
   ok(/const edRet = this\.editor\?\.returnPlace \?\? null;\s*const at = edRet \? leanedAt\.set\(edRet\.x, edRet\.y, edRet\.z\)/.test(send), "the state sent carries the return point's place");
   ok(/const hidden = [^;]*\|\| !!edRet;/.test(send), 'and the hidden flag (`j`)');
-  ok(main.includes('if (!this.editor?.on) player.group.visible = !this.cam.scoped;'), "the frame's figure line is skipped while the editor is on");
+  ok(main.includes('if (!this.editor?.on) player.group.visible = true;'), "the frame's figure line is skipped while the editor is on");
   ok(main.includes('player.group.visible = !this.cam.firstPerson && !this.editor?.on;'), 'and so is the placeholder body\'s');
   ok(main.includes('let at = edRet ? this.keptAt.set(edRet.x, edRet.y, edRet.z) : flying ? this.spawn : p.worldPos;'), "the character's saved place is the return point while the editor flies, never the camera");
   ok(main.includes('|| !!this.editor?.holdsLiving;') && main.includes('this.world.livingStill = !!this.editor?.livingStill;'), 'the living are held past the eye\'s speed and stilled by Pause');

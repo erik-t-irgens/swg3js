@@ -105,7 +105,7 @@ export function hoverChassis(s: { maxSpeed: number; turnRate: number; grip: numb
 }
 
 /** What each does flat out when it's only getting about, before the boost (km/h). */
-// (The owner's, 31 December: past each one's stock race speed, so `paceFor` gives 1 and getting about is the race drive
+// (The owner's: past each one's stock race speed, so `paceFor` gives 1 and getting about is the race drive
 // as it stands. They were 150, 130 and 250.)
 export const TRAVEL_KMH = { speederbike: 240, landspeeder: 208, podracer: 400 };
 /** The share of a race handling's speeds that makes a top of `kmh`, on stock parts. (The throttle reaches 0.98 of `V`.) */

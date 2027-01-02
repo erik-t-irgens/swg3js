@@ -25,6 +25,7 @@ import { markColour, waypointStep, waypointWords } from '../waypointHud.ts';
 import { PEN, PTS, arch, barb, barbOf, blade, claw, crescent, dart, jaw, square, star, strokeEnd, strokePoint, triangle, type Pen } from './holoShapes.ts';
 import { GAUGES, G_AFT, G_FORE, G_HEAT, G_LIFE, G_SPEND, G_WIND, PLANS, Plate, SEAT_FOOT, SEAT_RIDE, SEAT_SHIP, Seats, arcOf, type HoloLook } from './holoPlate.ts';
 import type { HoloProjector, ShotLook } from './holoProjector.ts';
+import { HoloRoad, STRETCH } from './holoRoad.ts';
 import { signFor } from './holoSigns.ts';
 import { DOT_FOE, DOT_FRIEND, DOT_RIDER, DOT_STRIDE, DOTS_MOST, PLACE_BANK, PLACE_PORT, PLACE_STRIDE, ROAD_STRIDE, SCOPE_DISRUPTOR, SCOPE_DOT, SCOPE_LONG, SCOPE_RIFLE, SIGHT_CARBINE, SIGHT_FORCE, SIGHT_HEAVY, SIGHT_NONE, SIGHT_RIFLE, SIGHT_SCATTER, makeHoloView, type HoloHook, type HoloMark, type HoloView } from './holoView.ts';
 import { Etched, HoloWords, Word, runeText } from './holoWords.ts';
@@ -47,6 +48,19 @@ export const HOLO_TUNE = {
   /** How far a hit's four strokes stand from the middle, in units, and for how long (s). */
   tick: 5.5,
   tickSeconds: 0.28,
+  /**
+   * In a race the map reaches as far as you go in so many seconds, never nearer than this (m) nor further than the player has it at the
+   * controls. Seven seconds: at a hundred and thirty metres a second the whole of the usual reach, in a slow bend a quarter of it.
+   */
+  roadSeconds: 7,
+  roadLeast: 240,
+  /** How dark it is made behind the map, and by how much more behind the map and what you hold where the ground is as bright as it gets. */
+  dark: 0.34,
+  darkDay: 0.5,
+  /** How strong the houses stand on the map: 1 is as solid as they can be told from the land, and hides your own arrow in a town. */
+  houses: 0.6,
+  /** How many times a second the turning models are drawn; nought is in every frame. Thirty, since on a large screen each drawing costs a frame two to four milliseconds. */
+  modelRate: 30,
 };
 
 const TAU = Math.PI * 2;
@@ -84,10 +98,13 @@ const E_GAUGE = 21; // and the five after it
 const E_SLOT = 27; // and the seven after it: how far each slot's thing is up
 const E_LAND = 35;
 const E_DOT = 36;
-const EASES = 37;
+const E_BRIGHT = 37;
+const EASES = 38;
 /** How far out a scope's round reaches, as a share of the screen's shorter side (`--scope` in hud.css is the same), and how close a view is, in words. */
 export const SCOPE_ROUND = 0.46;
 const ZOOMS = ['1×', '2×', '3×', '4×', '5×', '6×', '7×', '8×', '9×', '10×'];
+/** Seconds the keys of a scope stand under it, each time it is put to the eye while they are still said. */
+const KEYS_SECONDS = 7;
 
 // When something was last seen to change, by index into two kept arrays.
 const S_WEAPON = 0;
@@ -283,7 +300,7 @@ export class HoloHud {
   /** Where a list of words or a row of bars has come to, and how high up that row is. */
   private at = 0.5;
   private row = 0.5;
-  private readonly look1: ShotLook = { colour: COL.accent, hot: COL.hot, lean: 0.3, mark: 0, jolt: 0, body: 0.36, line: 0.8, rake: 0.26 };
+  private readonly look1: ShotLook = { colour: COL.accent, hot: COL.hot, lean: 0.3, mark: 0, jolt: 0, body: 0.36, line: 0.8, rake: 0.26, hurt: null };
   /** Which of the kit's slots stand: all but the saber's, which is in your hand and lit for you to see. */
   private things = 0;
   private readonly thing = new Uint8Array(SLOTS);
@@ -297,6 +314,9 @@ export class HoloHud {
   private readonly wCityLine = new Word(11, 'strong', 'rim');
   private readonly wWeather = new Word(11, 'plain');
   private readonly wHeld = new Word(10.5, 'plain');
+  /** What of each of those two is left for a line under it, where it is too long for one (`broken`). */
+  private readonly wWeather2 = new Word(11, 'plain');
+  private readonly wHeld2 = new Word(10.5, 'plain');
   private readonly wNorth = ['N', 'E', 'S', 'W'].map(() => new Word(11.5, 'strong'));
   private readonly wSaid = new Word(11, 'plain');
   private readonly wFar = new Word(10.5, 'plain');
@@ -309,6 +329,10 @@ export class HoloHud {
   private readonly wBreath = new Word(9, 'plain');
   private readonly wFarOff = new Word(13, 'plain');
   private readonly wZoom = new Word(11, 'plain');
+  private readonly wScopeKeys = new Word(11.5, 'plain');
+  /** When the eye was last at a scope, and when it went to it. */
+  private scopeAt = -99;
+  private scopeFrom = -99;
   private readonly wHold = [new Word(8, 'plain'), new Word(8, 'plain'), new Word(8, 'plain'), new Word(8, 'plain')];
   /** The middle of the sight, for what is drawn about it. */
   private sx = 0.5;
@@ -359,6 +383,7 @@ export class HoloHud {
   /** A travel, a death, another character: nothing carried over, and the map starts empty. */
   clear(): void {
     this.view.land?.clear();
+    this.view.houses?.clear();
     this.aboveAt = -1;
     this.blowAt.fill(-99);
     this.tickAt = -99;
@@ -517,8 +542,12 @@ export class HoloHud {
     c.fade = all;
     if (this.projector) {
       this.projector.now = this.t;
+      this.projector.beat.each = HOLO_TUNE.modelRate;
+      this.projector.houses = HOLO_TUNE.houses;
       this.projector.begin();
     }
+    this.want = v.bright;
+    this.ease(E_BRIGHT, 0.6, 0.6);
     const { foot, craft } = this;
     const onFoot = v.seat === SEAT_FOOT;
     this.calm();
@@ -663,15 +692,10 @@ export class HoloHud {
     m.force += (this.force - m.force) * (1 - Math.exp(-dt / 0.07));
     m.stamina += ((v.stamina === v.stamina ? v.stamina : 1) - m.stamina) * (1 - Math.exp(-dt / 0.07));
     m.speed += (v.speed - m.speed) * (1 - Math.exp(-dt / 0.09));
-    m.heat += ((v.heat === v.heat ? v.heat : 0) - m.heat) * (1 - Math.exp(-dt / 0.05));
     m.spread += (v.spread - m.spread) * (1 - Math.exp(-dt / 0.045));
     m.blade += (v.blade - m.blade) * (1 - Math.exp(-dt / 0.07));
     m.tilt += (v.tilt - m.tilt) * (1 - Math.exp(-dt / 0.1));
-    if (v.who && v.whoKey !== m.who) {
-      m.who = v.whoKey;
-      m.whoTrail = v.whoHp === v.whoHp ? v.whoHp : 1;
-      m.lock = 0;
-    }
+    this.watchAim();
     if (v.who && v.whoHp === v.whoHp) {
       m.whoHp = v.whoHp;
       m.whoTrail = Math.max(v.whoHp, m.whoTrail - dt * 0.7);
@@ -681,8 +705,6 @@ export class HoloHud {
       m.target = key;
       if (key) m.targetAt = t;
     }
-    const good = v.seat === SEAT_FOOT ? v.who && v.whoAimed && v.whoFoe : v.onLead;
-    m.lock += ((good ? 1 : 0) - m.lock) * (1 - Math.exp(-dt / 0.07));
     // A knock: the plate jumps and is sprung back.
     m.joltV += (-m.jolt * 420 - m.joltV * 24) * dt;
     m.jolt += m.joltV * dt;
@@ -732,6 +754,17 @@ export class HoloHud {
     else c.lit(alpha, 4, 4).shape(PTS, star(PEN.at(px, py, pr * 0.95)), colour);
   }
 
+  /** A small point over a mark for a place well above you, or under it for one below (`high`, metres), as large as the mark the overlay was last told of. */
+  private high = 0.5;
+  private storey(colour: number): void {
+    const { high } = this;
+    if (!(high > 12 || high < -12)) return;
+    const c = this.c!;
+    const { px: x, py: y, pr: r } = c;
+    const s = high > 0 ? -1 : 1;
+    c.lit(0.9, 4.5, 0).shape(PTS, blade(PEN.from(x, y + s * r * 1.42).to(x, y + s * r * 2.36).wide(Math.max(2.4 * this.u, r * 0.4), 0.2 * this.u, 0)), colour);
+  }
+
   /** Every waypoint where it stands in the world, and the arrow when the tracked one is out of sight. */
   private waypoints(camera: PlateCamera, onFoot: boolean): void {
     const src = this.view.marks;
@@ -758,11 +791,8 @@ export class HoloHud {
       if (strip && y < 66 * u && Math.abs(x - w / 2) < 200 * u) continue;
       c.at(x, y, (p.tracked ? 6.4 : 4.6) * u).faint(p.tracked ? 1 : 0.8);
       this.glyph(DOT_RIDER, colour);
-      const up = p.y - this.view.y;
-      if (up > 12 || up < -12) {
-        const s = up > 0 ? 1 : -1;
-        c.lit(0.9, 4.5, 0).shape(PTS, blade(PEN.from(x, y - s * 9 * u).to(x, y - s * 15 * u).wide(2.4 * u, 0.2 * u, 0)), colour);
-      }
+      this.high = p.y - this.view.y;
+      this.storey(colour);
       if (p.tracked) {
         const step = waypointStep(p.d);
         if (step !== this.farStep) {
@@ -838,6 +868,8 @@ export class HoloHud {
         }
         c.at(x, y + 13 * u, (p.tracked ? 5 : 3.9) * u).faint(mix(0.5, 1, 1 - Math.abs(a) / span));
         this.glyph(DOT_RIDER, colour);
+        this.high = p.y - v.y;
+        this.storey(colour);
         if (Math.abs(a) < best) {
           best = Math.abs(a);
           said = i;
@@ -896,7 +928,8 @@ export class HoloHud {
     this.hi = 0;
     const land = v.land;
     if (!land || !land.version || !this.projector) return;
-    const lift = v.reach < 300 ? 2 : v.reach < 800 ? 1.7 : 1.4;
+    // (As tall as the land itself is drawn: `landLift`, written out.)
+    const lift = land.reach < 300 ? 2 : land.reach < 800 ? 1.7 : 1.4;
     land.askX = this.wx;
     land.askZ = this.wz;
     const q = ((land.data[land.nearest()] - this.m.base) * lift) / v.reach;
@@ -923,6 +956,7 @@ export class HoloHud {
     land.askZ = v.z;
     const b = land.data[land.nearest()];
     m.base = Number.isNaN(m.base) || Math.abs(m.base - b) > v.reach ? b : m.base + (b - m.base) * (1 - Math.exp(-this.dt / 0.35));
+    pr.dim = Math.min(0.9, HOLO_TUNE.darkDay * this.e[E_BRIGHT]);
     const q = pr.asked;
     q.x = v.x;
     q.z = v.z;
@@ -945,9 +979,11 @@ export class HoloHud {
     const low = this.look === 'compass';
     this.roomAbove(onFoot);
     const most = this.mapMost;
-    // A breath of dark behind it, with no edge to it.
-    const r = P.r * u * 1.14;
-    c.at(P.cx, P.cy, r).tall(r * P.sin * (1 + 0.15 * P.cos), 0).faint(0.34 * most).pool(COL.void);
+    // A breath of dark behind it, with no edge to it: deeper and wider the brighter the ground is that it is seen against.
+    const T = HOLO_TUNE;
+    const day = this.e[E_BRIGHT];
+    const r = P.r * u * (1.14 + 0.5 * day);
+    c.at(P.cx, P.cy, r).tall(r * P.sin * (1 + 0.15 * P.cos), 0).faint(Math.min(0.95, T.dark + T.darkDay * day) * most).pool(COL.void);
     const up = this.e[E_LAND];
     if (this.lit & LIT_LAND) this.projector!.layLand(c, P);
     if (up < 0.98) {
@@ -963,7 +999,7 @@ export class HoloHud {
     this.most = 0.055 * most;
     this.sightLine();
     if (v.ground) this.outlines();
-    if (v.roadN > 1) this.road();
+    if (v.racing && v.roadN > 1) this.road();
     this.standing(flat, onFoot);
     this.round(flat, low, still);
     if (still && v.ground) this.cut(flat);
@@ -979,10 +1015,11 @@ export class HoloHud {
       const f = PLANS[this.look].foot;
       const top = f.tip > 62;
       n = top ? 189 : Math.round(f.y + f.r * Math.sin(f.tip * D2R) + 41);
-      if (v.held) n += 14;
+      // (A line that had to be broken takes two: known from the frame before.)
+      if (v.held) n += this.wHeld2.text ? 28 : 14;
       if (v.weather) {
         this.sinceWord(S_WEATHER, v.weather);
-        if (this.since < 6) n += 14;
+        if (this.since < 6) n += this.wWeather2.text ? 28 : 14;
       }
       if (v.city) {
         this.sinceWord(S_CITY, v.city);
@@ -1080,40 +1117,65 @@ export class HoloHud {
     }
   }
 
-  /** The road of a race, as wide as it is, and the next gate across it. */
+  /** The road of a race ahead of you, as wide as it is, lying on the land, and the next gate across it. */
+  private readonly way = new HoloRoad();
+  /** Where each end of each stretch of it is on the screen: its middle and its two sides (two rows of six a stretch). */
+  private readonly wayAt = new Float64Array(12 * 200);
   private road(): void {
     const v = this.view;
     const c = this.c!;
     const P = this.plate;
     const u = this.u;
-    const n = v.roadN;
-    const to = v.roadLoop ? n : n - 1;
-    // Whichever pieces of it are on the plate. A piece shorter than a pixel says nothing, so they are taken a few at a time.
-    const step = Math.max(1, Math.round(v.reach / 260));
-    for (let pass = 0; pass < 2; pass++) {
-      c.shapesBegin();
-      let was = false;
-      let x0 = 0;
-      let y0 = 0;
-      let w0 = 0;
-      for (let i = 0; i <= to; i += step) {
-        const q = (i % n) * ROAD_STRIDE;
-        this.wx = v.road[q];
-        this.wz = v.road[q + 1];
-        this.place();
-        const inside = this.rl < 0.97;
-        if (inside) {
-          P.to(this.rx, 0.004, this.rz).over();
-          const wide = pass ? 1 * u : Math.max(1.6 * u, ((v.road[q + 2] * 2) / v.reach) * P.r * u * P.n);
-          if (was) c.shapeAdd(PTS, blade(PEN.from(x0, y0).to(P.x, P.y).wide(w0, wide, 0)));
-          x0 = P.x;
-          y0 = P.y;
-          w0 = wide;
-        }
-        was = inside;
-      }
-      c.lit(pass ? 0.85 : 0.2, pass ? 2 : 0, pass ? 3 : 0).shapesEnd(pass ? COL.ink : COL.accent);
+    const R = this.way;
+    R.back(P.off).lay(v);
+    const r = R.rows;
+    const at = this.wayAt;
+    // As wide as it is where somebody drew it. Between two gates there is no road, only the way, and that is a narrow one.
+    const most = v.roadDrawn ? 1 : 0.018;
+    for (let i = 0; i < R.n * 2; i++) {
+      const a = (i >> 1) * STRETCH;
+      const o = a + (i & 1) * 2;
+      const dx = r[a + 2] - r[a];
+      const dz = r[a + 3] - r[a + 1];
+      const k = Math.min(most, Math.max(0.006, r[a + 10 + (i & 1)] / v.reach)) / Math.max(1e-9, Math.sqrt(dx * dx + dz * dz));
+      this.wx = r[o + 4];
+      this.wz = r[o + 5];
+      this.rise();
+      const up = this.hi + 0.004;
+      // (Across it on the plate and not on the screen, or a wide road seen lying down would be a row of slanted tiles.)
+      const q = i * 6;
+      P.to(r[o], up, r[o + 1]).over();
+      at[q] = P.x;
+      at[q + 1] = P.y;
+      P.to(r[o] - dz * k, up, r[o + 1] + dx * k).over();
+      at[q + 2] = P.x;
+      at[q + 3] = P.y;
+      P.to(r[o] + dz * k, up, r[o + 1] - dx * k).over();
+      at[q + 4] = P.x;
+      at[q + 5] = P.y;
     }
+    c.shapesBegin();
+    for (let i = 0; i < R.n; i++) {
+      const q = i * 12;
+      PTS[0] = at[q + 2];
+      PTS[1] = at[q + 3];
+      PTS[2] = at[q + 4];
+      PTS[3] = at[q + 5];
+      PTS[4] = at[q + 10];
+      PTS[5] = at[q + 11];
+      PTS[6] = at[q + 8];
+      PTS[7] = at[q + 9];
+      c.shapeAdd(PTS, 4);
+    }
+    c.lit(0.24, 0, 0).shapesEnd(COL.ink);
+    // And a line of light down its middle that thins as it goes.
+    c.shapesBegin();
+    for (let i = 0; i < R.n; i++) {
+      const o = i * STRETCH;
+      const q = i * 12;
+      c.shapeAdd(PTS, blade(PEN.from(at[q], at[q + 1]).to(at[q + 6], at[q + 7]).wide((1.5 - 1.1 * r[o + 8]) * u, (1.5 - 1.1 * r[o + 9]) * u, 0)));
+    }
+    c.lit(0.9, 2, 3).shapesEnd(COL.ink);
     if (v.gateX !== v.gateX) return;
     this.wx = v.gateX;
     this.wz = v.gateZ;
@@ -1122,10 +1184,12 @@ export class HoloHud {
       const a = this.rx;
       const b = this.rz;
       const half = Math.max(0.07, (v.gateHalf / v.reach) * 1.7);
-      P.to(a - half, 0, b).over();
+      this.rise();
+      const up = this.hi;
+      P.to(a - half, up, b).over();
       const x = P.x;
       const y = P.y;
-      P.to(a + half, 0, b).over();
+      P.to(a + half, up, b).over();
       c.lit(1, 4.5, 5).shape(PTS, blade(PEN.from(x, y).to(P.x, P.y).wide(0.4 * u, 0.4 * u, 2.6 * u)), COL.component);
     }
   }
@@ -1200,6 +1264,8 @@ export class HoloHud {
     const P = this.plate;
     P.to(0, 0, -P.off).over();
     const turn = v.facing - v.heading;
+    const near = (flat ? 11 : 11 * P.n) * this.u;
+    this.c!.at(P.x, P.y, near).tall(near * (flat ? 1 : 0.6), 0).faint(0.7).pool(COL.void);
     this.c!.lit(1, 4.5, 5).shape(PTS, dart(PEN.at(P.x, P.y, 5.4 * 1.15 * this.u * (flat ? 1 : P.n)).face(-wrap(turn))), COL.ink);
   }
 
@@ -1248,6 +1314,8 @@ export class HoloHud {
     }
     c.at(P.x, P.y, r).faint(1);
     this.glyph(DOT_RIDER, colour);
+    this.high = p.y - v.y;
+    this.storey(colour);
   }
 
   /** Somebody racing you: small, with more light than body. */
@@ -1432,14 +1500,15 @@ export class HoloHud {
       }
       this.at = P.cy - 84 * u;
       this.want = v.held ? 1 : 0;
-      this.over(E_HELD, this.wHeld, v.held, COL.warn);
+      this.over(E_HELD, this.wHeld, this.wHeld2, v.held, COL.warn);
       this.sinceWord(S_WEATHER, v.weather);
       this.want = this.since < 6 && v.weather ? 1 : 0;
-      this.over(E_WEATHER, this.wWeather, v.weather, COL.ink);
+      this.over(E_WEATHER, this.wWeather, this.wWeather2, v.weather, COL.ink);
       this.cityUp();
       const a = this.e[E_CITY];
       if (v.city && a > 0.02) {
-        W.at(P.cx, this.at - 9 * u, a);
+        // (A long name is moved in from the edge of the screen and never cut by it.)
+        W.at(Math.max(P.cx, this.wCity.width / 2 + 8 * u), this.at - 9 * u, a);
         this.title(this.wCity, this.wCityRune, v.city, COL.ink, 0);
       }
       return;
@@ -1451,7 +1520,7 @@ export class HoloHud {
     if (!onFoot) return;
     this.at = P.cy - P.r * P.sin * u - 36 * u;
     this.want = v.held ? 1 : 0;
-    this.over(E_HELD, this.wHeld, v.held, COL.warn);
+    this.over(E_HELD, this.wHeld, this.wHeld2, v.held, COL.warn);
     this.cityUp();
     const a = this.e[E_CITY];
     if (v.city && a > 0.02) {
@@ -1461,7 +1530,7 @@ export class HoloHud {
     }
     this.sinceWord(S_WEATHER, v.weather);
     this.want = this.since < 6 && v.weather ? 1 : 0;
-    this.over(E_WEATHER, this.wWeather, v.weather, COL.ink);
+    this.over(E_WEATHER, this.wWeather, this.wWeather2, v.weather, COL.ink);
   }
   private locClock = '';
   /** The point of the plate's rim toward a mark. */
@@ -1483,15 +1552,52 @@ export class HoloHud {
     this.ease(E_CITY);
   }
 
-  /** One of the lines that stand over the map while they have something to say (`want`). `at` is where it goes, and then where the next one does. */
-  private over(ease: number, w: Word, text: string, colour: number): void {
+  /**
+   * One of the lines that stand over the map while they have something to say (`want`). `at` is where it goes, and then where the next
+   * one does. One wider than there is room for about the map's middle is broken in two, and whatever is still too wide is moved in
+   * from the edge of the screen: none is ever cut by it.
+   */
+  private over(ease: number, w: Word, rest: Word, text: string, colour: number): void {
     this.ease(ease);
     const a = this.e[ease];
     if (a < 0.02) return;
-    if (text) this.words.say(w, text, colour);
-    this.words.at(this.plate.cx, this.at, a).put(this.c!, w, 0);
-    this.at -= 14 * this.u;
+    if (text) this.broken(w, rest, text, colour);
+    const W = this.words;
+    const { u } = this;
+    const { cx } = this.plate;
+    if (rest.text) {
+      W.at(Math.max(cx, rest.width / 2 + 8 * u), this.at, a).put(this.c!, rest, 0);
+      this.at -= 14 * u;
+    }
+    W.at(Math.max(cx, w.width / 2 + 8 * u), this.at, a).put(this.c!, w, 0);
+    this.at -= 14 * u;
   }
+
+  /** A line into one word or two: worked out when it says something else, or when everything is drawn afresh. */
+  private broken(w: Word, rest: Word, text: string, colour: number): void {
+    const W = this.words;
+    if (this.brokenOf.get(w) === text && this.brokenIn.get(w) === W.drawing) {
+      W.say(w, w.text, colour);
+      W.say(rest, rest.text, colour);
+      return;
+    }
+    this.brokenOf.set(w, text);
+    this.brokenIn.set(w, W.drawing);
+    W.say(w, text, colour);
+    W.say(rest, '', colour);
+    W.measure(w);
+    if (w.width <= 2 * (this.plate.cx - 8 * this.u)) return;
+    // At the gap nearest its middle, the longer half first.
+    let at = -1;
+    for (let i = text.indexOf(' '); i >= 0; i = text.indexOf(' ', i + 1)) if (at < 0 || Math.abs(i * 2 - text.length) <= Math.abs(at * 2 - text.length)) at = i;
+    if (at < 0) return;
+    W.say(w, text.slice(0, at), colour);
+    W.say(rest, text.slice(at + 1), colour);
+    W.measure(w);
+    W.measure(rest);
+  }
+  private readonly brokenOf = new Map<Word, string>();
+  private readonly brokenIn = new Map<Word, number>();
 
   // ---------------------------------------------------------------------------------------------- what you are made of
 
@@ -1666,7 +1772,8 @@ export class HoloHud {
       const dying = v.hp < 0.3;
       this.full(v.hp, m.hpTrail, sore ? (dying ? 0.9 : firm(t - m.hpAt)) : 0).gauge(G_HEAT, dying ? COL.bad : COL.ink);
       this.told = v.hp;
-      if (sore) this.named(G_HEAT, 'Health', dying ? COL.bad : COL.ink);
+      // (In a race the place, the lap and the clock stand where its name would.)
+      if (sore && !v.racing) this.named(G_HEAT, 'Health', dying ? COL.bad : COL.ink);
     }
     for (let i = 0; i < 2; i++) {
       const s = v.shield[i];
@@ -1830,6 +1937,7 @@ export class HoloHud {
     look.colour = COL.accent;
     look.hot = COL.hot;
     look.mark = 0;
+    look.hurt = null;
     look.jolt = 0;
     look.lean = v.saber ? 0 : 0.16;
     look.body = v.saber ? 0.6 : 0.36;
@@ -1883,6 +1991,9 @@ export class HoloHud {
         } else c.lit(0.8, 3, 0).shape(PTS, blade(PEN.from(X - dx * out, y - dy * out).to(X + dx * out, y + dy * out).wide(3.4 * u, 4.2 * u, 0.6 * u)), COL.accent);
       }
     } else if (pr) {
+      this.ex = x;
+      this.ey = y;
+      if (this.lit & 12) this.handDark();
       for (let k = pair ? 1 : 0; k >= 0; k--) {
         if (!(this.lit & (4 << k))) continue;
         const wide = 108 * u;
@@ -1908,6 +2019,11 @@ export class HoloHud {
     }
     c.fade = was;
   }
+  /** The same breath of dark behind what is held, where the ground is bright: none at night. */
+  private handDark(): void {
+    const a = Math.min(0.9, HOLO_TUNE.darkDay * 1.5 * this.e[E_BRIGHT]);
+    this.c!.at(this.ex, this.ey, 88 * this.u).tall(50 * this.u, 0).faint(a).pool(COL.void);
+  }
   /** The start of a lit blade: a soft light round a thin one, whole at the hilt and run out a little way along. The pen has where it starts, how long it is and the way it goes. */
   private edgeOfLight(): void {
     const c = this.c!;
@@ -1930,7 +2046,9 @@ export class HoloHud {
     const look = this.look1;
     look.colour = COL.accent;
     look.hot = COL.bad;
-    look.mark = v.hull < 0.35 ? 0.55 : 0;
+    // All of it warm when it is about to go, and what is hurt on it in red where it is.
+    look.mark = v.hull < 0.35 ? 0.4 : 0;
+    look.hurt = v.ownHurt;
     look.jolt = 0;
     if (m.tear > 0.05) look.jolt = 0.08 * m.tear;
     look.lean = v.seat === SEAT_RIDE ? 0.5 : 0.34;
@@ -1947,9 +2065,10 @@ export class HoloHud {
     const pr = this.projector && !this.projector.failed ? this.projector : null;
     if (!pr || !v.targetModel || !v.targetTurn) return;
     const look = this.look1;
-    look.colour = v.targetFriend ? COL.good : COL.bad;
-    look.hot = COL.hot;
-    look.mark = 0;
+    look.colour = v.targetFriend ? COL.good : v.targetFoe ? COL.bad : COL.accent;
+    look.hot = v.targetFoe || v.targetFriend ? COL.hot : COL.bad;
+    look.mark = v.targetHull < 0.35 ? 0.4 : 0;
+    look.hurt = v.targetHurt;
     look.jolt = this.t - this.tickAt < 0.2 ? 0.07 : 0;
     look.lean = 0.16;
     look.body = 0.36;
@@ -2028,9 +2147,10 @@ export class HoloHud {
     const { u, w, h } = this;
     const a = this.e[E_TARGET] * this.craft;
     if (!v.target || a < 0.02) return;
-    const x = w / 2 + (PLANS[this.look].craft.r * 1.22 + 102) * u;
+    // (In a race the place, the lap and the clock stand there, and whoever you look at beyond them.)
+    const x = w / 2 + (PLANS[this.look].craft.r * 1.22 + (v.racing ? 236 : 102)) * u;
     const y = h - 54 * u;
-    const colour = v.targetFriend ? COL.good : COL.bad;
+    const colour = v.targetFriend ? COL.good : v.targetFoe ? COL.bad : COL.accent;
     const was = c.fade;
     c.fade = was * a;
     const pr = this.projector && !this.projector.failed ? this.projector : null;
@@ -2051,21 +2171,23 @@ export class HoloHud {
     if (!v.targetActive) {
       W.say(this.wNot, 'Can’t be fired on', COL.warn);
       W.at(x, y - 74 * u, 1).put(c, this.wNot, 0);
-    } else {
-      // Shields, armour and hull are lost in that order, so they share one line, which shortens through its colours.
+    } else if (v.targetHull === v.targetHull) {
+      // Shields, armour and hull are lost in that order, so they share one line, which shortens through its colours. What has no
+      // shields or no armour (a pod, a beast, a person) has the whole line for the rest, or whole and well it would read as half gone.
       const wide = 92 * u;
+      const k = wide / (0.44 + (v.targetArmour === v.targetArmour ? 0.24 : 0) + (v.targetShield === v.targetShield ? 0.32 : 0));
       const X0 = x - wide / 2;
       const Y = y + 34 * u;
       c.lit(0.5, 3, 0).shape(PTS, blade(PEN.from(X0, Y).to(X0 + wide, Y).wide(0.4 * u, 0.4 * u, 0.5 * u)), colour);
       this.at = X0;
       this.row = Y;
-      this.gk = wide * 0.44;
+      this.gk = k * 0.44;
       this.gs = v.targetHull;
       this.bar(colour);
-      this.gk = wide * 0.24;
+      this.gk = k * 0.24;
       this.gs = v.targetArmour;
       this.bar(COL.armour);
-      this.gk = wide * 0.32;
+      this.gk = k * 0.32;
       this.gs = v.targetShield;
       this.bar(COL.shield);
     }
@@ -2325,10 +2447,40 @@ export class HoloHud {
     this.blows();
   }
 
+  /** What the sight itself is eased by: the gun's heat, and whether it is on somebody to fight; afresh for another body. */
+  private watchAim(): void {
+    const v = this.view;
+    const m = this.m;
+    const dt = this.dt;
+    m.heat += ((v.heat === v.heat ? v.heat : 0) - m.heat) * (1 - Math.exp(-dt / 0.05));
+    if (v.who && v.whoKey !== m.who) {
+      m.who = v.whoKey;
+      m.whoTrail = v.whoHp === v.whoHp ? v.whoHp : 1;
+      m.lock = 0;
+    }
+    const good = v.seat === SEAT_FOOT ? v.who && v.whoAimed && v.whoFoe : v.onLead;
+    m.lock += ((good ? 1 : 0) - m.lock) * (1 - Math.exp(-dt / 0.07));
+  }
+
+  /** A scope's lines and nothing else, for the display before this one (Classic), which has everything but them of its own. Its record is filled as for `draw`. */
+  drawScope(w: number, h: number): void {
+    const c = this.c;
+    if (!c) return;
+    this.w = w;
+    this.h = h;
+    this.begin();
+    c.setSoft(this.u);
+    c.fade = 1;
+    this.words.frame(this.u, c.stats.dpr, this.t).begin();
+    this.watchAim();
+    this.scope();
+  }
+
   /**
    * Through a scope. The dark round it is the page's own (`#ui.scoped` in hud.css, `SCOPE_ROUND` of the screen's shorter side across, which costs a frame
    * nothing); here are its lines: a rifle's chevron on a level, a long one's cross with a mark for each hundred metres a slug falls short by, and a
-   * disruptor's closing brackets with its charge between them. Under them the metres, how much closer it sees, and the breath while it is held.
+   * disruptor's closing brackets with its charge between them. Only the slug's has anything under its middle: a bolt does not fall, and marks there would
+   * say it did. Under them the metres, how much closer it sees, the breath while it is held, and the first few times the keys for both.
    */
   private scope(): void {
     const v = this.view;
@@ -2351,7 +2503,6 @@ export class HoloHud {
         this.hair(PEN.from(i * R * 0.3, 0).to(i * R * 0.82, 0), 1.1);
         for (let k = 1; k <= 3; k++) this.hair(PEN.from(i * R * (0.3 + k * 0.13), 0).to(i * R * (0.3 + k * 0.13), 5 * u), 1);
       }
-      for (let k = 1; k <= 3; k++) this.hair(PEN.from(-(9 - k * 2) * u, (16 + k * 10) * u).to((9 - k * 2) * u, (16 + k * 10) * u), 1.1);
     } else if (v.scope === SCOPE_LONG) {
       for (let i = -1; i <= 1; i += 2) {
         this.hair(PEN.from(i * 7 * u, 0).to(i * R * 0.94, 0), 0.9);
@@ -2384,9 +2535,23 @@ export class HoloHud {
     }
     if (v.range === v.range) this.words.count(this.wFarOff, Math.round(v.range), ' m', colour);
     else this.words.say(this.wFarOff, '', colour);
-    if (this.wFarOff.text) this.words.at(X + R * 0.34, Y + R * 0.66, al).put(c, this.wFarOff, 0);
+    // (A breath of dark behind what has to be read, with no edge to it: over sand at noon the words alone are lost.)
+    if (this.wFarOff.text) {
+      c.at(X + R * 0.34, Y + R * 0.66 - 4 * u, 34 * u).tall(13 * u, 0).faint(0.55 * al).pool(COL.void);
+      this.words.at(X + R * 0.34, Y + R * 0.66, al).put(c, this.wFarOff, 0);
+    }
+    c.at(X - R * 0.34, Y + R * 0.66 - 4 * u, 24 * u).tall(12 * u, 0).faint(0.55 * al).pool(COL.void);
     this.words.say(this.wZoom, ZOOMS[Math.max(0, Math.min(ZOOMS.length - 1, Math.round(v.zoom) - 1))], COL.ink);
-    this.words.at(X - R * 0.34, Y + R * 0.66, 0.7 * al).put(c, this.wZoom, 0);
+    this.words.at(X - R * 0.34, Y + R * 0.66, 0.85 * al).put(c, this.wZoom, 0);
+    if (this.t - this.scopeAt > 0.3) this.scopeFrom = this.t;
+    this.scopeAt = this.t;
+    const since = this.t - this.scopeFrom;
+    if (v.scopeKeys && since < KEYS_SECONDS) {
+      const k = Math.min(1, since / 0.3, KEYS_SECONDS - since) * al;
+      c.at(X, Y + R * 0.82 - 4 * u, 190 * u).tall(14 * u, 0).faint(0.42 * k).pool(COL.void);
+      this.words.say(this.wScopeKeys, v.scopeKeys, COL.ink);
+      this.words.at(X, Y + R * 0.82, k).put(c, this.wScopeKeys, 0);
+    }
     const busy = v.reload === v.reload;
     const vent = v.vent === v.vent;
     // Left of the foot: its heat, or what is loaded. Right of it: the breath, once some of it has gone.

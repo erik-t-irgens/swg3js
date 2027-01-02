@@ -6,6 +6,7 @@ import { GUN_FRAME, GUN_RULES, GunHand, GunKick, GunScope, headWorth, isHead, ne
 import { layScar, marksHold, scarFamilyOf } from './scars.ts';
 import { boltColour } from './boltLight.ts';
 import type { Bolt, BoltFrame } from './bolts';
+import { AimAsk, type AimWorld } from './aimAsk.ts';
 import type { WeaponDef } from '../player/weapons';
 import type { Hittable, Kit, KitContext, KitSlot, Living, Resource } from './kit';
 import type { EffectHandle, ParticleEffects } from '../world/particles';
@@ -83,6 +84,12 @@ const launch = { x: 0, y: 0, z: 0 };
 const placeQ = new THREE.Quaternion();
 const placeM = new THREE.Matrix4();
 const hullInverse = new THREE.Matrix4();
+const askFrom = new THREE.Vector3();
+const askDir = new THREE.Vector3();
+/** Seconds a bolt of the player's flies, and how far a shot that lands at once reaches, out of doors and in a ship's rooms (m). */
+const SHOT_LIFE = 8;
+const SCAN_REACH = 400;
+const ROOM_REACH = 60;
 const ONE = new THREE.Vector3(1, 1, 1);
 const Z = new THREE.Vector3(0, 0, 1);
 const UP = new THREE.Vector3(0, 1, 0);
@@ -284,6 +291,68 @@ export class BountyHunterKit implements Kit {
     return this.answer;
   }
 
+  /** Whom the sight is on (`aimAsk.ts`), for any gun under either rules; nobody asked while none is in the hands. */
+  private readonly asked = new AimAsk();
+  private asking = false;
+  private askedIn: KitContext | null = null;
+  private readonly askRay = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 1 });
+  private readonly askWorld: AimWorld = {
+    meet: (q) => {
+      const { player, physics, bolts, world } = this.askedIn!;
+      const room = player.aboard;
+      const r = this.askRay;
+      r.origin.x = q.ox;
+      r.origin.y = q.oy;
+      r.origin.z = q.oz;
+      r.dir.x = q.dx;
+      r.dir.y = q.dy;
+      r.dir.z = q.dz;
+      // (In a ship's rooms its walls answer, and nobody in there is a target: `aim`, `hitscan`.)
+      const hit = room ? room.physics.world.castRay(r, q.len, true) : bolts.meets(physics, r, q.len, player.body);
+      if (!hit) return;
+      q.far = hit.timeOfImpact;
+      const met = room ? null : (world.hittableAt(hit.collider.handle) as Living | undefined);
+      if (met && typeof met.key === 'number' && !met.dead) q.who = met;
+    },
+    ground: (at) => this.askedIn!.world.groundInto(at),
+  };
+  /** Whom the sight is on and how far off, for the display; null with no gun in the hands. */
+  aimedAt(): AimAsk | null {
+    return this.asking ? this.asked : null;
+  }
+
+  /** The question asked afresh, a few times a second: along the view as the last frame was drawn, which is what the player sees. */
+  private askAim(ctx: KitContext, gun: GunProfile): void {
+    const a = this.asked;
+    if (!a.due()) return;
+    const { player, cam, world } = ctx;
+    const mode = gun.primary;
+    const speed = mode.speed > 0 ? groundBoltSpeed(mode.speed, ENGINE_UNIT) : 0;
+    const room = player.aboard;
+    a.reach = mode.cone ? mode.cone.range : speed > 0 ? speed * SHOT_LIFE : SCAN_REACH;
+    if (room) a.reach = Math.min(a.reach, ROOM_REACH);
+    a.speed = speed;
+    a.fall = mode.gravity ?? 0;
+    a.open = !room && !world.inside && !world.planet?.space;
+    cam.camera.getWorldDirection(askDir);
+    // Over the shoulder it begins beside whoever shoots: what stands between the view and his back is not in the way of a shot.
+    askFrom.copy(cam.camera.position).addScaledVector(askDir, cam.orbitDistance);
+    if (room) {
+      hullInverse.copy(room.vehicle.group.matrixWorld).invert();
+      askFrom.applyMatrix4(hullInverse);
+      askDir.transformDirection(hullInverse);
+    }
+    a.ox = askFrom.x;
+    a.oy = askFrom.y;
+    a.oz = askFrom.z;
+    a.dx = askDir.x;
+    a.dy = askDir.y;
+    a.dz = askDir.z;
+    this.askedIn = ctx;
+    a.ask(this.askWorld);
+    this.askedIn = null;
+  }
+
   /** What the display shows of a new gun; null under the game's own rules. */
   sight(): GunSight | null {
     return this.fresh && this.hand && !this.fistsWanted ? this.seen : null;
@@ -307,7 +376,7 @@ export class BountyHunterKit implements Kit {
     // Its scope: the wheel steps it and the sprint's key holds a breath, and its sway is the view's. (Whether the view is through it is the camera's to say: `sight`.)
     const sc = this.scope;
     GUN_FRAME.dt = ctx.dt;
-    sc.aim = cam.aimed;
+    sc.aim = cam.aimAmount;
     sc.wheel = ctx.input.wheel;
     if (sc.frame(fresh, player.aiming, ctx.input.held('speedUp'), player.moving, player.crouching || player.prone || player.kneeling)) ctx.input.wheel = 0;
     if (sc.up) {
@@ -316,6 +385,7 @@ export class BountyHunterKit implements Kit {
     }
     const seen = this.seen;
     seen.zoom = sc.zoom;
+    seen.aimed = player.aiming;
     seen.up = sc.up;
     seen.breath = sc.breath;
     if (fresh) {
@@ -323,6 +393,7 @@ export class BountyHunterKit implements Kit {
       const v = m.speed > 0 ? groundBoltSpeed(m.speed, ENGINE_UNIT) : 0;
       seen.look = fresh.look;
       seen.scope = fresh.scope;
+      seen.steps = fresh.zooms.length;
       seen.drop = m.gravity && v > 0 ? m.gravity / (2 * v * v) : 0;
     }
     if (this.hands.size === 0) return;
@@ -471,6 +542,9 @@ export class BountyHunterKit implements Kit {
     }
     // Bare hands: the gun is away, the mouse buttons brawl.
     player.fists = this.fistsWanted && onFoot;
+    this.asking = onFoot && !player.fists;
+    if (this.asking) this.askAim(ctx, gun);
+    else this.asked.rest();
     if (player.fists) {
       this.stopHeld(ctx);
       this.charging = null;
@@ -743,8 +817,8 @@ export class BountyHunterKit implements Kit {
       dir.transformDirection(hullInverse);
       muzzle.applyMatrix4(hullInverse);
       const ray = new RAPIER.Ray(from, dir);
-      const hit = room.physics.world.castRay(ray, 60, true);
-      end.copy(from).addScaledVector(dir, hit ? hit.timeOfImpact : 60);
+      const hit = room.physics.world.castRay(ray, ROOM_REACH, true);
+      end.copy(from).addScaledVector(dir, hit ? hit.timeOfImpact : ROOM_REACH);
     } else {
       const ray = new RAPIER.Ray(from, dir);
       const hit = physics.world.castRay(ray, 300, true, undefined, undefined, undefined, player.body, physics.notOutline);
@@ -824,7 +898,7 @@ export class BountyHunterKit implements Kit {
           size: mode.size * (mode.charge && !mode.charge.bolts ? 0.8 + level * 0.6 : 1),
           push: mode.push,
           // (A shot that does no harm is a stun's, and goes no further than it reaches.)
-          life: feel && mode.damage <= 0 ? feel.far / Math.max(1, groundBoltSpeed(mode.speed, ENGINE_UNIT)) : 8,
+          life: feel && mode.damage <= 0 ? feel.far / Math.max(1, groundBoltSpeed(mode.speed, ENGINE_UNIT)) : SHOT_LIFE,
           solid: feel?.solid,
           projectile: own,
           gravity: mode.gravity,
@@ -872,8 +946,9 @@ export class BountyHunterKit implements Kit {
     const { player, world, physics, effects } = ctx;
     const room = player.aboard;
     const ray = new RAPIER.Ray(at, along);
-    const hit = room ? room.physics.world.castRay(ray, 60, true) : physics.world.castRay(ray, 400, true, undefined, undefined, undefined, player.body, physics.notOutline);
-    const reach = hit ? hit.timeOfImpact : room ? 60 : 400;
+    const most = room ? ROOM_REACH : SCAN_REACH;
+    const hit = room ? room.physics.world.castRay(ray, most, true) : physics.world.castRay(ray, most, true, undefined, undefined, undefined, player.body, physics.notOutline);
+    const reach = hit ? hit.timeOfImpact : most;
     end.copy(at).addScaledVector(along, reach);
     if (room) {
       // Drawn where the hull carries the line; the room's walls are not targets.

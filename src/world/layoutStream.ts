@@ -1381,6 +1381,12 @@ export class LayoutStreamer {
     return model;
   }
 
+  /** What that same thing is, by its object template (the client's own, for a thing put down in play under a name of its own): '' where there is none. */
+  solidName(): string {
+    const o = this.solidAt;
+    return o ? (o.effectsOf ?? o.template ?? '') : '';
+  }
+
   private loadedOf(id: string, pack?: AssetPack): LoadedModel | null {
     if (pack) {
       const there = pack.loaded(id);

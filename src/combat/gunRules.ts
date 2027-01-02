@@ -3,17 +3,18 @@
 // with every shot and settles again, kicks the view, heats up and has to cool or be reloaded, hits a head harder, and does
 // less past the range it is made for. Flame throwers, bowcasters, sonic, acid and the other odd guns keep the game's rules.
 //
-// With the switch off nothing here is asked anything and every gun is as it was. Only the rules are here: what a gun looks,
-// sounds and moves like is still the rack's own, and each kind here names the `GunType` it is nearest (`profile.type`),
-// which is what its marks, its sounds and the player's progress go by.
+// With the switch off nothing here is asked anything and every gun is as it was, its shot and its sounds with it
+// (`setGunRules`). Only the rules are here: what a gun looks and moves like is still the rack's own, and each kind here names
+// the `GunType` it is nearest (`profile.type`), which is what its marks and the player's progress go by.
 //
 // Pure: no three, no rapier, no DOM, so node runs it (`tools/swg/tests/gunRules.test.ts`). `bountyHunter.ts` does the
 // shooting, `hud.ts` draws what `GunSight` says.
 import type { WeaponClass, WeaponDef } from '../player/weapons';
-import { ENGINE_UNIT, gunTypeFor, type FireMode, type GunProfile, type GunType } from './guns.ts';
+import { ENGINE_UNIT, GUN_NAMES, gunTypeFor, type FireMode, type GunProfile, type GunType } from './guns.ts';
+import { putShots } from './gunShots.ts';
 
 export const GUN_RULES = {
-  /** The one switch. */
+  /** The one switch, thrown by `setGunRules` alone. */
   on: false,
   /** Fighters and people stood while it is on carry the new guns as well. What a hit of theirs costs is held to `npcMost`. */
   npcs: true,
@@ -26,6 +27,14 @@ export const GUN_RULES = {
   /** Raised by any change, so a kept copy of a gun is made again. */
   gen: 0,
 };
+
+/** The switch thrown: with it go how a gun's name is read and whether a copy of another gun fires and sounds as that one does. */
+export function setGunRules(on: boolean): void {
+  GUN_RULES.on = on;
+  GUN_NAMES.words = on;
+  putShots(on);
+  GUN_RULES.gen++;
+}
 
 /** What a trigger has over its `FireMode`. Angles in degrees, distances in metres, times in seconds; heat runs 0 to 1. */
 export interface Feel {
@@ -121,8 +130,8 @@ function gun(type: GunType, id: string, name: string, blurb: string, altBlurb: s
 }
 
 /**
- * The numbers are the owner's shooting range's, 31 December. Three are ours, 1 January, for guns of the packs the range had no kind for: a
- * slug pistol, a slug carbine and a short disruptor, each between its long sister and the blaster it is carried like.
+ * The numbers are the owner's shooting range's. Three are ours, for guns of the packs the range had no kind for: a slug pistol, a slug
+ * carbine and a short disruptor, each between its long sister and the blaster it is carried like.
  */
 export const NEW_GUNS = {
   light: gun('bryar', 'light', 'Light pistol', 'fires as fast as you click and stays true from the hip', 'hold to charge a shot', {},
@@ -192,7 +201,7 @@ const BY_TYPE: Partial<Record<GunType, NewGunId>> = { bryar: 'light', blaster: '
 type Held = WeaponClass | 'pistol' | 'carbine' | 'rifle' | 'heavy';
 /** Which of the new guns one off the rack is, or null for one that keeps the game's own rules. The switch is not asked. */
 export function newGunFor(def: Pick<WeaponDef, 'id' | 'fx'> | null, cls: Held): NewGun | null {
-  return newGunOf(def?.id ?? '', gunTypeFor(def as WeaponDef | null, cls));
+  return newGunOf(def?.id ?? '', gunTypeFor(def as WeaponDef | null, cls, true));
 }
 function newGunOf(id: string, type: GunType): NewGun | null {
   const s = id.toLowerCase();
@@ -240,13 +249,16 @@ export interface GunSight {
   load: number;
   look: SightLook;
   scope: ScopeKind;
-  /** The scope is at the eye: how much closer it sees just now, the breath left to hold it still with, and how far a slug falls (the tangent for each metre off). */
+  /** The gun is aimed, whatever it is looked through: a dot sight is lit only then. */
+  aimed: boolean;
+  /** The scope is at the eye: how much closer it sees just now, how many steps the wheel has, the breath left to hold it still with, and how far a slug falls (the tangent for each metre off). */
   up: boolean;
   zoom: number;
+  steps: number;
   breath: number;
   drop: number;
 }
-export const newSight = (): GunSight => ({ open: 0, heat: 0, vent: -1, from: 0, to: 0, rounds: 0, most: 0, load: -1, look: 'pistol', scope: 'none', up: false, zoom: 1.5, breath: 1.5, drop: 0.5 });
+export const newSight = (): GunSight => ({ open: 0, heat: 0, vent: -1, from: 0, to: 0, rounds: 0, most: 0, load: -1, look: 'pistol', scope: 'none', aimed: false, up: false, zoom: 1.5, steps: 1, breath: 1.5, drop: 0.5 });
 
 export const SCOPE_TUNE = {
   /** The aim's own share at which a scope is at the eye, and how much closer the gun sees on the way there. */
@@ -258,15 +270,41 @@ export const SCOPE_TUNE = {
   moving: 1.8,
   low: 0.5,
   held: 0.94,
+  /** How many times as far it sways when the breath has run out. */
+  spent: 1.6,
+  /**
+   * Seconds each of those takes to come and to go, and the whole sway to come up as the glass goes to the eye. Ours, by reckoning: taken at
+   * once, a step begun moves the mark up to seven tenths of a degree in one frame, 86 dots of a screen a thousand high at eight times.
+   */
+  ease: 0.3,
   /** Seconds a breath lasts and takes to come back. */
   breath: 3.2,
   rest: 4,
 };
+export type ScopeTune = typeof SCOPE_TUNE;
+/** The least each may be: an ease or a breath of no length at all is no number to divide by, and the most of the two that are shares. */
+const SCOPE_LEAST: Partial<Record<keyof ScopeTune, number>> = { before: 1, ease: 0.02, breath: 0.1, rest: 0.1 };
+const SCOPE_MOST: Partial<Record<keyof ScopeTune, number>> = { at: 0.99, held: 1 };
+/** Any of a scope's numbers moved live; words for what it did not take. */
+export function tuneScope(patch: Record<string, unknown>): string[] {
+  const words: string[] = [];
+  for (const [k, v] of Object.entries(patch)) {
+    if (!Object.hasOwn(SCOPE_TUNE, k)) words.push(`a scope has no number called ${k}: ${Object.keys(SCOPE_TUNE).join(', ')}`);
+    else if (typeof v !== 'number' || !Number.isFinite(v)) words.push(`scope.${k} takes a number`);
+    else {
+      const key = k as keyof ScopeTune;
+      const held = Math.min(SCOPE_MOST[key] ?? Infinity, Math.max(SCOPE_LEAST[key] ?? 0, v));
+      if (held !== v) words.push(`scope.${k} held at ${held}`);
+      SCOPE_TUNE[key] = held;
+    }
+  }
+  return words;
+}
 
-/** A scope: put to the eye while a gun that has one is aimed, stepped closer and back by the wheel, swaying a little, and held still for a breath. */
 /** The frame's own seconds, which the hands, the kick and the scope all go by: written once a frame, since a fraction handed to each of them is a number made each time. */
 export const GUN_FRAME = { dt: 0.5 };
 
+/** A scope: put to the eye while a gun that has one is aimed, stepped closer and back by the wheel, swaying a little, and held still for a breath. */
 export class GunScope {
   /** What a frame of it goes by, written first: how far up the aim is (0 to 1), and the wheel's clicks (toward you positive). */
   aim = 0.5;
@@ -283,12 +321,17 @@ export class GunScope {
   private spent = false;
   private clock = 0.5;
   private still = 0.5;
+  /** How much of its sway has come, and how far it is into a walk, a crouch and a spent breath, each 0 to 1 and eased. */
+  private swell = 0.5;
+  private going = 0.5;
+  private crouch = 0.5;
+  private tired = 0.5;
   private wasX = 0.5;
   private wasY = 0.5;
 
   constructor() {
     this.zoom = this.breath = 1;
-    this.lift = this.turn = this.clock = this.still = this.wasX = this.wasY = 0;
+    this.lift = this.turn = this.clock = this.still = this.swell = this.going = this.crouch = this.tired = this.wasX = this.wasY = 0;
   }
 
   /** One frame: `hold` is the breath's key. Answers whether it took the wheel. */
@@ -316,15 +359,22 @@ export class GunScope {
     this.breath = clamp(this.breath + (holds ? -dt / T.breath : dt / T.rest), 0, 1);
     if (this.breath <= 0) this.spent = true;
     else if (this.breath > 0.35) this.spent = false;
-    this.still += ((holds ? 1 : 0) - this.still) * (1 - Math.exp(-dt / 0.12));
+    // (Held at once, and let go of over `ease`: a breath run out is not a shove.)
+    this.still += ((holds ? 1 : 0) - this.still) * (1 - Math.exp(-dt / (holds ? 0.12 : T.ease)));
     this.lift = this.turn = 0;
     if (!this.up) {
-      this.wasX = this.wasY = 0;
+      this.wasX = this.wasY = this.swell = 0;
       return took;
     }
+    // Put to the eye on the move it begins on the move; what changes from then on, and the sway itself, comes and goes over `ease`.
+    const e = was ? 1 - Math.exp(-dt / T.ease) : 1;
+    this.going += ((moving ? 1 : 0) - this.going) * e;
+    this.crouch += ((low ? 1 : 0) - this.crouch) * e;
+    this.tired += ((this.spent ? 1 : 0) - this.tired) * e;
+    this.swell += (1 - this.swell) * (1 - Math.exp(-dt / T.ease));
     this.clock += dt;
     const t = this.clock;
-    const k = ((g!.scope === 'rifle' ? T.sway : T.swayLong) * (moving ? 1 + T.moving : 1) * (low ? T.low : 1) * (1 - T.held * this.still) * (this.spent ? 1.6 : 1) * Math.PI) / 180;
+    const k = ((g!.scope === 'rifle' ? T.sway : T.swayLong) * (1 + T.moving * this.going) * (1 + (T.low - 1) * this.crouch) * (1 - T.held * this.still) * (1 + (T.spent - 1) * this.tired) * this.swell * Math.PI) / 180;
     const x = k * (0.7 * Math.sin(t * 0.83) + 0.3 * Math.sin(t * 2.11 + 1));
     const y = k * (0.6 * Math.sin(t * 1.27 + 2) + 0.4 * Math.sin(t * 0.61));
     this.turn = x - this.wasX;
@@ -615,13 +665,14 @@ function tuneTrigger(mode: FireMode, feel: Feel, patch: Record<string, unknown>,
   }
 }
 /**
- * The console's: `{ rules: 'new' | 'old' }`, `{ npcs, npcMost, kick, heat, head, fade }` and `{ tune: { heavy: { damage: 60, alt: { rate: 6 } } } }`.
+ * The console's: `{ rules: 'new' | 'old' }`, `{ npcs, npcMost, kick, heat, head, fade }`, `{ scope: { sway: 0.1 } }` and `{ tune: { heavy: { damage: 60, alt: { rate: 6 } } } }`.
  * Words for whatever it did not know.
  */
 export function tuneGunRules(o: Record<string, unknown>): string[] {
   const words: string[] = [];
-  if (o.rules === 'new' || o.rules === 'old') GUN_RULES.on = o.rules === 'new';
+  if (o.rules === 'new' || o.rules === 'old') setGunRules(o.rules === 'new');
   else if (o.rules !== undefined) words.push("rules is 'new' or 'old'");
+  if (o.scope && typeof o.scope === 'object') words.push(...tuneScope(o.scope as Record<string, unknown>));
   if (typeof o.npcs === 'boolean') GUN_RULES.npcs = o.npcs;
   for (const k of ['npcMost', 'kick', 'heat', 'head', 'fade'] as const) if (typeof o[k] === 'number' && Number.isFinite(o[k]) && (o[k] as number) >= 0) GUN_RULES[k] = o[k] as number;
   for (const [id, patch] of Object.entries((o.tune ?? {}) as Record<string, Record<string, unknown>>)) {
@@ -648,7 +699,7 @@ export function tuneGunRules(o: Record<string, unknown>): string[] {
 /** The switch at load: `localStorage['swg.guns'] = 'new'`. */
 export function readGunRules(get: () => string | null): void {
   try {
-    if (get() === 'new') GUN_RULES.on = true;
+    if (get() === 'new') setGunRules(true);
   } catch {
     // A private window may refuse the store: the game's own rules.
   }

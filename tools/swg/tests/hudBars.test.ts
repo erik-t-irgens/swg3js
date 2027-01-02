@@ -515,7 +515,8 @@ const bottom = (b: BarBox) => (b.clipBottom ? b.y + b.h / 2 : b.y + b.h);
   const { HUD_DIALS, HUD_DIALS_HOST } = await import('../../../src/ui/hudDials.ts');
   let applied = 0;
   HUD_DIALS_HOST.apply = () => void applied++;
-  const dials = HUD_DIALS.groups.flatMap((gr) => gr.dials);
+  // (The sizes' own; the hologram display's stand beside them and are `holoHud.test.ts`'s.)
+  const dials = HUD_DIALS.groups.flatMap((gr) => gr.dials).filter((d) => d.key.startsWith('sizes.'));
   const off: string[] = [];
   for (const d of dials) {
     if (d.kind !== 'number') continue;

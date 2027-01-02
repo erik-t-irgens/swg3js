@@ -21,6 +21,7 @@ for (const [path, says, fair] of [
   ['lead', 'the lead on a ship that turns, and the mark going along with it', (a: Made) => a.leads > 10_000],
   ['turn', 'a turn part of the way between two', () => true],
   ['gun', "the new guns' rules, the kick and the scope", (a: Made) => a.shots > 100],
+  ['sight', 'whom the sight is on, asked a few times a second', (a: Made) => a.asked > 1000],
 ] as const) {
   const { good, words } = await dozen(file, [path], fair);
   ok(good, `${says}: ${words}`);

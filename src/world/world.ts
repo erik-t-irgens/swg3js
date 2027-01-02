@@ -1095,6 +1095,10 @@ export class World {
   standingModel(at: THREE.Matrix4): LoadedModel | null {
     return this.layoutStream?.solidModel(at) ?? null;
   }
+  /** And what it is, by its object template (`LayoutStreamer.solidName`). */
+  standingName(): string {
+    return this.layoutStream?.solidName() ?? '';
+  }
   /**
    * What a race-driven hull reads of the ground ahead (`src/vehicles/raceDrive.ts`): a built block only, the far grid
    * only at its own 16 m lattice points (each read once and kept by the drive), and the flat water. Never `heightAt`, which would generate a block on the main thread. Made once; it reads the

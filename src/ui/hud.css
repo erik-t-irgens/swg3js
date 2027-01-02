@@ -1294,8 +1294,9 @@
 #ui.holo .hud-race .rc-board { color: var(--ink); font: inherit; border: 0; margin: 0; padding: 0; white-space: pre-line; }
 
 /* Through a scope (`#ui.scoped`): the dark round the glass, and the glass's own edge. Laid by the page over the picture, so a frame
- * draws nothing for it; its lines are the overlay's (`HoloHud.scope`, whose `SCOPE_ROUND` is `--scope`). */
-#ui.scoped::before {
+ * draws nothing for it; its lines are the overlay's (`HoloHud.scope`, whose `SCOPE_ROUND` is `--scope`), in every display. With the
+ * interface hidden there is neither. */
+#ui.scoped:not(.ui-hidden, .ui-stage)::before {
   --scope: 46vmin;
   content: '';
   position: fixed;

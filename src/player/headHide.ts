@@ -8,7 +8,8 @@
 // before the shadow pass looks at it). Instead a whole thing goes onto a layer that only the shadow
 // pass's camera sees, and a garment that is only partly on the head (a hooded robe) has its head
 // triangles moved to the end of its index, so the eye's passes can draw everything ahead of them
-// while the shadow pass draws it all.
+// while the shadow pass draws it all. Through a gun's scope the whole figure goes that way, and all it
+// holds with it (`BodyHider`): the view stands where the gun does, and the shadow stays on the ground.
 
 import * as THREE from 'three';
 import { FX_LAYERS } from '../core/fxRegistry.ts';
@@ -178,6 +179,39 @@ export class HeadSplitView {
     mesh.onAfterRender = (_r, _s, _c, geometry) => {
       geometry.drawRange.count = Infinity;
     };
+  }
+}
+
+/**
+ * Everything drawn of a figure and of what hangs on it put into the shadow maps only, and back. Asked every frame, since something may
+ * be put in a hand or a model land while it is so: what is new is taken as it is met. Lights are left as they are (their number is in
+ * every program's key), and so is whatever is in the shadows only already: the head is its own rule's, and stays as that has it, so this
+ * is asked after `setHeadHidden`. Makes nothing but its two lists, once each time the figure goes.
+ */
+export class BodyHider {
+  private readonly what: THREE.Object3D[] = [];
+  private readonly masks: number[] = [];
+  private readonly take = (o: THREE.Object3D): void => {
+    const d = o as THREE.Mesh & { isLine?: boolean; isPoints?: boolean; isSprite?: boolean };
+    if (!(d.isMesh || d.isLine || d.isPoints || d.isSprite) || o.layers.mask === SHADOW_ONLY_MASK) return;
+    this.what.push(o);
+    this.masks.push(o.layers.mask);
+    o.layers.mask = SHADOW_ONLY_MASK;
+  };
+
+  get hidden(): boolean {
+    return this.what.length > 0;
+  }
+
+  set(root: THREE.Object3D, hidden: boolean): void {
+    if (hidden) {
+      root.traverse(this.take);
+      return;
+    }
+    // The last first: one somebody gave layers of its own meanwhile was taken twice, and keeps those.
+    for (let i = this.what.length - 1; i >= 0; i--) if (this.what[i].layers.mask === SHADOW_ONLY_MASK) this.what[i].layers.mask = this.masks[i];
+    this.what.length = 0;
+    this.masks.length = 0;
   }
 }
 

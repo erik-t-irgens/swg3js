@@ -26,6 +26,7 @@ const torchLocalDir = new THREE.Vector3();
 const torchRoomInverse = new THREE.Matrix4();
 import { BountyHunterKit } from './combat/bountyHunter';
 import { TORCH_TUNE, newTorchPose, placeTorch, torchIntensity, type TorchTune } from './player/torch.ts';
+import { BodyHider } from './player/headHide.ts';
 import { GodHold, godRefusal } from './player/godMode.ts';
 import { recordHarmKind } from './player/harmRule.ts';
 import { CLIMBING_WORDS, GRAPPLE_TUNE, NO_RIG_WORDS, grappleStatBase, resetGrappleTune, tuneGrapple } from './player/grapple.ts';
@@ -100,7 +101,8 @@ import { collectBlades, lightAt, litCeiling, type LitSources } from './combat/bl
 import { CLASH, clashes } from './combat/clash.ts';
 import { SCARS, scarReport, setScars, tuneScars } from './combat/scars.ts';
 import { GUNS, gunSpeedReport, gunTypeFor, type GunSpeedTune } from './combat/guns.ts';
-import { GUN_RULES, newGunFor, readGunRules, tuneGunRules } from './combat/gunRules.ts';
+import { GUN_RULES, SCOPE_TUNE, newGunFor, readGunRules, tuneGunRules, type ScopeTune } from './combat/gunRules.ts';
+import { gunDialsFor } from './combat/gunDials.ts';
 import { footprints } from './world/footprints.ts';
 import { hookablePropAhead, hookablePropAt, loosePropsGroup, propsDebug } from './world/looseProps.ts';
 import { saberHitReport, type SaberHitTune } from './combat/saberHit.ts';
@@ -238,14 +240,15 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 // `distanceWords` is the interface's own spelling of a distance, threshold and all, so the death
 // card's rows read exactly as the group roster's do.
 // The hologram display (the owner's pick of 1 January 2027): one record filled here and drawn on the overlay by its own files.
-import { RACE_BAD, RACE_STATE, WING_STATE, classWords, gunReading, outlinePoints, roadOf, servicePlaces, sightFor, styleWords, type GunReading } from './ui/holo/holoFeed.ts';
+import { RACE_BAD, RACE_STATE, WING_STATE, classWords, courseInto, gunReading, scopeWords, outlinePoints, servicePlaces, sightFor, styleWords, type GunReading } from './ui/holo/holoFeed.ts';
 import { loadHoloFonts } from './ui/holo/holoFonts.ts';
 import { HOLO_TUNE, HoloHud } from './ui/holo/holoHud.ts';
-import { HOUSES_TUNE, HoloHouses } from './ui/holo/holoHouses.ts';
-import { HoloLand, LAND_TUNE, type BoxesRead, type GroundRead } from './ui/holo/holoLand.ts';
+import { BUILT, HoloHouses, NO_HOUSE, kindOf } from './ui/holo/holoHouses.ts';
+import { HurtPlaces } from './ui/holo/holoHurt.ts';
+import { HoloLand, LAND_TUNE, type BoxesRead, type GroundRead, type LandBox } from './ui/holo/holoLand.ts';
 import { HOLO_LOOKS, SEAT_FOOT, SEAT_RIDE, SEAT_SHIP, holoLook } from './ui/holo/holoPlate.ts';
 import { HoloProjector } from './ui/holo/holoProjector.ts';
-import { DOT_FOE, DOT_FRIEND, DOT_OTHER, DOT_RIDER, PLACE_STRIDE, ROAD_STRIDE, addDot } from './ui/holo/holoView.ts';
+import { DOT_FOE, DOT_FRIEND, DOT_OTHER, DOT_RIDER, PLACE_STRIDE, addDot } from './ui/holo/holoView.ts';
 import { glyphFor } from './ui/hudIcons.ts';
 import { stanceTilt } from './ui/weaponMark.ts';
 import { distanceWords, Hud, HUD_HIDDEN_CLASS, HUD_STAGE_CLASS, hudBindingsChanged, keyLabel, Roster, ROSTER_TUNE } from './ui/hud';
@@ -277,7 +280,7 @@ import { DIFFICULTY, DIFFICULTY_RANGE, clampDifficulty, setDifficulty } from './
 import { HOUSE_TUNE } from './world/housePlace.ts';
 import { SHUTTLE_TUNE, fareText, isPortKind, landingOn, portAt, portPlacedAt, portsOf, ridesFrom, type FareTable, type Port, type Ride } from './world/shuttle.ts';
 import { ShuttleMenu } from './ui/shuttleMenu.ts';
-import { destinationFor, loadGalaxyFile, planetOfRouteId, routeFactsOf, systemOf, systemOfPack, systemsOfWorlds } from './data/galaxy';
+import { destinationFor, loadGalaxyFile, planetOfRouteId, regionOf, routeFactsOf, systemOf, systemOfPack, systemsOfWorlds } from './data/galaxy';
 import { HOMES_MOVE_VERSION, homeKey, homes, routeHomeWord } from './net/homes.ts';
 import { NGE_OVERLAY_TUNE, ngeOverlay, serverHoldsFor, whereOf } from './world/ngeOverlay.ts';
 import { ARRIVAL_FLOOR, arrivalInGame, floorOwed, hasOwnArrival, portArrivesHome, type ArrivalPlace } from './world/arrival.ts';
@@ -375,6 +378,7 @@ import { ALBEDO_BANDS, albedoBand, albedoKindOf, albedoOf, albedoVerdict, baseCo
 import { applyTheme, themeById, THEMES } from './core/themes.ts';
 import { HudCanvas, OVERLAY_TUNE } from './ui/hudCanvas';
 import type { DialSet } from './ui/dials.ts';
+import { HOLO_DIALS_HOST, holoNames, holoTable, tuneHouses } from './ui/holo/holoDials.ts';
 import { HUD_SIZES, layout, makeLayout, tuneSizes, type HudLayout, type HudSizes } from './ui/hudMath';
 import { WEATHER_WORD_TUNE, tuneWeatherWords, weatherLineWord } from './ui/weatherWords.ts';
 import { HUD_DIALS_HOST, hudDialsFor } from './ui/hudDials.ts';
@@ -745,6 +749,8 @@ try {
 } catch {
   // A page that refuses storage keeps the quality's.
 }
+/** How many times the keys of a scope are said under it, and where that is kept count of. */
+const SCOPE_SAID = { key: 'swg3js.scopeKeysSaid', times: 4 };
 // The new gun rules at load: `localStorage['swg.guns'] = 'new'` starts the session with them (src/combat/gunRules.ts).
 readGunRules(() => (typeof localStorage === 'undefined' ? null : localStorage.getItem('swg.guns')));
 
@@ -1424,6 +1430,8 @@ class App {
   private bladeGlowFlashes = false;
   /** __debug.fpHead(true/false) holds the head hidden or shown whatever the camera; null follows it. */
   private fpHeadForce: boolean | null = null;
+  /** The whole figure in the shadows only, while the view is through a scope (`src/player/headHide.ts`). */
+  private readonly bodyHider = new BodyHider();
   private kit!: Kit;
   private readonly hud: Hud;
   private readonly map: MapUi;
@@ -9175,7 +9183,7 @@ class App {
        * beside it. `lineWrites` is the message line's, counted apart because a line said or fading
        * is a write that is meant to happen.
        */
-      hud: (opts: { hidden?: boolean; overlay?: boolean; scale?: number; dpr?: number; boxes?: boolean; condition?: boolean; target?: boolean; arcs?: boolean; line?: boolean; lines?: number; fullPrompts?: boolean; damageArc?: boolean; damageNumbers?: boolean; nameplate?: boolean; jediCrosshair?: boolean; fps?: boolean; weather?: boolean; clock?: boolean; markBlade?: boolean; promptBlur?: boolean; barsKept?: boolean; health?: number | null; align?: string; forceLook?: string; forceEdge?: string; slotLines?: string; theme?: string; look?: string; aurebesh?: string; slotsAt?: string; holograms?: boolean; mapHostiles?: boolean; windows?: string; windowBlur?: boolean; mapReach?: number; mapReachAboard?: number; mapStrength?: number; sightStrength?: number; holo?: Partial<typeof HOLO_TUNE> & Partial<typeof LAND_TUNE>; weatherWords?: Partial<typeof WEATHER_WORD_TUNE>; flight?: Partial<FlightTune>; tune?: Parameters<Hud['tune']>[0]; messages?: Partial<typeof MESSAGES>; wiring?: Partial<typeof HUD_WIRING>; under?: Partial<typeof OVERLAY_TUNE>; sizes?: Partial<HudSizes>; feedback?: Partial<FeedbackTune>; prompt?: Partial<typeof PROMPT>; plates?: Partial<typeof PLATE_TUNE> } = {}) => {
+      hud: (opts: { hidden?: boolean; overlay?: boolean; scale?: number; dpr?: number; boxes?: boolean; condition?: boolean; target?: boolean; arcs?: boolean; line?: boolean; lines?: number; fullPrompts?: boolean; damageArc?: boolean; damageNumbers?: boolean; nameplate?: boolean; jediCrosshair?: boolean; fps?: boolean; weather?: boolean; clock?: boolean; markBlade?: boolean; promptBlur?: boolean; barsKept?: boolean; health?: number | null; align?: string; forceLook?: string; forceEdge?: string; slotLines?: string; theme?: string; look?: string; aurebesh?: string; slotsAt?: string; holograms?: boolean; mapHostiles?: boolean; windows?: string; windowBlur?: boolean; mapReach?: number; mapReachAboard?: number; mapStrength?: number; sightStrength?: number; holo?: Partial<typeof HOLO_TUNE> & Partial<typeof LAND_TUNE>; houses?: Parameters<typeof tuneHouses>[0]; weatherWords?: Partial<typeof WEATHER_WORD_TUNE>; flight?: Partial<FlightTune>; tune?: Parameters<Hud['tune']>[0]; messages?: Partial<typeof MESSAGES>; wiring?: Partial<typeof HUD_WIRING>; under?: Partial<typeof OVERLAY_TUNE>; sizes?: Partial<HudSizes>; feedback?: Partial<FeedbackTune>; prompt?: Partial<typeof PROMPT>; plates?: Partial<typeof PLATE_TUNE> } = {}) => {
         const S = this.settings;
         let sized = false;
         // Clamped here, at the door, and not only on the way to the canvas: whatever is typed in the
@@ -9262,11 +9270,12 @@ class App {
         // The hologram display's own numbers, and the two its ground is read by.
         if (opts.holo) {
           for (const [k, v] of Object.entries(opts.holo)) {
-            const of = (k in HOLO_TUNE ? HOLO_TUNE : k in LAND_TUNE && k !== 'side' ? LAND_TUNE : null) as Record<string, number> | null;
-            if (!of || typeof v !== 'number' || !Number.isFinite(v)) console.warn(`hud: holo takes ${[...Object.keys(HOLO_TUNE), ...Object.keys(LAND_TUNE).filter((q) => q !== 'side')].join(', ')}, each a number, not ${k}`);
+            const of = holoTable(k);
+            if (!of || typeof v !== 'number' || !Number.isFinite(v)) console.warn(`hud: holo takes ${holoNames().join(', ')}, each a number, not ${k}`);
             else of[k] = v;
           }
         }
+        if (opts.houses) for (const no of tuneHouses(opts.houses)) console.warn(`hud: ${no}`);
         if (opts.weatherWords) tuneWeatherWords(opts.weatherWords);
         // The console's health, for looking at the bars at a share (`Player.holdHealth`): held until `health: null` or a blow.
         if (opts.health !== undefined) this.player.holdHealth(opts.health);
@@ -10634,13 +10643,14 @@ class App {
        * `guns({ rules: 'new' })` takes the new gun rules (`src/combat/gunRules.ts`: eleven kinds, each with its own rate, stray,
        * kick, heat, reach and heads), `'old'` puts the game's own back, and `localStorage['swg.guns'] = 'new'` starts a session with
        * them; `{ kick, heat, head, fade }` go over every gun, `{ npcs: false }` leaves the others theirs, and
-       * `{ tune: { heavy: { damage: 60, alt: { rate: 6 } } } }` moves one gun's numbers. The answer says what the gun in hand is.
+       * `{ tune: { heavy: { damage: 60, alt: { rate: 6 } } } }` moves one gun's numbers and `{ scope: { sway: 0.1 } }` a scope's, which are
+       * sliders in the debug menu when `guns` is picked (`src/combat/gunDials.ts`). The answer says what the gun in hand is, and whom the sight is on.
        */
-      guns: (opts?: Partial<GunSpeedTune> & { speed?: number; rules?: 'new' | 'old'; npcs?: boolean; npcMost?: number; kick?: number; heat?: number; head?: number; fade?: number; tune?: Record<string, Record<string, unknown>> }) => {
-        const words = opts && ['rules', 'npcs', 'npcMost', 'kick', 'heat', 'head', 'fade', 'tune'].some((k) => k in opts) ? tuneGunRules(opts) : [];
+      guns: (opts?: Partial<GunSpeedTune> & { speed?: number; rules?: 'new' | 'old'; npcs?: boolean; npcMost?: number; kick?: number; heat?: number; head?: number; fade?: number; scope?: Partial<ScopeTune>; tune?: Record<string, Record<string, unknown>> }) => {
+        const words = opts && ['rules', 'npcs', 'npcMost', 'kick', 'heat', 'head', 'fade', 'scope', 'tune'].some((k) => k in opts) ? tuneGunRules(opts) : [];
         const def = this.player.equipped.right;
         const g = newGunFor(def, def ? def.class : this.player.gunClass);
-        return { rules: { ...GUN_RULES }, inHand: { weapon: def?.id ?? 'the placeholder', is: GUN_RULES.on ? (g ? g.name : "the game's own rules") : gunTypeFor(def, def ? def.class : this.player.gunClass), numbers: GUN_RULES.on && g ? structuredClone({ gun: g.profile, first: g.primary, second: g.alt }) : null }, words, ...gunSpeedReport(opts) };
+        return { rules: { ...GUN_RULES }, inHand: { weapon: def?.id ?? 'the placeholder', is: GUN_RULES.on ? (g ? g.name : "the game's own rules") : gunTypeFor(def, def ? def.class : this.player.gunClass), numbers: GUN_RULES.on && g ? structuredClone({ gun: g.profile, first: g.primary, second: g.alt }) : null }, scope: { ...SCOPE_TUNE }, sightOn: this.sightOn(), words, ...gunSpeedReport(opts) };
       },
       /**
        * The mark a bolt leaves: whether anything is laying them at all, whether they are switched
@@ -13363,7 +13373,7 @@ class App {
       // the world's own dials (Restuss's state) when theirs is, and the moving air's numbers of feel when `air` is.
       // The world editor's dials once it is loaded (the dev server's alone; `editor()` loads it).
       // (The landmarks' switch dial is handed the app's own curtain just below, `LANDMARK_SWITCH`.)
-      dials: (helper) => vehicleDialsFor(helper) ?? shipDialsFor(helper) ?? animDialsFor(helper) ?? locoDialsFor(helper) ?? climbDialsFor(helper) ?? moveDialsFor(helper) ?? crowdDialsFor(helper) ?? shadowDialsFor(helper) ?? roomLightDialsFor(helper) ?? lampDialsFor(helper) ?? worldDialsFor(helper) ?? airDialsFor(helper) ?? skyDialsFor(helper) ?? (GPU.webgpu ? spaceRaysDialsFor(helper) : null) ?? eyeDialsFor(helper) ?? starsDialsFor(helper) ?? (GPU.webgpu ? captureDialsFor(helper) : null) ?? windDialsFor(helper) ?? horizonDialsFor(helper) ?? landmarkDialsFor(helper) ?? lodDialsFor(helper, (tune) => (window as unknown as { __debug: { lod(o: { tune: Partial<LodLevelTune> }): unknown } }).__debug.lod({ tune })) ?? (GPU.webgpu ? GPU.rt!.clouds.dials(helper) : null) ?? hudDialsFor(helper) ?? (GPU.webgpu ? GPU.rt!.modelBodies.dials(helper) : null) ?? this.editor?.dials(helper) ?? (GPU.webgpu ? GPU.rt!.taa.dials(helper) : null) ?? null,
+      dials: (helper) => vehicleDialsFor(helper) ?? shipDialsFor(helper) ?? animDialsFor(helper) ?? locoDialsFor(helper) ?? climbDialsFor(helper) ?? moveDialsFor(helper) ?? crowdDialsFor(helper) ?? gunDialsFor(helper) ?? shadowDialsFor(helper) ?? roomLightDialsFor(helper) ?? lampDialsFor(helper) ?? worldDialsFor(helper) ?? airDialsFor(helper) ?? skyDialsFor(helper) ?? (GPU.webgpu ? spaceRaysDialsFor(helper) : null) ?? eyeDialsFor(helper) ?? starsDialsFor(helper) ?? (GPU.webgpu ? captureDialsFor(helper) : null) ?? windDialsFor(helper) ?? horizonDialsFor(helper) ?? landmarkDialsFor(helper) ?? lodDialsFor(helper, (tune) => (window as unknown as { __debug: { lod(o: { tune: Partial<LodLevelTune> }): unknown } }).__debug.lod({ tune })) ?? (GPU.webgpu ? GPU.rt!.clouds.dials(helper) : null) ?? hudDialsFor(helper) ?? (GPU.webgpu ? GPU.rt!.modelBodies.dials(helper) : null) ?? this.editor?.dials(helper) ?? (GPU.webgpu ? GPU.rt!.taa.dials(helper) : null) ?? null,
       // And on the dev server the track editor's list of gates, when `track` is picked.
       // `bumps` shows its switch and its key.
       list: (helper) => (helper === 'bumps' ? bumpPage(() => this.bumpsOf()) : import.meta.env.DEV && helper === 'track' ? this.trackListOf() : null),
@@ -13374,6 +13384,7 @@ class App {
     LANDMARK_SWITCH.free = () => void this.freeLandmarks().then((said) => console.info(`landmarks: ${said}`));
     // The display's dials (`hud`): a size moved is taken up as `__debug.hud({ sizes })` takes it, by the settings applied again.
     HUD_DIALS_HOST.apply = () => this.applyHudSettings();
+    HOLO_DIALS_HOST.again = () => this.holoLand.soon();
     if (debugRoot) {
       // `__debug.debugMenu()` says what the menu holds; `{ open, pick, args, run }` works it from a
       // tab with no keyboard, a run being waited on before the report comes back. `{ pin, atStart }`
@@ -16111,14 +16122,32 @@ class App {
   private readonly holoGround: GroundRead = (q) => this.world.groundInto(q);
   /** What stands in a square just read: a house by its own shape where its model is loaded, and what is not as a block on the land. */
   private readonly holoBoxes: BoxesRead = (x0, z0, x1, z1, visit) => {
-    const H = this.holoHouses;
-    H.begin(x0, z0, x1, z1, (x1 - x0) / (2 * LAND_TUNE.cover));
-    this.world.standingBoxes(x0, z0, x1, z1, this.holoBox, (b) => {
-      const model = this.world.standingModel(this.holoHouseAt);
-      return (model !== null && H.add(model, this.holoHouseAt, b.hx, b.hz, b.top)) || visit(b);
-    });
-    H.gathered();
+    this.holoStamp = visit;
+    this.holoHouses.begin(x0, z0, x1, z1, (x1 - x0) / (2 * LAND_TUNE.cover));
+    this.world.standingBoxes(x0, z0, x1, z1, this.holoBox, this.holoStand);
+    this.holoHouses.gathered();
   };
+  private holoStamp: (b: LandBox) => boolean = () => true;
+  private readonly holoStand = (b: LandBox): boolean => {
+    const kind = kindOf(this.world.standingName());
+    if (kind === NO_HOUSE) return true;
+    const model = this.world.standingModel(this.holoHouseAt);
+    if (model ? this.holoHouses.add(model, this.holoHouseAt, b.hx, b.hz, b.top) : kind !== BUILT) return true;
+    return this.holoStamp(b);
+  };
+  /** Where your craft is hurt, and whoever you have picked or look at. */
+  private readonly holoHurt = new HurtPlaces();
+  private readonly holoHurtTheirs = new HurtPlaces();
+  /** The vehicle the view rests on from a saddle or a seat on the ground, its model, and how long it is still shown once it no longer does (s). */
+  private holoSeen: THREE.Object3D | null = null;
+  private holoSeenIs: Vehicle | null = null;
+  private holoSeenFor = 0.5;
+  /** And while they are looked through: how near the nearest is so far (squared), how far from its middle one still counts as looked at, and whose the one seen is, for another player's. */
+  private holoSeenBest = 0.5;
+  private holoSeenWide = 0.5;
+  private holoSeenWhose = 0;
+  private holoSeenPeer: THREE.Object3D | null = null;
+  private readonly holoTint = new THREE.Color();
 
   /** Its settings, all at once, with the display's own (`applyHudSettings`). Moves numbers and toggles classes. */
   private applyHoloSettings(scale: number): void {
@@ -16143,19 +16172,28 @@ class App {
     for (const l of HOLO_LOOKS) this.ui.classList.toggle(`holo-${l}`, on && l === H.look);
     this.ui.classList.toggle('holo-slots-middle', on && H.slotsMiddle);
     if (on !== this.holoOn) this.switchHolo(on);
-    if (on && S.hudHolograms && !this.holoProjector) {
+    const lit = on && S.hudHolograms;
+    if (lit && !this.holoProjector) {
       try {
-        this.holoProjector = new HoloProjector();
         // Its programs are built beside the frames, or behind the loading screen at a start with it on; the display waits
         // for none of them (its flat shapes stand until they are there).
-        const p = this.holoProjector;
+        const p = new HoloProjector();
+        this.holoProjector = p;
         void p.warm().then(() => {
-          if (this.settings.hudHolograms && !p.failed) this.holo.projector = p;
+          if (this.holoProjector !== p || p.failed) return;
+          // (A theme switched meanwhile has not reached it.)
+          p.repaint();
+          this.holo.projector = p;
         });
       } catch (err) {
         console.warn('the hologram display could not take a drawing surface of its own; its map is its rings and its slots are flat', err);
       }
-    } else if (this.holoProjector?.ready) H.projector = S.hudHolograms && !this.holoProjector.failed ? this.holoProjector : null;
+    } else if (!lit && this.holoProjector) {
+      // Classic has no use for it, nor the display without its holograms: its surface goes, and another is taken when they come back.
+      H.projector = null;
+      this.holoProjector.dispose();
+      this.holoProjector = null;
+    } else if (this.holoProjector?.ready) H.projector = this.holoProjector.failed ? null : this.holoProjector;
   }
 
   /** From the classic display to the hologram one, or back: the one going rests, and the one coming writes everything afresh. */
@@ -16225,7 +16263,20 @@ class App {
       V.slotIcons[i] = glyphFor(slots[i].name);
       V.slotKeys[i] = keyLabel(code);
     }
+    V.bright = this.groundBright(V.x, V.z);
     this.placeHolo();
+  }
+
+  /** How bright what the display is seen against is, 0 to 1: the ground's own colour here as a screen has it, by the daylight; from the air the land and the sky together; none under a roof, in space or at night. */
+  private groundBright(x: number, z: number): number {
+    if (!this.holo.view.ground || this.world.inside) return 0;
+    let seen = 0.72;
+    if (!(this.player.piloting ?? this.player.mounted)?.airborne || this.holoSeat !== SEAT_SHIP) {
+      const c = this.world.groundColorAt(x, z, this.holoTint);
+      seen = Math.pow(Math.max(0, 0.3 * c.r + 0.59 * c.g + 0.11 * c.b), 1 / 2.2);
+    }
+    // (By day even dark ground is a third of it, since the eye has opened to it.)
+    return Math.max(0, Math.min(1, this.world.day.daylight * (0.3 + 1.6 * (seen - 0.3))));
   }
 
   /** The world's outlines and services in the game's frame: once a world, and again when its places have changed. */
@@ -16275,25 +16326,85 @@ class App {
     }
     const gun = jedi || p.fists ? '' : held ? cls : p.gunClass;
     V.sight = sightFor(gun, !jedi || this.settings.hudJediCrosshair);
-    // A gun that strays, heats or is loaded says so itself, where the kit's guns do.
-    gunReading(V, (this.kit as Kit & { sight?(): GunReading | null }).sight?.() ?? null, p.aiming ? 0 : 7, window.innerHeight);
-    V.scoped = this.cam.scoped;
-    V.range = Number.NaN;
-    if (V.scoped) V.range = this.scopeRange();
-    V.focal = window.innerHeight / 2 / Math.tan((this.cam.camera.fov * Math.PI) / 360);
-    V.charge = this.kit.charge?.() ?? 0;
+    this.aimHolo();
   }
 
-  /** How far off what the view points at is (m), or NaN: whoever is under the crosshair, else what stands still or the ground. */
-  private scopeRange(): number {
-    const e = this.cam.camera.position;
-    const who = this.plates.looking as Living | null;
-    if (who) return e.distanceTo(who.pos);
-    const d = this.cam.camera.getWorldDirection(this.scopeWay);
-    const far = this.physics.blockDistance(e.x, e.y, e.z, e.x + d.x * 600, e.y + d.y * 600, e.z + d.z * 600, this.world.inside);
-    return Number.isFinite(far) ? far : Number.NaN;
+  /** What the gun in the hands says of itself into the record, where the kit's guns do: its stray, its heat or its rounds, and its scope with how far off whatever it is on stands. */
+  private aimHolo(): void {
+    const V = this.holo.view;
+    const kit = this.kit as Kit;
+    gunReading(V, (kit.sight?.() ?? null) as GunReading | null, this.player.aiming ? 0 : 7, window.innerHeight);
+    V.scoped = this.cam.scoped;
+    V.range = Number.NaN;
+    const on = V.scoped ? (kit.aimedAt?.() ?? null) : null;
+    if (on) V.range = on.far;
+    V.focal = window.innerHeight / 2 / Math.tan((this.cam.camera.fov * Math.PI) / 360);
+    V.charge = kit.charge?.() ?? 0;
   }
-  private readonly scopeWay = new THREE.Vector3();
+
+  /**
+   * Whom the sight is on, into the record. With a gun in the hands that is whoever its shot would meet, as far as it reaches
+   * (`src/combat/aimAsk.ts`), and only he lights it; failing one, whoever the plates have near the crosshair
+   * (`Nameplates.looking`) has his name over him and lights nothing. A blade goes by the plates alone.
+   */
+  private whoHolo(): void {
+    const V = this.holo.view;
+    const gun = (this.kit as Kit).aimedAt?.() ?? null;
+    const met = gun ? gun.who : null;
+    const who = met ?? (this.plates.looking as Living | null);
+    V.who = !!who;
+    if (!who) return;
+    const q = this.feedbackPoint.set(who.pos.x, who.pos.y + who.halfHeight * 2, who.pos.z).project(this.cam.camera);
+    if (projectedBehind(q.z, this.cam.camera)) {
+      V.who = false;
+      return;
+    }
+    V.whoX = (q.x * 0.5 + 0.5) * window.innerWidth;
+    V.whoY = (0.5 - q.y * 0.5) * window.innerHeight;
+    V.whoKey = who.key;
+    V.whoName = who.label;
+    V.whoHp = healthShare(who);
+    V.whoAimed = gun ? met !== null && gun.sure : this.plates.on;
+    V.whoFriend = this.holoFriends.includes(who);
+    V.whoFoe = !V.whoFriend && who.side !== 'player' && who.side !== 'civilian' && who.side !== 'neutral';
+  }
+
+  /** For the console: whom a shot along the crosshair would meet, how far off he is, and whether it would land on him; null with no gun in the hands. Allocates. */
+  private sightOn(): { who: string | null; side: string | null; far: number | null; lands: boolean } | null {
+    const a = (this.kit as Kit).aimedAt?.() ?? null;
+    return a ? { who: a.who?.label ?? null, side: a.who?.side ?? null, far: Number.isFinite(a.far) ? Number(a.far.toFixed(1)) : null, lands: a.sure } : null;
+  }
+
+  /** The scope alone, for the display before the hologram one (Classic), which has everything else of its own. */
+  private stepScope(dt: number): void {
+    this.holo.seconds = dt;
+    this.holo.view.seat = SEAT_FOOT;
+    this.aimHolo();
+    this.whoHolo();
+  }
+
+  /** The gun put to the eye, or lowered: the dark round the glass, and the keys it is worked by the first few times (`SCOPE_SAID`). */
+  private showScope(on: boolean, steps: number): void {
+    this.scopeShown = on;
+    this.ui.classList.toggle('scoped', on);
+    if (!on) return;
+    if (!this.holoOn) {
+      loadHoloFonts(() => this.holo.fresh());
+      this.holo.attach(this.overlay);
+    }
+    const V = this.holo.view;
+    V.scopeKeys = '';
+    if (this.hudHidden) return;
+    try {
+      const said = Number(localStorage.getItem(SCOPE_SAID.key)) || 0;
+      if (said >= SCOPE_SAID.times) return;
+      localStorage.setItem(SCOPE_SAID.key, String(said + 1));
+    } catch {
+      // A window that may keep nothing: said each time.
+    }
+    const hold = this.input.bindings.speedUp?.[0];
+    V.scopeKeys = scopeWords(steps, hold ? keyLabel(hold) : '');
+  }
 
   /** The name of a part, kept: the worst three are asked for every frame. */
   private partName(slot: string): string {
@@ -16340,7 +16451,12 @@ class App {
     const p = this.player;
     const planet = this.world.planet;
     this.holo.seconds = dt;
-    const seat = !craft ? SEAT_FOOT : craft.spec.ship ? SEAT_SHIP : SEAT_RIDE;
+    // A wreck in a run throws the rider and a whole vehicle comes in a few seconds, the clock running: the display stays a racer's.
+    const run = S.hudRaceBlock ? this.raceRun : null;
+    const wrecked = !craft && !!run && run.phase === 'down';
+    V.racing = !!run && (wrecked || !!racing) && (run.live || run.phase === 'finished' || run.phase === 'ended');
+    V.roadNext = run && run.live ? run.next : -1;
+    const seat = wrecked ? SEAT_RIDE : !craft ? SEAT_FOOT : craft.spec.ship ? SEAT_SHIP : SEAT_RIDE;
     if (seat !== this.holoSeat) {
       this.holoSeat = seat;
       this.ui.classList.toggle('holo-aboard', seat !== SEAT_FOOT);
@@ -16366,25 +16482,7 @@ class App {
     V.rope = 0;
     if (p.grapple.attached || p.grapple.holding) V.rope = p.grapple.rope.length;
 
-    // Whoever the crosshair is on, as the plates pick them (`Nameplates.looking`).
-    const who = this.plates.looking as Living | null;
-    V.who = !!who;
-    if (who) {
-      const w = window.innerWidth;
-      const h = window.innerHeight;
-      const q = this.feedbackPoint.set(who.pos.x, who.pos.y + who.halfHeight * 2, who.pos.z).project(this.cam.camera);
-      if (projectedBehind(q.z, this.cam.camera)) V.who = false;
-      else {
-        V.whoX = (q.x * 0.5 + 0.5) * w;
-        V.whoY = (0.5 - q.y * 0.5) * h;
-        V.whoKey = who.key;
-        V.whoName = who.label;
-        V.whoHp = healthShare(who);
-        V.whoAimed = this.plates.on;
-        V.whoFriend = this.holoFriends.includes(who);
-        V.whoFoe = !V.whoFriend && who.side !== 'player' && who.side !== 'civilian' && who.side !== 'neutral';
-      }
-    }
+    this.whoHolo();
 
     // The map: the ground round you, where there is any.
     V.ground = this.inWorld && !!planet && !planet.space && !planet.instances;
@@ -16400,12 +16498,16 @@ class App {
       this.holoHouses.clear();
     }
     const readable = V.ground && S.hudMinimap;
-    if (!this.holoReach) this.holoReach = want;
+    // In a race it reaches as far as you go in a few seconds, over ground read once for the furthest it can: a slow bend is seen from near.
+    const T = HOLO_TUNE;
+    let near = want;
+    if (V.ground && V.racing) near = Math.min(want, Math.max(T.roadLeast, V.speed * T.roadSeconds));
+    if (!this.holoReach) this.holoReach = near;
     L.dt = dt;
     if (readable) L.from(V.x, V.z, want >= L.reach || this.holoReach < want * 1.05 ? want : L.reach).step(this.holoGround, this.holoBoxes);
     if (readable) this.holoHouses.step();
-    const to = readable && L.version && L.reach < want ? L.reach : want;
-    this.holoReach += (to - this.holoReach) * (1 - Math.exp(-dt / 0.3));
+    const to = readable && L.version && L.reach < near ? L.reach : near;
+    this.holoReach += (to - this.holoReach) * (1 - Math.exp(-dt / (V.racing ? 0.6 : 0.3)));
     if (Math.abs(to - this.holoReach) < to * 0.002) this.holoReach = to;
     V.reach = this.holoReach;
     const c = this.world.layoutCenter;
@@ -16415,7 +16517,7 @@ class App {
       V.locZ = gameToRawZ(c ? c.z : 0, loc.z);
     }
     V.planet = planet?.name ?? '';
-    V.region = 'Outer Rim';
+    V.region = planet ? regionOf(planet.id) : '';
     V.city = V.ground ? this.holoCity : '';
     V.weather = S.hudWeather ? this.weatherWordNow() : '';
     V.clock = S.hudClock ? this.clockWords() : '';
@@ -16423,7 +16525,7 @@ class App {
     this.holo.showWaypoints = S.hudWaypointMarks && (S.hudWaypointMarksInFlight || !(craft?.spec.ship && craft.airborne));
 
     V.dotN = 0;
-    const friendDot = racing && this.raceRun?.live ? DOT_RIDER : DOT_FRIEND;
+    const friendDot = V.racing && run?.live ? DOT_RIDER : DOT_FRIEND;
     for (const f of this.holoFriends) if (!f.dead) addDot(V, f.pos.x, f.pos.y, f.pos.z, friendDot, false);
     for (const f of this.holoHostiles) if (!f.dead && seat === SEAT_FOOT) addDot(V, f.pos.x, f.pos.y, f.pos.z, DOT_FOE, false);
 
@@ -16432,6 +16534,7 @@ class App {
     V.target = !!target;
     V.own = craft ? craft.group : null;
     if (craft) this.craftHolo(craft, flying, racing, fight);
+    else if (wrecked) this.wreckHolo();
     if (target && this.shipTarget) {
       V.targetKey = this.shipTarget.group.id;
       V.targetName = target.name;
@@ -16447,10 +16550,116 @@ class App {
       V.targetShield = target.shield;
       V.targetArmour = target.armour;
       V.targetHull = target.hull;
-    } else V.targetModel = null;
-    const run = this.raceRun;
-    V.racing = !!racing && !!run && S.hudRaceBlock && (run.live || run.phase === 'finished' || run.phase === 'ended');
-    if (!V.racing) V.roadN = 0;
+      V.targetFoe = true;
+      V.targetHurt = this.holoHurtTheirs.read(this.shipTarget, this.shipTarget.combat?.cond.parts ?? null);
+    } else {
+      V.targetModel = null;
+      if (craft && seat === SEAT_RIDE) this.seenHolo(dt, craft);
+    }
+  }
+
+  /**
+   * From a saddle or a seat on the ground nothing is picked, so whoever the view rests on has the place beside the map: a living thing
+   * (as the plates find it), or else the nearest vehicle near the middle of the view, another player's among them.
+   */
+  private seenHolo(dt: number, mine: Vehicle): void {
+    const V = this.holo.view;
+    const who = this.plates.looking as Living | null;
+    let model: THREE.Object3D | null = null;
+    V.targetHurt = null;
+    if (who && V.who && V.whoKey === who.key) {
+      model = (who as { group?: THREE.Object3D }).group ?? null;
+      V.targetKey = who.key;
+      V.targetName = who.label;
+      V.targetFriend = V.whoFriend;
+      V.targetFoe = V.whoFoe;
+      V.targetHull = V.whoHp;
+      V.targetRange = who.pos.distanceTo(mine.pos);
+    } else {
+      this.hullSeen(dt, mine);
+      model = this.holoSeen;
+      const v = this.holoSeenIs;
+      if (!model) return;
+      V.targetKey = model.id;
+      V.targetName = v ? v.spec.label : this.remotes.peerName(this.holoSeenWhose);
+      V.targetFriend = V.targetFoe = false;
+      V.targetHull = 1;
+      if (v) {
+        V.targetHull = v.maxHp > 0 ? Math.max(0, v.hp / v.maxHp) : 1;
+        V.targetHurt = this.holoHurtTheirs.read(v, v.race ? this.raceCondition(v, v.race) : v.combat ? v.combat.cond.parts : null);
+      }
+      V.targetRange = model.position.distanceTo(mine.pos);
+    }
+    V.target = true;
+    V.targetActive = true;
+    V.targetShield = V.targetArmour = Number.NaN;
+    V.targetModel = model;
+    if (model) V.targetTurn = this.holoTargetTurn.multiplyQuaternions(this.holoCam, model.quaternion);
+  }
+
+  /** The nearest vehicle the view rests on within 300 m -- the middle of it on it, or three degrees beside where it is far off -- kept a third of a second after the view has left it. */
+  private hullSeen(dt: number, mine: Vehicle): void {
+    this.holoSeenBest = 300 * 300;
+    let seen: THREE.Object3D | null = null;
+    let is: Vehicle | null = null;
+    for (const v of this.world.vehicles) {
+      if (v === mine || v.destroyed || v.disposed) continue;
+      const b = v.spec.bounds;
+      this.holoSeenWide = 0.3 * Math.max(Math.abs(b.max[0] - b.min[0]), Math.abs(b.max[2] - b.min[2]));
+      if (!this.seenNearer(v.group)) continue;
+      seen = v.group;
+      is = v;
+    }
+    if (this.peerHulls.size) {
+      this.holoSeenWide = 2;
+      this.holoSeenPeer = null;
+      this.peerHulls.forEach(this.peerSeen);
+      if (this.holoSeenPeer) {
+        seen = this.holoSeenPeer;
+        is = null;
+      }
+    }
+    this.holoSeenFor -= dt;
+    if (seen) {
+      this.holoSeen = seen;
+      this.holoSeenIs = is;
+      this.holoSeenFor = 0.35;
+    } else if (this.holoSeenFor <= 0 || this.holoSeenIs?.disposed) this.holoSeen = this.holoSeenIs = null;
+  }
+
+  /** One of the other players' vehicles, asked the same (kept, so that a frame makes no pair for each of them). */
+  private readonly peerSeen = (o: THREE.Object3D | null | undefined, id: number): void => {
+    if (!o?.visible || !this.seenNearer(o)) return;
+    this.holoSeenPeer = o;
+    this.holoSeenWhose = id;
+  };
+
+  /** Whether the view rests on a thing and it is nearer than any so far. */
+  private seenNearer(o: THREE.Object3D): boolean {
+    const e = this.cam.camera.matrixWorld.elements;
+    const dx = o.position.x - e[12];
+    const dy = o.position.y - e[13];
+    const dz = o.position.z - e[14];
+    const d2 = dx * dx + dy * dy + dz * dz;
+    const on = -(dx * e[8] + dy * e[9] + dz * e[10]);
+    const wide = this.holoSeenWide;
+    const off2 = d2 - on * on;
+    if (d2 >= this.holoSeenBest || on <= 0 || (off2 > d2 * 0.0027 && off2 > wide * wide)) return false;
+    this.holoSeenBest = d2;
+    return true;
+  }
+
+  /** The craft's half of it while there is none, between a wreck and the next: nothing left of it, and what happened in a word (the seconds to go are the race's own, `raceHolo`). */
+  private wreckHolo(): void {
+    const V = this.holo.view;
+    V.hull = V.speed = 0;
+    V.boosting = V.locked = false;
+    V.boost = V.engineHeat = Number.NaN;
+    V.shield.fill(Number.NaN);
+    V.armour.fill(Number.NaN);
+    V.parts = 0;
+    V.state = 'Wrecked';
+    V.stateBad = true;
   }
 
   /** The craft's own half of the record, from the flight view both displays share (`fillFlightNumbers`, `fillRaceNumbers`). */
@@ -16491,7 +16700,10 @@ class App {
     V.locked = racing ? fv.raceWord === RACE_OVERHEATED : false;
     V.state = racing ? RACE_STATE[fv.raceWord] ?? '' : flying ? WING_STATE[fv.wings] ?? '' : '';
     V.stateBad = racing ? RACE_BAD[fv.raceWord] ?? false : false;
-    this.partsHolo(racing?.race ? this.raceCondition(racing, racing.race) : v.combat ? v.combat.cond.parts : null);
+    const parts = racing?.race ? this.raceCondition(racing, racing.race) : v.combat ? v.combat.cond.parts : null;
+    this.partsHolo(parts);
+    // (A bike getting about has its engine's wounds too, which the words leave alone.)
+    V.ownHurt = this.holoHurt.read(v, parts ?? (v.race ? this.raceCondition(v, v.race) : null));
     if (flying) {
       V.ox = fv.ox;
       V.oy = fv.oy;
@@ -16515,8 +16727,6 @@ class App {
         if (dx * dx + dz * dz > V.reach * V.reach && !picked) continue;
         addDot(V, o.pos.x, o.pos.y, o.pos.z, this.shipHostileToPilot(v, o) ? DOT_FOE : shipStanding(s.faction) === 'friend' ? DOT_FRIEND : DOT_OTHER, picked);
       }
-    } else if (racing && this.raceRun?.live) {
-      for (const o of this.world.vehicles) if (o !== v && o.race && !o.destroyed && !o.disposed) addDot(V, o.pos.x, o.pos.y, o.pos.z, DOT_RIDER, false);
     }
   }
 
@@ -17001,6 +17211,7 @@ class App {
     this.drawRace();
     this.shipHud.draw();
     if (holo) this.holo.draw(this.cam.camera, window.innerWidth, window.innerHeight);
+    else if (this.cam.scoped && !this.holoOn) this.holo.drawScope(window.innerWidth, window.innerHeight);
     this.feedback.draw();
     if (this.cullShow) this.drawCullRects(o);
     // The world editor's aim, its ghost's box and the box of what the aim rests on.
@@ -22836,10 +23047,7 @@ class App {
     const gunSight = flown || this.talkNow ? null : ((this.kit as Kit).sight?.() ?? null);
     this.cam.aimZoom = gunSight ? gunSight.zoom : 1;
     this.cam.scoped = gunSight !== null && gunSight.up && player.aiming;
-    if (this.scopeShown !== this.cam.scoped) {
-      this.scopeShown = this.cam.scoped;
-      this.ui.classList.toggle('scoped', this.scopeShown);
-    }
+    if (this.scopeShown !== this.cam.scoped) this.showScope(this.cam.scoped, gunSight ? gunSight.steps : 1);
     // A pod, or a bike in racing mode, ridden: the race view (`placeRaceView`); anything else, the orbit, with the race
     // view's widening easing out after a race (nought for good with the pass switched off, so nothing differs).
     const raced = this.racedHull();
@@ -23170,7 +23378,9 @@ class App {
     c.turning = this.raceAim.turning;
     c.bank = g.on ? g.drive.bank : (race.bank * Math.PI) / 180;
     c.pitch = g.on ? race.drawnPitch : (race.pitch * Math.PI) / 180;
-    c.more = race.travels ? Math.max(0, Math.abs(v.spec.bounds.max[2] - v.spec.bounds.min[2]) - 4) * 1.15 : 0;
+    const box = v.spec.bounds;
+    c.more = race.travels ? Math.max(0, Math.abs(box.max[2] - box.min[2]) - 4) * 1.15 : 0;
+    c.rear = Math.max(0, -Math.min(box.min[2], box.max[2]));
     c.speed = ri.speed;
     c.top = race.plainTop();
     c.cap = race.handling.cap;
@@ -25052,10 +25262,7 @@ class App {
       this.gateShapesFor = run;
       // And its road, for the hologram display's map.
       const places = trackInGame(run.track, this.world.layoutCenter, this.trackFrame());
-      const V = this.holo.view;
-      V.road = roadOf(courseLegs(run.track, places.grid, places.gates, this.trackRawToGame()));
-      V.roadN = V.road.length / ROAD_STRIDE;
-      V.roadLoop = run.circuit;
+      courseInto(this.holo.view, courseLegs(run.track, places.grid, places.gates, this.trackRawToGame()), run.circuit, places.gates);
       return;
     }
     const t = this.trackHeld;
@@ -39169,10 +39376,11 @@ class App {
       // Out of the eyes the body stays in the picture and the head, hair and headwear draw into the shadows only (headHide.ts).
       if (player.rig) {
         // Not while the world editor carries the body as its camera: hidden whole, it would stand in the picture.
-        // Through a scope nothing of it is, the gun at the cheek least of all.
-        if (!this.editor?.on) player.group.visible = !this.cam.scoped;
+        if (!this.editor?.on) player.group.visible = true;
         // A conversation seen over the shoulder shows the head, whatever the wheel had the view at.
         player.rig.setHeadHidden(this.fpHeadForce ?? (this.cam.firstPerson && this.talkCam.blend < 0.5));
+        // Through a scope nothing of it is in the picture, the gun at the cheek least of all, and its shadow stays on the ground.
+        if (this.cam.scoped || this.bodyHider.hidden) this.bodyHider.set(player.group, this.cam.scoped);
         // The head follows where the view looks (`src/player/lookAt.ts`). It is asked for here, after
         // the physics and the camera and after the figure's own pose, so the direction is this frame's
         // and the turn is measured from where `twistTorso` has just left the chest rather than from
@@ -39516,6 +39724,7 @@ class App {
         this.plates.track(rawDt, this.world.targets(), this.plateEye.x, this.plateEye.y, this.plateEye.z, this.plateDir.x, this.plateDir.y, this.plateDir.z, this.cam.camera, window.innerWidth, window.innerHeight, this.world.playerTarget.key);
       }
       if (this.holoOn && !hudOff) this.stepHolo(rawDt, flownShip, flying, racing, targetNow, flownStatus);
+      else if (this.cam.scoped && !hudOff) this.stepScope(rawDt);
       perf.end(SEC.hud);
 
       if (this.breakFrames) throw new Error('debug: the frame is broken on purpose');

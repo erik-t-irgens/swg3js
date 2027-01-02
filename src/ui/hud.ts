@@ -1873,7 +1873,8 @@ export class Hud {
     if (!c || !col) return;
     const s = this.scale;
     const S = HUD_SIZES;
-    if (this.crosshairShown()) {
+    // (At a scope its own lines stand in the crosshair's place: `HoloHud.drawScope`.)
+    if (this.crosshairShown() && !this.sight?.up) {
       const cx = Math.round(window.innerWidth / 2);
       const cy = Math.round(window.innerHeight / 2);
       const aim = this.aiming;

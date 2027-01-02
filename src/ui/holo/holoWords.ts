@@ -144,6 +144,14 @@ export class HoloWords {
   constructor() {
     this.k = 1;
   }
+  /** A word's picture drawn now if it is not, for whoever has to know how wide it is before it is laid (`width`). */
+  measure(w: Word): void {
+    if (w.stamp !== this.stamp) this.draw(w);
+  }
+  /** Which drawing of everything this is: it grows with every theme, face and size. */
+  get drawing(): number {
+    return this.stamp;
+  }
   /** How wide the last one is there, in CSS pixels: nought where it was not laid. */
   wide = 0.5;
 

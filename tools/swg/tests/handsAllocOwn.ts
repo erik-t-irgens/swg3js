@@ -2,7 +2,8 @@
 // vehicle steps them, in air and in space, pulling, rolling, boosting and sliding with the mouse moving; `slow`, the hands over the old
 // flight; `views`, the view from behind, the seat's and the shake; `lead`, the lead on a ship that turns and the mark going along
 // with it; `turn`, a turn part of the way between two (src/core/turnBetween.ts). And `gun`, the new guns' own rules (src/combat/gunRules.ts)
-// as the gunner runs them: four kinds fired, heated, cooled and loaded by turns, the kick, the stray and the scope.
+// as the gunner runs them: four kinds fired, heated, cooled and loaded by turns, the kick, the stray and the scope. `sight`, whom the sight
+// is on (src/combat/aimAsk.ts), asked twenty times a second and kept between, with a slug's curve and the land out past what is solid.
 // Not a test itself: `handsAlloc.test.ts` runs each in twelve processes at once.
 //
 // Run: node --expose-gc --allow-natives-syntax tools/swg/tests/handsAllocOwn.ts <path> [profile]
@@ -13,6 +14,7 @@ import { airframe, stepFlightOf } from '../../../src/space/shipFlight.ts';
 import { LEAD, holdOn, leadTurningOf, lookBehind, lookFromSeat, markAtNose, moveMarkOf, newShipHand, shakeOf, stepHandOf, stepHandSlowOf, takeShip } from '../../../src/space/shipHand.ts';
 import { newTurnBetween, turnBetween } from '../../../src/core/turnBetween.ts';
 import { GUN_FRAME, GunHand, GunKick, GunScope, NEW_GUNS } from '../../../src/combat/gunRules.ts';
+import { AimAsk, type AimWorld } from '../../../src/combat/aimAsk.ts';
 
 const PATH = process.argv[2] ?? 'fly';
 const MANY = 4096;
@@ -32,7 +34,7 @@ takeShip(h, { x: 0, y: 0, z: 0, w: 1 }, { x: 0, y: 0, z: 60 }, { x: 0, y: 0, z: 
 markAtNose(h, h.flight.q);
 const LEFT = new Kept3(1, 0.01, 0.01);
 const UP = new Kept3(0.01, 1, 0.01);
-const done = { pulled: 0, rolled: 0, space: 0, leads: 0, shots: 0, vents: 0 };
+const done = { pulled: 0, rolled: 0, space: 0, leads: 0, shots: 0, vents: 0, asked: 0 };
 function fly(): void {
   k = (k + 1) & (MANY - 1);
   const space = k > 3000;
@@ -151,6 +153,39 @@ function gunShoot(): void {
   seen.vent = hand.vented;
   done.vents++;
 }
+const sightAsk = new AimAsk();
+const him = { key: 3, dead: false } as never;
+const WAYS = row((i) => [30.5, 150.5, 260.5, Infinity][(i >> 5) & 3]);
+const sightWorld: AimWorld = {
+  // (The land's own rows and the engine's answer, as numbers out of a list: what those two make is theirs.)
+  meet: (q) => {
+    const far = WAYS[k];
+    if (far > q.len) return;
+    q.far = far;
+    if (k & 32) q.who = him;
+  },
+  ground: (at) => void (at.y = bends[k] * 4),
+};
+const told = { far: 0.5, lit: 0 };
+function sight(): void {
+  k = (k + 1) & (MANY - 1);
+  GUN_FRAME.dt = dts[k];
+  const a = sightAsk;
+  if (a.due()) {
+    a.oy = 1.6;
+    a.dx = across[k];
+    a.dy = down[k];
+    a.dz = 1;
+    a.reach = 900.5;
+    a.speed = k & 512 ? 260.5 : 0;
+    a.fall = k & 512 ? 9.8 : 0;
+    a.open = true;
+    a.ask(sightWorld);
+    done.asked++;
+  }
+  if (a.far === a.far) told.far = a.far;
+  if (a.sure) told.lit++;
+}
 if (PATH === 'views' || PATH === 'slow') for (let j = 0; j < 2500; j++) fly();
-const step = ({ fly, views, lead, slow, turn, gun } as Record<string, () => void>)[PATH];
+const step = ({ fly, views, lead, slow, turn, gun, sight } as Record<string, () => void>)[PATH];
 await tell(step, () => done);

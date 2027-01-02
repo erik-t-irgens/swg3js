@@ -10,6 +10,7 @@
 // the real table.
 import type { DialGroup, DialSet, NumberDial } from './dials.ts';
 import { readDials } from './dials.ts';
+import { HOLO_GROUPS } from './holo/holoDials.ts';
 import { HUD_SIZES, tuneSizes, type HudSizes } from './hudMath.ts';
 
 /** What a moved dial asks of the game: the display's settings applied again. Set by the app; nothing until then. */
@@ -171,6 +172,9 @@ const HUD_GROUPS: DialGroup[] = [
     ],
   },
 ];
+
+// The hologram display's own stand first: it is the one in use.
+HUD_GROUPS.unshift(...HOLO_GROUPS);
 
 /** The display's dials, with the values the game shipped (read once, as this module loads, before anything can move them). */
 export const HUD_DIALS: DialSet = { helper: 'hud', groups: HUD_GROUPS, shipped: readDials(HUD_GROUPS) };

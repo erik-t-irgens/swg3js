@@ -40,17 +40,77 @@ export function servicePlaces(rows: readonly { kind: string; x: number; z: numbe
   return out;
 }
 
-/** A course as one line down its middle, out of its legs in order (`courseLegs`): x, z and half its width at each. */
-export function roadOf(legs: readonly { ax: number; az: number; bx: number; bz: number; half: number; path?: number }[]): Float64Array {
+type Leg = { ax: number; az: number; bx: number; bz: number; half: number; path?: number };
+
+/**
+ * A course as one line down its middle, out of its legs in order (`courseLegs`): x, z and half its width at each. One that goes
+ * round ends where it begins, and the way from the grid to its first gate is no part of it; any other has its own end too.
+ */
+export function roadOf(legs: readonly Leg[], loop = false): Float64Array {
   // The main road alone: a shortcut is another path, and a line that jumped to it would cross the map.
-  const main = legs.filter((l) => !l.path);
-  const out = new Float64Array(main.length * ROAD_STRIDE);
+  const all = legs.filter((l) => !l.path);
+  const main = loop && all.length > 2 && all[0].path === undefined ? all.slice(1) : all;
+  const end = main[main.length - 1];
+  const out = new Float64Array((main.length + (end && !loop ? 1 : 0)) * ROAD_STRIDE);
   main.forEach((l, i) => {
     out[i * ROAD_STRIDE] = l.ax;
     out[i * ROAD_STRIDE + 1] = l.az;
     out[i * ROAD_STRIDE + 2] = l.half;
   });
+  if (end && !loop) out.set([end.bx, end.bz, end.half], main.length * ROAD_STRIDE);
   return out;
+}
+
+/** How far along a course each of its points is, in metres, and then the whole of it, back to its first point where it goes round. */
+export function roadAlong(road: Float64Array, loop: boolean): Float64Array {
+  const n = road.length / ROAD_STRIDE;
+  const out = new Float64Array(Math.max(1, loop ? n + 1 : n));
+  for (let i = 1; i < out.length; i++) {
+    const a = (i - 1) * ROAD_STRIDE;
+    const b = (i % n) * ROAD_STRIDE;
+    out[i] = out[i - 1] + Math.hypot(road[b] - road[a], road[b + 1] - road[a + 1]);
+  }
+  return out;
+}
+
+/** How far along a course each gate stands, in their order: the nearest of it after the gate before, and of two as near the sooner. */
+export function gatesAlong(road: Float64Array, along: Float64Array, loop: boolean, gates: readonly { x: number; z: number }[]): Float64Array {
+  const n = road.length / ROAD_STRIDE;
+  const total = along[along.length - 1];
+  const out = new Float64Array(gates.length);
+  let was = 0;
+  gates.forEach((g, k) => {
+    let best = Infinity;
+    for (let i = 0; i + 1 < along.length; i++) {
+      const a = i * ROAD_STRIDE;
+      const b = ((i + 1) % n) * ROAD_STRIDE;
+      const dx = road[b] - road[a];
+      const dz = road[b + 1] - road[a + 1];
+      const l2 = dx * dx + dz * dz;
+      const u = l2 > 0 ? Math.max(0, Math.min(1, ((g.x - road[a]) * dx + (g.z - road[a + 1]) * dz) / l2)) : 0;
+      const at = along[i] + (along[i + 1] - along[i]) * u;
+      let on = k ? at - was : 0;
+      if (on < 0) on = loop ? on + total : Infinity;
+      const cost = Math.hypot(road[a] + dx * u - g.x, road[a + 1] + dz * u - g.z) + on * 0.02;
+      if (cost < best) {
+        best = cost;
+        out[k] = at;
+      }
+    }
+    was = out[k];
+  });
+  return out;
+}
+
+/** A course into the record, as it starts: its line, how far along everything on it is, and whether its road was drawn or is only its gates. */
+export function courseInto(v: HoloView, legs: readonly Leg[], loop: boolean, gates: readonly { x: number; z: number }[]): void {
+  v.road = roadOf(legs, loop);
+  v.roadN = v.road.length / ROAD_STRIDE;
+  v.roadLoop = loop;
+  v.roadAlong = roadAlong(v.road, loop);
+  v.roadGates = gatesAlong(v.road, v.roadAlong, loop, gates);
+  v.roadDrawn = legs.some((l) => l.path !== undefined);
+  v.roadNext = gates.length ? 0 : -1;
 }
 
 /** Which sight goes with what the hands hold: the class of the gun in them, or the Force's two curves for a blade or nothing. */
@@ -87,6 +147,7 @@ export interface GunReading {
   /** Which sight it wears by how it fires, what it is looked through and the rest of its scope (`GunSight`); absent, by its class alone. */
   look?: string;
   scope?: string;
+  aimed?: boolean;
   up?: boolean;
   zoom?: number;
   breath?: number;
@@ -115,9 +176,18 @@ export function gunReading(v: HoloView, g: GunReading | null, steady: number, he
   if (g?.look) v.sight = LOOKS[g.look] ?? v.sight;
   v.scope = (g?.scope && SCOPES[g.scope]) || SCOPE_NONE;
   v.scoped = g?.up === true;
-  v.zoom = g?.zoom ?? 1;
+  // (How much closer it sees as it is held now: not at all from the hip, whatever it would aimed.)
+  v.zoom = 1;
+  if (g?.zoom && g.aimed !== false) v.zoom = g.zoom;
   v.breathHeld = g?.breath ?? 1;
   v.drop = g?.drop ?? 0;
+}
+
+/** The keys a scope is worked by, in words: the wheel where it has more than one step, and the breath's own key where there is one. */
+export function scopeWords(steps: number, hold: string): string {
+  const closer = steps > 1 ? 'Wheel: closer or back' : '';
+  const breath = hold ? `Hold ${hold}: hold your breath` : '';
+  return closer && breath ? `${closer}   ·   ${breath}` : closer || breath;
 }
 
 /** A saber's stance in words. */
