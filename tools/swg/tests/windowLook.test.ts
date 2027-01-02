@@ -4,7 +4,7 @@
 //
 // No page and no browser. Run: node tools/swg/tests/windowLook.test.ts
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 
 let checks = 0;
 const ok = (cond: boolean, what: string): void => {
@@ -64,6 +64,13 @@ ok(madeGround(640, 1480) === madeGround(640, 1480) && Number.isFinite(madeGround
 // ---------------------------------------------------------------- the wheel
 ok((wheelRing(8).match(/class="ring-length"/g) ?? []).length === 8, 'the ring is cut in as many lengths as there are things to choose');
 ok(!/NaN|Infinity/.test(wheelRing(8) + wheelRing(1) + wheelRing(3)), 'and every point on it is a number, whatever the count');
+{
+  // A length of more than half the ring is drawn the long way round, or with one thing to choose it is a sliver at the top.
+  const long = (n: number): string[] => [...wheelRing(n).matchAll(/class="ring-(?:wedge|line|inner)"[^>]* d="([^"]+)"/g)].flatMap((m) => [...m[1].matchAll(/A[\d.]+ [\d.]+ 0 (\d) \d/g)].map((a) => a[1]));
+  ok(long(1).length === 4 && long(1).every((f) => f === '1') && long(3).every((f) => f === '0'), 'one thing to choose has the whole ring, its wedge as its line');
+  const rings = [wheelRing(6), wheelRing(6)].map((svg) => ({ has: /radialGradient id="([^"]+)"/.exec(svg)![1], uses: new Set([...svg.matchAll(/url\(#([^)]+)\)/g)].map((m) => m[1])) }));
+  ok(rings[0].has !== rings[1].has && rings.every((r) => r.uses.size === 1 && r.uses.has(r.has)), 'and two rings on one page each light up by a glow of their own, for a page knows a name once');
+}
 ok(!/#[0-9a-f]{3,8}"/i.test(wheelRing(8).replace(/url\(#[^)]*\)/g, '')), 'with no colour of its own');
 
 // ---------------------------------------------------------------- the menu's words
@@ -98,12 +105,6 @@ for (const dev of [true, false]) {
 // ---------------------------------------------------------------- the sheet
 {
   const css = read('src/ui/windows.css').replace(/\/\*[\s\S]*?\*\//g, '');
-  // Behind the map, the terminal and the System Map the world stays sharp and is only a little darker.
-  const clear = css.match(/html\.rim-up\.rim-clear #game,\s*html\.rim-up\.rim-clear #ui > canvas \{\s*filter: brightness\(([\d.]+)\);\s*\}/);
-  const dim = css.match(/html\.rim-up:not\(\.rim-soft\) #game,[^{]*\{\s*filter: brightness\(([\d.]+)\);/);
-  ok(!!clear && !!dim && Number(clear[1]) > Number(dim[1]) && Number(clear[1]) < 1, `the world behind the map is sharp and a little darker (${clear?.[1]}), lighter than behind a window of words (${dim?.[1]})`);
-  const frames = read('src/ui/windowFrames.ts');
-  ok(/const CLEAR = \['worldmap', 'terminal', 'hyperspace'\];/.test(frames) && /'rim-soft', soft && this\.soften\)/.test(frames) && /'rim-clear', clear && !soft\)/.test(frames), 'for those three alone, and not while another window stands beside them');
   for (const [file, id] of [['src/ui/mapUi.ts', 'worldmap'], ['src/ui/terminalUi.ts', 'terminal'], ['src/ui/hyperspaceUi.ts', 'hyperspace']]) ok(read(file).includes(`this.root.id = '${id}'`), `${id} is that window's own name`);
   // Selectors at the top level: each is under the one class, or is one of the two canvases that only exist while it is on.
   const tops: string[] = [];
@@ -141,12 +142,134 @@ for (const dev of [true, false]) {
   ok(unknown.length === 0, `and every name it uses is one there is${unknown.length ? `: ${unknown.join(', ')}` : ''}`);
 }
 
-// ---------------------------------------------------------------- what goes in the chat's log
+// ---------------------------------------------------------------- what the sheets say of one thing and another
+/** A sheet as a flat list: each rule's whole selector, its nesting undone, what it says, and the screens it is for. */
+interface Rule {
+  for: string;
+  on: string;
+  says: Record<string, string>;
+}
+function rulesOf(text: string): Rule[] {
+  const css = text.replace(/\/\*[\s\S]*?\*\//g, '');
+  const out: Rule[] = [];
+  const walk = (from: number, on: string, screens: string): number => {
+    const rule: Rule = { for: screens, on, says: {} };
+    if (on) out.push(rule);
+    let at = from;
+    for (let i = from; i < css.length; i++) {
+      if (css[i] === ';' || css[i] === '}') {
+        const [, name, value] = /^\s*([\w-]+)\s*:\s*([\s\S]+?)\s*$/.exec(css.slice(at, i)) ?? [];
+        if (name) rule.says[name] = value.replace(/\s+/g, ' ');
+        at = i + 1;
+        if (css[i] === '}') return i;
+      } else if (css[i] === '{') {
+        const head = css.slice(at, i).trim().replace(/\s+/g, ' ');
+        if (/^@keyframes|^@font-face/.test(head)) {
+          for (let deep = 1; deep > 0; ) deep += css[++i] === '{' ? 1 : css[i] === '}' ? -1 : 0;
+        } else if (head.startsWith('@')) i = walk(i + 1, on, `${screens} ${head}`.trim());
+        else i = walk(i + 1, head.includes('&') ? head.replaceAll('&', on) : `${on} ${head}`.trim(), screens);
+        at = i + 1;
+      }
+    }
+    return css.length;
+  };
+  walk(0, '', '');
+  return out;
+}
+const glassRules = rulesOf(read('src/ui/windows.css'));
+const plainRules = rulesOf(`${read('src/style.css')}\n${read('src/ui/hud.css')}`);
+/** The rules whose selector has all of these in it. */
+const on = (rules: readonly Rule[], ...parts: string[]): Rule[] => rules.filter((r) => parts.every((p) => r.on.includes(p)));
+/** How much of a colour a mix holds, in percent. */
+const share = (value: string | undefined): number => Number(/var\(--void\) ([\d.]+)%/.exec(value ?? '')?.[1] ?? 0);
 {
-  const src = read('src/main.ts');
-  ok(/this\.messages\.onSaid = \(kind, text\) => \{\s*if \(kind === 'system' \|\| kind === 'story'\)/.test(src), "the log keeps the game's news and a job's, and never the blows of a fight");
+  const bar = on(glassRules, '#place-bar::before')[0]?.says ?? {};
+  const reach = (bar.inset ?? '').split(' ').map(parseFloat);
+  ok(bar.content === '""' && share(bar.background) >= 65 && reach[0] < -10 && reach[2] < -20, `behind the whole bar of places and the hint under it is one even dark (${share(bar.background)} %), since the first place offered is sand at midday`);
+  const box = on(glassRules, '.chat-log-box::before')[0]?.says ?? {};
+  const wheel = glassRules.filter((r) => /--under-words/.test(r.says.background ?? '') && !/chat-log|hud-msg/.test(r.on));
+  ok(/var\(--under-words\)/.test(box.background ?? '') && wheel.length === 2, "the dark under the chat's log and the emote wheel's words is the player's own number");
+  const hint = on(plainRules, '#place-hint').find((r) => r.says.color)?.says;
+  ok(hint?.color === 'var(--ink)' && /var\(--void\)/.test(hint['text-shadow']), 'and in the plain look the hint is in the brightest ink with an edge round it');
+}
+{
+  // What is put away behind a window, against the roots the display really hangs in the page.
+  const away = (cls: string): string => glassRules.filter((r) => r.says.visibility === 'hidden').flatMap((r) => r.on.split(/, (?=html)/)).find((s) => s.startsWith(`html.${cls} #ui >`)) ?? '';
+  const names = readdirSync(new URL('../../../src/ui/', import.meta.url)).filter((f) => f.endsWith('.ts')).flatMap((f) => [...read(`src/ui/${f}`).matchAll(/this\.root\.className = '(hud-[^' ]+)/g)].map((m) => m[1]));
+  ok(['hud-msgs', 'hud-tracker', 'hud-roster'].every((n) => names.includes(n)) && names.every((n) => n.startsWith('hud-')) && ['canvas', '#hud', '#ship-hud', '[class^="hud-"]'].every((s) => away('rim-alone').includes(s)), `behind a window all of the display goes: what it draws, and its words (${names.join(', ')})`);
+  ok(!/canvas/.test(away('rim-beside')) && /\[class\^="hud-"\]:not\(\.hud-msgs\)/.test(away('rim-beside')) && names.includes('hud-msgs') && on(glassRules, 'html.rim-beside', '.hurt')[0]?.says.visibility === 'visible', 'behind a trade only its words, and not the news: the other player speaks there, and a blow still shows');
+  const over = on(glassRules, 'html.rim.rim-beside', '.hud-msgs')[0]?.says ?? {};
+  const top = Number(/top: calc\((\d+)px/.exec(read('src/ui/tradeUi.ts').slice(read('src/ui/tradeUi.ts').indexOf('.trade-panel {')))?.[1]);
+  const reach = [over.top, over.height].map((v) => parseFloat(v?.replace('calc(', '') ?? ''));
+  ok(top === 90 && reach[0] + reach[1] < top && over.bottom === 'auto' && over['justify-content'] === 'flex-end', `and the news stands in the ${top} pixels that window leaves free over it, the newest line whole`);
+  ok(/--under-words/.test(on(glassRules, 'html.rim.rim-beside', '> .hud-msg')[1]?.says.background ?? ''), 'on the same dark as the chat, since the sky is behind it there');
+  ok(on(plainRules, ':has(> #menu:not(.hidden))', '#death')[0]?.says.visibility === 'hidden', 'and the card for falling goes while the Escape menu stands over it, in either look');
+}
+{
+  const label = (prop: string, ...parts: string[]): string => on(glassRules, ...parts).filter((r) => r.says[prop]).at(-1)?.says[prop] ?? '';
+  ok(parseFloat(label('width', '#shipedit', '.slot-count')) >= 80 && label('white-space', '#shipedit .wardrobe-slot:not(.colour) .slot-count') === 'nowrap', "fitting a ship, what a socket's row says after its name stays on one line");
+  const name = on(glassRules, '#shipedit .wardrobe-slot:not(.colour) select')[0].says;
+  ok(parseFloat(name['min-width']) >= 110 && name.flex === `1 1 ${name['min-width']}` && label('white-space', '#shipedit .slot-stats') === '', 'and in a narrow window the name gives way down to a width one can read, and then the numbers go on into a second row');
+  const three = glassRules.filter((r) => / #start \.cs-main$/.test(r.on) && (r.says['grid-template-columns'] ?? '').split(/ (?=minmax)/).length === 3);
+  ok(three.length === 2 && three.every((r) => parseFloat(/min-width: ([\d.]+)px/.exec(r.for)?.[1] ?? '0') >= 840), 'the character screen has its three columns from 840 pixels, and under that none of them');
+  const narrow = glassRules.filter((r) => r.on.includes('#creator-bar') && /max-width: 1100px/.test(r.for));
+  ok(['label', '.name', '.planet'].every((s) => parseFloat(narrow.find((r) => r.on.endsWith(` ${s}`))?.says['min-width'] ?? '999') <= 90), 'making a character in a narrow window, the name and the world give way before the button that makes it runs out of the window');
+  const who = on(glassRules, '#start .cs-name')[0].says;
+  ok(who['white-space'] === 'normal' && who['overflow-wrap'] === 'anywhere', "a long name goes on into a second line of its card, and never out of it");
+  ok(on(glassRules, '.plain-letters [data-echo]::after')[0]?.says.display === 'none', "with the display's letters plain the windows' headings have no second line in Aurebesh");
+  const find = on(plainRules, '.key-find')[0]?.says ?? {};
+  ok(/--void/.test(find.background ?? '') && find.color === 'var(--text)', 'in the plain look the box that finds a key is dark, as the one on the Graphics page is');
+  const tabbed = ['backpack', 'housing', 'props', 'appearance', 'force', 'wardrobe', 'weapons'];
+  ok(tabbed.every((id) => plainRules.some((r) => r.on.includes(`#${id}`) && / \.wardrobe-header(?:,|$)/.test(r.on) && r.says['flex-wrap'] === 'wrap')), "and under each of the inventory's seven tabs what the head has no room for goes on into a second line, or the way out hangs outside the window");
+  const lost = glassRules.filter((r) => r.on.includes('.lost-box') && /var\(--word\)/.test(r.says.font ?? ''));
+  ok(lost.length === 1 && lost[0].says.background === 'none !important', 'the word that the graphics have gone has the glass of a small card');
 }
 
-ok(/#ui > \.chat-log-box \{ pointer-events: auto; \}/.test(read('src/ui/chatLog.ts')), 'the log asks for the pointer as loudly as the page refuses it, so a press in it is not a press on the world');
+// ---------------------------------------------------------------- an empty hand
+{
+  const src = read('src/ui/backpackUi.ts');
+  const from = src.indexOf("private handHtml(hand: 'right' | 'left'");
+  const hand = new Function('escapeHtml', `return function (hand, c) {${src.slice(src.indexOf('{', from) + 1, src.indexOf('\n  }', from))}}`)((s: string) => s) as (this: unknown, hand: string, c: null) => string;
+  const words = (standIn: object): string => hand.call({ model: { standIn } }, 'right', null).replace(/<br>/g, ' ').replace(/<[^>]+>/g, '');
+  ok(words({ right: 'the plain saber' }) === 'Rright hand using the plain saber' && words({ right: null }) === 'Rright hand empty', "an empty hand says what it fights with meanwhile, or that it is empty, and never the one over the other");
+}
+
+// ---------------------------------------------------------------- the news at the controls
+{
+  // The sheet's own sums, for a window and a size of the display: where the lines begin and how wide they may be.
+  const say = (look: string): Record<string, string> => Object.assign({}, ...plainRules.filter((r) => r.on === '#ui.holo.holo-aboard' || r.on === `#ui.holo.holo-aboard.holo-${look}` || r.on === '#ui.holo.holo-aboard .hud-msgs').map((r) => r.says));
+  const sum = (value: string, vars: Record<string, string>, W: number, u: number): number => {
+    let js = value;
+    for (let i = 0; i < 6; i++) js = js.replace(/var\((--[\w-]+)(?:, ?[^()]*)?\)/g, (_m, name: string) => (name === '--holo-u' ? `${u}px` : name === '--holo-above' ? '26' : `(${vars[name]})`));
+    js = js.replace(/([\d.]+)vw/g, (_m, n: string) => String((Number(n) * W) / 100)).replace(/([\d.]+)px/g, '$1').replace(/\bcalc\(/g, '(').replace(/\b(min|max)\(/g, 'Math.$1(').replace(/\bclamp\(/g, 'between(');
+    return new Function('between', `return ${js};`)((a: number, b: number, c: number) => Math.max(a, Math.min(b, c))) as number;
+  };
+  const { PLANS } = await import('../../../src/ui/holo/holoPlate.ts');
+  // Your craft as the display draws it: how far left of the middle, and how large.
+  const holo = read('src/ui/holo/holoHud.ts');
+  const unit = /const u = (Math\.max\([^\n]*\)) \* this\.scale;/.exec(holo)!;
+  const holoUnit = new Function('w', 'h', `return ${unit[1].replace(/this\.([wh])\b/g, '$1')};`) as (w: number, h: number) => number;
+  const aside = /const x = w \/ 2 - \(PLANS\[this\.look\]\.craft\.r \* ([\d.]+) \+ (\d+)\) \* u;/.exec(holo)!;
+  const craft = /const wide = (\d+) \* u;[^}]*?c\.at\(x - wide \/ 2, [^\n]*\n\s*if \(this\.lit & 1\) pr\.put\(c, 0\);/.exec(holo)!;
+  ok(!!aside && !!craft, 'where your craft stands is read out of the display');
+  const wrong: string[] = [];
+  let corner = 0;
+  let above = 0;
+  for (const look of ['round', 'oval', 'compass'] as const) for (const [W, H] of [[1000, 600], [1280, 720], [1600, 1000], [1920, 1080], [3840, 1600]]) for (const scale of [0.75, 1, 1.25, 1.5]) {
+    const u = holoUnit(W, H) * scale;
+    const vars = say(look);
+    const wide = sum(vars['max-width'], vars, W, u);
+    const foot = sum(vars.bottom, vars, W, u);
+    const side = W / 2 - (PLANS[look].craft.r * Number(aside[1]) + Number(aside[2]) + Number(craft[1]) / 2) * u;
+    const clear = 26 * u + wide <= side;
+    if (foot < 30 * u) corner++;
+    else above++;
+    // In the corner it ends before the craft; else it begins over the craft, its words and the line of keys.
+    if (!(clear || foot >= 150 * u) || wide < 185 * u || 26 * u + wide > W * 0.48) wrong.push(`${look} ${W}x${H} at ${scale}: ${Math.round(wide)} wide, ${Math.round(foot)} up, the craft from ${Math.round(side)}`);
+  }
+  ok(wrong.length === 0 && corner > 30 && above > 3, `at the controls no line of news runs over your craft or the map, in any look, window or size (${corner} in the corner, ${above} above)${wrong.length ? `: ${wrong[0]}` : ''}`);
+}
+
+ok(/\n\.chat-log-box \{ pointer-events: auto; \}/.test(read('src/ui/chatLog.ts')) && /this\.root\.insertBefore\(deps\.log\.root, this\.bar\)/.test(read('src/ui/chatUi.ts')), "the log asks for the pointer, in the chat line's root and no child of the page's own layer, which refuses it louder than a class can ask");
 
 console.log(`${checks} checks passed`);

@@ -26,6 +26,7 @@
 // worked out once.
 import * as THREE from 'three';
 import type { Portal } from './assetPack.ts';
+import { SHUT_INSIDE, SHUT_STREET } from './doorwayFit.ts';
 
 /** How the renderer culls with the set. `mode: 'all'` is the old behaviour whole; each other switch is one commit's change. */
 export interface PortalCullTune {
@@ -144,12 +145,14 @@ export interface VisCell {
   bounds: { min: readonly number[]; max: readonly number[] };
 }
 export interface VisBuilding {
-  model: { portals: readonly Portal[]; windows?: Uint8Array | null; def: { id?: string; cells?: readonly VisCell[] } };
+  model: { portals: readonly Portal[]; windows?: Uint8Array | null; doorways?: { readonly shut: Uint8Array } | null; def: { id?: string; cells?: readonly VisCell[] } };
   matrix: THREE.Matrix4;
   inverse: THREE.Matrix4;
   x: number;
   z: number;
   radius: number;
+  /** How far its rooms and their doorways reach from where it stands (`roomReachOf`). */
+  roomReach: number;
 }
 
 /** One model's rooms and portals, worked out once and shared by every copy of it. */
@@ -1102,6 +1105,7 @@ const CROSSED = { t: 0 };
  * call is boxed wherever the call is not inlined, and the camera's walk asks it of every portal every frame.
  */
 function crosses(portal: Portal, a: THREE.Vector3, b: THREE.Vector3, headroom: number): boolean {
+  if (portal.bent) return crossesPanes(portal, a, b);
   const n = portal.normal;
   const da = n.x * a.x + n.y * a.y + n.z * a.z - portal.d;
   const db = n.x * b.x + n.y * b.y + n.z * b.z - portal.d;
@@ -1122,6 +1126,50 @@ function crosses(portal: Portal, a: THREE.Vector3, b: THREE.Vector3, headroom: n
     }
   }
   return false;
+}
+
+/**
+ * `crosses` for a polygon of several panes, each asked by its own plane: by the first one's, whoever looked along a freighter's flank from beside it was taken to be in
+ * its cockpit. Nothing walks through one, so no headroom is given over it.
+ */
+function crossesPanes(portal: Portal, a: THREE.Vector3, b: THREE.Vector3): boolean {
+  const idx = portal.indices;
+  const v = portal.verts;
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const dz = b.z - a.z;
+  let best = Infinity;
+  for (let k = 0; k + 2 < idx.length; k += 3) {
+    const o = v[idx[k]];
+    const p = v[idx[k + 1]];
+    const q = v[idx[k + 2]];
+    const ex = p.x - o.x;
+    const ey = p.y - o.y;
+    const ez = p.z - o.z;
+    const fx = q.x - o.x;
+    const fy = q.y - o.y;
+    const fz = q.z - o.z;
+    const px = dy * fz - dz * fy;
+    const py = dz * fx - dx * fz;
+    const pz = dx * fy - dy * fx;
+    const det = ex * px + ey * py + ez * pz;
+    if (Math.abs(det) < 1e-12) continue;
+    const sx = a.x - o.x;
+    const sy = a.y - o.y;
+    const sz = a.z - o.z;
+    const u = (sx * px + sy * py + sz * pz) / det;
+    if (u < -1e-4 || u > 1 + 1e-4) continue;
+    const gx = sy * ez - sz * ey;
+    const gy = sz * ex - sx * ez;
+    const gz = sx * ey - sy * ex;
+    const w = (dx * gx + dy * gy + dz * gz) / det;
+    if (w < -1e-4 || u + w > 1 + 1e-4) continue;
+    const t = (fx * gx + fy * gy + fz * gz) / det;
+    if (t >= 0 && t <= 1 && t < best) best = t;
+  }
+  if (best === Infinity) return false;
+  CROSSED.t = best;
+  return true;
 }
 
 const tmpHit = new THREE.Vector3();
@@ -1170,7 +1218,7 @@ export function walkCameraCell<B extends VisBuilding>(playerBuilding: B | null, 
   let inside: B | null = playerBuilding;
   let cell = inside ? playerCell : 0;
   let nn = 0;
-  for (const b of buildings) if (Math.abs(b.x - cam.x) < b.radius + 30 && Math.abs(b.z - cam.z) < b.radius + 30) near[nn++] = b;
+  for (const b of buildings) if (Math.abs(b.x - cam.x) < b.roomReach + 30 && Math.abs(b.z - cam.z) < b.roomReach + 30) near[nn++] = b;
   walkFrom.copy(eye);
   let exits = 0;
   for (let hop = 0; hop < 16 && exits < 4; hop++) {
@@ -1185,6 +1233,9 @@ export function walkCameraCell<B extends VisBuilding>(playerBuilding: B | null, 
       const portals = b.model.portals;
       for (let k = 0; k < portals.length; k++) {
         const p = portals[k];
+        // Some are an opening from one side alone (`doorwayFit.ts`): a camera behind somebody who walks past a way out its room goes on behind stays in the room.
+        const shut = b.model.doorways?.shut[k];
+        if (shut && (shut & (inside ? SHUT_INSIDE : SHUT_STREET)) !== 0) continue;
         let exitTo = -1;
         let roomTo = -1;
         const links = p.links;

@@ -27,9 +27,16 @@ export type Action =
   // help panel's key and its place in the table when that panel went (the port's pass 1).
   | 'hideHud'
   | 'inventory'
+  // The Skills window, which is a tab of the inventory too.
+  | 'skills'
+  // The datapad: what the character keeps, its rides, ships and deeds. Held, the ring that calls one of six (`tapHold`).
+  | 'datapad'
+  // The developer's tools: one strip of windows that give anything away, and the class swap.
   | 'spawner'
   | 'freeLook'
   | 'target'
+  // At the controls of a ship whose guns turn: round the seats, from the controls to each gun and back (`src/space/gunSeats.ts`).
+  | 'gunSeat'
   | 'noclip'
   | 'noclipFaster'
   | 'noclipSlower'
@@ -86,6 +93,9 @@ export type Action =
   | 'journal'
   // The map open on its Group tab: who is with you, and the asking. Only while a server holds a group.
   | 'group'
+  // What another player asks of you (into a group, on a trip, to trade), answered while the question stands. Read then alone.
+  | 'answerYes'
+  | 'answerNo'
   // The world editor, on the dev server alone (`src/editor/`): on and off, the free camera's up and down, the cursor
   // freed and taken back (Fly and Point), the library's find box, the body's return point set at the aim, and the world
   // held still. Read only while the editor is on (all but `editor` itself), and never shown in a release.
@@ -168,16 +178,25 @@ export const DEFAULT_BINDINGS: Record<Action, string[]> = {
   saberStyle: ['KeyK'],
   mount: ['KeyE'],
   ship: ['KeyP'],
-  switchClass: ['KeyC'],
+  // The developer's, with no key of its own: taking a weapon in hand swaps the class already, and the developer's tools have a
+  // button for it. Whoever had put it on a key of their own keeps it there.
+  switchClass: [],
   map: ['KeyM'],
   // H, the owner's choice: the help panel's key until that panel went. While the world editor is on H is its key list
   // (`editorKeys`) and this is not read at all. A choice a player kept for the old `help` names nothing now and is
   // dropped on load (`chosenBindings`), as the four old placing keys were.
   hideHud: ['KeyH'],
   inventory: ['KeyI'],
-  spawner: ['KeyB'],
+  skills: ['KeyC'],
+  datapad: ['KeyB'],
+  // F8, which no game key reads. The name is the old spawner's, so whoever had moved the garage and the people to a key of their
+  // own has them, and the rest of the tools, on that key still; B and C are new names, which no old choice speaks of.
+  spawner: ['F8'],
   freeLook: ['AltLeft', 'AltRight'],
   target: ['Tab'],
+  // On the emote wheel's key and shared with it on purpose: at the controls of a ship with guns to sit at, and at one of them,
+  // the key is the seats' and the wheel does not open; everywhere else there is no seat to go to and it is the wheel's.
+  gunSeat: ['KeyG'],
   noclip: ['KeyN'],
   noclipFaster: ['Equal', 'NumpadAdd'],
   noclipSlower: ['Minus', 'NumpadSubtract'],
@@ -255,6 +274,10 @@ export const DEFAULT_BINDINGS: Record<Action, string[]> = {
   // before the roster became a tab of the map; now it is a binding like any other and shows on the
   // Controls page. With no server holding a group it does nothing at all.
   group: ['Period'],
+  // Another player's question, on Y and N: borrowed from the waypoints and noclip rather than spent, and only while a question
+  // stands, when the press is the question's and neither of those hears it (`App.stepAsks`).
+  answerYes: ['KeyY'],
+  answerNo: ['KeyN'],
   // The world editor's keys (the dev server's alone). F2 takes a key nothing reads (SOE's own free camera was
   // Ctrl+Shift+F9 and its free chase camera F2). Up and down borrow E and Space (the mount, the jump and the grapple's
   // boost) and Q and X (the other trigger, the brake, the crouch, the reel-out and noclip's down), every one of which the
@@ -267,7 +290,7 @@ export const DEFAULT_BINDINGS: Record<Action, string[]> = {
   editorSearch: ['Slash'],
   editorBody: ['KeyN'],
   editorHold: ['Pause'],
-  // The editor's editing keys: C the class switch's, V the kneel's and the roll's, the arrows the four emotes', 1 to 6 the
+  // The editor's editing keys: C the Skills window's, V the kneel's and the roll's, the arrows the four emotes', 1 to 6 the
   // ability slots' and G and H the emote wheel's and the hide key's (every one of which the editor mutes while it is on), and
   // Page Up, Page Down, the brackets, the backslash, End, Home and 7 to 9, which nothing else reads. None holds Ctrl.
   editorScale: ['KeyC'],
@@ -294,7 +317,7 @@ export const DEFAULT_BINDINGS: Record<Action, string[]> = {
   editorHot9: ['Digit9'],
   editorGameView: ['KeyG'],
   editorKeys: ['KeyH'],
-  // B, the spawner's (muted while the editor is on): the brush armed and let go.
+  // B, the datapad's (not read while the editor is on): the brush armed and let go.
   editorBrush: ['KeyB'],
   // K, the saber style's (muted while the editor is on): the sculpt brush armed and let go (Map-maker II).
   editorSculpt: ['KeyK'],
@@ -374,6 +397,9 @@ export function controlsActions(dev: boolean): Action[] {
  * fire the one named exception: it is no kit's, and the placing hand mutes it as it mutes a shot.
  */
 export const FIGHT_ACTIONS: readonly Action[] = ['attack', 'altAttack', 'altFire', 'block', 'saberThrow', 'saberStyle', 'slot1', 'slot2', 'slot3', 'slot4', 'slot5', 'slot6', 'grappleFire'];
+
+/** What a body hears whose hands are a ship's (`Player.atControls`): no key held and none pressed. Only what a body's own frame reads is answered. */
+export const NO_KEYS = { held: () => false, pressedAction: () => false } as unknown as Input;
 
 /** The four actions that move: the keys a Ctrl held with is cancelled while the pointer is locked. */
 const MOVE_ACTIONS: readonly Action[] = ['forward', 'back', 'left', 'right'];
@@ -473,6 +499,33 @@ export function takesKeyFrom(action: Action, other: Action, code: string): boole
   return !(DEFAULT_BINDINGS[action].includes(code) && DEFAULT_BINDINGS[other].includes(code));
 }
 
+/** Whether the keyboard is an element's to type into: the game hears no key of it then. */
+export function typesInto(el: unknown): boolean {
+  const t = el as HTMLElement | null;
+  return !!t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable);
+}
+
+/** No lock asked for, and how long one the browser has not answered counts as on its way, in milliseconds (ours). */
+const NO_ASK = -1e9;
+const ASK_LASTS = 2000;
+
+/** The fields nothing is typed into: what such a one does with the keyboard is moved or ticked by the keys `FIELD_MOVES` names. */
+const NOT_TYPED = new Set(['range', 'checkbox', 'radio']);
+const FIELD_MOVES = /^(Arrow|Page|Home|End|Space|Enter|Tab|Numpad)/;
+
+/**
+ * Whether the field that has the keyboard keeps this key from the game. One that is typed into keeps every key, and so does a list,
+ * which goes to an entry by its letters. But a window of a strip says on its way out which key shuts it (`hangStrip` marks it with
+ * `data-strip`), and that has to be true wherever in the window the last click was: so there a key that types nothing (F1 to F24)
+ * is the game's, and over a slider or a tick box a letter is too. Nowhere else: the chat line must not open a window under itself.
+ */
+export function fieldKeeps(t: HTMLElement | null, code: string): boolean {
+  if (!t || !typesInto(t)) return false;
+  if (!t.closest('[data-strip]')) return true;
+  if (/^F\d+$/.test(code)) return false;
+  return !(t.tagName === 'INPUT' && NOT_TYPED.has((t as HTMLInputElement).type)) || FIELD_MOVES.test(code);
+}
+
 export class Input {
   private down = new Set<string>();
   private pressed = new Set<string>();
@@ -500,9 +553,8 @@ export class Input {
     this.canvas = canvas;
     this.loadBindings();
     window.addEventListener('keydown', (e) => {
-      // Typing a name into a field: the field keeps every key, the game sees none of them.
-      const t = e.target as HTMLElement | null;
-      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
+      // Typing a name into a field: the field keeps the key, the game does not see it.
+      if (fieldKeeps(e.target as HTMLElement | null, e.code)) return;
       if (['Space', 'Tab', 'KeyM', 'AltLeft', 'AltRight'].includes(e.code)) e.preventDefault();
       // Ctrl with a move key, or anything with Alt, while the pointer is locked: the browser's save, bookmark and
       // select-all kept out of a crouch-walk, and its Alt shortcuts out of a walk.
@@ -512,7 +564,16 @@ export class Input {
       this.pressed.add(e.code);
     });
     window.addEventListener('keyup', (e) => this.down.delete(e.code));
-    window.addEventListener('blur', () => this.down.clear());
+    window.addEventListener('blur', () => {
+      this.down.clear();
+      this.waiting.clear();
+      this.escape(false);
+    });
+    // Escape, whoever the press is for: heard before anybody who keeps it to himself.
+    window.addEventListener('keydown', (e) => void (e.code === 'Escape' && this.escape(true)), true);
+    window.addEventListener('keyup', (e) => void (e.code === 'Escape' && this.escape(false)), true);
+    // (Where its coming up was never heard, a press of the mouse has it up as well, so that a click on the world always asks.)
+    window.addEventListener('mousedown', () => this.escape(false), true);
     document.addEventListener('mousemove', (e) => {
       if (!this.locked) return;
       this.mouseDX += e.movementX;
@@ -535,41 +596,109 @@ export class Input {
     };
     window.addEventListener('mouseup', sideGuard, true);
     window.addEventListener('auxclick', sideGuard, true);
-    document.addEventListener('pointerlockchange', () => {
-      this.locked = document.pointerLockElement === this.canvas;
-      if (!this.locked) this.down.clear();
-    });
+    document.addEventListener('pointerlockchange', (e) => this.lockChanged(e));
   }
 
+  /**
+   * Whether the last change took away a lock the game really held: the player's own Escape, or a click away to another window.
+   * Neither a lock the game let go of itself nor a change that changed nothing is a loss.
+   */
+  lockLost = false;
   private wantLock = false;
   private lockRetry = 0;
+  /** When the ask still out was made; `NO_ASK` with none out. */
+  private askedAt = NO_ASK;
+  /** The browser said no to the last ask, and it is being asked again now and then. */
+  private refused = false;
+  /** Escape is down, and an ask waits for it to come up: whatever the press shut asks at once, and a browser takes the key's next repeat as the way out of the lock it has just given. */
+  private escaping = false;
+  private waits = false;
+
+  /** Whether an ask is out. One the browser never answers counts for `ASK_LASTS` at most, so that it cannot keep the next from being made. */
+  private get asking(): boolean {
+    return performance.now() - this.askedAt < ASK_LASTS;
+  }
+
+  /** Whether the mouse is on its way: asked for and not refused, so that nothing need tell the player that it is loose. */
+  get coming(): boolean {
+    return !this.refused && (this.asking || (this.waits && this.wantLock));
+  }
 
   /**
    * Take the mouse. A browser refuses a lock asked for right after Escape released one (and
    * while the page is not the active document): the promise rejects rather than throwing, and
    * the ask is repeated a moment later while the game still wants it.
+   *
+   * One ask at a time: a click on the world with the chat line open asks twice, once as the line shuts and once for the click,
+   * and a browser answers the second with a lock change while nothing is locked. And none while Escape is down (`escaping`): the
+   * ask goes out as the key comes up.
    */
   requestLock(): void {
     this.wantLock = true;
-    if (this.locked) return;
+    this.refused = false;
+    this.ask();
+  }
+
+  private ask(): void {
+    if (this.locked || this.asking) return;
+    this.waits = this.escaping;
+    if (this.waits) return;
     window.clearTimeout(this.lockRetry);
+    if (!this.canvas.requestPointerLock) return;
+    this.askedAt = performance.now();
     let p: unknown;
     try {
-      p = this.canvas.requestPointerLock?.();
+      p = this.canvas.requestPointerLock();
     } catch {
-      p = undefined;
+      this.askedAt = NO_ASK;
     }
     (p as Promise<void> | undefined)?.catch(() => {
+      this.askedAt = NO_ASK;
+      this.refused = true;
       this.lockRetry = window.setTimeout(() => {
-        if (this.wantLock && !this.locked) this.requestLock();
+        if (this.wantLock) this.ask();
       }, 1200);
     });
   }
 
+  private escape(down: boolean): void {
+    if (down === this.escaping) return;
+    this.escaping = down;
+    if (!down && this.waits && this.wantLock) this.ask();
+  }
+
+  /**
+   * Let the mouse go. The game stops reading it here and now, so the browser's word of it, a moment later, is no loss; and a
+   * lock still on its way is given back as it arrives (`lockChanged`), which is why this must be said whether or not one is held.
+   */
   releaseLock(): void {
     this.wantLock = false;
     window.clearTimeout(this.lockRetry);
-    if (this.locked) document.exitPointerLock();
+    if (!this.locked) return;
+    this.locked = false;
+    document.exitPointerLock();
+  }
+
+  private lockChanged(e: Event): void {
+    const has = document.pointerLockElement === this.canvas;
+    if (has) {
+      this.askedAt = NO_ASK;
+      this.refused = false;
+      if (!this.wantLock) {
+        // Asked for before something opened over the world, and here now that it has: given back at once. Nobody else hears of
+        // it either, or the window it arrived under would take it for the player's click on the world and shut.
+        this.lockLost = false;
+        e.stopImmediatePropagation();
+        document.exitPointerLock();
+        return;
+      }
+    }
+    this.lockLost = this.locked && !has;
+    this.locked = has;
+    if (!has) {
+      this.down.clear();
+      this.waiting.clear();
+    }
   }
 
   /** Hold or release a key from script, for headless tests that cannot drive real key events at speed. */
@@ -607,6 +736,44 @@ export class Input {
     if (this.muted(action)) return false;
     for (const code of this.bindings[action]) if (this.pressed.has(code)) return true;
     return false;
+  }
+
+  /** The actions whose key went down and may yet be a tap or a hold: when it did (ms; -1 once it has been a hold), and the frame it was last asked in. */
+  private readonly waiting = new Map<Action, { since: number; asked: number }>();
+  private frames = 0;
+  /** The clock a hold is timed by (ms), handed in by a test. */
+  clock: () => number = () => performance.now();
+
+  /**
+   * One key that answers both a tap and a hold, asked once a frame: 'hold' once when it has been down for `seconds`, 'tap' when it was
+   * let go of before. A tap therefore answers as the key goes up. Where nothing is to be held for (`holds` false: a window is up, the
+   * hands are full) the press itself is the tap, as any other key's is, and one going on is given up. Timed by the clock and not by
+   * frames, so a slow frame makes no hold of a tap: a key that went down and up inside one is a tap. Held down as the page or the
+   * pointer goes away, or through a frame that did not ask (a menu came up), it is neither; and so is a muted action.
+   */
+  tapHold(action: Action, seconds: number, holds = true): '' | 'tap' | 'hold' {
+    const pressed = this.pressedAction(action);
+    if (!holds || this.muted(action)) {
+      this.waiting.delete(action);
+      return pressed ? 'tap' : '';
+    }
+    // Nearly every frame ends here, before the clock is asked: a time handed back is a number made.
+    if (!pressed && !this.waiting.has(action)) return '';
+    const now = this.clock();
+    if (pressed) this.waiting.set(action, { since: now, asked: this.frames });
+    const w = this.waiting.get(action)!;
+    if (this.frames - w.asked > 1) {
+      this.waiting.delete(action);
+      return '';
+    }
+    w.asked = this.frames;
+    if (!this.anyDown(action)) {
+      this.waiting.delete(action);
+      return w.since < 0 ? '' : 'tap';
+    }
+    if (w.since < 0 || now - w.since < seconds * 1000) return '';
+    w.since = -1;
+    return 'hold';
   }
 
   /** Actions muted for the rest of this frame (`mute`), and those muted until every key bound to them is up (`muteUntilUp`). */
@@ -732,6 +899,7 @@ export class Input {
   }
 
   endFrame(): void {
+    this.frames++;
     this.pressed.clear();
     this.mouseDX = 0;
     this.mouseDY = 0;

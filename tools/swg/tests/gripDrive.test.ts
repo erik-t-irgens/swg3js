@@ -9,6 +9,7 @@
 // with the switch off nothing of it runs. The view stands where the hull goes, points where the mouse does, and lets go cleanly.
 // Nothing is game data: boxes of the game's sizes, invented ground, round numbers.
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
 import { Physics, RAPIER } from '../../../src/core/physics.ts';
 import { Vehicle, specFor, type DriveInput, type VehicleSpec } from '../../../src/vehicles/vehicle.ts';
@@ -18,6 +19,7 @@ import { GRIP_TUNE, boxFeelers, podFeelers, thinNose, tuneGrip } from '../../../
 import { DRIVE_TUNE } from '../../../src/vehicles/driveModel.ts';
 import { NEAR, newRide } from '../../../src/vehicles/rideModel.ts';
 import { CLOSE_VIEW, LOOK_MOST, easeFovOut, newCloseInput, newClosePlace, newCloseView, newRaceView, newRaceViewOut, releaseRaceView, steadyWay, steerRaceView, stepCloseView, type RaceViewInput } from '../../../src/vehicles/raceView.ts';
+import { STOCK_SHAPE } from '../../../src/vehicles/podShape.ts';
 import { RaceWallSet } from '../../../src/race/raceWalls.ts';
 import { COURSE_TUNE } from '../../../src/race/courseTune.ts';
 import { mendEngines } from '../../../src/vehicles/drivetrain.ts';
@@ -332,7 +334,7 @@ console.log('--- the view');
 }
 {
   const st = newCloseView(), c = newCloseInput(), at = newClosePlace(), open = { clear: () => 1, ground: () => -Infinity };
-  Object.assign(c, { dt: 1 / 60, pod: true, x: 10, z: 20, low: 5, heading: 0, way: 0, turning: 0, bank: 0, pitch: 0, speed: 0, top: 130, cap: 166, gain: 0, boosting: false, dip: 0, landed: 0, scraped: 0, rough: 0, loose: 0, lift: 0, distance: 7, look: Number.NaN });
+  Object.assign(c, { dt: 1 / 60, pod: true, x: 10, z: 20, low: 5, heading: 0, way: 0, turning: 0, bank: 0, pitch: 0, more: 0, speed: 0, top: 130, cap: 166, gain: 0, boosting: false, dip: 0, landed: 0, scraped: 0, rough: 0, loose: 0, lift: 0, wheel: 7, tail: -STOCK_SHAPE.tail, seat: CLOSE_VIEW.pod.seat, stands: CLOSE_VIEW.pod.seat, look: Number.NaN });
   stepCloseView(st, c, Number.NaN, open, at);
   const V = CLOSE_VIEW.pod;
   ok(Math.abs(at.ez - (20 - V.behind * V.back)) < 1e-9 && Math.abs(at.ey - (5 + V.over * V.high + 0.4)) < 1e-9 && at.fov === V.fov, `it stands ${r1(V.behind * V.back)} m behind and ${r1(V.over * V.high + 0.4)} over, ${V.fov} degrees wide`);
@@ -342,10 +344,11 @@ console.log('--- the view');
   for (let k = 0; k < 120; k++) stepCloseView(st, c, 1, open, at);
   ok(Math.abs(Math.atan2(at.tx - at.ex, at.tz - at.ez) - 1) < 0.001, 'it looks where the mouse points');
   const far = at.reach;
-  c.distance = 3.5;
-  stepCloseView(st, c, 1, open, at);
-  ok(Math.abs(at.reach / far - 0.5) < 0.01, 'the wheel brings it in by its own share');
-  c.distance = 7;
+  c.wheel = 3.5;
+  for (let k = 0; k < 120; k++) stepCloseView(st, c, 1, open, at);
+  ok(Math.abs((at.reach + STOCK_SHAPE.tail) / (far + STOCK_SHAPE.tail) - 0.5) < 0.01, 'the wheel brings it in by its own share of what is open behind the tail');
+  c.wheel = 7;
+  for (let k = 0; k < 120; k++) stepCloseView(st, c, 1, open, at);
   c.lift = 0.5;
   stepCloseView(st, c, 1, open, at);
   c.lift = 0;
@@ -356,6 +359,29 @@ console.log('--- the view');
   stepCloseView(st, c, 1, { clear: () => 0.3, ground: () => 30 }, at);
   for (let k = 0; k < 60; k++) stepCloseView(st, c, 1, { clear: () => 0.3, ground: () => at.ey - 0.2 }, at);
   ok(at.reach < far * 0.35, 'a wall behind it brings it in');
+}
+{
+  // A landspeeder: U puts it in racing mode and out of it on the move, and the view goes over to the other place and never there at once.
+  const open = { clear: () => 1, ground: () => -Infinity };
+  for (const hz of [60, 144]) {
+    for (const [what, more, cap] of [['racing mode taken', 0, 100], ['and left', 2.3, 60]] as const) {
+      const st = newCloseView(), c = newCloseInput(), at = newClosePlace();
+      const travels = what === 'racing mode taken';
+      Object.assign(c, { dt: 1 / hz, pod: false, x: 0, z: 0, low: 1, heading: 0, way: 0, turning: 0, bank: 0, pitch: 0, more: travels ? 2.3 : 0, speed: 44, top: 100, cap: travels ? 60 : 100, gain: 0, boosting: false, dip: 0, landed: 0, scraped: 0, rough: 0, loose: 0, lift: 0, wheel: 7, look: Number.NaN });
+      for (let k = 0; k < hz * 3; k++) stepCloseView(st, c, Number.NaN, open, at);
+      const from = { y: at.ey, z: at.ez, fov: at.fov };
+      c.more = more;
+      c.cap = cap;
+      let most = 0;
+      for (let k = 0; k < hz * 3; k++) {
+        const y = at.ey, z = at.ez;
+        stepCloseView(st, c, Number.NaN, open, at);
+        most = Math.max(most, Math.hypot(at.ey - y, at.ez - z));
+      }
+      const all = Math.hypot(at.ey - from.y, at.ez - from.z);
+      ok(all > 1 && most < all * (7 / hz), `${what} at ${hz} frames a second: the view goes ${all.toFixed(2)} m, and never more than ${(most * 100).toFixed(1)} cm of it in a frame`);
+    }
+  }
 }
 tuneRace({ handling: 'lag', chase: 'trail' });
 console.log(`\n${checks} checks`);

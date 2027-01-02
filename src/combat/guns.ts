@@ -354,8 +354,14 @@ const BY_FX: Record<string, GunType> = {
   'bolt:28': 'demp2',
 };
 
+/**
+ * Whether "ion" in a gun's name is read as a word of its own, so that a Retaliation and a Retribution are the plain blasters they are: as
+ * the new gun rules read it, whose switch writes this (`setGunRules` in `gunRules.ts`). The game's own rules read it anywhere in the name.
+ */
+export const GUN_NAMES = { words: false };
+
 /** Which type a gun on the rack is: by its client effect first, its name second, its class last. */
-export function gunTypeFor(def: WeaponDef | null, cls: WeaponClass | 'pistol' | 'carbine' | 'rifle' | 'heavy'): GunType {
+export function gunTypeFor(def: WeaponDef | null, cls: WeaponClass | 'pistol' | 'carbine' | 'rifle' | 'heavy', words = GUN_NAMES.words): GunType {
   const fx = def?.fx;
   if (fx) {
     if (/^projectile_/.test(fx.id)) return 'slug';
@@ -370,8 +376,7 @@ export function gunTypeFor(def: WeaponDef | null, cls: WeaponClass | 'pistol' | 
   if (/bowcaster/.test(s)) return 'bowcaster';
   if (/flechette|scatter|spray|fwg5|shotgun/.test(s)) return 'flechette';
   if (/disruptor|sniper|dlt20|dxr6|laser/.test(s)) return 'disruptor';
-  // ("ion" as a word of its own: a Retaliation and a Retribution are plain blasters.)
-  if (/(^|_)ion(_|$)|demp|stun|electric|shock/.test(s)) return 'demp2';
+  if ((words ? /(^|_)ion(_|$)/ : /ion/).test(s) || /demp|stun|electric|shock/.test(s)) return 'demp2';
   if (/sonic/.test(s)) return 'sonic';
   if (/launcher|rocket|missile/.test(s)) return 'rocket';
   if (/concussion|pulse|particle_beam|cannon/.test(s)) return 'concussion';

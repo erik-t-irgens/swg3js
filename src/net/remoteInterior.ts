@@ -642,6 +642,9 @@ const liveParts: RoomParts = {
     // Its materials are the picture's and are already in the world's sets with their programs built;
     // this is what says so for certain, and costs a lookup a drawable when they are.
     await prepare([copy]);
+    // And what of them is seen from outside, within the picture's own skin.
+    const { cutRooms } = await import('../vehicles/roomCut.ts');
+    await cutRooms(copy, picture.children[0]);
     const rooms = ShipInterior.fromHull(hull, gravity, { cells: def.cells, portals: def.portals });
     if (!rooms) {
       copy.removeFromParent();

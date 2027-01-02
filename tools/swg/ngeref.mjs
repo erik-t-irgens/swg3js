@@ -45,7 +45,7 @@ export const NGE_REF_FORMAT = 2;
 
 /** Where the reference lives: in the checkout, and in every release beside the converter. */
 export const NGE_REF_DIR = fileURLToPath(new URL('./ngeref/', import.meta.url));
-/** The ships' escape hatches, kept in the same folder and written by themselves (`shiphatches.mjs`): no part of the people's reference or its hash. */
+/** The ships' escape hatches and pilots' chairs, kept in the same folder and written by themselves (`shiphatches.mjs`): no part of the people's reference or its hash. */
 export const SHIP_HATCHES_FILE = 'ship-hatches.json';
 
 /** A buildout row's kind as one letter, and back. */

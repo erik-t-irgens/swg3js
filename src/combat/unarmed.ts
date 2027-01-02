@@ -36,7 +36,7 @@ export class Unarmed {
   /** Run the brawl for a frame: the buttons start blows, a blow lands part way through. */
   update(ctx: KitContext): void {
     const { dt, input, player, effects } = ctx;
-    const onFoot = !player.mounted && !player.eva && !player.swimming;
+    const onFoot = !player.driving && !player.eva && !player.swimming;
     if (this.blow) {
       this.blow.at += dt;
       const t = this.blow.at / this.blow.duration;

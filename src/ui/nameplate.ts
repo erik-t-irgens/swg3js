@@ -86,6 +86,31 @@ export function makeProjected(): Projected {
  * Pure arithmetic: no vector is made, nothing is read back off a renderer.
  */
 export function projectPoint(x: number, y: number, z: number, camera: PlateCamera, w: number, h: number, out: Projected): Projected {
+  projectOf(ASK.of(x, y, z), camera, w, h);
+  out.x = ASK.x;
+  out.y = ASK.y;
+  out.behind = ASK.behind;
+  return out;
+}
+
+/** The same through a kept record, for whoever asks every frame and may make no number doing so: which point first (`of`), and the answer in it. */
+export class PlaceAsk implements Projected {
+  px = 0.5;
+  py = 0.5;
+  pz = 0.5;
+  x = 0.5;
+  y = 0.5;
+  behind = false;
+  of(x: number, y: number, z: number): this {
+    this.px = x;
+    this.py = y;
+    this.pz = z;
+    return this;
+  }
+}
+const ASK = new PlaceAsk();
+export function projectOf(out: PlaceAsk, camera: PlateCamera, w: number, h: number): void {
+  const { px: x, py: y, pz: z } = out;
   const v = camera.matrixWorldInverse.elements;
   const p = camera.projectionMatrix.elements;
   const vx = v[0] * x + v[4] * y + v[8] * z + v[12];
@@ -100,7 +125,6 @@ export function projectPoint(x: number, y: number, z: number, camera: PlateCamer
   out.behind = behind;
   out.x = (ndcX * 0.5 + 0.5) * w;
   out.y = (-ndcY * 0.5 + 0.5) * h;
-  return out;
 }
 
 /**

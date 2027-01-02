@@ -32,7 +32,7 @@ const holders = (code: string): Action[] => (Object.keys(DEFAULT_BINDINGS) as Ac
   ok(EDITOR_ACTIONS.every((a) => !controlsActions(false).includes(a)), "and a release's Controls page lists none of them");
   ok(EDITOR_ACTIONS.every((a) => controlsActions(true).includes(a)), "the dev server's lists every one");
   ok(!editorDefaultCodes().some((c) => c === 'ControlLeft' || c === 'ControlRight'), 'no editor default holds Ctrl');
-  ok(EDITOR_MUTES.length === 43, `the editor mutes 43 actions (${EDITOR_MUTES.length})`);
+  ok(EDITOR_MUTES.length === 46 && ['skills', 'datapad', 'spawner'].every((a) => EDITOR_MUTES.includes(a as Action)), `the editor mutes 46 actions (${EDITOR_MUTES.length}), the windows on C, B and F8 among them`);
   ok(EDITOR_MUTES.every((a) => Object.hasOwn(DEFAULT_BINDINGS, a)) && EDITOR_READS.every((a) => Object.hasOwn(DEFAULT_BINDINGS, a)), 'every action it mutes or reads is one the game has');
   ok(!EDITOR_MUTES.some((a) => ['map', 'inventory', 'waypoints', 'journal', 'group', 'debugMenu', 'fastForward', 'forward', 'back', 'left', 'right', 'walk', 'speedUp', 'placeTurn', 'placeLift', 'takeProp', 'putAway', 'placeLayer'].includes(a)), 'the panels, the day\'s fast-forward, the move keys and the hand\'s own keys are kept');
 }
@@ -40,7 +40,7 @@ const holders = (code: string): Action[] => (Object.keys(DEFAULT_BINDINGS) as Ac
 {
   ok(ctrlRule(true) === ALL_ACTIONS && ALL_ACTIONS.length === Object.keys(DEFAULT_BINDINGS).length, 'while Ctrl is held every action is muted for the frame');
   ok(ctrlRule(false).length === 0, 'and none with it up');
-  ok(editorMutes(false) === EDITOR_MUTES && editorMutes(false).includes('attack'), "with the old tabs' hand empty the editor mutes all 43, the attack among them (it read the click first)");
+  ok(editorMutes(false) === EDITOR_MUTES && editorMutes(false).includes('attack'), "with the old tabs' hand empty the editor mutes all 46, the attack among them (it read the click first)");
   const handHeld = editorMutes(true);
   ok(!handHeld.includes('attack') && handHeld.length === EDITOR_MUTES.length - 1 && handHeld.every((a) => EDITOR_MUTES.includes(a)), "with the old tabs' hand holding something the attack is left for its click to put the thing down, and nothing else changes");
   // The next wave's rule (W2, the hand's turn): kept here so it is held from the day it is written; nothing reads it yet.

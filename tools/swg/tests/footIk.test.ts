@@ -1028,7 +1028,7 @@ async function easeApart(Cls: typeof FootIk): Promise<{ w: number; d: number; n:
   ok(/this\.legPose\?\.restore\(\);\n    this\.mixer\.update\(dt\);/.test(rig.replace(/\r/g, '')), 'the rig asks its legs\' hook to put the clip\'s pose back at the top of its update, before its mixer');
   ok(player.includes('    this.placeVisual();\r\n    this.placeFeet(dt);') || player.includes('    this.placeVisual();\n    this.placeFeet(dt);'), 'the player places its feet after the figure is placed, last of its update');
   ok(player.includes('this.feet.step(rig, this.physics.world, room ? this.roomInverse.copy(roomFrame(room)).invert() : null);'), 'and aboard a ship\'s rooms in the rooms\' own frame');
-  ok((player.match(/this\.feetOff\(\);/g) ?? []).length === 5, 'and every branch off the feet (the ragdoll, the editor\'s flight, riding, noclip, adrift) lets them go');
+  ok((player.match(/this\.feetOff\(\);/g) ?? []).length === 6, 'and every branch off the feet (the ragdoll, the editor\'s flight, riding, noclip, adrift, a pilot\'s chair) lets them go');
   ok(peers.includes('if (rig) r.feet.undrop(rig);') && peers.includes('r.feet.step(rig, fw, null);'), 'another player\'s figure takes last frame\'s drop off before anything writes its root, and its feet are placed after every placement pass');
 }
 

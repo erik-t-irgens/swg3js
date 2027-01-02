@@ -6,8 +6,8 @@
 // because the wardrobe panel can still be shown here by hand.
 //
 // There is no class to choose (the port's pass 1, the owner's word): a character is made with the
-// Jedi kit (`App.finishCreation`), and C still switches the kit for testing until the progression
-// replaces the classes.
+// Jedi kit (`App.finishCreation`), and the developer's tools switch the kit for testing until the
+// progression replaces the classes.
 import { PLANETS } from '../data/planets';
 
 export class CreatorBar {

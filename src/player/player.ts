@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { ClassId, Resource } from '../combat/kit';
 import type { ThirdPersonCamera } from '../core/camera';
-import type { Input } from '../core/input';
+import { NO_KEYS, type Input } from '../core/input.ts';
 import { Group, groups, PLAYER_SOLVER, RAPIER, type Physics } from '../core/physics';
 import { markActor } from '../world/portalRender';
 import type { Vehicle } from '../vehicles/vehicle';
@@ -801,8 +801,20 @@ export class Player {
    * whichever frame the one in hand keeps its physics in.
    */
   aboard: WalkableRoom | null = null;
-  /** The ship flown from inside its rooms (standing at its controls, still aboard). */
+  /** The ship flown from inside its rooms (at its controls, still aboard). */
   piloting: Vehicle | null = null;
+  /**
+   * Whether the body is held at a ship's controls, in the pilot's chair or standing where the rooms have none. The keys are the
+   * ship's then, and the click that fires its guns is one the body would swing or shoot by, so whoever reads a key for the body
+   * asks here first: it turns, walks, jumps and fights with nothing, and uses no power, until the controls are let go of.
+   */
+  get atControls(): boolean {
+    return this.piloting !== null;
+  }
+  /** Whether the body's hands have something to steer, a mount's reins or a ship's controls: it is not on its own feet. */
+  get driving(): boolean {
+    return this.mounted !== null || this.atControls;
+  }
   /** Set by the App each frame: the view is inside the cockpit (first person, seated in a ship), so the body rises no more than the collar allows. */
   firstPersonSeat = false;
   /** What the last seating did, for __debug.cockpit: the eyes over the pelvis by the clip, the lift applied, the clip measured. */
@@ -1253,6 +1265,7 @@ export class Player {
     this.worldBody = null;
     this.aboard = null;
     this.piloting = null;
+    this.controlsOf = null;
   }
 
   /** Where the figure stands in the world: `pos` itself, or, aboard a ship, `pos` carried through the hull's transform. */
@@ -1747,8 +1760,13 @@ export class Player {
     this.body.setEnabled(true);
     this.body.setTranslation({ x: p.x, y: p.y, z: p.z }, true);
     this.group.position.copy(p);
-    // The feedback round, items 3 and 4: stood up fresh on its feet, standing (under 'lying' a prone body gets up, since its
-    // lying capsule was never asked for room here; with both switches off the shape never wrote the collider).
+    this.standTall(p);
+  }
+
+  /** The feedback round, items 3 and 4: a body put somewhere stands there at its full height, its capsule with it. */
+  private standTall(p: THREE.Vector3): void {
+    // (Under 'lying' a prone body gets up, since its lying capsule was never asked for room here; with both switches off the
+    // shape never wrote the collider.)
     if (shapeRulesOn()) {
       if (MOVE_TUNE.proneShape === 'lying') this.prone = false;
       if (this.shape.kind === LYING || this.shape.tall !== STAND_TALL) this.shape.writeUpright(this.collider, p.x, p.y, p.z, STAND_TALL);
@@ -3050,9 +3068,9 @@ export class Player {
     this.grounded = true;
   }
 
-  /** The riding loop's branch for the vehicle ridden (its rider pose's), or null for the plain default. Resolved once per vehicle and rig. */
+  /** The riding loop's branch for what the body sits in (its rider pose's), or null for the plain default. Resolved once per vehicle and rig. */
   private seatedClip(): string | null {
-    const v = this.mounted, rig = this.rig;
+    const v = this.sitting, rig = this.rig;
     if (!v || !rig) return null;
     if (v !== this.seatedClipOf || rig !== this.seatedClipRig) {
       const clip = rig.variant('loop_riding', v.riderPose ?? `vehicle_${v.spec.id.replace(/^pv_/, '')}`);
@@ -3061,6 +3079,72 @@ export class Player {
       this.seatedClipRig = rig;
     }
     return this.seatedClipName;
+  }
+
+  /** The ship whose controls the body had on the last frame, until it has got up from them or left the ship. */
+  private controlsOf: Vehicle | null = null;
+  /** What the body sits in: the vehicle ridden, or the ship flown from the pilot's chair in its rooms (`ShipInterior.pilotSeat`). */
+  private get sitting(): Vehicle | null {
+    return this.mounted ?? (this.aboard?.pilotSeat ? this.controlsOf : null);
+  }
+
+  /**
+   * The body at a ship's controls, every frame it has them, chair or none: its hands are empty, so a blade lit there by whatever way
+   * goes out again. On the first, whatever it was in the middle of is over too, and it is up on its feet.
+   */
+  private holdAtControls(ship: Vehicle): void {
+    if (this.grapple.out) this.grapple.letGo('mount');
+    this.thrown.cancel();
+    if (this.saberOn) this.toggleSaber();
+    if (this.controlsOf === ship) return;
+    this.controlsOf = ship;
+    this.saber.holster();
+    this.swing = -1;
+    this.sinceShot = Infinity;
+    this.rig?.stopOverride();
+    this.jka.reset();
+    this.anim.drop();
+    this.resetFeet();
+    this.vel.set(0, 0, 0);
+    this.torsoTwist = 0;
+    this.aimTwist = 0;
+    this.prone = false;
+    this.kneeling = false;
+    this.crouching = false;
+    this.standTall(this.pos);
+  }
+
+  /**
+   * A frame at the controls of a ship with rooms, sat in its pilot's chair: the hips on the chair's own point, as a rider's are on a
+   * vehicle's, in the pose a fighter's pilot has.
+   */
+  private sitAtControls(dt: number, seat: { readonly hips: THREE.Vector3; readonly heading: number }): void {
+    this.loco.idle(dt, this.staminaPool);
+    this.slope.reset();
+    this.feetOff();
+    this.rig?.stopOverride();
+    this.vel.set(0, 0, 0);
+    this.grounded = true;
+    this.heading = seat.heading;
+    const clip = this.seatedClip();
+    const root = clip ? this.rig?.rootOffset(clip, seatOffset) : null;
+    if (!root) seatOffset.fromArray(SEATED_PELVIS_FALLBACK).multiplyScalar(this.rig ? this.rig.root.scale.y : 1);
+    this.pos.copy(seat.hips).sub(seatOffset.applyAxisAngle(UP_AXIS, seat.heading));
+    this.body.setNextKinematicTranslation(this.pos);
+    this.updateBlades();
+    this.animateSeated();
+    this.animateRig(dt, 0, false);
+    this.placeVisual();
+  }
+
+  /** The controls let go of: up out of the chair, onto the floor they are taken from; where there is none the body stands there already. */
+  private riseFromControls(): void {
+    const spot = this.aboard?.pilotSeat ? this.aboard.pilotSpot : null;
+    this.controlsOf = null;
+    if (!spot) return;
+    this.pos.copy(spot);
+    this.body.setTranslation(this.pos, true);
+    this.resetFeet();
   }
 
   /** Pin the model to the speeder seat. Call after the speeder has updated. */
@@ -3177,8 +3261,8 @@ export class Player {
     }
     // The thrown fall's impact holds the keys until it has played out (the game mutes them from `impactLocked`).
     this.anim.tick(dt);
-    this.blocking = this.classId === 'jedi' && this.saberOn && input.held('block') && !this.mounted && !this.noclip && !this.fists;
-    this.aiming = this.classId === 'bounty_hunter' && input.held('altAttack') && !this.mounted && !this.noclip && !this.swimming && !this.fists;
+    this.blocking = this.classId === 'jedi' && this.saberOn && input.held('block') && !this.driving && !this.noclip && !this.fists;
+    this.aiming = this.classId === 'bounty_hunter' && input.held('altAttack') && !this.driving && !this.noclip && !this.swimming && !this.fists;
     this.sinceShot += dt;
     cam.aim = this.aiming;
     const fighting = this.swing >= 0 || this.saber.busy || this.thrown.inFlight || this.jka.inSpecialJump || this.jka.rolling || this.fistsBusy;
@@ -3229,6 +3313,16 @@ export class Player {
     }
     this.eva = false;
 
+    // At a ship's controls the body is held: sat in the pilot's chair where its rooms have one, else standing where it is (below);
+    // and up from them once they are let go of.
+    if (this.piloting) this.holdAtControls(this.piloting);
+    else if (this.controlsOf) this.riseFromControls();
+    const chair = this.piloting ? this.aboard?.pilotSeat : null;
+    if (chair) {
+      this.sitAtControls(dt, chair);
+      return;
+    }
+
     // Climbing II, phase 3: on a bar (`BarSwing`), the swing has the body in place of the movement. Never under `climb.bars`
     // 'off', where nothing ever holds.
     if (this.bar.holding) {
@@ -3271,8 +3365,9 @@ export class Player {
 
     let mx = 0;
     let mz = 0;
-    // At a ship's controls the keys fly the ship; the figure stands where it is.
-    const atControls = !!this.piloting;
+    // At a ship's controls the keys fly the ship; the figure stands where it is, and nothing below hears one.
+    const atControls = this.atControls;
+    if (atControls) input = NO_KEYS;
     if (!atControls) {
       if (input.held('forward')) mz += 1;
       if (input.held('back')) mz -= 1;
@@ -3903,7 +3998,10 @@ export class Player {
     this.loco.face(locoFaces);
     this.aimBodyNow = 0;
     let legsOffset = 0;
-    if (this.lockedHeading) {
+    if (atControls) {
+      // The way the ship points, in the frame of its rooms, wherever the view looks.
+      this.heading = 0;
+    } else if (this.lockedHeading) {
       this.heading = Math.atan2(this.lockedHeading.x, this.lockedHeading.z);
     } else if (cam.firstPerson) {
       // Seen from the eyes, the body turns with the view at once: a lag would show the shoulders
@@ -5514,7 +5612,7 @@ export class Player {
     // fade to and from standing (a strafe's hips stand turned, and taken off the torso in one frame the turn swung an
     // aimed barrel off the crosshair at every start and stop); at once, as it always was, without the classes.
     rig.steadyEase = this.loco.on ? LOCO_TUNE.fade.idle : 0;
-    if (this.mounted) {
+    if (this.sitting) {
       // Seated the way the game seats a rider on this vehicle: its rider pose's branch of the
       // riding loop (a speeder bike's crouch, a landspeeder's seat, the hover chair, the pilot's chair), else the default saddle.
       rig.prefer('seated', this.seatedClip());
@@ -5611,7 +5709,7 @@ export class Player {
     this.group.updateMatrixWorld(true);
     // Always called: with no twist it puts the spine's clip pose back.
     // With a blaster up the torso also tilts to where the camera looks, so the barrel follows the crosshair.
-    const gunUp = this.classId === 'bounty_hunter' && !this.prone && !this.swimming && !this.mounted && !this.fists && (this.aiming || this.gunReady);
+    const gunUp = this.classId === 'bounty_hunter' && !this.prone && !this.swimming && !this.driving && !this.fists && (this.aiming || this.gunReady);
     const wantedPitch = gunUp ? -Math.asin(THREE.MathUtils.clamp(this.lookDir.y, -1, 1)) : 0;
     this.torsoPitch += (wantedPitch - this.torsoPitch) * Math.min(1, dt * 10);
     // Aiming standing (not crouched, kneeling or prone) the torso also turns right by the tuned angle, since the
@@ -5634,8 +5732,8 @@ export class Player {
     // stand turned by just now (`aimBodyNow`), up to its wider limit, so the two always add up to the correction and
     // the barrel holds through every start and stop; without them the spine's share is the game's own, as before.
     const spineFix = this.loco.on && gunUp ? THREE.MathUtils.clamp(this.aimFix.yaw - this.aimBodyNow, -wideSpine, wideSpine) : THREE.MathUtils.clamp(this.aimFix.yaw, -this.aimSpineMax, this.aimSpineMax);
-    // Seated, the spine keeps the clip's own pose: no view-following twist or aim tilt carried over from on foot.
-    const straight = wholeJka || !!this.mounted;
+    // Seated or at a ship's controls, the spine keeps the clip's own pose: no view-following twist or aim tilt carried over from on foot.
+    const straight = wholeJka || this.driving;
     // The feedback round, item 4: past the crouch's own height the spine bends forward (`duckBend` at the deepest duck) and
     // the neck with it (`duckNeck`), laid after the mixer, put back before its next update; the first-person eye reads the head.
     const duckBend = ducks && !straight ? this.shape.bend : 0;
@@ -5664,7 +5762,7 @@ export class Player {
     if (roll !== 0) gripQ.premultiply(rollQ.setFromAxisAngle(forearmAxis.copy(this.forearm2), roll));
     this.parts.saber2.quaternion.slerpQuaternions(this.saber2Q.swg, gripQ, this.gripBlend);
 
-    if (this.mounted) {
+    if (this.sitting) {
       // The riding and sitting clips pose the whole arm themselves -- every species' rig carries 45 of
       // them, each authoring the shoulder, the elbow and the hand on the bars, the yoke or the reins.
       // Both arms used to be aimed straight ahead here on top of them, left over from the placeholder

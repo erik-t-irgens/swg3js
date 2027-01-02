@@ -871,19 +871,29 @@ export class CharacterRig {
   }
 
   /**
-   * Where a clip puts the skeleton's root at its first frame, in the rig's own frame (a riding
-   * clip's is the pelvis over the vehicle's origin: a speeder bike's 1.16 m up, a chair's 0.5 m).
+   * Where a clip puts the skeleton's root at its first frame, in the frame the rig hangs in (the figure's, its scale and height
+   * slider included, as `seatedPoints`): a riding clip's is the pelvis over the vehicle's origin, a speeder bike's 1.16 m up, a
+   * chair's 0.5 m, and on Anakin's pod 12 m off, where a tall pilot's tenth more is over a metre (a gunship's pilot, 8 m).
    * Null when the rig lacks the clip or the clip leaves the root where the bind pose has it.
    */
   rootOffset(clip: string, out: THREE.Vector3): THREE.Vector3 | null {
     const a = this.actions.get(clip);
     if (!a) return null;
+    // (Looked up in the clip once: a rider asks every frame.)
+    let at = this.rootFirst.get(a);
+    if (at === undefined) {
+      at = this.firstRoot(a);
+      this.rootFirst.set(a, at);
+    }
+    return at ? out.copy(at).multiply(this.root.scale) : null;
+  }
+  private readonly rootFirst = new Map<THREE.AnimationAction, THREE.Vector3 | null>();
+  private firstRoot(a: THREE.AnimationAction): THREE.Vector3 | null {
     let root: THREE.Bone | null = null;
     for (const b of this.bones.values()) if (!(b.parent instanceof THREE.Bone)) { root = b; break; }
     if (!root) return null;
     const track = a.getClip().tracks.find((t) => t.name === `${root!.name}.position`);
-    if (!track || track.values.length < 3) return null;
-    return out.set(track.values[0], track.values[1], track.values[2]).multiplyScalar(this.scale);
+    return track && track.values.length >= 3 ? new THREE.Vector3(track.values[0], track.values[1], track.values[2]) : null;
   }
 
   /**

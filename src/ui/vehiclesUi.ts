@@ -2,7 +2,7 @@
 // flew them), with a button to stand one beside you, and a way to try a model as another kind. Under each
 // skinned pod, the engines it is spawned on: its own, or any other skinned pod's (a pod put together from
 // parts, src/vehicles/podHybrid.ts), kept in this browser.
-import { SPAWNER_TABS, tabStrip, wireTabs } from './tabs';
+import { TOOL_TABS, tabStrip, wireTabs } from './tabs';
 import { answers, GroupState, chipsHtml, escapeHtml, groupHtml, sectionHtml, spawnRow, searchWords } from './catalogue';
 import { GARAGE_PARTS, GARAGE_SHELVES, byShelfOrder, shelfOf } from '../vehicles/garageNames.ts';
 import { OURS_NOTE } from './giveModel';
@@ -62,6 +62,9 @@ export class VehiclesUi {
   open = false;
   /** A click on another tab: the game swaps the panels. */
   onTab: (id: string) => void = () => {};
+  /** "Keep in my datapad" on a row: the def, and the engines chosen for it; and whether one of it is kept already. */
+  onKeep: (def: VehicleDef, engines?: string) => void = () => {};
+  isKept: (def: VehicleDef, engines?: string) => boolean = () => false;
   /** A ship's edit button (or a painted speeder's paint button): the game opens its edit page (components, droid and paint; a speeder's paint alone). */
   onEdit: (def: VehicleDef) => void = () => {};
 
@@ -88,11 +91,11 @@ export class VehiclesUi {
     this.root.innerHTML = `
       <div class="wardrobe-panel">
         <div class="wardrobe-header">
-          ${tabStrip(SPAWNER_TABS, 'garage')}
+          ${tabStrip(TOOL_TABS, 'garage')}
           <span class="count"></span>
           <input class="find" placeholder="find a ship, vehicle or animal" spellcheck="false" />
           <button class="clear" title="take away everything stood from here">Remove all</button>
-          <button class="close">Close <b>B</b></button>
+          <button class="close">Close</button>
           <div class="mob-chips"></div>
         </div>
         <div class="wardrobe-main"><div class="wardrobe-body weapons-body"></div></div>
@@ -173,6 +176,14 @@ export class VehiclesUi {
         if (def) this.onSpawn(def, undefined, this.enginesFor(def.id) || undefined);
       });
     }
+    for (const b of this.body.querySelectorAll<HTMLButtonElement>('button[data-keep]')) {
+      b.addEventListener('click', () => {
+        const def = g.vehicles.find((v) => v.id === b.dataset.keep);
+        if (!def) return;
+        this.onKeep(def, this.enginesFor(def.id) || undefined);
+        this.keepWords(b, def);
+      });
+    }
     for (const sel of this.body.querySelectorAll<HTMLSelectElement>('select[data-engines]')) {
       sel.addEventListener('change', () => {
         const id = sel.dataset.engines ?? '';
@@ -206,15 +217,23 @@ export class VehiclesUi {
     const edit = v.kind === 'ship' && v.fit ? `<button data-edit="${id}" title="its components, droid and paint">fit &amp; paint</button>` : v.fit?.paint ? `<button data-edit="${id}" title="its colours">paint</button>` : '';
     // A skinned pod's engines: its own, or any other skinned pod's, by the name the garage gives it.
     const mine = this.enginesFor(v.id);
+    const kept = this.isKept(v, mine || undefined);
+    const keep = `<button data-keep="${id}" title="keep one in your datapad"${kept ? ' disabled' : ''}>${kept ? 'Kept' : 'Keep'}</button>`;
     const engines = isHalf(v) && halves.length > 1 ? `<select data-engines="${id}" title="the engines it is spawned on"><option value="">its own engines</option>${halves.filter((o) => o.id !== v.id).map((o) => `<option value="${o.id}"${o.id === mine ? ' selected' : ''}>engines of ${escapeHtml(o.label)}</option>`).join('')}</select>` : '';
     return spawnRow({
       title: v.ours ? `${v.id}\n${OURS_NOTE}` : v.id,
       name: v.label,
       note: rowNote(v),
       main: `<button data-id="${id}" title="stand one beside you">Spawn</button>`,
-      more: `${edit}<select data-id="${id}" title="stand it to handle as another kind"><option value="">as…</option>${other}</select>`,
+      more: `${keep}${edit}<select data-id="${id}" title="stand it to handle as another kind"><option value="">as…</option>${other}</select>`,
       below: engines,
     });
+  }
+
+  private keepWords(b: HTMLButtonElement, def: VehicleDef): void {
+    const kept = this.isKept(def, this.enginesFor(def.id) || undefined);
+    b.textContent = kept ? 'Kept' : 'Keep';
+    b.disabled = kept;
   }
 
   /** The engines chosen for a skinned pod in this browser ('' for its own), kept only while that pod is still a skinned pod of this garage. */

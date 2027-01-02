@@ -461,7 +461,7 @@ function driveRound(r: ReturnType<typeof runOf>, pts: { x: number; z: number }[]
   ok(
     /const raced = runKindFor\(t, v\.spec\.kind\);\s*if \(!raced\.kind\) return raced\.why;\s*const kind = raced\.kind;/.test(main) &&
       /new RaceRun\(t, world, kind, def\.id, /.test(main) &&
-      /const at = putBackSpawn\(run, this\.courseFloor\(pre\.x, pre\.z\)\);\s*const v = await this\.world\.spawnVehicle\(def, new THREE\.Vector3\(at\.x, at\.y, at\.z\), at\.heading, at\.kind, true, this\.fitFor\(def\)\);/.test(main) &&
+      /const at = putBackSpawn\(run, this\.courseFloor\(pre\.x, pre\.z\)\);\s*\/\/[^\n]*\s*const own = this\.own\.racedThing;\s*const v = await this\.world\.spawnVehicle\(def, new THREE\.Vector3\(at\.x, at\.y, at\.z\), at\.heading, at\.kind, true, this\.fitFor\(def, own\)\);/.test(main) &&
       /const out = runBestOf\(c\.raceBest, run, got, levels, Date\.now\(\)\);/.test(main),
     "the game asks these very rules with the kind the vehicle was spawned as: its run, its put-back's spawn and its best",
   );

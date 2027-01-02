@@ -376,4 +376,14 @@ console.info = () => {};
 }
 console.info = info;
 
+// ---- where a clip's first frame has the root, which a seat that names the hips takes off ----------------------------------------
+{
+  const hips = new THREE.Bone();
+  hips.name = 'root';
+  const long = new THREE.AnimationClip('loop_riding:long', 1, [new THREE.VectorKeyframeTrack('root.position', [0, 1], [0, 4, 6, 0, 4, 6])]);
+  const rig = CharacterRig.fromCharacter({ group: new THREE.Group().add(hips), clips: [long] } as never);
+  const told = [1, 1.25, 0.75].map((size) => (rig.root.scale.setScalar(size), rig.rootOffset(long.name, new THREE.Vector3())!.toArray().join()));
+  ok(told.join(' ') === '0,4,6 0,5,7.5 0,3,4.5', `it is told at the size the figure is drawn at, its height and all (${told.join(' | ')})`);
+}
+
 console.log(`\n${checks} checks passed`);

@@ -11,13 +11,17 @@
  * The hulls that need it, by the name their model is saved under: the box the window lies in, in the converted model's own
  * space (metres, X to the left, Z to the nose), how dark its paint is (the greatest of a texel's three colours, 0 to 255), and
  * a place on the picture in each of its panes (shares of the picture's width and height; the two sides of a hull share one).
- * Only the patch of paint round such a place is a pane: the shade under a hull's edge can be as black as a window.
+ * Only the patch of paint round such a place is a pane: the shade under a hull's edge can be as black as a window. Where the seams
+ * of the metal are as dark as the panes, and would join them, `blue` is how much more blue than red a texel of the paint has; where its edge is
+ * ragged, `smooth` is how far the outline may run from it, in texels.
  */
 export const PAINTED_WINDOWS = {
   // The black canopy alone: the metal at its edge begins at 110, the paint ends near 60.
   naboo_starfighter_base: { min: [-0.6, 0.42, 1.08], max: [0.6, 1.4, 2.72], dark: 80, panes: [[0.633, 0.867]] },
   // Five panes a side between painted bars: the bars from 55 up, the black under 12, the shade beside the canopy from 14.
   vwing_body: { min: [-0.45, 1.15, 0.45], max: [0.45, 2.2, 1.98], dark: 20, panes: [[0.791, 0.467], [0.84, 0.504], [0.867, 0.426], [0.814, 0.594], [0.846, 0.574]] },
+  // The T-47 among the speeders: grey-blue panes among grey metal, four a side, one on top, one before and one behind.
+  snowspeeder: { min: [-1.3, 1.7, -1.3], max: [0.95, 2.7, 3.6], dark: 140, blue: 7, smooth: 2, panes: [[0.64, 0.039], [0.708, 0.039], [0.786, 0.039], [0.563, 0.021], [0.852, 0.142], [0.676, 0.393], [0.816, 0.41]] },
 };
 
 /** A brighter spot of fewer texels than this inside a pane is a speck of dirt on it, and goes with it. */
@@ -31,9 +35,10 @@ const SAME_M = 1e-4;
 
 /**
  * The outline of the dark paint inside a box of a repeating picture (texels, `x1` and `y1` not reached), as closed rings of
- * points: the places between two texels' middles where the paint crosses `dark`. Only patches holding one of `panes` count.
+ * points: the places between two texels' middles where the paint crosses `dark` (and `blue`, where a row has it). Only patches
+ * holding one of `panes` count.
  */
-export function paintOutline(picture, box, dark, panes) {
+export function paintOutline(picture, box, dark, panes, { blue = null, smooth = SMOOTH } = {}) {
   const [x0, y0] = box;
   const w = box[2] - x0 + 2;
   const h = box[3] - y0 + 2;
@@ -41,7 +46,9 @@ export function paintOutline(picture, box, dark, panes) {
     const u = (((x0 - 1 + x) % picture.width) + picture.width) % picture.width;
     const v = (((y0 - 1 + y) % picture.height) + picture.height) % picture.height;
     const i = 4 * (v * picture.width + u);
-    return Math.max(picture.rgba[i], picture.rgba[i + 1], picture.rgba[i + 2]);
+    const lit = Math.max(picture.rgba[i], picture.rgba[i + 1], picture.rgba[i + 2]);
+    // A texel not blue enough counts as far over the edge as it lacks.
+    return blue === null ? lit : Math.max(lit, dark + blue - (picture.rgba[i + 2] - picture.rgba[i]));
   };
   // The field: how much darker than the edge each texel is, above nought inside. The box's rim is outside, so every ring closes.
   const field = new Float64Array(w * h);
@@ -114,14 +121,14 @@ export function paintOutline(picture, box, dark, panes) {
       next.delete(k);
       k = to;
     }
-    const slim = slimmed(ring);
+    const slim = slimmed(ring, smooth);
     if (slim.length > 2) rings.push(slim);
   }
   return rings;
 }
 
-/** A closed ring without the points that lie within SMOOTH of the line past them (Douglas and Peucker's way, from the ring's two farthest points). */
-function slimmed(ring) {
+/** A closed ring without the points that lie within `smooth` of the line past them (Douglas and Peucker's way, from the ring's two farthest points). */
+function slimmed(ring, smooth) {
   let far = 0;
   let most = -1;
   for (let i = 1; i < ring.length; i++) {
@@ -133,7 +140,7 @@ function slimmed(ring) {
   }
   const half = (a, b) => {
     // The points from a to b, b left out.
-    let worst = SMOOTH;
+    let worst = smooth;
     let split = -1;
     const [ax, ay] = ring[a % ring.length];
     const [bx, by] = ring[b % ring.length];
@@ -280,7 +287,7 @@ export function cutPaintedWindows(groups, row, picture, { flipX = true } = {}) {
         }
       }
       if (!taken.length) return;
-      const rings = paintOutline(pic, [Math.floor(box[0]) - 2, Math.floor(box[1]) - 2, Math.ceil(box[2]) + 2, Math.ceil(box[3]) + 2], row.dark, row.panes);
+      const rings = paintOutline(pic, [Math.floor(box[0]) - 2, Math.floor(box[1]) - 2, Math.ceil(box[2]) + 2, Math.ceil(box[3]) + 2], row.dark, row.panes, row);
       const lines = rings.flatMap((ring) => ring.map((p, i) => [...p, ...ring[(i + 1) % ring.length]]));
       for (const t of taken) {
         const v = [0, 1, 2].map((k) => prim.indices[3 * t + k]);

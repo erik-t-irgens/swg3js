@@ -11,7 +11,11 @@
 // Senses are flyShip's: +X the ship's left, +Y up, +Z the nose; stick x > 0 turns right, stick y > 0 noses down;
 // spin.x > 0 noses down, spin.y > 0 swings left, spin.z > 0 rolls right.
 //
-// INVENTED, every dial of it. Pure: no three, no rapier, no DOM; the step allocates nothing.
+// INVENTED, every dial of it. Pure: no three, no rapier, no DOM. `stepFlightOf` makes nothing: a number handed to a call the
+// compiler did not build into its caller, or back from one, is a number made, so what its parts hand one another goes through the
+// kept records below, and the plain forms beside them (`liftAt`, `stepFlight`) are for whoever isn't stepped every frame.
+
+import { Kept3, KeptTurn } from '../core/keptRecords.ts';
 
 export interface V3 { x: number; y: number; z: number }
 export interface Q4 { x: number; y: number; z: number; w: number }
@@ -73,33 +77,85 @@ const CN = [-1.256, -1.035, -0.725, -0.248, 0.096, 0.408, 0.759, 1.115, 1.418, 1
 const CY = [0, 0.097, 0.209, 0.313, 0.429, 0.525, 0.631];
 const DEG = Math.PI / 180;
 
+/** (Where a branch seldom runs it is written out by `Math`'s own two: `rideModel.ts`'s says why.) */
 const clamp = (v: number, a: number, b: number): number => (v < a ? a : v > b ? b : v);
-const ramp = (a: number, b: number, v: number): number => {
-  const t = clamp((v - a) / (b - a), 0, 1);
-  return t * t * (3 - 2 * t);
-};
-function read(t: readonly number[], at: number): number {
+
+/** A length, reckoned to the last bit as `Math.hypot` reckons it, which hands back a number made: of `x`, `y`, `z`, into `out`. */
+class Length extends Kept3 {
+  out = 0.5;
+}
+export const LEN = new Length();
+export function long(): void {
+  const x = Math.abs(LEN.x), y = Math.abs(LEN.y), z = Math.abs(LEN.z);
+  const most = Math.max(x, y, z);
+  if (most === 0) {
+    LEN.out = 0;
+    return;
+  }
+  const p = (x / most) * (x / most), q = (y / most) * (y / most), r = z / most;
+  const sum = p + q;
+  LEN.out = Math.sqrt(sum + (r * r - (sum - p - q))) * most;
+}
+
+/** The same of `x` and `y` alone. */
+export function flat(): void {
+  const x = Math.abs(LEN.x), y = Math.abs(LEN.y);
+  const most = Math.max(x, y);
+  LEN.out = most === 0 ? 0 : Math.sqrt((x / most) * (x / most) + (y / most) * (y / most)) * most;
+}
+
+/** An angle (rad), how much of what a wing gives upward the side gives, and the force there. */
+const AT = { a: 0.5, share: 0.5, out: 0.5 };
+/** A table read at `AT.a`, its steps counted from the table's start. */
+function read(t: readonly number[]): void {
+  const at = AT.a;
   const i = clamp(Math.floor(at), 0, t.length - 2);
-  return t[i] + (t[i + 1] - t[i]) * clamp(at - i, 0, 1);
+  AT.out = t[i] + (t[i + 1] - t[i]) * clamp(at - i, 0, 1);
+}
+function lift(): void {
+  const d = AT.a / DEG;
+  if (d >= -20 && d <= 90) {
+    AT.a = d / 5 + 4;
+    read(CN);
+    return;
+  }
+  AT.a = (d > 90 ? 180 - d : d < -90 ? 180 + d : -d) / 5 + 4;
+  read(CN);
+  if (d < -20) AT.out = -AT.out;
 }
 /** Lift across the nose at an angle of attack (rad), any angle. */
 export function liftAt(a: number): number {
-  const d = a / DEG;
-  if (d > 90) return read(CN, (180 - d) / 5 + 4);
-  if (d < -20) return -read(CN, (d < -90 ? 180 + d : -d) / 5 + 4);
-  return read(CN, d / 5 + 4);
+  AT.a = a;
+  lift();
+  return AT.out;
+}
+function pushed(): void {
+  const e = AT.a / DEG;
+  const d = Math.abs(e);
+  AT.a = (d > 90 ? 180 - d : e < -20 ? d : e) / 5 + 4;
+  read(CX);
+  if (d > 90) AT.out = -AT.out;
 }
 /** Push along the nose at an angle of attack (rad), less than nought being drag. */
 export function pushAt(a: number): number {
-  const d = Math.abs(a / DEG);
-  if (d > 90) return -read(CX, (180 - d) / 5 + 4);
-  return a / DEG < -20 ? read(CX, d / 5 + 4) : read(CX, a / DEG / 5 + 4);
+  AT.a = a;
+  pushed();
+  return AT.out;
+}
+function side(): void {
+  const s = AT.a;
+  const d = Math.abs(s / DEG);
+  if (d <= 30) {
+    AT.a = d / 5;
+    read(CY);
+  } else AT.out = 0.631 + 0.7 * (Math.sin(Math.min(d, 180 - d) * DEG) - 0.5);
+  if (s < 0) AT.out = -AT.out;
 }
 /** Push sideways at a sideslip (rad): the tunnel's to 30 degrees, a flat side's past it. */
 export function sideAt(s: number): number {
-  const d = Math.abs(s / DEG);
-  const c = d <= 30 ? read(CY, d / 5) : 0.631 + 0.7 * (Math.sin(Math.min(d, 180 - d) * DEG) - 0.5);
-  return s < 0 ? -c : c;
+  AT.a = s;
+  side();
+  return AT.out;
 }
 
 /** What a ship's own numbers come to. */
@@ -139,7 +195,10 @@ export function airframe(h: Handling, space: boolean, out: Airframe, t: FlightTu
   const pull = turn * corner;
   const limit = t.limitDeg * DEG;
   const airThrust = 0.2 * pull * t.grip;
-  const wing = Math.max(0, pull - airThrust) / (corner * corner * liftAt(limit));
+  // (`liftAt` by its own record: called with a number it is built in here in all but one run in two hundred, and the push is one number for good.)
+  AT.a = limit;
+  lift();
+  const wing = Math.max(0, pull - airThrust) / (corner * corner * AT.out);
   out.top = top;
   out.boostTop = boostTop;
   out.push = push;
@@ -150,7 +209,7 @@ export function airframe(h: Handling, space: boolean, out: Airframe, t: FlightTu
   out.pull = pull;
   out.wing = wing;
   // Level at full throttle the drag is the push, so the top speed is the ship's own.
-  out.hull = Math.max(0.01, push / (wing * top * top) + pushAt(0));
+  out.hull = Math.max(0.01, push / (wing * top * top) + PUSH0);
   out.airThrust = airThrust;
   out.spaceThrust = pull * t.grip;
   out.lag = Math.max(0.05, h.inertia * 0.42 * t.weight);
@@ -190,31 +249,43 @@ export interface FlightState {
   drag: number;
 }
 
+const still = (): V3 => new Kept3();
 export function newFlight(): FlightState {
   return {
-    q: { x: 0, y: 0, z: 0, w: 1 }, vel: { x: 0, y: 0, z: 0 }, spin: { x: 0, y: 0, z: 0 }, up: { x: 0, y: 1, z: 0 },
+    q: new KeptTurn(), vel: still(), spin: still(), up: new Kept3(0, 1, 0),
     lever: 0, power: 0, burn: 0, braking: 0, hand: false, climb: 0, loose: 0,
-    speed: 0, alpha: 0, slip: 0, acc: { x: 0, y: 0, z: 0 }, load: 0, strain: 0, shake: 0, drag: 0,
+    speed: 0, alpha: 0, slip: 0, acc: still(), load: 0, strain: 0, shake: 0, drag: 0,
   };
 }
 
 /** The best path turn rate at a speed (rad/s): the curve with a peak at the best turning speed. */
 export function turnRateAt(f: Airframe, v: number, air: number, grip = 1): number {
-  const thrust = f.spaceThrust * (1 - air) + f.airThrust * air;
-  const most = Math.min(f.pull * Math.max(air, grip), f.wing * v * v * liftAt(f.limit) * air + thrust);
-  return Math.min(f.turn * reach(f, v), most / Math.max(1, v));
+  RATE.v = v;
+  RATE.air = air;
+  RATE.grip = grip;
+  turnRate(f);
+  return RATE.out;
 }
-/** The share of its best turning rate the nose has at a speed: a little over half when it hangs still. */
-const reach = (f: Airframe, v: number): number => 0.55 + 0.45 * Math.min(1, v / (0.8 * f.corner));
+/** The same through a record: the speed, the air and the grip, and the rate. */
+export const RATE = { v: 0.5, air: 0.5, grip: 0.5, out: 0.5 };
+export function turnRate(f: Airframe): void {
+  const v = RATE.v, air = RATE.air;
+  const thrust = f.spaceThrust * (1 - air) + f.airThrust * air;
+  AT.a = f.limit;
+  lift();
+  const most = Math.min(f.pull * Math.max(air, RATE.grip), f.wing * v * v * AT.out * air + thrust);
+  // (The share of its best turning rate the nose has at a speed is a little over half when it hangs still.)
+  const reach = 0.55 + 0.45 * Math.min(1, v / (0.8 * f.corner));
+  RATE.out = Math.min(f.turn * reach, most / Math.max(1, v));
+}
 
-const nose: V3 = { x: 0, y: 0, z: 1 };
-const top: V3 = { x: 0, y: 1, z: 0 };
-const left: V3 = { x: 1, y: 0, z: 0 };
-const across: V3 = { x: 0, y: 0, z: 0 };
-const want: V3 = { x: 0, y: 0, z: 0 };
-const dot = (a: V3, b: V3): number => a.x * b.x + a.y * b.y + a.z * b.z;
+const nose: V3 = new Kept3(0, 0, 1);
+const top: V3 = new Kept3(0, 1, 0);
+const left: V3 = new Kept3(1, 0, 0);
+const across: V3 = new Kept3();
+const want: V3 = new Kept3();
 function axes(q: Q4): void {
-  const { x, y, z, w } = q;
+  const x = q.x, y = q.y, z = q.z, w = q.w;
   left.x = 1 - 2 * (y * y + z * z);
   left.y = 2 * (x * y + z * w);
   left.z = 2 * (x * z - y * w);
@@ -227,11 +298,15 @@ function axes(q: Q4): void {
 }
 /** `u` laid square to the nose and made a unit; the ship's own up where it has nothing left. */
 function square(u: V3): void {
-  const d = dot(u, nose);
+  const d = u.x * nose.x + u.y * nose.y + u.z * nose.z;
   u.x -= nose.x * d;
   u.y -= nose.y * d;
   u.z -= nose.z * d;
-  const n = Math.hypot(u.x, u.y, u.z);
+  LEN.x = u.x;
+  LEN.y = u.y;
+  LEN.z = u.z;
+  long();
+  const n = LEN.out;
   if (n < 1e-3) {
     u.x = top.x;
     u.y = top.y;
@@ -248,32 +323,53 @@ function acrossOf(u: V3): void {
   across.y = u.z * nose.x - u.x * nose.z;
   across.z = u.x * nose.y - u.y * nose.x;
 }
-/** `u` turned about the nose, toward the view's left. */
-function rollUp(u: V3, a: number): void {
+/** `u` turned about the nose by `AT.a`, toward the view's left. */
+function rollUp(u: V3): void {
   acrossOf(u);
-  const c = Math.cos(a), s = Math.sin(a);
+  const c = Math.cos(AT.a), s = Math.sin(AT.a);
   u.x = u.x * c + across.x * s;
   u.y = u.y * c + across.y * s;
   u.z = u.z * c + across.z * s;
 }
-const wrap = (a: number): number => (a > Math.PI ? a - 2 * Math.PI : a < -Math.PI ? a + 2 * Math.PI : a);
+const LIFT0 = liftAt(0);
+const PUSH0 = pushAt(0);
 /** Lift at an angle of attack, the same downward as upward. */
-const liftB = (a: number): number => (a < 0 ? 2 * liftAt(0) - liftAt(-a) : liftAt(a));
-/** Sideways, a share of what the wing gives upward: a ship that needn't lie on its side to turn. */
-const sideB = (s: number, share: number): number => sideAt(s) * (1 - share) + share * (s < 0 ? -1 : 1) * (liftAt(Math.abs(s)) - liftAt(0));
-/** The angle at which the hull and the thrusters give `pull` (m/s2) at speed `v`, inside the limit. */
-function angleFor(pull: number, wind: number, thrust: number, v: number, limit: number, side: number): number {
-  let lo = -limit;
-  let hi = limit;
+function liftB(): void {
+  const a = AT.a;
+  AT.a = Math.abs(a);
+  lift();
+  if (a < 0) AT.out = 2 * LIFT0 - AT.out;
+}
+/** Sideways, `AT.share` of what the wing gives upward: a ship that needn't lie on its side to turn. */
+function sideB(): void {
+  const s = AT.a, share = AT.share;
+  side();
+  const flat = AT.out;
+  AT.a = Math.abs(s);
+  lift();
+  AT.out = flat * (1 - share) + share * (s < 0 ? -1 : 1) * (AT.out - LIFT0);
+}
+/** What `angleFor` is asked: the pull (m/s2), the wind over the hull, the thrusters' push, the speed, the limit, the side's share (below nought: the wing's own way), and its answer. */
+const FOR = { pull: 0.5, wind: 0.5, thrust: 0.5, v: 0.5, limit: 0.5, side: 0.5, out: 0.5 };
+/** The angle at which the hull and the thrusters give that pull at that speed, inside the limit. */
+function angleFor(): void {
+  const pull = FOR.pull, wind = FOR.wind, thrust = FOR.thrust, v = FOR.v, across = FOR.side >= 0;
+  let lo = -FOR.limit;
+  let hi = FOR.limit;
   for (let i = 0; i < 9; i++) {
     const m = (lo + hi) * 0.5;
-    const got = wind * (side >= 0 ? sideB(m, side) : liftB(m)) + clamp((v * Math.sin(m)) / GRIP_TIME, -thrust, thrust);
+    AT.a = m;
+    if (across) {
+      AT.share = FOR.side;
+      sideB();
+    } else liftB();
+    const got = wind * AT.out + Math.max(-thrust, Math.min(thrust, (v * Math.sin(m)) / GRIP_TIME));
     if (got < pull)
       lo = m;
     else
       hi = m;
   }
-  return (lo + hi) * 0.5;
+  FOR.out = (lo + hi) * 0.5;
 }
 /** Seconds in which the thrusters would take a small slide off. */
 const GRIP_TIME = 0.25;
@@ -283,6 +379,18 @@ const GRIP_TIME = 0.25;
  * The ship is under power: a hull with its engines cut is a falling body, and not this function's.
  */
 export function stepFlight(s: FlightState, f: Airframe, i: FlightInput, dt: number, air: number, leanMost: number, t: FlightTune = FLIGHT_TUNE): void {
+  NOW.dt = dt;
+  NOW.air = air;
+  NOW.lean = leanMost;
+  stepFlightOf(s, f, i, NOW, t);
+}
+/** A step's seconds, the air about it and how far over the ship goes by itself: what `stepFlight` is handed, in a record. */
+export interface FlightNow { dt: number; air: number; lean: number }
+const NOW: FlightNow = { dt: 0.5, air: 0.5, lean: 0.5 };
+/** `stepFlight` through a record, for a ship stepped every frame. */
+export function stepFlightOf(s: FlightState, f: Airframe, i: FlightInput, now: FlightNow, t: FlightTune = FLIGHT_TUNE): void {
+  const dt = now.dt, air = now.air, leanMost = now.lean;
+  const vel = s.vel;
   axes(s.q);
   const pull = i.pull;
   if (pull) {
@@ -293,13 +401,28 @@ export function stepFlight(s: FlightState, f: Airframe, i: FlightInput, dt: numb
   }
   square(s.up);
   acrossOf(s.up);
-  const v = Math.hypot(s.vel.x, s.vel.y, s.vel.z);
-  const vN = dot(s.vel, nose), vU = dot(s.vel, top), vL = dot(s.vel, left);
-  const alpha = v > 0.5 ? Math.atan2(-vU, vN) : 0;
-  const slip = v > 0.5 ? Math.atan2(-vL, Math.hypot(vN, vU)) : 0;
-  const flying = ramp(6, 22, v);
+  LEN.x = vel.x;
+  LEN.y = vel.y;
+  LEN.z = vel.z;
+  long();
+  const v = LEN.out;
+  const vN = vel.x * nose.x + vel.y * nose.y + vel.z * nose.z;
+  const vU = vel.x * top.x + vel.y * top.y + vel.z * top.z;
+  const vL = vel.x * left.x + vel.y * left.y + vel.z * left.z;
+  LEN.x = vN;
+  LEN.y = vU;
+  flat();
+  let alpha = 0;
+  let slip = 0;
+  if (v > 0.5) {
+    alpha = Math.atan2(-vU, vN);
+    slip = Math.atan2(-vL, LEN.out);
+  }
+  const u0 = clamp((v - 6) / 16, 0, 1);
+  const flying = u0 * u0 * (3 - 2 * u0);
+  const u1 = clamp((v - 10) / 30, 0, 1);
   // Slow, the repulsors have the weight.
-  const g = G * t.gravity * air * ramp(10, 40, v);
+  const g = G * t.gravity * air * (u1 * u1 * (3 - 2 * u1));
   // The engines.
   s.lever = clamp(s.lever + (i.throttle > 0 ? 0.7 : i.throttle < 0 ? -0.9 : 0) * dt, 0, 1);
   const boosting = i.boost && i.throttle >= 0;
@@ -315,13 +438,18 @@ export function stepFlight(s: FlightState, f: Airframe, i: FlightInput, dt: numb
   s.loose += (letGo - s.loose) * Math.min(1, dt / (i.drift ? 0.08 : 0.35));
   const thrustFull = f.spaceThrust * (1 - air) + f.airThrust * air;
   const thrust = thrustFull * (1 - 0.94 * s.loose);
-  const most = Math.max(1, Math.min(f.pull * Math.max(air, t.grip), wind * liftB(f.limit) + thrustFull));
+  AT.a = f.limit;
+  liftB();
+  const most = Math.max(1, Math.min(f.pull * Math.max(air, t.grip), wind * AT.out + thrustFull));
   // The stick asks for a pull, in the view's own directions, and holding the course against the weight comes on top.
   let sx = i.stickX;
   let sy = pull ? -pull : clamp(i.stickY, -1, 1);
   if (pull)
     sx *= 0.5;
-  const n = Math.hypot(sx, sy);
+  LEN.x = sx;
+  LEN.y = sy;
+  flat();
+  const n = LEN.out;
   if (n > 1) {
     sx /= n;
     sy /= n;
@@ -334,32 +462,53 @@ export function stepFlight(s: FlightState, f: Airframe, i: FlightInput, dt: numb
   if (Math.abs(sx) < 0.05 || Math.abs(sy) > 0.03 || s.hand || s.loose > 0.1 || nose.y * nose.y > 0.75)
     s.climb = climb;
   else
-    want.y += clamp(1.4 * v * (s.climb - climb), -0.3 * most, 0.3 * most) * air * flying * t.level;
+    want.y += Math.max(-0.3 * most, Math.min(0.3 * most, 1.4 * v * (s.climb - climb))) * air * flying * t.level;
   // Roll: by hand, else the lift is turned to where the pull is wanted.
-  const rolled = Math.atan2(dot(top, across), dot(top, s.up));
-  let p: number;
+  const rolled = Math.atan2(top.x * across.x + top.y * across.y + top.z * across.z, top.x * s.up.x + top.y * s.up.y + top.z * s.up.z);
+  let p = 0;
   if (Math.abs(i.roll) > 0.05) {
     s.hand = true;
-    p = i.roll * f.roll * (1 - 0.5 * ramp(15 * DEG, 35 * DEG, Math.abs(alpha)));
+    const u = Math.max(0, Math.min(1, (Math.abs(alpha) - 15 * DEG) / (35 * DEG - 15 * DEG)));
+    p = i.roll * f.roll * (1 - 0.5 * (u * u * (3 - 2 * u)));
   }
   else {
     if (i.steer)
       s.hand = s.hand && !!pull;
     const lean = pull ? 0 : -clamp(i.bank, -1, 1) * leanMost * (1 - s.loose * 0.5) * (air * flying + 1 - air);
-    p = clamp(wrap(rolled - lean) * Math.min(4, 0.3 / f.rollLag), -f.roll, f.roll);
+    const over = rolled - lean;
+    const turned = over > Math.PI ? over - 2 * Math.PI : over < -Math.PI ? over + 2 * Math.PI : over;
+    p = Math.max(-f.roll, Math.min(f.roll, turned * Math.min(4, 0.3 / f.rollLag)));
   }
   // Pitch and yaw: the angle that gives the pull, met while the nose goes round with the course.
-  const pullU = dot(want, top), pullL = dot(want, left);
-  const keep = 1 - ramp(f.limit + 5 * DEG, f.limit + 25 * DEG, Math.hypot(alpha, slip));
+  const pullU = want.x * top.x + want.y * top.y + want.z * top.z, pullL = want.x * left.x + want.y * left.y + want.z * left.z;
+  LEN.x = alpha;
+  LEN.y = slip;
+  flat();
+  const far = f.limit + 5 * DEG;
+  const u2 = clamp((LEN.out - far) / (f.limit + 25 * DEG - far), 0, 1);
+  const keep = 1 - u2 * u2 * (3 - 2 * u2);
   const sideLimit = air * (9 * DEG * (1 - t.side) + f.limit * t.side) + (1 - air) * f.limit;
   const gain = Math.min(5, 1.1 / f.lag);
   const round = keep / Math.max(8, v);
-  let up = dot(s.acc, top) * round + gain * keep * (angleFor(pullU, wind, thrust, v, f.limit, -1) - alpha);
-  let side = dot(s.acc, left) * round + gain * keep * (angleFor(pullL, wind, thrust, v, sideLimit, t.side) - slip);
+  const a = s.acc;
+  FOR.pull = pullU;
+  FOR.wind = wind;
+  FOR.thrust = thrust;
+  FOR.v = v;
+  FOR.limit = f.limit;
+  FOR.side = -1;
+  angleFor();
+  let up = (a.x * top.x + a.y * top.y + a.z * top.z) * round + gain * keep * (FOR.out - alpha);
+  FOR.pull = pullL;
+  FOR.limit = sideLimit;
+  FOR.side = t.side;
+  angleFor();
+  let side = (a.x * left.x + a.y * left.y + a.z * left.z) * round + gain * keep * (FOR.out - slip);
   // Slow, or let go, the stick turns the nose itself.
   const free = Math.max(1 - flying, s.loose);
-  const spun = f.turn * (reach(f, v) + (1.6 - reach(f, v)) * s.loose);
-  const dU = (dot(want, top) - g * top.y) / most, dL = (dot(want, left) - g * left.y) / most;
+  const reach = 0.55 + 0.45 * Math.min(1, v / (0.8 * f.corner));
+  const spun = f.turn * (reach + (1.6 - reach) * s.loose);
+  const dU = (pullU - g * top.y) / most, dL = (pullL - g * left.y) / most;
   up += (dU * spun - up) * free;
   side += (dL * spun - side) * free;
   const cap = f.turn * (1.35 + 0.4 * s.loose);
@@ -374,30 +523,41 @@ export function stepFlight(s: FlightState, f: Airframe, i: FlightInput, dt: numb
   s.spin.y += (clamp(side, -capSide, capSide) - s.spin.y) * answer;
   s.spin.z += (p - s.spin.z) * Math.min(1, dt / f.rollLag);
   // The forces, along the nose, the ship's up and its left (m/s2).
-  let aN = push + wind * pushAt(alpha) * t.turnDrag;
-  let aU = wind * liftB(alpha);
-  let aL = wind * sideB(slip, t.side);
+  AT.a = alpha;
+  pushed();
+  let aN = push + wind * AT.out * t.turnDrag;
+  AT.a = alpha;
+  liftB();
+  let aU = wind * AT.out;
+  AT.a = slip;
+  AT.share = t.side;
+  sideB();
+  let aL = wind * AT.out;
   // A flat hull's turn drag is the lift leaning back; `turnDrag` under or over 1 gives some back or takes more.
   const back = aU * Math.sin(alpha);
   let along = -(back * (t.turnDrag - 1));
   // The thrusters take off whatever the hull slides, up to their push. Out in space they mostly turn the way it goes
   // rather than stop it, unless the nose is right round behind.
   const slideU = -vU / GRIP_TIME, slideL = -vL / GRIP_TIME, slideN = vN < 0 ? -vN / GRIP_TIME : 0;
-  const slide = Math.hypot(slideU, slideL, slideN);
+  LEN.x = slideU;
+  LEN.y = slideL;
+  LEN.z = slideN;
+  long();
+  const slide = LEN.out;
   const held = slide > thrust ? thrust / slide : 1;
   aU += slideU * held;
   aL += slideL * held;
   aN += slideN * held;
   if (v > 1) {
     const slows = (slideU * vU + slideL * vL + slideN * vN) * held / v;
-    along -= slows * 0.8 * (1 - air) * (1 - ramp(2.5, 3.1, Math.acos(clamp(vN / v, -1, 1))));
+    const u = clamp((Math.acos(clamp(vN / v, -1, 1)) - 2.5) / (3.1 - 2.5), 0, 1);
+    along -= slows * 0.8 * (1 - air) * (1 - u * u * (3 - 2 * u));
   }
   // The hull's drag; in space the engines' governor stands in for it, and lets go with the tail.
   const own = air * wind * f.hull + (1 - air) * f.push * (v / f.top) ** 2 * (1 - 0.9 * s.loose);
   along -= own;
   aN -= s.braking * f.brake * (air * 0.7 * Math.min(1, (v / f.top) ** 2) + 0.35) * clamp(vN / 4, -1, 1);
   const iv = v > 0.5 ? 1 / v : 0;
-  const a = s.acc;
   a.x = nose.x * aN + top.x * aU + left.x * aL + s.vel.x * iv * along;
   a.y = nose.y * aN + top.y * aU + left.y * aL + s.vel.y * iv * along - g;
   a.z = nose.z * aN + top.z * aU + left.z * aL + s.vel.z * iv * along;
@@ -405,23 +565,30 @@ export function stepFlight(s: FlightState, f: Airframe, i: FlightInput, dt: numb
   s.vel.y += a.y * dt;
   s.vel.z += a.z * dt;
   // The view's up goes round with a roll by hand, and otherwise comes level while the pilot isn't looping.
-  if (Math.abs(i.roll) > 0.05)
-    rollUp(s.up, -s.spin.z * dt);
+  if (Math.abs(i.roll) > 0.05) {
+    AT.a = -s.spin.z * dt;
+    rollUp(s.up);
+  }
   else if (!s.hand && air > 0.5 && t.level > 0) {
     const flat = 1 - nose.y * nose.y;
     const off = Math.atan2(across.y, s.up.y);
     const ease = t.level * flat * (1 - Math.min(1, 1.3 * Math.abs(sy)));
-    rollUp(s.up, clamp(off * 1.6 * ease, -1.5, 1.5) * dt);
+    AT.a = Math.max(-1.5, Math.min(1.5, off * 1.6 * ease)) * dt;
+    rollUp(s.up);
   }
   // Turn the hull about its own axes.
   const q = s.q;
   const hx = s.spin.x * dt * 0.5, hy = s.spin.y * dt * 0.5, hz = s.spin.z * dt * 0.5;
-  const { x, y, z, w } = q;
+  const x = q.x, y = q.y, z = q.z, w = q.w;
   q.x = x + w * hx + y * hz - z * hy;
   q.y = y + w * hy + z * hx - x * hz;
   q.z = z + w * hz + x * hy - y * hx;
   q.w = w - x * hx - y * hy - z * hz;
-  const m = 1 / Math.hypot(q.x, q.y, q.z, q.w);
+  // (Its length as `Math.hypot` reckons four.)
+  const top4 = Math.max(Math.abs(q.x), Math.abs(q.y), Math.abs(q.z), Math.abs(q.w));
+  const q1 = (q.x / top4) * (q.x / top4), q2 = (q.y / top4) * (q.y / top4), q3 = q.z / top4, q4 = q.w / top4;
+  const s1 = q1 + q2, r3 = q3 * q3 - (s1 - q1 - q2), s3 = s1 + r3;
+  const m = 1 / (Math.sqrt(s3 + (q4 * q4 - (s3 - s1 - r3))) * top4);
   q.x *= m;
   q.y *= m;
   q.z *= m;
@@ -429,8 +596,12 @@ export function stepFlight(s: FlightState, f: Airframe, i: FlightInput, dt: numb
   s.speed = v;
   s.alpha = alpha;
   s.slip = slip;
-  s.load = Math.hypot(aU, aL) / G;
-  s.strain = Math.min(1.5, Math.hypot(aU, aL) / f.pull);
-  s.shake = air * flying * ramp(0.62, 1.15, Math.abs(alpha) / f.limit) * clamp(v / f.corner, 0, 1);
+  LEN.x = aU;
+  LEN.y = aL;
+  flat();
+  s.load = LEN.out / G;
+  s.strain = Math.min(1.5, LEN.out / f.pull);
+  const u3 = clamp((Math.abs(alpha) / f.limit - 0.62) / (1.15 - 0.62), 0, 1);
+  s.shake = air * flying * (u3 * u3 * (3 - 2 * u3)) * clamp(v / f.corner, 0, 1);
   s.drag = -(along + aN - push);
 }

@@ -14,6 +14,8 @@ import type { LayoutStateBlock } from './worldState.ts';
 import { meshCellOf } from '../vehicles/cells.ts';
 import { interiorsReadable, type InteriorsFile } from './interiors.ts';
 import { roomWindows } from './roomWindows.ts';
+import { cutDoorways, fitDoorways, isBent, type DoorwayFit } from './doorwayFit.ts';
+import { browserBreath } from '../core/breath.ts';
 
 export interface CellLight {
   type: number;
@@ -117,8 +119,6 @@ export interface PackModelDef {
   looks?: { of: string; tint?: string; map?: string; like?: string }[];
   /** A building there to be looked at only (`__debug.compareBuildings`): no list of things to put down offers it. */
   lookOnly?: boolean;
-  /** A building whose doorways are cut wider than the openings in its walls: each is drawn behind its wall (`LOOSE_DOORWAY`, portalRender.ts). */
-  looseDoorways?: boolean;
 }
 
 /** One carried detail level, as the manifest lists it. */
@@ -233,6 +233,8 @@ export interface LoadedModel {
   portals: Portal[];
   /** Per room, 1 where it has a window, which no portal says (`roomWindows.ts`); null with none in any room. */
   windows: Uint8Array | null;
+  /** How its ways out are drawn where a wall or a frame stands close behind their polygons (`doorwayFit.ts`); null where each is drawn as its file has it. */
+  doorways: DoorwayFit | null;
   /**
    * The detail levels its exterior switches between (step 7), finest first: `levels[0]` is `primitives` less
    * any room's, the others the GLB's `lods` scene. Null for a model with one level, or out of an older pack.
@@ -254,6 +256,8 @@ export interface Portal {
   normal: THREE.Vector3;
   /** Plane offset: normal . p = d on the polygon. */
   d: number;
+  /** Set where its triangles are several panes that lie in planes of their own (`isBent`); `normal` and `d` are then the first one's. */
+  bent?: true;
   /** Cells joined by this portal ([from, to] pairs as the cells list them). */
   links: { from: number; to: number }[];
   passable: boolean;
@@ -268,6 +272,9 @@ export interface Portal {
 export function normalYOf(m: THREE.Material): number {
   return m.userData.swgNormalY === -1 ? -1 : 1;
 }
+
+/** How long a model's doorways are asked before a frame is let through, milliseconds: a small part of a frame at 144 a second. */
+const FIT_SLICE_MS = 2;
 
 /** The client's level number a node's glTF name carries (`lod:<n>`, read through `userData.name`, since GLTFLoader strips the colon), walking up to its scene; -1 for none. */
 function lodLevelOf(o: THREE.Object3D): number {
@@ -469,6 +476,7 @@ export class AssetPack {
   private constructor(manifest: PackManifest, baseUrl: string) {
     this.manifest = manifest;
     this.baseUrl = baseUrl;
+    for (const list of Object.values(manifest.categories)) for (const def of list) cutDoorways(def);
     this.loader.register((parser) => sharedImages.plugin(parser));
   }
 
@@ -681,7 +689,7 @@ export class AssetPack {
     if (!p) {
       const def = this.defFor(id);
       if (!def) return Promise.reject(new Error(`model ${id} is not in the ${this.manifest.planet} pack`));
-      p = this.file(def.file).then((gltf) => {
+      p = this.file(def.file).then(async (gltf) => {
         const primitives: Primitive[] = [];
         // An imported model's collider-only pieces and any light its file carried (Map-maker II's tenth wave): the import pass
         // leaves no light, and a file put in the folder by hand is held to it here, since a light added to the scene by a path
@@ -766,7 +774,9 @@ export class AssetPack {
             const c = verts[indices[2]];
             normal.copy(b).sub(a).cross(new THREE.Vector3().copy(c).sub(a)).normalize();
           }
-          return { verts, indices, normal, d: verts.length ? normal.dot(verts[indices[0] ?? 0]) : 0, links: [], passable: true };
+          const own: Portal = { verts, indices, normal, d: verts.length ? normal.dot(verts[indices[0] ?? 0]) : 0, links: [], passable: true };
+          if (indices.length > 3 && isBent(own)) own.bent = true;
+          return own;
         });
         for (const c of def.cells ?? []) {
           for (const link of c.portals ?? []) {
@@ -776,6 +786,14 @@ export class AssetPack {
             if (!link.passable) portal.passable = false;
           }
         }
+        // How each doorway is drawn can take longer to find than a frame has: a piece at a time, a frame let through between.
+        const fitting = fitDoorways({ primitives, portals });
+        let fitted = fitting.next();
+        for (let since = performance.now(); !fitted.done; fitted = fitting.next())
+          if (performance.now() - since > FIT_SLICE_MS) {
+            await browserBreath();
+            since = performance.now();
+          }
         return {
           def,
           scene: gltf.scene,
@@ -786,6 +804,7 @@ export class AssetPack {
           bounds: new THREE.Box3(new THREE.Vector3(min[0], min[1], min[2]), new THREE.Vector3(max[0], max[1], max[2])),
           portals,
           windows: roomWindows({ primitives, portals }),
+          doorways: fitted.value,
           levels,
           ...(colliderOnly ? { colliderOnly } : {}),
         };

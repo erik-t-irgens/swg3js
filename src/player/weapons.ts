@@ -1,6 +1,7 @@
 // The weapons rack: the converted weapon models (assets-private/weapons/manifest.json) and what each
 // kind fights like, so a weapon put in a hand picks the carries, the style and the blade's reach.
 import * as THREE from 'three';
+import { GUN_RULES } from '../combat/gunRules.ts';
 import { shareShots } from '../combat/gunShots.ts';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { sharedImages } from '../world/sharedImages.ts';
@@ -144,8 +145,8 @@ export class WeaponCatalogue {
     this.manifest = manifest;
     this.baseUrl = baseUrl;
     this.weapons = manifest.weapons;
-    // A gun that is a copy of another fires as that one does (src/combat/gunShots.ts).
-    shareShots(this.weapons);
+    // Under the new gun rules a gun that is a copy of another fires and sounds as that one does (src/combat/gunShots.ts).
+    shareShots(this.weapons, GUN_RULES.on);
     this.skipped = manifest.skipped ?? [];
   }
 

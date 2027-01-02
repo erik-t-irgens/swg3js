@@ -167,7 +167,7 @@ export function setAside(files, outDir, say = () => {}, when = Date.now()) {
       say(`set aside ${full} as ${to}: it was cut short while it was written, so the step that writes it runs again`, 'note');
     } catch (err) {
       if (err.code === 'ENOENT') continue;
-      return { moved, failed: `${full} was cut short while it was written and could not be set aside (${err.code ?? err.message}). Move it somewhere else and press Convert again.` };
+      return { moved, failed: `${full} was cut short while it was written and could not be set aside (${err.code ?? err.message}). Move it somewhere else and make the game's files again.` };
     }
   }
   return { moved, failed: null };

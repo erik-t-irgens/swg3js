@@ -16,6 +16,11 @@
 // <title>", "Call: <who>"), up to `docsMax`: a document never opens by itself, so this line, and the message
 // line's when it was handed, are what point to it; it is opened from the journal.
 //
+// In the hologram display it steps aside (`setFades`): it comes up when something on it changes -- a job, a step, a count, a
+// document, the world a place is on -- and goes again `stand` seconds later. How far off a place is and how long is left are no
+// change; but a job with a clock running stays, at the head of the list, for as long as the clock runs. What is not seen is not
+// written either. It goes by its opacity alone, so nothing under it moves.
+//
 // Every number here is ours. Pure but for the elements it is handed, so the node test gives it a stand-in.
 
 import type { DocItem } from '../story/docRules.ts';
@@ -40,6 +45,10 @@ export const TRACKER_TUNE = {
   linesMax: 6,
   /** Documents still to read shown at once, the oldest first. A pool, read once when it is built. */
   docsMax: 3,
+  /** Seconds the list stays up after something on it changed, where it steps aside. */
+  stand: 5,
+  /** Seconds it takes to come and to go. */
+  fade: 0.6,
 };
 
 /** Set any of those, clamped; the answer is the table as it stands. `max` and `linesMax` are read when the tracker is built. */
@@ -54,6 +63,8 @@ export function tuneTracker(o: Partial<typeof TRACKER_TUNE>): typeof TRACKER_TUN
   if (typeof o.autoTrack === 'boolean') TRACKER_TUNE.autoTrack = o.autoTrack;
   if (n(o.linesMax)) TRACKER_TUNE.linesMax = Math.max(1, Math.min(12, Math.round(o.linesMax)));
   if (n(o.docsMax)) TRACKER_TUNE.docsMax = Math.max(0, Math.min(8, Math.round(o.docsMax)));
+  if (n(o.stand)) TRACKER_TUNE.stand = Math.max(0.5, Math.min(600, o.stand));
+  if (n(o.fade)) TRACKER_TUNE.fade = Math.max(0, Math.min(10, o.fade));
   return TRACKER_TUNE;
 }
 
@@ -177,6 +188,10 @@ interface LineEl {
   textNow: string;
   valueNow: string;
   done: boolean;
+  /** What it was counting when it was last looked at, and the world its place was on. */
+  n: number;
+  of: number;
+  world: string;
 }
 
 interface BlockEl {
@@ -185,6 +200,9 @@ interface BlockEl {
   lines: LineEl[];
   shown: boolean;
   titleNow: string;
+  /** Faded out of sight, and standing for its clock: two classes. */
+  away: boolean;
+  clock: boolean;
 }
 
 export class Tracker {
@@ -207,6 +225,14 @@ export class Tracker {
   private windowStart = 0;
   private lastWrites = 0;
   private topNow = '';
+  /** Whether anybody could see the list just now. In a conversation or under a panel nobody can, and its time up does not run. */
+  seen = true;
+  /** Whether the list steps aside, until when it is up (on `update`'s clock), and whether the last look found something changed. */
+  private fades = false;
+  private upUntil = 0;
+  private changed = false;
+  private awayNow = false;
+  private fadeNow = '';
   private observer: { disconnect(): void } | null = null;
 
   constructor(parent: HTMLElement) {
@@ -245,10 +271,10 @@ export class Tracker {
         lr.appendChild(text);
         lr.appendChild(value);
         root.appendChild(lr);
-        lines.push({ root: lr, text, value, shown: false, textNow: '', valueNow: '', done: false });
+        lines.push({ root: lr, text, value, shown: false, textNow: '', valueNow: '', done: false, n: 0, of: 0, world: '' });
       }
       this.root.appendChild(root);
-      this.blocks.push({ root, title, lines, shown: false, titleNow: '' });
+      this.blocks.push({ root, title, lines, shown: false, titleNow: '', away: false, clock: false });
     }
     parent.appendChild(this.root);
   }
@@ -260,6 +286,15 @@ export class Tracker {
 
   get writesLastSecond(): number {
     return this.lastWrites;
+  }
+
+  /** Whether the list steps aside when nothing on it changes: the hologram display's way, and the player's to switch off. */
+  setFades(on: boolean): void {
+    if (on === this.fades) return;
+    this.fades = on;
+    this.changed = true;
+    this.root.classList.toggle('fades', on);
+    this.count();
   }
 
   /**
@@ -322,14 +357,23 @@ export class Tracker {
     const want = show && (n > 0 || wantNote || docs > 0);
     if (want !== this.shownNow) {
       this.shownNow = want;
+      this.changed = true;
       this.setHidden(this.root, !want);
     }
     if (!want) return;
+    if (wantNote !== this.noteShown || (wantNote && held !== this.noteNow)) this.changed = true;
+    this.look(n, docs, view!);
+    // Up until a while after the last change, and for as long as it has something to say about itself (`held`).
+    if (this.changed || (!this.seen && ms < this.upUntil)) this.upUntil = ms + TRACKER_TUNE.stand * 1000;
+    this.changed = false;
+    const up = !this.fades || wantNote || ms < this.upUntil;
+    this.stepAside(!up);
     if (wantNote !== this.noteShown) {
       this.noteShown = wantNote;
       this.setHidden(this.note, !wantNote);
     }
     if (wantNote && this.setText(this.note, this.noteNow, held)) this.noteNow = held;
+    if (!up && !this.blocks.some((b) => b.clock)) return;
     for (let i = 0; i < this.docEls.length; i++) {
       const el = this.docEls[i];
       const d = i < docs ? this.docsPicked[i] : null;
@@ -348,11 +392,69 @@ export class Tracker {
         block.shown = !!q;
         this.setHidden(block.root, !q);
       }
-      if (!q) continue;
-      const title = q.state === 'stalled' && q.stalled ? `${this.text(q.title)} — ${q.stalled}` : this.text(q.title);
+      if (!q || block.away) continue;
+      const title = this.titleOf(q);
       if (this.setText(block.title, block.titleNow, title)) block.titleNow = title;
       this.fillLines(block, q, view!, here, now);
     }
+  }
+
+  /**
+   * What the list is about now against what it was: a job or a document come or gone, a line of other words, done, or counting
+   * something else, a place on another world. Marks `changed`, and which jobs have a clock running; writes no words.
+   */
+  private look(n: number, docs: number, view: StoryView): void {
+    for (let i = 0; i < this.docEls.length; i++) if (i < docs !== this.docEls[i].shown || (i < docs && docLine(this.docsPicked[i], this.text) !== this.docEls[i].textNow)) this.changed = true;
+    for (let b = 0; b < this.blocks.length; b++) {
+      const block = this.blocks[b];
+      const q = b < n ? this.picked[b] : null;
+      if (!!q !== block.shown || (q && this.titleOf(q) !== block.titleNow)) this.changed = true;
+      let clock = false;
+      let k = 0;
+      for (let pass = 0; q && pass < 2; pass++) {
+        for (const l of q.lines) {
+          if (k >= block.lines.length) break;
+          if (!!l.done !== (pass === 1)) continue;
+          const el = block.lines[k++];
+          const count = l.n ?? 0;
+          const of = l.of ?? 0;
+          let world = '';
+          if (l.wp) for (const w of view.waypoints) if (w.id === l.wp) world = w.world;
+          if (!el.shown || this.text(l.text) !== el.textNow || !!l.done !== el.done || count !== el.n || of !== el.of || world !== el.world) {
+            this.changed = true;
+            el.n = count;
+            el.of = of;
+            el.world = world;
+          }
+          if (l.deadline !== undefined && !l.done) clock = true;
+        }
+      }
+      if (q && k < block.lines.length && block.lines[k].shown) this.changed = true;
+      if (clock === block.clock) continue;
+      block.clock = clock;
+      block.root.classList.toggle('timed', clock);
+      this.count();
+    }
+  }
+
+  /** The list out of sight, or back: every job but one whose clock runs, and the documents with them. */
+  private stepAside(away: boolean): void {
+    const fade = `${TRACKER_TUNE.fade}s`;
+    if (this.fades && fade !== this.fadeNow) {
+      this.fadeNow = fade;
+      this.root.style.setProperty('--trk-fade', fade);
+      this.count();
+    }
+    if (away !== this.awayNow) {
+      this.awayNow = away;
+      this.root.classList.toggle('away', away);
+      this.count();
+    }
+    for (const block of this.blocks) block.away = away && !block.clock;
+  }
+
+  private titleOf(q: QuestView): string {
+    return q.state === 'stalled' && q.stalled ? `${this.text(q.title)} — ${q.stalled}` : this.text(q.title);
   }
 
   /** One job's lines: the ones still to do first, then the ones done, up to the pool's size. */
@@ -453,6 +555,6 @@ export class Tracker {
       if (!block.shown || !this.shownNow) continue;
       jobs.push({ title: block.titleNow, lines: block.lines.filter((l) => l.shown).map((l) => (l.valueNow ? `${l.textNow} [${l.valueNow}]` : l.done ? `${l.textNow} (done)` : l.textNow)) });
     }
-    return { shown: this.shownNow, note: this.noteShown ? this.noteNow : '', docs: this.docEls.filter((d) => d.shown).map((d) => d.textNow), jobs, top: this.topNow, writes: this.lastWrites, writesNow: this.writes, tune: { ...TRACKER_TUNE } };
+    return { shown: this.shownNow, away: this.awayNow, note: this.noteShown ? this.noteNow : '', docs: this.docEls.filter((d) => d.shown).map((d) => d.textNow), jobs, top: this.topNow, writes: this.lastWrites, writesNow: this.writes, tune: { ...TRACKER_TUNE } };
   }
 }

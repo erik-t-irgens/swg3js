@@ -18,6 +18,7 @@ import { RAPIER, type Physics } from '../core/physics';
 import { markActor } from '../world/portalRender';
 import type { EffectHandle, ParticleEffects } from '../world/particles';
 import type { Effects } from './effects';
+import { Beams } from './beams.ts';
 import { BOLT_COLOURS, boltColour } from './boltLight.ts';
 import { ENGINE_UNIT, boltStretch, groundBoltSpeed } from './guns.ts';
 import { layScar, marksHold, type ScarFamily } from './scars.ts';
@@ -204,14 +205,6 @@ export interface Bolt {
   solid: boolean;
 }
 
-/** A shot that landed the instant it was fired: its line, fading over its life. */
-interface Beam {
-  mesh: THREE.Group;
-  age: number;
-  life: number;
-  width: number;
-}
-
 /** What a bolt may strike and what to do about it. */
 export interface BoltWorld {
   physics: Physics;
@@ -278,9 +271,8 @@ export class Bolts {
   private readonly core = new THREE.CylinderGeometry(0.02, 0.012, LENGTH, 6, 1).rotateX(Math.PI / 2);
   private readonly glow = new THREE.CylinderGeometry(0.075, 0.02, LENGTH * 1.1, 8, 1).rotateX(Math.PI / 2);
   private readonly head = new THREE.SphereGeometry(0.06, 8, 6).translate(0, 0, LENGTH * 0.5);
-  private readonly beamCore = new THREE.CylinderGeometry(0.012, 0.012, 1, 5, 1).rotateX(Math.PI / 2).translate(0, 0, 0.5);
-  private readonly beamGlow = new THREE.CylinderGeometry(0.045, 0.045, 1, 8, 1).rotateX(Math.PI / 2).translate(0, 0, 0.5);
-  private readonly beams: Beam[] = [];
+  /** The shots that land the instant they are fired (`beams.ts`). */
+  private readonly beams: Beams;
   private readonly materials = new Map<number, [THREE.MeshBasicMaterial, THREE.MeshBasicMaterial]>();
   /** Bolts fired this session by each side, for the console. */
   readonly fired = { player: 0, enemy: 0 };
@@ -328,7 +320,19 @@ export class Bolts {
     this.weaponVisuals.place(effect, placeM.compose(at, placeQ, ONE), false, true);
   }
 
-  constructor(private readonly scene: THREE.Scene) {}
+  constructor(private readonly scene: THREE.Scene) {
+    this.beams = new Beams(scene, markActor);
+    this.beams.onMade = (meshes) => this.onMade?.(meshes);
+  }
+
+  /**
+   * What a shot from `ray`'s start along its way would meet within `len` metres: the very question a bolt asks as it flies, for whoever
+   * wants to know before one is fired (`aimAsk.ts`).
+   */
+  meets(physics: Physics, ray: RAPIER.Ray, len: number, exclude: RAPIER.RigidBody | undefined): RAPIER.RayColliderHit | null {
+    this.peers = physics;
+    return physics.world.castRay(ray, len, true, undefined, undefined, undefined, exclude, this.passable);
+  }
 
   /**
    * Every bolt that leaves a muzzle, whoever fired it. It is the one place a shot can be picked up
@@ -446,6 +450,7 @@ export class Bolts {
       if (made && !this.madeLast) made.push(b.mesh);
     }
     if (made && made.length) this.onMade!(made);
+    this.beams.warmUp();
   }
 
   /**
@@ -453,18 +458,7 @@ export class Bolts {
    * that thins away over `life` seconds. `width` is over the plain beam's.
    */
   beam(from: THREE.Vector3, to: THREE.Vector3, color: number, life = 0.35, width = 1): void {
-    const [coreMat, glowMat] = this.materialsFor(color);
-    const mesh = new THREE.Group();
-    mesh.add(new THREE.Mesh(this.beamCore, coreMat.clone()), new THREE.Mesh(this.beamGlow, glowMat.clone()));
-    mesh.position.copy(from);
-    tmp.copy(to).sub(from);
-    const len = tmp.length();
-    if (len < 1e-3) return;
-    mesh.quaternion.setFromUnitVectors(Z, tmp.divideScalar(len));
-    mesh.scale.set(width, width, len);
-    this.scene.add(mesh);
-    markActor(mesh);
-    this.beams.push({ mesh, age: 0, life, width });
+    this.beams.fire(from, to, color, life, width);
   }
 
   /** The seconds of the last step: a bolt's light on a cloud is the line it flew in it (`cloudGlowRows.ts`). */
@@ -474,21 +468,7 @@ export class Bolts {
   update(dt: number, w: BoltWorld): void {
     this.peers = w.physics;
     this.stepped = dt;
-    for (let i = this.beams.length - 1; i >= 0; i--) {
-      const b = this.beams[i];
-      b.age += dt;
-      const t = b.age / b.life;
-      if (t >= 1) {
-        this.scene.remove(b.mesh);
-        for (const m of b.mesh.children) ((m as THREE.Mesh).material as THREE.Material).dispose();
-        this.beams.splice(i, 1);
-        continue;
-      }
-      const w2 = b.width * (1 - t * t);
-      b.mesh.scale.x = w2;
-      b.mesh.scale.y = w2;
-      for (const m of b.mesh.children) ((m as THREE.Mesh).material as THREE.MeshBasicMaterial).opacity = (1 - t) * 0.9;
-    }
+    this.beams.step(dt);
     for (let i = this.bolts.length - 1; i >= 0; i--) {
       const b = this.bolts[i];
       b.age += dt;
@@ -838,6 +818,7 @@ export class Bolts {
   /** Take every bolt out of the air (leaving a planet). */
   clear(): void {
     for (let i = this.bolts.length - 1; i >= 0; i--) this.remove(i);
+    this.beams.clear();
   }
 
   /** `at` is where it struck, or null when it reached the end of its flight or was cut short by a word. */
@@ -877,13 +858,10 @@ export class Bolts {
 
   dispose(): void {
     this.clear();
-    for (const b of this.beams) this.scene.remove(b.mesh);
-    this.beams.length = 0;
+    this.beams.dispose();
     this.core.dispose();
     this.glow.dispose();
     this.head.dispose();
-    this.beamCore.dispose();
-    this.beamGlow.dispose();
     for (const [a, b] of this.materials.values()) {
       a.dispose();
       b.dispose();

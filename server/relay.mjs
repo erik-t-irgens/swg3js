@@ -221,7 +221,7 @@
 //                                                          person the browser says is in reach
 //   { t: 'progress', do: 'grant' | 'xp' | 'reset', node?, src?, n? }   the admin's own: a node granted, XP given, emptied
 // Server to browser:
-//   { t: 'hail', v, now, epoch, dayMs, nonce, word, ff, story, items, paint, props, homes, progress, gear, veh, race, states }   sent the instant the socket opens, before
+//   { t: 'hail', v, now, epoch, dayMs, nonce, word, ff, story, items, paint, props, homes, progress, gear, veh, race, states, tools }   sent the instant the socket opens, before
 //                                                          anything is said; `story` is { v, sets, tests }, the story this
 //                                                          server holds, which a browser built before it never reads; `items`
 //                                                          is 2 on a server that keeps a row per thing (ledger.mjs's
@@ -398,6 +398,7 @@ import { readStorySet } from './storySet.mjs';
 import { readCore3Story } from './core3Story.mjs';
 import { storyWorlds } from './storyWorlds.mjs';
 import { WorldStates } from './worldState.mjs';
+import { TOOLS_FOR, toolsRefuse, toolsWord } from './tools.mjs';
 
 /**
  * What this server speaks. A browser that hears no hail is talking to the relay that came before. 3 is
@@ -471,6 +472,7 @@ if (args.includes('--help') || args.includes('-h')) {
   --word=<something>  a join word: a browser must carry it, and one that cannot is turned away
   --data=<folder>     where the world is kept (default server/data)
   --admin=<player id> who may stand creatures in the world (default: the first player this world met)
+  --tools=<who>       who has the developer's tools: everyone (the default), or admin for its admin alone
   --friendly-fire     let players hurt each other (off by default)
   --day=<seconds>     how long a day is (default ${DAY_MS / 1000}, the game's own)
   --bodies=<file>     the game's bodies file, read for the worlds that keep their own day under an applied star system (default public/sky/bodies.json)
@@ -535,6 +537,9 @@ const DATA = option('data', join(import.meta.dirname, 'data'));
 // player it registers its admin (see below), which is the person who started the server and joined it.
 const ADMIN = option('admin', process.env.SWG_ADMIN ?? '');
 const FRIENDLY_FIRE = flag('friendly-fire') || flag('ff');
+// Who has the developer's tools here (tools.mjs). A word it does not know is most likely somebody meaning to shut them, so it shuts them.
+const TOOLS_GIVEN = option('tools', process.env.SWG_TOOLS ?? '');
+const TOOLS = toolsWord(TOOLS_GIVEN) || 'admin';
 // Whether the day's length was named on the command line. Named, it stands for the run over whatever
 // the admin last set; not named, the admin's last word stands, and a world nobody ever changed keeps the
 // game's own day (`DAY_MS`).
@@ -1690,7 +1695,7 @@ function onMessage(c, text, trimmed = false) {
       return;
     }
     if (ask.do === 'add') {
-      const made = ledger.add(c.character, ask.kind, ask.what, ask.got, { thing: ask.thing, tint: ask.tint, tintAt: ask.tintAt });
+      const made = ledger.add(c.character, ask.kind, ask.what, ask.got, { thing: ask.thing, tint: ask.tint, tintAt: ask.tintAt, shut: toolsRefuse(TOOLS, admins(c), 'items') });
       if (!made.ok) {
         send(c, { t: 'items', do: 'refused', why: made.why });
         return;
@@ -1848,7 +1853,8 @@ function onMessage(c, text, trimmed = false) {
     if (msg.t === 'placeHome') {
       const want = cleanHome(msg, HOME_TUNING);
       if (!want) return;
-      deliverTo(homes.place(c.character, c.id, world, want, others));
+      const shut = toolsRefuse(TOOLS, admins(c), 'homes');
+      deliverTo(shut ? homes.refuse(c.id, msg, shut) : homes.place(c.character, c.id, world, want, others));
     } else if (moving) {
       const want = cleanHomeMove(msg, HOME_TUNING);
       deliverTo(want ? homes.move(c.character, c.id, world, want.id, want, others, adminFor(store.data, ADMIN) === c.player) : homes.refuse(c.id, msg, HOME_SAYS.unread));
@@ -1879,7 +1885,8 @@ function onMessage(c, text, trimmed = false) {
     const admin = adminFor(store.data, ADMIN) === c.player;
     if (msg.t === 'placeProp') {
       const want = cleanPropPlace(msg);
-      deliverTo(want ? propsKept.place(c.character, c.id, world, want, others) : propsKept.refuse(c.id, msg, PROP_SAYS.unread));
+      const shut = want ? toolsRefuse(TOOLS, admins(c), 'props') : PROP_SAYS.unread;
+      deliverTo(shut ? propsKept.refuse(c.id, msg, shut) : propsKept.place(c.character, c.id, world, want, others));
     } else if (msg.t === 'moveProp') {
       const want = cleanPropMove(msg);
       deliverTo(want ? propsKept.move(c.character, c.id, world, want.id, want, others, admin) : propsKept.refuse(c.id, msg, PROP_SAYS.unread));
@@ -1934,6 +1941,7 @@ const server = createServer((req, res) => {
         joinWord: WORD ? 'set' : 'none',
         admin: adminFor(store.data, ADMIN) || 'nobody yet',
         friendlyFire: FRIENDLY_FIRE,
+        tools: TOOLS,
         // What each browser is behind by. There is nothing else that shows a line falling behind:
         // `queued` is what is waiting to go out and `dropped` is how much news has been trimmed
         // since it connected.
@@ -2007,7 +2015,8 @@ server.on('upgrade', (req, socket) => {
   // `props` that it keeps a player's props, so a browser hands its own to it rather than keeping them itself;
   // `progress` that it holds each character's progress, so a browser claims rather than paying itself.
   // `states` the world states it keeps (worldState.mjs), which a browser stands at its next arrival on that world.
-  send(c, { t: 'hail', v: WIRE_VERSION, ...clock.hand(), ...ownDaysHand(), nonce: c.nonce, word: WORD ? 1 : 0, ff: FRIENDLY_FIRE ? 1 : 0, story: stories.hail(), items: ITEMS_VERSION, paint: PAINT_VERSION, props: PROPS_VERSION, homes: HOMES_VERSION, progress: progress.hail(), gear: GEAR_VERSION, veh: VEHICLE_WIRE_VERSION, race: RACE_VERSION, tickets: TICKETS_VERSION, states: worldStates.hail() });
+  // `tools` who has the developer's tools (tools.mjs); a browser built before it offers them to everybody, and is refused.
+  send(c, { t: 'hail', v: WIRE_VERSION, ...clock.hand(), ...ownDaysHand(), nonce: c.nonce, word: WORD ? 1 : 0, ff: FRIENDLY_FIRE ? 1 : 0, story: stories.hail(), items: ITEMS_VERSION, paint: PAINT_VERSION, props: PROPS_VERSION, homes: HOMES_VERSION, progress: progress.hail(), gear: GEAR_VERSION, veh: VEHICLE_WIRE_VERSION, race: RACE_VERSION, tickets: TICKETS_VERSION, states: worldStates.hail(), tools: TOOLS });
   if (WORD) {
     const grace = setTimeout(() => {
       if (!c.player && clients.has(c.id)) deny(c, 'this server has a join word and none was given');
@@ -2164,6 +2173,8 @@ server.listen(PORT, () => {
   console.log(`  a group holds ${GROUP_TUNING.members}, an invitation reaches ${GROUP_RANGES.invite} m (the client's own distance), and a place is held for ${Math.round(GROUP_TUNING.hold / 1000)} s while someone reloads`);
   const admin = adminFor(store.data, ADMIN);
   console.log(`  ${admin ? `${admin} is this world's admin and stands creatures by hand` : 'the first player this world meets becomes its admin and stands creatures by hand'} (--admin=<player id> names another)`);
+  if (!toolsWord(TOOLS_GIVEN)) console.log(`  --tools=${TOOLS_GIVEN} is none of ${TOOLS_FOR.join(', ')}: taken as admin`);
+  console.log(`  the developer's tools are ${TOOLS === 'admin' ? "the admin's alone: nobody else can give things, or put up a new building or prop (--tools=everyone opens them)" : "everybody's (--tools=admin keeps them to the admin)"}`);
   console.log(`  one browser thinks for each of them: the nearest player within ${OWN_TUNING.range} m, changing hands only after another has been a quarter nearer for ${Math.round(OWN_TUNING.steady / 1000)} s`);
   console.log(`  the lairs, nests and people every browser stands for itself are shared the same way once a browser says it has stood one, up to ${OWN_TUNING.seenPerWorld} a world: the nearest browser with a body for one keeps it, a dead one stays down for its own respawn, and one nobody keeps or sees for ${Math.round(OWN_TUNING.forget / 1000)} s is forgotten`);
   console.log(`  what each character owns is kept here too: ${ledger.describe()}; two players trade within ${GROUP_RANGES.trade} m -- the client's own distance -- and a swap is one line in the log or none`);

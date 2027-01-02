@@ -132,7 +132,7 @@ import { PaintFloraSource, appearancesNamed, recipeClassesMoved, recipesLead } f
 import { Wash } from './demWash.ts';
 import type { GroundRules } from './demShader';
 import { COLLIDER_RANGE, LayoutStreamer, arrivalSlope, nearTierRange, openGroundAt, type Building, type CellState, type FloorUnder, type PlacedObject, type RoomAnswer, type SolidBox, type WaterSurfaceHandle } from './layoutStream';
-import { clearAir, clearInRoom, clearSpot, noClearAir, noClearGround } from './clearGround.ts';
+import { NoRoom, clearAir, clearInRoom, clearSpot, noClearAir, noClearGround } from './clearGround.ts';
 import { LandmarkIndex } from './landmarks.ts';
 import { LandFrame, LandShadow } from './landShadow/landShadow.ts';
 import { FINE_CELLS, FINE_CELLS_LOW } from './landShadow/landRules.ts';
@@ -1080,6 +1080,10 @@ export class World {
   groundIfCached(x: number, z: number): number | null {
     return this.groundAtCached(x, z);
   }
+  /** The same through a kept record, for whoever reads a whole square of it: NaN where it is not there to read. */
+  groundInto(q: { x: number; z: number; y: number }): void {
+    this.terrain.cachedInto(q, FAR_TILE, FAR_RES);
+  }
   /**
    * Every solid placed thing whose middle is in a square, a turned box at a time (`LayoutStreamer.forEachSolidBox`), for the
    * map that stands the land up: walked once a square read and never in a steady frame.
@@ -1090,6 +1094,10 @@ export class World {
   /** Within such a visit: the loaded model of the thing it is at, with where it stands written into `at`, or null (`LayoutStreamer.solidModel`). */
   standingModel(at: THREE.Matrix4): LoadedModel | null {
     return this.layoutStream?.solidModel(at) ?? null;
+  }
+  /** And what it is, by its object template (`LayoutStreamer.solidName`). */
+  standingName(): string {
+    return this.layoutStream?.solidName() ?? '';
   }
   /**
    * What a race-driven hull reads of the ground ahead (`src/vehicles/raceDrive.ts`): a built block only, the far grid
@@ -1103,6 +1111,9 @@ export class World {
     farX: () => this.terrain.groundShift.x,
     farZ: () => this.terrain.groundShift.z,
     water: (x, z) => this.terrain.waterHeightAt(x, z),
+    nearInto: (q) => this.terrain.nearInto(q),
+    farInto: (q) => this.terrain.farSampleInto(q, FAR_TILE, FAR_RES),
+    waterInto: (q) => this.terrain.waterInto(q),
   };
   /**
    * The drawn courses a race-driven hull tracks itself on (the race drawer's second wave, `courseTrack.ts`): the world's
@@ -1441,6 +1452,8 @@ export class World {
   private walkTick = 0;
   private walkReadAt = -1;
   private portals: PortalRenderer | null = null;
+  /** What the lamps and the placed effects ask of a room before they draw what stands in it (`PortalRenderer.roomUnseen`). */
+  private readonly roomUnseen = (carrier: { readonly host?: object }, cell: number): boolean => this.portals !== null && this.portals.roomUnseen(carrier, cell);
   private readonly csmMaterials = new WeakSet<THREE.Material>();
   private loadToken = 0;
   /**
@@ -1778,15 +1791,14 @@ export class World {
 
   /**
    * Whether a point stands in a building's room, for the water rule in `footSurfaces.waterTop`: the
-   * streamed buildings' own cell boxes, which is the very answer `footSurfaces.roomSurface` and the
+   * streamed buildings' own rooms (`LayoutStreamer.cellAt`), which is the very answer `footSurfaces.roomSurface` and the
    * sound's `space` already take for a point that is not the player's. A building whose interior has
-   * not been built yet still answers, since the boxes come with the model's def and not with the
-   * meshes; a building the streamer has not reached does not, and nobody is standing in one of those.
+   * not been built yet still answers, since the rooms are asked of the model and not of what is stood
+   * of it; a building the streamer has not reached does not, and nobody is standing in one of those.
    *
    * It is **not** the player's tracked cell. That cell is the better answer for the player and only
-   * for the player -- it is walked through doorways rather than read off boxes -- and this reader is
-   * asked about a fighter's blade and a mobile's feet as readily as about the player's own. What the
-   * boxes cost when they are wrong is a step near a wall that a room's box overhangs; what reading
+   * for the player -- it is walked through doorways rather than read off a place -- and this reader is
+   * asked about a fighter's blade and a mobile's feet as readily as about the player's own. What reading
    * the player's cell instead would cost is every other body's answer.
    *
    * A kept arrow, so the reader hands it over without allocating a closure per call, and
@@ -1794,8 +1806,8 @@ export class World {
    * per hit: this answers with a number out of `cellAt` and allocates nothing at all.
    *
    * Public because the console reports it (`__debug.player().inRoom`). It is the reader's **own**
-   * answer, which is the only honest witness for what the reader did: the box test over the streamed
-   * buildings, which answers before a building's interior is built and before any cell is tracked,
+   * answer, which is the only honest witness for what the reader did: a question to the streamed
+   * buildings' rooms, which answers before a building's interior is built and before any cell is tracked,
    * and so can differ from `World.inside` (the portal-walked cell) in either direction.
    */
   readonly indoorsAt = (x: number, y: number, z: number): boolean => {
@@ -2015,8 +2027,8 @@ export class World {
      *
      * Everything that has no room rule of its own reads this -- a foot as it lands, a lit blade four
      * times a second, a bolt where it stopped. The player's swim does **not**: it reads
-     * `waterColumnAt` and its own tracked cell, because the box this asks is padded and can overhang
-     * open water, and the worst a wrong box can do to a footstep is silence it while the same answer
+     * `waterColumnAt` and its own tracked cell, because this is asked of a place and can be wrong at a room's
+     * edge, and the worst a wrong room can do to a footstep is silence it while the same answer
      * would take a swimmer's water away underneath them.
      */
     waterTop: (x: number, y: number, z: number): number => {
@@ -2288,7 +2300,7 @@ export class World {
       // standing person's row), else the room whose box holds it, then is followed through the portals
       // as the player is. Never the player's room for want of one: that fallback put a person stood in
       // a cantina a hundred metres off into whichever room the player was standing in.
-      cellAt: (p, room) => (room !== undefined ? this.layoutStream?.buildingWithRoom(p, room) : null) ?? this.layoutStream?.buildingAt(p) ?? null,
+      cellAt: (p, room) => (room !== undefined ? this.layoutStream?.buildingWithRoom(p, room) : null) ?? this.layoutStream?.buildingAt(p, true) ?? null,
       followCell: (state, prev, pos) => (this.layoutStream ? this.layoutStream.trackCell(state, prev, pos) : null),
       // And whether that room has collision under it this instant, as the fighters ask below: a body
       // in a building the player has walked away from holds its height rather than falling through.
@@ -2320,7 +2332,7 @@ export class World {
     // The fighters stand on a building's floor as the mobiles do: their room followed through the
     // portals (the floor under them is then found by a ray, the terrain outside).
     this.npcs.attach({
-      cellAt: (p) => this.layoutStream?.buildingAt(p) ?? this.cellState,
+      cellAt: (p) => this.layoutStream?.buildingAt(p, true) ?? this.cellState,
       followCell: (state, prev, pos) => (this.layoutStream ? this.layoutStream.trackCell(state, prev, pos) : null),
       // And whether that room has collision under it this instant: a building's colliders come and
       // go with the player's distance while the room a body is in goes on answering, so a fighter
@@ -2816,6 +2828,7 @@ export class World {
       this.dropGroundDistant();
       this.particles?.dispose();
       this.particles = new ParticleEffects(this.scene, pack.url(''));
+      this.particles.unseen = this.roomUnseen;
       this.particlesRoot = pack.root;
       this.particles.heightAt = (x, z) => this.terrain.heightAt(x, z);
       // The gallery is one long walk of exhibits with nothing else to draw: everything loads from anywhere on it.
@@ -2986,6 +2999,7 @@ export class World {
     this.layoutStream?.dispose();
     this.particles?.dispose();
     this.particles = new ParticleEffects(this.scene, stand.url(''));
+    this.particles.unseen = this.roomUnseen;
     this.particlesRoot = stand.root;
     this.particles.heightAt = (x, z) => this.terrain.heightAt(x, z);
     this.layoutStream = new LayoutStreamer(this.scene, this.physics, stand, layout, this.particles, { reach: this.streamReach(), hugeColliders: false, stands: standsIn });
@@ -8224,6 +8238,7 @@ export class World {
    */
   attachCamera(camera: THREE.PerspectiveCamera, shadows: boolean, portals: PortalRenderer): void {
     this.portals = portals;
+    this.lamps.unseen = this.roomUnseen;
     this.camera = camera;
     // The rooms' lights lit for a hint are dimmed for every other building's rooms (`hintRoomLight`).
     portals.hintedLights.dim = this.dimRoomLights;
@@ -11125,7 +11140,7 @@ export class World {
     const mid = tmpV.set(0, (b.min[1] + b.max[1]) / 2, 0).applyQuaternion(v.quaternion(tmpQ)).add(v.pos);
     let held = this.vehicleRooms.get(v);
     if (!held) {
-      held = { cell: stream.buildingAt(mid), from: mid.clone(), due: 0 };
+      held = { cell: stream.bodyIn(mid), from: mid.clone(), due: 0 };
       this.vehicleRooms.set(v, held);
       v.setInRoom(held.cell !== null);
       return;
@@ -11139,8 +11154,22 @@ export class World {
     v.setInRoom(held.cell !== null);
   }
 
-  /** Stand a vehicle from the garage on the ground in front of a point, facing away from it. */
-  async spawnVehicle(def: VehicleDef, at: THREE.Vector3, heading: number, kind?: VehicleKind, airborne = false, fit: ResolvedFit | null = null): Promise<Vehicle> {
+  /** Told of every vehicle that is about to leave this world, whichever way it goes, before anything of it is let go of. */
+  onVehicleGone: (v: Vehicle) => void = () => {};
+
+  /** Where a vehicle that stands somewhere already would stand clear in front of a point: its own place, or null where nowhere is. */
+  clearPlaceFor(v: Vehicle, at: THREE.Vector3, heading: number): THREE.Vector3 | null {
+    const b = v.spec.bounds;
+    if (this.planet.space) {
+      const spot = clearAir({ world: this.physics.world, vehicles: this.vehicles, waits: this.physics.solidsWait }, b, at, heading);
+      return spot.clear ? new THREE.Vector3(spot.x, spot.y, spot.z) : null;
+    }
+    const spot = clearSpot({ world: this.physics.world, vehicles: this.vehicles, terrain: this.terrain, solidReach: COLLIDER_RANGE, waits: this.physics.solidsWait }, { bounds: b, x: at.x, z: at.z, heading, animal: v.spec.animal, ship: !!v.spec.ship });
+    return spot.clear ? new THREE.Vector3(spot.x, spot.y - b.min[1] + v.spec.hover, spot.z) : null;
+  }
+
+  /** Stand a vehicle from the garage on the ground in front of a point, facing away from it. With `strict` it is stood clear or not at all (`NoRoom`). */
+  async spawnVehicle(def: VehicleDef, at: THREE.Vector3, heading: number, kind?: VehicleKind, airborne = false, fit: ResolvedFit | null = null, strict = false): Promise<Vehicle> {
     // The world it was asked for: `unload` moves the generation on (and `load` makes a new Terrain for every
     // planet or zone), so a travel during the model loads, the preparation or the paint is seen before the
     // vehicle is made, and nothing is left in the next world.
@@ -11166,7 +11195,10 @@ export class World {
     const place = airborne || space
       ? (b: VehicleSpec['bounds']) => {
         const spot = airborne ? at : clearAir({ world: this.physics.world, vehicles: this.vehicles, waits: this.physics.solidsWait }, b, at, heading);
-        if ('clear' in spot && !spot.clear) this.onNote?.(noClearAir(def.label));
+        if ('clear' in spot && !spot.clear) {
+          if (strict) throw new NoRoom(noClearAir(def.label));
+          this.onNote?.(noClearAir(def.label));
+        }
         return [spot.x, spot.y + b.min[1], spot.z] as [number, number, number];
       }
       : (b: VehicleSpec['bounds']) => {
@@ -11178,7 +11210,7 @@ export class World {
           return spot;
         }
         if (inRoom) console.info(`garage: this room has no clear floor with room to spare for ${def.id}: it is stood on the ground instead`);
-        return this.clearGround(b, at, heading, def.label, (kind ?? def.kind) === 'ship', def.source === 'creature');
+        return this.clearGround(b, at, heading, def.label, (kind ?? def.kind) === 'ship', def.source === 'creature', strict);
       };
     let v: Vehicle;
     try {
@@ -11295,8 +11327,9 @@ export class World {
    * spawned inside an exhibit, a house or another vehicle is thrown out of it by the physics
    * (`clearGround.ts`, which looks). Nowhere clear is said, and the box stands ahead all the same.
    */
-  private clearGround(bounds: VehicleSpec['bounds'], at: THREE.Vector3, heading: number, label: string, ship: boolean, animal = false): [number, number, number] {
+  private clearGround(bounds: VehicleSpec['bounds'], at: THREE.Vector3, heading: number, label: string, ship: boolean, animal = false, strict = false): [number, number, number] {
     const spot = clearSpot({ world: this.physics.world, vehicles: this.vehicles, terrain: this.terrain, solidReach: COLLIDER_RANGE, waits: this.physics.solidsWait }, { bounds, x: at.x, z: at.z, heading, animal, ship });
+    if (!spot.clear && strict) throw new NoRoom(noClearGround(label));
     if (!spot.clear) this.onNote?.(noClearGround(label));
     return [spot.x, spot.y, spot.z];
   }
@@ -11409,6 +11442,7 @@ export class World {
   disposeVehicle(v: Vehicle, keep?: THREE.Material[]): void {
     // Once: a second removal of its body would be a use after free (a destroyed NPC ship the manager also clears).
     if (!v.disposed) {
+      this.onVehicleGone(v);
       v.dispose(this.physics, this.scene);
       if (keep) {
         // Handed to a keeper instead (a race run's wrecked hull, `App.putBack`): a material disposed releases its program
@@ -11499,7 +11533,7 @@ export class World {
    */
   enterCellAt(pos: THREE.Vector3, room = 0): number {
     if (!this.layoutStream) return 0;
-    const state = (room > 0 ? this.layoutStream.buildingWithRoom(pos, room) : null) ?? this.layoutStream.buildingAt(pos);
+    const state = (room > 0 ? this.layoutStream.buildingWithRoom(pos, room) : null) ?? this.layoutStream.bodyIn(pos);
     this.cellState = state;
     this.prevPlayerPos.copy(pos);
     return state?.cell ?? 0;
@@ -11524,7 +11558,7 @@ export class World {
     const target = up ? floors[i - 1] : floors[i + 1];
     if (target === undefined) return null;
     const next = new THREE.Vector3(pos.x, target + 0.1, pos.z);
-    const cell = this.layoutStream.cellAt(b, next);
+    const cell = this.layoutStream.cellAt(b, next, true);
     this.cellState = { building: b, cell: cell || this.cellState!.cell };
     this.prevPlayerPos.copy(next);
     return next;
@@ -12293,7 +12327,7 @@ export class World {
         buildings: () => this.layoutStream?.buildings ?? none,
         buildingAt: (x, z) => this.layoutStream?.buildingPlacedAt(x, z) ?? null,
         containedNear: (x, z, reach, out) => this.layoutStream?.containedNear(x, z, reach, out) ?? 0,
-        cellAt: (b, x, y, z) => this.layoutStream?.cellAt(b, tmpV.set(x, y, z)) ?? 0,
+        cellAt: (b, x, y, z) => this.layoutStream?.cellAt(b, tmpV.set(x, y, z), true) ?? 0,
         exits: (b) => doorwayNav.exits(b),
         floor: (b, cell) => worldNav.floorFor(b, cell),
         groundAt: (x, z) => this.terrain.heightAt(x, z),

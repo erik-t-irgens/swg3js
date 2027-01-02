@@ -103,6 +103,7 @@ function place(id: string, def: { cells: CellDef[]; portals: PortalDef[] }, x: n
     x,
     z,
     radius: 15,
+    roomReach: 15,
     matrix,
     inverse: matrix.clone().invert(),
     interior: [],

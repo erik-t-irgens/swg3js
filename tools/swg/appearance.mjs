@@ -54,7 +54,10 @@ export function resolveToMesh(vfs, path, depth = 0) {
 
 /**
  * The detail levels a .lod lists, highest detail first: [{ name, near, far }].
- * The engine picks by camera distance; `near` is where a level takes over.
+ * The engine picks by camera distance; `near` is where a level takes over. A few files say one distance for several levels
+ * (the X4 gunship's four all reach from 0 to 1,000 m): among those the one that reaches the less far is the more detailed, and
+ * with that alike too the later in the file, since SOE lists the coarsest first. One that ends where it begins is never drawn,
+ * and stands behind those that are.
  */
 export function lodLevels(root) {
   const children = findAll(root, 'CHLD').map((c) => ({ id: c.data.readInt32LE(0), name: readCString(c.data, 4).value }));
@@ -69,7 +72,8 @@ export function lodLevels(root) {
     }
   }
   // Highest detail (near 0) first. Without INFO the file's last child is the detailed one.
-  if (levels.length) return levels.sort((a, b) => a.near - b.near);
+  const reach = (l) => (l.far > l.near ? l.far : Number.MAX_VALUE);
+  if (levels.length) return levels.reverse().sort((a, b) => a.near - b.near || reach(a) - reach(b));
   return [{ name: children[children.length - 1].name, near: 0, far: Infinity }];
 }
 

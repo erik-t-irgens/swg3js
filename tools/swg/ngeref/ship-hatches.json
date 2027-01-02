@@ -1,5 +1,5 @@
 {
- "note": "The escape hatches SOE's server stood in the rooms of the ships a player can walk about in: the room, the place and the two axes of the turn, in the hull's own frame. Numbers and names only.",
+ "note": "The escape hatches and the pilot's chair SOE's server stood in the rooms of the ships a player can walk about in: the room, the place and the two axes of the turn, in the hull's own frame. Numbers and names only.",
  "template": "object/tangible/ship/interior_components/shared_escape_pod_hatch.iff",
  "ships": {
   "decimator": [{"cell":"storage2","place":[-8.9821,0.3025,-2.4989],"up":[0,1,0],"ahead":[1,0,0]},{"cell":"storage2","place":[10.2097,0.935,-1.5699],"up":[0,1,0],"ahead":[0,0,-1]},{"cell":"storage2","place":[8.8675,0.3025,-2.4911],"up":[0,1,0],"ahead":[1,0,0.00001]}],
@@ -11,5 +11,17 @@
   "ykl37r": [{"cell":"airlock","place":[-19.391,-1.184,-3.955],"up":[0,1,0],"ahead":[1,0,0]}],
   "yt1300": [{"cell":"hall1","place":[11.6066,-0.5881,1.0166],"up":[0,1,0],"ahead":[-0.03,0,-0.99955]}],
   "yt2400": [{"cell":"hall3","place":[11.0616,1.0183,3.9949],"up":[0,1,0],"ahead":[-0.00841,0,-0.99996]}]
+ },
+ "chairs": {
+  "corellian_corvette": {"template":"object/tangible/shipcontrol/shared_shipcontrol_falcon.iff","cell":"bridge66","place":[0.07,-0.1022,123.734],"up":[0,1,0],"ahead":[0,0,1]},
+  "decimator": {"template":"object/tangible/shipcontrol/shared_shipcontrol_falcon.iff","cell":"cockpit","place":[-0.6479,3.3803,5.3018],"up":[0,1,0],"ahead":[0,0,1]},
+  "gunship_imperial": {"template":"object/tangible/shipcontrol/shared_pilot_chair_y8.iff","cell":"bridge","place":[-2.9066,2.1207,40.8117],"up":[0,1,0],"ahead":[0,0,1]},
+  "gunship_neutral": {"template":"object/tangible/shipcontrol/shared_pilot_chair_y8.iff","cell":"bridge","place":[-2.5,2.6,-6.3],"up":[0,1,0],"ahead":[0,0,1]},
+  "gunship_rebel": {"template":"object/tangible/shipcontrol/shared_pilot_chair_y8.iff","cell":"bridge","place":[-2.6,2.9,24.9],"up":[0,1,0],"ahead":[0,0,1]},
+  "sorosuub_space_yacht": {"template":"object/tangible/shipcontrol/shared_shipcontrol_falcon.iff","cell":"bridge","place":[-0.7611,0.4305,21.1372],"up":[0,1,0],"ahead":[0,0,1]},
+  "y8_mining_ship": {"template":"object/tangible/shipcontrol/shared_pilot_chair_y8.iff","cell":"bridge","place":[0.0328,29.0438,32.5431],"up":[0,1,0],"ahead":[0,0,1]},
+  "ykl37r": {"template":"object/tangible/shipcontrol/shared_shipcontrol_falcon.iff","cell":"cockpit","place":[-17.9425,-1.8745,3.5286],"up":[0,1,0],"ahead":[0,0,1]},
+  "yt1300": {"template":"object/tangible/shipcontrol/shared_shipcontrol_falcon.iff","cell":"cockpit","place":[12.2638,0.14,12.5489],"up":[0,1,0],"ahead":[-0.02,0,0.9998]},
+  "yt2400": {"template":"object/tangible/shipcontrol/shared_shipcontrol_falcon.iff","cell":"bridge","place":[24.359,-0.1183,14.0238],"up":[0,1,0],"ahead":[0,0,1]}
  }
 }

@@ -48,13 +48,48 @@ export const COCKPIT_BODY_NUDGE: Readonly<Record<string, Vec3>> = {};
  * from 1.15 to 2.64 m ahead of the hull's middle, the frame from 1.45 to 2.96: 0.3 back, each end of it lies under the
  * window's own, and nothing of it comes out (the owner's word: the front of the cockpit under the front of the black). The
  * eye and the pilot go with it. `__debug.cockpitFrame(right, up, forward)` moves the one you sit in, to find another's.
+ *
+ * A key with the hull's file before the frame's is for that hull alone: SOE gave two ships another ship's cockpit, for which
+ * the frame's own place is right. The T-wing wears the X-wing's, whose canopy frame stood 21 cm out through its roof: 0.2 down.
+ * The snowspeeder wears the Hutt light fighter's, which lay on its nose with the pilot's eye out in the open: under its own
+ * windows, 0.6 down and 2 back.
  */
-export const COCKPIT_FRAME_AT: Readonly<Record<string, Vec3>> = { 'naboo_starfighter_cockpit_cockpit.glb': [0, 0, -0.3] };
+export const COCKPIT_FRAME_AT: Readonly<Record<string, Vec3>> = {
+  'naboo_starfighter_cockpit_cockpit.glb': [0, 0, -0.3],
+  'twing_body.glb xwing_cockpit_cockpit.glb': [0, -0.2, 0],
+  'snowspeeder_ship.glb hutt_fighter_light_cockpit_cockpit.glb': [0, -0.6, -2],
+};
 
-/** Where a frame hangs in its hull (COCKPIT_FRAME_AT, else as it is authored). */
-export function frameAt(file: string | null | undefined): Readonly<Vec3> {
-  return COCKPIT_FRAME_AT[frameFileName(file)] ?? [0, 0, 0];
+/** Where a frame hangs in a hull (COCKPIT_FRAME_AT: that hull's own row, else the frame's, else as it is authored). */
+export function frameAt(file: string | null | undefined, hull?: string | null): Readonly<Vec3> {
+  const frame = frameFileName(file);
+  return COCKPIT_FRAME_AT[`${frameFileName(hull)} ${frame}`] ?? COCKPIT_FRAME_AT[frame] ?? [0, 0, 0];
 }
+
+/**
+ * Hulls that have no room for the cockpit SOE's template names for them, by the hull's file. The droid fighter is a droid, and the
+ * Hutt light fighter's cockpit it was given lies on top of it in the open. So its pilot has that cockpit round the eye and the hull
+ * out of the way, as the client had it, and from anywhere else there is the droid alone, with no cockpit on it and nobody in it
+ * (`Vehicle.seatAlone`).
+ */
+export const HULLS_WITHOUT_ROOM: ReadonlySet<string> = new Set(['droid_fighter.glb']);
+
+/** Whether nobody is to be seen in a ship of the ships pack by who looks at it: it has no cockpit, or no room for the one it has. */
+export function pilotUnseen(def: { readonly source?: string; readonly file?: string | null; readonly cockpit?: unknown }): boolean {
+  return def.source === 'ship' && (!def.cockpit || HULLS_WITHOUT_ROOM.has(frameFileName(def.file)));
+}
+
+/**
+ * Hulls one looks right through by their glass, by the hull's file: the metal behind it is drawn from outside alone, and the
+ * cockpit's frame does not fill the canopy, so nearly one look in five into the Havoc, and one in thirteen into the T-wing, met
+ * nothing and came out at the ship's far side; one in sixty into the ARC-170 and fewer into any other. Their metal is given a dark
+ * inside for whoever looks in, as a hull with a painted window is (`makeLinings`, garage.ts). The snowspeeder is one for the cracks
+ * that what is left out of it opens (`HULLS_SHUT`).
+ */
+export const HULLS_LINED: ReadonlySet<string> = new Set(['a_havoc_nyms.glb', 'twing_body.glb', 'snowspeeder_ship.glb']);
+
+/** Hulls shut round their pilot, their windows paint that nothing opens: the ledges of their canopy are left out while flown (`inCockpit`). */
+export const HULLS_SHUT: ReadonlySet<string> = new Set(['snowspeeder_ship.glb']);
 
 /**
  * How a ship's seated pilot is placed under the eye. `eyes`: the seated clip's eyes exactly on the first-person eye (the
@@ -87,7 +122,7 @@ export function seatDropUsed(cushion: number | null, place: 'eyes' | 'cushion' =
   return place === 'eyes' ? null : cushion;
 }
 
-/** A cockpit frame's file name without its folder ('tie_fighter_cockpit_cockpit.glb'), the key of COCKPIT_BODY_NUDGE, COCKPIT_FRAME_AT and COCKPIT_OFFSET_SHARE. */
+/** A cockpit frame's or a hull's file name without its folder ('tie_fighter_cockpit_cockpit.glb'), the key of the tables above. */
 export function frameFileName(file: string | null | undefined): string {
   return (file ?? '').replace(/^.*[\\/]/, '');
 }

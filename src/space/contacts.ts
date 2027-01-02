@@ -21,6 +21,8 @@ import { vehicleSounds } from '../audio/vehicleSounds.ts';
 import { NEBULA_SYSTEMS, NebulaNote, newNebulaSystems, shipSystemsAt, type NebulaSystems } from './nebulaMath.ts';
 import type { Nebula } from './spaceData.ts';
 import { HULL_FITTED_RADIUS, reachBeyond } from './hullNpc.ts';
+import { BIG_SHIP } from '../vehicles/shipSize.ts';
+import { toughOf } from './npcTune.ts';
 
 /** No nebulae: what a world with none hands the contacts, made once. */
 const NO_NEBULAE: readonly Nebula[] = [];
@@ -297,10 +299,13 @@ export class ShipContacts {
     const stock = stockFor(type !== null, fitDef?.slots);
     const g = this.garage();
     const weapon = def?.weapon ?? v.weapon;
+    const hullClass = hullClassOf(cls, v.spec.big ?? b.max[2] - b.min[2] > BIG_SHIP, family);
     return {
-      hullClass: hullClassOf(cls, b.max[2] - b.min[2] > 18, family),
+      hullClass,
       family,
       tier: type?.tier ?? 0,
+      // A computer's fighter stands less in the new flight; a big ship, and anybody's own, what it always did.
+      tough: type && hullClass !== 'big' ? toughOf(type.tier) : 1,
       base: this.bases.get(v) ?? { maxSpeed: v.spec.maxSpeed, boostSpeed: v.spec.boostSpeed, accel: v.spec.accel, brake: v.spec.brake, turnRate: v.spec.turnRate, inertia: v.spec.inertia ?? 0.5 },
       slots: Object.keys(slots).length ? slots : DEFAULT_SLOTS,
       components: v.fit?.components ?? {},

@@ -12,9 +12,10 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { LOD_FORMAT, LOD_PLACE, LOD_SCENE, carriedLevels, chainContiguous, groupStats, groupsBox, levelInPlace, lodLevelOfName, lodMeshesFor, lodNodeName, lodRanges, risingLevels } from '../lodlevels.mjs';
 import { buildGlb } from '../glb.mjs';
-import { parseIff } from '../iff.mjs';
+import { find, findAll, parseIff } from '../iff.mjs';
 import { detailLevels, exteriorAppearance, lodLevels, resolveParts } from '../appearance.mjs';
 import { parseMesh } from '../msh.mjs';
+import { W, chunk, encode, form } from './iffWriter.ts';
 
 let checks = 0;
 const ok = (cond: boolean, what: string): void => {
@@ -23,6 +24,11 @@ const ok = (cond: boolean, what: string): void => {
   console.log(`ok   ${what}`);
 };
 const note = (what: string): void => console.log(`note ${what}`);
+/** The file a `.lod` names under a level's number, or null. */
+const childName = (root: ReturnType<typeof parseIff>, id: number): string | null => {
+  const c = findAll(root, 'CHLD').find((q: { data: Buffer }) => q.data.readInt32LE(0) === id);
+  return c ? c.data.toString('latin1', 4).replace(/\0.*$/s, '') : null;
+};
 
 // ---------------------------------------------------------------------------------------------
 // Which levels, and the ranges.
@@ -38,6 +44,22 @@ const note = (what: string): void => console.log(`note ${what}`);
   ok(r.length === 3 && r[0].near === 0 && r[0].far === 140 && r[1].near === 140 && r[1].far === 250 && r[2].near === 250 && r[2].far === 1000 && r[1].level === 2 && r[2].tris === 60, 'a dropped level is drawn by the finer carried one, never the coarser: each carried range runs to the next carried level');
   ok(chainContiguous(r.map((x) => ({ near: x.near, far: x.far }))) && chainContiguous(levels) && !chainContiguous([{ near: 0, far: 50 }, { near: 60, far: 100 }]), 'the carried ranges are contiguous by construction; a gap in a chain is told');
   ok(lodNodeName(4) === 'lod:4' && lodLevelOfName('lod:4') === 4 && lodLevelOfName('lod4') === -1 && lodLevelOfName('cell:0:r0') === -1 && LOD_SCENE === 'lods' && LOD_FORMAT >= 1, "a lower level's node is named `lod:<n>`, read back exactly (GLTFLoader keeps the colon in `userData.name`)");
+}
+
+// ---------------------------------------------------------------------------------------------
+// The levels of one file, finest first.
+/** A `.lod` of our own: a name and its range for each level, in the file's order. */
+const lodFile = (rows: [string, number, number][]): ReturnType<typeof parseIff> => {
+  const info = new W();
+  rows.forEach(([, near, far], i) => info.i32(i).f32(near).f32(far));
+  return parseIff(Buffer.from(encode(form('DTLA', form('0007', chunk('INFO', info.bytes()), form('DATA', ...rows.map(([name], i) => chunk('CHLD', new W().i32(i).str(name).bytes()))))))));
+};
+const levelNames = (rows: [string, number, number][]): string => lodLevels(lodFile(rows)).map((l: { name: string }) => l.name).join(' ');
+{
+  ok(levelNames([['l2', 160, 400], ['l1', 40, 160], ['l0', 0, 40]]) === 'l0 l1 l2', 'the levels of a file stand by the distance each takes over at, whatever order it lists them in');
+  ok(levelNames([['l3', 0, 1000], ['l2', 0, 1000], ['l1', 0, 1000], ['l0', 0, 1000]]) === 'l0 l1 l2 l3', 'one distance for them all (the X4 gunship): the last in the file is the finest');
+  ok(levelNames([['l3', 0, 1000], ['l0', 0, 0.6], ['l1', 0.6, 2.5], ['l2', 2.5, 1000]]) === 'l0 l3 l1 l2', 'two that begin at the eye: the one that reaches the less far is the finest');
+  ok(levelNames([['l0', 0, 80], ['l2', 80, 160], ['l1', 80, 80], ['l3', 160, 320]]) === 'l0 l2 l1 l3', 'a level that ends where it begins is never drawn, and stands behind the one that is');
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -171,10 +193,26 @@ const boxTri = (shader: string, min: number[], max: number[]) => ({ shader, prim
     let contiguous = 0;
     let read = 0;
     const sprChains: string[] = [];
+    // The files whose levels stand otherwise than by their nearest distances alone, the file's own order where those are alike.
+    const settled: string[] = [];
+    let wrongFinest = 0;
     for (const p of lods) {
       let levels;
       try {
-        levels = lodLevels(parseIff(vfs.read(p)));
+        const root = parseIff(vfs.read(p));
+        levels = lodLevels(root);
+        const info = find(root, 'INFO');
+        if (info && levels.length > 1) {
+          const nears: number[] = [];
+          for (let o = 0; o + 12 <= info.data.length; o += 12) nears.push(info.data.readInt32LE(o));
+          const plain = nears.map((id) => childName(root, id)).filter((n): n is string => n !== null);
+          const near = new Map(levels.map((l: { name: string; near: number }) => [l.name, l.near]));
+          plain.sort((a, b) => near.get(a)! - near.get(b)!);
+          if (plain.join() !== levels.map((l: { name: string }) => l.name).join()) {
+            settled.push(p.replace(/^.*\//, ''));
+            if (!/_l0\.msh$/.test(levels[0].name) && /_l0\.msh/.test(plain.join())) wrongFinest++;
+          }
+        }
       } catch {
         continue;
       }
@@ -183,6 +221,15 @@ const boxTri = (shader: string, min: number[], max: number[]) => ({ shader, prim
       if (levels.some((l: { name: string }) => /\.spr$/i.test(l.name))) sprChains.push(p);
     }
     ok(read > 5000 && contiguous / read > 0.995, `of the ${read} retail detail chains, ${contiguous} are contiguous (each level takes over where the one before ends)`);
+    // What one distance for several levels is settled for, over the whole archive, and nothing beside it: a hull and seven small things.
+    const SETTLED = ['armor_marine_s01_helmet_bth_m.lod', 'cef_entertainer_coloredlights_discoball.lod', 'frn_wookiee_rifle_display.lod', 'grenade_fungus1.lod', 'leaf_bamboo_med.lod', 'lifeday_basket_l0_c0.lod', 'poi_kash_rryatt_lvl2_bush_sm.lod', 'rebel_gunboat_player_r0_mesh_r0.lod'];
+    const beside = settled.filter((f) => !SETTLED.includes(f));
+    ok(settled.length > 0 && !beside.length && settled.includes('rebel_gunboat_player_r0_mesh_r0.lod') && wrongFinest === 0, `${settled.length} files say one distance for several levels and are settled by reach and place, the X4 gunship's hull among them; no other file's levels stand otherwise (${beside.join(', ') || 'none'})`);
+    {
+      const count = (n: number): number => resolveParts(vfs, 'appearance/rebel_gunboat_player_r0.apt', 0, n).filter((q: { mesh: string }) => q.mesh).reduce((a: number, q: { mesh: string }) => a + groupStats(parseMesh(parseIff(vfs.read(q.mesh))).groups).tris, 0);
+      const tris = [0, 1, 2, 3].map(count);
+      ok(tris[0] === Math.max(...tris) && tris[0] > 3000, `the X4 gunship's hull is taken at its finest (${tris.join(', ')} triangles, finest first)`);
+    }
     // A real chain end to end: the converter's own mesh reader.
     const deps = {
       exteriorAppearance,

@@ -4,8 +4,16 @@
 // data: names as the templates spell them, round numbers.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { GUNS, groundBoltSpeed, ENGINE_UNIT } from '../../../src/combat/guns.ts';
-import { GUN_RULES, GunHand, GunKick, NEW_GUNS, headWorth, isHead, newGunFor, npcGun, readGunRules, tuneGunRules, worth, type NewGun } from '../../../src/combat/gunRules.ts';
+import { GUNS, groundBoltSpeed, gunTypeFor, ENGINE_UNIT } from '../../../src/combat/guns.ts';
+import { GUN_FRAME, GUN_RULES, GunHand, GunKick, GunScope, NEW_GUNS, SCOPE_TUNE, headWorth, isHead, newGunFor, npcGun, readGunRules, tuneGunRules, worth, type NewGun } from '../../../src/combat/gunRules.ts';
+import { GUN_DIALS, gunDialsFor } from '../../../src/combat/gunDials.ts';
+import { gunSoundFrom } from '../../../src/audio/combatSounds.ts';
+import { allDials, dialMoved, resetDial } from '../../../src/ui/dials.ts';
+/** Whatever goes by the frame, so many seconds on. */
+const go = (o: { step(): void }, dt: number): void => {
+  GUN_FRAME.dt = dt;
+  o.step();
+};
 import { shareShots } from '../../../src/combat/gunShots.ts';
 
 let checks = 0;
@@ -26,9 +34,9 @@ function shoot(g: NewGun, secs: number, o: { fps?: number; click?: number; alt?:
   for (let k = 0; k < secs * fps; k++) {
     const t = k * dt;
     const down = o.hold !== undefined ? t < o.hold : o.click ? t % o.click < o.click / 2 : true;
-    hand.step(dt);
+    go(hand, dt);
     for (let i = 0; i < 8; i++) {
-      const w = hand.pull(i === 0 ? dt : 0, down && !o.alt, down && !!o.alt, refire);
+      const w = hand.pull(i > 0, down && !o.alt, down && !!o.alt, refire);
       if (!w) break;
       at.push(t);
       by.push(w);
@@ -46,8 +54,11 @@ readGunRules(() => {
 });
 readGunRules(() => '1');
 ok(!GUN_RULES.on, 'a store that refuses, or says anything else, leaves it off');
+const named = (id: string) => gunTypeFor(def(id), 'carbine');
+ok(named('ep3_loot_retribution') === 'demp2' && named('ep3_loot_retaliation') === 'demp2' && named('rifle_jawa_ion') === 'demp2', "...and a gun's name is read as the game's own rules always read it, \"ion\" wherever it stands");
 readGunRules(() => 'new');
 ok(GUN_RULES.on, "the hatch at load with 'new' puts it on");
+ok(named('ep3_loot_retribution') === 'blasterRapid' && named('rifle_jawa_ion') === 'demp2' && named('pistol_ion_stunner') === 'demp2', '...and then a Retribution is the blaster it is, and an ion gun still an ion gun');
 
 console.log('--- which gun is which');
 const WHICH: [string, Cls, string | null][] = [
@@ -62,11 +73,24 @@ const WHICH: [string, Cls, string | null][] = [
 for (const [id, cls, want] of WHICH) assert.equal(newGunFor(def(id), cls)?.id ?? null, want, id);
 ok(true, `${WHICH.length} names off the rack are the guns they should be, and the flame, the acid, the bows, the lightning and the net keep the game's rules`);
 {
-  const shot = (id: string, fam: string, index: number) => ({ id, fx: { id: fam, index } as never });
+  const shot = (id: string, fam: string, index: number) => ({ id, template: `object/weapon/ranged/shared_${id}.iff`, fx: { id: fam, index } as never }) as { id: string; template: string; fx: never; like?: string };
   const rack = [shot('carbine_e11_static', 'bolt', 1), shot('carbine_e11', 'bolt', 9), shot('pistol_striker_noob', 'bolt', 6), shot('pistol_striker', 'projectile_pistol', 1), shot('carbine_dc15', 'bolt', 1), shot('rifle_dc15', 'bolt', 2), shot('carbine_pvp', 'bolt', 1), shot('rifle_e11_generic', 'bolt', 9), shot('rifle_e11', 'bolt', 9)];
-  const took = shareShots(rack);
-  const said = rack.map((w) => `${(w.fx as { id: string }).id}:${(w.fx as { index: number }).index}`).join(' ');
-  ok(took === 3 && said === 'bolt:9 bolt:9 projectile_pistol:1 projectile_pistol:1 bolt:2 bolt:2 bolt:1 bolt:9 bolt:9' && shareShots(rack) === 0, 'a copy fires what the gun it copies fires, once and for all, and a gun of its own keeps its own');
+  const said = () => rack.map((w) => `${(w.fx as { id: string }).id}:${(w.fx as { index: number }).index}`).join(' ');
+  const own = said();
+  const SHARED = 'bolt:9 bolt:9 projectile_pistol:1 projectile_pistol:1 bolt:2 bolt:2 bolt:1 bolt:9 bolt:9';
+  const took = shareShots(rack, GUN_RULES.on);
+  ok(took === 3 && said() === SHARED, 'under the new rules a copy fires what the gun it copies fires, and a gun of its own keeps its own');
+  // The sound tables name the two apart: a newcomer's Striker has a row of its own there, a blaster's.
+  const tables = { ranged: [{ weapon: 'shared_pistol_striker.iff', muzzle: 'the slug', hit: null }, { weapon: 'shared_pistol_striker_noob.iff', muzzle: 'the blaster', hit: null }] } as never;
+  const heard = () => gunSoundFrom(rack[2], tables).fire;
+  ok(heard() === 'the slug' && gunSoundFrom(rack[2], tables).key === 'pistol_striker_noob', '...and is heard as that gun, under its own name');
+  tuneGunRules({ rules: 'old' });
+  ok(said() === own && heard() === 'the blaster' && rack.every((w) => !('like' in w)) && named('ep3_loot_retribution') === 'demp2', 'with the switch off again every gun fires, sounds and is read as SOE has it');
+  tuneGunRules({ rules: 'new' });
+  ok(said() === SHARED && heard() === 'the slug' && shareShots(rack, true) === 3 && said() === SHARED, '...and on again as before, however often the rack is read');
+  shareShots(rack, false);
+  ok(said() === own, 'a rack read with the switch off is left as it is');
+  shareShots([], true);
 }
 ok(newGunFor(null, 'pistol')?.id === 'light' && newGunFor(null, 'rifle')?.id === 'rifle', 'the placeholder blaster is its class');
 ok(Object.values(NEW_GUNS).every((g) => Object.hasOwn(GUNS, g.profile.type)), 'every new gun names a kind of the table, for its sounds, its marks and the progress');
@@ -105,8 +129,8 @@ for (const [id, secs] of [['carbine', 3], ['light', 2]] as const) {
   let got = -1;
   const refire = { primary: 1, alt: 1 };
   for (let k = 0; k < 120; k++) {
-    h.step(1 / 60);
-    const w = h.pull(1 / 60, k < 40, false, refire);
+    go(h, 1 / 60);
+    const w = h.pull(false, k < 40, false, refire);
     if (w) {
       got = h.charge;
       assert.equal(k, 40);
@@ -126,7 +150,7 @@ console.log('--- heat and rounds');
   const gap = Math.max(...at.slice(1).map((t, i) => t - at[i]));
   ok(at.findIndex((t, i) => i > 0 && t - at[i - 1] > 1) === 8 && near(gap, 1.5 * 1.25, 0.5), `eight shots of the heavy pistol overheat it, and it is ${gap.toFixed(1)} s before the ninth`);
   hand.putAway();
-  for (let k = 0; k < 400; k++) hand.step(1 / 60);
+  for (let k = 0; k < 400; k++) go(hand, 1 / 60);
   ok(hand.heat === 0, '...and put away it goes on cooling');
 }
 {
@@ -134,13 +158,13 @@ console.log('--- heat and rounds');
   for (let i = 0; i < 4; i++) h.fired(NEW_GUNS.heavy.primary);
   ok(near(h.heat, 0.5, 1e-9) && !h.coolNow() && h.ventT === 0, 'the key cools it by hand');
   const of = (NEW_GUNS.heavy.vent * (0.55 + 0.45 * 0.5));
-  h.step(of * ((h.from + h.to) / 2));
+  go(h, of * ((h.from + h.to) / 2));
   ok(h.coolNow() && h.heat === 0 && h.ventT < 0, '...and again at the right moment has it cold at once');
   for (let i = 0; i < 4; i++) h.fired(NEW_GUNS.heavy.primary);
   h.coolNow();
-  h.step(of * 0.1);
+  go(h, of * 0.1);
   const miss = h.coolNow();
-  h.step(of * 0.9 + 0.01);
+  go(h, of * 0.9 + 0.01);
   ok(!miss && h.ventT >= 0, '...but too soon costs half a second more');
   const before = h.ventT;
   ok(!h.coolNow() && h.ventT === before, '...and there is the one try');
@@ -151,7 +175,7 @@ console.log('--- heat and rounds');
   hand.rounds = 3;
   hand.load = 0;
   hand.coolNow();
-  for (let k = 0; k < 150; k++) hand.step(1 / 60);
+  for (let k = 0; k < 150; k++) go(hand, 1 / 60);
   ok(hand.rounds === 5, '...or loaded by the key before it is empty');
 }
 
@@ -166,7 +190,7 @@ console.log('--- where it goes and what it does');
   h.still = 1;
   for (let i = 0; i < 6; i++) h.fired(g.primary);
   const sprayed = h.stray(g.primary, m.spread, m.aimSpread, 1);
-  for (let k = 0; k < 90; k++) h.step(1 / 60);
+  for (let k = 0; k < 90; k++) go(h, 1 / 60);
   ok(hip === 0.9 && near(aimed, 0.3, 1e-9) && walking > aimed * 1.6 && sprayed > 1 && near(h.stray(g.primary, m.spread, m.aimSpread, 1), aimed, 1e-6), `a carbine strays ${hip} degrees from the hip, ${aimed.toFixed(1)} aimed, ${sprayed.toFixed(1)} after six quick shots, and is steady again in a second and a half`);
   ok(h.stray(g.primary, m.spread, m.aimSpread, 0.5) === aimed * 0.5, 'a knee halves it, as it always has');
 }
@@ -185,7 +209,7 @@ console.log('--- where it goes and what it does');
     let most = 0, sum = 0;
     k.add(3.2, 0.5);
     for (let i = 0; i < fps; i++) {
-      k.step(1 / fps);
+      go(k, 1 / fps);
       sum += k.lift;
       most = Math.max(most, sum);
     }
@@ -194,7 +218,84 @@ console.log('--- where it goes and what it does');
   ok(ends.every((e) => near(e[0], ends[1][0], 0.35) && e[1] > 0.1 && e[1] < 0.9), `a heavy pistol kicks the view up ${ends[1][0].toFixed(1)} degrees and leaves it ${ends[1][1].toFixed(1)} higher, at any frame rate`);
 }
 
+console.log('--- at a scope');
+{
+  // The biggest turn of the view in one frame, whatever one does at the glass, over many starts: a frame of it is never a jump.
+  const jump = (g: NewGun, hz: number): Record<string, number> => {
+    const dt = 1 / hz;
+    const worst: Record<string, number> = { raised: 0, standing: 0, 'setting off': 0, stopping: 0, crouching: 0, 'out of breath': 0 };
+    for (let run = 0; run < 60; run++) {
+      const s = new GunScope();
+      const step = (aiming: boolean, moving: boolean, hold: boolean, low: boolean): number => {
+        GUN_FRAME.dt = dt;
+        s.aim = aiming ? 1 : 0;
+        s.wheel = 0;
+        s.frame(g, aiming, hold, moving, low);
+        return (Math.hypot(s.turn, s.lift) * 180) / Math.PI;
+      };
+      const run1 = (what: string, n: number, moving: boolean, hold: boolean, low: boolean) => {
+        for (let i = 0; i < n; i++) worst[what] = Math.max(worst[what], step(true, moving, hold, low));
+      };
+      for (let i = 0; i < run * 11; i++) step(true, false, false, false);
+      step(false, false, false, false);
+      run1('raised', hz, false, false, false);
+      run1('standing', hz, false, false, false);
+      run1('setting off', hz, true, false, false);
+      run1('stopping', hz, false, false, false);
+      run1('crouching', hz, false, false, true);
+      // A breath held on the move until there is none, and then let go of.
+      for (let i = 0; i < hz; i++) step(true, true, false, false);
+      for (let i = 0; i < hz * 5 && s.breath > 0; i++) step(true, true, true, false);
+      run1('out of breath', hz, true, false, false);
+    }
+    return worst;
+  };
+  for (const [id, hz] of [['rifle', 60], ['slug', 60], ['slug', 144], ['disruptor', 30]] as const) {
+    const w = jump(NEW_GUNS[id], hz);
+    // (Standing still it drifts by so much a frame; nothing else may move it more than some few times that, and a breath run out on the
+    // move, which takes all of it at once to sixteen times as much, no more than two and a half times as much again.)
+    const most = (2.6 / hz) * (id === 'rifle' ? SCOPE_TUNE.sway / SCOPE_TUNE.swayLong : 1);
+    ok(Object.entries(w).every(([k, v]) => v < most * (k === 'out of breath' ? 2.5 : 1)), `${id} at ${hz} frames a second: the view never moves over ${most.toFixed(3)} degrees in one (${Object.entries(w).map(([k, v]) => `${k} ${v.toFixed(3)}`).join(', ')})`);
+  }
+  // And what it comes to is what it was: nearly three times as far on the move, half as far when low, next to nothing with a breath held.
+  const wide = (moving: boolean, hold: boolean, low: boolean): number => {
+    const s = new GunScope();
+    let x = 0, lo = Infinity, hi = -Infinity;
+    for (let i = 0; i < 60 * 300; i++) {
+      GUN_FRAME.dt = 1 / 60;
+      s.aim = 1;
+      if (hold) s.breath = 1;
+      s.frame(NEW_GUNS.slug, true, hold, moving, low);
+      x += s.turn;
+      if (i < 120) continue;
+      lo = Math.min(lo, x);
+      hi = Math.max(hi, x);
+    }
+    return ((hi - lo) * 90) / Math.PI;
+  };
+  const still = wide(false, false, false);
+  ok(near(still, SCOPE_TUNE.swayLong, 0.02) && near(wide(true, false, false) / still, 1 + SCOPE_TUNE.moving, 0.06) && near(wide(false, false, true) / still, SCOPE_TUNE.low, 0.03) && wide(false, true, false) < still * 0.08, `a long scope wanders ${still.toFixed(2)} degrees each way, as it did`);
+}
+ok(Object.values(NEW_GUNS).every((g) => g.scope === 'none' || g.scope === 'dot' || g.look === 'rifle'), 'only the rifles go to the eye');
+
 console.log('--- the dials');
+{
+  const dials = allDials(GUN_DIALS);
+  ok(gunDialsFor('guns') === GUN_DIALS && gunDialsFor('race') === null && dials.length === Object.keys(SCOPE_TUNE).length, `every number of a scope's has a slider under \`guns\` (${dials.length})`);
+  for (const d of dials) {
+    if (d.kind !== 'number') continue;
+    const was = d.get();
+    assert.ok(was >= d.min && was <= d.max && d.key.startsWith('scope.') && !dialMoved(GUN_DIALS, d), d.key);
+    const words = d.set(d.max);
+    assert.ok(words.length === 0 && d.get() === d.max && dialMoved(GUN_DIALS, d), `${d.key}: ${words}`);
+    resetDial(GUN_DIALS, d);
+    assert.equal(d.get(), was);
+  }
+  ok(true, 'each starts inside its range, moves the number itself, and goes back');
+  const words = tuneGunRules({ scope: { ease: 0, sway: 'x', nosuch: 1, held: 3 } });
+  ok(words.length === 4 && SCOPE_TUNE.ease === 0.02 && SCOPE_TUNE.held === 1, `and the console says what it held or did not take (${words.join('; ').slice(0, 90)}...)`);
+  tuneGunRules({ scope: { ease: 0.3, held: 0.94 } });
+}
 {
   const words = tuneGunRules({ tune: { heavy: { damage: 60, rate: 3, rounds: 0, heat: 0.1, alt: { damage: 20 } }, nosuch: {}, rifle: { alt: { rate: 2 }, colour: 3 } } });
   const g = NEW_GUNS.heavy;
@@ -208,6 +309,9 @@ console.log('--- where it is wired');
   const src = (p: string) => readFileSync(new URL(`../../../src/${p}`, import.meta.url), 'utf8');
   const hunter = src('combat/bountyHunter.ts');
   ok(/if \(!GUN_RULES\.on\) return null;/.test(hunter) && /if \(this\.fresh\) this\.shootNew\(/.test(hunter), "the gunner asks the switch first, and with it off goes the game's own way");
+  ok(!/get aimed\(\)/.test(src('core/camera.ts')) && /sc\.aim = cam\.aimAmount;/.test(hunter), 'how far up the aim is has one name');
+  ok(/ \?\? gunDialsFor\(helper\) \?\? /.test(src('main.ts')) && /'fade', 'scope', 'tune'\]/.test(src('main.ts')), 'the debug menu is handed the sliders, and the console helper what they write');
+  ok(/shareShots\(this\.weapons, GUN_RULES\.on\);/.test(src('player/weapons.ts')) && !/GUN_RULES\.on = /.test(src('main.ts')), "the rack asks the switch, and the switch is thrown in one place");
   ok(/if \(this\.aimZoom <= 1\) return 14 \* this\.aimBlend;/.test(src('core/camera.ts')), 'and the view narrows by the fourteen degrees it always did');
   ok(/solid = false/.test(src('combat/bolts.ts')) && (src('combat/bolts.ts').match(/this\.melted\(b, w\)/g) ?? []).length === 2, 'no bolt is solid unless it is said to be, and both blades ask');
 }

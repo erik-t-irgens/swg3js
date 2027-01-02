@@ -9,7 +9,6 @@ import { readFileSync } from 'node:fs';
 import { PLANETS } from '../../../src/data/planets.ts';
 import * as THREE from 'three';
 import { COMPARE_PAIRS, COMPARE_PLACES, COMPARE_TUNE, findRow, frontDoor, hallsOf, layRow, nearestHall, padGround, rowPoint, SILL, tryRow, turnedBox, type RowGround } from '../../../src/world/compareRow.ts';
-import { LOOSE_DOORWAY, PortalRenderer, widenDoorway } from '../../../src/world/portalRender.ts';
 import { HOUSE_TUNE } from '../../../src/world/housePlace.ts';
 
 let passed = 0;
@@ -85,27 +84,6 @@ ok(new Set(row.pads.map((p) => p.key)).size === 24 && row.pads.every((p) => p.ke
   const by = rowPoint(stand, 50 + 4.3, 4, { x: 0, z: 0 });
   ok(nearestHall(halls, by.x, by.z, 90) === halls[0] && nearestHall(halls, by.x + 200, by.z, 90) === null && nearestHall([], 0, 0, 90) === null, 'the nearest doorway within reach is the one lit, and none far off');
   ok(hallsOf(null, pad, stand, 0).length === 0 && hallsOf({ cells: [{ portals: [{ geometry: 0, target: 3 }] }], portals: [wide(0, 1, 1)] }, pad, stand, 0).length === 0, 'and a building with no such room gives none');
-}
-
-// A doorway cut wider than the opening, in the wall's own plane: its polygon steps back from whoever looks, so the wall stands before it.
-{
-  const m = new THREE.Matrix4().makeRotationY(0.6).setPosition(10, 2, -4);
-  const verts = [[-8.6, 0, 18], [0, 0, 18], [0, 2.5, 18], [-8.6, 2.5, 18]].map((v) => new THREE.Vector3(...(v as [number, number, number])));
-  const normal = new THREE.Vector3(0, 0, 1);
-  const w = widenDoorway(verts, normal, LOOSE_DOORWAY);
-  const xs = [w[0], w[3], w[6], w[9]], ys = [w[1], w[4], w[7], w[10]];
-  ok(Math.abs(Math.min(...xs) + 8.6 + LOOSE_DOORWAY) < 1e-9 && Math.abs(Math.max(...xs) - LOOSE_DOORWAY) < 1e-9 && Math.abs(Math.min(...ys) + LOOSE_DOORWAY) < 1e-9 && [w[2], w[5], w[8], w[11]].every((z) => Math.abs(z - 18) < 1e-9), 'the polygon grows on every side in its own plane, so stepped back it still fills the opening from the side');
-  const mesh = new THREE.Mesh();
-  mesh.matrix.copy(m);
-  const step = (PortalRenderer.prototype as unknown as { stepBack: (b: unknown, k: number, mesh: THREE.Mesh, cam: THREE.Vector3) => void }).stepBack;
-  const plane = (z: number): number => new THREE.Vector3(-4, 1, z).applyMatrix4(mesh.matrixWorld).applyMatrix4(m.clone().invert()).z;
-  const b = { model: { portals: [{ verts, normal }] }, matrix: m };
-  step(b, 0, mesh, new THREE.Vector3(-4, 1.6, 30).applyMatrix4(m));
-  const outside = plane(18);
-  step(b, 0, mesh, new THREE.Vector3(-4, 1.6, 12).applyMatrix4(m));
-  ok(Math.abs(outside - (18 - LOOSE_DOORWAY)) < 1e-6 && Math.abs(plane(18) - (18 + LOOSE_DOORWAY)) < 1e-6, 'into the hall seen from the street, into the street seen from the hall');
-  const render = readFileSync(new URL('../../../src/world/portalRender.ts', import.meta.url), 'utf8');
-  ok(/if \(b\.model\.def\.looseDoorways === true\) this\.stepBack\(/.test(render) && /const loose = b\.model\.def\.looseDoorways === true;/.test(render) && (render.match(/this\.stepBack\(/g) ?? []).length === 1 && !/lookOnly/.test(render), 'and no building but the ones the converter marks is drawn that way, whatever menu offers it');
 }
 
 function ground(heightAt: (x: number, z: number) => number, o: Partial<RowGround> = {}): RowGround {

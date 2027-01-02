@@ -283,8 +283,8 @@ const project = (x: number, y: number, z: number, out: { x: number; y: number })
   return true;
 };
 
-/** What the game was asked for: the keyboard standing aside, the pointer asked back. */
-const asked = { typing: false, relocks: 0 };
+/** What the game was told: whether the line has the keyboard and the mouse. */
+const asked = { typing: false };
 let canOpen = true;
 
 const parent = makeEl();
@@ -297,9 +297,6 @@ const chat = new ChatUi(parent as never, {
   canOpen: () => canOpen,
   typing: (on) => {
     asked.typing = on;
-  },
-  relock: () => {
-    asked.relocks++;
   },
 });
 const panel = new GroupUi(parent as never, {
@@ -492,18 +489,17 @@ const panel = new GroupUi(parent as never, {
   ok(chat.open && asked.typing, 'Enter opens the chat line and the game stands its own keys aside');
 }
 
-// --- Escape out of the chat line: the pointer asked back, the keys held for the moment after --------------------
+// --- Escape out of the chat line: the keys are the game's on that very press -------------------------------------
+//
+// The mouse is a plain cursor while the line is up, so Escape drops no pointer lock and there is no moment to hold the keys
+// aside for; where the mouse goes then is the game's to say (mouseRule.test.ts).
 
 {
   const field = inputs[0];
   const fire = field.fire as (type: string, e: unknown) => void;
-  const relocksWas = asked.relocks;
   fire('keydown', { code: 'Escape', preventDefault() {}, stopPropagation() {} });
   ok(!chat.open, 'Escape shuts the chat line');
-  ok(asked.relocks === relocksWas + 1, 'and asks for the pointer the browser took on that same press');
-  ok(asked.typing, "the game's keys are still standing aside, so the lock change that follows opens no menu");
-  pass(CHAT_TUNE.escapeHoldMs + 100, 4);
-  ok(!asked.typing, 'and a moment later the game has its keys back');
+  ok(!asked.typing, 'and says so at once, so that no key of the game\'s is dead for a moment after');
 }
 
 // --- the pointer going back to the game is the map's business, not the roster's ------------------------------------

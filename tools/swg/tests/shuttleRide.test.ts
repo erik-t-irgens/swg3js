@@ -1523,7 +1523,7 @@ const ticketTo = (pad: PadRef, id = 't1'): Ticket => ({ id, from: 'test', pack: 
     travel.length > 0 && travel.includes('const passenger = !!ship?.passenger;') && loose.length === 0,
     `a travel carrying a passenger leaves their trip running and says nothing to the group: each of its ${calls.length} calls about the trip and the group is made once, and only for somebody who is not a passenger (${loose.length ? `unguarded or repeated: ${loose.join(', ')}` : `${calls.length} of ${calls.length}`})`,
   );
-  ok(/arriveInShip\([^)]*crossing\.condition \?\? null, passenger\)/.test(travel), 'and it arrives in the hull it carries as a passenger');
+  ok(/arriveInShip\([^)]*crossing\.condition \?\? null, passenger, ownShip\)/.test(travel) && /const ownShip = passenger \|\| !ship \? '' :/.test(travel), 'and it arrives in the hull it carries as a passenger');
   const arrive = methodOf('private async arriveInShip(');
   const open = arrive.indexOf('\n    if (passenger) {\n');
   const close = open < 0 ? -1 : arrive.indexOf('\n    }\n', open);

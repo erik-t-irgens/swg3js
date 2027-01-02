@@ -403,14 +403,14 @@ const kindOf = (k: Kit): string => (k.single ? 'f32' : 'f64');
   // paint's copies of a marked material; each before the preparation that builds its programs.
   const garage = src('vehicles/garage.ts');
   ok(/c = markSeeInside\(mat\.clone\(\)\);\n\s*c\.userData\.dry = true;/.test(garage) && /if \(cellIndexOf\(o\) > 0\) m\.material = Array\.isArray\(m\.material\) \? m\.material\.map\(roomCopy\) : roomCopy\(m\.material\);/.test(garage), "a hull's rooms (its cells past the shell) wear their own marked copies, made once a model before any spawn (the shell's own materials stay unmarked)");
-  const frameAt = garage.indexOf('({ frame, windows, skin } = await this.cockpitOf(def, def.cockpit.file));');
+  const frameAt = garage.indexOf('const fitted = await this.cockpitOf(def, def.cockpit.file);');
   const markAt = garage.indexOf('for (const mat of Array.isArray(m.material) ? m.material : [m.material]) markSeeInside(mat);', frameAt);
   const prepAt = garage.indexOf('await opts.prepare([model]);', frameAt);
   ok(frameAt > 0 && markAt > frameAt && prepAt > markAt, "the cockpit frame's materials are marked as it is hung, before the assembly is prepared");
   const furnAt = garage.indexOf('private async hangFurniture(');
   const furnBody = garage.slice(furnAt, garage.indexOf('\n  }\n', furnAt));
   const hungAt = garage.indexOf('if (def.furniture?.length) unresolved.push(...(await this.hangFurniture(def, model)));');
-  ok(furnAt > 0 && /node\.userData\.furniture = true;\n\s*if \(isEscapeHatch\(f\)\) node\.userData\.escapeHatch = true;\n(\s*\/\/[^\n]*\n)*\s*node\.traverse\(\(o\) => \{\n\s*const m = o as THREE\.Mesh;\n\s*if \(m\.isMesh\) for \(const mat of Array\.isArray\(m\.material\) \? m\.material : \[m\.material\]\) markSeeInside\(mat\);/.test(furnBody) && hungAt > 0 && hungAt < prepAt, "a room's furniture is marked as its room is, hung before the assembly is prepared");
+  ok(furnAt > 0 && /node\.userData\.furniture = true;\n\s*if \(isEscapeHatch\(f\)\) node\.userData\.escapeHatch = true;\n\s*if \(isPilotChair\(f\)\) node\.userData\.pilotChair = true;\n(\s*\/\/[^\n]*\n)*\s*node\.traverse\(\(o\) => \{\n\s*const m = o as THREE\.Mesh;\n\s*if \(m\.isMesh\) for \(const mat of Array\.isArray\(m\.material\) \? m\.material : \[m\.material\]\) markSeeInside\(mat\);/.test(furnBody) && hungAt > 0 && hungAt < prepAt, "a room's furniture is marked as its room is, hung before the assembly is prepared");
   const interior = src('vehicles/interior.ts');
   const loadAt = interior.indexOf('static async load(');
   ok(loadAt > 0 && interior.indexOf('markSeeInside(mat);', loadAt) > loadAt && interior.indexOf('markSeeInside(mat);', loadAt) < interior.indexOf('if (opts.prepare) await opts.prepare([gltf.scene]);', loadAt), "an interior model's materials (its own load's alone) are marked before its preparation");

@@ -330,7 +330,7 @@ import { SPAWNS_FORMAT, spawnsStale } from './spawnpack.mjs';
 import { NGE_ZONES, ngeArg, ngeStatus, noneIndex, overlayTarget, sourceInside, stampOf } from './ngepack.mjs';
 import { ngePortsUnstood } from './ngeways.mjs';
 import { NGE_REF_DIR, readReferenceIndex } from './ngeref.mjs';
-import { hatchNodes, readHatches, shipsWithoutHatches, writeHatches } from './shiphatches.mjs';
+import { chairNodes, hatchNodes, readChairs, readHatches, shipsWithoutChairs, shipsWithoutHatches, writeHatches } from './shiphatches.mjs';
 import { gitPlace } from './nge.mjs';
 import { OBJECT_EFFECTS_VERSION, readClientChildren } from './clientfx.mjs';
 import { paintRecipeMaker } from './paintrecipes.mjs';
@@ -3800,6 +3800,8 @@ function packStatus(dir) {
     if (unfurnished.length) need(`ships <swg-dir> ${dir} --retail-only`, `${unfurnished.map((sh) => sh.id).join(', ')} read ${unfurnished.length === 1 ? 'its' : 'their'} interior layout file as an appearance: the rooms stand without the passenger chairs the client stood in them`);
     const hatchless = shipsWithoutHatches(ships.ships, readHatches());
     if (hatchless.length) need(`ships <swg-dir> ${dir} --retail-only`, `${hatchless.join(', ')} ${hatchless.length === 1 ? 'has' : 'have'} no escape hatch in the rooms: converted before the hatches were read`);
+    const chairless = shipsWithoutChairs(ships.ships, readChairs());
+    if (chairless.length) need(`ships <swg-dir> ${dir} --retail-only`, `${chairless.join(', ')} ${chairless.length === 1 ? 'has' : 'have'} no pilot's chair in the rooms, and the pilot stands where the game guesses: converted before the chairs were read`);
     // The rooms' walkable floors, on the hulls that have rooms at all.
     const roomy = (ships.models ?? []).filter((m) => m.cells && m.cells.length);
     const shipFloors = readJson(join(dir, 'ships/floors.json'));
@@ -6357,6 +6359,7 @@ switch (cmd) {
     // the GLBs are). A piece with no static model (a particle, a sound, a skeletal thing) is left out and said.
     const IL = await import('./ilf.mjs');
     const hatches = readHatches();
+    const chairs = readChairs();
     const furnitureOf = (template, r) => {
       let name = null;
       try {
@@ -6365,8 +6368,9 @@ switch (cmd) {
         name = null;
       }
       const layout = name && /\.ilf$/.test(name) && vfs.has(name) ? IL.readIlf(vfs.read(name)).nodes : null;
-      // The escape hatches SOE's server stood in the same rooms (`shiphatches.mjs`), hung as the client's own pieces are.
-      const nodes = [...(layout ?? []), ...hatchNodes(shipsModule.shipLabelOf(template), hatches)];
+      // The escape hatches and the pilot's chair SOE's server stood in the same rooms (`shiphatches.mjs`), hung as the client's own pieces are.
+      const label = shipsModule.shipLabelOf(template);
+      const nodes = [...(layout ?? []), ...hatchNodes(label, hatches), ...chairNodes(label, chairs)];
       if (!layout && !nodes.length) return null;
       const hull = models.get(r.model);
       const cells = new Map((hull?.cells ?? []).map((c) => [c.name, c.index]));
@@ -7150,12 +7154,13 @@ switch (cmd) {
           id = exhibit?.id ?? familyOf(single ? r.parts[0].mesh : r.appearance);
           if (!models.has(id)) {
             // With the client's own lower detail levels (step 7): the gallery is a world the streamer places too.
-            const conv = convertOne(vfs, single ? r.parts[0].mesh : r.appearance, join(outDir, `${id}.glb`), { lods: r.appearance ?? true, ...(vehicle ? { paint: true } : {}) });
+            const conv = convertOne(vfs, single ? r.parts[0].mesh : r.appearance, join(outDir, `${id}.glb`), { lods: r.appearance ?? true, ...(vehicle ? { paint: true } : {}), windows: PAINTED_WINDOWS[id] });
+            if (PAINTED_WINDOWS[id]) console.log(`  ${id}: ${conv.windows ? `the windows painted on its skin cut out, ${conv.windows} triangles` : 'NO painted window found where one is listed (windowcut.mjs)'}`);
             const b = conv.mesh.bounds ?? { min: [0, 0, 0], max: [0, 0, 0] };
             const bounds = conv.flipX ? { min: [-b.max[0], b.min[1], b.min[2]], max: [-b.min[0], b.max[1], b.max[2]] } : b;
             const effects = attachedEffects(vfs, conv.effects, outDir);
             const paint = vehicle ? paintOf(conv.shaders) : null;
-            models.set(id, { id, source: r.source ?? r.appearance, file: `${id}.glb`, bounds, triangles: conv.tris, textured: conv.textured, shaders: conv.shaders.length, parts: conv.partCount, ...(conv.cells ? { cells: conv.cells, portals: conv.portals ?? [] } : {}), ...(effects.length ? { effects } : {}), ...(conv.lods ? { lods: conv.lods } : {}), ...(paint ? { paint } : {}), ...(exhibit?.lookOnly ? { lookOnly: true } : {}), ...(exhibit?.looseDoorways ? { looseDoorways: true } : {}), ...(conv.tris ? {} : { failed: 'no triangles' }) });
+            models.set(id, { id, source: r.source ?? r.appearance, file: `${id}.glb`, bounds, triangles: conv.tris, textured: conv.textured, shaders: conv.shaders.length, parts: conv.partCount, ...(conv.cells ? { cells: conv.cells, portals: conv.portals ?? [] } : {}), ...(effects.length ? { effects } : {}), ...(conv.lods ? { lods: conv.lods } : {}), ...(paint ? { paint } : {}), ...(exhibit?.lookOnly ? { lookOnly: true } : {}), ...(conv.tris ? {} : { failed: 'no triangles' }) });
             if (!conv.tris) console.log(`  ${template}: converted with no triangles`);
           }
         }
@@ -9429,7 +9434,7 @@ switch (cmd) {
     // built from a fresh read of the copy and from the reference just written, and nothing is written over the old
     // reference unless the two agree in every row; with --swg they are built with the archives as well, which is
     // the only way the dungeons' crews are checked. Run it in a checkout when the copy changes, and commit what it
-    // writes. With --hatches (and no <out-dir>) only the ships' escape hatches are read and written (`shiphatches.mjs`).
+    // writes. With --hatches (and no <out-dir>) only the ships' escape hatches and pilots' chairs are read and written (`shiphatches.mjs`).
     const words = process.argv.slice(2).filter((a) => !a.startsWith('--'));
     const copyWord = words[1] ?? '';
     const hatchesOnly = flags.has('--hatches');
@@ -9446,7 +9451,7 @@ switch (cmd) {
     }
     if (hatchesOnly) {
       const n = writeHatches(from);
-      if (n) console.log(`nge-reference: the escape hatches of ${n} hulls -> tools/swg/ngeref/`);
+      if (n) console.log(`nge-reference: the escape hatches of ${n} hulls and the pilots' chairs -> tools/swg/ngeref/`);
       else {
         console.error(`nge-reference: ${from} holds no ships' rooms`);
         process.exitCode = 1;

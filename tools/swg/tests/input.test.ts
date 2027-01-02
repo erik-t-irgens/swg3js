@@ -48,6 +48,7 @@ const KEY = 'swg3js.bindings';
   // Every key a default shares with another default is shared on purpose; none of the three new ones is.
   const holders = (code: string) => (Object.keys(DEFAULT_BINDINGS) as Action[]).filter((a) => DEFAULT_BINDINGS[a].includes(code));
   ok(holders('KeyJ').join() === 'journal' && holders('KeyO').join() === 'takeProp' && holders('Period').join() === 'group', 'and J, O and the full stop are each one default action\'s alone');
+  ok(holders('KeyG').sort().join() === 'editorGameView,emoteWheel,gunSeat', "the seats of a ship with guns are on G, shared on purpose with the emote wheel, which has no use at its controls, and the editor's key");
   ok(Object.keys(bindingsToKeep(input.bindings)).length === 0 && !store.has(KEY), 'nothing is kept for a profile that changed nothing');
   ok(Object.keys(chosenBindings({ journal: ['KeyJ'], jump: ['KeyK'] })).join() === 'jump', 'a choice that is only the default is no choice: that action follows the defaults');
 }
@@ -188,13 +189,31 @@ const KEY = 'swg3js.bindings';
 
   // Driven through the class's own key handling, as the page's events would.
   store.clear();
-  const handlers = new Map<string, (e: unknown) => void>();
+  const handlers = new Map<string, ((e: unknown) => void)[]>();
+  const hear = (t: string, e: object) => handlers.get(t)!.forEach((f) => f(e));
   const prevWindow = g.window;
-  g.window = { addEventListener: (t: string, f: (e: unknown) => void) => handlers.set(t, f), removeEventListener() {}, setTimeout: () => 0, clearTimeout: () => {} };
+  g.window = { addEventListener: (t: string, f: (e: unknown) => void) => void handlers.set(t, [...(handlers.get(t) ?? []), f]), removeEventListener() {}, setTimeout: () => 0, clearTimeout: () => {} };
   const input = new Input(canvas);
   g.window = prevWindow;
-  const down = (code: string) => handlers.get('keydown')!({ code, repeat: false, target: null, preventDefault() {} });
-  const up = (code: string) => handlers.get('keyup')!({ code });
+  const down = (code: string) => hear('keydown', { code, repeat: false, target: null, preventDefault() {} });
+  const up = (code: string) => hear('keyup', { code });
+
+  // With the keyboard in a field: which keys the field keeps, and which a window of a strip lets the game have, since it says on its
+  // way out that one of them shuts it.
+  const field = (tagName: string, type: string, strip: boolean) => ({ tagName, type, isContentEditable: false, closest: (sel: string) => (strip && sel === '[data-strip]' ? {} : null) });
+  const heard = (code: string, target: unknown): boolean => {
+    hear('keydown', { code, repeat: false, target, preventDefault() {} });
+    const had = input.justPressed(code);
+    up(code);
+    input.endFrame();
+    return had;
+  };
+  const search = field('INPUT', 'search', true);
+  ok(heard('F8', search) && !heard('KeyG', search) && !heard('Space', search) && !heard('Digit8', search), 'F8 is heard from the search box of a window of a strip, and nothing that types');
+  const slider = field('INPUT', 'range', true);
+  ok(heard('KeyI', slider) && heard('F8', slider) && !heard('ArrowLeft', slider) && !heard('Home', slider) && !heard('PageUp', slider) && !heard('Tab', slider), 'a letter is heard from a slider there, which keeps the keys that move it');
+  ok(heard('KeyI', field('INPUT', 'checkbox', true)) && !heard('Space', field('INPUT', 'checkbox', true)) && !heard('KeyI', field('SELECT', 'select-one', true)), 'and from a tick box, never from a list, which goes to an entry by its letters');
+  ok(!heard('F8', field('INPUT', 'text', false)) && !heard('KeyI', field('INPUT', 'range', false)) && !heard('F8', field('TEXTAREA', '', false)), 'a field anywhere else, the chat line first, keeps every key');
 
   down('KeyR');
   ok(input.held('placeTurn') && input.held('saberThrow') && input.pressedAction('saberThrow'), 'R down reads as both the placing turn and the throw');
@@ -417,6 +436,45 @@ const KEY = 'swg3js.bindings';
   const chose = loadedBindings({ emote2: ['KeyR'] });
   ok(chose.emote2.join() === 'KeyR' && chose.repair.length === 0 && chose.saberThrow.length === 0 && chose.placeTurn.length === 0, 'a player who chose R for something else takes it from all three');
   store.clear();
+}
+
+// --- one key for a tap and a hold ----------------------------------------------------------------------------------
+{
+  store.clear();
+  const heard: Record<string, ((e: unknown) => void)[]> = {};
+  const page = g.window as { addEventListener: (k: string, fn: (e: unknown) => void) => void };
+  const plain = page.addEventListener;
+  page.addEventListener = (k, fn) => void (heard[k] ??= []).push(fn);
+  const input = new Input(canvas);
+  page.addEventListener = plain;
+  let t = 1000;
+  input.clock = () => t;
+  /** One frame: what is done to the key before it, and how long it lasted. */
+  const frame = (ms: number, key: 'down' | 'up' | '' = '', holds = true): string => {
+    if (key) input.force('KeyB', key === 'down');
+    const said = input.tapHold('datapad', 0.19, holds);
+    input.endFrame();
+    t += ms;
+    return said;
+  };
+  ok([frame(16, 'down'), frame(16), frame(16, 'up'), frame(16)].join() === ',,tap,', 'a key let go of in time is a tap, said once as it goes up');
+  ok([frame(100, 'down'), frame(100), frame(16), frame(16), frame(16, 'up'), frame(16)].join() === ',,hold,,,', 'held for its time it is a hold, said once, and letting go of it then is nothing');
+  input.force('KeyB', true);
+  input.force('KeyB', false);
+  ok(frame(400) === 'tap' && frame(16) === '', 'down and up inside one slow frame is a tap, however long the frame was');
+  ok(frame(16, 'down', false) === 'tap' && frame(300, '', true) === '' && frame(16, '', true) === '' && frame(16, 'up', true) === '', 'where nothing is held for, the press itself is the tap, and that same press is no hold afterwards');
+  ok(frame(16, 'down') === '' && frame(300, '', false) === '' && frame(16) === '' && frame(16, 'up') === '', 'a hold is given up where the hands are filled before its time');
+  input.force('KeyB', true);
+  input.mute(['datapad']);
+  ok(frame(300) === '' && frame(16) === '' && frame(16, 'up') === '', 'muted, it is neither');
+  frame(16, 'down');
+  for (const fn of heard.blur) fn({});
+  ok(frame(16) === '' && frame(300) === '', 'and the page going away under a held key is neither');
+  frame(16, 'down');
+  input.force('KeyB', false);
+  input.endFrame();
+  input.endFrame();
+  ok(frame(16) === '', 'nor is one let go of in frames that did not ask, which is no tap to be answered later');
 }
 
 console.log(`\n${checks} checks passed`);

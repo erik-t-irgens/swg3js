@@ -778,8 +778,11 @@ const CODE = /\.(ts|tsx|mts|js|mjs)$/;
     const onAt = cp.flatMap((x, i) => (x === 'if (GPU.webgpu) this.foreignEnv.on(model);' || x === 'if (GPU.webgpu) this.foreignEnv.on(copy);' ? [i] : []));
     const offAt = cp.flatMap((x, i) => (x === 'if (GPU.webgpu) this.foreignEnv.off();' ? [i] : []));
     ok(onAt.length === 2 && cp[onAt[0] - 2] === 'this.envSwap.on(model, this.studio.textureFor(model));' && cp[onAt[0] + 1] === 'try {' && cp[onAt[1] - 1] === 'this.envSwap.on(copy, this.studio.textureFor(copy));' && cp[onAt[1] + 1] === 'try {', "characterPreview.ts: the environment is held off on WebGPU alone, after the studio's swap and before the draw, in the draw and in the test picture");
-    ok(offAt.length === 2 && offAt.every((i) => cp[i - 1] === '} finally {' && cp[i + 1] === 'this.envSwap.off();'), "characterPreview.ts: and put back on WebGPU alone in each finally, the studio's put-back after it as 499c5d5 had it");
-    ok(cp.filter((x) => x.includes('this.foreignEnv.')).length === 4, 'characterPreview.ts: the hold is reached from those four guards alone');
+    // And as a mesh's program is made ahead of the first draw (`makeReady`), the same way round.
+    const aheadAt = cp.indexOf('if (GPU.webgpu) this.foreignEnv.on(o);');
+    ok(aheadAt > 0 && cp[aheadAt - 1] === 'this.envSwap.on(o, studio);' && cp[aheadAt + 2] === 'try {', 'characterPreview.ts: and as a program is made ahead of the draw');
+    ok(offAt.length === 3 && offAt.every((i) => cp[i - 1] === '} finally {' && cp[i + 1] === 'this.envSwap.off();'), "characterPreview.ts: and put back on WebGPU alone in each finally, the studio's put-back after it as 499c5d5 had it");
+    ok(cp.filter((x) => x.includes('this.foreignEnv.')).length === 6, 'characterPreview.ts: the hold is reached from those six guards alone');
     // Wave 4's fixer, the jump's older stutters: on WebGPU the scene keeps its one fog (the WebGL branch the line 499c5d5 had),
     // and what a world swap hangs (whatever the swap made, the sky and its reflection capture, the planets) is built as it is
     // hung, each a guard with no WebGL branch before the line 499c5d5 had there.
@@ -823,7 +826,7 @@ const CODE = /\.(ts|tsx|mts|js|mjs)$/;
     const tu = lines('src/combat/turrets.ts');
     const bo = lines('src/combat/bolts.ts');
     ok(tu.includes('onPlaced: ((group: THREE.Object3D) => void) | null = null;') && tu.filter((x) => x.includes('onPlaced')).length === 2 && tu.includes('this.onPlaced?.(t.group);'), "turrets.ts: the placed hook begins unset and is called, where set, once a turret stands");
-    ok(bo.includes('onMade: ((meshes: THREE.Object3D[]) => void) | null = null;') && bo.includes('const madeHere = this.onMade !== null && !this.materials.has(color);') && bo.includes('if (madeHere) this.onMade!([mesh]);') && bo.includes('const made = this.onMade ? [] as THREE.Object3D[] : null;') && bo.includes('if (made && made.length) this.onMade!(made);') && bo.filter((x) => x.includes('onMade') && !/^(\/\/|\*|\/\*\*)/.test(x)).length === 5, "bolts.ts: the made hook begins unset and is told the warm-up's bolts and a colour's first shot only where set");
+    ok(bo.includes('onMade: ((meshes: THREE.Object3D[]) => void) | null = null;') && bo.includes('const madeHere = this.onMade !== null && !this.materials.has(color);') && bo.includes('if (madeHere) this.onMade!([mesh]);') && bo.includes('const made = this.onMade ? [] as THREE.Object3D[] : null;') && bo.includes('if (made && made.length) this.onMade!(made);') && bo.includes('this.beams.onMade = (meshes) => this.onMade?.(meshes);') && bo.filter((x) => x.includes('onMade') && !/^(\/\/|\*|\/\*\*)/.test(x)).length === 6, "bolts.ts: the made hook begins unset and is told the warm-up's bolts, a colour's first shot and the beams as they are made only where set");
     // And the rest of a shot is 8980954's: with the hook unset (WebGL) `madeHere` is false and the warm-up collects nothing.
     ok(bo.includes('const [coreMat, glowMat] = this.materialsFor(color);') && bo.includes('this.scene.add(mesh);') && bo.includes('markActor(mesh);'), "bolts.ts: a shot's materials and its hanging are 8980954's lines");
     // The planet viewer's fix, its checker's mend: the effects' own made hook, as the bolts', set on WebGPU alone right after

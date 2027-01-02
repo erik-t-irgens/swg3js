@@ -11,7 +11,10 @@ import { FACES, isRune, type HoloFace } from './holoFonts.ts';
 
 /** What a word is laid on: the part of `HudCanvas` this needs. */
 export interface WordCanvas {
-  image(pic: CanvasImageSource, sx: number, sy: number, sw: number, sh: number, x: number, y: number, w: number, h: number, alpha: number): void;
+  at(x: number, y: number, reach: number): this;
+  tall(height: number, turn: number): this;
+  faint(alpha: number): this;
+  image(pic: CanvasImageSource, sx: number, sy: number, sw: number, sh: number): void;
 }
 
 /** How many of a new title's letters turn in a second, and how many stand ahead of them in Aurebesh. By eye. */
@@ -30,17 +33,17 @@ export class Word {
   colour = 0;
   /** What a number was last written from, so a number that has not moved builds no string. */
   num = Number.NaN;
-  /** Its width as laid down, in CSS pixels, and where its letters begin and stand in its picture. */
-  width = 0;
-  pad = 0;
-  rise = 0;
+  /** Its width as laid down, in CSS pixels, and where its letters begin and stand in its picture. (Begun as fractions, as they will be.) */
+  width = 0.5;
+  pad = 0.5;
+  rise = 0.5;
   el: HTMLCanvasElement | null = null;
   ctx: CanvasRenderingContext2D | null = null;
   /** The part of the canvas in use, in its own pixels. */
   pw = 0;
   ph = 0;
   stamp = -1;
-  born = 0;
+  born = 0.5;
   /** How many of its letters have turned; all of them once it has arrived. */
   turned = 0;
 
@@ -64,21 +67,29 @@ export class HoloWords {
   private lastMade = 0;
   private windowStart = 0;
 
-  setSize(u: number, dpr: number): void {
-    if (u === this.u && dpr === this.dpr) return;
-    this.u = u;
-    this.dpr = dpr;
-    this.stamp++;
+  /** A frame's own: how many pixels a unit is, the overlay's dots to a pixel, and the display's clock. Then `begin`. */
+  frame(u: number, dpr: number, t: number): this {
+    this.nextU = u;
+    this.nextDpr = dpr;
+    this.t = t;
+    return this;
   }
+  private nextU = 0.5;
+  private nextDpr = 1;
 
   /** A theme switched or a font landed: every word is drawn again the next time it is laid down. */
   fresh(): void {
     this.stamp++;
   }
 
-  /** The display's own clock, once a frame. */
-  tick(t: number): void {
-    this.t = t;
+  /** Once a frame: a word is drawn again where the unit or the dots have changed. */
+  begin(): void {
+    if (this.nextU !== this.u || this.nextDpr !== this.dpr) {
+      this.u = this.nextU;
+      this.dpr = this.nextDpr;
+      this.stamp++;
+    }
+    const t = this.t;
     if (t - this.windowStart >= 1) {
       this.lastMade = this.made;
       this.made = 0;
@@ -118,12 +129,38 @@ export class HoloWords {
     return w;
   }
 
-  /**
-   * Lay a word down with its letters standing on `y`: `side` -1 begins it at `x`, 0 puts its middle there and 1 its end.
-   * `k` draws it larger or smaller than it is. Answers how wide it is there, in CSS pixels.
-   */
-  put(c: WordCanvas, w: Word, x: number, y: number, side: number, alpha: number, k = 1): number {
-    if (!w.text || alpha < 0.02) return 0;
+  /** Where the next word stands and how strong it is: written and not handed over, as the overlay's own are (`HudCanvas.at`). */
+  at(x: number, y: number, alpha: number): this {
+    this.x = x;
+    this.y = y;
+    this.alpha = alpha;
+    return this;
+  }
+  x = 0.5;
+  y = 0.5;
+  alpha = 0.5;
+  /** How much larger or smaller than it is the next word is drawn: itself, unless whoever lays it writes otherwise. (Begun as a fraction, so that it is kept as one.) */
+  k = 1.5;
+  constructor() {
+    this.k = 1;
+  }
+  /** A word's picture drawn now if it is not, for whoever has to know how wide it is before it is laid (`width`). */
+  measure(w: Word): void {
+    if (w.stamp !== this.stamp) this.draw(w);
+  }
+  /** Which drawing of everything this is: it grows with every theme, face and size. */
+  get drawing(): number {
+    return this.stamp;
+  }
+  /** How wide the last one is there, in CSS pixels: nought where it was not laid. */
+  wide = 0.5;
+
+  /** Lay a word down with its letters standing on `y`: `side` -1 begins it at `x`, 0 puts its middle there and 1 its end. */
+  put(c: WordCanvas, w: Word, side: number): void {
+    const { x, y, alpha, k } = this;
+    this.k = 1;
+    this.wide = 0;
+    if (!w.text || alpha < 0.02) return;
     if (w.turned < w.text.length) {
       const n = Math.min(w.text.length, Math.floor((this.t - w.born) * TURN_RATE));
       if (n !== w.turned) {
@@ -133,7 +170,7 @@ export class HoloWords {
     }
     if (w.stamp !== this.stamp) this.draw(w);
     const el = w.el;
-    if (!el) return 0;
+    if (!el) return;
     const d = this.dpr;
     const wide = w.width * k;
     let left = side < 0 ? x : side > 0 ? x - wide : x - wide / 2;
@@ -143,8 +180,8 @@ export class HoloWords {
       left = Math.round(left * d) / d;
       top = Math.round(top * d) / d;
     }
-    c.image(el, 0, 0, w.pw, w.ph, left - w.pad * k, top - w.rise * k, (w.pw / d) * k, (w.ph / d) * k, alpha);
-    return wide;
+    this.wide = wide;
+    c.at(left - w.pad * k, top - w.rise * k, (w.pw / d) * k).tall((w.ph / d) * k, 0).faint(alpha).image(el, 0, 0, w.pw, w.ph);
   }
 
   /** How tall the letters are on the screen. Nothing you have to read is let go under nine pixels. */
@@ -225,7 +262,17 @@ export function runeText(s: string): string {
 
 /** What a word is cut into the plate with: each letter's own small picture, and how much room it takes. */
 export interface PlateCanvas {
-  imageOn(pic: CanvasImageSource, pw: number, ph: number, x: number, y: number, ax: number, ay: number, bx: number, by: number, alpha: number): void;
+  at(x: number, y: number, reach: number): this;
+  faint(alpha: number): this;
+  slant(ax: number, ay: number, bx: number, by: number): this;
+  imageOn(pic: CanvasImageSource, pw: number, ph: number): void;
+}
+/** And the plate it is cut into (`Plate`). */
+export interface CutPlate {
+  ring(deg: number, r: number): this;
+  orbit(): void;
+  readonly x: number;
+  readonly y: number;
 }
 
 const CUT_PX = 44;
@@ -267,11 +314,23 @@ export class Etched {
     }
   }
 
+  /** Where its middle lies round the plate (degrees), how many pixels the plate's half-width is and how many a unit: written before `draw`. */
+  place(deg: number, px: number, u: number): this {
+    this.deg = deg;
+    this.px = px;
+    this.u = u;
+    return this;
+  }
+  private deg = 0.5;
+  private px = 0.5;
+  private u = 0.5;
+
   /**
-   * Lay it round the plate with its middle at `deg`, its letters `z` units tall and standing outward (`up` 1) or inward
-   * (-1, to be read on the near side). `px` is how many pixels the plate's half-width is.
+   * Lay it round the plate, `r` of its half-width out, its letters `z` units tall and standing outward (`up` 1) or inward
+   * (-1, to be read on the near side).
    */
-  draw(c: PlateCanvas, plate: { orbit(deg: number, r: number): void; x: number; y: number }, deg: number, r: number, z: number, px: number, u: number, alpha: number, up: number): void {
+  draw(c: PlateCanvas, plate: CutPlate, r: number, z: number, alpha: number, up: number): void {
+    const { deg, px, u } = this;
     const n = this.letters.length;
     if (!n || alpha < 0.02) return;
     const size = z * u;
@@ -284,20 +343,20 @@ export class Etched {
     for (let i = 0; i < n; i++) {
       const w = this.wide[i] * size * turn;
       a += (up * w) / 2;
-      plate.orbit(a, r);
+      plate.ring(a, r).orbit();
       const x = plate.x;
       const y = plate.y;
-      plate.orbit(a + up * step, r);
+      plate.ring(a + up * step, r).orbit();
       // One pixel along the rim and one outward, as they come out on the screen there.
       const along = (step * Math.PI * r * px) / 180;
       const ax = (plate.x - x) / along;
       const ay = (plate.y - y) / along;
-      plate.orbit(a, r - up * 0.02);
+      plate.ring(a, r - up * 0.02).orbit();
       const bx = (plate.x - x) / (0.02 * px);
       const by = (plate.y - y) / (0.02 * px);
       // The picture's middle stands 0.4 of its letter over the line.
       const lift = CUT_PX * 0.4 * k;
-      if (this.letters[i] !== ' ') c.imageOn(this.pics[i], CUT_PX * 2, CUT_PX * 2, x - bx * lift, y - by * lift, ax * k, ay * k, bx * k, by * k, alpha);
+      if (this.letters[i] !== ' ') c.at(x - bx * lift, y - by * lift, 0).slant(ax * k, ay * k, bx * k, by * k).faint(alpha).imageOn(this.pics[i], CUT_PX * 2, CUT_PX * 2);
       a += (up * w) / 2;
     }
   }

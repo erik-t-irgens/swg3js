@@ -504,9 +504,11 @@ const row = (name: string, at: [number, number, number], radius: number, extra: 
 
   // And through a ship's own fight: the face by the bolt's nearest point, the effect, the rest.
   const placed: string[] = [];
+  const faced = new THREE.Vector3();
   const fx = {
-    place: (file: string) => {
+    place: (file: string, m: THREE.Matrix4) => {
       placed.push(file);
+      faced.setFromMatrixColumn(m, 1);
       return placed.length;
     },
     remove: () => {},
@@ -521,14 +523,17 @@ const row = (name: string, at: [number, number, number], radius: number, extra: 
     struck: 0,
     group: new THREE.Group(),
     guns: [],
+    // (Tall: its middle four metres over its underside, which is where the group stands.)
+    middle: (out: THREE.Vector3) => out.copy(hull.group.position).setY(hull.group.position.y + 4),
   };
   const ship = new ShipCombat(hull, {} as never, input, fx, null, hitEffects);
   ship.cond.shield[0] = 50;
-  const ahead = new THREE.Vector3(0, 0, 6);
+  const ahead = new THREE.Vector3(0, 4, 6);
   ok(ship.lightningReady && ship.lightning(80, ahead), "a ship that has not been struck takes lightning");
   ok(ship.cond.shield[0] === 0 && ship.cond.shield[1] === ship.stats.shieldMax[1], "a bolt passing ahead of the ship's middle drains the front shield, and only the front");
   ok(ship.cond.armour[0] === ship.stats.armourMax[0] && ship.cond.chassis === ship.stats.chassisMax && hull.hp === 100, 'and the armour and the hull are as they were');
   ok(placed.length === 1 && placed[0].startsWith('shield_'), "the shield's own hit effect plays where the bolt passed");
+  ok(near(faced.z, 1, 1e-6), "and faces straight out from the ship's middle, which is not its underside");
   ok(!ship.lightning(80, ahead) && !ship.lightningReady, 'a second strike straight after is refused: the ship rests between strikes');
   ship.update(NEBULA_TUNE.hitEvery * 0.9, 0);
   ok(!ship.lightning(80, ahead), `and still refused just under ${NEBULA_TUNE.hitEvery} seconds later`);
@@ -684,7 +689,7 @@ const row = (name: string, at: [number, number, number], radius: number, extra: 
       const everywhere: NebulaShip[] = striking.map((r) => ({
         label: r.name,
         dead: false,
-        vehicle: { ghosted: false, held: false, pos: new THREE.Vector3(r.at[0], r.at[1], r.at[2]), radius: 8 },
+        vehicle: { ghosted: false, held: false, pos: new THREE.Vector3(r.at[0], r.at[1], r.at[2]), radius: 8, middle: (out) => out.fromArray(r.at) },
         nebula: { inside: 1 },
         combat: { lightningReady: true, nebula: { engine: 1, reactor: 1, shields: 1 }, lightning: () => true },
       }));
@@ -768,12 +773,14 @@ const row = (name: string, at: [number, number, number], radius: number, extra: 
   let damageOn = true;
   // Ships as the lightning sees them: each counts the strikes it took, keeps the point on the bolt it
   // was handed (where its own fight would choose a shield by), and can be told to rest.
-  type StubShip = NebulaShip & { hits: number; ready: boolean; took: number; lastAt: THREE.Vector3 | null; vehicle: { ghosted: boolean; held: boolean; pos: THREE.Vector3; radius: number } };
-  const stubShip = (label: string, at: [number, number, number], radius: number): StubShip => {
+  type StubShip = NebulaShip & { hits: number; ready: boolean; took: number; lastAt: THREE.Vector3 | null; vehicle: { ghosted: boolean; held: boolean; pos: THREE.Vector3; radius: number; middle(out: THREE.Vector3): THREE.Vector3 } };
+  /** `up`: how far its middle stands over its underside, which is where a hull's `pos` is. */
+  const stubShip = (label: string, at: [number, number, number], radius: number, up = 0): StubShip => {
+    const pos = new THREE.Vector3(...at);
     const s = {
       label,
       dead: false,
-      vehicle: { ghosted: false, held: false, pos: new THREE.Vector3(...at), radius },
+      vehicle: { ghosted: false, held: false, pos, radius, middle: (out: THREE.Vector3) => out.set(pos.x, pos.y + up, pos.z) },
       nebula: { inside: 0 },
       hits: 0,
       took: 0,
@@ -943,10 +950,14 @@ const row = (name: string, at: [number, number, number], radius: number, extra: 
     // Four metres off the bolt, two hundred along it: struck, at the foot of the line from its middle
     // to the bolt, which is where its own fight picks the front or the back shield by.
     const offLine = rests(stubShip('off the line', [0, 1504, 200], 8));
-    fleet.push(...inLine, beside, ghost, held, dead, offLine);
+    // A tall one, its underside thirty metres under its middle: struck through the middle, not by what passes under it.
+    const tall = rests(stubShip('tall, its middle on the bolt', [0, 1470, 400], 8, 30));
+    const over = rests(stubShip('tall, its underside on the bolt', [0, 1500, -400], 8, 30));
+    fleet.push(...inLine, beside, ghost, held, dead, offLine, tall, over);
     set.strikeThrough(0, new THREE.Vector3(0, 1500, 500), new THREE.Vector3(0, 1500, -500), 1, 0.2, clock, camera.position);
     set.update(0.016, camera);
     ok(inLine.every((s) => s.hits === 1), 'two ships under one bolt are both struck');
+    ok(tall.hits === 1 && over.hits === 0, 'a tall ship is struck through its middle, and not by a bolt that only passes its underside');
     ok(beside.hits === 0, 'a ship twenty metres off the bolt, whose reach is eight, is not');
     ok(ghost.hits === 0 && held.hits === 0 && dead.hits === 0, 'nor is a ship in a jump, one held where it is, or one already gone');
     ok(offLine.hits === 1 && !!offLine.lastAt && offLine.lastAt.distanceTo(new THREE.Vector3(0, 1500, 200)) < 1e-9, `a ship beside the bolt is handed the bolt's nearest point to its middle, not either end (${offLine.lastAt?.toArray().join(', ')})`);
@@ -971,7 +982,7 @@ const row = (name: string, at: [number, number, number], radius: number, extra: 
     set.update(0.016, camera);
     ok(spared.hits === 0, 'and a strike that stood while it was off is over before it comes back on, so it never lands late');
     const report = lightningOf();
-    ok(report.hitsByShip.npc === 5 && report.hitsByShip.player === 0 && report.lightning.hits === 5, 'the console counts the hits by whose ship they were');
+    ok(report.hitsByShip.npc === 6 && report.hitsByShip.player === 0 && report.lightning.hits === 6, 'the console counts the hits by whose ship they were');
     ok(report.lightning.beams <= NEBULA_TUNE.beams, 'never more bolts than the pool holds');
 
     // On the clock, with a ship inside: a nebula far from the camera is asked all the same when a
@@ -999,7 +1010,8 @@ const row = (name: string, at: [number, number, number], radius: number, extra: 
     // The game's rule never moves a bolt: with a ship in the nebula, outside the cube the bolts
     // stand in, no bolt ever ends on it and nothing touches it.
     fleet.length = 0;
-    player = rests(stubShip('your ship', [900, 0, 0], 8));
+    player = rests(stubShip('your ship', [900, -30, 0], 8, 30));
+    const mine = player.vehicle.middle(new THREE.Vector3());
     fleet.push(player);
     const cube = 2000 * NEBULA_TUNE.strikeCube + 1e-6;
     const beams = set.group.children.filter((o) => o.name.startsWith('nebula:lightning:')) as THREE.Mesh[];
@@ -1016,7 +1028,7 @@ const row = (name: string, at: [number, number, number], radius: number, extra: 
         seen++;
         for (const e of endsOf(m)) {
           if (Math.abs(e.x) > cube || Math.abs(e.y) > cube || Math.abs(e.z) > cube) inCube = false;
-          if (e.distanceTo(player.vehicle.pos) < 1e-6) onShip++;
+          if (e.distanceTo(mine) < 1e-6) onShip++;
         }
       }
     }
@@ -1029,7 +1041,7 @@ const row = (name: string, at: [number, number, number], radius: number, extra: 
       clock += 100;
       if (i % Math.round(NEBULA_TUNE.hitEvery * 10) === 0) player.ready = true;
       set.update(0.1, camera);
-      for (const m of beams) if (m.visible && endsOf(m)[1].distanceTo(player.vehicle.pos) < 1e-6) onShip++;
+      for (const m of beams) if (m.visible && endsOf(m)[1].distanceTo(mine) < 1e-6) onShip++;
     }
     NEBULA_TUNE.bendWithin = 0;
     ok(onShip > 0 && player.hits > 0, `with bendWithin at 900 a strike ending near the player's ship is moved onto it and strikes it, as this game aimed before (${player.hits} strikes in a minute)`);

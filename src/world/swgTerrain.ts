@@ -1,3 +1,4 @@
+import { KeptGround } from '../core/keptRecords.ts';
 import * as THREE from 'three';
 // Bridges the game's terrain to a converted planet's real SWG terrain generator.
 // Heights are sampled on the main thread from cached pole grids; grids are produced
@@ -788,6 +789,20 @@ export class SwgTerrain {
     return h;
   }
 
+  /** `waterAt` through a kept record: the surface at its `x`, `z` into `y` (-Infinity when dry). */
+  waterInto(q: { x: number; z: number; y: number }): void {
+    const gx = q.x;
+    const gz = q.z;
+    let h = this.waterLevel;
+    const tables = this.waterTables;
+    for (let i = 0; i < tables.length; i++) {
+      const w = tables[i];
+      if (w.height > h && gx >= w.minX && gx <= w.maxX && gz >= w.minZ && gz <= w.maxZ && (w.cells ? inLakeCells(w.cells, w.points, gx, gz) : inOutline(q, w.points))) h = w.height;
+    }
+    if (this.rivers !== null) h = riversSurface(this.rivers, gx, gz, h);
+    q.y = h;
+  }
+
   /** The highest table covering a game-space point, or null (dry, or only the global sea). */
   waterTableAt(gx: number, gz: number): SwgWaterTable | null {
     let best: SwgWaterTable | null = null;
@@ -886,7 +901,7 @@ export class SwgTerrain {
   }
 
   /** The far ground's bake `heightIfCached` reads past the blocks (the world sets it while the rings stand), or null. */
-  horizon: { heightRaw(x: number, z: number): number } | null = null;
+  horizon: { heightRaw(x: number, z: number): number; heightRawInto(q: { x: number; z: number; y: number }): void } | null = null;
 
   /**
    * A square grid of the live generator's poles (the paint laid, the season's layers as they run), from the terrain worker
@@ -912,6 +927,80 @@ export class SwgTerrain {
     const z = this.toSwgZ(gz);
     const bw = this.sampler.blockWidth;
     return this.sampler.hasBlock(Math.floor(x / bw), Math.floor(z / bw)) ? this.sampler.heightAt(x, z) : null;
+  }
+
+  /** The same through a kept record: the height at its `x`, `z` into `y`, NaN where no block is cached. */
+  nearInto(q: { x: number; z: number; y: number }): void {
+    const r = this.nearAsk;
+    r.x = this.centerX - q.x;
+    r.z = q.z + this.centerZ;
+    this.sampler.heightInto(r);
+    q.y = r.y;
+  }
+  private readonly nearAsk = new KeptGround();
+  private readonly farCorner = new KeptGround();
+  private readonly shiftKept = new KeptGround();
+  /** `heightIfCached` the same way: NaN where nothing is there to read. */
+  cachedInto(q: { x: number; z: number; y: number }, farSize: number, farRes: number): void {
+    this.nearInto(q);
+    if (q.y === q.y) return;
+    const hz = this.horizon;
+    if (hz !== null) {
+      const r = this.nearAsk;
+      hz.heightRawInto(r);
+      q.y = r.y;
+      if (q.y === q.y) return;
+    }
+    this.farInto(q, farSize, farRes);
+  }
+  /** The far tile's own grid, read as `heightIfCached` reads it, for a wide map's few hundred such points a frame. (A method of its own: in one with the near read, its small calls are past what the compiler builds in, and each fraction handed to them is a number made.) */
+  private farInto(q: { x: number; z: number; y: number }, farSize: number, farRes: number): void {
+    const s = this.shiftKept;
+    s.x = this.groundShift.x;
+    s.z = this.groundShift.z;
+    // (`groundChunkAt` written out.)
+    const gx0 = Math.floor((q.x - s.x) / farSize) * farSize + s.x;
+    const gz0 = Math.floor((q.z - s.z) / farSize) * farSize + s.z;
+    const c = this.farCorner;
+    c.x = gx0;
+    c.z = gz0;
+    let grid = this.farIndex.getAt(c, farSize, farRes);
+    if (grid === undefined) grid = this.farGridAt(gx0, gz0, farSize, farRes);
+    if (grid === null) return;
+    const step = farSize / farRes;
+    const n = farRes + 3;
+    const fx = Math.max(0, Math.min(n - 1.001, (q.x - gx0) / step + 1));
+    const fz = Math.max(0, Math.min(n - 1.001, (q.z - gz0) / step + 1));
+    const i = Math.floor(fx);
+    const j = Math.floor(fz);
+    const u = fx - i;
+    const v = fz - j;
+    const h = grid.heights;
+    // (By way of the kept corner: put straight into the caller's record it was a number made at every point, as measured.)
+    c.y = (h[j * n + i] * (1 - u) + h[j * n + i + 1] * u) * (1 - v) + (h[(j + 1) * n + i] * (1 - u) + h[(j + 1) * n + i + 1] * u) * v;
+    q.y = c.y;
+  }
+
+  /** `farSampleAt` through a kept record: the lattice point in its `x` and `z`, the height into `y`, NaN where there is none. */
+  farSampleInto(q: { x: number; z: number; y: number }, farSize: number, farRes: number): void {
+    const s = this.groundShift;
+    const step = farSize / farRes;
+    const cx = groundChunkAt(s.x + q.x * step, s.x, farSize);
+    const cz = groundChunkAt(s.z + q.z * step, s.z, farSize);
+    const c = this.farCorner;
+    c.x = cx * farSize + s.x;
+    c.z = cz * farSize + s.z;
+    c.y = Number.NaN;
+    let grid = this.farIndex.getAt(c, farSize, farRes);
+    if (grid === undefined) grid = this.farGridAt(c.x, c.z, farSize, farRes);
+    if (grid) {
+      const n = farRes + 3;
+      const col = Math.min(n - 1, Math.max(0, q.x - cx * farRes + 1));
+      const row = Math.min(n - 1, Math.max(0, q.z - cz * farRes + 1));
+      const h = grid.heights[row * n + col];
+      if (Number.isFinite(h)) c.y = h;
+    }
+    q.y = c.y;
   }
 
   /**
@@ -1233,6 +1322,18 @@ export class SwgTerrain {
 /** Client sampling pads, re-exported for callers that build their own grids. */
 export const SWG_ORIGIN_OFFSET = ORIGIN_OFFSET;
 export const SWG_UPPER_PAD = UPPER_PAD;
+
+/** `pointInPolygon` at a record's place, for `waterInto`. */
+function inOutline(q: { readonly x: number; readonly z: number }, pts: { x: number; z: number }[]): boolean {
+  const { x, z } = q;
+  let inside = false;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+    const a = pts[i];
+    const b = pts[j];
+    if (a.z > z !== b.z > z && x < ((b.x - a.x) * (z - a.z)) / (b.z - a.z) + a.x) inside = !inside;
+  }
+  return inside;
+}
 
 function pointInPolygon(x: number, z: number, pts: { x: number; z: number }[]): boolean {
   let inside = false;

@@ -72,7 +72,7 @@ input::placeholder { color: color-mix(in srgb, var(--ink) 52%, transparent); }
 .good { color: var(--good); } .warn { color: var(--warn); } .bad { color: var(--bad); } .muted { color: var(--quiet); } .small { font-size: 13.5px; }
 /* ---- playing: the one thing most days are about ---- */
 #play { background: none; box-shadow: none; padding: 0; display: grid; gap: 20px; align-content: center; } #play::before, #play::after { display: none; }
-#playLink { justify-self: start; padding: 17px 76px; font-size: 25px; } body[data-state=setup] #playLink { color: var(--quiet); background: var(--soft); box-shadow: none; pointer-events: none; }
+#playLink { justify-self: start; padding: 17px 76px; font-size: 25px; } /* Never dead: quiet while nothing at all has been made yet, and no more than that. */ body[data-state=setup] #playLink { color: var(--quiet); background: var(--soft); box-shadow: none; }
 .with { display: flex; flex-wrap: wrap; gap: 2px 4px; margin-left: -12px; } .with button { position: relative; padding: 7px 12px 12px; background: none; box-shadow: none; font-size: 16.5px; color: var(--quiet); } .with button:hover { background: none; color: var(--ink); } .with button[aria-pressed=true] { color: var(--ink); font-weight: 600; } .with button[aria-pressed=true]::after { content: ""; position: absolute; left: 12px; right: 12px; bottom: 5px; height: 3px; background: linear-gradient(90deg, var(--ink), var(--accent) 30%, transparent); clip-path: polygon(0 0, 100% 40%, 100% 60%, 0 100%); }
 .way { display: grid; gap: 10px; max-width: 470px; min-height: 168px; align-content: start; } .way[hidden] { display: none; } .way label { display: grid; gap: 4px; color: var(--quiet); } .two { display: grid; grid-template-columns: 1fr 120px; gap: 12px; }
 .addresses { font-size: 17px; font-weight: 600; white-space: pre-line; user-select: all; }
@@ -101,7 +101,7 @@ footer { grid-column: 1 / 3; display: flex; flex-wrap: wrap; align-items: baseli
     <div class="with" role="group" aria-label="Who you play with">
       <button data-with="alone">On your own</button><button data-with="friend">On a friend’s server</button><button data-with="host">Hosting friends</button>
     </div>
-    <div class="way" data-way="alone"><p class="muted">Everything runs on this machine. You can join friends another day with the same character.</p></div>
+    <div class="way" data-way="alone"><p class="muted">Everything runs on this machine, whatever server you last played on. You can join friends another day with the same character.</p></div>
     <div class="way" data-way="friend" hidden>
       <label>Their address<input type="text" id="joinServer" spellcheck="false" placeholder="ws://192.168.1.20:8787"></label>
       <label>The join word, if they set one<input type="text" id="joinWord" spellcheck="false"></label>
@@ -230,14 +230,21 @@ function render() {
   const st = s.status;
   const job = s.job;
   const running = !!(job && job.running);
+  // A step this machine cannot run (it needs Jedi Academy, and there is none) is listed and counted nowhere: it is not waiting
+  // for anybody. And with files made before there is a game to play, whatever a new version would like made as well.
+  const left = st.steps.filter((x) => !x.skip).length;
+  const skipped = st.steps.length - left;
+  const done = !!st.done || (!!st.ran && !st.error && !left);
+  const swgThere = !!(s.checks.swg && s.checks.swg.ok);
+  const made = done || !!(s.checks.out && s.checks.out.ok && s.checks.out.empty === false);
   let line = '';
   let cls = '';
   if (st.running && !running) line = 'Looking at what’s missing…';
   else if (st.error) { line = st.error; cls = 'bad'; }
-  else if (st.done) { line = 'Everything is made. You’re ready.'; cls = 'good'; }
+  else if (done && !swgThere) line = 'Everything is made, so you can play. The SWG folder is only read to make more: show where it is now before the next update.';
+  else if (done) { line = skipped ? `Everything that can be made here is made. You’re ready. ${skipped === 1 ? 'One step more needs' : `${skipped} steps more need`} a Jedi Academy folder.` : 'Everything is made. You’re ready.'; cls = 'good'; }
   else if (st.ran) {
-    const runnable = st.steps.filter((x) => !x.skip).length;
-    line = `${runnable} step${runnable === 1 ? '' : 's'} to go${s.update && s.update.updated ? ', which the new version asks for' : ''}. The first time takes several hours. Stop whenever you like; it carries on from there.`;
+    line = `${left} step${left === 1 ? '' : 's'} ${s.update && s.update.updated ? 'the new version asks for' : 'to go'}. ${made ? 'You can play meanwhile, with what is made so far.' : 'The first time takes several hours. Stop whenever you like; it carries on from there.'}`;
     cls = '';
   }
   $('statusSay').textContent = line;
@@ -260,11 +267,11 @@ function render() {
   }
   $('statusLines').textContent = (st.lines || []).join('\n');
 
-  $('convertBtn').disabled = running || !s.checks.swg?.ok || !s.checks.out?.ok || st.done;
+  $('convertBtn').disabled = running || !s.checks.swg?.ok || !s.checks.out?.ok || done;
   $('stopBtn').disabled = !running || job.stopping;
   $('statusBtn').disabled = running || st.running;
-  const ready = !!st.done && !!(s.checks.swg && s.checks.swg.ok);
-  document.body.dataset.state = ready ? 'ready' : 'setup';
+  const ready = done && swgThere;
+  document.body.dataset.state = ready ? 'ready' : made ? 'playable' : 'setup';
   $('setupTitle').textContent = running ? 'Making the game’s files' : ready ? 'Ready to play' : 'What it needs';
   $('convertBtn').hidden = ready || running;
   $('stopBtn').hidden = !running;
@@ -303,10 +310,11 @@ function render() {
   const local = withWhom === 'host' && s.relay && s.relay.running;
   const server = withWhom === 'friend' ? $('joinServer').value.trim() : local ? `ws://127.0.0.1:${s.relay.port}` : '';
   const word = withWhom === 'friend' ? $('joinWord').value.trim() : local ? s.relay.word : '';
-  if (server) url.searchParams.set('server', server);
+  // Always said, and empty when nobody else is: the game keeps the address of the last server it joined, and would go there.
+  url.searchParams.set('server', server);
   if (server && word) url.searchParams.set('word', word);
   $('playLink').href = url.pathname + url.search;
-  $('playSay').textContent = !s.game.built ? 'The game isn’t built in this install.' : !ready ? 'Once the game’s files are made, this is the only button you’ll need.' : withWhom === 'host' && !local ? 'Open your server first, or you’ll be on your own.' : withWhom === 'friend' && !server ? 'Type your friend’s address first.' : '';
+  $('playSay').textContent = !s.game.built ? 'The game isn’t built in this install.' : withWhom === 'host' && !local ? 'Open your server first, or you’ll be on your own.' : withWhom === 'friend' && !server ? 'Type your friend’s address first, or you’ll be on your own.' : !made ? 'There is little to see until the game’s files are made. After that, this is the only button you’ll need.' : '';
   setField('joinServer', s.settings.join?.server);
   setField('joinWord', s.settings.join?.word);
 

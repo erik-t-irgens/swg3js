@@ -312,7 +312,7 @@ try {
 
   // ---- 5. The dresser's figure, and a doll ----------------------------------------------------------------------------------
   /** A doll with no renderer of its own: what it copies and holds, without what it draws with. */
-  const doll = (): Any => Object.assign(Object.create(CharacterPreview.prototype), { model: null, pictures: null, pairs: [], source: null, pivot: new THREE.Group(), framed: true, distance: 3, stop() {} });
+  const doll = (): Any => Object.assign(Object.create(CharacterPreview.prototype), { model: null, pictures: null, waiters: [], pairs: [], source: null, pivot: new THREE.Group(), framed: true, distance: 3, stop() {} });
   {
     const host = { baseUrl: SITE, redraw() {}, say() {}, catalogue: () => null };
     const dresser: Any = new DresserUi(host);

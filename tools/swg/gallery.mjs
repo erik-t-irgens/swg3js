@@ -145,19 +145,11 @@ export const GALLERY_SECTIONS = ['houses', 'vehicles', 'weapons', 'anims', 'inte
  * The houses and buildings of ours (`oursEntries.mjs`) as the gallery's `ours` section stands them, from the rows whose
  * file the mount has: each shown from its own portal layout under a template name of ours, which nothing reads from the
  * archives, and filed under the row's own id, since a building with rooms may bear the name of the one without that
- * stands on a world. A building is `lookOnly`: no menu, library or deed offers it. `looseDoorways` goes with the file and not
- * with the menu, so one of them offered as a house one day keeps it.
+ * stands on a world. A building is `lookOnly`: no menu, library or deed offers it.
  */
 export function oursExhibits(rows) {
-  return rows.map((row) => ({ template: `object/building/ours/shared_${stemOf(row.appearance)}.iff`, appearance: row.appearance, id: oursId(row), label: row.name, invented: true, ...(row.menu === 'building' ? { lookOnly: true } : {}), ...(LOOSE_DOORWAYS.test(row.appearance) ? { looseDoorways: true } : {}) }));
+  return rows.map((row) => ({ template: `object/building/ours/shared_${stemOf(row.appearance)}.iff`, appearance: row.appearance, id: oursId(row), label: row.name, invented: true, ...(row.menu === 'building' ? { lookOnly: true } : {}) }));
 }
-
-/**
- * The buildings whose doorways are cut up to three times as wide as the opening in the wall: SOE's second make of twelve of
- * Coronet's, which no world ever stood. The game draws such a doorway behind its wall (`LOOSE_DOORWAY` in
- * src/world/portalRender.ts), or the pillars beside the doors would go out behind the room drawn over them.
- */
-const LOOSE_DOORWAYS = /^appearance\/thm_corl_(skyskraper|imprv_building)_s\d+\.pob$/;
 
 /**
  * Exhibits of ours, appended to a section's templates: things the archives hold whole that no template of the game's

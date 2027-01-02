@@ -131,6 +131,8 @@ export interface Kit {
   charge?(): number;
   /** What the display shows of a gun under the new rules (`gunRules.ts`): its stray, its heat, its rounds; null for none. One record, written in place. */
   sight?(): import('./gunRules').GunSight | null;
+  /** Whom a shot along the crosshair would meet, and how far off (`aimAsk.ts`), for a kit with a gun in its hands; null with none. One record, written in place. */
+  aimedAt?(): import('./aimAsk').AimAsk | null;
   update(ctx: KitContext): void;
   /** Put the kit's own visuals in the scene, hidden, so their shaders compile behind the loading screen. */
   warmUp?(): void;

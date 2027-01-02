@@ -9,7 +9,7 @@
 // Run: node tools/swg/tests/effectSize.test.ts
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { rmSync } from 'node:fs';
+import { readFileSync, rmSync } from 'node:fs';
 import { register } from 'node:module';
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -150,6 +150,8 @@ interface Play {
   resizeTo?: number;
   /** Metres its placement moves along x a frame (the distance emitter's travel). */
   move?: number;
+  /** Frames it stands in a room nobody sees. */
+  unseen?: number;
   frames?: number;
 }
 
@@ -158,7 +160,7 @@ interface Play {
  * after `frames` steps of 1/30 s of one effect placed at the origin.
  */
 async function play(mod: P, opts: Play = {}): Promise<{ frames: number[][]; live: number }> {
-  const { file = 'test.json', size = null, resizeTo, move = 0, frames = 90 } = opts;
+  const { file = 'test.json', size = null, resizeTo, move = 0, frames = 90, unseen = 0 } = opts;
   const dt = 1 / 30;
   seed = 1;
   const scene = new THREE.Scene();
@@ -179,6 +181,11 @@ async function play(mod: P, opts: Play = {}): Promise<{ frames: number[][]; live
   const out: number[][] = [];
   for (let i = 0; i < frames; i++) {
     if (move) fx.move(h, m.makeTranslation(move * (i + 1), 0, 0));
+    if (unseen > 0) {
+      h.carrier = { host: fx };
+      h.cell = 3;
+      fx.unseen = (c, cell) => c.host === fx && cell === 3 && i < unseen;
+    }
     fx.update(dt, camera, null);
     const meshes = (fx as unknown as { meshBatches: Map<string, { parts: THREE.InstancedMesh[] }> }).meshBatches;
     const mb = [...meshes.values()][0];
@@ -222,6 +229,19 @@ if (OLDP) {
 }
 const one = await play(NEW, { size: 1 });
 ok(sameTrace(one.frames, plain.frames), 'a size of 1 is no size at all');
+// In a room nobody sees (`ParticleEffects.unseen`) it is not drawn and plays on.
+for (const file of ['test.json', 'mesh.json']) {
+  const room = await play(NEW, { file, unseen: 40 });
+  const never = await play(NEW, { file, unseen: 90 });
+  ok(room.frames.every((f, i) => f.length > 0 === i >= 40) && never.frames.every((f) => f.length === 0) && never.live > 0, `${file === 'test.json' ? 'an effect' : 'and one made of models'} in a room nobody sees is not drawn until the room is, and plays on meanwhile (${never.live} particles alive, none drawn)`);
+}
+{
+  // Every player of a world's own effects asks the portal renderer which rooms those are; the ships' and the weapons' stand in no building.
+  const world = readFileSync(new URL('../../../src/world/world.ts', import.meta.url), 'utf8').replace(/\r/g, '');
+  const made = world.match(/this\.particles = new ParticleEffects\([^\n]*\n/g) ?? [];
+  const told = world.match(/this\.particles = new ParticleEffects\([^\n]*\n\s*this\.particles\.unseen = this\.roomUnseen;\n/g) ?? [];
+  ok(made.length === 2 && told.length === 2 && /private readonly roomUnseen = \(carrier: \{ readonly host\?: object \}, cell: number\): boolean => this\.portals !== null && this\.portals\.roomUnseen\(carrier, cell\);/.test(world), "both players the world makes for its placed effects are told how to ask which rooms nobody sees");
+}
 const two = await play(NEW, { size: 2 });
 // Sized again in place (`ParticleEffects.resize`, the world editor's C on an attachment's handle): from that moment it
 // plays exactly as one placed at that size, the same draws, nothing placed again.

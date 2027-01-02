@@ -980,11 +980,10 @@ const report = () => menu.report() as { picked: string | null; args: string; bus
   // take the mouse or give it back, and it is not one of the windows that hold it without being a panel.
   const roster = block('const groupUi = new GroupUi(');
   ok(/canOpen: \(\) =>/.test(roster) && !/freeMouse/.test(roster), "the group's roster, a tab of the map, takes and gives back no mouse of its own");
-  ok(/elseHasMouse: \(\) => this\.anyPanelOpen\(\) \|\| this\.map\.open \|\| this\.mouseHeldElsewhere\(\)/.test(block('const tradeUi = new TradeUi(')), 'the trade window counts the windows that hold the mouse without being panels before handing it back');
-  // (And the world editor's Point mode, which `editorWiring.test.ts` holds.)
-  ok(/this\.mouseHeldElsewhere = \(\) => tradeUi\.open \|\| this\.debugMenu\.open \|\| this\.talkNow !== null(?: \|\| !!this\.editor\?\.point)?;/.test(main), 'and the debug menu is one of them, and so is a conversation; the group roster no longer is');
-  const hb = /private handBackMouse\(\): void \{\n\s*if \(this\.anyPanelOpen\(\) \|\| this\.map\.open \|\| this\.mouseHeldElsewhere\(\)\) return;\n\s*this\.freeMouse\(false\);/;
-  ok(hb.test(main), 'handBackMouse leaves the mouse where it is while a panel, the map or one of those windows is up');
+  ok(handBack.test(block('const tradeUi = new TradeUi(')), 'and so does the trade window');
+  ok(/this\.tradeStands = \(\) => tradeUi\.open;/.test(main) && /s\.trade = this\.tradeStands\(\);\s*s\.window = this\.debugMenu\.open;/.test(main), 'the two are the windows that hold the mouse without being panels; the group roster no longer is one');
+  // (Who has the mouse in each state is walked through in `mouseRule.test.ts`.)
+  ok(/private handBackMouse\(\): void \{\n\s*const back = givenBack\(this\.whoHasMouse\(\), document\.hasFocus\(\)\);/.test(main), 'handBackMouse leaves the mouse where it is while a panel, the map or one of those windows is up');
 }
 
 menu.dispose();

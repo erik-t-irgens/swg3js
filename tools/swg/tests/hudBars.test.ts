@@ -515,7 +515,18 @@ const bottom = (b: BarBox) => (b.clipBottom ? b.y + b.h / 2 : b.y + b.h);
   const { HUD_DIALS, HUD_DIALS_HOST } = await import('../../../src/ui/hudDials.ts');
   let applied = 0;
   HUD_DIALS_HOST.apply = () => void applied++;
-  const dials = HUD_DIALS.groups.flatMap((gr) => gr.dials);
+  // (How long the news and the jobs stand are the message line's and the tracker's own numbers, through their own doors. The hologram display's stand beside them and are `holoHud.test.ts`'s.)
+  const others = HUD_DIALS.groups.flatMap((gr) => gr.dials).filter((d) => /^(messages|jobs)\./.test(d.key));
+  for (const d of others) {
+    assert.ok(d.kind === 'number');
+    const start = d.get();
+    d.set(d.min);
+    const moved = d.get() === d.min;
+    d.set(start);
+    ok(moved && d.get() === start && start >= d.min && start <= d.max && HUD_DIALS.shipped.get(d.key) === start, `the dial ${d.key} starts inside its range and moves its own number`);
+  }
+  ok(others.map((d) => d.key).join() === 'messages.seconds,messages.spoken,messages.perChar,jobs.stand,jobs.fade' && /if \(opts\.messages\) tuneMessages\(opts\.messages\);\s*if \(opts\.jobs\) tuneTracker\(opts\.jobs\);/.test(main), "and the line the menu copies for one of them is the console helper's own argument");
+  const dials = HUD_DIALS.groups.flatMap((gr) => gr.dials).filter((d) => d.key.startsWith('sizes.'));
   const off: string[] = [];
   for (const d of dials) {
     if (d.kind !== 'number') continue;

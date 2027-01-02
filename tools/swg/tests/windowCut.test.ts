@@ -41,6 +41,26 @@ ok(inPaint(rings, 50, 50) && inPaint(rings, 49.5, 59.5) && !inPaint(rings, 64, 6
 const moved = paintOutline(picture, [-S, S, 0, 2 * S], row.dark, panes);
 ok(moved.length === 2 && moved.every((r, i) => r.every(([x, y], k) => Math.abs(x + S - rings[i][k][0]) < 1e-9 && Math.abs(y - S - rings[i][k][1]) < 1e-9)), 'the picture repeats: the same outline a picture further on');
 
+{
+  // Grey-blue panes in a hull whose seams are as dark as they are: two squares side by side with a dark grey seam between them, the edge of the second a stair of two texels.
+  const grey = new Uint8Array(S * S * 4);
+  const first = (x: number, y: number): boolean => x >= 20 && x < 56 && y >= 30 && y < 90;
+  const second = (x: number, y: number): boolean => x >= 60 && x < 100 + (Math.floor(y / 2) % 2) && y >= 30 && y < 90;
+  for (let y = 0; y < S; y++)
+    for (let x = 0; x < S; x++) {
+      const seam = x >= 56 && x < 60;
+      grey.set(first(x, y) || second(x, y) ? [98, 106, 118, 255] : seam ? [100, 104, 100, 255] : [180, 186, 184, 255], 4 * (y * S + x));
+    }
+  const plates = { width: S, height: S, rgba: grey };
+  const spots = [[40 / S, 60 / S], [80 / S, 60 / S]];
+  const joined = paintOutline(plates, [0, 0, S, S], 140, spots);
+  const apart = paintOutline(plates, [0, 0, S, S], 140, spots, { blue: 7 });
+  const coarse = paintOutline(plates, [0, 0, S, S], 140, spots, { blue: 7, smooth: 2 });
+  const wide = (r: number[][]): number => Math.max(...r.map((p) => p[0])) - Math.min(...r.map((p) => p[0]));
+  ok(joined.length === 1 && wide(joined[0]) > 75 && apart.length === 2 && apart.every((r) => wide(r) < 43), `a seam as dark as the paint joins two panes, and the blue of the paint tells them from it (${joined.length} patch, ${apart.length})`);
+  ok(coarse.length === 2 && coarse.reduce((s, r) => s + r.length, 0) < apart.reduce((s, r) => s + r.length, 0) / 2, `and a ragged edge can be taken straight (${apart.map((r) => r.length).join(' and ')} points, ${coarse.map((r) => r.length).join(' and ')})`);
+}
+
 // ---- A skin: a bent sheet of 6 by 6 squares under the whole picture, its left half and its right half of two shaders, no point shared between them.
 const N = 6;
 type Prim = { positions: Float32Array; normals: Float32Array; uvs: Float32Array; colors: Uint8Array; indices: Uint16Array };
@@ -150,6 +170,8 @@ ok(!used[1].extras.glass && (used[1].alphaMode ?? 'OPAQUE') === 'OPAQUE', 'the w
 const garage = readFileSync(new URL('../../../src/vehicles/garage.ts', import.meta.url), 'utf8');
 ok(garage.includes('m.material.userData.window === true') && garage.includes('solid.filter((_, i) => cut[i] || painted[i])'), 'the garage takes a marked part for a window');
 const cli = readFileSync(new URL('../cli.mjs', import.meta.url), 'utf8');
-ok(cli.includes('windows: PAINTED_WINDOWS[id]') && cli.split('opts.windows').length === 4, "the ships' own hulls are the ones it is asked for");
+ok(cli.split('windows: PAINTED_WINDOWS[id]').length === 3 && cli.split('opts.windows').length === 4, "the ships' own hulls and the gallery's machines are the ones it is asked for");
+ok(PAINTED_WINDOWS.snowspeeder.blue > 0 && PAINTED_WINDOWS.snowspeeder.smooth > 1, "the T-47's are cut by their blue and taken straight");
+ok(Object.keys(PAINTED_WINDOWS).sort().join() === 'naboo_starfighter_base,snowspeeder,vwing_body', "the N-1's, the V-wing's and, among the speeders, the T-47's");
 ok(Object.values(PAINTED_WINDOWS).every((r) => r.panes.length && r.panes.flat().every((c) => c >= 0 && c < 1) && r.dark > 0 && r.min.every((c, k) => c < r.max[k])), 'every listed hull names its panes and its box');
 console.log(`${n} checks passed`);

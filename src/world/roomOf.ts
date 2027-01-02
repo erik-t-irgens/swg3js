@@ -21,11 +21,11 @@ export interface RoomBox {
   bounds: { min: readonly number[]; max: readonly number[] };
 }
 
-/** A building as far as finding a room in it needs: where it stands, how far it reaches, the way into its own frame and its rooms. */
+/** A building as far as finding a room in it needs: where it stands, how far its rooms reach from there, the way into its own frame and its rooms. */
 export interface RoomBuilding {
   x: number;
   z: number;
-  radius: number;
+  roomReach: number;
   inverse: THREE.Matrix4;
   model: { def: { cells?: readonly RoomBox[] } };
 }
@@ -44,6 +44,22 @@ export function offRoomBox(x: number, y: number, z: number, bounds: RoomBox['bou
   return Math.hypot(dx, dy, dz);
 }
 
+/**
+ * How far from its own origin a building's rooms reach across the ground, metres, however it is turned, and never less than its radius: what
+ * a place is measured against before its rooms are asked whether they hold it. A building's radius is half its width and is no such measure:
+ * it is taken round the middle of its box, and Echo Base's hangar stands 546 m from the base's origin with a radius of 473, so that nobody
+ * there was in any room but whom the arrival had put in one.
+ */
+export function roomReachOf(radius: number, cells: readonly RoomBox[] | undefined): number {
+  let far = radius;
+  for (const c of cells ?? []) {
+    if (c.index === 0) continue;
+    const { min, max } = c.bounds;
+    far = Math.max(far, Math.hypot(Math.max(Math.abs(min[0]), Math.abs(max[0])), Math.max(Math.abs(min[2]), Math.abs(max[2]))));
+  }
+  return far;
+}
+
 const local = new THREE.Vector3();
 
 /**
@@ -56,7 +72,7 @@ export function buildingWithRoomIn<B extends RoomBuilding>(buildings: Iterable<B
   let best: B | null = null;
   let bestOff = slack;
   for (const b of buildings) {
-    if (Math.abs(b.x - pos.x) > b.radius + 4 || Math.abs(b.z - pos.z) > b.radius + 4) continue;
+    if (Math.abs(b.x - pos.x) > b.roomReach + 4 || Math.abs(b.z - pos.z) > b.roomReach + 4) continue;
     const cells = b.model.def.cells;
     if (!cells) continue;
     let c: RoomBox | null = null;

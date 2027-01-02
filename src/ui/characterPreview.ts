@@ -14,8 +14,12 @@ import { PREVIEW_DOF, previewGate, previewLensOn, previewSpan, type PreviewSpan 
 import { specWrapTree } from '../world/specular.ts';
 import { EnvironmentSwap } from '../world/envmap.ts';
 import { sharedImages, type PictureHold } from '../world/sharedImages.ts';
-import { StudioChoice, studioEnvironment } from './previewStudio.ts';
+import { StudioChoice, studioEnvironment, studioEnvironmentSoon } from './previewStudio.ts';
 import { GPU } from '../core/gpuSwitch.ts';
+import { breath, isDrawable, materialsOf, soloRoot } from './previewWarm.ts';
+
+/** Pictures sent to a doll's drawing surface between two breaths, as its figure is made ready. */
+const PICTURES_A_BREATH = 2;
 
 export class CharacterPreview {
   /** What the settings ask of every doll: App keeps it in step with Effects and Depth of field (a change shows on the next frame). */
@@ -48,6 +52,11 @@ export class CharacterPreview {
   private dirty = true;
   private framed = false;
   private running = false;
+  /** The copy whose pictures and programs stand in this context, the only one drawn; and the one they are being made for. */
+  private ready: THREE.Object3D | null = null;
+  private making: THREE.Object3D | null = null;
+  /** Who waits for the copy there is now to have been drawn (`whenDrawn`). */
+  private waiters: (() => void)[] = [];
   /**
    * Called on every drawn frame, before the draw, with the seconds since the last frame and the doll.
    * The select screen plays the idle on the clone here. The clone has a skeleton of its own, so the
@@ -86,7 +95,7 @@ export class CharacterPreview {
       // before the frame is shown: drawn again here, a window being sized never shows an empty doll.
       // The camera is placed first: a resize can move the fitted distance, and before the first frame it
       // has never been placed at all.
-      if (this.running && this.model) {
+      if (this.running && this.model && this.ready === this.model) {
         this.placeCamera();
         this.draw(this.model);
       }
@@ -302,6 +311,10 @@ export class CharacterPreview {
     if (!this.running) return;
     requestAnimationFrame(this.frame);
     if (!this.model) return;
+    if (this.ready !== this.model) {
+      if (this.making !== this.model) void this.makeReady(this.model);
+      return;
+    }
     this.dirty = false;
     const now = performance.now();
     // Capped, so a tab that was away comes back without the idle jumping a whole cycle.
@@ -322,7 +335,72 @@ export class CharacterPreview {
       // The materials the draw handed the doll's own studio (a shader with a cube, format 6).
       reflecting: this.envSwap.last,
     };
+    this.answer();
   };
+
+  /** Settles once the copy there is now has been drawn, or has been put away undrawn. */
+  whenDrawn(): Promise<void> {
+    return new Promise((resolve) => this.waiters.push(resolve));
+  }
+
+  private answer(): void {
+    if (this.waiters.length) for (const f of this.waiters.splice(0)) f();
+  }
+
+  /**
+   * What this context needs for a copy's first frame, made over as many of the page's frames as it takes: the studio, the pictures
+   * of what it wears a few at a time, and the programs a mesh at a time, waited for where the browser links them beside the frame.
+   * The first draw did all of that at once, and the whole picture stood still for it: 0.7 to 0.8 s as the Clothes tab was first
+   * opened, the most of it one program of the studio's filter. A copy whose every program and picture is here already is through in a moment, so a change of dress is seen at once.
+   */
+  private async makeReady(model: THREE.Object3D): Promise<void> {
+    this.making = model;
+    const r = this.renderer;
+    const over = (): boolean => this.making !== model || this.model !== model;
+    try {
+      const studio = await this.studio.ready(model, () => studioEnvironmentSoon(this.renderer));
+      const shown: THREE.Object3D[] = [];
+      const pictures = new Set<THREE.Texture>();
+      model.traverseVisible((o) => {
+        if (!isDrawable(o)) return;
+        shown.push(o);
+        for (const mat of materialsOf(o)) {
+          // Not the environment: it is the world's own, and nothing in this context.
+          const env = (mat as THREE.MeshStandardMaterial).envMap;
+          for (const v of Object.values(mat)) if ((v as THREE.Texture | null)?.isTexture && v !== env) pictures.add(v as THREE.Texture);
+        }
+      });
+      let sent = 0;
+      for (const t of pictures) {
+        if (over()) return;
+        const before = r.info.memory.textures;
+        r.initTexture(t);
+        if (r.info.memory.textures !== before && ++sent % PICTURES_A_BREATH === 0) await breath();
+      }
+      for (const o of shown) {
+        if (over()) return;
+        const before = r.info.programs?.length ?? 0;
+        // As at every draw: the studio on what is compiled, and the world's own environment off it, so the program is the one drawn.
+        this.envSwap.on(o, studio);
+        if (GPU.webgpu) this.foreignEnv.on(o);
+        let job: Promise<unknown> | null = null;
+        try {
+          // A hidden tab never says that a program is linked.
+          if (document.hidden) r.compile(soloRoot(o), this.camera, this.scene);
+          else job = r.compileAsync(soloRoot(o), this.camera, this.scene);
+        } finally {
+          if (GPU.webgpu) this.foreignEnv.off();
+          this.envSwap.off();
+        }
+        if (job) await job.catch(() => {});
+        if ((r.info.programs?.length ?? 0) !== before) await breath();
+      }
+    } catch (err) {
+      // Whatever could not be made ahead is made as it is drawn.
+      console.warn('preview: a figure could not be made ready ahead of its first frame', err);
+    }
+    if (!over()) this.ready = model;
+  }
 
   /** The camera on its orbit about the doll, from the turn, tilt, distance and slide as they are now. */
   private placeCamera(): void {
@@ -527,6 +605,9 @@ export class CharacterPreview {
       if (m.isMesh) m.geometry.dispose();
     });
     this.model = null;
+    this.ready = null;
+    this.making = null;
+    this.answer();
   }
 }
 

@@ -70,6 +70,33 @@ const text = (rel: string) => readFileSync(join(REPO, rel), 'utf8').replace(/\r\
   } else console.log('--   no renderer switch on this branch (the WebGL release): its check is skipped');
   // The server and the session read their own switches by name.
   ok(/new URLSearchParams\(location\.search\)\.get\('server'\)/.test(text('src/net/net.ts')) && /\.get\('word'\)/.test(text('src/net/session.ts')), 'the server and its word are read by their own names');
+  // An empty server on the link is none (the launcher's "On your own"), whatever this browser last joined; a server picked in the
+  // game stands over the link in that tab, and the page that picks one always offers the last.
+  {
+    const store = () => {
+      const kept = new Map<string, string>();
+      return { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v), removeItem: (k: string) => void kept.delete(k) };
+    };
+    const g = globalThis as unknown as Record<string, unknown>;
+    const at = { search: '' };
+    g.location = at;
+    g.localStorage = store();
+    g.sessionStorage = store();
+    g.window ??= { setTimeout, clearTimeout };
+    const { Net } = await import('../../../src/net/net.ts');
+    Net.saveUrl('ws://friend:8787');
+    g.sessionStorage = store();
+    ok(Net.savedUrl() === 'ws://friend:8787', 'with nothing on the address the game goes to the last server it joined');
+    at.search = '?server=ws%3A%2F%2F127.0.0.1%3A8787';
+    ok(Net.savedUrl() === 'ws://127.0.0.1:8787', 'with one on it, to that');
+    at.search = '?server=';
+    ok(Net.savedUrl() === '' && Net.keptUrl() === 'ws://friend:8787', 'and with an empty one, to none: the last is still kept, and offered on the Multiplayer page');
+    Net.saveUrl('ws://other:8787');
+    ok(Net.savedUrl() === 'ws://other:8787', 'a server picked in the game stands over the link');
+    Net.saveUrl('');
+    ok(Net.savedUrl() === '' && Net.keptUrl() === '', 'and so does picking none');
+    ok(/url: \(\) => Net\.savedUrl\(\) \|\| Net\.keptUrl\(\),/.test(text('src/main.ts')), 'which is what that page is handed');
+  }
   const server = ['server/relay.mjs', 'server/identity.mjs', 'server/wire.mjs'].map(text).join('\n');
   ok(!/[?&](planet|class)=/.test(server), 'the server reads no address of the page at all');
   const readme = text('README.md');

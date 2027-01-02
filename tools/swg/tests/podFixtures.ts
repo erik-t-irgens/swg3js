@@ -147,6 +147,13 @@ export interface MadeUpTriangle {
   corners: [number, number, number][];
 }
 
+/** A box on one joint, in twelve triangles and more: its middle, and how wide, high and long it is. */
+export function jointBox(joint: string, x: number, y: number, z: number, w: number, h: number, l: number): MadeUpTriangle[] {
+  const p = new THREE.BoxGeometry(w, h, l, 2, 2, 4).toNonIndexed().translate(x, y, z).getAttribute('position'), out: MadeUpTriangle[] = [];
+  for (let i = 0; i < p.count; i += 3) out.push({ joints: [joint, joint, joint], corners: [0, 1, 2].map((k) => [p.getX(i + k), p.getY(i + k), p.getZ(i + k)]) as [number, number, number][] });
+  return out;
+}
+
 /**
  * A made-up skinned pod as GLTFLoader would make one: the joints above in the order `order` lists them in its skin (the
  * converted pods all list them the same way; another order is what a re-pointing must survive), one skinned mesh (or

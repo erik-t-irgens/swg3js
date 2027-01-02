@@ -184,11 +184,12 @@ function beneath(win: Win, x: number, y: number): Element | null {
 }
 
 /**
- * A grip or an edge strip lying over a scrollbar in the panel (a list that runs along the window's
- * right edge, the bar's bottom arrow under the corner grip) stands aside while the pointer is over
- * that bar, so the press goes to the bar. It is heard only as the pointer moves over the strip, and
- * while it stands aside one listener waits for the pointer to leave the strip's box to bring it back;
- * nothing is written on any other move.
+ * An edge strip lying over a scrollbar in the panel (a list that runs along the window's right edge)
+ * stands aside while the pointer is over that bar, so the press goes to the bar. It is heard only as
+ * the pointer moves over the strip, and while it stands aside one listener waits for the pointer to
+ * leave the strip's box to bring it back; nothing is written on any other move. The corner's grip never
+ * does: it is a few pixels of a bar that can be taken anywhere else along its length, and in a small
+ * window with a list down to its foot it was the whole of the corner, which then could not be taken.
  */
 function passOverScrollbars(win: Win, el: HTMLElement): void {
   let box: DOMRect | null = null;
@@ -244,7 +245,10 @@ export function draggable(root: HTMLElement, panelSelector: string, handleSelect
     panel,
     handle,
     marks: [edgeR, edgeB, grip],
-    min: minFor(id),
+    // Asked each time, since the look can be changed while the window stands.
+    get min() {
+      return minFor(id, document.documentElement.classList.contains('rim'));
+    },
     at: rec ? { x: rec.x, y: rec.y } : null,
     size: rec && rec.w !== undefined && rec.h !== undefined ? { w: rec.w, h: rec.h } : null,
     busy: false,
@@ -343,7 +347,7 @@ export function draggable(root: HTMLElement, panelSelector: string, handleSelect
       el.addEventListener('pointercancel', up);
       el.addEventListener('lostpointercapture', up);
     });
-    passOverScrollbars(win, el);
+    if (el !== grip) passOverScrollbars(win, el);
   };
   sizeBy(grip, { right: true, bottom: true });
   sizeBy(edgeR, { right: true, bottom: false });

@@ -7,6 +7,7 @@
 // Rule for this file (node runs it with type stripping): every value import with its `.ts`.
 import type { Object3D, Quaternion } from 'three';
 import type { HoloHouses } from './holoHouses.ts';
+import type { HurtPlaces } from './holoHurt.ts';
 import type { HoloLand } from './holoLand.ts';
 
 /** The sights: which gun you hold is read off the shape round the middle of the screen. */
@@ -80,210 +81,222 @@ export interface HoloHook {
   readonly ropeUsed: number;
 }
 
-export interface HoloView {
+const NONE = new Float64Array(0);
+
+/**
+ * The record itself. A class and not a plain object written out in braces: one of those with a hundred and twenty-eight names or
+ * more is kept by the engine in a way that makes a number of every fraction written into it, and the game writes some forty a frame.
+ */
+export class HoloView {
   /** `SEAT_FOOT`, `SEAT_SHIP` or `SEAT_RIDE`. */
-  seat: number;
+  seat = 0;
   /**
    * Where you are, in the game's frame, and which way the map is turned: the way you look on foot, the craft's nose at its
    * controls. `facing` is the way your own body faces, which on foot need not be the way you look.
    */
-  x: number;
-  y: number;
-  z: number;
-  heading: number;
-  facing: number;
+  x = 0.5;
+  y = 0.5;
+  z = 0.5;
+  heading = 0.5;
+  facing = 0.5;
 
   // --- the body
-  hp: number;
-  stamina: number;
-  tired: boolean;
+  hp = 1;
+  stamina = NaN;
+  tired = false;
   /** Under water: what is left of a breath. NaN on dry land. */
-  breath: number;
-  kit: HoloKit | null;
+  breath = NaN;
+  kit: HoloKit | null = null;
   /** Each slot's mark (`hudIcons.ts`), in the kit's order, written when the kit's slots change. */
-  slotIcons: string[];
+  slotIcons: string[] = [];
   /** And the key that fires it, as it is bound. */
-  slotKeys: string[];
+  slotKeys: string[] = [];
 
   // --- the hands
   /** What is in them, in words, and a saber's stance or ''. Shown when it changes. */
-  weapon: string;
-  style: string;
+  weapon = '';
+  style = '';
   /** The held models themselves. */
-  right: Object3D | null;
-  left: Object3D | null;
-  saber: boolean;
+  right: Object3D | null = null;
+  left: Object3D | null = null;
+  saber = false;
   /** A blade out of both its ends. */
-  staff: boolean;
+  staff = false;
   /** How far its blade is out, and the stance's tilt in degrees clockwise from upright. */
-  blade: number;
-  tilt: number;
+  blade = 0;
+  tilt = 0.5;
 
   // --- the sight
-  sight: number;
+  sight = 0;
   /** How far the shot may stray, in pixels from the middle. */
-  spread: number;
-  charge: number;
+  spread = 7.5;
+  charge = 0;
   /** What a gun says of itself where it does (`gunReading`), NaN where it does not: its heat, a vent under way and its good moment, its rounds. */
-  heat: number;
-  vent: number;
-  ventFrom: number;
-  ventTo: number;
-  rounds: number;
-  roundsMost: number;
+  heat = NaN;
+  vent = NaN;
+  ventFrom = NaN;
+  ventTo = NaN;
+  rounds = NaN;
+  roundsMost = NaN;
   /** A reload under way, 0 to 1, or NaN. */
-  reload: number;
+  reload = NaN;
   /** What the gun is looked through (`SCOPE_*`), whether it is at the eye, how much closer it sees, the breath left, how far a slug falls (the tangent for each metre off) and how far off what it points at is (m, NaN for nothing). */
-  scope: number;
-  scoped: boolean;
-  zoom: number;
+  scope = 0;
+  scoped = false;
+  zoom = 1.5;
   /** The dots of the screen a tangent of one is across, as the view now stands. */
-  focal: number;
-  breathHeld: number;
-  drop: number;
-  range: number;
-  hook: HoloHook | null;
+  focal = 900.5;
+  breathHeld = 1.5;
+  drop = 0.5;
+  range = NaN;
+  /** The keys it is worked by, in words, while they are still being said; or ''. */
+  scopeKeys = '';
+  hook: HoloHook | null = null;
   /** What it would bite is bare ground, which counts nearly everywhere out of doors and so goes unsaid. */
-  hookGround: boolean;
+  hookGround = false;
   /** How much rope is out, in metres, while there is any. */
-  rope: number;
+  rope = 0;
 
   // --- whoever the sight is on
-  who: boolean;
-  whoKey: number;
-  whoName: string;
+  who = false;
+  whoKey = 0;
+  whoName = '';
   /** Over their head, on the screen. */
-  whoX: number;
-  whoY: number;
-  whoHp: number;
+  whoX = 0.5;
+  whoY = 0.5;
+  whoHp = NaN;
   /** One of yours; or something you could fight. Neither is somebody going about their day. */
-  whoFriend: boolean;
-  whoFoe: boolean;
+  whoFriend = false;
+  whoFoe = true;
   /** The sight is on them now, and not a moment ago. */
-  whoAimed: boolean;
+  whoAimed = false;
 
   // --- the craft
-  craft: string;
-  own: Object3D | null;
+  craft = '';
+  own: Object3D | null = null;
   /** The craft as the eye sees it turned, and the target the same. */
-  ownTurn: Quaternion | null;
-  hull: number;
+  ownTurn: Quaternion | null = null;
+  /** Where it is hurt, for a craft that has parts. */
+  ownHurt: HurtPlaces | null = null;
+  hull = 1;
   /** Fore and aft. */
-  shield: Float64Array;
-  armour: Float64Array;
+  shield: Float64Array = new Float64Array(2).fill(NaN);
+  armour: Float64Array = new Float64Array(2).fill(NaN);
   /** Metres a second: now, its plain top, and what the gauge's end stands for. */
-  speed: number;
-  top: number;
-  most: number;
-  boosting: boolean;
-  boost: number;
+  speed = 0.5;
+  top = 1.5;
+  most = 1.5;
+  boosting = false;
+  boost = NaN;
   /** An engine's heat, 0 cold to 1, or NaN for a craft with none; and whether it has shut itself down. */
-  engineHeat: number;
-  locked: boolean;
+  engineHeat = NaN;
+  locked = false;
   /** One word about the craft, shown when it changes, and whether it is a warning. */
-  state: string;
-  stateBad: boolean;
+  state = '';
+  stateBad = false;
   /** Parts in trouble, the worst first: their names and what is left of each. */
-  parts: number;
-  partName: string[];
-  partLeft: Float64Array;
+  parts = 0;
+  partName: string[] = ['', '', ''];
+  partLeft: Float64Array = new Float64Array(3);
   /** The flight's own marks: the nose from the middle of the window, the guns from the nose, and how far you have rolled. */
-  flying: boolean;
-  ox: number;
-  oy: number;
-  cx: number;
-  cy: number;
-  roll: number;
-  leadOn: boolean;
-  leadX: number;
-  leadY: number;
+  flying = false;
+  ox = 0.5;
+  oy = 0.5;
+  cx = 0.5;
+  cy = 0.5;
+  roll = 0.5;
+  leadOn = false;
+  leadX = 0.5;
+  leadY = 0.5;
   /** The shot is good. */
-  onLead: boolean;
-  gunReady: number;
-  gunsDown: number;
+  onLead = false;
+  gunReady = 1;
+  gunsDown = 0;
 
   // --- whoever you have picked, from a craft
-  target: boolean;
-  targetKey: number;
-  targetName: string;
-  targetModel: Object3D | null;
-  targetTurn: Quaternion | null;
-  targetX: number;
-  targetY: number;
-  targetBehind: boolean;
-  targetSize: number;
-  targetRange: number;
-  targetFriend: boolean;
-  targetActive: boolean;
-  targetShield: number;
-  targetArmour: number;
-  targetHull: number;
+  target = false;
+  targetKey = 0;
+  targetName = '';
+  targetModel: Object3D | null = null;
+  targetTurn: Quaternion | null = null;
+  targetHurt: HurtPlaces | null = null;
+  targetX = 0.5;
+  targetY = 0.5;
+  targetBehind = false;
+  targetSize = 0.5;
+  targetRange = 0;
+  targetFriend = false;
+  /** Somebody to fight; neither that nor a friend is whoever you look at from a saddle, going about their day. */
+  targetFoe = true;
+  targetActive = true;
+  targetShield = NaN;
+  targetArmour = NaN;
+  targetHull = NaN;
 
   // --- the map
   /** Whether there is ground to show: none in space or in a dungeon. */
-  ground: boolean;
-  land: HoloLand | null;
+  ground = false;
+  land: HoloLand | null = null;
+  /** How bright the ground about you is, by day and by what it is made of: 0 at night or under a roof, 1 for sand at noon. */
+  bright = 0.5;
   /** What stands on it, by its own shape. */
-  houses: HoloHouses | null;
+  houses: HoloHouses | null = null;
   /** Metres to its rim. */
-  reach: number;
-  planet: string;
+  reach = 200;
+  planet = '';
   /** What is cut into the far and the near rim beside each other when the plate lies down. */
-  region: string;
+  region = '';
   /** Your place in the map window's own two numbers, or NaN. */
-  locX: number;
-  locZ: number;
-  city: string;
-  weather: string;
-  clock: string;
-  held: string;
-  marks: { readonly count: number; readonly marks: readonly HoloMark[] } | null;
+  locX = NaN;
+  locZ = NaN;
+  city = '';
+  weather = '';
+  clock = '';
+  held = '';
+  marks: { readonly count: number; readonly marks: readonly HoloMark[] } | null = null;
   /** What the map window guides you to, or NaN: a dashed line over the ground to it. */
-  guideX: number;
-  guideZ: number;
-  places: Float64Array;
-  placeN: number;
+  guideX = NaN;
+  guideZ = NaN;
+  places: Float64Array = NONE;
+  placeN = 0;
   /** City outlines: each a closed line of x, z pairs, and whether players may not build in it. */
-  outlines: readonly { readonly pts: Float64Array; readonly bad: boolean }[];
-  dots: Float64Array;
-  dotN: number;
+  outlines: readonly { readonly pts: Float64Array; readonly bad: boolean }[] = [];
+  dots: Float64Array = new Float64Array(DOTS_MOST * DOT_STRIDE);
+  dotN = 0;
 
   // --- a race
-  racing: boolean;
+  racing = false;
   /** Its words, as the race block has them; the place is nought when you race alone. */
-  place: number;
-  placeOf: number;
-  lap: string;
-  time: string;
-  split: string;
-  splitGood: boolean;
-  count: string;
-  note: string;
-  course: string;
-  road: Float64Array;
-  roadN: number;
-  roadLoop: boolean;
+  place = 0;
+  placeOf = 0;
+  lap = '';
+  time = '';
+  split = '';
+  splitGood = true;
+  count = '';
+  note = '';
+  course = '';
+  road: Float64Array = NONE;
+  roadN = 0;
+  roadLoop = false;
+  /** How far along it each of its points is, the whole of it last (m), and how far along each gate is, in their order. */
+  roadAlong: Float64Array = NONE;
+  roadGates: Float64Array = NONE;
+  /** Whether it is a road somebody drew, and not the straight ways from gate to gate; and the gate to cross next, -1 for none. */
+  roadDrawn = false;
+  roadNext = -1;
   /** The next gate: its middle and half its width, or NaN. */
-  gateX: number;
-  gateZ: number;
-  gateHalf: number;
+  gateX = NaN;
+  gateZ = NaN;
+  gateHalf = NaN;
+
+  constructor() {
+    this.bright = 0;
+  }
 }
 
-const NONE = new Float64Array(0);
-
 export function makeHoloView(): HoloView {
-  return {
-    seat: 0, x: 0.5, y: 0.5, z: 0.5, heading: 0.5, facing: 0.5,
-    hp: 1, stamina: NaN, tired: false, breath: NaN, kit: null, slotIcons: [], slotKeys: [],
-    weapon: '', style: '', right: null, left: null, saber: false, staff: false, blade: 0, tilt: 0.5,
-    sight: 0, spread: 7.5, charge: 0, heat: NaN, vent: NaN, ventFrom: NaN, ventTo: NaN, rounds: NaN, roundsMost: NaN, reload: NaN, scope: 0, scoped: false, zoom: 1.5, focal: 900.5, breathHeld: 1.5, drop: 0.5, range: NaN, hook: null, hookGround: false, rope: 0,
-    who: false, whoKey: 0, whoName: '', whoX: 0.5, whoY: 0.5, whoHp: NaN, whoFriend: false, whoFoe: true, whoAimed: false,
-    craft: '', own: null, ownTurn: null, hull: 1, shield: new Float64Array(2).fill(NaN), armour: new Float64Array(2).fill(NaN), speed: 0.5, top: 1.5, most: 1.5, boosting: false, boost: NaN, engineHeat: NaN, locked: false, state: '', stateBad: false,
-    parts: 0, partName: ['', '', ''], partLeft: new Float64Array(3), flying: false, ox: 0.5, oy: 0.5, cx: 0.5, cy: 0.5, roll: 0.5, leadOn: false, leadX: 0.5, leadY: 0.5, onLead: false, gunReady: 1, gunsDown: 0,
-    target: false, targetKey: 0, targetName: '', targetModel: null, targetTurn: null, targetX: 0.5, targetY: 0.5, targetBehind: false, targetSize: 0.5, targetRange: 0, targetFriend: false, targetActive: true, targetShield: NaN, targetArmour: NaN, targetHull: NaN,
-    ground: false, land: null, houses: null, reach: 200, planet: '', region: '', locX: NaN, locZ: NaN, city: '', weather: '', clock: '', held: '', marks: null, guideX: NaN, guideZ: NaN, places: NONE, placeN: 0, outlines: [], dots: new Float64Array(DOTS_MOST * DOT_STRIDE), dotN: 0,
-    racing: false, place: 0, placeOf: 0, lap: '', time: '', split: '', splitGood: true, count: '', note: '', course: '', road: NONE, roadN: 0, roadLoop: false, gateX: NaN, gateZ: NaN, gateHalf: NaN,
-  };
+  return new HoloView();
 }
 
 /** One more thing on the map, or nothing once it is full. */

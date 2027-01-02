@@ -551,8 +551,9 @@ PLANETS.push(
     // In the Main Hangar (`r15`, its name in the base's own portal layout) of the copy of the base nearest the layout's
     // centre, where its heroic began: the room is found when the base is in and stood on its own floor. The raw place is
     // that room's middle in that copy (the base at raw -5006.8, 0.1, the room's box in the model's frame), measured, so
-    // the world streams round it; arriving at the layout's centre stood the player 753 m off it in the snow.
-    arrival: { raw: { x: -5247.6, z: 546.0 }, y: 105.9, room: { template: 'object/building/heroic/shared_echo_base.iff', cell: 'r15' } },
+    // the world streams round it; arriving at the layout's centre stood the player 753 m off it in the snow. In the room
+    // one stands on the clearest floor there is, 15 m from anything, with the great opening ahead: a snowspeeder is parked on its middle.
+    arrival: { raw: { x: -5247.6, z: 546.0 }, y: 105.9, heading: -0.28, room: { template: 'object/building/heroic/shared_echo_base.iff', cell: 'r15', at: [-219, 73.4, 526] } },
   }),
   extraWorld({
     id: 'adventure1',

@@ -215,7 +215,7 @@ for (const fps of RATES) {
     ok(got.distanceTo(want) < 1e-12, '5: with no clip eye it is the stock seated eye scaled by the figure, through the same matrix');
   }
   // The first person's turn (`raceTurnOf`, which main.ts' raceTurn calls with fpRoll).
-  ok(/return raceTurnOf\(v\.group\.quaternion, RACE_TUNE\.fpRoll, this\.raceEuler, out\);/.test(main), "5: (main.ts: the first person's turn is raceTurnOf of the hull's with fpRoll)");
+  ok(/raceTurnOf\(v\.group\.quaternion, RACE_TUNE\.fpRoll, this\.raceEuler, out\);\s*return v\.podRig \? v\.podRig\.cabinTurn\(out, RACE_TUNE\.fpCabin\) : out;/.test(main), "5: (main.ts: the first person's turn is raceTurnOf of the hull's with fpRoll, and of a pod's cockpit on its springs fpCabin)");
   const hullQ = new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.1, 0.7, 0.4, 'YXZ'));
   const scratchE = new THREE.Euler();
   const half = raceTurnOf(hullQ, 0.5, scratchE, new THREE.Quaternion());

@@ -125,7 +125,7 @@ export class AppearanceUi {
           ${tabStrip(tabs, 'appearance')}
           <select class="species hidden" title="Species and gender"></select>
           <span class="count"></span>
-          <button class="close">Close <b>I</b></button>
+          <button class="close">Close</button>
         </div>
         <div class="wardrobe-main">
           <div class="wardrobe-preview"><div class="preview-hint">drag to turn · right-drag to pan · wheel to zoom · double-click to reset</div></div>
@@ -194,6 +194,11 @@ export class AppearanceUi {
   gait: { now(): string; set(gait: string): void; walkClip(gait: string): THREE.AnimationClip | null } | null = null;
   /** The doll's walk after a pick (`GaitWalk`), for the console. */
   readonly gaitWalk: GaitWalk;
+
+  /** Whether another species may be picked here: a new body comes in clothes of its own, which a server that gives nothing would take away. */
+  offerSpecies(on: boolean): void {
+    this.root.querySelector('.species')!.classList.toggle('hidden', !on || this.species.length < 2);
+  }
 
   /** The species the pack offers, for the picker in the header; hidden when there is only the one. */
   setSpecies(list: SpeciesEntry[], current: string): void {

@@ -98,9 +98,12 @@ const ACTION_LABELS: Record<Action, string> = {
   map: 'Map',
   hideHud: 'Hide the interface, and show it again',
   inventory: 'Inventory',
-  spawner: 'Spawner',
+  skills: 'Skills',
+  datapad: 'Datapad (hold: call a ride)',
+  spawner: 'Developer tools',
   freeLook: 'Free look (riding)',
   target: 'Next target (ship)',
+  gunSeat: 'To the next gun, and back to the controls (at the controls of a ship whose guns turn)',
   noclip: 'Noclip fly',
   noclipFaster: 'Noclip faster',
   noclipSlower: 'Noclip slower',
@@ -141,6 +144,8 @@ const ACTION_LABELS: Record<Action, string> = {
   waypoints: 'Waypoints (map tab)',
   journal: 'Journal (jobs, documents, the file)',
   group: 'Group (map tab)',
+  answerYes: "Yes to another player's question (a group, a trip, a trade; only while it stands)",
+  answerNo: "No to another player's question (only while it stands)",
   editor: import.meta.env.DEV ? 'World editor on and off (dev server only)' : '',
   editorUp: import.meta.env.DEV ? 'World editor: fly up (dev server only)' : '',
   editorDown: import.meta.env.DEV ? 'World editor: fly down (dev server only)' : '',
@@ -309,7 +314,7 @@ const GRAPHICS: { title: string; knobs: readonly Knob[] }[] = [
       { key: 'groundDetailDistance', label: 'Ground detail distance', hint: "How far the rings draw the ground exactly as the near ground draws it (its pictures, their alternates, the masks between them, the colour map's tint, the bumps and the gloss); past it they fade, over the last half of it, into each 4 m tile's average colour. Further costs more of the card's memory (about 7 MB at 1.2 km, 21 MB at 2.5 km, 71 MB at 5 km) and of its time.", kind: 'range', min: 0.5, max: 6, step: 0.1, format: (v) => `${v.toFixed(1)} km`, requires: ['farRings'] },
       { key: 'terrainShapeWindow', label: 'Terrain shape window', hint: "How much of the near ground's own 2 m heights the rings keep round you: 1,024 samples a side (2 km, the Terrain shape detail to 0.7 km) or 2,048 (4 km, to 1.55 km), at about 18 MB more on the card, about 28 MB more of the computer's memory and four times the terrain worker's time to fill it as you move; going back to 1,024 holds the Terrain shape detail at 0.7 km. Changed in play behind a short loading screen.", kind: 'select', options: [{ value: 1024, label: '1,024 (2 km)' }, { value: 2048, label: '2,048 (4 km)' }], redraws: true, requires: ['farRings'] },
       { key: 'terrainShapeDetail', label: 'Terrain shape detail', hint: "How far the rings keep the near ground's own 2 m shape past the detailed ground, from the very heights the near ground stands on; past it they give way to 4 m and then 8 m, never coarser than they were without it. 0 is the rings' shape of before. Further costs more triangles; 0.7 km is as far as the heights kept round you reach with the Terrain shape window at 1,024, 1.55 km at 2,048. Where the world is baked at 4 m (npm run swg -- horizon assets-private --only=<world> --step=4) the rings take 4 m to twice this and 8 m to twice that.", kind: 'range', min: 0, max: 0.7, maxOf: (s) => shapeDetailTopKm(s.terrainShapeWindow), step: 0.05, format: (v) => (v > 0 ? `${v.toFixed(2)} km` : 'off'), requires: ['farRings'] },
-      { key: 'mobileCap', label: 'Spawned creatures and NPCs', hint: 'How many the spawner may have out at once. Each one is a body, a skeleton and its animation.', kind: 'range', min: 5, max: 150, step: 5, format: (v) => `${v}` },
+      { key: 'mobileCap', label: 'Spawned creatures and NPCs', hint: 'How many the developer tools may have out at once. Each one is a body, a skeleton and its animation.', kind: 'range', min: 5, max: 150, step: 5, format: (v) => `${v}` },
       { key: 'mobileAnimRange', label: 'Creature animation range', hint: 'Past this they hold their pose until they come nearer. Their shadows and their movement carry on.', kind: 'range', min: 60, max: 400, step: 20, format: (v) => `${v} m` },
     ],
   },
@@ -360,6 +365,10 @@ export class Menu {
   onSwitchCharacter: () => void = () => {};
   /** The debug menu asked for from here: the game shuts this menu and opens that one, without the pointer. */
   onDebugMenu: () => void = () => {};
+  /** The developer's tools asked for from here, the same way. */
+  onTools: () => void = () => {};
+  /** Whether this player has the developer's tools: with no, neither their buttons nor their key's row is here. */
+  toolsHere: () => boolean = () => true;
   /** A setting moved: the game applies it. */
   onSetting: (key: keyof Settings, value: number | boolean | string) => void = () => {};
   /**
@@ -406,6 +415,7 @@ export class Menu {
           <button data-page="emotes">Emotes</button>
           <button data-page="multiplayer">Multiplayer</button>
           <div class="menu-spacer"></div>
+          <button class="tools-nav">Developer tools <b></b></button>
           <button class="debug-nav">Debug <b></b></button>
           <button class="resume-nav">Resume <b>Esc</b></button>
         </nav>
@@ -415,22 +425,24 @@ export class Menu {
     // The rest of an explanation opens on a click and stays open: nothing under the mouse moves until it is asked to.
     this.root.addEventListener('click', (e) => {
       const more = (e.target as HTMLElement).closest<HTMLElement>('.more-btn');
-      if (!more) return;
-      const open = more.getAttribute('aria-expanded') !== 'true';
-      more.setAttribute('aria-expanded', String(open));
-      more.textContent = open ? 'Less' : 'More';
-      (more.previousElementSibling as HTMLElement).classList.toggle('open', open);
+      if (more) this.openMore(more, more.getAttribute('aria-expanded') !== 'true');
     });
     this.root.querySelector('.debug-nav')!.addEventListener('click', () => {
       this.onUiSound('confirm');
       this.onDebugMenu();
     });
+    this.root.querySelector('.tools-nav')!.addEventListener('click', () => {
+      this.onUiSound('confirm');
+      this.onTools();
+    });
     // The debug menu's key on its button, spelled as the display spells a cap, and spelled again
-    // whenever a key is rebound (from the Controls page or the console).
+    // whenever a key is rebound (from the Controls page or the console); the developer's tools' the same way.
     const debugCap = this.root.querySelector<HTMLElement>('.debug-nav b')!;
+    const toolsCap = this.root.querySelector<HTMLElement>('.tools-nav b')!;
     const drawDebugCap = () => {
       const cap = keyLabel(this.input.bindings.debugMenu[0] ?? '');
       if (debugCap.textContent !== cap) debugCap.textContent = cap;
+      toolsCap.textContent = keyLabel(this.input.bindings.spawner[0] ?? '');
     };
     drawDebugCap();
     onBindingsChanged(drawDebugCap);
@@ -453,24 +465,34 @@ export class Menu {
     });
   }
 
+  /** The developer's tools' buttons, down the side and on the first page, here or gone as the tools are now: a page drawn, their switch moved, or a server's word of them come. */
+  drawTools(): void {
+    for (const b of this.root.querySelectorAll('.tools-nav, .tools-open')) b.classList.toggle('hidden', !this.toolsHere());
+  }
+
   get open(): boolean {
     return !this.root.classList.contains('hidden');
   }
 
+  /** Whether it is open on the page the display is set on, behind which the display is to be seen. */
+  get showsDisplay(): boolean {
+    return this.open && this.page === 'interface';
+  }
+
   /** The Graphics page drawn again where it stands, when it is the one showing: a setting it shows moved from the console. */
   redrawGraphics(): void {
-    if (!this.open || this.page !== 'graphics') return;
-    const body = this.root.querySelector<HTMLElement>('.menu-body');
-    const scroll = body?.scrollTop ?? 0;
-    this.showPage('graphics');
-    const again = this.root.querySelector<HTMLElement>('.menu-body');
-    if (again) again.scrollTop = scroll;
+    if (this.open && this.page === 'graphics') this.showPage('graphics');
+  }
+
+  /** Its first page written while it is shut, for it to be shown once where nobody sees it (`WindowFrames.rehearse`). */
+  prepare(): void {
+    if (!this.open) this.showPage('main', true);
   }
 
   show(page: Page = 'main'): void {
     const was = this.open;
     this.root.classList.remove('hidden');
-    this.showPage(page);
+    this.showPage(page, !was);
     if (!was) this.onUiSound('panelOpen');
   }
 
@@ -483,12 +505,43 @@ export class Menu {
     if (was) this.onUiSound('panelClose');
   }
 
-  private showPage(page: Page): void {
+  /**
+   * A page shown, or the one that stands written again, which a switch other rows wait on, a key moved and a reset all do: that one
+   * keeps where it was scrolled to, the explanations opened in it and what was looked for among the keys. Another page begins at
+   * its top, and so does any as the menu opens (`fresh`).
+   */
+  private showPage(page: Page, fresh = false): void {
     this.cancelCapture();
     if (page !== 'graphics') this.gfx.find = '';
+    const body = this.root.querySelector<HTMLElement>('.menu-body')!;
+    const again = !fresh && page === this.page;
+    const scroll = again ? body.scrollTop : 0;
+    const find = again ? (body.querySelector<HTMLInputElement>('.key-find')?.value ?? '') : '';
+    const opened = new Set(again ? [...body.querySelectorAll('.more.open')].map((m) => m.textContent) : []);
     this.page = page;
     for (const b of this.root.querySelectorAll<HTMLButtonElement>('.menu-nav button[data-page]')) b.classList.toggle('on', b.dataset.page === page);
-    const body = this.root.querySelector<HTMLElement>('.menu-body')!;
+    // What a slider does is looked at in the world, so nothing is done to it behind these two; and the display stays up behind its own
+    // (`windowFrames.ts` reads both).
+    this.root.classList.toggle('clear', page === 'graphics' || page === 'interface');
+    this.root.classList.toggle('shows-display', page === 'interface');
+    this.drawPage(page, body);
+    for (const m of body.querySelectorAll<HTMLElement>('.more')) if (opened.has(m.textContent)) this.openMore(m.nextElementSibling as HTMLElement, true);
+    if (find) {
+      const box = body.querySelector<HTMLInputElement>('.key-find')!;
+      box.value = find;
+      box.dispatchEvent(new Event('input'));
+    }
+    body.scrollTop = scroll;
+  }
+
+  /** The rest of an explanation shown or folded away again, by its button. */
+  private openMore(more: HTMLElement, open: boolean): void {
+    more.setAttribute('aria-expanded', String(open));
+    more.textContent = open ? 'Less' : 'More';
+    (more.previousElementSibling as HTMLElement).classList.toggle('open', open);
+  }
+
+  private drawPage(page: Page, body: HTMLElement): void {
     if (page === 'main') {
       body.innerHTML = `
         <h2>Paused</h2>
@@ -502,12 +555,17 @@ export class Menu {
           <button class="big" data-page="sound">Sound</button>
           <button class="big" data-page="emotes">Emotes</button>
           <button class="big" data-page="multiplayer">Multiplayer</button>
+          <button class="big tools-open">Developer tools</button>
           <button class="big debug-open">Debug menu</button>
         </div>
         <p class="menu-hint">The world keeps turning behind this; the character stands still. Settings are kept in this browser.</p>`;
       body.querySelector('.debug-open')!.addEventListener('click', () => {
         this.onUiSound('confirm');
         this.onDebugMenu();
+      });
+      body.querySelector('.tools-open')!.addEventListener('click', () => {
+        this.onUiSound('confirm');
+        this.onTools();
       });
       body.querySelector('.resume')!.addEventListener('click', () => {
         this.onUiSound('confirm');
@@ -544,7 +602,10 @@ export class Menu {
         // The word is kept before the address, since connecting is what proves it.
         net?.setWord(word.value.trim());
         net?.connect(input.value.trim());
-        window.setTimeout(() => this.showPage('multiplayer'), 600);
+        // Its answer, where the page is still looked at.
+        window.setTimeout(() => {
+          if (this.open && this.page === 'multiplayer') this.showPage('multiplayer');
+        }, 600);
       });
       body.querySelector('.disconnect')!.addEventListener('click', () => {
         net?.disconnect();
@@ -673,6 +734,7 @@ export class Menu {
         this.showPage('graphics');
       });
     }
+    this.drawTools();
   }
 
   /** The key on the page, ready to be selected and copied by hand. Nothing is shown until it is asked for. */
@@ -770,7 +832,7 @@ export class Menu {
         }
         // A switch other knobs wait on: draw the page again so they grey or come back. Ranges
         // never do this, so a drag is never interrupted.
-        if ((knob.kind === 'toggle' && all.some((k) => k.requires?.includes(knob.key))) || knob.redraws) this.redrawAt(body);
+        if ((knob.kind === 'toggle' && all.some((k) => k.requires?.includes(knob.key))) || knob.redraws) this.showPage(this.page);
       };
       el.addEventListener(knob.kind === 'range' ? 'input' : 'change', on);
       // A slider's own tick, from the game's own table. It is on `change`, not `input`: `input`
@@ -783,7 +845,7 @@ export class Menu {
         const key = (b.dataset.quick ?? b.dataset.own) as OwnKey;
         this.setValue(key, b.dataset.quick ? Number(b.dataset.to) : FROM_QUALITY);
         this.onUiSound('select');
-        this.redrawAt(body);
+        this.showPage(this.page);
       });
     }
     // A preset row: each value of the set chosen goes through the page's own setter, as if every knob were moved by
@@ -798,7 +860,7 @@ export class Menu {
           if (value !== undefined && this.settings[key as keyof Settings] !== value) this.setValue(key as keyof Settings, value);
         }
         this.onUiSound('select');
-        this.redrawAt(body);
+        this.showPage(this.page);
       });
     }
     // The quality slider (the GPU port's pass 1, wave 6): the tier under the thumb handed to the game whole, which writes and
@@ -817,7 +879,7 @@ export class Menu {
           }
         }
         this.onUiSound('select');
-        this.redrawAt(body);
+        this.showPage(this.page);
       };
       // Its readout follows the thumb while it is dragged; the tier is taken where it is let go.
       el.addEventListener('input', () => {
@@ -830,14 +892,6 @@ export class Menu {
     }
   }
 
-  /** The page drawn again where it was scrolled to, so every row shows what now stands. */
-  private redrawAt(body: HTMLElement): void {
-    const scroll = body.scrollTop;
-    this.showPage(this.page);
-    const again = this.root.querySelector<HTMLElement>('.menu-body');
-    if (again) again.scrollTop = scroll;
-  }
-
   private setValue(key: keyof Settings, value: number | boolean | string): void {
     (this.settings as unknown as Record<string, unknown>)[key] = value;
     saveSettings(this.settings);
@@ -847,6 +901,7 @@ export class Menu {
   /** Every action's row under its group's heading. */
   private keyRows(): string {
     const row = (a: Action): string => {
+      if (a === 'spawner' && !this.toolsHere()) return '';
       const codes = this.input.bindings[a];
       const cell = (slot: number) => `<button class="key${codes[slot] ? '' : ' empty'}" data-action="${a}" data-slot="${slot}">${keyName(codes[slot] ?? '')}</button>`;
       const changed = codes.join() !== DEFAULT_BINDINGS[a].join();

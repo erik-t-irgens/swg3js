@@ -15,6 +15,8 @@
 //     already hung under P in order (a turret's barrels are on its body, hung just before them), then on
 //     the ship as a whole, the hull and then every part in order (noted as "(global)": an engine's ONOF
 //     names the hull's engine_on1).
+//     A hardpoint that turns out to be carried by nothing at all and is one of STANDS_FOR hangs where that says, on the part
+//     that listed it and with nothing of its own there yet.
 //  5. Stock parts (kind 'component', slot the looks table's column) with no hardpoint hang at the hull's
 //     origin; otherwise on the hull, else on the first part that carries it. What nothing carries yet
 //     waits for the next round (the Hutt heavy's booster hangs on its engine part); after a round that
@@ -48,6 +50,12 @@ export function standInSlot(appearance) {
   const m = /_(engine|booster|weapon|reactor|shield)_none(\.|$)/i.exec(appearance ?? '');
   return m ? m[1].toLowerCase() : null;
 }
+
+/**
+ * Where a thing hangs when its hardpoint is on nothing: SOE's TIE Aggressor hangs its turret's barrels on `turretbarrel1`, which
+ * every other turret's body carries, and has no body; its barrels are all that tilts, and its base carries the point to tilt about.
+ */
+const STANDS_FOR = { turretbarrel1: 'turretpitch1' };
 
 /** Ship families whose parts are named otherwise than the ship: the Jedi starfighter's are jedifighter_*. */
 export const PART_FAMILY_ALIASES = { jedi_starfighter: 'jedifighter' };
@@ -257,6 +265,15 @@ function assemble(rootHardpoints, rootChildren, stock, deps, { maxDepth = 4, sta
   for (const c of rootChildren ?? []) offer({ desc: c, lister: null, depth: startDepth, owner: null });
   // The stock parts in column order, then whatever still waits for a carrier.
   let left = settle(stockItems);
+  for (const item of left.filter((q) => STANDS_FOR[q.desc.hardpoint])) {
+    const at = STANDS_FOR[item.desc.hardpoint];
+    const i = item.lister;
+    const has = i === null ? rootHps.has(at) : carries(i, at);
+    if (!has || defs.some((d) => d.parent === i && d.hardpoint === at)) continue;
+    notes.push(`${label(item.desc)}: hardpoint ${item.desc.hardpoint} carried by nothing, hung on ${at}`);
+    hang({ ...item, desc: { ...item.desc, hardpoint: at } });
+    left = [...left.filter((q) => q !== item), ...settle([])];
+  }
   // A slot counted filled whose part was left off for want of its hardpoint: its stand-in is shown after
   // all (standInHidden finds no component for it), so it may carry what waits for it.
   const rootBase = rootSlot ? slotBase(rootSlot) : null;
@@ -340,7 +357,7 @@ export function assembleShip(hull, hullChildren, stock, deps, { maxDepth = 4 } =
  * other parts are on; its own children, if any, name it as their parent as usual. Two such children are
  * left off instead, with a note, as assembleShip leaves them off:
  *  - `shipHardpoints` given (every hardpoint the hull and any part that can be fitted carry) and the
- *    hardpoint not among them (the TIE Aggressor turret's barrel, whose turretbarrel1 nothing carries);
+ *    hardpoint not among them (the YKL-37R's second engine's glow, whose engine_on1 nothing carries);
  *  - the part itself again: its own model on the hardpoint it hangs at (`hardpoint`; any hardpoint when
  *    that is not given), at no place of its own (the rebel gunship engine's ONOF on engine_on1).
  * Returns { attachments, notes, carried } as assembleShip does.

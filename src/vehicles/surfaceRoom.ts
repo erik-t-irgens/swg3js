@@ -89,11 +89,15 @@ export interface WalkableRoom {
   readonly entry: THREE.Vector3;
   /** Where the pilot takes the controls, in the room's frame; null when there is nowhere to fly it from. */
   pilotSpot: THREE.Vector3 | null;
+  /** The chair they sit in while they have them (`ShipInterior.pilotSeat`); a surface has none. */
+  readonly pilotSeat?: { readonly hips: THREE.Vector3; readonly heading: number } | null;
   /** A ship's escape hatches, in the room's frame, whether someone standing there has one in reach, and where one stands before the nth; a surface has none. */
   readonly hatches?: readonly THREE.Box3[];
   atHatch?(local: THREE.Vector3): boolean;
   beforeHatch?(n: number): THREE.Vector3 | null;
   reveal(aboard: boolean): void;
+  /** Where the picture is taken from, null from somebody's own eyes: what stands out of a ship is drawn only for whoever looks from among its rooms. */
+  seenFrom?(eye: THREE.Vector3 | null): void;
   roomLights(near: THREE.Vector3, count: number, out?: RoomLight[]): RoomLight[];
   contains(local: THREE.Vector3): boolean;
   liftHere(local: THREE.Vector3): { stops: LiftStop[]; current: number; title: string } | null;

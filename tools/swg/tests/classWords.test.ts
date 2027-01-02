@@ -9,6 +9,8 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
+import { DEFAULT_BINDINGS } from '../../../src/core/input.ts';
+import { firstKeys } from '../../../src/ui/devTools.ts';
 
 let checks = 0;
 const ok = (cond: boolean, what: string) => {
@@ -91,12 +93,14 @@ function kitNamed(id: string, name: string): Any {
   ok(!/<select class="class">|Class <select|>Jedi<|>Bounty Hunter</.test(creator) && /onCreate: \(name: string, planet: string\) => void/.test(creator), "the creator's bar offers no class: a name and a world");
   const main = text('src/main.ts');
   ok(/const NEW_CHARACTER_KIT: ClassId = 'jedi';/.test(main) && /this\.creatorBar\.onCreate = \(name, planet\) => void this\.finishCreation\(name, NEW_CHARACTER_KIT, planet\)/.test(main), 'a new character is made with the Jedi kit');
-  ok(/if \(input\.pressedAction\('switchClass'\)\) this\.setClass\(this\.kit\.id === 'jedi' \? 'bounty_hunter' : 'jedi'\);/.test(main), 'C still switches the kit, for testing');
+  ok(/if \(input\.pressedAction\('switchClass'\)\) this\.swapClass\(\);/.test(main) && /else if \(id === SWAP_CLASS\) this\.swapClass\(\);/.test(main) && /this\.setClass\(this\.kit\.id === 'jedi' \? 'bounty_hunter' : 'jedi'\);/.test(main), "the developer's tools still switch the kit, for testing, and so does a key somebody gave it");
+  ok(/private swapClass\(\): void \{[^}]*?if \(this\.player\.atControls\) \{/.test(main), 'and nobody swaps it while they fly, since the body is held at the controls');
   ok(/    this\.setClass\(c\.class\);\n/.test(main) && /class: cls,\n/.test(main), "a character keeps the kit it was saved with, the Bounty Hunter's included, and a new one's record carries the kit it was made with");
   const select = text('src/ui/characterSelect.ts');
   ok(!/classWords|cs-classline|\['Class',/.test(select), "the select screen's list line and its card name no class, and its card has no Class row");
   ok(/<span class="cs-entry-line">\$\{escapeHtml\(prettySpecies\(c\.species\)\)\}<\/span>/.test(select), 'its list line is the species alone');
-  ok(/<b>H<\/b> hide the interface/.test(select) && !/<b>H<\/b> help/.test(select), "and its key line says what H does now");
+  const line = firstKeys(DEFAULT_BINDINGS, (code) => code.replace(/^Key/, ''), true);
+  ok(/<b>H<\/b> hide the interface/.test(line) && !/help/.test(line) && !/<b>/.test(/<div class="cs-controls">.*<\/div>/.exec(select)?.[0] ?? '<b>'), 'and its key line says what H does now, written from the bindings and from nothing else');
   ok(!/cs-classline/.test(text('src/style.css')), "the class line's rules are gone with it");
 }
 
@@ -121,7 +125,7 @@ function kitNamed(id: string, name: string): Any {
   const allowed: RegExp[] = [];
   const left = hits.filter((h) => !allowed.some((a) => a.test(h)));
   ok(left.length === 0, `no string of the interface names either class (${left.join(' | ') || 'none'}); left on purpose: ${hits.filter((h) => !left.includes(h)).join(' | ') || 'nothing'}`);
-  ok(/switchClass: 'Switch class \(developer\)',/.test(text('src/ui/menu.ts')), "the Controls page's line for C is the developer's, as the brief has it");
+  ok(/switchClass: 'Switch class \(developer\)',/.test(text('src/ui/menu.ts')), "the Controls page's line for the switch is the developer's, as the brief has it");
   ok(/key: 'hudJediCrosshair', label: 'Crosshair with the saber and the Force',/.test(text('src/ui/hudPage.ts')), 'the Interface page names its crosshair switch by what it is for, the saber and the Force, its setting as it was');
 }
 

@@ -150,7 +150,7 @@ function ok(cond: boolean, what: string): void {
   ok(said.filter((s) => s.endsWith('pulls')).length >= 3 && said.some((s) => s.endsWith('leaves it')), `and the table has meetings that pull and meetings that do not (${said.join('; ')})`);
   // The brain now asks the moved rule, and reads its look ahead from the same table.
   const brain = readFileSync(new URL('../../../src/space/npcBrain.ts', import.meta.url), 'utf8');
-  ok(/pushApart\(pos, vel, v\.radius, other\.pos, velocityOf\(other, tmp2\), other\.radius, want, AVOID_TUNE, shipUp\)/.test(brain), "the ship brain keeps clear through pushApart, a pair at a time, with the ship's own up");
+  ok(/pushApart\(pos, vel, v\.radius, other\.pos, other\.going\(tmp2\), other\.radius, want, AVOID_TUNE, shipUp\)/.test(brain), "the ship brain keeps clear through pushApart, a pair at a time, with the ship's own up");
   ok(!/TUNE\.(separation|dodgeLook|dodgeMargin|collideSeconds|rayEvery|rayAhead|rayMin|avoidSeconds)/.test(brain.replace(/AVOID_TUNE/g, '')), 'and none of the moved numbers is left in its own table');
 }
 

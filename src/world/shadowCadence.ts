@@ -397,6 +397,8 @@ export class ShadowMovers {
   readonly draws = new Uint32Array(CASCADES_MOST);
   /** Written by a source before it lists a thing: its ball's middle in the thing's own frame, and the ball's radius. */
   readonly ball = new Float64Array(4);
+  /** Written beside it, and taken back to nought as the thing is listed: how far what is drawn of it has moved against the thing itself (m). */
+  readonly stir = new Float64Array(1);
   /** Each thing's place as last listed, by the object that carries it: kept, a thing's first being all that is made. */
   readonly last = new WeakMap<object, Float64Array>();
   readonly ground: GroundRead | null;
@@ -571,6 +573,8 @@ function listMoved(out: ShadowMovers, o: THREE.Object3D, kind: string, shaded: b
   const dt = out.dt[0];
   const steps = out.steps[0];
   const known = at[AT_KNOWN] === 1;
+  const stir = out.stir[0];
+  out.stir[0] = 0;
   let went = 0;
   let speed = 0;
   if (known) {
@@ -585,7 +589,7 @@ function listMoved(out: ShadowMovers, o: THREE.Object3D, kind: string, shaded: b
       const a = e[AXES[k]] - at[AT_AXES + k];
       turn += a * a;
     }
-    went = d + r * Math.sqrt(turn / 2);
+    went = d + r * Math.sqrt(turn / 2) + stir;
     const took = steps - at[AT_STEPS];
     if (stepped && took > 0) speed = d / (took * FIXED_DT);
     else if (stepped && d === 0) speed = at[AT_SPEED];
@@ -634,6 +638,9 @@ export interface VehicleMoverSource {
   readonly holding: boolean;
   /** Drawn between the physics' steps (the race drive's grip handling), so it moves on every frame too. */
   readonly between?: boolean;
+  /** How far past its box it may be drawn (m), and how far what is drawn of it has moved against its group since the frame before: a pod's pieces on their springs. */
+  readonly swing?: number;
+  readonly stir?: number;
 }
 
 /** The world's vehicles, machines and mounts, each in the ball round its model's own box. Every one takes the sun's shade (`Garage.model`), so the maps are kept up with its own shade on itself. */
@@ -654,7 +661,8 @@ export function listVehicleMovers(out: ShadowMovers, list: readonly VehicleMover
     b[0] = lo[0] + w;
     b[1] = lo[1] + h;
     b[2] = lo[2] + l;
-    b[3] = Math.sqrt(w * w + h * h + l * l);
+    b[3] = Math.sqrt(w * w + h * h + l * l) + (v.swing ?? 0);
+    out.stir[0] = v.stir ?? 0;
     listMoved(out, v.group, 'vehicle', true, !v.holding && !v.between);
   }
 }
@@ -684,7 +692,7 @@ export function listShuttleMover(out: ShadowMovers, s: ShuttleMoverSource): void
 /** Another player as the movers' list reads them (`RemotePlayers`' record): their figure and the picture of their ride. */
 export interface PeerMoverSource {
   readonly group: THREE.Object3D;
-  readonly vehicle: { readonly obj: THREE.Object3D | null; readonly box: { readonly half: readonly number[]; readonly mid: readonly number[] } | null } | null;
+  readonly vehicle: { readonly obj: THREE.Object3D | null; readonly box: { readonly half: readonly number[]; readonly mid: readonly number[] } | null; readonly swing?: number; readonly stir?: number } | null;
 }
 
 /** A shown peer: their figure (a friend swinging on a rope at 35 m/s counts), and their ride in the ball round its picture's own box. */
@@ -708,7 +716,8 @@ export function listPeerMover(out: ShadowMovers, r: PeerMoverSource): void {
     b[0] = box.mid[0];
     b[1] = box.mid[1];
     b[2] = box.mid[2];
-    b[3] = Math.sqrt(h[0] * h[0] + h[1] * h[1] + h[2] * h[2]);
+    b[3] = Math.sqrt(h[0] * h[0] + h[1] * h[1] + h[2] * h[2]) + (r.vehicle!.swing ?? 0);
+    out.stir[0] = r.vehicle!.stir ?? 0;
   } else b[3] = 2;
   listMoved(out, ride, 'ride', true, false);
 }

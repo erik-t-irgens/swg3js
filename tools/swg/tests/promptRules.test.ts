@@ -114,6 +114,19 @@ const fill = (s: ReturnType<typeof newPromptState>) => fillActions(s, slots);
 }
 
 {
+  // A ship with guns to sit at: the key to them comes before the way down, and at a gun the bar is the gunner's own.
+  const guns = { kind: 'ship', ship: true, airborne: true, canLand: true, powered: true, guns: true, seats: true, cutKey: 'KeyJ' };
+  const flown = fill(at({ piloting: true, vehicle: guns }));
+  ok(keys(flown).slice(0, 2).join() === 'mount,gunSeat' && words(flown)[1] === PROMPT_WORDS.toGuns, `at the controls of a ship with guns to sit at the key to them is offered (${show(flown).join(', ')})`);
+  const gun = fill(at({ piloting: true, shipMenu: 'here', vehicle: { ...guns, atGun: true } }));
+  ok(words(gun).join() === [PROMPT_WORDS.toControls, PROMPT_WORDS.nextSeat, PROMPT_WORDS.nextTarget, PROMPT_WORDS.shipMenu].join() && keys(gun).join() === 'mount,gunSeat,target,ship', `at a gun: back, the next seat, the next target, the menu, and none of the pilot's own keys (${show(gun).join(', ')})`);
+  const plain = fill(at({ piloting: true, vehicle: { ...guns, seats: false } }));
+  ok(!keys(plain).includes('gunSeat'), 'and no such key on a ship whose guns stand still');
+  const landed = fill(at({ piloting: true, vehicle: { ...guns, seats: false, landed: true } }));
+  ok(words(landed).join() === `${PROMPT_WORDS.letGo},${PROMPT_WORDS.liftOff}`, 'nor on the ground');
+}
+
+{
   // The same hull with wings and the ship menu on offer: five things want four slots, and the order
   // decides. The menu waits, because the wings have no other key and the menu is a keypress away in
   // every other state too.
@@ -373,8 +386,10 @@ const fill = (s: ReturnType<typeof newPromptState>) => fillActions(s, slots);
   ok(/input\.dropPresses\(\);/.test(step) && step.indexOf('input.dropPresses();') > step.indexOf('this.answerTalk(n)'), 'a conversation reads its answers and then takes every other press, so nothing else in the frame sees a key');
   ok(/this\.cam\.yaw \+=/.test(step), "and turns the view to the one spoken to with the body, so the player's own turning rules agree with it");
   ok(/DIGIT_CODES\[n - 1\]/.test(step) && !/consumeKey\(`Digit/.test(step), 'reading the number keys out of one table, with no string made a frame');
-  // A window that opens from its own key listener must not open hidden behind a conversation.
-  for (const what of ['const chatUi = new ChatUi(', 'const tradeUi = new TradeUi(', 'this.debugMenu = new DebugMenu(']) {
+  // A window that opens from its own key listener must not open hidden behind a conversation. (The chat line asks who has the mouse,
+  // and a conversation is one of them: mouseRule.test.ts.)
+  ok(/canOpen: \(\) => lineMayStand\(this\.whoHasMouse\(\)\),/.test(main) && /s\.talk = this\.talkNow !== null \|\| this\.commNow !== null;/.test(main), 'the chat line does not open over a conversation or a call');
+  for (const what of ['const tradeUi = new TradeUi(', 'this.debugMenu = new DebugMenu(']) {
     const at = main.indexOf(what);
     const can = /canOpen: \(\) => [^\n]*/.exec(main.slice(at))?.[0] ?? '';
     ok(at > 0 && /!this\.talkNow/.test(can), `${what.replace(/^(const |this\.)/, '').replace(/ = new .*/, '')} does not open over a conversation`);

@@ -179,6 +179,15 @@ const bodies = new RemoteBodies().bind(physics);
   bodies.peerMoved(at);
   bodies.peerMoved(at);
   ok(bodies.version === was && bodies.byCollider.size === 1, '5: and a steady frame makes nothing and bumps nothing');
+  // A rider sits where their riding clip has their pelvis, which on a racing pod is metres from the figure's own place: the body is there.
+  const rides = new RemoteBodies().bind(physics);
+  const rider = Object.assign(peer(2, 30, 1, 0), { seated: new THREE.Vector3(0, 1.5, -12) });
+  rider.group.quaternion.setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI / 2);
+  rides.peerAdded(rider);
+  rides.peerMoved(rider);
+  const body = [...rides.byCollider.values()][0].body!.translation();
+  ok(near(body.x, 18, 1e-4) && near(body.z, 0, 1e-4) && near(body.y, 2.5 + PEER_BODY_TUNE.radius + PEER_BODY_TUNE.halfHeight, 1e-4), `5: a rider's stands where they sit (${body.x.toFixed(1)}, ${body.y.toFixed(1)}, ${body.z.toFixed(1)}), turned with them, and not at the figure's place`);
+  rides.peerRemoved(2);
 }
 
 // --- 6: what the engine does and does not find --------------------------------------------------

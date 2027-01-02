@@ -11,10 +11,15 @@
 // It runs on a clock of its own: every frame that the physics is to take `n` whole sixtieths, `n * GRIP_STEPS` steps of
 // `GRIP_DT`, and none on a frame that the physics takes none, so it drives alike at every frame rate.
 //
+// A step makes nothing: a number handed to a call the compiler did not build into its caller, or back from one, is a number made,
+// so what one part of a step hands another goes through the state's own fields (the speed in hand is its `drive.speed`).
+//
 // Pure: no three, no rapier, no DOM, so node runs it (`tools/swg/tests/gripDrive.test.ts`).
-import { DRIVE_TUNE, TRAVEL_KMH, newDrive, raceChassis, type Chassis, type DriveInput as SteerInput, type DriveState } from './driveModel.ts';
-import { GRINDS, GRIND_TUNE, grindCost, headOn, newGrind, stepGrind, type GrindHull, type GrindState } from './grindModel.ts';
-import { CUSHIONS, NEAR, NEAR_MOST, RIDE_TUNE, boxPoints, landingCost, newRide, type Cushion, type RideInput, type RideState } from './rideModel.ts';
+import { DRIVE_TUNE, TRAVEL_KMH, newDrive, raceChassis, resetDrive, type Chassis, type DriveInput as SteerInput, type DriveState } from './driveModel.ts';
+import { GRINDS, GRIND_TUNE, grindCost, headOn, newGrind, newGrindAsk, stepGrindOf, type GrindHull, type GrindState } from './grindModel.ts';
+import { CUSHIONS, NEAR, NEAR_MOST, RIDE_TUNE, RideInput, boxPoints, landingCost, newRide, type Cushion, type RideState } from './rideModel.ts';
+import { FLIGHT_TUNE, PARTS_TUNE, POD_RISE } from './podPieces.ts';
+import { CAB, LEFT, RIGHT, STOCK_SHAPE, type PodShape } from './podShape.ts';
 import type { RaceBase } from './raceMath.ts';
 import { RACE_GEN } from './raceTune.ts';
 import { CLOSE_VIEW } from './raceView.ts';
@@ -48,8 +53,8 @@ export const TRAVELS = {
 /** How hard a hop throws it up (m/s), and the seconds to the next. */
 export const HOP = { up: 7.5, wait: 0.9 };
 
-/** The numbers it goes by, by the name each part is moved under: a pod's view among them. */
-const PARTS: Record<string, Record<string, number>> = { drive: DRIVE_TUNE, ride: RIDE_TUNE, grind: GRIND_TUNE, wreck: GRIP_TUNE, view: CLOSE_VIEW.pod, bike: TRAVELS.bike, seated: TRAVELS.seated };
+/** The numbers it goes by, by the name each part is moved under: a pod's view and its pieces' among them. */
+const PARTS: Record<string, Record<string, number>> = { drive: DRIVE_TUNE, ride: RIDE_TUNE, grind: GRIND_TUNE, wreck: GRIP_TUNE, view: CLOSE_VIEW.pod, bike: TRAVELS.bike, seated: TRAVELS.seated, parts: PARTS_TUNE, flight: FLIGHT_TUNE, rise: POD_RISE };
 /** Any of them moved live, each finite and not below nought; words for what none of them is called. */
 export function tuneGrip(patch: Record<string, unknown>): string[] {
   const words: string[] = [];
@@ -69,19 +74,23 @@ export function tuneGrip(patch: Record<string, unknown>): string[] {
   return words;
 }
 
-/** The sizes it feels for the ground and for walls with. A pod's are its engines', and its cockpit's behind them. */
+/** The cushion's own size: every pod rides the same one, and turns on a wall as the same hull does. What it feels for steep ground with is its own (`podFeelers`). */
 const SIZES = { pod: { length: 15, half: 3.4, tail: 0.85 }, bike: { length: 4, half: 0.8, tail: 0.8 } } as const;
-const ENGINE = { x: 2.05, z: 3.1, radius: 0.95, reach: 2.4 };
-const CABIN = { z: -5.4, radius: 0.85, reach: 0.9 };
-/** Where a pod feels for steep ground: along the outside of each engine, its nose, the cockpit's sides and its tail. */
-export function podFeelers(): [number, number, number, number][] {
+/**
+ * Where a pod feels for steep ground, by its own sizes: along the outside of each engine, its nose, the cockpit's sides and its
+ * tail. By another pod's sizes the wide ones stood metres inside a cliff they only rubbed along.
+ */
+export function podFeelers(shape: PodShape = STOCK_SHAPE): [number, number, number, number][] {
   const out: [number, number, number, number][] = [];
-  for (const s of [1, -1]) {
-    for (const a of [ENGINE.reach, 0, -ENGINE.reach]) out.push([(ENGINE.x + ENGINE.radius) * s, ENGINE.z + a, s, 0]);
-    out.push([ENGINE.x * s, ENGINE.z + ENGINE.reach + ENGINE.radius, 0, 1]);
+  for (const k of [LEFT, RIGHT] as const) {
+    const e = shape.parts[k], s = k === LEFT ? 1 : -1;
+    for (const a of [e.reach, 0, -e.reach]) out.push([e.x + e.wide * s, e.z + a, s, 0]);
+    out.push([e.x, shape.nose, 0, 1]);
   }
-  for (const s of [1, -1]) for (const a of [CABIN.reach, -CABIN.reach]) out.push([CABIN.radius * s, CABIN.z + a, s, 0]);
-  out.push([0, CABIN.z - CABIN.reach - CABIN.radius, 0, -1]);
+  const c = shape.parts[CAB];
+  if (c) for (const s of [1, -1]) for (const a of [c.reach, -c.reach]) out.push([c.x + c.wide * s, c.z + a, s, 0]);
+  if (c) out.push([c.x, shape.tail, 0, -1]);
+  else for (const k of [LEFT, RIGHT] as const) out.push([shape.parts[k].x, shape.tail, 0, -1]);
   return out;
 }
 /** Where the race box feels for what stands on the ground (a rock, a house, a race wall): its sides, its nose's width, its tail, in that order. */
@@ -102,14 +111,33 @@ export class GripState {
   /** Whether it has the hull (from the first step it drives to the next that it doesn't). */
   on = false;
   readonly kind: 'pod' | 'bike';
+  /** A pod's own sizes. */
+  readonly pod: PodShape;
   readonly drive: DriveState = newDrive();
   readonly ride: RideState = newRide();
   readonly rub: GrindState = newGrind();
   chassis: Chassis = { turn: 1.5, pull: 1.5, corner: 1.5, top: 1.5, lag: 0.5, nose: 0.5, brakeLow: 0.5, brakeHigh: 0.5, bank: 0.5 };
   readonly cushion: Cushion;
   readonly hull: GrindHull;
-  readonly steerIn: SteerInput = { keys: 0.5, wheel: 0.5, toward: null, brake: false, slide: false, air: false };
-  readonly rideIn: RideInput = { x: 0.5, z: 0.5, heading: 0.5, ux: 0.5, uz: 0.5, speed: 0.5, flare: 0.5 };
+  readonly steerIn: SteerInput = { keys: 0.5, wheel: 0.5, toward: Number.NaN, brake: false, slide: false, air: false };
+  readonly rideIn = new RideInput();
+  /** The same for what it rubs along, and a wall just found (`addNear`): its gap along the way out of a feeler, the wall's own way out, and where on the hull. */
+  readonly rubIn = newGrindAsk();
+  readonly found = { gap: 0.5, ox: 0.5, oz: 0.5, left: 0.5, forward: 0.5 };
+  // --- what the parts of a step hand one another ----------------------------------------------------------------------
+  /** What the thrust's curve says (m/s), what a steep climb takes of it this step, and how much of the way it goes is along its nose. */
+  curve = 0.5;
+  drag = 0.5;
+  along = 0.5;
+  /** How hard it is pushed up or let down, and how hard it gains speed (m/s2), for the springs. */
+  jolt = 0.5;
+  long = 0.5;
+  /**
+   * A meeting: what was lost to it and the speed it came at (m/s), which way it lay (into it; what it only rubs along and the ground
+   * leave that as it was), and what it costs, 0 to 1 of the hull. A landing's cost is `fell`.
+   */
+  readonly hit = { lost: 0.5, went: 0.5, nx: 0.5, nz: 0.5, cost: 0.5 };
+  fell = 0.5;
   /** Where it is, kept in full: the body's own place is rounded, and this is that place wherever nothing has pushed it. */
   x = 0.5;
   z = 0.5;
@@ -134,10 +162,11 @@ export class GripState {
   landed = 0.5;
   scraped = 0.5;
 
-  constructor(kind: 'pod' | 'bike') {
+  constructor(kind: 'pod' | 'bike', pod: PodShape = STOCK_SHAPE) {
     this.kind = kind;
+    this.pod = pod;
     const s = SIZES[kind];
-    this.cushion = { ...CUSHIONS[kind], length: s.length, half: s.half, tail: s.tail, ride: 0.5, points: kind === 'pod' ? podFeelers() : boxPoints(s.length, s.half) };
+    this.cushion = { ...CUSHIONS[kind], length: s.length, half: s.half, tail: s.tail, ride: 0.5, points: kind === 'pod' ? podFeelers(pod) : boxPoints(s.length, s.half) };
     this.hull = { ...GRINDS[kind], length: s.length, half: s.half };
     this.still();
   }
@@ -145,7 +174,7 @@ export class GripState {
   shape(seated: boolean, long: number, half: number): void {
     const s = SIZES[this.kind], as = seated ? 'car' : this.kind;
     const length = seated ? Math.max(3, long) : s.length, wide = seated ? Math.max(0.8, half) : s.half;
-    Object.assign(this.cushion, CUSHIONS[as], { length, half: wide, tail: s.tail, points: this.kind === 'pod' ? podFeelers() : boxPoints(length, wide) });
+    Object.assign(this.cushion, CUSHIONS[as], { length, half: wide, tail: s.tail, points: this.kind === 'pod' ? podFeelers(this.pod) : boxPoints(length, wide) });
     Object.assign(this.hull, GRINDS[as], { length, half: wide });
   }
   /** The handling worked out again: the parts, a dial or the engines' share of the top moved. `stock` is the plain top on stock parts. */
@@ -164,7 +193,7 @@ export class GripState {
     this.on = true;
     this.x = x;
     this.z = z;
-    Object.assign(this.drive, newDrive(heading));
+    resetDrive(this.drive, heading);
     this.drive.ux = ux;
     this.drive.uz = uz;
     const r = this.ride;
@@ -184,10 +213,11 @@ export class GripState {
 
 /**
  * From a crawl, and nudged about by a wall. A hull pushed backward is going backward, not forward the other way about: else the
- * brake would hold it there and it would never back up. And with the brake held it backs straight up. Hands back the speed.
+ * brake would hold it there and it would never back up. And with the brake held it backs straight up. The speed is `s.speed`'s.
  */
-export function crawl(s: DriveState, h: number, brake: boolean): number {
-  if (GRIND_TUNE.free <= 0) return h;
+export function crawl(s: DriveState, brake: boolean): void {
+  if (GRIND_TUNE.free <= 0) return;
+  let h = s.speed;
   const nx = Math.sin(s.heading), nz = Math.cos(s.heading);
   if (h !== 0 && Math.abs(h) < 4 && s.ux * nx + s.uz * nz < 0) {
     s.ux = -s.ux;
@@ -200,37 +230,44 @@ export function crawl(s: DriveState, h: number, brake: boolean): number {
     s.uz = nz;
     h *= along;
   }
-  return h;
+  s.speed = h;
 }
 
 /**
- * The speed with the throttle open: `curve` is what the thrust's curve says, `was` the speed before it, `drag` what a steep
- * climb takes. Pressed to a wall and going across its own nose, its engines push on the wall and not the way it's sliding.
+ * The speed with the throttle open, from the speed before it: what the thrust's curve says, less what a steep climb takes.
+ * Pressed to a wall and going across its own nose, its engines push on the wall and not the way it's sliding.
  */
-export function pushed(curve: number, was: number, drag: number, along: number, atWall: boolean): number {
-  const v = Math.max(Math.min(2, curve), curve - drag);
-  return atWall && GRIND_TUNE.free > 0 && along < 0.8 && was > 0 && v > was ? was + (v - was) * clamp(along / 0.8, 0, 1) ** 2 : v;
+export function pushed(g: GripState, atWall: boolean): void {
+  const was = g.drive.speed, curve = g.curve, along = g.along;
+  const v = Math.max(Math.min(2, curve), curve - g.drag);
+  g.drive.speed = atWall && GRIND_TUNE.free > 0 && along < 0.8 && was > 0 && v > was ? was + (v - was) * Math.max(0, Math.min(1, along / 0.8)) ** 2 : v;
 }
 /** The speed with the throttle shut, or the brake held: coasting down, rolling with the slope, and from a stand backing up. */
-export function unpushed(h: number, brake: boolean, held: boolean, air: boolean, slope: number, top: number, reverseTop: number, dt: number): number {
-  // (Nobody on it: it brakes to a stand and is held there, on any slope.)
-  if (held) return h < 0 ? Math.min(0, h + 9 * dt) : h < 0.6 ? 0 : h;
-  if (brake) return h < 0.6 ? Math.max(-reverseTop, h - 7 * dt) : h;
-  if (h < 0) return Math.min(0, h + 9 * dt);
-  return Math.max(0, h - (1.5 + 0.2 * h + 9 * (h / top) ** 2) * dt * (air ? 0.2 : 1) - clamp(slope, -1, 1) * 12 * dt);
+export function unpushed(g: GripState, base: RaceBase, brake: boolean, held: boolean, dt: number): void {
+  const s = g.drive, h = s.speed, top = base.V, slope = g.ride.slope, air = g.ride.air;
+  // (The speed is left as it is or written over, never chosen between: a choice one side of which seldom runs hands the other on as a number made.)
+  if (held) {
+    // Nobody on it: it brakes to a stand and is held there, on any slope.
+    if (h < 0) s.speed = Math.min(0, h + 9 * dt);
+    else if (h < 0.6) s.speed = 0;
+  } else if (brake) {
+    if (h < 0.6) s.speed = Math.max(-base.reverseTop, h - 7 * dt);
+  } else if (h < 0) s.speed = Math.min(0, h + 9 * dt);
+  else s.speed = Math.max(0, h - (1.5 + 0.2 * h + 9 * (h / top) ** 2) * dt * (air ? 0.2 : 1) - Math.max(-1, Math.min(1, slope)) * 12 * dt);
 }
 
-/** A wall found at `gap` along the way out of a feeler (`left`, `forward` on the hull), its own way out `ox, oz`, added to what the hull is near. */
-export function addNear(r: RideState, hull: GrindHull, gap: number, ox: number, oz: number, left: number, forward: number): void {
+/** The wall just found (`g.found`), added to what the hull is near. */
+export function addNear(g: GripState): void {
+  const r = g.ride, m = g.found;
   if (r.nears >= NEAR_MOST) return;
-  const free = gap - GRIP_TUNE.skin;
+  const free = m.gap - GRIP_TUNE.skin;
   const k = r.nears++ * NEAR;
   // Pressed in as far as it may be by the time the race box itself touches.
-  r.near[k] = free < 0 ? (free * hull.give) / GRIP_TUNE.skin : free;
-  r.near[k + 1] = ox;
-  r.near[k + 2] = oz;
-  r.near[k + 3] = left;
-  r.near[k + 4] = forward;
+  r.near[k] = free < 0 ? (free * g.hull.give) / GRIP_TUNE.skin : free;
+  r.near[k + 1] = m.ox;
+  r.near[k + 2] = m.oz;
+  r.near[k + 3] = m.left;
+  r.near[k + 4] = m.forward;
 }
 
 /**
@@ -255,18 +292,25 @@ export function thinNose(r: RideState, from: number, most: number): void {
   r.nears = from + (two ? 2 : 1);
 }
 
-/** What rubbing along everything near does to the hull this step: its velocity, its turning, where it is. Hands back the speed. */
-export function rubStep(g: GripState, h: number, dt: number): number {
-  const s = g.drive, k = g.rub;
+/** What rubbing along everything near does to the hull this step: its velocity (the speed is `drive.speed`'s), its turning, where it is. */
+export function rubStep(g: GripState, dt: number): void {
+  const s = g.drive, k = g.rub, q = g.rubIn;
+  const h = s.speed;
   const vx = s.ux * h, vz = s.uz * h;
-  stepGrind(k, g.hull, g.ride.near, g.ride.nears, vx, vz, s.w, s.heading, dt, GRIND_TUNE, s.asked);
+  q.n = g.ride.nears;
+  q.vx = vx;
+  q.vz = vz;
+  q.w = s.w;
+  q.heading = s.heading;
+  q.steer = s.asked;
+  stepGrindOf(k, g.hull, g.ride.near, q, dt);
   if (Math.abs(k.vx - vx) + Math.abs(k.vz - vz) > 1e-7) {
     const v = Math.sqrt(k.vx * k.vx + k.vz * k.vz), back = h < 0 ? -1 : 1;
     if (v > 0.05) {
       s.ux = (k.vx / v) * back;
       s.uz = (k.vz / v) * back;
     }
-    h = v * back;
+    s.speed = v * back;
   }
   g.x += k.moveX;
   g.z += k.moveZ;
@@ -275,26 +319,26 @@ export function rubStep(g: GripState, h: number, dt: number): number {
   // It leans off the wall it rubs, and a hard meeting is felt in the view.
   g.tiltV -= (k.outX * Math.cos(s.heading) - k.outZ * Math.sin(s.heading)) * k.press * 9 * dt;
   if (k.met > 4) g.dipV -= Math.min(1, k.met * 0.04);
-  return h;
 }
 
-/** What a landing costs, 0 to 1 of the hull, and what the view feels of it and of the cushion taking hold. */
-export function landStep(g: GripState): number {
+/** What a landing costs (`g.fell`), and what the view feels of it and of the cushion taking hold. */
+export function landStep(g: GripState): void {
   const r = g.ride;
+  g.fell = 0;
   if (r.thump) {
     g.landed = Math.max(g.landed, Math.min(1, r.thump / 22));
     g.dipV -= Math.min(7, r.thump * 0.26);
   }
-  if (r.landed <= 2) return 0;
+  if (r.landed <= 2) return;
   g.landed = Math.max(g.landed, Math.min(1, r.landed / 16));
   g.dipV -= Math.min(4, r.landed * 0.16);
-  return landingCost(g.cushion, r.landed) / GRIP_TUNE.falls;
+  g.fell = landingCost(g.cushion, r.landed) / GRIP_TUNE.falls;
 }
 
-/** The springs the hull and the view hang on: `jolt` how hard it's pushed up or let down (m/s2), `long` how hard it gains speed. */
-export function feelStep(g: GripState, jolt: number, long: number, dt: number): void {
-  g.gain += (long - g.gain) * near01(dt, 0.1);
-  const w = g.kind === 'pod' ? 9 : 13, j = clamp(jolt, -60, 110), e = dt / 2;
+/** The springs the hull and the view hang on, by how hard it is pushed up or let down (`g.jolt`) and gains speed (`g.long`). */
+export function feelStep(g: GripState, dt: number): void {
+  g.gain += (g.long - g.gain) * near01(dt, 0.1);
+  const w = g.kind === 'pod' ? 9 : 13, j = clamp(g.jolt, -60, 110), e = dt / 2;
   for (let k = 0; k < 2; k++) {
     g.bobV += (-w * w * g.bob - 1.1 * w * g.bobV - j * 0.36) * e;
     g.bob = clamp(g.bob + g.bobV * e, -0.45 * g.cushion.ride, 0.3);
@@ -309,18 +353,20 @@ export function feelStep(g: GripState, jolt: number, long: number, dt: number): 
 }
 
 /**
- * The body stopped short by something the feelers never saw (a thin post, another hull): `lost` of its `went` m/s. Charged as
- * any meeting with a wall is, once, for its hardest. 0 to 1 of the hull; 1 the end of it, which another hull never is.
+ * The body stopped short by something the feelers never saw (a thin post, another hull): `hit.lost` of its `hit.went` m/s. Charged as
+ * any meeting with a wall is, once, for its hardest. `hit.cost` 0 to 1 of the hull; 1 the end of it, which another hull never is.
  */
-export function struckCost(g: GripState, lost: number, went: number, still: boolean): number {
-  const k = g.rub;
+export function struckCost(g: GripState, still: boolean): void {
+  const k = g.rub, m = g.hit;
+  const lost = m.lost;
+  m.cost = 0;
   k.since = 0;
-  if (lost <= k.paid + 1) return 0;
+  if (lost <= k.paid + 1) return;
   const was = k.paid;
   k.paid = lost;
   k.met = lost;
   g.scraped = Math.max(g.scraped, Math.min(1, lost / 14));
   g.dipV -= Math.min(1, lost * 0.04);
-  if (still && headOn(g.hull, lost, lost / Math.max(1, went))) return 1;
-  return (grindCost(g.hull, lost, GRIND_TUNE.grace) - grindCost(g.hull, was, GRIND_TUNE.grace)) * (still ? 1 : 0.5);
+  if (still && headOn(g.hull, lost, lost / Math.max(1, m.went))) m.cost = 1;
+  else m.cost = (grindCost(g.hull, lost, GRIND_TUNE.grace) - grindCost(g.hull, was, GRIND_TUNE.grace)) * (still ? 1 : 0.5);
 }
