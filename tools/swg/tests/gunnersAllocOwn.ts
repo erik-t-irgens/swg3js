@@ -187,6 +187,5 @@ function ship(): void {
   if (crew.leadOn) done.leads++;
   if (crew.guns[0].called) done.called++;
   if (crew.held() !== '') done.edges++;
-  crew.tellNobody();
 }
 await tell(({ turret, gunner, ship } as Record<string, () => void>)[PATH], () => done);

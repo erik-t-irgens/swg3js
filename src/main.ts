@@ -24451,7 +24451,6 @@ class App {
     }
     const atGun = g.manned;
     g.step();
-    if (ship.airborne) g.tellNobody();
     if (!g.manned) {
       // (Knocked off the gun, or the ship down: the pilot's own step has the target again.)
       if (atGun) this.messages.note(`at the controls of the ${ship.spec.label}`);

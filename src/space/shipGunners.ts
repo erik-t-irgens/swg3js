@@ -154,7 +154,6 @@ export class ShipGunners {
   private readonly skill: GunnerSkill = { ...GUNNERS.good };
   private readonly had = { droid: null as string | null, skill: Number.NaN, better: Number.NaN };
   private only = new Uint8Array(0);
-  private told: CrewShip | null = null;
   /** What each gun knew of its own ship when it was last left, by its part, and the refit that was then: known again at once on the way back. */
   private readonly known = new WeakMap<THREE.Object3D, { refits: number; rim: Float64Array }>();
   private readonly own = new THREE.Vector3();
@@ -550,16 +549,6 @@ export class ShipGunners {
     const t = this.mine?.turret;
     if (!t || t.edge <= 0) return '';
     return t.stop === 'low' ? 'The hull is in the way' : t.stop === 'high' ? 'As high as it goes' : t.stop === 'side' ? 'As far round as it goes' : '';
-  }
-  /** Once for each ship: that nobody will work its guns, where there is somebody to shoot at. */
-  tellNobody(): void {
-    if (!this.ship || this.ship === this.told || this.grade > 0) return;
-    for (let i = 0; i < this.sights.n; i++) {
-      if (!this.sights.list[i].foe) continue;
-      this.told = this.ship;
-      this.say('nobody works the guns: the ship has no flight computer fitted');
-      return;
-    }
   }
 }
 

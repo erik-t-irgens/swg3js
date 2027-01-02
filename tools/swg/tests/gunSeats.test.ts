@@ -72,7 +72,7 @@ const seats = (...hands: Hands[]): GunSeat[] => hands.map((h, i) => ({ name: `gu
 }
 // ------------------------------------------------------------------------------------------ how good they are
 {
-  ok(helperGrade(null) === 0 && helperGrade('') === 0 && helperGrade(undefined) === 0, 'a ship with nothing fitted has nobody at its guns');
+  ok(helperGrade(null) === 1 && helperGrade('') === 1 && helperGrade(undefined) === 1, 'a ship with nothing fitted has the plainest gunners there are, and never none');
   ok([1, 2, 3, 4, 5, 6].every((n) => helperGrade(`navicomputer_${n}`) === n) && helperGrade('navicomputer_9') === 6, "a flight computer's grade is its own number");
   const droids = ['r5', 'r4', 'r2', 'r3'].map(helperGrade);
   ok(droids.every((g, i) => g >= 1 && (i === 0 || g > droids[i - 1])) && helperGrade('something') === 1, `the droids have one each (${droids.join()}), and what nobody knows counts as the plainest`);

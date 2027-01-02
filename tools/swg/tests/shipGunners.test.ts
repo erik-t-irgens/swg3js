@@ -456,10 +456,7 @@ if (HAVE_SHIPS) {
     };
     const none = await crewOf(await build('yt1300'));
     const empty = around(none, 20);
-    ok(empty.shots === 0 && none.c.guns.every((g) => g.seat.hands === 'none'), 'with no flight computer fitted nobody shoots by himself');
-    none.c.tellNobody();
-    none.c.tellNobody();
-    ok(none.said.length === 1 && /flight computer/.test(none.said[0]), 'and with enemies there it says so, once');
+    ok(empty.shots > 15 && empty.guns.size === 2 && none.c.guns.every((g) => g.seat.hands === 'computer'), `with nothing fitted both guns are worked all the same (${empty.shots} shots in 20 s)`);
 
     const k = await crewOf(await build('yt1300'), 'navicomputer_1');
     const both = around(k, 60);
@@ -531,13 +528,13 @@ if (HAVE_SHIPS) {
     held(1);
     const ahead = held(10);
     const used = new Set(ahead.map((s) => (s.gun < 4 ? 0 : 1)));
-    const today = 10 / v.combat!.interval();
-    ok(used.size === 2 && Math.abs(ahead.length - today) <= 1, `with nobody at them your trigger fires both straight ahead by the ship's own clock: ${ahead.length} shots in ten seconds, as it always fired (${today.toFixed(0)})`);
+    const each = 10 / SHIP_GUNS.every;
+    ok(used.size === 2 && Math.abs(ahead.length - 2 * each) <= 3, `held, your trigger calls both onto your mark straight ahead, each by its own clock: ${ahead.length} shots in ten seconds (${each.toFixed(0)} a gun)`);
     ok(ahead.every((s) => c.call.at.clone().sub(s.from).normalize().angleTo(s.way) / DEG < 1e-4), 'every bolt to the very point you point at');
     at(300, 250, -100);
     held(2);
     const above = held(10);
-    ok(above.every((s) => s.gun < 4) && Math.abs(above.length - today) <= 1, 'high and behind, where only the top gun reaches, it fires alone and as often as both');
+    ok(above.every((s) => s.gun < 4) && Math.abs(above.length - each) <= 2, 'high and behind, where only the top gun reaches, it fires alone');
     at(100, -250, -200);
     held(2);
     ok(held(5).every((s) => s.gun >= 4) && shots.length > 10, 'and low and behind the belly gun does');

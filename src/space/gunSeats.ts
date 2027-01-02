@@ -4,8 +4,8 @@
 //
 // The rules. A ship has its controls and its guns, and one key goes round them: a seat somebody has, and a gun that is knocked down,
 // is passed over. Nobody's body moves: the one at the controls stays in their chair and looks along the gun. At the guns nobody
-// sits at, computers work where the ship has something to work them (an astromech in its socket, or a flight computer): all of them
-// look about, and only so many fight at once, so a ship of six guns gives somebody alone no more than a ship of two, and is worth
+// sits at, computers work, on every ship and from the start, as in the owner's demo; an astromech or a better flight computer shoots
+// better. All of them look about, and only so many fight at once, so a ship of six guns gives somebody alone no more than a ship of two, and is worth
 // more with friends in it. Whoever is at the controls holds fire to call every gun nobody sits at onto their mark, whichever way
 // that is. A gun somebody or something works has a clock of its own; the guns nobody works go by the ship's own clock, one shot
 // after the other, and so are together worth what the ship fired before its guns turned.
@@ -100,9 +100,9 @@ export function gunNames(ups: readonly V3[]): string[] {
 
 /** The droids' grades, of six: what each is worth at a gun. The flight computers carry theirs in their names. */
 const DROID_GRADE: Record<string, number> = { r5: 2, r4: 3, r2: 4, r3: 5 };
-/** The grade (1 to 6) of what a ship has to work its guns with, by the name its fit keeps it under (`ResolvedFit.droid`); 0 for nothing. */
+/** The grade (1 to 6) of what a ship has to work its guns with, by the name its fit keeps it under (`ResolvedFit.droid`). A ship with nothing fitted has the plainest: its guns are never left alone. */
 export function helperGrade(id: string | null | undefined): number {
-  if (!id) return 0;
+  if (!id) return 1;
   const computer = /^navicomputer_(\d+)$/.exec(id);
   if (computer) return Math.max(1, Math.min(6, Number(computer[1])));
   const droid = /^(r\d+)/.exec(id);
