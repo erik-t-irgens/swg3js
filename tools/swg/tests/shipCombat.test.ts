@@ -324,13 +324,17 @@ function killHits(target: ReturnType<typeof statsFor>, damage: number): number {
 
 // ---------------------------------------------------------------------------------------------
 // A ship's fight on a stub hull.
+const TALL = 9;
 function stubHull(): CombatHull {
+  const group = new THREE.Group();
   return {
     spec: { maxSpeed: 140, boostSpeed: 220, accel: 30, brake: 40, turnRate: 1.1, inertia: 0.55, bounds: { min: [-3, -1, -5], max: [3, 1, 5] } },
     hp: 100,
     maxHp: 100,
     struck: 0,
-    group: new THREE.Group(),
+    group,
+    // (A tall hull standing on its own nought, as every converted one does.)
+    middle: (out) => out.set(0, TALL, 0).applyQuaternion(group.quaternion).add(group.position),
     guns: [
       { pos: new THREE.Vector3(1, 0, 3), dir: new THREE.Vector3(0, 0, 1), slot: 'weapon_0' },
       { pos: new THREE.Vector3(-1, 0, 3), dir: new THREE.Vector3(0, 0, 1), slot: null },
@@ -364,6 +368,28 @@ const boltAt = (damage: number, dir = new THREE.Vector3(0, 0, -1)) => ({ damage,
   ok(first === 0 && second === -1 && sc.cooldown > 0, 'ShipCombat.takeShot: a gun, then the cooldown');
   sc.update(sc.cooldown + 0.01, 1);
   ok(sc.takeShot() === 1, 'ShipCombat.takeShot: the guns take turns');
+  {
+    // A trigger held for a minute, on screens from a slow one to a fast one, and a pilot who leaves a second between shots.
+    const minute = (fps: number, rest: number): number => {
+      const held = new ShipCombat(stubHull(), contactStub, input, null, null, null);
+      held.rest = rest;
+      let n = 0;
+      for (let k = 0; k < 60 * fps; k++) {
+        if (held.takeShot() >= 0) n++;
+        held.update(1 / fps, k / fps);
+      }
+      return n;
+    };
+    const want = 60 / sc.interval();
+    const got = [20, 30, 60, 120, 144, 240].map((fps) => minute(fps, 0));
+    ok(got.every((n) => Math.abs(n - want) <= 1), `ShipCombat.takeShot: a held trigger fires as often whatever the screen's rate (${got.join(', ')} shots a minute, its guns' own ${want.toFixed(0)})`);
+    ok([30, 60, 144].every((fps) => Math.abs(minute(fps, 1) - 60) <= 1), 'ShipCombat.rest: a pilot who leaves a second between shots fires sixty a minute');
+    // Nothing is owed to whoever was not waiting: after a rest the second shot is a whole wait after the first.
+    sc.update(5, 1);
+    sc.update(0.011, 1);
+    sc.takeShot();
+    ok(Math.abs(sc.cooldown - sc.interval()) < 1e-12, 'and after a rest the next shot is a whole wait away');
+  }
   sc.forceHit('weapon_0', 1);
   sc.update(10, 2);
   ok(sc.takeShot() === -1, 'ShipCombat.takeShot: a weapon slot down silences its guns');
@@ -492,6 +518,19 @@ const boltAt = (damage: number, dir = new THREE.Vector3(0, 0, -1)) => ({ damage,
   ok(r1 === 'shown' && placed.length === 1 && placed[0].frame === hf.group.matrixWorld && !!local && local.distanceTo(at) < 1e-6, "ShipCombat.takeBolt: the layer's hit effect in the hull's frame, at the point, 'shown'");
   const r2 = se.takeBolt(boltAt(ks.shieldMax[0] * 10), at, n);
   ok(r2 === 'taken', "ShipCombat.takeBolt: no effect for the layer struck (a deeper one here): 'taken', so the bolt's own plays");
+  {
+    // A blow with no place of its own, and a console's, show at the middle of the hull and not under it.
+    const sm = new ShipCombat(hf, contactStub, input, fxRec, null, hitFx);
+    sm.rng = () => 0.99;
+    const mid = new THREE.Vector3(100, 20 + TALL, -50);
+    for (const [what, blow] of [['a saber or a blast', () => sm.take(1, new THREE.Vector3(100, 29, 0), null)], ["the console's", () => sm.forceHit('shield', 0.01)]] as const) {
+      placed.length = 0;
+      blow();
+      const shown = (placed[0] as { at: THREE.Vector3 } | undefined)?.at.clone().applyMatrix4(hf.group.matrixWorld);
+      ok(!!shown && shown.distanceTo(mid) < 1e-6, `${what}: its effect stands at the middle of the hull`);
+    }
+    placed.length = 0;
+  }
   const sn = new ShipCombat(stubHull(), contactStub, input, fxRec, null, null);
   ok(sn.takeBolt(boltAt(1), at, n) === 'taken', "ShipCombat.takeBolt: no combat file: 'taken'");
   sn.setEffects(null, hitFx);

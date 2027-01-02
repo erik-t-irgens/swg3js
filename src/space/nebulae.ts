@@ -78,7 +78,14 @@ const SHEET_FLOATS = 18;
 export interface NebulaShip {
   readonly label: string;
   readonly dead: boolean;
-  readonly vehicle: { readonly ghosted: boolean; readonly held: boolean; readonly pos: THREE.Vector3; readonly radius: number };
+  readonly vehicle: {
+    readonly ghosted: boolean;
+    readonly held: boolean;
+    readonly pos: THREE.Vector3;
+    readonly radius: number;
+    /** The middle of its hull, into `out`: `pos` is its underside. */
+    middle(out: THREE.Vector3): THREE.Vector3;
+  };
   readonly combat: { readonly lightningReady: boolean; readonly nebula: SystemFactors; lightning(amount: number, at: THREE.Vector3): boolean } | null;
   /** How many nebulae hold it, as its own record was last worked out. */
   readonly nebula: { readonly inside: number };
@@ -170,6 +177,8 @@ export type StrikeOutcome = 'drawn' | 'busy' | 'far' | 'crowded';
 const tmpA = new THREE.Vector3();
 const tmpB = new THREE.Vector3();
 const tmpAt = new THREE.Vector3();
+/** The middle of the ship a strike is held against. */
+const tmpMid = new THREE.Vector3();
 const tmpMatrix = new THREE.Matrix4();
 const tmpStrikes: NebulaStrike[] = [];
 /** The nearest point on a bolt to a ship, written in place for every test. */
@@ -616,7 +625,7 @@ export class Nebulae {
       // The bolt's own length and turn, its middle moved to half the ship's reach beside the ship's
       // middle, on a side the tick picks: through the middle itself every strike would be on the
       // front, and the point is to watch either shield take one.
-      const p = ship.vehicle.pos;
+      const p = ship.vehicle.middle(tmpMid);
       tmpB.set(forcedStrike.to[0] - forcedStrike.from[0], forcedStrike.to[1] - forcedStrike.from[1], forcedStrike.to[2] - forcedStrike.from[2]).multiplyScalar(0.5);
       if (tmpB.lengthSq() < 1) tmpB.set(row.radius * NEBULA_TUNE.strikeCube, 0, 0);
       tmpAt.copy(tmpB).cross(Math.abs(tmpB.y) < 0.9 * tmpB.length() ? UP : SIDE).normalize().multiplyScalar(ship.vehicle.radius * 0.5 * (forcedStrike.roll < 0.5 ? -1 : 1)).add(p);
@@ -1145,7 +1154,7 @@ export class Nebulae {
   private bend(row: Nebula, b: THREE.Vector3): void {
     const ship = this.deps.playerShip();
     if (!ship || !strikable(ship) || !ship.combat?.lightningReady) return;
-    const p = ship.vehicle.pos;
+    const p = ship.vehicle.middle(tmpMid);
     if (p.distanceTo(b) >= NEBULA_TUNE.bendWithin || !insideOf(row, p)) return;
     b.copy(p);
   }
@@ -1182,7 +1191,7 @@ export class Nebulae {
       for (let k = 0; k < ships.length; k++) {
         const ship = ships[k];
         if (!strikable(ship) || !ship.combat?.lightningReady) continue;
-        const p = ship.vehicle.pos;
+        const p = ship.vehicle.middle(tmpMid);
         const r = Math.max(0, ship.vehicle.radius) * NEBULA_TUNE.hitShare;
         if (p.x < Math.min(a.x, b.x) - r || p.x > Math.max(a.x, b.x) + r) continue;
         if (p.y < Math.min(a.y, b.y) - r || p.y > Math.max(a.y, b.y) + r) continue;

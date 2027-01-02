@@ -412,6 +412,8 @@ import { ZONE_TIER } from './space/roster';
 import { fillTaunt, pickLine } from './space/taunts';
 import { componentLine } from './space/shipStats';
 import { TIER_LADDER_TUNE, ladderLine, tuneTierLadder } from './space/tierLadder.ts';
+import { NPC_FIGHT, npcByHand, tuneNpcFight, type NpcFight, type NpcFightInput } from './space/npcTune.ts';
+import { PILOT_HAND } from './space/pilotHand.ts';
 import { END_OF_WAR_TUNE, HULL_NPC_TUNE, NPC_SIDES, endOfWarRows, hullNameOf, npcShipRoute, tuneEndOfWar, tuneHullNpc } from './space/hullNpc.ts';
 import { targetable, type CombatStatus } from './space/shipCombat';
 import type { ShipSpawner } from './ui/npcUi';
@@ -736,7 +738,7 @@ import { censusOf, CNT, PASS, PERF, perf, PERF_SWITCHES, PERF_TUNE, PERF_WAIT_MS
 // The race drive's hatch, read before anything spawns or the garage sorts a vehicle: `localStorage['swg.race'] = '0'`
 // starts the session with the pass switched off, so nothing is built differently (src/vehicles/raceTune.ts).
 readRaceHatch(() => (typeof localStorage === 'undefined' ? null : localStorage.getItem('swg.race')));
-// How the player's ship is flown (src/space/shipHand.ts), read once the same way: 'mark' or 'cursor'.
+// How the player's ship is flown (src/space/shipHand.ts), and the computer's fighters with it (src/space/npcTune.ts), read once the same way: 'mark' or 'cursor'.
 if (typeof localStorage !== 'undefined' && localStorage.getItem('swg.ship') === 'mark') SHIP_FLIGHT.handling = 'mark';
 // The landmarks' size rule at load: what this browser remembers of its switch (`landmarksKept`: on or off, as it was last set by hand),
 // read once, before any world is collected; with nothing remembered it is the quality's.
@@ -1781,6 +1783,8 @@ class App {
   private dance: string | null = null;
   /** The ship the pilot's guns lead (Tab cycles the ships ahead), and this frame's lead point and the way to aim for it. */
   private shipTarget: Vehicle | null = null;
+  /** The middle of a ship aimed at or marked, for this frame: its `pos` is its underside. */
+  private readonly shipMid = new THREE.Vector3();
   private readonly shipLead = new THREE.Vector3();
   private readonly shipAim = new THREE.Vector3();
   private shipLeadValid = false;
@@ -9061,9 +9065,11 @@ class App {
        * (side, formation, members: type, tier, state, target, shields/armour/hull, shots, hits, distance, ready, paused),
        * NPC bolts in the air, the programs, the portal set's and the cascades' sizes (`materials`, the leak check), and
        * `ms: { think, physics }`. `{ patrols: false }` stops the patrols streaming in, `{ passive: true }` every NPC's fire,
-       * `{ clear: true }` takes every NPC ship away, the hulls stood for a side among them.
+       * `{ clear: true }` takes every NPC ship away, the hulls stood for a side among them. `{ flight: 'hand' | 'stick' | 'mine' }`
+       * has their fighters fly by your new flight, by their old stick, or as you do; `{ fight: true }` and `{ fight: { ... } }`
+       * the numbers that make them hard or easy in it.
        */
-      npcShips: (opts: { patrols?: boolean; passive?: boolean; clear?: boolean; ladder?: true | Parameters<typeof tuneTierLadder>[0]; hulls?: true | Partial<typeof HULL_NPC_TUNE>; endOfWar?: true | Partial<typeof END_OF_WAR_TUNE> } = {}) => {
+      npcShips: (opts: { patrols?: boolean; passive?: boolean; clear?: boolean; flight?: NpcFight['flight']; fight?: true | NpcFightInput; ladder?: true | Parameters<typeof tuneTierLadder>[0]; hulls?: true | Partial<typeof HULL_NPC_TUNE>; endOfWar?: true | Partial<typeof END_OF_WAR_TUNE> } = {}) => {
         // The End of War's ships in the NPC tab (src/space/hullNpc.ts): `{ endOfWar: true }` prints their tier and the
         // list, `{ endOfWar: { tier: 7 } }` moves the tier they are stood at; the next one stood takes it.
         if (opts.endOfWar) {
@@ -9071,6 +9077,15 @@ class App {
           const g = this.garage ?? this.world.garage;
           const rows = endOfWarRows(this.world.ships.data?.endOfWar() ?? [], g ? new Set(g.vehicles.filter((d) => d.source === 'ship').map((d) => d.id)) : null);
           return { endOfWar: { ...END_OF_WAR_TUNE }, ships: rows.map((r) => `${r.name} (${r.id}, ${r.faction}, on ${r.hull})${r.ok ? '' : `: ${r.why}`}`), note: 'tier: the tier of their own they are stood at, read through the ladder above 5; the next one stood' };
+        }
+        // By which flight their fighters fly and how hard they are to fight (src/space/npcTune.ts): `{ flight: 'hand' | 'stick' |
+        // 'mine' }`, `{ fight: true }` prints the numbers, an object moves them. All of it reaches the ships in the air but a long
+        // fighter's class, which is made when it is stood.
+        if (opts.flight !== undefined || opts.fight) {
+          if (opts.flight === 'mine' || opts.flight === 'hand' || opts.flight === 'stick') NPC_FIGHT.flight = opts.flight;
+          else if (opts.flight !== undefined) return `npcShips: flight '${String(opts.flight)}' is none of mine, hand, stick`;
+          if (opts.fight && opts.fight !== true) tuneNpcFight(opts.fight);
+          return { flight: NPC_FIGHT.flight, byYourHand: npcByHand(), fight: JSON.parse(JSON.stringify({ tough: NPC_FIGHT.tough, pause: NPC_FIGHT.pause, shooters: NPC_FIGHT.shooters, letGo: NPC_FIGHT.letGo, chased: NPC_FIGHT.chased, hand: PILOT_HAND })), note: 'the fight is theirs in the new flight alone; by the stick they are as they were' };
         }
         // Tiers 6 to 10 (SOE's families from publish 55 on): `{ ladder: true }` prints the ladder, an object moves it. The
         // skill reaches every pilot in the air at once (the brain reads it at each think); a ship's fit and its strength
@@ -16513,7 +16528,8 @@ class App {
         const dz = o.pos.z - v.pos.z;
         const picked = o === this.shipTarget;
         if (dx * dx + dz * dz > V.reach * V.reach && !picked) continue;
-        addDot(V, o.pos.x, o.pos.y, o.pos.z, this.shipHostileToPilot(v, o) ? DOT_FOE : shipStanding(s.faction) === 'friend' ? DOT_FRIEND : DOT_OTHER, picked);
+        const at = o.middle(this.shipMid);
+        addDot(V, at.x, at.y, at.z, this.shipHostileToPilot(v, o) ? DOT_FOE : shipStanding(s.faction) === 'friend' ? DOT_FRIEND : DOT_OTHER, picked);
       }
     } else if (racing && this.raceRun?.live) {
       for (const o of this.world.vehicles) if (o !== v && o.race && !o.destroyed && !o.disposed) addDot(V, o.pos.x, o.pos.y, o.pos.z, DOT_RIDER, false);
@@ -22970,7 +22986,7 @@ class App {
     this.leadVel.set(v.x, v.y, v.z);
     LEAD.speed = speed;
     LEAD.share = SHIP_FLIGHT.leadTurn;
-    leadTurningOf(this.leadRel.copy(t.pos).sub(pilot.pos), this.leadVel, this.leadAcc, own, this.shipAim);
+    leadTurningOf(t.middle(this.leadRel).sub(pilot.pos), this.leadVel, this.leadAcc, own, this.shipAim);
     // (NaN when a bolt never gets there.)
     if (!(LEAD.time * speed < range * 1.5)) return;
     this.shipLead.copy(this.shipAim).add(pilot.pos);
@@ -23791,8 +23807,8 @@ class App {
   /**
    * A ship's target and guns. The target is a ship ahead: Tab cycles the ships within the
    * target cone by how far off the nose they sit, and with none chosen the nearest to the nose
-   * is taken. Its lead is worked out every frame (where a bolt fired now would meet it, in the
-   * shooter's frame, since a bolt carries the ship's own velocity). The guns fire in turn while
+   * is taken. Its lead is worked out every frame (where a bolt fired now would meet the middle of its
+   * hull, in the shooter's frame, since a bolt carries the ship's own velocity). The guns fire in turn while
    * the trigger is held, at the lead when it sits within their cone, else along the nose, with
    * the weapon table's speed and range and the projectile table's look.
    */
@@ -23804,7 +23820,7 @@ class App {
     const ahead: { v: Vehicle; off: number; hostile: boolean }[] = [];
     for (const v of this.world.vehicles) {
       if (v === pilot || !v.spec.ship || v.destroyed || !this.shipPickable(v)) continue;
-      tmp2.copy(v.pos).sub(pilot.pos);
+      v.middle(tmp2).sub(pilot.pos);
       const d = tmp2.length();
       if (d > SHIP_TARGET_RANGE || d < 1) continue;
       const off = Math.acos(THREE.MathUtils.clamp(tmp2.dot(nose) / d, -1, 1));
@@ -23835,7 +23851,7 @@ class App {
     if (byMark && t) this.leadOnTurn(t, pilot, own, speed, range, dt);
     else if (t) {
       const tv = t.body.linvel();
-      const rel = tmp2.copy(t.pos).sub(pilot.pos);
+      const rel = t.middle(tmp2).sub(pilot.pos);
       const relVel = boltFrom.set(tv.x - own.x, tv.y - own.y, tv.z - own.z);
       const time = interceptTime(rel, relVel, speed);
       if (time !== null && time * speed < range * 1.5) {
@@ -23863,7 +23879,7 @@ class App {
       aimCursor(this.flightCursor, tanHalf, this.flightAimCursor);
       hullRay(this.flightAimCursor, tanHalf, this.flightRay).applyQuaternion(pilot.group.quaternion);
       if (byMark) this.flightRay.copy(this.shipHand.mark as THREE.Vector3);
-      const far = this.shipLeadValid ? eye.distanceTo(this.shipLead) : t ? eye.distanceTo(t.pos) : MOUSE_FLIGHT.convergeM;
+      const far = this.shipLeadValid ? eye.distanceTo(this.shipLead) : t ? eye.distanceTo(t.middle(this.shipMid)) : MOUSE_FLIGHT.convergeM;
       this.flightRange = Math.max(MOUSE_FLIGHT.nearestM, far);
       if (this.shipLeadValid) {
         tmp2.copy(this.shipLead).sub(eye);
@@ -23872,7 +23888,8 @@ class App {
       }
     }
     if (!pilot.guns.length) return;
-    pilot.gunCooldown = Math.max(0, pilot.gunCooldown - dt);
+    // (What the frame is late by comes off the next wait, as a ship's with a fight does: `ShipCombat.takeShot`.)
+    pilot.gunCooldown = pilot.gunCooldown > 0 ? pilot.gunCooldown - dt : 0;
     const combat = pilot.combat;
     // A ghost is out of the fight both ways: nobody can hit it, in a jump or while it flies out of what it was let go in.
     if (pilot.ghosted || !(input.held('attack') && input.locked && (combat || pilot.gunCooldown <= 0))) return;
@@ -23884,7 +23901,7 @@ class App {
     } else {
       gi = pilot.gunNext % pilot.guns.length;
       pilot.gunNext++;
-      pilot.gunCooldown = SHIP_GUN_INTERVAL / Math.max(1, Math.min(4, pilot.guns.length / 2));
+      pilot.gunCooldown += SHIP_GUN_INTERVAL / Math.max(1, Math.min(4, pilot.guns.length / 2));
     }
     const g = pilot.guns[gi];
     pilot.group.updateMatrixWorld(true);
@@ -23933,15 +23950,16 @@ class App {
     const tv = this.targetView;
     // The projection exactly as it comes: behind the camera it is mirrored, and the display mirrors
     // it back itself before clamping the arrow to the edge, so nothing is corrected here.
-    tmp2.copy(t.pos).project(cam);
+    const at = t.middle(this.shipMid);
+    tmp2.copy(at).project(cam);
     tv.behind = projectedBehind(tmp2.z, cam);
     tv.x = (tmp2.x + 1) * 0.5 * w;
     tv.y = (1 - tmp2.y) * 0.5 * h;
     // How wide the hull projects: its own radius at its distance, through this frame's field of view.
-    const dist = Math.max(1, t.pos.distanceTo(cam.position));
+    const dist = Math.max(1, at.distanceTo(cam.position));
     const tanHalf = Math.tan(THREE.MathUtils.degToRad(cam.fov) / 2);
     tv.size = (t.radius * h) / Math.max(1e-3, tanHalf * dist);
-    tv.range = Math.round(t.pos.distanceTo(pilot.pos));
+    tv.range = Math.round(at.distanceTo(pilot.pos));
     tv.active = this.shipPickable(t);
     const c = this.world.ships.of(t);
     tv.standing = this.shipTargetHostile ? STAND_ENEMY : c && shipStanding(c.faction) === 'friend' ? STAND_FRIEND : STAND_NEUTRAL;
