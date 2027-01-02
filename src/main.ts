@@ -765,10 +765,11 @@ import { census as programFamilies, playKindOf } from './core/fx/programCensus.t
 import { censusOf, CNT, PASS, PERF, perf, PERF_SWITCHES, PERF_TUNE, PERF_WAIT_MS, readMarks, registerPerfSwitch, SEC, writeMark, type TraceReport } from './core/perf.ts';
 
 // The race drive's hatch, read before anything spawns or the garage sorts a vehicle: `localStorage['swg.race'] = '0'`
-// starts the session with the pass switched off, so nothing is built differently (src/vehicles/raceTune.ts).
-readRaceHatch(() => (typeof localStorage === 'undefined' ? null : localStorage.getItem('swg.race')));
-// How the player's ship is flown (src/space/shipHand.ts), and the computer's fighters with it (src/space/npcTune.ts), read once the same way: 'mark' or 'cursor'.
-if (typeof localStorage !== 'undefined' && localStorage.getItem('swg.ship') === 'mark') SHIP_FLIGHT.handling = 'mark';
+// starts the session with the pass switched off, so nothing is built differently (src/vehicles/raceTune.ts). With nothing said there, pods,
+// bikes and speeders go by the grip handling with the close view, on the track and about; 'lag' puts the older handling back.
+readRaceHatch(() => (typeof localStorage === 'undefined' ? null : (localStorage.getItem('swg.race') ?? 'all')));
+// How the player's ship is flown (src/space/shipHand.ts), and the computer's fighters with it (src/space/npcTune.ts), read once the same way: 'mark', which it starts with, or 'cursor'.
+if (typeof localStorage !== 'undefined' && localStorage.getItem('swg.ship') !== 'cursor') SHIP_FLIGHT.handling = 'mark';
 // And whether his ship's guns turn (src/space/gunSeats.ts): with the flight, unless `localStorage['swg.shipguns']` says 'on' or 'off'.
 if (typeof localStorage !== 'undefined') tuneShipGuns({ guns: localStorage.getItem('swg.shipguns') });
 // The landmarks' size rule at load: what this browser remembers of its switch (`landmarksKept`: on or off, as it was last set by hand),
@@ -780,8 +781,8 @@ try {
 }
 /** How many times the keys of a scope are said under it, and where that is kept count of. */
 const SCOPE_SAID = { key: 'swg3js.scopeKeysSaid', times: 4 };
-// The new gun rules at load: `localStorage['swg.guns'] = 'new'` starts the session with them (src/combat/gunRules.ts).
-readGunRules(() => (typeof localStorage === 'undefined' ? null : localStorage.getItem('swg.guns')));
+// The new gun rules at load (src/combat/gunRules.ts): the session starts with them, and with the game's own where `localStorage['swg.guns'] = 'old'`.
+readGunRules(() => (typeof localStorage === 'undefined' ? null : (localStorage.getItem('swg.guns') ?? 'new')));
 
 /** A race-driven hull's engine part as the flight display's condition block reads one (`ShipPartState`), written in place. */
 interface RacePartView {
@@ -9503,7 +9504,7 @@ class App {
       /**
        * How the ship you fly is flown (src/space/shipHand.ts): `shipFlight({ handling: 'mark' })` for the mouse moving a mark in
        * the world that the ship brings its nose to, over the flight in src/space/shipFlight.ts; `'cursor'` puts it back. Any dial
-       * with it by name (`bankDeg`, `tiltDeg`, `hold`, `keen`, `shake`...). `localStorage['swg.ship'] = 'mark'` starts a session so.
+       * with it by name (`bankDeg`, `tiltDeg`, `hold`, `keen`, `shake`...). A session starts so unless `localStorage['swg.ship'] = 'cursor'`.
        */
       shipFlight: (opts: Partial<ShipFlightTune> = {}) => {
         const tune = shipFlightTune(opts);
