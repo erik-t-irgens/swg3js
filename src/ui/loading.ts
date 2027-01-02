@@ -303,9 +303,28 @@ export class LoadingScreen {
     this.showLayers(true);
   }
 
-  /** The stand-in picture of the planet now shown, drawn into one canvas. */
-  private paintStandIn(ctx: CanvasRenderingContext2D, w: number, h: number): void {
-    const planet = this.planet;
+  /** The picture this screen would show for a planet, for the character screen to stand somebody in front of. */
+  async pictureOf(planet: PlanetDef | null): Promise<CanvasImageSource> {
+    const src = planet ? await loadingPicture(planet, this.baseUrl) : null;
+    if (src) {
+      const img = new Image();
+      img.src = src;
+      try {
+        await img.decode();
+        return img;
+      } catch {
+        // A picture that will not come is the stand-in, as it is on the screen itself.
+      }
+    }
+    const canvas = document.createElement('canvas');
+    canvas.width = this.greyStand.width;
+    canvas.height = this.greyStand.height;
+    this.paintStandIn(canvas.getContext('2d')!, canvas.width, canvas.height, planet);
+    return canvas;
+  }
+
+  /** The stand-in picture of a planet, the one now shown where none is named, drawn into one canvas. */
+  private paintStandIn(ctx: CanvasRenderingContext2D, w: number, h: number, planet = this.planet): void {
     const hex = (c: number) => `#${c.toString(16).padStart(6, '0')}`;
     ctx.fillStyle = '#04070d';
     ctx.fillRect(0, 0, w, h);

@@ -14,6 +14,7 @@ import { CLOUD_KNOBS, ownControls, ownHeldNote, ownIdleNote, ownWords } from './
 import { GraphicsLayout, graphicsMarkup, wireGraphics } from './graphicsPage.ts';
 import { multiplayerMarkup, type CharacterCopy } from './multiplayerPage.ts';
 import { resetWindows } from './drag.ts';
+import { keyGroups, labelParts, shortHint } from './menuWords.ts';
 import { compilerVerdict, verdictNote } from '../core/shaderWatch.ts';
 import { shapeDetailTopKm } from '../world/horizon/shapeWindow.ts';
 import { MOVE_TUNE } from '../anim/moveTune.ts';
@@ -411,6 +412,15 @@ export class Menu {
         <div class="menu-body"></div>
       </div>`;
     parent.appendChild(this.root);
+    // The rest of an explanation opens on a click and stays open: nothing under the mouse moves until it is asked to.
+    this.root.addEventListener('click', (e) => {
+      const more = (e.target as HTMLElement).closest<HTMLElement>('.more-btn');
+      if (!more) return;
+      const open = more.getAttribute('aria-expanded') !== 'true';
+      more.setAttribute('aria-expanded', String(open));
+      more.textContent = open ? 'Less' : 'More';
+      (more.previousElementSibling as HTMLElement).classList.toggle('open', open);
+    });
     this.root.querySelector('.debug-nav')!.addEventListener('click', () => {
       this.onUiSound('confirm');
       this.onDebugMenu();
@@ -514,7 +524,7 @@ export class Menu {
         });
       }
     } else if (page === 'controls') {
-      body.innerHTML = `<h2>Controls</h2>${this.knobRows(CONTROLS)}<h3>Keys <span>click a key to change it · Backspace clears it · Esc keeps it</span></h3><div class="keys">${this.keyRows()}</div><div class="menu-actions"><button class="reset-keys">Reset keys to defaults</button></div>`;
+      body.innerHTML = `<h2>Controls</h2>${this.knobRows(CONTROLS)}<h3>Keys <span>click a key to change it · Backspace clears it · Esc keeps it</span></h3><input class="key-find" type="search" placeholder="Find a key or an action" autocomplete="off" spellcheck="false" />${this.keyRows()}<div class="menu-actions"><button class="reset-keys">Reset keys to defaults</button></div>`;
       this.wireKnobs(body);
       this.wireKeys(body);
       body.querySelector('.reset-keys')!.addEventListener('click', () => {
@@ -717,7 +727,9 @@ export class Menu {
         // What this knob waits on: it is greyed, and says so, while any of them is off.
         const off = k.requires?.filter((key) => !this.settings[key]) ?? [];
         const labels = off.map((key) => this.labelOf(key));
-        let hint = labels.length ? `${k.hint} (off while ${labels.join(' and ')} ${labels.length > 1 ? 'are' : 'is'} off)` : k.hint;
+        // Its first sentence, the rest a click away; what it waits on is always said.
+        const words = shortHint(k.hint);
+        let hint = labels.length ? `${words} (off while ${labels.join(' and ')} ${labels.length > 1 ? 'are' : 'is'} off)` : words;
         // The game's own word on this knob now (the volumetrics master's "from the next arrival"), and a greying of its own.
         // A slider of sets asks the game only whether its row stands (the quality tiers' on WebGL, which it does not).
         const state = k.kind === 'preset' ? (k.slider && this.knobState(k.key)?.hide ? { hide: true } : null) : this.knobState(k.key);
@@ -832,19 +844,34 @@ export class Menu {
     this.onSetting(key, value);
   }
 
+  /** Every action's row under its group's heading. */
   private keyRows(): string {
+    const row = (a: Action): string => {
+      const codes = this.input.bindings[a];
+      const cell = (slot: number) => `<button class="key${codes[slot] ? '' : ' empty'}" data-action="${a}" data-slot="${slot}">${keyName(codes[slot] ?? '')}</button>`;
+      const changed = codes.join() !== DEFAULT_BINDINGS[a].join();
+      const { name, more } = labelParts(actionLabel(a));
+      return `<div class="key-row${changed ? ' changed' : ''}"><span class="key-label">${name}${more ? `<small>${more}</small>` : ''}</span>${cell(0)}${cell(1)}</div>`;
+    };
     // Every action there is, but in a release the dev server's own (`DEV_ONLY_ACTIONS`), which nothing reads there.
-    return controlsActions(import.meta.env.DEV)
-      .map((a) => {
-        const codes = this.input.bindings[a];
-        const cell = (slot: number) => `<button class="key${codes[slot] ? '' : ' empty'}" data-action="${a}" data-slot="${slot}">${keyName(codes[slot] ?? '')}</button>`;
-        const changed = codes.join() !== DEFAULT_BINDINGS[a].join();
-        return `<div class="key-row${changed ? ' changed' : ''}"><span class="key-label">${actionLabel(a)}</span>${cell(0)}${cell(1)}</div>`;
-      })
+    return keyGroups(controlsActions(import.meta.env.DEV))
+      .map((g) => `<section class="key-group"><h4>${g.title}</h4><div class="keys">${g.actions.map(row).join('')}</div></section>`)
       .join('');
   }
 
   private wireKeys(body: HTMLElement): void {
+    const find = body.querySelector<HTMLInputElement>('.key-find')!;
+    find.addEventListener('input', () => {
+      const want = find.value.trim().toLowerCase();
+      for (const g of body.querySelectorAll<HTMLElement>('.key-group')) {
+        let any = false;
+        for (const row of g.querySelectorAll<HTMLElement>('.key-row')) {
+          row.hidden = !!want && !(row.textContent ?? '').toLowerCase().includes(want);
+          any ||= !row.hidden;
+        }
+        g.hidden = !any;
+      }
+    });
     for (const b of body.querySelectorAll<HTMLButtonElement>('button.key')) {
       b.addEventListener('click', (e) => {
         e.stopPropagation();

@@ -294,6 +294,9 @@ export interface Settings extends FxSettings {
   hudHolograms: boolean;
   /** Whoever means you harm marked on its map on foot. */
   hudMapHostiles: boolean;
+  /** How the windows look, one of `HUD_WINDOWS`, and whether the world goes soft behind them (`src/ui/windowFrames.ts`). */
+  hudWindows: string;
+  hudWindowBlur: boolean;
   // Gameplay.
   /**
    * How hard the world's own people and creatures are: one scale on their health and their blows,
@@ -611,6 +614,9 @@ export const DEFAULT_SETTINGS: Settings = {
   hudHolograms: true,
   // Off: who is near you is yours to find out.
   hudMapHostiles: false,
+  // The owner's pick of 1 January 2027: the curved glass, with the world soft behind it.
+  hudWindows: 'glass',
+  hudWindowBlur: true,
   // Ours, and one: every body stands at its own numbers until the player says otherwise.
   difficulty: 1,
   // The owner's (2026-10-19, the pass's design §10 Q1): Restuss stands as its ruins, how SOE's live game ended.
@@ -726,6 +732,8 @@ export const HUD_FORCE_EDGES = ['lower', 'upper'] as const;
 export const HUD_LOOKS = ['round', 'oval', 'compass', 'classic'] as const;
 export const HUD_AUREBESH = ['under', 'over', 'none'] as const;
 export const HUD_SLOTS_AT = ['beside', 'middle'] as const;
+/** How the windows look: dark glass with a curved edge over the ground you stand on, or the plain panels. */
+export const HUD_WINDOWS = ['glass', 'classic'] as const;
 export const HUD_MAP_REACH = { min: 100, max: 800 };
 export const HUD_MAP_REACH_ABOARD = { min: 300, max: 2400 };
 export const HUD_STRENGTH_RANGE = { min: 0.3, max: 1.5 };

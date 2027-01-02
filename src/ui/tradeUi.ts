@@ -417,7 +417,7 @@ export class TradeUi {
         nameText: '',
         icon: '',
         use: '',
-        shown: true,
+        shown: false,
       };
       el.addEventListener('click', () => this.clicked(pane, cell));
       out.push(cell);
