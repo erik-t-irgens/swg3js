@@ -27,6 +27,11 @@ export type Action =
   // help panel's key and its place in the table when that panel went (the port's pass 1).
   | 'hideHud'
   | 'inventory'
+  // The Skills window, which is a tab of the inventory too.
+  | 'skills'
+  // The garage, until the list of what a character owns takes its place.
+  | 'datapad'
+  // The developer's tools: one strip of windows that give anything away, and the class swap.
   | 'spawner'
   | 'freeLook'
   | 'target'
@@ -168,14 +173,20 @@ export const DEFAULT_BINDINGS: Record<Action, string[]> = {
   saberStyle: ['KeyK'],
   mount: ['KeyE'],
   ship: ['KeyP'],
-  switchClass: ['KeyC'],
+  // The developer's, with no key of its own: taking a weapon in hand swaps the class already, and the developer's tools have a
+  // button for it. Whoever had put it on a key of their own keeps it there.
+  switchClass: [],
   map: ['KeyM'],
   // H, the owner's choice: the help panel's key until that panel went. While the world editor is on H is its key list
   // (`editorKeys`) and this is not read at all. A choice a player kept for the old `help` names nothing now and is
   // dropped on load (`chosenBindings`), as the four old placing keys were.
   hideHud: ['KeyH'],
   inventory: ['KeyI'],
-  spawner: ['KeyB'],
+  skills: ['KeyC'],
+  datapad: ['KeyB'],
+  // F8, which no game key reads. The name is the old spawner's, so whoever had moved the garage and the people to a key of their
+  // own has them, and the rest of the tools, on that key still; B and C are new names, which no old choice speaks of.
+  spawner: ['F8'],
   freeLook: ['AltLeft', 'AltRight'],
   target: ['Tab'],
   noclip: ['KeyN'],
@@ -267,7 +278,7 @@ export const DEFAULT_BINDINGS: Record<Action, string[]> = {
   editorSearch: ['Slash'],
   editorBody: ['KeyN'],
   editorHold: ['Pause'],
-  // The editor's editing keys: C the class switch's, V the kneel's and the roll's, the arrows the four emotes', 1 to 6 the
+  // The editor's editing keys: C the Skills window's, V the kneel's and the roll's, the arrows the four emotes', 1 to 6 the
   // ability slots' and G and H the emote wheel's and the hide key's (every one of which the editor mutes while it is on), and
   // Page Up, Page Down, the brackets, the backslash, End, Home and 7 to 9, which nothing else reads. None holds Ctrl.
   editorScale: ['KeyC'],
@@ -294,7 +305,7 @@ export const DEFAULT_BINDINGS: Record<Action, string[]> = {
   editorHot9: ['Digit9'],
   editorGameView: ['KeyG'],
   editorKeys: ['KeyH'],
-  // B, the spawner's (muted while the editor is on): the brush armed and let go.
+  // B, the garage's (not read while the editor is on): the brush armed and let go.
   editorBrush: ['KeyB'],
   // K, the saber style's (muted while the editor is on): the sculpt brush armed and let go (Map-maker II).
   editorSculpt: ['KeyK'],
@@ -473,6 +484,23 @@ export function takesKeyFrom(action: Action, other: Action, code: string): boole
   return !(DEFAULT_BINDINGS[action].includes(code) && DEFAULT_BINDINGS[other].includes(code));
 }
 
+/** The fields nothing is typed into: what such a one does with the keyboard is moved or ticked by the keys `FIELD_MOVES` names. */
+const NOT_TYPED = new Set(['range', 'checkbox', 'radio']);
+const FIELD_MOVES = /^(Arrow|Page|Home|End|Space|Enter|Tab|Numpad)/;
+
+/**
+ * Whether the field that has the keyboard keeps this key from the game. One that is typed into keeps every key, and so does a list,
+ * which goes to an entry by its letters. But a window of a strip says on its way out which key shuts it (`hangStrip` marks it with
+ * `data-strip`), and that has to be true wherever in the window the last click was: so there a key that types nothing (F1 to F24)
+ * is the game's, and over a slider or a tick box a letter is too. Nowhere else: the chat line must not open a window under itself.
+ */
+export function fieldKeeps(t: HTMLElement | null, code: string): boolean {
+  if (!t || !(t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return false;
+  if (!t.closest('[data-strip]')) return true;
+  if (/^F\d+$/.test(code)) return false;
+  return !(t.tagName === 'INPUT' && NOT_TYPED.has((t as HTMLInputElement).type)) || FIELD_MOVES.test(code);
+}
+
 export class Input {
   private down = new Set<string>();
   private pressed = new Set<string>();
@@ -500,9 +528,8 @@ export class Input {
     this.canvas = canvas;
     this.loadBindings();
     window.addEventListener('keydown', (e) => {
-      // Typing a name into a field: the field keeps every key, the game sees none of them.
-      const t = e.target as HTMLElement | null;
-      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
+      // Typing a name into a field: the field keeps the key, the game does not see it.
+      if (fieldKeeps(e.target as HTMLElement | null, e.code)) return;
       if (['Space', 'Tab', 'KeyM', 'AltLeft', 'AltRight'].includes(e.code)) e.preventDefault();
       // Ctrl with a move key, or anything with Alt, while the pointer is locked: the browser's save, bookmark and
       // select-all kept out of a crouch-walk, and its Alt shortcuts out of a walk.

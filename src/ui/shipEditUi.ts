@@ -12,7 +12,7 @@
 // choice. A speeder whose shaders take colours (the gallery's own paint) opens the same page with its
 // paint alone: it has no slots and no droid.
 import type * as THREE from 'three';
-import { SPAWNER_TABS, tabStrip } from './tabs.ts';
+import { TOOL_TABS, tabStrip, wireTabs } from './tabs.ts';
 import { escapeHtml } from './catalogue.ts';
 import { ShipPreview } from './shipPreview.ts';
 import { copyFit, paintCountText, paintLabel, pickComponent, pickPaintValue, slotChoices, slotCountText, slotSections, slotWord, type SlotOption } from './shipEditModel.ts';
@@ -66,7 +66,7 @@ export class ShipEditUi {
   open = false;
   /** The stats line of a component in a slot, for the space combat's numbers; '' until something sets it. */
   statsFor: ((slot: string, component: ComponentDef) => string) | null = null;
-  /** A click on a tab (or ‹ Garage): the game swaps the spawner's panels, closing this one. */
+  /** A click on a tab (or ‹ Garage): the game swaps the windows, closing this one. */
   onTab: (id: string) => void = () => {};
   private readonly body: HTMLElement;
   private readonly count: HTMLElement;
@@ -124,12 +124,12 @@ export class ShipEditUi {
     this.root.innerHTML = `
       <div class="wardrobe-panel wide">
         <div class="wardrobe-header">
-          ${tabStrip(SPAWNER_TABS, 'garage')}
+          ${tabStrip(TOOL_TABS, 'garage')}
           <button class="back" title="back to the garage's list">‹ Garage</button>
           <span class="count"></span>
           <button class="stock" title="the game's stock components, no droid and the shaders' own paint">Stock</button>
           <button class="spawn" title="stand the ship as edited beside you">Spawn</button>
-          <button class="close">Close <b>B</b></button>
+          <button class="close">Close</button>
         </div>
         <div class="wardrobe-main">
           <div class="wardrobe-preview ship-preview">
@@ -147,7 +147,7 @@ export class ShipEditUi {
     this.busyNote = this.root.querySelector<HTMLElement>('.ship-busy')!;
     this.wingsBox = this.root.querySelector<HTMLInputElement>('input.wings')!;
     // Every tab leaves the page, the Garage tab included (back to the list).
-    for (const b of this.root.querySelectorAll<HTMLButtonElement>('.tabs .tab')) b.addEventListener('click', () => this.onTab(b.dataset.tab!));
+    wireTabs(this.root, '', (id) => this.onTab(id));
     this.root.querySelector('.back')!.addEventListener('click', () => this.onTab('garage'));
     this.root.querySelector('.close')!.addEventListener('click', () => this.dismiss());
     this.root.querySelector('.stock')!.addEventListener('click', () => this.toStock());

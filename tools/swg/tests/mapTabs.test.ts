@@ -403,7 +403,8 @@ const shown = () => (['here', 'waypoints', 'group'] as const).filter((t) => !bod
   ok(close.includes('this.journalUi.hide()') && !/waypointsUi\.hide|groupUi\.hide/.test(close), 'nor does closePanels hide either: they go with the map');
   // A panel opened over the map takes the map down with it, on whichever tab it shows, or its own key
   // again would take the pointer with the map still on the screen.
-  for (const head of ['  private toggleInventory(tab?: InventoryTab): void {', "  private toggleSpawner(tab?: 'garage' | 'npcs'): void {", '  private toggleJournal(', '  private toggleShipMenu(): void {']) {
+  // (The inventory's windows and the developer's tools all come up through `turnStrip`.)
+  for (const head of ['  private turnStrip({ tab, how }: Turn): void {', '  private toggleJournal(', '  private toggleShipMenu(): void {']) {
     ok(/this\.closePanels\(\);\s*(?:\/\/[^\n]*\n\s*)*this\.map\.hide\(\);/.test(body(head)), `${head.trim().replace(/^private /, '').replace(/\(.*/, '')} shuts the map with the other panels`);
   }
 }

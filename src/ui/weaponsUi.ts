@@ -13,7 +13,7 @@
 //
 // What a pick does is unchanged: it puts the weapon in that hand and switches to the kit that fights
 // with it, and picking what is already held empties the hand.
-import { INVENTORY_TABS, tabStrip, wireTabs } from './tabs.ts';
+import { TOOL_TABS, tabStrip, wireTabs } from './tabs.ts';
 import { GroupState, escapeHtml, groupHtml, groupShell } from './catalogue.ts';
 import { GIVE_TUNE, buildWeaponView, giveCellHtml, openGroups, weaponName, type GiveCell, type GiveView } from './giveModel.ts';
 import { CLASS_LABELS, OFF_HAND, type WeaponCatalogue, type WeaponClass, type WeaponDef } from '../player/weapons.ts';
@@ -86,12 +86,12 @@ export class WeaponsUi {
     this.root.innerHTML = `
       <div class="wardrobe-panel wide give-panel">
         <div class="wardrobe-header">
-          ${tabStrip(INVENTORY_TABS, 'weapons')}
+          ${tabStrip(TOOL_TABS, 'weapons')}
           <span class="count"></span>
-          <span class="dev-note" title="The backpack (the first tab) is where owned weapons are taken up and put away">developer: a pick gives the weapon and puts it in that hand</span>
+          <span class="dev-note" title="The backpack, in the inventory, is where owned weapons are taken up and put away">developer: a pick gives the weapon and puts it in that hand</span>
           <input class="find" placeholder="find" spellcheck="false" />
           <button class="empty">Empty hands</button>
-          <button class="close">Close <b>I</b></button>
+          <button class="close">Close</button>
         </div>
         <div class="wardrobe-main"><div class="wardrobe-body weapons-body give-body"></div></div>
         <div class="bp-examine"></div>

@@ -98,7 +98,9 @@ const ACTION_LABELS: Record<Action, string> = {
   map: 'Map',
   hideHud: 'Hide the interface, and show it again',
   inventory: 'Inventory',
-  spawner: 'Spawner',
+  skills: 'Skills',
+  datapad: 'Garage (vehicles, animals and ships)',
+  spawner: 'Developer tools',
   freeLook: 'Free look (riding)',
   target: 'Next target (ship)',
   noclip: 'Noclip fly',
@@ -309,7 +311,7 @@ const GRAPHICS: { title: string; knobs: readonly Knob[] }[] = [
       { key: 'groundDetailDistance', label: 'Ground detail distance', hint: "How far the rings draw the ground exactly as the near ground draws it (its pictures, their alternates, the masks between them, the colour map's tint, the bumps and the gloss); past it they fade, over the last half of it, into each 4 m tile's average colour. Further costs more of the card's memory (about 7 MB at 1.2 km, 21 MB at 2.5 km, 71 MB at 5 km) and of its time.", kind: 'range', min: 0.5, max: 6, step: 0.1, format: (v) => `${v.toFixed(1)} km`, requires: ['farRings'] },
       { key: 'terrainShapeWindow', label: 'Terrain shape window', hint: "How much of the near ground's own 2 m heights the rings keep round you: 1,024 samples a side (2 km, the Terrain shape detail to 0.7 km) or 2,048 (4 km, to 1.55 km), at about 18 MB more on the card, about 28 MB more of the computer's memory and four times the terrain worker's time to fill it as you move; going back to 1,024 holds the Terrain shape detail at 0.7 km. Changed in play behind a short loading screen.", kind: 'select', options: [{ value: 1024, label: '1,024 (2 km)' }, { value: 2048, label: '2,048 (4 km)' }], redraws: true, requires: ['farRings'] },
       { key: 'terrainShapeDetail', label: 'Terrain shape detail', hint: "How far the rings keep the near ground's own 2 m shape past the detailed ground, from the very heights the near ground stands on; past it they give way to 4 m and then 8 m, never coarser than they were without it. 0 is the rings' shape of before. Further costs more triangles; 0.7 km is as far as the heights kept round you reach with the Terrain shape window at 1,024, 1.55 km at 2,048. Where the world is baked at 4 m (npm run swg -- horizon assets-private --only=<world> --step=4) the rings take 4 m to twice this and 8 m to twice that.", kind: 'range', min: 0, max: 0.7, maxOf: (s) => shapeDetailTopKm(s.terrainShapeWindow), step: 0.05, format: (v) => (v > 0 ? `${v.toFixed(2)} km` : 'off'), requires: ['farRings'] },
-      { key: 'mobileCap', label: 'Spawned creatures and NPCs', hint: 'How many the spawner may have out at once. Each one is a body, a skeleton and its animation.', kind: 'range', min: 5, max: 150, step: 5, format: (v) => `${v}` },
+      { key: 'mobileCap', label: 'Spawned creatures and NPCs', hint: 'How many the developer tools may have out at once. Each one is a body, a skeleton and its animation.', kind: 'range', min: 5, max: 150, step: 5, format: (v) => `${v}` },
       { key: 'mobileAnimRange', label: 'Creature animation range', hint: 'Past this they hold their pose until they come nearer. Their shadows and their movement carry on.', kind: 'range', min: 60, max: 400, step: 20, format: (v) => `${v} m` },
     ],
   },
@@ -360,6 +362,10 @@ export class Menu {
   onSwitchCharacter: () => void = () => {};
   /** The debug menu asked for from here: the game shuts this menu and opens that one, without the pointer. */
   onDebugMenu: () => void = () => {};
+  /** The developer's tools asked for from here, the same way. */
+  onTools: () => void = () => {};
+  /** Whether this player has the developer's tools: with no, neither their buttons nor their key's row is here. */
+  toolsHere: () => boolean = () => true;
   /** A setting moved: the game applies it. */
   onSetting: (key: keyof Settings, value: number | boolean | string) => void = () => {};
   /**
@@ -406,6 +412,7 @@ export class Menu {
           <button data-page="emotes">Emotes</button>
           <button data-page="multiplayer">Multiplayer</button>
           <div class="menu-spacer"></div>
+          <button class="tools-nav">Developer tools <b></b></button>
           <button class="debug-nav">Debug <b></b></button>
           <button class="resume-nav">Resume <b>Esc</b></button>
         </nav>
@@ -425,12 +432,18 @@ export class Menu {
       this.onUiSound('confirm');
       this.onDebugMenu();
     });
+    this.root.querySelector('.tools-nav')!.addEventListener('click', () => {
+      this.onUiSound('confirm');
+      this.onTools();
+    });
     // The debug menu's key on its button, spelled as the display spells a cap, and spelled again
-    // whenever a key is rebound (from the Controls page or the console).
+    // whenever a key is rebound (from the Controls page or the console); the developer's tools' the same way.
     const debugCap = this.root.querySelector<HTMLElement>('.debug-nav b')!;
+    const toolsCap = this.root.querySelector<HTMLElement>('.tools-nav b')!;
     const drawDebugCap = () => {
       const cap = keyLabel(this.input.bindings.debugMenu[0] ?? '');
       if (debugCap.textContent !== cap) debugCap.textContent = cap;
+      toolsCap.textContent = keyLabel(this.input.bindings.spawner[0] ?? '');
     };
     drawDebugCap();
     onBindingsChanged(drawDebugCap);
@@ -451,6 +464,11 @@ export class Menu {
     window.addEventListener('contextmenu', (e) => {
       if (this.capturing) e.preventDefault();
     });
+  }
+
+  /** The developer's tools' buttons, down the side and on the first page, here or gone as the tools are now: a page drawn, their switch moved, or a server's word of them come. */
+  drawTools(): void {
+    for (const b of this.root.querySelectorAll('.tools-nav, .tools-open')) b.classList.toggle('hidden', !this.toolsHere());
   }
 
   get open(): boolean {
@@ -502,12 +520,17 @@ export class Menu {
           <button class="big" data-page="sound">Sound</button>
           <button class="big" data-page="emotes">Emotes</button>
           <button class="big" data-page="multiplayer">Multiplayer</button>
+          <button class="big tools-open">Developer tools</button>
           <button class="big debug-open">Debug menu</button>
         </div>
         <p class="menu-hint">The world keeps turning behind this; the character stands still. Settings are kept in this browser.</p>`;
       body.querySelector('.debug-open')!.addEventListener('click', () => {
         this.onUiSound('confirm');
         this.onDebugMenu();
+      });
+      body.querySelector('.tools-open')!.addEventListener('click', () => {
+        this.onUiSound('confirm');
+        this.onTools();
       });
       body.querySelector('.resume')!.addEventListener('click', () => {
         this.onUiSound('confirm');
@@ -673,6 +696,7 @@ export class Menu {
         this.showPage('graphics');
       });
     }
+    this.drawTools();
   }
 
   /** The key on the page, ready to be selected and copied by hand. Nothing is shown until it is asked for. */
@@ -847,6 +871,7 @@ export class Menu {
   /** Every action's row under its group's heading. */
   private keyRows(): string {
     const row = (a: Action): string => {
+      if (a === 'spawner' && !this.toolsHere()) return '';
       const codes = this.input.bindings[a];
       const cell = (slot: number) => `<button class="key${codes[slot] ? '' : ' empty'}" data-action="${a}" data-slot="${slot}">${keyName(codes[slot] ?? '')}</button>`;
       const changed = codes.join() !== DEFAULT_BINDINGS[a].join();
