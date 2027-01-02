@@ -34,7 +34,7 @@ const keys = (saved: Record<string, string[]> = {}): Record<Action, string[]> =>
 {
   const own = INVENTORY_TABS.map((t) => t.id);
   const tools = TOOL_TABS.map((t) => t.id);
-  ok(own.join() === 'backpack,housing,props,appearance,force', "the player's own menu is the backpack, the deeds, the props, the appearance and the skills");
+  ok(own.join() === 'backpack,datapad,housing,props,appearance,force', "the player's own menu is the backpack, the datapad, the deeds, the props, the appearance and the skills");
   ok(!own.some((id) => (['wardrobe', 'weapons', 'garage', 'npcs'] as string[]).includes(id)) && !INVENTORY_TABS.some((t) => /give/i.test(t.label)), 'and nothing on it gives away clothes or weapons');
   ok(tools.join() === 'garage,npcs,wardrobe,weapons,props,housing,appearance', 'the tools are the vehicles, the people, the clothes, the weapons, the props, the buildings and the appearance');
 }
@@ -80,8 +80,6 @@ function headerOf(markup: string) {
   ok(h.strip.writes === 1, 'opened again from the same strip it writes nothing');
   hangStrip(h.root, 'own', 'props');
   ok(h.ids().join() === INVENTORY_TABS.map((t) => t.id).join() && h.lit() === 'props', "opened from the player's own menu it has that menu's tabs, and no class button");
-  hangStrip(h.root, 'garage', 'garage');
-  ok(h.ids().length === 0 && /Garage/.test(h.strip.innerHTML), 'the garage by itself has no tab at all, only its name');
 }
 
 // ---------------------------------------------------------------- 2. who has them
@@ -90,7 +88,7 @@ function headerOf(markup: string) {
   ok(toolsHere(false, 'everyone', false) === 'off' && toolsHere(false, 'admin', true) === 'off', 'their switch takes them away, from an admin too');
   ok(toolsHere(true, 'admin', false) === 'kept' && toolsHere(false, 'admin', false) === 'kept' && toolsHere(true, 'admin', true) === 'yes', 'a server may keep them to its admin, and its admin has them');
   const knob = GAMEPLAY.flatMap((g) => g.knobs).find((k) => k.key === 'devTools');
-  ok(knob?.kind === 'toggle' && /free to take/.test(knob.hint) && /garage stays/.test(knob.hint), 'the switch is on the Gameplay page and says what it is, and what stays without it');
+  ok(knob?.kind === 'toggle' && /free to take/.test(knob.hint) && /datapad stays/.test(knob.hint) && /lends you/.test(knob.hint), 'the switch is on the Gameplay page and says what it is, and what stays without it');
 }
 
 // ---------------------------------------------------------------- 3. the keys on whatever is up
@@ -99,7 +97,6 @@ function headerOf(markup: string) {
   class Screen {
     strips = new Strips();
     up: string | null = null;
-    tools = true;
     private do(t: { strip: string; tab: string; how: string }): string {
       this.up = t.how === 'shut' ? null : t.tab;
       return this.up === null ? 'shut' : `${t.strip}:${t.tab}`;
@@ -107,23 +104,28 @@ function headerOf(markup: string) {
     I = () => this.do(this.strips.inventory(this.up));
     C = () => this.do(this.strips.skills(this.up));
     F8 = () => this.do(this.strips.tools(this.up));
-    B = () => this.do(this.strips.garage(this.up, this.tools));
+    B = () => this.do(this.strips.datapad(this.up));
     tab = (id: string) => this.do(this.strips.pick(id));
-    says = (k = keys()) => cap(shutKey(this.up!, this.strips.at, this.strips.by, k));
+    says = (k = keys()) => cap(shutKey(this.up!, this.strips.at, k));
   }
   {
     const s = new Screen();
     ok(s.F8() === 'tools:garage' && s.says() === 'F8' && s.tab('weapons') === 'tools:weapons' && s.says() === 'F8' && s.F8() === 'shut', 'F8 opens the tools on the vehicles, and shuts them on whichever tab is up');
     ok(s.F8() === 'tools:weapons', 'and opens them again on the tab used last');
-    ok(s.B() === 'tools:garage' && s.says() === 'B' && s.B() === 'shut', 'B over them goes to the garage, and then shuts it');
+    ok(s.B() === 'own:datapad' && s.says() === 'B' && s.B() === 'shut', 'B over them goes to the datapad, and then shuts it');
+    ok(s.F8() === 'tools:weapons', 'and has not moved the tab of the tools');
   }
   {
     const s = new Screen();
-    ok(s.B() === 'tools:garage' && s.says() === 'B' && s.tab('npcs') === 'tools:npcs' && s.says() === 'B' && s.B() === 'shut', 'B opens the garage and, as ever, shuts whichever tab was gone to from there, and every one of them says so');
+    ok(s.B() === 'own:datapad' && s.says() === 'B' && s.B() === 'shut' && s.I() === 'own:backpack', 'B opens the datapad and shuts it, and I still opens the backpack: B has not moved its tab');
     s.B();
     s.up = 'shipedit';
-    ok(s.says() === 'B' && s.tab('garage') === 'tools:garage', "a ship's edit page is the garage's: its key shuts it, and its own tab goes back to the list");
-    ok(s.F8() === 'shut', 'F8 shuts the tools whoever opened them');
+    ok(s.says() === 'B' && s.tab('datapad') === 'own:datapad', "a kept ship's edit page is the datapad's: its key shuts it, and its own tab goes back to the list");
+    s.up = 'shipedit';
+    ok(s.B() === 'shut', 'B on the edit page shuts it as it does the list');
+    s.F8();
+    s.up = 'shipedit';
+    ok(s.says() === 'F8' && s.tab('garage') === 'tools:garage' && s.F8() === 'shut', "and the garage's is the tools'");
   }
   {
     const s = new Screen();
@@ -140,22 +142,12 @@ function headerOf(markup: string) {
     s.tab('housing');
     ok(s.says() === 'I' && s.F8() === 'tools:housing' && s.says() === 'F8', 'the same window is shut by I in the one and by F8 in the other');
   }
-  {
-    const s = new Screen();
-    s.tools = false;
-    ok(s.B() === 'garage:garage' && s.says() === 'B' && s.B() === 'shut', 'without the tools B still opens the garage, by itself');
-  }
-  ok(cap(shutKey('force', 'own', 'spawner', keys({ emote1: ['KeyC'] }))) === 'I' && shutKey('props', 'tools', 'spawner', keys({ flashlight: ['F8'] })) === '', 'a window whose own key is somebody else\'s says the other that shuts it, and no key where there is none');
+  ok(cap(shutKey('force', 'own', keys({ emote1: ['KeyC'] }))) === 'I' && cap(shutKey('datapad', 'own', keys({ emote1: ['KeyB'] }))) === 'I' && shutKey('props', 'tools', keys({ flashlight: ['F8'] })) === '', 'a window whose own key is somebody else\'s says the other that shuts it, and no key where there is none');
   const s = new Screen();
   s.F8();
   ok(s.says(keys({ spawner: ['KeyG'] })) === 'G', 'and a key moved is the key said');
-  const editing = (window: string, strip: 'own' | 'tools') => cap(shutKey(window, strip, 'spawner', keys(), true));
+  const editing = (window: string, strip: 'own' | 'tools') => cap(shutKey(window, strip, keys(), true));
   ok(editing('force', 'own') === 'I' && editing('backpack', 'own') === 'I' && editing('appearance', 'tools') === '' && editing('garage', 'tools') === '', 'with the world editor on, which keeps C, B and F8 for itself, Skills says I and the tools no key at all');
-  // A server takes the tools away from under what is up.
-  ok(s.up === 'garage' && s.strips.lost(s.up) && s.strips.lost('shipedit') && s.strips.at === 'garage' && s.says() === 'B' && s.B() === 'shut', 'the tools gone from under it, the garage stays by itself, and B shuts it');
-  s.F8();
-  s.tab('weapons');
-  ok(!s.strips.lost('weapons'), 'and any other window of theirs does not');
 }
 {
   const made: { textContent: string }[] = [];
@@ -194,7 +186,7 @@ function headerOf(markup: string) {
   const b = keys({ emote1: ['KeyB'], flashlight: ['F8'] });
   const chose = (a: Action) => a === 'emote1' || a === 'flashlight';
   const first = keylessWindows(b, chose, [], true);
-  ok(first.lines.join('|') === 'The garage has no key now.|The developer tools have no key now.|Set one under Escape, Controls.', 'two at once are a line each, and where to set one is said after them');
+  ok(first.lines.join('|') === 'The datapad has no key now.|The developer tools have no key now.|Set one under Escape, Controls.', 'two at once are a line each, and where to set one is said after them');
   ok(keylessWindows(b, chose, first.told, true).lines.length === 0, 'and it is said once');
   ok(keylessWindows(keys(), () => false, first.told, true).told.length === 0, 'a window that has its key back is forgotten, to be told of should it lose it again');
   const off = keylessWindows(b, chose, [], false);
@@ -211,9 +203,9 @@ function headerOf(markup: string) {
 {
   const line = firstKeys(keys(), cap, true);
   ok(/<b>WASD<\/b> move/.test(line) && /<b>Shift<\/b> run/.test(line) && /<b>Alt<\/b> walk/.test(line), 'the first screen says what Shift and Alt do now');
-  ok(/<b>I<\/b> inventory · <b>C<\/b> skills · <b>B<\/b> garage · <b>M<\/b> map/.test(line) && /<b>F8<\/b> developer tools/.test(line) && !/spawner/.test(line), 'and the windows by their names');
+  ok(/<b>I<\/b> inventory · <b>C<\/b> skills · <b>B<\/b> datapad \(hold: call a ride\) · <b>M<\/b> map/.test(line) && /<b>F8<\/b> developer tools/.test(line) && !/spawner/.test(line), 'and the windows by their names');
   const moved = firstKeys(keys({ forward: ['ArrowUp'], inventory: ['Tab'], emote1: ['KeyB'] }), cap, false);
-  ok(/<b>ArrowUp A S D<\/b> move/.test(moved) && /<b>Tab<\/b> inventory/.test(moved) && !/garage/.test(moved) && !/developer/.test(moved), "by the player's own keys, leaving out what has none and the tools where there are none");
+  ok(/<b>ArrowUp A S D<\/b> move/.test(moved) && /<b>Tab<\/b> inventory/.test(moved) && !/datapad/.test(moved) && !/developer/.test(moved), "by the player's own keys, leaving out what has none and the tools where there are none");
 }
 
 // ---------------------------------------------------------------- 6. the game's half, read as text
@@ -225,7 +217,8 @@ function headerOf(markup: string) {
     return main.slice(at, main.indexOf('\n  }\n', at));
   };
   const block = /if \(!jumpBusy && !this\.editor\?\.on\) \{([\s\S]*?)\n        \}/.exec(main)?.[1] ?? '';
-  ok(['skills', 'datapad', 'spawner'].every((a) => block.includes(`input.pressedAction('${a}')`)) && ['skills', 'datapad', 'spawner'].every((a) => main.split(`pressedAction('${a}')`).length === 2), 'C, B and F8 are read in one place, and not while the world editor is on or a jump or a shuttle has the player');
+  ok(['skills', 'spawner'].every((a) => block.includes(`input.pressedAction('${a}')`)) && ['skills', 'spawner'].every((a) => main.split(`pressedAction('${a}')`).length === 2), 'C and F8 are read in one place, and not while the world editor is on or a jump or a shuttle has the player');
+  ok(/if \(pad !== '' && !jumpBusy && !this\.editor\?\.on\) \{/.test(main) && main.split("tapHold('datapad'").length === 2, 'and so is B, which answers a tap and a hold');
   ok(DEFAULT_BINDINGS.editorScale.join() === DEFAULT_BINDINGS.skills.join() && DEFAULT_BINDINGS.editorBrush.join() === DEFAULT_BINDINGS.datapad.join(), "which is what keeps the editor's C and B the editor's");
   const turn = body('  private turnStrip({ tab, how }: Turn): void {');
   ok(turn.indexOf('this.showTab(tab);') < turn.indexOf('this.dressStrip();') && turn.indexOf('this.closePanels();') < turn.indexOf('this.showTab(tab);'), 'a window comes up with the others away, and is written for its strip in the same step');
@@ -241,8 +234,8 @@ function headerOf(markup: string) {
   const button = /this\.menu\.onTools = \(\) => \{([\s\S]*?)\n    \};/.exec(main)?.[1] ?? '';
   ok(/const here = this\.toolsHere\(\);\s*if \(here !== 'yes' \|\| this\.dying \|\| this\.windowsWait\(\)\) \{\s*this\.resume\(\);\s*this\.messages\.system\(here === 'kept' \? TOOLS_KEPT : TOOLS_WAIT\);\s*return;/.test(button), 'their button gives the game back, with a word, to somebody who is down, flown by a jump or a shuttle, or has lost the tools since');
   const moved = body('  private toolsMoved(): void {');
-  ok(/if \(this\.strips\.lost\(up\)\) this\.dressStrip\(\);\s*else \{\s*this\.closePanels\(\);\s*this\.handBackMouse\(\);\s*\}\s*if \(here === 'kept'\) this\.messages\.system\(TOOLS_KEPT\);/.test(moved), 'a server that takes them away leaves the garage up, shuts any other of their windows, and says so');
-  ok(/ed\?\.toggle\(\);\s*this\.dressStrip\(\);/.test(main) && /this\.strips\.by, this\.input\.bindings, !!this\.editor\?\.on\)/.test(main), 'the world editor coming on or going is heard by the window up');
+  ok(/if \(here === 'yes' \|\| this\.strips\.at !== 'tools' \|\| up === null\) return;\s*this\.closePanels\(\);\s*this\.handBackMouse\(\);\s*if \(here === 'kept'\) this\.messages\.system\(TOOLS_KEPT\);/.test(moved), "a server that takes them away shuts whichever of their windows is up, leaves the player's own, and says so");
+  ok(/ed\?\.toggle\(\);\s*this\.dressStrip\(\);/.test(main) && /this\.strips\.at, this\.input\.bindings, !!this\.editor\?\.on\)/.test(main), 'the world editor coming on or going is heard by the window up');
   ok(/for \(const line of now\.lines\) this\.messages\.system\(line\);/.test(main), 'and whoever lost a key is told every line of it');
 
   // On a server that keeps them, what it would refuse is refused here first, in words and before anything is in hand.

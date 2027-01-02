@@ -99,7 +99,7 @@ const ACTION_LABELS: Record<Action, string> = {
   hideHud: 'Hide the interface, and show it again',
   inventory: 'Inventory',
   skills: 'Skills',
-  datapad: 'Garage (vehicles, animals and ships)',
+  datapad: 'Datapad (hold: call a ride)',
   spawner: 'Developer tools',
   freeLook: 'Free look (riding)',
   target: 'Next target (ship)',

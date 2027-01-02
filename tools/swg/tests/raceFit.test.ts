@@ -124,16 +124,16 @@ const PAINT: FitPaint = {
 // --- the game's own wiring, by its text: the saves and the spawn go through the rules above ---------------------------
 {
   const main = readFileSync(new URL('../../../src/main.ts', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
-  const at = main.indexOf('private saveFit(id: string, fit: ShipFit, raceWriter = false): void {');
+  const at = main.indexOf("private saveFit(id: string, fit: ShipFit, raceWriter = false, own = ''): void {");
   const save = main.slice(at, main.indexOf('\n  }\n', at));
-  ok(at > 0 && /\n\s*const packed = packFit\(raceWriter \? fit : keepRaceKeys\(this\.savedFit\(id\), fit\)\);\n/.test(save), '(main.ts: every save but the race writer\'s lays the kept upgrades back over what it saves)');
+  ok(at > 0 && /\n\s*const packed = packFit\(raceWriter \? fit : keepRaceKeys\(this\.savedFit\(id, own\), fit\)\);\n/.test(save), '(main.ts: every save but the race writer\'s lays the kept upgrades back over what it saves)');
   // Every call of it on one line each: exactly one says it is the race writer, and that one writes the drive's levels.
   const calls = main.split('\n').filter((l) => l.includes('this.saveFit('));
-  const writers = calls.filter((l) => /, true\)/.test(l));
-  ok(calls.length >= 3 && writers.length === 1 && /this\.saveFit\(id, withRaceLevels\(this\.savedFit\(id\), race\.levels\), true\);/.test(writers[0]), `(main.ts: of ${calls.length} saves only the console's race({ upgrades }) is the race writer)`);
-  const s = main.indexOf('async spawnVehicle(def: VehicleDef, kind?: VehicleKind): Promise<string> {');
+  const writers = calls.filter((l) => /, true(?:, own)?\)/.test(l));
+  ok(calls.length >= 3 && writers.length === 1 && /this\.saveFit\(id, withRaceLevels\(this\.savedFit\(id, own\), race\.levels\), true, own\);/.test(writers[0]), `(main.ts: of ${calls.length} saves only the console's race({ upgrades }) is the race writer)`);
+  const s = main.indexOf('private async standVehicle(def: VehicleDef, kind?: VehicleKind,');
   const spawn = main.slice(s, main.indexOf('} catch (err)', s));
-  ok(s > 0 && /const v = await this\.world\.spawnVehicle\([^\n]*\);\n(?:\s*\/\/[^\n]*\n)*\s*if \(v\.race\) \{\n\s*const levels = raceLevelsOf\(this\.savedFit\(def\.id\)\);\n\s*if \(Object\.keys\(levels\)\.length\) v\.race\.setLevels\(levels, v\);\n/.test(spawn), '(main.ts: a spawn sets the kept levels on the drive it was given, by the def\'s id, as soon as it stands)');
+  ok(s > 0 && /const v = await this\.world\.spawnVehicle\([^\n]*\);\n(?:\s*\/\/[^\n]*\n)*\s*if \(v\.race\) \{\n\s*const levels = raceLevelsOf\(this\.savedFit\(def\.id, own\)\);\n\s*if \(Object\.keys\(levels\)\.length\) v\.race\.setLevels\(levels, v\);\n/.test(spawn), '(main.ts: a spawn sets the kept levels on the drive it was given, by the def\'s id or the kept thing it is, as soon as it stands)');
 }
 
 console.log(`\n${checks} checks passed`);

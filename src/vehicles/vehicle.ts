@@ -777,6 +777,12 @@ export class Vehicle {
   private short = 0;
   private readonly freeTurn = new THREE.Quaternion();
   private pinned = false;
+  /** The share of its speed a hull goes at: 1, but for a wreck that was got going where it lay and has seen no garage since (`setLimp`). Started on a fraction, which it may come to hold, and made 1 as the hull is made. */
+  limp = 1.5;
+  setLimp(share: number): void {
+    this.limp = share;
+    this.race?.slow(share, this);
+  }
   /** At no hull left: the game blows it up and takes the rider off. */
   get destroyed(): boolean {
     return this.hp <= 0;
@@ -1484,6 +1490,7 @@ export class Vehicle {
 
   constructor(spec: VehicleSpec, model: THREE.Object3D, physics: Physics, scene: THREE.Scene, x: number, y: number, z: number, heading: number) {
     this.spec = spec;
+    this.limp = 1;
     this.hull = model;
     this.stepPhysics = physics;
     this.group.add(model);
@@ -3911,7 +3918,7 @@ export class Vehicle {
     body.addForce({ x: tmp.x, y: tmp.y, z: tmp.z }, true);
 
     const hSpeed = Math.hypot(lv.x, lv.z);
-    const maxSpeed = (this.boosting ? s.boostSpeed : s.maxSpeed) * (this.overheated > 0 ? 0.6 : 1);
+    const maxSpeed = (this.boosting ? s.boostSpeed : s.maxSpeed) * (this.overheated > 0 ? 0.6 : 1) * this.limp;
     // Drag when coasting. Over the top speed it is the cap's to bring the hull down, and the two are
     // not added: at a pod's boosted speed the coast's drag alone takes about 6 m/s off in a twentieth
     // of a second, which is the hit test's whole allowance.

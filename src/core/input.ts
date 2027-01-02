@@ -29,7 +29,7 @@ export type Action =
   | 'inventory'
   // The Skills window, which is a tab of the inventory too.
   | 'skills'
-  // The garage, until the list of what a character owns takes its place.
+  // The datapad: what the character keeps, its rides, ships and deeds. Held, the ring that calls one of six (`tapHold`).
   | 'datapad'
   // The developer's tools: one strip of windows that give anything away, and the class swap.
   | 'spawner'
@@ -305,7 +305,7 @@ export const DEFAULT_BINDINGS: Record<Action, string[]> = {
   editorHot9: ['Digit9'],
   editorGameView: ['KeyG'],
   editorKeys: ['KeyH'],
-  // B, the garage's (not read while the editor is on): the brush armed and let go.
+  // B, the datapad's (not read while the editor is on): the brush armed and let go.
   editorBrush: ['KeyB'],
   // K, the saber style's (muted while the editor is on): the sculpt brush armed and let go (Map-maker II).
   editorSculpt: ['KeyK'],
@@ -539,7 +539,10 @@ export class Input {
       this.pressed.add(e.code);
     });
     window.addEventListener('keyup', (e) => this.down.delete(e.code));
-    window.addEventListener('blur', () => this.down.clear());
+    window.addEventListener('blur', () => {
+      this.down.clear();
+      this.waiting.clear();
+    });
     document.addEventListener('mousemove', (e) => {
       if (!this.locked) return;
       this.mouseDX += e.movementX;
@@ -564,7 +567,10 @@ export class Input {
     window.addEventListener('auxclick', sideGuard, true);
     document.addEventListener('pointerlockchange', () => {
       this.locked = document.pointerLockElement === this.canvas;
-      if (!this.locked) this.down.clear();
+      if (!this.locked) {
+        this.down.clear();
+        this.waiting.clear();
+      }
     });
   }
 
@@ -634,6 +640,44 @@ export class Input {
     if (this.muted(action)) return false;
     for (const code of this.bindings[action]) if (this.pressed.has(code)) return true;
     return false;
+  }
+
+  /** The actions whose key went down and may yet be a tap or a hold: when it did (ms; -1 once it has been a hold), and the frame it was last asked in. */
+  private readonly waiting = new Map<Action, { since: number; asked: number }>();
+  private frames = 0;
+  /** The clock a hold is timed by (ms), handed in by a test. */
+  clock: () => number = () => performance.now();
+
+  /**
+   * One key that answers both a tap and a hold, asked once a frame: 'hold' once when it has been down for `seconds`, 'tap' when it was
+   * let go of before. A tap therefore answers as the key goes up. Where nothing is to be held for (`holds` false: a window is up, the
+   * hands are full) the press itself is the tap, as any other key's is, and one going on is given up. Timed by the clock and not by
+   * frames, so a slow frame makes no hold of a tap: a key that went down and up inside one is a tap. Held down as the page or the
+   * pointer goes away, or through a frame that did not ask (a menu came up), it is neither; and so is a muted action.
+   */
+  tapHold(action: Action, seconds: number, holds = true): '' | 'tap' | 'hold' {
+    const pressed = this.pressedAction(action);
+    if (!holds || this.muted(action)) {
+      this.waiting.delete(action);
+      return pressed ? 'tap' : '';
+    }
+    // Nearly every frame ends here, before the clock is asked: a time handed back is a number made.
+    if (!pressed && !this.waiting.has(action)) return '';
+    const now = this.clock();
+    if (pressed) this.waiting.set(action, { since: now, asked: this.frames });
+    const w = this.waiting.get(action)!;
+    if (this.frames - w.asked > 1) {
+      this.waiting.delete(action);
+      return '';
+    }
+    w.asked = this.frames;
+    if (!this.anyDown(action)) {
+      this.waiting.delete(action);
+      return w.since < 0 ? '' : 'tap';
+    }
+    if (w.since < 0 || now - w.since < seconds * 1000) return '';
+    w.since = -1;
+    return 'hold';
   }
 
   /** Actions muted for the rest of this frame (`mute`), and those muted until every key bound to them is up (`muteUntilUp`). */
@@ -759,6 +803,7 @@ export class Input {
   }
 
   endFrame(): void {
+    this.frames++;
     this.pressed.clear();
     this.mouseDX = 0;
     this.mouseDY = 0;

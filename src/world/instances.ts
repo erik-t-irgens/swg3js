@@ -217,7 +217,7 @@ export interface WayBack {
    * Left from a ship: that ship, stood again where it was, docked again where it was docked (`dock`), and
    * hanging where it flew otherwise (a member who followed the group in from the controls of their own).
    */
-  ship?: { def: string; condition: unknown; dock?: { key: string; lane: string }; pos: [number, number, number]; quat: [number, number, number, number] };
+  ship?: { def: string; condition: unknown; /** The thing it is, where it is a kept one (`src/own/`). */ own?: string; dock?: { key: string; lane: string }; pos: [number, number, number]; quat: [number, number, number, number] };
 }
 
 /** A way back as kept between sessions: anything that is not a well-formed record reads as none. */
@@ -233,7 +233,7 @@ export function readWayBack(v: unknown): WayBack | null {
   if (s && typeof s === 'object' && typeof s.def === 'string' && Array.isArray(s.pos) && s.pos.length === 3 && s.pos.every(num) && Array.isArray(s.quat) && s.quat.length === 4 && s.quat.every(num)) {
     // A dock is kept only whole: half of one would dock the ship at nothing, so it is flown free instead.
     const dock = s.dock && typeof s.dock === 'object' && typeof s.dock.key === 'string' && typeof s.dock.lane === 'string' ? { key: s.dock.key, lane: s.dock.lane } : null;
-    out.ship = { def: s.def, condition: s.condition ?? null, ...(dock ? { dock } : {}), pos: [s.pos[0], s.pos[1], s.pos[2]], quat: [s.quat[0], s.quat[1], s.quat[2], s.quat[3]] };
+    out.ship = { def: s.def, condition: s.condition ?? null, ...(typeof s.own === 'string' && s.own ? { own: s.own } : {}), ...(dock ? { dock } : {}), pos: [s.pos[0], s.pos[1], s.pos[2]], quat: [s.quat[0], s.quat[1], s.quat[2], s.quat[3]] };
   }
   return out;
 }

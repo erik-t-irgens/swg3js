@@ -66,7 +66,7 @@
  * list's dark stage (a z-index of its own there, since the list is a later child that would paint over it), at a place
  * of its own there (`stageFpsTop`, `stageFpsRight`): at play's 12 and 12 it sat on the list's "1 of 5", which stands
  * at the head's bottom right. The hide key wins over that one exception: hidden is hidden on any screen. */
-#ui:is(.ui-hidden, .ui-stage) > :not(.overlay):not(#loading):not(#fade):not(#death):not(#talk):not(#emote-wheel):not(.dbg-root):not(.trade-root):not(#creator-bar):not(#place-hint):not(#place-bar):not(.chat-root):not(.group-root):not(.ed-panel):not(#editor-bar):not(#edit-chip) {
+#ui:is(.ui-hidden, .ui-stage) > :not(.overlay):not(#loading):not(#fade):not(#death):not(#talk):not(#emote-wheel):not(#ride-wheel):not(.dbg-root):not(.trade-root):not(#creator-bar):not(#place-hint):not(#place-bar):not(.chat-root):not(.group-root):not(.ed-panel):not(#editor-bar):not(#edit-chip) {
   visibility: hidden !important;
 }
 #ui:is(.ui-hidden, .ui-stage) .chat-bubbles,

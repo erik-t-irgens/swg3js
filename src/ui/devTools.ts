@@ -27,18 +27,16 @@ export const NEW_KEPT = 'On this server only its admin can put up something new.
 /** Said to a click on their button while the player is down, or a jump or a shuttle has them. */
 export const TOOLS_WAIT = "The developer tools can't open just now.";
 
-/** What opened the tools: their own key (or the Escape menu's button), or the garage's. */
-export type ToolsKey = 'spawner' | 'datapad';
+/** The windows of the player's own menu that have a key beside the inventory's; a ship's edit page opened from the datapad is the datapad's. */
+const OWN_KEYS: Readonly<Record<string, Action>> = { force: 'skills', datapad: 'datapad', shipedit: 'datapad' };
 
 /**
- * The key that shuts a window of a strip, as a code, '' for none. The tools are shut by the key that opened them and always by
- * their own; the garage's own key shuts it too; Skills has a key beside the inventory's. With the world editor on (`editor`) the
- * inventory's is the only one of them that is read.
+ * The key that shuts a window of a strip, as a code, '' for none. The tools are shut by their own key; Skills and the datapad have a
+ * key each beside the inventory's. With the world editor on (`editor`) the inventory's is the only one of them that is read.
  */
-export function shutKey(window: string, strip: StripName, openedBy: ToolsKey, keys: Keys, editor = false): string {
-  const garage = window === 'garage' || window === 'shipedit';
-  const by: readonly Action[] =
-    strip === 'own' ? (window === 'force' ? ['skills', 'inventory'] : ['inventory']) : strip === 'garage' ? ['datapad'] : openedBy === 'datapad' ? ['datapad', 'spawner'] : garage ? ['spawner', 'datapad'] : ['spawner'];
+export function shutKey(window: string, strip: StripName, keys: Keys, editor = false): string {
+  const own = OWN_KEYS[window];
+  const by: readonly Action[] = strip === 'tools' ? ['spawner'] : own ? [own, 'inventory'] : ['inventory'];
   for (const a of by) {
     if (editor && a !== 'inventory') continue;
     const code = keys[a]?.[0];
@@ -61,8 +59,6 @@ export interface Turn {
 export class Strips {
   /** The strip the window up now hangs on, or the last one did. */
   at: StripName = 'own';
-  /** What opened the tools, or the garage by itself. */
-  by: ToolsKey = 'spawner';
   private own: OwnTab = 'backpack';
   private tool: ToolTab = 'garage';
 
@@ -81,47 +77,27 @@ export class Strips {
     return this.turn('own', 'force', up === 'force' ? 'shut' : up !== null ? 'tab' : 'open');
   }
 
-  /** F8, or the Escape menu's button: the tools on the tab used last; again, whichever tab is up, they shut. */
-  tools(up: string | null): Turn {
-    const here = up !== null && this.at === 'tools';
-    if (!here) this.by = 'spawner';
-    return this.turn('tools', this.tool, here ? 'shut' : 'open');
+  /** B: the datapad, as C is Skills; and again shut, from the edit page of a ship opened there as well. */
+  datapad(up: string | null): Turn {
+    return this.turn('own', 'datapad', up === 'datapad' || (up === 'shipedit' && this.at === 'own') ? 'shut' : up !== null ? 'tab' : 'open');
   }
 
-  /**
-   * B: the garage, a tab of the tools, or by itself where this player has not got them (`tools` false), since nothing else gives a
-   * ride yet. Again it shuts, whichever of the tools' tabs was gone to from there; over tools their own key opened, B goes to the
-   * garage first.
-   */
-  garage(up: string | null, tools: boolean): Turn {
-    const here = this.at === 'own' ? null : up;
-    const shut = here !== null && (this.by === 'datapad' || here === 'garage' || here === 'shipedit');
-    if (!shut) {
-      this.by = 'datapad';
-      this.tool = 'garage';
-    }
-    return this.turn(tools ? 'tools' : 'garage', 'garage', shut ? 'shut' : here !== null ? 'tab' : 'open');
+  /** F8, or the Escape menu's button: the tools on the tab used last; again, whichever tab is up, they shut. */
+  tools(up: string | null): Turn {
+    return this.turn('tools', this.tool, up !== null && this.at === 'tools' ? 'shut' : 'open');
   }
 
   /** A tab of the strip that is up clicked. */
   pick(tab: string): Turn {
     if (this.at === 'own') return this.openOwn(tab as OwnTab);
-    if (this.at === 'tools') this.tool = tab as ToolTab;
-    return this.turn(this.at, tab as ToolTab, 'tab');
+    this.tool = tab as ToolTab;
+    return this.turn('tools', tab as ToolTab, 'tab');
   }
 
   /** A tab of the player's own menu opened by something other than its key: a trainer's Skills, the deeds at your door. */
   openOwn(tab: OwnTab): Turn {
     this.own = tab;
     return this.turn('own', tab, 'tab');
-  }
-
-  /** The tools have gone from under the window `up`: whether it may stay, which the garage's may, by itself. */
-  lost(up: string): boolean {
-    if (up !== 'garage' && up !== 'shipedit') return false;
-    this.at = 'garage';
-    this.by = 'datapad';
-    return true;
   }
 
   /** The next I opens the backpack. */
@@ -135,7 +111,7 @@ const WINDOWS: readonly (readonly [Action, string])[] = [
   ['map', 'The map has no key now.'],
   ['inventory', 'The inventory has no key now.'],
   ['skills', 'Skills has no key now.'],
-  ['datapad', 'The garage has no key now.'],
+  ['datapad', 'The datapad has no key now.'],
   ['journal', 'The journal has no key now.'],
   ['spawner', 'The developer tools have no key now.'],
 ];
@@ -175,7 +151,7 @@ export function firstKeys(keys: Keys, cap: (code: string) => string, tools: bool
     row('block', 'block or rapid fire'),
     row('inventory', 'inventory'),
     row('skills', 'skills'),
-    row('datapad', 'garage'),
+    row('datapad', 'datapad (hold: call a ride)'),
     row('map', 'map'),
     row('hideHud', 'hide the interface'),
     ...(tools ? [row('spawner', 'developer tools')] : []),
