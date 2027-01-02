@@ -33,6 +33,7 @@ import { KeptShadows } from './lamps/keptShadows.ts';
 import { furnitureOn, maskSeen } from './furnitureHost.ts';
 import { beginSkeletonFrame, endSkeletonFrame, installSkeletonOnce } from '../core/skeletonOnce.ts';
 import { setPortalRef, setSharedRef as shareEveryRef, shareRef, unshareRef } from './stencilRef.ts';
+import { doorwayShape, SHUT_INSIDE, SHUT_STREET, standsBefore, STREET_SIDE } from './doorwayFit.ts';
 import { PassScenes } from './passScenes.ts';
 import { GPU } from '../core/gpuSwitch.ts';
 
@@ -121,33 +122,18 @@ export function markActor(o: THREE.Object3D): void {
   });
 }
 
-/**
- * How far a loose doorway's polygon is drawn behind its own plane, as the camera sees it, and how much wider, metres. The
- * buildings the converter marks so (`def.looseDoorways`) have doorways cut up to three times as wide as the openings in the
- * wall, in the wall's own plane or before it: the client draws a wall over the room behind it, but here the depth behind a
- * doorway is reset and the room drawn over whatever the polygon covers, so the pillars between the doors would go out and
- * flicker. Stepped back, the walls stand before the polygon and it shows only where the wall is open. More than the deepest
- * of them needs (a wall two tenths behind the plane, a door leaf three).
- */
-export const LOOSE_DOORWAY = 0.35;
-
 /** The order of what shares one doorway pass on WebGPU, as each mesh's `renderOrder` (`PortalRenderer.passDoorways`). */
 const DOORWAY_RESTORE = 0;
 const DOORWAY_OPEN = 1;
 const DOORWAY_RESET = 2;
 
-/** A doorway's corners moved out from its middle by `by` metres along both of its own directions, so a polygon stepped back still fills its opening from the side. */
-export function widenDoorway(verts: readonly THREE.Vector3[], normal: THREE.Vector3, by: number): number[] {
-  const mid = new THREE.Vector3();
-  for (const v of verts) mid.addScaledVector(v, 1 / verts.length);
-  // Across the opening and up it: every one of these doorways stands upright.
-  const across = new THREE.Vector3(normal.z, 0, -normal.x).normalize();
-  const out: number[] = [];
-  for (const v of verts) {
-    const side = Math.sign((v.x - mid.x) * across.x + (v.z - mid.z) * across.z);
-    out.push(v.x + across.x * side * by, v.y + Math.sign(v.y - mid.y) * by, v.z + across.z * side * by);
-  }
-  return out;
+/** What one doorway is drawn by: its polygon, and the box it is drawn as instead for an eye in the street or in its room, where a wall or a frame stands close behind it (`doorwayFit.ts`). */
+interface DoorwayMeshes {
+  plain: THREE.Mesh;
+  street: THREE.Mesh | null;
+  room: THREE.Mesh | null;
+  /** The sides it is no opening from, and is not drawn for an eye there (`DoorwayFit.shut`). */
+  shut: number;
 }
 
 /**
@@ -162,7 +148,6 @@ export function passesSeeing(mask: number): 'world and rooms' | 'world only' | '
 }
 
 const tmpS = new THREE.Sphere();
-const tmpN = new THREE.Vector3();
 const tmpV = new THREE.Vector3();
 const frustum = new THREE.Frustum();
 const projView = new THREE.Matrix4();
@@ -204,10 +189,12 @@ export class PortalRenderer {
    */
   private readonly shadowProbe = new THREE.PerspectiveCamera(1, 1, 0.001, 0.002);
   private readonly portalMat: THREE.MeshBasicMaterial;
+  /** The same for a doorway drawn as a box, which is seen from its inside alone (`doorwayShape`). */
+  private readonly boxMat: THREE.MeshBasicMaterial;
   private readonly resetMat: THREE.ShaderMaterial;
   private readonly resetQuad: THREE.Mesh;
   private readonly portalStandIn: THREE.Mesh;
-  private readonly portalMeshes = new WeakMap<Building, THREE.Mesh[]>();
+  private readonly portalMeshes = new WeakMap<Building, DoorwayMeshes[]>();
   /** Passes drawn last frame, for the stats overlay. */
   passes = 0;
   /** What each pass of the last frame drew, for the console hook. */
@@ -481,6 +468,8 @@ export class PortalRenderer {
     this.portalMat.stencilZPass = THREE.ReplaceStencilOp;
     this.portalMat.stencilFail = THREE.KeepStencilOp;
     this.portalMat.stencilZFail = THREE.KeepStencilOp;
+    this.boxMat = this.portalMat.clone();
+    this.boxMat.side = THREE.FrontSide;
     // Full-screen triangle at the far plane: resets depth inside the current stencil region. The far plane is
     // depth 1 ordinarily but 0 under reversed depth (`?revz`), where 1 is the NEAR plane: written at 1, this
     // left every later surface failing its test, and the sky's colour showed where the world should be.
@@ -539,11 +528,11 @@ export class PortalRenderer {
     return [this.portalStandIn, this.resetQuad];
   }
 
-  /** The two stand-ins `gpuDoorwayStandIns` makes once, on WebGPU alone. */
+  /** The stand-ins `gpuDoorwayStandIns` makes once, on WebGPU alone. */
   private gpuDoorways: THREE.Mesh[] | null = null;
 
   /**
-   * On WebGPU alone (step 6's fixer): a doorway as `drawPortalsGpu` really draws it, depth tested and not, each on a material
+   * On WebGPU alone (step 6's fixer): a doorway as `drawPortalsGpu` really draws it, depth tested and not, its polygon and its box, each on a material
    * of its own fixed in the draw's stencil and depth state, never drawn. WebGPU keys a pipeline on that state, and the
    * doorways' second material (`portalOpenNoDepth`) is made at its first draw, so neither the plain stand-in (the material
    * as it was made) nor anything a sweep walked built the pipelines the doorways are drawn with; an Effects switch built
@@ -552,8 +541,9 @@ export class PortalRenderer {
    */
   private gpuDoorwayStandIns(): THREE.Mesh[] {
     if (this.gpuDoorways) return this.gpuDoorways;
-    this.gpuDoorways = [true, false].map((depthTest) => {
-      const m = this.portalMat.clone();
+    this.gpuDoorways = [this.portalMat, this.portalMat, this.boxMat, this.boxMat].map((own, i) => {
+      const depthTest = i % 2 === 0;
+      const m = own.clone();
       m.stencilFunc = THREE.EqualStencilFunc;
       m.stencilZPass = THREE.IncrementStencilOp;
       m.stencilFail = THREE.KeepStencilOp;
@@ -631,17 +621,15 @@ export class PortalRenderer {
     shareEveryRef(on, this.materials);
   }
 
-  private meshesFor(b: Building): THREE.Mesh[] {
+  private meshesFor(b: Building): DoorwayMeshes[] {
     let list = this.portalMeshes.get(b);
     if (!list) {
-      const loose = b.model.def.looseDoorways === true;
-      list = b.model.portals.map((p) => {
-        const verts: number[] = loose ? widenDoorway(p.verts, p.normal, LOOSE_DOORWAY) : [];
-        if (!loose) for (const v of p.verts) verts.push(v.x, v.y, v.z);
+      const fit = b.model.doorways;
+      const made = (at: number[], index: number[] | null, m: THREE.Material): THREE.Mesh => {
         const g = new THREE.BufferGeometry();
-        g.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
-        g.setIndex(p.indices);
-        const mesh = new THREE.Mesh(g, this.portalMat);
+        g.setAttribute('position', new THREE.Float32BufferAttribute(at, 3));
+        if (index) g.setIndex(index);
+        const mesh = new THREE.Mesh(g, m);
         // Rendered standalone (no scene), so the world matrix is set by hand and never recomputed.
         mesh.matrixAutoUpdate = false;
         mesh.matrix.copy(b.matrix);
@@ -649,6 +637,12 @@ export class PortalRenderer {
         mesh.frustumCulled = false;
         mesh.layers.enableAll();
         return mesh;
+      };
+      list = b.model.portals.map((p, k) => {
+        const at: number[] = [];
+        for (const v of p.verts) at.push(v.x, v.y, v.z);
+        const box = (back: number, side: number): THREE.Mesh | null => (back > 0 ? made(doorwayShape(p, back, side), null, this.boxMat) : null);
+        return { plain: made(at, p.indices, this.portalMat), street: box(fit?.street[k] ?? 0, STREET_SIDE), room: box(fit?.room[k] ?? 0, -STREET_SIDE), shut: fit?.shut[k] ?? 0 };
       });
       this.portalMeshes.set(b, list);
     }
@@ -680,6 +674,13 @@ export class PortalRenderer {
     }
     m.stencilFuncMask = 0xff;
     m.depthTest = depthTest;
+    // The boxes' the same (`doorwayFit.ts`).
+    const box = this.boxMat;
+    box.stencilFunc = m.stencilFunc;
+    box.stencilRef = m.stencilRef;
+    box.stencilZPass = m.stencilZPass;
+    box.stencilFuncMask = m.stencilFuncMask;
+    box.depthTest = depthTest;
     for (let i = 0; i < n; i++) this.pass('portal', meshes[i], camera, PASS.doorways);
   }
 
@@ -695,15 +696,20 @@ export class PortalRenderer {
    * restore waits for the next building's openings, or for the end of the frame's rooms.
    */
   private drawPortalsGpu(meshes: THREE.Mesh[], n: number, from: number, depthTest: boolean, restore: boolean): void {
-    let m = this.portalMat;
-    if (restore || !depthTest) m = this.portalOpenNoDepth ??= this.portalMat.clone();
-    m.stencilFunc = THREE.EqualStencilFunc;
-    m.stencilRef = restore ? 2 : from;
-    m.stencilZPass = THREE.IncrementStencilOp;
-    m.stencilFuncMask = 0xff;
-    m.depthTest = depthTest;
+    const open = restore || !depthTest;
+    const plain = open ? (this.portalOpenNoDepth ??= this.portalMat.clone()) : this.portalMat;
+    const box = open ? (this.boxOpenNoDepth ??= this.boxMat.clone()) : this.boxMat;
+    for (let i = 0, m = plain; i < 2; i++, m = box) {
+      m.stencilFunc = THREE.EqualStencilFunc;
+      m.stencilRef = restore ? 2 : from;
+      m.stencilZPass = THREE.IncrementStencilOp;
+      m.stencilFuncMask = 0xff;
+      m.depthTest = depthTest;
+    }
     for (let i = 0; i < n; i++) {
       const mesh = meshes[i];
+      // (A box is the one drawn from its inside alone: whichever of its two it wears says so.)
+      const m = (mesh.material as THREE.Material).side === THREE.FrontSide ? box : plain;
       if (mesh.material !== m) mesh.material = m;
       mesh.renderOrder = restore ? DOORWAY_RESTORE : DOORWAY_OPEN;
       this.queueDoorway(mesh);
@@ -712,13 +718,14 @@ export class PortalRenderer {
 
   /** The doorways' material for the draws that test no depth (the restore), on WebGPU alone (`drawPortalsGpu`). */
   private portalOpenNoDepth: THREE.MeshBasicMaterial | null = null;
+  private boxOpenNoDepth: THREE.MeshBasicMaterial | null = null;
 
   /**
    * On WebGPU alone, what the next doorway pass draws: the first `doorwaysQueued` of the root's children, written by index
    * and never through `add` (which would give the meshes a parent and tell everybody); the slots past them hold
    * `noDoorway`, which is never shown. A plain object rather than a group or a scene, so three lights the pass as it lights a
    * mesh drawn alone and as it lit the warm-up's stand-ins (`Lighting.getNode`): with nothing, and with their pipelines. Its
-   * walk of matrices is off, each mesh's own being written by hand (`meshesFor`, `stepBack`).
+   * walk of matrices is off, each mesh's own being written by hand (`meshesFor`).
    */
   private readonly doorwayRoot = new THREE.Object3D();
   private readonly noDoorway = new THREE.Object3D();
@@ -855,37 +862,27 @@ export class PortalRenderer {
   /**
    * The building's exit portals (doors and windows onto the world) that could be on screen: within
    * their range of the camera (`doorRangeOf`, the old fixed 120 m while the door range is off) and with
-   * their sphere in the frustum. Fills the kept `exitList` and answers how many.
+   * their sphere in the frustum. Fills the kept `exitList` with what each is drawn by, for an eye in one of its rooms (`within`)
+   * or in the street, and answers how many.
    */
-  private exitPortals(b: Building, camera: THREE.Camera): number {
+  private exitPortals(b: Building, camera: THREE.Camera, within: boolean): number {
     const out = this.exitList;
     let n = 0;
     if (this.vis.withinReach(b, camera.position, true)) {
       const meshes = this.meshesFor(b);
       const np = b.model.portals.length;
+      const eye = tmpV.copy(camera.position).applyMatrix4(b.inverse);
       for (let k = 0; k < np; k++) {
         if (!this.vis.isExit(b, k) || !this.vis.doorInRange(b, k, camera.position)) continue;
         if (!frustum.intersectsSphere(this.vis.portalSphere(b, k, tmpS))) continue;
-        if (b.model.def.looseDoorways === true) this.stepBack(b, k, meshes[k], camera.position);
-        out[n++] = meshes[k];
+        const d = meshes[k];
+        if ((d.shut & (within ? SHUT_INSIDE : SHUT_STREET)) !== 0) continue;
+        const box = within ? d.room : d.street;
+        // A box is open toward its own side of the doorway alone: seen from the other, over a wall, the polygon is drawn as it is.
+        out[n++] = box !== null && standsBefore(b.model.portals[k], eye, within ? -STREET_SIDE : STREET_SIDE) ? box : d.plain;
       }
     }
     return n;
-  }
-
-  /** A loose doorway's polygon stood `LOOSE_DOORWAY` behind its plane, on the side away from the camera. Makes nothing. */
-  private stepBack(b: Building, k: number, mesh: THREE.Mesh, cam: THREE.Vector3): void {
-    const p = b.model.portals[k];
-    const m = b.matrix.elements;
-    // The plane's normal turned into the world, and which side of the plane the camera is on, by any corner of it.
-    tmpN.copy(p.normal).transformDirection(b.matrix);
-    tmpV.copy(p.verts[0]).applyMatrix4(b.matrix).sub(cam);
-    const back = tmpN.dot(tmpV) > 0 ? LOOSE_DOORWAY : -LOOSE_DOORWAY;
-    const e = mesh.matrix.elements;
-    e[12] = m[12] + tmpN.x * back;
-    e[13] = m[13] + tmpN.y * back;
-    e[14] = m[14] + tmpN.z * back;
-    mesh.matrixWorld.copy(mesh.matrix);
   }
 
   /**
@@ -913,6 +910,25 @@ export class PortalRenderer {
     }
     for (let i = n; i < MAX_BUILDINGS; i++) near[i] = null;
     return n;
+  }
+
+  /**
+   * Whether an eye in the street is known to see nothing of room `cell` of the building that `carrier` stands in (its `host`), or that it is:
+   * none of that building's ways out showed the room when the rooms were last asked. Lamps' glows and flames are drawn with the street and
+   * with every room, so that one in a room nobody sees hung in the open air wherever no wall stood before it: over a roof its room reaches out of,
+   * on a hillside over a bunker. False for an eye in a room, and for a building too far off for its rooms to be asked. Makes nothing.
+   */
+  roomUnseen(carrier: { readonly host?: object }, cell: number): boolean {
+    if (!this.vis.result.valid || this.vis.result.inside !== null || !cullOn('seenRooms')) return false;
+    const house = carrier.host ?? carrier;
+    for (let i = 0; i < MAX_BUILDINGS; i++) {
+      const b = this.near[i];
+      if (b === null) return false;
+      if (b.object !== house) continue;
+      const seen = this.vis.seenOf(b);
+      return seen !== null && cell < seen.length && seen[cell] !== 1;
+    }
+    return false;
   }
 
   /**
@@ -1123,7 +1139,7 @@ export class PortalRenderer {
         if (this.matrixOnce) scene.matrixWorldAutoUpdate = false;
         this.showInterior(view, false);
         if (skipWorld) return;
-        const exits = this.exitPortals(view, camera);
+        const exits = this.exitPortals(view, camera, true);
         if (!exits) return;
         this.drawPortals(this.exitList, exits, camera, 1, true);
         this.resetDepth(2, camera);
@@ -1150,7 +1166,7 @@ export class PortalRenderer {
         const b = this.near[i] as Building;
         // No room of it can be seen through any door on screen: nothing to draw (commit 1c).
         if (seenRooms && !this.vis.anySeen(b)) continue;
-        const doors = this.exitPortals(b, camera);
+        const doors = this.exitPortals(b, camera, false);
         if (!doors) continue;
         this.drawPortals(this.exitList, doors, camera, 1, true);
         this.resetDepth(2, camera);

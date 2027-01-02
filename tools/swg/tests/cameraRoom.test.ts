@@ -38,7 +38,7 @@ const cell = (index: number, min: number[], max: number[], floor?: { v: number[]
 /** A building standing at the origin, unturned. */
 function building(id: string, cells: ReturnType<typeof cell>[]) {
   const matrix = new THREE.Matrix4();
-  return { model: { def: { id, cells } }, template: id, x: 0, z: 0, radius: 20, matrix, inverse: matrix.clone() };
+  return { model: { def: { id, cells } }, template: id, x: 0, z: 0, radius: 20, roomReach: 20, matrix, inverse: matrix.clone() };
 }
 
 const h = await makeStreamer();

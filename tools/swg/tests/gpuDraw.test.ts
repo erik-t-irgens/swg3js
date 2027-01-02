@@ -1201,13 +1201,13 @@ if (process.argv.includes('--alloc')) {
     return s;
   };
   const ray = new THREE.Ray(), at = new THREE.Vector3(), v = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
-  /** How far off along a pixel's ray a polygon stands, or -1 where it does not cover the pixel. */
+  /** How far off along a pixel's ray a polygon stands, or -1 where it does not cover the pixel (a box is there for an eye that sees its faces' fronts alone). */
   const reach = (mesh: THREE.Mesh, dir: THREE.Vector3): number => {
     ray.set(camera.position, dir);
-    const p = mesh.geometry.getAttribute('position'), index = mesh.geometry.getIndex()!;
-    for (let k = 0; k < index.count; k += 3) {
-      for (let c = 0; c < 3; c++) v[c].fromBufferAttribute(p, index.getX(k + c)).applyMatrix4(mesh.matrixWorld);
-      if (ray.intersectTriangle(v[0], v[1], v[2], false, at)) return at.distanceTo(camera.position);
+    const p = mesh.geometry.getAttribute('position'), index = mesh.geometry.getIndex(), front = (mesh.material as THREE.Material).side === THREE.FrontSide;
+    for (let k = 0; k < (index ?? p).count; k += 3) {
+      for (let c = 0; c < 3; c++) v[c].fromBufferAttribute(p, index ? index.getX(k + c) : k + c).applyMatrix4(mesh.matrixWorld);
+      if (ray.intersectTriangle(v[0], v[1], v[2], front, at)) return at.distanceTo(camera.position);
     }
     return -1;
   };
@@ -1283,8 +1283,26 @@ if (process.argv.includes('--alloc')) {
   look(17, -1);
   const kept = frames(true, null, street, 3), slots = kept.portals.doorwayRoot.children;
   ok(alike(kept, three) && slots.length === 8 && slots.every((o: Any) => o === kept.portals.noDoorway && !o.visible), `after three frames the slots are the longest pass's (${slots.length}), and hold no doorway`);
-  const doors = [near, middle, far].flatMap((b) => kept.portals.portalMeshes.get(b).map((m: THREE.Mesh) => [b, m]));
+  const doors = [near, middle, far].flatMap((b) => kept.portals.portalMeshes.get(b).map((d: Any) => [b, d.plain]));
   ok(doors.length === 9 && doors.every(([b, m]: Any) => m.parent === null && m.matrixWorld.equals(b.matrix)), 'a doorway has no parent and stands where its house does');
+
+  // A house two of whose doorways are boxes, their frames standing close behind them (`doorwayFit.ts`): the same calls in the same
+  // order, each of the two kinds on materials of its own, and the same pixels from both renderers, for an eye in the street and in the room.
+  const boxed = house('boxed', 0, 0, [[-5, -3], [-3.5, -1], [0, 1.5], [3, 5]]);
+  for (const p of boxed.model.portals) {
+    p.normal.set(0, 0, -1);
+    p.d = -5;
+  }
+  boxed.model.doorways = { street: Float64Array.of(0.3, 0, 0.2, 0), room: Float64Array.of(0, 0, 0.25, 0), shut: new Uint8Array(4) };
+  const sides = (c: Call): string => c.items.filter((i) => i.is !== 'reset').map((i) => ((i.mesh.material as THREE.Material).side === THREE.FrontSide ? 'box' : 'polygon')).sort().join(' ');
+  for (const [z, toward, view, want] of [[17, -1, null, 'box box polygon polygon'], [0, 1, boxed, 'box polygon polygon polygon']] as const) {
+    look(z, toward);
+    const gpu = frames(true, view, [boxed]), gl = frames(false, view, [boxed]), plain = frames(true, view, [near]);
+    const shown = view ? 2 : 3;
+    ok(said(gpu) === said(plain) && alike(gpu, gl) && count(gpu, shown) >= count(plain, shown) && count(gpu, shown) < count(plain, shown) * 1.1, `a doorway drawn as a box ${view ? 'from the room' : 'from the street'} takes the same calls as its polygon and leaves the same pixels open (${count(plain, shown)}, ${count(gpu, shown)} as boxes)`);
+    const at2 = gpu.calls.findIndex((c: Call) => c.what === 'doorways');
+    ok(sides(gpu.calls[at2]) === want && gpu.calls.filter((c: Call) => c.what === 'doorways').every((c: Call) => sides(c) === want), `and each of them wears its own kind's material in both passes (${want})`);
+  }
 }
 
 // ---------------------------------------------------------------- 5. nothing more made a frame

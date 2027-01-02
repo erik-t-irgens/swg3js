@@ -1,5 +1,5 @@
 // The lamps' frames make nothing, one frame a process, named by its argument. `record`: a world of 1,600 lamps, a quarter of them blinking
-// and another burning, with the eye walking among them, the sun going down and up, the murk drawn and the clock on by a different share of a second each frame,
+// and another burning, one in twenty in a building's rooms, half of which nobody sees, with the eye walking among them, the sun going down and up, the murk drawn and the clock on by a different share of a second each frame,
 // once with a place for all that are in reach and once with a choice to be made. `shadows`: a scene of two thousand things and twelve people, and a house of
 // two hundred pieces, chairs and doors, looked over for seven lamps and a spot that share four lamps' windows (`KeptShadows.look`), somebody always moving, the eye turning and walking, and the
 // windows that show something new drawn in one round (`LampRound.draw`) over a renderer that draws nothing.
@@ -55,9 +55,10 @@ function record(): Path {
     const owner = {};
     owners.push(owner);
     const p = (i * 5) & (POSES - 1);
-    if (i % 4 === 1) l.put(owner, fires[i % 3], px[p] + (i % 11) * 9.3, 4.1, pz[p] - (i % 7) * 8.7, 0.6, true, i % 97 === 0);
-    else l.put(owner, i % 3 ? gold : blue, ((i * 7919) % 16000) - 8000.4, 5 + (i % 13) * 0.7, ((i * 104729) % 16000) - 8000.7, 0.14, true, i % 97 === 0);
+    if (i % 4 === 1) l.put(owner, fires[i % 3], px[p] + (i % 11) * 9.3, 4.1, pz[p] - (i % 7) * 8.7, 0.6, true, i % 19 === 0, 1, 1 + (i % 7));
+    else l.put(owner, i % 3 ? gold : blue, ((i * 7919) % 16000) - 8000.4, 5 + (i % 13) * 0.7, ((i * 104729) % 16000) - 8000.7, 0.14, true, i % 19 === 0, 1, 1 + (i % 7));
   }
+  l.unseen = (_, cell) => (cell & 1) === 1;
   l.air = newAirRecord();
   l.hazeThick = hazeThick;
   MURK.on = true;
