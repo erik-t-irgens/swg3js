@@ -19,7 +19,9 @@
 //     else that moves): its own change in this frame's view space, the view times its last world matrix times its inverse
 //     now times the view's inverse, worked in doubles at the object's refresh (`moverDelta`), an object uniform three writes
 //     only at a full refresh; with the frame it was worked for beside it (`moverStamp`), so the card takes it only on that
-//     frame and a thing that stopped (which three does not refresh) reads as still with nothing written;
+//     frame and a thing that stopped (which three does not refresh) reads as still with nothing written. What is drawn where it
+//     stood is told here too (`moverStood`): a body moved on the physics' sixtieths stands on every other frame of a fast
+//     screen, and its next step is a change from there, never the first move of a thing met afresh;
 //   - **bodies**: the bone pool's previous half (`bonePool.ts`, `patchBones.ts`'s skinning hands in last frame's skinned place
 //     where this output is built), its change from this frame's place turned into view space by the model-view's turn alone;
 //   - **a material that moves its vertices by the clock or the camera** (sway, grass, the wind, the sea's swell and the far
@@ -259,6 +261,8 @@ interface MoverRec {
   prev: THREE.Matrix4 | null;
   /** The frame `now` was taken on. */
   frame: number;
+  /** The last frame it was drawn where it stood, three refreshing nothing of it (`moverStood`): its matrix on that frame was `now`. */
+  stood: number;
   /** It moved between that frame and the one before it (the two taken on consecutive frames). */
   moving: boolean;
   /** Its change in this frame's view space: view × last world × world now⁻¹ × view⁻¹ (made with `prev`). */
@@ -266,7 +270,7 @@ interface MoverRec {
 }
 const movers = new WeakMap<object, MoverRec>();
 /** What a thing the bundles hold still reads: it never moves (`stillMark.ts`), so it keeps no record. */
-const STILL_REC: MoverRec = { now: new THREE.Matrix4(), prev: null, frame: -1, moving: false, w: null };
+const STILL_REC: MoverRec = { now: new THREE.Matrix4(), prev: null, frame: -1, stood: -1, moving: false, w: null };
 
 /** Whether a matrix holds these sixteen numbers, element by element. */
 function same(a: THREE.Matrix4, y: ArrayLike<number>): boolean {
@@ -278,21 +282,22 @@ function same(a: THREE.Matrix4, y: ArrayLike<number>): boolean {
 /**
  * An object's record brought to this frame: taken once a frame, at the first of its refreshes (three refreshes an object in
  * full when its world matrix moved since its last draw, and at its first). Its last frame's matrix is known only where it was
- * taken on the frame before; otherwise (its first frame, the first frame it moves after standing, a frame it comes back after
- * being hidden) it reads as still, never as a jump from where it last stood. Allocates only the first time an object is met.
+ * taken on the frame before, or where it was drawn then and had not moved (`stood`); otherwise (its first frame, a frame it
+ * comes back after being hidden) it reads as still, never as a jump from where it last stood. Allocates only the first time an
+ * object is met.
  */
 function moverRecord(object: Any): MoverRec {
   if (isStill(object)) return STILL_REC;
   const f = frameNo;
   let r = movers.get(object);
   if (r === undefined) {
-    r = { now: new THREE.Matrix4().copy(object.matrixWorld), prev: null, frame: f, moving: false, w: null };
+    r = { now: new THREE.Matrix4().copy(object.matrixWorld), prev: null, frame: f, stood: -1, moving: false, w: null };
     movers.set(object, r);
     MOTION_STATS.records++;
     return r;
   }
   if (r.frame === f) return r;
-  const continuous = r.frame === f - 1;
+  const continuous = r.frame === f - 1 || r.stood === f - 1;
   r.frame = f;
   if (same(r.now, object.matrixWorld.elements)) {
     r.moving = false;
@@ -315,6 +320,19 @@ function moverRecord(object: Any): MoverRec {
     MOTION_STATS.deltas++;
   }
   return r;
+}
+
+/**
+ * A thing drawn into a motion target this frame that three found as it was, and so refreshes in no part or in the shared part
+ * alone: told by the patch at the draw (`patchMotion.ts`), since nothing else does. Three's observer is one for a whole program,
+ * and of all the things a render draws with it only the first is asked its updates on a frame nothing of them moved; left at
+ * that, every other piece of a hull read its next step as still, and was shown last frame's picture from where a wall would have
+ * been. The record is looked up once for a thing's draws of a kind and kept on them. Nothing allocated.
+ */
+export function moverStood(renderObject: Any): void {
+  let r = renderObject.swgMover as MoverRec | null | undefined;
+  if (r === undefined) r = renderObject.swgMover = movers.get(renderObject.object) ?? null;
+  if (r !== null) r.stood = frameNo;
 }
 
 /** The object uniform's update: its change this frame (the identity where it is still). Written into `out`; nothing allocated. */

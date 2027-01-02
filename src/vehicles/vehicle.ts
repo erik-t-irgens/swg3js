@@ -386,6 +386,8 @@ const AIR_DRAG = 0.12;
  */
 const SCRAPE_LEAST = 1;
 const AIR_TAKES = AIR_DRAG * FIXED_DT;
+/** Further than this between two frames (m) a hovering ship was put there and did not go there: the most steps a frame takes (4) at 90 m/s. */
+const DRAWN_ON = 6;
 /**
  * A ship is held short (`heldShort`) when it went less than this share of what it was told to in a step (it meets the thing somewhere
  * along that step, and by the next has none of it left), and its turn waits so many steps before it is turned for one again: the
@@ -973,8 +975,17 @@ export class Vehicle {
   private readonly holdQuat = new THREE.Quaternion();
   /** The speed a held hull is said to move at, for whatever reads `speed` (the camera, the sounds): 0 for a hull held still. */
   private holdSpeed = 0;
-  /** Drawn this frame between the physics' steps and not at its body's place (the race drive's grip handling). */
+  /** Drawn this frame between the physics' steps and not at its body's place (the race drive's grip handling, a hovering ship). */
   between = false;
+  /** The last two places the steps put a hovering ship's body at, how many steps apart, and the step of the later (`drawBetween`). */
+  private readonly stepFrom = new THREE.Vector3();
+  private readonly stepFromQ = new THREE.Quaternion();
+  private readonly stepTo = new THREE.Vector3();
+  private readonly stepToQ = new THREE.Quaternion();
+  private stepsApart = 1;
+  private stepOf = -1;
+  /** It was drawn so on the last frame. */
+  private wasBetween = false;
   /** Whether something holds the hull at a pose of its own (a landing, and later a dock or a carrier). */
   get holding(): boolean {
     return this.holdOn;
@@ -3110,6 +3121,8 @@ export class Vehicle {
     body.setAngvel(tmp2.multiplyScalar(share), true);
     this.pos.set(t.x, t.y, t.z);
     q.copy(r as THREE.Quaternion);
+    // The attitude goes with the hull: the view from a ship in the air is placed by it, and would stand in the cabin as it was held.
+    this.attitude.copy(q);
     this.speed = tmp.dot(fwd.set(0, 0, 1).applyQuaternion(q));
     this.cruise = 0;
     this.endScrape();
@@ -3268,6 +3281,7 @@ export class Vehicle {
     body.setAngvel({ x: 0, y: 0, z: 0 }, true);
     this.attitude.copy(quaternion);
     this.pos.copy(pos);
+    this.between = false;
     // The drawn hull, its rooms and anything framed on it follow at once, not on the next update.
     this.group.position.copy(pos);
     this.group.quaternion.copy(quaternion);
@@ -3339,6 +3353,11 @@ export class Vehicle {
     return out.set(r.x, r.y, r.z, r.w);
   }
 
+  /** The turn it is drawn at: its body's, but where it is drawn between the physics' steps (`between`). For whoever is seated in the picture of it. */
+  drawnTurn(out: THREE.Quaternion): THREE.Quaternion {
+    return this.between ? out.copy(this.group.quaternion) : this.quaternion(out);
+  }
+
   /**
    * Turn a standing hull to face a heading, upright: the body, the flight attitude and the drawn group
    * together. For the moment a vehicle is stood (a ship turned along the room it was spawned in); it is
@@ -3351,6 +3370,7 @@ export class Vehicle {
     this.body.setRotation({ x: q.x, y: q.y, z: q.z, w: q.w }, true);
     this.body.setAngvel(STILL, true);
     this.attitude.copy(q);
+    this.between = false;
     this.group.quaternion.copy(q);
     this.group.updateMatrixWorld(true);
   }
@@ -3401,6 +3421,7 @@ export class Vehicle {
     this.scraped = keptScrape;
     this.keptHit = 0;
     this.keptScrape = false;
+    this.wasBetween = this.between;
     this.between = false;
     this.idle = physics.steps === this.steppedAt;
     this.ran = Math.max(1, physics.steps - this.steppedAt);
@@ -3893,9 +3914,58 @@ export class Vehicle {
       if (HOVER_TUNE.easeCap) this.prevVel.set(lv.x * sc, lv.y, lv.z * sc);
     }
 
-    this.group.position.copy(this.pos);
-    this.group.quaternion.copy(q);
+    if (s.ship) this.drawBetween(physics);
+    else {
+      this.group.position.copy(this.pos);
+      this.group.quaternion.copy(q);
+    }
     this.onUpdate?.(dt, this, drive);
+  }
+
+  /**
+   * A hovering ship drawn between the last two places the physics' steps put its body at. Hovering, lifting off and coming down
+   * its springs and its turn are the engine's, which moves it on whole sixtieths of a second, while in flight it is turned on
+   * every frame; and its pilot's eye is fixed in it. So on a screen faster than sixty the whole world outside the glass stood
+   * still on every other frame and jumped by two frames' worth on the next (0.9 degrees in a turn), which an eye sees as
+   * everything twice. Drawn one step behind, from place to place by the time the steps have left over, it goes evenly at any rate.
+   * `pos` and the body stay the engine's. Not drawn so on the last frame, it begins where it stands.
+   */
+  private drawBetween(physics: Physics): void {
+    const g = this.group;
+    const at = physics.steps;
+    const from = this.stepFrom;
+    const to = this.stepTo;
+    const apart = at - this.stepOf;
+    const dx = this.pos.x - to.x;
+    const dy = this.pos.y - to.y;
+    const dz = this.pos.z - to.z;
+    // Put somewhere else between two frames, or not stepped for longer than a slow frame takes: nothing to go on from.
+    if (!this.wasBetween || apart < 0 || apart > 8 || dx * dx + dy * dy + dz * dz > DRAWN_ON * DRAWN_ON) {
+      from.copy(this.pos);
+      this.stepFromQ.copy(q);
+      to.copy(this.pos);
+      this.stepToQ.copy(q);
+      this.stepsApart = 1;
+    } else if (apart > 0) {
+      from.copy(to);
+      this.stepFromQ.copy(this.stepToQ);
+      to.copy(this.pos);
+      this.stepToQ.copy(q);
+      this.stepsApart = apart;
+    }
+    this.stepOf = at;
+    this.between = true;
+    const k = (this.stepsApart - 1 + physics.behind / FIXED_DT) / this.stepsApart;
+    // (At rest it is left at the very numbers of its body, so nothing of it is taken for moved.)
+    if (k >= 1 || (from.equals(to) && this.stepFromQ.equals(this.stepToQ))) {
+      g.position.copy(to);
+      g.quaternion.copy(this.stepToQ);
+      return;
+    }
+    g.position.x = from.x + (to.x - from.x) * k;
+    g.position.y = from.y + (to.y - from.y) * k;
+    g.position.z = from.z + (to.z - from.z) * k;
+    g.quaternion.copy(this.stepFromQ).slerp(this.stepToQ, k);
   }
 
   /** Who flies this hull by pointing this step, and the last who did, let go of when nobody does. */
@@ -4062,7 +4132,8 @@ export class Vehicle {
     }
     if (!wasAirborne) {
       body.setGravityScale(0, true);
-      this.attitude.copy(q);
+      // On from the turn it was last drawn at, a step behind its body's: taken up in a turn, the view would else jump by that step.
+      this.attitude.copy(this.wasBetween ? this.group.quaternion : q);
       this.stick.set(0, 0);
       this.spin.set(0, 0, 0);
     }

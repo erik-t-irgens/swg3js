@@ -352,10 +352,13 @@ export function lookBehind(h: ShipHand, out: ShipLook, t: ShipFlightTune = SHIP_
 
 /**
  * The seat's view: the hull's own frame, with the head on a neck. It tilts a little toward the horizon as a pilot's does,
- * looks a little into the turn, and is pushed to the outside of it (`h.sway`, metres in the hull's frame, x left).
+ * looks a little into the turn, and is pushed to the outside of it (`h.sway`, metres in the hull's frame, x left). Where the
+ * hands have let the ship go (`flying` false, `restHead`) all three ease back to nothing at the same rates, so the view never
+ * jumps where one flight hands it to the other.
  */
-export function lookFromSeat(h: ShipHand, dt: number, out: ShipLook, t: ShipFlightTune = SHIP_FLIGHT): void {
+export function lookFromSeat(h: ShipHand, dt: number, out: ShipLook, t: ShipFlightTune = SHIP_FLIGHT, flying = true): void {
   const s = h.flight;
+  const look = flying ? t.look : 0;
   axisOf(s.q, 2, nose);
   axisOf(s.q, 1, up);
   axisOf(s.q, 0, left);
@@ -364,7 +367,7 @@ export function lookFromSeat(h: ShipHand, dt: number, out: ShipLook, t: ShipFlig
   unit(set(a2, s.up.x - nose.x * d, s.up.y - nose.y * d, s.up.z - nose.z * d));
   const rolled = Math.atan2(-dot(a2, left), dot(a2, up));
   const most = t.tiltDeg * RAD;
-  const want = most > 0 && Math.abs(rolled) < 1.9 ? most * Math.tanh((rolled * 0.55) / most) : 0;
+  const want = flying && most > 0 && Math.abs(rolled) < 1.9 ? most * Math.tanh((rolled * 0.55) / most) : 0;
   h.neck += (want - h.neck) * (1 - Math.exp(-dt / 0.14));
   // The look is eased in the hull's own frame, so the ship's turning doesn't drag it.
   const m = h.mark;
@@ -372,8 +375,8 @@ export function lookFromSeat(h: ShipHand, dt: number, out: ShipLook, t: ShipFlig
   const mz = dot(m, nose);
   const mx = Math.atan2(dot(m, left), mz);
   const my = Math.atan2(dot(m, up), Math.hypot(dot(m, left), mz));
-  h.peekX += (mx * t.look - h.peekX) * e;
-  h.peekY += (my * t.look - h.peekY) * e;
+  h.peekX += (mx * look - h.peekX) * e;
+  h.peekY += (my * look - h.peekY) * e;
   const tx = Math.tan(clamp(h.peekX, -1, 1));
   const ty = Math.tan(clamp(h.peekY, -1, 1));
   unit(set(out.way, nose.x + left.x * tx + up.x * ty, nose.y + left.y * tx + up.y * ty, nose.z + left.z * tx + up.z * ty));
@@ -381,10 +384,28 @@ export function lookFromSeat(h: ShipHand, dt: number, out: ShipLook, t: ShipFlig
   turn(out.up, nose, h.neck);
   const pull = Math.max(1, h.frame.pull);
   const g = 1 - Math.exp(-dt / 0.16);
+  if (!flying) {
+    h.sway.x -= h.sway.x * g;
+    h.sway.y -= h.sway.y * g;
+    h.sway.z -= h.sway.z * g;
+    return;
+  }
   h.sway.x += (clamp((-dot(s.acc, left) / pull) * t.sway * 1.7, -2 * t.sway, 2 * t.sway) - h.sway.x) * g;
   h.sway.y += (clamp((-dot(s.acc, up) / pull) * t.sway * 0.9, -t.sway, t.sway * 0.7) - h.sway.y) * g;
   h.sway.z += (clamp(-s.burn * t.sway * 0.9, -t.sway, t.sway) - h.sway.z) * g;
 }
+
+/** The view's own frame where the hands do not fly the ship (slow, in a hit's moment): the hull's, at the attitude `q`. */
+export function restHead(h: ShipHand, q: Q4): void {
+  const s = h.flight;
+  s.q.x = q.x;
+  s.q.y = q.y;
+  s.q.z = q.z;
+  s.q.w = q.w;
+  axisOf(q, 1, s.up);
+}
+/** Whether the seat's view still stands off the hull's own frame by anything an eye would see (a tenth of a degree, a millimetre). */
+export const headTurned = (h: ShipHand): boolean => Math.abs(h.neck) + Math.abs(h.peekX) + Math.abs(h.peekY) > 0.0017 || Math.abs(h.sway.x) + Math.abs(h.sway.y) + Math.abs(h.sway.z) > 0.001;
 
 /** The shake, as two small turns of the view (rad, about its own right and up): at the edge of the hull's pull, and on the boost. */
 export function shakeOf(h: ShipHand, dt: number, out: { x: number; y: number }, t: ShipFlightTune = SHIP_FLIGHT): void {
