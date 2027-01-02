@@ -7,6 +7,7 @@ import * as THREE from 'three';
 // (src/core/threeHolds.ts), so the library's upgrade changes nothing a surface looks like.
 import './core/threeHolds.ts';
 import { REVERSED_DEPTH, projectedBehind } from './core/depthMode.ts';
+import { Kept2 } from './core/keptRecords.ts';
 // Which renderer the game draws with, read once at boot (the GPU port's step 3): WebGL unless asked otherwise. The WebGPU
 // side is one dynamic import (`./core/gpu/start.ts`) made by the boot only with the switch at WebGPU.
 import { GPU, readRendererSwitch, type DrawKind } from './core/gpuSwitch.ts';
@@ -35,7 +36,7 @@ import { findRackWeapon, forcedArmsRefusal } from './world/mobiles/arms.ts';
 import { Effects } from './combat/effects';
 import { JediKit } from './combat/jedi';
 import type { ClassId, Kit, KitContext, Living } from './combat/kit';
-import { setViewShake, ThirdPersonCamera, viewShakeAmount } from './core/camera.ts';
+import { setViewShake, ThirdPersonCamera, viewShakeAmount, type FlownView } from './core/camera.ts';
 import { markActor, passesSeeing, PortalRenderer, SHADOW_STRAYS } from './world/portalRender.ts';
 import { cullOn, NARROW_STATS, PORTAL_CULL, type PortalCullTune, type VisBuilding } from './world/portalVis.ts';
 import { ROUTE_KIND, ROUTE_KIND_NAMES, ROUTE_TUNE } from './world/portalCull.ts';
@@ -395,6 +396,9 @@ import { CreatorBar } from './ui/creatorBar';
 import { PlaceBar } from './ui/placeBar.ts';
 import { PLACE_CLOCK_TUNE } from './ui/placeClock.ts';
 import { Menu, keyName, onBindingsChanged, notifyBindingsChanged } from './ui/menu';
+import { closeWords } from './ui/closeWords.ts';
+import { SWAP_CLASS, hangStrip, swapWords, type OwnTab, type ToolTab } from './ui/tabs.ts';
+import { NEW_KEPT, Strips, TOOLS_KEPT, TOOLS_WAIT, firstKeys, keylessWindows, shutKey, toolsHere, type ToolsHere, type Turn } from './ui/devTools.ts';
 import { ShipMenu, type ShipCruise, type ShipStatus } from './ui/shipMenu';
 import { BOARD_TUNE, Docking, boardRow, onPeerHullGone, peerHullGone, peerRooms, setPeerRooms, type BoardState, type CrossSide, type CrossTo, type PeerRooms, type SpotKind } from './space/docking';
 import { CLAMP_TUNE, DOCK_TUNE } from './space/dockingMath';
@@ -406,12 +410,14 @@ import { RACE_OUT, RACE_OVERHEATED, RACE_RACING, RACE_READY, RACE_REPAIRING, STA
 import { TargetFx } from './space/targetFx';
 import { FACTION_COLOR, FACTION_LABEL, shipStanding, type ShipFaction } from './space/factions';
 import { NpcBrain } from './space/npcBrain';
-import { SHIP_FLIGHT, handAway, headTurned, holdOn, leadTurning, lookBehind, lookFromSeat, markAtNose, moveMark, newShipHand, restHead, shakeOf, shipFlightTune, type ShipFlightTune, type ShipLook } from './space/shipHand.ts';
+import { LEAD, SHIP_FLIGHT, handAway, headTurned, holdOn, leadTurningOf, lookBehind, lookFromSeat, markAtNose, moveMarkOf, newShipHand, restHead, shakeOf, shipFlightTune, type ShipFlightTune, type ShipLook } from './space/shipHand.ts';
 import { MOUSE_FLIGHT, aimCursor, circleRadius, coneClamp, flightTune, gunAim, hullRay, insideCircle, moveCursor, ringRadius, stickFromCursor, type Cursor, type FlightStick, type FlightTuneInput } from './space/mouseFlight';
 import { ZONE_TIER } from './space/roster';
 import { fillTaunt, pickLine } from './space/taunts';
 import { componentLine } from './space/shipStats';
 import { TIER_LADDER_TUNE, ladderLine, tuneTierLadder } from './space/tierLadder.ts';
+import { NPC_FIGHT, npcByHand, tuneNpcFight, type NpcFight, type NpcFightInput } from './space/npcTune.ts';
+import { PILOT_HAND } from './space/pilotHand.ts';
 import { END_OF_WAR_TUNE, HULL_NPC_TUNE, NPC_SIDES, endOfWarRows, hullNameOf, npcShipRoute, tuneEndOfWar, tuneHullNpc } from './space/hullNpc.ts';
 import { targetable, type CombatStatus } from './space/shipCombat';
 import type { ShipSpawner } from './ui/npcUi';
@@ -541,7 +547,7 @@ import { LEAVE, shipLeave, shipReach, shipReachAfloat, type HeightBelow, type Re
 import { GARAGE_SHELVES, SHIP_DOUBLES, byShelfOrder, npcShipNames, shelfOf, shipSide } from './vehicles/garageNames.ts';
 import { raceNote, raceRoute } from './vehicles/vehicleKinds.ts';
 import { tuneGrip } from './vehicles/gripDrive.ts';
-import { RACE_BLOCK_MARGIN, easeFovOut, frameRaceView, newCloseInput, newClosePlace, newCloseView, newRaceView, newRaceViewOut, raceBlocked, stepCloseView, raceEyeOf, raceTurnOf, releaseRaceView, steerRaceView, widenRaceView, type CloseWorld, type GripAim, type RaceViewInput } from './vehicles/raceView.ts';
+import { RACE_BLOCK_MARGIN, easeFovOut, frameRaceView, newCloseInput, newClosePlace, newCloseView, newRaceView, newRaceViewOut, raceBlocked, stepCloseViewOf, raceEyeOf, raceTurnOf, releaseRaceView, steerRaceView, widenRaceView, type CloseAsk, type GripAim, type RaceViewInput } from './vehicles/raceView.ts';
 import type { RaceLevels } from './vehicles/raceMath.ts';
 import { RACE_KINDS, corridorCircles, corridorHits, courseLegs, isTrackId, landedTracks, lapLength, legName, readTrackFile, trackInGame, trackSync, tracksPath, type CourseThing, type RaceKind, type TrackDef, type TrackRead } from './race/trackFile.ts';
 import { GATE_STRIDE, bakeGate, gateCorners, headingTurn, turnHeading } from './race/gates.ts';
@@ -737,7 +743,7 @@ import { censusOf, CNT, PASS, PERF, perf, PERF_SWITCHES, PERF_TUNE, PERF_WAIT_MS
 // The race drive's hatch, read before anything spawns or the garage sorts a vehicle: `localStorage['swg.race'] = '0'`
 // starts the session with the pass switched off, so nothing is built differently (src/vehicles/raceTune.ts).
 readRaceHatch(() => (typeof localStorage === 'undefined' ? null : localStorage.getItem('swg.race')));
-// How the player's ship is flown (src/space/shipHand.ts), read once the same way: 'mark' or 'cursor'.
+// How the player's ship is flown (src/space/shipHand.ts), and the computer's fighters with it (src/space/npcTune.ts), read once the same way: 'mark' or 'cursor'.
 if (typeof localStorage !== 'undefined' && localStorage.getItem('swg.ship') === 'mark') SHIP_FLIGHT.handling = 'mark';
 // The landmarks' size rule at load: what this browser remembers of its switch (`landmarksKept`: on or off, as it was last set by hand),
 // read once, before any world is collected; with nothing remembered it is the quality's.
@@ -795,7 +801,8 @@ function mountPrompt(v: import('./vehicles/vehicle').Vehicle, wingsKey: string =
 }
 
 const MOUNT_RANGE = 3.6;
-type InventoryTab = 'backpack' | 'housing' | 'props' | 'wardrobe' | 'appearance' | 'weapons' | 'force';
+/** Where this browser keeps which windows it has been told have no key (`sayKeyless`). */
+const KEYLESS_TOLD = 'swg3js.keylessTold';
 /**
  * What `__debug.send` takes beside a destination: which body walks, the walk whose rows to print,
  * calling the orders off, and the account's own invented numbers. It may be given as the first
@@ -1450,7 +1457,6 @@ class App {
   private characterId = 'human_male';
   private speciesList: SpeciesEntry[] = [];
   private breakFrames = false;
-  private inventoryTab: InventoryTab = 'backpack';
   /** What the character owns, wears and holds, and the one way anything goes on or in hand (the backpack, the give tabs, the console). */
   private readonly equipment: Equipment;
   /** The backpack panel, the inventory's first tab. */
@@ -1471,7 +1477,6 @@ class App {
   private helloTimer = 0;
   /** Said once: a server that keeps a ship's colours to the palettes is sent the nearest of them (`helloShip`). */
   private saidPaintNearer = false;
-  private spawnerTab: 'garage' | 'npcs' = 'garage';
   private weapons: WeaponCatalogue | null = null;
   private readonly fade: HTMLElement;
   private readonly death: HTMLElement;
@@ -1782,6 +1787,8 @@ class App {
   private dance: string | null = null;
   /** The ship the pilot's guns lead (Tab cycles the ships ahead), and this frame's lead point and the way to aim for it. */
   private shipTarget: Vehicle | null = null;
+  /** The middle of a ship aimed at or marked, for this frame: its `pos` is its underside. */
+  private readonly shipMid = new THREE.Vector3();
   private readonly shipLead = new THREE.Vector3();
   private readonly shipAim = new THREE.Vector3();
   private shipLeadValid = false;
@@ -1799,7 +1806,7 @@ class App {
    */
   private readonly shipHand = newShipHand();
   private readonly shipLook: ShipLook = { way: { x: 0, y: 0, z: 1 }, up: { x: 0, y: 1, z: 0 } };
-  private readonly shipShake = { x: 0, y: 0 };
+  private readonly shipShake = new Kept2();
   private readonly shipBehind = new THREE.Quaternion();
   private readonly shipSeat = new THREE.Quaternion();
   private readonly shipLookM = new THREE.Matrix4();
@@ -3028,7 +3035,8 @@ class App {
       ledger: (what, item) => this.tradeLedger?.(what, { kind: item.kind, id: item.id, got: item.got, thing: item.thing }),
       // A second of an item is refused only where a server holds this character and is one from
       // before things had names: it would fold the second into the first and the copy would be lost.
-      refuseAnother: () => (this.net.session.authority === 'server' && this.net.session.itemsVersion < ITEMS_NAMED ? OLD_SERVER_WORDS : ''),
+      // Nor where the server gives things to its admin alone.
+      refuseAnother: () => (this.net.session.authority === 'server' && this.net.session.itemsVersion < ITEMS_NAMED ? OLD_SERVER_WORDS : this.toolsHere() === 'kept' ? TOOLS_KEPT : ''),
       // A thing's colours go to the server that holds them, paced by the equipment; a server from before
       // things had colours has nowhere to put one, and `Trade.noteTint` says so by sending nothing.
       noteTint: (thing, tint, at) => tradeNow()?.noteTint(thing, tint, at) ?? false,
@@ -3053,7 +3061,6 @@ class App {
     this.forceUi = new ForceUi(this.ui);
     // The backpack: a double-click uses an item, Destroy (twice) destroys it; its tabs swap the inventory's panels.
     this.backpack = new BackpackUi(this.ui);
-    this.backpack.onTab = (id) => this.toggleInventory(id as InventoryTab);
     this.backpack.onUse = (key, hand) => void this.useItem(key, hand);
     this.backpack.onDestroy = (key) => void this.destroyItem(key);
     this.forceUi.loadout = [...DEFAULT_LOADOUT];
@@ -3093,7 +3100,6 @@ class App {
     // others see the nearest colours of the hull's own palette instead.
     this.net.session.onClaimed(() => this.sayPaintNearer(this.helloShipDef()));
     this.vehiclesUi.onEdit = (def) => this.openShipEdit(def);
-    this.shipEdit.onTab = (id) => this.toggleSpawner(id as 'garage' | 'npcs');
     // A fit changed in the last 300 ms is written before the page goes.
     window.addEventListener('beforeunload', () => this.flushFits());
     // Docking reads the world only (its pack, what it places and what its dock effects play), and is
@@ -3434,7 +3440,6 @@ class App {
     this.terminalUi.onShipTrip = (id) => this.takeShipTrip(id);
     // Housing: the deeds a character owns, and the ghost of a building being put down.
     this.housingUi = new HousingUi(this.ui);
-    this.housingUi.onTab = (id) => this.toggleInventory(id as InventoryTab);
     this.housingUi.onPlace = (id) => {
       void this.startPlacingBuilding({ deed: id }).then((why) => {
         if (why) this.messages.system(why);
@@ -3445,7 +3450,6 @@ class App {
     // The props: every one in the game, listed and put down by the same hand a building is.
     this.props = new PropCatalogue(import.meta.env.BASE_URL);
     this.propsUi = new PropsUi(this.ui);
-    this.propsUi.onTab = (id) => this.toggleInventory(id as InventoryTab);
     this.propsUi.onPlace = (id) => {
       void this.startPlacingProp(id).then((why) => {
         if (why) this.messages.system(why);
@@ -3552,7 +3556,6 @@ class App {
     void loadDeeds(import.meta.env.BASE_URL);
     this.npcUi = new NpcUi(this.ui);
     this.appearanceUi = new AppearanceUi(this.ui, () => this.saveAppearance());
-    this.appearanceUi.onTab = (id) => this.toggleInventory(id as InventoryTab);
     // A hairstyle goes on the way every worn piece does: loaded hidden, coloured, compiled, then shown.
     this.appearanceUi.onHair = (id) => this.wearHairPrepared(id);
     // The Walk row (wave 2b): the gait in force, a pick worn and kept (`setGait`), and the gait's forward walk on the
@@ -3584,18 +3587,14 @@ class App {
     // guard is the game's to make: the trade window and the debug menu hold the mouse without
     // joining `anyPanelOpen`, so a panel closing under one of those must leave the pointer alone.
     for (const panel of [this.backpack, this.wardrobe, this.appearanceUi, this.weaponsUi, this.forceUi, this.vehiclesUi, this.npcUi, this.shipEdit, this.housingUi, this.propsUi]) panel.onClose = () => this.handBackMouse();
-    // The tabs: a click on the other tab of a panel swaps to it, the key toggles whichever was last open.
-    this.wardrobe.onTab = (id) => this.toggleInventory(id as InventoryTab);
+    // The tabs: a click on another tab of the strip a window hangs on swaps to it, the key toggles whichever was last open.
+    for (const panel of [this.backpack, this.wardrobe, this.appearanceUi, this.weaponsUi, this.forceUi, this.vehiclesUi, this.npcUi, this.shipEdit, this.housingUi, this.propsUi]) panel.onTab = (id) => this.pickTab(id);
     // The Clothes (give) tab dresses through the equipment: the game's slots, the compile before the
     // piece shows, and in the world the piece given. In the creator nothing is given (no record).
     this.wardrobe.onWear = (id) => this.equipment.wear(id, { give: true, force: true }).then((note) => !/cannot|not in|no wardrobe|single model|dropped|could not/.test(note));
     // The give tab's "Give another": a second copy of the piece into the backpack, a thing of its own.
     this.wardrobe.onGiveAnother = (id) => this.equipment.giveAnother('wear', id) || 'another is in the backpack';
     this.wardrobe.onRemove = (parts) => this.equipment.takeOffParts(parts);
-    this.weaponsUi.onTab = (id) => this.toggleInventory(id as InventoryTab);
-    this.forceUi.onTab = (id) => this.toggleInventory(id as InventoryTab);
-    this.vehiclesUi.onTab = (id) => this.toggleSpawner(id as 'garage' | 'npcs');
-    this.npcUi.onTab = (id) => this.toggleSpawner(id as 'garage' | 'npcs');
     // Kept as a promise: the equipment waits on it (a weapon restored at play() before the rack is in).
     this.weaponsLoaded = WeaponCatalogue.load(import.meta.env.BASE_URL);
     void this.weaponsLoaded.then((c) => {
@@ -9066,9 +9065,11 @@ class App {
        * (side, formation, members: type, tier, state, target, shields/armour/hull, shots, hits, distance, ready, paused),
        * NPC bolts in the air, the programs, the portal set's and the cascades' sizes (`materials`, the leak check), and
        * `ms: { think, physics }`. `{ patrols: false }` stops the patrols streaming in, `{ passive: true }` every NPC's fire,
-       * `{ clear: true }` takes every NPC ship away, the hulls stood for a side among them.
+       * `{ clear: true }` takes every NPC ship away, the hulls stood for a side among them. `{ flight: 'hand' | 'stick' | 'mine' }`
+       * has their fighters fly by your new flight, by their old stick, or as you do; `{ fight: true }` and `{ fight: { ... } }`
+       * the numbers that make them hard or easy in it.
        */
-      npcShips: (opts: { patrols?: boolean; passive?: boolean; clear?: boolean; ladder?: true | Parameters<typeof tuneTierLadder>[0]; hulls?: true | Partial<typeof HULL_NPC_TUNE>; endOfWar?: true | Partial<typeof END_OF_WAR_TUNE> } = {}) => {
+      npcShips: (opts: { patrols?: boolean; passive?: boolean; clear?: boolean; flight?: NpcFight['flight']; fight?: true | NpcFightInput; ladder?: true | Parameters<typeof tuneTierLadder>[0]; hulls?: true | Partial<typeof HULL_NPC_TUNE>; endOfWar?: true | Partial<typeof END_OF_WAR_TUNE> } = {}) => {
         // The End of War's ships in the NPC tab (src/space/hullNpc.ts): `{ endOfWar: true }` prints their tier and the
         // list, `{ endOfWar: { tier: 7 } }` moves the tier they are stood at; the next one stood takes it.
         if (opts.endOfWar) {
@@ -9076,6 +9077,15 @@ class App {
           const g = this.garage ?? this.world.garage;
           const rows = endOfWarRows(this.world.ships.data?.endOfWar() ?? [], g ? new Set(g.vehicles.filter((d) => d.source === 'ship').map((d) => d.id)) : null);
           return { endOfWar: { ...END_OF_WAR_TUNE }, ships: rows.map((r) => `${r.name} (${r.id}, ${r.faction}, on ${r.hull})${r.ok ? '' : `: ${r.why}`}`), note: 'tier: the tier of their own they are stood at, read through the ladder above 5; the next one stood' };
+        }
+        // By which flight their fighters fly and how hard they are to fight (src/space/npcTune.ts): `{ flight: 'hand' | 'stick' |
+        // 'mine' }`, `{ fight: true }` prints the numbers, an object moves them. All of it reaches the ships in the air but a long
+        // fighter's class, which is made when it is stood.
+        if (opts.flight !== undefined || opts.fight) {
+          if (opts.flight === 'mine' || opts.flight === 'hand' || opts.flight === 'stick') NPC_FIGHT.flight = opts.flight;
+          else if (opts.flight !== undefined) return `npcShips: flight '${String(opts.flight)}' is none of mine, hand, stick`;
+          if (opts.fight && opts.fight !== true) tuneNpcFight(opts.fight);
+          return { flight: NPC_FIGHT.flight, byYourHand: npcByHand(), fight: JSON.parse(JSON.stringify({ tough: NPC_FIGHT.tough, pause: NPC_FIGHT.pause, shooters: NPC_FIGHT.shooters, letGo: NPC_FIGHT.letGo, chased: NPC_FIGHT.chased, hand: PILOT_HAND })), note: 'the fight is theirs in the new flight alone; by the stick they are as they were' };
         }
         // Tiers 6 to 10 (SOE's families from publish 55 on): `{ ladder: true }` prints the ladder, an object moves it. The
         // skill reaches every pilot in the air at once (the brain reads it at each think); a ship's fit and its strength
@@ -13717,6 +13727,13 @@ class App {
     }
 
     this.select = new CharacterSelect(this.ui);
+    // What shows a key of a window, told again on a rebind and never in a frame: the first screen's line, and the window up now.
+    this.drawFirstKeys();
+    onBindingsChanged(() => {
+      this.keysMoved = true;
+      this.drawFirstKeys();
+      this.dressStrip();
+    });
     this.select.backdrop.picture = (world) => this.loadingScreen.pictureOf(PLANETS.find((p) => p.id === world) ?? null);
     // The select screen's figure is the player's own rig, put in the character's species, look and
     // clothes by the very steps `play` takes, so Play finds all of it already loaded. One at a time:
@@ -13781,8 +13798,8 @@ class App {
       this.select.show(loadCharacters());
     };
     this.creatorBar.onTab = (id) => this.showCreatorTab(id);
-    // No class is chosen in the creator any more (the port's pass 1): a new character is made with the Jedi kit, and C
-    // still switches the kit for testing.
+    // No class is chosen in the creator any more (the port's pass 1): a new character is made with the Jedi kit, and the
+    // developer's tools still switch the kit for testing.
     this.creatorBar.onCreate = (name, planet) => void this.finishCreation(name, NEW_CHARACTER_KIT, planet).catch((err) => console.warn('creator', err));
     this.menu = new Menu(this.ui, this.input, this.settings);
     draggable(this.menu.root, '.menu-panel', '.menu-nav', 'menu');
@@ -13816,6 +13833,27 @@ class App {
       this.menuClosedAt = performance.now();
       this.menu.hide();
       this.debugMenu.show();
+    };
+    // The developer's tools, from the same menu: on a Mac their key is a media key unless Fn is held with it.
+    this.menu.toolsHere = () => this.toolsHere() === 'yes';
+    this.menu.onTools = () => {
+      // With nothing to open the game goes on, as it does for Resume: a server may have taken the tools away since the button was drawn.
+      const here = this.toolsHere();
+      if (here !== 'yes' || this.dying || this.windowsWait()) {
+        this.resume();
+        this.messages.system(here === 'kept' ? TOOLS_KEPT : TOOLS_WAIT);
+        return;
+      }
+      this.menuClosedAt = performance.now();
+      this.menu.hide();
+      this.toggleTools();
+    };
+    // A server may keep them to its admin, which is known once it has answered and over once its line is gone.
+    this.net.session.onClaimed(() => this.toolsMoved());
+    const toolsStatusWas = this.net.onStatus;
+    this.net.onStatus = (status, detail) => {
+      toolsStatusWas(status, detail);
+      if (status !== 'online') this.toolsMoved();
     };
     // The menu's own clicks, from the game's interface table.
     this.menu.onUiSound = (action) => void this.audio.ui.play(action);
@@ -14698,6 +14736,9 @@ class App {
       case 'mobileCap':
       case 'mobileAnimRange':
         this.world.setMobileDetail(S.mobileCap, S.mobileAnimRange);
+        break;
+      case 'devTools':
+        this.toolsMoved();
         break;
       case 'difficulty':
         // Numbers on bodies already standing: nothing is stood again and nothing compiles.
@@ -15852,6 +15893,8 @@ class App {
    * decal); and the ground's switches say so where this world's ground is not drawn the way the air's variant needs.
    */
   private volKnobState(key: string): { note?: string; off?: string; hide?: boolean } | null {
+    // The developer's tools' switch, which a server's own word stands over.
+    if (key === 'devTools') return this.toolsHere() === 'kept' ? { off: 'this server keeps them to its admin' } : null;
     // WebGPU's edge smoothing (pass 1, wave 6) has no row on WebGL, whose edges are the FXAA row's.
     if (!GPU.webgpu && key === 'smoothing') return { hide: true };
     // The Sky row (pass 2, wave 1, `src/sky/skyMode.ts`): WebGPU's alone, taken at the next start of the game; and our sky's haze
@@ -16109,12 +16152,13 @@ class App {
   private holoSeat = -1;
   /** The map's reach now, easing toward what the seat wants. */
   private holoReach = 0;
-  /** The frame's own step, kept for the drawing after the world's. */
-  private holoDt = 0;
   private holoCity = '';
   /** This world's outlines and services as the minimap was last given them, turned into the game's frame once its centre is known. */
   private holoShown: ReturnType<typeof minimapPlacesOf> | null = null;
-  private holoShownAt = '';
+  private readonly holoShownAt = { stamp: 0, pack: '', x: 0.5, z: 0.5 };
+  /** What the slots' marks and keys were last made from: each slot's name and the code it is bound to. */
+  private readonly holoSlotOf: string[] = [];
+  private readonly holoSlotCode: string[] = [];
   /** Whoever is marked on the map on foot, gathered a few times a second and followed every frame. */
   private readonly holoFriends: Living[] = [];
   private readonly holoHostiles: Living[] = [];
@@ -16128,7 +16172,7 @@ class App {
   private readonly holoTargetTurn = new THREE.Quaternion();
   private readonly holoUp = new THREE.Vector3();
   private readonly holoBox = { x: 0, z: 0, hx: 0, hz: 0, cos: 1, sin: 0, top: 0, room: false };
-  private readonly holoGround: GroundRead = (x, z) => this.world.groundIfCached(x, z);
+  private readonly holoGround: GroundRead = (q) => this.world.groundInto(q);
   /** What stands in a square just read: a house by its own shape where its model is loaded, and what is not as a block on the land. */
   private readonly holoBoxes: BoxesRead = (x0, z0, x1, z1, visit) => {
     const H = this.holoHouses;
@@ -16238,8 +16282,12 @@ class App {
     V.slotIcons.length = slots.length;
     V.slotKeys.length = slots.length;
     for (let i = 0; i < slots.length; i++) {
+      const code = (this.input.bindings as Record<string, string[] | undefined>)[`slot${slots[i].key}`]?.[0] ?? '';
+      if (this.holoSlotOf[i] === slots[i].name && this.holoSlotCode[i] === code && V.slotKeys[i]) continue;
+      this.holoSlotOf[i] = slots[i].name;
+      this.holoSlotCode[i] = code;
       V.slotIcons[i] = glyphFor(slots[i].name);
-      V.slotKeys[i] = keyLabel((this.input.bindings as Record<string, string[] | undefined>)[`slot${slots[i].key}`]?.[0] ?? '');
+      V.slotKeys[i] = keyLabel(code);
     }
     this.placeHolo();
   }
@@ -16248,14 +16296,18 @@ class App {
   private placeHolo(): void {
     const V = this.holo.view;
     const c = this.world.layoutCenter;
-    const key = this.holoShown && c ? `${this.placesShownStamp} ${this.packHere(this.world.planet)} ${c.x} ${c.z}` : '';
-    if (key === this.holoShownAt) return;
-    this.holoShownAt = key;
-    if (!key || !this.holoShown || !c) {
+    const was = this.holoShownAt;
+    const pack = this.holoShown && c ? this.packHere(this.world.planet) : '';
+    if (pack === was.pack && (!c || !pack || (was.stamp === this.placesShownStamp && was.x === c.x && was.z === c.z))) return;
+    was.pack = pack;
+    was.stamp = this.placesShownStamp;
+    if (!pack || !this.holoShown || !c) {
       V.outlines = [];
       V.placeN = 0;
       return;
     }
+    was.x = c.x;
+    was.z = c.z;
     V.outlines = this.holoShown.outlines.map((o) => ({ pts: outlinePoints(o.shape, c.x, c.z), bad: o.bad }));
     V.places = servicePlaces(this.holoShown.services, c.x, c.z);
     V.placeN = V.places.length / PLACE_STRIDE;
@@ -16290,7 +16342,8 @@ class App {
     // A gun that strays, heats or is loaded says so itself, where the kit's guns do.
     gunReading(V, (this.kit as Kit & { sight?(): GunReading | null }).sight?.() ?? null, p.aiming ? 0 : 7, window.innerHeight);
     V.scoped = this.cam.scoped;
-    V.range = V.scoped ? this.scopeRange() : Number.NaN;
+    V.range = Number.NaN;
+    if (V.scoped) V.range = this.scopeRange();
     V.focal = window.innerHeight / 2 / Math.tan((this.cam.camera.fov * Math.PI) / 360);
     V.charge = this.kit.charge?.() ?? 0;
   }
@@ -16350,7 +16403,7 @@ class App {
     const S = this.settings;
     const p = this.player;
     const planet = this.world.planet;
-    this.holoDt = dt;
+    this.holo.seconds = dt;
     const seat = !craft ? SEAT_FOOT : craft.spec.ship ? SEAT_SHIP : SEAT_RIDE;
     if (seat !== this.holoSeat) {
       this.holoSeat = seat;
@@ -16366,13 +16419,16 @@ class App {
     V.facing = craft ? craft.heading : p.heading;
     V.heading = craft ? craft.heading : Math.atan2(-eye[8], -eye[10]);
     V.hp = Math.max(0, p.hp / Math.max(1, p.maxHp));
-    V.stamina = p.loco.on ? p.loco.stamina.value / Math.max(1, p.staminaPool) : Number.NaN;
+    // (What may have no number is written as none first and then written over: chosen between, each is a number made.)
+    V.stamina = V.breath = V.locX = V.locZ = Number.NaN;
+    if (p.loco.on) V.stamina = p.loco.stamina.value / Math.max(1, p.staminaPool);
     V.tired = p.loco.on && p.loco.stamina.tired;
-    V.breath = p.breath ? p.breath.value / Math.max(1e-6, p.breath.max) : Number.NaN;
+    if (p.breath) V.breath = p.breath.value / Math.max(1e-6, p.breath.max);
     V.kit = this.kit;
     this.holdHolo();
     V.hookGround = p.grapple.mark.kind === 'terrain';
-    V.rope = p.grapple.attached || p.grapple.holding ? p.grapple.rope.length : 0;
+    V.rope = 0;
+    if (p.grapple.attached || p.grapple.holding) V.rope = p.grapple.rope.length;
 
     // Whoever the crosshair is on, as the plates pick them (`Nameplates.looking`).
     const who = this.plates.looking as Living | null;
@@ -16409,7 +16465,8 @@ class App {
     }
     const readable = V.ground && S.hudMinimap;
     if (!this.holoReach) this.holoReach = want;
-    if (readable) L.step(V.x, V.z, want >= L.reach || this.holoReach < want * 1.05 ? want : L.reach, dt, this.holoGround, this.holoBoxes);
+    L.dt = dt;
+    if (readable) L.from(V.x, V.z, want >= L.reach || this.holoReach < want * 1.05 ? want : L.reach).step(this.holoGround, this.holoBoxes);
     if (readable) this.holoHouses.step();
     const to = readable && L.version && L.reach < want ? L.reach : want;
     this.holoReach += (to - this.holoReach) * (1 - Math.exp(-dt / 0.3));
@@ -16417,8 +16474,10 @@ class App {
     V.reach = this.holoReach;
     const c = this.world.layoutCenter;
     const loc = this.mapPlace();
-    V.locX = V.ground ? gameToRawX(c ? c.x : 0, loc.x) : Number.NaN;
-    V.locZ = V.ground ? gameToRawZ(c ? c.z : 0, loc.z) : Number.NaN;
+    if (V.ground) {
+      V.locX = gameToRawX(c ? c.x : 0, loc.x);
+      V.locZ = gameToRawZ(c ? c.z : 0, loc.z);
+    }
     V.planet = planet?.name ?? '';
     V.region = 'Outer Rim';
     V.city = V.ground ? this.holoCity : '';
@@ -16467,8 +16526,10 @@ class App {
     V.hull = fight ? fight.hull : v.maxHp > 0 ? Math.max(0, v.hp / v.maxHp) : 1;
     const stats = v.combat?.stats;
     for (let i = 0; i < 2; i++) {
-      V.shield[i] = fight && stats && (stats.shieldMax[i] ?? 0) > 0 ? fight.shield[i] : Number.NaN;
-      V.armour[i] = fight && stats && (stats.armourMax[i] ?? 0) > 0 ? fight.armour[i] : Number.NaN;
+      V.shield[i] = V.armour[i] = Number.NaN;
+      if (!fight || !stats) continue;
+      if ((stats.shieldMax[i] ?? 0) > 0) V.shield[i] = fight.shield[i];
+      if ((stats.armourMax[i] ?? 0) > 0) V.armour[i] = fight.armour[i];
     }
     if (!flying && !racing) {
       // Landed, or riding something with neither display of its own: the hull's plain numbers.
@@ -16477,16 +16538,20 @@ class App {
       V.top = v.spec.maxSpeed * over;
       V.most = Math.max(V.top, v.spec.boostSpeed * over);
       V.boosting = v.boosting;
-      V.boost = v.spec.boost === 'none' ? Number.NaN : v.spec.boost === 'heat' && HUD_WIRING.heatIsHeadroom ? 1 - v.meter : v.meter;
+      V.boost = v.meter;
+      if (v.spec.boost === 'none') V.boost = Number.NaN;
+      else if (v.spec.boost === 'heat' && HUD_WIRING.heatIsHeadroom) V.boost = 1 - v.meter;
     } else {
       V.speed = fv.speed;
       V.top = fv.topSpeed;
       V.most = Math.max(fv.topSpeed, fv.fullSpeed > 0 ? fv.fullSpeed : fv.boostTop);
       V.boosting = fv.boosting;
-      V.boost = fv.hasBooster ? fv.boostShare : Number.NaN;
+      V.boost = Number.NaN;
+      if (fv.hasBooster) V.boost = fv.boostShare;
     }
     // The race drive counts what coolness is left; the gauge shows the heat there is.
-    V.engineHeat = racing ? 1 - Math.max(0, Math.min(1, fv.heat)) : Number.NaN;
+    V.engineHeat = Number.NaN;
+    if (racing) V.engineHeat = 1 - Math.max(0, Math.min(1, fv.heat));
     V.locked = racing ? fv.raceWord === RACE_OVERHEATED : false;
     V.state = racing ? RACE_STATE[fv.raceWord] ?? '' : flying ? WING_STATE[fv.wings] ?? '' : '';
     V.stateBad = racing ? RACE_BAD[fv.raceWord] ?? false : false;
@@ -16508,10 +16573,12 @@ class App {
       for (const s of this.world.ships.list) {
         const o = s.vehicle;
         if (o === v || o.destroyed || o.ghosted) continue;
-        const far = Math.hypot(o.pos.x - v.pos.x, o.pos.z - v.pos.z);
+        const dx = o.pos.x - v.pos.x;
+        const dz = o.pos.z - v.pos.z;
         const picked = o === this.shipTarget;
-        if (far > V.reach && !picked) continue;
-        addDot(V, o.pos.x, o.pos.y, o.pos.z, this.shipHostileToPilot(v, o) ? DOT_FOE : shipStanding(s.faction) === 'friend' ? DOT_FRIEND : DOT_OTHER, picked);
+        if (dx * dx + dz * dz > V.reach * V.reach && !picked) continue;
+        const at = o.middle(this.shipMid);
+        addDot(V, at.x, at.y, at.z, this.shipHostileToPilot(v, o) ? DOT_FOE : shipStanding(s.faction) === 'friend' ? DOT_FRIEND : DOT_OTHER, picked);
       }
     } else if (racing && this.raceRun?.live) {
       for (const o of this.world.vehicles) if (o !== v && o.race && !o.destroyed && !o.disposed) addDot(V, o.pos.x, o.pos.y, o.pos.z, DOT_RIDER, false);
@@ -16536,7 +16603,9 @@ class App {
       const q = this.gateShapes;
       V.gateX = (q[g] + q[g + 3]) / 2;
       V.gateZ = (q[g + 2] + q[g + 5]) / 2;
-      V.gateHalf = Math.hypot(q[g + 3] - q[g], q[g + 5] - q[g + 2]) / 2;
+      const dx = q[g + 3] - q[g];
+      const dz = q[g + 5] - q[g + 2];
+      V.gateHalf = Math.sqrt(dx * dx + dz * dz) / 2;
     } else V.gateX = Number.NaN;
   }
 
@@ -17005,7 +17074,7 @@ class App {
     // A race run's gates ahead and its block, or a track's gates while it is laid or edited on the dev server.
     this.drawRace();
     this.shipHud.draw();
-    if (holo) this.holo.draw(this.cam.camera, window.innerWidth, window.innerHeight, this.holoDt);
+    if (holo) this.holo.draw(this.cam.camera, window.innerWidth, window.innerHeight);
     this.feedback.draw();
     if (this.cullShow) this.drawCullRects(o);
     // The world editor's aim, its ghost's box and the box of what the aim rests on.
@@ -17480,12 +17549,12 @@ class App {
       : 'the creature and NPC catalogue has not landed yet';
     out.weapons = this.weapons ? this.weapons.weapons.filter((w) => w.ours).map((w) => `${w.name ?? w.id} (${w.id})`) : 'the rack has not loaded yet';
     const g = this.garage ?? this.world.garage;
-    out.mounts = g ? g.vehicles.filter((d) => d.ours).map((d) => `${d.label} (${d.id})`) : 'the garage has not loaded yet: open the spawner (B) once';
+    out.mounts = g ? g.vehicles.filter((d) => d.ours).map((d) => `${d.label} (${d.id})`) : 'the garage has not loaded yet: open it once';
     const deeds = allDeeds();
     out.houses = deeds.length ? deeds.filter((d) => d.id.startsWith('ours_')).map((d) => `${d.name} (${d.id})`) : 'the deeds have not landed yet: open the Housing tab once';
     const combat = this.world.ships.data;
     out.endOfWar = !combat ? 'the NPC ship types (ships/combat.json) have not landed yet' : endOfWarRows(combat.endOfWar(), g ? new Set(g.vehicles.filter((d) => d.source === 'ship').map((d) => d.id)) : null).map((r) => `${r.name} (${r.id}, ${r.faction}, on ${r.hull})${r.ok ? '' : `: ${r.why}`}`);
-    out.npcHulls = g ? g.vehicles.filter((d) => d.npc).map((d) => d.id) : 'the garage has not loaded yet: open the spawner (B) once';
+    out.npcHulls = g ? g.vehicles.filter((d) => d.npc).map((d) => d.id) : 'the garage has not loaded yet: open it once';
     return out;
   }
 
@@ -17532,13 +17601,13 @@ class App {
       if (g.late.creatures !== undefined) packs.push({ name: 'creatures', stamp: g.late.creatures });
       if (g.late.ships !== undefined) packs.push({ name: 'ships', stamp: g.late.ships });
       menus.garage = garageProduct(g.vehicles.map((v) => v.id));
-    } else notYet('garage', 'the garage has not loaded yet: open the spawner (B) once');
+    } else notYet('garage', 'the garage has not loaded yet: open it once');
     const combat = this.world.ships.data;
     if (combat) packs.push({ name: 'ships/combat.json', stamp: combat.file.late ?? null });
     // The hull is asked of the garage's own list, so only once the garage has loaded; the tier 10 type of the NPC types
     // once their one fetch has answered, and a fetch that answered with no file is the menu not showing them (which
     // `missing` names when the ships pack says the late files were in the mount), never a menu not yet asked.
-    if (!g) notYet('ships', `the garage has not loaded yet: open the spawner (B) once${combat ? ` (the NPC types are in: ${combat.file.types.some((t) => t.id === LATE_THINGS.npcType) ? LATE_THINGS.npcType : `no ${LATE_THINGS.npcType}`})` : ''}`);
+    if (!g) notYet('ships', `the garage has not loaded yet: open it once${combat ? ` (the NPC types are in: ${combat.file.types.some((t) => t.id === LATE_THINGS.npcType) ? LATE_THINGS.npcType : `no ${LATE_THINGS.npcType}`})` : ''}`);
     else if (!this.world.ships.loaded) notYet('ships', 'the NPC ship types (ships/combat.json) have not landed yet');
     else menus.ships = shipsProduct(g.vehicles.filter((v) => v.kind === 'ship').map((v) => v.id), combat ? combat.file.types.map((t) => t.id) : null);
     const cat = this.world.mobileCatalogue;
@@ -20231,9 +20300,9 @@ class App {
     if (!this.creating) return;
     this.closePanels();
     this.creatorBar.setStep(tab);
-    this.inventoryTab = tab;
     const character = this.player.rig?.character ?? null;
     if (tab === 'appearance') {
+      this.appearanceUi.offerSpecies(true);
       this.appearanceUi.show();
       if (character) this.appearanceUi.attach(character, import.meta.env.BASE_URL);
       else this.appearanceUi.explain('No parts pack for the player: run <code>npm run swg -- species @SWG assets-private --retail-only</code> and reload.');
@@ -20258,8 +20327,8 @@ class App {
     void this.hideScene();
     this.wardrobe.root.classList.remove('creation');
     this.appearanceUi.root.classList.remove('creation');
-    // The first I after making a character opens the backpack, not the creator's last tab.
-    this.inventoryTab = 'backpack';
+    // The first I after making a character opens the backpack, whatever the last one played left up.
+    this.strips.reset();
   }
 
   private async finishCreation(name: string, cls: ClassId, planet: string): Promise<void> {
@@ -21468,6 +21537,8 @@ class App {
       this.current.class = id;
       upsertCharacter(this.current);
     }
+    // The tools' class button says which it is, whoever changed it: the button itself, or a gun taken off the rack beside it.
+    if (this.inWorld) this.dressStrip();
   }
 
   /**
@@ -22933,8 +23004,15 @@ class App {
     this.shipWide = true;
     if (h.on) shakeOf(h, dt, this.shipShake);
     else this.shipShake.x = this.shipShake.y = 0;
-    if (this.cam.flown(this.input, dt, ship.pos, this.shipBehind, this.shipSeat, eye, ship.heading, 6 + ship.radius * 2.2, 0.17, this.shipLookBack, this.shipShake.x, this.shipShake.y)) this.world.onCameraResized();
+    const at = this.shipView;
+    at.heading = ship.heading;
+    at.reach = 6 + ship.radius * 2.2;
+    at.back = this.shipLookBack;
+    at.shakeX = this.shipShake.x;
+    at.shakeY = this.shipShake.y;
+    if (this.cam.flown(this.input, dt, ship.pos, this.shipBehind, this.shipSeat, eye, at)) this.world.onCameraResized();
   }
+  private readonly shipView: FlownView = { heading: 0.5, reach: 0.5, lag: 0.17, back: 1.5, shakeX: 0.5, shakeY: 0.5 };
   private letGoFlownCamera(): void {
     this.shipLookBack = 1;
     this.shipWide = false;
@@ -22968,8 +23046,11 @@ class App {
       if (a.lengthSq() > 400 * 400) a.set(0, 0, 0);
     }
     this.leadVel.set(v.x, v.y, v.z);
-    const time = leadTurning(this.leadRel.copy(t.pos).sub(pilot.pos), this.leadVel, this.leadAcc, own, speed, SHIP_FLIGHT.leadTurn, this.shipAim);
-    if (time === null || time * speed >= range * 1.5) return;
+    LEAD.speed = speed;
+    LEAD.share = SHIP_FLIGHT.leadTurn;
+    leadTurningOf(t.middle(this.leadRel).sub(pilot.pos), this.leadVel, this.leadAcc, own, this.shipAim);
+    // (NaN when a bolt never gets there.)
+    if (!(LEAD.time * speed < range * 1.5)) return;
     this.shipLead.copy(this.shipAim).add(pilot.pos);
     this.shipAim.normalize();
     this.shipLeadValid = true;
@@ -23002,15 +23083,23 @@ class App {
   private readonly closeView = newCloseView();
   private readonly closeIn = newCloseInput();
   private readonly closeAt = newClosePlace();
-  private readonly closeEye = new THREE.Vector3();
-  private readonly closeLook = new THREE.Vector3();
-  private readonly closeWorld: CloseWorld = {
-    clear: (fx, fy, fz, tx, ty, tz) => {
-      const d = this.physics.blockDistance(fx, fy, fz, tx, ty, tz, this.world.inside);
-      const len = Math.hypot(tx - fx, ty - fy, tz - fz);
-      return d === Infinity || !(len > 0) ? 1 : Math.max(0, d - RACE_BLOCK_MARGIN) / len;
+  private readonly closeWorld: CloseAsk = {
+    fx: 0.5, fy: 0.5, fz: 0.5, tx: 0.5, ty: 0.5, tz: 0.5, clear: 0.5, x: 0.5, z: 0.5, y: 0.5,
+    line: () => {
+      const q = this.closeWorld;
+      const d = this.physics.blockDistance(q.fx, q.fy, q.fz, q.tx, q.ty, q.tz, this.world.inside);
+      const x = q.tx - q.fx;
+      const y = q.ty - q.fy;
+      const z = q.tz - q.fz;
+      const len = Math.sqrt(x * x + y * y + z * z);
+      q.clear = 1;
+      if (d !== Infinity && len > 0) q.clear = Math.max(0, d - RACE_BLOCK_MARGIN) / len;
     },
-    ground: (x, z) => this.world.groundIfCached(x, z) ?? -Infinity,
+    under: () => {
+      const q = this.closeWorld;
+      if (this.world.terrain.nearInto(q) && q.y === q.y) return;
+      q.y = this.world.groundIfCached(q.x, q.z) ?? -Infinity;
+    },
   };
   /** The hull the race view last measured how far its box reaches behind the seat for, and that reach (m). */
   private raceBehindOf: Vehicle | null = null;
@@ -23137,7 +23226,8 @@ class App {
     const g = race.grip;
     const cam = this.cam;
     const st = this.raceView;
-    c.lift = cam.closeInput(this.input, dt, alt);
+    cam.closeInput(this.input, dt, alt);
+    c.lift = cam.closeLift;
     this.raceAltLooking = false;
     cam.release();
     cam.setFrame(null);
@@ -23171,8 +23261,9 @@ class App {
     c.loose = g.on ? g.drive.loose : 0;
     c.distance = cam.distance;
     c.look = alt ? cam.yaw - Math.PI : Number.NaN;
-    const at = stepCloseView(this.closeView, c, st.keysWere ? Number.NaN : st.target, this.closeWorld, this.closeAt);
-    cam.closePlace(this.closeEye.set(at.ex, at.ey, at.ez), this.closeLook.set(at.tx, at.ty, at.tz), at.roll, at.shakeX, at.shakeY, at.fov, this.closeView.yaw, dt);
+    c.target = st.keysWere ? Number.NaN : st.target;
+    const at = stepCloseViewOf(this.closeView, c, this.closeWorld, this.closeAt);
+    cam.closePlace(at, dt);
     st.yaw = cam.yaw;
     st.pull = 1;
     st.fov = at.fov - cam.baseFov;
@@ -23497,7 +23588,9 @@ class App {
         if (steering) {
           const cam = this.cam.camera;
           const k = (THREE.MathUtils.degToRad(cam.fov) / window.innerHeight) * this.cam.sensitivity * SHIP_FLIGHT.mouse;
-          moveMark(this.shipHand, input.mouseDX * k, (this.cam.invertY ? -input.mouseDY : input.mouseDY) * k, this.shipLookX.set(-1, 0, 0).applyQuaternion(cam.quaternion), this.shipLookY.set(0, 1, 0).applyQuaternion(cam.quaternion));
+          this.shipHand.now.right = input.mouseDX * k;
+          this.shipHand.now.down = (this.cam.invertY ? -input.mouseDY : input.mouseDY) * k;
+          moveMarkOf(this.shipHand, this.shipLookX.set(-1, 0, 0).applyQuaternion(cam.quaternion), this.shipLookY.set(0, 1, 0).applyQuaternion(cam.quaternion));
         } else markAtNose(this.shipHand, pilot.attitude);
         // Where the stick stands, for whoever asks: the hands' own, or, with a dock flying the ship, how hard they pull at it.
         const away = this.shipHand.stepped ? -1 : handAway(this.shipHand, pilot.attitude, dt);
@@ -23776,8 +23869,8 @@ class App {
   /**
    * A ship's target and guns. The target is a ship ahead: Tab cycles the ships within the
    * target cone by how far off the nose they sit, and with none chosen the nearest to the nose
-   * is taken. Its lead is worked out every frame (where a bolt fired now would meet it, in the
-   * shooter's frame, since a bolt carries the ship's own velocity). The guns fire in turn while
+   * is taken. Its lead is worked out every frame (where a bolt fired now would meet the middle of its
+   * hull, in the shooter's frame, since a bolt carries the ship's own velocity). The guns fire in turn while
    * the trigger is held, at the lead when it sits within their cone, else along the nose, with
    * the weapon table's speed and range and the projectile table's look.
    */
@@ -23789,7 +23882,7 @@ class App {
     const ahead: { v: Vehicle; off: number; hostile: boolean }[] = [];
     for (const v of this.world.vehicles) {
       if (v === pilot || !v.spec.ship || v.destroyed || !this.shipPickable(v)) continue;
-      tmp2.copy(v.pos).sub(pilot.pos);
+      v.middle(tmp2).sub(pilot.pos);
       const d = tmp2.length();
       if (d > SHIP_TARGET_RANGE || d < 1) continue;
       const off = Math.acos(THREE.MathUtils.clamp(tmp2.dot(nose) / d, -1, 1));
@@ -23820,7 +23913,7 @@ class App {
     if (byMark && t) this.leadOnTurn(t, pilot, own, speed, range, dt);
     else if (t) {
       const tv = t.body.linvel();
-      const rel = tmp2.copy(t.pos).sub(pilot.pos);
+      const rel = t.middle(tmp2).sub(pilot.pos);
       const relVel = boltFrom.set(tv.x - own.x, tv.y - own.y, tv.z - own.z);
       const time = interceptTime(rel, relVel, speed);
       if (time !== null && time * speed < range * 1.5) {
@@ -23848,7 +23941,7 @@ class App {
       aimCursor(this.flightCursor, tanHalf, this.flightAimCursor);
       hullRay(this.flightAimCursor, tanHalf, this.flightRay).applyQuaternion(pilot.group.quaternion);
       if (byMark) this.flightRay.copy(this.shipHand.mark as THREE.Vector3);
-      const far = this.shipLeadValid ? eye.distanceTo(this.shipLead) : t ? eye.distanceTo(t.pos) : MOUSE_FLIGHT.convergeM;
+      const far = this.shipLeadValid ? eye.distanceTo(this.shipLead) : t ? eye.distanceTo(t.middle(this.shipMid)) : MOUSE_FLIGHT.convergeM;
       this.flightRange = Math.max(MOUSE_FLIGHT.nearestM, far);
       if (this.shipLeadValid) {
         tmp2.copy(this.shipLead).sub(eye);
@@ -23857,7 +23950,8 @@ class App {
       }
     }
     if (!pilot.guns.length) return;
-    pilot.gunCooldown = Math.max(0, pilot.gunCooldown - dt);
+    // (What the frame is late by comes off the next wait, as a ship's with a fight does: `ShipCombat.takeShot`.)
+    pilot.gunCooldown = pilot.gunCooldown > 0 ? pilot.gunCooldown - dt : 0;
     const combat = pilot.combat;
     // A ghost is out of the fight both ways: nobody can hit it, in a jump or while it flies out of what it was let go in.
     if (pilot.ghosted || !(input.held('attack') && input.locked && (combat || pilot.gunCooldown <= 0))) return;
@@ -23869,7 +23963,7 @@ class App {
     } else {
       gi = pilot.gunNext % pilot.guns.length;
       pilot.gunNext++;
-      pilot.gunCooldown = SHIP_GUN_INTERVAL / Math.max(1, Math.min(4, pilot.guns.length / 2));
+      pilot.gunCooldown += SHIP_GUN_INTERVAL / Math.max(1, Math.min(4, pilot.guns.length / 2));
     }
     const g = pilot.guns[gi];
     pilot.group.updateMatrixWorld(true);
@@ -23918,15 +24012,16 @@ class App {
     const tv = this.targetView;
     // The projection exactly as it comes: behind the camera it is mirrored, and the display mirrors
     // it back itself before clamping the arrow to the edge, so nothing is corrected here.
-    tmp2.copy(t.pos).project(cam);
+    const at = t.middle(this.shipMid);
+    tmp2.copy(at).project(cam);
     tv.behind = projectedBehind(tmp2.z, cam);
     tv.x = (tmp2.x + 1) * 0.5 * w;
     tv.y = (1 - tmp2.y) * 0.5 * h;
     // How wide the hull projects: its own radius at its distance, through this frame's field of view.
-    const dist = Math.max(1, t.pos.distanceTo(cam.position));
+    const dist = Math.max(1, at.distanceTo(cam.position));
     const tanHalf = Math.tan(THREE.MathUtils.degToRad(cam.fov) / 2);
     tv.size = (t.radius * h) / Math.max(1e-3, tanHalf * dist);
-    tv.range = Math.round(t.pos.distanceTo(pilot.pos));
+    tv.range = Math.round(at.distanceTo(pilot.pos));
     tv.active = this.shipPickable(t);
     const c = this.world.ships.of(t);
     tv.standing = this.shipTargetHostile ? STAND_ENEMY : c && shipStanding(c.faction) === 'friend' ? STAND_FRIEND : STAND_NEUTRAL;
@@ -27553,7 +27648,7 @@ class App {
     }
     // The hologram display's map has the same rows, turned into the game's own frame at its next gather.
     this.holoShown = f ? minimapPlacesOf(f, standsIn) : null;
-    this.holoShownAt = '\u0000';
+    this.holoShownAt.pack = '\u0000';
     if (!f) {
       this.minimap.setPlaces(null);
       return;
@@ -31069,6 +31164,7 @@ class App {
     const dest = opts.dest ?? this.freshDest();
     const forGood = dest !== 'yours';
     const home = opts.from?.kind === 'home';
+    if (!forGood && !home && this.toolsHere() === 'kept') return NEW_KEPT;
     let deed: DeedRow | null = null;
     let modelId: string;
     let name: string;
@@ -31305,6 +31401,7 @@ class App {
   private showProps(): void {
     this.propsUi.held = this.propPlacing?.def.id ?? null;
     this.propsUi.setKept(this.keptPropsText());
+    this.propsUi.why = this.freshDest() === 'yours' && this.toolsHere() === 'kept' ? NEW_KEPT : '';
     this.propsUi.show();
     if (import.meta.env.DEV) this.refreshEditPanels();
     this.propsUi.attach(this.props.loaded ? this.props : null);
@@ -31318,6 +31415,7 @@ class App {
   private async startPlacingProp(id: string, opts: { from?: HandSource; dest?: KeptIn } = {}): Promise<string | null> {
     const def = this.props.find(id);
     if (!def) return 'there is no such prop';
+    if (!opts.from && (opts.dest ?? this.freshDest()) === 'yours' && this.toolsHere() === 'kept') return NEW_KEPT;
     if (this.player.mounted || this.player.piloting || this.player.noclip) return 'not while you are riding or piloting';
     let model: THREE.Object3D;
     try {
@@ -35105,6 +35203,8 @@ class App {
     const here = this.world.planet.id;
     const rows = allDeeds();
     const mine = this.myBuildingsHere();
+    // A server that gives nothing but to its admin lets nobody else put up a new one; what stands already is moved and taken down as ever.
+    const kept = this.freshDest() === 'yours' && this.toolsHere() === 'kept';
     const cells = rows
       .filter((d) => d.model)
       .map((d) => {
@@ -35114,7 +35214,7 @@ class App {
           name: d.name,
           line: deedLine(d),
           desc: d.desc,
-          why: !d.foot ? 'the archives have no footprint for it' : (wrongWorld(d, here) ?? ''),
+          why: kept ? NEW_KEPT : !d.foot ? 'the archives have no footprint for it' : (wrongWorld(d, here) ?? ''),
           standing,
         };
       });
@@ -35444,35 +35544,126 @@ class App {
   /** Whether the trade window is up, which holds the mouse without joining `anyPanelOpen`, as the debug menu does. */
   private tradeStands: () => boolean = () => false;
 
-  /** B: the spawner, the garage or the NPCs tab; the key toggles the last tab used, a tab click swaps. */
-  private toggleSpawner(tab?: 'garage' | 'npcs'): void {
-    const want = tab ?? this.spawnerTab;
-    const wasOpen = tab === undefined && (this.vehiclesUi.open || this.npcUi.open || this.shipEdit.open);
+  /** Which strip the window up now hangs on, and the tab each opens on (`src/ui/devTools.ts`). */
+  private readonly strips = new Strips();
+
+  /** The windows that carry a strip, each by its tab; the ship's edit page is the garage's. */
+  private stripWindows(): readonly (readonly [string, { readonly root: HTMLElement; readonly open: boolean }])[] {
+    return [['backpack', this.backpack], ['housing', this.housingUi], ['props', this.propsUi], ['appearance', this.appearanceUi], ['force', this.forceUi], ['wardrobe', this.wardrobe], ['weapons', this.weaponsUi], ['garage', this.vehiclesUi], ['shipedit', this.shipEdit], ['npcs', this.npcUi]];
+  }
+
+  /** The tab of the strip's window that is up, or null. */
+  private stripUp(): string | null {
+    return this.stripWindows().find(([, w]) => w.open)?.[0] ?? null;
+  }
+
+  /** Whether this player has the developer's tools now: their own switch, and the word of the server holding the world. Asked as they are wanted, never kept. */
+  private toolsHere(): ToolsHere {
+    return toolsHere(this.settings.devTools, this.net.session.toolsFor, this.net.session.isAdmin);
+  }
+
+  /** The strip's window up now written for where it hangs: its tabs, and the key that shuts it on its Close. Told as it is opened, when a key is moved and when the world editor comes on or goes. */
+  private dressStrip(): void {
+    const up = this.stripWindows().find(([, w]) => w.open);
+    if (!up || this.creating) return;
+    const [tab, { root }] = up;
+    hangStrip(root, this.strips.at, tab === 'shipedit' ? 'garage' : tab);
+    swapWords(root, this.kit.id === 'jedi');
+    const key = shutKey(tab, this.strips.at, this.strips.by, this.input.bindings, !!this.editor?.on);
+    closeWords(root.querySelector<HTMLElement>('.close')!, key && keyLabel(key));
+  }
+
+  /**
+   * A window of a strip up in place of whatever is up, or what is up put away. Every other panel goes first, and the map, on
+   * whichever tab it shows, as it does for the journal and the ship menu: left up, the window opened over it, and its key again
+   * then took the pointer with the map still on the screen.
+   */
+  private turnStrip({ tab, how }: Turn): void {
     this.closePanels();
-    // The map goes too, on whichever tab it shows, as it does for the journal and the ship menu: left up,
-    // the spawner opened over it, and B again then took the pointer with the map still on the screen.
     this.map.hide();
-    this.audio.ui.play(wasOpen ? 'panelClose' : tab !== undefined ? 'select' : 'panelOpen');
-    if (wasOpen) {
-      this.freeMouse(false);
+    this.audio.ui.play(how === 'shut' ? 'panelClose' : how === 'tab' ? 'select' : 'panelOpen');
+    if (how === 'shut') {
+      // The world editor's Point keeps its cursor and has its keys back; anything else that holds the mouse keeps both.
+      if (this.editor?.point) this.input.captured = false;
+      else this.handBackMouse();
       return;
     }
-    this.spawnerTab = want;
-    if (want === 'garage') {
-      this.vehiclesUi.show();
-      if (!this.garage) void this.loadGarage().then((g) => this.vehiclesUi.attach(g));
-      else this.vehiclesUi.attach(this.garage);
-    } else {
-      this.npcUi.attach(this.spawnerDeps());
-      this.npcUi.show();
-      // Its list of hulls any of which may be stood as an NPC is the garage's ships: loaded now if nothing has yet.
-      if (!this.garage && !this.world.garage) {
-        void this.loadGarage().then(() => {
-          if (this.npcUi.open) this.npcUi.render();
-        });
-      }
-    }
+    this.showTab(tab);
+    this.dressStrip();
     this.freeMouse(true);
+  }
+
+  /** F8, or the Escape menu's button: the developer's tools, for whoever has them. */
+  private toggleTools(): void {
+    const here = this.toolsHere();
+    if (here === 'yes') this.turnStrip(this.strips.tools(this.stripUp()));
+    else if (here === 'kept') this.messages.system(TOOLS_KEPT);
+  }
+
+  /** A click on a strip: the tab's window in place of this one, or the class swapped. */
+  private pickTab(id: string): void {
+    if (this.creating) {
+      if (id === 'appearance' || id === 'wardrobe') this.showCreatorTab(id);
+    } else if (id === SWAP_CLASS) this.swapClass();
+    else this.turnStrip(this.strips.pick(id));
+  }
+
+  /** The other kit. For trying things: a weapon taken in hand brings its own kit. */
+  private swapClass(): void {
+    if (this.player.climbHolds) {
+      this.messages.system(CLIMBING_WORDS);
+      return;
+    }
+    this.setClass(this.kit.id === 'jedi' ? 'bounty_hunter' : 'jedi');
+  }
+
+  /** Whether the strips' windows wait: a jump counting down or flying the ship, or a shuttle with this player aboard. */
+  private windowsWait(): boolean {
+    return this.hyperspace.phase === 'countdown' || this.hyperspace.locksControls || !!this.ride?.riding;
+  }
+
+  /** Everything that says whether the tools are here, told when that may have changed: their switch moved, or a server answered. */
+  private toolsMoved(): void {
+    this.keysMoved = true;
+    this.menu.drawTools();
+    this.drawFirstKeys();
+    const here = this.toolsHere();
+    const up = this.stripUp();
+    if (here === 'yes' || this.strips.at !== 'tools' || up === null) return;
+    if (this.strips.lost(up)) this.dressStrip();
+    else {
+      this.closePanels();
+      this.handBackMouse();
+    }
+    if (here === 'kept') this.messages.system(TOOLS_KEPT);
+  }
+
+  /** The first screen's line of keys, by the player's own. */
+  private drawFirstKeys(): void {
+    this.select.setKeys(firstKeys(this.input.bindings, keyLabel, this.toolsHere() === 'yes'));
+  }
+
+  /** A key was moved, or the game has just started: a window may have been left with none, which is said once (`sayKeyless`). */
+  private keysMoved = true;
+
+  /** Windows left without a key by one the player chose, said once in the message line and kept as said in this browser. */
+  private sayKeyless(): void {
+    this.keysMoved = false;
+    let told: string[] = [];
+    try {
+      const kept: unknown = JSON.parse(localStorage.getItem(KEYLESS_TOLD) ?? '[]');
+      if (Array.isArray(kept)) told = kept.map(String);
+    } catch {
+      // Nothing readable: nothing was told.
+    }
+    const now = keylessWindows(this.input.bindings, (a) => this.input.chose(a), told, this.toolsHere() === 'yes');
+    for (const line of now.lines) this.messages.system(line);
+    if (now.told.join() === told.join()) return;
+    try {
+      localStorage.setItem(KEYLESS_TOLD, JSON.stringify(now.told));
+    } catch {
+      // No storage: said again next time.
+    }
   }
 
   /**
@@ -36012,6 +36203,8 @@ class App {
   private openShipEdit(def: VehicleDef): void {
     this.closePanels();
     void this.shipEdit.show(def).catch((err) => console.warn(`ship edit: ${def.id}`, err));
+    this.strips.at = this.toolsHere() === 'yes' ? 'tools' : 'garage';
+    this.dressStrip();
     this.freeMouse(true);
   }
 
@@ -36297,27 +36490,29 @@ class App {
     this.loadingScreen.thin(false);
   }
 
-  /** I: the inventory (the backpack, the appearance, the skills and the give tabs); the key toggles the last tab used, a tab click swaps. */
-  private toggleInventory(tab?: InventoryTab): void {
-    if (this.creating) {
-      if (tab === 'appearance' || tab === 'wardrobe') this.showCreatorTab(tab);
-      return;
-    }
-    const want = tab ?? this.inventoryTab;
-    const wasOpen = tab === undefined && (this.backpack.open || this.housingUi.open || this.propsUi.open || this.wardrobe.open || this.appearanceUi.open || this.weaponsUi.open || this.forceUi.open);
-    this.closePanels();
-    // The map goes too, on whichever tab it shows, as it does for the journal and the ship menu: left up,
-    // the backpack opened over it, and I again then took the pointer with the map still on the screen.
-    this.map.hide();
-    // The backpack's own open and close, from the game's interface table.
-    this.audio.ui.play(wasOpen ? 'panelClose' : tab !== undefined ? 'select' : 'panelOpen');
-    if (wasOpen) {
-      this.freeMouse(false);
-      return;
-    }
-    this.inventoryTab = want;
+  /** I: the player's own menu (the backpack, the deeds, the props, the appearance and the skills); the key toggles the last tab used, a tab click swaps. */
+  private toggleInventory(tab?: OwnTab): void {
+    if (this.creating) return;
+    this.turnStrip(tab ? this.strips.openOwn(tab) : this.strips.inventory(this.stripUp()));
+  }
+
+  /** One window of either strip shown with what it holds now; `turnStrip` has put the others away. */
+  private showTab(want: OwnTab | ToolTab): void {
     const character = this.player.rig?.character ?? null;
-    if (want === 'backpack') {
+    if (want === 'garage') {
+      this.vehiclesUi.show();
+      if (!this.garage) void this.loadGarage().then((g) => this.vehiclesUi.attach(g));
+      else this.vehiclesUi.attach(this.garage);
+    } else if (want === 'npcs') {
+      this.npcUi.attach(this.spawnerDeps());
+      this.npcUi.show();
+      // Its list of hulls any of which may be stood as an NPC is the garage's ships: loaded now if nothing has yet.
+      if (!this.garage && !this.world.garage) {
+        void this.loadGarage().then(() => {
+          if (this.npcUi.open) this.npcUi.render();
+        });
+      }
+    } else if (want === 'backpack') {
       this.backpack.show();
       void this.refreshBackpack();
     } else if (want === 'wardrobe') {
@@ -36327,6 +36522,7 @@ class App {
       if (character) void this.wardrobe.attach(character, import.meta.env.BASE_URL).catch((err) => console.warn('wardrobe', err));
       else this.wardrobe.explain('This character is a single model, not a set of parts, so there is nothing to change. Convert it with <code>npm run swg -- parts</code>.');
     } else if (want === 'appearance') {
+      this.appearanceUi.offerSpecies(this.toolsHere() !== 'kept');
       this.appearanceUi.show();
       if (character) this.appearanceUi.attach(character, import.meta.env.BASE_URL);
       else this.appearanceUi.explain('This character is a single model, not a set of parts, so there is nothing to shape. Convert it with <code>npm run swg -- species</code>.');
@@ -38934,15 +39130,21 @@ class App {
       if (active) {
         // A passenger in a shuttle has the same few keys a jump leaves: the trip is theirs to step off
         // and nothing else, since the map's teleport or its galaxy jump would take them somewhere the
-        // trip does not know about, and the backpack and the spawner wait until they are let off.
+        // trip does not know about, and the other windows wait until they are let off.
         const riding = !!this.ride?.riding;
         // Not while a jump flies the ship: the map's teleport would abort it half way into another system's load.
         if (input.pressedAction('map') && !this.hyperspace.locksControls && !riding) this.toggleMap();
-        // I and B wait out a jump from its countdown until control returns: closing the ship edit page refits the hull,
+        // These windows wait out a jump from its countdown until control returns: closing the ship edit page refits the hull,
         // which would build parts (and maybe programs) on a live frame and could hand the ghosted hull live colliders.
-        const jumpBusy = this.hyperspace.phase === 'countdown' || this.hyperspace.locksControls || riding;
+        const jumpBusy = this.windowsWait();
         if (input.pressedAction('inventory') && !jumpBusy) this.toggleInventory();
-        if (input.pressedAction('spawner') && !jumpBusy) this.toggleSpawner();
+        // Nor while the world editor is on, where C scales and B is its brush: its mutes come after this block, too late for these.
+        if (!jumpBusy && !this.editor?.on) {
+          if (input.pressedAction('skills')) this.turnStrip(this.strips.skills(this.stripUp()));
+          if (input.pressedAction('datapad')) this.turnStrip(this.strips.garage(this.stripUp(), this.toolsHere() === 'yes'));
+          if (input.pressedAction('spawner')) this.toggleTools();
+        }
+        if (this.keysMoved) this.sayKeyless();
         if (input.pressedAction('ship')) this.toggleShipMenu();
         // The hide key (H): everything drawn over the world off the screen and not written, and back again
         // (`setHudHidden`). Not read while the world editor is on, where H is the editor's key list; and the editor
@@ -38966,7 +39168,10 @@ class App {
         // its keys are read first, every action it borrows is muted for the rest of the frame, and in Point mode the
         // game's wheel is drained unread (the editor takes its own over the canvas, so scrolling its window moves
         // nothing). `keys` only reads and records: the aim and the clicks are resolved after the camera is placed.
-        if (import.meta.env.DEV && input.pressedAction('editor')) void this.loadEditor().then((ed) => ed?.toggle());
+        if (import.meta.env.DEV && input.pressedAction('editor')) void this.loadEditor().then((ed) => {
+          ed?.toggle();
+          this.dressStrip();
+        });
         const ed = this.editor?.on ? this.editor : null;
         if (ed) {
           if (ed.point) input.wheel = 0;
@@ -39000,7 +39205,7 @@ class App {
         if (!this.map.open && !this.anyPanelOpen() && !this.placing && !this.propPlacing) this.stepGrappleKeys();
         if (!this.map.open && !this.anyPanelOpen() && !this.placing && !this.propPlacing) {
           if (input.pressedAction('saberToggle') && this.kit.id === 'jedi' && !player.mounted) player.toggleSaber();
-          if (input.pressedAction('switchClass')) this.setClass(this.kit.id === 'jedi' ? 'bounty_hunter' : 'jedi');
+          if (input.pressedAction('switchClass')) this.swapClass();
           // Locked from the jump's enter stage until control returns, but for the crew in the tunnel (`pressJumpE`); the key only:
           // leaving for the select screen and the map's teleport abort the jump first.
           if (input.pressedAction('mount') && !player.noclip) {

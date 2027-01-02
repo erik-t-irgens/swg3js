@@ -195,6 +195,8 @@ interface ServerWord {
    * change sends; a server before them says nothing, and each browser keeps its own setting (src/world/worldState.ts).
    */
   states?: unknown;
+  /** Who has the developer's tools, on its hail (server/tools.mjs): `everyone` or `admin`; a server before it says nothing. */
+  tools?: unknown;
 }
 
 /**
@@ -572,7 +574,7 @@ export class Net {
         sharedClock.hail(Number(server.now), Number(server.dayMs) || undefined, Number(server.dayAt) || undefined, Number(server.dayFrom) || 0);
         // Pass 2, wave 5 (maker S): the worlds the server says keep their own day (an applied star system's), for the console.
         takeServerDays(server.days);
-        this.session.hail({ v: Number(server.v) || 0, now: Number(server.now) || 0, epoch: Number(server.epoch) || 0, dayMs: Number(server.dayMs) || 0, nonce: String(server.nonce ?? ''), word: server.word === 1 ? 1 : 0, ff: server.ff === 1 ? 1 : 0, story: storyHailVersion(server.story), items: Number(server.items) > 0 ? Math.floor(Number(server.items)) : 0, paint: Number(server.paint) > 0 ? Math.floor(Number(server.paint)) : 0, props: Number(server.props) > 0 ? Math.floor(Number(server.props)) : 0, homes: Number(server.homes) > 0 ? Math.floor(Number(server.homes)) : 0, progress: Number(server.progress) > 0 ? Math.floor(Number(server.progress)) : 0, gear: Number(server.gear) > 0 ? Math.floor(Number(server.gear)) : 0, veh: Number(server.veh) > 0 ? Math.floor(Number(server.veh)) : 0, race: Number(server.race) > 0 ? Math.floor(Number(server.race)) : 0, states: cleanStates(server.states) });
+        this.session.hail({ v: Number(server.v) || 0, now: Number(server.now) || 0, epoch: Number(server.epoch) || 0, dayMs: Number(server.dayMs) || 0, nonce: String(server.nonce ?? ''), word: server.word === 1 ? 1 : 0, ff: server.ff === 1 ? 1 : 0, story: storyHailVersion(server.story), items: Number(server.items) > 0 ? Math.floor(Number(server.items)) : 0, paint: Number(server.paint) > 0 ? Math.floor(Number(server.paint)) : 0, props: Number(server.props) > 0 ? Math.floor(Number(server.props)) : 0, homes: Number(server.homes) > 0 ? Math.floor(Number(server.homes)) : 0, progress: Number(server.progress) > 0 ? Math.floor(Number(server.progress)) : 0, gear: Number(server.gear) > 0 ? Math.floor(Number(server.gear)) : 0, veh: Number(server.veh) > 0 ? Math.floor(Number(server.veh)) : 0, race: Number(server.race) > 0 ? Math.floor(Number(server.race)) : 0, states: cleanStates(server.states), tools: server.tools === 'admin' ? 'admin' : 'everyone' });
         // The world states it keeps, which an arrival on a world with states was waiting on (null: a server before them).
         this.onStates(this.session.worldStates, 'hail');
         // A hail that came in after the wait had already run out: this browser said hello ahead of its

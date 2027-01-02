@@ -78,6 +78,8 @@ export interface CombatHull {
   readonly maxHp: number;
   struck: number;
   readonly group: THREE.Object3D;
+  /** The middle of the hull in the world, into `out`: the group's own place is its underside. */
+  middle(out: THREE.Vector3): THREE.Vector3;
   guns: { pos: THREE.Vector3; dir: THREE.Vector3; node?: THREE.Object3D; slot?: string | null }[];
 }
 
@@ -162,9 +164,14 @@ export class ShipCombat {
   readonly contact: ShipContact;
   stats: ShipStats;
   readonly cond: ShipCondition;
-  /** Seconds until the next shot, and the gun that fires next (index into hull.guns). */
+  /**
+   * Seconds until the next shot, and the gun that fires next (index into hull.guns). Under nought for the one frame in which the
+   * wait ran out: by so much the frame came late, and a shot taken in it starts the next wait that much sooner (`takeShot`).
+   */
   cooldown = 0;
   nextGun = 0;
+  /** The least its pilot leaves between two shots (s), however fast the guns go: a computer's (`pauseOf`); 0 for anybody else. */
+  rest = 0;
   /** Seconds of boost left. */
   boostLeft = 0;
   /** Who struck last (a key), for the death taunt and retaliation. */
@@ -288,7 +295,11 @@ export class ShipCombat {
     return t;
   }
 
-  /** The next gun that may fire now, or -1 (the cooldown, dead weapon slots); advances the cooldown by the ship's interval when it returns one. */
+  /**
+   * The next gun that may fire now, or -1 (the cooldown, dead weapon slots); advances the cooldown by the ship's interval when it
+   * returns one. What the frame was late by comes off the next wait, so a held trigger fires as often on a slow screen as on a
+   * fast one: thrown away, it cost half a frame a shot, and an X-wing fired 3.75 times a second at 60 frames and 4 at 144.
+   */
   takeShot(): number {
     if (this.cooldown > 0 || this.cond.chassis <= 0) return -1;
     const n = this.hull.guns.length;
@@ -296,7 +307,7 @@ export class ShipCombat {
       const i = (this.nextGun + k) % n;
       if (!this.gunLive(i)) continue;
       this.nextGun = (i + 1) % n;
-      this.cooldown = Math.max(0, this.cooldown) + this.interval();
+      this.cooldown += Math.max(this.interval(), this.rest);
       this.tally.shots++;
       return i;
     }
@@ -339,7 +350,7 @@ export class ShipCombat {
   take(amount: number, from: THREE.Vector3 | undefined, source: Living | null): void {
     if (this.cond.chassis <= 0) return;
     const facing = from ? this.faceToward(from) : 0;
-    hitP.copy(this.hull.group.position);
+    this.hull.middle(hitP);
     if (from) hitN.copy(from).sub(hitP);
     else hitN.set(0, 0, 1).applyQuaternion(this.hull.group.quaternion);
     if (hitN.lengthSq() < 1e-9) hitN.copy(UP);
@@ -377,7 +388,7 @@ export class ShipCombat {
     this.last.layer = 'shield';
     this.tally.taken++;
     hitP.copy(at);
-    hitN.copy(at).sub(this.hull.group.position);
+    hitN.copy(at).sub(this.hull.middle(toward));
     if (hitN.lengthSq() < 1e-9) hitN.set(0, 0, 1).applyQuaternion(this.hull.group.quaternion);
     this.effects(hitP, hitN.normalize(), this.last);
     this.afterBlow();
@@ -516,7 +527,8 @@ export class ShipCombat {
   update(dt: number, now: number, boosting = false): void {
     void now;
     this.clock += dt;
-    this.cooldown = Math.max(0, this.cooldown - dt);
+    // Nobody fired in the frame it ran out in: nobody was waiting for it, and nothing is owed.
+    this.cooldown = this.cooldown > 0 ? this.cooldown - dt : 0;
     const s = this.stats;
     if (s.boostSeconds > 0 && !isDown(this.cond, 'booster') && !isDown(this.cond, 'engine')) {
       if (boosting) this.boostLeft = Math.max(0, this.boostLeft - dt);
@@ -663,7 +675,7 @@ export class ShipCombat {
     const c = this.cond;
     const k = Math.max(0, Math.min(1, share));
     this.hull.group.updateMatrixWorld(true);
-    hitP.copy(this.hull.group.position);
+    this.hull.middle(hitP);
     hitN.set(0, 0, 1).applyQuaternion(this.hull.group.quaternion);
     if (what === 'shield' || what === 'armor' || what === 'armour' || what === 'chassis') {
       let amount = s.shieldMax[0] * k;

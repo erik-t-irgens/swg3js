@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { combatSounds, COMBAT_TUNE } from '../audio/combatSounds';
 import { RAPIER } from '../core/physics';
 import { ENGINE_UNIT, groundBoltSpeed, gunTypeFor, type FireMode, type GunProfile } from './guns';
-import { GUN_RULES, GunHand, GunKick, GunScope, headWorth, isHead, newGunFor, newSight, worth, type Feel, type GunSight, type NewGun } from './gunRules.ts';
+import { GUN_FRAME, GUN_RULES, GunHand, GunKick, GunScope, headWorth, isHead, newGunFor, newSight, worth, type Feel, type GunSight, type NewGun } from './gunRules.ts';
 import { layScar, marksHold, scarFamilyOf } from './scars.ts';
 import { boltColour } from './boltLight.ts';
 import type { Bolt, BoltFrame } from './bolts';
@@ -291,7 +291,7 @@ export class BountyHunterKit implements Kit {
 
   /** The new gun in hand taken up or put away, and every gun used cooled `dt` seconds on. */
   private stepHands(ctx: KitContext): void {
-    const { dt, player, cam } = ctx;
+    const { player, cam } = ctx;
     const def = player.equipped.right;
     const fresh = this.freshOf(def, def ? def.class : player.gunClass);
     if (fresh !== this.fresh) {
@@ -306,7 +306,10 @@ export class BountyHunterKit implements Kit {
     }
     // Its scope: the wheel steps it and the sprint's key holds a breath, and its sway is the view's. (Whether the view is through it is the camera's to say: `sight`.)
     const sc = this.scope;
-    if (sc.frame(dt, fresh, player.aiming, cam.aimed, ctx.input.wheel, ctx.input.held('speedUp'), player.moving, player.crouching || player.prone || player.kneeling)) ctx.input.wheel = 0;
+    GUN_FRAME.dt = ctx.dt;
+    sc.aim = cam.aimed;
+    sc.wheel = ctx.input.wheel;
+    if (sc.frame(fresh, player.aiming, ctx.input.held('speedUp'), player.moving, player.crouching || player.prone || player.kneeling)) ctx.input.wheel = 0;
     if (sc.up) {
       cam.yaw += sc.turn;
       cam.pitch -= sc.lift;
@@ -323,8 +326,8 @@ export class BountyHunterKit implements Kit {
       seen.drop = m.gravity && v > 0 ? m.gravity / (2 * v * v) : 0;
     }
     if (this.hands.size === 0) return;
-    for (const h of this.hands.values()) h.step(dt);
-    this.kick.step(dt);
+    for (const h of this.hands.values()) h.step();
+    this.kick.step();
     if (this.kick.lift !== 0 || this.kick.turn !== 0) {
       cam.pitch -= this.kick.lift;
       cam.yaw += this.kick.turn;
@@ -355,7 +358,7 @@ export class BountyHunterKit implements Kit {
     this.refire.primary = gun.primary.fireTime;
     this.refire.alt = gun.alt?.fireTime ?? 1;
     for (let i = 0; i < 8; i++) {
-      const which = h.pull(i === 0 ? dt : 0, primary, alt, this.refire);
+      const which = h.pull(i > 0, primary, alt, this.refire);
       if (!which) break;
       const mode = which === 'primary' ? gun.primary : gun.alt!;
       const feel = which === 'primary' ? f.primary : f.alt!;
@@ -372,7 +375,8 @@ export class BountyHunterKit implements Kit {
       effects.flash(tmp, this.shotColour(ctx.player, mode), 2 + 10 * h.charge, 4, 0.06);
     }
     const s = this.seen;
-    const open = h.stray(f.primary, gun.primary.spread, gun.primary.aimSpread, player.postureSpread) + (gun.primary.pellets ? (gun.primary.pelletSpread ?? 0) : 0);
+    h.strayNow(f.primary, gun.primary, player);
+    const open = h.open + (gun.primary.pellets ? (gun.primary.pelletSpread ?? 0) : 0);
     s.open = Math.tan((open * Math.PI) / 180) / Math.tan((cam.camera.fov * Math.PI) / 360);
     s.heat = h.heat;
     s.vent = h.ventT >= 0 ? h.vented : -1;

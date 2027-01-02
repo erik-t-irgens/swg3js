@@ -9,14 +9,15 @@
 //
 // Senses are the race drive's: heading 0 is +Z and grows toward +X (the hull's left), a stick over 0 turns right.
 //
-// Pure: no three, no rapier, no DOM. `stepDrive` allocates nothing.
+// Pure: no three, no rapier, no DOM. `stepDriveOf` makes nothing: a number handed to a call the compiler did not build into its
+// caller, or back from one, is a number made, so what it is given and what it hands on goes through the records.
 
 export interface DriveInput {
   /** The keys, -1 left to 1 right. */
   keys: number;
   /** The mouse as a wheel: held off the middle it keeps turning, -1..1. Read when the keys are up. */
   wheel: number;
-  /** Or a heading to go (rad), as the view gives in the open; null for none. */
+  /** Or a heading to go (rad), as the view gives in the open; null for none, or NaN where the record is kept (a field that holds only numbers is written in place). */
   toward: number | null;
   /** The brake held, and the slide. */
   brake: boolean;
@@ -81,10 +82,6 @@ export interface Chassis {
 
 const DEG = Math.PI / 180;
 const clamp = (v: number, a: number, b: number): number => (v < a ? a : v > b ? b : v);
-const ramp = (a: number, b: number, v: number): number => {
-  const t = clamp((v - a) / (b - a), 0, 1);
-  return t * t * (3 - 2 * t);
-};
 const wrap = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a));
 
 /** From the race drive's handling (`RaceBase`, resolved for its upgrades): a pod or a racing bike. */
@@ -144,9 +141,20 @@ export interface DriveState {
   bank: number;
   /** The course's turning rate (rad/s), for the instruments and the line ahead. */
   turning: number;
+  /** The speed `stepDriveOf` is given (m/s, below 0 in reverse), and after it the speed it leaves. */
+  speed: number;
 }
 export function newDrive(heading = 0): DriveState {
-  return { heading, w: 0, ux: Math.sin(heading), uz: Math.cos(heading), stick: 0, asked: 0, loose: 0, slip: 0, strain: 0, bank: 0, turning: 0 };
+  // (Every number a fraction first, so that each field holds a number of its own and a step writes it in place.)
+  return resetDrive({ heading: 0.5, w: 0.5, ux: 0.5, uz: 0.5, stick: 0.5, asked: 0.5, loose: 0.5, slip: 0.5, strain: 0.5, bank: 0.5, turning: 0.5, speed: 0.5 }, heading);
+}
+/** Begun afresh, pointing and going one way. */
+export function resetDrive(s: DriveState, heading: number): DriveState {
+  s.heading = heading;
+  s.ux = Math.sin(heading);
+  s.uz = Math.cos(heading);
+  s.w = s.stick = s.asked = s.loose = s.slip = s.strain = s.bank = s.turning = s.speed = 0;
+  return s;
 }
 
 /** The most the hull can turn its course at a speed (rad/s): its fastest up to the corner speed, and its side pull over the speed after. */
@@ -156,17 +164,23 @@ export function turnAt(c: Chassis, v: number, braking = false, t: DriveTune = DR
   // The two met with a rounded corner.
   return c.turn / (1 + a ** 6) ** (1 / 6);
 }
+/** What `hold` and `angleOf` are asked and answer. */
+const AN = { in: 0.5, out: 0.5 };
+/** No heading. (The module's own: `INF` in `raceMath.ts` says why.) */
+const NONE = Number.NaN;
 /** The side pull at an angle, as a share of the most: straight at first, whole at 1, falling to four fifths past it. */
-function hold(x: number): number {
+function hold(): void {
+  const x = AN.in;
   const a = Math.abs(x);
-  const y = a < 1 ? a * (1.5 - 0.5 * a * a) : 1 - 0.2 * ramp(1, 3, a);
-  return x < 0 ? -y : y;
+  const u = clamp((a - 1) / 2, 0, 1);
+  const y = a < 1 ? a * (1.5 - 0.5 * a * a) : 1 - 0.2 * (u * u * (3 - 2 * u));
+  AN.out = x < 0 ? -y : y;
 }
-const near0 = (slip: number, nose: number): number => 1 - ramp(nose * 1.2, nose * 2.5, Math.abs(slip));
 /** The angle for a share of the pull (the inverse, under 1). */
-function angleOf(y: number): number {
+function angleOf(): void {
+  const y = AN.in;
   const r = 2 * Math.sin(Math.asin(Math.min(1, Math.abs(y))) / 3);
-  return y < 0 ? -r : r;
+  AN.out = y < 0 ? -r : r;
 }
 
 /**
@@ -174,22 +188,33 @@ function angleOf(y: number): number {
  * after what the turn and the brake took of it.
  */
 export function stepDrive(s: DriveState, c: Chassis, i: DriveInput, speed: number, dt: number, t: DriveTune = DRIVE_TUNE): number {
+  s.speed = speed;
+  stepDriveOf(s, c, i, dt, t);
+  return s.speed;
+}
+/** `stepDrive` through the records, for a hull stepped every frame: the speed read off the state and left there. */
+export function stepDriveOf(s: DriveState, c: Chassis, i: DriveInput, dt: number, t: DriveTune = DRIVE_TUNE): void {
+  const speed = s.speed;
   const v = Math.abs(speed);
+  const toward = i.toward === null ? NONE : i.toward;
   const back = speed < -0.5 && t.backAsCar > 0.5 ? -1 : 1;
   // The steer: the keys build and let go, a wheel or a view is read as it stands.
   if (Math.abs(i.keys) > 0.01) {
     const on = i.keys * s.stick >= 0 ? t.keyIn * (0.5 + 0.5 * Math.min(1, v / c.corner)) : t.keyOut;
-    s.stick = clamp(s.stick + clamp(i.keys - s.stick, -dt / on, dt / on), -1, 1);
-  } else if (i.toward === null) s.stick += (clamp(i.wheel, -1, 1) - s.stick) * Math.min(1, dt / 0.04);
-  const most = turnAt(c, v, i.brake, t) * clamp(v / 3, t.stand, 1);
+    // (`clamp` written out: a branch that seldom runs, `rideModel.ts`.)
+    s.stick = Math.max(-1, Math.min(1, s.stick + Math.max(-dt / on, Math.min(dt / on, i.keys - s.stick))));
+  } else if (Number.isNaN(toward)) s.stick += (clamp(i.wheel, -1, 1) - s.stick) * Math.min(1, dt / 0.04);
+  // (`turnAt`, written in.)
+  const near1 = v / (c.corner * (i.brake ? t.brakeTurn : 1));
+  const most = (c.turn / (1 + near1 ** 6) ** (1 / 6)) * clamp(v / 3, t.stand, 1);
   const course = Math.atan2(s.ux, s.uz);
   const gain = Math.min(9, 0.9 / c.lag);
   let asked = -s.stick * most * back;
-  if (Math.abs(i.keys) <= 0.01 && i.toward !== null) {
+  if (Math.abs(i.keys) <= 0.01 && !Number.isNaN(toward)) {
     // Toward a heading: as fast as it can, easing in so that it stops on it.
     const lead = c.lag + 1 / gain;
     // What the nose already holds will carry the course on a little after the turn is let go.
-    const off = wrap(i.toward - (s.loose > 0.5 ? s.heading : course + s.turning * lead * 0.5));
+    const off = wrap(toward - (s.loose > 0.5 ? s.heading : course + s.turning * lead * 0.5));
     asked = clamp((off * 1.6) / lead, -most, most);
     s.stick = -asked / most;
   }
@@ -198,21 +223,31 @@ export function stepDrive(s: DriveState, c: Chassis, i: DriveInput, speed: numbe
 
   const grip = c.pull * (i.brake ? t.brakeTurn : 1) * (1 + (t.slideGrip - 1) * s.loose) * (i.air ? 0.15 : 1);
   const slip = wrap(s.heading - course);
-  const pull = grip * hold(slip / c.nose);
+  AN.in = slip / c.nose;
+  hold();
+  const pull = grip * AN.out;
   // Crawling, the course closes on the nose and never swings past it.
   const settle = t.tighten > 0 ? 0.07 + (clamp((0.6 * c.nose * v) / c.pull, dt * 2, 0.07) - 0.07) * t.tighten : 0.07;
   const turning = v > 1 ? Math.sign(slip) * Math.min(Math.abs(pull) / v, Math.abs(slip) / settle) : 0;
   // The nose: round with the course, and to the angle the turn wants. Sliding, the steer turns the nose itself.
   // (Asked a little past the turn it wants while the turn is still coming or going, so that letting go is felt at once.)
-  const push = clamp(asked + t.catch * (asked - turning) * near0(slip, c.nose), -most, most);
-  const wantSlip = angleOf((push * v) / Math.max(1, c.pull * (i.brake ? t.brakeTurn : 1))) * c.nose;
-  const near = 1 - ramp(c.nose * 1.6, c.nose * 3.5, Math.abs(slip));
+  const off0 = Math.abs(slip);
+  const u0 = clamp((off0 - c.nose * 1.2) / (c.nose * 2.5 - c.nose * 1.2), 0, 1);
+  const near0 = 1 - u0 * u0 * (3 - 2 * u0);
+  const push = clamp(asked + t.catch * (asked - turning) * near0, -most, most);
+  AN.in = (push * v) / Math.max(1, c.pull * (i.brake ? t.brakeTurn : 1));
+  angleOf();
+  const wantSlip = AN.out * c.nose;
+  const u1 = clamp((off0 - c.nose * 1.6) / (c.nose * 3.5 - c.nose * 1.6), 0, 1);
+  const near = 1 - u1 * u1 * (3 - 2 * u1);
   let turn = turning * near + gain * near * (wantSlip - slip);
   const room = t.slideDeg * DEG;
-  const free = asked * 1.35 * (asked * slip > 0 ? 1 - ramp(room * 0.6, room, Math.abs(slip)) : 1) + turning * 0.6;
+  const u2 = clamp((off0 - room * 0.6) / (room - room * 0.6), 0, 1);
+  const free = asked * 1.35 * (asked * slip > 0 ? 1 - u2 * u2 * (3 - 2 * u2) : 1) + turning * 0.6;
   turn += (free - turn) * s.loose;
   // Hardly moving, it turns where it stands and goes where it looks.
-  const slow = 1 - ramp(2, 7, v);
+  const u3 = clamp((v - 2) / 5, 0, 1);
+  const slow = 1 - u3 * u3 * (3 - 2 * u3);
   turn += (asked - turn) * slow;
   const cap = c.turn * 1.8;
   s.w += (clamp(turn, -cap, cap) - s.w) * Math.min(1, dt / c.lag);
@@ -234,7 +269,7 @@ export function stepDrive(s: DriveState, c: Chassis, i: DriveInput, speed: numbe
   // It leans as the turn is asked for, a moment before the turn is there.
   const leanTo = clamp(-((0.6 * asked + 0.4 * turning) * Math.max(v, 0.35 * c.corner)) / c.pull, -1.1, 1.1) * c.bank;
   s.bank += (leanTo - s.bank) * Math.min(1, dt / (0.09 + c.lag * 0.5));
-  return speed < 0 ? -left : left;
+  s.speed = speed < 0 ? -left : left;
 }
 
 /** Where the hull will be, for a line on the ground: `out` filled with x, z pairs, `seconds` of travel at this steer. */

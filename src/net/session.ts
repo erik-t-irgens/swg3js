@@ -16,6 +16,7 @@
 // (server/identity.mjs); this side only proves what it is asked and does as it is told.
 
 import { fromBase32, hmacSha256, sha256, toBase32, toHex, utf8 } from './hash.ts';
+import type { ToolsFor } from '../ui/devTools.ts';
 
 /**
  * The version of the language this browser speaks. An old relay ignores it; a new server reads it.
@@ -104,6 +105,8 @@ export interface Hail {
    * a server before them, whose browsers each keep their own setting.
    */
   states?: Record<string, string> | null;
+  /** Who has the developer's tools there (server/tools.mjs): its admin alone, or everybody, which a server that says nothing means too. */
+  tools?: ToolsFor;
 }
 
 /** What the server keeps about a character, and what a browser offers: the part the two are compared on. */
@@ -342,6 +345,8 @@ export interface SessionStats {
   veh: number;
   /** Whether the far end's greeting said it carries the group's race word: 1 it does, 0 it does not. */
   race: number;
+  /** Who has the developer's tools, as the far end's greeting said. */
+  tools: ToolsFor;
   /** The world states the far end's greeting said it keeps, as its admin has since changed them; null for none. */
   states: Record<string, string> | null;
 }
@@ -385,7 +390,7 @@ export class Session {
   private ffHeard = false;
   /** Said once per line: a server speaking a language newer than this browser's. */
   private saidNewer = false;
-  private stat: SessionStats = { mode: 'off', authority: 'me', player: '', character: '', id: 0, counter: 0, keep: '', ask: null, denied: '', refused: '', taken: false, friendlyFire: false, admin: false, serverVersion: 0, story: 0, items: 0, paint: 0, props: 0, homes: 0, progress: 0, gear: 0, veh: 0, race: 0, states: null };
+  private stat: SessionStats = { mode: 'off', authority: 'me', player: '', character: '', id: 0, counter: 0, keep: '', ask: null, denied: '', refused: '', taken: false, friendlyFire: false, admin: false, serverVersion: 0, story: 0, items: 0, paint: 0, props: 0, homes: 0, progress: 0, gear: 0, veh: 0, race: 0, tools: 'everyone', states: null };
 
   /** What the game tells the player: joining, being taken over, a character settled. The message line takes it. */
   onNote: (text: string) => void = () => {};
@@ -716,6 +721,7 @@ export class Session {
     this.stat.gear = 0;
     this.stat.veh = 0;
     this.stat.race = 0;
+    this.stat.tools = 'everyone';
     this.stat.states = null;
     this.saidNewer = false;
     // A line being opened again is the player asking for this character back, so what was true of the
@@ -781,6 +787,8 @@ export class Session {
     // And how it passes a vehicle on, and whether it carries the group's race word (`vehVersion`, `raceVersion`).
     this.stat.veh = Number(h.veh) > 0 ? Math.floor(Number(h.veh)) : 0;
     this.stat.race = Number(h.race) > 0 ? Math.floor(Number(h.race)) : 0;
+    // And who has the developer's tools (`toolsFor`).
+    this.stat.tools = h.tools === 'admin' ? 'admin' : 'everyone';
     // And the world states it keeps, which the world reads at its next arrival whether or not the claim is answered:
     // one Restuss for everybody on that server (`worldStates`).
     this.stat.states = h.states ? { ...h.states } : null;
@@ -1078,6 +1086,15 @@ export class Session {
    */
   get raceVersion(): number {
     return this.stat.authority === 'server' ? this.stat.race : 0;
+  }
+
+  /**
+   * Who has the developer's tools, as the greeting of the server holding the world said: its admin alone, or everybody -- which
+   * is the answer with no server, against the relay that came before, against a server whose greeting says nothing of them, and
+   * on a line that has dropped.
+   */
+  get toolsFor(): ToolsFor {
+    return this.stat.authority === 'server' ? this.stat.tools : 'everyone';
   }
 
   /** The world states the server keeps as this line last heard them (its hail, its admin's word since), or null for none. */

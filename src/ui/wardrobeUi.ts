@@ -24,7 +24,7 @@
 // and its own record, with its own two tabs (`tabs`). Nothing a pick does on the player's page changed for it.
 
 import type { Character, Wardrobe } from '../player/character';
-import { INVENTORY_TABS, tabStrip, wireTabs, type TabDef } from './tabs.ts';
+import { TOOL_TABS, tabStrip, wireTabs, type TabDef } from './tabs.ts';
 import { CharacterPreview } from './characterPreview.ts';
 import type { PreviewEffects } from './previewDof';
 import { OTHER_GROUP, SLOT_GROUPS, isHairKey, slotGroupOf } from '../core/inventory.ts';
@@ -119,10 +119,10 @@ export class WardrobeUi {
     this.onClose();
   }
   /**
-   * `tabs` is the strip in the header: the inventory's on the player's page, and on the world editor's dresser its own two
+   * `tabs` is the strip in the header: the developer's tools' in the game, and on the world editor's dresser its own two
    * (the clothes and the appearance page it hosts).
    */
-  constructor(parent: HTMLElement, onChange: () => void, tabs: TabDef[] = INVENTORY_TABS) {
+  constructor(parent: HTMLElement, onChange: () => void, tabs: TabDef[] = TOOL_TABS) {
     this.onChange = onChange;
     this.root = document.createElement('div');
     this.root.id = 'wardrobe';
@@ -136,7 +136,7 @@ export class WardrobeUi {
           <label class="mixed-label" title="Pieces authored for the other gender's body share the skeleton, not the shape: some fit, some do not"><input type="checkbox" class="mixed" /> other gender's pieces too</label>
           <label class="mixed-label" title="The game's appearance table says this species cannot wear them; a pick here puts one on all the same"><input type="checkbox" class="blocked" /> pieces this species cannot wear</label>
           <button class="strip">Take everything off</button>
-          <button class="close">Close <b>I</b></button>
+          <button class="close">Close</button>
         </div>
         <div class="wardrobe-main">
           <div class="wardrobe-preview"><div class="preview-hint">drag to turn · right-drag to pan · wheel to zoom · double-click to reset</div></div>

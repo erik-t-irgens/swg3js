@@ -60,6 +60,42 @@ else {
     }
     ok(diff === 0, `${w.name}: with no field heightIfCached is ${PRE_PASS}'s to the bit at a block, a far grid and nowhere (${pts.length} points)`);
   }
+  // The same answers through a kept record (`cachedInto`), which the display's map reads a whole square of land by.
+  const q = { x: 0.5, z: 0.5, y: 0.5 };
+  const byRecord = () =>
+    pts.every((p) => {
+      q.x = p.x;
+      q.z = p.z;
+      swg.cachedInto(q, 512, 32);
+      return Object.is(q.y, swg.heightIfCached(p.x, p.z, 512, 32) ?? Number.NaN);
+    });
+  // And so the far lattice (`farSampleInto`), which a racing hull's cushion reads past the built blocks, and the water.
+  let apart = 0;
+  for (let k = 0; k < 400; k++) {
+    q.x = 90 + (k % 20) * 3;
+    q.z = -70 + Math.floor(k / 20) * 2;
+    const plain = swg.farSampleAt(q.x, q.z, 512, 32);
+    swg.farSampleInto(q, 512, 32);
+    if (!Object.is(q.y, plain ?? Number.NaN)) apart++;
+  }
+  ok(apart === 0, `${w.name}: the far lattice read through a record is the same, where it has a grid and where it has none`);
+  const lakes = (await loadBaked('talus'))?.swg;
+  const lake = lakes?.waterTables[0];
+  if (!lakes || !lake) note('no lake on disk: the water through a record is not held to the plain one');
+  else {
+    let wet = 0;
+    let off = 0;
+    for (let k = 0; k < 4000; k++) {
+      q.x = lake.minX - 20 + ((lake.maxX - lake.minX + 40) * ((k * 7919) % 997)) / 997;
+      q.z = lake.minZ - 20 + ((lake.maxZ - lake.minZ + 40) * ((k * 6271) % 1009)) / 1009;
+      const plain = lakes.waterAt(q.x, q.z);
+      lakes.waterInto(q);
+      if (q.y === lake.height) wet++;
+      if (!Object.is(q.y, plain)) off++;
+    }
+    ok(off === 0 && wet > 500, `the water in and about a lake read through a record is the same (${wet} of 4000 places wet)`);
+  }
+  ok(byRecord(), `${w.name}: and read through a record it is the same, and no number where there was none`);
   const before = pts.map((p) => swg.heightIfCached(p.x, p.z, 512, 32));
   ok(before.slice(80).every((v) => v === null), `${w.name}: kilometres past the far grids nothing answers today`);
   // A field: the bake's heights through the field's own reader (its lerp, written out), held to `bakeHeightAt`, NaN past both lattices.
@@ -73,6 +109,7 @@ else {
   }
   ok(readBad === 0 && Number.isNaN(field.heightRaw(H.coarse.x0 - 10, 0)), "the field's own reader is bakeHeightAt's answer at 3,000 places, and NaN past both lattices");
   swg.horizon = field;
+  ok(byRecord(), `${w.name}: and with the bake's field too`);
   let blockSame = 0;
   let bakeSame = 0;
   for (let k = 0; k < pts.length; k++) {

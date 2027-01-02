@@ -465,6 +465,11 @@ async function loadPage(text: string, file: string, tag: string): Promise<Record
 }
 
 const today = (f: string) => readFileSync(join(REPO, f), 'utf8');
+/**
+ * A page's markup but for which strip it hangs on and the key on its way out: those are the game's to write now, by where the page
+ * was opened from (`hangStrip`, `closeWords`; `devTools.test.ts`), where c3d619d's wrote the inventory's and its letter into the page.
+ */
+const drawn = (html: string): string => html.replace(/(<div class="tabs">)[\s\S]*?(<\/div>)/, '$1$2').replace(/(<button class="close">Close) <b>I<\/b>/, '$1');
 const old = oldTexts(['src/ui/wardrobeUi.ts', 'src/ui/appearanceUi.ts'], PRE_WAVE);
 if (!old) note(`git cannot hand ${PRE_WAVE} over here: today's pages are held to the sessions recorded from its own`);
 
@@ -646,7 +651,7 @@ async function wardrobeSession(M: Record<string, unknown>, spec: Spec, hooks: bo
     await flush();
   }
   log.push(`state ${JSON.stringify(ui.state())}`);
-  log.push(`markup ${ui.root.innerHTML}`);
+  log.push(`markup ${drawn(ui.root.innerHTML)}`);
   ui.hide();
   parent.remove();
   return log;
@@ -718,7 +723,7 @@ async function appearanceSession(M: Record<string, unknown>, spec: Spec): Promis
     page.fire(cell, new StandInEvent('click'));
     await flush();
   }
-  log.push(`markup ${ui.root.innerHTML}`);
+  log.push(`markup ${drawn(ui.root.innerHTML)}`);
   ui.hide();
   parent.remove();
   return log;
@@ -784,14 +789,14 @@ function realSpec(): Spec | null {
 
 /**
  * What c3d619d's own pages wrote over the figure of ours, recorded from c3d619d's `wardrobeUi.ts` and `appearanceUi.ts`
- * themselves (each session's every entry, in order, its markup at the end, hashed): today's pages are held to it always, so
+ * themselves (each session's every entry, in order, its markup at the end less its strip and its key, `drawn`, hashed): today's pages are held to it always, so
  * where git cannot hand c3d619d over the replay still holds them to the old pages. A change to either page that moves what
  * a pick writes, or what it draws, fails here and must be looked at.
  */
 const RECORDED: Record<string, string> = {
-  'clothes, through the equipment': '7cc26b2bdf8e253c',
-  'clothes, straight onto the figure': 'd957993ebee9e006',
-  appearance: 'bd5973d0f7d05264',
+  'clothes, through the equipment': '420f18996557eb71',
+  'clothes, straight onto the figure': 'a18bde8037651ab7',
+  appearance: '0da764eac24230ad',
 };
 const digest = (log: readonly string[]) => createHash('sha256').update(JSON.stringify(log)).digest('hex').slice(0, 16);
 

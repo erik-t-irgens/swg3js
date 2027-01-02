@@ -1010,7 +1010,9 @@ export class TerrainSampler {
   /** A cached block, or undefined; never generates. */
   private blockAt(blockX: number, blockZ: number): PoleBlock | undefined {
     if (this.lastBlock && blockX === this.lastBx && blockZ === this.lastBz) return this.lastBlock;
-    const b = this.blocks.get(`${blockX},${blockZ}`);
+    // (By its number: a key in words was words made for every height read across a block's edge, or where no block is.)
+    const n = TerrainSampler.blockNumber(blockX, blockZ);
+    const b = n >= 0 ? this.byNumber.get(n) : this.blocks.get(`${blockX},${blockZ}`);
     if (b) {
       this.lastBx = blockX;
       this.lastBz = blockZ;
@@ -1178,6 +1180,28 @@ export class TerrainSampler {
     return sampleFans(h, this.numberOfPoles, this.tilesPerBlock, this.tileWidth, x - bx * bw, z - bz * bw);
   }
 
+  /**
+   * The same through a kept record, for whoever asks hundreds of times a frame (a number handed over or back is a number made):
+   * the height at its `x`, `z` into `y`, NaN where the block is not cached. Never generates anything.
+   */
+  heightInto(q: { x: number; z: number; y: number }): void {
+    const bw = this.blockWidth;
+    const bx = Math.floor(q.x / bw);
+    const bz = Math.floor(q.z / bw);
+    const b = this.blockAt(bx, bz);
+    if (!b) {
+      q.y = Number.NaN;
+      return;
+    }
+    FAN.n = this.numberOfPoles;
+    FAN.tiles = this.tilesPerBlock;
+    FAN.wide = this.tileWidth;
+    FAN.lx = q.x - bx * bw;
+    FAN.lz = q.z - bz * bw;
+    sampleFansOf(b.heights, FAN);
+    q.y = FAN.out;
+  }
+
   /** Base terrain height at a point, excluding building modifications (generateHeight_expensive on an empty generator). */
   baseHeightAt(x: number, z: number): number {
     const saved = this.generator.layers;
@@ -1221,6 +1245,18 @@ export class TerrainSampler {
  * its centre pole; pick the triangle containing the point and interpolate on its plane.
  */
 export function sampleFans(h: Float32Array, n: number, tilesPerChunk: number, tileWidth: number, lx: number, lz: number): number {
+  FAN.n = n;
+  FAN.tiles = tilesPerChunk;
+  FAN.wide = tileWidth;
+  FAN.lx = lx;
+  FAN.lz = lz;
+  sampleFansOf(h, FAN);
+  return FAN.out;
+}
+/** What `sampleFansOf` is asked: poles a side, tiles a side, a tile's width, the place in the block; and its answer. */
+const FAN = { n: 0, tiles: 0, wide: 0.5, lx: 0.5, lz: 0.5, out: 0.5 };
+function sampleFansOf(h: Float32Array, q: typeof FAN): void {
+  const n = q.n, tilesPerChunk = q.tiles, tileWidth = q.wide, lx = q.lx, lz = q.lz;
   const clampIdx = (v: number) => Math.max(0, Math.min(tilesPerChunk - 1, v));
   const tx = clampIdx(Math.floor(lx / tileWidth));
   const tz = clampIdx(Math.floor(lz / tileWidth));
@@ -1245,9 +1281,10 @@ export function sampleFans(h: Float32Array, n: number, tilesPerChunk: number, ti
     hu = at(cu, 1); // rim point straight along u from the centre
     hv = at(cu, cv); // corner
     // barycentric in (centre, rimU, corner): move du along u to rimU, then dv toward the corner
-    return hc + (hu - hc) * du + (hv - hu) * dv;
+    q.out = hc + (hu - hc) * du + (hv - hu) * dv;
+    return;
   }
   hv = at(1, cv);
   hu = at(cu, cv);
-  return hc + (hv - hc) * dv + (hu - hv) * du;
+  q.out = hc + (hv - hc) * dv + (hu - hv) * du;
 }

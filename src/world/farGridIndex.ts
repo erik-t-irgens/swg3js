@@ -1,3 +1,4 @@
+import { KeptGround } from '../core/keptRecords.ts';
 // The terrain's far grids found by number (`SwgTerrain`): a lookup on a frame's path -- the cached ground under the
 // cascades' movers, the weather's own ground, a far lattice point a racing hull reads -- built the grid's string key
 // on every call (`f:<x>,<z>,<size>,<res>`, four numbers turned into text and joined), which is garbage a frame for
@@ -60,6 +61,15 @@ export class FarGridIndex<T> {
    * where it does not file it (the caller asks its string key). Makes nothing.
    */
   get(gx0: number, gz0: number, size: number, res: number): T | null | undefined {
+    const c = this.corner;
+    c.x = gx0;
+    c.z = gz0;
+    return this.getAt(c, size, res);
+  }
+  private readonly corner = new KeptGround();
+  /** The same with the corner in a record of the caller's: a corner is a fraction where a world's shift is one, and handed over as two numbers it is two numbers made for a caller who asks hundreds of times a frame. */
+  getAt(at: { readonly x: number; readonly z: number }, size: number, res: number): T | null | undefined {
+    const { x: gx0, z: gz0 } = at;
     const list = this.tilings;
     let t: Tiling<T> | null = null;
     for (let i = 0; i < list.length; i++) {

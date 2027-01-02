@@ -107,6 +107,8 @@ export interface ShipStats {
   armourMax: [number, number];
   chassisMax: number;
   parts: { slot: string; max: number; weight: number; targetable: boolean }[];
+  /** The `tough` it was made with. */
+  tough: number;
   /** Seconds between shots of the whole ship with two live guns (more guns fire faster, up to twice as fast). */
   refire: number;
   /** Gun slots only (a `wpn_0` slot whose component is a bolt weapon), in slot order; `guns[0]` is the hull guns' slot. */
@@ -121,6 +123,8 @@ export interface StatInput {
   family: string;
   /** 1..5 for an NPC; 0 for a ship a player flies. */
   tier: number;
+  /** What its shields, armour and hull are worth over what they come to (a computer's fighter in the new flight, `toughOf`); absent, 1. */
+  tough?: number;
   base: Handling;
   /** The chassis's slots: compatibility from the fit, weight and targetable from combat.json. */
   slots: Record<string, { compat: readonly string[]; hitweight: number; targetable: boolean }>;
@@ -206,7 +210,8 @@ export function statsFor(input: StatInput): ShipStats {
     turnRate: base.turnRate * cls.turn * agility,
     inertia: base.inertia / agility,
   };
-  const dur = tierDurability(tier);
+  const tough = input.tough ?? 1;
+  const dur = tierDurability(tier) * tough;
   const shield = has('shield_0') ? bc.shield * gradeScale(gradeOf(comp('shield_0'))) * dur : 0;
   const armour = (slot: string): number => (has(slot) ? bc.armour * gradeScale(gradeOf(comp(slot))) * dur : 0);
   const parts: ShipStats['parts'] = [];
@@ -241,6 +246,7 @@ export function statsFor(input: StatInput): ShipStats {
     parts,
     refire: bc.refire / gradeScale(gradeOf(comp('capacitor'))),
     guns,
+    tough,
     boostSeconds: has('booster') ? BOOST_SECONDS * gradeScale(gradeOf(comp('booster'))) : 0,
     boostRecharge: BOOST_RECHARGE,
   };

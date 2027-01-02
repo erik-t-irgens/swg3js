@@ -1057,6 +1057,17 @@ html.rim #ui {
   .overlay:not(.creation) > .wardrobe-panel > .bp-examine {
     flex: none;
   }
+  /* The clothes, the weapons and the props: in a low window what is said of the thing picked gives its height to the list, down to
+     a line that scrolls, before the list gives up any of its own. */
+  .overlay:not(.creation) > .give-panel > .wardrobe-main {
+    flex: 1 1 180px;
+    min-height: 98px;
+  }
+  .overlay:not(.creation) > .give-panel > .bp-examine {
+    flex: 0 100 116px;
+    min-height: 20px;
+    overflow-y: auto;
+  }
   #backpack .bp-grid {
     max-height: none;
   }

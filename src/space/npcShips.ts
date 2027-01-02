@@ -24,6 +24,9 @@ import { ShipContact, type ShipContacts } from './contacts';
 import { FACTION_LABEL, type ShipFaction } from './factions.ts';
 import { HULL_FITTED_RADIUS, HULL_TIERS, NPC_SIDES, hullLayout, hullNpcPlan, hullRadiusOf, inTheWay, npcSideOf, npcTierOf, slotOf, standsInside, type HullLayoutBase, type InTheWay } from './hullNpc.ts';
 import { pickLoadout, seeded } from './loadout';
+import { giveTurns, npcByHand, shootersNow, toughOf } from './npcTune.ts';
+import { PLAYER_KEY } from '../combat/kit';
+import { flownFromSeat } from '../vehicles/shipSize.ts';
 import { LEASH, NpcBrain, type BrainContext } from './npcBrain';
 import { formationPoint } from './pilot';
 import { FACTION_FORMATION, anchorRecipes, anchorsOf, groupTypes, type AnchorFaction, type Recipe, type SpacePackLike } from './roster';
@@ -468,7 +471,8 @@ export class NpcShipManager {
       // Nobody sits in it: no cockpit frame, no rooms; its wings and engine parts stay. With the tier chassis's
       // fit the garage hangs that fit's parts; without one (a pack that could not build it) the hull's stock.
       const fitDef = garage.components.length ? (chassis?.fit ?? hullDef.fit ?? null) : null;
-      const npcDef: VehicleDef = { ...hullDef, label: type.name, fit: fitDef, cockpit: null, interior: null };
+      // (Without the cockpit nothing says the hull is flown from a seat, which makes a fighter of a long one in the new flight.)
+      const npcDef: VehicleDef = { ...hullDef, label: type.name, fit: fitDef, cockpit: null, interior: null, fighter: npcByHand() && flownFromSeat(hullDef) };
       const picked = chassis?.fit && fitDef === chassis.fit ? pickLoadout(chassis.fit, garage.components, type.tier, hullDef.weapon?.projectile ?? null, rng) : null;
       const fit = garage.resolve(npcDef, picked);
       v = await this.deps.spawnHull(npcDef, fit, at, headingOf(q));
@@ -557,6 +561,7 @@ export class NpcShipManager {
         }
       }
     }
+    this.shareTurns();
     const p = this.deps.playerPos;
     for (let i = 0; i < this.ships.length; i++) {
       const s = this.ships[i];
@@ -570,6 +575,26 @@ export class NpcShipManager {
       if (s.vehicle.group.visible !== show) s.vehicle.group.visible = show;
     }
     this.ms.think = performance.now() - t0;
+  }
+
+  /**
+   * What the switch and the dials say of the ships out (`npcTune.ts`), before any of them thinks: which fighters may shoot at the
+   * player now, where not all may at once (a big ship always may, and takes none of their turns), and a fighter's strength where a
+   * dial or the switch has moved it since it was last made (its condition keeps its shares). Makes nothing while nothing moves.
+   */
+  private shareTurns(): void {
+    const most = shootersNow();
+    const ships = this.deps.ships;
+    for (let i = 0; i < this.ships.length; i++) {
+      const s = this.ships[i];
+      if (!s.ready || s.vehicle.disposed) continue;
+      const t = s.brain.target;
+      const after = most !== Infinity && !s.vehicle.spec.big && s.brain.state === 'engage' && t !== null && (t === ships.playerShip || t.key === PLAYER_KEY);
+      s.brain.far = after ? t.pos.distanceTo(s.vehicle.pos) : Infinity;
+      const combat = s.contact.combat;
+      if (combat && s.vehicle.spec.big === false && combat.stats.tough !== toughOf(s.type.tier)) ships.refit(s.vehicle);
+    }
+    giveTurns(this.ships, most);
   }
 
   /** The anchors' groups: woken within WAKE, put away past SLEEP unless fighting, sent again RESPAWN s after a wipe-out. */

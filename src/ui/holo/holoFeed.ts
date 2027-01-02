@@ -98,14 +98,20 @@ const LOOKS: Readonly<Record<string, number>> = { pistol: SIGHT_PISTOL, carbine:
 
 /** That reading into the record, and NaN for whatever there is none of. */
 export function gunReading(v: HoloView, g: GunReading | null, steady: number, height: number): void {
-  v.spread = g ? Math.min(0.3, g.open) * 0.5 * height : steady;
-  v.heat = g && !(g.most > 0) ? g.heat : Number.NaN;
-  v.vent = g && g.vent >= 0 ? g.vent : Number.NaN;
-  v.ventFrom = g ? g.from : Number.NaN;
-  v.ventTo = g ? g.to : Number.NaN;
-  v.rounds = g && g.most > 0 ? g.rounds : Number.NaN;
-  v.roundsMost = g && g.most > 0 ? g.most : Number.NaN;
-  v.reload = g && g.load >= 0 ? g.load : Number.NaN;
+  // (Written first and then written over: chosen between, each is a number made.)
+  v.spread = steady;
+  v.heat = v.vent = v.ventFrom = v.ventTo = v.rounds = v.roundsMost = v.reload = Number.NaN;
+  if (g) {
+    v.spread = Math.min(0.3, g.open) * 0.5 * height;
+    v.ventFrom = g.from;
+    v.ventTo = g.to;
+    if (g.vent >= 0) v.vent = g.vent;
+    if (g.load >= 0) v.reload = g.load;
+    if (g.most > 0) {
+      v.rounds = g.rounds;
+      v.roundsMost = g.most;
+    } else v.heat = g.heat;
+  }
   if (g?.look) v.sight = LOOKS[g.look] ?? v.sight;
   v.scope = (g?.scope && SCOPES[g.scope]) || SCOPE_NONE;
   v.scoped = g?.up === true;

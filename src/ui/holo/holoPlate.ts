@@ -6,7 +6,7 @@
 // you board; the oval everywhere; and the compass, a low wide view with the horizon at its far edge.
 //
 // Everything on the plate is placed through one pinhole view of a disc of radius 1: right, up and away from you, in its own
-// lengths. Distances on the screen are CSS pixels; `u` is one unit of the display (a pixel at 1280 by 760, `holoUnit`).
+// lengths. Distances on the screen are CSS pixels; `u` is one unit of the display (a pixel at 1280 by 760, `HoloHud.begin`).
 //
 // Pure: no page, no three. Rule for this file (node runs it with type stripping): every value import with its `.ts`.
 
@@ -108,12 +108,6 @@ export function holoLook(word: string): HoloLook {
   return 'round';
 }
 
-/** One unit of the display at a window's size, before the player's own scale. */
-export function holoUnit(w: number, h: number): number {
-  const q = Math.min(w / 1280, h / 760);
-  return q < 0.6 ? 0.6 : q > 1.5 ? 1.5 : q;
-}
-
 /** Where a gauge lies for a seat, or null when that seat has none of it. `forced` is whether there is a Force to show. */
 export function arcOf(look: HoloLook, seat: number, gauge: number, forced: boolean): Arc | null {
   const p = PLANS[look];
@@ -150,6 +144,14 @@ export class Plate {
 
   /** Where the plate is now: `craft` runs 0 to 1 as you take the controls, and it waits a little before it sets off. */
   stand(look: HoloLook, craft: number, w: number, h: number, u: number): void {
+    this.right = craft;
+    this.up = u;
+    this.standing(look, w, h);
+  }
+  /** The same with `craft` and `u` written by `ring`, for a window of whole pixels. */
+  standing(look: HoloLook, w: number, h: number): void {
+    const craft = this.right;
+    const u = this.up;
     const a = PLANS[look].foot;
     const b = PLANS[look].craft;
     let q = (craft - 0.22) / 0.78;
@@ -179,38 +181,60 @@ export class Plate {
     return this.tip > 62;
   }
 
-  /** A point over the plate: right, up and away from you, the plate being 1 across its half. Answers in `x`, `y` and `n`. */
-  over(right: number, up: number, ahead: number): void {
+  /** Which point is asked for next: right, up and away from you, the plate being 1 across its half. Written and not handed over, as the shapes are (`Pen`). */
+  to(right: number, up: number, ahead: number): this {
+    this.right = right;
+    this.up = up;
+    this.ahead = ahead;
+    return this;
+  }
+  /** Or a point on a circle round it: so many degrees clockwise from straight ahead, and how far out. */
+  ring(deg: number, r: number): this {
+    this.right = deg;
+    this.up = r;
+    return this;
+  }
+  private right = 0.5;
+  private up = 0.5;
+  private ahead = 0.5;
+
+  /** Where the point `to` asked for is on the screen: answers in `x`, `y` and `n`. */
+  over(): void {
+    const { right, up, ahead } = this;
     const n = this.away - (up * this.sin - ahead * this.cos);
     this.x = this.cx + (this.k * right) / n;
     this.y = this.cy - (this.k * (up * this.cos + ahead * this.sin)) / n;
     this.n = this.away / n;
   }
 
-  /** A point on a circle round the plate, clockwise from straight ahead. */
-  orbit(deg: number, r: number): void {
-    const a = deg * D2R;
-    this.over(Math.sin(a) * r, 0, Math.cos(a) * r);
+  /** And the one `ring` asked for. */
+  orbit(): void {
+    const a = this.right * D2R;
+    const r = this.up;
+    this.right = Math.sin(a) * r;
+    this.up = 0;
+    this.ahead = Math.cos(a) * r;
+    this.over();
   }
 }
 
-/** The step from where the seats stand toward where they are going, in `dt` seconds. */
-export function seatStep(craft: number, to: number, dt: number): number {
-  const d = dt / SEAT_SECONDS;
-  return to > craft ? Math.min(to, craft + d) : Math.max(to, craft - d);
-}
+/** How far you have gone over from your feet (0) to the controls (1), and what of each is up on the way. Numbers in its own fields: nothing is handed over or back. */
+export class Seats {
+  craft = 0.5;
+  /** The frame's own seconds, written before a step. */
+  dt = 0.5;
+  /** How much of the foot's own things is up, and of the craft's: the one goes down before the other comes. Quick at first and slow to its end. */
+  foot = 0.5;
+  aboard = 0.5;
 
-/** How much of the foot's own things, and of the craft's, is up at a point of the change: the one goes down before the other comes. */
-export function footShare(craft: number): number {
-  return easeOut(1 - craft * 2.6);
-}
-export function craftShare(craft: number): number {
-  return easeOut(craft * 2.4 - 1.4);
-}
-
-/** Quick at first and slow to its end, from 0 to 1. */
-export function easeOut(t: number): number {
-  const q = t < 0 ? 0 : t > 1 ? 1 : t;
-  const r = 1 - q;
-  return 1 - r * r * r;
+  /** A frame of it, toward your feet (0) or the controls (1). */
+  step(to: number): void {
+    const d = this.dt / SEAT_SECONDS;
+    const q = this.craft;
+    this.craft = to > q ? Math.min(to, q + d) : Math.max(to, q - d);
+    const f = 1 - Math.max(0, Math.min(1, 1 - this.craft * 2.6));
+    this.foot = 1 - f * f * f;
+    const a = 1 - Math.max(0, Math.min(1, this.craft * 2.4 - 1.4));
+    this.aboard = 1 - a * a * a;
+  }
 }

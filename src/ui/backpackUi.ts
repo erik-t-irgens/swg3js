@@ -116,7 +116,7 @@ export class BackpackUi {
           <span class="count"></span>
           <input class="find" placeholder="find" />
           <button class="trade">Trade</button>
-          <button class="close">Close <b>I</b></button>
+          <button class="close">Close</button>
         </div>
         <div class="backpack-main">
           <section class="bp-area bp-worn">
