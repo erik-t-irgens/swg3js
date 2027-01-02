@@ -1,5 +1,5 @@
-// The give screens' display rules: how a converted catalogue becomes the cells the Clothes (give)
-// and Weapons (give) tabs draw.
+// The give screens' display rules: how a converted catalogue becomes the cells the Clothes and
+// Weapons tabs of the developer's tools draw.
 //
 // It lives apart from the two panels because it is the half that can be checked without a browser.
 // Which entries are listed at all and which are left out; which slot each is listed under; what a

@@ -128,7 +128,7 @@ export class CharacterSelect {
         </div>
         <footer class="cs-foot">
           <div class="cs-keys"><b>↑ ↓</b> choose · <b>Enter</b> play · <b>F2</b> rename · <b>Delete</b> delete</div>
-          <div class="cs-controls"><b>WASD</b> move · <b>Mouse</b> look · <b>Wheel</b> zoom (all the way in: first person) · <b>Space</b> jump · <b>Ctrl</b> crouch · <b>Shift</b> walk · <b>LMB</b> attack · <b>RMB</b> block or rapid fire · <b>I</b> inventory · <b>B</b> spawner · <b>M</b> galaxy map · <b>H</b> hide the interface · <b>Esc</b> release mouse</div>
+          <div class="cs-controls"></div>
         </footer>
       </div>`;
     parent.appendChild(this.root);
@@ -228,6 +228,11 @@ export class CharacterSelect {
     // The doll stops drawing, and the clone goes: its buffers in the preview's own context are the one
     // thing here worth giving back while the world is played.
     this.preview?.release();
+  }
+
+  /** The line of keys along the foot (`firstKeys`), told as the game starts and whenever one is moved. */
+  setKeys(line: string): void {
+    this.root.querySelector('.cs-controls')!.innerHTML = line;
   }
 
   get open(): boolean {

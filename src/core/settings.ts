@@ -299,6 +299,11 @@ export interface Settings extends FxSettings {
   hudWindowBlur: boolean;
   // Gameplay.
   /**
+   * The developer's tools (`src/ui/devTools.ts`): their key, their button in the Escape menu and their strip of windows. Off, none of
+   * the three is there. A server may keep them to its admin whatever this says.
+   */
+  devTools: boolean;
+  /**
    * How hard the world's own people and creatures are: one scale on their health and their blows,
    * 1 their own numbers (`src/world/difficulty.ts`). Never the player's or another player's.
    */
@@ -617,6 +622,8 @@ export const DEFAULT_SETTINGS: Settings = {
   // The owner's pick of 1 January 2027: the curved glass, with the world soft behind it.
   hudWindows: 'glass',
   hudWindowBlur: true,
+  // On for everybody: until a ride can be bought or found, a game without them has none but the garage's.
+  devTools: true,
   // Ours, and one: every body stands at its own numbers until the player says otherwise.
   difficulty: 1,
   // The owner's (2026-10-19, the pass's design §10 Q1): Restuss stands as its ruins, how SOE's live game ended.

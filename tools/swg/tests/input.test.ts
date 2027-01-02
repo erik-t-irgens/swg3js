@@ -196,6 +196,23 @@ const KEY = 'swg3js.bindings';
   const down = (code: string) => handlers.get('keydown')!({ code, repeat: false, target: null, preventDefault() {} });
   const up = (code: string) => handlers.get('keyup')!({ code });
 
+  // With the keyboard in a field: which keys the field keeps, and which a window of a strip lets the game have, since it says on its
+  // way out that one of them shuts it.
+  const field = (tagName: string, type: string, strip: boolean) => ({ tagName, type, isContentEditable: false, closest: (sel: string) => (strip && sel === '[data-strip]' ? {} : null) });
+  const heard = (code: string, target: unknown): boolean => {
+    handlers.get('keydown')!({ code, repeat: false, target, preventDefault() {} });
+    const had = input.justPressed(code);
+    up(code);
+    input.endFrame();
+    return had;
+  };
+  const search = field('INPUT', 'search', true);
+  ok(heard('F8', search) && !heard('KeyG', search) && !heard('Space', search) && !heard('Digit8', search), 'F8 is heard from the search box of a window of a strip, and nothing that types');
+  const slider = field('INPUT', 'range', true);
+  ok(heard('KeyI', slider) && heard('F8', slider) && !heard('ArrowLeft', slider) && !heard('Home', slider) && !heard('PageUp', slider) && !heard('Tab', slider), 'a letter is heard from a slider there, which keeps the keys that move it');
+  ok(heard('KeyI', field('INPUT', 'checkbox', true)) && !heard('Space', field('INPUT', 'checkbox', true)) && !heard('KeyI', field('SELECT', 'select-one', true)), 'and from a tick box, never from a list, which goes to an entry by its letters');
+  ok(!heard('F8', field('INPUT', 'text', false)) && !heard('KeyI', field('INPUT', 'range', false)) && !heard('F8', field('TEXTAREA', '', false)), 'a field anywhere else, the chat line first, keeps every key');
+
   down('KeyR');
   ok(input.held('placeTurn') && input.held('saberThrow') && input.pressedAction('saberThrow'), 'R down reads as both the placing turn and the throw');
   input.mute(FIGHT_ACTIONS);

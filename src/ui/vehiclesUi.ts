@@ -2,7 +2,7 @@
 // flew them), with a button to stand one beside you, and a way to try a model as another kind. Under each
 // skinned pod, the engines it is spawned on: its own, or any other skinned pod's (a pod put together from
 // parts, src/vehicles/podHybrid.ts), kept in this browser.
-import { SPAWNER_TABS, tabStrip, wireTabs } from './tabs';
+import { TOOL_TABS, tabStrip, wireTabs } from './tabs';
 import { answers, GroupState, chipsHtml, escapeHtml, groupHtml, sectionHtml, spawnRow, searchWords } from './catalogue';
 import { GARAGE_PARTS, GARAGE_SHELVES, byShelfOrder, shelfOf } from '../vehicles/garageNames.ts';
 import { OURS_NOTE } from './giveModel';
@@ -88,11 +88,11 @@ export class VehiclesUi {
     this.root.innerHTML = `
       <div class="wardrobe-panel">
         <div class="wardrobe-header">
-          ${tabStrip(SPAWNER_TABS, 'garage')}
+          ${tabStrip(TOOL_TABS, 'garage')}
           <span class="count"></span>
           <input class="find" placeholder="find a ship, vehicle or animal" spellcheck="false" />
           <button class="clear" title="take away everything stood from here">Remove all</button>
-          <button class="close">Close <b>B</b></button>
+          <button class="close">Close</button>
           <div class="mob-chips"></div>
         </div>
         <div class="wardrobe-main"><div class="wardrobe-body weapons-body"></div></div>

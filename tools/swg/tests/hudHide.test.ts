@@ -301,7 +301,7 @@ if (process.argv.includes('--alloc')) {
   ok(controlsActions(false).includes('hideHud' as Any) && controlsActions(true).includes('hideHud' as Any), 'it has a row on the Controls page, in a release and on the dev server');
   const menu = text('src/ui/menu.ts');
   ok(/\n  hideHud: '[^']+',\n/.test(menu) && !/\n  help: '/.test(menu), "the Controls page's words for it, and none for the help any more");
-  ok((EDITOR_MUTES as readonly string[]).includes('hideHud') && !(EDITOR_MUTES as readonly string[]).includes('help') && EDITOR_MUTES.length === 43, "the editor's mute list names the hide key where it named the help, and is still 43 actions");
+  ok((EDITOR_MUTES as readonly string[]).includes('hideHud') && !(EDITOR_MUTES as readonly string[]).includes('help') && EDITOR_MUTES.length === 45, "the editor's mute list names the hide key where it named the help, and is 45 actions");
 
   // A choice a player kept for the old help: dropped on load without a word, taking no key from anybody.
   store.clear();

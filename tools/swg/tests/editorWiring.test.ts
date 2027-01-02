@@ -114,7 +114,7 @@ function after(src: string, marker: string, n = 2000): string {
   const step = main.indexOf('if (simulate && this.editor?.on) this.editor.afterCamera(dt);');
   ok(frame > 0 && step > frame && step - frame < 400, "the editor's step runs straight after the frame's camera is placed");
   ok(/if \(this\.editor\?\.on\) \{\s*this\.editor\.placeCamera\(\);\s*return;/.test(after(main, '  private placeCamera(', 500)), 'the camera is placed from the eye while the editor is on');
-  ok(/if \(import\.meta\.env\.DEV && input\.pressedAction\('editor'\)\) void this\.loadEditor\(\)\.then\(\(ed\) => ed\?\.toggle\(\)\);/.test(main), 'F2 loads the editor and turns it on and off, on the dev server alone');
+  ok(/if \(import\.meta\.env\.DEV && input\.pressedAction\('editor'\)\) void this\.loadEditor\(\)\.then\(\(ed\) => \{\s*ed\?\.toggle\(\);\s*this\.dressStrip\(\);\s*\}\);/.test(main), 'F2 loads the editor and turns it on and off, on the dev server alone, and whatever window is up is told of it');
   // (Map-maker II's third wave: never at a curtain, which is a moment and not a journey -- `editorCurtain.test.ts`.)
   ok(main.includes('if (this.editor?.on && ((this.traveling && !this.curtainOnly) || !this.inWorld)) this.editor.worldGone();'), 'the editor goes with its world');
 }

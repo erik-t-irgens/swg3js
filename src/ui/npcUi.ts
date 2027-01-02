@@ -1,4 +1,4 @@
-// The NPC tab of the spawner (B): everything the game shipped that lives (the creature and NPC
+// The People tab of the developer's tools: everything the game shipped that lives (the creature and NPC
 // catalogue: creatures by family, droids, people on their own models, dressed NPCs by species and
 // temper, the specials, and the holograms, pets, vendors and tutorial folk), found by name or
 // browsed by group, and stood ahead of the player one at a time or one of each; and above them the
@@ -8,7 +8,7 @@
 // it is opened, a hundred and twenty at a time. The find box is in the header and never redrawn,
 // so it keeps its focus. Clicks are handled once, on the body, by what the button says it is for.
 // The counts are refreshed in place twice a second while the tab is open.
-import { SPAWNER_TABS, tabStrip, wireTabs } from './tabs';
+import { TOOL_TABS, tabStrip, wireTabs } from './tabs';
 import { answers, chipsHtml, escapeHtml, groupHtml, groupShell, GroupState, sectionHtml, spawnRow, searchWords } from './catalogue';
 import type { MobileCatalogue } from '../world/mobiles/catalogue';
 import { placeOf } from '../world/mobiles/catalogueIndex';
@@ -241,12 +241,12 @@ export class NpcUi {
     this.root.innerHTML = `
       <div class="wardrobe-panel">
         <div class="wardrobe-header">
-          ${tabStrip(SPAWNER_TABS, 'npcs')}
+          ${tabStrip(TOOL_TABS, 'npcs')}
           <span class="count"></span>
           <input class="find" placeholder="find a creature, NPC or ship" spellcheck="false" />
           <label class="ready-only" title="leave out what cannot be stood"><input type="checkbox" /> ready only</label>
           <button class="clear-all" title="take away everything stood from here">Clear all</button>
-          <button class="close">Close <b>B</b></button>
+          <button class="close">Close</button>
           <div class="mob-chips"></div>
         </div>
         <div class="wardrobe-main"><div class="wardrobe-body weapons-body mob-body"></div></div>

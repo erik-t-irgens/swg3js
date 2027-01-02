@@ -292,8 +292,17 @@ b { color: var(--accent); font-weight: 600; }
 .wardrobe-slot.colour { align-items: flex-start; }
 .wardrobe-slot.colour .slot-label { padding-top: 2px; }
 
-/* Tabs in a panel's header: the inventory (I) holds the wardrobe and the weapons, the spawner (B) the garage and the NPCs. */
+/* Tabs in a panel's header. */
 .tabs { display: flex; gap: 2px; flex: none; }
+.wardrobe-header .tabs h2 { margin: 0 11px; }
+/* The developer's tools' strip is seven tabs and a button: it has the header's first line to itself but for the way out, takes a second
+   in a narrow window, and everything else of the window's header goes under it. */
+.overlay[data-strip="tools"]:not(.creation) .wardrobe-header { flex-wrap: wrap; row-gap: 4px; }
+.overlay[data-strip="tools"]:not(.creation) .wardrobe-header::after { content: ''; order: 2; flex: 1 0 100%; height: 0; }
+.overlay[data-strip="tools"] .wardrobe-header > .tabs { flex: 0 1 auto; flex-wrap: wrap; row-gap: 4px; max-width: calc(100% - 90px); }
+.overlay[data-strip="tools"]:not(.creation) .wardrobe-header > .close { order: 1; margin-left: auto; }
+.overlay[data-strip="tools"]:not(.creation) .wardrobe-header > :not(.tabs, .close) { order: 3; }
+.tabs .swap { flex: none; align-self: center; margin-left: 8px; }
 .tabs .tab { padding: 5px 12px; font-size: 13px; letter-spacing: 0.1em; font-weight: 600; text-transform: uppercase; color: var(--muted); background: transparent; border: 1px solid transparent; border-bottom: 2px solid transparent; border-radius: 4px 4px 0 0; cursor: pointer; }
 .tabs .tab:hover { color: var(--text); }
 .tabs .tab.on { color: var(--accent); border-bottom-color: var(--accent); cursor: default; }
@@ -778,7 +787,7 @@ b { color: var(--accent); font-weight: 600; }
 .menu-nav button:hover { color: var(--text); border-color: var(--panel-border); }
 .menu-nav button.on { color: var(--accent); background: color-mix(in srgb, var(--pool) 20%, transparent); border-color: var(--panel-border); }
 .menu-nav .menu-spacer { flex: 1; }
-.menu-nav .resume-nav b, .menu-nav .debug-nav b { float: right; font-size: 10px; color: var(--muted); }
+.menu-nav .resume-nav b, .menu-nav .debug-nav b, .menu-nav .tools-nav b { float: right; font-size: 10px; color: var(--muted); }
 .menu-body { flex: 1 1 auto; min-width: 0; overflow-y: auto; padding: 18px 26px 26px; }
 .menu-body h2 { margin: 0 0 14px; font-size: 20px; letter-spacing: 0.12em; color: var(--accent); font-weight: 600; }
 .menu-body h3 { margin: 18px 0 6px; font-size: 12px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); border-bottom: 1px solid var(--panel-border); padding-bottom: 4px; }
