@@ -1473,6 +1473,8 @@ export class Garage {
       if (paint && fit?.painted) await paint.apply(fit.paint, opts.paintWait ?? 3000);
       // The world the spawn was asked for may have gone meanwhile (a travel): nothing is made for the next one.
       if (opts.alive && !opts.alive()) throw new SpawnCancelled(def.id);
+      // The ground is read when the vehicle is made, after the preparation's wait; a call is refused here where there is no room.
+      if (place) [x, y, z] = place(bounds);
     } catch (err) {
       // The clear copies are this spawn's alone: forgotten and disposed with the vehicle that never was.
       if (panes.length) {
@@ -1485,8 +1487,6 @@ export class Garage {
       disposePodHybrid(model);
       throw err;
     }
-    // The ground is read when the vehicle is made, after the preparation's wait.
-    if (place) [x, y, z] = place(bounds);
     // Nothing may be awaited in finishSpawn after this line: the body is live, falling and unsprung until the world adds the vehicle.
     const v = new Vehicle(spec, model, physics, scene, x, y - bounds.min[1] + spec.hover, z, heading);
     // The race drive, attached at once (a bike in traversal until U), by the same answer its spec was built from: none

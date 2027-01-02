@@ -1,5 +1,5 @@
-// The tab strips of the windows that share a frame: the player's own menu on I, and the developer's tools on F8. Housing, Props and
-// Appearance hang on both, so a window's strip is written as it is opened (`hangStrip`), with its own tab lit, and a click on
+// The tab strips of the windows that share a frame: the player's own menu on I, whose datapad and skills have a key each (B, C), and
+// the developer's tools on F8. Housing, Props and Appearance hang on both, so a window's strip is written as it is opened (`hangStrip`), with its own tab lit, and a click on
 // another tab goes to the game, which swaps the windows.
 
 export interface TabDef {
@@ -7,16 +7,17 @@ export interface TabDef {
   label: string;
 }
 
-/** Which strip a window hangs on: the player's own, the developer's tools, or none (the garage by itself on B). */
-export type StripName = 'own' | 'tools' | 'garage';
+/** Which strip a window hangs on: the player's own, or the developer's tools. */
+export type StripName = 'own' | 'tools';
 
 /** The tabs of the player's own menu, and of the developer's tools. */
-export type OwnTab = 'backpack' | 'housing' | 'props' | 'appearance' | 'force';
+export type OwnTab = 'backpack' | 'datapad' | 'housing' | 'props' | 'appearance' | 'force';
 export type ToolTab = 'garage' | 'npcs' | 'wardrobe' | 'weapons' | 'props' | 'housing' | 'appearance';
 
-/** The player's own menu: the backpack first. Nothing on it gives anything away but the deeds and the props, until what a character owns has a window of its own. */
+/** The player's own menu: the backpack first. Nothing on it gives anything away but the deeds and the props, until those are kept one by one too. */
 export const INVENTORY_TABS: (TabDef & { id: OwnTab })[] = [
   { id: 'backpack', label: 'Backpack' },
+  { id: 'datapad', label: 'Datapad' },
   { id: 'housing', label: 'Housing' },
   { id: 'props', label: 'Props' },
   { id: 'appearance', label: 'Appearance' },
@@ -67,6 +68,5 @@ export function hangStrip(root: HTMLElement, strip: StripName, current: string):
   if (!at || root.dataset.strip === strip) return;
   root.dataset.strip = strip;
   if (strip === 'own') at.innerHTML = tabs(INVENTORY_TABS, current);
-  else if (strip === 'garage') at.innerHTML = '<h2>Garage</h2>';
   else at.innerHTML = `${tabs(TOOL_TABS, current)}<button class="swap" data-tab="${SWAP_CLASS}" title="Click to swap: the lightsaber and the Force, or guns and gadgets"></button>`;
 }

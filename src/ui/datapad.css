@@ -1,0 +1,125 @@
+/* The datapad and the ring a held key brings up, in both looks of the windows: plain first, and under `html.rim` what the glass has
+   otherwise. Every colour is one of the eighteen or a mix of them, so a theme reaches all of it. */
+
+#datapad .wardrobe-panel { width: min(1040px, 96vw); height: min(640px, 86vh); outline: none; }
+.pad-main { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: clamp(170px, 25%, 270px) minmax(0, 1fr) clamp(190px, 27%, 280px); grid-template-rows: minmax(0, 1fr) auto; gap: 8px 14px; padding: 8px 14px 12px; }
+.pad-list { grid-row: 1 / span 2; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; }
+.pad-list h3 { margin: 8px 0 3px; font-size: 12px; font-weight: 600; letter-spacing: 0.06em; color: var(--accent); }
+.pad-list h3:first-child { margin-top: 0; }
+#datapad .pad-row { display: block; flex: none; width: 100%; padding: 6px 9px; text-align: left; font: inherit; color: var(--text); background: none; border: 1px solid transparent; border-radius: 4px; cursor: pointer; }
+#datapad .pad-row:hover { border-color: var(--edge); }
+#datapad .pad-row.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.pad-row b, .pad-row small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pad-row b { font-size: 13px; font-weight: 600; }
+.pad-row small { font-size: 11px; color: var(--muted); }
+.pad-row.bad small { color: var(--warn); }
+.pad-row.dim b { color: var(--muted); }
+.pad-row.on b { color: var(--ink); }
+.pad-star { margin-left: 6px; font-style: normal; font-size: 11px; color: var(--accent); }
+.pad-new { display: inline-block; width: 6px; height: 6px; margin-right: 6px; border-radius: 50%; background: var(--accent); vertical-align: middle; }
+
+.pad-stage { position: relative; min-height: 0; overflow: hidden; cursor: grab; touch-action: none; }
+.pad-stage:active { cursor: grabbing; }
+.pad-light { position: absolute; inset: 0; width: 100%; height: 100%; }
+.pad-mark { position: absolute; inset: 0; display: grid; place-items: center; }
+.pad-mark[hidden], .pad-light[hidden] { display: none; }
+.pad-mark svg { width: min(38%, 140px); fill: none; stroke: color-mix(in srgb, var(--accent) 45%, transparent); stroke-width: 0.5; stroke-linejoin: round; }
+.pad-title { position: relative; pointer-events: none; }
+.pad-title h2 { margin: 0; font-size: 18px; font-weight: 600; letter-spacing: 0; color: var(--ink); }
+.pad-title p { margin: 4px 0 0; font-size: 12px; color: var(--muted); }
+
+.pad-side { min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; }
+.pad-facts dl { margin: 0 0 10px; display: flex; flex-direction: column; gap: 6px; }
+.pad-facts dt { font-size: 11px; color: var(--muted); }
+.pad-facts dd { margin: 1px 0 0; font-size: 13px; color: var(--text); overflow-wrap: anywhere; }
+.pad-whole { display: flex; align-items: center; gap: 8px; }
+.pad-gauge { flex: 1 1 auto; display: block; height: 3px; background: color-mix(in srgb, var(--ink) 16%, transparent); }
+.pad-gauge i { display: block; height: 100%; background: linear-gradient(90deg, var(--accent), var(--ink)); }
+.pad-whole.bad .pad-gauge i { background: var(--bad); }
+.pad-acts { display: flex; flex-direction: column; gap: 5px; }
+#datapad .pad-acts button { padding: 7px 11px; font: inherit; font-size: 12px; text-align: left; color: var(--text); background: color-mix(in srgb, var(--pool) 30%, transparent); border: 1px solid var(--panel-border); border-radius: 4px; cursor: pointer; }
+#datapad .pad-acts button:hover:not(:disabled) { border-color: var(--accent); }
+#datapad .pad-acts button.main { padding: 10px 11px; font-size: 14px; font-weight: 600; color: var(--ink); background: color-mix(in srgb, var(--accent) 45%, var(--void)); border-color: var(--accent); }
+#datapad .pad-acts button.sure { background: color-mix(in srgb, var(--bad) 45%, transparent); border-color: var(--bad); }
+#datapad .pad-acts button:disabled { opacity: 0.5; cursor: default; }
+.pad-why { margin: -2px 0 2px; font-size: 11px; color: var(--warn); }
+.pad-note { margin: 9px 0 0; font-size: 12px; line-height: 1.4; color: var(--muted); }
+.pad-work:empty { display: none; }
+.pad-work { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--text); }
+.pad-work .pad-gauge { height: 5px; }
+
+.pad-foot { grid-column: 2 / span 2; font-size: 12px; color: var(--muted); }
+.pad-foot:empty { display: none; }
+.pad-foot p { margin: 0 0 6px; }
+.pad-ring { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 2px; }
+#datapad .pad-seat { padding: 5px 5px; font: inherit; font-size: 12px; text-align: left; color: var(--text); background: color-mix(in srgb, var(--void) 30%, transparent); border: 1px solid var(--panel-border); border-radius: 4px; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#datapad .pad-seat:hover { border-color: var(--accent); }
+#datapad .pad-seat.on { border-color: var(--accent); color: var(--ink); }
+#datapad .pad-seat.empty { color: var(--muted); }
+.pad-seat em { margin-right: 4px; font-style: normal; color: var(--accent); }
+
+/* A low window keeps its rows: the foot and the rows step closer, and what is done with a thing comes before what is told of it. */
+@media (max-height: 560px) {
+  .pad-facts { display: flex; flex-direction: column; }
+  .pad-facts .pad-acts { order: -1; margin-bottom: 8px; }
+  .pad-main { gap: 4px 12px; padding-bottom: 8px; }
+  #datapad .pad-row { padding-block: 4px; }
+  #datapad .pad-acts button { padding-block: 5px; }
+  #datapad .pad-acts button.main { padding-block: 7px; }
+}
+
+/* ---- The ring ---- */
+#ride-wheel { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; pointer-events: none; }
+.ride-ring { position: relative; width: 320px; height: 320px; border-radius: 50%; background: radial-gradient(circle, transparent 30%, color-mix(in srgb, var(--void) 72%, transparent) 60%, transparent 72%); }
+.ride-hub { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); text-align: center; white-space: nowrap; color: var(--ink); text-shadow: 0 1px 6px var(--void); }
+.ride-hub b, .ride-hub small, .ride-seat b, .ride-seat small { display: block; }
+.ride-hub b { font-size: 15px; font-weight: 600; }
+.ride-hub small { font-size: 12px; color: color-mix(in srgb, var(--ink) 66%, transparent); }
+.ride-seat { position: absolute; left: calc(50% + var(--sx) * 118px); top: calc(50% + var(--sy) * 118px); width: 112px; margin-left: -56px; transform: translateY(-50%); padding: 4px; text-align: center; font-size: 12px; color: var(--text); background: var(--plate); border: 1px solid var(--panel-border); border-radius: 6px; }
+.ride-seat img { display: none; }
+.ride-seat b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.ride-seat small { font-size: 11px; color: var(--muted); }
+.ride-seat.off small { color: var(--warn); }
+.ride-seat.empty { opacity: 0.5; }
+.ride-seat.on { border-color: var(--accent); color: var(--ink); box-shadow: 0 0 14px color-mix(in srgb, var(--accent) 50%, transparent); }
+
+/* ---- The glass look ---- */
+html.rim #datapad {
+  .pad-main { padding: 2px 22px 16px; gap: 8px 22px; }
+  .pad-list h3 { font-size: 13px; font-weight: 500; letter-spacing: 0; color: color-mix(in srgb, var(--accent) 58%, var(--said)); }
+  .pad-row:not(.x) { border: 0; border-radius: 0; background: none; padding: 7px 10px; }
+  .pad-row:not(.x):hover { background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 14%, transparent), transparent); }
+  .pad-row.on:not(.x) { background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 34%, transparent), transparent); }
+  .pad-row b { font-size: 14px; font-weight: 500; }
+  .pad-row small { font-size: 12px; }
+  .pad-title h2 { font-size: 21px; font-weight: 500; }
+  .pad-title p { font-size: 13px; color: var(--said); }
+  .pad-facts dt { font-size: 12px; }
+  .pad-facts dd { font-size: 14px; color: var(--ink); }
+  .pad-acts button:not(.x) { border: 0; font-size: 13.5px; }
+  .pad-acts button.main:not(.x) { --cut: 9px; padding: 11px 13px; border-radius: 0; font-size: 15px; font-weight: 600; background: linear-gradient(90deg, var(--ink), var(--accent)) 0 0 / 2px 100% no-repeat, linear-gradient(180deg, color-mix(in srgb, var(--accent) 62%, var(--void)), color-mix(in srgb, var(--accent) 38%, var(--void))); clip-path: polygon(0 0, 100% 0, 100% calc(100% - var(--cut)), calc(100% - var(--cut)) 100%, 0 100%); }
+  .pad-acts button.main:not(.x):disabled { background: var(--soft); }
+  .pad-acts button.sure:not(.x) { background: color-mix(in srgb, var(--bad) 45%, transparent); }
+  .pad-foot { border-top: 1px solid var(--hair2); padding-top: 8px; font-size: 13px; }
+  .pad-seat:not(.x) { border: 0; padding: 5px 6px; font-size: 12.5px; background: none; }
+  .pad-seat:not(.x):hover, .pad-seat.on:not(.x) { background: var(--lit); }
+}
+html.rim #ride-wheel {
+  font-family: var(--word);
+  font-weight: 500;
+  text-shadow: 0 0 8px color-mix(in srgb, var(--void) 80%, transparent), 0 0 2px color-mix(in srgb, var(--void) 60%, transparent);
+  .ride-ring { width: 400px; height: 400px; background: none; border-radius: 0; }
+  .ride-ring::before { content: ""; position: absolute; inset: -190px; background: radial-gradient(closest-side, color-mix(in srgb, var(--void) 46%, transparent), color-mix(in srgb, var(--void) 34%, transparent) 42%, transparent); }
+  .wheel-ring { display: block; position: absolute; inset: 0; }
+  .ride-hub b { font-weight: 500; }
+  .ride-seat { left: calc(50% + var(--sx) * 200px); top: calc(50% + var(--sy) * 196px); width: 130px; margin-left: -65px; padding: 0; font-size: 13.5px; background: none; border: 0; box-shadow: none; color: color-mix(in srgb, var(--ink) 74%, transparent); }
+  .ride-seat img { display: block; width: 104px; height: 78px; margin: 0 auto -8px; object-fit: cover; opacity: 0.8; }
+  .ride-seat b { font-weight: 500; }
+  .ride-seat img:not([src]) { visibility: hidden; }
+  .ride-seat.on { color: var(--ink); text-shadow: 0 0 12px var(--accent), 0 0 3px var(--void); }
+  .ride-seat.on img { opacity: 1; }
+}
+/* On a low screen the ring draws in, or its top and bottom are cut off. */
+@media (max-height: 620px) {
+  html.rim #ride-wheel .ride-ring { scale: 0.72; }
+}

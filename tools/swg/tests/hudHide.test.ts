@@ -869,7 +869,7 @@ standClock(false);
   ok(!!rule, 'the rule hides the interface layer\'s children by `visibility`, as a conversation hides the rest, under the hide key and on the character list and in the creator alike');
   const kept = new Set([...(rule?.[1] ?? '').matchAll(/:not\(([^)]+)\)/g)].map((m) => m[1]));
   // What stays: what was opened to be used or replaces the world. Every root named here is a child of `#ui`.
-  const stays = ['.overlay', '#loading', '#fade', '#death', '#talk', '#emote-wheel', '.dbg-root', '.trade-root', '#creator-bar', '#place-hint', '#place-bar', '.chat-root', '.group-root', '.ed-panel', '#editor-bar', '#edit-chip'];
+  const stays = ['.overlay', '#loading', '#fade', '#death', '#talk', '#emote-wheel', '#ride-wheel', '.dbg-root', '.trade-root', '#creator-bar', '#place-hint', '#place-bar', '.chat-root', '.group-root', '.ed-panel', '#editor-bar', '#edit-chip'];
   ok(stays.every((s) => kept.has(s)) && kept.size === stays.length, `the windows stay, and nothing else (${[...kept].join(' ')})`);
   // What goes: every root of the display that draws over the world, each by the class or id it is made with.
   const goes: [string, string, RegExp][] = [
@@ -900,6 +900,7 @@ standClock(false);
     ['#loading', 'src/ui/loading.ts', /this\.root\.id = 'loading';/],
     ['#talk', 'src/ui/talkUi.ts', /this\.root\.id = 'talk';/],
     ['#emote-wheel', 'src/ui/emoteWheel.ts', /this\.root\.id = 'emote-wheel';/],
+    ['#ride-wheel', 'src/ui/rideWheel.ts', /this\.root\.id = 'ride-wheel';/],
     ['.dbg-root', 'src/ui/debugMenu.ts', /this\.root = el\('div', 'dbg-root'\);/],
     ['.trade-root', 'src/ui/tradeUi.ts', /this\.root\.className = 'trade-root';/],
     ['#creator-bar', 'src/ui/creatorBar.ts', /this\.root\.id = 'creator-bar';/],

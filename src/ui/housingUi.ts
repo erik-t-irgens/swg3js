@@ -65,6 +65,8 @@ export class HousingUi {
   onTab: (id: string) => void = () => {};
   /** A double-click, Enter, or the Place button: take this deed in hand. */
   onPlace: (id: string) => void = () => {};
+  /** "Keep in my datapad" on a deed. */
+  onKeep: (id: string) => void = () => {};
   /** One of the character's own buildings, to be taken down: asked and answered in the page already. */
   onRemove: (id: string) => void = () => {};
 
@@ -250,9 +252,12 @@ export class HousingUi {
     this.examine.innerHTML = p
       ? `<h3>${escapeHtml(p.name)}</h3><p class="housing-line">${escapeHtml(p.line)}</p><p>${escapeHtml(p.desc || 'The game says nothing more about it.')}</p>` +
         `<p class="why">${escapeHtml(p.why)}</p>` +
-        `<div class="ship-action"><button class="place"${p.why ? ' disabled' : ''}>Place it</button></div>` +
+        `<div class="ship-action"><button class="place"${p.why ? ' disabled' : ''}>Place it</button> <button class="deed-keep">Keep in my datapad</button></div>` +
         `<p class="menu-hint">Double-click a deed to take it in hand. The wheel pushes it out and in, holding ${escapeHtml(this.keys.turn)} and moving the mouse turns it, holding ${escapeHtml(this.keys.lift)} raises and lowers it, a click puts it down and Escape gives it up. A building of yours comes down from the list above, or from its own doorstep with the key that picks a prop back up.</p>`
       : '';
+    this.examine.querySelector('.deed-keep')?.addEventListener('click', () => {
+      if (p) this.onKeep(p.id);
+    });
     this.examine.querySelector('.place')?.addEventListener('click', () => {
       if (p && !p.why) this.onPlace(p.id);
     });

@@ -54,6 +54,8 @@ export const WINDOW_MIN: Readonly<Record<string, Readonly<Size>>> = Object.freez
   npcs: { w: 600, h: 320 },
   appearance: { w: 680, h: 360 },
   backpack: { w: 680, h: 440 },
+  // The datapad: its list, the picked thing's light and its buttons side by side, over a line of six.
+  datapad: { w: 640, h: 380 },
   shipedit: { w: 680, h: 420 },
   // The Skills tab holds the character's progress above its slots, so it wants the backpack's height.
   force: { w: 680, h: 440 },

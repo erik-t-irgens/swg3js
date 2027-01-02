@@ -74,6 +74,9 @@ const BELLY = 0.75;
  * by what is aimed at them -- another player's body, and the box round the hull they ride. */
 const SOLID = groups(Group.all, Group.all);
 
+/** Nowhere is clear, and whoever asked would rather have nothing stood than something stood in a wall. */
+export class NoRoom extends Error {}
+
 /** What the game says where nowhere is clear. */
 export const noClearGround = (label: string): string => `no clear ground near you for the ${label}: it stands ahead of you, in whatever is there`;
 

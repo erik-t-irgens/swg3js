@@ -132,7 +132,7 @@ import { PaintFloraSource, appearancesNamed, recipeClassesMoved, recipesLead } f
 import { Wash } from './demWash.ts';
 import type { GroundRules } from './demShader';
 import { COLLIDER_RANGE, LayoutStreamer, arrivalSlope, nearTierRange, openGroundAt, type Building, type CellState, type FloorUnder, type PlacedObject, type RoomAnswer, type SolidBox, type WaterSurfaceHandle } from './layoutStream';
-import { clearAir, clearInRoom, clearSpot, noClearAir, noClearGround } from './clearGround.ts';
+import { NoRoom, clearAir, clearInRoom, clearSpot, noClearAir, noClearGround } from './clearGround.ts';
 import { LandmarkIndex } from './landmarks.ts';
 import { LandFrame, LandShadow } from './landShadow/landShadow.ts';
 import { FINE_CELLS, FINE_CELLS_LOW } from './landShadow/landRules.ts';
@@ -11154,8 +11154,22 @@ export class World {
     v.setInRoom(held.cell !== null);
   }
 
-  /** Stand a vehicle from the garage on the ground in front of a point, facing away from it. */
-  async spawnVehicle(def: VehicleDef, at: THREE.Vector3, heading: number, kind?: VehicleKind, airborne = false, fit: ResolvedFit | null = null): Promise<Vehicle> {
+  /** Told of every vehicle that is about to leave this world, whichever way it goes, before anything of it is let go of. */
+  onVehicleGone: (v: Vehicle) => void = () => {};
+
+  /** Where a vehicle that stands somewhere already would stand clear in front of a point: its own place, or null where nowhere is. */
+  clearPlaceFor(v: Vehicle, at: THREE.Vector3, heading: number): THREE.Vector3 | null {
+    const b = v.spec.bounds;
+    if (this.planet.space) {
+      const spot = clearAir({ world: this.physics.world, vehicles: this.vehicles, waits: this.physics.solidsWait }, b, at, heading);
+      return spot.clear ? new THREE.Vector3(spot.x, spot.y, spot.z) : null;
+    }
+    const spot = clearSpot({ world: this.physics.world, vehicles: this.vehicles, terrain: this.terrain, solidReach: COLLIDER_RANGE, waits: this.physics.solidsWait }, { bounds: b, x: at.x, z: at.z, heading, animal: v.spec.animal, ship: !!v.spec.ship });
+    return spot.clear ? new THREE.Vector3(spot.x, spot.y - b.min[1] + v.spec.hover, spot.z) : null;
+  }
+
+  /** Stand a vehicle from the garage on the ground in front of a point, facing away from it. With `strict` it is stood clear or not at all (`NoRoom`). */
+  async spawnVehicle(def: VehicleDef, at: THREE.Vector3, heading: number, kind?: VehicleKind, airborne = false, fit: ResolvedFit | null = null, strict = false): Promise<Vehicle> {
     // The world it was asked for: `unload` moves the generation on (and `load` makes a new Terrain for every
     // planet or zone), so a travel during the model loads, the preparation or the paint is seen before the
     // vehicle is made, and nothing is left in the next world.
@@ -11181,7 +11195,10 @@ export class World {
     const place = airborne || space
       ? (b: VehicleSpec['bounds']) => {
         const spot = airborne ? at : clearAir({ world: this.physics.world, vehicles: this.vehicles, waits: this.physics.solidsWait }, b, at, heading);
-        if ('clear' in spot && !spot.clear) this.onNote?.(noClearAir(def.label));
+        if ('clear' in spot && !spot.clear) {
+          if (strict) throw new NoRoom(noClearAir(def.label));
+          this.onNote?.(noClearAir(def.label));
+        }
         return [spot.x, spot.y + b.min[1], spot.z] as [number, number, number];
       }
       : (b: VehicleSpec['bounds']) => {
@@ -11193,7 +11210,7 @@ export class World {
           return spot;
         }
         if (inRoom) console.info(`garage: this room has no clear floor with room to spare for ${def.id}: it is stood on the ground instead`);
-        return this.clearGround(b, at, heading, def.label, (kind ?? def.kind) === 'ship', def.source === 'creature');
+        return this.clearGround(b, at, heading, def.label, (kind ?? def.kind) === 'ship', def.source === 'creature', strict);
       };
     let v: Vehicle;
     try {
@@ -11310,8 +11327,9 @@ export class World {
    * spawned inside an exhibit, a house or another vehicle is thrown out of it by the physics
    * (`clearGround.ts`, which looks). Nowhere clear is said, and the box stands ahead all the same.
    */
-  private clearGround(bounds: VehicleSpec['bounds'], at: THREE.Vector3, heading: number, label: string, ship: boolean, animal = false): [number, number, number] {
+  private clearGround(bounds: VehicleSpec['bounds'], at: THREE.Vector3, heading: number, label: string, ship: boolean, animal = false, strict = false): [number, number, number] {
     const spot = clearSpot({ world: this.physics.world, vehicles: this.vehicles, terrain: this.terrain, solidReach: COLLIDER_RANGE, waits: this.physics.solidsWait }, { bounds, x: at.x, z: at.z, heading, animal, ship });
+    if (!spot.clear && strict) throw new NoRoom(noClearGround(label));
     if (!spot.clear) this.onNote?.(noClearGround(label));
     return [spot.x, spot.y, spot.z];
   }
@@ -11424,6 +11442,7 @@ export class World {
   disposeVehicle(v: Vehicle, keep?: THREE.Material[]): void {
     // Once: a second removal of its body would be a use after free (a destroyed NPC ship the manager also clears).
     if (!v.disposed) {
+      this.onVehicleGone(v);
       v.dispose(this.physics, this.scene);
       if (keep) {
         // Handed to a keeper instead (a race run's wrecked hull, `App.putBack`): a material disposed releases its program

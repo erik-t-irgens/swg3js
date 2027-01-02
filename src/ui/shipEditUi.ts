@@ -125,7 +125,7 @@ export class ShipEditUi {
       <div class="wardrobe-panel wide">
         <div class="wardrobe-header">
           ${tabStrip(TOOL_TABS, 'garage')}
-          <button class="back" title="back to the garage's list">‹ Garage</button>
+          <button class="back"></button>
           <span class="count"></span>
           <button class="stock" title="the game's stock components, no droid and the shaders' own paint">Stock</button>
           <button class="spawn" title="stand the ship as edited beside you">Spawn</button>
@@ -148,7 +148,7 @@ export class ShipEditUi {
     this.wingsBox = this.root.querySelector<HTMLInputElement>('input.wings')!;
     // Every tab leaves the page, the Garage tab included (back to the list).
     wireTabs(this.root, '', (id) => this.onTab(id));
-    this.root.querySelector('.back')!.addEventListener('click', () => this.onTab('garage'));
+    this.root.querySelector('.back')!.addEventListener('click', () => this.onTab(this.from));
     this.root.querySelector('.close')!.addEventListener('click', () => this.dismiss());
     this.root.querySelector('.stock')!.addEventListener('click', () => this.toStock());
     this.root.querySelector('.spawn')!.addEventListener('click', () => {
@@ -161,6 +161,16 @@ export class ShipEditUi {
     this.root.addEventListener('click', (e) => {
       if (e.target === this.root) this.dismiss();
     });
+  }
+
+  /** The list the page was opened from, by its tab: where its way back goes. */
+  private from: 'garage' | 'datapad' = 'garage';
+  cameFrom(from: 'garage' | 'datapad'): void {
+    this.from = from;
+    const b = this.root.querySelector<HTMLElement>('.back')!;
+    b.textContent = from === 'garage' ? '‹ Garage' : '‹ Datapad';
+    b.title = from === 'garage' ? "back to the garage's list" : 'back to what you keep';
+    this.root.querySelector<HTMLElement>('.spawn')!.hidden = from === 'datapad';
   }
 
   /** The ship on the page, or null. */

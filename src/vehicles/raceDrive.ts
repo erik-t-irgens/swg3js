@@ -503,6 +503,14 @@ export class RaceDrive {
     return this.travels && (this.ridden || (this.active && Math.abs(this.h) > 0.5));
   }
 
+  /** The share of every speed it is held to, for a hull that limps (`Vehicle.setLimp`). */
+  private slowed = 1;
+  slow(share: number, v: Vehicle): void {
+    if (share === this.slowed) return;
+    this.slowed = share;
+    this.resolve(v);
+  }
+
   /** What the player rides, as the game says before each step (only getting about asks), and one sat in rather than astride, as the garage says. */
   ridden = false;
   seated = false;
@@ -536,6 +544,7 @@ export class RaceDrive {
       this.travelBase(this.handling);
       atPace(this.handling, paceFor(this.handling.V, Math.max(5, this.travelSet.kmh)), this.handling);
     } else resolveRace(this.baseNow, this.levels, this.condition, RACE_UPGRADES, this.handling);
+    if (this.slowed !== 1) atPace(this.handling, this.slowed, this.handling);
     // The engines' share of the top laid on the resolved one, kept whole beside it for the next change of share.
     this.vFull = this.handling.V;
     this.handling.V = this.vFull * this.topNow;

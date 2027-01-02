@@ -77,7 +77,7 @@ export const GAMEPLAY: { title: string; knobs: readonly Knob[] }[] = [
         key: 'devTools',
         label: 'Developer tools',
         kind: 'toggle',
-        hint: 'Every vehicle, ship, animal, person, piece of clothing, weapon, prop and building there is, free to take. They are on a key of their own (F8 unless you moved it) and behind a button in this menu. Off, the key and the button are gone, and the windows that give people, clothes and weapons with them. The garage stays on its own key, and props, buildings and your appearance stay in the inventory.',
+        hint: 'Every vehicle, ship, animal, person, piece of clothing, weapon, prop and building there is, free to take. They are on a key of their own (F8 unless you moved it) and behind a button in this menu. Off, the key and the button are gone, and the windows that give vehicles, people, clothes and weapons with them. What you keep in your datapad stays, and it lends you a speeder and a ship while you have none; props, buildings and your appearance stay in the inventory.',
       },
     ],
   },

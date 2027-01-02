@@ -438,4 +438,43 @@ const KEY = 'swg3js.bindings';
   store.clear();
 }
 
+// --- one key for a tap and a hold ----------------------------------------------------------------------------------
+{
+  store.clear();
+  const heard: Record<string, ((e: unknown) => void)[]> = {};
+  const page = g.window as { addEventListener: (k: string, fn: (e: unknown) => void) => void };
+  const plain = page.addEventListener;
+  page.addEventListener = (k, fn) => void (heard[k] ??= []).push(fn);
+  const input = new Input(canvas);
+  page.addEventListener = plain;
+  let t = 1000;
+  input.clock = () => t;
+  /** One frame: what is done to the key before it, and how long it lasted. */
+  const frame = (ms: number, key: 'down' | 'up' | '' = '', holds = true): string => {
+    if (key) input.force('KeyB', key === 'down');
+    const said = input.tapHold('datapad', 0.19, holds);
+    input.endFrame();
+    t += ms;
+    return said;
+  };
+  ok([frame(16, 'down'), frame(16), frame(16, 'up'), frame(16)].join() === ',,tap,', 'a key let go of in time is a tap, said once as it goes up');
+  ok([frame(100, 'down'), frame(100), frame(16), frame(16), frame(16, 'up'), frame(16)].join() === ',,hold,,,', 'held for its time it is a hold, said once, and letting go of it then is nothing');
+  input.force('KeyB', true);
+  input.force('KeyB', false);
+  ok(frame(400) === 'tap' && frame(16) === '', 'down and up inside one slow frame is a tap, however long the frame was');
+  ok(frame(16, 'down', false) === 'tap' && frame(300, '', true) === '' && frame(16, '', true) === '' && frame(16, 'up', true) === '', 'where nothing is held for, the press itself is the tap, and that same press is no hold afterwards');
+  ok(frame(16, 'down') === '' && frame(300, '', false) === '' && frame(16) === '' && frame(16, 'up') === '', 'a hold is given up where the hands are filled before its time');
+  input.force('KeyB', true);
+  input.mute(['datapad']);
+  ok(frame(300) === '' && frame(16) === '' && frame(16, 'up') === '', 'muted, it is neither');
+  frame(16, 'down');
+  for (const fn of heard.blur) fn({});
+  ok(frame(16) === '' && frame(300) === '', 'and the page going away under a held key is neither');
+  frame(16, 'down');
+  input.force('KeyB', false);
+  input.endFrame();
+  input.endFrame();
+  ok(frame(16) === '', 'nor is one let go of in frames that did not ask, which is no tap to be answered later');
+}
+
 console.log(`\n${checks} checks passed`);
