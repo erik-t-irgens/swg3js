@@ -93,6 +93,9 @@ export interface PromptVehicle {
   wingsOpen: boolean;
   /** Guns, which is what makes the next target worth offering. */
   guns: boolean;
+  /** Guns to sit at (`src/space/gunSeats.ts`): whether the ship has one you may have, and whether you are at one now. */
+  seats: boolean;
+  atGun: boolean;
   /** A hop, and a boost of either kind. */
   hop: boolean;
   boost: boolean;
@@ -125,6 +128,8 @@ export function newPromptVehicle(): PromptVehicle {
     wings: false,
     wingsOpen: false,
     guns: false,
+    seats: false,
+    atGun: false,
     hop: false,
     boost: false,
     cutKey: '',
@@ -319,6 +324,8 @@ export function resetPromptState(s: PromptState): PromptState {
   v.wings = false;
   v.wingsOpen = false;
   v.guns = false;
+  v.seats = false;
+  v.atGun = false;
   v.hop = false;
   v.boost = false;
   v.cutKey = '';
@@ -399,6 +406,10 @@ export const PROMPT_WORDS = Object.freeze({
   openWings: 'open the wings',
   closeWings: 'close the wings',
   nextTarget: 'next target',
+  // A ship's guns: from the controls to them, round them, and back.
+  toGuns: 'to the guns',
+  nextSeat: 'next seat',
+  toControls: 'to the controls',
   hop: 'hop',
   boost: 'boost',
   // A pod, or a bike in racing mode: Space slides it wider and looser through a turn.
@@ -554,6 +565,14 @@ export function fillActions(s: PromptState, out: PromptAction[]): number {
   // Seated in a vehicle, or standing at a ship's bridge controls. Both fly the same hull.
   if (s.mounted || s.piloting) {
     const v = s.vehicle;
+    // At one of its guns the ship flies itself and its keys do nothing: the way back, the next gun and the next target.
+    if (v.atGun) {
+      n = push(out, n, 'mount', W.toControls);
+      n = push(out, n, 'gunSeat', W.nextSeat);
+      n = push(out, n, 'target', W.nextTarget);
+      if (s.shipMenu) n = push(out, n, 'ship', W.shipMenu);
+      return n;
+    }
     const out1 = s.piloting ? W.letGo : v.ship ? W.leave : W.dismount;
     n = push(out, n, 'mount', out1);
     if (!v.ship) {
@@ -584,6 +603,7 @@ export function fillActions(s: PromptState, out: PromptAction[]): number {
     if (v.holding) return n;
     // Reaching the height where space is open is news, and it is the only time the menu comes first.
     if (s.shipMenu === 'altitude') n = push(out, n, 'ship', W.shipMenu);
+    if (v.seats) n = push(out, n, 'gunSeat', W.toGuns);
     // The same key does two different things with a hull in flight, and the bar must name the one it
     // will really do. On a planet it cuts the engines and the way down is its own key. Out in space
     // there is no down: the key asks for a set-down on whatever the hull has come to a stop over, and

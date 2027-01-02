@@ -37,7 +37,7 @@ import { findRackWeapon, forcedArmsRefusal } from './world/mobiles/arms.ts';
 import { Effects } from './combat/effects';
 import { JediKit } from './combat/jedi';
 import type { ClassId, Kit, KitContext, Living } from './combat/kit';
-import { setViewShake, ThirdPersonCamera, viewShakeAmount, type FlownView } from './core/camera.ts';
+import { setViewShake, ThirdPersonCamera, viewShakeAmount, type FlownView, type GunView } from './core/camera.ts';
 import { markActor, passesSeeing, PortalRenderer, SHADOW_STRAYS } from './world/portalRender.ts';
 import { cullOn, NARROW_STATS, PORTAL_CULL, type PortalCullTune, type VisBuilding } from './world/portalVis.ts';
 import { ROUTE_KIND, ROUTE_KIND_NAMES, ROUTE_TUNE } from './world/portalCull.ts';
@@ -421,6 +421,9 @@ import { fillTaunt, pickLine } from './space/taunts';
 import { componentLine } from './space/shipStats';
 import { TIER_LADDER_TUNE, ladderLine, tuneTierLadder } from './space/tierLadder.ts';
 import { NPC_FIGHT, npcByHand, tuneNpcFight, type NpcFight, type NpcFightInput } from './space/npcTune.ts';
+import { CONTROLS, SHIP_GUNS, gunsTurn, tuneShipGuns, type ShipGunsTune } from './space/gunSeats.ts';
+import { ShipGunners, keysUp } from './space/shipGunners.ts';
+import { leastAt } from './space/turretAim.ts';
 import { PILOT_HAND } from './space/pilotHand.ts';
 import { END_OF_WAR_TUNE, HULL_NPC_TUNE, NPC_SIDES, endOfWarRows, hullNameOf, npcShipRoute, tuneEndOfWar, tuneHullNpc } from './space/hullNpc.ts';
 import { targetable, type CombatStatus } from './space/shipCombat';
@@ -749,6 +752,8 @@ import { censusOf, CNT, PASS, PERF, perf, PERF_SWITCHES, PERF_TUNE, PERF_WAIT_MS
 readRaceHatch(() => (typeof localStorage === 'undefined' ? null : localStorage.getItem('swg.race')));
 // How the player's ship is flown (src/space/shipHand.ts), and the computer's fighters with it (src/space/npcTune.ts), read once the same way: 'mark' or 'cursor'.
 if (typeof localStorage !== 'undefined' && localStorage.getItem('swg.ship') === 'mark') SHIP_FLIGHT.handling = 'mark';
+// And whether his ship's guns turn (src/space/gunSeats.ts): with the flight, unless `localStorage['swg.shipguns']` says 'on' or 'off'.
+if (typeof localStorage !== 'undefined') tuneShipGuns({ guns: localStorage.getItem('swg.shipguns') });
 // The landmarks' size rule at load: what this browser remembers of its switch (`landmarksKept`: on or off, as it was last set by hand),
 // read once, before any world is collected; with nothing remembered it is the quality's.
 try {
@@ -1813,6 +1818,8 @@ class App {
    * under them, the views of it, and the target's turning, which the lead follows. Kept and written in place.
    */
   private readonly shipHand = newShipHand();
+  /** The guns of the ship the player is aboard, where they turn: you at one of them, computers at the others, your trigger calling them (src/space/shipGunners.ts). */
+  private readonly gunners = new ShipGunners();
   private readonly shipLook: ShipLook = { way: { x: 0, y: 0, z: 1 }, up: { x: 0, y: 1, z: 0 } };
   private readonly shipShake = new Kept2();
   private readonly shipBehind = new THREE.Quaternion();
@@ -2944,6 +2951,9 @@ class App {
     this.shipHud.attach(this.overlay, COL);
     this.shipHud.messages = (kind, text, colour) => this.sayShipLine(kind, text, colour);
     this.world.ships.onTaunt = (who, text, faction) => this.shipHud.say(who, text, FACTION_COLOR[faction]);
+    this.gunners.shoot = (i, from, way) => this.gunShot(i, from, way);
+    this.gunners.say = (words) => this.messages.note(words);
+    this.gunners.breath = () => this.world.breath();
     // The damage feedback draws on the same overlay and says its lines on the same message line. Its
     // projector is the one piece of three it cannot own: a world point onto this frame's screen,
     // through one kept vector, so twelve rising numbers allocate nothing between them.
@@ -9476,6 +9486,30 @@ class App {
         const h = this.shipHand;
         const f = h.flight;
         return { ...tune, flying: h.on, speed: Math.round(f.speed), lever: Number(f.lever.toFixed(2)), load: Number(f.load.toFixed(1)), leanDeg: Number((h.neck * 57.3).toFixed(1)) };
+      },
+      /**
+       * The guns of the ship you are aboard, where they turn (src/space/gunSeats.ts, shipGunners.ts): `shipGuns()` says who sits
+       * where, where each gun points and what it may reach; `shipGuns({ guns: 'off' })` has the ship fire along its nose as it
+       * did, `'on'` turns them whatever you fly by, `'mine'` with the flight by pointing. Any dial with it by name (`every`,
+       * `damage`, `most`, `skill`, `better`, `slewDeg`, `hold`, `mouse`, `snapDeg`, `back`, `over`). `seat`: -1 the controls, 0 the
+       * first gun. `localStorage['swg.shipguns'] = 'on'` or `'off'` starts a session so.
+       */
+      shipGuns: (opts: Partial<ShipGunsTune> & { seat?: number } = {}) => {
+        const tune = tuneShipGuns(opts);
+        const g = this.gunners;
+        if (typeof opts.seat === 'number' && g.ship) this.takeGunSeat(opts.seat);
+        const deg = (r: number): number => Number(THREE.MathUtils.radToDeg(r).toFixed(1));
+        return {
+          ...tune,
+          turn: gunsTurn(),
+          ship: g.ship?.spec.label ?? null,
+          seat: g.mine?.parts.name ?? 'controls',
+          computer: g.grade,
+          target: this.shipTarget?.spec.id ?? null,
+          onLead: g.onLead,
+          held: g.held(),
+          guns: g.guns.map((n) => ({ name: n.parts.name, hands: n.seat.hands, down: n.seat.down, bearing: deg(n.turret.az), angle: deg(n.turret.el), on: n.gunner.on !== null, called: n.called, ready: n.ready, looked: n.parts.mount.rim !== null })),
+        };
       },
       flight: (opts: FlightTuneInput = {}) => ({ ...flightTune(opts), cursor: { ...this.flightCursor }, stick: { ...this.flightStick }, aiming: this.flightAiming, onLead: this.flightOnLead, range: Math.round(this.flightRange) }),
       /** Show an NPC pilot's line: `taunt('imperial', 'entercombat')` (a table that names you), `taunt('pirate', 'death')`. */
@@ -16770,6 +16804,12 @@ class App {
     this.partsHolo(parts);
     // (A bike getting about has its engine's wounds too, which the words leave alone.)
     V.ownHurt = this.holoHurt.read(v, parts ?? (v.race ? this.raceCondition(v, v.race) : null));
+    // At a gun: which one it is, or what holds it where it can't go as it is pointed.
+    if (flying && this.gunners.manned) {
+      const held = this.gunners.held();
+      V.state = held || this.gunners.mine!.parts.name;
+      V.stateBad = held !== '';
+    }
     if (flying) {
       V.ox = fv.ox;
       V.oy = fv.oy;
@@ -17162,6 +17202,8 @@ class App {
       v.wings = flown.wings.length > 0;
       v.wingsOpen = flown.wings.chosen;
       v.guns = flown.guns.length > 0;
+      v.atGun = this.gunners.manned;
+      v.seats = this.gunSeatsOf(flown);
       v.hop = !!flown.spec.hop;
       v.boost = flown.spec.boost === 'heat' || flown.spec.boost === 'burst';
       // A pod or a bike, by the kind it was spawned as: a bike's mode, and whether Space slides. Nothing with the pass off.
@@ -23052,6 +23094,12 @@ class App {
     // A jump flying this ship: its pilot's view is the chase behind it at a fixed distance, as the client's was, with no free look.
     const jumpView = !!ship && this.hyperspace.holdsView(ship);
     this.holdJumpZoom(jumpView);
+    // At one of its guns the view is the gun's, whatever the ship does.
+    if (ship && !jumpView && this.gunners.manned && this.gunners.ship === ship) {
+      this.altLooking = false;
+      this.placeGunCamera(ship, dt);
+      return;
+    }
     const free = input.held('freeLook') && !jumpView;
     // Seated by the eye in a ship (not a bridge pilot): the cockpit view when zoomed all the way in, hovering or flying.
     const seated = ship && player.mounted === ship && ship.eyeSeat ? ship : null;
@@ -23222,6 +23270,37 @@ class App {
     at.shakeY = this.shipShake.y;
     if (this.cam.flown(this.input, dt, ship.pos, this.shipBehind, this.shipSeat, eye, at)) this.world.onCameraResized();
   }
+  /**
+   * The view from one of the ship's guns (src/space/shipGunners.ts): along the aim with the gun's own up, which under the ship is the
+   * ship's down, from the eye its model has there or from behind it, as the wheel says. The right button looks closer.
+   */
+  private placeGunCamera(ship: Vehicle, dt: number): void {
+    const t = this.gunners.mine!.turret;
+    const look = this.shipLook;
+    look.way.x = t.aim.x;
+    look.way.y = t.aim.y;
+    look.way.z = t.aim.z;
+    look.up.x = t.up.x;
+    look.up.y = t.up.y;
+    look.up.z = t.up.z;
+    const frame = this.frameOfLook(look, this.shipSeat);
+    const eye = this.gunners.eyeAt(frame, this.shipEyeW);
+    const out = this.gunOut.set(0, 1, 0).applyQuaternion(t.base as THREE.Quaternion);
+    this.shipWider = 0;
+    this.shipCloser += ((this.input.held('altAttack') && this.input.locked ? SHIP_FLIGHT.closer : 0) - this.shipCloser) * (1 - Math.exp(-dt / 0.07));
+    this.cam.speedFov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(this.cam.baseFov) / 2) / (1 + this.shipCloser))) - this.cam.baseFov;
+    this.shipWide = true;
+    const at = this.gunView;
+    at.heading = ship.heading;
+    at.back = SHIP_GUNS.back;
+    at.over = SHIP_GUNS.over;
+    at.rise = leastAt(this.gunners.mine!.parts.mount, t.az + Math.PI);
+    if (this.cam.gunned(this.input, dt, frame, eye, t.pivot as THREE.Vector3, out, at)) this.world.onCameraResized();
+    this.showHull(ship, true);
+    this.followView = this.cam.gunInside ? 'other' : 'chase';
+  }
+  private readonly gunView: GunView = { heading: 0.5, back: 0.5, over: 0.5, rise: 0.5 };
+  private readonly gunOut = new THREE.Vector3();
   private readonly shipView: FlownView = { heading: 0.5, reach: 0.5, lag: 0.17, back: 1.5, shakeX: 0.5, shakeY: 0.5 };
   private letGoFlownCamera(): void {
     this.shipLookBack = 1;
@@ -23663,6 +23742,8 @@ class App {
   private cameraInHull(): boolean {
     const room = this.player.aboard;
     if (!room) return false;
+    // At one of the ship's guns the eye is out on the hull, though the body sits in its rooms.
+    if (this.gunners.manned) return false;
     // Standing on a surface is out of doors, whatever the physics of it: no room's share of the grade there.
     if (isSurfaceRoom(room)) return false;
     if (this.cam.firstPerson) return true;
@@ -23773,11 +23854,12 @@ class App {
     // drops every blow on anyone mounted, quietly threw the blow away.
     this.world.playerRides = pilot ?? player.mounted;
     this.world.playerMaxHp = player.maxHp;
+    const manned = this.takeUpGuns(playerHull, pilot, riding, simulate);
     if (simulate && pilot) {
       // The mouse steers: the vehicle turns toward where the camera looks, and a flyer climbs or
       // sinks as the view tilts up or down past a dead band around level. Alt frees the camera
-      // to look around without steering.
-      const free = input.held('freeLook');
+      // to look around without steering. (At one of the ship's guns the mouse is the gun's, and nobody steers.)
+      const free = input.held('freeLook') || manned;
       const tilt = -(this.cam.pitch - CAMERA_REST_PITCH);
       const vertical = free ? 0 : Math.sign(tilt) * THREE.MathUtils.clamp((Math.abs(tilt) - 0.12) / 0.45, 0, 1);
       // A ship in flight takes the mouse itself (the camera chases it); Alt hands it back to the orbit.
@@ -23803,7 +23885,7 @@ class App {
           this.shipHand.now.right = input.mouseDX * k;
           this.shipHand.now.down = (this.cam.invertY ? -input.mouseDY : input.mouseDY) * k;
           moveMarkOf(this.shipHand, this.shipLookX.set(-1, 0, 0).applyQuaternion(cam.quaternion), this.shipLookY.set(0, 1, 0).applyQuaternion(cam.quaternion));
-        } else markAtNose(this.shipHand, pilot.attitude);
+        } else if (!manned) markAtNose(this.shipHand, pilot.attitude);
         // Where the stick stands, for whoever asks: the hands' own, or, with a dock flying the ship, how hard they pull at it.
         const away = this.shipHand.stepped ? -1 : handAway(this.shipHand, pilot.attitude, dt);
         this.shipHand.stepped = false;
@@ -23835,6 +23917,7 @@ class App {
       // (`cam.firstPerson` is last frame's, the view being drawn; the cockpit spends the mouse again on its own frame.)
       const cockpitLocked = pilot.eyeSeat && pilot === player.mounted && !pilot.airborne && this.cam.firstPerson && !free;
       const bridgeSteer = !!pilot.spec.ship && pilot === player.piloting && !pilot.airborne && !free;
+      if (manned) this.gunMouse();
       // A target left from another ride (or from before a dismount) is never carried onto this one.
       if (this.cockpitYawOf !== pilot) {
         this.cockpitYaw = null;
@@ -23866,6 +23949,8 @@ class App {
         drive.pull = (input.held('jump') ? 1 : 0) - (input.held('crouch') ? 1 : 0);
         drive.drift = input.held('brake');
       }
+      // Nobody at the controls while you are at a gun: the ship goes on as it goes, the way it points.
+      if (manned) keysUp(drive);
       // A pod, or a bike in racing mode (the race drive, src/vehicles/raceDrive.ts). U switches a bike's mode (a pod has
       // none and says nothing; nothing else reads the key, and a ship's wings read it only for a ship). Space slides, the
       // roll keys lean, and in the race view the mouse moves a heading target held within a lead of the nose rather than
@@ -23906,7 +23991,7 @@ class App {
     if (simulate) drive = this.docking.step(pilot, dt, drive);
     // A ship's target and guns: the guns lead the target when it sits within their cone, else
     // fire along the nose; the bolts are the game's own and strike what a blaster's would, ships included.
-    if (simulate && pilot?.spec.ship && !this.hyperspace.drives(pilot)) this.aimShip(pilot, dt);
+    if (simulate && !manned && pilot?.spec.ship && !this.hyperspace.drives(pilot)) this.aimShip(pilot, dt);
     else this.shipLeadValid = false;
     // The physics steps the hulls' places stand at as each copies its body's below (the frame's own step comes after):
     // what the cascades' movers time a hull's distance in, never the frame's step (`listVehicleMovers`). Above the
@@ -23945,6 +24030,8 @@ class App {
         v.crashed = 0;
       }
     }
+    // The guns go with the hull as it now stands, and fire from there.
+    if (simulate && this.gunners.ship) this.stepGuns(this.gunners.ship as Vehicle, dt);
     if (player.aboard) {
       // A room with a step of its own: a surface eases its up onto the face under the feet before the walker
       // is drawn on it, and says so the moment the boots let go (a jump, or the edge of the patch).
@@ -24167,6 +24254,12 @@ class App {
     const combat = pilot.combat;
     // A ghost is out of the fight both ways: nobody can hit it, in a jump or while it flies out of what it was let go in.
     if (pilot.ghosted || !(input.held('attack') && input.locked && (combat || pilot.gunCooldown <= 0))) return;
+    // Where its guns turn they are called onto the mark, whichever way that is, and fire once they are on it (`stepGuns`). On its
+    // gear they lie along the nose and fire there.
+    if (this.gunners.ship === pilot && !pilot.landed) {
+      this.callGuns(pilot);
+      return;
+    }
     // A ship with a fight fires on its combat's turn and refire (its capacitor's, its live guns'); else the old interval.
     let gi: number;
     if (combat) {
@@ -24191,6 +24284,13 @@ class App {
       gunAim(from, this.flightEye, this.flightRay, this.flightRange, this.shipLeadValid ? this.shipLead : null, THREE.MathUtils.degToRad(MOUSE_FLIGHT.snapDeg), dir);
       coneClamp(dir, this.flightNose, SHIP_GUN_CONE);
     } else if (this.shipLeadValid && Math.acos(THREE.MathUtils.clamp(this.shipAim.dot(nose), -1, 1)) < SHIP_GUN_CONE) dir.copy(this.shipAim);
+    this.shipBolt(pilot, gi, from, dir, own, 1);
+  }
+
+  /** A bolt out of gun `gi` of a ship, from its muzzle along `dir` with the ship's own motion, doing `share` of what that gun does. */
+  private shipBolt(pilot: Vehicle, gi: number, from: THREE.Vector3, dir: THREE.Vector3, own: { x: number; y: number; z: number }, share: number): void {
+    const combat = pilot.combat;
+    const g = pilot.guns[gi];
     from.addScaledVector(dir, 1.2);
     // What this gun fires: its own component's bolt on a fitted ship, else the ship's one weapon; with a fight, its combat's stat (invented damage).
     const w = g.weapon ?? pilot.weapon;
@@ -24202,8 +24302,137 @@ class App {
     // The shot is the pilot's ship's: whatever it hurts remembers that ship (and through it the player).
     // The gun's own sound is the projectile table's row for the bolt this gun fires, which is the
     // ship's own gun (the X-wing's, the TIE's) and not the bolt's colour.
-    this.world.bolts.fire(from, dir, { owner: 'player', damage: cw ? cw.damage : SHIP_GUN_DAMAGE, metresPerSecond: gunSpeed, inherit: new THREE.Vector3(own.x, own.y, own.z), life: gunRange / gunSpeed + 0.05, color: pilot.boltColor, exclude: pilot.body, projectile, source: this.world.ships.of(pilot), sound: combatSounds.shipGun(projectileIndex) });
+    this.world.bolts.fire(from, dir, { owner: 'player', damage: (cw ? cw.damage : SHIP_GUN_DAMAGE) * share, metresPerSecond: gunSpeed, inherit: new THREE.Vector3(own.x, own.y, own.z), life: gunRange / gunSpeed + 0.05, color: pilot.boltColor, exclude: pilot.body, projectile, source: this.world.ships.of(pilot), sound: combatSounds.shipGun(projectileIndex) });
     this.effects.flash(from, boltColour(projectile?.effect, pilot.boltColor), 5, 6, 0.06);
+  }
+
+  // ------------------------------------------------------------------------------------ the guns of the ship you are aboard
+
+  /**
+   * The guns of the ship the player is aboard taken up, or let go of, before it is flown (`ShipGunners.aboard`): one of this world's
+   * own, and not while a jump flies it. Whether the player is at one of them: only from its controls, and they are at those again
+   * once the ship is on its gear, a jump has it or they have let go of it.
+   */
+  private takeUpGuns(hull: Vehicle | null, pilot: Vehicle | null, riding: boolean, simulate: boolean): boolean {
+    const g = this.gunners;
+    g.aboard(hull?.spec.ship && !riding && !this.hyperspace.drives(hull) && this.world.vehicles.includes(hull) ? hull : null);
+    if (g.manned && g.ship !== pilot) g.sit(CONTROLS);
+    g.call.on = false;
+    g.ask.fire = g.ask.next = false;
+    g.ask.right = g.ask.down = 0;
+    return g.manned && simulate;
+  }
+
+  /** Whether there are guns to sit at for whoever flies `v`: it has some that turn, it is off its gear, and no jump has it. */
+  private gunSeatsOf(v: Vehicle | null): boolean {
+    return v !== null && this.gunners.ship === v && this.gunners.guns.length > 0 && !v.landed && !this.hyperspace.locksControls;
+  }
+
+  /** The key, or the way back to the controls with `CONTROLS`: to another seat of the ship, which goes on the way it points. */
+  private takeGunSeat(to: number | null): void {
+    const g = this.gunners;
+    const v = g.ship as Vehicle | null;
+    if (!v) return;
+    const was = g.yours;
+    const at = to === null ? g.goRound() : g.sit(to);
+    if (at === was) {
+      this.messages.note('no gun to sit at');
+      return;
+    }
+    // The mark is left on the nose: nobody moves it while you are away, and it is there when you are back.
+    markAtNose(this.shipHand, v.attitude);
+    this.messages.note(g.mine ? `at the ${g.mine.parts.name.toLowerCase()}` : `at the controls of the ${v.spec.label}`);
+  }
+
+  /** At a gun: the mouse across the view, a pixel for a pixel, the trigger and the next target, for the guns' step. */
+  private gunMouse(): void {
+    const input = this.input;
+    const ask = this.gunners.ask;
+    if (input.locked) {
+      const k = (THREE.MathUtils.degToRad(this.cam.camera.fov) / window.innerHeight) * this.cam.sensitivity * SHIP_GUNS.mouse;
+      ask.right = input.mouseDX * k;
+      ask.down = (this.cam.invertY ? -input.mouseDY : input.mouseDY) * k;
+      ask.fire = input.held('attack');
+    }
+    ask.next = input.pressedAction('target');
+    input.mouseDX = 0;
+    input.mouseDY = 0;
+  }
+
+  /** The trigger held at the controls of a ship whose guns turn: every gun nobody sits at called onto the mark, or each onto its own lead on the target while the mark is on that. */
+  private callGuns(pilot: Vehicle): void {
+    const c = this.gunners.call;
+    c.on = true;
+    c.of = null;
+    // (From the ship's own place, which will have moved on by the time they fire.)
+    if (this.flightAiming) {
+      c.at.copy(this.flightRay).multiplyScalar(this.flightRange).add(this.flightEye).sub(pilot.pos);
+      if (this.flightOnLead) c.of = this.shipTarget;
+    } else if (this.shipLeadValid) {
+      c.at.copy(this.shipLead).sub(pilot.pos);
+      c.of = this.shipTarget;
+    } else c.at.set(0, 0, MOUSE_FLIGHT.convergeM).applyQuaternion(pilot.group.quaternion);
+  }
+
+  /**
+   * The guns' own step, after the hulls have moved: who is in sight and which of them are enemies, everybody's hands, the shots. At a
+   * gun your target and its ring are the gun's, and take the place of the pilot's everywhere those are read.
+   */
+  private stepGuns(ship: Vehicle, dt: number): void {
+    const g = this.gunners;
+    g.ask.dt = dt;
+    g.ask.rest = ship.landed;
+    g.look();
+    for (const v of this.world.vehicles) {
+      if (v === ship || !v.spec.ship || v.destroyed || !this.shipPickable(v)) continue;
+      if (v.middle(this.shipMid).distanceToSquared(ship.pos) > SHIP_TARGET_RANGE * SHIP_TARGET_RANGE) continue;
+      g.see(v, this.shipHostileToPilot(ship, v), v === this.shipTarget);
+    }
+    const atGun = g.manned;
+    g.step();
+    if (ship.airborne) g.tellNobody();
+    if (!g.manned) {
+      // (Knocked off the gun, or the ship down: the pilot's own step has the target again.)
+      if (atGun) this.messages.note(`at the controls of the ${ship.spec.label}`);
+      return;
+    }
+    this.shipTarget = g.target as Vehicle | null;
+    this.shipTargetHostile = this.shipTarget ? this.shipHostileToPilot(ship, this.shipTarget) : false;
+    this.targetFx.select(this.shipTarget, this.shipTargetHostile, this.world.ships.data);
+    this.shipLeadValid = g.leadOn;
+    this.shipLead.copy(g.lead);
+    this.flightOnLead = g.onLead;
+    vehicleSounds.target(this.world.ships.data?.file.target?.sounds, this.shipTarget, this.shipLeadValid);
+  }
+
+  /** A bolt from one of the guns that turn: the ship's own, so that whoever it hurts remembers the ship, and through it the player. */
+  private gunShot(i: number, from: THREE.Vector3, way: THREE.Vector3): void {
+    const ship = this.gunners.ship as Vehicle | null;
+    if (ship) this.shipBolt(ship, i, from, way, ship.going(this.gunOwn), SHIP_GUNS.damage);
+  }
+  private readonly gunOwn = new THREE.Vector3();
+
+  /**
+   * The flight display at a gun: the middle of the sight where the barrels point, the mark where you aim, which the barrels come
+   * after, and the gun's own clock. Everything else of it is the ship's, as at the controls.
+   */
+  private fillGunSight(fv: FlightView, cam: THREE.PerspectiveCamera): void {
+    const g = this.gunners.mine!;
+    const t = g.turret;
+    const halfW = window.innerWidth / 2;
+    const half = window.innerHeight / 2;
+    const tanHalf = Math.tan(THREE.MathUtils.degToRad(cam.fov) / 2);
+    const range = this.shipTarget ? Math.max(MOUSE_FLIGHT.nearestM, this.shipTarget.middle(this.shipMid).distanceTo(t.pivot as THREE.Vector3)) : MOUSE_FLIGHT.convergeM;
+    const p = this.flightShow.copy(t.gun as THREE.Vector3).multiplyScalar(range).add(t.pivot as THREE.Vector3).project(cam);
+    fv.ox = p.x * halfW;
+    fv.oy = -p.y * half;
+    p.copy(t.aim as THREE.Vector3).multiplyScalar(range).add(t.pivot as THREE.Vector3).project(cam);
+    fv.cx = p.x * halfW - fv.ox;
+    fv.cy = -p.y * half - fv.oy;
+    fv.circle = circleRadius(tanHalf) * half;
+    fv.ring = ringRadius(tanHalf) * half;
+    fv.free = fv.inside = true;
+    fv.turn = 0;
   }
 
   /**
@@ -39427,6 +39656,8 @@ class App {
           if (input.pressedAction('mount') && !player.noclip) {
             // Seated in a shuttle, E is the passenger's own: stepping off, and nothing else.
             if (riding) this.ride?.pressE();
+            // At one of the ship's guns, E is the way back to its controls, where the body has been sitting all along.
+            else if (this.gunners.manned) this.takeGunSeat(CONTROLS);
             else if (!this.hyperspace.locksControls) {
               // The order the bar's own rules offer them in (`promptRules.ts`, whose test pins this line):
               // what is underfoot, a port's own things, a story's thing, the companion lying down beside you,
@@ -39450,23 +39681,28 @@ class App {
           // is pressed again or the seat is left (a ship nobody flies goes back to the rule). Locked while a jump flies the ship.
           // A passenger flies nothing, so a shuttle's wings, engines, set-down and cruise are nobody's keys.
           const wingsOf = riding ? null : (player.mounted ?? player.piloting);
-          if (input.pressedAction('wings') && wingsOf?.spec.ship && wingsOf.wings.length && !this.hyperspace.locksControls) wingsOf.wings.toggle();
+          // At one of its guns none of the ship's own keys is yours: they are the pilot's, and nobody is at the controls.
+          const keysOf = this.gunners.manned ? null : wingsOf;
+          if (input.pressedAction('wings') && keysOf?.spec.ship && keysOf.wings.length && !this.hyperspace.locksControls) keysOf.wings.toggle();
           // Cut the engines: nothing holds the ship up, and it comes down and settles on the ground.
           // Not while a jump flies it, and not on the ground, where the throttle is what lifts it off.
-          if (input.justPressed(CUT_ENGINES_KEY) && wingsOf?.spec.ship && !this.hyperspace.locksControls && !this.world.planet.space) {
-            if (wingsOf.powered) wingsOf.cutEngines();
-            else wingsOf.enginesOn();
+          if (input.justPressed(CUT_ENGINES_KEY) && keysOf?.spec.ship && !this.hyperspace.locksControls && !this.world.planet.space) {
+            if (keysOf.powered) keysOf.cutEngines();
+            else keysOf.enginesOn();
           }
           // The same key out in space, where there is nothing to cut the engines over: set the hull down on
           // whatever is under it, and, once it is down, lift it off along that face's own up.
-          if (input.justPressed(CUT_ENGINES_KEY) && wingsOf?.spec.ship && !this.hyperspace.locksControls && this.world.planet.space) wingsOf.askSetDown();
+          if (input.justPressed(CUT_ENGINES_KEY) && keysOf?.spec.ship && !this.hyperspace.locksControls && this.world.planet.space) keysOf.askSetDown();
           // The ultra cruise: the same key starts a run and lets go of one. It says for itself where
           // it may run at all, so the only thing asked here is that a jump is not flying the hull.
           // At a ship's controls only: O is the pick-up everywhere else.
-          if (input.justPressed(CRUISE_KEY) && wingsOf?.spec.ship && !this.hyperspace.locksControls && !riding) this.ultraCruise.toggle();
+          if (input.justPressed(CRUISE_KEY) && keysOf?.spec.ship && !this.hyperspace.locksControls && !riding) this.ultraCruise.toggle();
           dropPilotChoices(this.world.vehicles, wingsOf);
           // The emote wheel: held open, the mouse picks, the key's release plays; the arrows play the first four outright.
-          if (input.pressedAction('emoteWheel') && !player.driving) this.emoteWheel.show(this.emotes);
+          // At the controls of a ship with guns to sit at, and at one of them, the key they share is the seats' instead.
+          const seats = this.gunSeatsOf(wingsOf);
+          if (seats && input.pressedAction('gunSeat')) this.takeGunSeat(null);
+          else if (input.pressedAction('emoteWheel') && !player.driving && !this.gunners.manned) this.emoteWheel.show(this.emotes);
           this.stepEmoteKeys();
           // The band's own key and its flourishes, after the emotes so that a dance keeps first
           // claim on the digits: a dancer has already consumed them by here.
@@ -39774,6 +40010,7 @@ class App {
       if (full) {
         if (player.noclip) prompt = `<b>NOCLIP</b> ${Math.round(player.noclipSpeed)} m/s · <b>WASD</b> fly · <b>Space</b> up · <b>Ctrl</b> down · <b>Shift</b> fast · <b>+</b>/<b>-</b> speed · <b>N</b> off`;
         else if (player.grapple.out) prompt = this.grappleLine();
+        else if (this.gunners.manned) prompt = `at the ${this.gunners.mine!.parts.name.toLowerCase()} of the ${this.gunners.ship!.spec.label} · mouse aims · <b>${keyName(input.bindings.attack[0] ?? '')}</b> fires · <b>${keyName(input.bindings.altAttack[0] ?? '')}</b> looks closer · <b>${keyName(input.bindings.target[0] ?? '')}</b> next target · the wheel: from the gun or behind it · <b>${keyName(input.bindings.gunSeat[0] ?? '')}</b> next seat · <b>${keyName(input.bindings.mount[0] ?? '')}</b> back to the controls${shipHint}`;
         else if (player.mounted) prompt = mountPrompt(player.mounted, input.bindings.wings[0] ?? WINGS_KEY) + (player.mounted.spec.ship ? shipHint : '');
         else if (S8.lift) prompt = `<b>E</b> lift: ${this.promptLiftStops} levels`;
         else if (S8.elevator) prompt = `<b>E</b> elevator ${S8.elevator}`;
@@ -39783,7 +40020,7 @@ class App {
         else if (S8.use) prompt = `<b>E</b> use ${this.promptUse}`;
         else if (S8.revive) prompt = `hold <b>E</b> to get your companion up`;
         else if (S8.talk) prompt = `<b>E</b> talk to ${this.promptTalk}`;
-        else if (player.piloting) prompt = `at the controls of the ${player.piloting.spec.label} · ${player.piloting.landed ? `landed · <b>W</b> or <b>Space</b> lifts off` : `<b>W</b>/<b>S</b> throttle · mouse steers${player.piloting.spec.ship && SHIP_GROUND.rule === 'landing' ? ` · hold <b>Ctrl</b> to set down · <b>${keyName(CUT_ENGINES_KEY)}</b> cuts the engines` : ''}`} · <b>Alt</b> looks around · <b>E</b> lets go · ${Math.round(Math.abs(player.piloting.speed) * 3.6)} km/h${shipHint}${player.piloting.landNote ? ` · ${player.piloting.landNote}` : ''}`;
+        else if (player.piloting) prompt = `at the controls of the ${player.piloting.spec.label} · ${player.piloting.landed ? `landed · <b>W</b> or <b>Space</b> lifts off` : `<b>W</b>/<b>S</b> throttle · mouse steers${player.piloting.spec.ship && SHIP_GROUND.rule === 'landing' ? ` · hold <b>Ctrl</b> to set down · <b>${keyName(CUT_ENGINES_KEY)}</b> cuts the engines` : ''}`} · <b>Alt</b> looks around${this.gunSeatsOf(player.piloting) ? ` · <b>${keyName(input.bindings.gunSeat[0] ?? '')}</b> to the guns` : ''} · <b>E</b> lets go · ${Math.round(Math.abs(player.piloting.speed) * 3.6)} km/h${shipHint}${player.piloting.landNote ? ` · ${player.piloting.landNote}` : ''}`;
         // Standing on something out in space: the boots hold, a jump lets go, and E climbs into a ship beside you.
         else if (isSurfaceRoom(player.aboard)) prompt = `<b>gravity boots</b> on ${S8.bootsReach ? 'a surface · <b>E</b> climbs into the ship' : 'a surface · <b>E</b> takes them off'} · <b>jump</b> lets go${player.aboard.atEdge ? ' · <b>the surface underfoot runs out near here</b>' : ''} · <b>${shipKey}</b> ship menu`;
         else if (player.aboard) prompt = (player.aboard.pilotSpot && player.pos.distanceTo(player.aboard.pilotSpot) < CONTROLS_RANGE ? `<b>E</b> take the controls` : S8.atHatch ? `<b>E</b> leave by the escape hatch` : `aboard ${player.aboard.vehicle.spec.label}`) + ` · <b>${shipKey}</b> ship menu, and the way out`;
@@ -39814,7 +40051,8 @@ class App {
       const flownStatus = flownFight ? flownFight.status() : null;
       // Nothing flown: the cursor's hull is let go (a disposed hull is not kept), and the next one starts in the middle.
       if (!flownShip) this.flightCursorOf = null;
-      const flying = !!flownShip?.spec.ship && flownShip.airborne && !input.held('freeLook') && !this.hyperspace.drives(flownShip);
+      const atGun = this.gunners.manned && this.gunners.ship === flownShip;
+      const flying = !!flownShip?.spec.ship && (atGun || (flownShip.airborne && !input.held('freeLook'))) && !this.hyperspace.drives(flownShip);
       if (flying && flownShip) {
         const cam = this.cam.camera;
         cam.updateMatrixWorld();
@@ -39848,6 +40086,7 @@ class App {
         }
         fv.inside = fv.free ? Math.hypot(fv.cx, fv.cy) <= fv.circle : insideCircle(this.flightCursor, tanHalf);
         fv.turn = this.flightStick.turn;
+        if (atGun) this.fillGunSight(fv, cam);
         fv.onLead = this.flightOnLead && this.world.simulating;
         // The lead marker, in pixels from the middle of the window, and the hull's own numbers.
         if (this.shipLeadValid) {
@@ -39857,6 +40096,7 @@ class App {
           fv.leadY = -tmp2.y * half;
         } else fv.leadOn = false;
         this.fillFlightNumbers(flownShip, fv, flownStatus);
+        if (atGun) fv.gunReady = 1 - Math.max(0, Math.min(1, this.gunners.mine!.wait / SHIP_GUNS.every));
       }
       // A pod, or a bike in racing mode: the race display, the flight display's arcs alone (src/ui/shipHud.ts). A bike getting
       // about by the grip handling shows what it always did.
@@ -39865,7 +40105,7 @@ class App {
       if (racing) this.fillRaceNumbers(racing, racing.race!, this.flightView);
       const aimed = flownShip;
       if (!hudOff) this.shipHud.setFlight((flying || !!racing) && this.settings.hudArcs && !this.holoOn ? this.flightView : null);
-      const showTarget = aimed?.spec.ship && aimed.airborne && !input.held('freeLook') && !this.hyperspace.drives(aimed);
+      const showTarget = aimed?.spec.ship && (atGun || (aimed.airborne && !input.held('freeLook'))) && !this.hyperspace.drives(aimed);
       const targetNow = !hudOff && showTarget && this.settings.hudTargetBlock ? this.targetHud(aimed) : null;
       if (!hudOff) this.shipHud.setTarget(this.holoOn ? null : targetNow);
       // The target effects stand on the target while it is shown, and follow it; out of the ship they go.

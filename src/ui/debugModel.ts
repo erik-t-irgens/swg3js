@@ -47,13 +47,14 @@ export const DEBUG_MENU_TUNE = {
  * the flora's shadows, whose page settings they move in memory, and first of all the race drive, the
  * engines and a race run and its tracks, whose numbers of feel are sliders (`src/vehicles/raceDials.ts`,
  * `src/race/trackDials.ts`; the track's list of gates is the menu's too, on the dev server), and the NPC
- * ships, whose ladder above tier 5 is sliders too (`src/space/tierDials.ts`). Listed first, in a group of
+ * ships, whose ladder above tier 5 is sliders too (`src/space/tierDials.ts`), and a ship's own guns beside them
+ * (`src/space/gunDials.ts`). Listed first, in a group of
  * their own, so every one is in one place and a new one is a line here; the pins of these are the ones a tick
  * runs again at start (`startCalls`). A helper of another group may have sliders too (`restuss`, under "Where and
  * when" as the pass's design files it, whose First Brigade is sliders: `src/world/restussDials.ts`), since the menu
  * asks every helper picked for its dials.
  */
-export const TUNING_HELPERS: readonly string[] = ['race', 'engines', 'engineLook', 'track', 'npcShips', 'reach', 'lod', 'flora', 'grass', 'farCards', 'floraShadows', 'god', 'difficulty', 'time', 'day', 'fog', 'bladeGlow', 'torch', 'hover', 'nebulae', 'arm', 'seats', 'placeHold'];
+export const TUNING_HELPERS: readonly string[] = ['race', 'engines', 'engineLook', 'track', 'npcShips', 'shipGuns', 'reach', 'lod', 'flora', 'grass', 'farCards', 'floraShadows', 'god', 'difficulty', 'time', 'day', 'fog', 'bladeGlow', 'torch', 'hover', 'nebulae', 'arm', 'seats', 'placeHold'];
 
 /**
  * Where each helper is listed. A helper named in no group is listed under "Other", so one added to

@@ -59,7 +59,7 @@ export const KEY_GROUPS: readonly { title: string; actions: readonly Action[] }[
   { title: 'Fighting', actions: ['attack', 'altAttack', 'altFire', 'block', 'saberThrow', 'saberToggle', 'saberStyle', 'slot1', 'slot2', 'slot3', 'slot4', 'slot5', 'slot6'] },
   { title: 'The grapple', actions: ['grappleFire', 'reelIn', 'reelOut', 'grappleBoost', 'grappleHaul'] },
   { title: 'Other players', actions: ['answerYes', 'answerNo'] },
-  { title: 'Riding and flying', actions: ['mount', 'freeLook', 'raceMode', 'repair', 'ship', 'target', 'wings', 'brake', 'rollLeft', 'rollRight'] },
+  { title: 'Riding and flying', actions: ['mount', 'freeLook', 'raceMode', 'repair', 'ship', 'target', 'gunSeat', 'wings', 'brake', 'rollLeft', 'rollRight'] },
   { title: 'Windows', actions: ['map', 'waypoints', 'group', 'inventory', 'skills', 'datapad', 'journal', 'hideHud', 'emoteWheel', 'emote1', 'emote2', 'emote3', 'emote4', 'flashlight'] },
   { title: 'Building', actions: ['placeTurn', 'placeLift', 'takeProp', 'putAway', 'placeLayer', 'trackGate'] },
   { title: 'Developer', actions: ['spawner', 'switchClass', 'noclip', 'noclipFaster', 'noclipSlower', 'noclipDown', 'fastForward', 'debugMenu'] },

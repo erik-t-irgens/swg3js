@@ -103,6 +103,7 @@ const ACTION_LABELS: Record<Action, string> = {
   spawner: 'Developer tools',
   freeLook: 'Free look (riding)',
   target: 'Next target (ship)',
+  gunSeat: 'To the next gun, and back to the controls (at the controls of a ship whose guns turn)',
   noclip: 'Noclip fly',
   noclipFaster: 'Noclip faster',
   noclipSlower: 'Noclip slower',

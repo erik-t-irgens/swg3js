@@ -10,6 +10,7 @@
 // through the real table.
 import type { ChoiceDial, DialGroup, DialSet, NumberDial } from '../ui/dials.ts';
 import { readDials } from '../ui/dials.ts';
+import { GUN_DIALS } from './gunDials.ts';
 import { NPC_FIGHT, npcByHand, tuneNpcFight, type NpcFight, type NpcFightInput } from './npcTune.ts';
 import { PILOT_HAND } from './pilotHand.ts';
 import { TIER_LADDER_TUNE, tuneTierLadder } from './tierLadder.ts';
@@ -155,5 +156,5 @@ export const TIER_DIALS: DialSet = { helper: 'npcShips', groups: GROUPS, shipped
 
 /** The dials a ship helper of `__debug` has, or null: what the debug menu asks as a helper is picked (the racing ones are `raceDials.ts`'s). */
 export function shipDialsFor(helper: string): DialSet | null {
-  return helper === 'npcShips' ? TIER_DIALS : null;
+  return helper === 'npcShips' ? TIER_DIALS : helper === 'shipGuns' ? GUN_DIALS : null;
 }

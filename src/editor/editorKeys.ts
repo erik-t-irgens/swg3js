@@ -98,7 +98,7 @@ export const EDITOR_READS: readonly Action[] = ['forward', 'back', 'left', 'righ
 /**
  * What the editor mutes while it is on, for the whole frame after its block has read what it borrows (research5 §5.3,
  * and noclip's down): everything that fights, mounts, jumps, crouches, rolls, opens the ship's menu, the garage, Skills or the developer's tools,
- * swings the grapple, plays an emote or a slot, turns the torch or noclip, the wings, a race and a repair. 45 actions.
+ * swings the grapple, plays an emote or a slot, turns the torch or noclip, the wings, a ship's seats, a race and a repair. 46 actions.
  * `attack` and `freeLook` are among them although the editor reads both (the click, slow flight): it reads them first.
  */
 export const EDITOR_MUTES: readonly Action[] = [
@@ -123,6 +123,7 @@ export const EDITOR_MUTES: readonly Action[] = [
   'spawner',
   'freeLook',
   'target',
+  'gunSeat',
   'noclip',
   'noclipDown',
   'flashlight',
