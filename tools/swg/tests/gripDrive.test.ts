@@ -18,6 +18,7 @@ import { GRIP_TUNE, boxFeelers, podFeelers, thinNose, tuneGrip } from '../../../
 import { DRIVE_TUNE } from '../../../src/vehicles/driveModel.ts';
 import { NEAR, newRide } from '../../../src/vehicles/rideModel.ts';
 import { CLOSE_VIEW, LOOK_MOST, easeFovOut, newCloseInput, newClosePlace, newCloseView, newRaceView, newRaceViewOut, releaseRaceView, steadyWay, steerRaceView, stepCloseView, type RaceViewInput } from '../../../src/vehicles/raceView.ts';
+import { STOCK_SHAPE } from '../../../src/vehicles/podShape.ts';
 import { RaceWallSet } from '../../../src/race/raceWalls.ts';
 import { COURSE_TUNE } from '../../../src/race/courseTune.ts';
 import { mendEngines } from '../../../src/vehicles/drivetrain.ts';
@@ -332,7 +333,7 @@ console.log('--- the view');
 }
 {
   const st = newCloseView(), c = newCloseInput(), at = newClosePlace(), open = { clear: () => 1, ground: () => -Infinity };
-  Object.assign(c, { dt: 1 / 60, pod: true, x: 10, z: 20, low: 5, heading: 0, way: 0, turning: 0, bank: 0, pitch: 0, speed: 0, top: 130, cap: 166, gain: 0, boosting: false, dip: 0, landed: 0, scraped: 0, rough: 0, loose: 0, lift: 0, distance: 7, look: Number.NaN });
+  Object.assign(c, { dt: 1 / 60, pod: true, x: 10, z: 20, low: 5, heading: 0, way: 0, turning: 0, bank: 0, pitch: 0, speed: 0, top: 130, cap: 166, gain: 0, boosting: false, dip: 0, landed: 0, scraped: 0, rough: 0, loose: 0, lift: 0, wheel: 7, tail: -STOCK_SHAPE.tail, seat: CLOSE_VIEW.pod.seat, stands: CLOSE_VIEW.pod.seat, look: Number.NaN });
   stepCloseView(st, c, Number.NaN, open, at);
   const V = CLOSE_VIEW.pod;
   ok(Math.abs(at.ez - (20 - V.behind * V.back)) < 1e-9 && Math.abs(at.ey - (5 + V.over * V.high + 0.4)) < 1e-9 && at.fov === V.fov, `it stands ${r1(V.behind * V.back)} m behind and ${r1(V.over * V.high + 0.4)} over, ${V.fov} degrees wide`);
@@ -342,10 +343,11 @@ console.log('--- the view');
   for (let k = 0; k < 120; k++) stepCloseView(st, c, 1, open, at);
   ok(Math.abs(Math.atan2(at.tx - at.ex, at.tz - at.ez) - 1) < 0.001, 'it looks where the mouse points');
   const far = at.reach;
-  c.distance = 3.5;
-  stepCloseView(st, c, 1, open, at);
-  ok(Math.abs(at.reach / far - 0.5) < 0.01, 'the wheel brings it in by its own share');
-  c.distance = 7;
+  c.wheel = 3.5;
+  for (let k = 0; k < 120; k++) stepCloseView(st, c, 1, open, at);
+  ok(Math.abs((at.reach + STOCK_SHAPE.tail) / (far + STOCK_SHAPE.tail) - 0.5) < 0.01, 'the wheel brings it in by its own share of what is open behind the tail');
+  c.wheel = 7;
+  for (let k = 0; k < 120; k++) stepCloseView(st, c, 1, open, at);
   c.lift = 0.5;
   stepCloseView(st, c, 1, open, at);
   c.lift = 0;

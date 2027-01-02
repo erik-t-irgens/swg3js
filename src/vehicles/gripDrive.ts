@@ -15,6 +15,8 @@
 import { DRIVE_TUNE, TRAVEL_KMH, newDrive, raceChassis, type Chassis, type DriveInput as SteerInput, type DriveState } from './driveModel.ts';
 import { GRINDS, GRIND_TUNE, grindCost, headOn, newGrind, stepGrind, type GrindHull, type GrindState } from './grindModel.ts';
 import { CUSHIONS, NEAR, NEAR_MOST, RIDE_TUNE, boxPoints, landingCost, newRide, type Cushion, type RideInput, type RideState } from './rideModel.ts';
+import { FLIGHT_TUNE, PARTS_TUNE, POD_RISE } from './podPieces.ts';
+import { CAB, LEFT, RIGHT, STOCK_SHAPE, type PodShape } from './podShape.ts';
 import type { RaceBase } from './raceMath.ts';
 import { RACE_GEN } from './raceTune.ts';
 import { CLOSE_VIEW } from './raceView.ts';
@@ -48,8 +50,8 @@ export const TRAVELS = {
 /** How hard a hop throws it up (m/s), and the seconds to the next. */
 export const HOP = { up: 7.5, wait: 0.9 };
 
-/** The numbers it goes by, by the name each part is moved under: a pod's view among them. */
-const PARTS: Record<string, Record<string, number>> = { drive: DRIVE_TUNE, ride: RIDE_TUNE, grind: GRIND_TUNE, wreck: GRIP_TUNE, view: CLOSE_VIEW.pod, bike: TRAVELS.bike, seated: TRAVELS.seated };
+/** The numbers it goes by, by the name each part is moved under: a pod's view and its pieces' among them. */
+const PARTS: Record<string, Record<string, number>> = { drive: DRIVE_TUNE, ride: RIDE_TUNE, grind: GRIND_TUNE, wreck: GRIP_TUNE, view: CLOSE_VIEW.pod, bike: TRAVELS.bike, seated: TRAVELS.seated, parts: PARTS_TUNE, flight: FLIGHT_TUNE, rise: POD_RISE };
 /** Any of them moved live, each finite and not below nought; words for what none of them is called. */
 export function tuneGrip(patch: Record<string, unknown>): string[] {
   const words: string[] = [];
@@ -69,19 +71,23 @@ export function tuneGrip(patch: Record<string, unknown>): string[] {
   return words;
 }
 
-/** The sizes it feels for the ground and for walls with. A pod's are its engines', and its cockpit's behind them. */
+/** The cushion's own size: every pod rides the same one, and turns on a wall as the same hull does. What it feels for steep ground with is its own (`podFeelers`). */
 const SIZES = { pod: { length: 15, half: 3.4, tail: 0.85 }, bike: { length: 4, half: 0.8, tail: 0.8 } } as const;
-const ENGINE = { x: 2.05, z: 3.1, radius: 0.95, reach: 2.4 };
-const CABIN = { z: -5.4, radius: 0.85, reach: 0.9 };
-/** Where a pod feels for steep ground: along the outside of each engine, its nose, the cockpit's sides and its tail. */
-export function podFeelers(): [number, number, number, number][] {
+/**
+ * Where a pod feels for steep ground, by its own sizes: along the outside of each engine, its nose, the cockpit's sides and its
+ * tail. By another pod's sizes the wide ones stood metres inside a cliff they only rubbed along.
+ */
+export function podFeelers(shape: PodShape = STOCK_SHAPE): [number, number, number, number][] {
   const out: [number, number, number, number][] = [];
-  for (const s of [1, -1]) {
-    for (const a of [ENGINE.reach, 0, -ENGINE.reach]) out.push([(ENGINE.x + ENGINE.radius) * s, ENGINE.z + a, s, 0]);
-    out.push([ENGINE.x * s, ENGINE.z + ENGINE.reach + ENGINE.radius, 0, 1]);
+  for (const k of [LEFT, RIGHT] as const) {
+    const e = shape.parts[k], s = k === LEFT ? 1 : -1;
+    for (const a of [e.reach, 0, -e.reach]) out.push([e.x + e.wide * s, e.z + a, s, 0]);
+    out.push([e.x, shape.nose, 0, 1]);
   }
-  for (const s of [1, -1]) for (const a of [CABIN.reach, -CABIN.reach]) out.push([CABIN.radius * s, CABIN.z + a, s, 0]);
-  out.push([0, CABIN.z - CABIN.reach - CABIN.radius, 0, -1]);
+  const c = shape.parts[CAB];
+  if (c) for (const s of [1, -1]) for (const a of [c.reach, -c.reach]) out.push([c.x + c.wide * s, c.z + a, s, 0]);
+  if (c) out.push([c.x, shape.tail, 0, -1]);
+  else for (const k of [LEFT, RIGHT] as const) out.push([shape.parts[k].x, shape.tail, 0, -1]);
   return out;
 }
 /** Where the race box feels for what stands on the ground (a rock, a house, a race wall): its sides, its nose's width, its tail, in that order. */
@@ -102,6 +108,8 @@ export class GripState {
   /** Whether it has the hull (from the first step it drives to the next that it doesn't). */
   on = false;
   readonly kind: 'pod' | 'bike';
+  /** A pod's own sizes. */
+  readonly pod: PodShape;
   readonly drive: DriveState = newDrive();
   readonly ride: RideState = newRide();
   readonly rub: GrindState = newGrind();
@@ -134,10 +142,11 @@ export class GripState {
   landed = 0.5;
   scraped = 0.5;
 
-  constructor(kind: 'pod' | 'bike') {
+  constructor(kind: 'pod' | 'bike', pod: PodShape = STOCK_SHAPE) {
     this.kind = kind;
+    this.pod = pod;
     const s = SIZES[kind];
-    this.cushion = { ...CUSHIONS[kind], length: s.length, half: s.half, tail: s.tail, ride: 0.5, points: kind === 'pod' ? podFeelers() : boxPoints(s.length, s.half) };
+    this.cushion = { ...CUSHIONS[kind], length: s.length, half: s.half, tail: s.tail, ride: 0.5, points: kind === 'pod' ? podFeelers(pod) : boxPoints(s.length, s.half) };
     this.hull = { ...GRINDS[kind], length: s.length, half: s.half };
     this.still();
   }
@@ -145,7 +154,7 @@ export class GripState {
   shape(seated: boolean, long: number, half: number): void {
     const s = SIZES[this.kind], as = seated ? 'car' : this.kind;
     const length = seated ? Math.max(3, long) : s.length, wide = seated ? Math.max(0.8, half) : s.half;
-    Object.assign(this.cushion, CUSHIONS[as], { length, half: wide, tail: s.tail, points: this.kind === 'pod' ? podFeelers() : boxPoints(length, wide) });
+    Object.assign(this.cushion, CUSHIONS[as], { length, half: wide, tail: s.tail, points: this.kind === 'pod' ? podFeelers(this.pod) : boxPoints(length, wide) });
     Object.assign(this.hull, GRINDS[as], { length, half: wide });
   }
   /** The handling worked out again: the parts, a dial or the engines' share of the top moved. `stock` is the plain top on stock parts. */

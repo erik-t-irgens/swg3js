@@ -3103,6 +3103,8 @@ export class Player {
     this.mounted.seat.getWorldPosition(this.pos);
     // A seat riding an animal's back turns with it: the rider sways with the gait.
     if (this.mounted.seatFollows) this.mounted.seat.getWorldQuaternion(tmpQ);
+    // (A hull drawn between the physics' steps is turned as it is drawn, or its rider shook against it above sixty frames a second.)
+    else if (this.mounted.between) tmpQ.copy(this.mounted.group.quaternion);
     else this.mounted.quaternion(tmpQ);
     // A seat that names where the pelvis goes: the riding clip's own root offset comes off, in
     // the vehicle's frame, so the pelvis lands on the seat whatever pose is playing.

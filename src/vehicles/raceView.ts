@@ -12,6 +12,7 @@
 // The seated eye, the first person's turn and the blocker are here too, written over the objects the game hands them,
 // so the test runs the very lines the game does.
 import type { Euler, Matrix4, Quaternion, Vector3 } from 'three';
+import { STOCK_SHAPE } from './podShape.ts';
 
 /** What the race view keeps from frame to frame. Made once (`newRaceView`), written in place. */
 export interface RaceViewState {
@@ -372,10 +373,20 @@ export function raceTurnOf(hull: Quaternion, fpRoll: number, euler: Euler, out: 
 // Low and close behind the way the hull goes, and not behind its nose; narrow standing still and wide flat out, so that speed is
 // seen; drawn back as it gathers speed, dropped by a landing and shaken by it, tipped a fifth of the bank. The mouse's own pitch
 // swings it over or under the hull, and the wheel takes it nearer and further, both from where it stands by itself.
+//
+// Behind a pod it goes by what stands in front of it, the cockpit: as far behind every pod's tail and as high over every pod's seat as
+// it was set behind the first (`STOCK_SHAPE`, `seat`), so that a cockpit eight metres up is in the picture as one two metres up is.
+// It goes by where the seat belongs and not by where it is swung to, or the eye would go up and down with every bend; only what
+// carries the cockpit off further than `slack` (a steep hill, mostly) takes it along.
 
-/** Its numbers, a pod's and a bike's: metres behind the hull's middle and over its underside (`back`, `high` of them), degrees across standing, and added flat out. */
+/**
+ * Its numbers, a pod's and a bike's: metres behind the hull's middle and over its underside (`back`, `high` of them), degrees across
+ * standing, and added flat out. A pod's too: how high the pilot of the pod it was set behind sits over its underside (Anakin's, m); of
+ * how much higher than that the one before it sits, how much the view goes up with it (0 leaves it low behind the engines); and how far
+ * the cockpit may rise or sink from its place before the view follows (m).
+ */
 export const CLOSE_VIEW = {
-  pod: { behind: 14, over: 4.8, back: 0.8, high: 0.51, fov: 45, widen: 40, sink: 0.08 },
+  pod: { behind: 14, over: 4.8, back: 0.8, high: 0.51, fov: 45, widen: 40, sink: 0.08, seat: 1.9, raise: 1, slack: 2 },
   bike: { behind: 6.2, over: 2.2, back: 1, high: 1, fov: 62, widen: 20, sink: 0.14 },
 };
 export interface CloseState {
@@ -386,13 +397,16 @@ export interface CloseState {
   y: number;
   roll: number;
   boom: number;
-  /** The mouse's pitch off where it stands by itself (rad), and the wheel's distance as it took over. */
+  /** The mouse's pitch off where it stands by itself (rad); where the wheel stood as it took over (m), and how much nearer or further it has been turned since (1 not at all). */
   swing: number;
   zoom: number;
+  near: number;
+  /** How far it is raised after a pod's cockpit (m). */
+  raised: number;
   clock: number;
 }
 export function newCloseView(): CloseState {
-  return { on: false, yaw: 0.5, back: 1.5, fov: 60.5, y: 0.5, roll: 0.5, boom: 0.5, swing: 0.5, zoom: 7.5, clock: 0.5 };
+  return { on: false, yaw: 0.5, back: 1.5, fov: 60.5, y: 0.5, roll: 0.5, boom: 0.5, swing: 0.5, zoom: 7.5, near: 0.5, raised: 0.5, clock: 0.5 };
 }
 /** What a frame of it is handed: where the hull is drawn, how it goes, and what it feels. Angles rad. */
 export interface CloseInput {
@@ -408,6 +422,13 @@ export interface CloseInput {
   pitch: number;
   /** How much further back it stands for a hull longer than a bike (m). */
   more: number;
+  /**
+   * What the view stands behind and over (m): how far a pod ends behind its middle, how high its pilot's seat stands over its underside
+   * with the cockpit in its place on the hull, and how high over `low` it is drawn now, swung and raised.
+   */
+  tail: number;
+  seat: number;
+  stands: number;
   /** Its speed, its plain top and its ceiling (m/s), how hard it gains speed (m/s2), and whether it boosts. */
   speed: number;
   top: number;
@@ -420,14 +441,26 @@ export interface CloseInput {
   scraped: number;
   rough: number;
   loose: number;
-  /** The mouse's pitch this frame (rad), and the wheel's distance now. */
+  /** The mouse's pitch this frame (rad), and where the wheel has asked the distance to go (m): never the distance, which getting on throws out and lets glide back. */
   lift: number;
-  distance: number;
+  wheel: number;
   /** Alt looking round: where it looks (the view's yaw, the way it faces), or NaN. */
   look: number;
 }
 export function newCloseInput(): CloseInput {
-  return { dt: 0.5, pod: false, x: 0.5, z: 0.5, low: 0.5, heading: 0.5, way: 0.5, turning: 0.5, bank: 0.5, pitch: 0.5, more: 0, speed: 0.5, top: 0.5, cap: 0.5, gain: 0.5, boosting: false, dip: 0.5, landed: 0.5, scraped: 0.5, rough: 0.5, loose: 0.5, lift: 0.5, distance: 0.5, look: Number.NaN };
+  return { dt: 0.5, pod: false, x: 0.5, z: 0.5, low: 0.5, heading: 0.5, way: 0.5, turning: 0.5, bank: 0.5, pitch: 0.5, more: 0, tail: 0.5, seat: 0.5, stands: 0.5, speed: 0.5, top: 0.5, cap: 0.5, gain: 0.5, boosting: false, dip: 0.5, landed: 0.5, scraped: 0.5, rough: 0.5, loose: 0.5, lift: 0.5, wheel: 0.5, look: Number.NaN };
+}
+/**
+ * How high a pod's pilot sits, into `c` (its `low` already there): as their seat hangs this very frame (`seat`, its matrix in the
+ * world), and in the frame of the hull as it is drawn, with the cockpit's own swinging taken off by whatever moves its pieces. `at`
+ * and `turn` are scratch.
+ */
+export function closeSeatOf(c: CloseInput, seat: Matrix4, hull: { readonly position: Vector3; readonly quaternion: Quaternion }, pieces: { unswung(at: Vector3): Vector3 } | null, at: Vector3, turn: Quaternion): void {
+  const e = seat.elements;
+  at.set(e[12], e[13], e[14]);
+  c.stands = at.y - c.low;
+  at.sub(hull.position).applyQuaternion(turn.copy(hull.quaternion).invert());
+  c.seat = (pieces ? pieces.unswung(at) : at).y;
 }
 /** Where the camera stands and looks, how it's tipped and shaken (rad), and how wide it sees (degrees). */
 export interface ClosePlace {
@@ -461,7 +494,7 @@ export function stepCloseView(st: CloseState, c: CloseInput, target: number, wor
   if (fresh) {
     st.on = true;
     st.swing = 0;
-    st.zoom = c.distance > 2 ? c.distance : 7;
+    st.zoom = c.wheel > 2 ? c.wheel : 7;
     st.clock = 0;
     st.boom = 1;
   }
@@ -475,24 +508,30 @@ export function stepCloseView(st: CloseState, c: CloseInput, target: number, wor
   st.fov += (V.fov + V.widen * (c.pod ? own : share) ** 1.4 + 6 * burn - st.fov) * E(0.25);
   st.roll += (-c.bank * 0.2 - st.roll) * E(0.14);
   st.y += (c.low - st.y) * E(0.09);
+  const P = view.pod, sits = c.pod ? clamp(c.seat, c.stands - P.slack, c.stands + P.slack) : P.seat;
+  st.raised += (Math.max(0, sits - P.seat) * P.raise - st.raised) * E(0.12);
+  st.near += (clamp(c.wheel / st.zoom, 0.45, 3) - st.near) * E(0.09);
   st.swing = clamp(st.swing + c.lift, -0.3, 1.3);
   const up = (V.over * V.high + c.more * 0.44) * (1 - V.sink * share);
-  const d = (V.behind * V.back + c.more) * st.back * clamp(c.distance / st.zoom, 0.45, 3);
+  // The wheel moves it along what is open behind the tail, and never into the pod, most of whose length the whole is.
+  const whole = (V.behind * V.back + c.more) * st.back;
+  const d = c.pod ? c.tail + Math.max(0.5, whole + STOCK_SHAPE.tail) * st.near : whole * st.near;
   const sx = Math.sin(st.yaw), sz = Math.cos(st.yaw);
   // The mouse's pitch swings the eye about the hull, and the look with it.
   const a = Math.atan2(up + 0.4, d) + st.swing, r = Math.hypot(up + 0.4, d);
   const reach = st.swing === 0 ? d : r * Math.cos(a), rise = st.swing === 0 ? up + 0.4 : r * Math.sin(a);
-  const clear = Math.max(0.22, world.clear(c.x, st.y + 1.1, c.z, c.x - sx * reach, st.y + rise + 0.7, c.z - sz * reach));
+  const clear = Math.max(0.22, world.clear(c.x, st.y + 1.1, c.z, c.x - sx * reach, st.y + st.raised + rise + 0.7, c.z - sz * reach));
   st.boom += (clear - st.boom) * E(clear < st.boom ? 0.05 : 0.5);
-  const dip = c.dip * (c.pod ? 1.5 : 1);
+  // (What it is raised by goes with the share of the line that is clear, or it would stand through the roof that stopped it.)
+  const dip = c.dip * (c.pod ? 1.5 : 1), held = 0.55 + 0.45 * st.boom, raised = st.raised * st.boom;
   out.ex = c.x - sx * reach * st.boom;
   out.ez = c.z - sz * reach * st.boom;
-  out.ey = st.y + rise * (0.55 + 0.45 * st.boom) + dip;
+  out.ey = st.y + raised + rise * held + dip;
   const g = Math.min(world.ground(out.ex, out.ez) + 0.8, out.ey + 4);
   if (out.ey < g) out.ey = g;
   const ahead = d * 1.2 * Math.cos(Math.min(1.2, Math.abs(st.swing)));
   out.tx = c.x + sx * ahead;
-  out.ty = st.y + up * 0.34 + 1.2 * c.pitch + dip * 0.35 - Math.sin(st.swing) * d * 0.9;
+  out.ty = st.y + raised + up * 0.34 + 1.2 * c.pitch + dip * 0.35 - Math.sin(st.swing) * d * 0.9;
   out.tz = c.z + sz * ahead;
   out.roll = st.roll;
   st.clock += c.dt;

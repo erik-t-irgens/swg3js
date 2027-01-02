@@ -80,6 +80,8 @@ import {
   type SpeedParts,
 } from './raceMath.ts';
 import { RACE_GEN, RACE_TUNE, RACE_UPGRADES, baseFor } from './raceTune.ts';
+import { PodPieces, SPOT, boxLift, type BoxLift } from './podPieces.ts';
+import { CAB, LEFT, partAt, type PodShape } from './podShape.ts';
 import { ENGINE_TUNE, damageAny, damagePart, hitSide, newEngineSet, overheat, sideBand, stepEngines, type EngineSet } from './drivetrain.ts';
 import { BODY_SPEED_CAP, type DriveInput, type Vehicle } from './vehicle.ts';
 import { LAVA_HARM } from '../world/lavaHarmMath.ts';
@@ -89,7 +91,7 @@ import type { CourseCarve } from '../swg/terrain/courseCarve.ts';
 import { wallCross, wallRay, type RaceWallSet, type WallCross } from '../race/raceWalls.ts';
 import { GRIP_DT, GRIP_STEPS, GRIP_TUNE, GripState, HOP, TRAVELS, addNear, boxFeelers, crawl, feelStep, landStep, pushed, rubStep, struckCost, thinNose, unpushed } from './gripDrive.ts';
 import { atPace, paceFor, stepDrive } from './driveModel.ts';
-import { climbDrag, onSlope, stepRide } from './rideModel.ts';
+import { NEAR as WALL, climbDrag, onSlope, stepRide } from './rideModel.ts';
 
 /**
  * How far short of a race wall a hull is stopped (m): the crossing less this, so its box stands on its own side of the face and
@@ -397,12 +399,12 @@ export class RaceDrive {
     return this.track.on && COURSE_TUNE.deck === 'drawn';
   }
 
-  constructor(kind: 'pod' | 'bike', deps: RaceDeps) {
+  constructor(kind: 'pod' | 'bike', deps: RaceDeps, pod?: PodShape) {
     this.kind = kind;
     this.modes = kind === 'bike';
     this.mode = kind === 'bike' ? 'traversal' : 'racing';
     this.deps = deps;
-    this.grip = new GripState(kind);
+    this.grip = new GripState(kind, pod);
     this.ring = new LatticeRing(RACE_TUNE.latticeRing);
     this.bridgeRing = Math.max(16, Math.round(RACE_TUNE.bridgeRing));
     this.ringVal = new Float64Array(this.bridgeRing);
@@ -1037,8 +1039,10 @@ export class RaceDrive {
   drawnHeading = 0.5;
   drawnWay = 0.5;
   drawnPitch = 0.5;
+  /** And the view's own drop there, which a landing moves by a tenth of a metre a step. */
+  drawnDip = 0.5;
   /** The same at the last plan's start, the turn as well; the steps that plan has, and how far the bodies stand behind the frame after them (s). */
-  private readonly from = { x: 0.5, y: 0.5, z: 0.5, low: 0.5, heading: 0.5, way: 0.5, pitch: 0.5 };
+  private readonly from = { x: 0.5, y: 0.5, z: 0.5, low: 0.5, heading: 0.5, way: 0.5, pitch: 0.5, bob: 0.5, dip: 0.5 };
   private readonly fromQ = new THREE.Quaternion();
   private readonly toQ = new THREE.Quaternion();
   private fromSteps = 1;
@@ -1074,10 +1078,39 @@ export class RaceDrive {
   private gBox: RAPIER.Cuboid | null = null;
   private gStill = false;
   private gOther: RAPIER.Collider | null = null;
+  private gTouched: RAPIER.Collider | null = null;
   private readonly gTouching = (c: RAPIER.Collider): void => {
-    if (stillOnly(c)) this.gStill = true;
-    else this.gOther = c;
+    if (stillOnly(c)) {
+      this.gStill = true;
+      this.gTouched = c;
+    } else this.gOther = c;
   };
+  /** Where on the hull it was last met (m to its left and ahead of its middle), and whether both its sides met it alike: who pays (`gripCharge`). */
+  private mLeft = 0.5;
+  private mAhead = 0.5;
+  private mBoth = false;
+  private mCount = 0;
+  private readonly mPoints = (m: RAPIER.TempContactManifold): void => {
+    for (let i = m.numSolverContacts() - 1; i >= 0; i--) {
+      const p = m.solverContactPoint(i);
+      if (!p) continue;
+      this.mLeft += p.x;
+      this.mAhead += p.z;
+      this.mCount++;
+    }
+  };
+
+  /**
+   * The pod's engines and cockpit on springs of their own (`podPieces.ts`), for a pod whose model has them (the garage hands them
+   * over): stepped here beside the hull, drawn by the share the hull is, and read by nothing that drives it.
+   */
+  pieces: PodPieces | null = null;
+  private piecesOn = false;
+  private readonly lifted: BoxLift = { roll: 0.5, ride: 0.5, out: 0.5 };
+  /** Whether the pod is drawn in its pieces now. */
+  get inPieces(): boolean {
+    return this.piecesOn && this.active && this.grip.on && this.pieces !== null;
+  }
 
   /** One frame of it: what the last plan met, the engines, and the coming fixed steps driven two steps to each. */
   private gripRun(v: Vehicle, drive: DriveInput | null): void {
@@ -1092,6 +1125,12 @@ export class RaceDrive {
     // (A press lasts one frame, and a fast frame may have no step of its own.)
     if (drive?.hop && this.hops && v.spec.hop) this.hopFor = 0.12;
     this.planned = this.pN;
+    const pieces = this.pieces;
+    if (pieces !== null) {
+      const on = RACE_TUNE.pieces === 'on';
+      if (on && !this.piecesOn) pieces.still();
+      this.piecesOn = on;
+    }
     if (this.pN > 0) {
       this.markFrom(v);
       if (this.gripPlan(v, drive)) return;
@@ -1110,6 +1149,9 @@ export class RaceDrive {
     f.heading = g.drive.heading;
     f.way = Math.atan2(g.drive.ux, g.drive.uz);
     f.pitch = g.ride.pitch;
+    f.bob = g.bob;
+    f.dip = g.dip;
+    if (this.pieces !== null) this.pieces.mark();
     this.fromQ.copy(this.toQ);
     this.fromSteps = Math.max(1, this.pN);
   }
@@ -1123,7 +1165,7 @@ export class RaceDrive {
     const ahead = this.pN > 0 && this.cmdValid;
     const at = v.group.position;
     at.x = f.x + ((ahead ? g.toX : v.pos.x) - f.x) * k;
-    at.y = f.y + ((ahead ? g.toY : v.pos.y) - f.y) * k + g.bob;
+    at.y = f.y + ((ahead ? g.toY : v.pos.y) - f.y) * k + f.bob + (g.bob - f.bob) * k;
     at.z = f.z + ((ahead ? g.toZ : v.pos.z) - f.z) * k;
     this.toQ.copy(quat);
     v.group.quaternion.copy(this.fromQ).slerp(quat, k);
@@ -1134,6 +1176,8 @@ export class RaceDrive {
     const bend = Math.atan2(g.drive.ux, g.drive.uz) - f.way;
     this.drawnWay = f.way + Math.atan2(Math.sin(bend), Math.cos(bend)) * k;
     this.drawnPitch = f.pitch + (g.ride.pitch - f.pitch) * k;
+    this.drawnDip = f.dip + (g.dip - f.dip) * k;
+    if (this.pieces !== null) this.pieces.share = k;
   }
 
   /** The chassis made again from the handling as it stands: the parts, a dial, or the engines' share of the top moved. */
@@ -1167,6 +1211,7 @@ export class RaceDrive {
     this.gLast = low - this.handling.ride;
     this.cmdValid = false;
     this.gripGen = -1;
+    if (this.pieces !== null) this.pieces.still();
   }
 
   /**
@@ -1223,6 +1268,7 @@ export class RaceDrive {
     const ph = this.stepPhysics;
     this.gStill = true;
     this.gOther = null;
+    this.gTouched = null;
     if (ph && v.raceBoxCollider) {
       this.gStill = false;
       ph.world.contactPairsWith(v.raceBoxCollider, this.gTouching);
@@ -1238,8 +1284,48 @@ export class RaceDrive {
       keep = Math.min(lost, Math.max(0, closing) * GRIP_TUNE.bump + 0.5);
     }
     const cost = struckCost(g, keep, went, !other);
+    this.metBy(v, nx, nz);
+    this.metTouching(v, other ?? this.gTouched);
     this.gripSlow(nx, nz, keep);
-    return this.gripCharge(v, cost, keep, nx, nz, cost >= 1, 'scrape');
+    return this.gripCharge(v, cost, keep, cost >= 1, 'scrape');
+  }
+
+  /** It was met by something `nx, nz` of it (the way into what it met): at its corner that way, or by both sides alike when square on. */
+  private metBy(v: Vehicle, nx: number, nz: number): void {
+    const s = Math.sin(this.heading), c = Math.cos(this.heading);
+    const left = nx * c - nz * s, ahead = nx * s + nz * c;
+    const box = v.spec.raceBox;
+    this.mBoth = Math.abs(left) < 0.02;
+    this.mLeft = (left > 0 ? 0.5 : -0.5) * this.widthOf(v);
+    this.mAhead = (ahead < 0 ? -0.5 : 0.5) * (box ? box[2] : this.lengthOf(v));
+  }
+  /** Or, where the physics knows the places it touched, by the middle of those. */
+  private metTouching(v: Vehicle, other: RAPIER.Collider | null): void {
+    const ph = this.stepPhysics;
+    if (!ph || !other || !v.raceBoxCollider) return;
+    const left = this.mLeft, ahead = this.mAhead;
+    this.mLeft = this.mAhead = this.mCount = 0;
+    ph.world.contactPair(v.raceBoxCollider, other, this.mPoints);
+    if (this.mCount === 0) {
+      this.mLeft = left;
+      this.mAhead = ahead;
+      return;
+    }
+    const dx = this.mLeft / this.mCount - v.pos.x, dz = this.mAhead / this.mCount - v.pos.z;
+    const s = Math.sin(this.heading), c = Math.cos(this.heading);
+    this.mLeft = dx * c - dz * s;
+    this.mAhead = dx * s + dz * c;
+    this.mBoth = Math.abs(this.mLeft) < 0.3;
+  }
+  /** Or by the wall it rubs along: where its deepest feeler is, or both sides where the same wall is as near to the other. */
+  private metRubbing(): void {
+    const k = this.grip.rub, r = this.grip.ride, near = r.near;
+    this.mLeft = k.left;
+    this.mAhead = k.forward;
+    this.mBoth = false;
+    let least = Infinity;
+    for (let i = 0; i < r.nears; i++) if (near[i * WALL] < least) least = near[i * WALL];
+    for (let i = 0; i < r.nears; i++) if (near[i * WALL] < least + 0.05 && near[i * WALL + 3] * k.left < 0 && Math.abs(near[i * WALL + 4] - k.forward) < 0.5) this.mBoth = true;
   }
 
   /** `lost` m/s taken off the way it goes, along `nx, nz`. */
@@ -1263,9 +1349,10 @@ export class RaceDrive {
 
   /**
    * What a meeting costs, 0 to 1: the hull's share down to the wear floor, as every scrape's is, the rest to a part of the
-   * engine on the side it was met with; `dead` the end of it. True when the hull was wrecked.
+   * engine that met it (`metBy`, `metTouching`, `metRubbing` say where that was), or of either where both did. Met with the cockpit
+   * no engine pays: the hull has. `dead` is the end of it. True when the hull was wrecked.
    */
-  private gripCharge(v: Vehicle, cost: number, met: number, nx: number, nz: number, dead: boolean, kind: 'scrape' | 'strike' | 'wall'): boolean {
+  private gripCharge(v: Vehicle, cost: number, met: number, dead: boolean, kind: 'scrape' | 'strike' | 'wall'): boolean {
     const l = this.lastHit;
     if (met > 2) {
       l.kind = dead ? 'crash' : kind;
@@ -1286,7 +1373,10 @@ export class RaceDrive {
     // (The engines' parts are a race's.)
     if (about) return false;
     if (kind === 'strike') damageAny(this.engines, Math.min(ENGINE_TUNE.strikeMost, cost * GRIP_TUNE.part), this.rng);
-    else damagePart(this.engines, hitSide(nx, nz, -Math.cos(this.heading), Math.sin(this.heading), this.rng), Math.min(1, cost) * GRIP_TUNE.part, this.rng);
+    else {
+      const at = this.kind === 'pod' ? partAt(this.grip.pod, this.mLeft, this.mAhead) : LEFT;
+      if (at !== CAB) damagePart(this.engines, this.mBoth ? (this.rng() < 0.5 ? 0 : 1) : at, Math.min(1, cost) * GRIP_TUNE.part, this.rng);
+    }
     return false;
   }
 
@@ -1404,19 +1494,77 @@ export class RaceDrive {
     // What stands on it, and the walls.
     if (this.gStones) this.gripStones(v);
     if (this.wallsNow !== null && this.wallsNow.nearN > 0) this.gripWallsNear(v, this.wallsNow);
+    const goesX = s.ux * this.h;
+    const goesZ = s.uz * this.h;
     const rubbed = rubStep(g, this.h, dt);
     if (rubbed !== this.h) this.gripShare(rubbed);
+    // (How hard the wall shoves it aside, for a pod's pieces.)
+    const shoved = ((s.ux * this.h - goesX) * Math.cos(s.heading) - (s.uz * this.h - goesZ) * Math.sin(s.heading)) / dt;
     const k = g.rub;
-    if ((k.dead || k.cost > 0 || k.met > 2) && this.gripCharge(v, k.cost, k.met, -k.outX, -k.outZ, k.dead, 'scrape')) return true;
+    if (k.dead || k.cost > 0 || k.met > 2) {
+      this.metRubbing();
+      if (this.gripCharge(v, k.cost, k.met, k.dead, 'scrape')) return true;
+    }
     const fell = landStep(g);
     if (r.landed > 2) {
       if (this.h > 0) this.gripShare(Math.max(0, this.h - 0.25 * r.landed));
       this.lifts++;
-      if (this.gripCharge(v, fell, r.landed, 0, 1, false, 'strike')) return true;
+      if (this.gripCharge(v, fell, r.landed, false, 'strike')) return true;
     }
     g.slip = wrap(s.heading - Math.atan2(s.ux, s.uz));
     feelStep(g, (r.vy - vy0) / dt, (this.h - was) / dt, dt);
+    const pieces = this.pieces;
+    if (pieces !== null && this.piecesOn) {
+      const i = pieces.in;
+      i.ridden = drive !== null;
+      i.ax = s.turning * this.h + shoved;
+      i.ay = (r.vy - vy0) / dt;
+      i.power = Math.max(0, Math.min(1, th)) * (this.boosting ? 1.5 : 0.35 + 0.65 * Math.max(0, Math.min(1, this.h / Math.max(1, h.V))));
+      this.piecesStep(v, pieces);
+    }
     return false;
+  }
+
+  /** The pieces' own step at the end of one of the hull's: where it stands and how it goes told to them, and nothing of them told back. */
+  private piecesStep(v: Vehicle, s: PodPieces): void {
+    const g = this.grip;
+    const r = g.ride;
+    const h = this.handling;
+    const i = s.in;
+    const lean = this.lean;
+    const bank = g.drive.bank + g.tilt;
+    const roll = r.roll + bank + (lean * h.leanMax * D2R - bank) * Math.abs(lean);
+    const q = this.lifted;
+    q.roll = roll;
+    q.ride = h.ride;
+    boxLift(v.spec.bounds, q);
+    i.az = g.gain;
+    i.turn = -g.drive.bank / Math.max(0.01, g.chassis.bank);
+    i.fast = Math.abs(this.h) / Math.max(1, h.V);
+    i.speed = this.h;
+    i.x = g.x;
+    i.z = g.z;
+    i.y = r.low + q.out - v.spec.bounds.min[1] + g.bob;
+    i.pitch = r.pitch + g.nod;
+    i.roll = roll;
+    i.heading = g.drive.heading;
+    i.bank = roll - r.roll;
+    i.plane = r.low - h.ride;
+    i.slopeZ = Math.tan(r.pitch);
+    i.slopeX = Math.tan(r.roll);
+    i.aloft = (r.low - r.under - 2) / 2;
+    i.box = q.out;
+    i.near = r.near;
+    i.nears = r.nears;
+    if (!s.step(GRIP_DT)) return;
+    const spots = s.spots;
+    for (let k = 0; k < spots.length; k += SPOT) {
+      this.gqX = spots[k];
+      this.gqZ = spots[k + 1];
+      this.gripGroundHere();
+      spots[k + 2] = this.gqOut;
+    }
+    s.settle();
   }
 
   /**
@@ -1425,7 +1573,19 @@ export class RaceDrive {
    * where they stand higher; and past a race wall ahead, the ground at the wall's foot.
    */
   private readonly gripGround = (x: number, z: number): number => {
+    this.gqX = x;
+    this.gqZ = z;
+    this.gripGroundHere();
+    return this.gqOut;
+  };
+  /** The point asked about, and its height. */
+  private gqX = 0.5;
+  private gqZ = 0.5;
+  private gqOut = 0.5;
+  private gripGroundHere(): void {
     const g = this.grip;
+    let x = this.gqX;
+    let z = this.gqZ;
     const d = (x - this.gX) * this.gUx + (z - this.gZ) * this.gUz;
     if (d > this.gClip) {
       x -= this.gUx * (d - this.gClip);
@@ -1452,8 +1612,8 @@ export class RaceDrive {
       const f = this.gripFloorAt(d);
       if (!(f <= h)) h = f;
     }
-    return Number.isFinite(h) ? h : this.gLast;
-  };
+    this.gqOut = Number.isFinite(h) ? h : this.gLast;
+  }
 
   /** The far lattice at a point, between its four corners; NaN where it holds none of them. */
   private gripFar(x: number, z: number): number {
@@ -1700,8 +1860,9 @@ export class RaceDrive {
     const went = Math.abs(this.h);
     const cost = struckCost(g, into, went, true);
     this.lastWallKind = cost >= 1 ? 'crash' : cost > 0 ? 'scrape' : 'touch';
+    this.metBy(v, q.gx, q.gz);
     this.gripSlow(q.gx, q.gz, into);
-    return this.gripCharge(v, cost, into, q.gx, q.gz, cost >= 1, 'wall');
+    return this.gripCharge(v, cost, into, cost >= 1, 'wall');
   }
 
   /** The body asked to be where the plan ended, turned as the hull now is, and what the rest of the game reads of it. */
@@ -3677,9 +3838,9 @@ export function enginePartName(sides: number, i: number): string {
 }
 
 /** The drive for a vehicle spawned as a pod or a bike, attached at once (nothing is awaited after `new Vehicle`); null for anything else. */
-export function attachRace(v: Vehicle, drive: 'pod' | 'bike' | null, deps: RaceDeps): RaceDrive | null {
+export function attachRace(v: Vehicle, drive: 'pod' | 'bike' | null, deps: RaceDeps, pod?: PodShape): RaceDrive | null {
   if (!drive) return null;
-  const race = new RaceDrive(drive, deps);
+  const race = new RaceDrive(drive, deps, pod);
   v.race = race;
   return race;
 }
