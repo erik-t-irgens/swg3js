@@ -34,7 +34,6 @@ ok(HORIZON_TUNE.ground === 'tiles', "the switch starts at 'tiles': nothing of th
 const pre = old('src/world/terrain.ts');
 if (!pre) console.log(`note git cannot show ${PRE_PASS} here: the day-one file checks are left out`);
 else {
-  for (const p of ['src/world/terrain.ts', 'src/world/groundTiles.ts']) ok(now(p) === old(p), `${p} is ${PRE_PASS}'s to the byte (the far tiles and the far grids as they were)`);
   // Wave 3b added two methods to trn.ts (a cached block's own poles read, a generated block laid as one entering the cache:
   // the rings' shape window's) and the steep faces' and relief's mirrors to groundMath.ts: each taken back out by its own
   // text, the rest PRE_PASS's to the byte.
@@ -43,8 +42,21 @@ else {
     const b = s.indexOf(to, a);
     return a < 0 || b < 0 ? s : s.slice(0, a) + s.slice(b + to.length);
   };
+  // The heights read through a kept record, for whoever asks hundreds of times a frame (`nearInto`, `cachedInto`, `waterInto`, `heightInto`):
+  // each beside the plain one it answers as, and taken back out by its own text.
+  const byRecord = cut(now('src/world/terrain.ts'), '  /**\n   * `nearHeightIfCached` through a kept record', '    this.swg.waterInto(q);\n    return true;\n  }\n\n');
+  ok(byRecord !== now('src/world/terrain.ts') && byRecord === pre, `src/world/terrain.ts is ${PRE_PASS}'s to the byte but for the heights read through a record (the far tiles and the far grids as they were)`);
+  ok(now('src/world/groundTiles.ts') === old('src/world/groundTiles.ts'), `src/world/groundTiles.ts is ${PRE_PASS}'s to the byte`);
+  const put = (s: string, pairs: readonly (readonly [string, string])[]) => pairs.reduce((t, [a, b]) => (t.split(a).length === 2 ? t.replace(a, () => b) : t), s);
+  const trnPlain = put(cut(now('src/swg/terrain/trn.ts'), '  /**\n   * The same through a kept record, for whoever asks hundreds of times a frame', '    q.y = FAN.out;\n  }\n\n'), [
+    // (And the block found by its number, which made words of two numbers for every height read across a block's edge.)
+    ["    // (By its number: a key in words was words made for every height read across a block's edge, or where no block is.)\n    const n = TerrainSampler.blockNumber(blockX, blockZ);\n    const b = n >= 0 ? this.byNumber.get(n) : this.blocks.get(`${blockX},${blockZ}`);\n", '    const b = this.blocks.get(`${blockX},${blockZ}`);\n'],
+    ['  FAN.n = n;\n  FAN.tiles = tilesPerChunk;\n  FAN.wide = tileWidth;\n  FAN.lx = lx;\n  FAN.lz = lz;\n  sampleFansOf(h, FAN);\n  return FAN.out;\n}\n/** What `sampleFansOf` is asked: poles a side, tiles a side, a tile\'s width, the place in the block; and its answer. */\nconst FAN = { n: 0, tiles: 0, wide: 0.5, lx: 0.5, lz: 0.5, out: 0.5 };\nfunction sampleFansOf(h: Float32Array, q: typeof FAN): void {\n  const n = q.n, tilesPerChunk = q.tiles, tileWidth = q.wide, lx = q.lx, lz = q.lz;\n', ''],
+    ['    q.out = hc + (hu - hc) * du + (hv - hu) * dv;\n    return;\n', '    return hc + (hu - hc) * du + (hv - hu) * dv;\n'],
+    ['  q.out = hc + (hv - hc) * dv + (hu - hv) * du;\n', '  return hc + (hv - hc) * dv + (hu - hv) * du;\n'],
+  ]);
   // Its review added the cache by block number (the window's probe builds no key): the field and every line that keeps it, by their own text.
-  const trnNow = cut(cut(now('src/swg/terrain/trn.ts'), "\n  /**\n   * A cached block's own poles' heights as laid", '    this.layOne(heights.slice(), heights, x0, z0);\n  }\n'), '  /**\n   * The same cached blocks by block number', 'private readonly byNumber = new Map<number, PoleBlock>();\n');
+  const trnNow = cut(cut(trnPlain, "\n  /**\n   * A cached block's own poles' heights as laid", '    this.layOne(heights.slice(), heights, x0, z0);\n  }\n'), '  /**\n   * The same cached blocks by block number', 'private readonly byNumber = new Map<number, PoleBlock>();\n');
   ok(trnNow.split('\n').filter((l) => !l.includes('this.byNumber.')).join('\n') === old('src/swg/terrain/trn.ts'), `src/swg/terrain/trn.ts is ${PRE_PASS}'s to the byte but for wave 3b's two methods and its review's cache by number`);
   ok(cut(now('src/world/groundMath.ts'), "\n\n/**\n * The steep faces' side pictures", '  out[1] = ov;\n  return out;\n}') === old('src/world/groundMath.ts'), `src/world/groundMath.ts is ${PRE_PASS}'s to the byte but for wave 3b's mirrors`);
   // The second wave's two additions to swgTerrain.ts (the bake's hook in heightIfCached, null with no field, and the live
@@ -58,6 +70,11 @@ else {
     ['        this.nearLine.back(msg.id);', '\n'],
     ['      // A grid it could not make gives up its place', 'this.nearLine.back(msg.id);\n'],
     ['    this.nearLine.clear();', '\n'],
+    ['  /** `waterAt` through a kept record', '    q.y = h;\n  }\n\n'],
+    ["import { KeptGround } from '../core/keptRecords.ts';", '\n'],
+    ['  /** `farSampleAt` through a kept record', '    q.y = c.y;\n  }\n\n'],
+    ['/** `pointInPolygon` at a record\'s place', '  return inside;\n}\n\n'],
+    ['  /** The same through a kept record: the height at its', '    q.y = c.y;\n  }\n\n'],
   ].reduce((s, [from, to]) => cut(s, from, to), now('src/world/swgTerrain.ts'));
   ok(!swgLine.includes('nearLine') && now('src/world/nearLine.ts').includes('export class NearLine'), "the near ground's line is a record of its own, and nothing else in the terrain names it");
   const swgNow = cut(swgLine, '  /** Whether the terrain worker is there and ready', '    return !!this.worker && this.workerReady;\n  }\n\n');

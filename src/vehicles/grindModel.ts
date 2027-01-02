@@ -10,7 +10,8 @@
 //
 // Senses are the race drive's (heading 0 is +Z, growing toward +X, the hull's left).
 //
-// Pure: no three, no rapier, no DOM. `stepGrind` allocates nothing.
+// Pure: no three, no rapier, no DOM. `stepGrindOf` makes nothing: what it is given goes through a kept record, since a number
+// handed to a call the compiler did not build into its caller is a number made.
 
 export const GRIND_TUNE = {
   /** How hard the cushion slows it as it nears a wall. */
@@ -83,9 +84,27 @@ export interface GrindState {
   since: number;
 }
 export function newGrind(): GrindState {
-  return { vx: 0, vz: 0, turn: 0, moveX: 0, moveZ: 0, press: 0, left: 0, forward: 0, outX: 0, outZ: 0, cost: 0, met: 0, dead: false, paid: 0, since: 9 };
+  // (Every number a fraction first, so that each field holds a number of its own and a step writes it in place.)
+  const s = { vx: 0.5, vz: 0.5, turn: 0.5, moveX: 0.5, moveZ: 0.5, press: 0.5, left: 0.5, forward: 0.5, outX: 0.5, outZ: 0.5, cost: 0.5, met: 0.5, dead: false, paid: 0.5, since: 9.5 };
+  s.vx = s.vz = s.turn = s.moveX = s.moveZ = s.press = s.left = s.forward = s.outX = s.outZ = s.cost = s.met = s.paid = 0;
+  s.since = 9;
+  return s;
 }
+/** What a step is given besides the walls: how many of them, the hull's velocity over the ground, its turning (rad/s), where it points, and the turn the pilot asks for. */
+export interface GrindAsk {
+  n: number;
+  vx: number;
+  vz: number;
+  w: number;
+  heading: number;
+  steer: number;
+}
+export function newGrindAsk(): GrindAsk {
+  return { n: 0, vx: 0.5, vz: 0.5, w: 0.5, heading: 0.5, steer: 0.5 };
+}
+const ASK = newGrindAsk();
 
+/** (Where a branch seldom runs the two are written out instead: `rideModel.ts`'s says why.) */
 const clamp = (v: number, a: number, b: number): number => (v < a ? a : v > b ? b : v);
 /** The fastest it may be nearing a wall at this gap (m/s); below 0, how fast it's to be let out. (Down to nothing a hand's breadth off, which is as good as touching.) */
 function nearing(h: GrindHull, gap: number, t: GrindTune): number {
@@ -105,6 +124,18 @@ export function headOn(h: GrindHull, into: number, square: number, t: GrindTune 
  * turning (rad/s) and `heading` where it points. `steer` is the turn the pilot asks for (rad/s, in the sense of `w`), 0 for none.
  */
 export function stepGrind(s: GrindState, h: GrindHull, touch: Float64Array, n: number, vx: number, vz: number, w: number, heading: number, dt: number, t: GrindTune = GRIND_TUNE, steer = 0): void {
+  ASK.n = n;
+  ASK.vx = vx;
+  ASK.vz = vz;
+  ASK.w = w;
+  ASK.heading = heading;
+  ASK.steer = steer;
+  stepGrindOf(s, h, touch, ASK, dt, t);
+}
+/** `stepGrind` through a record, for a hull stepped every frame. */
+export function stepGrindOf(s: GrindState, h: GrindHull, touch: Float64Array, q0: GrindAsk, dt: number, t: GrindTune = GRIND_TUNE): void {
+  const n = q0.n, w = q0.w, heading = q0.heading, steer = q0.steer;
+  let vx = q0.vx, vz = q0.vz;
   const lx = Math.cos(heading), lz = -Math.sin(heading), nx = Math.sin(heading), nz = Math.cos(heading);
   // How the hull's weight is spread along it: a push at the nose turns it more than it moves it.
   const spread = (h.length * h.length + 4 * h.half * h.half) / 12;
@@ -115,7 +146,7 @@ export function stepGrind(s: GrindState, h: GrindHull, touch: Float64Array, n: n
   const speed0 = Math.sqrt(vx * vx + vz * vz), vx0 = vx, vz0 = vz;
   let square = 0;
   // Hardly moving and asked to turn: what the turning would push into a wall slides the hull off it instead (`offX`, `offZ`).
-  const free = steer === 0 ? 0 : t.free * clamp(Math.abs(steer) / 0.2, 0, 1) * (1 - clamp((Math.abs(vx * nx + vz * nz) - t.freeTo) / (t.freeOff - t.freeTo), 0, 1));
+  const free = steer === 0 ? 0 : t.free * Math.max(0, Math.min(1, Math.abs(steer) / 0.2)) * (1 - Math.max(0, Math.min(1, (Math.abs(vx * nx + vz * nz) - t.freeTo) / (t.freeOff - t.freeTo))));
   let offX = 0, offZ = 0;
   if (free > 0) {
     // A few times over, for a hull with a wall on either side.
@@ -150,11 +181,11 @@ export function stepGrind(s: GrindState, h: GrindHull, touch: Float64Array, n: n
       if (gap > 0) off = Math.min(off, h.brake * 1.2 * t.shove * dt);
       // Into it: taken off over a tenth of a second at first, all at once by the time it has sunk as far as it may.
       if (gap <= 0) {
-        const deep = clamp(-gap / Math.max(0.02, give), 0, 1);
+        const deep = Math.max(0, Math.min(1, -gap / Math.max(0.02, give)));
         off *= Math.min(1, (22 + 160 * deep * deep) * dt);
       }
       // Free, it isn't turned back by a wall, unless there's no room to slide off it.
-      const held = free > 0 && arm * steer < 0 ? 1 - free * (1 - clamp(-((offX * ox + offZ * oz) + w * arm) - most - 0.2, 0, 1)) : 1;
+      const held = free > 0 && arm * steer < 0 ? 1 - free * (1 - Math.max(0, Math.min(1, -((offX * ox + offZ * oz) + w * arm) - most - 0.2))) : 1;
       const share = arm * arm * t.turn * held, push = off / (1 + share / spread);
       vx += ox * push; vz += oz * push; turn += (push * arm * t.turn * held) / spread;
       if (gap < 0.12) pressed += push;
@@ -177,10 +208,10 @@ export function stepGrind(s: GrindState, h: GrindHull, touch: Float64Array, n: n
   // Along the wall it comes round to the way it's going, so a long hull is never left lying across.
   if (touching && v > 2) {
     const along = Math.atan2(vx * lx + vz * lz, vx * nx + vz * nz);
-    if (Math.abs(along) > 0.12 && Math.abs(along) < 2.2) turn += clamp(along, -1, 1) * 9 * dt * t.turn * (along * steer < 0 ? 1 - free : 1);
+    if (Math.abs(along) > 0.12 && Math.abs(along) < 2.2) turn += Math.max(-1, Math.min(1, along)) * 9 * dt * t.turn * (along * steer < 0 ? 1 - free : 1);
   }
   s.moveX += offX * dt; s.moveZ += offZ * dt;
-  const hard = touching ? clamp(0.25 + pressed / Math.max(1e-4, dt) / 40, 0, 1) * clamp(v / 12, 0, 1) : 0;
+  const hard = touching ? Math.max(0, Math.min(1, 0.25 + pressed / Math.max(1e-4, dt) / 40)) * Math.max(0, Math.min(1, v / 12)) : 0;
   s.press += (hard - s.press) * Math.min(1, dt / (hard > s.press ? 0.04 : 0.16));
   s.vx = vx; s.vz = vz; s.turn = turn;
 }

@@ -276,6 +276,33 @@ export class Terrain {
     return this.heightAt(x, z);
   }
 
+  /**
+   * `nearHeightIfCached` through a kept record (`SwgTerrain.nearInto`), for a hull that reads the ground a few hundred times a step.
+   * False where this ground is asked in no such way (a real-elevation patch, no converted terrain): it is asked plainly then.
+   */
+  nearInto(q: { x: number; z: number; y: number }): boolean {
+    if (!this.swg || this.dem) return false;
+    this.swg.nearInto(q);
+    return true;
+  }
+  /** `heightIfCached` the same way, on any ground: NaN where nothing covers the point yet. */
+  cachedInto(q: { x: number; z: number; y: number }, farSize: number, farRes: number): void {
+    if (this.swg) this.swg.cachedInto(q, farSize, farRes);
+    else q.y = this.heightAt(q.x, q.z);
+  }
+  /** `farSampleAt` the same way: the lattice point in `x` and `z`, and NaN where there is none. */
+  farSampleInto(q: { x: number; z: number; y: number }, farSize: number, farRes: number): boolean {
+    if (!this.swg) return false;
+    this.swg.farSampleInto(q, farSize, farRes);
+    return true;
+  }
+  /** `waterHeightAt` the same way. */
+  waterInto(q: { x: number; z: number; y: number }): boolean {
+    if (!this.swg) return false;
+    this.swg.waterInto(q);
+    return true;
+  }
+
   /** The far grid's own sample at a lattice point (`SwgTerrain.farSampleAt`); null with no SWG terrain, whose ground is all near. */
   farSampleAt(i: number, j: number, farSize: number, farRes: number): number | null {
     return this.swg ? this.swg.farSampleAt(i, j, farSize, farRes) : null;

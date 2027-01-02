@@ -18,8 +18,8 @@ import { HIT_CRASH, HIT_SCRAPE } from './raceMath.ts';
 import { shellOf, solidParts, type SolidPart } from './hullShapes.ts';
 import { forgetShell, insideShell, SHELL_FLAGS, SHELL_STILL, SHELLED, shellOn, shutIn, shutInBy, type Shelled } from './shells.ts';
 import { WAY_ROW, WayIn } from './wayIn.ts';
-import { FLIGHT_TUNE, airframe, stepFlight } from '../space/shipFlight.ts';
-import { SHIP_FLIGHT, leanShare, markAtNose, slowHand, stepHand, stepHandSlow, takeShip, tellHand, turnHand, type ShipHand } from '../space/shipHand.ts';
+import { FLIGHT_TUNE, airframe, stepFlightOf } from '../space/shipFlight.ts';
+import { SHIP_FLIGHT, leanShare, markAtNose, slowHand, stepHandOf, stepHandSlowOf, takeShip, tellHand, turnHand, type ShipHand } from '../space/shipHand.ts';
 
 /**
  * A vehicle's hull meets everything but the ground: the springs hold it off the terrain from
@@ -3989,14 +3989,19 @@ export class Vehicle {
   private flyByHand(hand: ShipHand, drive: DriveInput, dt: number): boolean {
     const s = this.spec;
     const a = this.attitude;
-    const pull = drive.pull ?? 0;
+    const pull = drive.pull === undefined ? 0 : drive.pull;
+    const inertia = s.inertia === undefined ? 0.5 : s.inertia;
     const numbers = this.handNumbers;
+    const now = hand.now;
     const fast = this.cruise > SHIP_FLIGHT.slow * (hand.on ? 0.7 : 1) && this.jumpCruise === null && this.hitCooldown <= 0 && !this.outTurn;
     if (!fast) {
       hand.on = false;
       // Space and X pitch it as they always have, and the mark goes with the nose.
       if (pull) markAtNose(hand, a);
-      stepHandSlow(hand, a, this.spin, s.turnRate * 1.5, s.inertia ?? 0.5, dt);
+      now.rate = s.turnRate * 1.5;
+      now.inertia = inertia;
+      now.dt = dt;
+      stepHandSlowOf(hand, a, this.spin);
       return false;
     }
     const wing = wingTopFactor(this.wingOpenFactor, this.wings.progress);
@@ -4005,7 +4010,7 @@ export class Vehicle {
     numbers.accel = s.accel;
     numbers.brake = s.brake;
     numbers.turnRate = s.turnRate;
-    numbers.inertia = s.inertia ?? 0.5;
+    numbers.inertia = inertia;
     const frame = airframe(numbers, this.space, hand.frame);
     const f = hand.flight;
     const air = this.space ? 0 : 1;
@@ -4016,16 +4021,20 @@ export class Vehicle {
     i.throttle = drive.throttle;
     i.boost = drive.boost;
     i.drift = drive.drift ?? false;
-    const lean = (SHIP_FLIGHT.bankDeg * Math.PI / 180) * leanShare(s.bounds.max[2] - s.bounds.min[2], (s.maxSpeed < 120));
+    now.air = air;
+    now.grip = FLIGHT_TUNE.grip;
+    i.pull = pull;
+    i.roll = drive.steer;
+    now.lean = (SHIP_FLIGHT.bankDeg * Math.PI / 180) * leanShare(s.bounds.max[2] - s.bounds.min[2], (s.maxSpeed < 120));
     // In small steps whatever the frame's length, so it flies the same at any frame rate.
     const n = Math.max(1, Math.ceil(dt * 120));
-    const d = dt / n;
+    now.dt = dt / n;
     for (let k = 0; k < n; k++) {
-      stepHand(hand, d, air, pull, drive.steer, FLIGHT_TUNE.grip);
-      stepFlight(f, frame, i, d, air, lean);
+      stepHandOf(hand);
+      stepFlightOf(f, frame, i, now);
     }
-    a.set(f.q.x, f.q.y, f.q.z, f.q.w);
-    this.spin.set(f.spin.x, f.spin.y, f.spin.z);
+    a.copy(f.q as unknown as THREE.Quaternion);
+    this.spin.copy(f.spin as THREE.Vector3);
     this.cruise = f.speed;
     this.speed = f.speed;
     hand.on = true;
