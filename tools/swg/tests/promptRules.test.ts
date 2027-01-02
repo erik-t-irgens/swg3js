@@ -114,6 +114,19 @@ const fill = (s: ReturnType<typeof newPromptState>) => fillActions(s, slots);
 }
 
 {
+  // A ship with guns to sit at: the key to them comes before the way down, and at a gun the bar is the gunner's own.
+  const guns = { kind: 'ship', ship: true, airborne: true, canLand: true, powered: true, guns: true, seats: true, cutKey: 'KeyJ' };
+  const flown = fill(at({ piloting: true, vehicle: guns }));
+  ok(keys(flown).slice(0, 2).join() === 'mount,gunSeat' && words(flown)[1] === PROMPT_WORDS.toGuns, `at the controls of a ship with guns to sit at the key to them is offered (${show(flown).join(', ')})`);
+  const gun = fill(at({ piloting: true, shipMenu: 'here', vehicle: { ...guns, atGun: true } }));
+  ok(words(gun).join() === [PROMPT_WORDS.toControls, PROMPT_WORDS.nextSeat, PROMPT_WORDS.nextTarget, PROMPT_WORDS.shipMenu].join() && keys(gun).join() === 'mount,gunSeat,target,ship', `at a gun: back, the next seat, the next target, the menu, and none of the pilot's own keys (${show(gun).join(', ')})`);
+  const plain = fill(at({ piloting: true, vehicle: { ...guns, seats: false } }));
+  ok(!keys(plain).includes('gunSeat'), 'and no such key on a ship whose guns stand still');
+  const landed = fill(at({ piloting: true, vehicle: { ...guns, seats: false, landed: true } }));
+  ok(words(landed).join() === `${PROMPT_WORDS.letGo},${PROMPT_WORDS.liftOff}`, 'nor on the ground');
+}
+
+{
   // The same hull with wings and the ship menu on offer: five things want four slots, and the order
   // decides. The menu waits, because the wings have no other key and the menu is a keypress away in
   // every other state too.

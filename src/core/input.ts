@@ -30,6 +30,8 @@ export type Action =
   | 'spawner'
   | 'freeLook'
   | 'target'
+  // At the controls of a ship whose guns turn: round the seats, from the controls to each gun and back (`src/space/gunSeats.ts`).
+  | 'gunSeat'
   | 'noclip'
   | 'noclipFaster'
   | 'noclipSlower'
@@ -178,6 +180,9 @@ export const DEFAULT_BINDINGS: Record<Action, string[]> = {
   spawner: ['KeyB'],
   freeLook: ['AltLeft', 'AltRight'],
   target: ['Tab'],
+  // On the emote wheel's key and shared with it on purpose: at the controls of a ship with guns to sit at, and at one of them,
+  // the key is the seats' and the wheel does not open; everywhere else there is no seat to go to and it is the wheel's.
+  gunSeat: ['KeyG'],
   noclip: ['KeyN'],
   noclipFaster: ['Equal', 'NumpadAdd'],
   noclipSlower: ['Minus', 'NumpadSubtract'],

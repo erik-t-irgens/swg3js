@@ -86,6 +86,17 @@ export interface FlownView {
   shakeY: number;
 }
 
+/**
+ * What the view from one of a ship's guns is handed (`gunned`): the hull's heading, how far back along the aim and out over the gun
+ * the view from behind stands (m), and how high the hull stands that way as the gun sees it (rad).
+ */
+export interface GunView {
+  heading: number;
+  back: number;
+  over: number;
+  rise: number;
+}
+
 /** SWG-style free-orbit third-person camera that becomes first person when zoomed all the way in. */
 export class ThirdPersonCamera {
   readonly camera: THREE.PerspectiveCamera;
@@ -284,6 +295,60 @@ export class ThirdPersonCamera {
       this.camera.quaternion.multiply(shakeQuat.setFromEuler(shakeEuler));
     }
     this.focus.copy(target);
+    const fov = this.baseFov + this.speedFov;
+    const wider = Math.abs(this.camera.fov - fov) > 0.01;
+    if (wider) {
+      this.camera.fov = fov;
+      this.camera.updateProjectionMatrix();
+    }
+    this.speedFovShown = this.speedFov > 0;
+    this.applyShake(dt);
+    return wider;
+  }
+
+  /** The guns' own zoom, which starts at the gunner's eye, so that the pilot's is as it was left when one is back at the controls. */
+  private gunDistance = 0;
+  private gunTarget = 0;
+  /** The view is from the gunner's own eye, and not from behind the gun. */
+  gunInside = true;
+  /**
+   * From one of a ship's guns (src/space/shipGunners.ts): at `eye`, or the wheel's distance behind `middle`, the gun's own, and out
+   * over it along `out`, the way out of the hull there; looking as `frame` does (+Z the way, +Y up). To everything else that asks it
+   * is a view from outside, for it is not the figure's own eyes. Answers whether its width changed, as `flown` does.
+   */
+  gunned(input: Input, dt: number, frame: THREE.Quaternion, eye: THREE.Vector3, middle: THREE.Vector3, out: THREE.Vector3, at: GunView): boolean {
+    this.orbitDistance = 0;
+    this.aimBlend += (0 - this.aimBlend) * 0.15;
+    const distance = this.distance;
+    const target = this.zoomTarget;
+    this.distance = this.gunDistance;
+    this.zoomTarget = this.gunTarget;
+    this.zoom(input, dt);
+    this.gunInside = this.firstPerson;
+    this.gunDistance = this.distance;
+    this.gunTarget = this.zoomTarget;
+    this.distance = distance;
+    this.zoomTarget = target;
+    this.firstPerson = false;
+    this.release();
+    this.yaw = at.heading + Math.PI;
+    this.pitch = 0.32;
+    this.camera.quaternion.copy(frame).multiply(FLIP);
+    if (this.gunInside) this.camera.position.copy(eye);
+    else {
+      const way = chaseOffset.set(0, 0, 1).applyQuaternion(frame);
+      // As far out as it is back, so that the wheel keeps the gun where it is on the screen.
+      const share = 0.6 + this.gunDistance / 16;
+      const over = at.over * share;
+      let far = at.back * share;
+      // Aimed out of the hull, or with something standing behind the gun, it comes in: it stays a little over whatever is there, and
+      // the steeper the aim the further over the gun itself.
+      const up = Math.max(-1, Math.min(1, way.dot(out)));
+      const falls = up + Math.sqrt(1 - up * up) * Math.tan(Math.min(1.2, at.rise + 0.05));
+      if (falls > 0.02) far = Math.min(far, (over - 0.6 - 1.6 * Math.max(0, up)) / falls);
+      this.camera.position.copy(middle).addScaledVector(out, over).addScaledVector(way, -far);
+    }
+    this.focus.copy(middle);
     const fov = this.baseFov + this.speedFov;
     const wider = Math.abs(this.camera.fov - fov) > 0.01;
     if (wider) {

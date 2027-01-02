@@ -48,6 +48,7 @@ const KEY = 'swg3js.bindings';
   // Every key a default shares with another default is shared on purpose; none of the three new ones is.
   const holders = (code: string) => (Object.keys(DEFAULT_BINDINGS) as Action[]).filter((a) => DEFAULT_BINDINGS[a].includes(code));
   ok(holders('KeyJ').join() === 'journal' && holders('KeyO').join() === 'takeProp' && holders('Period').join() === 'group', 'and J, O and the full stop are each one default action\'s alone');
+  ok(holders('KeyG').sort().join() === 'editorGameView,emoteWheel,gunSeat', "the seats of a ship with guns are on G, shared on purpose with the emote wheel, which has no use at its controls, and the editor's key");
   ok(Object.keys(bindingsToKeep(input.bindings)).length === 0 && !store.has(KEY), 'nothing is kept for a profile that changed nothing');
   ok(Object.keys(chosenBindings({ journal: ['KeyJ'], jump: ['KeyK'] })).join() === 'jump', 'a choice that is only the default is no choice: that action follows the defaults');
 }
