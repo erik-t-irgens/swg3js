@@ -62,11 +62,19 @@ export interface Feel {
   jump?: number;
 }
 
+/** What a gun is looked through when it is aimed: nothing, a dot in a ring, or a scope put to the eye (a rifle's, a long one's, a disruptor's). */
+export type ScopeKind = 'none' | 'dot' | 'rifle' | 'long' | 'disruptor';
+/** Which of the display's sights a gun wears: how it is held says nothing of how it fires. */
+export type SightLook = 'pistol' | 'carbine' | 'rifle' | 'scatter' | 'heavy';
+
 export interface NewGun {
   id: string;
   name: string;
-  /** How much closer it sees when aimed. */
+  /** How much closer it sees when aimed: the first of `zooms`, which the wheel steps through at a scope. */
   zoom: number;
+  zooms: readonly number[];
+  scope: ScopeKind;
+  look: SightLook;
   /** Heat lost a second, how long after a shot it starts to, and how long a whole cooling takes when it overheats. */
   cool: number;
   coolWait: number;
@@ -96,17 +104,20 @@ function split(t: Trigger): { mode: FireMode; feel: Feel } {
   }
   return { mode, feel: feel as unknown as Feel };
 }
-function gun(type: GunType, id: string, name: string, blurb: string, altBlurb: string, own: Partial<Pick<NewGun, 'zoom' | 'cool' | 'coolWait' | 'vent' | 'rounds' | 'reload'>>, main: Trigger, other: Trigger | null): NewGun {
+function gun(type: GunType, id: string, name: string, blurb: string, altBlurb: string, own: Partial<Pick<NewGun, 'zoom' | 'zooms' | 'scope' | 'look' | 'cool' | 'coolWait' | 'vent' | 'rounds' | 'reload'>>, main: Trigger, other: Trigger | null): NewGun {
   const p = split(main);
   const a = other ? split(other) : null;
   return {
-    id, name, zoom: 1.3, cool: 0.35, coolWait: 0.5, vent: 1.5, rounds: 0, reload: 0, ...own,
+    id, name, zoom: 1.3, scope: 'none', look: 'pistol', cool: 0.35, coolWait: 0.5, vent: 1.5, rounds: 0, reload: 0, zooms: [own.zoom ?? 1.3], ...own,
     profile: { type, label: name, blurb, altBlurb, primary: p.mode, alt: a?.mode ?? null },
     primary: p.feel, alt: a?.feel ?? null,
   };
 }
 
-/** The numbers are the owner's shooting range's, 31 December. */
+/**
+ * The numbers are the owner's shooting range's, 31 December. Three are ours, 1 January, for guns of the packs the range had no kind for: a
+ * slug pistol, a slug carbine and a short disruptor, each between its long sister and the blaster it is carried like.
+ */
 export const NEW_GUNS = {
   light: gun('bryar', 'light', 'Light pistol', 'fires as fast as you click and stays true from the hip', 'hold to charge a shot', {},
     { damage: 18, rate: 6.5, mps: 150, hip: 0.6, aimed: 0.22, bloom: 0.25, bloomMost: 1.6, kick: 0.7, heat: 0.055, near: 20, far: 45, color: 0xffb040, size: 0.85, push: 2 },
@@ -114,27 +125,34 @@ export const NEW_GUNS = {
   heavy: gun('bryar', 'heavy', 'Heavy pistol', 'two hits drop most things; it kicks, and eight shots overheat it', 'fans what is left, fast and wild', { zoom: 1.35 },
     { damage: 55, rate: 2.7, mps: 165, hip: 0.5, aimed: 0.1, bloom: 1.1, bloomMost: 3, settle: 4, kick: 3.2, heat: 0.125, near: 20, far: 50, least: 0.4, size: 1.35, push: 6, color: 0xff4a2a },
     { damage: 38, rate: 8, mps: 165, auto: true, hip: 2.6, aimed: 2, bloom: 0.4, bloomMost: 3, kick: 2.2, heat: 0.125, near: 12, far: 35, least: 0.3, size: 1.2, push: 5, color: 0xff4a2a }),
-  carbine: gun('blasterRapid', 'carbine', 'Carbine', 'the all-rounder: short taps stay tight, a held trigger spreads', 'a slow stun bolt: no harm, four seconds down', { zoom: 1.4 },
+  carbine: gun('blasterRapid', 'carbine', 'Carbine', 'the all-rounder: short taps stay tight, a held trigger spreads', 'a slow stun bolt: no harm, four seconds down', { zoom: 1.4, look: 'carbine' },
     { damage: 16, rate: 8, mps: 170, auto: true, hip: 0.9, aimed: 0.3, bloom: 0.24, bloomMost: 2.4, kick: 0.5, heat: 0.034, near: 30, far: 60, size: 0.9 },
     { damage: 0, rate: 0.9, mps: 34, hip: 0.3, aimed: 0.1, head: 1, stun: 4, kick: 1, heat: 0.26, near: 16, far: 17, least: 1, size: 2.2, color: 0x5fb4ff, push: 1, ownShot: false }),
-  burst: gun('blasterRapid', 'burst', 'Burst carbine', 'three bolts a pull, close together', 'one careful shot', { zoom: 2 },
+  burst: gun('blasterRapid', 'burst', 'Burst carbine', 'three bolts a pull, close together', 'one careful shot', { zoom: 2, scope: 'dot', look: 'carbine' },
     { damage: 22, rate: 2.2, mps: 190, burst: 3, gap: 0.07, hip: 1, aimed: 0.14, bloom: 0.1, bloomMost: 1, kick: 0.55, heat: 0.036, near: 35, far: 70 },
     { damage: 30, rate: 3, mps: 190, hip: 0.8, aimed: 0.05, bloom: 0.3, kick: 1, heat: 0.05, near: 40, far: 80 }),
-  rifle: gun('blaster', 'rifle', 'Long rifle', 'sees three times closer and stays true to the far end; poor in a doorway', '', { zoom: 3 },
+  rifle: gun('blaster', 'rifle', 'Long rifle', 'sees three times closer and stays true to the far end; poor in a doorway', '', { zoom: 3, scope: 'rifle', look: 'rifle' },
     { damage: 42, rate: 2.6, mps: 240, hip: 1.9, aimed: 0.03, bloom: 0.35, bloomMost: 1.4, settle: 2.6, kick: 1.5, heat: 0.09, near: 80, far: 170, least: 0.7, size: 1.15, push: 4 }, null),
-  repeater: gun('blaster', 'repeater', 'Heavy repeater', 'starts slow and loose, then speeds up and steadies while it is held', '', { zoom: 1.3, vent: 2.6, cool: 0.22, coolWait: 0.9 },
+  repeater: gun('blaster', 'repeater', 'Heavy repeater', 'starts slow and loose, then speeds up and steadies while it is held', '', { zoom: 1.3, look: 'heavy', vent: 2.6, cool: 0.22, coolWait: 0.9 },
     { damage: 20, rate: 11, mps: 185, from: 3.5, spin: 1.5, auto: true, hip: 3, aimed: 2.2, calm: 0.28, kick: 0.5, heat: 0.0165, near: 45, far: 95, least: 0.6, size: 1.15, push: 3 }, null),
-  scatter: gun('flechette', 'scatter', 'Scatter gun', 'one pull clears a doorway; past 15 m it only stings', 'both barrels: it throws you back too', { zoom: 1.15, vent: 1.7 },
+  scatter: gun('flechette', 'scatter', 'Scatter gun', 'one pull clears a doorway; past 15 m it only stings', 'both barrels: it throws you back too', { zoom: 1.15, look: 'scatter', vent: 1.7 },
     { damage: 13, pellets: 9, pelletSpread: 3, rate: 1.35, mps: 190, hip: 0, aimed: 0, kick: 4.2, heat: 0.19, near: 8, far: 24, least: 0.15, head: 1.5, size: 0.55, push: 3, color: 0xffe070 },
     { damage: 13, pellets: 18, pelletSpread: 5, rate: 0.8, mps: 190, hip: 0, aimed: 0, kick: 7.5, heat: 0.42, near: 8, far: 22, least: 0.1, head: 1.5, size: 0.55, push: 4, shove: 6, color: 0xffe070 }),
-  slug: gun('slug', 'slug', 'Slug rifle', 'one heavy shot at a time, which drops as it flies; no blade sends it back', '', { zoom: 4, rounds: 5, reload: 2.4 },
+  slug: gun('slug', 'slug', 'Slug rifle', 'one heavy shot at a time, which drops as it flies; no blade sends it back', '', { zoom: 4, zooms: [4, 8], scope: 'long', look: 'rifle', rounds: 5, reload: 2.4 },
     { damage: 105, rate: 0.75, mps: 260, hip: 2.4, aimed: 0, kick: 5, heat: 0, near: 200, far: 400, least: 0.8, gravity: 9.8, solid: true, size: 0.5, push: 9, color: 0xffe6c0 }, null),
-  disruptor: gun('disruptor', 'disruptor', 'Disruptor rifle', 'hold to charge and let go: it lands at once', 'the quick shot', { zoom: 4, cool: 0.2 },
+  slugPistol: gun('slug', 'slugPistol', 'Slug pistol', 'solid slugs, as fast as you click: they drop, and no blade sends them back', '', { zoom: 1.35, rounds: 8, reload: 1.5 },
+    { damage: 34, rate: 3.4, mps: 200, hip: 0.7, aimed: 0.15, bloom: 0.6, bloomMost: 2.2, kick: 2.2, heat: 0, near: 25, far: 60, gravity: 9.8, solid: true, size: 0.45, push: 5, color: 0xffe6c0 }, null),
+  slugCarbine: gun('slug', 'slugCarbine', 'Slug carbine', 'a dozen solid slugs, which drop as they fly and which no blade sends back', '', { zoom: 1.8, scope: 'dot', look: 'carbine', rounds: 12, reload: 2 },
+    { damage: 30, rate: 4.2, mps: 220, auto: true, hip: 1.2, aimed: 0.12, bloom: 0.35, bloomMost: 2.2, kick: 1.6, heat: 0, near: 40, far: 90, least: 0.55, gravity: 9.8, solid: true, size: 0.45, push: 4, color: 0xffe6c0 }, null),
+  disruptor: gun('disruptor', 'disruptor', 'Disruptor rifle', 'hold to charge and let go: it lands at once', 'the quick shot', { zoom: 4, zooms: [4, 7], scope: 'disruptor', look: 'rifle', cool: 0.2 },
     { kind: 'charge', charge: { time: 1.1, maxDamage: 150 }, damage: 30, rate: 1, mps: 0, hip: 1.9, aimed: 0, kick: 3, heat: 0.34, near: 200, far: 400, push: 2, color: 0xff6030 },
     { damage: 30, rate: 1.2, mps: 0, hip: 1.9, aimed: 0, kick: 1.5, heat: 0.15, near: 200, far: 400, push: 2, color: 0xff6030 }),
+  shortDisruptor: gun('disruptor', 'shortDisruptor', 'Short disruptor', 'hold to charge and let go: it lands at once, but not far', 'the quick shot', { zoom: 1.6, cool: 0.22 },
+    { kind: 'charge', charge: { time: 0.8, maxDamage: 95 }, damage: 25, rate: 1.3, mps: 0, hip: 1.1, aimed: 0.05, kick: 2.2, heat: 0.26, near: 40, far: 80, push: 2, color: 0xff6030 },
+    { damage: 22, rate: 1.8, mps: 0, hip: 1.1, aimed: 0.1, kick: 1.2, heat: 0.13, near: 40, far: 80, push: 2, color: 0xff6030 }),
   ion: gun('demp2', 'ion', 'Ion gun', 'hardly hurts a person; ruins a droid, and jumps to the next', '', { zoom: 1.3 },
     { damage: 9, droid: 5, rate: 2.2, mps: 120, hip: 0.8, aimed: 0.3, head: 1, kick: 1.2, heat: 0.11, near: 30, far: 60, stun: 0.5, ion: true, jump: 7, size: 1.5, color: 0xa88bff }, null),
-  launcher: gun('rocket', 'launcher', 'Guided launcher', 'the rocket goes where you are looking, all the way in', 'follows whatever was under the crosshair', { zoom: 1.8, rounds: 1, reload: 2.2 },
+  launcher: gun('rocket', 'launcher', 'Guided launcher', 'the rocket goes where you are looking, all the way in', 'follows whatever was under the crosshair', { zoom: 1.8, scope: 'dot', look: 'heavy', rounds: 1, reload: 2.2 },
     { damage: 110, rate: 0.5, mps: 32, hip: 0, aimed: 0, head: 1, kick: 5, heat: 0, near: 400, far: 500, guided: true, splash: { radius: 4.5, damage: 110 }, size: 2, push: 10, color: 0xff9040 },
     { damage: 110, rate: 0.5, mps: 48, hip: 0, aimed: 0, head: 1, kick: 5, heat: 0, near: 400, far: 500, homing: true, splash: { radius: 4.5, damage: 110 }, size: 2, push: 10, color: 0xff9040 }),
 } satisfies Record<string, NewGun>;
@@ -144,20 +162,26 @@ export type NewGunId = keyof typeof NEW_GUNS;
 const BY_NAME: readonly [RegExp, NewGunId | null][] = [
   // (A net of its own, which waits for its effect and its animation: as it is now.)
   [/tangle/, null],
-  [/launcher_pistol|rocket_launcher/, 'launcher'],
-  [/dl44|power5|republic_blaster/, 'heavy'],
+  // (A gun's copies, `_generic`, `_static`, `_noob`, `_npe`, have the client's plain bolt and not the gun's own effect, by which a
+  // slugthrower or a disruptor is known: so a name that says what a gun is goes before its effect. Read off the packs' 241 guns.)
+  [/launcher_pistol|pistol_launcher|rocket_launcher/, 'launcher'],
+  [/dl44|trando_special|heroic_exar|power5|republic_blaster/, 'heavy'],
   [/ee3/, 'burst'],
-  [/t21/, 'repeater'],
-  [/scatter|fwg5|spraystick|spray_stick/, 'scatter'],
-  [/tusken|slugthrower/, 'slug'],
-  [/jawa_ion|ion_rifle/, 'ion'],
-  [/dlt20|rifle_laser|laser_rifle|rifle_e11/, 'rifle'],
-  [/carbine_laser|laser_carbine/, 'carbine'],
+  [/t21|eweb/, 'repeater'],
+  [/scatter|fwg5|spraystick|spray_stick|flechette|heavy_rebel/, 'scatter'],
+  [/striker/, 'slugPistol'],
+  [/nym_slugthrower|carbine_slug/, 'slugCarbine'],
+  [/tusken|slugthrower|dp23/, 'slug'],
+  [/mustafar_disruptor/, 'disruptor'],
+  [/disruptor_pistol|alliance_disruptor|pistol_dx2|navy_formal|kun_massassi|carbine_avatar_trando(?!_e5)/, 'shortDisruptor'],
+  [/jawa_ion|ion_rifle|pistol_jawa|ion_stunner|ion_relic/, 'ion'],
+  [/dlt20|rifle_laser|laser_rifle|laser_trando|rifle_e11/, 'rifle'],
+  [/carbine_laser|laser_carbine|e11_victor/, 'carbine'],
   // (A string and a bolt, whichever client effect it has.)
   [/crossbow|bowcaster/, null],
 ];
 /** What a gun of each of the game's own kinds becomes; one with no row keeps the game's rules. */
-const BY_TYPE: Partial<Record<GunType, NewGunId>> = { bryar: 'light', blaster: 'rifle', blasterRapid: 'carbine', disruptor: 'disruptor', flechette: 'scatter', slug: 'slug', rocket: 'launcher' };
+const BY_TYPE: Partial<Record<GunType, NewGunId>> = { bryar: 'light', blaster: 'rifle', blasterRapid: 'carbine', repeater: 'repeater', disruptor: 'disruptor', flechette: 'scatter', slug: 'slug', rocket: 'launcher' };
 
 type Held = WeaponClass | 'pistol' | 'carbine' | 'rifle' | 'heavy';
 /** Which of the new guns one off the rack is, or null for one that keeps the game's own rules. The switch is not asked. */
@@ -208,8 +232,94 @@ export interface GunSight {
   most: number;
   /** Loading: the share done, or -1. */
   load: number;
+  look: SightLook;
+  scope: ScopeKind;
+  /** The scope is at the eye: how much closer it sees just now, the breath left to hold it still with, and how far a slug falls (the tangent for each metre off). */
+  up: boolean;
+  zoom: number;
+  breath: number;
+  drop: number;
 }
-export const newSight = (): GunSight => ({ open: 0, heat: 0, vent: -1, from: 0, to: 0, rounds: 0, most: 0, load: -1 });
+export const newSight = (): GunSight => ({ open: 0, heat: 0, vent: -1, from: 0, to: 0, rounds: 0, most: 0, load: -1, look: 'pistol', scope: 'none', up: false, zoom: 1.5, breath: 1.5, drop: 0.5 });
+
+export const SCOPE_TUNE = {
+  /** The aim's own share at which a scope is at the eye, and how much closer the gun sees on the way there. */
+  at: 0.86,
+  before: 1.25,
+  /** How far it sways (degrees) at a rifle's scope and at a long one's, how much more on the move and less when low, and how much a held breath takes of it. */
+  sway: 0.13,
+  swayLong: 0.3,
+  moving: 1.8,
+  low: 0.5,
+  held: 0.94,
+  /** Seconds a breath lasts and takes to come back. */
+  breath: 3.2,
+  rest: 4,
+};
+
+/** A scope: put to the eye while a gun that has one is aimed, stepped closer and back by the wheel, swaying a little, and held still for a breath. */
+export class GunScope {
+  up = false;
+  /** Which of the gun's `zooms`, and how much closer it sees just now. */
+  step = 0;
+  zoom = 1.5;
+  breath = 1;
+  /** How far the view has moved for its sway this frame (rad): up and to the left positive, as the camera's own are. */
+  lift = 0.5;
+  turn = 0.5;
+  private of: NewGun | null = null;
+  private spent = false;
+  private clock = 0.5;
+  private still = 0.5;
+  private wasX = 0.5;
+  private wasY = 0.5;
+
+  constructor() {
+    this.zoom = this.breath = 1;
+    this.lift = this.turn = this.clock = this.still = this.wasX = this.wasY = 0;
+  }
+
+  /** One frame: `aim` how far the aim is up (0 to 1), `wheel` the wheel's clicks (toward you positive), `hold` the breath's key. Answers whether it took the wheel. */
+  frame(dt: number, g: NewGun | null, aiming: boolean, aim: number, wheel: number, hold: boolean, moving: boolean, low: boolean): boolean {
+    const T = SCOPE_TUNE;
+    if (g !== this.of) {
+      this.of = g;
+      this.step = 0;
+      this.up = false;
+    }
+    const real = g !== null && g.scope !== 'none' && g.scope !== 'dot';
+    const was = this.up;
+    this.up = real && aiming && aim > T.at;
+    let took = false;
+    if (this.up && wheel !== 0) {
+      took = true;
+      this.step = Math.max(0, Math.min(g!.zooms.length - 1, this.step + (wheel < 0 ? 1 : -1)));
+    }
+    const want = !g ? 1 : !real ? g.zoom : this.up ? (g.zooms[this.step] ?? g.zoom) : T.before;
+    // Put to the eye at once, and eased from one of its steps to the next.
+    this.zoom = this.up && was ? this.zoom + (want - this.zoom) * (1 - Math.exp(-dt / 0.07)) : want;
+    const holds = this.up && hold && !this.spent;
+    this.breath = clamp(this.breath + (holds ? -dt / T.breath : dt / T.rest), 0, 1);
+    if (this.breath <= 0) this.spent = true;
+    else if (this.breath > 0.35) this.spent = false;
+    this.still += ((holds ? 1 : 0) - this.still) * (1 - Math.exp(-dt / 0.12));
+    this.lift = this.turn = 0;
+    if (!this.up) {
+      this.wasX = this.wasY = 0;
+      return took;
+    }
+    this.clock += dt;
+    const t = this.clock;
+    const k = ((g!.scope === 'rifle' ? T.sway : T.swayLong) * (moving ? 1 + T.moving : 1) * (low ? T.low : 1) * (1 - T.held * this.still) * (this.spent ? 1.6 : 1) * Math.PI) / 180;
+    const x = k * (0.7 * Math.sin(t * 0.83) + 0.3 * Math.sin(t * 2.11 + 1));
+    const y = k * (0.6 * Math.sin(t * 1.27 + 2) + 0.4 * Math.sin(t * 0.61));
+    this.turn = x - this.wasX;
+    this.lift = y - this.wasY;
+    this.wasX = x;
+    this.wasY = y;
+    return took;
+  }
+}
 
 /** What a gun keeps of itself, in the hands and on the back. */
 export class GunHand {

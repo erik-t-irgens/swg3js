@@ -952,6 +952,7 @@ export class RaceDrive {
     // A run's gates, tested from the watch's own mark to where the body stands now, before anything of this step moves it.
     if (this.watch) this.watch.cross(v);
     if (RACE_TUNE.handling === 'grip') {
+      this.pBehind = physics.behind + dt - this.pN * FIXED_DT;
       this.gripRun(v, drive);
       return;
     }
@@ -1023,9 +1024,25 @@ export class RaceDrive {
   ];
 
   // --- the grip handling (`RACE_TUNE.handling` 'grip', `gripDrive.ts`) ---------------------------------------------------
-  /** What the grip handling keeps of this hull, and its underside's height where it is drawn this frame. */
+  /** What the grip handling keeps of this hull. */
   readonly grip: GripState;
+  /**
+   * Where the hull is **drawn**, between the last two places the physics' steps put it at. Its body moves and turns on whole
+   * sixtieths of a second and the view eases on every frame, so at 120 frames a second a hull drawn at its body jumped against
+   * the view on every other frame: over a degree in a bend, and the eye reads that as the vehicle shaking. Drawn one step behind,
+   * it goes as evenly as the view. Its underside's height, the nose's heading, the way it goes and its pitch (rad) as drawn: what
+   * the view from outside is placed by. `v.pos` stays the body's.
+   */
   drawnLow = 0.5;
+  drawnHeading = 0.5;
+  drawnWay = 0.5;
+  drawnPitch = 0.5;
+  /** The same at the last plan's start, the turn as well; the steps that plan has, and how far the bodies stand behind the frame after them (s). */
+  private readonly from = { x: 0.5, y: 0.5, z: 0.5, low: 0.5, heading: 0.5, way: 0.5, pitch: 0.5 };
+  private readonly fromQ = new THREE.Quaternion();
+  private readonly toQ = new THREE.Quaternion();
+  private fromSteps = 1;
+  private pBehind = 0.5;
   /** What the thrust's and the boost's own steps are handed under it: the throttle never let to brake them, which the grip's own does. */
   private readonly gripIn = { throttle: 0.5, steer: 0, boost: false, hop: false, up: false, down: false, pitch: 0.5 } as DriveInput;
   /** The handling and the engines' share it was last fitted to, the plain top on stock parts, and the base that is worked out in. */
@@ -1075,8 +1092,48 @@ export class RaceDrive {
     // (A press lasts one frame, and a fast frame may have no step of its own.)
     if (drive?.hop && this.hops && v.spec.hop) this.hopFor = 0.12;
     this.planned = this.pN;
-    if (this.pN > 0 && this.gripPlan(v, drive)) return;
+    if (this.pN > 0) {
+      this.markFrom(v);
+      if (this.gripPlan(v, drive)) return;
+    }
     this.gripCommand(v, drive);
+  }
+
+  /** Where the hull stands as a plan begins: the place the next frames are drawn on from. */
+  private markFrom(v: Vehicle): void {
+    const g = this.grip;
+    const f = this.from;
+    f.x = v.pos.x;
+    f.y = v.pos.y;
+    f.z = v.pos.z;
+    f.low = g.ride.low;
+    f.heading = g.drive.heading;
+    f.way = Math.atan2(g.drive.ux, g.drive.uz);
+    f.pitch = g.ride.pitch;
+    this.fromQ.copy(this.toQ);
+    this.fromSteps = Math.max(1, this.pN);
+  }
+
+  /** The hull drawn between that place and the one its body is, or is about to be, put at: one step behind the frame. */
+  private gripDraw(v: Vehicle): void {
+    const g = this.grip;
+    const f = this.from;
+    const n = this.fromSteps;
+    const k = Math.max(0, Math.min(1, (n - 1 + this.pBehind / FIXED_DT) / n));
+    const ahead = this.pN > 0 && this.cmdValid;
+    const at = v.group.position;
+    at.x = f.x + ((ahead ? g.toX : v.pos.x) - f.x) * k;
+    at.y = f.y + ((ahead ? g.toY : v.pos.y) - f.y) * k + g.bob;
+    at.z = f.z + ((ahead ? g.toZ : v.pos.z) - f.z) * k;
+    this.toQ.copy(quat);
+    v.group.quaternion.copy(this.fromQ).slerp(quat, k);
+    v.between = true;
+    this.drawnLow = f.low + (g.ride.low - f.low) * k;
+    const turn = g.drive.heading - f.heading;
+    this.drawnHeading = f.heading + Math.atan2(Math.sin(turn), Math.cos(turn)) * k;
+    const bend = Math.atan2(g.drive.ux, g.drive.uz) - f.way;
+    this.drawnWay = f.way + Math.atan2(Math.sin(bend), Math.cos(bend)) * k;
+    this.drawnPitch = f.pitch + (g.ride.pitch - f.pitch) * k;
   }
 
   /** The chassis made again from the handling as it stands: the parts, a dial, or the engines' share of the top moved. */
@@ -1104,6 +1161,8 @@ export class RaceDrive {
     const pitch = -euler.x;
     const low = v.pos.y - this.gripLift(v, euler.z);
     g.begin(v.pos.x, v.pos.z, low, low - this.handling.ride, this.lvNow.y, this.heading, this.u.x, this.u.z, Math.max(-0.6, Math.min(0.6, pitch)), 0);
+    this.toQ.copy(quat);
+    this.markFrom(v);
     g.drive.bank = euler.z;
     this.gLast = low - this.handling.ride;
     this.cmdValid = false;
@@ -1660,7 +1719,6 @@ export class RaceDrive {
     this.poseTurn();
     const y = r.low + this.gripLift(v, this.sEz);
     this.low = y + this.pose.low;
-    this.drawnLow = this.pN > 0 ? this.pLow0 : r.low;
     if (this.pN > 0) {
       const t = 1 / this.pT;
       let vx = (g.x - v.pos.x) * t;
@@ -1708,9 +1766,7 @@ export class RaceDrive {
     v.upsideDown = false;
     v.flipped = false;
     v.lean = Math.abs(this.sRoll) * D2R;
-    v.group.position.copy(v.pos);
-    v.group.position.y += g.bob;
-    v.group.quaternion.copy(quat);
+    this.gripDraw(v);
   }
 
   /** The height, planned over the travel the coming fixed steps make (`pN`), and the plan's start kept. True when the hull was wrecked. */

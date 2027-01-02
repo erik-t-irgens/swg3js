@@ -23,7 +23,7 @@ import { PTS, arch, barb, barbOf, blade, claw, crescent, dart, jaw, square, star
 import { GAUGES, G_AFT, G_FORE, G_HEAT, G_LIFE, G_SPEND, G_WIND, PLANS, Plate, SEAT_FOOT, SEAT_RIDE, SEAT_SHIP, arcOf, craftShare, easeOut, footShare, holoUnit, seatStep, type HoloLook } from './holoPlate.ts';
 import type { HoloProjector, ShotLook } from './holoProjector.ts';
 import { signFor } from './holoSigns.ts';
-import { DOT_FOE, DOT_FRIEND, DOT_RIDER, DOT_STRIDE, DOTS_MOST, PLACE_BANK, PLACE_PORT, PLACE_STRIDE, ROAD_STRIDE, SIGHT_CARBINE, SIGHT_FORCE, SIGHT_HEAVY, SIGHT_NONE, SIGHT_RIFLE, SIGHT_SCATTER, makeHoloView, type HoloHook, type HoloView } from './holoView.ts';
+import { DOT_FOE, DOT_FRIEND, DOT_RIDER, DOT_STRIDE, DOTS_MOST, PLACE_BANK, PLACE_PORT, PLACE_STRIDE, ROAD_STRIDE, SCOPE_DISRUPTOR, SCOPE_DOT, SCOPE_LONG, SCOPE_RIFLE, SIGHT_CARBINE, SIGHT_FORCE, SIGHT_HEAVY, SIGHT_NONE, SIGHT_RIFLE, SIGHT_SCATTER, makeHoloView, type HoloHook, type HoloView } from './holoView.ts';
 import { Etched, HoloWords, Word, runeText } from './holoWords.ts';
 
 /** Numbers of the display's own, live from the console (`__debug.hud({ holo: { ... } })`). Ours, by eye, each settled on the study page. */
@@ -77,7 +77,11 @@ const E_NAME = 15; // and the five after it, one a gauge
 const E_GAUGE = 21; // and the five after it
 const E_SLOT = 27; // and the seven after it: how far each slot's thing is up
 const E_LAND = 35;
-const EASES = 36;
+const E_DOT = 36;
+const EASES = 37;
+/** How far out a scope's round reaches, as a share of the screen's shorter side (`--scope` in hud.css is the same), and how close a view is, in words. */
+export const SCOPE_ROUND = 0.46;
+const ZOOMS = ['1×', '2×', '3×', '4×', '5×', '6×', '7×', '8×', '9×', '10×'];
 
 // When something was last seen to change, by index into two kept arrays.
 const S_WEAPON = 0;
@@ -201,6 +205,12 @@ export class HoloHud {
   private readonly wKeys = Array.from({ length: SLOTS }, () => new Word(8.5, 'plain'));
   private readonly wGauge = Array.from({ length: GAUGES }, () => new Word(9.5, 'plain'));
   private readonly wBreath = new Word(9, 'plain');
+  private readonly wFarOff = new Word(13, 'plain');
+  private readonly wZoom = new Word(11, 'plain');
+  private readonly wHold = [new Word(8, 'plain'), new Word(8, 'plain'), new Word(8, 'plain'), new Word(8, 'plain')];
+  /** The scope's middle, for its lines. */
+  private sx = 0.5;
+  private sy = 0.5;
   private readonly wRope = new Word(9.5, 'plain');
   private readonly wSpeed = new Word(12, 'plain');
   private readonly wState = new Word(10, 'plain');
@@ -736,7 +746,7 @@ export class HoloHud {
     if (lit) {
       const b = land.tallAt(v.x, v.z);
       m.base = Number.isNaN(m.base) || Math.abs(m.base - b) > v.reach ? b : m.base + (b - m.base) * near(this.dt, 0.35);
-      pr.drawLand(land, P, v.x, v.z, v.heading, m.base, v.reach, most * up, t, m.tear * m.tear);
+      pr.drawLand(land, P, v.x, v.z, v.heading, m.base, v.reach, most * up, t, m.tear * m.tear, v.houses);
       pr.layLand(c, P);
     }
     if (up < 0.98) {
@@ -1717,6 +1727,12 @@ export class HoloHud {
    */
   private sights(): void {
     const v = this.view;
+    if (v.scoped && v.scope > SCOPE_DOT) {
+      this.scope();
+      this.ticks(Math.round(this.w / 2), Math.round(this.h / 2));
+      this.blows();
+      return;
+    }
     const c = this.c!;
     const m = this.m;
     const { u, w, h } = this;
@@ -1789,6 +1805,12 @@ export class HoloHud {
     const R = Math.max(11.5 * u, wide + 3.5 * u);
     const bite = this.showHook && v.hook ? this.hook(v.hook, X, Y, Math.max(12.5 * u, low + 4.5 * u), kind === SIGHT_NONE ? 4 * u : r) : false;
     if (kind !== SIGHT_NONE && !bite) this.spark(X, Y, kind === SIGHT_RIFLE ? 0.6 : 0.75, colour, al, 2);
+    // A dot sight, aimed: the dot itself, lit, in a thin ring.
+    const dot = this.ease(E_DOT, v.scope === SCOPE_DOT && v.zoom > 1.01 && v.spread < 30 * u ? 1 : 0, 0.05, 0.1);
+    if (dot > 0.02) {
+      c.arc(X, Y, 15 * s, 0, 360, 0.8 * u, colour, 0.4 * dot * this.sightStrength);
+      this.spark(X, Y, 1.5, lock > 0.5 ? COL.bad : COL.hot, dot * this.sightStrength, 5);
+    }
     const vent = v.vent === v.vent;
     const warm = this.ease(E_HEAT, vent || m.heat > 0.05 ? 1 : 0, 0.08, 0.3);
     if (warm > 0.02) {
@@ -1826,6 +1848,88 @@ export class HoloHud {
     }
     this.ticks(X, Y);
     this.blows();
+  }
+
+  /**
+   * Through a scope. The dark round it is the page's own (`.hud-scope`, `SCOPE_ROUND` of the screen's shorter side across, which costs a frame
+   * nothing); here are its lines: a rifle's chevron on a level, a long one's cross with a mark for each hundred metres a slug falls short by, and a
+   * disruptor's closing brackets with its charge between them. Under them the metres, how much closer it sees, and the breath while it is held.
+   */
+  private scope(): void {
+    const v = this.view;
+    const c = this.c!;
+    const { u, w, h } = this;
+    const X = Math.round(w / 2);
+    const Y = Math.round(h / 2);
+    const R = Math.min(w, h) * SCOPE_ROUND;
+    const lock = this.m.lock;
+    const colour = lock > 0.5 ? COL.bad : v.who && v.whoAimed && v.whoFriend ? COL.good : v.scope === SCOPE_DISRUPTOR ? COL.accent : COL.ink;
+    const al = 0.9 * this.sightStrength;
+    this.sx = X;
+    this.sy = Y;
+    const px = v.focal;
+    c.shapesBegin();
+    if (v.scope === SCOPE_RIFLE) {
+      this.hair(-11 * u, 11 * u, 0, 0, 1.5);
+      this.hair(0, 0, 11 * u, 11 * u, 1.5);
+      for (let i = -1; i <= 1; i += 2) {
+        this.hair(i * R * 0.3, 0, i * R * 0.82, 0, 1.1);
+        for (let k = 1; k <= 3; k++) this.hair(i * R * (0.3 + k * 0.13), 0, i * R * (0.3 + k * 0.13), 5 * u, 1);
+      }
+      for (let k = 1; k <= 3; k++) this.hair(-(9 - k * 2) * u, (16 + k * 10) * u, (9 - k * 2) * u, (16 + k * 10) * u, 1.1);
+    } else if (v.scope === SCOPE_LONG) {
+      for (let i = -1; i <= 1; i += 2) {
+        this.hair(i * 7 * u, 0, i * R * 0.94, 0, 0.9);
+        this.hair(0, i * 7 * u, 0, i * R * 0.94, 0.9);
+        this.hair(i * R * 0.6, 0, i * R * 0.94, 0, 2.6);
+        this.hair(0, i * R * 0.6, 0, i * R * 0.94, 2.6);
+      }
+      for (let k = 1; k <= 4; k++) {
+        const y = v.drop * k * 100 * px;
+        if (y > R * 0.56) break;
+        this.hair(-(14 - k * 2) * u, y, (14 - k * 2) * u, y, 1.5);
+      }
+    } else {
+      const q = Math.round((26 - 12 * v.charge) * u);
+      for (let i = -1; i <= 1; i += 2) {
+        this.hair(i * q, -11 * u, i * q, 11 * u, 1.7);
+        this.hair(i * q, -11 * u, i * (q - 6 * u), -11 * u, 1.7);
+        this.hair(i * q, 11 * u, i * (q - 6 * u), 11 * u, 1.7);
+        this.hair(i * R * 0.42, 0, i * R * 0.9, 0, 1);
+      }
+    }
+    c.shapesEnd(colour, al, 2.4, lock > 0.5 ? 4 : 1.6);
+    if (v.scope !== SCOPE_LONG || v.charge > 0.01) this.spark(X, Y, 0.6, colour, al, 2);
+    if (v.scope === SCOPE_LONG) for (let k = 1; k <= 4; k++) {
+      const y = v.drop * k * 100 * px;
+      if (y > R * 0.56) break;
+      const q = this.wHold[k - 1];
+      if (!q.text) this.words.count(q, k * 100, '', COL.ink);
+      this.words.put(c, q, X + 20 * u, Y + y + 3.5 * u, -1, 0.55 * al);
+    }
+    if (v.range === v.range) this.words.count(this.wFarOff, Math.round(v.range), ' m', colour);
+    else this.words.say(this.wFarOff, '', colour);
+    if (this.wFarOff.text) this.words.put(c, this.wFarOff, X + R * 0.34, Y + R * 0.66, 0, al);
+    this.words.say(this.wZoom, ZOOMS[Math.max(0, Math.min(ZOOMS.length - 1, Math.round(v.zoom) - 1))], COL.ink);
+    this.words.put(c, this.wZoom, X - R * 0.34, Y + R * 0.66, 0, 0.7 * al);
+    const busy = v.reload === v.reload;
+    const vent = v.vent === v.vent;
+    // Left of the foot: its heat, or what is loaded. Right of it: the breath, once some of it has gone.
+    if (v.rounds === v.rounds || busy) this.scopeBar(R, 193, busy ? v.reload : v.rounds / Math.max(1, v.roundsMost), busy ? COL.hot : COL.ink, 0.85 * al);
+    else this.scopeBar(R, 193, vent ? 1 - v.vent : this.m.heat, this.m.heat > 0.75 || vent ? COL.hot : COL.warn, 0.85 * al);
+    if (v.breathHeld < 0.995) this.scopeBar(R, 103, v.breathHeld, v.breathHeld < 0.35 ? COL.bad : COL.shield, 0.8 * al);
+    if (v.charge > 0.01) c.arc(X, Y, 34 * u, -150 * v.charge, 150 * v.charge, 2 * u, v.charge > 0.97 ? COL.hot : COL.ink, 0.85 * al);
+  }
+
+  /** One line of a scope, from its middle. */
+  private hair(x0: number, y0: number, x1: number, y1: number, t: number): void {
+    this.c!.shapeAdd(PTS, blade(this.sx + x0, this.sy + y0, this.sx + x1, this.sy + y1, t * this.u, t * this.u, 0));
+  }
+  /** How much there is of something, along the scope's rim. */
+  private scopeBar(R: number, from: number, much: number, of: number, alpha: number): void {
+    const c = this.c!;
+    c.arc(this.sx, this.sy, R * 0.955, from, from + 64, 2.4 * this.u, COL.ink, 0.13 * this.sightStrength);
+    if (much > 0.01) c.arc(this.sx, this.sy, R * 0.955, from, from + 64 * Math.min(1, much), 2.4 * this.u, of, alpha);
   }
 
   private ray(x: number, y: number, a: number, r0: number, r1: number, w0: number, w1: number, colour: number, alpha: number, glow: number): void {

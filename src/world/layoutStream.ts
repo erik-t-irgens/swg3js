@@ -851,6 +851,7 @@ export interface SolidBox {
 /** `forEachSolidBox`'s own scratch, so a walk makes nothing. */
 const solidQ = new THREE.Quaternion();
 const solidV = new THREE.Vector3();
+const SOLID_ONE = new THREE.Vector3(1, 1, 1);
 
 /**
  * One placed object's foot on the ground as the sculpt brush keeps off it or carries it (Map-maker II §2.4,
@@ -1367,6 +1368,17 @@ export class LayoutStreamer {
     const b = def?.bounds;
     if (!b || b.min.length < 3 || b.max.length < 3) return null;
     return o.scale ? scaledBounds(b, o.scale) : b;
+  }
+
+  /** What `forEachSolidBox` last handed its visit, for a visit that wants the thing itself (`solidModel`). */
+  private solidAt: PlacedObject | null = null;
+  /** The model of the thing a `forEachSolidBox` visit is at, where it is loaded, and where it stands written into `at`; null where it isn't. */
+  solidModel(at: THREE.Matrix4): LoadedModel | null {
+    const o = this.solidAt;
+    const model = o ? this.loadedOf(o.model, o.pack) : null;
+    if (!o || !model) return null;
+    at.compose(solidV.set(o.x, o.y, o.z), o.q, o.scale ?? SOLID_ONE);
+    return model;
   }
 
   private loadedOf(id: string, pack?: AssetPack): LoadedModel | null {
@@ -2213,6 +2225,7 @@ export class LayoutStreamer {
             box.sin = sin;
             box.top = top;
             box.room = false;
+            this.solidAt = o;
             if (!visit(box)) return;
             // A compound wider than `roomsOver`: its rooms (every cell past its outside, cell 0), each its own box in
             // the building's own frame turned with it, its top the room's over the building's origin, which stands on

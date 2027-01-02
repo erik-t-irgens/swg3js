@@ -4,7 +4,7 @@
 //
 // Pure: no page, no three. Rule for this file (node runs it with type stripping): every value import with its `.ts`.
 import { rawToGameX, rawToGameZ } from '../../story/waypoints.ts';
-import { PLACE_BANK, PLACE_OTHER, PLACE_PORT, PLACE_STRIDE, ROAD_STRIDE, SIGHT_CARBINE, SIGHT_FORCE, SIGHT_HEAVY, SIGHT_NONE, SIGHT_PISTOL, SIGHT_RIFLE, type HoloView } from './holoView.ts';
+import { SCOPE_DISRUPTOR, SCOPE_DOT, SCOPE_LONG, SCOPE_NONE, SCOPE_RIFLE, SIGHT_SCATTER, PLACE_BANK, PLACE_OTHER, PLACE_PORT, PLACE_STRIDE, ROAD_STRIDE, SIGHT_CARBINE, SIGHT_FORCE, SIGHT_HEAVY, SIGHT_NONE, SIGHT_PISTOL, SIGHT_RIFLE, type HoloView } from './holoView.ts';
 
 type Shape = { kind: 'circle'; c: readonly [number, number]; r: number } | { kind: 'rect'; min: readonly [number, number]; max: readonly [number, number] } | { kind: 'poly'; pts: readonly (readonly [number, number])[] };
 
@@ -84,7 +84,17 @@ export interface GunReading {
   rounds: number;
   most: number;
   load: number;
+  /** Which sight it wears by how it fires, what it is looked through and the rest of its scope (`GunSight`); absent, by its class alone. */
+  look?: string;
+  scope?: string;
+  up?: boolean;
+  zoom?: number;
+  breath?: number;
+  drop?: number;
 }
+
+const SCOPES: Readonly<Record<string, number>> = { dot: SCOPE_DOT, rifle: SCOPE_RIFLE, long: SCOPE_LONG, disruptor: SCOPE_DISRUPTOR };
+const LOOKS: Readonly<Record<string, number>> = { pistol: SIGHT_PISTOL, carbine: SIGHT_CARBINE, rifle: SIGHT_RIFLE, scatter: SIGHT_SCATTER, heavy: SIGHT_HEAVY };
 
 /** That reading into the record, and NaN for whatever there is none of. */
 export function gunReading(v: HoloView, g: GunReading | null, steady: number, height: number): void {
@@ -96,6 +106,12 @@ export function gunReading(v: HoloView, g: GunReading | null, steady: number, he
   v.rounds = g && g.most > 0 ? g.rounds : Number.NaN;
   v.roundsMost = g && g.most > 0 ? g.most : Number.NaN;
   v.reload = g && g.load >= 0 ? g.load : Number.NaN;
+  if (g?.look) v.sight = LOOKS[g.look] ?? v.sight;
+  v.scope = (g?.scope && SCOPES[g.scope]) || SCOPE_NONE;
+  v.scoped = g?.up === true;
+  v.zoom = g?.zoom ?? 1;
+  v.breathHeld = g?.breath ?? 1;
+  v.drop = g?.drop ?? 0;
 }
 
 /** A saber's stance in words. */

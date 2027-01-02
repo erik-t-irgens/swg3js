@@ -107,6 +107,14 @@ export class ThirdPersonCamera {
   /** How much closer the gun in hand sees when it is aimed (`gunRules.ts`), or 1: fourteen degrees narrower over the shoulder, as it always was. */
   aimZoom = 1;
   private zoomShown = false;
+  /** The gun in hand is looked through (its scope, `gunRules.ts`): from the eye, whatever the wheel has the view at, until it is lowered. */
+  scoped = false;
+  private readonly scopeEye = new THREE.Vector3();
+  private scopeWas = false;
+  /** How far up the aim is, 0 to 1. */
+  get aimed(): number {
+    return this.aimBlend;
+  }
   /** How much narrower the view is for aiming just now (degrees). */
   private aimNarrow(): number {
     if (this.aimZoom <= 1) return 14 * this.aimBlend;
@@ -446,6 +454,8 @@ export class ThirdPersonCamera {
     input.mouseDX = 0;
     input.mouseDY = 0;
     this.zoom(input, dt);
+    const through = this.scoped && eyes !== null;
+    if (through) this.firstPerson = true;
 
     // A posture change moves the view's centre down or up over a few frames, not in one jump.
     this.eyeHeight += (eyeHeight - this.eyeHeight) * Math.min(1, dt * 8);
@@ -474,6 +484,13 @@ export class ThirdPersonCamera {
       // From the eyes as the animation carries them (a crouch, a jump, a run's bob), a touch
       // forward of the head's joint so the neck is not in the picture.
       if (eyes) this.focus.copy(eyes);
+      // Through a scope the head's own small movements would be the picture's: eased, and taken up afresh when it goes to the eye.
+      if (through) {
+        if (!this.scopeWas || this.scopeEye.distanceToSquared(this.focus) > 1) this.scopeEye.copy(this.focus);
+        else this.scopeEye.lerp(this.focus, 1 - Math.exp(-dt / 0.08));
+        this.focus.copy(this.scopeEye);
+      }
+      this.scopeWas = through;
       this.camera.position.copy(this.focus).addScaledVector(this.dir, -eyeAhead);
       // A figure's own eyes (never a cockpit's, which passes no reach ahead): held this side of whatever stands
       // between the body's axis at the eyes' height and the view, since a lean carries the eyes out of the capsule.
@@ -497,6 +514,7 @@ export class ThirdPersonCamera {
       return;
     }
 
+    this.scopeWas = false;
     // Narrowed while aiming, and widened by the race view at speed (`speedFov`, nought everywhere else).
     const fov = this.baseFov + this.speedFov - this.aimNarrow();
     this.speedFovShown = this.speedFov > 0;

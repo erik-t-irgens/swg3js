@@ -632,6 +632,8 @@ export interface VehicleMoverSource {
   readonly disposed: boolean;
   /** Something writes its pose every frame (a landing, a dock, a carrier, a jump: `Vehicle.hold`), so it moves on frames rather than on the physics' steps. */
   readonly holding: boolean;
+  /** Drawn between the physics' steps (the race drive's grip handling), so it moves on every frame too. */
+  readonly between?: boolean;
 }
 
 /** The world's vehicles, machines and mounts, each in the ball round its model's own box. Every one takes the sun's shade (`Garage.model`), so the maps are kept up with its own shade on itself. */
@@ -653,7 +655,7 @@ export function listVehicleMovers(out: ShadowMovers, list: readonly VehicleMover
     b[1] = lo[1] + h;
     b[2] = lo[2] + l;
     b[3] = Math.sqrt(w * w + h * h + l * l);
-    listMoved(out, v.group, 'vehicle', true, !v.holding);
+    listMoved(out, v.group, 'vehicle', true, !v.holding && !v.between);
   }
 }
 

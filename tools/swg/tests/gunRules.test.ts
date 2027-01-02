@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { GUNS, groundBoltSpeed, ENGINE_UNIT } from '../../../src/combat/guns.ts';
 import { GUN_RULES, GunHand, GunKick, NEW_GUNS, headWorth, isHead, newGunFor, npcGun, readGunRules, tuneGunRules, worth, type NewGun } from '../../../src/combat/gunRules.ts';
+import { shareShots } from '../../../src/combat/gunShots.ts';
 
 let checks = 0;
 const ok = (cond: boolean, what: string) => {
@@ -52,12 +53,21 @@ console.log('--- which gun is which');
 const WHICH: [string, Cls, string | null][] = [
   ['pistol_cdef', 'pistol', 'light'], ['pistol_scout_blaster', 'pistol', 'light'], ['pistol_dl44', 'pistol', 'heavy'], ['pistol_dl44_metal', 'pistol', 'heavy'], ['pistol_republic_blaster', 'pistol', 'heavy'],
   ['pistol_launcher', 'pistol', 'launcher'], ['pistol_fwg5', 'pistol', 'scatter'], ['pistol_scatter', 'pistol', 'scatter'], ['rifle_spraystick', 'rifle', 'scatter'],
-  ['carbine_e11', 'carbine', 'carbine'], ['carbine_dh17', 'carbine', 'carbine'], ['carbine_laser', 'carbine', 'carbine'], ['carbine_ee3', 'carbine', 'burst'], ['carbine_nym_slugthrower', 'carbine', 'slug'], ['carbine_dxr6', 'carbine', 'disruptor'],
+  ['carbine_e11', 'carbine', 'carbine'], ['carbine_dh17', 'carbine', 'carbine'], ['carbine_laser', 'carbine', 'carbine'], ['carbine_ee3', 'carbine', 'burst'], ['carbine_nym_slugthrower', 'carbine', 'slugCarbine'], ['carbine_dxr6', 'carbine', 'disruptor'], ['pistol_striker_noob', 'pistol', 'slugPistol'], ['pistol_dx2', 'pistol', 'shortDisruptor'], ['som_disruptor_pistol_generic', 'pistol', 'shortDisruptor'],
+  ['ep3_loot_retribution', 'carbine', 'carbine'], ['ep3_loot_retaliation', 'rifle', 'rifle'], ['rifle_eweb', 'rifle', 'repeater'], ['heavy_mandalorian', 'heavy', 'repeater'], ['heavy_rebel', 'heavy', 'scatter'], ['som_rifle_dp23_generic', 'rifle', 'slug'],
+  ['carbine_avatar_trando', 'carbine', 'shortDisruptor'], ['carbine_avatar_trando_e5', 'carbine', 'carbine'], ['rifle_avatar_laser_trando', 'rifle', 'rifle'], ['pistol_avatar_trando_special', 'pistol', 'heavy'], ['pistol_ion_stunner', 'pistol', 'ion'],
   ['rifle_e11', 'rifle', 'rifle'], ['rifle_dlt20a', 'rifle', 'rifle'], ['rifle_laser', 'rifle', 'rifle'], ['rifle_t21', 'rifle', 'repeater'], ['rifle_tusken', 'rifle', 'slug'], ['rifle_jawa_ion', 'rifle', 'ion'],
   ['heavy_rocket_launcher', 'heavy', 'launcher'], ['pistol_tangle', 'pistol', null], ['rifle_bowcaster', 'rifle', null], ['rifle_ewok_crossbow', 'rifle', null], ['rifle_flame_thrower', 'rifle', null], ['rifle_lightning', 'rifle', null], ['heavy_acid_beam', 'heavy', null], ['heavy_particle_beam', 'heavy', null],
 ];
 for (const [id, cls, want] of WHICH) assert.equal(newGunFor(def(id), cls)?.id ?? null, want, id);
 ok(true, `${WHICH.length} names off the rack are the guns they should be, and the flame, the acid, the bows, the lightning and the net keep the game's rules`);
+{
+  const shot = (id: string, fam: string, index: number) => ({ id, fx: { id: fam, index } as never });
+  const rack = [shot('carbine_e11_static', 'bolt', 1), shot('carbine_e11', 'bolt', 9), shot('pistol_striker_noob', 'bolt', 6), shot('pistol_striker', 'projectile_pistol', 1), shot('carbine_dc15', 'bolt', 1), shot('rifle_dc15', 'bolt', 2), shot('carbine_pvp', 'bolt', 1), shot('rifle_e11_generic', 'bolt', 9), shot('rifle_e11', 'bolt', 9)];
+  const took = shareShots(rack);
+  const said = rack.map((w) => `${(w.fx as { id: string }).id}:${(w.fx as { index: number }).index}`).join(' ');
+  ok(took === 3 && said === 'bolt:9 bolt:9 projectile_pistol:1 projectile_pistol:1 bolt:2 bolt:2 bolt:1 bolt:9 bolt:9' && shareShots(rack) === 0, 'a copy fires what the gun it copies fires, once and for all, and a gun of its own keeps its own');
+}
 ok(newGunFor(null, 'pistol')?.id === 'light' && newGunFor(null, 'rifle')?.id === 'rifle', 'the placeholder blaster is its class');
 ok(Object.values(NEW_GUNS).every((g) => Object.hasOwn(GUNS, g.profile.type)), 'every new gun names a kind of the table, for its sounds, its marks and the progress');
 {

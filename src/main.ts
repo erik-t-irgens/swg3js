@@ -240,6 +240,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { RACE_BAD, RACE_STATE, WING_STATE, classWords, gunReading, outlinePoints, roadOf, servicePlaces, sightFor, styleWords, type GunReading } from './ui/holo/holoFeed.ts';
 import { loadHoloFonts } from './ui/holo/holoFonts.ts';
 import { HOLO_TUNE, HoloHud } from './ui/holo/holoHud.ts';
+import { HOUSES_TUNE, HoloHouses } from './ui/holo/holoHouses.ts';
 import { HoloLand, LAND_TUNE, type BoxesRead, type GroundRead } from './ui/holo/holoLand.ts';
 import { HOLO_LOOKS, SEAT_FOOT, SEAT_RIDE, SEAT_SHIP, holoLook } from './ui/holo/holoPlate.ts';
 import { HoloProjector } from './ui/holo/holoProjector.ts';
@@ -16023,6 +16024,10 @@ class App {
   /** The display and the ground its map stands up. Neither touches the page or the graphics card until it is switched on. */
   private readonly holo = new HoloHud();
   private readonly holoLand = new HoloLand();
+  private readonly holoHouses = new HoloHouses();
+  private scopeShown = false;
+  private holoLandOf = '';
+  private readonly holoHouseAt = new THREE.Matrix4();
   /** Whether it is the display in use (the Interface page's Which display, anything but Classic). */
   private holoOn = false;
   private holoProjector: HoloProjector | null = null;
@@ -16050,7 +16055,16 @@ class App {
   private readonly holoUp = new THREE.Vector3();
   private readonly holoBox = { x: 0, z: 0, hx: 0, hz: 0, cos: 1, sin: 0, top: 0, room: false };
   private readonly holoGround: GroundRead = (x, z) => this.world.groundIfCached(x, z);
-  private readonly holoBoxes: BoxesRead = (x0, z0, x1, z1, visit) => this.world.standingBoxes(x0, z0, x1, z1, this.holoBox, visit);
+  /** What stands in a square just read: a house by its own shape where its model is loaded, and what is not as a block on the land. */
+  private readonly holoBoxes: BoxesRead = (x0, z0, x1, z1, visit) => {
+    const H = this.holoHouses;
+    H.begin(x0, z0, x1, z1, (x1 - x0) / (2 * LAND_TUNE.cover));
+    this.world.standingBoxes(x0, z0, x1, z1, this.holoBox, (b) => {
+      const model = this.world.standingModel(this.holoHouseAt);
+      return (model !== null && H.add(model, this.holoHouseAt, b.hx, b.hz, b.top)) || visit(b);
+    });
+    H.gathered();
+  };
 
   /** Its settings, all at once, with the display's own (`applyHudSettings`). Moves numbers and toggles classes. */
   private applyHoloSettings(scale: number): void {
@@ -16101,6 +16115,7 @@ class App {
       loadHoloFonts(() => H.fresh());
       H.attach(this.overlay);
       H.view.land = this.holoLand;
+      H.view.houses = this.holoHouses;
       H.view.hook = this.hud.grappleMark;
       H.view.marks = this.waypointPlaces;
       H.onAbove = (n) => document.documentElement.style.setProperty('--holo-above', String(n));
@@ -16200,8 +16215,22 @@ class App {
     V.sight = sightFor(gun, !jedi || this.settings.hudJediCrosshair);
     // A gun that strays, heats or is loaded says so itself, where the kit's guns do.
     gunReading(V, (this.kit as Kit & { sight?(): GunReading | null }).sight?.() ?? null, p.aiming ? 0 : 7, window.innerHeight);
+    V.scoped = this.cam.scoped;
+    V.range = V.scoped ? this.scopeRange() : Number.NaN;
+    V.focal = window.innerHeight / 2 / Math.tan((this.cam.camera.fov * Math.PI) / 360);
     V.charge = this.kit.charge?.() ?? 0;
   }
+
+  /** How far off what the view points at is (m), or NaN: whoever is under the crosshair, else what stands still or the ground. */
+  private scopeRange(): number {
+    const e = this.cam.camera.position;
+    const who = this.plates.looking as Living | null;
+    if (who) return e.distanceTo(who.pos);
+    const d = this.cam.camera.getWorldDirection(this.scopeWay);
+    const far = this.physics.blockDistance(e.x, e.y, e.z, e.x + d.x * 600, e.y + d.y * 600, e.z + d.z * 600, this.world.inside);
+    return Number.isFinite(far) ? far : Number.NaN;
+  }
+  private readonly scopeWay = new THREE.Vector3();
 
   /** The name of a part, kept: the worst three are asked for every frame. */
   private partName(slot: string): string {
@@ -16298,9 +16327,16 @@ class App {
     // A map that is to reach further waits for the ground out there to be read, and one that is to reach less draws in before
     // it lets the far ground go: so there is never a patch of land in the middle of an empty plate.
     const L = this.holoLand;
+    // Another world: what stood on the last one's map is not shown on this one's.
+    if (planet && planet.id !== this.holoLandOf) {
+      this.holoLandOf = planet.id;
+      L.clear();
+      this.holoHouses.clear();
+    }
     const readable = V.ground && S.hudMinimap;
     if (!this.holoReach) this.holoReach = want;
     if (readable) L.step(V.x, V.z, want >= L.reach || this.holoReach < want * 1.05 ? want : L.reach, dt, this.holoGround, this.holoBoxes);
+    if (readable) this.holoHouses.step();
     const to = readable && L.version && L.reach < want ? L.reach : want;
     this.holoReach += (to - this.holoReach) * (1 - Math.exp(-dt / 0.3));
     if (Math.abs(to - this.holoReach) < to * 0.002) this.holoReach = to;
@@ -22717,6 +22753,14 @@ class App {
     this.cam.setFrame(player.aboard ? roomTurn(player.aboard) : player.eva ? player.evaFrame : null);
     // Seated in a ship the first-person eye is the cockpit's, so zooming in lands there.
     const eyes = seated ? this.shipEyeWorld(seated, this.shipEyeW) : this.eyes();
+    // The gun in hand, aimed: as close as it sees, and from the eye itself through a scope (`gunRules.ts`, `GunScope`).
+    const gunSight = flown || this.talkNow ? null : ((this.kit as Kit).sight?.() ?? null);
+    this.cam.aimZoom = gunSight ? gunSight.zoom : 1;
+    this.cam.scoped = gunSight !== null && gunSight.up && player.aiming;
+    if (this.scopeShown !== this.cam.scoped) {
+      this.scopeShown = this.cam.scoped;
+      this.ui.classList.toggle('scoped', this.scopeShown);
+    }
     // A pod, or a bike in racing mode, ridden: the race view (`placeRaceView`); anything else, the orbit, with the race
     // view's widening easing out after a race (nought for good with the pass switched off, so nothing differs).
     const raced = this.racedHull();
@@ -22959,6 +23003,10 @@ class App {
     const race = v.race!;
     const alt = input.held('freeLook');
     const ri = this.raceInput(v, race, false, alt, dt);
+    if (race.grip.on) {
+      ri.heading = race.drawnHeading;
+      this.raceAim.way = race.drawnWay;
+    }
     if (RACE_TUNE.view !== 'race') {
       if (this.raceView.on) releaseRaceView(this.raceView);
       const widened = widenRaceView(this.raceView, ri, RACE_TUNE);
@@ -23009,14 +23057,15 @@ class App {
     }
     c.dt = dt;
     c.pod = race.kind === 'pod';
-    c.x = v.pos.x;
-    c.z = v.pos.z;
+    // (By where the hull is drawn, which under the grip handling lies between the physics' steps.)
+    c.x = v.group.position.x;
+    c.z = v.group.position.z;
     c.low = g.on ? race.drawnLow : race.active ? race.low : v.pos.y;
     c.heading = ri.heading;
     c.way = this.raceAim.way;
     c.turning = this.raceAim.turning;
     c.bank = g.on ? g.drive.bank : (race.bank * Math.PI) / 180;
-    c.pitch = g.on ? g.ride.pitch : (race.pitch * Math.PI) / 180;
+    c.pitch = g.on ? race.drawnPitch : (race.pitch * Math.PI) / 180;
     c.more = race.travels ? Math.max(0, Math.abs(v.spec.bounds.max[2] - v.spec.bounds.min[2]) - 4) * 1.15 : 0;
     c.speed = ri.speed;
     c.top = race.plainTop();
@@ -39013,7 +39062,8 @@ class App {
       // Out of the eyes the body stays in the picture and the head, hair and headwear draw into the shadows only (headHide.ts).
       if (player.rig) {
         // Not while the world editor carries the body as its camera: hidden whole, it would stand in the picture.
-        if (!this.editor?.on) player.group.visible = true;
+        // Through a scope nothing of it is, the gun at the cheek least of all.
+        if (!this.editor?.on) player.group.visible = !this.cam.scoped;
         // A conversation seen over the shoulder shows the head, whatever the wheel had the view at.
         player.rig.setHeadHidden(this.fpHeadForce ?? (this.cam.firstPerson && this.talkCam.blend < 0.5));
         // The head follows where the view looks (`src/player/lookAt.ts`). It is asked for here, after

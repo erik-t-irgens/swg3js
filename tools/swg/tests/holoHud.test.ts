@@ -5,6 +5,7 @@
 // Everything here is synthetic: a made-up land, kit, ship and gate. No page and no browser. Run:
 // node tools/swg/tests/holoHud.test.ts
 import assert from 'node:assert/strict';
+import * as THREE from 'three';
 import { spawn } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -29,6 +30,7 @@ const ctx = () => ({
 
 const { HoloHud } = await import('../../../src/ui/holo/holoHud.ts');
 const { HoloLand, LAND_TUNE, contourStep } = await import('../../../src/ui/holo/holoLand.ts');
+const { HOUSES_TUNE, HoloHouses, shapeFor } = await import('../../../src/ui/holo/holoHouses.ts');
 const P = await import('../../../src/ui/holo/holoPlate.ts');
 const V = await import('../../../src/ui/holo/holoView.ts');
 const { signFor, SIGNED } = await import('../../../src/ui/holo/holoSigns.ts');
@@ -213,6 +215,32 @@ if (ALLOC) {
   const built = new HoloLand();
   while (!built.version) built.step(0, 0, 200, 1 / 60, () => 5, (_a, _b, _c, _d, visit) => void visit({ x: 30, z: 40, hx: 20, hz: 8, cos: Math.SQRT1_2, sin: Math.SQRT1_2, top: 12 }));
   ok(Math.abs(built.tallAt(30, 40) - 17) < 1e-3 && Math.abs(built.tallAt(40, 50) - 17) < 1e-3 && Math.abs(built.tallAt(40, 30) - 5) < 1e-3, 'a building stands on it, turned as it is turned');
+  // A house with a model is taken by its own shape, and is no block on the land.
+  const box = (w: number, h: number, l: number, many = 1) => ({ geometry: new THREE.BoxGeometry(w, h, l, many, 1, 1).translate(0, h / 2, 0), material: new THREE.MeshStandardMaterial(), cell: -1 });
+  const glass = { geometry: new THREE.BoxGeometry(9, 9, 9), material: new THREE.MeshStandardMaterial({ transparent: true }), cell: -1 };
+  const room = { ...box(4, 4, 4), cell: 2 };
+  const fine = [box(20, 12, 10, 900), glass, room];
+  const plain = [box(20, 12, 10)];
+  const house = { primitives: fine, levels: [{ primitives: fine }, { primitives: plain }] } as never;
+  ok(shapeFor(house)?.[0] === plain[0] && shapeFor({ primitives: fine, levels: null } as never)?.length === 1 && shapeFor({ primitives: [glass], levels: null } as never) === null, 'a house is shown by the finest of its levels with few enough points, without its panes and its rooms');
+  const H = new HoloHouses();
+  const at = new THREE.Matrix4().compose(new THREE.Vector3(130, 7, 240), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI / 2), new THREE.Vector3(1, 1, 1));
+  H.begin(0, 0, 400, 400, 128);
+  const took = H.add(house, at, 10, 5, 12);
+  const speck = H.add(house, at, 0.4, 0.4, 3);
+  const low = H.add(house, at, 6, 6, 0.5);
+  H.gathered();
+  let taken = 0;
+  while (H.shown.version === 0 && taken < 50) {
+    H.step(7);
+    taken++;
+  }
+  const s = H.shown;
+  const col = (k: number) => Array.from({ length: s.points }, (_, i) => s.at[i * 4 + k]);
+  const near = (a: number, b: number) => Math.abs(a - b) < 1e-3;
+  ok(took && speck && !low && s.houses === 1 && s.points === 24 && s.corners === 36 && taken > 4, `it is taken up a few points a frame (${taken} frames of 7), a speck is nothing at all, and what is too low is the land's`);
+  ok(near(Math.min(...col(0)), 125) && near(Math.max(...col(0)), 135) && near(Math.min(...col(2)), 230) && near(Math.max(...col(2)), 250) && near(Math.min(...col(1)), 0) && near(Math.max(...col(1)), 12) && col(3).every((y) => near(y, 7)) && Array.from(s.index.subarray(0, s.corners)).every((i) => i < s.points), 'it stands where the house stands, turned as it is turned, as tall over its foot as it is');
+  ok(Array.from({ length: s.points }, (_, i) => Math.hypot(s.normal[i * 4], s.normal[i * 4 + 1], s.normal[i * 4 + 2])).every((l) => l > 125 && l < 129) && HOUSES_TUNE.each < HOUSES_TUNE.tooMany, '...with its faces turned too');
   ok([100, 200, 400, 900, 2400].every((r) => r / contourStep(r) > 30 && r / contourStep(r) < 160), 'the lines of equal height stay readable at every reach');
 }
 

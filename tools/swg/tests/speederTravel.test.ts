@@ -228,4 +228,35 @@ console.log('--- taken and handed back');
   const c = go(r, 8, { throttle: 1 });
   ok(!r.race.active && !r.v.destroyed && r.v.hp === r.v.maxHp && speedOf(r) * KMH < 80, `the switch put off at speed: its springs bring it down to ${kmh(speedOf(r))} unhurt (${c.jump.toFixed(1)} m/s in a frame at the most)`);
 }
+{
+  // Drawn between the physics' steps: at a screen faster than they are, a hull in a bend turns and moves by even shares a frame.
+  tuneRace({ travel: 'grip' });
+  const even = async (fps: number): Promise<{ turn: number; way: number; lag: number }> => {
+    const r = await make(BIKE, { g: (x, z) => 0.6 * Math.sin(x / 9) * Math.cos(z / 11) });
+    go(r, 8, { throttle: 1 }, fps);
+    Object.assign(r.input, { throttle: 1, steer: 1 });
+    const q = new THREE.Quaternion().copy(r.v.group.quaternion);
+    const p = r.v.group.position.clone();
+    let turn = 0, way = 0, lag = 0, t0 = Number.NaN, w0 = Number.NaN;
+    for (let k = 0; k < 2 * fps; k++) {
+      frame(r, 1 / fps);
+      const t = q.angleTo(r.v.group.quaternion) * D, w = p.distanceTo(r.v.group.position);
+      if (k > fps / 2) {
+        turn = Math.max(turn, Math.abs(t - t0));
+        way = Math.max(way, Math.abs(w - w0) / Math.max(1e-6, w));
+        const b = r.v.body.translation();
+        lag = Math.max(lag, Math.hypot(b.x - r.v.group.position.x, b.z - r.v.group.position.z));
+      }
+      t0 = t;
+      w0 = w;
+      q.copy(r.v.group.quaternion);
+      p.copy(r.v.group.position);
+    }
+    return { turn, way, lag };
+  };
+  for (const fps of [120, 144]) {
+    const e = await even(fps);
+    ok(e.turn < 0.35 && e.way < 0.12 && e.lag < 1.2, `at ${fps} frames a second it is drawn turning evenly (${e.turn.toFixed(2)}° at the most between two frames' turns) and moving evenly (${(e.way * 100).toFixed(0)}%), within ${e.lag.toFixed(2)} m of its body`);
+  }
+}
 console.log(`\n${checks} checks passed`);

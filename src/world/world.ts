@@ -1087,6 +1087,10 @@ export class World {
   standingBoxes(x0: number, z0: number, x1: number, z1: number, box: SolidBox, visit: (box: SolidBox) => boolean): void {
     this.layoutStream?.forEachSolidBox(x0, z0, x1, z1, box, visit);
   }
+  /** Within such a visit: the loaded model of the thing it is at, with where it stands written into `at`, or null (`LayoutStreamer.solidModel`). */
+  standingModel(at: THREE.Matrix4): LoadedModel | null {
+    return this.layoutStream?.solidModel(at) ?? null;
+  }
   /**
    * What a race-driven hull reads of the ground ahead (`src/vehicles/raceDrive.ts`): a built block only, the far grid
    * only at its own 16 m lattice points (each read once and kept by the drive), and the flat water. Never `heightAt`, which would generate a block on the main thread. Made once; it reads the

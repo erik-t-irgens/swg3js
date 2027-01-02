@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { combatSounds, COMBAT_TUNE } from '../audio/combatSounds';
 import { RAPIER } from '../core/physics';
 import { ENGINE_UNIT, groundBoltSpeed, gunTypeFor, type FireMode, type GunProfile } from './guns';
-import { GUN_RULES, GunHand, GunKick, headWorth, isHead, newGunFor, newSight, worth, type Feel, type GunSight, type NewGun } from './gunRules.ts';
+import { GUN_RULES, GunHand, GunKick, GunScope, headWorth, isHead, newGunFor, newSight, worth, type Feel, type GunSight, type NewGun } from './gunRules.ts';
 import { layScar, marksHold, scarFamilyOf } from './scars.ts';
 import { boltColour } from './boltLight.ts';
 import type { Bolt, BoltFrame } from './bolts';
@@ -262,6 +262,7 @@ export class BountyHunterKit implements Kit {
   private hand: GunHand | null = null;
   private readonly hands = new Map<NewGun, GunHand>();
   private readonly kick = new GunKick();
+  private readonly scope = new GunScope();
   private readonly seen = newSight();
   private readonly refire = { primary: 1, alt: 1 };
   /** Where a guided rocket is steered to, and how many frames it is still told for. */
@@ -302,7 +303,24 @@ export class BountyHunterKit implements Kit {
         this.hands.set(fresh, this.hand);
         this.hand.takeUp();
       }
-      cam.aimZoom = fresh ? fresh.zoom : 1;
+    }
+    // Its scope: the wheel steps it and the sprint's key holds a breath, and its sway is the view's. (Whether the view is through it is the camera's to say: `sight`.)
+    const sc = this.scope;
+    if (sc.frame(dt, fresh, player.aiming, cam.aimed, ctx.input.wheel, ctx.input.held('speedUp'), player.moving, player.crouching || player.prone || player.kneeling)) ctx.input.wheel = 0;
+    if (sc.up) {
+      cam.yaw += sc.turn;
+      cam.pitch -= sc.lift;
+    }
+    const seen = this.seen;
+    seen.zoom = sc.zoom;
+    seen.up = sc.up;
+    seen.breath = sc.breath;
+    if (fresh) {
+      const m = fresh.profile.primary;
+      const v = m.speed > 0 ? groundBoltSpeed(m.speed, ENGINE_UNIT) : 0;
+      seen.look = fresh.look;
+      seen.scope = fresh.scope;
+      seen.drop = m.gravity && v > 0 ? m.gravity / (2 * v * v) : 0;
     }
     if (this.hands.size === 0) return;
     for (const h of this.hands.values()) h.step(dt);

@@ -6,6 +6,7 @@
 //
 // Rule for this file (node runs it with type stripping): every value import with its `.ts`.
 import type { Object3D, Quaternion } from 'three';
+import type { HoloHouses } from './holoHouses.ts';
 import type { HoloLand } from './holoLand.ts';
 
 /** The sights: which gun you hold is read off the shape round the middle of the screen. */
@@ -16,6 +17,12 @@ export const SIGHT_CARBINE = 3;
 export const SIGHT_RIFLE = 4;
 export const SIGHT_SCATTER = 5;
 export const SIGHT_HEAVY = 6;
+/** What a gun is looked through: nothing, a dot, a rifle's scope, a long one's, a disruptor's. */
+export const SCOPE_NONE = 0;
+export const SCOPE_DOT = 1;
+export const SCOPE_RIFLE = 2;
+export const SCOPE_LONG = 3;
+export const SCOPE_DISRUPTOR = 4;
 
 /** What a mark on the map is. */
 export const DOT_FOE = 0;
@@ -126,6 +133,15 @@ export interface HoloView {
   roundsMost: number;
   /** A reload under way, 0 to 1, or NaN. */
   reload: number;
+  /** What the gun is looked through (`SCOPE_*`), whether it is at the eye, how much closer it sees, the breath left, how far a slug falls (the tangent for each metre off) and how far off what it points at is (m, NaN for nothing). */
+  scope: number;
+  scoped: boolean;
+  zoom: number;
+  /** The dots of the screen a tangent of one is across, as the view now stands. */
+  focal: number;
+  breathHeld: number;
+  drop: number;
+  range: number;
   hook: HoloHook | null;
   /** What it would bite is bare ground, which counts nearly everywhere out of doors and so goes unsaid. */
   hookGround: boolean;
@@ -207,6 +223,8 @@ export interface HoloView {
   /** Whether there is ground to show: none in space or in a dungeon. */
   ground: boolean;
   land: HoloLand | null;
+  /** What stands on it, by its own shape. */
+  houses: HoloHouses | null;
   /** Metres to its rim. */
   reach: number;
   planet: string;
@@ -255,12 +273,12 @@ export function makeHoloView(): HoloView {
     seat: 0, x: 0.5, y: 0.5, z: 0.5, heading: 0.5, facing: 0.5,
     hp: 1, stamina: NaN, tired: false, breath: NaN, kit: null, slotIcons: [], slotKeys: [],
     weapon: '', style: '', right: null, left: null, saber: false, staff: false, blade: 0, tilt: 0.5,
-    sight: 0, spread: 7.5, charge: 0, heat: NaN, vent: NaN, ventFrom: NaN, ventTo: NaN, rounds: NaN, roundsMost: NaN, reload: NaN, hook: null, hookGround: false, rope: 0,
+    sight: 0, spread: 7.5, charge: 0, heat: NaN, vent: NaN, ventFrom: NaN, ventTo: NaN, rounds: NaN, roundsMost: NaN, reload: NaN, scope: 0, scoped: false, zoom: 1.5, focal: 900.5, breathHeld: 1.5, drop: 0.5, range: NaN, hook: null, hookGround: false, rope: 0,
     who: false, whoKey: 0, whoName: '', whoX: 0.5, whoY: 0.5, whoHp: NaN, whoFriend: false, whoFoe: true, whoAimed: false,
     craft: '', own: null, ownTurn: null, hull: 1, shield: new Float64Array(2).fill(NaN), armour: new Float64Array(2).fill(NaN), speed: 0.5, top: 1.5, most: 1.5, boosting: false, boost: NaN, engineHeat: NaN, locked: false, state: '', stateBad: false,
     parts: 0, partName: ['', '', ''], partLeft: new Float64Array(3), flying: false, ox: 0.5, oy: 0.5, cx: 0.5, cy: 0.5, roll: 0.5, leadOn: false, leadX: 0.5, leadY: 0.5, onLead: false, gunReady: 1, gunsDown: 0,
     target: false, targetKey: 0, targetName: '', targetModel: null, targetTurn: null, targetX: 0.5, targetY: 0.5, targetBehind: false, targetSize: 0.5, targetRange: 0, targetFriend: false, targetActive: true, targetShield: NaN, targetArmour: NaN, targetHull: NaN,
-    ground: false, land: null, reach: 200, planet: '', region: '', locX: NaN, locZ: NaN, city: '', weather: '', clock: '', held: '', marks: null, places: NONE, placeN: 0, outlines: [], dots: new Float64Array(DOTS_MOST * DOT_STRIDE), dotN: 0,
+    ground: false, land: null, houses: null, reach: 200, planet: '', region: '', locX: NaN, locZ: NaN, city: '', weather: '', clock: '', held: '', marks: null, places: NONE, placeN: 0, outlines: [], dots: new Float64Array(DOTS_MOST * DOT_STRIDE), dotN: 0,
     racing: false, place: 0, placeOf: 0, lap: '', time: '', split: '', splitGood: true, count: '', note: '', course: '', road: NONE, roadN: 0, roadLoop: false, gateX: NaN, gateZ: NaN, gateHalf: NaN,
   };
 }

@@ -973,6 +973,8 @@ export class Vehicle {
   private readonly holdQuat = new THREE.Quaternion();
   /** The speed a held hull is said to move at, for whatever reads `speed` (the camera, the sounds): 0 for a hull held still. */
   private holdSpeed = 0;
+  /** Drawn this frame between the physics' steps and not at its body's place (the race drive's grip handling). */
+  between = false;
   /** Whether something holds the hull at a pose of its own (a landing, and later a dock or a carrier). */
   get holding(): boolean {
     return this.holdOn;
@@ -3399,6 +3401,7 @@ export class Vehicle {
     this.scraped = keptScrape;
     this.keptHit = 0;
     this.keptScrape = false;
+    this.between = false;
     this.idle = physics.steps === this.steppedAt;
     this.ran = Math.max(1, physics.steps - this.steppedAt);
     const now = body.translation(bodyAt);

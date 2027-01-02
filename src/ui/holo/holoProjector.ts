@@ -10,9 +10,13 @@
 // model new to the projector is taken up a few thousand points a frame, so a freighter targeted for the first time appears in
 // pieces over a moment rather than holding a frame while it uploads.
 //
-// Its four small programs are the only ones there are and are compiled behind the loading screen (`warm`).
+// The houses on the land (`holoHouses.ts`) go the same way: one long list of their points drawn as normals behind the land's own
+// depth, and then once more as light with their edges found, over the land.
+//
+// Its few small programs are the only ones there are and are compiled behind the loading screen (`warm`).
 import * as THREE from 'three';
 import { COL, COLOURS, parseColour } from '../../core/palette.ts';
+import type { HoloHouses, HouseSet } from './holoHouses.ts';
 import type { HoloLand } from './holoLand.ts';
 import { contourStep, landLift } from './holoLand.ts';
 import type { Plate } from './holoPlate.ts';
@@ -136,6 +140,57 @@ void main() {
   gl_FragColor = vec4(c * a, a * 0.86);
 }`;
 
+/** A house's point: turned into the plate as the land's are, standing on the land as it is drawn, as tall over its foot as it is. */
+const HOUSE_VERT = /* glsl */ `
+attribute vec4 stand;
+attribute vec3 face;
+uniform vec4 at;
+uniform vec2 from;
+uniform float reach, lift, base, rise, t, tear;
+varying vec3 n;
+varying vec2 d;
+float h1(float x) { return fract(sin(x * 91.7) * 437.5); }
+void main() {
+  vec2 w = from + stand.xz - at.xy;
+  d = vec2(w.y * at.w - w.x * at.z, -(w.x * at.w + w.y * at.z)) / reach;
+  vec3 p = vec3(d.x, clamp((stand.w - base) * lift / reach, -0.3, 0.3) + stand.y * rise / reach, d.y);
+  p.x += (h1(floor(d.y * 7.0) + floor(t * 26.0)) - 0.5) * tear * 0.16;
+  n = mat3(viewMatrix) * vec3(face.z * at.w - face.x * at.z, face.y, -(face.x * at.w + face.z * at.z));
+  gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
+}`;
+const HOUSE_FRAG = /* glsl */ `
+varying vec3 n;
+varying vec2 d;
+uniform vec3 fade;
+void main() {
+  float r = length(d);
+  if (r > 0.985) discard;
+  vec3 q = gl_FrontFacing ? normalize(n) : -normalize(n);
+  // Strong where the land is faint: fainter only at your feet and let go at the rim.
+  float o = (1.0 - smoothstep(0.86, 0.985, r)) * mix(0.62, 1.0, smoothstep(-0.1, 0.9, 0.5 - 0.5 * d.y)) * min(1.0, fade.z);
+  gl_FragColor = vec4(q * 0.5 + 0.5, 0.1 + 0.9 * o);
+}`;
+const HOUSE_LIGHT = /* glsl */ `
+varying vec2 uv2;
+uniform sampler2D seen;
+uniform vec2 dot1;
+uniform vec3 lit, ink, dark;
+void main() {
+  vec4 c = texture2D(seen, uv2);
+  if (c.a < 0.05) discard;
+  vec4 a = texture2D(seen, uv2 + vec2(dot1.x, 0.0)), b = texture2D(seen, uv2 - vec2(dot1.x, 0.0));
+  vec4 e = texture2D(seen, uv2 + vec2(0.0, dot1.y)), f = texture2D(seen, uv2 - vec2(0.0, dot1.y));
+  float all4 = step(0.05, a.a) * step(0.05, b.a) * step(0.05, e.a) * step(0.05, f.a);
+  float turn = length(a.xyz - b.xyz) + length(e.xyz - f.xyz);
+  float edge = max(smoothstep(0.3, 0.85, turn) * all4, (1.0 - all4) * 0.8);
+  vec3 n = normalize(c.xyz * 2.0 - 1.0);
+  float l = 0.5 + 0.5 * dot(n, normalize(vec3(-0.45, 0.8, 0.4)));
+  float o = clamp((c.a - 0.1) / 0.9, 0.0, 1.0);
+  vec3 q = mix(mix(dark, lit, 0.3 + 0.7 * l), mix(lit, ink, 0.55), edge);
+  float w = mix(0.5 + 0.24 * l, 0.95, edge) * o;
+  gl_FragColor = vec4(q * w, w);
+}`;
+
 /** One mesh of a model being shown: the game's own, and the one that draws its normals here. */
 interface Piece {
   of: THREE.Mesh;
@@ -224,6 +279,15 @@ export class HoloProjector {
   /** What the land was last drawn from, so a still frame draws it not at all. */
   private readonly landKey = new Float64Array(14);
   private landDirty = true;
+  /** The houses on it: a mesh for each of their two lists, the normals they are first drawn as, and the light those are made. */
+  private readonly houseScene = new THREE.Scene();
+  private readonly houseSeen: THREE.WebGLRenderTarget;
+  private readonly houseMat: THREE.ShaderMaterial;
+  private readonly houseLight: THREE.ShaderMaterial;
+  private readonly houseQuad = new THREE.Scene();
+  private readonly houseFrom = new THREE.Vector2();
+  private readonly houseMeshes = new Map<HouseSet, { mesh: THREE.Mesh; made: number; version: number }>();
+  private houseShown: THREE.Mesh | null = null;
   /** A hilt of ours, for a saber with no model of its own. */
   readonly hilt = new THREE.Group();
   /** Draws made this frame, for the console. */
@@ -297,6 +361,31 @@ export class HoloProjector {
     b.frustumCulled = false;
     b.renderOrder = 1;
     this.landScene.add(a, b);
+    // The houses: behind the land's own depth, so a hill hides what stands behind it.
+    const hide = new THREE.Mesh(geo, this.landFirst);
+    hide.frustumCulled = false;
+    hide.renderOrder = -1;
+    this.houseScene.add(hide);
+    this.houseSeen = new THREE.WebGLRenderTarget(WIDE, LAND_H, { depthBuffer: true, samples: 4, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false });
+    const H = this.landU;
+    this.houseMat = new THREE.ShaderMaterial({ uniforms: { at: H.at, from: { value: this.houseFrom }, reach: H.reach, lift: H.lift, base: H.base, rise: { value: HOUSE_RISE }, t: H.t, tear: H.tear, fade: H.fade }, vertexShader: HOUSE_VERT, fragmentShader: HOUSE_FRAG, side: THREE.DoubleSide, blending: THREE.NoBlending });
+    this.houseLight = new THREE.ShaderMaterial({
+      uniforms: { seen: { value: this.houseSeen.texture }, dot1: { value: new THREE.Vector2(1.1 / WIDE, 1.1 / LAND_H) }, area: { value: new THREE.Vector4(0, 0, 1, 1) }, lit: H.lit, ink: H.ink, dark: H.dark },
+      vertexShader: QUAD_VERT,
+      fragmentShader: HOUSE_LIGHT,
+      depthTest: false,
+      depthWrite: false,
+      transparent: true,
+      blending: THREE.CustomBlending,
+      blendEquation: THREE.AddEquation,
+      blendSrc: THREE.OneFactor,
+      blendDst: THREE.OneMinusSrcAlphaFactor,
+      blendSrcAlpha: THREE.OneFactor,
+      blendDstAlpha: THREE.OneMinusSrcAlphaFactor,
+    });
+    const over = new THREE.Mesh(quad.geometry, this.houseLight);
+    over.frustumCulled = false;
+    this.houseQuad.add(over);
     this.hilt.add(new THREE.Mesh(hiltShape(), new THREE.MeshStandardMaterial()));
     this.hilt.updateMatrixWorld(true);
     this.repaint();
@@ -314,10 +403,15 @@ export class HoloProjector {
   async warm(): Promise<void> {
     const probe = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), this.normals);
     this.holder.add(probe);
+    const house = new THREE.Mesh(houseGeometry(new Float32Array(12), new Int8Array(12), new Uint32Array([0, 1, 2])), this.houseMat);
+    house.frustumCulled = false;
+    this.houseScene.add(house);
     try {
       await this.gl.compileAsync(this.shotScene, this.shotCam);
       await this.gl.compileAsync(this.quadScene, this.quadCam);
       await this.gl.compileAsync(this.landScene, this.landCam);
+      await this.gl.compileAsync(this.houseScene, this.landCam);
+      await this.gl.compileAsync(this.houseQuad, this.quadCam);
       this.ready = true;
     } catch (e) {
       console.warn('the hologram projector could not build its programs; the display goes on without it', e);
@@ -325,6 +419,8 @@ export class HoloProjector {
     } finally {
       this.holder.remove(probe);
       probe.geometry.dispose();
+      this.houseScene.remove(house);
+      house.geometry.dispose();
     }
   }
 
@@ -338,9 +434,10 @@ export class HoloProjector {
    * The land seen as the plate is held. `most` is how strong the player has it, `tear` how hard you were just struck.
    * Nothing is drawn while nothing it is drawn from has moved far enough to show.
    */
-  drawLand(land: HoloLand, plate: Plate, x: number, z: number, heading: number, base: number, reach: number, most: number, t: number, tear: number): void {
+  drawLand(land: HoloLand, plate: Plate, x: number, z: number, heading: number, base: number, reach: number, most: number, t: number, tear: number, houses: HoloHouses | null = null): void {
     if (this.failed || !land.version) return;
     if (land !== this.tallOf || land.version !== this.tallVersion) this.takeLand(land);
+    this.takeHouses(houses);
     const s = Math.sin(heading);
     const c = Math.cos(heading);
     // The plate's middle is some way ahead of you when you stand back from it.
@@ -385,12 +482,65 @@ export class HoloProjector {
     cam.position.set(0, Math.sin(a) * away, Math.cos(a) * away);
     cam.up.set(0, top ? 0 : 1, top ? -1 : 0);
     cam.lookAt(0, 0, 0);
+    const built = this.houseShown !== null;
+    if (built) {
+      this.gl.setRenderTarget(this.houseSeen);
+      this.gl.clear();
+      this.gl.render(this.houseScene, cam);
+      this.draws++;
+    }
     this.gl.setRenderTarget(null);
     this.gl.setViewport(0, SIDE + ROW, WIDE, LAND_H);
     this.gl.setScissor(0, SIDE + ROW, WIDE, LAND_H);
     this.gl.clear();
     this.gl.render(this.landScene, cam);
     this.draws++;
+    if (built) {
+      this.gl.render(this.houseQuad, this.quadCam);
+      this.draws++;
+    }
+  }
+
+  /** The houses as they now stand: the list being shown is the one drawn, its arrays handed to the card when it was filled. */
+  private takeHouses(houses: HoloHouses | null): void {
+    const s = houses?.shown ?? null;
+    const on = s !== null && s.version > 0 && s.corners > 0;
+    let mesh: THREE.Mesh | null = null;
+    if (on) {
+      let h = this.houseMeshes.get(s);
+      if (!h || h.made !== s.made) {
+        if (h) {
+          this.houseScene.remove(h.mesh);
+          h.mesh.geometry.dispose();
+        }
+        h = { mesh: new THREE.Mesh(houseGeometry(s.at, s.normal, s.index), this.houseMat), made: s.made, version: -1 };
+        h.mesh.frustumCulled = false;
+        h.mesh.visible = false;
+        this.houseScene.add(h.mesh);
+        this.houseMeshes.set(s, h);
+      }
+      if (h.version !== s.version) {
+        h.version = s.version;
+        const g = h.mesh.geometry;
+        for (const [a, n] of [[g.attributes.stand, s.points * 4], [g.attributes.face, s.points * 4], [g.index, s.corners]] as [THREE.BufferAttribute, number][]) {
+          a.clearUpdateRanges();
+          a.addUpdateRange(0, n);
+          a.needsUpdate = true;
+        }
+        g.setDrawRange(0, s.corners);
+        this.houseFrom.set(s.x0, s.z0);
+        this.landDirty = true;
+      }
+      mesh = h.mesh;
+    }
+    if (mesh === this.houseShown) return;
+    if (this.houseShown) this.houseShown.visible = false;
+    if (mesh && s) {
+      mesh.visible = true;
+      this.houseFrom.set(s.x0, s.z0);
+    }
+    this.houseShown = mesh;
+    this.landDirty = true;
   }
 
   private key(k: Float64Array, i: number, v: number): boolean {
@@ -618,12 +768,27 @@ export class HoloProjector {
 
   dispose(): void {
     this.seen.dispose();
+    this.houseSeen.dispose();
+    for (const h of this.houseMeshes.values()) h.mesh.geometry.dispose();
     this.tall?.dispose();
     this.gl.dispose();
   }
 }
 
 const NOTHING = new THREE.BufferGeometry();
+/** How much taller than it is a house is drawn: as it stands. */
+const HOUSE_RISE = 1;
+
+/** The houses' one long list as a geometry. (Its `position` is the same numbers, which three asks every geometry for.) */
+function houseGeometry(stand: Float32Array, face: Int8Array, index: Uint32Array): THREE.BufferGeometry {
+  const g = new THREE.BufferGeometry();
+  const at = new THREE.BufferAttribute(stand, 4);
+  g.setAttribute('position', at);
+  g.setAttribute('stand', at);
+  g.setAttribute('face', new THREE.BufferAttribute(face, 4, true));
+  g.setIndex(new THREE.BufferAttribute(index, 1));
+  return g;
+}
 
 function blank(root: THREE.Object3D): Known {
   return { root, group: new THREE.Group(), pieces: [], up: 0, mid: new THREE.Vector3(), r: 1, long: new THREE.Vector3(0, 0, 1), looked: -1, sign: 0 };

@@ -370,7 +370,8 @@ export function gunTypeFor(def: WeaponDef | null, cls: WeaponClass | 'pistol' | 
   if (/bowcaster/.test(s)) return 'bowcaster';
   if (/flechette|scatter|spray|fwg5|shotgun/.test(s)) return 'flechette';
   if (/disruptor|sniper|dlt20|dxr6|laser/.test(s)) return 'disruptor';
-  if (/ion|demp|stun|electric|shock/.test(s)) return 'demp2';
+  // ("ion" as a word of its own: a Retaliation and a Retribution are plain blasters.)
+  if (/(^|_)ion(_|$)|demp|stun|electric|shock/.test(s)) return 'demp2';
   if (/sonic/.test(s)) return 'sonic';
   if (/launcher|rocket|missile/.test(s)) return 'rocket';
   if (/concussion|pulse|particle_beam|cannon/.test(s)) return 'concussion';
