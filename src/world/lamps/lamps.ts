@@ -56,7 +56,7 @@ const AIR_EACH = 4;
 const AIR_EASE = 2;
 
 /** A lamp's columns and the numbers of each: what moves together as a lamp's place among the others changes (`move`), and widens together (`grow`). */
-const COLUMNS = [['at', 3], ['hue', 3], ['glass', 1], ['power', 1], ['day', 1], ['blink', 1], ['burns', 1], ['rise', 1], ['airy', 1], ['shines', 1], ['seed', 1], ['thick', 1], ['asked', 1]] as const;
+const COLUMNS = [['at', 3], ['hue', 3], ['glass', 1], ['power', 1], ['day', 1], ['blink', 1], ['burns', 1], ['rise', 1], ['airy', 1], ['shines', 1], ['cell', 1], ['seed', 1], ['thick', 1], ['asked', 1]] as const;
 
 export class Lamps {
   /** How many lamps the world has. */
@@ -80,6 +80,8 @@ export class Lamps {
   airy = new Float32Array(0);
   /** 1 where its model has glass of its own that shines while it burns. */
   shines = new Uint8Array(0);
+  /** The room of its building it stands in, or 0 out of doors and where nobody knows. */
+  cell = new Uint16Array(0);
   /** Its own number, 0 to 1, the same every time the same lamp stands. */
   seed = new Float32Array(0);
   /** How thick the haze is where it stands, extinction per km, and what was last found for it; under nought until it is asked for. */
@@ -105,6 +107,8 @@ export class Lamps {
   air: ArrayLike<number> | null = null;
   /** How thick the haze is at a place, by the haze's own rules (`hazeThick` of `sky/air/murkNodes.ts`), handed in since they stand with what the card is told; null where nothing draws any. */
   hazeThick: HazeThick | null = null;
+  /** Whether the eye is known to see nothing of the room a lamp's carrier stands in (`PortalRenderer.roomUnseen`): such a lamp is not there for it. */
+  unseen: ((carrier: { readonly host?: object }, cell: number) => boolean) | null = null;
   /** Night for good, as in space. */
   dark = false;
 
@@ -126,9 +130,9 @@ export class Lamps {
   /**
    * A lamp put in, carried by `owner`: its look, its effect's foot in the game's frame, its glass's radius, whether its model has glass of
    * its own that shines, and whether it stands in a building's rooms, where no sun comes and no haze is drawn. An editor's light says its own
-   * colour and brightness.
+   * colour and brightness, and a lamp in a room whose number is known says it.
    */
-  put(owner: object, look: LampLook, x: number, y: number, z: number, glass: number, shines: boolean, indoors: boolean, power = 1): void {
+  put(owner: object, look: LampLook, x: number, y: number, z: number, glass: number, shines: boolean, indoors: boolean, power = 1, cell = 0): void {
     if (this.count === this.glass.length) this.grow();
     const i = this.count++;
     const flame = look.flame;
@@ -148,6 +152,7 @@ export class Lamps {
     this.airy[i] = indoors || look.blink > 0 ? 0 : 1;
     // A street lamp's glass goes by the street's hour, so one in a room is given the light that burns on; a flame and a house's shade are always there to be seen.
     this.shines[i] = flame || look.lit || (shines && !indoors) ? 1 : 0;
+    this.cell[i] = indoors ? cell : 0;
     this.seed[i] = placeSeed(x, y, z);
     this.thick[i] = -1;
     this.fresh = true;
@@ -213,7 +218,7 @@ export class Lamps {
     if (n === 0) return;
     this.airAt(n);
 
-    const { at, weight, power, day, blink } = this;
+    const { at, weight, power, day, blink, cell, owners, unseen } = this;
     const ex = show.eye[0];
     const ey = show.eye[1];
     const ez = show.eye[2];
@@ -229,6 +234,7 @@ export class Lamps {
       // Nought at the end of the range, so that one coming into it moves nobody.
       const w = (1 / (x * x + y * y + z * z + NEAR_M * NEAR_M) - farthest) * power[i] * (blink[i] === 0 ? 1 : BLINK_WEIGHT);
       if (!(w > 0)) continue;
+      if (cell[i] !== 0 && unseen !== null && unseen(owners[i]!, cell[i])) continue;
       weight[i] = w;
       wanted++;
     }

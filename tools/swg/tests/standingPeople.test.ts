@@ -957,7 +957,7 @@ function memory(own: Record<string, number>, sharers: string[] = [], piece = 0) 
   ok(/m\.setAirless\(m\.perched \|\| \(held\.cell !== null && !\(this\.deps\.cellSolid\?\.\(held\.cell\) \?\? true\)\) \|\| \(held\.cell === null && this\.groundWaits\(m\)\)\);/.test(manager), "the manager asks every frame whether a body's room has collision under it, or it is held perched, or out of doors its ground is still to come");
   // The mobiles' deps are the ones whose room falls back on nothing; the fighters' still fall back on
   // the player's, since a fighter is stood beside the player.
-  ok(/cellAt: \(p, room\) => \(room !== undefined \? this\.layoutStream\?\.buildingWithRoom\(p, room\) : null\) \?\? this\.layoutStream\?\.buildingAt\(p\) \?\? null,[\s\S]{0,700}cellSolid: \(state\) => this\.layoutStream\?\.cellsSolid\(state\) \?\? true,/.test(worldSrc), "the world answers it from the streamer's own colliders, a body stood with the data's own room takes that room, and one stood where no room holds it is in no room, never in the player's");
+  ok(/cellAt: \(p, room\) => \(room !== undefined \? this\.layoutStream\?\.buildingWithRoom\(p, room\) : null\) \?\? this\.layoutStream\?\.buildingAt\(p, true\) \?\? null,[\s\S]{0,700}cellSolid: \(state\) => this\.layoutStream\?\.cellsSolid\(state\) \?\? true,/.test(worldSrc), "the world answers it from the streamer's own colliders, a body stood with the data's own room takes that room, and one stood where no room holds it is in no room, never in the player's");
   ok(/held\.cell = this\.deps\.cellAt\(m\.pos, opts\.room\);/.test(manager), "and the manager seeds a body's cell from the room it was stood with");
   ok((mobile.match(/if \(this\.airless\) holdAir\(this\.body\);/g) ?? []).length >= 2, 'a body in such a room is held after everything else that writes a velocity, alive and dead');
   ok(/if \(airless\) holdAir\(this\.body\);\s*else this\.body\.setGravityScale\(gravityFor\(false, this\.swimming, this\.flyer, this\.dead\), true\);/.test(mobile), 'and takes the gravity the rule gives when its floor comes back');
@@ -1390,7 +1390,7 @@ function memory(own: Record<string, number>, sharers: string[] = [], piece = 0) 
   // has a bar.
   const building = (x: number, z: number, yaw: number, cells: RoomBuilding['model']['def']['cells']): RoomBuilding & { name: string } => {
     const m = new THREE.Matrix4().compose(new THREE.Vector3(x, 0, z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw), new THREE.Vector3(1, 1, 1));
-    return { name: `at ${x},${z}`, x, z, radius: 30, inverse: m.clone().invert(), model: { def: { cells } } };
+    return { name: `at ${x},${z}`, x, z, roomReach: 30, inverse: m.clone().invert(), model: { def: { cells } } };
   };
   const cells = [
     { index: 0, bounds: { min: [-30, -1, -30], max: [30, 10, 30] } },

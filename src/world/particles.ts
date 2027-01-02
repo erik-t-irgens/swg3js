@@ -212,6 +212,12 @@ export interface EffectHandle {
    * than the effect does: the small fire of a camp is a torch on a pole. Absent is the effect's own (`lampOf`).
    */
   burns?: number;
+  /**
+   * What carries an effect that stands in a building's rooms, and the room, written by whoever placed it: what `ParticleEffects.unseen` is asked
+   * by. Absent, or room nought, is drawn wherever it stands.
+   */
+  carrier?: { readonly host?: object };
+  cell?: number;
 }
 
 /**
@@ -1181,6 +1187,8 @@ export class ParticleEffects {
   heightAt: ((x: number, z: number) => number) | null = null;
   /** What the world's sound does with these effects; null when the game has no mixer (a test, a preview). */
   sounds: EffectSounds | null = null;
+  /** Whether the eye is known to see nothing of the room an effect's carrier stands in (`PortalRenderer.roomUnseen`); null draws every effect wherever it stands. */
+  unseen: ((carrier: { readonly host?: object }, cell: number) => boolean) | null = null;
   /** The sounds each playing effect's emitters name; only effects that name one are in it. */
   private readonly effectSounds = new Map<EffectHandle, string[]>();
   /** Effects whose loops are running, so `move` is called for those and nothing else. */
@@ -1458,6 +1466,10 @@ export class ParticleEffects {
     // `sound` is carried down with the frame and the building: an effect whose owner asked for
     // silence (the weather's channels) must not be given a voice by something its particles spawn.
     const handle = this.start({ file, matrix: matrix.clone(), contained: parent.contained, transient: true, frame: parent.frame, rateScale: 1, depth, sound: parent.sound, ...(parent.reach ? { reach: parent.reach } : {}) });
+    if (parent.carrier !== undefined) {
+      handle.carrier = parent.carrier;
+      handle.cell = parent.cell;
+    }
     this.children.add(handle);
     return handle;
   }
@@ -1769,6 +1781,8 @@ export class ParticleEffects {
         this.effectSounds.delete(handle);
         continue;
       }
+      // In a room that shows through none of its building's ways out: it plays on, and is not drawn.
+      if (handle.carrier !== undefined && this.unseen !== null && this.unseen(handle.carrier, handle.cell ?? 0)) continue;
       for (const e of inst.emitters) {
         // A mesh particle draws its model rather than a billboard: queued into that model's own batch
         // and filled below. A pack converted before the models were read has no `file` and draws

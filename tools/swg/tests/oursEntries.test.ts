@@ -355,8 +355,6 @@ try {
     ) as { rows: Record<string, any>[]; key: string; broken?: string };
     const exhibits = oursExhibits(oursRowsOf(withRooms, 'gallery')) as { id: string; appearance: string; label: string; lookOnly?: boolean }[];
     ok(exhibits.map((e) => `${e.id}:${e.appearance}:${e.lookOnly ?? false}`).join() === 'ours_test_house:appearance/test_house.pob:false,ours_test_tower:appearance/test_tower.pob:true', 'the gallery stands a house and a building of ours from their own files, under ids of ours, the building there only to be looked at');
-    const loose = (oursExhibits([...oursRowsOf(table, 'gallery'), { appearance: 'appearance/thm_corl_skyskraper_s03.pob', menu: 'house', name: 'TEST kept', like: 'small_house_deed' }]) as { label: string; appearance: string; lookOnly?: boolean; looseDoorways?: boolean }[]).filter((e) => e.looseDoorways);
-    ok(loose.length === 13 && loose.every((e) => e.appearance.includes('thm_corl_')) && !loose.find((e) => e.label === 'TEST kept')!.lookOnly && !exhibits.some((e) => 'looseDoorways' in e), "Coronet's twelve are marked for the doorways cut wider than their walls' openings, one of them offered as a house one day too, and no other building is");
     const convert = (template: string) => ({ model: template, radius: 5, height: 10 });
     const deps = (ours: unknown[]) => ({ convert, templates: () => [], interiors: () => [{ template: 'object/building/test/shared_test_hall.iff', appearance: 'appearance/test_hall.pob', label: 'TEST hall' }], ours: () => ours });
     const without = buildGallery({ only: ['interiors'] }, deps([])) as { sections: { id: string }[]; objects: unknown[] };
@@ -580,11 +578,10 @@ try {
   const gallery = read('gallery/manifest.json');
   if (!withTable(gallery, 'gallery')) console.log('note: the gallery on disk was not converted with this table; its check is skipped');
   else {
-    const layout = gallery!.categories.layout as { id: string; lookOnly?: boolean; looseDoorways?: boolean; cells?: unknown[] }[];
+    const layout = gallery!.categories.layout as { id: string; lookOnly?: boolean; cells?: unknown[] }[];
     const here = oursRowsOf(table, 'gallery').map((r) => ({ r, d: layout.find((d) => d.id === oursId(r)) }));
     ok((here.every((x) => !!x.d) || Number(gallery!.ours?.missing ?? 0) > 0) && here.every((x) => !x.d || ((x.d.cells?.length ?? 0) > 1 && (x.d.lookOnly === true) === (x.r.menu === 'building'))), `the gallery stands every house and building of ours, each with rooms, and marks the buildings as only looked at (${here.filter((x) => x.d).length} of ${here.length})`);
-    ok(layout.every((d) => (!d.lookOnly && !d.looseDoorways) || d.id.startsWith('ours_')), "and marks none of the game's own so");
-    ok(layout.every((d) => (d.looseDoorways === true) === d.id.startsWith('ours_thm_corl_')), "and Coronet's twelve, and no other, for their wide doorways");
+    ok(layout.every((d) => !d.lookOnly || d.id.startsWith('ours_')), "and marks none of the game's own so");
   }
   const deeds = read('deeds.json');
   if (!withTable(deeds, 'deeds')) console.log('note: the deeds on disk were not converted with this table; their check is skipped');

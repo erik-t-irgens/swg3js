@@ -5,7 +5,7 @@
 // Run: node tools/swg/tests/lamps.test.ts
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { CRATE, THREE, boxGeo, loadedOf, makeStreamer, type SnapshotObject } from './streamHarness.ts';
+import { CRATE, HALL, THREE, boxGeo, loadedOf, makeStreamer, type SnapshotObject } from './streamHarness.ts';
 import { DUSK_DEG, LAMP_ROW, Lamps } from '../../../src/world/lamps/lamps.ts';
 import { burnAsk, burnIn, BURNS, placeSeed } from '../../../src/world/lightFlicker.ts';
 import { BLINKS, BLINK_POINTS, BLINK_SECONDS, drawnByLamps, glassOf, glassShines, lampOf } from '../../../src/world/lamps/lampEffects.ts';
@@ -360,6 +360,41 @@ const rolls = (seed: number) => () => {
   ok(l.count === 0, 'the streamer going takes every one it told of');
 }
 
+// ---- A lamp in a room nobody sees. ----
+{
+  const POST = { id: 'post', file: 'post.glb', bounds: { min: [-0.5, 0, -0.5], max: [0.5, 4, 0.5] }, triangles: 12, effects: [{ file: 'p/fx_pt_light_indoor_glow.json', transform: [1, 0, 0, 0, 0, 1, 0, 3, 0, 0, 1, 0] }, { file: 'p/fx_pt_fire_small.json' }] };
+  const thing = (template: string, id: string, x: number, z: number, more: object = {}): SnapshotObject => ({ template, model: id, x: -x, y: 0, z, q: [1, 0, 0, 0], radius: 3, ...more });
+  const fx: { file: string; contained: boolean; carrier?: { host?: object }; cell?: number }[] = [];
+  const h = await makeStreamer([thing('object/building/hall', 'hall', 40, 30), thing('object/lamp', 'post', 38, 28, { contained: true, in: 0, cell: 1 }), thing('object/lamp', 'post', 70, 30)], {
+    defs: [HALL, POST] as never,
+    models: { hall: loadedOf(HALL, [{ geometry: boxGeo(20, 8, 20, 0), cell: 0 }, { geometry: boxGeo(18, 6, 18, 0), cell: 1 }]), post: loadedOf(POST, [{ geometry: boxGeo(1, 4, 1, 0), cell: -1 }]) },
+    effects: { place: (file, _m, contained) => fx[fx.push({ file, contained }) - 1], remove: () => undefined },
+  });
+  const l = new Lamps();
+  h.stream.tellLamps(l);
+  const house = h.s.objects.find((o: { model: string }) => o.model === 'hall');
+  const asked: string[] = [];
+  let hidden = true;
+  l.unseen = (carrier, cell) => {
+    asked.push(`${carrier.host === house}:${cell}`);
+    return hidden;
+  };
+  l.show.eye.set([50, 2, 50]);
+  l.dark = true;
+  l.step();
+  const away = [strengthAt(l, 38, 3, 28), strengthAt(l, 70, 3, 30), l.wanted];
+  ok(asked.join() === 'true:1' && away[0] === 0 && away[1] > 0 && away[2] === 1, 'a lamp in a room is asked for by its house and its room, and is not there, nor counted, while nobody sees that room; one in the street is not asked about');
+  hidden = false;
+  l.step();
+  ok(strengthAt(l, 38, 3, 28) > 0 && l.wanted === 2, 'it is there as soon as the room is');
+  l.drop(h.s.objects.find((o: { model: string; contained?: boolean }) => o.model === 'post' && o.contained));
+  ok(l.count === 1 && l.cell[0] === 0, 'and its room goes with it when it goes');
+  // Its fire, which the effects draw, is told the same.
+  await h.settle({ x: 0, z: 0 }, 4);
+  ok(fx.length === 2 && fx.filter((f) => f.carrier?.host === house && f.cell === 1).length === 1 && fx.filter((f) => f.carrier === undefined).length === 1, 'a flame in the room is told whose room and which, the one in the street neither');
+  h.stream.dispose();
+}
+
 // ---- The editor's lights outdoors, and what hangs on a row. ----
 {
   const l = new Lamps();
@@ -540,6 +575,7 @@ const rolls = (seed: number) => () => {
   ok(text.split('this.layoutStream.tellLamps(this.lamps);').length === 3 && text.split('new LayoutStreamer(').length === 3, 'both streamers the world makes are told of the record');
   ok(text.split('this.putLamp(').length === 3 && at('this.putLamp(stood, file, matrix, false, 1) !== ') > 0 && at('this.lamps.drop(stood);') > 0 && text.split('lampOf(').length === 2, "what hangs on a row and what a nest or a camp stands go into the record through one door, and a nest's goes with it");
   ok(at('this.stepLamps(dt, camPos);') > at('perf.end(SEC.sky);'), 'the lamps step after the frame has its sun and its air');
+  ok(/  attachCamera\([^\n]*\{\n    this\.portals = portals;\n    this\.lamps\.unseen = this\.roomUnseen;\n/.test(text), 'and ask the portal renderer, as soon as there is one, which rooms nobody sees');
   ok(text.split('this.outdoorLightsStale = true;').length === 3 && at('    this.lamps.clear();') > 0, "the editor's lights are laid again when their file lands or is left, and a world left leaves no lamp");
   ok(Object.keys(LAMP_RANGE).every((k) => { const [lo, hi] = LAMP_RANGE[k as keyof typeof LAMP_RANGE]; const v = START[k as keyof typeof START]; return v >= lo && v <= hi; }), 'every slider starts inside its range');
 }

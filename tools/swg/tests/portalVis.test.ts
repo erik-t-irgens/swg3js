@@ -105,7 +105,7 @@ function buildingOf(def: Def, x: number, y: number, z: number, yaw: number): Tes
   }
   const mid = world.map((vs) => vs.reduce((a, v) => a.add(v), new THREE.Vector3()).multiplyScalar(1 / Math.max(1, vs.length)));
   const rad = world.map((vs, k) => vs.reduce((m, v) => Math.max(m, v.distanceTo(mid[k])), 0));
-  return { model: { portals, def }, matrix, inverse: matrix.clone().invert(), x, z, radius, def, world, adj, exits: [...exits].sort((a, c) => a - c), mid, rad };
+  return { model: { portals, def }, matrix, inverse: matrix.clone().invert(), x, z, radius, roomReach: radius, def, world, adj, exits: [...exits].sort((a, c) => a - c), mid, rad };
 }
 
 /** Whether a point in the building's frame lies in any room's box (the boxes as stored, corners either way round). */

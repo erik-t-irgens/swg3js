@@ -31,7 +31,8 @@ import { boxDistance, floorAt, footprintOf, gameX, gameZ, hostRadiusOf, hostReac
 // than keeping a second copy.
 import { namedCellIndex } from './cloning.ts';
 import { arrivalBuilding } from './arrival.ts';
-import { buildingWithRoomIn } from './roomOf.ts';
+import { buildingWithRoomIn, roomReachOf } from './roomOf.ts';
+import { HEAD_ROOM, insideRoom } from './roomFaces.ts';
 import { LevelGroup } from './levelGroup.ts';
 import type { ShadowBatches, TierBatch } from './shadowBatches.ts';
 import { LOD_LEVEL_TUNE, sweepDue } from './lodLevels.ts';
@@ -508,6 +509,8 @@ export interface Building {
   x: number;
   z: number;
   radius: number;
+  /** How far its rooms reach from where it stands (`roomReachOf`): what a place is measured against to ask whether one of them holds it. */
+  roomReach: number;
   matrix: THREE.Matrix4;
   inverse: THREE.Matrix4;
   /**
@@ -3729,12 +3732,12 @@ export class LayoutStreamer {
   private standLamps(p: PlacedObject, def: PackModelDef | null = this.defOf(p.model, p.pack) ?? null): void {
     if (!this.lamps || isToolOnly(p.template)) return;
     if (def?.particle) this.standLamp(p, def.file, undefined, p.contained);
-    else for (const fx of def?.effects ?? NO_EFFECTS) this.standLamp(p, fx.file, fx.transform, p.contained || (fx.cell ?? 0) > 0);
+    else for (const fx of def?.effects ?? NO_EFFECTS) this.standLamp(p, fx.file, fx.transform, p.contained || (fx.cell ?? 0) > 0, fx.cell);
     for (const fx of this.templateEffects(p.effectsOf ?? p.template, p.pack)) this.standLamp(p, fx.file, fx.transform, p.contained);
   }
 
   /** One of them, in its glass by the foot of its effect (`placeFx`, `glassAt`), its glass as large as the thing's scale makes it. */
-  private standLamp(p: PlacedObject, file: string, transform: number[] | undefined, indoors: boolean): void {
+  private standLamp(p: PlacedObject, file: string, transform: number[] | undefined, indoors: boolean, cell = p.cell): void {
     const look = lampOf(file, p.model);
     if (!look) return;
     tmpM.compose(tmpV.set(p.x, p.y, p.z), p.q, p.scale ?? ONE);
@@ -3744,14 +3747,21 @@ export class LayoutStreamer {
     tmpV.y += g[1];
     tmpV.z += g[2];
     tmpV.applyMatrix4(tmpM);
-    this.lamps!.put(p, look, tmpV.x, tmpV.y, tmpV.z, glassOf(p.model, look) * (p.scale ? Math.cbrt(p.scale.x * p.scale.y * p.scale.z) : 1), glassShines(p.model, look), indoors);
+    this.lamps!.put(p, look, tmpV.x, tmpV.y, tmpV.z, glassOf(p.model, look) * (p.scale ? Math.cbrt(p.scale.x * p.scale.y * p.scale.z) : 1), glassShines(p.model, look), indoors, 1, cell);
   }
 
-  /** An effect begun for the thing that carries it. A fire is told what burns, since the thing says it better than the effect: the same small fire is a torch on a pole (`lampOf`). */
-  private startFx(p: PlacedObject, file: string, m: THREE.Matrix4, contained: boolean): EffectHandle {
+  /**
+   * An effect begun for the thing that carries it. A fire is told what burns, since the thing says it better than the effect: the same small fire is a
+   * torch on a pole (`lampOf`). One in a building's rooms is told whose and which, where the file says: a building's own by the effect, a thing's by the thing.
+   */
+  private startFx(p: PlacedObject, file: string, m: THREE.Matrix4, contained: boolean, cell = p.cell ?? 0): EffectHandle {
     const h = this.effects!.place(file, m, contained);
     const burns = lampOf(file, p.model)?.burns;
     if (burns) h.burns = burns;
+    if (contained && cell > 0) {
+      h.carrier = p;
+      h.cell = cell;
+    }
     return h;
   }
 
@@ -4007,9 +4017,9 @@ export class LayoutStreamer {
     // An effect placed for a copy; a folded row's kept with what places it again (`showInPlace`), and any other copy's for
     // the same (Map-maker II's twelfth wave: the world's own object hidden live). A lamp's flat picture never is: its light is
     // drawn out of the world's record of lamps (`standLamps`).
-    const placeFx = (p: PlacedObject, file: string, m: THREE.Matrix4, contained: boolean): void => {
+    const placeFx = (p: PlacedObject, file: string, m: THREE.Matrix4, contained: boolean, cell?: number): void => {
       if (drawnByLamps(file)) return;
-      const h = this.startFx(p, file, m, contained);
+      const h = this.startFx(p, file, m, contained, cell);
       effects.push(h);
       if (p.folded) foldRec(p).fx.push({ file, m: m.clone(), contained, h });
       else madeOf(p).fx.push({ file, m: m.clone(), contained, h });
@@ -4031,7 +4041,7 @@ export class LayoutStreamer {
       if (this.effects && model.def.effects?.length) {
         for (const p of list) {
           tmpM.compose(tmpV.set(p.x, p.y, p.z), p.q, p.scale ?? ONE);
-          for (const fx of model.def.effects) placeFx(p, this.effectFile(model.def, fx.file), scaleFree(localFx.multiplyMatrices(tmpM, mirroredTransform(fx.transform, localFx)), p.scale), p.contained || (fx.cell ?? 0) > 0);
+          for (const fx of model.def.effects) placeFx(p, this.effectFile(model.def, fx.file), scaleFree(localFx.multiplyMatrices(tmpM, mirroredTransform(fx.transform, localFx)), p.scale), p.contained || (fx.cell ?? 0) > 0, fx.cell);
         }
       }
       // And what each placed copy's client data hangs on it, which differs between templates that
@@ -4049,7 +4059,7 @@ export class LayoutStreamer {
       const built: (Building | null)[] = list.map((p) => {
         if (!isBuilding || p.contained) return null;
         const matrix = new THREE.Matrix4().compose(tmpV.set(p.x, p.y, p.z), p.q, ONE);
-        const b: Building = { model, template: p.template, x: p.x, z: p.z, radius: model.radius, matrix, inverse: matrix.clone().invert(), interior: [], interiorBuilt: false, object: p, furniture: this.furnitureList(p) };
+        const b: Building = { model, template: p.template, x: p.x, z: p.z, radius: model.radius, roomReach: roomReachOf(model.radius, model.def.cells), matrix, inverse: matrix.clone().invert(), interior: [], interiorBuilt: false, object: p, furniture: this.furnitureList(p) };
         buildings.push(b);
         this.buildings.add(b);
         if (p.folded) foldRec(p).building = b;
@@ -4465,7 +4475,7 @@ export class LayoutStreamer {
     tmpM.compose(tmpV.set(p.x, p.y, p.z), p.q, scale);
     if (this.effects && model.def.effects?.length) {
       const localFx = new THREE.Matrix4();
-      for (const fx of model.def.effects) if (!drawnByLamps(fx.file)) rec.effects.push(this.startFx(p, this.effectFile(model.def, fx.file), scaleFree(localFx.multiplyMatrices(tmpM, mirroredTransform(fx.transform, localFx)), p.scale), (fx.cell ?? 0) > 0));
+      for (const fx of model.def.effects) if (!drawnByLamps(fx.file)) rec.effects.push(this.startFx(p, this.effectFile(model.def, fx.file), scaleFree(localFx.multiplyMatrices(tmpM, mirroredTransform(fx.transform, localFx)), p.scale), (fx.cell ?? 0) > 0, fx.cell));
     }
     // A thing put down in play carries what its own template's client data hangs on it: a brazier from
     // the Props tab burns, a server-placed torch among the fittings flames.
@@ -4478,7 +4488,7 @@ export class LayoutStreamer {
     let building: Building | null = null;
     if (model.interiorBoxes.length > 0) {
       const matrix = new THREE.Matrix4().compose(tmpV.set(p.x, p.y, p.z), p.q, ONE);
-      building = { model, template: p.template, x: p.x, z: p.z, radius: model.radius, matrix, inverse: matrix.clone().invert(), interior: [], interiorBuilt: false, object: p, furniture: this.furnitureList(p) };
+      building = { model, template: p.template, x: p.x, z: p.z, radius: model.radius, roomReach: roomReachOf(model.radius, model.def.cells), matrix, inverse: matrix.clone().invert(), interior: [], interiorBuilt: false, object: p, furniture: this.furnitureList(p) };
       loaded.buildings.push(building);
       this.buildings.add(building);
       rec.building = building;
@@ -5490,7 +5500,7 @@ export class LayoutStreamer {
       return state;
     }
     for (const b of this.buildings) {
-      if (Math.abs(b.x - pos.x) > b.radius + 4 || Math.abs(b.z - pos.z) > b.radius + 4) continue;
+      if (Math.abs(b.x - pos.x) > b.roomReach + 4 || Math.abs(b.z - pos.z) > b.roomReach + 4) continue;
       localA.copy(prev).setY(prev.y + lift).applyMatrix4(b.inverse);
       localB.copy(pos).setY(pos.y + lift).applyMatrix4(b.inverse);
       for (const portal of b.model.portals) {
@@ -5691,14 +5701,19 @@ export class LayoutStreamer {
     return null;
   }
 
-  /** The building and cell holding a world point, for a player put there without walking in (a teleport), or null. */
-  buildingAt(pos: THREE.Vector3): CellState | null {
+  /** The building and cell holding a world point, for a player put there without walking in (a teleport), or null; `within` and `head` as `cellAt` has them. */
+  buildingAt(pos: THREE.Vector3, within = false, head = 0): CellState | null {
     for (const b of this.buildings) {
-      if (Math.abs(b.x - pos.x) > b.radius + 4 || Math.abs(b.z - pos.z) > b.radius + 4) continue;
-      const cell = this.cellAt(b, pos);
+      if (Math.abs(b.x - pos.x) > b.roomReach + 4 || Math.abs(b.z - pos.z) > b.roomReach + 4) continue;
+      const cell = this.cellAt(b, pos, within, head);
       if (cell > 0) return { building: b, cell };
     }
     return null;
+  }
+
+  /** The same for a body or a hull put down in the open air of wherever it is, which needs some of it over its feet (`HEAD_ROOM`). */
+  bodyIn(pos: THREE.Vector3): CellState | null {
+    return this.buildingAt(pos, false, HEAD_ROOM);
   }
 
   /**
@@ -5725,7 +5740,7 @@ export class LayoutStreamer {
    */
   indoorsAt(pos: THREE.Vector3): boolean {
     for (const b of this.buildings) {
-      if (Math.abs(b.x - pos.x) > b.radius + 4 || Math.abs(b.z - pos.z) > b.radius + 4) continue;
+      if (Math.abs(b.x - pos.x) > b.roomReach + 4 || Math.abs(b.z - pos.z) > b.roomReach + 4) continue;
       if (this.cellAt(b, pos) > 0) return true;
     }
     return false;
@@ -5746,7 +5761,7 @@ export class LayoutStreamer {
     out.byBox = false;
     let bestVolume = Infinity;
     for (const b of this.buildings) {
-      if (Math.abs(b.x - pos.x) > b.radius + 4 || Math.abs(b.z - pos.z) > b.radius + 4) continue;
+      if (Math.abs(b.x - pos.x) > b.roomReach + 4 || Math.abs(b.z - pos.z) > b.roomReach + 4) continue;
       const cells = b.model.def.cells;
       if (!cells) continue;
       localA.copy(pos).applyMatrix4(b.inverse);
@@ -5776,23 +5791,34 @@ export class LayoutStreamer {
     return out;
   }
 
-  /** The cell of a building whose bounds hold a world point (smallest first), or 0 for none. */
-  cellAt(b: Building, pos: THREE.Vector3): number {
+  /**
+   * The room of a building a world point is in (the smallest, where several are), or 0 for none. A room's box reaches over the ground beside it and over its
+   * roof, where nothing of it would hold anybody up, so a room is asked itself whether it is (`insideRoom`). `within` is for whoever knows
+   * that the point is in the building, a piece of its furniture or somebody the data stands in it: where no room owns to it, the smallest box still
+   * answers. `head` is how much air the asker needs over the point. Makes nothing past the first ask of a room.
+   */
+  cellAt(b: Building, pos: THREE.Vector3, within = false, head = 0): number {
     localA.copy(pos).applyMatrix4(b.inverse);
     let best = 0;
     let bestVolume = Infinity;
+    let box = 0;
+    let boxVolume = Infinity;
     for (const c of b.model.def.cells ?? []) {
       if (c.index === 0) continue;
       const [x0, y0, z0] = c.bounds.min;
       const [x1, y1, z1] = c.bounds.max;
       if (localA.x < x0 - 0.5 || localA.x > x1 + 0.5 || localA.y < y0 - 0.5 || localA.y > y1 + 0.5 || localA.z < z0 - 0.5 || localA.z > z1 + 0.5) continue;
       const v = (x1 - x0) * (y1 - y0) * (z1 - z0);
-      if (v < bestVolume) {
+      if (v < boxVolume) {
+        boxVolume = v;
+        box = c.index;
+      }
+      if (v < bestVolume && insideRoom(b.model, c.index, localA, head)) {
         bestVolume = v;
         best = c.index;
       }
     }
-    return best;
+    return best === 0 && within ? box : best;
   }
 
   get status(): string {
