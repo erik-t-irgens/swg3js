@@ -41,7 +41,7 @@ function pod(k: RaceNumber, label: string, min: number, max: number, step: numbe
 }
 
 /** A number of a pod's pieces or of the close view behind them, set through `tuneGrip` as `race({ numbers })` sets it. */
-const PIECES = { parts: PARTS_TUNE, flight: FLIGHT_TUNE, rise: POD_RISE, view: CLOSE_VIEW.pod };
+const PIECES = { parts: PARTS_TUNE, flight: FLIGHT_TUNE, rise: POD_RISE, view: CLOSE_VIEW.pod, rideView: CLOSE_VIEW.bike };
 function piece(of: keyof typeof PIECES, k: string, label: string, min: number, max: number, step: number, unit: string, note: string, text?: (v: number) => string): NumberDial {
   const t = PIECES[of] as Record<string, number>;
   return { kind: 'number', key: `numbers.${of}.${k}`, label, note, min, max, step, unit, get: () => t[k], set: (v) => tuneGrip({ [of]: { [k]: v } }), text };
@@ -96,6 +96,16 @@ const RACE_GROUPS: DialGroup[] = [
       rule('slide', 'Slide (Space)', 1, 10, 0.1, '×', 'How much more it drifts while Space is held.'),
       pod('bankMax', 'Bank', 0, 80, 1, '°', 'How far it rolls into a turn.'),
       pod('leanMax', 'Lean (Z, V)', 0, 85, 1, '°', 'How far Z and V lean it onto its side.'),
+    ],
+  },
+  {
+    title: 'The view behind you',
+    note: 'Seen from behind (chase: close). The wheel moves it nearer and further in play; these are where it stands by itself.',
+    dials: [
+      piece('rideView', 'behind', 'Bikes and speeders: how far behind', 2, 20, 0.1, 'm', 'A longer speeder adds its own length to it.'),
+      piece('rideView', 'over', 'Bikes and speeders: how high', 0.3, 10, 0.1, 'm', 'How high the view stands over the underside of the one you ride.'),
+      piece('view', 'behind', 'Pods: how far behind', 6, 40, 0.5, 'm', 'From the pod\'s middle, for a pod as long as Anakin\'s; one with a longer tail is seen from as far behind its tail.'),
+      piece('view', 'over', 'Pods: how high', 0.5, 16, 0.1, 'm', 'Over its underside, before it goes up with a high cockpit.'),
     ],
   },
   {

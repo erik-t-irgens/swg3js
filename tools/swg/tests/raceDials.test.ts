@@ -102,7 +102,7 @@ function fieldOf(set: DialSet, key: string): unknown {
     return (TRACK_TUNE as unknown as Record<string, unknown>)[p[1]];
   }
   if (p[0] === 'tune') return (RACE_TUNE as unknown as Record<string, unknown>)[p[1]];
-  if (p[0] === 'numbers') return ({ parts: PARTS_TUNE, flight: FLIGHT_TUNE, rise: POD_RISE, view: CLOSE_VIEW.pod } as Record<string, Record<string, unknown>>)[p[1]][p[2]];
+  if (p[0] === 'numbers') return ({ parts: PARTS_TUNE, flight: FLIGHT_TUNE, rise: POD_RISE, view: CLOSE_VIEW.pod, rideView: CLOSE_VIEW.bike } as Record<string, Record<string, unknown>>)[p[1]][p[2]];
   assert.equal(p[0], 'base');
   return ((RACE_BASE as unknown as Record<string, Record<string, unknown>>)[p[1]] ?? {})[p[2]];
 }

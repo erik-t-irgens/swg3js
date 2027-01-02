@@ -54,7 +54,7 @@ export const TRAVELS = {
 export const HOP = { up: 7.5, wait: 0.9 };
 
 /** The numbers it goes by, by the name each part is moved under: a pod's view and its pieces' among them. */
-const PARTS: Record<string, Record<string, number>> = { drive: DRIVE_TUNE, ride: RIDE_TUNE, grind: GRIND_TUNE, wreck: GRIP_TUNE, view: CLOSE_VIEW.pod, bike: TRAVELS.bike, seated: TRAVELS.seated, parts: PARTS_TUNE, flight: FLIGHT_TUNE, rise: POD_RISE };
+const PARTS: Record<string, Record<string, number>> = { drive: DRIVE_TUNE, ride: RIDE_TUNE, grind: GRIND_TUNE, wreck: GRIP_TUNE, view: CLOSE_VIEW.pod, rideView: CLOSE_VIEW.bike, bike: TRAVELS.bike, seated: TRAVELS.seated, parts: PARTS_TUNE, flight: FLIGHT_TUNE, rise: POD_RISE };
 /** Any of them moved live, each finite and not below nought; words for what none of them is called. */
 export function tuneGrip(patch: Record<string, unknown>): string[] {
   const words: string[] = [];
