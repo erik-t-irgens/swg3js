@@ -417,7 +417,9 @@ import { HyperspaceCatalogue, arrivalAt, forgetSpacePacks, landingInGame, landin
 import { JUMP_COUNTDOWN, TUNNEL_TIMES, arrivalPose, exitEnd, jumpChaseBack, launchForward, lookRotation, sceneOf, toGame, transitAt, tunnelCameraFar, tunnelSize } from './space/hyperspaceMath';
 import { LiftMenu } from './ui/liftMenu';
 import { stopLabel, type LiftStop } from './world/lifts';
+import { ChatLog } from './ui/chatLog.ts';
 import { draggable, windowsDebug } from './ui/drag.ts';
+import { WindowFrames } from './ui/windowFrames.ts';
 import { LoadingScreen } from './ui/loading';
 import { EmoteWheel } from './ui/emoteWheel';
 import { Net, peekHail, type Hello, type PeerVehicle } from './net/net';
@@ -458,7 +460,7 @@ import { remoteBlades } from './net/remoteBlades.ts';
 import { remoteRopes } from './net/remoteRopes.ts';
 import { PEER_ROPE_DEFAULTS, PEER_ROPE_TUNE, tunePeerRope } from './net/peerRope.ts';
 import { danceOf, defaultEmotes, emoteChoices, FLOURISHES, isDanceClip, isFlourishClip, isMusicLoop, loadEmotes, loopsEmote, performOf, saveEmotes } from './core/emotes';
-import { DEFAULT_SETTINGS, HUD_AUREBESH, HUD_BLOCK_ALIGNS, HUD_DPR_RANGE, HUD_FORCE_EDGES, HUD_FORCE_LOOKS, HUD_LINES_RANGE, HUD_LOOKS, HUD_MAP_REACH, HUD_MAP_REACH_ABOARD, HUD_MINIMAP_RANGE, HUD_SCALE_RANGE, HUD_SLOTS_AT, HUD_SLOT_LINES, HUD_STRENGTH_RANGE, loadSettings, saveSettings, settingsSaved, type Settings } from './core/settings';
+import { DEFAULT_SETTINGS, HUD_AUREBESH, HUD_BLOCK_ALIGNS, HUD_DPR_RANGE, HUD_FORCE_EDGES, HUD_FORCE_LOOKS, HUD_LINES_RANGE, HUD_LOOKS, HUD_MAP_REACH, HUD_MAP_REACH_ABOARD, HUD_MINIMAP_RANGE, HUD_SCALE_RANGE, HUD_SLOTS_AT, HUD_WINDOWS, HUD_SLOT_LINES, HUD_STRENGTH_RANGE, loadSettings, saveSettings, settingsSaved, type Settings } from './core/settings';
 import { TIER_KEYS, TIER_LABELS, TIER_NAMES, isNewPlayer, lowerTierInto, screenScale, startOnTier, tierNearest, tierValues, type TierName } from './ui/qualityTiers.ts';
 import { QUALITY_NOW, layStarts, standAtQuality } from './ui/qualityStarts.ts';
 import { CLOUD_ROWS } from './ui/ownRows.ts';
@@ -1888,6 +1890,13 @@ class App {
    * frame. A field initialiser, because the panels built in the constructor already say things.
    */
   private readonly messages = new MessageLine(this.ui);
+  /** Everything said and done, above the chat line while it is open. */
+  private readonly chatLog = new ChatLog(this.ui);
+  /** The windows' glass, its edge and the light on it (`hudWindows`). */
+  private readonly windowFrames = new WindowFrames(this.ui);
+  /** The pointer was the game's when the chat line opened, so it goes back to it when the line shuts. */
+  private chatHadMouse = false;
+  private chatTyping = false;
   /**
    * The group down the side of the display. A field initialiser beside the message line, so it
    * exists before anything in the constructor could ask for it; until the group wiring gives it
@@ -2880,7 +2889,12 @@ class App {
     this.hud.setInput(this.input);
     onBindingsChanged(hudBindingsChanged);
     // The hologram display keeps its words as pictures, which a theme switched draws again.
-    onPaletteChange(() => this.holo.fresh());
+    onPaletteChange(() => {
+      this.holo.fresh();
+      // And the windows' glass is drawn in them.
+      this.windowFrames.themed();
+      this.select?.backdrop.draw();
+    });
     // What the weapon mark reads: the player as it stands -- what each hand holds, the bare-hands switch, the stand-in
     // blaster's kind, the saber's stance and each hand's blade timing (`HandSource`). No picture of the rack's is shown.
     this.hud.setHandSource(this.player);
@@ -3626,6 +3640,20 @@ class App {
     void loadGalaxyFile(import.meta.env.BASE_URL).then((file) => {
       if (file) this.fares = { routes: file.routes ?? [], local: file.local ?? {} };
     });
+    // What the windows' glass shows along its foot: the ground ahead of you as the world already holds it.
+    this.windowFrames.ground = {
+      where: () => {
+        if (!this.inWorld || this.traveling || this.world.planet.space) return null;
+        const v = this.player.mounted ?? this.player.piloting ?? null;
+        const at = this.mapPlace();
+        return { x: at.x, z: at.z, heading: v ? v.heading : this.player.heading, world: packIdOf(this.world.planet, this.zone) };
+      },
+      height: (x, z) => this.world.groundIfCached(x, z),
+    };
+    // What the game tells you is kept for the chat's log, where the message line lets it go.
+    this.messages.onSaid = (kind, text) => {
+      if (kind === 'system' || kind === 'story') this.chatLog.news(text);
+    };
     // The map window: the world here (the planet's own map, or the space zone in three axes) and the galaxy to travel.
     this.map = new MapUi(this.ui, galaxy, {
       here: () => {
@@ -9145,7 +9173,7 @@ class App {
        * beside it. `lineWrites` is the message line's, counted apart because a line said or fading
        * is a write that is meant to happen.
        */
-      hud: (opts: { hidden?: boolean; overlay?: boolean; scale?: number; dpr?: number; boxes?: boolean; condition?: boolean; target?: boolean; arcs?: boolean; line?: boolean; lines?: number; fullPrompts?: boolean; damageArc?: boolean; damageNumbers?: boolean; nameplate?: boolean; jediCrosshair?: boolean; fps?: boolean; weather?: boolean; clock?: boolean; markBlade?: boolean; promptBlur?: boolean; barsKept?: boolean; health?: number | null; align?: string; forceLook?: string; forceEdge?: string; slotLines?: string; theme?: string; look?: string; aurebesh?: string; slotsAt?: string; holograms?: boolean; mapHostiles?: boolean; mapReach?: number; mapReachAboard?: number; mapStrength?: number; sightStrength?: number; holo?: Partial<typeof HOLO_TUNE> & Partial<typeof LAND_TUNE>; weatherWords?: Partial<typeof WEATHER_WORD_TUNE>; flight?: Partial<FlightTune>; tune?: Parameters<Hud['tune']>[0]; messages?: Partial<typeof MESSAGES>; wiring?: Partial<typeof HUD_WIRING>; under?: Partial<typeof OVERLAY_TUNE>; sizes?: Partial<HudSizes>; feedback?: Partial<FeedbackTune>; prompt?: Partial<typeof PROMPT>; plates?: Partial<typeof PLATE_TUNE> } = {}) => {
+      hud: (opts: { hidden?: boolean; overlay?: boolean; scale?: number; dpr?: number; boxes?: boolean; condition?: boolean; target?: boolean; arcs?: boolean; line?: boolean; lines?: number; fullPrompts?: boolean; damageArc?: boolean; damageNumbers?: boolean; nameplate?: boolean; jediCrosshair?: boolean; fps?: boolean; weather?: boolean; clock?: boolean; markBlade?: boolean; promptBlur?: boolean; barsKept?: boolean; health?: number | null; align?: string; forceLook?: string; forceEdge?: string; slotLines?: string; theme?: string; look?: string; aurebesh?: string; slotsAt?: string; holograms?: boolean; mapHostiles?: boolean; windows?: string; windowBlur?: boolean; mapReach?: number; mapReachAboard?: number; mapStrength?: number; sightStrength?: number; holo?: Partial<typeof HOLO_TUNE> & Partial<typeof LAND_TUNE>; weatherWords?: Partial<typeof WEATHER_WORD_TUNE>; flight?: Partial<FlightTune>; tune?: Parameters<Hud['tune']>[0]; messages?: Partial<typeof MESSAGES>; wiring?: Partial<typeof HUD_WIRING>; under?: Partial<typeof OVERLAY_TUNE>; sizes?: Partial<HudSizes>; feedback?: Partial<FeedbackTune>; prompt?: Partial<typeof PROMPT>; plates?: Partial<typeof PLATE_TUNE> } = {}) => {
         const S = this.settings;
         let sized = false;
         // Clamped here, at the door, and not only on the way to the canvas: whatever is typed in the
@@ -9201,6 +9229,10 @@ class App {
           S.hudMapHostiles = opts.mapHostiles;
           sized = true;
         }
+        if (typeof opts.windowBlur === 'boolean') {
+          S.hudWindowBlur = opts.windowBlur;
+          sized = true;
+        }
         // The interface rewrite's first wave: the three readouts, and the block's three switches (a word not offered is
         // refused out loud, as the menu offers no such word).
         for (const [k, key] of [['fps', 'hudFps'], ['weather', 'hudWeather'], ['clock', 'hudClock'], ['markBlade', 'hudMarkBlade'], ['promptBlur', 'hudPromptBlur'], ['barsKept', 'hudBarsKept']] as const) {
@@ -9210,7 +9242,7 @@ class App {
           }
         }
         // The Colours switch (item 11) takes a theme's word, as the Interface page's list does (`THEMES` in themes.ts).
-        for (const [k, key, offered] of [['align', 'hudBlockAlign', HUD_BLOCK_ALIGNS], ['forceLook', 'hudForceLook', HUD_FORCE_LOOKS], ['forceEdge', 'hudForceEdge', HUD_FORCE_EDGES], ['slotLines', 'hudSlotLines', HUD_SLOT_LINES], ['theme', 'hudTheme', THEMES.map((t) => t.id)], ['look', 'hudLook', HUD_LOOKS], ['aurebesh', 'hudAurebesh', HUD_AUREBESH], ['slotsAt', 'hudSlotsAt', HUD_SLOTS_AT]] as const) {
+        for (const [k, key, offered] of [['align', 'hudBlockAlign', HUD_BLOCK_ALIGNS], ['forceLook', 'hudForceLook', HUD_FORCE_LOOKS], ['forceEdge', 'hudForceEdge', HUD_FORCE_EDGES], ['slotLines', 'hudSlotLines', HUD_SLOT_LINES], ['theme', 'hudTheme', THEMES.map((t) => t.id)], ['look', 'hudLook', HUD_LOOKS], ['aurebesh', 'hudAurebesh', HUD_AUREBESH], ['slotsAt', 'hudSlotsAt', HUD_SLOTS_AT], ['windows', 'hudWindows', HUD_WINDOWS]] as const) {
           const v = opts[k];
           if (typeof v !== 'string') continue;
           if (!(offered as readonly string[]).includes(v)) console.warn(`hud: ${k} takes ${offered.join(', ')}, not ${v}`);
@@ -9281,6 +9313,8 @@ class App {
           // Whether the hide key has the interface off the screen; while it does, `writes`, `byDesign` and the
           // roster's and the plate's counts read the hidden second's own 0 once a whole second has passed.
           hidden: this.hudHidden,
+          // The windows' glass: which are up, where the light is down the edge, and whose ground is in it.
+          windows: this.windowFrames.report(),
           // The hologram display as it stands, or null while the classic one is up.
           holo: this.holoOn ? this.holo.report() : null,
           rosterWrites: this.roster.stats().writes,
@@ -12157,6 +12191,8 @@ class App {
         this.laterNextLooks();
         // Pass 2, wave 5 (its fixer): the look kits put off behind the screen asked now it is gone, to land in play off the frame.
         if (GPU.webgpu && GPU.rt) GPU.rt.looks.askLater();
+        // The ground in the windows' glass drawn while the screen is still going, so the first window opened does not wait for it.
+        this.windowFrames.warm();
       }
     };
     // Whether a long frame would be seen just now: a loading screen over the world, or a jump's
@@ -13033,16 +13069,22 @@ class App {
       // Not in a conversation either, which is no panel: the line would open hidden behind it, unfocused,
       // and be left open after it with nothing that could close it.
       canOpen: () => this.started && this.inWorld && !this.traveling && !this.menu.open && !this.map.open && !this.anyPanelOpen() && !this.talkNow,
-      // Typing takes the keyboard from the game without taking the mouse: the field has the keys (the
-      // game's own input stands aside for a field), and the view is not thrown out of its lock for a
-      // line of chat. `captured` is also what keeps the Escape that closes the line from opening the menu.
+      log: this.chatLog,
+      // Typing takes the keyboard, and the mouse with it (the owner, 1 January 2027): the log over the line is read back with
+      // the wheel, and both go back to the game as the line shuts, unless the mouse was free already or the page has gone
+      // out of focus. `captured` goes first, which is also what keeps the lock's going from opening the menu.
       typing: (on) => {
-        this.input.captured = on;
+        this.chatTyping = on;
+        if (on) {
+          this.chatHadMouse = this.input.locked;
+          this.freeMouse(true);
+        } else if (this.chatHadMouse && document.hasFocus()) this.handBackMouse();
+        else this.input.captured = false;
       },
-      // Escape shuts the line, and the browser takes the pointer lock back on the same press: ask for
-      // it again. `requestLock` already knows a browser refuses one straight after Escape and asks
-      // again a moment later, so this is the whole of it.
-      relock: () => this.input.requestLock(),
+      // Escape shuts the line, and the game's keys stay aside a moment after: the mouse is asked for at once.
+      relock: () => {
+        if (this.chatHadMouse) this.input.requestLock();
+      },
       mood: setMood,
       // Whose mood marks a line: a peer's own word for it out of their hello, and this player's out
       // of the record being played. Never read from anything drawn, and '' for anybody in none. A
@@ -13670,6 +13712,7 @@ class App {
     }
 
     this.select = new CharacterSelect(this.ui);
+    this.select.backdrop.picture = (world) => this.loadingScreen.pictureOf(PLANETS.find((p) => p.id === world) ?? null);
     // The select screen's figure is the player's own rig, put in the character's species, look and
     // clothes by the very steps `play` takes, so Play finds all of it already loaded. One at a time:
     // `useSpecies` hangs a rig on the player the moment it lands, so two loads in flight together could
@@ -13843,7 +13886,7 @@ class App {
       if (lost && inHand && document.hasFocus()) this.giveUpHand();
       else if (lost && !inHand && performance.now() - this.handGivenUpAt < 300) this.handBackMouse();
       else if (lost && !inHand) this.openMenu();
-      this.hud.setMouseFree(!this.input.locked && !this.map.open && !this.anyPanelOpen());
+      this.hud.setMouseFree(!this.input.locked && !this.map.open && !this.anyPanelOpen() && !this.chatTyping);
     });
     this.canvas.addEventListener('click', () => {
       // The world editor's Point mode: its own click (back to Fly over empty ground, inside this gesture), never the lock here.
@@ -14744,6 +14787,8 @@ class App {
       case 'hudSightStrength':
       case 'hudHolograms':
       case 'hudMapHostiles':
+      case 'hudWindows':
+      case 'hudWindowBlur':
       case 'hudTheme':
         // A size, a backing store and a few switches: no shader and no element is made.
         this.applyHudSettings();
@@ -15985,6 +16030,13 @@ class App {
     // What it says in words follows the message line, since that is where the words would go.
     // The hologram display draws a blow's side and the tick itself, so those two are the classic one's alone.
     this.applyHoloSettings(scale);
+    this.windowFrames.soften = S.hudWindowBlur;
+    const glass = oneOf(S.hudWindows, HUD_WINDOWS, 'glass') === 'glass';
+    // The glass is set in the display's own letters, which the classic display has not asked for.
+    if (glass) loadHoloFonts(() => this.holo.fresh());
+    this.windowFrames.setOn(glass);
+    this.windowFrames.refresh();
+    this.select?.backdrop.draw();
     this.feedback.setShown(S.hudDamageArc && !this.holoOn, !this.holoOn, S.hudDamageNumbers, S.hudMessages);
     // Turned off, the long line would otherwise stand at whatever it last said: the frame loop stops
     // writing it, so it is emptied here.

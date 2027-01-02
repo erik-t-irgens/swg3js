@@ -357,7 +357,7 @@ const KEY = 'swg3js.bindings';
   // are the dev server's alone, so a release neither lists the action nor carries what it would say.
   const menu = (await import('node:fs')).readFileSync(new URL('../../../src/ui/menu.ts', import.meta.url), 'utf8');
   const keyRows = /private keyRows\(\): string \{([\s\S]*?)\n  \}/.exec(menu)?.[1] ?? '';
-  ok(/return controlsActions\(import\.meta\.env\.DEV\)\s*\.map\(/.test(keyRows) && !/Object\.keys\(DEFAULT_BINDINGS\)/.test(keyRows), "the Controls page lists `controlsActions` for the build it is in, never the whole table");
+  ok(/return keyGroups\(controlsActions\(import\.meta\.env\.DEV\)\)\s*\.map\(/.test(keyRows) && !/Object\.keys\(DEFAULT_BINDINGS\)/.test(keyRows), "the Controls page lists `controlsActions` for the build it is in, never the whole table");
   ok(/placeLayer: import\.meta\.env\.DEV \? '[^']+' : '',/.test(menu), "and the action's label is words on the dev server and none in a release");
 }
 

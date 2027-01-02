@@ -174,6 +174,8 @@ export class MessageLine {
   private builtSteps = 0;
   private on = true;
   private rootHidden = false;
+  /** Told each fresh line as it goes up (a repeat is the same line again): what keeps a record of them. */
+  onSaid: (kind: MessageKind, text: string, speaker: string) => void = () => {};
   /** True when the HUD stylesheet is not loaded and the line has had to style itself. */
   readonly styleless: boolean;
 
@@ -306,6 +308,7 @@ export class MessageLine {
     this.fadeTo(line);
     this.live.push(line);
     this.stat.said++;
+    this.onSaid(kind, words, who);
   }
 
   /** The game speaking: a refusal, a connection, a jump's notices. */

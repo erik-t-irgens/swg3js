@@ -1,0 +1,2824 @@
+/* The windows' glass look: dark glass with a curved edge over the ground you stand on (`windowFrames.ts` draws both), one clean
+   line either side, and colour kept for the thing you are pointing at. Space does the dividing, and words step back from one
+   large heading.
+
+   Every rule is under `html.rim`, which `WindowFrames.setOn` puts on the page, so with the look off (`hudWindows`) the windows
+   are exactly as `style.css` and their own files have them. What is under `html.rim` beats those without help: one class, one id
+   and the element. `:not(.x)`, a class nothing has, is the one more step up that a few of the windows' own rules call for.
+
+   Colours are the eighteen and mixes of them, never a value of their own, so a theme reaches all of it. */
+
+html.rim {
+  --word: "Chakra Petch", Bahnschrift, "Segoe UI", system-ui, sans-serif;
+  /* Words, stepping back: said, and low. */
+  --said: color-mix(in srgb, var(--ink) 72%, transparent);
+  --low: color-mix(in srgb, var(--ink) 58%, transparent);
+  /* Hairs between things, a breath of light on a button, and the light on what you are at. */
+  --hair: color-mix(in srgb, var(--ink) 8%, transparent);
+  --hair2: color-mix(in srgb, var(--ink) 15%, transparent);
+  --soft: color-mix(in srgb, var(--ink) 6.5%, transparent);
+  --well: color-mix(in srgb, var(--ink) 6.5%, transparent);
+  --lit: color-mix(in srgb, var(--accent) 20%, transparent);
+  --stroke: linear-gradient(90deg, var(--ink), var(--accent) 60%, transparent);
+  --halo: 0 0 10px color-mix(in srgb, var(--void) 46%, transparent);
+  /* What a thing stands on: light let down onto the glass under it. */
+  --pool-of-light: radial-gradient(ellipse 50% 50% at 50% 50%, color-mix(in srgb, var(--accent) 34%, transparent), color-mix(in srgb, var(--accent) 12%, transparent) 42%, transparent 72%);
+}
+
+/* ---- The glass, the light on its edge, and the world behind ---- */
+.rim-glass,
+.rim-light {
+  position: absolute;
+  pointer-events: none;
+}
+.rim-light {
+  z-index: 46;
+}
+.rim-glass[hidden],
+.rim-light[hidden] {
+  display: none;
+}
+/* The world goes dark and out of focus while a window is up, and the display over it stands back with it. */
+html.rim-soft #game,
+html.rim-soft #ui > canvas {
+  filter: blur(11px) brightness(0.44) saturate(0.8);
+}
+html.rim-up:not(.rim-soft) #game,
+html.rim-up:not(.rim-soft) #ui > canvas {
+  filter: brightness(0.42);
+}
+html.rim-up #ui > :is(#hud, #ship-hud, #band-bar, .hud-msgs, .hud-tracker, .hud-roster, .hud-minimap-wrap, .hud-wp-labels, .hud-race) {
+  opacity: 0.3;
+}
+
+/* ---- Every window: its words, its headings, its tabs, its way out, its buttons and fields ---- */
+html.rim #ui {
+  :where(.overlay, .trade-root, #death, #creator-bar, #place-bar, #loading, #talk, #emote-wheel, .chat-line, .chat-log-box) {
+    font-family: var(--word);
+    font-weight: 500;
+  }
+  :where(.overlay, .trade-root, #death, #creator-bar, #place-bar, #loading, #talk, #emote-wheel, .chat-line, .chat-log-box) {
+    b,
+    h1,
+    h2,
+    h3 {
+      font-family: inherit;
+    }
+    & :is(button, input, select, textarea) {
+      font-family: inherit;
+    }
+    & ::-webkit-scrollbar {
+      height: 9px;
+    }
+    & ::-webkit-scrollbar-thumb {
+      border: 3px solid transparent;
+    }
+    & ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    & :focus-visible {
+      outline: 2px solid var(--ink);
+      outline-offset: 2px;
+    }
+  }
+  [tabindex="-1"]:focus-visible,
+  #start .cs-entry.on:focus-visible,
+  .bp-cell:focus-visible {
+    outline: 0;
+  }
+  [data-echo]::after {
+    content: attr(data-echo);
+    display: block;
+    font: 400 0.4em/1.5 "Holo Basic";
+    letter-spacing: 0.04em;
+    color: var(--accent);
+    margin-top: 0.3em;
+    text-transform: none;
+    white-space: nowrap;
+    text-shadow: none;
+  }
+  .overlay > :is(.wardrobe-panel, .map-panel, .ship-panel, .menu-panel),
+  .trade-panel {
+    position: relative;
+    border: 0;
+    border-radius: 0;
+    overflow: hidden;
+  }
+  .win-grip {
+    opacity: 0.7;
+  }
+  :is(.wardrobe-header, .map-header, .ship-header) {
+    border-bottom: 0;
+    padding: 18px 22px 10px;
+    gap: 8px 16px;
+    align-items: flex-start;
+  }
+  :is(.map-header, .ship-header) h2,
+  .menu-body > h2,
+  .trade-head h3 {
+    margin: 0;
+    line-height: 1;
+    color: var(--ink);
+  }
+  :is(.map-header, .ship-header) :is(.map-readout, .ship-title),
+  .wardrobe-header .count {
+    font-size: 13px;
+    line-height: 1.35;
+    color: var(--muted);
+    letter-spacing: 0;
+  }
+  .ship-header .ship-title {
+    padding-top: 5px;
+  }
+  .map-header .map-readout {
+    padding-top: 4px;
+  }
+  .tabs {
+    gap: 2px;
+    align-items: flex-start;
+  }
+  .tabs .tab,
+  #journal .jr-tabs button,
+  .gfx-tabs button,
+  .wardrobe-header .mob-chip,
+  .mob-chips button {
+    position: relative;
+    padding: 4px 11px 9px;
+    line-height: 1.15;
+    font-weight: 500;
+    letter-spacing: 0;
+    text-transform: none;
+    color: var(--muted);
+    background: none;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    white-space: nowrap;
+    transition: color 0.12s;
+  }
+  .tabs .tab:hover,
+  #journal .jr-tabs button:hover,
+  .gfx-tabs button:hover,
+  .mob-chips button:hover {
+    color: var(--ink);
+    background: none;
+    box-shadow: none;
+  }
+  .tabs .tab.on,
+  #journal .jr-tabs button.on,
+  .gfx-tabs button.on,
+  .mob-chips button.on {
+    color: var(--ink);
+    background: none;
+  }
+  .overlay:not(.creation) .close {
+    order: 0;
+    flex: none;
+    margin-left: auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 4px 6px 6px;
+    font-size: 14px;
+    font-weight: 500;
+    color: var(--muted);
+    background: none;
+    border: 0;
+    box-shadow: none;
+    white-space: nowrap;
+    letter-spacing: 0;
+  }
+  .overlay .close b {
+    min-width: 1.5em;
+    padding: 1px 5px;
+    text-align: center;
+    font-size: 13px;
+  }
+  .overlay .close:hover {
+    color: var(--ink);
+    background: none;
+  }
+  .overlay .close:hover b {
+    background: var(--accent);
+    color: var(--void);
+  }
+  :where(.overlay, .trade-root, #death, #creator-bar, #place-bar, #loading, #talk, #emote-wheel, .chat-line, .chat-log-box) {
+    button:not(.tab, .close, .bp-cell, .cs-entry, .key, .hs-row, .trade-cell, .wp-sw, .swatch, .death-place, .dot, .drop, .more-btn, .chat-log-show > *) {
+      padding: 8px 14px;
+      min-height: 0;
+      font-size: 14px;
+      line-height: 1.15;
+      font-weight: 500;
+      letter-spacing: 0;
+      text-transform: none;
+      color: var(--ink);
+      border: 0;
+      transition: background 0.12s;
+    }
+    button:not(.tab, .close, .bp-cell, .cs-entry, .key, .hs-row, .trade-cell, .wp-sw, .swatch, .death-place, .dot, .drop, .more-btn, .chat-log-show > *):hover:not(:disabled) {
+      color: var(--ink);
+    }
+    button:disabled {
+      opacity: 1;
+      color: color-mix(in srgb, var(--muted) 62%, transparent);
+    }
+    & :is(input:not([type]), input[type=text], input[type=search], select, textarea) {
+      padding: 7px 10px;
+      color: var(--ink);
+      background: var(--well);
+      border: 0;
+    }
+    & ::placeholder {
+      color: color-mix(in srgb, var(--muted) 72%, transparent);
+    }
+    select:not(.x) {
+      appearance: none;
+      padding-right: 28px;
+      background: linear-gradient(45deg, transparent 50%, var(--accent) 50% 60%, transparent 60%) calc(100% - 15px) 52%/6px 6px no-repeat, linear-gradient(-45deg, transparent 50%, var(--accent) 50% 60%, transparent 60%) calc(100% - 10px) 52%/6px 6px no-repeat, var(--well);
+      cursor: pointer;
+    }
+    select option {
+      background: var(--void);
+      color: var(--ink);
+    }
+    select optgroup {
+      background: var(--void);
+      color: var(--accent);
+      font-style: normal;
+    }
+    input[type=checkbox]:not(.switch input),
+    input[type=radio] {
+      appearance: none;
+      width: 15px;
+      height: 15px;
+      margin: 0 2px 0 0;
+      flex: none;
+      box-shadow: inset 0 0 0 1px var(--hair2);
+      display: inline-grid;
+      place-items: center;
+      cursor: pointer;
+    }
+    input[type=radio] {
+      border-radius: 50%;
+    }
+    input[type=checkbox]:not(.switch input):checked::before,
+    input[type=radio]:checked::before {
+      content: "";
+      width: 9px;
+      height: 9px;
+      background: var(--accent);
+      box-shadow: 0 0 8px var(--accent);
+    }
+    input[type=radio]:checked::before {
+      border-radius: 50%;
+    }
+    input[type=range] {
+      appearance: none;
+      height: 16px;
+      background: none;
+      overflow: hidden;
+      cursor: pointer;
+      --line: color-mix(in srgb, var(--ink) 20%, transparent);
+    }
+    input[type=range]::-webkit-slider-thumb {
+      appearance: none;
+      height: 12px;
+      width: 12px;
+      border-radius: 50%;
+      background: var(--ink);
+      border-image: linear-gradient(90deg, var(--accent) 50%, var(--line) 0) 0 1/calc(50% - 1.5px) 100vw/0 100vw;
+      clip-path: polygon(0 calc(50% + 1.5px), -100vw calc(50% + 1.5px), -100vw calc(50% - 1.5px), 0 calc(50% - 1.5px), 0 0, 100% 0, 100% calc(50% - 0.5px), 100vw calc(50% - 0.5px), 100vw calc(50% + 0.5px), 100% calc(50% + 0.5px), 100% 100%, 0 100%);
+    }
+    input[type=range]::-moz-range-track {
+      height: 1px;
+      background: var(--line);
+    }
+    input[type=range]::-moz-range-progress {
+      height: 3px;
+      background: var(--accent);
+    }
+    input[type=range]::-moz-range-thumb {
+      width: 11px;
+      height: 11px;
+      border: 0;
+      background: var(--ink);
+    }
+    input[type=range]:focus-visible {
+      outline-offset: 0;
+    }
+  }
+  .wardrobe-header {
+    flex-wrap: wrap;
+  }
+  .wardrobe-header .tabs {
+    flex: 0 1 auto;
+    margin-left: -11px;
+  }
+  .wardrobe-header .close {
+    order: 1;
+  }
+  .wardrobe-header::after {
+    content: "";
+    order: 2;
+    flex: 1 0 100%;
+    height: 0;
+  }
+  .wardrobe-header > :not(.tabs, .close) {
+    order: 3;
+  }
+  .wardrobe-header .count {
+    flex: 1 1 auto;
+    align-self: center;
+  }
+  .wardrobe-header .find {
+    width: 190px;
+    padding: 6px 10px;
+    font-size: 14px;
+  }
+  .wardrobe-header button:not(.tab, .close, .mob-chip) {
+    padding: 7px 13px;
+  }
+  .wardrobe-header :is(label, .mixed-label, .ready-only) {
+    font-size: 13px;
+  }
+  .wardrobe-header .dev-note {
+    font-size: 13px;
+    color: var(--warn);
+  }
+  .wardrobe-main {
+    padding: 6px 22px 18px;
+    gap: 26px;
+  }
+  .map-header .tabs {
+    margin-top: 1px;
+  }
+  .map-body.here {
+    background: var(--void);
+  }
+  .map-body.list {
+    padding: 8px 22px 20px;
+  }
+  .ship-body {
+    padding: 4px 22px 20px;
+  }
+  .overlay:not(.creation) > .wardrobe-panel:not(.win-sized) {
+    width: min(1120px, 94vw);
+    height: min(760px, 88vh);
+    max-height: none;
+    display: flex;
+    flex-direction: column;
+  }
+  .overlay:not(.creation) > :is(.wardrobe-panel, .map-panel, .ship-panel, .menu-panel),
+  .trade-panel {
+    text-shadow: var(--halo);
+  }
+  .overlay:not(#start, #loading, .creation, .hidden) {
+    animation: veil 0.12s both;
+  }
+  .rim-glass {
+    position: absolute;
+    pointer-events: none;
+  }
+  .rim-glass[hidden],
+  .rim-light[hidden] {
+    display: none;
+  }
+  .rim-light {
+    position: absolute;
+    z-index: 46;
+    pointer-events: none;
+  }
+  .overlay:not(#start, #loading, .creation),
+  :has(> .trade-panel) {
+    background: radial-gradient(ellipse 70% 74% at 50% 50%, color-mix(in srgb, var(--void) 30%, transparent), color-mix(in srgb, var(--void) 12%, transparent));
+  }
+  :is(.map-header, .ship-header) h2,
+  .menu-body > h2,
+  .trade-head h3 {
+    font-size: 21px;
+    font-weight: 500;
+    text-shadow: none;
+    letter-spacing: 0;
+  }
+  .menu-body h3,
+  .keys h4,
+  :is(.bp-title, .wardrobe-section, .weapons-class, .housing-head, .cat-section, .pg-tree-head, .wp-head, .jr-head, .hs-head) {
+    font-size: 13px;
+    font-weight: 500;
+    color: color-mix(in srgb, var(--accent) 58%, var(--said));
+    box-shadow: none;
+  }
+  [data-echo]::after {
+    opacity: 0.5;
+  }
+  :is(.overlay) kbd {
+    color: var(--low);
+    font-weight: 500;
+    font-size: 12px;
+  }
+  :where(.overlay, .trade-root, #death, #creator-bar, #place-bar, #loading, #talk, #emote-wheel, .chat-line, .chat-log-box) {
+    b {
+      font-weight: 500;
+    }
+  }
+  :is(.tabs .tab, #journal .jr-tabs button, .gfx-tabs button, .mob-chips button).on::after,
+  #place-bar button[aria-pressed="true"]:not(.play)::after {
+    height: 1.5px;
+    bottom: 3px;
+    clip-path: none;
+    background: linear-gradient(90deg, var(--ink), color-mix(in srgb, var(--accent) 70%, transparent));
+  }
+  .tabs .tab,
+  #journal .jr-tabs button,
+  .gfx-tabs button:not(.x) {
+    font-size: 14px;
+  }
+  .overlay .close b {
+    color: var(--said);
+    box-shadow: none;
+    background: var(--soft);
+    border-radius: 3px;
+    font-weight: 500;
+  }
+  :where(.overlay, .trade-root, #death, #creator-bar, #place-bar, #loading, #talk, #emote-wheel, .chat-line, .chat-log-box) {
+    button:not(.tab, .close, .bp-cell, .cs-entry, .key, .hs-row, .trade-cell, .wp-sw, .swatch, .death-place, .dot, .drop, .more-btn, .chat-log-show > *, .x) {
+      border-radius: 3px;
+      background: var(--soft);
+      box-shadow: none;
+    }
+    button:not(.tab, .close, .bp-cell, .cs-entry, .key, .hs-row, .trade-cell, .wp-sw, .swatch, .death-place, .dot, .drop, .more-btn, .chat-log-show > *, .x):hover:not(:disabled) {
+      background: color-mix(in srgb, var(--accent) 26%, transparent);
+      box-shadow: none;
+    }
+    button:disabled {
+      box-shadow: none;
+      background: none;
+    }
+  }
+  #start .cs-play,
+  #creator-bar .create,
+  .menu-actions .resume,
+  .housing-examine .place,
+  .hs-info .ship-action button,
+  #terminal .buy,
+  .death-card .respawn,
+  .trade-foot .ready,
+  #document .doc-foot .row button:first-child,
+  .bp-actions [data-act=use]:not(:disabled) {
+    --cut: 9px;
+    position: relative;
+    border-radius: 0;
+    font-weight: 600;
+    color: var(--ink);
+    background: linear-gradient(180deg, color-mix(in srgb, var(--ink) 26%, transparent), transparent 1px) no-repeat, linear-gradient(135deg, transparent calc(100% - 7.4px), color-mix(in srgb, var(--accent) 90%, transparent) calc(100% - 7.3px) calc(100% - 6.2px), transparent calc(100% - 6.1px)) no-repeat, linear-gradient(90deg, var(--ink), var(--accent)) 0 0 / 2px 100% no-repeat, linear-gradient(180deg, color-mix(in srgb, var(--accent) 62%, var(--void)), color-mix(in srgb, var(--accent) 38%, var(--void)));
+    box-shadow: none;
+    clip-path: polygon(0 0, 100% 0, 100% calc(100% - var(--cut)), calc(100% - var(--cut)) 100%, 0 100%);
+    transition: filter 0.15s;
+    text-shadow: 0 1px 2px color-mix(in srgb, var(--void) 60%, transparent);
+  }
+  :where(.overlay, .trade-root, #death, #creator-bar, #place-bar, #loading, #talk, #emote-wheel, .chat-line, .chat-log-box) {
+    & :is(input:not([type]), input[type=text], input[type=search], select, textarea) {
+      border-radius: 3px;
+      background-color: var(--well);
+      box-shadow: none;
+      font-size: 13.5px;
+    }
+    & :is(input:not([type]), input[type=text], input[type=search], select, textarea):focus {
+      background-color: var(--lit);
+      box-shadow: none;
+      outline: 0;
+    }
+  }
+  .menu-nav button.on:not(.x)::before,
+  .housing-row.on::before {
+    display: none;
+  }
+  :where(.overlay, .trade-root, #death, #creator-bar, #place-bar, #loading, #talk, #emote-wheel, .chat-line, .chat-log-box) {
+    & ::-webkit-scrollbar {
+      width: 7px;
+    }
+    & ::-webkit-scrollbar-thumb {
+      border-width: 2px;
+      background: var(--hair2);
+      background-clip: padding-box;
+      border-radius: 4px;
+    }
+  }
+  .menu-nav button:not(.x, .on),
+  :is(.gfx-tabs, .mob-chips) button:not(.x) {
+    background: none;
+    border-radius: 0;
+  }
+  .knob-label,
+  .key-row .key-label,
+  .cat-label,
+  .cat-name,
+  .housing-name {
+    font-size: 14px;
+  }
+  :is(.knob, .key-row, .ship-action, .housing-row, .housing-built, .force-row, .wp-row, .jr-row, .group-row, .wardrobe-slot, .hs-row, .terminal-row, .talk-opt, .death-place) {
+    border: 0;
+    border-radius: 0;
+    background: none;
+  }
+  :is(#start .cs-play, .housing-examine .place, .hs-info .ship-action button, #terminal .buy, .trade-foot .ready, #document .doc-foot .row button:first-child):disabled {
+    color: var(--muted);
+    background: var(--soft);
+    box-shadow: inset 0 -1px 0 var(--hair);
+  }
+  :is(.cs-really, .housing-really, .armed) {
+    color: var(--ink) !important;
+    background: color-mix(in srgb, var(--bad) 62%, transparent) !important;
+    box-shadow: none !important;
+  }
+  :is(#start .cs-play, #creator-bar .create, .menu-actions .resume, .housing-examine .place, .hs-info .ship-action button, #terminal .buy, .death-card .respawn, .trade-foot .ready, #document .doc-foot .row button:first-child, .bp-actions [data-act=use]):hover:not(:disabled) {
+    background: repeating-linear-gradient(0deg, transparent 0 2px, color-mix(in srgb, var(--void) 7%, transparent) 2px 3px), color-mix(in srgb, var(--accent) 72%, var(--ink));
+    box-shadow: 0 0 34px color-mix(in srgb, var(--accent) 55%, transparent);
+    color: var(--ink);
+    filter: brightness(1.28);
+  }
+  #creator-bar :is(.back, .create, label) {
+    white-space: nowrap;
+  }
+  :is(.overlay:not(.creation) > :is(.wardrobe-panel, .map-panel, .ship-panel, .menu-panel), .trade-panel, .death-card) {
+    background: none;
+    box-shadow: none;
+    border: 0;
+  }
+  :is(.overlay:not(.creation) > :is(.wardrobe-panel, .map-panel, .ship-panel, .menu-panel), .trade-panel, .death-card)::before,
+  :is(.overlay:not(.creation) > :is(.wardrobe-panel, .map-panel, .ship-panel, .menu-panel), .trade-panel, .death-card)::after {
+    display: none;
+  }
+  :is(.overlay:not(.creation, .in-place) > :is(.wardrobe-panel, .map-panel, .ship-panel, .menu-panel), .death-card) {
+    position: relative;
+  }
+  :is(.knob, .key-row, .ship-action, .housing-row, .housing-built, .force-row, .wp-row, .jr-row, .group-row, .wardrobe-slot, .hs-row, .terminal-row, .death-place) {
+    box-shadow: inset 0 -1px 0 var(--hair);
+  }
+  :is(.tabs .tab, #journal .jr-tabs button, .gfx-tabs button, .mob-chips button).on::after {
+    content: "";
+    position: absolute;
+    left: 11px;
+    right: 11px;
+  }
+  :is(.bp-title, .wardrobe-section, .weapons-class, .housing-head, .cat-section, .pg-tree-head, .wp-head, .jr-head, .hs-head) {
+    letter-spacing: 0;
+    text-transform: none;
+  }
+  :is(.tabs .tab, #journal .jr-tabs button, .gfx-tabs button, .mob-chips button).on {
+    text-shadow: none;
+  }
+  :is(.menu-nav button:not(.x), .housing-row, .hs-row, .cat-item):hover {
+    background: linear-gradient(90deg, var(--soft), transparent);
+    box-shadow: none;
+  }
+  :is(.bp-title, .wardrobe-section, .weapons-class, .housing-head, .cat-section) :is(span, small) {
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--muted);
+  }
+  .wardrobe-header > :is(.bp-credits, .find, button, select, label, .dev-note) {
+    align-self: center;
+  }
+  :is(#props, #wardrobe, #weapons, #appearance) .cat-grid {
+    grid-template-columns: repeat(auto-fill, 84px);
+    gap: 10px 8px;
+  }
+  /* Its key first and then the word, as the display's own prompts have it. */
+  .overlay .close > b {
+    order: -1;
+  }
+}
+
+/* ---- The Escape menu ---- */
+html.rim #ui {
+  .knob-control .switch {
+    width: 88px;
+    height: 22px;
+    display: inline-flex;
+    align-items: center;
+  }
+  .knob-control .switch span {
+    inset: 0 auto 0 0;
+    width: 40px;
+    background: none;
+    border: 0;
+    border-radius: 0;
+  }
+  .knob-control .switch span::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 10px;
+    height: 2px;
+    background: color-mix(in srgb, var(--ink) 22%, transparent);
+  }
+  .knob-control .switch span::before {
+    z-index: 1;
+    top: 5px;
+    left: 0;
+    width: 12px;
+    height: 12px;
+    background: var(--muted);
+  }
+  .knob-control .switch input:checked + span {
+    background: none;
+  }
+  .knob-control .switch input:checked + span::after {
+    top: 9.5px;
+    height: 3px;
+    background: var(--accent);
+    box-shadow: 0 0 9px var(--accent);
+  }
+  .knob-control .switch input:checked + span::before {
+    transform: translateX(28px);
+    background: var(--ink);
+  }
+  .knob-control .switch::after {
+    content: "Off";
+    margin-left: 52px;
+    font-size: 14px;
+    color: var(--muted);
+  }
+  .knob-control .switch:has(input:checked)::after {
+    content: "On";
+    color: var(--ink);
+  }
+  .switch input:focus-visible + span {
+    outline: 2px solid var(--ink);
+    outline-offset: 3px;
+  }
+  #menu .menu-panel {
+    height: min(740px, 90vh);
+    border-radius: 0;
+  }
+  .menu-nav h1 {
+    margin: 0 20px 24px;
+    font-size: 22px;
+    letter-spacing: 0;
+  }
+  .menu-nav button:not(.x):hover {
+    color: var(--ink);
+  }
+  .menu-nav button.on:not(.x) {
+    color: var(--ink);
+  }
+  .menu-nav button.on:not(.x)::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: 5px;
+    bottom: 5px;
+    width: 3px;
+    background: var(--accent);
+    box-shadow: 0 0 10px var(--accent);
+  }
+  .menu-nav button:not(.x) b {
+    font-size: 13px;
+    color: var(--accent);
+  }
+  .menu-body {
+    padding: 24px 32px 30px;
+  }
+  .menu-body > h2 {
+    margin-bottom: 18px;
+  }
+  .menu-body h3 {
+    margin: 26px 0 4px;
+    padding: 0 0 7px;
+    letter-spacing: 0;
+    text-transform: none;
+    border: 0;
+  }
+  .menu-body h3 span {
+    font-size: 13px;
+    color: var(--muted);
+    font-weight: 500;
+  }
+  .menu-hint {
+    font-size: 13px;
+    line-height: 1.5;
+    color: var(--muted);
+    max-width: 74ch;
+  }
+  .menu-actions {
+    gap: 8px;
+  }
+  .menu-actions button.big {
+    min-width: 0;
+    flex: 0 0 210px;
+    padding: 15px 18px;
+    font-size: 16px;
+    text-align: left;
+  }
+  .knob {
+    padding: 11px 0 12px;
+    gap: 26px;
+  }
+  .knob-label small {
+    font-size: 12.5px;
+    line-height: 1.45;
+    margin-top: 3px;
+  }
+  .knob-control .value {
+    width: auto;
+    min-width: 66px;
+    font-size: 14px;
+    color: var(--ink);
+  }
+  .knob.disabled {
+    opacity: 0.5;
+  }
+  .knob-control :is(.knob-quick, .knob-own) {
+    padding: 5px 9px;
+    font-size: 13px;
+  }
+  .knob-control .knob-quick.on {
+    color: var(--accent);
+  }
+  .knob-control .knob-own:disabled {
+    box-shadow: none;
+  }
+  .gfx-bar {
+    margin-bottom: 0;
+  }
+  .gfx-tabs button:not(.x) {
+    padding: 4px 9px 9px;
+    box-shadow: none;
+    color: var(--muted);
+  }
+  .gfx-tabs button.on:not(.x),
+  .gfx-tabs button:hover:not(.x) {
+    color: var(--ink);
+  }
+  .gfx-tabs {
+    gap: 2px;
+    margin-left: -9px;
+  }
+  .key-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 92px 92px;
+    align-items: center;
+    align-content: start;
+    gap: 4px 6px;
+    padding: 9px 0 10px;
+  }
+  .key-row .key-label {
+    line-height: 1.25;
+  }
+  .key-row .key-label[data-by] {
+    display: contents;
+  }
+  .key-label small {
+    grid-area: 2 / 1 / 3 / 4;
+    font-size: 12.5px;
+    line-height: 1.42;
+  }
+  .key-row.changed .key-label span {
+    color: var(--accent);
+  }
+  .key-row .key:hover {
+    background: var(--lit);
+  }
+  .key-row .key.capturing {
+    color: var(--void);
+    background: var(--accent);
+  }
+  .keys h4 {
+    grid-column: 1 / -1;
+    margin: 18px 0 0;
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--accent);
+  }
+  .key-find {
+    margin: 10px 0 0;
+    width: 260px;
+  }
+  .menu-actions .big[data-page] {
+    display: none;
+  }
+  :is(.menu-nav button:not(.x)).on {
+    background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 17%, transparent), transparent 82%), linear-gradient(90deg, color-mix(in srgb, var(--accent) 60%, transparent), transparent 70%) 0 0 / 100% 1px no-repeat, linear-gradient(90deg, color-mix(in srgb, var(--accent) 60%, transparent), transparent 70%) 0 100% / 100% 1px no-repeat;
+    box-shadow: none;
+    text-shadow: none;
+  }
+  .menu-nav {
+    flex-basis: 262px;
+    gap: 1px;
+    padding: 24px 0 16px;
+    border: 0;
+    padding-left: 6px;
+    background: none;
+  }
+  .menu-nav button:not(.x) {
+    position: relative;
+    color: var(--muted);
+    box-shadow: none;
+    font-size: 14.5px;
+    padding: 8px 18px;
+  }
+  .knob-label small,
+  .key-label small {
+    color: var(--low);
+  }
+  .key-row .key {
+    width: 92px;
+    padding: 6px;
+    font-size: 14px;
+    color: var(--ink);
+    border: 0;
+    border-radius: 3px;
+    box-shadow: none;
+    background: var(--soft);
+  }
+  .key-row .key.empty {
+    color: color-mix(in srgb, var(--muted) 60%, transparent);
+    box-shadow: none;
+    background: none;
+  }
+  .keys {
+    gap: 0 34px;
+    grid-template-columns: repeat(auto-fill, minmax(min(360px, 100%), 1fr));
+  }
+  .key-group > h4 {
+    margin: 18px 0 0;
+    font-size: 13px;
+    font-weight: 500;
+    color: color-mix(in srgb, var(--accent) 58%, var(--said));
+  }
+  .key-group .keys {
+    grid-template-columns: repeat(auto-fill, minmax(min(360px, 100%), 1fr));
+  }
+  .more-btn {
+    color: var(--said);
+    text-decoration-color: color-mix(in srgb, var(--ink) 30%, transparent);
+  }
+  .more-btn:hover {
+    color: var(--ink);
+  }
+}
+
+/* ---- The inventory ---- */
+html.rim #ui {
+  .bp-cell:focus-visible .bp-name {
+    color: var(--ink);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+  #backpack .bp-credits {
+    font-size: 15px;
+    color: var(--hot);
+  }
+  .backpack-main {
+    gap: 30px;
+    padding: 4px 22px 8px;
+  }
+  .bp-area {
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: none;
+  }
+  .bp-pack {
+    position: relative;
+  }
+  .bp-pack::before {
+    content: "";
+    position: absolute;
+    left: -16px;
+    top: 4px;
+    bottom: 4px;
+    width: 1px;
+    background: linear-gradient(var(--hair2), transparent);
+  }
+  .bp-grid {
+    gap: 6px 8px;
+    grid-template-columns: repeat(auto-fill, 84px);
+  }
+  .bp-hands {
+    border: 0;
+    margin-bottom: 4px;
+    padding-bottom: 6px;
+  }
+  .bp-cell {
+    width: 84px;
+    height: 124px;
+    background: none !important;
+    border: 0 !important;
+    border-radius: 0;
+    box-shadow: none;
+    overflow: visible;
+  }
+  .bp-pic::before {
+    content: "";
+    position: absolute;
+    left: 4px;
+    right: 4px;
+    bottom: -3px;
+    height: 17px;
+    background: var(--pool-of-light);
+    opacity: 0.5;
+    transition: opacity 0.12s;
+  }
+  .bp-pic img {
+    width: 68px;
+    height: 68px;
+    position: relative;
+    filter: drop-shadow(0 2px 3px color-mix(in srgb, var(--void) 70%, transparent));
+  }
+  .bp-cell:hover .bp-pic::before {
+    opacity: 0.85;
+  }
+  .bp-cell:is(.sel, .on) .bp-pic::before {
+    opacity: 1;
+    height: 21px;
+  }
+  .bp-cell:is(.sel, .on) .bp-pic::after {
+    content: "";
+    position: absolute;
+    inset: 0 10px 4px;
+    background: linear-gradient(0deg, color-mix(in srgb, var(--accent) 34%, transparent), transparent 88%);
+    clip-path: polygon(0 0, 100% 0, 84% 100%, 16% 100%);
+    z-index: -1;
+  }
+  .bp-pic {
+    height: 74px;
+    background: none;
+    isolation: isolate;
+  }
+  .bp-cell:is(.sel, .on) .bp-name {
+    color: var(--ink);
+  }
+  .bp-name small {
+    font-size: 12px;
+    letter-spacing: 0;
+    text-transform: none;
+    color: var(--accent);
+  }
+  .bp-initials {
+    background: none;
+    box-shadow: inset 0 0 0 1px var(--hair2);
+    color: var(--muted);
+    font-size: 16px;
+    position: relative;
+  }
+  .bp-glyph {
+    color: var(--accent);
+    font-size: 46px;
+    position: relative;
+    filter: drop-shadow(0 0 6px color-mix(in srgb, var(--accent) 60%, transparent));
+  }
+  .bp-standin {
+    font-size: 12px;
+  }
+  .bp-examine {
+    margin: 0 22px;
+    padding: 16px 0 12px;
+    min-height: 116px;
+    border: 0;
+    border-radius: 0;
+    background: none;
+    box-shadow: inset 0 1px 0 var(--hair);
+    font-size: 14px;
+  }
+  .bp-examine-pic {
+    position: relative;
+    background: none;
+    border: 0;
+    width: 108px;
+    height: 96px;
+  }
+  .bp-examine-pic::before {
+    content: "";
+    position: absolute;
+    left: 2px;
+    right: 2px;
+    bottom: 0;
+    height: 22px;
+    background: var(--pool-of-light);
+  }
+  .bp-examine-pic img {
+    position: relative;
+    width: 92px;
+    height: 92px;
+  }
+  .bp-examine-head {
+    font-size: 17px;
+    font-weight: 600;
+    letter-spacing: 0;
+    color: var(--ink);
+  }
+  .bp-examine-text p {
+    font-size: 14px;
+    line-height: 1.5;
+    max-width: 62ch;
+  }
+  .bp-state {
+    font-size: 13px;
+    color: var(--accent);
+  }
+  .bp-examine :is(.bp-examine-empty, .bp-none, .bp-nodesc) {
+    font-size: 14px;
+    color: var(--muted);
+  }
+  .bp-examine-head[data-echo]::after {
+    font-size: 7.5px;
+  }
+  .bp-hint {
+    padding: 0 22px 16px;
+    margin: 0;
+    font-size: 13px;
+    color: var(--muted);
+  }
+  .bp-hint + .bp-hint {
+    margin-top: -12px;
+  }
+  .bp-note {
+    color: var(--warn);
+  }
+  .overlay:not(.creation) > .wardrobe-panel > :is(.wardrobe-main, .wardrobe-body, .backpack-main) {
+    flex: 1 1 auto;
+    min-height: 0;
+  }
+  .overlay:not(.creation) > .wardrobe-panel > .bp-examine {
+    flex: none;
+  }
+  #backpack .bp-grid {
+    max-height: none;
+  }
+  .bp-name {
+    line-height: 1.22;
+    padding: 7px 1px 0;
+    flex: 0 0 auto;
+    max-height: 54px;
+    text-align: center;
+    font-size: 12.5px;
+    font-weight: 500;
+    color: var(--said);
+  }
+}
+
+/* ---- The catalogues: clothes, weapons, vehicles, people, props, and appearance ---- */
+html.rim #ui {
+  .mob-chips {
+    order: 4 !important;
+    margin: 2px 0 0 -11px;
+  }
+  .mob-chips button:not(.x) {
+    padding: 4px 11px 8px;
+    box-shadow: none;
+    color: var(--muted);
+    font-size: 14.5px;
+  }
+  .mob-chips button:is(.on, :hover):not(.x) {
+    color: var(--ink);
+    background: none;
+  }
+  .blade-own {
+    font-size: 13px;
+  }
+  .wardrobe-preview {
+    border: 0;
+    border-radius: 0;
+    background: radial-gradient(ellipse 44% 6% at 50% 92%, color-mix(in srgb, var(--accent) 50%, transparent), transparent 100%), linear-gradient(0deg, color-mix(in srgb, var(--accent) 12%, transparent), transparent 62%);
+  }
+  .preview-hint {
+    font-size: 12px;
+  }
+  .wardrobe-slot {
+    padding: 8px 0;
+    gap: 16px;
+  }
+  .wardrobe-slot .slot-label {
+    width: 112px;
+    font-size: 14px;
+    letter-spacing: 0;
+    color: var(--ink);
+  }
+  .wardrobe-slot .slot-count {
+    width: 48px;
+    font-size: 13px;
+    color: var(--muted);
+  }
+  .wardrobe-section {
+    margin: 22px 0 2px;
+  }
+  .wardrobe-section:first-child {
+    margin-top: 4px;
+  }
+  .wardrobe-slot.colour .dye-strip {
+    border-radius: 0;
+    height: 18px;
+  }
+  .dye-picker {
+    border: 0;
+    border-radius: 0;
+    background: var(--well);
+    margin-left: 128px;
+  }
+  .dye-picker :is(.dye-tab, .dye-chip, .dye-close):not(.x) {
+    padding: 5px 9px;
+    font-size: 13px;
+  }
+  .dye-picker .dye-tab.on:not(.x) {
+    background: var(--lit);
+  }
+  .dye-label,
+  .dye-count {
+    font-size: 12px;
+  }
+  .cat-group {
+    border: 0;
+    border-radius: 0;
+    background: none;
+    margin: 2px 0;
+  }
+  .cat-group summary {
+    padding: 9px 2px;
+    box-shadow: inset 0 -1px 0 var(--hair);
+    align-items: baseline;
+  }
+  .cat-group summary:hover {
+    background: linear-gradient(90deg, var(--soft), transparent);
+  }
+  .cat-group summary::before {
+    color: var(--accent);
+    font-size: 12px;
+  }
+  .cat-label {
+    letter-spacing: 0;
+    text-transform: none;
+    color: var(--ink);
+  }
+  .cat-count {
+    font-size: 13px;
+    background: none;
+    padding: 0;
+    color: var(--accent);
+  }
+  .cat-note {
+    font-size: 13px;
+  }
+  .cat-group .cat-grid {
+    padding: 10px 2px 12px;
+  }
+  .cat-item {
+    background: none;
+    border-radius: 0;
+    box-shadow: inset 0 -1px 0 var(--hair);
+    padding: 9px 0 10px;
+  }
+  .cat-item.held {
+    outline: 0;
+    background: linear-gradient(90deg, var(--lit), transparent);
+  }
+  .cat-name,
+  :is(#garage, #npcs) .cat-name {
+    font-size: 15px;
+  }
+  .spawn-row .cat-sub {
+    font-size: 12.5px;
+  }
+  .cat-hands button:not(.x),
+  .cat-hands select {
+    padding: 5px 10px;
+    font-size: 13px;
+  }
+  .cat-hands select {
+    padding-right: 24px;
+  }
+  :is(#garage, #npcs) .cat-grid {
+    gap: 0 26px;
+  }
+  .cat-hands button.on:not(.x) {
+    background: var(--accent);
+    color: var(--void);
+  }
+  .weapons-body {
+    padding-right: 10px;
+  }
+  .in-hands {
+    font-size: 14px;
+    gap: 20px;
+    flex-wrap: wrap;
+  }
+  .in-hands .hand-slot b {
+    font-size: 14px;
+    letter-spacing: 0;
+    color: var(--accent);
+    text-transform: none;
+  }
+}
+
+/* ---- Buildings ---- */
+html.rim #ui {
+  #housing .wardrobe-body {
+    padding: 4px 22px 18px;
+    gap: 30px;
+  }
+  .housing-list {
+    gap: 0;
+  }
+  .housing-head {
+    margin: 12px 0 2px;
+  }
+  :is(.housing-row, .housing-built) {
+    padding: 11px 12px 11px 14px;
+    position: relative;
+  }
+  .housing-row.on {
+    background: linear-gradient(90deg, var(--lit), transparent 90%);
+  }
+  .housing-row.on::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: 7px;
+    bottom: 7px;
+    width: 3px;
+    background: var(--accent);
+    box-shadow: 0 0 9px var(--accent);
+  }
+  .housing-line {
+    font-size: 13px;
+    letter-spacing: 0;
+  }
+  .housing-up {
+    font-size: 13px;
+    letter-spacing: 0;
+    text-transform: none;
+  }
+  .housing-examine {
+    border: 0;
+    padding: 8px 0 0;
+  }
+  .housing-examine h3 {
+    font-size: 21px;
+    font-weight: 600;
+    color: var(--ink);
+    margin-bottom: 8px;
+  }
+  .housing-examine p {
+    font-size: 14px;
+  }
+  .housing-examine .menu-hint {
+    font-size: 13px;
+    color: var(--muted);
+  }
+  .housing-built button:not(.x) {
+    padding: 7px 12px;
+    font-size: 13px;
+  }
+  .housing-ask {
+    font-size: 14px;
+  }
+  .housing-built.asking {
+    background: color-mix(in srgb, var(--bad) 14%, transparent);
+  }
+}
+
+/* ---- Skills ---- */
+html.rim #ui {
+  .pg-head {
+    font-size: 14px;
+    margin: 0 0 8px;
+  }
+  .pg-rested {
+    font-size: 14px;
+  }
+  .pg-skills {
+    gap: 18px 34px;
+  }
+  .pg-skill .pg-name {
+    font-size: 17px;
+    font-weight: 600;
+  }
+  .pg-skill .pg-name b {
+    font-size: 17px;
+  }
+  .pg-skill .pg-name small {
+    font-size: 12.5px;
+    font-weight: 500;
+  }
+  .pg-bar {
+    height: 5px;
+    margin: 7px 0 8px;
+    background: linear-gradient(color-mix(in srgb, var(--ink) 20%, transparent), color-mix(in srgb, var(--ink) 20%, transparent)) 0 50%/100% 1px no-repeat;
+    border-radius: 0;
+  }
+  .pg-bar > i {
+    background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 40%, transparent), var(--accent) 75%, var(--ink));
+    clip-path: polygon(0 40%, 100% 0, 100% 100%, 0 60%);
+    border-radius: 0;
+  }
+  .pg-bar > s {
+    top: -3px;
+    bottom: -3px;
+    background: var(--hair2);
+  }
+  .pg-miles {
+    font-size: 13px;
+    line-height: 1.5;
+  }
+  .pg-later {
+    font-size: 13px;
+    margin-top: 14px;
+  }
+  .pg-tree {
+    margin-top: 24px;
+  }
+  .pg-tree-head {
+    margin-bottom: 10px;
+  }
+  .pg-tree-head b {
+    color: var(--ink);
+  }
+  .pg-row {
+    gap: 6px;
+    margin: 6px 0;
+  }
+  .pg-branch {
+    font-size: 14px;
+    color: var(--accent);
+  }
+  .pg-cell {
+    position: relative;
+    border: 0;
+    border-radius: 0;
+    padding: 9px 11px 10px;
+    background: color-mix(in srgb, var(--accent) 5%, transparent);
+    font-size: 12.5px;
+    line-height: 1.4;
+  }
+  .pg-cell .n {
+    font-size: 14.5px;
+    line-height: 1.2;
+  }
+  .pg-cell::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 0;
+    height: 2px;
+    background: var(--hair2);
+  }
+  .pg-cell.owned::before {
+    background: var(--good);
+    height: 3px;
+  }
+  .pg-cell.learnable {
+    background: var(--soft);
+  }
+  .pg-cell.learnable::before {
+    background: var(--accent);
+    height: 3px;
+  }
+  .pg-cell.locked .n {
+    color: var(--muted);
+  }
+  .pg-cell button:not(.x) {
+    padding: 5px 10px;
+    font-size: 13px;
+    margin-top: 6px;
+  }
+  .pg-trainer {
+    font-size: 14px;
+  }
+  .pg-trainer button:not(.x) {
+    padding: 6px 11px;
+    font-size: 13px;
+  }
+  .skills-slots {
+    margin-top: 10px;
+  }
+  .force-row {
+    padding: 11px 0;
+  }
+  .force-name {
+    font-size: 15px;
+    font-weight: 600;
+  }
+  .force-name small {
+    font-size: 12.5px;
+    font-weight: 500;
+  }
+  .force-blurb {
+    font-size: 13.5px;
+  }
+  .force-row .cat-hands button:not(.x) {
+    min-width: 30px;
+    padding: 6px 0;
+  }
+}
+
+/* ---- The ship ---- */
+html.rim #ui {
+  .housing-examine .ship-action {
+    box-shadow: none;
+  }
+  .ship-status {
+    font-size: 14px;
+  }
+  .ship-action {
+    padding: 7px 0;
+    gap: 18px;
+  }
+  .ship-action button:not(.x) {
+    flex: 0 0 270px;
+    padding: 10px 14px;
+    font-size: 15px;
+    text-align: left;
+  }
+}
+
+/* ---- The map, its waypoints and the group ---- */
+html.rim #ui {
+  .map-tip {
+    font-size: 13px;
+    border: 0;
+    border-radius: 0;
+    background: color-mix(in srgb, var(--void) 88%, transparent);
+  }
+  .galaxy-bar {
+    padding: 4px 22px 8px;
+  }
+  .galaxy-bar .hint {
+    font-size: 13px;
+    line-height: 1.45;
+  }
+  .galaxy-bar button:not(.x) {
+    padding: 7px 13px;
+    white-space: nowrap;
+    font-size: 13.5px;
+  }
+  .galaxy-main {
+    padding: 0 22px 20px;
+    gap: 22px;
+  }
+  :is(.galaxy-view, .galaxy-info) {
+    border: 0;
+    border-radius: 0;
+  }
+  .galaxy-view {
+    background: radial-gradient(ellipse 62% 60% at 50% 50%, color-mix(in srgb, var(--accent) 7%, var(--void)), var(--void));
+  }
+  .galaxy-info {
+    background: none;
+    padding: 4px 0;
+    font-size: 14px;
+  }
+  .galaxy-info h3 {
+    font-size: 21px;
+    color: var(--ink);
+  }
+  .galaxy-info :is(p, .square) {
+    font-size: 14px;
+    line-height: 1.5;
+  }
+  .galaxy-info button:not(.x) {
+    padding: 8px 13px;
+    font-size: 14px;
+  }
+  .galaxy-label b {
+    font-size: 13px;
+    color: var(--ink);
+    text-shadow: 0 0 3px var(--void), 0 0 6px var(--void);
+  }
+  .galaxy-note {
+    font-size: 12.5px;
+  }
+  #waypoints .wp-top {
+    margin-bottom: 4px;
+  }
+  #waypoints .wp-count {
+    font-size: 14px;
+  }
+  #waypoints .wp-row {
+    padding: 9px 2px 9px 12px;
+    position: relative;
+    font-size: 14px;
+  }
+  #waypoints .wp-row .wp-name {
+    font-size: 15px;
+  }
+  #waypoints .wp-row .wp-where {
+    font-size: 14px;
+  }
+  #waypoints .wp-row label {
+    font-size: 13px;
+  }
+  #waypoints .wp-row button:not(.wp-sw) {
+    padding: 6px 11px;
+    font-size: 13px;
+  }
+  #waypoints .wp-row.tracked::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: 7px;
+    bottom: 7px;
+    width: 3px;
+    background: var(--hot);
+  }
+  #waypoints .wp-head {
+    margin: 16px 0 0;
+  }
+  .wp-note {
+    font-size: 13px;
+  }
+  .group-panel h3 {
+    font-size: 16px;
+    color: var(--accent);
+  }
+  .group-panel .group-row {
+    padding: 11px 2px;
+    font-size: 15px;
+  }
+  .group-panel .group-row .where {
+    font-size: 14px;
+  }
+  .group-panel .hint {
+    font-size: 13px;
+  }
+  .group-panel .hp {
+    border-radius: 0;
+    height: 4px;
+    border: 0;
+  }
+  .group-panel .hp i {
+    border-radius: 0;
+  }
+  #worldmap .map-panel {
+    height: min(760px, 90vh);
+  }
+  #worldmap .map-body:not([hidden]),
+  #worldmap .galaxy-body:not(.hidden) {
+    flex: 1 1 auto;
+    height: auto;
+    max-height: none;
+    min-height: 0;
+  }
+}
+
+/* ---- The System Map ---- */
+html.rim #ui {
+  .hs-grid {
+    gap: 26px;
+  }
+  .hs-row {
+    position: relative;
+    padding: 10px 10px 10px 14px;
+    font-size: 15px;
+    border: 0;
+  }
+  .hs-row.on {
+    background: linear-gradient(90deg, var(--lit), transparent 92%);
+  }
+  .hs-row.on::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: 6px;
+    bottom: 6px;
+    width: 3px;
+    background: var(--accent);
+    box-shadow: 0 0 9px var(--accent);
+  }
+  .hs-row .hs-dist {
+    font: inherit;
+    font-size: 13px;
+  }
+  .hs-info h3 {
+    font-size: 21px;
+    color: var(--ink);
+    letter-spacing: 0;
+  }
+  .hs-desc,
+  .hs-travel {
+    font-size: 14px;
+  }
+  .hs-info .ship-action {
+    box-shadow: none;
+  }
+}
+
+/* ---- The travel terminal ---- */
+html.rim #ui {
+  #terminal .ship-panel {
+    width: min(980px, 96vw);
+  }
+  #terminal .terminal-body {
+    padding: 4px 22px 20px;
+    gap: 30px;
+  }
+  #terminal .tabs {
+    margin-left: -11px;
+  }
+  #terminal .terminal-map {
+    border: 0;
+    border-radius: 0;
+  }
+  #terminal .terminal-list {
+    gap: 0;
+  }
+  #terminal .terminal-row {
+    position: relative;
+    padding: 11px 10px 11px 14px;
+    font-size: 15px;
+    cursor: pointer;
+  }
+  #terminal .terminal-row:hover {
+    background: linear-gradient(90deg, var(--soft), transparent);
+  }
+  #terminal .terminal-row.on {
+    background: linear-gradient(90deg, var(--lit), transparent 92%);
+  }
+  #terminal .terminal-row.on::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: 7px;
+    bottom: 7px;
+    width: 3px;
+    background: var(--accent);
+    box-shadow: 0 0 9px var(--accent);
+  }
+  #terminal .terminal-row .fare {
+    font-size: 13.5px;
+  }
+  #terminal .terminal-credits {
+    font-size: 15px;
+    letter-spacing: 0;
+    color: var(--hot);
+  }
+  #terminal .terminal-note {
+    font-size: 13.5px;
+  }
+  #terminal .terminal-ticket {
+    font-size: 14px;
+    border: 0;
+    border-radius: 0;
+    box-shadow: inset 0 -1px 0 var(--hair);
+    padding: 7px 4px;
+  }
+  #terminal .ship-action {
+    box-shadow: none;
+  }
+  #terminal .dot {
+    border-color: var(--ink);
+    background: color-mix(in srgb, var(--accent) 70%, transparent);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--void) 60%, transparent), 0 0 12px var(--accent);
+  }
+  #terminal .dot.on {
+    background: var(--ink);
+  }
+  #terminal .win-sized .terminal-body {
+    flex: 1 1 auto;
+    overflow: auto;
+  }
+  #terminal .terminal-side .buy {
+    flex: none;
+  }
+}
+
+/* ---- Papers ---- */
+html.rim #ui {
+  .doc-panel .ship-body {
+    padding: 0 22px 20px;
+  }
+  #document .doc-foot {
+    font-size: 14px;
+    border: 0;
+  }
+  #document .doc-foot .t,
+  #document .doc-foot > :first-child {
+    letter-spacing: 0;
+    text-transform: none;
+    font-size: 14px;
+  }
+}
+
+/* ---- The journal ---- */
+html.rim #ui {
+  #journal .jr-tabs {
+    gap: 2px;
+    margin: 0 0 8px -11px;
+  }
+  #journal .jr-tabs button:not(.x) {
+    padding: 4px 11px 9px;
+    background: none;
+    box-shadow: none;
+    color: var(--muted);
+    font-size: 15px;
+  }
+  #journal .jr-tabs button:is(.on, :hover):not(.x) {
+    color: var(--ink);
+    background: none;
+  }
+  #journal .jr-head {
+    margin: 16px 0 2px;
+  }
+  #journal .jr-row {
+    padding: 10px 0;
+    font-size: 14px;
+  }
+  #journal .jr-name {
+    font-size: 15.5px;
+  }
+  #journal .jr-kind {
+    width: 104px;
+    font-size: 13px;
+    letter-spacing: 0;
+    text-transform: none;
+  }
+  #journal .jr-meta {
+    font-size: 13px;
+  }
+  #journal .jr-row button:not(.x) {
+    padding: 6px 12px;
+    font-size: 13px;
+  }
+  #journal .jr-line {
+    font-size: 14px;
+  }
+  #journal .jr-note {
+    font-size: 13px;
+  }
+  #journal .jr-track {
+    border: 0;
+    border-radius: 0;
+    padding: 12px 0;
+    box-shadow: inset 0 -1px 0 var(--hair);
+  }
+  #journal .jr-track .t {
+    font-size: 13px;
+    letter-spacing: 0;
+    text-transform: none;
+    color: var(--accent);
+  }
+  #journal .jr-track .r {
+    font-size: 18px;
+  }
+  #journal .jr-track .s {
+    font-size: 14px;
+  }
+  #journal .jr-bar {
+    height: 4px;
+    border-radius: 0;
+  }
+  #journal .jr-bar > i {
+    clip-path: polygon(0 40%, 100% 0, 100% 100%, 0 60%);
+  }
+  #journal .ship-panel:not(.win-sized) {
+    width: min(860px, 94vw);
+    height: min(640px, 86vh);
+    display: flex;
+    flex-direction: column;
+  }
+  #journal .ship-body {
+    padding: 0 22px 20px;
+    flex: 1 1 auto;
+    min-height: 0;
+    max-height: none;
+    overflow-y: auto;
+  }
+}
+
+/* ---- Trading ---- */
+html.rim #ui {
+  .trade-panel {
+    padding: 20px 22px 16px;
+    width: min(960px, 94vw);
+    font-family: var(--word);
+  }
+  .trade-head {
+    align-items: flex-start;
+    gap: 22px;
+    margin-bottom: 14px;
+  }
+  .trade-head .find {
+    flex: 0 1 220px;
+    margin-left: auto;
+  }
+  .trade-grid {
+    grid-template-columns: repeat(auto-fill, minmax(82px, 1fr));
+    gap: 10px 6px;
+    max-height: 300px;
+    padding-bottom: 4px;
+  }
+  .trade-cell.used {
+    opacity: 0.45;
+  }
+  .trade-empty {
+    font-size: 14px;
+  }
+  .trade-foot {
+    gap: 10px;
+    margin-top: 14px;
+  }
+  .trade-panel h4 {
+    font-size: 15px;
+    color: var(--accent);
+  }
+  .trade-pane {
+    border: 0;
+    border-radius: 0;
+    background: none;
+    padding: 0;
+  }
+  .trade-panes {
+    gap: 24px;
+  }
+  .trade-cell {
+    background: none;
+    border: 0;
+    border-radius: 0;
+    position: relative;
+    box-shadow: none;
+  }
+  .trade-cell .pic {
+    height: 62px;
+    line-height: 62px;
+    position: relative;
+    background: none;
+  }
+  .trade-cell .pic::before {
+    content: "";
+    position: absolute;
+    left: 3px;
+    right: 3px;
+    bottom: -3px;
+    height: 13px;
+    background: var(--pool-of-light);
+    opacity: 0.5;
+  }
+  .trade-cell:hover .pic::before {
+    opacity: 1;
+  }
+  .trade-cell .pic img {
+    width: 58px;
+    height: 58px;
+    position: relative;
+  }
+  .trade-cell .name {
+    font-size: 12.5px;
+    line-height: 1.22;
+    padding-top: 6px;
+    white-space: normal;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+  }
+  .trade-panel .hint,
+  .trade-state {
+    font-size: 13px;
+  }
+}
+
+/* ---- Falling ---- */
+html.rim #ui {
+  .death-card h2 {
+    font-size: 24px;
+    font-weight: 600;
+    letter-spacing: 0;
+    text-transform: none;
+    color: var(--ink);
+    margin-bottom: 16px;
+  }
+  .death-hint {
+    font-size: 14px;
+    letter-spacing: 0;
+    text-transform: none;
+  }
+  .death-card .death-place:not(.x) {
+    padding: 11px 4px;
+    font-size: 16px;
+    background: none;
+    border: 0;
+    box-shadow: inset 0 -1px 0 var(--hair);
+  }
+  .death-card .death-place:not(.x):hover {
+    background: linear-gradient(90deg, var(--lit), transparent);
+  }
+  .death-card .death-place .far {
+    font-size: 14px;
+  }
+  .death-card .respawn:not(.x) {
+    margin-top: 6px;
+    width: 100%;
+    padding: 12px;
+    font-size: 16px;
+  }
+  .death-card {
+    min-width: 380px;
+    text-align: left;
+    border: 0;
+    border-radius: 0;
+    padding: 26px 30px;
+  }
+}
+
+/* ---- Talking to somebody: a few words low in the shot, your answers on a short length of the edge ---- */
+html.rim #ui {
+  #talk .talk-opt:not(.x):hover {
+    background: linear-gradient(90deg, var(--lit), transparent);
+    box-shadow: inset 3px 0 0 var(--accent), inset 0 -1px 0 var(--hair);
+  }
+  #talk {
+    overflow: hidden;
+  }
+  #talk .talk-line.talk-you {
+    font-style: normal;
+    color: color-mix(in srgb, var(--ink) 72%, transparent);
+  }
+  #talk .talk-bar {
+    opacity: 1;
+    background: linear-gradient(180deg, color-mix(in srgb, var(--void) 94%, transparent), color-mix(in srgb, var(--void) 62%, transparent) 62%, transparent);
+    height: 0;
+  }
+  #talk .talk-bottom {
+    height: 46vh;
+    background: radial-gradient(ellipse 46% 92% at 50% 100%, color-mix(in srgb, var(--void) 78%, transparent), color-mix(in srgb, var(--void) 50%, transparent) 48%, transparent);
+  }
+  #talk .talk-box {
+    border: 0;
+    border-radius: 0;
+    padding: 0;
+    gap: 0;
+    background: none;
+    bottom: 5.4vh;
+    width: min(580px, 90vw);
+    text-shadow: 0 0 10px color-mix(in srgb, var(--void) 78%, transparent), 0 0 2px color-mix(in srgb, var(--void) 50%, transparent);
+  }
+  #talk .talk-who {
+    letter-spacing: 0;
+    text-transform: none;
+    color: var(--accent);
+    padding-left: 18px;
+    font-size: 13px;
+    font-weight: 500;
+  }
+  #talk .talk-line {
+    margin: 3px 0 12px;
+    padding-left: 18px;
+    min-height: 2.8em;
+    max-width: none;
+    font-size: 17px;
+    line-height: 1.42;
+    text-wrap: pretty;
+  }
+  #talk .talk-options {
+    position: relative;
+    margin: 0;
+    padding: 3px 0;
+    gap: 0;
+  }
+  #talk .talk-options::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: -2px;
+    bottom: -2px;
+    width: 9px;
+    border-left: 1px solid color-mix(in srgb, var(--accent) 50%, transparent);
+    border-radius: 9px 0 0 9px / 50% 0 0 50%;
+    mask: linear-gradient(transparent, #000 20% 80%, transparent);
+  }
+  #talk .talk-opt:not(.x) {
+    text-align: left;
+    background: none;
+    box-shadow: none;
+    position: relative;
+    padding: 5px 14px 6px 18px;
+    font-size: 14.5px;
+    line-height: 1.35;
+    font-weight: 500;
+    border-radius: 0;
+    color: color-mix(in srgb, var(--ink) 74%, transparent);
+    transition: color 0.1s;
+  }
+  #talk .talk-opt:not(.x)::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: auto;
+    top: 3px;
+    bottom: 3px;
+    width: 2px;
+    height: auto;
+    border-radius: 2px;
+    background: linear-gradient(transparent, var(--accent) 20%, var(--ink) 50%, var(--accent) 80%, transparent);
+    filter: drop-shadow(0 0 5px var(--accent));
+    opacity: 0;
+    transition: opacity 0.1s;
+  }
+  #talk .talk-opt:not(.x):is(:hover, :focus-visible):not([disabled]) {
+    color: var(--ink);
+    background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 15%, transparent), transparent 62%);
+    box-shadow: none;
+    outline: 0;
+  }
+  #talk .talk-opt:not(.x):is(:hover, :focus-visible):not([disabled])::before {
+    opacity: 1;
+  }
+  #talk .talk-num {
+    display: inline-block;
+    margin: 0;
+    width: 1.35em;
+    font-size: 12px;
+    font-weight: 500;
+    color: color-mix(in srgb, var(--ink) 50%, transparent);
+  }
+  #talk .talk-keys {
+    letter-spacing: 0;
+    margin-top: 8px;
+    padding-left: 18px;
+    font-size: 12px;
+    color: color-mix(in srgb, var(--ink) 50%, transparent);
+  }
+}
+
+/* ---- The emote wheel: the round map's own rim in eight lengths, and nothing behind it ---- */
+html.rim #ui {
+  .wheel-ring {
+    width: 400px;
+    height: 400px;
+    overflow: visible;
+    fill: none;
+  }
+  .wheel-ring path {
+    stroke: var(--accent);
+    vector-effect: non-scaling-stroke;
+  }
+  .wheel-ring .ring-hub {
+    stroke: var(--accent);
+    stroke-opacity: 0.28;
+    stroke-width: 1;
+  }
+  .wheel-ring .ring-wedge {
+    stroke: none;
+    fill: url(#wheel-ring-glow);
+    opacity: 0;
+    transition: opacity 0.1s;
+  }
+  .wheel-ring .ring-line {
+    stroke-width: 1.1;
+    stroke-opacity: 0.78;
+  }
+  .wheel-ring .ring-inner {
+    stroke-width: 0.7;
+    stroke-opacity: 0.3;
+  }
+  .wheel-ring .ring-marks {
+    stroke-width: 0.8;
+    stroke-opacity: 0.42;
+  }
+  .wheel-ring .ring-middle {
+    stroke-opacity: 0.9;
+  }
+  .wheel-ring .ring-lit {
+    stroke: none;
+    fill: var(--ink);
+    opacity: 0;
+    transition: opacity 0.1s;
+    filter: drop-shadow(0 0 4px var(--accent));
+  }
+  .wheel-ring .ring-length.on :is(.ring-wedge, .ring-lit) {
+    opacity: 1;
+  }
+  .wheel-ring .ring-length.on .ring-marks {
+    stroke-opacity: 0.9;
+  }
+  #emote-wheel {
+    background: none;
+    text-shadow: 0 0 8px color-mix(in srgb, var(--void) 80%, transparent), 0 0 2px color-mix(in srgb, var(--void) 60%, transparent);
+  }
+  #emote-wheel .wheel {
+    width: 400px;
+    height: 400px;
+    background: none;
+    border: 0;
+    box-shadow: none;
+    border-radius: 0;
+    overflow: visible;
+  }
+  #emote-wheel .wheel::before {
+    content: "";
+    display: block;
+    position: absolute;
+    inset: -180px;
+    width: auto;
+    height: auto;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    mask: none;
+    clip-path: none;
+    background: radial-gradient(closest-side, color-mix(in srgb, var(--void) 46%, transparent), color-mix(in srgb, var(--void) 34%, transparent) 42%, transparent);
+  }
+  #emote-wheel .wheel-ring {
+    position: absolute;
+    inset: 0;
+  }
+  #emote-wheel .hub {
+    letter-spacing: 0;
+    background: none;
+    border: 0;
+    box-shadow: none;
+    font-size: 15px;
+    font-weight: 500;
+    color: var(--ink);
+  }
+  #emote-wheel .sector {
+    letter-spacing: 0;
+    text-shadow: 0 0 4px var(--void), 0 0 2px var(--void);
+    left: calc(50% + var(--sx) * 158px) !important;
+    top: calc(50% + var(--sy) * 158px) !important;
+    width: max-content;
+    height: auto;
+    margin: 0;
+    padding: 0;
+    background: none;
+    border: 0;
+    box-shadow: none;
+    clip-path: none;
+    transform: translate(calc((var(--sx) - 1) * 50%), -50%);
+    font-size: 13.5px;
+    color: color-mix(in srgb, var(--ink) 74%, transparent);
+  }
+  #emote-wheel .sector.on {
+    text-shadow: 0 0 12px var(--accent), 0 0 3px var(--void);
+    color: var(--ink);
+    background: none;
+  }
+  #emote-wheel .sector.empty {
+    opacity: 0.4;
+  }
+  #emote-wheel .wheel-hint {
+    letter-spacing: 0;
+    margin-top: 26px;
+    padding: 0;
+    background: none;
+    box-shadow: none;
+    font-size: 12.5px;
+    color: color-mix(in srgb, var(--ink) 66%, transparent);
+  }
+  #emote-wheel .wheel-ring {
+    display: block;
+  }
+}
+
+/* ---- What somebody says, over their head, and the chat ---- */
+html.rim #ui {
+  .chat-bubble {
+    max-width: 300px;
+    padding: 5px 13px 7px;
+    border: 0;
+    border-radius: 0;
+    background: radial-gradient(ellipse 54% 62% at 50% 50%, color-mix(in srgb, var(--void) 74%, transparent), color-mix(in srgb, var(--void) 42%, transparent) 62%, transparent);
+    font: 500 15px/1.3 var(--word);
+    text-align: center;
+    text-shadow: var(--halo);
+  }
+  .chat-bubble > b {
+    display: block;
+    margin: 0;
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--accent);
+  }
+  .chat-bubble.group > b {
+    color: var(--good);
+  }
+  /* The log and the line under it: words on a breath of dark, with a short length of the edge at the left. */
+  .chat-log-box,
+  .chat-line {
+    --size: calc(13.5px * var(--hud-scale, 1));
+    border: 0;
+    border-radius: 0;
+    background: none;
+    font: 500 var(--size)/1.42 var(--word);
+    text-shadow: 0 0 6px color-mix(in srgb, var(--void) 80%, transparent);
+  }
+  .chat-log-box {
+    grid-template-columns: 16px 1fr;
+    gap: 7px 0;
+    padding: 0;
+  }
+  .chat-log-box::before {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    inset: -60px -150px -92px -60px;
+    background: radial-gradient(ellipse 50% 50% at 42% 54%, color-mix(in srgb, var(--void) 60%, transparent), color-mix(in srgb, var(--void) 44%, transparent) 42%, color-mix(in srgb, var(--void) 14%, transparent) 76%, transparent);
+    pointer-events: none;
+  }
+  .chat-log-show {
+    grid-column: 2;
+    gap: 16px;
+  }
+  .chat-log-show > button:not(.x) {
+    min-height: 0;
+    padding: 0 0 3px;
+    font-size: 0.93em;
+    color: var(--low);
+    background: none;
+    border-radius: 0;
+  }
+  .chat-log-show > button:not(.x):is(:hover, [aria-pressed="true"]) {
+    color: var(--ink);
+  }
+  .chat-log-show > button:not(.x)[aria-pressed="true"] {
+    box-shadow: 0 1px 0 var(--accent);
+  }
+  .chat-rim {
+    display: block;
+    position: relative;
+  }
+  .chat-rim > i {
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: 10px;
+    border-left: 1px solid color-mix(in srgb, var(--accent) 52%, transparent);
+    mask: linear-gradient(transparent, #000 18% 82%, transparent);
+  }
+  .chat-rim > u {
+    position: absolute;
+    left: -0.5px;
+    top: 0;
+    width: 2px;
+    border-radius: 2px;
+    background: linear-gradient(transparent, var(--accent) 24%, var(--ink) 50%, var(--accent) 76%, transparent);
+    filter: drop-shadow(0 0 4px var(--accent));
+  }
+  .chat-rim > u[hidden] {
+    display: none;
+  }
+  .chat-log {
+    scrollbar-width: none;
+    mask: linear-gradient(transparent, #000 34px);
+  }
+  .chat-log > ul {
+    gap: 5px;
+    padding: 26px 0 2px;
+  }
+  .chat-log li.news {
+    color: var(--low);
+  }
+  .chat-line {
+    width: min(calc(414px * var(--hud-scale, 1)), calc(44vw - 16px));
+    margin-left: 16px;
+    padding: 4px 0 6px;
+    gap: 10px;
+    box-sizing: border-box;
+    background: linear-gradient(90deg, var(--accent), color-mix(in srgb, var(--accent) 30%, transparent) 60%, transparent) 0 100% / 100% 1px no-repeat;
+  }
+  .chat-line.to-group > .scope {
+    color: var(--good);
+  }
+  .chat-line > input:not(.x),
+  .chat-line > input:not(.x):focus {
+    flex: 1;
+    min-width: 0;
+    width: auto;
+    padding: 0;
+    font-size: 1.07em;
+    background: none;
+    caret-color: var(--accent);
+  }
+}
+/* Over the round map, where the hologram display has its news. */
+html.rim #ui.holo {
+  --chat-left: calc(26 * var(--holo-u, 1px));
+  --chat-foot: calc((var(--holo-above, 189) + 8) * var(--holo-u, 1px));
+}
+
+/* ---- Choosing a character ---- */
+html.rim #ui {
+  #start .cs {
+    background: var(--void);
+    padding: clamp(14px, 3vh, 34px) clamp(18px, 3vw, 54px);
+  }
+  #start .cs > * {
+    position: relative;
+  }
+  #start .cs-head {
+    align-items: center;
+  }
+  #start h1 {
+    font-size: clamp(25px, 4.1vh, 40px);
+    letter-spacing: 0;
+    line-height: 1;
+  }
+  #start .sub {
+    margin-top: 10px;
+    font-size: 13.5px;
+  }
+  #start .cs-count {
+    align-self: flex-start;
+    font-size: 15px;
+    letter-spacing: 0;
+    color: var(--ink);
+  }
+  #start .cs-main {
+    grid-template-columns: minmax(250px, 330px) minmax(0, 1fr) minmax(250px, 320px);
+  }
+  #start .cs-title {
+    font-size: 16px;
+    font-weight: 600;
+    letter-spacing: 0;
+    text-transform: none;
+    color: var(--accent);
+    padding-left: 14px;
+  }
+  #start .cs-roster {
+    justify-content: center;
+  }
+  #start .cs-list {
+    gap: 0;
+    padding: 0;
+  }
+  #start .cs-entry {
+    padding: 13px 12px 13px 14px;
+    gap: 14px;
+    background: none;
+    border: 0;
+    border-radius: 0;
+    box-shadow: inset 0 -1px 0 var(--hair);
+  }
+  #start .cs-entry:hover {
+    background: linear-gradient(90deg, var(--soft), transparent);
+  }
+  #start .cs-entry.on {
+    background: linear-gradient(90deg, var(--lit), transparent 92%);
+    box-shadow: inset 0 -1px 0 var(--hair);
+  }
+  #start .cs-entry.on::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: 7px;
+    bottom: 7px;
+    width: 3px;
+    background: var(--accent);
+    box-shadow: 0 0 10px var(--accent);
+  }
+  #start .cs-entry-name {
+    font-size: 18px;
+    letter-spacing: 0;
+  }
+  #start .cs-entry-line {
+    font-size: 13.5px;
+  }
+  #start .cs-entry-ic {
+    font-size: 28px;
+  }
+  #start .cs-entry.on .cs-entry-ic {
+    filter: drop-shadow(0 0 7px color-mix(in srgb, var(--accent) 80%, transparent));
+  }
+  #start .cs-empty .cs-entry-name {
+    font-size: 16px;
+  }
+  #start .cs-empty .cs-entry-ic {
+    font-size: 22px;
+    margin: 0 3px;
+  }
+  #start .cs-stage {
+    border: 0;
+    border-radius: 0;
+    background: none;
+    overflow: visible;
+  }
+  #start .cs-stage::after {
+    display: none;
+  }
+  #start .cs-figure {
+    background: none;
+  }
+  #start .cs-hint {
+    top: auto;
+    bottom: -2px;
+    order: 9;
+    position: static;
+    font-size: 12.5px;
+    letter-spacing: 0;
+    padding: 0;
+    margin-top: -6px;
+  }
+  #start .cs-state {
+    font-size: 15px;
+    letter-spacing: 0;
+    color: var(--ink);
+  }
+  #start .cs-stage:is(.is-waiting, .is-loading) .cs-state::before {
+    display: none;
+  }
+  #start .cs-go {
+    padding: 10px 14px 16px;
+  }
+  #start .cs-play {
+    padding: 14px 40px;
+    font-size: 19px;
+    letter-spacing: 0;
+  }
+  #start .cs-delete {
+    padding: 14px 16px;
+    font-size: 14px;
+    color: var(--muted);
+    background: none;
+    box-shadow: none;
+  }
+  #start .cs-delete:hover {
+    color: var(--bad);
+    background: none;
+    box-shadow: inset 0 -2px 0 var(--bad);
+  }
+  #start .cs-confirm {
+    background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--bad) 20%, color-mix(in srgb, var(--void) 88%, transparent)) 15% 85%, transparent);
+    border: 0;
+  }
+  #start .cs-confirm-text {
+    font-size: 15px;
+  }
+  #start .cs-card {
+    align-self: center;
+    max-height: 100%;
+    background: none;
+    border: 0;
+    border-radius: 0;
+    padding: 0 0 0 6px;
+  }
+  #start .cs-name {
+    font-size: clamp(24px, 3.6vh, 32px);
+    letter-spacing: 0;
+    overflow: visible;
+    flex: 1 1 100%;
+  }
+  #start .cs-rename {
+    order: 2;
+    padding: 6px 10px 6px 0;
+    font-size: 13.5px;
+    letter-spacing: 0;
+    background: none;
+    box-shadow: none;
+    color: var(--muted);
+  }
+  #start .cs-rename:hover {
+    color: var(--ink);
+    background: none;
+  }
+  #start .cs-facts {
+    gap: 0;
+    font-size: 15px;
+  }
+  #start .cs-facts :is(dt, dd) {
+    padding: 9px 0;
+    box-shadow: inset 0 -1px 0 var(--hair);
+  }
+  #start .cs-facts dt {
+    padding-right: 26px;
+    font-size: 14px;
+    letter-spacing: 0;
+    text-transform: none;
+    color: var(--accent);
+  }
+  #start .cs-card-empty h2 {
+    font-size: 25px;
+  }
+  #start .cs-card-empty p {
+    font-size: 14.5px;
+  }
+  #start .cs-name-input {
+    border: 0;
+    font-size: 21px;
+  }
+  #start .cs-name-help {
+    font-size: 13px;
+  }
+  #start .cs-foot {
+    font-size: 13px;
+    text-align: center;
+  }
+  #start .cs-foot b {
+    color: var(--accent);
+  }
+  #start .cs-controls {
+    opacity: 1;
+  }
+  #start .cs > .cs-back {
+    display: block;
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+  }
+  #start .cs-under {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 3px;
+    min-height: 2.9em;
+    padding-top: 4px;
+    text-align: center;
+    text-shadow: 0 0 3px var(--void), 0 0 7px var(--void);
+  }
+  #start .cs-under > b {
+    font-size: 16px;
+    font-weight: 600;
+  }
+  #start .cs-under > span {
+    font-size: 13.5px;
+    color: color-mix(in srgb, var(--ink) 80%, transparent);
+  }
+}
+@media (min-width: 840px) and (max-width: 1100px) {
+  html.rim #ui {
+    #start .cs-main {
+      grid-template-columns: minmax(200px, 250px) minmax(0, 1fr) minmax(200px, 240px);
+      grid-template-rows: minmax(0, 1fr);
+      grid-template-areas: "roster stage card";
+    }
+    #start .cs-facts {
+      font-size: 13.5px;
+    }
+    #start .cs-facts dt {
+      padding-right: 14px;
+      font-size: 13px;
+    }
+    #start .cs-play {
+      min-width: 0;
+      padding: 14px 24px;
+      font-size: 17px;
+    }
+    #start .cs-entry-line {
+      white-space: normal;
+    }
+  }
+}
+
+/* ---- Making a character: one sheet down the side of the place they stand in, and a bar along its foot ---- */
+html.rim #ui {
+  .overlay.creation .wardrobe-header {
+    padding-bottom: 6px;
+    align-items: center;
+  }
+  .overlay.creation .wardrobe-header::after {
+    display: none;
+  }
+  .overlay.creation .wardrobe-header .species {
+    max-width: none;
+    flex: 1;
+    font-size: 19px;
+    font-weight: 600;
+    text-transform: capitalize;
+    background-color: transparent;
+    padding-left: 0;
+  }
+  .overlay.creation .wardrobe-header .count {
+    display: none;
+  }
+  .overlay.creation.in-place {
+    padding: 0 0 78px;
+  }
+  #creator-bar::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 0;
+  }
+  #creator-bar label {
+    font-size: 14px;
+    letter-spacing: 0;
+    text-transform: none;
+    gap: 11px;
+    color: var(--accent);
+  }
+  #creator-bar .name {
+    font-size: 18px;
+    width: 210px;
+  }
+  #creator-bar .planet {
+    font-size: 15px;
+    max-width: 330px;
+  }
+  #creator-bar .back:not(.x) {
+    background: none;
+    box-shadow: none;
+    color: var(--muted);
+    padding-left: 0;
+  }
+  #creator-bar .back:not(.x):hover {
+    color: var(--ink);
+    background: none;
+  }
+  #creator-bar .create {
+    order: 9;
+    padding: 13px 26px;
+    font-size: 16px;
+  }
+  #creator-bar .note {
+    font-size: 14px;
+    text-align: right;
+  }
+  .overlay.creation.in-place .wardrobe-panel {
+    width: min(560px, 40vw);
+    background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 5%, transparent), color-mix(in srgb, var(--accent) 12%, transparent)), linear-gradient(90deg, color-mix(in srgb, var(--void) 56%, transparent), color-mix(in srgb, var(--void) 70%, transparent));
+    text-shadow: var(--halo);
+  }
+  #creator-bar {
+    height: 78px;
+    padding: 0 22px;
+    gap: 24px;
+    border: 0;
+    background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 14%, transparent), color-mix(in srgb, var(--accent) 5%, transparent)), color-mix(in srgb, var(--void) 64%, transparent);
+    text-shadow: var(--halo);
+  }
+  .overlay.creation .wardrobe-panel::before,
+  #creator-bar::before {
+    height: 1px;
+    clip-path: none;
+    background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 60%, transparent), color-mix(in srgb, var(--accent) 12%, transparent));
+    opacity: 1;
+  }
+  .overlay.creation .wardrobe-panel::before {
+    content: "";
+    position: absolute;
+    z-index: 2;
+    inset: 0 0 auto;
+    pointer-events: none;
+  }
+  /* With no place to stand them in, the figure stands on light alone, and not in a box. */
+  .overlay.creation:not(.in-place) .wardrobe-preview {
+    background: radial-gradient(ellipse 44% 6% at 50% 92%, color-mix(in srgb, var(--accent) 50%, transparent), transparent 100%);
+  }
+}
+@media (max-width: 1100px) {
+  html.rim #ui {
+    #creator-bar {
+      gap: 14px;
+    }
+    #creator-bar .name {
+      width: 150px;
+    }
+    #creator-bar .planet {
+      max-width: 210px;
+    }
+  }
+}
+
+/* ---- Where the one being made stands, and at what hour ---- */
+html.rim #ui {
+  #place-bar {
+    left: 0;
+    bottom: 104px;
+    gap: 10px;
+    padding: 0 22px 0 24px;
+    text-shadow: var(--halo);
+  }
+  #place-bar .row {
+    gap: 2px 2px;
+    max-width: min(330px, 23vw);
+  }
+  #place-bar .what {
+    display: none;
+  }
+  #place-bar button {
+    position: relative;
+    padding: 6px 11px 10px;
+    border: 0;
+    border-radius: 0;
+    background: none;
+    box-shadow: none;
+    font: 500 16px var(--word);
+    letter-spacing: 0;
+    color: color-mix(in srgb, var(--ink) 78%, transparent);
+  }
+  #place-bar button:hover:not(:disabled) {
+    color: var(--ink);
+  }
+  #place-bar button[aria-pressed="true"]:not(.play) {
+    color: var(--ink);
+    font-weight: 600;
+  }
+  #place-bar button[aria-pressed="true"]:not(.play)::after {
+    content: "";
+    position: absolute;
+    left: 11px;
+    right: 11px;
+  }
+  #place-bar .clock {
+    order: -1;
+    min-width: 76px;
+    font: 600 27px/1 var(--word);
+    letter-spacing: 0;
+    color: var(--ink);
+    font-variant-numeric: tabular-nums;
+  }
+  #place-bar .play {
+    width: 34px;
+    min-width: 0;
+    padding: 6px 0;
+    color: var(--accent);
+  }
+  #place-bar .hour-range {
+    width: min(190px, 13vw);
+  }
+  #place-bar .hour-list {
+    flex-basis: 100%;
+    margin-left: -9px;
+  }
+  #place-bar .place-list {
+    margin-left: -11px;
+  }
+  #place-bar .hour-list button {
+    font-size: 14px;
+    padding: 3px 9px 7px;
+  }
+}
+
+/* ---- The loading screen ---- */
+html.rim #ui {
+  #loading .title {
+    font-size: 46px;
+    line-height: 1;
+    font-weight: 600;
+    letter-spacing: 0;
+    text-transform: none;
+    color: var(--ink);
+    text-shadow: 0 0 30px color-mix(in srgb, var(--accent) 60%, transparent);
+  }
+  #loading .title[data-echo]::after {
+    font-size: 0.3em;
+  }
+  #loading .what {
+    margin: 18px 0 6px;
+    font-size: 16px;
+    letter-spacing: 0;
+    text-transform: none;
+    color: var(--accent);
+  }
+  #loading .blurb {
+    font-size: 16px;
+    line-height: 1.55;
+  }
+  #loading .progress {
+    height: 5px;
+    background: linear-gradient(color-mix(in srgb, var(--ink) 26%, transparent), color-mix(in srgb, var(--ink) 26%, transparent)) 0 50%/100% 1px no-repeat;
+    border-radius: 0;
+    overflow: visible;
+  }
+  #loading .bar {
+    position: relative;
+    background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 50%, transparent), var(--accent), var(--ink));
+    clip-path: polygon(0 40%, 100% 0, 100% 100%, 0 60%);
+    box-shadow: none;
+  }
+  #loading .pct {
+    font-size: 16px;
+    letter-spacing: 0;
+    color: var(--ink);
+    bottom: 14px;
+  }
+  #loading .edge {
+    clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
+    width: 7px;
+    margin-left: -3px;
+  }
+}
+
+/* ---- At any size: what will not fit scrolls inside the glass, fading at the edge there is more past ---- */
+@property --fade-head {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+@property --fade-foot {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+@keyframes rim-more {
+  0% {
+    --fade-head: 0px;
+    --fade-foot: 26px;
+  }
+  6% {
+    --fade-head: 26px;
+  }
+  94% {
+    --fade-foot: 26px;
+  }
+  100% {
+    --fade-head: 26px;
+    --fade-foot: 0px;
+  }
+}
+html.rim #ui :is(.jr-body, .menu-body, .wardrobe-body:not(.creation *), .housing-list, .housing-examine, .death-list, .cs-roster, .cs-card, .ship-body:not(:has(> :is(.jr-body, .doc-paper)))) {
+  mask-image: linear-gradient(transparent, #000 var(--fade-head), #000 calc(100% - var(--fade-foot)), transparent);
+  animation: rim-more linear both;
+  animation-timeline: scroll(self);
+}

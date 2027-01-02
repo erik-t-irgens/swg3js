@@ -20,6 +20,7 @@ import { DEFAULT_SABER_COLOR } from '../player/player.ts';
 import { CharacterPreview } from './characterPreview.ts';
 import { installIcons } from './hudIcons.ts';
 import { agoWords, classGlyph, cleanName, initialIndex, keyAction, NAME_MAX, placeWords, safeColour, slotsFor, stepIndex, type Slot } from './selectModel.ts';
+import { SelectStage } from './selectStage.ts';
 
 /** The figure the game hands back for a character: its own rig, dressed, and the idle it stands in. */
 export interface SelectFigure {
@@ -93,6 +94,8 @@ export class CharacterSelect {
   private idle: THREE.AnimationClip | null = null;
   private mixer: THREE.AnimationMixer | null = null;
   private mixerRoot: THREE.Object3D | null = null;
+  /** The world behind whoever is chosen and the plate they stand on: the glass look's (`windows.css` hides it in the plain one). */
+  readonly backdrop: SelectStage;
   private loadsStarted = 0;
   private loadsDropped = 0;
 
@@ -134,6 +137,7 @@ export class CharacterSelect {
     this.countEl = q('.cs-count');
     this.stage = q('.cs-stage');
     this.figureBox = q('.cs-figure');
+    this.backdrop = new SelectStage(q('.cs'), this.figureBox);
     this.stateEl = q('.cs-state');
     this.card = q('.cs-card');
     this.go = q('.cs-go');
@@ -393,6 +397,10 @@ export class CharacterSelect {
     else if (state === 'error') text = words;
     else if (state === 'none') text = this.slots.length && this.index >= 0 && this.slots[this.index]?.kind === 'empty' ? 'a new character will stand here' : '';
     if (this.stateEl.textContent !== text) this.stateEl.textContent = text;
+    const c = this.chosen;
+    const planet = c?.planet ? PLANETS.find((p) => p.id === c.planet) : undefined;
+    const at = c?.pos ? `${Math.round(c.pos[0])}, ${Math.round(c.pos[2])}` : '';
+    this.backdrop.show(c ? { world: c.planet ?? '', name: planet?.name ?? '', at } : null, state === 'waiting' || state === 'loading');
   }
 
   // ---- the details ---------------------------------------------------------------------------------

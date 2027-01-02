@@ -31,6 +31,7 @@
 // when what they say has changed: the readout, and a label whose name, layer or place in pixels is
 // not the one it was placed at last.
 
+import { closeWords } from './closeWords.ts';
 import * as THREE from 'three';
 import { COL, colourHex, colourMix, colourOf, onPaletteChange, type PaletteName } from '../core/palette.ts';
 import type { GalaxyMap, Poi } from './galaxyMap';
@@ -241,6 +242,13 @@ const SPACE_MAP_CSS = `
 .map-select button[disabled] { opacity: 0.4; cursor: default; }
 `;
 
+/** What the names on the map are set in: the display's own letters, a little larger, while the windows are glass. */
+function nameFont(strong = false): string {
+  const glass = typeof document !== 'undefined' && !!document.documentElement?.classList?.contains('rim');
+  if (glass) return `${strong ? 600 : 500} 13px "Chakra Petch", system-ui, sans-serif`;
+  return `${strong ? 'bold ' : ''}11px system-ui, sans-serif`;
+}
+
 export class MapUi {
   readonly root: HTMLElement;
   /** The galaxy tab's view, and where the player is: written out rather than as parameter properties, so a node test can build the window. */
@@ -402,7 +410,7 @@ export class MapUi {
           <h2>Map</h2>
           <div class="tabs"><button class="tab on" data-tab="here">Here</button><button class="tab" data-tab="galaxy">Galaxy</button><button class="tab" data-tab="waypoints">Waypoints</button><button class="tab" data-tab="group" hidden>Group</button></div>
           <span class="map-readout"></span>
-          <button class="close">Close (M)</button>
+          <button class="close">Close <b>M</b></button>
         </div>
         <div class="map-body here"></div>
         <div class="map-body list waypoints" hidden></div>
@@ -751,8 +759,7 @@ export class MapUi {
    * tab was used last. Written when the window is built and again on every rebind, never in a frame.
    */
   setKeys(map: string, waypoints: string, group: string): void {
-    const close = `Close (${map})`;
-    if (this.closeButton.textContent !== close) this.closeButton.textContent = close;
+    closeWords(this.closeButton, map);
     const keyOf: Record<Tab, string> = { here: map, galaxy: map, waypoints, group };
     for (const b of this.root.querySelectorAll<HTMLElement>('.tabs .tab')) {
       const tab = b.dataset.tab as Tab;
@@ -1340,7 +1347,7 @@ export class MapUi {
     // The places: cities as rings the size of their reach with their names, the rest as dots
     // named once the map is close enough to read them.
     const labelsFrom = 20;
-    ctx.font = '11px system-ui, sans-serif';
+    ctx.font = nameFont();
     ctx.textBaseline = 'middle';
     for (const p of this.pois) {
       const s = this.toScreen(p.x, p.z);
@@ -1419,7 +1426,7 @@ export class MapUi {
     ctx.restore();
     if (p.altitude !== null) {
       const text = `${Math.round(p.altitude)} m up`;
-      ctx.font = 'bold 11px system-ui, sans-serif';
+      ctx.font = nameFont(true);
       ctx.textAlign = 'center';
       ctx.globalAlpha = 0.75;
       ctx.fillStyle = colourOf(COL.void);
@@ -1502,7 +1509,7 @@ export class MapUi {
     const shade = colourOf(COL.void);
     const half = SERVICE_TUNE.markPx;
     const named = this.scale < SERVICE_TUNE.labelScale;
-    ctx.font = '11px system-ui, sans-serif';
+    ctx.font = nameFont();
     ctx.textBaseline = 'middle';
     for (const s of this.services) {
       const layer = serviceLayerOf(s.kind);
@@ -1532,7 +1539,7 @@ export class MapUi {
     this.groupDrawn.planet = 0;
     if (!this.layersOn.has('group') || !this.groupList.length) return;
     const ctx = this.ctx;
-    ctx.font = '11px system-ui, sans-serif';
+    ctx.font = nameFont();
     ctx.textBaseline = 'middle';
     // The same two steps `toMap` and `toScreen` take, through the same four functions, one number at
     // a time: both of those hand back a point of their own and this runs for every member of every
@@ -1594,7 +1601,7 @@ export class MapUi {
     this.waypointDrawn.planet = 0;
     if (!this.layersOn.has('waypoints') || !this.waypointList.length) return;
     const ctx = this.ctx;
-    ctx.font = '11px system-ui, sans-serif';
+    ctx.font = nameFont();
     ctx.textBaseline = 'middle';
     const centre = this.source.center();
     const cx = centre ? centre.x : 0;

@@ -8,11 +8,15 @@
 // follows the heads is started when the first bubble goes up and stopped when the last one goes down,
 // so a screen with nobody talking costs nothing.
 //
+// While the line is up the mouse is yours: everything said and done stands above it (`chatLog.ts`), to scroll back through with
+// the wheel. Enter sends and gives the mouse back to the game; so does a click on the world, and Escape.
+//
 // Words from another player are data. They are written with `textContent` and are never HTML, never a
 // selector and never a key.
 
 import { GROUP_TUNE, Groups, parseLine, type ChatLine, type ChatScope, type PointOut } from '../net/groups.ts';
 import { moodTag } from '../player/moods.ts';
+import type { ChatLog } from './chatLog.ts';
 
 /** Where a world point landed on the screen, in pixels from the top left. Filled in place. */
 export interface ChatScreenPoint {
@@ -103,6 +107,8 @@ export interface ChatStats {
 export interface ChatDeps {
   /** The group and the chat as this browser holds them. */
   groups: Groups;
+  /** Everything said and done, which opens above the line while it is up (`chatLog.ts`); without one there is the line alone. */
+  log?: ChatLog;
   /** A line for the message line: who said it, what they said, and the colour their name wears. */
   say: (speaker: string, text: string, colour: string) => void;
   /** A world point onto this frame's screen; false when it is behind the camera. */
@@ -158,7 +164,7 @@ interface Bubble {
 const CSS = `
 .chat-line {
   position: absolute;
-  left: calc(14px * var(--hud-scale, 1));
+  left: var(--chat-left, calc(14px * var(--hud-scale, 1)));
   display: flex;
   align-items: center;
   gap: calc(6px * var(--hud-scale, 1));
@@ -172,7 +178,7 @@ const CSS = `
   z-index: 6;
 }
 .chat-line.hidden { display: none; }
-.chat-line > .scope { color: var(--accent); white-space: nowrap; }
+.chat-line > .scope { color: var(--accent); white-space: nowrap; cursor: pointer; }
 .chat-line > input {
   width: calc(360px * var(--hud-scale, 1));
   background: transparent;
@@ -220,6 +226,9 @@ export class ChatUi {
   private readonly layer: HTMLElement;
   private readonly bubbles: Bubble[] = [];
   private scope: ChatScope = 'say';
+  /** What has been sent, for the up and down arrows, and which of them is in the field. */
+  private readonly sent: string[] = [];
+  private recall = 0;
   private raf = 0;
   private last = 0;
   /** The timer that gives the game its keys back after Escape; 0 when there is none outstanding. */
@@ -262,7 +271,7 @@ export class ChatUi {
 
     this.bar = document.createElement('div');
     this.bar.className = 'chat-line hidden';
-    this.bar.style.bottom = `calc(${CHAT_TUNE.bottomPx}px * var(--hud-scale, 1))`;
+    this.bar.style.bottom = this.bottom();
     this.bar.innerHTML = '<span class="scope"></span><input type="text" autocomplete="off" spellcheck="false" />';
     this.root.appendChild(this.bar);
     this.scopeEl = this.bar.querySelector<HTMLElement>('.scope')!;
@@ -273,6 +282,12 @@ export class ChatUi {
     this.field.addEventListener('blur', () => {
       if (this.open) this.close();
     });
+    // The channel's own word is a button, and the log above is part of the line: neither takes the keyboard from the field.
+    this.scopeEl.addEventListener('mousedown', (e) => {
+      e.preventDefault();
+      this.swapScope();
+    });
+    if (deps.log) deps.log.onPressed = () => this.field.focus();
 
     // A fixed pool, made once: a bubble is borrowed and given back, and none is ever made in a frame.
     for (let i = 0; i < CHAT_TUNE.pool; i++) {
@@ -335,6 +350,19 @@ export class ChatUi {
       this.close(true);
       return;
     }
+    const page = e.code === 'PageUp' ? -1 : e.code === 'PageDown' ? 1 : 0;
+    const back = e.code === 'ArrowUp' ? -1 : e.code === 'ArrowDown' ? 1 : 0;
+    if (e.code === 'Tab' || page || (back && this.sent.length)) {
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.code === 'Tab') this.swapScope();
+      else if (page) this.deps.log?.page(page);
+      else {
+        this.recall = Math.max(0, Math.min(this.sent.length, this.recall + back));
+        this.field.value = this.sent[this.recall] ?? '';
+      }
+      return;
+    }
     if (e.code !== 'Enter' && e.code !== 'NumpadEnter') return;
     e.preventDefault();
     e.stopPropagation();
@@ -342,6 +370,8 @@ export class ChatUi {
     this.field.value = '';
     this.close();
     if (!typed.trim()) return;
+    if (this.sent[this.sent.length - 1] !== typed) this.sent.push(typed);
+    if (this.sent.length > 40) this.sent.shift();
     // The channel sticks: a group having a conversation does not type /g on every line. Which channel
     // the line named is the group module's reading of it, not a guess at the raw string here: `/group
     // on my way` and `/gtell on my way` are both lines to the group, and sniffing for `/g ` missed
@@ -369,7 +399,7 @@ export class ChatUi {
     if (this.scope === 'group' && !this.deps.groups.roster) this.scope = 'say';
     // Where the line sits and how long it takes are read here rather than only at build time, so that
     // both are worth setting from the console while the game is running.
-    const bottom = `calc(${CHAT_TUNE.bottomPx}px * var(--hud-scale, 1))`;
+    const bottom = this.bottom();
     if (this.bar.style.bottom !== bottom) {
       this.bar.style.bottom = bottom;
       this.stat.writes++;
@@ -378,13 +408,32 @@ export class ChatUi {
       this.field.maxLength = GROUP_TUNE.chars;
       this.stat.writes++;
     }
-    this.write(this.scopeEl, 'textContent', this.scope === 'group' ? 'group:' : 'say:');
+    this.showScope();
     this.bar.classList.remove('hidden');
+    this.recall = this.sent.length;
     this.stat.open = true;
     this.stat.scope = this.scope;
     this.cancelHold();
     this.deps.typing(true);
+    this.deps.log?.up(bottom);
     this.field.focus();
+  }
+
+  /** How far up the line sits: over the round map where there is one (`--chat-foot`, the display's own), else the table's. */
+  private bottom(): string {
+    return `var(--chat-foot, calc(${CHAT_TUNE.bottomPx}px * var(--hud-scale, 1)))`;
+  }
+
+  private showScope(): void {
+    this.write(this.scopeEl, 'textContent', this.scope === 'group' ? 'group:' : 'say:');
+    this.bar.classList.toggle('to-group', this.scope === 'group');
+  }
+
+  /** The other channel: the group's only while you are in one. */
+  private swapScope(): void {
+    this.scope = this.scope === 'say' && this.deps.groups.roster ? 'group' : 'say';
+    this.stat.scope = this.scope;
+    this.showScope();
   }
 
   /**
@@ -397,6 +446,7 @@ export class ChatUi {
     if (!this.open) return;
     this.bar.classList.add('hidden');
     this.stat.open = false;
+    this.deps.log?.down();
     this.field.blur();
     if (byEscape && this.deps.relock && this.deps.canOpen()) {
       this.deps.relock();
@@ -447,6 +497,7 @@ export class ChatUi {
       const who = `${line.mine ? 'you' : line.name}${mood}`;
       this.deps.say(line.scope === 'group' ? `[group] ${who}` : who, line.text, line.scope === 'group' ? GROUP_COLOUR : SAY_COLOUR);
     }
+    this.deps.log?.said(line.mine ? 'You' : `${line.name}${mood}`, line.text, line.scope, line.mine);
     // Your own words are in the line you typed them on; a bubble over your own head is for nobody.
     if (line.mine || line.id <= 0) return;
     this.bubble(line);

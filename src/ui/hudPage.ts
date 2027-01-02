@@ -80,6 +80,13 @@ export const INTERFACE: { title: string; knobs: readonly Knob[] }[] = [
     ],
   },
   {
+    title: 'Windows',
+    knobs: [
+      { key: 'hudWindows', label: 'How the windows look', kind: 'choice', choices: [{ value: 'glass', label: 'Dark glass with a curved edge' }, { value: 'classic', label: 'Plain panels' }], hint: 'Every window, the conversation, the emote wheel and the chat. Glass is drawn over the ground you are standing on; plain panels are the windows as they were.' },
+      { key: 'hudWindowBlur', label: 'Soften the world behind them', kind: 'toggle', hint: 'While a window is open the world behind it goes dark and out of focus, which costs the graphics card a little each frame it is open. Off, it only goes dark. With plain panels it does nothing.' },
+    ],
+  },
+  {
     title: 'Size',
     knobs: [
       { key: 'hudScale', label: 'Display scale', kind: 'range', min: HUD_SCALE_RANGE.min, max: HUD_SCALE_RANGE.max, step: 0.05, format: (v) => `${v.toFixed(2)}×`, hint: 'How large everything on the screen is drawn, the reticle and its arcs with it. 1 is the size it was drawn at; the two ends are ours, and nothing should overlap or leave the screen at either of them.' },

@@ -325,7 +325,7 @@ export class GroupUi {
         hp: -2,
         buttons: true,
         canTrade: true,
-        shown: true,
+        shown: false,
       };
       row.trade.addEventListener('click', () => {
         if (!row.id || !this.deps.trade) return;

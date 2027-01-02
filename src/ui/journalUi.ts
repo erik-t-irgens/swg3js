@@ -23,6 +23,7 @@
 // alone, so the same press does not also shut the window. Every word goes in with `textContent`, and every
 // colour is one of the eighteen.
 
+import { closeWords } from './closeWords.ts';
 import { journalFacets, journalPage, minesOn, NOT_KEPT, JOURNAL_TUNE, type JournalEntry } from '../story/journal.ts';
 import type { DocItem } from '../story/docRules.ts';
 import type { PersonView } from '../story/people.ts';
@@ -226,7 +227,7 @@ export class JournalUi {
   }
 
   setKey(cap: string): void {
-    this.closeButton.textContent = cap ? `Close (${cap})` : 'Close';
+    closeWords(this.closeButton, cap);
   }
 
   show(model: JournalModel, tab?: JournalTab): void {

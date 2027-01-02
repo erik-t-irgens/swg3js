@@ -13,6 +13,7 @@
 // Every word goes in with `textContent`, and every colour is one of the eighteen: the paper is `ink`, the type
 // `void`, the stamps `bad` and `warn`, a redaction a `void` bar as long as the words it hides.
 
+import { closeWords } from './closeWords.ts';
 import type { DocBlock, DocSpan, DocView } from '../story/doc.ts';
 import type { DocFoot } from '../story/docRules.ts';
 import type { TextRef } from '../story/text.ts';
@@ -129,7 +130,7 @@ export class DocumentUi {
   }
 
   setKey(cap: string): void {
-    this.closeButton.textContent = cap ? `Close (${cap})` : 'Close';
+    closeWords(this.closeButton, cap);
   }
 
   /** Open on a page, at its first page; said read to its end at once when it has only the one. */

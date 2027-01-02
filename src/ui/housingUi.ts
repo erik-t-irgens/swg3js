@@ -113,7 +113,7 @@ export class HousingUi {
         <div class="wardrobe-header">
           ${tabStrip(INVENTORY_TABS, 'housing')}
           <span class="count"></span>
-          <button class="close">Close (I)</button>
+          <button class="close">Close <b>I</b></button>
         </div>
         <div class="wardrobe-body">
           <div class="housing-list"></div>

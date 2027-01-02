@@ -107,7 +107,18 @@ export function applyTheme(id: string, root?: Element | null): string {
       else style.setProperty(name, theme.v[i]);
     }
     initPalette(el);
+    leaveColours(theme);
   }
   paletteChanged();
   return theme.id;
+}
+
+/** Leave the colours chosen where the launcher's page, which is served from the same address, puts them on over its own. */
+function leaveColours(theme: ReturnType<typeof themeById>): void {
+  try {
+    if (theme.id === DEFAULT_THEME) localStorage.removeItem('swg3js.colours');
+    else localStorage.setItem('swg3js.colours', JSON.stringify(Object.fromEntries(PALETTE_NAMES.map((n, i) => [`--${n}`, theme.v[i]]))));
+  } catch {
+    // No storage: the launcher wears Default.
+  }
 }
