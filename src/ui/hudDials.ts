@@ -11,6 +11,8 @@
 import type { DialGroup, DialSet, NumberDial } from './dials.ts';
 import { readDials } from './dials.ts';
 import { HUD_SIZES, tuneSizes, type HudSizes } from './hudMath.ts';
+import { MESSAGES, tuneMessages } from './messages.ts';
+import { TRACKER_TUNE, tuneTracker } from './tracker.ts';
 
 /** What a moved dial asks of the game: the display's settings applied again. Set by the app; nothing until then. */
 export const HUD_DIALS_HOST: { apply: (() => void) | null } = { apply: null };
@@ -34,7 +36,26 @@ function sizeDial(k: keyof HudSizes, label: string, min: number, max: number, st
   };
 }
 
+/** A number of the message line's, or of the jobs followed: read as the next line is said or the jobs next looked at. */
+function newsDial(k: 'seconds' | 'spoken' | 'perChar', label: string, min: number, max: number, step: number, unit: string, note: string): NumberDial {
+  return { kind: 'number', key: `messages.${k}`, label, note, min, max, step, unit, get: () => MESSAGES[k], set: (v) => (tuneMessages({ [k]: v }), []) };
+}
+function jobsDial(k: 'stand' | 'fade', label: string, min: number, max: number, step: number, unit: string, note: string): NumberDial {
+  return { kind: 'number', key: `jobs.${k}`, label, note, min, max, step, unit, get: () => TRACKER_TUNE[k], set: (v) => (tuneTracker({ [k]: v }), []) };
+}
+
 const HUD_GROUPS: DialGroup[] = [
+  {
+    title: 'What is said, and the jobs',
+    note: 'How long the news stands, what people say, and the jobs followed once nothing on them changes. All but the first are the new display\'s; a line already up keeps the time it came with.',
+    dials: [
+      newsDial('seconds', 'News stands', 2, 30, 0.5, 's', 'Each line of news, its last second fading (8).'),
+      newsDial('spoken', "People's words stand", 2, 60, 0.5, 's', 'What another player or a pilot says (14: nearly twice the news, since it is read by whoever is busy and was meant for them).'),
+      newsDial('perChar', 'Longer for each letter', 0, 0.15, 0.005, 's', 'Past a row of seventy letters, a line stands this much longer for each (0.04: one of two hundred stands five seconds longer).'),
+      jobsDial('stand', 'Jobs stay up', 1, 30, 0.5, 's', 'After something on them changed (5, the study\'s).'),
+      jobsDial('fade', 'Jobs fade over', 0, 3, 0.05, 's', 'Coming and going (0.6).'),
+    ],
+  },
   {
     title: 'The bars',
     note: 'How thick each bar is and how long an attached bar is against the one it is attached to. The block is placed again at once; nothing compiles.',

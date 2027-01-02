@@ -44,26 +44,26 @@ export const WINDOW_MIN: Readonly<Record<string, Readonly<Size>>> = Object.freez
   // The map's Waypoints tab holds rows of a swatch, a name, where it is, two switches and three buttons,
   // so the map wants that width; its Group tab's roster fits inside it.
   map: { w: 600, h: 320 },
-  ship: { w: 460, h: 300 },
+  ship: { w: 420, h: 220 },
   hyperspace: { w: 620, h: 320 },
   // The inventory's five tabs alone are 647 px wide at the default text size (measured), and a tab
   // strip does not wrap inside itself, so every panel that carries it is at least that plus its padding.
-  wardrobe: { w: 680, h: 420 },
-  weapons: { w: 680, h: 420 },
-  garage: { w: 560, h: 360 },
-  npcs: { w: 620, h: 380 },
+  wardrobe: { w: 680, h: 320 },
+  weapons: { w: 680, h: 300 },
+  garage: { w: 520, h: 280 },
+  npcs: { w: 600, h: 320 },
   appearance: { w: 680, h: 360 },
   backpack: { w: 680, h: 440 },
   shipedit: { w: 680, h: 420 },
   // The Skills tab holds the character's progress above its slots, so it wants the backpack's height.
   force: { w: 680, h: 440 },
   // The deeds a player can buy, each row a name with its size, its lots and its upkeep.
-  housing: { w: 720, h: 400 },
+  housing: { w: 680, h: 340 },
   // The props: a folding group per kind over a grid of pictures, so it wants the room the wardrobe's
   // own grid does and a little more height, since there are ninety-five groups to scroll.
   props: { w: 680, h: 420 },
-  menu: { w: 680, h: 420 },
-  lift: { w: 340, h: 240 },
+  menu: { w: 600, h: 360 },
+  lift: { w: 340, h: 200 },
   // A shuttle's rows carry a place name and a fare, so it wants more width than a lift's floors and
   // more height: a starport on the busiest world offers eighteen of them.
   shuttle: { w: 460, h: 300 },
@@ -77,17 +77,35 @@ export const WINDOW_MIN: Readonly<Record<string, Readonly<Size>>> = Object.freez
   // three filters and a pager over it, so it wants the map's width and a little more.
   journal: { w: 620, h: 300 },
   // A document: a page of paper that can still be read, its pager and its foot.
-  document: { w: 440, h: 360 },
+  document: { w: 420, h: 320 },
   // The world editor's window (the dev server's alone): the library's sources down the side beside a grid of pictures
   // a few cells wide, and room for a group's header and a page under it. Ours.
   editor: { w: 520, h: 420 },
 });
 
-/** The minimum of a window this table does not name. */
+/**
+ * The windows that want more in the glass look, whose words and rows are larger than the plain panels' (`windows.css`): at the
+ * sizes above their headers took three lines and left two rows of what they list.
+ */
+export const GLASS_MIN: Readonly<Record<string, Readonly<Size>>> = Object.freeze({
+  ship: { w: 460, h: 300 },
+  wardrobe: { w: 680, h: 420 },
+  weapons: { w: 680, h: 420 },
+  garage: { w: 560, h: 360 },
+  npcs: { w: 620, h: 380 },
+  housing: { w: 720, h: 400 },
+  menu: { w: 680, h: 420 },
+  lift: { w: 340, h: 240 },
+  document: { w: 440, h: 360 },
+});
+
+/** The minimum of a window neither table names. */
 export const DEFAULT_MIN: Readonly<Size> = Object.freeze({ w: 280, h: 160 });
 
-export function minFor(id: string): Size {
-  const m = Object.prototype.hasOwnProperty.call(WINDOW_MIN, id) ? WINDOW_MIN[id] : DEFAULT_MIN;
+/** The smallest a window may be, in the look it is wearing. */
+export function minFor(id: string, glass = false): Size {
+  const own = (table: Readonly<Record<string, Readonly<Size>>>): Readonly<Size> | null => (Object.prototype.hasOwnProperty.call(table, id) ? table[id] : null);
+  const m = (glass ? own(GLASS_MIN) : null) ?? own(WINDOW_MIN) ?? DEFAULT_MIN;
   return { w: m.w, h: m.h };
 }
 

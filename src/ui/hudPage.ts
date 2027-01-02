@@ -6,7 +6,7 @@
 // one (it reaches for `document`, and both it and `input.ts` declare fields in their constructor
 // parameters, which node's type stripping will not take). Nothing in this file touches the page, so
 // the test needs no browser at all.
-import { HUD_LINES_RANGE, HUD_MAP_REACH, HUD_MAP_REACH_ABOARD, HUD_MINIMAP_RANGE, HUD_SCALE_RANGE, HUD_STRENGTH_RANGE, type Settings } from '../core/settings.ts';
+import { HUD_LINES_RANGE, HUD_NEWS_RANGE, HUD_MAP_REACH, HUD_MAP_REACH_ABOARD, HUD_MINIMAP_RANGE, HUD_SCALE_RANGE, HUD_STRENGTH_RANGE, HUD_WORDS_DARK, type Settings } from '../core/settings.ts';
 import { THEME_GROUPS, THEMES } from '../core/themes.ts';
 
 /**
@@ -75,7 +75,7 @@ export const INTERFACE: { title: string; knobs: readonly Knob[] }[] = [
       { key: 'hudMapStrength', label: 'How strong the land is', kind: 'range', min: HUD_STRENGTH_RANGE.min, max: HUD_STRENGTH_RANGE.max, step: 0.05, format: (v) => `${v.toFixed(2)}×`, hint: 'How much the land on the new map stands out against the world behind it. What stands on the land keeps its own strength.' },
       { key: 'hudSightStrength', label: 'How strong the sights are', kind: 'range', min: HUD_STRENGTH_RANGE.min, max: HUD_STRENGTH_RANGE.max, step: 0.05, format: (v) => `${v.toFixed(2)}×`, hint: "The new display's sights, on foot and in flight, and the grapple's mark inside them. They are small and half see-through to begin with." },
       { key: 'hudSlotsAt', label: 'Where your abilities stand', kind: 'choice', choices: [{ value: 'beside', label: 'Beside the map' }, { value: 'middle', label: 'Bottom middle' }], hint: 'On foot, in the new display.' },
-      { key: 'hudAurebesh', label: 'Aurebesh', kind: 'choice', choices: [{ value: 'under', label: 'Under the titles' }, { value: 'over', label: 'Over the titles' }, { value: 'none', label: 'None' }], hint: 'Titles in the new display carry themselves a second time in the Star Wars alphabet, for the look of it. Nothing you have to read is ever in it alone: keys, numbers and warnings are always in plain letters.' },
+      { key: 'hudAurebesh', label: 'Aurebesh', kind: 'choice', choices: [{ value: 'under', label: 'Under the titles' }, { value: 'over', label: 'Over the titles' }, { value: 'none', label: 'None' }], hint: 'Titles in the new display, and those of the windows, carry themselves a second time in the Star Wars alphabet, for the look of it: the windows always under them, unless it is None. Nothing you have to read is ever in it alone: keys, numbers and warnings are always in plain letters.' },
       { key: 'hudMapHostiles', label: 'Danger on the map on foot', kind: 'toggle', hint: 'Whoever would attack you on sight, marked in red on the new map while you are on foot. Off to begin with. In a ship its map shows other ships whatever this says.' },
     ],
   },
@@ -83,7 +83,8 @@ export const INTERFACE: { title: string; knobs: readonly Knob[] }[] = [
     title: 'Windows',
     knobs: [
       { key: 'hudWindows', label: 'How the windows look', kind: 'choice', choices: [{ value: 'glass', label: 'Dark glass with a curved edge' }, { value: 'classic', label: 'Plain panels' }], hint: 'Every window, the conversation, the emote wheel and the chat. Glass is drawn over the ground you are standing on; plain panels are the windows as they were.' },
-      { key: 'hudWindowBlur', label: 'Soften the world behind them', kind: 'toggle', hint: 'While a window is open the world behind it goes dark and out of focus, which costs the graphics card a little each frame it is open. Off, it only goes dark. With plain panels it does nothing.' },
+      { key: 'hudWindowBlur', label: 'Soften the world behind them', kind: 'toggle', hint: 'While a window is open the world behind it goes dark and out of focus, which costs the graphics card a little each frame it is open. Off, it only goes dark. Behind Graphics and this page, the map, a journey, a trade, the garage and the other developer tools the world stays clear either way. With plain panels it does nothing.' },
+      { key: 'hudWordsDark', label: 'Dark behind the chat and the wheel', kind: 'range', min: HUD_WORDS_DARK.min, max: HUD_WORDS_DARK.max, step: 0.02, format: (v) => `${Math.round(v * 100)} %`, hint: "How dark it is under the chat's log and the emote wheel's words, which stand over the world with no window round them. More is easier to read on bright ground and hides more of it. With plain panels it does nothing." },
     ],
   },
   {
@@ -124,8 +125,9 @@ export const INTERFACE: { title: string; knobs: readonly Knob[] }[] = [
   {
     title: 'What is said',
     knobs: [
-      { key: 'hudMessages', label: 'The message line', kind: 'toggle', hint: 'The lines at the bottom left: what hit you, what you hit, a crash, a part going down, a jump, the relay. Off, those notices are not said anywhere else, so leave it on unless it is in the way.' },
-      { key: 'hudMessageLines', label: 'Lines kept', kind: 'range', min: HUD_LINES_RANGE.min, max: HUD_LINES_RANGE.max, step: 1, format: (v) => `${v}`, requires: ['hudMessages'], hint: 'How many stand at once before the oldest goes. Ours: eight is what a busy fight fills.' },
+      { key: 'hudMessages', label: 'The message line', kind: 'toggle', hint: 'The lines at the bottom left: a crash, a part going down, a jump, the relay, and what people say. The classic display says what you hit as well; the new one leaves that to the sight. Off, they are only in the log, which opens over the chat line (Enter) and never has your own blows.' },
+      { key: 'hudNewsLines', label: 'Lines at once', kind: 'range', min: HUD_NEWS_RANGE.min, max: HUD_NEWS_RANGE.max, step: 1, format: (v) => `${v}`, requires: ['hudMessages'], hint: 'How many stand at once in the new display before the oldest goes. A long one goes on into a second row and is never cut, and what people say stands longer than the news.' },
+      { key: 'hudMessageLines', label: 'Classic: lines kept', kind: 'range', min: HUD_LINES_RANGE.min, max: HUD_LINES_RANGE.max, step: 1, format: (v) => `${v}`, requires: ['hudMessages'], hint: 'How many stand at once before the oldest goes. Ours: eight is what a busy fight fills.' },
       { key: 'hudFullPrompts', label: 'Full prompts', kind: 'toggle', hint: 'The long line naming every key, under the short bar of four actions. Off to begin with, since the bar already puts your own key on everything it offers; turn it on when you want to check whether the bar has hidden something you use, and say what is missing.' },
       { key: 'hudPromptBlur', label: 'Blur behind the prompt', kind: 'toggle', hint: 'A soft blur of the world behind the bar of things you can press, and behind the long line. Off to begin with: blurring what is behind it costs the graphics card a little every frame it shows.' },
     ],
@@ -139,6 +141,7 @@ export const INTERFACE: { title: string; knobs: readonly Knob[] }[] = [
       { key: 'hudWaypointMarks', label: 'Waypoints in the world', kind: 'toggle', hint: 'A mark where each waypoint switched on stands, the distance under the tracked one and the nearest, and an arrow at the edge of the screen pointing at the tracked one when it is out of sight. The map\'s Waypoints tab lists every one of them.' },
       { key: 'hudWaypointMarksInFlight', label: 'Waypoints while flying', kind: 'toggle', requires: ['hudWaypointMarks'], hint: 'The same marks over the flight display, at the controls of a ship.' },
       { key: 'hudTracker', label: 'Jobs followed', kind: 'toggle', hint: 'Down the right edge under the group: up to three of the jobs you follow, each with its objectives, what each is counting, how far off its place is and how long it has left. With none followed, the newest job taken.' },
+      { key: 'hudTrackerFade', label: 'Jobs step aside', kind: 'toggle', requires: ['hudTracker'], hint: 'In the new display the jobs come up when something on them changes, and go again a few seconds later. One with a clock running stays. Off, they are always there, as the classic display has them.' },
       { key: 'hudTrackerInFlight', label: 'Jobs while flying', kind: 'toggle', requires: ['hudTracker'], hint: 'The same at the controls of a ship. Off to begin with, since the flight display has the edges then.' },
     ],
   },
@@ -146,7 +149,7 @@ export const INTERFACE: { title: string; knobs: readonly Knob[] }[] = [
     title: 'Fighting',
     knobs: [
       { key: 'hudDamageArc', label: 'Direction of a blow', kind: 'toggle', hint: 'An arc on the side the blow came from, over the red flash. A fall, or anything else with no direction to it, still flashes.' },
-      { key: 'hudDamageNumbers', label: 'Damage numbers', kind: 'toggle', hint: 'Small numbers rising where your blows land. Off to begin with: the game said its results in words, and those words go to the message line.' },
+      { key: 'hudDamageNumbers', label: 'Damage numbers', kind: 'toggle', hint: 'Small numbers rising where your blows land. Off to begin with: the sight marks a blow, and the classic display says it in words on the message line.' },
       { key: 'hudNameplate', label: 'Name over what you look at', kind: 'toggle', hint: 'Put the crosshair on something alive nearby and its name and health stand over its head, instead of a "nearby" line at the foot of the top-left corner.' },
       { key: 'hudJediCrosshair', label: 'Crosshair with the saber and the Force', kind: 'toggle', hint: 'A Force power is aimed and nothing showed where. A crosshair that is always there changes how a saber fight feels, so it is yours to switch off.' },
       { key: 'hudGrappleMark', label: 'Grapple mark', kind: 'toggle', hint: 'A small green diamond where the grappling hook would bite, which is the only way to aim it. The ground counts, so outdoors on foot it shows nearly all the time, whether or not you ever fire; switch it off and the hook still fires at what the crosshair is on. In the new display it is three small petals inside the sight, and bare ground, which takes the hook as ever, goes unmarked.' },

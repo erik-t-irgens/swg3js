@@ -286,7 +286,7 @@ export class BackpackUi {
   private handHtml(hand: 'right' | 'left', c: BackpackCell | null): string {
     if (c) return this.cellHtml(c, `${hand} hand`);
     const stand = this.model.standIn[hand];
-    return `<div class="bp-cell bp-hand empty"><span class="bp-pic"><span class="bp-initials">${hand === 'right' ? 'R' : 'L'}</span></span><span class="bp-name">${hand} hand<br><em>empty</em></span>${stand ? `<span class="bp-standin">using ${escapeHtml(stand)}</span>` : ''}</div>`;
+    return `<div class="bp-cell bp-hand empty"><span class="bp-pic"><span class="bp-initials">${hand === 'right' ? 'R' : 'L'}</span></span><span class="bp-name">${hand} hand<br><em>${stand ? `using ${escapeHtml(stand)}` : 'empty'}</em></span></div>`;
   }
 
   private cellHtml(c: BackpackCell, label?: string): string {

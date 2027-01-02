@@ -84,7 +84,8 @@ import { LOD_LEVEL_DEFAULTS, LOD_LEVEL_TUNE, RIDE_LOD_TUNE, type LodLevelTune, t
 import { PLACED_TUNE } from './world/placedTiers.ts';
 import { legacyCount as legacyStencilCount, PORTAL_REF } from './world/stencilRef.ts';
 import { SCAN_TUNE } from './world/sceneAdds.ts';
-import { FIGHT_ACTIONS, Input, type Action } from './core/input';
+import { FIGHT_ACTIONS, Input, typesInto, type Action } from './core/input';
+import { asksHearKeys, clickTakes, givenBack, keysAreLive, lineMayStand, lockLoss, mouseIsLoose, mouseOwner, type MouseOwner, type OnScreen } from './core/mouseRule.ts';
 import { Group as ColliderGroup, PHYSICS_RECOVERY, Physics, SOLID_SHAPES, groups as colliderGroups, isEngineFault } from './core/physics';
 import { PLANETS, packIdOf, planetBelow, planetById, planetsBelow, spaceZoneOf, zoneHangsWorld, type PlanetDef } from './data/planets';
 import { OUR_WORLDS, editKeyOf, layWorldWeather, mergeOurWorlds, planetsVersion, readWithin, standsLife, waysPackOf } from './data/ourWorlds.ts';
@@ -418,6 +419,7 @@ import { HyperspaceCatalogue, arrivalAt, forgetSpacePacks, landingInGame, landin
 import { JUMP_COUNTDOWN, TUNNEL_TIMES, arrivalPose, exitEnd, jumpChaseBack, launchForward, lookRotation, sceneOf, toGame, transitAt, tunnelCameraFar, tunnelSize } from './space/hyperspaceMath';
 import { LiftMenu } from './ui/liftMenu';
 import { stopLabel, type LiftStop } from './world/lifts';
+import { AskKeys } from './ui/askKeys.ts';
 import { ChatLog } from './ui/chatLog.ts';
 import { draggable, windowsDebug } from './ui/drag.ts';
 import { WindowFrames } from './ui/windowFrames.ts';
@@ -461,7 +463,7 @@ import { remoteBlades } from './net/remoteBlades.ts';
 import { remoteRopes } from './net/remoteRopes.ts';
 import { PEER_ROPE_DEFAULTS, PEER_ROPE_TUNE, tunePeerRope } from './net/peerRope.ts';
 import { danceOf, defaultEmotes, emoteChoices, FLOURISHES, isDanceClip, isFlourishClip, isMusicLoop, loadEmotes, loopsEmote, performOf, saveEmotes } from './core/emotes';
-import { DEFAULT_SETTINGS, HUD_AUREBESH, HUD_BLOCK_ALIGNS, HUD_DPR_RANGE, HUD_FORCE_EDGES, HUD_FORCE_LOOKS, HUD_LINES_RANGE, HUD_LOOKS, HUD_MAP_REACH, HUD_MAP_REACH_ABOARD, HUD_MINIMAP_RANGE, HUD_SCALE_RANGE, HUD_SLOTS_AT, HUD_WINDOWS, HUD_SLOT_LINES, HUD_STRENGTH_RANGE, loadSettings, saveSettings, settingsSaved, type Settings } from './core/settings';
+import { DEFAULT_SETTINGS, HUD_AUREBESH, HUD_BLOCK_ALIGNS, HUD_DPR_RANGE, HUD_FORCE_EDGES, HUD_FORCE_LOOKS, HUD_LINES_RANGE, HUD_NEWS_RANGE, HUD_LOOKS, HUD_MAP_REACH, HUD_MAP_REACH_ABOARD, HUD_MINIMAP_RANGE, HUD_SCALE_RANGE, HUD_SLOTS_AT, HUD_WINDOWS, HUD_SLOT_LINES, HUD_STRENGTH_RANGE, HUD_WORDS_DARK, loadSettings, saveSettings, settingsSaved, type Settings } from './core/settings';
 import { TIER_KEYS, TIER_LABELS, TIER_NAMES, isNewPlayer, lowerTierInto, screenScale, startOnTier, tierNearest, tierValues, type TierName } from './ui/qualityTiers.ts';
 import { QUALITY_NOW, layStarts, standAtQuality } from './ui/qualityStarts.ts';
 import { CLOUD_ROWS } from './ui/ownRows.ts';
@@ -1895,9 +1897,11 @@ class App {
   private readonly chatLog = new ChatLog(this.ui);
   /** The windows' glass, its edge and the light on it (`hudWindows`). */
   private readonly windowFrames = new WindowFrames(this.ui);
-  /** The pointer was the game's when the chat line opened, so it goes back to it when the line shuts. */
-  private chatHadMouse = false;
+  /** The chat line, and whether it is open. */
+  private chatUi: ChatUi | null = null;
   private chatTyping = false;
+  /** What other players are asking you, answered by two keys while it stands. */
+  private readonly asks = new AskKeys();
   /**
    * The group down the side of the display. A field initialiser beside the message line, so it
    * exists before anything in the constructor could ask for it; until the group wiring gives it
@@ -3644,16 +3648,18 @@ class App {
     // What the windows' glass shows along its foot: the ground ahead of you as the world already holds it.
     this.windowFrames.ground = {
       where: () => {
-        if (!this.inWorld || this.traveling || this.world.planet.space) return null;
+        // On a journey there is none, until its screen begins to go: you stand where you are going by then, over ground that is there.
+        if (!this.inWorld || (this.traveling && !this.loadingScreen.leaving) || this.world.planet.space) return null;
         const v = this.player.mounted ?? this.player.piloting ?? null;
         const at = this.mapPlace();
         return { x: at.x, z: at.z, heading: v ? v.heading : this.player.heading, world: packIdOf(this.world.planet, this.zone) };
       },
       height: (x, z) => this.world.groundIfCached(x, z),
     };
-    // What the game tells you is kept for the chat's log, where the message line lets it go.
+    // What the game tells you is kept for the chat's log, where the message line lets it go: all of it but your own blows, with which
+    // one fight would push everything else out. What people say is handed to it by the chat and the pilots, with who said it.
     this.messages.onSaid = (kind, text) => {
-      if (kind === 'system' || kind === 'story') this.chatLog.news(text);
+      if (kind !== 'youHit' && kind !== 'spatial') this.chatLog.news(text);
     };
     // The map window: the world here (the planet's own map, or the space zone in three axes) and the galaxy to travel.
     this.map = new MapUi(this.ui, galaxy, {
@@ -9174,7 +9180,7 @@ class App {
        * beside it. `lineWrites` is the message line's, counted apart because a line said or fading
        * is a write that is meant to happen.
        */
-      hud: (opts: { hidden?: boolean; overlay?: boolean; scale?: number; dpr?: number; boxes?: boolean; condition?: boolean; target?: boolean; arcs?: boolean; line?: boolean; lines?: number; fullPrompts?: boolean; damageArc?: boolean; damageNumbers?: boolean; nameplate?: boolean; jediCrosshair?: boolean; fps?: boolean; weather?: boolean; clock?: boolean; markBlade?: boolean; promptBlur?: boolean; barsKept?: boolean; health?: number | null; align?: string; forceLook?: string; forceEdge?: string; slotLines?: string; theme?: string; look?: string; aurebesh?: string; slotsAt?: string; holograms?: boolean; mapHostiles?: boolean; windows?: string; windowBlur?: boolean; mapReach?: number; mapReachAboard?: number; mapStrength?: number; sightStrength?: number; holo?: Partial<typeof HOLO_TUNE> & Partial<typeof LAND_TUNE>; weatherWords?: Partial<typeof WEATHER_WORD_TUNE>; flight?: Partial<FlightTune>; tune?: Parameters<Hud['tune']>[0]; messages?: Partial<typeof MESSAGES>; wiring?: Partial<typeof HUD_WIRING>; under?: Partial<typeof OVERLAY_TUNE>; sizes?: Partial<HudSizes>; feedback?: Partial<FeedbackTune>; prompt?: Partial<typeof PROMPT>; plates?: Partial<typeof PLATE_TUNE> } = {}) => {
+      hud: (opts: { hidden?: boolean; overlay?: boolean; scale?: number; dpr?: number; boxes?: boolean; condition?: boolean; target?: boolean; arcs?: boolean; line?: boolean; lines?: number; fullPrompts?: boolean; damageArc?: boolean; damageNumbers?: boolean; nameplate?: boolean; jediCrosshair?: boolean; fps?: boolean; weather?: boolean; clock?: boolean; markBlade?: boolean; promptBlur?: boolean; barsKept?: boolean; health?: number | null; align?: string; forceLook?: string; forceEdge?: string; slotLines?: string; theme?: string; look?: string; aurebesh?: string; slotsAt?: string; holograms?: boolean; mapHostiles?: boolean; windows?: string; windowBlur?: boolean; wordsDark?: number; mapReach?: number; mapReachAboard?: number; mapStrength?: number; sightStrength?: number; holo?: Partial<typeof HOLO_TUNE> & Partial<typeof LAND_TUNE>; weatherWords?: Partial<typeof WEATHER_WORD_TUNE>; flight?: Partial<FlightTune>; tune?: Parameters<Hud['tune']>[0]; messages?: Partial<typeof MESSAGES>; jobs?: Partial<typeof TRACKER_TUNE>; wiring?: Partial<typeof HUD_WIRING>; under?: Partial<typeof OVERLAY_TUNE>; sizes?: Partial<HudSizes>; feedback?: Partial<FeedbackTune>; prompt?: Partial<typeof PROMPT>; plates?: Partial<typeof PLATE_TUNE> } = {}) => {
         const S = this.settings;
         let sized = false;
         // Clamped here, at the door, and not only on the way to the canvas: whatever is typed in the
@@ -9198,7 +9204,9 @@ class App {
           sized = true;
         }
         if (typeof opts.lines === 'number' && Number.isFinite(opts.lines)) {
-          S.hudMessageLines = clamp(Math.round(opts.lines), HUD_LINES_RANGE);
+          // The count of the display that is up: each has its own.
+          if (this.holoOn) S.hudNewsLines = clamp(Math.round(opts.lines), HUD_NEWS_RANGE);
+          else S.hudMessageLines = clamp(Math.round(opts.lines), HUD_LINES_RANGE);
           sized = true;
         }
         if (typeof opts.fullPrompts === 'boolean') {
@@ -9232,6 +9240,10 @@ class App {
         }
         if (typeof opts.windowBlur === 'boolean') {
           S.hudWindowBlur = opts.windowBlur;
+          sized = true;
+        }
+        if (typeof opts.wordsDark === 'number' && Number.isFinite(opts.wordsDark)) {
+          S.hudWordsDark = Math.max(HUD_WORDS_DARK.min, Math.min(HUD_WORDS_DARK.max, opts.wordsDark));
           sized = true;
         }
         // The interface rewrite's first wave: the three readouts, and the block's three switches (a word not offered is
@@ -9277,6 +9289,7 @@ class App {
         if (opts.flight) this.shipHud.tune(opts.flight);
         if (opts.tune) this.hud.tune(opts.tune);
         if (opts.messages) tuneMessages(opts.messages);
+        if (opts.jobs) tuneTracker(opts.jobs);
         // The overlay's own three invented numbers and the geometry table, live: the under-stroke's
         // alpha and width are the likeliest thing to want changed once it is seen on a bright desert
         // and against a starfield, and neither can be judged from here.
@@ -12192,10 +12205,9 @@ class App {
         this.laterNextLooks();
         // Pass 2, wave 5 (its fixer): the look kits put off behind the screen asked now it is gone, to land in play off the frame.
         if (GPU.webgpu && GPU.rt) GPU.rt.looks.askLater();
-        // The ground in the windows' glass drawn while the screen is still going, so the first window opened does not wait for it.
-        this.windowFrames.warm();
       }
     };
+    this.loadingScreen.lastWork = () => this.warmWindows();
     // Whether a long frame would be seen just now: a loading screen over the world, or a jump's
     // closed tunnel in front of it. The world asks this before it decides to pace a shader compile
     // rather than do it outright, and it is the only thing that knows the answer -- it used to
@@ -13059,7 +13071,7 @@ class App {
       this.queueHello();
       return moodNote(mood, inBody);
     };
-    const chatUi = new ChatUi(this.ui, {
+    const chatUi = (this.chatUi = new ChatUi(this.ui, {
       groups,
       say: (speaker, text, colour) => (speaker ? this.messages.spatial(speaker, text, colour) : this.messages.note(text)),
       // A head the hide key has taken off the screen with the rest is a head out of view: the bubble stands down
@@ -13067,24 +13079,15 @@ class App {
       project: (x, y, z, out) => !this.hudHidden && this.projectToScreen(x, y, z, out),
       anchor: peerAnchor,
       meAt: (out) => groups.meAt(out),
-      // Not in a conversation either, which is no panel: the line would open hidden behind it, unfocused,
-      // and be left open after it with nothing that could close it.
-      canOpen: () => this.started && this.inWorld && !this.traveling && !this.menu.open && !this.map.open && !this.anyPanelOpen() && !this.talkNow,
+      // Nor in a conversation, which is no panel: the line would open hidden behind it, unfocused; nor on the death card.
+      canOpen: () => lineMayStand(this.whoHasMouse()),
       log: this.chatLog,
-      // Typing takes the keyboard, and the mouse with it (the owner, 1 January 2027): the log over the line is read back with
-      // the wheel, and both go back to the game as the line shuts, unless the mouse was free already or the page has gone
-      // out of focus. `captured` goes first, which is also what keeps the lock's going from opening the menu.
+      // Typing takes the keyboard, and the mouse with it: the log over the line is read back with the wheel. Both go back as the
+      // line shuts to whoever they are then (`handBackMouse`), so a line shut by a death leaves the cursor to the card.
       typing: (on) => {
         this.chatTyping = on;
-        if (on) {
-          this.chatHadMouse = this.input.locked;
-          this.freeMouse(true);
-        } else if (this.chatHadMouse && document.hasFocus()) this.handBackMouse();
-        else this.input.captured = false;
-      },
-      // Escape shuts the line, and the game's keys stay aside a moment after: the mouse is asked for at once.
-      relock: () => {
-        if (this.chatHadMouse) this.input.requestLock();
+        if (on) this.freeMouse(true);
+        else this.handBackMouse();
       },
       mood: setMood,
       // Whose mood marks a line: a peer's own word for it out of their hello, and this player's out
@@ -13092,9 +13095,15 @@ class App {
       // negative id is a speaker the server did not name, which is nobody: it takes no mark at all
       // rather than this player's, which would put a mood on a stranger that was never theirs.
       moodOf: (id) => (id > 0 ? (this.net.peers.get(id)?.hello.mood ?? '') : id === 0 ? (this.current?.mood ?? '') : ''),
-    });
+    }));
+    // The two keys that answer another player, as they are bound now.
+    const askCap = (a: 'answerYes' | 'answerNo') => (this.input.bindings[a].length ? keyLabel(this.input.bindings[a][0]) : '');
+    const askCaps = () => this.asks.setKeys(askCap('answerYes'), askCap('answerNo'));
+    askCaps();
+    onBindingsChanged(askCaps);
     const groupUi = new GroupUi(this.ui, {
       groups,
+      asks: this.asks,
       note: (text) => this.messages.system(text),
       // The trade wiring is built after this page, so the ledger is reached through the holder it
       // fills in rather than captured here; with none there is no button at all. The map is shut first:
@@ -13294,6 +13303,7 @@ class App {
     this.net.session.onClaimed(() => trade.tell());
     const tradeUi = new TradeUi(this.ui, {
       trade,
+      asks: this.asks,
       note: (text) => this.messages.system(text),
       look: (kind, id) => {
         const ctx = this.equipment.lastContext;
@@ -13333,16 +13343,12 @@ class App {
         }
         return n;
       },
-      // A trade asked for during a conversation waits for it to end and then comes up (its own step).
-      canOpen: () => this.started && this.inWorld && !this.traveling && !this.menu.open && !this.map.open && !this.talkNow,
-      freeMouse: (free) => this.freeMouse(free),
-      // Whether anything else is holding the mouse. The trade window is deliberately allowed over
-      // the backpack (that is where its own Trade button is), so the panel asks before it hands the
-      // mouse back -- and, the other way round, it knows that nobody will hand it back for it when
-      // what refused the window was a travel, a death or a jump rather than another panel. The
-      // windows that hold the mouse without being panels count too (the debug menu, a conversation),
-      // or a trade ending under one locks the pointer and that window stands down with it.
-      elseHasMouse: () => this.anyPanelOpen() || this.map.open || this.mouseHeldElsewhere(),
+      // A trade asked for during a conversation waits for it to end and then comes up (its own step), and one standing as you
+      // die stands aside for the card.
+      canOpen: () => this.started && this.inWorld && !this.traveling && !this.dying && !this.menu.open && !this.map.open && !this.talkNow,
+      // The trade window is deliberately allowed over the backpack (that is where its own Trade button is) and beside the debug
+      // menu: the mouse goes back to whoever has it then.
+      freeMouse: (free) => (free ? this.freeMouse(true) : this.handBackMouse()),
     });
     // The trade window moves by its head (its find field still takes a click) and sizes by its corner.
     draggable(tradeUi.root, '.trade-panel', '.trade-head', 'trade');
@@ -13385,12 +13391,10 @@ class App {
         return this.debugMenu.report();
       };
     }
-    // The windows that hold the mouse without joining `anyPanelOpen`, told to the one place that
-    // hands it back, so a panel closing under any of them leaves the pointer where it is.
-    // A conversation holds the mouse the same way: it is no panel, since the world goes on round it.
-    // The group's roster is not one of them: it is a tab of the map, which holds the mouse itself.
-    // The world editor's Point mode holds the mouse too, so a panel closing leaves its cursor free.
-    this.mouseHeldElsewhere = () => tradeUi.open || this.debugMenu.open || this.talkNow !== null || !!this.editor?.point;
+    // The trade window holds the mouse without joining `anyPanelOpen`, and is told to the one place that
+    // says whose it is (`whoHasMouse`), so a panel closing under it leaves the pointer where it is.
+    // The group's roster is not such a one: it is a tab of the map, which holds the mouse itself.
+    this.tradeStands = () => tradeUi.open;
     // The backpack's own Trade button: ask whoever this player is standing by and looking at. It is
     // the same rule the chat line's /trade comes to, and the ledger is what refuses it when there is
     // no server, nobody there, or they are past the game's own 8 m.
@@ -13783,7 +13787,8 @@ class App {
     this.menu = new Menu(this.ui, this.input, this.settings);
     draggable(this.menu.root, '.menu-panel', '.menu-nav', 'menu');
     this.menu.net = {
-      url: () => Net.savedUrl(),
+      // On your own by the launcher's link, the last server is still offered.
+      url: () => Net.savedUrl() || Net.keptUrl(),
       status: () => this.netStatus,
       peers: () => this.remotes.here(),
       connect: (url) => {
@@ -13857,9 +13862,8 @@ class App {
       else if (panelUp) {
         this.closePanels();
         this.map.hide();
-        // The world editor in Point keeps its cursor: only Fly takes the lock back.
-        if (this.editor?.on && this.editor.point) this.input.captured = false;
-        else this.freeMouse(false);
+        // The world editor in Point keeps its cursor, and a trade standing under them its own.
+        this.handBackMouse();
       } else this.openMenu();
     });
 
@@ -13882,12 +13886,13 @@ class App {
       // is kept and the cursor stays free until the world is clicked, as the placing bar's hint says.
       // The world editor takes a lost lock for itself: in Fly it drops to Point, and in Point the release was its own,
       // so the menu stays shut (`takesLockLoss`).
-      const lost = !this.input.locked && !this.input.captured && this.inWorld && !this.map.open && !this.anyPanelOpen() && !(this.editor?.on && this.editor.takesLockLoss());
-      const inHand = this.isPlacing || this.isPlacingProp;
-      if (lost && inHand && document.hasFocus()) this.giveUpHand();
-      else if (lost && !inHand && performance.now() - this.handGivenUpAt < 300) this.handBackMouse();
-      else if (lost && !inHand) this.openMenu();
-      this.hud.setMouseFree(!this.input.locked && !this.map.open && !this.anyPanelOpen() && !this.chatTyping);
+      // Only a lock the game really held is lost (`Input.lockLost`): a browser also sends the change with nothing locked before it.
+      const owner = this.whoHasMouse();
+      if (!this.input.lockLost || this.input.captured || !keysAreLive(owner) || (this.editor?.on && this.editor.takesLockLoss())) return;
+      const means = lockLoss(owner, this.isPlacing || this.isPlacingProp, document.hasFocus(), performance.now() - this.handGivenUpAt < 300);
+      if (means === 'giveUpHand') this.giveUpHand();
+      else if (means === 'askAgain') this.handBackMouse();
+      else if (means === 'menu') this.openMenu();
     });
     this.canvas.addEventListener('click', () => {
       // The world editor's Point mode: its own click (back to Fly over empty ground, inside this gesture), never the lock here.
@@ -13895,8 +13900,13 @@ class App {
         this.editor.canvasClick();
         return;
       }
-      // Not in a conversation, whose answers are clicked with the free mouse: a click beside them is no ask for the view.
-      if (this.started && !this.input.locked && !this.map.open && !this.anyPanelOpen() && !this.traveling && !this.talkNow) this.input.requestLock();
+      // Not in a conversation or on the death card, whose answers are clicked with the free mouse: a click beside them is no ask
+      // for the view. A chat line shuts by it, and so does a window beside the world, as it sees the lock come.
+      const owner = this.whoHasMouse();
+      if (this.input.locked || !clickTakes(owner)) return;
+      if (owner === 'window') this.input.requestLock();
+      else if (owner === 'chat') this.chatUi?.close();
+      else this.handBackMouse();
     });
 
     window.addEventListener('resize', () => {
@@ -14113,7 +14123,7 @@ class App {
   private resume(): void {
     this.menuClosedAt = performance.now();
     this.menu.hide();
-    this.freeMouse(false);
+    this.handBackMouse();
   }
 
   /** When Escape last gave up what was in hand, so the lock going after it asks for the lock back rather than opening the menu. */
@@ -14543,6 +14553,8 @@ class App {
     this.showBodyBlock(true);
     this.hud.setPrompt('');
     this.hud.setMouseFree(false);
+    // The chat line goes with them, and what it holds of this character's: the next one has words and a log of its own.
+    this.chatUi?.clearAll();
     this.input.captured = false;
     this.input.releaseLock();
     this.select.show(loadCharacters());
@@ -14756,6 +14768,7 @@ class App {
       case 'hudRaceBlock':
       case 'hudMessages':
       case 'hudMessageLines':
+      case 'hudNewsLines':
       case 'hudFullPrompts':
       case 'hudDamageArc':
       case 'hudDamageNumbers':
@@ -14768,6 +14781,7 @@ class App {
       case 'hudWaypointMarks':
       case 'hudWaypointMarksInFlight':
       case 'hudTracker':
+      case 'hudTrackerFade':
       case 'hudTrackerInFlight':
       case 'hudFps':
       case 'hudWeather':
@@ -14790,6 +14804,7 @@ class App {
       case 'hudMapHostiles':
       case 'hudWindows':
       case 'hudWindowBlur':
+      case 'hudWordsDark':
       case 'hudTheme':
         // A size, a backing store and a few switches: no shader and no element is made.
         this.applyHudSettings();
@@ -16024,21 +16039,28 @@ class App {
     // The message column the layout worked out, so a long line cannot run under the centred blocks on
     // a narrow window. One property write, on a resize and a change of scale, never in a frame.
     document.documentElement.style.setProperty('--hud-msg-w', `${Math.round(this.hudLayout.message.w)}px`);
-    MESSAGES.kept = Math.max(HUD_LINES_RANGE.min, Math.min(HUD_LINES_RANGE.max, Math.round(S.hudMessageLines)));
     this.messages.setEnabled(S.hudMessages);
     // The four feedback switches. The tick on the crosshair has no switch of its own: it is the
     // cheapest thing on the screen and the only sign that a shot told at all, so it is always on.
     // What it says in words follows the message line, since that is where the words would go.
     // The hologram display draws a blow's side and the tick itself, so those two are the classic one's alone.
     this.applyHoloSettings(scale);
+    // Which display is up says how much is said and how long the jobs stand: the classic one keeps its eight lines, your own
+    // blows and a list that is always there; each display has a line count of its own.
+    MESSAGES.quiet = this.holoOn;
+    const lines = this.holoOn ? HUD_NEWS_RANGE : HUD_LINES_RANGE;
+    MESSAGES.kept = Math.max(lines.min, Math.min(lines.max, Math.round(this.holoOn ? S.hudNewsLines : S.hudMessageLines)));
+    this.tracker.setFades(this.holoOn && S.hudTrackerFade);
     this.windowFrames.soften = S.hudWindowBlur;
     const glass = oneOf(S.hudWindows, HUD_WINDOWS, 'glass') === 'glass';
     // The glass is set in the display's own letters, which the classic display has not asked for.
     if (glass) loadHoloFonts(() => this.holo.fresh());
     this.windowFrames.setOn(glass);
     this.windowFrames.refresh();
+    document.documentElement.style.setProperty('--under-words', String(Math.max(HUD_WORDS_DARK.min, Math.min(HUD_WORDS_DARK.max, S.hudWordsDark))));
+    this.ui.classList.toggle('plain-letters', oneOf(S.hudAurebesh, HUD_AUREBESH, 'under') === 'none');
     this.select?.backdrop.draw();
-    this.feedback.setShown(S.hudDamageArc && !this.holoOn, !this.holoOn, S.hudDamageNumbers, S.hudMessages);
+    this.feedback.setShown(S.hudDamageArc && !this.holoOn, !this.holoOn, S.hudDamageNumbers, S.hudMessages && !this.holoOn);
     // Turned off, the long line would otherwise stand at whatever it last said: the frame loop stops
     // writing it, so it is emptied here.
     if (!S.hudFullPrompts) this.hud.setPrompt('');
@@ -16526,8 +16548,11 @@ class App {
   private sayShipLine(kind: ShipMessageKind, text: string, colour?: string): void {
     if (kind === 'spatial') {
       const i = text.indexOf(': ');
-      if (i > 0) this.messages.spatial(text.slice(0, i), text.slice(i + 2), colour ?? '');
-      else this.messages.say('spatial', text, undefined, colour);
+      const who = i > 0 ? text.slice(0, i) : '';
+      const words = i > 0 ? text.slice(i + 2) : text;
+      this.messages.say('spatial', words, who, colour);
+      // Said by somebody, so it is kept as people's words are.
+      this.chatLog.said(who, words, 'say', false);
       return;
     }
     if (kind === 'you hit') this.messages.youHit(text);
@@ -16936,10 +16961,16 @@ class App {
     }
   }
 
+  /** Whether the display is being set: the Escape menu on its Interface page, over a world you stand alive in. */
+  private displaySet(): boolean {
+    return this.menu.showsDisplay && this.started && this.inWorld && !this.traveling && !this.dying;
+  }
+
   /**
    * One call a frame, after the world is drawn: every shape of the display, on the overlay. It draws
-   * nothing at all and takes what it drew off the canvas once while the game is not simulating, and
-   * it allocates nothing — the primitives take numbers and colour indices only.
+   * nothing at all and takes what it drew off the canvas once while the game is not simulating (but
+   * for the page the display is set on, where each slider is judged by it), and it allocates nothing
+   * — the primitives take numbers and colour indices only.
    */
   private drawOverlay(simulate: boolean): void {
     const o = this.overlay;
@@ -19219,6 +19250,7 @@ class App {
       const book = this.story.book;
       for (const q of Object.keys(book?.quests ?? {})) if (book!.quests![q].state === 'active') held = waits;
     }
+    this.tracker.seen = !this.talkNow && !this.commNow && !this.map.open && !this.anyPanelOpen();
     this.tracker.update(view, this.watchPlace(), host.now(), show, held, performance.now());
   }
 
@@ -19669,9 +19701,10 @@ class App {
   }
 
   /** Build the backpack from the equipment's snapshot and what the game says about each item. */
-  private async refreshBackpack(): Promise<void> {
+  /** `unseen`: filled though it is shut, for `warmWindows`. */
+  private async refreshBackpack(unseen = false): Promise<void> {
     const ctx: ItemContext = await this.equipment.itemContext();
-    if (!this.backpack.open) return;
+    if (!unseen && !this.backpack.open) return;
     const snap = this.equipment.snapshot();
     const now = Date.now();
     const busy = new Set(snap.busy);
@@ -35344,26 +35377,72 @@ class App {
     window.clearTimeout(this.keyHold);
     this.keyHold = window.setTimeout(() => {
       this.keyHold = 0;
-      if (!this.anyPanelOpen() && !this.map.open && !this.mouseHeldElsewhere()) this.input.captured = false;
+      if (keysAreLive(this.whoHasMouse())) this.input.captured = false;
     }, ms);
+  }
+
+  /** What stands on the screen, filled as it is asked for: one record, kept. */
+  private readonly onScreen: OnScreen = { world: false, away: false, panel: false, dying: false, talk: false, typing: false, trade: false, window: false, point: false };
+
+  /** Whose the mouse and the keyboard are now: the one question everything that frees them or hands them back comes to (src/core/mouseRule.ts). */
+  private whoHasMouse(): MouseOwner {
+    const s = this.onScreen;
+    s.world = this.started && this.inWorld;
+    s.away = this.traveling;
+    s.panel = this.map.open || this.anyPanelOpen();
+    s.dying = this.dying;
+    s.talk = this.talkNow !== null || this.commNow !== null;
+    s.typing = this.chatTyping;
+    s.trade = this.tradeStands();
+    s.window = this.debugMenu.open;
+    s.point = !!this.editor?.point;
+    return mouseOwner(s);
   }
 
   /**
    * Give the mouse back, unless something else on the screen still wants it.
    *
-   * What a panel knows is that it has closed; whether the pointer goes back to the game is the
-   * game's to say, because some windows hold the mouse without being panels in the tab sense -- the
-   * trade window and the debug menu, both of which are deliberately allowed to stand over a panel,
-   * and a conversation. This is the same question `TradeUi` asks through its own `elseHasMouse`,
-   * asked from the other side. (The group's roster was one of them until it became a tab of the map.)
+   * What a window knows is that it has shut; whether the pointer goes back to the game is the game's
+   * to say, out of everything else that stands on the screen: another panel, the death card that came
+   * up under a chat line, a conversation, the trade window and the debug menu (both of which may stand
+   * over a panel), the world editor's cursor, whose keys are live all the same.
    */
   private handBackMouse(): void {
-    if (this.anyPanelOpen() || this.map.open || this.mouseHeldElsewhere()) return;
-    this.freeMouse(false);
+    const back = givenBack(this.whoHasMouse(), document.hasFocus());
+    if (back === 'nothing') return;
+    this.input.captured = false;
+    if (back === 'both') this.input.requestLock();
   }
 
-  /** Whether one of the windows that hold the mouse without joining `anyPanelOpen` (the trade window, the debug menu, a conversation) has it. */
-  private mouseHeldElsewhere: () => boolean = () => false;
+  /**
+   * Once a frame in the world: a chat line whose screen something else has taken is shut -- a journey, a death, a panel that came
+   * up by itself -- and the note that the mouse is loose stands exactly while it is, however it came to be.
+   */
+  private stepMouse(): void {
+    const owner = this.whoHasMouse();
+    if (this.chatTyping && !lineMayStand(owner)) this.chatUi?.close();
+    this.hud.setMouseFree(mouseIsLoose(owner, this.input.locked || this.input.coming));
+  }
+
+  /**
+   * While another player's question stands, once a frame: answered by its two keys, over whatever else those keys do -- that press is
+   * the question's alone, under a panel or the map as well. It wears them only while they would be heard, and is up at the edge of the
+   * screen, on one row, while something stands where it would be.
+   */
+  private stepAsks(): void {
+    const owner = this.whoHasMouse();
+    this.ui.classList.toggle('asked-over', !keysAreLive(owner) && (owner !== 'chat' || this.onScreen.trade));
+    const heard = asksHearKeys(owner) && !typesInto(document.activeElement);
+    this.asks.setHeard(heard);
+    if (!heard) return;
+    const yes = this.input.pressedAction('answerYes');
+    if (!yes && !this.input.pressedAction('answerNo')) return;
+    for (const code of this.input.bindings[yes ? 'answerYes' : 'answerNo']) this.input.consumeKey(code);
+    this.asks.answer(yes);
+  }
+
+  /** Whether the trade window is up, which holds the mouse without joining `anyPanelOpen`, as the debug menu does. */
+  private tradeStands: () => boolean = () => false;
 
   /** B: the spawner, the garage or the NPCs tab; the key toggles the last tab used, a tab click swaps. */
   private toggleSpawner(tab?: 'garage' | 'npcs'): void {
@@ -36200,6 +36279,22 @@ class App {
     if (r.wants && r.wants !== this.kit.id) this.setClass(r.wants);
     if (r.note !== 'dropped') this.messages.note(r.wants ? `${r.note} (${def.class}, ${this.player.saber.style})` : r.note);
     return r.note;
+  }
+
+  /**
+   * The windows made ready at the last moment behind a journey's screen (`LoadingScreen.lastWork`): the ground in their glass drawn
+   * where you have come to another; and, behind the first screen into a world, the Escape menu and the inventory shown once. The
+   * first window of a session stopped the picture for 0.4 s and the first inventory for another 0.1, while the browser made what
+   * it paints glass, letters, pictures and a softened world with.
+   */
+  private async warmWindows(): Promise<void> {
+    this.windowFrames.warm();
+    if (!this.windowFrames.unshown) return;
+    this.menu.prepare();
+    await this.refreshBackpack(true);
+    this.loadingScreen.thin(true);
+    await this.windowFrames.rehearse([this.menu.root, this.backpack.root]);
+    this.loadingScreen.thin(false);
   }
 
   /** I: the inventory (the backpack, the appearance, the skills and the give tabs); the key toggles the last tab used, a tab click swaps. */
@@ -38811,6 +38906,9 @@ class App {
       this.remotes.adrift = !!this.world.planet.space;
       peerBodies().stampReckon(reckonAt);
       const active = this.started && !this.traveling && !this.dying && !this.menu.open;
+      this.stepMouse();
+      // What another player asks has its two keys before anything else reads one.
+      if (this.asks.asking) this.stepAsks();
       if (active) this.savePlace();
       // Who keeps this player's own things, asked a few times a second whatever the game is doing: a claim
       // answered, a line put down or an arrival's wait running out stands one set and takes the other down.
@@ -39390,10 +39488,10 @@ class App {
       // clamped `dt`: a notice sent as a panel opened must still fade while it is open, or it would
       // be standing there when the panel closes, and under a long stall a clamped delta would hold
       // every line far past its eight seconds.
-      // Except while a conversation is up: its window hides everything else on the screen, the message line
+      // Except while a conversation or a call is up: its window hides everything else on the screen, the message line
       // with it (`#ui.talking`), so what a conversation says there -- a job given, a payment, a price, a
       // refusal -- would otherwise run out its time unseen. The line stands still until the window goes.
-      this.messages.update(this.talkNow ? 0 : rawDt);
+      this.messages.update(this.talkNow || this.commNow ? 0 : rawDt);
       // The group's roster: it takes the list from the group module itself and writes only what has
       // changed — eight rows of number comparisons, nothing allocated, and nothing written at all
       // while nobody has moved.
@@ -39541,9 +39639,9 @@ class App {
       stats.renderMs = performance.now() - tRender;
       // The display's shapes, over the picture and under every panel. Nothing is drawn and the canvas
       // is cleared once whenever the game is not simulating, so no reticle stands frozen over the
-      // death card, an open panel or the map.
+      // death card, an open panel or the map -- unless it is the display that is being set.
       perf.begin(SEC.overlay);
-      this.drawOverlay(simulate);
+      this.drawOverlay(simulate || this.displaySet());
       perf.end(SEC.overlay);
       stats.frameMs = performance.now() - tFrame;
       // A shader compiled on a live frame is a stall: say which frame, how many, and WHAT, so the

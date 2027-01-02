@@ -141,6 +141,8 @@ const ACTION_LABELS: Record<Action, string> = {
   waypoints: 'Waypoints (map tab)',
   journal: 'Journal (jobs, documents, the file)',
   group: 'Group (map tab)',
+  answerYes: "Yes to another player's question (a group, a trip, a trade; only while it stands)",
+  answerNo: "No to another player's question (only while it stands)",
   editor: import.meta.env.DEV ? 'World editor on and off (dev server only)' : '',
   editorUp: import.meta.env.DEV ? 'World editor: fly up (dev server only)' : '',
   editorDown: import.meta.env.DEV ? 'World editor: fly down (dev server only)' : '',
@@ -415,11 +417,7 @@ export class Menu {
     // The rest of an explanation opens on a click and stays open: nothing under the mouse moves until it is asked to.
     this.root.addEventListener('click', (e) => {
       const more = (e.target as HTMLElement).closest<HTMLElement>('.more-btn');
-      if (!more) return;
-      const open = more.getAttribute('aria-expanded') !== 'true';
-      more.setAttribute('aria-expanded', String(open));
-      more.textContent = open ? 'Less' : 'More';
-      (more.previousElementSibling as HTMLElement).classList.toggle('open', open);
+      if (more) this.openMore(more, more.getAttribute('aria-expanded') !== 'true');
     });
     this.root.querySelector('.debug-nav')!.addEventListener('click', () => {
       this.onUiSound('confirm');
@@ -457,20 +455,25 @@ export class Menu {
     return !this.root.classList.contains('hidden');
   }
 
+  /** Whether it is open on the page the display is set on, behind which the display is to be seen. */
+  get showsDisplay(): boolean {
+    return this.open && this.page === 'interface';
+  }
+
   /** The Graphics page drawn again where it stands, when it is the one showing: a setting it shows moved from the console. */
   redrawGraphics(): void {
-    if (!this.open || this.page !== 'graphics') return;
-    const body = this.root.querySelector<HTMLElement>('.menu-body');
-    const scroll = body?.scrollTop ?? 0;
-    this.showPage('graphics');
-    const again = this.root.querySelector<HTMLElement>('.menu-body');
-    if (again) again.scrollTop = scroll;
+    if (this.open && this.page === 'graphics') this.showPage('graphics');
+  }
+
+  /** Its first page written while it is shut, for it to be shown once where nobody sees it (`WindowFrames.rehearse`). */
+  prepare(): void {
+    if (!this.open) this.showPage('main', true);
   }
 
   show(page: Page = 'main'): void {
     const was = this.open;
     this.root.classList.remove('hidden');
-    this.showPage(page);
+    this.showPage(page, !was);
     if (!was) this.onUiSound('panelOpen');
   }
 
@@ -483,12 +486,43 @@ export class Menu {
     if (was) this.onUiSound('panelClose');
   }
 
-  private showPage(page: Page): void {
+  /**
+   * A page shown, or the one that stands written again, which a switch other rows wait on, a key moved and a reset all do: that one
+   * keeps where it was scrolled to, the explanations opened in it and what was looked for among the keys. Another page begins at
+   * its top, and so does any as the menu opens (`fresh`).
+   */
+  private showPage(page: Page, fresh = false): void {
     this.cancelCapture();
     if (page !== 'graphics') this.gfx.find = '';
+    const body = this.root.querySelector<HTMLElement>('.menu-body')!;
+    const again = !fresh && page === this.page;
+    const scroll = again ? body.scrollTop : 0;
+    const find = again ? (body.querySelector<HTMLInputElement>('.key-find')?.value ?? '') : '';
+    const opened = new Set(again ? [...body.querySelectorAll('.more.open')].map((m) => m.textContent) : []);
     this.page = page;
     for (const b of this.root.querySelectorAll<HTMLButtonElement>('.menu-nav button[data-page]')) b.classList.toggle('on', b.dataset.page === page);
-    const body = this.root.querySelector<HTMLElement>('.menu-body')!;
+    // What a slider does is looked at in the world, so nothing is done to it behind these two; and the display stays up behind its own
+    // (`windowFrames.ts` reads both).
+    this.root.classList.toggle('clear', page === 'graphics' || page === 'interface');
+    this.root.classList.toggle('shows-display', page === 'interface');
+    this.drawPage(page, body);
+    for (const m of body.querySelectorAll<HTMLElement>('.more')) if (opened.has(m.textContent)) this.openMore(m.nextElementSibling as HTMLElement, true);
+    if (find) {
+      const box = body.querySelector<HTMLInputElement>('.key-find')!;
+      box.value = find;
+      box.dispatchEvent(new Event('input'));
+    }
+    body.scrollTop = scroll;
+  }
+
+  /** The rest of an explanation shown or folded away again, by its button. */
+  private openMore(more: HTMLElement, open: boolean): void {
+    more.setAttribute('aria-expanded', String(open));
+    more.textContent = open ? 'Less' : 'More';
+    (more.previousElementSibling as HTMLElement).classList.toggle('open', open);
+  }
+
+  private drawPage(page: Page, body: HTMLElement): void {
     if (page === 'main') {
       body.innerHTML = `
         <h2>Paused</h2>
@@ -544,7 +578,10 @@ export class Menu {
         // The word is kept before the address, since connecting is what proves it.
         net?.setWord(word.value.trim());
         net?.connect(input.value.trim());
-        window.setTimeout(() => this.showPage('multiplayer'), 600);
+        // Its answer, where the page is still looked at.
+        window.setTimeout(() => {
+          if (this.open && this.page === 'multiplayer') this.showPage('multiplayer');
+        }, 600);
       });
       body.querySelector('.disconnect')!.addEventListener('click', () => {
         net?.disconnect();
@@ -770,7 +807,7 @@ export class Menu {
         }
         // A switch other knobs wait on: draw the page again so they grey or come back. Ranges
         // never do this, so a drag is never interrupted.
-        if ((knob.kind === 'toggle' && all.some((k) => k.requires?.includes(knob.key))) || knob.redraws) this.redrawAt(body);
+        if ((knob.kind === 'toggle' && all.some((k) => k.requires?.includes(knob.key))) || knob.redraws) this.showPage(this.page);
       };
       el.addEventListener(knob.kind === 'range' ? 'input' : 'change', on);
       // A slider's own tick, from the game's own table. It is on `change`, not `input`: `input`
@@ -783,7 +820,7 @@ export class Menu {
         const key = (b.dataset.quick ?? b.dataset.own) as OwnKey;
         this.setValue(key, b.dataset.quick ? Number(b.dataset.to) : FROM_QUALITY);
         this.onUiSound('select');
-        this.redrawAt(body);
+        this.showPage(this.page);
       });
     }
     // A preset row: each value of the set chosen goes through the page's own setter, as if every knob were moved by
@@ -798,7 +835,7 @@ export class Menu {
           if (value !== undefined && this.settings[key as keyof Settings] !== value) this.setValue(key as keyof Settings, value);
         }
         this.onUiSound('select');
-        this.redrawAt(body);
+        this.showPage(this.page);
       });
     }
     // The quality slider (the GPU port's pass 1, wave 6): the tier under the thumb handed to the game whole, which writes and
@@ -817,7 +854,7 @@ export class Menu {
           }
         }
         this.onUiSound('select');
-        this.redrawAt(body);
+        this.showPage(this.page);
       };
       // Its readout follows the thumb while it is dragged; the tier is taken where it is let go.
       el.addEventListener('input', () => {
@@ -828,14 +865,6 @@ export class Menu {
       el.addEventListener('change', take);
       el.addEventListener('click', take);
     }
-  }
-
-  /** The page drawn again where it was scrolled to, so every row shows what now stands. */
-  private redrawAt(body: HTMLElement): void {
-    const scroll = body.scrollTop;
-    this.showPage(this.page);
-    const again = this.root.querySelector<HTMLElement>('.menu-body');
-    if (again) again.scrollTop = scroll;
   }
 
   private setValue(key: keyof Settings, value: number | boolean | string): void {

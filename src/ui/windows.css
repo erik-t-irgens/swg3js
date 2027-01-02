@@ -21,6 +21,9 @@ html.rim {
   --lit: color-mix(in srgb, var(--accent) 20%, transparent);
   --stroke: linear-gradient(90deg, var(--ink), var(--accent) 60%, transparent);
   --halo: 0 0 10px color-mix(in srgb, var(--void) 46%, transparent);
+  /* How dark it is under the chat's log and the emote wheel, which stand over the world with no window round them: the player's
+     (`hudWordsDark`), and enough to begin with that their small words read easily over sand at noon. */
+  --under-words: 0.74;
   /* What a thing stands on: light let down onto the glass under it. */
   --pool-of-light: radial-gradient(ellipse 50% 50% at 50% 50%, color-mix(in srgb, var(--accent) 34%, transparent), color-mix(in srgb, var(--accent) 12%, transparent) 42%, transparent 72%);
 }
@@ -38,26 +41,53 @@ html.rim {
 .rim-light[hidden] {
   display: none;
 }
-/* The world goes dark and out of focus while a window is up, and the display over it stands back with it. */
-html.rim-soft #game,
-html.rim-soft #ui > canvas {
+/* The world goes dark and out of focus behind a window, or only dark with the softening off. Which windows leave it alone is
+   `windowFrames.ts`'s to say (`CLEAR`, `DIM`), which puts these classes on. */
+html.rim-soft #game {
   filter: blur(11px) brightness(0.44) saturate(0.8);
 }
-html.rim-up:not(.rim-soft) #game,
-html.rim-up:not(.rim-soft) #ui > canvas {
+html.rim-dark #game {
   filter: brightness(0.42);
 }
-html.rim-up #ui > :is(#hud, #ship-hud, #band-bar, .hud-msgs, .hud-tracker, .hud-roster, .hud-minimap-wrap, .hud-wp-labels, .hud-race) {
-  opacity: 0.3;
+/* The display is put away while a window is up, what it draws and its words alike: the words lay sharp under the glass, and in a small
+   browser window across the window's own. All of it is here but the countdown of a jump. Behind a trade its words go and the rest stays:
+   what it draws, and the news, which is where the other player is heard. */
+html.rim-alone #ui > :is(canvas, #hud, #ship-hud, #band-bar, [class^="hud-"]),
+html.rim-beside #ui > :is(#hud, #ship-hud, #band-bar, [class^="hud-"]:not(.hud-msgs)) {
+  visibility: hidden;
+}
+html.rim-beside #ui > #hud > .hurt {
+  visibility: visible;
+}
+/* And the news stands over the trade's window, which on a low screen reaches down over its own place: at the left of the strip that window
+   leaves free above it (`.trade-panel`'s `top`), the last of it whole. */
+html.rim.rim-beside #ui > .hud-msgs:not(.x) {
+  top: calc(6px * var(--hud-scale, 1));
+  bottom: auto;
+  height: calc(80px * var(--hud-scale, 1));
+  max-width: 35vw;
+  justify-content: flex-end;
+  overflow: hidden;
+  transition: none;
+  /* On the chat's own dark, for what is behind it there is the sky. */
+  > .hud-msg {
+    flex: none;
+    padding-right: 8px;
+    background: color-mix(in srgb, var(--void) calc(var(--under-words) * 100%), transparent);
+  }
+}
+/* Windows shown once behind a loading screen, which is all but opaque meanwhile (`WindowFrames.rehearse`). */
+html.rim #ui > .overlay.hidden.rim-try {
+  display: flex !important;
 }
 
 /* ---- Every window: its words, its headings, its tabs, its way out, its buttons and fields ---- */
 html.rim #ui {
-  :where(.overlay, .trade-root, #death, #creator-bar, #place-bar, #loading, #talk, #emote-wheel, .chat-line, .chat-log-box) {
+  :where(.overlay, .trade-root, .group-root, #death, #creator-bar, #place-bar, #loading, #talk, #emote-wheel, .chat-line, .chat-log-box) {
     font-family: var(--word);
     font-weight: 500;
   }
-  :where(.overlay, .trade-root, #death, #creator-bar, #place-bar, #loading, #talk, #emote-wheel, .chat-line, .chat-log-box) {
+  :where(.overlay, .trade-root, .group-root, #death, #creator-bar, #place-bar, #loading, #talk, #emote-wheel, .chat-line, .chat-log-box) {
     b,
     h1,
     h2,
@@ -96,6 +126,10 @@ html.rim #ui {
     text-transform: none;
     white-space: nowrap;
     text-shadow: none;
+  }
+  /* The second line goes with the display's own, where a player has asked for plain letters alone. */
+  &.plain-letters [data-echo]::after {
+    display: none;
   }
   .overlay > :is(.wardrobe-panel, .map-panel, .ship-panel, .menu-panel),
   .trade-panel {
@@ -202,7 +236,7 @@ html.rim #ui {
     background: var(--accent);
     color: var(--void);
   }
-  :where(.overlay, .trade-root, #death, #creator-bar, #place-bar, #loading, #talk, #emote-wheel, .chat-line, .chat-log-box) {
+  :where(.overlay, .trade-root, .group-root, #death, #creator-bar, #place-bar, #loading, #talk, #emote-wheel, .chat-line, .chat-log-box) {
     button:not(.tab, .close, .bp-cell, .cs-entry, .key, .hs-row, .trade-cell, .wp-sw, .swatch, .death-place, .dot, .drop, .more-btn, .chat-log-show > *) {
       padding: 8px 14px;
       min-height: 0;
@@ -372,24 +406,8 @@ html.rim #ui {
   .trade-panel {
     text-shadow: var(--halo);
   }
-  .overlay:not(#start, #loading, .creation, .hidden) {
-    animation: veil 0.12s both;
-  }
-  .rim-glass {
-    position: absolute;
-    pointer-events: none;
-  }
-  .rim-glass[hidden],
-  .rim-light[hidden] {
-    display: none;
-  }
-  .rim-light {
-    position: absolute;
-    z-index: 46;
-    pointer-events: none;
-  }
-  .overlay:not(#start, #loading, .creation),
-  :has(> .trade-panel) {
+  /* A little darker round any window but those the world is to be seen behind as it is. */
+  .overlay:not(#start, #loading, .creation, [data-behind="clear"]) {
     background: radial-gradient(ellipse 70% 74% at 50% 50%, color-mix(in srgb, var(--void) 30%, transparent), color-mix(in srgb, var(--void) 12%, transparent));
   }
   :is(.map-header, .ship-header) h2,
@@ -416,7 +434,7 @@ html.rim #ui {
     font-weight: 500;
     font-size: 12px;
   }
-  :where(.overlay, .trade-root, #death, #creator-bar, #place-bar, #loading, #talk, #emote-wheel, .chat-line, .chat-log-box) {
+  :where(.overlay, .trade-root, .group-root, #death, #creator-bar, #place-bar, #loading, #talk, #emote-wheel, .chat-line, .chat-log-box) {
     b {
       font-weight: 500;
     }
@@ -440,7 +458,7 @@ html.rim #ui {
     border-radius: 3px;
     font-weight: 500;
   }
-  :where(.overlay, .trade-root, #death, #creator-bar, #place-bar, #loading, #talk, #emote-wheel, .chat-line, .chat-log-box) {
+  :where(.overlay, .trade-root, .group-root, #death, #creator-bar, #place-bar, #loading, #talk, #emote-wheel, .chat-line, .chat-log-box) {
     button:not(.tab, .close, .bp-cell, .cs-entry, .key, .hs-row, .trade-cell, .wp-sw, .swatch, .death-place, .dot, .drop, .more-btn, .chat-log-show > *, .x) {
       border-radius: 3px;
       background: var(--soft);
@@ -476,7 +494,7 @@ html.rim #ui {
     transition: filter 0.15s;
     text-shadow: 0 1px 2px color-mix(in srgb, var(--void) 60%, transparent);
   }
-  :where(.overlay, .trade-root, #death, #creator-bar, #place-bar, #loading, #talk, #emote-wheel, .chat-line, .chat-log-box) {
+  :where(.overlay, .trade-root, .group-root, #death, #creator-bar, #place-bar, #loading, #talk, #emote-wheel, .chat-line, .chat-log-box) {
     & :is(input:not([type]), input[type=text], input[type=search], select, textarea) {
       border-radius: 3px;
       background-color: var(--well);
@@ -493,7 +511,7 @@ html.rim #ui {
   .housing-row.on::before {
     display: none;
   }
-  :where(.overlay, .trade-root, #death, #creator-bar, #place-bar, #loading, #talk, #emote-wheel, .chat-line, .chat-log-box) {
+  :where(.overlay, .trade-root, .group-root, #death, #creator-bar, #place-bar, #loading, #talk, #emote-wheel, .chat-line, .chat-log-box) {
     & ::-webkit-scrollbar {
       width: 7px;
     }
@@ -767,9 +785,6 @@ html.rim #ui {
   .key-row .key-label {
     line-height: 1.25;
   }
-  .key-row .key-label[data-by] {
-    display: contents;
-  }
   .key-label small {
     grid-area: 2 / 1 / 3 / 4;
     font-size: 12.5px;
@@ -970,9 +985,6 @@ html.rim #ui {
     position: relative;
     filter: drop-shadow(0 0 6px color-mix(in srgb, var(--accent) 60%, transparent));
   }
-  .bp-standin {
-    font-size: 12px;
-  }
   .bp-examine {
     margin: 0 22px;
     padding: 16px 0 12px;
@@ -1102,6 +1114,36 @@ html.rim #ui {
     font-size: 13px;
     color: var(--muted);
   }
+  /* Fitting a ship: what a socket holds is some words and not a number, on one line each, so that the rows stay one line high. */
+  #shipedit .wardrobe-slot {
+    padding: 4px 0;
+    gap: 10px;
+  }
+  #shipedit .wardrobe-slot:not(.colour) select {
+    padding-top: 6px;
+    padding-bottom: 6px;
+    /* What the numbers after it leave, and never less than a name one can read: in a narrow window they go on into a second row first. */
+    flex: 1 1 124px;
+    min-width: 124px;
+  }
+  #shipedit .wardrobe-slot .slot-label {
+    width: 96px;
+  }
+  #shipedit .wardrobe-slot:not(.colour) .slot-count {
+    width: 86px;
+    font-size: 12px;
+    white-space: nowrap;
+  }
+  #shipedit .wardrobe-slot.pattern .slot-count {
+    width: 216px;
+    white-space: nowrap;
+  }
+  #shipedit .slot-stats {
+    font-size: 11px;
+    opacity: 1;
+    color: var(--low);
+    text-wrap: balance;
+  }
   .wardrobe-section {
     margin: 22px 0 2px;
   }
@@ -1191,6 +1233,10 @@ html.rim #ui {
   }
   :is(#garage, #npcs) .cat-grid {
     gap: 0 26px;
+  }
+  /* The plain panels colour these two bars by a property that puts the sheet's own bars out of use. */
+  :is(#garage, #npcs) .wardrobe-body {
+    scrollbar-color: auto;
   }
   .cat-hands button.on:not(.x) {
     background: var(--accent);
@@ -1789,38 +1835,52 @@ html.rim #ui {
 
 /* ---- Trading ---- */
 html.rim #ui {
+  /* It stands over play, so it is sized with the display (`--hud-scale`), as the plain one is. */
   .trade-panel {
-    padding: 20px 22px 16px;
-    width: min(960px, 94vw);
+    --s: var(--hud-scale, 1);
+    padding: calc(20px * var(--s)) calc(22px * var(--s)) calc(16px * var(--s));
+    width: min(calc(960px * var(--s)), 94vw);
     font-family: var(--word);
+  }
+  .trade-panel .trade-head h3 {
+    font-size: calc(21px * var(--s));
   }
   .trade-head {
     align-items: flex-start;
     gap: 22px;
-    margin-bottom: 14px;
+    margin-bottom: calc(14px * var(--s));
   }
   .trade-head .find {
-    flex: 0 1 220px;
+    flex: 0 1 calc(220px * var(--s));
     margin-left: auto;
   }
+  .trade-head .find:not(.x),
+  .trade-foot button:not(.x) {
+    font-size: calc(14px * var(--s));
+  }
+  /* A list is as tall as the screen leaves room for under the window's place on it, with its head and its foot, and no taller. */
   .trade-grid {
-    grid-template-columns: repeat(auto-fill, minmax(82px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(calc(82px * var(--s)), 1fr));
     gap: 10px 6px;
-    max-height: 300px;
+    max-height: clamp(100px, calc(100vh - 340px * var(--s)), calc(300px * var(--s)));
     padding-bottom: 4px;
+  }
+  .trade-panel.win-sized .trade-grid {
+    max-height: none;
   }
   .trade-cell.used {
     opacity: 0.45;
   }
   .trade-empty {
-    font-size: 14px;
+    font-size: calc(14px * var(--s));
   }
   .trade-foot {
     gap: 10px;
-    margin-top: 14px;
+    margin-top: calc(14px * var(--s));
   }
   .trade-panel h4 {
-    font-size: 15px;
+    font-family: inherit;
+    font-size: calc(15px * var(--s));
     color: var(--accent);
   }
   .trade-pane {
@@ -1829,8 +1889,10 @@ html.rim #ui {
     background: none;
     padding: 0;
   }
+  /* What you have is the long list, and what either offers a short one. */
   .trade-panes {
     gap: 24px;
+    grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr) minmax(0, 1fr);
   }
   .trade-cell {
     background: none;
@@ -1840,8 +1902,8 @@ html.rim #ui {
     box-shadow: none;
   }
   .trade-cell .pic {
-    height: 62px;
-    line-height: 62px;
+    height: calc(62px * var(--s));
+    line-height: calc(62px * var(--s));
     position: relative;
     background: none;
   }
@@ -1859,12 +1921,12 @@ html.rim #ui {
     opacity: 1;
   }
   .trade-cell .pic img {
-    width: 58px;
-    height: 58px;
+    width: calc(58px * var(--s));
+    height: calc(58px * var(--s));
     position: relative;
   }
   .trade-cell .name {
-    font-size: 12.5px;
+    font-size: calc(12.5px * var(--s));
     line-height: 1.22;
     padding-top: 6px;
     white-space: normal;
@@ -1874,8 +1936,90 @@ html.rim #ui {
   }
   .trade-panel .hint,
   .trade-state {
-    font-size: 13px;
+    font-size: calc(13px * var(--s));
   }
+}
+
+/* ---- Small cards with no canvas of their own: a question from another player, and the word that the graphics have gone. The same
+   dark glass and the same edge, drawn by the sheet (an ellipse's side is the arc). What is `!important` is over the styles the last
+   one carries on its elements, so that it can be read with no sheet at all. ---- */
+html.rim #ui :is(.group-ask, .trade-ask),
+html.rim .device-lost > .lost-box {
+  isolation: isolate;
+  padding: 16px 30px 15px !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: none !important;
+  color: var(--ink);
+  font: 500 calc(14.5px * var(--hud-scale, 1))/1.45 var(--word) !important;
+  text-shadow: var(--halo);
+}
+html.rim #ui :is(.group-ask, .trade-ask)::before,
+html.rim .device-lost > .lost-box::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  border: solid color-mix(in srgb, var(--accent) 52%, transparent);
+  border-width: 0 1px;
+  /* How far out the edge leans is a twentieth of the height, as the windows' is. */
+  border-radius: var(--lean, 6px) / 50%;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 17%, transparent), color-mix(in srgb, var(--accent) 3%, transparent) 46%, transparent 74%, color-mix(in srgb, var(--accent) 9%, transparent)), color-mix(in srgb, var(--void) 84%, transparent);
+}
+html.rim #ui :is(.group-ask, .trade-ask) .acts {
+  gap: 8px;
+  margin-top: 10px;
+}
+html.rim #ui :is(.group-ask, .trade-ask) button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+/* Its key first and then the word, as on a window's way out. */
+html.rim #ui :is(.group-ask, .trade-ask) .ask-cap {
+  order: -1;
+  min-width: 1.5em;
+  margin: 0;
+  padding: 1px 5px;
+  box-sizing: border-box;
+  text-align: center;
+  font-size: 0.92em;
+  font-weight: 500;
+  color: var(--ink);
+  background: color-mix(in srgb, var(--ink) 14%, transparent);
+}
+html.rim #ui :is(.group-ask, .trade-ask) .yes:not(.x) {
+  background: color-mix(in srgb, var(--accent) 42%, var(--void));
+}
+html.rim .device-lost > .lost-box {
+  --lean: 13px;
+  position: relative;
+  padding: 30px 40px 32px !important;
+}
+html.rim .device-lost .lost-title {
+  font-size: 24px !important;
+  font-weight: 600;
+  line-height: 1.15;
+  color: var(--ink) !important;
+  margin-bottom: 14px !important;
+}
+html.rim .device-lost button {
+  border: 0 !important;
+  border-radius: 3px !important;
+  padding: 11px 22px !important;
+  color: var(--ink) !important;
+  background: var(--soft) !important;
+}
+html.rim .device-lost .device-lost-reload {
+  font-weight: 600 !important;
+  background: color-mix(in srgb, var(--accent) 46%, var(--void)) !important;
+}
+html.rim .device-lost button:hover {
+  background: color-mix(in srgb, var(--accent) 62%, var(--void)) !important;
+}
+html.rim .device-lost button:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 3px;
 }
 
 /* ---- Falling ---- */
@@ -2060,7 +2204,6 @@ html.rim #ui {
   }
   .wheel-ring .ring-wedge {
     stroke: none;
-    fill: url(#wheel-ring-glow);
     opacity: 0;
     transition: opacity 0.1s;
   }
@@ -2117,7 +2260,8 @@ html.rim #ui {
     box-shadow: none;
     mask: none;
     clip-path: none;
-    background: radial-gradient(closest-side, color-mix(in srgb, var(--void) 46%, transparent), color-mix(in srgb, var(--void) 34%, transparent) 42%, transparent);
+    /* Even as far out as the words stand, and then gone. */
+    background: radial-gradient(closest-side, color-mix(in srgb, var(--void) calc(var(--under-words) * 78%), transparent) 62%, transparent);
   }
   #emote-wheel .wheel-ring {
     position: absolute;
@@ -2147,7 +2291,7 @@ html.rim #ui {
     clip-path: none;
     transform: translate(calc((var(--sx) - 1) * 50%), -50%);
     font-size: 13.5px;
-    color: color-mix(in srgb, var(--ink) 74%, transparent);
+    color: color-mix(in srgb, var(--ink) 86%, transparent);
   }
   #emote-wheel .sector.on {
     text-shadow: 0 0 12px var(--accent), 0 0 3px var(--void);
@@ -2155,16 +2299,25 @@ html.rim #ui {
     background: none;
   }
   #emote-wheel .sector.empty {
-    opacity: 0.4;
+    opacity: 0.5;
   }
   #emote-wheel .wheel-hint {
+    position: relative;
+    isolation: isolate;
     letter-spacing: 0;
     margin-top: 26px;
-    padding: 0;
+    padding: 7px 46px 8px;
     background: none;
     box-shadow: none;
-    font-size: 12.5px;
-    color: color-mix(in srgb, var(--ink) 66%, transparent);
+    font-size: 13px;
+    color: color-mix(in srgb, var(--ink) 84%, transparent);
+  }
+  #emote-wheel .wheel-hint::before {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    inset: 0;
+    background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--void) calc(var(--under-words) * 100%), transparent) 44px calc(100% - 44px), transparent);
   }
   #emote-wheel .wheel-ring {
     display: block;
@@ -2208,12 +2361,16 @@ html.rim #ui {
     gap: 7px 0;
     padding: 0;
   }
+  /* As dark at its edges as at its middle, under the line as well, and soft only where there are no words. How dark is the player's
+     (`hudWordsDark`). */
   .chat-log-box::before {
     content: "";
     position: absolute;
     z-index: -1;
-    inset: -60px -150px -92px -60px;
-    background: radial-gradient(ellipse 50% 50% at 42% 54%, color-mix(in srgb, var(--void) 60%, transparent), color-mix(in srgb, var(--void) 44%, transparent) 42%, color-mix(in srgb, var(--void) 14%, transparent) 76%, transparent);
+    inset: -30px -56px calc(-46px * var(--hud-scale, 1)) -26px;
+    background: color-mix(in srgb, var(--void) calc(var(--under-words) * 100%), transparent);
+    mask: linear-gradient(90deg, transparent, #000 22px calc(100% - 54px), transparent), linear-gradient(transparent, #000 26px calc(100% - 16px), transparent);
+    mask-composite: intersect;
     pointer-events: none;
   }
   .chat-log-show {
@@ -2223,8 +2380,8 @@ html.rim #ui {
   .chat-log-show > button:not(.x) {
     min-height: 0;
     padding: 0 0 3px;
-    font-size: 0.93em;
-    color: var(--low);
+    font-size: 0.96em;
+    color: color-mix(in srgb, var(--ink) 78%, transparent);
     background: none;
     border-radius: 0;
   }
@@ -2266,7 +2423,7 @@ html.rim #ui {
     padding: 26px 0 2px;
   }
   .chat-log li.news {
-    color: var(--low);
+    color: color-mix(in srgb, var(--ink) 80%, transparent);
   }
   .chat-line {
     width: min(calc(414px * var(--hud-scale, 1)), calc(44vw - 16px));
@@ -2289,11 +2446,6 @@ html.rim #ui {
     background: none;
     caret-color: var(--accent);
   }
-}
-/* Over the round map, where the hologram display has its news. */
-html.rim #ui.holo {
-  --chat-left: calc(26 * var(--holo-u, 1px));
-  --chat-foot: calc((var(--holo-above, 189) + 8) * var(--holo-u, 1px));
 }
 
 /* ---- Choosing a character ---- */
@@ -2322,9 +2474,6 @@ html.rim #ui {
     font-size: 15px;
     letter-spacing: 0;
     color: var(--ink);
-  }
-  #start .cs-main {
-    grid-template-columns: minmax(250px, 330px) minmax(0, 1fr) minmax(250px, 320px);
   }
   #start .cs-title {
     font-size: 16px;
@@ -2454,6 +2603,9 @@ html.rim #ui {
   #start .cs-name {
     font-size: clamp(24px, 3.6vh, 32px);
     letter-spacing: 0;
+    line-height: 1.12;
+    white-space: normal;
+    overflow-wrap: anywhere;
     overflow: visible;
     flex: 1 1 100%;
   }
@@ -2515,6 +2667,11 @@ html.rim #ui {
     width: 100%;
     height: 100%;
   }
+  #start .cs > .cs-run {
+    display: block;
+    position: absolute;
+    pointer-events: none;
+  }
   #start .cs-under {
     display: flex;
     flex-direction: column;
@@ -2532,6 +2689,12 @@ html.rim #ui {
   #start .cs-under > span {
     font-size: 13.5px;
     color: color-mix(in srgb, var(--ink) 80%, transparent);
+  }
+}
+/* Three columns side by side from 840 px, the sides narrower up to 1100; under that, as the plain page has it. */
+@media (min-width: 1100.02px) {
+  html.rim #ui #start .cs-main {
+    grid-template-columns: minmax(250px, 330px) minmax(0, 1fr) minmax(250px, 320px);
   }
 }
 @media (min-width: 840px) and (max-width: 1100px) {
@@ -2661,11 +2824,17 @@ html.rim #ui {
     #creator-bar {
       gap: 14px;
     }
+    /* The two fields give way, or the button at the end of the bar runs out of the window. */
+    #creator-bar label {
+      min-width: 0;
+    }
     #creator-bar .name {
       width: 150px;
+      min-width: 90px;
     }
     #creator-bar .planet {
       max-width: 210px;
+      min-width: 90px;
     }
   }
 }
@@ -2674,10 +2843,33 @@ html.rim #ui {
 html.rim #ui {
   #place-bar {
     left: 0;
-    bottom: 104px;
+    bottom: 116px;
     gap: 10px;
     padding: 0 22px 0 24px;
     text-shadow: var(--halo);
+  }
+  /* One even dark behind the whole bar and the hint under it, whatever the place is made of, gone to nothing past their words. */
+  #place-bar::before {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    inset: -30px auto -38px 0;
+    width: min(660px, 62vw);
+    background: color-mix(in srgb, var(--void) 74%, transparent);
+    mask: linear-gradient(90deg, #000 calc(100% - 90px), transparent), linear-gradient(transparent, #000 28px);
+    mask-composite: intersect;
+  }
+  #place-hint {
+    bottom: 78px;
+    height: 34px;
+    box-sizing: border-box;
+    width: min(600px, 56vw);
+    padding: 7px 0 0 24px;
+    font: 500 12.5px/1.15 var(--word);
+    letter-spacing: 0;
+    color: color-mix(in srgb, var(--ink) 84%, transparent);
+    opacity: 1;
+    z-index: 1;
   }
   #place-bar .row {
     gap: 2px 2px;
@@ -2695,7 +2887,7 @@ html.rim #ui {
     box-shadow: none;
     font: 500 16px var(--word);
     letter-spacing: 0;
-    color: color-mix(in srgb, var(--ink) 78%, transparent);
+    color: color-mix(in srgb, var(--ink) 84%, transparent);
   }
   #place-bar button:hover:not(:disabled) {
     color: var(--ink);
@@ -2750,9 +2942,6 @@ html.rim #ui {
     text-transform: none;
     color: var(--ink);
     text-shadow: 0 0 30px color-mix(in srgb, var(--accent) 60%, transparent);
-  }
-  #loading .title[data-echo]::after {
-    font-size: 0.3em;
   }
   #loading .what {
     margin: 18px 0 6px;

@@ -15,6 +15,7 @@
 // browser is needed.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { stripTypeScriptTypes } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 
@@ -72,6 +73,76 @@ const pkg = JSON.parse(read('package.json')) as { scripts: Record<string, string
   ok(main.includes('this.hud.setInput(this.input)'), 'the display is given the bindings');
   ok(main.includes('onBindingsChanged(hudBindingsChanged)'), 'a rebind reaches the slot caps');
   ok(main.includes('this.actions.setBindings(this.input.bindings)'), 'the action bar is given the bindings');
+}
+
+// --- what the display's settings come to, and when it is drawn: two of the game's methods run from their text ---------
+/** A method out of `main.ts`, by how it begins, as a function that can be called on a stand-in. */
+function methodOf(signature: string, names: Record<string, unknown> = {}): (this: unknown, ...a: unknown[]) => unknown {
+  const text = main.replace(/\r\n/g, '\n');
+  const at = text.indexOf(`  ${signature}`);
+  assert.ok(at > 0, `main.ts has ${signature}`);
+  const whole = text.slice(at, text.indexOf('\n  }\n', at) + 4);
+  const name = /(\w+)\(/.exec(signature)![1];
+  return new Function(...Object.keys(names), `${stripTypeScriptTypes(`class Host { ${whole} }`)}; return Host.prototype.${name};`)(...Object.values(names)) as never;
+}
+/** Anything at all, called or read or written: what a method touches besides what is being looked at. */
+const any: any = new Proxy(function () {}, { get: (_t, k) => (k === Symbol.toPrimitive ? () => 1 : any), apply: () => any, set: () => true });
+const standIn = (own: object): any => new Proxy(own, { get: (t, k) => (k in t ? (t as any)[k] : any) });
+{
+  const settings = await import('../../../src/core/settings.ts');
+  const { MESSAGES } = await import('../../../src/ui/messages.ts');
+  const written = new Map<string, string>();
+  const classes = new Map<string, boolean>();
+  let fades: boolean | null = null;
+  const S = { ...settings.DEFAULT_SETTINGS };
+  const host = standIn({
+    settings: S, holoOn: true, hudLayout: { message: { w: 300 } }, themeOn: '', messagesRight: false,
+    tracker: { setFades: (on: boolean) => void (fades = on) },
+    ui: { classList: { toggle: (c: string, on: boolean) => void classes.set(c, on) } },
+  });
+  const apply = methodOf('private applyHudSettings(): void {', {
+    ...settings, MESSAGES, document: { documentElement: { style: { setProperty: (n: string, v: string) => void written.set(n, v) } } }, window: any,
+    oneOf: (v: string, all: readonly string[], or: string) => (all.includes(v) ? v : or), loadHoloFonts: any, themeById: () => ({ id: 'default' }), applyTheme: (t: string) => t,
+  });
+  apply.call(host);
+  ok(MESSAGES.quiet && MESSAGES.kept === S.hudNewsLines && fades === true, `in the new display the news is quiet, its own ${S.hudNewsLines} lines at once, and the jobs step aside`);
+  S.hudTrackerFade = false;
+  S.hudWordsDark = 0.5;
+  S.hudAurebesh = 'none';
+  apply.call(host);
+  ok(fades === false && written.get('--under-words') === '0.5' && classes.get('plain-letters') === true, 'the switch keeps the jobs up, the slider is how dark it is under the chat and the wheel, and plain letters are the windows\' as well');
+  S.hudTrackerFade = true;
+  S.hudWordsDark = 9;
+  S.hudAurebesh = 'under';
+  host.holoOn = false;
+  apply.call(host);
+  ok(!MESSAGES.quiet && MESSAGES.kept === S.hudMessageLines && fades === false, `in the classic one it is what it was: ${S.hudMessageLines} lines, your own blows among them, and the jobs always there`);
+  ok(written.get('--under-words') === String(settings.HUD_WORDS_DARK.max) && classes.get('plain-letters') === false, 'and a number past the slider is held to it');
+}
+{
+  // The display is drawn while you play, and behind the page it is set on, and is otherwise taken off once.
+  const draw = methodOf('private drawOverlay(simulate: boolean): void {', { window: { innerWidth: 1600, innerHeight: 1000 } });
+  const set = methodOf('private displaySet(): boolean {');
+  const asked = /perf\.begin\(SEC\.overlay\);\s*this\.drawOverlay\(([^;]+)\);/.exec(main)?.[1];
+  ok(!!asked, 'the overlay is drawn once a frame');
+  const did: string[] = [];
+  const host = standIn({
+    started: true, inWorld: true, traveling: false, dying: false, hudHidden: false, holoOn: true, editor: null, cullShow: false, settings: {}, runBlockKey: {},
+    menu: { showsDisplay: false }, overlay: { begin: () => true, end() {}, idle: () => void did.push('off') }, holo: { draw: () => void did.push('display') }, hud: { draw: () => void did.push('hud'), idle() {} },
+    player: { mounted: null, piloting: null, worldPos: { x: 0, y: 0, z: 0 } }, cam: { camera: null },
+    displaySet: () => set.call(host),
+  });
+  const frame = new Function('draw', 'simulate', `draw.call(this, ${asked});`);
+  const at = (simulate: boolean, o: object = {}): string => {
+    did.length = 0;
+    Object.assign(host, { traveling: false, dying: false, hudHidden: false, inWorld: true, menu: { showsDisplay: false } }, o);
+    frame.call(host, draw, simulate);
+    return did.join();
+  };
+  ok(at(true) === 'hud,display', 'in play the display is drawn');
+  ok(at(false) === 'off', 'under a panel, the map or the menu it is not, and is taken off');
+  ok(at(false, { menu: { showsDisplay: true } }) === 'hud,display', 'but behind the page it is set on it is, or half of that page\'s sliders would be moved blind');
+  ok(['traveling', 'dying', 'hudHidden'].every((k) => at(false, { menu: { showsDisplay: true }, [k]: true }) === 'off') && at(false, { menu: { showsDisplay: true }, inWorld: false }) === 'off', 'and not on a journey, on the death card, with the interface hidden or with no world behind the page');
 }
 
 // --- the corner says where you are in the map's own frame -----------------------------------------
@@ -489,16 +560,16 @@ const pkg = JSON.parse(read('package.json')) as { scripts: Record<string, string
   const lock = /document\.addEventListener\('pointerlockchange', \(\) => \{([\s\S]*?)\n    \}\);/.exec(main)?.[1] ?? '';
   const giveAt = lock.indexOf('this.giveUpHand()');
   const menuAt = lock.indexOf('this.openMenu()');
-  ok(giveAt > 0 && menuAt > giveAt && /else if \(lost && !inHand\) this\.openMenu\(\);/.test(lock), "the lock's own listener gives up a thing in hand before it would open the menu, and opens it only with nothing in hand");
-  // (The world editor's clause, `&& !(this.editor?.on && this.editor.takesLockLoss())`, is held by `editorWiring.test.ts`.)
-  ok(/const lost = !this\.input\.locked && !this\.input\.captured && this\.inWorld && !this\.map\.open && !this\.anyPanelOpen\(\)(?: && !\(this\.editor\?\.on && this\.editor\.takesLockLoss\(\)\))?;/.test(lock) &&/if \(lost && inHand && document\.hasFocus\(\)\) this\.giveUpHand\(\);/.test(lock), 'it gives up what is in hand on a lock lost to Escape alone: not to a panel or the map, and not to another window');
-  ok(/else if \(lost && !inHand && performance\.now\(\) - this\.handGivenUpAt < 300\) this\.handBackMouse\(\);/.test(lock), "and the lock going just after Escape gave a thing up asks for it back rather than opening the menu");
+  ok(giveAt > 0 && menuAt > giveAt && /else if \(means === 'menu'\) this\.openMenu\(\);/.test(lock), "the lock's own listener gives up a thing in hand before it would open the menu, and opens it only with nothing in hand");
+  // (What a lost lock means in each state is `lockLoss`, walked through in `mouseRule.test.ts`; the editor's clause is `editorWiring.test.ts`'s.)
+  ok(/if \(!this\.input\.lockLost \|\| this\.input\.captured \|\| !keysAreLive\(owner\)/.test(lock) && /lockLoss\(owner, this\.isPlacing \|\| this\.isPlacingProp, document\.hasFocus\(\), performance\.now\(\) - this\.handGivenUpAt < 300\)/.test(lock) && /if \(means === 'giveUpHand'\) this\.giveUpHand\(\);/.test(lock), 'it gives up what is in hand on a lock really lost to Escape alone: not to a panel or the map, and not to another window');
+  ok(/else if \(means === 'askAgain'\) this\.handBackMouse\(\);/.test(lock), "and the lock going just after Escape gave a thing up asks for it back rather than opening the menu");
   const give = bodyOf(main, 'private giveUpHand(): void');
   ok(/this\.stopPlacing\(\);\s*this\.stopPlacingProp\(\);/.test(give) && /this\.menuClosedAt = now;/.test(give) && /this\.handGivenUpAt = now;/.test(give), 'giving it up shuts the menu out for a moment');
   // A deed or a prop stays in hand with the backpack or the map up, and Escape there gives it up: the lock is
   // asked back only through `handBackMouse`, never while a panel, the map or a window holding the mouse is up.
   ok(/this\.handBackMouse\(\);/.test(give) && !/requestLock|freeMouse/.test(give), 'and asks for the lock back only through `handBackMouse`');
-  ok(/if \(this\.anyPanelOpen\(\) \|\| this\.map\.open \|\| this\.mouseHeldElsewhere\(\)\) return;\s*this\.freeMouse\(false\);/.test(bodyOf(main, 'private handBackMouse(): void')), 'which never takes the lock while a panel, the map or a window holding the mouse is on the screen');
+  ok(/const back = givenBack\(this\.whoHasMouse\(\), document\.hasFocus\(\)\);\s*if \(back === 'nothing'\) return;/.test(bodyOf(main, 'private handBackMouse(): void')), 'which never takes the lock while a panel, the map or a window holding the mouse is on the screen');
   // Every key the placing words show is read from the bindings, and spelled again when one moves.
   ok(/onBindingsChanged\(\(\) => this\.refreshPlaceKeys\(\)\);/.test(main), 'the placing keys are spelled again whenever a binding moves');
   const refresh = bodyOf(main, 'private refreshPlaceKeys(): void');

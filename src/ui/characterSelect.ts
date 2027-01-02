@@ -225,9 +225,10 @@ export class CharacterSelect {
     this.mixer = null;
     this.mixerRoot = null;
     this.idle = null;
-    // The doll stops drawing, and the clone goes: its buffers in the preview's own context are the one
-    // thing here worth giving back while the world is played.
+    // The doll stops drawing, and the clone goes: its buffers in the preview's own context, and the picture behind it, are
+    // what is worth giving back while the world is played.
     this.preview?.release();
+    this.backdrop.release();
   }
 
   get open(): boolean {
@@ -350,9 +351,9 @@ export class CharacterSelect {
     preview.refresh(answer.character);
     preview.start();
     this.figureFor = c.id;
-    // The first frame of a new clone links its programs in the preview's own context: the figure is
-    // shown on the frame after, so it fades in rather than popping in half drawn.
-    requestAnimationFrame(() =>
+    // Its programs are made in the preview's own context before it is first drawn: the figure is shown on
+    // the frame after that, so it fades in rather than popping in.
+    void preview.whenDrawn().then(() =>
       requestAnimationFrame(() => {
         if (alive()) this.setFigure('ready');
       }),

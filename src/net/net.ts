@@ -215,6 +215,8 @@ const PING_TICK = 1000;
 const HELLO_VERSION_READ = 3;
 
 const STORAGE = 'swg.server';
+/** Set in the tab once the player has picked a server by hand in it, or none. */
+const PICKED = 'swg.serverPicked';
 
 /**
  * A look at a server's hail on a line of its own, closed the moment the hail is read: what an arrival on a world
@@ -319,10 +321,18 @@ export class Net {
    */
   onStates: (states: Record<string, string> | null, why: 'hail' | 'word' | 'gone') => void = () => {};
 
-  /** The server kept in this browser, or the one in ?server=, or none. */
+  /**
+   * The server to play on: the one in ?server=, which is none where that is empty (the launcher's "On your own"), else the one
+   * kept in this browser. Until the player picks one in this tab (`saveUrl`): a pick is newer than the link, and stands over a
+   * reload of the page too.
+   */
   static savedUrl(): string {
-    const param = new URLSearchParams(location.search).get('server');
-    if (param) return param;
+    const asked = Net.picked() ? null : new URLSearchParams(location.search).get('server');
+    return asked === null ? Net.keptUrl() : asked.trim();
+  }
+
+  /** The server kept in this browser, whatever the address asks for: what the Multiplayer page offers. */
+  static keptUrl(): string {
     try {
       return localStorage.getItem(STORAGE) ?? '';
     } catch {
@@ -330,12 +340,22 @@ export class Net {
     }
   }
 
+  /** The player's own pick on the Multiplayer page; '' for none. */
   static saveUrl(url: string): void {
     try {
       if (url) localStorage.setItem(STORAGE, url);
       else localStorage.removeItem(STORAGE);
+      sessionStorage.setItem(PICKED, '1');
     } catch {
       /* no storage */
+    }
+  }
+
+  private static picked(): boolean {
+    try {
+      return sessionStorage.getItem(PICKED) !== null;
+    } catch {
+      return false;
     }
   }
 

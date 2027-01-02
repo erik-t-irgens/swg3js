@@ -188,6 +188,7 @@ const { lostWords, showDeviceLost } = await import('../../../src/ui/deviceLost.t
   ok(!!btn && btn.textContent === 'Reload' && btn.focused, 'its Reload button is focused, so Enter reloads');
   btn.click();
   ok(reloads === 1, 'and the button reloads');
+  ok(box.className === 'lost-box' && box.children[0].className === 'lost-title', 'its box and its title have the names the glass look dresses them by');
   ok(errs.length === 1 && errs[0].startsWith('graphics: the graphics device was lost'), 'the console is told once');
   ok(showDeviceLost({ reason: 'again' }, doc as Any, () => reloads++) === (root as Any) && doc.body.children.length === 1, 'a second loss changes nothing: one overlay a page');
   const start = read('src/core/gpu/start.ts');

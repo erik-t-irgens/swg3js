@@ -86,6 +86,9 @@ export type Action =
   | 'journal'
   // The map open on its Group tab: who is with you, and the asking. Only while a server holds a group.
   | 'group'
+  // What another player asks of you (into a group, on a trip, to trade), answered while the question stands. Read then alone.
+  | 'answerYes'
+  | 'answerNo'
   // The world editor, on the dev server alone (`src/editor/`): on and off, the free camera's up and down, the cursor
   // freed and taken back (Fly and Point), the library's find box, the body's return point set at the aim, and the world
   // held still. Read only while the editor is on (all but `editor` itself), and never shown in a release.
@@ -255,6 +258,10 @@ export const DEFAULT_BINDINGS: Record<Action, string[]> = {
   // before the roster became a tab of the map; now it is a binding like any other and shows on the
   // Controls page. With no server holding a group it does nothing at all.
   group: ['Period'],
+  // Another player's question, on Y and N: borrowed from the waypoints and noclip rather than spent, and only while a question
+  // stands, when the press is the question's and neither of those hears it (`App.stepAsks`).
+  answerYes: ['KeyY'],
+  answerNo: ['KeyN'],
   // The world editor's keys (the dev server's alone). F2 takes a key nothing reads (SOE's own free camera was
   // Ctrl+Shift+F9 and its free chase camera F2). Up and down borrow E and Space (the mount, the jump and the grapple's
   // boost) and Q and X (the other trigger, the brake, the crouch, the reel-out and noclip's down), every one of which the
@@ -473,6 +480,16 @@ export function takesKeyFrom(action: Action, other: Action, code: string): boole
   return !(DEFAULT_BINDINGS[action].includes(code) && DEFAULT_BINDINGS[other].includes(code));
 }
 
+/** Whether the keyboard is an element's to type into: the game hears no key of it then. */
+export function typesInto(el: unknown): boolean {
+  const t = el as HTMLElement | null;
+  return !!t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable);
+}
+
+/** No lock asked for, and how long one the browser has not answered counts as on its way, in milliseconds (ours). */
+const NO_ASK = -1e9;
+const ASK_LASTS = 2000;
+
 export class Input {
   private down = new Set<string>();
   private pressed = new Set<string>();
@@ -501,8 +518,7 @@ export class Input {
     this.loadBindings();
     window.addEventListener('keydown', (e) => {
       // Typing a name into a field: the field keeps every key, the game sees none of them.
-      const t = e.target as HTMLElement | null;
-      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
+      if (typesInto(e.target)) return;
       if (['Space', 'Tab', 'KeyM', 'AltLeft', 'AltRight'].includes(e.code)) e.preventDefault();
       // Ctrl with a move key, or anything with Alt, while the pointer is locked: the browser's save, bookmark and
       // select-all kept out of a crouch-walk, and its Alt shortcuts out of a walk.
@@ -512,7 +528,15 @@ export class Input {
       this.pressed.add(e.code);
     });
     window.addEventListener('keyup', (e) => this.down.delete(e.code));
-    window.addEventListener('blur', () => this.down.clear());
+    window.addEventListener('blur', () => {
+      this.down.clear();
+      this.escape(false);
+    });
+    // Escape, whoever the press is for: heard before anybody who keeps it to himself.
+    window.addEventListener('keydown', (e) => void (e.code === 'Escape' && this.escape(true)), true);
+    window.addEventListener('keyup', (e) => void (e.code === 'Escape' && this.escape(false)), true);
+    // (Where its coming up was never heard, a press of the mouse has it up as well, so that a click on the world always asks.)
+    window.addEventListener('mousedown', () => this.escape(false), true);
     document.addEventListener('mousemove', (e) => {
       if (!this.locked) return;
       this.mouseDX += e.movementX;
@@ -535,41 +559,106 @@ export class Input {
     };
     window.addEventListener('mouseup', sideGuard, true);
     window.addEventListener('auxclick', sideGuard, true);
-    document.addEventListener('pointerlockchange', () => {
-      this.locked = document.pointerLockElement === this.canvas;
-      if (!this.locked) this.down.clear();
-    });
+    document.addEventListener('pointerlockchange', (e) => this.lockChanged(e));
   }
 
+  /**
+   * Whether the last change took away a lock the game really held: the player's own Escape, or a click away to another window.
+   * Neither a lock the game let go of itself nor a change that changed nothing is a loss.
+   */
+  lockLost = false;
   private wantLock = false;
   private lockRetry = 0;
+  /** When the ask still out was made; `NO_ASK` with none out. */
+  private askedAt = NO_ASK;
+  /** The browser said no to the last ask, and it is being asked again now and then. */
+  private refused = false;
+  /** Escape is down, and an ask waits for it to come up: whatever the press shut asks at once, and a browser takes the key's next repeat as the way out of the lock it has just given. */
+  private escaping = false;
+  private waits = false;
+
+  /** Whether an ask is out. One the browser never answers counts for `ASK_LASTS` at most, so that it cannot keep the next from being made. */
+  private get asking(): boolean {
+    return performance.now() - this.askedAt < ASK_LASTS;
+  }
+
+  /** Whether the mouse is on its way: asked for and not refused, so that nothing need tell the player that it is loose. */
+  get coming(): boolean {
+    return !this.refused && (this.asking || (this.waits && this.wantLock));
+  }
 
   /**
    * Take the mouse. A browser refuses a lock asked for right after Escape released one (and
    * while the page is not the active document): the promise rejects rather than throwing, and
    * the ask is repeated a moment later while the game still wants it.
+   *
+   * One ask at a time: a click on the world with the chat line open asks twice, once as the line shuts and once for the click,
+   * and a browser answers the second with a lock change while nothing is locked. And none while Escape is down (`escaping`): the
+   * ask goes out as the key comes up.
    */
   requestLock(): void {
     this.wantLock = true;
-    if (this.locked) return;
+    this.refused = false;
+    this.ask();
+  }
+
+  private ask(): void {
+    if (this.locked || this.asking) return;
+    this.waits = this.escaping;
+    if (this.waits) return;
     window.clearTimeout(this.lockRetry);
+    if (!this.canvas.requestPointerLock) return;
+    this.askedAt = performance.now();
     let p: unknown;
     try {
-      p = this.canvas.requestPointerLock?.();
+      p = this.canvas.requestPointerLock();
     } catch {
-      p = undefined;
+      this.askedAt = NO_ASK;
     }
     (p as Promise<void> | undefined)?.catch(() => {
+      this.askedAt = NO_ASK;
+      this.refused = true;
       this.lockRetry = window.setTimeout(() => {
-        if (this.wantLock && !this.locked) this.requestLock();
+        if (this.wantLock) this.ask();
       }, 1200);
     });
   }
 
+  private escape(down: boolean): void {
+    if (down === this.escaping) return;
+    this.escaping = down;
+    if (!down && this.waits && this.wantLock) this.ask();
+  }
+
+  /**
+   * Let the mouse go. The game stops reading it here and now, so the browser's word of it, a moment later, is no loss; and a
+   * lock still on its way is given back as it arrives (`lockChanged`), which is why this must be said whether or not one is held.
+   */
   releaseLock(): void {
     this.wantLock = false;
     window.clearTimeout(this.lockRetry);
-    if (this.locked) document.exitPointerLock();
+    if (!this.locked) return;
+    this.locked = false;
+    document.exitPointerLock();
+  }
+
+  private lockChanged(e: Event): void {
+    const has = document.pointerLockElement === this.canvas;
+    if (has) {
+      this.askedAt = NO_ASK;
+      this.refused = false;
+      if (!this.wantLock) {
+        // Asked for before something opened over the world, and here now that it has: given back at once. Nobody else hears of
+        // it either, or the window it arrived under would take it for the player's click on the world and shut.
+        this.lockLost = false;
+        e.stopImmediatePropagation();
+        document.exitPointerLock();
+        return;
+      }
+    }
+    this.lockLost = this.locked && !has;
+    this.locked = has;
+    if (!has) this.down.clear();
   }
 
   /** Hold or release a key from script, for headless tests that cannot drive real key events at speed. */

@@ -850,6 +850,10 @@
 .hud-trk-line .text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hud-trk-line .value { flex: none; color: var(--muted); white-space: nowrap; }
 .hud-trk-line.done { color: var(--muted); text-decoration: line-through; }
+/* Stepping aside (`Tracker.setFades`): gone by its opacity alone, so nothing moves; a job whose clock runs stays, at the head. */
+.hud-tracker.fades > * { transition: opacity var(--trk-fade, 0.6s) ease; }
+.hud-tracker.fades > .timed { order: -1; }
+#ui .hud-tracker.fades.away > :not(.timed) { opacity: 0; }
 
 /* --- the minimap -----------------------------------------------------------------------------------
  * A circle of the planet's own picture, first in the top-left block, with the world's name over the top
@@ -1238,16 +1242,39 @@
   color: var(--ink);
   text-shadow: var(--holo-edge);
 }
+/* The chat line and its log, over the map where the news stands, whichever way the windows look. */
+#ui.holo {
+  --chat-left: calc(26 * var(--holo-u, 1px));
+  --chat-foot: calc((var(--holo-above, 189) + 8) * var(--holo-u, 1px));
+}
 /* The news, over the map on foot and in the corner at any controls: a short upright in the kind's colour and the line. */
 #ui.holo .hud-msgs {
   left: calc(26 * var(--holo-u, 1px));
   bottom: calc(var(--holo-above, 189) * var(--holo-u, 1px));
   gap: calc(3 * var(--holo-u, 1px));
+  /* A row of it is about seventy letters, so a line longer than that goes on into a second row; never as far as the middle. */
+  max-width: min(calc(420 * var(--holo-u, 1px)), 40vw);
   font-size: calc(11.5 * var(--holo-u, 1px));
   font-weight: 500;
   transition: bottom 0.5s ease;
 }
+/* At any controls the small model of your craft stands left of the map, its near side 294 units from the middle (369 beside the wider
+   map under the compass): the news breaks before it. Where that leaves no row to read, with a large display on a small screen, it
+   begins above the model and the line of keys instead and has its width back: `--news-up` is nought or all of it. */
+#ui.holo.holo-aboard {
+  --news-room: calc(50vw - 330 * var(--holo-u, 1px));
+  --news-up: clamp(0px, calc((190 * var(--holo-u, 1px) - var(--news-room)) * 999), calc(136 * var(--holo-u, 1px)));
+}
+#ui.holo.holo-aboard.holo-compass { --news-room: calc(50vw - 405 * var(--holo-u, 1px)); }
+#ui.holo.holo-aboard .hud-msgs {
+  bottom: calc(var(--holo-above, 26) * var(--holo-u, 1px) + var(--news-up));
+  max-width: min(calc(420 * var(--holo-u, 1px)), 40vw, max(var(--news-room), calc(var(--news-up) * 3)));
+}
 #ui.holo .hud-msg {
+  overflow: visible;
+  white-space: normal;
+  text-wrap: pretty;
+  overflow-wrap: anywhere;
   padding: 0 0 0 calc(6 * var(--holo-u, 1px));
   border-left-width: calc(2 * var(--holo-u, 1px));
   background: none;
@@ -1277,6 +1304,7 @@
 #ui.holo .hud-trk-title::after { content: ' \2726'; color: var(--component); }
 #ui.holo .hud-trk-line { justify-content: flex-end; margin-top: calc(1 * var(--holo-u, 1px)); }
 #ui.holo .hud-trk-line .value { color: var(--ink); }
+#ui.holo :is(.hud-trk-doc, .hud-trk-title, .hud-trk-line .text) { white-space: normal; overflow: visible; }
 /* A race's standings and best laps, under the course at the top left: the rest of it is on the overlay. */
 #ui.holo .hud-race {
   top: calc(172 * var(--holo-u, 1px));

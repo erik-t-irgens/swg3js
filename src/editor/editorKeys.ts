@@ -90,9 +90,10 @@ export const CHORD_CODES: readonly string[] = ['KeyD', 'KeyC', 'KeyX', 'KeyZ'];
  * What the editor reads of the game's own actions in their own sense, kept unmuted: the move keys fly, `walk` (Shift)
  * is fast, `freeLook` (Alt) is slow (read before the mutes, which take it), the speed keys step the speed, R and F hold
  * the hand, O, Delete and L, and the panels a developer still wants (the map, the backpack, the waypoints, the journal,
- * the group, the debug menu) and the day's fast-forward, useful for judging light.
+ * the group, the debug menu) and the day's fast-forward, useful for judging light. And the two that answer another player,
+ * which the game reads before the editor's block and only while a question stands, taking that press out of the frame.
  */
-export const EDITOR_READS: readonly Action[] = ['forward', 'back', 'left', 'right', 'speedUp', 'freeLook', 'noclipFaster', 'noclipSlower', 'placeTurn', 'placeLift', 'takeProp', 'putAway', 'placeLayer', 'attack', 'altFire', 'map', 'inventory', 'waypoints', 'journal', 'group', 'debugMenu', 'fastForward'];
+export const EDITOR_READS: readonly Action[] = ['forward', 'back', 'left', 'right', 'speedUp', 'freeLook', 'noclipFaster', 'noclipSlower', 'placeTurn', 'placeLift', 'takeProp', 'putAway', 'placeLayer', 'attack', 'altFire', 'map', 'inventory', 'waypoints', 'journal', 'group', 'debugMenu', 'fastForward', 'answerYes', 'answerNo'];
 
 /**
  * What the editor mutes while it is on, for the whole frame after its block has read what it borrows (research5 §5.3,

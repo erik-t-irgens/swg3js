@@ -76,8 +76,8 @@ acceptable way (download a pinned portable Node from nodejs.org) was not needed.
 - `settings.json` the three folders, the port, the host and join settings;
 - `launcher.json` the running launcher's port and pid (a second start opens that one's page);
 - `loader.cjs` the four-line loader above;
-- `logs\launcher.log` the bootstrap's and the launcher's lines, `logs\convert-<time>.log` one per
-  Convert, `logs\relay.log` the server's;
+- `logs\launcher.log` the bootstrap's and the launcher's lines, `logs\convert-<time>.log` one for each
+  time the game's files are made, `logs\relay.log` the server's;
 - `server\` the hosted server's world (its `--data=`);
 - `bakes-private\` the finished planets this machine's card baked (`bakeStore.mjs`, at `/__bakes/`), so a planet seen once
   skips its bake at the next loading screen; 2 GiB at most to start (`SWG3JS_BAKES_MB`), the least recently used let go first.
@@ -87,7 +87,7 @@ The converted content is wherever the player chose, never in here.
 
 ## The conversion drive
 
-Convert checks the folders and the free space (20 GB for a first conversion, 3 GB to top up; ours, and the figure is FULL_CONVERSION_BYTES in checks.mjs, measured against the owner's own folder rather than typed twice),
+**Make the game's files** checks the folders and the free space (20 GB for a first conversion, 3 GB to top up; ours, and the figure is FULL_CONVERSION_BYTES in checks.mjs, measured against the owner's own folder rather than typed twice),
 and then hands the whole job to the converter's own driver, `tools/swg/convertDrive.mjs` — the same one
 `npm run swg -- convert` runs, so the page and the command line follow one set of rules and neither
 can drift from the other. The driver asks `status <out> --json` what is missing, works out from
@@ -95,7 +95,7 @@ can drift from the other. The driver asks `status <out> --json` what is missing,
 `tools/swg/convertRun.mjs` (several at once where they do not write the same pack), and asks again
 until nothing is asked for. What the launcher still gives it is what only the launcher knows: how to
 start a child (the exe told which file to run, `ctx.childCommand`), where the logs go, and an
-`AbortSignal` that Stop trips. It is answered in **events** rather than console lines — `status`,
+`AbortSignal` that **Stop for now** trips. It is answered in **events** rather than console lines — `status`,
 `pass`, `step-start`, `step-line`, `step-end`, `step-skip`, `note`, `pass-end` — so nothing here reads
 the driver's words; the page shows every step running, each with the converter's own last line, and
 `job.current` stays the one that started first so a page built before parallel runs still reads true.
@@ -108,9 +108,9 @@ A step that needs Jedi Academy with none chosen is shown and skipped; a step wit
 `--jka=` when there is a folder (the README says the player command always wants it). A step whose
 dependency failed is reported as skipped rather than failed, a step that failed does not stop the ones
 that do not depend on it, and one that `status` asks for again for exactly the reasons it gave before
-it ran is called stuck and passed over, so the drive always ends and says what is left. Stop kills
-whatever is running; Convert again resumes, since `status` says what is left. Most of the converter's
-JSON is written in one plain write, so a Stop (or a crash, or a power cut) in the middle of one can
+it ran is called stuck and passed over, so the drive always ends and says what is left. Stopping kills
+whatever is running; the same button again resumes, since `status` says what is left. Most of the converter's
+JSON is written in one plain write, so a stop (or a crash, or a power cut) in the middle of one can
 leave it cut short: `status` takes a file it cannot parse as missing, names it on a line of its own
 and lists it in `--json`'s `unreadable`, and each such file is renamed beside itself to
 `<name>.cut-<time>` (never deleting it) before anything runs, since the step that writes it may read
@@ -120,6 +120,16 @@ own reckoning of this machine; `jobs` in `settings.json` overrides it, and whate
 straight to the driver, which puts it through the one function that decides what a `0`, a word or a
 number larger than this machine comes to (`jobsFor` in `tools/swg/convertRun.mjs`), so the page and the
 command line cannot mean different things by the same setting.
+
+## The page
+
+**Play** is never dead. Each state only changes how it looks and what stands under it (`body[data-state]`): `setup` while
+nothing large has been made yet, when the button is quiet; `playable` with files made before but steps left, the check still
+running or failed, or a folder that has moved; `ready` with nothing left that this machine can make. A step with no Jedi
+Academy to run it is listed and counted nowhere. The link to the game always carries `server`, empty for **On your own**,
+because the game keeps the address of the last server it joined and goes there unless it is told otherwise
+(`Net.savedUrl`); a server picked on the game's own Multiplayer page stands over the link for that tab. The launcher's test runs
+the page's own script through each of those states.
 
 ## Trying a release before it is published
 

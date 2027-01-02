@@ -19,8 +19,16 @@ const STRIP = { out: 40, in: 14 };
 const SHEET = { w: 1320, h: 430, across: 110, deep: 60 };
 /** How the ground is looked at: from `up` metres over where you stand, from `near` out to `far`, and its heights stretched. */
 const VIEW = { near: 170, far: 1700, up: 210, stretch: 1.7 };
-/** Metres you go before the ground is drawn afresh at the next window. */
+/** Metres you go before the ground is drawn afresh at the next window, and the seconds the made-up hills stand before it is asked for again. */
 const GROUND_AGAIN = 300;
+const HILLS_AGAIN = 20;
+/** How many windows that have been shut keep their pictures: the last ones used, which are the likeliest to be opened next. */
+const KEPT = 2;
+/** How dark the glass is: over a world gone soft and dark, in a small card, and over a world left as it is, where the glass alone has to keep the words apart from it. */
+const GLASS = { soft: 0.68, small: 0.77, clear: 0.84 };
+
+/** How long windows are shown behind a loading screen for the browser to make their programs: in frames, and in milliseconds at most. */
+const REHEARSAL = { frames: 8, most: 2000 };
 
 /** What a panel is, in each kind of root a window hangs in. */
 const PANELS: readonly (readonly [string, string])[] = [
@@ -28,6 +36,21 @@ const PANELS: readonly (readonly [string, string])[] = [
   ['.trade-root', '.trade-panel'],
   ['#death', '.death-card'],
 ];
+/**
+ * What a window leaves of the world behind it. `clear`: as it is, for it is being looked at or goes on meanwhile -- what a slider does
+ * (the Escape menu puts the class on itself on its Graphics and Interface pages), a trade, and what the developer's tools bring.
+ * `dim`: sharp, and a little darker by the overlay alone. Every other window has it dark and out of focus.
+ */
+type Behind = 'clear' | 'dim' | 'soft';
+const CLEAR = '.clear, .trade-root, #garage, #shipedit, #npcs, #wardrobe, #weapons';
+const DIM = '#worldmap, #terminal, #shuttle, #lift, #hyperspace';
+/** A window the display stays whole behind: the page its own settings are on. Behind every other it is put away. */
+const SHOWS_DISPLAY = '.shows-display';
+/**
+ * But behind a trade only its words are: the world goes on round it, so what is drawn of your health and of a blow stays, and the
+ * news with what the other player says.
+ */
+const BESIDE = '.trade-root';
 /** What the light may lie beside when you point at it, and what it goes back to. */
 const POINTED = 'button, input, select, summary, .knob, .key-row';
 const PICKED = '[aria-current="true"], .on:not(.tab, .win), .sel';
@@ -49,6 +72,7 @@ interface Framed {
   key: string;
   height: number;
   shown: boolean;
+  behind: Behind;
 }
 /** Where you stand and the ground round you, or null for `where` when there is none (the first screen, space). */
 export interface GroundUnder {
@@ -80,9 +104,13 @@ export class WindowFrames {
   private inks: Inks | null = null;
   private theme = '';
   private land: HTMLCanvasElement | null = null;
-  /** Where the ground in it was read, or null for the made-up hills; and a count of the pictures drawn, which a window's key carries. */
-  private landAt: { x: number; z: number; world: string } | null = null;
+  /** Where you stood when it was drawn (`world` is '' for nowhere), whether it is that ground or the made-up hills, and when; and a count of the pictures drawn, which a window's key carries. */
+  private landAt = { x: 0, z: 0, world: '', real: false, when: 0 };
   private landDrawn = 0;
+  /** A window has been painted since the page was loaded. */
+  private painted = false;
+  /** The windows shut last, which keep their pictures; one pushed out of this gives its canvas back. */
+  private readonly kept: Framed[] = [];
 
   /** The window the light is in, where it is, the thing it was last over, and the two clocks it runs by. */
   private front: Framed | null = null;
@@ -152,11 +180,14 @@ export class WindowFrames {
       w.glass.remove();
       w.light.remove();
     }
+    for (const root of this.windows.keys()) delete root.dataset.behind;
     this.windows.clear();
     this.seen.clear();
+    this.kept.length = 0;
+    this.land = null;
     this.stop();
     this.front = null;
-    this.page.classList.remove('rim-up', 'rim-soft');
+    this.page.classList.remove('rim-alone', 'rim-beside', 'rim-soft', 'rim-dark');
   }
 
   /** The switches changed: what is up is looked at again. */
@@ -164,19 +195,28 @@ export class WindowFrames {
     this.look();
   }
 
-  /** The colours changed: everything drawn in them is drawn again. */
+  /** The colours changed: everything drawn in them is drawn again, the ground first, which the windows' glass is drawn from. */
   themed(): void {
     this.inks = null;
     this.land = null;
-    this.landAt = null;
-    for (const w of this.windows.values()) w.key = '';
-    if (this.on) this.look();
+    if (!this.on) return;
+    if ([...this.windows.values()].some((w) => w.shown)) this.landNow();
+    this.look();
   }
 
   /** What is up, for the console. */
-  report(): { on: boolean; up: string[]; light: number | null; ground: string } {
-    const up = [...this.windows.values()].filter((w) => w.shown).map((w) => w.root.id || w.root.className);
-    return { on: this.on, up, light: this.front ? Math.round(this.lit.at) : null, ground: this.landAt?.world ?? 'made up' };
+  report(): { on: boolean; up: string[]; behind: string[]; light: number | null; ground: string; picturesMb: number } {
+    const all = [...this.windows.values()];
+    const up = all.filter((w) => w.shown);
+    const held = [this.land, ...all.flatMap((w) => [w.glass, w.light])].reduce((sum, c) => sum + (c ? c.width * c.height * 4 : 0), 0);
+    return {
+      on: this.on,
+      up: up.map((w) => w.root.id || w.root.className),
+      behind: up.map((w) => w.behind),
+      light: this.front ? Math.round(this.lit.at) : null,
+      ground: this.landAt.real ? this.landAt.world : 'made up',
+      picturesMb: Number((held / 1e6).toFixed(1)),
+    };
   }
 
   // ---- which windows are up, and putting each one's picture under it -------------------------------------------------------
@@ -207,13 +247,17 @@ export class WindowFrames {
       }
       panel.before(glass);
       panel.after(light);
-      this.windows.set(child, { root: child, panel, glass, light, key: '', height: 0, shown: false });
+      // Nothing held until it is first shown (a canvas is made 300 by 150).
+      glass.width = light.width = 0;
+      this.windows.set(child, { root: child, panel, glass, light, key: '', height: 0, shown: false, behind: 'soft' });
       const watch = { attributes: true, attributeFilter: ['class', 'hidden', 'style'] };
       this.changed.observe(child, watch);
       if (panel !== child) this.changed.observe(panel, watch);
       this.sized.observe(panel);
     }
     let soft = false;
+    let alone = false;
+    let beside = false;
     let any = false;
     for (const w of this.windows.values()) {
       // The character creator is laid along the edges of the place it looks out on and has no glass of its own; and the card for
@@ -222,20 +266,40 @@ export class WindowFrames {
       if (up !== w.shown) {
         w.shown = up;
         w.glass.hidden = w.light.hidden = !up;
+        const at = this.kept.indexOf(w);
+        if (at >= 0) this.kept.splice(at, 1);
         if (up) {
+          this.painted = true;
           this.landNow();
           this.echo(w.root);
           this.written.observe(w.root, { childList: true, subtree: true });
-        }
+        } else this.keep(w);
       }
       if (!up) continue;
+      // The card for falling is a small thing over the world, which goes on round it as it was, the display with it.
+      const card = w.root.id === 'death';
+      w.behind = card || w.root.matches(CLEAR) ? 'clear' : w.root.matches(DIM) ? 'dim' : 'soft';
+      w.root.dataset.behind = w.behind;
       this.place(w);
       any = true;
-      soft ||= w.root.id !== 'death';
+      soft ||= w.behind === 'soft';
+      if (w.root.matches(BESIDE)) beside = true;
+      else alone ||= !card && !w.root.matches(SHOWS_DISPLAY);
     }
-    this.page.classList.toggle('rim-up', soft);
+    this.page.classList.toggle('rim-alone', alone);
+    this.page.classList.toggle('rim-beside', beside && !alone);
     this.page.classList.toggle('rim-soft', soft && this.soften);
+    this.page.classList.toggle('rim-dark', soft && !this.soften);
     if (any || this.front) this.settle();
+  }
+
+  /** A window has been shut: it keeps its picture while it is one of the last, and the one it pushes out gives its own back. */
+  private keep(w: Framed): void {
+    this.kept.push(w);
+    if (this.kept.length <= KEPT) return;
+    const out = this.kept.shift()!;
+    out.glass.width = out.light.width = 0;
+    out.key = '';
   }
 
   /** A window's picture and its light put exactly where the window is, and drawn again where it is another size. */
@@ -250,7 +314,7 @@ export class WindowFrames {
     w.light.style.left = `${box.left - from.left - STRIP.out}px`;
     w.light.style.top = `${box.top - from.top}px`;
     const sharp = Math.min(2, window.devicePixelRatio || 1);
-    const key = `${this.themeNow()}|${this.landDrawn}|${wide}|${high}|${sharp}`;
+    const key = `${this.themeNow()}|${this.landDrawn}|${w.behind}|${wide}|${high}|${sharp}`;
     if (w.key !== key) {
       w.key = key;
       w.glass.style.zIndex = getComputedStyle(w.panel).zIndex;
@@ -262,7 +326,7 @@ export class WindowFrames {
       w.light.height = high * sharp;
       w.light.style.width = `${STRIP.out + STRIP.in}px`;
       w.light.style.height = `${high}px`;
-      this.drawGlass(pen(w.glass), wide, high, sharp);
+      this.drawGlass(pen(w.glass), wide, high, sharp, w.behind);
     }
     if (w.height !== high) {
       if (this.front === w && w.height) this.lit.at *= high / w.height;
@@ -303,7 +367,7 @@ export class WindowFrames {
   }
 
   /** Dark glass clearing a little at its head and foot, the ground far down in it, and one line either side turning in at its ends. */
-  private drawGlass(g: CanvasRenderingContext2D, w: number, h: number, s: number): void {
+  private drawGlass(g: CanvasRenderingContext2D, w: number, h: number, s: number, behind: Behind): void {
     const { accent, ink, dark } = this.inks!;
     const rim = rimOf(h);
     const left = OVER;
@@ -326,8 +390,7 @@ export class WindowFrames {
     }
     g.closePath();
     g.clip();
-    // The dark first; a small card stands over the world with nothing softened behind it, so it is a little darker.
-    g.fillStyle = wash(dark, w < 640 && h < 560 ? 0.77 : 0.68);
+    g.fillStyle = wash(dark, behind !== 'soft' ? GLASS.clear : w < 640 && h < 560 ? GLASS.small : GLASS.soft);
     g.fillRect(0, 0, wide, tall);
     const glow = (from: number, to: number, stops: readonly (readonly [number, number])[]): void => {
       const across = g.createLinearGradient(from, 0, to, 0);
@@ -345,7 +408,8 @@ export class WindowFrames {
     const k = land.width / SHEET.w;
     g.drawImage(land, ((SHEET.w - cut) / 2) * k, (SHEET.h - deep / scale) * k, cut * k, (deep / scale) * k, left - rim.sag, OVER + h - deep, w + 2 * rim.sag, deep);
     const clear = g.createLinearGradient(0, OVER, 0, OVER + h);
-    const end = Math.min(0.16, 34 / h);
+    // (Over a world left sharp it clears in less than half the way: the heading and the tabs stand in that part of it.)
+    const end = Math.min(0.16, (behind === 'soft' ? 34 : 14) / h);
     clear.addColorStop(0, 'rgba(0, 0, 0, 0.12)');
     clear.addColorStop(end, 'rgba(0, 0, 0, 1)');
     clear.addColorStop(1 - end, 'rgba(0, 0, 0, 1)');
@@ -390,21 +454,54 @@ export class WindowFrames {
 
   /**
    * The ground's picture, looked at as a window comes up: the one there is, unless you have gone some way or come to another
-   * world since it was drawn. The made-up hills, which stand in while the real ground is not there to read, are tried again.
+   * world since it was drawn. The made-up hills, which stand in where the real ground is not there to read (in a dungeon, or while
+   * it is still being made), are kept the same way, and the ground is asked for again only after some seconds.
    */
-  private landNow(): HTMLCanvasElement {
+  private landNow(): void {
     const here = this.ground?.where() ?? null;
     const was = this.landAt;
-    const moved = here ? !was || was.world !== here.world || Math.hypot(here.x - was.x, here.z - was.z) > GROUND_AGAIN : was !== null;
-    if (this.land && !moved) return this.land;
+    const gone = here ? was.world !== here.world || Math.hypot(here.x - was.x, here.z - was.z) > GROUND_AGAIN : was.world !== '';
+    const again = here !== null && !was.real && performance.now() - was.when > HILLS_AGAIN * 1000;
+    if (this.land && !gone && !again) return;
     this.themeNow();
     this.landDrawn++;
-    return (this.land = this.drawLand(Math.min(1.5, window.devicePixelRatio || 1), here));
+    this.land = this.drawLand(Math.min(1.5, window.devicePixelRatio || 1), here);
   }
 
-  /** Draw the ground now rather than at the first window: for a moment nobody would see it in, as a loading screen goes. */
+  /** Draw the ground now rather than at the first window: for a moment nobody would see it in, behind a loading screen. */
   warm(): void {
     if (this.on) this.landNow();
+  }
+
+  /** Whether the look is on and no window of it has been on the screen yet, nor behind one. */
+  get unshown(): boolean {
+    return this.on && !this.painted;
+  }
+
+  /**
+   * Show these windows for a few frames where nobody sees them: behind a loading screen that is all but opaque (`LoadingScreen.thin`).
+   * The browser makes the programs it paints with the first time it paints a thing, and the glass, its edge, a softened world and a
+   * window's letters and pictures are many new ones at once. To the game the windows stay shut, `hidden` and all; they are only laid
+   * out and painted.
+   */
+  async rehearse(roots: readonly HTMLElement[]): Promise<void> {
+    if (!this.unshown) return;
+    for (const r of roots) r.classList.add('rim-try');
+    try {
+      // Each frame asked for waits until the one before it has been painted. A tab that is not looked at paints none, so the clock ends it too.
+      const until = performance.now() + REHEARSAL.most;
+      for (let i = 0; i < REHEARSAL.frames && performance.now() < until; i++) {
+        await new Promise<void>((next) => {
+          const late = window.setTimeout(next, REHEARSAL.most);
+          window.requestAnimationFrame(() => {
+            window.clearTimeout(late);
+            next();
+          });
+        });
+      }
+    } finally {
+      for (const r of roots) r.classList.remove('rim-try');
+    }
   }
 
   /**
@@ -443,7 +540,7 @@ export class WindowFrames {
     };
     if (here) readAll((x, z) => this.ground!.height(x, z), here.x, here.z);
     const real = here !== null && missing <= n * 0.2;
-    this.landAt = real ? { x: here.x, z: here.z, world: here.world } : null;
+    this.landAt = { x: here?.x ?? 0, z: here?.z ?? 0, world: here?.world ?? '', real, when: performance.now() };
     if (!real) readAll(madeGround, 640, 1480);
     let low = Infinity;
     let top = -Infinity;

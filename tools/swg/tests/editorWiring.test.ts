@@ -34,15 +34,15 @@ function after(src: string, marker: string, n = 2000): string {
 }
 
 {
-  const lock = after(main, "document.addEventListener('pointerlockchange', () => {", 1500);
-  ok(/const lost = [^;]*&& !\(this\.editor\?\.on && this\.editor\.takesLockLoss\(\)\);/.test(lock), "the lock's `lost` needs the editor not to take the loss (Fly drops to Point, Point's release was its own)");
+  const lock = after(main, "document.addEventListener('pointerlockchange', () => {", 1700);
+  ok(/if \(!this\.input\.lockLost [^;]*\|\| \(this\.editor\?\.on && this\.editor\.takesLockLoss\(\)\)\) return;/.test(lock), "a lost lock is the editor's first while it is on, and nobody's after that (Fly drops to Point)");
   const click = after(main, "this.canvas.addEventListener('click', () => {", 600);
   ok(/if \(this\.editor\?\.on && this\.editor\.point\) \{\s*this\.editor\.canvasClick\(\);\s*return;\s*\}/.test(click), 'the canvas click asks no lock in Point mode and hands the click to the editor');
-  ok(main.includes('this.mouseHeldElsewhere = () => tradeUi.open || this.debugMenu.open || this.talkNow !== null || !!this.editor?.point;'), 'Point mode holds the mouse, so a panel closing leaves its cursor free');
+  ok(main.includes('s.point = !!this.editor?.point;'), 'Point mode holds the mouse, so a panel closing leaves its cursor free');
   ok(/const ed = this\.editor\?\.on \? this\.editor : null;\s*if \(ed\) \{\s*if \(ed\.point\) input\.wheel = 0;\s*ed\.keys\(dt, this\.isPlacing \|\| this\.isPlacingProp\);/.test(main), "the key block drains the game's wheel in Point mode and reads the editor's keys first");
   const esc = after(main, "if (e.code !== 'Escape' || !this.inWorld || !this.started || this.traveling) return;", 2400);
   ok(esc.includes('const panelUp = this.anyPanelOpen() || this.map.open;') && esc.includes('if (this.editor?.on && !this.menu.open && !panelUp && this.editor.escape()) return;'), "Escape is the editor's first while it is on, but never while a panel or the map is up: that press shuts them");
-  ok(/else if \(panelUp\) \{\s*this\.closePanels\(\);\s*this\.map\.hide\(\);[\s\S]{0,140}if \(this\.editor\?\.on && this\.editor\.point\) this\.input\.captured = false;\s*else this\.freeMouse\(false\);/.test(esc), "and a panel shut in Point keeps the editor's cursor: only Fly takes the lock back");
+  ok(/else if \(panelUp\) \{\s*this\.closePanels\(\);\s*this\.map\.hide\(\);[\s\S]{0,140}this\.handBackMouse\(\);/.test(esc), "and a panel shut in Point keeps the editor's cursor, by the one rule (mouseRule.test.ts): only Fly takes the lock back");
 }
 
 {

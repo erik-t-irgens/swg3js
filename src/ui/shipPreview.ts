@@ -29,6 +29,7 @@ import type { ShipPaint } from '../vehicles/shipPaint';
 import { specWrap } from '../world/specular.ts';
 import { EnvironmentSwap, PREVIEW_REFLECTIONS } from '../world/envmap.ts';
 import { studioEnvironment } from './previewStudio.ts';
+import { breath, isDrawable, materialsOf, soloRoot } from './previewWarm.ts';
 
 /** How fast the ship turns on its own until the view is dragged (rad/s). */
 const AUTO_TURN = 0.22;
@@ -485,27 +486,6 @@ export class ShipPreview {
   }
 }
 
-/** A mesh, sprite, points or line with a material: what the renderer draws and compiles. */
-function isDrawable(o: THREE.Object3D): boolean {
-  const m = o as THREE.Mesh;
-  return (m.isMesh || (o as THREE.Sprite).isSprite || (o as THREE.Points).isPoints || (o as THREE.Line).isLine) === true && !!m.material;
-}
-
-function materialsOf(o: THREE.Object3D): THREE.Material[] {
-  const mat = (o as THREE.Mesh).material;
-  return Array.isArray(mat) ? mat : mat ? [mat] : [];
-}
-
-/** A stand-in root the renderer walks as just this one drawable (its children are compiled on their own turn, and hidden ones never). */
-function soloRoot(o: THREE.Object3D): THREE.Object3D {
-  const root = new THREE.Object3D();
-  root.traverse = (cb: (x: THREE.Object3D) => void) => {
-    cb(o);
-  };
-  root.traverseVisible = () => {};
-  return root;
-}
-
 /** Drawn: this node and every parent up to the holder visible. */
 function visibleUnder(o: THREE.Object3D, top: THREE.Object3D): boolean {
   for (let n: THREE.Object3D | null = o; n; n = n.parent) {
@@ -513,22 +493,6 @@ function visibleUnder(o: THREE.Object3D, top: THREE.Object3D): boolean {
     if (n === top) return true;
   }
   return true;
-}
-
-/** A yield between compile steps (World.breath's): a zero timer, so a frame can fall between; a message to itself in a hidden tab, whose timers are throttled. */
-function breath(): Promise<void> {
-  return new Promise((resolve) => {
-    if (!document.hidden) {
-      setTimeout(resolve, 0);
-      return;
-    }
-    const ch = new MessageChannel();
-    ch.port1.onmessage = () => {
-      ch.port1.close();
-      resolve();
-    };
-    ch.port2.postMessage(0);
-  });
 }
 
 function round2(n: number): number {

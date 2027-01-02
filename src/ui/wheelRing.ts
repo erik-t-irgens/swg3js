@@ -25,9 +25,13 @@ function stroke(from: number, to: number, r: number, wide: number): string {
   return `M${outer.join('L')}L${inner.join('L')}Z`;
 }
 
+/** How many rings have been written. A page may hold several, and a picture's names are the whole page's: each ring's glow has one of its own. */
+let rings = 0;
+
 /** The ring in `n` lengths, the first of them at the top and the rest clockwise. */
 export function wheelRing(n: number): string {
   const R = RING_RADIUS;
+  const glow = `wheel-ring-glow-${++rings}`;
   const each = (Math.PI * 2) / Math.max(1, n);
   const gap = 0.045;
   let lengths = '';
@@ -42,16 +46,17 @@ export function wheelRing(n: number): string {
       if (Math.abs(j - marks / 2) < 0.6) middle += `M${at(q, R + 2)}L${at(q, R + 10)}`;
       else fine += `M${at(q, R + 2)}L${at(q, R + (j % 5 ? 4.5 : 6.5))}`;
     }
-    const wedge = `M${at(a, 30)}L${at(a, R - 3)}A${R - 3} ${R - 3} 0 0 1 ${at(b, R - 3)}L${at(b, 30)}A30 30 0 0 0 ${at(a, 30)}Z`;
+    const far = b - a > Math.PI ? 1 : 0;
+    const wedge = `M${at(a, 30)}L${at(a, R - 3)}A${R - 3} ${R - 3} 0 ${far} 1 ${at(b, R - 3)}L${at(b, 30)}A30 30 0 ${far} 0 ${at(a, 30)}Z`;
     lengths +=
-      `<g class="ring-length"><path class="ring-wedge" d="${wedge}"/><path class="ring-line" d="${arc(a, b, R)}"/>` +
+      `<g class="ring-length"><path class="ring-wedge" fill="url(#${glow})" d="${wedge}"/><path class="ring-line" d="${arc(a, b, R)}"/>` +
       `<path class="ring-inner" d="${arc(a + 0.05, b - 0.05, R - 6)}"/><path class="ring-marks" d="${fine}"/><path class="ring-marks ring-middle" d="${middle}"/>` +
       `<path class="ring-lit" d="${stroke(a + 0.01, b - 0.01, R, 3)}"/></g>`;
   }
   const half = RING_BOX / 2;
   return (
     `<svg class="wheel-ring" viewBox="${-half} ${-half} ${RING_BOX} ${RING_BOX}" aria-hidden="true">` +
-    `<defs><radialGradient id="wheel-ring-glow" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="${R}"><stop offset=".2" stop-color="var(--accent)" stop-opacity="0"/><stop offset="1" stop-color="var(--accent)" stop-opacity=".3"/></radialGradient></defs>` +
+    `<defs><radialGradient id="${glow}" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="${R}"><stop offset=".2" stop-color="var(--accent)" stop-opacity="0"/><stop offset="1" stop-color="var(--accent)" stop-opacity=".3"/></radialGradient></defs>` +
     `<circle class="ring-hub" r="30"/>${lengths}</svg>`
   );
 }

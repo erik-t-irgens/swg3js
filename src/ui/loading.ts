@@ -9,6 +9,9 @@ import type { PlanetDef } from '../data/planets';
 import { LOADING_TUNE, opaqueAt } from '../world/loadingTune.ts';
 import { loadingPicture } from '../world/packFiles.ts';
 
+/** The longest the screen waits for `lastWork`, ms: it takes about half a second the first time and next to nothing after. */
+const LAST_WORK_MOST = 3000;
+
 export class LoadingScreen {
   readonly root: HTMLElement;
   private readonly grey: HTMLImageElement;
@@ -51,6 +54,12 @@ export class LoadingScreen {
    * world counts as in play again: the people's loads at once follow it (`screenLoads`, pass 1, wave 8, cut 4).
    */
   onCover: ((covering: boolean) => void) | null = null;
+  /**
+   * Work for the last moment in which nothing behind the screen can be seen: the world is in, the picture stands filled, and the
+   * screen goes once this is done, or has taken `LAST_WORK_MOST`. It is asked for by a journey's own end and never by `quick`. What
+   * goes wrong in it is said in the console and keeps nobody waiting.
+   */
+  lastWork: (() => Promise<void>) | null = null;
   /**
    * The stall watch (`LOADING_TUNE.stallSayMs`): the words under the title as last asked, when they or the bar last moved, when
    * the console was last told of a wait, and the once-a-second timer that looks while the screen is up. A timer rather than
@@ -108,6 +117,19 @@ export class LoadingScreen {
    */
   get opaque(): boolean {
     return opaqueAt(this.visible, this.hiding, this.shownAt, performance.now());
+  }
+
+  /** Whether it has begun to go, or gone: the world it covered has been arrived in. */
+  get leaving(): boolean {
+    return this.hiding;
+  }
+
+  /**
+   * All but opaque and no more, or opaque again (`#loading.thin`): what stands behind it is painted then, and still not seen. A
+   * browser leaves out what lies under something wholly opaque.
+   */
+  thin(on: boolean): void {
+    this.root.classList.toggle('thin', on);
   }
 
   /** Show the screen for a planet (or none: a starfield), with a title and what is being waited for. */
@@ -240,7 +262,8 @@ export class LoadingScreen {
       // Let the reveal reach the edge before the screen goes, so the picture is seen whole for a moment.
       const t0 = performance.now();
       while (this.shown < 0.995 && performance.now() - t0 < 900) await new Promise((r) => setTimeout(r, 16));
-      await new Promise((r) => setTimeout(r, 180));
+      const work = this.lastWork?.().catch((err) => console.warn('loading: the last work behind the screen', err));
+      await Promise.all([new Promise((r) => setTimeout(r, 180)), Promise.race([work, new Promise((r) => setTimeout(r, LAST_WORK_MOST))])]);
     } else {
       this.shown = 1;
       this.draw();

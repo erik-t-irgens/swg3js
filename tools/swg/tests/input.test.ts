@@ -188,13 +188,14 @@ const KEY = 'swg3js.bindings';
 
   // Driven through the class's own key handling, as the page's events would.
   store.clear();
-  const handlers = new Map<string, (e: unknown) => void>();
+  const handlers = new Map<string, ((e: unknown) => void)[]>();
+  const hear = (t: string, e: object) => handlers.get(t)!.forEach((f) => f(e));
   const prevWindow = g.window;
-  g.window = { addEventListener: (t: string, f: (e: unknown) => void) => handlers.set(t, f), removeEventListener() {}, setTimeout: () => 0, clearTimeout: () => {} };
+  g.window = { addEventListener: (t: string, f: (e: unknown) => void) => void handlers.set(t, [...(handlers.get(t) ?? []), f]), removeEventListener() {}, setTimeout: () => 0, clearTimeout: () => {} };
   const input = new Input(canvas);
   g.window = prevWindow;
-  const down = (code: string) => handlers.get('keydown')!({ code, repeat: false, target: null, preventDefault() {} });
-  const up = (code: string) => handlers.get('keyup')!({ code });
+  const down = (code: string) => hear('keydown', { code, repeat: false, target: null, preventDefault() {} });
+  const up = (code: string) => hear('keyup', { code });
 
   down('KeyR');
   ok(input.held('placeTurn') && input.held('saberThrow') && input.pressedAction('saberThrow'), 'R down reads as both the placing turn and the throw');

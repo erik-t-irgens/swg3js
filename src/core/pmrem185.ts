@@ -1180,8 +1180,13 @@ function _getCommonVertexShader() {
 }
 
 
-/** What the game asks of the filter: three's own class of 0.185.1 answered the same calls. */
+/** What the game asks of the filter: three's own class of 0.185.1 answered the same calls, all but the first, which is ours. */
 export interface Pmrem185 {
+	/**
+	 * Make the programs `fromScene` draws this scene with, at this size, waited for where the browser links them beside the frame.
+	 * The one that filters by roughness is long in the making: asked for by the first draw it stops the page for 0.4 s.
+	 */
+	prepareScene(scene: Scene, size: number): Promise<void>;
 	fromScene(scene: Scene, sigma?: number, near?: number, far?: number, options?: { size?: number; position?: Vector3 }): WebGLRenderTarget;
 	fromEquirectangular(equirectangular: Texture, renderTarget?: WebGLRenderTarget | null): WebGLRenderTarget;
 	fromCubemap(cubemap: Texture, renderTarget?: WebGLRenderTarget | null): WebGLRenderTarget;
@@ -1190,5 +1195,30 @@ export interface Pmrem185 {
 	dispose(): void;
 }
 
+/** Three's filter as carried, with its programs to be had ahead of its first draw. */
+class PMREMGeneratorReady extends PMREMGeneratorCarried {
+	async prepareScene(scene: Scene, size: number): Promise<void> {
+		const own = this as unknown as { _renderer: WebGLRenderer; _setSize(size: number): void; _allocateTargets(): WebGLRenderTarget; _lodMeshes: Mesh[]; _blurMaterial: ShaderMaterial; _ggxMaterial: ShaderMaterial };
+		const renderer = own._renderer;
+		// The size's own materials, which `fromScene` finds made and keeps, and a target like its own: what is bound is in a program's key.
+		own._setSize(size);
+		const target = own._allocateTargets();
+		const was = renderer.getRenderTarget();
+		const box = new Mesh(new BoxGeometry(), new MeshBasicMaterial({ side: BackSide, depthWrite: false, depthTest: false }));
+		const jobs: Promise<unknown>[] = [];
+		renderer.setRenderTarget(target);
+		try {
+			jobs.push(renderer.compileAsync(scene, _flatCamera), renderer.compileAsync(box, _flatCamera));
+			for (const material of [own._blurMaterial, own._ggxMaterial]) jobs.push(renderer.compileAsync(new Mesh(own._lodMeshes[0].geometry, material), _flatCamera));
+		} finally {
+			renderer.setRenderTarget(was);
+		}
+		await Promise.all(jobs);
+		target.dispose();
+		box.geometry.dispose();
+		box.material.dispose();
+	}
+}
+
 /** Three 0.185.1's environment filter, typed by what the game asks of it. */
-export const PMREMGenerator185: new (renderer: WebGLRenderer) => Pmrem185 = PMREMGeneratorCarried;
+export const PMREMGenerator185: new (renderer: WebGLRenderer) => Pmrem185 = PMREMGeneratorReady as unknown as new (renderer: WebGLRenderer) => Pmrem185;
