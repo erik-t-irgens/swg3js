@@ -3,8 +3,8 @@
 // from `localStorage['swg.gpu.motion']`, moved live by `__debug.gpu({ motion })`, which makes the effects chain again), read
 // where a chain's scene target is made: with it off the target has one output and nothing here does anything.
 //
-// Two of three's methods are wrapped on the live renderer and its backend's pipeline maker, never on a prototype, and three's own
-// is called whole; neither is copied:
+// Three of three's methods are wrapped on the live renderer, its node manager and its backend's pipeline maker, never on a
+// prototype, and three's own is called whole; none is copied:
 //  - `Renderer.setRenderTarget`: three keys a render context, and builds every node graph's outputs, on the renderer's own
 //    multi-output node (`getMRT`), which is one for every target. So the node follows the target: set to a scene target that
 //    carries the motion output, the renderer's node is ours; set to any other (a shadow map, a chain buffer, the canvas, a
@@ -15,8 +15,11 @@
 //    which three reads it, whether the material three blends (`seeThrough`, three's own rule over the material's blending and
 //    transparency). Both are in the pipeline's key (`WebGPUBackend.getRenderCacheKey`), which carries neither the node nor its
 //    blends: two draws three would take for one pipeline never want the motion output blended two ways.
+//  - `NodeManager.needsRefresh`, three's question at every draw: what is drawn into a motion target and had not moved has its
+//    record told so (`moverStood`), so that its next move is known for a change from there. What the bundles hold never moves.
 
-import { MOTION, MOTION_STATS, PIPELINE_NOW, isMotionTarget, motionMrt, seeThrough } from './motion.ts';
+import { RenderObjectRefreshType } from 'three/webgpu';
+import { MOTION, MOTION_STATS, PIPELINE_NOW, isMotionTarget, motionMrt, moverStood, seeThrough } from './motion.ts';
 import { isSeeWorld, layerKindOf } from '../../sky/air/airHazeMath.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -62,6 +65,15 @@ export function installMotionPatch(renderer: Any): void {
       PIPELINE_NOW.see = 'solid';
       PIPELINE_NOW.world = false;
     }
+  };
+  // Every draw of a thing that stands where it stood, told to its record.
+  const full = (RenderObjectRefreshType as Any).FULL;
+  const nodes = renderer._nodes;
+  const ask = nodes.needsRefresh;
+  nodes.needsRefresh = function (this: Any, ro: Any): number {
+    const r = ask.call(this, ro);
+    if (r !== full && ro.bundle === null && ro.context.mrt === node) moverStood(ro);
+    return r;
   };
   MOTION.applied = true;
   MOTION.why = '';

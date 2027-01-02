@@ -405,7 +405,7 @@ import { RACE_OUT, RACE_OVERHEATED, RACE_RACING, RACE_READY, RACE_REPAIRING, STA
 import { TargetFx } from './space/targetFx';
 import { FACTION_COLOR, FACTION_LABEL, shipStanding, type ShipFaction } from './space/factions';
 import { NpcBrain } from './space/npcBrain';
-import { SHIP_FLIGHT, handAway, holdOn, leadTurning, lookBehind, lookFromSeat, markAtNose, moveMark, newShipHand, shakeOf, shipFlightTune, type ShipFlightTune, type ShipLook } from './space/shipHand.ts';
+import { SHIP_FLIGHT, handAway, headTurned, holdOn, leadTurning, lookBehind, lookFromSeat, markAtNose, moveMark, newShipHand, restHead, shakeOf, shipFlightTune, type ShipFlightTune, type ShipLook } from './space/shipHand.ts';
 import { MOUSE_FLIGHT, aimCursor, circleRadius, coneClamp, flightTune, gunAim, hullRay, insideCircle, moveCursor, ringRadius, stickFromCursor, type Cursor, type FlightStick, type FlightTuneInput } from './space/mouseFlight';
 import { ZONE_TIER } from './space/roster';
 import { fillTaunt, pickLine } from './space/taunts';
@@ -22759,7 +22759,8 @@ class App {
       return;
     }
     this.altLooking = false;
-    if (ship?.airborne && this.shipHand.on && ship === (player.mounted ?? player.piloting) && !jumpView && !this.ride?.riding) {
+    // (And for the moment after it lets the ship go, until the head is level again and the view its own width.)
+    if (ship?.airborne && (this.shipHand.on || (this.shipWide && (headTurned(this.shipHand) || this.shipWider > 0.02))) && ship === (player.mounted ?? player.piloting) && !jumpView && !this.ride?.riding) {
       this.placeFlownCamera(ship, dt);
       this.showHull(ship, !this.cam.firstPerson || !!ship.cockpitFrame || (player.piloting === ship && this.bridgeHullInFlight));
       this.followView = this.cam.firstPerson || this.jumpTunnel.shown ? 'other' : 'chase';
@@ -22878,21 +22879,27 @@ class App {
   private placeFlownCamera(ship: Vehicle, dt: number): void {
     const h = this.shipHand;
     const look = this.shipLook;
-    lookBehind(h, look);
-    this.frameOfLook(look, this.shipBehind);
-    lookFromSeat(h, dt, look);
+    if (h.on) {
+      lookBehind(h, look);
+      this.frameOfLook(look, this.shipBehind);
+    } else {
+      restHead(h, ship.attitude);
+      this.shipBehind.copy(ship.attitude);
+    }
+    lookFromSeat(h, dt, look, SHIP_FLIGHT, h.on);
     this.frameOfLook(look, this.shipSeat);
     const eye = this.shipEyeW.copy(this.shipEyeLocal(ship, this.shipEye) ?? this.shipEye.set(0, 1, 0)).add(h.sway as THREE.Vector3).applyQuaternion(ship.attitude).add(ship.pos);
     // A little further off on the boost, and a little wider with the speed.
-    this.shipLookBack += (1 + 0.16 * h.flight.burn - this.shipLookBack) * (1 - Math.exp(-dt / 0.25));
-    const wide = 5 * Math.min(1.2, h.flight.speed / Math.max(1, h.frame.top)) + 8 * h.flight.burn;
+    this.shipLookBack += ((h.on ? 1 + 0.16 * h.flight.burn : 1) - this.shipLookBack) * (1 - Math.exp(-dt / 0.25));
+    const wide = h.on ? 5 * Math.min(1.2, h.flight.speed / Math.max(1, h.frame.top)) + 8 * h.flight.burn : 0;
     this.shipWider += (wide - this.shipWider) * (1 - Math.exp(-dt / 0.2));
     // Looking closer, held: the right button, as an aim on foot.
     this.shipCloser += ((this.input.held('altAttack') && this.input.locked ? SHIP_FLIGHT.closer : 0) - this.shipCloser) * (1 - Math.exp(-dt / 0.07));
     const open = this.cam.baseFov + this.shipWider;
     this.cam.speedFov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(open) / 2) / (1 + this.shipCloser))) - this.cam.baseFov;
     this.shipWide = true;
-    shakeOf(h, dt, this.shipShake);
+    if (h.on) shakeOf(h, dt, this.shipShake);
+    else this.shipShake.x = this.shipShake.y = 0;
     if (this.cam.flown(this.input, dt, ship.pos, this.shipBehind, this.shipSeat, eye, ship.heading, 6 + ship.radius * 2.2, 0.17, this.shipLookBack, this.shipShake.x, this.shipShake.y)) this.world.onCameraResized();
   }
   private letGoFlownCamera(): void {

@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { FLIGHT_TUNE, airframe, newFlight, stepFlight, turnRateAt, type Handling, type V3 } from '../../../src/space/shipFlight.ts';
-import { SHIP_FLIGHT, handAway, holdOn, leadTurning, leanShare, lookBehind, lookFromSeat, markAtNose, moveMark, newShipHand, shipFlightTune, stepHand, takeShip, type ShipHand, type ShipLook } from '../../../src/space/shipHand.ts';
+import { SHIP_FLIGHT, handAway, headTurned, holdOn, leadTurning, leanShare, lookBehind, lookFromSeat, markAtNose, moveMark, newShipHand, restHead, shipFlightTune, stepHand, takeShip, type ShipHand, type ShipLook } from '../../../src/space/shipHand.ts';
 import { Physics } from '../../../src/core/physics.ts';
 import type { DriveInput, Vehicle } from '../../../src/vehicles/vehicle.ts';
 import { PUSH, Yard, fighter, freighter, inside, quiet } from './hullYard.ts';
@@ -269,6 +269,52 @@ const aloft = (made = fighter(), space = false): { y: Yard; v: Vehicle; h: ShipH
   }
   ok(!v.airborne && v.crashed === 0, `it slows, comes down and lands on its gear (${v.pos.y.toFixed(1)} m, ${v.cruise.toFixed(1)} m/s)`);
   ok(!h.on, 'and the old flight had the last of it');
+  y.free();
+}
+{
+  // Slowed in a turn, the new flight lets the ship go at 11 m/s and takes it again at 16: the seat's view goes over without a
+  // jump either way, as main.ts places it (the hull's own frame only once the head is level again).
+  const { y, v, h, d } = aloft();
+  const look: ShipLook = { way: { x: 0, y: 0, z: 1 }, up: { x: 0, y: 1, z: 0 } };
+  const seat = new THREE.Quaternion();
+  const last = new THREE.Quaternion();
+  const m = new THREE.Matrix4();
+  const dt = 1 / 60;
+  let was = h.on;
+  let jump = 0;
+  let plain = 0;
+  let turned = 0;
+  const seen: string[] = [];
+  const view = (): void => {
+    if (!h.on) restHead(h, v.attitude);
+    lookFromSeat(h, dt, look, SHIP_FLIGHT, h.on);
+    const way = new THREE.Vector3(look.way.x, look.way.y, look.way.z);
+    const x = new THREE.Vector3(look.up.x, look.up.y, look.up.z).cross(way).normalize();
+    seat.setFromRotationMatrix(m.makeBasis(x, way.clone().cross(x), way));
+  };
+  view();
+  last.copy(seat);
+  for (let k = 0; k < 60 * 14; k++) {
+    const t = k * dt;
+    d.throttle = t < 1 ? 1 : t < 7 ? -1 : 1;
+    // The mark kept far off to a side, so that the ship leans and the head against it all the way down and up again.
+    aimAt(h, v, 50);
+    frame(y, v, d, dt);
+    view();
+    if (h.on !== was) {
+      seen.push(h.on ? 'taken' : 'let go');
+      // What it was: the hull's own frame from that frame on, and the head where it had been left.
+      if (!h.on) plain = Math.max(plain, last.angleTo(v.attitude) / DEG);
+      turned = Math.max(turned, headTurned(h) ? 1 : 0);
+    }
+    jump = Math.max(jump, k > 0 && (h.on !== was || seen.length > 0) ? last.angleTo(seat) / DEG : 0);
+    was = h.on;
+    last.copy(seat);
+  }
+  ok(seen.slice(0, 2).join() === 'let go,taken' && plain > 2 && turned === 1, `slowed in a hard turn and sped up again the ship goes from one flight to the other and back, the pilot's head ${plain.toFixed(1)} degrees over as it is let go`);
+  // (A sixtieth of the ship's own turn and of the head's quarter of a second, nothing more.)
+  ok(jump < 2.2 && jump < plain / 6, `and the seat's view never jumps (${jump.toFixed(2)} degrees in a frame at the most, the ship's own turning in it)`);
+  ok(!headTurned(newShipHand()), 'and a head never turned is at rest, so the flight as it was never asks for this view');
   y.free();
 }
 {

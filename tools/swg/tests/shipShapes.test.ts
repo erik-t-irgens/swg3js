@@ -934,7 +934,7 @@ await Physics.create();
   const held = round(true);
   ok(held < open + 1, `8: a speeder held nose first against a wall comes round and away in ${n2(held)} s when its pilot looks the other way and presses on; with no wall there it takes ${n2(open)}`);
   // Driven into a place that closes in on it from both sides, where there is no room to turn.
-  const funnel = (outSpeed: number, how: 'look' | 'back' | 'nothing' | 'on' | 'stick', kind: 'speeder' | 'ship', stickX = 0): { away: number; most: number; led: number; off: number; touches: number } => {
+  const funnel = (outSpeed: number, how: 'look' | 'back' | 'nothing' | 'on' | 'stick', kind: 'speeder' | 'ship', stickX = 0): { away: number; most: number; led: number; off: number; touches: number; parted: number } => {
     const was = HULL_RULE.outSpeed;
     HULL_RULE.outSpeed = outSpeed;
     const y = new Yard();
@@ -954,6 +954,7 @@ await Physics.create();
     let led = 0;
     let off = 0;
     let away = 0;
+    let parted = 0;
     y.run(8, how === 'nothing' ? { ...PUSH, throttle: 0 } : how === 'stick' ? { ...PUSH, stickX } : how === 'back' ? LOOK(0, -1) : LOOK(how === 'on' ? 0 : Math.PI), v, () => {
       heal();
       away = Math.max(away, at - v.pos.z);
@@ -962,11 +963,13 @@ await Physics.create();
       led += DT;
       most = Math.max(most, Math.hypot(g.x, g.y, g.z));
       off = Math.max(off, Math.abs(v.pos.x));
+      // How far the attitude it flies by, which its pilot's view is placed by, stands off the hull as it is drawn.
+      parted = Math.max(parted, 1 - Math.abs(v.attitude.dot(v.group.quaternion)));
     });
     HULL_RULE.outSpeed = was;
     const touches = wallPairs(y.physics, v);
     y.free();
-    return { away, most, led, off, touches };
+    return { away, most, led, off, touches, parted };
   };
   const never = funnel(0, 'look', 'speeder');
   const out = funnel(3, 'look', 'speeder');
@@ -981,6 +984,7 @@ await Physics.create();
     const by = funnel(0, 'stick', 'ship', stick);
     const it = funnel(3, 'stick', 'ship', stick);
     ok(by.away < 1 && it.away > 10 && it.led > 0 && it.touches === 0, `8: or holds the stick ${stick === 1 ? 'hard' : 'well'} over with the throttle open, and then turns there and flies off (${n2(it.away)} m; by itself ${n2(by.away)} m)`);
+    ok(it.parted < 1e-6, `8: and all the while the view from its seat goes with the hull (${n2((2 * Math.acos(1 - Math.min(1, it.parted)) * 180) / Math.PI)} degrees apart at the most)`);
   }
 }
 {

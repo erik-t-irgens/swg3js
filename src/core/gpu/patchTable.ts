@@ -26,7 +26,8 @@
 //           refreshed in full only where something of its own moved.
 // And a seventh, pass 1's wave 5 (`patchMotion.ts`, its switch `GPU_MOTION.on`):
 //   motion  the renderer's multi-output node following the target set (the motion output's node on a scene target that carries
-//           it, none on any other), and a see-through material's motion output blended to keep what is behind it.
+//           it, none on any other), a see-through material's motion output blended to keep what is behind it, and the record of
+//           a thing drawn where it stood told so.
 // And an eighth, the packed pictures' (`patchNormals.ts`):
 //   normals a material's program keyed on whether its normal map holds two channels, which three writes another way and leaves
 //           out of the key; and every map of two read as a pair, blocks or plain, so they are one program's.
@@ -218,10 +219,11 @@ export const PATCH_TABLE: readonly PatchEntry[] = [
   {
     name: 'motion',
     file: 'patchMotion.ts',
-    does: "with the effects on, every draw into the scene target writes its motion (motion.ts): the renderer's multi-output node follows the target set (ours on a scene target carrying the motion output, none on any other), and a see-through material's motion output keeps what is behind it (its colour blended nought and one) and takes the larger reactive (its alpha's max)",
+    does: "with the effects on, every draw into the scene target writes its motion (motion.ts): the renderer's multi-output node follows the target set (ours on a scene target carrying the motion output, none on any other), and a see-through material's motion output keeps what is behind it (its colour blended nought and one) and takes the larger reactive (its alpha's max); and a thing drawn where it stood has its record told so, so that its next move is known",
     replaces: [
-      // Each wrapped on the live renderer or its backend's pipeline maker and called whole.
+      // Each wrapped on the live renderer, its node manager or its backend's pipeline maker and called whole.
       { cls: 'Renderer', method: 'setRenderTarget', file: 'three.webgpu.js' },
+      { cls: 'NodeManager', method: 'needsRefresh', file: 'three.webgpu.js' },
       { cls: 'WebGPUPipelineUtils', method: 'createRenderPipeline', file: 'three.webgpu.js' },
     ],
     relies: [
@@ -243,6 +245,8 @@ export const PATCH_TABLE: readonly PatchEntry[] = [
       { cls: 'WebGPUBackend', method: 'clear', file: 'three.webgpu.js' },
       // The renderer's node is no node of a material's: the observer's refresh rule is unmoved by it.
       { cls: 'NodeMaterialObserver', method: 'containsNode', file: 'three.tsl.js' },
+      // An observer is a program's: of the things drawn with it in a render, the first alone is asked its updates where nothing moved.
+      { cls: 'NodeMaterialObserver', method: 'needsRefresh', file: 'three.tsl.js' },
       // A shadow map is drawn with the renderer's node taken off and put back.
       { cls: 'ShadowNode', method: 'updateShadow', file: 'three.tsl.js' },
       // An object uniform written only at a full refresh, the refresh decided at every draw.
@@ -301,7 +305,7 @@ export const PATCH_NEEDS: Readonly<Record<PatchEntry['name'], readonly string[]>
   stencil: ['backend.beginBundle', 'backend.finishBundle', 'backend.addBundle', 'backend.finishRender', 'backend.get', '_renderTransparents'],
   replay: ['_renderBundle', '_bundleNeedsUpdate', '_bundles.get', 'backend.get', '_nodes.needsRefresh', 'getRenderTarget', 'getOutputRenderTarget', 'getCanvasTarget', 'getMRT'],
   bones: ['_nodes.getForRenderCacheKey', '_nodes._createNodeBuilderState', '_nodes.needsRefresh', 'library.fromMaterial', 'backend.get', 'backend.device.queue.writeBuffer'],
-  motion: ['setRenderTarget', 'getRenderTarget', 'setMRT', 'getMRT', 'backend.pipelineUtils.createRenderPipeline'],
+  motion: ['setRenderTarget', 'getRenderTarget', 'setMRT', 'getMRT', '_nodes.needsRefresh', 'backend.pipelineUtils.createRenderPipeline'],
   normals: ['_nodes.getCustomProgramCacheKey'],
   sheet: ['drawingPipeline.begin', 'drawingPipeline.project', 'setRenderObjectFunction', 'getRenderObjectFunction', 'renderObject', 'render'],
 };
